@@ -1,0 +1,6 @@
+[package]
+name = "moody-dsp"
+description = "Moody's signal processing: the position-based resampler and small helpers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true

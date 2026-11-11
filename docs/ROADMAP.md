@@ -38,10 +38,19 @@ root):
   JSON format.
 - `moody-core`: the action registry with typed arguments, transactions, undo / redo, and
   the first item, track, cursor and selection actions.
+- `moody-dsp`: the position-based resampler from the sound spike.
+- `moody-engine`: compiles a composition into a plan (faders, pans, mutes and solos
+  through the track tree, item gain and fades), plays it on the default output device,
+  follows device and rate changes, loops, and renders offline. Try it with
+  `cargo run --release -p moody-engine --example play -- spikes/sound/media/*.wav`.
 
-Still to come, in order: the engine crate, the app shell on the feel spike's timeline,
-project folder and peaks cache, recording, the remaining editing (glue, snapping, tools),
-then palette, keymap file and idea projects.
+Engine work still open: reading audio from disk while playing (sources are decoded into
+memory, WAV only), devices that are not 32-bit float, and the audio workgroup. Callback
+timestamps and the stored latency offset come with recording.
+
+Still to come, in order: the app shell on the feel spike's timeline, project folder and
+peaks cache, recording, the remaining editing (glue, snapping, tools), then palette,
+keymap file and idea projects.
 
 ## M2 — Record a song
 

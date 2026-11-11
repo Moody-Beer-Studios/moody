@@ -1,0 +1,349 @@
+//! Headless checks of the engine: no audio device is opened.
+
+use moody_engine::{Audio, Cmd, KernelCache, Media, Plan, Processor, Quality, compile, render};
+use moody_model::*;
+use std::f64::consts::TAU;
+use std::sync::Arc;
+
+// Any allocation inside `Processor::process` aborts the test run (B-5).
+#[global_allocator]
+static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
+
+/// A project under construction, with the audio of its sources.
+struct Rig {
+    project: Project,
+    media: Media,
+    kernels: KernelCache,
+}
+
+impl Rig {
+    fn new() -> Self {
+        Self { project: Project::new(), media: Media::new(), kernels: KernelCache::default() }
+    }
+
+    fn apply(&mut self, op: Op) {
+        op.apply(&mut self.project).unwrap();
+    }
+
+    fn root(&self) -> Parent {
+        Parent::Composition(self.project.compositions[0].id)
+    }
+
+    fn source(&mut self, rate: u32, channels: Vec<Vec<f32>>) -> SourceId {
+        let id = SourceId::new();
+        let frames = channels[0].len() as u64;
+        self.apply(Op::AddSource(Source {
+            id,
+            path: String::new(),
+            hash: String::new(),
+            rate,
+            channels: channels.len() as u16,
+            frames,
+        }));
+        self.media.insert(id, Audio { rate, channels });
+        id
+    }
+
+    /// Adds a track under `parent` and returns its id and the id of its lane.
+    fn track(&mut self, parent: Parent, change: impl FnOnce(&mut TrackProps)) -> (TrackId, LaneId) {
+        let mut track = Track::new("Track");
+        change(&mut track.props);
+        let ids = (track.id, track.lanes[0].id);
+        let index = match parent {
+            Parent::Composition(_) => self.project.compositions[0].tracks.len(),
+            Parent::Track(id) => self.project.track(id).unwrap().children.len(),
+        };
+        self.apply(Op::InsertTrack { slot: TrackSlot { parent, index }, track });
+        ids
+    }
+
+    fn item(&mut self, lane: LaneId, item: Item) -> ItemId {
+        let id = item.id;
+        self.apply(Op::InsertItem { lane, item });
+        id
+    }
+
+    fn plan(&mut self, rate: u32, quality: Quality) -> Arc<Plan> {
+        let composition = self.project.compositions[0].id;
+        Arc::new(compile(&self.project, composition, &self.media, rate as f64, quality, &mut self.kernels))
+    }
+
+    /// Offline render, split into left and right.
+    fn render(&mut self, rate: u32, from: f64, to: f64) -> (Vec<f32>, Vec<f32>) {
+        let out = render(self.plan(rate, Quality::Offline), from, to);
+        (out.iter().step_by(2).copied().collect(), out.iter().skip(1).step_by(2).copied().collect())
+    }
+}
+
+fn tone(rate: u32, hz: f64, secs: f64) -> Vec<f32> {
+    (0..(rate as f64 * secs).round() as usize).map(|i| (TAU * hz * i as f64 / rate as f64).cos() as f32).collect()
+}
+
+fn dc(rate: u32, secs: f64) -> Vec<f32> {
+    vec![1.0; (rate as f64 * secs) as usize]
+}
+
+/// Frequency from upward zero crossings, interpolated between samples.
+fn frequency(x: &[f32], rate: u32) -> f64 {
+    let crossings: Vec<f64> = (1..x.len())
+        .filter(|&i| x[i - 1] < 0.0 && x[i] >= 0.0)
+        .map(|i| i as f64 - 1.0 + (x[i - 1] / (x[i - 1] - x[i])) as f64)
+        .collect();
+    (crossings.len() - 1) as f64 / (crossings[crossings.len() - 1] - crossings[0]) * rate as f64
+}
+
+fn approx(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-4
+}
+
+/// The acceptance test for E-1 and E-2 in SPEC §2.
+#[test]
+fn a_44k1_tone_has_the_same_length_and_pitch_on_every_engine_rate() {
+    let mut rig = Rig::new();
+    let source = rig.source(44_100, vec![tone(44_100, 440.0, 10.0)]);
+    let (_, lane) = rig.track(rig.root(), |_| {});
+    rig.item(lane, Item::new(source, 0.0, 10.0, 0.0));
+    for rate in [44_100, 48_000, 96_000] {
+        let (left, _) = rig.render(rate, 0.0, 10.5);
+        assert_eq!(left.len(), (10.5 * rate as f64) as usize);
+        let sounding = |v: &&f32| v.abs() > 0.5;
+        let last = left.len() - 1 - left.iter().rev().position(|v| sounding(&v)).unwrap();
+        let length = (last + 1) as f64 - 10.0 * rate as f64;
+        assert!(length.abs() <= 1.0, "{rate} Hz: the tone is {length} samples longer than 10 s");
+        assert!(left[..4].iter().all(|v| v.abs() > 0.5), "{rate} Hz: the tone starts at zero");
+        let hz = frequency(&left[rate as usize / 2..rate as usize * 19 / 2], rate);
+        assert!((hz - 440.0).abs() < 0.01, "{rate} Hz: measured {hz} Hz");
+    }
+}
+
+#[test]
+fn a_click_lands_at_the_same_time_on_every_engine_rate() {
+    let mut rig = Rig::new();
+    // A 1 ms wide pulse centred 3 s into a 44.1 kHz file, placed 2 s into the timeline
+    // with the first second of the file trimmed off: it belongs at 4 s.
+    let pulse = (0..44_100 * 4).map(|i| (-((i as f64 / 44_100.0 - 3.0) / 0.0005).powi(2)).exp() as f32).collect();
+    let source = rig.source(44_100, vec![pulse]);
+    let (_, lane) = rig.track(rig.root(), |_| {});
+    rig.item(lane, Item::new(source, 2.0, 3.0, 1.0));
+    for rate in [44_100, 48_000, 88_200, 96_000] {
+        let (left, _) = rig.render(rate, 0.0, 5.0);
+        let energy: f64 = left.iter().map(|v| (*v as f64).powi(2)).sum();
+        let centre: f64 = left.iter().enumerate().map(|(i, v)| i as f64 * (*v as f64).powi(2)).sum::<f64>() / energy;
+        let off = centre - 4.0 * rate as f64;
+        assert!(off.abs() < 0.1, "{rate} Hz: the click is {off} samples from 4 s");
+    }
+}
+
+#[test]
+fn faders_pans_mutes_and_solos_follow_the_track_tree() {
+    let mut rig = Rig::new();
+    let source = rig.source(48_000, vec![dc(48_000, 1.0)]);
+    let (folder, _) = rig.track(rig.root(), |p| p.gain_db = -6.0);
+    let (child, lane) = rig.track(Parent::Track(folder), |p| {
+        p.gain_db = -6.0;
+        p.pan = -1.0;
+    });
+    let (other, other_lane) = rig.track(rig.root(), |p| p.pan = 0.5);
+    let mut item = Item::new(source, 0.0, 1.0, 0.0);
+    item.gain_db = -20.0;
+    rig.item(lane, item);
+    rig.item(other_lane, Item::new(source, 0.0, 1.0, 0.0));
+    let level = |rig: &mut Rig| {
+        let (l, r) = rig.render(48_000, 0.0, 1.0);
+        (l[24_000], r[24_000])
+    };
+    // Child: −6 −6 −20 dB hard left. Other: unity, half right lowers the left to 0.5.
+    let (child_level, expect) = (10f32.powf(-32.0 / 20.0), |l: f32, r: f32, got: (f32, f32)| {
+        assert!(approx(got.0, l) && approx(got.1, r), "expected ({l}, {r}), got {got:?}")
+    });
+    expect(child_level + 0.5, 1.0, level(&mut rig));
+
+    let set = |rig: &mut Rig, id: TrackId, change: fn(&mut TrackProps)| {
+        let mut props = rig.project.track(id).unwrap().props.clone();
+        change(&mut props);
+        rig.apply(Op::SetTrack { id, props });
+    };
+    set(&mut rig, child, |p| p.solo = true);
+    expect(child_level, 0.0, level(&mut rig));
+    set(&mut rig, child, |p| p.solo = false);
+    set(&mut rig, folder, |p| p.solo = true);
+    expect(child_level, 0.0, level(&mut rig));
+    set(&mut rig, folder, |p| p.mute = true);
+    expect(0.0, 0.0, level(&mut rig));
+    set(&mut rig, folder, |p| p.solo = false);
+    expect(0.5, 1.0, level(&mut rig));
+    set(&mut rig, other, |p| p.gain_db = f64::NEG_INFINITY);
+    expect(0.0, 0.0, level(&mut rig));
+}
+
+#[test]
+fn stereo_sources_keep_their_sides_and_muted_items_are_silent() {
+    let mut rig = Rig::new();
+    let half: Vec<f32> = dc(48_000, 1.0).iter().map(|v| v * 0.5).collect();
+    let source = rig.source(48_000, vec![dc(48_000, 1.0), half]);
+    let (_, lane) = rig.track(rig.root(), |_| {});
+    let id = rig.item(lane, Item::new(source, 0.0, 1.0, 0.0));
+    let (l, r) = rig.render(48_000, 0.0, 1.0);
+    assert!(approx(l[100], 1.0) && approx(r[100], 0.5));
+    let mut muted = rig.project.item(id).unwrap().item.clone();
+    muted.mute = true;
+    rig.apply(Op::SetItem(muted));
+    let (l, r) = rig.render(48_000, 0.0, 1.0);
+    assert!(l.iter().chain(&r).all(|v| *v == 0.0));
+}
+
+#[test]
+fn fades_follow_their_shape() {
+    for rate in [48_000, 44_100] {
+        let mut rig = Rig::new();
+        let source = rig.source(48_000, vec![dc(48_000, 3.0)]);
+        let (_, lane) = rig.track(rig.root(), |_| {});
+        let mut item = Item::new(source, 1.0, 2.0, 0.5);
+        item.fade_in = Fade { len: 1.0, shape: FadeShape::Linear };
+        item.fade_out = Fade { len: 0.5, shape: FadeShape::EqualPower };
+        rig.item(lane, item);
+        let (l, _) = rig.render(rate, 0.0, 3.5);
+        let at = |secs: f64| l[(secs * rate as f64).round() as usize];
+        let close = |got: f32, want: f32| assert!((got - want).abs() < 2e-3, "{rate} Hz: expected {want}, got {got}");
+        close(at(0.9), 0.0);
+        close(at(1.25), 0.25);
+        close(at(1.5), 0.5);
+        close(at(2.2), 1.0);
+        close(at(2.75), std::f32::consts::FRAC_1_SQRT_2);
+        close(at(3.1), 0.0);
+    }
+}
+
+#[test]
+fn splitting_an_item_does_not_change_a_single_sample() {
+    for rate in [44_100, 48_000] {
+        let mut rig = Rig::new();
+        let source = rig.source(44_100, vec![tone(44_100, 220.0, 6.0)]);
+        let (_, lane) = rig.track(rig.root(), |_| {});
+        let id = rig.item(lane, Item::new(source, 1.0, 4.0, 0.3));
+        let (whole, _) = rig.render(rate, 0.0, 6.0);
+        let (left, right) = rig.project.item(id).unwrap().item.split_at(2.345_678);
+        rig.apply(Op::SetItem(left));
+        rig.item(lane, right);
+        let (halves, _) = rig.render(rate, 0.0, 6.0);
+        let worst = whole.iter().zip(&halves).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(worst < 1e-6, "{rate} Hz: the split is audible ({worst})");
+    }
+}
+
+/// A source whose every sample holds its own time in seconds, so the output shows
+/// exactly which part of the timeline was played.
+fn clock(rig: &mut Rig) {
+    let ramp = (0..48_000 * 4).map(|i| i as f32 / 48_000.0).collect();
+    let source = rig.source(48_000, vec![ramp]);
+    let (_, lane) = rig.track(rig.root(), |_| {});
+    rig.item(lane, Item::new(source, 0.0, 4.0, 0.0));
+}
+
+#[test]
+fn a_loop_repeats_on_the_exact_sample() {
+    let mut rig = Rig::new();
+    clock(&mut rig);
+    let (mut processor, mut control) = Processor::new(rig.plan(48_000, Quality::Realtime));
+    control.send(Cmd::Loop(Some((1.0, 1.5))));
+    control.send(Cmd::Play);
+    let mut out = vec![0.0f32; 48_000 * 3 * 2];
+    // An odd block size, so the loop point falls inside a block.
+    for block in out.chunks_mut(333 * 2) {
+        processor.process(block, 2);
+    }
+    for (i, frame) in out.chunks(2).enumerate() {
+        let t = i as f64 / 48_000.0;
+        let expected = if t < 1.5 { t } else { 1.0 + (i - 72_000) as f64 % 24_000.0 / 48_000.0 };
+        assert!((frame[0] as f64 - expected).abs() < 1e-5, "frame {i}: expected {expected}, got {}", frame[0]);
+    }
+    // A seek past the loop plays straight on.
+    control.send(Cmd::Seek(2.0));
+    processor.process(&mut out[..48_000 * 2], 2);
+    assert!(approx(out[2 * 47_999], 2.0 + 47_999.0 / 48_000.0));
+}
+
+#[test]
+fn plans_swap_between_blocks_and_the_transport_runs_past_the_end() {
+    let mut rig = Rig::new();
+    clock(&mut rig);
+    let (mut processor, mut control) = Processor::new(rig.plan(48_000, Quality::Realtime));
+    let mut block = vec![0.0f32; 480 * 2];
+    processor.process(&mut block, 2);
+    assert!(block.iter().all(|v| *v == 0.0) && processor.pos() == 0.0, "stopped is silent and does not move");
+    control.send(Cmd::Play);
+    for _ in 0..100 {
+        processor.process(&mut block, 2);
+    }
+    assert!(approx(block[0], 0.99) && (control.shared.pos() - 1.0).abs() < 1e-9 && control.shared.playing());
+
+    // Mute the track and hand over the new plan while playing.
+    let track = rig.project.compositions[0].tracks[0].clone();
+    rig.apply(Op::SetTrack { id: track.id, props: TrackProps { mute: true, ..track.props } });
+    control.send(Cmd::Plan(rig.plan(48_000, Quality::Realtime)));
+    // A plan for another rate belongs to a device that is gone, and is dropped.
+    control.send(Cmd::Plan(rig.plan(96_000, Quality::Realtime)));
+    processor.process(&mut block, 2);
+    assert!(block.iter().all(|v| *v == 0.0));
+    assert_eq!(processor.rate(), 48_000.0);
+    assert_eq!(control.collect_garbage(), 2, "the old plan and the refused one come back to be freed");
+
+    for _ in 0..400 {
+        processor.process(&mut block, 2);
+    }
+    assert!(processor.playing() && (processor.pos() - 5.01).abs() < 1e-9, "recording needs time after the last item");
+    assert!(control.shared.take_peak()[0] > 0.9 && control.shared.take_peak() == [0.0, 0.0]);
+}
+
+#[test]
+fn a_rate_change_keeps_position_and_pitch() {
+    let mut rig = Rig::new();
+    let source = rig.source(44_100, vec![tone(44_100, 440.0, 4.0)]);
+    let (_, lane) = rig.track(rig.root(), |_| {});
+    rig.item(lane, Item::new(source, 0.0, 4.0, 0.0));
+    let (mut processor, mut control) = Processor::new(rig.plan(44_100, Quality::Realtime));
+    control.send(Cmd::Play);
+    let mut before = vec![0.0f32; 44_100 * 2];
+    processor.process(&mut before, 2);
+
+    // What the engine does when the device changes rate.
+    processor.reconfigure(rig.plan(96_000, Quality::Realtime));
+    processor.prime();
+    assert!((processor.pos() - 1.0).abs() < 1e-9);
+    let mut after = vec![0.0f32; 96_000 * 2];
+    processor.process(&mut after, 2);
+    assert!((processor.pos() - 2.0).abs() < 1e-9);
+
+    let left: Vec<f32> = after.iter().step_by(2).copied().collect();
+    assert!((frequency(&left, 96_000) - 440.0).abs() < 0.05);
+    // The waveform carries on where it stopped: 1 s is a whole number of cycles of 440 Hz.
+    assert!(approx(before[2 * 44_099], (TAU * 440.0 * 44_099.0 / 44_100.0).cos() as f32));
+    assert!((left[0] - 1.0).abs() < 1e-3 && (left[1] - (TAU * 440.0 / 96_000.0).cos() as f32).abs() < 1e-3);
+}
+
+#[test]
+fn output_is_laid_out_for_the_device_channel_count() {
+    let mut rig = Rig::new();
+    let source = rig.source(48_000, vec![dc(48_000, 1.0)]);
+    let (_, lane) = rig.track(rig.root(), |p| p.pan = -1.0);
+    rig.item(lane, Item::new(source, 0.0, 1.0, 0.0));
+    for (channels, expected) in [(1, vec![0.5]), (2, vec![1.0, 0.0]), (4, vec![1.0, 0.0, 0.0, 0.0])] {
+        let (mut processor, mut control) = Processor::new(rig.plan(48_000, Quality::Realtime));
+        control.send(Cmd::Play);
+        let mut out = vec![9.0f32; 64 * channels];
+        processor.process(&mut out, channels);
+        assert_eq!(&out[..channels], &expected[..]);
+    }
+}
+
+#[test]
+fn sources_without_audio_are_left_out() {
+    let mut rig = Rig::new();
+    let source = rig.source(48_000, vec![dc(48_000, 1.0)]);
+    let (_, lane) = rig.track(rig.root(), |_| {});
+    rig.item(lane, Item::new(source, 0.0, 1.0, 0.0));
+    rig.media = Media::new();
+    let plan = rig.plan(48_000, Quality::Realtime);
+    assert_eq!(plan.end, 1.0);
+    assert!(render(plan, 0.0, 1.0).iter().all(|v| *v == 0.0));
+}
