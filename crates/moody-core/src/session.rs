@@ -34,6 +34,15 @@ struct Step {
     selection: Selection,
 }
 
+/// One finished change to the document, as the edits that made it: replaying `ops` in
+/// order on the document as it was before gives the document as it is after. This is
+/// what the crash journal records (actions depend on view state; edits do not).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Change {
+    pub title: String,
+    pub ops: Vec<Op>,
+}
+
 pub struct Session {
     project: Project,
     view: View,
@@ -44,6 +53,11 @@ pub struct Session {
     saved: u64,
     actions: Vec<ActionDef>,
     preview: Option<Preview>,
+    /// Finished changes that `take_changes` has not handed out yet.
+    changes: Vec<Change>,
+    /// While a drag is previewed, where `transact` leaves its change instead of `changes`.
+    holding: bool,
+    held: Option<Change>,
 }
 
 /// A drag in progress: the action it will end up as has been run with the values so far,
@@ -53,6 +67,8 @@ struct Preview {
     has_step: bool,
     /// The redo stack from before the drag, put back if the drag changes nothing.
     redo: Vec<Step>,
+    /// What the step did, which only counts once the drag is committed.
+    change: Option<Change>,
 }
 
 /// A change in progress. Edits applied through it are recorded so that the whole
@@ -61,6 +77,8 @@ pub struct Txn<'a> {
     project: &'a mut Project,
     pub view: &'a mut View,
     inverses: Vec<Op>,
+    /// The edits that were applied, in order.
+    forwards: Vec<Op>,
 }
 
 impl Txn<'_> {
@@ -69,7 +87,9 @@ impl Txn<'_> {
     }
 
     pub fn apply(&mut self, op: Op) -> Result<(), Error> {
+        let forward = op.clone();
         self.inverses.push(op.apply(self.project)?);
+        self.forwards.push(forward);
         Ok(())
     }
 
@@ -111,6 +131,9 @@ impl Session {
             saved: 0,
             actions: actions::standard(),
             preview: None,
+            changes: Vec::new(),
+            holding: false,
+            held: None,
         }
     }
 
@@ -141,6 +164,12 @@ impl Session {
     /// Goes up by one every time the document changes, undo and redo included.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Hands out the changes made to the document since the last call, oldest first. A
+    /// drag in progress, a cancelled one and a failed transaction contribute nothing.
+    pub fn take_changes(&mut self) -> Vec<Change> {
+        std::mem::take(&mut self.changes)
     }
 
     pub fn actions(&self) -> &[ActionDef] {
@@ -188,17 +217,22 @@ impl Session {
             None => std::mem::take(&mut self.redo),
         };
         let depth = self.undo.len();
+        self.holding = true;
         let result = self.run_now(id, args);
-        self.preview = Some(Preview { has_step: self.undo.len() > depth, redo });
+        self.holding = false;
+        let change = self.held.take();
+        self.preview = Some(Preview { has_step: self.undo.len() > depth, redo, change });
         result
     }
 
     /// Ends a drag and keeps what it did. Harmless when no drag is in progress.
     pub fn commit_preview(&mut self) {
-        if let Some(preview) = self.preview.take()
-            && !preview.has_step
-        {
-            self.redo = preview.redo;
+        if let Some(preview) = self.preview.take() {
+            if preview.has_step {
+                self.changes.extend(preview.change);
+            } else {
+                self.redo = preview.redo;
+            }
         }
     }
 
@@ -218,7 +252,9 @@ impl Session {
         if self.preview.as_ref().is_some_and(|p| p.has_step) {
             let step = self.undo.pop().expect("the preview's step is on the undo stack");
             self.cross(step);
-            self.preview.as_mut().expect("checked above").has_step = false;
+            let preview = self.preview.as_mut().expect("checked above");
+            preview.has_step = false;
+            preview.change = None;
         }
     }
 
@@ -231,13 +267,19 @@ impl Session {
 
     fn transact<T>(&mut self, title: &str, f: impl FnOnce(&mut Txn) -> Result<T, Error>) -> Result<T, Error> {
         let before = self.view.clone();
-        let mut txn = Txn { project: &mut self.project, view: &mut self.view, inverses: Vec::new() };
+        let mut txn = Txn { project: &mut self.project, view: &mut self.view, inverses: Vec::new(), forwards: Vec::new() };
         let result = f(&mut txn);
-        let mut inverses = txn.inverses;
+        let (mut inverses, forwards) = (txn.inverses, txn.forwards);
         inverses.reverse();
         match result {
             Ok(value) => {
                 if !inverses.is_empty() {
+                    let change = Change { title: title.into(), ops: forwards };
+                    if self.holding {
+                        self.held = Some(change);
+                    } else {
+                        self.changes.push(change);
+                    }
                     self.undo.push(Step { title: title.into(), ops: inverses, selection: before.selection });
                     self.redo.clear();
                     self.revision += 1;
@@ -268,7 +310,9 @@ impl Session {
     pub fn undo(&mut self) -> bool {
         self.commit_preview();
         let Some(step) = self.undo.pop() else { return false };
+        let change = Change { title: format!("Undo {}", step.title), ops: step.ops.clone() };
         let back = self.cross(step);
+        self.changes.push(change);
         self.redo.push(back);
         true
     }
@@ -276,7 +320,9 @@ impl Session {
     pub fn redo(&mut self) -> bool {
         self.commit_preview();
         let Some(step) = self.redo.pop() else { return false };
+        let change = Change { title: format!("Redo {}", step.title), ops: step.ops.clone() };
         let back = self.cross(step);
+        self.changes.push(change);
         self.undo.push(back);
         true
     }
