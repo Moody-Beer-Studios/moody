@@ -480,3 +480,59 @@ fn measuring_latency_needs_audio_and_a_stopped_transport() {
     rig.key(Key::L, SHIFT_CMD);
     assert_eq!(rig.app.message(), "stop the transport before measuring latency");
 }
+
+#[test]
+fn item_edges_and_the_playhead_win_over_the_grid() {
+    let mut rig = Rig::new("magnet");
+    // With ⌘ the grid is off: the first item now ends off the grid, at about 3.1 s.
+    rig.drag(rig.at(3.97, 0, 0.5), rig.at(3.07, 0, 0.5), CMD);
+    let edge = rig.items(0)[0].end();
+    assert!((edge - 3.1).abs() < 0.01 && (edge / 0.25).fract() > 0.01, "{edge}");
+
+    // The second item, dragged to start two points from that edge, lands on it.
+    let grab = rig.at(1.0, 1, 0.6);
+    rig.drag(grab, rig.at(1.0 + edge + 0.03, 1, 0.6), NONE);
+    assert!((rig.items(1)[0].start - edge).abs() < 1e-9, "{}", rig.items(1)[0].start);
+    // The end of an item is drawn to things too: here to the playhead, put off the grid.
+    let ruler = rig.app.layout().lanes.top() - 10.0;
+    rig.click(pos2(rig.at(9.33, 0, 0.0).x, ruler), CMD);
+    let playhead = rig.app.session().view().cursor;
+    assert!((playhead - 9.33).abs() < 0.01);
+    let by = playhead - 0.04 - (edge + 4.0);
+    rig.drag(rig.at(edge + 1.0, 1, 0.6), rig.at(edge + 1.0 + by, 1, 0.6), NONE);
+    assert!((rig.items(1)[0].end() - playhead).abs() < 1e-9, "{}", rig.items(1)[0].end());
+    // Out of reach of any of them it is the grid again, and ⌘ switches both off.
+    let start = rig.items(1)[0].start;
+    rig.drag(rig.at(start + 1.0, 1, 0.6), rig.at(start + 2.0, 1, 0.6), NONE);
+    assert_eq!(rig.items(1)[0].start, 6.25);
+    rig.drag(rig.at(7.0, 1, 0.6), rig.at(7.0 + playhead - 4.0 - 6.25 + 0.04, 1, 0.6), CMD);
+    assert!((rig.items(1)[0].end() - playhead - 0.04).abs() < 0.01, "{}", rig.items(1)[0].end());
+
+    // A click in the ruler is drawn to an item edge.
+    rig.click(pos2(rig.at(edge - 0.04, 0, 0.0).x, ruler), NONE);
+    assert!((rig.app.session().view().cursor - edge).abs() < 1e-9);
+}
+
+#[test]
+fn g_and_the_glue_tool_undo_a_split() {
+    let mut rig = Rig::new("glue");
+    rig.key(Key::Num3, NONE);
+    rig.click(rig.at(1.5, 0, 0.5), NONE);
+    rig.click(rig.at(2.5, 0, 0.5), NONE);
+    assert_eq!(rig.items(0).len(), 3);
+    // The Glue tool joins the clicked piece with its neighbours.
+    rig.key(Key::Num4, NONE);
+    rig.click(rig.at(2.0, 0, 0.5), NONE);
+    assert_eq!(rig.items(0).len(), 1);
+    assert_eq!((rig.items(0)[0].start, rig.items(0)[0].len), (0.0, 4.0));
+
+    // G does the same for the selection; with nothing to join it says so.
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.items(0).len(), 3);
+    rig.key(Key::Num1, NONE);
+    rig.key(Key::A, CMD);
+    rig.key(Key::G, NONE);
+    assert_eq!(rig.items(0).len(), 1);
+    rig.key(Key::G, NONE);
+    assert!(rig.app.message().contains("can be glued"), "{}", rig.app.message());
+}

@@ -2,7 +2,7 @@
 //! smart zones) is the one tuned in the M0 spike; what is new is that it shows the real
 //! project and that every gesture ends up as an action.
 
-use crate::app::{App, DEFAULT_INPUT, ERASE, MUTE, SELECT, SPLIT};
+use crate::app::{App, DEFAULT_INPUT, ERASE, GLUE, MUTE, SELECT, SPLIT};
 use crate::theme::*;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
@@ -18,6 +18,9 @@ const MIN_EXTENT: f64 = 30.0;
 /// How long the first notch of a wheel burst waits for a possible middle press, and how
 /// long after a middle release wheel notches are ignored. Seconds.
 const WHEEL_GUARD: f64 = 0.06;
+
+/// How near, in points, an item edge or the playhead has to be to win over the grid.
+const SNAP_REACH: f64 = 8.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Zone {
@@ -179,6 +182,36 @@ impl App {
         (if snap { (t / grid).round() * grid } else { t }).max(0.0)
     }
 
+    /// What a drag or a click is drawn to besides the grid: the edges of items, and the
+    /// playhead when `cursor` says so and it is standing still. With `moving`, the
+    /// selected items are left out, since they are what is being dragged.
+    fn snap_points(&self, moving: bool, cursor: bool) -> Vec<f64> {
+        let selected = &self.session.view().selection.items;
+        let composition = self.session.project().composition(self.session.view().composition);
+        let tracks = composition.map(|c| c.tracks_flat()).unwrap_or_default();
+        let items = tracks.iter().flat_map(|(track, _)| track.items()).filter(|item| !(moving && selected.contains(&item.id)));
+        let mut points: Vec<f64> = items.flat_map(|item| [item.start, item.end()]).collect();
+        if cursor && !self.playing {
+            points.push(self.cursor());
+        }
+        points
+    }
+
+    /// The point nearest to `t` that is within reach of it on screen.
+    fn magnet(&self, t: f64, points: &[f64]) -> Option<f64> {
+        let near = points.iter().copied().filter(|p| (p - t).abs() * self.pps <= SNAP_REACH);
+        near.min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()))
+    }
+
+    /// `t` on the nearest of `points` when one is within reach, else on the snap grid; as
+    /// it is with snap suspended.
+    fn place_near(&self, t: f64, snap: bool, points: &[f64]) -> f64 {
+        match self.magnet(t, points).filter(|_| snap) {
+            Some(point) => point,
+            None => self.place(t, snap),
+        }
+    }
+
     fn hit(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<Hit> {
         if !lanes.contains(p) {
             return None;
@@ -208,16 +241,21 @@ impl App {
         match zone {
             Zone::Body if slip => self.preview("item.slip_by", json!({ "seconds": dt })),
             Zone::Body => {
-                let start = self.place(orig.start + dt, snap);
+                // Either end of the item may be drawn to a point; the nearer one wins.
+                let points = self.snap_points(true, true);
+                let raw = orig.start + dt;
+                let pulls = [raw, raw + orig.len].map(|edge| self.magnet(edge, &points).map(|point| point - edge));
+                let pull = pulls.into_iter().flatten().min_by(|a, b| a.abs().total_cmp(&b.abs())).filter(|_| snap);
+                let start = pull.map_or_else(|| self.place(raw, snap), |pull| (raw + pull).max(0.0));
                 let tracks = (dy / track_h).round();
                 self.preview("item.move_by", json!({ "seconds": start - orig.start, "tracks": tracks }));
             }
             Zone::TrimL => {
-                let start = self.place(orig.start + dt, snap);
+                let start = self.place_near(orig.start + dt, snap, &self.snap_points(true, true));
                 self.preview("item.trim_by", json!({ "start": start - orig.start }));
             }
             Zone::TrimR => {
-                let end = self.place(orig.end() + dt, snap);
+                let end = self.place_near(orig.end() + dt, snap, &self.snap_points(true, true));
                 self.preview("item.trim_by", json!({ "end": end - orig.end() }));
             }
             Zone::FadeIn => self.preview("item.set_fade_in", json!({ "seconds": (orig.fade_in.len + dt).max(0.0) })),
@@ -375,7 +413,7 @@ impl App {
         for file in ui.input(|i| i.raw.dropped_files.clone()) {
             let path = file.path().to_path_buf();
             let (at, track) = match over.filter(|p| lanes.contains(*p)) {
-                Some(p) => (self.place(time_at(self, p), snap), row_at(self, p)),
+                Some(p) => (self.place_near(time_at(self, p), snap, &self.snap_points(false, true)), row_at(self, p)),
                 None => (self.cursor(), None),
             };
             self.import(&path, at, track);
@@ -384,7 +422,7 @@ impl App {
         let hit = over.and_then(|p| self.hit(lanes, p, &rows));
         if let (true, Some(p)) = (pressed, over) {
             if p.y < lanes.top() && p.x >= lanes.left() {
-                let at = self.place(time_at(self, p), snap);
+                let at = self.place_near(time_at(self, p), snap, &self.snap_points(false, false));
                 self.act("cursor.set", json!({ "seconds": at }));
             } else if p.x < lanes.left() && p.y >= lanes.top() {
                 if let Some(track) = row_at(self, p) {
@@ -427,8 +465,12 @@ impl App {
                     }
                     SPLIT => {
                         only(self);
-                        let at = self.place(time_at(self, p), snap);
+                        let at = self.place_near(time_at(self, p), snap, &self.snap_points(true, true));
                         self.act("item.split_at", json!({ "seconds": at }));
+                    }
+                    GLUE => {
+                        only(self);
+                        self.act("item.glue", Value::Null);
                     }
                     ERASE => {
                         only(self);
@@ -450,7 +492,7 @@ impl App {
         if released {
             match std::mem::replace(&mut self.press, Press::None) {
                 Press::Empty { at } => {
-                    let at = self.place(time_at(self, at), snap);
+                    let at = self.place_near(time_at(self, at), snap, &self.snap_points(false, false));
                     self.act("select.none", Value::Null);
                     self.act("cursor.set", json!({ "seconds": at }));
                 }

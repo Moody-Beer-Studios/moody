@@ -82,16 +82,21 @@ take lanes arrive in M2. The transport cannot loop or be moved while recording.
 Engine work still open: reading audio from disk while playing (sources are decoded into
 memory, WAV only), devices that are not 32-bit float, and the audio workgroup.
 
+- Editing: `G` and the Glue tool join pieces that were split from one item and still sit
+  together, the reverse of a split. Moves, trims, splits and the playhead are drawn to
+  item edges, and drags to a standing playhead, when one is within 8 points; otherwise to
+  the grid. `⌘` suspends both.
+
 Window work still open: key bindings are fixed until the keymap file exists, `⌥`-drag to
-duplicate, the Range, Glue, Draw, Stretch and Listen tools, and restoring zoom and scroll
+duplicate, gluing items that are not pieces of one (it needs a render), the Range, Draw,
+Stretch and Listen tools, and restoring zoom and scroll
 position per project.
 
 Storage choices made here: imported files are referenced where they are, not copied (the
 "collect" action of M3 copies them in); only recordings will live in `audio/`. Undo history
 is not kept across sessions.
 
-Still to come, in order: the remaining editing (glue, snapping to
-items), then palette and keymap file.
+Still to come: the palette and the keymap file.
 
 ## M2 — Record a song
 

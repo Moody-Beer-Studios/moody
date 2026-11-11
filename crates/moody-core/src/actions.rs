@@ -128,6 +128,7 @@ pub fn standard() -> Vec<ActionDef> {
         }),
         edit("item.move_by", "Move items", TIMELINE, MOVE, has_items, move_by),
         edit("item.duplicate", "Duplicate items", TIMELINE, &[], has_items, duplicate),
+        edit("item.glue", "Glue items", TIMELINE, &[], has_items, glue),
         edit("item.trim_start_to_cursor", "Trim item start to cursor", TIMELINE, &[], has_items, |t, _| {
             let at = t.view.cursor;
             trim(t, |item| (at, item.end()))
@@ -268,6 +269,76 @@ fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
             t.apply(Op::RemoveItem(item.id))?;
             t.apply(Op::InsertItem { lane, item })?;
         }
+    }
+    Ok(())
+}
+
+/// Whether `next` carries on exactly where `item` stops, on the timeline and in the
+/// source, at the same level and with no fade between them: joining them changes nothing
+/// that is heard.
+fn continues(item: &Item, next: &Item) -> bool {
+    const NEAR: f64 = 1e-6;
+    item.source == next.source
+        && (next.start - item.end()).abs() < NEAR
+        && (next.offset - (item.offset + item.len)).abs() < NEAR
+        && item.gain_db == next.gain_db
+        && item.mute == next.mute
+        && item.fade_out.len == 0.0
+        && next.fade_in.len == 0.0
+}
+
+/// Joins selected items that continue one another back into one: the reverse of a split.
+/// With a single item selected, it is joined with the pieces on either side of it.
+fn glue(t: &mut Txn, _: &Args) -> Result<(), Error> {
+    let selected = t.selected_items();
+    let chosen = t.view.selection.items.clone();
+    let single = chosen.len() == 1;
+    let joins = |a: ItemId, b: ItemId| match single {
+        true => chosen.contains(&a) || chosen.contains(&b),
+        false => chosen.contains(&a) && chosen.contains(&b),
+    };
+    let mut lanes = Vec::new();
+    for p in &selected {
+        if !lanes.contains(&p.lane) {
+            lanes.push(p.lane);
+        }
+    }
+    let mut ops = Vec::new();
+    for lane in lanes {
+        let items = t.project().lane(lane).map(|(_, l)| l.items.clone()).unwrap_or_default();
+        // The item being grown, the id of its last piece, and whether it has grown.
+        let mut head: Option<(Item, ItemId, bool)> = None;
+        let flush = |head: Option<(Item, ItemId, bool)>, ops: &mut Vec<Op>| {
+            if let Some((mut item, _, true)) = head {
+                item.fit_fades();
+                ops.push(Op::SetItem(item));
+            }
+        };
+        for item in items {
+            if let Some((whole, last, grown)) = &mut head
+                && continues(whole, &item)
+                && joins(*last, item.id)
+            {
+                whole.len += item.len;
+                whole.fade_out = item.fade_out;
+                (*last, *grown) = (item.id, true);
+                t.view.selection.items.remove(&item.id);
+                t.view.selection.items.insert(whole.id);
+                ops.push(Op::RemoveItem(item.id));
+                continue;
+            }
+            flush(head.take(), &mut ops);
+            head = Some((item.clone(), item.id, false));
+        }
+        flush(head, &mut ops);
+    }
+    if ops.is_empty() {
+        return Err(Error::Refused(
+            "only pieces that were split from one item, and still sit together, can be glued so far".into(),
+        ));
+    }
+    for op in ops {
+        t.apply(op)?;
     }
     Ok(())
 }

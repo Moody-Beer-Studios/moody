@@ -442,3 +442,47 @@ fn tracks_take_an_input() {
     assert_eq!(f.s.project().track(f.first).unwrap().props.input, None);
     assert!(f.s.run("track.set_input", json!({ "first": 0 })).is_err());
 }
+
+#[test]
+fn glue_is_the_reverse_of_split() {
+    let mut f = fixture();
+    let whole = f.s.project().item(f.item).unwrap().item.clone();
+    f.s.view_mut().selection.items = [f.item].into();
+    f.s.run("item.split_at", json!({ "seconds": 2.0 })).unwrap();
+    f.s.run("item.split_at", json!({ "seconds": 3.5 })).unwrap();
+    let pieces: Vec<Item> = f.s.project().track(f.first).unwrap().items().cloned().collect();
+    assert_eq!(pieces.len(), 3);
+
+    // All three selected: one item again, exactly as it was, fades and all.
+    f.s.run("item.glue", Value::Null).unwrap();
+    let items: Vec<Item> = f.s.project().track(f.first).unwrap().items().cloned().collect();
+    assert_eq!(items, [whole]);
+    assert_eq!(f.s.view().selection.items, [f.item].into());
+    assert!(f.s.undo());
+
+    // Two of three selected: only the seam between them goes.
+    f.s.view_mut().selection.items = [pieces[1].id, pieces[2].id].into();
+    f.s.run("item.glue", Value::Null).unwrap();
+    let starts: Vec<f64> = f.s.project().track(f.first).unwrap().items().map(|i| i.start).collect();
+    assert_eq!(starts, [1.0, 2.0]);
+    assert!(f.s.undo());
+
+    // One selected: it joins the pieces on both sides.
+    f.s.view_mut().selection.items = [pieces[1].id].into();
+    f.s.run("item.glue", Value::Null).unwrap();
+    assert_eq!(f.s.project().track(f.first).unwrap().items().count(), 1);
+    assert!(f.s.undo());
+
+    // Pieces that no longer sit together, or differ in level, are left alone.
+    f.s.view_mut().selection.items = [pieces[2].id].into();
+    f.s.run("item.move_by", json!({ "seconds": 0.5 })).unwrap();
+    f.s.run("select.all_items", Value::Null).unwrap();
+    f.s.view_mut().selection.items = [pieces[1].id, pieces[2].id].into();
+    let before = f.s.project().clone();
+    assert!(matches!(f.s.run("item.glue", Value::Null), Err(Error::Refused(_))));
+    assert_eq!(f.s.project(), &before);
+    f.s.view_mut().selection.items = [pieces[0].id].into();
+    f.s.run("item.set_gain", json!({ "db": -6.0 })).unwrap();
+    f.s.view_mut().selection.items = [pieces[0].id, pieces[1].id].into();
+    assert!(matches!(f.s.run("item.glue", Value::Null), Err(Error::Refused(_))));
+}

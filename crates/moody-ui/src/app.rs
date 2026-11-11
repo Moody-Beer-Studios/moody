@@ -17,11 +17,12 @@ use std::time::{Duration, Instant};
 
 pub(crate) const TOOLS: [&str; 9] = ["Select", "Range", "Split", "Glue", "Erase", "Mute", "Draw", "Stretch", "Listen"];
 /// The tools that do something so far.
-pub(crate) const TOOL_READY: [bool; 9] = [true, false, true, false, true, true, false, false, false];
+pub(crate) const TOOL_READY: [bool; 9] = [true, false, true, true, true, true, false, false, false];
 const TOOL_KEYS: [Key; 9] = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
 
 pub(crate) const SELECT: usize = 0;
 pub(crate) const SPLIT: usize = 2;
+pub(crate) const GLUE: usize = 3;
 pub(crate) const ERASE: usize = 4;
 pub(crate) const MUTE: usize = 5;
 
@@ -684,7 +685,7 @@ impl App {
                 }
             } else {
                 toggle_record = i.key_pressed(Key::R) && !shift;
-                for (key, action) in [(Key::S, "item.split_at_cursor"), (Key::M, "item.toggle_mute")] {
+                for (key, action) in [(Key::S, "item.split_at_cursor"), (Key::G, "item.glue"), (Key::M, "item.toggle_mute")] {
                     if i.key_pressed(key) {
                         actions.push((action, Value::Null));
                     }
