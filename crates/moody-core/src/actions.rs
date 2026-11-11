@@ -28,6 +28,9 @@ pub struct ActionDef {
     pub id: &'static str,
     /// Shown in the palette and as the undo step's name.
     pub title: &'static str,
+    /// Other words someone might look for it under, separated by commas: "new track,
+    /// create". The palette matches on these too.
+    pub also: &'static str,
     pub contexts: &'static [Context],
     pub params: &'static [Param],
     pub enabled: fn(&Session) -> bool,
@@ -45,7 +48,7 @@ const fn edit(
     enabled: fn(&Session) -> bool,
     run: fn(&mut Txn, &Args) -> Result<(), Error>,
 ) -> ActionDef {
-    ActionDef { id, title, contexts, params, enabled, run: Run::Edit(run) }
+    ActionDef { id, title, also: "", contexts, params, enabled, run: Run::Edit(run) }
 }
 
 pub fn standard() -> Vec<ActionDef> {
@@ -71,10 +74,11 @@ pub fn standard() -> Vec<ActionDef> {
         Param::num("first", "The first device input to record, counted from 1", None),
         Param::num("count", "How many inputs: 1 is mono, 2 is stereo", Some(1.0)),
     ];
-    vec![
+    let mut actions = vec![
         ActionDef {
             id: "edit.undo",
             title: "Undo",
+            also: "",
             contexts: GLOBAL,
             params: &[],
             enabled: |s| s.undo_title().is_some(),
@@ -83,6 +87,7 @@ pub fn standard() -> Vec<ActionDef> {
         ActionDef {
             id: "edit.redo",
             title: "Redo",
+            also: "",
             contexts: GLOBAL,
             params: &[],
             enabled: |s| s.redo_title().is_some(),
@@ -204,8 +209,49 @@ pub fn standard() -> Vec<ActionDef> {
             each_track(t, |props| props.input = Some(input))
         }),
         edit("track.toggle_arm", "Arm or disarm tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.armed)),
-    ]
+    ];
+    for action in &mut actions {
+        action.also = ALSO.iter().find(|(id, _)| *id == action.id).map_or("", |(_, words)| words);
+    }
+    debug_assert!(ALSO.iter().all(|(id, _)| actions.iter().any(|a| a.id == *id)), "ALSO names an action that does not exist");
+    actions
 }
+
+/// The other names of the actions (see `ActionDef::also`), kept together so that they
+/// read as one vocabulary.
+const ALSO: &[(&str, &str)] = &[
+    ("edit.undo", "revert, step back"),
+    ("edit.redo", "step forward, again"),
+    ("cursor.set", "go to, jump to, playhead, position"),
+    ("cursor.move_by", "nudge playhead, seek"),
+    ("cursor.move_by_bars", "playhead, next bar, previous bar, jump"),
+    ("select.all_items", "everything"),
+    ("select.none", "deselect, clear selection, unselect"),
+    ("item.split_at_cursor", "cut, slice, razor"),
+    ("item.split_at", "cut, slice"),
+    ("item.delete", "remove, erase, clear"),
+    ("item.move_by", "nudge, shift"),
+    ("item.duplicate", "copy, clone, repeat"),
+    ("item.glue", "join, merge, heal"),
+    ("item.trim_start_to_cursor", "crop, cut the start"),
+    ("item.trim_end_to_cursor", "crop, cut the end"),
+    ("item.trim_by", "crop, resize, shorten, lengthen"),
+    ("item.slip_by", "slide audio, offset"),
+    ("item.set_gain", "volume, level, loudness"),
+    ("item.adjust_gain", "volume, level, louder, quieter"),
+    ("item.set_fade_in", "ramp up"),
+    ("item.set_fade_out", "ramp down"),
+    ("item.toggle_mute", "silence, disable, enable"),
+    ("item.rename", "name, label, title"),
+    ("track.add", "new track, create track, insert track"),
+    ("track.delete", "remove track"),
+    ("track.rename", "name, label, title"),
+    ("track.set_gain", "volume, level, fader"),
+    ("track.toggle_mute", "silence"),
+    ("track.toggle_solo", "isolate, listen alone"),
+    ("track.set_input", "source, channel, record from"),
+    ("track.toggle_arm", "record enable, rec"),
+];
 
 fn always(_: &Session) -> bool {
     true

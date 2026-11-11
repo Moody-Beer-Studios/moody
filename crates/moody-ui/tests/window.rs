@@ -691,6 +691,16 @@ fn the_palette_asks_for_arguments() {
     assert_eq!(rig.tracks().last().unwrap().props.name, "Bass");
     assert_eq!(rig.app.session().undo_title(), Some("Add track"));
 
+    // Actions are found under other names too: "new" is not in "Add track".
+    rig.key(Key::K, CMD);
+    rig.text("new");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"track.add"));
+    rig.key(Key::Backspace, CMD);
+    rig.text("cut");
+    let listed = rig.app.palette().unwrap();
+    assert!(listed.contains(&"tool.split") && listed.contains(&"item.split_at"));
+    rig.key(Key::Escape, NONE);
+
     // An action that cannot do without an argument asks for it on Enter, and says what
     // is wrong with what was typed.
     rig.key(Key::K, CMD);

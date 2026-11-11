@@ -9,13 +9,15 @@ use serde_json::Value;
 pub(crate) struct Command {
     pub id: &'static str,
     pub title: &'static str,
+    /// Other words to find it under, separated by commas.
+    pub also: &'static str,
     pub params: &'static [Param],
     /// Whether the palette lists it. Not what only works while a key is held.
     pub listed: bool,
 }
 
-const fn command(id: &'static str, title: &'static str) -> Command {
-    Command { id, title, params: &[], listed: true }
+const fn command(id: &'static str, title: &'static str, also: &'static str) -> Command {
+    Command { id, title, also, params: &[], listed: true }
 }
 
 /// Moves the playhead for as long as its key is held.
@@ -36,26 +38,26 @@ const TOOLS: [&str; 9] = [
 ];
 
 pub(crate) const COMMANDS: &[Command] = &[
-    command("transport.toggle_play", "Play or stop"),
-    command("transport.toggle_record", "Record or stop recording"),
-    command("project.save", "Save"),
-    command("view.zoom_in", "Zoom in"),
-    command("view.zoom_out", "Zoom out"),
-    command("view.zoom_tracks_in", "Make tracks taller"),
-    command("view.zoom_tracks_out", "Make tracks lower"),
-    command(TOOLS[0], "Select tool"),
-    command(TOOLS[1], "Range tool"),
-    command(TOOLS[2], "Split tool"),
-    command(TOOLS[3], "Glue tool"),
-    command(TOOLS[4], "Erase tool"),
-    command(TOOLS[5], "Mute tool"),
-    command(TOOLS[6], "Draw tool"),
-    command(TOOLS[7], "Stretch tool"),
-    command(TOOLS[8], "Listen tool"),
-    command("audio.measure_latency", "Measure round-trip latency"),
-    command("keymap.open_file", "Edit key bindings"),
-    Command { id: "palette.open", title: "Command palette", params: &[], listed: false },
-    Command { id: GLIDE, title: "Glide the playhead", params: GLIDE_PARAMS, listed: false },
+    command("transport.toggle_play", "Play or stop", "start, pause, playback"),
+    command("transport.toggle_record", "Record or stop recording", "rec, capture, take"),
+    command("project.save", "Save", "write, store"),
+    command("view.zoom_in", "Zoom in", "closer, bigger, magnify"),
+    command("view.zoom_out", "Zoom out", "wider, smaller, overview"),
+    command("view.zoom_tracks_in", "Make tracks taller", "zoom tracks in, track height, bigger"),
+    command("view.zoom_tracks_out", "Make tracks lower", "zoom tracks out, track height, smaller"),
+    command(TOOLS[0], "Select tool", "pointer, arrow, move"),
+    command(TOOLS[1], "Range tool", "time selection, region"),
+    command(TOOLS[2], "Split tool", "cut, razor, scissors, slice"),
+    command(TOOLS[3], "Glue tool", "join, merge, heal"),
+    command(TOOLS[4], "Erase tool", "delete, remove, rubber"),
+    command(TOOLS[5], "Mute tool", "silence, disable"),
+    command(TOOLS[6], "Draw tool", "pencil, pen"),
+    command(TOOLS[7], "Stretch tool", "time stretch, warp, tempo"),
+    command(TOOLS[8], "Listen tool", "scrub, audition, preview"),
+    command("audio.measure_latency", "Measure round-trip latency", "delay, calibrate, compensation, loopback"),
+    command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
+    Command { id: "palette.open", title: "Command palette", also: "", params: &[], listed: false },
+    Command { id: GLIDE, title: "Glide the playhead", also: "", params: GLIDE_PARAMS, listed: false },
 ];
 
 /// The tool that `id` switches to.
@@ -73,9 +75,12 @@ pub(crate) fn repeats(id: &str) -> bool {
 pub(crate) struct Entry {
     pub id: &'static str,
     pub title: &'static str,
+    pub also: &'static str,
     pub params: &'static [Param],
     /// Whether it has something to work on right now.
     pub enabled: bool,
+    /// The other name a search found it under, when it was not its title.
+    pub via: Option<&'static str>,
 }
 
 impl App {
@@ -95,9 +100,17 @@ impl App {
     pub(crate) fn entries(&self) -> Vec<Entry> {
         let enabled = |c: &Command| tool_index(c.id).is_none_or(|n| TOOL_READY[n]);
         let commands = COMMANDS.iter().filter(|c| c.listed);
-        let commands = commands.map(|c| Entry { id: c.id, title: c.title, params: c.params, enabled: enabled(c) });
+        let commands =
+            commands.map(|c| Entry { id: c.id, title: c.title, also: c.also, params: c.params, enabled: enabled(c), via: None });
         let actions = self.session.actions().iter();
-        let actions = actions.map(|a| Entry { id: a.id, title: a.title, params: a.params, enabled: (a.enabled)(&self.session) });
+        let actions = actions.map(|a| Entry {
+            id: a.id,
+            title: a.title,
+            also: a.also,
+            params: a.params,
+            enabled: (a.enabled)(&self.session),
+            via: None,
+        });
         commands.chain(actions).collect()
     }
 }

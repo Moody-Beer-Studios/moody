@@ -486,3 +486,10 @@ fn glue_is_the_reverse_of_split() {
     f.s.view_mut().selection.items = [pieces[0].id, pieces[1].id].into();
     assert!(matches!(f.s.run("item.glue", Value::Null), Err(Error::Refused(_))));
 }
+
+#[test]
+fn actions_can_be_found_under_other_names() {
+    let session = Session::new(Project::new());
+    assert!(session.action("track.add").unwrap().also.contains("new track"));
+    assert!(session.action("item.duplicate").unwrap().also.contains("copy"));
+}

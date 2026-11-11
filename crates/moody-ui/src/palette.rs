@@ -109,11 +109,21 @@ impl App {
     fn matches(&self, query: &str) -> Vec<Entry> {
         let query = query.trim().to_lowercase();
         let mut found: Vec<(i32, usize, Entry)> = Vec::new();
-        for (n, entry) in self.entries().into_iter().enumerate() {
+        for (n, mut entry) in self.entries().into_iter().enumerate() {
             let score = if query.is_empty() {
                 Some(self.recent.iter().position(|id| *id == entry.id).map_or(0, |used| (RECENT - used) as i32))
             } else {
-                fuzzy(&query, entry.title).max(fuzzy(&query, entry.id).map(|score| score - 5))
+                // The title counts for most, then the other names, then the id.
+                let named = fuzzy(&query, entry.title).max(fuzzy(&query, entry.id).map(|score| score - 5));
+                let others = entry.also.split(',').map(str::trim).filter(|other| !other.is_empty());
+                let other = others.filter_map(|other| Some((fuzzy(&query, other)? - 3, other))).max_by_key(|(score, _)| *score);
+                match other {
+                    Some((score, other)) if Some(score) > named => {
+                        entry.via = Some(other);
+                        Some(score)
+                    }
+                    _ => named,
+                }
             };
             if let Some(score) = score {
                 found.push((score, n, entry));
@@ -342,8 +352,15 @@ impl App {
                     }
                     let colour = if entry.enabled { TEXT } else { FAINT };
                     let title = text(pos2(left + 14.0, row.center().y), Align2::LEFT_CENTER, entry.title, body.clone(), colour);
+                    // Found under another name: say which, so the match makes sense.
+                    let after = match entry.via {
+                        Some(via) => {
+                            text(pos2(title.right() + 8.0, row.center().y), Align2::LEFT_CENTER, via, small.clone(), DIM)
+                        }
+                        None => title,
+                    };
                     text(
-                        pos2(title.right() + 10.0, row.center().y + 1.0),
+                        pos2(after.right() + 10.0, row.center().y + 1.0),
                         Align2::LEFT_CENTER,
                         entry.id,
                         FontId::monospace(10.0),

@@ -96,7 +96,8 @@ memory, WAV only), devices that are not 32-bit float, and the audio workgroup.
   (A-3). Escape is not bindable.
 
 - Palette: `⌘K` lists every action and window command with its id and key. Typing
-  filters by letters in order; what has something to work on right now comes first, and
+  filters by letters in order, in the title, the id or one of the action's other names
+  ("new" finds *Add track*); what has something to work on right now comes first, and
   with nothing typed, what was run last. Enter runs, Tab asks for the arguments, and `⌘B`
   binds the highlighted entry to the next key pressed, writing it to `keymap.toml`; a key
   that already does something is only taken when pressed a second time (A-2).

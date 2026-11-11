@@ -1,6 +1,6 @@
 # Observations
 
-This file describes observations made by a human. Whenever something is addressed by implementation/documentation, then it can be removed from this document.
+This file describes observations made by a human. Whenever something is addressed by implementation/documentation or folded into the specs and requirements, then it can be removed from this document.
 
 ## Scrolling
 
@@ -43,3 +43,8 @@ For cross-fades however, I would rather have a fade that keeps the power for bot
 ## Fade in/out tool
 
 There needs to be a visualization of the applied fade on media items.
+
+
+## Metering
+
+Each track should have an output metering indicator of some sort. And also for input (when armed for recording). Could be as simple as a vertical line.
