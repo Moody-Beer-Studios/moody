@@ -2,15 +2,18 @@
 //! that change them, and the text format they are stored in. No audio, no UI, no I/O.
 
 mod id;
+pub mod migrate;
 mod op;
 mod project;
+mod tempo;
 
 pub use id::{CompositionId, ItemId, LaneId, SourceId, TrackId};
 pub use op::Op;
 pub use project::{
     Colour, Composition, CompositionProps, FORMAT, Fade, FadeShape, Input, Item, ItemRef, Lane, MIN_ITEM_LEN, Parent, Project,
-    Source, Tempo, Track, TrackProps, TrackSlot,
+    Source, Timebase, Track, TrackProps, TrackSlot,
 };
+pub use tempo::{BPM_RANGE, Signature, TempoMap, TempoPoint};
 
 use std::fmt;
 

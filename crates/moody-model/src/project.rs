@@ -1,11 +1,11 @@
 //! The document. Plain data: positions are in seconds, levels in decibels, and nothing is
 //! stored in samples (ARCHITECTURE §4 to §6).
 
-use crate::{CompositionId, Error, ItemId, LaneId, SourceId, TrackId};
+use crate::{CompositionId, Error, ItemId, LaneId, SourceId, TempoMap, TrackId};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The version of the file format this build reads and writes.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 /// The shortest an item may be, in seconds.
 pub const MIN_ITEM_LEN: f64 = 0.001;
@@ -44,15 +44,7 @@ pub struct Composition {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CompositionProps {
     pub name: String,
-    pub tempo: Tempo,
-}
-
-/// One tempo and signature for the whole composition. M2 replaces this with a tempo map.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Tempo {
-    pub bpm: f64,
-    pub beats_per_bar: u32,
-    pub beat_unit: u32,
+    pub tempo: TempoMap,
 }
 
 /// The one track type: it can hold items and child tracks (T-1).
@@ -114,6 +106,21 @@ pub struct Item {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour: Option<Colour>,
+    /// Always written; read as musical when missing.
+    #[serde(default)]
+    pub timebase: Timebase,
+}
+
+/// What an item's position follows when the tempo map changes (M-2). Positions are
+/// stored in seconds either way: a tempo edit moves musical items to keep their beat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Timebase {
+    /// Stays at its beat.
+    #[default]
+    Musical,
+    /// Stays at its time.
+    Absolute,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -174,24 +181,6 @@ pub struct ItemRef<'a> {
     pub item: &'a Item,
 }
 
-impl Tempo {
-    /// The length of one beat of the signature, seconds.
-    pub fn beat_secs(&self) -> f64 {
-        60.0 / self.bpm * 4.0 / self.beat_unit as f64
-    }
-
-    /// The length of one bar, seconds.
-    pub fn bar_secs(&self) -> f64 {
-        self.beat_secs() * self.beats_per_bar as f64
-    }
-}
-
-impl Default for Tempo {
-    fn default() -> Self {
-        Self { bpm: 120.0, beats_per_bar: 4, beat_unit: 4 }
-    }
-}
-
 impl Default for Project {
     fn default() -> Self {
         Self::new()
@@ -207,7 +196,7 @@ impl Project {
             sources: Vec::new(),
             compositions: vec![Composition {
                 id: CompositionId::new(),
-                props: CompositionProps { name: "Main".into(), tempo: Tempo::default() },
+                props: CompositionProps { name: "Main".into(), tempo: TempoMap::default() },
                 tracks: Vec::new(),
             }],
         }
@@ -302,16 +291,18 @@ impl Project {
         text
     }
 
+    /// Reads a document of this format, or of an older one, which is migrated (S-6).
     pub fn from_json(text: &str) -> Result<Self, Error> {
-        #[derive(Deserialize)]
-        struct Header {
-            format: u32,
-        }
-        let header: Header = serde_json::from_str(text).map_err(|e| Error::Format(e.to_string()))?;
-        if header.format != FORMAT {
-            return Err(Error::Format(format!("format {} is not supported (this build reads format {FORMAT})", header.format)));
-        }
-        serde_json::from_str(text).map_err(|e| Error::Format(e.to_string()))
+        Self::from_json_reporting(text).map(|(project, _)| project)
+    }
+
+    /// As `from_json`, and also the format the text was in when it had to be migrated, so
+    /// that the caller can keep a copy of the original.
+    pub fn from_json_reporting(text: &str) -> Result<(Self, Option<u32>), Error> {
+        let mut value: serde_json::Value = serde_json::from_str(text).map_err(|e| Error::Format(e.to_string()))?;
+        let migrated = crate::migrate::migrate(&mut value)?;
+        let project = serde_json::from_value(value).map_err(|e| Error::Format(e.to_string()))?;
+        Ok((project, migrated))
     }
 }
 
@@ -385,6 +376,7 @@ impl Item {
             mute: false,
             name: None,
             colour: None,
+            timebase: Timebase::Musical,
         }
     }
 

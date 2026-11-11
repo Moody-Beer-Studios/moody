@@ -73,12 +73,6 @@ impl Op {
                 Ok(Op::AddSource(project.sources.remove(index)))
             }
             Op::SetComposition { id, props } => {
-                if !(props.tempo.bpm.is_finite() && props.tempo.bpm > 0.0)
-                    || props.tempo.beats_per_bar == 0
-                    || props.tempo.beat_unit == 0
-                {
-                    return Err(Error::Invalid("the tempo and signature must be positive".into()));
-                }
                 let old = std::mem::replace(&mut project.composition_mut(id)?.props, props);
                 Ok(Op::SetComposition { id, props: old })
             }

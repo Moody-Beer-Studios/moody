@@ -81,6 +81,51 @@ fn opening_reports_what_is_wrong() {
     assert!(Store::open(&dir.join("missing.moody")).is_err());
 }
 
+/// `project` as the first format wrote it: one tempo, no timebase on items.
+fn format_1(project: &Project) -> String {
+    let mut doc: serde_json::Value = serde_json::from_str(&project.to_json()).unwrap();
+    doc["format"] = 1.into();
+    for composition in doc["compositions"].as_array_mut().unwrap() {
+        composition["tempo"] = serde_json::json!({ "bpm": 120.0, "beats_per_bar": 4, "beat_unit": 4 });
+        let tracks = composition["tracks"].as_array_mut().unwrap();
+        for lane in tracks.iter_mut().flat_map(|t| t["lanes"].as_array_mut().unwrap()) {
+            for item in lane["items"].as_array_mut().unwrap() {
+                item.as_object_mut().unwrap().remove("timebase");
+            }
+        }
+    }
+    serde_json::to_string_pretty(&doc).unwrap()
+}
+
+#[test]
+fn an_older_document_is_backed_up_once_and_migrated_by_the_next_save() {
+    let dir = scratch("migrate").join("Night Bus");
+    let store = Store::create(&dir).unwrap();
+    let project = sample(&store);
+    let old = format_1(&project);
+    assert!(old.contains("\"format\": 1") && !old.contains("timebase"));
+    fs::write(store.document(), &old).unwrap();
+    let backup = dir.join("Night Bus.v1.moody.bak");
+
+    let (_, read) = Store::open(&dir).unwrap();
+    assert_eq!(read, project);
+    assert_eq!(fs::read_to_string(&backup).unwrap(), old);
+    assert_eq!(fs::read_to_string(store.document()).unwrap(), old, "opening alone does not rewrite the document");
+    assert!(!Store::is_project(&backup), "the backup is not taken for a second document");
+    assert!(Store::open(&dir).is_ok());
+
+    // A backup that is already there is never overwritten.
+    fs::write(&backup, "the first original").unwrap();
+    Store::open(&store.document()).unwrap();
+    assert_eq!(fs::read_to_string(&backup).unwrap(), "the first original");
+
+    store.save(&read).unwrap();
+    fs::remove_file(&backup).unwrap();
+    let (_, again) = Store::open(&dir).unwrap();
+    assert_eq!(again, project);
+    assert!(!backup.exists(), "a current document needs no backup");
+}
+
 #[test]
 fn idea_folders_are_dated_and_never_collide() {
     let ideas = scratch("ideas");

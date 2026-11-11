@@ -50,11 +50,84 @@ fn json_round_trip_is_exact_and_stable() {
 }
 
 #[test]
-fn other_formats_are_refused() {
+fn newer_formats_and_nonsense_are_refused() {
     let (p, _) = sample();
-    let newer = p.to_json().replacen("\"format\": 1", "\"format\": 2", 1);
-    assert!(matches!(Project::from_json(&newer), Err(Error::Format(_))));
+    let newer = p.to_json().replacen(&format!("\"format\": {FORMAT}"), &format!("\"format\": {}", FORMAT + 1), 1);
+    assert!(matches!(Project::from_json(&newer), Err(Error::Format(why)) if why.contains("newer")));
+    assert!(matches!(Project::from_json(&newer.replacen("\"format\"", "\"formats\"", 1)), Err(Error::Format(_))));
     assert!(matches!(Project::from_json("not json"), Err(Error::Format(_))));
+}
+
+/// A document as the first release wrote it: one tempo, no timebase on items.
+const FORMAT_1: &str = r##"{
+  "format": 1,
+  "record_rate": null,
+  "sources": [
+    {
+      "id": "019a7000-0000-7000-8000-000000000001",
+      "path": "audio/take.wav",
+      "hash": "h",
+      "rate": 48000,
+      "channels": 1,
+      "frames": 480000
+    }
+  ],
+  "compositions": [
+    {
+      "id": "019a7000-0000-7000-8000-000000000002",
+      "name": "Main",
+      "tempo": { "bpm": 96.0, "beats_per_bar": 6, "beat_unit": 8 },
+      "tracks": [
+        {
+          "id": "019a7000-0000-7000-8000-000000000003",
+          "name": "Guitar",
+          "gain_db": 0.0,
+          "pan": 0.0,
+          "mute": false,
+          "solo": false,
+          "armed": false,
+          "lanes": [
+            {
+              "id": "019a7000-0000-7000-8000-000000000004",
+              "name": "Take 1",
+              "items": [
+                {
+                  "id": "019a7000-0000-7000-8000-000000000005",
+                  "source": "019a7000-0000-7000-8000-000000000001",
+                  "start": 1.5,
+                  "len": 2.0,
+                  "offset": 0.0,
+                  "gain_db": 0.0,
+                  "fade_in": { "len": 0.0, "shape": "linear" },
+                  "fade_out": { "len": 0.0, "shape": "equal_power" },
+                  "mute": false
+                }
+              ]
+            }
+          ],
+          "children": []
+        }
+      ]
+    }
+  ]
+}
+"##;
+
+#[test]
+fn a_format_1_document_is_migrated_to_a_tempo_map() {
+    let (p, from) = Project::from_json_reporting(FORMAT_1).unwrap();
+    assert_eq!(from, Some(1));
+    assert_eq!(p.format, FORMAT);
+    let tempo = &p.compositions[0].props.tempo;
+    assert_eq!(tempo, &TempoMap::constant(96.0, 6, 8).unwrap());
+    let item = p.compositions[0].tracks[0].items().next().unwrap();
+    assert_eq!((item.start, item.timebase), (1.5, Timebase::Musical));
+
+    // Written again it is the current format, and reads without migrating.
+    let text = p.to_json();
+    assert!(text.contains("\"timebase\": \"musical\""));
+    assert_eq!(Project::from_json_reporting(&text).unwrap(), (p.clone(), None));
+    assert_eq!(Project::from_json(FORMAT_1).unwrap(), p);
 }
 
 #[test]

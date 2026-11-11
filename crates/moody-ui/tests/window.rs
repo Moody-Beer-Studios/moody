@@ -723,6 +723,39 @@ fn the_palette_asks_for_arguments() {
 }
 
 #[test]
+fn bar_steps_and_the_ruler_follow_a_new_tempo() {
+    let mut rig = Rig::new("tempo");
+    rig.key(Key::K, CMD);
+    rig.text("set tempo");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"tempo.set"));
+    rig.key(Key::Enter, NONE);
+    rig.key(Key::Enter, NONE);
+    rig.text("60");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert_eq!(rig.app.session().undo_title(), Some("Set tempo"));
+    // At 60 bpm in 4/4 a bar is 4 s.
+    rig.key(Key::CloseBracket, NONE);
+    assert_eq!(rig.app.session().view().cursor, 4.0);
+    rig.key(Key::CloseBracket, NONE);
+    assert_eq!(rig.app.session().view().cursor, 8.0);
+    assert_eq!(rig.items(0)[0].start, 0.0);
+    // Standing on the third bar, the tempo goes back to 120 from there: 2 s bars after
+    // two of 4 s.
+    rig.key(Key::K, CMD);
+    rig.text("set tempo");
+    rig.key(Key::Enter, NONE);
+    rig.key(Key::Enter, NONE);
+    rig.text("120");
+    rig.key(Key::Enter, NONE);
+    rig.key(Key::CloseBracket, NONE);
+    assert_eq!(rig.app.session().view().cursor, 10.0);
+    rig.key(Key::OpenBracket, NONE);
+    rig.key(Key::OpenBracket, NONE);
+    assert_eq!(rig.app.session().view().cursor, 4.0);
+}
+
+#[test]
 fn the_palette_binds_a_key_and_asks_before_taking_one() {
     let test = "palette-bind";
     let mut rig = Rig::new(test);

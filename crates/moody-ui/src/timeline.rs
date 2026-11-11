@@ -6,7 +6,7 @@ use crate::app::{App, DEFAULT_INPUT, ERASE, GLUE, MUTE, Rename, SELECT, SPLIT};
 use crate::theme::*;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
-use moody_model::{FadeShape, Input, Item, ItemId, Tempo, TrackId};
+use moody_model::{FadeShape, Input, Item, ItemId, TempoMap, TrackId};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -103,8 +103,8 @@ fn input_name(input: Input) -> String {
 }
 
 impl App {
-    fn tempo(&self) -> Tempo {
-        self.session.project().composition(self.session.view().composition).map(|c| c.props.tempo).unwrap_or_default()
+    pub(crate) fn tempo(&self) -> TempoMap {
+        self.session.project().composition(self.session.view().composition).map(|c| c.props.tempo.clone()).unwrap_or_default()
     }
 
     /// The tracks in display order, with their depth in the tree.
@@ -169,19 +169,35 @@ impl App {
     }
 
     /// Snap grid follows zoom: the finest power-of-two division of the beat (down to a
-    /// sixteenth of it) whose lines are still at least 12 points apart.
+    /// sixteenth of it) whose lines are still at least 12 points apart, at the tempo where
+    /// the view starts. In quarter-note beats.
     pub(crate) fn snap_grid(&self) -> f64 {
-        let mut grid = self.tempo().beat_secs() / 16.0;
-        while grid * self.pps < 12.0 {
+        let tempo = self.tempo();
+        let at = tempo.beat_at(self.scroll_t.max(0.0));
+        let beat_secs = 60.0 / tempo.bpm_at(at);
+        let mut grid = 4.0 / tempo.signature_at_bar(tempo.bar_at(at).0).beat_unit as f64 / 16.0;
+        while grid * beat_secs * self.pps < 12.0 {
             grid *= 2.0;
         }
         grid
     }
 
-    /// `t` on the snap grid, or as it is with snap suspended.
+    /// `t` on the snap grid, or as it is with snap suspended. The grid starts again at
+    /// every bar line; coarser than a bar, it is whole groups of bars.
     fn place(&self, t: f64, snap: bool) -> f64 {
-        let grid = self.snap_grid();
-        (if snap { (t / grid).round() * grid } else { t }).max(0.0)
+        if !snap {
+            return t.max(0.0);
+        }
+        let (tempo, grid) = (self.tempo(), self.snap_grid());
+        let (bar, within) = tempo.bar_at(tempo.beat_at(t));
+        let len = tempo.signature_at_bar(bar).bar_beats();
+        let beat = if grid < len {
+            tempo.beat_of_bar(bar) + ((within / grid).round() * grid).min(len)
+        } else {
+            let bars = (grid / len).round();
+            tempo.beat_of_bar((((bar as f64 + within / len) / bars).round() * bars).max(0.0) as u32)
+        };
+        tempo.secs_at(beat).max(0.0)
     }
 
     /// What a drag or a click is drawn to besides the grid: the edges of items, and the
@@ -587,13 +603,15 @@ impl App {
         let t_left = scroll_t;
         let t_right = scroll_t + lanes.width() as f64 / pps;
         let tempo = app.tempo();
-        let bar = tempo.bar_secs();
+        let first_bar = tempo.bar_at_secs(t_left.max(0.0)) as u32;
+        let bar = tempo.bar_start_secs(first_bar + 1) - tempo.bar_start_secs(first_bar);
 
         painter.rect_filled(rect, 0.0, BG);
         painter.rect_filled(Rect::from_min_max(rect.min, pos2(rect.right(), lanes.top())), 0.0, PANEL);
-        let mut step = bar;
-        while step * pps < 70.0 {
-            step *= 2.0;
+        // Bars per numbered line.
+        let mut step = 1;
+        while step as f64 * bar * pps < 70.0 {
+            step *= 2;
         }
         let lane_clip = painter.with_clip_rect(lanes);
         let ruler_clip =
@@ -601,30 +619,36 @@ impl App {
         let head_clip =
             painter.with_clip_rect(Rect::from_min_max(pos2(rect.left(), lanes.top()), pos2(lanes.left(), rect.bottom())));
         let font = FontId::monospace(10.0);
-        let mut t = (t_left / step).floor() * step;
+        let mut n = first_bar / step * step;
+        let mut t = tempo.bar_start_secs(n);
         while t < t_right {
             let x = to_x(t).round();
             lane_clip
                 .line_segment([pos2(x, lanes.top()), pos2(x, lanes.bottom())], Stroke::new(1.0, Color32::from_white_alpha(16)));
-            ruler_clip.text(
-                pos2(x + 4.0, rect.top() + 8.0),
-                Align2::LEFT_TOP,
-                format!("{}", (t / bar).round() as i64 + 1),
-                font.clone(),
-                DIM,
-            );
-            t += step;
+            ruler_clip.text(pos2(x + 4.0, rect.top() + 8.0), Align2::LEFT_TOP, format!("{}", n + 1), font.clone(), DIM);
+            n += step;
+            t = tempo.bar_start_secs(n);
         }
+        // The grid starts again at every bar line, as `place` does.
         let grid = app.snap_grid();
-        if grid < step {
-            let mut t = (t_left / grid).floor() * grid;
-            while t < t_right {
-                let x = to_x(t).round();
-                lane_clip.line_segment(
-                    [pos2(x, lanes.top()), pos2(x, lanes.bottom())],
-                    Stroke::new(1.0, Color32::from_white_alpha(7)),
-                );
-                t += grid;
+        if grid < tempo.signature_at_bar(first_bar).bar_beats() * step as f64 {
+            let mut n = first_bar;
+            'bars: loop {
+                let (start, len) = (tempo.beat_of_bar(n), tempo.signature_at_bar(n).bar_beats());
+                let mut k = 0.0;
+                while k < len - 1e-9 {
+                    let t = tempo.secs_at(start + k);
+                    if t >= t_right {
+                        break 'bars;
+                    }
+                    let x = to_x(t).round();
+                    lane_clip.line_segment(
+                        [pos2(x, lanes.top()), pos2(x, lanes.bottom())],
+                        Stroke::new(1.0, Color32::from_white_alpha(7)),
+                    );
+                    k += grid;
+                }
+                n += 1;
             }
         }
 

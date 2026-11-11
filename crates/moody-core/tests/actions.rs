@@ -689,3 +689,114 @@ fn a_duplicate_drag_is_previewed_and_ends_as_one_undo_step() {
     assert_eq!(f.s.undo_title(), Some("Set up"));
     assert_eq!(f.s.view().selection.items, [f.item].into());
 }
+
+fn tempo(s: &Session) -> TempoMap {
+    s.project().compositions[0].props.tempo.clone()
+}
+
+/// Two more items on the first track, both at the start of bar 3 (4 s at 120 bpm): one
+/// musical, one absolute. Returns their ids.
+fn on_bar_3(f: &mut Fixture) -> (ItemId, ItemId) {
+    let placed = f.s.project().item(f.item).unwrap();
+    let (lane, source) = (placed.lane.id, placed.item.source);
+    let musical = Item::new(source, 4.0, 1.0, 0.5);
+    let mut absolute = Item::new(source, 4.0, 1.0, 0.5);
+    absolute.timebase = Timebase::Absolute;
+    let ids = (musical.id, absolute.id);
+    f.s.edit("Add", |t| {
+        t.apply(Op::InsertItem { lane, item: musical })?;
+        t.apply(Op::InsertItem { lane, item: absolute })
+    })
+    .unwrap();
+    ids
+}
+
+#[test]
+fn a_tempo_change_keeps_musical_items_on_their_beat_and_absolute_ones_at_their_time() {
+    let mut f = fixture();
+    let (musical, absolute) = on_bar_3(&mut f);
+    let before = f.s.project().clone();
+
+    f.s.run("tempo.set", json!({ "bpm": 90.0, "at_bar": 1 })).unwrap();
+    assert_eq!(f.s.undo_title(), Some("Set tempo"));
+    let map = tempo(&f.s);
+    assert_eq!(map.points(), [TempoPoint { beat: 0.0, bpm: 90.0, ramp: false }]);
+    // Bar 3 starts at beat 8, which at 90 bpm is 16/3 s.
+    let moved = item(&f.s, musical);
+    assert!((moved.start - 16.0 / 3.0).abs() < 1e-9);
+    assert!((map.bar_at_secs(moved.start) - 2.0).abs() < 1e-9);
+    assert_eq!((moved.len, moved.offset), (1.0, 0.5), "the audio is not stretched");
+    assert_eq!(item(&f.s, absolute).start, 4.0);
+    // The fixture's item started on beat 2.
+    assert!((item(&f.s, f.item).start - 4.0 / 3.0).abs() < 1e-9);
+
+    f.s.run("edit.undo", Value::Null).unwrap();
+    assert_eq!(f.s.project(), &before, "one step takes back the map and every item it moved");
+    f.s.run("edit.redo", Value::Null).unwrap();
+    assert!((item(&f.s, musical).start - 16.0 / 3.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_tempo_change_later_on_moves_only_what_comes_after_it() {
+    let mut f = fixture();
+    let (musical, absolute) = on_bar_3(&mut f);
+    // Standing in bar 2, the change goes at its start: beat 4, 2 s.
+    f.s.run("cursor.set", json!({ "seconds": 3.0 })).unwrap();
+    f.s.run("tempo.set", json!({ "bpm": 60.0 })).unwrap();
+    assert_eq!(tempo(&f.s).points()[1], TempoPoint { beat: 4.0, bpm: 60.0, ramp: false });
+    assert_eq!(item(&f.s, f.item).start, 1.0);
+    assert_eq!(item(&f.s, musical).start, 6.0);
+    assert_eq!(item(&f.s, absolute).start, 4.0);
+
+    // Ramping up to 60 instead: 120 → 60 over 4 beats takes 4·ln 2 s.
+    f.s.run("tempo.set", json!({ "bpm": 120.0, "at_bar": 1, "ramp": true })).unwrap();
+    assert!((item(&f.s, musical).start - (4.0 * 2f64.ln() + 4.0)).abs() < 1e-9);
+
+    // Taking the change out puts everything back where it was at 120.
+    f.s.run("tempo.remove_point", json!({ "at_bar": 2 })).unwrap();
+    assert!((item(&f.s, musical).start - 4.0).abs() < 1e-9);
+    assert_eq!(tempo(&f.s).points().len(), 1);
+    assert!(matches!(f.s.run("tempo.remove_point", json!({ "at_bar": 1 })), Err(Error::Refused(_))));
+    assert!(matches!(f.s.run("tempo.remove_point", json!({ "at_bar": 7 })), Err(Error::Refused(_))));
+    assert!(matches!(f.s.run("tempo.set", json!({ "bpm": 1000.0 })), Err(Error::Refused(_))));
+    assert!(matches!(f.s.run("tempo.set", json!({ "bpm": 90.0, "at_bar": 1.5 })), Err(Error::Refused(_))));
+}
+
+#[test]
+fn signatures_change_the_length_of_bars_and_the_cursor_follows() {
+    let mut f = fixture();
+    let (musical, _) = on_bar_3(&mut f);
+    f.s.run("tempo.set_signature", json!({ "beats_per_bar": 6, "beat_unit": 8, "at_bar": 2 })).unwrap();
+    assert_eq!(tempo(&f.s).signatures().len(), 2);
+    // Beats stay where they are; only the bar lines move.
+    assert_eq!(item(&f.s, musical).start, 4.0);
+    // 4/4, then bars of three quarter notes: 0, 2, 3.5, 5 s.
+    f.s.run("cursor.set", json!({ "seconds": 0.0 })).unwrap();
+    let mut stops = Vec::new();
+    for _ in 0..3 {
+        f.s.run("cursor.move_by_bars", json!({ "bars": 1 })).unwrap();
+        stops.push(f.s.view().cursor);
+    }
+    assert_eq!(stops, [2.0, 3.5, 5.0]);
+    f.s.run("cursor.move_by_bars", json!({ "bars": -2 })).unwrap();
+    assert_eq!(f.s.view().cursor, 2.0);
+
+    assert!(matches!(f.s.run("tempo.set_signature", json!({ "beats_per_bar": 4, "beat_unit": 3 })), Err(Error::Refused(_))));
+    assert!(matches!(f.s.run("tempo.remove_signature", json!({ "at_bar": 1 })), Err(Error::Refused(_))));
+    f.s.run("tempo.remove_signature", json!({ "at_bar": 2 })).unwrap();
+    assert_eq!(tempo(&f.s), TempoMap::default());
+}
+
+#[test]
+fn items_can_be_made_absolute_and_musical_again() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    assert_eq!(item(&f.s, f.item).timebase, Timebase::Musical);
+    f.s.run("item.set_timebase", json!({ "timebase": "absolute" })).unwrap();
+    assert_eq!(item(&f.s, f.item).timebase, Timebase::Absolute);
+    f.s.run("tempo.set", json!({ "bpm": 60.0, "at_bar": 1 })).unwrap();
+    assert_eq!(item(&f.s, f.item).start, 1.0);
+    f.s.run("item.set_timebase", json!({ "timebase": "musical" })).unwrap();
+    assert!(matches!(f.s.run("item.set_timebase", json!({ "timebase": "both" })), Err(Error::Refused(_))));
+    assert_eq!(item(&f.s, f.item).timebase, Timebase::Musical);
+}

@@ -5,7 +5,9 @@
 use crate::Error;
 use crate::args::{Args, Param};
 use crate::session::{Placed, Session, Txn};
-use moody_model::{Colour, Input, Item, ItemId, Op, Parent, Track, TrackId, TrackProps, TrackSlot};
+use moody_model::{
+    Colour, Input, Item, ItemId, Op, Parent, Signature, TempoMap, TempoPoint, Timebase, Track, TrackId, TrackProps, TrackSlot,
+};
 
 /// Where an action makes sense. Key bindings are resolved per context.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +78,20 @@ pub fn standard() -> Vec<ActionDef> {
         Param::num("first", "The first device input to record, counted from 1", None),
         Param::num("count", "How many inputs: 1 is mono, 2 is stereo", Some(1.0)),
     ];
+    const CURSOR_BAR: &str = "Bar, counted from 1 as on the ruler; 0 is the bar of the cursor";
+    const AT_BAR: &[Param] = &[Param::num("at_bar", CURSOR_BAR, Some(0.0))];
+    const TEMPO: &[Param] = &[
+        Param::num("bpm", "Quarter notes per minute", None),
+        Param::num("at_bar", CURSOR_BAR, Some(0.0)),
+        Param::flag("ramp", "Change evenly from here to the next tempo, rather than at once", Some(false)),
+    ];
+    const SIGNATURE: &[Param] = &[
+        Param::num("beats_per_bar", "Beats in a bar: the upper number", None),
+        Param::num("beat_unit", "The note that is one beat: the lower number", None),
+        Param::num("at_bar", CURSOR_BAR, Some(0.0)),
+    ];
+    const TIMEBASE: &[Param] =
+        &[Param::text("timebase", "\"musical\" keeps items at their beat, \"absolute\" at their time", None)];
     let mut actions = vec![
         ActionDef {
             id: "edit.undo",
@@ -113,17 +129,42 @@ pub fn standard() -> Vec<ActionDef> {
             Ok(())
         }),
         edit("cursor.move_by_bars", "Move cursor by bars", TIMELINE, BARS, always, |t, a| {
-            let tempo = t.composition().props.tempo;
-            let bar = tempo.bar_secs();
-            let (at, bars) = (t.view.cursor / bar, a.num("bars"));
+            let tempo = &t.composition().props.tempo;
+            let (cursor, bars) = (t.view.cursor, a.num("bars"));
             // From inside a bar, one step back lands on its start and one forward on the
             // next. Within the grace time after a bar line, a step back treats the cursor
             // as still on that line: during playback the cursor has always moved on a
             // little, and stepping back would otherwise never get past the current bar.
-            let grace = a.num("grace").clamp(0.0, bar * 0.5) / bar;
-            let snapped = if bars < 0.0 { (at - grace - 1e-9).ceil() } else { (at + 1e-9).floor() };
-            t.view.cursor = ((snapped + bars) * bar).max(0.0);
+            let here = tempo.bar_at_secs(cursor).max(0.0) as u32;
+            let bar = tempo.bar_start_secs(here + 1) - tempo.bar_start_secs(here);
+            let grace = a.num("grace").clamp(0.0, bar * 0.5);
+            let snapped = match bars < 0.0 {
+                true => (tempo.bar_at_secs((cursor - grace).max(0.0)) - 1e-9).ceil(),
+                false => (tempo.bar_at_secs(cursor) + 1e-9).floor(),
+            };
+            t.view.cursor = tempo.bar_start_secs((snapped + bars).max(0.0) as u32);
             Ok(())
+        }),
+        edit("tempo.set", "Set tempo", TIMELINE, TEMPO, always, |t, a| {
+            let (bpm, ramp, bar) = (a.num("bpm"), a.flag("ramp"), bar_arg(t, a)?);
+            retime(t, |map| map.set_point(TempoPoint { beat: map.beat_of_bar(bar), bpm, ramp }))
+        }),
+        edit("tempo.remove_point", "Remove tempo change", TIMELINE, AT_BAR, always, |t, a| {
+            let bar = bar_arg(t, a)?;
+            retime(t, |map| map.remove_point(map.beat_of_bar(bar)).map(drop))
+        }),
+        edit("tempo.set_signature", "Set time signature", TIMELINE, SIGNATURE, always, |t, a| {
+            let bar = bar_arg(t, a)?;
+            let (beats_per_bar, beat_unit) = (a.num("beats_per_bar"), a.num("beat_unit"));
+            if beats_per_bar.fract() != 0.0 || beat_unit.fract() != 0.0 || beats_per_bar < 1.0 || beat_unit < 1.0 {
+                return Err(Error::Refused("a signature is two whole numbers".into()));
+            }
+            let signature = Signature { bar, beats_per_bar: beats_per_bar.min(1e6) as u32, beat_unit: beat_unit.min(1e6) as u32 };
+            retime(t, |map| map.set_signature(signature))
+        }),
+        edit("tempo.remove_signature", "Remove time signature", TIMELINE, AT_BAR, always, |t, a| {
+            let bar = bar_arg(t, a)?;
+            retime(t, |map| map.remove_signature(bar).map(drop))
         }),
         edit("item.split_at_cursor", "Split items at cursor", TIMELINE, &[], can_split, |t, _| split(t, t.view.cursor)),
         edit("item.split_at", "Split items at time", TIMELINE, AT, has_items, |t, a| split(t, a.num("seconds"))),
@@ -179,6 +220,14 @@ pub fn standard() -> Vec<ActionDef> {
         edit("item.rename", "Rename items", TIMELINE, NAME, has_items, |t, a| {
             let name = Some(a.text("name").trim()).filter(|n| !n.is_empty()).map(String::from);
             each_item(t, |item, _| item.name = name.clone())
+        }),
+        edit("item.set_timebase", "Set item timebase", TIMELINE, TIMEBASE, has_items, |t, a| {
+            let timebase = match a.text("timebase") {
+                "musical" => Timebase::Musical,
+                "absolute" => Timebase::Absolute,
+                other => return Err(Error::Refused(format!("a timebase is \"musical\" or \"absolute\", not \"{other}\""))),
+            };
+            each_item(t, |item, _| item.timebase = timebase)
         }),
         edit("track.add", "Add track", GLOBAL, TRACK_NAME, always, add_track),
         edit("track.delete", "Delete tracks", GLOBAL, &[], has_tracks, |t, _| {
@@ -259,6 +308,11 @@ const ALSO: &[(&str, &str)] = &[
     ("item.set_fade_out", "ramp down"),
     ("item.toggle_mute", "silence, disable, enable"),
     ("item.rename", "name, label, title"),
+    ("item.set_timebase", "musical, absolute, follow tempo, lock to time"),
+    ("tempo.set", "bpm, speed, tempo change, ramp, accelerando, ritardando"),
+    ("tempo.remove_point", "delete tempo change, bpm"),
+    ("tempo.set_signature", "meter, time signature, bar length, 3/4, 6/8"),
+    ("tempo.remove_signature", "delete signature, meter"),
     ("track.add", "new track, create track, insert track"),
     ("track.delete", "remove track"),
     ("track.rename", "name, label, title"),
@@ -452,6 +506,43 @@ fn duplicate(t: &mut Txn, _: &Args) -> Result<(), Error> {
         copy.start += end - start;
         t.view.selection.items.insert(copy.id);
         t.apply(Op::InsertItem { lane: p.lane, item: copy })?;
+    }
+    Ok(())
+}
+
+/// The `at_bar` argument as a bar counted from 0: as given, or the cursor's bar.
+fn bar_arg(t: &Txn, args: &Args) -> Result<u32, Error> {
+    let bar = args.num("at_bar");
+    if bar == 0.0 {
+        Ok(t.composition().props.tempo.bar_at_secs(t.view.cursor).max(0.0) as u32)
+    } else if bar >= 1.0 && bar.fract() == 0.0 && bar <= u32::MAX as f64 {
+        Ok(bar as u32 - 1)
+    } else {
+        Err(Error::Refused("bars are counted in whole numbers from 1".into()))
+    }
+}
+
+/// Changes the tempo map and, in the same step, moves every musical item of the
+/// composition so that it starts on the beat it started on before. Lengths and source
+/// offsets stay: the audio is not stretched.
+fn retime(t: &mut Txn, change: impl FnOnce(&mut TempoMap) -> Result<(), moody_model::Error>) -> Result<(), Error> {
+    let id = t.view.composition;
+    let mut props = t.composition().props.clone();
+    let old = props.tempo.clone();
+    change(&mut props.tempo).map_err(|e| Error::Refused(e.to_string()))?;
+    let new = props.tempo.clone();
+    if new == old {
+        return Ok(());
+    }
+    t.apply(Op::SetComposition { id, props })?;
+    for p in t.items().into_iter().filter(|p| p.item.timebase == Timebase::Musical) {
+        let mut item = p.item;
+        let was = item.start;
+        item.start = new.secs_at(old.beat_at(was)).max(0.0);
+        // Items the change does not reach would otherwise drift by rounding errors.
+        if (item.start - was).abs() > 1e-9 {
+            t.apply(Op::SetItem(item))?;
+        }
     }
     Ok(())
 }

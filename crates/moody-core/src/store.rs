@@ -47,14 +47,26 @@ impl Store {
         Ok(store)
     }
 
-    /// Opens the project at `path`: a project folder, or the document inside one.
+    /// Opens the project at `path`: a project folder, or the document inside one. A
+    /// document in an older format is migrated, and the original is first copied to
+    /// `<name>.v<format>.moody.bak` beside it (S-6); the next save writes the new format.
     pub fn open(path: &Path) -> Result<(Store, Project), StoreError> {
         let dir = if path.is_dir() { path } else { path.parent().unwrap_or(Path::new(".")) };
         // Absolute, so that the paths of sources stay right whatever the working directory.
         let store = Store { dir: fs::canonicalize(dir).map_err(io(dir))? };
         let document = if path.is_dir() { store.find_document()? } else { store.dir.join(path.file_name().unwrap_or_default()) };
         let text = fs::read_to_string(&document).map_err(io(&document))?;
-        let project = Project::from_json(&text).map_err(|e| StoreError(format!("{}: {e}", document.display())))?;
+        let (project, old) =
+            Project::from_json_reporting(&text).map_err(|e| StoreError(format!("{}: {e}", document.display())))?;
+        if let Some(old) = old {
+            let stem = document.file_stem().unwrap_or_default().to_string_lossy();
+            let backup = store.dir.join(format!("{stem}.v{old}.{EXTENSION}.bak"));
+            // One already there is the first original; opening again without saving
+            // would only copy the same file over it.
+            if !backup.exists() {
+                fs::copy(&document, &backup).map_err(io(&backup))?;
+            }
+        }
         Ok((store, project))
     }
 

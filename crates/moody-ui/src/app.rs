@@ -1032,14 +1032,15 @@ impl App {
                 }
             }
             ui.separator();
-            let tempo =
-                self.session.project().composition(self.session.view().composition).map(|c| c.props.tempo).unwrap_or_default();
+            let tempo = self.tempo();
             let t = self.cursor();
-            let beats = t / tempo.beat_secs();
+            let beat = tempo.beat_at(t);
+            let (bar, within) = tempo.bar_at(beat);
+            let signature = tempo.signature_at_bar(bar);
             let position = format!(
                 "{}.{}   {}:{:06.3}",
-                (beats / tempo.beats_per_bar as f64) as u64 + 1,
-                beats as u64 % tempo.beats_per_bar as u64 + 1,
+                bar + 1,
+                (within * signature.beat_unit as f64 / 4.0) as u64 + 1,
                 (t / 60.0) as u64,
                 t % 60.0
             );
@@ -1052,9 +1053,11 @@ impl App {
             ui.label(egui::RichText::new(position).color(TEXT).monospace().size(13.0));
             ui.separator();
             let grid = self.snap_grid();
-            let (bar, whole) = (tempo.bar_secs(), tempo.beat_secs() * tempo.beat_unit as f64);
+            // In quarter-note beats.
+            let (bar, whole) = (signature.bar_beats(), 4.0);
             let snap = if grid < bar { format!("1/{:.0}", whole / grid) } else { format!("{:.0} bar", grid / bar) };
-            let info = format!("{:.0} bpm · {}/{} · snap {snap}", tempo.bpm, tempo.beats_per_bar, tempo.beat_unit);
+            let info =
+                format!("{:.0} bpm · {}/{} · snap {snap}", tempo.bpm_at(beat), signature.beats_per_bar, signature.beat_unit);
             ui.label(egui::RichText::new(info).color(DIM).monospace().size(11.0));
         });
     }
