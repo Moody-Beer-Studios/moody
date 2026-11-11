@@ -1,0 +1,667 @@
+//! The timeline: camera, pointer gestures and drawing. The feel (pan, zoom, paging,
+//! smart zones) is the one tuned in the M0 spike; what is new is that it shows the real
+//! project and that every gesture ends up as an action.
+
+use crate::app::{App, ERASE, MUTE, SELECT, SPLIT};
+use crate::theme::*;
+use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
+use moody_dsp::db_to_gain;
+use moody_model::{FadeShape, Item, ItemId, Tempo, TrackId};
+use serde_json::{Value, json};
+use std::path::Path;
+
+const HEADER_W: f32 = 200.0;
+const RULER_H: f32 = 28.0;
+/// The timeline never ends before this, so there is room to record into.
+const MIN_EXTENT: f64 = 30.0;
+
+/// How long the first notch of a wheel burst waits for a possible middle press, and how
+/// long after a middle release wheel notches are ignored. Seconds.
+const WHEEL_GUARD: f64 = 0.06;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Zone {
+    Body,
+    TrimL,
+    TrimR,
+    FadeIn,
+    FadeOut,
+    Gain,
+}
+
+/// Which smart zone of an item a point is in; `x`, `y` are from the item's top-left and
+/// `w` is its width. Zones give way when the item is too small: gain first, then fades.
+fn zone_at(x: f32, y: f32, w: f32) -> Zone {
+    if w < 24.0 {
+        return Zone::Body;
+    }
+    if y < 12.0 && x < 14.0 {
+        Zone::FadeIn
+    } else if y < 12.0 && x > w - 14.0 {
+        Zone::FadeOut
+    } else if x < 6.0 {
+        Zone::TrimL
+    } else if x > w - 6.0 {
+        Zone::TrimR
+    } else if w > 60.0 && y < 9.0 && (x - w * 0.5).abs() < w * 0.2 {
+        Zone::Gain
+    } else {
+        Zone::Body
+    }
+}
+
+pub(crate) enum Press {
+    None,
+    /// A press on an item with the Select tool. `orig` is the item as it was.
+    Item {
+        id: ItemId,
+        zone: Zone,
+        at: Pos2,
+        orig: Box<Item>,
+        moved: bool,
+    },
+    Empty {
+        at: Pos2,
+    },
+}
+
+struct Hit {
+    item: ItemId,
+    zone: Zone,
+}
+
+fn curve(shape: FadeShape, x: f64) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    match shape {
+        FadeShape::Linear => x as f32,
+        FadeShape::EqualPower => (x * std::f64::consts::FRAC_PI_2).sin() as f32,
+    }
+}
+
+/// The mute, solo and record-arm buttons of a track header whose row spans `y0..y1` and
+/// ends at `right`.
+fn header_buttons(right: f32, y0: f32, y1: f32) -> [Rect; 3] {
+    let cy = (y0 + y1) * 0.5;
+    [2.0, 1.0, 0.0].map(|n: f32| Rect::from_center_size(pos2(right - 18.0 - n * 22.0, cy), egui::vec2(18.0, 16.0)))
+}
+
+impl App {
+    fn tempo(&self) -> Tempo {
+        self.session.project().composition(self.session.view().composition).map(|c| c.props.tempo).unwrap_or_default()
+    }
+
+    /// The tracks in display order, with their depth in the tree.
+    fn rows(&self) -> Vec<(TrackId, usize)> {
+        let composition = self.session.project().composition(self.session.view().composition);
+        composition.map(|c| c.tracks_flat().into_iter().map(|(t, depth)| (t.id, depth)).collect()).unwrap_or_default()
+    }
+
+    /// Zoom time around a fixed screen x so the content under it does not move.
+    pub(crate) fn zoom_time(&mut self, factor: f64, anchor_px: f32) {
+        let t = self.scroll_t + anchor_px as f64 / self.pps;
+        self.pps = (self.pps * factor).clamp(self.min_pps, 20_000.0);
+        self.scroll_t = (t - anchor_px as f64 / self.pps).max(0.0);
+    }
+
+    /// Screen y (within the lanes) of the centre of the selected track, or of the track of
+    /// the selected item.
+    pub(crate) fn selection_y(&self) -> Option<f32> {
+        let selection = &self.session.view().selection;
+        let track = selection.tracks.first().copied().or_else(|| {
+            let item = selection.items.first()?;
+            Some(self.session.project().item(*item)?.track.id)
+        })?;
+        let row = self.rows().iter().position(|(id, _)| *id == track)?;
+        Some((row as f32 + 0.5) * self.track_h - self.scroll_y)
+    }
+
+    /// Track-height zoom keeps the selection in place when it is on screen.
+    fn track_zoom_anchor(&self, fallback: f32) -> f32 {
+        self.selection_y().filter(|y| *y >= 0.0 && *y <= self.view_h).unwrap_or(fallback)
+    }
+
+    pub(crate) fn zoom_tracks(&mut self, factor: f32, anchor_px: f32) {
+        let y = (self.scroll_y + anchor_px) / self.track_h;
+        self.track_h = (self.track_h * factor).clamp(16.0, 260.0);
+        self.scroll_y = (y * self.track_h - anchor_px).max(0.0);
+    }
+
+    /// One scroll step, already in points. Returns false when it was swallowed.
+    fn apply_wheel(&mut self, d: egui::Vec2, modifiers: egui::Modifiers, ax: f32, ay: f32) -> bool {
+        if modifiers.command {
+            self.cmd_gesture = true;
+            // Scroll up / away = zoom out.
+            let f = (-(d.x + d.y) / 200.0).exp();
+            if modifiers.alt {
+                self.zoom_tracks(f, self.track_zoom_anchor(ay));
+            } else {
+                self.zoom_time(f as f64, ax);
+            }
+        } else if self.cmd_gesture {
+            // Tail of a zoom gesture after ⌘ was released: swallow it.
+            return false;
+        } else if modifiers.alt && modifiers.shift {
+            self.wave_zoom = (self.wave_zoom * (1.0 + (d.x + d.y) * 0.004)).clamp(0.25, 8.0);
+        } else {
+            // A plain mouse wheel has no x axis: ⇧ turns it sideways.
+            let d = if modifiers.shift && d.x == 0.0 { egui::vec2(d.y, 0.0) } else { d };
+            self.scroll_t -= d.x as f64 / self.pps;
+            self.scroll_y -= d.y;
+        }
+        true
+    }
+
+    /// Snap grid follows zoom: the finest power-of-two division of the beat (down to a
+    /// sixteenth of it) whose lines are still at least 12 points apart.
+    pub(crate) fn snap_grid(&self) -> f64 {
+        let mut grid = self.tempo().beat_secs() / 16.0;
+        while grid * self.pps < 12.0 {
+            grid *= 2.0;
+        }
+        grid
+    }
+
+    /// `t` on the snap grid, or as it is with snap suspended.
+    fn place(&self, t: f64, snap: bool) -> f64 {
+        let grid = self.snap_grid();
+        (if snap { (t / grid).round() * grid } else { t }).max(0.0)
+    }
+
+    fn hit(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<Hit> {
+        if !lanes.contains(p) {
+            return None;
+        }
+        let y = p.y - lanes.top() + self.scroll_y;
+        let row = (y / self.track_h) as usize;
+        let track = self.session.project().track(rows.get(row)?.0)?;
+        let t = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
+        // The last one drawn is on top.
+        let item = track.items().filter(|it| t >= it.start && t < it.end()).last()?;
+        let x = ((t - item.start) * self.pps) as f32;
+        let zone = zone_at(x, y - row as f32 * self.track_h - 2.0, (item.len * self.pps) as f32);
+        Some(Hit { item: item.id, zone })
+    }
+
+    /// Turns the drag so far into the action it stands for, and previews that.
+    fn apply_drag(&mut self, p: Pos2, snap: bool, slip: bool) {
+        let (pps, track_h) = (self.pps, self.track_h);
+        let Press::Item { zone, at, orig, moved, .. } = &mut self.press else { return };
+        if !*moved && (p - *at).length() < 3.0 {
+            return;
+        }
+        *moved = true;
+        let (zone, orig) = (*zone, orig.clone());
+        let dt = (p.x - at.x) as f64 / pps;
+        let dy = p.y - at.y;
+        match zone {
+            Zone::Body if slip => self.preview("item.slip_by", json!({ "seconds": dt })),
+            Zone::Body => {
+                let start = self.place(orig.start + dt, snap);
+                let tracks = (dy / track_h).round();
+                self.preview("item.move_by", json!({ "seconds": start - orig.start, "tracks": tracks }));
+            }
+            Zone::TrimL => {
+                let start = self.place(orig.start + dt, snap);
+                self.preview("item.trim_by", json!({ "start": start - orig.start }));
+            }
+            Zone::TrimR => {
+                let end = self.place(orig.end() + dt, snap);
+                self.preview("item.trim_by", json!({ "end": end - orig.end() }));
+            }
+            Zone::FadeIn => self.preview("item.set_fade_in", json!({ "seconds": (orig.fade_in.len + dt).max(0.0) })),
+            Zone::FadeOut => self.preview("item.set_fade_out", json!({ "seconds": (orig.fade_out.len - dt).max(0.0) })),
+            // A tenth of a decibel per point.
+            Zone::Gain => self.preview("item.set_gain", json!({ "db": (orig.gain_db - dy as f64 * 0.1).clamp(-60.0, 24.0) })),
+        }
+    }
+
+    pub(crate) fn timeline(&mut self, ui: &mut egui::Ui) {
+        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
+        let rect = resp.rect;
+        let lanes = Rect::from_min_max(pos2(rect.left() + HEADER_W, rect.top() + RULER_H), rect.max);
+        let (mods, hover, pressed, down, released) = ui.input(|i| {
+            (
+                i.modifiers,
+                i.pointer.hover_pos(),
+                i.pointer.primary_pressed(),
+                i.pointer.primary_down(),
+                i.pointer.primary_released(),
+            )
+        });
+        let over = hover.filter(|p| rect.contains(*p));
+        let rows = self.rows();
+        self.lanes = lanes;
+
+        // ---- camera ---------------------------------------------------------------
+        // Raw wheel / pinch events, not egui's smoothed values: a ⌘-scroll zoom must stop
+        // dead when ⌘ is released, instead of its momentum tail turning into something else.
+        let content_end = self.session.project().composition(self.session.view().composition).map_or(0.0, |c| c.end());
+        let end = content_end.max(self.cursor()).max(MIN_EXTENT);
+        let view_w = lanes.width() as f64;
+        self.min_pps = (view_w * 0.7 / end).min(20_000.0);
+        self.pps = self.pps.max(self.min_pps);
+        let (events, now) = ui.input(|i| (i.events.clone(), i.time));
+        if now - self.last_wheel > 0.15 {
+            self.cmd_gesture = false;
+        }
+        let mut user_moved = false;
+        let (mid_down, pointer_delta) = ui.input(|i| (i.pointer.middle_down(), i.pointer.delta()));
+        if let Some(p) = over {
+            let ax = (p.x - lanes.left()).max(0.0);
+            let ay = (p.y - lanes.top()).max(0.0);
+            for ev in &events {
+                match ev {
+                    egui::Event::Zoom(f) => {
+                        if mods.alt {
+                            self.zoom_tracks(*f, self.track_zoom_anchor(ay));
+                        } else {
+                            self.zoom_time(*f as f64, ax);
+                        }
+                        user_moved = true;
+                    }
+                    egui::Event::MouseWheel { unit, delta, modifiers, phase, source } => {
+                        if mid_down {
+                            // Pressing the wheel tends to nudge it; a drag owns the view.
+                            continue;
+                        }
+                        self.last_wheel = now;
+                        // The swallow after a ⌘-zoom covers only the rest of that gesture
+                        // (fingers still down, then momentum). Fingers touching down again,
+                        // or a physical wheel, which has no tail, are new input.
+                        let fresh_touch = *phase == egui::TouchPhase::Start && *source != egui::MouseWheelSource::Momentum;
+                        if !modifiers.command && (fresh_touch || *source == egui::MouseWheelSource::Wheel) {
+                            self.cmd_gesture = false;
+                        }
+                        let mut d = match unit {
+                            egui::MouseWheelUnit::Point => *delta,
+                            egui::MouseWheelUnit::Line => *delta * 40.0,
+                            egui::MouseWheelUnit::Page => *delta * 400.0,
+                        };
+                        // A physical wheel often turns a notch while it is being pressed
+                        // or released as the middle button. Hold back the first notch of a
+                        // burst briefly; a middle press inside that window discards it.
+                        let physical = *source == egui::MouseWheelSource::Wheel
+                            || (*source == egui::MouseWheelSource::Unknown && *unit == egui::MouseWheelUnit::Line);
+                        if physical {
+                            if now - self.mid_released_at < WHEEL_GUARD {
+                                continue;
+                            }
+                            let burst_start = now - self.last_phys_wheel > 0.15;
+                            self.last_phys_wheel = now;
+                            if let Some((_, held, _, _, _)) = self.wheel_pending.take() {
+                                d += held; // second notch: it is a real scroll, release both
+                            } else if burst_start {
+                                self.wheel_pending = Some((now, d, *modifiers, ax, ay));
+                                continue;
+                            }
+                        }
+                        user_moved |= self.apply_wheel(d, *modifiers, ax, ay);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if mid_down {
+            self.wheel_pending = None;
+            self.mid_released_at = now;
+        } else if let Some((t, d, m, ax, ay)) = self.wheel_pending {
+            if now - t >= WHEEL_GUARD {
+                self.wheel_pending = None;
+                user_moved |= self.apply_wheel(d, m, ax, ay);
+            } else {
+                ui.ctx().request_repaint();
+            }
+        }
+        // Middle-button drag grabs the view and moves it with the pointer.
+        self.mid_pan = mid_down && (self.mid_pan || over.is_some());
+        if self.mid_pan {
+            self.scroll_t -= pointer_delta.x as f64 / self.pps;
+            self.scroll_y -= pointer_delta.y;
+            user_moved = true;
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        }
+        self.view_h = lanes.height();
+        let total_h = rows.len() as f32 * self.track_h;
+        self.view_dur = view_w / self.pps;
+        // Never more than 30% of the view empty past the content, in either axis.
+        let max_t = (end - 0.7 * self.view_dur).max(0.0);
+        self.scroll_t = self.scroll_t.clamp(0.0, max_t);
+        self.scroll_y = self.scroll_y.clamp(0.0, (total_h - lanes.height() * 0.7).max(0.0));
+
+        // Follow: page (never glide) when the playhead nears the right edge. A user
+        // scroll or zoom that leaves the playhead off screen, or past the paging line,
+        // switches following off (otherwise scrolling back to earlier material would be
+        // yanked forward the moment the playhead crossed that line); one that keeps or
+        // brings it inside keeps following.
+        let playhead_x = (self.cursor() - self.scroll_t) * self.pps;
+        if user_moved {
+            self.follow = playhead_x >= 0.0 && playhead_x <= view_w * 0.95;
+        }
+        if self.reveal {
+            self.follow = true;
+        }
+        if (self.playing || self.reveal) && self.follow && !self.mid_pan && (playhead_x > view_w * 0.95 || playhead_x < 0.0) {
+            self.scroll_t = (self.cursor() - 0.05 * self.view_dur).clamp(0.0, max_t.max(self.cursor() - 0.9 * self.view_dur));
+        }
+        self.reveal = false;
+
+        // ---- pointer --------------------------------------------------------------
+        let time_at = |app: &App, p: Pos2| app.scroll_t + (p.x - lanes.left()) as f64 / app.pps;
+        let row_at =
+            |app: &App, p: Pos2| rows.get(((p.y - lanes.top() + app.scroll_y) / app.track_h).max(0.0) as usize).map(|r| r.0);
+        let snap = !mods.command;
+
+        for file in ui.input(|i| i.raw.dropped_files.clone()) {
+            let path = file.path().to_path_buf();
+            let (at, track) = match over.filter(|p| lanes.contains(*p)) {
+                Some(p) => (self.place(time_at(self, p), snap), row_at(self, p)),
+                None => (self.cursor(), None),
+            };
+            self.import(&path, at, track);
+        }
+
+        let hit = over.and_then(|p| self.hit(lanes, p, &rows));
+        if let (true, Some(p)) = (pressed, over) {
+            if p.y < lanes.top() && p.x >= lanes.left() {
+                let at = self.place(time_at(self, p), snap);
+                self.act("cursor.set", json!({ "seconds": at }));
+            } else if p.x < lanes.left() && p.y >= lanes.top() {
+                if let Some(track) = row_at(self, p) {
+                    self.session.view_mut().selection.tracks = [track].into();
+                    let row = rows.iter().position(|r| r.0 == track).unwrap_or(0);
+                    let y0 = lanes.top() + row as f32 * self.track_h - self.scroll_y;
+                    let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + self.track_h - 1.0);
+                    let actions = ["track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
+                    if let Some(n) = buttons.iter().position(|b| b.contains(p)) {
+                        self.act(actions[n], Value::Null);
+                    }
+                }
+            } else if let Some(hit) = &hit {
+                let selected = self.session.view().selection.items.contains(&hit.item);
+                let only = |app: &mut App| app.session.view_mut().selection.items = [hit.item].into();
+                match self.tool {
+                    SELECT if mods.shift => {
+                        let items = &mut self.session.view_mut().selection.items;
+                        if !items.remove(&hit.item) {
+                            items.insert(hit.item);
+                        }
+                    }
+                    SELECT => {
+                        if !selected {
+                            only(self);
+                        }
+                        if let Some(found) = self.session.project().item(hit.item) {
+                            self.press = Press::Item {
+                                id: hit.item,
+                                zone: hit.zone,
+                                at: p,
+                                orig: Box::new(found.item.clone()),
+                                moved: false,
+                            };
+                        }
+                    }
+                    SPLIT => {
+                        only(self);
+                        let at = self.place(time_at(self, p), snap);
+                        self.act("item.split_at", json!({ "seconds": at }));
+                    }
+                    ERASE => {
+                        only(self);
+                        self.act("item.delete", Value::Null);
+                    }
+                    MUTE => {
+                        only(self);
+                        self.act("item.toggle_mute", Value::Null);
+                    }
+                    _ => {}
+                }
+            } else if lanes.contains(p) {
+                self.press = Press::Empty { at: p };
+            }
+        }
+        if let (true, Some(p)) = (down, hover) {
+            self.apply_drag(p, snap, mods.ctrl);
+        }
+        if released {
+            match std::mem::replace(&mut self.press, Press::None) {
+                Press::Empty { at } => {
+                    let at = self.place(time_at(self, at), snap);
+                    self.act("select.none", Value::Null);
+                    self.act("cursor.set", json!({ "seconds": at }));
+                }
+                // A plain click on one of several selected items selects just that one.
+                Press::Item { id, moved: false, .. } => self.session.view_mut().selection.items = [id].into(),
+                _ => {}
+            }
+            self.session.commit_preview();
+        }
+        let dragged_zone = match &self.press {
+            Press::Item { zone, .. } => Some(*zone),
+            _ => None,
+        };
+        let active_zone = dragged_zone.or(hit.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone));
+        if let Some(zone) = active_zone {
+            ui.ctx().set_cursor_icon(match zone {
+                Zone::Body => CursorIcon::Grab,
+                Zone::TrimL | Zone::TrimR => CursorIcon::ResizeHorizontal,
+                Zone::FadeIn | Zone::FadeOut => CursorIcon::Crosshair,
+                Zone::Gain => CursorIcon::ResizeVertical,
+            });
+        } else if hit.is_some() && self.tool == SPLIT {
+            ui.ctx().set_cursor_icon(CursorIcon::VerticalText);
+        }
+
+        // ---- drawing: nothing below changes any state -----------------------------
+        let app = &*self;
+        let project = app.session.project();
+        let selection = &app.session.view().selection;
+        let (pps, scroll_t, track_h) = (app.pps, app.scroll_t, app.track_h);
+        let to_x = |t: f64| lanes.left() + ((t - scroll_t) * pps) as f32;
+        let t_left = scroll_t;
+        let t_right = scroll_t + lanes.width() as f64 / pps;
+        let tempo = app.tempo();
+        let bar = tempo.bar_secs();
+
+        painter.rect_filled(rect, 0.0, BG);
+        painter.rect_filled(Rect::from_min_max(rect.min, pos2(rect.right(), lanes.top())), 0.0, PANEL);
+        let mut step = bar;
+        while step * pps < 70.0 {
+            step *= 2.0;
+        }
+        let lane_clip = painter.with_clip_rect(lanes);
+        let ruler_clip =
+            painter.with_clip_rect(Rect::from_min_max(pos2(lanes.left(), rect.top()), pos2(rect.right(), lanes.top())));
+        let head_clip =
+            painter.with_clip_rect(Rect::from_min_max(pos2(rect.left(), lanes.top()), pos2(lanes.left(), rect.bottom())));
+        let font = FontId::monospace(10.0);
+        let mut t = (t_left / step).floor() * step;
+        while t < t_right {
+            let x = to_x(t).round();
+            lane_clip
+                .line_segment([pos2(x, lanes.top()), pos2(x, lanes.bottom())], Stroke::new(1.0, Color32::from_white_alpha(16)));
+            ruler_clip.text(
+                pos2(x + 4.0, rect.top() + 8.0),
+                Align2::LEFT_TOP,
+                format!("{}", (t / bar).round() as i64 + 1),
+                font.clone(),
+                DIM,
+            );
+            t += step;
+        }
+        let grid = app.snap_grid();
+        if grid < step {
+            let mut t = (t_left / grid).floor() * grid;
+            while t < t_right {
+                let x = to_x(t).round();
+                lane_clip.line_segment(
+                    [pos2(x, lanes.top()), pos2(x, lanes.bottom())],
+                    Stroke::new(1.0, Color32::from_white_alpha(7)),
+                );
+                t += grid;
+            }
+        }
+
+        let first = (app.scroll_y / track_h) as usize;
+        let last = (((app.scroll_y + lanes.height()) / track_h) as usize + 1).min(rows.len());
+        let mut mesh = Mesh::default();
+        let mut hot: Option<(Rect, &Item)> = None;
+        for (row, (track_id, depth)) in rows.iter().enumerate().take(last).skip(first) {
+            let Some(track) = project.track(*track_id) else { continue };
+            let props = &track.props;
+            let colour = props.colour.map_or(PALETTE[row % PALETTE.len()], |c| [c.0, c.1, c.2]);
+            let y0 = lanes.top() + row as f32 * track_h - app.scroll_y;
+            let y1 = y0 + track_h;
+            let track_selected = selection.tracks.contains(track_id);
+            let head = if track_selected { tint([0x3a, 0x3e, 0x50], 0.6, PANEL) } else { PANEL };
+            lane_clip.rect_filled(Rect::from_min_max(pos2(lanes.left(), y0), pos2(lanes.right(), y1 - 1.0)), 0.0, LANE);
+            head_clip.rect_filled(Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0)), 0.0, head);
+            let indent = rect.left() + 8.0 + *depth as f32 * 12.0;
+            head_clip.rect_filled(
+                Rect::from_min_max(pos2(indent, y0 + 4.0), pos2(indent + 4.0, y1 - 5.0)),
+                2.0,
+                tint(colour, 1.0, BG),
+            );
+            head_clip.text(
+                pos2(indent + 12.0, (y0 + y1) * 0.5),
+                Align2::LEFT_CENTER,
+                &props.name,
+                FontId::proportional(12.0),
+                if props.mute { DIM } else { TEXT },
+            );
+            if track_h >= 20.0 {
+                let states = [("M", props.mute, MUTED), ("S", props.solo, SOLO), ("R", props.armed, ARMED)];
+                for (button, (label, on, lit)) in header_buttons(lanes.left() - 1.0, y0, y1 - 1.0).into_iter().zip(states) {
+                    head_clip.rect_filled(button, 3.0, if on { lit } else { LINE });
+                    head_clip.text(
+                        button.center(),
+                        Align2::CENTER_CENTER,
+                        label,
+                        FontId::proportional(10.0),
+                        if on { BG } else { DIM },
+                    );
+                }
+            }
+
+            for item in track.items() {
+                if item.end() <= t_left || item.start >= t_right {
+                    continue;
+                }
+                let quiet = props.mute || item.mute;
+                let strength = if quiet { 0.4 } else { 1.0 };
+                let selected = selection.items.contains(&item.id);
+                let x0 = to_x(item.start);
+                let x1 = to_x(item.end());
+                let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(x1 - 1.0, y1 - 3.0));
+                lane_clip.rect_filled(r, 4.0, tint(colour, if selected { 0.42 } else { 0.24 } * strength, LANE));
+                if hit.as_ref().is_some_and(|h| h.item == item.id)
+                    || matches!(&app.press, Press::Item { id, .. } if *id == item.id)
+                {
+                    hot = Some((r, item));
+                }
+
+                // Waveform: one min/max column per point, emitted as a triangle strip
+                // into a single mesh for the whole frame.
+                if let (Some(audio), Some(peaks)) = (app.media.get(item.source), app.peaks.get(&item.source)) {
+                    let wave = tint(colour, strength, LANE);
+                    let cy = r.center().y;
+                    let amp = (r.height() * 0.5 - 1.0) * app.wave_zoom * db_to_gain(item.gain_db);
+                    let limit = r.height() * 0.5;
+                    let xa = x0.max(lanes.left()).floor();
+                    let xb = (x1 - 1.0).min(lanes.right());
+                    let col = 1.0 / pps;
+                    let base = mesh.vertices.len() as u32;
+                    let mut n = 0u32;
+                    let mut x = xa;
+                    while x <= xb {
+                        let local = ((x - x0) as f64 / pps).max(0.0);
+                        let (lo, hi) = peaks.range(audio, item.offset + local, item.offset + local + col);
+                        let mut fade = 1.0;
+                        if local < item.fade_in.len {
+                            fade *= curve(item.fade_in.shape, local / item.fade_in.len);
+                        }
+                        if item.len - local < item.fade_out.len {
+                            fade *= curve(item.fade_out.shape, (item.len - local) / item.fade_out.len);
+                        }
+                        let top = (hi * amp * fade).clamp(0.5, limit);
+                        let bottom = (-lo * amp * fade).clamp(0.5, limit);
+                        mesh.colored_vertex(pos2(x, cy - top), wave);
+                        mesh.colored_vertex(pos2(x, cy + bottom), wave);
+                        if n > 0 {
+                            let i = base + n * 2;
+                            mesh.add_triangle(i - 2, i - 1, i);
+                            mesh.add_triangle(i - 1, i + 1, i);
+                        }
+                        n += 1;
+                        x += 1.0;
+                    }
+                }
+
+                if r.width() > 48.0 && track_h > 30.0 {
+                    let stem = || {
+                        project
+                            .source(item.source)
+                            .and_then(|s| Path::new(&s.path).file_stem().map(|n| n.to_string_lossy().to_string()))
+                    };
+                    let label = item.name.clone().or_else(stem).unwrap_or_default();
+                    lane_clip.with_clip_rect(r).text(
+                        pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0),
+                        Align2::LEFT_TOP,
+                        label,
+                        FontId::proportional(10.0),
+                        if quiet { DIM } else { TEXT },
+                    );
+                }
+                if selected {
+                    for y in [r.top(), r.bottom()] {
+                        lane_clip.line_segment([pos2(r.left(), y), pos2(r.right(), y)], Stroke::new(1.0, ACCENT));
+                    }
+                }
+            }
+        }
+        lane_clip.add(Shape::mesh(mesh));
+        if rows.is_empty() {
+            painter.text(lanes.center(), Align2::CENTER_CENTER, "Drop audio files here", FontId::proportional(15.0), FAINT);
+        }
+
+        // The smart zone under the pointer lights up before the click; during a gain
+        // drag the level is shown.
+        if let (Some((r, item)), Some(zone), true) = (hot, active_zone, app.tool == SELECT) {
+            let (x0, x1, y0, y1, w) = (r.left(), r.right(), r.top(), r.bottom(), r.width());
+            let lit = match zone {
+                Zone::Body => None,
+                Zone::TrimL => Some(Rect::from_min_max(pos2(x0, y0), pos2(x0 + 6.0, y1))),
+                Zone::TrimR => Some(Rect::from_min_max(pos2(x1 - 6.0, y0), pos2(x1, y1))),
+                Zone::FadeIn => Some(Rect::from_min_max(pos2(x0, y0), pos2(x0 + 14.0, y0 + 12.0))),
+                Zone::FadeOut => Some(Rect::from_min_max(pos2(x1 - 14.0, y0), pos2(x1, y0 + 12.0))),
+                Zone::Gain => Some(Rect::from_min_max(pos2(x0 + w * 0.3, y0), pos2(x0 + w * 0.7, y0 + 9.0))),
+            };
+            if let Some(lit) = lit {
+                lane_clip.rect_filled(lit, 2.0, Color32::from_rgba_unmultiplied(0xf4, 0xb6, 0x3f, 150));
+            }
+            if dragged_zone == Some(Zone::Gain) {
+                lane_clip.text(
+                    pos2(r.center().x, y0 + 12.0),
+                    Align2::CENTER_TOP,
+                    format!("{:+.1} dB", item.gain_db),
+                    FontId::monospace(11.0),
+                    TEXT,
+                );
+            }
+        }
+
+        let px = to_x(app.cursor()).round();
+        if px >= lanes.left() {
+            painter.line_segment([pos2(px, rect.top()), pos2(px, rect.bottom())], Stroke::new(1.0, ACCENT));
+            painter.add(Shape::convex_polygon(
+                vec![pos2(px - 5.0, rect.top()), pos2(px + 6.0, rect.top()), pos2(px + 0.5, rect.top() + 9.0)],
+                ACCENT,
+                Stroke::NONE,
+            ));
+        }
+        painter.line_segment(
+            [pos2(lanes.left() - 1.0, rect.top()), pos2(lanes.left() - 1.0, rect.bottom())],
+            Stroke::new(1.0, LINE),
+        );
+        painter.line_segment([pos2(rect.left(), lanes.top()), pos2(rect.right(), lanes.top())], Stroke::new(1.0, LINE));
+    }
+}

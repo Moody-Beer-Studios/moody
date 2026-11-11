@@ -44,13 +44,22 @@ root):
   follows device and rate changes, loops, and renders offline. Try it with
   `cargo run --release -p moody-engine --example play -- spikes/sound/media/*.wav`.
 
+- `moody-ui` and the `moody` binary: the feel spike's timeline on the real project, with
+  real waveforms. Smart-zone drags (move, trim, fade, gain, slip), the Select, Split,
+  Erase and Mute tools, selection, undo and redo, track mute / solo / arm, play from the
+  playhead, and audio files dropped on the window. A drag is previewed live through the
+  action it will become, and ends as one undo step. Run it with
+  `cargo run --release -p moody -- spikes/sound/media/*.wav`.
+
 Engine work still open: reading audio from disk while playing (sources are decoded into
 memory, WAV only), devices that are not 32-bit float, and the audio workgroup. Callback
 timestamps and the stored latency offset come with recording.
 
-Still to come, in order: the app shell on the feel spike's timeline, project folder and
-peaks cache, recording, the remaining editing (glue, snapping, tools), then palette,
-keymap file and idea projects.
+Window work still open: key bindings are fixed until the keymap file exists, `⌥`-drag to
+duplicate, and the Range, Glue, Draw, Stretch and Listen tools.
+
+Still to come, in order: project folder and peaks cache, recording, the remaining editing
+(glue, snapping to items), then palette, keymap file and idea projects.
 
 ## M2 — Record a song
 

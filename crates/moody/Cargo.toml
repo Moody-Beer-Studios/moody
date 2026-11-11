@@ -1,0 +1,10 @@
+[package]
+name = "moody"
+description = "Moody, a digital audio workstation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+moody-ui = { path = "../moody-ui" }
+assert_no_alloc = "1.1.2"

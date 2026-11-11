@@ -307,3 +307,78 @@ fn a_long_session_undoes_back_to_the_start_and_redoes_to_the_end() {
         assert_eq!(&Project::from_json(&state.to_json()).unwrap(), state);
     }
 }
+
+#[test]
+fn a_drag_is_previewed_live_and_ends_as_one_undo_step() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.set_gain", json!({ "db": -3.0 })).unwrap();
+    f.s.run("edit.undo", Value::Null).unwrap();
+    let before = f.s.project().clone();
+
+    // Every call describes the whole drag so far, from where it began.
+    for seconds in [0.5, 1.0, 2.5] {
+        f.s.preview("item.move_by", json!({ "seconds": seconds })).unwrap();
+        assert_eq!(item(&f.s, f.item).start, 1.0 + seconds);
+    }
+    // Back at the start, nothing has changed, and what could be redone still can.
+    f.s.preview("item.move_by", json!({ "seconds": 0.0 })).unwrap();
+    assert_eq!(f.s.project(), &before);
+    f.s.commit_preview();
+    assert_eq!((f.s.undo_title(), f.s.redo_title()), (Some("Set up"), Some("Set item gain")));
+
+    f.s.preview("item.move_by", json!({ "seconds": 1.0 })).unwrap();
+    f.s.preview("item.move_by", json!({ "seconds": 2.0, "tracks": 1 })).unwrap();
+    f.s.commit_preview();
+    assert_eq!(item(&f.s, f.item).start, 3.0);
+    assert_eq!(f.s.project().item(f.item).unwrap().track.id, f.second);
+    assert_eq!(f.s.undo_title(), Some("Move items"));
+    assert!(!f.s.enabled("edit.redo"));
+    f.s.run("edit.undo", Value::Null).unwrap();
+    assert_eq!(f.s.project(), &before);
+    assert_eq!(f.s.undo_title(), Some("Set up"), "the whole drag was one step");
+}
+
+#[test]
+fn a_cancelled_drag_leaves_no_trace() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.set_gain", json!({ "db": -3.0 })).unwrap();
+    f.s.run("edit.undo", Value::Null).unwrap();
+    let before = f.s.project().clone();
+    f.s.preview("item.trim_by", json!({ "start": 1.0 })).unwrap();
+    f.s.preview("item.trim_by", json!({ "start": 2.0 })).unwrap();
+    assert!(f.s.previewing());
+    f.s.cancel_preview();
+    assert_eq!(f.s.project(), &before);
+    assert_eq!((f.s.undo_title(), f.s.redo_title()), (Some("Set up"), Some("Set item gain")));
+    assert!(matches!(f.s.preview("edit.undo", Value::Null), Err(Error::Refused(_))));
+
+    // Any other action ends a drag that was left open, keeping what it did.
+    f.s.preview("item.move_by", json!({ "seconds": 1.0 })).unwrap();
+    f.s.run("item.toggle_mute", Value::Null).unwrap();
+    f.s.run("edit.undo", Value::Null).unwrap();
+    assert_eq!(item(&f.s, f.item).start, 2.0);
+}
+
+#[test]
+fn the_cursor_moves_by_bars_and_split_takes_a_time() {
+    let mut f = fixture();
+    // 120 bpm in 4/4: a bar is 2 s.
+    f.s.run("cursor.set", json!({ "seconds": 3.0 })).unwrap();
+    f.s.run("cursor.move_by_bars", json!({ "bars": -1 })).unwrap();
+    assert_eq!(f.s.view().cursor, 2.0);
+    f.s.run("cursor.move_by_bars", json!({ "bars": -1 })).unwrap();
+    assert_eq!(f.s.view().cursor, 0.0);
+    f.s.run("cursor.move_by_bars", json!({ "bars": -4 })).unwrap();
+    assert_eq!(f.s.view().cursor, 0.0);
+    f.s.run("cursor.set", json!({ "seconds": 3.0 })).unwrap();
+    f.s.run("cursor.move_by_bars", json!({ "bars": 4 })).unwrap();
+    assert_eq!(f.s.view().cursor, 10.0);
+
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.split_at", json!({ "seconds": 4.25 })).unwrap();
+    let starts: Vec<f64> = items(&f.s).iter().map(|i| i.start).collect();
+    assert_eq!(starts, [1.0, 4.25]);
+    assert_eq!(f.s.view().cursor, 10.0);
+}

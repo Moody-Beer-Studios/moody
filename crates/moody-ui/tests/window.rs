@@ -1,0 +1,298 @@
+//! Drives the real window code with a simulated pointer and keyboard. No window is
+//! opened and no audio device is used; what is checked is that gestures turn into the
+//! right actions and that the frame draws.
+
+use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
+use moody_model::{Item, Track};
+use moody_ui::App;
+use std::path::PathBuf;
+use std::time::Instant;
+
+const CMD: Modifiers = Modifiers { alt: false, ctrl: false, shift: false, mac_cmd: true, command: true };
+const SHIFT: Modifiers = Modifiers { alt: false, ctrl: false, shift: true, mac_cmd: false, command: false };
+const NONE: Modifiers = Modifiers::NONE;
+
+struct Rig {
+    ctx: egui::Context,
+    app: App,
+    time: f64,
+    /// Mesh vertices in the last frame: the waveforms.
+    vertices: usize,
+}
+
+/// A 4 s, 48 kHz file of a decaying tone, written once per test into Cargo's temp folder.
+fn wav(name: &str) -> PathBuf {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let samples: Vec<f32> = (0..48_000 * 4).flat_map(|i| [(i as f32 * 0.05).sin() * (1.0 - i as f32 / 192_000.0); 2]).collect();
+    moody_engine::save_wav(&path, 48_000, &samples).unwrap();
+    path
+}
+
+impl Rig {
+    /// A window with two tracks, "one" and "two", each holding one item from 0 to 4 s.
+    fn new(test: &str) -> Self {
+        let files = vec![wav(&format!("{test}-one.wav")), wav(&format!("{test}-two.wav"))];
+        let mut rig = Self { ctx: egui::Context::default(), app: App::new(files, Instant::now(), false), time: 0.0, vertices: 0 };
+        for _ in 0..3 {
+            rig.frame(vec![], NONE);
+        }
+        assert_eq!(rig.app.message(), "");
+        rig
+    }
+
+    fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
+        let mut events = events;
+        events.insert(0, Event::ModifiersChanged(modifiers));
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))),
+            time: Some(self.time),
+            events,
+            focused: true,
+            ..Default::default()
+        };
+        self.time += 1.0 / 60.0;
+        let app = &mut self.app;
+        let mut output = self.ctx.run_ui(input, |ui| app.frame(ui));
+        // There is no renderer to hand the font texture to.
+        output.textures_delta.clear();
+        self.vertices = output
+            .shapes
+            .iter()
+            .map(|clipped| match &clipped.shape {
+                egui::Shape::Mesh(mesh) => mesh.vertices.len(),
+                _ => 0,
+            })
+            .sum();
+    }
+
+    /// The point in the lanes at `secs` on the timeline, `part` of the way down track `row`.
+    fn at(&self, secs: f64, row: usize, part: f32) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.lanes.top() + (row as f32 + part) * l.track_h)
+    }
+
+    fn press(&mut self, pos: Pos2, modifiers: Modifiers) {
+        self.frame(vec![Event::PointerMoved(pos)], modifiers);
+        self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers }], modifiers);
+    }
+
+    fn move_to(&mut self, pos: Pos2, modifiers: Modifiers) {
+        self.frame(vec![Event::PointerMoved(pos)], modifiers);
+    }
+
+    fn release(&mut self, pos: Pos2, modifiers: Modifiers) {
+        self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers }], modifiers);
+    }
+
+    fn click(&mut self, pos: Pos2, modifiers: Modifiers) {
+        self.press(pos, modifiers);
+        self.release(pos, modifiers);
+    }
+
+    fn drag(&mut self, from: Pos2, to: Pos2, modifiers: Modifiers) {
+        self.press(from, modifiers);
+        self.move_to(from + (to - from) * 0.5, modifiers);
+        self.move_to(to, modifiers);
+        self.release(to, modifiers);
+    }
+
+    fn key(&mut self, key: Key, modifiers: Modifiers) {
+        for pressed in [true, false] {
+            self.frame(vec![Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers }], modifiers);
+        }
+    }
+
+    fn tracks(&self) -> Vec<&Track> {
+        self.app.session().project().all_tracks()
+    }
+
+    /// The items of track `row`, in time order.
+    fn items(&self, row: usize) -> Vec<Item> {
+        self.tracks()[row].items().cloned().collect()
+    }
+
+    fn selected(&self) -> usize {
+        self.app.session().view().selection.items.len()
+    }
+}
+
+#[test]
+fn files_become_tracks_with_waveforms() {
+    let rig = Rig::new("files");
+    let names: Vec<&str> = rig.tracks().iter().map(|t| t.props.name.as_str()).collect();
+    assert_eq!(names, ["files-one", "files-two"]);
+    assert_eq!((rig.items(0)[0].start, rig.items(0)[0].len), (0.0, 4.0));
+    assert!(rig.tracks().iter().all(|t| t.props.colour.is_some()));
+    // Two items of 4 s at 60 points per second, two vertices per point.
+    assert!(rig.vertices > 800, "only {} waveform vertices were drawn", rig.vertices);
+    assert_eq!(rig.app.session().undo_title(), Some("Import audio"));
+}
+
+#[test]
+fn a_body_drag_moves_the_item_as_one_undo_step() {
+    let mut rig = Rig::new("move");
+    let pps = rig.app.layout().pps;
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 0, 0.6) + vec2(90.0, 0.0));
+    // ⌘ suspends snap, so the item moves exactly as far as the pointer.
+    rig.drag(from, to, CMD);
+    assert!((rig.items(0)[0].start - 90.0 / pps).abs() < 1e-9);
+    assert_eq!(rig.selected(), 1);
+    assert_eq!(rig.app.session().undo_title(), Some("Move items"));
+
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.items(0)[0].start, 0.0);
+    assert_eq!(rig.app.session().undo_title(), Some("Import audio"), "the drag was a single step");
+    rig.key(Key::Z, Modifiers { shift: true, ..CMD });
+    assert!((rig.items(0)[0].start - 90.0 / pps).abs() < 1e-9);
+}
+
+#[test]
+fn a_drag_snaps_to_the_grid_and_can_change_track() {
+    let mut rig = Rig::new("snap");
+    let from = rig.at(2.0, 0, 0.6);
+    let to = rig.at(3.15, 1, 0.6);
+    rig.drag(from, to, NONE);
+    assert!(rig.items(0).is_empty());
+    let moved: Vec<f64> = rig.items(1).iter().map(|i| i.start).collect();
+    // 120 bpm at 60 points per second: the grid is an eighth note, 0.25 s, so a drag of
+    // 1.15 s lands on 1.25 s.
+    assert_eq!(moved, [0.0, 1.25]);
+}
+
+#[test]
+fn escape_cancels_a_drag() {
+    let mut rig = Rig::new("escape");
+    let from = rig.at(2.0, 0, 0.6);
+    rig.press(from, NONE);
+    rig.move_to(from + vec2(200.0, 0.0), NONE);
+    assert!(rig.items(0)[0].start > 1.0, "the drag is shown while it happens");
+    rig.key(Key::Escape, NONE);
+    rig.release(from + vec2(200.0, 0.0), NONE);
+    assert_eq!(rig.items(0)[0].start, 0.0);
+    assert_eq!(rig.app.session().undo_title(), Some("Import audio"));
+}
+
+#[test]
+fn edges_trim_and_corners_fade() {
+    let mut rig = Rig::new("zones");
+    let pps = rig.app.layout().pps as f32;
+    let y = 0.6;
+    // Right edge, 1 s to the left.
+    let edge = rig.at(4.0, 0, y) - vec2(3.0, 0.0);
+    rig.drag(edge, edge - vec2(pps, 0.0), CMD);
+    assert!((rig.items(0)[0].len - 3.0).abs() < 1e-6);
+    // Left edge, half a second in: the audio stays where it is.
+    let edge = rig.at(0.0, 0, y) + vec2(2.0, 0.0);
+    rig.drag(edge, edge + vec2(pps * 0.5, 0.0), CMD);
+    let item = rig.items(0)[0].clone();
+    assert!((item.start - 0.5).abs() < 1e-6 && (item.offset - 0.5).abs() < 1e-6 && (item.len - 2.5).abs() < 1e-6);
+    // Top-left corner: fade in.
+    let corner = rig.at(0.5, 0, 0.0) + vec2(5.0, 6.0);
+    rig.drag(corner, corner + vec2(pps * 0.25, 0.0), CMD);
+    assert!((rig.items(0)[0].fade_in.len - 0.25).abs() < 1e-6);
+    // Top centre: gain, a tenth of a decibel per point.
+    let top = rig.at(1.75, 0, 0.0) + vec2(0.0, 6.0);
+    rig.drag(top, top + vec2(0.0, 30.0), NONE);
+    assert!((rig.items(0)[0].gain_db + 3.0).abs() < 1e-6);
+    let titles = ["Set item gain", "Set fade in", "Trim items", "Trim items", "Import audio"];
+    for title in titles {
+        assert_eq!(rig.app.session().undo_title(), Some(title));
+        rig.key(Key::Z, CMD);
+    }
+}
+
+#[test]
+fn clicks_select_and_place_the_playhead() {
+    let mut rig = Rig::new("select");
+    let (one, two) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 1, 0.6));
+    rig.click(one, NONE);
+    assert_eq!(rig.selected(), 1);
+    rig.click(two, SHIFT);
+    assert_eq!(rig.selected(), 2);
+    rig.click(two, SHIFT);
+    assert_eq!(rig.selected(), 1);
+    rig.key(Key::A, CMD);
+    assert_eq!(rig.selected(), 2);
+    // A plain click on one of several selected items selects just that one.
+    rig.click(two, NONE);
+    assert_eq!(rig.selected(), 1);
+
+    // Empty lane: the playhead goes there, on the grid, and the selection is cleared.
+    let empty = rig.at(6.04, 0, 0.5);
+    rig.click(empty, NONE);
+    assert_eq!((rig.selected(), rig.app.session().view().cursor), (0, 6.0));
+    // The ruler places it too; with ⌘ exactly.
+    let ruler = pos2(rig.at(3.3, 0, 0.0).x, rig.app.layout().lanes.top() - 10.0);
+    rig.click(ruler, CMD);
+    assert!((rig.app.session().view().cursor - 3.3).abs() < 1e-3);
+    rig.key(Key::OpenBracket, NONE);
+    assert_eq!(rig.app.session().view().cursor, 2.0);
+    rig.key(Key::CloseBracket, SHIFT);
+    assert_eq!(rig.app.session().view().cursor, 10.0);
+    assert_eq!(rig.app.session().undo_title(), Some("Import audio"), "none of this is an edit");
+}
+
+#[test]
+fn tools_split_erase_and_mute() {
+    let mut rig = Rig::new("tools");
+    rig.key(Key::Num3, NONE);
+    let cut = rig.at(1.52, 0, 0.5);
+    rig.click(cut, NONE);
+    let starts: Vec<f64> = rig.items(0).iter().map(|i| i.start).collect();
+    assert_eq!(starts, [0.0, 1.5]);
+    rig.key(Key::Num6, NONE);
+    let right = rig.at(3.0, 0, 0.5);
+    rig.click(right, NONE);
+    assert!(rig.items(0)[1].mute && !rig.items(0)[0].mute);
+    rig.key(Key::Num5, NONE);
+    rig.click(right, NONE);
+    assert_eq!(rig.items(0).len(), 1);
+    // Back on the Select tool, the keys work on the selection.
+    rig.key(Key::Num1, NONE);
+    let two = rig.at(1.0, 1, 0.6);
+    rig.click(two, NONE);
+    rig.key(Key::D, CMD);
+    assert_eq!(rig.items(1).len(), 2);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.items(1).len(), 1);
+}
+
+#[test]
+fn header_buttons_and_track_keys() {
+    let mut rig = Rig::new("headers");
+    let lanes = rig.app.layout().lanes;
+    let row_y = |rig: &Rig, row: usize| rig.at(0.0, row, 0.5).y;
+    // Mute, solo and arm sit at the right of the header, in that order.
+    let button = |rig: &Rig, n: f32, row: usize| pos2(lanes.left() - 19.0 - (2.0 - n) * 22.0, row_y(rig, row));
+    rig.click(button(&rig, 0.0, 1), NONE);
+    rig.click(button(&rig, 1.0, 0), NONE);
+    rig.click(button(&rig, 2.0, 0), NONE);
+    let state: Vec<(bool, bool, bool)> = rig.tracks().iter().map(|t| (t.props.mute, t.props.solo, t.props.armed)).collect();
+    assert_eq!(state, [(false, true, true), (true, false, false)]);
+
+    // ⌘T adds a track below the selected one.
+    rig.click(pos2(lanes.left() - 150.0, row_y(&rig, 0)), NONE);
+    rig.key(Key::T, CMD);
+    let names: Vec<&str> = rig.tracks().iter().map(|t| t.props.name.as_str()).collect();
+    assert_eq!(names, ["headers-one", "Track 3", "headers-two"]);
+}
+
+#[test]
+fn zoom_keeps_the_time_under_the_pointer_still() {
+    let mut rig = Rig::new("zoom");
+    let p = rig.at(2.0, 0, 0.5);
+    rig.move_to(p, NONE);
+    let before = rig.app.layout();
+    rig.frame(vec![Event::Zoom(2.0)], NONE);
+    let after = rig.app.layout();
+    assert_eq!(after.pps, before.pps * 2.0);
+    let under = after.scroll_t + (p.x - after.lanes.left()) as f64 / after.pps;
+    assert!((under - 2.0).abs() < 1e-6);
+    // Zooming out stops while the timeline still fills most of the view.
+    for _ in 0..40 {
+        rig.frame(vec![Event::Zoom(0.5)], NONE);
+    }
+    let l = rig.app.layout();
+    assert!(l.pps * 30.0 >= l.lanes.width() as f64 * 0.69, "zoomed out past the content");
+    assert!(rig.vertices > 0);
+}

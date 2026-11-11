@@ -52,6 +52,7 @@ pub fn standard() -> Vec<ActionDef> {
     const SECONDS: &[Param] = &[Param::num("seconds", "Distance in seconds; negative is earlier", None)];
     const DB: &[Param] = &[Param::num("db", "Level in decibels", None)];
     const NAME: &[Param] = &[Param::text("name", "The new name", None)];
+    const BARS: &[Param] = &[Param::num("bars", "Bars to move; negative is earlier", None)];
     const AT: &[Param] = &[Param::num("seconds", "Position on the timeline", None)];
     const FADE: &[Param] = &[Param::num("seconds", "Fade length", None)];
     const TRACK_NAME: &[Param] = &[Param::text("name", "Name; empty numbers the track", Some(""))];
@@ -97,7 +98,17 @@ pub fn standard() -> Vec<ActionDef> {
             t.view.selection.tracks.clear();
             Ok(())
         }),
-        edit("item.split_at_cursor", "Split items at cursor", TIMELINE, &[], can_split, split),
+        edit("cursor.move_by_bars", "Move cursor by bars", TIMELINE, BARS, always, |t, a| {
+            let tempo = t.composition().props.tempo;
+            let bar = tempo.bar_secs();
+            let (at, bars) = (t.view.cursor / bar, a.num("bars"));
+            // From inside a bar, one step back lands on its start and one forward on the next.
+            let snapped = if bars < 0.0 { (at - 1e-9).ceil() } else { (at + 1e-9).floor() };
+            t.view.cursor = ((snapped + bars) * bar).max(0.0);
+            Ok(())
+        }),
+        edit("item.split_at_cursor", "Split items at cursor", TIMELINE, &[], can_split, |t, _| split(t, t.view.cursor)),
+        edit("item.split_at", "Split items at time", TIMELINE, AT, has_items, |t, a| split(t, a.num("seconds"))),
         edit("item.delete", "Delete items", TIMELINE, &[], has_items, |t, _| {
             for p in t.selected_items() {
                 t.apply(Op::RemoveItem(p.item.id))?;
@@ -199,8 +210,7 @@ fn can_split(s: &Session) -> bool {
     items.any(|i| i.can_split_at(at) && (!any_selected || view.selection.items.contains(&i.id)))
 }
 
-fn split(t: &mut Txn, _: &Args) -> Result<(), Error> {
-    let at = t.view.cursor;
+fn split(t: &mut Txn, at: f64) -> Result<(), Error> {
     let selected = t.selected_items();
     let from_selection = !selected.is_empty();
     let targets = if from_selection { selected } else { t.items() };

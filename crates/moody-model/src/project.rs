@@ -174,6 +174,18 @@ pub struct ItemRef<'a> {
     pub item: &'a Item,
 }
 
+impl Tempo {
+    /// The length of one beat of the signature, seconds.
+    pub fn beat_secs(&self) -> f64 {
+        60.0 / self.bpm * 4.0 / self.beat_unit as f64
+    }
+
+    /// The length of one bar, seconds.
+    pub fn bar_secs(&self) -> f64 {
+        self.beat_secs() * self.beats_per_bar as f64
+    }
+}
+
 impl Default for Tempo {
     fn default() -> Self {
         Self { bpm: 120.0, beats_per_bar: 4, beat_unit: 4 }

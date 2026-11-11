@@ -43,6 +43,8 @@ pub struct Engine {
     seen: (String, u32),
     last_poll: Instant,
     retry_at: Option<Instant>,
+    /// Whether a stream is wanted: set by `open`, cleared by `close`.
+    wanted: bool,
 }
 
 impl Default for Engine {
@@ -68,6 +70,7 @@ impl Engine {
             seen: (String::new(), 0),
             last_poll: Instant::now(),
             retry_at: None,
+            wanted: false,
         }
     }
 
@@ -80,7 +83,8 @@ impl Engine {
 
     /// Opens the default output device and starts the stream.
     pub fn open(&mut self) -> Result<Event, Error> {
-        self.close();
+        self.shut();
+        self.wanted = true;
         let (device, config) = pick_output(&self.host, self.want_rate, self.buffer)?;
         let plan = self.compile(config.sample_rate as f64);
         let Some(mut processor) = self.parked.take() else {
@@ -106,6 +110,12 @@ impl Engine {
 
     /// Stops the stream. The transport keeps its position.
     pub fn close(&mut self) {
+        self.wanted = false;
+        self.retry_at = None;
+        self.shut();
+    }
+
+    fn shut(&mut self) {
         if let Some(output) = self.output.take() {
             self.parked = output.close();
         }
@@ -131,10 +141,13 @@ impl Engine {
         } else if self.output.is_some() && self.last_poll.elapsed() > Duration::from_millis(500) {
             self.last_poll = Instant::now();
             if self.stats.lost() || observe(&self.host) != self.seen {
-                self.close();
+                self.shut();
                 self.retry_at = Some(Instant::now());
                 events.push(Event::Changed);
             }
+        } else if self.output.is_none() && self.wanted {
+            // An open that failed: keep trying.
+            self.retry_at = Some(Instant::now() + Duration::from_secs(1));
         }
         events
     }

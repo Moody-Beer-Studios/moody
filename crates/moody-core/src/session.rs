@@ -41,6 +41,16 @@ pub struct Session {
     redo: Vec<Step>,
     revision: u64,
     actions: Vec<ActionDef>,
+    preview: Option<Preview>,
+}
+
+/// A drag in progress: the action it will end up as has been run with the values so far,
+/// and is taken back and run again every time the pointer moves.
+struct Preview {
+    /// Whether the top of the undo stack is the step made by the preview.
+    has_step: bool,
+    /// The redo stack from before the drag, put back if the drag changes nothing.
+    redo: Vec<Step>,
 }
 
 /// A change in progress. Edits applied through it are recorded so that the whole
@@ -97,6 +107,7 @@ impl Session {
             redo: Vec::new(),
             revision: 0,
             actions: actions::standard(),
+            preview: None,
         }
     }
 
@@ -134,20 +145,78 @@ impl Session {
 
     /// Runs an action by id. `args` is a JSON object or null.
     pub fn run(&mut self, id: &str, args: serde_json::Value) -> Result<(), Error> {
+        self.commit_preview();
+        self.run_now(id, args)
+    }
+
+    fn run_now(&mut self, id: &str, args: serde_json::Value) -> Result<(), Error> {
         let def = *self.action(id).ok_or_else(|| Error::UnknownAction(id.into()))?;
         let args = Args::parse(def.params, &args).map_err(|why| Error::Args { action: def.id, why })?;
         if !(def.enabled)(self) {
             return Err(Error::Disabled(def.id));
         }
         match def.run {
-            Run::Edit(f) => self.edit(def.title, |txn| f(txn, &args)),
+            Run::Edit(f) => self.transact(def.title, |txn| f(txn, &args)),
             Run::Direct(f) => f(self, &args),
+        }
+    }
+
+    /// Runs an action as the current state of a drag. Each call first takes back what the
+    /// previous call did, so `args` always describe the whole gesture, measured from where
+    /// it began. The document really changes, so the drag can be seen and heard, and when
+    /// `commit_preview` ends the gesture it is one undo step.
+    pub fn preview(&mut self, id: &str, args: serde_json::Value) -> Result<(), Error> {
+        if !matches!(self.action(id).map(|a| a.run), Some(Run::Edit(_))) {
+            return Err(Error::Refused(format!("\"{id}\" cannot be previewed")));
+        }
+        self.revert_preview_step();
+        let redo = match self.preview.take() {
+            Some(preview) => preview.redo,
+            None => std::mem::take(&mut self.redo),
+        };
+        let depth = self.undo.len();
+        let result = self.run_now(id, args);
+        self.preview = Some(Preview { has_step: self.undo.len() > depth, redo });
+        result
+    }
+
+    /// Ends a drag and keeps what it did. Harmless when no drag is in progress.
+    pub fn commit_preview(&mut self) {
+        if let Some(preview) = self.preview.take()
+            && !preview.has_step
+        {
+            self.redo = preview.redo;
+        }
+    }
+
+    /// Ends a drag and puts everything back as it was before it began.
+    pub fn cancel_preview(&mut self) {
+        self.revert_preview_step();
+        if let Some(preview) = self.preview.take() {
+            self.redo = preview.redo;
+        }
+    }
+
+    pub fn previewing(&self) -> bool {
+        self.preview.is_some()
+    }
+
+    fn revert_preview_step(&mut self) {
+        if self.preview.as_ref().is_some_and(|p| p.has_step) {
+            let step = self.undo.pop().expect("the preview's step is on the undo stack");
+            self.cross(step);
+            self.preview.as_mut().expect("checked above").has_step = false;
         }
     }
 
     /// Runs `f` as one transaction. If it changes the document that becomes one undo step
     /// called `title`; if it fails, the document and the view are left as they were.
     pub fn edit<T>(&mut self, title: &str, f: impl FnOnce(&mut Txn) -> Result<T, Error>) -> Result<T, Error> {
+        self.commit_preview();
+        self.transact(title, f)
+    }
+
+    fn transact<T>(&mut self, title: &str, f: impl FnOnce(&mut Txn) -> Result<T, Error>) -> Result<T, Error> {
         let before = self.view.clone();
         let mut txn = Txn { project: &mut self.project, view: &mut self.view, inverses: Vec::new() };
         let result = f(&mut txn);
@@ -184,6 +253,7 @@ impl Session {
 
     /// Takes back the last step. Returns false when there is none.
     pub fn undo(&mut self) -> bool {
+        self.commit_preview();
         let Some(step) = self.undo.pop() else { return false };
         let back = self.cross(step);
         self.redo.push(back);
@@ -191,6 +261,7 @@ impl Session {
     }
 
     pub fn redo(&mut self) -> bool {
+        self.commit_preview();
         let Some(step) = self.redo.pop() else { return false };
         let back = self.cross(step);
         self.undo.push(back);
