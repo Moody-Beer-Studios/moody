@@ -14,13 +14,14 @@
 //!   gain N DB     set the fader of track N
 //!   split         split every item under the playhead
 //!   undo, redo
+//!   rec PATH      record input 1 to a WAV file; "rec" alone stops and says where it belongs
 //!   render PATH   offline render of the whole project to a WAV file
 //!   q             quit
 
 #![allow(clippy::unit_arg)]
 
 use moody_core::Session;
-use moody_engine::{Audio, Engine, Event, KernelCache, Media, Quality, compile, render, save_wav};
+use moody_engine::{Audio, Engine, Event, KernelCache, Media, Quality, TakeSpec, compile, render, save_wav};
 use moody_model::{Item, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
 use serde_json::{Value, json};
 use std::error::Error;
@@ -119,6 +120,25 @@ fn main() -> Res<()> {
             })(),
             ["undo"] => session.run("edit.undo", Value::Null).map_err(Into::into),
             ["redo"] => session.run("edit.redo", Value::Null).map_err(Into::into),
+            ["rec", path] => engine
+                .record(vec![TakeSpec { path: path.into(), first: 0, count: 1 }])
+                .map(|_| println!("recording input 1 of {:?}; \"rec\" to stop", engine.input()))
+                .map_err(Into::into),
+            ["rec"] => Ok(for take in engine.finish() {
+                match take {
+                    Ok(t) => println!(
+                        "{}: {:.2} s at {} Hz, first frame belongs at {:?} s, round trip {:.2} ms, {} frames lost, input peak {:.1} dBFS",
+                        t.path.display(),
+                        t.frames as f64 / t.rate as f64,
+                        t.rate,
+                        t.start,
+                        t.round_trip * 1e3,
+                        t.lost,
+                        20.0 * engine.take_input_peak().max(1e-6).log10(),
+                    ),
+                    Err(e) => println!("{e}"),
+                }
+            }),
             ["render", path] => offline(&session, &media, engine.rate().unwrap_or(48_000), Path::new(path)),
             _ => Err("unknown command".into()),
         };
@@ -140,6 +160,7 @@ fn report(event: &Event) {
         Event::Opened { device, rate, channels } => println!("output: \"{device}\" at {rate} Hz, {channels} ch"),
         Event::Changed => println!("the output device changed; reopening"),
         Event::Failed(why) => println!("no output yet ({why}); retrying"),
+        Event::InputLost => println!("the input device went away"),
     }
 }
 

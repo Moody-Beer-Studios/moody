@@ -2,7 +2,7 @@
 //! smart zones) is the one tuned in the M0 spike; what is new is that it shows the real
 //! project and that every gesture ends up as an action.
 
-use crate::app::{App, ERASE, MUTE, SELECT, SPLIT};
+use crate::app::{App, DEFAULT_INPUT, ERASE, MUTE, SELECT, SPLIT};
 use crate::theme::*;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
@@ -372,8 +372,11 @@ impl App {
                     let y0 = lanes.top() + row as f32 * self.track_h - self.scroll_y;
                     let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + self.track_h - 1.0);
                     let actions = ["track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
-                    if let Some(n) = buttons.iter().position(|b| b.contains(p)) {
-                        self.act(actions[n], Value::Null);
+                    match buttons.iter().position(|b| b.contains(p)) {
+                        // ⌥-click on the arm button steps to the next input instead.
+                        Some(2) if mods.alt => self.next_input(track),
+                        Some(n) => self.act(actions[n], Value::Null),
+                        None => {}
                     }
                 }
             } else if let Some(hit) = &hit {
@@ -530,7 +533,17 @@ impl App {
             );
             if track_h >= 20.0 {
                 let states = [("M", props.mute, MUTED), ("S", props.solo, SOLO), ("R", props.armed, ARMED)];
-                for (button, (label, on, lit)) in header_buttons(lanes.left() - 1.0, y0, y1 - 1.0).into_iter().zip(states) {
+                let buttons = header_buttons(lanes.left() - 1.0, y0, y1 - 1.0);
+                if props.armed {
+                    let input = props.input.unwrap_or(DEFAULT_INPUT);
+                    let label = match input.count {
+                        1 => format!("in {}", input.first),
+                        n => format!("in {}–{}", input.first, input.first + n - 1),
+                    };
+                    let at = pos2(buttons[0].left() - 6.0, (y0 + y1) * 0.5);
+                    head_clip.text(at, Align2::RIGHT_CENTER, label, FontId::proportional(10.0), DIM);
+                }
+                for (button, (label, on, lit)) in buttons.into_iter().zip(states) {
                     head_clip.rect_filled(button, 3.0, if on { lit } else { LINE });
                     head_clip.text(
                         button.center(),
@@ -616,6 +629,12 @@ impl App {
                         lane_clip.line_segment([pos2(r.left(), y), pos2(r.right(), y)], Stroke::new(1.0, ACCENT));
                     }
                 }
+            }
+            // What is being recorded on this track, growing with the playhead.
+            if let Some(from) = app.recording_from(*track_id) {
+                let x0 = to_x(from);
+                let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(to_x(app.cursor()).max(x0 + 1.0), y1 - 3.0));
+                lane_clip.rect_filled(r, 4.0, tint([ARMED.r(), ARMED.g(), ARMED.b()], 0.5, LANE));
             }
         }
         lane_clip.add(Shape::mesh(mesh));

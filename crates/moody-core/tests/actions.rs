@@ -1,4 +1,4 @@
-use moody_core::{Error, Session};
+use moody_core::{Error, Recorded, Session, add_recordings};
 use moody_model::*;
 use serde_json::{Value, json};
 
@@ -394,4 +394,51 @@ fn the_cursor_moves_by_bars_and_split_takes_a_time() {
     let starts: Vec<f64> = items(&f.s).iter().map(|i| i.start).collect();
     assert_eq!(starts, [1.0, 4.25]);
     assert_eq!(f.s.view().cursor, 10.0);
+}
+
+#[test]
+fn recordings_become_items_in_one_undo_step() {
+    let mut f = fixture();
+    let before = f.s.project().clone();
+    let take = |track, file_start: f64| Recorded {
+        track,
+        source: Source {
+            id: SourceId::new(),
+            path: "audio/new.wav".into(),
+            hash: "n".into(),
+            rate: 44_100,
+            channels: 1,
+            frames: 88_200,
+        },
+        file_start,
+        from: 8.0,
+    };
+    // The first file starts a little before the moment recording was asked for, the second after.
+    let added = add_recordings(&mut f.s, vec![take(f.first, 7.9), take(f.second, 8.25)]).unwrap();
+    let (a, b) = (f.s.project().item(added[0]).unwrap().item.clone(), f.s.project().item(added[1]).unwrap().item.clone());
+    assert_eq!(a.start, 8.0);
+    assert!((a.offset - 0.1).abs() < 1e-12 && (a.len - 1.9).abs() < 1e-12, "{a:?}");
+    assert_eq!((b.start, b.offset, b.len), (8.25, 0.0, 2.0));
+    assert_eq!(f.s.project().sources.len(), 3);
+    assert!(f.s.view().selection.items.contains(&added[0]) && f.s.view().selection.items.contains(&added[1]));
+    assert_eq!(f.s.undo_title(), Some("Record"));
+    assert!(f.s.undo());
+    assert_eq!(f.s.project(), &before);
+
+    // A recording with nothing in it leaves no undo step.
+    let mut empty = take(f.first, 8.0);
+    empty.source.frames = 0;
+    assert!(add_recordings(&mut f.s, vec![empty]).is_err());
+    assert_eq!(f.s.project(), &before);
+    assert_ne!(f.s.undo_title(), Some("Record"));
+}
+
+#[test]
+fn tracks_take_an_input() {
+    let mut f = fixture();
+    f.s.view_mut().selection.tracks = [f.second].into();
+    f.s.run("track.set_input", json!({ "first": 3, "count": 2 })).unwrap();
+    assert_eq!(f.s.project().track(f.second).unwrap().props.input, Some(Input { first: 3, count: 2 }));
+    assert_eq!(f.s.project().track(f.first).unwrap().props.input, None);
+    assert!(f.s.run("track.set_input", json!({ "first": 0 })).is_err());
 }

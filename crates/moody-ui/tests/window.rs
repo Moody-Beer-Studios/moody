@@ -423,3 +423,30 @@ fn a_glide_during_playback_moves_the_playhead_and_playback_follows_at_the_end() 
     assert!((rig.app.session().view().cursor - last).abs() < 0.1);
     rig.key(Key::Space, NONE);
 }
+
+#[test]
+fn r_always_has_a_track_to_record_on_and_the_arm_button_picks_inputs() {
+    const ALT: Modifiers = Modifiers { alt: true, ctrl: false, shift: false, mac_cmd: false, command: false };
+    // In an empty project `R` makes an armed track. These tests have no audio, so the
+    // recording itself is refused, and said to be.
+    let mut rig = Rig::open("record-empty", vec![]);
+    rig.key(Key::R, NONE);
+    let state: Vec<(&str, bool)> = rig.tracks().iter().map(|t| (t.props.name.as_str(), t.props.armed)).collect();
+    assert_eq!(state, [("Audio 1", true)]);
+    assert!(!rig.app.recording());
+    assert!(rig.app.message().starts_with("cannot record"), "{}", rig.app.message());
+    // With a track armed already, no other is added.
+    rig.key(Key::R, NONE);
+    assert_eq!(rig.tracks().len(), 1);
+
+    // ⌥-click on the arm button steps through the inputs without disarming.
+    let lanes = rig.app.layout().lanes;
+    let arm = pos2(lanes.left() - 19.0, rig.at(0.0, 0, 0.5).y);
+    let input = |rig: &Rig| rig.tracks()[0].props.input.map(|i| (i.first, i.count));
+    assert_eq!(input(&rig), None);
+    rig.click(arm, ALT);
+    assert_eq!(input(&rig), Some((2, 1)));
+    rig.click(arm, ALT);
+    assert_eq!(input(&rig), Some((1, 1)));
+    assert!(rig.tracks()[0].props.armed);
+}

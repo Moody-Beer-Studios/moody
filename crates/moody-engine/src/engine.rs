@@ -3,10 +3,11 @@
 //! changes it rebuilds for the new rate with the transport where it was (E-2).
 
 use crate::Error;
-use crate::device::{Load, Output, Stats, observe, pick_output};
+use crate::device::{Input, Load, Output, Stats, observe, pick_output};
 use crate::media::Media;
 use crate::plan::{KernelCache, Plan, compile};
 use crate::processor::{Cmd, Control, Processor};
+use crate::recorder::{Recorder, Take, TakeSpec};
 use moody_dsp::resample::Quality;
 use moody_model::{CompositionId, Project};
 use std::sync::Arc;
@@ -21,6 +22,8 @@ pub enum Event {
     Changed,
     /// Opening failed; the engine keeps trying once a second.
     Failed(String),
+    /// The input device went away; a recording in progress has stopped getting audio.
+    InputLost,
 }
 
 struct Doc {
@@ -45,6 +48,11 @@ pub struct Engine {
     retry_at: Option<Instant>,
     /// Whether a stream is wanted: set by `open`, cleared by `close`.
     wanted: bool,
+    /// The recording worker, started when an input is first opened.
+    recorder: Option<Recorder>,
+    input: Option<Input>,
+    recording: bool,
+    round_trip: Option<f64>,
 }
 
 impl Default for Engine {
@@ -71,6 +79,10 @@ impl Engine {
             last_poll: Instant::now(),
             retry_at: None,
             wanted: false,
+            recorder: None,
+            input: None,
+            recording: false,
+            round_trip: None,
         }
     }
 
@@ -126,6 +138,10 @@ impl Engine {
     pub fn tick(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
         self.control.collect_garbage();
+        if self.input.as_ref().is_some_and(Input::lost) {
+            self.close_input();
+            events.push(Event::InputLost);
+        }
         if let Some(at) = self.retry_at {
             if Instant::now() >= at {
                 // Whatever rate was asked for belonged to the device that went away.
@@ -220,5 +236,64 @@ impl Engine {
     /// How hard the audio callback is working, since the stream started.
     pub fn load(&self) -> Load {
         self.stats.load(self.rate().unwrap_or(0))
+    }
+
+    /// Opens the default input device, so that it can be recorded. Opening it for the
+    /// first time is when the system asks the user for access to the microphone.
+    pub fn open_input(&mut self) -> Result<(), Error> {
+        if self.input.is_some() {
+            return Ok(());
+        }
+        if self.recorder.is_none() {
+            self.recorder = self.control.syncs.take().map(Recorder::spawn);
+        }
+        let recorder = self.recorder.as_ref().ok_or_else(|| Error("the recorder could not be started".into()))?;
+        self.input = Some(Input::start(&self.host, recorder)?);
+        Ok(())
+    }
+
+    pub fn close_input(&mut self) {
+        if self.input.take().is_some()
+            && let Some(recorder) = &self.recorder
+        {
+            recorder.close();
+        }
+    }
+
+    /// The open input: its name, rate and channel count.
+    pub fn input(&self) -> Option<(&str, u32, u16)> {
+        self.input.as_ref().map(|i| (i.name.as_str(), i.rate, i.channels))
+    }
+
+    /// The input peak over all channels since the last call.
+    pub fn take_input_peak(&self) -> f32 {
+        self.recorder.as_ref().map_or(0.0, Recorder::take_peak)
+    }
+
+    /// The round trip to compensate for when placing recordings, in seconds: a measured
+    /// one, or `None` for what the devices report.
+    pub fn set_round_trip(&mut self, secs: Option<f64>) {
+        self.round_trip = secs;
+    }
+
+    /// Starts writing the input to these files, from now. The transport is not touched.
+    pub fn record(&mut self, takes: Vec<TakeSpec>) -> Result<(), Error> {
+        self.open_input()?;
+        let recorder = self.recorder.as_ref().ok_or_else(|| Error("the recorder could not be started".into()))?;
+        recorder.start(takes, self.round_trip);
+        self.recording = true;
+        Ok(())
+    }
+
+    pub fn recording(&self) -> bool {
+        self.recording
+    }
+
+    /// Ends the recording and returns its files, in the order they were asked for.
+    pub fn finish(&mut self) -> Vec<Result<Take, Error>> {
+        if !std::mem::take(&mut self.recording) {
+            return Vec::new();
+        }
+        self.recorder.as_ref().map(Recorder::stop).unwrap_or_default()
     }
 }

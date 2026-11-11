@@ -59,9 +59,24 @@ root):
   hash of the audio file. Audio is decoded on a worker thread, so a project opens at once
   and its waveforms fill in.
 
+- Recording: `R` records the armed tracks from the playhead, and `R` or Space stops. With
+  no track armed, `R` makes an armed track first, so launch → `R` records (B-2). The
+  input device is open while a track is armed. Each armed track writes its own 32-bit
+  float WAV into `audio/` at the input's rate, on a worker thread, with the header brought
+  up to date every second. A take is placed from the callback timestamps of the two
+  devices and their reported latencies, and what was captured before the playhead stays
+  behind the item's left edge. `⌥`-click on an arm button steps through the inputs;
+  `track.set_input` takes a stereo pair.
+
+Recording work still open: the latency the devices report is not the true round trip (see
+the sound spike), so B-7 still needs the loopback measurement in the app and its result
+stored per device pair (`Engine::set_round_trip` takes it). There is no input monitoring
+and no live waveform while recording. A take recorded over existing items is laid on top
+of them and both play, until take lanes arrive in M2. The transport cannot loop or be
+moved while recording.
+
 Engine work still open: reading audio from disk while playing (sources are decoded into
-memory, WAV only), devices that are not 32-bit float, and the audio workgroup. Callback
-timestamps and the stored latency offset come with recording.
+memory, WAV only), devices that are not 32-bit float, and the audio workgroup.
 
 Window work still open: key bindings are fixed until the keymap file exists, `⌥`-drag to
 duplicate, the Range, Glue, Draw, Stretch and Listen tools, and restoring zoom and scroll
@@ -71,8 +86,8 @@ Storage choices made here: imported files are referenced where they are, not cop
 "collect" action of M3 copies them in); only recordings will live in `audio/`. Undo history
 is not kept across sessions.
 
-Still to come, in order: recording, the remaining editing (glue, snapping to items), then
-palette and keymap file.
+Still to come, in order: the latency measurement, the remaining editing (glue, snapping to
+items), then palette and keymap file.
 
 ## M2 — Record a song
 

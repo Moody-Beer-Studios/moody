@@ -106,3 +106,18 @@ fn a_session_knows_whether_it_has_unsaved_changes() {
     session.run("edit.undo", serde_json::Value::Null).unwrap();
     assert!(session.dirty(), "undoing past the saved state is a change too");
 }
+
+#[test]
+fn recordings_get_a_fresh_file_named_after_the_track() {
+    let dir = std::env::temp_dir().join(format!("moody-store-rec-{}", std::process::id())).join("Song");
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = moody_core::Store::create(&dir).unwrap();
+    let first = store.recording_path("Gtr L/R").unwrap();
+    assert_eq!(first.parent().unwrap(), store.audio_dir());
+    let name = first.file_name().unwrap().to_string_lossy().to_string();
+    assert!(name.starts_with("Gtr L-R 20") && name.ends_with(".wav"), "{name}");
+    std::fs::write(&first, b"").unwrap();
+    assert_ne!(store.recording_path("Gtr L/R").unwrap(), first);
+    assert_eq!(store.source_path(&first), format!("audio/{name}"));
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}

@@ -7,6 +7,7 @@ mod engine;
 mod media;
 mod plan;
 mod processor;
+mod recorder;
 
 pub use device::Load;
 pub use engine::{Engine, Event};
@@ -14,6 +15,7 @@ pub use media::{Audio, Media, save_wav};
 pub use moody_dsp::resample::Quality;
 pub use plan::{KernelCache, Plan, compile};
 pub use processor::{Cmd, Control, MAX_BLOCK, Processor, Shared, render};
+pub use recorder::{Feed, Recorder, Sync, Take, TakeSpec};
 
 use std::fmt;
 

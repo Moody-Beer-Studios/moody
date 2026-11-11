@@ -5,7 +5,7 @@
 use crate::Error;
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
-use moody_model::{Item, ItemId, Op, Parent, Track, TrackId, TrackProps, TrackSlot};
+use moody_model::{Input, Item, ItemId, Op, Parent, Track, TrackId, TrackProps, TrackSlot};
 
 /// Where an action makes sense. Key bindings are resolved per context.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +66,10 @@ pub fn standard() -> Vec<ActionDef> {
     const TRIM: &[Param] = &[
         Param::num("start", "Seconds to move the start; negative extends", Some(0.0)),
         Param::num("end", "Seconds to move the end; positive extends", Some(0.0)),
+    ];
+    const INPUT: &[Param] = &[
+        Param::num("first", "The first device input to record, counted from 1", None),
+        Param::num("count", "How many inputs: 1 is mono, 2 is stereo", Some(1.0)),
     ];
     vec![
         ActionDef {
@@ -190,6 +194,14 @@ pub fn standard() -> Vec<ActionDef> {
         }),
         edit("track.toggle_mute", "Mute or unmute tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.mute)),
         edit("track.toggle_solo", "Solo or unsolo tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.solo)),
+        edit("track.set_input", "Set the input tracks record from", GLOBAL, INPUT, has_tracks, |t, a| {
+            let (first, count) = (a.num("first"), a.num("count"));
+            if first < 1.0 || count < 1.0 || first + count > 1024.0 || first.fract() != 0.0 || count.fract() != 0.0 {
+                return Err(Error::Refused("inputs are counted in whole numbers from 1".into()));
+            }
+            let input = Input { first: first as u16, count: count as u16 };
+            each_track(t, |props| props.input = Some(input))
+        }),
         edit("track.toggle_arm", "Arm or disarm tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.armed)),
     ]
 }

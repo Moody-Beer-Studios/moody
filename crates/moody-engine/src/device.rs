@@ -3,6 +3,8 @@
 
 use crate::Error;
 use crate::processor::Processor;
+use crate::recorder::Recorder;
+use assert_no_alloc::assert_no_alloc;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -58,6 +60,13 @@ impl Stats {
             xruns: self.xruns.load(Relaxed),
         }
     }
+}
+
+/// How long a buffer of `frames` lasts. cpal's capture and playback times are the callback
+/// time with one buffer and the device latency added; taking the buffer off again leaves
+/// the latency, which does not change with the buffer size (see the M0 sound spike).
+fn buffer_ns(frames: usize, rate: u32) -> u64 {
+    frames as u64 * 1_000_000_000 / rate.max(1) as u64
 }
 
 /// Hands the processor back to the main thread when the stream that owned it is dropped.
@@ -135,9 +144,13 @@ impl Output {
         let mut owned = Returner { processor: Some(processor), home: home_tx };
         let channels = config.channels as usize;
         let cb_stats = stats.clone();
-        let data = move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
+        let rate = config.sample_rate;
+        let data = move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
             let started = Instant::now();
             if let Some(p) = owned.processor.as_mut() {
+                let ts = info.timestamp();
+                let ahead = ts.playback.duration_since(ts.callback).as_nanos() as u64;
+                p.stamp(ts.callback.as_nanos() as u64, ahead.saturating_sub(buffer_ns(out.len() / channels, rate)));
                 p.process(out, channels);
             }
             let ns = started.elapsed().as_nanos() as u64;
@@ -173,5 +186,61 @@ impl Output {
     pub fn close(self) -> Option<Processor> {
         drop(self.stream);
         self.home.recv_timeout(Duration::from_secs(2)).ok()
+    }
+}
+
+/// The default input device, feeding the recorder while it is open.
+pub(crate) struct Input {
+    _stream: cpal::Stream,
+    lost: Arc<AtomicBool>,
+    pub rate: u32,
+    pub channels: u16,
+    pub name: String,
+}
+
+impl Input {
+    pub fn start(host: &cpal::Host, recorder: &Recorder) -> Result<Self, Error> {
+        let device = host.default_input_device().ok_or_else(|| Error("there is no input device".into()))?;
+        let default = device.default_input_config().map_err(Error::from_display)?;
+        if default.sample_format() != cpal::SampleFormat::F32 {
+            return Err(Error(format!(
+                "only 32-bit float devices are supported so far; this one is {}",
+                default.sample_format()
+            )));
+        }
+        let config = default.config();
+        let (rate, channels) = (config.sample_rate, config.channels);
+        let mut feed = recorder.open(rate, channels);
+        let data = move |input: &[f32], info: &cpal::InputCallbackInfo| {
+            let ts = info.timestamp();
+            let behind = ts.callback.duration_since(ts.capture).as_nanos() as u64;
+            let latency = behind.saturating_sub(buffer_ns(input.len() / channels as usize, rate));
+            assert_no_alloc(|| feed.push(input, ts.callback.as_nanos() as u64, latency));
+        };
+        let lost = Arc::new(AtomicBool::new(false));
+        let flag = lost.clone();
+        let on_error = move |e: cpal::Error| {
+            if e.kind() != cpal::ErrorKind::Xrun {
+                flag.store(true, Relaxed);
+            }
+        };
+        let built = device.build_input_stream(config, data, on_error, None).and_then(|s| s.play().map(|_| s));
+        match built {
+            Ok(stream) => Ok(Self {
+                _stream: stream,
+                lost,
+                rate,
+                channels,
+                name: device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "?".into()),
+            }),
+            Err(e) => {
+                recorder.close();
+                Err(Error::from_display(e))
+            }
+        }
+    }
+
+    pub fn lost(&self) -> bool {
+        self.lost.load(Relaxed)
     }
 }

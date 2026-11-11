@@ -6,9 +6,9 @@ use crate::theme::*;
 use crate::timeline::Press;
 use eframe::egui::{self, Key};
 use moody_analysis::{Peaks, content_hash, default_cache_dir};
-use moody_core::{Error, Session, Store, new_idea_dir};
-use moody_engine::{Audio, Engine, Event, Media};
-use moody_model::{Colour, Item, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
+use moody_core::{Error, Recorded, Session, Store, add_recordings, new_idea_dir};
+use moody_engine::{Audio, Engine, Event, Media, TakeSpec};
+use moody_model::{Colour, Input, Item, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -23,6 +23,17 @@ pub(crate) const SELECT: usize = 0;
 pub(crate) const SPLIT: usize = 2;
 pub(crate) const ERASE: usize = 4;
 pub(crate) const MUTE: usize = 5;
+
+/// What a track records from when it has not been given an input.
+pub(crate) const DEFAULT_INPUT: Input = Input { first: 1, count: 1 };
+
+/// A recording in progress.
+struct Recording {
+    /// Where the playhead was when it began.
+    from: f64,
+    /// The tracks being recorded, in the order their files were asked for.
+    tracks: Vec<TrackId>,
+}
 
 /// How the window is started.
 pub struct Options {
@@ -71,6 +82,11 @@ pub struct App {
     frames: u64,
     /// What the user asked for; the engine follows within a buffer.
     pub(crate) playing: bool,
+    recording: Option<Recording>,
+    /// Whether the input is open, or was asked for and refused: it follows the arm buttons.
+    input_wanted: bool,
+    /// The input level, for the status line.
+    input_peak: f32,
     /// The last position the engine reported and when it changed, to move the playhead
     /// smoothly between audio callbacks.
     heard: (f64, Instant),
@@ -129,6 +145,9 @@ impl App {
             synced: None,
             frames: 0,
             playing: false,
+            recording: None,
+            input_wanted: false,
+            input_peak: 0.0,
             heard: (0.0, Instant::now()),
             hold_until: None,
             message: String::new(),
@@ -188,7 +207,8 @@ impl App {
         let cursor = self.cursor();
         if cursor != cursor_before {
             self.reveal = true;
-            if self.playing && !self.gliding {
+            // A recording is placed by where the transport is, so it is left alone.
+            if self.playing && !self.gliding && self.recording.is_none() {
                 self.seek(cursor);
             }
         }
@@ -201,7 +221,9 @@ impl App {
     }
 
     fn toggle_play(&mut self) {
-        if self.playing {
+        if self.recording.is_some() {
+            self.stop_recording();
+        } else if self.playing {
             self.engine.stop();
             self.playing = false;
         } else {
@@ -210,6 +232,165 @@ impl App {
             self.playing = true;
             self.follow = true;
         }
+    }
+
+    /// Where the recording on `track` began, if one is running.
+    pub(crate) fn recording_from(&self, track: TrackId) -> Option<f64> {
+        self.recording.as_ref().filter(|r| r.tracks.contains(&track)).map(|r| r.from)
+    }
+
+    pub fn recording(&self) -> bool {
+        self.recording.is_some()
+    }
+
+    fn armed(&self) -> Vec<&Track> {
+        let composition = self.session.project().composition(self.session.view().composition);
+        composition.map(|c| c.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| t.props.armed).collect()).unwrap_or_default()
+    }
+
+    /// Gives `track` the next input of the device, going round after the last.
+    pub(crate) fn next_input(&mut self, track: TrackId) {
+        let channels = self.engine.input().map_or(2, |(_, _, channels)| channels.max(1));
+        let now = self.session.project().track(track).and_then(|t| t.props.input).unwrap_or(DEFAULT_INPUT);
+        self.session.view_mut().selection.tracks = [track].into();
+        self.act("track.set_input", json!({ "first": now.first % channels + 1, "count": 1 }));
+    }
+
+    /// `R`: starts recording on the armed tracks from the playhead, or stops. With no
+    /// track armed, a new armed track is made, so that `R` always records (B-2).
+    fn toggle_record(&mut self) {
+        if self.recording.is_some() {
+            return self.stop_recording();
+        }
+        self.session.commit_preview();
+        if self.armed().is_empty() {
+            let composition = self.session.view().composition;
+            let result = self.session.edit("Add armed track", |t| {
+                let index = t.composition().tracks.len();
+                let mut track = Track::new(format!("Audio {}", t.composition().tracks_flat().len() + 1));
+                let [r, g, b] = PALETTE[index % PALETTE.len()];
+                track.props.colour = Some(Colour(r, g, b));
+                track.props.armed = true;
+                t.view.selection.tracks = [track.id].into();
+                t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Composition(composition), index }, track })
+            });
+            if let Err(e) = result {
+                return self.message = e.to_string();
+            }
+        }
+        if !self.audio {
+            return self.message = "cannot record: audio is off".into();
+        }
+        if let Err(e) = self.engine.open_input() {
+            return self.message = format!("cannot record: {e}");
+        }
+        self.input_wanted = true;
+        let Some(store) = self.ensure_store() else { return };
+        let mut tracks = Vec::new();
+        let mut takes = Vec::new();
+        for track in self.armed() {
+            let input = track.props.input.unwrap_or(DEFAULT_INPUT);
+            match store.recording_path(&track.props.name) {
+                Ok(path) => {
+                    // Two tracks of the same name, armed together, must not share a file.
+                    let path = if takes.iter().any(|t: &TakeSpec| t.path == path) {
+                        path.with_file_name(format!(
+                            "{} {}.wav",
+                            path.file_stem().unwrap_or_default().to_string_lossy(),
+                            track.id
+                        ))
+                    } else {
+                        path
+                    };
+                    tracks.push(track.id);
+                    takes.push(TakeSpec { path, first: input.first.saturating_sub(1), count: input.count });
+                }
+                Err(e) => return self.message = format!("cannot record: {e}"),
+            }
+        }
+        if let Err(e) = self.engine.record(takes) {
+            return self.message = format!("cannot record: {e}");
+        }
+        self.recording = Some(Recording { from: self.cursor(), tracks });
+        self.message.clear();
+        if !self.playing {
+            self.seek(self.cursor());
+            self.engine.play();
+            self.playing = true;
+            self.follow = true;
+        }
+    }
+
+    /// Stops the transport, finishes the files and puts them on their tracks.
+    fn stop_recording(&mut self) {
+        let Some(recording) = self.recording.take() else { return };
+        let done = self.engine.finish();
+        self.engine.stop();
+        self.playing = false;
+        let Some(store) = self.store.clone() else { return };
+        let mut recorded = Vec::new();
+        let mut notes = Vec::new();
+        for (track, take) in recording.tracks.iter().zip(done) {
+            let take = match take {
+                Ok(take) => take,
+                Err(e) => {
+                    notes.push(e.to_string());
+                    continue;
+                }
+            };
+            if take.frames == 0 {
+                let _ = std::fs::remove_file(&take.path);
+                notes.push("no audio came in".to_string());
+                continue;
+            }
+            let hash = match content_hash(&take.path) {
+                Ok(hash) => hash,
+                Err(e) => {
+                    notes.push(format!("{}: {e}", take.path.display()));
+                    continue;
+                }
+            };
+            if take.lost > 0 {
+                notes.push(format!("{} frames were lost", take.lost));
+            }
+            let source = Source {
+                id: SourceId::new(),
+                path: store.source_path(&take.path),
+                hash: hash.clone(),
+                rate: take.rate,
+                channels: take.channels,
+                frames: take.frames,
+            };
+            self.loader.load(source.id, take.path.clone(), hash);
+            notes.push(format!("round trip {:.1} ms", take.round_trip * 1e3));
+            recorded.push(Recorded {
+                track: *track,
+                source,
+                file_start: take.start.unwrap_or(recording.from),
+                from: recording.from,
+            });
+        }
+        notes.dedup();
+        self.message = notes.join(" · ");
+        if !recorded.is_empty()
+            && let Err(e) = add_recordings(&mut self.session, recorded)
+        {
+            self.message = e.to_string();
+        }
+    }
+
+    /// The project's folder; an untitled project gets one in the Ideas folder.
+    fn ensure_store(&mut self) -> Option<Store> {
+        if self.store.is_none() {
+            match Store::create(&new_idea_dir(&self.ideas_dir)) {
+                Ok(store) => {
+                    self.title = Some(store.name());
+                    self.store = Some(store);
+                }
+                Err(e) => self.message = format!("cannot save: {e}"),
+            }
+        }
+        self.store.clone()
     }
 
     /// Opens the project at `path` in place of the current one.
@@ -234,16 +415,7 @@ impl App {
     /// in the Ideas folder, the first time there is something to save.
     pub fn save(&mut self) {
         self.session.commit_preview();
-        let store = match &self.store {
-            Some(store) => store.clone(),
-            None => match Store::create(&new_idea_dir(&self.ideas_dir)) {
-                Ok(store) => {
-                    self.title = Some(store.name());
-                    self.store.insert(store).clone()
-                }
-                Err(e) => return self.message = format!("cannot save: {e}"),
-            },
-        };
+        let Some(store) = self.ensure_store() else { return };
         match store.save(self.session.project()) {
             Ok(()) => self.session.mark_saved(),
             Err(e) => self.message = format!("cannot save: {e}"),
@@ -307,6 +479,7 @@ impl App {
     fn keys(&mut self, ctx: &egui::Context) {
         let mut actions: Vec<(&str, Value)> = Vec::new();
         let mut toggle_play = false;
+        let mut toggle_record = false;
         let mut save = false;
         let mut escape = false;
         let mut zoom: Option<(f64, bool)> = None;
@@ -344,6 +517,7 @@ impl App {
                     }
                 }
             } else {
+                toggle_record = i.key_pressed(Key::R) && !shift;
                 for (key, action) in [(Key::S, "item.split_at_cursor"), (Key::M, "item.toggle_mute")] {
                     if i.key_pressed(key) {
                         actions.push((action, Value::Null));
@@ -405,6 +579,9 @@ impl App {
         }
         if toggle_play {
             self.toggle_play();
+        }
+        if toggle_record {
+            self.toggle_record();
         }
         if save {
             self.save();
@@ -472,7 +649,13 @@ impl App {
             Event::Opened { device, rate, channels } => format!("output: {device}, {rate} Hz, {channels} ch"),
             Event::Changed => "the output device changed; reopening".into(),
             Event::Failed(why) => format!("no audio output: {why}"),
+            Event::InputLost => "the audio input went away".into(),
         };
+        if *event == Event::InputLost {
+            // Keep what was recorded so far. The input is opened again when a track is
+            // armed anew or `R` is pressed.
+            self.stop_recording();
+        }
     }
 
     /// Keeps the engine and the playhead in step with the session.
@@ -501,6 +684,21 @@ impl App {
         if self.synced != Some(self.session.revision()) {
             self.engine.set_project(self.session.project(), self.session.view().composition, &self.media);
             self.synced = Some(self.session.revision());
+            // The input is open while a track is armed, so that `R` records at once.
+            let armed = !self.armed().is_empty();
+            if self.audio && armed != self.input_wanted && self.recording.is_none() {
+                self.input_wanted = armed;
+                if !armed {
+                    self.engine.close_input();
+                } else if let Err(e) = self.engine.open_input() {
+                    self.message = format!("no audio input: {e}");
+                }
+            }
+        }
+        if self.engine.input().is_some() {
+            // The level falls back slowly enough to read.
+            self.input_peak = self.engine.take_input_peak().max(self.input_peak * 0.9);
+            ctx.request_repaint_after(Duration::from_millis(50));
         }
         if self.playing && !self.gliding {
             let now = Instant::now();
@@ -549,11 +747,12 @@ impl App {
                 (t / 60.0) as u64,
                 t % 60.0
             );
-            ui.label(
-                egui::RichText::new(if self.playing { "▶" } else { "■" })
-                    .color(if self.playing { ACCENT } else { DIM })
-                    .size(12.0),
-            );
+            let (sign, colour) = match (self.recording.is_some(), self.playing) {
+                (true, _) => ("●", ARMED),
+                (false, true) => ("▶", ACCENT),
+                (false, false) => ("■", DIM),
+            };
+            ui.label(egui::RichText::new(sign).color(colour).size(12.0));
             ui.label(egui::RichText::new(position).color(TEXT).monospace().size(13.0));
             ui.separator();
             let grid = self.snap_grid();
@@ -573,13 +772,23 @@ impl App {
                 }
                 _ => "no audio output".into(),
             };
+            let input = match self.engine.input() {
+                Some((name, rate, channels)) => {
+                    let db = 20.0 * self.input_peak.max(1e-5).log10();
+                    format!(" · in: {name} · {rate} Hz · {channels} ch · {db:.0} dB")
+                }
+                None => String::new(),
+            };
             let undo = self.session.undo_title().map(|t| format!(" · undo: {t}")).unwrap_or_default();
             let loading = match self.loader.waiting {
                 0 => String::new(),
                 n => format!("loading {n} audio file{} · ", if n == 1 { "" } else { "s" }),
             };
-            let text =
-                format!("{loading}{device}{undo} · ui {:.1} ms · start {:.0} ms", self.cpu_ms, self.startup_ms.unwrap_or(0.0));
+            let text = format!(
+                "{loading}{device}{input}{undo} · ui {:.1} ms · start {:.0} ms",
+                self.cpu_ms,
+                self.startup_ms.unwrap_or(0.0)
+            );
             ui.label(egui::RichText::new(text).color(DIM).monospace().size(11.0));
             if !self.message.is_empty() {
                 ui.separator();
@@ -595,6 +804,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
+        self.stop_recording();
         if self.session.dirty() {
             self.save();
         }

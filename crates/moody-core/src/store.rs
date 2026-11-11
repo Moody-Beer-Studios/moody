@@ -102,6 +102,22 @@ impl Store {
         self.dir.join("audio")
     }
 
+    /// A new file in `audio/` for a recording on the track called `track`, named after
+    /// the track and the current date and time. Makes the folder if it is not there.
+    pub fn recording_path(&self, track: &str) -> Result<PathBuf, StoreError> {
+        let dir = self.audio_dir();
+        fs::create_dir_all(&dir).map_err(io(&dir))?;
+        let clean: String = track.trim().chars().map(|c| if c.is_control() || "/\\:".contains(c) { '-' } else { c }).collect();
+        let base = format!("{} {}", if clean.is_empty() { "Take" } else { &clean }, local_stamp());
+        let mut path = dir.join(format!("{base}.wav"));
+        let mut n = 2;
+        while path.exists() {
+            path = dir.join(format!("{base} ({n}).wav"));
+            n += 1;
+        }
+        Ok(path)
+    }
+
     /// Writes the document. The old one is replaced in a single step, so a crash while
     /// saving leaves either the old or the new document, never half of one.
     pub fn save(&self, project: &Project) -> Result<(), StoreError> {

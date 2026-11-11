@@ -2,6 +2,7 @@
 //! locks or touches disk (B-5, checked in debug builds by assert_no_alloc).
 
 use crate::plan::Plan;
+use crate::recorder::Sync;
 use assert_no_alloc::assert_no_alloc;
 use moody_model::FadeShape;
 use std::sync::Arc;
@@ -61,6 +62,8 @@ pub struct Control {
     cmds: rtrb::Producer<Cmd>,
     retired: rtrb::Consumer<Arc<Plan>>,
     pub shared: Arc<Shared>,
+    /// Where the transport was at each stamped buffer, for the recorder to take.
+    pub syncs: Option<rtrb::Consumer<Sync>>,
 }
 
 impl Control {
@@ -94,12 +97,16 @@ pub struct Processor {
     cmds: rtrb::Consumer<Cmd>,
     retired: rtrb::Producer<Arc<Plan>>,
     shared: Arc<Shared>,
+    syncs: rtrb::Producer<Sync>,
+    /// When the device handed over the buffer about to be processed, and its latency.
+    stamp: Option<(u64, u64)>,
 }
 
 impl Processor {
     pub fn new(plan: Arc<Plan>) -> (Self, Control) {
         let (cmd_tx, cmd_rx) = rtrb::RingBuffer::new(256);
         let (ret_tx, ret_rx) = rtrb::RingBuffer::new(64);
+        let (sync_tx, sync_rx) = rtrb::RingBuffer::new(1024);
         let shared = Arc::new(Shared::default());
         let processor = Self {
             plan,
@@ -113,8 +120,10 @@ impl Processor {
             cmds: cmd_rx,
             retired: ret_tx,
             shared: shared.clone(),
+            syncs: sync_tx,
+            stamp: None,
         };
-        (processor, Control { cmds: cmd_tx, retired: ret_rx, shared })
+        (processor, Control { cmds: cmd_tx, retired: ret_rx, shared, syncs: Some(sync_rx) })
     }
 
     pub fn pos(&self) -> f64 {
@@ -141,6 +150,12 @@ impl Processor {
     /// away, so the first real callback does not pay for cold memory.
     pub fn prime(&mut self) {
         self.mix(MAX_BLOCK);
+    }
+
+    /// Says when the device handed over the next buffer to be processed (any clock the
+    /// input shares) and the output device's latency, so recordings can be placed.
+    pub fn stamp(&mut self, at_ns: u64, latency_ns: u64) {
+        self.stamp = Some((at_ns, latency_ns));
     }
 
     /// Fills an interleaved buffer. Real-time safe.
@@ -171,6 +186,9 @@ impl Processor {
 
     fn process_inner(&mut self, out: &mut [f32], channels: usize) {
         self.drain_commands();
+        if let Some((at_ns, latency_ns)) = self.stamp.take() {
+            let _ = self.syncs.push(Sync { at_ns, latency_ns, pos: self.pos(), playing: self.playing });
+        }
         let total = out.len() / channels;
         let mut done = 0;
         let mut peak = [0.0f32; 2];

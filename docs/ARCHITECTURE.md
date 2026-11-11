@@ -147,7 +147,7 @@ Decisions:
 ```
 Night Bus/
 ├─ Night Bus.moody       project document (JSON, stable key order)
-├─ audio/                recordings; immutable; "<track> <take> <timestamp>.wav"
+├─ audio/                recordings; immutable; "<track> <timestamp>.wav"
 ├─ notes.jsonl           notes, append-only
 ├─ presets/              render presets, project-local device maps
 ├─ renders/              output
