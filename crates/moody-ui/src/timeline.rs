@@ -6,7 +6,7 @@ use crate::app::{App, DEFAULT_INPUT, ERASE, MUTE, SELECT, SPLIT};
 use crate::theme::*;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
-use moody_model::{FadeShape, Item, ItemId, Tempo, TrackId};
+use moody_model::{FadeShape, Input, Item, ItemId, Tempo, TrackId};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -83,6 +83,18 @@ fn curve(shape: FadeShape, x: f64) -> f32 {
 fn header_buttons(right: f32, y0: f32, y1: f32) -> [Rect; 3] {
     let cy = (y0 + y1) * 0.5;
     [2.0, 1.0, 0.0].map(|n: f32| Rect::from_center_size(pos2(right - 18.0 - n * 22.0, cy), egui::vec2(18.0, 16.0)))
+}
+
+/// Where a header shows the input its track records from, left of the buttons.
+fn input_label(buttons: &[Rect; 3]) -> Rect {
+    Rect::from_min_max(pos2(buttons[0].left() - 48.0, buttons[0].top()), pos2(buttons[0].left() - 4.0, buttons[0].bottom()))
+}
+
+fn input_name(input: Input) -> String {
+    match input.count {
+        1 => format!("in {}", input.first),
+        n => format!("in {}–{}", input.first, input.first + n - 1),
+    }
 }
 
 impl App {
@@ -229,6 +241,15 @@ impl App {
             )
         });
         let over = hover.filter(|p| rect.contains(*p));
+        self.window = rect;
+        // A press with the input menu open belongs to the menu, wherever it lands.
+        let pressed = match (pressed && self.input_menu.is_some(), hover) {
+            (true, Some(p)) => {
+                self.press_input_menu(p, rect);
+                false
+            }
+            _ => pressed,
+        };
         let rows = self.rows();
         self.lanes = lanes;
 
@@ -373,9 +394,10 @@ impl App {
                     let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + self.track_h - 1.0);
                     let actions = ["track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
                     match buttons.iter().position(|b| b.contains(p)) {
-                        // ⌥-click on the arm button steps to the next input instead.
-                        Some(2) if mods.alt => self.next_input(track),
                         Some(n) => self.act(actions[n], Value::Null),
+                        None if input_label(&buttons).contains(p) => {
+                            self.open_input_menu(track, pos2(input_label(&buttons).left(), y0 + self.track_h * 0.5 + 9.0))
+                        }
                         None => {}
                     }
                 }
@@ -534,15 +556,20 @@ impl App {
             if track_h >= 20.0 {
                 let states = [("M", props.mute, MUTED), ("S", props.solo, SOLO), ("R", props.armed, ARMED)];
                 let buttons = header_buttons(lanes.left() - 1.0, y0, y1 - 1.0);
-                if props.armed {
-                    let input = props.input.unwrap_or(DEFAULT_INPUT);
-                    let label = match input.count {
-                        1 => format!("in {}", input.first),
-                        n => format!("in {}–{}", input.first, input.first + n - 1),
-                    };
-                    let at = pos2(buttons[0].left() - 6.0, (y0 + y1) * 0.5);
-                    head_clip.text(at, Align2::RIGHT_CENTER, label, FontId::proportional(10.0), DIM);
-                }
+                // The input the track records from; a click on it opens the menu of inputs.
+                let label = input_label(&buttons);
+                let open = app.input_menu.as_ref().is_some_and(|m| m.track == *track_id);
+                let colour = if open {
+                    ACCENT
+                } else if props.armed {
+                    TEXT
+                } else {
+                    DIM
+                };
+                head_clip.rect_filled(label, 3.0, head);
+                head_clip.rect_stroke(label, 3.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+                let text = input_name(props.input.unwrap_or(DEFAULT_INPUT));
+                head_clip.text(label.center(), Align2::CENTER_CENTER, text, FontId::proportional(10.0), colour);
                 for (button, (label, on, lit)) in buttons.into_iter().zip(states) {
                     head_clip.rect_filled(button, 3.0, if on { lit } else { LINE });
                     head_clip.text(
@@ -682,5 +709,31 @@ impl App {
             Stroke::new(1.0, LINE),
         );
         painter.line_segment([pos2(rect.left(), lanes.top()), pos2(rect.right(), lanes.top())], Stroke::new(1.0, LINE));
+
+        // The menu of inputs, over everything else.
+        let menu = app.input_menu_rows(rect);
+        if let (Some(open), Some((first, _)), Some((last, _))) = (&app.input_menu, menu.first(), menu.last()) {
+            let current = project.track(open.track).map(|t| t.props.input.unwrap_or(DEFAULT_INPUT));
+            let frame = Rect::from_min_max(first.min, last.max).expand(3.0);
+            painter.rect_filled(frame, 5.0, PANEL);
+            painter.rect_stroke(frame, 5.0, Stroke::new(1.0, LINE), egui::StrokeKind::Outside);
+            for (row, input) in &menu {
+                if hover.is_some_and(|p| row.contains(p)) {
+                    painter.rect_filled(*row, 3.0, LINE);
+                }
+                let name = match input.count {
+                    1 => format!("Input {}", input.first),
+                    n => format!("Inputs {}–{} (stereo)", input.first, input.first + n - 1),
+                };
+                let colour = if current == Some(*input) { ACCENT } else { TEXT };
+                painter.text(
+                    pos2(row.left() + 8.0, row.center().y),
+                    Align2::LEFT_CENTER,
+                    name,
+                    FontId::proportional(11.0),
+                    colour,
+                );
+            }
+        }
     }
 }

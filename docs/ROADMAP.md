@@ -65,8 +65,9 @@ root):
   float WAV into `audio/` at the input's rate, on a worker thread, with the header brought
   up to date every second. A take is placed from the callback timestamps of the two
   devices and their reported latencies, and what was captured before the playhead stays
-  behind the item's left edge. `⌥`-click on an arm button steps through the inputs;
-  `track.set_input` takes a stereo pair.
+  behind the item's left edge. Each track header shows its input; a click on it
+  opens a menu of the input device's channels and stereo pairs. The device itself is the
+  system's default input.
 
 - Latency: `⇧⌘L` plays four bursts of noise, records them and finds how late they come
   back. The round trip is stored per pair of devices and rates in the settings file

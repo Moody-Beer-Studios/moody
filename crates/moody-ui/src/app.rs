@@ -36,6 +36,13 @@ struct Recording {
     tracks: Vec<TrackId>,
 }
 
+/// The menu of inputs, open on a track header.
+pub(crate) struct InputMenu {
+    pub track: TrackId,
+    at: egui::Pos2,
+    choices: Vec<Input>,
+}
+
 /// A latency measurement in progress: the engine is playing the probe and recording it.
 struct Measuring {
     until: Instant,
@@ -99,6 +106,8 @@ pub struct App {
     pub(crate) media: Media,
     pub(crate) peaks: HashMap<SourceId, Peaks>,
     audio: bool,
+    /// The timeline's whole area last frame.
+    pub(crate) window: egui::Rect,
     /// Where the lanes were drawn last frame.
     pub(crate) lanes: egui::Rect,
     /// Paths named on the command line, opened on the first frame.
@@ -109,6 +118,7 @@ pub struct App {
     /// What the user asked for; the engine follows within a buffer.
     pub(crate) playing: bool,
     recording: Option<Recording>,
+    pub(crate) input_menu: Option<InputMenu>,
     settings: Settings,
     measuring: Option<Measuring>,
     /// The device pair whose stored round trip the engine was last given.
@@ -166,6 +176,7 @@ impl App {
             dirty_since: None,
             title: None,
             audio,
+            window: egui::Rect::NOTHING,
             lanes: egui::Rect::NOTHING,
             session: Session::new(Project::new()),
             engine: Engine::new(),
@@ -176,6 +187,7 @@ impl App {
             frames: 0,
             playing: false,
             recording: None,
+            input_menu: None,
             settings: Settings::load(&settings_path),
             measuring: None,
             latency_pair: None,
@@ -284,12 +296,38 @@ impl App {
         composition.map(|c| c.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| t.props.armed).collect()).unwrap_or_default()
     }
 
-    /// Gives `track` the next input of the device, going round after the last.
-    pub(crate) fn next_input(&mut self, track: TrackId) {
-        let channels = self.engine.input().map_or(2, |(_, _, channels)| channels.max(1));
-        let now = self.session.project().track(track).and_then(|t| t.props.input).unwrap_or(DEFAULT_INPUT);
-        self.session.view_mut().selection.tracks = [track].into();
-        self.act("track.set_input", json!({ "first": now.first % channels + 1, "count": 1 }));
+    /// The inputs a track can be given: every channel of the input device on its own,
+    /// then the stereo pairs.
+    fn input_choices(&self) -> Vec<Input> {
+        let channels = if self.audio { self.engine.input_channels().unwrap_or(2) } else { 2 }.max(1);
+        let mono = (1..=channels).map(|first| Input { first, count: 1 });
+        mono.chain((1..channels).step_by(2).map(|first| Input { first, count: 2 })).collect()
+    }
+
+    /// Opens the menu of inputs for `track`, hanging from `at`.
+    pub(crate) fn open_input_menu(&mut self, track: TrackId, at: egui::Pos2) {
+        self.input_menu = Some(InputMenu { track, at, choices: self.input_choices() });
+    }
+
+    /// The rows of the open input menu, kept inside `within`.
+    pub(crate) fn input_menu_rows(&self, within: egui::Rect) -> Vec<(egui::Rect, Input)> {
+        let Some(menu) = &self.input_menu else { return Vec::new() };
+        let size = egui::vec2(120.0, 20.0);
+        let top = menu.at.y.min(within.bottom() - size.y * menu.choices.len() as f32 - 4.0).max(within.top());
+        let left = menu.at.x.min(within.right() - size.x - 4.0);
+        let row = |n: usize| egui::Rect::from_min_size(egui::pos2(left, top + n as f32 * size.y), size);
+        menu.choices.iter().enumerate().map(|(n, input)| (row(n), *input)).collect()
+    }
+
+    /// A press while the input menu is open: on a row it gives the track that input.
+    /// Either way the menu closes and the press goes no further.
+    pub(crate) fn press_input_menu(&mut self, p: egui::Pos2, within: egui::Rect) {
+        let chosen = self.input_menu_rows(within).into_iter().find(|(row, _)| row.contains(p)).map(|(_, input)| input);
+        let Some(menu) = self.input_menu.take() else { return };
+        if let Some(input) = chosen {
+            self.session.view_mut().selection.tracks = [menu.track].into();
+            self.act("track.set_input", json!({ "first": input.first, "count": input.count }));
+        }
     }
 
     /// `R`: starts recording on the armed tracks from the playhead, or stops. With no
@@ -698,7 +736,8 @@ impl App {
         });
 
         if escape {
-            if self.session.previewing() {
+            if self.input_menu.take().is_some() {
+            } else if self.session.previewing() {
                 self.session.cancel_preview();
                 self.press = Press::None;
             } else {
@@ -989,6 +1028,12 @@ impl App {
 
     pub fn layout(&self) -> Layout {
         Layout { lanes: self.lanes, pps: self.pps, scroll_t: self.scroll_t, track_h: self.track_h }
+    }
+
+    /// Where the rows of the open input menu are, top to bottom: each channel of the
+    /// input device, then the stereo pairs.
+    pub fn input_menu(&self) -> Vec<egui::Rect> {
+        self.input_menu_rows(self.window).into_iter().map(|(row, _)| row).collect()
     }
 
     /// The last thing the window had to tell the user.

@@ -265,6 +265,16 @@ impl Engine {
         self.input.as_ref().map(|i| (i.name.as_str(), i.rate, i.channels))
     }
 
+    /// How many channels there are to record from: those of the open input, or of the
+    /// default input device when none is open. Asking does not open the device.
+    pub fn input_channels(&self) -> Option<u16> {
+        use cpal::traits::{DeviceTrait, HostTrait};
+        match &self.input {
+            Some(input) => Some(input.channels),
+            None => Some(self.host.default_input_device()?.default_input_config().ok()?.channels()),
+        }
+    }
+
     /// The input peak over all channels since the last call.
     pub fn take_input_peak(&self) -> f32 {
         self.recorder.as_ref().map_or(0.0, Recorder::take_peak)

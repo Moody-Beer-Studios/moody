@@ -427,8 +427,7 @@ fn a_glide_during_playback_moves_the_playhead_and_playback_follows_at_the_end() 
 }
 
 #[test]
-fn r_always_has_a_track_to_record_on_and_the_arm_button_picks_inputs() {
-    const ALT: Modifiers = Modifiers { alt: true, ctrl: false, shift: false, mac_cmd: false, command: false };
+fn r_always_has_a_track_to_record_on_and_the_header_picks_its_input() {
     // In an empty project `R` makes an armed track. These tests have no audio, so the
     // recording itself is refused, and said to be.
     let mut rig = Rig::open("record-empty", vec![]);
@@ -441,15 +440,33 @@ fn r_always_has_a_track_to_record_on_and_the_arm_button_picks_inputs() {
     rig.key(Key::R, NONE);
     assert_eq!(rig.tracks().len(), 1);
 
-    // ⌥-click on the arm button steps through the inputs without disarming.
+    // The input shown left of the buttons opens a menu: each input, then the stereo pairs.
+    // With no device to ask, there are two inputs.
     let lanes = rig.app.layout().lanes;
-    let arm = pos2(lanes.left() - 19.0, rig.at(0.0, 0, 0.5).y);
+    let label = pos2(lanes.left() - 19.0 - 2.0 * 22.0 - 30.0, rig.at(0.0, 0, 0.5).y);
     let input = |rig: &Rig| rig.tracks()[0].props.input.map(|i| (i.first, i.count));
     assert_eq!(input(&rig), None);
-    rig.click(arm, ALT);
+    rig.click(label, NONE);
+    let rows = rig.app.input_menu();
+    assert_eq!(rows.len(), 3);
+    rig.click(rows[1].center(), NONE);
     assert_eq!(input(&rig), Some((2, 1)));
-    rig.click(arm, ALT);
-    assert_eq!(input(&rig), Some((1, 1)));
+    assert!(rig.app.input_menu().is_empty(), "choosing closes the menu");
+    rig.click(label, NONE);
+    rig.click(rig.app.input_menu()[2].center(), NONE);
+    assert_eq!(input(&rig), Some((1, 2)));
+    assert_eq!(rig.app.session().undo_title(), Some("Set the input tracks record from"));
+
+    // A press elsewhere, or Escape, closes the menu and does nothing else.
+    let cursor = rig.app.session().view().cursor;
+    rig.click(label, NONE);
+    rig.click(rig.at(3.0, 0, -0.2), NONE);
+    assert!(rig.app.input_menu().is_empty());
+    assert_eq!(rig.app.session().view().cursor, cursor);
+    rig.click(label, NONE);
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.input_menu().is_empty());
+    assert_eq!(input(&rig), Some((1, 2)));
     assert!(rig.tracks()[0].props.armed);
 }
 
