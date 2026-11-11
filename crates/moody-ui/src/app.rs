@@ -8,9 +8,10 @@ use crate::palette::Palette;
 use crate::settings::{Settings, pair};
 use crate::theme::*;
 use crate::timeline::Press;
+use crate::viewfile::ViewState;
 use eframe::egui::{self, Key};
 use moody_analysis::{Peaks, content_hash, default_cache_dir};
-use moody_core::{Context, Error, Recorded, Session, Store, add_recordings, new_idea_dir};
+use moody_core::{Context, Error, Journal, Recorded, Session, Store, add_recordings, new_idea_dir};
 use moody_engine::{Audio, Engine, Event, Media, TakeSpec};
 use moody_model::{Colour, Input, Item, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
 use serde_json::{Value, json};
@@ -108,8 +109,14 @@ pub struct App {
     pub(crate) session: Session,
     /// The project's folder, once it has one: an idea gets its folder at the first save.
     store: Option<Store>,
+    /// The crash journal, while the project has a folder and the journal works.
+    journal: Option<Journal>,
     ideas_dir: PathBuf,
     loader: Loader,
+    /// The view as last seen, when it last changed (egui time), and as last written or read.
+    view_seen: Option<ViewState>,
+    view_changed: f64,
+    view_kept: Option<ViewState>,
     /// Since when (in egui time) the document has had unsaved changes.
     dirty_since: Option<f64>,
     /// A window title waiting to be set.
@@ -198,8 +205,12 @@ impl App {
         let Options { paths, started, audio, ideas_dir, cache_dir, settings_path, keymap_path } = options;
         let mut app = Self {
             store: None,
+            journal: None,
             ideas_dir,
             loader: Loader::new(&cache_dir),
+            view_seen: None,
+            view_changed: 0.0,
+            view_kept: None,
             dirty_since: None,
             title: None,
             audio,
@@ -596,10 +607,28 @@ impl App {
 
     /// Opens the project at `path` in place of the current one.
     fn open(&mut self, path: &Path) {
-        let (store, project) = match Store::open(path) {
+        let (store, mut project) = match Store::open(path) {
             Ok(opened) => opened,
             Err(e) => return self.message = e.to_string(),
         };
+        // What a crash left in the journal goes back in before anything is built from it.
+        let recovered = Journal::recover(&store, &mut project).unwrap_or_else(|e| {
+            self.message = format!("journal: {e}");
+            0
+        });
+        let mut kept = true;
+        if recovered > 0 {
+            match store.save(&project) {
+                Ok(()) => {
+                    let s = if recovered == 1 { "" } else { "s" };
+                    self.message = format!("Recovered {recovered} change{s} from before the crash");
+                }
+                Err(e) => {
+                    kept = false;
+                    self.message = format!("cannot save: {e}");
+                }
+            }
+        }
         self.media = Media::new();
         self.peaks.clear();
         for source in &project.sources {
@@ -607,18 +636,83 @@ impl App {
         }
         self.title = Some(store.name());
         self.session = Session::new(project);
+        // Without the save the old journal still holds what was recovered: keep it.
+        self.journal = None;
+        if kept {
+            self.start_journal(&store);
+        }
+        if let Some(view) = ViewState::read(&store.view_file()) {
+            self.pps = view.pps;
+            self.scroll_t = view.scroll_t;
+            self.scroll_y = view.scroll_y as f32;
+            self.track_h = view.track_h as f32;
+            self.session.view_mut().cursor = view.cursor;
+        }
+        self.view_seen = Some(self.view());
+        self.view_kept = self.view_seen;
         self.store = Some(store);
         self.synced = None;
         self.dirty_since = None;
+    }
+
+    fn view(&self) -> ViewState {
+        ViewState {
+            pps: self.pps,
+            scroll_t: self.scroll_t,
+            scroll_y: self.scroll_y as f64,
+            track_h: self.track_h as f64,
+            cursor: self.cursor(),
+        }
+    }
+
+    /// Writes the view when it has changed and then been still for a second, or `force`d.
+    fn keep_view(&mut self, now: f64, force: bool) {
+        let Some(store) = &self.store else { return };
+        let view = self.view();
+        if self.view_seen != Some(view) {
+            self.view_seen = Some(view);
+            self.view_changed = now;
+        }
+        if self.view_kept != Some(view) && (force || now - self.view_changed >= 1.0) {
+            view.write(&store.view_file());
+            self.view_kept = Some(view);
+        }
+    }
+
+    /// A journal for the document as it is on disk now. If that fails the app goes on
+    /// without one; the next save tries again.
+    fn start_journal(&mut self, store: &Store) {
+        match Journal::start(store) {
+            Ok(journal) => self.journal = Some(journal),
+            Err(e) => {
+                self.journal = None;
+                self.message = format!("no crash journal: {e}");
+            }
+        }
+    }
+
+    /// Hands what the session changed to the journal, or drops it where there is none.
+    fn journal_changes(&mut self) {
+        let changes = self.session.take_changes();
+        if let Some(Err(e)) = self.journal.as_mut().map(|j| j.append(&changes)) {
+            self.journal = None;
+            self.message = format!("no crash journal: {e}");
+        }
     }
 
     /// Writes the document to the project folder. An untitled project gets its folder,
     /// in the Ideas folder, the first time there is something to save.
     pub fn save(&mut self) {
         self.session.commit_preview();
+        // Journalled before the save, or the entry would be replayed onto a document
+        // that has it already.
+        self.journal_changes();
         let Some(store) = self.ensure_store() else { return };
         match store.save(self.session.project()) {
-            Ok(()) => self.session.mark_saved(),
+            Ok(()) => {
+                self.session.mark_saved();
+                self.start_journal(&store);
+            }
             Err(e) => self.message = format!("cannot save: {e}"),
         }
         self.dirty_since = None;
@@ -962,6 +1056,7 @@ impl App {
         }
         let now = ctx.input(|i| i.time);
         self.autosave(now);
+        self.keep_view(now, false);
         self.watch_keymap(now);
         if self.measuring.as_ref().is_some_and(|m| Instant::now() >= m.until) {
             self.finish_measuring();
@@ -1122,6 +1217,7 @@ impl eframe::App for App {
         if self.session.dirty() {
             self.save();
         }
+        self.keep_view(0.0, true);
     }
 }
 
@@ -1214,6 +1310,7 @@ impl App {
         self.palette_ui(ctx);
         // An edit made this frame should be heard without waiting for the next one.
         self.sync(ctx);
+        self.journal_changes();
 
         let cpu_ms = frame_start.elapsed().as_secs_f32() * 1000.0;
         self.cpu_ms = self.cpu_ms * 0.9 + cpu_ms * 0.1;

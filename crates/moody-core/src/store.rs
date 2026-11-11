@@ -130,6 +130,12 @@ impl Store {
         Ok(path)
     }
 
+    /// Where the window keeps the view of this project (zoom, scroll): disposable, so it
+    /// sits in `.moody/`.
+    pub fn view_file(&self) -> PathBuf {
+        self.dir.join(".moody").join("view.json")
+    }
+
     /// Writes the document. The old one is replaced in a single step, so a crash while
     /// saving leaves either the old or the new document, never half of one.
     pub fn save(&self, project: &Project) -> Result<(), StoreError> {

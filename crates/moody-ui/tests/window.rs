@@ -80,7 +80,7 @@ impl Rig {
             rig.time = time + 1e-4;
         }
         rig.frame(vec![], NONE);
-        assert_eq!(rig.app.message(), "");
+        assert!(rig.app.message().is_empty() || rig.app.message().starts_with("Recovered"), "{}", rig.app.message());
         rig
     }
 
@@ -950,4 +950,85 @@ fn the_alt_key_is_read_when_the_drag_starts() {
     rig.move_to(to, NONE);
     rig.release(to, NONE);
     assert_eq!((rig.items(0).len(), rig.items(1).len()), (1, 2));
+}
+
+#[test]
+fn edits_made_just_before_a_crash_come_back_and_are_saved() {
+    let mut rig = Rig::new("crash");
+    rig.wait(1.5);
+    let store = rig.app.store().expect("the idea is saved").clone();
+    let journal = store.dir().join(".moody").join("journal");
+    assert_eq!(std::fs::read_to_string(&journal).unwrap().lines().count(), 1, "a saved document has an empty journal");
+
+    let from = rig.at(2.0, 0, 0.6);
+    rig.drag(from, from + vec2(60.0, 0.0), CMD);
+    rig.wait(0.2);
+    assert!(rig.app.session().dirty(), "not saved yet");
+    let edited = rig.app.session().project().clone();
+    assert_ne!(rig.items(0)[0].start, 0.0);
+    assert_eq!(std::fs::read_to_string(&journal).unwrap().lines().count(), 2);
+    // The app is dropped without `on_exit`, as a crash would.
+    drop(rig);
+    assert_ne!(moody_core::Store::open(store.dir()).unwrap().1, edited, "the document on disk is the old one");
+
+    let reopened = Rig::open("crash", vec![store.dir().to_path_buf()]);
+    assert_eq!(reopened.app.session().project(), &edited);
+    assert_eq!(reopened.app.message(), "Recovered 1 change from before the crash");
+    assert!(!reopened.app.session().dirty());
+    assert_eq!(moody_core::Store::open(store.dir()).unwrap().1, edited);
+    assert_eq!(std::fs::read_to_string(&journal).unwrap().lines().count(), 1);
+}
+
+#[test]
+fn a_journal_that_cannot_be_written_is_reported_and_tried_again_at_the_next_save() {
+    let mut rig = Rig::new("journal-error");
+    rig.wait(1.5);
+    let store = rig.app.store().unwrap().clone();
+    let moody = store.dir().join(".moody");
+    std::fs::remove_dir_all(&moody).unwrap();
+    // A file where the folder was: the journal cannot be written, and neither started.
+    std::fs::write(&moody, "").unwrap();
+    let from = rig.at(2.0, 0, 0.6);
+    rig.drag(from, from + vec2(60.0, 0.0), CMD);
+    // The open file still takes the entry; it is the next journal that cannot be started.
+    rig.wait(1.5);
+    assert!(!rig.app.session().dirty(), "the app saves all the same");
+    assert!(rig.app.message().starts_with("no crash journal"), "{}", rig.app.message());
+    std::fs::remove_file(&moody).unwrap();
+    let from = rig.at(2.0, 1, 0.6);
+    rig.drag(from, from + vec2(60.0, 0.0), CMD);
+    rig.wait(1.5);
+    assert!(moody.join("journal").is_file(), "the next save started a journal again");
+}
+
+#[test]
+fn zoom_and_scroll_are_kept_with_the_project_and_deleting_moody_loses_only_them() {
+    let mut rig = Rig::new("view");
+    rig.wait(1.5);
+    let store = rig.app.store().unwrap().clone();
+    // Zooming at the right end of the content moves the scroll as well.
+    let p = rig.at(3.5, 0, 0.5);
+    rig.move_to(p, NONE);
+    rig.frame(vec![Event::Zoom(3.0)], NONE);
+    let before = rig.app.layout();
+    assert!(before.pps > 100.0 && before.scroll_t > 0.0);
+    rig.wait(0.5);
+    assert!(!store.view_file().exists(), "not written while it has only just changed");
+    rig.wait(1.0);
+    assert!(store.view_file().is_file());
+
+    let reopened = Rig::open("view", vec![store.dir().to_path_buf()]);
+    let after = reopened.app.layout();
+    assert_eq!((after.pps, after.scroll_t, after.track_h), (before.pps, before.scroll_t, before.track_h));
+    drop(reopened);
+
+    // Garbage is ignored; without the folder the project is as it was.
+    std::fs::write(store.view_file(), "{\"pps\": -4}").unwrap();
+    let ignored = Rig::open("view", vec![store.dir().to_path_buf()]);
+    assert_eq!(ignored.app.message(), "");
+    drop(ignored);
+    std::fs::remove_dir_all(store.dir().join(".moody")).unwrap();
+    let bare = Rig::open("view", vec![store.dir().to_path_buf()]);
+    assert_ne!(bare.app.layout().pps, before.pps);
+    assert_eq!(bare.tracks().len(), 2);
 }

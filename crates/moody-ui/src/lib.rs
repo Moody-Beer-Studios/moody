@@ -9,6 +9,7 @@ mod palette;
 mod settings;
 mod theme;
 mod timeline;
+mod viewfile;
 
 pub use app::{App, Layout, Options};
 
