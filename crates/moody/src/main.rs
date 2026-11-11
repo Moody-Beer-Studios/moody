@@ -1,6 +1,9 @@
 //! Moody.
 //!
-//!   moody [FILE.wav ...]    open the window; each file becomes a track
+//!   moody [PROJECT] [FILE.wav ...]
+//!
+//! Opens the window. A project folder or `.moody` document is opened; each audio file
+//! becomes a track. With no project, a new idea is started.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -12,8 +15,8 @@ static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 fn main() {
     let started = Instant::now();
-    let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    if let Err(e) = moody_ui::run(files, started) {
+    let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if let Err(e) = moody_ui::run(moody_ui::Options::standard(paths, started)) {
         eprintln!("moody: {e}");
         std::process::exit(1);
     }

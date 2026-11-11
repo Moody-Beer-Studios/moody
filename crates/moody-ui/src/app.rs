@@ -1,11 +1,12 @@
 //! The window: owns the session, the engine and the view, and turns keys and pointer
 //! gestures into actions. Nothing here changes the document except through the session.
 
-use crate::peaks::Peaks;
+use crate::loader::Loader;
 use crate::theme::*;
 use crate::timeline::Press;
 use eframe::egui::{self, Key};
-use moody_core::{Error, Session};
+use moody_analysis::{Peaks, content_hash, default_cache_dir};
+use moody_core::{Error, Session, Store, new_idea_dir};
 use moody_engine::{Audio, Engine, Event, Media};
 use moody_model::{Colour, Item, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
 use serde_json::{Value, json};
@@ -23,15 +24,47 @@ pub(crate) const SPLIT: usize = 2;
 pub(crate) const ERASE: usize = 4;
 pub(crate) const MUTE: usize = 5;
 
+/// How the window is started.
+pub struct Options {
+    /// A project folder or document to open, and audio files to add as tracks.
+    pub paths: Vec<PathBuf>,
+    /// When the process began, to measure start-up (B-1).
+    pub started: Instant,
+    /// Whether to open an audio output. The tests run without one.
+    pub audio: bool,
+    /// Where untitled projects are saved (R-9).
+    pub ideas_dir: PathBuf,
+    /// Where peaks are cached (S-3).
+    pub cache_dir: PathBuf,
+}
+
+impl Options {
+    /// The settings for normal use.
+    pub fn standard(paths: Vec<PathBuf>, started: Instant) -> Self {
+        let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default());
+        let music = home.join("Music");
+        let ideas_dir = if music.is_dir() { music } else { home }.join("Moody").join("Ideas");
+        Self { paths, started, audio: true, ideas_dir, cache_dir: default_cache_dir() }
+    }
+}
+
 pub struct App {
     pub(crate) session: Session,
+    /// The project's folder, once it has one: an idea gets its folder at the first save.
+    store: Option<Store>,
+    ideas_dir: PathBuf,
+    loader: Loader,
+    /// Since when (in egui time) the document has had unsaved changes.
+    dirty_since: Option<f64>,
+    /// A window title waiting to be set.
+    title: Option<String>,
     pub(crate) engine: Engine,
     pub(crate) media: Media,
     pub(crate) peaks: HashMap<SourceId, Peaks>,
     audio: bool,
     /// Where the lanes were drawn last frame.
     pub(crate) lanes: egui::Rect,
-    /// Files named on the command line, imported on the first frame.
+    /// Paths named on the command line, opened on the first frame.
     pending: Vec<PathBuf>,
     /// The document revision the engine was last given.
     synced: Option<u64>,
@@ -76,17 +109,21 @@ pub struct App {
 }
 
 impl App {
-    /// `files` are imported as one track each on the first frame. With `audio` off no
-    /// output device is opened, which is how the tests run the window.
-    pub fn new(files: Vec<PathBuf>, started: Instant, audio: bool) -> Self {
+    pub fn new(options: Options) -> Self {
+        let Options { paths, started, audio, ideas_dir, cache_dir } = options;
         Self {
+            store: None,
+            ideas_dir,
+            loader: Loader::new(&cache_dir),
+            dirty_since: None,
+            title: None,
             audio,
             lanes: egui::Rect::NOTHING,
             session: Session::new(Project::new()),
             engine: Engine::new(),
             media: Media::new(),
             peaks: HashMap::new(),
-            pending: files,
+            pending: paths,
             synced: None,
             frames: 0,
             playing: false,
@@ -172,27 +209,77 @@ impl App {
         }
     }
 
-    /// Adds a WAV file as an item at `at` seconds, on `track` or on a new track.
-    pub(crate) fn import(&mut self, path: &Path, at: f64, track: Option<TrackId>) {
-        let audio = match Audio::load_wav(path) {
-            Ok(audio) => audio,
+    /// Opens the project at `path` in place of the current one.
+    fn open(&mut self, path: &Path) {
+        let (store, project) = match Store::open(path) {
+            Ok(opened) => opened,
             Err(e) => return self.message = e.to_string(),
         };
-        let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-        let source = Source {
-            id: SourceId::new(),
-            path: path.to_string_lossy().to_string(),
-            hash: String::new(),
-            rate: audio.rate,
-            channels: audio.channels.len() as u16,
-            frames: audio.frames() as u64,
+        self.media = Media::new();
+        self.peaks.clear();
+        for source in &project.sources {
+            self.loader.load(source.id, store.resolve(&source.path), source.hash.clone());
+        }
+        self.title = Some(store.name());
+        self.session = Session::new(project);
+        self.store = Some(store);
+        self.synced = None;
+        self.dirty_since = None;
+    }
+
+    /// Writes the document to the project folder. An untitled project gets its folder,
+    /// in the Ideas folder, the first time there is something to save.
+    pub fn save(&mut self) {
+        self.session.commit_preview();
+        let store = match &self.store {
+            Some(store) => store.clone(),
+            None => match Store::create(&new_idea_dir(&self.ideas_dir)) {
+                Ok(store) => {
+                    self.title = Some(store.name());
+                    self.store.insert(store).clone()
+                }
+                Err(e) => return self.message = format!("cannot save: {e}"),
+            },
         };
-        let item = Item::new(source.id, at.max(0.0), audio.secs(), 0.0);
-        self.peaks.insert(source.id, Peaks::build(&audio));
-        self.media.insert(source.id, audio);
+        match store.save(self.session.project()) {
+            Ok(()) => self.session.mark_saved(),
+            Err(e) => self.message = format!("cannot save: {e}"),
+        }
+        self.dirty_since = None;
+    }
+
+    /// Saves a second after the last change, so nothing has to be saved by hand.
+    fn autosave(&mut self, now: f64) {
+        if !self.session.dirty() {
+            self.dirty_since = None;
+        } else if !self.session.previewing() {
+            let since = *self.dirty_since.get_or_insert(now);
+            if now - since >= 1.0 {
+                self.save();
+            }
+        }
+    }
+
+    /// Adds a WAV file as an item at `at` seconds, on `track` or on a new track. The
+    /// file stays where it is; its audio is decoded in the background.
+    pub(crate) fn import(&mut self, path: &Path, at: f64, track: Option<TrackId>) {
+        let file = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let probed = Audio::probe_wav(&file).map_err(|e| e.to_string());
+        let hashed = content_hash(&file).map_err(|e| format!("{}: {e}", file.display()));
+        let ((rate, channels, frames), hash) = match (probed, hashed) {
+            (Ok(probed), Ok(hash)) => (probed, hash),
+            (Err(e), _) | (_, Err(e)) => return self.message = e,
+        };
+        let name = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let source_path = match &self.store {
+            Some(store) => store.source_path(&file),
+            None => file.to_string_lossy().to_string(),
+        };
+        let source = Source { id: SourceId::new(), path: source_path, hash: hash.clone(), rate, channels, frames };
+        let item = Item::new(source.id, at.max(0.0), source.secs(), 0.0);
+        self.loader.load(source.id, file, hash);
         let composition = self.session.view().composition;
-        // Until project folders exist there is no import action; this is the one edit
-        // the window makes by hand.
+        // There is no import action yet; this is the one edit the window makes by hand.
         let result = self.session.edit("Import audio", |t| {
             t.apply(Op::AddSource(source))?;
             let lane = match track.and_then(|id| t.project().track(id)) {
@@ -217,6 +304,7 @@ impl App {
     fn keys(&mut self, ctx: &egui::Context) {
         let mut actions: Vec<(&str, Value)> = Vec::new();
         let mut toggle_play = false;
+        let mut save = false;
         let mut escape = false;
         let mut zoom: Option<(f64, bool)> = None;
         let mut glide = 0.0;
@@ -243,6 +331,7 @@ impl App {
             escape = i.key_pressed(Key::Escape);
             // The bindings below are fixed until the keymap file exists (A-3).
             if cmd {
+                save = i.key_pressed(Key::S);
                 if i.key_pressed(Key::Z) {
                     actions.push((if shift { "edit.redo" } else { "edit.undo" }, Value::Null));
                 }
@@ -312,6 +401,9 @@ impl App {
         if toggle_play {
             self.toggle_play();
         }
+        if save {
+            self.save();
+        }
         for (id, args) in actions {
             self.act(id, args);
         }
@@ -345,8 +437,12 @@ impl App {
     /// Start-up work that should not delay the first frame.
     fn first_frames(&mut self) {
         if self.frames == 1 {
-            for path in std::mem::take(&mut self.pending) {
-                self.import(&path, 0.0, None);
+            let paths = std::mem::take(&mut self.pending);
+            if let Some(project) = paths.iter().find(|p| Store::is_project(p)) {
+                self.open(project);
+            }
+            for path in paths.iter().filter(|p| !Store::is_project(p)) {
+                self.import(path, 0.0, None);
             }
             if self.audio {
                 match self.engine.open() {
@@ -371,6 +467,24 @@ impl App {
         for event in self.engine.tick() {
             self.note(&event);
         }
+        for loaded in self.loader.take() {
+            match loaded.result {
+                Ok((audio, peaks)) => {
+                    self.peaks.insert(loaded.id, peaks);
+                    self.media.insert(loaded.id, audio);
+                    // The engine has the project already, but not this audio.
+                    self.synced = None;
+                }
+                Err(e) => self.message = e,
+            }
+        }
+        if self.loader.waiting > 0 {
+            ctx.request_repaint_after(Duration::from_millis(30));
+        }
+        if let Some(title) = self.title.take() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{title} — Moody")));
+        }
+        self.autosave(ctx.input(|i| i.time));
         if self.synced != Some(self.session.revision()) {
             self.engine.set_project(self.session.project(), self.session.view().composition, &self.media);
             self.synced = Some(self.session.revision());
@@ -445,7 +559,12 @@ impl App {
                 _ => "no audio output".into(),
             };
             let undo = self.session.undo_title().map(|t| format!(" · undo: {t}")).unwrap_or_default();
-            let text = format!("{device}{undo} · ui {:.1} ms · start {:.0} ms", self.cpu_ms, self.startup_ms.unwrap_or(0.0));
+            let loading = match self.loader.waiting {
+                0 => String::new(),
+                n => format!("loading {n} audio file{} · ", if n == 1 { "" } else { "s" }),
+            };
+            let text =
+                format!("{loading}{device}{undo} · ui {:.1} ms · start {:.0} ms", self.cpu_ms, self.startup_ms.unwrap_or(0.0));
             ui.label(egui::RichText::new(text).color(DIM).monospace().size(11.0));
             if !self.message.is_empty() {
                 ui.separator();
@@ -458,6 +577,12 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.frame(ui);
+    }
+
+    fn on_exit(&mut self) {
+        if self.session.dirty() {
+            self.save();
+        }
     }
 }
 
@@ -476,6 +601,16 @@ pub struct Layout {
 impl App {
     pub fn session(&self) -> &Session {
         &self.session
+    }
+
+    /// The project's folder, once it has been saved for the first time.
+    pub fn store(&self) -> Option<&Store> {
+        self.store.as_ref()
+    }
+
+    /// How many audio files are still being loaded.
+    pub fn loading(&self) -> usize {
+        self.loader.waiting
     }
 
     pub fn layout(&self) -> Layout {

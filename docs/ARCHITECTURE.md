@@ -58,7 +58,7 @@ Revisit only if the M0 spikes fail.
 | `moody-engine` | Graph compile, RT process, transport, recording, PDC, offline render | model |
 | `moody-dsp` | Built-in processors, resampler, stretch, meters, click generator | — |
 | `moody-plugins` | Scan (out of process), CLAP / VST3 / AU hosting, state, editor windows | — |
-| `moody-analysis` | Peaks, transients, loudness, pitch; cached by content hash | dsp |
+| `moody-analysis` | Peaks, transients, loudness, pitch; cached by content hash | — |
 | `moody-api` | JSON-RPC server over a local socket; MCP server on top of it | core |
 | `moody-script` | Lua runtime bound to the action registry | core |
 | `moody-ui` | Windows, timeline, mixer, editors, palette, theming | core |

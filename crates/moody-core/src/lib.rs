@@ -5,10 +5,12 @@
 mod actions;
 mod args;
 mod session;
+mod store;
 
 pub use actions::{ActionDef, Context, Run};
 pub use args::{Args, Kind, Lit, Param};
 pub use session::{Placed, Selection, Session, Txn, View};
+pub use store::{EXTENSION, Store, StoreError, new_idea_dir};
 
 use std::fmt;
 

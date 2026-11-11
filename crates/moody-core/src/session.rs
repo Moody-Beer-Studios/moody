@@ -40,6 +40,8 @@ pub struct Session {
     undo: Vec<Step>,
     redo: Vec<Step>,
     revision: u64,
+    /// The revision that was last written to disk.
+    saved: u64,
     actions: Vec<ActionDef>,
     preview: Option<Preview>,
 }
@@ -106,6 +108,7 @@ impl Session {
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
+            saved: 0,
             actions: actions::standard(),
             preview: None,
         }
@@ -123,6 +126,16 @@ impl Session {
     /// rubber-band selection in progress, say).
     pub fn view_mut(&mut self) -> &mut View {
         &mut self.view
+    }
+
+    /// Whether the document has changed since `mark_saved` (or since it was opened).
+    pub fn dirty(&self) -> bool {
+        self.revision != self.saved
+    }
+
+    /// Records that the document as it is now is on disk.
+    pub fn mark_saved(&mut self) {
+        self.saved = self.revision;
     }
 
     /// Goes up by one every time the document changes, undo and redo included.

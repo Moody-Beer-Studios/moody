@@ -1,0 +1,180 @@
+//! A project on disk: a folder holding the document, the recordings and a disposable
+//! working directory (ARCHITECTURE §9).
+//!
+//! ```text
+//! Night Bus/
+//! ├─ Night Bus.moody    the document: JSON with a stable order
+//! ├─ audio/             recordings, never rewritten
+//! └─ .moody/            disposable
+//! ```
+
+use moody_model::Project;
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const EXTENSION: &str = "moody";
+
+#[derive(Debug)]
+pub struct StoreError(pub String);
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+fn io(path: &Path) -> impl Fn(std::io::Error) -> StoreError + '_ {
+    move |e| StoreError(format!("{}: {e}", path.display()))
+}
+
+/// The folder of one project.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Store {
+    dir: PathBuf,
+}
+
+impl Store {
+    /// Makes a new project folder at `dir`, which must not hold a project yet.
+    pub fn create(dir: &Path) -> Result<Store, StoreError> {
+        let store = Store { dir: dir.to_path_buf() };
+        if store.document().exists() {
+            return Err(StoreError(format!("{} already holds a project", dir.display())));
+        }
+        fs::create_dir_all(store.audio_dir()).map_err(io(dir))?;
+        Ok(store)
+    }
+
+    /// Opens the project at `path`: a project folder, or the document inside one.
+    pub fn open(path: &Path) -> Result<(Store, Project), StoreError> {
+        let dir = if path.is_dir() { path } else { path.parent().unwrap_or(Path::new(".")) };
+        // Absolute, so that the paths of sources stay right whatever the working directory.
+        let store = Store { dir: fs::canonicalize(dir).map_err(io(dir))? };
+        let document = if path.is_dir() { store.find_document()? } else { store.dir.join(path.file_name().unwrap_or_default()) };
+        let text = fs::read_to_string(&document).map_err(io(&document))?;
+        let project = Project::from_json(&text).map_err(|e| StoreError(format!("{}: {e}", document.display())))?;
+        Ok((store, project))
+    }
+
+    /// Whether `path` looks like a project: a document, or a folder with one in it.
+    pub fn is_project(path: &Path) -> bool {
+        let is_document = |p: &Path| p.extension().is_some_and(|e| e == EXTENSION);
+        if path.is_dir() {
+            fs::read_dir(path).is_ok_and(|entries| entries.flatten().any(|e| is_document(&e.path())))
+        } else {
+            is_document(path)
+        }
+    }
+
+    fn find_document(&self) -> Result<PathBuf, StoreError> {
+        let named = self.document();
+        if named.exists() {
+            return Ok(named);
+        }
+        // The folder was renamed: take the only document in it.
+        let entries = fs::read_dir(&self.dir).map_err(io(&self.dir))?;
+        let mut documents: Vec<PathBuf> =
+            entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == EXTENSION)).collect();
+        match documents.len() {
+            1 => Ok(documents.remove(0)),
+            0 => Err(StoreError(format!("{} holds no project", self.dir.display()))),
+            _ => Err(StoreError(format!("{} holds more than one project document", self.dir.display()))),
+        }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// The project's name: that of its folder.
+    pub fn name(&self) -> String {
+        self.dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Project".into())
+    }
+
+    pub fn document(&self) -> PathBuf {
+        self.dir.join(format!("{}.{EXTENSION}", self.name()))
+    }
+
+    /// Where recordings go.
+    pub fn audio_dir(&self) -> PathBuf {
+        self.dir.join("audio")
+    }
+
+    /// Writes the document. The old one is replaced in a single step, so a crash while
+    /// saving leaves either the old or the new document, never half of one.
+    pub fn save(&self, project: &Project) -> Result<(), StoreError> {
+        fs::create_dir_all(&self.dir).map_err(io(&self.dir))?;
+        let document = self.document();
+        let scratch = self.dir.join(format!(".{}.{EXTENSION}.tmp", self.name()));
+        fs::write(&scratch, project.to_json()).map_err(io(&scratch))?;
+        fs::rename(&scratch, &document).map_err(io(&document))
+    }
+
+    /// How a source at `file` is written in the document: relative to the project folder
+    /// with forward slashes when it is inside it, absolute otherwise.
+    pub fn source_path(&self, file: &Path) -> String {
+        match file.strip_prefix(&self.dir) {
+            Ok(inside) => inside.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"),
+            Err(_) => file.to_string_lossy().to_string(),
+        }
+    }
+
+    /// The file a source path from the document points at.
+    pub fn resolve(&self, source_path: &str) -> PathBuf {
+        let path = Path::new(source_path);
+        if path.is_absolute() { path.to_path_buf() } else { self.dir.join(path) }
+    }
+}
+
+/// A folder for a new untitled project inside `ideas`, named after the current date and
+/// time (R-9). Nothing is created on disk.
+pub fn new_idea_dir(ideas: &Path) -> PathBuf {
+    let base = format!("Idea {}", local_stamp());
+    let mut dir = ideas.join(&base);
+    let mut n = 2;
+    while dir.exists() {
+        dir = ideas.join(format!("{base} ({n})"));
+        n += 1;
+    }
+    dir
+}
+
+/// The local date and time as `2026-11-11 14.32.05`.
+fn local_stamp() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let (year, month, day, hour, minute, second) = local_time(secs);
+    format!("{year:04}-{month:02}-{day:02} {hour:02}.{minute:02}.{second:02}")
+}
+
+#[cfg(unix)]
+fn local_time(secs: i64) -> (i32, u32, u32, u32, u32, u32) {
+    // SAFETY: `localtime_r` writes only into the struct it is given, which is valid for
+    // the call, and reads the time through a pointer to a local.
+    let tm = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        let time = secs as libc::time_t;
+        libc::localtime_r(&time, &mut tm);
+        tm
+    };
+    (tm.tm_year + 1900, tm.tm_mon as u32 + 1, tm.tm_mday as u32, tm.tm_hour as u32, tm.tm_min as u32, tm.tm_sec as u32)
+}
+
+/// Without a local time zone to ask for, UTC.
+#[cfg(not(unix))]
+fn local_time(secs: i64) -> (i32, u32, u32, u32, u32, u32) {
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400) as u32;
+    // Civil date from a day count (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let year = (yoe + era * 400 + if month <= 2 { 1 } else { 0 }) as i32;
+    (year, month, day, rem / 3_600, rem % 3_600 / 60, rem % 60)
+}

@@ -22,6 +22,14 @@ impl Audio {
         self.frames() as f64 / self.rate as f64
     }
 
+    /// The sample rate, channel count and length in frames of a WAV file, read from its
+    /// header without decoding it.
+    pub fn probe_wav(path: &Path) -> Result<(u32, u16, u64), Error> {
+        let reader = hound::WavReader::open(path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
+        let spec = reader.spec();
+        Ok((spec.sample_rate, spec.channels, reader.duration() as u64))
+    }
+
     pub fn load_wav(path: &Path) -> Result<Audio, Error> {
         let fail = |e: hound::Error| Error(format!("{}: {e}", path.display()));
         let mut reader = hound::WavReader::open(path).map_err(fail)?;

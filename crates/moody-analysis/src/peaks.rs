@@ -1,29 +1,37 @@
 //! Waveform overviews: a min/max pyramid per source, so a screen column costs a few
-//! lookups at any zoom. Built in memory for now; the on-disk cache comes with project
-//! folders (S-3).
-
-use moody_engine::Audio;
+//! lookups at any zoom.
 
 /// Peaks per second at level 0.
 const BASE_RATE: f64 = 1000.0;
 
+#[derive(Clone, Debug, PartialEq)]
 pub struct Peaks {
     /// Level n has BASE_RATE / 2^n peaks per second; each is (min, max) over all channels.
     mips: Vec<Vec<(f32, f32)>>,
 }
 
 impl Peaks {
-    pub fn build(audio: &Audio) -> Self {
-        let frames = audio.frames();
-        let per_peak = audio.rate as f64 / BASE_RATE;
+    /// Builds the overview of an audio file given as one vector of samples per channel.
+    pub fn build(rate: u32, channels: &[Vec<f32>]) -> Self {
+        let frames = channels.first().map_or(0, Vec::len);
+        let per_peak = rate as f64 / BASE_RATE;
         let count = (frames as f64 / per_peak).ceil() as usize;
         let base: Vec<(f32, f32)> = (0..count)
             .map(|i| {
                 let a = (i as f64 * per_peak) as usize;
                 let b = (((i + 1) as f64 * per_peak) as usize).clamp(a + 1, frames.max(a + 1));
-                extent(audio, a, b.min(frames))
+                extent(channels, a, b.min(frames))
             })
             .collect();
+        Self::from_base(base)
+    }
+
+    /// The finest level, which is what the cache stores.
+    pub(crate) fn base(&self) -> &[(f32, f32)] {
+        &self.mips[0]
+    }
+
+    pub(crate) fn from_base(base: Vec<(f32, f32)>) -> Self {
         let mut mips = vec![base];
         while mips.last().is_some_and(|m| m.len() > 8) {
             let prev = &mips[mips.len() - 1];
@@ -36,13 +44,14 @@ impl Peaks {
 
     /// The lowest and highest sample value of the source between two times. Spans shorter
     /// than a peak are read from the samples themselves, so zooming in shows the real wave.
-    pub fn range(&self, audio: &Audio, t0: f64, t1: f64) -> (f32, f32) {
+    /// `rate` and `channels` are the file the peaks were built from.
+    pub fn range(&self, rate: u32, channels: &[Vec<f32>], t0: f64, t1: f64) -> (f32, f32) {
         let t0 = t0.max(0.0);
         let span = (t1 - t0).max(1e-9);
         if span * BASE_RATE < 1.0 {
-            let a = (t0 * audio.rate as f64) as usize;
-            let b = ((t1 * audio.rate as f64).ceil() as usize).max(a + 1);
-            return extent(audio, a, b);
+            let a = (t0 * rate as f64) as usize;
+            let b = ((t1 * rate as f64).ceil() as usize).max(a + 1);
+            return extent(channels, a, b);
         }
         let level = ((span * BASE_RATE).log2().floor() as usize).min(self.mips.len() - 1);
         let rate = BASE_RATE / (1u64 << level) as f64;
@@ -57,9 +66,9 @@ impl Peaks {
 }
 
 /// Min and max over all channels of frames `a..b`; always includes zero.
-fn extent(audio: &Audio, a: usize, b: usize) -> (f32, f32) {
+fn extent(channels: &[Vec<f32>], a: usize, b: usize) -> (f32, f32) {
     let mut out = (0.0f32, 0.0f32);
-    for channel in &audio.channels {
+    for channel in channels {
         let b = b.min(channel.len());
         if a < b {
             for v in &channel[a..b] {
@@ -80,16 +89,17 @@ mod tests {
         let mut samples = vec![0.0f32; 48_000];
         samples[12_000] = 0.8;
         samples[36_000] = -0.6;
-        let audio = Audio { rate: 48_000, channels: vec![samples.clone(), vec![0.1; 48_000]] };
-        let peaks = Peaks::build(&audio);
-        assert_eq!(peaks.range(&audio, 0.0, 1.0), (-0.6, 0.8));
-        assert_eq!(peaks.range(&audio, 0.0, 0.5), (0.0, 0.8));
-        assert_eq!(peaks.range(&audio, 0.4, 0.6), (0.0, 0.1));
+        let channels = vec![samples, vec![0.1; 48_000]];
+        let peaks = Peaks::build(48_000, &channels);
+        let range = |t0, t1| peaks.range(48_000, &channels, t0, t1);
+        assert_eq!(range(0.0, 1.0), (-0.6, 0.8));
+        assert_eq!(range(0.0, 0.5), (0.0, 0.8));
+        assert_eq!(range(0.4, 0.6), (0.0, 0.1));
         // Finer than a peak: straight from the samples.
-        assert_eq!(peaks.range(&audio, 0.25, 0.25 + 1.0 / 48_000.0), (0.0, 0.8));
-        assert_eq!(peaks.range(&audio, 0.2501, 0.2502), (0.0, 0.1));
+        assert_eq!(range(0.25, 0.25 + 1.0 / 48_000.0), (0.0, 0.8));
+        assert_eq!(range(0.2501, 0.2502), (0.0, 0.1));
         // Past the end is silence, not a panic.
-        assert_eq!(peaks.range(&audio, 5.0, 6.0).0, 0.0);
-        assert_eq!(Peaks::build(&Audio { rate: 48_000, channels: vec![vec![]] }).range(&audio, 0.0, 1.0), (0.0, 0.0));
+        assert_eq!(range(5.0, 6.0).0, 0.0);
+        assert_eq!(Peaks::build(48_000, &[vec![]]).range(48_000, &[vec![]], 0.0, 1.0), (0.0, 0.0));
     }
 }

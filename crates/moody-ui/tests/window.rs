@@ -4,8 +4,8 @@
 
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
 use moody_model::{Item, Track};
-use moody_ui::App;
-use std::path::PathBuf;
+use moody_ui::{App, Options};
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 const CMD: Modifiers = Modifiers { alt: false, ctrl: false, shift: false, mac_cmd: true, command: true };
@@ -28,16 +28,54 @@ fn wav(name: &str) -> PathBuf {
     path
 }
 
+/// An empty folder for one test, inside Cargo's temp folder.
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::canonicalize(dir).unwrap()
+}
+
 impl Rig {
     /// A window with two tracks, "one" and "two", each holding one item from 0 to 4 s.
     fn new(test: &str) -> Self {
-        let files = vec![wav(&format!("{test}-one.wav")), wav(&format!("{test}-two.wav"))];
-        let mut rig = Self { ctx: egui::Context::default(), app: App::new(files, Instant::now(), false), time: 0.0, vertices: 0 };
+        Self::open(test, vec![wav(&format!("{test}-one.wav")), wav(&format!("{test}-two.wav"))])
+    }
+
+    /// A window started with `paths`, as from the command line, once all audio has loaded.
+    /// Ideas and the peaks cache go to folders of this test.
+    fn open(test: &str, paths: Vec<PathBuf>) -> Self {
+        let dirs = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-home"));
+        let options = Options {
+            paths,
+            started: Instant::now(),
+            audio: false,
+            ideas_dir: dirs.join("Ideas"),
+            cache_dir: dirs.join("Cache"),
+        };
+        let mut rig = Self { ctx: egui::Context::default(), app: App::new(options), time: 0.0, vertices: 0 };
         for _ in 0..3 {
             rig.frame(vec![], NONE);
         }
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        while rig.app.loading() > 0 {
+            assert!(Instant::now() < deadline, "the audio never finished loading");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            // Loading takes real time, not window time: the clock the autosave goes by
+            // must not run on while a slow machine decodes.
+            let time = rig.time;
+            rig.frame(vec![], NONE);
+            rig.time = time + 1e-4;
+        }
+        rig.frame(vec![], NONE);
         assert_eq!(rig.app.message(), "");
         rig
+    }
+
+    /// Lets `secs` of window time pass.
+    fn wait(&mut self, secs: f64) {
+        self.time += secs;
+        self.frame(vec![], NONE);
     }
 
     fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
@@ -295,4 +333,70 @@ fn zoom_keeps_the_time_under_the_pointer_still() {
     let l = rig.app.layout();
     assert!(l.pps * 30.0 >= l.lanes.width() as f64 * 0.69, "zoomed out past the content");
     assert!(rig.vertices > 0);
+}
+
+#[test]
+fn an_idea_saves_itself_and_opens_again_with_its_waveforms() {
+    let home = scratch("idea-home");
+    let mut rig = Rig::new("idea");
+    assert!(rig.app.store().is_none(), "nothing is written before there is something to keep");
+    rig.wait(0.5);
+    assert!(rig.app.store().is_none() && rig.app.session().dirty());
+    rig.wait(1.0);
+    let store = rig.app.store().expect("a second after the last change the idea is saved").clone();
+    assert_eq!(store.dir().parent(), Some(home.join("Ideas").as_path()));
+    assert!(store.name().starts_with("Idea 20") && store.document().is_file() && !rig.app.session().dirty());
+
+    // An edit is saved too, into the same folder; a drag only once it has ended.
+    let from = rig.at(2.0, 0, 0.6);
+    rig.press(from, CMD);
+    rig.move_to(from + vec2(60.0, 0.0), CMD);
+    rig.wait(2.0);
+    assert!(rig.app.session().dirty(), "half a drag is not saved");
+    rig.release(from + vec2(60.0, 0.0), CMD);
+    rig.wait(1.5);
+    assert!(!rig.app.session().dirty());
+    assert_eq!(std::fs::read_dir(home.join("Ideas")).unwrap().count(), 1);
+    let saved = rig.app.session().project().clone();
+    assert_eq!(saved.all_tracks()[0].items().next().unwrap().start, 1.0);
+
+    // Peaks were cached under the content hash; both files have the same content.
+    let cached: Vec<_> = std::fs::read_dir(home.join("Cache/peaks")).unwrap().flatten().collect();
+    assert_eq!(cached.len(), 1);
+    assert_eq!(cached[0].file_name().to_string_lossy(), format!("{}.peaks", saved.sources[0].hash));
+    assert_eq!(saved.sources[0].hash, saved.sources[1].hash);
+
+    // A second window opens the folder: the same project, with its audio and waveforms.
+    let reopened = Rig::open("idea", vec![store.dir().to_path_buf()]);
+    assert_eq!(reopened.app.session().project(), &saved);
+    assert_eq!(reopened.app.store(), Some(&store));
+    assert!(reopened.vertices > 800, "only {} waveform vertices after reopening", reopened.vertices);
+    assert!(!reopened.app.session().dirty() && reopened.app.session().undo_title().is_none());
+}
+
+#[test]
+fn a_missing_file_is_reported_and_the_rest_still_opens() {
+    let mut rig = Rig::new("missing");
+    rig.app.save();
+    let store = rig.app.store().unwrap().clone();
+    std::fs::remove_file(wav("missing-two.wav")).unwrap();
+    let options = Options {
+        paths: vec![store.document()],
+        started: Instant::now(),
+        audio: false,
+        ideas_dir: scratch("missing-ideas"),
+        cache_dir: scratch("missing-cache"),
+    };
+    let mut reopened = Rig { ctx: egui::Context::default(), app: App::new(options), time: 0.0, vertices: 0 };
+    for _ in 0..500 {
+        reopened.frame(vec![], NONE);
+        if reopened.app.loading() == 0 && reopened.app.session().project().all_tracks().len() == 2 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    reopened.frame(vec![], NONE);
+    assert_eq!(reopened.app.session().project().all_tracks().len(), 2);
+    assert!(reopened.app.message().contains("missing-two.wav"), "{}", reopened.app.message());
+    assert!(reopened.vertices > 400, "the file that is there still shows its waveform");
 }

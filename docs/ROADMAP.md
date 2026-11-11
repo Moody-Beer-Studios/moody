@@ -51,15 +51,28 @@ root):
   action it will become, and ends as one undo step. Run it with
   `cargo run --release -p moody -- spikes/sound/media/*.wav`.
 
+- Project folders: a project is a folder with a `.moody` document, written in one step
+  so a crash never leaves half of one. Projects save themselves a second after the last
+  change, and an untitled one gets a dated folder in `~/Music/Moody/Ideas` the first time
+  there is something to keep. Open one with `moody "path/to/Project"`.
+- `moody-analysis`: waveform peaks, cached in the OS cache directory under the content
+  hash of the audio file. Audio is decoded on a worker thread, so a project opens at once
+  and its waveforms fill in.
+
 Engine work still open: reading audio from disk while playing (sources are decoded into
 memory, WAV only), devices that are not 32-bit float, and the audio workgroup. Callback
 timestamps and the stored latency offset come with recording.
 
 Window work still open: key bindings are fixed until the keymap file exists, `⌥`-drag to
-duplicate, and the Range, Glue, Draw, Stretch and Listen tools.
+duplicate, the Range, Glue, Draw, Stretch and Listen tools, and restoring zoom and scroll
+position per project.
 
-Still to come, in order: project folder and peaks cache, recording, the remaining editing
-(glue, snapping to items), then palette, keymap file and idea projects.
+Storage choices made here: imported files are referenced where they are, not copied (the
+"collect" action of M3 copies them in); only recordings will live in `audio/`. Undo history
+is not kept across sessions.
+
+Still to come, in order: recording, the remaining editing (glue, snapping to items), then
+palette and keymap file.
 
 ## M2 — Record a song
 

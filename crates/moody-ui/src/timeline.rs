@@ -574,7 +574,7 @@ impl App {
                     let mut x = xa;
                     while x <= xb {
                         let local = ((x - x0) as f64 / pps).max(0.0);
-                        let (lo, hi) = peaks.range(audio, item.offset + local, item.offset + local + col);
+                        let (lo, hi) = peaks.range(audio.rate, &audio.channels, item.offset + local, item.offset + local + col);
                         let mut fade = 1.0;
                         if local < item.fade_in.len {
                             fade *= curve(item.fade_in.shape, local / item.fade_in.len);
