@@ -720,8 +720,12 @@ fn the_palette_binds_a_key_and_asks_before_taking_one() {
     rig.text("glue tool");
     assert_eq!(rig.app.palette().unwrap().first(), Some(&"tool.glue"));
     rig.key(Key::B, CMD);
-    // J is free: it is bound at once, and written to the file.
-    rig.key(Key::J, NONE);
+    // J is free: it is bound at once, and written to the file. The letter the key types
+    // comes with the press and is not for the search.
+    let press = Event::Key { key: Key::J, physical_key: Some(Key::J), pressed: true, repeat: false, modifiers: NONE };
+    rig.frame(vec![press, Event::Text("j".into())], NONE);
+    rig.frame(vec![Event::Key { key: Key::J, physical_key: Some(Key::J), pressed: false, repeat: false, modifiers: NONE }], NONE);
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"tool.glue"));
     assert_eq!(rig.app.palette_note(), "J is now Glue tool");
     let file = std::fs::read_to_string(Rig::keymap_path(test)).unwrap();
     assert!(file.ends_with("[[bind]]\nkey = \"j\"\naction = \"tool.glue\"\n"), "{file}");

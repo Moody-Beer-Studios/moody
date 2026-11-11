@@ -153,8 +153,12 @@ impl App {
     /// While the palette is open, all typing goes to it.
     pub(crate) fn palette_input(&mut self, events: &[egui::Event]) {
         let Some(mut palette) = self.palette.take() else { return };
+        // A key pressed to be bound also arrives as the letter it types: that letter is
+        // not for the search.
+        let binding = matches!(palette.mode, Mode::Bind { .. });
         for event in events {
             let open = match event {
+                egui::Event::Text(_) if binding => true,
                 egui::Event::Text(text) | egui::Event::Paste(text) => {
                     let text = text.replace(['\n', '\r'], " ");
                     match &mut palette.mode {

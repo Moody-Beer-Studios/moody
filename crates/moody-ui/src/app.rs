@@ -1136,6 +1136,13 @@ impl App {
         }
         self.first_frames();
         self.sync(ctx);
+        // Nothing here is worked by keyboard focus, and Tab must not hand it to a label
+        // of the tool bar, where Space and Enter would then press it.
+        ctx.memory_mut(|memory| {
+            if let Some(focused) = memory.focused() {
+                memory.surrender_focus(focused);
+            }
+        });
         self.keys(ctx);
         if self.shuttle != 0.0 || self.frames < 3 {
             ctx.request_repaint();
