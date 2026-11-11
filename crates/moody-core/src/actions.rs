@@ -52,7 +52,10 @@ pub fn standard() -> Vec<ActionDef> {
     const SECONDS: &[Param] = &[Param::num("seconds", "Distance in seconds; negative is earlier", None)];
     const DB: &[Param] = &[Param::num("db", "Level in decibels", None)];
     const NAME: &[Param] = &[Param::text("name", "The new name", None)];
-    const BARS: &[Param] = &[Param::num("bars", "Bars to move; negative is earlier", None)];
+    const BARS: &[Param] = &[
+        Param::num("bars", "Bars to move; negative is earlier", None),
+        Param::num("grace", "Moving back, how many seconds past a bar line still count as on it", Some(0.0)),
+    ];
     const AT: &[Param] = &[Param::num("seconds", "Position on the timeline", None)];
     const FADE: &[Param] = &[Param::num("seconds", "Fade length", None)];
     const TRACK_NAME: &[Param] = &[Param::text("name", "Name; empty numbers the track", Some(""))];
@@ -102,8 +105,12 @@ pub fn standard() -> Vec<ActionDef> {
             let tempo = t.composition().props.tempo;
             let bar = tempo.bar_secs();
             let (at, bars) = (t.view.cursor / bar, a.num("bars"));
-            // From inside a bar, one step back lands on its start and one forward on the next.
-            let snapped = if bars < 0.0 { (at - 1e-9).ceil() } else { (at + 1e-9).floor() };
+            // From inside a bar, one step back lands on its start and one forward on the
+            // next. Within the grace time after a bar line, a step back treats the cursor
+            // as still on that line: during playback the cursor has always moved on a
+            // little, and stepping back would otherwise never get past the current bar.
+            let grace = a.num("grace").clamp(0.0, bar * 0.5) / bar;
+            let snapped = if bars < 0.0 { (at - grace - 1e-9).ceil() } else { (at + 1e-9).floor() };
             t.view.cursor = ((snapped + bars) * bar).max(0.0);
             Ok(())
         }),

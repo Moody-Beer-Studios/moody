@@ -93,6 +93,8 @@ pub struct App {
     shuttle: f64,
     glide_back: bool,
     glide_fwd: bool,
+    /// The playhead is being glided with ⌘[ / ⌘]; see `keys`.
+    gliding: bool,
     pub(crate) view_dur: f64,
     pub(crate) view_h: f32,
     pub(crate) mid_pan: bool,
@@ -144,6 +146,7 @@ impl App {
             shuttle: 0.0,
             glide_back: false,
             glide_fwd: false,
+            gliding: false,
             view_dur: 100.0,
             view_h: 600.0,
             mid_pan: false,
@@ -185,7 +188,7 @@ impl App {
         let cursor = self.cursor();
         if cursor != cursor_before {
             self.reveal = true;
-            if self.playing {
+            if self.playing && !self.gliding {
                 self.seek(cursor);
             }
         }
@@ -351,7 +354,9 @@ impl App {
                 }
                 let bars = if shift { 4 } else { 1 };
                 if i.key_pressed(Key::OpenBracket) || i.key_pressed(Key::OpenCurlyBracket) {
-                    actions.push(("cursor.move_by_bars", json!({ "bars": -bars })));
+                    // Half a second of grace while playing, so repeated presses walk back.
+                    let grace = if self.playing { 0.5 } else { 0.0 };
+                    actions.push(("cursor.move_by_bars", json!({ "bars": -bars, "grace": grace })));
                 }
                 if i.key_pressed(Key::CloseBracket) || i.key_pressed(Key::CloseCurlyBracket) {
                     actions.push(("cursor.move_by_bars", json!({ "bars": bars })));
@@ -407,8 +412,16 @@ impl App {
         for (id, args) in actions {
             self.act(id, args);
         }
+        // A glide moves the playhead on screen only. Playback carries on from where it
+        // was and jumps once, when the keys are let go.
         if glide != 0.0 {
+            self.gliding = true;
             self.act("cursor.move_by", json!({ "seconds": glide }));
+        } else if self.gliding && self.shuttle == 0.0 {
+            self.gliding = false;
+            if self.playing {
+                self.seek(self.cursor());
+            }
         }
         if let Some((step, tracks)) = zoom {
             if tracks {
@@ -489,7 +502,7 @@ impl App {
             self.engine.set_project(self.session.project(), self.session.view().composition, &self.media);
             self.synced = Some(self.session.revision());
         }
-        if self.playing {
+        if self.playing && !self.gliding {
             let now = Instant::now();
             if self.hold_until.is_some_and(|until| now >= until) {
                 self.hold_until = None;
@@ -500,6 +513,8 @@ impl App {
             }
             let shown = self.heard.0 + now.duration_since(self.heard.1).as_secs_f64().min(0.05);
             self.session.view_mut().cursor = shown;
+            ctx.request_repaint();
+        } else if self.playing {
             ctx.request_repaint();
         } else {
             // Device changes are noticed in `tick`, so keep ticking while idle.

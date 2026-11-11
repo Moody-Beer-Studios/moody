@@ -400,3 +400,26 @@ fn a_missing_file_is_reported_and_the_rest_still_opens() {
     assert!(reopened.app.message().contains("missing-two.wav"), "{}", reopened.app.message());
     assert!(reopened.vertices > 400, "the file that is there still shows its waveform");
 }
+
+#[test]
+fn a_glide_during_playback_moves_the_playhead_and_playback_follows_at_the_end() {
+    let mut rig = Rig::new("glide");
+    rig.key(Key::Space, NONE);
+    let held = |pressed| {
+        vec![Event::Key { key: Key::CloseBracket, physical_key: Some(Key::CloseBracket), pressed, repeat: false, modifiers: CMD }]
+    };
+    rig.frame(held(true), CMD);
+    let mut last = rig.app.session().view().cursor;
+    for _ in 0..30 {
+        rig.frame(vec![], CMD);
+        let now = rig.app.session().view().cursor;
+        assert!(now > last, "the playhead glides on every frame and is not pulled back to where playback is");
+        last = now;
+    }
+    assert!(last > 1.0, "half a second of gliding covered only {last} s");
+    // Letting go sends playback to the playhead, which stays where it was put.
+    rig.frame(held(false), NONE);
+    rig.frame(vec![], NONE);
+    assert!((rig.app.session().view().cursor - last).abs() < 0.1);
+    rig.key(Key::Space, NONE);
+}

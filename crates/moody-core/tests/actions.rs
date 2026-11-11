@@ -376,6 +376,19 @@ fn the_cursor_moves_by_bars_and_split_takes_a_time() {
     f.s.run("cursor.move_by_bars", json!({ "bars": 4 })).unwrap();
     assert_eq!(f.s.view().cursor, 10.0);
 
+    // While playing the cursor is always a little past the bar line it was sent to.
+    f.s.run("cursor.set", json!({ "seconds": 6.2 })).unwrap();
+    f.s.run("cursor.move_by_bars", json!({ "bars": -1, "grace": 0.5 })).unwrap();
+    assert_eq!(f.s.view().cursor, 4.0);
+    f.s.run("cursor.set", json!({ "seconds": 6.7 })).unwrap();
+    f.s.run("cursor.move_by_bars", json!({ "bars": -1, "grace": 0.5 })).unwrap();
+    assert_eq!(f.s.view().cursor, 6.0);
+    // The grace is never more than half a bar.
+    f.s.run("cursor.set", json!({ "seconds": 7.5 })).unwrap();
+    f.s.run("cursor.move_by_bars", json!({ "bars": -1, "grace": 60.0 })).unwrap();
+    assert_eq!(f.s.view().cursor, 6.0);
+    f.s.run("cursor.set", json!({ "seconds": 10.0 })).unwrap();
+
     select(&mut f.s, &[f.item]);
     f.s.run("item.split_at", json!({ "seconds": 4.25 })).unwrap();
     let starts: Vec<f64> = items(&f.s).iter().map(|i| i.start).collect();

@@ -74,7 +74,10 @@ impl Compiler<'_> {
         let fader = db_to_gain(props.gain_db);
         let pan = balance(props.pan);
         let gain = [gain[0] * fader * pan[0], gain[1] * fader * pan[1]];
-        let muted = muted || props.mute;
+        // Solo wins over mute: a soloed track plays even if it, or a folder above it, is
+        // muted, and falls silent again when the solo is taken off. Tracks inside a
+        // soloed folder keep their own mutes.
+        let muted = !props.solo && (muted || props.mute);
         let solo = solo || props.solo;
         if !muted && (solo || !self.any_solo) && gain != [0.0, 0.0] {
             let items: Vec<PlanItem> = track

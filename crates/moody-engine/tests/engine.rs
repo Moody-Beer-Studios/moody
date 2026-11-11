@@ -168,9 +168,22 @@ fn faders_pans_mutes_and_solos_follow_the_track_tree() {
     set(&mut rig, child, |p| p.solo = false);
     set(&mut rig, folder, |p| p.solo = true);
     expect(child_level, 0.0, level(&mut rig));
+    // Solo wins over mute; taking the solo off brings the mute back.
     set(&mut rig, folder, |p| p.mute = true);
+    expect(child_level, 0.0, level(&mut rig));
+    set(&mut rig, folder, |p| p.solo = false);
+    expect(0.5, 1.0, level(&mut rig));
+    // A soloed track inside a muted folder plays; a muted track inside a soloed folder
+    // does not.
+    set(&mut rig, child, |p| p.solo = true);
+    expect(child_level, 0.0, level(&mut rig));
+    set(&mut rig, child, |p| p.solo = false);
+    set(&mut rig, folder, |p| p.mute = false);
+    set(&mut rig, folder, |p| p.solo = true);
+    set(&mut rig, child, |p| p.mute = true);
     expect(0.0, 0.0, level(&mut rig));
     set(&mut rig, folder, |p| p.solo = false);
+    set(&mut rig, folder, |p| p.mute = true);
     expect(0.5, 1.0, level(&mut rig));
     set(&mut rig, other, |p| p.gain_db = f64::NEG_INFINITY);
     expect(0.0, 0.0, level(&mut rig));
