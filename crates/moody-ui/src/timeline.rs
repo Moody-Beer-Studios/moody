@@ -2,7 +2,7 @@
 //! smart zones) is the one tuned in the M0 spike; what is new is that it shows the real
 //! project and that every gesture ends up as an action.
 
-use crate::app::{App, DEFAULT_INPUT, ERASE, GLUE, MUTE, SELECT, SPLIT};
+use crate::app::{App, DEFAULT_INPUT, ERASE, GLUE, MUTE, Rename, SELECT, SPLIT};
 use crate::theme::*;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
@@ -62,6 +62,8 @@ pub(crate) enum Press {
         at: Pos2,
         orig: Box<Item>,
         moved: bool,
+        /// ⌥ was held at the press: the drag places a copy and leaves the item.
+        copy: bool,
     },
     Empty {
         at: Pos2,
@@ -212,6 +214,15 @@ impl App {
         }
     }
 
+    /// Where the name of the track on `row` is drawn in its header, and clicked to edit.
+    fn name_rect(&self, lanes: Rect, row: usize, depth: usize) -> Rect {
+        let y0 = lanes.top() + row as f32 * self.track_h - self.scroll_y;
+        let left = lanes.left() - HEADER_W + 20.0 + depth as f32 * 12.0;
+        let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + self.track_h - 1.0);
+        let right = if self.track_h >= 20.0 { input_label(&buttons).left() - 4.0 } else { lanes.left() - 8.0 };
+        Rect::from_min_max(pos2(left, y0), pos2(right.max(left), y0 + self.track_h - 1.0))
+    }
+
     fn hit(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<Hit> {
         if !lanes.contains(p) {
             return None;
@@ -230,12 +241,12 @@ impl App {
     /// Turns the drag so far into the action it stands for, and previews that.
     fn apply_drag(&mut self, p: Pos2, snap: bool, slip: bool) {
         let (pps, track_h) = (self.pps, self.track_h);
-        let Press::Item { zone, at, orig, moved, .. } = &mut self.press else { return };
+        let Press::Item { zone, at, orig, moved, copy, .. } = &mut self.press else { return };
         if !*moved && (p - *at).length() < 3.0 {
             return;
         }
         *moved = true;
-        let (zone, orig) = (*zone, orig.clone());
+        let (zone, orig, copy) = (*zone, orig.clone(), *copy);
         let dt = (p.x - at.x) as f64 / pps;
         let dy = p.y - at.y;
         match zone {
@@ -248,7 +259,8 @@ impl App {
                 let pull = pulls.into_iter().flatten().min_by(|a, b| a.abs().total_cmp(&b.abs())).filter(|_| snap);
                 let start = pull.map_or_else(|| self.place(raw, snap), |pull| (raw + pull).max(0.0));
                 let tracks = (dy / track_h).round();
-                self.preview("item.move_by", json!({ "seconds": start - orig.start, "tracks": tracks }));
+                let id = if copy { "item.duplicate_to" } else { "item.move_by" };
+                self.preview(id, json!({ "seconds": start - orig.start, "tracks": tracks }));
             }
             Zone::TrimL => {
                 let start = self.place_near(orig.start + dt, snap, &self.snap_points(true, true));
@@ -424,6 +436,20 @@ impl App {
             self.import(&path, at, track);
         }
 
+        // A press outside the name being edited commits it; one inside belongs to the text.
+        let in_name = |app: &App, p: Pos2| {
+            let rename = app.rename.as_ref()?;
+            let row = rows.iter().position(|r| r.0 == rename.track)?;
+            Some(app.name_rect(lanes, row, rows[row].1).contains(p))
+        };
+        let pressed = match (pressed && self.rename.is_some(), over) {
+            (true, Some(p)) if in_name(self, p) == Some(true) => false,
+            (true, _) => {
+                self.finish_rename(true);
+                pressed
+            }
+            _ => pressed,
+        };
         let hit = over.and_then(|p| self.hit(lanes, p, &rows));
         if let (true, Some(p)) = (pressed, over) {
             if p.y < lanes.top() && p.x >= lanes.left() {
@@ -431,17 +457,45 @@ impl App {
                 self.act("cursor.set", json!({ "seconds": at }));
             } else if p.x < lanes.left() && p.y >= lanes.top() {
                 if let Some(track) = row_at(self, p) {
-                    self.session.view_mut().selection.tracks = [track].into();
                     let row = rows.iter().position(|r| r.0 == track).unwrap_or(0);
                     let y0 = lanes.top() + row as f32 * self.track_h - self.scroll_y;
                     let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + self.track_h - 1.0);
                     let actions = ["track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
-                    match buttons.iter().position(|b| b.contains(p)) {
-                        Some(n) => self.act(actions[n], Value::Null),
-                        None if input_label(&buttons).contains(p) => {
+                    let button = buttons.iter().position(|b| b.contains(p));
+                    let selected = self.session.view().selection.tracks.contains(&track);
+                    if mods.command {
+                        let tracks = &mut self.session.view_mut().selection.tracks;
+                        if !tracks.remove(&track) {
+                            tracks.insert(track);
+                        }
+                        self.track_anchor = Some(track);
+                    } else if mods.shift {
+                        // From the track last clicked to this one, added to what is selected.
+                        let from = self.track_anchor.and_then(|a| rows.iter().position(|r| r.0 == a)).unwrap_or(row);
+                        let range = rows[from.min(row)..=from.max(row)].iter().map(|r| r.0);
+                        self.session.view_mut().selection.tracks.extend(range);
+                    } else if button.is_none() || !selected {
+                        // A button works on all selected tracks when its track is one of them.
+                        self.session.view_mut().selection.tracks = [track].into();
+                        self.track_anchor = Some(track);
+                    }
+                    let plain = !mods.command && !mods.shift;
+                    match button {
+                        Some(n) if plain => self.act(actions[n], Value::Null),
+                        None if plain && input_label(&buttons).contains(p) => {
                             self.open_input_menu(track, pos2(input_label(&buttons).left(), y0 + self.track_h * 0.5 + 9.0))
                         }
-                        None => {}
+                        None if plain && self.name_rect(lanes, row, rows[row].1).contains(p) => {
+                            // A second click on the name soon after the first edits it.
+                            match self.header_click.take() {
+                                Some((last, at)) if last == track && now - at < 0.5 => {
+                                    let text = self.session.project().track(track).map(|t| t.props.name.clone());
+                                    self.rename = text.map(|text| Rename { track, text });
+                                }
+                                _ => self.header_click = Some((track, now)),
+                            }
+                        }
+                        _ => {}
                     }
                 }
             } else if let Some(hit) = &hit {
@@ -465,6 +519,7 @@ impl App {
                                 at: p,
                                 orig: Box::new(found.item.clone()),
                                 moved: false,
+                                copy: mods.alt && hit.zone == Zone::Body,
                             };
                         }
                     }
@@ -593,13 +648,29 @@ impl App {
                 2.0,
                 tint(colour, 1.0, BG),
             );
-            head_clip.text(
-                pos2(indent + 12.0, (y0 + y1) * 0.5),
-                Align2::LEFT_CENTER,
-                &props.name,
-                FontId::proportional(12.0),
-                if props.mute { DIM } else { TEXT },
-            );
+            match app.rename.as_ref().filter(|r| r.track == *track_id) {
+                Some(rename) => {
+                    let field = app.name_rect(lanes, row, *depth).shrink2(egui::vec2(0.0, 4.0));
+                    head_clip.rect_filled(field, 3.0, BG);
+                    head_clip.rect_stroke(field, 3.0, Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
+                    head_clip.with_clip_rect(field).text(
+                        pos2(field.left() + 4.0, field.center().y),
+                        Align2::LEFT_CENTER,
+                        format!("{}|", rename.text),
+                        FontId::proportional(12.0),
+                        TEXT,
+                    );
+                }
+                None => {
+                    head_clip.text(
+                        pos2(indent + 12.0, (y0 + y1) * 0.5),
+                        Align2::LEFT_CENTER,
+                        &props.name,
+                        FontId::proportional(12.0),
+                        if props.mute { DIM } else { TEXT },
+                    );
+                }
+            }
             if track_h >= 20.0 {
                 let states = [("M", props.mute, MUTED), ("S", props.solo, SOLO), ("R", props.armed, ARMED)];
                 let buttons = header_buttons(lanes.left() - 1.0, y0, y1 - 1.0);

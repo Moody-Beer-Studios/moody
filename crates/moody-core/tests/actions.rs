@@ -492,4 +492,200 @@ fn actions_can_be_found_under_other_names() {
     let session = Session::new(Project::new());
     assert!(session.action("track.add").unwrap().also.contains("new track"));
     assert!(session.action("item.duplicate").unwrap().also.contains("copy"));
+    for id in ["track.duplicate", "track.duplicate_empty", "track.set_colour", "track.move", "item.duplicate_to"] {
+        assert!(!session.action(id).unwrap().also.is_empty(), "{id}");
+    }
+}
+
+fn names(s: &Session) -> Vec<String> {
+    let composition = s.project().composition(s.view().composition).unwrap();
+    composition.tracks_flat().iter().map(|(t, _)| t.props.name.clone()).collect()
+}
+
+fn select_tracks(s: &mut Session, tracks: &[TrackId]) {
+    s.view_mut().selection.tracks = tracks.iter().copied().collect();
+}
+
+#[test]
+fn duplicating_a_track_copies_it_below_with_fresh_ids_in_one_step() {
+    let mut f = fixture();
+    let child = Track::new("Double");
+    let lane = child.lanes[0].id;
+    let source = f.s.project().item(f.item).unwrap().item.source;
+    f.s.edit("Child", |t| {
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Track(f.first), index: 0 }, track: child })?;
+        t.apply(Op::InsertItem { lane, item: Item::new(source, 0.0, 1.0, 0.0) })
+    })
+    .unwrap();
+    f.s.view_mut().selection.items = [f.item].into();
+    select_tracks(&mut f.s, &[f.first]);
+    f.s.run("track.set_colour", json!({ "colour": "#336699" })).unwrap();
+    let before = f.s.project().clone();
+
+    f.s.run("track.duplicate", Value::Null).unwrap();
+    assert_eq!(names(&f.s), ["Guitar", "Double", "Guitar", "Double", "Bass"]);
+    assert_eq!(f.s.undo_title(), Some("Duplicate tracks"));
+    let tracks = f.s.project().all_tracks();
+    let copy = tracks[2];
+    assert_eq!(f.s.view().selection.tracks, [copy.id].into());
+    assert!(f.s.view().selection.items.is_empty());
+    assert_eq!(copy.props.colour, f.s.project().track(f.first).unwrap().props.colour);
+    assert_eq!(copy.items().count(), 1);
+    assert_eq!(copy.children[0].items().count(), 1);
+    let mut ids: Vec<String> = tracks.iter().flat_map(|t| t.lanes.iter().map(|l| l.id.to_string())).collect();
+    ids.extend(tracks.iter().map(|t| t.id.to_string()));
+    ids.extend(tracks.iter().flat_map(|t| t.items().map(|i| i.id.to_string())));
+    let count = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), count, "every id of the copy is new");
+
+    f.s.undo();
+    assert_eq!(f.s.project(), &before);
+}
+
+#[test]
+fn duplicating_without_content_keeps_the_settings_and_drops_items_and_arming() {
+    let mut f = fixture();
+    select_tracks(&mut f.s, &[f.first]);
+    f.s.run("track.toggle_arm", Value::Null).unwrap();
+    f.s.run("track.set_gain", json!({ "db": -3.0 })).unwrap();
+    f.s.run("track.set_input", json!({ "first": 2 })).unwrap();
+    f.s.run("track.duplicate_empty", Value::Null).unwrap();
+    let tracks = f.s.project().all_tracks();
+    let (original, copy) = (tracks[0], tracks[1]);
+    assert_eq!(f.s.undo_title(), Some("Duplicate track without content"));
+    assert_eq!(copy.items().count(), 0);
+    assert_eq!(original.items().count(), 1);
+    assert_eq!((copy.props.name.as_str(), copy.props.gain_db, copy.props.input), ("Guitar", -3.0, original.props.input));
+    assert!(original.props.armed && !copy.props.armed);
+    assert_eq!(f.s.view().selection.tracks, [copy.id].into());
+}
+
+#[test]
+fn duplicating_a_selected_child_with_its_parent_copies_it_once() {
+    let mut f = fixture();
+    let child = Track::new("Double");
+    let child_id = child.id;
+    f.s.edit("Child", |t| {
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Track(f.first), index: 0 }, track: child })
+    })
+    .unwrap();
+    select_tracks(&mut f.s, &[f.first, child_id, f.second]);
+    f.s.run("track.duplicate_empty", Value::Null).unwrap();
+    assert_eq!(names(&f.s), ["Guitar", "Double", "Guitar", "Double", "Bass", "Bass"]);
+    assert_eq!(f.s.view().selection.tracks.len(), 2);
+}
+
+#[test]
+fn tracks_are_renamed_and_coloured_together() {
+    let mut f = fixture();
+    select_tracks(&mut f.s, &[f.first, f.second]);
+    f.s.run("track.rename", json!({ "name": "  Pad " })).unwrap();
+    assert_eq!(names(&f.s), ["Pad", "Pad"]);
+    assert!(matches!(f.s.run("track.rename", json!({ "name": " " })), Err(Error::Refused(_))));
+
+    f.s.run("track.set_colour", json!({ "colour": "#ff8000" })).unwrap();
+    assert!(f.s.project().all_tracks().iter().all(|t| t.props.colour == Some(Colour(255, 128, 0))));
+    assert_eq!(f.s.undo_title(), Some("Set track colour"));
+    for bad in ["red", "#12345", "#gggggg", "ff8000"] {
+        assert!(matches!(f.s.run("track.set_colour", json!({ "colour": bad })), Err(Error::Refused(_))), "{bad}");
+    }
+    f.s.run("track.set_colour", json!({ "colour": "none" })).unwrap();
+    assert!(f.s.project().all_tracks().iter().all(|t| t.props.colour.is_none()));
+}
+
+#[test]
+fn tracks_move_among_their_siblings_and_stop_at_the_ends() {
+    let mut f = fixture();
+    let third = Track::new("Keys");
+    let root = Parent::Composition(f.s.view().composition);
+    f.s.edit("Third", |t| t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 2 }, track: third })).unwrap();
+
+    // Two selected together move as a block.
+    select_tracks(&mut f.s, &[f.first, f.second]);
+    f.s.run("track.move", json!({ "by": 1 })).unwrap();
+    assert_eq!(names(&f.s), ["Keys", "Guitar", "Bass"]);
+    f.s.run("track.move", json!({ "by": 1 })).unwrap();
+    assert_eq!(names(&f.s), ["Keys", "Guitar", "Bass"], "already at the bottom");
+
+    let revision = f.s.revision();
+    select_tracks(&mut f.s, &[f.first]);
+    f.s.run("track.move", json!({ "by": -5 })).unwrap();
+    assert_eq!(names(&f.s), ["Guitar", "Keys", "Bass"]);
+    assert_eq!(f.s.undo_title(), Some("Move tracks"));
+    assert_eq!(f.s.project().track(f.first).unwrap().items().count(), 1, "items travel with the track");
+    f.s.run("track.move", json!({ "by": -1 })).unwrap();
+    assert_eq!(f.s.revision(), revision + 1, "at the top nothing changes");
+}
+
+#[test]
+fn tracks_move_within_their_parent_only() {
+    let mut f = fixture();
+    let (a, b) = (Track::new("A"), Track::new("B"));
+    let a_id = a.id;
+    f.s.edit("Children", |t| {
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Track(f.first), index: 0 }, track: a })?;
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Track(f.first), index: 1 }, track: b })
+    })
+    .unwrap();
+    select_tracks(&mut f.s, &[a_id]);
+    f.s.run("track.move", json!({ "by": 9 })).unwrap();
+    assert_eq!(names(&f.s), ["Guitar", "B", "A", "Bass"]);
+    // Each parent's group moves on its own.
+    select_tracks(&mut f.s, &[a_id, f.second]);
+    f.s.run("track.move", json!({ "by": -1 })).unwrap();
+    assert_eq!(names(&f.s), ["Bass", "Guitar", "A", "B"]);
+}
+
+#[test]
+fn edits_to_selected_tracks_apply_to_all_of_them() {
+    let mut f = fixture();
+    select_tracks(&mut f.s, &[f.first, f.second]);
+    f.s.run("track.toggle_mute", Value::Null).unwrap();
+    f.s.run("track.toggle_solo", Value::Null).unwrap();
+    f.s.run("track.set_gain", json!({ "db": -4.0 })).unwrap();
+    f.s.run("track.set_input", json!({ "first": 3, "count": 2 })).unwrap();
+    for t in f.s.project().all_tracks() {
+        assert!(t.props.mute && t.props.solo && t.props.gain_db == -4.0, "{}", t.props.name);
+        assert_eq!(t.props.input, Some(Input { first: 3, count: 2 }));
+    }
+    f.s.run("track.delete", Value::Null).unwrap();
+    assert!(f.s.project().all_tracks().is_empty());
+}
+
+#[test]
+fn duplicate_to_copies_items_as_a_block_and_leaves_the_originals() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.duplicate_to", json!({ "seconds": 10.0, "tracks": 1 })).unwrap();
+    assert_eq!(f.s.undo_title(), Some("Duplicate items"));
+    assert_eq!(item(&f.s, f.item).start, 1.0);
+    let tracks = f.s.project().all_tracks();
+    assert_eq!(tracks[0].items().count(), 1);
+    let copy = tracks[1].items().next().unwrap().clone();
+    assert_eq!((copy.start, copy.len, copy.offset), (11.0, 4.0, 2.0));
+    assert_ne!(copy.id, f.item);
+    assert_eq!(f.s.view().selection.items, [copy.id].into());
+    // Held back at zero and at the last track, like a move.
+    f.s.run("item.duplicate_to", json!({ "seconds": -50.0, "tracks": 9 })).unwrap();
+    let starts: Vec<f64> = f.s.project().all_tracks()[1].items().map(|i| i.start).collect();
+    assert_eq!(starts.iter().copied().fold(f64::INFINITY, f64::min), 0.0);
+}
+
+#[test]
+fn a_duplicate_drag_is_previewed_and_ends_as_one_undo_step() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    let before = f.s.project().clone();
+    for seconds in [1.0, 2.0, 3.0] {
+        f.s.preview("item.duplicate_to", json!({ "seconds": seconds })).unwrap();
+        assert_eq!(items(&f.s).len(), 2, "one copy at a time");
+    }
+    f.s.commit_preview();
+    assert_eq!(f.s.undo_title(), Some("Duplicate items"));
+    f.s.undo();
+    assert_eq!(f.s.project(), &before);
+    assert_eq!(f.s.undo_title(), Some("Set up"));
+    assert_eq!(f.s.view().selection.items, [f.item].into());
 }

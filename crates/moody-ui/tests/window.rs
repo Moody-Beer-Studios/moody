@@ -756,3 +756,165 @@ fn the_palette_binds_a_key_and_asks_before_taking_one() {
     rig.key(Key::J, NONE);
     assert_eq!(rig.app.tool(), 3);
 }
+
+const ALT: Modifiers = Modifiers { alt: true, ctrl: false, shift: false, mac_cmd: false, command: false };
+
+impl Rig {
+    /// A point on the name of track `row` in its header.
+    fn name_of(&self, row: usize) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() - 200.0 + 40.0, l.lanes.top() + (row as f32 + 0.5) * l.track_h)
+    }
+
+    fn track_names(&self) -> Vec<String> {
+        self.tracks().iter().map(|t| t.props.name.clone()).collect()
+    }
+
+    fn selected_tracks(&self) -> usize {
+        self.app.session().view().selection.tracks.len()
+    }
+}
+
+#[test]
+fn double_clicking_a_track_name_edits_it_in_place() {
+    let mut rig = Rig::new("rename");
+    rig.click(rig.name_of(1), NONE);
+    assert_eq!(rig.app.renaming(), None, "one click only selects");
+    rig.click(rig.name_of(1), NONE);
+    assert_eq!(rig.app.renaming(), Some("rename-two"));
+
+    // Typing goes to the name: M and ⌘⇧D would otherwise mute and duplicate.
+    rig.key(Key::M, NONE);
+    rig.key(Key::D, Modifiers { shift: true, ..CMD });
+    assert_eq!(rig.tracks().len(), 2);
+    rig.key(Key::Backspace, CMD);
+    rig.text("Lead");
+    rig.frame(vec![Event::Paste(" vox\n".into())], NONE);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.app.renaming(), Some("Lead vo"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.renaming(), None);
+    assert_eq!(rig.track_names(), ["rename-one", "Lead vo"]);
+    assert_eq!(rig.app.session().undo_title(), Some("Rename tracks"));
+    assert!(rig.tracks().iter().all(|t| !t.props.mute));
+
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.track_names(), ["rename-one", "rename-two"]);
+}
+
+#[test]
+fn escape_cancels_a_rename_and_a_click_elsewhere_commits_it() {
+    let mut rig = Rig::new("rename-end");
+    rig.click(rig.name_of(0), NONE);
+    rig.click(rig.name_of(0), NONE);
+    rig.text("X");
+    rig.key(Key::Escape, NONE);
+    assert_eq!((rig.app.renaming(), rig.track_names()[0].as_str()), (None, "rename-end-one"));
+    assert_eq!(rig.app.session().undo_title(), Some("Import audio"));
+
+    rig.wait(1.0);
+    rig.click(rig.name_of(0), NONE);
+    rig.click(rig.name_of(0), NONE);
+    rig.key(Key::Backspace, CMD);
+    rig.text("Drums");
+    rig.click(rig.at(6.0, 1, 0.6), NONE);
+    assert_eq!(rig.app.renaming(), None);
+    assert_eq!(rig.track_names()[0], "Drums");
+
+    // An empty name is not a name: the old one stays.
+    rig.wait(1.0);
+    rig.click(rig.name_of(0), NONE);
+    rig.click(rig.name_of(0), NONE);
+    rig.key(Key::Backspace, CMD);
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.track_names()[0], "Drums");
+    assert_eq!(rig.app.message(), "");
+}
+
+#[test]
+fn two_clicks_on_different_tracks_do_not_edit() {
+    let mut rig = Rig::new("rename-two-tracks");
+    rig.click(rig.name_of(0), NONE);
+    rig.click(rig.name_of(1), NONE);
+    assert_eq!(rig.app.renaming(), None);
+}
+
+#[test]
+fn shift_and_cmd_click_extend_and_toggle_the_track_selection() {
+    let mut rig = Rig::new("track-select");
+    rig.click(rig.name_of(0), NONE);
+    assert_eq!(rig.selected_tracks(), 1);
+    rig.click(rig.name_of(1), SHIFT);
+    assert_eq!(rig.selected_tracks(), 2);
+    rig.click(rig.name_of(0), CMD);
+    assert_eq!(rig.selected_tracks(), 1, "⌘ takes one out");
+    rig.click(rig.name_of(0), CMD);
+    assert_eq!(rig.selected_tracks(), 2, "and puts it back");
+    assert_eq!(rig.app.renaming(), None);
+
+    // A header button works on every selected track.
+    let l = rig.app.layout();
+    let mute = pos2(l.lanes.left() - 1.0 - 18.0 - 2.0 * 22.0, l.lanes.top() + l.track_h * 0.5);
+    rig.click(mute, NONE);
+    assert!(rig.tracks().iter().all(|t| t.props.mute));
+    rig.click(rig.name_of(1), NONE);
+    assert_eq!(rig.selected_tracks(), 1);
+}
+
+#[test]
+fn cmd_shift_d_duplicates_the_selected_tracks_without_their_items() {
+    let mut rig = Rig::new("dup-empty");
+    rig.click(rig.name_of(0), NONE);
+    rig.key(Key::D, Modifiers { shift: true, ..CMD });
+    assert_eq!(rig.track_names(), ["dup-empty-one", "dup-empty-one", "dup-empty-two"]);
+    assert_eq!((rig.items(0).len(), rig.items(1).len(), rig.items(2).len()), (1, 0, 1));
+    assert_eq!(rig.app.session().undo_title(), Some("Duplicate track without content"));
+    assert_eq!(rig.app.session().view().selection.tracks, [rig.tracks()[1].id].into());
+    assert_eq!(rig.app.shortcut("track.duplicate_empty").as_deref(), Some("⇧⌘D"));
+    // ⌘D is still the items' duplicate.
+    assert_eq!(rig.app.shortcut("item.duplicate").as_deref(), Some("⌘D"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.tracks().len(), 2);
+}
+
+#[test]
+fn an_alt_drag_places_a_copy_and_leaves_the_item() {
+    let mut rig = Rig::new("alt-drag");
+    let original = rig.items(0)[0].clone();
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 0, 0.6) + vec2(120.0, 0.0));
+    rig.press(from, ALT);
+    rig.move_to(from + vec2(60.0, 0.0), ALT);
+    rig.move_to(to, ALT);
+    assert_eq!(rig.items(0).len(), 2, "the copy follows the pointer while the drag lasts");
+    rig.release(to, ALT);
+
+    let items = rig.items(0);
+    assert_eq!(items.len(), 2);
+    assert!(items.contains(&original), "the original stays where it was");
+    let copy = items.iter().find(|i| i.id != original.id).unwrap();
+    assert_eq!((copy.start, copy.len, copy.offset, copy.source), (2.0, 4.0, 0.0, original.source));
+    assert_eq!(rig.app.session().view().selection.items, [copy.id].into());
+    assert_eq!(rig.app.session().undo_title(), Some("Duplicate items"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.items(0), [original]);
+    assert_eq!(rig.app.session().undo_title(), Some("Import audio"), "the drag was a single step");
+}
+
+#[test]
+fn the_alt_key_is_read_when_the_drag_starts() {
+    let mut rig = Rig::new("alt-late");
+    // ⌥ pressed during a plain drag does not turn it into a copy.
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 0, 0.6) + vec2(120.0, 0.0));
+    rig.press(from, NONE);
+    rig.move_to(to, ALT);
+    rig.release(to, ALT);
+    assert_eq!(rig.items(0).len(), 1);
+    assert_eq!(rig.app.session().undo_title(), Some("Move items"));
+
+    // And one that began with ⌥ stays a copy when it is let go.
+    let (from, to) = (rig.at(4.0, 0, 0.6), rig.at(4.0, 0, 0.6) + vec2(0.0, 80.0));
+    rig.press(from, ALT);
+    rig.move_to(to, NONE);
+    rig.release(to, NONE);
+    assert_eq!((rig.items(0).len(), rig.items(1).len()), (1, 2));
+}

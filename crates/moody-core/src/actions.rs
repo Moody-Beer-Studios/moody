@@ -4,8 +4,8 @@
 
 use crate::Error;
 use crate::args::{Args, Param};
-use crate::session::{Session, Txn};
-use moody_model::{Input, Item, ItemId, Op, Parent, Track, TrackId, TrackProps, TrackSlot};
+use crate::session::{Placed, Session, Txn};
+use moody_model::{Colour, Input, Item, ItemId, Op, Parent, Track, TrackId, TrackProps, TrackSlot};
 
 /// Where an action makes sense. Key bindings are resolved per context.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,6 +66,8 @@ pub fn standard() -> Vec<ActionDef> {
         Param::num("seconds", "Distance in seconds; negative is earlier", Some(0.0)),
         Param::num("tracks", "Tracks down; negative is up", Some(0.0)),
     ];
+    const COLOUR: &[Param] = &[Param::text("colour", "A colour as #rrggbb, or none for the automatic one", None)];
+    const PLACES: &[Param] = &[Param::num("by", "Places to move; negative is up", None)];
     const TRIM: &[Param] = &[
         Param::num("start", "Seconds to move the start; negative extends", Some(0.0)),
         Param::num("end", "Seconds to move the end; positive extends", Some(0.0)),
@@ -133,6 +135,7 @@ pub fn standard() -> Vec<ActionDef> {
         }),
         edit("item.move_by", "Move items", TIMELINE, MOVE, has_items, move_by),
         edit("item.duplicate", "Duplicate items", TIMELINE, &[], has_items, duplicate),
+        edit("item.duplicate_to", "Duplicate items", TIMELINE, MOVE, has_items, duplicate_to),
         edit("item.glue", "Glue items", TIMELINE, &[], has_items, glue),
         edit("item.trim_start_to_cursor", "Trim item start to cursor", TIMELINE, &[], has_items, |t, _| {
             let at = t.view.cursor;
@@ -194,6 +197,18 @@ pub fn standard() -> Vec<ActionDef> {
             }
             each_track(t, |props| props.name = name.clone())
         }),
+        edit("track.set_colour", "Set track colour", GLOBAL, COLOUR, has_tracks, |t, a| {
+            let colour = match a.text("colour").trim() {
+                "none" => None,
+                text => Some(parse_colour(text).ok_or_else(|| Error::Refused(format!("not a colour: \"{text}\"")))?),
+            };
+            each_track(t, |props| props.colour = colour)
+        }),
+        edit("track.duplicate", "Duplicate tracks", GLOBAL, &[], has_tracks, |t, _| duplicate_tracks(t, true)),
+        edit("track.duplicate_empty", "Duplicate track without content", GLOBAL, &[], has_tracks, |t, _| {
+            duplicate_tracks(t, false)
+        }),
+        edit("track.move", "Move tracks", GLOBAL, PLACES, has_tracks, move_tracks),
         edit("track.set_gain", "Set track gain", GLOBAL, DB, has_tracks, |t, a| {
             let db = a.num("db");
             each_track(t, |props| props.gain_db = db)
@@ -232,6 +247,7 @@ const ALSO: &[(&str, &str)] = &[
     ("item.delete", "remove, erase, clear"),
     ("item.move_by", "nudge, shift"),
     ("item.duplicate", "copy, clone, repeat"),
+    ("item.duplicate_to", "copy to, alt drag, clone to"),
     ("item.glue", "join, merge, heal"),
     ("item.trim_start_to_cursor", "crop, cut the start"),
     ("item.trim_end_to_cursor", "crop, cut the end"),
@@ -246,6 +262,10 @@ const ALSO: &[(&str, &str)] = &[
     ("track.add", "new track, create track, insert track"),
     ("track.delete", "remove track"),
     ("track.rename", "name, label, title"),
+    ("track.set_colour", "color, paint, tint, hue"),
+    ("track.duplicate", "copy track, clone track"),
+    ("track.duplicate_empty", "copy track settings, clone track, template, without items"),
+    ("track.move", "reorder, up, down, shift track, arrange"),
     ("track.set_gain", "volume, level, fader"),
     ("track.toggle_mute", "silence"),
     ("track.toggle_solo", "isolate, listen alone"),
@@ -291,16 +311,31 @@ fn split(t: &mut Txn, at: f64) -> Result<(), Error> {
     Ok(())
 }
 
-/// Moves the selection as one block: it stops when the first item reaches time zero or
-/// the outermost item reaches the first or last track.
-fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
-    let items = t.selected_items();
+/// How far a block move of the selected items can go: the seconds and whole tracks asked
+/// for, held back where the first item reaches time zero or the outermost item reaches
+/// the first or last track. Also the tracks in display order.
+fn block_move(t: &Txn, items: &[Placed], args: &Args) -> (f64, i64, Vec<TrackId>) {
     let order: Vec<TrackId> = t.composition().tracks_flat().iter().map(|(track, _)| track.id).collect();
     let row = |id: TrackId| order.iter().position(|o| *o == id).expect("a placed item is on a track of this composition") as i64;
     let earliest = items.iter().map(|p| p.item.start).fold(f64::INFINITY, f64::min);
     let (top, bottom) = items.iter().fold((i64::MAX, i64::MIN), |(a, b), p| (a.min(row(p.track)), b.max(row(p.track))));
     let seconds = args.num("seconds").max(-earliest);
     let rows = (args.num("tracks").round() as i64).clamp(-top, order.len() as i64 - 1 - bottom);
+    (seconds, rows, order)
+}
+
+/// The first lane of the track `rows` below the one `from` is on.
+fn lane_below(t: &Txn, order: &[TrackId], from: TrackId, rows: i64) -> moody_model::LaneId {
+    let row = order.iter().position(|o| *o == from).expect("a placed item is on a track of this composition") as i64;
+    let target = order[(row + rows) as usize];
+    t.project().track(target).expect("the track is in the composition").lanes[0].id
+}
+
+/// Moves the selection as one block: it stops when the first item reaches time zero or
+/// the outermost item reaches the first or last track.
+fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let items = t.selected_items();
+    let (seconds, rows, order) = block_move(t, &items, args);
     if seconds == 0.0 && rows == 0 {
         return Ok(());
     }
@@ -310,11 +345,27 @@ fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
         if rows == 0 {
             t.apply(Op::SetItem(item))?;
         } else {
-            let target = order[(row(p.track) + rows) as usize];
-            let lane = t.project().track(target).expect("the track is in the composition").lanes[0].id;
+            let lane = lane_below(t, &order, p.track, rows);
             t.apply(Op::RemoveItem(item.id))?;
             t.apply(Op::InsertItem { lane, item })?;
         }
+    }
+    Ok(())
+}
+
+/// Copies the selection as one block, moved like `item.move_by` would, and selects the
+/// copies. The originals stay.
+fn duplicate_to(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let items = t.selected_items();
+    let (seconds, rows, order) = block_move(t, &items, args);
+    t.view.selection.items.clear();
+    for p in items {
+        let mut copy = p.item;
+        copy.id = ItemId::new();
+        copy.start += seconds;
+        let lane = if rows == 0 { p.lane } else { lane_below(t, &order, p.track, rows) };
+        t.view.selection.items.insert(copy.id);
+        t.apply(Op::InsertItem { lane, item: copy })?;
     }
     Ok(())
 }
@@ -465,4 +516,103 @@ fn add_track(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let track = Track::new(name);
     t.view.selection.tracks = [track.id].into();
     t.apply(Op::InsertTrack { slot, track })
+}
+
+/// `#rrggbb`.
+fn parse_colour(text: &str) -> Option<Colour> {
+    let hex = text.strip_prefix('#').filter(|h| h.len() == 6 && h.is_ascii())?;
+    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some(Colour(byte(0)?, byte(2)?, byte(4)?))
+}
+
+/// The selected tracks that no selected track contains: a child goes with its parent.
+fn top_selected(t: &Txn) -> Vec<TrackId> {
+    let selected = &t.view.selection.tracks;
+    let inside_selected = |id: TrackId| {
+        let mut at = t.project().slot_of(id);
+        while let Some(TrackSlot { parent: Parent::Track(up), .. }) = at {
+            if selected.contains(&up) {
+                return true;
+            }
+            at = t.project().slot_of(up);
+        }
+        false
+    };
+    let order = t.composition().tracks_flat();
+    order.into_iter().map(|(track, _)| track.id).filter(|id| selected.contains(id) && !inside_selected(*id)).collect()
+}
+
+/// A copy of `track` with new ids all through; `content` keeps the items.
+fn copy_track(track: &Track, content: bool) -> Track {
+    let mut copy = track.clone();
+    copy.id = TrackId::new();
+    for lane in &mut copy.lanes {
+        lane.id = moody_model::LaneId::new();
+        if !content {
+            lane.items.clear();
+        }
+        for item in &mut lane.items {
+            item.id = ItemId::new();
+        }
+    }
+    copy.children = track.children.iter().map(|child| copy_track(child, content)).collect();
+    copy
+}
+
+/// Puts a copy of each selected track directly below it and selects the copies. Without
+/// `content` the copies keep the settings, the lanes and the children, but no items, and
+/// are not armed: they would otherwise record the same input twice.
+fn duplicate_tracks(t: &mut Txn, content: bool) -> Result<(), Error> {
+    let mut copies = Vec::new();
+    for id in top_selected(t) {
+        let (Some(track), Some(slot)) = (t.project().track(id), t.project().slot_of(id)) else { continue };
+        let mut copy = copy_track(track, content);
+        if !content {
+            copy.props.armed = false;
+        }
+        copies.push(copy.id);
+        t.apply(Op::InsertTrack { slot: TrackSlot { index: slot.index + 1, ..slot }, track: copy })?;
+    }
+    t.view.selection.tracks = copies.into_iter().collect();
+    t.view.selection.items.clear();
+    Ok(())
+}
+
+/// Moves the selected tracks `by` places among their siblings, each group of siblings as
+/// one block: it stops when the outermost track reaches the first or last place.
+fn move_tracks(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let by = args.num("by").round() as i64;
+    let mut groups: Vec<(Parent, Vec<(usize, TrackId)>)> = Vec::new();
+    for id in t.view.selection.tracks.clone() {
+        let Some(slot) = t.project().slot_of(id) else { continue };
+        match groups.iter_mut().find(|(parent, _)| *parent == slot.parent) {
+            Some((_, moving)) => moving.push((slot.index, id)),
+            None => groups.push((slot.parent, vec![(slot.index, id)])),
+        }
+    }
+    for (parent, mut moving) in groups {
+        moving.sort_by_key(|(index, _)| *index);
+        let count = match parent {
+            Parent::Composition(_) => t.composition().tracks.len(),
+            Parent::Track(id) => t.project().track(id).map_or(0, |track| track.children.len()),
+        } as i64;
+        let first = moving[0].0 as i64;
+        let last = moving[moving.len() - 1].0 as i64;
+        let by = by.clamp(-first, count - 1 - last);
+        if by == 0 {
+            continue;
+        }
+        // Take them all out, then put each back at its new place, top down: the places
+        // are final because everything above them is already in.
+        // A track is read when its turn comes: an earlier group may have changed a child.
+        let mut taken = Vec::new();
+        for (index, id) in moving.iter().rev() {
+            taken.push((*index, t.project().track(*id).expect("selected tracks exist").clone()));
+            t.apply(Op::RemoveTrack(*id))?;
+        }
+        for (index, track) in taken.into_iter().rev() {
+            t.apply(Op::InsertTrack { slot: TrackSlot { parent, index: (index as i64 + by) as usize }, track })?;
+        }
+    }
+    Ok(())
 }

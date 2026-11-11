@@ -159,6 +159,7 @@ fn builtin() -> Vec<Bind> {
         ("cmd+z", "edit.undo", Value::Null),
         ("cmd+shift+z", "edit.redo", Value::Null),
         ("cmd+d", "item.duplicate", Value::Null),
+        ("cmd+shift+d", "track.duplicate_empty", Value::Null),
         ("cmd+a", "select.all_items", Value::Null),
         ("cmd+t", "track.add", Value::Null),
         ("s", "item.split_at_cursor", Value::Null),

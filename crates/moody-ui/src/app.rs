@@ -46,6 +46,12 @@ pub(crate) struct InputMenu {
     choices: Vec<Input>,
 }
 
+/// A track name being edited in its header.
+pub(crate) struct Rename {
+    pub track: TrackId,
+    pub text: String,
+}
+
 /// A latency measurement in progress: the engine is playing the probe and recording it.
 struct Measuring {
     until: Instant,
@@ -125,6 +131,12 @@ pub struct App {
     pub(crate) playing: bool,
     recording: Option<Recording>,
     pub(crate) input_menu: Option<InputMenu>,
+    pub(crate) rename: Option<Rename>,
+    /// The track header last clicked without a modifier, and when: a second click on its
+    /// name soon after edits the name.
+    pub(crate) header_click: Option<(TrackId, f64)>,
+    /// Where ⇧-click on a header extends the selection from.
+    pub(crate) track_anchor: Option<TrackId>,
     settings: Settings,
     pub(crate) keymap: Keymap,
     pub(crate) keymap_path: PathBuf,
@@ -203,6 +215,9 @@ impl App {
             playing: false,
             recording: None,
             input_menu: None,
+            rename: None,
+            header_click: None,
+            track_anchor: None,
             settings: Settings::load(&settings_path),
             keymap: Keymap::builtin(),
             keymap_path,
@@ -732,6 +747,39 @@ impl App {
         }
     }
 
+    /// Ends the editing of a track name, keeping the new name when there is one.
+    pub(crate) fn finish_rename(&mut self, keep: bool) {
+        let Some(rename) = self.rename.take() else { return };
+        let name = rename.text.trim();
+        let current = self.session.project().track(rename.track).map(|t| t.props.name.clone());
+        if keep && !name.is_empty() && current.is_some_and(|current| current != name) {
+            self.session.view_mut().selection.tracks = [rename.track].into();
+            self.act("track.rename", json!({ "name": name }));
+        }
+    }
+
+    /// While a name is being edited, all typing goes to it and no key binding runs.
+    fn rename_input(&mut self, events: &[egui::Event]) {
+        for event in events {
+            let Some(rename) = &mut self.rename else { return };
+            match event {
+                egui::Event::Text(text) | egui::Event::Paste(text) => {
+                    rename.text.extend(text.chars().filter(|c| !c.is_control()));
+                }
+                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
+                    Key::Enter => self.finish_rename(true),
+                    Key::Escape => self.finish_rename(false),
+                    Key::Backspace if modifiers.command => rename.text.clear(),
+                    Key::Backspace => {
+                        rename.text.pop();
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+    }
+
     fn escape(&mut self) {
         if self.input_menu.take().is_some() {
         } else if self.session.previewing() {
@@ -747,7 +795,11 @@ impl App {
             |event: &&egui::Event| matches!(event, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Paste(_));
         let (events, modifiers, focused, dt) = ctx
             .input(|i| (i.events.iter().filter(typed).cloned().collect::<Vec<_>>(), i.modifiers, i.focused, i.stable_dt as f64));
-        if self.palette.is_some() {
+        if self.rename.is_some() {
+            self.held.clear();
+            self.tool_down = None;
+            self.rename_input(&events);
+        } else if self.palette.is_some() {
             self.held.clear();
             self.tool_down = None;
             self.palette_input(&events);
@@ -1105,6 +1157,11 @@ impl App {
     /// input device, then the stereo pairs.
     pub fn input_menu(&self) -> Vec<egui::Rect> {
         self.input_menu_rows(self.window).into_iter().map(|(row, _)| row).collect()
+    }
+
+    /// The name being edited in a track header, if any.
+    pub fn renaming(&self) -> Option<&str> {
+        self.rename.as_ref().map(|r| r.text.as_str())
     }
 
     /// What in the keymap file could not be used.
