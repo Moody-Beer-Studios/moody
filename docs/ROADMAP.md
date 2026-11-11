@@ -16,9 +16,10 @@ Two throwaway spikes, about a week each.
 
 Exit: both feel right, or the stack choice in ARCHITECTURE §2 is revisited.
 
-Status: the feel spike is in `spikes/feel` and has been tuned by hand. The sound spike is
-in `spikes/sound`; its headless checks pass, and its README lists what still has to be
-judged by ear and measured on real hardware (rate changes, recording, loopback latency).
+Status: **done (2026-11-11); the stack stands.** The feel spike is in `spikes/feel` and has
+been tuned by hand. The sound spike is in `spikes/sound`; its headless checks pass, and
+playback, rate changes, recording and loopback latency were checked by hand on the built-in
+audio and on a Helix Floor. Its README lists the findings M1 has to act on.
 
 ## M1 — Sketchpad
 
@@ -29,6 +30,18 @@ with per-source resampling, items (move / trim / split / fades / gain), tools on
 keys, navigation, palette, keymap file, idea projects.
 
 Requirements: B-1…B-3, B-5, B-7, E-1…E-4, T-1, R-1, R-9, D-1, D-2, D-4, D-14, M-7, A-1…A-3, A-6, S-1…S-3.
+
+Status: in progress. Built so far, headless and tested (`cargo test` at the repository
+root):
+
+- `moody-model`: document types, ids, the primitive edits with their inverses, and the
+  JSON format.
+- `moody-core`: the action registry with typed arguments, transactions, undo / redo, and
+  the first item, track, cursor and selection actions.
+
+Still to come, in order: the engine crate, the app shell on the feel spike's timeline,
+project folder and peaks cache, recording, the remaining editing (glue, snapping, tools),
+then palette, keymap file and idea projects.
 
 ## M2 — Record a song
 

@@ -1,0 +1,10 @@
+[package]
+name = "moody-core"
+description = "Moody's headless core: the action registry, transactions and undo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+moody-model.workspace = true
+serde_json.workspace = true

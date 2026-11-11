@@ -1,0 +1,48 @@
+//! Moody's headless core. A `Session` holds an open project; every change to it is an
+//! action from the registry, run inside a transaction that becomes one undo step. The GUI,
+//! the CLI and scripts are all frontends to this and have no other way in.
+
+mod actions;
+mod args;
+mod session;
+
+pub use actions::{ActionDef, Context, Run};
+pub use args::{Args, Kind, Lit, Param};
+pub use session::{Placed, Selection, Session, Txn, View};
+
+use std::fmt;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Error {
+    UnknownAction(String),
+    /// The arguments do not match what the action declares.
+    Args {
+        action: &'static str,
+        why: String,
+    },
+    /// The action has nothing to work on right now.
+    Disabled(&'static str),
+    /// The action ran and declined; nothing was changed.
+    Refused(String),
+    Model(moody_model::Error),
+}
+
+impl From<moody_model::Error> for Error {
+    fn from(e: moody_model::Error) -> Self {
+        Error::Model(e)
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Error::UnknownAction(id) => write!(f, "there is no action \"{id}\""),
+            Error::Args { action, why } => write!(f, "{action}: {why}"),
+            Error::Disabled(id) => write!(f, "{id} has nothing to work on"),
+            Error::Refused(why) => f.write_str(why),
+            Error::Model(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for Error {}

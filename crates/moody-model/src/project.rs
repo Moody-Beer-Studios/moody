@@ -1,0 +1,427 @@
+//! The document. Plain data: positions are in seconds, levels in decibels, and nothing is
+//! stored in samples (ARCHITECTURE §4 to §6).
+
+use crate::{CompositionId, Error, ItemId, LaneId, SourceId, TrackId};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// The version of the file format this build reads and writes.
+pub const FORMAT: u32 = 1;
+
+/// The shortest an item may be, in seconds.
+pub const MIN_ITEM_LEN: f64 = 0.001;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub format: u32,
+    /// Preferred rate for recording and rendering. `None` follows the device. This is the
+    /// only sample rate a project stores (E-3).
+    pub record_rate: Option<u32>,
+    pub sources: Vec<Source>,
+    pub compositions: Vec<Composition>,
+}
+
+/// An audio file. Immutable: editing never rewrites it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Source {
+    pub id: SourceId,
+    /// Relative to the project folder when the file is inside it, with forward slashes.
+    pub path: String,
+    /// Content hash; the key for peaks and analysis caches.
+    pub hash: String,
+    pub rate: u32,
+    pub channels: u16,
+    pub frames: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Composition {
+    pub id: CompositionId,
+    #[serde(flatten)]
+    pub props: CompositionProps,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompositionProps {
+    pub name: String,
+    pub tempo: Tempo,
+}
+
+/// One tempo and signature for the whole composition. M2 replaces this with a tempo map.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Tempo {
+    pub bpm: f64,
+    pub beats_per_bar: u32,
+    pub beat_unit: u32,
+}
+
+/// The one track type: it can hold items and child tracks (T-1).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Track {
+    pub id: TrackId,
+    #[serde(flatten)]
+    pub props: TrackProps,
+    /// Takes. A track always has at least one lane.
+    pub lanes: Vec<Lane>,
+    pub children: Vec<Track>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TrackProps {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<Colour>,
+    pub gain_db: f64,
+    /// −1 is hard left, +1 hard right.
+    pub pan: f64,
+    pub mute: bool,
+    pub solo: bool,
+    pub armed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<Input>,
+}
+
+/// The device inputs a track records from: `count` channels starting at `first` (1-based).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Input {
+    pub first: u16,
+    pub count: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Lane {
+    pub id: LaneId,
+    pub name: String,
+    /// Kept sorted by start, then id, so the file order is stable.
+    pub items: Vec<Item>,
+}
+
+/// A window onto a source, placed on the timeline.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Item {
+    pub id: ItemId,
+    pub source: SourceId,
+    /// Position on the timeline, seconds.
+    pub start: f64,
+    pub len: f64,
+    /// Where in the source the item starts, seconds.
+    pub offset: f64,
+    pub gain_db: f64,
+    pub fade_in: Fade,
+    pub fade_out: Fade,
+    pub mute: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<Colour>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Fade {
+    pub len: f64,
+    pub shape: FadeShape,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FadeShape {
+    Linear,
+    #[default]
+    EqualPower,
+}
+
+/// Stored as `"#rrggbb"`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colour(pub u8, pub u8, pub u8);
+
+impl Serialize for Colour {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&format!("#{:02x}{:02x}{:02x}", self.0, self.1, self.2))
+    }
+}
+
+impl<'de> Deserialize<'de> for Colour {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        let hex = text.strip_prefix('#').filter(|h| h.len() == 6 && h.is_ascii());
+        let byte = |i: usize| hex.and_then(|h| u8::from_str_radix(&h[i..i + 2], 16).ok());
+        match (byte(0), byte(2), byte(4)) {
+            (Some(r), Some(g), Some(b)) => Ok(Colour(r, g, b)),
+            _ => Err(serde::de::Error::custom(format!("not a colour: {text:?}"))),
+        }
+    }
+}
+
+/// Where a track sits: under a composition's root or under another track.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Parent {
+    Composition(CompositionId),
+    Track(TrackId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackSlot {
+    pub parent: Parent,
+    pub index: usize,
+}
+
+/// An item together with where it lives.
+#[derive(Clone, Copy, Debug)]
+pub struct ItemRef<'a> {
+    pub track: &'a Track,
+    pub lane: &'a Lane,
+    pub item: &'a Item,
+}
+
+impl Default for Tempo {
+    fn default() -> Self {
+        Self { bpm: 120.0, beats_per_bar: 4, beat_unit: 4 }
+    }
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Project {
+    /// An empty project with one composition.
+    pub fn new() -> Self {
+        Self {
+            format: FORMAT,
+            record_rate: None,
+            sources: Vec::new(),
+            compositions: vec![Composition {
+                id: CompositionId::new(),
+                props: CompositionProps { name: "Main".into(), tempo: Tempo::default() },
+                tracks: Vec::new(),
+            }],
+        }
+    }
+
+    pub fn source(&self, id: SourceId) -> Option<&Source> {
+        self.sources.iter().find(|s| s.id == id)
+    }
+
+    pub fn composition(&self, id: CompositionId) -> Option<&Composition> {
+        self.compositions.iter().find(|c| c.id == id)
+    }
+
+    /// Every track of every composition, parents before children.
+    pub fn all_tracks(&self) -> Vec<&Track> {
+        let mut out = Vec::new();
+        for c in &self.compositions {
+            walk(&c.tracks, 0, &mut |t, _| out.push(t));
+        }
+        out
+    }
+
+    pub fn track(&self, id: TrackId) -> Option<&Track> {
+        self.all_tracks().into_iter().find(|t| t.id == id)
+    }
+
+    pub fn lane(&self, id: LaneId) -> Option<(&Track, &Lane)> {
+        self.all_tracks().into_iter().find_map(|t| t.lanes.iter().find(|l| l.id == id).map(|l| (t, l)))
+    }
+
+    pub fn item(&self, id: ItemId) -> Option<ItemRef<'_>> {
+        self.all_tracks().into_iter().find_map(|track| {
+            track.lanes.iter().find_map(|lane| lane.items.iter().find(|i| i.id == id).map(|item| ItemRef { track, lane, item }))
+        })
+    }
+
+    /// Where a track sits among its siblings.
+    pub fn slot_of(&self, id: TrackId) -> Option<TrackSlot> {
+        fn search(tracks: &[Track], parent: Parent, id: TrackId) -> Option<TrackSlot> {
+            tracks.iter().enumerate().find_map(|(index, t)| {
+                if t.id == id { Some(TrackSlot { parent, index }) } else { search(&t.children, Parent::Track(t.id), id) }
+            })
+        }
+        self.compositions.iter().find_map(|c| search(&c.tracks, Parent::Composition(c.id), id))
+    }
+
+    pub(crate) fn composition_mut(&mut self, id: CompositionId) -> Result<&mut Composition, Error> {
+        self.compositions.iter_mut().find(|c| c.id == id).ok_or(Error::missing("composition", id))
+    }
+
+    pub(crate) fn track_mut(&mut self, id: TrackId) -> Result<&mut Track, Error> {
+        fn search(tracks: &mut [Track], id: TrackId) -> Option<&mut Track> {
+            for t in tracks {
+                if t.id == id {
+                    return Some(t);
+                }
+                if let Some(found) = search(&mut t.children, id) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        self.compositions.iter_mut().find_map(|c| search(&mut c.tracks, id)).ok_or(Error::missing("track", id))
+    }
+
+    pub(crate) fn siblings_mut(&mut self, parent: Parent) -> Result<&mut Vec<Track>, Error> {
+        match parent {
+            Parent::Composition(id) => Ok(&mut self.composition_mut(id)?.tracks),
+            Parent::Track(id) => Ok(&mut self.track_mut(id)?.children),
+        }
+    }
+
+    pub(crate) fn lane_mut(&mut self, id: LaneId) -> Result<&mut Lane, Error> {
+        fn search(tracks: &mut [Track], id: LaneId) -> Option<&mut Lane> {
+            for t in tracks {
+                if let Some(i) = t.lanes.iter().position(|l| l.id == id) {
+                    return Some(&mut t.lanes[i]);
+                }
+                if let Some(found) = search(&mut t.children, id) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        self.compositions.iter_mut().find_map(|c| search(&mut c.tracks, id)).ok_or(Error::missing("lane", id))
+    }
+
+    /// The document as text: pretty JSON with a stable key order (S-1).
+    pub fn to_json(&self) -> String {
+        let mut text = serde_json::to_string_pretty(self).expect("a project always serialises");
+        text.push('\n');
+        text
+    }
+
+    pub fn from_json(text: &str) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        struct Header {
+            format: u32,
+        }
+        let header: Header = serde_json::from_str(text).map_err(|e| Error::Format(e.to_string()))?;
+        if header.format != FORMAT {
+            return Err(Error::Format(format!("format {} is not supported (this build reads format {FORMAT})", header.format)));
+        }
+        serde_json::from_str(text).map_err(|e| Error::Format(e.to_string()))
+    }
+}
+
+impl Composition {
+    /// Tracks in display order with their depth in the tree.
+    pub fn tracks_flat(&self) -> Vec<(&Track, usize)> {
+        let mut out = Vec::new();
+        walk(&self.tracks, 0, &mut |t, depth| out.push((t, depth)));
+        out
+    }
+
+    /// The end of the last item, seconds.
+    pub fn end(&self) -> f64 {
+        let items = self.tracks_flat().into_iter().flat_map(|(t, _)| t.items());
+        items.map(Item::end).fold(0.0, f64::max)
+    }
+}
+
+fn walk<'a>(tracks: &'a [Track], depth: usize, visit: &mut impl FnMut(&'a Track, usize)) {
+    for t in tracks {
+        visit(t, depth);
+        walk(&t.children, depth + 1, visit);
+    }
+}
+
+impl Source {
+    /// Length in seconds.
+    pub fn secs(&self) -> f64 {
+        self.frames as f64 / self.rate as f64
+    }
+}
+
+impl Track {
+    /// A track with default settings and one empty lane.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            id: TrackId::new(),
+            props: TrackProps {
+                name: name.into(),
+                colour: None,
+                gain_db: 0.0,
+                pan: 0.0,
+                mute: false,
+                solo: false,
+                armed: false,
+                input: None,
+            },
+            lanes: vec![Lane { id: LaneId::new(), name: "Take 1".into(), items: Vec::new() }],
+            children: Vec::new(),
+        }
+    }
+
+    /// The items on all lanes of this track (not of its children).
+    pub fn items(&self) -> impl Iterator<Item = &Item> {
+        self.lanes.iter().flat_map(|l| l.items.iter())
+    }
+}
+
+impl Item {
+    /// An item showing `len` seconds of a source from `offset`, with no fades.
+    pub fn new(source: SourceId, start: f64, len: f64, offset: f64) -> Self {
+        Self {
+            id: ItemId::new(),
+            source,
+            start,
+            len,
+            offset,
+            gain_db: 0.0,
+            fade_in: Fade::default(),
+            fade_out: Fade::default(),
+            mute: false,
+            name: None,
+            colour: None,
+        }
+    }
+
+    pub fn end(&self) -> f64 {
+        self.start + self.len
+    }
+
+    /// Whether `at` is far enough inside the item to split there.
+    pub fn can_split_at(&self, at: f64) -> bool {
+        at >= self.start + MIN_ITEM_LEN && at <= self.end() - MIN_ITEM_LEN
+    }
+
+    /// The two halves of this item cut at timeline position `at`. The left half keeps the
+    /// id; the cut edges get no fade.
+    pub fn split_at(&self, at: f64) -> (Item, Item) {
+        let cut = at - self.start;
+        let mut left = self.clone();
+        left.len = cut;
+        left.fade_out = Fade { len: 0.0, ..self.fade_out };
+        left.fit_fades();
+        let mut right = self.clone();
+        right.id = ItemId::new();
+        right.start = at;
+        right.len = self.len - cut;
+        right.offset = self.offset + cut;
+        right.fade_in = Fade { len: 0.0, ..self.fade_in };
+        right.fit_fades();
+        (left, right)
+    }
+
+    /// This item with its edges moved to `start` and `end`, as far as the source allows:
+    /// an edge cannot pass the other edge or run off either end of a source `source_secs`
+    /// long. The audio stays where it is on the timeline.
+    pub fn trimmed(&self, source_secs: f64, start: f64, end: f64) -> Item {
+        let earliest = (self.start - self.offset).max(0.0);
+        let latest = self.start - self.offset + source_secs;
+        let start = start.min(self.end() - MIN_ITEM_LEN).max(earliest);
+        let end = end.max(start + MIN_ITEM_LEN).min(latest.max(start + MIN_ITEM_LEN));
+        let mut item = self.clone();
+        item.offset = (self.offset + start - self.start).max(0.0);
+        item.start = start;
+        item.len = end - start;
+        item.fit_fades();
+        item
+    }
+
+    /// Shortens the fades so that they fit in the item without overlapping.
+    pub fn fit_fades(&mut self) {
+        self.fade_in.len = self.fade_in.len.clamp(0.0, self.len);
+        self.fade_out.len = self.fade_out.len.clamp(0.0, self.len - self.fade_in.len);
+    }
+}

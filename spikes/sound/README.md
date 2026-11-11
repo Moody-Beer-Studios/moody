@@ -107,9 +107,8 @@ times with results within 0.1 sample:
   at 209 samples while the residual with `cpal`'s timestamps moved to −348, exactly two
   128-frame buffers below −92.
 
-Still not checked, because they need your ears, your microphone or a change to your audio
-settings: the sound itself, `rate`, an outside rate or device change, `rec`, `latency`, and
-any third-party plugin.
+Checked by hand and found to work: the sound of the demo, `rate`, an outside rate or device
+change, `rec` and `latency`. Not tried: a third-party plugin.
 
 ## Findings for the real engine
 

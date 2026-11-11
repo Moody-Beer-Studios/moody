@@ -169,18 +169,22 @@ Night Bus/
 ```rust
 struct ActionDef {
     id: &'static str,          // "item.split_at_cursor"
-    title: &'static str,
+    title: &'static str,       // palette entry and undo step name
     contexts: &'static [Context],
-    args: Schema,              // typed, with defaults → palette "run with options", scripts, MCP
-    enabled: fn(&State) -> bool,
-    run: fn(&mut Txn, Args) -> Result<()>,
+    params: &'static [Param],  // typed, with defaults → palette "run with options", scripts, MCP
+    enabled: fn(&Session) -> bool,
+    run: Run,                  // Edit(fn(&mut Txn, &Args)) | Direct(fn(&mut Session, &Args))
 }
 ```
 
-- An action runs inside a transaction; the transaction records inverse operations. One
-  action, macro, script run or accepted proposal is one undo step.
-- View state (zoom, scroll, selection) is separate from the document and has its own light
-  history, so undo never throws you across the project.
+- The document changes only through primitive edits (`Op` in `moody-model`: insert, remove
+  or replace a track, item or source). Applying one returns its inverse.
+- An action runs inside a transaction; the transaction records the inverses. One action,
+  macro, script run or accepted proposal is one undo step, and a transaction that fails
+  is rolled back whole.
+- View state (zoom, scroll, cursor, selection) is separate from the document, so undo
+  never throws you across the project. Undo does bring back the selection the step
+  started from.
 - A **proposal** is a transaction applied to a fork of the document. The UI renders the
   diff as a ghost; accept merges it, discard drops it.
 

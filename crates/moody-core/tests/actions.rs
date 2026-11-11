@@ -1,0 +1,309 @@
+use moody_core::{Error, Session};
+use moody_model::*;
+use serde_json::{Value, json};
+
+struct Fixture {
+    s: Session,
+    /// On the first track: 1 s to 5 s of the timeline, showing the source from 2 s.
+    item: ItemId,
+    first: TrackId,
+    second: TrackId,
+}
+
+/// Two tracks and one item from a 10 s source.
+fn fixture() -> Fixture {
+    let mut s = Session::new(Project::new());
+    let root = Parent::Composition(s.view().composition);
+    let source = Source {
+        id: SourceId::new(),
+        path: "audio/take.wav".into(),
+        hash: "h".into(),
+        rate: 48_000,
+        channels: 1,
+        frames: 480_000,
+    };
+    let (first, second) = (Track::new("Guitar"), Track::new("Bass"));
+    let (first_id, second_id, lane) = (first.id, second.id, first.lanes[0].id);
+    let mut item = Item::new(source.id, 1.0, 4.0, 2.0);
+    item.fade_in.len = 0.5;
+    item.fade_out.len = 0.5;
+    let item_id = item.id;
+    s.edit("Set up", |t| {
+        t.apply(Op::AddSource(source))?;
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track: first })?;
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 1 }, track: second })?;
+        t.apply(Op::InsertItem { lane, item })
+    })
+    .unwrap();
+    Fixture { s, item: item_id, first: first_id, second: second_id }
+}
+
+fn select(s: &mut Session, items: &[ItemId]) {
+    s.view_mut().selection.items = items.iter().copied().collect();
+}
+
+fn items(s: &Session) -> Vec<Item> {
+    s.project().all_tracks().into_iter().flat_map(|t| t.items().cloned()).collect()
+}
+
+fn item(s: &Session, id: ItemId) -> Item {
+    s.project().item(id).unwrap().item.clone()
+}
+
+#[test]
+fn action_ids_are_unique_and_well_formed() {
+    let s = Session::new(Project::new());
+    let mut ids: Vec<&str> = s.actions().iter().map(|a| a.id).collect();
+    for a in s.actions() {
+        assert!(a.id.split_once('.').is_some_and(|(group, name)| !group.is_empty() && !name.is_empty()), "{}", a.id);
+        assert!(!a.title.is_empty() && !a.contexts.is_empty(), "{}", a.id);
+    }
+    ids.sort();
+    let count = ids.len();
+    ids.dedup();
+    assert_eq!(ids.len(), count);
+}
+
+#[test]
+fn split_is_one_undo_step_and_undo_restores_everything() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    let before = f.s.project().clone();
+    let revision = f.s.revision();
+    f.s.run("cursor.set", json!({ "seconds": 2.5 })).unwrap();
+    assert_eq!(f.s.revision(), revision, "moving the cursor is not a document change");
+    assert_eq!(f.s.undo_title(), Some("Set up"));
+
+    f.s.run("item.split_at_cursor", Value::Null).unwrap();
+    let after = f.s.project().clone();
+    let halves = items(&f.s);
+    assert_eq!(halves.len(), 2);
+    assert_eq!((halves[0].start, halves[0].len, halves[0].offset), (1.0, 1.5, 2.0));
+    assert_eq!((halves[1].start, halves[1].len, halves[1].offset), (2.5, 2.5, 3.5));
+    assert_eq!(f.s.view().selection.items.len(), 2, "both halves stay selected");
+    assert_eq!(f.s.undo_title(), Some("Split items at cursor"));
+
+    f.s.run("edit.undo", Value::Null).unwrap();
+    assert_eq!(f.s.project(), &before);
+    assert_eq!(f.s.view().selection.items, [f.item].into());
+    assert_eq!(f.s.view().cursor, 2.5, "undo leaves the cursor alone");
+    assert_eq!(f.s.redo_title(), Some("Split items at cursor"));
+
+    f.s.run("edit.redo", Value::Null).unwrap();
+    assert_eq!(f.s.project(), &after);
+    assert_eq!(f.s.view().selection.items.len(), 2);
+    assert_eq!(f.s.revision(), revision + 3);
+}
+
+#[test]
+fn split_without_a_selection_cuts_what_is_under_the_cursor() {
+    let mut f = fixture();
+    assert!(!f.s.enabled("item.split_at_cursor"), "the cursor is at 0, before the item");
+    assert_eq!(f.s.run("item.split_at_cursor", Value::Null), Err(Error::Disabled("item.split_at_cursor")));
+    f.s.run("cursor.set", json!({ "seconds": 3.0 })).unwrap();
+    f.s.run("item.split_at_cursor", Value::Null).unwrap();
+    assert_eq!(items(&f.s).len(), 2);
+    assert!(f.s.view().selection.items.is_empty());
+}
+
+#[test]
+fn a_new_edit_clears_redo() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.set_gain", json!({ "db": -6.0 })).unwrap();
+    f.s.run("edit.undo", Value::Null).unwrap();
+    assert!(f.s.enabled("edit.redo"));
+    f.s.run("item.toggle_mute", Value::Null).unwrap();
+    assert!(!f.s.enabled("edit.redo"));
+    assert_eq!(f.s.run("edit.redo", Value::Null), Err(Error::Disabled("edit.redo")));
+}
+
+#[test]
+fn an_action_that_changes_nothing_makes_no_undo_step() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.set_gain", json!({ "db": 0.0 })).unwrap();
+    f.s.run("item.move_by", Value::Null).unwrap();
+    f.s.run("item.move_by", json!({ "tracks": -1 })).unwrap();
+    assert_eq!(f.s.undo_title(), Some("Set up"));
+}
+
+#[test]
+fn arguments_are_checked_and_defaults_filled() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    let args_error = |r: Result<(), Error>| matches!(r, Err(Error::Args { .. }));
+    assert!(args_error(f.s.run("item.set_gain", Value::Null)), "db is required");
+    assert!(args_error(f.s.run("item.set_gain", json!({ "db": "loud" }))));
+    assert!(args_error(f.s.run("item.set_gain", json!({ "db": 1.0, "extra": 2 }))));
+    assert!(args_error(f.s.run("item.set_gain", json!([1.0]))));
+    assert_eq!(f.s.run("item.explode", Value::Null), Err(Error::UnknownAction("item.explode".into())));
+    // "tracks" defaults to 0.
+    f.s.run("item.move_by", json!({ "seconds": 2.0 })).unwrap();
+    assert_eq!(item(&f.s, f.item).start, 3.0);
+    assert_eq!(f.s.project().item(f.item).unwrap().track.id, f.first);
+}
+
+#[test]
+fn move_stops_at_zero_and_at_the_last_track() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.move_by", json!({ "seconds": -30.0, "tracks": 5 })).unwrap();
+    assert_eq!(item(&f.s, f.item).start, 0.0);
+    assert_eq!(f.s.project().item(f.item).unwrap().track.id, f.second);
+    f.s.run("edit.undo", Value::Null).unwrap();
+    assert_eq!(item(&f.s, f.item).start, 1.0);
+    assert_eq!(f.s.project().item(f.item).unwrap().track.id, f.first);
+}
+
+#[test]
+fn a_block_of_items_keeps_its_shape_when_it_hits_zero() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.duplicate", Value::Null).unwrap();
+    let copy = *f.s.view().selection.items.first().unwrap();
+    assert_ne!(copy, f.item);
+    assert_eq!(item(&f.s, copy).start, 5.0, "the copy starts where the original ends");
+    select(&mut f.s, &[f.item, copy]);
+    f.s.run("item.move_by", json!({ "seconds": -3.0 })).unwrap();
+    assert_eq!((item(&f.s, f.item).start, item(&f.s, copy).start), (0.0, 4.0));
+}
+
+#[test]
+fn trim_and_slip_stay_inside_the_source() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    // The source has 2 s before the item's start but the timeline only has 1 s.
+    f.s.run("item.trim_by", json!({ "start": -9.0, "end": 9.0 })).unwrap();
+    let wide = item(&f.s, f.item);
+    assert_eq!((wide.start, wide.offset, wide.end()), (0.0, 1.0, 9.0));
+
+    f.s.run("cursor.set", json!({ "seconds": 4.0 })).unwrap();
+    f.s.run("item.trim_end_to_cursor", Value::Null).unwrap();
+    f.s.run("cursor.set", json!({ "seconds": 3.0 })).unwrap();
+    f.s.run("item.trim_start_to_cursor", Value::Null).unwrap();
+    let narrow = item(&f.s, f.item);
+    assert_eq!((narrow.start, narrow.offset, narrow.len), (3.0, 4.0, 1.0));
+    assert!(narrow.fade_in.len + narrow.fade_out.len <= narrow.len, "fades were shortened to fit");
+
+    f.s.run("item.slip_by", json!({ "seconds": 1.5 })).unwrap();
+    assert_eq!(item(&f.s, f.item).offset, 2.5);
+    f.s.run("item.slip_by", json!({ "seconds": -100.0 })).unwrap();
+    assert_eq!(item(&f.s, f.item).offset, 9.0, "the last second of the source");
+    assert_eq!(item(&f.s, f.item).start, 3.0);
+}
+
+#[test]
+fn fades_cannot_overlap() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.set_fade_in", json!({ "seconds": 10.0 })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_in.len, 3.5);
+    f.s.run("item.set_fade_out", json!({ "seconds": 10.0 })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_out.len, 0.5);
+}
+
+#[test]
+fn a_failed_edit_rolls_back() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    let before = f.s.project().clone();
+    let (revision, id) = (f.s.revision(), f.item);
+    let result = f.s.edit("Half done", |t| {
+        t.view.cursor = 99.0;
+        t.view.selection.items.clear();
+        t.apply(Op::RemoveItem(id))?;
+        t.apply(Op::RemoveItem(id))
+    });
+    assert!(matches!(result, Err(Error::Model(_))));
+    assert_eq!(f.s.project(), &before);
+    assert_eq!(f.s.view().cursor, 0.0);
+    assert_eq!(f.s.view().selection.items, [f.item].into());
+    assert_eq!((f.s.revision(), f.s.undo_title()), (revision, Some("Set up")));
+}
+
+#[test]
+fn tracks_are_added_below_the_selection_and_deleted_with_their_items() {
+    let mut f = fixture();
+    let before = f.s.project().clone();
+    f.s.view_mut().selection.tracks = [f.first].into();
+    select(&mut f.s, &[f.item]);
+    f.s.run("track.add", Value::Null).unwrap();
+    let names: Vec<String> = f.s.project().all_tracks().iter().map(|t| t.props.name.clone()).collect();
+    assert_eq!(names, ["Guitar", "Track 3", "Bass"]);
+    let added = *f.s.view().selection.tracks.first().unwrap();
+    assert_eq!(f.s.view().selection.tracks.len(), 1);
+    f.s.run("track.rename", json!({ "name": " Vocals " })).unwrap();
+    assert_eq!(f.s.project().track(added).unwrap().props.name, "Vocals");
+    assert!(matches!(f.s.run("track.rename", json!({ "name": "  " })), Err(Error::Refused(_))));
+
+    f.s.view_mut().selection.tracks = [f.first, added].into();
+    f.s.run("track.delete", Value::Null).unwrap();
+    assert_eq!(f.s.project().all_tracks().len(), 1);
+    assert!(items(&f.s).is_empty());
+    assert!(f.s.view().selection.items.is_empty() && f.s.view().selection.tracks.is_empty(), "nothing dangling stays selected");
+
+    for _ in 0..3 {
+        f.s.run("edit.undo", Value::Null).unwrap();
+    }
+    assert_eq!(f.s.project(), &before);
+}
+
+#[test]
+fn track_switches_toggle_together() {
+    let mut f = fixture();
+    f.s.view_mut().selection.tracks = [f.first].into();
+    f.s.run("track.toggle_arm", Value::Null).unwrap();
+    f.s.view_mut().selection.tracks = [f.first, f.second].into();
+    f.s.run("track.toggle_arm", Value::Null).unwrap();
+    assert!(f.s.project().all_tracks().iter().all(|t| t.props.armed), "a mixed selection turns all on");
+    f.s.run("track.toggle_arm", Value::Null).unwrap();
+    assert!(f.s.project().all_tracks().iter().all(|t| !t.props.armed));
+    assert!(f.s.project().all_tracks().iter().all(|t| !t.props.mute && !t.props.solo));
+}
+
+#[test]
+fn a_long_session_undoes_back_to_the_start_and_redoes_to_the_end() {
+    let mut f = fixture();
+    let start = f.s.project().clone();
+    select(&mut f.s, &[f.item]);
+    let script: &[(&str, Value)] = &[
+        ("cursor.set", json!({ "seconds": 2.0 })),
+        ("item.split_at_cursor", Value::Null),
+        ("item.adjust_gain", json!({ "db": -3.0 })),
+        ("item.duplicate", Value::Null),
+        ("item.move_by", json!({ "seconds": 0.25, "tracks": 1 })),
+        ("item.rename", json!({ "name": "Verse" })),
+        ("track.add", json!({ "name": "Keys" })),
+        ("track.toggle_solo", Value::Null),
+        ("select.all_items", Value::Null),
+        ("item.set_fade_in", json!({ "seconds": 0.1 })),
+        ("cursor.move_by", json!({ "seconds": 1.0 })),
+        ("item.trim_end_to_cursor", Value::Null),
+        ("item.toggle_mute", Value::Null),
+        ("track.delete", Value::Null),
+        ("item.delete", Value::Null),
+    ];
+    let mut states = vec![start.clone()];
+    for (id, args) in script {
+        f.s.run(id, args.clone()).unwrap_or_else(|e| panic!("{id}: {e}"));
+        if f.s.project() != states.last().unwrap() {
+            states.push(f.s.project().clone());
+        }
+    }
+    assert!(states.len() > 10, "most of the script changed the document");
+    assert!(items(&f.s).is_empty());
+    for state in states.iter().rev().skip(1) {
+        f.s.run("edit.undo", Value::Null).unwrap();
+        assert_eq!(f.s.project(), state);
+    }
+    assert_eq!(f.s.project(), &start);
+    for state in states.iter().skip(1) {
+        f.s.run("edit.redo", Value::Null).unwrap();
+        assert_eq!(f.s.project(), state);
+    }
+    // The document survives the file format at every point of its history.
+    for state in &states {
+        assert_eq!(&Project::from_json(&state.to_json()).unwrap(), state);
+    }
+}

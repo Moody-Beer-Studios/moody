@@ -1,0 +1,322 @@
+//! The action registry (A-1): every operation a user can perform, with an id, a title,
+//! the contexts it applies in and typed arguments. Key bindings, the palette, macros and
+//! scripts all go through these.
+
+use crate::Error;
+use crate::args::{Args, Param};
+use crate::session::{Session, Txn};
+use moody_model::{Item, ItemId, Op, Parent, Track, TrackId, TrackProps, TrackSlot};
+
+/// Where an action makes sense. Key bindings are resolved per context.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Context {
+    Global,
+    Timeline,
+}
+
+#[derive(Clone, Copy)]
+pub enum Run {
+    /// Changes the document or the view inside a transaction: one undo step.
+    Edit(fn(&mut Txn, &Args) -> Result<(), Error>),
+    /// Works on the session itself (undo, redo) and makes no undo step of its own.
+    Direct(fn(&mut Session, &Args) -> Result<(), Error>),
+}
+
+#[derive(Clone, Copy)]
+pub struct ActionDef {
+    /// Stable, used in key maps and scripts: `"item.split_at_cursor"`.
+    pub id: &'static str,
+    /// Shown in the palette and as the undo step's name.
+    pub title: &'static str,
+    pub contexts: &'static [Context],
+    pub params: &'static [Param],
+    pub enabled: fn(&Session) -> bool,
+    pub run: Run,
+}
+
+const GLOBAL: &[Context] = &[Context::Global];
+const TIMELINE: &[Context] = &[Context::Timeline];
+
+const fn edit(
+    id: &'static str,
+    title: &'static str,
+    contexts: &'static [Context],
+    params: &'static [Param],
+    enabled: fn(&Session) -> bool,
+    run: fn(&mut Txn, &Args) -> Result<(), Error>,
+) -> ActionDef {
+    ActionDef { id, title, contexts, params, enabled, run: Run::Edit(run) }
+}
+
+pub fn standard() -> Vec<ActionDef> {
+    const SECONDS: &[Param] = &[Param::num("seconds", "Distance in seconds; negative is earlier", None)];
+    const DB: &[Param] = &[Param::num("db", "Level in decibels", None)];
+    const NAME: &[Param] = &[Param::text("name", "The new name", None)];
+    const AT: &[Param] = &[Param::num("seconds", "Position on the timeline", None)];
+    const FADE: &[Param] = &[Param::num("seconds", "Fade length", None)];
+    const TRACK_NAME: &[Param] = &[Param::text("name", "Name; empty numbers the track", Some(""))];
+    const MOVE: &[Param] = &[
+        Param::num("seconds", "Distance in seconds; negative is earlier", Some(0.0)),
+        Param::num("tracks", "Tracks down; negative is up", Some(0.0)),
+    ];
+    const TRIM: &[Param] = &[
+        Param::num("start", "Seconds to move the start; negative extends", Some(0.0)),
+        Param::num("end", "Seconds to move the end; positive extends", Some(0.0)),
+    ];
+    vec![
+        ActionDef {
+            id: "edit.undo",
+            title: "Undo",
+            contexts: GLOBAL,
+            params: &[],
+            enabled: |s| s.undo_title().is_some(),
+            run: Run::Direct(|s, _| s.undo().then_some(()).ok_or(Error::Disabled("edit.undo"))),
+        },
+        ActionDef {
+            id: "edit.redo",
+            title: "Redo",
+            contexts: GLOBAL,
+            params: &[],
+            enabled: |s| s.redo_title().is_some(),
+            run: Run::Direct(|s, _| s.redo().then_some(()).ok_or(Error::Disabled("edit.redo"))),
+        },
+        edit("cursor.set", "Move cursor to time", TIMELINE, AT, always, |t, a| {
+            t.view.cursor = a.num("seconds").max(0.0);
+            Ok(())
+        }),
+        edit("cursor.move_by", "Move cursor by time", TIMELINE, SECONDS, always, |t, a| {
+            t.view.cursor = (t.view.cursor + a.num("seconds")).max(0.0);
+            Ok(())
+        }),
+        edit("select.all_items", "Select all items", TIMELINE, &[], always, |t, _| {
+            t.view.selection.items = t.items().into_iter().map(|p| p.item.id).collect();
+            Ok(())
+        }),
+        edit("select.none", "Select nothing", TIMELINE, &[], always, |t, _| {
+            t.view.selection.items.clear();
+            t.view.selection.tracks.clear();
+            Ok(())
+        }),
+        edit("item.split_at_cursor", "Split items at cursor", TIMELINE, &[], can_split, split),
+        edit("item.delete", "Delete items", TIMELINE, &[], has_items, |t, _| {
+            for p in t.selected_items() {
+                t.apply(Op::RemoveItem(p.item.id))?;
+            }
+            Ok(())
+        }),
+        edit("item.move_by", "Move items", TIMELINE, MOVE, has_items, move_by),
+        edit("item.duplicate", "Duplicate items", TIMELINE, &[], has_items, duplicate),
+        edit("item.trim_start_to_cursor", "Trim item start to cursor", TIMELINE, &[], has_items, |t, _| {
+            let at = t.view.cursor;
+            trim(t, |item| (at, item.end()))
+        }),
+        edit("item.trim_end_to_cursor", "Trim item end to cursor", TIMELINE, &[], has_items, |t, _| {
+            let at = t.view.cursor;
+            trim(t, |item| (item.start, at))
+        }),
+        edit("item.trim_by", "Trim items", TIMELINE, TRIM, has_items, |t, a| {
+            let (ds, de) = (a.num("start"), a.num("end"));
+            trim(t, |item| (item.start + ds, item.end() + de))
+        }),
+        edit("item.slip_by", "Slip item contents", TIMELINE, SECONDS, has_items, |t, a| {
+            let by = a.num("seconds");
+            each_item(t, |item, source_secs| {
+                // Positive moves the audio later, so the item shows earlier source material.
+                item.offset = (item.offset - by).min(source_secs - item.len).max(0.0);
+            })
+        }),
+        edit("item.set_gain", "Set item gain", TIMELINE, DB, has_items, |t, a| {
+            let db = a.num("db");
+            each_item(t, |item, _| item.gain_db = db)
+        }),
+        edit("item.adjust_gain", "Adjust item gain", TIMELINE, DB, has_items, |t, a| {
+            let db = a.num("db");
+            each_item(t, |item, _| item.gain_db += db)
+        }),
+        edit("item.set_fade_in", "Set fade in", TIMELINE, FADE, has_items, |t, a| {
+            let len = a.num("seconds");
+            each_item(t, |item, _| item.fade_in.len = len.clamp(0.0, item.len - item.fade_out.len))
+        }),
+        edit("item.set_fade_out", "Set fade out", TIMELINE, FADE, has_items, |t, a| {
+            let len = a.num("seconds");
+            each_item(t, |item, _| item.fade_out.len = len.clamp(0.0, item.len - item.fade_in.len))
+        }),
+        edit("item.toggle_mute", "Mute or unmute items", TIMELINE, &[], has_items, |t, _| {
+            let on = !t.selected_items().iter().all(|p| p.item.mute);
+            each_item(t, |item, _| item.mute = on)
+        }),
+        edit("item.rename", "Rename items", TIMELINE, NAME, has_items, |t, a| {
+            let name = Some(a.text("name").trim()).filter(|n| !n.is_empty()).map(String::from);
+            each_item(t, |item, _| item.name = name.clone())
+        }),
+        edit("track.add", "Add track", GLOBAL, TRACK_NAME, always, add_track),
+        edit("track.delete", "Delete tracks", GLOBAL, &[], has_tracks, |t, _| {
+            for id in t.view.selection.tracks.clone() {
+                // A selected child goes with its selected parent.
+                if t.project().track(id).is_some() {
+                    t.apply(Op::RemoveTrack(id))?;
+                }
+            }
+            Ok(())
+        }),
+        edit("track.rename", "Rename tracks", GLOBAL, NAME, has_tracks, |t, a| {
+            let name = a.text("name").trim().to_string();
+            if name.is_empty() {
+                return Err(Error::Refused("a track needs a name".into()));
+            }
+            each_track(t, |props| props.name = name.clone())
+        }),
+        edit("track.set_gain", "Set track gain", GLOBAL, DB, has_tracks, |t, a| {
+            let db = a.num("db");
+            each_track(t, |props| props.gain_db = db)
+        }),
+        edit("track.toggle_mute", "Mute or unmute tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.mute)),
+        edit("track.toggle_solo", "Solo or unsolo tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.solo)),
+        edit("track.toggle_arm", "Arm or disarm tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.armed)),
+    ]
+}
+
+fn always(_: &Session) -> bool {
+    true
+}
+
+fn has_items(s: &Session) -> bool {
+    !s.view().selection.items.is_empty()
+}
+
+fn has_tracks(s: &Session) -> bool {
+    !s.view().selection.tracks.is_empty()
+}
+
+/// Split works on the selected items, or on everything under the cursor when no item is
+/// selected.
+fn can_split(s: &Session) -> bool {
+    let (view, at) = (s.view(), s.view().cursor);
+    let Some(composition) = s.project().composition(view.composition) else { return false };
+    let any_selected = !view.selection.items.is_empty();
+    let tracks = composition.tracks_flat();
+    let mut items = tracks.iter().flat_map(|(t, _)| t.items());
+    items.any(|i| i.can_split_at(at) && (!any_selected || view.selection.items.contains(&i.id)))
+}
+
+fn split(t: &mut Txn, _: &Args) -> Result<(), Error> {
+    let at = t.view.cursor;
+    let selected = t.selected_items();
+    let from_selection = !selected.is_empty();
+    let targets = if from_selection { selected } else { t.items() };
+    for p in targets.into_iter().filter(|p| p.item.can_split_at(at)) {
+        let (left, right) = p.item.split_at(at);
+        if from_selection {
+            t.view.selection.items.insert(right.id);
+        }
+        t.apply(Op::SetItem(left))?;
+        t.apply(Op::InsertItem { lane: p.lane, item: right })?;
+    }
+    Ok(())
+}
+
+/// Moves the selection as one block: it stops when the first item reaches time zero or
+/// the outermost item reaches the first or last track.
+fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let items = t.selected_items();
+    let order: Vec<TrackId> = t.composition().tracks_flat().iter().map(|(track, _)| track.id).collect();
+    let row = |id: TrackId| order.iter().position(|o| *o == id).expect("a placed item is on a track of this composition") as i64;
+    let earliest = items.iter().map(|p| p.item.start).fold(f64::INFINITY, f64::min);
+    let (top, bottom) = items.iter().fold((i64::MAX, i64::MIN), |(a, b), p| (a.min(row(p.track)), b.max(row(p.track))));
+    let seconds = args.num("seconds").max(-earliest);
+    let rows = (args.num("tracks").round() as i64).clamp(-top, order.len() as i64 - 1 - bottom);
+    if seconds == 0.0 && rows == 0 {
+        return Ok(());
+    }
+    for p in items {
+        let mut item = p.item;
+        item.start += seconds;
+        if rows == 0 {
+            t.apply(Op::SetItem(item))?;
+        } else {
+            let target = order[(row(p.track) + rows) as usize];
+            let lane = t.project().track(target).expect("the track is in the composition").lanes[0].id;
+            t.apply(Op::RemoveItem(item.id))?;
+            t.apply(Op::InsertItem { lane, item })?;
+        }
+    }
+    Ok(())
+}
+
+/// Copies the selection to directly after itself and selects the copies.
+fn duplicate(t: &mut Txn, _: &Args) -> Result<(), Error> {
+    let items = t.selected_items();
+    let start = items.iter().map(|p| p.item.start).fold(f64::INFINITY, f64::min);
+    let end = items.iter().map(|p| p.item.end()).fold(0.0, f64::max);
+    t.view.selection.items.clear();
+    for p in items {
+        let mut copy = p.item;
+        copy.id = ItemId::new();
+        copy.start += end - start;
+        t.view.selection.items.insert(copy.id);
+        t.apply(Op::InsertItem { lane: p.lane, item: copy })?;
+    }
+    Ok(())
+}
+
+/// Moves the edges of each selected item to where `edges` says, within its source.
+fn trim(t: &mut Txn, edges: impl Fn(&Item) -> (f64, f64)) -> Result<(), Error> {
+    for p in t.selected_items() {
+        let source_secs = t.project().source(p.item.source).map_or(0.0, |s| s.secs());
+        let (start, end) = edges(&p.item);
+        let trimmed = p.item.trimmed(source_secs, start, end);
+        if trimmed != p.item {
+            t.apply(Op::SetItem(trimmed))?;
+        }
+    }
+    Ok(())
+}
+
+/// Changes each selected item; `change` also gets the length of the item's source.
+fn each_item(t: &mut Txn, change: impl Fn(&mut Item, f64)) -> Result<(), Error> {
+    for p in t.selected_items() {
+        let source_secs = t.project().source(p.item.source).map_or(0.0, |s| s.secs());
+        let mut item = p.item.clone();
+        change(&mut item, source_secs);
+        if item != p.item {
+            t.apply(Op::SetItem(item))?;
+        }
+    }
+    Ok(())
+}
+
+fn each_track(t: &mut Txn, change: impl Fn(&mut TrackProps)) -> Result<(), Error> {
+    for id in t.view.selection.tracks.clone() {
+        let Some(track) = t.project().track(id) else { continue };
+        let mut props = track.props.clone();
+        change(&mut props);
+        if props != track.props {
+            t.apply(Op::SetTrack { id, props })?;
+        }
+    }
+    Ok(())
+}
+
+/// Turns a switch on for all selected tracks, or off when it is already on for all.
+fn toggle_tracks(t: &mut Txn, field: fn(&mut TrackProps) -> &mut bool) -> Result<(), Error> {
+    let selected = t.view.selection.tracks.clone();
+    let all_on = selected.iter().filter_map(|id| t.project().track(*id)).all(|track| *field(&mut track.props.clone()));
+    each_track(t, |props| *field(props) = !all_on)
+}
+
+/// Adds a track below the last selected one, or at the bottom, and selects it.
+fn add_track(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let flat = t.composition().tracks_flat();
+    let name = match args.text("name").trim() {
+        "" => format!("Track {}", flat.len() + 1),
+        name => name.to_string(),
+    };
+    let below = flat.iter().rev().map(|(track, _)| track.id).find(|id| t.view.selection.tracks.contains(id));
+    let slot = match below.and_then(|id| t.project().slot_of(id)) {
+        Some(slot) => TrackSlot { index: slot.index + 1, ..slot },
+        None => TrackSlot { parent: Parent::Composition(t.view.composition), index: t.composition().tracks.len() },
+    };
+    let track = Track::new(name);
+    t.view.selection.tracks = [track.id].into();
+    t.apply(Op::InsertTrack { slot, track })
+}
