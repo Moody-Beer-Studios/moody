@@ -35,9 +35,9 @@ still to be confirmed by the M0 spikes.
 |---|---|---|
 | Language | Rust | Real-time safety without a GC, one binary, fast start, good cross-platform story |
 | Audio / MIDI I/O | `cpal`, `midir` | CoreAudio, WASAPI/ASIO, ALSA/JACK/PipeWire behind one API |
-| Plugin hosting | CLAP first, then VST3, then AU | CLAP is the simplest to host well; VST3 is required; AU for Mac-only plugins |
+| Plugin hosting | CLAP first (directly on `clap-sys`), then VST3, then AU | CLAP is the simplest to host well; VST3 is required; AU for Mac-only plugins |
 | File decode / encode | `symphonia`, `hound`, FLAC/MP3/Opus encoders | Pure Rust where possible |
-| Resampling | windowed-sinc (`rubato` or own) | Per-source, real-time and offline qualities |
+| Resampling | own windowed-sinc, read by position | Per-source, real-time and offline qualities; no state, so seeks and rate changes cannot drift (sound spike) |
 | Time-stretch | Signalsmith Stretch (MIT) | Good quality, permissive licence |
 | UI | `wgpu` + immediate-mode toolkit (`egui`) with custom-painted timeline, mixer and editors | Fastest path to a custom canvas with pinch / smooth scroll; the UI is replaceable because it only speaks actions |
 | Scripting | Lua (`mlua`) in-process; JSON-RPC for everything else | Tiny, instant start; external tools use any language |
@@ -212,5 +212,6 @@ live.
 | Plugin editor windows inside a GPU-drawn UI | Plugin editors open as their own native windows from the start |
 | Time-stretch and pitch quality | Stretch library is swappable; pitch editing is deliberately late |
 | Held-key shortcuts get stuck when a modifier changes what a key types (found in the feel spike: `[` vs `{`) | Keymap matches physical keys; held state is tracked per physical key and cleared when its modifier is released or focus is lost |
+| First audio callbacks after a stream starts are slow (cold memory; found in the sound spike) | Process one block before starting the stream; join the OS audio workgroup |
 | Scope | The roadmap's first usable release is "record and comp a song", nothing more |
 | Solo maintainer | Headless core with tests; text formats; no feature without an action |

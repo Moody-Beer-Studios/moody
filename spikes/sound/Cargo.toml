@@ -1,0 +1,20 @@
+[package]
+name = "moody-sound-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+# The cdylib is the built-in CLAP test plugin (src/testplug.rs); the rlib is the engine.
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+cpal = "0.18.2"
+hound = "3.5.1"
+rtrb = "0.4.1"
+clap-sys = "0.5"
+libloading = "0.8"
+assert_no_alloc = "1.1.2"
+
+[profile.release]
+debug = 1

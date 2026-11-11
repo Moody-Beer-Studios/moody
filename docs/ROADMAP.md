@@ -16,6 +16,10 @@ Two throwaway spikes, about a week each.
 
 Exit: both feel right, or the stack choice in ARCHITECTURE §2 is revisited.
 
+Status: the feel spike is in `spikes/feel` and has been tuned by hand. The sound spike is
+in `spikes/sound`; its headless checks pass, and its README lists what still has to be
+judged by ear and measured on real hardware (rate changes, recording, loopback latency).
+
 ## M1 — Sketchpad
 
 *Launch, hit R, capture an idea, edit it a little.*
