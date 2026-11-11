@@ -278,6 +278,11 @@ impl App {
                 i.pointer.primary_released(),
             )
         });
+        // The palette lies over the timeline and takes the pointer while it is open.
+        let (hover, pressed, released) = match self.palette {
+            Some(_) => (None, false, false),
+            None => (hover, pressed, released),
+        };
         let over = hover.filter(|p| rect.contains(*p));
         self.window = rect;
         // A press with the input menu open belongs to the menu, wherever it lands.

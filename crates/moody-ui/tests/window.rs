@@ -45,7 +45,17 @@ impl Rig {
     /// A window started with `paths`, as from the command line, once all audio has loaded.
     /// Ideas and the peaks cache go to folders of this test.
     fn open(test: &str, paths: Vec<PathBuf>) -> Self {
+        Self::open_with_keymap(test, paths, None)
+    }
+
+    /// As `open`, with `keymap` as the keymap file.
+    fn open_with_keymap(test: &str, paths: Vec<PathBuf>, keymap: Option<&str>) -> Self {
         let dirs = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-home"));
+        std::fs::create_dir_all(&dirs).unwrap();
+        let _ = std::fs::remove_file(dirs.join("keymap.toml"));
+        if let Some(keymap) = keymap {
+            std::fs::write(dirs.join("keymap.toml"), keymap).unwrap();
+        }
         let options = Options {
             paths,
             started: Instant::now(),
@@ -53,6 +63,7 @@ impl Rig {
             ideas_dir: dirs.join("Ideas"),
             cache_dir: dirs.join("Cache"),
             settings_path: dirs.join("settings.json"),
+            keymap_path: dirs.join("keymap.toml"),
         };
         let mut rig = Self { ctx: egui::Context::default(), app: App::new(options), time: 0.0, vertices: 0 };
         for _ in 0..3 {
@@ -139,6 +150,25 @@ impl Rig {
         for pressed in [true, false] {
             self.frame(vec![Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers }], modifiers);
         }
+    }
+
+    /// Puts the playhead at `secs` and selects the item of the first track.
+    fn stand_at(&mut self, secs: f64) {
+        let ruler = pos2(self.at(secs, 0, 0.0).x, self.app.layout().lanes.top() - 10.0);
+        self.click(ruler, CMD);
+        self.click(self.at(secs, 0, 0.6), NONE);
+        assert!((self.app.session().view().cursor - secs).abs() < 1e-3);
+    }
+
+    /// Types `text`, a frame per letter.
+    fn text(&mut self, text: &str) {
+        for letter in text.chars() {
+            self.frame(vec![Event::Text(letter.to_string())], NONE);
+        }
+    }
+
+    fn keymap_path(test: &str) -> PathBuf {
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-home")).join("keymap.toml")
     }
 
     fn tracks(&self) -> Vec<&Track> {
@@ -388,6 +418,7 @@ fn a_missing_file_is_reported_and_the_rest_still_opens() {
         ideas_dir: scratch("missing-ideas"),
         cache_dir: scratch("missing-cache"),
         settings_path: scratch("missing-cache").join("settings.json"),
+        keymap_path: scratch("missing-cache").join("keymap.toml"),
     };
     let mut reopened = Rig { ctx: egui::Context::default(), app: App::new(options), time: 0.0, vertices: 0 };
     for _ in 0..500 {
@@ -535,4 +566,179 @@ fn g_and_the_glue_tool_undo_a_split() {
     assert_eq!(rig.items(0).len(), 1);
     rig.key(Key::G, NONE);
     assert!(rig.app.message().contains("can be glued"), "{}", rig.app.message());
+}
+
+#[test]
+fn the_keymap_file_rebinds_keys_and_is_read_again_when_it_changes() {
+    let keymap = "[[bind]]\nkey = \"x\"\naction = \"item.split_at_cursor\"\n\n[[bind]]\nkey = \"s\"\naction = \"none\"\n\n\
+                  [[bind]]\nkey = \"q\"\naction = \"item.explode\"\n";
+    let test = "keymap";
+    let mut rig = Rig::open_with_keymap(test, vec![wav("keymap-one.wav"), wav("keymap-two.wav")], Some(keymap));
+    assert_eq!(rig.app.keymap_problems(), ["bind 3 (q): there is no action \"item.explode\""]);
+    assert_eq!(rig.app.shortcut("item.split_at_cursor").as_deref(), Some("X"));
+    rig.stand_at(2.0);
+    rig.key(Key::S, NONE);
+    assert_eq!(rig.items(0).len(), 1, "S was turned off");
+    rig.key(Key::X, NONE);
+    assert_eq!(rig.items(0).len(), 2);
+    // The built-in keys that the file does not mention still work.
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.items(0).len(), 1);
+
+    std::fs::write(Rig::keymap_path(test), "[[bind]]\nkey = \"shift+k\"\naction = \"track.add\"\nargs = { name = \"Keys\" }\n")
+        .unwrap();
+    rig.wait(1.0);
+    assert_eq!(rig.app.keymap_problems(), [""; 0]);
+    rig.key(Key::S, NONE);
+    assert_eq!(rig.items(0).len(), 2, "S is back");
+    rig.key(Key::K, SHIFT);
+    assert_eq!(rig.tracks().last().unwrap().props.name, "Keys");
+}
+
+#[test]
+fn tools_and_bars_keep_their_keys() {
+    let mut rig = Rig::new("builtin-keys");
+    rig.key(Key::Num3, NONE);
+    assert_eq!(rig.app.tool(), 2);
+    rig.key(Key::Num1, NONE);
+    assert_eq!(rig.app.tool(), 0);
+    rig.key(Key::CloseBracket, NONE);
+    assert_eq!(rig.app.session().view().cursor, 2.0);
+    // With ⇧ the key types a brace; it is still the bracket key.
+    rig.frame(
+        vec![Event::Key { key: Key::CloseCurlyBracket, physical_key: None, pressed: true, repeat: false, modifiers: SHIFT }],
+        SHIFT,
+    );
+    assert_eq!(rig.app.session().view().cursor, 10.0);
+    rig.key(Key::OpenBracket, NONE);
+    assert_eq!(rig.app.session().view().cursor, 8.0);
+    // ⌘] glides for as long as it is held, and stops when ⌘ is let go.
+    rig.frame(
+        vec![Event::Key {
+            key: Key::CloseBracket,
+            physical_key: Some(Key::CloseBracket),
+            pressed: true,
+            repeat: false,
+            modifiers: CMD,
+        }],
+        CMD,
+    );
+    rig.frame(vec![], CMD);
+    let glided = rig.app.session().view().cursor;
+    assert!(glided > 8.0);
+    rig.frame(vec![], NONE);
+    rig.frame(vec![], NONE);
+    let stopped = rig.app.session().view().cursor;
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.session().view().cursor, stopped);
+}
+
+#[test]
+fn the_palette_finds_and_runs_actions_and_keeps_typing_to_itself() {
+    let mut rig = Rig::new("palette");
+    rig.stand_at(2.0);
+    assert_eq!(rig.selected(), 1);
+    rig.key(Key::K, CMD);
+    let listed = rig.app.palette().expect("the palette is open");
+    assert!(listed.contains(&"item.glue") && listed.contains(&"transport.toggle_play") && !listed.contains(&"cursor.glide"));
+    // What is typed is searched for, not run: `s` does not split and `m` does not mute.
+    rig.text("split ms");
+    assert_eq!(rig.items(0).len(), 1);
+    assert!(!rig.items(0)[0].mute);
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"item.split_at_cursor"));
+    // Nor does a click reach the timeline under the palette: it only closes it.
+    rig.click(pos2(1300.0, 600.0), NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert!(rig.app.session().view().cursor < 2.1);
+    assert_eq!(rig.selected(), 1);
+
+    rig.key(Key::K, CMD);
+    // "split" alone finds the Split tool first; a word more tells them apart.
+    rig.text("split it");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert_eq!(rig.items(0).len(), 2);
+    rig.key(Key::K, CMD);
+    // What has nothing to work on comes after what has: with no track selected, muting
+    // tracks ranks below muting the selected item.
+    rig.text("mute");
+    let listed = rig.app.palette().unwrap();
+    let place = |id: &str| listed.iter().position(|listed| *listed == id).unwrap();
+    assert!(place("item.toggle_mute") < place("track.toggle_mute"));
+    // A click on a line runs it.
+    let row = rig.app.palette_rows()[place("item.toggle_mute")];
+    rig.click(row.center(), NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert!(rig.items(0).iter().any(|item| item.mute));
+    // What was run last leads the list the next time. Escape closes the palette and
+    // nothing else: the selection stays.
+    rig.key(Key::K, CMD);
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"item.toggle_mute"));
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert_eq!(rig.selected(), 2);
+}
+
+#[test]
+fn the_palette_asks_for_arguments() {
+    let mut rig = Rig::new("palette-options");
+    rig.key(Key::K, CMD);
+    rig.text("add track");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"track.add"));
+    rig.key(Key::Tab, NONE);
+    rig.text("Bass");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.tracks().last().unwrap().props.name, "Bass");
+    assert_eq!(rig.app.session().undo_title(), Some("Add track"));
+
+    // An action that cannot do without an argument asks for it on Enter, and says what
+    // is wrong with what was typed.
+    rig.key(Key::K, CMD);
+    rig.text("set track gain");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"track.set_gain"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette_rows().len(), 1);
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette_note(), "argument \"db\" is required");
+    rig.text("loud");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette_note(), "db must be a number");
+    for _ in 0..4 {
+        rig.key(Key::Backspace, NONE);
+    }
+    rig.text("-6");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert_eq!(rig.tracks().last().unwrap().props.gain_db, -6.0);
+}
+
+#[test]
+fn the_palette_binds_a_key_and_asks_before_taking_one() {
+    let test = "palette-bind";
+    let mut rig = Rig::new(test);
+    rig.key(Key::K, CMD);
+    rig.text("glue tool");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"tool.glue"));
+    rig.key(Key::B, CMD);
+    // J is free: it is bound at once, and written to the file.
+    rig.key(Key::J, NONE);
+    assert_eq!(rig.app.palette_note(), "J is now Glue tool");
+    let file = std::fs::read_to_string(Rig::keymap_path(test)).unwrap();
+    assert!(file.ends_with("[[bind]]\nkey = \"j\"\naction = \"tool.glue\"\n"), "{file}");
+    // S splits: it is only taken when it is pressed a second time.
+    rig.key(Key::B, CMD);
+    rig.key(Key::S, NONE);
+    assert_eq!(rig.app.shortcut("item.split_at_cursor").as_deref(), Some("S"));
+    rig.key(Key::S, NONE);
+    assert_eq!(rig.app.palette_note(), "S is now Glue tool");
+    assert_eq!(rig.app.shortcut("item.split_at_cursor"), None);
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.keymap_problems(), [""; 0]);
+
+    rig.stand_at(2.0);
+    rig.key(Key::S, NONE);
+    assert_eq!((rig.app.tool(), rig.items(0).len()), (3, 1));
+    rig.key(Key::Num1, NONE);
+    rig.key(Key::J, NONE);
+    assert_eq!(rig.app.tool(), 3);
 }

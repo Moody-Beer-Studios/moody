@@ -12,6 +12,7 @@ moody-dsp.workspace = true
 moody-engine = { path = "../moody-engine" }
 moody-model.workspace = true
 serde_json.workspace = true
+toml_edit = "0.25"
 eframe = "0.37.0"
 
 [dev-dependencies]

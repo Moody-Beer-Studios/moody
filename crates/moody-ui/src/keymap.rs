@@ -1,0 +1,446 @@
+//! Key bindings (A-3). The built-in bindings can be added to and replaced from a text
+//! file, `keymap.toml`:
+//!
+//! ```toml
+//! [[bind]]
+//! key = "cmd+shift+d"
+//! action = "item.duplicate"
+//! ```
+//!
+//! Keys are matched by where they are on the keyboard, named as on a US layout, so that
+//! a modifier never changes which binding a key belongs to (`[` stays `[` with ⇧ held).
+//! Anything in the file that cannot be used is reported, never passed over.
+
+use eframe::egui::{Key, Modifiers};
+use moody_core::Context;
+use serde_json::{Value, json};
+use std::fmt;
+use std::path::Path;
+use toml_edit::{DocumentMut, Item, Table};
+
+/// What a new keymap file starts with.
+pub(crate) const HEADER: &str = "\
+# Moody key bindings. These are added to the built-in ones. A key bound here replaces
+# its built-in binding, and action = \"none\" turns a key off. The file is read again
+# whenever it changes.
+#
+# [[bind]]
+# key = \"cmd+shift+d\"         # cmd, ctrl, alt, shift + a key, named as on a US keyboard
+# action = \"item.duplicate\"   # the palette (cmd+K) shows every action's id
+# args = { }                  # optional
+# when = \"timeline\"           # optional
+";
+
+/// A key with the modifiers held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Chord {
+    /// ⌘ on a Mac, Ctrl elsewhere.
+    pub cmd: bool,
+    /// The Control key of a Mac. Elsewhere Ctrl is `cmd`.
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub key: Key,
+}
+
+/// The key a binding is looked up under. Events carry the physical key; where one does
+/// not, what ⇧ made of the key is undone.
+pub(crate) fn base(key: Key) -> Key {
+    match key {
+        Key::OpenCurlyBracket => Key::OpenBracket,
+        Key::CloseCurlyBracket => Key::CloseBracket,
+        Key::Plus => Key::Equals,
+        Key::Colon => Key::Semicolon,
+        Key::Pipe => Key::Backslash,
+        Key::Questionmark => Key::Slash,
+        Key::Exclamationmark => Key::Num1,
+        key => key,
+    }
+}
+
+/// Shift, Control and the like, which arrive as keys of their own.
+pub(crate) fn is_modifier(key: Key) -> bool {
+    ["Shift", "Control", "Alt", "Super"].iter().any(|m| key.name().starts_with(m))
+}
+
+impl Chord {
+    pub fn of(modifiers: Modifiers, key: Key) -> Self {
+        Self {
+            cmd: modifiers.command,
+            // Where Ctrl is the command key, it is not a second modifier.
+            ctrl: modifiers.ctrl && modifiers.mac_cmd == modifiers.command,
+            alt: modifiers.alt,
+            shift: modifiers.shift,
+            key: base(key),
+        }
+    }
+
+    /// Reads `"cmd+shift+l"`.
+    pub fn parse(spec: &str) -> Result<Self, String> {
+        let mut chord = Self { cmd: false, ctrl: false, alt: false, shift: false, key: Key::Space };
+        let mut parts: Vec<&str> = spec.split('+').map(str::trim).collect();
+        let name = parts.pop().filter(|name| !name.is_empty()).ok_or("no key is named (write = for the + key)")?;
+        for part in parts {
+            match part.to_lowercase().as_str() {
+                "cmd" | "command" => chord.cmd = true,
+                "ctrl" | "control" if cfg!(target_os = "macos") => chord.ctrl = true,
+                "ctrl" | "control" => chord.cmd = true,
+                "alt" | "option" | "opt" => chord.alt = true,
+                "shift" => chord.shift = true,
+                other => return Err(format!("\"{other}\" is not a modifier (cmd, ctrl, alt, shift)")),
+            }
+        }
+        let named = |key: &&Key| key.name().eq_ignore_ascii_case(name) || key.symbol_or_name().eq_ignore_ascii_case(name);
+        let key = Key::from_name(name).or_else(|| Key::ALL.iter().find(named).copied());
+        chord.key = base(key.ok_or_else(|| format!("there is no key \"{name}\""))?);
+        if chord.key == Key::Escape {
+            return Err("Escape always cancels and cannot be bound".into());
+        }
+        if is_modifier(chord.key) {
+            return Err(format!("\"{name}\" is a modifier, not a key"));
+        }
+        Ok(chord)
+    }
+
+    /// As written in the keymap file.
+    pub fn spec(&self) -> String {
+        let symbol = self.key.symbol_or_name();
+        let key = if symbol.is_ascii() { symbol } else { self.key.name() }.to_lowercase();
+        let held = [(self.cmd, "cmd+"), (self.ctrl, "ctrl+"), (self.alt, "alt+"), (self.shift, "shift+")];
+        held.iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect::<String>() + &key
+    }
+}
+
+/// As shown to the user: `⇧⌘L` on a Mac, `Ctrl+Shift+L` elsewhere.
+impl fmt::Display for Chord {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let held = if cfg!(target_os = "macos") {
+            [(self.ctrl, "⌃"), (self.alt, "⌥"), (self.shift, "⇧"), (self.cmd, "⌘")]
+        } else {
+            [(self.cmd, "Ctrl+"), (self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+")]
+        };
+        for (_, name) in held.iter().filter(|(on, _)| *on) {
+            f.write_str(name)?;
+        }
+        f.write_str(self.key.symbol_or_name())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Bind {
+    pub chord: Chord,
+    /// The context the binding is limited to; None is everywhere.
+    pub when: Option<Context>,
+    pub action: String,
+    pub args: Value,
+}
+
+pub(crate) struct Keymap {
+    /// From the file. These are looked at before the built-in ones.
+    user: Vec<Bind>,
+    builtin: Vec<Bind>,
+    /// What in the file could not be used, and why.
+    pub problems: Vec<String>,
+}
+
+/// Turns a key off in the file.
+const NONE: &str = "none";
+
+fn builtin() -> Vec<Bind> {
+    let tools = ["select", "range", "split", "glue", "erase", "mute", "draw", "stretch", "listen"];
+    let mut binds: Vec<(String, String, Value)> =
+        tools.iter().enumerate().map(|(n, tool)| ((n + 1).to_string(), format!("tool.{tool}"), Value::Null)).collect();
+    let fixed = [
+        ("space", "transport.toggle_play", Value::Null),
+        ("r", "transport.toggle_record", Value::Null),
+        ("cmd+s", "project.save", Value::Null),
+        ("cmd+k", "palette.open", Value::Null),
+        ("cmd+shift+l", "audio.measure_latency", Value::Null),
+        ("cmd+z", "edit.undo", Value::Null),
+        ("cmd+shift+z", "edit.redo", Value::Null),
+        ("cmd+d", "item.duplicate", Value::Null),
+        ("cmd+a", "select.all_items", Value::Null),
+        ("cmd+t", "track.add", Value::Null),
+        ("s", "item.split_at_cursor", Value::Null),
+        ("g", "item.glue", Value::Null),
+        ("m", "item.toggle_mute", Value::Null),
+        ("backspace", "item.delete", Value::Null),
+        ("delete", "item.delete", Value::Null),
+        ("[", "cursor.move_by_bars", json!({ "bars": -1 })),
+        ("]", "cursor.move_by_bars", json!({ "bars": 1 })),
+        ("shift+[", "cursor.move_by_bars", json!({ "bars": -4 })),
+        ("shift+]", "cursor.move_by_bars", json!({ "bars": 4 })),
+        ("cmd+[", "cursor.glide", json!({ "speed": -0.3 })),
+        ("cmd+]", "cursor.glide", json!({ "speed": 0.3 })),
+        ("cmd+shift+[", "cursor.glide", json!({ "speed": -0.9 })),
+        ("cmd+shift+]", "cursor.glide", json!({ "speed": 0.9 })),
+        ("cmd+=", "view.zoom_in", Value::Null),
+        ("cmd+shift+=", "view.zoom_in", Value::Null),
+        ("cmd+-", "view.zoom_out", Value::Null),
+        ("cmd+alt+=", "view.zoom_tracks_in", Value::Null),
+        ("cmd+alt+-", "view.zoom_tracks_out", Value::Null),
+    ];
+    binds.extend(fixed.into_iter().map(|(key, action, args)| (key.to_string(), action.to_string(), args)));
+    binds
+        .into_iter()
+        .map(|(key, action, args)| Bind {
+            chord: Chord::parse(&key).expect("the built-in keys are well formed"),
+            when: None,
+            action,
+            args,
+        })
+        .collect()
+}
+
+/// A TOML value as the JSON that actions take their arguments in.
+fn to_json(item: &Item) -> Option<Value> {
+    if let Some(table) = item.as_table_like() {
+        return table
+            .iter()
+            .map(|(name, item)| Some((name.to_string(), to_json(item)?)))
+            .collect::<Option<_>>()
+            .map(Value::Object);
+    }
+    let value = item.as_value()?;
+    None.or_else(|| value.as_str().map(Value::from))
+        .or_else(|| value.as_integer().map(Value::from))
+        .or_else(|| value.as_float().map(Value::from))
+        .or_else(|| value.as_bool().map(Value::from))
+}
+
+fn when(name: &str) -> Result<Option<Context>, String> {
+    match name {
+        "global" => Ok(None),
+        "timeline" => Ok(Some(Context::Timeline)),
+        other => Err(format!("there is no context \"{other}\" (global, timeline)")),
+    }
+}
+
+/// One `[[bind]]` of the file.
+fn read_bind(table: &Table, check: &dyn Fn(&str, &Value) -> Result<(), String>) -> Result<Bind, String> {
+    if let Some((unknown, _)) = table.iter().find(|(name, _)| !["key", "action", "args", "when"].contains(name)) {
+        return Err(format!("\"{unknown}\" is not part of a binding (key, action, args, when)"));
+    }
+    let text = |name: &str| match table.get(name) {
+        Some(item) => item.as_str().map(Some).ok_or(format!("{name} must be text")),
+        None => Ok(None),
+    };
+    let chord = Chord::parse(text("key")?.ok_or("there is no key")?)?;
+    let action = text("action")?.ok_or("there is no action")?.to_string();
+    let args = match table.get("args") {
+        Some(item) => to_json(item).filter(Value::is_object).ok_or("args must be a table of numbers, texts and true or false")?,
+        None => Value::Null,
+    };
+    let when = text("when")?.map(when).transpose()?.flatten();
+    if action != NONE {
+        check(&action, &args)?;
+    }
+    Ok(Bind { chord, when, action, args })
+}
+
+impl Keymap {
+    /// The built-in bindings alone.
+    pub fn builtin() -> Self {
+        Self { user: Vec::new(), builtin: builtin(), problems: Vec::new() }
+    }
+
+    /// The built-in bindings with those of the file at `path` over them. `check` says
+    /// whether an action exists and takes the arguments given.
+    pub fn load(path: &Path, check: &dyn Fn(&str, &Value) -> Result<(), String>) -> Self {
+        let mut keymap = Self::builtin();
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return keymap,
+            Err(e) => {
+                keymap.problems.push(e.to_string());
+                return keymap;
+            }
+        };
+        let doc = match text.parse::<DocumentMut>() {
+            Ok(doc) => doc,
+            Err(e) => {
+                let line = e.span().map_or(1, |span| text[..span.start.min(text.len())].lines().count().max(1));
+                keymap.problems.push(format!("line {line}: {}", e.message()));
+                return keymap;
+            }
+        };
+        for (name, item) in doc.iter() {
+            let Some(tables) = item.as_array_of_tables().filter(|_| name == "bind") else {
+                keymap.problems.push(format!("\"{name}\" is not understood: bindings are written as [[bind]]"));
+                continue;
+            };
+            for (n, table) in tables.iter().enumerate() {
+                let key = table.get("key").and_then(Item::as_str).unwrap_or("no key");
+                match read_bind(table, check) {
+                    Ok(bind) => match keymap.user.iter().find(|b| b.chord == bind.chord && b.when == bind.when) {
+                        Some(first) => keymap.problems.push(format!(
+                            "bind {} ({key}): the key is bound twice; it stays {}",
+                            n + 1,
+                            first.action
+                        )),
+                        None => keymap.user.push(bind),
+                    },
+                    Err(why) => keymap.problems.push(format!("bind {} ({key}): {why}", n + 1)),
+                }
+            }
+        }
+        keymap
+    }
+
+    /// What `chord` does in `context`. A binding for the context wins over one for
+    /// everywhere, and the file wins over the built-in bindings.
+    pub fn lookup(&self, chord: Chord, context: Context) -> Option<&Bind> {
+        let found = [&self.user, &self.builtin].into_iter().find_map(|binds| {
+            let of = |when: Option<Context>| binds.iter().find(|b| b.chord == chord && b.when == when);
+            of(Some(context)).or_else(|| of(None))
+        });
+        found.filter(|bind| bind.action != NONE)
+    }
+
+    /// The key that runs `action` with no arguments, if one does.
+    pub fn key_for(&self, action: &str, context: Context) -> Option<Chord> {
+        let plain = |b: &&Bind| b.action == action && b.args.as_object().is_none_or(|args| args.is_empty());
+        let mut binds = self.user.iter().chain(&self.builtin).filter(plain);
+        binds.find(|b| self.lookup(b.chord, context).is_some_and(|found| std::ptr::eq(found, *b))).map(|b| b.chord)
+    }
+}
+
+/// Binds `chord` to `action` in the file at `path`, in place of what the file had on
+/// that key. The rest of the file, comments included, is kept.
+pub(crate) fn write_bind(path: &Path, chord: Chord, action: &str) -> Result<(), String> {
+    let fail = |e: std::io::Error| format!("{}: {e}", path.display());
+    let mut text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => HEADER.to_string(),
+        Err(e) => return Err(fail(e)),
+    };
+    let mut doc =
+        text.parse::<DocumentMut>().map_err(|e| format!("the keymap file has an error to fix first: {}", e.message()))?;
+    let same = |table: &Table| {
+        let key = table.get("key").and_then(Item::as_str).and_then(|key| Chord::parse(key).ok());
+        let everywhere = table.get("when").and_then(Item::as_str).is_none_or(|when| when == "global");
+        key == Some(chord) && everywhere
+    };
+    if let Some(tables) = doc.get_mut("bind").and_then(Item::as_array_of_tables_mut)
+        && tables.iter().any(same)
+    {
+        tables.retain(|table| !same(table));
+        text = doc.to_string();
+    }
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text += &format!("\n[[bind]]\nkey = {:?}\naction = {action:?}\n", chord.spec());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(fail)?;
+    }
+    std::fs::write(path, text).map_err(fail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn known(action: &str, args: &Value) -> Result<(), String> {
+        match (action, args.get("bars").is_some() || args.is_null()) {
+            ("item.split_at_cursor" | "item.glue" | "cursor.move_by_bars", true) => Ok(()),
+            (_, false) => Err("unknown argument".into()),
+            _ => Err(format!("there is no action \"{action}\"")),
+        }
+    }
+
+    fn file(test: &str, text: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("moody-keymap-{}-{test}", std::process::id())).join("keymap.toml");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    #[test]
+    fn chords_are_read_and_written_the_same_way() {
+        let chord = Chord::parse("Cmd+Shift+L").unwrap();
+        assert_eq!(chord, Chord { cmd: true, ctrl: false, alt: false, shift: true, key: Key::L });
+        for spec in ["cmd+shift+l", "space", "alt+[", "shift+left", "f5", "cmd+=", "backspace", "\\", "3"] {
+            assert_eq!(Chord::parse(spec).map(|chord| chord.spec()), Ok(spec.to_string()));
+        }
+        // What ⇧ makes of a key is still that key.
+        assert_eq!(Chord::parse("shift+{").unwrap(), Chord::parse("shift+[").unwrap());
+        assert_eq!(Chord::of(Modifiers::SHIFT, Key::OpenCurlyBracket), Chord::parse("shift+[").unwrap());
+        assert!(Chord::parse("hyper+l").unwrap_err().contains("not a modifier"));
+        assert!(Chord::parse("cmd+doubleclick").unwrap_err().contains("no key"));
+        assert!(Chord::parse("escape").is_err());
+        assert!(Chord::parse("cmd+").is_err());
+    }
+
+    #[test]
+    fn the_file_is_laid_over_the_built_in_bindings() {
+        let path = file(
+            "over",
+            "[[bind]]\nkey = \"x\"\naction = \"item.split_at_cursor\"\n\n[[bind]]\nkey = \"s\"\naction = \"none\"\n\n\
+             [[bind]]\nkey = \"g\"\nwhen = \"timeline\"\naction = \"cursor.move_by_bars\"\nargs = { bars = 2 }\n",
+        );
+        let keymap = Keymap::load(&path, &known);
+        assert_eq!(keymap.problems, Vec::<String>::new());
+        let action = |key: &str| keymap.lookup(Chord::parse(key).unwrap(), Context::Timeline).map(|b| b.action.as_str());
+        assert_eq!(action("x"), Some("item.split_at_cursor"));
+        assert_eq!(action("s"), None);
+        assert_eq!(action("g"), Some("cursor.move_by_bars"));
+        assert_eq!(action("m"), Some("item.toggle_mute"));
+        assert_eq!(keymap.key_for("item.split_at_cursor", Context::Timeline), Chord::parse("x").ok());
+        // Glue lost its key to another action, and bindings with arguments are not an
+        // action's shortcut.
+        assert_eq!(keymap.key_for("item.glue", Context::Timeline), None);
+        assert_eq!(keymap.key_for("cursor.move_by_bars", Context::Timeline), None);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn what_cannot_be_used_is_reported() {
+        let path = file(
+            "problems",
+            "[[bind]]\nkey = \"x\"\naction = \"item.split\"\n\n[[bind]]\nkey = \"y\"\naction = \"item.glue\"\n\n\
+             [[bind]]\nkey = \"y\"\naction = \"item.split_at_cursor\"\n\n[[bind]]\nkey = \"hyper+y\"\naction = \"item.glue\"\n\n\
+             [[bind]]\nkey = \"z\"\naction = \"item.glue\"\nargs = { loud = true }\n\n\
+             [[bind]]\nkey = \"q\"\nactoin = \"item.glue\"\n\n[[bind]]\nkey = \"w\"\nwhen = \"mixer\"\naction = \"item.glue\"\n\n\
+             [macro]\nname = 1\n",
+        );
+        let keymap = Keymap::load(&path, &known);
+        let expected = [
+            "bind 1 (x): there is no action \"item.split\"",
+            "bind 3 (y): the key is bound twice; it stays item.glue",
+            "bind 4 (hyper+y): \"hyper\" is not a modifier (cmd, ctrl, alt, shift)",
+            "bind 5 (z): unknown argument",
+            "bind 6 (q): \"actoin\" is not part of a binding (key, action, args, when)",
+            "bind 7 (w): there is no context \"mixer\" (global, timeline)",
+            "\"macro\" is not understood: bindings are written as [[bind]]",
+        ];
+        assert_eq!(keymap.problems, expected);
+        assert_eq!(keymap.lookup(Chord::parse("y").unwrap(), Context::Timeline).map(|b| b.action.as_str()), Some("item.glue"));
+
+        std::fs::write(&path, "[[bind]]\nkey = \"x\"\n\n[[bind\nkey = 3\n").unwrap();
+        let broken = Keymap::load(&path, &known);
+        assert_eq!(broken.problems.len(), 1);
+        assert!(broken.problems[0].starts_with("line 4: "), "{}", broken.problems[0]);
+        // A file that cannot be read leaves the built-in bindings in place.
+        assert!(broken.lookup(Chord::parse("s").unwrap(), Context::Timeline).is_some());
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn binding_a_key_keeps_the_rest_of_the_file() {
+        let path = file("write", "");
+        std::fs::remove_file(&path).unwrap();
+        write_bind(&path, Chord::parse("j").unwrap(), "item.glue").unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with(HEADER) && text.ends_with("[[bind]]\nkey = \"j\"\naction = \"item.glue\"\n"), "{text}");
+
+        std::fs::write(&path, "# mine\n[[bind]]\nkey = \"J\" # old\naction = \"item.split_at_cursor\"\n\n# kept\n[[bind]]\nkey = \"k\"\naction = \"item.glue\"\n").unwrap();
+        write_bind(&path, Chord::parse("j").unwrap(), "item.glue").unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("# kept\n[[bind]]\nkey = \"k\"") && !text.contains("old"), "{text}");
+        let keymap = Keymap::load(&path, &known);
+        assert_eq!(keymap.problems, Vec::<String>::new());
+        assert_eq!(keymap.lookup(Chord::parse("j").unwrap(), Context::Timeline).map(|b| b.action.as_str()), Some("item.glue"));
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+}

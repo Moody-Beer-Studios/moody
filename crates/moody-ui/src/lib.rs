@@ -2,7 +2,10 @@
 //! actions, and has no other way to change a project.
 
 mod app;
+mod commands;
+mod keymap;
 mod loader;
+mod palette;
 mod settings;
 mod theme;
 mod timeline;

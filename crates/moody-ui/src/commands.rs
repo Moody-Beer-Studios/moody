@@ -1,0 +1,141 @@
+//! What the window itself can do, next to the session's actions: the transport, the
+//! tools, the view. Together with the actions these are everything a key can be bound
+//! to and everything the palette lists.
+
+use crate::app::{App, TOOL_READY};
+use moody_core::{Args, Param};
+use serde_json::Value;
+
+pub(crate) struct Command {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub params: &'static [Param],
+    /// Whether the palette lists it. Not what only works while a key is held.
+    pub listed: bool,
+}
+
+const fn command(id: &'static str, title: &'static str) -> Command {
+    Command { id, title, params: &[], listed: true }
+}
+
+/// Moves the playhead for as long as its key is held.
+pub(crate) const GLIDE: &str = "cursor.glide";
+const GLIDE_PARAMS: &[Param] = &[Param::num("speed", "Screen widths per second; negative is earlier", None)];
+
+/// The tools, in the order of the tool bar.
+const TOOLS: [&str; 9] = [
+    "tool.select",
+    "tool.range",
+    "tool.split",
+    "tool.glue",
+    "tool.erase",
+    "tool.mute",
+    "tool.draw",
+    "tool.stretch",
+    "tool.listen",
+];
+
+pub(crate) const COMMANDS: &[Command] = &[
+    command("transport.toggle_play", "Play or stop"),
+    command("transport.toggle_record", "Record or stop recording"),
+    command("project.save", "Save"),
+    command("view.zoom_in", "Zoom in"),
+    command("view.zoom_out", "Zoom out"),
+    command("view.zoom_tracks_in", "Make tracks taller"),
+    command("view.zoom_tracks_out", "Make tracks lower"),
+    command(TOOLS[0], "Select tool"),
+    command(TOOLS[1], "Range tool"),
+    command(TOOLS[2], "Split tool"),
+    command(TOOLS[3], "Glue tool"),
+    command(TOOLS[4], "Erase tool"),
+    command(TOOLS[5], "Mute tool"),
+    command(TOOLS[6], "Draw tool"),
+    command(TOOLS[7], "Stretch tool"),
+    command(TOOLS[8], "Listen tool"),
+    command("audio.measure_latency", "Measure round-trip latency"),
+    command("keymap.open_file", "Edit key bindings"),
+    Command { id: "palette.open", title: "Command palette", params: &[], listed: false },
+    Command { id: GLIDE, title: "Glide the playhead", params: GLIDE_PARAMS, listed: false },
+];
+
+/// The tool that `id` switches to.
+pub(crate) fn tool_index(id: &str) -> Option<usize> {
+    TOOLS.iter().position(|tool| *tool == id)
+}
+
+/// Whether holding the key down runs the command again and again.
+pub(crate) fn repeats(id: &str) -> bool {
+    id.starts_with("cursor.") || id.starts_with("view.zoom") || id == "edit.undo" || id == "edit.redo"
+}
+
+/// A line of the palette.
+#[derive(Clone, Copy)]
+pub(crate) struct Entry {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub params: &'static [Param],
+    /// Whether it has something to work on right now.
+    pub enabled: bool,
+}
+
+impl App {
+    /// The parameters of a command or action, or None if there is none of that name.
+    pub(crate) fn params_of(&self, id: &str) -> Option<&'static [Param]> {
+        let command = COMMANDS.iter().find(|c| c.id == id).map(|c| c.params);
+        command.or_else(|| self.session.action(id).map(|a| a.params))
+    }
+
+    /// Whether `id` exists and takes `args`: what a line of the keymap file must pass.
+    pub(crate) fn check(&self, id: &str, args: &Value) -> Result<(), String> {
+        let params = self.params_of(id).ok_or_else(|| format!("there is no action \"{id}\""))?;
+        Args::parse(params, args).map(|_| ())
+    }
+
+    /// Everything the palette can run.
+    pub(crate) fn entries(&self) -> Vec<Entry> {
+        let enabled = |c: &Command| tool_index(c.id).is_none_or(|n| TOOL_READY[n]);
+        let commands = COMMANDS.iter().filter(|c| c.listed);
+        let commands = commands.map(|c| Entry { id: c.id, title: c.title, params: c.params, enabled: enabled(c) });
+        let actions = self.session.actions().iter();
+        let actions = actions.map(|a| Entry { id: a.id, title: a.title, params: a.params, enabled: (a.enabled)(&self.session) });
+        commands.chain(actions).collect()
+    }
+}
+
+/// How well `query` (lower case) matches `text`: its letters must appear in order. More
+/// is better; None is no match.
+pub(crate) fn fuzzy(query: &str, text: &str) -> Option<i32> {
+    let text: Vec<char> = text.to_lowercase().chars().collect();
+    let starts_word = |i: usize| i == 0 || !text[i - 1].is_alphanumeric();
+    // Letters are taken where they come first, or where they next begin a word ("sic"
+    // for "Split items at cursor"); the better reading counts.
+    let read = |initials: bool| {
+        let (mut score, mut at, mut last) = (0, 0, None);
+        for letter in query.chars().filter(|c| !c.is_whitespace()) {
+            let is = |i: &usize| text[*i] == letter;
+            let initial = (at..text.len()).filter(|_| initials).find(|i| is(i) && starts_word(*i));
+            let found = initial.or_else(|| (at..text.len()).find(is))?;
+            let follows = last.is_some_and(|last| last + 1 == found);
+            score += 10 + if starts_word(found) { 8 } else { 0 } + if follows { 6 } else { 0 } - (found - at).min(6) as i32;
+            (at, last) = (found + 1, Some(found));
+        }
+        // Of two that match as well, the shorter is the closer.
+        Some(score - text.len() as i32 / 8)
+    };
+    read(false).max(read(true))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn letters_in_order_match_and_words_count_for_more() {
+        assert_eq!(fuzzy("xyz", "Split items at cursor"), None);
+        assert!(fuzzy("spl", "Split items at cursor").is_some());
+        // Initials count as much wherever the words are: s-i-c reads as Split Items Cursor.
+        assert!(fuzzy("sic", "Split items at cursor") > fuzzy("sic", "Split it at once"));
+        assert!(fuzzy("mute", "Mute tool") > fuzzy("mute", "Measure round-trip latency"));
+        assert!(fuzzy("add track", "Add track") > fuzzy("add track", "Arm or disarm tracks"));
+    }
+}

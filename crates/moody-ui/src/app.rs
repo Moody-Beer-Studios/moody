@@ -1,24 +1,26 @@
 //! The window: owns the session, the engine and the view, and turns keys and pointer
 //! gestures into actions. Nothing here changes the document except through the session.
 
+use crate::commands::{GLIDE, repeats, tool_index};
+use crate::keymap::{Chord, HEADER, Keymap, base};
 use crate::loader::Loader;
+use crate::palette::Palette;
 use crate::settings::{Settings, pair};
 use crate::theme::*;
 use crate::timeline::Press;
 use eframe::egui::{self, Key};
 use moody_analysis::{Peaks, content_hash, default_cache_dir};
-use moody_core::{Error, Recorded, Session, Store, add_recordings, new_idea_dir};
+use moody_core::{Context, Error, Recorded, Session, Store, add_recordings, new_idea_dir};
 use moody_engine::{Audio, Engine, Event, Media, TakeSpec};
 use moody_model::{Colour, Input, Item, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub(crate) const TOOLS: [&str; 9] = ["Select", "Range", "Split", "Glue", "Erase", "Mute", "Draw", "Stretch", "Listen"];
 /// The tools that do something so far.
 pub(crate) const TOOL_READY: [bool; 9] = [true, false, true, true, true, true, false, false, false];
-const TOOL_KEYS: [Key; 9] = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
 
 pub(crate) const SELECT: usize = 0;
 pub(crate) const SPLIT: usize = 2;
@@ -69,6 +71,8 @@ pub struct Options {
     pub cache_dir: PathBuf,
     /// The file that holds what Moody remembers about this machine.
     pub settings_path: PathBuf,
+    /// The file of key bindings laid over the built-in ones (A-3).
+    pub keymap_path: PathBuf,
 }
 
 impl Options {
@@ -89,6 +93,7 @@ impl Options {
             ideas_dir,
             cache_dir: default_cache_dir(),
             settings_path: config.join("settings.json"),
+            keymap_path: config.join("keymap.toml"),
         }
     }
 }
@@ -121,6 +126,14 @@ pub struct App {
     recording: Option<Recording>,
     pub(crate) input_menu: Option<InputMenu>,
     settings: Settings,
+    pub(crate) keymap: Keymap,
+    pub(crate) keymap_path: PathBuf,
+    /// When the keymap file was last changed, as of the last look, and when that was.
+    keymap_seen: Option<SystemTime>,
+    keymap_checked: f64,
+    pub(crate) palette: Option<Palette>,
+    /// What the palette ran last, latest first.
+    pub(crate) recent: Vec<&'static str>,
     measuring: Option<Measuring>,
     /// The device pair whose stored round trip the engine was last given.
     latency_pair: Option<String>,
@@ -143,13 +156,14 @@ pub struct App {
     pub(crate) wave_zoom: f32,
     pub(crate) tool: usize,
     prev_tool: usize,
-    tool_down: Option<(usize, Instant)>,
+    /// The key that is holding a tool, and since when.
+    tool_down: Option<(Key, Instant)>,
     pub(crate) press: Press,
     pub(crate) follow: bool,
     pub(crate) reveal: bool,
     shuttle: f64,
-    glide_back: bool,
-    glide_fwd: bool,
+    /// The keys held down that glide the playhead.
+    held: Vec<Key>,
     /// The playhead is being glided with ⌘[ / ⌘]; see `keys`.
     gliding: bool,
     pub(crate) view_dur: f64,
@@ -169,8 +183,8 @@ pub struct App {
 
 impl App {
     pub fn new(options: Options) -> Self {
-        let Options { paths, started, audio, ideas_dir, cache_dir, settings_path } = options;
-        Self {
+        let Options { paths, started, audio, ideas_dir, cache_dir, settings_path, keymap_path } = options;
+        let mut app = Self {
             store: None,
             ideas_dir,
             loader: Loader::new(&cache_dir),
@@ -190,6 +204,12 @@ impl App {
             recording: None,
             input_menu: None,
             settings: Settings::load(&settings_path),
+            keymap: Keymap::builtin(),
+            keymap_path,
+            keymap_seen: None,
+            keymap_checked: 0.0,
+            palette: None,
+            recent: Vec::new(),
             measuring: None,
             latency_pair: None,
             input_wanted: false,
@@ -209,8 +229,7 @@ impl App {
             follow: true,
             reveal: false,
             shuttle: 0.0,
-            glide_back: false,
-            glide_fwd: false,
+            held: Vec::new(),
             gliding: false,
             view_dur: 100.0,
             view_h: 600.0,
@@ -224,7 +243,9 @@ impl App {
             started,
             startup_ms: None,
             cpu_ms: 0.0,
-        }
+        };
+        app.load_keymap();
+        app
     }
 
     pub(crate) fn cursor(&self) -> f64 {
@@ -641,125 +662,159 @@ impl App {
         }
     }
 
-    fn keys(&mut self, ctx: &egui::Context) {
-        let mut actions: Vec<(&str, Value)> = Vec::new();
-        let mut toggle_play = false;
-        let mut toggle_record = false;
-        let mut measure = false;
-        let mut save = false;
-        let mut escape = false;
-        let mut zoom: Option<(f64, bool)> = None;
-        let mut glide = 0.0;
-        ctx.input(|i| {
-            let (cmd, shift) = (i.modifiers.command, i.modifiers.shift);
-            for (n, key) in TOOL_KEYS.iter().enumerate() {
-                if i.key_pressed(*key) && self.tool_down.is_none() && !cmd {
-                    self.prev_tool = self.tool;
-                    self.tool = n;
-                    self.tool_down = Some((n, Instant::now()));
-                }
-                if i.key_released(*key)
-                    && let Some((held, since)) = self.tool_down
-                    && held == n
-                {
-                    // Tap = switch tool. Hold = borrow the tool, then return.
-                    if since.elapsed().as_millis() > 300 {
-                        self.tool = self.prev_tool;
-                    }
-                    self.tool_down = None;
-                }
-            }
-            toggle_play = i.key_pressed(Key::Space);
-            escape = i.key_pressed(Key::Escape);
-            // The bindings below are fixed until the keymap file exists (A-3).
-            if cmd {
-                save = i.key_pressed(Key::S);
-                if i.key_pressed(Key::Z) {
-                    actions.push((if shift { "edit.redo" } else { "edit.undo" }, Value::Null));
-                }
-                measure = shift && i.key_pressed(Key::L);
-                for (key, action) in [(Key::D, "item.duplicate"), (Key::A, "select.all_items"), (Key::T, "track.add")] {
-                    if i.key_pressed(key) {
-                        actions.push((action, Value::Null));
-                    }
-                }
-            } else {
-                toggle_record = i.key_pressed(Key::R) && !shift;
-                for (key, action) in [(Key::S, "item.split_at_cursor"), (Key::G, "item.glue"), (Key::M, "item.toggle_mute")] {
-                    if i.key_pressed(key) {
-                        actions.push((action, Value::Null));
-                    }
-                }
-                if i.key_pressed(Key::Backspace) || i.key_pressed(Key::Delete) {
-                    actions.push(("item.delete", Value::Null));
-                }
-                let bars = if shift { 4 } else { 1 };
-                if i.key_pressed(Key::OpenBracket) || i.key_pressed(Key::OpenCurlyBracket) {
-                    // Half a second of grace while playing, so repeated presses walk back.
-                    let grace = if self.playing { 0.5 } else { 0.0 };
-                    actions.push(("cursor.move_by_bars", json!({ "bars": -bars, "grace": grace })));
-                }
-                if i.key_pressed(Key::CloseBracket) || i.key_pressed(Key::CloseCurlyBracket) {
-                    actions.push(("cursor.move_by_bars", json!({ "bars": bars })));
-                }
-            }
-            // ⌘ + bracket glides the playhead while held. Held state is tracked from the
-            // physical key: with ⇧ the same key reports as `{` on press and `[` on release
-            // (or the reverse), which would leave a phantom key down. Letting go of ⌘, or
-            // losing focus, always clears it.
-            for ev in &i.events {
-                if let egui::Event::Key { key, physical_key, pressed, .. } = ev {
-                    match physical_key.unwrap_or(*key) {
-                        Key::OpenBracket | Key::OpenCurlyBracket => self.glide_back = *pressed,
-                        Key::CloseBracket | Key::CloseCurlyBracket => self.glide_fwd = *pressed,
-                        _ => {}
-                    }
-                }
-            }
-            if !cmd || !i.focused {
-                self.glide_back = false;
-                self.glide_fwd = false;
-            }
-            self.shuttle = 0.0;
-            if cmd {
-                self.shuttle = (self.glide_fwd as i32 - self.glide_back as i32) as f64;
-                if i.key_pressed(Key::Equals) || i.key_pressed(Key::Plus) {
-                    zoom = Some((1.25, i.modifiers.alt));
-                } else if i.key_pressed(Key::Minus) {
-                    zoom = Some((0.8, i.modifiers.alt));
-                }
-            }
-            if self.shuttle != 0.0 {
-                // A fraction of the screen per second, whatever the zoom; ⇧ is the fast gear.
-                let speed = if shift { 0.9 } else { 0.3 };
-                glide = self.shuttle * speed * self.view_dur * i.stable_dt as f64;
-            }
-        });
+    /// Reads the keymap file, again or for the first time.
+    pub(crate) fn load_keymap(&mut self) {
+        self.keymap_seen = std::fs::metadata(&self.keymap_path).and_then(|file| file.modified()).ok();
+        self.keymap = Keymap::load(&self.keymap_path, &|id, args| self.check(id, args));
+    }
 
-        if escape {
-            if self.input_menu.take().is_some() {
-            } else if self.session.previewing() {
-                self.session.cancel_preview();
-                self.press = Press::None;
-            } else {
-                self.act("select.none", Value::Null);
+    /// The keymap file is applied as soon as it is saved.
+    fn watch_keymap(&mut self, now: f64) {
+        if (now - self.keymap_checked).abs() >= 0.5 {
+            self.keymap_checked = now;
+            if std::fs::metadata(&self.keymap_path).and_then(|file| file.modified()).ok() != self.keymap_seen {
+                self.load_keymap();
             }
         }
-        if toggle_play {
-            self.toggle_play();
+    }
+
+    /// Opens the keymap file in the text editor, with a few words on how it is written
+    /// if it is new.
+    fn open_keymap_file(&mut self) {
+        let path = self.keymap_path.clone();
+        let made = match path.exists() {
+            true => Ok(()),
+            false => {
+                std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).and_then(|()| std::fs::write(&path, HEADER))
+            }
+        };
+        let (program, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
+            ("open", &["-t"])
+        } else if cfg!(target_os = "windows") {
+            ("notepad", &[])
+        } else {
+            ("xdg-open", &[])
+        };
+        let opened = made.and_then(|()| std::process::Command::new(program).args(args).arg(&path).spawn());
+        self.message = match opened {
+            Ok(_) => format!("key bindings: {}", path.display()),
+            Err(e) => format!("{}: {e}", path.display()),
+        };
+    }
+
+    /// Runs a command of the window or an action of the session: what a key or the
+    /// palette asks for.
+    pub(crate) fn run_command(&mut self, id: &str, mut args: Value) {
+        match id {
+            "transport.toggle_play" => self.toggle_play(),
+            "transport.toggle_record" => self.toggle_record(),
+            "project.save" => self.save(),
+            "audio.measure_latency" => self.measure_latency(),
+            "palette.open" => self.open_palette(),
+            "keymap.open_file" => self.open_keymap_file(),
+            "view.zoom_in" => self.zoom_step(1.25, false),
+            "view.zoom_out" => self.zoom_step(0.8, false),
+            "view.zoom_tracks_in" => self.zoom_step(1.25, true),
+            "view.zoom_tracks_out" => self.zoom_step(0.8, true),
+            // Only does something while its key is held; see `keys`.
+            GLIDE => {}
+            _ => match tool_index(id) {
+                Some(tool) => self.tool = tool,
+                None => {
+                    // Half a second of grace while playing, so that repeated steps back
+                    // walk back instead of landing on the same bar line each time.
+                    if id == "cursor.move_by_bars" && self.playing && args.get("grace").is_none() {
+                        args["grace"] = json!(0.5);
+                    }
+                    self.act(id, args);
+                }
+            },
         }
-        if toggle_record {
-            self.toggle_record();
+    }
+
+    fn escape(&mut self) {
+        if self.input_menu.take().is_some() {
+        } else if self.session.previewing() {
+            self.session.cancel_preview();
+            self.press = Press::None;
+        } else {
+            self.act("select.none", Value::Null);
         }
-        if measure {
-            self.measure_latency();
+    }
+
+    fn keys(&mut self, ctx: &egui::Context) {
+        let typed =
+            |event: &&egui::Event| matches!(event, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Paste(_));
+        let (events, modifiers, focused, dt) = ctx
+            .input(|i| (i.events.iter().filter(typed).cloned().collect::<Vec<_>>(), i.modifiers, i.focused, i.stable_dt as f64));
+        if self.palette.is_some() {
+            self.held.clear();
+            self.tool_down = None;
+            self.palette_input(&events);
+        } else {
+            let mut run = Vec::new();
+            for event in &events {
+                let egui::Event::Key { key, physical_key, pressed, repeat, modifiers } = event else { continue };
+                // Keys are told apart by where they are, not by what they type: with ⇧ the
+                // same key reports as `{` on press and `[` on release (or the reverse),
+                // which would leave a phantom key down.
+                let key = base(physical_key.unwrap_or(*key));
+                if !pressed {
+                    self.held.retain(|held| *held != key);
+                    if let Some((held, since)) = self.tool_down
+                        && held == key
+                    {
+                        // Tap = switch tool. Hold = borrow the tool, then return.
+                        if since.elapsed().as_millis() > 300 {
+                            self.tool = self.prev_tool;
+                        }
+                        self.tool_down = None;
+                    }
+                    continue;
+                }
+                if key == Key::Escape {
+                    if !repeat {
+                        self.escape();
+                    }
+                    continue;
+                }
+                let Some(bind) = self.keymap.lookup(Chord::of(*modifiers, key), Context::Timeline) else { continue };
+                if bind.action == GLIDE {
+                    if !self.held.contains(&key) {
+                        self.held.push(key);
+                    }
+                } else if let Some(tool) = tool_index(&bind.action) {
+                    if !repeat && self.tool_down.is_none() {
+                        self.prev_tool = self.tool;
+                        self.tool = tool;
+                        self.tool_down = Some((key, Instant::now()));
+                    }
+                } else if !repeat || repeats(&bind.action) {
+                    run.push((bind.action.clone(), bind.args.clone()));
+                }
+            }
+            for (id, args) in run {
+                self.run_command(&id, args);
+            }
         }
-        if save {
-            self.save();
+
+        // A glide lasts for as long as its key is held with the modifiers of its binding:
+        // letting go of ⌘, or losing focus, ends it, and ⇧ changes gear on the way.
+        if !focused {
+            self.held.clear();
         }
-        for (id, args) in actions {
-            self.act(id, args);
-        }
+        let keymap = &self.keymap;
+        let mut speed = 0.0;
+        self.held.retain(|key| match keymap.lookup(Chord::of(modifiers, *key), Context::Timeline) {
+            Some(bind) if bind.action == GLIDE => {
+                speed += bind.args.get("speed").and_then(Value::as_f64).unwrap_or(0.0);
+                true
+            }
+            _ => false,
+        });
+        // A fraction of the screen per second, whatever the zoom.
+        self.shuttle = speed;
+        let glide = speed * self.view_dur * dt;
         // A glide moves the playhead on screen only. Playback carries on from where it
         // was and jumps once, when the keys are let go.
         if glide != 0.0 {
@@ -771,27 +826,29 @@ impl App {
                 self.seek(self.cursor());
             }
         }
-        if let Some((step, tracks)) = zoom {
-            if tracks {
-                // Keep the selected track in place; bring it to the centre first if it is
-                // off screen. With no selection, zoom around the centre.
-                let mid = self.view_h * 0.5;
-                let anchor = match self.selection_y() {
-                    Some(y) if y >= 0.0 && y <= self.view_h => y,
-                    Some(y) => {
-                        self.scroll_y = (self.scroll_y + y - mid).max(0.0);
-                        mid
-                    }
-                    None => mid,
-                };
-                self.zoom_tracks(step as f32, anchor);
-            } else {
-                // Anchor at the playhead when it is on screen, else at the centre.
-                let view_w = self.view_dur * self.pps;
-                let x = (self.cursor() - self.scroll_t) * self.pps;
-                let anchor = if x >= 0.0 && x <= view_w { x } else { view_w * 0.5 };
-                self.zoom_time(step, anchor as f32);
-            }
+    }
+
+    /// One step of zoom from the keyboard, in time or in track height.
+    fn zoom_step(&mut self, step: f64, tracks: bool) {
+        if tracks {
+            // Keep the selected track in place; bring it to the centre first if it is
+            // off screen. With no selection, zoom around the centre.
+            let mid = self.view_h * 0.5;
+            let anchor = match self.selection_y() {
+                Some(y) if y >= 0.0 && y <= self.view_h => y,
+                Some(y) => {
+                    self.scroll_y = (self.scroll_y + y - mid).max(0.0);
+                    mid
+                }
+                None => mid,
+            };
+            self.zoom_tracks(step as f32, anchor);
+        } else {
+            // Anchor at the playhead when it is on screen, else at the centre.
+            let view_w = self.view_dur * self.pps;
+            let x = (self.cursor() - self.scroll_t) * self.pps;
+            let anchor = if x >= 0.0 && x <= view_w { x } else { view_w * 0.5 };
+            self.zoom_time(step, anchor as f32);
         }
     }
 
@@ -851,7 +908,9 @@ impl App {
         if let Some(title) = self.title.take() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{title} — Moody")));
         }
-        self.autosave(ctx.input(|i| i.time));
+        let now = ctx.input(|i| i.time);
+        self.autosave(now);
+        self.watch_keymap(now);
         if self.measuring.as_ref().is_some_and(|m| Instant::now() >= m.until) {
             self.finish_measuring();
         }
@@ -916,7 +975,7 @@ impl App {
                     FAINT
                 };
                 let label = egui::RichText::new(format!("{} {}", n + 1, name)).color(colour).size(12.0);
-                if ui.add(egui::Label::new(label).sense(egui::Sense::click())).clicked() {
+                if ui.add(egui::Label::new(label).sense(egui::Sense::click())).clicked() && self.palette.is_none() {
                     self.tool = n;
                 }
             }
@@ -962,7 +1021,10 @@ impl App {
                     let db = 20.0 * self.input_peak.max(1e-5).log10();
                     let latency = match self.latency_pair.as_ref().and_then(|p| self.settings.round_trip(p)) {
                         Some(secs) => format!("round trip {:.1} ms", secs * 1e3),
-                        None => "latency not measured (⇧⌘L)".into(),
+                        None => match self.key_label("audio.measure_latency") {
+                            Some(key) => format!("latency not measured ({key})"),
+                            None => "latency not measured".into(),
+                        },
                     };
                     format!(" · in: {name} · {rate} Hz · {channels} ch · {db:.0} dB · {latency}")
                 }
@@ -979,6 +1041,14 @@ impl App {
                 self.startup_ms.unwrap_or(0.0)
             );
             ui.label(egui::RichText::new(text).color(DIM).monospace().size(11.0));
+            if let Some(first) = self.keymap.problems.first() {
+                let more = match self.keymap.problems.len() - 1 {
+                    0 => String::new(),
+                    n => format!(" (and {n} more)"),
+                };
+                ui.separator();
+                ui.label(egui::RichText::new(format!("keymap.toml: {first}{more}")).color(MUTED).size(11.0));
+            }
             if !self.message.is_empty() {
                 ui.separator();
                 ui.label(egui::RichText::new(&self.message).color(TEXT).size(11.0));
@@ -1037,6 +1107,21 @@ impl App {
         self.input_menu_rows(self.window).into_iter().map(|(row, _)| row).collect()
     }
 
+    /// What in the keymap file could not be used.
+    pub fn keymap_problems(&self) -> &[String] {
+        &self.keymap.problems
+    }
+
+    /// The key that runs a command or action, as shown to the user.
+    pub fn shortcut(&self, id: &str) -> Option<String> {
+        self.key_label(id)
+    }
+
+    /// The tool in hand, counted from 0 as in the tool bar.
+    pub fn tool(&self) -> usize {
+        self.tool
+    }
+
     /// The last thing the window had to tell the user.
     pub fn message(&self) -> &str {
         &self.message
@@ -1059,6 +1144,7 @@ impl App {
         egui::Panel::top("bar").frame(egui::Frame::new().fill(PANEL).inner_margin(8.0)).show(ui, |ui| self.top_bar(ui));
         egui::Panel::bottom("status").frame(egui::Frame::new().fill(PANEL).inner_margin(6.0)).show(ui, |ui| self.status_line(ui));
         egui::CentralPanel::default().frame(egui::Frame::new().fill(BG)).show(ui, |ui| self.timeline(ui));
+        self.palette_ui(ctx);
         // An edit made this frame should be heard without waiting for the next one.
         self.sync(ctx);
 

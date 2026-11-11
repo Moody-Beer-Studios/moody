@@ -87,16 +87,32 @@ memory, WAV only), devices that are not 32-bit float, and the audio workgroup.
   item edges, and drags to a standing playhead, when one is within 8 points; otherwise to
   the grid. `⌘` suspends both.
 
-Window work still open: key bindings are fixed until the keymap file exists, `⌥`-drag to
-duplicate, gluing items that are not pieces of one (it needs a render), the Range, Draw,
-Stretch and Listen tools, and restoring zoom and scroll
-position per project.
+- Keys: every key goes through one table of bindings. The built-in ones can be added to
+  and replaced in `keymap.toml`, next to the settings file: `[[bind]]` with `key`,
+  `action`, and optionally `args` and `when`. `action = "none"` turns a key off. Keys are
+  matched by their place on the keyboard and named as on a US layout. The file is read
+  again when it changes, and what cannot be used in it (an unknown action or key,
+  arguments the action does not take, a key bound twice) is listed in the status line
+  (A-3). Escape is not bindable.
+
+- Palette: `⌘K` lists every action and window command with its id and key. Typing
+  filters by letters in order; what has something to work on right now comes first, and
+  with nothing typed, what was run last. Enter runs, Tab asks for the arguments, and `⌘B`
+  binds the highlighted entry to the next key pressed, writing it to `keymap.toml`; a key
+  that already does something is only taken when pressed a second time (A-2).
+
+Window work still open: `⌥`-drag to duplicate, gluing items that are not pieces of one (it
+needs a render), the Range, Draw, Stretch and Listen tools, and restoring zoom and scroll
+position per project. Keys and palette: bindings to mouse gestures, binding an action
+together with arguments from the palette (the file can), and the palette's text field
+has no cursor movement or selection. The transport, tools and view are commands of the
+window, not actions of the core, so scripts will not reach them until they move.
 
 Storage choices made here: imported files are referenced where they are, not copied (the
 "collect" action of M3 copies them in); only recordings will live in `audio/`. Undo history
 is not kept across sessions.
 
-Still to come: the palette and the keymap file.
+M1 is complete in its seven steps; what each left open is listed above.
 
 ## M2 — Record a song
 
