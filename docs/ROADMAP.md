@@ -68,12 +68,15 @@ root):
   behind the item's left edge. `⌥`-click on an arm button steps through the inputs;
   `track.set_input` takes a stereo pair.
 
-Recording work still open: the latency the devices report is not the true round trip (see
-the sound spike), so B-7 still needs the loopback measurement in the app and its result
-stored per device pair (`Engine::set_round_trip` takes it). There is no input monitoring
-and no live waveform while recording. A take recorded over existing items is laid on top
-of them and both play, until take lanes arrive in M2. The transport cannot loop or be
-moved while recording.
+- Latency: `⇧⌘L` plays four bursts of noise, records them and finds how late they come
+  back. The round trip is stored per pair of devices and rates in the settings file
+  (`~/Library/Application Support/Moody/settings.json`) and used to place every recording
+  from then on (B-7). Until a pair has been measured, the latency the devices report is
+  used, which the sound spike showed to be off by milliseconds.
+
+Recording work still open: there is no input monitoring and no live waveform while
+recording. A take recorded over existing items is laid on top of them and both play, until
+take lanes arrive in M2. The transport cannot loop or be moved while recording.
 
 Engine work still open: reading audio from disk while playing (sources are decoded into
 memory, WAV only), devices that are not 32-bit float, and the audio workgroup.
@@ -86,7 +89,7 @@ Storage choices made here: imported files are referenced where they are, not cop
 "collect" action of M3 copies them in); only recordings will live in `audio/`. Undo history
 is not kept across sessions.
 
-Still to come, in order: the latency measurement, the remaining editing (glue, snapping to
+Still to come, in order: the remaining editing (glue, snapping to
 items), then palette and keymap file.
 
 ## M2 — Record a song

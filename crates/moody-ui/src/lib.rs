@@ -3,6 +3,7 @@
 
 mod app;
 mod loader;
+mod settings;
 mod theme;
 mod timeline;
 

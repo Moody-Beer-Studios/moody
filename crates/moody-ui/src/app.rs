@@ -2,6 +2,7 @@
 //! gestures into actions. Nothing here changes the document except through the session.
 
 use crate::loader::Loader;
+use crate::settings::{Settings, pair};
 use crate::theme::*;
 use crate::timeline::Press;
 use eframe::egui::{self, Key};
@@ -35,6 +36,17 @@ struct Recording {
     tracks: Vec<TrackId>,
 }
 
+/// A latency measurement in progress: the engine is playing the probe and recording it.
+struct Measuring {
+    until: Instant,
+    /// Where the recording goes; deleted afterwards.
+    path: PathBuf,
+    reference: Vec<f32>,
+    rate: u32,
+    /// The device pair being measured.
+    pair: String,
+}
+
 /// How the window is started.
 pub struct Options {
     /// A project folder or document to open, and audio files to add as tracks.
@@ -47,6 +59,8 @@ pub struct Options {
     pub ideas_dir: PathBuf,
     /// Where peaks are cached (S-3).
     pub cache_dir: PathBuf,
+    /// The file that holds what Moody remembers about this machine.
+    pub settings_path: PathBuf,
 }
 
 impl Options {
@@ -54,8 +68,20 @@ impl Options {
     pub fn standard(paths: Vec<PathBuf>, started: Instant) -> Self {
         let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default());
         let music = home.join("Music");
-        let ideas_dir = if music.is_dir() { music } else { home }.join("Moody").join("Ideas");
-        Self { paths, started, audio: true, ideas_dir, cache_dir: default_cache_dir() }
+        let ideas_dir = if music.is_dir() { music } else { home.clone() }.join("Moody").join("Ideas");
+        let config = if cfg!(target_os = "macos") {
+            home.join("Library").join("Application Support").join("Moody")
+        } else {
+            home.join(".config").join("moody")
+        };
+        Self {
+            paths,
+            started,
+            audio: true,
+            ideas_dir,
+            cache_dir: default_cache_dir(),
+            settings_path: config.join("settings.json"),
+        }
     }
 }
 
@@ -83,6 +109,10 @@ pub struct App {
     /// What the user asked for; the engine follows within a buffer.
     pub(crate) playing: bool,
     recording: Option<Recording>,
+    settings: Settings,
+    measuring: Option<Measuring>,
+    /// The device pair whose stored round trip the engine was last given.
+    latency_pair: Option<String>,
     /// Whether the input is open, or was asked for and refused: it follows the arm buttons.
     input_wanted: bool,
     /// The input level, for the status line.
@@ -128,7 +158,7 @@ pub struct App {
 
 impl App {
     pub fn new(options: Options) -> Self {
-        let Options { paths, started, audio, ideas_dir, cache_dir } = options;
+        let Options { paths, started, audio, ideas_dir, cache_dir, settings_path } = options;
         Self {
             store: None,
             ideas_dir,
@@ -146,6 +176,9 @@ impl App {
             frames: 0,
             playing: false,
             recording: None,
+            settings: Settings::load(&settings_path),
+            measuring: None,
+            latency_pair: None,
             input_wanted: false,
             input_peak: 0.0,
             heard: (0.0, Instant::now()),
@@ -221,6 +254,9 @@ impl App {
     }
 
     fn toggle_play(&mut self) {
+        if self.measuring.is_some() {
+            return;
+        }
         if self.recording.is_some() {
             self.stop_recording();
         } else if self.playing {
@@ -259,6 +295,9 @@ impl App {
     /// `R`: starts recording on the armed tracks from the playhead, or stops. With no
     /// track armed, a new armed track is made, so that `R` always records (B-2).
     fn toggle_record(&mut self) {
+        if self.measuring.is_some() {
+            return;
+        }
         if self.recording.is_some() {
             return self.stop_recording();
         }
@@ -379,6 +418,93 @@ impl App {
         }
     }
 
+    /// The output and input devices that are open, as the settings name the pair.
+    fn device_pair(&self) -> Option<String> {
+        let (input, in_rate, _) = self.engine.input()?;
+        Some(pair(self.engine.device()?, self.engine.rate()?, input, in_rate))
+    }
+
+    /// `⇧⌘L`: plays bursts of noise, records them, and from how late they come back
+    /// works out the round trip of this pair of devices. Recordings are placed with it
+    /// from then on (B-7). Needs the input to hear the output: a cable, or a microphone
+    /// near the speakers.
+    fn measure_latency(&mut self) {
+        if self.measuring.is_some() || self.recording.is_some() || self.playing {
+            return self.message = "stop the transport before measuring latency".into();
+        }
+        if !self.audio {
+            return self.message = "cannot measure latency: audio is off".into();
+        }
+        if let Err(e) = self.engine.open_input() {
+            return self.message = format!("cannot measure latency: {e}");
+        }
+        let (Some(pair), Some((_, rate, _))) = (self.device_pair(), self.engine.input()) else {
+            return self.message = "cannot measure latency: no audio output".into();
+        };
+        // The input of the selected track, or of the first armed one, or the first.
+        let selected = self.session.view().selection.tracks.first().and_then(|id| self.session.project().track(*id));
+        let input = selected.or_else(|| self.armed().first().copied()).and_then(|t| t.props.input).unwrap_or(DEFAULT_INPUT);
+        let probe = moody_engine::probe(rate);
+        let path = std::env::temp_dir().join(format!("moody-latency-{}.wav", std::process::id()));
+        self.engine.set_project(&probe.project, probe.composition, &probe.media);
+        // Recorded with no compensation, so that all of the lag is there to be found.
+        self.engine.set_round_trip(Some(0.0));
+        self.engine.seek(0.0);
+        if let Err(e) = self.engine.record(vec![TakeSpec { path: path.clone(), first: input.first.saturating_sub(1), count: 1 }])
+        {
+            self.restore_after_measuring();
+            return self.message = format!("cannot measure latency: {e}");
+        }
+        self.engine.play();
+        self.message = format!("measuring latency on input {}…", input.first);
+        let until = Instant::now() + Duration::from_secs_f64(probe.secs + 0.3);
+        self.measuring = Some(Measuring { until, path, reference: probe.reference, rate, pair });
+    }
+
+    /// Gives the engine the real project and the stored round trip back.
+    fn restore_after_measuring(&mut self) {
+        self.engine.stop();
+        self.engine.seek(self.cursor());
+        self.synced = None;
+        self.latency_pair = None;
+        // The input was opened for the measurement alone unless a track is armed.
+        if !self.input_wanted {
+            self.engine.close_input();
+        }
+    }
+
+    fn finish_measuring(&mut self) {
+        let Some(measuring) = self.measuring.take() else { return };
+        let done = self.engine.finish();
+        self.restore_after_measuring();
+        let heard = done.into_iter().next().unwrap_or_else(|| Err(moody_engine::Error("nothing was recorded".into())));
+        let found = heard.and_then(|take| {
+            let audio = Audio::load_wav(&take.path)?;
+            let start = take.start.ok_or_else(|| moody_engine::Error("the transport did not run".into()))?;
+            Ok(audio
+                .channels
+                .first()
+                .and_then(|recorded| moody_engine::round_trip(&measuring.reference, recorded, measuring.rate, start)))
+        });
+        let _ = std::fs::remove_file(&measuring.path);
+        self.message = match found {
+            Ok(Some((secs, clear))) if clear >= 3.0 => {
+                let saved = self.settings.set_round_trip(&measuring.pair, secs).err().map(|e| format!(" (not saved: {e})"));
+                format!(
+                    "round trip {:.2} ms ({:.1} samples at {} Hz); recordings are placed with it{}",
+                    secs * 1e3,
+                    secs * measuring.rate as f64,
+                    measuring.rate,
+                    saved.unwrap_or_default()
+                )
+            }
+            Ok(_) => "latency not measured: the input did not hear the output. Connect an output to the input, or bring \
+                      the microphone near the speakers, and check microphone access"
+                .into(),
+            Err(e) => format!("latency not measured: {e}"),
+        };
+    }
+
     /// The project's folder; an untitled project gets one in the Ideas folder.
     fn ensure_store(&mut self) -> Option<Store> {
         if self.store.is_none() {
@@ -480,6 +606,7 @@ impl App {
         let mut actions: Vec<(&str, Value)> = Vec::new();
         let mut toggle_play = false;
         let mut toggle_record = false;
+        let mut measure = false;
         let mut save = false;
         let mut escape = false;
         let mut zoom: Option<(f64, bool)> = None;
@@ -511,6 +638,7 @@ impl App {
                 if i.key_pressed(Key::Z) {
                     actions.push((if shift { "edit.redo" } else { "edit.undo" }, Value::Null));
                 }
+                measure = shift && i.key_pressed(Key::L);
                 for (key, action) in [(Key::D, "item.duplicate"), (Key::A, "select.all_items"), (Key::T, "track.add")] {
                     if i.key_pressed(key) {
                         actions.push((action, Value::Null));
@@ -582,6 +710,9 @@ impl App {
         }
         if toggle_record {
             self.toggle_record();
+        }
+        if measure {
+            self.measure_latency();
         }
         if save {
             self.save();
@@ -681,6 +812,20 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{title} — Moody")));
         }
         self.autosave(ctx.input(|i| i.time));
+        if self.measuring.as_ref().is_some_and(|m| Instant::now() >= m.until) {
+            self.finish_measuring();
+        }
+        if self.measuring.is_some() {
+            // The engine has the probe; the project comes back when it is done.
+            ctx.request_repaint_after(Duration::from_millis(50));
+            return;
+        }
+        // Recordings are placed with the measured round trip of the devices in use.
+        let pair = self.device_pair();
+        if pair != self.latency_pair && self.recording.is_none() {
+            self.engine.set_round_trip(pair.as_ref().and_then(|p| self.settings.round_trip(p)));
+            self.latency_pair = pair;
+        }
         if self.synced != Some(self.session.revision()) {
             self.engine.set_project(self.session.project(), self.session.view().composition, &self.media);
             self.synced = Some(self.session.revision());
@@ -775,7 +920,11 @@ impl App {
             let input = match self.engine.input() {
                 Some((name, rate, channels)) => {
                     let db = 20.0 * self.input_peak.max(1e-5).log10();
-                    format!(" · in: {name} · {rate} Hz · {channels} ch · {db:.0} dB")
+                    let latency = match self.latency_pair.as_ref().and_then(|p| self.settings.round_trip(p)) {
+                        Some(secs) => format!("round trip {:.1} ms", secs * 1e3),
+                        None => "latency not measured (⇧⌘L)".into(),
+                    };
+                    format!(" · in: {name} · {rate} Hz · {channels} ch · {db:.0} dB · {latency}")
                 }
                 None => String::new(),
             };

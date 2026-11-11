@@ -132,3 +132,28 @@ fn audio_the_ring_had_no_room_for_becomes_silence_of_the_same_length() {
     assert_eq!(audio.channels[0].iter().filter(|s| **s == 0.0).count() as u64, take.lost);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_round_trip_is_found_in_a_recording_of_the_probe() {
+    let probe = moody_engine::probe(48_000);
+    assert_eq!(probe.project.sources[0].frames as usize, probe.reference.len());
+    // The recording begins 0.2 s and a third of a sample into the timeline, hears the
+    // signal 209 samples late and at a third of the level, over a hum.
+    let (start, late) = (0.2 + 1.0 / 3.0 / 48_000.0, 209usize);
+    let skip = 9_600;
+    let recorded: Vec<f32> = (0..96_000usize)
+        .map(|n| {
+            let heard = (n + skip).checked_sub(late).and_then(|i| probe.reference.get(i)).copied().unwrap_or(0.0);
+            0.3 * heard + 0.01 * (n as f32 * 0.0065).sin()
+        })
+        .collect();
+    let (secs, clear) = moody_engine::round_trip(&probe.reference, &recorded, 48_000, start).unwrap();
+    // The recording says frame 0 is at `start`, a third of a sample later than it is.
+    let expected = (late as f64 + 1.0 / 3.0) / 48_000.0;
+    assert!((secs - expected).abs() < 0.2 / 48_000.0, "{} samples", secs * 48_000.0);
+    assert!(clear > 3.0, "{clear}");
+
+    // An input that hears nothing of the output gives no clear answer.
+    let hum: Vec<f32> = (0..96_000).map(|n| 0.01 * (n as f32 * 0.0065).sin()).collect();
+    assert!(moody_engine::round_trip(&probe.reference, &hum, 48_000, start).is_none_or(|(_, clear)| clear < 3.0));
+}

@@ -4,6 +4,7 @@
 
 mod device;
 mod engine;
+mod latency;
 mod media;
 mod plan;
 mod processor;
@@ -11,6 +12,7 @@ mod recorder;
 
 pub use device::Load;
 pub use engine::{Engine, Event};
+pub use latency::{Probe, probe, round_trip};
 pub use media::{Audio, Media, save_wav};
 pub use moody_dsp::resample::Quality;
 pub use plan::{KernelCache, Plan, compile};

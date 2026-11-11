@@ -52,6 +52,7 @@ impl Rig {
             audio: false,
             ideas_dir: dirs.join("Ideas"),
             cache_dir: dirs.join("Cache"),
+            settings_path: dirs.join("settings.json"),
         };
         let mut rig = Self { ctx: egui::Context::default(), app: App::new(options), time: 0.0, vertices: 0 };
         for _ in 0..3 {
@@ -386,6 +387,7 @@ fn a_missing_file_is_reported_and_the_rest_still_opens() {
         audio: false,
         ideas_dir: scratch("missing-ideas"),
         cache_dir: scratch("missing-cache"),
+        settings_path: scratch("missing-cache").join("settings.json"),
     };
     let mut reopened = Rig { ctx: egui::Context::default(), app: App::new(options), time: 0.0, vertices: 0 };
     for _ in 0..500 {
@@ -449,4 +451,15 @@ fn r_always_has_a_track_to_record_on_and_the_arm_button_picks_inputs() {
     rig.click(arm, ALT);
     assert_eq!(input(&rig), Some((1, 1)));
     assert!(rig.tracks()[0].props.armed);
+}
+
+#[test]
+fn measuring_latency_needs_audio_and_a_stopped_transport() {
+    const SHIFT_CMD: Modifiers = Modifiers { alt: false, ctrl: false, shift: true, mac_cmd: true, command: true };
+    let mut rig = Rig::new("latency");
+    rig.key(Key::L, SHIFT_CMD);
+    assert_eq!(rig.app.message(), "cannot measure latency: audio is off");
+    rig.key(Key::Space, NONE);
+    rig.key(Key::L, SHIFT_CMD);
+    assert_eq!(rig.app.message(), "stop the transport before measuring latency");
 }
