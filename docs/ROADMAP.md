@@ -1,0 +1,97 @@
+# Moody — roadmap
+
+Each milestone ends in something you can use on a real song. Requirement ids refer to
+[SPEC.md](SPEC.md).
+
+## M0 — Prove the two risky things
+
+Two throwaway spikes, about a week each.
+
+1. **Feel.** A timeline with fake items and real waveforms: two-finger pan, pinch zoom at
+   the pointer, smart zones, 100 tracks × 2 000 items at display refresh rate, cold start
+   under a second. This decides the UI toolkit.
+2. **Sound.** A headless engine that plays files of mixed sample rates through one CLAP
+   plugin to the default device, survives a device-rate change, and records an input with
+   measured latency compensation.
+
+Exit: both feel right, or the stack choice in ARCHITECTURE §2 is revisited.
+
+## M1 — Sketchpad
+
+*Launch, hit R, capture an idea, edit it a little.*
+
+Model, action registry, undo, project folder, peaks cache. Multi-input recording, playback
+with per-source resampling, items (move / trim / split / fades / gain), tools on number
+keys, navigation, palette, keymap file, idea projects.
+
+Requirements: B-1…B-3, B-5, B-7, E-1…E-4, T-1, R-1, R-9, D-1, D-2, D-4, D-14, M-7, A-1…A-3, A-6, S-1…S-3.
+
+## M2 — Record a song
+
+*Track guitars, bass and vocals to a click and comp them.*
+
+Tempo and signatures, sections, click track, pre-roll, punch from selection, take lanes and
+comping, crossfade rules, folders, journal and crash recovery, settings, themes.
+
+Requirements: B-4, B-6, E-7, T-2, T-6, T-9, R-2…R-6, R-8, C-1…C-6, D-3, M-1…M-4, A-5, A-7, S-4…S-6.
+
+**This is the first version worth giving to the band.**
+
+## M3 — Mix it
+
+*Finish a rough mix without leaving Moody.*
+
+Mixer, CLAP and VST3 hosting with background scan, PDC, sends, phase, outputs, freeze, first
+built-ins (EQ, compressor, limiter, reverb, utility, analyser, loudness), monitor section,
+master and stem render, per-bar click patterns and click export, media relink and collect.
+
+Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-8, N-1, N-2, M-5, M-6, S-7, S-8.
+
+## M4 — Edit like you mean it
+
+*Tighten a multi-mic drum take and rearrange the song.*
+
+Automation lanes, range and section operations, edit groups, transient detection, level
+matching, render in place, reverse, macros, visibility sets, render matrix with presets,
+background and CLI render, capture.
+
+Requirements: T-8, R-7, D-5…D-8, D-11…D-13, X-7, A-4, N-3…N-5, N-7, N-8.
+
+## M5 — MIDI and time
+
+*Program drums, play synths, drive the pedal, fix timing.*
+
+MIDI recording and editors, drum maps, device maps and named CC lanes, hardware MIDI out,
+MIDI export, warp markers and stretch, transient quantize, align to track.
+
+Requirements: C-7, D-9, D-10, I-1…I-7, N-6, O-7.
+
+**This completes the live-rig use case: click, stems and pedal automation from one project.**
+
+## M6 — Open it up
+
+*Make it shareable and hackable.*
+
+Notes, multiple compositions, JSON-RPC API, Lua scripting, MCP server with proposals,
+remaining built-ins, AU hosting, FX chain and track templates, Windows and Linux polish.
+
+Requirements: X-4, X-6 (rest), X-9, A-8, A-9, O-1…O-3, O-5, O-6.
+
+## M7 — Later
+
+Nested compositions in the UI (O-4), pitch editing (D-15), plugin sandboxing, parallel and
+anticipative processing, set / show mode built on compositions.
+
+---
+
+## Open decisions
+
+Recommendations are given; none of them blocks M0.
+
+| Decision | Recommendation | Why |
+|---|---|---|
+| Stack | **Decided: Rust with a GPU-drawn UI** | Owns the model, fast start, hackable. C++ / JUCE / Tracktion is quicker to a first song but not to *this* design |
+| Licence and price | Open source (GPLv3), free | The point is that the whole band can use it; GPL keeps every stretch and plugin-SDK option open |
+| Scripting language | Lua in-process, any language over JSON-RPC | Start-up cost and size; revisit if you would rather script in Python |
+| Project document | One JSON file | Simple and diffable. Splitting per track only matters if two people edit one project at once, which is out of scope |
+| Name | Keep *Moody* | Short, memorable, the binary name `moody` is pleasant to type |

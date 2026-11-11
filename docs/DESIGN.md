@@ -1,0 +1,312 @@
+# Moody — product design
+
+A DAW for people who write, record and mix songs in a band. Fast to open, calm to look at,
+predictable under your hands, and free enough that the whole band can be on it.
+
+Visual proposal (five screens, light and dark): https://claude.ai/artifact/8hSDRsaHeuMeDoGREc8DJD
+Companion documents: [SPEC.md](SPEC.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [ROADMAP.md](ROADMAP.md)
+
+---
+
+## 1. What Moody is
+
+Cubase has the editing feel but is heavy, expensive and fragile. Reaper has the right engine
+ideas (folder routing, actions, scripting, render presets) behind an interface that fights you.
+Logic looks good and gets automation right, then hides routing behind buses.
+
+Moody takes **Reaper's model, Cubase's hands and Logic's calm**, and removes everything a
+songwriter in a band does not use.
+
+It is built for these jobs, in this order:
+
+1. Catch an idea before it is gone.
+2. Write and arrange a song (sections, tempo, click).
+3. Record and edit guitars, bass, vocals, MIDI synths and MIDI drums; occasionally a multi-mic kit.
+4. Mix and master it.
+5. Build the live rig: click, backing stems and MIDI CC automation for pedals.
+
+## 2. Principles
+
+These are the tie-breakers for every later decision.
+
+| # | Principle | What it means in practice |
+|---|---|---|
+| P1 | **Open before the idea is gone** | Window usable in under a second. Launch → `R` records into a dated idea project. No splash, no project dialog, no blocking plugin scan. |
+| P2 | **Never surprise** | Moody never splits an item you did not split, never fades a gap, never changes pitch because a device changed, never puts files next to your audio. |
+| P3 | **One kind of track** | No bus, group, aux or folder *types*. A track holds audio, MIDI and child tracks. A track with children is their bus. |
+| P4 | **Everything is an action** | Mouse, keys, palette, macros, scripts, the CLI and the assistant all go through the same named, undoable actions. |
+| P5 | **Hands stay on the trackpad** | Two fingers pan, pinch zooms at the pointer, everything else is one modifier away. A mouse is supported, not required. |
+| P6 | **Defaults are the product** | It must feel right before the settings are opened. Settings exist, are searchable, and are a text file. |
+| P7 | **Opinionated core, open edges** | A small, coherent feature set; themes, keymaps, macros, scripts and device maps are plain files you can hack and share. |
+
+## 3. The window
+
+One window, four zones. See the *Arrange* artboard.
+
+- **Top bar** — project name, tool strip (`1`–`9`), transport, position, tempo/signature,
+  click, pre-roll and punch toggles, lane toggles, action search.
+- **Global tracks** — pinned above the track list: bar ruler, Sections, Tempo (with
+  signatures), Click. They scroll horizontally with the timeline and never vertically.
+- **Track list and timeline** — headers left, lanes right.
+- **Lower zone** — Mixer, Editor (audio or MIDI, depending on selection) or Render; one at a
+  time, toggled with `⌘1`/`⌘2`/`⌘3`, resizable, detachable to a second window.
+- **Status line** — current context, device and rate, source-rate summary, CPU.
+
+Notes and the inspector open as a right-hand panel only when asked for.
+
+### Track headers
+
+Name, colour, input, and `freeze · M · S · R`. Freeze is a first-class button, not a menu item.
+Sub-lanes (takes, automation, CC) are indented under their track with a quieter header.
+
+### Visibility sets
+
+A visibility set is a saved "which tracks are shown" state: *Drums + Gtr L*, *Vocals*,
+*Show rig*. Sets are created from the current selection (`⌥⌘V`), listed in the palette and
+bound to `⌃1…9`. Hidden tracks keep playing. The mixer follows the same set.
+
+## 4. Navigation
+
+| Intent | Trackpad | Mouse | Keys |
+|---|---|---|---|
+| Pan | two-finger scroll, both axes | wheel = vertical, `⇧`wheel = horizontal, middle-button drag = both | — |
+| Zoom time | pinch, anchored at pointer | `⌘`wheel, anchored at pointer | `⌘=` / `⌘-`, also `G` / `H` |
+| Zoom track height | `⌥` pinch | `⌥⌘`wheel | `⌥⌘=` / `⌥⌘-` |
+| Zoom to selection / back | smart-zoom (two-finger double tap) | — | `Z` (toggle) |
+| Fit project | — | — | `⇧Z` |
+| Waveform display scale | `⌥⇧` scroll | `⌥⇧`wheel | slider at the timeline's top-right |
+| Move by bar | — | — | `[` / `]` |
+| Move by 4 bars | — | — | `⇧[` / `⇧]` |
+| Move by section | — | — | `⌥[` / `⌥]` |
+| Glide the playhead | — | — | hold `⌘[` / `⌘]`; add `⇧` for fast |
+| Previous / next transient | — | — | `⇧Tab` / `Tab` |
+| Play / stop | — | — | `Space` |
+| Record | — | — | `R` |
+
+Rules that make it feel right:
+
+- Zoom always anchors at the pointer (or the playhead when driven from keys). Content never
+  jumps.
+- Scrolling has inertia from the OS; Moody adds none of its own.
+- **Two modifiers mean the same thing everywhere:** `⌘` suspends snap, `⇧` makes the
+  movement bigger or faster.
+- Clicking the ruler moves the playhead. Clicking empty lane space moves the playhead and
+  clears the selection. Neither starts playback. The playhead lands on the snap grid;
+  `⌘`-click places it exactly.
+- During playback the view follows the playhead by **paging**: it stays still and jumps when
+  the playhead nears the right edge. It never glides.
+- Following stops only when a scroll or zoom *ends* with the playhead off screen or past the
+  paging line, and resumes as soon as the playhead is back inside, or on play, or when the
+  playhead is placed. Scrolling back to earlier material during playback is never fought.
+- Track-height zoom keeps the selected track where it is on screen; from the keyboard an
+  off-screen selection is centred first. With no selection it zooms around the pointer
+  (gestures) or the centre (keys).
+- The view cannot get lost: zoom-out stops when the project fills 70% of the view, and
+  scrolling stops with at most 30% of the view empty past the content.
+- A `⌘`-scroll zoom ends the moment `⌘` is released; the rest of that scroll gesture,
+  including its momentum, is discarded.
+- Zoom level and scroll position are per project and restored on open.
+
+## 5. Tools
+
+Number keys pick the tool; the previous tool comes back while a key is *held* (hold `3`,
+split, release → back to Select).
+
+| Key | Tool | Does |
+|---|---|---|
+| 1 | Select | Smart tool, see below |
+| 2 | Range | Time range across one or many tracks |
+| 3 | Split | Split at pointer; `⌥` splits all tracks |
+| 4 | Glue | Join adjacent items into one (non-destructive) |
+| 5 | Erase | Delete item or note |
+| 6 | Mute | Mute item or note |
+| 7 | Draw | Notes, automation points, empty items |
+| 8 | Stretch | Drag item edges or warp markers to time-stretch |
+| 9 | Listen | Scrub / audition under pointer |
+
+**Smart zones of the Select tool** on an item:
+
+- body → move (`⌥` drag duplicates, `⌃` drag slips the content inside the item; `⌘` suspends snap)
+- left / right edge → trim
+- top corners → fade in / out handle
+- top edge, centre → item gain
+- on a take lane → swipe to comp
+
+The pointer shape changes per zone and the zone lights up before you click, so there is no
+guessing. Zones collapse in a sensible order when an item is too small to show them all
+(gain first, then fades).
+
+## 6. Tracks, folders and routing
+
+- Dragging a track onto another makes it a child. Children are summed into the parent; the
+  parent's FX, fader and automation apply to the sum. That is the whole bus concept.
+- A **send** goes from any track to any other track. An "FX return" is just a track that
+  receives sends.
+- A track has one FX chain, a fader, pan, phase invert, and a channel format
+  (mono / stereo / multi) that is switchable at any time.
+- Hardware outputs are assigned on any top-level track, so Click can go to output 3 for
+  the drummer while the mix goes to 1–2.
+- *Duplicate track without content* (`⇧⌘D`) copies FX, routing and settings only.
+- **Freeze** renders the track's FX offline and unloads the plugins; unfreeze restores them.
+  The frozen audio lives in the disposable project cache.
+
+## 7. Recording
+
+### Pre-roll and punch
+
+- **Punch = selection.** With a range selected, `R` plays from *pre-roll* before the range,
+  drops into record at its start and out at its end.
+- **Pre-roll** defaults to 2 bars and applies to every recording, punched or not.
+- Input is captured from the moment the transport starts, not from the punch point. The
+  pre-roll audio sits hidden behind the new item's left edge: drag the edge left to reveal a
+  pickup note you played early. Same for a short post-roll on the right.
+- During pre-roll you hear the existing take; at the punch point monitoring switches to
+  input. (Tape-style, the default; "always input" is a setting.)
+
+### Takes
+
+- Recording over existing material never cuts it. The new recording becomes a new **take
+  lane** under the track.
+- The track's top lane is the **comp**: an ordered list of *(time range → take)*. Swiping on
+  a take lane assigns that range to that take. Takes themselves stay whole.
+- Comp boundaries get a short crossfade that can be dragged; moving a boundary never moves
+  audio.
+- Loop recording stacks one take per pass. `T` shows or hides take lanes.
+- *Flatten comp* turns the comp into ordinary items on request, and only on request.
+
+### Capture
+
+Armed inputs are always being buffered. **Capture** (`⇧R`) drops the last few minutes of
+what you played onto the timeline, aligned to where the playhead was when you played it.
+Works for audio and MIDI. This is the "I wasn't recording" button.
+
+### Ideas
+
+Launching Moody without a project opens an untitled idea project that is already autosaving
+into `~/Music/Moody/Ideas/2026-11-10 2231/`. Name it later or never.
+
+## 8. Editing
+
+All editing is non-destructive: items are windows onto immutable source files.
+
+- **Items** have gain, fades, mute, colour, name, and a source offset.
+- **Crossfades** follow four rules: (1) only where two items overlap on the same lane;
+  (2) created automatically only at punch points, comp boundaries, and when you drag one
+  item over another; (3) a crossfade is a visible object with its own handles;
+  (4) a plain split creates no crossfade, only an inaudible anti-click ramp.
+- **Edit groups.** Tracks in a group (typically the children of a Drums folder) receive
+  every split, trim, move, stretch and fade together, sample-locked. `⌘G` on a folder toggles it.
+- **Transients.** Detected on demand per item and cached. `Tab` jumps between them.
+  *Quantize transients* moves them toward the grid with strength %, a maximum shift, and an
+  optional reference track; in an edit group it analyses the group and warps all members
+  identically to keep phase.
+- **Stretch.** Warp markers inside the item, edited in the timeline with the Stretch tool.
+  Pitch editing of monophonic audio in the timeline is a later milestone.
+- **Range operations.** A range across all tracks can be cut, copied, deleted, duplicated or
+  have silence inserted; tempo, signatures, sections, automation and notes ripple with it.
+- **Even out levels.** Select several items → each item's gain moves toward their shared
+  loudness by a strength %. Meant for scratch vocals.
+- **Render in place.** Render selected items through the track's FX (with tail) to a new take.
+  Combined with *Reverse*, this is the reversed-reverb swell, shipped as an example macro.
+- **Automation.** `A` shows automation lanes under each track. Lanes are named, points are
+  drawn with the Draw tool, ranges of automation move with the Range tool, and automation
+  follows items when they move (on by default).
+
+## 9. Time: tempo, sections, click
+
+- **Tempo track** holds tempo points (step or ramp) and time signatures.
+- **Sections track** holds named, coloured regions (Intro, Verse…) and plain markers.
+  Dragging a section moves that part of the song on every track; `⌥` drag duplicates it.
+  Sections are the columns of the render matrix.
+- **Click track** is a real track with a generated source. Each click region carries a
+  pattern: subdivision, accents, sounds, count-in. Patterns can change per bar. Because it
+  is a track, the click can be routed to its own output, automated, frozen and exported.
+- Each item is either *musical* (follows tempo changes) or *absolute* (stays at its time).
+  Audio defaults to musical position without stretching; MIDI is always musical.
+
+## 10. MIDI
+
+- Piano-roll and drum-grid editors in the lower zone; the drum grid uses a **drum map** to
+  name rows.
+- `⇧` double-click a note selects every note of that pitch from there to the end of the item.
+- Controller lanes are **named**. Names come from a **device map** (a small text file per
+  instrument or pedal: CC numbers, names, value labels, program names) and can be overridden
+  inline. *CC 69 · Snapshot* reads *Clean, Crunch, Lead*, not 0, 1, 2.
+- A MIDI track can target a plugin instrument or a hardware port and channel.
+
+## 11. Mixer and built-in processing
+
+The mixer mirrors the track tree: children sit beside their folder strip inside a tinted
+group. Each strip shows an EQ thumbnail, the FX list, sends, pan, phase invert, fader and
+meters.
+
+Built in, drawn in Moody's own UI and usable inline on the strip:
+**EQ, compressor, gate, limiter, saturator, reverb, delay, utility (gain / phase / width /
+mono), tuner, spectrum analyser, loudness meter.**
+
+**Monitor section** on the master: mono, dim, swap, and a monitor-FX chain (headphone
+correction, reference A/B). Nothing in the monitor section is ever rendered.
+
+## 12. Actions, palette, keys, settings
+
+- Every operation is an action with a stable id (`item.split_at_cursor`), a title, a
+  context (`arrange`, `midi_editor`, `mixer`, `global`) and typed arguments.
+- **Palette** (`⌘K`) searches actions, your macros and settings together, ranks what
+  applies to the current context and selection first, shows the shortcut, and lets you bind
+  one on the spot.
+- **Macros** are ordered lists of actions with arguments, stored as text.
+- **Keymap** is a text file of `key → action` with an optional `when` context.
+- **Settings** are searchable, each has a one-line explanation, and the whole set is one
+  text file that can be diffed and shared.
+
+## 13. Render
+
+A matrix of **sources × ranges** (see the *Render* artboard). Sources are the master, any
+track or folder (stems), the click, and MIDI tracks. Ranges are the whole song, the current
+selection and each section. Every tick is a file; a filename pattern with a live preview
+shows what will be written. Presets are files, saved per project or globally. The same
+preset runs headless: `moody render song.moody --preset "Stems"`. Rendering runs in the
+background while you keep working.
+
+## 14. Notes
+
+A note can be attached to a point in time, a range, an item or a track. Notes are threaded,
+carry an author and timestamp, show as pins in the timeline and as a list in the side panel,
+and can be resolved. They are stored append-only next to the project so two band members
+adding notes through a synced folder do not conflict.
+
+## 15. Compositions
+
+A project contains one or more **compositions** (timelines). A composition can be placed as
+an item inside another one and stays live. This gives:
+
+- alternate arrangements of a song without copying the project,
+- a *set* composition that strings songs together for a show,
+- pre-mixed sub-sections (a vocal stack) collapsed to one item.
+
+The data model has compositions from day one; the UI for nesting arrives later.
+
+## 16. Assistant
+
+Moody does not embed a model. It exposes itself as an MCP server, so any assistant can read
+the project, run analyses and call actions. Two rules:
+
+- An assistant's edits arrive as a **proposal**: a ghost overlay in the timeline that you
+  audition, then accept or discard. Accepting is one undo step.
+- Anything useful that does not need a model is a normal action. *Align timing to track* is a
+  deterministic transient match; the assistant just knows when to reach for it.
+
+## 17. Look
+
+- Flat, quiet chrome; colour belongs to the content. One accent (amber) for playhead,
+  selection and active toggles; red is reserved for recording.
+- Each track has one colour from a balanced palette; items are a tint of it with the
+  waveform in the full colour.
+- Inter for the interface, a monospace face for numbers that change.
+- Dark and light ship together and are the same tokens file with different values.
+  A theme is that one file.
+
+## 18. Not in scope
+
+Notation, video, surround, clip launching, a sample library or bundled instruments beyond a
+basic poly synth and drum sampler, VST2, cloud accounts or real-time collaboration.

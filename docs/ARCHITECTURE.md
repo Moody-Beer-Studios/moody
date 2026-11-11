@@ -1,0 +1,216 @@
+# Moody — architecture
+
+How the design in [DESIGN.md](DESIGN.md) is built. Library names are recommendations to be
+confirmed by the M0 spikes in [ROADMAP.md](ROADMAP.md); the structure does not depend on them.
+
+## 1. Shape
+
+```
+                 ┌──────────── frontends ────────────┐
+                 │  GUI      CLI      MCP    scripts │
+                 └──────────────┬────────────────────┘
+                                │ actions (typed, named, undoable)
+                        ┌───────▼────────┐
+                        │   moody-core   │  document, actions, undo journal
+                        └───┬────────┬───┘
+              immutable     │        │   analysis jobs
+              snapshots     │        │   (peaks, transients, loudness)
+                    ┌───────▼──┐  ┌──▼────────┐
+                    │  engine  │  │  workers  │
+                    │ (RT)     │  └───────────┘
+                    └───┬──────┘
+             devices ◄──┴──► plugin hosts (CLAP, VST3, AU)
+```
+
+One rule holds the whole thing together: **the only way to change a project is to run an
+action against the core.** The GUI has no private path. This is what makes the CLI, macros,
+scripting, MCP, undo and crash recovery the same feature.
+
+## 2. Stack
+
+**Decided (2026-11-10): Rust, with a GPU-drawn UI.** The individual libraries below are
+still to be confirmed by the M0 spikes.
+
+| Part | Choice | Why |
+|---|---|---|
+| Language | Rust | Real-time safety without a GC, one binary, fast start, good cross-platform story |
+| Audio / MIDI I/O | `cpal`, `midir` | CoreAudio, WASAPI/ASIO, ALSA/JACK/PipeWire behind one API |
+| Plugin hosting | CLAP first, then VST3, then AU | CLAP is the simplest to host well; VST3 is required; AU for Mac-only plugins |
+| File decode / encode | `symphonia`, `hound`, FLAC/MP3/Opus encoders | Pure Rust where possible |
+| Resampling | windowed-sinc (`rubato` or own) | Per-source, real-time and offline qualities |
+| Time-stretch | Signalsmith Stretch (MIT) | Good quality, permissive licence |
+| UI | `wgpu` + immediate-mode toolkit (`egui`) with custom-painted timeline, mixer and editors | Fastest path to a custom canvas with pinch / smooth scroll; the UI is replaceable because it only speaks actions |
+| Scripting | Lua (`mlua`) in-process; JSON-RPC for everything else | Tiny, instant start; external tools use any language |
+| Text formats | JSON for the project, TOML for user-edited files | Diffable, hand-editable where it matters |
+
+The alternative considered and rejected was **C++ with JUCE and Tracktion Engine**: it would
+give recording, plugin hosting, tempo and rendering almost for free and reach a usable DAW
+months sooner. The cost is a heavier, harder-to-hack codebase, a GPL/commercial dependency
+at the centre, and an engine whose model (track types, clip semantics) is not Moody's.
+Revisit only if the M0 spikes fail.
+
+## 3. Modules
+
+| Crate | Responsibility | Depends on |
+|---|---|---|
+| `moody-model` | Document types, ids, time types, (de)serialisation, migrations | — |
+| `moody-core` | Action registry, contexts, undo journal, selection, project I/O, autosave | model |
+| `moody-engine` | Graph compile, RT process, transport, recording, PDC, offline render | model |
+| `moody-dsp` | Built-in processors, resampler, stretch, meters, click generator | — |
+| `moody-plugins` | Scan (out of process), CLAP / VST3 / AU hosting, state, editor windows | — |
+| `moody-analysis` | Peaks, transients, loudness, pitch; cached by content hash | dsp |
+| `moody-api` | JSON-RPC server over a local socket; MCP server on top of it | core |
+| `moody-script` | Lua runtime bound to the action registry | core |
+| `moody-ui` | Windows, timeline, mixer, editors, palette, theming | core |
+| `moody` | The binary: `moody` (GUI), `moody render`, `moody run`, `moody mcp` | all |
+
+`moody-core` + `moody-engine` run with no window. Everything is tested headless against a
+null audio device.
+
+## 4. Document model
+
+```
+Project
+├─ sources[]        id, path, content hash, sample rate, channels, length
+├─ compositions[]
+│   ├─ tempo map    points (step | ramp), signatures
+│   ├─ sections[]   name, colour, range
+│   ├─ tracks[]     tree; each: name, colour, format, input, output, fx[], sends[],
+│   │   │           fader, pan, phase, frozen, edit-group flag
+│   │   ├─ lanes[]  takes
+│   │   │   └─ items[]   source ref | MIDI | click pattern | composition ref
+│   │   │                position, length, offset, gain, fades, warp markers, timebase
+│   │   ├─ comp[]   (range → lane)
+│   │   └─ automation[]  target, name, points
+│   └─ notes → stored separately
+├─ visibility sets, render presets (refs), device maps (refs)
+└─ format version
+```
+
+Decisions:
+
+- **Stable ids everywhere** (UUIDv7). Actions refer to ids, never to indices.
+- **Sources are immutable.** Editing never rewrites an audio file.
+- **Takes are lanes, comps are ranges.** There is no operation in the model that splits an
+  item as a side effect, so P2 is enforced by construction.
+- **Compositions as item sources** make nesting a property of the model, not a feature
+  bolted on.
+
+## 5. Time
+
+- Musical positions are stored as exact rationals of a beat; absolute positions as seconds
+  (f64). Nothing is stored in samples.
+- The tempo map converts both ways, including through ramps.
+- Each item has a timebase: `musical` or `absolute`. Position and, optionally, length follow
+  it.
+- The engine converts to device samples at the last moment, per block.
+
+## 6. Sample rate
+
+- The **device** has a rate. Each **source** has its own, read from the file. The project
+  has only a *preference* for recording and rendering (default: follow the device).
+- Every source is read through a resampler from its rate to the engine rate. Equal rates
+  bypass it.
+- Real-time uses a fast sinc; offline render and freeze use a long one.
+- A device or rate change rebuilds the graph and re-prepares plugins. Positions are in
+  seconds and beats, so nothing moves and nothing changes pitch.
+- Regression test, run in CI: the same 44.1 kHz file rendered through engines at 44.1, 48
+  and 96 kHz has identical duration and pitch.
+
+## 7. Engine
+
+- The track tree compiles to a flat, topologically sorted processing list; a new list is
+  swapped into the real-time thread atomically. The RT thread never locks, allocates or
+  touches disk.
+- Disk streaming and recording run on I/O threads with ring buffers. Recording writes
+  continuously and flushes headers periodically, so a crash loses at most a second.
+- Folder tracks sum children; sends are extra edges; plugin delay compensation is solved on
+  the graph.
+- Capture: each armed input feeds a ring buffer that spills to a temp file.
+- Offline render is the same graph driven faster than real time with the best resampler;
+  the monitor section is simply not part of that graph.
+- Later: parallel processing of independent branches, and rendering ahead for tracks that
+  are not armed.
+
+## 8. Plugins
+
+- Scanning happens in a helper process, incrementally, in the background, cached. A plugin
+  that crashes during scan is marked and skipped; the app is unaffected and start-up never
+  waits for it.
+- Formats: CLAP, VST3, AU (macOS). Built-in processors implement the same internal trait
+  and need no window: their UI is drawn by Moody.
+- Optional per-plugin sandboxing (run in the helper process) is a later milestone; the
+  hosting interface is written so the host can be local or remote.
+
+## 9. Storage
+
+```
+Night Bus/
+├─ Night Bus.moody       project document (JSON, stable key order)
+├─ audio/                recordings; immutable; "<track> <take> <timestamp>.wav"
+├─ notes.jsonl           notes, append-only
+├─ presets/              render presets, project-local device maps
+├─ renders/              output
+└─ .moody/               disposable: journal, autosaves, freeze files, lock
+```
+
+- **Peaks and analysis never sit next to audio.** They live in the OS cache directory keyed
+  by content hash (`~/Library/Caches/Moody/…`), so they survive moving the project and are
+  shared between projects. A setting can place the cache in `.moody/` for people who sync a
+  folder with bandmates and want to avoid recomputing.
+- Deleting `.moody/` or the cache loses nothing but time.
+- **Journal.** Every action is appended to `.moody/journal` before it is applied. After a
+  crash the journal is replayed onto the last saved document. Autosave is a periodic
+  snapshot that truncates the journal.
+- A lock file names who has the project open; a second opener gets read-only or "open a copy".
+
+## 10. Actions and undo
+
+```rust
+struct ActionDef {
+    id: &'static str,          // "item.split_at_cursor"
+    title: &'static str,
+    contexts: &'static [Context],
+    args: Schema,              // typed, with defaults → palette "run with options", scripts, MCP
+    enabled: fn(&State) -> bool,
+    run: fn(&mut Txn, Args) -> Result<()>,
+}
+```
+
+- An action runs inside a transaction; the transaction records inverse operations. One
+  action, macro, script run or accepted proposal is one undo step.
+- View state (zoom, scroll, selection) is separate from the document and has its own light
+  history, so undo never throws you across the project.
+- A **proposal** is a transaction applied to a fork of the document. The UI renders the
+  diff as a ghost; accept merges it, discard drops it.
+
+## 11. API, CLI, scripting, MCP
+
+- **JSON-RPC** over a local socket: `action.list`, `action.run`, `project.query`,
+  `analysis.*`, `render.*`, plus change notifications. The GUI can run with the server on
+  or off.
+- **CLI**: `moody render <project> --preset <name>`, `moody run <project> <script>`,
+  `moody actions`, `moody mcp`. Headless, no window, no audio device needed.
+- **Lua** scripts live in the user's config folder and register as actions, so they appear
+  in the palette and can be bound to keys.
+- **MCP** maps tools onto the same API: describe the project, list and run actions, analyse
+  transients or loudness, create / inspect / apply a proposal, render.
+
+## 12. Configuration
+
+All plain text under the user config directory (`~/Library/Application Support/Moody/`):
+`settings.toml`, `keymap.toml`, `macros.toml`, `themes/*.toml`, `device-maps/*.toml`,
+`drum-maps/*.toml`, `render-presets/*.toml`, `scripts/*.lua`. Files are watched and applied
+live.
+
+## 13. Risks
+
+| Risk | Mitigation |
+|---|---|
+| UI toolkit cannot deliver the timeline feel (gestures, text, 120 Hz) | M0 spike builds the real timeline with real gestures before anything else depends on it |
+| VST3 hosting edge cases eat months | CLAP first; VST3 behind the same trait; test against a fixed list of the plugins actually used |
+| Plugin editor windows inside a GPU-drawn UI | Plugin editors open as their own native windows from the start |
+| Time-stretch and pitch quality | Stretch library is swappable; pitch editing is deliberately late |
+| Held-key shortcuts get stuck when a modifier changes what a key types (found in the feel spike: `[` vs `{`) | Keymap matches physical keys; held state is tracked per physical key and cleared when its modifier is released or focus is lost |
+| Scope | The roadmap's first usable release is "record and comp a song", nothing more |
+| Solo maintainer | Headless core with tests; text formats; no feature without an action |
