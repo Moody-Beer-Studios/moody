@@ -3,8 +3,8 @@
 //! journal will record, which is why they serialise.
 
 use crate::{
-    CompositionId, CompositionProps, Content, Error, Item, ItemId, LaneId, Project, Source, SourceId, Track, TrackId, TrackProps,
-    TrackSlot,
+    CompSeg, CompositionId, CompositionProps, Content, Error, Item, ItemId, Lane, LaneId, Project, Source, SourceId, Track,
+    TrackId, TrackProps, TrackSlot,
 };
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +37,30 @@ pub enum Op {
     RemoveItem(ItemId),
     /// Replaces the item with the same id, in place.
     SetItem(Item),
+    /// Inserts a take lane with its items; `index` is counted with the main lane as 0.
+    InsertLane {
+        track: TrackId,
+        index: usize,
+        lane: Lane,
+    },
+    /// Removes a take lane with its items. Fails for the main lane and while the comp
+    /// still plays the lane.
+    RemoveLane(LaneId),
+    SetLane {
+        id: LaneId,
+        name: String,
+        mute: bool,
+    },
+    /// Moves a take lane among the take lanes of its track.
+    MoveLane {
+        id: LaneId,
+        index: usize,
+    },
+    /// Replaces a track's comp.
+    SetComp {
+        track: TrackId,
+        comp: Vec<CompSeg>,
+    },
 }
 
 impl Op {
@@ -84,6 +108,7 @@ impl Op {
                 if track.lanes.is_empty() {
                     return Err(Error::Invalid("a track needs at least one lane".into()));
                 }
+                check_comps(&track)?;
                 let id = track.id;
                 let siblings = project.siblings_mut(slot.parent)?;
                 if slot.index > siblings.len() {
@@ -133,8 +158,67 @@ impl Op {
                 sort(items);
                 Ok(Op::SetItem(old))
             }
+            Op::InsertLane { track, index, mut lane } => {
+                if project.lane(lane.id).is_some() {
+                    return Err(Error::Invalid(format!("lane {} already exists", lane.id)));
+                }
+                for (n, item) in lane.items.iter().enumerate() {
+                    check_item(project, item)?;
+                    if project.item(item.id).is_some() || lane.items[..n].iter().any(|i| i.id == item.id) {
+                        return Err(Error::Invalid(format!("item {} already exists", item.id)));
+                    }
+                }
+                let lanes = &mut project.track_mut(track)?.lanes;
+                if index == 0 || index > lanes.len() {
+                    return Err(Error::Invalid(format!("a take lane goes at a position from 1 to {}", lanes.len())));
+                }
+                let id = lane.id;
+                sort(&mut lane.items);
+                lanes.insert(index, lane);
+                Ok(Op::RemoveLane(id))
+            }
+            Op::RemoveLane(id) => {
+                let track = project.lane(id).ok_or(Error::missing("lane", id))?.0;
+                let (track, index) = (track.id, track.lanes.iter().position(|l| l.id == id).expect("the lane was just found"));
+                let found = project.track_mut(track)?;
+                if index == 0 {
+                    return Err(Error::Invalid("the main lane of a track cannot be removed".into()));
+                }
+                if found.comp.iter().any(|seg| seg.lane == id) {
+                    return Err(Error::Invalid(format!("lane {id} is still in the comp")));
+                }
+                Ok(Op::InsertLane { track, index, lane: found.lanes.remove(index) })
+            }
+            Op::SetLane { id, name, mute } => {
+                let lane = project.lane_mut(id)?;
+                let old = Op::SetLane { id, name: std::mem::replace(&mut lane.name, name), mute: lane.mute };
+                lane.mute = mute;
+                Ok(old)
+            }
+            Op::MoveLane { id, index } => {
+                let track = project.lane(id).ok_or(Error::missing("lane", id))?.0.id;
+                let lanes = &mut project.track_mut(track)?.lanes;
+                let from = lanes.iter().position(|l| l.id == id).expect("the lane was just found");
+                if from == 0 || index == 0 || index >= lanes.len() {
+                    return Err(Error::Invalid("only take lanes move, and only among the take lanes".into()));
+                }
+                let lane = lanes.remove(from);
+                lanes.insert(index, lane);
+                Ok(Op::MoveLane { id, index: from })
+            }
+            Op::SetComp { track, comp } => {
+                let found = project.track_mut(track)?;
+                crate::comp::check(found, &comp)?;
+                Ok(Op::SetComp { track, comp: std::mem::replace(&mut found.comp, comp) })
+            }
         }
     }
+}
+
+/// The comps of a track and of its children name their own take lanes.
+fn check_comps(track: &Track) -> Result<(), Error> {
+    crate::comp::check(track, &track.comp)?;
+    track.children.iter().try_for_each(check_comps)
 }
 
 fn sort(items: &mut [Item]) {

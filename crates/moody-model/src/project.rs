@@ -1,7 +1,7 @@
 //! The document. Plain data: positions are in seconds, levels in decibels, and nothing is
 //! stored in samples (ARCHITECTURE §4 to §6).
 
-use crate::{ClickPattern, CompositionId, Error, ItemId, LaneId, Section, SourceId, TempoMap, TrackId};
+use crate::{ClickPattern, CompSeg, CompositionId, Error, ItemId, LaneId, Section, SourceId, TempoMap, TrackId};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The version of the file format this build reads and writes.
@@ -56,8 +56,12 @@ pub struct Track {
     pub id: TrackId,
     #[serde(flatten)]
     pub props: TrackProps,
-    /// Takes. A track always has at least one lane.
+    /// The first is the main lane; the others are takes. A track always has one.
     pub lanes: Vec<Lane>,
+    /// Which take lane plays instead of the main lane, by time. Documents from before
+    /// takes have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comp: Vec<CompSeg>,
     pub children: Vec<Track>,
 }
 
@@ -89,6 +93,15 @@ pub struct Lane {
     pub name: String,
     /// Kept sorted by start, then id, so the file order is stable.
     pub items: Vec<Item>,
+    /// A muted lane is not heard, whatever the comp says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute: bool,
+}
+
+impl Lane {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { id: LaneId::new(), name: name.into(), items: Vec::new(), mute: false }
+    }
 }
 
 /// A stretch of content placed on the timeline.
@@ -367,7 +380,8 @@ impl Track {
                 armed: false,
                 input: None,
             },
-            lanes: vec![Lane { id: LaneId::new(), name: "Take 1".into(), items: Vec::new() }],
+            lanes: vec![Lane::new("Take 1")],
+            comp: Vec::new(),
             children: Vec::new(),
         }
     }

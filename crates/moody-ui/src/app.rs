@@ -9,6 +9,7 @@ use crate::loader::Loader;
 use crate::machine::{Machine, pair};
 use crate::palette::Palette;
 use crate::settings::{self, Settings};
+use crate::takes::Takes;
 use crate::theme::{self, Theme};
 use crate::timeline::Press;
 use crate::viewfile::ViewState;
@@ -16,7 +17,7 @@ use eframe::egui::{self, Key};
 use moody_analysis::{Peaks, content_hash, default_cache_dir};
 use moody_core::{Context, Error, Journal, Phase, Punch, Recorded, Session, Store, add_recordings, new_idea_dir, placement};
 use moody_engine::{Audio, Engine, Event, Media, TakeSpec};
-use moody_model::{Colour, Input, Item, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
+use moody_model::{Colour, Input, Item, LaneId, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -54,10 +55,11 @@ pub(crate) struct InputMenu {
     choices: Vec<Input>,
 }
 
-/// A track name being edited in its header.
+/// A track name being edited in its header, or with `lane` the name of one of its takes.
 pub(crate) struct Rename {
     pub track: TrackId,
     pub text: TextField,
+    pub lane: Option<LaneId>,
 }
 
 /// A latency measurement in progress: the engine is playing the probe and recording it.
@@ -157,6 +159,8 @@ pub struct App {
     pub(crate) rename: Option<Rename>,
     /// The Sections and Tempo lanes: what is picked, dragged or being typed into.
     pub(crate) lane: Lanes,
+    /// Take lanes: a take name clicked, and the audition the engine has.
+    pub(crate) takes: Takes,
     /// The track header last clicked without a modifier, and when: a second click on its
     /// name soon after edits the name.
     pub(crate) header_click: Option<(TrackId, f64)>,
@@ -264,6 +268,7 @@ impl App {
             input_menu: None,
             rename: None,
             lane: Lanes::default(),
+            takes: Takes::default(),
             header_click: None,
             track_anchor: None,
             machine: Machine::load(&machine_path),
@@ -1041,6 +1046,13 @@ impl App {
     pub(crate) fn finish_rename(&mut self, keep: bool) {
         let Some(rename) = self.rename.take() else { return };
         let name = rename.text.text().trim();
+        if let Some(lane) = rename.lane {
+            let current = self.session.project().lane(lane).map(|(_, l)| l.name.clone());
+            if keep && !name.is_empty() && current.is_some_and(|current| current != name) {
+                self.act("take.rename", json!({ "lane": lane.to_string(), "name": name }));
+            }
+            return;
+        }
         let current = self.session.project().track(rename.track).map(|t| t.props.name.clone());
         if keep && !name.is_empty() && current.is_some_and(|current| current != name) {
             self.session.view_mut().selection.tracks = [rename.track].into();
@@ -1290,6 +1302,11 @@ impl App {
             self.engine.set_loop(wanted);
             self.loop_sent = wanted;
         }
+        let audition = self.session.view().audition;
+        if audition != self.takes.audition_sent {
+            self.engine.set_audition(audition);
+            self.takes.audition_sent = audition;
+        }
         if self.synced != Some(self.session.revision()) {
             self.engine.set_project(self.session.project(), self.session.view().composition, &self.media);
             self.synced = Some(self.session.revision());
@@ -1464,11 +1481,19 @@ pub struct Layout {
     /// The time at the left edge of the lanes.
     pub scroll_t: f64,
     pub track_h: f32,
+    /// The height of a take's row under its track.
+    pub sub_h: f32,
 }
 
 impl App {
     pub fn session(&self) -> &Session {
         &self.session
+    }
+
+    /// The session itself, for what reaches it from outside the window: finished
+    /// recordings, and tests standing in for them.
+    pub fn session_mut(&mut self) -> &mut Session {
+        &mut self.session
     }
 
     /// The project's folder, once it has been saved for the first time.
@@ -1490,6 +1515,7 @@ impl App {
             pps: self.pps,
             scroll_t: self.scroll_t,
             track_h: self.track_h,
+            sub_h: self.sub_h(),
         }
     }
 

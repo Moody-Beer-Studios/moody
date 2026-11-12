@@ -1,6 +1,6 @@
 //! Headless checks of the engine: no audio device is opened.
 
-use moody_engine::{Audio, Cmd, KernelCache, Media, Plan, Processor, Quality, compile, render};
+use moody_engine::{Audio, Cmd, KernelCache, Media, Plan, Processor, Quality, compile, compile_auditioning, render};
 use moody_model::*;
 use std::f64::consts::TAU;
 use std::sync::Arc;
@@ -519,4 +519,86 @@ fn a_folders_gain_pan_and_mute_apply_to_the_sum_of_its_children() {
     rig.apply(Op::SetTrack { id: folder, props });
     let (l, r) = rig.render(48_000, 0.0, 1.0);
     assert!(approx(l[24_000], 0.0) && approx(r[24_000], 0.0), "a muted folder silences its children");
+}
+
+/// A track whose main lane holds 1.0 from 0 to 6 s and whose take lane holds 0.5 from
+/// `take_from` to `take_to`, with the take comped in from 2 to 4 s. Returns the track
+/// and its two lanes.
+fn comped(rig: &mut Rig, take_from: f64, take_to: f64) -> (TrackId, LaneId, LaneId) {
+    let loud = rig.source(48_000, vec![dc(48_000, 6.0)]);
+    let quiet = rig.source(48_000, vec![dc(48_000, 6.0).iter().map(|v| v * 0.5).collect()]);
+    let (track, main) = rig.track(rig.root(), |_| {});
+    rig.item(main, Item::new(loud, 0.0, 6.0, 0.0));
+    let mut take = Lane::new("Take 2");
+    take.items.push(Item::new(quiet, take_from, take_to - take_from, take_from));
+    let lane = take.id;
+    rig.apply(Op::InsertLane { track, index: 1, lane: take });
+    rig.apply(Op::SetComp { track, comp: vec![CompSeg::new(lane, 2.0, 4.0)] });
+    (track, main, lane)
+}
+
+fn set_lane_mute(rig: &mut Rig, lane: LaneId, mute: bool) {
+    let name = rig.project.lane(lane).unwrap().1.name.clone();
+    rig.apply(Op::SetLane { id: lane, name, mute });
+}
+
+#[test]
+fn a_comp_plays_the_main_lane_then_the_take_then_the_main_lane_with_equal_power_crossfades() {
+    let mut rig = Rig::new();
+    let (_, main, take) = comped(&mut rig, 0.0, 6.0);
+    let rate = 48_000.0;
+    let (both, _) = rig.render(48_000, 0.0, 6.0);
+    // Half the 20 ms crossfade on each side of a boundary, in frames.
+    let half = (0.01 * rate) as usize;
+    let at = |secs: f64| (secs * rate) as usize;
+    for (secs, level) in [(1.0, 1.0), (1.985, 1.0), (2.015, 0.5), (3.0, 0.5), (3.985, 0.5), (4.015, 1.0), (5.0, 1.0)] {
+        assert!(approx(both[at(secs)], level), "at {secs} s the level is {}, not {level}", both[at(secs)]);
+    }
+    // Inside the crossfade the level moves from one take to the other without a jump.
+    for boundary in [2.0, 4.0] {
+        let zone = &both[at(boundary) - half - 2..at(boundary) + half + 2];
+        let step = zone.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+        assert!(step < 0.01, "a jump of {step} at {boundary} s");
+    }
+    // Each side alone: their gains square to one all through the crossfade.
+    set_lane_mute(&mut rig, take, true);
+    let (a, _) = rig.render(48_000, 0.0, 6.0);
+    set_lane_mute(&mut rig, take, false);
+    set_lane_mute(&mut rig, main, true);
+    let (b, _) = rig.render(48_000, 0.0, 6.0);
+    for frame in at(2.0) - half..at(2.0) + half {
+        let power = a[frame].powi(2) + (b[frame] / 0.5).powi(2);
+        assert!((power - 1.0).abs() < 1e-3, "power {power} at frame {frame}");
+    }
+    assert!(approx(a[at(3.0)], 0.0) && approx(b[at(1.0)], 0.0), "a lane is heard only where the comp has it");
+}
+
+#[test]
+fn moving_a_comp_boundary_moves_the_switch_and_no_item() {
+    let mut rig = Rig::new();
+    let (track, _, take) = comped(&mut rig, 0.0, 6.0);
+    let lanes = rig.project.track(track).unwrap().lanes.clone();
+    let (before, _) = rig.render(48_000, 0.0, 6.0);
+    rig.apply(Op::SetComp { track, comp: vec![CompSeg::new(take, 2.5, 4.0)] });
+    let (after, _) = rig.render(48_000, 0.0, 6.0);
+    let at = |secs: f64| (secs * 48_000.0) as usize;
+    assert!(approx(before[at(2.3)], 0.5) && approx(after[at(2.3)], 1.0) && approx(after[at(2.7)], 0.5));
+    assert_eq!(rig.project.track(track).unwrap().lanes, lanes);
+}
+
+#[test]
+fn a_comp_over_a_gap_in_the_take_is_silent_there_and_an_audition_plays_the_take_alone() {
+    let mut rig = Rig::new();
+    // The take only has audio from 2.5 to 3.5 s.
+    let (_, _, take) = comped(&mut rig, 2.5, 3.5);
+    let (left, _) = rig.render(48_000, 0.0, 6.0);
+    let at = |secs: f64| (secs * 48_000.0) as usize;
+    assert!(approx(left[at(2.2)], 0.0) && approx(left[at(3.0)], 0.5) && approx(left[at(3.8)], 0.0));
+    assert!(approx(left[at(1.0)], 1.0) && approx(left[at(5.0)], 1.0));
+    let composition = rig.project.compositions[0].id;
+    let plan =
+        compile_auditioning(&rig.project, composition, &rig.media, 48_000.0, Quality::Offline, &mut rig.kernels, Some(take));
+    let out = render(Arc::new(plan), 0.0, 6.0);
+    let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+    assert!(approx(left[at(1.0)], 0.0) && approx(left[at(3.0)], 0.5) && approx(left[at(5.0)], 0.0));
 }

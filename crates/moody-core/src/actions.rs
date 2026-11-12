@@ -40,10 +40,10 @@ pub struct ActionDef {
     pub run: Run,
 }
 
-const GLOBAL: &[Context] = &[Context::Global];
-const TIMELINE: &[Context] = &[Context::Timeline];
+pub(crate) const GLOBAL: &[Context] = &[Context::Global];
+pub(crate) const TIMELINE: &[Context] = &[Context::Timeline];
 
-const fn edit(
+pub(crate) const fn edit(
     id: &'static str,
     title: &'static str,
     contexts: &'static [Context],
@@ -422,6 +422,7 @@ pub fn standard() -> Vec<ActionDef> {
         edit("click.add_region", "Add click region", GLOBAL, CLICK_BARS, has_tracks, add_click_region),
         edit("click.set_pattern", "Set click pattern", TIMELINE, PATTERN, has_items, set_click_pattern),
     ];
+    actions.extend(crate::takes::actions());
     for action in &mut actions {
         action.also = ALSO.iter().find(|(id, _)| *id == action.id).map_or("", |(_, words)| words);
     }
@@ -493,9 +494,20 @@ const ALSO: &[(&str, &str)] = &[
     ("click.toggle", "metronome, click track, tick, beat"),
     ("click.add_region", "metronome, click track, tick"),
     ("click.set_pattern", "metronome, subdivision, accents, click sound, eighths"),
+    ("comp.assign", "swipe, comp, choose take, pick take, best take"),
+    ("comp.move_boundary", "comp edge, crossfade position, slide boundary"),
+    ("comp.set_fade", "crossfade length, crossfade shape, comp boundary"),
+    ("comp.flatten", "consolidate comp, bounce comp, commit takes, merge takes"),
+    ("take.rename", "name take, label take, title"),
+    ("take.move", "reorder takes, take up, take down"),
+    ("take.toggle_mute", "silence take, disable take"),
+    ("take.remove", "delete take, discard take"),
+    ("take.audition", "solo take, listen to take, preview take"),
+    ("takes.toggle", "show takes, hide takes, take lanes, playlists"),
+    ("takes.toggle_all", "show all takes, hide all takes, take lanes, playlists"),
 ];
 
-fn always(_: &Session) -> bool {
+pub(crate) fn always(_: &Session) -> bool {
     true
 }
 
@@ -507,7 +519,7 @@ fn has_range(s: &Session) -> bool {
     s.view().range.is_some()
 }
 
-fn has_tracks(s: &Session) -> bool {
+pub(crate) fn has_tracks(s: &Session) -> bool {
     !s.view().selection.tracks.is_empty()
 }
 
@@ -518,14 +530,20 @@ fn can_split(s: &Session) -> bool {
     let Some(composition) = s.project().composition(view.composition) else { return false };
     let any_selected = !view.selection.items.is_empty();
     let tracks = composition.tracks_flat();
-    let mut items = tracks.iter().flat_map(|(t, _)| t.items());
+    // Takes are never cut unless asked for by name.
+    let mut items = tracks
+        .iter()
+        .flat_map(|(t, _)| if any_selected { t.lanes.iter() } else { t.lanes[..1].iter() })
+        .flat_map(|l| l.items.iter());
     items.any(|i| i.can_split_at(at) && (!any_selected || view.selection.items.contains(&i.id)))
 }
 
 fn split(t: &mut Txn, at: f64) -> Result<(), Error> {
     let selected = t.selected_items();
     let from_selection = !selected.is_empty();
-    let targets = if from_selection { selected } else { t.items() };
+    // Without a selection, what is under the cursor on the main lanes: takes stay whole.
+    let mains: Vec<_> = t.composition().tracks_flat().iter().map(|(track, _)| track.lanes[0].id).collect();
+    let targets = if from_selection { selected } else { t.items().into_iter().filter(|p| mains.contains(&p.lane)).collect() };
     for p in targets.into_iter().filter(|p| p.item.can_split_at(at)) {
         let (left, right) = p.item.split_at(at);
         if from_selection {
@@ -1001,7 +1019,11 @@ fn copy_track(track: &Track, content: bool) -> Track {
     let mut copy = track.clone();
     copy.id = TrackId::new();
     for lane in &mut copy.lanes {
-        lane.id = moody_model::LaneId::new();
+        let new = moody_model::LaneId::new();
+        for seg in copy.comp.iter_mut().filter(|seg| seg.lane == lane.id) {
+            seg.lane = new;
+        }
+        lane.id = new;
         if !content {
             lane.items.clear();
         }

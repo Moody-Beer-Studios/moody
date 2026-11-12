@@ -1,0 +1,229 @@
+//! Takes and comps (SPEC C-1 to C-6). A track's first lane is its main lane and the others
+//! are take lanes. The comp says, by time, which take lane is heard instead of the main
+//! lane. Takes are lanes, comps are ranges: nothing here cuts an item, it only works out
+//! which parts of which items are heard, the same way for the engine, the window and
+//! flattening (ARCHITECTURE §4).
+
+use crate::{Content, Error, Fade, FadeShape, Item, Lane, LaneId, Track};
+use serde::{Deserialize, Serialize};
+
+/// The crossfade a comp boundary has until it is given another (C-4).
+pub const COMP_FADE: Fade = Fade { len: 0.02, shape: FadeShape::EqualPower };
+
+fn comp_fade() -> Fade {
+    COMP_FADE
+}
+
+/// Positions closer than this are the same place.
+const NEAR: f64 = 1e-9;
+
+/// From `start` to `end`, seconds, the track plays the take lane `lane`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompSeg {
+    pub start: f64,
+    pub end: f64,
+    pub lane: LaneId,
+    /// The crossfade at `start`, centred on it.
+    #[serde(default = "comp_fade")]
+    pub fade: Fade,
+    /// The crossfade at `end` when no segment follows straight on; when one does, that
+    /// segment's `fade` is the one heard.
+    #[serde(default = "comp_fade")]
+    pub end_fade: Fade,
+}
+
+impl CompSeg {
+    pub fn new(lane: LaneId, start: f64, end: f64) -> Self {
+        Self { start, end, lane, fade: COMP_FADE, end_fade: COMP_FADE }
+    }
+}
+
+/// A stretch of time in which one lane of a track is heard. The first runs from minus
+/// infinity and the last to infinity. A fade is the crossfade centred on that edge; there
+/// is none at the infinite ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Region {
+    pub start: f64,
+    pub end: f64,
+    pub lane: LaneId,
+    pub fade_in: Option<Fade>,
+    pub fade_out: Option<Fade>,
+}
+
+/// Part of an item as it is heard: the same item (and id) with a later start or an
+/// earlier end where a comp boundary cuts it off, and the crossfades as its fades.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Piece {
+    pub lane: LaneId,
+    pub item: Item,
+}
+
+impl Track {
+    /// The lane the track plays wherever the comp says nothing.
+    pub fn main_lane(&self) -> &Lane {
+        &self.lanes[0]
+    }
+
+    /// Whether the track has lanes besides its main lane.
+    pub fn has_takes(&self) -> bool {
+        self.lanes.len() > 1
+    }
+
+    pub fn lane(&self, id: LaneId) -> Option<&Lane> {
+        self.lanes.iter().find(|l| l.id == id)
+    }
+
+    /// Which lane is heard when, in order, covering all of time.
+    pub fn regions(&self) -> Vec<Region> {
+        let main = self.lanes[0].id;
+        let mut out = Vec::new();
+        let (mut from, mut fade_in) = (f64::NEG_INFINITY, None);
+        for (n, seg) in self.comp.iter().enumerate() {
+            if seg.start > from + NEAR {
+                out.push(Region { start: from, end: seg.start, lane: main, fade_in, fade_out: Some(seg.fade) });
+            }
+            let next = self.comp.get(n + 1).filter(|next| next.start <= seg.end + NEAR);
+            let fade_out = next.map_or(seg.end_fade, |next| next.fade);
+            out.push(Region {
+                start: seg.start,
+                end: seg.end,
+                lane: seg.lane,
+                fade_in: Some(seg.fade),
+                fade_out: Some(fade_out),
+            });
+            (from, fade_in) = (seg.end, Some(fade_out));
+        }
+        out.push(Region { start: from, end: f64::INFINITY, lane: main, fade_in, fade_out: None });
+        out
+    }
+
+    /// What the track plays, lane by lane: what the comp picks, crossfaded at its
+    /// boundaries, leaving out muted lanes. When `audition` is one of the track's lanes,
+    /// that lane plays alone and whole instead. Muted items are included.
+    pub fn pieces(&self, audition: Option<LaneId>) -> Vec<Piece> {
+        let regions = match audition.filter(|a| self.lane(*a).is_some()) {
+            Some(lane) => {
+                vec![Region { start: f64::NEG_INFINITY, end: f64::INFINITY, lane, fade_in: None, fade_out: None }]
+            }
+            None => self.regions().into_iter().filter(|r| self.lane(r.lane).is_some_and(|l| !l.mute)).collect(),
+        };
+        let mut out = Vec::new();
+        for region in regions {
+            let Some(lane) = self.lane(region.lane) else { continue };
+            out.extend(lane.items.iter().filter_map(|item| clip(item, &region)).map(|item| Piece { lane: lane.id, item }));
+        }
+        out
+    }
+}
+
+/// `item` as far as it is heard in `region`: each side runs half a crossfade past the
+/// region's edge and fades there. Where the item itself begins or ends inside a
+/// crossfade, its fade reaches to where the crossfade ends, unless its own is longer.
+fn clip(item: &Item, region: &Region) -> Option<Item> {
+    let half = |fade: Option<Fade>| fade.map_or(0.0, |f| f.len * 0.5);
+    let (lo, hi) = (region.start - half(region.fade_in), region.end + half(region.fade_out));
+    let (start, end) = (item.start.max(lo), item.end().min(hi));
+    if end - start <= NEAR {
+        return None;
+    }
+    let (cut_start, cut_end) = (start > item.start, end < item.end());
+    let mut piece = item.clone();
+    if !cut_start && !cut_end {
+        return Some(piece);
+    }
+    if let Content::Audio { offset, .. } = &mut piece.content {
+        *offset += start - item.start;
+    }
+    piece.start = start;
+    piece.len = end - start;
+    if let Some(fade) = region.fade_in {
+        let len = region.start + fade.len * 0.5 - start;
+        if cut_start || len > item.fade_in.len {
+            piece.fade_in = Fade { len: len.max(0.0), shape: fade.shape };
+        }
+    }
+    if let Some(fade) = region.fade_out {
+        let len = end - (region.end - fade.len * 0.5);
+        if cut_end || len > item.fade_out.len {
+            piece.fade_out = Fade { len: len.max(0.0), shape: fade.shape };
+        }
+    }
+    let both = piece.fade_in.len + piece.fade_out.len;
+    if both > piece.len {
+        let scale = piece.len / both;
+        piece.fade_in.len *= scale;
+        piece.fade_out.len *= scale;
+    }
+    Some(piece)
+}
+
+/// Why `comp` cannot be the comp of `track`, if it cannot: segments are in order, do not
+/// overlap, have a length, and each names a take lane of the track.
+pub fn check(track: &Track, comp: &[CompSeg]) -> Result<(), Error> {
+    for (n, seg) in comp.iter().enumerate() {
+        let fades = [seg.fade.len, seg.end_fade.len];
+        if !(seg.start.is_finite() && seg.end.is_finite() && seg.start >= 0.0 && seg.end > seg.start) {
+            return Err(Error::Invalid("a comp segment runs from a time to a later one".into()));
+        }
+        if fades.iter().any(|f| !f.is_finite() || *f < 0.0) {
+            return Err(Error::Invalid("a comp crossfade has a length that is negative or not a number".into()));
+        }
+        if !track.lanes.iter().skip(1).any(|l| l.id == seg.lane) {
+            return Err(Error::Invalid(format!(
+                "the comp of track {} names {}, which is not one of its take lanes",
+                track.id, seg.lane
+            )));
+        }
+        if comp.get(n + 1).is_some_and(|next| next.start < seg.end - NEAR) {
+            return Err(Error::Invalid("comp segments must be in order and not overlap".into()));
+        }
+    }
+    Ok(())
+}
+
+/// `comp` with `start..end` played by `lane`, or, when `lane` is the main lane, given back
+/// to it. What was there before is cut back; neighbours on the same lane are joined.
+pub fn assign(comp: &[CompSeg], main: LaneId, lane: LaneId, start: f64, end: f64) -> Vec<CompSeg> {
+    let mut out = Vec::new();
+    for seg in comp {
+        if seg.end <= start + NEAR || seg.start >= end - NEAR {
+            out.push(*seg);
+            continue;
+        }
+        if seg.start < start - NEAR {
+            out.push(CompSeg { end: start, ..*seg });
+        }
+        if seg.end > end + NEAR {
+            out.push(CompSeg { start: end, ..*seg });
+        }
+    }
+    if lane != main {
+        out.push(CompSeg::new(lane, start, end));
+    }
+    out.sort_by(|a, b| a.start.total_cmp(&b.start));
+    tidy(&mut out);
+    out
+}
+
+/// Joins segments of the same lane that meet, and drops empty ones.
+pub fn tidy(comp: &mut Vec<CompSeg>) {
+    comp.retain(|seg| seg.end - seg.start > NEAR);
+    let mut out: Vec<CompSeg> = Vec::with_capacity(comp.len());
+    for seg in comp.drain(..) {
+        match out.last_mut() {
+            Some(prev) if prev.lane == seg.lane && seg.start <= prev.end + NEAR => {
+                prev.end = prev.end.max(seg.end);
+                prev.end_fade = seg.end_fade;
+            }
+            _ => out.push(seg),
+        }
+    }
+    *comp = out;
+}
+
+/// The times at which a comp switches from one lane to another, in order.
+pub fn boundaries(comp: &[CompSeg]) -> Vec<f64> {
+    let mut out: Vec<f64> = comp.iter().flat_map(|seg| [seg.start, seg.end]).collect();
+    out.dedup_by(|a, b| (*a - *b).abs() <= NEAR);
+    out
+}

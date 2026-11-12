@@ -101,22 +101,29 @@ pub fn placement(file_start: f64, secs: f64, from: f64, until: f64) -> Option<Pl
 
 /// Adds the takes of one recording as sources and items, as one undo step, and selects
 /// the new items. An item runs from the punch-in to the punch-out or stop; what the file
-/// holds outside that stays behind its edges and can be dragged out (R-4).
+/// holds outside that stays behind its edges and can be dragged out (R-4). Recorded over
+/// existing items, or on a track that has takes, it goes on a new take lane (R-5).
 pub fn add_recordings(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
     session.edit("Record", |t| {
         let mut added = Vec::new();
         for take in takes {
-            let Some(lane) = t.project().track(take.track).and_then(|track| track.lanes.first()).map(|lane| lane.id) else {
-                continue;
-            };
+            let Some(track) = t.project().track(take.track) else { continue };
             let Some(Placement { start, len, offset }) = placement(take.file_start, take.source.secs(), take.from, take.until)
             else {
                 continue;
             };
             let item = Item::new(take.source.id, start, len, offset);
+            // Over what is there already, a recording becomes a take and the comp plays
+            // it; what was there stays exactly as it was (R-5).
+            let over = track.lanes[0].items.iter().any(|i| i.start < item.end() && i.end() > item.start);
+            let (lane, as_take) = (track.lanes[0].id, over || track.has_takes());
             added.push(item.id);
             t.apply(Op::AddSource(take.source))?;
-            t.apply(Op::InsertItem { lane, item })?;
+            if as_take {
+                crate::takes::record_take(t, take.track, item)?;
+            } else {
+                t.apply(Op::InsertItem { lane, item })?;
+            }
         }
         if added.is_empty() {
             return Err(Error::Refused("nothing was recorded".into()));

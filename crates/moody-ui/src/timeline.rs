@@ -5,14 +5,15 @@
 use crate::app::{App, DEFAULT_INPUT, ERASE, GLUE, MUTE, RANGE, Rename, SELECT, SPLIT};
 use crate::field::TextField;
 use crate::lanes::GLOBAL_H;
+use crate::takes::Canvas;
 use crate::theme::tint;
-use eframe::egui::{self, Align2, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
+use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
-use moody_model::{Content, FadeShape, Input, Item, ItemId, Parent, TempoMap, TrackId, TrackSlot};
+use moody_model::{Content, FadeShape, Input, Item, ItemId, LaneId, Parent, TempoMap, TrackId, TrackSlot};
 use serde_json::{Value, json};
 use std::path::Path;
 
-const HEADER_W: f32 = 200.0;
+pub(crate) const HEADER_W: f32 = 200.0;
 pub(crate) const RULER_H: f32 = 28.0;
 /// The timeline never ends before this, so there is room to record into.
 const MIN_EXTENT: f64 = 30.0;
@@ -86,6 +87,20 @@ pub(crate) enum Press {
         /// not when it grabbed an edge.
         click_clears: bool,
     },
+    /// A swipe along a take's row with the Select tool, from the time `from`.
+    Swipe {
+        lane: LaneId,
+        from: f64,
+        at: Pos2,
+        moved: bool,
+    },
+    /// Dragging the comp boundary that was at `at` on `track`.
+    Boundary {
+        track: TrackId,
+        at: f64,
+        grab: Pos2,
+        moved: bool,
+    },
 }
 
 /// Where a dragged track header would land.
@@ -151,13 +166,14 @@ impl App {
 
     /// Where the row of the track list at `row` is on screen: its top and bottom.
     fn row_span(&self, lanes: Rect, row: usize) -> (f32, f32) {
-        let top = lanes.top() + row as f32 * self.track_h - self.scroll_y;
-        (top, top + self.track_h)
+        let top = lanes.top() + self.row_top(row) - self.scroll_y;
+        (top, top + self.track_rows().get(row).map_or(self.track_h, |r| self.row_h(r)))
     }
 
     /// The row at screen height `y`; one past the last row when below them.
     fn row_at_y(&self, lanes: Rect, y: f32) -> usize {
-        ((y - lanes.top() + self.scroll_y) / self.track_h).max(0.0) as usize
+        let (y, rows) = ((y - lanes.top() + self.scroll_y).max(0.0), self.track_rows());
+        rows.iter().position(|r| y < r.top + self.row_h(r)).unwrap_or(rows.len())
     }
 
     /// The folding triangle of a header: where it is clicked.
@@ -292,7 +308,7 @@ impl App {
             Some(self.session.project().item(*item)?.track.id)
         })?;
         let row = self.rows().iter().position(|(id, _)| *id == track)?;
-        Some((row as f32 + 0.5) * self.track_h - self.scroll_y)
+        Some(self.row_top(row) + 0.5 * self.track_h - self.scroll_y)
     }
 
     /// Track-height zoom keeps the selection in place when it is on screen.
@@ -395,7 +411,7 @@ impl App {
 
     /// Where the name of the track on `row` is drawn in its header, and clicked to edit.
     fn name_rect(&self, lanes: Rect, row: usize, depth: usize) -> Rect {
-        let y0 = lanes.top() + row as f32 * self.track_h - self.scroll_y;
+        let y0 = lanes.top() + self.row_top(row) - self.scroll_y;
         let left = lanes.left() - HEADER_W + 26.0 + depth as f32 * 12.0;
         let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + self.track_h - 1.0);
         let right = if self.track_h >= 20.0 { input_label(&buttons).left() - 4.0 } else { lanes.left() - 8.0 };
@@ -407,13 +423,15 @@ impl App {
             return None;
         }
         let y = p.y - lanes.top() + self.scroll_y;
-        let row = (y / self.track_h) as usize;
-        let track = self.session.project().track(rows.get(row)?.0)?;
+        // Items are worked on in a track's own row, and only while it has no takes: with
+        // takes, that row shows what the comp plays, and the comp is edited instead.
+        let row = self.spot(y).filter(|spot| spot.lane.is_none())?.row;
+        let track = self.session.project().track(rows.get(row)?.0).filter(|track| !track.has_takes())?;
         let t = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
         // The last one drawn is on top.
         let item = track.items().filter(|it| t >= it.start && t < it.end()).last()?;
         let x = ((t - item.start) * self.pps) as f32;
-        let zone = zone_at(x, y - row as f32 * self.track_h - 2.0, (item.len * self.pps) as f32);
+        let zone = zone_at(x, y - self.row_top(row) - 2.0, (item.len * self.pps) as f32);
         Some(Hit { item: item.id, zone })
     }
 
@@ -484,6 +502,43 @@ impl App {
             Zone::FadeOut => self.preview("item.set_fade_out", json!({ "seconds": (orig.fade_out.len - dt).max(0.0) })),
             // A tenth of a decibel per point.
             Zone::Gain => self.preview("item.set_gain", json!({ "db": (orig.gain_db - dy as f64 * 0.1).clamp(-60.0, 24.0) })),
+        }
+    }
+
+    /// The waveform of an audio item drawn in `r`, between the screen columns `span`: one
+    /// min/max column per point, emitted as a triangle strip into the frame's one mesh.
+    pub(crate) fn draw_wave(&self, mesh: &mut Mesh, item: &Item, r: Rect, span: (f32, f32), wave: Color32) {
+        let Content::Audio { source, offset } = &item.content else { return };
+        let (Some(audio), Some(peaks)) = (self.media.get(*source), self.peaks.get(source)) else { return };
+        let (pps, x0, offset) = (self.pps, r.left(), *offset);
+        let cy = r.center().y;
+        let amp = (r.height() * 0.5 - 1.0) * self.wave_zoom * db_to_gain(item.gain_db);
+        let limit = r.height() * 0.5;
+        let col = 1.0 / pps;
+        let base = mesh.vertices.len() as u32;
+        let mut n = 0u32;
+        let mut x = span.0;
+        while x <= span.1 {
+            let local = ((x - x0) as f64 / pps).max(0.0);
+            let (lo, hi) = peaks.range(audio.rate, &audio.channels, offset + local, offset + local + col);
+            let mut fade = 1.0;
+            if local < item.fade_in.len {
+                fade *= curve(item.fade_in.shape, local / item.fade_in.len);
+            }
+            if item.len - local < item.fade_out.len {
+                fade *= curve(item.fade_out.shape, (item.len - local) / item.fade_out.len);
+            }
+            let top = (hi * amp * fade).clamp(0.5, limit);
+            let bottom = (-lo * amp * fade).clamp(0.5, limit);
+            mesh.colored_vertex(pos2(x, cy - top), wave);
+            mesh.colored_vertex(pos2(x, cy + bottom), wave);
+            if n > 0 {
+                let i = base + n * 2;
+                mesh.add_triangle(i - 2, i - 1, i);
+                mesh.add_triangle(i - 1, i + 1, i);
+            }
+            n += 1;
+            x += 1.0;
         }
     }
 
@@ -607,7 +662,7 @@ impl App {
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         }
         self.view_h = lanes.height();
-        let total_h = rows.len() as f32 * self.track_h;
+        let total_h = self.rows_height();
         self.view_dur = view_w / self.pps;
         // Never more than 30% of the view empty past the content, in either axis.
         let max_t = (end - 0.7 * self.view_dur).max(0.0);
@@ -634,7 +689,7 @@ impl App {
         // ---- pointer --------------------------------------------------------------
         let time_at = |app: &App, p: Pos2| app.scroll_t + (p.x - lanes.left()) as f64 / app.pps;
         let row_at =
-            |app: &App, p: Pos2| rows.get(((p.y - lanes.top() + app.scroll_y) / app.track_h).max(0.0) as usize).map(|r| r.0);
+            |app: &App, p: Pos2| app.spot(p.y - lanes.top() + app.scroll_y).and_then(|spot| rows.get(spot.row)).map(|r| r.0);
         let snap = !mods.command;
 
         for file in ui.input(|i| i.raw.dropped_files.clone()) {
@@ -649,6 +704,9 @@ impl App {
         // A press outside the name being edited commits it; one inside belongs to the text.
         let in_name = |app: &App, p: Pos2| {
             let rename = app.rename.as_ref()?;
+            if let Some(lane) = rename.lane {
+                return app.take_name_rect(lanes, lane).map(|r| r.contains(p));
+            }
             let row = rows.iter().position(|r| r.0 == rename.track)?;
             Some(app.name_rect(lanes, row, rows[row].1).contains(p))
         };
@@ -675,10 +733,11 @@ impl App {
                 }
             } else if let Some(folder) = self.disclosure_at(lanes, p, &rows) {
                 self.act("track.toggle_folded", json!({ "track": folder.to_string() }));
+            } else if p.x < lanes.left() && p.y >= lanes.top() && self.press_take_header(p, lanes, now) {
             } else if p.x < lanes.left() && p.y >= lanes.top() {
                 if let Some(track) = row_at(self, p) {
                     let row = rows.iter().position(|r| r.0 == track).unwrap_or(0);
-                    let y0 = lanes.top() + row as f32 * self.track_h - self.scroll_y;
+                    let y0 = lanes.top() + self.row_top(row) - self.scroll_y;
                     let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + self.track_h - 1.0);
                     let actions = ["track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
                     let button = buttons.iter().position(|b| b.contains(p));
@@ -710,7 +769,7 @@ impl App {
                             match self.header_click.take() {
                                 Some((last, at)) if last == track && now - at < 0.5 => {
                                     let text = self.session.project().track(track).map(|t| t.props.name.clone());
-                                    self.rename = text.map(|text| Rename { track, text: TextField::new(text) });
+                                    self.rename = text.map(|text| Rename { track, text: TextField::new(text), lane: None });
                                 }
                                 _ => self.header_click = Some((track, now)),
                             }
@@ -725,6 +784,7 @@ impl App {
                 let (anchor, edge) = self.range_anchor(p, lanes, snap);
                 let before = self.session.view().range;
                 self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: !edge };
+            } else if self.press_takes(p, lanes, snap) {
             } else if let Some(hit) = &hit {
                 let selected = self.session.view().selection.items.contains(&hit.item);
                 let only = |app: &mut App| app.session.view_mut().selection.items = [hit.item].into();
@@ -777,6 +837,7 @@ impl App {
             self.apply_drag(p, snap, mods.ctrl);
             self.drag_range(p, lanes, snap);
             self.drag_header(p, lanes, &rows);
+            self.drag_takes(p, lanes, snap);
         }
         if released {
             match std::mem::replace(&mut self.press, Press::None) {
@@ -791,6 +852,8 @@ impl App {
                     let parent = drop.parent.map(|id| id.to_string()).unwrap_or_default();
                     self.act("track.move_to", json!({ "parent": parent, "index": drop.index }));
                 }
+                // A click on a take's row places the playhead, as on empty space.
+                Press::Swipe { moved: false, from, .. } => self.act("cursor.set", json!({ "seconds": from })),
                 // A plain click on one of several selected items selects just that one.
                 Press::Item { id, moved: false, .. } => self.session.view_mut().selection.items = [id].into(),
                 _ => {}
@@ -810,6 +873,10 @@ impl App {
                 Zone::FadeIn | Zone::FadeOut => CursorIcon::Crosshair,
                 Zone::Gain => CursorIcon::ResizeVertical,
             });
+        } else if matches!(self.press, Press::Boundary { .. })
+            || (self.tool == SELECT && over.is_some_and(|p| self.boundary_at(p, lanes).is_some()))
+        {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if hit.is_some() && self.tool == SPLIT {
             ui.ctx().set_cursor_icon(CursorIcon::VerticalText);
         } else if self.tool == RANGE && over.is_some_and(|p| lanes.contains(p) || (p.y < lanes.top() && p.x >= lanes.left())) {
@@ -873,16 +940,19 @@ impl App {
             }
         }
 
-        let first = (app.scroll_y / track_h) as usize;
-        let last = (((app.scroll_y + lanes.height()) / track_h) as usize + 1).min(rows.len());
         let mut mesh = Mesh::default();
-        let mut hot: Option<(Rect, &Item)> = None;
-        for (row, (track_id, depth)) in rows.iter().enumerate().take(last).skip(first) {
+        let mut hot: Option<(Rect, Item)> = None;
+        let canvas = Canvas { lanes, lane_clip: &lane_clip, head_clip: &head_clip };
+        let geometry = app.track_rows();
+        for (row, ((track_id, depth), place)) in rows.iter().zip(&geometry).enumerate() {
             let Some(track) = project.track(*track_id) else { continue };
             let props = &track.props;
             let colour = props.colour.map_or(app.theme.tracks[row % app.theme.tracks.len()], |c| [c.0, c.1, c.2]);
-            let y0 = lanes.top() + row as f32 * track_h - app.scroll_y;
+            let y0 = lanes.top() + place.top - app.scroll_y;
             let y1 = y0 + track_h;
+            if y0 + app.row_h(place) < lanes.top() || y0 > lanes.bottom() {
+                continue;
+            }
             let track_selected = selection.tracks.contains(track_id);
             let head = if track_selected { app.theme.selected } else { app.theme.panel };
             lane_clip.rect_filled(Rect::from_min_max(pos2(lanes.left(), y0), pos2(lanes.right(), y1 - 1.0)), 0.0, app.theme.lane);
@@ -902,7 +972,7 @@ impl App {
                 };
                 head_clip.add(Shape::convex_polygon(points, app.theme.dim, Stroke::NONE));
             }
-            match app.rename.as_ref().filter(|r| r.track == *track_id) {
+            match app.rename.as_ref().filter(|r| r.track == *track_id && r.lane.is_none()) {
                 Some(rename) => {
                     let field = app.name_rect(lanes, row, *depth).shrink2(egui::vec2(0.0, 4.0));
                     head_clip.rect_filled(field, 3.0, app.theme.bg);
@@ -955,7 +1025,13 @@ impl App {
                 }
             }
 
-            for item in track.items() {
+            app.draw_disclosure(&canvas, track, place, y0);
+            // With takes, the row shows what plays: the pieces the engine plays.
+            let shown: Vec<Item> = match track.has_takes() {
+                true => track.pieces(None).into_iter().map(|piece| piece.item).collect(),
+                false => track.items().cloned().collect(),
+            };
+            for item in &shown {
                 if item.end() <= t_left || item.start >= t_right {
                     continue;
                 }
@@ -969,7 +1045,7 @@ impl App {
                 if hit.as_ref().is_some_and(|h| h.item == item.id)
                     || matches!(&app.press, Press::Item { id, .. } if *id == item.id)
                 {
-                    hot = Some((r, item));
+                    hot = Some((r, item.clone()));
                 }
 
                 // Waveform: one min/max column per point, emitted as a triangle strip
@@ -993,39 +1069,9 @@ impl App {
                         None
                     }
                 };
-                if let Some(((audio, peaks), offset)) = audio {
+                if audio.is_some() {
                     let wave = app.theme.wave(tint(colour, strength, app.theme.lane));
-                    let cy = r.center().y;
-                    let amp = (r.height() * 0.5 - 1.0) * app.wave_zoom * db_to_gain(item.gain_db);
-                    let limit = r.height() * 0.5;
-                    let xa = x0.max(lanes.left()).floor();
-                    let xb = (x1 - 1.0).min(lanes.right());
-                    let col = 1.0 / pps;
-                    let base = mesh.vertices.len() as u32;
-                    let mut n = 0u32;
-                    let mut x = xa;
-                    while x <= xb {
-                        let local = ((x - x0) as f64 / pps).max(0.0);
-                        let (lo, hi) = peaks.range(audio.rate, &audio.channels, offset + local, offset + local + col);
-                        let mut fade = 1.0;
-                        if local < item.fade_in.len {
-                            fade *= curve(item.fade_in.shape, local / item.fade_in.len);
-                        }
-                        if item.len - local < item.fade_out.len {
-                            fade *= curve(item.fade_out.shape, (item.len - local) / item.fade_out.len);
-                        }
-                        let top = (hi * amp * fade).clamp(0.5, limit);
-                        let bottom = (-lo * amp * fade).clamp(0.5, limit);
-                        mesh.colored_vertex(pos2(x, cy - top), wave);
-                        mesh.colored_vertex(pos2(x, cy + bottom), wave);
-                        if n > 0 {
-                            let i = base + n * 2;
-                            mesh.add_triangle(i - 2, i - 1, i);
-                            mesh.add_triangle(i - 1, i + 1, i);
-                        }
-                        n += 1;
-                        x += 1.0;
-                    }
+                    app.draw_wave(&mut mesh, item, r, (x0.max(lanes.left()).floor(), (x1 - 1.0).min(lanes.right())), wave);
                 }
 
                 if r.width() > 48.0 && track_h > 30.0 {
@@ -1059,6 +1105,10 @@ impl App {
                     tint([app.theme.armed.r(), app.theme.armed.g(), app.theme.armed.b()], 0.5, app.theme.lane),
                 );
             }
+            if track.has_takes() {
+                app.draw_boundaries(&canvas, track, y0, hover);
+            }
+            app.draw_take_rows(&canvas, &mut mesh, track, place, y0, colour);
         }
         lane_clip.add(Shape::mesh(mesh));
         // The range: a quiet band over the lanes, and a stronger bar in the ruler.
@@ -1097,7 +1147,7 @@ impl App {
 
         // The smart zone under the pointer lights up before the click; during a gain
         // drag the level is shown.
-        if let (Some((r, item)), Some(zone), true) = (hot, active_zone, app.tool == SELECT) {
+        if let (Some((r, item)), Some(zone), true) = (&hot, active_zone, app.tool == SELECT) {
             let (x0, x1, y0, y1, w) = (r.left(), r.right(), r.top(), r.bottom(), r.width());
             let lit = match zone {
                 Zone::Body => None,

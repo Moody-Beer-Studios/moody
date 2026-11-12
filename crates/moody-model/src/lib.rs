@@ -2,6 +2,7 @@
 //! that change them, and the text format they are stored in. No audio, no UI, no I/O.
 
 mod click;
+pub mod comp;
 mod id;
 pub mod migrate;
 mod op;
@@ -10,6 +11,7 @@ mod section;
 mod tempo;
 
 pub use click::{Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
+pub use comp::{COMP_FADE, CompSeg, Piece, Region};
 pub use id::{CompositionId, ItemId, LaneId, SectionId, SourceId, TrackId};
 pub use op::Op;
 pub use project::{

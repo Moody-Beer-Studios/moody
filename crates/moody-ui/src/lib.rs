@@ -10,6 +10,7 @@ mod loader;
 mod machine;
 mod palette;
 mod settings;
+mod takes;
 mod theme;
 mod timeline;
 mod viewfile;

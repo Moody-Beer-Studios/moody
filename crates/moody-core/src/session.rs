@@ -22,6 +22,10 @@ pub struct View {
     /// Folders whose children are hidden in the track list. Not saved, not undoable.
     pub folded: BTreeSet<TrackId>,
     pub selection: Selection,
+    /// The tracks whose take lanes are shown under them (C-1).
+    pub takes_shown: BTreeSet<TrackId>,
+    /// The lane that plays alone on its track in place of the comp, until switched off (C-6).
+    pub audition: Option<LaneId>,
 }
 
 impl View {
@@ -147,7 +151,15 @@ impl Session {
         let composition = project.compositions.first().expect("a project has at least one composition").id;
         Self {
             project,
-            view: View { composition, cursor: 0.0, range: None, folded: BTreeSet::new(), selection: Selection::default() },
+            view: View {
+                composition,
+                cursor: 0.0,
+                range: None,
+                folded: BTreeSet::new(),
+                selection: Selection::default(),
+                takes_shown: BTreeSet::new(),
+                audition: None,
+            },
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
@@ -372,5 +384,9 @@ impl Session {
             selection.items.retain(|id| alive.contains(id));
         }
         selection.tracks.retain(|id| project.track(*id).is_some());
+        // An audition stops with its lane.
+        if self.view.audition.is_some_and(|lane| project.lane(lane).is_none()) {
+            self.view.audition = None;
+        }
     }
 }

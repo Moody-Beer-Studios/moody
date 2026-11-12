@@ -5,11 +5,11 @@
 use crate::Error;
 use crate::device::{Input, Load, Output, Stats, observe, pick_output};
 use crate::media::Media;
-use crate::plan::{KernelCache, Plan, compile};
+use crate::plan::{KernelCache, Plan, compile_auditioning};
 use crate::processor::{Cmd, Control, Processor};
 use crate::recorder::{Recorder, Take, TakeSpec};
 use moody_dsp::resample::Quality;
-use moody_model::{CompositionId, Project};
+use moody_model::{CompositionId, LaneId, Project};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -40,6 +40,8 @@ pub struct Engine {
     output: Option<Output>,
     stats: Arc<Stats>,
     doc: Option<Doc>,
+    /// The take lane being auditioned, if one is.
+    audition: Option<LaneId>,
     kernels: KernelCache,
     want_rate: Option<u32>,
     buffer: Option<u32>,
@@ -72,6 +74,7 @@ impl Engine {
             output: None,
             stats: Arc::new(Stats::default()),
             doc: None,
+            audition: None,
             kernels: KernelCache::default(),
             want_rate: None,
             buffer: None,
@@ -88,7 +91,15 @@ impl Engine {
 
     fn compile(&mut self, rate: f64) -> Arc<Plan> {
         Arc::new(match &self.doc {
-            Some(doc) => compile(&doc.project, doc.composition, &doc.media, rate, Quality::Realtime, &mut self.kernels),
+            Some(doc) => compile_auditioning(
+                &doc.project,
+                doc.composition,
+                &doc.media,
+                rate,
+                Quality::Realtime,
+                &mut self.kernels,
+                self.audition,
+            ),
             None => Plan::empty(rate),
         })
     }
@@ -172,6 +183,15 @@ impl Engine {
     /// document; playback continues across the swap.
     pub fn set_project(&mut self, project: &Project, composition: CompositionId, media: &Media) {
         self.doc = Some(Doc { project: project.clone(), composition, media: media.clone() });
+        if let Some(rate) = self.rate() {
+            let plan = self.compile(rate as f64);
+            self.control.send(Cmd::Plan(plan));
+        }
+    }
+
+    /// Plays only the lane `audition` on its track, whole, until it is given `None` (C-6).
+    pub fn set_audition(&mut self, audition: Option<LaneId>) {
+        self.audition = audition;
         if let Some(rate) = self.rate() {
             let plan = self.compile(rate as f64);
             self.control.send(Cmd::Plan(plan));

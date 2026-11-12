@@ -5,7 +5,7 @@ use crate::click::ClickSamples;
 use crate::media::{Audio, Media};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
-use moody_model::{ClickSound, CompositionId, Content, Fade, Item, Project, TempoMap, Track};
+use moody_model::{ClickSound, CompositionId, Content, Fade, Item, LaneId, Project, TempoMap, Track};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -82,6 +82,8 @@ struct Compiler<'a> {
     quality: Quality,
     kernels: &'a mut KernelCache,
     any_solo: bool,
+    /// The lane that plays alone and whole on its track (C-6).
+    audition: Option<LaneId>,
     tempo: &'a TempoMap,
     /// The click sounds at this rate, made once per compile.
     sounds: HashMap<ClickSound, Arc<ClickSamples>>,
@@ -101,7 +103,10 @@ impl Compiler<'_> {
         let muted = !props.solo && (muted || props.mute);
         let solo = solo || props.solo;
         if !muted && (solo || !self.any_solo) && gain != [0.0, 0.0] {
-            let items: Vec<PlanItem> = track.items().filter(|item| !item.mute).filter_map(|item| self.item(item)).collect();
+            // What the comp picks, cut at its boundaries and crossfaded there (C-2 to C-4).
+            let pieces = track.pieces(self.audition);
+            let items: Vec<PlanItem> =
+                pieces.iter().map(|piece| &piece.item).filter(|item| !item.mute).filter_map(|item| self.item(item)).collect();
             if !items.is_empty() {
                 self.out.push(PlanTrack { gain, items });
             }
@@ -147,11 +152,25 @@ pub fn compile(
     quality: Quality,
     kernels: &mut KernelCache,
 ) -> Plan {
+    compile_auditioning(project, composition, media, rate, quality, kernels, None)
+}
+
+/// As `compile`, with the track that has the lane `audition` playing that lane alone and
+/// whole, in place of its comp.
+pub fn compile_auditioning(
+    project: &Project,
+    composition: CompositionId,
+    media: &Media,
+    rate: f64,
+    quality: Quality,
+    kernels: &mut KernelCache,
+    audition: Option<LaneId>,
+) -> Plan {
     let Some(composition) = project.composition(composition) else { return Plan::empty(rate) };
     let any_solo = composition.tracks_flat().iter().any(|(t, _)| t.props.solo);
     let tempo = &composition.props.tempo;
     let sounds = HashMap::new();
-    let mut compiler = Compiler { media, rate, quality, kernels, any_solo, tempo, sounds, out: Vec::new() };
+    let mut compiler = Compiler { media, rate, quality, kernels, any_solo, audition, tempo, sounds, out: Vec::new() };
     for track in &composition.tracks {
         compiler.track(track, [1.0, 1.0], false, false);
     }

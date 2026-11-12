@@ -1,0 +1,329 @@
+//! Take lanes in the timeline (C-1 to C-3): how tall a track is with its takes shown, the
+//! rows of its lanes under it, and the swipe and boundary gestures. The top row of a
+//! track with takes shows what plays, cut as the engine cuts it.
+
+use crate::app::{App, Rename, SELECT};
+use crate::theme::tint;
+use crate::timeline::{HEADER_W, Press};
+use eframe::egui::{Align2, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
+use moody_model::comp::boundaries;
+use moody_model::{LaneId, Track, TrackId};
+use serde_json::{Value, json};
+
+/// What the window keeps about take lanes besides the session's view state.
+#[derive(Default)]
+pub(crate) struct Takes {
+    /// The take name last clicked, and when: a second click soon after edits it.
+    click: Option<(LaneId, f64)>,
+    /// The audition the engine was last given.
+    pub audition_sent: Option<LaneId>,
+}
+
+/// Where a track is in the lanes.
+pub(crate) struct Row {
+    pub track: TrackId,
+    pub depth: usize,
+    /// From the top of the first track, before scrolling.
+    pub top: f32,
+    /// The lanes drawn as rows under the track's own row, main lane first; none while its
+    /// takes are hidden.
+    pub lanes: Vec<LaneId>,
+}
+
+/// What a height in the lanes is over: a track's own row, or one of its lane rows.
+pub(crate) struct Spot {
+    pub row: usize,
+    pub lane: Option<usize>,
+}
+
+/// The parts of the timeline a track's rows are drawn into.
+pub(crate) struct Canvas<'a> {
+    pub lanes: Rect,
+    pub lane_clip: &'a Painter,
+    pub head_clip: &'a Painter,
+}
+
+impl App {
+    /// The height of a lane row: a little lower than a track's own.
+    pub(crate) fn sub_h(&self) -> f32 {
+        (self.track_h * 0.7).round().max(14.0)
+    }
+
+    /// The tracks in display order, where they are and which lane rows they show.
+    pub(crate) fn track_rows(&self) -> Vec<Row> {
+        let view = self.session.view();
+        let Some(composition) = self.session.project().composition(view.composition) else { return Vec::new() };
+        let mut top = 0.0;
+        let mut out = Vec::new();
+        // A folded folder hides what is inside it.
+        for (track, depth) in view.visible_tracks(composition) {
+            let shown = track.has_takes() && view.takes_shown.contains(&track.id);
+            let lanes = if shown { track.lanes.iter().map(|l| l.id).collect() } else { Vec::new() };
+            let row = Row { track: track.id, depth, top, lanes };
+            top += self.row_h(&row);
+            out.push(row);
+        }
+        out
+    }
+
+    pub(crate) fn row_h(&self, row: &Row) -> f32 {
+        self.track_h + row.lanes.len() as f32 * self.sub_h()
+    }
+
+    /// The top of the track on `row`, from the top of the first track.
+    pub(crate) fn row_top(&self, row: usize) -> f32 {
+        self.track_rows().get(row).map_or(row as f32 * self.track_h, |r| r.top)
+    }
+
+    /// The height of all tracks together.
+    pub(crate) fn rows_height(&self) -> f32 {
+        self.track_rows().last().map_or(0.0, |r| r.top + self.row_h(r))
+    }
+
+    /// What is at `y`, measured from the top of the first track. Above it is the first.
+    pub(crate) fn spot(&self, y: f32) -> Option<Spot> {
+        let (y, rows) = (y.max(0.0), self.track_rows());
+        let row = rows.iter().rposition(|r| r.top <= y)?;
+        let r = &rows[row];
+        if y >= r.top + self.row_h(r) {
+            return None;
+        }
+        let below = y - r.top - self.track_h;
+        let lane = (below >= 0.0).then(|| ((below / self.sub_h()) as usize).min(r.lanes.len().saturating_sub(1)));
+        Some(Spot { row, lane })
+    }
+
+    /// The disclosure control of a track with takes, at the foot of its header.
+    fn disclosure(&self, lanes: Rect, y0: f32, depth: usize) -> Option<Rect> {
+        let left = lanes.left() - HEADER_W + 20.0 + depth as f32 * 12.0;
+        (self.track_h >= 36.0).then(|| Rect::from_min_size(pos2(left, y0 + self.track_h - 16.0), vec2(30.0, 12.0)))
+    }
+
+    /// The name and the mute and audition buttons of a lane row whose top is at `top`.
+    fn take_header(&self, lanes: Rect, top: f32, depth: usize) -> (Rect, [Rect; 2]) {
+        let (bottom, right) = (top + self.sub_h() - 1.0, lanes.left() - 1.0);
+        let cy = (top + bottom) * 0.5;
+        let size = vec2(18.0, (self.sub_h() - 6.0).clamp(8.0, 14.0));
+        let buttons = [1.0, 0.0].map(|n: f32| Rect::from_center_size(pos2(right - 18.0 - n * 22.0, cy), size));
+        let left = lanes.left() - HEADER_W + 32.0 + depth as f32 * 12.0;
+        (Rect::from_min_max(pos2(left, top), pos2((buttons[0].left() - 4.0).max(left), bottom)), buttons)
+    }
+
+    /// Where the name of the lane `id` is drawn, when its row is shown.
+    pub(crate) fn take_name_rect(&self, lanes: Rect, id: LaneId) -> Option<Rect> {
+        let rows = self.track_rows();
+        let (row, n) = rows.iter().find_map(|r| r.lanes.iter().position(|l| *l == id).map(|n| (r, n)))?;
+        let top = lanes.top() + row.top - self.scroll_y + self.track_h + n as f32 * self.sub_h();
+        Some(self.take_header(lanes, top, row.depth).0)
+    }
+
+    /// The comp boundary under `p` in the row of a track with takes.
+    pub(crate) fn boundary_at(&self, p: Pos2, lanes: Rect) -> Option<(TrackId, f64)> {
+        let spot = self.spot(p.y - lanes.top() + self.scroll_y).filter(|s| s.lane.is_none() && lanes.contains(p))?;
+        let id = self.track_rows().get(spot.row)?.track;
+        let track = self.session.project().track(id).filter(|t| t.has_takes())?;
+        let x = |t: f64| lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
+        let near = boundaries(&track.comp).into_iter().filter(|b| (x(*b) - p.x).abs() <= 4.0);
+        near.min_by(|a, b| (x(*a) - p.x).abs().total_cmp(&(x(*b) - p.x).abs())).map(|at| (id, at))
+    }
+
+    /// A press in the header column on a track's disclosure control or on the header of
+    /// a lane row. Returns whether it was one; then it goes no further.
+    pub(crate) fn press_take_header(&mut self, p: Pos2, lanes: Rect, now: f64) -> bool {
+        let Some(spot) = self.spot(p.y - lanes.top() + self.scroll_y) else { return false };
+        let rows = self.track_rows();
+        let row = &rows[spot.row];
+        let y0 = lanes.top() + row.top - self.scroll_y;
+        let Some(track) = self.session.project().track(row.track) else { return false };
+        let Some(n) = spot.lane else {
+            if !track.has_takes() || !self.disclosure(lanes, y0, row.depth).is_some_and(|r| r.contains(p)) {
+                return false;
+            }
+            self.session.view_mut().selection.tracks = [row.track].into();
+            self.act("takes.toggle", Value::Null);
+            return true;
+        };
+        let lane = row.lanes[n];
+        let name = track.lane(lane).map(|l| l.name.clone()).unwrap_or_default();
+        let top = y0 + self.track_h + n as f32 * self.sub_h();
+        let (name_rect, [mute, audition]) = self.take_header(lanes, top, row.depth);
+        let args = json!({ "lane": lane.to_string() });
+        if mute.contains(p) {
+            self.act("take.toggle_mute", args);
+        } else if audition.contains(p) {
+            self.act("take.audition", args);
+        } else if n > 0 && name_rect.contains(p) {
+            // A second click on the name soon after the first edits it, as for tracks.
+            match self.takes.click.take() {
+                Some((last, at)) if last == lane && now - at < 0.5 => {
+                    self.rename = Some(Rename { track: row.track, text: crate::field::TextField::new(name), lane: Some(lane) });
+                }
+                _ => self.takes.click = Some((lane, now)),
+            }
+        }
+        true
+    }
+
+    /// A press in the lanes with the Select tool: on a comp boundary it grabs it, on a
+    /// lane row it begins a swipe. Returns whether it was one of these.
+    pub(crate) fn press_takes(&mut self, p: Pos2, lanes: Rect, snap: bool) -> bool {
+        if self.tool != SELECT || !lanes.contains(p) {
+            return false;
+        }
+        if let Some((track, at)) = self.boundary_at(p, lanes) {
+            self.press = Press::Boundary { track, at, grab: p, moved: false };
+            return true;
+        }
+        let Some(Spot { row, lane: Some(n) }) = self.spot(p.y - lanes.top() + self.scroll_y) else { return false };
+        let lane = self.track_rows()[row].lanes[n];
+        let from = self.place_near(self.scroll_t + (p.x - lanes.left()) as f64 / self.pps, snap, &self.snap_points(false, false));
+        self.press = Press::Swipe { lane, from, at: p, moved: false };
+        true
+    }
+
+    /// A swipe in progress assigns the range swept so far to its lane; a boundary being
+    /// dragged follows the pointer. Both as previews, so the gesture is one undo step.
+    pub(crate) fn drag_takes(&mut self, p: Pos2, lanes: Rect, snap: bool) {
+        let (from_x, moving) = match &mut self.press {
+            Press::Swipe { at, moved, .. } | Press::Boundary { grab: at, moved, .. } => {
+                if !*moved && (p - *at).length() < 3.0 {
+                    return;
+                }
+                *moved = true;
+                (at.x, true)
+            }
+            _ => (0.0, false),
+        };
+        if !moving {
+            return;
+        }
+        let points = self.snap_points(false, false);
+        match self.press {
+            Press::Swipe { lane, from, .. } => {
+                let t = self.place_near(self.scroll_t + (p.x - lanes.left()) as f64 / self.pps, snap, &points);
+                if (t - from).abs() < 1e-6 {
+                    self.session.cancel_preview();
+                } else {
+                    self.preview("comp.assign", json!({ "lane": lane.to_string(), "start": t.min(from), "end": t.max(from) }));
+                }
+            }
+            Press::Boundary { track, at, .. } => {
+                let to = self.place_near(at + (p.x - from_x) as f64 / self.pps, snap, &points);
+                self.preview("comp.move_boundary", json!({ "track": track.to_string(), "at": at, "to": to }));
+            }
+            _ => {}
+        }
+    }
+
+    /// The thin handles at the comp boundaries in a track's own row.
+    pub(crate) fn draw_boundaries(&self, c: &Canvas, track: &Track, y0: f32, hover: Option<Pos2>) {
+        let lit = hover.and_then(|p| self.boundary_at(p, c.lanes)).filter(|(id, _)| *id == track.id).map(|(_, at)| at);
+        let held = matches!(self.press, Press::Boundary { track: id, .. } if id == track.id);
+        for at in boundaries(&track.comp) {
+            let x = c.lanes.left() + ((at - self.scroll_t) * self.pps) as f32;
+            let hot = held || lit == Some(at);
+            let colour = if hot { self.theme.accent } else { self.theme.dim };
+            c.lane_clip.line_segment([pos2(x, y0 + 2.0), pos2(x, y0 + self.track_h - 3.0)], Stroke::new(1.0, colour));
+            c.lane_clip.rect_filled(Rect::from_center_size(pos2(x, y0 + 6.0), vec2(5.0, 8.0)), 1.5, colour);
+        }
+    }
+
+    /// The disclosure control of a track with takes: a triangle, with how many takes
+    /// there are while they are hidden.
+    pub(crate) fn draw_disclosure(&self, c: &Canvas, track: &Track, row: &Row, y0: f32) {
+        let Some(r) = self.disclosure(c.lanes, y0, row.depth).filter(|_| track.has_takes()) else { return };
+        let (cx, cy) = (r.left() + 5.0, r.center().y);
+        let shown = !row.lanes.is_empty();
+        let points = match shown {
+            true => vec![pos2(cx - 4.0, cy - 2.5), pos2(cx + 4.0, cy - 2.5), pos2(cx, cy + 3.0)],
+            false => vec![pos2(cx - 2.5, cy - 4.0), pos2(cx + 3.0, cy), pos2(cx - 2.5, cy + 4.0)],
+        };
+        c.head_clip.add(Shape::convex_polygon(points, self.theme.dim, Stroke::NONE));
+        if !shown {
+            let badge = Rect::from_min_size(pos2(r.left() + 12.0, r.top()), vec2(18.0, r.height()));
+            c.head_clip.rect_filled(badge, 6.0, self.theme.line);
+            let count = format!("{}", track.lanes.len() - 1);
+            c.head_clip.text(badge.center(), Align2::CENTER_CENTER, count, FontId::proportional(9.0), self.theme.text);
+        }
+    }
+
+    /// The rows of a track's lanes under its own: each lane's items, at full strength
+    /// where the comp plays them and dimmed elsewhere, and a header with the lane's name,
+    /// a mute and an audition button.
+    pub(crate) fn draw_take_rows(&self, c: &Canvas, mesh: &mut Mesh, track: &Track, row: &Row, y0: f32, colour: [u8; 3]) {
+        let regions = track.regions();
+        let audition = self.session.view().audition;
+        let sub_h = self.sub_h();
+        let to_x = |t: f64| c.lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
+        let (t_left, t_right) = (self.scroll_t, self.scroll_t + c.lanes.width() as f64 / self.pps);
+        for (n, id) in row.lanes.iter().enumerate() {
+            let Some(lane) = track.lane(*id) else { continue };
+            let top = y0 + self.track_h + n as f32 * sub_h;
+            let bottom = top + sub_h;
+            if bottom < c.lanes.top() || top > c.lanes.bottom() {
+                continue;
+            }
+            let (left, right) = (c.lanes.left(), c.lanes.right());
+            c.lane_clip.rect_filled(Rect::from_min_max(pos2(left, top), pos2(right, bottom - 1.0)), 0.0, self.theme.lane);
+            c.lane_clip.line_segment([pos2(left, top), pos2(right, top)], Stroke::new(1.0, self.theme.line));
+            let head = Rect::from_min_max(pos2(left - HEADER_W, top), pos2(left - 1.0, bottom - 1.0));
+            c.head_clip.rect_filled(head, 0.0, self.theme.panel);
+            c.head_clip.line_segment([pos2(head.left(), top), pos2(head.right(), top)], Stroke::new(1.0, self.theme.line));
+            let (name_rect, buttons) = self.take_header(c.lanes, top, row.depth);
+            match self.rename.as_ref().filter(|r| r.lane == Some(lane.id)) {
+                Some(rename) => {
+                    let field = name_rect.shrink2(vec2(0.0, 2.0));
+                    c.head_clip.rect_filled(field, 3.0, self.theme.bg);
+                    c.head_clip.rect_stroke(field, 3.0, Stroke::new(1.0, self.theme.accent), StrokeKind::Inside);
+                    rename.text.paint(
+                        &c.head_clip.with_clip_rect(field),
+                        pos2(field.left() + 4.0, field.center().y),
+                        FontId::proportional(11.0),
+                        self.theme.text,
+                        self.theme.accent,
+                    );
+                }
+                None => {
+                    let name = if n == 0 { "Main" } else { lane.name.as_str() };
+                    let ink = if lane.mute { self.theme.faint } else { self.theme.dim };
+                    c.head_clip.with_clip_rect(name_rect).text(
+                        pos2(name_rect.left(), name_rect.center().y),
+                        Align2::LEFT_CENTER,
+                        name,
+                        FontId::proportional(11.0),
+                        ink,
+                    );
+                }
+            }
+            let states = [("M", lane.mute, self.theme.muted), ("A", audition == Some(lane.id), self.theme.solo)];
+            for (button, (label, on, lit)) in buttons.into_iter().zip(states) {
+                c.head_clip.rect_filled(button, 3.0, if on { lit } else { self.theme.line });
+                let ink = if on { self.theme.bg } else { self.theme.dim };
+                c.head_clip.text(button.center(), Align2::CENTER_CENTER, label, FontId::proportional(9.0), ink);
+            }
+
+            let strength = if lane.mute { 0.5 } else { 1.0 };
+            for item in lane.items.iter().filter(|i| i.end() > t_left && i.start < t_right) {
+                let (x0, x1) = (to_x(item.start), to_x(item.end()));
+                let r = Rect::from_min_max(pos2(x0, top + 2.0), pos2(x1 - 1.0, bottom - 3.0));
+                let span = (x0.max(left).floor(), (x1 - 1.0).min(right));
+                c.lane_clip.rect_filled(r, 3.0, tint(colour, 0.10 * strength, self.theme.lane));
+                self.draw_wave(mesh, item, r, span, self.theme.wave(tint(colour, 0.35 * strength, self.theme.lane)));
+                for region in regions.iter().filter(|g| g.lane == lane.id) {
+                    let (a, b) = (item.start.max(region.start), item.end().min(region.end));
+                    if b <= a {
+                        continue;
+                    }
+                    let (xa, xb) = (to_x(a).max(r.left()), to_x(b).min(r.right()));
+                    c.lane_clip.rect_filled(
+                        Rect::from_min_max(pos2(xa, r.top()), pos2(xb, r.bottom())),
+                        3.0,
+                        tint(colour, 0.24 * strength, self.theme.lane),
+                    );
+                    let span = (xa.max(span.0).floor(), xb.min(span.1));
+                    self.draw_wave(mesh, item, r, span, self.theme.wave(tint(colour, strength, self.theme.lane)));
+                }
+            }
+        }
+    }
+}

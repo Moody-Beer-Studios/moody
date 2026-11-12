@@ -1567,6 +1567,42 @@ impl Rig {
     fn selected_track_ids(&self) -> Vec<TrackId> {
         self.app.session().view().selection.tracks.iter().copied().collect()
     }
+
+    /// Finishes a recording on track `row` from `from` to `until` seconds, as the window
+    /// does when the transport stops; no audio device is involved.
+    fn record(&mut self, row: usize, from: f64, until: f64) {
+        let track = self.tracks()[row].id;
+        let source = moody_model::Source {
+            id: moody_model::SourceId::new(),
+            path: "take.wav".into(),
+            hash: "take".into(),
+            rate: 48_000,
+            channels: 1,
+            frames: 48_000 * 10,
+        };
+        let take = moody_core::Recorded { track, source, file_start: 0.0, from, until };
+        moody_core::add_recordings(self.app.session_mut(), vec![take]).unwrap();
+        self.frame(vec![], NONE);
+    }
+
+    /// The comp of track `row` as (start, end, index of the lane).
+    fn comp(&self, row: usize) -> Vec<(f64, f64, usize)> {
+        let track = self.tracks()[row];
+        let lane = |id| track.lanes.iter().position(|l| l.id == id).unwrap();
+        track.comp.iter().map(|seg| (seg.start, seg.end, lane(seg.lane))).collect()
+    }
+
+    /// The point at `secs`, `part` of the way down lane row `lane` of the first track,
+    /// whose take lanes are shown (lane 0 is the main lane).
+    fn on_lane(&self, secs: f64, lane: usize, part: f32) -> Pos2 {
+        let l = self.app.layout();
+        pos2(self.at(secs, 0, 0.0).x, l.lanes.top() + l.track_h + (lane as f32 + part) * l.sub_h)
+    }
+
+    /// Every item of the project as the document writes it.
+    fn written(&self) -> Vec<String> {
+        self.tracks().iter().flat_map(|t| t.items()).map(|i| serde_json::to_string(i).unwrap()).collect()
+    }
 }
 
 #[test]
@@ -1711,4 +1747,88 @@ fn a_track_name_is_edited_at_the_caret() {
     rig.text("The ");
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.track_names()[1], "The Lead");
+}
+
+#[test]
+fn a_recording_over_an_item_becomes_a_take_lane_that_t_shows() {
+    let mut rig = Rig::new("takes-record");
+    let before = rig.written();
+    rig.record(0, 1.0, 3.0);
+    assert_eq!(rig.tracks()[0].lanes.len(), 2);
+    assert_eq!(rig.tracks()[0].lanes[1].name, "Take 2");
+    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
+    let after = rig.written();
+    assert!(before.iter().all(|item| after.contains(item)) && after.len() == 3, "the items recorded over are as they were");
+    // Hidden, the track keeps its height: the item of the second track is where it was.
+    rig.click(rig.at(2.0, 1, 0.6), NONE);
+    assert_eq!(rig.app.session().view().selection.items.iter().next(), Some(&rig.items(1)[0].id));
+
+    rig.key(Key::T, NONE);
+    let track = rig.tracks()[0].id;
+    assert!(rig.app.session().view().takes_shown.contains(&track));
+    // Shown, the first track has grown by a row for each lane, and the second moved down.
+    rig.click(rig.on_lane(2.0, 2, 0.6), NONE);
+    assert_eq!(rig.app.session().view().selection.items.iter().next(), Some(&rig.items(1)[0].id));
+    rig.key(Key::T, NONE);
+    assert!(rig.app.session().view().takes_shown.is_empty());
+    // The control in the header shows one track's takes.
+    let l = rig.app.layout();
+    rig.click(pos2(l.lanes.left() - 200.0 + 25.0, l.lanes.top() + l.track_h - 10.0), NONE);
+    assert!(rig.app.session().view().takes_shown.contains(&track));
+}
+
+#[test]
+fn a_swipe_on_a_lane_row_comps_that_range_as_one_undo_step() {
+    let mut rig = Rig::new("takes-swipe");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let items = rig.written();
+    // Back to the main lane in the middle of the take, snapped to the eighth-note grid.
+    rig.drag(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5), NONE);
+    assert_eq!(rig.comp(0), [(1.0, 1.5, 1), (2.5, 3.0, 1)]);
+    assert_eq!(rig.app.session().undo_title(), Some("Comp range to take"));
+    assert_eq!(rig.written(), items, "a swipe changes no item");
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
+    assert_eq!(rig.app.session().undo_title(), Some("Record"), "the swipe was a single step");
+    // A swipe on the take reaches further.
+    rig.drag(rig.on_lane(0.5, 1, 0.5), rig.on_lane(1.5, 1, 0.5), NONE);
+    assert_eq!(rig.comp(0), [(0.5, 3.0, 1)]);
+}
+
+#[test]
+fn dragging_a_comp_boundary_moves_it_and_no_item() {
+    let mut rig = Rig::new("takes-boundary");
+    rig.record(0, 1.0, 3.0);
+    let items = rig.written();
+    // The handle is in the track's own row, whether the takes are shown or not.
+    rig.drag(rig.at(3.0, 0, 0.5), rig.at(3.5, 0, 0.5), NONE);
+    assert_eq!(rig.comp(0), [(1.0, 3.5, 1)]);
+    assert_eq!(rig.written(), items);
+    assert_eq!(rig.app.session().undo_title(), Some("Move comp boundary"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
+}
+
+#[test]
+fn double_clicking_a_take_name_renames_it_and_its_buttons_mute_and_audition_it() {
+    let mut rig = Rig::new("takes-rename");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let l = rig.app.layout();
+    let name = pos2(l.lanes.left() - 200.0 + 50.0, rig.on_lane(0.0, 1, 0.5).y);
+    rig.click(name, NONE);
+    rig.click(name, NONE);
+    assert_eq!(rig.app.renaming(), Some("Take 2"));
+    rig.key(Key::Backspace, CMD);
+    rig.text("Best");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.tracks()[0].lanes[1].name, "Best");
+    assert_eq!(rig.app.session().undo_title(), Some("Rename take"));
+    // Mute, then audition: the buttons at the right of the row's header.
+    let y = rig.on_lane(0.0, 1, 0.5).y;
+    rig.click(pos2(l.lanes.left() - 1.0 - 18.0 - 22.0, y), NONE);
+    assert!(rig.tracks()[0].lanes[1].mute);
+    rig.click(pos2(l.lanes.left() - 1.0 - 18.0, y), NONE);
+    assert_eq!(rig.app.session().view().audition, Some(rig.tracks()[0].lanes[1].id));
 }
