@@ -568,7 +568,9 @@ impl App {
     /// is being dragged.
     pub(crate) fn snap_points(&self, moving: bool, cursor: bool) -> Vec<f64> {
         let selection = &self.session.view().selection;
-        let composition = self.session.project().composition(self.session.view().composition);
+        // During a drag, the project as it was before it (`App::rest`).
+        let project = self.rest.as_ref().filter(|_| self.session.previewing()).unwrap_or(self.session.project());
+        let composition = project.composition(self.session.view().composition);
         let tracks = composition.map(|c| c.tracks_flat()).unwrap_or_default();
         let comps = tracks.iter().flat_map(|(track, _)| &track.comps).filter(|c| selection.comps.contains(&c.id));
         let members: Vec<ItemId> = comps.flat_map(|c| c.items.iter().copied()).collect();
@@ -1764,7 +1766,8 @@ impl App {
                     let room = app.name_rect(lanes, row, *depth);
                     let left = indent + 18.0;
                     let colour = if props.mute { app.theme.dim } else { app.theme.text };
-                    let mut job = egui::text::LayoutJob::simple_singleline(props.name.clone(), FontId::proportional(12.0), colour);
+                    let mut job =
+                        egui::text::LayoutJob::simple_singleline(props.name.clone(), FontId::proportional(12.0), colour);
                     job.wrap = egui::text::TextWrapping::truncate_at_width((room.right() - left).max(0.0));
                     let galley = head_clip.layout_job(job);
                     let at = pos2(left, (y0 + y1) * 0.5 - galley.size().y * 0.5);

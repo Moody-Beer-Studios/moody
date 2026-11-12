@@ -35,14 +35,8 @@ impl Rig {
         let window = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(image.width() as f32, image.height() as f32));
         let px = Rect::from_min_max(rect.min * PIXELS_PER_POINT, rect.max * PIXELS_PER_POINT).intersect(window);
         assert!(px.width() >= 1.0 && px.height() >= 1.0, "{rect:?} is outside the window");
-        let image = image::imageops::crop_imm(
-            &image,
-            px.min.x as u32,
-            px.min.y as u32,
-            px.width() as u32,
-            px.height() as u32,
-        )
-        .to_image();
+        let image =
+            image::imageops::crop_imm(&image, px.min.x as u32, px.min.y as u32, px.width() as u32, px.height() as u32).to_image();
         self.save(name, &image)
     }
 

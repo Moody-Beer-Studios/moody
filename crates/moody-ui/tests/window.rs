@@ -2711,3 +2711,28 @@ fn the_draw_tool_adds_a_tempo_point_at_the_bar_and_the_tempo_under_the_pointer()
     assert_eq!(rig.points().len(), 3);
     rig.key(Key::Num1, NONE);
 }
+
+#[test]
+fn an_item_held_still_over_another_stays_where_it_is() {
+    let mut rig = Rig::new("drag-steady");
+    let first = rig.items(0)[0].id;
+    let from = rig.at(2.0, 1, 0.6);
+    rig.press(from, NONE);
+    let mut worst: f64 = 0.0;
+    // Every place a few points apart over the end of the first item, held for some frames:
+    // snapping to the edges the drag itself moves made the item flip between two places.
+    for step in 0..60 {
+        let to = rig.at(4.0, 0, 0.6) + vec2(step as f32 * 3.0, 0.0);
+        rig.move_to(to, NONE);
+        let start = |rig: &Rig| rig.items(0).into_iter().find(|i| i.id != first).map(|i| i.start);
+        let held = start(&rig);
+        for _ in 0..4 {
+            rig.move_to(to, NONE);
+            if let (Some(a), Some(b)) = (held, start(&rig)) {
+                worst = worst.max((a - b).abs());
+            }
+        }
+    }
+    rig.release(rig.at(4.0, 0, 0.6), NONE);
+    assert_eq!(worst, 0.0, "the item moved while the pointer stood still");
+}

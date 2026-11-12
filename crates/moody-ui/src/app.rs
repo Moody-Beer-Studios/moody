@@ -240,6 +240,10 @@ pub struct App {
     /// The key that is holding a tool, and since when.
     tool_down: Option<(Key, Instant)>,
     pub(crate) press: Press,
+    /// The project as it was when the drag being previewed began. What a drag snaps to is
+    /// read from it: read from the previewed project, the points move with the drag (an
+    /// item cut back under the dragged one), and the drag flips between two places.
+    pub(crate) rest: Option<moody_model::Project>,
     pub(crate) follow: bool,
     pub(crate) reveal: bool,
     shuttle: f64,
@@ -334,6 +338,7 @@ impl App {
             prev_tool: SELECT,
             tool_down: None,
             press: Press::None,
+            rest: None,
             follow: true,
             reveal: false,
             shuttle: 0.0,
@@ -387,6 +392,9 @@ impl App {
     pub(crate) fn preview(&mut self, id: &str, args: Value) {
         let before = self.cursor();
         let args = self.with_settings(id, args);
+        if !self.session.previewing() {
+            self.rest = Some(self.session.project().clone());
+        }
         let result = self.session.preview(id, args);
         self.settle(result, before);
     }
