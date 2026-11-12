@@ -102,9 +102,8 @@ memory, WAV only), devices that are not 32-bit float, and the audio workgroup.
   binds the highlighted entry to the next key pressed, writing it to `keymap.toml`; a key
   that already does something is only taken when pressed a second time (A-2).
 
-Window work still open: `⌥`-drag to duplicate, gluing items that are not pieces of one (it
-needs a render), the Range, Draw, Stretch and Listen tools, and restoring zoom and scroll
-position per project. Keys and palette: bindings to mouse gestures, binding an action
+Window work still open: gluing items that are not pieces of one (it needs a render) and
+the Draw, Stretch and Listen tools. Keys and palette: bindings to mouse gestures, binding an action
 together with arguments from the palette (the file can), and the palette's text field
 has no cursor movement or selection. The transport, tools and view are commands of the
 window, not actions of the core, so scripts will not reach them until they move.
@@ -123,6 +122,52 @@ Tempo and signatures, sections, click track, pre-roll, punch from selection, tak
 comping, crossfade rules, folders, journal and crash recovery, settings, themes.
 
 Requirements: B-4, B-6, E-7, T-2, T-6, T-9, R-2…R-6, R-8, C-1…C-6, D-3, M-1…M-4, A-5, A-7, S-4…S-6.
+
+Status: in progress. Built so far, with headless tests; **none of it has been tried by
+hand yet**, and what touches audio devices (pre-roll, punch, post-roll, looping, the click's
+sound) has only been tested as arithmetic and offline renders:
+
+- Tempo (M-1, M-2): a composition has a tempo map — tempo points that step or ramp, and
+  time signatures per bar — instead of one tempo. The grid, ruler and snapping follow it.
+  `tempo.set`, `tempo.remove_point`, `tempo.set_signature` and `tempo.remove_signature`
+  keep every musical item on its beat; `item.set_timebase` makes an item absolute. The
+  Tempo lane under the ruler shows the points and signatures and edits them in place.
+  *Decision:* positions are stored in seconds and musical items are re-placed when the map
+  changes, rather than stored as rational beats as ARCHITECTURE §5 says. Revisit with MIDI.
+- Sections (M-3): named, coloured regions and markers in a lane under the ruler. Drag to
+  move or resize, double-click to rename or add; `⌥]` / `⌥[` jump between them, `⌥M` adds
+  a marker. Moving a section does not move the song yet (that is M4's range operations).
+- Click (M-4): an item's content is audio or a click pattern (subdivision, accents, one of
+  three synthesised sounds), so the click is an ordinary track. `C` adds the click track
+  or mutes it. No count-in of its own: the click plays during pre-roll like any track.
+  No per-bar patterns yet beyond splitting the region.
+- Recording (R-2, R-3, R-4): `R` starts `pre_roll_bars` (default 2) before the punch-in
+  point and captures from there; the item begins at the punch-in with the pre-roll hidden
+  behind its left edge. With a time range, `R` punches in at its start and out at its end.
+  `post_roll` seconds are kept behind the right edge of every take.
+- Range tool (`2`): draws a time range in the lanes or on the lower half of the ruler;
+  `L` loops it.
+- Tracks (T-6, T-9): `track.duplicate`, `track.duplicate_empty` (`⇧⌘D`), `track.move`,
+  `track.set_colour`; double-click a name to edit it; `⇧`- and `⌘`-click select several
+  tracks and header buttons then act on all of them. `⌥`-drag duplicates items.
+- Crash safety (S-4, S-5, B-6 for edits): every change is appended to `.moody/journal` as
+  the primitive edits that made it, and replayed onto the saved document when the project
+  is opened after a crash. *Decision:* the journal records edits, not action ids as
+  ARCHITECTURE §9 says, because actions depend on the selection and cursor. A journal
+  written by an older build with another item shape is not replayed.
+- Format (S-6): the document is at format 3. Older documents are migrated on open and
+  the original is kept beside it as `<name>.v<n>.moody.bak`.
+- Settings (A-5): `settings.toml` next to the keymap, read again when it changes. Each
+  setting has a one-line explanation, is listed in the palette as "Setting: …" and can be
+  changed from there. So far: `theme`, `snap_distance`, `autosave_delay`, `glide_grace`,
+  `track_height`, `pre_roll_bars`, `post_roll`. Measured latencies stay in `settings.json`.
+- Themes (A-7): dark and light are built in; `themes/<name>.toml` overrides tokens and is
+  applied when it changes. The light theme has not been looked at on a screen.
+- Zoom, scroll and playhead are kept per project in `.moody/view.json`.
+
+M2 work still open: loop recording (R-6), input monitoring (R-8), a lost device (E-7),
+opening 60 tracks in 2 s (B-4, unmeasured), a lock file, and searching settings together
+with their documentation beyond the palette.
 
 **This is the first version worth giving to the band.**
 
