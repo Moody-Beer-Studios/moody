@@ -223,8 +223,8 @@ fn split_keeps_the_audio_in_place() {
     item.fade_in.len = 0.5;
     item.fade_out.len = 3.0;
     let (left, right) = item.split_at(11.0);
-    assert_eq!((left.start, left.len, left.offset), (10.0, 1.0, 1.5));
-    assert_eq!((right.start, right.len, right.offset), (11.0, 3.0, 2.5));
+    assert_eq!((left.start, left.len, left.offset().unwrap()), (10.0, 1.0, 1.5));
+    assert_eq!((right.start, right.len, right.offset().unwrap()), (11.0, 3.0, 2.5));
     assert_eq!(left.id, item.id);
     assert_ne!(right.id, item.id);
     // The cut edges have no fade, and the outer fades are kept as far as they fit.
@@ -238,13 +238,112 @@ fn trim_stops_at_the_ends_of_the_source() {
     let item = Item::new(SourceId::new(), 10.0, 4.0, 1.5);
     // A 6 s source: 1.5 s available before the item, 0.5 s after.
     let out = item.trimmed(6.0, 0.0, 100.0);
-    assert_eq!((out.start, out.offset, out.end()), (8.5, 0.0, 14.5));
+    assert_eq!((out.start, out.offset().unwrap(), out.end()), (8.5, 0.0, 14.5));
     let inward = item.trimmed(6.0, 11.0, 12.0);
-    assert_eq!((inward.start, inward.offset, inward.len), (11.0, 2.5, 1.0));
+    assert_eq!((inward.start, inward.offset().unwrap(), inward.len), (11.0, 2.5, 1.0));
     // Edges cannot cross.
     let crossed = item.trimmed(6.0, 20.0, 14.0);
     assert!((crossed.len - MIN_ITEM_LEN).abs() < 1e-9 && crossed.end() == 14.0);
     // An item near the timeline start cannot be trimmed to before zero.
     let early = Item::new(SourceId::new(), 0.5, 1.0, 2.0).trimmed(6.0, -5.0, 1.5);
-    assert_eq!((early.start, early.offset), (0.0, 1.5));
+    assert_eq!((early.start, early.offset().unwrap()), (0.0, 1.5));
+}
+
+/// The item of `FORMAT_1` as format 2 wrote it: source and offset beside the times.
+const FORMAT_2_ITEM: &str = r##"{
+  "id": "019a7000-0000-7000-8000-000000000005",
+  "source": "019a7000-0000-7000-8000-000000000001",
+  "start": 1.5,
+  "len": 2.0,
+  "offset": 0.25,
+  "gain_db": 0.0,
+  "fade_in": { "len": 0.0, "shape": "linear" },
+  "fade_out": { "len": 0.0, "shape": "equal_power" },
+  "mute": false,
+  "timebase": "absolute"
+}"##;
+
+#[test]
+fn a_format_2_document_is_migrated_to_item_content() {
+    let mut doc: serde_json::Value = serde_json::from_str(FORMAT_1).unwrap();
+    doc["format"] = 2.into();
+    doc["compositions"][0]["tempo"] = serde_json::to_value(TempoMap::default()).unwrap();
+    // On a child track, to show the step reaches into folders.
+    let mut child = doc["compositions"][0]["tracks"][0].clone();
+    child["id"] = "019a7000-0000-7000-8000-000000000006".into();
+    child["lanes"][0]["id"] = "019a7000-0000-7000-8000-000000000007".into();
+    child["lanes"][0]["items"][0] = serde_json::from_str(FORMAT_2_ITEM).unwrap();
+    doc["compositions"][0]["tracks"][0]["lanes"][0]["items"] = serde_json::json!([]);
+    doc["compositions"][0]["tracks"][0]["children"] = serde_json::json!([child]);
+    let (p, from) = Project::from_json_reporting(&doc.to_string()).unwrap();
+    assert_eq!(from, Some(2));
+    let child = &p.compositions[0].tracks[0].children[0];
+    let item = child.items().next().unwrap();
+    let source = p.sources[0].id;
+    assert_eq!(item.content, Content::Audio { source, offset: 0.25 });
+    assert_eq!((item.start, item.len, item.timebase), (1.5, 2.0, Timebase::Absolute));
+    assert!(p.to_json().contains("\"audio\": {"));
+}
+
+/// 120 bpm in 4/4 with a change to 60 bpm at bar 3, and a click region on it.
+fn click_project() -> (Project, LaneId, Item) {
+    let mut p = Project::new();
+    let root = Parent::Composition(p.compositions[0].id);
+    let mut props = p.compositions[0].props.clone();
+    props.tempo.set_point(TempoPoint { beat: 8.0, bpm: 60.0, ramp: false }).unwrap();
+    let id = p.compositions[0].id;
+    Op::SetComposition { id, props }.apply(&mut p).unwrap();
+    let track = Track::new("Click");
+    let lane = track.lanes[0].id;
+    Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track }.apply(&mut p).unwrap();
+    let item = Item::click(ClickPattern::default(), 1.0, 4.0);
+    Op::InsertItem { lane, item: item.clone() }.apply(&mut p).unwrap();
+    (p, lane, item)
+}
+
+#[test]
+fn clicks_fall_on_the_beats_of_the_tempo_map() {
+    let (p, _, item) = click_project();
+    let tempo = &p.compositions[0].props.tempo;
+    let pattern = item.click_pattern().unwrap();
+    let clicks = pattern.clicks(tempo, 0.0, 6.0);
+    let times: Vec<f64> = clicks.iter().map(|c| c.secs).collect();
+    // Two bars at 0.5 s a beat, then 1 s a beat.
+    assert_eq!(times, [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0]);
+    let levels: Vec<f64> = clicks.iter().take(5).map(|c| c.level).collect();
+    assert_eq!(levels, [1.0, 0.6, 0.6, 0.6, 1.0]);
+    assert!(clicks[0].accent && !clicks[1].accent);
+
+    let eighths = ClickPattern { subdivision: 2, ..pattern.clone() };
+    let clicks = eighths.clicks(tempo, 0.2, 1.1);
+    let found: Vec<(f64, f64)> = clicks.iter().map(|c| (c.secs, c.level)).collect();
+    assert_eq!(found, [(0.25, 0.3), (0.5, 0.6), (0.75, 0.3), (1.0, 0.6)]);
+
+    let accents = ClickPattern { accents: vec![1.0, 0.0, 0.5], ..pattern.clone() };
+    let levels: Vec<f64> = accents.clicks(tempo, 0.0, 2.5).iter().map(|c| c.level).collect();
+    assert_eq!(levels, [1.0, 0.0, 0.5, 1.0, 1.0], "the accents start again with each bar");
+}
+
+#[test]
+fn a_click_region_has_no_source_and_trims_outward_freely() {
+    let (mut p, lane, item) = click_project();
+    assert_eq!((item.source(), item.offset()), (None, None));
+    let wide = item.trimmed(0.0, -3.0, 600.0);
+    assert_eq!((wide.start, wide.end()), (0.0, 600.0));
+    let (left, right) = item.split_at(2.0);
+    assert_eq!((&left.content, &right.content), (&item.content, &item.content));
+    assert_eq!((right.start, right.len), (2.0, 3.0));
+
+    let text = p.to_json();
+    assert!(text.contains("\"click\": {") && text.contains("\"sound\": \"beep\""), "{text}");
+    assert_eq!(Project::from_json(&text).unwrap(), p);
+
+    let before = p.clone();
+    for pattern in [
+        ClickPattern { subdivision: 0, ..ClickPattern::default() },
+        ClickPattern { accents: vec![1.5], ..ClickPattern::default() },
+    ] {
+        assert!(Op::InsertItem { lane, item: Item::click(pattern, 0.0, 1.0) }.apply(&mut p).is_err());
+    }
+    assert_eq!(p, before);
 }

@@ -6,7 +6,8 @@ use crate::Error;
 use crate::args::{Args, Param};
 use crate::session::{Placed, Session, Txn};
 use moody_model::{
-    Colour, Input, Item, ItemId, Op, Parent, Signature, TempoMap, TempoPoint, Timebase, Track, TrackId, TrackProps, TrackSlot,
+    ClickPattern, ClickSound, Colour, Content, Input, Item, ItemId, MAX_SUBDIVISION, Op, Parent, Signature, TempoMap, TempoPoint,
+    Timebase, Track, TrackId, TrackProps, TrackSlot,
 };
 
 /// Where an action makes sense. Key bindings are resolved per context.
@@ -92,6 +93,12 @@ pub fn standard() -> Vec<ActionDef> {
     ];
     const TIMEBASE: &[Param] =
         &[Param::text("timebase", "\"musical\" keeps items at their beat, \"absolute\" at their time", None)];
+    const CLICK_BARS: &[Param] = &[Param::num("bars", "Length in bars", Some(8.0))];
+    const PATTERN: &[Param] = &[
+        Param::num("subdivision", "Clicks per beat: 1 on the beat, 2 for eighths in 4/4", Some(1.0)),
+        Param::text("sound", "\"beep\", \"block\" or \"rim\"", Some("beep")),
+        Param::text("accents", "Levels from 0 to 1 of the clicks in a bar, by commas; empty for the default", Some("")),
+    ];
     let mut actions = vec![
         ActionDef {
             id: "edit.undo",
@@ -194,7 +201,11 @@ pub fn standard() -> Vec<ActionDef> {
             let by = a.num("seconds");
             each_item(t, |item, source_secs| {
                 // Positive moves the audio later, so the item shows earlier source material.
-                item.offset = (item.offset - by).min(source_secs - item.len).max(0.0);
+                // Clicks sit on the tempo map and cannot slip.
+                let len = item.len;
+                if let Content::Audio { offset, .. } = &mut item.content {
+                    *offset = (*offset - by).min(source_secs - len).max(0.0);
+                }
             })
         }),
         edit("item.set_gain", "Set item gain", TIMELINE, DB, has_items, |t, a| {
@@ -273,6 +284,9 @@ pub fn standard() -> Vec<ActionDef> {
             each_track(t, |props| props.input = Some(input))
         }),
         edit("track.toggle_arm", "Arm or disarm tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.armed)),
+        edit("click.toggle", "Click on or off", GLOBAL, &[], always, toggle_click),
+        edit("click.add_region", "Add click region", GLOBAL, CLICK_BARS, has_tracks, add_click_region),
+        edit("click.set_pattern", "Set click pattern", TIMELINE, PATTERN, has_items, set_click_pattern),
     ];
     for action in &mut actions {
         action.also = ALSO.iter().find(|(id, _)| *id == action.id).map_or("", |(_, words)| words);
@@ -325,6 +339,9 @@ const ALSO: &[(&str, &str)] = &[
     ("track.toggle_solo", "isolate, listen alone"),
     ("track.set_input", "source, channel, record from"),
     ("track.toggle_arm", "record enable, rec"),
+    ("click.toggle", "metronome, click track, tick, beat"),
+    ("click.add_region", "metronome, click track, tick"),
+    ("click.set_pattern", "metronome, subdivision, accents, click sound, eighths"),
 ];
 
 fn always(_: &Session) -> bool {
@@ -425,13 +442,20 @@ fn duplicate_to(t: &mut Txn, args: &Args) -> Result<(), Error> {
 }
 
 /// Whether `next` carries on exactly where `item` stops, on the timeline and in the
-/// source, at the same level and with no fade between them: joining them changes nothing
-/// that is heard.
+/// content, at the same level and with no fade between them: joining them changes
+/// nothing that is heard.
 fn continues(item: &Item, next: &Item) -> bool {
     const NEAR: f64 = 1e-6;
-    item.source == next.source
+    let same_content = match (&item.content, &next.content) {
+        (Content::Audio { source: a, offset: at }, Content::Audio { source: b, offset: bt }) => {
+            a == b && (bt - (at + item.len)).abs() < NEAR
+        }
+        // Clicks sit on the tempo map, so equal patterns always continue each other.
+        (Content::Click(a), Content::Click(b)) => a == b,
+        _ => false,
+    };
+    same_content
         && (next.start - item.end()).abs() < NEAR
-        && (next.offset - (item.offset + item.len)).abs() < NEAR
         && item.gain_db == next.gain_db
         && item.mute == next.mute
         && item.fade_out.len == 0.0
@@ -547,10 +571,15 @@ fn retime(t: &mut Txn, change: impl FnOnce(&mut TempoMap) -> Result<(), moody_mo
     Ok(())
 }
 
-/// Moves the edges of each selected item to where `edges` says, within its source.
+/// The length of an audio item's source, seconds; 0 for other items.
+fn source_secs(t: &Txn, item: &Item) -> f64 {
+    item.source().and_then(|id| t.project().source(id)).map_or(0.0, |s| s.secs())
+}
+
+/// Moves the edges of each selected item to where `edges` says, within its content.
 fn trim(t: &mut Txn, edges: impl Fn(&Item) -> (f64, f64)) -> Result<(), Error> {
     for p in t.selected_items() {
-        let source_secs = t.project().source(p.item.source).map_or(0.0, |s| s.secs());
+        let source_secs = source_secs(t, &p.item);
         let (start, end) = edges(&p.item);
         let trimmed = p.item.trimmed(source_secs, start, end);
         if trimmed != p.item {
@@ -563,7 +592,7 @@ fn trim(t: &mut Txn, edges: impl Fn(&Item) -> (f64, f64)) -> Result<(), Error> {
 /// Changes each selected item; `change` also gets the length of the item's source.
 fn each_item(t: &mut Txn, change: impl Fn(&mut Item, f64)) -> Result<(), Error> {
     for p in t.selected_items() {
-        let source_secs = t.project().source(p.item.source).map_or(0.0, |s| s.secs());
+        let source_secs = source_secs(t, &p.item);
         let mut item = p.item.clone();
         change(&mut item, source_secs);
         if item != p.item {
@@ -607,6 +636,73 @@ fn add_track(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let track = Track::new(name);
     t.view.selection.tracks = [track.id].into();
     t.apply(Op::InsertTrack { slot, track })
+}
+
+/// The fewest bars a new click track's region covers.
+const CLICK_MIN_BARS: u32 = 64;
+
+/// Adds a click track at the top when the composition has none, with one region from the
+/// start to past the end of the song; otherwise mutes or unmutes the first click track.
+fn toggle_click(t: &mut Txn, _: &Args) -> Result<(), Error> {
+    let existing = t.composition().tracks_flat().into_iter().map(|(track, _)| track).find(|track| track.is_click());
+    if let Some(track) = existing {
+        let (id, mut props) = (track.id, track.props.clone());
+        props.mute = !props.mute;
+        return t.apply(Op::SetTrack { id, props });
+    }
+    let tempo = &t.composition().props.tempo;
+    let song = tempo.bar_at_secs(t.composition().end()).ceil() as u32;
+    let len = tempo.bar_start_secs(song.max(CLICK_MIN_BARS));
+    let mut track = Track::new("Click");
+    track.lanes[0].items.push(Item::click(ClickPattern::default(), 0.0, len));
+    let slot = TrackSlot { parent: Parent::Composition(t.view.composition), index: 0 };
+    t.apply(Op::InsertTrack { slot, track })
+}
+
+/// Adds a click region on the first selected track, from the start of the cursor's bar.
+fn add_click_region(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let bars = args.num("bars");
+    if bars < 1.0 || bars.fract() != 0.0 || bars > 10_000.0 {
+        return Err(Error::Refused("a click region is a whole number of bars, at least 1".into()));
+    }
+    let flat = t.composition().tracks_flat();
+    let track = flat.iter().map(|(track, _)| *track).find(|track| t.view.selection.tracks.contains(&track.id));
+    let Some(lane) = track.map(|track| track.lanes[0].id) else {
+        return Err(Error::Refused("select the track to put the click on".into()));
+    };
+    let tempo = &t.composition().props.tempo;
+    let bar = tempo.bar_at_secs(t.view.cursor).max(0.0) as u32;
+    let start = tempo.bar_start_secs(bar);
+    let item = Item::click(ClickPattern::default(), start, tempo.bar_start_secs(bar + bars as u32) - start);
+    t.view.selection.items = [item.id].into();
+    t.apply(Op::InsertItem { lane, item })
+}
+
+/// Gives the selected click regions a new pattern; other selected items are left alone.
+fn set_click_pattern(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let subdivision = args.num("subdivision");
+    if subdivision < 1.0 || subdivision > MAX_SUBDIVISION as f64 || subdivision.fract() != 0.0 {
+        return Err(Error::Refused(format!("a beat is split into a whole number of clicks, 1 to {MAX_SUBDIVISION}")));
+    }
+    let sound = args.text("sound").trim();
+    let sound = ClickSound::from_name(sound).ok_or_else(|| {
+        let names: Vec<&str> = ClickSound::ALL.iter().map(|s| s.name()).collect();
+        Error::Refused(format!("the click sounds are {}, not \"{sound}\"", names.join(", ")))
+    })?;
+    let accents = args.text("accents").split(',').map(str::trim).filter(|a| !a.is_empty());
+    let accents = accents
+        .map(|a| a.parse::<f64>().ok().filter(|level| (0.0..=1.0).contains(level)))
+        .collect::<Option<Vec<f64>>>()
+        .ok_or_else(|| Error::Refused("accents are levels from 0 to 1, separated by commas".into()))?;
+    let pattern = ClickPattern { subdivision: subdivision as u32, accents, sound };
+    if !t.selected_items().iter().any(|p| p.item.click_pattern().is_some()) {
+        return Err(Error::Refused("none of the selected items is a click region".into()));
+    }
+    each_item(t, |item, _| {
+        if let Content::Click(old) = &mut item.content {
+            *old = pattern.clone();
+        }
+    })
 }
 
 /// `#rrggbb`.

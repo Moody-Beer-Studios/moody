@@ -3,7 +3,7 @@
 //! journal will record, which is why they serialise.
 
 use crate::{
-    CompositionId, CompositionProps, Error, Item, ItemId, LaneId, Project, Source, SourceId, Track, TrackId, TrackProps,
+    CompositionId, CompositionProps, Content, Error, Item, ItemId, LaneId, Project, Source, SourceId, Track, TrackId, TrackProps,
     TrackSlot,
 };
 use serde::{Deserialize, Serialize};
@@ -62,7 +62,7 @@ impl Op {
             }
             Op::RemoveSource(id) => {
                 let index = project.sources.iter().position(|s| s.id == id).ok_or(Error::missing("source", id))?;
-                if project.all_tracks().into_iter().flat_map(Track::items).any(|i| i.source == id) {
+                if project.all_tracks().into_iter().flat_map(Track::items).any(|i| i.source() == Some(id)) {
                     return Err(Error::Invalid(format!("source {id} is still used by an item")));
                 }
                 // Sources are only ever appended, so undoing a removal from the middle would
@@ -141,7 +141,7 @@ fn sort(items: &mut [Item]) {
 }
 
 fn check_item(project: &Project, item: &Item) -> Result<(), Error> {
-    let numbers = [item.start, item.len, item.offset, item.fade_in.len, item.fade_out.len];
+    let numbers = [item.start, item.len, item.offset().unwrap_or(0.0), item.fade_in.len, item.fade_out.len];
     if numbers.iter().any(|n| !n.is_finite() || *n < 0.0) || item.len <= 0.0 {
         return Err(Error::Invalid(format!("item {} has a time that is negative or not a number", item.id)));
     }
@@ -151,8 +151,14 @@ fn check_item(project: &Project, item: &Item) -> Result<(), Error> {
     if item.fade_in.len + item.fade_out.len > item.len + 1e-9 {
         return Err(Error::Invalid(format!("the fades of item {} are longer than the item", item.id)));
     }
-    if project.source(item.source).is_none() {
-        return Err(Error::missing("source", item.source));
+    match &item.content {
+        Content::Audio { source, .. } if project.source(*source).is_none() => return Err(Error::missing("source", source)),
+        Content::Click(pattern) => {
+            if let Some(why) = pattern.problem() {
+                return Err(Error::Invalid(why));
+            }
+        }
+        Content::Audio { .. } => {}
     }
     Ok(())
 }

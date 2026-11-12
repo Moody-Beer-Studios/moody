@@ -1,11 +1,11 @@
 //! The document. Plain data: positions are in seconds, levels in decibels, and nothing is
 //! stored in samples (ARCHITECTURE §4 to §6).
 
-use crate::{CompositionId, Error, ItemId, LaneId, SourceId, TempoMap, TrackId};
+use crate::{ClickPattern, CompositionId, Error, ItemId, LaneId, SourceId, TempoMap, TrackId};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The version of the file format this build reads and writes.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 /// The shortest an item may be, in seconds.
 pub const MIN_ITEM_LEN: f64 = 0.001;
@@ -88,16 +88,14 @@ pub struct Lane {
     pub items: Vec<Item>,
 }
 
-/// A window onto a source, placed on the timeline.
+/// A stretch of content placed on the timeline.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Item {
     pub id: ItemId,
-    pub source: SourceId,
     /// Position on the timeline, seconds.
     pub start: f64,
     pub len: f64,
-    /// Where in the source the item starts, seconds.
-    pub offset: f64,
+    pub content: Content,
     pub gain_db: f64,
     pub fade_in: Fade,
     pub fade_out: Fade,
@@ -109,6 +107,22 @@ pub struct Item {
     /// Always written; read as musical when missing.
     #[serde(default)]
     pub timebase: Timebase,
+}
+
+/// What an item plays. MIDI and nested compositions will be further kinds, so code that
+/// only makes sense for audio matches on this rather than assuming it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Content {
+    /// A window onto a source.
+    Audio {
+        source: SourceId,
+        /// Where in the source the item starts, seconds.
+        offset: f64,
+    },
+    /// Clicks on the bars and beats of the composition. They sit at song positions, not
+    /// relative to the item, and have no end, so the item can grow as far as it likes.
+    Click(ClickPattern),
 }
 
 /// What an item's position follows when the tempo map changes (M-2). Positions are
@@ -359,17 +373,32 @@ impl Track {
     pub fn items(&self) -> impl Iterator<Item = &Item> {
         self.lanes.iter().flat_map(|l| l.items.iter())
     }
+
+    /// Whether this is a click track: it has items, and all of them are click regions.
+    /// What it is called does not matter, so it can be renamed.
+    pub fn is_click(&self) -> bool {
+        let mut items = self.items().peekable();
+        items.peek().is_some() && items.all(|i| matches!(i.content, Content::Click(_)))
+    }
 }
 
 impl Item {
     /// An item showing `len` seconds of a source from `offset`, with no fades.
     pub fn new(source: SourceId, start: f64, len: f64, offset: f64) -> Self {
+        Self::with(Content::Audio { source, offset }, start, len)
+    }
+
+    /// A click region from `start`, `len` seconds long.
+    pub fn click(pattern: ClickPattern, start: f64, len: f64) -> Self {
+        Self::with(Content::Click(pattern), start, len)
+    }
+
+    fn with(content: Content, start: f64, len: f64) -> Self {
         Self {
             id: ItemId::new(),
-            source,
             start,
             len,
-            offset,
+            content,
             gain_db: 0.0,
             fade_in: Fade::default(),
             fade_out: Fade::default(),
@@ -382,6 +411,29 @@ impl Item {
 
     pub fn end(&self) -> f64 {
         self.start + self.len
+    }
+
+    /// The source an audio item shows.
+    pub fn source(&self) -> Option<SourceId> {
+        match self.content {
+            Content::Audio { source, .. } => Some(source),
+            Content::Click(_) => None,
+        }
+    }
+
+    /// Where in its source an audio item starts, seconds.
+    pub fn offset(&self) -> Option<f64> {
+        match self.content {
+            Content::Audio { offset, .. } => Some(offset),
+            Content::Click(_) => None,
+        }
+    }
+
+    pub fn click_pattern(&self) -> Option<&ClickPattern> {
+        match &self.content {
+            Content::Click(pattern) => Some(pattern),
+            Content::Audio { .. } => None,
+        }
     }
 
     /// Whether `at` is far enough inside the item to split there.
@@ -401,22 +453,29 @@ impl Item {
         right.id = ItemId::new();
         right.start = at;
         right.len = self.len - cut;
-        right.offset = self.offset + cut;
+        if let Content::Audio { offset, .. } = &mut right.content {
+            *offset += cut;
+        }
         right.fade_in = Fade { len: 0.0, ..self.fade_in };
         right.fit_fades();
         (left, right)
     }
 
-    /// This item with its edges moved to `start` and `end`, as far as the source allows:
-    /// an edge cannot pass the other edge or run off either end of a source `source_secs`
-    /// long. The audio stays where it is on the timeline.
+    /// This item with its edges moved to `start` and `end`, as far as the content allows:
+    /// an edge cannot pass the other edge, time zero, or either end of an audio source
+    /// `source_secs` long (which nothing else reads). The content stays where it is on
+    /// the timeline.
     pub fn trimmed(&self, source_secs: f64, start: f64, end: f64) -> Item {
-        let earliest = (self.start - self.offset).max(0.0);
-        let latest = self.start - self.offset + source_secs;
+        let (earliest, latest) = match self.content {
+            Content::Audio { offset, .. } => ((self.start - offset).max(0.0), self.start - offset + source_secs),
+            Content::Click(_) => (0.0, f64::INFINITY),
+        };
         let start = start.min(self.end() - MIN_ITEM_LEN).max(earliest);
         let end = end.max(start + MIN_ITEM_LEN).min(latest.max(start + MIN_ITEM_LEN));
         let mut item = self.clone();
-        item.offset = (self.offset + start - self.start).max(0.0);
+        if let Content::Audio { offset, .. } = &mut item.content {
+            *offset = (*offset + start - self.start).max(0.0);
+        }
         item.start = start;
         item.len = end - start;
         item.fit_fades();

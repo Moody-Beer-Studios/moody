@@ -81,7 +81,8 @@ fn opening_reports_what_is_wrong() {
     assert!(Store::open(&dir.join("missing.moody")).is_err());
 }
 
-/// `project` as the first format wrote it: one tempo, no timebase on items.
+/// `project` as the first format wrote it: one tempo, no timebase on items, and the
+/// source and offset of an item beside its times.
 fn format_1(project: &Project) -> String {
     let mut doc: serde_json::Value = serde_json::from_str(&project.to_json()).unwrap();
     doc["format"] = 1.into();
@@ -90,7 +91,11 @@ fn format_1(project: &Project) -> String {
         let tracks = composition["tracks"].as_array_mut().unwrap();
         for lane in tracks.iter_mut().flat_map(|t| t["lanes"].as_array_mut().unwrap()) {
             for item in lane["items"].as_array_mut().unwrap() {
-                item.as_object_mut().unwrap().remove("timebase");
+                let fields = item.as_object_mut().unwrap();
+                fields.remove("timebase");
+                let content = fields.remove("content").unwrap();
+                fields.insert("source".into(), content["audio"]["source"].clone());
+                fields.insert("offset".into(), content["audio"]["offset"].clone());
             }
         }
     }

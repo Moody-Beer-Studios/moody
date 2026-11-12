@@ -6,7 +6,7 @@ use crate::app::{App, DEFAULT_INPUT, ERASE, GLUE, MUTE, Rename, SELECT, SPLIT};
 use crate::theme::*;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
-use moody_model::{FadeShape, Input, Item, ItemId, TempoMap, TrackId};
+use moody_model::{Content, FadeShape, Input, Item, ItemId, TempoMap, TrackId};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -743,7 +743,26 @@ impl App {
 
                 // Waveform: one min/max column per point, emitted as a triangle strip
                 // into a single mesh for the whole frame.
-                if let (Some(audio), Some(peaks)) = (app.media.get(item.source), app.peaks.get(&item.source)) {
+                let audio = match &item.content {
+                    Content::Audio { source, offset } => app.media.get(*source).zip(app.peaks.get(source)).map(|a| (a, *offset)),
+                    // A tick per click, tall for accents, where the clicks are heard.
+                    Content::Click(pattern) => {
+                        let (from, to) = (item.start.max(t_left), item.end().min(t_right));
+                        let ticks = pattern.clicks(&tempo, from, to);
+                        // Too dense to tell apart: leave them out rather than paint a block.
+                        if ticks.len() as f64 <= (to - from) * pps / 3.0 {
+                            let wave = tint(colour, strength, LANE);
+                            let (cy, half) = (r.center().y, r.height() * 0.5 - 2.0);
+                            for tick in ticks {
+                                let x = to_x(tick.secs);
+                                let h = half * if tick.accent { 1.0 } else { 0.25 + 0.5 * tick.level as f32 };
+                                lane_clip.line_segment([pos2(x, cy - h), pos2(x, cy + h)], Stroke::new(1.0, wave));
+                            }
+                        }
+                        None
+                    }
+                };
+                if let Some(((audio, peaks), offset)) = audio {
                     let wave = tint(colour, strength, LANE);
                     let cy = r.center().y;
                     let amp = (r.height() * 0.5 - 1.0) * app.wave_zoom * db_to_gain(item.gain_db);
@@ -756,7 +775,7 @@ impl App {
                     let mut x = xa;
                     while x <= xb {
                         let local = ((x - x0) as f64 / pps).max(0.0);
-                        let (lo, hi) = peaks.range(audio.rate, &audio.channels, item.offset + local, item.offset + local + col);
+                        let (lo, hi) = peaks.range(audio.rate, &audio.channels, offset + local, offset + local + col);
                         let mut fade = 1.0;
                         if local < item.fade_in.len {
                             fade *= curve(item.fade_in.shape, local / item.fade_in.len);
@@ -780,8 +799,8 @@ impl App {
 
                 if r.width() > 48.0 && track_h > 30.0 {
                     let stem = || {
-                        project
-                            .source(item.source)
+                        item.source()
+                            .and_then(|id| project.source(id))
                             .and_then(|s| Path::new(&s.path).file_stem().map(|n| n.to_string_lossy().to_string()))
                     };
                     let label = item.name.clone().or_else(stem).unwrap_or_default();

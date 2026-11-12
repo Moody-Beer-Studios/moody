@@ -360,3 +360,141 @@ fn sources_without_audio_are_left_out() {
     assert_eq!(plan.end, 1.0);
     assert!(render(plan, 0.0, 1.0).iter().all(|v| *v == 0.0));
 }
+
+/// A track holding one click region; returns the track and the item.
+fn click(rig: &mut Rig, pattern: ClickPattern, start: f64, len: f64) -> (TrackId, ItemId) {
+    let (track, lane) = rig.track(rig.root(), |_| {});
+    (track, rig.item(lane, Item::click(pattern, start, len)))
+}
+
+/// The loudest sample between two times.
+fn peak(x: &[f32], rate: u32, from: f64, to: f64) -> f32 {
+    let at = |secs: f64| ((secs * rate as f64).round() as usize).min(x.len());
+    x[at(from)..at(to)].iter().fold(0.0, |m, v| m.max(v.abs()))
+}
+
+/// Whether there is a click at each of `on` and nothing between `on` and `on + gap`.
+fn clicks_at(x: &[f32], rate: u32, on: &[f64], gap: f64) {
+    for &t in on {
+        assert!(peak(x, rate, t, t + 0.01) > 0.1, "no click at {t} s");
+        assert!(peak(x, rate, t - 0.001 - gap, t - 0.001) == 0.0, "something sounds before the click at {t} s");
+    }
+}
+
+#[test]
+fn the_click_falls_on_the_beats_and_the_bar_is_louder() {
+    let mut rig = Rig::new();
+    click(&mut rig, ClickPattern::default(), 0.0, 8.0);
+    for rate in [44_100, 48_000] {
+        let (l, r) = rig.render(rate, 0.0, 2.5);
+        clicks_at(&l, rate, &[0.5, 1.0, 1.5, 2.0], 0.45);
+        assert!(peak(&l, rate, 0.0, 0.01) > 0.1);
+        assert_eq!(l, r, "a centred click is the same on both sides");
+        let (bar, beat) = (peak(&l, rate, 0.0, 0.05), peak(&l, rate, 0.5, 0.55));
+        assert!(bar > beat * 1.5, "{rate} Hz: the bar ({bar}) is not louder than the beat ({beat})");
+        assert_eq!(peak(&l, rate, 2.0, 2.05), bar);
+    }
+}
+
+#[test]
+fn subdivisions_click_between_the_beats() {
+    let mut rig = Rig::new();
+    click(&mut rig, ClickPattern { subdivision: 2, ..ClickPattern::default() }, 0.0, 4.0);
+    let (l, _) = rig.render(48_000, 0.0, 1.2);
+    clicks_at(&l, 48_000, &[0.25, 0.5, 0.75, 1.0], 0.2);
+    assert!(peak(&l, 48_000, 0.25, 0.3) < peak(&l, 48_000, 0.5, 0.55));
+}
+
+#[test]
+fn the_click_follows_a_tempo_change() {
+    let mut rig = Rig::new();
+    let id = rig.project.compositions[0].id;
+    let mut props = rig.project.compositions[0].props.clone();
+    // 60 bpm from bar 3: four beats of 1 s each from 4 s.
+    props.tempo.set_point(TempoPoint { beat: 8.0, bpm: 60.0, ramp: false }).unwrap();
+    rig.apply(Op::SetComposition { id, props });
+    click(&mut rig, ClickPattern::default(), 0.0, 10.0);
+    let (l, _) = rig.render(48_000, 0.0, 8.5);
+    clicks_at(&l, 48_000, &[3.5, 4.0, 5.0, 6.0, 7.0, 8.0], 0.45);
+    clicks_at(&l, 48_000, &[5.0, 6.0, 7.0], 0.95);
+    assert!(peak(&l, 48_000, 8.0, 8.05) > peak(&l, 48_000, 7.0, 7.05), "bar 4 starts at 8 s");
+}
+
+#[test]
+fn a_click_region_sounds_only_where_it_is_and_plays_through_its_track() {
+    let mut rig = Rig::new();
+    // Trimmed to start just after the click at 1 s and to end just before the one at 2.5 s.
+    let (track, item) = click(&mut rig, ClickPattern::default(), 1.2, 1.2);
+    let (l, _) = rig.render(48_000, 0.0, 3.0);
+    assert_eq!(peak(&l, 48_000, 0.0, 1.5), 0.0);
+    clicks_at(&l, 48_000, &[1.5, 2.0], 0.2);
+    assert_eq!(peak(&l, 48_000, 2.04, 3.0), 0.0);
+
+    // Moving the region does not move its clicks.
+    let mut moved = rig.project.item(item).unwrap().item.clone();
+    moved.start = 1.45;
+    rig.apply(Op::SetItem(moved.clone()));
+    let (l, _) = rig.render(48_000, 0.0, 3.0);
+    clicks_at(&l, 48_000, &[1.5, 2.0, 2.5], 0.2);
+
+    let mut quiet = moved.clone();
+    quiet.gain_db = -6.0;
+    rig.apply(Op::SetItem(quiet));
+    let (soft, _) = rig.render(48_000, 0.0, 3.0);
+    assert!((peak(&soft, 48_000, 1.5, 1.55) / peak(&l, 48_000, 1.5, 1.55) - 0.501).abs() < 0.01);
+
+    let props = TrackProps { pan: -1.0, ..rig.project.track(track).unwrap().props.clone() };
+    rig.apply(Op::SetTrack { id: track, props: props.clone() });
+    let (_, r) = rig.render(48_000, 0.0, 3.0);
+    assert!(r.iter().all(|v| *v == 0.0), "panned hard left");
+    rig.apply(Op::SetTrack { id: track, props: TrackProps { mute: true, ..props } });
+    assert!(rig.render(48_000, 0.0, 3.0).0.iter().all(|v| *v == 0.0), "the track is muted");
+
+    let props = TrackProps { mute: false, ..rig.project.track(track).unwrap().props.clone() };
+    rig.apply(Op::SetTrack { id: track, props });
+    moved.mute = true;
+    rig.apply(Op::SetItem(moved));
+    assert!(rig.render(48_000, 0.0, 3.0).0.iter().all(|v| *v == 0.0), "the item is muted");
+}
+
+#[test]
+fn playback_from_inside_a_click_region_meets_the_next_click() {
+    let mut rig = Rig::new();
+    click(&mut rig, ClickPattern::default(), 0.0, 4.0);
+    let whole = render(rig.plan(48_000, Quality::Realtime), 0.0, 2.0);
+    let (mut processor, mut control) = Processor::new(rig.plan(48_000, Quality::Realtime));
+    control.send(Cmd::Seek(0.75));
+    control.send(Cmd::Play);
+    let mut out = vec![0.0f32; 48_000 * 2];
+    for block in out.chunks_mut(100 * 2) {
+        processor.process(block, 2);
+    }
+    let first = out.iter().position(|v| *v != 0.0).unwrap() / 2;
+    assert!((first as i64 - 12_000).abs() <= 1, "the next click starts at frame {first}, not at 1 s");
+    assert_eq!(&out[..], &whole[2 * 36_000..2 * 84_000], "the same samples as playing from the start");
+}
+
+#[test]
+fn splitting_a_click_region_inside_a_click_changes_nothing() {
+    let mut rig = Rig::new();
+    let sounds = [ClickSound::Beep, ClickSound::Block, ClickSound::Rim];
+    let (_, id) = click(&mut rig, ClickPattern { sound: ClickSound::Rim, ..ClickPattern::default() }, 0.0, 4.0);
+    for sound in sounds {
+        let mut item = rig.project.item(id).unwrap().item.clone();
+        item.content = Content::Click(ClickPattern { sound, ..ClickPattern::default() });
+        rig.apply(Op::SetItem(item));
+        let (whole, _) = rig.render(48_000, 0.0, 3.0);
+        assert!(peak(&whole, 48_000, 1.0, 1.01) > 0.1, "{sound:?} is silent");
+        let lane = rig.project.item(id).unwrap().lane.id;
+        let (left, right) = rig.project.item(id).unwrap().item.split_at(1.005);
+        let right_id = right.id;
+        rig.apply(Op::SetItem(left));
+        rig.item(lane, right);
+        let (halves, _) = rig.render(48_000, 0.0, 3.0);
+        assert_eq!(whole, halves, "{sound:?}");
+        rig.apply(Op::RemoveItem(right_id));
+        let mut back = rig.project.item(id).unwrap().item.clone();
+        back.len = 4.0;
+        rig.apply(Op::SetItem(back));
+    }
+}

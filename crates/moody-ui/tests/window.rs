@@ -254,7 +254,7 @@ fn edges_trim_and_corners_fade() {
     let edge = rig.at(0.0, 0, y) + vec2(2.0, 0.0);
     rig.drag(edge, edge + vec2(pps * 0.5, 0.0), CMD);
     let item = rig.items(0)[0].clone();
-    assert!((item.start - 0.5).abs() < 1e-6 && (item.offset - 0.5).abs() < 1e-6 && (item.len - 2.5).abs() < 1e-6);
+    assert!((item.start - 0.5).abs() < 1e-6 && (item.offset().unwrap() - 0.5).abs() < 1e-6 && (item.len - 2.5).abs() < 1e-6);
     // Top-left corner: fade in.
     let corner = rig.at(0.5, 0, 0.0) + vec2(5.0, 6.0);
     rig.drag(corner, corner + vec2(pps * 0.25, 0.0), CMD);
@@ -925,7 +925,7 @@ fn an_alt_drag_places_a_copy_and_leaves_the_item() {
     assert_eq!(items.len(), 2);
     assert!(items.contains(&original), "the original stays where it was");
     let copy = items.iter().find(|i| i.id != original.id).unwrap();
-    assert_eq!((copy.start, copy.len, copy.offset, copy.source), (2.0, 4.0, 0.0, original.source));
+    assert_eq!((copy.start, copy.len, copy.offset().unwrap(), copy.source()), (2.0, 4.0, 0.0, original.source()));
     assert_eq!(rig.app.session().view().selection.items, [copy.id].into());
     assert_eq!(rig.app.session().undo_title(), Some("Duplicate items"));
     rig.key(Key::Z, CMD);
@@ -1031,4 +1031,19 @@ fn zoom_and_scroll_are_kept_with_the_project_and_deleting_moody_loses_only_them(
     let bare = Rig::open("view", vec![store.dir().to_path_buf()]);
     assert_ne!(bare.app.layout().pps, before.pps);
     assert_eq!(bare.tracks().len(), 2);
+}
+
+#[test]
+fn c_adds_a_click_track_and_then_mutes_it() {
+    let mut rig = Rig::new("click");
+    rig.key(Key::C, NONE);
+    let names: Vec<&str> = rig.tracks().iter().map(|t| t.props.name.as_str()).collect();
+    assert_eq!(names, ["Click", "click-one", "click-two"]);
+    assert!(rig.tracks()[0].is_click() && !rig.tracks()[0].props.mute);
+    assert!(rig.items(0)[0].source().is_none());
+    // A few frames draw its ticks: nothing looks for a source it does not have.
+    rig.wait(0.05);
+    rig.key(Key::C, NONE);
+    assert!(rig.tracks()[0].props.mute);
+    assert_eq!(rig.tracks().len(), 3);
 }

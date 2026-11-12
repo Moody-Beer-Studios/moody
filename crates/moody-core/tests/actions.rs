@@ -78,8 +78,8 @@ fn split_is_one_undo_step_and_undo_restores_everything() {
     let after = f.s.project().clone();
     let halves = items(&f.s);
     assert_eq!(halves.len(), 2);
-    assert_eq!((halves[0].start, halves[0].len, halves[0].offset), (1.0, 1.5, 2.0));
-    assert_eq!((halves[1].start, halves[1].len, halves[1].offset), (2.5, 2.5, 3.5));
+    assert_eq!((halves[0].start, halves[0].len, halves[0].offset().unwrap()), (1.0, 1.5, 2.0));
+    assert_eq!((halves[1].start, halves[1].len, halves[1].offset().unwrap()), (2.5, 2.5, 3.5));
     assert_eq!(f.s.view().selection.items.len(), 2, "both halves stay selected");
     assert_eq!(f.s.undo_title(), Some("Split items at cursor"));
 
@@ -176,20 +176,20 @@ fn trim_and_slip_stay_inside_the_source() {
     // The source has 2 s before the item's start but the timeline only has 1 s.
     f.s.run("item.trim_by", json!({ "start": -9.0, "end": 9.0 })).unwrap();
     let wide = item(&f.s, f.item);
-    assert_eq!((wide.start, wide.offset, wide.end()), (0.0, 1.0, 9.0));
+    assert_eq!((wide.start, wide.offset().unwrap(), wide.end()), (0.0, 1.0, 9.0));
 
     f.s.run("cursor.set", json!({ "seconds": 4.0 })).unwrap();
     f.s.run("item.trim_end_to_cursor", Value::Null).unwrap();
     f.s.run("cursor.set", json!({ "seconds": 3.0 })).unwrap();
     f.s.run("item.trim_start_to_cursor", Value::Null).unwrap();
     let narrow = item(&f.s, f.item);
-    assert_eq!((narrow.start, narrow.offset, narrow.len), (3.0, 4.0, 1.0));
+    assert_eq!((narrow.start, narrow.offset().unwrap(), narrow.len), (3.0, 4.0, 1.0));
     assert!(narrow.fade_in.len + narrow.fade_out.len <= narrow.len, "fades were shortened to fit");
 
     f.s.run("item.slip_by", json!({ "seconds": 1.5 })).unwrap();
-    assert_eq!(item(&f.s, f.item).offset, 2.5);
+    assert_eq!(item(&f.s, f.item).offset().unwrap(), 2.5);
     f.s.run("item.slip_by", json!({ "seconds": -100.0 })).unwrap();
-    assert_eq!(item(&f.s, f.item).offset, 9.0, "the last second of the source");
+    assert_eq!(item(&f.s, f.item).offset().unwrap(), 9.0, "the last second of the source");
     assert_eq!(item(&f.s, f.item).start, 3.0);
 }
 
@@ -417,8 +417,8 @@ fn recordings_become_items_in_one_undo_step() {
     let added = add_recordings(&mut f.s, vec![take(f.first, 7.9), take(f.second, 8.25)]).unwrap();
     let (a, b) = (f.s.project().item(added[0]).unwrap().item.clone(), f.s.project().item(added[1]).unwrap().item.clone());
     assert_eq!(a.start, 8.0);
-    assert!((a.offset - 0.1).abs() < 1e-12 && (a.len - 1.9).abs() < 1e-12, "{a:?}");
-    assert_eq!((b.start, b.offset, b.len), (8.25, 0.0, 2.0));
+    assert!((a.offset().unwrap() - 0.1).abs() < 1e-12 && (a.len - 1.9).abs() < 1e-12, "{a:?}");
+    assert_eq!((b.start, b.offset().unwrap(), b.len), (8.25, 0.0, 2.0));
     assert_eq!(f.s.project().sources.len(), 3);
     assert!(f.s.view().selection.items.contains(&added[0]) && f.s.view().selection.items.contains(&added[1]));
     assert_eq!(f.s.undo_title(), Some("Record"));
@@ -492,7 +492,10 @@ fn actions_can_be_found_under_other_names() {
     let session = Session::new(Project::new());
     assert!(session.action("track.add").unwrap().also.contains("new track"));
     assert!(session.action("item.duplicate").unwrap().also.contains("copy"));
-    for id in ["track.duplicate", "track.duplicate_empty", "track.set_colour", "track.move", "item.duplicate_to"] {
+    assert!(session.action("click.toggle").unwrap().also.contains("metronome"));
+    for id in
+        ["track.duplicate", "track.duplicate_empty", "track.set_colour", "track.move", "item.duplicate_to", "click.set_pattern"]
+    {
         assert!(!session.action(id).unwrap().also.is_empty(), "{id}");
     }
 }
@@ -511,7 +514,7 @@ fn duplicating_a_track_copies_it_below_with_fresh_ids_in_one_step() {
     let mut f = fixture();
     let child = Track::new("Double");
     let lane = child.lanes[0].id;
-    let source = f.s.project().item(f.item).unwrap().item.source;
+    let source = f.s.project().item(f.item).unwrap().item.source().unwrap();
     f.s.edit("Child", |t| {
         t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Track(f.first), index: 0 }, track: child })?;
         t.apply(Op::InsertItem { lane, item: Item::new(source, 0.0, 1.0, 0.0) })
@@ -664,7 +667,7 @@ fn duplicate_to_copies_items_as_a_block_and_leaves_the_originals() {
     let tracks = f.s.project().all_tracks();
     assert_eq!(tracks[0].items().count(), 1);
     let copy = tracks[1].items().next().unwrap().clone();
-    assert_eq!((copy.start, copy.len, copy.offset), (11.0, 4.0, 2.0));
+    assert_eq!((copy.start, copy.len, copy.offset().unwrap()), (11.0, 4.0, 2.0));
     assert_ne!(copy.id, f.item);
     assert_eq!(f.s.view().selection.items, [copy.id].into());
     // Held back at zero and at the last track, like a move.
@@ -698,7 +701,7 @@ fn tempo(s: &Session) -> TempoMap {
 /// musical, one absolute. Returns their ids.
 fn on_bar_3(f: &mut Fixture) -> (ItemId, ItemId) {
     let placed = f.s.project().item(f.item).unwrap();
-    let (lane, source) = (placed.lane.id, placed.item.source);
+    let (lane, source) = (placed.lane.id, placed.item.source().unwrap());
     let musical = Item::new(source, 4.0, 1.0, 0.5);
     let mut absolute = Item::new(source, 4.0, 1.0, 0.5);
     absolute.timebase = Timebase::Absolute;
@@ -725,7 +728,7 @@ fn a_tempo_change_keeps_musical_items_on_their_beat_and_absolute_ones_at_their_t
     let moved = item(&f.s, musical);
     assert!((moved.start - 16.0 / 3.0).abs() < 1e-9);
     assert!((map.bar_at_secs(moved.start) - 2.0).abs() < 1e-9);
-    assert_eq!((moved.len, moved.offset), (1.0, 0.5), "the audio is not stretched");
+    assert_eq!((moved.len, moved.offset().unwrap()), (1.0, 0.5), "the audio is not stretched");
     assert_eq!(item(&f.s, absolute).start, 4.0);
     // The fixture's item started on beat 2.
     assert!((item(&f.s, f.item).start - 4.0 / 3.0).abs() < 1e-9);
@@ -799,4 +802,98 @@ fn items_can_be_made_absolute_and_musical_again() {
     f.s.run("item.set_timebase", json!({ "timebase": "musical" })).unwrap();
     assert!(matches!(f.s.run("item.set_timebase", json!({ "timebase": "both" })), Err(Error::Refused(_))));
     assert_eq!(item(&f.s, f.item).timebase, Timebase::Musical);
+}
+
+fn click_track(s: &Session) -> Option<&Track> {
+    s.project().compositions[0].tracks_flat().into_iter().map(|(t, _)| t).find(|t| t.is_click())
+}
+
+#[test]
+fn click_toggle_adds_a_click_track_at_the_top_and_then_mutes_it() {
+    let mut f = fixture();
+    assert!(click_track(&f.s).is_none(), "a track without items is no click track");
+    f.s.run("click.toggle", Value::Null).unwrap();
+    assert_eq!(f.s.undo_title(), Some("Click on or off"));
+    let track = click_track(&f.s).unwrap().clone();
+    assert_eq!(f.s.project().compositions[0].tracks[0].id, track.id);
+    assert_eq!(track.props.name, "Click");
+    let region = track.items().next().unwrap();
+    // 64 bars at 120 bpm in 4/4 is 128 s, past the song's end at 5 s.
+    assert_eq!((region.start, region.len), (0.0, 128.0));
+    assert_eq!(region.click_pattern(), Some(&ClickPattern::default()));
+
+    f.s.run("click.toggle", Value::Null).unwrap();
+    assert!(click_track(&f.s).unwrap().props.mute);
+    f.s.run("click.toggle", Value::Null).unwrap();
+    assert!(!click_track(&f.s).unwrap().props.mute);
+    assert_eq!(f.s.project().compositions[0].tracks.len(), 3, "it is still the one click track");
+
+    // A song longer than 64 bars gets a click to its end, rounded up to the bar.
+    let mut long = fixture();
+    select(&mut long.s, &[long.item]);
+    long.s.run("item.move_by", json!({ "seconds": 200.0 })).unwrap();
+    long.s.run("click.toggle", Value::Null).unwrap();
+    assert_eq!(click_track(&long.s).unwrap().items().next().unwrap().len, 206.0);
+}
+
+#[test]
+fn click_regions_are_added_at_the_cursor_bar_and_get_patterns() {
+    let mut f = fixture();
+    assert!(!f.s.enabled("click.add_region"), "it needs a track");
+    f.s.view_mut().selection.tracks = [f.second].into();
+    f.s.run("cursor.set", json!({ "seconds": 2.7 })).unwrap();
+    f.s.run("click.add_region", Value::Null).unwrap();
+    let placed = f.s.project().compositions[0].tracks[1].items().next().unwrap().clone();
+    assert_eq!((placed.start, placed.len), (2.0, 16.0), "eight bars from bar 2");
+    assert_eq!(f.s.view().selection.items, [placed.id].into());
+    f.s.run("click.add_region", json!({ "bars": 2 })).unwrap();
+    assert!(matches!(f.s.run("click.add_region", json!({ "bars": 0.5 })), Err(Error::Refused(_))));
+
+    f.s.run("click.set_pattern", json!({ "subdivision": 2, "sound": "rim", "accents": "1, 0.2,0.5" })).unwrap();
+    let pattern = ClickPattern { subdivision: 2, accents: vec![1.0, 0.2, 0.5], sound: ClickSound::Rim };
+    let second = f.s.view().selection.items.iter().next().copied().unwrap();
+    assert_eq!(item(&f.s, second).click_pattern(), Some(&pattern));
+    assert_eq!(item(&f.s, placed.id).click_pattern(), Some(&ClickPattern::default()), "only the selection changes");
+    for bad in
+        [json!({ "subdivision": 0 }), json!({ "sound": "cowbell" }), json!({ "accents": "1, loud" }), json!({ "accents": "2" })]
+    {
+        assert!(matches!(f.s.run("click.set_pattern", bad.clone()), Err(Error::Refused(_))), "{bad}");
+    }
+    select(&mut f.s, &[f.item]);
+    assert!(matches!(f.s.run("click.set_pattern", Value::Null), Err(Error::Refused(_))), "audio has no pattern");
+}
+
+#[test]
+fn click_regions_split_trim_slip_duplicate_and_glue() {
+    let mut f = fixture();
+    f.s.view_mut().selection.tracks = [f.second].into();
+    f.s.run("click.add_region", json!({ "bars": 2 })).unwrap();
+    let id = *f.s.view().selection.items.iter().next().unwrap();
+    // Outward past where any source would stop, then a slip that changes nothing.
+    f.s.run("item.trim_by", json!({ "start": -5.0, "end": 100.0 })).unwrap();
+    assert_eq!((item(&f.s, id).start, item(&f.s, id).end()), (0.0, 104.0));
+    let before = item(&f.s, id);
+    f.s.run("item.slip_by", json!({ "seconds": 1.0 })).unwrap();
+    assert_eq!(item(&f.s, id), before);
+
+    f.s.run("cursor.set", json!({ "seconds": 3.0 })).unwrap();
+    f.s.run("item.split_at_cursor", Value::Null).unwrap();
+    assert_eq!(f.s.view().selection.items.len(), 2);
+    let pieces = f.s.project().compositions[0].tracks[1].items().cloned().collect::<Vec<_>>();
+    assert_eq!((pieces[1].start, &pieces[1].content), (3.0, &before.content));
+    f.s.run("item.glue", Value::Null).unwrap();
+    assert_eq!(item(&f.s, id), before, "glue undoes the split");
+
+    f.s.run("item.split_at_cursor", Value::Null).unwrap();
+    f.s.run("click.set_pattern", json!({ "subdivision": 3 })).unwrap();
+    select(&mut f.s, &[id]);
+    f.s.run("click.set_pattern", Value::Null).unwrap();
+    let all: Vec<ItemId> = f.s.project().compositions[0].tracks[1].items().map(|i| i.id).collect();
+    select(&mut f.s, &all);
+    assert!(matches!(f.s.run("item.glue", Value::Null), Err(Error::Refused(_))), "different patterns do not glue");
+
+    select(&mut f.s, &[id]);
+    f.s.run("item.duplicate", Value::Null).unwrap();
+    let copy = item(&f.s, *f.s.view().selection.items.iter().next().unwrap());
+    assert_eq!((copy.start, &copy.content), (3.0, &item(&f.s, id).content));
 }

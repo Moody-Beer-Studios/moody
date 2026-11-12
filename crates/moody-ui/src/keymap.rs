@@ -165,6 +165,7 @@ fn builtin() -> Vec<Bind> {
         ("s", "item.split_at_cursor", Value::Null),
         ("g", "item.glue", Value::Null),
         ("m", "item.toggle_mute", Value::Null),
+        ("c", "click.toggle", Value::Null),
         ("backspace", "item.delete", Value::Null),
         ("delete", "item.delete", Value::Null),
         ("[", "cursor.move_by_bars", json!({ "bars": -1 })),

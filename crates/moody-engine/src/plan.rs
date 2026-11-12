@@ -1,10 +1,11 @@
 //! Compiling a composition into a plan: an immutable, flat description of what to play,
 //! prepared for one engine rate. Built off the audio thread and swapped in whole.
 
+use crate::click::ClickSamples;
 use crate::media::{Audio, Media};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
-use moody_model::{CompositionId, Fade, Project, Track};
+use moody_model::{ClickSound, CompositionId, Content, Fade, Item, Project, TempoMap, Track};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -23,15 +24,32 @@ pub(crate) struct PlanTrack {
 }
 
 pub(crate) struct PlanItem {
-    pub audio: Arc<Audio>,
-    /// None when the source is already at the engine rate: the resampler is bypassed.
-    pub kernel: Option<Arc<Kernel>>,
     pub start: f64,
     pub end: f64,
-    pub offset: f64,
     pub gain: f32,
     pub fade_in: Fade,
     pub fade_out: Fade,
+    pub content: PlanContent,
+}
+
+pub(crate) enum PlanContent {
+    Audio {
+        audio: Arc<Audio>,
+        /// None when the source is already at the engine rate: the resampler is bypassed.
+        kernel: Option<Arc<Kernel>>,
+        offset: f64,
+    },
+    /// The clicks the item lets through, in order. A click that starts before the item is
+    /// kept when its tail reaches into it, so that a split does not cut it short. Only
+    /// the times are listed: a long region costs bytes per click, not per sample.
+    Click { clicks: Vec<PlanClick>, sound: Arc<ClickSamples> },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PlanClick {
+    pub secs: f64,
+    pub level: f32,
+    pub accent: bool,
 }
 
 /// Resampling kernels are costly to build and depend only on the two rates, so they are
@@ -64,6 +82,9 @@ struct Compiler<'a> {
     quality: Quality,
     kernels: &'a mut KernelCache,
     any_solo: bool,
+    tempo: &'a TempoMap,
+    /// The click sounds at this rate, made once per compile.
+    sounds: HashMap<ClickSound, Arc<ClickSamples>>,
     out: Vec<PlanTrack>,
 }
 
@@ -80,24 +101,7 @@ impl Compiler<'_> {
         let muted = !props.solo && (muted || props.mute);
         let solo = solo || props.solo;
         if !muted && (solo || !self.any_solo) && gain != [0.0, 0.0] {
-            let items: Vec<PlanItem> = track
-                .items()
-                .filter(|item| !item.mute)
-                .filter_map(|item| {
-                    let audio = self.media.get(item.source)?.clone();
-                    let kernel = (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality));
-                    Some(PlanItem {
-                        audio,
-                        kernel,
-                        start: item.start,
-                        end: item.end(),
-                        offset: item.offset,
-                        gain: db_to_gain(item.gain_db),
-                        fade_in: item.fade_in,
-                        fade_out: item.fade_out,
-                    })
-                })
-                .collect();
+            let items: Vec<PlanItem> = track.items().filter(|item| !item.mute).filter_map(|item| self.item(item)).collect();
             if !items.is_empty() {
                 self.out.push(PlanTrack { gain, items });
             }
@@ -105,6 +109,31 @@ impl Compiler<'_> {
         for child in &track.children {
             self.track(child, gain, muted, solo);
         }
+    }
+
+    fn item(&mut self, item: &Item) -> Option<PlanItem> {
+        let content = match &item.content {
+            Content::Audio { source, offset } => {
+                let audio = self.media.get(*source)?.clone();
+                let kernel = (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality));
+                PlanContent::Audio { audio, kernel, offset: *offset }
+            }
+            Content::Click(pattern) => {
+                let rate = self.rate;
+                let sound = self.sounds.entry(pattern.sound).or_insert_with(|| Arc::new(ClickSamples::new(pattern.sound, rate)));
+                let clicks = pattern.clicks(self.tempo, item.start - sound.secs(), item.end());
+                let clicks = clicks.iter().map(|c| PlanClick { secs: c.secs, level: c.level as f32, accent: c.accent }).collect();
+                PlanContent::Click { clicks, sound: sound.clone() }
+            }
+        };
+        Some(PlanItem {
+            start: item.start,
+            end: item.end(),
+            gain: db_to_gain(item.gain_db),
+            fade_in: item.fade_in,
+            fade_out: item.fade_out,
+            content,
+        })
     }
 }
 
@@ -120,7 +149,9 @@ pub fn compile(
 ) -> Plan {
     let Some(composition) = project.composition(composition) else { return Plan::empty(rate) };
     let any_solo = composition.tracks_flat().iter().any(|(t, _)| t.props.solo);
-    let mut compiler = Compiler { media, rate, quality, kernels, any_solo, out: Vec::new() };
+    let tempo = &composition.props.tempo;
+    let sounds = HashMap::new();
+    let mut compiler = Compiler { media, rate, quality, kernels, any_solo, tempo, sounds, out: Vec::new() };
     for track in &composition.tracks {
         compiler.track(track, [1.0, 1.0], false, false);
     }

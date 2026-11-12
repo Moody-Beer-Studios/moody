@@ -1,7 +1,7 @@
 //! The real-time half: a transport in seconds and a block processor that never allocates,
 //! locks or touches disk (B-5, checked in debug builds by assert_no_alloc).
 
-use crate::plan::Plan;
+use crate::plan::{Plan, PlanContent};
 use crate::recorder::Sync;
 use assert_no_alloc::assert_no_alloc;
 use moody_model::FadeShape;
@@ -271,14 +271,37 @@ impl Processor {
                 } else {
                     g[a..b].fill(item.gain);
                 }
-                let src_rate = item.audio.rate as f64;
+                let [gain_l, gain_r] = track.gain;
+                let (audio, kernel, offset) = match &item.content {
+                    PlanContent::Audio { audio, kernel, offset } => (audio, kernel, *offset),
+                    PlanContent::Click { clicks, sound } => {
+                        // The first click still sounding at the block's start.
+                        let tail = sound.secs();
+                        let first = clicks.partition_point(|c| c.secs + tail <= t0);
+                        for click in clicks[first..].iter().take_while(|c| c.secs < t1) {
+                            let samples = if click.accent { &sound.accent } else { &sound.plain };
+                            // Sample of the click at block frame 0, counted from the
+                            // transport so that block sizes do not move it.
+                            let base = ((t0 - click.secs) * rate).round() as isize;
+                            for i in a..b {
+                                let p = base + i as isize;
+                                if p >= 0 && (p as usize) < samples.len() {
+                                    let x = g[i] * click.level * samples[p as usize];
+                                    l[i] += gain_l * x;
+                                    r[i] += gain_r * x;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                };
+                let src_rate = audio.rate as f64;
                 // Source position (in source samples) of block frame 0. This is the only
                 // place seconds become samples.
-                let base = (t0 - item.start + item.offset) * src_rate;
-                let [gain_l, gain_r] = track.gain;
-                let Some(left) = item.audio.channels.first() else { continue };
-                let right = item.audio.channels.get(1);
-                match &item.kernel {
+                let base = (t0 - item.start + offset) * src_rate;
+                let Some(left) = audio.channels.first() else { continue };
+                let right = audio.channels.get(1);
+                match kernel {
                     Some(kernel) => {
                         let step = src_rate / rate;
                         for i in a..b {
