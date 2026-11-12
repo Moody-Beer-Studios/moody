@@ -199,6 +199,10 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   with it. `⌘` suspends snap, as everywhere.
 - Under the last take lane sits one empty row, not a lane. Dropping a take on it makes a new
   take lane for it, in the same undo step; swiping there does nothing.
+- A take lane that loses its last item is removed.
+- In the top row a comp is one thing over its whole length: a click selects the comp, also
+  where the main lane is heard through it, and the Split, Glue, Erase and Mute tools work on
+  the comp with all its takes. In a lane row those tools work on the take under them.
 - A comp has its own level and fade-in and fade-out, laid over its takes' own, so a fade can
   run across comp boundaries; main-lane items keep their own. They stay with the comp when
   its takes are moved or trimmed, and are worked into the items when the track loses its

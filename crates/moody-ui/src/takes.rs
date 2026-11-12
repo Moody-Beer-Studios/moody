@@ -245,7 +245,8 @@ impl App {
         if let Some((id, _)) = self.lane_hit(p, lanes)
             && let Some(found) = self.session.project().item(id)
         {
-            let (track, orig, count) = (found.track.id, Box::new(found.item.clone()), found.track.lanes.len());
+            let (track, orig) = (found.track.id, Box::new(found.item.clone()));
+            let count = found.track.lanes.iter().map(|l| l.id).collect();
             let selection = &mut self.session.view_mut().selection;
             (selection.items, selection.comps) = ([id].into(), Default::default());
             self.press = Press::TakeMove { id, track, lanes: count, at: p, orig, moved: false, free: false };
@@ -295,15 +296,15 @@ impl App {
     /// points sideways, so that a change of lane keeps the take in time.
     fn drag_take_item(&mut self, p: Pos2, lanes: Rect, from_x: f32, snap: bool) {
         const FREE: f32 = 8.0;
-        let Press::TakeMove { id, track, lanes: count, orig, free, .. } = &mut self.press else { return };
+        let Press::TakeMove { id, track, lanes: held, orig, free, .. } = &mut self.press else { return };
         *free |= (p.x - from_x).abs() > FREE;
-        let (id, track, count, orig, free) = (*id, *track, *count, orig.clone(), *free);
+        let (id, track, held, orig, free) = (*id, *track, held.clone(), orig.clone(), *free);
         let rows = self.track_rows();
-        let Some(row) = rows.iter().find(|r| r.track == track).filter(|r| !r.lanes.is_empty()) else { return };
+        let Some(row) = rows.iter().find(|r| r.track == track) else { return };
         let below = p.y - lanes.top() + self.scroll_y - row.top - self.track_h;
         // Measured against the lanes there were at the press, not those of a preview.
-        let n = ((below / self.sub_h()).floor().max(0.0) as usize).min(count);
-        let lane = row.lanes.get(n).filter(|_| n < count).map_or("new".to_string(), |l| l.to_string());
+        let n = (below / self.sub_h()).floor().max(0.0) as usize;
+        let lane = held.get(n).map_or("new".to_string(), |l| l.to_string());
         let seconds = match free {
             true => self.moved_start(&orig, (p.x - from_x) as f64 / self.pps, snap) - orig.start,
             false => 0.0,

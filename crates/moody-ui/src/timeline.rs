@@ -150,12 +150,12 @@ pub(crate) enum Press {
     /// A drag on the body of an item in a lane row: it goes to the lane row under the
     /// pointer, and in time once the pointer has gone far enough sideways (`free`), so
     /// that a change of lane keeps a take in time. `orig` is the item as it was. `lanes` is
-    /// how many lanes the track had at the press: the preview of a drop on the empty row
-    /// adds one, which must not move the rows the pointer is measured against.
+    /// the track's lanes at the press: a preview adds one on the empty row, and takes away
+    /// a lane left empty, neither of which may move the rows the pointer is measured against.
     TakeMove {
         id: ItemId,
         track: TrackId,
-        lanes: usize,
+        lanes: Vec<LaneId>,
         at: Pos2,
         orig: Box<Item>,
         moved: bool,
@@ -516,13 +516,15 @@ impl App {
         }
         let y = p.y - lanes.top() + self.scroll_y;
         // Items are worked on in a track's own row. With takes, that row shows what the
-        // comp plays, and the comps of takes are worked on as a whole (`comp_hit`); an
-        // item of the main lane is still an ordinary item where it is heard.
+        // comp plays, and a comp is worked on as a whole over all of its length
+        // (`comp_hit`), also where the main lane is heard through it. Outside the comps
+        // an item of the main lane is still an ordinary item where it is heard.
         let row = self.spot(y).filter(|spot| spot.lane.is_none())?.row;
         let track = self.session.project().track(rows.get(row)?.0)?;
         let t = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
         let main = track.lanes[0].id;
-        if track.has_takes() && !track.regions().iter().any(|r| r.lane == main && t >= r.start && t < r.end) {
+        let in_comp = track.comps.iter().any(|c| t >= c.start && t < c.end);
+        if track.has_takes() && (in_comp || !track.regions().iter().any(|r| r.lane == main && t >= r.start && t < r.end)) {
             return None;
         }
         // The last one drawn is on top.
@@ -1085,6 +1087,14 @@ impl App {
         let comp_hit = over
             .filter(|p| self.tool == SELECT && self.boundary_at(*p, lanes).is_none())
             .and_then(|p| self.comp_hit(lanes, p, &rows));
+        // The other tools work on what is under them in a lane row as on any item, and on
+        // the comp in the top row as a whole.
+        let tooled = [SPLIT, GLUE, ERASE, MUTE].contains(&self.tool);
+        let hit = hit.or_else(|| {
+            let (item, _) = over.filter(|_| tooled).and_then(|p| self.lane_hit(p, lanes))?;
+            Some(Hit { item, zone: Zone::Body })
+        });
+        let comp_tooled = over.filter(|_| tooled && hit.is_none()).and_then(|p| self.comp_hit(lanes, p, &rows));
         if let (true, Some(p)) = (pressed, over) {
             if p.y < rect.top() + RULER_H && p.x >= lanes.left() && self.marker_at(p, lanes).is_some() {
                 // A marker of the range moves that edge and leaves the playhead alone.
@@ -1213,6 +1223,18 @@ impl App {
                         self.act("item.toggle_mute", Value::Null);
                     }
                     _ => {}
+                }
+            } else if let Some(CompHit { comp, .. }) = &comp_tooled {
+                let selection = &mut self.session.view_mut().selection;
+                (selection.comps, selection.items) = ([comp.id].into(), BTreeSet::new());
+                match self.tool {
+                    SPLIT => {
+                        let at = self.place_near(time_at(self, p), snap, &self.snap_points(true, true));
+                        self.act("item.split_at", json!({ "seconds": at }));
+                    }
+                    GLUE => self.act("item.glue", Value::Null),
+                    ERASE => self.act("item.delete", Value::Null),
+                    _ => self.act("item.toggle_mute", Value::Null),
                 }
             } else if let Some(CompHit { comp, zone }) = &comp_hit {
                 // A comp is selected as itself, not as its takes.

@@ -466,9 +466,9 @@ fn moving_a_take_item_to_another_take_takes_its_comp_along_and_to_the_main_lane_
     };
     // Take lane to take lane: its segment goes with it, and the same is heard.
     move_item(&mut s, lanes[3], 0.0);
-    assert_eq!(track(&s, id).lanes[3].items.len(), 2);
-    assert!(track(&s, id).lanes[2].items.is_empty(), "the lane it left stays");
-    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (3.0, 7.0, 3), (7.0, 10.0, 1), (12.0, 14.0, 3)]);
+    assert_eq!(track(&s, id).lanes.len(), 3, "the lane it left empty goes");
+    assert_eq!(track(&s, id).lanes[2].items.len(), 2);
+    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (3.0, 7.0, 2), (7.0, 10.0, 1), (12.0, 14.0, 2)]);
     assert_eq!(heard(&s, id), sound);
     assert_eq!(s.undo_title(), Some("Move take item"));
     assert!(s.undo());
@@ -476,12 +476,13 @@ fn moving_a_take_item_to_another_take_takes_its_comp_along_and_to_the_main_lane_
     // To the main lane: an ordinary item, heard because the comp has nothing there now.
     move_item(&mut s, lanes[0], 0.0);
     assert_eq!(track(&s, id).lanes[0].items[0].id, take);
-    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (7.0, 10.0, 1), (12.0, 14.0, 3)]);
+    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (7.0, 10.0, 1), (12.0, 14.0, 2)]);
     assert_eq!(heard(&s, id), sound);
     assert!(track(&s, id).comp_with(take).is_none(), "in no comp");
-    // And back from the main lane to a take: made heard where it was, crossfades and all.
-    move_item(&mut s, lanes[2], 0.0);
-    assert_eq!(track(&s, id).comp, start.track(id).unwrap().comp);
+    // And back from the main lane to a take of its own: made heard where it was,
+    // crossfades and all.
+    s.run("take.move_item", json!({ "item": take.to_string(), "lane": "new" })).unwrap();
+    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (3.0, 7.0, 3), (7.0, 10.0, 1), (12.0, 14.0, 2)]);
     assert_eq!(heard(&s, id), sound);
 }
 
@@ -500,7 +501,7 @@ fn moving_a_take_item_in_time_takes_its_comp_with_it_on_its_lane_or_onto_another
     assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (4.0, 8.0, 2), (8.0, 10.0, 1), (12.0, 14.0, 3)]);
     assert!(s.undo());
     move_item(&mut s, lanes[3], 1.0);
-    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (4.0, 8.0, 3), (8.0, 10.0, 1), (12.0, 14.0, 3)]);
+    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (4.0, 8.0, 2), (8.0, 10.0, 1), (12.0, 14.0, 2)]);
     // Never before time zero, and only among the lanes of its own track.
     assert!(s.undo());
     move_item(&mut s, lanes[2], -10.0);
@@ -519,9 +520,9 @@ fn moving_a_take_item_to_new_makes_a_take_lane_for_it_in_one_undo_step() {
     let count = track(&s, id).lanes.len();
     s.run("take.move_item", json!({ "item": take.to_string(), "lane": "new", "seconds": 0.0 })).unwrap();
     let now = track(&s, id);
-    assert_eq!(now.lanes.len(), count + 1, "one lane is added");
-    assert_eq!(now.lanes[count].items.iter().map(|i| i.id).collect::<Vec<_>>(), [take]);
-    assert!(now.lanes[count - 1].items.is_empty(), "the lane it left stays");
+    assert_eq!(now.lanes.len(), count, "one lane is added, and the one left empty goes");
+    assert_ne!(now.lanes[count - 1].id, start.track(id).unwrap().lanes[count - 1].id);
+    assert_eq!(now.lanes[count - 1].items.iter().map(|i| i.id).collect::<Vec<_>>(), [take]);
     assert_eq!(heard(&s, id), sound);
     assert_eq!(s.undo_title(), Some("Move take item"));
     assert!(s.undo());

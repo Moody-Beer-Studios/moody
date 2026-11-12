@@ -320,3 +320,16 @@ fn trimming_a_comp_outwards_grows_the_takes_on_its_edge_as_far_as_each_source_re
     assert!(s.run("comp.trim", json!({ "comp": CompId::new().to_string(), "edge": "end", "to": 19.0 })).is_err());
     assert!(s.run("comp.trim", json!({ "comp": c, "edge": "middle", "to": 19.0 })).is_err());
 }
+
+#[test]
+fn a_split_take_glues_back_into_one() {
+    let (mut s, id) = fixture();
+    let take = track(&s, id).lanes[1].items[0].id;
+    s.view_mut().selection.items = [take].into();
+    s.run("item.split_at", json!({ "seconds": 5.0 })).unwrap();
+    assert_eq!(track(&s, id).lanes[1].items.len(), 2);
+    s.view_mut().selection.items = track(&s, id).lanes[1].items.iter().map(|i| i.id).collect();
+    s.run("item.glue", json!(null)).unwrap();
+    assert_eq!(track(&s, id).lanes[1].items.len(), 1);
+    assert_eq!(track(&s, id).comps.len(), 1);
+}

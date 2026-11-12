@@ -143,6 +143,22 @@ impl Txn<'_> {
             if was.is_some_and(|was| now.comp == was.comp && now.comps == was.comps && items(now) == items(was)) {
                 continue;
             }
+            // A take lane that lost its last item goes: nothing is left on it to choose.
+            let had = |lane: LaneId| was.and_then(|w| w.lane(lane)).is_some_and(|l| !l.items.is_empty());
+            let emptied: Vec<LaneId> = now.lanes[1..].iter().filter(|l| l.items.is_empty() && had(l.id)).map(|l| l.id).collect();
+            if !emptied.is_empty() {
+                let comp: Vec<_> = now.comp.iter().copied().filter(|seg| !emptied.contains(&seg.lane)).collect();
+                if comp != now.comp {
+                    self.apply(Op::SetComp { track: id, comp })?;
+                }
+                for lane in emptied {
+                    self.apply(Op::RemoveLane(lane))?;
+                    if self.view.audition == Some(lane) {
+                        self.view.audition = None;
+                    }
+                }
+            }
+            let now = self.project.track(id).expect("the track was just found");
             if let Some(was) = was {
                 let comp = moody_model::comp::fit(now, Some(was));
                 if comp != now.comp {

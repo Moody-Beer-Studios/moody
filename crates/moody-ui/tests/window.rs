@@ -1607,7 +1607,7 @@ impl Rig {
             let args = serde_json::json!({ "item": item.id.to_string(), "lane": main.to_string() });
             session.run("take.move_item", args).unwrap();
         }
-        session.run("take.remove", serde_json::json!({ "lane": old.id.to_string() })).unwrap();
+        // The lane they left went with its last item.
         self.frame(vec![], NONE);
     }
 
@@ -2106,7 +2106,7 @@ fn the_edges_of_items_in_take_rows_trim_them_in_both_directions_as_one_step() {
         rig.key(Key::Z, CMD);
     }
     assert_eq!(rig.lane_item(1), take);
-    assert_eq!(rig.app.session().undo_title(), Some("Remove take"));
+    assert_eq!(rig.app.session().undo_title(), Some("Move take item"));
 }
 
 #[test]
@@ -2585,7 +2585,7 @@ fn a_drag_in_a_lane_row_moves_the_item_to_another_lane_and_the_comp_tool_swipes(
     rig.drag(rig.on_lane(2.0, 2, 0.6), rig.on_lane(2.0, 0, 0.6) + vec2(5.0, 0.0), NONE);
     let t = rig.tracks()[0];
     assert_eq!((t.lanes[0].items[0].id, t.lanes[0].items[0].start), (take.id, take.start));
-    assert!(t.lanes[2].items.is_empty(), "the lane it left stays");
+    assert_eq!(t.lanes.len(), 2, "the lane it left empty goes");
     assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (3.0, 4.0, 1)]);
     let heard = |pieces: Vec<moody_model::Piece>| pieces.into_iter().map(|p| p.item).collect::<Vec<_>>();
     assert_eq!(heard(t.pieces(None)), heard(sound));
@@ -2636,12 +2636,12 @@ fn dropping_a_take_on_the_empty_row_makes_a_new_lane_for_it_in_one_undo_step() {
     let (take, before) = (rig.lane_item(2), rig.app.session().project().clone());
     rig.drag(rig.on_lane(2.0, 2, 0.6), rig.on_lane(2.0, 3, 0.6), NONE);
     let t = rig.tracks()[0];
-    assert_eq!(t.lanes.len(), 4, "one lane is added");
-    assert_eq!(t.lanes[3].items.iter().map(|i| (i.id, i.start)).collect::<Vec<_>>(), [(take.id, take.start)]);
-    assert!(t.lanes[2].items.is_empty(), "the lane it left stays");
-    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 3.0, 3), (3.0, 4.0, 1)], "the comp goes with it");
+    assert_eq!(t.lanes.len(), 3, "one lane is added, and the one left empty goes");
+    assert_ne!(t.lanes[2].id, before.all_tracks()[0].lanes[2].id);
+    assert_eq!(t.lanes[2].items.iter().map(|i| (i.id, i.start)).collect::<Vec<_>>(), [(take.id, take.start)]);
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 3.0, 2), (3.0, 4.0, 1)], "the comp goes with it");
     // The row under the new lane is empty again, ready for the next.
-    assert_eq!(rig.app.layout().rows_height, 2.0 * rig.app.layout().track_h + 5.0 * rig.app.layout().sub_h);
+    assert_eq!(rig.app.layout().rows_height, 2.0 * rig.app.layout().track_h + 4.0 * rig.app.layout().sub_h);
     assert_eq!(rig.app.session().undo_title(), Some("Move take item"));
     rig.key(Key::Z, CMD);
     assert_eq!(rig.app.session().project(), &before);
@@ -2656,4 +2656,43 @@ fn a_swipe_with_the_draw_tool_on_the_empty_row_changes_nothing() {
     rig.swipe(rig.on_lane(1.2, 3, 0.5), rig.on_lane(2.8, 3, 0.5));
     assert_eq!(rig.app.session().project(), &before);
     assert_eq!(rig.tracks()[0].lanes.len(), 3);
+}
+
+#[test]
+fn the_split_and_glue_tools_cut_a_take_in_its_lane_row_and_join_it_again() {
+    let mut rig = Rig::new("take-split-glue");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let lane = |rig: &Rig| rig.tracks()[0].lanes[2].items.len();
+    rig.key(Key::Num3, NONE);
+    rig.click(rig.on_lane(2.0, 2, 0.6), NONE);
+    assert_eq!(lane(&rig), 2, "split in the lane row");
+    rig.key(Key::Num4, NONE);
+    rig.wait(1.0);
+    rig.click(rig.on_lane(1.5, 2, 0.6), NONE);
+    assert_eq!(lane(&rig), 1, "glued in the lane row");
+    // On the comp in the top row the tools work on the comp, with all its takes.
+    rig.key(Key::Num3, NONE);
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.5), NONE);
+    assert_eq!((lane(&rig), rig.tracks()[0].comps.len()), (2, 2), "split in the top row");
+    rig.key(Key::Num4, NONE);
+    rig.wait(1.0);
+    rig.click(rig.at(1.5, 0, 0.5), NONE);
+    assert_eq!((lane(&rig), rig.tracks()[0].comps.len()), (1, 1), "glued in the top row");
+    rig.key(Key::Num1, NONE);
+}
+
+#[test]
+fn a_click_on_a_comp_where_the_main_lane_is_heard_through_it_still_selects_the_comp() {
+    let mut rig = Rig::new("comp-over-main");
+    rig.record_over_main(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    rig.swipe(rig.on_lane(1.5, 0, 0.6), rig.on_lane(2.5, 0, 0.6));
+    assert_eq!(rig.comp(0), [(1.0, 1.5, 1), (2.5, 3.0, 1)], "the main lane is heard in between");
+    let comp = rig.tracks()[0].comps[0].id;
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.5), NONE);
+    let selection = &rig.app.session().view().selection;
+    assert_eq!((selection.comps.clone(), selection.items.len()), ([comp].into(), 0));
 }

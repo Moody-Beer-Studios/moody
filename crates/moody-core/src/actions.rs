@@ -350,7 +350,7 @@ pub fn standard() -> Vec<ActionDef> {
         edit("item.move_by", "Move items", TIMELINE, MOVE, has_selection, move_by),
         edit("item.duplicate", "Duplicate items", TIMELINE, &[], has_selection, duplicate),
         edit("item.duplicate_to", "Duplicate items", TIMELINE, COPY, has_selection, duplicate_to),
-        edit("item.glue", "Glue items", TIMELINE, &[], has_items, glue),
+        edit("item.glue", "Glue items", TIMELINE, &[], has_selection, glue),
         edit("item.trim_start_to_cursor", "Trim item start to cursor", TIMELINE, CROSSFADE, has_items, |t, a| {
             let at = t.view.cursor;
             trim(t, a, |item| (at, item.end()))
@@ -794,9 +794,11 @@ fn continues(item: &Item, next: &Item) -> bool {
 /// Joins selected items that continue one another back into one: the reverse of a split.
 /// With a single item selected, it is joined with the pieces on either side of it.
 fn glue(t: &mut Txn, _: &Args) -> Result<(), Error> {
-    let selected = t.selected_items();
-    let chosen = t.view.selection.items.clone();
-    let single = chosen.len() == 1;
+    // A selected comp stands for its takes: its pieces join, and two comps whose takes
+    // are joined become one, as comps that overlap do.
+    let selected = t.selected_with_comps();
+    let chosen: std::collections::BTreeSet<ItemId> = selected.iter().map(|p| p.item.id).collect();
+    let single = t.view.selection.items.len() + t.view.selection.comps.len() == 1;
     let joins = |a: ItemId, b: ItemId| match single {
         true => chosen.contains(&a) || chosen.contains(&b),
         false => chosen.contains(&a) && chosen.contains(&b),
@@ -826,8 +828,10 @@ fn glue(t: &mut Txn, _: &Args) -> Result<(), Error> {
                 whole.len += item.len;
                 whole.fade_out = item.fade_out;
                 (*last, *grown) = (item.id, true);
-                t.view.selection.items.remove(&item.id);
-                t.view.selection.items.insert(whole.id);
+                let items = &mut t.view.selection.items;
+                if items.remove(&item.id) || (single && items.contains(&whole.id)) {
+                    items.insert(whole.id);
+                }
                 ops.push(Op::RemoveItem(item.id));
                 continue;
             }
