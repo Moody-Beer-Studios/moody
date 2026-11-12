@@ -19,6 +19,8 @@ pub struct View {
     /// The time range, seconds, start before end: what loop and punch recording work on.
     /// Neither saved nor undoable, like the cursor.
     pub range: Option<(f64, f64)>,
+    /// A range that was turned off, kept so that it can be turned on again.
+    pub range_off: Option<(f64, f64)>,
     /// Folders whose children are hidden in the track list. Not saved, not undoable.
     pub folded: BTreeSet<TrackId>,
     pub selection: Selection,
@@ -155,6 +157,7 @@ impl Session {
                 composition,
                 cursor: 0.0,
                 range: None,
+                range_off: None,
                 folded: BTreeSet::new(),
                 selection: Selection::default(),
                 takes_shown: BTreeSet::new(),

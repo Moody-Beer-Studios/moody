@@ -130,6 +130,9 @@ pub(crate) enum Press {
         /// Whether a click without a drag clears the range: only with the Range tool, and
         /// not when it grabbed an edge.
         click_clears: bool,
+        /// Whether a click without a drag turns the range off or on again: one on its
+        /// band in the ruler.
+        click_toggles: bool,
     },
     /// A swipe along a take's row with the Select tool, from the time `from`.
     Swipe {
@@ -581,12 +584,32 @@ impl App {
         Some((pos2(x(start), y), pos2(x(end), y)))
     }
 
+    /// Where the range's band is in the ruler, left and right: the range, or the one that
+    /// was turned off.
+    pub(crate) fn ruler_band(&self, lanes: Rect) -> Option<(f32, f32)> {
+        let view = self.session.view();
+        let (start, end) = view.range.or(view.range_off)?;
+        let x = |t: f64| lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
+        Some((x(start), x(end)))
+    }
+
     /// The range over the lanes as a quiet band, and in the ruler as a band between two
     /// markers that point inward, in the accent colour so they are not taken for the
     /// playhead. Each marker has its position, bars.beats, when there is room; when there
     /// is not, one label with the length takes their place.
     fn draw_range(&self, painter: &egui::Painter, lane_clip: &egui::Painter, rect: Rect, lanes: Rect) {
-        let Some((start, end)) = self.session.view().range else { return };
+        let Some((start, end)) = self.session.view().range else {
+            // A range that is off leaves an outline in the ruler, to click it on again.
+            if let Some((x0, x1)) = self.ruler_band(lanes) {
+                let band =
+                    Rect::from_min_max(pos2(x0, rect.top() + RULER_H - 12.0), pos2(x1.max(x0 + 1.0), rect.top() + RULER_H - 1.0));
+                let ruler = painter
+                    .with_clip_rect(Rect::from_min_max(pos2(lanes.left(), rect.top()), pos2(rect.right(), rect.top() + RULER_H)));
+                ruler.rect_filled(band, 0.0, self.theme.faint.gamma_multiply(0.25));
+                ruler.rect_stroke(band, 0.0, Stroke::new(1.0, self.theme.faint), egui::StrokeKind::Inside);
+            }
+            return;
+        };
         let Some((a, b)) = self.range_markers(lanes) else { return };
         let (x0, x1) = (a.x, b.x);
         lane_clip.rect_filled(
@@ -938,17 +961,22 @@ impl App {
                 // A marker of the range moves that edge and leaves the playhead alone.
                 let before = self.session.view().range;
                 let anchor = self.marker_at(p, lanes).unwrap_or_default();
-                self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: false };
+                self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: false, click_toggles: false };
             } else if p.y < rect.top() + RULER_H && p.x >= lanes.left() {
-                let at = self.place_near(time_at(self, p), snap, &self.snap_points(false, false));
-                self.act("cursor.set", json!({ "seconds": at }));
+                // A click on the range's band turns it off, or on again; the playhead stays.
+                let on_band =
+                    p.y > rect.top() + RULER_H * 0.5 && self.ruler_band(lanes).is_some_and(|(x0, x1)| p.x >= x0 && p.x <= x1);
+                if !on_band {
+                    let at = self.place_near(time_at(self, p), snap, &self.snap_points(false, false));
+                    self.act("cursor.set", json!({ "seconds": at }));
+                }
                 // The lower half of the ruler draws the range with any tool; its upper
                 // half only places the playhead.
                 if self.tool == RANGE || p.y > rect.top() + RULER_H * 0.5 {
                     let (anchor, edge) = self.range_anchor(p, lanes, snap);
                     let before = self.session.view().range;
-                    let click_clears = self.tool == RANGE && !edge;
-                    self.press = Press::Range { anchor, at: p, moved: false, before, click_clears };
+                    let click_clears = self.tool == RANGE && !edge && !on_band;
+                    self.press = Press::Range { anchor, at: p, moved: false, before, click_clears, click_toggles: on_band };
                 }
             } else if let Some(folder) = self.disclosure_at(lanes, p, &rows) {
                 self.act("track.toggle_folded", json!({ "track": folder.to_string() }));
@@ -1002,7 +1030,7 @@ impl App {
             } else if self.tool == RANGE && lanes.contains(p) {
                 let (anchor, edge) = self.range_anchor(p, lanes, snap);
                 let before = self.session.view().range;
-                self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: !edge };
+                self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: !edge, click_toggles: false };
             } else if self.press_takes(p, lanes, snap) {
             } else if let Some((x, zone)) = xhit.filter(|_| self.tool == SELECT) {
                 // Both items are selected, which keeps them out of the snap points and
@@ -1072,6 +1100,7 @@ impl App {
                     self.act("cursor.set", json!({ "seconds": at }));
                 }
                 Press::Range { moved: false, click_clears: true, .. } => self.act("range.clear", Value::Null),
+                Press::Range { moved: false, click_toggles: true, .. } => self.act("range.toggle", Value::Null),
                 Press::Header { track, drop: Some(drop), .. } => {
                     self.session.view_mut().selection.tracks = [track].into();
                     let parent = drop.parent.map(|id| id.to_string()).unwrap_or_default();

@@ -1473,10 +1473,6 @@ impl App {
             if self.pre_rolling() {
                 ui.label(egui::RichText::new("pre-roll").color(self.theme.armed).size(11.0));
             }
-            if let Some(range) = self.range_text() {
-                ui.separator();
-                ui.label(egui::RichText::new(range).color(self.theme.dim).monospace().size(12.0));
-            }
             ui.separator();
             let grid = self.snap_grid();
             // In quarter-note beats.
@@ -1523,23 +1519,6 @@ impl App {
         let bars = (beats / signature.bar_beats() + 1e-9).floor();
         let within = ((beats - bars * signature.bar_beats()).max(0.0) * signature.beat_unit as f64 / 4.0 + 1e-9) as u64;
         (bars as u64, within)
-    }
-
-    /// The time range as the top bar shows it: start, end and length, the first two as
-    /// positions and the length as bars and beats (from 0) and minutes:seconds.
-    pub fn range_text(&self) -> Option<String> {
-        let (start, end) = self.session.view().range?;
-        let (bars, within) = self.range_len(start, end);
-        let len = end - start;
-        Some(format!(
-            "{} → {} · len {}.{}   {}:{:06.3}",
-            self.position_text(start),
-            self.position_text(end),
-            bars,
-            within,
-            (len / 60.0) as u64,
-            len % 60.0
-        ))
     }
 
     fn status_line(&mut self, ui: &mut egui::Ui) {

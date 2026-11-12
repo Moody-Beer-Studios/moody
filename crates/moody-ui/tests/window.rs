@@ -2073,18 +2073,6 @@ fn trimming_one_take_over_another_cuts_neither_and_a_comp_boundary_can_reach_the
 }
 
 #[test]
-fn the_time_range_is_shown_in_the_top_bar_as_start_end_and_length() {
-    let mut rig = Rig::new("range-text");
-    assert_eq!(rig.app.range_text(), None);
-    rig.app.session_mut().run("range.set", serde_json::json!({ "start": 2.0, "end": 5.0 })).unwrap();
-    rig.frame(vec![], NONE);
-    // At 120 bpm in 4/4 a bar is 2 s: bar 2 beat 1, bar 3 beat 3, and a bar and two beats.
-    assert_eq!(rig.app.range_text().as_deref(), Some("2.1   0:02.000 → 3.3   0:05.000 · len 1.2   0:03.000"));
-    rig.app.session_mut().run("range.clear", serde_json::Value::Null).unwrap();
-    assert_eq!(rig.app.range_text(), None);
-}
-
-#[test]
 fn a_single_click_in_the_sections_and_tempo_lanes_moves_the_playhead_and_a_double_click_does_not() {
     let mut rig = Rig::with_section("lane-click");
     rig.playhead_to(1.0);
@@ -2267,4 +2255,20 @@ fn items_in_take_rows_have_fade_and_gain_handles_and_the_body_still_swipes() {
     rig.drag(rig.on_lane(1.6, 0, 0.6), rig.on_lane(2.4, 0, 0.6), NONE);
     assert_ne!(rig.comp(0), comp);
     assert_eq!(rig.lane_item(1), take);
+}
+
+#[test]
+fn a_click_on_the_ranges_band_in_the_ruler_turns_it_off_and_on_again() {
+    let mut rig = Rig::new("range-toggle");
+    rig.app.session_mut().run("range.set", serde_json::json!({ "start": 2.0, "end": 5.0 })).unwrap();
+    rig.frame(vec![], NONE);
+    let (a, b) = rig.app.layout().range_markers.unwrap();
+    let on_band = pos2((a.x + b.x) * 0.5, a.y);
+    let cursor = rig.app.session().view().cursor;
+    rig.click(on_band, NONE);
+    let view = rig.app.session().view();
+    assert_eq!((view.range, view.range_off, view.cursor), (None, Some((2.0, 5.0)), cursor), "off, and the playhead stays");
+    rig.click(on_band, NONE);
+    let view = rig.app.session().view();
+    assert_eq!((view.range, view.range_off), (Some((2.0, 5.0)), None));
 }

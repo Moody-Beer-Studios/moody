@@ -178,10 +178,17 @@ pub fn standard() -> Vec<ActionDef> {
                 return Err(Error::Refused("a range runs from a time to a later one".into()));
             }
             t.view.range = Some((start, end));
+            t.view.range_off = None;
             Ok(())
         }),
         edit("range.clear", "Clear time range", TIMELINE, &[], has_range, |t, _| {
             t.view.range = None;
+            t.view.range_off = None;
+            Ok(())
+        }),
+        edit("range.toggle", "Turn the time range on or off", TIMELINE, &[], has_any_range, |t, _| {
+            // Off keeps the range, so that the same one comes back.
+            (t.view.range, t.view.range_off) = (t.view.range_off, t.view.range);
             Ok(())
         }),
         edit("range.from_selection", "Set range to selected items", TIMELINE, &[], has_items, |t, _| {
@@ -451,6 +458,7 @@ const ALSO: &[(&str, &str)] = &[
     ("cursor.to_range_start", "playhead, go to range, selection start, punch in"),
     ("range.set", "time selection, loop region, punch region"),
     ("range.clear", "remove range, deselect range, no range"),
+    ("range.toggle", "disable range, deactivate, bypass, hide range"),
     ("range.from_selection", "time selection, loop items, punch items"),
     ("select.all_items", "everything"),
     ("select.none", "deselect, clear selection, unselect"),
@@ -531,6 +539,10 @@ fn has_items(s: &Session) -> bool {
 
 fn has_range(s: &Session) -> bool {
     s.view().range.is_some()
+}
+
+fn has_any_range(s: &Session) -> bool {
+    s.view().range.is_some() || s.view().range_off.is_some()
 }
 
 pub(crate) fn has_tracks(s: &Session) -> bool {
