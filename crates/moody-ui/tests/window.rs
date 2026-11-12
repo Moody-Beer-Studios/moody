@@ -3,7 +3,7 @@
 //! right actions and that the frame draws.
 
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
-use moody_model::{Item, Parent, Track, TrackId};
+use moody_model::{FadeShape, Item, ItemId, Parent, Track, TrackId};
 use moody_ui::{App, Options};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -1888,4 +1888,86 @@ fn a_project_open_in_another_process_is_read_only() {
     let rig = Rig::open("read-only", vec![store.dir().to_path_buf()]);
     assert!(rig.app.read_only().is_none());
     assert!(std::fs::read_to_string(store.lock_file()).unwrap().contains(&std::process::id().to_string()));
+}
+
+/// Track 0 holds its own item, cut short to end at 3.5 s, and the second, trimmed to
+/// start 1 s into its audio and moved up from track 1 to start at 3 s: a crossfade from
+/// 3 to 3.5 s with source left on both sides. Returns the ids, earlier first.
+fn overlapped(test: &str) -> (Rig, ItemId, ItemId) {
+    let mut rig = Rig::new(test);
+    let (a, b) = (rig.items(0)[0].id, rig.items(1)[0].id);
+    let session = rig.app.session_mut();
+    session.view_mut().selection.items = [a].into();
+    session.run("item.trim_by", serde_json::json!({ "end": -0.5 })).unwrap();
+    session.view_mut().selection.items = [b].into();
+    session.run("item.trim_by", serde_json::json!({ "start": 1.0 })).unwrap();
+    session.run("item.move_by", serde_json::json!({ "seconds": 2.0, "tracks": -1.0, "crossfade_max": -1.0 })).unwrap();
+    rig.frame(vec![], NONE);
+    rig.app.session_mut().view_mut().selection.items.clear();
+    (rig, a, b)
+}
+
+fn item_of(rig: &Rig, id: ItemId) -> Item {
+    rig.app.session().project().item(id).unwrap().item.clone()
+}
+
+#[test]
+fn dragging_the_edge_of_a_crossfade_trims_one_item_and_changes_its_length() {
+    let (mut rig, a, b) = overlapped("crossfade-edge");
+    let pps = rig.app.layout().pps as f32;
+    let before = rig.app.session().project().clone();
+    // The left edge is the start of the later item: the crossfade zone wins over the trim zone.
+    rig.drag(rig.at(3.0, 0, 0.6), rig.at(3.0, 0, 0.6) + vec2(pps * 0.2, 0.0), CMD);
+    let (first, second) = (item_of(&rig, a), item_of(&rig, b));
+    assert!((second.start - 3.2).abs() < 1e-6 && (first.end() - 3.5).abs() < 1e-6);
+    assert!((second.offset().unwrap() - 1.2).abs() < 1e-6, "the audio stays where it was");
+    assert_eq!(rig.app.session().undo_title(), Some("Move crossfade"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.app.session().project(), &before, "one undo step");
+    // The right edge is the end of the earlier item.
+    let edge = rig.at(3.5, 0, 0.6) - vec2(1.0, 0.0);
+    rig.drag(edge, edge - vec2(pps * 0.1, 0.0), CMD);
+    assert!((item_of(&rig, a).end() - 3.4).abs() < 0.02 && (item_of(&rig, b).start - 3.0).abs() < 1e-6);
+}
+
+#[test]
+fn dragging_the_body_of_a_crossfade_slides_it_and_moves_no_audio() {
+    let (mut rig, a, b) = overlapped("crossfade-body");
+    let pps = rig.app.layout().pps as f32;
+    let (a0, b0) = (item_of(&rig, a), item_of(&rig, b));
+    rig.drag(rig.at(3.25, 0, 0.6), rig.at(3.25, 0, 0.6) - vec2(pps * 0.1, 0.0), CMD);
+    let (a1, b1) = (item_of(&rig, a), item_of(&rig, b));
+    assert!((b1.start - 2.9).abs() < 1e-6 && (a1.end() - 3.4).abs() < 1e-6, "both edges moved by the same amount");
+    // Where each item's source plays on the timeline has not changed.
+    assert!((b1.start - b1.offset().unwrap() - (b0.start - b0.offset().unwrap())).abs() < 1e-6);
+    assert!((a1.start - a1.offset().unwrap() - (a0.start - a0.offset().unwrap())).abs() < 1e-6);
+    assert_eq!(rig.app.session().undo_title(), Some("Move crossfade"));
+}
+
+#[test]
+fn double_clicking_a_crossfade_cycles_its_shape_for_both_sides() {
+    let (mut rig, a, b) = overlapped("crossfade-shape");
+    let at = rig.at(3.25, 0, 0.6);
+    assert_eq!(item_of(&rig, a).fade_out.shape, FadeShape::EqualPower);
+    rig.click(at, NONE);
+    rig.click(at, NONE);
+    assert_eq!((item_of(&rig, a).fade_out.shape, item_of(&rig, b).fade_in.shape), (FadeShape::Linear, FadeShape::Linear));
+    assert_eq!(rig.app.session().undo_title(), Some("Set crossfade shape"));
+    rig.wait(1.0);
+    rig.click(at, NONE);
+    rig.click(at, NONE);
+    assert_eq!(item_of(&rig, a).fade_out.shape, FadeShape::EqualPower);
+}
+
+#[test]
+fn moving_an_item_over_another_leaves_a_crossfade_of_the_setting() {
+    let mut rig = Rig::new("crossfade-drop");
+    let first = rig.items(0)[0].id;
+    // Item two dragged up onto the first, with ⌘ so that nothing snaps.
+    let from = rig.at(2.0, 1, 0.6);
+    rig.drag(from, rig.at(4.0, 0, 0.6), CMD);
+    let moved = rig.items(0).into_iter().find(|i| i.id != first).unwrap();
+    let under = item_of(&rig, first);
+    assert!((under.end() - (moved.start + 0.05)).abs() < 1e-6, "the item underneath is cut back to the 50 ms of the setting");
+    assert_eq!(rig.app.session().undo_title(), Some("Move items"));
 }

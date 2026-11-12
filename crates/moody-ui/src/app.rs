@@ -170,6 +170,9 @@ pub struct App {
     /// The track header last clicked without a modifier, and when: a second click on its
     /// name soon after edits the name.
     pub(crate) header_click: Option<(TrackId, f64)>,
+    /// The crossfade last clicked (by its earlier item) and when: a second click soon
+    /// after cycles its shape.
+    pub(crate) crossfade_click: Option<(moody_model::ItemId, f64)>,
     /// Where ⇧-click on a header extends the selection from.
     pub(crate) track_anchor: Option<TrackId>,
     machine: Machine,
@@ -278,6 +281,7 @@ impl App {
             lane: Lanes::default(),
             takes: Takes::default(),
             header_click: None,
+            crossfade_click: None,
             track_anchor: None,
             machine: Machine::load(&machine_path),
             settings: Settings::defaults(),
@@ -342,13 +346,29 @@ impl App {
     /// Runs an action. An action with nothing to work on is not an error worth showing.
     pub(crate) fn act(&mut self, id: &str, args: Value) {
         let before = self.cursor();
+        let args = self.with_settings(id, args);
         let result = self.session.run(id, args);
         self.settle(result, before);
+    }
+
+    /// `args` with the settings an action takes as arguments filled in: how long a
+    /// crossfade an edit may leave on its own.
+    fn with_settings(&self, id: &str, mut args: Value) -> Value {
+        const CROSSFADING: [&str; 5] =
+            ["item.move_by", "item.trim_by", "item.trim_start_to_cursor", "item.trim_end_to_cursor", "item.crossfade"];
+        if CROSSFADING.contains(&id) && args.get("crossfade_max").is_none() {
+            if args.is_null() {
+                args = json!({});
+            }
+            args["crossfade_max"] = json!(self.settings.num("crossfade_max"));
+        }
+        args
     }
 
     /// Runs an action as the current state of a drag (see `Session::preview`).
     pub(crate) fn preview(&mut self, id: &str, args: Value) {
         let before = self.cursor();
+        let args = self.with_settings(id, args);
         let result = self.session.preview(id, args);
         self.settle(result, before);
     }

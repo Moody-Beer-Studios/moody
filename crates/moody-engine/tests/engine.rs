@@ -106,11 +106,13 @@ fn a_44k1_tone_has_the_same_length_and_pitch_on_every_engine_rate() {
     for rate in [44_100, 48_000, 96_000] {
         let (left, _) = rig.render(rate, 0.0, 10.5);
         assert_eq!(left.len(), (10.5 * rate as f64) as usize);
-        let sounding = |v: &&f32| v.abs() > 0.5;
-        let last = left.len() - 1 - left.iter().rev().position(|v| sounding(&v)).unwrap();
-        let length = (last + 1) as f64 - 10.0 * rate as f64;
-        assert!(length.abs() <= 1.0, "{rate} Hz: the tone is {length} samples longer than 10 s");
-        assert!(left[..4].iter().all(|v| v.abs() > 0.5), "{rate} Hz: the tone starts at zero");
+        // The end ramp (1.5 ms) is not counted as sounding: the tone stops at 10 s to a sample.
+        let ramp = rate as usize / 500;
+        let end = 10 * rate as usize;
+        assert!(left[end..].iter().all(|v| v.abs() < 1e-6), "{rate} Hz: the tone runs past 10 s");
+        assert!(left[end - ramp - 4..end - ramp].iter().any(|v| v.abs() > 0.5), "{rate} Hz: the tone ends early");
+        // The first 2 ms are the anti-click ramp (DESIGN §8, rule 4).
+        assert!(left[ramp..ramp + 4].iter().all(|v| v.abs() > 0.5), "{rate} Hz: the tone starts at zero");
         let hz = frequency(&left[rate as usize / 2..rate as usize * 19 / 2], rate);
         assert!((hz - 440.0).abs() < 0.01, "{rate} Hz: measured {hz} Hz");
     }
@@ -265,7 +267,8 @@ fn a_loop_repeats_on_the_exact_sample() {
     for block in out.chunks_mut(333 * 2) {
         processor.process(block, 2);
     }
-    for (i, frame) in out.chunks(2).enumerate() {
+    // Not the first 2 ms, which the anti-click ramp softens.
+    for (i, frame) in out.chunks(2).enumerate().skip(96) {
         let t = i as f64 / 48_000.0;
         let expected = if t < 1.5 { t } else { 1.0 + (i - 72_000) as f64 % 24_000.0 / 48_000.0 };
         assert!((frame[0] as f64 - expected).abs() < 1e-5, "frame {i}: expected {expected}, got {}", frame[0]);
@@ -344,6 +347,8 @@ fn output_is_laid_out_for_the_device_channel_count() {
         let (mut processor, mut control) = Processor::new(rig.plan(48_000, Quality::Realtime));
         control.send(Cmd::Play);
         let mut out = vec![9.0f32; 64 * channels];
+        // Past the 2 ms anti-click ramp at the start of the item.
+        control.send(Cmd::Seek(0.5));
         processor.process(&mut out, channels);
         assert_eq!(&out[..channels], &expected[..]);
     }
@@ -601,4 +606,89 @@ fn a_comp_over_a_gap_in_the_take_is_silent_there_and_an_audition_plays_the_take_
     let out = render(Arc::new(plan), 0.0, 6.0);
     let left: Vec<f32> = out.iter().step_by(2).copied().collect();
     assert!(approx(left[at(1.0)], 0.0) && approx(left[at(3.0)], 0.5) && approx(left[at(5.0)], 0.0));
+}
+
+/// Two items on one lane, 0 to 1 s and 0.9 to 2 s, overlapping 100 ms, with a constant
+/// level each. Returns the render of 0 to 2 s at 48 kHz.
+fn overlapped(level_a: f32, level_b: f32, shape: FadeShape) -> Vec<f32> {
+    let mut rig = Rig::new();
+    let a = rig.source(48_000, vec![vec![level_a; 48_000]]);
+    let b = rig.source(48_000, vec![vec![level_b; 48_000 * 2]]);
+    let (_, lane) = rig.track(rig.root(), |_| {});
+    let mut first = Item::new(a, 0.0, 1.0, 0.0);
+    first.fade_out.shape = shape;
+    let mut second = Item::new(b, 0.9, 1.1, 0.0);
+    second.fade_in.shape = shape;
+    rig.item(lane, first);
+    rig.item(lane, second);
+    rig.render(48_000, 0.0, 2.0).0
+}
+
+#[test]
+fn an_overlap_crossfades_with_equal_power_by_default() {
+    let (from_a, from_b) = (overlapped(1.0, 0.0, FadeShape::EqualPower), overlapped(0.0, 1.0, FadeShape::EqualPower));
+    for i in (43_300..48_000).step_by(37) {
+        let power = from_a[i].powi(2) + from_b[i].powi(2);
+        assert!((power - 1.0).abs() < 1e-4, "frame {i}: power {power}");
+    }
+    // Outside the overlap each item plays alone and at full level.
+    assert!(approx(from_a[20_000], 1.0) && approx(from_b[20_000], 0.0));
+    assert!(approx(from_b[90_000], 1.0) && approx(from_a[90_000], 0.0));
+    // The middle of the overlap is -3 dB on each side.
+    assert!((from_a[45_600] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3);
+}
+
+#[test]
+fn a_linear_overlap_keeps_the_amplitude_constant() {
+    let (from_a, from_b) = (overlapped(1.0, 0.0, FadeShape::Linear), overlapped(0.0, 1.0, FadeShape::Linear));
+    for i in (43_300..48_000).step_by(37) {
+        assert!((from_a[i] + from_b[i] - 1.0).abs() < 1e-4, "frame {i}");
+    }
+}
+
+#[test]
+fn items_that_do_not_overlap_play_as_they_always_did() {
+    let mut rig = Rig::new();
+    let source = rig.source(48_000, vec![dc(48_000, 1.0)]);
+    let (_, lane) = rig.track(rig.root(), |_| {});
+    rig.item(lane, Item::new(source, 0.0, 1.0, 0.0));
+    rig.item(lane, Item::new(source, 1.5, 1.0, 0.0));
+    let (left, _) = rig.render(48_000, 0.0, 3.0);
+    assert!(left[200..47_800].iter().all(|v| approx(*v, 1.0)));
+    assert!(left[48_200..71_800].iter().all(|v| *v == 0.0));
+    assert!(left[72_200..119_800].iter().all(|v| approx(*v, 1.0)));
+}
+
+#[test]
+fn a_split_sounds_the_same_as_the_item_it_was_cut_from() {
+    let mut rig = Rig::new();
+    let source = rig.source(48_000, vec![tone(48_000, 441.7, 2.0)]);
+    let (_, lane) = rig.track(rig.root(), |_| {});
+    let whole = Item::new(source, 0.0, 2.0, 0.0);
+    let (left, right) = whole.split_at(1.0001);
+    let reference = {
+        let mut other = Rig::new();
+        let source = other.source(48_000, vec![tone(48_000, 441.7, 2.0)]);
+        let (_, lane) = other.track(other.root(), |_| {});
+        other.item(lane, Item::new(source, 0.0, 2.0, 0.0));
+        other.render(48_000, 0.0, 2.0).0
+    };
+    rig.item(lane, left);
+    rig.item(lane, right);
+    let (cut, _) = rig.render(48_000, 0.0, 2.0);
+    // The cut does not fall on a zero of the tone, and still nothing shows of it.
+    assert!(cut.iter().zip(&reference).skip(200).take(95_600).all(|(a, b)| (a - b).abs() < 1e-4));
+}
+
+#[test]
+fn a_cut_that_does_not_continue_the_source_gets_the_anti_click_ramp() {
+    let mut rig = Rig::new();
+    let source = rig.source(48_000, vec![dc(48_000, 1.0)]);
+    let (_, lane) = rig.track(rig.root(), |_| {});
+    rig.item(lane, Item::new(source, 0.0, 1.0, 0.0));
+    // The second begins elsewhere in the source: a real edit, so its start is ramped.
+    rig.item(lane, Item::new(source, 1.0, 1.0, 0.25));
+    let (left, _) = rig.render(48_000, 0.0, 2.0);
+    assert!(left[48_000] < 0.05 && left[48_000 + 72] > 0.99);
+    assert!(left[47_999] < 0.05, "the end before it is ramped too");
 }

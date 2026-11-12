@@ -4,7 +4,7 @@
 //! which parts of which items are heard, the same way for the engine, the window and
 //! flattening (ARCHITECTURE §4).
 
-use crate::{Content, Error, Fade, FadeShape, Item, Lane, LaneId, Track};
+use crate::{Content, Error, Fade, FadeShape, Item, ItemId, Lane, LaneId, Track};
 use serde::{Deserialize, Serialize};
 
 /// The crossfade a comp boundary has until it is given another (C-4).
@@ -107,12 +107,124 @@ impl Track {
             }
             None => self.regions().into_iter().filter(|r| self.lane(r.lane).is_some_and(|l| !l.mute)).collect(),
         };
+        let crossfaded: Vec<(LaneId, Vec<Item>)> =
+            self.lanes.iter().map(|lane| (lane.id, with_crossfades(&lane.items))).collect();
         let mut out = Vec::new();
         for region in regions {
-            let Some(lane) = self.lane(region.lane) else { continue };
-            out.extend(lane.items.iter().filter_map(|item| clip(item, &region)).map(|item| Piece { lane: lane.id, item }));
+            let Some((lane, items)) = crossfaded.iter().find(|(id, _)| *id == region.lane) else { continue };
+            out.extend(items.iter().filter_map(|item| clip(item, &region)).map(|item| Piece { lane: *lane, item }));
         }
         out
+    }
+}
+
+/// Overlaps shorter than this are not crossfades: items that meet are rounded into one
+/// another by the arithmetic of seconds.
+pub const OVERLAP_MIN: f64 = 1e-6;
+
+/// Where two items on one lane overlap, and so crossfade (SPEC D-3). There is no object
+/// for it in the document: it is the overlap, the earlier item's fade out and the later
+/// item's fade in, whose shapes it uses.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crossfade {
+    pub earlier: ItemId,
+    pub later: ItemId,
+    /// The start of the later item.
+    pub start: f64,
+    /// The end of the earlier item.
+    pub end: f64,
+}
+
+impl Crossfade {
+    pub fn len(&self) -> f64 {
+        self.end - self.start
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() <= 0.0
+    }
+}
+
+/// The overlapping pairs of audio items, as indices into `items`, which are in order of
+/// start. Each item crossfades with the one before it that it runs past; an item that
+/// lies wholly inside another is not crossfaded at all (it plays with its own fades, and
+/// the item around it carries on under it), and an item that overlaps two at once
+/// crossfades with the one that starts later.
+fn overlaps(items: &[&Item]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut prev: Option<usize> = None;
+    for (n, item) in items.iter().enumerate() {
+        if matches!(item.content, Content::Click(_)) {
+            continue;
+        }
+        let Some(p) = prev else {
+            prev = Some(n);
+            continue;
+        };
+        let before = items[p];
+        if item.start >= before.end() - OVERLAP_MIN {
+            prev = Some(n);
+        } else if item.end() > before.end() + OVERLAP_MIN && item.start > before.start + OVERLAP_MIN {
+            out.push((p, n));
+            prev = Some(n);
+        }
+    }
+    out
+}
+
+/// The crossfades of a lane's `items`, by start.
+pub fn crossfades(items: &[Item]) -> Vec<Crossfade> {
+    let mut sorted: Vec<&Item> = items.iter().collect();
+    sorted.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
+    let pair = |(a, b): (usize, usize)| Crossfade {
+        earlier: sorted[a].id,
+        later: sorted[b].id,
+        start: sorted[b].start,
+        end: sorted[a].end(),
+    };
+    overlaps(&sorted).into_iter().map(pair).collect()
+}
+
+/// `items` as they are heard: within an overlap the earlier item fades out and the later
+/// fades in over the whole of it, each in its own shape. Muted items take no part, and
+/// where the other fade of an item would run into the crossfade it is shortened.
+pub fn with_crossfades(items: &[Item]) -> Vec<Item> {
+    let mut out = items.to_vec();
+    let live: Vec<usize> = (0..out.len()).filter(|n| !out[*n].mute).collect();
+    let mut order = live.clone();
+    order.sort_by(|a, b| out[*a].start.total_cmp(&out[*b].start).then(out[*a].id.cmp(&out[*b].id)));
+    let sorted: Vec<&Item> = order.iter().map(|n| &items[*n]).collect();
+    let pairs = overlaps(&sorted);
+    let (mut fixed_in, mut fixed_out) = (vec![false; out.len()], vec![false; out.len()]);
+    for (a, b) in pairs {
+        let (a, b) = (order[a], order[b]);
+        let len = out[a].end() - out[b].start;
+        out[a].fade_out.len = len;
+        out[b].fade_in.len = len;
+        fixed_out[a] = true;
+        fixed_in[b] = true;
+    }
+    for (n, item) in out.iter_mut().enumerate() {
+        match (fixed_in[n], fixed_out[n]) {
+            (true, false) => item.fade_out.len = item.fade_out.len.min((item.len - item.fade_in.len).max(0.0)),
+            (false, true) => item.fade_in.len = item.fade_in.len.min((item.len - item.fade_out.len).max(0.0)),
+            (true, true) => {
+                let both = item.fade_in.len + item.fade_out.len;
+                if both > item.len {
+                    item.fade_in.len *= item.len / both;
+                    item.fade_out.len *= item.len / both;
+                }
+            }
+            (false, false) => {}
+        }
+    }
+    out
+}
+
+impl Lane {
+    /// Where items of this lane overlap.
+    pub fn crossfades(&self) -> Vec<Crossfade> {
+        crossfades(&self.items)
     }
 }
 

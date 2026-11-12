@@ -4,6 +4,7 @@
 
 mod actions;
 mod args;
+mod crossfade;
 mod journal;
 mod lock;
 mod record;
@@ -13,6 +14,7 @@ mod takes;
 
 pub use actions::{ActionDef, Context, Run};
 pub use args::{Args, Kind, Lit, Param};
+pub use crossfade::CROSSFADE_MAX;
 pub use journal::Journal;
 pub use lock::{Held, Lock, host_name};
 pub use record::{Phase, Placement, Punch, Recorded, add_recordings, placement};

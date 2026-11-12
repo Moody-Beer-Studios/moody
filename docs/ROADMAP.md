@@ -173,6 +173,13 @@ sound) has only been tested as arithmetic and offline renders:
   (double-click), muted and auditioned from their row; reordering, removing and the
   boundary fade are palette actions only. On a track with takes the top row only lets
   boundaries be dragged, and items inside take lanes cannot be moved or trimmed yet.
+- Crossfades (D-3): where two items overlap on a lane, the earlier fades out and the
+  later fades in over the overlap; that overlap is the crossfade, drawn as an object whose
+  edges and body drag and whose shape cycles on a double-click. A move or trim that
+  overlaps a neighbour by more than `crossfade_max` (default 50 ms) trims the one
+  underneath. A split makes no crossfade; any item edge without a fade gets a 1.5 ms
+  ramp unless the audio simply continues. An item wholly inside another still sums with
+  it. Crossfade handles are only on tracks without takes.
 - Folders (T-2): drag a track header onto another to make it a child, between two to
   reorder; a parent's fader, pan and mute apply to the sum of its children, and it folds.
 - Lock (ARCHITECTURE §9): a project that another Moody on this machine has open opens

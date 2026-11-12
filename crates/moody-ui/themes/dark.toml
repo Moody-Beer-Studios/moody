@@ -32,6 +32,9 @@ scrim = "#0000006e"
 
 # How much of the text colour is mixed into waveforms, from 0 to 1. Bright track colours
 # on a pale lane need some.
+# Crossfades: the overlap of two items on one lane, tinted, with the fade curves drawn in it.
+crossfade = "#8fd3ff"
+
 wave_ink = 0.0
 
 # Colours of new tracks, in the order they are handed out.

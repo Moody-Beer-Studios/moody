@@ -5,9 +5,14 @@ use crate::click::ClickSamples;
 use crate::media::{Audio, Media};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
-use moody_model::{ClickSound, CompositionId, Content, Fade, Item, LaneId, Project, TempoMap, Track};
+use moody_model::{ClickSound, CompositionId, Content, Fade, FadeShape, LaneId, Piece, Project, TempoMap, Track};
 use std::collections::HashMap;
 use std::sync::Arc;
+
+/// The ramp an item edge gets when it has no fade of its own and does not carry straight
+/// on from another item (DESIGN §8, rule 4): too short to hear, long enough to take the
+/// click out of a cut that lands off a zero crossing.
+const ANTI_CLICK: Fade = Fade { len: 0.0015, shape: FadeShape::Linear };
 
 pub struct Plan {
     pub rate: f64,
@@ -106,7 +111,7 @@ impl Compiler<'_> {
             // What the comp picks, cut at its boundaries and crossfaded there (C-2 to C-4).
             let pieces = track.pieces(self.audition);
             let items: Vec<PlanItem> =
-                pieces.iter().map(|piece| &piece.item).filter(|item| !item.mute).filter_map(|item| self.item(item)).collect();
+                pieces.iter().filter(|piece| !piece.item.mute).filter_map(|piece| self.item(piece, &pieces)).collect();
             if !items.is_empty() {
                 self.out.push(PlanTrack { gain, items });
             }
@@ -116,7 +121,8 @@ impl Compiler<'_> {
         }
     }
 
-    fn item(&mut self, item: &Item) -> Option<PlanItem> {
+    fn item(&mut self, piece: &Piece, pieces: &[Piece]) -> Option<PlanItem> {
+        let item = &piece.item;
         let content = match &item.content {
             Content::Audio { source, offset } => {
                 let audio = self.media.get(*source)?.clone();
@@ -131,14 +137,37 @@ impl Compiler<'_> {
                 PlanContent::Click { clicks, sound: sound.clone() }
             }
         };
+        // Clicks decay on their own, and an edge that continues the audio of its
+        // neighbour (a split) is not an edge at all.
+        let ramp = |fade: Fade, joined: bool| match (&item.content, fade.len > 0.0 || joined) {
+            (Content::Audio { .. }, false) => Fade { len: ANTI_CLICK.len.min(item.len * 0.5), ..ANTI_CLICK },
+            _ => fade,
+        };
+        let joined = |before: bool| pieces.iter().any(|other| continues_on(piece, other, before));
         Some(PlanItem {
             start: item.start,
             end: item.end(),
             gain: db_to_gain(item.gain_db),
-            fade_in: item.fade_in,
-            fade_out: item.fade_out,
+            fade_in: ramp(item.fade_in, joined(true)),
+            fade_out: ramp(item.fade_out, joined(false)),
             content,
         })
+    }
+}
+
+/// Whether `other`, heard on the same lane, runs into `piece` (`before`) or on from it
+/// without a gap and without a jump in the source.
+fn continues_on(piece: &Piece, other: &Piece, before: bool) -> bool {
+    const NEAR: f64 = 1e-6;
+    let (a, b) = if before { (&other.item, &piece.item) } else { (&piece.item, &other.item) };
+    if other.lane != piece.lane || other.item.id == piece.item.id || other.item.mute {
+        return false;
+    }
+    match (&a.content, &b.content) {
+        (Content::Audio { source: s, offset: at }, Content::Audio { source: t, offset: bt }) => {
+            s == t && (a.end() - b.start).abs() < NEAR && (bt - (at + a.len)).abs() < NEAR
+        }
+        _ => false,
     }
 }
 

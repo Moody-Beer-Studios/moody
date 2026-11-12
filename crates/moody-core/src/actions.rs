@@ -4,6 +4,7 @@
 
 use crate::Error;
 use crate::args::{Args, Param};
+use crate::crossfade::{MAX_PARAM, settle};
 use crate::session::{Placed, Session, Txn};
 use moody_model::{
     ClickPattern, ClickSound, Colour, Content, Input, Item, ItemId, MAX_SUBDIVISION, MIN_ITEM_LEN, Op, Parent, Section,
@@ -72,6 +73,12 @@ pub fn standard() -> Vec<ActionDef> {
     const MOVE: &[Param] = &[
         Param::num("seconds", "Distance in seconds; negative is earlier", Some(0.0)),
         Param::num("tracks", "Tracks down; negative is up", Some(0.0)),
+        MAX_PARAM,
+    ];
+    // A copy leaves what it lands on as it is: the originals are never cut back.
+    const COPY: &[Param] = &[
+        Param::num("seconds", "Distance in seconds; negative is earlier", Some(0.0)),
+        Param::num("tracks", "Tracks down; negative is up", Some(0.0)),
     ];
     const COLOUR: &[Param] = &[Param::text("colour", "A colour as #rrggbb, or none for the automatic one", None)];
     const PLACES: &[Param] = &[Param::num("by", "Places to move; negative is up", None)];
@@ -84,7 +91,9 @@ pub fn standard() -> Vec<ActionDef> {
     const TRIM: &[Param] = &[
         Param::num("start", "Seconds to move the start; negative extends", Some(0.0)),
         Param::num("end", "Seconds to move the end; positive extends", Some(0.0)),
+        MAX_PARAM,
     ];
+    const CROSSFADE: &[Param] = &[MAX_PARAM];
     const INPUT: &[Param] = &[
         Param::num("first", "The first device input to record, counted from 1", None),
         Param::num("count", "How many inputs: 1 is mono, 2 is stereo", Some(1.0)),
@@ -311,19 +320,19 @@ pub fn standard() -> Vec<ActionDef> {
         }),
         edit("item.move_by", "Move items", TIMELINE, MOVE, has_items, move_by),
         edit("item.duplicate", "Duplicate items", TIMELINE, &[], has_items, duplicate),
-        edit("item.duplicate_to", "Duplicate items", TIMELINE, MOVE, has_items, duplicate_to),
+        edit("item.duplicate_to", "Duplicate items", TIMELINE, COPY, has_items, duplicate_to),
         edit("item.glue", "Glue items", TIMELINE, &[], has_items, glue),
-        edit("item.trim_start_to_cursor", "Trim item start to cursor", TIMELINE, &[], has_items, |t, _| {
+        edit("item.trim_start_to_cursor", "Trim item start to cursor", TIMELINE, CROSSFADE, has_items, |t, a| {
             let at = t.view.cursor;
-            trim(t, |item| (at, item.end()))
+            trim(t, a, |item| (at, item.end()))
         }),
-        edit("item.trim_end_to_cursor", "Trim item end to cursor", TIMELINE, &[], has_items, |t, _| {
+        edit("item.trim_end_to_cursor", "Trim item end to cursor", TIMELINE, CROSSFADE, has_items, |t, a| {
             let at = t.view.cursor;
-            trim(t, |item| (item.start, at))
+            trim(t, a, |item| (item.start, at))
         }),
         edit("item.trim_by", "Trim items", TIMELINE, TRIM, has_items, |t, a| {
             let (ds, de) = (a.num("start"), a.num("end"));
-            trim(t, |item| (item.start + ds, item.end() + de))
+            trim(t, a, |item| (item.start + ds, item.end() + de))
         }),
         edit("item.slip_by", "Slip item contents", TIMELINE, SECONDS, has_items, |t, a| {
             let by = a.num("seconds");
@@ -423,6 +432,7 @@ pub fn standard() -> Vec<ActionDef> {
         edit("click.set_pattern", "Set click pattern", TIMELINE, PATTERN, has_items, set_click_pattern),
     ];
     actions.extend(crate::takes::actions());
+    actions.extend(crate::crossfade::actions());
     for action in &mut actions {
         action.also = ALSO.iter().find(|(id, _)| *id == action.id).map_or("", |(_, words)| words);
     }
@@ -494,6 +504,10 @@ const ALSO: &[(&str, &str)] = &[
     ("click.toggle", "metronome, click track, tick, beat"),
     ("click.add_region", "metronome, click track, tick"),
     ("click.set_pattern", "metronome, subdivision, accents, click sound, eighths"),
+    ("item.crossfade", "blend, overlap, join smoothly, fade between, dissolve"),
+    ("crossfade.set_length", "crossfade length, overlap length, blend length"),
+    ("crossfade.set_shape", "equal power, linear, crossfade curve, fade curve"),
+    ("crossfade.set", "move crossfade, crossfade edges, slide crossfade"),
     ("comp.assign", "swipe, comp, choose take, pick take, best take"),
     ("comp.move_boundary", "comp edge, crossfade position, slide boundary"),
     ("comp.set_fade", "crossfade length, crossfade shape, comp boundary"),
@@ -583,8 +597,10 @@ fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
     if seconds == 0.0 && rows == 0 {
         return Ok(());
     }
+    let mut moved = Vec::new();
     for p in items {
         let mut item = p.item;
+        moved.push((item.id, (rows == 0).then_some((item.start, item.end()))));
         item.start += seconds;
         if rows == 0 {
             t.apply(Op::SetItem(item))?;
@@ -594,7 +610,7 @@ fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
             t.apply(Op::InsertItem { lane, item })?;
         }
     }
-    Ok(())
+    settle(t, &moved, args.num("crossfade_max"))
 }
 
 /// Copies the selection as one block, moved like `item.move_by` would, and selects the
@@ -857,21 +873,23 @@ fn retime(t: &mut Txn, change: impl FnOnce(&mut TempoMap) -> Result<(), moody_mo
 }
 
 /// The length of an audio item's source, seconds; 0 for other items.
-fn source_secs(t: &Txn, item: &Item) -> f64 {
+pub(crate) fn source_secs(t: &Txn, item: &Item) -> f64 {
     item.source().and_then(|id| t.project().source(id)).map_or(0.0, |s| s.secs())
 }
 
 /// Moves the edges of each selected item to where `edges` says, within its content.
-fn trim(t: &mut Txn, edges: impl Fn(&Item) -> (f64, f64)) -> Result<(), Error> {
+fn trim(t: &mut Txn, args: &Args, edges: impl Fn(&Item) -> (f64, f64)) -> Result<(), Error> {
+    let mut moved = Vec::new();
     for p in t.selected_items() {
         let source_secs = source_secs(t, &p.item);
         let (start, end) = edges(&p.item);
         let trimmed = p.item.trimmed(source_secs, start, end);
         if trimmed != p.item {
+            moved.push((p.item.id, Some((p.item.start, p.item.end()))));
             t.apply(Op::SetItem(trimmed))?;
         }
     }
-    Ok(())
+    settle(t, &moved, args.num("crossfade_max"))
 }
 
 /// Changes each selected item; `change` also gets the length of the item's source.

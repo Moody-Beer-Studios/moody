@@ -94,6 +94,12 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         number 0.0 to 16.0, 2.0
     ),
     setting!(
+        "crossfade_max",
+        "Crossfade maximum",
+        "Seconds: the longest crossfade that dragging or trimming one item over another leaves; the item underneath is cut back to it",
+        number 0.0 to 2.0, 0.05
+    ),
+    setting!(
         "post_roll",
         "Post-roll",
         "Seconds the input is kept after a take ends, hidden behind its right edge",

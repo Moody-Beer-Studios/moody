@@ -9,7 +9,7 @@ use crate::takes::Canvas;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
-use moody_model::{Content, FadeShape, Input, Item, ItemId, LaneId, Parent, TempoMap, TrackId, TrackSlot};
+use moody_model::{Content, Crossfade, FadeShape, Input, Item, ItemId, LaneId, Parent, TempoMap, TrackId, TrackSlot};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -53,8 +53,25 @@ fn zone_at(x: f32, y: f32, w: f32) -> Zone {
     }
 }
 
+/// Where on a crossfade a press landed: an edge trims one item, the body slides both.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum XZone {
+    /// The start of the later item.
+    EdgeL,
+    /// The end of the earlier item.
+    EdgeR,
+    Body,
+}
+
 pub(crate) enum Press {
     None,
+    /// A press on a crossfade with the Select tool: `x` is the crossfade as it was.
+    Crossfade {
+        x: Crossfade,
+        zone: XZone,
+        at: Pos2,
+        moved: bool,
+    },
     /// A press on an item with the Select tool. `orig` is the item as it was.
     Item {
         id: ItemId,
@@ -435,6 +452,99 @@ impl App {
         Some(Hit { item: item.id, zone })
     }
 
+    /// The crossfade under `p`, and where on it: the overlap of two items on the main lane
+    /// of a track without takes. It takes precedence over the items' own zones.
+    pub(crate) fn crossfade_at(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<(Crossfade, XZone)> {
+        if !lanes.contains(p) {
+            return None;
+        }
+        let row = self.spot(p.y - lanes.top() + self.scroll_y).filter(|spot| spot.lane.is_none())?.row;
+        let track = self.session.project().track(rows.get(row)?.0).filter(|track| !track.has_takes())?;
+        let x = |t: f64| lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
+        track.main_lane().crossfades().into_iter().find_map(|c| {
+            let (x0, x1) = (x(c.start), x(c.end).max(x(c.start) + 2.0));
+            if p.x < x0 - 3.0 || p.x > x1 + 3.0 {
+                return None;
+            }
+            let (near0, near1) = ((p.x - x0).abs(), (p.x - x1).abs());
+            let zone = match (near0 <= 3.0 && near0 <= near1, near1 <= 3.0) {
+                (true, _) => XZone::EdgeL,
+                (_, true) => XZone::EdgeR,
+                _ => XZone::Body,
+            };
+            Some((c, zone))
+        })
+    }
+
+    /// A crossfade drawn on top of both items: a tinted region over the overlap, with
+    /// the two fade curves crossing in it, and handles at its edges.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_crossfade(
+        &self,
+        clip: &egui::Painter,
+        track: &moody_model::Track,
+        x: &Crossfade,
+        (x0, x1): (f32, f32),
+        (y0, y1): (f32, f32),
+        hover: Option<Pos2>,
+        lanes: Rect,
+        rows: &[(TrackId, usize)],
+    ) {
+        let x1 = x1.max(x0 + 2.0);
+        let shapes = |id| track.main_lane().items.iter().find(|i| i.id == id).map(|i| (i.fade_in.shape, i.fade_out.shape));
+        let (Some((_, out)), Some((into, _))) = (shapes(x.earlier), shapes(x.later)) else { return };
+        let held = matches!(&self.press, Press::Crossfade { x: pressed, .. } if pressed.earlier == x.earlier);
+        let over = hover.and_then(|p| self.crossfade_at(lanes, p, rows)).filter(|(c, _)| c.earlier == x.earlier);
+        let hot = held || over.is_some();
+        let ink = self.theme.crossfade;
+        clip.rect_filled(Rect::from_min_max(pos2(x0, y0), pos2(x1, y1)), 0.0, ink.gamma_multiply(if hot { 0.34 } else { 0.22 }));
+        if x1 - x0 >= 6.0 {
+            let steps = (((x1 - x0) / 4.0) as usize).clamp(8, 48);
+            let curve_points = |shape: FadeShape, falling: bool| -> Vec<Pos2> {
+                (0..=steps)
+                    .map(|n| {
+                        let u = n as f64 / steps as f64;
+                        let level = curve(shape, if falling { 1.0 - u } else { u });
+                        pos2(x0 + (x1 - x0) * u as f32, y1 - (y1 - y0 - 2.0) * level)
+                    })
+                    .collect()
+            };
+            for points in [curve_points(out, true), curve_points(into, false)] {
+                clip.add(Shape::line(points, Stroke::new(1.5, ink)));
+            }
+        }
+        let zone = over.map(|(_, zone)| zone).or(match &self.press {
+            Press::Crossfade { zone, x: pressed, .. } if pressed.earlier == x.earlier => Some(*zone),
+            _ => None,
+        });
+        for (edge, lit) in [(x0, zone == Some(XZone::EdgeL)), (x1, zone == Some(XZone::EdgeR))] {
+            let stroke = Stroke::new(if lit { 2.5 } else { 1.0 }, if lit { self.theme.accent } else { ink });
+            clip.line_segment([pos2(edge, y0), pos2(edge, y1)], stroke);
+        }
+    }
+
+    /// A drag on a crossfade as the action that sets it: the edges trim one item each,
+    /// the body moves both together and no audio moves.
+    fn drag_crossfade(&mut self, p: Pos2, snap: bool) {
+        let pps = self.pps;
+        let Press::Crossfade { x, zone, at, moved } = &mut self.press else { return };
+        if !*moved && (p - *at).length() < 3.0 {
+            return;
+        }
+        *moved = true;
+        let (x, zone, dt) = (*x, *zone, (p.x - at.x) as f64 / pps);
+        let points = self.snap_points(true, true);
+        let (start, end) = match zone {
+            XZone::EdgeL => (self.place_near(x.start + dt, snap, &points).min(x.end), x.end),
+            XZone::EdgeR => (x.start, self.place_near(x.end + dt, snap, &points).max(x.start)),
+            XZone::Body => {
+                let by = self.place_near(x.start + dt, snap, &points) - x.start;
+                (x.start + by, x.end + by)
+            }
+        };
+        self.preview("crossfade.set", json!({ "earlier": x.earlier.to_string(), "start": start, "end": end }));
+    }
+
     /// The time a press on the range starts from: the far end when `p` is on an edge of
     /// the range and the Range tool is in hand, else the snapped time under `p`.
     fn range_anchor(&self, p: Pos2, lanes: Rect, snap: bool) -> (f64, bool) {
@@ -718,7 +828,8 @@ impl App {
             }
             _ => pressed,
         };
-        let hit = over.and_then(|p| self.hit(lanes, p, &rows));
+        let xhit = over.and_then(|p| self.crossfade_at(lanes, p, &rows));
+        let hit = over.and_then(|p| self.hit(lanes, p, &rows)).filter(|_| xhit.is_none() || self.tool != SELECT);
         if let (true, Some(p)) = (pressed, over) {
             if p.y < rect.top() + RULER_H && p.x >= lanes.left() {
                 let at = self.place_near(time_at(self, p), snap, &self.snap_points(false, false));
@@ -785,6 +896,11 @@ impl App {
                 let before = self.session.view().range;
                 self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: !edge };
             } else if self.press_takes(p, lanes, snap) {
+            } else if let Some((x, zone)) = xhit.filter(|_| self.tool == SELECT) {
+                // Both items are selected, which keeps them out of the snap points and
+                // is what the crossfade actions work on.
+                self.session.view_mut().selection.items = [x.earlier, x.later].into();
+                self.press = Press::Crossfade { x, zone, at: p, moved: false };
             } else if let Some(hit) = &hit {
                 let selected = self.session.view().selection.items.contains(&hit.item);
                 let only = |app: &mut App| app.session.view_mut().selection.items = [hit.item].into();
@@ -835,6 +951,7 @@ impl App {
         }
         if let (true, Some(p)) = (down, hover) {
             self.apply_drag(p, snap, mods.ctrl);
+            self.drag_crossfade(p, snap);
             self.drag_range(p, lanes, snap);
             self.drag_header(p, lanes, &rows);
             self.drag_takes(p, lanes, snap);
@@ -854,6 +971,15 @@ impl App {
                 }
                 // A click on a take's row places the playhead, as on empty space.
                 Press::Swipe { moved: false, from, .. } => self.act("cursor.set", json!({ "seconds": from })),
+                // A second click on a crossfade soon after the first cycles its shape.
+                Press::Crossfade { x, moved: false, .. } => match self.crossfade_click.take() {
+                    Some((last, at)) if last == x.earlier && now - at < 0.5 => {
+                        let shape = self.session.project().item(x.earlier).map(|found| found.item.fade_out.shape);
+                        let next = if shape == Some(FadeShape::Linear) { "equal_power" } else { "linear" };
+                        self.act("crossfade.set_shape", json!({ "shape": next }));
+                    }
+                    _ => self.crossfade_click = Some((x.earlier, now)),
+                },
                 // A plain click on one of several selected items selects just that one.
                 Press::Item { id, moved: false, .. } => self.session.view_mut().selection.items = [id].into(),
                 _ => {}
@@ -861,12 +987,18 @@ impl App {
             self.session.commit_preview();
         }
         self.lanes_pointer(ui.ctx(), lanes, over, pressed, down, released, snap, now);
+        let x_zone = match &self.press {
+            Press::Crossfade { zone, .. } => Some(*zone),
+            _ => xhit.filter(|_| self.tool == SELECT).map(|(_, zone)| zone),
+        };
         let dragged_zone = match &self.press {
             Press::Item { zone, .. } => Some(*zone),
             _ => None,
         };
         let active_zone = dragged_zone.or(hit.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone));
-        if let Some(zone) = active_zone {
+        if let Some(zone) = x_zone {
+            ui.ctx().set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
+        } else if let Some(zone) = active_zone {
             ui.ctx().set_cursor_icon(match zone {
                 Zone::Body => CursorIcon::Grab,
                 Zone::TrimL | Zone::TrimR => CursorIcon::ResizeHorizontal,
@@ -1093,6 +1225,20 @@ impl App {
                     for y in [r.top(), r.bottom()] {
                         lane_clip.line_segment([pos2(r.left(), y), pos2(r.right(), y)], Stroke::new(1.0, app.theme.accent));
                     }
+                }
+            }
+            if !track.has_takes() {
+                for x in track.main_lane().crossfades() {
+                    app.draw_crossfade(
+                        &lane_clip,
+                        track,
+                        &x,
+                        (to_x(x.start), to_x(x.end)),
+                        (y0 + 2.0, y1 - 3.0),
+                        hover,
+                        lanes,
+                        &rows,
+                    );
                 }
             }
             // What is being recorded on this track, growing with the playhead.

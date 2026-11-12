@@ -39,6 +39,8 @@ pub(crate) struct Theme {
     pub beat_line: Color32,
     /// What dims the window behind the palette.
     pub scrim: Color32,
+    /// The tinted region over two overlapping items, and the curves in it.
+    pub crossfade: Color32,
     /// How much of `text` is mixed into waveforms: bright track colours need some on a
     /// pale lane.
     pub wave_ink: f32,
@@ -48,7 +50,7 @@ pub(crate) struct Theme {
 
 /// The tokens that are colours, in the order of the built-in files.
 #[cfg(test)]
-const COLOURS: [&str; 16] = [
+const COLOURS: [&str; 17] = [
     "bg",
     "panel",
     "lane",
@@ -65,6 +67,7 @@ const COLOURS: [&str; 16] = [
     "bar_line",
     "beat_line",
     "scrim",
+    "crossfade",
 ];
 
 impl Theme {
@@ -86,6 +89,7 @@ impl Theme {
             "bar_line" => &mut self.bar_line,
             "beat_line" => &mut self.beat_line,
             "scrim" => &mut self.scrim,
+            "crossfade" => &mut self.crossfade,
             _ => return None,
         })
     }
@@ -224,6 +228,7 @@ pub(crate) fn builtin(name: &str) -> Option<Theme> {
         bar_line: Color32::TRANSPARENT,
         beat_line: Color32::TRANSPARENT,
         scrim: Color32::TRANSPARENT,
+        crossfade: Color32::TRANSPARENT,
         wave_ink: 0.0,
         tracks: Vec::new(),
     };

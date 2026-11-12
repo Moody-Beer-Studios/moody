@@ -23,6 +23,9 @@ bar_line = "#00000016"
 beat_line = "#0000000a"
 scrim = "#00000050"
 
+# Crossfades: the overlap of two items on one lane, tinted, with the fade curves drawn in it.
+crossfade = "#0a74b8"
+
 wave_ink = 0.3
 
 tracks = ["#d8603f", "#3f82d6", "#c79a1f", "#7f66d6", "#1f9d8c", "#cf5c92"]
