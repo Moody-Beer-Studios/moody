@@ -47,7 +47,8 @@ marked *(UI)*.
 | T-6 | Duplicate track with and without content | 2 |
 | T-7 | Freeze / unfreeze from the track header; frozen tracks unload their plugins | 3 |
 | T-8 | Visibility sets: save, recall, bind to keys; mixer follows | 4 |
-| T-9 | Track colour, name, height; multi-select edits apply to all selected | 2 |
+| T-9 | Track colour, name, and a height of its own set by dragging the header's lower edge; multi-select edits apply to all selected | 2 |
+| T-10 | Hide and show single tracks; hidden tracks keep playing, and the track list says how many are hidden and brings them back | 4 |
 
 ## 4. Recording
 
@@ -74,6 +75,7 @@ marked *(UI)*.
 | C-5 | No action other than `comp.flatten` converts a comp into separate items | 2 |
 | C-6 | Takes can be renamed, reordered, muted, deleted, auditioned solo | 2 |
 | C-7 | Comping works identically for MIDI | 5 |
+| C-8 | Moving a take's item leaves the comp boundaries where they are: the same ranges play, with the take's audio moved under them | 2 |
 
 ## 6. Editing
 
@@ -94,6 +96,7 @@ marked *(UI)*.
 | D-13 | Reverse item (non-destructive) | 4 |
 | D-14 | Waveform display scale, independent of gain | 1 |
 | D-15 | Monophonic pitch display and editing in the timeline | 7 |
+| D-16 | Fade curves bend continuously: dragging a fade handle up or down sets how strongly its shape curves. A fourth shape, the S-curve (ease in and out), whose amount of ease is set the same way | 2 |
 
 ## 7. Time
 
@@ -146,6 +149,9 @@ marked *(UI)*.
 | A-7 | Themes as a tokens file, hot-reloaded; dark and light shipped | 2 |
 | A-8 | Lua scripts register actions | 6 |
 | A-9 | JSON-RPC API exposing the action registry, queries and change events | 6 |
+| A-10 | Menu bar built from the action registry: every action is in a menu with its shortcut, greyed out when it does not apply | 2 |
+| A-11 | Context menus: a right click or `⌃`-click on an item, comp, take, track header, ruler, section, tempo point, marker or empty lane lists the actions that apply to it | 2 |
+| A-12 | A text field opened for editing has all of its text selected, so typing replaces it | 2 |
 
 ## 11. Render
 

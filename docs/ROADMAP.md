@@ -121,7 +121,7 @@ M1 is complete in its seven steps; what each left open is listed above.
 Tempo and signatures, sections, click track, pre-roll, punch from selection, take lanes and
 comping, crossfade rules, folders, journal and crash recovery, settings, themes.
 
-Requirements: B-4, B-6, E-7, T-2, T-6, T-9, R-2…R-6, R-8, C-1…C-6, D-3, M-1…M-4, A-5, A-7, S-4…S-6.
+Requirements: B-4, B-6, E-7, T-2, T-6, T-9, R-2…R-6, R-8, C-1…C-6, C-8, D-3, D-16, M-1…M-4, A-5, A-7, A-10…A-12, S-4…S-6.
 
 Status: in progress. Built so far, with headless tests. Tried by hand and found working:
 pre-roll, punch, post-roll, signatures in the tempo lane, take lanes and their handles. The
@@ -216,7 +216,27 @@ it needs real devices and shares the path from the audio thread to the window:
 - A level meter on every track: output while playing, input while armed.
 - The waveform drawn while recording.
 
+**Finding things without the palette** (M2) — the band will not start from `⌘K`:
+
+- A menu bar built from the action registry (A-10).
+- Context menus on a right click or `⌃`-click (A-11). `⌃`-drag already slips an item's
+  content, so the menu opens at the release of a click that did not move.
+- Text fields open with all of their text selected (A-12).
+- A height per track, by dragging the lower edge of its header (T-9).
+
+**Comps and fades, second round** (M2):
+
+- Moving a take leaves the comp boundaries where they are (C-8). It changes what
+  `take.move_item` and `item.move_by` do to `Track.comp`, and what happens to a range the
+  take no longer reaches has to be settled when it is built.
+- Fade handles bend the curve when dragged up or down, and a fourth shape, the S-curve
+  (D-16). A fade then stores how strongly it curves besides its shape, which is a change
+  to the project format.
+
 **Later milestones**:
+
+- M4, with visibility sets (T-8): hiding and showing single tracks (T-10). It needs a
+  design first: where hiding is reached from, and how hidden tracks are found again.
 
 - M4, with edit groups (D-7): tracks recorded together are grouped, so an edit to one
   applies to all; a setting, on by default.
@@ -248,7 +268,7 @@ Automation lanes, range and section operations, edit groups, transient detection
 matching, render in place, reverse, macros, visibility sets, render matrix with presets,
 background and CLI render, capture.
 
-Requirements: T-8, R-7, D-5…D-8, D-11…D-13, X-7, A-4, N-3…N-5, N-7, N-8.
+Requirements: T-8, T-10, R-7, D-5…D-8, D-11…D-13, X-7, A-4, N-3…N-5, N-7, N-8.
 
 ## M5 — MIDI and time
 

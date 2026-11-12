@@ -54,12 +54,32 @@ One window, four zones. See the *Arrange* artboard.
 
 Notes and the inspector open as a right-hand panel only when asked for.
 
+The **menu bar** is for finding things: it is built from the action registry, so every
+action is in a menu under its context, with its shortcut, greyed out when it does not
+apply. Nothing is only in a menu; the palette stays the fast way.
+
+A **right click** (or `⌃`-click, without a drag) on an item, comp, take, track header, the
+ruler, a section, tempo point, marker or the empty part of a lane opens a context menu of
+the actions that apply to what is under the pointer, the same ones the palette would rank
+first there.
+
+Any text edited in place (a track name, the tempo, a signature, a section name) opens
+with all of its text selected, so typing replaces it and an arrow key keeps it.
+
 ### Track headers
 
 Name, colour, input, and `freeze · M · S · R`. Freeze is a first-class button, not a menu item.
 Sub-lanes (takes, automation, CC) are indented under their track with a quieter header.
 Dragging a header reorders the track, or puts it in a folder when let go on the middle of
 another; when it is one of several selected headers they all go, in their order, as one step.
+Every track has a height of its own: dragging the lower edge of a header sets it, for all
+selected tracks when the header is one of them, and a double-click there puts it back to
+the default. The zoom gestures still scale all tracks together.
+
+A single track can be hidden and shown again without a visibility set. Hidden tracks keep
+playing, and the foot of the track list says how many are hidden and brings them back.
+How hiding is reached from the header, and how it sits with visibility sets, still needs a
+design.
 
 ### Visibility sets
 
@@ -143,7 +163,10 @@ split, release → back to Select).
   fade's shape is drawn only while the pointer is over the stretch the fade covers, and the
   handle only while the pointer is on it. A crossfade and the lines at a comp's boundaries
   stay visible but faint until the pointer is on the crossfade or on the comp; the boundary
-  pointed at or dragged is lit. A
+  pointed at or dragged is lit. A drag on a fade handle sideways sets its length; a drag up
+  or down bends its curve, continuously, from the shape it has. There is a fourth shape,
+  the S-curve (ease in and out), and there the drag sets the amount of ease. (The bend and
+  the S-curve are still to be built.) A
   double-click on a handle (or on the corner of an item that has the fade) cycles that fade's
   shape: logarithmic, equal-power, linear
 - top edge, centre → item gain
@@ -193,8 +216,11 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   audio.
 - A comp range never extends past the audio of its take: swipes and boundaries stop at the
   take's items, and trimming or moving a take's item takes the comp along (a boundary on
-  an edge follows it outwards, into free time only). Moving a take's item moves the part
-  of the comp over it.
+  an edge follows it outwards, into free time only).
+- Moving a take's item leaves the comp boundaries where they are: the comp says which
+  take is heard when, so the same ranges play and the take's audio moves under them. Where
+  the moved take no longer has audio under one of its ranges, that range ends where the
+  audio does. (Today the part of the comp over the item moves with it; to be changed.)
 - In the top row, each **comp** is one object with an id of its own, like a bus its takes
   play through. A take belongs to a comp because it was recorded or put there, not because
   it overlaps: a take with no comp joins the one it lands on, or starts its own. A take that
