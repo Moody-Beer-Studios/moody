@@ -197,11 +197,13 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   (the main row makes it an ordinary item, and an ordinary item dragged to a take lane
   becomes a take), and in time once the pointer has gone a little way sideways. The comp goes
   with it. `⌘` suspends snap, as everywhere.
+- Under the last take lane sits one empty row, not a lane. Dropping a take on it makes a new
+  take lane for it, in the same undo step; swiping there does nothing.
 - A comp has its own level and fade-in and fade-out, laid over its takes' own, so a fade can
   run across comp boundaries; main-lane items keep their own. They stay with the comp when
   its takes are moved or trimmed, and are worked into the items when the track loses its
   takes or is flattened.
-- Loop recording stacks one take per pass. `T` shows or hides take lanes.
+- Loop recording makes one take per pass. `T` shows or hides take lanes.
 - *Flatten comp* turns the comp into ordinary items on request, and only on request.
 
 ### Capture

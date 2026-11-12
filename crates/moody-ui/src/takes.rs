@@ -30,7 +30,21 @@ pub(crate) struct Row {
     pub lanes: Vec<LaneId>,
 }
 
-/// What a height in the lanes is over: a track's own row, or one of its lane rows.
+impl Row {
+    /// How many rows are drawn under the track's own: one per lane and, below them, an
+    /// empty one to drop a take on for a lane of its own. Not a lane in the model.
+    pub fn sub_rows(&self) -> usize {
+        if self.lanes.is_empty() { 0 } else { self.lanes.len() + 1 }
+    }
+
+    /// Whether the lane row `n` is that empty one.
+    pub fn is_drop_row(&self, n: usize) -> bool {
+        !self.lanes.is_empty() && n == self.lanes.len()
+    }
+}
+
+/// What a height in the lanes is over: a track's own row, or one of its lane rows, the
+/// empty one under them included (`Row::is_drop_row`).
 pub(crate) struct Spot {
     pub row: usize,
     pub lane: Option<usize>,
@@ -67,7 +81,7 @@ impl App {
     }
 
     pub(crate) fn row_h(&self, row: &Row) -> f32 {
-        self.track_h + row.lanes.len() as f32 * self.sub_h()
+        self.track_h + row.sub_rows() as f32 * self.sub_h()
     }
 
     /// The top of the track on `row`, from the top of the first track.
@@ -89,7 +103,7 @@ impl App {
             return None;
         }
         let below = y - r.top - self.track_h;
-        let lane = (below >= 0.0).then(|| ((below / self.sub_h()) as usize).min(r.lanes.len().saturating_sub(1)));
+        let lane = (below >= 0.0).then(|| ((below / self.sub_h()) as usize).min(r.sub_rows().saturating_sub(1)));
         Some(Spot { row, lane })
     }
 
@@ -167,7 +181,8 @@ impl App {
             self.act("takes.toggle", Value::Null);
             return true;
         };
-        let lane = row.lanes[n];
+        // Nothing is on the empty row's header.
+        let Some(&lane) = row.lanes.get(n) else { return true };
         let name = track.lane(lane).map(|l| l.name.clone()).unwrap_or_default();
         let top = y0 + self.track_h + n as f32 * self.sub_h();
         let (name_rect, [mute, audition]) = self.take_header(lanes, top, row.depth);
@@ -188,9 +203,11 @@ impl App {
         true
     }
 
-    /// Whether `p` is over a lane row, where the Draw tool swipes.
+    /// Whether `p` is over the row of a lane, where the Draw tool swipes: not the empty row
+    /// under them.
     pub(crate) fn lane_row_at(&self, p: Pos2, lanes: Rect) -> bool {
-        self.spot(p.y - lanes.top() + self.scroll_y).is_some_and(|spot| spot.lane.is_some())
+        let Some(Spot { row, lane: Some(n) }) = self.spot(p.y - lanes.top() + self.scroll_y) else { return false };
+        !self.track_rows()[row].is_drop_row(n)
     }
 
     /// A press in the lanes that belongs to takes. On a comp boundary it grabs it. With
@@ -207,7 +224,8 @@ impl App {
         }
         if self.tool == DRAW {
             let Some(Spot { row, lane: Some(n) }) = self.spot(p.y - lanes.top() + self.scroll_y) else { return false };
-            let lane = self.track_rows()[row].lanes[n];
+            // A swipe on the empty row has no lane to give the range to, and starts nothing.
+            let Some(&lane) = self.track_rows()[row].lanes.get(n) else { return true };
             let at = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
             let from = self.place_near(at, snap, &self.snap_points(false, false));
             self.press = Press::Swipe { lane, from, at: p, moved: false };
@@ -227,10 +245,10 @@ impl App {
         if let Some((id, _)) = self.lane_hit(p, lanes)
             && let Some(found) = self.session.project().item(id)
         {
-            let (track, orig) = (found.track.id, Box::new(found.item.clone()));
+            let (track, orig, count) = (found.track.id, Box::new(found.item.clone()), found.track.lanes.len());
             let selection = &mut self.session.view_mut().selection;
             (selection.items, selection.comps) = ([id].into(), Default::default());
-            self.press = Press::TakeMove { id, track, at: p, orig, moved: false, free: false };
+            self.press = Press::TakeMove { id, track, lanes: count, at: p, orig, moved: false, free: false };
             return true;
         }
         false
@@ -272,24 +290,25 @@ impl App {
         }
     }
 
-    /// A drag of an item in a lane row: to the lane row the pointer is level with, and in
-    /// time only once it has gone `FREE` points sideways, so that a change of lane keeps
-    /// the take in time.
+    /// A drag of an item in a lane row: to the lane row the pointer is level with, the empty
+    /// one under them making a lane of its own, and in time only once it has gone `FREE`
+    /// points sideways, so that a change of lane keeps the take in time.
     fn drag_take_item(&mut self, p: Pos2, lanes: Rect, from_x: f32, snap: bool) {
         const FREE: f32 = 8.0;
-        let Press::TakeMove { id, track, orig, free, .. } = &mut self.press else { return };
+        let Press::TakeMove { id, track, lanes: count, orig, free, .. } = &mut self.press else { return };
         *free |= (p.x - from_x).abs() > FREE;
-        let (id, track, orig, free) = (*id, *track, orig.clone(), *free);
+        let (id, track, count, orig, free) = (*id, *track, *count, orig.clone(), *free);
         let rows = self.track_rows();
         let Some(row) = rows.iter().find(|r| r.track == track).filter(|r| !r.lanes.is_empty()) else { return };
         let below = p.y - lanes.top() + self.scroll_y - row.top - self.track_h;
-        let n = ((below / self.sub_h()).floor().max(0.0) as usize).min(row.lanes.len() - 1);
-        let lane = row.lanes[n];
+        // Measured against the lanes there were at the press, not those of a preview.
+        let n = ((below / self.sub_h()).floor().max(0.0) as usize).min(count);
+        let lane = row.lanes.get(n).filter(|_| n < count).map_or("new".to_string(), |l| l.to_string());
         let seconds = match free {
             true => self.moved_start(&orig, (p.x - from_x) as f64 / self.pps, snap) - orig.start,
             false => 0.0,
         };
-        self.preview("take.move_item", json!({ "item": id.to_string(), "lane": lane.to_string(), "seconds": seconds }));
+        self.preview("take.move_item", json!({ "item": id.to_string(), "lane": lane, "seconds": seconds }));
     }
 
     /// The thin handles at the comp boundaries in a track's own row.
@@ -421,6 +440,37 @@ impl App {
                 }
             }
         }
+        self.draw_drop_row(c, row, y0);
+    }
+}
+
+impl App {
+    /// The empty row under a track's lanes, where a take dropped gets a lane of its own:
+    /// the background only, fainter than a lane, with a quiet hint in its header.
+    fn draw_drop_row(&self, c: &Canvas, row: &Row, y0: f32) {
+        if row.lanes.is_empty() {
+            return;
+        }
+        let top = y0 + self.track_h + row.lanes.len() as f32 * self.sub_h();
+        let bottom = top + self.sub_h();
+        if bottom < c.lanes.top() || top > c.lanes.bottom() {
+            return;
+        }
+        let (left, right) = (c.lanes.left(), c.lanes.right());
+        c.lane_clip.rect_filled(Rect::from_min_max(pos2(left, top), pos2(right, bottom - 1.0)), 0.0, self.theme.bg);
+        c.lane_clip.line_segment([pos2(left, top), pos2(right, top)], Stroke::new(1.0, self.theme.line));
+        let head = Rect::from_min_max(pos2(left - HEADER_W, top), pos2(left - 1.0, bottom - 1.0));
+        c.head_clip.rect_filled(head, 0.0, self.theme.bg);
+        c.head_clip.line_segment([pos2(head.left(), top), pos2(head.right(), top)], Stroke::new(1.0, self.theme.line));
+        let (name, _) = self.take_header(c.lanes, top, row.depth);
+        let text = pos2(name.left(), name.center().y);
+        c.head_clip.with_clip_rect(name).text(
+            text,
+            Align2::LEFT_CENTER,
+            "New take",
+            FontId::proportional(11.0),
+            self.theme.faint,
+        );
     }
 }
 

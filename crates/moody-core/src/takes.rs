@@ -50,7 +50,11 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         &[Param::text("comp", "A comp's id", None), Param::num("seconds", "Distance in seconds; negative is earlier", None)];
     const MOVE_ITEM: &[Param] = &[
         Param::text("item", "An item's id, on a lane of a track with takes", None),
-        Param::text("lane", "The lane of the same track it goes to; the main lane makes it an ordinary item", None),
+        Param::text(
+            "lane",
+            "The lane of the same track it goes to; the main lane makes it an ordinary item, \"new\" a new take lane at the bottom",
+            None,
+        ),
         Param::num("seconds", "Distance in seconds; negative is earlier", Some(0.0)),
     ];
     const RENAME: &[Param] = &[Param::text("lane", "A lane's id", None), Param::text("name", "The new name", None)];
@@ -318,20 +322,25 @@ fn move_comp(t: &mut Txn, args: &Args) -> Result<(), Error> {
 /// and by `seconds` in time. The comp goes with it: in time, the parts of segments over
 /// it ride along; to another take lane they go to that lane; to the main lane they are
 /// dropped, as the main lane plays it there now; and from the main lane, segments are made
-/// for it where it was heard. A lane it leaves empty stays.
+/// for it where it was heard. A lane it leaves empty stays. `"new"` as the lane puts it on
+/// a take lane of its own, added below the others.
 fn move_item(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let text = args.text("item");
     let id: ItemId = text.parse().map_err(|_| Error::Refused(format!("\"{text}\" is not an item id")))?;
     let found = t.project().item(id).ok_or_else(|| Error::Refused(format!("there is no item {id}")))?;
     let (track, from, item) = (found.track.clone(), found.lane.id, found.item.clone());
     let lane = args.text("lane");
-    let to: LaneId = lane.parse().map_err(|_| Error::Refused(format!("\"{lane}\" is not a lane id")))?;
-    if track.lane(to).is_none() {
-        return Err(Error::Refused(format!("lane {to} is not on the track item {id} is on")));
-    }
     let by = args.num("seconds").max(-item.start);
     if !by.is_finite() {
         return Err(Error::Refused("a move is a number of seconds".into()));
+    }
+    // The empty row under the lanes: the item goes to a take lane made for it, in this step.
+    let to: LaneId = match lane {
+        "new" => new_take(t, track.id, Vec::new())?,
+        _ => lane.parse().map_err(|_| Error::Refused(format!("\"{lane}\" is not a lane id")))?,
+    };
+    if lane != "new" && track.lane(to).is_none() {
+        return Err(Error::Refused(format!("lane {to} is not on the track item {id} is on")));
     }
     let moved = Item { start: item.start + by, ..item.clone() };
     if to == from {

@@ -510,3 +510,20 @@ fn moving_a_take_item_in_time_takes_its_comp_with_it_on_its_lane_or_onto_another
     let args = json!({ "item": take.to_string(), "lane": elsewhere.to_string(), "seconds": 0.0 });
     assert!(s.run("take.move_item", args).is_err());
 }
+
+#[test]
+fn moving_a_take_item_to_new_makes_a_take_lane_for_it_in_one_undo_step() {
+    let (mut s, id) = fixture();
+    let take = record(&mut s, id, 3.0, 7.0);
+    let (start, sound) = (s.project().clone(), heard(&s, id));
+    let count = track(&s, id).lanes.len();
+    s.run("take.move_item", json!({ "item": take.to_string(), "lane": "new", "seconds": 0.0 })).unwrap();
+    let now = track(&s, id);
+    assert_eq!(now.lanes.len(), count + 1, "one lane is added");
+    assert_eq!(now.lanes[count].items.iter().map(|i| i.id).collect::<Vec<_>>(), [take]);
+    assert!(now.lanes[count - 1].items.is_empty(), "the lane it left stays");
+    assert_eq!(heard(&s, id), sound);
+    assert_eq!(s.undo_title(), Some("Move take item"));
+    assert!(s.undo());
+    assert_eq!(s.project(), &start);
+}

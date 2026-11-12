@@ -1609,6 +1609,8 @@ pub struct Layout {
     pub track_h: f32,
     /// The height of a take's row under its track.
     pub sub_h: f32,
+    /// The height of all tracks together, take rows and the empty row under them included.
+    pub rows_height: f32,
     /// Where the markers of the time range's start and end are in the ruler, when there is
     /// a range: the points to press on.
     pub range_markers: Option<(egui::Pos2, egui::Pos2)>,
@@ -1652,6 +1654,7 @@ impl App {
             scroll_t: self.scroll_t,
             track_h: self.track_h,
             sub_h: self.sub_h(),
+            rows_height: self.rows_height(),
             range_markers: self.range_markers(self.lanes),
         }
     }

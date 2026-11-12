@@ -114,8 +114,8 @@ pub(crate) enum Press {
         copy: bool,
     },
     /// A press on a comp, in the top row of a track with takes, with the Select tool.
-    /// `orig` is the comp as it was, as an item (`stack_item`).
-    Stack {
+    /// `orig` is the comp as it was, as an item (`comp_item`).
+    Comp {
         comp: CompId,
         zone: Zone,
         at: Pos2,
@@ -147,12 +147,15 @@ pub(crate) enum Press {
         /// band in the ruler.
         click_toggles: bool,
     },
-    /// A ⌘-drag on the body of an item in a lane row: it goes to the lane row under the
+    /// A drag on the body of an item in a lane row: it goes to the lane row under the
     /// pointer, and in time once the pointer has gone far enough sideways (`free`), so
-    /// that a change of lane keeps a take in time. `orig` is the item as it was.
+    /// that a change of lane keeps a take in time. `orig` is the item as it was. `lanes` is
+    /// how many lanes the track had at the press: the preview of a drop on the empty row
+    /// adds one, which must not move the rows the pointer is measured against.
     TakeMove {
         id: ItemId,
         track: TrackId,
+        lanes: usize,
         at: Pos2,
         orig: Box<Item>,
         moved: bool,
@@ -196,14 +199,14 @@ struct Hit {
 }
 
 /// A comp under the pointer, and the zone of it the pointer is in.
-pub(crate) struct StackHit {
+pub(crate) struct CompHit {
     comp: Comp,
     zone: Zone,
 }
 
 /// A comp as an item, for the gestures and handles items have: its span, level and
 /// fades. It plays nothing itself.
-fn stack_item(comp: &Comp) -> Item {
+fn comp_item(comp: &Comp) -> Item {
     let mut item = Item::click(ClickPattern::default(), comp.start, comp.len());
     (item.gain_db, item.fade_in, item.fade_out) = (comp.gain_db, comp.fade_in, comp.fade_out);
     item
@@ -513,7 +516,7 @@ impl App {
         }
         let y = p.y - lanes.top() + self.scroll_y;
         // Items are worked on in a track's own row. With takes, that row shows what the
-        // comp plays, and the stacks of takes are worked on as a whole (`stack_hit`); an
+        // comp plays, and the comps of takes are worked on as a whole (`comp_hit`); an
         // item of the main lane is still an ordinary item where it is heard.
         let row = self.spot(y).filter(|spot| spot.lane.is_none())?.row;
         let track = self.session.project().track(rows.get(row)?.0)?;
@@ -531,7 +534,7 @@ impl App {
 
     /// The comp under `p` in the own row of a track with takes, and its zone there: its
     /// edges trim the takes at that edge (`comp.trim`).
-    pub(crate) fn stack_hit(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<StackHit> {
+    pub(crate) fn comp_hit(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<CompHit> {
         if !lanes.contains(p) {
             return None;
         }
@@ -542,7 +545,7 @@ impl App {
         let comp = track.comps.iter().rfind(|c| t >= c.start && t < c.end)?.clone();
         let x = ((t - comp.start) * self.pps) as f32;
         let zone = zone_at(x, y - self.row_top(row) - 2.0, (comp.len() * self.pps) as f32, self.track_h - 5.0);
-        Some(StackHit { comp, zone })
+        Some(CompHit { comp, zone })
     }
 
     /// The crossfade under `p`, and where on it: the overlap of two items on the main lane
@@ -812,9 +815,9 @@ impl App {
     /// A drag on a comp, as a preview: its body moves its takes in time (the segments ride
     /// along), its edges trim it, its corners set its fades and its top middle its level,
     /// as on an item.
-    fn drag_stack(&mut self, p: Pos2, snap: bool) {
+    fn drag_comp(&mut self, p: Pos2, snap: bool) {
         let pps = self.pps;
-        let Press::Stack { comp, zone, at, orig, moved, .. } = &mut self.press else { return };
+        let Press::Comp { comp, zone, at, orig, moved, .. } = &mut self.press else { return };
         if !*moved && (p - *at).length() < 3.0 {
             return;
         }
@@ -1079,9 +1082,9 @@ impl App {
             .filter(|p| !on_boundary(self, p))
             .and_then(|p| self.hit(lanes, p, &rows))
             .filter(|_| xhit.is_none() || self.tool != SELECT);
-        let stack_hit = over
+        let comp_hit = over
             .filter(|p| self.tool == SELECT && self.boundary_at(*p, lanes).is_none())
-            .and_then(|p| self.stack_hit(lanes, p, &rows));
+            .and_then(|p| self.comp_hit(lanes, p, &rows));
         if let (true, Some(p)) = (pressed, over) {
             if p.y < rect.top() + RULER_H && p.x >= lanes.left() && self.marker_at(p, lanes).is_some() {
                 // A marker of the range moves that edge and leaves the playhead alone.
@@ -1211,7 +1214,7 @@ impl App {
                     }
                     _ => {}
                 }
-            } else if let Some(StackHit { comp, zone }) = &stack_hit {
+            } else if let Some(CompHit { comp, zone }) = &comp_hit {
                 // A comp is selected as itself, not as its takes.
                 let selection = &mut self.session.view_mut().selection;
                 if mods.shift {
@@ -1222,8 +1225,8 @@ impl App {
                     if !selection.comps.contains(&comp.id) {
                         (selection.comps, selection.items) = ([comp.id].into(), BTreeSet::new());
                     }
-                    let orig = Box::new(stack_item(comp));
-                    self.press = Press::Stack { comp: comp.id, zone: *zone, at: p, orig, moved: false };
+                    let orig = Box::new(comp_item(comp));
+                    self.press = Press::Comp { comp: comp.id, zone: *zone, at: p, orig, moved: false };
                 }
             } else if lanes.contains(p) {
                 self.press = Press::Empty { at: p };
@@ -1231,7 +1234,7 @@ impl App {
         }
         if let (true, Some(p)) = (down, hover) {
             self.apply_drag(p, snap, mods.ctrl);
-            self.drag_stack(p, snap);
+            self.drag_comp(p, snap);
             self.drag_crossfade(p, snap);
             self.drag_range(p, lanes, snap);
             self.drag_header(p, lanes, &rows);
@@ -1268,7 +1271,7 @@ impl App {
                     (selection.items, selection.comps) = ([id].into(), BTreeSet::new());
                 }
                 // And on a comp among other selected things, just that comp.
-                Press::Stack { comp, moved: false, .. } => {
+                Press::Comp { comp, moved: false, .. } => {
                     let selection = &mut self.session.view_mut().selection;
                     (selection.comps, selection.items) = ([comp].into(), BTreeSet::new());
                 }
@@ -1282,7 +1285,7 @@ impl App {
             _ => xhit.filter(|_| self.tool == SELECT).map(|(_, zone)| zone),
         };
         let dragged_zone = match &self.press {
-            Press::Item { zone, .. } | Press::Stack { zone, .. } => Some(*zone),
+            Press::Item { zone, .. } | Press::Comp { zone, .. } => Some(*zone),
             _ => None,
         };
         let lane_zone = over.filter(|_| self.tool == SELECT).and_then(|p| self.lane_zone_at(p, lanes));
@@ -1294,7 +1297,7 @@ impl App {
                 && over.and_then(|p| self.lane_hit(p, lanes)).is_some_and(|(_, zone)| zone == Zone::Body));
         let active_zone = dragged_zone
             .or(hit.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone))
-            .or(stack_hit.as_ref().map(|h| h.zone))
+            .or(comp_hit.as_ref().map(|h| h.zone))
             .or(lane_edge);
         if let Some(zone) = x_zone {
             ui.ctx().set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
@@ -1488,10 +1491,10 @@ impl App {
                 if selected {
                     outlines.push(r);
                 }
-                let pointed = stack_hit.as_ref().is_some_and(|h| h.comp.id == comp.id);
-                let held = matches!(&app.press, Press::Stack { comp: held, .. } if *held == comp.id);
+                let pointed = comp_hit.as_ref().is_some_and(|h| h.comp.id == comp.id);
+                let held = matches!(&app.press, Press::Comp { comp: held, .. } if *held == comp.id);
                 if pointed || held {
-                    hot = Some((r, stack_item(comp)));
+                    hot = Some((r, comp_item(comp)));
                 }
             }
             for (item, outer, loose) in &shown {

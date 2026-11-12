@@ -1794,8 +1794,9 @@ fn a_recording_over_an_item_becomes_a_take_lane_that_t_shows() {
     rig.key(Key::T, NONE);
     let track = rig.tracks()[0].id;
     assert!(rig.app.session().view().takes_shown.contains(&track));
-    // Shown, the first track has grown by a row for each lane, and the second moved down.
-    rig.click(rig.on_lane(2.0, 3, 0.6), NONE);
+    // Shown, the first track has grown by a row for each lane and an empty one, and the
+    // second moved down.
+    rig.click(rig.on_lane(2.0, 4, 0.6), NONE);
     assert_eq!(rig.app.session().view().selection.items.iter().next(), Some(&rig.items(1)[0].id));
     rig.key(Key::T, NONE);
     assert!(rig.app.session().view().takes_shown.is_empty());
@@ -2470,8 +2471,8 @@ fn delete_with_a_comp_selected_removes_its_takes_in_one_undo_step() {
 }
 
 #[test]
-fn dragging_a_stack_moves_the_items_of_every_lane_and_the_comp_together_as_one_undo_step() {
-    let mut rig = Rig::new("stack-move");
+fn dragging_a_comp_moves_the_items_of_every_lane_and_the_comp_together_as_one_undo_step() {
+    let mut rig = Rig::new("comp-move");
     rig.record(0, 1.0, 3.0);
     let (before, comp) = (rig.items(0), rig.comp(0));
     rig.drag(rig.at(2.0, 0, 0.6), rig.at(3.0, 0, 0.6), NONE);
@@ -2490,8 +2491,8 @@ fn dragging_a_stack_moves_the_items_of_every_lane_and_the_comp_together_as_one_u
 }
 
 #[test]
-fn the_corners_and_top_of_a_stack_set_its_fades_and_level() {
-    let mut rig = Rig::new("stack-shape");
+fn the_corners_and_top_of_a_comp_set_its_fades_and_level() {
+    let mut rig = Rig::new("comp-shape");
     rig.record(0, 1.0, 3.0);
     let items = rig.written();
     let shape = |rig: &Rig| rig.tracks()[0].comps.first().cloned();
@@ -2515,8 +2516,8 @@ fn the_corners_and_top_of_a_stack_set_its_fades_and_level() {
 }
 
 #[test]
-fn a_comp_boundary_handle_wins_over_the_stack_it_sits_on() {
-    let mut rig = Rig::new("stack-boundary");
+fn a_comp_boundary_handle_wins_over_the_comp_it_sits_on() {
+    let mut rig = Rig::new("comp-boundary");
     rig.record(0, 1.0, 3.0);
     let (items, selection) = (rig.written(), rig.app.session().view().selection.items.clone());
     rig.drag(rig.at(3.0, 0, 0.5), rig.at(2.5, 0, 0.5), NONE);
@@ -2528,22 +2529,22 @@ fn a_comp_boundary_handle_wins_over_the_stack_it_sits_on() {
 
 #[test]
 fn an_item_on_the_main_lane_in_a_gap_of_the_comp_is_selected_and_moved_on_its_own() {
-    let mut rig = Rig::new("stack-loose");
+    let mut rig = Rig::new("comp-loose");
     rig.record(0, 1.0, 3.0);
-    // The other track's item, dropped in the gap after the stack: it goes on the main lane.
+    // The other track's item, dropped in the gap after the comp: it goes on the main lane.
     rig.drag(rig.at(2.0, 1, 0.6), rig.at(8.0, 0, 0.6), NONE);
     let loose = rig.tracks()[0].lanes[0].items[0].clone();
     assert_eq!(loose.start, 6.0);
     let takes: Vec<Item> = rig.tracks()[0].lanes[1..].iter().flat_map(|l| l.items.clone()).collect();
     rig.wait(1.0);
     rig.click(rig.at(8.0, 0, 0.6), NONE);
-    assert_eq!(rig.app.session().view().selection.items, [loose.id].into(), "the item, not the stack");
+    assert_eq!(rig.app.session().view().selection.items, [loose.id].into(), "the item, not the comp");
     rig.wait(1.0);
     rig.drag(rig.at(8.0, 0, 0.6), rig.at(9.0, 0, 0.6), NONE);
     assert_eq!(rig.tracks()[0].lanes[0].items[0].start, 7.0);
     assert_eq!(rig.app.session().undo_title(), Some("Move items"));
     let now: Vec<Item> = rig.tracks()[0].lanes[1..].iter().flat_map(|l| l.items.clone()).collect();
-    assert_eq!(now, takes, "the stack's items stay where they are");
+    assert_eq!(now, takes, "the comp's items stay where they are");
     // Its edges trim it, and it can go to another track like any item.
     rig.wait(1.0);
     rig.drag(rig.at(11.0, 0, 0.6) + vec2(-2.0, 0.0), rig.at(10.0, 0, 0.6), NONE);
@@ -2555,10 +2556,10 @@ fn an_item_on_the_main_lane_in_a_gap_of_the_comp_is_selected_and_moved_on_its_ow
 }
 
 #[test]
-fn the_edges_of_a_stack_trim_its_takes_and_no_boundary_handle_sits_there() {
-    let mut rig = Rig::new("stack-trim");
+fn the_edges_of_a_comp_trim_its_takes_and_no_boundary_handle_sits_there() {
+    let mut rig = Rig::new("comp-trim");
     rig.record(0, 1.0, 3.0);
-    // The comp has a boundary at 4 s, the end of the stack: a press there trims the stack.
+    // The comp has a boundary at 4 s, the end of the comp: a press there trims the comp.
     let edge = rig.at(4.0, 0, 0.6) + vec2(-2.0, 0.0);
     rig.drag(edge, rig.at(3.0, 0, 0.6), NONE);
     let ends: Vec<f64> = rig.tracks()[0].lanes[1..].iter().map(|l| l.items[0].end()).collect();
@@ -2605,4 +2606,54 @@ fn a_drag_in_a_lane_row_moves_the_item_to_another_lane_and_the_comp_tool_swipes(
     rig.swipe(rig.on_lane(1.4, 1, 0.6), rig.on_lane(2.6, 1, 0.6));
     assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 1.5, 2), (1.5, 2.5, 1), (2.5, 3.0, 2), (3.0, 4.0, 1)]);
     assert_eq!(rig.written(), items);
+}
+
+#[test]
+fn a_track_with_takes_shows_an_empty_row_below_them_and_one_without_does_not() {
+    let mut rig = Rig::new("takes-drop-row");
+    let l = rig.app.layout();
+    assert_eq!(l.rows_height, 2.0 * l.track_h, "no takes, no lane rows");
+    rig.record(0, 1.0, 3.0);
+    // The main lane and two takes, shown below the track's own row.
+    rig.key(Key::T, NONE);
+    let l = rig.app.layout();
+    assert_eq!(rig.tracks()[0].lanes.len(), 3);
+    assert_eq!(l.rows_height, 2.0 * l.track_h + 4.0 * l.sub_h, "the three lanes and one empty row");
+    // The row under the last lane is part of the track: the next track starts after it.
+    let below = rig.on_lane(2.0, 3, 0.5);
+    assert!(below.y < l.lanes.top() + l.track_h + 4.0 * l.sub_h);
+    // Hidden, the takes take no room, the empty row neither.
+    rig.key(Key::T, NONE);
+    let l = rig.app.layout();
+    assert_eq!(l.rows_height, 2.0 * l.track_h);
+}
+
+#[test]
+fn dropping_a_take_on_the_empty_row_makes_a_new_lane_for_it_in_one_undo_step() {
+    let mut rig = Rig::new("takes-drop-new-lane");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let (take, before) = (rig.lane_item(2), rig.app.session().project().clone());
+    rig.drag(rig.on_lane(2.0, 2, 0.6), rig.on_lane(2.0, 3, 0.6), NONE);
+    let t = rig.tracks()[0];
+    assert_eq!(t.lanes.len(), 4, "one lane is added");
+    assert_eq!(t.lanes[3].items.iter().map(|i| (i.id, i.start)).collect::<Vec<_>>(), [(take.id, take.start)]);
+    assert!(t.lanes[2].items.is_empty(), "the lane it left stays");
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 3.0, 3), (3.0, 4.0, 1)], "the comp goes with it");
+    // The row under the new lane is empty again, ready for the next.
+    assert_eq!(rig.app.layout().rows_height, 2.0 * rig.app.layout().track_h + 5.0 * rig.app.layout().sub_h);
+    assert_eq!(rig.app.session().undo_title(), Some("Move take item"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.app.session().project(), &before);
+}
+
+#[test]
+fn a_swipe_with_the_draw_tool_on_the_empty_row_changes_nothing() {
+    let mut rig = Rig::new("takes-swipe-drop-row");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let before = rig.app.session().project().clone();
+    rig.swipe(rig.on_lane(1.2, 3, 0.5), rig.on_lane(2.8, 3, 0.5));
+    assert_eq!(rig.app.session().project(), &before);
+    assert_eq!(rig.tracks()[0].lanes.len(), 3);
 }
