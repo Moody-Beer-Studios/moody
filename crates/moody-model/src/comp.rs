@@ -744,48 +744,35 @@ fn follow(seg: &mut CompSeg, before: &Lane, after: &Lane, lo: f64, hi: f64) {
     }
 }
 
-/// The comp of `track` with the parts of its segments that lay over an item that was
-/// moved (same id, length and content, another start) moved with it, given the track as
-/// it was `before` the edit. Moved parts win over the segments that stayed where they
-/// overlap. `None` when nothing moved.
+/// The comp of `track` with the segments of every comp (`Comp`) that was moved as a whole
+/// moved with it, given the track as it was `before` the edit: all of its takes are still
+/// there, unchanged but for their start, and went the same way by the same amount. Moved
+/// segments win over those that stayed where they overlap. A take moved on its own leaves
+/// the segments where they are: the comp says which take is heard when, and its audio
+/// moves under them. `None` when no comp moved.
 fn ride(track: &Track, before: &Track) -> Option<Vec<CompSeg>> {
+    let shift_of = |id: &ItemId| {
+        let old = before.take_items().find(|i| i.id == *id)?;
+        let new = track.take_items().find(|i| i.id == *id)?;
+        ((new.len - old.len).abs() <= NEAR && new.content == old.content).then_some(new.start - old.start)
+    };
+    // Where each moved comp was, and by how much it went.
+    let shifts: Vec<(f64, f64, f64)> = before
+        .comps
+        .iter()
+        .filter_map(|comp| {
+            let by = shift_of(comp.items.first()?)?;
+            let together = comp.items.iter().all(|id| shift_of(id).is_some_and(|other| (other - by).abs() <= NEAR));
+            (together && by.abs() > NEAR).then_some((comp.start, comp.end, by))
+        })
+        .collect();
     let mut stayed = Vec::new();
     let mut moved = Vec::new();
     for seg in &track.comp {
-        let (Some(was), Some(now)) = (before.lane(seg.lane), track.lane(seg.lane)) else {
-            stayed.push(*seg);
-            continue;
-        };
-        // Where each moved item was, and by how much, made not to overlap one another.
-        let mut shifts: Vec<(f64, f64, f64)> = was
-            .items
-            .iter()
-            .filter_map(|old| {
-                let new = now.items.iter().find(|i| i.id == old.id)?;
-                let same = (new.len - old.len).abs() <= NEAR && new.content == old.content;
-                (same && (new.start - old.start).abs() > NEAR).then_some((old.start, old.end(), new.start - old.start))
-            })
-            .collect();
-        shifts.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut reach = f64::NEG_INFINITY;
-        for shift in &mut shifts {
-            shift.0 = shift.0.max(reach);
-            reach = reach.max(shift.1);
-        }
-        let mut from = seg.start;
-        for &(start, end, by) in shifts.iter().filter(|(s, e, _)| e > s) {
-            let (a, b) = (seg.start.max(start), seg.end.min(end));
-            if b - a <= NEAR {
-                continue;
-            }
-            if a > from + NEAR {
-                stayed.push(CompSeg { start: from, end: a, ..*seg });
-            }
-            moved.push(CompSeg { start: a + by, end: b + by, ..*seg });
-            from = from.max(b);
-        }
-        if seg.end > from + NEAR {
-            stayed.push(CompSeg { start: from, end: seg.end, ..*seg });
+        let mid = (seg.start + seg.end) * 0.5;
+        match shifts.iter().find(|(start, end, _)| *start <= mid && mid <= *end) {
+            Some((_, _, by)) => moved.push(CompSeg { start: seg.start + by, end: seg.end + by, ..*seg }),
+            None => stayed.push(*seg),
         }
     }
     if moved.is_empty() {
@@ -823,8 +810,8 @@ pub fn overlay(comp: &[CompSeg], seg: CompSeg) -> Vec<CompSeg> {
 /// gap in the take lies under it, and dropped where there is no audio. Only numbers in
 /// the comp change; no item is touched. Given the track as it `before` an edit, a segment
 /// that sat on the edge of an item that was since trimmed longer follows that edge, into
-/// time no other segment has; and, unless the edit set the comp itself, the parts of
-/// segments over an item that was moved go with it (`ride`).
+/// time no other segment has; and, unless the edit set the comp itself, the segments of a
+/// comp that was moved as a whole go with it (`ride`).
 pub fn fit(track: &Track, before: Option<&Track>) -> Vec<CompSeg> {
     let ridden = before.filter(|b| b.comp == track.comp).and_then(|b| ride(track, b));
     let comp = ridden.as_ref().unwrap_or(&track.comp);
@@ -840,10 +827,39 @@ pub fn fit(track: &Track, before: Option<&Track>) -> Vec<CompSeg> {
             let hi = comp.get(n + 1).map_or(f64::INFINITY, |next| next.start);
             follow(&mut seg, was, lane, lo, hi);
         }
-        for (start, end) in within(&spans(lane), seg.start, seg.end) {
+        let kept = within(&spans(lane), seg.start, seg.end);
+        // A take that was moved on its own leaves its boundaries where they are. Where it
+        // no longer reaches one, the take heard on the other side of it carries on up to
+        // the moved take's audio, so that the move opens no hole.
+        let (from, to) = (kept.first().map_or(seg.end, |k| k.0), kept.last().map_or(seg.end, |k| k.1));
+        let shifted = ridden.is_none() && before.is_some_and(|b| moved_alone(track, b, seg.lane));
+        let fill = |out: &mut Vec<CompSeg>, other: Option<&CompSeg>, start: f64, end: f64| {
+            let Some(other) = other.filter(|o| shifted && o.lane != seg.lane && end - start > NEAR) else { return };
+            let Some(audio) = track.lane(other.lane) else { return };
+            out.extend(within(&spans(audio), start, end).into_iter().map(|(start, end)| CompSeg { start, end, ..*other }));
+        };
+        let prev = n.checked_sub(1).map(|p| &comp[p]).filter(|p| (p.end - seg.start).abs() <= NEAR);
+        fill(&mut out, prev, seg.start, from);
+        for (start, end) in kept {
             out.push(CompSeg { start, end, ..seg });
         }
+        let next = comp.get(n + 1).filter(|next| (next.start - seg.end).abs() <= NEAR);
+        fill(&mut out, next, to, seg.end);
     }
+    out.sort_by(|a, b| a.start.total_cmp(&b.start));
     tidy(&mut out);
     out
+}
+
+/// Whether an item of `lane` is where it was not `before`, unchanged otherwise.
+fn moved_alone(track: &Track, before: &Track, lane: LaneId) -> bool {
+    let (Some(was), Some(now)) = (before.lane(lane), track.lane(lane)) else { return false };
+    was.items.iter().any(|old| {
+        now.items.iter().any(|new| {
+            new.id == old.id
+                && (new.len - old.len).abs() <= NEAR
+                && new.content == old.content
+                && (new.start - old.start).abs() > NEAR
+        })
+    })
 }

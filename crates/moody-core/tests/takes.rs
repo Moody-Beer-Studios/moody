@@ -417,11 +417,11 @@ fn splitting_a_take_item_leaves_one_segment_over_the_audio_that_runs_on() {
     on_item(&mut s, take, "item.split_at", json!({ "seconds": 5.0 }));
     assert_eq!(track(&s, id).lanes[1].items.len(), 2);
     assert_eq!(spans(&s, id), [(3.0, 7.0, lane)], "touching items are one stretch of audio");
-    // A gap opened between the halves splits the segment: the part over the half that
-    // moved goes with it.
+    // A gap opened between the halves splits the segment, which stays where it was: the
+    // half that moved is heard as far as the segment reached.
     let right = track(&s, id).lanes[1].items[1].id;
     on_item(&mut s, right, "item.move_by", json!({ "seconds": 1.0 }));
-    assert_eq!(spans(&s, id), [(3.0, 5.0, lane), (6.0, 8.0, lane)]);
+    assert_eq!(spans(&s, id), [(3.0, 5.0, lane), (6.0, 7.0, lane)]);
 }
 
 #[test]
@@ -487,7 +487,7 @@ fn moving_a_take_item_to_another_take_takes_its_comp_along_and_to_the_main_lane_
 }
 
 #[test]
-fn moving_a_take_item_in_time_takes_its_comp_with_it_on_its_lane_or_onto_another() {
+fn moving_a_take_item_in_time_leaves_the_comp_boundaries_and_the_take_before_fills_in() {
     let (mut s, id) = fixture();
     let take = record(&mut s, id, 3.0, 7.0);
     record(&mut s, id, 12.0, 14.0);
@@ -498,7 +498,12 @@ fn moving_a_take_item_in_time_takes_its_comp_with_it_on_its_lane_or_onto_another
     };
     move_item(&mut s, lanes[2], 1.0);
     assert_eq!(track(&s, id).lanes[2].items[0].start, 4.0);
-    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (4.0, 8.0, 2), (8.0, 10.0, 1), (12.0, 14.0, 3)]);
+    // The boundary at 7 stays; the take before carries on to where the moved one starts.
+    assert_eq!(comp(&s, id), [(0.0, 4.0, 1), (4.0, 7.0, 2), (7.0, 10.0, 1), (12.0, 14.0, 3)]);
+    assert!(s.undo());
+    // Moved the other way, the boundary at 3 stays and the take after starts sooner.
+    move_item(&mut s, lanes[2], -1.0);
+    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (3.0, 6.0, 2), (6.0, 10.0, 1), (12.0, 14.0, 3)]);
     assert!(s.undo());
     move_item(&mut s, lanes[3], 1.0);
     assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (4.0, 8.0, 2), (8.0, 10.0, 1), (12.0, 14.0, 2)]);
