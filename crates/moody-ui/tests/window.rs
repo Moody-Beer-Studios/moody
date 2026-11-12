@@ -1832,3 +1832,60 @@ fn double_clicking_a_take_name_renames_it_and_its_buttons_mute_and_audition_it()
     rig.click(pos2(l.lanes.left() - 1.0 - 18.0, y), NONE);
     assert_eq!(rig.app.session().view().audition, Some(rig.tracks()[0].lanes[1].id));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_project_open_in_another_process_is_read_only() {
+    let mut first = Rig::new("read-only");
+    first.wait(1.5);
+    let store = first.app.store().expect("saved after a second").clone();
+    assert!(store.lock_file().is_file(), "an open project is locked");
+    assert!(first.app.read_only().is_none());
+    drop(first);
+    assert!(!store.lock_file().exists(), "closing the window releases the lock");
+
+    // Another Moody, a different process, has it open.
+    let mut other = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+    let host = moody_core::host_name();
+    let lock = format!("{{\"pid\":{},\"host\":\"{host}\",\"time\":1}}\n", other.id());
+    std::fs::create_dir_all(store.lock_file().parent().unwrap()).unwrap();
+    std::fs::write(store.lock_file(), &lock).unwrap();
+    let on_disk = |name: &str| std::fs::read(store.dir().join(name)).ok();
+    let document = std::fs::read(store.document()).unwrap();
+    let journal = on_disk(".moody/journal");
+    let _ = std::fs::remove_file(store.view_file());
+
+    let mut rig = Rig::open("read-only", vec![store.dir().to_path_buf()]);
+    assert!(rig.app.read_only().unwrap().starts_with(&format!("Read-only: open in another Moody (pid {}", other.id())));
+    // Edits work in memory ...
+    let from = rig.at(2.0, 0, 0.6);
+    rig.press(from, CMD);
+    rig.move_to(from + vec2(60.0, 0.0), CMD);
+    rig.release(from + vec2(60.0, 0.0), CMD);
+    assert!(rig.app.session().dirty());
+    let moved = rig.app.session().project().all_tracks()[0].items().next().unwrap().start;
+    assert_eq!(moved, 1.0);
+    // ... but nothing reaches the folder, however long they wait.
+    rig.wait(5.0);
+    rig.key(Key::S, CMD);
+    rig.wait(5.0);
+    assert!(rig.app.session().dirty());
+    assert_eq!(std::fs::read(store.document()).unwrap(), document);
+    assert_eq!(on_disk(".moody/journal"), journal);
+    assert!(!store.view_file().exists());
+    assert_eq!(std::fs::read_to_string(store.lock_file()).unwrap(), lock, "the other's lock is left alone");
+    // Recording is refused.
+    rig.key(Key::R, NONE);
+    assert!(rig.app.message().contains("read-only"), "{}", rig.app.message());
+    assert_eq!(std::fs::read_dir(store.audio_dir()).map_or(0, |d| d.count()), 0);
+    assert!(rig.app.read_only().is_some(), "the notice stays");
+    drop(rig);
+    assert_eq!(std::fs::read_to_string(store.lock_file()).unwrap(), lock);
+
+    // Once that process is gone, the lock is stale and the project opens as usual.
+    other.kill().unwrap();
+    other.wait().unwrap();
+    let rig = Rig::open("read-only", vec![store.dir().to_path_buf()]);
+    assert!(rig.app.read_only().is_none());
+    assert!(std::fs::read_to_string(store.lock_file()).unwrap().contains(&std::process::id().to_string()));
+}

@@ -15,7 +15,9 @@ use crate::timeline::Press;
 use crate::viewfile::ViewState;
 use eframe::egui::{self, Key};
 use moody_analysis::{Peaks, content_hash, default_cache_dir};
-use moody_core::{Context, Error, Journal, Phase, Punch, Recorded, Session, Store, add_recordings, new_idea_dir, placement};
+use moody_core::{
+    Context, Error, Held, Journal, Lock, Phase, Punch, Recorded, Session, Store, add_recordings, new_idea_dir, placement,
+};
 use moody_engine::{Audio, Engine, Event, Media, TakeSpec};
 use moody_model::{Colour, Input, Item, LaneId, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
 use serde_json::{Value, json};
@@ -126,6 +128,10 @@ pub struct App {
     store: Option<Store>,
     /// The crash journal, while the project has a folder and the journal works.
     journal: Option<Journal>,
+    /// Our claim on the project's folder, and who else has the project open, if anyone:
+    /// then it is read-only and nothing is written to its folder.
+    lock: Option<Lock>,
+    other: Option<Held>,
     ideas_dir: PathBuf,
     loader: Loader,
     /// The view as last seen, when it last changed (egui time), and as last written or read.
@@ -244,6 +250,8 @@ impl App {
         let mut app = Self {
             store: None,
             journal: None,
+            lock: None,
+            other: None,
             ideas_dir,
             loader: Loader::new(&cache_dir),
             view_seen: None,
@@ -469,6 +477,9 @@ impl App {
         }
         if self.recording.is_some() {
             return self.stop_recording();
+        }
+        if self.other.is_some() {
+            return self.message = "cannot record: the project is read-only".into();
         }
         self.session.commit_preview();
         if self.armed().is_empty() {
@@ -724,6 +735,7 @@ impl App {
             match Store::create(&new_idea_dir(&self.ideas_dir)) {
                 Ok(store) => {
                     self.title = Some(store.name());
+                    self.lock = Lock::acquire(&store).ok();
                     self.store = Some(store);
                 }
                 Err(e) => self.message = format!("cannot save: {e}"),
@@ -738,12 +750,24 @@ impl App {
             Ok(opened) => opened,
             Err(e) => return self.message = e.to_string(),
         };
+        // The old project's lock goes first, so that opening it again finds it free.
+        self.lock = None;
+        self.other = None;
+        match Lock::acquire(&store) {
+            Ok(lock) => self.lock = Some(lock),
+            Err(held) => self.other = Some(held),
+        }
         // What a crash left in the journal goes back in before anything is built from it.
-        let recovered = Journal::recover(&store, &mut project).unwrap_or_else(|e| {
-            self.message = format!("journal: {e}");
+        // Not when someone else has the project open: the journal is theirs.
+        let recovered = if self.other.is_some() {
             0
-        });
-        let mut kept = true;
+        } else {
+            Journal::recover(&store, &mut project).unwrap_or_else(|e| {
+                self.message = format!("journal: {e}");
+                0
+            })
+        };
+        let mut kept = self.other.is_none();
         if recovered > 0 {
             match store.save(&project) {
                 Ok(()) => {
@@ -795,6 +819,9 @@ impl App {
     /// Writes the view when it has changed and then been still for a second, or `force`d.
     fn keep_view(&mut self, now: f64, force: bool) {
         let Some(store) = &self.store else { return };
+        if self.other.is_some() {
+            return;
+        }
         let view = self.view();
         if self.view_seen != Some(view) {
             self.view_seen = Some(view);
@@ -834,6 +861,9 @@ impl App {
         // Journalled before the save, or the entry would be replayed onto a document
         // that has it already.
         self.journal_changes();
+        if self.other.is_some() {
+            return;
+        }
         let Some(store) = self.ensure_store() else { return };
         match store.save(self.session.project()) {
             Ok(()) => {
@@ -847,6 +877,9 @@ impl App {
 
     /// Saves a second after the last change, so nothing has to be saved by hand.
     fn autosave(&mut self, now: f64) {
+        if self.other.is_some() {
+            return;
+        }
         if !self.session.dirty() {
             self.dirty_since = None;
         } else if !self.session.previewing() {
@@ -1445,6 +1478,10 @@ impl App {
                 ui.separator();
                 ui.label(egui::RichText::new(format!("{first}{more}")).color(self.theme.muted).size(11.0));
             }
+            if let Some(why) = self.read_only() {
+                ui.separator();
+                ui.label(egui::RichText::new(why).color(self.theme.text).size(11.0));
+            }
             if !self.message.is_empty() {
                 ui.separator();
                 ui.label(egui::RichText::new(&self.message).color(self.theme.text).size(11.0));
@@ -1464,6 +1501,7 @@ impl eframe::App for App {
             self.save();
         }
         self.keep_view(0.0, true);
+        self.lock = None;
     }
 }
 
@@ -1499,6 +1537,13 @@ impl App {
     /// The project's folder, once it has been saved for the first time.
     pub fn store(&self) -> Option<&Store> {
         self.store.as_ref()
+    }
+
+    /// Why nothing is saved, while another Moody has the project open.
+    pub fn read_only(&self) -> Option<String> {
+        let held = self.other.as_ref()?;
+        let host = if held.host == moody_core::host_name() { String::new() } else { format!(" on {}", held.host) };
+        Some(format!("Read-only: open in another Moody (pid {}{host})", held.pid))
     }
 
     /// How many audio files are still being loaded.

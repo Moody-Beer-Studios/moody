@@ -136,6 +136,11 @@ impl Store {
         self.dir.join(".moody").join("view.json")
     }
 
+    /// The lock file: who has the project open (see `Lock`).
+    pub fn lock_file(&self) -> PathBuf {
+        self.dir.join(".moody").join("lock")
+    }
+
     /// Writes the document. The old one is replaced in a single step, so a crash while
     /// saving leaves either the old or the new document, never half of one.
     pub fn save(&self, project: &Project) -> Result<(), StoreError> {
