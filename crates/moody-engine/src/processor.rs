@@ -18,11 +18,7 @@ fn frames_until(secs: f64, rate: f64) -> u64 {
 }
 
 fn curve(shape: FadeShape, x: f64) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    match shape {
-        FadeShape::Linear => x as f32,
-        FadeShape::EqualPower => (x * std::f64::consts::FRAC_PI_2).sin() as f32,
-    }
+    shape.gain(x) as f32
 }
 
 pub enum Cmd {

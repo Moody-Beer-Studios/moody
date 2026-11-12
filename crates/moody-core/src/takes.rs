@@ -33,13 +33,17 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("track", "A track's id", None),
         Param::num("at", "Where the boundary is, seconds", None),
         Param::num("len", "Crossfade length, seconds", None),
-        Param::text("shape", "\"equal_power\" or \"linear\"", Some("equal_power")),
+        Param::text("shape", "\"equal_power\", \"linear\" or \"logarithmic\"", Some("equal_power")),
     ];
     const LEVEL: &[Param] = &[Param::text("comp", "A comp's id", None), Param::num("db", "Level in decibels", None)];
     const COMP_FADE: &[Param] = &[
         Param::text("comp", "A comp's id", None),
         Param::num("seconds", "Fade length", None),
-        Param::text("shape", "\"equal_power\" or \"linear\"; empty keeps the one it has", Some("")),
+        Param::text(
+            "shape",
+            "\"logarithmic\", \"equal_power\" or \"linear\"; empty keeps the one it has, or takes logarithmic for a fade that had no length",
+            Some(""),
+        ),
     ];
     const TRIM: &[Param] = &[
         Param::text("comp", "A comp's id", None),
@@ -76,14 +80,14 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             let (len, kind) = (a.num("seconds"), fade_shape(a.text("shape"))?);
             shape_comp(t, a, |comp| {
                 let room = comp.len() - comp.fade_out.len;
-                comp.fade_in = Fade { len: len.clamp(0.0, room.max(0.0)), shape: kind.unwrap_or(comp.fade_in.shape) };
+                comp.fade_in = fade_of(comp.fade_in, len.clamp(0.0, room.max(0.0)), kind);
             })
         }),
         edit("comp.set_fade_out", "Set comp fade out", TIMELINE, COMP_FADE, always, |t, a| {
             let (len, kind) = (a.num("seconds"), fade_shape(a.text("shape"))?);
             shape_comp(t, a, |comp| {
                 let room = comp.len() - comp.fade_in.len;
-                comp.fade_out = Fade { len: len.clamp(0.0, room.max(0.0)), shape: kind.unwrap_or(comp.fade_out.shape) };
+                comp.fade_out = fade_of(comp.fade_out, len.clamp(0.0, room.max(0.0)), kind);
             })
         }),
         edit("comp.trim", "Trim comp", TIMELINE, TRIM, always, trim_comp),
@@ -222,13 +226,21 @@ fn move_boundary(t: &mut Txn, args: &Args) -> Result<(), Error> {
 }
 
 /// A fade shape by name; `None` for an empty name.
-fn fade_shape(name: &str) -> Result<Option<FadeShape>, Error> {
+pub(crate) fn fade_shape(name: &str) -> Result<Option<FadeShape>, Error> {
     match name {
         "" => Ok(None),
-        "equal_power" => Ok(Some(FadeShape::EqualPower)),
-        "linear" => Ok(Some(FadeShape::Linear)),
-        other => Err(Error::Refused(format!("a fade is \"equal_power\" or \"linear\", not \"{other}\""))),
+        other => FadeShape::from_name(other)
+            .map(Some)
+            .ok_or_else(|| Error::Refused(format!("a fade is \"logarithmic\", \"equal_power\" or \"linear\", not \"{other}\""))),
     }
+}
+
+/// `fade` made `len` long. It keeps its shape unless `shape` names one; a fade that had
+/// no length takes the default of item and comp fades, which is how new ones come by it
+/// while crossfades stay equal-power and what files stored is left alone.
+pub(crate) fn fade_of(fade: Fade, len: f64, shape: Option<FadeShape>) -> Fade {
+    let kept = if fade.len > 0.0 { fade.shape } else { FadeShape::ITEM };
+    Fade { len, shape: shape.unwrap_or(kept) }
 }
 
 /// The comp named by the `comp` argument, with the track it is on.
@@ -385,11 +397,7 @@ fn move_item(t: &mut Txn, args: &Args) -> Result<(), Error> {
 fn set_fade(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let track = track_arg(t, args)?;
     let (at, len) = (args.num("at"), args.num("len"));
-    let shape = match args.text("shape") {
-        "equal_power" => FadeShape::EqualPower,
-        "linear" => FadeShape::Linear,
-        other => return Err(Error::Refused(format!("a crossfade is \"equal_power\" or \"linear\", not \"{other}\""))),
-    };
+    let shape = fade_shape(args.text("shape"))?.unwrap_or_default();
     if !(0.0..=MAX_FADE).contains(&len) {
         return Err(Error::Refused(format!("a crossfade is from 0 to {MAX_FADE} seconds long")));
     }

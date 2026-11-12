@@ -2,12 +2,12 @@
 //! drawing, hit-testing and the gestures on them. Like every gesture, each ends up as an
 //! action, and a drag is previewed through the session and is one undo step.
 
-use crate::app::App;
+use crate::app::{App, DRAW};
 use crate::field::TextField;
 use crate::theme::tint;
 use crate::timeline::RULER_H;
 use eframe::egui::{self, Align2, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
-use moody_model::{Section, SectionId, TempoMap};
+use moody_model::{BPM_RANGE, Section, SectionId, TempoMap};
 use serde_json::json;
 
 pub(crate) const LANE_H: f32 = 20.0;
@@ -72,6 +72,25 @@ struct Carry {
     moved: bool,
 }
 
+/// A tempo point being dragged: sideways to another bar, up and down to another tempo.
+struct TempoDrag {
+    /// The bar it was at when the press began, and its tempo and ramp then.
+    bar: u32,
+    bpm: f64,
+    /// The first point does not move in time.
+    first: bool,
+    at: Pos2,
+    /// The tempo map of that moment without the point: the bars up to where the point
+    /// lands do not depend on it, so the pointer is measured against these.
+    rest: TempoMap,
+    /// Where the point began, in seconds.
+    start: f64,
+    moved: bool,
+}
+
+/// How far a tempo point's value changes for a point of drag up or down, bpm.
+const BPM_PER_POINT: f64 = 0.5;
+
 /// A value being typed into its lane.
 struct Edit {
     pick: Pick,
@@ -94,6 +113,7 @@ pub(crate) struct Lanes {
     picked: Option<Pick>,
     drag: Option<Drag>,
     carry: Option<Carry>,
+    tempo_drag: Option<TempoDrag>,
     edit: Option<Edit>,
     last: Option<Click>,
     /// Where a press that is still a click, not yet a drag, puts the playhead on release.
@@ -112,6 +132,11 @@ struct Mark {
     rect: Rect,
     label: String,
     x: f32,
+}
+
+/// The lowest and highest tempo of the points, which the lane's height is drawn between.
+fn tempo_extent(tempo: &TempoMap) -> (f64, f64) {
+    tempo.points().iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.bpm), hi.max(p.bpm)))
 }
 
 fn flag_width(name: &str) -> f32 {
@@ -285,18 +310,22 @@ impl App {
         if let (true, Some(p)) = (down, over) {
             self.drag_section(p, snap);
             self.carry_signature(p);
+            self.drag_tempo(p);
         }
         if released {
             // A single click places the playhead; a drag of a section does not.
-            let dragged = self.lane.drag.as_ref().is_some_and(|d| d.moved) || self.lane.carry.as_ref().is_some_and(|c| c.moved);
+            let dragged = self.lane.drag.as_ref().is_some_and(|d| d.moved)
+                || self.lane.carry.as_ref().is_some_and(|c| c.moved)
+                || self.lane.tempo_drag.as_ref().is_some_and(|d| d.moved);
             if let Some(at) = self.lane.place.take().filter(|_| !dragged) {
                 self.act("cursor.set", json!({ "seconds": at }));
             }
             self.lane.drag = None;
             self.lane.carry = None;
+            self.lane.tempo_drag = None;
         }
         let icon = match (&self.lane.drag, over) {
-            _ if self.lane.carry.is_some() => Some(Zone::Body),
+            _ if self.lane.carry.is_some() || self.lane.tempo_drag.is_some() => Some(Zone::Body),
             (Some(drag), _) => Some(drag.zone),
             (None, Some(p)) if sections.contains(p) => self.section_at(sections, p).map(|(_, zone)| zone),
             _ => None,
@@ -320,6 +349,30 @@ impl App {
                 .map(|m| (m.pick, Zone::Body)),
             (false, false) => self.tempo_at(tempo_rect(lanes), p).map(|pick| (pick, Zone::Body)),
         };
+        // ⌥-click on a tempo point switches it between step and ramp.
+        if let (true, false) = (alt, in_sections) {
+            let tempo = self.tempo();
+            let mark =
+                self.tempo_marks(tempo_rect(lanes)).into_iter().find(|m| matches!(m.pick, Pick::Tempo(_)) && m.rect.contains(p));
+            if let Some(Mark { pick: Pick::Tempo(beat), .. }) = mark
+                && let Some(point) = tempo.points().iter().find(|point| point.beat == beat)
+            {
+                let args = json!({ "bpm": point.bpm, "at_bar": tempo.bar_at(beat).0 + 1, "ramp": !point.ramp });
+                self.act("tempo.set", args);
+                self.lane.picked = Some(Pick::Tempo(beat));
+                self.lane.place = None;
+                self.lane.last = None;
+                return;
+            }
+        }
+        // With the Draw tool a click on empty tempo space adds a point there, at the tempo
+        // the pointer is at, and moves nothing else.
+        if self.tool == DRAW && !in_sections && !alt && found.is_none() {
+            self.draw_tempo(lanes, p);
+            self.lane.place = None;
+            self.lane.last = None;
+            return;
+        }
         let pick = found.map(|(pick, _)| pick);
         let double = self.lane.last.as_ref().is_some_and(|last| {
             last.sections == in_sections && last.pick == pick && (last.at - p).length() < 6.0 && now - last.time < DOUBLE_CLICK
@@ -356,7 +409,18 @@ impl App {
                     self.lane.carry = Some(Carry { bar, copy: alt, at: p, rest, start, moved: false });
                 }
             }
-            (Some(_), false) => {}
+            // A tempo point is carried to another bar, and its value changed by moving up or down.
+            (Some((Pick::Tempo(beat), _)), false) => {
+                let tempo = self.tempo();
+                if let Some(point) = tempo.points().iter().find(|point| point.beat == beat) {
+                    let mut rest = tempo.clone();
+                    let first = beat == 0.0;
+                    if first || rest.remove_point(beat).is_ok() {
+                        let (bar, start) = (tempo.bar_at(beat).0, tempo.secs_at(beat));
+                        self.lane.tempo_drag = Some(TempoDrag { bar, bpm: point.bpm, first, at: p, rest, start, moved: false });
+                    }
+                }
+            }
             (None, true) if alt && !in_sections => {
                 let tempo = self.tempo();
                 let bar = tempo.bar_at(tempo.beat_at(self.time_of(lanes, p.x).max(0.0))).0;
@@ -454,6 +518,62 @@ impl App {
             None => self.preview("tempo.move_signature", json!({ "from_bar": from + 1, "to_bar": to + 1 })),
         }
         self.lane.picked = Some(Pick::Signature(to));
+    }
+
+    /// The tempo the lane's vertical scale gives at height `y`: its lowest point at the
+    /// bottom to its highest at the top, or the tempo in force when all points are alike.
+    fn bpm_at_height(&self, lane: Rect, y: f32, secs: f64) -> f64 {
+        let tempo = self.tempo();
+        let (lo, hi) = tempo_extent(&tempo);
+        let bpm = match hi > lo {
+            true => lo + ((lane.bottom() - 3.0 - y) / (lane.height() - 6.0)) as f64 * (hi - lo),
+            false => tempo.bpm_at(tempo.beat_at(secs)),
+        };
+        (bpm.clamp(*BPM_RANGE.start(), *BPM_RANGE.end()) * 10.0).round() / 10.0
+    }
+
+    /// A new tempo point at the bar nearest the pointer, with the Draw tool.
+    fn draw_tempo(&mut self, lanes: Rect, p: Pos2) {
+        let (lane, tempo) = (tempo_rect(lanes), self.tempo());
+        let secs = self.time_of(lanes, p.x).max(0.0);
+        let bar = tempo.bar_at_secs(secs).round().max(0.0) as u32;
+        let beat = tempo.beat_of_bar(bar);
+        self.lane.picked = Some(Pick::Tempo(beat));
+        // A point is already there: it is picked, and nothing changes.
+        if tempo.points().iter().any(|point| point.beat == beat) {
+            return;
+        }
+        let bpm = self.bpm_at_height(lane, p.y, secs);
+        self.act("tempo.set", json!({ "bpm": bpm, "at_bar": bar + 1 }));
+    }
+
+    /// Previews the dragged tempo point at the bar nearest the pointer that has no point
+    /// of its own, with the tempo that the height of the drag gives.
+    fn drag_tempo(&mut self, p: Pos2) {
+        let Some(drag) = &mut self.lane.tempo_drag else { return };
+        // A drag the user cancelled has taken its preview back; it does not start again.
+        if drag.moved && !self.session.previewing() {
+            self.lane.tempo_drag = None;
+            return;
+        }
+        if !drag.moved && (p - drag.at).length() < 3.0 {
+            return;
+        }
+        drag.moved = true;
+        let bpm = (drag.bpm - (p.y - drag.at.y) as f64 * BPM_PER_POINT).clamp(*BPM_RANGE.start(), *BPM_RANGE.end());
+        let bpm = (bpm * 10.0).round() / 10.0;
+        let to = match drag.first {
+            true => 0,
+            false => drag.rest.bar_at_secs((drag.start + (p.x - drag.at.x) as f64 / self.pps).max(0.0)).round().max(0.0) as u32,
+        };
+        let beat = drag.rest.beat_of_bar(to);
+        // A bar that has a point is not moved onto; the point stays where it last was.
+        if !drag.first && drag.rest.points().iter().any(|point| point.beat == beat) {
+            return;
+        }
+        let from = drag.bar;
+        self.preview("tempo.move_point", json!({ "from_bar": from + 1, "to_bar": to + 1, "bpm": bpm }));
+        self.lane.picked = Some(Pick::Tempo(beat));
     }
 
     /// Removes the section, tempo point or signature that was clicked last. Returns
@@ -627,16 +747,30 @@ impl App {
         }
 
         let clip = painter.with_clip_rect(tempo_lane);
-        let (lo, hi) =
-            tempo.points().iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.bpm), hi.max(p.bpm)));
-        // A ramp is drawn as the slope it is, from its tempo to that of the next point.
+        let (lo, hi) = tempo_extent(&tempo);
         let height = |bpm: f64| match hi > lo {
             true => tempo_lane.bottom() - 3.0 - ((bpm - lo) / (hi - lo)) as f32 * (tempo_lane.height() - 6.0),
             false => tempo_lane.center().y,
         };
-        for pair in tempo.points().windows(2).filter(|pair| pair[0].ramp) {
-            let ends = [pair[0], pair[1]].map(|p| pos2(self.x_of(lanes, tempo.secs_at(p.beat)), height(p.bpm)));
-            clip.line_segment(ends, Stroke::new(1.5, theme.faint));
+        // A ramp is the slope it is, from its tempo to that of the next point; a step holds
+        // its tempo to the next point and then jumps. The last holds to the end.
+        let points = tempo.points();
+        for (n, point) in points.iter().enumerate() {
+            let (x0, y0) = (self.x_of(lanes, tempo.secs_at(point.beat)), height(point.bpm));
+            match points.get(n + 1) {
+                Some(next) => {
+                    let (x1, y1) = (self.x_of(lanes, tempo.secs_at(next.beat)), height(next.bpm));
+                    if point.ramp {
+                        clip.line_segment([pos2(x0, y0), pos2(x1, y1)], Stroke::new(1.5, theme.faint));
+                    } else {
+                        clip.line_segment([pos2(x0, y0), pos2(x1, y0)], Stroke::new(1.0, theme.faint));
+                        clip.line_segment([pos2(x1, y0), pos2(x1, y1)], Stroke::new(1.0, theme.faint));
+                    }
+                }
+                None => _ = clip.line_segment([pos2(x0, y0), pos2(tempo_lane.right(), y0)], Stroke::new(1.0, theme.faint)),
+            }
+            let selected = picked == Some(Pick::Tempo(point.beat));
+            clip.circle_filled(pos2(x0, y0), 2.5, if selected { theme.accent } else { theme.dim });
         }
         // A signature being added has no mark yet; its field is all there is.
         if let Some(e) = editing.filter(|e| matches!(e.pick, Pick::Signature(_)))

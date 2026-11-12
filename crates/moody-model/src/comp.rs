@@ -74,13 +74,7 @@ pub struct Envelope {
 impl Envelope {
     /// The gain, 0 to 1, at `t`.
     pub fn level(&self, t: f64) -> f64 {
-        let curve = |shape: FadeShape, x: f64| {
-            let x = x.clamp(0.0, 1.0);
-            match shape {
-                FadeShape::Linear => x,
-                FadeShape::EqualPower => (x * std::f64::consts::FRAC_PI_2).sin(),
-            }
-        };
+        let curve = |shape: FadeShape, x: f64| shape.gain(x);
         let mut level = 1.0;
         if self.fade_in.len > 0.0 && t < self.start + self.fade_in.len {
             level *= curve(self.fade_in.shape, (t - self.start) / self.fade_in.len);

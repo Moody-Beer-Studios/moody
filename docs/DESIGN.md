@@ -138,7 +138,10 @@ split, release → back to Select).
 
 - body → move (`⌥` drag duplicates, `⌃` drag slips the content inside the item; `⌘` suspends snap)
 - left / right edge → trim
-- top corners → fade in / out handle
+- top corners → fade in / out handle; once a fade has a length, its handle is drawn at the
+  top where the fade ends, with a thin curve of its shape, and takes hold there too. A
+  double-click on a handle (or on the corner of an item that has the fade) cycles that fade's
+  shape: logarithmic, equal-power, linear
 - top edge, centre → item gain
 - on a take lane → the same zones: items there are worked like any other (swiping is the
   Draw tool's)
@@ -236,6 +239,13 @@ into `~/Music/Moody/Ideas/2026-11-10 2231/`. Name it later or never.
 All editing is non-destructive: items are windows onto immutable source files.
 
 - **Items** have gain, fades, mute, colour, name, and a source offset.
+- **Fade shapes** are linear, equal-power and logarithmic, one gain function (in the model)
+  for the engine and for the waveform as drawn. A fade of an item or a comp gets the
+  logarithmic shape, an even change in loudness (`10^(-3(1-x))`, 60 dB over the fade, bent
+  at the silent end to reach exactly 0), when it first gets a length, and keeps its shape
+  after; crossfades (overlaps, comp boundaries, those made by a move or trim) are
+  equal-power. A fade stored without a shape is equal-power, so older projects sound as
+  they did.
 - **Crossfades** follow four rules: (1) only where two items overlap on the same lane;
   (2) created automatically only at punch points, comp boundaries, and when you drag one
   item over another; (3) a crossfade is a visible object with its own handles;
@@ -260,7 +270,14 @@ All editing is non-destructive: items are windows onto immutable source files.
 
 ## 9. Time: tempo, sections, click
 
-- **Tempo track** holds tempo points (step or ramp) and time signatures.
+- **Tempo track** holds tempo points (step or ramp) and time signatures. A step is drawn as
+  a level that jumps at the next point, a ramp as a slope to it. A point drags sideways to
+  another bar (not onto another point; the first stays at the start) and up or down for its
+  tempo, half a bpm a point, in one undo step; `⌥`-click switches it between step and
+  ramp, a double-click types its value, and the Draw tool adds one at the bar and the
+  tempo under the pointer, on the lane's scale (lowest point at the foot, highest at the
+  top). Tempo and signature are separate points; whether one point should hold both is
+  undecided.
 - **Sections track** holds named, coloured regions (Intro, Verse…) and plain markers.
   Dragging a section moves that part of the song on every track; `⌥` drag duplicates it.
   Sections are the columns of the render matrix. A marker is drawn over the sections and

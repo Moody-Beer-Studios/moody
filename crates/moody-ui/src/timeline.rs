@@ -10,8 +10,8 @@ use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
 use moody_model::{
-    ClickPattern, Comp, CompId, Content, Crossfade, Envelope, FadeShape, Input, Item, ItemId, LaneId, Parent, TempoMap, TrackId,
-    TrackSlot,
+    ClickPattern, Comp, CompId, Content, Crossfade, Envelope, Fade, FadeShape, Input, Item, ItemId, LaneId, Parent, TempoMap,
+    TrackId, TrackSlot,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -69,6 +69,25 @@ pub(crate) fn zone_at(x: f32, y: f32, w: f32, h: f32) -> Zone {
     }
 }
 
+/// How far from a fade's handle a press still takes hold of it, points.
+const HANDLE_R: f32 = 6.0;
+
+/// `zone_at`, with the handles of the fades an item has: `fade_in` and `fade_out` are their
+/// lengths in points. A handle sits at the top, where its fade ends, and takes hold of
+/// the fade before the trim and gain zones do; the corner still does when a fade has no
+/// length, or the handle is somewhere else.
+pub(crate) fn zone_with_fades(x: f32, y: f32, w: f32, h: f32, fade_in: f32, fade_out: f32) -> Zone {
+    if w >= 24.0 && h >= FADES_MIN_H && y < 12.0 * zone_scale(h) {
+        if fade_in > 0.0 && (x - fade_in).abs() <= HANDLE_R {
+            return Zone::FadeIn;
+        }
+        if fade_out > 0.0 && (x - (w - fade_out)).abs() <= HANDLE_R {
+            return Zone::FadeOut;
+        }
+    }
+    zone_at(x, y, w, h)
+}
+
 /// Where a zone is on an item drawn in `r`, as `zone_at` finds it: what lights up under
 /// the pointer.
 pub(crate) fn zone_rect(zone: Zone, r: Rect) -> Option<Rect> {
@@ -92,6 +111,13 @@ pub(crate) enum XZone {
     /// The end of the earlier item.
     EdgeR,
     Body,
+}
+
+/// What a fade belongs to: an item, or a comp in the top row of a track.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum FadeTarget {
+    Item(ItemId),
+    Comp(CompId),
 }
 
 /// What letting go of a press that never became a drag does to the selection.
@@ -260,11 +286,7 @@ fn thin_clicks(mut ticks: Vec<moody_model::Click>, room: usize) -> (Vec<moody_mo
 }
 
 fn curve(shape: FadeShape, x: f64) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    match shape {
-        FadeShape::Linear => x as f32,
-        FadeShape::EqualPower => (x * std::f64::consts::FRAC_PI_2).sin() as f32,
-    }
+    shape.gain(x) as f32
 }
 
 /// The mute, solo and record-arm buttons of a track header whose row spans `y0..y1` and
@@ -603,7 +625,9 @@ impl App {
         // The last one drawn is on top.
         let item = track.lanes[0].items.iter().rfind(|it| t >= it.start && t < it.end())?;
         let x = ((t - item.start) * self.pps) as f32;
-        let zone = zone_at(x, y - self.row_top(row) - 2.0, (item.len * self.pps) as f32, self.track_h - 5.0);
+        let (fade_in, fade_out) = ((item.fade_in.len * self.pps) as f32, (item.fade_out.len * self.pps) as f32);
+        let zone =
+            zone_with_fades(x, y - self.row_top(row) - 2.0, (item.len * self.pps) as f32, self.track_h - 5.0, fade_in, fade_out);
         Some(Hit { item: item.id, zone })
     }
 
@@ -619,7 +643,15 @@ impl App {
         let t = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
         let comp = track.comps.iter().rfind(|c| t >= c.start && t < c.end)?.clone();
         let x = ((t - comp.start) * self.pps) as f32;
-        let zone = zone_at(x, y - self.row_top(row) - 2.0, (comp.len() * self.pps) as f32, self.track_h - 5.0);
+        let (fade_in, fade_out) = ((comp.fade_in.len * self.pps) as f32, (comp.fade_out.len * self.pps) as f32);
+        let zone = zone_with_fades(
+            x,
+            y - self.row_top(row) - 2.0,
+            (comp.len() * self.pps) as f32,
+            self.track_h - 5.0,
+            fade_in,
+            fade_out,
+        );
         Some(CompHit { comp, zone })
     }
 
@@ -645,6 +677,46 @@ impl App {
             };
             Some((c, zone))
         })
+    }
+
+    /// The fades of an item or comp drawn in `r`: a thin curve of the shape over the fade's
+    /// length, and a handle at the top where it ends, which is what a drag there sets.
+    /// `lit` is whether the pointer is on the handle of the fade in, or of the fade out.
+    fn draw_fades(&self, painter: &egui::Painter, r: Rect, fades: [Fade; 2], lit: [bool; 2], visible: (f32, f32)) {
+        let ink = self.theme.text.gamma_multiply(0.7);
+        for (n, fade) in fades.into_iter().enumerate() {
+            let inward = n == 0;
+            let len = (fade.len * self.pps) as f32;
+            if len <= 0.0 {
+                continue;
+            }
+            let (from, to) = if inward { (r.left(), r.left() + len) } else { (r.right() - len, r.right()) };
+            let (lo, hi) = (from.max(visible.0), to.min(visible.1));
+            let at = |x: f32| {
+                let u = ((x - from) / len) as f64;
+                let gain = fade.shape.gain(if inward { u } else { 1.0 - u }) as f32;
+                pos2(x, r.bottom() - 1.0 - gain * (r.height() - 2.0))
+            };
+            if hi > lo {
+                let mut points = vec![at(lo)];
+                let mut x = lo + 4.0;
+                while x < hi {
+                    points.push(at(x));
+                    x += 4.0;
+                }
+                points.push(at(hi));
+                painter.add(Shape::line(points, Stroke::new(1.0, ink)));
+            }
+            let handle = pos2(if inward { to } else { from }, r.top() + 3.5);
+            if handle.x >= visible.0 && handle.x <= visible.1 && r.height() >= FADES_MIN_H {
+                if lit[n] {
+                    painter.circle_filled(handle, 4.5, self.theme.accent);
+                } else {
+                    painter.circle_filled(handle, 3.0, self.theme.text);
+                    painter.circle_stroke(handle, 3.0, Stroke::new(1.0, self.theme.bg));
+                }
+            }
+        }
     }
 
     /// A crossfade drawn on top of both items: a tinted region over the overlap, with
@@ -1412,6 +1484,29 @@ impl App {
             self.drag_band(p, lanes, mods.shift || mods.command);
         }
         if released {
+            // A second click soon after the first on a fade's handle, or on the corner of
+            // something that has a fade there, cycles the shape of that fade.
+            let fade_click = match &self.press {
+                Press::Item { id, zone: zone @ (Zone::FadeIn | Zone::FadeOut), moved: false, orig, .. } => {
+                    let inward = *zone == Zone::FadeIn;
+                    Some((FadeTarget::Item(*id), inward, if inward { orig.fade_in } else { orig.fade_out }))
+                }
+                Press::Comp { comp, zone: zone @ (Zone::FadeIn | Zone::FadeOut), moved: false, orig, .. } => {
+                    let inward = *zone == Zone::FadeIn;
+                    Some((FadeTarget::Comp(*comp), inward, if inward { orig.fade_in } else { orig.fade_out }))
+                }
+                _ => None,
+            };
+            let cycle = match (fade_click.filter(|(_, _, fade)| fade.len > 0.0), self.fade_click.take()) {
+                (Some(click), Some((target, inward, at))) if (target, inward) == (click.0, click.1) && now - at < 0.5 => {
+                    Some(click)
+                }
+                (Some((target, inward, _)), _) => {
+                    self.fade_click = Some((target, inward, now));
+                    None
+                }
+                (None, _) => None,
+            };
             match std::mem::replace(&mut self.press, Press::None) {
                 // A rubber band has selected what it touched as it went.
                 Press::Empty { moved: true, .. } => {}
@@ -1450,7 +1545,8 @@ impl App {
                 Press::Crossfade { x, moved: false, .. } => match self.crossfade_click.take() {
                     Some((last, at)) if last == x.earlier && now - at < 0.5 => {
                         let shape = self.session.project().item(x.earlier).map(|found| found.item.fade_out.shape);
-                        let next = if shape == Some(FadeShape::Linear) { "equal_power" } else { "linear" };
+                        // Two shapes for a crossfade; one that came from an item's fade goes to equal-power.
+                        let next = if shape == Some(FadeShape::EqualPower) { "linear" } else { "equal_power" };
                         self.act("crossfade.set_shape", json!({ "shape": next }));
                     }
                     _ => self.crossfade_click = Some((x.earlier, now)),
@@ -1474,6 +1570,19 @@ impl App {
                     }
                 }
                 _ => {}
+            }
+            if let Some((target, inward, fade)) = cycle {
+                let (len, shape) = (fade.len, fade.shape.next().name());
+                let which = if inward { "set_fade_in" } else { "set_fade_out" };
+                match target {
+                    FadeTarget::Item(id) => {
+                        self.session.view_mut().selection.items = [id].into();
+                        self.act(&format!("item.{which}"), json!({ "seconds": len, "shape": shape }));
+                    }
+                    FadeTarget::Comp(comp) => {
+                        self.act(&format!("comp.{which}"), json!({ "comp": comp.to_string(), "seconds": len, "shape": shape }));
+                    }
+                }
             }
             self.session.commit_preview();
         }
@@ -1603,6 +1712,8 @@ impl App {
 
         let mut mesh = Mesh::default();
         let mut hot: Option<(Rect, Item)> = None;
+        // The fades to draw over the waveforms: where, what, and which handle is lit.
+        let mut fades: Vec<(Rect, [Fade; 2], [bool; 2])> = Vec::new();
         let canvas = Canvas { lanes, lane_clip: &lane_clip, head_clip: &head_clip };
         for (row, ((track_id, depth), place)) in rows.iter().zip(&geometry).enumerate() {
             let Some(track) = project.track(*track_id) else { continue };
@@ -1709,6 +1820,11 @@ impl App {
                 if pointed || held {
                     hot = Some((r, comp_item(comp)));
                 }
+                let zone = match &app.press {
+                    Press::Comp { zone, .. } if held => Some(*zone),
+                    _ => comp_hit.as_ref().filter(|_| pointed).map(|h| h.zone),
+                };
+                fades.push((r, [comp.fade_in, comp.fade_out], [zone == Some(Zone::FadeIn), zone == Some(Zone::FadeOut)]));
             }
             for (item, outer, loose) in &shown {
                 if item.end() <= t_left || item.start >= t_right {
@@ -1735,6 +1851,22 @@ impl App {
                         ),
                         None => (r, item.clone()),
                     });
+                }
+                if !track.has_takes() || *loose {
+                    // Fades are the whole item's, also where a comp's takes cover part of it.
+                    let whole = track.lanes[0].items.iter().find(|i| i.id == item.id).unwrap_or(item);
+                    let wr = Rect::from_min_max(pos2(to_x(whole.start), r.top()), pos2(to_x(whole.end()) - 1.0, r.bottom()));
+                    let zone = match &app.press {
+                        Press::Item { id, zone, .. } if *id == item.id => Some(*zone),
+                        _ => hit.as_ref().filter(|h| h.item == item.id && app.tool == SELECT).map(|h| h.zone),
+                    };
+                    if !(track.has_takes() && fades.iter().any(|(fr, ..)| *fr == wr)) {
+                        fades.push((
+                            wr,
+                            [whole.fade_in, whole.fade_out],
+                            [zone == Some(Zone::FadeIn), zone == Some(Zone::FadeOut)],
+                        ));
+                    }
                 }
 
                 // Waveform: one min/max column per point, emitted as a triangle strip
@@ -1819,6 +1951,9 @@ impl App {
             app.draw_take_rows(&canvas, &mut mesh, &mut hot, lane_zone.map(|(id, _)| id), track, place, y0, colour);
         }
         lane_clip.add(Shape::mesh(mesh));
+        for (r, pair, lit) in fades {
+            app.draw_fades(&lane_clip, r, pair, lit, (lanes.left(), lanes.right()));
+        }
         // The range: a quiet band over the lanes, and in the ruler a band between two
         // markers that point inward, each with its position when there is room.
         app.draw_range(&painter, &lane_clip, rect, lanes);

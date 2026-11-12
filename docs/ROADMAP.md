@@ -129,10 +129,12 @@ rest of what is listed here has only been tested headless:
 
 - Tempo (M-1, M-2): a composition has a tempo map — tempo points that step or ramp, and
   time signatures per bar — instead of one tempo. The grid, ruler and snapping follow it.
-  `tempo.set`, `tempo.remove_point`, `tempo.set_signature`, `tempo.move_signature` and
-  `tempo.remove_signature`
+  `tempo.set`, `tempo.remove_point`, `tempo.move_point`, `tempo.set_signature`,
+  `tempo.move_signature` and `tempo.remove_signature`
   keep every musical item on its beat; `item.set_timebase` makes an item absolute. The
-  Tempo lane under the ruler shows the points and signatures and edits them in place.
+  Tempo lane under the ruler shows the points (steps as steps, ramps as slopes) and
+  signatures and edits them in place: a point drags to another bar and up or down for its
+  tempo, `⌥`-click switches it between step and ramp, and the Draw tool adds one.
   *Decision:* positions are stored in seconds and musical items are re-placed when the map
   changes, rather than stored as rational beats as ARCHITECTURE §5 says. Revisit with MIDI.
 - Sections (M-3): named, coloured regions and markers in a lane under the ruler. Drag to
@@ -180,8 +182,10 @@ rest of what is listed here has only been tested headless:
 - Crossfades (D-3): where two items overlap on a lane, the earlier fades out and the
   later fades in over the overlap; that overlap is the crossfade, drawn as an object whose
   edges and body drag and whose shape cycles on a double-click. A move or trim that
-  overlaps a neighbour by more than `crossfade_max` (default 50 ms) trims the one
-  underneath. A split makes no crossfade; any item edge without a fade gets a 1.5 ms
+  overlaps a neighbour makes an equal-power crossfade, and one by more than
+  `crossfade_max` (default 50 ms) trims the one underneath. Item and comp fades are
+  drawn as a curve with a handle at their end; new ones are logarithmic, and a double-click
+  on the handle cycles the shape. A split makes no crossfade; any item edge without a fade gets a 1.5 ms
   ramp unless the audio simply continues. An item wholly inside another still sums with
   it. Crossfade handles are only on tracks without takes.
 - Folders (T-2): drag a track header onto another to make it a child, between two to
@@ -200,23 +204,11 @@ counted), and "open a copy" for a locked project.
 ### From hands-on use
 
 What using it turned up ([OBSERVATIONS.md](OBSERVATIONS.md)), placed where it will be
-done. The first two groups are M2 work, in this order. (A first group of small fixes to
-editing is done.)
+done. (Two groups are done already: small fixes to editing, and fades and the tempo lane.
+Left undecided from the second: whether a tempo point should hold a tempo and a signature
+together, as in Reaper; they are separate things today.)
 
-**1. Fades and the tempo lane**:
-
-- Fades are drawn on the item as a curve with a handle at the point where the fade ends,
-  on top of the shaped waveform there is now.
-- Fade shapes: add a logarithmic (perceptually even) shape and make it the default for
-  item fades; crossfades stay equal-power. Today there are two shapes, linear and
-  equal-power, and equal-power is the default for both. A way to pick the shape of an
-  item's fade with the mouse, as a crossfade's double-click does.
-- Tempo points can be dragged, and switched between step and ramp, with the mouse. The
-  Draw tool adds them. (Signatures already work: `⌥` double-click adds one, a drag moves
-  it, `⌥`-drag copies it.) Whether a point should hold a tempo and a signature together,
-  as in Reaper, is undecided; they are separate things today.
-
-**2. The session at the instrument** — together with R-6, R-8 and E-7 above, since all of
+**The session at the instrument** (M2) — together with R-6, R-8 and E-7 above, since all of
 it needs real devices and shares the path from the audio thread to the window:
 
 - Choosing the input and output device in the app (it follows the system default now),

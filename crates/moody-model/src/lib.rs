@@ -15,8 +15,8 @@ pub use comp::{COMP_FADE, Comp, CompSeg, Crossfade, Envelope, OVERLAP_MIN, Piece
 pub use id::{CompId, CompositionId, ItemId, LaneId, SectionId, SourceId, TrackId};
 pub use op::Op;
 pub use project::{
-    Colour, Composition, CompositionProps, Content, FORMAT, Fade, FadeShape, Input, Item, ItemRef, Lane, MIN_ITEM_LEN, Parent,
-    Project, Source, Timebase, Track, TrackProps, TrackSlot,
+    Colour, Composition, CompositionProps, Content, FORMAT, Fade, FadeShape, Input, Item, ItemRef, LOG_RANGE_DB, Lane,
+    MIN_ITEM_LEN, Parent, Project, Source, Timebase, Track, TrackProps, TrackSlot,
 };
 pub use section::Section;
 pub use tempo::{BPM_RANGE, Signature, TempoMap, TempoPoint};

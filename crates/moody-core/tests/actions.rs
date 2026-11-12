@@ -1144,3 +1144,87 @@ fn a_split_leaves_the_later_piece_selected_and_the_items_not_cut_as_they_were() 
     assert_eq!(f.s.view().selection.items.len(), 2);
     assert!(!f.s.view().selection.items.contains(&later.id));
 }
+
+#[test]
+fn a_fade_that_gets_its_first_length_is_logarithmic_and_one_that_has_one_keeps_its_shape() {
+    let mut f = fixture();
+    // The fixture's item has fades of 0.5 s in the shape files had before there was a choice.
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.set_fade_in", json!({ "seconds": 1.0 })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_in, Fade { len: 1.0, shape: FadeShape::EqualPower });
+    f.s.run("item.set_fade_in", json!({ "seconds": 0.0 })).unwrap();
+    f.s.run("item.set_fade_in", json!({ "seconds": 0.75 })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_in, Fade { len: 0.75, shape: FadeShape::Logarithmic }, "a new fade takes the default");
+    f.s.run("item.set_fade_out", json!({ "seconds": 1.0, "shape": "linear" })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_out, Fade { len: 1.0, shape: FadeShape::Linear });
+    f.s.run("item.set_fade_out", json!({ "seconds": 2.0, "shape": "logarithmic" })).unwrap();
+    f.s.run("item.set_fade_out", json!({ "seconds": 1.5 })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_out, Fade { len: 1.5, shape: FadeShape::Logarithmic });
+    assert!(f.s.run("item.set_fade_in", json!({ "seconds": 1.0, "shape": "wobbly" })).is_err());
+    assert_eq!(f.s.undo_title(), Some("Set fade out"));
+    // A new item has no fade and a plain one still means what it did: equal-power.
+    assert_eq!(
+        Item::new(item(&f.s, f.item).source().unwrap(), 0.0, 1.0, 0.0).fade_in,
+        Fade { len: 0.0, shape: FadeShape::EqualPower }
+    );
+}
+
+#[test]
+fn an_item_moved_over_another_makes_an_equal_power_crossfade_whatever_its_fades_were() {
+    let mut f = fixture();
+    let pasted = {
+        // A second item on the second track, with a logarithmic fade at each end.
+        let source = item(&f.s, f.item).source().unwrap();
+        let mut copy = Item::new(source, 5.5, 4.0, 0.0);
+        copy.fade_in = Fade { len: 0.5, shape: FadeShape::Logarithmic };
+        copy.fade_out = Fade { len: 0.5, shape: FadeShape::Logarithmic };
+        let lane = f.s.project().track(f.first).unwrap().lanes[0].id;
+        let id = copy.id;
+        f.s.edit("Add", |t| t.apply(Op::InsertItem { lane, item: copy })).unwrap();
+        id
+    };
+    // The first item ends at 5 s; the copy is moved back over its end by 0.02 s.
+    select(&mut f.s, &[pasted]);
+    f.s.run("item.move_by", json!({ "seconds": -0.52 })).unwrap();
+    let (first, second) = (item(&f.s, f.item), item(&f.s, pasted));
+    assert!(first.end() > second.start, "they overlap");
+    assert_eq!(second.fade_in.shape, FadeShape::EqualPower, "the crossfade is equal-power");
+    assert_eq!(second.fade_out.shape, FadeShape::Logarithmic, "the other end of the item is its own");
+}
+
+#[test]
+fn a_tempo_point_moves_to_another_bar_and_takes_a_new_tempo_in_one_step() {
+    let mut f = fixture();
+    f.s.run("tempo.set", json!({ "bpm": 90.0, "at_bar": 3, "ramp": true })).unwrap();
+    f.s.run("tempo.move_point", json!({ "from_bar": 3, "to_bar": 5, "bpm": 100.0 })).unwrap();
+    assert_eq!(f.s.undo_title(), Some("Move tempo change"));
+    let points = tempo(&f.s).points().to_vec();
+    assert_eq!(points.len(), 2);
+    assert_eq!(points[1], TempoPoint { beat: 16.0, bpm: 100.0, ramp: true }, "it keeps its ramp");
+    // The tempo alone, at the same bar.
+    f.s.run("tempo.move_point", json!({ "from_bar": 5, "to_bar": 5, "bpm": 80.0 })).unwrap();
+    assert_eq!(tempo(&f.s).points()[1].bpm, 80.0);
+    // The first point stays at the start but takes a tempo.
+    f.s.run("tempo.move_point", json!({ "from_bar": 1, "to_bar": 1, "bpm": 140.0 })).unwrap();
+    assert_eq!(tempo(&f.s).points()[0], TempoPoint { beat: 0.0, bpm: 140.0, ramp: false });
+    assert!(f.s.run("tempo.move_point", json!({ "from_bar": 1, "to_bar": 2, "bpm": 140.0 })).is_err());
+    // Not onto another point, not from where there is none, not to a tempo out of range.
+    f.s.run("tempo.set", json!({ "bpm": 70.0, "at_bar": 2 })).unwrap();
+    let before = tempo(&f.s);
+    assert!(f.s.run("tempo.move_point", json!({ "from_bar": 2, "to_bar": 5, "bpm": 70.0 })).is_err());
+    assert!(f.s.run("tempo.move_point", json!({ "from_bar": 4, "to_bar": 6, "bpm": 70.0 })).is_err());
+    assert!(f.s.run("tempo.move_point", json!({ "from_bar": 2, "to_bar": 6, "bpm": 1000.0 })).is_err());
+    assert_eq!(tempo(&f.s), before, "refused moves change nothing");
+}
+
+#[test]
+fn moving_a_tempo_point_keeps_musical_items_on_their_beats() {
+    let mut f = fixture();
+    f.s.run("tempo.set", json!({ "bpm": 60.0, "at_bar": 2 })).unwrap();
+    let before = item(&f.s, f.item);
+    let beat = tempo(&f.s).beat_at(before.start);
+    f.s.run("tempo.move_point", json!({ "from_bar": 2, "to_bar": 4, "bpm": 60.0 })).unwrap();
+    let after = item(&f.s, f.item);
+    assert!((tempo(&f.s).beat_at(after.start) - beat).abs() < 1e-9);
+    assert!(f.s.undo() && (item(&f.s, f.item).start - before.start).abs() < 1e-9);
+}

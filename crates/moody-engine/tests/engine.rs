@@ -230,6 +230,28 @@ fn fades_follow_their_shape() {
 }
 
 #[test]
+fn a_logarithmic_fade_is_applied_by_the_engine_with_the_curve_of_the_model() {
+    for rate in [48_000, 44_100] {
+        let mut rig = Rig::new();
+        let source = rig.source(48_000, vec![dc(48_000, 3.0)]);
+        let (_, lane) = rig.track(rig.root(), |_| {});
+        let mut item = Item::new(source, 1.0, 2.0, 0.5);
+        item.fade_in = Fade { len: 1.0, shape: FadeShape::Logarithmic };
+        item.fade_out = Fade { len: 0.5, shape: FadeShape::Logarithmic };
+        rig.item(lane, item);
+        let (l, _) = rig.render(rate, 0.0, 3.5);
+        let at = |secs: f64| l[(secs * rate as f64).round() as usize];
+        let close = |got: f32, want: f64| assert!((got as f64 - want).abs() < 2e-3, "{rate} Hz: expected {want}, got {got}");
+        close(at(0.9), 0.0);
+        close(at(1.5), FadeShape::Logarithmic.gain(0.5));
+        close(at(1.9), FadeShape::Logarithmic.gain(0.9));
+        close(at(2.2), 1.0);
+        close(at(2.75), FadeShape::Logarithmic.gain(0.5));
+        assert!(at(1.5) < 0.05 && at(1.5) > 0.02, "about 30 dB down half way, not 0.5: {}", at(1.5));
+    }
+}
+
+#[test]
 fn splitting_an_item_does_not_change_a_single_sample() {
     for rate in [44_100, 48_000] {
         let mut rig = Rig::new();

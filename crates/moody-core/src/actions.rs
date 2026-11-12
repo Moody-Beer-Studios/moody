@@ -6,6 +6,7 @@ use crate::Error;
 use crate::args::{Args, Param};
 use crate::crossfade::{MAX_PARAM, settle};
 use crate::session::{Placed, Session, Txn};
+use crate::takes::{fade_of, fade_shape};
 use moody_model::{
     ClickPattern, ClickSound, Colour, Comp, CompId, CompSeg, Content, Fade, Input, Item, ItemId, LaneId, MAX_SUBDIVISION,
     MIN_ITEM_LEN, Op, Parent, Section, SectionId, Signature, TempoMap, TempoPoint, Timebase, Track, TrackId, TrackProps,
@@ -69,7 +70,14 @@ pub fn standard() -> Vec<ActionDef> {
         Param::num("grace", "Moving back, how many seconds past a bar line still count as on it", Some(0.0)),
     ];
     const AT: &[Param] = &[Param::num("seconds", "Position on the timeline", None)];
-    const FADE: &[Param] = &[Param::num("seconds", "Fade length", None)];
+    const FADE: &[Param] = &[
+        Param::num("seconds", "Fade length", None),
+        Param::text(
+            "shape",
+            "\"logarithmic\", \"equal_power\" or \"linear\"; empty keeps the one it has, or takes logarithmic for a fade that had no length",
+            Some(""),
+        ),
+    ];
     const TRACK_NAME: &[Param] = &[Param::text("name", "Name; empty numbers the track", Some(""))];
     const MOVE: &[Param] = &[
         Param::num("seconds", "Distance in seconds; negative is earlier", Some(0.0)),
@@ -114,6 +122,11 @@ pub fn standard() -> Vec<ActionDef> {
     const MOVE_SIGNATURE: &[Param] = &[
         Param::num("from_bar", "The bar the signature is at, counted from 1", None),
         Param::num("to_bar", "The bar it goes to, counted from 1", None),
+    ];
+    const MOVE_POINT: &[Param] = &[
+        Param::num("from_bar", "The bar the tempo point is at, counted from 1", None),
+        Param::num("to_bar", "The bar it goes to, counted from 1; the first point stays at bar 1", None),
+        Param::num("bpm", "Quarter notes per minute it has afterwards", None),
     ];
     const TIMEBASE: &[Param] =
         &[Param::text("timebase", "\"musical\" keeps items at their beat, \"absolute\" at their time", None)];
@@ -237,6 +250,33 @@ pub fn standard() -> Vec<ActionDef> {
         edit("tempo.remove_point", "Remove tempo change", TIMELINE, AT_BAR, always, |t, a| {
             let bar = bar_arg(t, a)?;
             retime(t, |map| map.remove_point(map.beat_of_bar(bar)).map(drop))
+        }),
+        edit("tempo.move_point", "Move tempo change", TIMELINE, MOVE_POINT, always, |t, a| {
+            let bar = |name: &str| match a.num(name) {
+                n if n >= 1.0 && n.fract() == 0.0 && n <= u32::MAX as f64 => Ok(n as u32 - 1),
+                _ => Err(Error::Refused("bars are counted in whole numbers from 1".into())),
+            };
+            let (from, to, bpm) = (bar("from_bar")?, bar("to_bar")?, a.num("bpm"));
+            retime(t, |map| {
+                let beat = map.beat_of_bar(from);
+                let point = *map
+                    .points()
+                    .iter()
+                    .find(|p| p.beat == beat)
+                    .ok_or_else(|| moody_model::Error::Invalid(format!("there is no tempo point at bar {}", from + 1)))?;
+                let to_beat = map.beat_of_bar(to);
+                if from != to {
+                    // As with signatures, one bar holds one point: moving onto another would swallow it.
+                    if beat == 0.0 || map.points().iter().any(|p| p.beat == to_beat) {
+                        return Err(moody_model::Error::Invalid(match beat == 0.0 {
+                            true => "the first tempo point stays at the start".into(),
+                            false => format!("there is already a tempo point at bar {}", to + 1),
+                        }));
+                    }
+                    map.remove_point(beat)?;
+                }
+                map.set_point(TempoPoint { beat: to_beat, bpm, ..point })
+            })
         }),
         edit("tempo.set_signature", "Set time signature", TIMELINE, SIGNATURE, always, |t, a| {
             let bar = bar_arg(t, a)?;
@@ -383,12 +423,12 @@ pub fn standard() -> Vec<ActionDef> {
             each_item(t, |item, _| item.gain_db += db)
         }),
         edit("item.set_fade_in", "Set fade in", TIMELINE, FADE, has_items, |t, a| {
-            let len = a.num("seconds");
-            each_item(t, |item, _| item.fade_in.len = len.clamp(0.0, item.len - item.fade_out.len))
+            let (len, shape) = (a.num("seconds"), fade_shape(a.text("shape"))?);
+            each_item(t, |item, _| item.fade_in = fade_of(item.fade_in, len.clamp(0.0, item.len - item.fade_out.len), shape))
         }),
         edit("item.set_fade_out", "Set fade out", TIMELINE, FADE, has_items, |t, a| {
-            let len = a.num("seconds");
-            each_item(t, |item, _| item.fade_out.len = len.clamp(0.0, item.len - item.fade_in.len))
+            let (len, shape) = (a.num("seconds"), fade_shape(a.text("shape"))?);
+            each_item(t, |item, _| item.fade_out = fade_of(item.fade_out, len.clamp(0.0, item.len - item.fade_in.len), shape))
         }),
         edit("item.toggle_mute", "Mute or unmute items", TIMELINE, &[], has_selection, |t, _| {
             let items = t.selected_with_comps();
@@ -510,13 +550,14 @@ const ALSO: &[(&str, &str)] = &[
     ("item.slip_by", "slide audio, offset"),
     ("item.set_gain", "volume, level, loudness"),
     ("item.adjust_gain", "volume, level, louder, quieter"),
-    ("item.set_fade_in", "ramp up"),
-    ("item.set_fade_out", "ramp down"),
+    ("item.set_fade_in", "ramp up, fade shape, fade curve, logarithmic, equal power, linear"),
+    ("item.set_fade_out", "ramp down, fade shape, fade curve, logarithmic, equal power, linear"),
     ("item.toggle_mute", "silence, disable, enable"),
     ("item.rename", "name, label, title"),
     ("item.set_timebase", "musical, absolute, follow tempo, lock to time"),
     ("tempo.set", "bpm, speed, tempo change, ramp, accelerando, ritardando"),
     ("tempo.remove_point", "delete tempo change, bpm"),
+    ("tempo.move_point", "drag tempo change, shift tempo change, bpm"),
     ("tempo.set_signature", "meter, time signature, bar length, 3/4, 6/8"),
     ("tempo.remove_signature", "delete signature, meter"),
     ("tempo.move_signature", "drag signature, meter, shift bar"),
@@ -541,15 +582,15 @@ const ALSO: &[(&str, &str)] = &[
     ("click.set_pattern", "metronome, subdivision, accents, click sound, eighths"),
     ("item.crossfade", "blend, overlap, join smoothly, fade between, dissolve"),
     ("crossfade.set_length", "crossfade length, overlap length, blend length"),
-    ("crossfade.set_shape", "equal power, linear, crossfade curve, fade curve"),
+    ("crossfade.set_shape", "equal power, linear, logarithmic, crossfade curve, fade curve"),
     ("crossfade.set", "move crossfade, crossfade edges, slide crossfade"),
     ("comp.assign", "swipe, comp, choose take, pick take, best take"),
     ("comp.move_boundary", "comp edge, crossfade position, slide boundary"),
-    ("comp.set_fade", "crossfade length, crossfade shape, comp boundary"),
+    ("comp.set_fade", "crossfade length, crossfade shape, comp boundary, logarithmic, equal power, linear"),
     ("comp.flatten", "consolidate comp, bounce comp, commit takes, merge takes"),
     ("comp.set_gain", "comp volume, comp gain, takes level, loudness"),
-    ("comp.set_fade_in", "comp fade, takes fade, ramp up"),
-    ("comp.set_fade_out", "comp fade, takes fade, ramp down"),
+    ("comp.set_fade_in", "comp fade, takes fade, ramp up, fade shape, logarithmic"),
+    ("comp.set_fade_out", "comp fade, takes fade, ramp down, fade shape, logarithmic"),
     ("comp.trim", "crop comp, shorten takes, lengthen takes, comp edge"),
     ("comp.move", "shift comp, nudge comp, drag takes"),
     ("take.move_item", "move take, drag take, take to main, pull take loose, make take, new take lane, take to new lane"),

@@ -333,3 +333,16 @@ fn a_split_take_glues_back_into_one() {
     assert_eq!(track(&s, id).lanes[1].items.len(), 1);
     assert_eq!(track(&s, id).comps.len(), 1);
 }
+
+#[test]
+fn a_comps_own_fade_is_logarithmic_when_new_and_keeps_its_shape_when_resized() {
+    let (mut s, id) = fixture();
+    let c = first(&s, id);
+    run(&mut s, "comp.set_fade_in", c, json!({ "seconds": 1.0 }));
+    assert_eq!(track(&s, id).comps[0].fade_in, Fade { len: 1.0, shape: FadeShape::Logarithmic });
+    run(&mut s, "comp.set_fade_in", c, json!({ "seconds": 2.0, "shape": "equal_power" }));
+    run(&mut s, "comp.set_fade_in", c, json!({ "seconds": 1.5 }));
+    assert_eq!(track(&s, id).comps[0].fade_in, Fade { len: 1.5, shape: FadeShape::EqualPower });
+    // A comp boundary's crossfade is equal-power unless it is told otherwise.
+    assert!(track(&s, id).comp.iter().all(|seg| seg.fade.shape == FadeShape::EqualPower));
+}

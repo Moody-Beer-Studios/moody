@@ -8,6 +8,7 @@ use crate::Error;
 use crate::actions::{ActionDef, TIMELINE, always, edit, source_secs};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
+use crate::takes::fade_shape;
 use moody_model::{Content, Crossfade, FadeShape, Item, ItemId, LaneId, MIN_ITEM_LEN, OVERLAP_MIN, Op};
 
 /// The longest overlap that a move or trim makes on its own, seconds: the setting
@@ -26,7 +27,7 @@ pub(crate) const MAX_PARAM: Param = Param::num(
 
 pub(crate) fn actions() -> Vec<ActionDef> {
     const LENGTH: &[Param] = &[Param::num("seconds", "Crossfade length; 0 takes the crossfade out", None)];
-    const SHAPE: &[Param] = &[Param::text("shape", "\"equal_power\" or \"linear\"", None)];
+    const SHAPE: &[Param] = &[Param::text("shape", "\"equal_power\", \"linear\" or \"logarithmic\"", None)];
     const SET: &[Param] = &[
         Param::text("earlier", "The item that fades out", None),
         Param::num("start", "Where the crossfade begins: the start of the later item, seconds", None),
@@ -50,11 +51,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             Ok(())
         }),
         edit("crossfade.set_shape", "Set crossfade shape", TIMELINE, SHAPE, has_items, |t, a| {
-            let shape = match a.text("shape") {
-                "equal_power" => FadeShape::EqualPower,
-                "linear" => FadeShape::Linear,
-                other => return Err(Error::Refused(format!("a shape is \"equal_power\" or \"linear\", not \"{other}\""))),
-            };
+            let shape = fade_shape(a.text("shape"))?.ok_or_else(|| Error::Refused("a crossfade needs a shape".into()))?;
             let pairs = selected_pairs(t);
             if pairs.is_empty() {
                 return Err(Error::Refused("select two items that overlap".into()));
@@ -165,6 +162,7 @@ fn make(t: &mut Txn, args: &Args) -> Result<(), Error> {
             }
             t.apply(Op::SetItem(a.trimmed(a_src, a.start, end)))?;
             t.apply(Op::SetItem(b.trimmed(b_src, start, b.end())))?;
+            equal_power(t, a.id, b.id)?;
             made += 1;
         }
     }
@@ -172,6 +170,21 @@ fn make(t: &mut Txn, args: &Args) -> Result<(), Error> {
         0 => Err(Error::Refused("select two audio items on one lane that touch or are near each other".into())),
         _ => Ok(()),
     }
+}
+
+/// Makes the crossfade of `earlier` and `later` equal-power: a crossfade made by an edit
+/// is, whatever shape the fades of the two items had before they met.
+pub(crate) fn equal_power(t: &mut Txn, earlier: ItemId, later: ItemId) -> Result<(), Error> {
+    for (id, out) in [(earlier, true), (later, false)] {
+        let Some(found) = t.project().item(id) else { continue };
+        let mut item = found.item.clone();
+        let fade = if out { &mut item.fade_out } else { &mut item.fade_in };
+        if fade.shape != FadeShape::EqualPower {
+            fade.shape = FadeShape::EqualPower;
+            t.apply(Op::SetItem(item))?;
+        }
+    }
+    Ok(())
 }
 
 /// After a move or a trim: where the items in `moved` now overlap a neighbour on their
@@ -203,17 +216,22 @@ pub(crate) fn settle(t: &mut Txn, moved: &[(ItemId, Option<(f64, f64)>)], max: f
             let over = item.end().min(other.end()) - item.start.max(other.start);
             let was = before.map_or(0.0, |(s, e)| (e.min(other.end()) - s.max(other.start)).max(0.0));
             let covers = |a: &Item, b: &Item| a.start <= b.start + OVERLAP_MIN && a.end() >= b.end() - OVERLAP_MIN;
-            if over <= max + OVERLAP_MIN || over <= was + OVERLAP_MIN || covers(&item, &other) || covers(&other, &item) {
+            if over <= OVERLAP_MIN || over <= was + OVERLAP_MIN || covers(&item, &other) || covers(&other, &item) {
                 continue;
             }
-            let src = source_secs(t, &other);
-            let cut = match item.start > other.start {
-                true => other.trimmed(src, other.start, item.start + max),
-                false => other.trimmed(src, item.end() - max, other.end()),
-            };
-            if cut.len >= MIN_ITEM_LEN && cut != other {
-                t.apply(Op::SetItem(cut))?;
+            let later = item.start > other.start;
+            if over > max + OVERLAP_MIN {
+                let src = source_secs(t, &other);
+                let cut = match later {
+                    true => other.trimmed(src, other.start, item.start + max),
+                    false => other.trimmed(src, item.end() - max, other.end()),
+                };
+                if cut.len >= MIN_ITEM_LEN && cut != other {
+                    t.apply(Op::SetItem(cut))?;
+                }
             }
+            let (first, second) = if later { (other.id, item.id) } else { (item.id, other.id) };
+            equal_power(t, first, second)?;
         }
     }
     Ok(())

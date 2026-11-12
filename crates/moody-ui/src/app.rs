@@ -184,6 +184,9 @@ pub struct App {
     /// The crossfade last clicked (by its earlier item) and when: a second click soon
     /// after cycles its shape.
     pub(crate) crossfade_click: Option<(moody_model::ItemId, f64)>,
+    /// The fade last clicked (of an item or a comp, and whether the one in) and when: a
+    /// second click soon after cycles its shape.
+    pub(crate) fade_click: Option<(crate::timeline::FadeTarget, bool, f64)>,
     /// Where ⇧-click on a header extends the selection from.
     pub(crate) track_anchor: Option<TrackId>,
     machine: Machine,
@@ -295,6 +298,7 @@ impl App {
             takes: Takes::default(),
             header_click: None,
             crossfade_click: None,
+            fade_click: None,
             track_anchor: None,
             machine: Machine::load(&machine_path),
             settings: Settings::defaults(),

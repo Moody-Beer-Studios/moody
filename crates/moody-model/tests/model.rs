@@ -353,3 +353,54 @@ fn a_click_region_has_no_source_and_trims_outward_freely() {
     }
     assert_eq!(p, before);
 }
+
+#[test]
+fn a_logarithmic_fade_is_silent_at_its_start_full_at_its_end_and_rises_steadily() {
+    let gain = |x: f64| FadeShape::Logarithmic.gain(x);
+    assert_eq!((gain(0.0), gain(1.0)), (0.0, 1.0), "exactly, so that nothing clicks and nothing is lost");
+    assert_eq!((gain(-1.0), gain(2.0)), (0.0, 1.0), "outside the fade it is clamped");
+    let mut last = 0.0;
+    for n in 1..=1000 {
+        let g = gain(n as f64 / 1000.0);
+        assert!(g > last && g <= 1.0, "it rises all the way: {last} then {g}");
+        last = g;
+    }
+}
+
+#[test]
+fn a_logarithmic_fade_changes_loudness_evenly() {
+    let db = |x: f64| 20.0 * FadeShape::Logarithmic.gain(x).log10();
+    // 60 dB over the whole fade, so 15 dB per quarter; only the last stretch to silence is
+    // bent, to reach zero exactly.
+    for x in [0.5, 0.6, 0.7, 0.75] {
+        let step = db(x + 0.25) - db(x);
+        assert!((step - 15.0).abs() < 0.3, "from {x}: {step} dB");
+    }
+    assert!((db(0.5) + 30.0).abs() < 0.3, "half way is about 30 dB down");
+    assert!(FadeShape::Linear.gain(0.5) == 0.5 && (FadeShape::EqualPower.gain(0.5) - 0.5f64.sqrt()).abs() < 1e-12);
+}
+
+#[test]
+fn a_fade_stored_without_a_shape_is_equal_power_and_the_stored_shapes_are_kept() {
+    let old: Fade = serde_json::from_str(r#"{ "len": 0.5 }"#).unwrap();
+    assert_eq!(old, Fade { len: 0.5, shape: FadeShape::EqualPower });
+    for shape in [FadeShape::Linear, FadeShape::EqualPower, FadeShape::Logarithmic] {
+        let fade = Fade { len: 0.25, shape };
+        let text = serde_json::to_string(&fade).unwrap();
+        assert!(text.contains(shape.name()), "the shape is always written: {text}");
+        assert_eq!(serde_json::from_str::<Fade>(&text).unwrap(), fade);
+        assert_eq!(FadeShape::from_name(shape.name()), Some(shape));
+    }
+    assert_eq!(serde_json::to_string(&FadeShape::Logarithmic).unwrap(), "\"logarithmic\"");
+    assert_eq!(Fade::default().shape, FadeShape::EqualPower, "what a file without one meant");
+    assert_eq!(FadeShape::ITEM, FadeShape::Logarithmic);
+}
+
+#[test]
+fn double_clicking_goes_round_logarithmic_equal_power_linear() {
+    let start = FadeShape::Logarithmic;
+    assert_eq!(
+        [start.next(), start.next().next(), start.next().next().next()],
+        [FadeShape::EqualPower, FadeShape::Linear, FadeShape::Logarithmic]
+    );
+}

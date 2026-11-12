@@ -2921,3 +2921,219 @@ fn a_click_on_a_track_name_and_then_a_drag_from_it_moves_the_track_and_edits_no_
     assert_eq!(rig.app.renaming(), None, "no name field opened");
     assert_eq!(rig.tracks().iter().map(|t| t.id).collect::<Vec<_>>(), [ids[1], ids[0]]);
 }
+
+#[test]
+fn a_fade_is_made_logarithmic_by_the_corner_and_its_handle_then_sets_its_length() {
+    let mut rig = Rig::new("fade-handle");
+    let pps = rig.app.layout().pps as f32;
+    // The corner makes the fade, in the shape new item fades have.
+    let corner = rig.at(0.0, 0, 0.0) + vec2(5.0, 6.0);
+    rig.drag(corner, corner + vec2(pps, 0.0), CMD);
+    assert_eq!(rig.items(0)[0].fade_in, moody_model::Fade { len: 1.0, shape: FadeShape::Logarithmic });
+    rig.wait(1.0);
+    // The handle is where the fade ends, well away from the corner; a drag there changes it.
+    let handle = rig.at(1.0, 0, 0.0) + vec2(0.0, 6.0);
+    rig.drag(handle, handle + vec2(pps * 0.5, 0.0), CMD);
+    let fade = rig.items(0)[0].fade_in;
+    assert!((fade.len - 1.5).abs() < 1e-6 && fade.shape == FadeShape::Logarithmic, "{fade:?}");
+    assert_eq!(rig.app.session().undo_title(), Some("Set fade in"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.items(0)[0].fade_in.len, 1.0, "one step for the drag");
+    // The fade out has its handle at the other end, and it can be pulled in from there.
+    rig.wait(1.0);
+    let corner = rig.at(4.0, 0, 0.0) + vec2(-5.0, 6.0);
+    rig.drag(corner, corner - vec2(pps, 0.0), CMD);
+    assert!((rig.items(0)[0].fade_out.len - 1.0).abs() < 1e-6);
+    rig.wait(1.0);
+    let handle = rig.at(3.0, 0, 0.0) + vec2(0.0, 6.0);
+    rig.drag(handle, handle - vec2(pps * 0.5, 0.0), CMD);
+    assert!((rig.items(0)[0].fade_out.len - 1.5).abs() < 1e-6);
+    // With the fade at zero length the corner is still the way in, and the frame draws.
+    rig.wait(1.0);
+    rig.drag(rig.at(1.0, 0, 0.0) + vec2(0.0, 6.0), rig.at(0.0, 0, 0.0) + vec2(0.0, 6.0), CMD);
+    assert_eq!(rig.items(0)[0].fade_in.len, 0.0);
+    rig.wait(1.0);
+    let corner = rig.at(0.0, 0, 0.0) + vec2(5.0, 6.0);
+    rig.drag(corner, corner + vec2(30.0, 0.0), CMD);
+    assert!(rig.items(0)[0].fade_in.len > 0.0, "the corner works on a fade of no length");
+}
+
+#[test]
+fn double_clicking_a_fade_handle_cycles_its_shape_as_one_undo_step() {
+    let mut rig = Rig::new("fade-shape");
+    let pps = rig.app.layout().pps as f32;
+    let corner = rig.at(0.0, 0, 0.0) + vec2(5.0, 6.0);
+    rig.drag(corner, corner + vec2(pps, 0.0), CMD);
+    let handle = rig.at(1.0, 0, 0.0) + vec2(0.0, 6.0);
+    let shape = |rig: &Rig| rig.items(0)[0].fade_in.shape;
+    for want in [FadeShape::EqualPower, FadeShape::Linear, FadeShape::Logarithmic] {
+        rig.wait(1.0);
+        rig.click(handle, NONE);
+        rig.click(handle, NONE);
+        assert_eq!(shape(&rig), want);
+        assert_eq!(rig.app.session().undo_title(), Some("Set fade in"));
+        assert_eq!(rig.items(0)[0].fade_in.len, 1.0, "the length stays");
+    }
+    // One click does nothing to the shape, and one step undoes one change.
+    rig.wait(1.0);
+    rig.click(handle, NONE);
+    assert_eq!(shape(&rig), FadeShape::Logarithmic);
+    rig.key(Key::Z, CMD);
+    assert_eq!(shape(&rig), FadeShape::Linear);
+    // The corner does it too when the fade exists, and so does the fade out's handle.
+    rig.wait(1.0);
+    let at = rig.at(0.0, 0, 0.0) + vec2(5.0, 6.0);
+    rig.click(at, NONE);
+    rig.click(at, NONE);
+    assert_eq!(shape(&rig), FadeShape::Logarithmic);
+    rig.wait(1.0);
+    let out = rig.at(4.0, 0, 0.0) + vec2(-5.0, 6.0);
+    rig.drag(out, out - vec2(pps, 0.0), CMD);
+    let out = rig.at(3.0, 0, 0.0) + vec2(0.0, 6.0);
+    rig.wait(1.0);
+    rig.click(out, NONE);
+    rig.click(out, NONE);
+    assert_eq!((rig.items(0)[0].fade_out.shape, shape(&rig)), (FadeShape::EqualPower, FadeShape::Logarithmic));
+}
+
+#[test]
+fn a_comps_fade_has_a_handle_that_sets_it_and_a_double_click_that_cycles_its_shape() {
+    let mut rig = Rig::new("comp-fade-handle");
+    rig.record(0, 1.0, 3.0);
+    let pps = rig.app.layout().pps as f32;
+    let comp = |rig: &Rig| rig.tracks()[0].comps[0].clone();
+    let top = |rig: &Rig, secs: f64, dx: f32| rig.at(secs, 0, 0.0) + vec2(dx, 6.0);
+    rig.drag(top(&rig, 0.0, 5.0), top(&rig, 0.5, 5.0), NONE);
+    assert!((comp(&rig).fade_in.len - 0.5).abs() < 1e-3);
+    assert_eq!(comp(&rig).fade_in.shape, FadeShape::Logarithmic);
+    rig.wait(1.0);
+    // From the handle, where the fade ends.
+    let handle = top(&rig, 0.0, comp(&rig).fade_in.len as f32 * pps);
+    // (Not as far as 1 s, where the comp's boundary has a handle of its own.)
+    rig.drag(handle, handle + vec2(pps * 0.2, 0.0), CMD);
+    assert!((comp(&rig).fade_in.len - 0.7).abs() < 0.02, "{:?}", comp(&rig).fade_in);
+    assert_eq!(rig.app.session().undo_title(), Some("Set comp fade in"));
+    rig.wait(1.0);
+    let handle = top(&rig, 0.0, comp(&rig).fade_in.len as f32 * pps);
+    rig.click(handle, NONE);
+    rig.click(handle, NONE);
+    assert_eq!(comp(&rig).fade_in.shape, FadeShape::EqualPower, "{} {:?}", rig.app.message(), comp(&rig).fade_in);
+    assert_eq!(rig.app.session().undo_title(), Some("Set comp fade in"));
+    assert!((comp(&rig).fade_in.len - 0.7).abs() < 0.02, "the length stays");
+}
+
+impl Rig {
+    /// The bar numbers (from 1) and tempos of the tempo points.
+    fn points(&self) -> Vec<(u32, f64, bool)> {
+        let map = self.tempo();
+        map.points().iter().map(|p| (map.bar_at(p.beat).0 + 1, p.bpm, p.ramp)).collect()
+    }
+
+    /// A tempo point at bar 3, 4 s in, made by double-clicking and then settled.
+    fn with_tempo_point(test: &str) -> Self {
+        let mut rig = Rig::new(test);
+        rig.double_click(rig.in_tempo(5.0 * 60.0));
+        assert_eq!(rig.points(), [(1, 120.0, false), (3, 120.0, false)]);
+        rig.wait(1.0);
+        rig
+    }
+}
+
+#[test]
+fn dragging_a_tempo_point_sideways_moves_it_to_a_bar_and_up_or_down_changes_its_tempo() {
+    let mut rig = Rig::with_tempo_point("tempo-drag");
+    let on_point = rig.in_tempo(4.0 * 60.0 + 10.0);
+    // Two bars later (a bar is 2 s, 120 points), with the tempo untouched.
+    rig.drag(on_point, on_point + vec2(250.0, 0.0), NONE);
+    assert_eq!(rig.points(), [(1, 120.0, false), (5, 120.0, false)], "to the bar nearest the pointer");
+    assert_eq!(rig.app.session().undo_title(), Some("Move tempo change"));
+    // Up 20 points is 10 bpm more; the value shows as the point's label while it moves.
+    rig.wait(1.0);
+    let on_point = rig.in_tempo(8.0 * 60.0 + 10.0);
+    rig.press(on_point, NONE);
+    rig.move_to(on_point - vec2(0.0, 20.0), NONE);
+    assert_eq!(rig.points()[1], (5, 130.0, false), "previewed while the button is down");
+    rig.release(on_point - vec2(0.0, 20.0), NONE);
+    assert_eq!(rig.points(), [(1, 120.0, false), (5, 130.0, false)]);
+    assert_eq!(rig.app.session().undo_title(), Some("Move tempo change"));
+    // Both at once, down 10 points and back a bar.
+    rig.wait(1.0);
+    let on_point = rig.in_tempo(8.0 * 60.0 + 10.0);
+    rig.drag(on_point, on_point + vec2(-120.0, 10.0), NONE);
+    assert_eq!(rig.points(), [(1, 120.0, false), (4, 125.0, false)]);
+    // One undo step each.
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.points(), [(1, 120.0, false), (5, 130.0, false)]);
+    rig.key(Key::Z, CMD);
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.points(), [(1, 120.0, false), (3, 120.0, false)]);
+    // The drag was not a click: the playhead stayed where it was.
+    assert_eq!(rig.app.session().view().cursor, 0.0);
+}
+
+#[test]
+fn the_first_tempo_point_takes_a_new_tempo_from_a_drag_but_cannot_move_in_time() {
+    let mut rig = Rig::with_tempo_point("tempo-first");
+    let on_first = rig.in_tempo(10.0);
+    rig.drag(on_first, on_first + vec2(100.0, -10.0), NONE);
+    assert_eq!(rig.points(), [(1, 125.0, false), (3, 120.0, false)]);
+    assert_eq!(rig.tempo().points()[0].beat, 0.0);
+    // A point does not land on another one: it stays where it last was.
+    rig.wait(1.0);
+    rig.app.session_mut().run("tempo.set", serde_json::json!({ "bpm": 100.0, "at_bar": 5 })).unwrap();
+    rig.wait(0.1);
+    let before = rig.points();
+    let on_point = rig.in_tempo(8.0 * 60.0 + 10.0);
+    // Straight onto the bar of the other point (bars are shorter by the tempo of the first).
+    let onto = rig.in_tempo((rig.tempo().bar_start_secs(2) * rig.app.layout().pps) as f32 + 10.0);
+    rig.press(on_point, NONE);
+    rig.move_to(onto, NONE);
+    rig.release(onto, NONE);
+    assert_eq!(rig.points(), before);
+}
+
+#[test]
+fn alt_click_on_a_tempo_point_switches_it_between_step_and_ramp() {
+    let mut rig = Rig::with_tempo_point("tempo-ramp-toggle");
+    let on_point = rig.in_tempo(4.0 * 60.0 + 10.0);
+    rig.click(on_point, ALT);
+    assert_eq!(rig.points(), [(1, 120.0, false), (3, 120.0, true)]);
+    assert_eq!(rig.app.session().undo_title(), Some("Set tempo"));
+    assert_eq!(rig.app.session().view().cursor, 0.0, "it is not a click on the lane");
+    rig.wait(1.0);
+    rig.click(on_point, ALT);
+    assert_eq!(rig.points(), [(1, 120.0, false), (3, 120.0, false)]);
+    // A signature is not a tempo point: ⌥ still means what it did there.
+    assert_eq!(rig.tempo().signatures().len(), 1);
+    // Frames draw both kinds, steps and ramps.
+    rig.click(on_point, ALT);
+    rig.wait(0.1);
+}
+
+#[test]
+fn the_draw_tool_adds_a_tempo_point_at_the_bar_and_the_tempo_under_the_pointer() {
+    let mut rig = Rig::new("tempo-draw");
+    // Points of 120 at the start and 60 at bar 5 give the lane a scale: 60 at the foot, 120 at the top.
+    rig.app.session_mut().run("tempo.set", serde_json::json!({ "bpm": 60.0, "at_bar": 5 })).unwrap();
+    rig.wait(0.1);
+    let l = rig.app.layout();
+    let (lane, undo) = (l.tempo, rig.app.session().undo_title().map(str::to_string));
+    assert_eq!(undo.as_deref(), Some("Set tempo"));
+    rig.key(Key::Num7, NONE);
+    // Half way up, in bar 3 (the click is nearer to its line than to bar 4's).
+    let at = pos2(rig.in_tempo(4.0 * 60.0 + 20.0).x, lane.top() + 10.0);
+    rig.click(at, NONE);
+    assert_eq!(rig.points(), [(1, 120.0, false), (3, 90.0, false), (5, 60.0, false)]);
+    assert_eq!(rig.app.session().undo_title(), Some("Set tempo"));
+    assert_eq!(rig.app.session().view().cursor, 0.0, "the playhead stays");
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.points(), [(1, 120.0, false), (5, 60.0, false)]);
+    // Nearer the top, a faster tempo; at an existing point nothing is added.
+    rig.wait(1.0);
+    rig.click(pos2(rig.in_tempo(2.0 * 60.0 + 10.0).x, lane.top() + 3.0), NONE);
+    assert_eq!(rig.points(), [(1, 120.0, false), (2, 120.0, false), (5, 60.0, false)]);
+    rig.wait(1.0);
+    rig.click(pos2(rig.in_tempo(2.0 * 60.0 + 10.0).x, lane.top() + 17.0), NONE);
+    assert_eq!(rig.points().len(), 3);
+    rig.key(Key::Num1, NONE);
+}

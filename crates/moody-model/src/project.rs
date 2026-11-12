@@ -159,6 +159,10 @@ pub enum Timebase {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Fade {
     pub len: f64,
+    /// A fade stored without a shape is what every fade was before shapes were chosen:
+    /// equal-power, which is also `Default`. The new default for item fades is
+    /// `FadeShape::ITEM`, taken when a fade gets its first length, never by reading a file.
+    #[serde(default)]
     pub shape: FadeShape,
 }
 
@@ -166,8 +170,61 @@ pub struct Fade {
 #[serde(rename_all = "snake_case")]
 pub enum FadeShape {
     Linear,
+    /// Keeps the loudness of two uncorrelated sources steady across a crossfade.
     #[default]
     EqualPower,
+    /// An even change in loudness: linear in decibels over `LOG_RANGE_DB`.
+    Logarithmic,
+}
+
+/// How far down a logarithmic fade starts (or ends), decibels.
+pub const LOG_RANGE_DB: f64 = 60.0;
+
+impl FadeShape {
+    /// The shape a fade of an item or a comp takes when it is first given a length.
+    /// Crossfades are equal-power instead.
+    pub const ITEM: FadeShape = FadeShape::Logarithmic;
+
+    /// The gain, 0 to 1, a fade of this shape has `x` of the way through it, 0 being its
+    /// silent end and 1 its full end (`x` is clamped). The one curve the engine and the
+    /// drawing of the waveform both use. The logarithmic one is `10^(-3 (1 - x))` lifted
+    /// and scaled to start at exactly 0 and end at exactly 1, so that it is continuous,
+    /// monotonic and, away from the silent end, 60 dB per unit of `x`.
+    pub fn gain(self, x: f64) -> f64 {
+        let x = x.clamp(0.0, 1.0);
+        match self {
+            FadeShape::Linear => x,
+            FadeShape::EqualPower => (x * std::f64::consts::FRAC_PI_2).sin(),
+            FadeShape::Logarithmic if x >= 1.0 => 1.0,
+            FadeShape::Logarithmic => {
+                let (floor, rate) = (10f64.powf(-LOG_RANGE_DB / 20.0), -LOG_RANGE_DB / 20.0);
+                ((10f64.powf(rate * (1.0 - x)) - floor) / (1.0 - floor)).max(0.0)
+            }
+        }
+    }
+
+    /// The next shape when a fade is double-clicked: logarithmic, equal-power, linear.
+    pub fn next(self) -> FadeShape {
+        match self {
+            FadeShape::Logarithmic => FadeShape::EqualPower,
+            FadeShape::EqualPower => FadeShape::Linear,
+            FadeShape::Linear => FadeShape::Logarithmic,
+        }
+    }
+
+    /// The name actions use for it.
+    pub fn name(self) -> &'static str {
+        match self {
+            FadeShape::Linear => "linear",
+            FadeShape::EqualPower => "equal_power",
+            FadeShape::Logarithmic => "logarithmic",
+        }
+    }
+
+    /// The shape an action's name stands for.
+    pub fn from_name(name: &str) -> Option<FadeShape> {
+        [FadeShape::Linear, FadeShape::EqualPower, FadeShape::Logarithmic].into_iter().find(|s| s.name() == name)
+    }
 }
 
 /// Stored as `"#rrggbb"`.
