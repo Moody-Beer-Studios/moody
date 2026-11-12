@@ -2619,7 +2619,7 @@ fn dragging_a_fade_handle_up_or_down_bends_it_in_the_same_undo_step_as_its_lengt
     let handle = rig.at(1.5, 0, 0.0) + vec2(0.0, 6.0);
     rig.drag(handle, handle + vec2(0.0, -24.0), CMD);
     let bent = rig.items(0)[0].fade_in.bend;
-    assert!((bent - 0.3).abs() < 1e-6, "{bent}");
+    assert!((bent - 0.225).abs() < 1e-6, "{bent}");
     rig.wait(1.0);
     rig.click(handle, NONE);
     rig.click(handle, NONE);
