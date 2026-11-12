@@ -1,0 +1,38 @@
+# Moody's dark theme. A theme is this one file: colours as "#rrggbb", or "#rrggbbaa"
+# with transparency. Your own themes go in the themes folder next to settings.toml, as
+# <name>.toml, and are chosen with the theme setting. They only have to list what they
+# change; the rest comes from `base` ("dark" or "light"; "dark" when left out).
+name = "dark"
+
+# Surfaces: the canvas behind the lanes, the bars and header panels, and the lanes.
+bg = "#13141a"
+panel = "#1b1d25"
+lane = "#181a21"
+line = "#2d303c"
+# A selected track's header.
+selected = "#2d303e"
+
+# Text: normal, secondary, and what is switched off or only a hint.
+text = "#e9eaf1"
+dim = "#a3a7b9"
+faint = "#5a5e70"
+
+# Amber marks the playhead, the selection and what is active. Red is for recording.
+accent = "#f4b63f"
+muted = "#e06c5a"
+solo = "#e3bd55"
+armed = "#e5484d"
+
+# The zone of an item that lights up under the pointer.
+lit = "#f4b63f96"
+# Bar and grid lines in the lanes, and what dims the window behind the palette.
+bar_line = "#ffffff10"
+beat_line = "#ffffff07"
+scrim = "#0000006e"
+
+# How much of the text colour is mixed into waveforms, from 0 to 1. Bright track colours
+# on a pale lane need some.
+wave_ink = 0.0
+
+# Colours of new tracks, in the order they are handed out.
+tracks = ["#f0876a", "#6aa9f2", "#e3bd55", "#a690f2", "#56c7b6", "#e889b6"]

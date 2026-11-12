@@ -3,9 +3,9 @@
 //! asks for arguments where an action takes them, and binds a key on the spot.
 
 use crate::app::App;
-use crate::commands::{Entry, fuzzy};
+use crate::commands::{Entry, fuzzy, words};
 use crate::keymap::{Chord, is_modifier, write_bind};
-use crate::theme::*;
+use crate::settings;
 use crate::timeline::Press;
 use eframe::egui::{self, Align2, Color32, FontId, Key, Modifiers, Rect, Stroke, pos2, vec2};
 use moody_core::{Args, Context, Kind, Lit, Param};
@@ -46,10 +46,6 @@ enum Mode {
         entry: Entry,
         taken: Option<(Chord, String)>,
     },
-}
-
-fn options(entry: Entry) -> Mode {
-    Mode::Options { entry, values: vec![String::new(); entry.params.len()], field: 0 }
 }
 
 /// The arguments typed into the fields of an action, checked. An empty field leaves the
@@ -104,6 +100,12 @@ impl App {
         });
     }
 
+    /// The fields of `entry`: empty, or for a setting holding its current value.
+    fn options(&self, entry: Entry) -> Mode {
+        let current = settings::by_id(entry.id).and_then(|def| self.settings.get(def.key)).map(|value| value.show());
+        Mode::Options { entry, values: vec![current.unwrap_or_default(); entry.params.len()], field: 0 }
+    }
+
     /// What `query` finds, best first. What has something to work on right now comes
     /// before what has not; with nothing typed, what was used last leads.
     fn matches(&self, query: &str) -> Vec<Entry> {
@@ -116,7 +118,10 @@ impl App {
                 // The title counts for most, then the other names, then the id.
                 let named = fuzzy(&query, entry.title).max(fuzzy(&query, entry.id).map(|score| score - 5));
                 let others = entry.also.split(',').map(str::trim).filter(|other| !other.is_empty());
-                let other = others.filter_map(|other| Some((fuzzy(&query, other)? - 3, other))).max_by_key(|(score, _)| *score);
+                let other = others.filter_map(|other| Some((fuzzy(&query, other)? - 3, other)));
+                // A setting is also found by the words of its explanation.
+                let doc = settings::by_id(entry.id).and_then(|def| Some((words(&query, def.doc)? - 3, def.doc)));
+                let other = other.chain(doc).max_by_key(|(score, _)| *score);
                 match other {
                     Some((score, other)) if Some(score) > named => {
                         entry.via = Some(other);
@@ -138,6 +143,15 @@ impl App {
         self.keymap.key_for(id, Context::Timeline).map(|chord| chord.to_string())
     }
 
+    /// What the palette shows at the right of a line: the key that runs it, or for a
+    /// setting its value.
+    fn shown(&self, id: &str) -> Option<String> {
+        match settings::by_id(id) {
+            Some(def) => self.settings.get(def.key).map(|value| value.show()),
+            None => self.key_label(id),
+        }
+    }
+
     fn run_from_palette(&mut self, entry: Entry, args: Value) {
         self.recent.retain(|id| *id != entry.id);
         self.recent.insert(0, entry.id);
@@ -152,8 +166,9 @@ impl App {
     /// Enter or a click on a match: runs it, or asks for the arguments it cannot do
     /// without. Returns whether the palette stays open.
     fn choose(&mut self, palette: &mut Palette, entry: Entry) -> bool {
-        if entry.params.iter().any(|p| p.default.is_none()) {
-            palette.mode = options(entry);
+        // A setting is always asked for its value, which it already holds.
+        if entry.params.iter().any(|p| p.default.is_none()) || settings::by_id(entry.id).is_some() {
+            palette.mode = self.options(entry);
             return true;
         }
         self.run_from_palette(entry, Value::Null);
@@ -215,10 +230,12 @@ impl App {
                         palette.selected = 0;
                     }
                     (Key::Enter, Some(entry)) => return self.choose(palette, entry),
-                    (Key::Tab, Some(entry)) if !entry.params.is_empty() => next = Some(options(entry)),
+                    (Key::Tab, Some(entry)) if !entry.params.is_empty() => next = Some(self.options(entry)),
                     (Key::Tab, Some(entry)) => palette.note = format!("{} has no options", entry.title),
                     (Key::B, Some(entry)) if modifiers.command => {
-                        if entry.params.iter().any(|p| p.default.is_none()) {
+                        if settings::by_id(entry.id).is_some() {
+                            palette.note = "a setting takes a value: bind a key to it in the keymap file with args".into();
+                        } else if entry.params.iter().any(|p| p.default.is_none()) {
                             palette.note = format!("{} needs arguments: bind it in the keymap file", entry.title);
                         } else {
                             next = Some(Mode::Bind { entry, taken: None });
@@ -234,17 +251,20 @@ impl App {
                     Key::ArrowUp => *field = (*field + fields - 1) % fields,
                     Key::Tab if modifiers.shift => *field = (*field + fields - 1) % fields,
                     Key::Tab | Key::ArrowDown => *field = (*field + 1) % fields,
+                    Key::Backspace if modifiers.command => values[*field].clear(),
                     Key::Backspace => {
                         values[*field].pop();
                     }
-                    Key::Enter => match arguments(entry.params, values) {
-                        Ok(args) => {
-                            let entry = *entry;
-                            self.run_from_palette(entry, args);
-                            return false;
+                    Key::Enter => {
+                        match arguments(entry.params, values).and_then(|args| self.check(entry.id, &args).map(|()| args)) {
+                            Ok(args) => {
+                                let entry = *entry;
+                                self.run_from_palette(entry, args);
+                                return false;
+                            }
+                            Err(why) => palette.note = why,
                         }
-                        Err(why) => palette.note = why,
-                    },
+                    }
                     _ => {}
                 }
             }
@@ -284,6 +304,7 @@ impl App {
     /// else closes it.
     pub(crate) fn palette_ui(&mut self, ctx: &egui::Context) {
         let Some(mut palette) = self.palette.take() else { return };
+        let t = self.theme.clone();
         let screen = ctx.content_rect();
         let found = self.matches(&palette.query);
         palette.top = palette.top.min(palette.selected).max((palette.selected + 1).saturating_sub(ROWS));
@@ -318,9 +339,9 @@ impl App {
         }
 
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("palette")));
-        painter.rect_filled(screen, 0.0, Color32::from_black_alpha(110));
-        painter.rect_filled(frame, 8.0, PANEL);
-        painter.rect_stroke(frame, 8.0, Stroke::new(1.0, LINE), egui::StrokeKind::Outside);
+        painter.rect_filled(screen, 0.0, t.scrim);
+        painter.rect_filled(frame, 8.0, t.panel);
+        painter.rect_stroke(frame, 8.0, Stroke::new(1.0, t.line), egui::StrokeKind::Outside);
         let painter = painter.with_clip_rect(frame);
         let text = |at: egui::Pos2, align: Align2, text: &str, font: FontId, colour: Color32| {
             painter.text(at, align, text, font, colour)
@@ -328,34 +349,34 @@ impl App {
         let caret = |after: Rect| {
             painter.line_segment(
                 [after.right_top() + vec2(2.0, 0.0), after.right_bottom() + vec2(2.0, 0.0)],
-                Stroke::new(1.0, ACCENT),
+                Stroke::new(1.0, t.accent),
             )
         };
         let (body, small) = (FontId::proportional(13.0), FontId::proportional(11.0));
         let head = pos2(left + 14.0, top + QUERY_H * 0.5);
-        painter.line_segment([pos2(left, top + QUERY_H), pos2(left + width, top + QUERY_H)], Stroke::new(1.0, LINE));
+        painter.line_segment([pos2(left, top + QUERY_H), pos2(left + width, top + QUERY_H)], Stroke::new(1.0, t.line));
 
         let hint = match &palette.mode {
             Mode::Search => {
                 if palette.query.is_empty() {
-                    let placeholder = text(head, Align2::LEFT_CENTER, "Search actions", FontId::proportional(15.0), FAINT);
+                    let placeholder = text(head, Align2::LEFT_CENTER, "Search actions", FontId::proportional(15.0), t.faint);
                     caret(Rect::from_min_max(
                         placeholder.left_top() - vec2(4.0, 0.0),
                         placeholder.left_bottom() - vec2(4.0, 0.0),
                     ));
                 } else {
-                    caret(text(head, Align2::LEFT_CENTER, &palette.query, FontId::proportional(15.0), TEXT));
+                    caret(text(head, Align2::LEFT_CENTER, &palette.query, FontId::proportional(15.0), t.text));
                 }
                 for (row, entry) in palette.rows.iter().zip(&found[palette.top..]) {
                     if found.get(palette.selected).is_some_and(|selected| selected.id == entry.id) {
-                        painter.rect_filled(row.shrink2(vec2(4.0, 1.0)), 4.0, LINE);
+                        painter.rect_filled(row.shrink2(vec2(4.0, 1.0)), 4.0, t.line);
                     }
-                    let colour = if entry.enabled { TEXT } else { FAINT };
+                    let colour = if entry.enabled { t.text } else { t.faint };
                     let title = text(pos2(left + 14.0, row.center().y), Align2::LEFT_CENTER, entry.title, body.clone(), colour);
                     // Found under another name: say which, so the match makes sense.
                     let after = match entry.via {
                         Some(via) => {
-                            text(pos2(title.right() + 8.0, row.center().y), Align2::LEFT_CENTER, via, small.clone(), DIM)
+                            text(pos2(title.right() + 8.0, row.center().y), Align2::LEFT_CENTER, via, small.clone(), t.dim)
                         }
                         None => title,
                     };
@@ -364,10 +385,10 @@ impl App {
                         Align2::LEFT_CENTER,
                         entry.id,
                         FontId::monospace(10.0),
-                        FAINT,
+                        t.faint,
                     );
-                    if let Some(key) = self.key_label(entry.id) {
-                        text(pos2(left + width - 14.0, row.center().y), Align2::RIGHT_CENTER, &key, small.clone(), DIM);
+                    if let Some(key) = self.shown(entry.id) {
+                        text(pos2(left + width - 14.0, row.center().y), Align2::RIGHT_CENTER, &key, small.clone(), t.dim);
                     }
                 }
                 let bind = if cfg!(target_os = "macos") { "⌘B" } else { "Ctrl+B" };
@@ -377,17 +398,17 @@ impl App {
                 }
             }
             Mode::Options { entry, values, field } => {
-                text(head, Align2::LEFT_CENTER, entry.title, FontId::proportional(15.0), TEXT);
+                text(head, Align2::LEFT_CENTER, entry.title, FontId::proportional(15.0), t.text);
                 for (n, ((row, param), value)) in palette.rows.iter().zip(entry.params).zip(values).enumerate() {
                     if n == *field {
-                        painter.rect_filled(row.shrink2(vec2(4.0, 1.0)), 4.0, LINE);
+                        painter.rect_filled(row.shrink2(vec2(4.0, 1.0)), 4.0, t.line);
                     }
                     let y = row.center().y;
-                    let name = text(pos2(left + 14.0, y), Align2::LEFT_CENTER, param.name, body.clone(), DIM);
+                    let name = text(pos2(left + 14.0, y), Align2::LEFT_CENTER, param.name, body.clone(), t.dim);
                     let about = format!("{} ({})", param.doc, default_of(param));
-                    text(pos2(left + width - 14.0, y), Align2::RIGHT_CENTER, &about, small.clone(), FAINT);
+                    text(pos2(left + width - 14.0, y), Align2::RIGHT_CENTER, &about, small.clone(), t.faint);
                     let typed =
-                        text(pos2(name.right().max(left + 90.0) + 10.0, y), Align2::LEFT_CENTER, value, body.clone(), TEXT);
+                        text(pos2(name.right().max(left + 90.0) + 10.0, y), Align2::LEFT_CENTER, value, body.clone(), t.text);
                     if n == *field {
                         caret(typed);
                     }
@@ -396,7 +417,7 @@ impl App {
             }
             Mode::Bind { entry, taken } => {
                 let ask = format!("Press the key for {}", entry.title);
-                text(head, Align2::LEFT_CENTER, &ask, FontId::proportional(15.0), TEXT);
+                text(head, Align2::LEFT_CENTER, &ask, FontId::proportional(15.0), t.text);
                 match taken {
                     Some((chord, title)) => {
                         format!("{chord} is {title}. Press it again to move it here, or another key · Esc goes back")
@@ -405,13 +426,11 @@ impl App {
                 }
             }
         };
-        let problems = &self.keymap.problems;
+        let problems = self.config_problems();
         let (hint, colour) = match (palette.note.is_empty(), problems.first()) {
-            (false, _) => (palette.note.clone(), TEXT),
-            (true, Some(first)) if matches!(palette.mode, Mode::Search) && palette.query.is_empty() => {
-                (format!("keymap.toml: {first}"), MUTED)
-            }
-            _ => (hint, FAINT),
+            (false, _) => (palette.note.clone(), t.text),
+            (true, Some(first)) if matches!(palette.mode, Mode::Search) && palette.query.is_empty() => (first.clone(), t.muted),
+            _ => (hint, t.faint),
         };
         text(pos2(left + 14.0, frame.bottom() - HINT_H * 0.5), Align2::LEFT_CENTER, &hint, small, colour);
         self.palette = Some(palette);

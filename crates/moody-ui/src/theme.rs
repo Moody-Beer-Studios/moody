@@ -1,26 +1,422 @@
-//! Colours. Flat, quiet chrome; colour belongs to the content (DESIGN §17). These become
-//! a tokens file with the theme work in M2.
+//! Colours. Flat, quiet chrome; colour belongs to the content (DESIGN §17). A theme is
+//! one text file of tokens (`themes/dark.toml` documents the format). Two ship inside
+//! the program; others are `<name>.toml` in the themes folder of the config directory,
+//! listing only what they change. The app holds the active `Theme` and the drawing code
+//! reads its fields (`self.theme.line`), so a change of file is a change of values.
 
-use eframe::egui::Color32;
+use eframe::egui::{self, Color32, Stroke};
+use std::path::Path;
+use toml_edit::{DocumentMut, Item, Table};
 
-pub const BG: Color32 = Color32::from_rgb(0x13, 0x14, 0x1a);
-pub const PANEL: Color32 = Color32::from_rgb(0x1b, 0x1d, 0x25);
-pub const LANE: Color32 = Color32::from_rgb(0x18, 0x1a, 0x21);
-pub const LINE: Color32 = Color32::from_rgb(0x2d, 0x30, 0x3c);
-pub const TEXT: Color32 = Color32::from_rgb(0xe9, 0xea, 0xf1);
-pub const DIM: Color32 = Color32::from_rgb(0xa3, 0xa7, 0xb9);
-pub const FAINT: Color32 = Color32::from_rgb(0x5a, 0x5e, 0x70);
-pub const ACCENT: Color32 = Color32::from_rgb(0xf4, 0xb6, 0x3f);
-pub const MUTED: Color32 = Color32::from_rgb(0xe0, 0x6c, 0x5a);
-pub const SOLO: Color32 = Color32::from_rgb(0xe3, 0xbd, 0x55);
-pub const ARMED: Color32 = Color32::from_rgb(0xe5, 0x48, 0x4d);
+const DARK: &str = include_str!("../themes/dark.toml");
+const LIGHT: &str = include_str!("../themes/light.toml");
 
-/// Track colours, handed out in order to new tracks.
-pub const PALETTE: [[u8; 3]; 6] =
-    [[0xf0, 0x87, 0x6a], [0x6a, 0xa9, 0xf2], [0xe3, 0xbd, 0x55], [0xa6, 0x90, 0xf2], [0x56, 0xc7, 0xb6], [0xe8, 0x89, 0xb6]];
+/// The themes that ship, and what a theme is laid over when it does not say.
+pub(crate) const BUILTIN: [&str; 2] = ["dark", "light"];
+const DEFAULT: &str = "dark";
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Theme {
+    /// What the `theme` setting calls it: the file's name without `.toml`.
+    pub name: String,
+    pub bg: Color32,
+    pub panel: Color32,
+    pub lane: Color32,
+    pub line: Color32,
+    /// A selected track's header.
+    pub selected: Color32,
+    pub text: Color32,
+    pub dim: Color32,
+    pub faint: Color32,
+    pub accent: Color32,
+    pub muted: Color32,
+    pub solo: Color32,
+    pub armed: Color32,
+    /// The zone of an item that lights up under the pointer.
+    pub lit: Color32,
+    /// Bar lines and grid lines in the lanes.
+    pub bar_line: Color32,
+    pub beat_line: Color32,
+    /// What dims the window behind the palette.
+    pub scrim: Color32,
+    /// How much of `text` is mixed into waveforms: bright track colours need some on a
+    /// pale lane.
+    pub wave_ink: f32,
+    /// Track colours, handed out in order to new tracks. Never empty.
+    pub tracks: Vec<[u8; 3]>,
+}
+
+/// The tokens that are colours, in the order of the built-in files.
+#[cfg(test)]
+const COLOURS: [&str; 16] = [
+    "bg",
+    "panel",
+    "lane",
+    "line",
+    "selected",
+    "text",
+    "dim",
+    "faint",
+    "accent",
+    "muted",
+    "solo",
+    "armed",
+    "lit",
+    "bar_line",
+    "beat_line",
+    "scrim",
+];
+
+impl Theme {
+    fn colour_mut(&mut self, token: &str) -> Option<&mut Color32> {
+        Some(match token {
+            "bg" => &mut self.bg,
+            "panel" => &mut self.panel,
+            "lane" => &mut self.lane,
+            "line" => &mut self.line,
+            "selected" => &mut self.selected,
+            "text" => &mut self.text,
+            "dim" => &mut self.dim,
+            "faint" => &mut self.faint,
+            "accent" => &mut self.accent,
+            "muted" => &mut self.muted,
+            "solo" => &mut self.solo,
+            "armed" => &mut self.armed,
+            "lit" => &mut self.lit,
+            "bar_line" => &mut self.bar_line,
+            "beat_line" => &mut self.beat_line,
+            "scrim" => &mut self.scrim,
+            _ => return None,
+        })
+    }
+
+    /// A colour token as written in a file.
+    pub fn token(&self, token: &str) -> Option<String> {
+        let mut theme = self.clone();
+        let [r, g, b, a] = theme.colour_mut(token)?.to_srgba_unmultiplied();
+        Some(if a == 255 { format!("#{r:02x}{g:02x}{b:02x}") } else { format!("#{r:02x}{g:02x}{b:02x}{a:02x}") })
+    }
+
+    /// Whether the chrome is lighter than it is dark.
+    pub fn is_light(&self) -> bool {
+        let [r, g, b, _] = self.bg.to_array();
+        (r as u32 * 299 + g as u32 * 587 + b as u32 * 114) / 1000 >= 128
+    }
+
+    /// A waveform colour, `colour` with the theme's ink worked in.
+    pub fn wave(&self, colour: Color32) -> Color32 {
+        let mix = |a: u8, b: u8| (a as f32 * (1.0 - self.wave_ink) + b as f32 * self.wave_ink) as u8;
+        Color32::from_rgb(mix(colour.r(), self.text.r()), mix(colour.g(), self.text.g()), mix(colour.b(), self.text.b()))
+    }
+
+    /// What egui's own widgets, text and window background look like.
+    pub fn visuals(&self) -> egui::Visuals {
+        let mut v = if self.is_light() { egui::Visuals::light() } else { egui::Visuals::dark() };
+        v.panel_fill = self.panel;
+        v.window_fill = self.panel;
+        v.extreme_bg_color = self.bg;
+        v.faint_bg_color = self.lane;
+        v.window_stroke = Stroke::new(1.0, self.line);
+        v.hyperlink_color = self.accent;
+        v.warn_fg_color = self.accent;
+        v.error_fg_color = self.armed;
+        v.selection.bg_fill = self.accent.gamma_multiply(0.35);
+        v.selection.stroke = Stroke::new(1.0, self.accent);
+        let w = &mut v.widgets;
+        w.noninteractive.bg_fill = self.panel;
+        w.noninteractive.weak_bg_fill = self.panel;
+        w.noninteractive.bg_stroke = Stroke::new(1.0, self.line);
+        w.noninteractive.fg_stroke = Stroke::new(1.0, self.text);
+        for state in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
+            state.bg_fill = self.line;
+            state.weak_bg_fill = self.line;
+            state.bg_stroke = Stroke::new(1.0, self.line);
+        }
+        w.inactive.fg_stroke = Stroke::new(1.0, self.dim);
+        for state in [&mut w.hovered, &mut w.active, &mut w.open] {
+            state.fg_stroke = Stroke::new(1.0, self.text);
+            state.bg_fill = self.selected;
+            state.weak_bg_fill = self.selected;
+        }
+        v
+    }
+
+    /// The tokens of `table` laid over this theme. Tokens that were set are added to
+    /// `seen`; what cannot be used is reported and skipped.
+    fn apply(&mut self, table: &Table, problems: &mut Vec<String>, seen: &mut Vec<String>) {
+        for (key, item) in table.iter() {
+            match key {
+                // The file's own name is the file's name; `base` is read before this.
+                "name" | "base" => {}
+                "wave_ink" => match item.as_float().or_else(|| item.as_integer().map(|n| n as f64)) {
+                    Some(n) if (0.0..=1.0).contains(&n) => self.wave_ink = n as f32,
+                    Some(n) => problems.push(format!("wave_ink: {n} is not between 0 and 1")),
+                    None => problems.push("wave_ink must be a number from 0 to 1".into()),
+                },
+                "tracks" => match tracks(item) {
+                    Ok(colours) => self.tracks = colours,
+                    Err(why) => problems.push(format!("tracks: {why}")),
+                },
+                token => match self.colour_mut(token) {
+                    Some(slot) => match item.as_str().map(colour) {
+                        Some(Ok(colour)) => *slot = colour,
+                        Some(Err(why)) => problems.push(format!("{token}: {why}")),
+                        None => problems.push(format!("{token} must be a colour written like \"#1b1d25\"")),
+                    },
+                    None => {
+                        problems.push(format!("\"{token}\" is not a theme token (see dark.toml in the program for the list)"));
+                        continue;
+                    }
+                },
+            }
+            seen.push(key.to_string());
+        }
+    }
+}
+
+/// `"#rrggbb"` or `"#rrggbbaa"`.
+fn colour(text: &str) -> Result<Color32, String> {
+    let bad = || format!("\"{text}\" is not a colour (write #rrggbb, or #rrggbbaa with transparency)");
+    let hex = text.strip_prefix('#').filter(|hex| hex.is_ascii()).ok_or_else(bad)?;
+    let byte = |n: usize| u8::from_str_radix(&hex[n * 2..n * 2 + 2], 16).map_err(|_| bad());
+    match hex.len() {
+        6 => Ok(Color32::from_rgb(byte(0)?, byte(1)?, byte(2)?)),
+        8 => Ok(Color32::from_rgba_unmultiplied(byte(0)?, byte(1)?, byte(2)?, byte(3)?)),
+        _ => Err(bad()),
+    }
+}
+
+fn tracks(item: &Item) -> Result<Vec<[u8; 3]>, String> {
+    let list = item.as_array().ok_or("must be a list of colours, like [\"#f0876a\", \"#6aa9f2\"]")?;
+    let colours = list
+        .iter()
+        .enumerate()
+        .map(|(n, value)| {
+            let found = colour(value.as_str().ok_or("must be texts")?).map_err(|why| format!("colour {}: {why}", n + 1))?;
+            Ok([found.r(), found.g(), found.b()])
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    if colours.is_empty() { Err("needs at least one colour".into()) } else { Ok(colours) }
+}
+
+/// A built-in theme, which must say everything (the tests see to that).
+pub(crate) fn builtin(name: &str) -> Option<Theme> {
+    let text = match name {
+        "dark" => DARK,
+        "light" => LIGHT,
+        _ => return None,
+    };
+    let blank = Theme {
+        name: name.to_string(),
+        bg: Color32::TRANSPARENT,
+        panel: Color32::TRANSPARENT,
+        lane: Color32::TRANSPARENT,
+        line: Color32::TRANSPARENT,
+        selected: Color32::TRANSPARENT,
+        text: Color32::TRANSPARENT,
+        dim: Color32::TRANSPARENT,
+        faint: Color32::TRANSPARENT,
+        accent: Color32::TRANSPARENT,
+        muted: Color32::TRANSPARENT,
+        solo: Color32::TRANSPARENT,
+        armed: Color32::TRANSPARENT,
+        lit: Color32::TRANSPARENT,
+        bar_line: Color32::TRANSPARENT,
+        beat_line: Color32::TRANSPARENT,
+        scrim: Color32::TRANSPARENT,
+        wave_ink: 0.0,
+        tracks: Vec::new(),
+    };
+    let (theme, problems) = parse(text, blank);
+    debug_assert!(problems.is_empty(), "built-in theme {name}: {problems:?}");
+    Some(theme)
+}
+
+/// What is missing from the built-in theme `name`, for its test.
+#[cfg(test)]
+fn missing(name: &str) -> Vec<String> {
+    let text = if name == "dark" { DARK } else { LIGHT };
+    let doc = text.parse::<DocumentMut>().unwrap();
+    let mut seen = Vec::new();
+    builtin(name).unwrap().apply(doc.as_table(), &mut Vec::new(), &mut seen);
+    let wanted = COLOURS.iter().copied().chain(["wave_ink", "tracks"]);
+    wanted.filter(|token| !seen.iter().any(|s| s == token)).map(String::from).collect()
+}
+
+fn syntax_problem(text: &str, e: &toml_edit::TomlError) -> String {
+    let line = e.span().map_or(1, |span| text[..span.start.min(text.len())].lines().count().max(1));
+    format!("line {line}: {}", e.message())
+}
+
+/// `text` laid over `base`. Problems are what could not be used.
+fn parse(text: &str, base: Theme) -> (Theme, Vec<String>) {
+    let mut theme = base;
+    let mut problems = Vec::new();
+    match text.parse::<DocumentMut>() {
+        Ok(doc) => theme.apply(doc.as_table(), &mut problems, &mut Vec::new()),
+        Err(e) => problems.push(syntax_problem(text, &e)),
+    }
+    (theme, problems)
+}
+
+/// Where the theme called `name` is read from, when it is a file of the user's.
+pub(crate) fn file(dir: &Path, name: &str) -> std::path::PathBuf {
+    dir.join(format!("{name}.toml"))
+}
+
+/// The theme called `name`: the user's file in `dir` when there is one, else the
+/// built-in of that name. Whatever cannot be used is reported, and the rest still applies;
+/// when nothing is found the dark theme stands in.
+pub(crate) fn load(name: &str, dir: &Path) -> (Theme, Vec<String>) {
+    let fallback = || builtin(DEFAULT).expect("the default theme ships");
+    if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+        return (fallback(), vec![format!("\"{name}\" is not a theme name")]);
+    }
+    let path = file(dir, name);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return match builtin(name) {
+                Some(theme) => (theme, Vec::new()),
+                None => (
+                    fallback(),
+                    vec![format!(
+                        "there is no theme \"{name}\": {} is not there, and the built-in ones are {}",
+                        path.display(),
+                        BUILTIN.join(" and ")
+                    )],
+                ),
+            };
+        }
+        Err(e) => return (fallback(), vec![format!("{}: {e}", path.display())]),
+    };
+    let mut problems = Vec::new();
+    let mut base = if BUILTIN.contains(&name) { name } else { DEFAULT }.to_string();
+    if let Some(item) = text.parse::<DocumentMut>().ok().and_then(|doc| doc.get("base").cloned()) {
+        match item.as_str().filter(|b| BUILTIN.contains(b)) {
+            Some(named) => base = named.to_string(),
+            None => problems.push(format!("base must be one of {}", BUILTIN.join(" and "))),
+        }
+    }
+    let base = builtin(&base).expect("the built-in themes ship");
+    let (mut theme, more) = parse(&text, base);
+    theme.name = name.to_string();
+    problems.extend(more);
+    (theme, problems)
+}
 
 /// `colour` laid over `over` at `amount` opacity.
 pub fn tint(colour: [u8; 3], amount: f32, over: Color32) -> Color32 {
     let mix = |a: u8, b: u8| (a as f32 * amount + b as f32 * (1.0 - amount)) as u8;
     Color32::from_rgb(mix(colour[0], over.r()), mix(colour[1], over.g()), mix(colour[2], over.b()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(test: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("moody-theme-{}-{test}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_built_in_themes_say_everything() {
+        for name in BUILTIN {
+            assert_eq!(missing(name), Vec::<String>::new(), "{name}");
+            let theme = builtin(name).unwrap();
+            assert_eq!(theme.tracks.len(), 6);
+            assert!(theme.is_light() == (name == "light"));
+        }
+    }
+
+    #[test]
+    fn the_dark_theme_is_what_the_constants_were() {
+        let dark = builtin("dark").unwrap();
+        let tokens: Vec<_> = ["bg", "panel", "lane", "line", "text", "dim", "faint", "accent", "muted", "solo", "armed"]
+            .iter()
+            .map(|token| dark.token(token).unwrap())
+            .collect();
+        let was = ["13141a", "1b1d25", "181a21", "2d303c", "e9eaf1", "a3a7b9", "5a5e70", "f4b63f", "e06c5a", "e3bd55", "e5484d"];
+        assert_eq!(tokens, was.iter().map(|hex| format!("#{hex}")).collect::<Vec<_>>());
+        assert_eq!(dark.tracks[0], [0xf0, 0x87, 0x6a]);
+        // What used to be written into the drawing code.
+        assert_eq!(dark.bar_line, Color32::from_white_alpha(16));
+        assert_eq!(dark.beat_line, Color32::from_white_alpha(7));
+        assert_eq!(dark.scrim, Color32::from_black_alpha(110));
+        assert_eq!(dark.lit, Color32::from_rgba_unmultiplied(0xf4, 0xb6, 0x3f, 150));
+        assert_eq!(dark.selected, tint([0x3a, 0x3e, 0x50], 0.6, dark.panel));
+    }
+
+    #[test]
+    fn colours_are_read_with_and_without_transparency() {
+        assert_eq!(colour("#f4b63f"), Ok(Color32::from_rgb(0xf4, 0xb6, 0x3f)));
+        assert_eq!(colour("#f4b63f80"), Ok(Color32::from_rgba_unmultiplied(0xf4, 0xb6, 0x3f, 0x80)));
+        for bad in ["f4b63f", "#f4b6", "#gg0000", "red", "#é4b63f", ""] {
+            assert!(colour(bad).unwrap_err().contains("is not a colour"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_user_theme_lists_only_what_it_changes() {
+        let dir = dir("user");
+        std::fs::write(dir.join("mine.toml"), "accent = \"#00ff00\"\ntracks = [\"#010203\"]\n").unwrap();
+        let (theme, problems) = load("mine", &dir);
+        assert_eq!(problems, Vec::<String>::new());
+        assert_eq!((theme.name.as_str(), theme.token("accent").as_deref()), ("mine", Some("#00ff00")));
+        assert_eq!(theme.tracks, [[1, 2, 3]]);
+        assert_eq!(theme.bg, builtin("dark").unwrap().bg);
+
+        std::fs::write(dir.join("mine.toml"), "base = \"light\"\nlane = \"#ffffff\"\n").unwrap();
+        let (theme, problems) = load("mine", &dir);
+        assert_eq!(
+            (problems.len(), theme.token("lane").as_deref(), theme.bg),
+            (0, Some("#ffffff"), builtin("light").unwrap().bg)
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn what_cannot_be_used_is_reported_and_the_rest_applies() {
+        let dir = dir("problems");
+        std::fs::write(
+            dir.join("odd.toml"),
+            "bg = \"#000001\"\nline = \"blue\"\ntext = 3\nglow = \"#ffffff\"\nwave_ink = 2\ntracks = [\"#010203\", \"nope\"]\nbase = \"sepia\"\n",
+        )
+        .unwrap();
+        let (theme, problems) = load("odd", &dir);
+        assert_eq!(
+            problems,
+            [
+                "base must be one of dark and light",
+                "line: \"blue\" is not a colour (write #rrggbb, or #rrggbbaa with transparency)",
+                "text must be a colour written like \"#1b1d25\"",
+                "\"glow\" is not a theme token (see dark.toml in the program for the list)",
+                "wave_ink: 2 is not between 0 and 1",
+                "tracks: colour 2: \"nope\" is not a colour (write #rrggbb, or #rrggbbaa with transparency)",
+            ]
+        );
+        let dark = builtin("dark").unwrap();
+        assert_eq!((theme.token("bg").as_deref(), theme.line, theme.tracks.len()), (Some("#000001"), dark.line, 6));
+
+        std::fs::write(dir.join("broken.toml"), "bg = \n").unwrap();
+        let (theme, problems) = load("broken", &dir);
+        assert!(problems[0].starts_with("line 1: "), "{problems:?}");
+        assert_eq!(theme.bg, dark.bg);
+
+        let (theme, problems) = load("nothing", &dir);
+        assert!(problems[0].starts_with("there is no theme \"nothing\""), "{problems:?}");
+        assert_eq!(theme.name, "dark");
+        assert_eq!(load("../x", &dir).1.len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn waveforms_take_ink_from_the_text_colour() {
+        let (dark, light) = (builtin("dark").unwrap(), builtin("light").unwrap());
+        let colour = Color32::from_rgb(200, 100, 50);
+        assert_eq!(dark.wave(colour), colour);
+        assert!(light.wave(colour).r() < colour.r());
+    }
 }

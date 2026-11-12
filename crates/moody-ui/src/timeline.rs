@@ -3,8 +3,8 @@
 //! project and that every gesture ends up as an action.
 
 use crate::app::{App, DEFAULT_INPUT, ERASE, GLUE, MUTE, Rename, SELECT, SPLIT};
-use crate::theme::*;
-use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
+use crate::theme::tint;
+use eframe::egui::{self, Align2, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
 use moody_model::{Content, FadeShape, Input, Item, ItemId, TempoMap, TrackId};
 use serde_json::{Value, json};
@@ -18,9 +18,6 @@ const MIN_EXTENT: f64 = 30.0;
 /// How long the first notch of a wheel burst waits for a possible middle press, and how
 /// long after a middle release wheel notches are ignored. Seconds.
 const WHEEL_GUARD: f64 = 0.06;
-
-/// How near, in points, an item edge or the playhead has to be to win over the grid.
-const SNAP_REACH: f64 = 8.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Zone {
@@ -215,9 +212,9 @@ impl App {
         points
     }
 
-    /// The point nearest to `t` that is within reach of it on screen.
+    /// The point nearest to `t` that is within reach of it on screen (the snap distance setting).
     fn magnet(&self, t: f64, points: &[f64]) -> Option<f64> {
-        let near = points.iter().copied().filter(|p| (p - t).abs() * self.pps <= SNAP_REACH);
+        let near = points.iter().copied().filter(|p| (p - t).abs() * self.pps <= self.settings.num("snap_distance"));
         near.min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()))
     }
 
@@ -606,8 +603,8 @@ impl App {
         let first_bar = tempo.bar_at_secs(t_left.max(0.0)) as u32;
         let bar = tempo.bar_start_secs(first_bar + 1) - tempo.bar_start_secs(first_bar);
 
-        painter.rect_filled(rect, 0.0, BG);
-        painter.rect_filled(Rect::from_min_max(rect.min, pos2(rect.right(), lanes.top())), 0.0, PANEL);
+        painter.rect_filled(rect, 0.0, app.theme.bg);
+        painter.rect_filled(Rect::from_min_max(rect.min, pos2(rect.right(), lanes.top())), 0.0, app.theme.panel);
         // Bars per numbered line.
         let mut step = 1;
         while step as f64 * bar * pps < 70.0 {
@@ -623,9 +620,8 @@ impl App {
         let mut t = tempo.bar_start_secs(n);
         while t < t_right {
             let x = to_x(t).round();
-            lane_clip
-                .line_segment([pos2(x, lanes.top()), pos2(x, lanes.bottom())], Stroke::new(1.0, Color32::from_white_alpha(16)));
-            ruler_clip.text(pos2(x + 4.0, rect.top() + 8.0), Align2::LEFT_TOP, format!("{}", n + 1), font.clone(), DIM);
+            lane_clip.line_segment([pos2(x, lanes.top()), pos2(x, lanes.bottom())], Stroke::new(1.0, app.theme.bar_line));
+            ruler_clip.text(pos2(x + 4.0, rect.top() + 8.0), Align2::LEFT_TOP, format!("{}", n + 1), font.clone(), app.theme.dim);
             n += step;
             t = tempo.bar_start_secs(n);
         }
@@ -642,10 +638,8 @@ impl App {
                         break 'bars;
                     }
                     let x = to_x(t).round();
-                    lane_clip.line_segment(
-                        [pos2(x, lanes.top()), pos2(x, lanes.bottom())],
-                        Stroke::new(1.0, Color32::from_white_alpha(7)),
-                    );
+                    lane_clip
+                        .line_segment([pos2(x, lanes.top()), pos2(x, lanes.bottom())], Stroke::new(1.0, app.theme.beat_line));
                     k += grid;
                 }
                 n += 1;
@@ -659,30 +653,30 @@ impl App {
         for (row, (track_id, depth)) in rows.iter().enumerate().take(last).skip(first) {
             let Some(track) = project.track(*track_id) else { continue };
             let props = &track.props;
-            let colour = props.colour.map_or(PALETTE[row % PALETTE.len()], |c| [c.0, c.1, c.2]);
+            let colour = props.colour.map_or(app.theme.tracks[row % app.theme.tracks.len()], |c| [c.0, c.1, c.2]);
             let y0 = lanes.top() + row as f32 * track_h - app.scroll_y;
             let y1 = y0 + track_h;
             let track_selected = selection.tracks.contains(track_id);
-            let head = if track_selected { tint([0x3a, 0x3e, 0x50], 0.6, PANEL) } else { PANEL };
-            lane_clip.rect_filled(Rect::from_min_max(pos2(lanes.left(), y0), pos2(lanes.right(), y1 - 1.0)), 0.0, LANE);
+            let head = if track_selected { app.theme.selected } else { app.theme.panel };
+            lane_clip.rect_filled(Rect::from_min_max(pos2(lanes.left(), y0), pos2(lanes.right(), y1 - 1.0)), 0.0, app.theme.lane);
             head_clip.rect_filled(Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0)), 0.0, head);
             let indent = rect.left() + 8.0 + *depth as f32 * 12.0;
             head_clip.rect_filled(
                 Rect::from_min_max(pos2(indent, y0 + 4.0), pos2(indent + 4.0, y1 - 5.0)),
                 2.0,
-                tint(colour, 1.0, BG),
+                tint(colour, 1.0, app.theme.bg),
             );
             match app.rename.as_ref().filter(|r| r.track == *track_id) {
                 Some(rename) => {
                     let field = app.name_rect(lanes, row, *depth).shrink2(egui::vec2(0.0, 4.0));
-                    head_clip.rect_filled(field, 3.0, BG);
-                    head_clip.rect_stroke(field, 3.0, Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
+                    head_clip.rect_filled(field, 3.0, app.theme.bg);
+                    head_clip.rect_stroke(field, 3.0, Stroke::new(1.0, app.theme.accent), egui::StrokeKind::Inside);
                     head_clip.with_clip_rect(field).text(
                         pos2(field.left() + 4.0, field.center().y),
                         Align2::LEFT_CENTER,
                         format!("{}|", rename.text),
                         FontId::proportional(12.0),
-                        TEXT,
+                        app.theme.text,
                     );
                 }
                 None => {
@@ -691,35 +685,36 @@ impl App {
                         Align2::LEFT_CENTER,
                         &props.name,
                         FontId::proportional(12.0),
-                        if props.mute { DIM } else { TEXT },
+                        if props.mute { app.theme.dim } else { app.theme.text },
                     );
                 }
             }
             if track_h >= 20.0 {
-                let states = [("M", props.mute, MUTED), ("S", props.solo, SOLO), ("R", props.armed, ARMED)];
+                let states =
+                    [("M", props.mute, app.theme.muted), ("S", props.solo, app.theme.solo), ("R", props.armed, app.theme.armed)];
                 let buttons = header_buttons(lanes.left() - 1.0, y0, y1 - 1.0);
                 // The input the track records from; a click on it opens the menu of inputs.
                 let label = input_label(&buttons);
                 let open = app.input_menu.as_ref().is_some_and(|m| m.track == *track_id);
                 let colour = if open {
-                    ACCENT
+                    app.theme.accent
                 } else if props.armed {
-                    TEXT
+                    app.theme.text
                 } else {
-                    DIM
+                    app.theme.dim
                 };
                 head_clip.rect_filled(label, 3.0, head);
-                head_clip.rect_stroke(label, 3.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+                head_clip.rect_stroke(label, 3.0, Stroke::new(1.0, app.theme.line), egui::StrokeKind::Inside);
                 let text = input_name(props.input.unwrap_or(DEFAULT_INPUT));
                 head_clip.text(label.center(), Align2::CENTER_CENTER, text, FontId::proportional(10.0), colour);
                 for (button, (label, on, lit)) in buttons.into_iter().zip(states) {
-                    head_clip.rect_filled(button, 3.0, if on { lit } else { LINE });
+                    head_clip.rect_filled(button, 3.0, if on { lit } else { app.theme.line });
                     head_clip.text(
                         button.center(),
                         Align2::CENTER_CENTER,
                         label,
                         FontId::proportional(10.0),
-                        if on { BG } else { DIM },
+                        if on { app.theme.bg } else { app.theme.dim },
                     );
                 }
             }
@@ -734,7 +729,7 @@ impl App {
                 let x0 = to_x(item.start);
                 let x1 = to_x(item.end());
                 let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(x1 - 1.0, y1 - 3.0));
-                lane_clip.rect_filled(r, 4.0, tint(colour, if selected { 0.42 } else { 0.24 } * strength, LANE));
+                lane_clip.rect_filled(r, 4.0, tint(colour, if selected { 0.42 } else { 0.24 } * strength, app.theme.lane));
                 if hit.as_ref().is_some_and(|h| h.item == item.id)
                     || matches!(&app.press, Press::Item { id, .. } if *id == item.id)
                 {
@@ -751,7 +746,7 @@ impl App {
                         let ticks = pattern.clicks(&tempo, from, to);
                         // Too dense to tell apart: leave them out rather than paint a block.
                         if ticks.len() as f64 <= (to - from) * pps / 3.0 {
-                            let wave = tint(colour, strength, LANE);
+                            let wave = app.theme.wave(tint(colour, strength, app.theme.lane));
                             let (cy, half) = (r.center().y, r.height() * 0.5 - 2.0);
                             for tick in ticks {
                                 let x = to_x(tick.secs);
@@ -763,7 +758,7 @@ impl App {
                     }
                 };
                 if let Some(((audio, peaks), offset)) = audio {
-                    let wave = tint(colour, strength, LANE);
+                    let wave = app.theme.wave(tint(colour, strength, app.theme.lane));
                     let cy = r.center().y;
                     let amp = (r.height() * 0.5 - 1.0) * app.wave_zoom * db_to_gain(item.gain_db);
                     let limit = r.height() * 0.5;
@@ -809,12 +804,12 @@ impl App {
                         Align2::LEFT_TOP,
                         label,
                         FontId::proportional(10.0),
-                        if quiet { DIM } else { TEXT },
+                        if quiet { app.theme.dim } else { app.theme.text },
                     );
                 }
                 if selected {
                     for y in [r.top(), r.bottom()] {
-                        lane_clip.line_segment([pos2(r.left(), y), pos2(r.right(), y)], Stroke::new(1.0, ACCENT));
+                        lane_clip.line_segment([pos2(r.left(), y), pos2(r.right(), y)], Stroke::new(1.0, app.theme.accent));
                     }
                 }
             }
@@ -822,12 +817,22 @@ impl App {
             if let Some(from) = app.recording_from(*track_id) {
                 let x0 = to_x(from);
                 let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(to_x(app.cursor()).max(x0 + 1.0), y1 - 3.0));
-                lane_clip.rect_filled(r, 4.0, tint([ARMED.r(), ARMED.g(), ARMED.b()], 0.5, LANE));
+                lane_clip.rect_filled(
+                    r,
+                    4.0,
+                    tint([app.theme.armed.r(), app.theme.armed.g(), app.theme.armed.b()], 0.5, app.theme.lane),
+                );
             }
         }
         lane_clip.add(Shape::mesh(mesh));
         if rows.is_empty() {
-            painter.text(lanes.center(), Align2::CENTER_CENTER, "Drop audio files here", FontId::proportional(15.0), FAINT);
+            painter.text(
+                lanes.center(),
+                Align2::CENTER_CENTER,
+                "Drop audio files here",
+                FontId::proportional(15.0),
+                app.theme.faint,
+            );
         }
 
         // The smart zone under the pointer lights up before the click; during a gain
@@ -843,7 +848,7 @@ impl App {
                 Zone::Gain => Some(Rect::from_min_max(pos2(x0 + w * 0.3, y0), pos2(x0 + w * 0.7, y0 + 9.0))),
             };
             if let Some(lit) = lit {
-                lane_clip.rect_filled(lit, 2.0, Color32::from_rgba_unmultiplied(0xf4, 0xb6, 0x3f, 150));
+                lane_clip.rect_filled(lit, 2.0, app.theme.lit);
             }
             if dragged_zone == Some(Zone::Gain) {
                 lane_clip.text(
@@ -851,42 +856,42 @@ impl App {
                     Align2::CENTER_TOP,
                     format!("{:+.1} dB", item.gain_db),
                     FontId::monospace(11.0),
-                    TEXT,
+                    app.theme.text,
                 );
             }
         }
 
         let px = to_x(app.cursor()).round();
         if px >= lanes.left() {
-            painter.line_segment([pos2(px, rect.top()), pos2(px, rect.bottom())], Stroke::new(1.0, ACCENT));
+            painter.line_segment([pos2(px, rect.top()), pos2(px, rect.bottom())], Stroke::new(1.0, app.theme.accent));
             painter.add(Shape::convex_polygon(
                 vec![pos2(px - 5.0, rect.top()), pos2(px + 6.0, rect.top()), pos2(px + 0.5, rect.top() + 9.0)],
-                ACCENT,
+                app.theme.accent,
                 Stroke::NONE,
             ));
         }
         painter.line_segment(
             [pos2(lanes.left() - 1.0, rect.top()), pos2(lanes.left() - 1.0, rect.bottom())],
-            Stroke::new(1.0, LINE),
+            Stroke::new(1.0, app.theme.line),
         );
-        painter.line_segment([pos2(rect.left(), lanes.top()), pos2(rect.right(), lanes.top())], Stroke::new(1.0, LINE));
+        painter.line_segment([pos2(rect.left(), lanes.top()), pos2(rect.right(), lanes.top())], Stroke::new(1.0, app.theme.line));
 
         // The menu of inputs, over everything else.
         let menu = app.input_menu_rows(rect);
         if let (Some(open), Some((first, _)), Some((last, _))) = (&app.input_menu, menu.first(), menu.last()) {
             let current = project.track(open.track).map(|t| t.props.input.unwrap_or(DEFAULT_INPUT));
             let frame = Rect::from_min_max(first.min, last.max).expand(3.0);
-            painter.rect_filled(frame, 5.0, PANEL);
-            painter.rect_stroke(frame, 5.0, Stroke::new(1.0, LINE), egui::StrokeKind::Outside);
+            painter.rect_filled(frame, 5.0, app.theme.panel);
+            painter.rect_stroke(frame, 5.0, Stroke::new(1.0, app.theme.line), egui::StrokeKind::Outside);
             for (row, input) in &menu {
                 if hover.is_some_and(|p| row.contains(p)) {
-                    painter.rect_filled(*row, 3.0, LINE);
+                    painter.rect_filled(*row, 3.0, app.theme.line);
                 }
                 let name = match input.count {
                     1 => format!("Input {}", input.first),
                     n => format!("Inputs {}–{} (stereo)", input.first, input.first + n - 1),
                 };
-                let colour = if current == Some(*input) { ACCENT } else { TEXT };
+                let colour = if current == Some(*input) { app.theme.accent } else { app.theme.text };
                 painter.text(
                     pos2(row.left() + 8.0, row.center().y),
                     Align2::LEFT_CENTER,

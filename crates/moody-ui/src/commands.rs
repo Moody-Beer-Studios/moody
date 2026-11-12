@@ -3,6 +3,7 @@
 //! to and everything the palette lists.
 
 use crate::app::{App, TOOL_READY};
+use crate::settings::{self, SETTINGS};
 use moody_core::{Args, Param};
 use serde_json::Value;
 
@@ -56,6 +57,8 @@ pub(crate) const COMMANDS: &[Command] = &[
     command(TOOLS[8], "Listen tool", "scrub, audition, preview"),
     command("audio.measure_latency", "Measure round-trip latency", "delay, calibrate, compensation, loopback"),
     command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
+    command("settings.open_file", "Edit settings", "preferences, options, configuration, settings file"),
+    command("theme.toggle", "Switch between dark and light theme", "dark mode, light mode, appearance, colours"),
     Command { id: "palette.open", title: "Command palette", also: "", params: &[], listed: false },
     Command { id: GLIDE, title: "Glide the playhead", also: "", params: GLIDE_PARAMS, listed: false },
 ];
@@ -87,13 +90,21 @@ impl App {
     /// The parameters of a command or action, or None if there is none of that name.
     pub(crate) fn params_of(&self, id: &str) -> Option<&'static [Param]> {
         let command = COMMANDS.iter().find(|c| c.id == id).map(|c| c.params);
-        command.or_else(|| self.session.action(id).map(|a| a.params))
+        let setting = || settings::by_id(id).map(|s| s.params);
+        command.or_else(setting).or_else(|| self.session.action(id).map(|a| a.params))
     }
 
     /// Whether `id` exists and takes `args`: what a line of the keymap file must pass.
     pub(crate) fn check(&self, id: &str, args: &Value) -> Result<(), String> {
         let params = self.params_of(id).ok_or_else(|| format!("there is no action \"{id}\""))?;
-        Args::parse(params, args).map(|_| ())
+        Args::parse(params, args)?;
+        match (settings::by_id(id), args.get("value")) {
+            (Some(setting), Some(value)) => {
+                let typed = value.as_str().map_or_else(|| value.to_string(), str::to_string);
+                setting.parse(&typed).map(|_| ())
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Everything the palette can run.
@@ -111,8 +122,22 @@ impl App {
             enabled: (a.enabled)(&self.session),
             via: None,
         });
-        commands.chain(actions).collect()
+        let settings =
+            SETTINGS.iter().map(|s| Entry { id: s.id, title: s.label, also: "", params: s.params, enabled: true, via: None });
+        commands.chain(actions).chain(settings).collect()
     }
+}
+
+/// Whether every word of `query` (lower case) begins a word of `text`: how a setting's
+/// one-line explanation is searched, since letters in order would match nearly any line.
+pub(crate) fn words(query: &str, text: &str) -> Option<i32> {
+    let text = text.to_lowercase();
+    let found: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let mut asked = query.split_whitespace().peekable();
+    asked.peek()?;
+    asked
+        .all(|word| found.iter().any(|w| w.starts_with(word)))
+        .then(|| query.chars().filter(|c| !c.is_whitespace()).count() as i32 * 8)
 }
 
 /// How well `query` (lower case) matches `text`: its letters must appear in order. More
@@ -141,6 +166,15 @@ pub(crate) fn fuzzy(query: &str, text: &str) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_word_of_a_query_must_begin_a_word_of_the_line() {
+        let line = "Seconds after the last change before the project is saved";
+        assert!(words("last chan", line).is_some() && words("save", line).is_some());
+        assert_eq!(words("sav proj x", line), None);
+        assert_eq!(words("", line), None);
+        assert_eq!(words("lst", line), None);
+    }
 
     #[test]
     fn letters_in_order_match_and_words_count_for_more() {

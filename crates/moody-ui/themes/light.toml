@@ -1,0 +1,28 @@
+# Moody's light theme: the same tokens as the dark one (see dark.toml for what each is),
+# with quiet warm-grey chrome, an amber accent dark enough to read on white, and red only
+# for recording.
+name = "light"
+
+bg = "#e9e8e4"
+panel = "#f9f8f6"
+lane = "#f1f0ec"
+line = "#d2d0c9"
+selected = "#e3e1da"
+
+text = "#1d1f27"
+dim = "#555a6b"
+faint = "#8a8e9d"
+
+accent = "#b86e00"
+muted = "#c0402c"
+solo = "#98690a"
+armed = "#d03a3f"
+
+lit = "#b86e0096"
+bar_line = "#00000016"
+beat_line = "#0000000a"
+scrim = "#00000050"
+
+wave_ink = 0.3
+
+tracks = ["#d8603f", "#3f82d6", "#c79a1f", "#7f66d6", "#1f9d8c", "#cf5c92"]

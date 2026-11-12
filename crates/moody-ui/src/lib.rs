@@ -5,6 +5,7 @@ mod app;
 mod commands;
 mod keymap;
 mod loader;
+mod machine;
 mod palette;
 mod settings;
 mod theme;

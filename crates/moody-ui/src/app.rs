@@ -4,9 +4,10 @@
 use crate::commands::{GLIDE, repeats, tool_index};
 use crate::keymap::{Chord, HEADER, Keymap, base};
 use crate::loader::Loader;
+use crate::machine::{Machine, pair};
 use crate::palette::Palette;
-use crate::settings::{Settings, pair};
-use crate::theme::*;
+use crate::settings::{self, Settings};
+use crate::theme::{self, Theme};
 use crate::timeline::Press;
 use crate::viewfile::ViewState;
 use eframe::egui::{self, Key};
@@ -77,7 +78,11 @@ pub struct Options {
     /// Where peaks are cached (S-3).
     pub cache_dir: PathBuf,
     /// The file that holds what Moody remembers about this machine.
+    pub machine_path: PathBuf,
+    /// The user's settings, a text file (A-5).
     pub settings_path: PathBuf,
+    /// The folder of the user's themes.
+    pub themes_dir: PathBuf,
     /// The file of key bindings laid over the built-in ones (A-3).
     pub keymap_path: PathBuf,
 }
@@ -99,7 +104,9 @@ impl Options {
             audio: true,
             ideas_dir,
             cache_dir: default_cache_dir(),
-            settings_path: config.join("settings.json"),
+            machine_path: config.join("settings.json"),
+            settings_path: config.join("settings.toml"),
+            themes_dir: config.join("themes"),
             keymap_path: config.join("keymap.toml"),
         }
     }
@@ -144,12 +151,27 @@ pub struct App {
     pub(crate) header_click: Option<(TrackId, f64)>,
     /// Where ⇧-click on a header extends the selection from.
     pub(crate) track_anchor: Option<TrackId>,
-    settings: Settings,
+    machine: Machine,
+    pub(crate) settings: Settings,
+    settings_path: PathBuf,
+    /// The settings file's and the theme file's modification times as of the last look.
+    settings_seen: Option<SystemTime>,
+    theme_seen: Option<SystemTime>,
+    /// The colours in use. Drawing code reads them as `self.theme.line`.
+    pub(crate) theme: Theme,
+    themes_dir: PathBuf,
+    theme_problems: Vec<String>,
+    /// Whether egui has still to be given the theme's visuals.
+    visuals_stale: bool,
+    /// The track height setting as last applied, to follow it when it changes.
+    track_height_set: f64,
     pub(crate) keymap: Keymap,
     pub(crate) keymap_path: PathBuf,
     /// When the keymap file was last changed, as of the last look, and when that was.
     keymap_seen: Option<SystemTime>,
     keymap_checked: f64,
+    /// When the files were last looked at, for all that are watched.
+    watch_checked: f64,
     pub(crate) palette: Option<Palette>,
     /// What the palette ran last, latest first.
     pub(crate) recent: Vec<&'static str>,
@@ -202,7 +224,8 @@ pub struct App {
 
 impl App {
     pub fn new(options: Options) -> Self {
-        let Options { paths, started, audio, ideas_dir, cache_dir, settings_path, keymap_path } = options;
+        let Options { paths, started, audio, ideas_dir, cache_dir, machine_path, settings_path, themes_dir, keymap_path } =
+            options;
         let mut app = Self {
             store: None,
             journal: None,
@@ -229,11 +252,21 @@ impl App {
             rename: None,
             header_click: None,
             track_anchor: None,
-            settings: Settings::load(&settings_path),
+            machine: Machine::load(&machine_path),
+            settings: Settings::defaults(),
+            settings_path,
+            settings_seen: None,
+            theme_seen: None,
+            theme: theme::builtin("dark").expect("the dark theme ships"),
+            themes_dir,
+            theme_problems: Vec::new(),
+            visuals_stale: true,
+            track_height_set: 0.0,
             keymap: Keymap::builtin(),
             keymap_path,
             keymap_seen: None,
             keymap_checked: 0.0,
+            watch_checked: 0.0,
             palette: None,
             recent: Vec::new(),
             measuring: None,
@@ -270,6 +303,7 @@ impl App {
             startup_ms: None,
             cpu_ms: 0.0,
         };
+        app.load_settings();
         app.load_keymap();
         app
     }
@@ -393,7 +427,7 @@ impl App {
             let result = self.session.edit("Add armed track", |t| {
                 let index = t.composition().tracks.len();
                 let mut track = Track::new(format!("Audio {}", t.composition().tracks_flat().len() + 1));
-                let [r, g, b] = PALETTE[index % PALETTE.len()];
+                let [r, g, b] = self.theme.tracks[index % self.theme.tracks.len()];
                 track.props.colour = Some(Colour(r, g, b));
                 track.props.armed = true;
                 t.view.selection.tracks = [track.id].into();
@@ -575,7 +609,7 @@ impl App {
         let _ = std::fs::remove_file(&measuring.path);
         self.message = match found {
             Ok(Some((secs, clear))) if clear >= 3.0 => {
-                let saved = self.settings.set_round_trip(&measuring.pair, secs).err().map(|e| format!(" (not saved: {e})"));
+                let saved = self.machine.set_round_trip(&measuring.pair, secs).err().map(|e| format!(" (not saved: {e})"));
                 format!(
                     "round trip {:.2} ms ({:.1} samples at {} Hz); recordings are placed with it{}",
                     secs * 1e3,
@@ -724,7 +758,7 @@ impl App {
             self.dirty_since = None;
         } else if !self.session.previewing() {
             let since = *self.dirty_since.get_or_insert(now);
-            if now - since >= 1.0 {
+            if now - since >= self.settings.num("autosave_delay") {
                 self.save();
             }
         }
@@ -757,7 +791,7 @@ impl App {
                 None => {
                     let index = t.composition().tracks.len();
                     let mut track = Track::new(name);
-                    let [r, g, b] = PALETTE[index % PALETTE.len()];
+                    let [r, g, b] = self.theme.tracks[index % self.theme.tracks.len()];
                     track.props.colour = Some(Colour(r, g, b));
                     let lane = track.lanes[0].id;
                     t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Composition(composition), index }, track })?;
@@ -787,14 +821,74 @@ impl App {
         }
     }
 
-    /// Opens the keymap file in the text editor, with a few words on how it is written
-    /// if it is new.
-    fn open_keymap_file(&mut self) {
-        let path = self.keymap_path.clone();
+    /// Reads the settings file, again or for the first time, and applies it.
+    pub(crate) fn load_settings(&mut self) {
+        self.settings_seen = mtime(&self.settings_path);
+        self.settings = Settings::load(&self.settings_path);
+        let height = self.settings.num("track_height");
+        if height != self.track_height_set {
+            // Only a change of the setting moves the height; a project's own is kept.
+            self.track_h = height as f32;
+            self.track_height_set = height;
+        }
+        self.load_theme();
+    }
+
+    /// Reads the theme the settings name, again or for the first time.
+    fn load_theme(&mut self) {
+        let name = self.settings.text("theme").to_string();
+        self.theme_seen = mtime(&theme::file(&self.themes_dir, &name));
+        (self.theme, self.theme_problems) = theme::load(&name, &self.themes_dir);
+        self.visuals_stale = true;
+    }
+
+    /// The settings file and the active theme's file are applied as soon as they are saved.
+    fn watch_config(&mut self, now: f64) {
+        if (now - self.watch_checked).abs() < 0.5 {
+            return;
+        }
+        self.watch_checked = now;
+        if mtime(&self.settings_path) != self.settings_seen {
+            self.load_settings();
+        } else if mtime(&theme::file(&self.themes_dir, self.settings.text("theme"))) != self.theme_seen {
+            self.load_theme();
+        }
+    }
+
+    /// What in the settings file and the theme could not be used, as shown to the user.
+    pub(crate) fn config_problems(&self) -> Vec<String> {
+        let settings = self.settings.problems.iter().map(|p| format!("settings.toml: {p}"));
+        let themes = self.theme_problems.iter().map(|p| format!("theme {}: {p}", self.settings.text("theme")));
+        self.keymap.problems.iter().map(|p| format!("keymap.toml: {p}")).chain(settings).chain(themes).collect()
+    }
+
+    /// Writes a setting to the settings file and applies it.
+    pub(crate) fn change_setting(&mut self, key: &str, typed: &Value) {
+        let Some(def) = settings::def(key) else { return };
+        let value = match typed {
+            Value::Null => Ok(settings::Value::of(def.default)),
+            Value::Number(n) => def.parse(&n.to_string()),
+            other => def.parse(other.as_str().unwrap_or_default()),
+        };
+        match value.and_then(|value| settings::write(&self.settings_path, def, &value)) {
+            Ok(()) => {
+                self.load_settings();
+                self.message = format!(
+                    "{}: {}",
+                    def.label.trim_start_matches("Setting: "),
+                    self.settings.get(key).map_or_else(String::new, |v| v.show())
+                );
+            }
+            Err(why) => self.message = format!("{}: {why}", def.key),
+        }
+    }
+
+    /// Opens `path` in the text editor, with `header` written to it first if it is new.
+    fn open_text_file(&mut self, path: PathBuf, header: &str, what: &str) {
         let made = match path.exists() {
             true => Ok(()),
             false => {
-                std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).and_then(|()| std::fs::write(&path, HEADER))
+                std::fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).and_then(|()| std::fs::write(&path, header))
             }
         };
         let (program, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
@@ -806,9 +900,13 @@ impl App {
         };
         let opened = made.and_then(|()| std::process::Command::new(program).args(args).arg(&path).spawn());
         self.message = match opened {
-            Ok(_) => format!("key bindings: {}", path.display()),
+            Ok(_) => format!("{what}: {}", path.display()),
             Err(e) => format!("{}: {e}", path.display()),
         };
+    }
+
+    fn open_keymap_file(&mut self) {
+        self.open_text_file(self.keymap_path.clone(), HEADER, "key bindings");
     }
 
     /// Runs a command of the window or an action of the session: what a key or the
@@ -821,6 +919,15 @@ impl App {
             "audio.measure_latency" => self.measure_latency(),
             "palette.open" => self.open_palette(),
             "keymap.open_file" => self.open_keymap_file(),
+            "settings.open_file" => self.open_text_file(self.settings_path.clone(), settings::HEADER, "settings"),
+            "theme.toggle" => {
+                let to = if self.theme.is_light() { "dark" } else { "light" };
+                self.change_setting("theme", &Value::from(to));
+            }
+            _ if settings::by_id(id).is_some() => {
+                let key = id.trim_start_matches("setting.");
+                self.change_setting(key, &args["value"]);
+            }
             "view.zoom_in" => self.zoom_step(1.25, false),
             "view.zoom_out" => self.zoom_step(0.8, false),
             "view.zoom_tracks_in" => self.zoom_step(1.25, true),
@@ -830,10 +937,10 @@ impl App {
             _ => match tool_index(id) {
                 Some(tool) => self.tool = tool,
                 None => {
-                    // Half a second of grace while playing, so that repeated steps back
+                    // A little grace while playing, so that repeated steps back
                     // walk back instead of landing on the same bar line each time.
                     if id == "cursor.move_by_bars" && self.playing && args.get("grace").is_none() {
-                        args["grace"] = json!(0.5);
+                        args["grace"] = json!(self.settings.num("glide_grace"));
                     }
                     self.act(id, args);
                 }
@@ -1058,6 +1165,7 @@ impl App {
         self.autosave(now);
         self.keep_view(now, false);
         self.watch_keymap(now);
+        self.watch_config(now);
         if self.measuring.as_ref().is_some_and(|m| Instant::now() >= m.until) {
             self.finish_measuring();
         }
@@ -1069,7 +1177,7 @@ impl App {
         // Recordings are placed with the measured round trip of the devices in use.
         let pair = self.device_pair();
         if pair != self.latency_pair && self.recording.is_none() {
-            self.engine.set_round_trip(pair.as_ref().and_then(|p| self.settings.round_trip(p)));
+            self.engine.set_round_trip(pair.as_ref().and_then(|p| self.machine.round_trip(p)));
             self.latency_pair = pair;
         }
         if self.synced != Some(self.session.revision()) {
@@ -1115,11 +1223,11 @@ impl App {
         ui.horizontal(|ui| {
             for (n, name) in TOOLS.iter().enumerate() {
                 let colour = if n == self.tool {
-                    ACCENT
+                    self.theme.accent
                 } else if TOOL_READY[n] {
-                    DIM
+                    self.theme.dim
                 } else {
-                    FAINT
+                    self.theme.faint
                 };
                 let label = egui::RichText::new(format!("{} {}", n + 1, name)).color(colour).size(12.0);
                 if ui.add(egui::Label::new(label).sense(egui::Sense::click())).clicked() && self.palette.is_none() {
@@ -1140,12 +1248,12 @@ impl App {
                 t % 60.0
             );
             let (sign, colour) = match (self.recording.is_some(), self.playing) {
-                (true, _) => ("●", ARMED),
-                (false, true) => ("▶", ACCENT),
-                (false, false) => ("■", DIM),
+                (true, _) => ("●", self.theme.armed),
+                (false, true) => ("▶", self.theme.accent),
+                (false, false) => ("■", self.theme.dim),
             };
             ui.label(egui::RichText::new(sign).color(colour).size(12.0));
-            ui.label(egui::RichText::new(position).color(TEXT).monospace().size(13.0));
+            ui.label(egui::RichText::new(position).color(self.theme.text).monospace().size(13.0));
             ui.separator();
             let grid = self.snap_grid();
             // In quarter-note beats.
@@ -1153,7 +1261,7 @@ impl App {
             let snap = if grid < bar { format!("1/{:.0}", whole / grid) } else { format!("{:.0} bar", grid / bar) };
             let info =
                 format!("{:.0} bpm · {}/{} · snap {snap}", tempo.bpm_at(beat), signature.beats_per_bar, signature.beat_unit);
-            ui.label(egui::RichText::new(info).color(DIM).monospace().size(11.0));
+            ui.label(egui::RichText::new(info).color(self.theme.dim).monospace().size(11.0));
         });
     }
 
@@ -1169,7 +1277,7 @@ impl App {
             let input = match self.engine.input() {
                 Some((name, rate, channels)) => {
                     let db = 20.0 * self.input_peak.max(1e-5).log10();
-                    let latency = match self.latency_pair.as_ref().and_then(|p| self.settings.round_trip(p)) {
+                    let latency = match self.latency_pair.as_ref().and_then(|p| self.machine.round_trip(p)) {
                         Some(secs) => format!("round trip {:.1} ms", secs * 1e3),
                         None => match self.key_label("audio.measure_latency") {
                             Some(key) => format!("latency not measured ({key})"),
@@ -1190,18 +1298,19 @@ impl App {
                 self.cpu_ms,
                 self.startup_ms.unwrap_or(0.0)
             );
-            ui.label(egui::RichText::new(text).color(DIM).monospace().size(11.0));
-            if let Some(first) = self.keymap.problems.first() {
-                let more = match self.keymap.problems.len() - 1 {
+            ui.label(egui::RichText::new(text).color(self.theme.dim).monospace().size(11.0));
+            let problems = self.config_problems();
+            if let Some(first) = problems.first() {
+                let more = match problems.len() - 1 {
                     0 => String::new(),
                     n => format!(" (and {n} more)"),
                 };
                 ui.separator();
-                ui.label(egui::RichText::new(format!("keymap.toml: {first}{more}")).color(MUTED).size(11.0));
+                ui.label(egui::RichText::new(format!("{first}{more}")).color(self.theme.muted).size(11.0));
             }
             if !self.message.is_empty() {
                 ui.separator();
-                ui.label(egui::RichText::new(&self.message).color(TEXT).size(11.0));
+                ui.label(egui::RichText::new(&self.message).color(self.theme.text).size(11.0));
             }
         });
     }
@@ -1268,6 +1377,31 @@ impl App {
         &self.keymap.problems
     }
 
+    /// What in the settings file could not be used.
+    pub fn settings_problems(&self) -> &[String] {
+        &self.settings.problems
+    }
+
+    /// What in the active theme could not be used.
+    pub fn theme_problems(&self) -> &[String] {
+        &self.theme_problems
+    }
+
+    /// The name of the active theme.
+    pub fn theme_name(&self) -> &str {
+        &self.theme.name
+    }
+
+    /// A colour of the active theme as written in a theme file, `#rrggbb`.
+    pub fn theme_token(&self, token: &str) -> Option<String> {
+        self.theme.token(token)
+    }
+
+    /// A setting's value as shown in the palette.
+    pub fn setting(&self, key: &str) -> Option<String> {
+        self.settings.get(key).map(|value| value.show())
+    }
+
     /// The key that runs a command or action, as shown to the user.
     pub fn shortcut(&self, id: &str) -> Option<String> {
         self.key_label(id)
@@ -1290,6 +1424,9 @@ impl App {
         if self.startup_ms.is_none() {
             self.startup_ms = Some(self.started.elapsed().as_secs_f32() * 1000.0);
         }
+        if std::mem::take(&mut self.visuals_stale) {
+            ctx.set_visuals(self.theme.visuals());
+        }
         self.first_frames();
         self.sync(ctx);
         // Nothing here is worked by keyboard focus, and Tab must not hand it to a label
@@ -1304,9 +1441,13 @@ impl App {
             ctx.request_repaint();
         }
 
-        egui::Panel::top("bar").frame(egui::Frame::new().fill(PANEL).inner_margin(8.0)).show(ui, |ui| self.top_bar(ui));
-        egui::Panel::bottom("status").frame(egui::Frame::new().fill(PANEL).inner_margin(6.0)).show(ui, |ui| self.status_line(ui));
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(BG)).show(ui, |ui| self.timeline(ui));
+        egui::Panel::top("bar")
+            .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(8.0))
+            .show(ui, |ui| self.top_bar(ui));
+        egui::Panel::bottom("status")
+            .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(6.0))
+            .show(ui, |ui| self.status_line(ui));
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
         self.palette_ui(ctx);
         // An edit made this frame should be heard without waiting for the next one.
         self.sync(ctx);
@@ -1315,4 +1456,9 @@ impl App {
         let cpu_ms = frame_start.elapsed().as_secs_f32() * 1000.0;
         self.cpu_ms = self.cpu_ms * 0.9 + cpu_ms * 0.1;
     }
+}
+
+/// When the file at `path` was last changed; None when it is not there.
+fn mtime(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|file| file.modified()).ok()
 }

@@ -50,9 +50,20 @@ impl Rig {
 
     /// As `open`, with `keymap` as the keymap file.
     fn open_with_keymap(test: &str, paths: Vec<PathBuf>, keymap: Option<&str>) -> Self {
+        Self::open_with_files(test, paths, keymap, None)
+    }
+
+    /// As `open_with_keymap`, with `settings` as the settings file. The themes folder is
+    /// empty.
+    fn open_with_files(test: &str, paths: Vec<PathBuf>, keymap: Option<&str>, settings: Option<&str>) -> Self {
         let dirs = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-home"));
         std::fs::create_dir_all(&dirs).unwrap();
         let _ = std::fs::remove_file(dirs.join("keymap.toml"));
+        let _ = std::fs::remove_file(dirs.join("settings.toml"));
+        let _ = std::fs::remove_dir_all(dirs.join("themes"));
+        if let Some(settings) = settings {
+            std::fs::write(dirs.join("settings.toml"), settings).unwrap();
+        }
         if let Some(keymap) = keymap {
             std::fs::write(dirs.join("keymap.toml"), keymap).unwrap();
         }
@@ -62,7 +73,9 @@ impl Rig {
             audio: false,
             ideas_dir: dirs.join("Ideas"),
             cache_dir: dirs.join("Cache"),
-            settings_path: dirs.join("settings.json"),
+            machine_path: dirs.join("settings.json"),
+            settings_path: dirs.join("settings.toml"),
+            themes_dir: dirs.join("themes"),
             keymap_path: dirs.join("keymap.toml"),
         };
         let mut rig = Self { ctx: egui::Context::default(), app: App::new(options), time: 0.0, vertices: 0 };
@@ -165,6 +178,21 @@ impl Rig {
         for letter in text.chars() {
             self.frame(vec![Event::Text(letter.to_string())], NONE);
         }
+    }
+
+    fn home(test: &str) -> PathBuf {
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-home"))
+    }
+
+    /// Writes `text` to a file of the test's config folder and lets the watcher see it:
+    /// the clock moves on, and the file's time with it.
+    fn write_config(&mut self, test: &str, name: &str, text: &str) {
+        let path = Self::home(test).join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(later).unwrap();
+        self.wait(1.0);
     }
 
     fn keymap_path(test: &str) -> PathBuf {
@@ -417,7 +445,9 @@ fn a_missing_file_is_reported_and_the_rest_still_opens() {
         audio: false,
         ideas_dir: scratch("missing-ideas"),
         cache_dir: scratch("missing-cache"),
-        settings_path: scratch("missing-cache").join("settings.json"),
+        machine_path: scratch("missing-cache").join("settings.json"),
+        settings_path: scratch("missing-cache").join("settings.toml"),
+        themes_dir: scratch("missing-cache").join("themes"),
         keymap_path: scratch("missing-cache").join("keymap.toml"),
     };
     let mut reopened = Rig { ctx: egui::Context::default(), app: App::new(options), time: 0.0, vertices: 0 };
@@ -1046,4 +1076,101 @@ fn c_adds_a_click_track_and_then_mutes_it() {
     rig.key(Key::C, NONE);
     assert!(rig.tracks()[0].props.mute);
     assert_eq!(rig.tracks().len(), 3);
+}
+
+#[test]
+fn the_settings_file_chooses_the_theme_and_is_read_again_when_it_changes() {
+    let test = "settings-theme";
+    let mut rig = Rig::open_with_files(test, vec![], None, Some("theme = \"light\"\n"));
+    assert_eq!((rig.app.theme_name(), rig.app.theme_token("bg").as_deref()), ("light", Some("#e9e8e4")));
+    assert_eq!(rig.app.settings_problems(), [""; 0]);
+
+    rig.write_config(test, "settings.toml", "theme = \"dark\"\nsnap_distance = 20\n");
+    assert_eq!((rig.app.theme_name(), rig.app.theme_token("bg").as_deref()), ("dark", Some("#13141a")));
+    assert_eq!(rig.app.setting("snap_distance").as_deref(), Some("20"));
+    // Gone again: the defaults return.
+    std::fs::remove_file(Rig::home(test).join("settings.toml")).unwrap();
+    rig.wait(1.0);
+    assert_eq!(rig.app.setting("snap_distance").as_deref(), Some("8"));
+}
+
+#[test]
+fn a_bad_setting_is_reported_and_its_default_used() {
+    let test = "settings-bad";
+    let mut rig = Rig::open_with_files(test, vec![], None, Some("snap_distance = 900\nvolume = 11\ntheme = \"sepia\"\n"));
+    assert_eq!(rig.app.setting("snap_distance").as_deref(), Some("8"));
+    assert_eq!(rig.app.settings_problems().len(), 2);
+    assert!(rig.app.settings_problems()[0].contains("out of range"), "{:?}", rig.app.settings_problems());
+    // A theme that does not exist is the dark one, and says so.
+    assert_eq!((rig.app.theme_name(), rig.app.theme_problems().len()), ("dark", 1));
+    rig.write_config(test, "settings.toml", "snap_distance = 9\n");
+    assert_eq!((rig.app.settings_problems().len(), rig.app.theme_problems().len()), (0, 0));
+}
+
+#[test]
+fn a_user_theme_overrides_a_token_and_follows_its_file() {
+    let test = "settings-user-theme";
+    let mut rig = Rig::open_with_files(test, vec![], None, Some("theme = \"mine\"\n"));
+    assert_eq!(rig.app.theme_problems().len(), 1, "no file yet");
+    rig.write_config(test, "themes/mine.toml", "accent = \"#00ff00\"\n");
+    assert_eq!(rig.app.theme_problems(), [""; 0]);
+    assert_eq!((rig.app.theme_name(), rig.app.theme_token("accent").as_deref()), ("mine", Some("#00ff00")));
+    assert_eq!(rig.app.theme_token("bg").as_deref(), Some("#13141a"));
+    rig.write_config(test, "themes/mine.toml", "base = \"light\"\naccent = \"#0000ff\"\nglow = \"#fff\"\n");
+    assert_eq!(
+        (rig.app.theme_token("accent").as_deref(), rig.app.theme_token("bg").as_deref()),
+        (Some("#0000ff"), Some("#e9e8e4"))
+    );
+    assert_eq!(rig.app.theme_problems().len(), 1);
+}
+
+#[test]
+fn a_setting_is_changed_from_the_palette_and_written_to_the_file() {
+    let test = "settings-palette";
+    let mut rig = Rig::open_with_files(test, vec![], None, Some("# my notes\nsnap_distance = 4 # tight\n"));
+    rig.key(Key::K, CMD);
+    rig.text("snap distance");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"setting.snap_distance"));
+    rig.key(Key::Enter, NONE);
+    // The field holds the current value; the new one replaces it.
+    assert_eq!(rig.app.palette_rows().len(), 1);
+    rig.key(Key::Backspace, CMD);
+    rig.text("99");
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.palette().is_some() && rig.app.palette_note().contains("out of range"), "{}", rig.app.palette_note());
+    rig.key(Key::Backspace, CMD);
+    rig.text("12");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert_eq!(rig.app.setting("snap_distance").as_deref(), Some("12"));
+    let file = std::fs::read_to_string(Rig::home(test).join("settings.toml")).unwrap();
+    assert_eq!(file, "# my notes\nsnap_distance = 12 # tight\n");
+
+    // The theme is found by its explanation too, and the toggle writes it, with its
+    // documentation, into a file that did not have it.
+    rig.key(Key::K, CMD);
+    rig.text("colours of the window");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"setting.theme"));
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::K, CMD);
+    rig.text("light theme");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"theme.toggle"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.theme_name(), "light");
+    let file = std::fs::read_to_string(Rig::home(test).join("settings.toml")).unwrap();
+    assert!(file.contains("snap_distance = 12 # tight\n") && file.ends_with("\ntheme = \"light\"\n"), "{file}");
+    assert!(file.contains("# The colours of the window"), "{file}");
+    rig.key(Key::K, CMD);
+    rig.text("light theme");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.theme_name(), "dark");
+}
+
+#[test]
+fn settings_change_what_they_are_wired_to() {
+    let test = "settings-wired";
+    let mut rig = Rig::open_with_files(test, vec![], None, Some("track_height = 100\n"));
+    assert_eq!(rig.app.layout().track_h, 100.0);
+    rig.write_config(test, "settings.toml", "track_height = 40\n");
+    assert_eq!(rig.app.layout().track_h, 40.0);
 }
