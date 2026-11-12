@@ -4,7 +4,7 @@
 //! the examples of how to look at the window from a test: see `rig/look.rs`.
 
 mod rig;
-use eframe::egui::{Key, Modifiers};
+use eframe::egui::{Key, Modifiers, Rect, Shape};
 use rig::*;
 
 #[test]
@@ -45,4 +45,27 @@ fn the_light_theme_draws() {
     let paths = vec![wav("look-light-one.wav")];
     let mut rig = Rig::open_with_files("look-light", paths, None, Some("theme = \"light\"\n"));
     rig.look("window");
+}
+
+#[test]
+fn item_names_are_drawn_over_the_waveform_and_long_track_names_end_before_the_input() {
+    let name = "look-names-a-rather-long-name-for-a-track";
+    let mut rig = Rig::open("look-names", vec![wav(&format!("{name}.wav"))]);
+    let lanes = rig.app.layout().lanes;
+    rig.look_at("header", rig.row_rect(0).with_max_x(lanes.left()));
+    rig.look_at("item-start", rig.item_rect(0, 0).with_max_x(rig.at(1.0, 0, 0.0).x));
+
+    // The waveforms are one mesh; the item's name comes after it, so it is on top.
+    let shapes = &rig.output.shapes;
+    let mesh = shapes.iter().rposition(|c| matches!(&c.shape, Shape::Mesh(m) if !m.vertices.is_empty())).unwrap();
+    let label = shapes
+        .iter()
+        .position(|c| matches!(&c.shape, Shape::Text(t) if t.galley.text() == name && t.pos.x >= lanes.left()))
+        .expect("the item's name is drawn");
+    assert!(label > mesh, "the waveform is drawn over the item's name");
+
+    // In the header the name is cut short with "…" before the box of the input.
+    let header: Vec<(Rect, String)> = rig.texts().into_iter().filter(|(r, _)| r.left() < lanes.left()).collect();
+    let find = |text: &str| header.iter().find(|(_, t)| t == text).map(|(r, _)| *r).unwrap();
+    assert!(find(name).right() + 8.0 < find("in 1").left(), "{header:?}");
 }

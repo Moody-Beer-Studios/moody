@@ -1714,6 +1714,10 @@ impl App {
         let mut hot: Option<(Rect, Item)> = None;
         // The fades to draw over the waveforms: where, what, and which handle is lit.
         let mut fades: Vec<(Rect, [Fade; 2], [bool; 2])> = Vec::new();
+        // The names of items, drawn after the waveforms so that no waveform covers them:
+        // the item's rect to clip to, where the text starts, the text, its colour and the
+        // item's own colour to put behind it.
+        let mut names: Vec<(Rect, Pos2, String, Color32, Color32)> = Vec::new();
         let canvas = Canvas { lanes, lane_clip: &lane_clip, head_clip: &head_clip };
         for (row, ((track_id, depth), place)) in rows.iter().zip(&geometry).enumerate() {
             let Some(track) = project.track(*track_id) else { continue };
@@ -1756,13 +1760,15 @@ impl App {
                     );
                 }
                 None => {
-                    head_clip.text(
-                        pos2(indent + 18.0, (y0 + y1) * 0.5),
-                        Align2::LEFT_CENTER,
-                        &props.name,
-                        FontId::proportional(12.0),
-                        if props.mute { app.theme.dim } else { app.theme.text },
-                    );
+                    // A name too long for the room before the input ends in "…".
+                    let room = app.name_rect(lanes, row, *depth);
+                    let left = indent + 18.0;
+                    let colour = if props.mute { app.theme.dim } else { app.theme.text };
+                    let mut job = egui::text::LayoutJob::simple_singleline(props.name.clone(), FontId::proportional(12.0), colour);
+                    job.wrap = egui::text::TextWrapping::truncate_at_width((room.right() - left).max(0.0));
+                    let galley = head_clip.layout_job(job);
+                    let at = pos2(left, (y0 + y1) * 0.5 - galley.size().y * 0.5);
+                    head_clip.galley(at, galley, colour);
                 }
             }
             if track_h >= 20.0 {
@@ -1837,7 +1843,8 @@ impl App {
                 let x0 = to_x(item.start);
                 let x1 = to_x(item.end());
                 let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(x1 - 1.0, y1 - 3.0));
-                lane_clip.rect_filled(r, 4.0, tint(colour, if selected { 0.42 } else { 0.24 } * strength, app.theme.lane));
+                let body = tint(colour, if selected { 0.42 } else { 0.24 } * strength, app.theme.lane);
+                lane_clip.rect_filled(r, 4.0, body);
                 if hit.as_ref().is_some_and(|h| h.item == item.id)
                     || matches!(&app.press, Press::Item { id, .. } if *id == item.id)
                 {
@@ -1901,13 +1908,8 @@ impl App {
                             .and_then(|s| Path::new(&s.path).file_stem().map(|n| n.to_string_lossy().to_string()))
                     };
                     let label = item.name.clone().or_else(stem).unwrap_or_default();
-                    lane_clip.with_clip_rect(r).text(
-                        pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0),
-                        Align2::LEFT_TOP,
-                        label,
-                        FontId::proportional(10.0),
-                        if quiet { app.theme.dim } else { app.theme.text },
-                    );
+                    let at = pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0);
+                    names.push((r, at, label, if quiet { app.theme.dim } else { app.theme.text }, body));
                 }
                 if selected && *loose {
                     // Outlined all round, so that it reads as an item of its own beside the comps.
@@ -1951,6 +1953,14 @@ impl App {
             app.draw_take_rows(&canvas, &mut mesh, &mut hot, lane_zone.map(|(id, _)| id), track, place, y0, colour);
         }
         lane_clip.add(Shape::mesh(mesh));
+        for (r, at, label, colour, body) in names {
+            // On a backing of the item's colour, so the name reads over a loud waveform.
+            let clip = lane_clip.with_clip_rect(r);
+            let galley = clip.layout_no_wrap(label, FontId::proportional(10.0), colour);
+            let backing = Rect::from_min_size(at, galley.size()).expand2(egui::vec2(3.0, 1.0));
+            clip.rect_filled(backing, 2.0, body.gamma_multiply(0.85));
+            clip.galley(at, galley, colour);
+        }
         for (r, pair, lit) in fades {
             app.draw_fades(&lane_clip, r, pair, lit, (lanes.left(), lanes.right()));
         }
