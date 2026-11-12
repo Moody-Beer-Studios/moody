@@ -2,216 +2,13 @@
 //! opened and no audio device is used; what is checked is that gestures turn into the
 //! right actions and that the frame draws.
 
-use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
-use moody_model::{CompId, FadeShape, Item, ItemId, Parent, Track, TrackId};
+use eframe::egui::{Event, Key, Modifiers, pos2, vec2};
+use moody_model::{FadeShape, Item, Parent, TrackId};
 use moody_ui::{App, Options};
-use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-const CMD: Modifiers = Modifiers { alt: false, ctrl: false, shift: false, mac_cmd: true, command: true };
-const SHIFT: Modifiers = Modifiers { alt: false, ctrl: false, shift: true, mac_cmd: false, command: false };
-const NONE: Modifiers = Modifiers::NONE;
-
-struct Rig {
-    ctx: egui::Context,
-    app: App,
-    time: f64,
-    /// Mesh vertices in the last frame: the waveforms.
-    vertices: usize,
-}
-
-/// A 4 s, 48 kHz file of a decaying tone, written once per test into Cargo's temp folder.
-fn wav(name: &str) -> PathBuf {
-    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let samples: Vec<f32> = (0..48_000 * 4).flat_map(|i| [(i as f32 * 0.05).sin() * (1.0 - i as f32 / 192_000.0); 2]).collect();
-    moody_engine::save_wav(&path, 48_000, &samples).unwrap();
-    path
-}
-
-/// An empty folder for one test, inside Cargo's temp folder.
-fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::canonicalize(dir).unwrap()
-}
-
-impl Rig {
-    /// A window with two tracks, "one" and "two", each holding one item from 0 to 4 s.
-    fn new(test: &str) -> Self {
-        Self::open(test, vec![wav(&format!("{test}-one.wav")), wav(&format!("{test}-two.wav"))])
-    }
-
-    /// A window started with `paths`, as from the command line, once all audio has loaded.
-    /// Ideas and the peaks cache go to folders of this test.
-    fn open(test: &str, paths: Vec<PathBuf>) -> Self {
-        Self::open_with_keymap(test, paths, None)
-    }
-
-    /// As `open`, with `keymap` as the keymap file.
-    fn open_with_keymap(test: &str, paths: Vec<PathBuf>, keymap: Option<&str>) -> Self {
-        Self::open_with_files(test, paths, keymap, None)
-    }
-
-    /// As `open_with_keymap`, with `settings` as the settings file. The themes folder is
-    /// empty.
-    fn open_with_files(test: &str, paths: Vec<PathBuf>, keymap: Option<&str>, settings: Option<&str>) -> Self {
-        let dirs = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-home"));
-        std::fs::create_dir_all(&dirs).unwrap();
-        let _ = std::fs::remove_file(dirs.join("keymap.toml"));
-        let _ = std::fs::remove_file(dirs.join("settings.toml"));
-        let _ = std::fs::remove_dir_all(dirs.join("themes"));
-        if let Some(settings) = settings {
-            std::fs::write(dirs.join("settings.toml"), settings).unwrap();
-        }
-        if let Some(keymap) = keymap {
-            std::fs::write(dirs.join("keymap.toml"), keymap).unwrap();
-        }
-        let options = Options {
-            paths,
-            started: Instant::now(),
-            audio: false,
-            ideas_dir: dirs.join("Ideas"),
-            cache_dir: dirs.join("Cache"),
-            machine_path: dirs.join("settings.json"),
-            settings_path: dirs.join("settings.toml"),
-            themes_dir: dirs.join("themes"),
-            keymap_path: dirs.join("keymap.toml"),
-        };
-        let mut rig = Self { ctx: egui::Context::default(), app: App::new(options), time: 0.0, vertices: 0 };
-        for _ in 0..3 {
-            rig.frame(vec![], NONE);
-        }
-        let deadline = Instant::now() + std::time::Duration::from_secs(10);
-        while rig.app.loading() > 0 {
-            assert!(Instant::now() < deadline, "the audio never finished loading");
-            std::thread::sleep(std::time::Duration::from_millis(2));
-            // Loading takes real time, not window time: the clock the autosave goes by
-            // must not run on while a slow machine decodes.
-            let time = rig.time;
-            rig.frame(vec![], NONE);
-            rig.time = time + 1e-4;
-        }
-        rig.frame(vec![], NONE);
-        assert!(rig.app.message().is_empty() || rig.app.message().starts_with("Recovered"), "{}", rig.app.message());
-        rig
-    }
-
-    /// Lets `secs` of window time pass.
-    fn wait(&mut self, secs: f64) {
-        self.time += secs;
-        self.frame(vec![], NONE);
-    }
-
-    fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
-        let mut events = events;
-        events.insert(0, Event::ModifiersChanged(modifiers));
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))),
-            time: Some(self.time),
-            events,
-            focused: true,
-            ..Default::default()
-        };
-        self.time += 1.0 / 60.0;
-        let app = &mut self.app;
-        let mut output = self.ctx.run_ui(input, |ui| app.frame(ui));
-        // There is no renderer to hand the font texture to.
-        output.textures_delta.clear();
-        self.vertices = output
-            .shapes
-            .iter()
-            .map(|clipped| match &clipped.shape {
-                egui::Shape::Mesh(mesh) => mesh.vertices.len(),
-                _ => 0,
-            })
-            .sum();
-    }
-
-    /// The point in the lanes at `secs` on the timeline, `part` of the way down track `row`.
-    fn at(&self, secs: f64, row: usize, part: f32) -> Pos2 {
-        let l = self.app.layout();
-        pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.lanes.top() + (row as f32 + part) * l.track_h)
-    }
-
-    fn press(&mut self, pos: Pos2, modifiers: Modifiers) {
-        self.frame(vec![Event::PointerMoved(pos)], modifiers);
-        self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers }], modifiers);
-    }
-
-    fn move_to(&mut self, pos: Pos2, modifiers: Modifiers) {
-        self.frame(vec![Event::PointerMoved(pos)], modifiers);
-    }
-
-    fn release(&mut self, pos: Pos2, modifiers: Modifiers) {
-        self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers }], modifiers);
-    }
-
-    fn click(&mut self, pos: Pos2, modifiers: Modifiers) {
-        self.press(pos, modifiers);
-        self.release(pos, modifiers);
-    }
-
-    fn drag(&mut self, from: Pos2, to: Pos2, modifiers: Modifiers) {
-        self.press(from, modifiers);
-        self.move_to(from + (to - from) * 0.5, modifiers);
-        self.move_to(to, modifiers);
-        self.release(to, modifiers);
-    }
-
-    fn key(&mut self, key: Key, modifiers: Modifiers) {
-        for pressed in [true, false] {
-            self.frame(vec![Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers }], modifiers);
-        }
-    }
-
-    /// Puts the playhead at `secs` and selects the item of the first track.
-    fn stand_at(&mut self, secs: f64) {
-        let ruler = pos2(self.at(secs, 0, 0.0).x, self.app.layout().ruler.center().y);
-        self.click(ruler, CMD);
-        self.click(self.at(secs, 0, 0.6), NONE);
-        assert!((self.app.session().view().cursor - secs).abs() < 1e-3);
-    }
-
-    /// Types `text`, a frame per letter.
-    fn text(&mut self, text: &str) {
-        for letter in text.chars() {
-            self.frame(vec![Event::Text(letter.to_string())], NONE);
-        }
-    }
-
-    fn home(test: &str) -> PathBuf {
-        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-home"))
-    }
-
-    /// Writes `text` to a file of the test's config folder and lets the watcher see it:
-    /// the clock moves on, and the file's time with it.
-    fn write_config(&mut self, test: &str, name: &str, text: &str) {
-        let path = Self::home(test).join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, text).unwrap();
-        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
-        std::fs::File::options().write(true).open(&path).unwrap().set_modified(later).unwrap();
-        self.wait(1.0);
-    }
-
-    fn keymap_path(test: &str) -> PathBuf {
-        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-home")).join("keymap.toml")
-    }
-
-    fn tracks(&self) -> Vec<&Track> {
-        self.app.session().project().all_tracks()
-    }
-
-    /// The items of track `row`, in time order.
-    fn items(&self, row: usize) -> Vec<Item> {
-        self.tracks()[row].items().cloned().collect()
-    }
-
-    fn selected(&self) -> usize {
-        self.app.session().view().selection.items.len()
-    }
-}
+mod rig;
+use rig::*;
 
 #[test]
 fn files_become_tracks_with_waveforms() {
@@ -450,7 +247,7 @@ fn a_missing_file_is_reported_and_the_rest_still_opens() {
         themes_dir: scratch("missing-cache").join("themes"),
         keymap_path: scratch("missing-cache").join("keymap.toml"),
     };
-    let mut reopened = Rig { ctx: egui::Context::default(), app: App::new(options), time: 0.0, vertices: 0 };
+    let mut reopened = Rig::with_app("missing-reopened", App::new(options));
     for _ in 0..500 {
         reopened.frame(vec![], NONE);
         if reopened.app.loading() == 0 && reopened.app.session().project().all_tracks().len() == 2 {
@@ -821,24 +618,6 @@ fn the_palette_binds_a_key_and_asks_before_taking_one() {
     assert_eq!(rig.app.tool(), 3);
 }
 
-const ALT: Modifiers = Modifiers { alt: true, ctrl: false, shift: false, mac_cmd: false, command: false };
-
-impl Rig {
-    /// A point on the name of track `row` in its header.
-    fn name_of(&self, row: usize) -> Pos2 {
-        let l = self.app.layout();
-        pos2(l.lanes.left() - 200.0 + 40.0, l.lanes.top() + (row as f32 + 0.5) * l.track_h)
-    }
-
-    fn track_names(&self) -> Vec<String> {
-        self.tracks().iter().map(|t| t.props.name.clone()).collect()
-    }
-
-    fn selected_tracks(&self) -> usize {
-        self.app.session().view().selection.tracks.len()
-    }
-}
-
 #[test]
 fn double_clicking_a_track_name_edits_it_in_place() {
     let mut rig = Rig::new("rename");
@@ -1176,17 +955,6 @@ fn settings_change_what_they_are_wired_to() {
     assert_eq!(rig.app.layout().track_h, 40.0);
 }
 
-fn range(rig: &Rig) -> Option<(f64, f64)> {
-    rig.app.session().view().range
-}
-
-fn near(range: Option<(f64, f64)>, want: Option<(f64, f64)>) -> bool {
-    match (range, want) {
-        (Some((a, b)), Some((c, d))) => (a - c).abs() < 1e-3 && (b - d).abs() < 1e-3,
-        (a, b) => a == b,
-    }
-}
-
 #[test]
 fn the_range_tool_draws_the_range_snapped_and_a_click_clears_it() {
     let mut rig = Rig::new("range-tool");
@@ -1310,49 +1078,6 @@ fn r_punches_in_at_the_playhead_or_the_range_with_the_pre_roll_before_it() {
     rig.key(Key::R, NONE);
     assert!(!rig.app.recording() && !rig.app.pre_rolling());
     assert!(rig.app.message().starts_with("cannot record"), "{}", rig.app.message());
-}
-
-impl Rig {
-    /// The point in the Sections lane at `secs`.
-    fn in_sections(&self, secs: f64) -> Pos2 {
-        let l = self.app.layout();
-        pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.sections.center().y)
-    }
-
-    /// The point in the Tempo lane `dx` points right of the start of the timeline.
-    fn in_tempo(&self, dx: f32) -> Pos2 {
-        let l = self.app.layout();
-        pos2(l.lanes.left() + dx, l.tempo.center().y)
-    }
-
-    /// A drag with the Draw tool, and back to the Select tool.
-    fn swipe(&mut self, from: Pos2, to: Pos2) {
-        self.key(Key::Num7, NONE);
-        self.drag(from, to, NONE);
-        self.key(Key::Num1, NONE);
-    }
-
-    fn double_click(&mut self, pos: Pos2) {
-        self.click(pos, NONE);
-        self.click(pos, NONE);
-    }
-
-    fn sections(&self) -> Vec<moody_model::Section> {
-        self.app.session().project().compositions[0].props.sections.clone()
-    }
-
-    fn tempo(&self) -> moody_model::TempoMap {
-        self.app.session().project().compositions[0].props.tempo.clone()
-    }
-
-    /// A window with one section, from 4 s for 8 bars, made by double-clicking.
-    fn with_section(test: &str) -> Self {
-        let mut rig = Rig::new(test);
-        rig.double_click(rig.in_sections(5.0));
-        assert_eq!(rig.sections().len(), 1);
-        rig.wait(1.0);
-        rig
-    }
 }
 
 #[test]
@@ -1547,89 +1272,6 @@ fn alt_brackets_jump_between_sections_and_markers() {
     assert_eq!(rig.app.session().view().cursor, 4.0, "there is none after the last");
     rig.key(Key::OpenBracket, ALT);
     assert_eq!(rig.app.session().view().cursor, 0.0, "the marker at the start");
-}
-
-impl Rig {
-    /// A window with tracks "{test}-a", "{test}-b" and so on, one per name.
-    fn with_tracks(test: &str, names: &[&str]) -> Self {
-        Self::open(test, names.iter().map(|n| wav(&format!("{test}-{n}.wav"))).collect())
-    }
-
-    fn track_ids(&self) -> Vec<TrackId> {
-        self.tracks().iter().map(|t| t.id).collect()
-    }
-
-    /// A point in the header of the track on `row`, on its name, `part` of the way down.
-    fn header(&self, row: usize, part: f32) -> Pos2 {
-        let l = self.app.layout();
-        pos2(l.lanes.left() - 160.0, l.lanes.top() + (row as f32 + part) * l.track_h)
-    }
-
-    /// The folding triangle of the header on `row`, at the depth of a top-level track.
-    fn triangle(&self, row: usize) -> Pos2 {
-        let l = self.app.layout();
-        pos2(l.lanes.left() - 181.0, l.lanes.top() + (row as f32 + 0.5) * l.track_h)
-    }
-
-    fn parent_of(&self, id: TrackId) -> Parent {
-        self.app.session().project().slot_of(id).unwrap().parent
-    }
-
-    fn selected_track_ids(&self) -> Vec<TrackId> {
-        self.app.session().view().selection.tracks.iter().copied().collect()
-    }
-
-    /// Finishes a recording on track `row` from `from` to `until` seconds, as the window
-    /// does when the transport stops; no audio device is involved.
-    fn record(&mut self, row: usize, from: f64, until: f64) {
-        let track = self.tracks()[row].id;
-        let source = moody_model::Source {
-            id: moody_model::SourceId::new(),
-            path: "take.wav".into(),
-            hash: "take".into(),
-            rate: 48_000,
-            channels: 1,
-            frames: 48_000 * 10,
-        };
-        let take = moody_core::Recorded { track, source, file_start: 0.0, from, until };
-        moody_core::add_recordings(self.app.session_mut(), vec![take]).unwrap();
-        self.frame(vec![], NONE);
-    }
-
-    /// As `record`, with the item recorded over put back on the main lane as an ordinary
-    /// item and the take it had become removed: the one take is the recording, lying over
-    /// an item of the main lane.
-    fn record_over_main(&mut self, row: usize, from: f64, until: f64) {
-        self.record(row, from, until);
-        let track = self.tracks()[row];
-        let (main, old) = (track.lanes[0].id, track.lanes[1].clone());
-        let session = self.app.session_mut();
-        for item in &old.items {
-            let args = serde_json::json!({ "item": item.id.to_string(), "lane": main.to_string() });
-            session.run("take.move_item", args).unwrap();
-        }
-        // The lane they left went with its last item.
-        self.frame(vec![], NONE);
-    }
-
-    /// The comp of track `row` as (start, end, index of the lane).
-    fn comp(&self, row: usize) -> Vec<(f64, f64, usize)> {
-        let track = self.tracks()[row];
-        let lane = |id| track.lanes.iter().position(|l| l.id == id).unwrap();
-        track.comp.iter().map(|seg| (seg.start, seg.end, lane(seg.lane))).collect()
-    }
-
-    /// The point at `secs`, `part` of the way down lane row `lane` of the first track,
-    /// whose take lanes are shown (lane 0 is the main lane).
-    fn on_lane(&self, secs: f64, lane: usize, part: f32) -> Pos2 {
-        let l = self.app.layout();
-        pos2(self.at(secs, 0, 0.0).x, l.lanes.top() + l.track_h + (lane as f32 + part) * l.sub_h)
-    }
-
-    /// Every item of the project as the document writes it.
-    fn written(&self) -> Vec<String> {
-        self.tracks().iter().flat_map(|t| t.items()).map(|i| serde_json::to_string(i).unwrap()).collect()
-    }
 }
 
 #[test]
@@ -1969,27 +1611,6 @@ fn a_project_open_in_another_process_is_read_only() {
     assert!(std::fs::read_to_string(store.lock_file()).unwrap().contains(&std::process::id().to_string()));
 }
 
-/// Track 0 holds its own item, cut short to end at 3.5 s, and the second, trimmed to
-/// start 1 s into its audio and moved up from track 1 to start at 3 s: a crossfade from
-/// 3 to 3.5 s with source left on both sides. Returns the ids, earlier first.
-fn overlapped(test: &str) -> (Rig, ItemId, ItemId) {
-    let mut rig = Rig::new(test);
-    let (a, b) = (rig.items(0)[0].id, rig.items(1)[0].id);
-    let session = rig.app.session_mut();
-    session.view_mut().selection.items = [a].into();
-    session.run("item.trim_by", serde_json::json!({ "end": -0.5 })).unwrap();
-    session.view_mut().selection.items = [b].into();
-    session.run("item.trim_by", serde_json::json!({ "start": 1.0 })).unwrap();
-    session.run("item.move_by", serde_json::json!({ "seconds": 2.0, "tracks": -1.0, "crossfade_max": -1.0 })).unwrap();
-    rig.frame(vec![], NONE);
-    rig.app.session_mut().view_mut().selection.items.clear();
-    (rig, a, b)
-}
-
-fn item_of(rig: &Rig, id: ItemId) -> Item {
-    rig.app.session().project().item(id).unwrap().item.clone()
-}
-
 #[test]
 fn dragging_the_edge_of_a_crossfade_trims_one_item_and_changes_its_length() {
     let (mut rig, a, b) = overlapped("crossfade-edge");
@@ -2049,30 +1670,6 @@ fn moving_an_item_over_another_leaves_a_crossfade_of_the_setting() {
     let under = item_of(&rig, first);
     assert!((under.end() - (moved.start + 0.05)).abs() < 1e-6, "the item underneath is cut back to the 50 ms of the setting");
     assert_eq!(rig.app.session().undo_title(), Some("Move items"));
-}
-
-impl Rig {
-    /// Puts the playhead at `secs` with a click on the ruler (⌘ keeps it off the grid).
-    fn playhead_to(&mut self, secs: f64) {
-        let ruler = pos2(self.at(secs, 0, 0.0).x, self.app.layout().ruler.top() + 4.0);
-        self.click(ruler, CMD);
-        // While playing, the playhead runs a little ahead of the place it was put.
-        assert!((self.app.session().view().cursor - secs).abs() < 0.06);
-    }
-
-    fn cursor(&self) -> f64 {
-        self.app.session().view().cursor
-    }
-
-    /// The item of lane `lane` of track 0, which has one item in each take.
-    fn lane_item(&self, lane: usize) -> Item {
-        self.tracks()[0].lanes[lane].items[0].clone()
-    }
-
-    /// A point just inside the left (or right) end of an item that is at `secs`.
-    fn edge(&self, secs: f64, right: bool, lane: usize) -> Pos2 {
-        self.on_lane(secs, lane, 0.5) + vec2(if right { -2.0 } else { 2.0 }, 0.0)
-    }
 }
 
 #[test]
@@ -2387,12 +1984,6 @@ fn a_drag_carries_a_signature_to_the_nearest_bar_that_has_none_and_alt_carries_a
     let from = (rig.tempo().bar_start_secs(5) * rig.app.layout().pps) as f32;
     rig.drag(rig.in_tempo(from + 5.0), rig.in_tempo(from + 5.0 - 240.0), ALT);
     assert_eq!(bars(&rig), [(1, 4), (3, 4), (4, 5), (6, 5)]);
-}
-
-impl Rig {
-    fn comps(&self) -> std::collections::BTreeSet<CompId> {
-        self.app.session().view().selection.comps.clone()
-    }
 }
 
 #[test]
@@ -3020,23 +2611,6 @@ fn a_comps_fade_has_a_handle_that_sets_it_and_a_double_click_that_cycles_its_sha
     assert_eq!(comp(&rig).fade_in.shape, FadeShape::EqualPower, "{} {:?}", rig.app.message(), comp(&rig).fade_in);
     assert_eq!(rig.app.session().undo_title(), Some("Set comp fade in"));
     assert!((comp(&rig).fade_in.len - 0.7).abs() < 0.02, "the length stays");
-}
-
-impl Rig {
-    /// The bar numbers (from 1) and tempos of the tempo points.
-    fn points(&self) -> Vec<(u32, f64, bool)> {
-        let map = self.tempo();
-        map.points().iter().map(|p| (map.bar_at(p.beat).0 + 1, p.bpm, p.ramp)).collect()
-    }
-
-    /// A tempo point at bar 3, 4 s in, made by double-clicking and then settled.
-    fn with_tempo_point(test: &str) -> Self {
-        let mut rig = Rig::new(test);
-        rig.double_click(rig.in_tempo(5.0 * 60.0));
-        assert_eq!(rig.points(), [(1, 120.0, false), (3, 120.0, false)]);
-        rig.wait(1.0);
-        rig
-    }
 }
 
 #[test]

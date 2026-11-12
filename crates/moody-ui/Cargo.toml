@@ -17,3 +17,6 @@ eframe = "0.37.0"
 
 [dev-dependencies]
 moody-engine = { path = "../moody-engine" }
+egui_kittest = { version = "0.37.0", features = ["wgpu"] }
+egui_system_font_provider = "0.37.0"
+image = { version = "0.25", default-features = false, features = ["png"] }

@@ -1,0 +1,114 @@
+//! Looking at what the rig's window draws: pictures rendered offscreen through wgpu, as
+//! the real window would show them, and the text that was drawn where. No window, no
+//! display and no screen control are needed, so this works for any test at any step.
+//!
+//! - `rig.look("name")` writes the whole window, at one pixel per point.
+//! - `rig.look_at("name", rect)` writes the part of the window in `rect` (points), at
+//!   the full Retina resolution: use it for anything small.
+//! - `rig.texts()` / `rig.texts_in(rect)` list the text drawn, cheaply and without a
+//!   picture.
+//! - `MOODY_LOOK=1 cargo test …` writes a picture of every rig as it was when its test
+//!   ended, also when the test failed.
+//!
+//! Pictures go to `target/tmp/look/<test>/<name>.png`, and their paths are printed.
+
+use super::{PIXELS_PER_POINT, Rig};
+use eframe::egui::{self, Rect, Shape};
+use egui_kittest::TestRenderer;
+use image::RgbaImage;
+use std::path::PathBuf;
+
+impl Rig {
+    /// Writes a picture of the whole window, scaled to one pixel per point (1440 × 900),
+    /// and returns its path.
+    pub fn look(&mut self, name: &str) -> PathBuf {
+        let image = self.render();
+        let (w, h) = (image.width() as f32 / PIXELS_PER_POINT, image.height() as f32 / PIXELS_PER_POINT);
+        let image = image::imageops::resize(&image, w as u32, h as u32, image::imageops::FilterType::Triangle);
+        self.save(name, &image)
+    }
+
+    /// Writes a picture of the part of the window in `rect`, given in points as the
+    /// layout gives them, at full resolution, and returns its path.
+    pub fn look_at(&mut self, name: &str, rect: Rect) -> PathBuf {
+        let image = self.render();
+        let window = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(image.width() as f32, image.height() as f32));
+        let px = Rect::from_min_max(rect.min * PIXELS_PER_POINT, rect.max * PIXELS_PER_POINT).intersect(window);
+        assert!(px.width() >= 1.0 && px.height() >= 1.0, "{rect:?} is outside the window");
+        let image = image::imageops::crop_imm(
+            &image,
+            px.min.x as u32,
+            px.min.y as u32,
+            px.width() as u32,
+            px.height() as u32,
+        )
+        .to_image();
+        self.save(name, &image)
+    }
+
+    /// Every piece of text the last frame drew, with where it shows, top to bottom and
+    /// left to right. Text clipped out of sight is left out.
+    pub fn texts(&self) -> Vec<(Rect, String)> {
+        let mut found = Vec::new();
+        for clipped in &self.output.shapes {
+            collect(&clipped.shape, clipped.clip_rect, &mut found);
+        }
+        // Text on one line can differ a point or two in height: lines are 6 points apart.
+        let key = |r: &Rect| ((r.center().y / 6.0).round(), r.left());
+        found.sort_by(|(a, _), (b, _)| key(a).partial_cmp(&key(b)).unwrap());
+        found
+    }
+
+    /// The text the last frame drew inside `rect`, in reading order.
+    pub fn texts_in(&self, rect: Rect) -> Vec<String> {
+        self.texts().into_iter().filter(|(r, _)| rect.intersects(*r)).map(|(_, text)| text).collect()
+    }
+
+    /// Where item `n` of track `row` is drawn, with a margin of a few points: a rect to
+    /// hand to `look_at` or `texts_in`.
+    pub fn item_rect(&self, row: usize, n: usize) -> Rect {
+        let item = &self.items(row)[n];
+        Rect::from_min_max(self.at(item.start, row, 0.0), self.at(item.start + item.len, row, 1.0)).expand(4.0)
+    }
+
+    /// The whole row of track `row` (hidden take lanes aside): its header and its lane.
+    pub fn row_rect(&self, row: usize) -> Rect {
+        let top = self.at(0.0, row, 0.0).y;
+        Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(self.app.layout().lanes.right(), top + self.app.layout().track_h))
+    }
+
+    /// The last frame, drawn at `PIXELS_PER_POINT`.
+    pub fn render(&mut self) -> RgbaImage {
+        self.renderer.render(&self.ctx, &self.output).expect("the frame could not be rendered")
+    }
+
+    fn save(&self, name: &str, image: &RgbaImage) -> PathBuf {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("look").join(&self.test);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{name}.png"));
+        image.save(&path).unwrap();
+        eprintln!("look: {}", path.display());
+        path
+    }
+}
+
+fn collect(shape: &Shape, clip: Rect, found: &mut Vec<(Rect, String)>) {
+    match shape {
+        Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, clip, found)),
+        Shape::Text(text) => {
+            let rect = text.visual_bounding_rect().intersect(clip);
+            if rect.is_positive() && !text.galley.text().trim().is_empty() {
+                found.push((rect, text.galley.text().to_string()));
+            }
+        }
+        _ => {}
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        if std::env::var_os("MOODY_LOOK").is_some() {
+            self.look(if std::thread::panicking() { "failed" } else { "end" });
+        }
+    }
+}
