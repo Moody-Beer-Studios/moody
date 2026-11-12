@@ -1507,21 +1507,35 @@ impl App {
         )
     }
 
-    /// The time range as the top bar shows it: start, end and length, the first two as
-    /// positions and the length as bars and beats (from 0) and minutes:seconds.
-    pub fn range_text(&self) -> Option<String> {
-        let (start, end) = self.session.view().range?;
+    /// `t` as the ruler labels the edges of the range: bar.beat.
+    pub(crate) fn ruler_position(&self, t: f64) -> String {
+        let tempo = self.tempo();
+        let (bar, within) = tempo.bar_at(tempo.beat_at(t));
+        let signature = tempo.signature_at_bar(bar);
+        format!("{}.{}", bar + 1, (within * signature.beat_unit as f64 / 4.0 + 1e-9) as u64 + 1)
+    }
+
+    /// How long the range from `start` to `end` is, in whole bars and beats (from 0).
+    pub(crate) fn range_len(&self, start: f64, end: f64) -> (u64, u64) {
         let tempo = self.tempo();
         let signature = tempo.signature_at_bar(tempo.bar_at(tempo.beat_at(start)).0);
         let beats = tempo.beat_at(end) - tempo.beat_at(start);
         let bars = (beats / signature.bar_beats() + 1e-9).floor();
-        let len = end - start;
         let within = ((beats - bars * signature.bar_beats()).max(0.0) * signature.beat_unit as f64 / 4.0 + 1e-9) as u64;
+        (bars as u64, within)
+    }
+
+    /// The time range as the top bar shows it: start, end and length, the first two as
+    /// positions and the length as bars and beats (from 0) and minutes:seconds.
+    pub fn range_text(&self) -> Option<String> {
+        let (start, end) = self.session.view().range?;
+        let (bars, within) = self.range_len(start, end);
+        let len = end - start;
         Some(format!(
             "{} → {} · len {}.{}   {}:{:06.3}",
             self.position_text(start),
             self.position_text(end),
-            bars as u64,
+            bars,
             within,
             (len / 60.0) as u64,
             len % 60.0
@@ -1614,6 +1628,9 @@ pub struct Layout {
     pub track_h: f32,
     /// The height of a take's row under its track.
     pub sub_h: f32,
+    /// Where the markers of the time range's start and end are in the ruler, when there is
+    /// a range: the points to press on.
+    pub range_markers: Option<(egui::Pos2, egui::Pos2)>,
 }
 
 impl App {
@@ -1654,6 +1671,7 @@ impl App {
             scroll_t: self.scroll_t,
             track_h: self.track_h,
             sub_h: self.sub_h(),
+            range_markers: self.range_markers(self.lanes),
         }
     }
 

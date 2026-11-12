@@ -32,24 +32,51 @@ pub(crate) enum Zone {
     Gain,
 }
 
-/// Which smart zone of an item a point is in; `x`, `y` are from the item's top-left and
-/// `w` is its width. Zones give way when the item is too small: gain first, then fades.
-fn zone_at(x: f32, y: f32, w: f32) -> Zone {
+/// Items lower than this have no fade handles: they would be all corner. Trim and gain stay.
+const FADES_MIN_H: f32 = 24.0;
+
+/// How much the fade and gain handles shrink on an item of height `h`: not at all from
+/// 40 points up, which is what a track's own row has, and to 0.6 on a low take row.
+fn zone_scale(h: f32) -> f32 {
+    (h / 40.0).clamp(0.6, 1.0)
+}
+
+/// Which smart zone of an item a point is in; `x`, `y` are from the item's top-left, `w`
+/// is its width and `h` its height. Zones give way when the item is too small: gain first
+/// when narrow, fades when low. One test for the rows of tracks and of takes alike.
+pub(crate) fn zone_at(x: f32, y: f32, w: f32, h: f32) -> Zone {
     if w < 24.0 {
         return Zone::Body;
     }
-    if y < 12.0 && x < 14.0 {
+    let s = zone_scale(h);
+    let fades = h >= FADES_MIN_H;
+    if fades && y < 12.0 * s && x < 14.0 * s {
         Zone::FadeIn
-    } else if y < 12.0 && x > w - 14.0 {
+    } else if fades && y < 12.0 * s && x > w - 14.0 * s {
         Zone::FadeOut
     } else if x < 6.0 {
         Zone::TrimL
     } else if x > w - 6.0 {
         Zone::TrimR
-    } else if w > 60.0 && y < 9.0 && (x - w * 0.5).abs() < w * 0.2 {
+    } else if w > 60.0 && y < 9.0 * s && (x - w * 0.5).abs() < w * 0.2 {
         Zone::Gain
     } else {
         Zone::Body
+    }
+}
+
+/// Where a zone is on an item drawn in `r`, as `zone_at` finds it: what lights up under
+/// the pointer.
+pub(crate) fn zone_rect(zone: Zone, r: Rect) -> Option<Rect> {
+    let (x0, x1, y0, y1, w) = (r.left(), r.right(), r.top(), r.bottom(), r.width());
+    let s = zone_scale(r.height());
+    match zone {
+        Zone::Body => None,
+        Zone::TrimL => Some(Rect::from_min_max(pos2(x0, y0), pos2(x0 + 6.0, y1))),
+        Zone::TrimR => Some(Rect::from_min_max(pos2(x1 - 6.0, y0), pos2(x1, y1))),
+        Zone::FadeIn => Some(Rect::from_min_max(pos2(x0, y0), pos2(x0 + 14.0 * s, y0 + 12.0 * s))),
+        Zone::FadeOut => Some(Rect::from_min_max(pos2(x1 - 14.0 * s, y0), pos2(x1, y0 + 12.0 * s))),
+        Zone::Gain => Some(Rect::from_min_max(pos2(x0 + w * 0.3, y0), pos2(x0 + w * 0.7, y0 + 9.0 * s))),
     }
 }
 
@@ -448,7 +475,7 @@ impl App {
         // The last one drawn is on top.
         let item = track.items().filter(|it| t >= it.start && t < it.end()).last()?;
         let x = ((t - item.start) * self.pps) as f32;
-        let zone = zone_at(x, y - self.row_top(row) - 2.0, (item.len * self.pps) as f32);
+        let zone = zone_at(x, y - self.row_top(row) - 2.0, (item.len * self.pps) as f32, self.track_h - 5.0);
         Some(Hit { item: item.id, zone })
     }
 
@@ -543,6 +570,82 @@ impl App {
             }
         };
         self.preview("crossfade.set", json!({ "earlier": x.earlier.to_string(), "start": start, "end": end }));
+    }
+
+    /// Where the markers of the range's start and end are in the ruler: on their edge, in
+    /// the lower half of the ruler.
+    pub(crate) fn range_markers(&self, lanes: Rect) -> Option<(Pos2, Pos2)> {
+        let (start, end) = self.session.view().range?;
+        let y = crate::lanes::ruler_rect(lanes).top() + RULER_H * 0.75;
+        let x = |t: f64| lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
+        Some((pos2(x(start), y), pos2(x(end), y)))
+    }
+
+    /// The range over the lanes as a quiet band, and in the ruler as a band between two
+    /// markers that point inward, in the accent colour so they are not taken for the
+    /// playhead. Each marker has its position, bars.beats, when there is room; when there
+    /// is not, one label with the length takes their place.
+    fn draw_range(&self, painter: &egui::Painter, lane_clip: &egui::Painter, rect: Rect, lanes: Rect) {
+        let Some((start, end)) = self.session.view().range else { return };
+        let Some((a, b)) = self.range_markers(lanes) else { return };
+        let (x0, x1) = (a.x, b.x);
+        lane_clip.rect_filled(
+            Rect::from_min_max(pos2(x0, lanes.top()), pos2(x1, lanes.bottom())),
+            0.0,
+            self.theme.accent.gamma_multiply(0.12),
+        );
+        for x in [x0, x1] {
+            lane_clip.line_segment([pos2(x, lanes.top()), pos2(x, lanes.bottom())], Stroke::new(1.0, self.theme.accent));
+        }
+        let ruler = painter.with_clip_rect(Rect::from_min_max(
+            pos2(lanes.left(), rect.top() + RULER_H * 0.5),
+            pos2(rect.right(), rect.top() + RULER_H),
+        ));
+        let (top, bottom) = (rect.top() + RULER_H - 12.0, rect.top() + RULER_H - 1.0);
+        // A looping range is the stronger band.
+        let fill = if self.looping() { 0.5 } else { 0.3 };
+        ruler.rect_filled(
+            Rect::from_min_max(pos2(x0, top), pos2(x1.max(x0 + 1.0), bottom)),
+            0.0,
+            self.theme.accent.gamma_multiply(fill),
+        );
+        for (x, dir) in [(x0, 1.0), (x1, -1.0)] {
+            ruler.line_segment([pos2(x, top - 2.0), pos2(x, bottom)], Stroke::new(2.0, self.theme.accent));
+            let flag = vec![pos2(x, top - 2.0), pos2(x + dir * 7.0, top + 2.5), pos2(x, top + 7.0)];
+            ruler.add(Shape::convex_polygon(flag, self.theme.accent, Stroke::NONE));
+        }
+        let font = FontId::monospace(9.0);
+        let width = |text: &str| text.chars().count() as f32 * 5.4;
+        let (first, last) = (self.ruler_position(start), self.ruler_position(end));
+        let (bars, beats) = self.range_len(start, end);
+        let len = format!("{bars}.{beats}");
+        let y = (top + bottom) * 0.5;
+        let room = x1 - x0 - 2.0 * 9.0;
+        if room >= width(&first) + width(&last) + 6.0 {
+            let left = x0.max(lanes.left());
+            ruler.text(pos2(left + 9.0, y), Align2::LEFT_CENTER, first, font.clone(), self.theme.text);
+            ruler.text(pos2(x1 - 9.0, y), Align2::RIGHT_CENTER, last, font, self.theme.text);
+        } else if x1 - x0 >= width(&len) + 6.0 {
+            ruler.text(pos2((x0 + x1) * 0.5, y), Align2::CENTER_CENTER, len, font, self.theme.text);
+        } else {
+            // Too narrow to hold it: the length goes beside the end marker.
+            ruler.text(pos2(x1 + 5.0, y), Align2::LEFT_CENTER, len, font, self.theme.text);
+        }
+    }
+
+    /// The far end of the range when `p` is on one of its markers in the ruler, which a
+    /// drag then moves, with any tool.
+    fn marker_at(&self, p: Pos2, lanes: Rect) -> Option<f64> {
+        let (start, end) = self.session.view().range?;
+        let (a, b) = self.range_markers(lanes)?;
+        let ruler = crate::lanes::ruler_rect(lanes);
+        let near = |m: Pos2| (m.x - p.x).abs() <= 6.0 && p.y >= ruler.top() + RULER_H * 0.5 && p.y < ruler.bottom();
+        match (near(a), near(b)) {
+            (true, true) => Some(if (a.x - p.x).abs() <= (b.x - p.x).abs() { end } else { start }),
+            (true, false) => Some(end),
+            (false, true) => Some(start),
+            _ => None,
+        }
     }
 
     /// The time a press on the range starts from: the far end when `p` is on an edge of
@@ -831,7 +934,12 @@ impl App {
         let xhit = over.and_then(|p| self.crossfade_at(lanes, p, &rows));
         let hit = over.and_then(|p| self.hit(lanes, p, &rows)).filter(|_| xhit.is_none() || self.tool != SELECT);
         if let (true, Some(p)) = (pressed, over) {
-            if p.y < rect.top() + RULER_H && p.x >= lanes.left() {
+            if p.y < rect.top() + RULER_H && p.x >= lanes.left() && self.marker_at(p, lanes).is_some() {
+                // A marker of the range moves that edge and leaves the playhead alone.
+                let before = self.session.view().range;
+                let anchor = self.marker_at(p, lanes).unwrap_or_default();
+                self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: false };
+            } else if p.y < rect.top() + RULER_H && p.x >= lanes.left() {
                 let at = self.place_near(time_at(self, p), snap, &self.snap_points(false, false));
                 self.act("cursor.set", json!({ "seconds": at }));
                 // The lower half of the ruler draws the range with any tool; its upper
@@ -986,7 +1094,7 @@ impl App {
             }
             self.session.commit_preview();
         }
-        self.lanes_pointer(ui.ctx(), lanes, over, pressed, down, released, snap, now);
+        self.lanes_pointer(ui.ctx(), lanes, over, pressed, down, released, snap, mods.alt, now);
         let x_zone = match &self.press {
             Press::Crossfade { zone, .. } => Some(*zone),
             _ => xhit.filter(|_| self.tool == SELECT).map(|(_, zone)| zone),
@@ -995,7 +1103,8 @@ impl App {
             Press::Item { zone, .. } => Some(*zone),
             _ => None,
         };
-        let lane_edge = over.filter(|_| self.tool == SELECT).and_then(|p| self.lane_edge_at(p, lanes)).map(|(_, zone)| zone);
+        let lane_zone = over.filter(|_| self.tool == SELECT).and_then(|p| self.lane_zone_at(p, lanes));
+        let lane_edge = lane_zone.map(|(_, zone)| zone);
         let active_zone = dragged_zone.or(hit.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone)).or(lane_edge);
         if let Some(zone) = x_zone {
             ui.ctx().set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
@@ -1012,6 +1121,10 @@ impl App {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if hit.is_some() && self.tool == SPLIT {
             ui.ctx().set_cursor_icon(CursorIcon::VerticalText);
+        } else if over.is_some_and(|p| self.marker_at(p, lanes).is_some())
+            || (matches!(self.press, Press::Range { click_clears: false, .. }) && over.is_some_and(|p| p.y < lanes.top()))
+        {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if self.tool == RANGE && over.is_some_and(|p| lanes.contains(p) || (p.y < lanes.top() && p.x >= lanes.left())) {
             let on_edge = over.is_some_and(|p| self.range_anchor(p, lanes, snap).1);
             let grabbing = matches!(self.press, Press::Range { click_clears: false, .. });
@@ -1255,33 +1368,12 @@ impl App {
             if track.has_takes() {
                 app.draw_boundaries(&canvas, track, y0, hover);
             }
-            app.draw_take_rows(&canvas, &mut mesh, track, place, y0, colour);
+            app.draw_take_rows(&canvas, &mut mesh, &mut hot, lane_zone.map(|(id, _)| id), track, place, y0, colour);
         }
         lane_clip.add(Shape::mesh(mesh));
-        // The range: a quiet band over the lanes, and a stronger bar in the ruler.
-        if let Some((start, end)) = app.session.view().range {
-            let (x0, x1) = (to_x(start), to_x(end));
-            let accent = [app.theme.accent.r(), app.theme.accent.g(), app.theme.accent.b()];
-            lane_clip.rect_filled(
-                Rect::from_min_max(pos2(x0, lanes.top()), pos2(x1, lanes.bottom())),
-                0.0,
-                app.theme.accent.gamma_multiply(0.12),
-            );
-            let bar = Rect::from_min_max(pos2(x0, lanes.top() - 9.0), pos2(x1.max(x0 + 1.0), lanes.top() - 3.0));
-            ruler_clip.rect_filled(bar, 2.0, tint(accent, 0.55, app.theme.panel));
-            for x in [x0, x1] {
-                lane_clip.line_segment([pos2(x, lanes.top()), pos2(x, lanes.bottom())], Stroke::new(1.0, app.theme.accent));
-            }
-            if app.looping() {
-                ruler_clip.text(
-                    pos2(x0.max(lanes.left()) + 4.0, bar.center().y),
-                    Align2::LEFT_CENTER,
-                    "loop",
-                    FontId::monospace(8.0),
-                    app.theme.bg,
-                );
-            }
-        }
+        // The range: a quiet band over the lanes, and in the ruler a band between two
+        // markers that point inward, each with its position when there is room.
+        app.draw_range(&painter, &lane_clip, rect, lanes);
         if rows.is_empty() {
             painter.text(
                 lanes.center(),
@@ -1295,16 +1387,8 @@ impl App {
         // The smart zone under the pointer lights up before the click; during a gain
         // drag the level is shown.
         if let (Some((r, item)), Some(zone), true) = (&hot, active_zone, app.tool == SELECT) {
-            let (x0, x1, y0, y1, w) = (r.left(), r.right(), r.top(), r.bottom(), r.width());
-            let lit = match zone {
-                Zone::Body => None,
-                Zone::TrimL => Some(Rect::from_min_max(pos2(x0, y0), pos2(x0 + 6.0, y1))),
-                Zone::TrimR => Some(Rect::from_min_max(pos2(x1 - 6.0, y0), pos2(x1, y1))),
-                Zone::FadeIn => Some(Rect::from_min_max(pos2(x0, y0), pos2(x0 + 14.0, y0 + 12.0))),
-                Zone::FadeOut => Some(Rect::from_min_max(pos2(x1 - 14.0, y0), pos2(x1, y0 + 12.0))),
-                Zone::Gain => Some(Rect::from_min_max(pos2(x0 + w * 0.3, y0), pos2(x0 + w * 0.7, y0 + 9.0))),
-            };
-            if let Some(lit) = lit {
+            let y0 = r.top();
+            if let Some(lit) = zone_rect(zone, *r) {
                 lane_clip.rect_filled(lit, 2.0, app.theme.lit);
             }
             if dragged_zone == Some(Zone::Gain) {

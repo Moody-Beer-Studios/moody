@@ -198,6 +198,17 @@ impl App {
             Pick::Section(id) => {
                 (self.section_blocks(sections_rect(lanes)).into_iter().find(|(s, _)| s.id == id).map(|(_, r)| r)?, 110.0)
             }
+            Pick::Signature(bar) if !self.tempo().signatures().iter().any(|s| s.bar == bar) => {
+                // Not there yet: the field opens where the signature would start.
+                let x = self.x_of(tempo_rect(lanes), self.tempo().bar_start_secs(bar));
+                (
+                    Rect::from_min_size(
+                        pos2(x + 1.0, tempo_rect(lanes).top() + 1.0),
+                        vec2(0.0, tempo_rect(lanes).height() - 2.0),
+                    ),
+                    56.0,
+                )
+            }
             _ => (self.tempo_marks(tempo_rect(lanes)).into_iter().find(|m| m.pick == pick).map(|m| m.rect)?, 56.0),
         };
         Some(Rect::from_min_size(rect.min, vec2(rect.width().max(least), rect.height())))
@@ -209,8 +220,10 @@ impl App {
         match pick {
             Pick::Section(id) => self.sections().into_iter().find(|s| s.id == id).map(|s| s.name),
             Pick::Tempo(beat) => tempo.points().iter().find(|p| p.beat == beat).map(|p| bpm_text(p.bpm)),
+            // The signature in force, which is the bar's own when it has one.
             Pick::Signature(bar) => {
-                tempo.signatures().iter().find(|s| s.bar == bar).map(|s| format!("{}/{}", s.beats_per_bar, s.beat_unit))
+                let s = tempo.signature_at_bar(bar);
+                Some(format!("{}/{}", s.beats_per_bar, s.beat_unit))
             }
         }
     }
@@ -227,6 +240,7 @@ impl App {
         down: bool,
         released: bool,
         snap: bool,
+        alt: bool,
         now: f64,
     ) {
         let (sections, tempo) = (sections_rect(lanes), tempo_rect(lanes));
@@ -239,7 +253,7 @@ impl App {
                 _ => {
                     self.finish_lane_edit(true);
                     match over.filter(|p| inside(*p)) {
-                        Some(p) => self.press_lane(lanes, p, sections.contains(p), snap, now),
+                        Some(p) => self.press_lane(lanes, p, sections.contains(p), snap, alt, now),
                         None => self.lane.picked = None,
                     }
                 }
@@ -268,10 +282,17 @@ impl App {
         });
     }
 
-    fn press_lane(&mut self, lanes: Rect, p: Pos2, in_sections: bool, snap: bool, now: f64) {
-        let found = match in_sections {
-            true => self.section_at(sections_rect(lanes), p),
-            false => self.tempo_at(tempo_rect(lanes), p).map(|pick| (pick, Zone::Body)),
+    fn press_lane(&mut self, lanes: Rect, p: Pos2, in_sections: bool, snap: bool, alt: bool, now: f64) {
+        let found = match (in_sections, alt) {
+            (true, _) => self.section_at(sections_rect(lanes), p),
+            // With ⌥ only signatures count: a double click edits one, or adds one.
+            (false, true) => self
+                .tempo_marks(tempo_rect(lanes))
+                .iter()
+                .rev()
+                .find(|m| matches!(m.pick, Pick::Signature(_)) && m.rect.contains(p))
+                .map(|m| (m.pick, Zone::Body)),
+            (false, false) => self.tempo_at(tempo_rect(lanes), p).map(|pick| (pick, Zone::Body)),
         };
         let pick = found.map(|(pick, _)| pick);
         let double = self.lane.last.as_ref().is_some_and(|last| {
@@ -301,6 +322,12 @@ impl App {
                 self.lane.drag = orig.map(|orig| Drag { zone, at: p, orig, moved: false });
             }
             (Some(_), false) => {}
+            (None, true) if alt && !in_sections => {
+                let tempo = self.tempo();
+                let bar = tempo.bar_at(tempo.beat_at(self.time_of(lanes, p.x).max(0.0))).0;
+                let pick = Pick::Signature(bar);
+                self.lane.edit = self.edit_text(pick).map(|text| Edit { pick, text: TextField::new(text) });
+            }
             (None, true) => self.add_at(lanes, p, in_sections),
             (None, false) => {}
         }
@@ -432,7 +459,13 @@ impl App {
             }
             Pick::Signature(bar) => {
                 let number = |t: &str| t.trim().parse::<u32>().ok();
-                match text.split_once('/').and_then(|(upper, lower)| Some((number(upper)?, number(lower)?))) {
+                // Written 6/8 or 6 8.
+                let parts = text.split_once('/').or_else(|| text.split_once(char::is_whitespace));
+                match parts.and_then(|(upper, lower)| Some((number(upper)?, number(lower)?))) {
+                    // What is already in force at the bar is not set again.
+                    Some((beats_per_bar, beat_unit))
+                        if tempo.signature_at_bar(bar).beats_per_bar == beats_per_bar
+                            && tempo.signature_at_bar(bar).beat_unit == beat_unit => {}
                     Some((beats_per_bar, beat_unit)) => self.act(
                         "tempo.set_signature",
                         json!({ "beats_per_bar": beats_per_bar, "beat_unit": beat_unit, "at_bar": bar + 1 }),
@@ -535,6 +568,13 @@ impl App {
         for pair in tempo.points().windows(2).filter(|pair| pair[0].ramp) {
             let ends = [pair[0], pair[1]].map(|p| pos2(self.x_of(lanes, tempo.secs_at(p.beat)), height(p.bpm)));
             clip.line_segment(ends, Stroke::new(1.5, theme.faint));
+        }
+        // A signature being added has no mark yet; its field is all there is.
+        if let Some(e) = editing.filter(|e| matches!(e.pick, Pick::Signature(_)))
+            && !self.tempo_marks(tempo_lane).iter().any(|m| m.pick == e.pick)
+            && let Some(wide) = self.edit_rect(lanes, e.pick)
+        {
+            field(&clip, wide, &e.text, FontId::monospace(10.0));
         }
         for mark in self.tempo_marks(tempo_lane) {
             let selected = picked == Some(mark.pick);

@@ -2165,3 +2165,106 @@ fn enter_still_belongs_to_the_palette_and_to_text_being_edited() {
     rig.key(Key::Enter, NONE);
     assert!(!rig.app.playing());
 }
+
+#[test]
+fn the_ruler_marks_the_range_and_either_marker_drags_that_edge_with_any_tool() {
+    let mut rig = Rig::new("range-markers");
+    assert_eq!(rig.app.layout().range_markers, None);
+    rig.app.session_mut().run("range.set", serde_json::json!({ "start": 1.0, "end": 3.0 })).unwrap();
+    rig.frame(vec![], NONE);
+    let (start, end) = rig.app.layout().range_markers.unwrap();
+    let ruler = rig.app.layout().ruler;
+    assert!(ruler.contains(start) && ruler.contains(end) && start.y > ruler.center().y);
+    assert!((start.x - rig.at(1.0, 0, 0.0).x).abs() < 1.0 && (end.x - rig.at(3.0, 0, 0.0).x).abs() < 1.0);
+    let cursor = rig.cursor();
+    // The end marker out to 4 s, off the grid with ⌘, and the start marker in to 2 s.
+    rig.drag(end, pos2(rig.at(4.1, 0, 0.0).x, end.y), CMD);
+    assert!(near(range(&rig), Some((1.0, 4.1))), "{:?}", range(&rig));
+    rig.drag(start, pos2(rig.at(2.0, 0, 0.0).x, start.y), NONE);
+    assert!(near(range(&rig), Some((2.0, 4.1))), "{:?}", range(&rig));
+    assert_eq!(rig.cursor(), cursor, "a marker does not move the playhead");
+    // Any tool: with the Range tool too, and a click on a marker does not clear the range.
+    rig.key(Key::Num2, NONE);
+    let (start, _) = rig.app.layout().range_markers.unwrap();
+    rig.click(start, NONE);
+    assert!(near(range(&rig), Some((2.0, 4.1))));
+}
+
+#[test]
+fn alt_double_click_in_the_tempo_lane_edits_or_adds_a_signature_and_a_plain_one_still_edits_tempo() {
+    let mut rig = Rig::new("signature-edit");
+    // Bars are 120 points wide: the fourth begins at 360.
+    let in_bar_4 = rig.in_tempo(3.0 * 120.0 + 30.0);
+    rig.click(in_bar_4, ALT);
+    rig.click(in_bar_4, ALT);
+    assert_eq!(rig.app.lane_text(), Some("4/4"), "prefilled with the signature in force");
+    rig.key(Key::Backspace, CMD);
+    rig.text("6 8");
+    rig.key(Key::Enter, NONE);
+    let signatures = rig.tempo().signatures().to_vec();
+    assert_eq!(signatures.len(), 2);
+    assert_eq!((signatures[1].bar, signatures[1].beats_per_bar, signatures[1].beat_unit), (3, 6, 8));
+    assert_eq!(rig.app.session().undo_title(), Some("Set time signature"));
+    // The same as is in force at a bar of its own adds nothing, and Escape cancels.
+    rig.wait(1.0);
+    let in_bar_6 = rig.in_tempo(5.0 * 120.0 + 60.0);
+    rig.click(in_bar_6, ALT);
+    rig.click(in_bar_6, ALT);
+    assert_eq!(rig.app.lane_text(), Some("6/8"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.tempo().signatures().len(), 2);
+    rig.wait(1.0);
+    rig.click(in_bar_6, ALT);
+    rig.click(in_bar_6, ALT);
+    rig.text("1");
+    rig.key(Key::Escape, NONE);
+    assert_eq!((rig.app.lane_text(), rig.tempo().signatures().len()), (None, 2));
+    // Nonsense is refused and the editor closes.
+    rig.wait(1.0);
+    rig.click(in_bar_6, ALT);
+    rig.click(in_bar_6, ALT);
+    rig.key(Key::Backspace, CMD);
+    rig.text("0/4");
+    rig.key(Key::Enter, NONE);
+    assert_eq!((rig.app.lane_text(), rig.tempo().signatures().len()), (None, 2));
+    assert!(rig.app.message().contains("whole numbers"), "{}", rig.app.message());
+    // A plain double click still edits the tempo.
+    rig.wait(1.0);
+    rig.double_click(rig.in_tempo(10.0));
+    assert_eq!(rig.app.lane_text(), Some("120"));
+}
+
+#[test]
+fn items_in_take_rows_have_fade_and_gain_handles_and_the_body_still_swipes() {
+    let mut rig = Rig::new("takes-handles");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let take = rig.lane_item(1);
+    let pps = rig.app.layout().pps as f32;
+    let title = rig.app.session().undo_title().map(str::to_string);
+    // The fade-in handle, in the top left corner of the item.
+    let corner = rig.on_lane(1.0, 1, 0.0) + vec2(3.0, 5.0);
+    rig.drag(corner, corner + vec2(30.0, 0.0), NONE);
+    assert!((rig.lane_item(1).fade_in.len - (30.0 / pps) as f64).abs() < 1e-3, "{:?}", rig.lane_item(1).fade_in);
+    assert_eq!(rig.app.session().undo_title(), Some("Set fade in"));
+    rig.key(Key::Z, CMD);
+    assert_eq!((rig.lane_item(1), rig.app.session().undo_title().map(str::to_string)), (take.clone(), title.clone()));
+    // The fade-out handle too.
+    let corner = rig.on_lane(3.0, 1, 0.0) + vec2(-3.0, 5.0);
+    rig.drag(corner, corner - vec2(30.0, 0.0), NONE);
+    assert!(rig.lane_item(1).fade_out.len > 0.1);
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.lane_item(1), take);
+    // The gain handle: up is louder, a tenth of a decibel a point.
+    let top = rig.on_lane(2.0, 1, 0.0) + vec2(0.0, 5.0);
+    rig.drag(top, top - vec2(0.0, 30.0), NONE);
+    assert!((rig.lane_item(1).gain_db - take.gain_db - 3.0).abs() < 1e-6, "{}", rig.lane_item(1).gain_db);
+    assert_eq!(rig.app.session().undo_title(), Some("Set item gain"));
+    rig.key(Key::Z, CMD);
+    assert_eq!((rig.lane_item(1), rig.app.session().undo_title().map(str::to_string)), (take.clone(), title));
+    // Elsewhere in the body, a swipe still comps.
+    let comp = rig.comp(0);
+    rig.drag(rig.on_lane(1.6, 0, 0.6), rig.on_lane(2.4, 0, 0.6), NONE);
+    assert_ne!(rig.comp(0), comp);
+    assert_eq!(rig.lane_item(1), take);
+}
