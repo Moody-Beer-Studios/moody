@@ -1,7 +1,7 @@
 //! The document. Plain data: positions are in seconds, levels in decibels, and nothing is
 //! stored in samples (ARCHITECTURE §4 to §6).
 
-use crate::{ClickPattern, CompSeg, CompositionId, Error, ItemId, LaneId, Section, SourceId, TempoMap, TrackId};
+use crate::{ClickPattern, CompSeg, CompositionId, Error, ItemId, LaneId, Section, SourceId, StackShape, TempoMap, TrackId};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The version of the file format this build reads and writes.
@@ -62,6 +62,10 @@ pub struct Track {
     /// takes have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comp: Vec<CompSeg>,
+    /// The level and fades of the stacks that have their own, by time. Only a track with
+    /// takes keeps any: without takes they are in its items.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stack_shapes: Vec<StackShape>,
     pub children: Vec<Track>,
 }
 
@@ -382,6 +386,7 @@ impl Track {
             },
             lanes: vec![Lane::new("Take 1")],
             comp: Vec::new(),
+            stack_shapes: Vec::new(),
             children: Vec::new(),
         }
     }

@@ -173,7 +173,14 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   audio.
 - A comp range never extends past the audio of its take: swipes and boundaries stop at the
   take's items, and trimming or moving a take's item takes the comp along (a boundary on
-  an edge follows it outwards, into free time only).
+  an edge follows it outwards, into free time only). Moving a take's item moves the part
+  of the comp over it.
+- In the top row, each **stack** (a stretch where the track's lanes overlap; items that
+  only touch are separate stacks) behaves as one item: a click selects all of its items on
+  every lane, a drag moves them in time with the comp riding along, and Delete removes them.
+- A stack has its own level and fade-in and fade-out, laid over whatever the comp plays, so
+  a fade can run across comp boundaries. They follow the stack when it is moved, split or
+  joined, and are worked into the items when the track loses its takes or is flattened.
 - Loop recording stacks one take per pass. `T` shows or hides take lanes.
 - *Flatten comp* turns the comp into ordinary items on request, and only on request.
 

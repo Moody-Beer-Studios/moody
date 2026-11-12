@@ -356,7 +356,7 @@ impl App {
                 if self.session.view().selection.items.contains(&item.id) {
                     c.lane_clip.rect_stroke(r, 3.0, Stroke::new(1.0, self.theme.accent), StrokeKind::Inside);
                 }
-                self.draw_wave(mesh, item, r, span, self.theme.wave(tint(colour, 0.35 * strength, self.theme.lane)));
+                self.draw_wave(mesh, item, None, r, span, self.theme.wave(tint(colour, 0.35 * strength, self.theme.lane)));
                 for region in regions.iter().filter(|g| g.lane == lane.id) {
                     let (a, b) = (item.start.max(region.start), item.end().min(region.end));
                     if b <= a {
@@ -369,7 +369,7 @@ impl App {
                         tint(colour, 0.24 * strength, self.theme.lane),
                     );
                     let span = (xa.max(span.0).floor(), xb.min(span.1));
-                    self.draw_wave(mesh, item, r, span, self.theme.wave(tint(colour, strength, self.theme.lane)));
+                    self.draw_wave(mesh, item, None, r, span, self.theme.wave(tint(colour, strength, self.theme.lane)));
                 }
             }
         }

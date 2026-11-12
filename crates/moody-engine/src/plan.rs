@@ -5,7 +5,9 @@ use crate::click::ClickSamples;
 use crate::media::{Audio, Media};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
-use moody_model::{ClickSound, CompositionId, Content, Fade, FadeShape, LaneId, Piece, Project, TempoMap, Track, TrackId};
+use moody_model::{
+    ClickSound, CompositionId, Content, Envelope, Fade, FadeShape, LaneId, Piece, Project, TempoMap, Track, TrackId,
+};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -42,6 +44,8 @@ pub(crate) struct PlanItem {
     pub gain: f32,
     pub fade_in: Fade,
     pub fade_out: Fade,
+    /// The fades of the stack the item is in, laid over its own (DESIGN §7, Takes).
+    pub outer: Option<Envelope>,
     pub content: PlanContent,
 }
 
@@ -162,6 +166,7 @@ impl Compiler<'_> {
             gain: db_to_gain(item.gain_db),
             fade_in: ramp(item.fade_in, joined(true)),
             fade_out: ramp(item.fade_out, joined(false)),
+            outer: piece.outer,
             content,
         })
     }

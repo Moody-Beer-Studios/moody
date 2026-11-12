@@ -51,11 +51,114 @@ pub struct Region {
 }
 
 /// Part of an item as it is heard: the same item (and id) with a later start or an
-/// earlier end where a comp boundary cuts it off, and the crossfades as its fades.
+/// earlier end where a comp boundary cuts it off, and the crossfades as its fades. In a
+/// stack with a level of its own, that level is in the item's gain.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Piece {
     pub lane: LaneId,
     pub item: Item,
+    /// The fades of the stack the piece is in, which may run across several pieces, so
+    /// they cannot be the piece's own.
+    pub outer: Option<Envelope>,
+}
+
+/// A fade in from `start` and a fade out to `end`, laid over whatever plays between them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Envelope {
+    pub start: f64,
+    pub end: f64,
+    pub fade_in: Fade,
+    pub fade_out: Fade,
+}
+
+impl Envelope {
+    /// The gain, 0 to 1, at `t`.
+    pub fn level(&self, t: f64) -> f64 {
+        let curve = |shape: FadeShape, x: f64| {
+            let x = x.clamp(0.0, 1.0);
+            match shape {
+                FadeShape::Linear => x,
+                FadeShape::EqualPower => (x * std::f64::consts::FRAC_PI_2).sin(),
+            }
+        };
+        let mut level = 1.0;
+        if self.fade_in.len > 0.0 && t < self.start + self.fade_in.len {
+            level *= curve(self.fade_in.shape, (t - self.start) / self.fade_in.len);
+        }
+        if self.fade_out.len > 0.0 && t > self.end - self.fade_out.len {
+            level *= curve(self.fade_out.shape, (self.end - t) / self.fade_out.len);
+        }
+        level
+    }
+}
+
+/// A stretch of a track in which its lanes have material that hangs together: the items
+/// of all lanes, run together where they truly overlap (items that only meet do not).
+/// On a track with takes it is what the top row shows, and works on, as one item.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stack {
+    pub start: f64,
+    pub end: f64,
+    /// Every item of every lane in it.
+    pub items: Vec<ItemId>,
+}
+
+impl Stack {
+    pub fn len(&self) -> f64 {
+        self.end - self.start
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() <= 0.0
+    }
+}
+
+/// The level and fades of a stack, kept on the track for the stacks that have them; a
+/// stack without one is at 0 dB with no fades. `start` and `end` are the stack's, which
+/// is how the two are matched; edits keep them so (`carry_shapes`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StackShape {
+    pub start: f64,
+    pub end: f64,
+    pub gain_db: f64,
+    #[serde(default)]
+    pub fade_in: Fade,
+    #[serde(default)]
+    pub fade_out: Fade,
+}
+
+impl StackShape {
+    /// A stack's shape when it has none of its own.
+    pub fn plain(start: f64, end: f64) -> Self {
+        Self { start, end, gain_db: 0.0, fade_in: Fade::default(), fade_out: Fade::default() }
+    }
+
+    /// Whether it changes nothing, and so need not be kept.
+    pub fn is_plain(&self) -> bool {
+        self.gain_db == 0.0 && self.fade_in.len <= 0.0 && self.fade_out.len <= 0.0
+    }
+
+    /// Shortens the fades so that together they fit in the stack.
+    pub fn fit_fades(&mut self) {
+        let len = (self.end - self.start).max(0.0);
+        self.fade_in.len = self.fade_in.len.clamp(0.0, len);
+        self.fade_out.len = self.fade_out.len.clamp(0.0, len - self.fade_in.len);
+    }
+
+    /// The fades as an envelope, when there are any.
+    pub fn envelope(&self) -> Option<Envelope> {
+        (self.fade_in.len > 0.0 || self.fade_out.len > 0.0).then_some(Envelope {
+            start: self.start,
+            end: self.end,
+            fade_in: self.fade_in,
+            fade_out: self.fade_out,
+        })
+    }
+
+    /// Whether this is the shape of `stack`.
+    pub fn on(&self, stack: &Stack) -> bool {
+        (self.start - stack.start).abs() <= EDGE && (self.end - stack.end).abs() <= EDGE
+    }
 }
 
 impl Track {
@@ -112,10 +215,134 @@ impl Track {
         let mut out = Vec::new();
         for region in regions {
             let Some((lane, items)) = crossfaded.iter().find(|(id, _)| *id == region.lane) else { continue };
-            out.extend(items.iter().filter_map(|item| clip(item, &region)).map(|item| Piece { lane: *lane, item }));
+            out.extend(items.iter().filter_map(|item| clip(item, &region)).map(|item| Piece { lane: *lane, item, outer: None }));
+        }
+        // A piece lies inside one item, and so inside one stack.
+        for piece in &mut out {
+            let mid = (piece.item.start + piece.item.end()) * 0.5;
+            if let Some(shape) = self.stack_shapes.iter().find(|s| s.start - NEAR <= mid && mid <= s.end + NEAR) {
+                piece.item.gain_db += shape.gain_db;
+                piece.outer = shape.envelope();
+            }
         }
         out
     }
+
+    /// The track's stacks, in order of time.
+    pub fn stacks(&self) -> Vec<Stack> {
+        let mut items: Vec<&Item> = self.items().collect();
+        items.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
+        let mut out: Vec<Stack> = Vec::new();
+        for item in items {
+            match out.last_mut() {
+                Some(last) if item.start < last.end - OVERLAP_MIN => {
+                    last.end = last.end.max(item.end());
+                    last.items.push(item.id);
+                }
+                _ => out.push(Stack { start: item.start, end: item.end(), items: vec![item.id] }),
+            }
+        }
+        out
+    }
+
+    /// The stack that `at` is in. Where two meet, the later one.
+    pub fn stack_at(&self, at: f64) -> Option<Stack> {
+        self.stacks().into_iter().rev().find(|s| s.start - NEAR <= at && at <= s.end + NEAR)
+    }
+
+    /// The level and fades of `stack`: its own, or none.
+    pub fn shape_of(&self, stack: &Stack) -> StackShape {
+        self.stack_shapes.iter().find(|s| s.on(stack)).copied().unwrap_or(StackShape::plain(stack.start, stack.end))
+    }
+}
+
+/// The stack shapes of `track` carried over an edit, given the track as it was `before`:
+/// each goes to the stack that now holds the items its stack held. A stack that split
+/// gives each part its level, the fade in to the first and the fade out to the last;
+/// stacks that ran together give theirs the level and fade in of the first and the fade
+/// out of the last. A new item counts as being from the stack it lies over. Shapes whose
+/// items are all gone go; fades are shortened to fit; shapes that do nothing are left out.
+pub fn carry_shapes(track: &Track, before: &Track) -> Vec<StackShape> {
+    let (was, now) = (before.stacks(), track.stacks());
+    let items: Vec<&Item> = track.items().collect();
+    let from = |id: ItemId| -> Option<usize> {
+        if let Some(n) = was.iter().position(|s| s.items.contains(&id)) {
+            return Some(n);
+        }
+        let item = items.iter().find(|i| i.id == id)?;
+        let over = |s: &Stack| item.end().min(s.end) - item.start.max(s.start);
+        let best = was.iter().enumerate().filter(|(_, s)| over(s) > OVERLAP_MIN);
+        best.max_by(|a, b| over(a.1).total_cmp(&over(b.1))).map(|(n, _)| n)
+    };
+    let sources: Vec<Vec<usize>> = now
+        .iter()
+        .map(|stack| {
+            let mut found: Vec<usize> = stack.items.iter().filter_map(|id| from(*id)).collect();
+            found.sort_unstable();
+            found.dedup();
+            found
+        })
+        .collect();
+    // The first and the last of the stacks now that each stack before went to.
+    let first = |n: usize| sources.iter().position(|s| s.contains(&n));
+    let last = |n: usize| sources.iter().rposition(|s| s.contains(&n));
+    // A shape is on a stack as it was, or, given by this edit, on one as it is.
+    let shape_on = |stack: &Stack| track.stack_shapes.iter().find(|s| s.on(stack)).copied();
+    let mut out = Vec::new();
+    for (j, (stack, from)) in now.iter().zip(&sources).enumerate() {
+        let mut shape = match (from.first(), from.last()) {
+            (Some(&left), Some(&right)) => {
+                let (l, r) = (shape_on(&was[left]), shape_on(&was[right]));
+                let mut shape = StackShape::plain(stack.start, stack.end);
+                shape.gain_db = l.map_or(0.0, |l| l.gain_db);
+                if first(left) == Some(j) {
+                    shape.fade_in = l.map_or_else(Fade::default, |l| l.fade_in);
+                }
+                if last(right) == Some(j) {
+                    shape.fade_out = r.map_or_else(Fade::default, |r| r.fade_out);
+                }
+                shape
+            }
+            _ => shape_on(stack).unwrap_or(StackShape::plain(stack.start, stack.end)),
+        };
+        (shape.start, shape.end) = (stack.start, stack.end);
+        shape.fit_fades();
+        if !shape.is_plain() {
+            out.push(shape);
+        }
+    }
+    out
+}
+
+/// The items of `track` that change when `shapes` are worked into them, for a track that
+/// is left with no takes and so has nowhere to keep them: the level goes into every item
+/// of the stack, the fade in onto its first item and the fade out onto its last, as far
+/// as they fit there and where they are longer than the item's own.
+pub fn bake(track: &Track, shapes: &[StackShape]) -> Vec<Item> {
+    let mut out = Vec::new();
+    for shape in shapes {
+        let mut items: Vec<Item> = track
+            .items()
+            .filter(|i| {
+                let mid = (i.start + i.end()) * 0.5;
+                shape.start - NEAR <= mid && mid <= shape.end + NEAR
+            })
+            .cloned()
+            .collect();
+        items.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
+        let count = items.len();
+        for (n, item) in items.iter_mut().enumerate() {
+            item.gain_db += shape.gain_db;
+            if n == 0 && shape.fade_in.len > item.fade_in.len {
+                item.fade_in = Fade { len: shape.fade_in.len.min(item.len - item.fade_out.len).max(0.0), ..shape.fade_in };
+            }
+            if n + 1 == count && shape.fade_out.len > item.fade_out.len {
+                item.fade_out = Fade { len: shape.fade_out.len.min(item.len - item.fade_in.len).max(0.0), ..shape.fade_out };
+            }
+        }
+        out.extend(items.into_iter().filter(|item| track.items().all(|was| was != item)));
+    }
+    out
 }
 
 impl Track {
@@ -137,7 +364,7 @@ impl Track {
         let mut out = Vec::new();
         for piece in self.pieces(audition) {
             for region in outside {
-                out.extend(clip(&piece.item, region).map(|item| Piece { lane: piece.lane, item }));
+                out.extend(clip(&piece.item, region).map(|item| Piece { lane: piece.lane, item, outer: piece.outer }));
             }
         }
         out
@@ -422,22 +649,100 @@ fn follow(seg: &mut CompSeg, before: &Lane, after: &Lane, lo: f64, hi: f64) {
     }
 }
 
+/// The comp of `track` with the parts of its segments that lay over an item that was
+/// moved (same id, length and content, another start) moved with it, given the track as
+/// it was `before` the edit. Moved parts win over the segments that stayed where they
+/// overlap. `None` when nothing moved.
+fn ride(track: &Track, before: &Track) -> Option<Vec<CompSeg>> {
+    let mut stayed = Vec::new();
+    let mut moved = Vec::new();
+    for seg in &track.comp {
+        let (Some(was), Some(now)) = (before.lane(seg.lane), track.lane(seg.lane)) else {
+            stayed.push(*seg);
+            continue;
+        };
+        // Where each moved item was, and by how much, made not to overlap one another.
+        let mut shifts: Vec<(f64, f64, f64)> = was
+            .items
+            .iter()
+            .filter_map(|old| {
+                let new = now.items.iter().find(|i| i.id == old.id)?;
+                let same = (new.len - old.len).abs() <= NEAR && new.content == old.content;
+                (same && (new.start - old.start).abs() > NEAR).then_some((old.start, old.end(), new.start - old.start))
+            })
+            .collect();
+        shifts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut reach = f64::NEG_INFINITY;
+        for shift in &mut shifts {
+            shift.0 = shift.0.max(reach);
+            reach = reach.max(shift.1);
+        }
+        let mut from = seg.start;
+        for &(start, end, by) in shifts.iter().filter(|(s, e, _)| e > s) {
+            let (a, b) = (seg.start.max(start), seg.end.min(end));
+            if b - a <= NEAR {
+                continue;
+            }
+            if a > from + NEAR {
+                stayed.push(CompSeg { start: from, end: a, ..*seg });
+            }
+            moved.push(CompSeg { start: a + by, end: b + by, ..*seg });
+            from = from.max(b);
+        }
+        if seg.end > from + NEAR {
+            stayed.push(CompSeg { start: from, end: seg.end, ..*seg });
+        }
+    }
+    if moved.is_empty() {
+        return None;
+    }
+    let mut out = stayed;
+    for seg in moved {
+        out = overlay(&out, seg);
+    }
+    Some(out)
+}
+
+/// `comp` with `seg` laid over it: what was under it is cut back.
+fn overlay(comp: &[CompSeg], seg: CompSeg) -> Vec<CompSeg> {
+    let mut out = Vec::with_capacity(comp.len() + 1);
+    for old in comp {
+        if old.end <= seg.start + NEAR || old.start >= seg.end - NEAR {
+            out.push(*old);
+            continue;
+        }
+        if old.start < seg.start - NEAR {
+            out.push(CompSeg { end: seg.start, ..*old });
+        }
+        if old.end > seg.end + NEAR {
+            out.push(CompSeg { start: seg.end, ..*old });
+        }
+    }
+    out.push(seg);
+    out.sort_by(|a, b| a.start.total_cmp(&b.start));
+    out
+}
+
 /// The comp of `track` made to keep to the rule that a segment never extends past the
 /// audio of the take it plays: each is cut back to its stretch of audio, split where a
 /// gap in the take lies under it, and dropped where there is no audio. Only numbers in
 /// the comp change; no item is touched. Given the track as it `before` an edit, a segment
 /// that sat on the edge of an item that was since trimmed longer follows that edge, into
-/// time no other segment has.
+/// time no other segment has; and, unless the edit set the comp itself, the parts of
+/// segments over an item that was moved go with it (`ride`).
 pub fn fit(track: &Track, before: Option<&Track>) -> Vec<CompSeg> {
-    let mut out = Vec::with_capacity(track.comp.len());
-    for (n, seg) in track.comp.iter().enumerate() {
+    let ridden = before.filter(|b| b.comp == track.comp).and_then(|b| ride(track, b));
+    let comp = ridden.as_ref().unwrap_or(&track.comp);
+    let mut out = Vec::with_capacity(comp.len());
+    for (n, seg) in comp.iter().enumerate() {
         let (Some(lane), mut seg) = (track.lane(seg.lane), *seg) else {
             out.push(*seg);
             continue;
         };
-        if let Some(was) = before.and_then(|b| b.lane(seg.lane)) {
-            let lo = n.checked_sub(1).map_or(0.0, |p| track.comp[p].end);
-            let hi = track.comp.get(n + 1).map_or(f64::INFINITY, |next| next.start);
+        // Following a trimmed edge goes by where the segment was, which a move changed.
+        if let Some(was) = before.and_then(|b| b.lane(seg.lane)).filter(|_| ridden.is_none()) {
+            let lo = n.checked_sub(1).map_or(0.0, |p| comp[p].end);
+            let hi = comp.get(n + 1).map_or(f64::INFINITY, |next| next.start);
             follow(&mut seg, was, lane, lo, hi);
         }
         for (start, end) in within(&spans(lane), seg.start, seg.end) {

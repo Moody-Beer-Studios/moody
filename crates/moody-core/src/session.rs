@@ -128,16 +128,32 @@ impl Txn<'_> {
     /// comp or take items this transaction changed are looked at, so a document that
     /// breaks the rule opens as it is and is put right when that track is next edited.
     /// `before` is the tracks with takes as they were when the transaction began.
+    /// The level and fades of stacks are kept the same way: carried to where the items
+    /// of their stack went, and worked into the items when the track has no takes left.
     fn fit_comps(&mut self, before: &[Track]) -> Result<(), Error> {
         for was in before {
             let Some(now) = self.project.track(was.id) else { continue };
             let items = |t: &Track| t.lanes.iter().map(|l| (l.id, l.items.clone())).collect::<Vec<_>>();
-            if now.comp == was.comp && items(now) == items(was) {
+            if now.comp == was.comp && now.stack_shapes == was.stack_shapes && items(now) == items(was) {
                 continue;
             }
             let comp = moody_model::comp::fit(now, Some(was));
             if comp != now.comp {
                 self.apply(Op::SetComp { track: was.id, comp })?;
+            }
+            let now = self.project.track(was.id).expect("the track was just found");
+            let shapes = moody_model::comp::carry_shapes(now, was);
+            if !now.has_takes() {
+                // No hidden level: what the stacks had goes into the items.
+                let baked = moody_model::comp::bake(now, &shapes);
+                if !now.stack_shapes.is_empty() {
+                    self.apply(Op::SetStackShapes { track: was.id, shapes: Vec::new() })?;
+                }
+                for item in baked {
+                    self.apply(Op::SetItem(item))?;
+                }
+            } else if shapes != now.stack_shapes {
+                self.apply(Op::SetStackShapes { track: was.id, shapes })?;
             }
         }
         Ok(())

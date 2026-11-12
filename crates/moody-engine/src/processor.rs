@@ -257,7 +257,11 @@ impl Processor {
                 let b = (frames_until(item.end - t0, rate) as usize).min(n);
                 let (fade_in, fade_out) = (item.fade_in, item.fade_out);
                 let (in_end, out_start) = (item.start + fade_in.len, item.end - fade_out.len);
-                if (fade_in.len > 0.0 && t0 < in_end) || (fade_out.len > 0.0 && t1 > out_start) {
+                // The stack's fades, when this block reaches into them.
+                let outer = item.outer.filter(|o| {
+                    (o.fade_in.len > 0.0 && t0 < o.start + o.fade_in.len) || (o.fade_out.len > 0.0 && t1 > o.end - o.fade_out.len)
+                });
+                if (fade_in.len > 0.0 && t0 < in_end) || (fade_out.len > 0.0 && t1 > out_start) || outer.is_some() {
                     for (i, gain) in g.iter_mut().enumerate().take(b).skip(a) {
                         let t = t0 + i as f64 / rate;
                         *gain = item.gain;
@@ -266,6 +270,14 @@ impl Processor {
                         }
                         if fade_out.len > 0.0 && t > out_start {
                             *gain *= curve(fade_out.shape, (item.end - t) / fade_out.len);
+                        }
+                        if let Some(o) = &outer {
+                            if o.fade_in.len > 0.0 && t < o.start + o.fade_in.len {
+                                *gain *= curve(o.fade_in.shape, (t - o.start) / o.fade_in.len);
+                            }
+                            if o.fade_out.len > 0.0 && t > o.end - o.fade_out.len {
+                                *gain *= curve(o.fade_out.shape, (o.end - t) / o.fade_out.len);
+                            }
                         }
                     }
                 } else {

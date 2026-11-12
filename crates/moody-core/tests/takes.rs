@@ -356,13 +356,13 @@ fn a_swipe_is_clipped_to_the_audio_of_the_take_and_makes_one_segment_for_each_it
 }
 
 #[test]
-fn moving_or_deleting_a_take_item_cuts_its_segment_back_to_where_the_audio_is() {
+fn moving_a_take_item_takes_its_segment_along_and_deleting_it_removes_the_segment() {
     let (mut s, id) = fixture();
     let take = record(&mut s, id, 3.0, 7.0);
     let lane = track(&s, id).lanes[1].id;
     let before = s.project().clone();
     on_item(&mut s, take, "item.move_by", json!({ "seconds": 1.0 }));
-    assert_eq!(spans(&s, id), [(4.0, 7.0, lane)]);
+    assert_eq!(spans(&s, id), [(4.0, 8.0, lane)], "the comp rides the item");
     assert!(s.undo());
     assert_eq!(s.project(), &before);
     on_item(&mut s, take, "item.delete", json!(null));
@@ -379,10 +379,11 @@ fn splitting_a_take_item_leaves_one_segment_over_the_audio_that_runs_on() {
     on_item(&mut s, take, "item.split_at", json!({ "seconds": 5.0 }));
     assert_eq!(track(&s, id).lanes[1].items.len(), 2);
     assert_eq!(spans(&s, id), [(3.0, 7.0, lane)], "touching items are one stretch of audio");
-    // A gap opened between the halves splits the segment, one for each item.
+    // A gap opened between the halves splits the segment: the part over the half that
+    // moved goes with it.
     let right = track(&s, id).lanes[1].items[1].id;
     on_item(&mut s, right, "item.move_by", json!({ "seconds": 1.0 }));
-    assert_eq!(spans(&s, id), [(3.0, 5.0, lane), (6.0, 7.0, lane)]);
+    assert_eq!(spans(&s, id), [(3.0, 5.0, lane), (6.0, 8.0, lane)]);
 }
 
 #[test]

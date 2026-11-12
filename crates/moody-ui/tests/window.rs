@@ -2357,3 +2357,82 @@ fn a_drag_carries_a_signature_to_the_nearest_bar_that_has_none_and_alt_carries_a
     rig.drag(rig.in_tempo(from + 5.0), rig.in_tempo(from + 5.0 - 240.0), ALT);
     assert_eq!(bars(&rig), [(1, 4), (3, 4), (4, 5), (6, 5)]);
 }
+
+/// The ids of every item of track `row`.
+fn ids(rig: &Rig, row: usize) -> std::collections::BTreeSet<ItemId> {
+    rig.items(row).iter().map(|i| i.id).collect()
+}
+
+#[test]
+fn a_click_on_the_top_row_of_a_track_with_takes_selects_the_whole_stack_and_delete_removes_it() {
+    let mut rig = Rig::new("stack-select");
+    rig.record(0, 1.0, 3.0);
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    assert_eq!(rig.app.session().view().selection.items, ids(&rig, 0), "the main item and the take");
+    assert_eq!(rig.selected(), 2);
+    // A plain click on empty space deselects, as anywhere.
+    rig.wait(1.0);
+    rig.click(rig.at(8.0, 0, 0.6), NONE);
+    assert_eq!(rig.selected(), 0);
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    rig.key(Key::Backspace, NONE);
+    assert!(rig.items(0).is_empty() && rig.items(1).len() == 1);
+}
+
+#[test]
+fn dragging_a_stack_moves_the_items_of_every_lane_and_the_comp_together_as_one_undo_step() {
+    let mut rig = Rig::new("stack-move");
+    rig.record(0, 1.0, 3.0);
+    let (before, comp) = (rig.items(0), rig.comp(0));
+    rig.drag(rig.at(2.0, 0, 0.6), rig.at(3.0, 0, 0.6), NONE);
+    let after = rig.items(0);
+    let by = after[0].start - before[0].start;
+    assert!((by - 1.0).abs() < 1e-9, "moved by {by}");
+    for (a, b) in before.iter().zip(&after) {
+        assert_eq!((b.id, b.start, b.len), (a.id, a.start + by, a.len));
+    }
+    assert_eq!(rig.comp(0), comp.iter().map(|(s, e, l)| (s + by, e + by, *l)).collect::<Vec<_>>());
+    assert_eq!(rig.tracks()[1].items().next().unwrap().start, 0.0, "it stays on its track and leaves the other alone");
+    assert_eq!(rig.app.session().undo_title(), Some("Move items"));
+    rig.key(Key::Z, CMD);
+    assert_eq!((rig.items(0), rig.comp(0)), (before, comp));
+    assert_eq!(rig.app.session().undo_title(), Some("Record"));
+}
+
+#[test]
+fn the_corners_and_top_of_a_stack_set_its_fades_and_level() {
+    let mut rig = Rig::new("stack-shape");
+    rig.record(0, 1.0, 3.0);
+    let items = rig.written();
+    let shape = |rig: &Rig| rig.tracks()[0].stack_shapes.first().copied();
+    let top = |rig: &Rig, secs: f64, dx: f32| rig.at(secs, 0, 0.0) + vec2(dx, 5.0);
+    // The top middle: up 30 points is 3 dB.
+    rig.drag(top(&rig, 2.0, 0.0), top(&rig, 2.0, 0.0) + vec2(0.0, -30.0), NONE);
+    assert!((shape(&rig).unwrap().gain_db - 3.0).abs() < 1e-3);
+    assert_eq!(rig.app.session().undo_title(), Some("Set comp level"));
+    rig.wait(1.0);
+    rig.drag(top(&rig, 0.0, 5.0), top(&rig, 0.5, 5.0), NONE);
+    assert!((shape(&rig).unwrap().fade_in.len - 0.5).abs() < 1e-3);
+    assert_eq!(rig.app.session().undo_title(), Some("Set comp fade in"));
+    rig.wait(1.0);
+    rig.drag(top(&rig, 4.0, -5.0), top(&rig, 3.0, -5.0), NONE);
+    let s = shape(&rig).unwrap();
+    assert!((s.fade_out.len - 1.0).abs() < 1e-3 && (s.start, s.end) == (0.0, 4.0));
+    assert_eq!(rig.written(), items, "no item changed");
+    // What plays carries it.
+    let pieces = rig.tracks()[0].pieces(None);
+    assert!(pieces.iter().all(|p| p.outer.is_some() && (p.item.gain_db - 3.0).abs() < 1e-3));
+}
+
+#[test]
+fn a_comp_boundary_handle_wins_over_the_stack_it_sits_on() {
+    let mut rig = Rig::new("stack-boundary");
+    rig.record(0, 1.0, 3.0);
+    let (items, selection) = (rig.written(), rig.app.session().view().selection.items.clone());
+    rig.drag(rig.at(3.0, 0, 0.5), rig.at(2.5, 0, 0.5), NONE);
+    assert_eq!(rig.comp(0), [(1.0, 2.5, 1)]);
+    assert_eq!(rig.written(), items);
+    assert_eq!(rig.app.session().view().selection.items, selection, "the stack was not picked up");
+    assert_ne!(selection, ids(&rig, 0));
+}

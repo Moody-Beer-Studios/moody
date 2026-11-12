@@ -608,6 +608,26 @@ fn a_comp_over_a_gap_in_the_take_is_silent_there_and_an_audition_plays_the_take_
     assert!(approx(left[at(1.0)], 0.0) && approx(left[at(3.0)], 0.5) && approx(left[at(5.0)], 0.0));
 }
 
+#[test]
+fn a_stack_fade_runs_across_a_comp_boundary_and_its_level_is_heard_on_every_lane() {
+    let mut rig = Rig::new();
+    let (track, _, _) = comped(&mut rig, 0.0, 6.0);
+    let linear = |len: f64| Fade { len, shape: FadeShape::Linear };
+    let shape = StackShape { gain_db: -6.0, fade_in: linear(1.0), fade_out: linear(4.0), ..StackShape::plain(0.0, 6.0) };
+    rig.apply(Op::SetStackShapes { track, shapes: vec![shape] });
+    let (left, _) = rig.render(48_000, 0.0, 6.0);
+    let at = |secs: f64| (secs * 48_000.0) as usize;
+    let g = 10f32.powf(-6.0 / 20.0);
+    // In: halfway up at 0.5 s. Out: from 2 s to 6 s, over the take and back onto the main lane.
+    for (secs, level) in [(0.5, 0.5 * g), (1.5, g), (3.0, 0.5 * g * 0.75), (5.0, g * 0.25)] {
+        assert!(approx(left[at(secs)], level), "at {secs} s the level is {}, not {level}", left[at(secs)]);
+    }
+    // The comp's own crossfade at 4 s is still the only change there: no step in the fade.
+    let zone = &left[at(3.9)..at(4.1)];
+    let step = zone.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+    assert!(step < 0.01, "a jump of {step} at the boundary");
+}
+
 /// Two items on one lane, 0 to 1 s and 0.9 to 2 s, overlapping 100 ms, with a constant
 /// level each. Returns the render of 0 to 2 s at 48 kHz.
 fn overlapped(level_a: f32, level_b: f32, shape: FadeShape) -> Vec<f32> {

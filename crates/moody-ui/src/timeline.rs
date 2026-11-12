@@ -9,8 +9,12 @@ use crate::takes::Canvas;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
-use moody_model::{Content, Crossfade, FadeShape, Input, Item, ItemId, LaneId, Parent, TempoMap, TrackId, TrackSlot};
+use moody_model::{
+    ClickPattern, Content, Crossfade, Envelope, FadeShape, Input, Item, ItemId, LaneId, Parent, Stack, TempoMap, Track, TrackId,
+    TrackSlot,
+};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 pub(crate) const HEADER_W: f32 = 200.0;
@@ -109,6 +113,17 @@ pub(crate) enum Press {
         /// ⌥ was held at the press: the drag places a copy and leaves the item.
         copy: bool,
     },
+    /// A press on a stack, the top row of a track with takes, with the Select tool.
+    /// `anchor` is one of its items, by which it is found again as it moves; `orig` is the
+    /// stack as it was, as an item (`stack_item`).
+    Stack {
+        track: TrackId,
+        anchor: ItemId,
+        zone: Zone,
+        at: Pos2,
+        orig: Box<Item>,
+        moved: bool,
+    },
     Empty {
         at: Pos2,
     },
@@ -169,6 +184,22 @@ enum DropShown {
 struct Hit {
     item: ItemId,
     zone: Zone,
+}
+
+/// A stack under the pointer, and the zone of it the pointer is in.
+pub(crate) struct StackHit {
+    track: TrackId,
+    stack: Stack,
+    zone: Zone,
+}
+
+/// A stack as an item, for the gestures and handles items have: its span, and the level
+/// and fades of its shape. It plays nothing itself.
+fn stack_item(track: &Track, stack: &Stack) -> Item {
+    let shape = track.shape_of(stack);
+    let mut item = Item::click(ClickPattern::default(), stack.start, stack.len());
+    (item.gain_db, item.fade_in, item.fade_out) = (shape.gain_db, shape.fade_in, shape.fade_out);
+    item
 }
 
 fn curve(shape: FadeShape, x: f64) -> f32 {
@@ -482,6 +513,25 @@ impl App {
         Some(Hit { item: item.id, zone })
     }
 
+    /// The stack under `p` in the own row of a track with takes, and its zone there. Its
+    /// edges are body for now: a stack is not trimmed as a whole.
+    pub(crate) fn stack_hit(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<StackHit> {
+        if !lanes.contains(p) {
+            return None;
+        }
+        let y = p.y - lanes.top() + self.scroll_y;
+        let row = self.spot(y).filter(|spot| spot.lane.is_none())?.row;
+        let track = self.session.project().track(rows.get(row)?.0).filter(|track| track.has_takes())?;
+        let t = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
+        let stack = track.stacks().into_iter().rfind(|s| t >= s.start && t < s.end)?;
+        let x = ((t - stack.start) * self.pps) as f32;
+        let zone = match zone_at(x, y - self.row_top(row) - 2.0, (stack.len() * self.pps) as f32, self.track_h - 5.0) {
+            Zone::TrimL | Zone::TrimR => Zone::Body,
+            zone => zone,
+        };
+        Some(StackHit { track: track.id, stack, zone })
+    }
+
     /// The crossfade under `p`, and where on it: the overlap of two items on the main lane
     /// of a track without takes. It takes precedence over the items' own zones.
     pub(crate) fn crossfade_at(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<(Crossfade, XZone)> {
@@ -716,12 +766,7 @@ impl App {
         match zone {
             Zone::Body if slip => self.preview("item.slip_by", json!({ "seconds": dt })),
             Zone::Body => {
-                // Either end of the item may be drawn to a point; the nearer one wins.
-                let points = self.snap_points(true, true);
-                let raw = orig.start + dt;
-                let pulls = [raw, raw + orig.len].map(|edge| self.magnet(edge, &points).map(|point| point - edge));
-                let pull = pulls.into_iter().flatten().min_by(|a, b| a.abs().total_cmp(&b.abs())).filter(|_| snap);
-                let start = pull.map_or_else(|| self.place(raw, snap), |pull| (raw + pull).max(0.0));
+                let start = self.moved_start(&orig, dt, snap);
                 let tracks = (dy / track_h).round();
                 let id = if copy { "item.duplicate_to" } else { "item.move_by" };
                 self.preview(id, json!({ "seconds": start - orig.start, "tracks": tracks }));
@@ -741,9 +786,60 @@ impl App {
         }
     }
 
+    /// Where an item that starts at `orig.start` goes when dragged by `dt`: either end of
+    /// it may be drawn to a point, the nearer one winning, else the start to the grid.
+    fn moved_start(&self, orig: &Item, dt: f64, snap: bool) -> f64 {
+        let points = self.snap_points(true, true);
+        let raw = orig.start + dt;
+        let pulls = [raw, raw + orig.len].map(|edge| self.magnet(edge, &points).map(|point| point - edge));
+        let pull = pulls.into_iter().flatten().min_by(|a, b| a.abs().total_cmp(&b.abs())).filter(|_| snap);
+        pull.map_or_else(|| self.place(raw, snap), |pull| (raw + pull).max(0.0))
+    }
+
+    /// A drag on a stack, as a preview: its body moves its items in time (the comp rides
+    /// along), its corners set its fades and its top middle its level, as on an item.
+    fn drag_stack(&mut self, p: Pos2, snap: bool) {
+        let pps = self.pps;
+        let Press::Stack { track, zone, at, orig, moved, .. } = &mut self.press else { return };
+        if !*moved && (p - *at).length() < 3.0 {
+            return;
+        }
+        *moved = true;
+        let (track, zone, orig, dt, dy) = (track.to_string(), *zone, orig.clone(), (p.x - at.x) as f64 / pps, p.y - at.y);
+        let mid = orig.start + orig.len * 0.5;
+        match zone {
+            Zone::FadeIn => {
+                let seconds = (orig.fade_in.len + dt).max(0.0);
+                self.preview("comp.set_fade_in", json!({ "track": track, "at": mid, "seconds": seconds }));
+            }
+            Zone::FadeOut => {
+                let seconds = (orig.fade_out.len - dt).max(0.0);
+                self.preview("comp.set_fade_out", json!({ "track": track, "at": mid, "seconds": seconds }));
+            }
+            Zone::Gain => {
+                let db = (orig.gain_db - dy as f64 * 0.1).clamp(-60.0, 24.0);
+                self.preview("comp.set_gain", json!({ "track": track, "at": mid, "db": db }));
+            }
+            // It stays on its track.
+            Zone::Body | Zone::TrimL | Zone::TrimR => {
+                let start = self.moved_start(&orig, dt, snap);
+                self.preview("item.move_by", json!({ "seconds": start - orig.start }));
+            }
+        }
+    }
+
     /// The waveform of an audio item drawn in `r`, between the screen columns `span`: one
     /// min/max column per point, emitted as a triangle strip into the frame's one mesh.
-    pub(crate) fn draw_wave(&self, mesh: &mut Mesh, item: &Item, r: Rect, span: (f32, f32), wave: Color32) {
+    /// `outer` is the fades of the stack the item is in, when it shows a piece of one.
+    pub(crate) fn draw_wave(
+        &self,
+        mesh: &mut Mesh,
+        item: &Item,
+        outer: Option<&Envelope>,
+        r: Rect,
+        span: (f32, f32),
+        wave: Color32,
+    ) {
         let Content::Audio { source, offset } = &item.content else { return };
         let (Some(audio), Some(peaks)) = (self.media.get(*source), self.peaks.get(source)) else { return };
         let (pps, x0, offset) = (self.pps, r.left(), *offset);
@@ -763,6 +859,9 @@ impl App {
             }
             if item.len - local < item.fade_out.len {
                 fade *= curve(item.fade_out.shape, (item.len - local) / item.fade_out.len);
+            }
+            if let Some(outer) = outer {
+                fade *= outer.level(item.start + local) as f32;
             }
             let top = (hi * amp * fade).clamp(0.5, limit);
             let bottom = (-lo * amp * fade).clamp(0.5, limit);
@@ -956,6 +1055,10 @@ impl App {
         };
         let xhit = over.and_then(|p| self.crossfade_at(lanes, p, &rows));
         let hit = over.and_then(|p| self.hit(lanes, p, &rows)).filter(|_| xhit.is_none() || self.tool != SELECT);
+        // A comp boundary's handle wins over the stack it is on.
+        let stack_hit = over
+            .filter(|p| self.tool == SELECT && self.boundary_at(*p, lanes).is_none())
+            .and_then(|p| self.stack_hit(lanes, p, &rows));
         if let (true, Some(p)) = (pressed, over) {
             if p.y < rect.top() + RULER_H && p.x >= lanes.left() && self.marker_at(p, lanes).is_some() {
                 // A marker of the range moves that edge and leaves the playhead alone.
@@ -1081,12 +1184,34 @@ impl App {
                     }
                     _ => {}
                 }
+            } else if let Some(StackHit { track, stack, zone }) = &stack_hit {
+                // Selecting a stack is selecting all of its items, on every lane, so that
+                // the item actions work on it.
+                let items: BTreeSet<ItemId> = stack.items.iter().copied().collect();
+                let selection = &mut self.session.view_mut().selection.items;
+                let all = items.is_subset(selection);
+                if mods.shift {
+                    match all {
+                        true => selection.retain(|id| !items.contains(id)),
+                        false => selection.extend(items),
+                    }
+                } else {
+                    if !all {
+                        *selection = items;
+                    }
+                    if let Some(found) = self.session.project().track(*track) {
+                        let orig = Box::new(stack_item(found, stack));
+                        let (track, anchor, zone) = (*track, stack.items[0], *zone);
+                        self.press = Press::Stack { track, anchor, zone, at: p, orig, moved: false };
+                    }
+                }
             } else if lanes.contains(p) {
                 self.press = Press::Empty { at: p };
             }
         }
         if let (true, Some(p)) = (down, hover) {
             self.apply_drag(p, snap, mods.ctrl);
+            self.drag_stack(p, snap);
             self.drag_crossfade(p, snap);
             self.drag_range(p, lanes, snap);
             self.drag_header(p, lanes, &rows);
@@ -1119,6 +1244,13 @@ impl App {
                 },
                 // A plain click on one of several selected items selects just that one.
                 Press::Item { id, moved: false, .. } => self.session.view_mut().selection.items = [id].into(),
+                // And on a stack among other selected items, just that stack.
+                Press::Stack { track, anchor, moved: false, .. } => {
+                    let stacks = self.session.project().track(track).map(|t| t.stacks()).unwrap_or_default();
+                    if let Some(stack) = stacks.into_iter().find(|s| s.items.contains(&anchor)) {
+                        self.session.view_mut().selection.items = stack.items.into_iter().collect();
+                    }
+                }
                 _ => {}
             }
             self.session.commit_preview();
@@ -1129,12 +1261,15 @@ impl App {
             _ => xhit.filter(|_| self.tool == SELECT).map(|(_, zone)| zone),
         };
         let dragged_zone = match &self.press {
-            Press::Item { zone, .. } => Some(*zone),
+            Press::Item { zone, .. } | Press::Stack { zone, .. } => Some(*zone),
             _ => None,
         };
         let lane_zone = over.filter(|_| self.tool == SELECT).and_then(|p| self.lane_zone_at(p, lanes));
         let lane_edge = lane_zone.map(|(_, zone)| zone);
-        let active_zone = dragged_zone.or(hit.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone)).or(lane_edge);
+        let active_zone = dragged_zone
+            .or(hit.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone))
+            .or(stack_hit.as_ref().map(|h| h.zone))
+            .or(lane_edge);
         if let Some(zone) = x_zone {
             ui.ctx().set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
         } else if let Some(zone) = active_zone {
@@ -1301,12 +1436,32 @@ impl App {
             }
 
             app.draw_disclosure(&canvas, track, place, y0);
-            // With takes, the row shows what plays: the pieces the engine plays.
-            let shown: Vec<Item> = match track.has_takes() {
-                true => track.pieces(None).into_iter().map(|piece| piece.item).collect(),
-                false => track.items().cloned().collect(),
+            // With takes, the row shows what plays: the pieces the engine plays, over the
+            // stacks they are cut from, each drawn as one item.
+            let shown: Vec<(Item, Option<Envelope>)> = match track.has_takes() {
+                true => track.pieces(None).into_iter().map(|piece| (piece.item, piece.outer)).collect(),
+                false => track.items().map(|item| (item.clone(), None)).collect(),
             };
-            for item in &shown {
+            let mut outlines = Vec::new();
+            for stack in if track.has_takes() { track.stacks() } else { Vec::new() } {
+                if stack.end <= t_left || stack.start >= t_right {
+                    continue;
+                }
+                let r = Rect::from_min_max(pos2(to_x(stack.start), y0 + 2.0), pos2(to_x(stack.end) - 1.0, y1 - 3.0));
+                let all = stack.items.iter().all(|id| selection.items.contains(id));
+                let strength = if props.mute { 0.4 } else { 1.0 };
+                lane_clip.rect_filled(r, 4.0, tint(colour, if all { 0.30 } else { 0.12 } * strength, app.theme.lane));
+                if all {
+                    outlines.push(r);
+                }
+                let pointed = stack_hit.as_ref().is_some_and(|h| h.track == *track_id && h.stack.start == stack.start);
+                let held =
+                    matches!(&app.press, Press::Stack { track, anchor, .. } if track == track_id && stack.items.contains(anchor));
+                if pointed || held {
+                    hot = Some((r, stack_item(track, &stack)));
+                }
+            }
+            for (item, outer) in &shown {
                 if item.end() <= t_left || item.start >= t_right {
                     continue;
                 }
@@ -1346,7 +1501,8 @@ impl App {
                 };
                 if audio.is_some() {
                     let wave = app.theme.wave(tint(colour, strength, app.theme.lane));
-                    app.draw_wave(&mut mesh, item, r, (x0.max(lanes.left()).floor(), (x1 - 1.0).min(lanes.right())), wave);
+                    let span = (x0.max(lanes.left()).floor(), (x1 - 1.0).min(lanes.right()));
+                    app.draw_wave(&mut mesh, item, outer.as_ref(), r, span, wave);
                 }
 
                 if r.width() > 48.0 && track_h > 30.0 {
@@ -1369,6 +1525,9 @@ impl App {
                         lane_clip.line_segment([pos2(r.left(), y), pos2(r.right(), y)], Stroke::new(1.0, app.theme.accent));
                     }
                 }
+            }
+            for r in outlines {
+                lane_clip.rect_stroke(r, 4.0, Stroke::new(1.0, app.theme.accent), egui::StrokeKind::Inside);
             }
             if !track.has_takes() {
                 for x in track.main_lane().crossfades() {

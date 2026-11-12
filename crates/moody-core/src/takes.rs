@@ -7,7 +7,7 @@ use crate::actions::{ActionDef, GLOBAL, TIMELINE, always, edit, has_tracks};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
 use moody_model::comp::{assign, spans, tidy, within};
-use moody_model::{CompSeg, Fade, FadeShape, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN, Op, Track, TrackId};
+use moody_model::{CompSeg, Fade, FadeShape, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN, Op, StackShape, Track, TrackId};
 
 /// A boundary given as a time is found within this of where it is.
 const TOUCH: f64 = 1e-6;
@@ -33,6 +33,17 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("len", "Crossfade length, seconds", None),
         Param::text("shape", "\"equal_power\" or \"linear\"", Some("equal_power")),
     ];
+    const LEVEL: &[Param] = &[
+        Param::text("track", "A track's id", None),
+        Param::num("at", "A time inside the stack, seconds", None),
+        Param::num("db", "Level in decibels", None),
+    ];
+    const STACK_FADE: &[Param] = &[
+        Param::text("track", "A track's id", None),
+        Param::num("at", "A time inside the stack, seconds", None),
+        Param::num("seconds", "Fade length", None),
+        Param::text("shape", "\"equal_power\" or \"linear\"; empty keeps the one it has", Some("")),
+    ];
     const RENAME: &[Param] = &[Param::text("lane", "A lane's id", None), Param::text("name", "The new name", None)];
     const MOVE: &[Param] =
         &[Param::text("lane", "A take lane's id", None), Param::num("by", "Places to move; negative is up", None)];
@@ -41,6 +52,27 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("comp.move_boundary", "Move comp boundary", TIMELINE, BOUNDARY, always, move_boundary),
         edit("comp.set_fade", "Set comp crossfade", TIMELINE, FADE, always, set_fade),
         edit("comp.flatten", "Flatten comp", TIMELINE, &[], has_tracks, flatten),
+        edit("comp.set_gain", "Set comp level", TIMELINE, LEVEL, always, |t, a| {
+            let db = a.num("db");
+            if db.is_nan() || db == f64::INFINITY {
+                return Err(Error::Refused("a level is a number of decibels".into()));
+            }
+            shape_stack(t, a, |shape| shape.gain_db = db)
+        }),
+        edit("comp.set_fade_in", "Set comp fade in", TIMELINE, STACK_FADE, always, |t, a| {
+            let (len, kind) = (a.num("seconds"), fade_shape(a.text("shape"))?);
+            shape_stack(t, a, |shape| {
+                let room = shape.end - shape.start - shape.fade_out.len;
+                shape.fade_in = Fade { len: len.clamp(0.0, room.max(0.0)), shape: kind.unwrap_or(shape.fade_in.shape) };
+            })
+        }),
+        edit("comp.set_fade_out", "Set comp fade out", TIMELINE, STACK_FADE, always, |t, a| {
+            let (len, kind) = (a.num("seconds"), fade_shape(a.text("shape"))?);
+            shape_stack(t, a, |shape| {
+                let room = shape.end - shape.start - shape.fade_in.len;
+                shape.fade_out = Fade { len: len.clamp(0.0, room.max(0.0)), shape: kind.unwrap_or(shape.fade_out.shape) };
+            })
+        }),
         edit("take.rename", "Rename take", TIMELINE, RENAME, always, |t, a| {
             let name = a.text("name").trim().to_string();
             if name.is_empty() {
@@ -173,6 +205,39 @@ fn move_boundary(t: &mut Txn, args: &Args) -> Result<(), Error> {
     set_comp(t, &track, comp)
 }
 
+/// A fade shape by name; `None` for an empty name.
+fn fade_shape(name: &str) -> Result<Option<FadeShape>, Error> {
+    match name {
+        "" => Ok(None),
+        "equal_power" => Ok(Some(FadeShape::EqualPower)),
+        "linear" => Ok(Some(FadeShape::Linear)),
+        other => Err(Error::Refused(format!("a fade is \"equal_power\" or \"linear\", not \"{other}\""))),
+    }
+}
+
+/// Changes the level or fades of the stack at the `at` argument on the `track` argument:
+/// the top row of a track with takes, worked on as one item.
+fn shape_stack(t: &mut Txn, args: &Args, change: impl FnOnce(&mut StackShape)) -> Result<(), Error> {
+    let track = track_arg(t, args)?;
+    if !track.has_takes() {
+        return Err(Error::Refused(format!("track {} has no takes; its items have levels and fades of their own", track.id)));
+    }
+    let at = args.num("at");
+    let stack = track.stack_at(at).ok_or_else(|| Error::Refused(format!("track {} has nothing at {at:.3} s", track.id)))?;
+    let mut shape = track.shape_of(&stack);
+    change(&mut shape);
+    shape.fit_fades();
+    let mut shapes: Vec<StackShape> = track.stack_shapes.iter().copied().filter(|s| !s.on(&stack)).collect();
+    if !shape.is_plain() {
+        shapes.push(shape);
+    }
+    shapes.sort_by(|a, b| a.start.total_cmp(&b.start));
+    if shapes == track.stack_shapes {
+        return Ok(());
+    }
+    t.apply(Op::SetStackShapes { track: track.id, shapes })
+}
+
 /// The crossfade at the boundary at `at` (C-4).
 fn set_fade(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let track = track_arg(t, args)?;
@@ -215,7 +280,9 @@ fn flatten(t: &mut Txn, _: &Args) -> Result<(), Error> {
     }
     for track in tracks {
         let main = &track.lanes[0];
-        let pieces = track.pieces(None);
+        // The stacks' levels and fades are worked into what this leaves once the takes
+        // are gone, as for any track that loses its takes (`Txn::fit_comps`).
+        let pieces = Track { stack_shapes: Vec::new(), ..track.clone() }.pieces(None);
         t.apply(Op::SetComp { track: track.id, comp: Vec::new() })?;
         for lane in &track.lanes[1..] {
             t.apply(Op::RemoveLane(lane.id))?;
