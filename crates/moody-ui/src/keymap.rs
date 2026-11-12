@@ -147,9 +147,9 @@ pub(crate) struct Keymap {
 const NONE: &str = "none";
 
 fn builtin() -> Vec<Bind> {
-    let tools = ["select", "range", "split", "glue", "erase", "mute", "draw", "stretch", "listen"];
+    let tools = ["select", "range", "split", "glue", "erase", "mute", "draw", "stretch", "listen", "comp"];
     let mut binds: Vec<(String, String, Value)> =
-        tools.iter().enumerate().map(|(n, tool)| ((n + 1).to_string(), format!("tool.{tool}"), Value::Null)).collect();
+        tools.iter().enumerate().map(|(n, tool)| (((n + 1) % 10).to_string(), format!("tool.{tool}"), Value::Null)).collect();
     let fixed = [
         ("space", "transport.toggle_play", Value::Null),
         ("enter", "transport.stop_and_return", Value::Null),

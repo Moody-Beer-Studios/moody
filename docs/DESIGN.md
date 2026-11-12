@@ -123,6 +123,7 @@ split, release → back to Select).
 | 7 | Draw | Notes, automation points, empty items |
 | 8 | Stretch | Drag item edges or warp markers to time-stretch |
 | 9 | Listen | Scrub / audition under pointer |
+| 0 | Comp | Swipe over take lanes to choose what the comp plays |
 
 **Smart zones of the Select tool** on an item:
 
@@ -130,7 +131,8 @@ split, release → back to Select).
 - left / right edge → trim
 - top corners → fade in / out handle
 - top edge, centre → item gain
-- on a take lane → swipe to comp
+- on a take lane → the same zones: items there are worked like any other (swiping is the
+  Comp tool's)
 
 The pointer shape changes per zone and the zone lights up before you click, so there is no
 guessing. Zones collapse in a sensible order when an item is too small to show them all
@@ -170,7 +172,7 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   take of its own, played where it was heard, so that nothing else sounds different. Main-lane
   material the recording does not reach stays where it is.
 - The track's top lane is the **comp**: an ordered list of *(time range → take)*. Swiping on
-  a take lane assigns that range to that take. Takes themselves stay whole.
+  a take lane with the Comp tool assigns that range to that take. Takes themselves stay whole.
 - Comp boundaries get a short crossfade that can be dragged; moving a boundary never moves
   audio.
 - A comp range never extends past the audio of its take: swipes and boundaries stop at the
@@ -186,10 +188,10 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 - Items on the main lane of a track with takes are ordinary items, in no stack: where the
   comp leaves the main lane heard they are selected, moved (to other tracks too), copied,
   trimmed, faded and deleted like any other.
-- ⌘-drag on a take's item in its lane row moves it: to another lane row (the main row makes
-  it an ordinary item, and an ordinary item dragged to a take lane becomes a take), and in
-  time once the pointer has gone a little way sideways. The comp goes with it. A plain drag
-  there is still a swipe.
+- With the Select tool a drag on a take's item in its lane row moves it: to another lane row
+  (the main row makes it an ordinary item, and an ordinary item dragged to a take lane
+  becomes a take), and in time once the pointer has gone a little way sideways. The comp goes
+  with it. `⌘` suspends snap, as everywhere.
 - A stack has its own level and fade-in and fade-out, laid over whatever its takes play, so
   a fade can run across comp boundaries; main-lane items keep their own. They follow the stack when it is moved, split or
   joined, and are worked into the items when the track loses its takes or is flattened.

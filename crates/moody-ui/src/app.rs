@@ -25,9 +25,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-pub(crate) const TOOLS: [&str; 9] = ["Select", "Range", "Split", "Glue", "Erase", "Mute", "Draw", "Stretch", "Listen"];
+pub(crate) const TOOLS: [&str; 10] = ["Select", "Range", "Split", "Glue", "Erase", "Mute", "Draw", "Stretch", "Listen", "Comp"];
 /// The tools that do something so far.
-pub(crate) const TOOL_READY: [bool; 9] = [true, true, true, true, true, true, false, false, false];
+pub(crate) const TOOL_READY: [bool; 10] = [true, true, true, true, true, true, false, false, false, true];
 
 pub(crate) const SELECT: usize = 0;
 pub(crate) const RANGE: usize = 1;
@@ -35,6 +35,8 @@ pub(crate) const SPLIT: usize = 2;
 pub(crate) const GLUE: usize = 3;
 pub(crate) const ERASE: usize = 4;
 pub(crate) const MUTE: usize = 5;
+/// Swipes over take lanes choose what the comp plays; its key is 0.
+pub(crate) const COMP: usize = 9;
 
 /// What a track records from when it has not been given an input.
 pub(crate) const DEFAULT_INPUT: Input = Input { first: 1, count: 1 };
@@ -1450,7 +1452,7 @@ impl App {
                 } else {
                     self.theme.faint
                 };
-                let label = egui::RichText::new(format!("{} {}", n + 1, name)).color(colour).size(12.0);
+                let label = egui::RichText::new(format!("{} {}", (n + 1) % 10, name)).color(colour).size(12.0);
                 if ui.add(egui::Label::new(label).sense(egui::Sense::click())).clicked() && self.palette.is_none() {
                     self.tool = n;
                 }

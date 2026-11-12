@@ -2,7 +2,7 @@
 //! rows of its lanes under it, and the swipe, boundary and take-moving gestures. The top row of a
 //! track with takes shows what plays, cut as the engine cuts it.
 
-use crate::app::{App, Rename, SELECT};
+use crate::app::{App, COMP, Rename, SELECT};
 use crate::theme::tint;
 use crate::timeline::{HEADER_W, Press, Zone, zone_at};
 use eframe::egui::{Align2, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
@@ -188,16 +188,29 @@ impl App {
         true
     }
 
-    /// A press in the lanes with the Select tool: on a comp boundary it grabs it, on the
-    /// zone of an item in a lane row it trims, fades or sets the gain of that item, with ⌘
-    /// on the body of one it picks it up to move it, elsewhere on a lane row it begins a
-    /// swipe. Returns whether it was one of these.
-    pub(crate) fn press_takes(&mut self, p: Pos2, lanes: Rect, snap: bool, cmd: bool) -> bool {
-        if self.tool != SELECT || !lanes.contains(p) {
+    /// Whether `p` is over a lane row, where the Comp tool swipes.
+    pub(crate) fn lane_row_at(&self, p: Pos2, lanes: Rect) -> bool {
+        self.spot(p.y - lanes.top() + self.scroll_y).is_some_and(|spot| spot.lane.is_some())
+    }
+
+    /// A press in the lanes that belongs to takes. On a comp boundary it grabs it. With
+    /// the Comp tool a press on a lane row begins a swipe. With the Select tool the items
+    /// in lane rows are worked as on any track: a zone trims, fades or sets the gain, the
+    /// body picks the item up to move it. Returns whether it was one of these.
+    pub(crate) fn press_takes(&mut self, p: Pos2, lanes: Rect, snap: bool) -> bool {
+        if !(self.tool == SELECT || self.tool == COMP) || !lanes.contains(p) {
             return false;
         }
         if let Some((track, at)) = self.boundary_at(p, lanes) {
             self.press = Press::Boundary { track, at, grab: p, moved: false };
+            return true;
+        }
+        if self.tool == COMP {
+            let Some(Spot { row, lane: Some(n) }) = self.spot(p.y - lanes.top() + self.scroll_y) else { return false };
+            let lane = self.track_rows()[row].lanes[n];
+            let at = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
+            let from = self.place_near(at, snap, &self.snap_points(false, false));
+            self.press = Press::Swipe { lane, from, at: p, moved: false };
             return true;
         }
         if let Some((id, zone)) = self.lane_zone_at(p, lanes)
@@ -210,9 +223,7 @@ impl App {
             self.press = Press::Item { id, zone, at: p, orig, moved: false, copy: false };
             return true;
         }
-        // Every modifier is taken on items, so ⌘ at the press is what chooses the move.
-        if cmd
-            && let Some((id, _)) = self.lane_hit(p, lanes)
+        if let Some((id, _)) = self.lane_hit(p, lanes)
             && let Some(found) = self.session.project().item(id)
         {
             let (track, orig) = (found.track.id, Box::new(found.item.clone()));
@@ -220,11 +231,7 @@ impl App {
             self.press = Press::TakeMove { id, track, at: p, orig, moved: false, free: false };
             return true;
         }
-        let Some(Spot { row, lane: Some(n) }) = self.spot(p.y - lanes.top() + self.scroll_y) else { return false };
-        let lane = self.track_rows()[row].lanes[n];
-        let from = self.place_near(self.scroll_t + (p.x - lanes.left()) as f64 / self.pps, snap, &self.snap_points(false, false));
-        self.press = Press::Swipe { lane, from, at: p, moved: false };
-        true
+        false
     }
 
     /// A swipe in progress assigns the range swept so far to its lane; a boundary being
@@ -258,15 +265,15 @@ impl App {
                 let to = self.place_near(at + (p.x - from_x) as f64 / self.pps, snap, &points);
                 self.preview("comp.move_boundary", json!({ "track": track.to_string(), "at": at, "to": to }));
             }
-            Press::TakeMove { .. } => self.drag_take_item(p, lanes, from_x),
+            Press::TakeMove { .. } => self.drag_take_item(p, lanes, from_x, snap),
             _ => {}
         }
     }
 
-    /// A ⌘-drag of an item in a lane row: to the lane row the pointer is level with, and
-    /// in time only once it has gone `FREE` points sideways, then snapped as any item drag
-    /// (⌘ was spent on choosing the move).
-    fn drag_take_item(&mut self, p: Pos2, lanes: Rect, from_x: f32) {
+    /// A drag of an item in a lane row: to the lane row the pointer is level with, and in
+    /// time only once it has gone `FREE` points sideways, so that a change of lane keeps
+    /// the take in time.
+    fn drag_take_item(&mut self, p: Pos2, lanes: Rect, from_x: f32, snap: bool) {
         const FREE: f32 = 8.0;
         let Press::TakeMove { id, track, orig, free, .. } = &mut self.press else { return };
         *free |= (p.x - from_x).abs() > FREE;
@@ -277,7 +284,7 @@ impl App {
         let n = ((below / self.sub_h()).floor().max(0.0) as usize).min(row.lanes.len() - 1);
         let lane = row.lanes[n];
         let seconds = match free {
-            true => self.moved_start(&orig, (p.x - from_x) as f64 / self.pps, true) - orig.start,
+            true => self.moved_start(&orig, (p.x - from_x) as f64 / self.pps, snap) - orig.start,
             false => 0.0,
         };
         self.preview("take.move_item", json!({ "item": id.to_string(), "lane": lane.to_string(), "seconds": seconds }));

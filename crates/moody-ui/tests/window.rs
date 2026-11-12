@@ -1324,6 +1324,13 @@ impl Rig {
         pos2(l.lanes.left() + dx, l.tempo.center().y)
     }
 
+    /// A drag with the Comp tool, and back to the Select tool.
+    fn swipe(&mut self, from: Pos2, to: Pos2) {
+        self.key(Key::Num0, NONE);
+        self.drag(from, to, NONE);
+        self.key(Key::Num1, NONE);
+    }
+
     fn double_click(&mut self, pos: Pos2) {
         self.click(pos, NONE);
         self.click(pos, NONE);
@@ -1805,7 +1812,7 @@ fn a_swipe_on_a_lane_row_comps_that_range_as_one_undo_step() {
     rig.key(Key::T, NONE);
     let items = rig.written();
     // Back to the main lane in the middle of the take, snapped to the eighth-note grid.
-    rig.drag(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5), NONE);
+    rig.swipe(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5));
     assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 1.5, 2), (2.5, 3.0, 2), (3.0, 4.0, 1)]);
     assert_eq!(rig.app.session().undo_title(), Some("Comp range to take"));
     assert_eq!(rig.written(), items, "a swipe changes no item");
@@ -1813,7 +1820,7 @@ fn a_swipe_on_a_lane_row_comps_that_range_as_one_undo_step() {
     assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 3.0, 2), (3.0, 4.0, 1)]);
     assert_eq!(rig.app.session().undo_title(), Some("Record"), "the swipe was a single step");
     // A swipe on the take reaches no further than its audio: it begins at 1 s.
-    rig.drag(rig.on_lane(0.5, 2, 0.5), rig.on_lane(1.5, 2, 0.5), NONE);
+    rig.swipe(rig.on_lane(0.5, 2, 0.5), rig.on_lane(1.5, 2, 0.5));
     assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 3.0, 2), (3.0, 4.0, 1)]);
 }
 
@@ -1822,9 +1829,9 @@ fn a_swipe_across_empty_space_in_a_take_row_assigns_nothing_and_is_no_undo_step(
     let mut rig = Rig::new("takes-swipe-empty");
     rig.record(0, 1.0, 3.0);
     rig.key(Key::T, NONE);
-    rig.drag(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5), NONE);
+    rig.swipe(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5));
     let (comp, revision) = (rig.comp(0), rig.app.session().revision());
-    rig.drag(rig.on_lane(5.0, 1, 0.5), rig.on_lane(6.0, 1, 0.5), NONE);
+    rig.swipe(rig.on_lane(5.0, 1, 0.5), rig.on_lane(6.0, 1, 0.5));
     assert_eq!((rig.comp(0), rig.app.session().revision()), (comp, revision));
     assert_eq!(rig.app.session().undo_title(), Some("Comp range to take"));
 }
@@ -1874,7 +1881,7 @@ fn trimming_a_take_in_its_row_takes_the_boundary_handle_in_the_top_row_with_it()
     assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 3.0, 2), (3.0, 4.0, 1)], "the trim and the comp undo as one");
     // Pulling the left edge out behind the punch takes the start boundary along, into
     // time the first take has given back to the (empty) main lane.
-    rig.drag(rig.on_lane(0.1, 0, 0.5), rig.on_lane(0.9, 0, 0.5), NONE);
+    rig.swipe(rig.on_lane(0.1, 0, 0.5), rig.on_lane(0.9, 0, 0.5));
     assert_eq!(rig.comp(0), [(1.0, 3.0, 2), (3.0, 4.0, 1)]);
     rig.drag(rig.edge(1.0, false, 2), rig.edge(0.5, false, 2), NONE);
     assert_eq!(rig.comp(0), [(0.5, 3.0, 2), (3.0, 4.0, 1)]);
@@ -2107,7 +2114,7 @@ fn the_body_of_a_take_row_still_swipes_and_the_main_row_trims_at_its_edges_too()
     rig.record_over_main(0, 1.0, 3.0);
     rig.key(Key::T, NONE);
     let take = rig.lane_item(1);
-    rig.drag(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5), NONE);
+    rig.swipe(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5));
     assert_eq!(rig.comp(0), [(1.0, 1.5, 1), (2.5, 3.0, 1)]);
     assert_eq!(rig.lane_item(1), take);
     // The main row: its item runs from 0 to 4 s.
@@ -2321,7 +2328,7 @@ fn items_in_take_rows_have_fade_and_gain_handles_and_the_body_still_swipes() {
     assert_eq!((rig.lane_item(2), rig.app.session().undo_title().map(str::to_string)), (take.clone(), title));
     // Elsewhere in the body, a swipe still comps.
     let comp = rig.comp(0);
-    rig.drag(rig.on_lane(1.6, 0, 0.6), rig.on_lane(2.4, 0, 0.6), NONE);
+    rig.swipe(rig.on_lane(1.6, 0, 0.6), rig.on_lane(2.4, 0, 0.6));
     assert_ne!(rig.comp(0), comp);
     assert_eq!(rig.lane_item(2), take);
 }
@@ -2508,13 +2515,13 @@ fn the_edges_of_a_stack_trim_its_takes_and_no_boundary_handle_sits_there() {
 }
 
 #[test]
-fn a_cmd_drag_in_a_lane_row_moves_the_item_to_another_lane_and_a_plain_drag_still_swipes() {
+fn a_drag_in_a_lane_row_moves_the_item_to_another_lane_and_the_comp_tool_swipes() {
     let mut rig = Rig::new("takes-move-item");
     rig.record(0, 1.0, 3.0);
     rig.key(Key::T, NONE);
     let (take, sound) = (rig.lane_item(2), rig.tracks()[0].pieces(None));
     // Straight up to the main row, a little sideways: it stays in time and is heard as it was.
-    rig.drag(rig.on_lane(2.0, 2, 0.6), rig.on_lane(2.0, 0, 0.6) + vec2(5.0, 0.0), CMD);
+    rig.drag(rig.on_lane(2.0, 2, 0.6), rig.on_lane(2.0, 0, 0.6) + vec2(5.0, 0.0), NONE);
     let t = rig.tracks()[0];
     assert_eq!((t.lanes[0].items[0].id, t.lanes[0].items[0].start), (take.id, take.start));
     assert!(t.lanes[2].items.is_empty(), "the lane it left stays");
@@ -2527,7 +2534,7 @@ fn a_cmd_drag_in_a_lane_row_moves_the_item_to_another_lane_and_a_plain_drag_stil
     assert_eq!(rig.lane_item(2), take);
     // Onto the first take and a second later, snapped: the comp goes with it.
     rig.wait(1.0);
-    rig.drag(rig.on_lane(2.0, 2, 0.6), rig.on_lane(3.05, 1, 0.6), CMD);
+    rig.drag(rig.on_lane(2.0, 2, 0.6), rig.on_lane(3.05, 1, 0.6), NONE);
     let first = &rig.tracks()[0].lanes[1].items;
     assert!(first.iter().any(|i| i.id == take.id && i.start == 2.0), "{first:?}");
     assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (2.0, 4.0, 1)]);
@@ -2535,7 +2542,7 @@ fn a_cmd_drag_in_a_lane_row_moves_the_item_to_another_lane_and_a_plain_drag_stil
     // Without ⌘ the body of a take still swipes, and moves nothing.
     let items = rig.written();
     rig.wait(1.0);
-    rig.drag(rig.on_lane(1.4, 1, 0.6), rig.on_lane(2.6, 1, 0.6), NONE);
+    rig.swipe(rig.on_lane(1.4, 1, 0.6), rig.on_lane(2.6, 1, 0.6));
     assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 1.5, 2), (1.5, 2.5, 1), (2.5, 3.0, 2), (3.0, 4.0, 1)]);
     assert_eq!(rig.written(), items);
 }

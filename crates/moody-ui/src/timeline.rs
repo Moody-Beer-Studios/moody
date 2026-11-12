@@ -2,7 +2,7 @@
 //! smart zones) is the one tuned in the M0 spike; what is new is that it shows the real
 //! project and that every gesture ends up as an action.
 
-use crate::app::{App, DEFAULT_INPUT, ERASE, GLUE, MUTE, RANGE, Rename, SELECT, SPLIT};
+use crate::app::{App, COMP, DEFAULT_INPUT, ERASE, GLUE, MUTE, RANGE, Rename, SELECT, SPLIT};
 use crate::field::TextField;
 use crate::lanes::GLOBAL_H;
 use crate::takes::Canvas;
@@ -1158,7 +1158,7 @@ impl App {
                 let (anchor, edge) = self.range_anchor(p, lanes, snap);
                 let before = self.session.view().range;
                 self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: !edge, click_toggles: false };
-            } else if self.press_takes(p, lanes, snap, mods.command) {
+            } else if self.press_takes(p, lanes, snap) {
             } else if let Some((x, zone)) = xhit.filter(|_| self.tool == SELECT) {
                 // Both items are selected, which keeps them out of the snap points and
                 // is what the crossfade actions work on.
@@ -1290,10 +1290,9 @@ impl App {
         };
         let lane_zone = over.filter(|_| self.tool == SELECT).and_then(|p| self.lane_zone_at(p, lanes));
         let lane_edge = lane_zone.map(|(_, zone)| zone);
-        // ⌘ over the body of an item in a lane row: a drag would move it.
+        // Over the body of an item in a lane row a drag would move it.
         let take_grab = matches!(self.press, Press::TakeMove { .. })
             || (self.tool == SELECT
-                && mods.command
                 && matches!(self.press, Press::None)
                 && over.and_then(|p| self.lane_hit(p, lanes)).is_some_and(|(_, zone)| zone == Zone::Body));
         let active_zone = dragged_zone
@@ -1304,6 +1303,11 @@ impl App {
             ui.ctx().set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
         } else if take_grab {
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
+        } else if matches!(self.press, Press::Swipe { .. })
+            || (self.tool == COMP && over.is_some_and(|p| lanes.contains(p) && self.lane_row_at(p, lanes)))
+        {
+            // The hand of the Comp tool, wherever a swipe can begin.
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         } else if let Some(zone) = active_zone {
             ui.ctx().set_cursor_icon(match zone {
                 Zone::Body => CursorIcon::Grab,
@@ -1312,7 +1316,7 @@ impl App {
                 Zone::Gain => CursorIcon::ResizeVertical,
             });
         } else if matches!(self.press, Press::Boundary { .. })
-            || (self.tool == SELECT && over.is_some_and(|p| self.boundary_at(p, lanes).is_some()))
+            || ((self.tool == SELECT || self.tool == COMP) && over.is_some_and(|p| self.boundary_at(p, lanes).is_some()))
         {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if hit.is_some() && self.tool == SPLIT {
