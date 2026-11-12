@@ -167,7 +167,7 @@ impl Rig {
 
     /// Puts the playhead at `secs` and selects the item of the first track.
     fn stand_at(&mut self, secs: f64) {
-        let ruler = pos2(self.at(secs, 0, 0.0).x, self.app.layout().lanes.top() - 10.0);
+        let ruler = pos2(self.at(secs, 0, 0.0).x, self.app.layout().ruler.center().y);
         self.click(ruler, CMD);
         self.click(self.at(secs, 0, 0.6), NONE);
         assert!((self.app.session().view().cursor - secs).abs() < 1e-3);
@@ -319,7 +319,7 @@ fn clicks_select_and_place_the_playhead() {
     rig.click(empty, NONE);
     assert_eq!((rig.selected(), rig.app.session().view().cursor), (0, 6.0));
     // The ruler places it too; with ⌘ exactly.
-    let ruler = pos2(rig.at(3.3, 0, 0.0).x, rig.app.layout().lanes.top() - 10.0);
+    let ruler = pos2(rig.at(3.3, 0, 0.0).x, rig.app.layout().ruler.center().y);
     rig.click(ruler, CMD);
     assert!((rig.app.session().view().cursor - 3.3).abs() < 1e-3);
     rig.key(Key::OpenBracket, NONE);
@@ -555,7 +555,7 @@ fn item_edges_and_the_playhead_win_over_the_grid() {
     rig.drag(grab, rig.at(1.0 + edge + 0.03, 1, 0.6), NONE);
     assert!((rig.items(1)[0].start - edge).abs() < 1e-9, "{}", rig.items(1)[0].start);
     // The end of an item is drawn to things too: here to the playhead, put off the grid.
-    let ruler = rig.app.layout().lanes.top() - 10.0;
+    let ruler = rig.app.layout().ruler.center().y;
     rig.click(pos2(rig.at(9.33, 0, 0.0).x, ruler), CMD);
     let playhead = rig.app.session().view().cursor;
     assert!((playhead - 9.33).abs() < 0.01);
@@ -1309,4 +1309,231 @@ fn r_punches_in_at_the_playhead_or_the_range_with_the_pre_roll_before_it() {
     rig.key(Key::R, NONE);
     assert!(!rig.app.recording() && !rig.app.pre_rolling());
     assert!(rig.app.message().starts_with("cannot record"), "{}", rig.app.message());
+}
+
+impl Rig {
+    /// The point in the Sections lane at `secs`.
+    fn in_sections(&self, secs: f64) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.sections.center().y)
+    }
+
+    /// The point in the Tempo lane `dx` points right of the start of the timeline.
+    fn in_tempo(&self, dx: f32) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() + dx, l.tempo.center().y)
+    }
+
+    fn double_click(&mut self, pos: Pos2) {
+        self.click(pos, NONE);
+        self.click(pos, NONE);
+    }
+
+    fn sections(&self) -> Vec<moody_model::Section> {
+        self.app.session().project().compositions[0].props.sections.clone()
+    }
+
+    fn tempo(&self) -> moody_model::TempoMap {
+        self.app.session().project().compositions[0].props.tempo.clone()
+    }
+
+    /// A window with one section, from 4 s for 8 bars, made by double-clicking.
+    fn with_section(test: &str) -> Self {
+        let mut rig = Rig::new(test);
+        rig.double_click(rig.in_sections(5.0));
+        assert_eq!(rig.sections().len(), 1);
+        rig.wait(1.0);
+        rig
+    }
+}
+
+#[test]
+fn double_clicking_empty_space_in_the_sections_lane_adds_a_section_and_alt_m_a_marker() {
+    let mut rig = Rig::new("section-add");
+    rig.click(rig.in_sections(5.0), NONE);
+    assert!(rig.sections().is_empty(), "one click adds nothing");
+    rig.wait(1.0);
+    rig.double_click(rig.in_sections(5.0));
+    let sections = rig.sections();
+    // The bar under the pointer, which starts at 4 s, for 8 bars of 2 s.
+    assert_eq!((sections[0].name.as_str(), sections[0].start, sections[0].len), ("Section 1", 4.0, 16.0));
+    assert!(sections[0].colour.is_some(), "it gets the next colour of the palette");
+    assert_eq!(rig.app.session().undo_title(), Some("Add section"));
+    assert_eq!(rig.app.session().view().cursor, 0.0, "the playhead stays where it was");
+
+    rig.key(Key::M, ALT);
+    assert_eq!(rig.app.session().undo_title(), Some("Add marker"));
+    assert_eq!(rig.sections().iter().map(|s| s.is_marker()).collect::<Vec<_>>(), [true, false]);
+    assert!(rig.tracks().iter().all(|t| !t.props.mute), "M alone mutes; ⌥M is the marker");
+    assert!(rig.vertices > 800, "the lanes did not stop the tracks being drawn");
+}
+
+#[test]
+fn dragging_a_section_edge_resizes_it_and_dragging_its_body_moves_it_each_as_one_undo_step() {
+    let mut rig = Rig::with_section("section-drag");
+    let edge = rig.in_sections(4.0) + vec2(2.0, 0.0);
+    rig.drag(edge, edge - vec2(121.0, 0.0), NONE);
+    let section = rig.sections()[0].clone();
+    // The start snaps to 2 s; the end stays where it was.
+    assert_eq!((section.start, section.len), (2.0, 18.0));
+    assert_eq!(rig.app.session().undo_title(), Some("Resize section"));
+    rig.key(Key::Z, CMD);
+    assert_eq!((rig.sections()[0].start, rig.sections()[0].len), (4.0, 16.0));
+    assert_eq!(rig.app.session().undo_title(), Some("Add section"), "the drag was a single step");
+
+    rig.wait(1.0);
+    let end = rig.in_sections(20.0) - vec2(2.0, 0.0);
+    rig.drag(end, end - vec2(240.0, 0.0), NONE);
+    assert_eq!((rig.sections()[0].start, rig.sections()[0].len), (4.0, 12.0));
+
+    rig.wait(1.0);
+    let body = rig.in_sections(8.0);
+    rig.drag(body, body + vec2(60.0, 0.0), NONE);
+    assert_eq!((rig.sections()[0].start, rig.sections()[0].len), (5.0, 12.0));
+    assert_eq!(rig.app.session().undo_title(), Some("Move section"));
+    assert_eq!(rig.items(0)[0].start, 0.0, "moving a section moves no audio");
+
+    // Escape takes a drag back.
+    rig.wait(1.0);
+    rig.press(rig.in_sections(8.0), NONE);
+    rig.move_to(rig.in_sections(8.0) + vec2(90.0, 0.0), NONE);
+    rig.move_to(rig.in_sections(8.0) + vec2(120.0, 0.0), NONE);
+    rig.key(Key::Escape, NONE);
+    rig.release(rig.in_sections(8.0) + vec2(120.0, 0.0), NONE);
+    assert_eq!(rig.sections()[0].start, 5.0);
+}
+
+#[test]
+fn double_clicking_a_section_renames_it_in_place() {
+    let mut rig = Rig::with_section("section-rename");
+    rig.click(rig.in_sections(10.0), NONE);
+    assert_eq!(rig.app.lane_text(), None, "one click only picks it");
+    rig.click(rig.in_sections(10.0), NONE);
+    assert_eq!(rig.app.lane_text(), Some("Section 1"));
+
+    // Typing goes to the name: M would otherwise mute the items.
+    rig.key(Key::Backspace, CMD);
+    rig.text("Verse m");
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.app.lane_text(), Some("Verse "));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.lane_text(), None);
+    assert_eq!(rig.sections()[0].name, "Verse ".trim());
+    assert_eq!(rig.app.session().undo_title(), Some("Rename section"));
+    assert!(rig.tracks().iter().all(|t| !t.props.mute));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.sections()[0].name, "Section 1");
+
+    rig.wait(1.0);
+    rig.double_click(rig.in_sections(10.0));
+    rig.text("X");
+    rig.key(Key::Escape, NONE);
+    assert_eq!((rig.app.lane_text(), rig.sections()[0].name.as_str()), (None, "Section 1"));
+}
+
+#[test]
+fn backspace_removes_the_section_that_was_clicked_and_not_the_items() {
+    let mut rig = Rig::with_section("section-remove");
+    rig.click(rig.at(1.0, 0, 0.6), NONE);
+    rig.click(rig.in_sections(10.0), NONE);
+    rig.key(Key::Backspace, NONE);
+    assert!(rig.sections().is_empty());
+    assert_eq!(rig.app.session().undo_title(), Some("Remove section"));
+    assert_eq!(rig.items(0).len(), 1, "the item that was selected is still there");
+
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.sections().len(), 1);
+    // Clicking a track puts the section down, so Backspace is for the items again.
+    rig.click(rig.in_sections(10.0), NONE);
+    rig.click(rig.at(1.0, 0, 0.6), NONE);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.sections().len(), 1);
+    assert!(rig.items(0).is_empty());
+}
+
+#[test]
+fn editing_a_tempo_in_its_lane_changes_the_map() {
+    let mut rig = Rig::new("tempo-edit");
+    rig.click(rig.in_tempo(10.0), NONE);
+    assert_eq!(rig.app.lane_text(), None);
+    rig.click(rig.in_tempo(10.0), NONE);
+    assert_eq!(rig.app.lane_text(), Some("120"));
+    rig.key(Key::Backspace, CMD);
+    rig.text("90");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.tempo().points()[0].bpm, 90.0);
+    assert_eq!(rig.app.session().undo_title(), Some("Set tempo"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.tempo().points()[0].bpm, 120.0);
+
+    // The signature sits beside the tempo that starts at the same place.
+    rig.wait(1.0);
+    rig.double_click(rig.in_tempo(35.0));
+    assert_eq!(rig.app.lane_text(), Some("4/4"));
+    rig.key(Key::Backspace, CMD);
+    rig.text("6/8");
+    rig.key(Key::Enter, NONE);
+    let signature = rig.tempo().signatures()[0];
+    assert_eq!((signature.beats_per_bar, signature.beat_unit), (6, 8));
+    assert_eq!(rig.app.session().undo_title(), Some("Set time signature"));
+
+    // Nonsense is reported and changes nothing.
+    rig.wait(1.0);
+    rig.double_click(rig.in_tempo(10.0));
+    rig.key(Key::Backspace, CMD);
+    rig.text("fast");
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.message().contains("not a tempo"), "{}", rig.app.message());
+    assert_eq!(rig.tempo().points()[0].bpm, 120.0);
+}
+
+#[test]
+fn double_clicking_empty_tempo_space_adds_a_point_that_backspace_removes_but_never_the_first() {
+    let mut rig = Rig::new("tempo-add");
+    let bar_3 = rig.in_tempo(5.0 * 60.0);
+    rig.double_click(bar_3);
+    let points = rig.tempo().points().to_vec();
+    assert_eq!(points.len(), 2);
+    assert_eq!((points[1].beat, points[1].bpm), (8.0, 120.0), "at the bar under the pointer, with the tempo there");
+    assert_eq!(rig.app.session().undo_title(), Some("Set tempo"));
+
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.tempo().points().len(), 1);
+    assert_eq!(rig.items(0).len(), 1);
+
+    rig.wait(1.0);
+    rig.click(rig.in_tempo(10.0), NONE);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.tempo().points().len(), 1, "the first point stays");
+    assert!(!rig.app.message().is_empty());
+}
+
+#[test]
+fn a_ramp_is_drawn_and_keeps_its_ramp_when_its_value_is_edited() {
+    let test = "tempo-ramp";
+    let keymap = "[[bind]]\nkey = \"f5\"\naction = \"tempo.set\"\nargs = { bpm = 60, at_bar = 3, ramp = false }\n\n\
+                  [[bind]]\nkey = \"f6\"\naction = \"tempo.set\"\nargs = { bpm = 180, at_bar = 1, ramp = true }\n";
+    let mut rig = Rig::open_with_keymap(test, vec![wav(&format!("{test}.wav"))], Some(keymap));
+    rig.key(Key::F5, NONE);
+    rig.key(Key::F6, NONE);
+    assert!(rig.tempo().points()[0].ramp);
+    rig.wait(0.1);
+    rig.double_click(rig.in_tempo(10.0));
+    rig.key(Key::Backspace, CMD);
+    rig.text("150");
+    rig.key(Key::Enter, NONE);
+    assert_eq!((rig.tempo().points()[0].bpm, rig.tempo().points()[0].ramp), (150.0, true));
+}
+
+#[test]
+fn alt_brackets_jump_between_sections_and_markers() {
+    let mut rig = Rig::with_section("section-jump");
+    rig.key(Key::M, ALT);
+    assert_eq!(rig.app.session().view().cursor, 0.0);
+    rig.key(Key::CloseBracket, ALT);
+    assert_eq!(rig.app.session().view().cursor, 4.0);
+    rig.key(Key::CloseBracket, ALT);
+    assert_eq!(rig.app.session().view().cursor, 4.0, "there is none after the last");
+    rig.key(Key::OpenBracket, ALT);
+    assert_eq!(rig.app.session().view().cursor, 0.0, "the marker at the start");
 }

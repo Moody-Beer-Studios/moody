@@ -46,3 +46,4 @@ id!(CompositionId);
 id!(TrackId);
 id!(LaneId);
 id!(ItemId);
+id!(SectionId);

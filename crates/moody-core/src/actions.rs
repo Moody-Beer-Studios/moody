@@ -6,8 +6,8 @@ use crate::Error;
 use crate::args::{Args, Param};
 use crate::session::{Placed, Session, Txn};
 use moody_model::{
-    ClickPattern, ClickSound, Colour, Content, Input, Item, ItemId, MAX_SUBDIVISION, Op, Parent, Signature, TempoMap, TempoPoint,
-    Timebase, Track, TrackId, TrackProps, TrackSlot,
+    ClickPattern, ClickSound, Colour, Content, Input, Item, ItemId, MAX_SUBDIVISION, MIN_ITEM_LEN, Op, Parent, Section,
+    SectionId, Signature, TempoMap, TempoPoint, Timebase, Track, TrackId, TrackProps, TrackSlot,
 };
 
 /// Where an action makes sense. Key bindings are resolved per context.
@@ -102,6 +102,29 @@ pub fn standard() -> Vec<ActionDef> {
         Param::num("subdivision", "Clicks per beat: 1 on the beat, 2 for eighths in 4/4", Some(1.0)),
         Param::text("sound", "\"beep\", \"block\" or \"rim\"", Some("beep")),
         Param::text("accents", "Levels from 0 to 1 of the clicks in a bar, by commas; empty for the default", Some("")),
+    ];
+    const SECTION: &[Param] = &[Param::text("id", "A section's id; empty is the one under the cursor", Some(""))];
+    const SECTION_NAME: &[Param] = &[
+        Param::text("id", "A section's id; empty is the one under the cursor", Some("")),
+        Param::text("name", "The new name", None),
+    ];
+    const SECTION_COLOUR: &[Param] = &[
+        Param::text("id", "A section's id; empty is the one under the cursor", Some("")),
+        Param::text("colour", "A colour as #rrggbb, or none for the automatic one", None),
+    ];
+    const SECTION_ADD: &[Param] = &[
+        Param::text("name", "Name; empty numbers the section", Some("")),
+        Param::num("at_bar", CURSOR_BAR, Some(0.0)),
+        Param::num("bars", "Length in bars; 0 runs to the next section, or 8 bars", Some(0.0)),
+        Param::text("colour", "A colour as #rrggbb; empty is the automatic one", Some("")),
+    ];
+    const MARKER_ADD: &[Param] = &[Param::text("name", "Name; empty numbers the marker", Some(""))];
+    const SECTION_MOVE: &[Param] =
+        &[Param::text("id", "The section", None), Param::num("start", "Where it starts, seconds", None)];
+    const SECTION_RESIZE: &[Param] = &[
+        Param::text("id", "The section", None),
+        Param::num("start", "Where it starts, seconds", None),
+        Param::num("len", "How long it is, seconds", None),
     ];
     let mut actions = vec![
         ActionDef {
@@ -200,6 +223,78 @@ pub fn standard() -> Vec<ActionDef> {
             let bar = bar_arg(t, a)?;
             retime(t, |map| map.remove_signature(bar).map(drop))
         }),
+        edit("section.add", "Add section", TIMELINE, SECTION_ADD, always, add_section),
+        edit("marker.add", "Add marker", TIMELINE, MARKER_ADD, always, |t, a| {
+            let name = match a.text("name").trim() {
+                "" => format!("Marker {}", t.composition().props.sections.iter().filter(|s| s.is_marker()).count() + 1),
+                name => name.to_string(),
+            };
+            let marker = Section::new(name, t.view.cursor, 0.0);
+            edit_sections(t, |list| list.push(marker))
+        }),
+        edit("section.rename", "Rename section", TIMELINE, SECTION_NAME, always, |t, a| {
+            let name = a.text("name").trim().to_string();
+            if name.is_empty() {
+                return Err(Error::Refused("a section needs a name".into()));
+            }
+            let id = section_target(t, a.text("id"))?.id;
+            edit_sections(t, |list| list.iter_mut().filter(|s| s.id == id).for_each(|s| s.name = name.clone()))
+        }),
+        edit("section.set_colour", "Set section colour", TIMELINE, SECTION_COLOUR, always, |t, a| {
+            let colour = match a.text("colour").trim() {
+                "none" => None,
+                text => Some(parse_colour(text).ok_or_else(|| Error::Refused(format!("not a colour: \"{text}\"")))?),
+            };
+            let id = section_target(t, a.text("id"))?.id;
+            edit_sections(t, |list| list.iter_mut().filter(|s| s.id == id).for_each(|s| s.colour = colour))
+        }),
+        edit("section.remove", "Remove section", TIMELINE, SECTION, always, |t, a| {
+            let id = section_target(t, a.text("id"))?.id;
+            edit_sections(t, |list| list.retain(|s| s.id != id))
+        }),
+        edit("section.move", "Move section", TIMELINE, SECTION_MOVE, always, |t, a| {
+            let section = section_target(t, a.text("id"))?;
+            let start = a.num("start").max(0.0);
+            let (lo, hi) = room(&t.composition().props.sections, &section);
+            // A region stops at its neighbours; a marker may sit anywhere.
+            let start = if section.is_marker() { start } else { start.clamp(lo, (hi - section.len).max(lo)) };
+            edit_sections(t, |list| list.iter_mut().filter(|s| s.id == section.id).for_each(|s| s.start = start))
+        }),
+        edit("section.resize", "Resize section", TIMELINE, SECTION_RESIZE, always, |t, a| {
+            let section = section_target(t, a.text("id"))?;
+            if section.is_marker() {
+                return Err(Error::Refused("a marker has no length; move it instead".into()));
+            }
+            let (lo, hi) = room(&t.composition().props.sections, &section);
+            let end = (a.num("start") + a.num("len").max(0.0)).min(hi);
+            let start = a.num("start").min(end - MIN_ITEM_LEN).max(lo);
+            let len = (end - start).max(MIN_ITEM_LEN);
+            edit_sections(t, |list| list.iter_mut().filter(|s| s.id == section.id).for_each(|s| (s.start, s.len) = (start, len)))
+        }),
+        ActionDef {
+            id: "cursor.next_section",
+            title: "Move cursor to next section",
+            also: "",
+            contexts: TIMELINE,
+            params: &[],
+            enabled: |s| section_stop(s, true).is_some(),
+            run: Run::Edit(|t, _| {
+                t.view.cursor = section_stop_from(&t.composition().props.sections, t.view.cursor, true).unwrap_or(t.view.cursor);
+                Ok(())
+            }),
+        },
+        ActionDef {
+            id: "cursor.previous_section",
+            title: "Move cursor to previous section",
+            also: "",
+            contexts: TIMELINE,
+            params: &[],
+            enabled: |s| section_stop(s, false).is_some(),
+            run: Run::Edit(|t, _| {
+                t.view.cursor = section_stop_from(&t.composition().props.sections, t.view.cursor, false).unwrap_or(t.view.cursor);
+                Ok(())
+            }),
+        },
         edit("item.split_at_cursor", "Split items at cursor", TIMELINE, &[], can_split, |t, _| split(t, t.view.cursor)),
         edit("item.split_at", "Split items at time", TIMELINE, AT, has_items, |t, a| split(t, a.num("seconds"))),
         edit("item.delete", "Delete items", TIMELINE, &[], has_items, |t, _| {
@@ -336,6 +431,15 @@ const ALSO: &[(&str, &str)] = &[
     ("range.from_selection", "time selection, loop items, punch items"),
     ("select.all_items", "everything"),
     ("select.none", "deselect, clear selection, unselect"),
+    ("section.add", "verse, chorus, intro, part, region, arrangement, structure"),
+    ("marker.add", "locator, flag, cue, bookmark, memo"),
+    ("section.rename", "name, label, title, verse, chorus"),
+    ("section.set_colour", "color, paint, tint, hue"),
+    ("section.remove", "delete section, delete marker, erase"),
+    ("section.move", "shift section, nudge section, marker"),
+    ("section.resize", "lengthen, shorten, crop section"),
+    ("cursor.next_section", "next marker, jump, playhead, verse, chorus"),
+    ("cursor.previous_section", "previous marker, jump, playhead, verse, chorus"),
     ("item.split_at_cursor", "cut, slice, razor"),
     ("item.split_at", "cut, slice"),
     ("item.delete", "remove, erase, clear"),
@@ -581,9 +685,93 @@ fn bar_arg(t: &Txn, args: &Args) -> Result<u32, Error> {
     }
 }
 
+/// Positions closer than this are the same place.
+const NEAR: f64 = 1e-9;
+
+/// Changes the sections of the composition being edited. Nothing happens when `change`
+/// leaves them as they were.
+fn edit_sections(t: &mut Txn, change: impl FnOnce(&mut Vec<Section>)) -> Result<(), Error> {
+    let id = t.view.composition;
+    let mut props = t.composition().props.clone();
+    change(&mut props.sections);
+    if props == t.composition().props {
+        return Ok(());
+    }
+    t.apply(Op::SetComposition { id, props })
+}
+
+/// The section with the given id, or, when `id` is empty, the one under the cursor: a
+/// marker standing on it, else the region it is inside.
+fn section_target(t: &Txn, id: &str) -> Result<Section, Error> {
+    let sections = &t.composition().props.sections;
+    if !id.is_empty() {
+        let id: SectionId = id.parse().map_err(|_| Error::Refused(format!("\"{id}\" is not a section id")))?;
+        return sections.iter().find(|s| s.id == id).cloned().ok_or_else(|| Error::Refused(format!("there is no section {id}")));
+    }
+    let at = t.view.cursor;
+    let marker = sections.iter().find(|s| s.is_marker() && (s.start - at).abs() < 1e-6);
+    let region = sections.iter().find(|s| !s.is_marker() && at >= s.start - NEAR && at < s.end());
+    marker.or(region).cloned().ok_or_else(|| Error::Refused("there is no section under the cursor".into()))
+}
+
+/// How far the region `section` may reach: from the end of the region before it to the
+/// start of the one after it.
+fn room(sections: &[Section], section: &Section) -> (f64, f64) {
+    let others = || sections.iter().filter(|s| !s.is_marker() && s.id != section.id);
+    let lo = others().filter(|s| s.end() <= section.start + NEAR).map(Section::end).fold(0.0, f64::max);
+    let hi = others().filter(|s| s.start >= section.end() - NEAR).map(|s| s.start).fold(f64::INFINITY, f64::min);
+    (lo, hi)
+}
+
+/// The start of the next section or marker after (or before) `from`.
+fn section_stop_from(sections: &[Section], from: f64, forward: bool) -> Option<f64> {
+    let starts = sections.iter().map(|s| s.start);
+    match forward {
+        true => starts.filter(|s| *s > from + 1e-6).min_by(f64::total_cmp),
+        false => starts.filter(|s| *s < from - 1e-6).max_by(f64::total_cmp),
+    }
+}
+
+fn section_stop(s: &Session, forward: bool) -> Option<f64> {
+    let composition = s.project().composition(s.view().composition)?;
+    section_stop_from(&composition.props.sections, s.view().cursor, forward)
+}
+
+/// Adds a section from the start of a bar to the next section, or for a given number of
+/// bars (or 8), and never into the section that follows.
+fn add_section(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let bar = bar_arg(t, args)?;
+    let bars = args.num("bars");
+    if bars < 0.0 || bars.fract() != 0.0 || bars > 10_000.0 {
+        return Err(Error::Refused("a section is a whole number of bars long".into()));
+    }
+    let colour = match args.text("colour").trim() {
+        "" => None,
+        text => Some(parse_colour(text).ok_or_else(|| Error::Refused(format!("not a colour: \"{text}\"")))?),
+    };
+    let tempo = &t.composition().props.tempo;
+    let sections = &t.composition().props.sections;
+    let start = tempo.bar_start_secs(bar);
+    if let Some(inside) = sections.iter().find(|s| !s.is_marker() && start >= s.start - NEAR && start < s.end() - NEAR) {
+        return Err(Error::Refused(format!("that is inside the section \"{}\"", inside.name)));
+    }
+    let next =
+        sections.iter().filter(|s| !s.is_marker() && s.start > start + NEAR).map(|s| s.start).fold(f64::INFINITY, f64::min);
+    let wanted = tempo.bar_start_secs(bar + if bars == 0.0 { 8 } else { bars as u32 });
+    let end = if bars == 0.0 && next.is_finite() { next } else { wanted.min(next) };
+    let name = match args.text("name").trim() {
+        "" => format!("Section {}", sections.iter().filter(|s| !s.is_marker()).count() + 1),
+        name => name.to_string(),
+    };
+    let mut section = Section::new(name, start, end - start);
+    section.colour = colour;
+    edit_sections(t, |list| list.push(section))
+}
+
 /// Changes the tempo map and, in the same step, moves every musical item of the
-/// composition so that it starts on the beat it started on before. Lengths and source
-/// offsets stay: the audio is not stretched.
+/// composition so that it starts on the beat it started on before, and every section so
+/// that its start and end stay on theirs. Lengths and source offsets stay: the audio is
+/// not stretched.
 fn retime(t: &mut Txn, change: impl FnOnce(&mut TempoMap) -> Result<(), moody_model::Error>) -> Result<(), Error> {
     let id = t.view.composition;
     let mut props = t.composition().props.clone();
@@ -592,6 +780,15 @@ fn retime(t: &mut Txn, change: impl FnOnce(&mut TempoMap) -> Result<(), moody_mo
     let new = props.tempo.clone();
     if new == old {
         return Ok(());
+    }
+    let on_beat = |secs: f64| new.secs_at(old.beat_at(secs)).max(0.0);
+    for s in &mut props.sections {
+        let (start, end) = (on_beat(s.start), on_beat(s.end()));
+        // As with items, what the change does not reach keeps its exact position.
+        let moved = (start - s.start).abs() > NEAR || (end - s.end()).abs() > NEAR;
+        if moved {
+            (s.start, s.len) = (start, end - start);
+        }
     }
     t.apply(Op::SetComposition { id, props })?;
     for p in t.items().into_iter().filter(|p| p.item.timebase == Timebase::Musical) {

@@ -6,15 +6,17 @@ mod id;
 pub mod migrate;
 mod op;
 mod project;
+mod section;
 mod tempo;
 
 pub use click::{Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
-pub use id::{CompositionId, ItemId, LaneId, SourceId, TrackId};
+pub use id::{CompositionId, ItemId, LaneId, SectionId, SourceId, TrackId};
 pub use op::Op;
 pub use project::{
     Colour, Composition, CompositionProps, Content, FORMAT, Fade, FadeShape, Input, Item, ItemRef, Lane, MIN_ITEM_LEN, Parent,
     Project, Source, Timebase, Track, TrackProps, TrackSlot,
 };
+pub use section::Section;
 pub use tempo::{BPM_RANGE, Signature, TempoMap, TempoPoint};
 
 use std::fmt;

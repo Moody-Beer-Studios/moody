@@ -4,6 +4,7 @@
 mod app;
 mod commands;
 mod keymap;
+mod lanes;
 mod loader;
 mod machine;
 mod palette;

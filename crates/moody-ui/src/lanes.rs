@@ -1,0 +1,546 @@
+//! The Sections and Tempo lanes between the ruler and the tracks (DESIGN §3, §9):
+//! drawing, hit-testing and the gestures on them. Like every gesture, each ends up as an
+//! action, and a drag is previewed through the session and is one undo step.
+
+use crate::app::App;
+use crate::theme::tint;
+use crate::timeline::RULER_H;
+use eframe::egui::{self, Align2, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
+use moody_model::{Section, SectionId};
+use serde_json::json;
+
+pub(crate) const LANE_H: f32 = 20.0;
+/// The two lanes together.
+pub(crate) const GLOBAL_H: f32 = 2.0 * LANE_H;
+
+/// How close to the end of a region a press resizes it, points.
+const EDGE: f32 = 6.0;
+/// Two presses this close in time, and nearly in place, are a double click. Seconds.
+const DOUBLE_CLICK: f64 = 0.5;
+
+/// Where the ruler is, above the lanes, given where the track lanes are.
+pub(crate) fn ruler_rect(lanes: Rect) -> Rect {
+    Rect::from_min_max(pos2(lanes.left(), lanes.top() - GLOBAL_H - RULER_H), pos2(lanes.right(), lanes.top() - GLOBAL_H))
+}
+
+pub(crate) fn sections_rect(lanes: Rect) -> Rect {
+    Rect::from_min_max(pos2(lanes.left(), lanes.top() - GLOBAL_H), pos2(lanes.right(), lanes.top() - LANE_H))
+}
+
+pub(crate) fn tempo_rect(lanes: Rect) -> Rect {
+    Rect::from_min_max(pos2(lanes.left(), lanes.top() - LANE_H), pos2(lanes.right(), lanes.top()))
+}
+
+/// Something in the lanes that can be picked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pick {
+    Section(SectionId),
+    /// A tempo point, by its beat.
+    Tempo(f64),
+    /// A signature, by its bar.
+    Signature(u32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Zone {
+    Body,
+    Left,
+    Right,
+}
+
+/// A section being dragged. `orig` is how it was when the press began.
+struct Drag {
+    zone: Zone,
+    at: Pos2,
+    orig: Section,
+    moved: bool,
+}
+
+/// A value being typed into its lane.
+struct Edit {
+    pick: Pick,
+    text: String,
+}
+
+/// The last press in a lane, to tell a double click.
+struct Click {
+    sections: bool,
+    pick: Option<Pick>,
+    at: Pos2,
+    time: f64,
+}
+
+#[derive(Default)]
+pub(crate) struct Lanes {
+    /// Clicked last; Backspace and Delete remove it.
+    picked: Option<Pick>,
+    drag: Option<Drag>,
+    edit: Option<Edit>,
+    last: Option<Click>,
+}
+
+impl Lanes {
+    pub(crate) fn editing(&self) -> bool {
+        self.edit.is_some()
+    }
+}
+
+/// Where a tempo point or a signature is drawn and picked.
+struct Mark {
+    pick: Pick,
+    rect: Rect,
+    label: String,
+    x: f32,
+}
+
+fn flag_width(name: &str) -> f32 {
+    8.0 + name.chars().count() as f32 * 5.6
+}
+
+fn mono_width(text: &str) -> f32 {
+    text.chars().count() as f32 * 6.0
+}
+
+fn bpm_text(bpm: f64) -> String {
+    if (bpm - bpm.round()).abs() < 0.05 { format!("{bpm:.0}") } else { format!("{bpm:.1}") }
+}
+
+fn hex(colour: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", colour[0], colour[1], colour[2])
+}
+
+impl App {
+    /// The name or value being typed into a lane, if any.
+    pub fn lane_text(&self) -> Option<&str> {
+        self.lane.edit.as_ref().map(|e| e.text.as_str())
+    }
+
+    fn x_of(&self, lane: Rect, t: f64) -> f32 {
+        lane.left() + ((t - self.scroll_t) * self.pps) as f32
+    }
+
+    fn time_of(&self, lane: Rect, x: f32) -> f64 {
+        self.scroll_t + (x - lane.left()) as f64 / self.pps
+    }
+
+    fn sections(&self) -> Vec<Section> {
+        let composition = self.session.project().composition(self.session.view().composition);
+        composition.map(|c| c.props.sections.clone()).unwrap_or_default()
+    }
+
+    /// The colour a section is drawn in: its own, or the next of the track palette.
+    fn section_colour(&self, index: usize, section: &Section) -> [u8; 3] {
+        section.colour.map_or(self.theme.tracks[index % self.theme.tracks.len()], |c| [c.0, c.1, c.2])
+    }
+
+    /// Every section with the rectangle it is drawn in and picked by.
+    fn section_blocks(&self, lane: Rect) -> Vec<(Section, Rect)> {
+        let block = |s: Section| {
+            let x0 = self.x_of(lane, s.start);
+            let (top, bottom) = (lane.top() + 2.0, lane.bottom() - 2.0);
+            let rect = if s.is_marker() {
+                Rect::from_min_size(pos2(x0, top), vec2(flag_width(&s.name), bottom - top))
+            } else {
+                Rect::from_min_max(pos2(x0, top), pos2((self.x_of(lane, s.end()) - 1.0).max(x0 + 1.0), bottom))
+            };
+            (s, rect)
+        };
+        self.sections().into_iter().map(block).collect()
+    }
+
+    fn tempo_marks(&self, lane: Rect) -> Vec<Mark> {
+        let tempo = self.tempo();
+        let mut marks: Vec<Mark> = Vec::new();
+        let mark = |pick, x: f32, label: String, shift: f32| {
+            let size = vec2(mono_width(&label) + 6.0, lane.height() - 2.0);
+            Mark { pick, rect: Rect::from_min_size(pos2(x + 1.0 + shift, lane.top() + 1.0), size), label, x }
+        };
+        for p in tempo.points() {
+            marks.push(mark(Pick::Tempo(p.beat), self.x_of(lane, tempo.secs_at(p.beat)), bpm_text(p.bpm), 0.0));
+        }
+        for s in tempo.signatures() {
+            let x = self.x_of(lane, tempo.bar_start_secs(s.bar));
+            // Beside a tempo that starts in the same place, not over it.
+            let shift = marks.iter().filter(|m| matches!(m.pick, Pick::Tempo(_)) && (m.x - x).abs() < 1.0);
+            let shift = shift.map(|m| m.rect.width()).sum();
+            marks.push(mark(Pick::Signature(s.bar), x, format!("{}/{}", s.beats_per_bar, s.beat_unit), shift));
+        }
+        marks
+    }
+
+    fn section_at(&self, lane: Rect, p: Pos2) -> Option<(Pick, Zone)> {
+        let blocks = self.section_blocks(lane);
+        // Markers are drawn over regions, so they are found first.
+        let on_top = blocks.iter().rev().filter(|(s, _)| s.is_marker());
+        let below = blocks.iter().rev().filter(|(s, _)| !s.is_marker());
+        let (section, rect) = on_top.chain(below).find(|(_, r)| r.expand2(vec2(0.0, 2.0)).contains(p))?;
+        let zone = match () {
+            _ if section.is_marker() || rect.width() < 14.0 => Zone::Body,
+            _ if p.x - rect.left() < EDGE => Zone::Left,
+            _ if rect.right() - p.x < EDGE => Zone::Right,
+            _ => Zone::Body,
+        };
+        Some((Pick::Section(section.id), zone))
+    }
+
+    fn tempo_at(&self, lane: Rect, p: Pos2) -> Option<Pick> {
+        self.tempo_marks(lane).iter().rev().find(|m| m.rect.contains(p)).map(|m| m.pick)
+    }
+
+    /// Where the value of `pick` is typed: its own place, made wide enough to type in.
+    fn edit_rect(&self, lanes: Rect, pick: Pick) -> Option<Rect> {
+        let (rect, least) = match pick {
+            Pick::Section(id) => {
+                (self.section_blocks(sections_rect(lanes)).into_iter().find(|(s, _)| s.id == id).map(|(_, r)| r)?, 110.0)
+            }
+            _ => (self.tempo_marks(tempo_rect(lanes)).into_iter().find(|m| m.pick == pick).map(|m| m.rect)?, 56.0),
+        };
+        Some(Rect::from_min_size(rect.min, vec2(rect.width().max(least), rect.height())))
+    }
+
+    /// The text a pick starts out with when it is edited.
+    fn edit_text(&self, pick: Pick) -> Option<String> {
+        let tempo = self.tempo();
+        match pick {
+            Pick::Section(id) => self.sections().into_iter().find(|s| s.id == id).map(|s| s.name),
+            Pick::Tempo(beat) => tempo.points().iter().find(|p| p.beat == beat).map(|p| bpm_text(p.bpm)),
+            Pick::Signature(bar) => {
+                tempo.signatures().iter().find(|s| s.bar == bar).map(|s| format!("{}/{}", s.beats_per_bar, s.beat_unit))
+            }
+        }
+    }
+
+    /// Presses, drags and releases in the two lanes. `over` is the pointer when it is in
+    /// the timeline.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn lanes_pointer(
+        &mut self,
+        ctx: &egui::Context,
+        lanes: Rect,
+        over: Option<Pos2>,
+        pressed: bool,
+        down: bool,
+        released: bool,
+        snap: bool,
+        now: f64,
+    ) {
+        let (sections, tempo) = (sections_rect(lanes), tempo_rect(lanes));
+        let inside = |p: Pos2| sections.contains(p) || tempo.contains(p);
+        if pressed {
+            let typing = self.lane.edit.as_ref().and_then(|e| self.edit_rect(lanes, e.pick));
+            match (over, typing) {
+                // A press in the text belongs to the text.
+                (Some(p), Some(field)) if field.contains(p) => {}
+                _ => {
+                    self.finish_lane_edit(true);
+                    match over.filter(|p| inside(*p)) {
+                        Some(p) => self.press_lane(lanes, p, sections.contains(p), now),
+                        None => self.lane.picked = None,
+                    }
+                }
+            }
+        }
+        if let (true, Some(p)) = (down, over) {
+            self.drag_section(p, snap);
+        }
+        if released {
+            self.lane.drag = None;
+        }
+        let icon = match (&self.lane.drag, over) {
+            (Some(drag), _) => Some(drag.zone),
+            (None, Some(p)) if sections.contains(p) => self.section_at(sections, p).map(|(_, zone)| zone),
+            _ => None,
+        };
+        ctx.set_cursor_icon(match icon {
+            Some(Zone::Left | Zone::Right) => CursorIcon::ResizeHorizontal,
+            Some(Zone::Body) => CursorIcon::Grab,
+            None => return,
+        });
+    }
+
+    fn press_lane(&mut self, lanes: Rect, p: Pos2, in_sections: bool, now: f64) {
+        let found = match in_sections {
+            true => self.section_at(sections_rect(lanes), p),
+            false => self.tempo_at(tempo_rect(lanes), p).map(|pick| (pick, Zone::Body)),
+        };
+        let pick = found.map(|(pick, _)| pick);
+        let double = self.lane.last.as_ref().is_some_and(|last| {
+            last.sections == in_sections && last.pick == pick && (last.at - p).length() < 6.0 && now - last.time < DOUBLE_CLICK
+        });
+        self.lane.last = (!double).then_some(Click { sections: in_sections, pick, at: p, time: now });
+        self.lane.picked = pick;
+        match (found, double) {
+            (Some((pick, _)), true) => {
+                if let Some(text) = self.edit_text(pick) {
+                    self.lane.edit = Some(Edit { pick, text });
+                }
+            }
+            (Some((Pick::Section(id), zone)), false) => {
+                let orig = self.sections().into_iter().find(|s| s.id == id);
+                self.lane.drag = orig.map(|orig| Drag { zone, at: p, orig, moved: false });
+            }
+            (Some(_), false) => {}
+            (None, true) => self.add_at(lanes, p, in_sections),
+            (None, false) => {}
+        }
+    }
+
+    /// A new section or tempo point at the bar under `p`.
+    fn add_at(&mut self, lanes: Rect, p: Pos2, in_sections: bool) {
+        let tempo = self.tempo();
+        let at = self.time_of(lanes, p.x).max(0.0);
+        let bar = tempo.bar_at(tempo.beat_at(at)).0;
+        if in_sections {
+            let before: Vec<SectionId> = self.sections().iter().map(|s| s.id).collect();
+            let regions = self.sections().iter().filter(|s| !s.is_marker()).count();
+            let colour = hex(self.theme.tracks[regions % self.theme.tracks.len()]);
+            self.act("section.add", json!({ "at_bar": bar + 1, "colour": colour }));
+            let added = self.sections().into_iter().find(|s| !before.contains(&s.id));
+            self.lane.picked = added.map(|s| Pick::Section(s.id));
+        } else {
+            let beat = tempo.beat_of_bar(bar);
+            let bpm = (tempo.bpm_at(beat) * 10.0).round() / 10.0;
+            self.act("tempo.set", json!({ "bpm": bpm, "at_bar": bar + 1 }));
+            self.lane.picked = Some(Pick::Tempo(beat));
+        }
+    }
+
+    /// Turns the drag so far into the action it stands for, and previews that.
+    fn drag_section(&mut self, p: Pos2, snap: bool) {
+        let Some(drag) = &mut self.lane.drag else { return };
+        // A drag the user cancelled has taken its preview back; it does not start again.
+        if drag.moved && !self.session.previewing() {
+            self.lane.drag = None;
+            return;
+        }
+        if !drag.moved && (p - drag.at).length() < 3.0 {
+            return;
+        }
+        drag.moved = true;
+        let (zone, orig, dt) = (drag.zone, drag.orig.clone(), (p.x - drag.at.x) as f64 / self.pps);
+        let id = orig.id.to_string();
+        // What the edges are drawn to: those of items and of the other sections.
+        let mut points = self.snap_points(false, true);
+        for s in self.sections().iter().filter(|s| s.id != orig.id) {
+            points.extend([s.start, s.end()]);
+        }
+        match zone {
+            Zone::Body => {
+                let raw = orig.start + dt;
+                let pulls = [raw, raw + orig.len].map(|edge| self.magnet(edge, &points).map(|point| point - edge));
+                let pull = pulls.into_iter().flatten().min_by(|a, b| a.abs().total_cmp(&b.abs())).filter(|_| snap);
+                let start = pull.map_or_else(|| self.place(raw, snap), |pull| (raw + pull).max(0.0));
+                self.preview("section.move", json!({ "id": id, "start": start }));
+            }
+            Zone::Left => {
+                let start = self.place_near(orig.start + dt, snap, &points);
+                self.preview("section.resize", json!({ "id": id, "start": start, "len": orig.end() - start }));
+            }
+            Zone::Right => {
+                let end = self.place_near(orig.end() + dt, snap, &points);
+                self.preview("section.resize", json!({ "id": id, "start": orig.start, "len": end - orig.start }));
+            }
+        }
+    }
+
+    /// Removes the section, tempo point or signature that was clicked last. Returns
+    /// whether there was one, so that the key goes to the items otherwise.
+    pub(crate) fn delete_picked(&mut self) -> bool {
+        let Some(pick) = self.lane.picked.take() else { return false };
+        let tempo = self.tempo();
+        match pick {
+            Pick::Section(id) => {
+                if !self.sections().iter().any(|s| s.id == id) {
+                    return false;
+                }
+                self.act("section.remove", json!({ "id": id.to_string() }));
+            }
+            Pick::Tempo(beat) => {
+                if !tempo.points().iter().any(|p| p.beat == beat) {
+                    return false;
+                }
+                self.act("tempo.remove_point", json!({ "at_bar": tempo.bar_at(beat).0 + 1 }));
+            }
+            Pick::Signature(bar) => {
+                if !tempo.signatures().iter().any(|s| s.bar == bar) {
+                    return false;
+                }
+                self.act("tempo.remove_signature", json!({ "at_bar": bar + 1 }));
+            }
+        }
+        true
+    }
+
+    /// While a value is being typed, all typing goes to it and no key binding runs.
+    pub(crate) fn lane_edit_input(&mut self, events: &[egui::Event]) {
+        use egui::Key;
+        for event in events {
+            let Some(edit) = &mut self.lane.edit else { return };
+            match event {
+                egui::Event::Text(text) | egui::Event::Paste(text) => {
+                    edit.text.extend(text.chars().filter(|c| !c.is_control()));
+                }
+                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
+                    Key::Enter => self.finish_lane_edit(true),
+                    Key::Escape => self.finish_lane_edit(false),
+                    Key::Backspace if modifiers.command => edit.text.clear(),
+                    Key::Backspace => {
+                        edit.text.pop();
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+    }
+
+    /// Ends the typing of a value, and changes it when the text says something new.
+    fn finish_lane_edit(&mut self, keep: bool) {
+        let Some(edit) = self.lane.edit.take() else { return };
+        let text = edit.text.trim();
+        if !keep || text.is_empty() || self.edit_text(edit.pick).is_none_or(|was| was == text) {
+            return;
+        }
+        let tempo = self.tempo();
+        match edit.pick {
+            Pick::Section(id) => self.act("section.rename", json!({ "id": id.to_string(), "name": text })),
+            Pick::Tempo(beat) => {
+                let ramp = tempo.points().iter().any(|p| p.beat == beat && p.ramp);
+                match text.replace(',', ".").parse::<f64>() {
+                    Ok(bpm) => self.act("tempo.set", json!({ "bpm": bpm, "at_bar": tempo.bar_at(beat).0 + 1, "ramp": ramp })),
+                    Err(_) => self.message = format!("\"{text}\" is not a tempo"),
+                }
+            }
+            Pick::Signature(bar) => {
+                let number = |t: &str| t.trim().parse::<u32>().ok();
+                match text.split_once('/').and_then(|(upper, lower)| Some((number(upper)?, number(lower)?))) {
+                    Some((beats_per_bar, beat_unit)) => self.act(
+                        "tempo.set_signature",
+                        json!({ "beats_per_bar": beats_per_bar, "beat_unit": beat_unit, "at_bar": bar + 1 }),
+                    ),
+                    None => self.message = format!("\"{text}\" is not a signature: write it as 6/8"),
+                }
+            }
+        }
+    }
+
+    /// Draws the two lanes and their labels in the header column.
+    pub(crate) fn draw_lanes(&self, painter: &Painter, rect: Rect, lanes: Rect) {
+        let theme = &self.theme;
+        let (sections, tempo_lane) = (sections_rect(lanes), tempo_rect(lanes));
+        let both = Rect::from_min_max(sections.min, tempo_lane.max);
+        let clip = painter.with_clip_rect(both);
+        let head = painter.with_clip_rect(Rect::from_min_max(pos2(rect.left(), both.top()), pos2(lanes.left(), both.bottom())));
+        for (lane, name) in [(sections, "Sections"), (tempo_lane, "Tempo")] {
+            let header = Rect::from_min_max(pos2(rect.left(), lane.top()), pos2(lanes.left() - 1.0, lane.bottom()));
+            head.rect_filled(header, 0.0, theme.panel);
+            head.text(pos2(rect.left() + 8.0, lane.center().y), Align2::LEFT_CENTER, name, FontId::proportional(10.0), theme.dim);
+            clip.rect_filled(lane, 0.0, theme.lane);
+            clip.line_segment(
+                [pos2(rect.left(), lane.bottom()), pos2(rect.right(), lane.bottom())],
+                Stroke::new(1.0, theme.line),
+            );
+        }
+        painter.line_segment([pos2(rect.left(), both.top()), pos2(rect.right(), both.top())], Stroke::new(1.0, theme.line));
+
+        // Bar lines, as far apart as they are in the tracks below.
+        let tempo = self.tempo();
+        let right = self.time_of(lanes, lanes.right());
+        let first = tempo.bar_at_secs(self.scroll_t.max(0.0)) as u32;
+        let bar = tempo.bar_start_secs(first + 1) - tempo.bar_start_secs(first);
+        let mut step = 1;
+        while step as f64 * bar * self.pps < 24.0 {
+            step *= 2;
+        }
+        let mut n = first / step * step;
+        while tempo.bar_start_secs(n) < right {
+            let x = self.x_of(lanes, tempo.bar_start_secs(n)).round();
+            clip.line_segment([pos2(x, both.top()), pos2(x, both.bottom())], Stroke::new(1.0, theme.bar_line));
+            n += step;
+        }
+
+        let picked = self.lane.picked;
+        let editing = self.lane.edit.as_ref();
+        let field = |painter: &Painter, rect: Rect, text: &str, font: FontId| {
+            painter.rect_filled(rect, 3.0, theme.bg);
+            painter.rect_stroke(rect, 3.0, Stroke::new(1.0, theme.accent), StrokeKind::Inside);
+            painter.with_clip_rect(rect).text(
+                pos2(rect.left() + 4.0, rect.center().y),
+                Align2::LEFT_CENTER,
+                format!("{text}|"),
+                font,
+                theme.text,
+            );
+        };
+
+        let clip = painter.with_clip_rect(sections);
+        for (index, (section, r)) in self.section_blocks(sections).iter().enumerate() {
+            if r.right() < sections.left() || r.left() > sections.right() {
+                continue;
+            }
+            let selected = picked == Some(Pick::Section(section.id));
+            let colour = self.section_colour(index, section);
+            let editing_this = editing.filter(|e| e.pick == Pick::Section(section.id));
+            if section.is_marker() {
+                let pole = Rect::from_min_max(pos2(r.left(), r.top()), pos2(r.left() + 1.0, r.bottom()));
+                clip.rect_filled(pole, 0.0, tint(colour, 1.0, theme.lane));
+                let flag = Rect::from_min_max(pos2(r.left(), r.top()), pos2(r.right(), r.top() + 12.0));
+                clip.rect_filled(flag, 2.0, tint(colour, if selected { 0.7 } else { 0.45 }, theme.lane));
+                if selected {
+                    clip.rect_stroke(flag, 2.0, Stroke::new(1.0, theme.accent), StrokeKind::Inside);
+                }
+                clip.text(
+                    pos2(r.left() + 4.0, flag.center().y),
+                    Align2::LEFT_CENTER,
+                    &section.name,
+                    FontId::proportional(10.0),
+                    theme.text,
+                );
+            } else {
+                clip.rect_filled(*r, 3.0, tint(colour, if selected { 0.5 } else { 0.3 }, theme.lane));
+                clip.rect_filled(Rect::from_min_size(r.min, vec2(2.0, r.height())), 1.0, tint(colour, 1.0, theme.lane));
+                if selected {
+                    clip.rect_stroke(*r, 3.0, Stroke::new(1.0, theme.accent), StrokeKind::Inside);
+                }
+                let at = pos2(r.left().max(sections.left()) + 6.0, r.center().y);
+                clip.with_clip_rect(*r).text(at, Align2::LEFT_CENTER, &section.name, FontId::proportional(11.0), theme.text);
+            }
+            if let (Some(e), Some(field_rect)) = (editing_this, self.edit_rect(lanes, Pick::Section(section.id))) {
+                field(&clip, field_rect, &e.text, FontId::proportional(11.0));
+            }
+        }
+
+        let clip = painter.with_clip_rect(tempo_lane);
+        let (lo, hi) =
+            tempo.points().iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.bpm), hi.max(p.bpm)));
+        // A ramp is drawn as the slope it is, from its tempo to that of the next point.
+        let height = |bpm: f64| match hi > lo {
+            true => tempo_lane.bottom() - 3.0 - ((bpm - lo) / (hi - lo)) as f32 * (tempo_lane.height() - 6.0),
+            false => tempo_lane.center().y,
+        };
+        for pair in tempo.points().windows(2).filter(|pair| pair[0].ramp) {
+            let ends = [pair[0], pair[1]].map(|p| pos2(self.x_of(lanes, tempo.secs_at(p.beat)), height(p.bpm)));
+            clip.line_segment(ends, Stroke::new(1.5, theme.faint));
+        }
+        for mark in self.tempo_marks(tempo_lane) {
+            let selected = picked == Some(mark.pick);
+            let tick = Rect::from_min_max(pos2(mark.x, tempo_lane.top() + 2.0), pos2(mark.x + 1.0, tempo_lane.bottom() - 2.0));
+            clip.rect_filled(tick, 0.0, if selected { theme.accent } else { theme.dim });
+            let colour = match (selected, mark.pick) {
+                (true, _) => theme.accent,
+                (false, Pick::Signature(_)) => theme.dim,
+                (false, _) => theme.text,
+            };
+            match editing.filter(|e| e.pick == mark.pick) {
+                Some(e) => {
+                    let wide = self.edit_rect(lanes, mark.pick).unwrap_or(mark.rect);
+                    field(&clip, wide, &e.text, FontId::monospace(10.0));
+                }
+                None => {
+                    let at = pos2(mark.rect.left() + 3.0, mark.rect.center().y);
+                    clip.text(at, Align2::LEFT_CENTER, &mark.label, FontId::monospace(10.0), colour);
+                }
+            }
+        }
+    }
+}

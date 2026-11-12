@@ -1,7 +1,7 @@
 //! The document. Plain data: positions are in seconds, levels in decibels, and nothing is
 //! stored in samples (ARCHITECTURE §4 to §6).
 
-use crate::{ClickPattern, CompositionId, Error, ItemId, LaneId, SourceId, TempoMap, TrackId};
+use crate::{ClickPattern, CompositionId, Error, ItemId, LaneId, Section, SourceId, TempoMap, TrackId};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The version of the file format this build reads and writes.
@@ -45,6 +45,9 @@ pub struct Composition {
 pub struct CompositionProps {
     pub name: String,
     pub tempo: TempoMap,
+    /// By start. Documents from before sections have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<Section>,
 }
 
 /// The one track type: it can hold items and child tracks (T-1).
@@ -210,7 +213,7 @@ impl Project {
             sources: Vec::new(),
             compositions: vec![Composition {
                 id: CompositionId::new(),
-                props: CompositionProps { name: "Main".into(), tempo: TempoMap::default() },
+                props: CompositionProps { name: "Main".into(), tempo: TempoMap::default(), sections: Vec::new() },
                 tracks: Vec::new(),
             }],
         }

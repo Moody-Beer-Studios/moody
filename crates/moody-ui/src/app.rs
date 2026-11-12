@@ -3,6 +3,7 @@
 
 use crate::commands::{GLIDE, repeats, tool_index};
 use crate::keymap::{Chord, HEADER, Keymap, base};
+use crate::lanes::Lanes;
 use crate::loader::Loader;
 use crate::machine::{Machine, pair};
 use crate::palette::Palette;
@@ -153,6 +154,8 @@ pub struct App {
     loop_sent: Option<(f64, f64)>,
     pub(crate) input_menu: Option<InputMenu>,
     pub(crate) rename: Option<Rename>,
+    /// The Sections and Tempo lanes: what is picked, dragged or being typed into.
+    pub(crate) lane: Lanes,
     /// The track header last clicked without a modifier, and when: a second click on its
     /// name soon after edits the name.
     pub(crate) header_click: Option<(TrackId, f64)>,
@@ -259,6 +262,7 @@ impl App {
             loop_sent: None,
             input_menu: None,
             rename: None,
+            lane: Lanes::default(),
             header_click: None,
             track_anchor: None,
             machine: Machine::load(&machine_path),
@@ -1085,7 +1089,11 @@ impl App {
             |event: &&egui::Event| matches!(event, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Paste(_));
         let (events, modifiers, focused, dt) = ctx
             .input(|i| (i.events.iter().filter(typed).cloned().collect::<Vec<_>>(), i.modifiers, i.focused, i.stable_dt as f64));
-        if self.rename.is_some() {
+        if self.lane.editing() {
+            self.held.clear();
+            self.tool_down = None;
+            self.lane_edit_input(&events);
+        } else if self.rename.is_some() {
             self.held.clear();
             self.tool_down = None;
             self.rename_input(&events);
@@ -1118,6 +1126,10 @@ impl App {
                     if !repeat {
                         self.escape();
                     }
+                    continue;
+                }
+                // A section or tempo point that was clicked takes Backspace and Delete.
+                if matches!(key, Key::Backspace | Key::Delete) && !repeat && self.delete_picked() {
                     continue;
                 }
                 let Some(bind) = self.keymap.lookup(Chord::of(*modifiers, key), Context::Timeline) else { continue };
@@ -1440,8 +1452,12 @@ impl eframe::App for App {
 /// Where things are on screen, for tests that drive the window with a simulated pointer.
 #[derive(Clone, Copy, Debug)]
 pub struct Layout {
-    /// The area the lanes are drawn in; the ruler is above it and the headers to its left.
+    /// The area the track lanes are drawn in; the headers are to its left, and above it
+    /// are the Tempo lane, the Sections lane and the ruler.
     pub lanes: egui::Rect,
+    pub ruler: egui::Rect,
+    pub sections: egui::Rect,
+    pub tempo: egui::Rect,
     /// Points per second.
     pub pps: f64,
     /// The time at the left edge of the lanes.
@@ -1465,7 +1481,15 @@ impl App {
     }
 
     pub fn layout(&self) -> Layout {
-        Layout { lanes: self.lanes, pps: self.pps, scroll_t: self.scroll_t, track_h: self.track_h }
+        Layout {
+            lanes: self.lanes,
+            ruler: crate::lanes::ruler_rect(self.lanes),
+            sections: crate::lanes::sections_rect(self.lanes),
+            tempo: crate::lanes::tempo_rect(self.lanes),
+            pps: self.pps,
+            scroll_t: self.scroll_t,
+            track_h: self.track_h,
+        }
     }
 
     /// Where the rows of the open input menu are, top to bottom: each channel of the

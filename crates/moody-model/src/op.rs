@@ -72,7 +72,8 @@ impl Op {
                 }
                 Ok(Op::AddSource(project.sources.remove(index)))
             }
-            Op::SetComposition { id, props } => {
+            Op::SetComposition { id, mut props } => {
+                crate::section::tidy(&mut props.sections)?;
                 let old = std::mem::replace(&mut project.composition_mut(id)?.props, props);
                 Ok(Op::SetComposition { id, props: old })
             }

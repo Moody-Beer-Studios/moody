@@ -3,6 +3,7 @@
 //! project and that every gesture ends up as an action.
 
 use crate::app::{App, DEFAULT_INPUT, ERASE, GLUE, MUTE, RANGE, Rename, SELECT, SPLIT};
+use crate::lanes::GLOBAL_H;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
@@ -11,7 +12,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 const HEADER_W: f32 = 200.0;
-const RULER_H: f32 = 28.0;
+pub(crate) const RULER_H: f32 = 28.0;
 /// The timeline never ends before this, so there is room to record into.
 const MIN_EXTENT: f64 = 30.0;
 
@@ -192,7 +193,7 @@ impl App {
 
     /// `t` on the snap grid, or as it is with snap suspended. The grid starts again at
     /// every bar line; coarser than a bar, it is whole groups of bars.
-    fn place(&self, t: f64, snap: bool) -> f64 {
+    pub(crate) fn place(&self, t: f64, snap: bool) -> f64 {
         if !snap {
             return t.max(0.0);
         }
@@ -211,7 +212,7 @@ impl App {
     /// What a drag or a click is drawn to besides the grid: the edges of items, and the
     /// playhead when `cursor` says so and it is standing still. With `moving`, the
     /// selected items are left out, since they are what is being dragged.
-    fn snap_points(&self, moving: bool, cursor: bool) -> Vec<f64> {
+    pub(crate) fn snap_points(&self, moving: bool, cursor: bool) -> Vec<f64> {
         let selected = &self.session.view().selection.items;
         let composition = self.session.project().composition(self.session.view().composition);
         let tracks = composition.map(|c| c.tracks_flat()).unwrap_or_default();
@@ -224,14 +225,14 @@ impl App {
     }
 
     /// The point nearest to `t` that is within reach of it on screen (the snap distance setting).
-    fn magnet(&self, t: f64, points: &[f64]) -> Option<f64> {
+    pub(crate) fn magnet(&self, t: f64, points: &[f64]) -> Option<f64> {
         let near = points.iter().copied().filter(|p| (p - t).abs() * self.pps <= self.settings.num("snap_distance"));
         near.min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()))
     }
 
     /// `t` on the nearest of `points` when one is within reach, else on the snap grid; as
     /// it is with snap suspended.
-    fn place_near(&self, t: f64, snap: bool, points: &[f64]) -> f64 {
+    pub(crate) fn place_near(&self, t: f64, snap: bool, points: &[f64]) -> f64 {
         match self.magnet(t, points).filter(|_| snap) {
             Some(point) => point,
             None => self.place(t, snap),
@@ -335,7 +336,7 @@ impl App {
     pub(crate) fn timeline(&mut self, ui: &mut egui::Ui) {
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
         let rect = resp.rect;
-        let lanes = Rect::from_min_max(pos2(rect.left() + HEADER_W, rect.top() + RULER_H), rect.max);
+        let lanes = Rect::from_min_max(pos2(rect.left() + HEADER_W, rect.top() + RULER_H + GLOBAL_H), rect.max);
         let (mods, hover, pressed, down, released) = ui.input(|i| {
             (
                 i.modifiers,
@@ -507,7 +508,7 @@ impl App {
         };
         let hit = over.and_then(|p| self.hit(lanes, p, &rows));
         if let (true, Some(p)) = (pressed, over) {
-            if p.y < lanes.top() && p.x >= lanes.left() {
+            if p.y < rect.top() + RULER_H && p.x >= lanes.left() {
                 let at = self.place_near(time_at(self, p), snap, &self.snap_points(false, false));
                 self.act("cursor.set", json!({ "seconds": at }));
                 // The lower half of the ruler draws the range with any tool; its upper
@@ -631,6 +632,7 @@ impl App {
             }
             self.session.commit_preview();
         }
+        self.lanes_pointer(ui.ctx(), lanes, over, pressed, down, released, snap, now);
         let dragged_zone = match &self.press {
             Press::Item { zone, .. } => Some(*zone),
             _ => None,
@@ -944,6 +946,8 @@ impl App {
                 );
             }
         }
+
+        app.draw_lanes(&painter, rect, lanes);
 
         let px = to_x(app.cursor()).round();
         if px >= lanes.left() {
