@@ -200,23 +200,10 @@ counted), and "open a copy" for a locked project.
 ### From hands-on use
 
 What using it turned up ([OBSERVATIONS.md](OBSERVATIONS.md)), placed where it will be
-done. The first three groups are M2 work, in this order.
+done. The first two groups are M2 work, in this order. (A first group of small fixes to
+editing is done.)
 
-**1. Small fixes to editing** — no design questions, each a day or less:
-
-- A split leaves only the later piece selected (both stay selected now).
-- `⌘`-click adds an item to the selection or takes it out, as in Finder and as track
-  headers already do; `⇧`-click keeps working. A drag from empty space selects the items
-  it sweeps over. `⌘` during a drag still suspends snap.
-- Dragging one of several selected track headers moves them all (only the one under the
-  pointer moves now).
-- A click region too dense to show every tick shows the bar and beat accents instead of
-  nothing.
-- When the playhead leaves the view backwards, the view goes back a whole page and the
-  playhead ends near the right edge, as it ends near the left when going forwards.
-- Markers that lie under a section are drawn and can be reached (they are hidden now).
-
-**2. Fades and the tempo lane**:
+**1. Fades and the tempo lane**:
 
 - Fades are drawn on the item as a curve with a handle at the point where the fade ends,
   on top of the shaped waveform there is now.
@@ -229,7 +216,7 @@ done. The first three groups are M2 work, in this order.
   it, `⌥`-drag copies it.) Whether a point should hold a tempo and a signature together,
   as in Reaper, is undecided; they are separate things today.
 
-**3. The session at the instrument** — together with R-6, R-8 and E-7 above, since all of
+**2. The session at the instrument** — together with R-6, R-8 and E-7 above, since all of
 it needs real devices and shares the path from the audio thread to the window:
 
 - Choosing the input and output device in the app (it follows the system default now),

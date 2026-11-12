@@ -80,7 +80,7 @@ fn split_is_one_undo_step_and_undo_restores_everything() {
     assert_eq!(halves.len(), 2);
     assert_eq!((halves[0].start, halves[0].len, halves[0].offset().unwrap()), (1.0, 1.5, 2.0));
     assert_eq!((halves[1].start, halves[1].len, halves[1].offset().unwrap()), (2.5, 2.5, 3.5));
-    assert_eq!(f.s.view().selection.items.len(), 2, "both halves stay selected");
+    assert_eq!(f.s.view().selection.items, [halves[1].id].into(), "only the later half stays selected");
     assert_eq!(f.s.undo_title(), Some("Split items at cursor"));
 
     f.s.run("edit.undo", Value::Null).unwrap();
@@ -91,7 +91,7 @@ fn split_is_one_undo_step_and_undo_restores_everything() {
 
     f.s.run("edit.redo", Value::Null).unwrap();
     assert_eq!(f.s.project(), &after);
-    assert_eq!(f.s.view().selection.items.len(), 2);
+    assert_eq!(f.s.view().selection.items, [halves[1].id].into());
     assert_eq!(f.s.revision(), revision + 3);
 }
 
@@ -455,6 +455,7 @@ fn glue_is_the_reverse_of_split() {
     assert_eq!(pieces.len(), 3);
 
     // All three selected: one item again, exactly as it was, fades and all.
+    f.s.view_mut().selection.items = pieces.iter().map(|i| i.id).collect();
     f.s.run("item.glue", Value::Null).unwrap();
     let items: Vec<Item> = f.s.project().track(f.first).unwrap().items().cloned().collect();
     assert_eq!(items, [whole]);
@@ -904,9 +905,10 @@ fn click_regions_split_trim_slip_duplicate_and_glue() {
 
     f.s.run("cursor.set", json!({ "seconds": 3.0 })).unwrap();
     f.s.run("item.split_at_cursor", Value::Null).unwrap();
-    assert_eq!(f.s.view().selection.items.len(), 2);
+    assert_eq!(f.s.view().selection.items.len(), 1, "only the later piece stays selected");
     let pieces = f.s.project().compositions[0].tracks[1].items().cloned().collect::<Vec<_>>();
     assert_eq!((pieces[1].start, &pieces[1].content), (3.0, &before.content));
+    f.s.view_mut().selection.items = pieces.iter().map(|i| i.id).collect();
     f.s.run("item.glue", Value::Null).unwrap();
     assert_eq!(item(&f.s, id), before, "glue undoes the split");
 
@@ -1123,4 +1125,22 @@ fn folding_is_view_state_that_hides_the_children() {
     assert_eq!(f.s.view().folded, [keys].into());
     f.s.run("edit.undo", Value::Null).unwrap();
     assert_eq!(f.s.view().folded, [keys].into(), "undo leaves it alone");
+}
+
+#[test]
+fn a_split_leaves_the_later_piece_selected_and_the_items_not_cut_as_they_were() {
+    let mut f = fixture();
+    let lane = f.s.project().track(f.second).unwrap().lanes[0].id;
+    let source = f.s.project().sources[0].id;
+    let far = Item::new(source, 8.0, 1.0, 0.0);
+    let far_id = far.id;
+    f.s.edit("Add", |t| t.apply(Op::InsertItem { lane, item: far })).unwrap();
+    select(&mut f.s, &[f.item, far_id]);
+    f.s.run("item.split_at", json!({ "seconds": 2.5 })).unwrap();
+    let later = items(&f.s).into_iter().find(|i| i.id != f.item && i.id != far_id && i.start == 2.5).unwrap();
+    assert_eq!(f.s.view().selection.items, [later.id, far_id].into(), "the earlier piece is let go, the uncut item stays");
+    // Cutting the later piece again leaves only its own later piece.
+    f.s.run("item.split_at", json!({ "seconds": 3.5 })).unwrap();
+    assert_eq!(f.s.view().selection.items.len(), 2);
+    assert!(!f.s.view().selection.items.contains(&later.id));
 }

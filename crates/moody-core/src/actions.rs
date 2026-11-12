@@ -588,7 +588,7 @@ pub(crate) fn has_tracks(s: &Session) -> bool {
 }
 
 /// Split works on the selected items and comps, or on everything under the cursor when
-/// nothing is selected.
+/// nothing is selected. Of each item cut, only the later piece ends up selected.
 fn can_split(s: &Session) -> bool {
     let (view, at) = (s.view(), s.view().cursor);
     let Some(composition) = s.project().composition(view.composition) else { return false };
@@ -616,6 +616,8 @@ fn split(t: &mut Txn, at: f64) -> Result<(), Error> {
     for p in targets.into_iter().filter(|p| p.item.can_split_at(at)) {
         let (left, right) = p.item.split_at(at);
         if from_selection {
+            // Only the later piece stays selected, so the next edit goes on from there.
+            t.view.selection.items.remove(&left.id);
             t.view.selection.items.insert(right.id);
         }
         t.apply(Op::SetItem(left))?;

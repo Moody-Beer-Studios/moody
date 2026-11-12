@@ -48,12 +48,19 @@ impl ClickSound {
 /// The most clicks a beat may be divided into.
 pub const MAX_SUBDIVISION: u32 = 16;
 
-/// One click: when, how loud, and whether it is an accent, which sounds higher.
+/// One click: when, how loud, and whether it is an accent, which sounds higher. Where it
+/// falls in the bar is kept for drawing, which thins the clicks out when they are dense.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Click {
     pub secs: f64,
     pub level: f64,
     pub accent: bool,
+    /// The bar it is in, counted from 0.
+    pub bar: u32,
+    /// It falls on a beat, not between two.
+    pub beat: bool,
+    /// It is the first click of its bar.
+    pub downbeat: bool,
 }
 
 impl Default for ClickPattern {
@@ -106,7 +113,8 @@ impl ClickPattern {
                 }
                 if secs >= from {
                     let level = self.level(n);
-                    out.push(Click { secs, level, accent: level >= 1.0 });
+                    let beat = n % sub as usize == 0;
+                    out.push(Click { secs, level, accent: level >= 1.0, bar, beat, downbeat: n == 0 });
                 }
             }
             bar += 1;

@@ -58,6 +58,8 @@ Notes and the inspector open as a right-hand panel only when asked for.
 
 Name, colour, input, and `freeze · M · S · R`. Freeze is a first-class button, not a menu item.
 Sub-lanes (takes, automation, CC) are indented under their track with a quieter header.
+Dragging a header reorders the track, or puts it in a folder when let go on the middle of
+another; when it is one of several selected headers they all go, in their order, as one step.
 
 ### Visibility sets
 
@@ -93,8 +95,16 @@ Rules that make it feel right:
 - Clicking the ruler moves the playhead. Clicking empty lane space moves the playhead and
   clears the selection. Neither starts playback. The playhead lands on the snap grid;
   `⌘`-click places it exactly.
+- **Selecting.** `⇧`-click or `⌘`-click on an item, a comp or a take adds it to the
+  selection or takes it out. `⌘` still means no snap in a drag, so a `⌘` press is read on
+  release: a click toggles, a drag drags. A drag from empty lane space with the Select tool
+  draws a rubber band (the accent, with a faint fill) and selects the items it touches: items
+  in track rows, takes in lane rows, comps in the top row of tracks with takes. `⇧` or `⌘`
+  adds to what was selected; without them the band replaces it.
 - During playback the view follows the playhead by **paging**: it stays still and jumps when
-  the playhead nears the right edge. It never glides.
+  the playhead nears the right edge, and the playhead comes in near the left one. Where the
+  playhead leaves to the left, it comes in near the right edge, never before time zero. It
+  never glides.
 - Following stops only when a scroll or zoom *ends* with the playhead off screen or past the
   paging line, and resumes as soon as the playhead is back inside, or on play, or when the
   playhead is placed. Scrolling back to earlier material during playback is never fought.
@@ -253,9 +263,11 @@ All editing is non-destructive: items are windows onto immutable source files.
 - **Tempo track** holds tempo points (step or ramp) and time signatures.
 - **Sections track** holds named, coloured regions (Intro, Verse…) and plain markers.
   Dragging a section moves that part of the song on every track; `⌥` drag duplicates it.
-  Sections are the columns of the render matrix.
+  Sections are the columns of the render matrix. A marker is drawn over the sections and
+  picked by its flag and pole first, so one inside a section can be moved and renamed.
 - **Click track** is a real track with a generated source. Each click region carries a
-  pattern: subdivision, accents, sounds, count-in. Patterns can change per bar. Because it
+  pattern: subdivision, accents, sounds, count-in. Zoomed out, a region draws fewer ticks:
+  the beats, then the bar starts, then every 2nd, 4th... bar. Patterns can change per bar. Because it
   is a track, the click can be routed to its own output, automated, frozen and exported.
 - Each item is either *musical* (follows tempo changes) or *absolute* (stays at its time).
   Audio defaults to musical position without stretching; MIDI is always musical.

@@ -4,8 +4,8 @@
 
 use crate::app::{App, DRAW, Rename, SELECT};
 use crate::theme::tint;
-use crate::timeline::{HEADER_W, Press, Zone, zone_at};
-use eframe::egui::{Align2, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
+use crate::timeline::{HEADER_W, Press, Release, Zone, zone_at};
+use eframe::egui::{self, Align2, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_model::comp::boundaries;
 use moody_model::{Item, ItemId, LaneId, Track, TrackId};
 use serde_json::{Value, json};
@@ -214,7 +214,7 @@ impl App {
     /// the Draw tool a press on a lane row begins a swipe. With the Select tool the items
     /// in lane rows are worked as on any track: a zone trims, fades or sets the gain, the
     /// body picks the item up to move it. Returns whether it was one of these.
-    pub(crate) fn press_takes(&mut self, p: Pos2, lanes: Rect, snap: bool) -> bool {
+    pub(crate) fn press_takes(&mut self, p: Pos2, lanes: Rect, snap: bool, mods: egui::Modifiers) -> bool {
         if !(self.tool == SELECT || self.tool == DRAW) || !lanes.contains(p) {
             return false;
         }
@@ -231,28 +231,38 @@ impl App {
             self.press = Press::Swipe { lane, from, at: p, moved: false };
             return true;
         }
-        if let Some((id, zone)) = self.lane_zone_at(p, lanes)
-            && let Some(found) = self.session.project().item(id)
-        {
+        let zone = self.lane_zone_at(p, lanes);
+        let Some((id, _)) = zone.or_else(|| self.lane_hit(p, lanes)) else { return false };
+        let Some(found) = self.session.project().item(id) else { return false };
+        let (track, orig) = (found.track.id, Box::new(found.item.clone()));
+        let count = found.track.lanes.iter().map(|l| l.id).collect();
+        let selection = &mut self.session.view_mut().selection;
+        // `⇧` takes a take in or out at once; `⌘` does after the press, since it may become
+        // a drag, in which `⌘` suspends snap.
+        if mods.shift && !mods.command {
+            if !selection.items.remove(&id) {
+                selection.items.insert(id);
+            }
+            return true;
+        }
+        let release = match (mods.command, selection.items.contains(&id)) {
+            (true, true) => Release::Remove,
+            (true, false) => {
+                selection.items.insert(id);
+                Release::Keep
+            }
+            (false, _) => {
+                (selection.items, selection.comps) = ([id].into(), Default::default());
+                Release::Only
+            }
+        };
+        self.press = match zone {
             // Worked as on any track: a trim leaves the audio where it is, as far as its
             // source reaches. The comp keeps to the item: a boundary on the edge follows it.
-            let orig = Box::new(found.item.clone());
-            let selection = &mut self.session.view_mut().selection;
-            (selection.items, selection.comps) = ([id].into(), Default::default());
-            self.press = Press::Item { id, zone, at: p, orig, moved: false, copy: false };
-            return true;
-        }
-        if let Some((id, _)) = self.lane_hit(p, lanes)
-            && let Some(found) = self.session.project().item(id)
-        {
-            let (track, orig) = (found.track.id, Box::new(found.item.clone()));
-            let count = found.track.lanes.iter().map(|l| l.id).collect();
-            let selection = &mut self.session.view_mut().selection;
-            (selection.items, selection.comps) = ([id].into(), Default::default());
-            self.press = Press::TakeMove { id, track, lanes: count, at: p, orig, moved: false, free: false };
-            return true;
-        }
-        false
+            Some((_, zone)) => Press::Item { id, zone, at: p, orig, moved: false, copy: false, release },
+            None => Press::TakeMove { id, track, lanes: count, at: p, orig, moved: false, free: false, release },
+        };
+        true
     }
 
     /// A swipe in progress assigns the range swept so far to its lane; a boundary being

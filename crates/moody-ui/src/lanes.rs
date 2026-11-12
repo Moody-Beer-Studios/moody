@@ -191,12 +191,19 @@ impl App {
 
     fn section_at(&self, lane: Rect, p: Pos2) -> Option<(Pick, Zone)> {
         let blocks = self.section_blocks(lane);
-        // Markers are drawn over regions, so they are found first.
-        let on_top = blocks.iter().rev().filter(|(s, _)| s.is_marker());
-        let below = blocks.iter().rev().filter(|(s, _)| !s.is_marker());
-        let (section, rect) = on_top.chain(below).find(|(_, r)| r.expand2(vec2(0.0, 2.0)).contains(p))?;
+        // A marker is picked by its flag and its pole only, and before any section under
+        // it: one inside a section can be reached, and the rest of the section still can.
+        let marker = |(s, r): &&(Section, Rect)| {
+            let flag = Rect::from_min_size(pos2(r.left(), r.top()), vec2(r.width(), 12.0));
+            let pole = Rect::from_min_max(pos2(r.left() - 3.0, r.top()), pos2(r.left() + 4.0, r.bottom()));
+            s.is_marker() && [flag, pole].iter().any(|hit| hit.expand2(vec2(0.0, 2.0)).contains(p))
+        };
+        if let Some((section, _)) = blocks.iter().rev().find(marker) {
+            return Some((Pick::Section(section.id), Zone::Body));
+        }
+        let (section, rect) = blocks.iter().rev().find(|(s, r)| !s.is_marker() && r.expand2(vec2(0.0, 2.0)).contains(p))?;
         let zone = match () {
-            _ if section.is_marker() || rect.width() < 14.0 => Zone::Body,
+            _ if rect.width() < 14.0 => Zone::Body,
             _ if p.x - rect.left() < EDGE => Zone::Left,
             _ if rect.right() - p.x < EDGE => Zone::Right,
             _ => Zone::Body,
@@ -579,7 +586,11 @@ impl App {
         };
 
         let clip = painter.with_clip_rect(sections);
-        for (index, (section, r)) in self.section_blocks(sections).iter().enumerate() {
+        // Markers last, so that one inside a section is not painted over by it.
+        let mut blocks: Vec<_> = self.section_blocks(sections).into_iter().enumerate().collect();
+        blocks.sort_by_key(|(_, (s, _))| s.is_marker());
+        for (index, (section, r)) in &blocks {
+            let index = *index;
             if r.right() < sections.left() || r.left() > sections.right() {
                 continue;
             }

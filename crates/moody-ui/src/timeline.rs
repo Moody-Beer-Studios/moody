@@ -94,6 +94,18 @@ pub(crate) enum XZone {
     Body,
 }
 
+/// What letting go of a press that never became a drag does to the selection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Release {
+    /// Selects what was pressed, and nothing else: a click among several selected things.
+    Only,
+    /// Leaves the selection as the press made it: `⌘` added the thing, a drag may follow.
+    Keep,
+    /// Takes the thing out of the selection: `⌘` on one that was in it. It is decided on
+    /// release because `⌘` also suspends snap in a drag, which this press may become.
+    Remove,
+}
+
 pub(crate) enum Press {
     None,
     /// A press on a crossfade with the Select tool: `x` is the crossfade as it was.
@@ -112,6 +124,7 @@ pub(crate) enum Press {
         moved: bool,
         /// ⌥ was held at the press: the drag places a copy and leaves the item.
         copy: bool,
+        release: Release,
     },
     /// A press on a comp, in the top row of a track with takes, with the Select tool.
     /// `orig` is the comp as it was, as an item (`comp_item`).
@@ -121,9 +134,15 @@ pub(crate) enum Press {
         at: Pos2,
         orig: Box<Item>,
         moved: bool,
+        release: Release,
     },
+    /// A press on empty lane space: a click places the playhead; a drag with the Select
+    /// tool is a rubber band that selects what it touches. `base` is what was selected
+    /// at the press, which `⇧` and `⌘` add to.
     Empty {
         at: Pos2,
+        moved: bool,
+        base: (BTreeSet<ItemId>, BTreeSet<CompId>),
     },
     /// A press on a track header: a drag from it moves the track, `drop` being where it
     /// would land if let go now.
@@ -160,6 +179,7 @@ pub(crate) enum Press {
         orig: Box<Item>,
         moved: bool,
         free: bool,
+        release: Release,
     },
     /// A swipe along a take's row with the Select tool, from the time `from`.
     Swipe {
@@ -210,6 +230,31 @@ fn comp_item(comp: &Comp) -> Item {
     let mut item = Item::click(ClickPattern::default(), comp.start, comp.len());
     (item.gain_db, item.fade_in, item.fade_out) = (comp.gain_db, comp.fade_in, comp.fade_out);
     item
+}
+
+/// The clicks to draw when there is room for `room` of them: all if they fit, else the
+/// beats, else the accents and bar starts, else the starts of every 2nd, 4th, 8th... bar,
+/// so that something readable always shows. Whether what is left is all bar starts, which
+/// are then drawn tall.
+fn thin_clicks(mut ticks: Vec<moody_model::Click>, room: usize) -> (Vec<moody_model::Click>, bool) {
+    if ticks.len() <= room {
+        return (ticks, false);
+    }
+    ticks.retain(|t| t.beat);
+    if ticks.len() <= room {
+        return (ticks, false);
+    }
+    ticks.retain(|t| t.accent || t.downbeat);
+    if ticks.len() <= room {
+        return (ticks, false);
+    }
+    ticks.retain(|t| t.downbeat);
+    let mut every = 2;
+    while ticks.iter().filter(|t| t.bar % every == 0).count() > room.max(1) && every < 1 << 24 {
+        every *= 2;
+    }
+    ticks.retain(|t| t.bar % every == 0);
+    (ticks, true)
 }
 
 fn curve(shape: FadeShape, x: f64) -> f32 {
@@ -282,16 +327,39 @@ impl App {
         (folder && self.disclosure_rect(lanes, row, depth).contains(p)).then_some(id)
     }
 
-    /// Where letting go of the header of `dragged` at `p` would put it: into the track
-    /// under the middle of `p`, or between rows near their edges. None where it would not
-    /// move, or would put a track inside itself.
-    fn header_drop(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)], dragged: TrackId) -> Option<HeaderDrop> {
+    /// The tracks a drag of the header of `track` moves: all the selected ones when it is
+    /// one of them, each with the tracks inside it, and only it otherwise. In display order.
+    fn dragged_tracks(&self, track: TrackId) -> Vec<TrackId> {
+        let project = self.session.project();
+        let Some(composition) = project.composition(self.session.view().composition) else { return vec![track] };
+        let selected = &self.session.view().selection.tracks;
+        if !selected.contains(&track) {
+            return vec![track];
+        }
+        let inside_selected = |id: TrackId| {
+            let mut up = project.slot_of(id).and_then(|s| if let Parent::Track(p) = s.parent { Some(p) } else { None });
+            while let Some(parent) = up {
+                if selected.contains(&parent) {
+                    return true;
+                }
+                up = project.slot_of(parent).and_then(|s| if let Parent::Track(p) = s.parent { Some(p) } else { None });
+            }
+            false
+        };
+        let found = composition.tracks_flat().into_iter().map(|(t, _)| t.id);
+        found.filter(|id| selected.contains(id) && !inside_selected(*id)).collect()
+    }
+
+    /// Where letting go of the headers of `dragged` at `p` would put them: into the track
+    /// under the middle of `p`, or between rows near their edges. None where they would
+    /// not move, or would put a track inside itself.
+    fn header_drop(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)], dragged: &[TrackId]) -> Option<HeaderDrop> {
         let project = self.session.project();
         let composition = project.composition(self.session.view().composition)?;
         let within = |id: TrackId| {
             let mut at = Some(id);
             while let Some(id) = at {
-                if id == dragged {
+                if dragged.contains(&id) {
                     return true;
                 }
                 at = match project.slot_of(id) {
@@ -305,12 +373,15 @@ impl App {
             Parent::Composition(_) => composition.tracks.as_slice(),
             Parent::Track(id) => project.track(id).map_or(&[][..], |t| t.children.as_slice()),
         };
-        // The track goes in at `at` among the siblings of `parent`, counted with it in.
+        // The tracks go in at `at` among the siblings of `parent`, counted with them in.
         let place = |parent: Parent, at: usize, shown: DropShown| {
             let list = siblings(parent);
-            let index = at - list[..at.min(list.len())].iter().filter(|t| t.id == dragged).count();
-            let here = project.slot_of(dragged)?;
-            if here.parent == parent && here.index == index {
+            let index = at - list[..at.min(list.len())].iter().filter(|t| dragged.contains(&t.id)).count();
+            // Where they are already, one after the other, is not a move.
+            let slots: Option<Vec<TrackSlot>> = dragged.iter().map(|id| project.slot_of(*id)).collect();
+            let in_place =
+                slots.is_some_and(|slots| slots.iter().enumerate().all(|(n, s)| s.parent == parent && s.index == index + n));
+            if in_place {
                 return None;
             }
             let parent = match parent {
@@ -352,7 +423,7 @@ impl App {
             return;
         }
         let track = *track;
-        let found = self.header_drop(lanes, p, rows, track);
+        let found = self.header_drop(lanes, p, rows, &self.dragged_tracks(track));
         if let Press::Header { moved, drop, .. } = &mut self.press {
             (*moved, *drop) = (true, found);
         }
@@ -814,6 +885,59 @@ impl App {
         pull.map_or_else(|| self.place(raw, snap), |pull| (raw + pull).max(0.0))
     }
 
+    /// What the rubber band `band` touches, in lanes at `lanes`: items of tracks' own rows,
+    /// the comps of those with takes, and the items of the lane rows shown under them.
+    fn touched(&self, band: Rect, lanes: Rect) -> (BTreeSet<ItemId>, BTreeSet<CompId>) {
+        let time = |x: f32| self.scroll_t + (x - lanes.left()) as f64 / self.pps;
+        let (t0, t1) = (time(band.left()), time(band.right()));
+        let (y0, y1) = (band.top() - lanes.top() + self.scroll_y, band.bottom() - lanes.top() + self.scroll_y);
+        let over = |a: f32, len: f32| a < y1 && a + len > y0;
+        let across = |i: &Item| i.start < t1 && i.end() > t0;
+        let (mut items, mut comps) = (BTreeSet::new(), BTreeSet::new());
+        for row in self.track_rows() {
+            let Some(track) = self.session.project().track(row.track) else { continue };
+            if over(row.top, self.track_h) {
+                if track.has_takes() {
+                    comps.extend(track.comps.iter().filter(|c| c.start < t1 && c.end > t0).map(|c| c.id));
+                    // What the main lane plays outside the comps is an item of its own.
+                    let loose = |i: &&Item| {
+                        let (a, b) = (i.start.max(t0), i.end().min(t1));
+                        !track.comps.iter().any(|c| c.start <= a && c.end >= b)
+                    };
+                    items.extend(track.lanes[0].items.iter().filter(|i| across(i)).filter(loose).map(|i| i.id));
+                } else {
+                    items.extend(track.lanes[0].items.iter().filter(|i| across(i)).map(|i| i.id));
+                }
+            }
+            for (n, id) in row.lanes.iter().enumerate() {
+                let Some(lane) = track.lane(*id) else { continue };
+                if over(row.top + self.track_h + n as f32 * self.sub_h(), self.sub_h()) {
+                    items.extend(lane.items.iter().filter(|i| across(i)).map(|i| i.id));
+                }
+            }
+        }
+        (items, comps)
+    }
+
+    /// Follows a drag from empty space with the Select tool: the band grows with the
+    /// pointer and what it touches is selected, in addition to what was selected at the
+    /// press when `add`.
+    fn drag_band(&mut self, p: Pos2, lanes: Rect, add: bool) {
+        let Press::Empty { at, moved, base } = &mut self.press else { return };
+        if self.tool != SELECT || (!*moved && (p - *at).length() < 3.0) {
+            return;
+        }
+        *moved = true;
+        let (band, base) = (Rect::from_two_pos(*at, p).intersect(lanes), base.clone());
+        let (mut items, mut comps) = self.touched(band, lanes);
+        if add {
+            items.extend(base.0);
+            comps.extend(base.1);
+        }
+        let selection = &mut self.session.view_mut().selection;
+        (selection.items, selection.comps) = (items, comps);
+    }
+
     /// A drag on a comp, as a preview: its body moves its takes in time (the segments ride
     /// along), its edges trim it, its corners set its fades and its top middle its level,
     /// as on an item.
@@ -1041,7 +1165,12 @@ impl App {
             self.follow = true;
         }
         if (self.playing || self.reveal) && self.follow && !self.mid_pan && (playhead_x > view_w * 0.95 || playhead_x < 0.0) {
-            self.scroll_t = (self.cursor() - 0.05 * self.view_dur).clamp(0.0, max_t.max(self.cursor() - 0.9 * self.view_dur));
+            // Leaving to the right the playhead comes in near the left edge; leaving to the
+            // left, near the right one, and never before time zero.
+            self.scroll_t = match playhead_x < 0.0 {
+                true => (self.cursor() - 0.95 * self.view_dur).max(0.0),
+                false => (self.cursor() - 0.05 * self.view_dur).clamp(0.0, max_t.max(self.cursor() - 0.9 * self.view_dur)),
+            };
         }
         self.reveal = false;
 
@@ -1128,6 +1257,8 @@ impl App {
                     let actions = ["track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
                     let button = buttons.iter().position(|b| b.contains(p));
                     let selected = self.session.view().selection.tracks.contains(&track);
+                    // A plain press on a header that is not a button grabs it for a drag.
+                    let grab = !mods.command && !mods.shift && button.is_none() && !input_label(&buttons).contains(p);
                     if mods.command {
                         let tracks = &mut self.session.view_mut().selection.tracks;
                         if !tracks.remove(&track) {
@@ -1139,7 +1270,7 @@ impl App {
                         let from = self.track_anchor.and_then(|a| rows.iter().position(|r| r.0 == a)).unwrap_or(row);
                         let range = rows[from.min(row)..=from.max(row)].iter().map(|r| r.0);
                         self.session.view_mut().selection.tracks.extend(range);
-                    } else if button.is_none() || !selected {
+                    } else if !selected || (button.is_none() && !grab) {
                         // A button works on all selected tracks when its track is one of them.
                         self.session.view_mut().selection.tracks = [track].into();
                         self.track_anchor = Some(track);
@@ -1162,7 +1293,7 @@ impl App {
                         }
                         _ => {}
                     }
-                    if plain && button.is_none() && !input_label(&buttons).contains(p) {
+                    if grab {
                         self.press = Press::Header { track, at: p, moved: false, drop: None };
                     }
                 }
@@ -1170,7 +1301,7 @@ impl App {
                 let (anchor, edge) = self.range_anchor(p, lanes, snap);
                 let before = self.session.view().range;
                 self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: !edge, click_toggles: false };
-            } else if self.press_takes(p, lanes, snap) {
+            } else if self.press_takes(p, lanes, snap, mods) {
             } else if let Some((x, zone)) = xhit.filter(|_| self.tool == SELECT) {
                 // Both items are selected, which keeps them out of the snap points and
                 // is what the crossfade actions work on.
@@ -1191,9 +1322,19 @@ impl App {
                         }
                     }
                     SELECT => {
-                        if !selected {
-                            only(self);
-                        }
+                        let release = match (mods.command, selected) {
+                            (true, true) => Release::Remove,
+                            (true, false) => {
+                                self.session.view_mut().selection.items.insert(hit.item);
+                                Release::Keep
+                            }
+                            (false, selected) => {
+                                if !selected {
+                                    only(self);
+                                }
+                                Release::Only
+                            }
+                        };
                         if let Some(found) = self.session.project().item(hit.item) {
                             self.press = Press::Item {
                                 id: hit.item,
@@ -1202,6 +1343,7 @@ impl App {
                                 orig: Box::new(found.item.clone()),
                                 moved: false,
                                 copy: mods.alt && hit.zone == Zone::Body,
+                                release,
                             };
                         }
                     }
@@ -1244,14 +1386,27 @@ impl App {
                         selection.comps.insert(comp.id);
                     }
                 } else {
-                    if !selection.comps.contains(&comp.id) {
-                        (selection.comps, selection.items) = ([comp.id].into(), BTreeSet::new());
-                    }
+                    let selected = selection.comps.contains(&comp.id);
+                    let release = match (mods.command, selected) {
+                        (true, true) => Release::Remove,
+                        (true, false) => {
+                            selection.comps.insert(comp.id);
+                            Release::Keep
+                        }
+                        (false, selected) => {
+                            if !selected {
+                                (selection.comps, selection.items) = ([comp.id].into(), BTreeSet::new());
+                            }
+                            Release::Only
+                        }
+                    };
                     let orig = Box::new(comp_item(comp));
-                    self.press = Press::Comp { comp: comp.id, zone: *zone, at: p, orig, moved: false };
+                    self.press = Press::Comp { comp: comp.id, zone: *zone, at: p, orig, moved: false, release };
                 }
             } else if lanes.contains(p) {
-                self.press = Press::Empty { at: p };
+                let selection = &self.session.view().selection;
+                let base = (selection.items.clone(), selection.comps.clone());
+                self.press = Press::Empty { at: p, moved: false, base };
             }
         }
         if let (true, Some(p)) = (down, hover) {
@@ -1261,18 +1416,26 @@ impl App {
             self.drag_range(p, lanes, snap);
             self.drag_header(p, lanes, &rows);
             self.drag_takes(p, lanes, snap);
+            self.drag_band(p, lanes, mods.shift || mods.command);
         }
         if released {
             match std::mem::replace(&mut self.press, Press::None) {
-                Press::Empty { at } => {
+                // A rubber band has selected what it touched as it went.
+                Press::Empty { moved: true, .. } => {}
+                Press::Empty { at, .. } => {
                     let at = self.place_near(time_at(self, at), snap, &self.snap_points(false, false));
                     self.act("select.none", Value::Null);
                     self.act("cursor.set", json!({ "seconds": at }));
                 }
                 Press::Range { moved: false, click_clears: true, .. } => self.act("range.clear", Value::Null),
                 Press::Range { moved: false, click_toggles: true, .. } => self.act("range.toggle", Value::Null),
-                Press::Header { track, drop: Some(drop), .. } => {
+                // A click on one of several selected headers selects just that one; a drag
+                // takes them all, the pressed one being one of them.
+                Press::Header { track, moved: false, .. } => {
                     self.session.view_mut().selection.tracks = [track].into();
+                    self.track_anchor = Some(track);
+                }
+                Press::Header { drop: Some(drop), .. } => {
                     let parent = drop.parent.map(|id| id.to_string()).unwrap_or_default();
                     self.act("track.move_to", json!({ "parent": parent, "index": drop.index }));
                 }
@@ -1288,14 +1451,22 @@ impl App {
                     _ => self.crossfade_click = Some((x.earlier, now)),
                 },
                 // A plain click on one of several selected items selects just that one.
-                Press::Item { id, moved: false, .. } => {
+                Press::Item { id, moved: false, release, .. } | Press::TakeMove { id, moved: false, release, .. } => {
                     let selection = &mut self.session.view_mut().selection;
-                    (selection.items, selection.comps) = ([id].into(), BTreeSet::new());
+                    match release {
+                        Release::Only => (selection.items, selection.comps) = ([id].into(), BTreeSet::new()),
+                        Release::Remove => _ = selection.items.remove(&id),
+                        Release::Keep => {}
+                    }
                 }
                 // And on a comp among other selected things, just that comp.
-                Press::Comp { comp, moved: false, .. } => {
+                Press::Comp { comp, moved: false, release, .. } => {
                     let selection = &mut self.session.view_mut().selection;
-                    (selection.comps, selection.items) = ([comp].into(), BTreeSet::new());
+                    match release {
+                        Release::Only => (selection.comps, selection.items) = ([comp].into(), BTreeSet::new()),
+                        Release::Remove => _ = selection.comps.remove(&comp),
+                        Release::Keep => {}
+                    }
                 }
                 _ => {}
             }
@@ -1568,16 +1739,14 @@ impl App {
                     // A tick per click, tall for accents, where the clicks are heard.
                     Content::Click(pattern) => {
                         let (from, to) = (item.start.max(t_left), item.end().min(t_right));
-                        let ticks = pattern.clicks(&tempo, from, to);
-                        // Too dense to tell apart: leave them out rather than paint a block.
-                        if ticks.len() as f64 <= (to - from) * pps / 3.0 {
-                            let wave = app.theme.wave(tint(colour, strength, app.theme.lane));
-                            let (cy, half) = (r.center().y, r.height() * 0.5 - 2.0);
-                            for tick in ticks {
-                                let x = to_x(tick.secs);
-                                let h = half * if tick.accent { 1.0 } else { 0.25 + 0.5 * tick.level as f32 };
-                                lane_clip.line_segment([pos2(x, cy - h), pos2(x, cy + h)], Stroke::new(1.0, wave));
-                            }
+                        let room = ((to - from) * pps / 3.0) as usize;
+                        let (ticks, tall) = thin_clicks(pattern.clicks(&tempo, from, to), room);
+                        let wave = app.theme.wave(tint(colour, strength, app.theme.lane));
+                        let (cy, half) = (r.center().y, r.height() * 0.5 - 2.0);
+                        for tick in ticks {
+                            let x = to_x(tick.secs);
+                            let h = half * if tick.accent || tall { 1.0 } else { 0.25 + 0.5 * tick.level as f32 };
+                            lane_clip.line_segment([pos2(x, cy - h), pos2(x, cy + h)], Stroke::new(1.0, wave));
                         }
                         None
                     }
@@ -1676,6 +1845,13 @@ impl App {
             }
         }
 
+        // The rubber band, in the accent with a faint fill.
+        if let (Press::Empty { at, moved: true, .. }, Some(p), true) = (&app.press, hover, app.tool == SELECT) {
+            let band = Rect::from_two_pos(*at, p).intersect(lanes);
+            lane_clip.rect_filled(band, 0.0, app.theme.accent.gamma_multiply(0.12));
+            lane_clip.rect_stroke(band, 0.0, Stroke::new(1.0, app.theme.accent), egui::StrokeKind::Inside);
+        }
+
         app.draw_lanes(&painter, rect, lanes);
         app.draw_header_drop(&painter, lanes);
 
@@ -1719,5 +1895,32 @@ impl App {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moody_model::ClickPattern;
+
+    fn ticks(subdivision: u32, seconds: f64) -> Vec<moody_model::Click> {
+        ClickPattern { subdivision, ..Default::default() }.clicks(&TempoMap::default(), 0.0, seconds)
+    }
+
+    #[test]
+    fn dense_clicks_are_thinned_to_beats_then_bar_starts_then_every_nth_bar() {
+        // 120 bpm in 4/4: a beat is half a second, a bar two.
+        let all = ticks(4, 64.0);
+        assert_eq!(all.len(), 512);
+        assert_eq!(thin_clicks(all.clone(), 512).0.len(), 512, "all of them when they fit");
+        let (beats, tall) = thin_clicks(all.clone(), 130);
+        assert_eq!((beats.len(), tall, beats.iter().all(|t| t.beat)), (128, false, true), "the subdivisions go first");
+        let (bars, tall) = thin_clicks(all.clone(), 40);
+        assert_eq!((bars.len(), tall, bars.iter().all(|t| t.downbeat)), (32, false, true), "then only the bar starts");
+        let (some, tall) = thin_clicks(all.clone(), 8);
+        let numbers: Vec<u32> = some.iter().map(|t| t.bar).collect();
+        assert_eq!((numbers, tall), ([0, 4, 8, 12, 16, 20, 24, 28].to_vec(), true), "then every 4th bar");
+        // However little room there is, something shows.
+        assert_eq!(thin_clicks(all, 1).0.iter().map(|t| t.bar).collect::<Vec<_>>(), [0]);
     }
 }

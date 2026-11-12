@@ -706,7 +706,8 @@ fn the_palette_finds_and_runs_actions_and_keeps_typing_to_itself() {
     assert_eq!(rig.app.palette().unwrap().first(), Some(&"item.toggle_mute"));
     rig.key(Key::Escape, NONE);
     assert_eq!(rig.app.palette(), None);
-    assert_eq!(rig.selected(), 2);
+    // The split item leaves only its later piece selected.
+    assert_eq!(rig.selected(), 1);
 }
 
 #[test]
@@ -2695,4 +2696,216 @@ fn a_click_on_a_comp_where_the_main_lane_is_heard_through_it_still_selects_the_c
     rig.click(rig.at(2.0, 0, 0.5), NONE);
     let selection = &rig.app.session().view().selection;
     assert_eq!((selection.comps.clone(), selection.items.len()), ([comp].into(), 0));
+}
+
+#[test]
+fn a_playhead_leaving_the_view_to_the_left_pages_back_to_the_right_edge() {
+    let mut rig = Rig::new("page-back");
+    // Content far to the right, so that the view may go there.
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    rig.app.session_mut().run("item.move_by", serde_json::json!({ "seconds": 100.0 })).unwrap();
+    for _ in 0..30 {
+        rig.key(Key::CloseBracket, NONE);
+    }
+    let (view, share) = (rig.app.layout().lanes.width() / rig.app.layout().pps as f32, |rig: &Rig| {
+        let l = rig.app.layout();
+        (rig.app.session().view().cursor - l.scroll_t) * l.pps / l.lanes.width() as f64
+    });
+    assert!(share(&rig) < 0.1, "going right the playhead comes in near the left edge, at {}", share(&rig));
+    let scroll = rig.app.layout().scroll_t;
+    assert!(scroll > view as f64);
+    // Back a bar at a time: nothing moves until the playhead is off the left edge.
+    loop {
+        rig.key(Key::OpenBracket, NONE);
+        if rig.app.session().view().cursor < scroll {
+            break;
+        }
+        assert_eq!(rig.app.layout().scroll_t, scroll);
+    }
+    assert!((share(&rig) - 0.95).abs() < 0.01, "going left it comes in near the right edge, at {}", share(&rig));
+    assert_eq!(rig.app.session().undo_title(), Some("Move items"), "paging is no edit");
+    // Never before time zero: back at the start the view is at the start.
+    for _ in 0..40 {
+        rig.key(Key::OpenBracket, NONE);
+    }
+    assert_eq!((rig.app.session().view().cursor, rig.app.layout().scroll_t), (0.0, 0.0));
+}
+
+#[test]
+fn the_split_tool_leaves_only_the_later_piece_selected() {
+    let mut rig = Rig::new("split-selection");
+    rig.key(Key::Num3, NONE);
+    rig.click(rig.at(1.52, 0, 0.5), NONE);
+    let pieces = rig.items(0);
+    assert_eq!(pieces.len(), 2);
+    assert_eq!(rig.app.session().view().selection.items, [pieces[1].id].into());
+}
+
+#[test]
+fn cmd_click_toggles_an_item_in_the_selection_and_cmd_during_a_drag_still_means_no_snap() {
+    let mut rig = Rig::new("cmd-click-item");
+    let (one, two) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 1, 0.6));
+    rig.click(one, NONE);
+    rig.click(two, CMD);
+    assert_eq!(rig.selected(), 2, "⌘ adds");
+    rig.click(two, CMD);
+    assert_eq!(rig.selected(), 1, "and takes out");
+    assert_eq!(rig.app.session().view().selection.items, [rig.items(0)[0].id].into());
+
+    // A ⌘ press on an unselected item that turns into a drag drags, off the grid, and
+    // takes the selection along with it.
+    let pps = rig.app.layout().pps;
+    rig.drag(two, two + vec2(90.0, 0.0), CMD);
+    assert!((rig.items(1)[0].start - 90.0 / pps).abs() < 1e-9);
+    assert!((rig.items(0)[0].start - 90.0 / pps).abs() < 1e-9);
+    assert_eq!(rig.selected(), 2);
+    // So does one on a selected item: it is not taken out of the selection.
+    let moved = rig.at(2.0 + 90.0 / pps, 0, 0.6);
+    rig.wait(1.0);
+    rig.drag(moved, moved + vec2(30.0, 0.0), CMD);
+    assert_eq!(rig.selected(), 2);
+    assert!((rig.items(0)[0].start - 120.0 / pps).abs() < 1e-9);
+}
+
+#[test]
+fn cmd_click_toggles_a_comp_and_a_take_in_the_selection() {
+    let mut rig = Rig::new("cmd-click-comp");
+    rig.record(0, 1.0, 3.0);
+    let comp = rig.tracks()[0].comps[0].id;
+    rig.click(rig.at(2.0, 0, 0.6), CMD);
+    assert_eq!(rig.comps(), [comp].into(), "⌘ adds the comp");
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.6), CMD);
+    assert!(rig.comps().is_empty(), "and takes it out");
+
+    rig.key(Key::T, NONE);
+    let take = rig.lane_item(2).id;
+    // A recording leaves its take selected.
+    rig.click(rig.at(8.0, 0, 0.5), NONE);
+    assert_eq!(rig.selected(), 0);
+    rig.click(rig.on_lane(2.0, 2, 0.6), CMD);
+    assert_eq!(rig.app.session().view().selection.items, [take].into());
+    rig.wait(1.0);
+    rig.click(rig.on_lane(2.0, 2, 0.6), CMD);
+    assert!(rig.app.session().view().selection.items.is_empty());
+    // A ⌘ drag of a take moves it, off the grid, and leaves it selected.
+    let pps = rig.app.layout().pps;
+    rig.wait(1.0);
+    rig.drag(rig.on_lane(2.0, 2, 0.6), rig.on_lane(2.0, 2, 0.6) + vec2(30.0, 0.0), CMD);
+    assert!((rig.lane_item(2).start - (1.0 + 30.0 / pps)).abs() < 1e-9);
+    assert_eq!(rig.app.session().view().selection.items, [take].into());
+}
+
+#[test]
+fn a_drag_from_empty_space_selects_what_the_band_touches_and_shift_or_cmd_adds() {
+    let mut rig = Rig::new("rubber-band");
+    let (first, second) = (rig.items(0)[0].id, rig.items(1)[0].id);
+    let undo = rig.app.session().undo_title().map(str::to_owned);
+    rig.key(Key::A, CMD);
+    // Over both tracks: both items, and the selection it replaces is gone.
+    rig.click(rig.at(2.0, 1, 0.6), NONE);
+    rig.wait(1.0);
+    rig.drag(rig.at(8.0, 0, 0.2), rig.at(3.0, 1, 0.8), NONE);
+    assert_eq!(rig.app.session().view().selection.items, [first, second].into());
+    // Over one track only, in its own row.
+    rig.wait(1.0);
+    rig.drag(rig.at(8.0, 1, 0.3), rig.at(3.0, 1, 0.7), NONE);
+    assert_eq!(rig.app.session().view().selection.items, [second].into());
+    // ⇧ and ⌘ add to it.
+    rig.wait(1.0);
+    rig.drag(rig.at(8.0, 0, 0.3), rig.at(3.0, 0, 0.7), SHIFT);
+    assert_eq!(rig.app.session().view().selection.items, [first, second].into());
+    rig.click(rig.at(8.0, 0, 0.5), NONE);
+    assert_eq!(rig.selected(), 0, "a click on empty space still clears");
+    rig.drag(rig.at(8.0, 0, 0.3), rig.at(3.0, 0, 0.7), NONE);
+    rig.wait(1.0);
+    rig.drag(rig.at(8.0, 1, 0.3), rig.at(3.0, 1, 0.7), CMD);
+    assert_eq!(rig.app.session().view().selection.items, [first, second].into());
+    // A band that touches nothing selects nothing, and none of this is an edit or moves
+    // the playhead.
+    rig.wait(1.0);
+    let cursor = rig.app.session().view().cursor;
+    rig.drag(rig.at(9.0, 0, 0.3), rig.at(8.0, 1, 0.7), NONE);
+    assert_eq!(rig.selected(), 0);
+    assert_eq!(rig.app.session().view().cursor, cursor);
+    assert_eq!(rig.app.session().undo_title().map(str::to_owned), undo);
+}
+
+#[test]
+fn the_band_touches_comps_in_the_top_row_and_takes_in_the_lane_rows() {
+    let mut rig = Rig::new("rubber-band-takes");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let comp = rig.tracks()[0].comps[0].id;
+    let take = rig.lane_item(2).id;
+    // From the top row down to the take's row.
+    rig.drag(rig.at(8.0, 0, 0.3), rig.on_lane(2.5, 2, 0.5), NONE);
+    assert_eq!(rig.comps(), [comp].into());
+    assert!(rig.app.session().view().selection.items.contains(&take));
+    // Only the take's row: the comp is not touched.
+    rig.wait(1.0);
+    rig.drag(rig.on_lane(8.0, 2, 0.3), rig.on_lane(2.5, 2, 0.7), NONE);
+    assert!(rig.comps().is_empty());
+    assert_eq!(rig.app.session().view().selection.items, [take].into());
+}
+
+#[test]
+fn dragging_one_of_several_selected_headers_moves_them_all_as_one_step() {
+    let mut rig = Rig::with_tracks("headers-move", &["a", "b", "c"]);
+    let ids = rig.track_ids();
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.click(rig.header(1, 0.5), SHIFT);
+    assert_eq!(rig.selected_tracks(), 2);
+    // Below the last: they keep their order.
+    rig.wait(1.0);
+    rig.drag(rig.header(0, 0.5), rig.header(2, 0.9), NONE);
+    assert_eq!(rig.track_ids(), [ids[2], ids[0], ids[1]]);
+    assert_eq!(rig.selected_track_ids().len(), 2, "both stay selected");
+    assert_eq!(rig.app.session().undo_title(), Some("Move tracks to a place"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.track_ids(), ids);
+    assert_ne!(rig.app.session().undo_title(), Some("Move tracks to a place"), "one step");
+
+    // Onto the middle of the third, they become its children.
+    rig.wait(1.0);
+    rig.drag(rig.header(1, 0.5), rig.header(2, 0.5), NONE);
+    let children: Vec<TrackId> = rig.app.session().project().track(ids[2]).unwrap().children.iter().map(|t| t.id).collect();
+    assert_eq!(children, [ids[0], ids[1]]);
+    rig.key(Key::Z, CMD);
+    // Not onto one of themselves, nor to where they already are.
+    assert_eq!(rig.selected_tracks(), 2);
+    rig.wait(1.0);
+    rig.drag(rig.header(0, 0.5), rig.header(1, 0.5), NONE);
+    rig.wait(1.0);
+    rig.drag(rig.header(0, 0.5), rig.header(1, 0.9), NONE);
+    assert_eq!((rig.track_ids(), rig.app.renaming()), (ids, None));
+    assert_ne!(rig.app.session().undo_title(), Some("Move tracks to a place"));
+}
+
+#[test]
+fn a_marker_inside_a_section_is_drawn_over_it_and_can_be_picked_dragged_and_renamed() {
+    let mut rig = Rig::with_section("marker-in-section");
+    // A marker at 8 s, inside the section that runs from 4 s to 20 s.
+    rig.playhead_to(8.0);
+    rig.key(Key::M, ALT);
+    let marker = rig.sections().into_iter().find(|s| s.is_marker()).unwrap();
+    assert_eq!(marker.start, 8.0);
+    rig.wait(1.0);
+    // Its flag is the marker's, not the section's: a drag moves the marker.
+    let flag = rig.in_sections(8.0) + vec2(6.0, -4.0);
+    rig.drag(flag, flag + vec2(60.0, 0.0), NONE);
+    let sections = rig.sections();
+    assert_eq!(sections.iter().find(|s| !s.is_marker()).map(|s| s.start), Some(4.0), "the section stayed");
+    assert_eq!(sections.iter().find(|s| s.is_marker()).map(|s| s.start), Some(9.0));
+    assert_eq!(rig.app.session().undo_title(), Some("Move section"));
+    // A double click on it renames it, not the section.
+    rig.wait(1.0);
+    let flag = rig.in_sections(9.0) + vec2(6.0, -4.0);
+    rig.double_click(flag);
+    assert_eq!(rig.app.lane_text(), Some(marker.name.as_str()));
+    // Elsewhere in the section, the section is still what is hit.
+    rig.key(Key::Escape, NONE);
+    rig.wait(1.0);
+    rig.drag(rig.in_sections(14.0), rig.in_sections(14.0) + vec2(60.0, 0.0), NONE);
+    assert_eq!(rig.sections().iter().find(|s| !s.is_marker()).map(|s| s.start), Some(5.0));
 }

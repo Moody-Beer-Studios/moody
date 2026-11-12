@@ -322,6 +322,12 @@ fn clicks_fall_on_the_beats_of_the_tempo_map() {
     let accents = ClickPattern { accents: vec![1.0, 0.0, 0.5], ..pattern.clone() };
     let levels: Vec<f64> = accents.clicks(tempo, 0.0, 2.5).iter().map(|c| c.level).collect();
     assert_eq!(levels, [1.0, 0.0, 0.5, 1.0, 1.0], "the accents start again with each bar");
+
+    // Where each click falls in its bar, for drawing to thin them out.
+    let clicks = ClickPattern { subdivision: 2, ..pattern.clone() }.clicks(tempo, 0.0, 4.5);
+    let places: Vec<(u32, bool, bool)> = clicks.iter().map(|c| (c.bar, c.beat, c.downbeat)).collect();
+    assert_eq!(&places[..3], [(0, true, true), (0, false, false), (0, true, false)]);
+    assert_eq!(places.iter().filter(|p| p.2).map(|p| p.0).collect::<Vec<_>>(), [0, 1, 2], "a bar start per bar");
 }
 
 #[test]
