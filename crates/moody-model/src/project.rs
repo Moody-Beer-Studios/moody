@@ -164,6 +164,38 @@ pub struct Fade {
     /// `FadeShape::ITEM`, taken when a fade gets its first length, never by reading a file.
     #[serde(default)]
     pub shape: FadeShape,
+    /// How the curve bends, -1 to 1: positive rises sooner, negative later, 0 is the shape as
+    /// it is. Not written when 0, so that files without it read unchanged.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bend: f64,
+}
+
+fn is_zero(n: &f64) -> bool {
+    *n == 0.0
+}
+
+impl Fade {
+    /// The gain, 0 to 1, a fade has `x` of the way through it (0 its silent end, 1 its full
+    /// end). The one curve the engine and the drawing both use. The three smooth shapes are
+    /// warped by `bend`, which keeps both ends and monotonicity; the S-curve takes it as
+    /// its steepness instead, since a warp would only make it lopsided.
+    pub fn gain(&self, x: f64) -> f64 {
+        let x = x.clamp(0.0, 1.0);
+        if x <= 0.0 {
+            return 0.0;
+        }
+        if x >= 1.0 {
+            return 1.0;
+        }
+        let bend = self.bend.clamp(-1.0, 1.0);
+        if self.shape == FadeShape::SCurve {
+            return FadeShape::s_curve(x, 1.0 + 2.0 * (bend + 1.0));
+        }
+        if bend == 0.0 {
+            return self.shape.gain(x);
+        }
+        self.shape.gain(x.powf(4f64.powf(-bend)))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +207,8 @@ pub enum FadeShape {
     EqualPower,
     /// An even change in loudness: linear in decibels over `LOG_RANGE_DB`.
     Logarithmic,
+    /// Eases in and out: `x^p / (x^p + (1-x)^p)`, steeper in the middle the larger `p`.
+    SCurve,
 }
 
 /// How far down a logarithmic fade starts (or ends), decibels.
@@ -189,10 +223,12 @@ impl FadeShape {
     /// silent end and 1 its full end (`x` is clamped). The one curve the engine and the
     /// drawing of the waveform both use. The logarithmic one is `10^(-3 (1 - x))` lifted
     /// and scaled to start at exactly 0 and end at exactly 1, so that it is continuous,
-    /// monotonic and, away from the silent end, 60 dB per unit of `x`.
+    /// monotonic and, away from the silent end, 60 dB per unit of `x`. The S-curve here is
+    /// the one of bend 0; `Fade::gain` is the one that bends.
     pub fn gain(self, x: f64) -> f64 {
         let x = x.clamp(0.0, 1.0);
         match self {
+            FadeShape::SCurve => FadeShape::s_curve(x, 3.0),
             FadeShape::Linear => x,
             FadeShape::EqualPower => (x * std::f64::consts::FRAC_PI_2).sin(),
             FadeShape::Logarithmic if x >= 1.0 => 1.0,
@@ -203,12 +239,26 @@ impl FadeShape {
         }
     }
 
-    /// The next shape when a fade is double-clicked: logarithmic, equal-power, linear.
+    /// `x^p / (x^p + (1-x)^p)`, exact at both ends.
+    fn s_curve(x: f64, p: f64) -> f64 {
+        if x <= 0.0 {
+            0.0
+        } else if x >= 1.0 {
+            1.0
+        } else {
+            let (a, b) = (x.powf(p), (1.0 - x).powf(p));
+            a / (a + b)
+        }
+    }
+
+    /// The next shape when a fade is double-clicked: logarithmic, equal-power, linear,
+    /// S-curve.
     pub fn next(self) -> FadeShape {
         match self {
             FadeShape::Logarithmic => FadeShape::EqualPower,
             FadeShape::EqualPower => FadeShape::Linear,
-            FadeShape::Linear => FadeShape::Logarithmic,
+            FadeShape::Linear => FadeShape::SCurve,
+            FadeShape::SCurve => FadeShape::Logarithmic,
         }
     }
 
@@ -218,12 +268,15 @@ impl FadeShape {
             FadeShape::Linear => "linear",
             FadeShape::EqualPower => "equal_power",
             FadeShape::Logarithmic => "logarithmic",
+            FadeShape::SCurve => "s_curve",
         }
     }
 
     /// The shape an action's name stands for.
     pub fn from_name(name: &str) -> Option<FadeShape> {
-        [FadeShape::Linear, FadeShape::EqualPower, FadeShape::Logarithmic].into_iter().find(|s| s.name() == name)
+        [FadeShape::Linear, FadeShape::EqualPower, FadeShape::Logarithmic, FadeShape::SCurve]
+            .into_iter()
+            .find(|s| s.name() == name)
     }
 }
 

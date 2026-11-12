@@ -41,8 +41,13 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("seconds", "Fade length", None),
         Param::text(
             "shape",
-            "\"logarithmic\", \"equal_power\" or \"linear\"; empty keeps the one it has, or takes logarithmic for a fade that had no length",
+            "\"logarithmic\", \"equal_power\", \"linear\" or \"s_curve\"; empty keeps the one it has, or takes logarithmic for a fade that had no length",
             Some(""),
+        ),
+        Param::num(
+            "bend",
+            "How the curve bends, -1 to 1: positive rises sooner, negative later; absent keeps the bend it has",
+            Some(f64::NAN),
         ),
     ];
     const TRIM: &[Param] = &[
@@ -77,17 +82,17 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             shape_comp(t, a, |comp| comp.gain_db = db)
         }),
         edit("comp.set_fade_in", "Set comp fade in", TIMELINE, COMP_FADE, always, |t, a| {
-            let (len, kind) = (a.num("seconds"), fade_shape(a.text("shape"))?);
+            let (len, kind, bend) = (a.num("seconds"), fade_shape(a.text("shape"))?, fade_bend(a));
             shape_comp(t, a, |comp| {
                 let room = comp.len() - comp.fade_out.len;
-                comp.fade_in = fade_of(comp.fade_in, len.clamp(0.0, room.max(0.0)), kind);
+                comp.fade_in = fade_of(comp.fade_in, len.clamp(0.0, room.max(0.0)), kind, bend);
             })
         }),
         edit("comp.set_fade_out", "Set comp fade out", TIMELINE, COMP_FADE, always, |t, a| {
-            let (len, kind) = (a.num("seconds"), fade_shape(a.text("shape"))?);
+            let (len, kind, bend) = (a.num("seconds"), fade_shape(a.text("shape"))?, fade_bend(a));
             shape_comp(t, a, |comp| {
                 let room = comp.len() - comp.fade_in.len;
-                comp.fade_out = fade_of(comp.fade_out, len.clamp(0.0, room.max(0.0)), kind);
+                comp.fade_out = fade_of(comp.fade_out, len.clamp(0.0, room.max(0.0)), kind, bend);
             })
         }),
         edit("comp.trim", "Trim comp", TIMELINE, TRIM, always, trim_comp),
@@ -229,18 +234,27 @@ fn move_boundary(t: &mut Txn, args: &Args) -> Result<(), Error> {
 pub(crate) fn fade_shape(name: &str) -> Result<Option<FadeShape>, Error> {
     match name {
         "" => Ok(None),
-        other => FadeShape::from_name(other)
-            .map(Some)
-            .ok_or_else(|| Error::Refused(format!("a fade is \"logarithmic\", \"equal_power\" or \"linear\", not \"{other}\""))),
+        other => FadeShape::from_name(other).map(Some).ok_or_else(|| {
+            Error::Refused(format!("a fade is \"logarithmic\", \"equal_power\", \"linear\" or \"s_curve\", not \"{other}\""))
+        }),
     }
 }
 
-/// `fade` made `len` long. It keeps its shape unless `shape` names one; a fade that had
-/// no length takes the default of item and comp fades, which is how new ones come by it
-/// while crossfades stay equal-power and what files stored is left alone.
-pub(crate) fn fade_of(fade: Fade, len: f64, shape: Option<FadeShape>) -> Fade {
-    let kept = if fade.len > 0.0 { fade.shape } else { FadeShape::ITEM };
-    Fade { len, shape: shape.unwrap_or(kept) }
+/// The `bend` argument of a fade action, clamped to -1 to 1; `None` when it is absent.
+/// Absence is the default of NaN, which a given argument can never be (they are finite).
+pub(crate) fn fade_bend(args: &Args) -> Option<f64> {
+    let bend = args.num("bend");
+    (!bend.is_nan()).then(|| bend.clamp(-1.0, 1.0))
+}
+
+/// `fade` made `len` long. It keeps its shape and bend unless `shape` names one or `bend`
+/// gives one; a fade that had no length takes the default shape of item and comp fades
+/// and no bend, which is how new ones come by it while crossfades stay equal-power and
+/// what files stored is left alone.
+pub(crate) fn fade_of(fade: Fade, len: f64, shape: Option<FadeShape>, bend: Option<f64>) -> Fade {
+    let had = fade.len > 0.0;
+    let (kept, bent) = if had { (fade.shape, fade.bend) } else { (FadeShape::ITEM, 0.0) };
+    Fade { len, shape: shape.unwrap_or(kept), bend: bend.unwrap_or(bent) }
 }
 
 /// The comp named by the `comp` argument, with the track it is on.
@@ -401,7 +415,7 @@ fn set_fade(t: &mut Txn, args: &Args) -> Result<(), Error> {
     if !(0.0..=MAX_FADE).contains(&len) {
         return Err(Error::Refused(format!("a crossfade is from 0 to {MAX_FADE} seconds long")));
     }
-    let fade = Fade { len, shape };
+    let fade = Fade { len, shape, ..Default::default() };
     let mut comp = track.comp.clone();
     if let Some(seg) = comp.iter_mut().find(|seg| (seg.start - at).abs() < TOUCH) {
         seg.fade = fade;

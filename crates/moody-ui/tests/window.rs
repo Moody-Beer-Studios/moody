@@ -2520,7 +2520,7 @@ fn a_fade_is_made_logarithmic_by_the_corner_and_its_handle_then_sets_its_length(
     // The corner makes the fade, in the shape new item fades have.
     let corner = rig.at(0.0, 0, 0.0) + vec2(5.0, 6.0);
     rig.drag(corner, corner + vec2(pps, 0.0), CMD);
-    assert_eq!(rig.items(0)[0].fade_in, moody_model::Fade { len: 1.0, shape: FadeShape::Logarithmic });
+    assert_eq!(rig.items(0)[0].fade_in, moody_model::Fade { len: 1.0, shape: FadeShape::Logarithmic, ..Default::default() });
     rig.wait(1.0);
     // The handle is where the fade ends, well away from the corner; a drag there changes it.
     let handle = rig.at(1.0, 0, 0.0) + vec2(0.0, 6.0);
@@ -2557,7 +2557,7 @@ fn double_clicking_a_fade_handle_cycles_its_shape_as_one_undo_step() {
     rig.drag(corner, corner + vec2(pps, 0.0), CMD);
     let handle = rig.at(1.0, 0, 0.0) + vec2(0.0, 6.0);
     let shape = |rig: &Rig| rig.items(0)[0].fade_in.shape;
-    for want in [FadeShape::EqualPower, FadeShape::Linear, FadeShape::Logarithmic] {
+    for want in [FadeShape::EqualPower, FadeShape::Linear, FadeShape::SCurve, FadeShape::Logarithmic] {
         rig.wait(1.0);
         rig.click(handle, NONE);
         rig.click(handle, NONE);
@@ -2570,7 +2570,7 @@ fn double_clicking_a_fade_handle_cycles_its_shape_as_one_undo_step() {
     rig.click(handle, NONE);
     assert_eq!(shape(&rig), FadeShape::Logarithmic);
     rig.key(Key::Z, CMD);
-    assert_eq!(shape(&rig), FadeShape::Linear);
+    assert_eq!(shape(&rig), FadeShape::SCurve);
     // The corner does it too when the fade exists, and so does the fade out's handle.
     rig.wait(1.0);
     let at = rig.at(0.0, 0, 0.0) + vec2(5.0, 6.0);
@@ -2585,6 +2585,64 @@ fn double_clicking_a_fade_handle_cycles_its_shape_as_one_undo_step() {
     rig.click(out, NONE);
     rig.click(out, NONE);
     assert_eq!((rig.items(0)[0].fade_out.shape, shape(&rig)), (FadeShape::EqualPower, FadeShape::Logarithmic));
+}
+
+#[test]
+fn dragging_a_fade_handle_up_or_down_bends_it_in_the_same_undo_step_as_its_length() {
+    let mut rig = Rig::new("fade-bend");
+    let pps = rig.app.layout().pps as f32;
+    let corner = rig.at(0.0, 0, 0.0) + vec2(5.0, 6.0);
+    rig.drag(corner, corner + vec2(pps, 0.0), CMD);
+    assert_eq!(rig.items(0)[0].fade_in.bend, 0.0, "a drag along does not bend");
+    rig.wait(1.0);
+    let handle = rig.at(1.0, 0, 0.0) + vec2(0.0, 6.0);
+    rig.drag(handle, handle + vec2(pps * 0.5, -40.0), CMD);
+    let fade = rig.items(0)[0].fade_in;
+    assert!((fade.len - 1.5).abs() < 1e-6 && (fade.bend - 0.425).abs() < 1e-6, "{fade:?}");
+    assert_eq!(fade.shape, FadeShape::Logarithmic, "the shape stays");
+    assert_eq!(rig.app.session().undo_title(), Some("Set fade in"));
+    rig.key(Key::Z, CMD);
+    let fade = rig.items(0)[0].fade_in;
+    assert!((fade.len - 1.0).abs() < 1e-6 && fade.bend == 0.0, "one step for both: {fade:?}");
+    // Down bends the other way, and a long way stops at the end of the range.
+    rig.wait(1.0);
+    rig.drag(handle, handle + vec2(0.0, 400.0), CMD);
+    assert_eq!(rig.items(0)[0].fade_in.bend, -1.0);
+    // A little wobble while the length is what is meant leaves the bend alone.
+    rig.key(Key::Z, CMD);
+    rig.wait(1.0);
+    rig.drag(handle, handle + vec2(pps * 0.5, 5.0), CMD);
+    let fade = rig.items(0)[0].fade_in;
+    assert!((fade.len - 1.5).abs() < 1e-6 && fade.bend == 0.0, "{fade:?}");
+    // Nor does a double-click lose the bend when it cycles the shape.
+    rig.wait(1.0);
+    let handle = rig.at(1.5, 0, 0.0) + vec2(0.0, 6.0);
+    rig.drag(handle, handle + vec2(0.0, -24.0), CMD);
+    let bent = rig.items(0)[0].fade_in.bend;
+    assert!((bent - 0.3).abs() < 1e-6, "{bent}");
+    rig.wait(1.0);
+    rig.click(handle, NONE);
+    rig.click(handle, NONE);
+    let fade = rig.items(0)[0].fade_in;
+    assert_eq!((fade.shape, fade.bend), (FadeShape::EqualPower, bent));
+}
+
+#[test]
+fn a_comps_fade_handle_dragged_up_bends_the_fade_in_one_undo_step() {
+    let mut rig = Rig::new("comp-fade-bend");
+    rig.record(0, 1.0, 3.0);
+    let pps = rig.app.layout().pps as f32;
+    let comp = |rig: &Rig| rig.tracks()[0].comps[0].clone();
+    let top = |rig: &Rig, secs: f64, dx: f32| rig.at(secs, 0, 0.0) + vec2(dx, 6.0);
+    rig.drag(top(&rig, 0.0, 5.0), top(&rig, 0.5, 5.0), NONE);
+    rig.wait(1.0);
+    let handle = top(&rig, 0.0, comp(&rig).fade_in.len as f32 * pps);
+    rig.drag(handle, handle + vec2(0.0, -40.0), CMD);
+    let fade = comp(&rig).fade_in;
+    assert!((fade.len - 0.5).abs() < 0.02 && (fade.bend - 0.425).abs() < 1e-6, "{fade:?}");
+    assert_eq!(rig.app.session().undo_title(), Some("Set comp fade in"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(comp(&rig).fade_in.bend, 0.0);
 }
 
 #[test]

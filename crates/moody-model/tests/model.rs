@@ -383,9 +383,9 @@ fn a_logarithmic_fade_changes_loudness_evenly() {
 #[test]
 fn a_fade_stored_without_a_shape_is_equal_power_and_the_stored_shapes_are_kept() {
     let old: Fade = serde_json::from_str(r#"{ "len": 0.5 }"#).unwrap();
-    assert_eq!(old, Fade { len: 0.5, shape: FadeShape::EqualPower });
-    for shape in [FadeShape::Linear, FadeShape::EqualPower, FadeShape::Logarithmic] {
-        let fade = Fade { len: 0.25, shape };
+    assert_eq!(old, Fade { len: 0.5, shape: FadeShape::EqualPower, ..Default::default() });
+    for shape in ALL_SHAPES {
+        let fade = Fade { len: 0.25, shape, ..Default::default() };
         let text = serde_json::to_string(&fade).unwrap();
         assert!(text.contains(shape.name()), "the shape is always written: {text}");
         assert_eq!(serde_json::from_str::<Fade>(&text).unwrap(), fade);
@@ -397,10 +397,59 @@ fn a_fade_stored_without_a_shape_is_equal_power_and_the_stored_shapes_are_kept()
 }
 
 #[test]
-fn double_clicking_goes_round_logarithmic_equal_power_linear() {
-    let start = FadeShape::Logarithmic;
-    assert_eq!(
-        [start.next(), start.next().next(), start.next().next().next()],
-        [FadeShape::EqualPower, FadeShape::Linear, FadeShape::Logarithmic]
-    );
+fn double_clicking_goes_round_logarithmic_equal_power_linear_s_curve() {
+    let mut shape = FadeShape::Logarithmic;
+    let mut seen = vec![];
+    for _ in 0..4 {
+        shape = shape.next();
+        seen.push(shape);
+    }
+    assert_eq!(seen, [FadeShape::EqualPower, FadeShape::Linear, FadeShape::SCurve, FadeShape::Logarithmic]);
+}
+
+const ALL_SHAPES: [FadeShape; 4] = [FadeShape::Linear, FadeShape::EqualPower, FadeShape::Logarithmic, FadeShape::SCurve];
+
+#[test]
+fn a_fade_is_silent_at_its_start_full_at_its_end_and_never_falls_at_any_bend() {
+    for shape in ALL_SHAPES {
+        for bend in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+            let fade = Fade { len: 1.0, shape, bend };
+            assert_eq!((fade.gain(0.0), fade.gain(-1.0)), (0.0, 0.0), "{shape:?} at {bend}");
+            assert_eq!((fade.gain(1.0), fade.gain(2.0)), (1.0, 1.0), "{shape:?} at {bend}");
+            let mut last = 0.0;
+            for n in 0..=1000 {
+                let g = fade.gain(n as f64 / 1000.0);
+                assert!(g >= last && (0.0..=1.0).contains(&g), "{shape:?} at {bend}: {g} after {last}");
+                last = g;
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fade_with_no_bend_is_its_shape_exactly_and_a_bend_moves_it_the_way_it_says() {
+    for shape in ALL_SHAPES {
+        for n in 0..=100 {
+            let x = n as f64 / 100.0;
+            assert_eq!(Fade { len: 1.0, shape, bend: 0.0 }.gain(x).to_bits(), shape.gain(x).to_bits(), "{shape:?} at {x}");
+        }
+    }
+    for shape in [FadeShape::Linear, FadeShape::EqualPower, FadeShape::Logarithmic] {
+        let at = |bend| Fade { len: 1.0, shape, bend }.gain(0.5);
+        assert!(at(0.5) > at(0.0) && at(0.0) > at(-0.5), "{shape:?}: positive rises sooner");
+    }
+    let s = |bend| Fade { len: 1.0, shape: FadeShape::SCurve, bend }.gain(0.25);
+    assert!(s(1.0) < s(0.0) && s(0.0) < s(-1.0), "a larger bend eases in for longer");
+    assert!((s(-1.0) - 0.25).abs() < 1e-12, "the lowest bend is a straight line");
+}
+
+#[test]
+fn a_bend_is_written_only_when_there_is_one_and_a_file_without_it_reads_as_none() {
+    let plain = serde_json::to_string(&Fade { len: 0.5, shape: FadeShape::Linear, bend: 0.0 }).unwrap();
+    assert!(!plain.contains("bend"), "{plain}");
+    assert_eq!(serde_json::from_str::<Fade>(&plain).unwrap().bend, 0.0);
+    let bent = Fade { len: 0.5, shape: FadeShape::SCurve, bend: -0.25 };
+    let text = serde_json::to_string(&bent).unwrap();
+    assert!(text.contains("\"bend\"") && text.contains("s_curve"), "{text}");
+    assert_eq!(serde_json::from_str::<Fade>(&text).unwrap(), bent);
 }

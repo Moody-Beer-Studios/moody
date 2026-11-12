@@ -14,7 +14,7 @@ use std::sync::Arc;
 /// The ramp an item edge gets when it has no fade of its own and does not carry straight
 /// on from another item (DESIGN §8, rule 4): too short to hear, long enough to take the
 /// click out of a cut that lands off a zero crossing.
-const ANTI_CLICK: Fade = Fade { len: 0.0015, shape: FadeShape::Linear };
+const ANTI_CLICK: Fade = Fade { len: 0.0015, shape: FadeShape::Linear, bend: 0.0 };
 
 /// A track that is being recorded over: silent from `from` to `until`, or to the end.
 #[derive(Clone, Copy, Debug, PartialEq)]

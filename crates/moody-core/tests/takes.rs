@@ -150,8 +150,8 @@ fn a_boundary_crossfade_can_be_lengthened_and_made_linear() {
     s.run("comp.set_fade", json!({ "track": id.to_string(), "at": 3.0, "len": 0.1, "shape": "linear" })).unwrap();
     s.run("comp.set_fade", json!({ "track": id.to_string(), "at": 5.0, "len": 0.05 })).unwrap();
     let seg = track(&s, id).comp[0];
-    assert_eq!(seg.fade, Fade { len: 0.1, shape: FadeShape::Linear });
-    assert_eq!(seg.end_fade, Fade { len: 0.05, shape: FadeShape::EqualPower });
+    assert_eq!(seg.fade, Fade { len: 0.1, shape: FadeShape::Linear, ..Default::default() });
+    assert_eq!(seg.end_fade, Fade { len: 0.05, shape: FadeShape::EqualPower, ..Default::default() });
     assert!(s.run("comp.set_fade", json!({ "track": id.to_string(), "at": 3.0, "len": -1.0 })).is_err());
 }
 

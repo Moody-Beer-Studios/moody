@@ -224,14 +224,7 @@ it needs real devices and shares the path from the audio thread to the window:
 - Text fields open with all of their text selected (A-12).
 - A height per track, by dragging the lower edge of its header (T-9).
 
-**Comps and fades, second round** (M2):
-
-- Moving a take leaves the comp boundaries where they are (C-8). It changes what
-  `take.move_item` and `item.move_by` do to `Track.comp`, and what happens to a range the
-  take no longer reaches has to be settled when it is built.
-- Fade handles bend the curve when dragged up or down, and a fourth shape, the S-curve
-  (D-16). A fade then stores how strongly it curves besides its shape, which is a change
-  to the project format.
+**Comps and fades, second round** (M2): done (C-8 take boundaries stay put, D-16 fades bend and the S-curve).
 
 **Later milestones**:
 

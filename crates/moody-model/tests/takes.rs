@@ -82,7 +82,10 @@ fn a_comp_must_be_in_order_on_take_lanes_of_its_own_track() {
         vec![CompSeg::new(LaneId::new(), 1.0, 2.0)],
         vec![CompSeg::new(lane, 2.0, 1.0)],
         vec![CompSeg::new(lane, 1.0, 3.0), CompSeg::new(lane, 2.0, 4.0)],
-        vec![CompSeg { fade: Fade { len: -1.0, shape: FadeShape::Linear }, ..CompSeg::new(lane, 1.0, 2.0) }],
+        vec![CompSeg {
+            fade: Fade { len: -1.0, shape: FadeShape::Linear, ..Default::default() },
+            ..CompSeg::new(lane, 1.0, 2.0)
+        }],
     ];
     for comp in bad {
         let shown = format!("{comp:?}");

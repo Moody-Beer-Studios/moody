@@ -150,6 +150,8 @@ pub(crate) enum Press {
         moved: bool,
         /// ⌥ was held at the press: the drag places a copy and leaves the item.
         copy: bool,
+        /// A fade handle has been pulled up or down far enough to bend the fade.
+        bent: bool,
         release: Release,
     },
     /// A press on a comp, in the top row of a track with takes, with the Select tool.
@@ -160,6 +162,8 @@ pub(crate) enum Press {
         at: Pos2,
         orig: Box<Item>,
         moved: bool,
+        /// As for `Item`.
+        bent: bool,
         release: Release,
     },
     /// A press on empty lane space: a click places the playhead; a drag with the Select
@@ -285,8 +289,36 @@ fn thin_clicks(mut ticks: Vec<moody_model::Click>, room: usize) -> (Vec<moody_mo
     (ticks, true)
 }
 
-fn curve(shape: FadeShape, x: f64) -> f32 {
-    shape.gain(x) as f32
+/// Points of vertical drag per unit of bend.
+const BEND_POINTS: f32 = 80.0;
+/// How far a fade handle must be pulled up or down before that bends the fade, so that
+/// a drag that means to set the length does not bend it by accident.
+const BEND_AFTER: f32 = 6.0;
+
+/// The bend a fade handle dragged `dy` points down (up is negative) stands for, from the
+/// `orig` bend it started with; `None` while the drag has not yet gone far enough up or
+/// down. Once it has, it stays on, even if the pointer comes back.
+fn fade_bend(bent: &mut bool, dy: f32, orig: f64) -> Option<f64> {
+    *bent |= dy.abs() > BEND_AFTER;
+    // Counted from where the threshold was passed, so the curve does not jump there.
+    let past = dy.signum() * (dy.abs() - BEND_AFTER).max(0.0);
+    bent.then(|| (orig + (-past / BEND_POINTS) as f64).clamp(-1.0, 1.0))
+}
+
+/// The arguments of a fade action: its length and, once there is one, the bend.
+fn fade_args(comp: Option<&str>, seconds: f64, bend: Option<f64>) -> Value {
+    let mut args = json!({ "seconds": seconds });
+    if let Some(comp) = comp {
+        args["comp"] = json!(comp);
+    }
+    if let Some(bend) = bend {
+        args["bend"] = json!(bend);
+    }
+    args
+}
+
+fn curve(fade: &Fade, x: f64) -> f32 {
+    fade.gain(x) as f32
 }
 
 /// The mute, solo and record-arm buttons of a track header whose row spans `y0..y1` and
@@ -712,7 +744,7 @@ impl App {
             let (lo, hi) = (from.max(visible.0), to.min(visible.1));
             let at = |x: f32| {
                 let u = ((x - from) / len) as f64;
-                let gain = fade.shape.gain(if inward { u } else { 1.0 - u }) as f32;
+                let gain = fade.gain(if inward { u } else { 1.0 - u }) as f32;
                 pos2(x, r.bottom() - 1.0 - gain * (r.height() - 2.0))
             };
             if hi > lo {
@@ -747,7 +779,7 @@ impl App {
         rows: &[(TrackId, usize)],
     ) {
         let x1 = x1.max(x0 + 2.0);
-        let shapes = |id| track.main_lane().items.iter().find(|i| i.id == id).map(|i| (i.fade_in.shape, i.fade_out.shape));
+        let shapes = |id| track.main_lane().items.iter().find(|i| i.id == id).map(|i| (i.fade_in, i.fade_out));
         let (Some((_, out)), Some((into, _))) = (shapes(x.earlier), shapes(x.later)) else { return };
         let held = matches!(&self.press, Press::Crossfade { x: pressed, .. } if pressed.earlier == x.earlier);
         let over = hover.and_then(|p| self.crossfade_at(lanes, p, rows)).filter(|(c, _)| c.earlier == x.earlier);
@@ -758,7 +790,7 @@ impl App {
         clip.rect_filled(Rect::from_min_max(pos2(x0, y0), pos2(x1, y1)), 0.0, fill);
         if x1 - x0 >= 6.0 {
             let steps = (((x1 - x0) / 4.0) as usize).clamp(8, 48);
-            let curve_points = |shape: FadeShape, falling: bool| -> Vec<Pos2> {
+            let curve_points = |shape: &Fade, falling: bool| -> Vec<Pos2> {
                 (0..=steps)
                     .map(|n| {
                         let u = n as f64 / steps as f64;
@@ -767,7 +799,7 @@ impl App {
                     })
                     .collect()
             };
-            for points in [curve_points(out, true), curve_points(into, false)] {
+            for points in [curve_points(&out, true), curve_points(&into, false)] {
                 clip.add(Shape::line(points, Stroke::new(if hot { 1.5 } else { 1.0 }, ink)));
             }
         }
@@ -933,7 +965,7 @@ impl App {
     /// Turns the drag so far into the action it stands for, and previews that.
     fn apply_drag(&mut self, p: Pos2, snap: bool, slip: bool) {
         let (pps, track_h) = (self.pps, self.track_h);
-        let Press::Item { zone, at, orig, moved, copy, .. } = &mut self.press else { return };
+        let Press::Item { zone, at, orig, moved, copy, bent, .. } = &mut self.press else { return };
         if !*moved && (p - *at).length() < 3.0 {
             return;
         }
@@ -941,6 +973,7 @@ impl App {
         let (zone, orig, copy) = (*zone, orig.clone(), *copy);
         let dt = (p.x - at.x) as f64 / pps;
         let dy = p.y - at.y;
+        let bend = fade_bend(bent, dy, if zone == Zone::FadeIn { orig.fade_in.bend } else { orig.fade_out.bend });
         match zone {
             Zone::Body if slip => self.preview("item.slip_by", json!({ "seconds": dt })),
             Zone::Body => {
@@ -957,8 +990,8 @@ impl App {
                 let end = self.place_near(orig.end() + dt, snap, &self.snap_points(true, true));
                 self.preview("item.trim_by", json!({ "end": end - orig.end() }));
             }
-            Zone::FadeIn => self.preview("item.set_fade_in", json!({ "seconds": (orig.fade_in.len + dt).max(0.0) })),
-            Zone::FadeOut => self.preview("item.set_fade_out", json!({ "seconds": (orig.fade_out.len - dt).max(0.0) })),
+            Zone::FadeIn => self.preview("item.set_fade_in", fade_args(None, (orig.fade_in.len + dt).max(0.0), bend)),
+            Zone::FadeOut => self.preview("item.set_fade_out", fade_args(None, (orig.fade_out.len - dt).max(0.0), bend)),
             // A tenth of a decibel per point.
             Zone::Gain => self.preview("item.set_gain", json!({ "db": (orig.gain_db - dy as f64 * 0.1).clamp(-60.0, 24.0) })),
         }
@@ -1032,20 +1065,21 @@ impl App {
     /// as on an item.
     fn drag_comp(&mut self, p: Pos2, snap: bool) {
         let pps = self.pps;
-        let Press::Comp { comp, zone, at, orig, moved, .. } = &mut self.press else { return };
+        let Press::Comp { comp, zone, at, orig, moved, bent, .. } = &mut self.press else { return };
         if !*moved && (p - *at).length() < 3.0 {
             return;
         }
         *moved = true;
         let (comp, zone, orig, dt, dy) = (comp.to_string(), *zone, orig.clone(), (p.x - at.x) as f64 / pps, p.y - at.y);
+        let bend = fade_bend(bent, dy, if zone == Zone::FadeIn { orig.fade_in.bend } else { orig.fade_out.bend });
         match zone {
             Zone::FadeIn => {
                 let seconds = (orig.fade_in.len + dt).max(0.0);
-                self.preview("comp.set_fade_in", json!({ "comp": comp, "seconds": seconds }));
+                self.preview("comp.set_fade_in", fade_args(Some(&comp), seconds, bend));
             }
             Zone::FadeOut => {
                 let seconds = (orig.fade_out.len - dt).max(0.0);
-                self.preview("comp.set_fade_out", json!({ "comp": comp, "seconds": seconds }));
+                self.preview("comp.set_fade_out", fade_args(Some(&comp), seconds, bend));
             }
             Zone::Gain => {
                 let db = (orig.gain_db - dy as f64 * 0.1).clamp(-60.0, 24.0);
@@ -1092,10 +1126,10 @@ impl App {
             let (lo, hi) = peaks.range(audio.rate, &audio.channels, offset + local, offset + local + col);
             let mut fade = 1.0;
             if local < item.fade_in.len {
-                fade *= curve(item.fade_in.shape, local / item.fade_in.len);
+                fade *= curve(&item.fade_in, local / item.fade_in.len);
             }
             if item.len - local < item.fade_out.len {
-                fade *= curve(item.fade_out.shape, (item.len - local) / item.fade_out.len);
+                fade *= curve(&item.fade_out, (item.len - local) / item.fade_out.len);
             }
             if let Some(outer) = outer {
                 fade *= outer.level(item.start + local) as f32;
@@ -1423,6 +1457,7 @@ impl App {
                                 orig: Box::new(found.item.clone()),
                                 moved: false,
                                 copy: mods.alt && hit.zone == Zone::Body,
+                                bent: false,
                                 release,
                             };
                         }
@@ -1481,7 +1516,7 @@ impl App {
                         }
                     };
                     let orig = Box::new(comp_item(comp));
-                    self.press = Press::Comp { comp: comp.id, zone: *zone, at: p, orig, moved: false, release };
+                    self.press = Press::Comp { comp: comp.id, zone: *zone, at: p, orig, moved: false, bent: false, release };
                 }
             } else if lanes.contains(p) {
                 let selection = &self.session.view().selection;

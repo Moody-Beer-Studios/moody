@@ -6,7 +6,7 @@ use moody_model::comp::{bake, fit, settle};
 use moody_model::*;
 
 fn fade(len: f64) -> Fade {
-    Fade { len, shape: FadeShape::Linear }
+    Fade { len, shape: FadeShape::Linear, ..Default::default() }
 }
 
 /// A track whose main lane is empty and whose two take lanes hold `first` and `take`,

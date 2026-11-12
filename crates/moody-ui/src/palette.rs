@@ -78,6 +78,7 @@ fn arguments(params: &[Param], values: &[TextField]) -> Result<Value, String> {
 
 fn default_of(param: &Param) -> String {
     match param.default {
+        Some(Lit::Num(n)) if n.is_nan() => "keep".into(),
         Some(Lit::Num(n)) => format!("{n}"),
         Some(Lit::Bool(b)) => if b { "yes" } else { "no" }.into(),
         Some(Lit::Text("")) => "empty".into(),

@@ -214,8 +214,8 @@ fn fades_follow_their_shape() {
         let source = rig.source(48_000, vec![dc(48_000, 3.0)]);
         let (_, lane) = rig.track(rig.root(), |_| {});
         let mut item = Item::new(source, 1.0, 2.0, 0.5);
-        item.fade_in = Fade { len: 1.0, shape: FadeShape::Linear };
-        item.fade_out = Fade { len: 0.5, shape: FadeShape::EqualPower };
+        item.fade_in = Fade { len: 1.0, shape: FadeShape::Linear, ..Default::default() };
+        item.fade_out = Fade { len: 0.5, shape: FadeShape::EqualPower, ..Default::default() };
         rig.item(lane, item);
         let (l, _) = rig.render(rate, 0.0, 3.5);
         let at = |secs: f64| l[(secs * rate as f64).round() as usize];
@@ -236,8 +236,8 @@ fn a_logarithmic_fade_is_applied_by_the_engine_with_the_curve_of_the_model() {
         let source = rig.source(48_000, vec![dc(48_000, 3.0)]);
         let (_, lane) = rig.track(rig.root(), |_| {});
         let mut item = Item::new(source, 1.0, 2.0, 0.5);
-        item.fade_in = Fade { len: 1.0, shape: FadeShape::Logarithmic };
-        item.fade_out = Fade { len: 0.5, shape: FadeShape::Logarithmic };
+        item.fade_in = Fade { len: 1.0, shape: FadeShape::Logarithmic, ..Default::default() };
+        item.fade_out = Fade { len: 0.5, shape: FadeShape::Logarithmic, ..Default::default() };
         rig.item(lane, item);
         let (l, _) = rig.render(rate, 0.0, 3.5);
         let at = |secs: f64| l[(secs * rate as f64).round() as usize];
@@ -643,7 +643,7 @@ fn a_comp_fade_runs_across_a_comp_boundary_and_its_level_is_heard_on_every_lane(
     rig.apply(Op::InsertLane { track, index: 1, lane: first });
     let comp = vec![CompSeg::new(first_id, 0.0, 2.0), CompSeg::new(take, 2.0, 4.0), CompSeg::new(first_id, 4.0, 6.0)];
     rig.apply(Op::SetComp { track, comp });
-    let linear = |len: f64| Fade { len, shape: FadeShape::Linear };
+    let linear = |len: f64| Fade { len, shape: FadeShape::Linear, ..Default::default() };
     let items = rig.project.track(track).unwrap().take_items().map(|i| i.id).collect();
     let comp = Comp { gain_db: -6.0, fade_in: linear(1.0), fade_out: linear(4.0), ..Comp::new(items, 0.0, 6.0) };
     rig.apply(Op::SetComps { track, comps: vec![comp] });

@@ -339,10 +339,25 @@ fn a_comps_own_fade_is_logarithmic_when_new_and_keeps_its_shape_when_resized() {
     let (mut s, id) = fixture();
     let c = first(&s, id);
     run(&mut s, "comp.set_fade_in", c, json!({ "seconds": 1.0 }));
-    assert_eq!(track(&s, id).comps[0].fade_in, Fade { len: 1.0, shape: FadeShape::Logarithmic });
+    assert_eq!(track(&s, id).comps[0].fade_in, Fade { len: 1.0, shape: FadeShape::Logarithmic, ..Default::default() });
     run(&mut s, "comp.set_fade_in", c, json!({ "seconds": 2.0, "shape": "equal_power" }));
     run(&mut s, "comp.set_fade_in", c, json!({ "seconds": 1.5 }));
-    assert_eq!(track(&s, id).comps[0].fade_in, Fade { len: 1.5, shape: FadeShape::EqualPower });
+    assert_eq!(track(&s, id).comps[0].fade_in, Fade { len: 1.5, shape: FadeShape::EqualPower, ..Default::default() });
     // A comp boundary's crossfade is equal-power unless it is told otherwise.
     assert!(track(&s, id).comp.iter().all(|seg| seg.fade.shape == FadeShape::EqualPower));
+}
+
+#[test]
+fn a_comps_fade_takes_a_bend_and_keeps_it_when_reshaped_and_undoes() {
+    let (mut s, id) = fixture();
+    let c = first(&s, id);
+    run(&mut s, "comp.set_fade_out", c, json!({ "seconds": 1.0, "bend": -0.6 }));
+    assert_eq!(track(&s, id).comps[0].fade_out.bend, -0.6);
+    run(&mut s, "comp.set_fade_out", c, json!({ "seconds": 1.0, "shape": "s_curve" }));
+    let fade = track(&s, id).comps[0].fade_out;
+    assert_eq!((fade.shape, fade.bend), (moody_model::FadeShape::SCurve, -0.6));
+    run(&mut s, "comp.set_fade_out", c, json!({ "seconds": 1.0, "bend": 9.0 }));
+    assert_eq!(track(&s, id).comps[0].fade_out.bend, 1.0);
+    assert!(s.undo());
+    assert_eq!(track(&s, id).comps[0].fade_out.bend, -0.6);
 }

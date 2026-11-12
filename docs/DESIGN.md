@@ -164,11 +164,11 @@ split, release → back to Select).
   handle only while the pointer is on it. A crossfade and the lines at a comp's boundaries
   stay visible but faint until the pointer is on the crossfade or on the comp; the boundary
   pointed at or dragged is lit. A drag on a fade handle sideways sets its length; a drag up
-  or down bends its curve, continuously, from the shape it has. There is a fourth shape,
-  the S-curve (ease in and out), and there the drag sets the amount of ease. (The bend and
-  the S-curve are still to be built.) A
+  or down bends its curve, continuously, from the shape it has; a fade stores its bend
+  besides its shape. There is a fourth shape, the S-curve (ease in and out), and there the
+  drag sets the amount of ease. A
   double-click on a handle (or on the corner of an item that has the fade) cycles that fade's
-  shape: logarithmic, equal-power, linear
+  shape: logarithmic, equal-power, linear, S-curve, keeping its bend
 - top edge, centre → item gain
 - on a take lane → the same zones: items there are worked like any other (swiping is the
   Draw tool's)

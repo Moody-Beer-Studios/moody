@@ -259,7 +259,7 @@ impl App {
         self.press = match zone {
             // Worked as on any track: a trim leaves the audio where it is, as far as its
             // source reaches. The comp keeps to the item: a boundary on the edge follows it.
-            Some((_, zone)) => Press::Item { id, zone, at: p, orig, moved: false, copy: false, release },
+            Some((_, zone)) => Press::Item { id, zone, at: p, orig, moved: false, copy: false, bent: false, release },
             None => Press::TakeMove { id, track, lanes: count, at: p, orig, moved: false, free: false, release },
         };
         true

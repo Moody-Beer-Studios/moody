@@ -8,7 +8,7 @@ use crate::{CompId, Content, Error, Fade, FadeShape, Item, ItemId, Lane, LaneId,
 use serde::{Deserialize, Serialize};
 
 /// The crossfade a comp boundary has until it is given another (C-4).
-pub const COMP_FADE: Fade = Fade { len: 0.02, shape: FadeShape::EqualPower };
+pub const COMP_FADE: Fade = Fade { len: 0.02, shape: FadeShape::EqualPower, bend: 0.0 };
 
 fn comp_fade() -> Fade {
     COMP_FADE
@@ -74,13 +74,12 @@ pub struct Envelope {
 impl Envelope {
     /// The gain, 0 to 1, at `t`.
     pub fn level(&self, t: f64) -> f64 {
-        let curve = |shape: FadeShape, x: f64| shape.gain(x);
         let mut level = 1.0;
         if self.fade_in.len > 0.0 && t < self.start + self.fade_in.len {
-            level *= curve(self.fade_in.shape, (t - self.start) / self.fade_in.len);
+            level *= self.fade_in.gain((t - self.start) / self.fade_in.len);
         }
         if self.fade_out.len > 0.0 && t > self.end - self.fade_out.len {
-            level *= curve(self.fade_out.shape, (self.end - t) / self.fade_out.len);
+            level *= self.fade_out.gain((self.end - t) / self.fade_out.len);
         }
         level
     }
@@ -569,13 +568,13 @@ fn clip(item: &Item, region: &Region) -> Option<Item> {
     if let Some(fade) = region.fade_in {
         let len = region.start + fade.len * 0.5 - start;
         if cut_start || len > item.fade_in.len {
-            piece.fade_in = Fade { len: len.max(0.0), shape: fade.shape };
+            piece.fade_in = Fade { len: len.max(0.0), shape: fade.shape, ..Default::default() };
         }
     }
     if let Some(fade) = region.fade_out {
         let len = end - (region.end - fade.len * 0.5);
         if cut_end || len > item.fade_out.len {
-            piece.fade_out = Fade { len: len.max(0.0), shape: fade.shape };
+            piece.fade_out = Fade { len: len.max(0.0), shape: fade.shape, ..Default::default() };
         }
     }
     let both = piece.fade_in.len + piece.fade_out.len;
@@ -697,7 +696,7 @@ pub fn within(spans: &[(f64, f64)], start: f64, end: f64) -> Vec<(f64, f64)> {
 
 /// No crossfade: where a segment begins or ends on the edge of its item, inside a stretch
 /// the main lane plays, the item's own fade is all there is to hear.
-const NO_FADE: Fade = Fade { len: 0.0, shape: FadeShape::EqualPower };
+const NO_FADE: Fade = Fade { len: 0.0, shape: FadeShape::EqualPower, bend: 0.0 };
 
 /// The segments that have `lane` play `items` wherever the main lane of `track` plays
 /// them now, so that taking them off the main lane and onto `lane` changes nothing that

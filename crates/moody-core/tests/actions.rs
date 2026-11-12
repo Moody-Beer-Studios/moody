@@ -1151,21 +1151,25 @@ fn a_fade_that_gets_its_first_length_is_logarithmic_and_one_that_has_one_keeps_i
     // The fixture's item has fades of 0.5 s in the shape files had before there was a choice.
     select(&mut f.s, &[f.item]);
     f.s.run("item.set_fade_in", json!({ "seconds": 1.0 })).unwrap();
-    assert_eq!(item(&f.s, f.item).fade_in, Fade { len: 1.0, shape: FadeShape::EqualPower });
+    assert_eq!(item(&f.s, f.item).fade_in, Fade { len: 1.0, shape: FadeShape::EqualPower, ..Default::default() });
     f.s.run("item.set_fade_in", json!({ "seconds": 0.0 })).unwrap();
     f.s.run("item.set_fade_in", json!({ "seconds": 0.75 })).unwrap();
-    assert_eq!(item(&f.s, f.item).fade_in, Fade { len: 0.75, shape: FadeShape::Logarithmic }, "a new fade takes the default");
+    assert_eq!(
+        item(&f.s, f.item).fade_in,
+        Fade { len: 0.75, shape: FadeShape::Logarithmic, ..Default::default() },
+        "a new fade takes the default"
+    );
     f.s.run("item.set_fade_out", json!({ "seconds": 1.0, "shape": "linear" })).unwrap();
-    assert_eq!(item(&f.s, f.item).fade_out, Fade { len: 1.0, shape: FadeShape::Linear });
+    assert_eq!(item(&f.s, f.item).fade_out, Fade { len: 1.0, shape: FadeShape::Linear, ..Default::default() });
     f.s.run("item.set_fade_out", json!({ "seconds": 2.0, "shape": "logarithmic" })).unwrap();
     f.s.run("item.set_fade_out", json!({ "seconds": 1.5 })).unwrap();
-    assert_eq!(item(&f.s, f.item).fade_out, Fade { len: 1.5, shape: FadeShape::Logarithmic });
+    assert_eq!(item(&f.s, f.item).fade_out, Fade { len: 1.5, shape: FadeShape::Logarithmic, ..Default::default() });
     assert!(f.s.run("item.set_fade_in", json!({ "seconds": 1.0, "shape": "wobbly" })).is_err());
     assert_eq!(f.s.undo_title(), Some("Set fade out"));
     // A new item has no fade and a plain one still means what it did: equal-power.
     assert_eq!(
         Item::new(item(&f.s, f.item).source().unwrap(), 0.0, 1.0, 0.0).fade_in,
-        Fade { len: 0.0, shape: FadeShape::EqualPower }
+        Fade { len: 0.0, shape: FadeShape::EqualPower, ..Default::default() }
     );
 }
 
@@ -1176,8 +1180,8 @@ fn an_item_moved_over_another_makes_an_equal_power_crossfade_whatever_its_fades_
         // A second item on the second track, with a logarithmic fade at each end.
         let source = item(&f.s, f.item).source().unwrap();
         let mut copy = Item::new(source, 5.5, 4.0, 0.0);
-        copy.fade_in = Fade { len: 0.5, shape: FadeShape::Logarithmic };
-        copy.fade_out = Fade { len: 0.5, shape: FadeShape::Logarithmic };
+        copy.fade_in = Fade { len: 0.5, shape: FadeShape::Logarithmic, ..Default::default() };
+        copy.fade_out = Fade { len: 0.5, shape: FadeShape::Logarithmic, ..Default::default() };
         let lane = f.s.project().track(f.first).unwrap().lanes[0].id;
         let id = copy.id;
         f.s.edit("Add", |t| t.apply(Op::InsertItem { lane, item: copy })).unwrap();
@@ -1227,4 +1231,30 @@ fn moving_a_tempo_point_keeps_musical_items_on_their_beats() {
     let after = item(&f.s, f.item);
     assert!((tempo(&f.s).beat_at(after.start) - beat).abs() < 1e-9);
     assert!(f.s.undo() && (item(&f.s, f.item).start - before.start).abs() < 1e-9);
+}
+
+#[test]
+fn an_item_fade_takes_a_bend_clamped_keeps_it_when_resized_or_reshaped_and_undoes() {
+    let mut f = fixture();
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.set_fade_in", json!({ "seconds": 1.0, "bend": 0.4 })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_in.bend, 0.4);
+    f.s.run("item.set_fade_in", json!({ "seconds": 0.5 })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_in.bend, 0.4, "a length alone keeps the bend");
+    f.s.run("item.set_fade_in", json!({ "seconds": 0.5, "shape": "s_curve" })).unwrap();
+    let fade = item(&f.s, f.item).fade_in;
+    assert_eq!((fade.shape, fade.bend), (FadeShape::SCurve, 0.4), "a shape by name keeps the bend");
+    f.s.run("item.set_fade_in", json!({ "seconds": 0.5, "bend": -3.0 })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_in.bend, -1.0);
+    f.s.run("item.set_fade_out", json!({ "seconds": 0.5, "bend": 7.0 })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_out.bend, 1.0);
+    assert_eq!(item(&f.s, f.item).fade_in.bend, -1.0, "the other fade is left alone");
+    f.s.run("item.set_fade_in", json!({ "seconds": 0.5, "bend": 0.0 })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_in.bend, 0.0, "zero is a bend like any other");
+    assert!(f.s.undo());
+    assert_eq!(item(&f.s, f.item).fade_in.bend, -1.0);
+    // A fade that had no length starts straight.
+    f.s.run("item.set_fade_in", json!({ "seconds": 0.0 })).unwrap();
+    f.s.run("item.set_fade_in", json!({ "seconds": 0.5 })).unwrap();
+    assert_eq!(item(&f.s, f.item).fade_in.bend, 0.0);
 }

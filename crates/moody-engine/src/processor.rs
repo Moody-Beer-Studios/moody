@@ -4,7 +4,7 @@
 use crate::plan::{Plan, PlanContent};
 use crate::recorder::Sync;
 use assert_no_alloc::assert_no_alloc;
-use moody_model::FadeShape;
+use moody_model::Fade;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 
@@ -17,8 +17,8 @@ fn frames_until(secs: f64, rate: f64) -> u64 {
     (secs * rate - 1e-6).ceil().max(0.0) as u64
 }
 
-fn curve(shape: FadeShape, x: f64) -> f32 {
-    shape.gain(x) as f32
+fn curve(fade: &Fade, x: f64) -> f32 {
+    fade.gain(x) as f32
 }
 
 pub enum Cmd {
@@ -262,17 +262,17 @@ impl Processor {
                         let t = t0 + i as f64 / rate;
                         *gain = item.gain;
                         if fade_in.len > 0.0 && t < in_end {
-                            *gain *= curve(fade_in.shape, (t - item.start) / fade_in.len);
+                            *gain *= curve(&fade_in, (t - item.start) / fade_in.len);
                         }
                         if fade_out.len > 0.0 && t > out_start {
-                            *gain *= curve(fade_out.shape, (item.end - t) / fade_out.len);
+                            *gain *= curve(&fade_out, (item.end - t) / fade_out.len);
                         }
                         if let Some(o) = &outer {
                             if o.fade_in.len > 0.0 && t < o.start + o.fade_in.len {
-                                *gain *= curve(o.fade_in.shape, (t - o.start) / o.fade_in.len);
+                                *gain *= curve(&o.fade_in, (t - o.start) / o.fade_in.len);
                             }
                             if o.fade_out.len > 0.0 && t > o.end - o.fade_out.len {
-                                *gain *= curve(o.fade_out.shape, (o.end - t) / o.fade_out.len);
+                                *gain *= curve(&o.fade_out, (o.end - t) / o.fade_out.len);
                             }
                         }
                     }

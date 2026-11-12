@@ -6,7 +6,7 @@ use crate::Error;
 use crate::args::{Args, Param};
 use crate::crossfade::{MAX_PARAM, settle};
 use crate::session::{Placed, Session, Txn};
-use crate::takes::{fade_of, fade_shape};
+use crate::takes::{fade_bend, fade_of, fade_shape};
 use moody_model::{
     ClickPattern, ClickSound, Colour, Comp, CompId, CompSeg, Content, Fade, Input, Item, ItemId, LaneId, MAX_SUBDIVISION,
     MIN_ITEM_LEN, Op, Parent, Section, SectionId, Signature, TempoMap, TempoPoint, Timebase, Track, TrackId, TrackProps,
@@ -74,8 +74,13 @@ pub fn standard() -> Vec<ActionDef> {
         Param::num("seconds", "Fade length", None),
         Param::text(
             "shape",
-            "\"logarithmic\", \"equal_power\" or \"linear\"; empty keeps the one it has, or takes logarithmic for a fade that had no length",
+            "\"logarithmic\", \"equal_power\", \"linear\" or \"s_curve\"; empty keeps the one it has, or takes logarithmic for a fade that had no length",
             Some(""),
+        ),
+        Param::num(
+            "bend",
+            "How the curve bends, -1 to 1: positive rises sooner, negative later; absent keeps the bend it has",
+            Some(f64::NAN),
         ),
     ];
     const TRACK_NAME: &[Param] = &[Param::text("name", "Name; empty numbers the track", Some(""))];
@@ -423,12 +428,16 @@ pub fn standard() -> Vec<ActionDef> {
             each_item(t, |item, _| item.gain_db += db)
         }),
         edit("item.set_fade_in", "Set fade in", TIMELINE, FADE, has_items, |t, a| {
-            let (len, shape) = (a.num("seconds"), fade_shape(a.text("shape"))?);
-            each_item(t, |item, _| item.fade_in = fade_of(item.fade_in, len.clamp(0.0, item.len - item.fade_out.len), shape))
+            let (len, shape, bend) = (a.num("seconds"), fade_shape(a.text("shape"))?, fade_bend(a));
+            each_item(t, |item, _| {
+                item.fade_in = fade_of(item.fade_in, len.clamp(0.0, item.len - item.fade_out.len), shape, bend)
+            })
         }),
         edit("item.set_fade_out", "Set fade out", TIMELINE, FADE, has_items, |t, a| {
-            let (len, shape) = (a.num("seconds"), fade_shape(a.text("shape"))?);
-            each_item(t, |item, _| item.fade_out = fade_of(item.fade_out, len.clamp(0.0, item.len - item.fade_in.len), shape))
+            let (len, shape, bend) = (a.num("seconds"), fade_shape(a.text("shape"))?, fade_bend(a));
+            each_item(t, |item, _| {
+                item.fade_out = fade_of(item.fade_out, len.clamp(0.0, item.len - item.fade_in.len), shape, bend)
+            })
         }),
         edit("item.toggle_mute", "Mute or unmute items", TIMELINE, &[], has_selection, |t, _| {
             let items = t.selected_with_comps();
@@ -550,8 +559,8 @@ const ALSO: &[(&str, &str)] = &[
     ("item.slip_by", "slide audio, offset"),
     ("item.set_gain", "volume, level, loudness"),
     ("item.adjust_gain", "volume, level, louder, quieter"),
-    ("item.set_fade_in", "ramp up, fade shape, fade curve, logarithmic, equal power, linear"),
-    ("item.set_fade_out", "ramp down, fade shape, fade curve, logarithmic, equal power, linear"),
+    ("item.set_fade_in", "ramp up, fade shape, fade curve, bend, logarithmic, equal power, linear, s-curve, ease"),
+    ("item.set_fade_out", "ramp down, fade shape, fade curve, bend, logarithmic, equal power, linear, s-curve, ease"),
     ("item.toggle_mute", "silence, disable, enable"),
     ("item.rename", "name, label, title"),
     ("item.set_timebase", "musical, absolute, follow tempo, lock to time"),
