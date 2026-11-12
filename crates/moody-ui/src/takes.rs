@@ -372,7 +372,6 @@ impl App {
                 continue;
             }
             let (left, right) = (c.lanes.left(), c.lanes.right());
-            c.lane_clip.rect_filled(Rect::from_min_max(pos2(left, top), pos2(right, bottom - 1.0)), 0.0, self.theme.lane);
             c.lane_clip.line_segment([pos2(left, top), pos2(right, top)], Stroke::new(1.0, self.theme.line));
             let head = Rect::from_min_max(pos2(left - HEADER_W, top), pos2(left - 1.0, bottom - 1.0));
             c.head_clip.rect_filled(head, 0.0, self.theme.panel);
@@ -457,7 +456,6 @@ impl App {
             return;
         }
         let (left, right) = (c.lanes.left(), c.lanes.right());
-        c.lane_clip.rect_filled(Rect::from_min_max(pos2(left, top), pos2(right, bottom - 1.0)), 0.0, self.theme.bg);
         c.lane_clip.line_segment([pos2(left, top), pos2(right, top)], Stroke::new(1.0, self.theme.line));
         let head = Rect::from_min_max(pos2(left - HEADER_W, top), pos2(left - 1.0, bottom - 1.0));
         c.head_clip.rect_filled(head, 0.0, self.theme.bg);

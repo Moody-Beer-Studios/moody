@@ -1355,6 +1355,23 @@ impl App {
             painter.with_clip_rect(Rect::from_min_max(pos2(lanes.left(), rect.top()), pos2(rect.right(), lanes.top())));
         let head_clip =
             painter.with_clip_rect(Rect::from_min_max(pos2(rect.left(), lanes.top()), pos2(lanes.left(), rect.bottom())));
+        // The rows' backgrounds go down before the grid, which would otherwise be hidden by
+        // them. The empty row under a track's takes keeps the plain background.
+        let geometry = app.track_rows();
+        for place in &geometry {
+            let top = lanes.top() + place.top - app.scroll_y;
+            let fill = |y0: f32, y1: f32| {
+                if y1 >= lanes.top() && y0 <= lanes.bottom() {
+                    let r = Rect::from_min_max(pos2(lanes.left(), y0), pos2(lanes.right(), y1 - 1.0));
+                    lane_clip.rect_filled(r, 0.0, app.theme.lane);
+                }
+            };
+            fill(top, top + track_h);
+            for n in 0..place.lanes.len() {
+                let y = top + track_h + n as f32 * app.sub_h();
+                fill(y, y + app.sub_h());
+            }
+        }
         let font = FontId::monospace(10.0);
         let mut n = first_bar / step * step;
         let mut t = tempo.bar_start_secs(n);
@@ -1389,7 +1406,6 @@ impl App {
         let mut mesh = Mesh::default();
         let mut hot: Option<(Rect, Item)> = None;
         let canvas = Canvas { lanes, lane_clip: &lane_clip, head_clip: &head_clip };
-        let geometry = app.track_rows();
         for (row, ((track_id, depth), place)) in rows.iter().zip(&geometry).enumerate() {
             let Some(track) = project.track(*track_id) else { continue };
             let props = &track.props;
@@ -1401,7 +1417,6 @@ impl App {
             }
             let track_selected = selection.tracks.contains(track_id);
             let head = if track_selected { app.theme.selected } else { app.theme.panel };
-            lane_clip.rect_filled(Rect::from_min_max(pos2(lanes.left(), y0), pos2(lanes.right(), y1 - 1.0)), 0.0, app.theme.lane);
             head_clip.rect_filled(Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0)), 0.0, head);
             let indent = rect.left() + 8.0 + *depth as f32 * 12.0;
             head_clip.rect_filled(
