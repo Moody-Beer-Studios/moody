@@ -1,12 +1,13 @@
 //! Take lanes and the comp (SPEC C-1 to C-6). These actions change which lane plays when,
 //! and the lanes themselves; none of them cuts, trims or moves an item, except
-//! `comp.flatten`, which is asked for by name (C-5).
+//! `comp.flatten`, which is asked for by name (C-5), `comp.trim`, which trims the takes
+//! at the edge of a stack, and `take.move_item`, which moves one item among the lanes.
 
 use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, TIMELINE, always, edit, has_tracks};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
-use moody_model::comp::{assign, spans, tidy, within};
+use moody_model::comp::{assign, keep_heard, overlay, spans, tidy, within};
 use moody_model::{CompSeg, Fade, FadeShape, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN, Op, StackShape, Track, TrackId};
 
 /// A boundary given as a time is found within this of where it is.
@@ -44,6 +45,17 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("seconds", "Fade length", None),
         Param::text("shape", "\"equal_power\" or \"linear\"; empty keeps the one it has", Some("")),
     ];
+    const TRIM: &[Param] = &[
+        Param::text("track", "A track's id", None),
+        Param::num("at", "A time inside the stack, seconds", None),
+        Param::text("edge", "\"start\" or \"end\"", None),
+        Param::num("to", "Where that edge goes, seconds", None),
+    ];
+    const MOVE_ITEM: &[Param] = &[
+        Param::text("item", "An item's id, on a lane of a track with takes", None),
+        Param::text("lane", "The lane of the same track it goes to; the main lane makes it an ordinary item", None),
+        Param::num("seconds", "Distance in seconds; negative is earlier", Some(0.0)),
+    ];
     const RENAME: &[Param] = &[Param::text("lane", "A lane's id", None), Param::text("name", "The new name", None)];
     const MOVE: &[Param] =
         &[Param::text("lane", "A take lane's id", None), Param::num("by", "Places to move; negative is up", None)];
@@ -73,6 +85,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                 shape.fade_out = Fade { len: len.clamp(0.0, room.max(0.0)), shape: kind.unwrap_or(shape.fade_out.shape) };
             })
         }),
+        edit("comp.trim", "Trim comp", TIMELINE, TRIM, always, trim_stack),
+        edit("take.move_item", "Move take item", TIMELINE, MOVE_ITEM, always, move_item),
         edit("take.rename", "Rename take", TIMELINE, RENAME, always, |t, a| {
             let name = a.text("name").trim().to_string();
             if name.is_empty() {
@@ -238,6 +252,109 @@ fn shape_stack(t: &mut Txn, args: &Args, change: impl FnOnce(&mut StackShape)) -
     t.apply(Op::SetStackShapes { track: track.id, shapes })
 }
 
+/// Trims the stack at `at` at one edge, as an item is trimmed: inwards, every take item of
+/// it that reaches past `to` is cut back to it, its audio staying where it is; outwards,
+/// the items whose edge was the stack's grow, each as far as its source reaches. No item
+/// is made shorter than an item can be. The comp follows as for any trim (`Txn::fit_comps`).
+fn trim_stack(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let track = track_arg(t, args)?;
+    let at = args.num("at");
+    let stack = track.stack_at(at).ok_or_else(|| Error::Refused(format!("track {} has no takes at {at:.3} s", track.id)))?;
+    let start = match args.text("edge") {
+        "start" => true,
+        "end" => false,
+        other => return Err(Error::Refused(format!("an edge is \"start\" or \"end\", not \"{other}\""))),
+    };
+    let to = args.num("to");
+    if !to.is_finite() {
+        return Err(Error::Refused("a trim goes to a time".into()));
+    }
+    let items: Vec<Item> = track.take_items().filter(|i| stack.items.contains(&i.id)).cloned().collect();
+    let to = match start {
+        true => items.iter().fold(to, |to, i| to.min(i.end() - MIN_ITEM_LEN)).max(0.0),
+        false => items.iter().fold(to, |to, i| to.max(i.start + MIN_ITEM_LEN)),
+    };
+    const EDGE: f64 = 1e-6;
+    for item in items {
+        let edge = if start { item.start } else { item.end() };
+        let (outer, reaches) = match start {
+            true => (to < stack.start, item.start < to),
+            false => (to > stack.end, item.end() > to),
+        };
+        let on_edge = (edge - if start { stack.start } else { stack.end }).abs() <= EDGE;
+        if !(if outer { on_edge } else { reaches }) {
+            continue;
+        }
+        let source = crate::actions::source_secs(t, &item);
+        let trimmed = match start {
+            true => item.trimmed(source, to, item.end()),
+            false => item.trimmed(source, item.start, to),
+        };
+        if trimmed != item {
+            t.apply(Op::SetItem(trimmed))?;
+        }
+    }
+    Ok(())
+}
+
+/// Moves one item of a track with takes to another of its lanes, the main lane included,
+/// and by `seconds` in time. The comp goes with it: in time, the parts of segments over
+/// it ride along; to another take lane they go to that lane; to the main lane they are
+/// dropped, as the main lane plays it there now; and from the main lane, segments are made
+/// for it where it was heard. A lane it leaves empty stays.
+fn move_item(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let text = args.text("item");
+    let id: ItemId = text.parse().map_err(|_| Error::Refused(format!("\"{text}\" is not an item id")))?;
+    let found = t.project().item(id).ok_or_else(|| Error::Refused(format!("there is no item {id}")))?;
+    let (track, from, item) = (found.track.clone(), found.lane.id, found.item.clone());
+    let lane = args.text("lane");
+    let to: LaneId = lane.parse().map_err(|_| Error::Refused(format!("\"{lane}\" is not a lane id")))?;
+    if track.lane(to).is_none() {
+        return Err(Error::Refused(format!("lane {to} is not on the track item {id} is on")));
+    }
+    let by = args.num("seconds").max(-item.start);
+    if !by.is_finite() {
+        return Err(Error::Refused("a move is a number of seconds".into()));
+    }
+    let moved = Item { start: item.start + by, ..item.clone() };
+    if to == from {
+        // The comp rides along by itself (`comp::fit`).
+        return if by == 0.0 { Ok(()) } else { t.apply(Op::SetItem(moved)) };
+    }
+    let main = track.lanes[0].id;
+    let (lo, hi) = (item.start, item.end());
+    // What of the comp is over the item, and what is not.
+    let mut kept = Vec::new();
+    let mut over = Vec::new();
+    for seg in &track.comp {
+        let (a, b) = (seg.start.max(lo), seg.end.min(hi));
+        if seg.lane != from || b - a <= 1e-9 {
+            kept.push(*seg);
+            continue;
+        }
+        if seg.start < a {
+            kept.push(CompSeg { end: a, ..*seg });
+        }
+        if seg.end > b {
+            kept.push(CompSeg { start: b, ..*seg });
+        }
+        over.push(CompSeg { start: a, end: b, ..*seg });
+    }
+    if from == main {
+        over = keep_heard(&track, std::slice::from_ref(&item), to);
+    }
+    let mut comp = kept;
+    if to != main {
+        for seg in over {
+            comp = overlay(&comp, CompSeg { start: seg.start + by, end: seg.end + by, lane: to, ..seg });
+        }
+    }
+    tidy(&mut comp);
+    t.apply(Op::RemoveItem(id))?;
+    t.apply(Op::InsertItem { lane: to, item: moved })?;
+    set_comp(t, &track, comp)
+}
+
 /// The crossfade at the boundary at `at` (C-4).
 fn set_fade(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let track = track_arg(t, args)?;
@@ -334,19 +451,45 @@ fn remove_take(t: &mut Txn, args: &Args) -> Result<(), Error> {
     t.apply(Op::RemoveLane(lane.id))
 }
 
-/// Puts a recording on a new take lane at the bottom of `track`, named after its place
-/// among the takes, and has the comp play it from start to end (R-5). Nothing else moves.
-pub(crate) fn record_take(t: &mut Txn, track: TrackId, item: Item) -> Result<LaneId, Error> {
-    let found = t.project().track(track).ok_or_else(|| Error::Refused(format!("there is no track {track}")))?.clone();
+/// A new take lane at the bottom of `track`, named after its place among the takes,
+/// holding `items`.
+fn new_take(t: &mut Txn, track: TrackId, items: Vec<Item>) -> Result<LaneId, Error> {
+    let found = t.project().track(track).ok_or_else(|| Error::Refused(format!("there is no track {track}")))?;
     let mut n = found.lanes.len() + 1;
     while found.lanes.iter().any(|l| l.name == format!("Take {n}")) {
         n += 1;
     }
-    let (start, end) = (item.start, item.end());
     let mut lane = Lane::new(format!("Take {n}"));
-    lane.items.push(item);
+    lane.items = items;
     let id = lane.id;
     t.apply(Op::InsertLane { track, index: found.lanes.len(), lane })?;
+    Ok(id)
+}
+
+/// Puts a recording on a new take lane at the bottom of `track` and has the comp play it
+/// from start to end (R-5). What it was recorded over on the main lane becomes a take of
+/// its own first, played where it was heard, so that every take of the stack really is one
+/// and the same is heard outside the recording.
+pub(crate) fn record_take(t: &mut Txn, track: TrackId, item: Item) -> Result<LaneId, Error> {
+    let (start, end) = (item.start, item.end());
+    let found = t.project().track(track).ok_or_else(|| Error::Refused(format!("there is no track {track}")))?.clone();
+    let main = &found.lanes[0];
+    let under: Vec<Item> = main.items.iter().filter(|i| i.start < end && i.end() > start).cloned().collect();
+    if !under.is_empty() {
+        let heard = keep_heard(&found, &under, LaneId::new());
+        for old in &under {
+            t.apply(Op::RemoveItem(old.id))?;
+        }
+        let lane = new_take(t, track, under)?;
+        if main.mute {
+            let name = t.project().lane(lane).map(|(_, l)| l.name.clone()).unwrap_or_default();
+            t.apply(Op::SetLane { id: lane, name, mute: true })?;
+        }
+        let comp = heard.into_iter().fold(found.comp.clone(), |comp, seg| overlay(&comp, CompSeg { lane, ..seg }));
+        t.apply(Op::SetComp { track, comp })?;
+    }
+    let id = new_take(t, track, vec![item])?;
+    let found = t.project().track(track).expect("the track was just found");
     let comp = assign(&found.comp, found.lanes[0].id, id, start, end);
     t.apply(Op::SetComp { track, comp })?;
     Ok(id)

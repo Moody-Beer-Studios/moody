@@ -27,6 +27,16 @@ fn record(s: &mut Session, track: TrackId, from: f64, until: f64) -> ItemId {
     add_recordings(s, vec![Recorded { track, source, file_start: from - 1.0, from, until }]).unwrap()[0]
 }
 
+/// A recording on `track` from `from` to `until` over the item of the fixture, with the
+/// take that item became removed again: the track's one take is the recording, and the
+/// main lane is empty. For what is about takes alone.
+fn only_take(s: &mut Session, track: TrackId, from: f64, until: f64) -> ItemId {
+    let take = record(s, track, from, until);
+    let old = self::track(s, track).lanes[1].id;
+    s.run("take.remove", json!({ "lane": old.to_string() })).unwrap();
+    take
+}
+
 fn track(s: &Session, id: TrackId) -> &Track {
     s.project().track(id).unwrap()
 }
@@ -35,29 +45,43 @@ fn spans(s: &Session, id: TrackId) -> Vec<(f64, f64, LaneId)> {
     track(s, id).comp.iter().map(|seg| (seg.start, seg.end, seg.lane)).collect()
 }
 
+/// The comp as (start, end, index of the lane).
+fn comp(s: &Session, id: TrackId) -> Vec<(f64, f64, usize)> {
+    let t = track(s, id);
+    t.comp.iter().map(|seg| (seg.start, seg.end, t.lanes.iter().position(|l| l.id == seg.lane).unwrap())).collect()
+}
+
 /// Every item of the project as the document writes it.
 fn written(s: &Session) -> Vec<String> {
     s.project().all_tracks().iter().flat_map(|t| t.items()).map(|i| serde_json::to_string(i).unwrap()).collect()
 }
 
 #[test]
-fn recording_over_an_item_makes_a_take_that_the_comp_plays_and_leaves_every_item_as_it_was() {
+fn recording_over_an_item_makes_it_a_take_and_the_recording_the_next_and_the_rest_sounds_as_it_did() {
     let (mut s, id) = fixture();
+    // One item the recording will not reach, left on the main lane.
+    record(&mut s, id, 12.0, 14.0);
     let before = s.project().clone();
     let items = written(&s);
+    let heard = track(&s, id).pieces_silent(None, 3.0, Some(5.0));
     let take = record(&mut s, id, 3.0, 5.0);
     let t = track(&s, id);
-    assert_eq!(t.lanes.len(), 2);
-    assert_eq!(t.lanes[1].name, "Take 2");
-    assert_eq!(t.lanes[1].items[0].id, take);
-    assert_eq!(spans(&s, id), [(3.0, 5.0, t.lanes[1].id)]);
-    assert_eq!(written(&s)[..1], items[..], "the item recorded over is byte for byte what it was");
+    assert_eq!(t.lanes.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Take 1", "Take 2", "Take 3"]);
+    assert_eq!(serde_json::to_string(&t.lanes[1].items[0]).unwrap(), items[0], "the item recorded over is as it was");
+    assert_eq!(serde_json::to_string(&t.lanes[0].items[0]).unwrap(), items[1], "the one it did not reach stays");
+    assert_eq!(t.lanes[0].items.len(), 1);
+    assert_eq!(t.lanes[2].items[0].id, take);
+    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (3.0, 5.0, 2), (5.0, 10.0, 1)]);
+    // Outside the recording exactly the same is heard as before.
+    let lane = t.lanes[2].id;
+    let now: Vec<Item> = t.pieces_silent(None, 3.0, Some(5.0)).into_iter().filter(|p| p.lane != lane).map(|p| p.item).collect();
+    assert_eq!(now, heard.into_iter().map(|p| p.item).collect::<Vec<_>>());
     assert_eq!(s.undo_title(), Some("Record"));
     // A second take over part of the first: the newest is what plays there.
     record(&mut s, id, 4.0, 6.0);
     let t = track(&s, id);
-    assert_eq!(t.lanes[2].name, "Take 3");
-    assert_eq!(spans(&s, id), [(3.0, 4.0, t.lanes[1].id), (4.0, 6.0, t.lanes[2].id)]);
+    assert_eq!(t.lanes[3].name, "Take 4");
+    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (3.0, 4.0, 2), (4.0, 6.0, 3), (6.0, 10.0, 1)]);
     assert!(s.undo() && s.undo());
     assert_eq!(s.project(), &before);
 }
@@ -68,15 +92,18 @@ fn recording_over_nothing_goes_on_the_main_lane_until_the_track_has_takes() {
     record(&mut s, id, 12.0, 14.0);
     assert_eq!(track(&s, id).lanes.len(), 1);
     assert_eq!(track(&s, id).lanes[0].items.len(), 2);
+    // Over the first item: it becomes a take, the one it does not reach stays.
     record(&mut s, id, 2.0, 3.0);
     record(&mut s, id, 16.0, 17.0);
-    assert_eq!(track(&s, id).lanes.len(), 3, "once a track has takes, every recording is one");
+    let t = track(&s, id);
+    assert_eq!(t.lanes.len(), 4, "once a track has takes, every recording is one");
+    assert_eq!(t.lanes[0].items.iter().map(|i| i.start).collect::<Vec<_>>(), [12.0]);
 }
 
 #[test]
 fn a_swipe_assigns_a_range_and_joins_its_neighbours_on_the_same_take() {
     let (mut s, id) = fixture();
-    record(&mut s, id, 2.0, 8.0);
+    only_take(&mut s, id, 2.0, 8.0);
     record(&mut s, id, 2.0, 8.0);
     let lanes: Vec<LaneId> = track(&s, id).lanes.iter().map(|l| l.id).collect();
     let items = written(&s);
@@ -98,7 +125,7 @@ fn a_swipe_assigns_a_range_and_joins_its_neighbours_on_the_same_take() {
 #[test]
 fn a_boundary_moves_between_its_neighbours_and_no_item_moves_with_it() {
     let (mut s, id) = fixture();
-    record(&mut s, id, 2.0, 8.0);
+    only_take(&mut s, id, 2.0, 8.0);
     let (main, take) = (track(&s, id).lanes[0].id, track(&s, id).lanes[1].id);
     s.run("comp.assign", json!({ "lane": main.to_string(), "start": 4.0, "end": 8.0 })).unwrap();
     let items = written(&s);
@@ -118,7 +145,7 @@ fn a_boundary_moves_between_its_neighbours_and_no_item_moves_with_it() {
 #[test]
 fn a_boundary_crossfade_can_be_lengthened_and_made_linear() {
     let (mut s, id) = fixture();
-    record(&mut s, id, 3.0, 5.0);
+    only_take(&mut s, id, 3.0, 5.0);
     assert_eq!(track(&s, id).comp[0].fade, COMP_FADE);
     s.run("comp.set_fade", json!({ "track": id.to_string(), "at": 3.0, "len": 0.1, "shape": "linear" })).unwrap();
     s.run("comp.set_fade", json!({ "track": id.to_string(), "at": 5.0, "len": 0.05 })).unwrap();
@@ -162,15 +189,16 @@ fn takes_are_renamed_reordered_muted_and_removed_with_their_part_of_the_comp() {
     s.run("take.move", json!({ "lane": lanes[1].to_string(), "by": 5 })).unwrap();
     s.run("take.toggle_mute", lane(lanes[2])).unwrap();
     let t = track(&s, id);
+    // The first take is what was recorded over.
     assert_eq!(
         t.lanes.iter().map(|l| (l.name.as_str(), l.mute)).collect::<Vec<_>>(),
-        [("Take 1", false), ("Take 3", true), ("Keeper", false)]
+        [("Take 1", false), ("Take 3", true), ("Take 4", false), ("Keeper", false)]
     );
     assert!(s.run("take.move", json!({ "lane": lanes[0].to_string(), "by": 1 })).is_err());
     assert!(s.run("take.remove", lane(lanes[0])).is_err());
     s.run("take.remove", lane(lanes[1])).unwrap();
-    assert_eq!(spans(&s, id), [(6.0, 7.0, lanes[2])]);
-    assert_eq!(track(&s, id).lanes.len(), 2);
+    assert_eq!(spans(&s, id), [(3.0, 5.0, lanes[2]), (6.0, 7.0, lanes[3])]);
+    assert_eq!(track(&s, id).lanes.len(), 3);
     assert_eq!(s.undo_title(), Some("Remove take"));
 }
 
@@ -204,17 +232,22 @@ fn a_duplicated_track_comps_its_own_takes_and_a_split_without_a_selection_leaves
     s.run("track.duplicate", json!(null)).unwrap();
     let copy = s.project().all_tracks()[1].clone();
     assert_eq!(copy.comp[0].lane, copy.lanes[1].id);
+    // An ordinary item on the main lane, lying over the takes.
+    let mut item = track(&s, id).lanes[2].items[0].clone();
+    (item.id, item.start, item.len) = (ItemId::new(), 3.5, 1.0);
+    let main = track(&s, id).lanes[0].id;
+    s.edit("Add", |t| t.apply(Op::InsertItem { lane: main, item })).unwrap();
     s.view_mut().selection = Default::default();
     s.run("cursor.set", json!({ "seconds": 4.0 })).unwrap();
     s.run("item.split_at_cursor", json!(null)).unwrap();
     let t = track(&s, id);
-    assert_eq!((t.lanes[0].items.len(), t.lanes[1].items.len()), (2, 1));
+    assert_eq!(t.lanes.iter().map(|l| l.items.len()).collect::<Vec<_>>(), [2, 1, 1]);
 }
 
 #[test]
 fn a_tempo_change_carries_the_comp_with_the_takes_it_plays() {
     let (mut s, id) = fixture();
-    record(&mut s, id, 2.0, 6.0);
+    only_take(&mut s, id, 2.0, 6.0);
     let take = track(&s, id).lanes[1].items[0].clone();
     s.run("tempo.set", json!({ "bpm": 60.0, "at_bar": 1 })).unwrap();
     // The take is musical and moved with its beats, and the comp moved with it. Lengths
@@ -236,7 +269,7 @@ fn on_item(s: &mut Session, item: ItemId, action: &str, args: serde_json::Value)
 #[test]
 fn trimming_a_take_shorter_cuts_its_part_of_the_comp_back_in_the_same_step() {
     let (mut s, id) = fixture();
-    let take = record(&mut s, id, 3.0, 7.0);
+    let take = only_take(&mut s, id, 3.0, 7.0);
     let lane = track(&s, id).lanes[1].id;
     let before = s.project().clone();
     on_item(&mut s, take, "item.trim_by", json!({ "end": -1.0 }));
@@ -255,7 +288,7 @@ fn trimming_a_take_shorter_cuts_its_part_of_the_comp_back_in_the_same_step() {
 #[test]
 fn a_segment_trimmed_away_altogether_is_removed() {
     let (mut s, id) = fixture();
-    let take = record(&mut s, id, 3.0, 7.0);
+    let take = only_take(&mut s, id, 3.0, 7.0);
     let (main, lane) = (track(&s, id).lanes[0].id, track(&s, id).lanes[1].id);
     s.run("comp.assign", json!({ "lane": main.to_string(), "start": 5.0, "end": 7.0 })).unwrap();
     assert_eq!(spans(&s, id), [(3.0, 5.0, lane)]);
@@ -268,7 +301,7 @@ fn a_segment_trimmed_away_altogether_is_removed() {
 #[test]
 fn trimming_a_take_longer_moves_the_edges_of_its_segment_that_sat_on_it_out_to_follow() {
     let (mut s, id) = fixture();
-    let take = record(&mut s, id, 3.0, 7.0);
+    let take = only_take(&mut s, id, 3.0, 7.0);
     let lane = track(&s, id).lanes[1].id;
     let before = s.project().clone();
     // Pre-roll behind the punch is one gesture: the segment comes with the edge.
@@ -284,7 +317,7 @@ fn trimming_a_take_longer_moves_the_edges_of_its_segment_that_sat_on_it_out_to_f
 #[test]
 fn a_segment_follows_an_edge_out_only_into_time_no_other_segment_has() {
     let (mut s, id) = fixture();
-    let take = record(&mut s, id, 3.0, 7.0);
+    let take = only_take(&mut s, id, 3.0, 7.0);
     record(&mut s, id, 2.0, 2.5);
     let lanes: Vec<LaneId> = track(&s, id).lanes.iter().map(|l| l.id).collect();
     assert_eq!(spans(&s, id), [(2.0, 2.5, lanes[2]), (3.0, 7.0, lanes[1])]);
@@ -300,7 +333,7 @@ fn a_segment_follows_an_edge_out_only_into_time_no_other_segment_has() {
 #[test]
 fn a_boundary_cannot_be_dragged_past_the_audio_of_the_take_that_grows() {
     let (mut s, id) = fixture();
-    record(&mut s, id, 3.0, 7.0);
+    only_take(&mut s, id, 3.0, 7.0);
     let lane = track(&s, id).lanes[1].id;
     let main = track(&s, id).lanes[0].id;
     let move_to =
@@ -315,7 +348,7 @@ fn a_boundary_cannot_be_dragged_past_the_audio_of_the_take_that_grows() {
     let (mut s, id) = fixture();
     let move_to =
         |s: &mut Session, at: f64, to: f64| s.run("comp.move_boundary", json!({ "track": id.to_string(), "at": at, "to": to }));
-    record(&mut s, id, 2.0, 6.0);
+    only_take(&mut s, id, 2.0, 6.0);
     record(&mut s, id, 4.0, 8.0);
     let lanes: Vec<LaneId> = track(&s, id).lanes.iter().map(|l| l.id).collect();
     s.run("comp.assign", json!({ "lane": lanes[1].to_string(), "start": 2.0, "end": 5.0 })).unwrap();
@@ -329,7 +362,7 @@ fn a_boundary_cannot_be_dragged_past_the_audio_of_the_take_that_grows() {
 #[test]
 fn a_swipe_is_clipped_to_the_audio_of_the_take_and_makes_one_segment_for_each_item() {
     let (mut s, id) = fixture();
-    record(&mut s, id, 2.0, 4.0);
+    only_take(&mut s, id, 2.0, 4.0);
     let lane = track(&s, id).lanes[1].id;
     let mut second = track(&s, id).lanes[1].items[0].clone();
     (second.id, second.start) = (ItemId::new(), 6.0);
@@ -358,7 +391,7 @@ fn a_swipe_is_clipped_to_the_audio_of_the_take_and_makes_one_segment_for_each_it
 #[test]
 fn moving_a_take_item_takes_its_segment_along_and_deleting_it_removes_the_segment() {
     let (mut s, id) = fixture();
-    let take = record(&mut s, id, 3.0, 7.0);
+    let take = only_take(&mut s, id, 3.0, 7.0);
     let lane = track(&s, id).lanes[1].id;
     let before = s.project().clone();
     on_item(&mut s, take, "item.move_by", json!({ "seconds": 1.0 }));
@@ -374,7 +407,7 @@ fn moving_a_take_item_takes_its_segment_along_and_deleting_it_removes_the_segmen
 #[test]
 fn splitting_a_take_item_leaves_one_segment_over_the_audio_that_runs_on() {
     let (mut s, id) = fixture();
-    let take = record(&mut s, id, 3.0, 7.0);
+    let take = only_take(&mut s, id, 3.0, 7.0);
     let lane = track(&s, id).lanes[1].id;
     on_item(&mut s, take, "item.split_at", json!({ "seconds": 5.0 }));
     assert_eq!(track(&s, id).lanes[1].items.len(), 2);
@@ -389,7 +422,7 @@ fn splitting_a_take_item_leaves_one_segment_over_the_audio_that_runs_on() {
 #[test]
 fn a_document_that_breaks_the_rule_opens_as_it_is_and_is_put_right_when_its_track_is_edited() {
     let (mut s, id) = fixture();
-    record(&mut s, id, 3.0, 5.0);
+    only_take(&mut s, id, 3.0, 5.0);
     let lane = track(&s, id).lanes[1].id;
     let comp = vec![CompSeg::new(lane, 1.0, 9.0)];
     s.edit("Break", |t| t.apply(Op::SetComp { track: id, comp: comp.clone() })).unwrap();
@@ -404,4 +437,71 @@ fn a_document_that_breaks_the_rule_opens_as_it_is_and_is_put_right_when_its_trac
     s.view_mut().selection.tracks = [id].into();
     s.run("comp.set_fade", json!({ "track": id.to_string(), "at": 1.0, "len": 0.05 })).unwrap();
     assert_eq!(spans(&s, id), [(3.0, 5.0, lane)]);
+}
+
+/// The items heard on track `id`, whichever lane they are on.
+fn heard(s: &Session, id: TrackId) -> Vec<Item> {
+    let mut out: Vec<Item> = track(s, id).pieces(None).into_iter().map(|p| p.item).collect();
+    out.sort_by(|a, b| a.start.total_cmp(&b.start));
+    out
+}
+
+#[test]
+fn moving_a_take_item_to_another_take_takes_its_comp_along_and_to_the_main_lane_leaves_it_heard() {
+    let (mut s, id) = fixture();
+    let take = record(&mut s, id, 3.0, 7.0);
+    // A third take, over nothing, for the item to go to.
+    record(&mut s, id, 12.0, 14.0);
+    let lanes: Vec<LaneId> = track(&s, id).lanes.iter().map(|l| l.id).collect();
+    let (start, sound) = (s.project().clone(), heard(&s, id));
+    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (3.0, 7.0, 2), (7.0, 10.0, 1), (12.0, 14.0, 3)]);
+    let move_item = |s: &mut Session, lane: LaneId, seconds: f64| {
+        let args = json!({ "item": take.to_string(), "lane": lane.to_string(), "seconds": seconds });
+        s.run("take.move_item", args).unwrap();
+    };
+    // Take lane to take lane: its segment goes with it, and the same is heard.
+    move_item(&mut s, lanes[3], 0.0);
+    assert_eq!(track(&s, id).lanes[3].items.len(), 2);
+    assert!(track(&s, id).lanes[2].items.is_empty(), "the lane it left stays");
+    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (3.0, 7.0, 3), (7.0, 10.0, 1), (12.0, 14.0, 3)]);
+    assert_eq!(heard(&s, id), sound);
+    assert_eq!(s.undo_title(), Some("Move take item"));
+    assert!(s.undo());
+    assert_eq!(s.project(), &start);
+    // To the main lane: an ordinary item, heard because the comp has nothing there now.
+    move_item(&mut s, lanes[0], 0.0);
+    assert_eq!(track(&s, id).lanes[0].items[0].id, take);
+    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (7.0, 10.0, 1), (12.0, 14.0, 3)]);
+    assert_eq!(heard(&s, id), sound);
+    assert!(track(&s, id).stacks().iter().all(|st| !st.items.contains(&take)), "in no stack");
+    // And back from the main lane to a take: made heard where it was, crossfades and all.
+    move_item(&mut s, lanes[2], 0.0);
+    assert_eq!(track(&s, id).comp, start.track(id).unwrap().comp);
+    assert_eq!(heard(&s, id), sound);
+}
+
+#[test]
+fn moving_a_take_item_in_time_takes_its_comp_with_it_on_its_lane_or_onto_another() {
+    let (mut s, id) = fixture();
+    let take = record(&mut s, id, 3.0, 7.0);
+    record(&mut s, id, 12.0, 14.0);
+    let lanes: Vec<LaneId> = track(&s, id).lanes.iter().map(|l| l.id).collect();
+    let move_item = |s: &mut Session, lane: LaneId, seconds: f64| {
+        let args = json!({ "item": take.to_string(), "lane": lane.to_string(), "seconds": seconds });
+        s.run("take.move_item", args).unwrap();
+    };
+    move_item(&mut s, lanes[2], 1.0);
+    assert_eq!(track(&s, id).lanes[2].items[0].start, 4.0);
+    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (4.0, 8.0, 2), (8.0, 10.0, 1), (12.0, 14.0, 3)]);
+    assert!(s.undo());
+    move_item(&mut s, lanes[3], 1.0);
+    assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (4.0, 8.0, 3), (8.0, 10.0, 1), (12.0, 14.0, 3)]);
+    // Never before time zero, and only among the lanes of its own track.
+    assert!(s.undo());
+    move_item(&mut s, lanes[2], -10.0);
+    assert_eq!(track(&s, id).lanes[2].items[0].start, 0.0);
+    let (other, _) = fixture();
+    let elsewhere = other.project().all_tracks()[0].lanes[0].id;
+    let args = json!({ "item": take.to_string(), "lane": elsewhere.to_string(), "seconds": 0.0 });
+    assert!(s.run("take.move_item", args).is_err());
 }

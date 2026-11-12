@@ -145,7 +145,7 @@ impl Txn<'_> {
             let shapes = moody_model::comp::carry_shapes(now, was);
             if !now.has_takes() {
                 // No hidden level: what the stacks had goes into the items.
-                let baked = moody_model::comp::bake(now, &shapes);
+                let baked = moody_model::comp::bake(now, was, &shapes);
                 if !now.stack_shapes.is_empty() {
                     self.apply(Op::SetStackShapes { track: was.id, shapes: Vec::new() })?;
                 }

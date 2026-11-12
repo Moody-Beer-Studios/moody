@@ -611,14 +611,23 @@ fn a_comp_over_a_gap_in_the_take_is_silent_there_and_an_audition_plays_the_take_
 #[test]
 fn a_stack_fade_runs_across_a_comp_boundary_and_its_level_is_heard_on_every_lane() {
     let mut rig = Rig::new();
-    let (track, _, _) = comped(&mut rig, 0.0, 6.0);
+    let (track, main, take) = comped(&mut rig, 0.0, 6.0);
+    // Stacks are of takes: the main item becomes the first take, played around the other.
+    let item = rig.project.lane(main).unwrap().1.items[0].clone();
+    rig.apply(Op::RemoveItem(item.id));
+    let mut first = Lane::new("Take 1");
+    first.items.push(item);
+    let first_id = first.id;
+    rig.apply(Op::InsertLane { track, index: 1, lane: first });
+    let comp = vec![CompSeg::new(first_id, 0.0, 2.0), CompSeg::new(take, 2.0, 4.0), CompSeg::new(first_id, 4.0, 6.0)];
+    rig.apply(Op::SetComp { track, comp });
     let linear = |len: f64| Fade { len, shape: FadeShape::Linear };
     let shape = StackShape { gain_db: -6.0, fade_in: linear(1.0), fade_out: linear(4.0), ..StackShape::plain(0.0, 6.0) };
     rig.apply(Op::SetStackShapes { track, shapes: vec![shape] });
     let (left, _) = rig.render(48_000, 0.0, 6.0);
     let at = |secs: f64| (secs * 48_000.0) as usize;
     let g = 10f32.powf(-6.0 / 20.0);
-    // In: halfway up at 0.5 s. Out: from 2 s to 6 s, over the take and back onto the main lane.
+    // In: halfway up at 0.5 s. Out: from 2 s to 6 s, over the second take and back onto the first.
     for (secs, level) in [(0.5, 0.5 * g), (1.5, g), (3.0, 0.5 * g * 0.75), (5.0, g * 0.25)] {
         assert!(approx(left[at(secs)], level), "at {secs} s the level is {}, not {level}", left[at(secs)]);
     }

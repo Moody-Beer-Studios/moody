@@ -114,7 +114,7 @@ pub fn add_recordings(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec
             };
             let item = Item::new(take.source.id, start, len, offset);
             // Over what is there already, a recording becomes a take and the comp plays
-            // it; what was there stays exactly as it was (R-5).
+            // it; what was there becomes a take too, heard as it was (R-5, `record_take`).
             let over = track.lanes[0].items.iter().any(|i| i.start < item.end() && i.end() > item.start);
             let (lane, as_take) = (track.lanes[0].id, over || track.has_takes());
             added.push(item.id);

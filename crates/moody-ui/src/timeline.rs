@@ -149,6 +149,17 @@ pub(crate) enum Press {
         /// band in the ruler.
         click_toggles: bool,
     },
+    /// A ⌘-drag on the body of an item in a lane row: it goes to the lane row under the
+    /// pointer, and in time once the pointer has gone far enough sideways (`free`), so
+    /// that a change of lane keeps a take in time. `orig` is the item as it was.
+    TakeMove {
+        id: ItemId,
+        track: TrackId,
+        at: Pos2,
+        orig: Box<Item>,
+        moved: bool,
+        free: bool,
+    },
     /// A swipe along a take's row with the Select tool, from the time `from`.
     Swipe {
         lane: LaneId,
@@ -501,20 +512,25 @@ impl App {
             return None;
         }
         let y = p.y - lanes.top() + self.scroll_y;
-        // Items are worked on in a track's own row, and only while it has no takes: with
-        // takes, that row shows what the comp plays, and the comp is edited instead.
+        // Items are worked on in a track's own row. With takes, that row shows what the
+        // comp plays, and the stacks of takes are worked on as a whole (`stack_hit`); an
+        // item of the main lane is still an ordinary item where it is heard.
         let row = self.spot(y).filter(|spot| spot.lane.is_none())?.row;
-        let track = self.session.project().track(rows.get(row)?.0).filter(|track| !track.has_takes())?;
+        let track = self.session.project().track(rows.get(row)?.0)?;
         let t = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
+        let main = track.lanes[0].id;
+        if track.has_takes() && !track.regions().iter().any(|r| r.lane == main && t >= r.start && t < r.end) {
+            return None;
+        }
         // The last one drawn is on top.
-        let item = track.items().filter(|it| t >= it.start && t < it.end()).last()?;
+        let item = track.lanes[0].items.iter().rfind(|it| t >= it.start && t < it.end())?;
         let x = ((t - item.start) * self.pps) as f32;
         let zone = zone_at(x, y - self.row_top(row) - 2.0, (item.len * self.pps) as f32, self.track_h - 5.0);
         Some(Hit { item: item.id, zone })
     }
 
-    /// The stack under `p` in the own row of a track with takes, and its zone there. Its
-    /// edges are body for now: a stack is not trimmed as a whole.
+    /// The stack under `p` in the own row of a track with takes, and its zone there: its
+    /// edges trim the takes at that edge (`comp.trim`).
     pub(crate) fn stack_hit(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<StackHit> {
         if !lanes.contains(p) {
             return None;
@@ -525,10 +541,7 @@ impl App {
         let t = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
         let stack = track.stacks().into_iter().rfind(|s| t >= s.start && t < s.end)?;
         let x = ((t - stack.start) * self.pps) as f32;
-        let zone = match zone_at(x, y - self.row_top(row) - 2.0, (stack.len() * self.pps) as f32, self.track_h - 5.0) {
-            Zone::TrimL | Zone::TrimR => Zone::Body,
-            zone => zone,
-        };
+        let zone = zone_at(x, y - self.row_top(row) - 2.0, (stack.len() * self.pps) as f32, self.track_h - 5.0);
         Some(StackHit { track: track.id, stack, zone })
     }
 
@@ -788,7 +801,7 @@ impl App {
 
     /// Where an item that starts at `orig.start` goes when dragged by `dt`: either end of
     /// it may be drawn to a point, the nearer one winning, else the start to the grid.
-    fn moved_start(&self, orig: &Item, dt: f64, snap: bool) -> f64 {
+    pub(crate) fn moved_start(&self, orig: &Item, dt: f64, snap: bool) -> f64 {
         let points = self.snap_points(true, true);
         let raw = orig.start + dt;
         let pulls = [raw, raw + orig.len].map(|edge| self.magnet(edge, &points).map(|point| point - edge));
@@ -797,7 +810,8 @@ impl App {
     }
 
     /// A drag on a stack, as a preview: its body moves its items in time (the comp rides
-    /// along), its corners set its fades and its top middle its level, as on an item.
+    /// along), its edges trim it, its corners set its fades and its top middle its level,
+    /// as on an item.
     fn drag_stack(&mut self, p: Pos2, snap: bool) {
         let pps = self.pps;
         let Press::Stack { track, zone, at, orig, moved, .. } = &mut self.press else { return };
@@ -820,8 +834,14 @@ impl App {
                 let db = (orig.gain_db - dy as f64 * 0.1).clamp(-60.0, 24.0);
                 self.preview("comp.set_gain", json!({ "track": track, "at": mid, "db": db }));
             }
+            Zone::TrimL | Zone::TrimR => {
+                let points = self.snap_points(true, true);
+                let (edge, from) = if zone == Zone::TrimL { ("start", orig.start) } else { ("end", orig.end()) };
+                let to = self.place_near(from + dt, snap, &points);
+                self.preview("comp.trim", json!({ "track": track, "at": mid, "edge": edge, "to": to }));
+            }
             // It stays on its track.
-            Zone::Body | Zone::TrimL | Zone::TrimR => {
+            Zone::Body => {
                 let start = self.moved_start(&orig, dt, snap);
                 self.preview("item.move_by", json!({ "seconds": start - orig.start }));
             }
@@ -1054,8 +1074,12 @@ impl App {
             _ => pressed,
         };
         let xhit = over.and_then(|p| self.crossfade_at(lanes, p, &rows));
-        let hit = over.and_then(|p| self.hit(lanes, p, &rows)).filter(|_| xhit.is_none() || self.tool != SELECT);
-        // A comp boundary's handle wins over the stack it is on.
+        // A comp boundary's handle wins over the item and the stack it is on.
+        let on_boundary = |app: &App, p: &Pos2| app.tool == SELECT && app.boundary_at(*p, lanes).is_some();
+        let hit = over
+            .filter(|p| !on_boundary(self, p))
+            .and_then(|p| self.hit(lanes, p, &rows))
+            .filter(|_| xhit.is_none() || self.tool != SELECT);
         let stack_hit = over
             .filter(|p| self.tool == SELECT && self.boundary_at(*p, lanes).is_none())
             .and_then(|p| self.stack_hit(lanes, p, &rows));
@@ -1134,7 +1158,7 @@ impl App {
                 let (anchor, edge) = self.range_anchor(p, lanes, snap);
                 let before = self.session.view().range;
                 self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: !edge, click_toggles: false };
-            } else if self.press_takes(p, lanes, snap) {
+            } else if self.press_takes(p, lanes, snap, mods.command) {
             } else if let Some((x, zone)) = xhit.filter(|_| self.tool == SELECT) {
                 // Both items are selected, which keeps them out of the snap points and
                 // is what the crossfade actions work on.
@@ -1266,12 +1290,20 @@ impl App {
         };
         let lane_zone = over.filter(|_| self.tool == SELECT).and_then(|p| self.lane_zone_at(p, lanes));
         let lane_edge = lane_zone.map(|(_, zone)| zone);
+        // ⌘ over the body of an item in a lane row: a drag would move it.
+        let take_grab = matches!(self.press, Press::TakeMove { .. })
+            || (self.tool == SELECT
+                && mods.command
+                && matches!(self.press, Press::None)
+                && over.and_then(|p| self.lane_hit(p, lanes)).is_some_and(|(_, zone)| zone == Zone::Body));
         let active_zone = dragged_zone
             .or(hit.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone))
             .or(stack_hit.as_ref().map(|h| h.zone))
             .or(lane_edge);
         if let Some(zone) = x_zone {
             ui.ctx().set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
+        } else if take_grab {
+            ui.ctx().set_cursor_icon(CursorIcon::Grab);
         } else if let Some(zone) = active_zone {
             ui.ctx().set_cursor_icon(match zone {
                 Zone::Body => CursorIcon::Grab,
@@ -1438,9 +1470,10 @@ impl App {
             app.draw_disclosure(&canvas, track, place, y0);
             // With takes, the row shows what plays: the pieces the engine plays, over the
             // stacks they are cut from, each drawn as one item.
-            let shown: Vec<(Item, Option<Envelope>)> = match track.has_takes() {
-                true => track.pieces(None).into_iter().map(|piece| (piece.item, piece.outer)).collect(),
-                false => track.items().map(|item| (item.clone(), None)).collect(),
+            let main = track.lanes[0].id;
+            let shown: Vec<(Item, Option<Envelope>, bool)> = match track.has_takes() {
+                true => track.pieces(None).into_iter().map(|piece| (piece.item, piece.outer, piece.lane == main)).collect(),
+                false => track.items().map(|item| (item.clone(), None, false)).collect(),
             };
             let mut outlines = Vec::new();
             for stack in if track.has_takes() { track.stacks() } else { Vec::new() } {
@@ -1461,7 +1494,7 @@ impl App {
                     hot = Some((r, stack_item(track, &stack)));
                 }
             }
-            for (item, outer) in &shown {
+            for (item, outer, loose) in &shown {
                 if item.end() <= t_left || item.start >= t_right {
                     continue;
                 }
@@ -1475,7 +1508,16 @@ impl App {
                 if hit.as_ref().is_some_and(|h| h.item == item.id)
                     || matches!(&app.press, Press::Item { id, .. } if *id == item.id)
                 {
-                    hot = Some((r, item.clone()));
+                    // An item of the main lane among takes is shown where it is heard, but
+                    // its handles are those of the whole item.
+                    let whole = track.lanes[0].items.iter().find(|i| i.id == item.id).filter(|_| *loose);
+                    hot = Some(match whole {
+                        Some(whole) => (
+                            Rect::from_min_max(pos2(to_x(whole.start), r.top()), pos2(to_x(whole.end()) - 1.0, r.bottom())),
+                            whole.clone(),
+                        ),
+                        None => (r, item.clone()),
+                    });
                 }
 
                 // Waveform: one min/max column per point, emitted as a triangle strip
@@ -1520,7 +1562,10 @@ impl App {
                         if quiet { app.theme.dim } else { app.theme.text },
                     );
                 }
-                if selected {
+                if selected && *loose {
+                    // Outlined all round, so that it reads as an item of its own beside the stacks.
+                    lane_clip.rect_stroke(r, 4.0, Stroke::new(1.0, app.theme.accent), egui::StrokeKind::Inside);
+                } else if selected {
                     for y in [r.top(), r.bottom()] {
                         lane_clip.line_segment([pos2(r.left(), y), pos2(r.right(), y)], Stroke::new(1.0, app.theme.accent));
                     }

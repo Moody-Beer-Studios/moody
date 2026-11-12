@@ -543,6 +543,8 @@ const ALSO: &[(&str, &str)] = &[
     ("comp.set_gain", "comp volume, comp gain, stack level, takes level, loudness"),
     ("comp.set_fade_in", "comp fade, stack fade, takes fade, ramp up"),
     ("comp.set_fade_out", "comp fade, stack fade, takes fade, ramp down"),
+    ("comp.trim", "trim stack, crop comp, shorten takes, lengthen takes, comp edge"),
+    ("take.move_item", "move take, drag take, take to main, pull take loose, make take"),
     ("take.rename", "name take, label take, title"),
     ("take.move", "reorder takes, take up, take down"),
     ("take.toggle_mute", "silence take, disable take"),

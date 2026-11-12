@@ -65,7 +65,9 @@ fn a_second_recording_from_the_same_start_silences_the_first_where_they_overlap(
     let mut rig = Rig::new();
     rig.record(0.1, 0.0, 2.0, 6.0);
     rig.record(0.2, 2.0, 2.0, 6.0);
-    assert_eq!(rig.track().lanes.len(), 2);
+    // The first became a take of its own, the second the next: the main lane is empty.
+    assert_eq!(rig.track().lanes.len(), 3);
+    assert!(rig.track().lanes[0].items.is_empty());
     assert!(rig.comp_covers(2.0, 6.0));
     same(&rig.heard(&[1.0, 3.0, 5.0, 7.0]), &[0.0, 0.2, 0.2, 0.0]);
 }

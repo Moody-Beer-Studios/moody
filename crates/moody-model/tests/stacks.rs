@@ -8,16 +8,17 @@ fn fade(len: f64) -> Fade {
     Fade { len, shape: FadeShape::Linear }
 }
 
-/// A track whose main lane holds `main` and whose one take lane holds `take`, items as
-/// (start, end), all showing one source from where they start.
-fn track(main: &[(f64, f64)], take: &[(f64, f64)]) -> Track {
+/// A track whose main lane is empty and whose two take lanes hold `first` and `take`,
+/// items as (start, end), all showing one source from where they start.
+fn track(first: &[(f64, f64)], take: &[(f64, f64)]) -> Track {
     let source = SourceId::new();
     let mut track = Track::new("Vocal");
     let item = |(start, end): &(f64, f64)| Item::new(source, *start, end - start, *start);
-    track.lanes[0].items = main.iter().map(item).collect();
-    let mut lane = Lane::new("Take 2");
-    lane.items = take.iter().map(item).collect();
-    track.lanes.push(lane);
+    for (name, items) in [("Take 2", first), ("Take 3", take)] {
+        let mut lane = Lane::new(name);
+        lane.items = items.iter().map(item).collect();
+        track.lanes.push(lane);
+    }
     track
 }
 
@@ -51,8 +52,8 @@ fn items_that_overlap_on_any_lane_are_one_stack_and_items_that_only_meet_are_not
 #[test]
 fn a_stack_level_and_its_fades_are_in_every_piece_it_plays_and_in_an_audition() {
     let mut t = track(&[(0.0, 10.0)], &[(2.0, 8.0)]);
-    let take = t.lanes[1].id;
-    t.comp = vec![CompSeg::new(take, 2.0, 8.0)];
+    let (first, take) = (t.lanes[1].id, t.lanes[2].id);
+    t.comp = vec![CompSeg::new(first, 0.0, 2.0), CompSeg::new(take, 2.0, 8.0), CompSeg::new(first, 8.0, 10.0)];
     let plain = t.pieces(None);
     t.stack_shapes = vec![StackShape { gain_db: -6.0, fade_in: fade(1.0), fade_out: fade(3.0), ..StackShape::plain(0.0, 10.0) }];
     let shaped = t.pieces(None);
@@ -85,7 +86,7 @@ fn a_shape_follows_its_stack_splits_with_it_and_runs_together_with_its_neighbour
     assert_eq!(carry_shapes(&after, &shaped), [StackShape { start: 4.0, end: 14.0, ..shape }]);
     // Split through every lane at 5 s: both keep the level, the fades stay at the ends.
     after = shaped.clone();
-    for lane in &mut after.lanes {
+    for lane in &mut after.lanes[1..] {
         let (left, right) = lane.items[0].split_at(5.0);
         lane.items = vec![left, right];
     }
@@ -100,8 +101,8 @@ fn a_shape_follows_its_stack_splits_with_it_and_runs_together_with_its_neighbour
     split.stack_shapes =
         vec![StackShape { gain_db: -2.0, ..carried[0] }, StackShape { gain_db: 5.0, fade_out: fade(0.5), ..carried[1] }];
     let mut joined = split.clone();
-    joined.lanes[0].items[1].start -= 1.0;
-    joined.lanes[0].items[1].len += 1.0;
+    joined.lanes[1].items[1].start -= 1.0;
+    joined.lanes[1].items[1].len += 1.0;
     let carried = carry_shapes(&joined, &split);
     assert_eq!(carried.len(), 1);
     assert_eq!((carried[0].start, carried[0].end, carried[0].gain_db), (0.0, 10.0, -2.0));
@@ -111,29 +112,36 @@ fn a_shape_follows_its_stack_splits_with_it_and_runs_together_with_its_neighbour
     empty.lanes.iter_mut().for_each(|l| l.items.clear());
     assert_eq!(carry_shapes(&empty, &shaped), []);
     let mut short = shaped.clone();
-    short.lanes[0].items[0].len = 2.5;
-    short.lanes[1].items.clear();
+    short.lanes[1].items[0].len = 2.5;
+    short.lanes[2].items.clear();
     let carried = carry_shapes(&short, &shaped);
     assert_eq!((carried[0].end, carried[0].fade_in.len, carried[0].fade_out.len), (2.5, 1.0, 1.5));
 }
 
 #[test]
 fn baking_a_shape_puts_its_level_in_every_item_and_its_fades_on_the_first_and_last() {
-    let mut t = track(&[(0.0, 4.0), (3.0, 10.0)], &[]);
+    // As flattening leaves it: what played is on the main lane, and the takes are gone.
+    let before = track(&[(0.0, 4.0), (3.0, 10.0)], &[]);
+    let mut t = before.clone();
     t.lanes.truncate(1);
+    t.lanes[0].items = before.lanes[1].items.clone();
     let shape = StackShape { gain_db: -4.0, fade_in: fade(1.0), fade_out: fade(20.0), ..StackShape::plain(0.0, 10.0) };
-    let baked = bake(&t, &[shape]);
+    let baked = bake(&t, &before, &[shape]);
     assert_eq!(baked.len(), 2);
     assert!(baked.iter().all(|i| i.gain_db == -4.0));
     assert_eq!((baked[0].fade_in.len, baked[0].fade_out.len), (1.0, 0.0));
     assert_eq!((baked[1].fade_in.len, baked[1].fade_out.len), (0.0, 7.0), "as far as it fits");
+    // An item that was on the main lane already had no shape, and gets none.
+    let mut before = before;
+    before.lanes[0].items.push(t.lanes[0].items[0].clone());
+    assert_eq!(bake(&t, &before, &[shape]).len(), 1);
 }
 
 #[test]
 fn moving_every_item_of_a_stack_moves_its_comp_unchanged_in_shape() {
-    // Two stacks: the main item with its take from 0 to 10 s, and another from 20 to 30 s.
+    // Two stacks: the first take with the second from 0 to 10 s, and another from 20 to 30 s.
     let mut before = track(&[(0.0, 10.0), (20.0, 30.0)], &[(2.0, 4.0), (4.0, 8.0), (22.0, 28.0)]);
-    let take = before.lanes[1].id;
+    let take = before.lanes[2].id;
     before.comp = vec![
         CompSeg { fade: fade(0.1), ..CompSeg::new(take, 2.0, 6.0) },
         CompSeg { end_fade: fade(0.2), ..CompSeg::new(take, 7.0, 8.0) },
@@ -188,4 +196,29 @@ fn stack_shapes_are_written_only_when_there_are_some_and_their_edits_undo() {
     }
     let overlapping = vec![StackShape::plain(1.0, 3.0), StackShape::plain(2.0, 4.0)];
     assert!(Op::SetStackShapes { track: id, shapes: overlapping }.apply(&mut p).is_err());
+}
+
+#[test]
+fn items_of_the_main_lane_are_in_no_stack_and_a_stack_shape_leaves_their_pieces_alone() {
+    let mut t = track(&[], &[(2.0, 8.0)]);
+    let source = SourceId::new();
+    // One under the take, one in the gap after it.
+    t.lanes[0].items = vec![Item::new(source, 0.0, 10.0, 0.0), Item::new(source, 12.0, 2.0, 0.0)];
+    assert_eq!(spans(&t), [(2.0, 8.0, 1)], "only the take");
+    assert_eq!(t.stack_at(13.0), None);
+    let take = t.lanes[2].id;
+    t.comp = vec![CompSeg::new(take, 2.0, 8.0)];
+    let plain = t.pieces(None);
+    t.stack_shapes = vec![StackShape { gain_db: -6.0, fade_in: fade(1.0), ..StackShape::plain(2.0, 8.0) }];
+    let shaped = t.pieces(None);
+    assert_eq!(shaped.len(), plain.len());
+    for (a, b) in plain.iter().zip(&shaped) {
+        match b.lane == take {
+            true => assert!(b.item.gain_db == a.item.gain_db - 6.0 && b.outer.is_some()),
+            false => assert_eq!(b, a, "a main-lane piece is as it was"),
+        }
+    }
+    // Moving the main item does not carry the shape, or count as moving the stack.
+    let moved = moved(&t, 1.0, |i| i.start == 12.0);
+    assert_eq!(carry_shapes(&moved, &t), t.stack_shapes);
 }

@@ -1588,6 +1588,22 @@ impl Rig {
         self.frame(vec![], NONE);
     }
 
+    /// As `record`, with the item recorded over put back on the main lane as an ordinary
+    /// item and the take it had become removed: the one take is the recording, lying over
+    /// an item of the main lane.
+    fn record_over_main(&mut self, row: usize, from: f64, until: f64) {
+        self.record(row, from, until);
+        let track = self.tracks()[row];
+        let (main, old) = (track.lanes[0].id, track.lanes[1].clone());
+        let session = self.app.session_mut();
+        for item in &old.items {
+            let args = serde_json::json!({ "item": item.id.to_string(), "lane": main.to_string() });
+            session.run("take.move_item", args).unwrap();
+        }
+        session.run("take.remove", serde_json::json!({ "lane": old.id.to_string() })).unwrap();
+        self.frame(vec![], NONE);
+    }
+
     /// The comp of track `row` as (start, end, index of the lane).
     fn comp(&self, row: usize) -> Vec<(f64, f64, usize)> {
         let track = self.tracks()[row];
@@ -1757,9 +1773,11 @@ fn a_recording_over_an_item_becomes_a_take_lane_that_t_shows() {
     let mut rig = Rig::new("takes-record");
     let before = rig.written();
     rig.record(0, 1.0, 3.0);
-    assert_eq!(rig.tracks()[0].lanes.len(), 2);
-    assert_eq!(rig.tracks()[0].lanes[1].name, "Take 2");
-    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
+    // What was recorded over is the first take, played around the new one.
+    let names: Vec<String> = rig.tracks()[0].lanes.iter().map(|l| l.name.clone()).collect();
+    assert_eq!(names, ["Take 1", "Take 2", "Take 3"]);
+    assert!(rig.tracks()[0].lanes[0].items.is_empty());
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 3.0, 2), (3.0, 4.0, 1)]);
     let after = rig.written();
     assert!(before.iter().all(|item| after.contains(item)) && after.len() == 3, "the items recorded over are as they were");
     // Hidden, the track keeps its height: the item of the second track is where it was.
@@ -1770,7 +1788,7 @@ fn a_recording_over_an_item_becomes_a_take_lane_that_t_shows() {
     let track = rig.tracks()[0].id;
     assert!(rig.app.session().view().takes_shown.contains(&track));
     // Shown, the first track has grown by a row for each lane, and the second moved down.
-    rig.click(rig.on_lane(2.0, 2, 0.6), NONE);
+    rig.click(rig.on_lane(2.0, 3, 0.6), NONE);
     assert_eq!(rig.app.session().view().selection.items.iter().next(), Some(&rig.items(1)[0].id));
     rig.key(Key::T, NONE);
     assert!(rig.app.session().view().takes_shown.is_empty());
@@ -1788,15 +1806,15 @@ fn a_swipe_on_a_lane_row_comps_that_range_as_one_undo_step() {
     let items = rig.written();
     // Back to the main lane in the middle of the take, snapped to the eighth-note grid.
     rig.drag(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5), NONE);
-    assert_eq!(rig.comp(0), [(1.0, 1.5, 1), (2.5, 3.0, 1)]);
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 1.5, 2), (2.5, 3.0, 2), (3.0, 4.0, 1)]);
     assert_eq!(rig.app.session().undo_title(), Some("Comp range to take"));
     assert_eq!(rig.written(), items, "a swipe changes no item");
     rig.key(Key::Z, CMD);
-    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 3.0, 2), (3.0, 4.0, 1)]);
     assert_eq!(rig.app.session().undo_title(), Some("Record"), "the swipe was a single step");
     // A swipe on the take reaches no further than its audio: it begins at 1 s.
-    rig.drag(rig.on_lane(0.5, 1, 0.5), rig.on_lane(1.5, 1, 0.5), NONE);
-    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
+    rig.drag(rig.on_lane(0.5, 2, 0.5), rig.on_lane(1.5, 2, 0.5), NONE);
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 3.0, 2), (3.0, 4.0, 1)]);
 }
 
 #[test]
@@ -1818,25 +1836,26 @@ fn dragging_a_comp_boundary_moves_it_and_no_item() {
     let items = rig.written();
     // The handle is in the track's own row, whether the takes are shown or not.
     rig.drag(rig.at(3.0, 0, 0.5), rig.at(2.5, 0, 0.5), NONE);
-    assert_eq!(rig.comp(0), [(1.0, 2.5, 1)]);
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 2.5, 2), (2.5, 4.0, 1)]);
     assert_eq!(rig.written(), items);
     assert_eq!(rig.app.session().undo_title(), Some("Move comp boundary"));
     rig.key(Key::Z, CMD);
-    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 3.0, 2), (3.0, 4.0, 1)]);
 }
 
 #[test]
 fn a_comp_boundary_cannot_be_dragged_past_where_the_take_has_audio() {
     let mut rig = Rig::new("takes-boundary-limit");
     rig.record(0, 1.0, 3.0);
+    let comp = [(0.0, 1.0, 1), (1.0, 3.0, 2), (3.0, 4.0, 1)];
     // The take's item ends at 3 s, though its file goes on: the boundary stops there.
     rig.drag(rig.at(3.0, 0, 0.5), rig.at(3.8, 0, 0.5), NONE);
-    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
+    assert_eq!(rig.comp(0), comp);
     rig.drag(rig.at(1.0, 0, 0.5), rig.at(0.2, 0, 0.5), NONE);
-    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
+    assert_eq!(rig.comp(0), comp);
     rig.drag(rig.at(1.0, 0, 0.5), rig.at(1.5, 0, 0.5), NONE);
     rig.drag(rig.at(1.5, 0, 0.5), rig.at(0.2, 0, 0.5), NONE);
-    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)], "back out to the edge of the item, no further");
+    assert_eq!(rig.comp(0), comp, "back out to the edge of the item, no further");
 }
 
 #[test]
@@ -1844,18 +1863,21 @@ fn trimming_a_take_in_its_row_takes_the_boundary_handle_in_the_top_row_with_it()
     let mut rig = Rig::new("takes-trim-boundary");
     rig.record(0, 1.0, 3.0);
     rig.key(Key::T, NONE);
-    rig.drag(rig.edge(3.0, true, 1), rig.edge(2.0, true, 1), NONE);
-    assert_eq!(rig.comp(0), [(1.0, 2.0, 1)]);
+    rig.drag(rig.edge(3.0, true, 2), rig.edge(2.0, true, 2), NONE);
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 2.0, 2), (3.0, 4.0, 1)]);
     // The handle is where the edge is now: it can be taken there, and not where it was.
     rig.drag(rig.at(2.0, 0, 0.5), rig.at(1.5, 0, 0.5), NONE);
-    assert_eq!(rig.comp(0), [(1.0, 1.5, 1)]);
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 1.5, 2), (3.0, 4.0, 1)]);
     assert_eq!(rig.app.session().undo_title(), Some("Move comp boundary"));
     rig.key(Key::Z, CMD);
     rig.key(Key::Z, CMD);
-    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)], "the trim and the comp undo as one");
-    // Pulling the left edge out behind the punch takes the start boundary along.
-    rig.drag(rig.edge(1.0, false, 1), rig.edge(0.5, false, 1), NONE);
-    assert_eq!(rig.comp(0), [(0.5, 3.0, 1)]);
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 3.0, 2), (3.0, 4.0, 1)], "the trim and the comp undo as one");
+    // Pulling the left edge out behind the punch takes the start boundary along, into
+    // time the first take has given back to the (empty) main lane.
+    rig.drag(rig.on_lane(0.1, 0, 0.5), rig.on_lane(0.9, 0, 0.5), NONE);
+    assert_eq!(rig.comp(0), [(1.0, 3.0, 2), (3.0, 4.0, 1)]);
+    rig.drag(rig.edge(1.0, false, 2), rig.edge(0.5, false, 2), NONE);
+    assert_eq!(rig.comp(0), [(0.5, 3.0, 2), (3.0, 4.0, 1)]);
 }
 
 #[test]
@@ -2047,7 +2069,7 @@ impl Rig {
 #[test]
 fn the_edges_of_items_in_take_rows_trim_them_in_both_directions_as_one_step() {
     let mut rig = Rig::new("takes-trim");
-    rig.record(0, 1.0, 3.0);
+    rig.record_over_main(0, 1.0, 3.0);
     rig.key(Key::T, NONE);
     let (main, take) = (rig.lane_item(0), rig.lane_item(1));
     let comp = rig.comp(0);
@@ -2076,13 +2098,13 @@ fn the_edges_of_items_in_take_rows_trim_them_in_both_directions_as_one_step() {
         rig.key(Key::Z, CMD);
     }
     assert_eq!(rig.lane_item(1), take);
-    assert_eq!(rig.app.session().undo_title(), Some("Record"));
+    assert_eq!(rig.app.session().undo_title(), Some("Remove take"));
 }
 
 #[test]
 fn the_body_of_a_take_row_still_swipes_and_the_main_row_trims_at_its_edges_too() {
     let mut rig = Rig::new("takes-trim-main");
-    rig.record(0, 1.0, 3.0);
+    rig.record_over_main(0, 1.0, 3.0);
     rig.key(Key::T, NONE);
     let take = rig.lane_item(1);
     rig.drag(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5), NONE);
@@ -2102,19 +2124,19 @@ fn trimming_one_take_over_another_cuts_neither_and_a_comp_boundary_can_reach_the
     rig.record(0, 2.0, 3.5);
     rig.key(Key::T, NONE);
     let before = rig.written();
-    // The newer take grows leftwards over the older one: nothing is cut back.
-    rig.drag(rig.edge(2.0, false, 2), rig.edge(0.5, false, 2), NONE);
+    // The newer take grows leftwards over the older ones: nothing is cut back.
+    rig.drag(rig.edge(2.0, false, 3), rig.edge(0.5, false, 3), NONE);
     let after = rig.written();
     assert_eq!(after.iter().filter(|item| !before.contains(item)).count(), 1, "only the trimmed item changed");
-    assert_eq!(rig.tracks()[0].lanes[1].items.len(), 1);
-    assert_eq!(rig.lane_item(2).start, 0.5);
-    assert_eq!(rig.comp(0), [(1.0, 2.0, 1), (2.0, 3.5, 2)]);
+    assert_eq!(rig.tracks()[0].lanes[2].items.len(), 1);
+    assert_eq!(rig.lane_item(3).start, 0.5);
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 2.0, 2), (2.0, 3.5, 3), (3.5, 4.0, 1)]);
     // The comp plays the new take only from 2 s: drag its boundary outwards to hear more.
     rig.drag(rig.at(2.0, 0, 0.5), rig.at(1.5, 0, 0.5), NONE);
     // A boundary between two takes moves between them; 1.5 s is before where the newer
     // take began in the comp, which is where the audio revealed by the trim is.
-    assert_eq!(rig.comp(0), [(1.0, 1.5, 1), (1.5, 3.5, 2)]);
-    let take = rig.tracks()[0].lanes[2].id;
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 1.5, 2), (1.5, 3.5, 3), (3.5, 4.0, 1)]);
+    let take = rig.tracks()[0].lanes[3].id;
     let pieces = rig.tracks()[0].pieces(None);
     assert!(pieces.iter().any(|p| p.lane == take && p.item.start < 1.51), "the revealed audio plays");
 }
@@ -2274,34 +2296,34 @@ fn items_in_take_rows_have_fade_and_gain_handles_and_the_body_still_swipes() {
     let mut rig = Rig::new("takes-handles");
     rig.record(0, 1.0, 3.0);
     rig.key(Key::T, NONE);
-    let take = rig.lane_item(1);
+    let take = rig.lane_item(2);
     let pps = rig.app.layout().pps as f32;
     let title = rig.app.session().undo_title().map(str::to_string);
     // The fade-in handle, in the top left corner of the item.
-    let corner = rig.on_lane(1.0, 1, 0.0) + vec2(3.0, 5.0);
+    let corner = rig.on_lane(1.0, 2, 0.0) + vec2(3.0, 5.0);
     rig.drag(corner, corner + vec2(30.0, 0.0), NONE);
-    assert!((rig.lane_item(1).fade_in.len - (30.0 / pps) as f64).abs() < 1e-3, "{:?}", rig.lane_item(1).fade_in);
+    assert!((rig.lane_item(2).fade_in.len - (30.0 / pps) as f64).abs() < 1e-3, "{:?}", rig.lane_item(2).fade_in);
     assert_eq!(rig.app.session().undo_title(), Some("Set fade in"));
     rig.key(Key::Z, CMD);
-    assert_eq!((rig.lane_item(1), rig.app.session().undo_title().map(str::to_string)), (take.clone(), title.clone()));
+    assert_eq!((rig.lane_item(2), rig.app.session().undo_title().map(str::to_string)), (take.clone(), title.clone()));
     // The fade-out handle too.
-    let corner = rig.on_lane(3.0, 1, 0.0) + vec2(-3.0, 5.0);
+    let corner = rig.on_lane(3.0, 2, 0.0) + vec2(-3.0, 5.0);
     rig.drag(corner, corner - vec2(30.0, 0.0), NONE);
-    assert!(rig.lane_item(1).fade_out.len > 0.1);
+    assert!(rig.lane_item(2).fade_out.len > 0.1);
     rig.key(Key::Z, CMD);
-    assert_eq!(rig.lane_item(1), take);
+    assert_eq!(rig.lane_item(2), take);
     // The gain handle: up is louder, a tenth of a decibel a point.
-    let top = rig.on_lane(2.0, 1, 0.0) + vec2(0.0, 5.0);
+    let top = rig.on_lane(2.0, 2, 0.0) + vec2(0.0, 5.0);
     rig.drag(top, top - vec2(0.0, 30.0), NONE);
-    assert!((rig.lane_item(1).gain_db - take.gain_db - 3.0).abs() < 1e-6, "{}", rig.lane_item(1).gain_db);
+    assert!((rig.lane_item(2).gain_db - take.gain_db - 3.0).abs() < 1e-6, "{}", rig.lane_item(2).gain_db);
     assert_eq!(rig.app.session().undo_title(), Some("Set item gain"));
     rig.key(Key::Z, CMD);
-    assert_eq!((rig.lane_item(1), rig.app.session().undo_title().map(str::to_string)), (take.clone(), title));
+    assert_eq!((rig.lane_item(2), rig.app.session().undo_title().map(str::to_string)), (take.clone(), title));
     // Elsewhere in the body, a swipe still comps.
     let comp = rig.comp(0);
     rig.drag(rig.on_lane(1.6, 0, 0.6), rig.on_lane(2.4, 0, 0.6), NONE);
     assert_ne!(rig.comp(0), comp);
-    assert_eq!(rig.lane_item(1), take);
+    assert_eq!(rig.lane_item(2), take);
 }
 
 #[test]
@@ -2431,8 +2453,89 @@ fn a_comp_boundary_handle_wins_over_the_stack_it_sits_on() {
     rig.record(0, 1.0, 3.0);
     let (items, selection) = (rig.written(), rig.app.session().view().selection.items.clone());
     rig.drag(rig.at(3.0, 0, 0.5), rig.at(2.5, 0, 0.5), NONE);
-    assert_eq!(rig.comp(0), [(1.0, 2.5, 1)]);
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 2.5, 2), (2.5, 4.0, 1)]);
     assert_eq!(rig.written(), items);
     assert_eq!(rig.app.session().view().selection.items, selection, "the stack was not picked up");
     assert_ne!(selection, ids(&rig, 0));
+}
+
+#[test]
+fn an_item_on_the_main_lane_in_a_gap_of_the_comp_is_selected_and_moved_on_its_own() {
+    let mut rig = Rig::new("stack-loose");
+    rig.record(0, 1.0, 3.0);
+    // The other track's item, dropped in the gap after the stack: it goes on the main lane.
+    rig.drag(rig.at(2.0, 1, 0.6), rig.at(8.0, 0, 0.6), NONE);
+    let loose = rig.tracks()[0].lanes[0].items[0].clone();
+    assert_eq!(loose.start, 6.0);
+    let takes: Vec<Item> = rig.tracks()[0].lanes[1..].iter().flat_map(|l| l.items.clone()).collect();
+    rig.wait(1.0);
+    rig.click(rig.at(8.0, 0, 0.6), NONE);
+    assert_eq!(rig.app.session().view().selection.items, [loose.id].into(), "the item, not the stack");
+    rig.wait(1.0);
+    rig.drag(rig.at(8.0, 0, 0.6), rig.at(9.0, 0, 0.6), NONE);
+    assert_eq!(rig.tracks()[0].lanes[0].items[0].start, 7.0);
+    assert_eq!(rig.app.session().undo_title(), Some("Move items"));
+    let now: Vec<Item> = rig.tracks()[0].lanes[1..].iter().flat_map(|l| l.items.clone()).collect();
+    assert_eq!(now, takes, "the stack's items stay where they are");
+    // Its edges trim it, and it can go to another track like any item.
+    rig.wait(1.0);
+    rig.drag(rig.at(11.0, 0, 0.6) + vec2(-2.0, 0.0), rig.at(10.0, 0, 0.6), NONE);
+    assert_eq!(rig.tracks()[0].lanes[0].items[0].end(), 10.0);
+    assert_eq!(rig.app.session().undo_title(), Some("Trim items"));
+    rig.wait(1.0);
+    rig.drag(rig.at(8.5, 0, 0.6), rig.at(8.5, 1, 0.6), NONE);
+    assert!(rig.tracks()[0].lanes[0].items.is_empty() && rig.items(1).len() == 1);
+}
+
+#[test]
+fn the_edges_of_a_stack_trim_its_takes_and_no_boundary_handle_sits_there() {
+    let mut rig = Rig::new("stack-trim");
+    rig.record(0, 1.0, 3.0);
+    // The comp has a boundary at 4 s, the end of the stack: a press there trims the stack.
+    let edge = rig.at(4.0, 0, 0.6) + vec2(-2.0, 0.0);
+    rig.drag(edge, rig.at(3.0, 0, 0.6), NONE);
+    let ends: Vec<f64> = rig.tracks()[0].lanes[1..].iter().map(|l| l.items[0].end()).collect();
+    assert_eq!(ends, [3.0, 3.0], "the first take is cut back to 3 s, the second ended there");
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 3.0, 2)]);
+    assert_eq!(rig.app.session().undo_title(), Some("Trim comp"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 3.0, 2), (3.0, 4.0, 1)]);
+    // The start edge, in to the grid at 0.5 s.
+    rig.wait(1.0);
+    rig.drag(rig.at(0.0, 0, 0.6) + vec2(2.0, 0.0), rig.at(0.6, 0, 0.6), NONE);
+    assert_eq!(rig.tracks()[0].lanes[1].items[0].start, 0.5);
+    assert_eq!(rig.comp(0), [(0.5, 1.0, 1), (1.0, 3.0, 2), (3.0, 4.0, 1)]);
+}
+
+#[test]
+fn a_cmd_drag_in_a_lane_row_moves_the_item_to_another_lane_and_a_plain_drag_still_swipes() {
+    let mut rig = Rig::new("takes-move-item");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let (take, sound) = (rig.lane_item(2), rig.tracks()[0].pieces(None));
+    // Straight up to the main row, a little sideways: it stays in time and is heard as it was.
+    rig.drag(rig.on_lane(2.0, 2, 0.6), rig.on_lane(2.0, 0, 0.6) + vec2(5.0, 0.0), CMD);
+    let t = rig.tracks()[0];
+    assert_eq!((t.lanes[0].items[0].id, t.lanes[0].items[0].start), (take.id, take.start));
+    assert!(t.lanes[2].items.is_empty(), "the lane it left stays");
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (3.0, 4.0, 1)]);
+    let heard = |pieces: Vec<moody_model::Piece>| pieces.into_iter().map(|p| p.item).collect::<Vec<_>>();
+    assert_eq!(heard(t.pieces(None)), heard(sound));
+    assert_eq!(rig.app.session().view().selection.items, [take.id].into());
+    assert_eq!(rig.app.session().undo_title(), Some("Move take item"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.lane_item(2), take);
+    // Onto the first take and a second later, snapped: the comp goes with it.
+    rig.wait(1.0);
+    rig.drag(rig.on_lane(2.0, 2, 0.6), rig.on_lane(3.05, 1, 0.6), CMD);
+    let first = &rig.tracks()[0].lanes[1].items;
+    assert!(first.iter().any(|i| i.id == take.id && i.start == 2.0), "{first:?}");
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (2.0, 4.0, 1)]);
+    rig.key(Key::Z, CMD);
+    // Without ⌘ the body of a take still swipes, and moves nothing.
+    let items = rig.written();
+    rig.wait(1.0);
+    rig.drag(rig.on_lane(1.4, 1, 0.6), rig.on_lane(2.6, 1, 0.6), NONE);
+    assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 1.5, 2), (1.5, 2.5, 1), (2.5, 3.0, 2), (3.0, 4.0, 1)]);
+    assert_eq!(rig.written(), items);
 }

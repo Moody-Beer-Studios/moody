@@ -1,5 +1,5 @@
 //! Take lanes in the timeline (C-1 to C-3): how tall a track is with its takes shown, the
-//! rows of its lanes under it, and the swipe and boundary gestures. The top row of a
+//! rows of its lanes under it, and the swipe, boundary and take-moving gestures. The top row of a
 //! track with takes shows what plays, cut as the engine cuts it.
 
 use crate::app::{App, Rename, SELECT};
@@ -123,7 +123,7 @@ impl App {
         let id = self.track_rows().get(spot.row)?.track;
         let track = self.session.project().track(id).filter(|t| t.has_takes())?;
         let x = |t: f64| lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
-        let near = boundaries(&track.comp).into_iter().filter(|b| (x(*b) - p.x).abs() <= 4.0);
+        let near = handles(track).into_iter().filter(|b| (x(*b) - p.x).abs() <= 4.0);
         near.min_by(|a, b| (x(*a) - p.x).abs().total_cmp(&(x(*b) - p.x).abs())).map(|at| (id, at))
     }
 
@@ -131,6 +131,11 @@ impl App {
     /// trims, the top corners fade, the top middle sets the gain. The rest of the item is
     /// the comp swipe, not a zone, so it has none.
     pub(crate) fn lane_zone_at(&self, p: Pos2, lanes: Rect) -> Option<(ItemId, Zone)> {
+        self.lane_hit(p, lanes).filter(|(_, zone)| *zone != Zone::Body)
+    }
+
+    /// The item in a lane row that `p` is over, and the zone of it.
+    pub(crate) fn lane_hit(&self, p: Pos2, lanes: Rect) -> Option<(ItemId, Zone)> {
         let Spot { row, lane: Some(n) } = self.spot(p.y - lanes.top() + self.scroll_y).filter(|_| lanes.contains(p))? else {
             return None;
         };
@@ -143,7 +148,7 @@ impl App {
         // The item is drawn from 2 points under the top of its row, 5 short of it.
         let top = row.top + self.track_h + n as f32 * self.sub_h() + 2.0;
         let y = p.y - lanes.top() + self.scroll_y - top;
-        Some((item.id, zone_at(x, y, w, self.sub_h() - 5.0))).filter(|(_, zone)| *zone != Zone::Body)
+        Some((item.id, zone_at(x, y, w, self.sub_h() - 5.0)))
     }
 
     /// A press in the header column on a track's disclosure control or on the header of
@@ -184,9 +189,10 @@ impl App {
     }
 
     /// A press in the lanes with the Select tool: on a comp boundary it grabs it, on the
-    /// zone of an item in a lane row it trims, fades or sets the gain of that item, elsewhere
-    /// on a lane row it begins a swipe. Returns whether it was one of these.
-    pub(crate) fn press_takes(&mut self, p: Pos2, lanes: Rect, snap: bool) -> bool {
+    /// zone of an item in a lane row it trims, fades or sets the gain of that item, with ⌘
+    /// on the body of one it picks it up to move it, elsewhere on a lane row it begins a
+    /// swipe. Returns whether it was one of these.
+    pub(crate) fn press_takes(&mut self, p: Pos2, lanes: Rect, snap: bool, cmd: bool) -> bool {
         if self.tool != SELECT || !lanes.contains(p) {
             return false;
         }
@@ -204,6 +210,16 @@ impl App {
             self.press = Press::Item { id, zone, at: p, orig, moved: false, copy: false };
             return true;
         }
+        // Every modifier is taken on items, so ⌘ at the press is what chooses the move.
+        if cmd
+            && let Some((id, _)) = self.lane_hit(p, lanes)
+            && let Some(found) = self.session.project().item(id)
+        {
+            let (track, orig) = (found.track.id, Box::new(found.item.clone()));
+            self.session.view_mut().selection.items = [id].into();
+            self.press = Press::TakeMove { id, track, at: p, orig, moved: false, free: false };
+            return true;
+        }
         let Some(Spot { row, lane: Some(n) }) = self.spot(p.y - lanes.top() + self.scroll_y) else { return false };
         let lane = self.track_rows()[row].lanes[n];
         let from = self.place_near(self.scroll_t + (p.x - lanes.left()) as f64 / self.pps, snap, &self.snap_points(false, false));
@@ -212,10 +228,11 @@ impl App {
     }
 
     /// A swipe in progress assigns the range swept so far to its lane; a boundary being
-    /// dragged follows the pointer. Both as previews, so the gesture is one undo step.
+    /// dragged follows the pointer; an item being moved goes to the lane row under it.
+    /// All as previews, so the gesture is one undo step.
     pub(crate) fn drag_takes(&mut self, p: Pos2, lanes: Rect, snap: bool) {
         let (from_x, moving) = match &mut self.press {
-            Press::Swipe { at, moved, .. } | Press::Boundary { grab: at, moved, .. } => {
+            Press::Swipe { at, moved, .. } | Press::Boundary { grab: at, moved, .. } | Press::TakeMove { at, moved, .. } => {
                 if !*moved && (p - *at).length() < 3.0 {
                     return;
                 }
@@ -241,15 +258,36 @@ impl App {
                 let to = self.place_near(at + (p.x - from_x) as f64 / self.pps, snap, &points);
                 self.preview("comp.move_boundary", json!({ "track": track.to_string(), "at": at, "to": to }));
             }
+            Press::TakeMove { .. } => self.drag_take_item(p, lanes, from_x),
             _ => {}
         }
+    }
+
+    /// A ⌘-drag of an item in a lane row: to the lane row the pointer is level with, and
+    /// in time only once it has gone `FREE` points sideways, then snapped as any item drag
+    /// (⌘ was spent on choosing the move).
+    fn drag_take_item(&mut self, p: Pos2, lanes: Rect, from_x: f32) {
+        const FREE: f32 = 8.0;
+        let Press::TakeMove { id, track, orig, free, .. } = &mut self.press else { return };
+        *free |= (p.x - from_x).abs() > FREE;
+        let (id, track, orig, free) = (*id, *track, orig.clone(), *free);
+        let rows = self.track_rows();
+        let Some(row) = rows.iter().find(|r| r.track == track).filter(|r| !r.lanes.is_empty()) else { return };
+        let below = p.y - lanes.top() + self.scroll_y - row.top - self.track_h;
+        let n = ((below / self.sub_h()).floor().max(0.0) as usize).min(row.lanes.len() - 1);
+        let lane = row.lanes[n];
+        let seconds = match free {
+            true => self.moved_start(&orig, (p.x - from_x) as f64 / self.pps, true) - orig.start,
+            false => 0.0,
+        };
+        self.preview("take.move_item", json!({ "item": id.to_string(), "lane": lane.to_string(), "seconds": seconds }));
     }
 
     /// The thin handles at the comp boundaries in a track's own row.
     pub(crate) fn draw_boundaries(&self, c: &Canvas, track: &Track, y0: f32, hover: Option<Pos2>) {
         let lit = hover.and_then(|p| self.boundary_at(p, c.lanes)).filter(|(id, _)| *id == track.id).map(|(_, at)| at);
         let held = matches!(self.press, Press::Boundary { track: id, .. } if id == track.id);
-        for at in boundaries(&track.comp) {
+        for at in handles(track) {
             let x = c.lanes.left() + ((at - self.scroll_t) * self.pps) as f32;
             let hot = held || lit == Some(at);
             let colour = if hot { self.theme.accent } else { self.theme.dim };
@@ -353,9 +391,6 @@ impl App {
                 if zoned == Some(item.id) || matches!(&self.press, Press::Item { id, .. } if *id == item.id) {
                     *hot = Some((r, item.clone()));
                 }
-                if self.session.view().selection.items.contains(&item.id) {
-                    c.lane_clip.rect_stroke(r, 3.0, Stroke::new(1.0, self.theme.accent), StrokeKind::Inside);
-                }
                 self.draw_wave(mesh, item, None, r, span, self.theme.wave(tint(colour, 0.35 * strength, self.theme.lane)));
                 for region in regions.iter().filter(|g| g.lane == lane.id) {
                     let (a, b) = (item.start.max(region.start), item.end().min(region.end));
@@ -371,7 +406,19 @@ impl App {
                     let span = (xa.max(span.0).floor(), xb.min(span.1));
                     self.draw_wave(mesh, item, None, r, span, self.theme.wave(tint(colour, strength, self.theme.lane)));
                 }
+                // After the heard parts, which would otherwise cover it.
+                if self.session.view().selection.items.contains(&item.id) {
+                    c.lane_clip.rect_stroke(r, 3.0, Stroke::new(1.0, self.theme.accent), StrokeKind::Inside);
+                }
             }
         }
     }
+}
+
+/// The comp boundaries of `track` that have a handle: not those at the start or end of a
+/// stack, where trimming the stack does the job (`comp.trim`).
+fn handles(track: &Track) -> Vec<f64> {
+    let stacks = track.stacks();
+    let on_edge = |at: f64| stacks.iter().any(|s| (s.start - at).abs() < 1e-6 || (s.end - at).abs() < 1e-6);
+    boundaries(&track.comp).into_iter().filter(|at| !on_edge(*at)).collect()
 }
