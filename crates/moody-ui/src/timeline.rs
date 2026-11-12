@@ -145,12 +145,14 @@ pub(crate) enum Press {
         base: (BTreeSet<ItemId>, BTreeSet<CompId>),
     },
     /// A press on a track header: a drag from it moves the track, `drop` being where it
-    /// would land if let go now.
+    /// would land if let go now. `name` is whether the press was on the track's name, where
+    /// two clicks edit it.
     Header {
         track: TrackId,
         at: Pos2,
         moved: bool,
         drop: Option<HeaderDrop>,
+        name: bool,
     },
     /// Drawing the time range, or dragging one of its edges: `anchor` is the end that stays.
     Range {
@@ -1281,20 +1283,11 @@ impl App {
                         None if plain && input_label(&buttons).contains(p) => {
                             self.open_input_menu(track, pos2(input_label(&buttons).left(), y0 + self.track_h * 0.5 + 9.0))
                         }
-                        None if plain && self.name_rect(lanes, row, rows[row].1).contains(p) => {
-                            // A second click on the name soon after the first edits it.
-                            match self.header_click.take() {
-                                Some((last, at)) if last == track && now - at < 0.5 => {
-                                    let text = self.session.project().track(track).map(|t| t.props.name.clone());
-                                    self.rename = text.map(|text| Rename { track, text: TextField::new(text), lane: None });
-                                }
-                                _ => self.header_click = Some((track, now)),
-                            }
-                        }
                         _ => {}
                     }
                     if grab {
-                        self.press = Press::Header { track, at: p, moved: false, drop: None };
+                        let name = plain && button.is_none() && self.name_rect(lanes, row, rows[row].1).contains(p);
+                        self.press = Press::Header { track, at: p, moved: false, drop: None, name };
                     }
                 }
             } else if self.tool == RANGE && lanes.contains(p) {
@@ -1431,11 +1424,23 @@ impl App {
                 Press::Range { moved: false, click_toggles: true, .. } => self.act("range.toggle", Value::Null),
                 // A click on one of several selected headers selects just that one; a drag
                 // takes them all, the pressed one being one of them.
-                Press::Header { track, moved: false, .. } => {
+                Press::Header { track, moved: false, name, .. } => {
                     self.session.view_mut().selection.tracks = [track].into();
                     self.track_anchor = Some(track);
+                    // A second click on the name soon after the first edits it. Clicks are
+                    // counted at the release, so that a click and then a drag is no rename.
+                    match self.header_click.take() {
+                        Some((last, at)) if name && last == track && now - at < 0.5 => {
+                            let text = self.session.project().track(track).map(|t| t.props.name.clone());
+                            self.rename = text.map(|text| Rename { track, text: TextField::new(text), lane: None });
+                        }
+                        _ if name => self.header_click = Some((track, now)),
+                        _ => {}
+                    }
                 }
+                Press::Header { moved: true, drop: None, .. } => self.header_click = None,
                 Press::Header { drop: Some(drop), .. } => {
+                    self.header_click = None;
                     let parent = drop.parent.map(|id| id.to_string()).unwrap_or_default();
                     self.act("track.move_to", json!({ "parent": parent, "index": drop.index }));
                 }

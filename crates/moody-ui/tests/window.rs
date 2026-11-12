@@ -2909,3 +2909,15 @@ fn a_marker_inside_a_section_is_drawn_over_it_and_can_be_picked_dragged_and_rena
     rig.drag(rig.in_sections(14.0), rig.in_sections(14.0) + vec2(60.0, 0.0), NONE);
     assert_eq!(rig.sections().iter().find(|s| !s.is_marker()).map(|s| s.start), Some(5.0));
 }
+
+#[test]
+fn a_click_on_a_track_name_and_then_a_drag_from_it_moves_the_track_and_edits_no_name() {
+    let mut rig = Rig::new("header-click-drag");
+    let ids: Vec<_> = rig.tracks().iter().map(|t| t.id).collect();
+    let l = rig.app.layout();
+    let name = |row: f32| pos2(l.lanes.left() - 150.0, l.lanes.top() + (row + 0.3) * l.track_h);
+    rig.click(name(0.0), NONE);
+    rig.drag(name(0.0), name(1.9), NONE);
+    assert_eq!(rig.app.renaming(), None, "no name field opened");
+    assert_eq!(rig.tracks().iter().map(|t| t.id).collect::<Vec<_>>(), [ids[1], ids[0]]);
+}
