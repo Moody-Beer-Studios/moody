@@ -190,14 +190,24 @@ impl Track {
             Some(lane) => {
                 vec![Region { start: f64::NEG_INFINITY, end: f64::INFINITY, lane, fade_in: None, fade_out: None }]
             }
-            None => self.regions().into_iter().filter(|r| self.lane(r.lane).is_some_and(|l| !l.mute)).collect(),
+            None => {
+                let heard = self.regions().into_iter().filter(|r| self.lane(r.lane).is_some_and(|l| !l.mute));
+                heard.flat_map(|r| self.within_comps(r)).collect()
+            }
         };
+        let main = self.lanes[0].id;
         let crossfaded: Vec<(LaneId, Vec<Item>)> =
             self.lanes.iter().map(|lane| (lane.id, with_crossfades(&lane.items))).collect();
         let mut out = Vec::new();
         for region in regions {
             let Some((lane, items)) = crossfaded.iter().find(|(id, _)| *id == region.lane) else { continue };
-            out.extend(items.iter().filter_map(|item| clip(item, &region)).map(|item| Piece { lane: *lane, item, outer: None }));
+            // What the main lane plays inside a comp goes through the comp like its takes:
+            // the comp is the bus for all that is heard in it.
+            let through = self.comps.iter().find(|c| region.lane == main && c.start <= region.start && region.end <= c.end);
+            out.extend(items.iter().filter_map(|item| clip(item, &region)).map(|mut item| {
+                item.gain_db += through.map_or(0.0, |c| c.gain_db);
+                Piece { lane: *lane, item, outer: through.and_then(Comp::envelope) }
+            }));
         }
         // A piece keeps the id of its item, and so is in its item's comp.
         for piece in &mut out {
@@ -206,6 +216,25 @@ impl Track {
                 piece.outer = comp.envelope();
             }
         }
+        out
+    }
+
+    /// `region` as it is, or when it is of the main lane and reaches across the edge of a
+    /// comp, cut there without a fade: the part inside plays through the comp.
+    fn within_comps(&self, region: Region) -> Vec<Region> {
+        if region.lane != self.lanes[0].id {
+            return vec![region];
+        }
+        let mut edges: Vec<f64> = self.comps.iter().flat_map(|c| [c.start, c.end]).collect();
+        edges.retain(|e| *e > region.start + NEAR && *e < region.end - NEAR);
+        edges.sort_by(f64::total_cmp);
+        let mut out = Vec::with_capacity(edges.len() + 1);
+        let mut rest = region;
+        for edge in edges {
+            out.push(Region { end: edge, fade_out: Some(Fade::default()), ..rest });
+            rest = Region { start: edge, fade_in: Some(Fade::default()), ..rest };
+        }
+        out.push(rest);
         out
     }
 

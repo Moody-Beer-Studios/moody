@@ -198,7 +198,9 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 - In the top row, each **comp** is one object with an id of its own, like a bus its takes
   play through. A take belongs to a comp because it was recorded or put there, not because
   it overlaps: a take with no comp joins the one it lands on, or starts its own. A take that
-  goes to the main lane leaves its comp, and a comp with no takes left goes.
+  goes to the main lane leaves its comp, and a comp with no takes left goes. Everything
+  heard inside a comp goes through its level and fades, also where the main lane is heard
+  there; outside the comp the main lane is as it is.
 - Comps on a track never overlap: when an edit makes two meet over each other they become
   one, which keeps the id and level of the one that was edited and the outer fades of both.
 - A click on a comp selects the comp, not its takes; a click on a take in its lane row

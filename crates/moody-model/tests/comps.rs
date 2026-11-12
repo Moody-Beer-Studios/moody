@@ -236,7 +236,7 @@ fn comps_are_written_only_when_there_are_some_and_their_edits_undo() {
 }
 
 #[test]
-fn items_of_the_main_lane_are_in_no_comp_and_a_comp_leaves_their_pieces_alone() {
+fn items_of_the_main_lane_are_in_no_comp_and_a_comp_leaves_their_pieces_outside_it_alone() {
     let mut t = track(&[], &[(2.0, 8.0)]);
     let source = SourceId::new();
     // One under the take, one in the gap after it.
@@ -314,4 +314,34 @@ fn a_format_3_document_gets_comps_from_its_overlapping_takes_with_their_old_leve
     assert_eq!((t.comps[1].gain_db, t.comps[1].fade_in.len), (0.0, 0.0));
     assert!(!p.to_json().contains("stack_shapes"));
     assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
+}
+
+#[test]
+fn what_the_main_lane_plays_inside_a_comp_goes_through_its_level_and_fades() {
+    let mut t = track(&[], &[(2.0, 8.0)]);
+    t.lanes[0].items = vec![Item::new(SourceId::new(), 0.0, 10.0, 0.0)];
+    t.comps = settle(&t, None);
+    let (main, take) = (t.lanes[0].id, t.lanes[2].id);
+    (t.comps[0].gain_db, t.comps[0].fade_out) = (-6.0, fade(3.0));
+    // The main lane is heard before the comp, in the middle of it, and after it.
+    t.comp = vec![CompSeg::new(take, 2.0, 4.0), CompSeg::new(take, 6.0, 8.0)];
+    let mains = |t: &Track| t.pieces(None).into_iter().filter(|p| p.lane == main).collect::<Vec<_>>();
+    let heard = mains(&t);
+    assert_eq!(heard.len(), 3);
+    assert!(heard[0].item.gain_db == 0.0 && heard[0].outer.is_none(), "before the comp it is as it was");
+    assert!(heard[2].item.gain_db == 0.0 && heard[2].outer.is_none(), "and after it");
+    let outer = heard[1].outer.expect("the comp's fades are over the main lane too");
+    assert_eq!((heard[1].item.gain_db, outer.start, outer.end), (-6.0, 2.0, 8.0));
+    assert!((outer.level(5.75) - 0.75).abs() < 1e-9);
+
+    // Heard from the middle of the comp to past its end, the main lane is cut at the end
+    // of the comp without a fade: only the part inside goes through it.
+    t.comp = vec![CompSeg::new(take, 2.0, 4.0)];
+    let heard = mains(&t);
+    assert_eq!(heard.len(), 3);
+    let (inside, past) = (&heard[1].item, &heard[2].item);
+    assert!((inside.end() - 8.0).abs() < 1e-9 && inside.gain_db == -6.0 && heard[1].outer.is_some());
+    assert_eq!((inside.fade_out.len, past.start, past.end(), past.fade_in.len, past.gain_db), (0.0, 8.0, 10.0, 0.0, 0.0));
+    assert!(heard[2].outer.is_none());
+    assert_eq!(past.offset(), Some(8.0), "the audio stays where it is");
 }
