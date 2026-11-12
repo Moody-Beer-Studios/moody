@@ -138,8 +138,10 @@ split, release → back to Select).
 
 - body → move (`⌥` drag duplicates, `⌃` drag slips the content inside the item; `⌘` suspends snap)
 - left / right edge → trim
-- top corners → fade in / out handle; once a fade has a length, its handle is drawn at the
-  top where the fade ends, with a thin curve of its shape, and takes hold there too. A
+- top corners → fade in / out handle; once a fade has a length, its handle is at the top
+  where the fade ends and takes hold there too. To keep the lanes quiet, a thin curve of the
+  fade's shape is drawn only on the item under the pointer, and the handle only while the
+  pointer is on it. A
   double-click on a handle (or on the corner of an item that has the fade) cycles that fade's
   shape: logarithmic, equal-power, linear
 - top edge, centre → item gain

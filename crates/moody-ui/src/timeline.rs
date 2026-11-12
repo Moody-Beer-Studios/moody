@@ -681,9 +681,10 @@ impl App {
         })
     }
 
-    /// The fades of an item or comp drawn in `r`: a thin curve of the shape over the fade's
-    /// length, and a handle at the top where it ends, which is what a drag there sets.
-    /// `lit` is whether the pointer is on the handle of the fade in, or of the fade out.
+    /// The fades of the item or comp under the pointer, drawn in `r`: a thin curve of the
+    /// shape over the fade's length, and where `lit` says the pointer is on the handle of
+    /// the fade in or of the fade out, that handle: at the top where the fade ends, which is
+    /// what a drag there sets.
     fn draw_fades(&self, painter: &egui::Painter, r: Rect, fades: [Fade; 2], lit: [bool; 2], visible: (f32, f32)) {
         let ink = self.theme.text.gamma_multiply(0.7);
         for (n, fade) in fades.into_iter().enumerate() {
@@ -710,13 +711,8 @@ impl App {
                 painter.add(Shape::line(points, Stroke::new(1.0, ink)));
             }
             let handle = pos2(if inward { to } else { from }, r.top() + 3.5);
-            if handle.x >= visible.0 && handle.x <= visible.1 && r.height() >= FADES_MIN_H {
-                if lit[n] {
-                    painter.circle_filled(handle, 4.5, self.theme.accent);
-                } else {
-                    painter.circle_filled(handle, 3.0, self.theme.text);
-                    painter.circle_stroke(handle, 3.0, Stroke::new(1.0, self.theme.bg));
-                }
+            if handle.x >= visible.0 && handle.x <= visible.1 && r.height() >= FADES_MIN_H && lit[n] {
+                painter.circle_filled(handle, 4.5, self.theme.accent);
             }
         }
     }
@@ -1833,7 +1829,10 @@ impl App {
                     Press::Comp { zone, .. } if held => Some(*zone),
                     _ => comp_hit.as_ref().filter(|_| pointed).map(|h| h.zone),
                 };
-                fades.push((r, [comp.fade_in, comp.fade_out], [zone == Some(Zone::FadeIn), zone == Some(Zone::FadeOut)]));
+                // Fades show under the pointer only, to keep the lanes quiet.
+                if pointed || held {
+                    fades.push((r, [comp.fade_in, comp.fade_out], [zone == Some(Zone::FadeIn), zone == Some(Zone::FadeOut)]));
+                }
             }
             for (item, outer, loose) in &shown {
                 if item.end() <= t_left || item.start >= t_right {
@@ -1870,7 +1869,9 @@ impl App {
                         Press::Item { id, zone, .. } if *id == item.id => Some(*zone),
                         _ => hit.as_ref().filter(|h| h.item == item.id && app.tool == SELECT).map(|h| h.zone),
                     };
-                    if !(track.has_takes() && fades.iter().any(|(fr, ..)| *fr == wr)) {
+                    let pointed = hit.as_ref().is_some_and(|h| h.item == item.id);
+                    let held = matches!(&app.press, Press::Item { id, .. } if *id == item.id);
+                    if (pointed || held) && !(track.has_takes() && fades.iter().any(|(fr, ..)| *fr == wr)) {
                         fades.push((
                             wr,
                             [whole.fade_in, whole.fade_out],
