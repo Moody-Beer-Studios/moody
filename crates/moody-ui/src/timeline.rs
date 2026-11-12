@@ -681,11 +681,20 @@ impl App {
         })
     }
 
-    /// The fades of the item or comp under the pointer, drawn in `r`: a thin curve of the
-    /// shape over the fade's length, and where `lit` says the pointer is on the handle of
-    /// the fade in or of the fade out, that handle: at the top where the fade ends, which is
+    /// The fades of an item or comp drawn in `r`, each only while the pointer (`hover`) is
+    /// over the stretch it covers, to keep the lanes quiet: a thin curve of the shape over
+    /// the fade's length. Where `lit` says the pointer is on the handle of the fade in or of
+    /// the fade out, or holds it, that handle too: at the top where the fade ends, which is
     /// what a drag there sets.
-    fn draw_fades(&self, painter: &egui::Painter, r: Rect, fades: [Fade; 2], lit: [bool; 2], visible: (f32, f32)) {
+    fn draw_fades(
+        &self,
+        painter: &egui::Painter,
+        r: Rect,
+        fades: [Fade; 2],
+        lit: [bool; 2],
+        hover: Option<Pos2>,
+        visible: (f32, f32),
+    ) {
         let ink = self.theme.text.gamma_multiply(0.7);
         for (n, fade) in fades.into_iter().enumerate() {
             let inward = n == 0;
@@ -694,6 +703,12 @@ impl App {
                 continue;
             }
             let (from, to) = if inward { (r.left(), r.left() + len) } else { (r.right() - len, r.right()) };
+            // A little past where it ends, so that the handle there does not flicker.
+            let over =
+                hover.is_some_and(|p| p.y >= r.top() && p.y <= r.bottom() && p.x >= from - HANDLE_R && p.x <= to + HANDLE_R);
+            if !(over || lit[n]) {
+                continue;
+            }
             let (lo, hi) = (from.max(visible.0), to.min(visible.1));
             let at = |x: f32| {
                 let u = ((x - from) / len) as f64;
@@ -1831,10 +1846,7 @@ impl App {
                     Press::Comp { zone, .. } if held => Some(*zone),
                     _ => comp_hit.as_ref().filter(|_| pointed).map(|h| h.zone),
                 };
-                // Fades show under the pointer only, to keep the lanes quiet.
-                if pointed || held {
-                    fades.push((r, [comp.fade_in, comp.fade_out], [zone == Some(Zone::FadeIn), zone == Some(Zone::FadeOut)]));
-                }
+                fades.push((r, [comp.fade_in, comp.fade_out], [zone == Some(Zone::FadeIn), zone == Some(Zone::FadeOut)]));
             }
             for (item, outer, loose) in &shown {
                 if item.end() <= t_left || item.start >= t_right {
@@ -1871,9 +1883,7 @@ impl App {
                         Press::Item { id, zone, .. } if *id == item.id => Some(*zone),
                         _ => hit.as_ref().filter(|h| h.item == item.id && app.tool == SELECT).map(|h| h.zone),
                     };
-                    let pointed = hit.as_ref().is_some_and(|h| h.item == item.id);
-                    let held = matches!(&app.press, Press::Item { id, .. } if *id == item.id);
-                    if (pointed || held) && !(track.has_takes() && fades.iter().any(|(fr, ..)| *fr == wr)) {
+                    if !(track.has_takes() && fades.iter().any(|(fr, ..)| *fr == wr)) {
                         fades.push((
                             wr,
                             [whole.fade_in, whole.fade_out],
@@ -1968,7 +1978,7 @@ impl App {
             clip.galley(at, galley, colour);
         }
         for (r, pair, lit) in fades {
-            app.draw_fades(&lane_clip, r, pair, lit, (lanes.left(), lanes.right()));
+            app.draw_fades(&lane_clip, r, pair, lit, hover, (lanes.left(), lanes.right()));
         }
         // The range: a quiet band over the lanes, and in the ruler a band between two
         // markers that point inward, each with its position when there is room.
