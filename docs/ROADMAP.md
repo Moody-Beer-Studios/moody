@@ -164,10 +164,27 @@ sound) has only been tested as arithmetic and offline renders:
 - Themes (A-7): dark and light are built in; `themes/<name>.toml` overrides tokens and is
   applied when it changes. The light theme has not been looked at on a screen.
 - Zoom, scroll and playhead are kept per project in `.moody/view.json`.
+- Takes and comping (R-5, C-1…C-6): a track's first lane is its main lane and further
+  lanes are takes. The comp is a list of ranges that play a take instead of the main
+  lane, with a crossfade (20 ms equal-power by default) at each boundary; takes are never
+  cut. A recording over existing items becomes a new take lane and the comp plays it.
+  `T` shows the take lanes; swipe on a take to assign that range to it, drag a boundary
+  to move it, `comp.flatten` turns the comp into ordinary items. Takes can be renamed
+  (double-click), muted and auditioned from their row; reordering, removing and the
+  boundary fade are palette actions only. On a track with takes the top row only lets
+  boundaries be dragged, and items inside take lanes cannot be moved or trimmed yet.
+- Folders (T-2): drag a track header onto another to make it a child, between two to
+  reorder; a parent's fader, pan and mute apply to the sum of its children, and it folds.
+- Lock (ARCHITECTURE §9): a project that another Moody on this machine has open opens
+  read-only. "Open a copy" is not built.
+- Opening (B-4): a 60-track, 1 800-item project shows its timeline in 0.04 s in a release
+  build (0.3 s in debug); peaks follow. A test guards it.
+- Text fields (palette, names, lane values) have a caret with word and line moves.
 
-M2 work still open: loop recording (R-6), input monitoring (R-8), a lost device (E-7),
-opening 60 tracks in 2 s (B-4, unmeasured), a lock file, and searching settings together
-with their documentation beyond the palette.
+M2 work still open: loop recording (R-6), input monitoring (R-8) and a lost device (E-7)
+— all three need real devices to get right, so they were left for a session with someone
+at the instrument — plus editing items inside take lanes, dragging items across folded
+folders (hidden rows are still counted), and "open a copy" for a locked project.
 
 **This is the first version worth giving to the band.**
 
