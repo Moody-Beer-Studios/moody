@@ -118,6 +118,32 @@ impl Track {
     }
 }
 
+impl Track {
+    /// As `pieces`, with nothing heard from `from` to `until` (to the end when `None`): the
+    /// track is being recorded over. The cuts are clipped as comp boundaries are, with the
+    /// same short crossfade as a fade.
+    pub fn pieces_silent(&self, audition: Option<LaneId>, from: f64, until: Option<f64>) -> Vec<Piece> {
+        let outside = [
+            Region { start: f64::NEG_INFINITY, end: from, lane: LaneId::new(), fade_in: None, fade_out: Some(COMP_FADE) },
+            Region {
+                start: until.unwrap_or(f64::INFINITY),
+                end: f64::INFINITY,
+                lane: LaneId::new(),
+                fade_in: Some(COMP_FADE),
+                fade_out: None,
+            },
+        ];
+        let outside = &outside[..if until.is_some() { 2 } else { 1 }];
+        let mut out = Vec::new();
+        for piece in self.pieces(audition) {
+            for region in outside {
+                out.extend(clip(&piece.item, region).map(|item| Piece { lane: piece.lane, item }));
+            }
+        }
+        out
+    }
+}
+
 /// Overlaps shorter than this are not crossfades: items that meet are rounded into one
 /// another by the arithmetic of seconds.
 pub const OVERLAP_MIN: f64 = 1e-6;

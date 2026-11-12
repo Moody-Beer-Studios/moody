@@ -41,6 +41,7 @@ const TOOLS: [&str; 9] = [
 pub(crate) const COMMANDS: &[Command] = &[
     command("transport.toggle_play", "Play or stop", "start, pause, playback"),
     command("transport.toggle_record", "Record or stop recording", "rec, capture, take"),
+    command("transport.stop_and_return", "Stop and return to where playback started", "return, go back, stop"),
     command("transport.toggle_loop", "Loop the range", "repeat, cycle, loop playback"),
     command("project.save", "Save", "write, store"),
     command("view.zoom_in", "Zoom in", "closer, bigger, magnify"),

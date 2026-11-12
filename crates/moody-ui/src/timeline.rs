@@ -995,7 +995,8 @@ impl App {
             Press::Item { zone, .. } => Some(*zone),
             _ => None,
         };
-        let active_zone = dragged_zone.or(hit.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone));
+        let lane_edge = over.filter(|_| self.tool == SELECT).and_then(|p| self.lane_edge_at(p, lanes)).map(|(_, zone)| zone);
+        let active_zone = dragged_zone.or(hit.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone)).or(lane_edge);
         if let Some(zone) = x_zone {
             ui.ctx().set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
         } else if let Some(zone) = active_zone {

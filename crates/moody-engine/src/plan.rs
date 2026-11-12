@@ -5,7 +5,7 @@ use crate::click::ClickSamples;
 use crate::media::{Audio, Media};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
-use moody_model::{ClickSound, CompositionId, Content, Fade, FadeShape, LaneId, Piece, Project, TempoMap, Track};
+use moody_model::{ClickSound, CompositionId, Content, Fade, FadeShape, LaneId, Piece, Project, TempoMap, Track, TrackId};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -13,6 +13,14 @@ use std::sync::Arc;
 /// on from another item (DESIGN §8, rule 4): too short to hear, long enough to take the
 /// click out of a cut that lands off a zero crossing.
 const ANTI_CLICK: Fade = Fade { len: 0.0015, shape: FadeShape::Linear };
+
+/// A track that is being recorded over: silent from `from` to `until`, or to the end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RecordMute {
+    pub track: TrackId,
+    pub from: f64,
+    pub until: Option<f64>,
+}
 
 pub struct Plan {
     pub rate: f64,
@@ -89,6 +97,7 @@ struct Compiler<'a> {
     any_solo: bool,
     /// The lane that plays alone and whole on its track (C-6).
     audition: Option<LaneId>,
+    mutes: &'a [RecordMute],
     tempo: &'a TempoMap,
     /// The click sounds at this rate, made once per compile.
     sounds: HashMap<ClickSound, Arc<ClickSamples>>,
@@ -109,7 +118,10 @@ impl Compiler<'_> {
         let solo = solo || props.solo;
         if !muted && (solo || !self.any_solo) && gain != [0.0, 0.0] {
             // What the comp picks, cut at its boundaries and crossfaded there (C-2 to C-4).
-            let pieces = track.pieces(self.audition);
+            let pieces = match self.mutes.iter().find(|m| m.track == track.id) {
+                Some(m) => track.pieces_silent(self.audition, m.from, m.until),
+                None => track.pieces(self.audition),
+            };
             let items: Vec<PlanItem> =
                 pieces.iter().filter(|piece| !piece.item.mute).filter_map(|piece| self.item(piece, &pieces)).collect();
             if !items.is_empty() {
@@ -195,11 +207,26 @@ pub fn compile_auditioning(
     kernels: &mut KernelCache,
     audition: Option<LaneId>,
 ) -> Plan {
+    compile_with(project, composition, media, rate, quality, kernels, audition, &[])
+}
+
+/// As `compile_auditioning`, with the tracks of `mutes` silent where they are recorded over.
+#[allow(clippy::too_many_arguments)]
+pub fn compile_with(
+    project: &Project,
+    composition: CompositionId,
+    media: &Media,
+    rate: f64,
+    quality: Quality,
+    kernels: &mut KernelCache,
+    audition: Option<LaneId>,
+    mutes: &[RecordMute],
+) -> Plan {
     let Some(composition) = project.composition(composition) else { return Plan::empty(rate) };
     let any_solo = composition.tracks_flat().iter().any(|(t, _)| t.props.solo);
     let tempo = &composition.props.tempo;
     let sounds = HashMap::new();
-    let mut compiler = Compiler { media, rate, quality, kernels, any_solo, audition, tempo, sounds, out: Vec::new() };
+    let mut compiler = Compiler { media, rate, quality, kernels, any_solo, audition, mutes, tempo, sounds, out: Vec::new() };
     for track in &composition.tracks {
         compiler.track(track, [1.0, 1.0], false, false);
     }

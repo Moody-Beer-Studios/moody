@@ -692,3 +692,50 @@ fn a_cut_that_does_not_continue_the_source_gets_the_anti_click_ramp() {
     assert!(left[48_000] < 0.05 && left[48_000 + 72] > 0.99);
     assert!(left[47_999] < 0.05, "the end before it is ramped too");
 }
+
+/// Two tracks of constant 1.0 for 6 s; the first is recorded over from `from` to `until`.
+fn recorded_over(from: f64, until: Option<f64>) -> (Vec<f32>, Vec<f32>) {
+    let mut rig = Rig::new();
+    let loud = rig.source(48_000, vec![dc(48_000, 6.0)]);
+    let (a, lane_a) = rig.track(rig.root(), |_| {});
+    let (_, lane_b) = rig.track(rig.root(), |p| p.pan = 1.0);
+    rig.item(lane_a, Item::new(loud, 0.0, 6.0, 0.0));
+    rig.item(lane_b, Item::new(loud, 0.0, 6.0, 0.0));
+    let composition = rig.project.compositions[0].id;
+    let mutes = [moody_engine::RecordMute { track: a, from, until }];
+    let plan = moody_engine::compile_with(
+        &rig.project,
+        composition,
+        &rig.media,
+        48_000.0,
+        Quality::Offline,
+        &mut rig.kernels,
+        None,
+        &mutes,
+    );
+    let out = render(Arc::new(plan), 0.0, 6.0);
+    (out.iter().step_by(2).copied().collect(), out.iter().skip(1).step_by(2).copied().collect())
+}
+
+#[test]
+fn a_track_recorded_over_is_silent_between_the_punch_points_and_the_other_track_plays_on() {
+    let (l, r) = recorded_over(2.0, Some(4.0));
+    let at = |secs: f64| (secs * 48_000.0) as usize;
+    // The second track is panned right: the left channel is the first track alone.
+    for (secs, level) in [(1.0, 1.0), (1.98, 1.0), (2.02, 0.0), (3.0, 0.0), (3.98, 0.0), (4.02, 1.0), (5.5, 1.0)] {
+        assert!(approx(l[at(secs)], level), "at {secs} s the level is {}, not {level}", l[at(secs)]);
+    }
+    // The right channel has both: the other track is 1.0 all through.
+    assert!(approx(r[at(3.0)], 1.0) && approx(r[at(1.0)], 2.0) && approx(r[at(5.0)], 2.0), "the other track is untouched");
+    // The cut is a fade of the length of a comp crossfade, not a step.
+    let step = l[at(0.5)..at(5.5)].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+    assert!(step < 0.01, "a jump of {step}");
+}
+
+#[test]
+fn an_open_ended_record_mute_is_silent_to_the_end() {
+    let (l, r) = recorded_over(2.0, None);
+    let at = |secs: f64| (secs * 48_000.0) as usize;
+    assert!(approx(l[at(1.0)], 1.0) && approx(l[at(2.5)], 0.0) && approx(l[at(5.9)], 0.0));
+    assert!(approx(r[at(5.9)], 1.0));
+}

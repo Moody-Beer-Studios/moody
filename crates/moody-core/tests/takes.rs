@@ -210,3 +210,19 @@ fn a_duplicated_track_comps_its_own_takes_and_a_split_without_a_selection_leaves
     let t = track(&s, id);
     assert_eq!((t.lanes[0].items.len(), t.lanes[1].items.len()), (2, 1));
 }
+
+#[test]
+fn a_tempo_change_carries_the_comp_with_the_takes_it_plays() {
+    let (mut s, id) = fixture();
+    record(&mut s, id, 2.0, 6.0);
+    let take = track(&s, id).lanes[1].items[0].clone();
+    s.run("tempo.set", json!({ "bpm": 60.0, "at_bar": 1 })).unwrap();
+    // The take is musical and moved with its beats, and the comp moved with it. Lengths
+    // are not stretched, so the range still reaches to where its beat went.
+    let moved = &track(&s, id).lanes[1].items[0];
+    assert!((moved.start - take.start * 2.0).abs() < 1e-9);
+    let seg = track(&s, id).comp[0];
+    assert!((seg.start - moved.start).abs() < 1e-9 && (seg.end - 12.0).abs() < 1e-9, "{seg:?}");
+    s.undo();
+    assert_eq!(spans(&s, id)[0].0, 2.0, "one step takes the comp back too");
+}

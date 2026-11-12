@@ -1352,6 +1352,8 @@ fn double_clicking_empty_space_in_the_sections_lane_adds_a_section_and_alt_m_a_m
     let mut rig = Rig::new("section-add");
     rig.click(rig.in_sections(5.0), NONE);
     assert!(rig.sections().is_empty(), "one click adds nothing");
+    // The single click placed the playhead, as it does in these lanes.
+    assert_eq!(rig.app.session().view().cursor, 5.0);
     rig.wait(1.0);
     rig.double_click(rig.in_sections(5.0));
     let sections = rig.sections();
@@ -1359,8 +1361,9 @@ fn double_clicking_empty_space_in_the_sections_lane_adds_a_section_and_alt_m_a_m
     assert_eq!((sections[0].name.as_str(), sections[0].start, sections[0].len), ("Section 1", 4.0, 16.0));
     assert!(sections[0].colour.is_some(), "it gets the next colour of the palette");
     assert_eq!(rig.app.session().undo_title(), Some("Add section"));
-    assert_eq!(rig.app.session().view().cursor, 0.0, "the playhead stays where it was");
+    assert_eq!(rig.app.session().view().cursor, 5.0, "the playhead stays where it was");
 
+    rig.playhead_to(0.0);
     rig.key(Key::M, ALT);
     assert_eq!(rig.app.session().undo_title(), Some("Add marker"));
     assert_eq!(rig.sections().iter().map(|s| s.is_marker()).collect::<Vec<_>>(), [true, false]);
@@ -1970,4 +1973,195 @@ fn moving_an_item_over_another_leaves_a_crossfade_of_the_setting() {
     let under = item_of(&rig, first);
     assert!((under.end() - (moved.start + 0.05)).abs() < 1e-6, "the item underneath is cut back to the 50 ms of the setting");
     assert_eq!(rig.app.session().undo_title(), Some("Move items"));
+}
+
+impl Rig {
+    /// Puts the playhead at `secs` with a click on the ruler (⌘ keeps it off the grid).
+    fn playhead_to(&mut self, secs: f64) {
+        let ruler = pos2(self.at(secs, 0, 0.0).x, self.app.layout().ruler.top() + 4.0);
+        self.click(ruler, CMD);
+        // While playing, the playhead runs a little ahead of the place it was put.
+        assert!((self.app.session().view().cursor - secs).abs() < 0.06);
+    }
+
+    fn cursor(&self) -> f64 {
+        self.app.session().view().cursor
+    }
+
+    /// The item of lane `lane` of track 0, which has one item in each take.
+    fn lane_item(&self, lane: usize) -> Item {
+        self.tracks()[0].lanes[lane].items[0].clone()
+    }
+
+    /// A point just inside the left (or right) end of an item that is at `secs`.
+    fn edge(&self, secs: f64, right: bool, lane: usize) -> Pos2 {
+        self.on_lane(secs, lane, 0.5) + vec2(if right { -2.0 } else { 2.0 }, 0.0)
+    }
+}
+
+#[test]
+fn the_edges_of_items_in_take_rows_trim_them_in_both_directions_as_one_step() {
+    let mut rig = Rig::new("takes-trim");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let (main, take) = (rig.lane_item(0), rig.lane_item(1));
+    let comp = rig.comp(0);
+    // Left edge outwards, into the pre-roll behind it: the audio stays where it is.
+    rig.drag(rig.edge(1.0, false, 1), rig.edge(0.5, false, 1), NONE);
+    let trimmed = rig.lane_item(1);
+    assert_eq!((trimmed.start, trimmed.len, trimmed.offset().unwrap()), (0.5, 2.5, 0.5));
+    assert_eq!(rig.app.session().undo_title(), Some("Trim items"));
+    assert_eq!(rig.comp(0), comp, "trimming a take does not change the comp");
+    assert_eq!(rig.lane_item(0), main);
+    // Right edge outwards, then in.
+    rig.drag(rig.edge(3.0, true, 1), rig.edge(4.0, true, 1), NONE);
+    assert_eq!(rig.lane_item(1).end(), 4.0);
+    rig.drag(rig.edge(4.0, true, 1), rig.edge(2.0, true, 1), NONE);
+    assert_eq!((rig.lane_item(1).start, rig.lane_item(1).end()), (0.5, 2.0));
+    // No further than the source reaches (10 s from the start of the file), nor before it.
+    rig.drag(rig.edge(0.5, false, 1), rig.edge(0.0, false, 1), NONE);
+    assert_eq!(rig.lane_item(1).start, 0.0);
+    rig.drag(rig.edge(0.0, false, 1), rig.on_lane(0.0, 1, 0.5) + vec2(-1.0, 0.0), NONE);
+    rig.drag(rig.edge(2.0, true, 1), rig.edge(20.0, true, 1), NONE);
+    assert_eq!(rig.lane_item(1).end(), 10.0);
+    // One undo step each; the first brings the item back as it was recorded.
+    for _ in 0..5 {
+        rig.key(Key::Z, CMD);
+    }
+    assert_eq!(rig.lane_item(1), take);
+    assert_eq!(rig.app.session().undo_title(), Some("Record"));
+}
+
+#[test]
+fn the_body_of_a_take_row_still_swipes_and_the_main_row_trims_at_its_edges_too() {
+    let mut rig = Rig::new("takes-trim-main");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let take = rig.lane_item(1);
+    rig.drag(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5), NONE);
+    assert_eq!(rig.comp(0), [(1.0, 1.5, 1), (2.5, 3.0, 1)]);
+    assert_eq!(rig.lane_item(1), take);
+    // The main row: its item runs from 0 to 4 s.
+    rig.drag(rig.edge(4.0, true, 0), rig.edge(3.0, true, 0), NONE);
+    assert_eq!(rig.lane_item(0).end(), 3.0);
+    assert_eq!(rig.lane_item(1), take);
+    assert_eq!(rig.app.session().undo_title(), Some("Trim items"));
+}
+
+#[test]
+fn trimming_one_take_over_another_cuts_neither_and_a_comp_boundary_can_reach_the_revealed_audio() {
+    let mut rig = Rig::new("takes-trim-over");
+    rig.record(0, 1.0, 3.0);
+    rig.record(0, 2.0, 3.5);
+    rig.key(Key::T, NONE);
+    let before = rig.written();
+    // The newer take grows leftwards over the older one: nothing is cut back.
+    rig.drag(rig.edge(2.0, false, 2), rig.edge(0.5, false, 2), NONE);
+    let after = rig.written();
+    assert_eq!(after.iter().filter(|item| !before.contains(item)).count(), 1, "only the trimmed item changed");
+    assert_eq!(rig.tracks()[0].lanes[1].items.len(), 1);
+    assert_eq!(rig.lane_item(2).start, 0.5);
+    assert_eq!(rig.comp(0), [(1.0, 2.0, 1), (2.0, 3.5, 2)]);
+    // The comp plays the new take only from 2 s: drag its boundary outwards to hear more.
+    rig.drag(rig.at(2.0, 0, 0.5), rig.at(1.5, 0, 0.5), NONE);
+    // A boundary between two takes moves between them; 1.5 s is before where the newer
+    // take began in the comp, which is where the audio revealed by the trim is.
+    assert_eq!(rig.comp(0), [(1.0, 1.5, 1), (1.5, 3.5, 2)]);
+    let take = rig.tracks()[0].lanes[2].id;
+    let pieces = rig.tracks()[0].pieces(None);
+    assert!(pieces.iter().any(|p| p.lane == take && p.item.start < 1.51), "the revealed audio plays");
+}
+
+#[test]
+fn the_time_range_is_shown_in_the_top_bar_as_start_end_and_length() {
+    let mut rig = Rig::new("range-text");
+    assert_eq!(rig.app.range_text(), None);
+    rig.app.session_mut().run("range.set", serde_json::json!({ "start": 2.0, "end": 5.0 })).unwrap();
+    rig.frame(vec![], NONE);
+    // At 120 bpm in 4/4 a bar is 2 s: bar 2 beat 1, bar 3 beat 3, and a bar and two beats.
+    assert_eq!(rig.app.range_text().as_deref(), Some("2.1   0:02.000 → 3.3   0:05.000 · len 1.2   0:03.000"));
+    rig.app.session_mut().run("range.clear", serde_json::Value::Null).unwrap();
+    assert_eq!(rig.app.range_text(), None);
+}
+
+#[test]
+fn a_single_click_in_the_sections_and_tempo_lanes_moves_the_playhead_and_a_double_click_does_not() {
+    let mut rig = Rig::with_section("lane-click");
+    rig.playhead_to(1.0);
+    // On the section (4 s for 8 bars): it is picked as before, and the playhead goes there.
+    rig.wait(1.0);
+    rig.click(rig.in_sections(6.0), NONE);
+    assert_eq!(rig.cursor(), 6.0);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.sections().len(), 0, "the section under the click was still the one picked");
+    let l = rig.app.layout();
+    rig.click(rig.in_tempo(((3.1 - l.scroll_t) * l.pps) as f32), NONE);
+    assert_eq!(rig.cursor(), 3.0, "snapped like a ruler click");
+
+    // A double click edits or adds, and the playhead is where it was before the first click.
+    rig.playhead_to(1.0);
+    rig.wait(1.0);
+    rig.double_click(rig.in_tempo(5.0 * 60.0));
+    assert_eq!(rig.tempo().points().len(), 2);
+    assert_eq!(rig.cursor(), 1.0);
+    rig.wait(1.0);
+    rig.double_click(rig.in_sections(9.0));
+    assert_eq!(rig.sections().len(), 1);
+    assert_eq!(rig.cursor(), 1.0);
+}
+
+#[test]
+fn dragging_a_section_does_not_move_the_playhead() {
+    let mut rig = Rig::with_section("lane-drag");
+    rig.playhead_to(1.0);
+    rig.wait(1.0);
+    rig.drag(rig.in_sections(6.0), rig.in_sections(7.0), NONE);
+    assert_eq!(rig.cursor(), 1.0);
+    assert_ne!(rig.sections()[0].start, 4.0, "it moved");
+}
+
+#[test]
+fn enter_stops_and_puts_the_playhead_back_where_playback_started() {
+    let mut rig = Rig::new("stop-return");
+    assert_eq!(rig.app.shortcut("transport.stop_and_return").as_deref().map(str::is_empty), Some(false));
+    rig.playhead_to(1.0);
+    rig.key(Key::Space, NONE);
+    assert!(rig.app.playing());
+    rig.playhead_to(3.0);
+    rig.key(Key::Enter, NONE);
+    assert!(!rig.app.playing());
+    assert_eq!(rig.cursor(), 1.0);
+    // Stopped, it does nothing: the playhead stays where it was put.
+    rig.playhead_to(2.0);
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.cursor(), 2.0);
+    // Starting again remembers the new place.
+    rig.key(Key::Space, NONE);
+    rig.key(Key::Space, NONE);
+    rig.playhead_to(0.5);
+    rig.key(Key::Space, NONE);
+    rig.playhead_to(3.5);
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.cursor(), 0.5);
+}
+
+#[test]
+fn enter_still_belongs_to_the_palette_and_to_text_being_edited() {
+    let mut rig = Rig::new("stop-return-keys");
+    rig.playhead_to(1.0);
+    rig.key(Key::Space, NONE);
+    rig.playhead_to(3.0);
+    rig.key(Key::K, CMD);
+    rig.text("zoom in");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None, "Enter chose the entry");
+    assert!(rig.app.playing());
+    // A track name being typed ends with Enter and the transport runs on.
+    rig.click(rig.name_of(1), NONE);
+    rig.click(rig.name_of(1), NONE);
+    rig.text("x");
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.renaming().is_none() && rig.app.playing());
+    rig.key(Key::Enter, NONE);
+    assert!(!rig.app.playing());
 }

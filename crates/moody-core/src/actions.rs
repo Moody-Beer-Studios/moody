@@ -7,7 +7,7 @@ use crate::args::{Args, Param};
 use crate::crossfade::{MAX_PARAM, settle};
 use crate::session::{Placed, Session, Txn};
 use moody_model::{
-    ClickPattern, ClickSound, Colour, Content, Input, Item, ItemId, MAX_SUBDIVISION, MIN_ITEM_LEN, Op, Parent, Section,
+    ClickPattern, ClickSound, Colour, CompSeg, Content, Input, Item, ItemId, MAX_SUBDIVISION, MIN_ITEM_LEN, Op, Parent, Section,
     SectionId, Signature, TempoMap, TempoPoint, Timebase, Track, TrackId, TrackProps, TrackSlot,
 };
 
@@ -860,6 +860,18 @@ fn retime(t: &mut Txn, change: impl FnOnce(&mut TempoMap) -> Result<(), moody_mo
         }
     }
     t.apply(Op::SetComposition { id, props })?;
+    // A comp is times too: it follows the beats, or the take it plays would move away
+    // from it and the main lane would be heard there again.
+    let comped: Vec<Track> =
+        t.composition().tracks_flat().into_iter().map(|(t, _)| t).filter(|t| !t.comp.is_empty()).cloned().collect();
+    for track in comped {
+        let comp: Vec<CompSeg> =
+            track.comp.iter().map(|seg| CompSeg { start: on_beat(seg.start), end: on_beat(seg.end), ..*seg }).collect();
+        let moved = comp.iter().zip(&track.comp).any(|(a, b)| (a.start - b.start).abs() > NEAR || (a.end - b.end).abs() > NEAR);
+        if moved {
+            t.apply(Op::SetComp { track: track.id, comp })?;
+        }
+    }
     for p in t.items().into_iter().filter(|p| p.item.timebase == Timebase::Musical) {
         let mut item = p.item;
         let was = item.start;

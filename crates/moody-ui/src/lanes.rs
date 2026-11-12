@@ -69,6 +69,8 @@ struct Click {
     pick: Option<Pick>,
     at: Pos2,
     time: f64,
+    /// Where the playhead was before this press moved it.
+    cursor: f64,
 }
 
 #[derive(Default)]
@@ -78,6 +80,8 @@ pub(crate) struct Lanes {
     drag: Option<Drag>,
     edit: Option<Edit>,
     last: Option<Click>,
+    /// Where a press that is still a click, not yet a drag, puts the playhead on release.
+    place: Option<f64>,
 }
 
 impl Lanes {
@@ -235,7 +239,7 @@ impl App {
                 _ => {
                     self.finish_lane_edit(true);
                     match over.filter(|p| inside(*p)) {
-                        Some(p) => self.press_lane(lanes, p, sections.contains(p), now),
+                        Some(p) => self.press_lane(lanes, p, sections.contains(p), snap, now),
                         None => self.lane.picked = None,
                     }
                 }
@@ -245,6 +249,11 @@ impl App {
             self.drag_section(p, snap);
         }
         if released {
+            // A single click places the playhead; a drag of a section does not.
+            let dragged = self.lane.drag.as_ref().is_some_and(|d| d.moved);
+            if let Some(at) = self.lane.place.take().filter(|_| !dragged) {
+                self.act("cursor.set", json!({ "seconds": at }));
+            }
             self.lane.drag = None;
         }
         let icon = match (&self.lane.drag, over) {
@@ -259,7 +268,7 @@ impl App {
         });
     }
 
-    fn press_lane(&mut self, lanes: Rect, p: Pos2, in_sections: bool, now: f64) {
+    fn press_lane(&mut self, lanes: Rect, p: Pos2, in_sections: bool, snap: bool, now: f64) {
         let found = match in_sections {
             true => self.section_at(sections_rect(lanes), p),
             false => self.tempo_at(tempo_rect(lanes), p).map(|pick| (pick, Zone::Body)),
@@ -268,7 +277,18 @@ impl App {
         let double = self.lane.last.as_ref().is_some_and(|last| {
             last.sections == in_sections && last.pick == pick && (last.at - p).length() < 6.0 && now - last.time < DOUBLE_CLICK
         });
-        self.lane.last = (!double).then_some(Click { sections: in_sections, pick, at: p, time: now });
+        // A double click is not a click on the ruler of its own: the playhead goes back to
+        // where the first press of the pair found it.
+        let before = self.lane.last.as_ref().filter(|_| double).map(|last| last.cursor);
+        self.lane.last = (!double).then_some(Click { sections: in_sections, pick, at: p, time: now, cursor: self.cursor() });
+        self.lane.place = None;
+        match before {
+            Some(cursor) => self.act("cursor.set", json!({ "seconds": cursor })),
+            None => {
+                let at = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
+                self.lane.place = Some(at);
+            }
+        }
         self.lane.picked = pick;
         match (found, double) {
             (Some((pick, _)), true) => {

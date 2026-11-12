@@ -152,6 +152,7 @@ fn builtin() -> Vec<Bind> {
         tools.iter().enumerate().map(|(n, tool)| ((n + 1).to_string(), format!("tool.{tool}"), Value::Null)).collect();
     let fixed = [
         ("space", "transport.toggle_play", Value::Null),
+        ("enter", "transport.stop_and_return", Value::Null),
         ("r", "transport.toggle_record", Value::Null),
         ("l", "transport.toggle_loop", Value::Null),
         ("cmd+s", "project.save", Value::Null),

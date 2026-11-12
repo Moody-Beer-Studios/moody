@@ -4,10 +4,10 @@
 
 use crate::app::{App, Rename, SELECT};
 use crate::theme::tint;
-use crate::timeline::{HEADER_W, Press};
+use crate::timeline::{HEADER_W, Press, Zone};
 use eframe::egui::{Align2, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_model::comp::boundaries;
-use moody_model::{LaneId, Track, TrackId};
+use moody_model::{ItemId, LaneId, Track, TrackId};
 use serde_json::{Value, json};
 
 /// What the window keeps about take lanes besides the session's view state.
@@ -127,6 +127,26 @@ impl App {
         near.min_by(|a, b| (x(*a) - p.x).abs().total_cmp(&(x(*b) - p.x).abs())).map(|at| (id, at))
     }
 
+    /// The edge of an item in a lane row that `p` is in the zone of, as on a track's own
+    /// row: it trims. Items too narrow for zones have none.
+    pub(crate) fn lane_edge_at(&self, p: Pos2, lanes: Rect) -> Option<(ItemId, Zone)> {
+        let Spot { row, lane: Some(n) } = self.spot(p.y - lanes.top() + self.scroll_y).filter(|_| lanes.contains(p))? else {
+            return None;
+        };
+        let row = &self.track_rows()[row];
+        let track = self.session.project().track(row.track)?;
+        let lane = track.lane(*row.lanes.get(n)?)?;
+        let t = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
+        let item = lane.items.iter().rfind(|i| t >= i.start && t < i.end())?;
+        let (x, w) = (((t - item.start) * self.pps) as f32, (item.len * self.pps) as f32);
+        match () {
+            _ if w < 24.0 => None,
+            _ if x < 6.0 => Some((item.id, Zone::TrimL)),
+            _ if x > w - 6.0 => Some((item.id, Zone::TrimR)),
+            _ => None,
+        }
+    }
+
     /// A press in the header column on a track's disclosure control or on the header of
     /// a lane row. Returns whether it was one; then it goes no further.
     pub(crate) fn press_take_header(&mut self, p: Pos2, lanes: Rect, now: f64) -> bool {
@@ -164,14 +184,25 @@ impl App {
         true
     }
 
-    /// A press in the lanes with the Select tool: on a comp boundary it grabs it, on a
-    /// lane row it begins a swipe. Returns whether it was one of these.
+    /// A press in the lanes with the Select tool: on a comp boundary it grabs it, on the
+    /// edge of an item in a lane row it trims that item, elsewhere on a lane row it begins
+    /// a swipe. Returns whether it was one of these.
     pub(crate) fn press_takes(&mut self, p: Pos2, lanes: Rect, snap: bool) -> bool {
         if self.tool != SELECT || !lanes.contains(p) {
             return false;
         }
         if let Some((track, at)) = self.boundary_at(p, lanes) {
             self.press = Press::Boundary { track, at, grab: p, moved: false };
+            return true;
+        }
+        if let Some((id, zone)) = self.lane_edge_at(p, lanes)
+            && let Some(found) = self.session.project().item(id)
+        {
+            // Trimmed as on any track: the audio stays where it is, as far as its source
+            // reaches. The comp is not touched; boundaries are dragged to hear more.
+            let orig = Box::new(found.item.clone());
+            self.session.view_mut().selection.items = [id].into();
+            self.press = Press::Item { id, zone, at: p, orig, moved: false, copy: false };
             return true;
         }
         let Some(Spot { row, lane: Some(n) }) = self.spot(p.y - lanes.top() + self.scroll_y) else { return false };
@@ -308,6 +339,9 @@ impl App {
                 let r = Rect::from_min_max(pos2(x0, top + 2.0), pos2(x1 - 1.0, bottom - 3.0));
                 let span = (x0.max(left).floor(), (x1 - 1.0).min(right));
                 c.lane_clip.rect_filled(r, 3.0, tint(colour, 0.10 * strength, self.theme.lane));
+                if self.session.view().selection.items.contains(&item.id) {
+                    c.lane_clip.rect_stroke(r, 3.0, Stroke::new(1.0, self.theme.accent), StrokeKind::Inside);
+                }
                 self.draw_wave(mesh, item, r, span, self.theme.wave(tint(colour, 0.35 * strength, self.theme.lane)));
                 for region in regions.iter().filter(|g| g.lane == lane.id) {
                     let (a, b) = (item.start.max(region.start), item.end().min(region.end));

@@ -5,7 +5,7 @@
 use crate::Error;
 use crate::device::{Input, Load, Output, Stats, observe, pick_output};
 use crate::media::Media;
-use crate::plan::{KernelCache, Plan, compile_auditioning};
+use crate::plan::{KernelCache, Plan, RecordMute, compile_with};
 use crate::processor::{Cmd, Control, Processor};
 use crate::recorder::{Recorder, Take, TakeSpec};
 use moody_dsp::resample::Quality;
@@ -42,6 +42,8 @@ pub struct Engine {
     doc: Option<Doc>,
     /// The take lane being auditioned, if one is.
     audition: Option<LaneId>,
+    /// Tracks being recorded over, silent there; never part of the document.
+    record_mute: Vec<RecordMute>,
     kernels: KernelCache,
     want_rate: Option<u32>,
     buffer: Option<u32>,
@@ -75,6 +77,7 @@ impl Engine {
             stats: Arc::new(Stats::default()),
             doc: None,
             audition: None,
+            record_mute: Vec::new(),
             kernels: KernelCache::default(),
             want_rate: None,
             buffer: None,
@@ -91,7 +94,7 @@ impl Engine {
 
     fn compile(&mut self, rate: f64) -> Arc<Plan> {
         Arc::new(match &self.doc {
-            Some(doc) => compile_auditioning(
+            Some(doc) => compile_with(
                 &doc.project,
                 doc.composition,
                 &doc.media,
@@ -99,6 +102,7 @@ impl Engine {
                 Quality::Realtime,
                 &mut self.kernels,
                 self.audition,
+                &self.record_mute,
             ),
             None => Plan::empty(rate),
         })
@@ -183,6 +187,19 @@ impl Engine {
     /// document; playback continues across the swap.
     pub fn set_project(&mut self, project: &Project, composition: CompositionId, media: &Media) {
         self.doc = Some(Doc { project: project.clone(), composition, media: media.clone() });
+        if let Some(rate) = self.rate() {
+            let plan = self.compile(rate as f64);
+            self.control.send(Cmd::Plan(plan));
+        }
+    }
+
+    /// Silences each track from `from` to `until` (to the end when `None`) while it is
+    /// recorded over; an empty list ends it. Only the plan changes, never the document.
+    pub fn set_record_mute(&mut self, mutes: Vec<RecordMute>) {
+        if mutes == self.record_mute {
+            return;
+        }
+        self.record_mute = mutes;
         if let Some(rate) = self.rate() {
             let plan = self.compile(rate as f64);
             self.control.send(Cmd::Plan(plan));

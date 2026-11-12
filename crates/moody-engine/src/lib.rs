@@ -16,7 +16,7 @@ pub use engine::{Engine, Event};
 pub use latency::{Probe, probe, round_trip};
 pub use media::{Audio, Media, save_wav};
 pub use moody_dsp::resample::Quality;
-pub use plan::{KernelCache, Plan, compile, compile_auditioning};
+pub use plan::{KernelCache, Plan, RecordMute, compile, compile_auditioning, compile_with};
 pub use processor::{Cmd, Control, MAX_BLOCK, Processor, Shared, render};
 pub use recorder::{Feed, Recorder, Sync, Take, TakeSpec};
 

@@ -18,7 +18,7 @@ use moody_analysis::{Peaks, content_hash, default_cache_dir};
 use moody_core::{
     Context, Error, Held, Journal, Lock, Phase, Punch, Recorded, Session, Store, add_recordings, new_idea_dir, placement,
 };
-use moody_engine::{Audio, Engine, Event, Media, TakeSpec};
+use moody_engine::{Audio, Engine, Event, Media, RecordMute, TakeSpec};
 use moody_model::{Colour, Input, Item, LaneId, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -48,6 +48,15 @@ struct Recording {
     /// Once stopped, and while capture goes on for the post-roll: when to finish, and
     /// where the take ends on the timeline.
     tail: Option<(Instant, f64)>,
+}
+
+/// What is silent because it is being recorded over (DESIGN §7, tape-style): the tracks
+/// of a recording that has not been stopped, from the punch-in point to the punch-out
+/// point, or on to the end. Pre-roll and post-roll are heard. Derived afresh from the
+/// recording state each frame, so that no way out of that state can leave it on.
+fn record_mutes(recording: Option<&Recording>) -> Vec<RecordMute> {
+    let Some(r) = recording.filter(|r| r.tail.is_none()) else { return Vec::new() };
+    r.tracks.iter().map(|track| RecordMute { track: *track, from: r.punch.from, until: r.punch.to }).collect()
 }
 
 /// The menu of inputs, open on a track header.
@@ -212,6 +221,8 @@ pub struct App {
     /// After a seek, until when the engine's old position is ignored.
     hold_until: Option<Instant>,
     pub(crate) message: String,
+    /// Where the playhead was when playback or recording last started: Enter goes back to it.
+    play_origin: Option<f64>,
 
     // The camera and gesture state, as tuned in the feel spike.
     pub(crate) pps: f64,
@@ -306,6 +317,7 @@ impl App {
             input_peak: 0.0,
             heard: (0.0, Instant::now()),
             hold_until: None,
+            play_origin: None,
             message: String::new(),
             pps: 60.0,
             scroll_t: 0.0,
@@ -404,10 +416,30 @@ impl App {
             self.engine.stop();
             self.playing = false;
         } else {
+            self.play_origin = Some(self.cursor());
             self.seek(self.cursor());
             self.engine.play();
             self.playing = true;
             self.follow = true;
+        }
+    }
+
+    /// Enter: stops, and puts the playhead back where playback or recording started. A
+    /// recording ends as it does with Space. Does nothing while stopped.
+    fn stop_and_return(&mut self) {
+        if self.measuring.is_some() || !(self.playing || self.recording.is_some()) {
+            return;
+        }
+        if self.recording.is_some() {
+            self.stop_recording();
+        }
+        if self.playing {
+            self.engine.stop();
+            self.playing = false;
+        }
+        if let Some(origin) = self.play_origin.take() {
+            self.act("cursor.set", json!({ "seconds": origin }));
+            self.seek(origin);
         }
     }
 
@@ -416,6 +448,11 @@ impl App {
     pub(crate) fn recording_span(&self, track: TrackId) -> Option<(f64, f64)> {
         let r = self.recording.as_ref().filter(|r| r.tracks.contains(&track))?;
         Some((r.punch.from, r.tail.map_or_else(|| r.punch.end_at(self.cursor()), |(_, until)| until)))
+    }
+
+    /// Whether the transport is running.
+    pub fn playing(&self) -> bool {
+        self.playing
     }
 
     pub fn recording(&self) -> bool {
@@ -555,6 +592,7 @@ impl App {
         self.message.clear();
         if !self.playing {
             // Capture begins with the transport, bars before the take if there is pre-roll.
+            self.play_origin = Some(self.cursor());
             self.seek(punch.start);
             self.engine.play();
             self.playing = true;
@@ -1061,6 +1099,7 @@ impl App {
         match id {
             "transport.toggle_play" => self.toggle_play(),
             "transport.toggle_record" => self.toggle_record(),
+            "transport.stop_and_return" => self.stop_and_return(),
             "transport.toggle_loop" => self.toggle_loop(),
             "project.save" => self.save(),
             "audio.measure_latency" => self.measure_latency(),
@@ -1347,6 +1386,7 @@ impl App {
             self.engine.set_round_trip(pair.as_ref().and_then(|p| self.machine.round_trip(p)));
             self.latency_pair = pair;
         }
+        self.engine.set_record_mute(record_mutes(self.recording.as_ref()));
         // The loop is the range, and is not heard while recording.
         let range = self.session.view().range;
         self.looping &= range.is_some();
@@ -1419,15 +1459,9 @@ impl App {
             let tempo = self.tempo();
             let t = self.cursor();
             let beat = tempo.beat_at(t);
-            let (bar, within) = tempo.bar_at(beat);
+            let (bar, _) = tempo.bar_at(beat);
             let signature = tempo.signature_at_bar(bar);
-            let position = format!(
-                "{}.{}   {}:{:06.3}",
-                bar + 1,
-                (within * signature.beat_unit as f64 / 4.0) as u64 + 1,
-                (t / 60.0) as u64,
-                t % 60.0
-            );
+            let position = self.position_text(t);
             let (sign, colour) = match (self.recording.is_some(), self.playing) {
                 (true, _) if self.pre_rolling() => ("○", self.theme.armed),
                 (true, _) => ("●", self.theme.armed),
@@ -1438,6 +1472,10 @@ impl App {
             ui.label(egui::RichText::new(position).color(self.theme.text).monospace().size(13.0));
             if self.pre_rolling() {
                 ui.label(egui::RichText::new("pre-roll").color(self.theme.armed).size(11.0));
+            }
+            if let Some(range) = self.range_text() {
+                ui.separator();
+                ui.label(egui::RichText::new(range).color(self.theme.dim).monospace().size(12.0));
             }
             ui.separator();
             let grid = self.snap_grid();
@@ -1453,6 +1491,41 @@ impl App {
             );
             ui.label(egui::RichText::new(info).color(self.theme.dim).monospace().size(11.0));
         });
+    }
+
+    /// `t` as the top bar shows the playhead: bar.beat, then minutes:seconds.
+    fn position_text(&self, t: f64) -> String {
+        let tempo = self.tempo();
+        let (bar, within) = tempo.bar_at(tempo.beat_at(t));
+        let signature = tempo.signature_at_bar(bar);
+        format!(
+            "{}.{}   {}:{:06.3}",
+            bar + 1,
+            (within * signature.beat_unit as f64 / 4.0) as u64 + 1,
+            (t / 60.0) as u64,
+            t % 60.0
+        )
+    }
+
+    /// The time range as the top bar shows it: start, end and length, the first two as
+    /// positions and the length as bars and beats (from 0) and minutes:seconds.
+    pub fn range_text(&self) -> Option<String> {
+        let (start, end) = self.session.view().range?;
+        let tempo = self.tempo();
+        let signature = tempo.signature_at_bar(tempo.bar_at(tempo.beat_at(start)).0);
+        let beats = tempo.beat_at(end) - tempo.beat_at(start);
+        let bars = (beats / signature.bar_beats() + 1e-9).floor();
+        let len = end - start;
+        let within = ((beats - bars * signature.bar_beats()).max(0.0) * signature.beat_unit as f64 / 4.0 + 1e-9) as u64;
+        Some(format!(
+            "{} → {} · len {}.{}   {}:{:06.3}",
+            self.position_text(start),
+            self.position_text(end),
+            bars as u64,
+            within,
+            (len / 60.0) as u64,
+            len % 60.0
+        ))
     }
 
     fn status_line(&mut self, ui: &mut egui::Ui) {
@@ -1684,4 +1757,24 @@ impl App {
 /// When the file at `path` was last changed; None when it is not there.
 fn mtime(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|file| file.modified()).ok()
+}
+
+#[cfg(test)]
+mod record_mute_tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn tracks_being_recorded_are_silent_from_the_punch_in_until_the_recording_is_stopped() {
+        let tracks = vec![TrackId::new(), TrackId::new()];
+        let punch = Punch { start: 2.0, from: 4.0, to: Some(8.0) };
+        let mut recording = Recording { punch, tracks: tracks.clone(), tail: None };
+        let want = |until| tracks.iter().map(|t| RecordMute { track: *t, from: 4.0, until }).collect::<Vec<_>>();
+        assert_eq!(record_mutes(Some(&recording)), want(Some(8.0)));
+        recording.punch.to = None;
+        assert_eq!(record_mutes(Some(&recording)), want(None), "open-ended without a range");
+        recording.tail = Some((Instant::now(), 9.0));
+        assert!(record_mutes(Some(&recording)).is_empty(), "the post-roll is heard");
+        assert!(record_mutes(None).is_empty());
+    }
 }
