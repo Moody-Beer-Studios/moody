@@ -1324,9 +1324,9 @@ impl Rig {
         pos2(l.lanes.left() + dx, l.tempo.center().y)
     }
 
-    /// A drag with the Comp tool, and back to the Select tool.
+    /// A drag with the Draw tool, and back to the Select tool.
     fn swipe(&mut self, from: Pos2, to: Pos2) {
-        self.key(Key::Num0, NONE);
+        self.key(Key::Num7, NONE);
         self.drag(from, to, NONE);
         self.key(Key::Num1, NONE);
     }

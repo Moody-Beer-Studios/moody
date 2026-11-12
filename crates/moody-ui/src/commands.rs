@@ -26,7 +26,7 @@ pub(crate) const GLIDE: &str = "cursor.glide";
 const GLIDE_PARAMS: &[Param] = &[Param::num("speed", "Screen widths per second; negative is earlier", None)];
 
 /// The tools, in the order of the tool bar.
-const TOOLS: [&str; 10] = [
+const TOOLS: [&str; 9] = [
     "tool.select",
     "tool.range",
     "tool.split",
@@ -36,7 +36,6 @@ const TOOLS: [&str; 10] = [
     "tool.draw",
     "tool.stretch",
     "tool.listen",
-    "tool.comp",
 ];
 
 pub(crate) const COMMANDS: &[Command] = &[
@@ -55,10 +54,9 @@ pub(crate) const COMMANDS: &[Command] = &[
     command(TOOLS[3], "Glue tool", "join, merge, heal"),
     command(TOOLS[4], "Erase tool", "delete, remove, rubber"),
     command(TOOLS[5], "Mute tool", "silence, disable"),
-    command(TOOLS[6], "Draw tool", "pencil, pen"),
+    command(TOOLS[6], "Draw tool", "pencil, pen, comp, takes, swipe, choose take"),
     command(TOOLS[7], "Stretch tool", "time stretch, warp, tempo"),
     command(TOOLS[8], "Listen tool", "scrub, audition, preview"),
-    command(TOOLS[9], "Comp tool", "takes, swipe, hand, choose take"),
     command("audio.measure_latency", "Measure round-trip latency", "delay, calibrate, compensation, loopback"),
     command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
     command("settings.open_file", "Edit settings", "preferences, options, configuration, settings file"),

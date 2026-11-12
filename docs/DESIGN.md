@@ -120,10 +120,9 @@ split, release → back to Select).
 | 4 | Glue | Join adjacent items into one (non-destructive) |
 | 5 | Erase | Delete item or note |
 | 6 | Mute | Mute item or note |
-| 7 | Draw | Notes, automation points, empty items |
+| 7 | Draw | Comps (swipe over take lanes), notes, automation points, empty items |
 | 8 | Stretch | Drag item edges or warp markers to time-stretch |
 | 9 | Listen | Scrub / audition under pointer |
-| 0 | Comp | Swipe over take lanes to choose what the comp plays |
 
 **Smart zones of the Select tool** on an item:
 
@@ -132,7 +131,7 @@ split, release → back to Select).
 - top corners → fade in / out handle
 - top edge, centre → item gain
 - on a take lane → the same zones: items there are worked like any other (swiping is the
-  Comp tool's)
+  Draw tool's)
 
 The pointer shape changes per zone and the zone lights up before you click, so there is no
 guessing. Zones collapse in a sensible order when an item is too small to show them all
@@ -172,7 +171,7 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   take of its own, played where it was heard, so that nothing else sounds different. Main-lane
   material the recording does not reach stays where it is.
 - The track's top lane is the **comp**: an ordered list of *(time range → take)*. Swiping on
-  a take lane with the Comp tool assigns that range to that take. Takes themselves stay whole.
+  a take lane with the Draw tool assigns that range to that take. Takes themselves stay whole.
 - Comp boundaries get a short crossfade that can be dragged; moving a boundary never moves
   audio.
 - A comp range never extends past the audio of its take: swipes and boundaries stop at the

@@ -2,7 +2,7 @@
 //! smart zones) is the one tuned in the M0 spike; what is new is that it shows the real
 //! project and that every gesture ends up as an action.
 
-use crate::app::{App, COMP, DEFAULT_INPUT, ERASE, GLUE, MUTE, RANGE, Rename, SELECT, SPLIT};
+use crate::app::{App, DEFAULT_INPUT, DRAW, ERASE, GLUE, MUTE, RANGE, Rename, SELECT, SPLIT};
 use crate::field::TextField;
 use crate::lanes::GLOBAL_H;
 use crate::takes::Canvas;
@@ -1304,9 +1304,9 @@ impl App {
         } else if take_grab {
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
         } else if matches!(self.press, Press::Swipe { .. })
-            || (self.tool == COMP && over.is_some_and(|p| lanes.contains(p) && self.lane_row_at(p, lanes)))
+            || (self.tool == DRAW && over.is_some_and(|p| lanes.contains(p) && self.lane_row_at(p, lanes)))
         {
-            // The hand of the Comp tool, wherever a swipe can begin.
+            // The hand of the Draw tool, wherever a swipe can begin.
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         } else if let Some(zone) = active_zone {
             ui.ctx().set_cursor_icon(match zone {
@@ -1316,7 +1316,7 @@ impl App {
                 Zone::Gain => CursorIcon::ResizeVertical,
             });
         } else if matches!(self.press, Press::Boundary { .. })
-            || ((self.tool == SELECT || self.tool == COMP) && over.is_some_and(|p| self.boundary_at(p, lanes).is_some()))
+            || ((self.tool == SELECT || self.tool == DRAW) && over.is_some_and(|p| self.boundary_at(p, lanes).is_some()))
         {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if hit.is_some() && self.tool == SPLIT {

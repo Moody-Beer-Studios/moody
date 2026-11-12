@@ -2,7 +2,7 @@
 //! rows of its lanes under it, and the swipe, boundary and take-moving gestures. The top row of a
 //! track with takes shows what plays, cut as the engine cuts it.
 
-use crate::app::{App, COMP, Rename, SELECT};
+use crate::app::{App, DRAW, Rename, SELECT};
 use crate::theme::tint;
 use crate::timeline::{HEADER_W, Press, Zone, zone_at};
 use eframe::egui::{Align2, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
@@ -188,24 +188,24 @@ impl App {
         true
     }
 
-    /// Whether `p` is over a lane row, where the Comp tool swipes.
+    /// Whether `p` is over a lane row, where the Draw tool swipes.
     pub(crate) fn lane_row_at(&self, p: Pos2, lanes: Rect) -> bool {
         self.spot(p.y - lanes.top() + self.scroll_y).is_some_and(|spot| spot.lane.is_some())
     }
 
     /// A press in the lanes that belongs to takes. On a comp boundary it grabs it. With
-    /// the Comp tool a press on a lane row begins a swipe. With the Select tool the items
+    /// the Draw tool a press on a lane row begins a swipe. With the Select tool the items
     /// in lane rows are worked as on any track: a zone trims, fades or sets the gain, the
     /// body picks the item up to move it. Returns whether it was one of these.
     pub(crate) fn press_takes(&mut self, p: Pos2, lanes: Rect, snap: bool) -> bool {
-        if !(self.tool == SELECT || self.tool == COMP) || !lanes.contains(p) {
+        if !(self.tool == SELECT || self.tool == DRAW) || !lanes.contains(p) {
             return false;
         }
         if let Some((track, at)) = self.boundary_at(p, lanes) {
             self.press = Press::Boundary { track, at, grab: p, moved: false };
             return true;
         }
-        if self.tool == COMP {
+        if self.tool == DRAW {
             let Some(Spot { row, lane: Some(n) }) = self.spot(p.y - lanes.top() + self.scroll_y) else { return false };
             let lane = self.track_rows()[row].lanes[n];
             let at = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
