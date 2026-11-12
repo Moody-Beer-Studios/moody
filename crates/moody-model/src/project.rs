@@ -1,11 +1,11 @@
 //! The document. Plain data: positions are in seconds, levels in decibels, and nothing is
 //! stored in samples (ARCHITECTURE §4 to §6).
 
-use crate::{ClickPattern, CompSeg, CompositionId, Error, ItemId, LaneId, Section, SourceId, StackShape, TempoMap, TrackId};
+use crate::{ClickPattern, Comp, CompId, CompSeg, CompositionId, Error, ItemId, LaneId, Section, SourceId, TempoMap, TrackId};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The version of the file format this build reads and writes.
-pub const FORMAT: u32 = 3;
+pub const FORMAT: u32 = 4;
 
 /// The shortest an item may be, in seconds.
 pub const MIN_ITEM_LEN: f64 = 0.001;
@@ -62,10 +62,9 @@ pub struct Track {
     /// takes have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comp: Vec<CompSeg>,
-    /// The level and fades of the stacks that have their own, by time. Only a track with
-    /// takes keeps any: without takes they are in its items.
+    /// The comps its take items are in, by time. Only a track with takes has any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub stack_shapes: Vec<StackShape>,
+    pub comps: Vec<Comp>,
     pub children: Vec<Track>,
 }
 
@@ -267,6 +266,11 @@ impl Project {
         })
     }
 
+    /// A comp with the track it is on.
+    pub fn comp(&self, id: CompId) -> Option<(&Track, &Comp)> {
+        self.all_tracks().into_iter().find_map(|t| t.find_comp(id).map(|c| (t, c)))
+    }
+
     /// Where a track sits among its siblings.
     pub fn slot_of(&self, id: TrackId) -> Option<TrackSlot> {
         fn search(tracks: &[Track], parent: Parent, id: TrackId) -> Option<TrackSlot> {
@@ -386,7 +390,7 @@ impl Track {
             },
             lanes: vec![Lane::new("Take 1")],
             comp: Vec::new(),
-            stack_shapes: Vec::new(),
+            comps: Vec::new(),
             children: Vec::new(),
         }
     }

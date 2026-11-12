@@ -7,8 +7,9 @@ use crate::args::{Args, Param};
 use crate::crossfade::{MAX_PARAM, settle};
 use crate::session::{Placed, Session, Txn};
 use moody_model::{
-    ClickPattern, ClickSound, Colour, CompSeg, Content, Input, Item, ItemId, MAX_SUBDIVISION, MIN_ITEM_LEN, Op, Parent, Section,
-    SectionId, Signature, TempoMap, TempoPoint, Timebase, Track, TrackId, TrackProps, TrackSlot,
+    ClickPattern, ClickSound, Colour, Comp, CompId, CompSeg, Content, Fade, Input, Item, ItemId, LaneId, MAX_SUBDIVISION,
+    MIN_ITEM_LEN, Op, Parent, Section, SectionId, Signature, TempoMap, TempoPoint, Timebase, Track, TrackId, TrackProps,
+    TrackSlot,
 };
 
 /// Where an action makes sense. Key bindings are resolved per context.
@@ -208,6 +209,7 @@ pub fn standard() -> Vec<ActionDef> {
         }),
         edit("select.none", "Select nothing", TIMELINE, &[], always, |t, _| {
             t.view.selection.items.clear();
+            t.view.selection.comps.clear();
             t.view.selection.tracks.clear();
             Ok(())
         }),
@@ -337,16 +339,17 @@ pub fn standard() -> Vec<ActionDef> {
             }),
         },
         edit("item.split_at_cursor", "Split items at cursor", TIMELINE, &[], can_split, |t, _| split(t, t.view.cursor)),
-        edit("item.split_at", "Split items at time", TIMELINE, AT, has_items, |t, a| split(t, a.num("seconds"))),
-        edit("item.delete", "Delete items", TIMELINE, &[], has_items, |t, _| {
-            for p in t.selected_items() {
+        edit("item.split_at", "Split items at time", TIMELINE, AT, has_selection, |t, a| split(t, a.num("seconds"))),
+        // A selected comp goes with all of its takes.
+        edit("item.delete", "Delete items", TIMELINE, &[], has_selection, |t, _| {
+            for p in t.selected_with_comps() {
                 t.apply(Op::RemoveItem(p.item.id))?;
             }
             Ok(())
         }),
-        edit("item.move_by", "Move items", TIMELINE, MOVE, has_items, move_by),
-        edit("item.duplicate", "Duplicate items", TIMELINE, &[], has_items, duplicate),
-        edit("item.duplicate_to", "Duplicate items", TIMELINE, COPY, has_items, duplicate_to),
+        edit("item.move_by", "Move items", TIMELINE, MOVE, has_selection, move_by),
+        edit("item.duplicate", "Duplicate items", TIMELINE, &[], has_selection, duplicate),
+        edit("item.duplicate_to", "Duplicate items", TIMELINE, COPY, has_selection, duplicate_to),
         edit("item.glue", "Glue items", TIMELINE, &[], has_items, glue),
         edit("item.trim_start_to_cursor", "Trim item start to cursor", TIMELINE, CROSSFADE, has_items, |t, a| {
             let at = t.view.cursor;
@@ -387,9 +390,13 @@ pub fn standard() -> Vec<ActionDef> {
             let len = a.num("seconds");
             each_item(t, |item, _| item.fade_out.len = len.clamp(0.0, item.len - item.fade_in.len))
         }),
-        edit("item.toggle_mute", "Mute or unmute items", TIMELINE, &[], has_items, |t, _| {
-            let on = !t.selected_items().iter().all(|p| p.item.mute);
-            each_item(t, |item, _| item.mute = on)
+        edit("item.toggle_mute", "Mute or unmute items", TIMELINE, &[], has_selection, |t, _| {
+            let items = t.selected_with_comps();
+            let on = !items.iter().all(|p| p.item.mute);
+            for p in items.into_iter().filter(|p| p.item.mute != on) {
+                t.apply(Op::SetItem(Item { mute: on, ..p.item }))?;
+            }
+            Ok(())
         }),
         edit("item.rename", "Rename items", TIMELINE, NAME, has_items, |t, a| {
             let name = Some(a.text("name").trim()).filter(|n| !n.is_empty()).map(String::from);
@@ -544,6 +551,7 @@ const ALSO: &[(&str, &str)] = &[
     ("comp.set_fade_in", "comp fade, stack fade, takes fade, ramp up"),
     ("comp.set_fade_out", "comp fade, stack fade, takes fade, ramp down"),
     ("comp.trim", "trim stack, crop comp, shorten takes, lengthen takes, comp edge"),
+    ("comp.move", "move stack, shift comp, nudge comp, drag takes"),
     ("take.move_item", "move take, drag take, take to main, pull take loose, make take"),
     ("take.rename", "name take, label take, title"),
     ("take.move", "reorder takes, take up, take down"),
@@ -562,6 +570,11 @@ fn has_items(s: &Session) -> bool {
     !s.view().selection.items.is_empty()
 }
 
+/// Items or comps are selected: what the actions that move, copy, cut or remove work on.
+fn has_selection(s: &Session) -> bool {
+    has_items(s) || !s.view().selection.comps.is_empty()
+}
+
 fn has_range(s: &Session) -> bool {
     s.view().range.is_some()
 }
@@ -574,24 +587,29 @@ pub(crate) fn has_tracks(s: &Session) -> bool {
     !s.view().selection.tracks.is_empty()
 }
 
-/// Split works on the selected items, or on everything under the cursor when no item is
-/// selected.
+/// Split works on the selected items and comps, or on everything under the cursor when
+/// nothing is selected.
 fn can_split(s: &Session) -> bool {
     let (view, at) = (s.view(), s.view().cursor);
     let Some(composition) = s.project().composition(view.composition) else { return false };
-    let any_selected = !view.selection.items.is_empty();
+    let any_selected = !view.selection.items.is_empty() || !view.selection.comps.is_empty();
     let tracks = composition.tracks_flat();
+    let in_comp = |id: &ItemId| {
+        tracks.iter().flat_map(|(t, _)| &t.comps).any(|c| view.selection.comps.contains(&c.id) && c.items.contains(id))
+    };
     // Takes are never cut unless asked for by name.
     let mut items = tracks
         .iter()
         .flat_map(|(t, _)| if any_selected { t.lanes.iter() } else { t.lanes[..1].iter() })
         .flat_map(|l| l.items.iter());
-    items.any(|i| i.can_split_at(at) && (!any_selected || view.selection.items.contains(&i.id)))
+    items.any(|i| i.can_split_at(at) && (!any_selected || view.selection.items.contains(&i.id) || in_comp(&i.id)))
 }
 
 fn split(t: &mut Txn, at: f64) -> Result<(), Error> {
-    let selected = t.selected_items();
-    let from_selection = !selected.is_empty();
+    let comps = t.selected_comps();
+    let in_comp = |id: ItemId| comps.iter().any(|(_, c)| c.items.contains(&id));
+    let selected: Vec<Placed> = t.selected_items().into_iter().filter(|p| !in_comp(p.item.id)).collect();
+    let from_selection = !selected.is_empty() || !comps.is_empty();
     // Without a selection, what is under the cursor on the main lanes: takes stay whole.
     let mains: Vec<_> = t.composition().tracks_flat().iter().map(|(track, _)| track.lanes[0].id).collect();
     let targets = if from_selection { selected } else { t.items().into_iter().filter(|p| mains.contains(&p.lane)).collect() };
@@ -603,7 +621,47 @@ fn split(t: &mut Txn, at: f64) -> Result<(), Error> {
         t.apply(Op::SetItem(left))?;
         t.apply(Op::InsertItem { lane: p.lane, item: right })?;
     }
+    for (track, comp) in comps {
+        split_comp(t, track, comp, at)?;
+    }
     Ok(())
+}
+
+/// Cuts a comp in two at `at`: each take that crosses it is split, and those after it,
+/// with the right halves, make a new comp, also selected. Both keep the level; each keeps
+/// the fade on its outer side.
+fn split_comp(t: &mut Txn, track: TrackId, comp: Comp, at: f64) -> Result<(), Error> {
+    if at < comp.start + MIN_ITEM_LEN || at > comp.end - MIN_ITEM_LEN {
+        return Ok(());
+    }
+    let found = t.project().track(track).expect("a selected comp is on a track").clone();
+    let mut right = Comp { id: CompId::new(), items: Vec::new(), start: at, fade_in: Fade::default(), ..comp.clone() };
+    let mut left = Comp { items: Vec::new(), end: at, fade_out: Fade::default(), ..comp.clone() };
+    for lane in &found.lanes[1..] {
+        for item in lane.items.iter().filter(|i| comp.items.contains(&i.id)) {
+            if item.can_split_at(at) {
+                let (l, r) = item.split_at(at);
+                left.items.push(l.id);
+                right.items.push(r.id);
+                t.apply(Op::SetItem(l))?;
+                t.apply(Op::InsertItem { lane: lane.id, item: r })?;
+            } else if (item.start + item.end()) * 0.5 < at {
+                left.items.push(item.id);
+            } else {
+                right.items.push(item.id);
+            }
+        }
+    }
+    if left.items.is_empty() || right.items.is_empty() {
+        return Ok(());
+    }
+    left.fit_fades();
+    right.fit_fades();
+    t.view.selection.comps.insert(right.id);
+    let mut comps: Vec<Comp> = found.comps.iter().filter(|c| c.id != comp.id).cloned().collect();
+    comps.extend([left, right]);
+    comps.sort_by(|a, b| a.start.total_cmp(&b.start));
+    t.apply(Op::SetComps { track, comps })
 }
 
 /// How far a block move of the selected items can go: the seconds and whole tracks asked
@@ -629,8 +687,10 @@ fn lane_below(t: &Txn, order: &[TrackId], from: TrackId, rows: i64) -> moody_mod
 /// Moves the selection as one block: it stops when the first item reaches time zero or
 /// the outermost item reaches the first or last track.
 fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
-    let items = t.selected_items();
+    let items = t.selected_with_comps();
     let (seconds, rows, order) = block_move(t, &items, args);
+    // A comp stays on its track.
+    let rows = if t.view.selection.comps.is_empty() { rows } else { 0 };
     if seconds == 0.0 && rows == 0 {
         return Ok(());
     }
@@ -653,16 +713,59 @@ fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
 /// Copies the selection as one block, moved like `item.move_by` would, and selects the
 /// copies. The originals stay.
 fn duplicate_to(t: &mut Txn, args: &Args) -> Result<(), Error> {
-    let items = t.selected_items();
+    let items = t.selected_with_comps();
     let (seconds, rows, order) = block_move(t, &items, args);
+    let rows = if t.view.selection.comps.is_empty() { rows } else { 0 };
+    copy_selection(t, items, seconds, |t, p| if rows == 0 { p.lane } else { lane_below(t, &order, p.track, rows) })
+}
+
+/// Copies `items` (the selection, with the takes of the selected comps) `seconds` later,
+/// each onto the lane `lane` gives, and selects the copies. A selected comp is copied as a
+/// new comp of the copied takes, with its level, its fades and the part of the comp over it.
+fn copy_selection(t: &mut Txn, items: Vec<Placed>, seconds: f64, lane: impl Fn(&Txn, &Placed) -> LaneId) -> Result<(), Error> {
+    let comps = t.selected_comps();
     t.view.selection.items.clear();
+    t.view.selection.comps.clear();
+    let mut copies: Vec<(ItemId, ItemId)> = Vec::new();
     for p in items {
-        let mut copy = p.item;
+        let mut copy = p.item.clone();
         copy.id = ItemId::new();
         copy.start += seconds;
-        let lane = if rows == 0 { p.lane } else { lane_below(t, &order, p.track, rows) };
-        t.view.selection.items.insert(copy.id);
+        copies.push((p.item.id, copy.id));
+        if !comps.iter().any(|(_, c)| c.items.contains(&p.item.id)) {
+            t.view.selection.items.insert(copy.id);
+        }
+        let lane = lane(t, &p);
         t.apply(Op::InsertItem { lane, item: copy })?;
+    }
+    for (track, comp) in comps {
+        let copy_of = |id: &ItemId| copies.iter().find(|(from, _)| from == id).map(|(_, to)| *to);
+        let copy = Comp {
+            id: CompId::new(),
+            start: comp.start + seconds,
+            end: comp.end + seconds,
+            items: comp.items.iter().filter_map(copy_of).collect(),
+            ..comp.clone()
+        };
+        let found = t.project().track(track).expect("a selected comp is on a track").clone();
+        let mut segs = found.comp.clone();
+        for seg in found.comp.iter().filter(|seg| seg.end > comp.start && seg.start < comp.end) {
+            let (start, end) = (seg.start.max(comp.start) + seconds, seg.end.min(comp.end) + seconds);
+            segs = moody_model::comp::overlay(&segs, CompSeg { start, end, ..*seg });
+        }
+        moody_model::comp::tidy(&mut segs);
+        if segs != found.comp {
+            t.apply(Op::SetComp { track, comp: segs })?;
+        }
+        // A copy that lands on another comp is left to join it (`comp::settle`).
+        if found.comps.iter().any(|c| c.end.min(copy.end) - c.start.max(copy.start) > moody_model::OVERLAP_MIN) {
+            continue;
+        }
+        t.view.selection.comps.insert(copy.id);
+        let mut comps = found.comps.clone();
+        comps.push(copy);
+        comps.sort_by(|a, b| a.start.total_cmp(&b.start));
+        t.apply(Op::SetComps { track, comps })?;
     }
     Ok(())
 }
@@ -746,18 +849,10 @@ fn glue(t: &mut Txn, _: &Args) -> Result<(), Error> {
 
 /// Copies the selection to directly after itself and selects the copies.
 fn duplicate(t: &mut Txn, _: &Args) -> Result<(), Error> {
-    let items = t.selected_items();
+    let items = t.selected_with_comps();
     let start = items.iter().map(|p| p.item.start).fold(f64::INFINITY, f64::min);
     let end = items.iter().map(|p| p.item.end()).fold(0.0, f64::max);
-    t.view.selection.items.clear();
-    for p in items {
-        let mut copy = p.item;
-        copy.id = ItemId::new();
-        copy.start += end - start;
-        t.view.selection.items.insert(copy.id);
-        t.apply(Op::InsertItem { lane: p.lane, item: copy })?;
-    }
-    Ok(())
+    copy_selection(t, items, end - start, |_, p| p.lane)
 }
 
 /// The `at_bar` argument as a bar counted from 0: as given, or the cursor's bar.
@@ -1085,6 +1180,9 @@ fn top_selected(t: &Txn) -> Vec<TrackId> {
 fn copy_track(track: &Track, content: bool) -> Track {
     let mut copy = track.clone();
     copy.id = TrackId::new();
+    for comp in &mut copy.comps {
+        comp.id = CompId::new();
+    }
     for lane in &mut copy.lanes {
         let new = moody_model::LaneId::new();
         for seg in copy.comp.iter_mut().filter(|seg| seg.lane == lane.id) {
@@ -1093,9 +1191,14 @@ fn copy_track(track: &Track, content: bool) -> Track {
         lane.id = new;
         if !content {
             lane.items.clear();
+            copy.comps.clear();
         }
         for item in &mut lane.items {
-            item.id = ItemId::new();
+            let new = ItemId::new();
+            for id in copy.comps.iter_mut().flat_map(|c| c.items.iter_mut()).filter(|id| **id == item.id) {
+                *id = new;
+            }
+            item.id = new;
         }
     }
     copy.children = track.children.iter().map(|child| copy_track(child, content)).collect();

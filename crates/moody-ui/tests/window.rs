@@ -3,7 +3,7 @@
 //! right actions and that the frame draws.
 
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
-use moody_model::{FadeShape, Item, ItemId, Parent, Track, TrackId};
+use moody_model::{CompId, FadeShape, Item, ItemId, Parent, Track, TrackId};
 use moody_ui::{App, Options};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -2387,26 +2387,86 @@ fn a_drag_carries_a_signature_to_the_nearest_bar_that_has_none_and_alt_carries_a
     assert_eq!(bars(&rig), [(1, 4), (3, 4), (4, 5), (6, 5)]);
 }
 
-/// The ids of every item of track `row`.
-fn ids(rig: &Rig, row: usize) -> std::collections::BTreeSet<ItemId> {
-    rig.items(row).iter().map(|i| i.id).collect()
+impl Rig {
+    fn comps(&self) -> std::collections::BTreeSet<CompId> {
+        self.app.session().view().selection.comps.clone()
+    }
 }
 
 #[test]
-fn a_click_on_the_top_row_of_a_track_with_takes_selects_the_whole_stack_and_delete_removes_it() {
-    let mut rig = Rig::new("stack-select");
+fn a_click_on_the_comp_selects_the_comp_and_none_of_its_takes() {
+    let mut rig = Rig::new("comp-select");
     rig.record(0, 1.0, 3.0);
+    let comp = rig.tracks()[0].comps[0].id;
     rig.click(rig.at(2.0, 0, 0.6), NONE);
-    assert_eq!(rig.app.session().view().selection.items, ids(&rig, 0), "the main item and the take");
-    assert_eq!(rig.selected(), 2);
+    assert_eq!(rig.comps(), [comp].into());
+    assert_eq!(rig.selected(), 0, "no take");
     // A plain click on empty space deselects, as anywhere.
     rig.wait(1.0);
     rig.click(rig.at(8.0, 0, 0.6), NONE);
-    assert_eq!(rig.selected(), 0);
+    assert!(rig.comps().is_empty());
+    // ⇧ adds it to what is selected, and takes it out again.
+    let other = rig.items(1)[0].id;
     rig.wait(1.0);
+    rig.click(rig.at(2.0, 1, 0.6), NONE);
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.6), SHIFT);
+    assert_eq!((rig.comps(), rig.app.session().view().selection.items.clone()), ([comp].into(), [other].into()));
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.6), SHIFT);
+    assert!(rig.comps().is_empty());
+    // A plain click on an ordinary item takes the comp out of the selection.
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 1, 0.6), NONE);
+    assert!(rig.comps().is_empty());
+}
+
+#[test]
+fn a_click_on_a_take_in_its_lane_row_selects_just_that_take() {
+    let mut rig = Rig::new("comp-take-select");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    rig.click(rig.at(2.0, 0, 0.3), NONE);
+    assert_eq!(rig.comps().len(), 1);
+    let take = rig.lane_item(2);
+    rig.wait(1.0);
+    rig.click(rig.on_lane(2.0, 2, 0.6), NONE);
+    assert_eq!(rig.app.session().view().selection.items, [take.id].into());
+    assert!(rig.comps().is_empty(), "not the comp");
+    assert_eq!(rig.lane_item(2), take, "a click moves nothing");
+}
+
+#[test]
+fn a_take_dragged_to_the_main_row_leaves_its_comp_and_the_comp_goes_with_its_last_take() {
+    let mut rig = Rig::new("comp-leave");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let comp = rig.tracks()[0].comps[0].id;
+    let first = rig.lane_item(1);
+    rig.drag(rig.on_lane(2.0, 2, 0.6), rig.on_lane(2.0, 0, 0.6) + vec2(5.0, 0.0), NONE);
+    let t = rig.tracks()[0];
+    assert_eq!((t.comps.len(), t.comps[0].id, t.comps[0].items.clone()), (1, comp, vec![first.id]));
+    rig.wait(1.0);
+    rig.drag(rig.on_lane(0.5, 1, 0.6), rig.on_lane(0.5, 0, 0.6) + vec2(5.0, 0.0), NONE);
+    assert!(rig.tracks()[0].comps.is_empty());
+    assert!(rig.tracks()[0].take_items().next().is_none());
+}
+
+#[test]
+fn delete_with_a_comp_selected_removes_its_takes_in_one_undo_step() {
+    let mut rig = Rig::new("comp-delete");
+    rig.record(0, 1.0, 3.0);
+    let before = rig.items(0);
     rig.click(rig.at(2.0, 0, 0.6), NONE);
     rig.key(Key::Backspace, NONE);
     assert!(rig.items(0).is_empty() && rig.items(1).len() == 1);
+    assert!(rig.tracks()[0].comps.is_empty() && rig.comps().is_empty());
+    assert_eq!(rig.app.session().undo_title(), Some("Delete items"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.items(0), before);
+    assert_eq!(rig.app.session().undo_title(), Some("Record"));
 }
 
 #[test]
@@ -2434,7 +2494,7 @@ fn the_corners_and_top_of_a_stack_set_its_fades_and_level() {
     let mut rig = Rig::new("stack-shape");
     rig.record(0, 1.0, 3.0);
     let items = rig.written();
-    let shape = |rig: &Rig| rig.tracks()[0].stack_shapes.first().copied();
+    let shape = |rig: &Rig| rig.tracks()[0].comps.first().cloned();
     let top = |rig: &Rig, secs: f64, dx: f32| rig.at(secs, 0, 0.0) + vec2(dx, 5.0);
     // The top middle: up 30 points is 3 dB.
     rig.drag(top(&rig, 2.0, 0.0), top(&rig, 2.0, 0.0) + vec2(0.0, -30.0), NONE);
@@ -2462,8 +2522,8 @@ fn a_comp_boundary_handle_wins_over_the_stack_it_sits_on() {
     rig.drag(rig.at(3.0, 0, 0.5), rig.at(2.5, 0, 0.5), NONE);
     assert_eq!(rig.comp(0), [(0.0, 1.0, 1), (1.0, 2.5, 2), (2.5, 4.0, 1)]);
     assert_eq!(rig.written(), items);
-    assert_eq!(rig.app.session().view().selection.items, selection, "the stack was not picked up");
-    assert_ne!(selection, ids(&rig, 0));
+    assert_eq!(rig.app.session().view().selection.items, selection, "the comp was not picked up");
+    assert!(rig.comps().is_empty());
 }
 
 #[test]

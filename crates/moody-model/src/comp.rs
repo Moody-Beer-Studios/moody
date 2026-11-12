@@ -4,7 +4,7 @@
 //! which parts of which items are heard, the same way for the engine, the window and
 //! flattening (ARCHITECTURE §4).
 
-use crate::{Content, Error, Fade, FadeShape, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN, Track};
+use crate::{CompId, Content, Error, Fade, FadeShape, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN, Track};
 use serde::{Deserialize, Serialize};
 
 /// The crossfade a comp boundary has until it is given another (C-4).
@@ -51,13 +51,13 @@ pub struct Region {
 }
 
 /// Part of an item as it is heard: the same item (and id) with a later start or an
-/// earlier end where a comp boundary cuts it off, and the crossfades as its fades. In a
-/// stack with a level of its own, that level is in the item's gain.
+/// earlier end where a comp boundary cuts it off, and the crossfades as its fades. The
+/// level of the comp (`Comp`) it is in is in the item's gain.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Piece {
     pub lane: LaneId,
     pub item: Item,
-    /// The fades of the stack the piece is in, which may run across several pieces, so
+    /// The fades of the comp the piece is in, which may run across several pieces, so
     /// they cannot be the piece's own.
     pub outer: Option<Envelope>,
 }
@@ -92,57 +92,43 @@ impl Envelope {
     }
 }
 
-/// A stretch of a track in which its takes have material that hangs together: the items
-/// of the take lanes, run together where they truly overlap (items that only meet do not).
-/// On a track with takes it is what the top row shows, and works on, as one item. Items
-/// of the main lane are in no stack: they are ordinary items, heard where the comp says
-/// nothing.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Stack {
+/// A comp: takes that belong together, worked on as one item in the top row of a track
+/// with takes, like a bus they play through. It has a level and fades of its own, laid
+/// over whatever its takes play. A take is in it because it was recorded or put there,
+/// not because it overlaps: membership is stored (`items`). `start` and `end` are the
+/// span of its takes, which `settle` keeps them to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Comp {
+    pub id: CompId,
     pub start: f64,
     pub end: f64,
-    /// Every item of every take lane in it.
-    pub items: Vec<ItemId>,
-}
-
-impl Stack {
-    pub fn len(&self) -> f64 {
-        self.end - self.start
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() <= 0.0
-    }
-}
-
-/// The level and fades of a stack, kept on the track for the stacks that have them; a
-/// stack without one is at 0 dB with no fades. `start` and `end` are the stack's, which
-/// is how the two are matched; edits keep them so (`carry_shapes`).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct StackShape {
-    pub start: f64,
-    pub end: f64,
+    #[serde(default)]
     pub gain_db: f64,
     #[serde(default)]
     pub fade_in: Fade,
     #[serde(default)]
     pub fade_out: Fade,
+    /// Items of the track's take lanes; each take item is in exactly one comp.
+    pub items: Vec<ItemId>,
 }
 
-impl StackShape {
-    /// A stack's shape when it has none of its own.
-    pub fn plain(start: f64, end: f64) -> Self {
-        Self { start, end, gain_db: 0.0, fade_in: Fade::default(), fade_out: Fade::default() }
+impl Comp {
+    /// A comp of `items` from `start` to `end`, at 0 dB with no fades.
+    pub fn new(items: Vec<ItemId>, start: f64, end: f64) -> Self {
+        Self { id: CompId::new(), start, end, gain_db: 0.0, fade_in: Fade::default(), fade_out: Fade::default(), items }
     }
 
-    /// Whether it changes nothing, and so need not be kept.
-    pub fn is_plain(&self) -> bool {
-        self.gain_db == 0.0 && self.fade_in.len <= 0.0 && self.fade_out.len <= 0.0
+    pub fn len(&self) -> f64 {
+        self.end - self.start
     }
 
-    /// Shortens the fades so that together they fit in the stack.
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Shortens the fades so that together they fit in the comp.
     pub fn fit_fades(&mut self) {
-        let len = (self.end - self.start).max(0.0);
+        let len = self.len().max(0.0);
         self.fade_in.len = self.fade_in.len.clamp(0.0, len);
         self.fade_out.len = self.fade_out.len.clamp(0.0, len - self.fade_in.len);
     }
@@ -157,9 +143,9 @@ impl StackShape {
         })
     }
 
-    /// Whether this is the shape of `stack`.
-    pub fn on(&self, stack: &Stack) -> bool {
-        (self.start - stack.start).abs() <= EDGE && (self.end - stack.end).abs() <= EDGE
+    /// Whether `t` is inside it.
+    pub fn holds(&self, t: f64) -> bool {
+        self.start - NEAR <= t && t <= self.end + NEAR
     }
 }
 
@@ -219,58 +205,120 @@ impl Track {
             let Some((lane, items)) = crossfaded.iter().find(|(id, _)| *id == region.lane) else { continue };
             out.extend(items.iter().filter_map(|item| clip(item, &region)).map(|item| Piece { lane: *lane, item, outer: None }));
         }
-        // A piece lies inside one item, and so inside one stack; main-lane pieces are in none.
-        let main = self.lanes[0].id;
-        for piece in out.iter_mut().filter(|p| p.lane != main) {
-            let mid = (piece.item.start + piece.item.end()) * 0.5;
-            if let Some(shape) = self.stack_shapes.iter().find(|s| s.start - NEAR <= mid && mid <= s.end + NEAR) {
-                piece.item.gain_db += shape.gain_db;
-                piece.outer = shape.envelope();
+        // A piece keeps the id of its item, and so is in its item's comp.
+        for piece in &mut out {
+            if let Some(comp) = self.comp_with(piece.item.id) {
+                piece.item.gain_db += comp.gain_db;
+                piece.outer = comp.envelope();
             }
         }
         out
     }
 
-    /// The items of the take lanes, which stacks are made of.
+    /// The items of the take lanes, which comps are made of.
     pub fn take_items(&self) -> impl Iterator<Item = &Item> {
         self.lanes.iter().skip(1).flat_map(|l| l.items.iter())
     }
 
-    /// The track's stacks, in order of time.
-    pub fn stacks(&self) -> Vec<Stack> {
-        stacks_of(self.take_items().collect())
+    pub fn find_comp(&self, id: CompId) -> Option<&Comp> {
+        self.comps.iter().find(|c| c.id == id)
     }
 
-    /// The stack that `at` is in. Where two meet, the later one.
-    pub fn stack_at(&self, at: f64) -> Option<Stack> {
-        self.stacks().into_iter().rev().find(|s| s.start - NEAR <= at && at <= s.end + NEAR)
+    /// The comp `item` is in.
+    pub fn comp_with(&self, item: ItemId) -> Option<&Comp> {
+        self.comps.iter().find(|c| c.items.contains(&item))
     }
 
-    /// The level and fades of `stack`: its own, or none.
-    pub fn shape_of(&self, stack: &Stack) -> StackShape {
-        self.stack_shapes.iter().find(|s| s.on(stack)).copied().unwrap_or(StackShape::plain(stack.start, stack.end))
+    /// The comp that `at` is in. Where two meet, the later one.
+    pub fn comp_at(&self, at: f64) -> Option<&Comp> {
+        self.comps.iter().rev().find(|c| c.holds(at))
     }
 }
 
-/// `items` run together where they truly overlap, in order of time.
-fn stacks_of(mut items: Vec<&Item>) -> Vec<Stack> {
-    items.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
-    let mut out: Vec<Stack> = Vec::new();
-    for item in items {
-        match out.last_mut() {
-            Some(last) if item.start < last.end - OVERLAP_MIN => {
-                last.end = last.end.max(item.end());
-                last.items.push(item.id);
+/// The comps of `track` put right after an edit, given the track as it was `before` it
+/// (`None` when it is new or just loaded). Run after every action (`Txn::fit_comps`):
+/// - members that are gone, or no longer on a take lane, leave their comp;
+/// - a take item in no comp joins the comp whose span (before or now) it overlaps most,
+///   else founds one of its own;
+/// - a comp without members goes, and each spans its members;
+/// - comps that come to overlap are merged. The one this edit changed keeps its id and
+///   level (the earlier one when both or neither changed); the fade in is the earlier
+///   one's and the fade out the later one's;
+/// - fades are shortened to fit.
+pub fn settle(track: &Track, before: Option<&Track>) -> Vec<Comp> {
+    let mut takes: Vec<&Item> = track.take_items().collect();
+    takes.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
+    let item = |id: ItemId| takes.iter().find(|i| i.id == id).copied();
+    let mut placed: Vec<ItemId> = Vec::with_capacity(takes.len());
+    let mut comps: Vec<Comp> = track.comps.clone();
+    for comp in &mut comps {
+        comp.items.retain(|id| {
+            let keep = item(*id).is_some() && !placed.contains(id);
+            if keep {
+                placed.push(*id);
             }
-            _ => out.push(Stack { start: item.start, end: item.end(), items: vec![item.id] }),
+            keep
+        });
+    }
+    let over = |c: &Comp, i: &Item| {
+        let hull = span(c.items.iter().filter_map(|id| item(*id)));
+        let (lo, hi) = hull.map_or((c.start, c.end), |(lo, hi)| (lo.min(c.start), hi.max(c.end)));
+        i.end().min(hi) - i.start.max(lo)
+    };
+    for orphan in takes.iter().filter(|i| !placed.contains(&i.id)) {
+        let best = comps.iter_mut().filter(|c| over(c, orphan) > OVERLAP_MIN).max_by(|a, b| {
+            let (a, b) = (over(a, orphan), over(b, orphan));
+            a.total_cmp(&b)
+        });
+        match best {
+            Some(comp) => {
+                comp.items.push(orphan.id);
+                (comp.start, comp.end) = (comp.start.min(orphan.start), comp.end.max(orphan.end()));
+            }
+            None => comps.push(Comp::new(vec![orphan.id], orphan.start, orphan.end())),
         }
+    }
+    comps.retain(|c| !c.items.is_empty());
+    for comp in &mut comps {
+        let (start, end) = span(comp.items.iter().filter_map(|id| item(*id))).expect("a comp left has members");
+        (comp.start, comp.end) = (start, end);
+    }
+    comps.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
+    let edited = |c: &Comp| {
+        let was = before.and_then(|b| b.find_comp(c.id));
+        was.is_none_or(|was| was.start != c.start || was.end != c.end || was.items != c.items)
+    };
+    let mut out: Vec<Comp> = Vec::with_capacity(comps.len());
+    for comp in comps {
+        match out.last_mut() {
+            Some(last) if comp.start < last.end - OVERLAP_MIN => {
+                let fade_in = if comp.start < last.start { comp.fade_in } else { last.fade_in };
+                let fade_out = if comp.end > last.end { comp.fade_out } else { last.fade_out };
+                let (start, end) = (last.start.min(comp.start), last.end.max(comp.end));
+                if edited(&comp) && !edited(last) {
+                    (last.id, last.gain_db) = (comp.id, comp.gain_db);
+                }
+                let mut items = std::mem::take(&mut last.items);
+                items.extend(&comp.items);
+                (last.start, last.end, last.fade_in, last.fade_out, last.items) = (start, end, fade_in, fade_out, items);
+            }
+            _ => out.push(comp),
+        }
+    }
+    for comp in &mut out {
+        comp.fit_fades();
     }
     out
 }
 
-/// The items of `track` that the shapes of its stacks are carried to: those of its take
-/// lanes, or, once it has none, those that were not on its main lane `before` the edit (what
-/// flattening left), since main-lane items never had a shape.
+/// From the start of the first of `items` to the end of the last.
+fn span<'a>(items: impl Iterator<Item = &'a Item>) -> Option<(f64, f64)> {
+    items.fold(None, |acc, i| Some(acc.map_or((i.start, i.end()), |(lo, hi): (f64, f64)| (lo.min(i.start), hi.max(i.end())))))
+}
+
+/// The items of `track` that the comps it had are worked into: those of its take lanes,
+/// or, once it has none, those that were not on its main lane `before` the edit (what
+/// flattening left), since main-lane items were in no comp.
 fn shaped_items<'a>(track: &'a Track, before: &Track) -> Vec<&'a Item> {
     if track.has_takes() {
         return track.take_items().collect();
@@ -279,94 +327,64 @@ fn shaped_items<'a>(track: &'a Track, before: &Track) -> Vec<&'a Item> {
     track.items().filter(|i| main.iter().all(|m| m.id != i.id)).collect()
 }
 
-/// The stack shapes of `track` carried over an edit, given the track as it was `before`:
-/// each goes to the stack that now holds the items its stack held. A stack that split
-/// gives each part its level, the fade in to the first and the fade out to the last;
-/// stacks that ran together give theirs the level and fade in of the first and the fade
-/// out of the last. A new item counts as being from the stack it lies over. Shapes whose
-/// items are all gone go; fades are shortened to fit; shapes that do nothing are left out.
-pub fn carry_shapes(track: &Track, before: &Track) -> Vec<StackShape> {
-    let items = shaped_items(track, before);
-    let (was, now) = (before.stacks(), stacks_of(items.clone()));
-    let from = |id: ItemId| -> Option<usize> {
-        if let Some(n) = was.iter().position(|s| s.items.contains(&id)) {
-            return Some(n);
-        }
-        let item = items.iter().find(|i| i.id == id)?;
-        let over = |s: &Stack| item.end().min(s.end) - item.start.max(s.start);
-        let best = was.iter().enumerate().filter(|(_, s)| over(s) > OVERLAP_MIN);
-        best.max_by(|a, b| over(a.1).total_cmp(&over(b.1))).map(|(n, _)| n)
-    };
-    let sources: Vec<Vec<usize>> = now
-        .iter()
-        .map(|stack| {
-            let mut found: Vec<usize> = stack.items.iter().filter_map(|id| from(*id)).collect();
-            found.sort_unstable();
-            found.dedup();
-            found
-        })
-        .collect();
-    // The first and the last of the stacks now that each stack before went to.
-    let first = |n: usize| sources.iter().position(|s| s.contains(&n));
-    let last = |n: usize| sources.iter().rposition(|s| s.contains(&n));
-    // A shape is on a stack as it was, or, given by this edit, on one as it is.
-    let shape_on = |stack: &Stack| track.stack_shapes.iter().find(|s| s.on(stack)).copied();
-    let mut out = Vec::new();
-    for (j, (stack, from)) in now.iter().zip(&sources).enumerate() {
-        let mut shape = match (from.first(), from.last()) {
-            (Some(&left), Some(&right)) => {
-                let (l, r) = (shape_on(&was[left]), shape_on(&was[right]));
-                let mut shape = StackShape::plain(stack.start, stack.end);
-                shape.gain_db = l.map_or(0.0, |l| l.gain_db);
-                if first(left) == Some(j) {
-                    shape.fade_in = l.map_or_else(Fade::default, |l| l.fade_in);
-                }
-                if last(right) == Some(j) {
-                    shape.fade_out = r.map_or_else(Fade::default, |r| r.fade_out);
-                }
-                shape
-            }
-            _ => shape_on(stack).unwrap_or(StackShape::plain(stack.start, stack.end)),
-        };
-        (shape.start, shape.end) = (stack.start, stack.end);
-        shape.fit_fades();
-        if !shape.is_plain() {
-            out.push(shape);
-        }
-    }
-    out
-}
-
-/// The items of `track` that change when `shapes` are worked into them, for a track that
+/// The items of `track` that change when `comps` are worked into them, for a track that
 /// is left with no takes and so has nowhere to keep them: the level goes into every item
-/// of the stack, the fade in onto its first item and the fade out onto its last, as far
-/// as they fit there and where they are longer than the item's own. Items that were on
-/// the main lane `before` the edit had no shape and are left alone.
-pub fn bake(track: &Track, before: &Track, shapes: &[StackShape]) -> Vec<Item> {
+/// in the comp's span, the fade in onto its first item and the fade out onto its last,
+/// as far as they fit there and where they are longer than the item's own. Items that
+/// were on the main lane `before` the edit were in no comp and are left alone.
+pub fn bake(track: &Track, before: &Track, comps: &[Comp]) -> Vec<Item> {
     let mut out = Vec::new();
-    for shape in shapes {
-        let mut items: Vec<Item> = shaped_items(track, before)
-            .into_iter()
-            .filter(|i| {
-                let mid = (i.start + i.end()) * 0.5;
-                shape.start - NEAR <= mid && mid <= shape.end + NEAR
-            })
-            .cloned()
-            .collect();
+    for comp in comps {
+        let mut items: Vec<Item> =
+            shaped_items(track, before).into_iter().filter(|i| comp.holds((i.start + i.end()) * 0.5)).cloned().collect();
         items.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
         let count = items.len();
         for (n, item) in items.iter_mut().enumerate() {
-            item.gain_db += shape.gain_db;
-            if n == 0 && shape.fade_in.len > item.fade_in.len {
-                item.fade_in = Fade { len: shape.fade_in.len.min(item.len - item.fade_out.len).max(0.0), ..shape.fade_in };
+            item.gain_db += comp.gain_db;
+            if n == 0 && comp.fade_in.len > item.fade_in.len {
+                item.fade_in = Fade { len: comp.fade_in.len.min(item.len - item.fade_out.len).max(0.0), ..comp.fade_in };
             }
-            if n + 1 == count && shape.fade_out.len > item.fade_out.len {
-                item.fade_out = Fade { len: shape.fade_out.len.min(item.len - item.fade_in.len).max(0.0), ..shape.fade_out };
+            if n + 1 == count && comp.fade_out.len > item.fade_out.len {
+                item.fade_out = Fade { len: comp.fade_out.len.min(item.len - item.fade_in.len).max(0.0), ..comp.fade_out };
             }
         }
         out.extend(items.into_iter().filter(|item| track.items().all(|was| was != item)));
     }
     out
+}
+
+/// Why `comps` cannot be the comps of a track, if they cannot: each runs from a time to a
+/// later one, in order without overlapping, with fades that fit and a level that is a
+/// number, and no item is in two.
+pub fn check_comps(comps: &[Comp]) -> Result<(), Error> {
+    for (n, comp) in comps.iter().enumerate() {
+        if !(comp.start.is_finite() && comp.end.is_finite() && comp.start >= 0.0 && comp.end > comp.start) {
+            return Err(Error::Invalid("a comp runs from a time to a later one".into()));
+        }
+        let fades = [comp.fade_in.len, comp.fade_out.len];
+        if fades.iter().any(|f| !f.is_finite() || *f < 0.0) || fades[0] + fades[1] > comp.len() + 1e-9 {
+            return Err(Error::Invalid("the fades of a comp are negative or longer than the comp".into()));
+        }
+        if comp.gain_db.is_nan() || comp.gain_db == f64::INFINITY {
+            return Err(Error::Invalid("the level of a comp is not a number".into()));
+        }
+        if comps.get(n + 1).is_some_and(|next| next.start < comp.end - OVERLAP_MIN) {
+            return Err(Error::Invalid("comps must be in order and not overlap".into()));
+        }
+        let later = &comps[n + 1..];
+        if later.iter().any(|c| c.id == comp.id) {
+            return Err(Error::Invalid(format!("comp {} is there twice", comp.id)));
+        }
+        if comp
+            .items
+            .iter()
+            .enumerate()
+            .any(|(k, id)| comp.items[k + 1..].contains(id) || later.iter().any(|c| c.items.contains(id)))
+        {
+            return Err(Error::Invalid("an item is in one comp at most".into()));
+        }
+    }
+    Ok(())
 }
 
 impl Track {

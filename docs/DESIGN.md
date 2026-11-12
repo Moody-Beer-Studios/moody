@@ -178,22 +178,29 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   take's items, and trimming or moving a take's item takes the comp along (a boundary on
   an edge follows it outwards, into free time only). Moving a take's item moves the part
   of the comp over it.
-- In the top row, each **stack** (a stretch where the track's take lanes overlap; items that
-  only touch are separate stacks) behaves as one item: a click selects all of its items on
-  every take lane, a drag moves them in time with the comp riding along, its edges trim the
-  takes there (inwards each take is cut back, outwards those on the edge grow as far as their
-  audio goes), and Delete removes them. A comp boundary on the edge of a stack has no handle
-  of its own: trimming the stack moves it.
-- Items on the main lane of a track with takes are ordinary items, in no stack: where the
+- In the top row, each **comp** is one object with an id of its own, like a bus its takes
+  play through. A take belongs to a comp because it was recorded or put there, not because
+  it overlaps: a take with no comp joins the one it lands on, or starts its own. A take that
+  goes to the main lane leaves its comp, and a comp with no takes left goes.
+- Comps on a track never overlap: when an edit makes two meet over each other they become
+  one, which keeps the id and level of the one that was edited and the outer fades of both.
+- A click on a comp selects the comp, not its takes; a click on a take in its lane row
+  selects that take alone. A drag on a comp moves its takes in time with the comp riding
+  along, its edges trim the takes there (inwards each take is cut back, outwards those on
+  the edge grow as far as their audio goes), and Delete, duplicate, split and mute work on
+  all of its takes, as one step. A split makes two comps. A comp boundary on the edge of a
+  comp has no handle of its own: trimming the comp moves it.
+- Items on the main lane of a track with takes are ordinary items, in no comp: where the
   comp leaves the main lane heard they are selected, moved (to other tracks too), copied,
   trimmed, faded and deleted like any other.
 - With the Select tool a drag on a take's item in its lane row moves it: to another lane row
   (the main row makes it an ordinary item, and an ordinary item dragged to a take lane
   becomes a take), and in time once the pointer has gone a little way sideways. The comp goes
   with it. `⌘` suspends snap, as everywhere.
-- A stack has its own level and fade-in and fade-out, laid over whatever its takes play, so
-  a fade can run across comp boundaries; main-lane items keep their own. They follow the stack when it is moved, split or
-  joined, and are worked into the items when the track loses its takes or is flattened.
+- A comp has its own level and fade-in and fade-out, laid over its takes' own, so a fade can
+  run across comp boundaries; main-lane items keep their own. They stay with the comp when
+  its takes are moved or trimmed, and are worked into the items when the track loses its
+  takes or is flattened.
 - Loop recording stacks one take per pass. `T` shows or hides take lanes.
 - *Flatten comp* turns the comp into ordinary items on request, and only on request.
 

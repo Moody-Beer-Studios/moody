@@ -11,8 +11,8 @@ mod section;
 mod tempo;
 
 pub use click::{Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
-pub use comp::{COMP_FADE, CompSeg, Crossfade, Envelope, OVERLAP_MIN, Piece, Region, Stack, StackShape};
-pub use id::{CompositionId, ItemId, LaneId, SectionId, SourceId, TrackId};
+pub use comp::{COMP_FADE, Comp, CompSeg, Crossfade, Envelope, OVERLAP_MIN, Piece, Region};
+pub use id::{CompId, CompositionId, ItemId, LaneId, SectionId, SourceId, TrackId};
 pub use op::Op;
 pub use project::{
     Colour, Composition, CompositionProps, Content, FORMAT, Fade, FadeShape, Input, Item, ItemRef, Lane, MIN_ITEM_LEN, Parent,

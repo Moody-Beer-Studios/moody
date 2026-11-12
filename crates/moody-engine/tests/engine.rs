@@ -609,10 +609,10 @@ fn a_comp_over_a_gap_in_the_take_is_silent_there_and_an_audition_plays_the_take_
 }
 
 #[test]
-fn a_stack_fade_runs_across_a_comp_boundary_and_its_level_is_heard_on_every_lane() {
+fn a_comp_fade_runs_across_a_comp_boundary_and_its_level_is_heard_on_every_lane() {
     let mut rig = Rig::new();
     let (track, main, take) = comped(&mut rig, 0.0, 6.0);
-    // Stacks are of takes: the main item becomes the first take, played around the other.
+    // Comps are of takes: the main item becomes the first take, played around the other.
     let item = rig.project.lane(main).unwrap().1.items[0].clone();
     rig.apply(Op::RemoveItem(item.id));
     let mut first = Lane::new("Take 1");
@@ -622,8 +622,9 @@ fn a_stack_fade_runs_across_a_comp_boundary_and_its_level_is_heard_on_every_lane
     let comp = vec![CompSeg::new(first_id, 0.0, 2.0), CompSeg::new(take, 2.0, 4.0), CompSeg::new(first_id, 4.0, 6.0)];
     rig.apply(Op::SetComp { track, comp });
     let linear = |len: f64| Fade { len, shape: FadeShape::Linear };
-    let shape = StackShape { gain_db: -6.0, fade_in: linear(1.0), fade_out: linear(4.0), ..StackShape::plain(0.0, 6.0) };
-    rig.apply(Op::SetStackShapes { track, shapes: vec![shape] });
+    let items = rig.project.track(track).unwrap().take_items().map(|i| i.id).collect();
+    let comp = Comp { gain_db: -6.0, fade_in: linear(1.0), fade_out: linear(4.0), ..Comp::new(items, 0.0, 6.0) };
+    rig.apply(Op::SetComps { track, comps: vec![comp] });
     let (left, _) = rig.render(48_000, 0.0, 6.0);
     let at = |secs: f64| (secs * 48_000.0) as usize;
     let g = 10f32.powf(-6.0 / 20.0);

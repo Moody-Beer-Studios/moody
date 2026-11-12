@@ -232,6 +232,11 @@ fn a_duplicated_track_comps_its_own_takes_and_a_split_without_a_selection_leaves
     s.run("track.duplicate", json!(null)).unwrap();
     let copy = s.project().all_tracks()[1].clone();
     assert_eq!(copy.comp[0].lane, copy.lanes[1].id);
+    // Its comp is its own, of its own takes.
+    let takes: Vec<ItemId> = copy.take_items().map(|i| i.id).collect();
+    assert_eq!((copy.comps.len(), copy.comps[0].items.len()), (1, 2));
+    assert!(copy.comps[0].items.iter().all(|i| takes.contains(i)));
+    assert_ne!(copy.comps[0].id, track(&s, id).comps[0].id);
     // An ordinary item on the main lane, lying over the takes.
     let mut item = track(&s, id).lanes[2].items[0].clone();
     (item.id, item.start, item.len) = (ItemId::new(), 3.5, 1.0);
@@ -473,7 +478,7 @@ fn moving_a_take_item_to_another_take_takes_its_comp_along_and_to_the_main_lane_
     assert_eq!(track(&s, id).lanes[0].items[0].id, take);
     assert_eq!(comp(&s, id), [(0.0, 3.0, 1), (7.0, 10.0, 1), (12.0, 14.0, 3)]);
     assert_eq!(heard(&s, id), sound);
-    assert!(track(&s, id).stacks().iter().all(|st| !st.items.contains(&take)), "in no stack");
+    assert!(track(&s, id).comp_with(take).is_none(), "in no comp");
     // And back from the main lane to a take: made heard where it was, crossfades and all.
     move_item(&mut s, lanes[2], 0.0);
     assert_eq!(track(&s, id).comp, start.track(id).unwrap().comp);

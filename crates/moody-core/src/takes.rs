@@ -1,14 +1,15 @@
 //! Take lanes and the comp (SPEC C-1 to C-6). These actions change which lane plays when,
 //! and the lanes themselves; none of them cuts, trims or moves an item, except
 //! `comp.flatten`, which is asked for by name (C-5), `comp.trim`, which trims the takes
-//! at the edge of a stack, and `take.move_item`, which moves one item among the lanes.
+//! at the edge of a comp, `comp.move`, which moves its takes, and `take.move_item`, which
+//! moves one item among the lanes.
 
 use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, TIMELINE, always, edit, has_tracks};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
 use moody_model::comp::{assign, keep_heard, overlay, spans, tidy, within};
-use moody_model::{CompSeg, Fade, FadeShape, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN, Op, StackShape, Track, TrackId};
+use moody_model::{Comp, CompId, CompSeg, Fade, FadeShape, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN, Op, Track, TrackId};
 
 /// A boundary given as a time is found within this of where it is.
 const TOUCH: f64 = 1e-6;
@@ -34,23 +35,19 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("len", "Crossfade length, seconds", None),
         Param::text("shape", "\"equal_power\" or \"linear\"", Some("equal_power")),
     ];
-    const LEVEL: &[Param] = &[
-        Param::text("track", "A track's id", None),
-        Param::num("at", "A time inside the stack, seconds", None),
-        Param::num("db", "Level in decibels", None),
-    ];
-    const STACK_FADE: &[Param] = &[
-        Param::text("track", "A track's id", None),
-        Param::num("at", "A time inside the stack, seconds", None),
+    const LEVEL: &[Param] = &[Param::text("comp", "A comp's id", None), Param::num("db", "Level in decibels", None)];
+    const COMP_FADE: &[Param] = &[
+        Param::text("comp", "A comp's id", None),
         Param::num("seconds", "Fade length", None),
         Param::text("shape", "\"equal_power\" or \"linear\"; empty keeps the one it has", Some("")),
     ];
     const TRIM: &[Param] = &[
-        Param::text("track", "A track's id", None),
-        Param::num("at", "A time inside the stack, seconds", None),
+        Param::text("comp", "A comp's id", None),
         Param::text("edge", "\"start\" or \"end\"", None),
         Param::num("to", "Where that edge goes, seconds", None),
     ];
+    const COMP_MOVE: &[Param] =
+        &[Param::text("comp", "A comp's id", None), Param::num("seconds", "Distance in seconds; negative is earlier", None)];
     const MOVE_ITEM: &[Param] = &[
         Param::text("item", "An item's id, on a lane of a track with takes", None),
         Param::text("lane", "The lane of the same track it goes to; the main lane makes it an ordinary item", None),
@@ -69,23 +66,24 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             if db.is_nan() || db == f64::INFINITY {
                 return Err(Error::Refused("a level is a number of decibels".into()));
             }
-            shape_stack(t, a, |shape| shape.gain_db = db)
+            shape_comp(t, a, |comp| comp.gain_db = db)
         }),
-        edit("comp.set_fade_in", "Set comp fade in", TIMELINE, STACK_FADE, always, |t, a| {
+        edit("comp.set_fade_in", "Set comp fade in", TIMELINE, COMP_FADE, always, |t, a| {
             let (len, kind) = (a.num("seconds"), fade_shape(a.text("shape"))?);
-            shape_stack(t, a, |shape| {
-                let room = shape.end - shape.start - shape.fade_out.len;
-                shape.fade_in = Fade { len: len.clamp(0.0, room.max(0.0)), shape: kind.unwrap_or(shape.fade_in.shape) };
+            shape_comp(t, a, |comp| {
+                let room = comp.len() - comp.fade_out.len;
+                comp.fade_in = Fade { len: len.clamp(0.0, room.max(0.0)), shape: kind.unwrap_or(comp.fade_in.shape) };
             })
         }),
-        edit("comp.set_fade_out", "Set comp fade out", TIMELINE, STACK_FADE, always, |t, a| {
+        edit("comp.set_fade_out", "Set comp fade out", TIMELINE, COMP_FADE, always, |t, a| {
             let (len, kind) = (a.num("seconds"), fade_shape(a.text("shape"))?);
-            shape_stack(t, a, |shape| {
-                let room = shape.end - shape.start - shape.fade_in.len;
-                shape.fade_out = Fade { len: len.clamp(0.0, room.max(0.0)), shape: kind.unwrap_or(shape.fade_out.shape) };
+            shape_comp(t, a, |comp| {
+                let room = comp.len() - comp.fade_in.len;
+                comp.fade_out = Fade { len: len.clamp(0.0, room.max(0.0)), shape: kind.unwrap_or(comp.fade_out.shape) };
             })
         }),
-        edit("comp.trim", "Trim comp", TIMELINE, TRIM, always, trim_stack),
+        edit("comp.trim", "Trim comp", TIMELINE, TRIM, always, trim_comp),
+        edit("comp.move", "Move comp", TIMELINE, COMP_MOVE, always, move_comp),
         edit("take.move_item", "Move take item", TIMELINE, MOVE_ITEM, always, move_item),
         edit("take.rename", "Rename take", TIMELINE, RENAME, always, |t, a| {
             let name = a.text("name").trim().to_string();
@@ -229,37 +227,39 @@ fn fade_shape(name: &str) -> Result<Option<FadeShape>, Error> {
     }
 }
 
-/// Changes the level or fades of the stack at the `at` argument on the `track` argument:
-/// the top row of a track with takes, worked on as one item.
-fn shape_stack(t: &mut Txn, args: &Args, change: impl FnOnce(&mut StackShape)) -> Result<(), Error> {
-    let track = track_arg(t, args)?;
-    if !track.has_takes() {
-        return Err(Error::Refused(format!("track {} has no takes; its items have levels and fades of their own", track.id)));
-    }
-    let at = args.num("at");
-    let stack = track.stack_at(at).ok_or_else(|| Error::Refused(format!("track {} has nothing at {at:.3} s", track.id)))?;
-    let mut shape = track.shape_of(&stack);
-    change(&mut shape);
-    shape.fit_fades();
-    let mut shapes: Vec<StackShape> = track.stack_shapes.iter().copied().filter(|s| !s.on(&stack)).collect();
-    if !shape.is_plain() {
-        shapes.push(shape);
-    }
-    shapes.sort_by(|a, b| a.start.total_cmp(&b.start));
-    if shapes == track.stack_shapes {
-        return Ok(());
-    }
-    t.apply(Op::SetStackShapes { track: track.id, shapes })
+/// The comp named by the `comp` argument, with the track it is on.
+pub(crate) fn comp_arg(t: &Txn, args: &Args) -> Result<(Track, Comp), Error> {
+    let text = args.text("comp");
+    let id: CompId = text.parse().map_err(|_| Error::Refused(format!("\"{text}\" is not a comp id")))?;
+    let (track, comp) = t.project().comp(id).ok_or_else(|| Error::Refused(format!("there is no comp {id}")))?;
+    Ok((track.clone(), comp.clone()))
 }
 
-/// Trims the stack at `at` at one edge, as an item is trimmed: inwards, every take item of
-/// it that reaches past `to` is cut back to it, its audio staying where it is; outwards,
-/// the items whose edge was the stack's grow, each as far as its source reaches. No item
-/// is made shorter than an item can be. The comp follows as for any trim (`Txn::fit_comps`).
-fn trim_stack(t: &mut Txn, args: &Args) -> Result<(), Error> {
-    let track = track_arg(t, args)?;
-    let at = args.num("at");
-    let stack = track.stack_at(at).ok_or_else(|| Error::Refused(format!("track {} has no takes at {at:.3} s", track.id)))?;
+/// Replaces the comp with `comp`'s id on `track` by `comp`, when that changes anything.
+pub(crate) fn put_comp(t: &mut Txn, track: &Track, comp: Comp) -> Result<(), Error> {
+    let comps: Vec<Comp> = track.comps.iter().map(|c| if c.id == comp.id { comp.clone() } else { c.clone() }).collect();
+    if comps == track.comps {
+        return Ok(());
+    }
+    t.apply(Op::SetComps { track: track.id, comps })
+}
+
+/// Changes the level or fades of the comp named by the `comp` argument: the top row of a
+/// track with takes, worked on as one item.
+fn shape_comp(t: &mut Txn, args: &Args, change: impl FnOnce(&mut Comp)) -> Result<(), Error> {
+    let (track, mut comp) = comp_arg(t, args)?;
+    change(&mut comp);
+    comp.fit_fades();
+    put_comp(t, &track, comp)
+}
+
+/// Trims the comp at one edge, as an item is trimmed: inwards, every take of it that
+/// reaches past `to` is cut back to it, its audio staying where it is; outwards, the takes
+/// whose edge was the comp's grow, each as far as its source reaches. No item is made
+/// shorter than an item can be. The comp spans its takes, so it follows, as the comp
+/// segments do for any trim (`Txn::fit_comps`).
+fn trim_comp(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let (track, comp) = comp_arg(t, args)?;
     let start = match args.text("edge") {
         "start" => true,
         "end" => false,
@@ -269,7 +269,7 @@ fn trim_stack(t: &mut Txn, args: &Args) -> Result<(), Error> {
     if !to.is_finite() {
         return Err(Error::Refused("a trim goes to a time".into()));
     }
-    let items: Vec<Item> = track.take_items().filter(|i| stack.items.contains(&i.id)).cloned().collect();
+    let items: Vec<Item> = track.take_items().filter(|i| comp.items.contains(&i.id)).cloned().collect();
     let to = match start {
         true => items.iter().fold(to, |to, i| to.min(i.end() - MIN_ITEM_LEN)).max(0.0),
         false => items.iter().fold(to, |to, i| to.max(i.start + MIN_ITEM_LEN)),
@@ -278,10 +278,10 @@ fn trim_stack(t: &mut Txn, args: &Args) -> Result<(), Error> {
     for item in items {
         let edge = if start { item.start } else { item.end() };
         let (outer, reaches) = match start {
-            true => (to < stack.start, item.start < to),
-            false => (to > stack.end, item.end() > to),
+            true => (to < comp.start, item.start < to),
+            false => (to > comp.end, item.end() > to),
         };
-        let on_edge = (edge - if start { stack.start } else { stack.end }).abs() <= EDGE;
+        let on_edge = (edge - if start { comp.start } else { comp.end }).abs() <= EDGE;
         if !(if outer { on_edge } else { reaches }) {
             continue;
         }
@@ -293,6 +293,23 @@ fn trim_stack(t: &mut Txn, args: &Args) -> Result<(), Error> {
         if trimmed != item {
             t.apply(Op::SetItem(trimmed))?;
         }
+    }
+    Ok(())
+}
+
+/// Moves every take of a comp by `seconds`, no earlier than time zero, on the lanes they
+/// are on. The comp spans them and its segments ride along (`comp::fit`).
+fn move_comp(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let (track, comp) = comp_arg(t, args)?;
+    let by = args.num("seconds").max(-comp.start);
+    if !by.is_finite() {
+        return Err(Error::Refused("a move is a number of seconds".into()));
+    }
+    if by == 0.0 {
+        return Ok(());
+    }
+    for item in track.take_items().filter(|i| comp.items.contains(&i.id)) {
+        t.apply(Op::SetItem(Item { start: item.start + by, ..item.clone() }))?;
     }
     Ok(())
 }
@@ -397,9 +414,9 @@ fn flatten(t: &mut Txn, _: &Args) -> Result<(), Error> {
     }
     for track in tracks {
         let main = &track.lanes[0];
-        // The stacks' levels and fades are worked into what this leaves once the takes
+        // The comps' levels and fades are worked into what this leaves once the takes
         // are gone, as for any track that loses its takes (`Txn::fit_comps`).
-        let pieces = Track { stack_shapes: Vec::new(), ..track.clone() }.pieces(None);
+        let pieces = Track { comps: Vec::new(), ..track.clone() }.pieces(None);
         t.apply(Op::SetComp { track: track.id, comp: Vec::new() })?;
         for lane in &track.lanes[1..] {
             t.apply(Op::RemoveLane(lane.id))?;
@@ -468,7 +485,7 @@ fn new_take(t: &mut Txn, track: TrackId, items: Vec<Item>) -> Result<LaneId, Err
 
 /// Puts a recording on a new take lane at the bottom of `track` and has the comp play it
 /// from start to end (R-5). What it was recorded over on the main lane becomes a take of
-/// its own first, played where it was heard, so that every take of the stack really is one
+/// its own first, played where it was heard, so that every take of the comp really is one
 /// and the same is heard outside the recording.
 pub(crate) fn record_take(t: &mut Txn, track: TrackId, item: Item) -> Result<LaneId, Error> {
     let (start, end) = (item.start, item.end());

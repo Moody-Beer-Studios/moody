@@ -5,7 +5,7 @@
 use crate::Error;
 use crate::actions::{self, ActionDef, Run};
 use crate::args::Args;
-use moody_model::{Composition, CompositionId, Item, ItemId, LaneId, Op, Project, Track, TrackId};
+use moody_model::{Comp, CompId, Composition, CompositionId, Item, ItemId, LaneId, Op, Project, Track, TrackId};
 use std::collections::BTreeSet;
 
 /// State that belongs to the window, not the document. It is not saved with the project
@@ -51,6 +51,8 @@ impl View {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Selection {
     pub items: BTreeSet<ItemId>,
+    /// Comps, selected as themselves: selecting one selects none of its takes.
+    pub comps: BTreeSet<CompId>,
     pub tracks: BTreeSet<TrackId>,
 }
 
@@ -128,32 +130,40 @@ impl Txn<'_> {
     /// comp or take items this transaction changed are looked at, so a document that
     /// breaks the rule opens as it is and is put right when that track is next edited.
     /// `before` is the tracks with takes as they were when the transaction began.
-    /// The level and fades of stacks are kept the same way: carried to where the items
-    /// of their stack went, and worked into the items when the track has no takes left.
+    /// The comps (`Comp`) are kept to their rules the same way (`comp::settle`), and worked
+    /// into the items when the track has no takes left.
     fn fit_comps(&mut self, before: &[Track]) -> Result<(), Error> {
-        for was in before {
-            let Some(now) = self.project.track(was.id) else { continue };
+        let mut ids: Vec<TrackId> = before.iter().map(|t| t.id).collect();
+        let now: Vec<TrackId> = self.project.all_tracks().into_iter().filter(|t| t.has_takes()).map(|t| t.id).collect();
+        ids.extend(now.into_iter().filter(|id| before.iter().all(|t| t.id != *id)));
+        for id in ids {
+            let was = before.iter().find(|t| t.id == id);
+            let Some(now) = self.project.track(id) else { continue };
             let items = |t: &Track| t.lanes.iter().map(|l| (l.id, l.items.clone())).collect::<Vec<_>>();
-            if now.comp == was.comp && now.stack_shapes == was.stack_shapes && items(now) == items(was) {
+            if was.is_some_and(|was| now.comp == was.comp && now.comps == was.comps && items(now) == items(was)) {
                 continue;
             }
-            let comp = moody_model::comp::fit(now, Some(was));
-            if comp != now.comp {
-                self.apply(Op::SetComp { track: was.id, comp })?;
+            if let Some(was) = was {
+                let comp = moody_model::comp::fit(now, Some(was));
+                if comp != now.comp {
+                    self.apply(Op::SetComp { track: id, comp })?;
+                }
             }
-            let now = self.project.track(was.id).expect("the track was just found");
-            let shapes = moody_model::comp::carry_shapes(now, was);
+            let now = self.project.track(id).expect("the track was just found");
             if !now.has_takes() {
-                // No hidden level: what the stacks had goes into the items.
-                let baked = moody_model::comp::bake(now, was, &shapes);
-                if !now.stack_shapes.is_empty() {
-                    self.apply(Op::SetStackShapes { track: was.id, shapes: Vec::new() })?;
+                // No hidden level: what the comps had goes into the items.
+                let baked = was.map(|was| moody_model::comp::bake(now, was, &now.comps)).unwrap_or_default();
+                if !now.comps.is_empty() {
+                    self.apply(Op::SetComps { track: id, comps: Vec::new() })?;
                 }
                 for item in baked {
                     self.apply(Op::SetItem(item))?;
                 }
-            } else if shapes != now.stack_shapes {
-                self.apply(Op::SetStackShapes { track: was.id, shapes })?;
+                continue;
+            }
+            let comps = moody_model::comp::settle(now, was);
+            if comps != now.comps {
+                self.apply(Op::SetComps { track: id, comps })?;
             }
         }
         Ok(())
@@ -167,6 +177,23 @@ impl Txn<'_> {
     /// The selected items with their track and lane, in track order, then by start.
     pub fn selected_items(&self) -> Vec<Placed> {
         self.items().into_iter().filter(|p| self.view.selection.items.contains(&p.item.id)).collect()
+    }
+
+    /// The selected items and the takes of the selected comps, each once, in track order,
+    /// then by start: what the actions that move, copy, cut or remove things work on.
+    pub fn selected_with_comps(&self) -> Vec<Placed> {
+        let selection = &self.view.selection;
+        let tracks = self.composition().tracks_flat();
+        let comps = tracks.iter().flat_map(|(t, _)| t.comps.iter()).filter(|c| selection.comps.contains(&c.id));
+        let members: Vec<ItemId> = comps.flat_map(|c| c.items.iter().copied()).collect();
+        self.items().into_iter().filter(|p| selection.items.contains(&p.item.id) || members.contains(&p.item.id)).collect()
+    }
+
+    /// The selected comps of the composition being edited, with their tracks, in order.
+    pub fn selected_comps(&self) -> Vec<(TrackId, Comp)> {
+        let tracks = self.composition().tracks_flat();
+        let comps = tracks.iter().flat_map(|(t, _)| t.comps.iter().map(move |c| (t.id, c)));
+        comps.filter(|(_, c)| self.view.selection.comps.contains(&c.id)).map(|(t, c)| (t, c.clone())).collect()
     }
 
     /// Every item of the composition being edited, in track order, then by start.
@@ -425,6 +452,9 @@ impl Session {
             selection.items.retain(|id| alive.contains(id));
         }
         selection.tracks.retain(|id| project.track(*id).is_some());
+        if !selection.comps.is_empty() {
+            selection.comps.retain(|id| project.comp(*id).is_some());
+        }
         // An audition stops with its lane.
         if self.view.audition.is_some_and(|lane| project.lane(lane).is_none()) {
             self.view.audition = None;

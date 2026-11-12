@@ -219,7 +219,8 @@ impl App {
             // Worked as on any track: a trim leaves the audio where it is, as far as its
             // source reaches. The comp keeps to the item: a boundary on the edge follows it.
             let orig = Box::new(found.item.clone());
-            self.session.view_mut().selection.items = [id].into();
+            let selection = &mut self.session.view_mut().selection;
+            (selection.items, selection.comps) = ([id].into(), Default::default());
             self.press = Press::Item { id, zone, at: p, orig, moved: false, copy: false };
             return true;
         }
@@ -227,7 +228,8 @@ impl App {
             && let Some(found) = self.session.project().item(id)
         {
             let (track, orig) = (found.track.id, Box::new(found.item.clone()));
-            self.session.view_mut().selection.items = [id].into();
+            let selection = &mut self.session.view_mut().selection;
+            (selection.items, selection.comps) = ([id].into(), Default::default());
             self.press = Press::TakeMove { id, track, at: p, orig, moved: false, free: false };
             return true;
         }
@@ -423,9 +425,8 @@ impl App {
 }
 
 /// The comp boundaries of `track` that have a handle: not those at the start or end of a
-/// stack, where trimming the stack does the job (`comp.trim`).
+/// comp, where trimming the comp does the job (`comp.trim`).
 fn handles(track: &Track) -> Vec<f64> {
-    let stacks = track.stacks();
-    let on_edge = |at: f64| stacks.iter().any(|s| (s.start - at).abs() < 1e-6 || (s.end - at).abs() < 1e-6);
+    let on_edge = |at: f64| track.comps.iter().any(|c| (c.start - at).abs() < 1e-6 || (c.end - at).abs() < 1e-6);
     boundaries(&track.comp).into_iter().filter(|at| !on_edge(*at)).collect()
 }

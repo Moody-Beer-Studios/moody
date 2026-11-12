@@ -257,7 +257,7 @@ impl Processor {
                 let b = (frames_until(item.end - t0, rate) as usize).min(n);
                 let (fade_in, fade_out) = (item.fade_in, item.fade_out);
                 let (in_end, out_start) = (item.start + fade_in.len, item.end - fade_out.len);
-                // The stack's fades, when this block reaches into them.
+                // The comp's fades, when this block reaches into them.
                 let outer = item.outer.filter(|o| {
                     (o.fade_in.len > 0.0 && t0 < o.start + o.fade_in.len) || (o.fade_out.len > 0.0 && t1 > o.end - o.fade_out.len)
                 });

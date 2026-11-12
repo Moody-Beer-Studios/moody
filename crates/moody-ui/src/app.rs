@@ -1186,7 +1186,7 @@ impl App {
             self.press = Press::None;
         } else {
             let selection = &self.session.view().selection;
-            let selected = !selection.items.is_empty() || !selection.tracks.is_empty();
+            let selected = !selection.items.is_empty() || !selection.comps.is_empty() || !selection.tracks.is_empty();
             self.act(if selected || self.session.view().range.is_none() { "select.none" } else { "range.clear" }, Value::Null);
         }
     }

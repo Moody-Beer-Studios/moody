@@ -44,7 +44,7 @@ pub(crate) struct PlanItem {
     pub gain: f32,
     pub fade_in: Fade,
     pub fade_out: Fade,
-    /// The fades of the stack the item is in, laid over its own (DESIGN §7, Takes).
+    /// The fades of the comp the item is in, laid over its own (DESIGN §7, Takes).
     pub outer: Option<Envelope>,
     pub content: PlanContent,
 }

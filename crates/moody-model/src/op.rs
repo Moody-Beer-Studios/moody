@@ -3,8 +3,8 @@
 //! journal will record, which is why they serialise.
 
 use crate::{
-    CompSeg, CompositionId, CompositionProps, Content, Error, Item, ItemId, Lane, LaneId, Project, Source, SourceId, StackShape,
-    Track, TrackId, TrackProps, TrackSlot,
+    Comp, CompSeg, CompositionId, CompositionProps, Content, Error, Item, ItemId, Lane, LaneId, Project, Source, SourceId, Track,
+    TrackId, TrackProps, TrackSlot,
 };
 use serde::{Deserialize, Serialize};
 
@@ -61,10 +61,10 @@ pub enum Op {
         track: TrackId,
         comp: Vec<CompSeg>,
     },
-    /// Replaces the level and fades a track keeps for its stacks.
-    SetStackShapes {
+    /// Replaces a track's comps (`Comp`).
+    SetComps {
         track: TrackId,
-        shapes: Vec<StackShape>,
+        comps: Vec<Comp>,
     },
 }
 
@@ -216,10 +216,10 @@ impl Op {
                 crate::comp::check(found, &comp)?;
                 Ok(Op::SetComp { track, comp: std::mem::replace(&mut found.comp, comp) })
             }
-            Op::SetStackShapes { track, shapes } => {
-                check_shapes(&shapes)?;
+            Op::SetComps { track, comps } => {
+                crate::comp::check_comps(&comps)?;
                 let found = project.track_mut(track)?;
-                Ok(Op::SetStackShapes { track, shapes: std::mem::replace(&mut found.stack_shapes, shapes) })
+                Ok(Op::SetComps { track, comps: std::mem::replace(&mut found.comps, comps) })
             }
         }
     }
@@ -228,29 +228,8 @@ impl Op {
 /// The comps of a track and of its children name their own take lanes.
 fn check_comps(track: &Track) -> Result<(), Error> {
     crate::comp::check(track, &track.comp)?;
-    check_shapes(&track.stack_shapes)?;
+    crate::comp::check_comps(&track.comps)?;
     track.children.iter().try_for_each(check_comps)
-}
-
-/// Stack shapes run from a time to a later one, in order without overlapping, with fades
-/// that fit and a level that is a number.
-fn check_shapes(shapes: &[StackShape]) -> Result<(), Error> {
-    for (n, shape) in shapes.iter().enumerate() {
-        if !(shape.start.is_finite() && shape.end.is_finite() && shape.start >= 0.0 && shape.end > shape.start) {
-            return Err(Error::Invalid("a stack runs from a time to a later one".into()));
-        }
-        let fades = [shape.fade_in.len, shape.fade_out.len];
-        if fades.iter().any(|f| !f.is_finite() || *f < 0.0) || fades[0] + fades[1] > shape.end - shape.start + 1e-9 {
-            return Err(Error::Invalid("the fades of a stack are negative or longer than the stack".into()));
-        }
-        if shape.gain_db.is_nan() || shape.gain_db == f64::INFINITY {
-            return Err(Error::Invalid("the level of a stack is not a number".into()));
-        }
-        if shapes.get(n + 1).is_some_and(|next| next.start < shape.end - 1e-9) {
-            return Err(Error::Invalid("stacks must be in order and not overlap".into()));
-        }
-    }
-    Ok(())
 }
 
 fn sort(items: &mut [Item]) {
