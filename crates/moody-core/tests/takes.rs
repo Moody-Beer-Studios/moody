@@ -218,11 +218,189 @@ fn a_tempo_change_carries_the_comp_with_the_takes_it_plays() {
     let take = track(&s, id).lanes[1].items[0].clone();
     s.run("tempo.set", json!({ "bpm": 60.0, "at_bar": 1 })).unwrap();
     // The take is musical and moved with its beats, and the comp moved with it. Lengths
-    // are not stretched, so the range still reaches to where its beat went.
+    // are not stretched, so the range is cut back to where the take's audio now ends.
     let moved = &track(&s, id).lanes[1].items[0];
     assert!((moved.start - take.start * 2.0).abs() < 1e-9);
     let seg = track(&s, id).comp[0];
-    assert!((seg.start - moved.start).abs() < 1e-9 && (seg.end - 12.0).abs() < 1e-9, "{seg:?}");
+    assert!((seg.start - moved.start).abs() < 1e-9 && (seg.end - moved.end()).abs() < 1e-9, "{seg:?}");
     s.undo();
     assert_eq!(spans(&s, id)[0].0, 2.0, "one step takes the comp back too");
+}
+
+/// Selects `item` and runs `action` on it.
+fn on_item(s: &mut Session, item: ItemId, action: &str, args: serde_json::Value) {
+    s.view_mut().selection.items = [item].into();
+    s.run(action, args).unwrap();
+}
+
+#[test]
+fn trimming_a_take_shorter_cuts_its_part_of_the_comp_back_in_the_same_step() {
+    let (mut s, id) = fixture();
+    let take = record(&mut s, id, 3.0, 7.0);
+    let lane = track(&s, id).lanes[1].id;
+    let before = s.project().clone();
+    on_item(&mut s, take, "item.trim_by", json!({ "end": -1.0 }));
+    assert_eq!(spans(&s, id), [(3.0, 6.0, lane)]);
+    on_item(&mut s, take, "item.trim_by", json!({ "start": 1.0 }));
+    assert_eq!(spans(&s, id), [(4.0, 6.0, lane)]);
+    assert!(s.undo() && s.undo());
+    assert_eq!(s.project(), &before, "the item and the comp come back together");
+    // One gesture is one step: both edges at once, then a single undo.
+    on_item(&mut s, take, "item.trim_by", json!({ "start": 0.5, "end": -0.5 }));
+    assert_eq!(spans(&s, id), [(3.5, 6.5, lane)]);
+    assert!(s.undo());
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn a_segment_trimmed_away_altogether_is_removed() {
+    let (mut s, id) = fixture();
+    let take = record(&mut s, id, 3.0, 7.0);
+    let (main, lane) = (track(&s, id).lanes[0].id, track(&s, id).lanes[1].id);
+    s.run("comp.assign", json!({ "lane": main.to_string(), "start": 5.0, "end": 7.0 })).unwrap();
+    assert_eq!(spans(&s, id), [(3.0, 5.0, lane)]);
+    on_item(&mut s, take, "item.trim_by", json!({ "start": 2.5 }));
+    assert!(spans(&s, id).is_empty(), "the take has no audio left under its segment");
+    assert!(s.undo());
+    assert_eq!(spans(&s, id), [(3.0, 5.0, lane)]);
+}
+
+#[test]
+fn trimming_a_take_longer_moves_the_edges_of_its_segment_that_sat_on_it_out_to_follow() {
+    let (mut s, id) = fixture();
+    let take = record(&mut s, id, 3.0, 7.0);
+    let lane = track(&s, id).lanes[1].id;
+    let before = s.project().clone();
+    // Pre-roll behind the punch is one gesture: the segment comes with the edge.
+    on_item(&mut s, take, "item.trim_by", json!({ "start": -1.0 }));
+    assert_eq!(spans(&s, id), [(2.0, 7.0, lane)]);
+    assert_eq!(s.project().track(id).unwrap().lanes[1].items[0].start, 2.0);
+    on_item(&mut s, take, "item.trim_by", json!({ "end": 2.0 }));
+    assert_eq!(spans(&s, id), [(2.0, 9.0, lane)]);
+    assert!(s.undo() && s.undo());
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn a_segment_follows_an_edge_out_only_into_time_no_other_segment_has() {
+    let (mut s, id) = fixture();
+    let take = record(&mut s, id, 3.0, 7.0);
+    record(&mut s, id, 2.0, 2.5);
+    let lanes: Vec<LaneId> = track(&s, id).lanes.iter().map(|l| l.id).collect();
+    assert_eq!(spans(&s, id), [(2.0, 2.5, lanes[2]), (3.0, 7.0, lanes[1])]);
+    on_item(&mut s, take, "item.trim_by", json!({ "start": -1.0 }));
+    assert_eq!(spans(&s, id), [(2.0, 2.5, lanes[2]), (2.5, 7.0, lanes[1])], "it stops at its neighbour");
+    // A segment whose edge was not on the edge of the item stays where it is.
+    let main = lanes[0];
+    s.run("comp.assign", json!({ "lane": main.to_string(), "start": 2.5, "end": 4.0 })).unwrap();
+    on_item(&mut s, take, "item.trim_by", json!({ "start": -0.5 }));
+    assert_eq!(spans(&s, id), [(2.0, 2.5, lanes[2]), (4.0, 7.0, lanes[1])]);
+}
+
+#[test]
+fn a_boundary_cannot_be_dragged_past_the_audio_of_the_take_that_grows() {
+    let (mut s, id) = fixture();
+    record(&mut s, id, 3.0, 7.0);
+    let lane = track(&s, id).lanes[1].id;
+    let main = track(&s, id).lanes[0].id;
+    let move_to =
+        |s: &mut Session, at: f64, to: f64| s.run("comp.move_boundary", json!({ "track": id.to_string(), "at": at, "to": to }));
+    s.run("comp.assign", json!({ "lane": main.to_string(), "start": 4.0, "end": 7.0 })).unwrap();
+    assert_eq!(spans(&s, id), [(3.0, 4.0, lane)]);
+    move_to(&mut s, 4.0, 9.0).unwrap();
+    assert_eq!(spans(&s, id), [(3.0, 7.0, lane)], "the outer end stops where the take's item ends");
+    move_to(&mut s, 3.0, 0.5).unwrap();
+    assert_eq!(spans(&s, id), [(3.0, 7.0, lane)], "and so does the start");
+    // Between two takes the one that grows is held by its own audio.
+    let (mut s, id) = fixture();
+    let move_to =
+        |s: &mut Session, at: f64, to: f64| s.run("comp.move_boundary", json!({ "track": id.to_string(), "at": at, "to": to }));
+    record(&mut s, id, 2.0, 6.0);
+    record(&mut s, id, 4.0, 8.0);
+    let lanes: Vec<LaneId> = track(&s, id).lanes.iter().map(|l| l.id).collect();
+    s.run("comp.assign", json!({ "lane": lanes[1].to_string(), "start": 2.0, "end": 5.0 })).unwrap();
+    assert_eq!(spans(&s, id), [(2.0, 5.0, lanes[1]), (5.0, 8.0, lanes[2])]);
+    move_to(&mut s, 5.0, 7.0).unwrap();
+    assert_eq!(spans(&s, id), [(2.0, 6.0, lanes[1]), (6.0, 8.0, lanes[2])]);
+    move_to(&mut s, 6.0, 1.0).unwrap();
+    assert_eq!(spans(&s, id), [(2.0, 4.0, lanes[1]), (4.0, 8.0, lanes[2])]);
+}
+
+#[test]
+fn a_swipe_is_clipped_to_the_audio_of_the_take_and_makes_one_segment_for_each_item() {
+    let (mut s, id) = fixture();
+    record(&mut s, id, 2.0, 4.0);
+    let lane = track(&s, id).lanes[1].id;
+    let mut second = track(&s, id).lanes[1].items[0].clone();
+    (second.id, second.start) = (ItemId::new(), 6.0);
+    s.edit("Add", |t| t.apply(Op::InsertItem { lane, item: second })).unwrap();
+    let main = track(&s, id).lanes[0].id;
+    s.run("comp.assign", json!({ "lane": main.to_string(), "start": 0.0, "end": 10.0 })).unwrap();
+    assert!(spans(&s, id).is_empty());
+    let swipe = |s: &mut Session, start: f64, end: f64| {
+        s.run("comp.assign", json!({ "lane": lane.to_string(), "start": start, "end": end })).unwrap()
+    };
+    swipe(&mut s, 1.0, 3.0);
+    assert_eq!(spans(&s, id), [(2.0, 3.0, lane)], "from the start of the item it touches");
+    swipe(&mut s, 3.5, 9.0);
+    assert_eq!(spans(&s, id), [(2.0, 3.0, lane), (3.5, 4.0, lane), (6.0, 8.0, lane)]);
+    // Over no audio, nothing happens and there is no undo step.
+    let (revision, title) = (s.revision(), s.undo_title().map(String::from));
+    swipe(&mut s, 4.5, 5.5);
+    assert_eq!((s.revision(), s.undo_title().map(String::from)), (revision, title));
+    assert_eq!(spans(&s, id).len(), 3);
+    // Giving a range back to the main lane is not clipped.
+    swipe(&mut s, 0.0, 10.0);
+    s.run("comp.assign", json!({ "lane": main.to_string(), "start": 0.0, "end": 100.0 })).unwrap();
+    assert!(spans(&s, id).is_empty());
+}
+
+#[test]
+fn moving_or_deleting_a_take_item_cuts_its_segment_back_to_where_the_audio_is() {
+    let (mut s, id) = fixture();
+    let take = record(&mut s, id, 3.0, 7.0);
+    let lane = track(&s, id).lanes[1].id;
+    let before = s.project().clone();
+    on_item(&mut s, take, "item.move_by", json!({ "seconds": 1.0 }));
+    assert_eq!(spans(&s, id), [(4.0, 7.0, lane)]);
+    assert!(s.undo());
+    assert_eq!(s.project(), &before);
+    on_item(&mut s, take, "item.delete", json!(null));
+    assert!(spans(&s, id).is_empty(), "no audio, no segment");
+    assert!(s.undo());
+    assert_eq!(s.project(), &before);
+}
+
+#[test]
+fn splitting_a_take_item_leaves_one_segment_over_the_audio_that_runs_on() {
+    let (mut s, id) = fixture();
+    let take = record(&mut s, id, 3.0, 7.0);
+    let lane = track(&s, id).lanes[1].id;
+    on_item(&mut s, take, "item.split_at", json!({ "seconds": 5.0 }));
+    assert_eq!(track(&s, id).lanes[1].items.len(), 2);
+    assert_eq!(spans(&s, id), [(3.0, 7.0, lane)], "touching items are one stretch of audio");
+    // A gap opened between the halves splits the segment, one for each item.
+    let right = track(&s, id).lanes[1].items[1].id;
+    on_item(&mut s, right, "item.move_by", json!({ "seconds": 1.0 }));
+    assert_eq!(spans(&s, id), [(3.0, 5.0, lane), (6.0, 7.0, lane)]);
+}
+
+#[test]
+fn a_document_that_breaks_the_rule_opens_as_it_is_and_is_put_right_when_its_track_is_edited() {
+    let (mut s, id) = fixture();
+    record(&mut s, id, 3.0, 5.0);
+    let lane = track(&s, id).lanes[1].id;
+    let comp = vec![CompSeg::new(lane, 1.0, 9.0)];
+    s.edit("Break", |t| t.apply(Op::SetComp { track: id, comp: comp.clone() })).unwrap();
+    // The comp is held to the take at once here, since a comp change is an edit of the track.
+    assert_eq!(spans(&s, id), [(3.0, 5.0, lane)]);
+    let mut p = s.project().clone();
+    Op::SetComp { track: id, comp }.apply(&mut p).unwrap();
+    assert_eq!(p.track(id).unwrap().comp[0].start, 1.0, "the model itself still accepts it");
+    let mut s = Session::new(p);
+    s.run("takes.toggle_all", json!(null)).unwrap();
+    assert_eq!(spans(&s, id), [(1.0, 9.0, lane)], "opening and viewing change nothing");
+    s.view_mut().selection.tracks = [id].into();
+    s.run("comp.set_fade", json!({ "track": id.to_string(), "at": 1.0, "len": 0.05 })).unwrap();
+    assert_eq!(spans(&s, id), [(3.0, 5.0, lane)]);
 }

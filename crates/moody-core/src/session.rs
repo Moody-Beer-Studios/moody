@@ -122,6 +122,27 @@ impl Txn<'_> {
         Ok(())
     }
 
+    /// Keeps every comp to the audio of its takes: a segment never extends past the take it
+    /// plays. Done here, once, for every action, so that no action has to remember and the
+    /// fix is in the same undo step as the edit that called for it. Only tracks whose
+    /// comp or take items this transaction changed are looked at, so a document that
+    /// breaks the rule opens as it is and is put right when that track is next edited.
+    /// `before` is the tracks with takes as they were when the transaction began.
+    fn fit_comps(&mut self, before: &[Track]) -> Result<(), Error> {
+        for was in before {
+            let Some(now) = self.project.track(was.id) else { continue };
+            let items = |t: &Track| t.lanes.iter().map(|l| (l.id, l.items.clone())).collect::<Vec<_>>();
+            if now.comp == was.comp && items(now) == items(was) {
+                continue;
+            }
+            let comp = moody_model::comp::fit(now, Some(was));
+            if comp != now.comp {
+                self.apply(Op::SetComp { track: was.id, comp })?;
+            }
+        }
+        Ok(())
+    }
+
     /// The composition being edited.
     pub fn composition(&self) -> &Composition {
         self.project.composition(self.view.composition).expect("the view always shows an existing composition")
@@ -305,8 +326,9 @@ impl Session {
 
     fn transact<T>(&mut self, title: &str, f: impl FnOnce(&mut Txn) -> Result<T, Error>) -> Result<T, Error> {
         let before = self.view.clone();
+        let takes: Vec<Track> = self.project.all_tracks().into_iter().filter(|t| t.has_takes()).cloned().collect();
         let mut txn = Txn { project: &mut self.project, view: &mut self.view, inverses: Vec::new(), forwards: Vec::new() };
-        let result = f(&mut txn);
+        let result = f(&mut txn).and_then(|value| txn.fit_comps(&takes).map(|()| value));
         let (mut inverses, forwards) = (txn.inverses, txn.forwards);
         inverses.reverse();
         match result {

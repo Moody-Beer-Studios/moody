@@ -171,6 +171,9 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   a take lane assigns that range to that take. Takes themselves stay whole.
 - Comp boundaries get a short crossfade that can be dragged; moving a boundary never moves
   audio.
+- A comp range never extends past the audio of its take: swipes and boundaries stop at the
+  take's items, and trimming or moving a take's item takes the comp along (a boundary on
+  an edge follows it outwards, into free time only).
 - Loop recording stacks one take per pass. `T` shows or hides take lanes.
 - *Flatten comp* turns the comp into ordinary items on request, and only on request.
 

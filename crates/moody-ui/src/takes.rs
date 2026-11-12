@@ -198,7 +198,7 @@ impl App {
             && let Some(found) = self.session.project().item(id)
         {
             // Worked as on any track: a trim leaves the audio where it is, as far as its
-            // source reaches. The comp is not touched; boundaries are dragged to hear more.
+            // source reaches. The comp keeps to the item: a boundary on the edge follows it.
             let orig = Box::new(found.item.clone());
             self.session.view_mut().selection.items = [id].into();
             self.press = Press::Item { id, zone, at: p, orig, moved: false, copy: false };

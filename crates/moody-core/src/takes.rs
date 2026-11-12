@@ -6,7 +6,7 @@ use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, TIMELINE, always, edit, has_tracks};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
-use moody_model::comp::{assign, tidy};
+use moody_model::comp::{assign, spans, tidy, within};
 use moody_model::{CompSeg, Fade, FadeShape, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN, Op, Track, TrackId};
 
 /// A boundary given as a time is found within this of where it is.
@@ -120,19 +120,28 @@ fn set_comp(t: &mut Txn, track: &Track, comp: Vec<CompSeg>) -> Result<(), Error>
     t.apply(Op::SetComp { track: track.id, comp })
 }
 
-/// The swipe (C-2): from `start` to `end` the track plays `lane`.
+/// The swipe (C-2): from `start` to `end` the track plays `lane`, as far as it has audio:
+/// one segment for each stretch of its items the range reaches, none over a gap. Over no
+/// audio at all nothing happens. Giving the range back to the main lane is not clipped.
 fn comp_assign(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let (track, lane) = lane_arg(t, args)?;
     let (start, end) = (args.num("start").max(0.0), args.num("end"));
     if end - start < MIN_ITEM_LEN {
         return Err(Error::Refused("a comp range runs from a time to a later one".into()));
     }
-    let comp = assign(&track.comp, track.lanes[0].id, lane.id, start, end);
+    let main = track.lanes[0].id;
+    if lane.id == main {
+        return set_comp(t, &track, assign(&track.comp, main, main, start, end));
+    }
+    let comp = within(&spans(&lane), start, end)
+        .into_iter()
+        .fold(track.comp.clone(), |comp, (from, to)| assign(&comp, main, lane.id, from, to));
     set_comp(t, &track, comp)
 }
 
 /// Moves the comp boundary at `at` to `to`, no further than the segments on either side
-/// of it allow (C-3). Only numbers in the comp change.
+/// of it allow, and no further than the audio of the take that would grow (C-3). Only
+/// numbers in the comp change.
 fn move_boundary(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let track = track_arg(t, args)?;
     let (at, to) = (args.num("at"), args.num("to"));
@@ -149,6 +158,10 @@ fn move_boundary(t: &mut Txn, args: &Args) -> Result<(), Error> {
         (None, Some(n)) => comp.get(n + 1).map_or(f64::INFINITY, |after| after.start),
         (None, None) => unreachable!("refused above"),
     };
+    // The segment that grows can only reach as far as its take has audio.
+    let reach = |n: usize| track.span_of(&comp[n]);
+    let lo = starts.and_then(reach).map_or(lo, |(from, _)| lo.max(from));
+    let hi = ends.and_then(reach).map_or(hi, |(_, to)| hi.min(to));
     let to = to.clamp(lo, hi.max(lo));
     if let Some(n) = ends {
         comp[n].end = to;

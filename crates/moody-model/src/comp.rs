@@ -4,7 +4,7 @@
 //! which parts of which items are heard, the same way for the engine, the window and
 //! flattening (ARCHITECTURE §4).
 
-use crate::{Content, Error, Fade, FadeShape, Item, ItemId, Lane, LaneId, Track};
+use crate::{Content, Error, Fade, FadeShape, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN, Track};
 use serde::{Deserialize, Serialize};
 
 /// The crossfade a comp boundary has until it is given another (C-4).
@@ -363,5 +363,87 @@ pub fn tidy(comp: &mut Vec<CompSeg>) {
 pub fn boundaries(comp: &[CompSeg]) -> Vec<f64> {
     let mut out: Vec<f64> = comp.iter().flat_map(|seg| [seg.start, seg.end]).collect();
     out.dedup_by(|a, b| (*a - *b).abs() <= NEAR);
+    out
+}
+
+/// An edge of a segment this close to the edge of its item sits on it.
+const EDGE: f64 = 1e-4;
+
+/// The stretches of time in which `lane` has audio: its items, with those that touch or
+/// overlap run together, since the sound goes on across them. A comp segment plays one
+/// such stretch at most (it may not extend past the audio of its take).
+pub fn spans(lane: &Lane) -> Vec<(f64, f64)> {
+    let mut items: Vec<&Item> = lane.items.iter().collect();
+    items.sort_by(|a, b| a.start.total_cmp(&b.start));
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for item in items {
+        match out.last_mut() {
+            Some(last) if item.start <= last.1 + OVERLAP_MIN => last.1 = last.1.max(item.end()),
+            _ => out.push((item.start, item.end())),
+        }
+    }
+    out
+}
+
+/// What of `start..end` lies in `spans`, one range for each span it reaches, leaving out
+/// bits shorter than an item can be. A rounding error past an edge is let be.
+pub fn within(spans: &[(f64, f64)], start: f64, end: f64) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    for (s, e) in spans {
+        let from = if start < s - NEAR { *s } else { start };
+        let to = if end > e + NEAR { *e } else { end };
+        if to - from >= MIN_ITEM_LEN - EDGE * 0.01 {
+            out.push((from, to));
+        }
+    }
+    out
+}
+
+impl Track {
+    /// The stretch of audio that `seg` is in, from where the audio of its take starts
+    /// to where it ends; `None` when it is over silence or its lane is not here.
+    pub fn span_of(&self, seg: &CompSeg) -> Option<(f64, f64)> {
+        let mid = (seg.start + seg.end) * 0.5;
+        spans(self.lane(seg.lane)?).into_iter().find(|(s, e)| *s <= mid && mid <= *e)
+    }
+}
+
+/// Lets `seg` follow the edge of the item it was on out to where the trim in `after` put
+/// it, but no further than `lo` and `hi`. Only an item trimmed at one edge is followed.
+fn follow(seg: &mut CompSeg, before: &Lane, after: &Lane, lo: f64, hi: f64) {
+    let Some(was) = before.items.iter().find(|i| i.start <= seg.start + EDGE && i.end() >= seg.end - EDGE) else { return };
+    let Some(now) = after.items.iter().find(|i| i.id == was.id) else { return };
+    let same = |a: f64, b: f64| (a - b).abs() <= EDGE;
+    if same(seg.start, was.start) && now.start < was.start - EDGE && same(now.end(), was.end()) {
+        seg.start = now.start.max(lo).min(seg.start);
+    }
+    if same(seg.end, was.end()) && now.end() > was.end() + EDGE && same(now.start, was.start) {
+        seg.end = now.end().min(hi).max(seg.end);
+    }
+}
+
+/// The comp of `track` made to keep to the rule that a segment never extends past the
+/// audio of the take it plays: each is cut back to its stretch of audio, split where a
+/// gap in the take lies under it, and dropped where there is no audio. Only numbers in
+/// the comp change; no item is touched. Given the track as it `before` an edit, a segment
+/// that sat on the edge of an item that was since trimmed longer follows that edge, into
+/// time no other segment has.
+pub fn fit(track: &Track, before: Option<&Track>) -> Vec<CompSeg> {
+    let mut out = Vec::with_capacity(track.comp.len());
+    for (n, seg) in track.comp.iter().enumerate() {
+        let (Some(lane), mut seg) = (track.lane(seg.lane), *seg) else {
+            out.push(*seg);
+            continue;
+        };
+        if let Some(was) = before.and_then(|b| b.lane(seg.lane)) {
+            let lo = n.checked_sub(1).map_or(0.0, |p| track.comp[p].end);
+            let hi = track.comp.get(n + 1).map_or(f64::INFINITY, |next| next.start);
+            follow(&mut seg, was, lane, lo, hi);
+        }
+        for (start, end) in within(&spans(lane), seg.start, seg.end) {
+            out.push(CompSeg { start, end, ..seg });
+        }
+    }
+    tidy(&mut out);
     out
 }

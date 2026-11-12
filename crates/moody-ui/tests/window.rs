@@ -1794,9 +1794,21 @@ fn a_swipe_on_a_lane_row_comps_that_range_as_one_undo_step() {
     rig.key(Key::Z, CMD);
     assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
     assert_eq!(rig.app.session().undo_title(), Some("Record"), "the swipe was a single step");
-    // A swipe on the take reaches further.
+    // A swipe on the take reaches no further than its audio: it begins at 1 s.
     rig.drag(rig.on_lane(0.5, 1, 0.5), rig.on_lane(1.5, 1, 0.5), NONE);
-    assert_eq!(rig.comp(0), [(0.5, 3.0, 1)]);
+    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
+}
+
+#[test]
+fn a_swipe_across_empty_space_in_a_take_row_assigns_nothing_and_is_no_undo_step() {
+    let mut rig = Rig::new("takes-swipe-empty");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    rig.drag(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5), NONE);
+    let (comp, revision) = (rig.comp(0), rig.app.session().revision());
+    rig.drag(rig.on_lane(5.0, 1, 0.5), rig.on_lane(6.0, 1, 0.5), NONE);
+    assert_eq!((rig.comp(0), rig.app.session().revision()), (comp, revision));
+    assert_eq!(rig.app.session().undo_title(), Some("Comp range to take"));
 }
 
 #[test]
@@ -1805,12 +1817,45 @@ fn dragging_a_comp_boundary_moves_it_and_no_item() {
     rig.record(0, 1.0, 3.0);
     let items = rig.written();
     // The handle is in the track's own row, whether the takes are shown or not.
-    rig.drag(rig.at(3.0, 0, 0.5), rig.at(3.5, 0, 0.5), NONE);
-    assert_eq!(rig.comp(0), [(1.0, 3.5, 1)]);
+    rig.drag(rig.at(3.0, 0, 0.5), rig.at(2.5, 0, 0.5), NONE);
+    assert_eq!(rig.comp(0), [(1.0, 2.5, 1)]);
     assert_eq!(rig.written(), items);
     assert_eq!(rig.app.session().undo_title(), Some("Move comp boundary"));
     rig.key(Key::Z, CMD);
     assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
+}
+
+#[test]
+fn a_comp_boundary_cannot_be_dragged_past_where_the_take_has_audio() {
+    let mut rig = Rig::new("takes-boundary-limit");
+    rig.record(0, 1.0, 3.0);
+    // The take's item ends at 3 s, though its file goes on: the boundary stops there.
+    rig.drag(rig.at(3.0, 0, 0.5), rig.at(3.8, 0, 0.5), NONE);
+    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
+    rig.drag(rig.at(1.0, 0, 0.5), rig.at(0.2, 0, 0.5), NONE);
+    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)]);
+    rig.drag(rig.at(1.0, 0, 0.5), rig.at(1.5, 0, 0.5), NONE);
+    rig.drag(rig.at(1.5, 0, 0.5), rig.at(0.2, 0, 0.5), NONE);
+    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)], "back out to the edge of the item, no further");
+}
+
+#[test]
+fn trimming_a_take_in_its_row_takes_the_boundary_handle_in_the_top_row_with_it() {
+    let mut rig = Rig::new("takes-trim-boundary");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    rig.drag(rig.edge(3.0, true, 1), rig.edge(2.0, true, 1), NONE);
+    assert_eq!(rig.comp(0), [(1.0, 2.0, 1)]);
+    // The handle is where the edge is now: it can be taken there, and not where it was.
+    rig.drag(rig.at(2.0, 0, 0.5), rig.at(1.5, 0, 0.5), NONE);
+    assert_eq!(rig.comp(0), [(1.0, 1.5, 1)]);
+    assert_eq!(rig.app.session().undo_title(), Some("Move comp boundary"));
+    rig.key(Key::Z, CMD);
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.comp(0), [(1.0, 3.0, 1)], "the trim and the comp undo as one");
+    // Pulling the left edge out behind the punch takes the start boundary along.
+    rig.drag(rig.edge(1.0, false, 1), rig.edge(0.5, false, 1), NONE);
+    assert_eq!(rig.comp(0), [(0.5, 3.0, 1)]);
 }
 
 #[test]
@@ -2011,13 +2056,15 @@ fn the_edges_of_items_in_take_rows_trim_them_in_both_directions_as_one_step() {
     let trimmed = rig.lane_item(1);
     assert_eq!((trimmed.start, trimmed.len, trimmed.offset().unwrap()), (0.5, 2.5, 0.5));
     assert_eq!(rig.app.session().undo_title(), Some("Trim items"));
-    assert_eq!(rig.comp(0), comp, "trimming a take does not change the comp");
+    assert_eq!(comp, [(1.0, 3.0, 1)]);
+    assert_eq!(rig.comp(0), [(0.5, 3.0, 1)], "the comp follows the edge it was on");
     assert_eq!(rig.lane_item(0), main);
     // Right edge outwards, then in.
     rig.drag(rig.edge(3.0, true, 1), rig.edge(4.0, true, 1), NONE);
     assert_eq!(rig.lane_item(1).end(), 4.0);
     rig.drag(rig.edge(4.0, true, 1), rig.edge(2.0, true, 1), NONE);
     assert_eq!((rig.lane_item(1).start, rig.lane_item(1).end()), (0.5, 2.0));
+    assert_eq!(rig.comp(0), [(0.5, 2.0, 1)]);
     // No further than the source reaches (10 s from the start of the file), nor before it.
     rig.drag(rig.edge(0.5, false, 1), rig.edge(0.0, false, 1), NONE);
     assert_eq!(rig.lane_item(1).start, 0.0);
