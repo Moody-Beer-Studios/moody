@@ -737,8 +737,10 @@ impl App {
         let held = matches!(&self.press, Press::Crossfade { x: pressed, .. } if pressed.earlier == x.earlier);
         let over = hover.and_then(|p| self.crossfade_at(lanes, p, rows)).filter(|(c, _)| c.earlier == x.earlier);
         let hot = held || over.is_some();
-        let ink = self.theme.crossfade;
-        clip.rect_filled(Rect::from_min_max(pos2(x0, y0), pos2(x1, y1)), 0.0, ink.gamma_multiply(if hot { 0.34 } else { 0.22 }));
+        // Faint until the pointer is on it, like the fades of items.
+        let ink = self.theme.crossfade.gamma_multiply(if hot { 1.0 } else { 0.45 });
+        let fill = self.theme.crossfade.gamma_multiply(if hot { 0.34 } else { 0.10 });
+        clip.rect_filled(Rect::from_min_max(pos2(x0, y0), pos2(x1, y1)), 0.0, fill);
         if x1 - x0 >= 6.0 {
             let steps = (((x1 - x0) / 4.0) as usize).clamp(8, 48);
             let curve_points = |shape: FadeShape, falling: bool| -> Vec<Pos2> {
@@ -751,7 +753,7 @@ impl App {
                     .collect()
             };
             for points in [curve_points(out, true), curve_points(into, false)] {
-                clip.add(Shape::line(points, Stroke::new(1.5, ink)));
+                clip.add(Shape::line(points, Stroke::new(if hot { 1.5 } else { 1.0 }, ink)));
             }
         }
         let zone = over.map(|(_, zone)| zone).or(match &self.press {

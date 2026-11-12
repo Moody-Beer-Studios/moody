@@ -322,14 +322,23 @@ impl App {
         self.preview("take.move_item", json!({ "item": id.to_string(), "lane": lane, "seconds": seconds }));
     }
 
-    /// The thin handles at the comp boundaries in a track's own row.
+    /// The thin handles at the comp boundaries in a track's own row: faint until the
+    /// pointer is on their comp, and lit on the one it is on.
     pub(crate) fn draw_boundaries(&self, c: &Canvas, track: &Track, y0: f32, hover: Option<Pos2>) {
         let lit = hover.and_then(|p| self.boundary_at(p, c.lanes)).filter(|(id, _)| *id == track.id).map(|(_, at)| at);
         let held = matches!(self.press, Press::Boundary { track: id, .. } if id == track.id);
+        let row = Rect::from_min_max(pos2(c.lanes.left(), y0), pos2(c.lanes.right(), y0 + self.track_h));
+        let pointed = hover.filter(|p| row.contains(*p)).map(|p| self.scroll_t + (p.x - c.lanes.left()) as f64 / self.pps);
         for at in handles(track) {
             let x = c.lanes.left() + ((at - self.scroll_t) * self.pps) as f32;
             let hot = held || lit == Some(at);
-            let colour = if hot { self.theme.accent } else { self.theme.dim };
+            let near =
+                pointed.is_some_and(|t| track.comps.iter().any(|c| c.start <= at && at <= c.end && c.start <= t && t < c.end));
+            let colour = match (hot, near || held) {
+                (true, _) => self.theme.accent,
+                (false, true) => self.theme.dim,
+                (false, false) => self.theme.dim.gamma_multiply(0.35),
+            };
             c.lane_clip.line_segment([pos2(x, y0 + 2.0), pos2(x, y0 + self.track_h - 3.0)], Stroke::new(1.0, colour));
             c.lane_clip.rect_filled(Rect::from_center_size(pos2(x, y0 + 6.0), vec2(5.0, 8.0)), 1.5, colour);
         }
