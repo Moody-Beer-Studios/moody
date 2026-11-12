@@ -123,9 +123,9 @@ comping, crossfade rules, folders, journal and crash recovery, settings, themes.
 
 Requirements: B-4, B-6, E-7, T-2, T-6, T-9, R-2…R-6, R-8, C-1…C-6, D-3, M-1…M-4, A-5, A-7, S-4…S-6.
 
-Status: in progress. Built so far, with headless tests; **none of it has been tried by
-hand yet**, and what touches audio devices (pre-roll, punch, post-roll, looping, the click's
-sound) has only been tested as arithmetic and offline renders:
+Status: in progress. Built so far, with headless tests. Tried by hand and found working:
+pre-roll, punch, post-roll, signatures in the tempo lane, take lanes and their handles. The
+rest of what is listed here has only been tested headless:
 
 - Tempo (M-1, M-2): a composition has a tempo map — tempo points that step or ramp, and
   time signatures per bar — instead of one tempo. The grid, ruler and snapping follow it.
@@ -156,7 +156,7 @@ sound) has only been tested as arithmetic and offline renders:
   is opened after a crash. *Decision:* the journal records edits, not action ids as
   ARCHITECTURE §9 says, because actions depend on the selection and cursor. A journal
   written by an older build with another item shape is not replayed.
-- Format (S-6): the document is at format 3. Older documents are migrated on open and
+- Format (S-6): the document is at format 4. Older documents are migrated on open and
   the original is kept beside it as `<name>.v<n>.moody.bak`.
 - Settings (A-5): `settings.toml` next to the keymap, read again when it changes. Each
   setting has a one-line explanation, is listed in the palette as "Setting: …" and can be
@@ -166,14 +166,17 @@ sound) has only been tested as arithmetic and offline renders:
   applied when it changes. The light theme has not been looked at on a screen.
 - Zoom, scroll and playhead are kept per project in `.moody/view.json`.
 - Takes and comping (R-5, C-1…C-6): a track's first lane is its main lane and further
-  lanes are takes. The comp is a list of ranges that play a take instead of the main
-  lane, with a crossfade (20 ms equal-power by default) at each boundary; takes are never
-  cut. A recording over existing items becomes a new take lane and the comp plays it.
-  `T` shows the take lanes; swipe on a take to assign that range to it, drag a boundary
-  to move it, `comp.flatten` turns the comp into ordinary items. Takes can be renamed
-  (double-click), muted and auditioned from their row; reordering, removing and the
-  boundary fade are palette actions only. On a track with takes the top row only lets
-  boundaries be dragged, and items inside take lanes cannot be moved or trimmed yet.
+  lanes are takes. A recording over existing items moves them to a take lane of their own
+  and becomes the next take. The takes that belong together are a **comp**: a stored object
+  with its own level and fades over those of its takes, selected, moved, split, glued and
+  deleted as one thing in the track's top row. Inside it, ranges choose which take plays,
+  with a crossfade (20 ms equal-power by default) at each boundary. `T` shows the lanes.
+  The Draw tool (`7`) swipes over a lane to choose it; the Select tool moves, trims and
+  fades takes like any item, to another lane or to the empty row under the last one, which
+  makes a lane. A lane that loses its last item goes. `comp.flatten` turns the comp into
+  ordinary items. Takes can be renamed, muted and auditioned from their row; reordering
+  and the boundary fade are palette actions only. Not built: copying a take with `⌥`-drag,
+  moving a comp or a take to another track, and drawing the comp's fades in the take rows.
 - Crossfades (D-3): where two items overlap on a lane, the earlier fades out and the
   later fades in over the overlap; that overlap is the crossfade, drawn as an object whose
   edges and body drag and whose shape cycles on a double-click. A move or trim that
@@ -191,8 +194,60 @@ sound) has only been tested as arithmetic and offline renders:
 
 M2 work still open: loop recording (R-6), input monitoring (R-8) and a lost device (E-7)
 — all three need real devices to get right, so they were left for a session with someone
-at the instrument — plus editing items inside take lanes, dragging items across folded
-folders (hidden rows are still counted), and "open a copy" for a locked project.
+at the instrument — plus dragging items across folded folders (hidden rows are still
+counted), and "open a copy" for a locked project.
+
+### From hands-on use
+
+What using it turned up ([OBSERVATIONS.md](OBSERVATIONS.md)), placed where it will be
+done. The first three groups are M2 work, in this order.
+
+**1. Small fixes to editing** — no design questions, each a day or less:
+
+- A split leaves only the later piece selected (both stay selected now).
+- `⌘`-click adds an item to the selection or takes it out, as in Finder and as track
+  headers already do; `⇧`-click keeps working. A drag from empty space selects the items
+  it sweeps over. `⌘` during a drag still suspends snap.
+- Dragging one of several selected track headers moves them all (only the one under the
+  pointer moves now).
+- A click region too dense to show every tick shows the bar and beat accents instead of
+  nothing.
+- When the playhead leaves the view backwards, the view goes back a whole page and the
+  playhead ends near the right edge, as it ends near the left when going forwards.
+- Markers that lie under a section are drawn and can be reached (they are hidden now).
+
+**2. Fades and the tempo lane**:
+
+- Fades are drawn on the item as a curve with a handle at the point where the fade ends,
+  on top of the shaped waveform there is now.
+- Fade shapes: add a logarithmic (perceptually even) shape and make it the default for
+  item fades; crossfades stay equal-power. Today there are two shapes, linear and
+  equal-power, and equal-power is the default for both. A way to pick the shape of an
+  item's fade with the mouse, as a crossfade's double-click does.
+- Tempo points can be dragged, and switched between step and ramp, with the mouse. The
+  Draw tool adds them. (Signatures already work: `⌥` double-click adds one, a drag moves
+  it, `⌥`-drag copies it.) Whether a point should hold a tempo and a signature together,
+  as in Reaper, is undecided; they are separate things today.
+
+**3. The session at the instrument** — together with R-6, R-8 and E-7 above, since all of
+it needs real devices and shares the path from the audio thread to the window:
+
+- Choosing the input and output device in the app (it follows the system default now),
+  with the settings of each device combination remembered, as measured latency already is.
+- A level meter on every track: output while playing, input while armed.
+- The waveform drawn while recording.
+
+**Later milestones**:
+
+- M4, with edit groups (D-7): tracks recorded together are grouped, so an edit to one
+  applies to all; a setting, on by default.
+- M4, with macros (A-4): mouse gestures and scrolling go through the keymap, modifiers
+  and directions included (`⌘`-scroll to zoom, either way round). A window listing every
+  action with its key, where keys are set; the palette's `⌘B` is the only way now.
+- M6, with the manual: a line of explanation per action in the palette, and a link to
+  its page. Settings already have the line.
+- Undecided: the view scrolling smoothly under a standing playhead instead of jumping a
+  page. Worth trying once the page jump is in; it depends on steady frame times.
 
 **This is the first version worth giving to the band.**
 
