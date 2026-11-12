@@ -1174,3 +1174,139 @@ fn settings_change_what_they_are_wired_to() {
     rig.write_config(test, "settings.toml", "track_height = 40\n");
     assert_eq!(rig.app.layout().track_h, 40.0);
 }
+
+fn range(rig: &Rig) -> Option<(f64, f64)> {
+    rig.app.session().view().range
+}
+
+fn near(range: Option<(f64, f64)>, want: Option<(f64, f64)>) -> bool {
+    match (range, want) {
+        (Some((a, b)), Some((c, d))) => (a - c).abs() < 1e-3 && (b - d).abs() < 1e-3,
+        (a, b) => a == b,
+    }
+}
+
+#[test]
+fn the_range_tool_draws_the_range_snapped_and_a_click_clears_it() {
+    let mut rig = Rig::new("range-tool");
+    rig.key(Key::Num2, NONE);
+    assert_eq!(rig.app.tool(), 1);
+    let title = rig.app.session().undo_title().map(str::to_string);
+    // Across both tracks and over items, to the grid (an eighth, 0.25 s).
+    rig.drag(rig.at(1.1, 0, 0.6), rig.at(2.6, 1, 0.6), NONE);
+    assert!(near(range(&rig), Some((1.0, 2.5))), "{:?}", range(&rig));
+    // Dragging backwards is the same range; the document and the selection are not touched.
+    rig.drag(rig.at(3.1, 0, 0.6), rig.at(1.6, 0, 0.6), NONE);
+    assert!(near(range(&rig), Some((1.5, 3.0))), "{:?}", range(&rig));
+    assert_eq!((rig.app.session().undo_title().map(str::to_string), rig.selected()), (title, 0));
+    // An edge is dragged out; the other one stays.
+    rig.drag(rig.at(3.0, 0, 0.6), rig.at(3.5, 0, 0.6), NONE);
+    assert!(near(range(&rig), Some((1.5, 3.5))), "{:?}", range(&rig));
+    rig.drag(rig.at(1.5, 1, 0.6), rig.at(0.5, 1, 0.6), NONE);
+    assert!(near(range(&rig), Some((0.5, 3.5))), "{:?}", range(&rig));
+    // A click clears it, and ⌘ takes the range off the grid.
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    assert_eq!(range(&rig), None);
+    rig.drag(rig.at(1.1, 0, 0.6), rig.at(2.6, 0, 0.6), CMD);
+    assert!(near(range(&rig), Some((1.1, 2.6))), "{:?}", range(&rig));
+}
+
+#[test]
+fn the_ruler_draws_the_range_with_any_tool_from_its_lower_half() {
+    let mut rig = Rig::new("range-ruler");
+    let top = rig.app.layout().lanes.top();
+    let ruler = |rig: &Rig, secs: f64, y: f32| pos2(rig.at(secs, 0, 0.0).x, top + y);
+    rig.drag(ruler(&rig, 1.0, -10.0), ruler(&rig, 3.0, -10.0), NONE);
+    assert!(near(range(&rig), Some((1.0, 3.0))), "{:?}", range(&rig));
+    assert_eq!(rig.app.tool(), 0);
+    // The press still places the playhead, as it always did.
+    assert!((rig.app.session().view().cursor - 1.0).abs() < 1e-3);
+    // The upper half only places the playhead; a click on the lower half does not clear.
+    rig.drag(ruler(&rig, 5.0, -24.0), ruler(&rig, 6.0, -24.0), NONE);
+    assert!(near(range(&rig), Some((1.0, 3.0))));
+    assert!((rig.app.session().view().cursor - 5.0).abs() < 1e-3);
+    rig.click(ruler(&rig, 6.0, -10.0), NONE);
+    assert!(near(range(&rig), Some((1.0, 3.0))));
+    // With the Range tool the ruler draws anywhere, and a click clears.
+    rig.key(Key::Num2, NONE);
+    rig.drag(ruler(&rig, 2.0, -24.0), ruler(&rig, 4.0, -24.0), NONE);
+    assert!(near(range(&rig), Some((2.0, 4.0))), "{:?}", range(&rig));
+    rig.click(ruler(&rig, 6.0, -24.0), NONE);
+    assert_eq!(range(&rig), None);
+}
+
+#[test]
+fn escape_undoes_a_range_drag_then_deselects_then_clears_the_range() {
+    let mut rig = Rig::new("range-escape");
+    rig.key(Key::Num2, NONE);
+    rig.drag(rig.at(1.0, 0, 0.6), rig.at(2.0, 0, 0.6), NONE);
+    // Mid-drag, Escape puts the old range back.
+    rig.press(rig.at(5.0, 0, 0.6), NONE);
+    rig.move_to(rig.at(6.0, 0, 0.6), NONE);
+    assert!(near(range(&rig), Some((5.0, 6.0))));
+    rig.key(Key::Escape, NONE);
+    assert!(near(range(&rig), Some((1.0, 2.0))));
+    rig.release(rig.at(6.0, 0, 0.6), NONE);
+    assert!(near(range(&rig), Some((1.0, 2.0))));
+    // With something selected, the first Escape is the selection's.
+    rig.key(Key::Num1, NONE);
+    rig.click(rig.at(3.0, 0, 0.6), NONE);
+    assert_eq!(rig.selected(), 1);
+    rig.key(Key::Escape, NONE);
+    assert!(rig.selected() == 0 && range(&rig).is_some());
+    rig.key(Key::Escape, NONE);
+    assert_eq!(range(&rig), None);
+}
+
+#[test]
+fn l_loops_the_range_and_stops_when_there_is_none() {
+    let mut rig = Rig::new("loop");
+    rig.key(Key::L, NONE);
+    assert!(!rig.app.looping());
+    assert_eq!(rig.app.message(), "no range to loop");
+    rig.key(Key::Num2, NONE);
+    rig.drag(rig.at(1.0, 0, 0.6), rig.at(2.0, 0, 0.6), NONE);
+    rig.key(Key::L, NONE);
+    assert!(rig.app.looping());
+    rig.key(Key::L, NONE);
+    assert!(!rig.app.looping());
+    rig.key(Key::L, NONE);
+    assert!(rig.app.looping());
+    // No range, no loop.
+    rig.click(rig.at(3.0, 0, 0.6), NONE);
+    rig.wait(0.05);
+    assert!(!rig.app.looping());
+}
+
+#[test]
+fn r_punches_in_at_the_playhead_or_the_range_with_the_pre_roll_before_it() {
+    let test = "punch-plan";
+    let mut rig = Rig::open_with_files(test, vec![wav("punch-plan.wav")], None, Some("pre_roll_bars = 1\n"));
+    assert_eq!(rig.app.setting("post_roll").as_deref(), Some("0.5"));
+    let plan = |rig: &Rig| {
+        let p = rig.app.record_plan();
+        (p.start, p.from, p.to)
+    };
+    let eq = |a: (f64, f64, Option<f64>), b: (f64, f64, Option<f64>)| {
+        let to = match (a.2, b.2) {
+            (Some(x), Some(y)) => (x - y).abs() < 1e-3,
+            (x, y) => x == y,
+        };
+        (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3 && to
+    };
+    // 120 bpm in 4/4: a bar is 2 s. At the start there is nothing to run in from.
+    assert!(eq(plan(&rig), (0.0, 0.0, None)));
+    rig.stand_at(6.0);
+    assert!(eq(plan(&rig), (4.0, 6.0, None)), "{:?}", plan(&rig));
+    // With a range the take is the range, and the pre-roll comes before its start.
+    rig.key(Key::Num2, NONE);
+    rig.drag(rig.at(8.0, 0, 0.6), rig.at(12.0, 0, 0.6), NONE);
+    assert!(eq(plan(&rig), (6.0, 8.0, Some(12.0))), "{:?}", plan(&rig));
+    // Pre-roll off.
+    rig.write_config(test, "settings.toml", "pre_roll_bars = 0\n");
+    assert!(eq(plan(&rig), (8.0, 8.0, Some(12.0))), "{:?}", plan(&rig));
+    // Recording needs audio, which these tests do not have; asking is refused, politely.
+    rig.key(Key::R, NONE);
+    assert!(!rig.app.recording() && !rig.app.pre_rolling());
+    assert!(rig.app.message().starts_with("cannot record"), "{}", rig.app.message());
+}

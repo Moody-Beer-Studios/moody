@@ -153,6 +153,7 @@ fn builtin() -> Vec<Bind> {
     let fixed = [
         ("space", "transport.toggle_play", Value::Null),
         ("r", "transport.toggle_record", Value::Null),
+        ("l", "transport.toggle_loop", Value::Null),
         ("cmd+s", "project.save", Value::Null),
         ("cmd+k", "palette.open", Value::Null),
         ("cmd+shift+l", "audio.measure_latency", Value::Null),

@@ -55,6 +55,10 @@ const fn edit(
 }
 
 pub fn standard() -> Vec<ActionDef> {
+    const RANGE: &[Param] = &[
+        Param::num("start", "Where the range starts, seconds", None),
+        Param::num("end", "Where the range ends, seconds; after the start", None),
+    ];
     const SECONDS: &[Param] = &[Param::num("seconds", "Distance in seconds; negative is earlier", None)];
     const DB: &[Param] = &[Param::num("db", "Level in decibels", None)];
     const NAME: &[Param] = &[Param::text("name", "The new name", None)];
@@ -124,6 +128,29 @@ pub fn standard() -> Vec<ActionDef> {
         }),
         edit("cursor.move_by", "Move cursor by time", TIMELINE, SECONDS, always, |t, a| {
             t.view.cursor = (t.view.cursor + a.num("seconds")).max(0.0);
+            Ok(())
+        }),
+        edit("cursor.to_range_start", "Move cursor to range start", TIMELINE, &[], has_range, |t, _| {
+            t.view.cursor = t.view.range.map_or(t.view.cursor, |(start, _)| start);
+            Ok(())
+        }),
+        edit("range.set", "Set time range", TIMELINE, RANGE, always, |t, a| {
+            let (start, end) = (a.num("start"), a.num("end"));
+            if !(start.is_finite() && end.is_finite() && start >= 0.0 && end > start) {
+                return Err(Error::Refused("a range runs from a time to a later one".into()));
+            }
+            t.view.range = Some((start, end));
+            Ok(())
+        }),
+        edit("range.clear", "Clear time range", TIMELINE, &[], has_range, |t, _| {
+            t.view.range = None;
+            Ok(())
+        }),
+        edit("range.from_selection", "Set range to selected items", TIMELINE, &[], has_items, |t, _| {
+            let items = t.selected_items();
+            let start = items.iter().map(|p| p.item.start).fold(f64::INFINITY, f64::min);
+            let end = items.iter().map(|p| p.item.end()).fold(0.0, f64::max);
+            t.view.range = Some((start, end));
             Ok(())
         }),
         edit("select.all_items", "Select all items", TIMELINE, &[], always, |t, _| {
@@ -303,6 +330,10 @@ const ALSO: &[(&str, &str)] = &[
     ("cursor.set", "go to, jump to, playhead, position"),
     ("cursor.move_by", "nudge playhead, seek"),
     ("cursor.move_by_bars", "playhead, next bar, previous bar, jump"),
+    ("cursor.to_range_start", "playhead, go to range, selection start, punch in"),
+    ("range.set", "time selection, loop region, punch region"),
+    ("range.clear", "remove range, deselect range, no range"),
+    ("range.from_selection", "time selection, loop items, punch items"),
     ("select.all_items", "everything"),
     ("select.none", "deselect, clear selection, unselect"),
     ("item.split_at_cursor", "cut, slice, razor"),
@@ -350,6 +381,10 @@ fn always(_: &Session) -> bool {
 
 fn has_items(s: &Session) -> bool {
     !s.view().selection.items.is_empty()
+}
+
+fn has_range(s: &Session) -> bool {
+    s.view().range.is_some()
 }
 
 fn has_tracks(s: &Session) -> bool {

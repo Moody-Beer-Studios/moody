@@ -1,4 +1,4 @@
-use moody_core::{Error, Recorded, Session, add_recordings};
+use moody_core::{Error, Phase, Placement, Punch, Recorded, Session, add_recordings, placement};
 use moody_model::*;
 use serde_json::{Value, json};
 
@@ -412,6 +412,7 @@ fn recordings_become_items_in_one_undo_step() {
         },
         file_start,
         from: 8.0,
+        until: 100.0,
     };
     // The first file starts a little before the moment recording was asked for, the second after.
     let added = add_recordings(&mut f.s, vec![take(f.first, 7.9), take(f.second, 8.25)]).unwrap();
@@ -896,4 +897,104 @@ fn click_regions_split_trim_slip_duplicate_and_glue() {
     f.s.run("item.duplicate", Value::Null).unwrap();
     let copy = item(&f.s, *f.s.view().selection.items.iter().next().unwrap());
     assert_eq!((copy.start, &copy.content), (3.0, &item(&f.s, id).content));
+}
+
+#[test]
+fn a_take_ends_at_the_punch_out_and_the_rest_of_the_file_stays_behind_the_edge() {
+    let mut f = fixture();
+    // The file runs from 6 s (pre-roll) to 10 s (post-roll); the take is punched 8 s to 9 s.
+    let source = Source {
+        id: SourceId::new(),
+        path: "audio/new.wav".into(),
+        hash: "n".into(),
+        rate: 48_000,
+        channels: 1,
+        frames: 48_000 * 4,
+    };
+    let take = Recorded { track: f.first, source, file_start: 6.0, from: 8.0, until: 9.0 };
+    let added = add_recordings(&mut f.s, vec![take]).unwrap();
+    let it = item(&f.s, added[0]);
+    assert_eq!((it.start, it.len, it.offset().unwrap()), (8.0, 1.0, 2.0));
+    // Dragging the edges out reveals the pre-roll and the post-roll.
+    assert_eq!(it.offset().unwrap() + it.len + 1.0, 4.0);
+}
+
+#[test]
+fn placement_cuts_a_file_at_the_punch_points_and_drops_it_when_nothing_is_inside() {
+    let at = |file_start, secs, from, until| placement(file_start, secs, from, until);
+    // Pre-roll of 2 s, punch in at 5 s, stopped at 8 s, half a second of post-roll.
+    assert_eq!(at(3.0, 5.5, 5.0, 8.0), Some(Placement { start: 5.0, len: 3.0, offset: 2.0 }));
+    // Punch at the very start of the song: nothing before it, the file begins at the item.
+    assert_eq!(at(0.0, 4.0, 0.0, 3.5), Some(Placement { start: 0.0, len: 3.5, offset: 0.0 }));
+    // A file that began late (it cannot start before the transport) starts the item late.
+    assert_eq!(at(5.25, 2.0, 5.0, 100.0), Some(Placement { start: 5.25, len: 2.0, offset: 0.0 }));
+    // Stopped during the pre-roll: no item.
+    assert_eq!(at(3.0, 1.0, 5.0, 4.0), None);
+    // Stopped a hair after punching in: too short to be an item.
+    assert_eq!(at(3.0, 3.0, 5.0, 5.0005), None);
+}
+
+#[test]
+fn pre_roll_runs_in_bars_before_the_punch_in_point_and_never_before_the_song() {
+    // 120 bpm in 4/4: a bar is 2 s.
+    let tempo = TempoMap::constant(120.0, 4, 4).unwrap();
+    let plan = |cursor, range, bars, playing| Punch::plan(&tempo, cursor, range, bars, playing);
+    assert_eq!(plan(10.0, None, 2.0, false), Punch { start: 6.0, from: 10.0, to: None });
+    // Mid-bar still counts whole bars back.
+    assert_eq!(plan(11.0, None, 2.0, false), Punch { start: 7.0, from: 11.0, to: None });
+    assert_eq!(plan(10.0, None, 0.0, false), Punch { start: 10.0, from: 10.0, to: None });
+    // Near and at the start of the song the pre-roll is cut short.
+    assert_eq!(plan(1.0, None, 2.0, false), Punch { start: 0.0, from: 1.0, to: None });
+    assert_eq!(plan(0.0, None, 2.0, false), Punch { start: 0.0, from: 0.0, to: None });
+    // With a range, the punch is the range and the pre-roll is ahead of its start.
+    assert_eq!(plan(0.0, Some((8.0, 12.0)), 2.0, false), Punch { start: 4.0, from: 8.0, to: Some(12.0) });
+    // Already playing: no pre-roll, in at once.
+    assert_eq!(plan(10.0, None, 2.0, true), Punch { start: 10.0, from: 10.0, to: None });
+    // Playing before the range: wait for its start. Inside it: in now, out at its end.
+    // Past it: the range does not apply.
+    assert_eq!(plan(5.0, Some((8.0, 12.0)), 2.0, true), Punch { start: 5.0, from: 8.0, to: Some(12.0) });
+    assert_eq!(plan(9.0, Some((8.0, 12.0)), 2.0, true), Punch { start: 9.0, from: 9.0, to: Some(12.0) });
+    assert_eq!(plan(13.0, Some((8.0, 12.0)), 2.0, true), Punch { start: 13.0, from: 13.0, to: None });
+
+    // Where the transport is tells what the recording is doing, and where a stop ends it.
+    let punch = plan(0.0, Some((8.0, 12.0)), 2.0, false);
+    assert_eq!([3.9, 4.0, 7.99].map(|p| punch.phase(p)), [Phase::PreRoll; 3]);
+    assert_eq!([8.0, 11.9].map(|p| punch.phase(p)), [Phase::Recording; 2]);
+    assert_eq!([12.0, 12.4].map(|p| punch.phase(p)), [Phase::PunchedOut; 2]);
+    assert_eq!([10.0, 12.4].map(|p| punch.end_at(p)), [10.0, 12.0]);
+    assert_eq!(plan(3.0, None, 0.0, true).end_at(7.0), 7.0);
+}
+
+#[test]
+fn the_range_is_set_cleared_and_taken_from_the_selection_without_touching_the_document() {
+    let mut f = fixture();
+    let before = f.s.project().clone();
+    assert!(f.s.view().range.is_none());
+    assert!(!f.s.enabled("range.clear") && !f.s.enabled("cursor.to_range_start"));
+    f.s.run("range.set", json!({ "start": 2.0, "end": 6.5 })).unwrap();
+    assert_eq!(f.s.view().range, Some((2.0, 6.5)));
+    for bad in [json!({ "start": 3.0, "end": 3.0 }), json!({ "start": 4.0, "end": 1.0 }), json!({ "start": -1.0, "end": 1.0 })] {
+        assert!(matches!(f.s.run("range.set", bad), Err(Error::Refused(_))));
+    }
+    assert_eq!(f.s.view().range, Some((2.0, 6.5)), "a refused range leaves the old one");
+    f.s.run("cursor.to_range_start", Value::Null).unwrap();
+    assert_eq!(f.s.view().cursor, 2.0);
+    // Not undoable, and no change to the document.
+    assert_eq!((f.s.project(), f.s.undo_title()), (&before, Some("Set up")));
+    f.s.run("range.clear", Value::Null).unwrap();
+    assert!(f.s.view().range.is_none());
+
+    // The selected items span the range: here one from 1 s to 5 s, then one more at 7 to 9.
+    assert!(!f.s.enabled("range.from_selection"));
+    let lane = f.s.project().track(f.second).unwrap().lanes[0].id;
+    let source = f.s.project().sources[0].id;
+    let other = Item::new(source, 7.0, 2.0, 0.0);
+    let other_id = other.id;
+    f.s.edit("Add", |t| t.apply(Op::InsertItem { lane, item: other })).unwrap();
+    select(&mut f.s, &[f.item]);
+    f.s.run("range.from_selection", Value::Null).unwrap();
+    assert_eq!(f.s.view().range, Some((1.0, 5.0)));
+    select(&mut f.s, &[f.item, other_id]);
+    f.s.run("range.from_selection", Value::Null).unwrap();
+    assert_eq!(f.s.view().range, Some((1.0, 9.0)));
 }

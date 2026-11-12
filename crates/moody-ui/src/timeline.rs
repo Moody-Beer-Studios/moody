@@ -2,7 +2,7 @@
 //! smart zones) is the one tuned in the M0 spike; what is new is that it shows the real
 //! project and that every gesture ends up as an action.
 
-use crate::app::{App, DEFAULT_INPUT, ERASE, GLUE, MUTE, Rename, SELECT, SPLIT};
+use crate::app::{App, DEFAULT_INPUT, ERASE, GLUE, MUTE, RANGE, Rename, SELECT, SPLIT};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
@@ -64,6 +64,17 @@ pub(crate) enum Press {
     },
     Empty {
         at: Pos2,
+    },
+    /// Drawing the time range, or dragging one of its edges: `anchor` is the end that stays.
+    Range {
+        anchor: f64,
+        at: Pos2,
+        moved: bool,
+        /// The range as it was, which Escape puts back.
+        before: Option<(f64, f64)>,
+        /// Whether a click without a drag clears the range: only with the Range tool, and
+        /// not when it grabbed an edge.
+        click_clears: bool,
     },
 }
 
@@ -249,6 +260,37 @@ impl App {
         let x = ((t - item.start) * self.pps) as f32;
         let zone = zone_at(x, y - row as f32 * self.track_h - 2.0, (item.len * self.pps) as f32);
         Some(Hit { item: item.id, zone })
+    }
+
+    /// The time a press on the range starts from: the far end when `p` is on an edge of
+    /// the range and the Range tool is in hand, else the snapped time under `p`.
+    fn range_anchor(&self, p: Pos2, lanes: Rect, snap: bool) -> (f64, bool) {
+        let at = |app: &Self| {
+            app.place_near(app.scroll_t + (p.x - lanes.left()) as f64 / app.pps, snap, &app.snap_points(false, false))
+        };
+        let x = |t: f64| lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
+        let edge =
+            self.session.view().range.filter(|_| self.tool == RANGE).and_then(|(a, b)| {
+                [(a, b), (b, a)].into_iter().find(|(near, _)| (x(*near) - p.x).abs() <= 5.0).map(|(_, far)| far)
+            });
+        match edge {
+            Some(far) => (far, true),
+            None => (at(self), false),
+        }
+    }
+
+    /// Draws the range from its anchor to the pointer, as the action that sets it.
+    fn drag_range(&mut self, p: Pos2, lanes: Rect, snap: bool) {
+        let Press::Range { anchor, at, moved, .. } = &mut self.press else { return };
+        if !*moved && (p - *at).length() < 3.0 {
+            return;
+        }
+        *moved = true;
+        let anchor = *anchor;
+        let t = self.place_near(self.scroll_t + (p.x - lanes.left()) as f64 / self.pps, snap, &self.snap_points(false, false));
+        if (t - anchor).abs() > 1e-6 {
+            self.act("range.set", json!({ "start": t.min(anchor), "end": t.max(anchor) }));
+        }
     }
 
     /// Turns the drag so far into the action it stands for, and previews that.
@@ -468,6 +510,14 @@ impl App {
             if p.y < lanes.top() && p.x >= lanes.left() {
                 let at = self.place_near(time_at(self, p), snap, &self.snap_points(false, false));
                 self.act("cursor.set", json!({ "seconds": at }));
+                // The lower half of the ruler draws the range with any tool; its upper
+                // half only places the playhead.
+                if self.tool == RANGE || p.y > rect.top() + RULER_H * 0.5 {
+                    let (anchor, edge) = self.range_anchor(p, lanes, snap);
+                    let before = self.session.view().range;
+                    let click_clears = self.tool == RANGE && !edge;
+                    self.press = Press::Range { anchor, at: p, moved: false, before, click_clears };
+                }
             } else if p.x < lanes.left() && p.y >= lanes.top() {
                 if let Some(track) = row_at(self, p) {
                     let row = rows.iter().position(|r| r.0 == track).unwrap_or(0);
@@ -511,6 +561,10 @@ impl App {
                         _ => {}
                     }
                 }
+            } else if self.tool == RANGE && lanes.contains(p) {
+                let (anchor, edge) = self.range_anchor(p, lanes, snap);
+                let before = self.session.view().range;
+                self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: !edge };
             } else if let Some(hit) = &hit {
                 let selected = self.session.view().selection.items.contains(&hit.item);
                 let only = |app: &mut App| app.session.view_mut().selection.items = [hit.item].into();
@@ -561,6 +615,7 @@ impl App {
         }
         if let (true, Some(p)) = (down, hover) {
             self.apply_drag(p, snap, mods.ctrl);
+            self.drag_range(p, lanes, snap);
         }
         if released {
             match std::mem::replace(&mut self.press, Press::None) {
@@ -569,6 +624,7 @@ impl App {
                     self.act("select.none", Value::Null);
                     self.act("cursor.set", json!({ "seconds": at }));
                 }
+                Press::Range { moved: false, click_clears: true, .. } => self.act("range.clear", Value::Null),
                 // A plain click on one of several selected items selects just that one.
                 Press::Item { id, moved: false, .. } => self.session.view_mut().selection.items = [id].into(),
                 _ => {}
@@ -589,6 +645,10 @@ impl App {
             });
         } else if hit.is_some() && self.tool == SPLIT {
             ui.ctx().set_cursor_icon(CursorIcon::VerticalText);
+        } else if self.tool == RANGE && over.is_some_and(|p| lanes.contains(p) || (p.y < lanes.top() && p.x >= lanes.left())) {
+            let on_edge = over.is_some_and(|p| self.range_anchor(p, lanes, snap).1);
+            let grabbing = matches!(self.press, Press::Range { click_clears: false, .. });
+            ui.ctx().set_cursor_icon(if on_edge || grabbing { CursorIcon::ResizeHorizontal } else { CursorIcon::Crosshair });
         }
 
         // ---- drawing: nothing below changes any state -----------------------------
@@ -814,9 +874,9 @@ impl App {
                 }
             }
             // What is being recorded on this track, growing with the playhead.
-            if let Some(from) = app.recording_from(*track_id) {
+            if let Some((from, until)) = app.recording_span(*track_id) {
                 let x0 = to_x(from);
-                let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(to_x(app.cursor()).max(x0 + 1.0), y1 - 3.0));
+                let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(to_x(until).max(x0 + 1.0), y1 - 3.0));
                 lane_clip.rect_filled(
                     r,
                     4.0,
@@ -825,6 +885,30 @@ impl App {
             }
         }
         lane_clip.add(Shape::mesh(mesh));
+        // The range: a quiet band over the lanes, and a stronger bar in the ruler.
+        if let Some((start, end)) = app.session.view().range {
+            let (x0, x1) = (to_x(start), to_x(end));
+            let accent = [app.theme.accent.r(), app.theme.accent.g(), app.theme.accent.b()];
+            lane_clip.rect_filled(
+                Rect::from_min_max(pos2(x0, lanes.top()), pos2(x1, lanes.bottom())),
+                0.0,
+                app.theme.accent.gamma_multiply(0.12),
+            );
+            let bar = Rect::from_min_max(pos2(x0, lanes.top() - 9.0), pos2(x1.max(x0 + 1.0), lanes.top() - 3.0));
+            ruler_clip.rect_filled(bar, 2.0, tint(accent, 0.55, app.theme.panel));
+            for x in [x0, x1] {
+                lane_clip.line_segment([pos2(x, lanes.top()), pos2(x, lanes.bottom())], Stroke::new(1.0, app.theme.accent));
+            }
+            if app.looping() {
+                ruler_clip.text(
+                    pos2(x0.max(lanes.left()) + 4.0, bar.center().y),
+                    Align2::LEFT_CENTER,
+                    "loop",
+                    FontId::monospace(8.0),
+                    app.theme.bg,
+                );
+            }
+        }
         if rows.is_empty() {
             painter.text(
                 lanes.center(),

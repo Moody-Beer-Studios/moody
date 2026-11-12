@@ -87,6 +87,18 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "How tall tracks are in a project that has not been zoomed yet, in points",
         number 16.0 to 260.0, 72.0
     ),
+    setting!(
+        "pre_roll_bars",
+        "Pre-roll bars",
+        "Bars the transport runs in before the take when recording from a standstill; 0 turns pre-roll off",
+        number 0.0 to 16.0, 2.0
+    ),
+    setting!(
+        "post_roll",
+        "Post-roll",
+        "Seconds the input is kept after a take ends, hidden behind its right edge",
+        number 0.0 to 10.0, 0.5
+    ),
 ];
 
 pub(crate) fn def(key: &str) -> Option<&'static SettingDef> {

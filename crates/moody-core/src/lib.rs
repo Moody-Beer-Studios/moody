@@ -12,7 +12,7 @@ mod store;
 pub use actions::{ActionDef, Context, Run};
 pub use args::{Args, Kind, Lit, Param};
 pub use journal::Journal;
-pub use record::{Recorded, add_recordings};
+pub use record::{Phase, Placement, Punch, Recorded, add_recordings, placement};
 pub use session::{Change, Placed, Selection, Session, Txn, View};
 pub use store::{EXTENSION, Store, StoreError, new_idea_dir};
 

@@ -16,6 +16,9 @@ pub struct View {
     pub composition: CompositionId,
     /// The edit cursor, seconds.
     pub cursor: f64,
+    /// The time range, seconds, start before end: what loop and punch recording work on.
+    /// Neither saved nor undoable, like the cursor.
+    pub range: Option<(f64, f64)>,
     pub selection: Selection,
 }
 
@@ -124,7 +127,7 @@ impl Session {
         let composition = project.compositions.first().expect("a project has at least one composition").id;
         Self {
             project,
-            view: View { composition, cursor: 0.0, selection: Selection::default() },
+            view: View { composition, cursor: 0.0, range: None, selection: Selection::default() },
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
