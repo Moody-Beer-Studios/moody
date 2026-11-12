@@ -57,13 +57,15 @@ struct Drag {
     moved: bool,
 }
 
-/// A signature being carried to another bar.
+/// A signature being carried to another bar, or a copy of it with ⌥.
 struct Carry {
     /// The bar it was at when the press began.
     bar: u32,
+    copy: bool,
     at: Pos2,
-    /// The tempo map of that moment without the signature: the bars the pointer is over
-    /// are counted in it, since those up to where the signature lands do not depend on it.
+    /// The tempo map of that moment, without the signature when it moves: the bars the
+    /// pointer is over are counted in it, since those up to where the signature lands do
+    /// not depend on it.
     rest: TempoMap,
     /// Where the signature began, in seconds.
     start: f64,
@@ -338,11 +340,13 @@ impl App {
                 let orig = self.sections().into_iter().find(|s| s.id == id);
                 self.lane.drag = orig.map(|orig| Drag { zone, at: p, orig, moved: false });
             }
-            // With ⌥ a signature is carried along the bars. The first one stays.
-            (Some((Pick::Signature(bar), _)), false) if alt && bar > 0 => {
+            // A signature is carried along the bars, and with ⌥ a copy of it is. The first
+            // one stays, so it can only be copied.
+            (Some((Pick::Signature(bar), _)), false) => {
                 let (tempo, mut rest) = (self.tempo(), self.tempo());
-                if rest.remove_signature(bar).is_ok() {
-                    self.lane.carry = Some(Carry { bar, at: p, rest, start: tempo.bar_start_secs(bar), moved: false });
+                if alt || rest.remove_signature(bar).is_ok() {
+                    let start = tempo.bar_start_secs(bar);
+                    self.lane.carry = Some(Carry { bar, copy: alt, at: p, rest, start, moved: false });
                 }
             }
             (Some(_), false) => {}
@@ -434,8 +438,14 @@ impl App {
         let (near, reach) = (wanted.round() as u32, taken.len() as u32 + 1);
         let free = (near.saturating_sub(reach)..=near.saturating_add(reach)).filter(|bar| !taken.contains(bar));
         let Some(to) = free.min_by(|a, b| (*a as f64 - wanted).abs().total_cmp(&(*b as f64 - wanted).abs())) else { return };
-        let from = carry.bar;
-        self.preview("tempo.move_signature", json!({ "from_bar": from + 1, "to_bar": to + 1 }));
+        let (from, copied) = (carry.bar, carry.copy.then(|| carry.rest.signature_at_bar(carry.bar)));
+        match copied {
+            Some(s) => self.preview(
+                "tempo.set_signature",
+                json!({ "beats_per_bar": s.beats_per_bar, "beat_unit": s.beat_unit, "at_bar": to + 1 }),
+            ),
+            None => self.preview("tempo.move_signature", json!({ "from_bar": from + 1, "to_bar": to + 1 })),
+        }
         self.lane.picked = Some(Pick::Signature(to));
     }
 
