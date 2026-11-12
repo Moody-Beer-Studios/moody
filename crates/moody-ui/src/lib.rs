@@ -3,6 +3,7 @@
 
 mod app;
 mod commands;
+mod field;
 mod keymap;
 mod lanes;
 mod loader;

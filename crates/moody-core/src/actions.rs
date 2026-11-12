@@ -75,6 +75,12 @@ pub fn standard() -> Vec<ActionDef> {
     ];
     const COLOUR: &[Param] = &[Param::text("colour", "A colour as #rrggbb, or none for the automatic one", None)];
     const PLACES: &[Param] = &[Param::num("by", "Places to move; negative is up", None)];
+    const PARENT: &[Param] = &[Param::text("parent", "The folder's track id", None)];
+    const MOVE_TO: &[Param] = &[
+        Param::text("parent", "The folder's track id; empty is the top level", Some("")),
+        Param::num("index", "Place among its tracks once the moved ones are out; negative is last", Some(-1.0)),
+    ];
+    const TRACK_OPT: &[Param] = &[Param::text("track", "A track's id; empty is the selected tracks", Some(""))];
     const TRIM: &[Param] = &[
         Param::num("start", "Seconds to move the start; negative extends", Some(0.0)),
         Param::num("end", "Seconds to move the end; positive extends", Some(0.0)),
@@ -115,7 +121,7 @@ pub fn standard() -> Vec<ActionDef> {
     const SECTION_ADD: &[Param] = &[
         Param::text("name", "Name; empty numbers the section", Some("")),
         Param::num("at_bar", CURSOR_BAR, Some(0.0)),
-        Param::num("bars", "Length in bars; 0 runs to the next section, or 8 bars", Some(0.0)),
+        Param::num("bars", "Length in bars; 0 runs to the next section, or 8 bars, or over the range if one is set", Some(0.0)),
         Param::text("colour", "A colour as #rrggbb; empty is the automatic one", Some("")),
     ];
     const MARKER_ADD: &[Param] = &[Param::text("name", "Name; empty numbers the marker", Some(""))];
@@ -391,6 +397,12 @@ pub fn standard() -> Vec<ActionDef> {
             duplicate_tracks(t, false)
         }),
         edit("track.move", "Move tracks", GLOBAL, PLACES, has_tracks, move_tracks),
+        edit("track.move_into", "Move tracks into a folder", GLOBAL, PARENT, has_tracks, |t, a| move_to(t, a.text("parent"), -1)),
+        edit("track.move_out", "Move tracks out of their folder", GLOBAL, &[], has_tracks, move_out),
+        edit("track.move_to", "Move tracks to a place", GLOBAL, MOVE_TO, has_tracks, |t, a| {
+            move_to(t, a.text("parent"), a.num("index").round() as i64)
+        }),
+        edit("track.toggle_folded", "Fold or unfold a folder", GLOBAL, TRACK_OPT, always, toggle_folded),
         edit("track.set_gain", "Set track gain", GLOBAL, DB, has_tracks, |t, a| {
             let db = a.num("db");
             each_track(t, |props| props.gain_db = db)
@@ -469,6 +481,10 @@ const ALSO: &[(&str, &str)] = &[
     ("track.duplicate", "copy track, clone track"),
     ("track.duplicate_empty", "copy track settings, clone track, template, without items"),
     ("track.move", "reorder, up, down, shift track, arrange"),
+    ("track.move_into", "folder, group, bus, nest, child, submix"),
+    ("track.move_out", "folder, ungroup, unnest, parent, bus"),
+    ("track.move_to", "reorder, drag, folder, nest, arrange"),
+    ("track.toggle_folded", "folder, collapse, expand, disclose, hide children, group"),
     ("track.set_gain", "volume, level, fader"),
     ("track.toggle_mute", "silence"),
     ("track.toggle_solo", "isolate, listen alone"),
@@ -737,28 +753,47 @@ fn section_stop(s: &Session, forward: bool) -> Option<f64> {
     section_stop_from(&composition.props.sections, s.view().cursor, forward)
 }
 
-/// Adds a section from the start of a bar to the next section, or for a given number of
-/// bars (or 8), and never into the section that follows.
+/// Adds a section over the time range when one is set and no bar or length is given, else
+/// from the start of a bar to the next section, or for a given number of bars (or 8), and
+/// never into the section that follows.
 fn add_section(t: &mut Txn, args: &Args) -> Result<(), Error> {
-    let bar = bar_arg(t, args)?;
-    let bars = args.num("bars");
-    if bars < 0.0 || bars.fract() != 0.0 || bars > 10_000.0 {
-        return Err(Error::Refused("a section is a whole number of bars long".into()));
-    }
+    let by_range = if args.num("at_bar") == 0.0 && args.num("bars") == 0.0 { t.view.range } else { None };
+    let (start, end) = match by_range {
+        Some((start, end)) => (start, end),
+        None => {
+            let bar = bar_arg(t, args)?;
+            let bars = args.num("bars");
+            if bars < 0.0 || bars.fract() != 0.0 || bars > 10_000.0 {
+                return Err(Error::Refused("a section is a whole number of bars long".into()));
+            }
+            let tempo = &t.composition().props.tempo;
+            let sections = &t.composition().props.sections;
+            let start = tempo.bar_start_secs(bar);
+            if let Some(inside) = sections.iter().find(|s| !s.is_marker() && start >= s.start - NEAR && start < s.end() - NEAR) {
+                return Err(Error::Refused(format!("that is inside the section \"{}\"", inside.name)));
+            }
+            let next = sections
+                .iter()
+                .filter(|s| !s.is_marker() && s.start > start + NEAR)
+                .map(|s| s.start)
+                .fold(f64::INFINITY, f64::min);
+            let wanted = tempo.bar_start_secs(bar + if bars == 0.0 { 8 } else { bars as u32 });
+            (start, if bars == 0.0 && next.is_finite() { next } else { wanted.min(next) })
+        }
+    };
     let colour = match args.text("colour").trim() {
         "" => None,
         text => Some(parse_colour(text).ok_or_else(|| Error::Refused(format!("not a colour: \"{text}\"")))?),
     };
-    let tempo = &t.composition().props.tempo;
     let sections = &t.composition().props.sections;
-    let start = tempo.bar_start_secs(bar);
-    if let Some(inside) = sections.iter().find(|s| !s.is_marker() && start >= s.start - NEAR && start < s.end() - NEAR) {
-        return Err(Error::Refused(format!("that is inside the section \"{}\"", inside.name)));
+    if by_range.is_some() {
+        if start < 0.0 {
+            return Err(Error::Refused("a section cannot start before the beginning".into()));
+        }
+        if let Some(over) = sections.iter().find(|s| !s.is_marker() && start < s.end() - NEAR && end > s.start + NEAR) {
+            return Err(Error::Refused(format!("the range overlaps the section \"{}\"", over.name)));
+        }
     }
-    let next =
-        sections.iter().filter(|s| !s.is_marker() && s.start > start + NEAR).map(|s| s.start).fold(f64::INFINITY, f64::min);
-    let wanted = tempo.bar_start_secs(bar + if bars == 0.0 { 8 } else { bars as u32 });
-    let end = if bars == 0.0 && next.is_finite() { next } else { wanted.min(next) };
     let name = match args.text("name").trim() {
         "" => format!("Section {}", sections.iter().filter(|s| !s.is_marker()).count() + 1),
         name => name.to_string(),
@@ -1031,6 +1066,91 @@ fn move_tracks(t: &mut Txn, args: &Args) -> Result<(), Error> {
         }
         for (index, track) in taken.into_iter().rev() {
             t.apply(Op::InsertTrack { slot: TrackSlot { parent, index: (index as i64 + by) as usize }, track })?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether `id` is `of` or lies inside it.
+fn within(t: &Txn, id: TrackId, of: TrackId) -> bool {
+    let mut at = Some(id);
+    while let Some(id) = at {
+        if id == of {
+            return true;
+        }
+        at = match t.project().slot_of(id) {
+            Some(TrackSlot { parent: Parent::Track(up), .. }) => Some(up),
+            _ => None,
+        };
+    }
+    false
+}
+
+/// Takes the selected tracks (a child goes with its parent) out and puts them under
+/// `parent` (empty is the top level), in display order, starting at `index` among the
+/// tracks that stay; negative is after them all. A track cannot go into itself or into
+/// anything inside it.
+fn move_to(t: &mut Txn, parent: &str, index: i64) -> Result<(), Error> {
+    let moving = top_selected(t);
+    let parent = match parent.trim() {
+        "" => Parent::Composition(t.view.composition),
+        text => {
+            let id: TrackId = text.parse().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?;
+            if t.project().track(id).is_none() {
+                return Err(Error::Refused(format!("there is no track {id}")));
+            }
+            if moving.iter().any(|m| within(t, id, *m)) {
+                return Err(Error::Refused("a track cannot go into itself".into()));
+            }
+            Parent::Track(id)
+        }
+    };
+    let mut taken = Vec::new();
+    for id in moving.iter().rev() {
+        taken.push(t.project().track(*id).expect("selected tracks exist").clone());
+        t.apply(Op::RemoveTrack(*id))?;
+    }
+    let count = match parent {
+        Parent::Composition(_) => t.composition().tracks.len(),
+        Parent::Track(id) => t.project().track(id).map_or(0, |track| track.children.len()),
+    };
+    let first = if index < 0 { count } else { (index as usize).min(count) };
+    for (n, track) in taken.into_iter().rev().enumerate() {
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent, index: first + n }, track })?;
+    }
+    Ok(())
+}
+
+/// Moves each selected track out of its folder, to the place directly after the folder.
+fn move_out(t: &mut Txn, _: &Args) -> Result<(), Error> {
+    let mut placed: Vec<(TrackId, usize)> = Vec::new();
+    for id in top_selected(t) {
+        let Some(TrackSlot { parent: Parent::Track(folder), .. }) = t.project().slot_of(id) else { continue };
+        let track = t.project().track(id).expect("selected tracks exist").clone();
+        t.apply(Op::RemoveTrack(id))?;
+        let slot = t.project().slot_of(folder).expect("a folder outlives its child's removal");
+        let n = match placed.iter().position(|(f, _)| *f == folder) {
+            Some(n) => n,
+            None => {
+                placed.push((folder, 0));
+                placed.len() - 1
+            }
+        };
+        t.apply(Op::InsertTrack { slot: TrackSlot { index: slot.index + 1 + placed[n].1, ..slot }, track })?;
+        placed[n].1 += 1;
+    }
+    Ok(())
+}
+
+/// Folds an open folder and opens a folded one: the given track, or each selected one.
+fn toggle_folded(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let ids = match args.text("track").trim() {
+        "" => t.view.selection.tracks.iter().copied().collect(),
+        text => vec![text.parse::<TrackId>().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?],
+    };
+    for id in ids {
+        if t.project().track(id).is_some_and(|track| !track.children.is_empty()) && !t.view.folded.remove(&id) {
+            t.view.folded.insert(id);
         }
     }
     Ok(())

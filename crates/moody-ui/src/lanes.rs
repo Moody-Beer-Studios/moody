@@ -3,6 +3,7 @@
 //! action, and a drag is previewed through the session and is one undo step.
 
 use crate::app::App;
+use crate::field::TextField;
 use crate::theme::tint;
 use crate::timeline::RULER_H;
 use eframe::egui::{self, Align2, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
@@ -59,7 +60,7 @@ struct Drag {
 /// A value being typed into its lane.
 struct Edit {
     pick: Pick,
-    text: String,
+    text: TextField,
 }
 
 /// The last press in a lane, to tell a double click.
@@ -112,7 +113,7 @@ fn hex(colour: [u8; 3]) -> String {
 impl App {
     /// The name or value being typed into a lane, if any.
     pub fn lane_text(&self) -> Option<&str> {
-        self.lane.edit.as_ref().map(|e| e.text.as_str())
+        self.lane.edit.as_ref().map(|e| e.text.text())
     }
 
     fn x_of(&self, lane: Rect, t: f64) -> f32 {
@@ -272,7 +273,7 @@ impl App {
         match (found, double) {
             (Some((pick, _)), true) => {
                 if let Some(text) = self.edit_text(pick) {
-                    self.lane.edit = Some(Edit { pick, text });
+                    self.lane.edit = Some(Edit { pick, text: TextField::new(text) });
                 }
             }
             (Some((Pick::Section(id), zone)), false) => {
@@ -378,16 +379,14 @@ impl App {
             let Some(edit) = &mut self.lane.edit else { return };
             match event {
                 egui::Event::Text(text) | egui::Event::Paste(text) => {
-                    edit.text.extend(text.chars().filter(|c| !c.is_control()));
+                    edit.text.insert(text);
                 }
                 egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
                     Key::Enter => self.finish_lane_edit(true),
                     Key::Escape => self.finish_lane_edit(false),
-                    Key::Backspace if modifiers.command => edit.text.clear(),
-                    Key::Backspace => {
-                        edit.text.pop();
+                    key => {
+                        edit.text.key(key, *modifiers);
                     }
-                    _ => {}
                 },
                 _ => {}
             }
@@ -397,7 +396,7 @@ impl App {
     /// Ends the typing of a value, and changes it when the text says something new.
     fn finish_lane_edit(&mut self, keep: bool) {
         let Some(edit) = self.lane.edit.take() else { return };
-        let text = edit.text.trim();
+        let text = edit.text.text().trim();
         if !keep || text.is_empty() || self.edit_text(edit.pick).is_none_or(|was| was == text) {
             return;
         }
@@ -461,16 +460,11 @@ impl App {
 
         let picked = self.lane.picked;
         let editing = self.lane.edit.as_ref();
-        let field = |painter: &Painter, rect: Rect, text: &str, font: FontId| {
+        let field = |painter: &Painter, rect: Rect, text: &TextField, font: FontId| {
             painter.rect_filled(rect, 3.0, theme.bg);
             painter.rect_stroke(rect, 3.0, Stroke::new(1.0, theme.accent), StrokeKind::Inside);
-            painter.with_clip_rect(rect).text(
-                pos2(rect.left() + 4.0, rect.center().y),
-                Align2::LEFT_CENTER,
-                format!("{text}|"),
-                font,
-                theme.text,
-            );
+            let at = pos2(rect.left() + 4.0, rect.center().y);
+            text.paint(&painter.with_clip_rect(rect), at, font, theme.text, theme.accent);
         };
 
         let clip = painter.with_clip_rect(sections);

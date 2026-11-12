@@ -2,6 +2,7 @@
 //! gestures into actions. Nothing here changes the document except through the session.
 
 use crate::commands::{GLIDE, repeats, tool_index};
+use crate::field::TextField;
 use crate::keymap::{Chord, HEADER, Keymap, base};
 use crate::lanes::Lanes;
 use crate::loader::Loader;
@@ -56,7 +57,7 @@ pub(crate) struct InputMenu {
 /// A track name being edited in its header.
 pub(crate) struct Rename {
     pub track: TrackId,
-    pub text: String,
+    pub text: TextField,
 }
 
 /// A latency measurement in progress: the engine is playing the probe and recording it.
@@ -1039,7 +1040,7 @@ impl App {
     /// Ends the editing of a track name, keeping the new name when there is one.
     pub(crate) fn finish_rename(&mut self, keep: bool) {
         let Some(rename) = self.rename.take() else { return };
-        let name = rename.text.trim();
+        let name = rename.text.text().trim();
         let current = self.session.project().track(rename.track).map(|t| t.props.name.clone());
         if keep && !name.is_empty() && current.is_some_and(|current| current != name) {
             self.session.view_mut().selection.tracks = [rename.track].into();
@@ -1053,16 +1054,14 @@ impl App {
             let Some(rename) = &mut self.rename else { return };
             match event {
                 egui::Event::Text(text) | egui::Event::Paste(text) => {
-                    rename.text.extend(text.chars().filter(|c| !c.is_control()));
+                    rename.text.insert(text);
                 }
                 egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
                     Key::Enter => self.finish_rename(true),
                     Key::Escape => self.finish_rename(false),
-                    Key::Backspace if modifiers.command => rename.text.clear(),
-                    Key::Backspace => {
-                        rename.text.pop();
+                    key => {
+                        rename.text.key(key, *modifiers);
                     }
-                    _ => {}
                 },
                 _ => {}
             }
@@ -1073,6 +1072,8 @@ impl App {
         if self.input_menu.take().is_some() {
         } else if self.session.previewing() {
             self.session.cancel_preview();
+            self.press = Press::None;
+        } else if matches!(self.press, Press::Header { .. }) {
             self.press = Press::None;
         } else if let Press::Range { before, .. } = self.press {
             self.session.view_mut().range = before;
@@ -1500,7 +1501,7 @@ impl App {
 
     /// The name being edited in a track header, if any.
     pub fn renaming(&self) -> Option<&str> {
-        self.rename.as_ref().map(|r| r.text.as_str())
+        self.rename.as_ref().map(|r| r.text.text())
     }
 
     /// What in the keymap file could not be used.

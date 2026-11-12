@@ -3,7 +3,7 @@
 //! right actions and that the frame draws.
 
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
-use moody_model::{Item, Track};
+use moody_model::{Item, Parent, Track, TrackId};
 use moody_ui::{App, Options};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -1214,7 +1214,7 @@ fn the_range_tool_draws_the_range_snapped_and_a_click_clears_it() {
 #[test]
 fn the_ruler_draws_the_range_with_any_tool_from_its_lower_half() {
     let mut rig = Rig::new("range-ruler");
-    let top = rig.app.layout().lanes.top();
+    let top = rig.app.layout().ruler.bottom();
     let ruler = |rig: &Rig, secs: f64, y: f32| pos2(rig.at(secs, 0, 0.0).x, top + y);
     rig.drag(ruler(&rig, 1.0, -10.0), ruler(&rig, 3.0, -10.0), NONE);
     assert!(near(range(&rig), Some((1.0, 3.0))), "{:?}", range(&rig));
@@ -1536,4 +1536,179 @@ fn alt_brackets_jump_between_sections_and_markers() {
     assert_eq!(rig.app.session().view().cursor, 4.0, "there is none after the last");
     rig.key(Key::OpenBracket, ALT);
     assert_eq!(rig.app.session().view().cursor, 0.0, "the marker at the start");
+}
+
+impl Rig {
+    /// A window with tracks "{test}-a", "{test}-b" and so on, one per name.
+    fn with_tracks(test: &str, names: &[&str]) -> Self {
+        Self::open(test, names.iter().map(|n| wav(&format!("{test}-{n}.wav"))).collect())
+    }
+
+    fn track_ids(&self) -> Vec<TrackId> {
+        self.tracks().iter().map(|t| t.id).collect()
+    }
+
+    /// A point in the header of the track on `row`, on its name, `part` of the way down.
+    fn header(&self, row: usize, part: f32) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() - 160.0, l.lanes.top() + (row as f32 + part) * l.track_h)
+    }
+
+    /// The folding triangle of the header on `row`, at the depth of a top-level track.
+    fn triangle(&self, row: usize) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() - 181.0, l.lanes.top() + (row as f32 + 0.5) * l.track_h)
+    }
+
+    fn parent_of(&self, id: TrackId) -> Parent {
+        self.app.session().project().slot_of(id).unwrap().parent
+    }
+
+    fn selected_track_ids(&self) -> Vec<TrackId> {
+        self.app.session().view().selection.tracks.iter().copied().collect()
+    }
+}
+
+#[test]
+fn dragging_a_header_onto_the_middle_of_another_makes_it_a_child() {
+    let mut rig = Rig::with_tracks("folder-drop", &["a", "b"]);
+    let ids = rig.track_ids();
+    // Nothing changes until the drop.
+    rig.press(rig.header(0, 0.5), NONE);
+    rig.move_to(rig.header(0, 0.9), NONE);
+    rig.move_to(rig.header(1, 0.5), NONE);
+    assert!(matches!(rig.parent_of(ids[0]), Parent::Composition(_)));
+    rig.release(rig.header(1, 0.5), NONE);
+    assert_eq!(rig.parent_of(ids[0]), Parent::Track(ids[1]));
+    assert_eq!(rig.app.session().undo_title(), Some("Move tracks to a place"));
+    assert_eq!(rig.selected_track_ids(), [ids[0]]);
+
+    rig.key(Key::Z, CMD);
+    assert!(matches!(rig.parent_of(ids[0]), Parent::Composition(_)));
+    // Dropped back on itself, or let go after Escape, it stays where it was.
+    rig.drag(rig.header(0, 0.5), rig.header(0, 0.4), NONE);
+    assert!(matches!(rig.parent_of(ids[0]), Parent::Composition(_)));
+    rig.press(rig.header(0, 0.5), NONE);
+    rig.move_to(rig.header(1, 0.5), NONE);
+    rig.key(Key::Escape, NONE);
+    rig.release(rig.header(1, 0.5), NONE);
+    assert!(matches!(rig.parent_of(ids[0]), Parent::Composition(_)));
+}
+
+#[test]
+fn dragging_a_header_between_two_others_reorders_the_tracks() {
+    let mut rig = Rig::with_tracks("folder-order", &["a", "b", "c"]);
+    let ids = rig.track_ids();
+    rig.drag(rig.header(0, 0.5), rig.header(1, 0.9), NONE);
+    assert_eq!(rig.track_ids(), [ids[1], ids[0], ids[2]]);
+    // To the very top: the upper edge of the first row. And to the very end: below them.
+    rig.drag(rig.header(2, 0.5), rig.header(0, 0.1), NONE);
+    assert_eq!(rig.track_ids(), [ids[2], ids[1], ids[0]]);
+    rig.drag(rig.header(0, 0.5), rig.header(2, 0.95), NONE);
+    assert_eq!(rig.track_ids(), [ids[1], ids[0], ids[2]]);
+    rig.drag(rig.header(0, 0.5), rig.header(5, 0.5), NONE);
+    assert_eq!(rig.track_ids(), [ids[0], ids[2], ids[1]]);
+    assert!(rig.track_ids().iter().all(|id| matches!(rig.parent_of(*id), Parent::Composition(_))));
+}
+
+#[test]
+fn a_click_on_a_header_without_moving_still_selects() {
+    let mut rig = Rig::with_tracks("folder-click", &["a", "b"]);
+    let ids = rig.track_ids();
+    rig.click(rig.header(1, 0.5), NONE);
+    assert_eq!(rig.selected_track_ids(), [ids[1]]);
+    rig.click(rig.header(0, 0.5), SHIFT);
+    assert_eq!(rig.selected_track_ids().len(), 2);
+    // A small wobble is still a click.
+    rig.drag(rig.header(0, 0.5), rig.header(0, 0.5) + vec2(0.0, 2.0), NONE);
+    assert_eq!(rig.track_ids(), ids);
+    assert_eq!(rig.selected_track_ids(), [ids[0]]);
+}
+
+#[test]
+fn folding_a_folder_hides_its_children_and_the_rows_below_still_hit() {
+    let mut rig = Rig::with_tracks("folder-fold", &["a", "b", "c"]);
+    let ids = rig.track_ids();
+    rig.drag(rig.header(2, 0.5), rig.header(0, 0.5), NONE);
+    assert_eq!(rig.parent_of(ids[2]), Parent::Track(ids[0]));
+    // Shown: a, c (in a), b.
+    rig.click(rig.header(2, 0.5), NONE);
+    assert_eq!(rig.selected_track_ids(), [ids[1]]);
+
+    rig.click(rig.triangle(0), NONE);
+    assert!(rig.app.session().view().folded.contains(&ids[0]));
+    assert_eq!(rig.app.session().undo_title(), Some("Move tracks to a place"), "folding is not an undo step");
+    // Shown: a, b. The second row is b now, in the headers and in the lanes.
+    rig.click(rig.header(1, 0.5), NONE);
+    assert_eq!(rig.selected_track_ids(), [ids[1]]);
+    rig.click(rig.at(1.0, 1, 0.6), NONE);
+    let item = *rig.app.session().view().selection.items.iter().next().unwrap();
+    assert_eq!(rig.app.session().project().item(item).unwrap().track.id, ids[1]);
+
+    // Open again: the child is back in the second row. The triangle did not select.
+    rig.click(rig.triangle(0), NONE);
+    assert!(rig.app.session().view().folded.is_empty());
+    assert!(!rig.selected_track_ids().contains(&ids[0]));
+    rig.click(rig.header(1, 0.5), NONE);
+    assert_eq!(rig.selected_track_ids(), [ids[2]]);
+}
+
+#[test]
+fn the_palettes_fields_have_a_caret_that_moves() {
+    let mut rig = Rig::new("palette-caret");
+    rig.key(Key::K, CMD);
+    rig.text("set tmpo");
+    assert_eq!(rig.app.palette_field(), Some(("set tmpo", 8)));
+    for _ in 0..3 {
+        rig.key(Key::ArrowLeft, NONE);
+    }
+    rig.text("e");
+    assert_eq!(rig.app.palette_field(), Some(("set tempo", 6)));
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"tempo.set"));
+    rig.key(Key::ArrowLeft, Modifiers { alt: true, ..NONE });
+    assert_eq!(rig.app.palette_field().unwrap().1, 4);
+    rig.key(Key::ArrowRight, CMD);
+    assert_eq!(rig.app.palette_field().unwrap().1, 9);
+    rig.key(Key::Home, NONE);
+    rig.key(Key::Delete, NONE);
+    rig.key(Key::Delete, Modifiers { alt: true, ..NONE });
+    assert_eq!(rig.app.palette_field(), Some((" tempo", 0)));
+    // Up and down still move through the list; they leave the caret alone.
+    rig.key(Key::ArrowDown, NONE);
+    assert_eq!(rig.app.palette_field().unwrap().1, 0);
+
+    // The fields of an action's arguments work the same way.
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::K, CMD);
+    rig.text("set tempo");
+    rig.key(Key::Enter, NONE);
+    rig.text("600");
+    rig.key(Key::ArrowLeft, NONE);
+    rig.text("1");
+    assert_eq!(rig.app.palette_field(), Some(("6010", 3)));
+    rig.key(Key::Backspace, CMD);
+    rig.text("9");
+    assert_eq!(rig.app.palette_field(), Some(("90", 1)));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert_eq!(rig.app.session().undo_title(), Some("Set tempo"));
+    // At 90 bpm in 4/4 a bar is 8/3 s.
+    rig.key(Key::CloseBracket, NONE);
+    assert!((rig.app.session().view().cursor - 8.0 / 3.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_track_name_is_edited_at_the_caret() {
+    let mut rig = Rig::new("rename-caret");
+    rig.click(rig.name_of(1), NONE);
+    rig.click(rig.name_of(1), NONE);
+    rig.key(Key::Backspace, CMD);
+    rig.text("Ld");
+    rig.key(Key::ArrowLeft, NONE);
+    rig.text("ea");
+    assert_eq!(rig.app.renaming(), Some("Lead"));
+    rig.key(Key::ArrowLeft, Modifiers { alt: true, ..NONE });
+    rig.text("The ");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.track_names()[1], "The Lead");
 }

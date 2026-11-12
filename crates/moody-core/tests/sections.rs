@@ -211,3 +211,27 @@ fn section_actions_can_be_found_under_other_names() {
         assert!(!s.action(id).unwrap().also.is_empty(), "{id}");
     }
 }
+
+#[test]
+fn a_section_added_with_a_range_set_covers_exactly_the_range() {
+    let (mut s, intro, _) = two_sections();
+    s.view_mut().range = Some((17.3, 21.9));
+    s.run("section.add", json!({ "name": "Bridge" })).unwrap();
+    let bridge = sections(&s).pop().unwrap();
+    assert_eq!((bridge.name.as_str(), bridge.start, bridge.len), ("Bridge", 17.3, 21.9 - 17.3));
+    assert_eq!(s.undo_title(), Some("Add section"));
+
+    // Not over another section, even by a little; the range itself is left alone.
+    s.view_mut().range = Some((15.0, 18.0));
+    assert!(matches!(s.run("section.add", json!({})), Err(Error::Refused(_))));
+    s.view_mut().range = Some((2.0, 3.0));
+    assert!(matches!(s.run("section.add", json!({})), Err(Error::Refused(_))));
+    assert_eq!(sections(&s).len(), 3);
+    assert_eq!(s.view().range, Some((2.0, 3.0)));
+
+    // A bar or a length given wins over the range.
+    s.run("section.add", json!({ "name": "Coda", "at_bar": 20, "bars": 2 })).unwrap();
+    let coda = sections(&s).pop().unwrap();
+    assert_eq!((coda.start, coda.len), (38.0, 4.0));
+    assert_eq!(section(&s, intro).len, 8.0);
+}

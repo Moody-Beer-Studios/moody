@@ -5,7 +5,7 @@
 use crate::Error;
 use crate::actions::{self, ActionDef, Run};
 use crate::args::Args;
-use moody_model::{Composition, CompositionId, Item, ItemId, LaneId, Op, Project, TrackId};
+use moody_model::{Composition, CompositionId, Item, ItemId, LaneId, Op, Project, Track, TrackId};
 use std::collections::BTreeSet;
 
 /// State that belongs to the window, not the document. It is not saved with the project
@@ -19,7 +19,27 @@ pub struct View {
     /// The time range, seconds, start before end: what loop and punch recording work on.
     /// Neither saved nor undoable, like the cursor.
     pub range: Option<(f64, f64)>,
+    /// Folders whose children are hidden in the track list. Not saved, not undoable.
+    pub folded: BTreeSet<TrackId>,
     pub selection: Selection,
+}
+
+impl View {
+    /// The tracks of `composition` that are shown, in display order with their depth: a
+    /// folded folder hides everything inside it.
+    pub fn visible_tracks<'a>(&self, composition: &'a Composition) -> Vec<(&'a Track, usize)> {
+        fn walk<'a>(tracks: &'a [Track], depth: usize, folded: &BTreeSet<TrackId>, out: &mut Vec<(&'a Track, usize)>) {
+            for t in tracks {
+                out.push((t, depth));
+                if !folded.contains(&t.id) {
+                    walk(&t.children, depth + 1, folded, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&composition.tracks, 0, &self.folded, &mut out);
+        out
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -127,7 +147,7 @@ impl Session {
         let composition = project.compositions.first().expect("a project has at least one composition").id;
         Self {
             project,
-            view: View { composition, cursor: 0.0, range: None, selection: Selection::default() },
+            view: View { composition, cursor: 0.0, range: None, folded: BTreeSet::new(), selection: Selection::default() },
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,

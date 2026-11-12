@@ -1,0 +1,209 @@
+//! The text of a one-line field that is edited in place: the palette's search and
+//! arguments, a track name, a value typed into a lane. A caret that moves, and no
+//! selection.
+
+use eframe::egui::{Align2, Color32, FontId, Key, Modifiers, Painter, Pos2, Stroke, pos2};
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct TextField {
+    text: String,
+    /// A byte offset on a character boundary.
+    caret: usize,
+}
+
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+impl TextField {
+    /// A field holding `text`, with the caret after it.
+    pub fn new(text: impl Into<String>) -> Self {
+        let text = text.into();
+        Self { caret: text.len(), text }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    /// Where the caret is, as a byte offset into `text`.
+    pub fn caret(&self) -> usize {
+        self.caret
+    }
+
+    /// Typed or pasted text goes in at the caret. Control characters are left out.
+    pub fn insert(&mut self, text: &str) {
+        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        self.text.insert_str(self.caret, &text);
+        self.caret += text.len();
+    }
+
+    fn before(&self) -> usize {
+        self.text[..self.caret].char_indices().next_back().map_or(0, |(at, _)| at)
+    }
+
+    fn after(&self) -> usize {
+        self.text[self.caret..].chars().next().map_or(self.caret, |c| self.caret + c.len_utf8())
+    }
+
+    /// The start of the word before the caret: spaces and punctuation are passed first.
+    fn word_before(&self) -> usize {
+        let head = &self.text[..self.caret];
+        let word = head.trim_end_matches(|c| !is_word(c));
+        word.trim_end_matches(is_word).len()
+    }
+
+    /// The end of the word after the caret.
+    fn word_after(&self) -> usize {
+        let tail = &self.text[self.caret..];
+        let rest = tail.trim_start_matches(|c| !is_word(c));
+        let rest = rest.trim_start_matches(is_word);
+        self.text.len() - rest.len()
+    }
+
+    fn remove(&mut self, from: usize, to: usize) {
+        self.text.replace_range(from..to, "");
+        self.caret = from;
+    }
+
+    /// Edits or moves for a key: arrows, Home and End (⌥ by word, ⌘ to the ends), Backspace
+    /// and Delete (⌥ a word, ⌘Backspace to the start). Returns whether the key was one of
+    /// these.
+    pub fn key(&mut self, key: Key, modifiers: Modifiers) -> bool {
+        let len = self.text.len();
+        match key {
+            Key::ArrowLeft if modifiers.command => self.caret = 0,
+            Key::ArrowRight if modifiers.command => self.caret = len,
+            Key::ArrowLeft if modifiers.alt => self.caret = self.word_before(),
+            Key::ArrowRight if modifiers.alt => self.caret = self.word_after(),
+            Key::ArrowLeft => self.caret = self.before(),
+            Key::ArrowRight => self.caret = self.after(),
+            Key::Home => self.caret = 0,
+            Key::End => self.caret = len,
+            Key::Backspace if modifiers.command => self.remove(0, self.caret),
+            Key::Backspace if modifiers.alt => self.remove(self.word_before(), self.caret),
+            Key::Backspace => self.remove(self.before(), self.caret),
+            Key::Delete if modifiers.command => self.remove(self.caret, len),
+            Key::Delete if modifiers.alt => self.remove(self.caret, self.word_after()),
+            Key::Delete => self.remove(self.caret, self.after()),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Draws the text with its left edge middle at `at`, and the caret.
+    pub fn paint(&self, painter: &Painter, at: Pos2, font: FontId, text: Color32, caret: Color32) {
+        painter.text(at, Align2::LEFT_CENTER, &self.text, font.clone(), text);
+        let x = at.x + self.caret_offset(painter, &font) + 1.0;
+        let half = font.size * 0.6;
+        painter.line_segment([pos2(x, at.y - half), pos2(x, at.y + half)], Stroke::new(1.0, caret));
+    }
+
+    /// How far right of the start of the text the caret is drawn.
+    pub fn caret_offset(&self, painter: &Painter, font: &FontId) -> f32 {
+        if self.caret == 0 {
+            return 0.0;
+        }
+        painter.layout_no_wrap(self.text[..self.caret].to_string(), font.clone(), eframe::egui::Color32::WHITE).size().x
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NONE: Modifiers = Modifiers::NONE;
+    const ALT: Modifiers = Modifiers { alt: true, ..Modifiers::NONE };
+    const CMD: Modifiers = Modifiers { command: true, mac_cmd: true, ..Modifiers::NONE };
+
+    fn at(text: &str, caret: usize) -> TextField {
+        TextField { text: text.into(), caret }
+    }
+
+    #[test]
+    fn typing_goes_in_at_the_caret_and_the_caret_follows() {
+        let mut f = TextField::new("ac");
+        f.key(Key::ArrowLeft, NONE);
+        f.insert("b");
+        assert_eq!((f.text(), f.caret()), ("abc", 2));
+        f.insert("xy\n");
+        assert_eq!((f.text(), f.caret()), ("abxyc", 4));
+    }
+
+    #[test]
+    fn arrows_stop_at_the_ends_and_step_over_whole_characters() {
+        let mut f = TextField::new("aé");
+        f.key(Key::ArrowLeft, NONE);
+        assert_eq!(f.caret(), 1);
+        f.key(Key::ArrowLeft, NONE);
+        f.key(Key::ArrowLeft, NONE);
+        assert_eq!(f.caret(), 0);
+        f.key(Key::ArrowRight, NONE);
+        f.key(Key::ArrowRight, NONE);
+        f.key(Key::ArrowRight, NONE);
+        assert_eq!(f.caret(), 3);
+    }
+
+    #[test]
+    fn alt_moves_by_word_and_command_to_the_ends() {
+        let mut f = TextField::new("track.move into");
+        f.key(Key::ArrowLeft, ALT);
+        assert_eq!(f.caret(), 11);
+        f.key(Key::ArrowLeft, ALT);
+        assert_eq!(f.caret(), 6, "punctuation is passed over");
+        f.key(Key::ArrowRight, ALT);
+        assert_eq!(f.caret(), 10);
+        f.key(Key::ArrowLeft, CMD);
+        assert_eq!(f.caret(), 0);
+        f.key(Key::ArrowLeft, ALT);
+        assert_eq!(f.caret(), 0);
+        f.key(Key::ArrowRight, CMD);
+        assert_eq!(f.caret(), 15);
+        f.key(Key::ArrowRight, ALT);
+        assert_eq!(f.caret(), 15);
+        f.key(Key::Home, NONE);
+        assert_eq!(f.caret(), 0);
+        f.key(Key::End, NONE);
+        assert_eq!(f.caret(), 15);
+    }
+
+    #[test]
+    fn backspace_and_delete_work_at_the_caret() {
+        let mut f = at("abcd", 2);
+        f.key(Key::Backspace, NONE);
+        assert_eq!((f.text(), f.caret()), ("acd", 1));
+        f.key(Key::Delete, NONE);
+        assert_eq!((f.text(), f.caret()), ("ad", 1));
+        f.key(Key::Delete, NONE);
+        f.key(Key::Delete, NONE);
+        assert_eq!((f.text(), f.caret()), ("a", 1));
+        f.key(Key::ArrowLeft, NONE);
+        f.key(Key::Backspace, NONE);
+        assert_eq!((f.text(), f.caret()), ("a", 0));
+    }
+
+    #[test]
+    fn alt_backspace_deletes_a_word_and_command_deletes_to_the_start() {
+        let mut f = at("one two three", 7);
+        f.key(Key::Backspace, ALT);
+        assert_eq!((f.text(), f.caret()), ("one  three", 4));
+        f.key(Key::Delete, ALT);
+        assert_eq!((f.text(), f.caret()), ("one ", 4));
+        let mut f = at("one two", 4);
+        f.key(Key::Backspace, CMD);
+        assert_eq!((f.text(), f.caret()), ("two", 0));
+        f.key(Key::Delete, CMD);
+        assert_eq!((f.text(), f.caret()), ("", 0));
+    }
+
+    #[test]
+    fn keys_that_are_not_editing_are_not_taken() {
+        let mut f = TextField::new("x");
+        assert!(!f.key(Key::ArrowUp, NONE) && !f.key(Key::Enter, NONE) && !f.key(Key::A, NONE));
+        assert!(f.key(Key::ArrowLeft, NONE));
+    }
+}

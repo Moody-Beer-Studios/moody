@@ -494,9 +494,18 @@ fn actions_can_be_found_under_other_names() {
     assert!(session.action("track.add").unwrap().also.contains("new track"));
     assert!(session.action("item.duplicate").unwrap().also.contains("copy"));
     assert!(session.action("click.toggle").unwrap().also.contains("metronome"));
-    for id in
-        ["track.duplicate", "track.duplicate_empty", "track.set_colour", "track.move", "item.duplicate_to", "click.set_pattern"]
-    {
+    for id in [
+        "track.duplicate",
+        "track.duplicate_empty",
+        "track.set_colour",
+        "track.move",
+        "track.move_into",
+        "track.move_out",
+        "track.move_to",
+        "track.toggle_folded",
+        "item.duplicate_to",
+        "click.set_pattern",
+    ] {
         assert!(!session.action(id).unwrap().also.is_empty(), "{id}");
     }
 }
@@ -997,4 +1006,105 @@ fn the_range_is_set_cleared_and_taken_from_the_selection_without_touching_the_do
     select(&mut f.s, &[f.item, other_id]);
     f.s.run("range.from_selection", Value::Null).unwrap();
     assert_eq!(f.s.view().range, Some((1.0, 9.0)));
+}
+
+/// Guitar, Bass, and a folder "Keys" with children "Pad" and "Lead" at the end.
+fn with_folder(f: &mut Fixture) -> (TrackId, TrackId, TrackId) {
+    let (keys, pad, lead) = (Track::new("Keys"), Track::new("Pad"), Track::new("Lead"));
+    let ids = (keys.id, pad.id, lead.id);
+    let root = Parent::Composition(f.s.view().composition);
+    f.s.edit("Folder", |t| {
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 2 }, track: keys })?;
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Track(ids.0), index: 0 }, track: pad })?;
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Track(ids.0), index: 1 }, track: lead })
+    })
+    .unwrap();
+    ids
+}
+
+#[test]
+fn tracks_move_into_a_folder_as_its_last_children_in_one_step() {
+    let mut f = fixture();
+    let (keys, ..) = with_folder(&mut f);
+    select_tracks(&mut f.s, &[f.second, f.first]);
+    f.s.run("track.move_into", json!({ "parent": keys.to_string() })).unwrap();
+    assert_eq!(names(&f.s), ["Keys", "Pad", "Lead", "Guitar", "Bass"]);
+    assert_eq!(f.s.undo_title(), Some("Move tracks into a folder"));
+    assert_eq!(f.s.project().track(f.first).unwrap().items().count(), 1, "items travel with the track");
+    f.s.run("edit.undo", Value::Null).unwrap();
+    assert_eq!(names(&f.s), ["Guitar", "Bass", "Keys", "Pad", "Lead"]);
+}
+
+#[test]
+fn a_track_cannot_go_into_itself_or_into_what_it_contains() {
+    let mut f = fixture();
+    let (keys, pad, _) = with_folder(&mut f);
+    let before = f.s.project().clone();
+    select_tracks(&mut f.s, &[keys]);
+    for target in [keys, pad] {
+        let result = f.s.run("track.move_into", json!({ "parent": target.to_string() }));
+        assert!(matches!(result, Err(Error::Refused(_))));
+    }
+    assert!(matches!(f.s.run("track.move_into", json!({ "parent": "nonsense" })), Err(Error::Refused(_))));
+    assert_eq!(*f.s.project(), before);
+}
+
+#[test]
+fn tracks_move_out_to_just_after_their_folder() {
+    let mut f = fixture();
+    let (keys, pad, lead) = with_folder(&mut f);
+    select_tracks(&mut f.s, &[pad, lead, f.first]);
+    f.s.run("track.move_out", Value::Null).unwrap();
+    assert_eq!(names(&f.s), ["Guitar", "Bass", "Keys", "Pad", "Lead"]);
+    assert!(f.s.project().track(keys).unwrap().children.is_empty());
+    assert_eq!(f.s.undo_title(), Some("Move tracks out of their folder"));
+    f.s.run("edit.undo", Value::Null).unwrap();
+    assert_eq!(f.s.project().track(keys).unwrap().children.len(), 2);
+
+    // Out of a folder inside a folder, one level only.
+    select_tracks(&mut f.s, &[lead]);
+    f.s.run("track.move_into", json!({ "parent": pad.to_string() })).unwrap();
+    f.s.run("track.move_out", Value::Null).unwrap();
+    assert_eq!(f.s.project().slot_of(lead).unwrap().parent, Parent::Track(keys));
+}
+
+#[test]
+fn track_move_to_places_tracks_among_the_ones_that_stay() {
+    let mut f = fixture();
+    let (keys, pad, _) = with_folder(&mut f);
+    select_tracks(&mut f.s, &[f.second]);
+    f.s.run("track.move_to", json!({ "index": 0 })).unwrap();
+    assert_eq!(names(&f.s), ["Bass", "Guitar", "Keys", "Pad", "Lead"]);
+    f.s.run("track.move_to", json!({ "parent": keys.to_string(), "index": 1 })).unwrap();
+    assert_eq!(names(&f.s), ["Guitar", "Keys", "Pad", "Bass", "Lead"]);
+    // The index counts without the moved track.
+    select_tracks(&mut f.s, &[pad]);
+    f.s.run("track.move_to", json!({ "parent": keys.to_string(), "index": 1 })).unwrap();
+    assert_eq!(names(&f.s), ["Guitar", "Keys", "Bass", "Pad", "Lead"]);
+    f.s.run("track.move_to", json!({ "index": 99 })).unwrap();
+    assert_eq!(names(&f.s), ["Guitar", "Keys", "Bass", "Lead", "Pad"]);
+}
+
+#[test]
+fn folding_is_view_state_that_hides_the_children() {
+    let mut f = fixture();
+    let (keys, pad, _) = with_folder(&mut f);
+    let shown = |f: &Fixture| {
+        let composition = f.s.project().composition(f.s.view().composition).unwrap();
+        f.s.view().visible_tracks(composition).iter().map(|(t, d)| format!("{}{}", t.props.name, d)).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&f), ["Guitar0", "Bass0", "Keys0", "Pad1", "Lead1"]);
+    let (revision, project) = (f.s.revision(), f.s.project().clone());
+    f.s.run("track.toggle_folded", json!({ "track": keys.to_string() })).unwrap();
+    assert_eq!(shown(&f), ["Guitar0", "Bass0", "Keys0"]);
+    assert_eq!((f.s.revision(), f.s.project()), (revision, &project), "the document is untouched");
+    f.s.run("track.toggle_folded", json!({ "track": keys.to_string() })).unwrap();
+    assert_eq!(shown(&f).len(), 5);
+
+    // Without a track it folds the selected ones; a track without children does not fold.
+    select_tracks(&mut f.s, &[keys, pad, f.first]);
+    f.s.run("track.toggle_folded", Value::Null).unwrap();
+    assert_eq!(f.s.view().folded, [keys].into());
+    f.s.run("edit.undo", Value::Null).unwrap();
+    assert_eq!(f.s.view().folded, [keys].into(), "undo leaves it alone");
 }

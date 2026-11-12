@@ -498,3 +498,25 @@ fn splitting_a_click_region_inside_a_click_changes_nothing() {
         rig.apply(Op::SetItem(back));
     }
 }
+
+#[test]
+fn a_folders_gain_pan_and_mute_apply_to_the_sum_of_its_children() {
+    let mut rig = Rig::new();
+    let source = rig.source(48_000, vec![dc(48_000, 1.0)]);
+    let (folder, _) = rig.track(rig.root(), |p| {
+        p.gain_db = -6.0;
+        p.pan = 1.0;
+    });
+    let (_, a) = rig.track(Parent::Track(folder), |_| {});
+    let (_, b) = rig.track(Parent::Track(folder), |_| {});
+    rig.item(a, Item::new(source, 0.0, 1.0, 0.0));
+    rig.item(b, Item::new(source, 0.0, 1.0, 0.0));
+    // Two children of 1.0 sum to 2.0, then the folder's fader and its hard-right pan.
+    let (l, r) = rig.render(48_000, 0.0, 1.0);
+    assert!(approx(l[24_000], 0.0) && approx(r[24_000], 2.0 * 10f32.powf(-6.0 / 20.0)), "got ({}, {})", l[24_000], r[24_000]);
+    let mut props = rig.project.track(folder).unwrap().props.clone();
+    props.mute = true;
+    rig.apply(Op::SetTrack { id: folder, props });
+    let (l, r) = rig.render(48_000, 0.0, 1.0);
+    assert!(approx(l[24_000], 0.0) && approx(r[24_000], 0.0), "a muted folder silences its children");
+}

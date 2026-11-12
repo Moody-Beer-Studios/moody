@@ -4,6 +4,7 @@
 
 use crate::app::App;
 use crate::commands::{Entry, fuzzy, words};
+use crate::field::TextField;
 use crate::keymap::{Chord, is_modifier, write_bind};
 use crate::settings;
 use crate::timeline::Press;
@@ -21,7 +22,7 @@ const ROWS: usize = 10;
 const RECENT: usize = 8;
 
 pub(crate) struct Palette {
-    query: String,
+    query: TextField,
     /// The highlighted match, and the first one shown.
     selected: usize,
     top: usize,
@@ -37,7 +38,7 @@ enum Mode {
     /// Filling in the arguments of an action.
     Options {
         entry: Entry,
-        values: Vec<String>,
+        values: Vec<TextField>,
         field: usize,
     },
     /// Waiting for the key to bind an action to. `taken` is a key that was pressed and
@@ -50,10 +51,10 @@ enum Mode {
 
 /// The arguments typed into the fields of an action, checked. An empty field leaves the
 /// argument at its default.
-fn arguments(params: &[Param], values: &[String]) -> Result<Value, String> {
+fn arguments(params: &[Param], values: &[TextField]) -> Result<Value, String> {
     let mut args = Map::new();
     for (param, typed) in params.iter().zip(values) {
-        let typed = typed.trim();
+        let typed = typed.text().trim();
         if typed.is_empty() {
             continue;
         }
@@ -91,7 +92,7 @@ impl App {
         self.press = Press::None;
         self.input_menu = None;
         self.palette = Some(Palette {
-            query: String::new(),
+            query: TextField::default(),
             selected: 0,
             top: 0,
             mode: Mode::Search,
@@ -103,7 +104,7 @@ impl App {
     /// The fields of `entry`: empty, or for a setting holding its current value.
     fn options(&self, entry: Entry) -> Mode {
         let current = settings::by_id(entry.id).and_then(|def| self.settings.get(def.key)).map(|value| value.show());
-        Mode::Options { entry, values: vec![current.unwrap_or_default(); entry.params.len()], field: 0 }
+        Mode::Options { entry, values: vec![TextField::new(current.unwrap_or_default()); entry.params.len()], field: 0 }
     }
 
     /// What `query` finds, best first. What has something to work on right now comes
@@ -188,10 +189,10 @@ impl App {
                     let text = text.replace(['\n', '\r'], " ");
                     match &mut palette.mode {
                         Mode::Search => {
-                            palette.query += &text;
+                            palette.query.insert(&text);
                             palette.selected = 0;
                         }
-                        Mode::Options { values, field, .. } => values[*field] += &text,
+                        Mode::Options { values, field, .. } => values[*field].insert(&text),
                         Mode::Bind { .. } => {}
                     }
                     palette.note.clear();
@@ -206,7 +207,7 @@ impl App {
                 return;
             }
         }
-        palette.selected = palette.selected.min(self.matches(&palette.query).len().saturating_sub(1));
+        palette.selected = palette.selected.min(self.matches(palette.query.text()).len().saturating_sub(1));
         self.palette = Some(palette);
     }
 
@@ -215,20 +216,19 @@ impl App {
         let mut next = None;
         match &mut palette.mode {
             Mode::Search => {
-                let found = self.matches(&palette.query);
+                let found = self.matches(palette.query.text());
                 let entry = found.get(palette.selected).copied();
+                let typed = palette.query.text().len();
+                if palette.query.key(key, modifiers) {
+                    if palette.query.text().len() != typed {
+                        palette.selected = 0;
+                    }
+                    return true;
+                }
                 match (key, entry) {
                     (Key::Escape, _) => return false,
                     (Key::ArrowDown, _) => palette.selected = (palette.selected + 1).min(found.len().saturating_sub(1)),
                     (Key::ArrowUp, _) => palette.selected = palette.selected.saturating_sub(1),
-                    (Key::Backspace, _) => {
-                        if modifiers.command {
-                            palette.query.clear();
-                        } else {
-                            palette.query.pop();
-                        }
-                        palette.selected = 0;
-                    }
                     (Key::Enter, Some(entry)) => return self.choose(palette, entry),
                     (Key::Tab, Some(entry)) if !entry.params.is_empty() => next = Some(self.options(entry)),
                     (Key::Tab, Some(entry)) => palette.note = format!("{} has no options", entry.title),
@@ -246,15 +246,14 @@ impl App {
             }
             Mode::Options { entry, values, field } => {
                 let fields = values.len();
+                if values[*field].key(key, modifiers) {
+                    return true;
+                }
                 match key {
                     Key::Escape => next = Some(Mode::Search),
                     Key::ArrowUp => *field = (*field + fields - 1) % fields,
                     Key::Tab if modifiers.shift => *field = (*field + fields - 1) % fields,
                     Key::Tab | Key::ArrowDown => *field = (*field + 1) % fields,
-                    Key::Backspace if modifiers.command => values[*field].clear(),
-                    Key::Backspace => {
-                        values[*field].pop();
-                    }
                     Key::Enter => {
                         match arguments(entry.params, values).and_then(|args| self.check(entry.id, &args).map(|()| args)) {
                             Ok(args) => {
@@ -306,7 +305,7 @@ impl App {
         let Some(mut palette) = self.palette.take() else { return };
         let t = self.theme.clone();
         let screen = ctx.content_rect();
-        let found = self.matches(&palette.query);
+        let found = self.matches(palette.query.text());
         palette.top = palette.top.min(palette.selected).max((palette.selected + 1).saturating_sub(ROWS));
         let lines = match &palette.mode {
             Mode::Search => found.len().saturating_sub(palette.top).min(ROWS),
@@ -346,11 +345,9 @@ impl App {
         let text = |at: egui::Pos2, align: Align2, text: &str, font: FontId, colour: Color32| {
             painter.text(at, align, text, font, colour)
         };
-        let caret = |after: Rect| {
-            painter.line_segment(
-                [after.right_top() + vec2(2.0, 0.0), after.right_bottom() + vec2(2.0, 0.0)],
-                Stroke::new(1.0, t.accent),
-            )
+        // The caret stands at `x`, as tall as the line `shown`.
+        let caret = |x: f32, shown: Rect| {
+            painter.line_segment([pos2(x, shown.top()), pos2(x, shown.bottom())], Stroke::new(1.0, t.accent))
         };
         let (body, small) = (FontId::proportional(13.0), FontId::proportional(11.0));
         let head = pos2(left + 14.0, top + QUERY_H * 0.5);
@@ -358,14 +355,13 @@ impl App {
 
         let hint = match &palette.mode {
             Mode::Search => {
+                let font = FontId::proportional(15.0);
                 if palette.query.is_empty() {
-                    let placeholder = text(head, Align2::LEFT_CENTER, "Search actions", FontId::proportional(15.0), t.faint);
-                    caret(Rect::from_min_max(
-                        placeholder.left_top() - vec2(4.0, 0.0),
-                        placeholder.left_bottom() - vec2(4.0, 0.0),
-                    ));
+                    let placeholder = text(head, Align2::LEFT_CENTER, "Search actions", font, t.faint);
+                    caret(placeholder.left() - 2.0, placeholder);
                 } else {
-                    caret(text(head, Align2::LEFT_CENTER, &palette.query, FontId::proportional(15.0), t.text));
+                    let typed = text(head, Align2::LEFT_CENTER, palette.query.text(), font.clone(), t.text);
+                    caret(typed.left() + palette.query.caret_offset(&painter, &font) + 1.0, typed);
                 }
                 for (row, entry) in palette.rows.iter().zip(&found[palette.top..]) {
                     if found.get(palette.selected).is_some_and(|selected| selected.id == entry.id) {
@@ -407,10 +403,11 @@ impl App {
                     let name = text(pos2(left + 14.0, y), Align2::LEFT_CENTER, param.name, body.clone(), t.dim);
                     let about = format!("{} ({})", param.doc, default_of(param));
                     text(pos2(left + width - 14.0, y), Align2::RIGHT_CENTER, &about, small.clone(), t.faint);
-                    let typed =
-                        text(pos2(name.right().max(left + 90.0) + 10.0, y), Align2::LEFT_CENTER, value, body.clone(), t.text);
+                    let at = pos2(name.right().max(left + 90.0) + 10.0, y);
+                    let typed = text(at, Align2::LEFT_CENTER, value.text(), body.clone(), t.text);
                     if n == *field {
-                        caret(typed);
+                        let x = if value.is_empty() { at.x } else { at.x + value.caret_offset(&painter, &body) + 1.0 };
+                        caret(x, Rect::from_min_max(pos2(x, typed.top().min(y - 8.0)), pos2(x, typed.bottom().max(y + 8.0))));
                     }
                 }
                 "Enter runs · Tab moves on · Esc goes back".to_string()
@@ -439,13 +436,24 @@ impl App {
     /// The ids of what the open palette lists, best first.
     pub fn palette(&self) -> Option<Vec<&'static str>> {
         let palette = self.palette.as_ref()?;
-        Some(self.matches(&palette.query).iter().map(|entry| entry.id).collect())
+        Some(self.matches(palette.query.text()).iter().map(|entry| entry.id).collect())
     }
 
     /// Where the lines of the open palette were drawn: the matches, or the fields of the
     /// action being given its arguments.
     pub fn palette_rows(&self) -> Vec<Rect> {
         self.palette.as_ref().map(|palette| palette.rows.clone()).unwrap_or_default()
+    }
+
+    /// What is typed in the open palette's search, or in the argument field being filled
+    /// in, with the caret as a byte offset into it.
+    pub fn palette_field(&self) -> Option<(&str, usize)> {
+        let palette = self.palette.as_ref()?;
+        let field = match &palette.mode {
+            Mode::Options { values, field, .. } => &values[*field],
+            _ => &palette.query,
+        };
+        Some((field.text(), field.caret()))
     }
 
     /// What the open palette last had to say.

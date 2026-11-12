@@ -3,11 +3,12 @@
 //! project and that every gesture ends up as an action.
 
 use crate::app::{App, DEFAULT_INPUT, ERASE, GLUE, MUTE, RANGE, Rename, SELECT, SPLIT};
+use crate::field::TextField;
 use crate::lanes::GLOBAL_H;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
-use moody_model::{Content, FadeShape, Input, Item, ItemId, TempoMap, TrackId};
+use moody_model::{Content, FadeShape, Input, Item, ItemId, Parent, TempoMap, TrackId, TrackSlot};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -66,6 +67,14 @@ pub(crate) enum Press {
     Empty {
         at: Pos2,
     },
+    /// A press on a track header: a drag from it moves the track, `drop` being where it
+    /// would land if let go now.
+    Header {
+        track: TrackId,
+        at: Pos2,
+        moved: bool,
+        drop: Option<HeaderDrop>,
+    },
     /// Drawing the time range, or dragging one of its edges: `anchor` is the end that stays.
     Range {
         anchor: f64,
@@ -77,6 +86,22 @@ pub(crate) enum Press {
         /// not when it grabbed an edge.
         click_clears: bool,
     },
+}
+
+/// Where a dragged track header would land.
+pub(crate) struct HeaderDrop {
+    /// The folder it goes into; none is the top level.
+    parent: Option<TrackId>,
+    /// Its place among the tracks of the folder that stay.
+    index: usize,
+    shown: DropShown,
+}
+
+enum DropShown {
+    /// Into the folder: its header is lit.
+    Onto(TrackId),
+    /// Between rows: a line at the top or bottom edge of `row`, indented to `depth`.
+    Line { row: usize, below: bool, depth: usize },
 }
 
 struct Hit {
@@ -116,10 +141,139 @@ impl App {
         self.session.project().composition(self.session.view().composition).map(|c| c.props.tempo.clone()).unwrap_or_default()
     }
 
-    /// The tracks in display order, with their depth in the tree.
+    /// The tracks shown, in display order, with their depth in the tree: a folded folder
+    /// hides what is inside it.
     fn rows(&self) -> Vec<(TrackId, usize)> {
         let composition = self.session.project().composition(self.session.view().composition);
-        composition.map(|c| c.tracks_flat().into_iter().map(|(t, depth)| (t.id, depth)).collect()).unwrap_or_default()
+        let view = self.session.view();
+        composition.map(|c| view.visible_tracks(c).into_iter().map(|(t, depth)| (t.id, depth)).collect()).unwrap_or_default()
+    }
+
+    /// Where the row of the track list at `row` is on screen: its top and bottom.
+    fn row_span(&self, lanes: Rect, row: usize) -> (f32, f32) {
+        let top = lanes.top() + row as f32 * self.track_h - self.scroll_y;
+        (top, top + self.track_h)
+    }
+
+    /// The row at screen height `y`; one past the last row when below them.
+    fn row_at_y(&self, lanes: Rect, y: f32) -> usize {
+        ((y - lanes.top() + self.scroll_y) / self.track_h).max(0.0) as usize
+    }
+
+    /// The folding triangle of a header: where it is clicked.
+    fn disclosure_rect(&self, lanes: Rect, row: usize, depth: usize) -> Rect {
+        let (y0, y1) = self.row_span(lanes, row);
+        let x = lanes.left() - HEADER_W + 8.0 + depth as f32 * 12.0 + 11.0;
+        Rect::from_center_size(pos2(x, (y0 + y1) * 0.5), egui::vec2(14.0, 20.0))
+    }
+
+    /// The folder whose triangle is under `p`, if any.
+    fn disclosure_at(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<TrackId> {
+        if p.x >= lanes.left() || p.y < lanes.top() {
+            return None;
+        }
+        let row = self.row_at_y(lanes, p.y);
+        let &(id, depth) = rows.get(row)?;
+        let folder = !self.session.project().track(id)?.children.is_empty();
+        (folder && self.disclosure_rect(lanes, row, depth).contains(p)).then_some(id)
+    }
+
+    /// Where letting go of the header of `dragged` at `p` would put it: into the track
+    /// under the middle of `p`, or between rows near their edges. None where it would not
+    /// move, or would put a track inside itself.
+    fn header_drop(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)], dragged: TrackId) -> Option<HeaderDrop> {
+        let project = self.session.project();
+        let composition = project.composition(self.session.view().composition)?;
+        let within = |id: TrackId| {
+            let mut at = Some(id);
+            while let Some(id) = at {
+                if id == dragged {
+                    return true;
+                }
+                at = match project.slot_of(id) {
+                    Some(TrackSlot { parent: Parent::Track(up), .. }) => Some(up),
+                    _ => None,
+                };
+            }
+            false
+        };
+        let siblings = |parent: Parent| match parent {
+            Parent::Composition(_) => composition.tracks.as_slice(),
+            Parent::Track(id) => project.track(id).map_or(&[][..], |t| t.children.as_slice()),
+        };
+        // The track goes in at `at` among the siblings of `parent`, counted with it in.
+        let place = |parent: Parent, at: usize, shown: DropShown| {
+            let list = siblings(parent);
+            let index = at - list[..at.min(list.len())].iter().filter(|t| t.id == dragged).count();
+            let here = project.slot_of(dragged)?;
+            if here.parent == parent && here.index == index {
+                return None;
+            }
+            let parent = match parent {
+                Parent::Composition(_) => None,
+                Parent::Track(id) => Some(id),
+            };
+            Some(HeaderDrop { parent, index, shown })
+        };
+        let root = Parent::Composition(composition.id);
+        let row = self.row_at_y(lanes, p.y);
+        let Some(&(target, depth)) = rows.get(row) else {
+            let last = rows.len().checked_sub(1)?;
+            return place(root, composition.tracks.len(), DropShown::Line { row: last, below: true, depth: 0 });
+        };
+        if within(target) {
+            return None;
+        }
+        let (y0, y1) = self.row_span(lanes, row);
+        let part = (p.y - y0) / (y1 - y0);
+        let slot = project.slot_of(target)?;
+        if (0.25..=0.75).contains(&part) {
+            return place(Parent::Track(target), siblings(Parent::Track(target)).len(), DropShown::Onto(target));
+        }
+        if part < 0.25 {
+            return place(slot.parent, slot.index, DropShown::Line { row, below: false, depth });
+        }
+        // Under an open folder is where its first child would go.
+        let open = !self.session.view().folded.contains(&target) && !siblings(Parent::Track(target)).is_empty();
+        match open {
+            true => place(Parent::Track(target), 0, DropShown::Line { row, below: true, depth: depth + 1 }),
+            false => place(slot.parent, slot.index + 1, DropShown::Line { row, below: true, depth }),
+        }
+    }
+
+    /// Follows a header drag: once it has moved, the drop is worked out afresh.
+    fn drag_header(&mut self, p: Pos2, lanes: Rect, rows: &[(TrackId, usize)]) {
+        let Press::Header { track, at, moved, .. } = &self.press else { return };
+        if !*moved && (p - *at).length() < 4.0 {
+            return;
+        }
+        let track = *track;
+        let found = self.header_drop(lanes, p, rows, track);
+        if let Press::Header { moved, drop, .. } = &mut self.press {
+            (*moved, *drop) = (true, found);
+        }
+    }
+
+    /// The line or the lit header of the drop being aimed at.
+    fn draw_header_drop(&self, painter: &egui::Painter, lanes: Rect) {
+        let Press::Header { drop: Some(drop), .. } = &self.press else { return };
+        let left = lanes.left() - HEADER_W;
+        let painter = painter.with_clip_rect(Rect::from_min_max(pos2(left, lanes.top()), pos2(lanes.left(), lanes.bottom())));
+        match drop.shown {
+            DropShown::Onto(id) => {
+                let Some(row) = self.rows().iter().position(|r| r.0 == id) else { return };
+                let (y0, y1) = self.row_span(lanes, row);
+                let r = Rect::from_min_max(pos2(left, y0), pos2(lanes.left() - 1.0, y1 - 1.0));
+                painter.rect_filled(r, 0.0, self.theme.accent.gamma_multiply(0.25));
+                painter.rect_stroke(r, 0.0, Stroke::new(2.0, self.theme.accent), egui::StrokeKind::Inside);
+            }
+            DropShown::Line { row, below, depth } => {
+                let (y0, y1) = self.row_span(lanes, row);
+                let y = if below { y1 - 1.0 } else { y0 };
+                let from = left + 8.0 + depth as f32 * 12.0;
+                painter.line_segment([pos2(from, y), pos2(lanes.left() - 1.0, y)], Stroke::new(2.0, self.theme.accent));
+            }
+        }
     }
 
     /// Zoom time around a fixed screen x so the content under it does not move.
@@ -242,7 +396,7 @@ impl App {
     /// Where the name of the track on `row` is drawn in its header, and clicked to edit.
     fn name_rect(&self, lanes: Rect, row: usize, depth: usize) -> Rect {
         let y0 = lanes.top() + row as f32 * self.track_h - self.scroll_y;
-        let left = lanes.left() - HEADER_W + 20.0 + depth as f32 * 12.0;
+        let left = lanes.left() - HEADER_W + 26.0 + depth as f32 * 12.0;
         let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + self.track_h - 1.0);
         let right = if self.track_h >= 20.0 { input_label(&buttons).left() - 4.0 } else { lanes.left() - 8.0 };
         Rect::from_min_max(pos2(left, y0), pos2(right.max(left), y0 + self.track_h - 1.0))
@@ -519,6 +673,8 @@ impl App {
                     let click_clears = self.tool == RANGE && !edge;
                     self.press = Press::Range { anchor, at: p, moved: false, before, click_clears };
                 }
+            } else if let Some(folder) = self.disclosure_at(lanes, p, &rows) {
+                self.act("track.toggle_folded", json!({ "track": folder.to_string() }));
             } else if p.x < lanes.left() && p.y >= lanes.top() {
                 if let Some(track) = row_at(self, p) {
                     let row = rows.iter().position(|r| r.0 == track).unwrap_or(0);
@@ -554,12 +710,15 @@ impl App {
                             match self.header_click.take() {
                                 Some((last, at)) if last == track && now - at < 0.5 => {
                                     let text = self.session.project().track(track).map(|t| t.props.name.clone());
-                                    self.rename = text.map(|text| Rename { track, text });
+                                    self.rename = text.map(|text| Rename { track, text: TextField::new(text) });
                                 }
                                 _ => self.header_click = Some((track, now)),
                             }
                         }
                         _ => {}
+                    }
+                    if plain && button.is_none() && !input_label(&buttons).contains(p) {
+                        self.press = Press::Header { track, at: p, moved: false, drop: None };
                     }
                 }
             } else if self.tool == RANGE && lanes.contains(p) {
@@ -617,6 +776,7 @@ impl App {
         if let (true, Some(p)) = (down, hover) {
             self.apply_drag(p, snap, mods.ctrl);
             self.drag_range(p, lanes, snap);
+            self.drag_header(p, lanes, &rows);
         }
         if released {
             match std::mem::replace(&mut self.press, Press::None) {
@@ -626,6 +786,11 @@ impl App {
                     self.act("cursor.set", json!({ "seconds": at }));
                 }
                 Press::Range { moved: false, click_clears: true, .. } => self.act("range.clear", Value::Null),
+                Press::Header { track, drop: Some(drop), .. } => {
+                    self.session.view_mut().selection.tracks = [track].into();
+                    let parent = drop.parent.map(|id| id.to_string()).unwrap_or_default();
+                    self.act("track.move_to", json!({ "parent": parent, "index": drop.index }));
+                }
                 // A plain click on one of several selected items selects just that one.
                 Press::Item { id, moved: false, .. } => self.session.view_mut().selection.items = [id].into(),
                 _ => {}
@@ -728,22 +893,31 @@ impl App {
                 2.0,
                 tint(colour, 1.0, app.theme.bg),
             );
+            if !track.children.is_empty() {
+                // Right when folded, down when open.
+                let c = app.disclosure_rect(lanes, row, *depth).center();
+                let points = match app.session.view().folded.contains(track_id) {
+                    true => vec![pos2(c.x - 2.5, c.y - 4.0), pos2(c.x - 2.5, c.y + 4.0), pos2(c.x + 3.5, c.y)],
+                    false => vec![pos2(c.x - 4.0, c.y - 2.5), pos2(c.x + 4.0, c.y - 2.5), pos2(c.x, c.y + 3.5)],
+                };
+                head_clip.add(Shape::convex_polygon(points, app.theme.dim, Stroke::NONE));
+            }
             match app.rename.as_ref().filter(|r| r.track == *track_id) {
                 Some(rename) => {
                     let field = app.name_rect(lanes, row, *depth).shrink2(egui::vec2(0.0, 4.0));
                     head_clip.rect_filled(field, 3.0, app.theme.bg);
                     head_clip.rect_stroke(field, 3.0, Stroke::new(1.0, app.theme.accent), egui::StrokeKind::Inside);
-                    head_clip.with_clip_rect(field).text(
+                    rename.text.paint(
+                        &head_clip.with_clip_rect(field),
                         pos2(field.left() + 4.0, field.center().y),
-                        Align2::LEFT_CENTER,
-                        format!("{}|", rename.text),
                         FontId::proportional(12.0),
                         app.theme.text,
+                        app.theme.accent,
                     );
                 }
                 None => {
                     head_clip.text(
-                        pos2(indent + 12.0, (y0 + y1) * 0.5),
+                        pos2(indent + 18.0, (y0 + y1) * 0.5),
                         Align2::LEFT_CENTER,
                         &props.name,
                         FontId::proportional(12.0),
@@ -948,6 +1122,7 @@ impl App {
         }
 
         app.draw_lanes(&painter, rect, lanes);
+        app.draw_header_drop(&painter, lanes);
 
         let px = to_x(app.cursor()).round();
         if px >= lanes.left() {
