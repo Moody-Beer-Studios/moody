@@ -801,6 +801,22 @@ fn signatures_change_the_length_of_bars_and_the_cursor_follows() {
 }
 
 #[test]
+fn a_signature_moves_to_a_free_bar_and_not_onto_another() {
+    let mut f = fixture();
+    f.s.run("tempo.set_signature", json!({ "beats_per_bar": 3, "beat_unit": 4, "at_bar": 2 })).unwrap();
+    f.s.run("tempo.set_signature", json!({ "beats_per_bar": 5, "beat_unit": 4, "at_bar": 4 })).unwrap();
+    f.s.run("tempo.move_signature", json!({ "from_bar": 2, "to_bar": 3 })).unwrap();
+    let bars = |s: &Session| tempo(s).signatures().iter().map(|s| (s.bar, s.beats_per_bar)).collect::<Vec<_>>();
+    assert_eq!(bars(&f.s), [(0, 4), (2, 3), (3, 5)]);
+    assert!(f.s.undo());
+    assert_eq!(bars(&f.s), [(0, 4), (1, 3), (3, 5)]);
+    for (from, to) in [(2, 4), (1, 3), (3, 3), (2, 0)] {
+        let moved = f.s.run("tempo.move_signature", json!({ "from_bar": from, "to_bar": to }));
+        assert!(matches!(moved, Err(Error::Refused(_))), "{from} to {to}");
+    }
+}
+
+#[test]
 fn items_can_be_made_absolute_and_musical_again() {
     let mut f = fixture();
     select(&mut f.s, &[f.item]);

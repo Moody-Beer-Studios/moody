@@ -2319,3 +2319,37 @@ fn a_click_on_the_ranges_band_in_the_ruler_turns_it_off_and_on_again() {
     let view = rig.app.session().view();
     assert_eq!((view.range, view.range_off), (Some((2.0, 5.0)), None));
 }
+
+#[test]
+fn alt_drag_carries_a_signature_to_the_nearest_bar_that_has_none() {
+    let mut rig = Rig::new("signature-carry");
+    let run = |rig: &mut Rig, bar: u32, upper: u32| {
+        rig.app
+            .session_mut()
+            .run("tempo.set_signature", serde_json::json!({ "beats_per_bar": upper, "beat_unit": 4, "at_bar": bar }))
+            .unwrap();
+    };
+    run(&mut rig, 3, 3);
+    run(&mut rig, 6, 5);
+    let bars = |rig: &Rig| rig.tempo().signatures().iter().map(|s| (s.bar + 1, s.beats_per_bar)).collect::<Vec<_>>();
+    // The first signature stays, and without the key nothing is carried.
+    rig.drag(rig.in_tempo(5.0), rig.in_tempo(245.0), ALT);
+    rig.drag(rig.in_tempo(245.0), rig.in_tempo(485.0), NONE);
+    assert_eq!(bars(&rig), [(1, 4), (3, 3), (6, 5)]);
+    // Bars of 4/4 are 120 points wide: the third begins at 240. A little past the middle
+    // of the fourth bar is nearest the fifth.
+    rig.wait(1.0);
+    rig.drag(rig.in_tempo(245.0), rig.in_tempo(245.0 + 190.0), ALT);
+    assert_eq!(bars(&rig), [(1, 4), (5, 3), (6, 5)]);
+    assert_eq!(rig.app.session().undo_title(), Some("Move time signature"));
+    // A bar that has a signature is stepped over, to the side the pointer is nearer.
+    let from = (rig.tempo().bar_start_secs(4) * rig.app.layout().pps) as f32;
+    rig.drag(rig.in_tempo(from + 5.0), rig.in_tempo(from + 5.0 + 110.0), ALT);
+    assert_eq!(bars(&rig), [(1, 4), (5, 3), (6, 5)]);
+    rig.wait(1.0);
+    rig.drag(rig.in_tempo(from + 5.0), rig.in_tempo(from + 5.0 + 210.0), ALT);
+    assert_eq!(bars(&rig), [(1, 4), (6, 5), (7, 3)]);
+    // Backspace removes the one that was carried last.
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(bars(&rig), [(1, 4), (6, 5)]);
+}

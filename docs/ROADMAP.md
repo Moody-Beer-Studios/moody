@@ -129,7 +129,8 @@ sound) has only been tested as arithmetic and offline renders:
 
 - Tempo (M-1, M-2): a composition has a tempo map — tempo points that step or ramp, and
   time signatures per bar — instead of one tempo. The grid, ruler and snapping follow it.
-  `tempo.set`, `tempo.remove_point`, `tempo.set_signature` and `tempo.remove_signature`
+  `tempo.set`, `tempo.remove_point`, `tempo.set_signature`, `tempo.move_signature` and
+  `tempo.remove_signature`
   keep every musical item on its beat; `item.set_timebase` makes an item absolute. The
   Tempo lane under the ruler shows the points and signatures and edits them in place.
   *Decision:* positions are stored in seconds and musical items are re-placed when the map

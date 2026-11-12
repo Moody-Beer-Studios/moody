@@ -7,7 +7,7 @@ use crate::field::TextField;
 use crate::theme::tint;
 use crate::timeline::RULER_H;
 use eframe::egui::{self, Align2, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
-use moody_model::{Section, SectionId};
+use moody_model::{Section, SectionId, TempoMap};
 use serde_json::json;
 
 pub(crate) const LANE_H: f32 = 20.0;
@@ -57,6 +57,19 @@ struct Drag {
     moved: bool,
 }
 
+/// A signature being carried to another bar.
+struct Carry {
+    /// The bar it was at when the press began.
+    bar: u32,
+    at: Pos2,
+    /// The tempo map of that moment without the signature: the bars the pointer is over
+    /// are counted in it, since those up to where the signature lands do not depend on it.
+    rest: TempoMap,
+    /// Where the signature began, in seconds.
+    start: f64,
+    moved: bool,
+}
+
 /// A value being typed into its lane.
 struct Edit {
     pick: Pick,
@@ -78,6 +91,7 @@ pub(crate) struct Lanes {
     /// Clicked last; Backspace and Delete remove it.
     picked: Option<Pick>,
     drag: Option<Drag>,
+    carry: Option<Carry>,
     edit: Option<Edit>,
     last: Option<Click>,
     /// Where a press that is still a click, not yet a drag, puts the playhead on release.
@@ -261,16 +275,19 @@ impl App {
         }
         if let (true, Some(p)) = (down, over) {
             self.drag_section(p, snap);
+            self.carry_signature(p);
         }
         if released {
             // A single click places the playhead; a drag of a section does not.
-            let dragged = self.lane.drag.as_ref().is_some_and(|d| d.moved);
+            let dragged = self.lane.drag.as_ref().is_some_and(|d| d.moved) || self.lane.carry.as_ref().is_some_and(|c| c.moved);
             if let Some(at) = self.lane.place.take().filter(|_| !dragged) {
                 self.act("cursor.set", json!({ "seconds": at }));
             }
             self.lane.drag = None;
+            self.lane.carry = None;
         }
         let icon = match (&self.lane.drag, over) {
+            _ if self.lane.carry.is_some() => Some(Zone::Body),
             (Some(drag), _) => Some(drag.zone),
             (None, Some(p)) if sections.contains(p) => self.section_at(sections, p).map(|(_, zone)| zone),
             _ => None,
@@ -320,6 +337,13 @@ impl App {
             (Some((Pick::Section(id), zone)), false) => {
                 let orig = self.sections().into_iter().find(|s| s.id == id);
                 self.lane.drag = orig.map(|orig| Drag { zone, at: p, orig, moved: false });
+            }
+            // With ⌥ a signature is carried along the bars. The first one stays.
+            (Some((Pick::Signature(bar), _)), false) if alt && bar > 0 => {
+                let (tempo, mut rest) = (self.tempo(), self.tempo());
+                if rest.remove_signature(bar).is_ok() {
+                    self.lane.carry = Some(Carry { bar, at: p, rest, start: tempo.bar_start_secs(bar), moved: false });
+                }
             }
             (Some(_), false) => {}
             (None, true) if alt && !in_sections => {
@@ -389,6 +413,30 @@ impl App {
                 self.preview("section.resize", json!({ "id": id, "start": orig.start, "len": end - orig.start }));
             }
         }
+    }
+
+    /// Previews the carried signature at the bar line nearest the pointer that has no
+    /// signature of its own.
+    fn carry_signature(&mut self, p: Pos2) {
+        let Some(carry) = &mut self.lane.carry else { return };
+        // A carry the user cancelled has taken its preview back; it does not start again.
+        if carry.moved && !self.session.previewing() {
+            self.lane.carry = None;
+            return;
+        }
+        if !carry.moved && (p - carry.at).length() < 3.0 {
+            return;
+        }
+        carry.moved = true;
+        let wanted = carry.rest.bar_at_secs((carry.start + (p.x - carry.at.x) as f64 / self.pps).max(0.0));
+        let taken: Vec<u32> = carry.rest.signatures().iter().map(|s| s.bar).collect();
+        // No further away than there are signatures to step over.
+        let (near, reach) = (wanted.round() as u32, taken.len() as u32 + 1);
+        let free = (near.saturating_sub(reach)..=near.saturating_add(reach)).filter(|bar| !taken.contains(bar));
+        let Some(to) = free.min_by(|a, b| (*a as f64 - wanted).abs().total_cmp(&(*b as f64 - wanted).abs())) else { return };
+        let from = carry.bar;
+        self.preview("tempo.move_signature", json!({ "from_bar": from + 1, "to_bar": to + 1 }));
+        self.lane.picked = Some(Pick::Signature(to));
     }
 
     /// Removes the section, tempo point or signature that was clicked last. Returns

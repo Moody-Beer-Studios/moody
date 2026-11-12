@@ -48,3 +48,23 @@ There needs to be a visualization of the applied fade on media items.
 ## Metering
 
 Each track should have an output metering indicator of some sort. And also for input (when armed for recording). Could be as simple as a vertical line.
+
+
+## Markers
+
+Markers when they overlap with regions are hidden and the interaction is not clear.
+
+
+## Tempo track
+
+I don't know how to add time signature changes with the mouse. I did manage to do it through the command palette. In Reaper, tempo and time signature changes are both done together and each event in the tempo track can hold either a tempo change, or a signature change or a combination. And it has this setting to state whether the tempo gradually moves to the next tempo marker or whether it stays constant. Not sure yet how to adjust such things here.
+
+
+## Key bindings
+
+We need a proper UI for managing this, because it needs to show a list of all (user) actions / commands with a way to set the key bindings. This can also serve as an overview for how things work.
+
+
+## Command Palette
+
+Would be cool to show a little doc string + a link to a manual about how this feature works, what it does, how to trigger it from the UI, etc.

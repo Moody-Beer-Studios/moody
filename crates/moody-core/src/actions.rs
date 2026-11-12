@@ -110,6 +110,10 @@ pub fn standard() -> Vec<ActionDef> {
         Param::num("beat_unit", "The note that is one beat: the lower number", None),
         Param::num("at_bar", CURSOR_BAR, Some(0.0)),
     ];
+    const MOVE_SIGNATURE: &[Param] = &[
+        Param::num("from_bar", "The bar the signature is at, counted from 1", None),
+        Param::num("to_bar", "The bar it goes to, counted from 1", None),
+    ];
     const TIMEBASE: &[Param] =
         &[Param::text("timebase", "\"musical\" keeps items at their beat, \"absolute\" at their time", None)];
     const CLICK_BARS: &[Param] = &[Param::num("bars", "Length in bars", Some(8.0))];
@@ -244,6 +248,21 @@ pub fn standard() -> Vec<ActionDef> {
         edit("tempo.remove_signature", "Remove time signature", TIMELINE, AT_BAR, always, |t, a| {
             let bar = bar_arg(t, a)?;
             retime(t, |map| map.remove_signature(bar).map(drop))
+        }),
+        edit("tempo.move_signature", "Move time signature", TIMELINE, MOVE_SIGNATURE, always, |t, a| {
+            let bar = |name: &str| match a.num(name) {
+                n if n >= 1.0 && n.fract() == 0.0 && n <= u32::MAX as f64 => Ok(n as u32 - 1),
+                _ => Err(Error::Refused("bars are counted in whole numbers from 1".into())),
+            };
+            let (from, to) = (bar("from_bar")?, bar("to_bar")?);
+            retime(t, |map| {
+                // One bar holds one signature: moving onto another would swallow it.
+                if from != to && map.signatures().iter().any(|s| s.bar == to) {
+                    return Err(moody_model::Error::Invalid(format!("there is already a signature at bar {}", to + 1)));
+                }
+                let signature = map.remove_signature(from)?;
+                map.set_signature(Signature { bar: to, ..signature })
+            })
         }),
         edit("section.add", "Add section", TIMELINE, SECTION_ADD, always, add_section),
         edit("marker.add", "Add marker", TIMELINE, MARKER_ADD, always, |t, a| {
@@ -493,6 +512,7 @@ const ALSO: &[(&str, &str)] = &[
     ("tempo.remove_point", "delete tempo change, bpm"),
     ("tempo.set_signature", "meter, time signature, bar length, 3/4, 6/8"),
     ("tempo.remove_signature", "delete signature, meter"),
+    ("tempo.move_signature", "drag signature, meter, shift bar"),
     ("track.add", "new track, create track, insert track"),
     ("track.delete", "remove track"),
     ("track.rename", "name, label, title"),
