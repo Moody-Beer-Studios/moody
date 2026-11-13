@@ -179,8 +179,10 @@ rest of what is listed here has only been tested headless:
   fades takes like any item, to another lane or to the empty row under the last one, which
   makes a lane. A lane that loses its last item goes. `comp.flatten` turns the comp into
   ordinary items. Takes can be renamed, muted and auditioned from their row; reordering
-  and the boundary fade are palette actions only. Not built: copying a take with `⌥`-drag,
-  moving a comp or a take to another track, and drawing the comp's fades in the take rows.
+  and the boundary fade are palette actions only. `⌥`-drag copies a take; a take or a
+  whole comp drags to another track, a comp merging with one it lands on; the comp's
+  fades are drawn faintly over its take rows. Not built: `⌥`-drag of a comp to another
+  track.
 - Crossfades (D-3): where two items overlap on a lane, the earlier fades out and the
   later fades in over the overlap; that overlap is the crossfade, drawn as an object whose
   edges and body drag and whose shape cycles on a double-click. A move or trim that
@@ -193,14 +195,15 @@ rest of what is listed here has only been tested headless:
 - Folders (T-2): drag a track header onto another to make it a child, between two to
   reorder; a parent's fader, pan and mute apply to the sum of its children, and it folds.
 - Lock (ARCHITECTURE §9): a project that another Moody on this machine has open opens
-  read-only. "Open a copy" is not built.
+  read-only and offers "Open a copy": a sibling folder with the audio hard-linked.
 - Opening (B-4): a 60-track, 1 800-item project shows its timeline in 0.04 s in a release
   build (0.3 s in debug); peaks follow. A test guards it.
 - Text fields (palette, names, lane values) have a caret with word and line moves.
 
-M2 work still open: loop recording (R-6), input monitoring (R-8) and a lost device (E-7),
-plus dragging items across folded folders (hidden rows are still counted), and "open a
-copy" for a locked project.
+M2 is built except loop recording (R-6), which is put off until it is missed: it is
+rarely used here. What M2 still needs is trying on real devices (the Helix, a
+microphone): a device unplugged for real, how monitoring sounds and drifts, the feel of
+the meters, and the recording path that so far ran only on the simulated device.
 
 ### From hands-on use
 
@@ -219,6 +222,14 @@ by hand afterwards.
   peak hold and a clip mark. A folder shows its loudest child until it has a bus (M3).
 - Done: the waveform drawn while recording.
 - Done: the simulated device. `MOODY_DEVICE=sim` runs the app on it.
+- Done: a lost device (E-7) pauses the transport, keeps what was recorded and never
+  starts playing by itself when the device is back. The simulated device can be
+  unplugged from the palette.
+- Done: input monitoring (R-8): off (the default), tape and always. Not ramped where it
+  switches at the punch-in point; no rate conversion, so input and output must share a
+  rate.
+- Done: a stereo item is drawn as two waveforms, one per channel.
+- Done: items dragged across a folded folder land on the track under the pointer.
 
 **Finding things without the palette** (M2) — the band will not start from `⌘K`:
 
