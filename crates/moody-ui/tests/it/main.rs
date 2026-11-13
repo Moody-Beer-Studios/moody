@@ -11,6 +11,7 @@ mod click;
 mod formats;
 mod freeze;
 mod look;
+mod macros;
 mod media;
 mod plugins;
 mod render;

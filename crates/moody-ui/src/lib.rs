@@ -14,6 +14,7 @@ mod keymap;
 mod lanes;
 mod loader;
 mod machine;
+mod macros;
 mod mediapanel;
 mod menu;
 #[cfg(target_os = "macos")]

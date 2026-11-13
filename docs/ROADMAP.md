@@ -500,6 +500,19 @@ is automated does not pass a soloed child as a muted folder does. A built-in's p
 EQ's curve, the strip's thumbnail) and the `M` buttons show the document's values, not the
 lanes'.
 
+**Done: macros (A-4).** `macros.toml` in the config folder, read again when saved: named
+lists of actions with arguments, or of other macros, run in order as one undo step and
+taken back whole when a step fails, with the step and the reason on the status line
+(`moody-core` `Macros`, `Session::run_plan`; tests in `tests/it/macros.rs` of both crates).
+In the palette with their `macro.` id, greyed out when the first step has nothing to work
+on; in a Macros menu; bound to keys like actions. Mistakes in the file are reported by line
+and the rest is used. A new file starts with two working examples.
+
+**Known gaps (macros)**: only edits of the project can be steps, not the window's commands
+(transport, panels, tools, settings); a macro takes no arguments of its own; macros are
+global, not per project; the reversed-reverb swell waits for *Reverse* and *Render in
+place*; the file is parsed in `moody-ui`, so the CLI and scripts do not read it yet.
+
 ## M5 — MIDI and time
 
 *Program drums, play synths, drive the pedal, fix timing.*

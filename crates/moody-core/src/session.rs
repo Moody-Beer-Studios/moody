@@ -8,6 +8,8 @@ use crate::args::Args;
 use moody_model::{Comp, CompId, Composition, CompositionId, FxId, Item, ItemId, LaneId, Op, Project, Track, TrackId};
 use std::collections::{BTreeSet, HashMap};
 
+mod batch;
+
 /// State that belongs to the window, not the document. It is not saved with the project
 /// and, apart from the selection, undo leaves it alone.
 #[derive(Clone, Debug, PartialEq)]

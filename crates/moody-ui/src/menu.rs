@@ -153,6 +153,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["theme.toggle", "palette.open"],
         ],
     ),
+    // The macros of the user's file follow the line that opens it.
+    ("Macros", &[&["macros.open_file"]]),
 ];
 
 /// Actions that work on one fx or send, named by its id: they are reached from the thing
@@ -224,6 +226,14 @@ impl App {
                     }
                     items.extend(lines);
                 }
+            }
+            if *title == "Macros" {
+                let macros = self.macro_entries();
+                if !macros.is_empty() {
+                    items.push(MenuItem::Separator);
+                }
+                items.extend(macros.iter().map(|entry| self.menu_item(entry, &Value::Null)));
+                placed.extend(macros.iter().map(|entry| entry.id));
             }
             menus.push(Menu { title, items });
         }

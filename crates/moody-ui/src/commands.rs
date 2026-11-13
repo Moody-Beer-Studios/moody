@@ -178,6 +178,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("monitor.toggle_mute", "Mute the monitors or unmute them", "monitor section, cut, silence speakers"),
     with("monitor.set_level", "Set the monitor level", "monitor section, volume, speakers, headphones", MONITOR_LEVEL_PARAMS),
     command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
+    command("macros.open_file", "Edit macros", "macro, macros file, steps, sequence, automate, batch"),
     command("settings.open_file", "Edit settings", "preferences, options, configuration, settings file"),
     command("theme.toggle", "Switch between dark and light theme", "dark mode, light mode, appearance, colours"),
     command("plugins.rescan", "Rescan plug-ins", "clap, plugins, effects, scan, refresh, install"),
@@ -231,7 +232,8 @@ impl App {
     pub(crate) fn params_of(&self, id: &str) -> Option<&'static [Param]> {
         let command = COMMANDS.iter().find(|c| c.id == id).map(|c| c.params);
         let setting = || settings::by_id(id).map(|s| s.params);
-        command.or_else(setting).or_else(|| self.session.action(id).map(|a| a.params))
+        let macro_ = || self.macros.list.get(id).map(|_| -> &'static [Param] { &[] });
+        command.or_else(setting).or_else(|| self.session.action(id).map(|a| a.params)).or_else(macro_)
     }
 
     /// Whether `id` exists and takes `args`: what a line of the keymap file must pass.
@@ -264,7 +266,7 @@ impl App {
         });
         let settings =
             SETTINGS.iter().map(|s| Entry { id: s.id, title: s.label, also: "", params: s.params, enabled: true, via: None });
-        commands.chain(actions).chain(settings).collect()
+        commands.chain(actions).chain(self.macro_entries()).chain(settings).collect()
     }
 }
 

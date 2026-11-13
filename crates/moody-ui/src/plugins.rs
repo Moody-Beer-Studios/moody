@@ -45,7 +45,7 @@ fn editor_title(project: &Project, fx: FxId) -> Option<String> {
 
 /// `text` for as long as the process runs, kept once: the palette's lines are `'static`,
 /// and the effects are few and change only with a scan.
-fn keep(text: String) -> &'static str {
+pub(crate) fn keep(text: String) -> &'static str {
     static KEPT: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     let kept = kept.get_or_insert_with(HashSet::new);

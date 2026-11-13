@@ -321,6 +321,8 @@ pub struct App {
     /// When the keymap file was last changed, as of the last look, and when that was.
     keymap_seen: Option<SystemTime>,
     keymap_checked: f64,
+    /// The macros of `macros.toml` (A-4).
+    pub(crate) macros: crate::macros::MacroFile,
     /// When the files were last looked at, for all that are watched.
     watch_checked: f64,
     pub(crate) palette: Option<Palette>,
@@ -498,6 +500,7 @@ impl App {
             keymap_path,
             keymap_seen: None,
             keymap_checked: 0.0,
+            macros: Default::default(),
             watch_checked: 0.0,
             palette: None,
             context: None,
@@ -548,6 +551,7 @@ impl App {
             cpu_ms: 0.0,
         };
         app.load_settings();
+        app.load_macros();
         app.load_keymap();
         app.engine.set_fx_factory(app.plugins.factory());
         // The devices this machine was set to, opened on the first frame; the monitor
@@ -584,7 +588,7 @@ impl App {
 
     /// `args` with the settings an action takes as arguments filled in: how long a
     /// crossfade an edit may leave on its own.
-    fn with_settings(&self, id: &str, mut args: Value) -> Value {
+    pub(crate) fn with_settings(&self, id: &str, mut args: Value) -> Value {
         const CROSSFADING: [&str; 5] =
             ["item.move_by", "item.trim_by", "item.trim_start_to_cursor", "item.trim_end_to_cursor", "item.crossfade"];
         if CROSSFADING.contains(&id) && args.get("crossfade_max").is_none() {
@@ -618,7 +622,7 @@ impl App {
         self.settle(result, before);
     }
 
-    fn settle(&mut self, result: Result<(), Error>, cursor_before: f64) {
+    pub(crate) fn settle(&mut self, result: Result<(), Error>, cursor_before: f64) {
         match result {
             Ok(()) | Err(Error::Disabled(_)) => {}
             Err(e) => self.message = e.to_string(),
@@ -1464,7 +1468,8 @@ impl App {
     pub(crate) fn config_problems(&self) -> Vec<String> {
         let settings = self.settings.problems.iter().map(|p| format!("settings.toml: {p}"));
         let themes = self.theme_problems.iter().map(|p| format!("theme {}: {p}", self.settings.text("theme")));
-        self.keymap.problems.iter().map(|p| format!("keymap.toml: {p}")).chain(settings).chain(themes).collect()
+        let macros = self.macros.problems.iter().map(|p| format!("macros.toml: {p}"));
+        self.keymap.problems.iter().map(|p| format!("keymap.toml: {p}")).chain(macros).chain(settings).chain(themes).collect()
     }
 
     /// Writes a setting to the settings file and applies it.
@@ -1489,7 +1494,7 @@ impl App {
     }
 
     /// Opens `path` in the text editor, with `header` written to it first if it is new.
-    fn open_text_file(&mut self, path: PathBuf, header: &str, what: &str) {
+    pub(crate) fn open_text_file(&mut self, path: PathBuf, header: &str, what: &str) {
         let made = match path.exists() {
             true => Ok(()),
             false => {
@@ -1536,6 +1541,8 @@ impl App {
             "fx.close_editors" => self.plugins.close_editors(),
             "palette.open" => self.open_palette(),
             "keymap.open_file" => self.open_keymap_file(),
+            "macros.open_file" => self.open_macros_file(),
+            id if id.starts_with(moody_core::MACRO_PREFIX) => self.run_macro(id),
             "settings.open_file" => self.open_text_file(self.settings_path.clone(), settings::HEADER, "settings"),
             "theme.toggle" => {
                 let to = if self.theme.is_light() { "dark" } else { "light" };
@@ -1885,6 +1892,7 @@ impl App {
         self.autosave(now);
         self.keep_view(now, false);
         self.watch_keymap(now);
+        self.watch_macros(now);
         self.watch_config(now);
         if self.measuring.as_ref().is_some_and(|m| Instant::now() >= m.until) {
             self.finish_measuring();

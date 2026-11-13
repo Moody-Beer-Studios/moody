@@ -8,6 +8,7 @@ mod formats;
 mod freeze;
 mod journal;
 mod lock;
+mod macros;
 mod mix;
 mod sections;
 mod store;

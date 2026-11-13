@@ -729,7 +729,36 @@ the panel says how it is set.
 - **Palette** (`⌘K`) searches actions, your macros and settings together, ranks what
   applies to the current context and selection first, shows the shortcut, and lets you bind
   one on the spot.
-- **Macros** are ordered lists of actions with arguments, stored as text.
+- **Macros** are ordered lists of actions with arguments, stored as text: `macros.toml` in
+  the config folder, next to `keymap.toml`, read again whenever it is saved. *Edit macros*
+  opens it, and a new file starts with how to write one and two that work (short fades on
+  the selected items; a muted copy of the selected tracks).
+
+  ```toml
+  [macro.short_fades]                       # the id is macro.short_fades
+  title = "Short fades on the selected items"  # optional: else the name, with spaces for _
+  steps = [
+    { action = "item.set_fade_in", args = { seconds = 0.005 } },
+    { action = "item.set_fade_out", args = { seconds = 0.005 } },
+  ]
+  ```
+
+  A step is an action's id with its arguments as the palette asks for them, or another
+  macro's id. Running a macro runs its steps in order, each against what the steps before
+  it left, as **one undo step** named by its title; if a step cannot run, every step is
+  taken back and the status line says which step and why ("Tidy: step 4 (Delete items):
+  item.delete has nothing to work on"). Only edits of the project can be steps: the
+  window's own commands (play, record, panels, tools, zoom, settings) and undo and redo are
+  refused with a line saying so, since a macro is one step to undo and they have nothing to
+  undo. Macros that call each other in a circle are refused.
+  Each macro is in the palette under its title with its `macro.` id beside it, greyed out
+  when its first step has nothing to work on (what later steps need only exists once the
+  earlier ones have run); in the menu bar's Macros menu under *Edit macros*; and bound to a
+  key in `keymap.toml` like an action (`action = "macro.short_fades"`) or with `⌘B` in the
+  palette. A file with mistakes is used as far as it goes: each macro that cannot be used is
+  left out whole and reported with its line, beside the keymap's and settings' problems.
+  Macros are the user's, not the project's; there is no recorder or editor beyond the file.
+  The reversed-reverb swell (§8) waits for *Reverse* and *Render in place*.
 - **Keymap** is a text file of `key → action` with an optional `when` context.
 - **Settings** are searchable, each has a one-line explanation, and the whole set is one
   text file that can be diffed and shared.
