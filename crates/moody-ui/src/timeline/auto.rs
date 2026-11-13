@@ -1,0 +1,420 @@
+//! Automation rows in the timeline (X-7): under a track's take rows while automation is
+//! shown (`A`), one row per lane with a quieter header that names it and says its value at
+//! the playhead. Where a row and its points are is `AutoRowLayout`, which drawing, pressing
+//! and the tests share. The Select tool picks points (`⇧` adds) and drags them, the Draw
+//! tool adds a point with a click and draws a stretch with a drag, the Erase tool deletes
+//! the point it is on, and the Range tool drags the automation inside the time range. Each
+//! gesture is an action, previewed while it lasts, and one undo step.
+
+use super::draw::{Paint, TrackRow};
+use super::{Frame, Press, Release};
+use crate::app::{App, DRAW, ERASE, RANGE, SELECT};
+use crate::takes::Row;
+use crate::theme::tint;
+use eframe::egui::{self, Align2, FontId, Pos2, Rect, Stroke, pos2};
+use moody_model::{AutoId, AutoLane, AutoMode, AutoPoint, TrackId, automation::thin};
+use serde_json::json;
+
+/// The actions an automation lane runs from a gesture rather than from a menu line: with
+/// `menu::IN_PLACE`, how it is known that nothing is out of reach.
+#[cfg(test)]
+pub(crate) const AUTO_GESTURES: &[&str] =
+    &["automation.add_point", "automation.set_point", "automation.move_points", "automation.delete_points", "automation.write"];
+
+/// How near a point a press takes it, points.
+const GRAB: f32 = 6.0;
+/// What the stroke of the Draw tool leaves out when it is thinned: a part of the control's travel.
+const STROKE_THIN: f64 = 0.004;
+
+/// Where an automation row is on screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AutoRowLayout {
+    pub track: TrackId,
+    pub lane: AutoId,
+    /// The row's header, left of the lanes.
+    pub head: Rect,
+    pub name: Rect,
+    /// Where the value at the playhead is written in the header.
+    pub value: Rect,
+    /// The row in the lanes, as wide as they are.
+    pub rect: Rect,
+    /// Where values are drawn in `rect`: the least at its foot, the most at its top.
+    pub plot: Rect,
+}
+
+impl AutoRowLayout {
+    /// The height of a value at `pos` along the lane's control (0 to 1).
+    pub fn y_of(&self, pos: f64) -> f32 {
+        self.plot.bottom() - pos.clamp(0.0, 1.0) as f32 * self.plot.height()
+    }
+
+    /// Where along the lane's control a height is.
+    pub fn pos_at(&self, y: f32) -> f64 {
+        ((self.plot.bottom() - y) / self.plot.height().max(1.0)).clamp(0.0, 1.0) as f64
+    }
+}
+
+/// Lays out automation row `n` of `row`, whose top is at `top` on screen.
+fn row_layout(lanes: Rect, row: &Row, n: usize, top: f32) -> AutoRowLayout {
+    let bottom = top + row.sub - 1.0;
+    let right = lanes.left() - 1.0;
+    let left = lanes.left() - super::HEADER_W + 32.0 + row.depth as f32 * 12.0;
+    let value = Rect::from_min_max(pos2((right - 64.0).max(left), top), pos2(right - 8.0, bottom));
+    AutoRowLayout {
+        track: row.track,
+        lane: row.autos[n],
+        head: Rect::from_min_max(pos2(lanes.left() - super::HEADER_W, top), pos2(right, bottom)),
+        name: Rect::from_min_max(pos2(left, top), pos2((value.left() - 4.0).max(left), bottom)),
+        value,
+        rect: Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), bottom)),
+        plot: Rect::from_min_max(pos2(lanes.left(), top + 5.0), pos2(lanes.right(), bottom - 4.0)),
+    }
+}
+
+impl App {
+    /// Every automation row shown, on screen, in the order of the tracks.
+    pub(crate) fn auto_rows(&self, lanes: Rect) -> Vec<AutoRowLayout> {
+        let mut out = Vec::new();
+        for row in self.track_rows() {
+            for n in 0..row.autos.len() {
+                let top = lanes.top() + row.auto_top(n) - self.scroll_y;
+                out.push(row_layout(lanes, &row, n, top));
+            }
+        }
+        out
+    }
+
+    /// The automation row under `p`, header or lane, when it is on screen.
+    pub(crate) fn auto_row_at(&self, lanes: Rect, p: Pos2) -> Option<AutoRowLayout> {
+        if p.y < lanes.top() || p.x >= lanes.right() {
+            return None;
+        }
+        let rows = self.track_rows();
+        let (row, n) = crate::takes::auto_spot_in(&rows, p.y - lanes.top() + self.scroll_y)?;
+        let top = lanes.top() + rows[row].auto_top(n) - self.scroll_y;
+        Some(row_layout(lanes, &rows[row], n, top))
+    }
+
+    /// Where point `point` of `lane` is drawn in `row`.
+    pub(crate) fn auto_point_pos(&self, row: &AutoRowLayout, lane: &AutoLane, point: AutoPoint) -> Pos2 {
+        pos2(self.x_of(row.rect, point.t), row.y_of(lane.position(point.v)))
+    }
+
+    /// The point of the lane in `row` under `p`, the nearest when several are.
+    pub(crate) fn auto_point_at(&self, row: &AutoRowLayout, p: Pos2) -> Option<usize> {
+        let (_, lane) = self.auto_lane(row.lane)?;
+        let near = lane.points.iter().enumerate().map(|(n, pt)| (n, (self.auto_point_pos(row, lane, *pt) - p).length()));
+        near.filter(|(_, d)| *d <= GRAB).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, _)| n)
+    }
+
+    /// A time and a value from where the pointer is in `row`: the time on the grid unless
+    /// `snap` is off.
+    fn auto_at(&self, row: &AutoRowLayout, lane: &AutoLane, p: Pos2, snap: bool) -> AutoPoint {
+        let t = self.place_near(self.time_of(row.rect, p.x), snap, &self.snap_points(false, false));
+        AutoPoint::new(t, lane.value(row.pos_at(p.y)))
+    }
+
+    /// A press on an automation row: its header selects the track; in the lane, what the
+    /// tool does there. Whether it was one.
+    pub(super) fn press_automation(&mut self, f: &Frame, p: Pos2) -> bool {
+        let Some(row) = self.auto_row_at(f.lanes, p) else { return false };
+        if p.x < f.lanes.left() {
+            self.session.view_mut().selection.tracks = [row.track].into();
+            self.track_anchor = Some(row.track);
+            return true;
+        }
+        let Some((_, lane)) = self.auto_lane(row.lane).map(|(o, l)| (o, l.clone())) else { return true };
+        let hit = self.auto_point_at(&row, p);
+        match self.tool {
+            SELECT => match hit {
+                Some(n) => self.press_auto_point(row.lane, &lane, n, p, f.mods),
+                None => {
+                    self.autos.points = None;
+                    self.press = Press::AutoEmpty { at: p };
+                }
+            },
+            DRAW => {
+                let first = self.auto_at(&row, &lane, p, f.snap);
+                self.press = Press::AutoDraw { lane: row.lane, at: p, stroke: vec![first], moved: false };
+            }
+            ERASE => {
+                if let Some(n) = hit {
+                    self.autos.points = None;
+                    self.act("automation.delete_points", json!({ "lane": row.lane.to_string(), "points": n.to_string() }));
+                }
+            }
+            RANGE => {
+                let t = self.time_of(f.lanes, p.x);
+                match self.session.view().range {
+                    Some(range) if t >= range.0 && t <= range.1 => {
+                        self.press = Press::AutoRange { lane: row.lane, at: p, moved: false, from: range }
+                    }
+                    // Elsewhere the Range tool draws a range, as on any lane.
+                    _ => return false,
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// A press on point `n` with the Select tool: `⇧` takes it in or out of the selection
+    /// at once, `⌘` after the press (it may become a drag, where `⌘` suspends snap).
+    fn press_auto_point(&mut self, id: AutoId, lane: &AutoLane, n: usize, p: Pos2, mods: egui::Modifiers) {
+        let mut chosen = self.auto_selected(id);
+        if mods.shift && !mods.command {
+            if !chosen.remove(&n) {
+                chosen.insert(n);
+            }
+            self.autos.points = Some((id, chosen));
+            return;
+        }
+        let release = match (mods.command, chosen.contains(&n)) {
+            (true, true) => Release::Remove,
+            (true, false) => {
+                chosen.insert(n);
+                Release::Keep
+            }
+            (false, true) => Release::Only,
+            (false, false) => {
+                chosen = [n].into();
+                Release::Only
+            }
+        };
+        self.autos.points = Some((id, chosen.clone()));
+        let which = chosen.into_iter().collect();
+        self.press = Press::AutoPoints { lane: id, at: p, orig: lane.points.clone(), grabbed: n, which, moved: false, release };
+    }
+
+    /// Follows a drag on an automation row: points, a stroke of the Draw tool, or the
+    /// automation of the time range.
+    pub(super) fn drag_automation(&mut self, p: Pos2, lanes: Rect, snap: bool, mods: egui::Modifiers) {
+        let at = match &mut self.press {
+            Press::AutoPoints { at, moved, .. } | Press::AutoDraw { at, moved, .. } | Press::AutoRange { at, moved, .. } => {
+                if !*moved && (p - *at).length() < 3.0 {
+                    return;
+                }
+                *moved = true;
+                *at
+            }
+            _ => return,
+        };
+        let id = match &self.press {
+            Press::AutoPoints { lane, .. } | Press::AutoDraw { lane, .. } | Press::AutoRange { lane, .. } => *lane,
+            _ => return,
+        };
+        let Some(row) = self.auto_rows(lanes).into_iter().find(|r| r.lane == id) else { return };
+        // As it was when the gesture began: a preview changes it.
+        let Some(lane) = self.rest_lane(id) else { return };
+        let fine = if mods.shift { 0.1 } else { 1.0 };
+        let drawn = AutoPoint::new(self.time_of(row.rect, p.x).max(0.0), lane.value(row.pos_at(p.y)));
+        match &mut self.press {
+            Press::AutoPoints { orig, grabbed, which, .. } => {
+                let (orig, grabbed, which) = (orig.clone(), *grabbed, which.clone());
+                let by = (at.y - p.y) as f64 / row.plot.height().max(1.0) as f64 * fine;
+                let grabbed_at = orig[grabbed];
+                let t = self.place_near(grabbed_at.t + (p.x - at.x) as f64 / self.pps, snap, &self.snap_points(false, false));
+                let args = match which.as_slice() {
+                    [one] => {
+                        let value = lane.value(lane.position(orig[*one].v) + by);
+                        json!({ "lane": id.to_string(), "point": one, "seconds": t.max(0.0), "value": value })
+                    }
+                    _ => {
+                        let list: Vec<String> = which.iter().map(|n| n.to_string()).collect();
+                        json!({ "lane": id.to_string(), "points": list.join(","), "seconds": t - grabbed_at.t, "by": by })
+                    }
+                };
+                let action = if which.len() == 1 { "automation.set_point" } else { "automation.move_points" };
+                self.preview(action, args);
+            }
+            Press::AutoDraw { stroke, .. } => {
+                // Going back over the stroke draws it again from there.
+                stroke.retain(|q| q.t < drawn.t);
+                stroke.push(drawn);
+                let points = thin(&lane, stroke, STROKE_THIN);
+                let (start, end) = (points[0].t, points[points.len() - 1].t);
+                let text: Vec<String> = points.iter().map(|q| format!("{}:{}", q.t, q.v)).collect();
+                if end > start {
+                    let args = json!({ "lane": id.to_string(), "start": start, "end": end, "points": text.join(" ") });
+                    self.preview("automation.write", args);
+                }
+            }
+            Press::AutoRange { from: (start, end), .. } => {
+                let (start, end) = (*start, *end);
+                let to = self.place_near(start + (p.x - at.x) as f64 / self.pps, snap, &self.snap_points(false, false));
+                let args = json!({ "lane": id.to_string(), "seconds": to - start, "start": start, "end": end });
+                self.preview("automation.move_range", args);
+            }
+            _ => {}
+        }
+    }
+
+    /// The lane `id` as it was before the drag being previewed.
+    fn rest_lane(&self, id: AutoId) -> Option<AutoLane> {
+        let project = self.rest.as_ref().filter(|_| self.session.previewing()).unwrap_or(self.session.project());
+        let composition = project.composition(self.session.view().composition)?;
+        let tracks = composition.tracks_flat();
+        let found = tracks.iter().find_map(|(t, _)| t.automation.lane(id));
+        found.or_else(|| composition.props.master.automation.lane(id)).cloned()
+    }
+
+    /// Lets go of a press on an automation row.
+    pub(super) fn release_automation(&mut self, press: &Press, f: &Frame) {
+        match press {
+            Press::AutoEmpty { at } => {
+                let t = self.place_near(self.time_of(f.lanes, at.x), f.snap, &self.snap_points(false, false));
+                self.act("cursor.set", json!({ "seconds": t }));
+            }
+            Press::AutoPoints { lane, grabbed, moved: false, release, .. } => {
+                let mut chosen = self.auto_selected(*lane);
+                match release {
+                    Release::Only => chosen = [*grabbed].into(),
+                    Release::Remove => _ = chosen.remove(grabbed),
+                    Release::Keep => {}
+                }
+                self.autos.points = Some((*lane, chosen));
+            }
+            // A drag of points leaves them selected where they went: they are the ones
+            // that were not there before.
+            Press::AutoPoints { lane, moved: true, orig, .. } => {
+                let now = self.auto_lane(*lane).map(|(_, l)| l.points.clone()).unwrap_or_default();
+                let chosen: std::collections::BTreeSet<usize> =
+                    now.iter().enumerate().filter(|(_, p)| !orig.contains(p)).map(|(n, _)| n).collect();
+                if !chosen.is_empty() {
+                    self.autos.points = Some((*lane, chosen));
+                }
+            }
+            Press::AutoDraw { lane, stroke, moved: false, .. } => {
+                if let Some(point) = stroke.first() {
+                    let args = json!({ "lane": lane.to_string(), "seconds": point.t, "value": point.v });
+                    self.act("automation.add_point", args);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The automation rows of a track, under its take rows: a quiet header with the lane's
+    /// name and its value at the playhead, the curve, its points, and while a drag holds a
+    /// point or a pass writes, the value as text.
+    pub(super) fn draw_auto_rows(&self, d: &Paint, t: &TrackRow) {
+        let lanes = d.f.lanes;
+        let place = t.place;
+        let mode = t.track.automation.mode;
+        for n in 0..place.autos.len() {
+            let top = lanes.top() + place.auto_top(n) - self.scroll_y;
+            if top + place.sub < lanes.top() || top > lanes.bottom() {
+                continue;
+            }
+            let row = row_layout(lanes, place, n, top);
+            let Some(lane) = t.track.automation.lane(row.lane) else { continue };
+            self.draw_auto_head(d, &row, lane, mode);
+            self.draw_auto_lane(d, t, &row, lane, mode);
+        }
+    }
+
+    fn draw_auto_head(&self, d: &Paint, row: &AutoRowLayout, lane: &AutoLane, mode: AutoMode) {
+        let head = &d.head_clip;
+        head.rect_filled(row.head, 0.0, self.theme.panel);
+        head.line_segment([row.head.left_top(), row.head.right_top()], Stroke::new(1.0, self.theme.line));
+        let font = FontId::proportional(11.0);
+        let ink = if mode.reads() { self.theme.dim } else { self.theme.faint };
+        head.with_clip_rect(row.name).text(
+            pos2(row.name.left(), row.name.center().y),
+            Align2::LEFT_CENTER,
+            &lane.name,
+            font,
+            ink,
+        );
+        let owner = moody_model::AutoOwner::Track(row.track);
+        let value = self.shown_value(owner, &lane.target);
+        if let Some(v) = value {
+            let ink = if self.writing(lane.id) { self.theme.accent } else { self.theme.faint };
+            let text = self.auto_text(lane, v);
+            head.with_clip_rect(row.value).text(
+                pos2(row.value.right(), row.value.center().y),
+                Align2::RIGHT_CENTER,
+                text,
+                FontId::proportional(10.0),
+                ink,
+            );
+        }
+    }
+
+    fn draw_auto_lane(&self, d: &Paint, t: &TrackRow, row: &AutoRowLayout, lane: &AutoLane, mode: AutoMode) {
+        let clip = &d.lane_clip;
+        clip.line_segment([row.rect.left_top(), row.rect.right_top()], Stroke::new(1.0, self.theme.line));
+        let colour = tint(t.colour, if mode.reads() { 0.9 } else { 0.35 }, self.theme.lane);
+        let (left, right) = (row.rect.left().max(clip.clip_rect().left()), row.rect.right().min(clip.clip_rect().right()));
+        if lane.points.is_empty() {
+            // No points: the control's own value plays, a quiet line where it stands.
+            let owner = moody_model::AutoOwner::Track(row.track);
+            if let Some(v) = self.control_value(owner, &lane.target) {
+                let y = row.y_of(lane.position(v));
+                let mut x = left;
+                while x < right {
+                    clip.line_segment([pos2(x, y), pos2((x + 4.0).min(right), y)], Stroke::new(1.0, self.theme.faint));
+                    x += 8.0;
+                }
+            }
+        } else {
+            let mut line = Vec::new();
+            let mut x = left;
+            while x <= right + 1.0 {
+                if let Some(v) = lane.value_at(self.time_of(row.rect, x)) {
+                    line.push(pos2(x, row.y_of(lane.position(v))));
+                }
+                x += 2.0;
+            }
+            clip.add(egui::Shape::line(line, Stroke::new(1.5, colour)));
+        }
+        // A pass being written, over the curve.
+        for stretch in self.pass_points(lane.id) {
+            let line: Vec<Pos2> = stretch.iter().map(|p| self.auto_point_pos(row, lane, *p)).collect();
+            if line.len() > 1 {
+                clip.add(egui::Shape::line(line, Stroke::new(2.0, self.theme.accent)));
+            }
+        }
+        let chosen = self.auto_selected(lane.id);
+        let hover = d.f.hover.filter(|p| row.rect.contains(*p)).and_then(|p| self.auto_point_at(row, p));
+        let held = match &self.press {
+            Press::AutoPoints { lane: id, grabbed, moved: true, .. } if *id == lane.id => Some(*grabbed),
+            _ => None,
+        };
+        for (n, point) in lane.points.iter().enumerate() {
+            let at = self.auto_point_pos(row, lane, *point);
+            if at.x < left - 6.0 || at.x > right + 6.0 {
+                continue;
+            }
+            let lit = chosen.contains(&n);
+            let r = if hover == Some(n) { 4.0 } else { 3.0 };
+            clip.circle_filled(at, r, if lit { self.theme.accent } else { self.theme.lane });
+            clip.circle_stroke(at, r, Stroke::new(1.5, if lit { self.theme.accent } else { colour }));
+        }
+        // The value as text while a point is dragged or a stroke drawn.
+        let shown = match &self.press {
+            Press::AutoPoints { lane: id, moved: true, .. } if *id == lane.id => {
+                held.and(d.f.hover).and_then(|p| self.nearest_point(row, lane, p))
+            }
+            Press::AutoDraw { lane: id, stroke, .. } if *id == lane.id => stroke.last().copied(),
+            _ => None,
+        };
+        if let Some(point) = shown {
+            let at = self.auto_point_pos(row, lane, point);
+            let text = self.auto_text(lane, point.v);
+            let above = at.y - 8.0 > row.rect.top() + 10.0;
+            let (anchor, y) = if above { (Align2::CENTER_BOTTOM, at.y - 6.0) } else { (Align2::CENTER_TOP, at.y + 6.0) };
+            let font = FontId::proportional(10.0);
+            let galley = clip.layout_no_wrap(text, font, self.theme.text);
+            let rect = anchor.anchor_size(pos2(at.x, y), galley.size()).expand(2.0);
+            clip.rect_filled(rect, 3.0, self.theme.panel);
+            clip.galley(rect.min + egui::vec2(2.0, 2.0), galley, self.theme.text);
+        }
+    }
+
+    /// The point of `lane` nearest the pointer in time: the one being dragged.
+    fn nearest_point(&self, row: &AutoRowLayout, lane: &AutoLane, p: Pos2) -> Option<AutoPoint> {
+        let t = self.time_of(row.rect, p.x);
+        lane.points.iter().copied().min_by(|a, b| (a.t - t).abs().total_cmp(&(b.t - t).abs()))
+    }
+}

@@ -119,3 +119,25 @@ fn item_names_are_drawn_over_the_waveform_and_long_track_names_end_before_the_bu
     let find = |text: &str| header.iter().find(|(_, t)| t == text).map(|(r, _)| *r).unwrap();
     assert!(find(name).right() + 4.0 <= find("M").left(), "{header:?}");
 }
+
+#[test]
+fn automation_lanes_draw_under_their_track_beside_take_lanes() {
+    let mut rig = Rig::new("look-automation");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, Modifiers::NONE);
+    let gain = rig.automate(0, "gain");
+    let pan = rig.automate(1, "pan");
+    for (lane, points) in [(gain, [(0.5, 0.0), (1.5, -12.0), (2.5, -3.0)]), (pan, [(1.0, -1.0), (2.0, 0.0), (3.0, 1.0)])] {
+        for (t, v) in points {
+            let args = serde_json::json!({ "lane": lane.to_string(), "seconds": t, "value": v });
+            rig.app.session_mut().run("automation.add_point", args).unwrap();
+        }
+    }
+    rig.frame(vec![], Modifiers::NONE);
+    rig.look("window");
+    rig.look_at("pan", rig.auto_row(pan).head.union(rig.auto_row(pan).rect));
+    assert_eq!(rig.texts_in(rig.auto_row(gain).head), ["Gain", "0.0 dB"]);
+    assert_eq!(rig.texts_in(rig.auto_row(pan).head), ["Pan", "L100"]);
+    // The second track has no takes: its mode control has room on line 2.
+    assert_eq!(rig.texts_in(rig.head(1).automation.unwrap()), ["read"]);
+}

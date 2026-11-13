@@ -335,7 +335,12 @@ fn the_master_fx_and_fader_apply_to_the_sum() {
     mix.track(None, Some(mix.dc), |_| {});
     let id = mix.project.compositions[0].id;
     let mut props = mix.project.compositions[0].props.clone();
-    props.master = Master { gain_db: -6.0, fx: vec![fx("test.clip", &[]), fx("test.late", &[("frames", 10.0)])], output: None };
+    props.master = Master {
+        gain_db: -6.0,
+        fx: vec![fx("test.clip", &[]), fx("test.late", &[("frames", 10.0)])],
+        output: None,
+        automation: Automation::default(),
+    };
     Op::SetComposition { id, props }.apply(&mut mix.project).unwrap();
     assert_eq!(mix.plan().latency, 10);
     // 1 and 1 make 2, held to 1, then 6 dB down.

@@ -118,7 +118,8 @@ a tree, is left out the same way. A click track records nothing: it has no `R` a
 with their places left empty so that the rest lines up, and arming it is refused in words
 (passed over when other tracks are armed with it; a file that has it armed records nothing
 on it). Sub-lanes (takes, automation, CC) are indented under their
-track with a quieter header. Dragging a header reorders the track, or puts it in a folder
+track with a quieter header. A track with automation lanes has its automation mode on line
+2, after the format (§8). Dragging a header reorders the track, or puts it in a folder
 when let go on the middle of another; when it is one of several selected headers they all
 go, in their order, as one step. Every track has a height of its own: dragging the lower
 edge of a header sets it, for all selected tracks when the header is one of them, and a
@@ -448,6 +449,36 @@ All editing is non-destructive: items are windows onto immutable source files.
 - **Automation.** `A` shows automation lanes under each track. Lanes are named, points are
   drawn with the Draw tool, ranges of automation move with the Range tool, and automation
   follows items when they move (on by default).
+
+  **As built (X-7).** A lane moves one thing of a track: its fader, pan or mute, a send's
+  level, or a parameter of an fx in its chain, a built-in's or a plug-in's; the master has
+  a lane for its fader. It is added by choosing what it moves (`automation.add`: the palette
+  offers the selected track's fader, pan, mute, sends and every parameter of its fx, a
+  plug-in's by its own name), and named after it ("Utility · Width", "Send → Reverb"). A
+  lane keeps its points in the parameter's own unit and moves between them evenly along its
+  control: a level on the fader's law, a frequency by octaves, pan straight; a switch or a
+  choice holds until its next point. Two points at one time are a jump. A lane with no
+  points leaves the control's own value playing, drawn as a quiet dashed line. Its row is as
+  tall as a take's, under the take rows and the empty one, with a quieter header that names
+  it and says its value at the playhead in the control's terms ("−6.0 dB", "L30", the
+  plug-in's own text). With the Select tool a click picks a point (`⇧` adds, `⌘` after the
+  press), a drag moves the points picked in time and value, and Backspace deletes them; the
+  Draw tool adds a point with a click and draws a stretch with a drag; the Erase tool deletes
+  the point it is on; the Range tool drags the automation inside the time range, the range
+  with it. While a point is dragged or a stretch drawn its value is written beside it. Each
+  of these is one undo step.
+
+  A track plays its lanes in one of four modes, chosen on its header (line 2, a word after
+  the format; a click steps on: off, read, touch, latch): **off** plays the controls as they
+  are set; **read** plays the lanes and the controls follow them, faders, pan, sends and
+  parameter rows moving with the playhead, and a control whose lane has points stays with its
+  lane (the status line says why); **touch** and **latch** read too, and while the transport
+  plays, moving a control writes it: heard at once, drawn over the lane as it is written.
+  Touch goes back to the curve when the control is let go (over 0.1 s), latch holds the last
+  value until the transport stops. When it stops, all that the pass wrote is one undo step
+  ("Write automation"), thinned to the points that shape it. An item moved or copied along
+  its track takes the automation over it with it; the setting *Automation follows items*
+  turns that off.
 
 ## 9. Time: tempo, sections, click
 

@@ -1,6 +1,7 @@
 //! The real-time half: a transport in seconds and a block processor that never allocates,
 //! locks or touches disk (B-5, checked in debug builds by assert_no_alloc).
 
+use crate::auto::{Curve, ramp};
 use crate::monitor::{Hear, MonitorIn};
 use crate::plan::{Plan, PlanContent, PlanFx, PlanOut, PlanTrack};
 use crate::recorder::Sync;
@@ -164,6 +165,37 @@ pub struct Processor {
     listen: Listen,
     /// The monitor gain reached at the end of the last block, which the next glides on from.
     listen_gain: f32,
+    /// Per-frame gains of automation (X-7), made once.
+    ramps: Box<Ramps>,
+}
+
+/// Per-frame gains automation is ramped into: left and right of a fader and pan, a mute,
+/// and a send's level.
+struct Ramps {
+    gain: [[f32; MAX_BLOCK]; 2],
+    mute: [[f32; MAX_BLOCK]; 1],
+    send: [[f32; MAX_BLOCK]; 1],
+}
+
+/// Where a block is on the transport, for automation: `frames` from where it was placed
+/// at `anchor` seconds.
+#[derive(Clone, Copy)]
+struct Clock {
+    anchor: f64,
+    frames: u64,
+    rate: f64,
+}
+
+impl Clock {
+    /// The transport time of frame `i` of the block.
+    fn at(&self, i: usize) -> f64 {
+        self.anchor + (self.frames + i as u64) as f64 / self.rate
+    }
+
+    /// `value` at the grid nodes, ramped frame by frame into `out`.
+    fn ramp<const C: usize>(&self, out: &mut [[f32; MAX_BLOCK]; C], n: usize, value: impl Fn(f64) -> [f32; C]) {
+        ramp(out, n, self.anchor, self.frames, self.rate, value);
+    }
 }
 
 /// What a render hears: the master as played, or one track's output alone (a stem), sent
@@ -210,6 +242,7 @@ impl Processor {
             items_until: f64::INFINITY,
             listen: Listen::default(),
             listen_gain: 1.0,
+            ramps: Box::new(Ramps { gain: [[0.0; MAX_BLOCK]; 2], mute: [[0.0; MAX_BLOCK]; 1], send: [[0.0; MAX_BLOCK]; 1] }),
         };
         (processor, Control { cmds: cmd_tx, retired: ret_rx, shared, syncs: Some(sync_rx) })
     }
@@ -441,7 +474,8 @@ impl Processor {
         let t0 = self.pos();
         let playing = self.playing;
         let (tap, until) = (self.tap, self.items_until);
-        let Self { plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, .. } = self;
+        let clock = Clock { anchor: self.anchor, frames: self.frames, rate: self.plan.rate };
+        let Self { plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, ramps, .. } = self;
         out_l[..n].fill(0.0);
         out_r[..n].fill(0.0);
         let count = plan.tracks.len();
@@ -467,21 +501,40 @@ impl Processor {
                 if track.phase {
                     l.iter_mut().for_each(|x| *x = -*x);
                 }
-                run_chain_mono(&track.fx, l, r);
+                run_chain_mono_at(&track.fx, l, r, clock);
                 r.copy_from_slice(l);
             } else {
                 if track.phase {
                     l.iter_mut().chain(r.iter_mut()).for_each(|x| *x = -*x);
                 }
-                run_chain(&track.fx, l, r);
+                run_chain_at(&track.fx, l, r, clock);
             }
-            send(track, true, l, r, tl, tr, later, index);
-            let [gain_l, gain_r] = track.gain;
-            if track.gain != [1.0, 1.0] {
-                l.iter_mut().for_each(|x| *x *= gain_l);
-                r.iter_mut().for_each(|x| *x *= gain_r);
+            match &track.auto {
+                None => {
+                    send(track, true, l, r, tl, tr, later, index, (clock, &mut ramps.send, None));
+                    let [gain_l, gain_r] = track.gain;
+                    if track.gain != [1.0, 1.0] {
+                        l.iter_mut().for_each(|x| *x *= gain_l);
+                        r.iter_mut().for_each(|x| *x *= gain_r);
+                    }
+                }
+                Some(auto) => {
+                    // A mute lane silences the sends before the fader too.
+                    let gate = match auto.mute.is_some() {
+                        true => {
+                            clock.ramp(&mut ramps.mute, n, |t| [auto.unmuted(t)]);
+                            Some(&ramps.mute[0][..n])
+                        }
+                        false => None,
+                    };
+                    send(track, true, l, r, tl, tr, later, index, (clock, &mut ramps.send, gate));
+                    clock.ramp(&mut ramps.gain, n, |t| auto.gains(t));
+                    let [gl, gr] = &ramps.gain;
+                    l.iter_mut().zip(&gl[..n]).for_each(|(x, g)| *x *= g);
+                    r.iter_mut().zip(&gr[..n]).for_each(|(x, g)| *x *= g);
+                }
             }
-            send(track, false, l, r, tl, tr, later, index);
+            send(track, false, l, r, tl, tr, later, index, (clock, &mut ramps.send, None));
             let peak = l.iter().zip(r.iter()).fold([0.0f32; 2], |[a, b], (x, y)| [a.max(x.abs()), b.max(y.abs())]);
             track.meter.raise(peak);
             if let Some((delay, frames)) = &track.out_delay {
@@ -505,11 +558,23 @@ impl Processor {
             out_r[..n].copy_from_slice(r);
             return true;
         }
-        run_chain(&plan.master.fx, l, r);
+        run_chain_at(&plan.master.fx, l, r, clock);
         let gain = plan.master.gain;
-        for i in 0..n {
-            out_l[i] = gain * l[i];
-            out_r[i] = gain * r[i];
+        match &plan.master.auto {
+            None => {
+                for i in 0..n {
+                    out_l[i] = gain * l[i];
+                    out_r[i] = gain * r[i];
+                }
+            }
+            Some(curve) => {
+                clock.ramp(&mut ramps.send, n, |t| [level(curve, t, gain)]);
+                for i in 0..n {
+                    let g = ramps.send[0][i];
+                    out_l[i] = g * l[i];
+                    out_r[i] = g * r[i];
+                }
+            }
         }
         true
     }
@@ -567,6 +632,46 @@ fn add(to: &mut [f32], from: &[f32], gain: f32) {
     }
 }
 
+/// A level from a lane in dB at `t`, or `otherwise` as a factor.
+fn level(curve: &Curve, t: f64, otherwise: f32) -> f32 {
+    curve.at(t).map_or(otherwise, moody_dsp::db_to_gain)
+}
+
+/// Runs a chain whose fx may have automated parameters: a stretch between grid nodes at a
+/// time, each fx given its values for the stretch before it runs it.
+fn run_chain_at(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], clock: Clock) {
+    if chain.iter().all(|fx| fx.autos.is_empty()) {
+        return run_chain(chain, l, r);
+    }
+    for (a, b) in crate::auto::cuts(l.len(), clock.frames) {
+        set_autos(chain, clock.at(a));
+        run_chain(chain, &mut l[a..b], &mut r[a..b]);
+    }
+}
+
+fn run_chain_mono_at(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], clock: Clock) {
+    if chain.iter().all(|fx| fx.autos.is_empty()) {
+        return run_chain_mono(chain, x, spare);
+    }
+    for (a, b) in crate::auto::cuts(x.len(), clock.frames) {
+        set_autos(chain, clock.at(a));
+        run_chain_mono(chain, &mut x[a..b], &mut spare[a..b]);
+    }
+}
+
+/// Gives each fx of `chain` the values of its automated parameters at `t` that moved.
+fn set_autos(chain: &[PlanFx], t: f64) {
+    for fx in chain.iter().filter(|fx| !fx.autos.is_empty()) {
+        // SAFETY: the processor's thread runs the plan, one cell at a time.
+        let instance = unsafe { fx.cell.get() };
+        for auto in &fx.autos {
+            if let Some(v) = auto.due(t) {
+                instance.set_param(auto.id, v);
+            }
+        }
+    }
+}
+
 fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32]) {
     for fx in chain.iter().filter(|fx| !fx.bypass) {
         // SAFETY: the processor's thread runs the plan, one cell at a time.
@@ -582,27 +687,69 @@ fn run_chain_mono(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32]) {
 }
 
 /// Adds the track's sends taken before the fader (`pre`) or after it to the buses they go
-/// to, through their delay lines. `later` holds the buses after the track's own.
+/// to, through their delay lines. `later` holds the buses after the track's own. A send
+/// with a lane, or under a mute lane (`gate`, frame by frame), is ramped frame by frame
+/// in `ramp`.
 #[allow(clippy::too_many_arguments)]
-fn send(track: &PlanTrack, pre: bool, l: &[f32], r: &[f32], tl: &mut [f32], tr: &mut [f32], later: &mut [f32], index: usize) {
+fn send(
+    track: &PlanTrack,
+    pre: bool,
+    l: &[f32],
+    r: &[f32],
+    tl: &mut [f32],
+    tr: &mut [f32],
+    later: &mut [f32],
+    index: usize,
+    (clock, ramp, gate): (Clock, &mut [[f32; MAX_BLOCK]; 1], Option<&[f32]>),
+) {
     let n = l.len();
     for send in track.sends.iter().filter(|s| s.pre == pre) {
         let (to_l, to_r) = bus(later, send.to - index - 1);
-        match &send.delay {
+        let ramped = match (&send.auto, gate) {
+            (None, None) => None,
+            (Some(curve), _) => {
+                clock.ramp(ramp, n, |t| [level(curve, t, send.gain)]);
+                Some(&mut ramp[0][..n])
+            }
+            (None, Some(_)) => {
+                ramp[0][..n].fill(send.gain);
+                Some(&mut ramp[0][..n])
+            }
+        };
+        let gains = ramped.map(|gains| {
+            if let Some(gate) = gate {
+                gains.iter_mut().zip(gate).for_each(|(g, m)| *g *= m);
+            }
+            &*gains
+        });
+        let (from_l, from_r) = match &send.delay {
             Some((delay, frames)) => {
                 let (tl, tr) = (&mut tl[..n], &mut tr[..n]);
                 tl.copy_from_slice(l);
                 tr.copy_from_slice(r);
                 // SAFETY: the processor's thread runs the plan, one cell at a time.
                 unsafe { delay.get() }.run(tl, tr, *frames);
-                add(&mut to_l[..n], tl, send.gain);
-                add(&mut to_r[..n], tr, send.gain);
+                (&*tl, &*tr)
+            }
+            None => (l, r),
+        };
+        match gains {
+            Some(gains) => {
+                add_ramped(&mut to_l[..n], from_l, gains);
+                add_ramped(&mut to_r[..n], from_r, gains);
             }
             None => {
-                add(&mut to_l[..n], l, send.gain);
-                add(&mut to_r[..n], r, send.gain);
+                add(&mut to_l[..n], from_l, send.gain);
+                add(&mut to_r[..n], from_r, send.gain);
             }
         }
+    }
+}
+
+/// Adds `from` to `to`, each frame times its gain.
+fn add_ramped(to: &mut [f32], from: &[f32], gains: &[f32]) {
+    for ((to, from), g) in to.iter_mut().zip(from).zip(gains) {
+        *to += g * from;
     }
 }
 

@@ -6,7 +6,7 @@
 use crate::app::App;
 use crate::menu::MenuItem;
 use eframe::egui::{self, Align2, Color32, FontId, Key, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
-use moody_model::{CompId, FxId, ItemId, LaneId, SectionId, SendId};
+use moody_model::{AutoId, CompId, FxId, ItemId, LaneId, SectionId, SendId};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -48,6 +48,8 @@ pub(crate) enum Target {
     Fx(FxId),
     Plugin(FxId),
     Send(SendId),
+    /// An automation row, header or lane.
+    Automation(AutoId),
 }
 
 const ITEM: &[&str] = &[
@@ -118,6 +120,8 @@ const TRACK_HEADER: &[&str] = &[
     "track.duplicate_empty",
     "-",
     "takes.toggle",
+    "automation.add",
+    "automation.set_mode",
     "-",
     "track.delete",
 ];
@@ -180,6 +184,16 @@ const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output"];
 const FX: &[&str] = &["fx.toggle_bypass", "-", "fx.remove"];
 const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
 const SEND: &[&str] = &["send.toggle_pre", "send.toggle_mute", "-", "send.remove"];
+const AUTOMATION: &[&str] = &[
+    "automation.clear_range",
+    "automation.move_range",
+    "-",
+    "automation.set_mode",
+    "automation.add",
+    "automation.toggle",
+    "-",
+    "automation.remove",
+];
 
 /// Every list above, for the test that all their ids exist.
 #[cfg(test)]
@@ -205,6 +219,7 @@ pub(crate) const LISTS: &[&[&str]] = &[
     FX,
     PLUGIN,
     SEND,
+    AUTOMATION,
 ];
 
 impl Target {
@@ -231,6 +246,7 @@ impl Target {
             Target::Fx(_) => FX,
             Target::Plugin(_) => PLUGIN,
             Target::Send(_) => SEND,
+            Target::Automation(_) => AUTOMATION,
         }
     }
 
@@ -245,6 +261,7 @@ impl Target {
             Target::Master => json!({ "track": "master" }),
             Target::Fx(id) | Target::Plugin(id) => json!({ "fx": id.to_string() }),
             Target::Send(id) => json!({ "send": id.to_string() }),
+            Target::Automation(id) => json!({ "lane": id.to_string() }),
             _ => Value::Null,
         }
     }
@@ -347,6 +364,12 @@ impl App {
             return Some(target);
         }
         let rows = self.rows();
+        if let Some(row) = self.auto_row_at(lanes, p) {
+            // Its track is what `automation.add` and the mode work on.
+            self.session.view_mut().selection.tracks = [row.track].into();
+            self.track_anchor = Some(row.track);
+            return Some(Target::Automation(row.lane));
+        }
         if p.x < lanes.left() && p.y >= lanes.top() {
             let spot = self.spot(p.y - lanes.top() + self.scroll_y)?;
             let row = self.track_rows().into_iter().nth(spot.row)?;
@@ -549,7 +572,8 @@ mod tests {
     fn what_is_not_in_the_menu_bar_is_reached_from_a_context_menu_or_a_gesture_of_the_mixer() {
         for id in crate::menu::IN_PLACE {
             let listed = LISTS.iter().any(|list| list.contains(id));
-            assert!(listed || crate::mixer::GESTURES.contains(id), "{id} cannot be reached from where it works");
+            let gesture = crate::mixer::GESTURES.contains(id) || crate::timeline::AUTO_GESTURES.contains(id);
+            assert!(listed || gesture, "{id} cannot be reached from where it works");
         }
     }
 }

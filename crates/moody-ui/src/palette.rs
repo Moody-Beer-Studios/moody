@@ -35,6 +35,11 @@ impl Choice {
     pub fn new(title: impl Into<String>, value: impl Into<String>) -> Self {
         Choice { title: title.into(), note: String::new(), value: value.into() }
     }
+
+    /// With a dimmed note beside it.
+    pub fn noted(self, note: &str) -> Self {
+        Choice { note: note.to_string(), ..self }
+    }
 }
 
 pub(crate) struct Palette {

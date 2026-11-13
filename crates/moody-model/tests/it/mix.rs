@@ -57,7 +57,10 @@ fn a_document_from_before_the_mix_reads_with_a_plain_master_and_writes_back_unch
     let (project, migrated) = Project::from_json_reporting(BEFORE_THE_MIX).unwrap();
     assert_eq!(migrated, None, "nothing to migrate");
     let composition = &project.compositions[0];
-    assert_eq!(composition.props.master, Master { gain_db: 0.0, fx: Vec::new(), output: None });
+    assert_eq!(
+        composition.props.master,
+        Master { gain_db: 0.0, fx: Vec::new(), output: None, automation: Automation::default() }
+    );
     let props = &composition.tracks[0].props;
     assert!(!props.phase && props.fx.is_empty() && props.sends.is_empty());
     assert_eq!(project.to_json(), BEFORE_THE_MIX);
@@ -96,7 +99,12 @@ fn fx_sends_polarity_and_the_master_are_written_and_read_back() {
     .unwrap();
     let id = p.compositions[0].id;
     let mut props = p.compositions[0].props.clone();
-    props.master = Master { gain_db: -3.0, fx: vec![FxSlot::new(FxKind::builtin("utility"))], output: None };
+    props.master = Master {
+        gain_db: -3.0,
+        fx: vec![FxSlot::new(FxKind::builtin("utility"))],
+        output: None,
+        automation: Automation::default(),
+    };
     Op::SetComposition { id, props }.apply(&mut p).unwrap();
     let text = p.to_json();
     assert!(text.contains(r#""builtin": {"#) && text.contains(r#""width": 50.0"#) && text.contains(r#""master": {"#));

@@ -8,6 +8,7 @@
 //! is found once before the press (`Hits`) and once after it (`Pointed`), and the
 //! gestures, the cursor and the drawing all read that.
 
+mod auto;
 mod camera;
 mod draw;
 mod fades;
@@ -20,6 +21,9 @@ mod snap;
 mod wave;
 mod zones;
 
+#[cfg(test)]
+pub(crate) use auto::AUTO_GESTURES;
+pub use auto::AutoRowLayout;
 pub use header::HeaderLayout;
 pub(crate) use meter::draw_meter_on;
 pub(crate) use zones::{CompHit, XZone, Zone, zone_at, zone_rect};
@@ -27,7 +31,7 @@ pub(crate) use zones::{CompHit, XZone, Zone, zone_at, zone_rect};
 use crate::app::App;
 use crate::takes::Row;
 use eframe::egui::{self, Pos2, Rect, pos2};
-use moody_model::{CompId, Crossfade, Item, ItemId, LaneId, TempoMap, TrackId};
+use moody_model::{AutoId, AutoPoint, CompId, Crossfade, Item, ItemId, LaneId, TempoMap, TrackId};
 use std::collections::{BTreeMap, BTreeSet};
 use zones::Hit;
 
@@ -170,6 +174,36 @@ pub(crate) enum Press {
         at: f64,
         grab: Pos2,
         moved: bool,
+    },
+    /// A press on points of an automation lane with the Select tool: `which` are the
+    /// points the drag moves, `grabbed` the one pressed, `orig` the lane's points as they were.
+    AutoPoints {
+        lane: AutoId,
+        at: Pos2,
+        orig: Vec<AutoPoint>,
+        grabbed: usize,
+        which: Vec<usize>,
+        moved: bool,
+        release: Release,
+    },
+    /// A press on an automation lane with the Draw tool: the stroke drawn so far.
+    AutoDraw {
+        lane: AutoId,
+        at: Pos2,
+        stroke: Vec<AutoPoint>,
+        moved: bool,
+    },
+    /// A press inside the time range on an automation lane with the Range tool: its
+    /// automation goes where it is dragged. `from` is the range as it was.
+    AutoRange {
+        lane: AutoId,
+        at: Pos2,
+        moved: bool,
+        from: (f64, f64),
+    },
+    /// A press on an automation lane where there is no point, with the Select tool.
+    AutoEmpty {
+        at: Pos2,
     },
 }
 

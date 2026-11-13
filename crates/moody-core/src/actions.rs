@@ -85,16 +85,20 @@ pub fn standard() -> Vec<ActionDef> {
         ),
     ];
     const TRACK_NAME: &[Param] = &[Param::text("name", "Name; empty numbers the track", Some(""))];
+    const FOLLOW: Param = Param::flag("automation", "The automation of the track goes with items moved along it", Some(true));
     const MOVE: &[Param] = &[
         Param::num("seconds", "Distance in seconds; negative is earlier", Some(0.0)),
         Param::num("tracks", "Tracks down; negative is up", Some(0.0)),
         MAX_PARAM,
+        FOLLOW,
     ];
     // A copy leaves what it lands on as it is: the originals are never cut back.
     const COPY: &[Param] = &[
         Param::num("seconds", "Distance in seconds; negative is earlier", Some(0.0)),
         Param::num("tracks", "Tracks down; negative is up", Some(0.0)),
+        FOLLOW,
     ];
+    const DUPLICATE: &[Param] = &[FOLLOW];
     const COLOUR: &[Param] = &[Param::text("colour", "A colour as #rrggbb, or none for the automatic one", None)];
     const PLACES: &[Param] = &[Param::num("by", "Places to move; negative is up", None)];
     const PARENT: &[Param] = &[Param::text("parent", "The folder's track id", None)];
@@ -399,7 +403,7 @@ pub fn standard() -> Vec<ActionDef> {
             Ok(())
         }),
         edit("item.move_by", "Move items", TIMELINE, MOVE, has_selection, move_by),
-        edit("item.duplicate", "Duplicate items", TIMELINE, &[], has_selection, duplicate),
+        edit("item.duplicate", "Duplicate items", TIMELINE, DUPLICATE, has_selection, duplicate),
         edit("item.duplicate_to", "Duplicate items", TIMELINE, COPY, has_selection, duplicate_to),
         edit("item.glue", "Glue items", TIMELINE, &[], has_selection, glue),
         edit("item.trim_start_to_cursor", "Trim item start to cursor", TIMELINE, CROSSFADE, has_items, |t, a| {
@@ -544,6 +548,7 @@ pub fn standard() -> Vec<ActionDef> {
     actions.extend(crate::takes::actions());
     actions.extend(crate::crossfade::actions());
     actions.extend(crate::mix::actions());
+    actions.extend(crate::automation::actions());
     for action in &mut actions {
         action.also = ALSO.iter().find(|(id, _)| *id == action.id).map_or("", |(_, words)| words);
     }
@@ -657,6 +662,17 @@ const ALSO: &[(&str, &str)] = &[
     ("send.toggle_pre", "pre-fader, post-fader, pre fader, post fader, headphone mix"),
     ("send.toggle_mute", "silence send, disable send, enable send"),
     ("master.set_gain", "master volume, master fader, output level, main out"),
+    ("automation.toggle", "show automation, hide automation, envelopes, lanes, a"),
+    ("automation.add", "automate, envelope, new automation lane, volume automation, pan automation, parameter"),
+    ("automation.remove", "delete automation lane, delete envelope"),
+    ("automation.set_mode", "read, touch, latch, off, write automation, automation mode"),
+    ("automation.add_point", "envelope point, breakpoint, node"),
+    ("automation.set_point", "move envelope point, drag breakpoint"),
+    ("automation.move_points", "move envelope points, shift breakpoints"),
+    ("automation.delete_points", "remove envelope points, erase breakpoints"),
+    ("automation.write", "draw automation, record automation, envelope"),
+    ("automation.clear_range", "erase automation, delete envelope points in range"),
+    ("automation.move_range", "shift automation, move envelope, range"),
 ];
 
 pub(crate) fn always(_: &Session) -> bool {
@@ -818,6 +834,7 @@ fn lane_below(t: &Txn, shown: &Shown, from: TrackId, rows: i64) -> moody_model::
 /// and all, to the track its row leads to (`takes::move_comp_to`).
 fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let items = t.selected_with_comps();
+    let placed = items.clone();
     let (seconds, rows, shown) = block_move(t, &items, args);
     if seconds == 0.0 && rows == 0 {
         return Ok(());
@@ -841,7 +858,38 @@ fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
         let to = shown.order[(shown.row(track) + rows) as usize];
         crate::takes::move_comp_to(t, track, &comp, to, seconds)?;
     }
+    if rows == 0 && args.flag("automation") {
+        follow_items(t, &placed, seconds, false)?;
+    }
     settle(t, &moved, args.num("crossfade_max"))
+}
+
+/// The automation of each track goes with its items, moved or copied `seconds` along it
+/// (DESIGN §8): the stretches they cover, merged, the latest first when they go later, so
+/// that none lands on one still to go.
+fn follow_items(t: &mut Txn, items: &[Placed], seconds: f64, copy: bool) -> Result<(), Error> {
+    if seconds == 0.0 {
+        return Ok(());
+    }
+    let mut by_track: std::collections::BTreeMap<TrackId, Vec<(f64, f64)>> = Default::default();
+    for p in items {
+        by_track.entry(p.track).or_default().push((p.item.start, p.item.end()));
+    }
+    for (track, mut spans) in by_track {
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut merged: Vec<(f64, f64)> = Vec::new();
+        for (start, end) in spans {
+            match merged.last_mut() {
+                Some(last) if start <= last.1 => last.1 = last.1.max(end),
+                _ => merged.push((start, end)),
+            }
+        }
+        if seconds > 0.0 {
+            merged.reverse();
+        }
+        crate::automation::follow(t, track, &merged, seconds, copy)?;
+    }
+    Ok(())
 }
 
 /// Copies the selection as one block, moved like `item.move_by` would, and selects the
@@ -850,6 +898,9 @@ fn duplicate_to(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let items = t.selected_with_comps();
     let (seconds, rows, shown) = block_move(t, &items, args);
     let rows = if t.view.selection.comps.is_empty() { rows } else { 0 };
+    if rows == 0 && args.flag("automation") {
+        follow_items(t, &items, seconds, true)?;
+    }
     copy_selection(t, items, seconds, |t, p| if rows == 0 { p.lane } else { lane_below(t, &shown, p.track, rows) })
 }
 
@@ -999,10 +1050,13 @@ fn join_bars(tempo: &TempoMap, whole: &mut Item, next: &Item) {
 }
 
 /// Copies the selection to directly after itself and selects the copies.
-fn duplicate(t: &mut Txn, _: &Args) -> Result<(), Error> {
+fn duplicate(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let items = t.selected_with_comps();
     let start = items.iter().map(|p| p.item.start).fold(f64::INFINITY, f64::min);
     let end = items.iter().map(|p| p.item.end()).fold(0.0, f64::max);
+    if args.flag("automation") {
+        follow_items(t, &items, end - start, true)?;
+    }
     copy_selection(t, items, end - start, |_, p| p.lane)
 }
 
@@ -1411,6 +1465,28 @@ fn copy_track(track: &Track, content: bool) -> Track {
     }
     for comp in &mut copy.comps {
         comp.id = CompId::new();
+    }
+    // Its lanes move its own fx and sends.
+    for lane in &mut copy.automation.lanes {
+        lane.id = moody_model::AutoId::new();
+        match &mut lane.target {
+            moody_model::AutoTarget::Param { fx, .. } => {
+                let at = track.props.fx.iter().position(|s| s.id == *fx);
+                if let Some(at) = at {
+                    *fx = copy.props.fx[at].id;
+                }
+            }
+            moody_model::AutoTarget::Send { send } => {
+                let at = track.props.sends.iter().position(|s| s.id == *send);
+                if let Some(at) = at {
+                    *send = copy.props.sends[at].id;
+                }
+            }
+            _ => {}
+        }
+        if !content {
+            lane.points.clear();
+        }
     }
     for lane in &mut copy.lanes {
         let new = moody_model::LaneId::new();

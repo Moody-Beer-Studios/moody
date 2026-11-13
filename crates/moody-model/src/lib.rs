@@ -1,6 +1,7 @@
 //! Moody's document model: the types a project is made of, their ids, the primitive edits
 //! that change them, and the text format they are stored in. No audio, no UI, no I/O.
 
+pub mod automation;
 mod click;
 pub mod comp;
 mod id;
@@ -11,9 +12,12 @@ mod project;
 mod section;
 mod tempo;
 
+pub use automation::{
+    AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, Automation, FADER_FLOOR_DB, FADER_TOP_DB, Law, fader_db, fader_pos,
+};
 pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
 pub use comp::{COMP_FADE, Comp, CompSeg, Crossfade, Envelope, OVERLAP_MIN, Piece, Region};
-pub use id::{CompId, CompositionId, FxId, ItemId, LaneId, SectionId, SendId, SourceId, TrackId};
+pub use id::{AutoId, CompId, CompositionId, FxId, ItemId, LaneId, SectionId, SendId, SourceId, TrackId};
 pub use mix::{ChannelFormat, FxKind, FxSlot, Master, Output, PluginFormat, Send, base64, reaches};
 pub use op::Op;
 pub use project::{

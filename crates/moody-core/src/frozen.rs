@@ -1,11 +1,11 @@
 //! What an edit may not do to a frozen track (T-7): change what its frozen file holds, its
 //! items, lanes, comps, polarity and fx, or arm it, so that nothing is lost or goes stale
-//! by accident. Every transaction is checked here once, as comps are fitted: an action that
+//! by accident. The lanes of its fx are in the file too (X-7). Every transaction is checked here once, as comps are fitted: an action that
 //! would do it is refused as a whole, saying which track and how to go on. Its fader, pan,
 //! mute, solo, sends, name and colour stay free, and so does removing it.
 
 use crate::Error;
-use moody_model::{ItemId, LaneId, Op, Project, TrackId, TrackProps};
+use moody_model::{AutoLane, AutoMode, AutoOwner, Automation, ItemId, LaneId, Op, Project, TrackId, TrackProps};
 use std::collections::HashMap;
 
 /// The frozen tracks of a project as a transaction began, and what is theirs.
@@ -13,6 +13,7 @@ pub(crate) struct Frozen {
     tracks: HashMap<TrackId, TrackProps>,
     lanes: HashMap<LaneId, TrackId>,
     items: HashMap<ItemId, TrackId>,
+    automation: HashMap<TrackId, Automation>,
 }
 
 impl Frozen {
@@ -22,9 +23,10 @@ impl Frozen {
         if frozen.is_empty() {
             return None;
         }
-        let mut out = Frozen { tracks: HashMap::new(), lanes: HashMap::new(), items: HashMap::new() };
+        let mut out = Frozen { tracks: HashMap::new(), lanes: HashMap::new(), items: HashMap::new(), automation: HashMap::new() };
         for track in frozen {
             out.tracks.insert(track.id, track.props.clone());
+            out.automation.insert(track.id, track.automation.clone());
             for lane in &track.lanes {
                 out.lanes.insert(lane.id, track.id);
                 out.items.extend(lane.items.iter().map(|i| (i.id, track.id)));
@@ -47,6 +49,11 @@ impl Frozen {
             Op::InsertLane { track, .. } | Op::SetComp { track, .. } | Op::SetComps { track, .. } => {
                 self.tracks.contains_key(track).then_some(*track)
             }
+            // The lanes of its fx are in the file; those of its fader, pan, mute and sends
+            // play after it and stay free.
+            Op::SetAutomation { owner: AutoOwner::Track(id), automation } => {
+                self.automation.get(id).filter(|was| fx_lanes(was) != fx_lanes(automation)).map(|_| *id)
+            }
             _ => None,
         });
         match touched {
@@ -57,6 +64,13 @@ impl Frozen {
             None => Ok(()),
         }
     }
+}
+
+/// What of a track's automation its frozen file holds: the lanes of its fx, and its mode
+/// when it has any.
+fn fx_lanes(automation: &Automation) -> (Option<AutoMode>, Vec<&AutoLane>) {
+    let lanes: Vec<&AutoLane> = automation.lanes.iter().filter(|l| l.target.fx().is_some()).collect();
+    ((!lanes.is_empty()).then_some(automation.mode), lanes)
 }
 
 /// Whether `now` changes what the file of a track frozen with `was` holds, or arms it.

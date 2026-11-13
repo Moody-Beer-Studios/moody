@@ -6,6 +6,7 @@
 //! the simulated devices (`sim`), which never touch a real one and answer at once.
 
 use crate::Error;
+use crate::auto::Touches;
 use crate::device::{Load, Stats};
 use crate::devices::{Choice, DeviceInfo, DeviceList, DeviceThread, Done, Job, MakeFeed, pick};
 use crate::media::Media;
@@ -103,6 +104,8 @@ pub struct Engine {
     monitors: Vec<Monitor>,
     kernels: KernelCache,
     meters: Meters,
+    /// The values the window holds automation lanes at while a control is moved (X-7).
+    touches: Touches,
     /// The fx instances and delay lines the plans share, so that an edit resets none.
     rack: Rack,
     /// How many buses the audio thread has buffers for.
@@ -198,6 +201,7 @@ impl Engine {
             monitors: Vec::new(),
             kernels: KernelCache::default(),
             meters: Meters::default(),
+            touches: Touches::default(),
             rack: Rack::default(),
             buses: 0,
             choice: Choice::default(),
@@ -231,6 +235,7 @@ impl Engine {
                 &self.record_mute,
                 &self.monitors,
                 &mut self.meters,
+                &mut self.touches,
                 &mut self.rack,
                 self.channels,
             ),
@@ -909,6 +914,18 @@ impl Engine {
     /// Left and right output peak since the last call: the master's meter.
     pub fn take_peak(&self) -> [f32; 2] {
         self.control.shared.take_peak()
+    }
+
+    /// Holds the automation lane `lane` at `value` while a control of it is moved in touch
+    /// or latch (X-7), or with `None` lets it play its points again. Heard at once, without
+    /// a compile; a lane the plan does not play yet is held once it does.
+    pub fn touch(&mut self, lane: moody_model::AutoId, value: Option<f64>) {
+        self.touches.set(lane, value);
+    }
+
+    /// Lets go of every lane held with `touch`.
+    pub fn release_touches(&mut self) {
+        self.touches.release_all();
     }
 
     /// Each track's left and right peak since the last call, after its fx, fader, pan and

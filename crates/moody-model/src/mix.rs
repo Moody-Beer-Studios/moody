@@ -146,6 +146,9 @@ pub struct Master {
     /// The device outputs the mix goes to; the first two when none is set (T-5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<Output>,
+    /// The master's automation lanes (X-7).
+    #[serde(default, skip_serializing_if = "crate::Automation::is_empty")]
+    pub automation: crate::Automation,
 }
 
 /// The channels a track's bus carries (E-8): everything it hears is brought to this many

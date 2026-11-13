@@ -2,8 +2,8 @@
 //! stored in samples (ARCHITECTURE §4 to §6).
 
 use crate::{
-    ChannelFormat, ClickPattern, Comp, CompId, CompSeg, CompositionId, Error, FxSlot, ItemId, LaneId, Master, Output, Section,
-    Send, SourceId, TempoMap, TrackId,
+    Automation, ChannelFormat, ClickPattern, Comp, CompId, CompSeg, CompositionId, Error, FxSlot, ItemId, LaneId, Master, Output,
+    Section, Send, SourceId, TempoMap, TrackId,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -71,6 +71,9 @@ pub struct Track {
     /// The comps its take items are in, by time. Only a track with takes has any.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comps: Vec<Comp>,
+    /// Its automation lanes and how it plays them (X-7).
+    #[serde(default, skip_serializing_if = "Automation::is_empty")]
+    pub automation: Automation,
     pub children: Vec<Track>,
 }
 
@@ -553,6 +556,7 @@ impl Track {
             lanes: vec![Lane::new("Take 1")],
             comp: Vec::new(),
             comps: Vec::new(),
+            automation: Automation::default(),
             children: Vec::new(),
         }
     }

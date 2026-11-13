@@ -7,7 +7,7 @@ use crate::actions::{ActionDef, GLOBAL, always, each_track, edit, has_tracks, to
 use crate::args::{Args, Param};
 use crate::session::Txn;
 use moody_dsp::fx::{BUILTINS, builtin};
-use moody_model::{ChannelFormat, FxId, FxKind, FxSlot, Op, Output, Parent, Send, SendId, TrackId};
+use moody_model::{AutoOwner, AutoTarget, ChannelFormat, FxId, FxKind, FxSlot, Op, Output, Parent, Send, SendId, TrackId};
 
 pub(crate) fn actions() -> Vec<ActionDef> {
     const TARGET: &str = "A track's id, or \"master\"; empty is the selected tracks";
@@ -66,8 +66,9 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("fx.remove", "Remove fx", GLOBAL, FX, always, |t, a| {
             let (chain, at) = find_fx(t, a.text("fx"))?;
             let mut fx = chain_of(t, chain);
-            fx.remove(at);
-            set_chain(t, chain, fx)
+            let gone = fx.remove(at).id;
+            set_chain(t, chain, fx)?;
+            crate::automation::drop_targets(t, |target| target.fx() == Some(gone))
         }),
         edit("fx.move", "Move fx", GLOBAL, MOVE, always, move_fx),
         edit("fx.toggle_bypass", "Bypass fx or turn it back on", GLOBAL, FX, always, |t, a| {
@@ -80,9 +81,9 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("fx.set_params", "Set fx parameters", GLOBAL, PARAMS, always, set_param_list),
         edit("send.add", "Add send", GLOBAL, SEND_ADD, has_tracks, add_send),
         edit("send.remove", "Remove send", GLOBAL, SEND, always, |t, a| {
-            edit_send(t, a, |sends, at| {
-                sends.remove(at);
-            })
+            let mut gone = None;
+            edit_send(t, a, |sends, at| gone = Some(sends.remove(at).id))?;
+            crate::automation::drop_targets(t, |target| matches!(target, AutoTarget::Send { send } if Some(*send) == gone))
         }),
         edit("send.set_level", "Set send level", GLOBAL, SEND_LEVEL, always, |t, a| {
             let db = a.num("db");
@@ -262,10 +263,20 @@ fn move_fx(t: &mut Txn, a: &Args) -> Result<(), Error> {
         return set_chain(t, from, fx);
     }
     // Out of the old chain first, so that the id is never in two at once.
+    let id = slot.id;
     set_chain(t, from, fx)?;
     let mut fx = chain_of(t, to);
     fx.insert(place(a.num("index"), fx.len()), slot);
-    set_chain(t, to, fx)
+    set_chain(t, to, fx)?;
+    // Its lanes go with it.
+    crate::automation::move_fx_lanes(t, id, owner(t, from), owner(t, to))
+}
+
+fn owner(t: &Txn, chain: Chain) -> AutoOwner {
+    match chain {
+        Chain::Track(id) => AutoOwner::Track(id),
+        Chain::Master => AutoOwner::Master(t.view.composition),
+    }
 }
 
 /// Sets one parameter of a built-in, held to its range. A built-in Moody does not know

@@ -4,6 +4,7 @@
 
 mod actions;
 mod args;
+mod automation;
 mod crossfade;
 mod frozen;
 mod journal;
@@ -16,11 +17,12 @@ mod takes;
 
 pub use actions::{ActionDef, Context, Run};
 pub use args::{Args, Kind, Lit, Param};
+pub use automation::write as write_automation;
 pub use crossfade::CROSSFADE_MAX;
 pub use journal::Journal;
 pub use lock::{Held, Lock, host_name};
 pub use record::{Phase, Placement, Punch, Recorded, add_recordings, placement};
-pub use session::{Change, InstalledPlugin, Placed, Selection, Session, Txn, View};
+pub use session::{Change, InstalledPlugin, Placed, PluginParam, Selection, Session, Txn, View};
 pub use store::{Copied, EXTENSION, Store, StoreError, new_idea_dir};
 
 use std::fmt;

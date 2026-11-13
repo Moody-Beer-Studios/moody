@@ -16,7 +16,7 @@ pub(super) struct Paint<'a> {
     pub(super) f: &'a Frame,
     z: &'a Pointed,
     painter: &'a egui::Painter,
-    lane_clip: egui::Painter,
+    pub(super) lane_clip: egui::Painter,
     ruler_clip: egui::Painter,
     pub(super) head_clip: egui::Painter,
     /// The tracks' rows, as `App::track_rows` has them.
@@ -43,7 +43,7 @@ impl Paint<'_> {
 /// A track's row as it is drawn: `y0..y1` is its own row on screen, take rows left out.
 pub(super) struct TrackRow<'a> {
     pub(super) track: &'a Track,
-    place: &'a Row,
+    pub(super) place: &'a Row,
     pub(super) depth: usize,
     pub(super) colour: [u8; 3],
     pub(super) y0: f32,
@@ -131,6 +131,10 @@ impl App {
             fill(top, top + place.h);
             for n in 0..place.lanes.len() {
                 let y = top + place.h + n as f32 * place.sub;
+                fill(y, y + place.sub);
+            }
+            for n in 0..place.autos.len() {
+                let y = top + place.auto_top(n) - place.top;
                 fill(y, y + place.sub);
             }
         }
@@ -230,6 +234,7 @@ impl App {
         }
         let zoned = d.z.lane_zone.map(|(id, _)| id);
         self.draw_take_rows(&d.canvas(), &mut later.mesh, &mut later.hot, zoned, t.track, t.place, t.y0, t.colour);
+        self.draw_auto_rows(d, t);
     }
 
     /// The comps of a track with takes, in its own row; returns the outlines of the

@@ -22,8 +22,8 @@ pub fn path(dir: &Path, id: SourceId) -> PathBuf {
     dir.join(format!("{id}.wav"))
 }
 
-/// What a frozen file depends on, as a short text: the track's lanes, comps, polarity and
-/// fx (plug-ins' settings left out: they cannot change while it is frozen, and a plug-in
+/// What a frozen file depends on, as a short text: the track's lanes, comps, polarity,
+/// fx and the automation of its fx (plug-ins' settings left out: they cannot change while it is frozen, and a plug-in
 /// may write the same settings in other bytes), the files its items play by content, and
 /// the tempo when it has clicks. Two keys alike mean the file still fits.
 pub fn key(project: &Project, track: &Track) -> String {
@@ -37,8 +37,22 @@ pub fn key(project: &Project, track: &Track) -> String {
         track.items().filter_map(|i| i.source()).filter_map(|s| project.source(s)).map(|s| s.hash.as_str()).collect();
     let clicks = track.items().any(|i| matches!(i.content, Content::Click(_)));
     let tempo = composition_of(project, track.id).filter(|_| clicks).map(|c| &c.props.tempo);
-    let text = serde_json::to_string(&(&track.lanes, &track.comp, &track.comps, track.props.phase, &fx, files, tempo))
-        .unwrap_or_default();
+    // The lanes of its fx are in the file (X-7); a track without them keys as before.
+    let fx_lanes: Vec<_> = track.automation.lanes.iter().filter(|l| l.target.fx().is_some()).collect();
+    let text = match fx_lanes.is_empty() {
+        true => serde_json::to_string(&(&track.lanes, &track.comp, &track.comps, track.props.phase, &fx, files, tempo)),
+        false => serde_json::to_string(&(
+            &track.lanes,
+            &track.comp,
+            &track.comps,
+            track.props.phase,
+            &fx,
+            files,
+            tempo,
+            (track.automation.mode, fx_lanes),
+        )),
+    }
+    .unwrap_or_default();
     // FNV-1a: stable across builds and machines, as the key is stored.
     let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
     format!("{hash:016x}")
@@ -81,6 +95,8 @@ pub fn job(project: &Project, track: TrackId, id: SourceId, dir: &Path, rate: u3
     (props.gain_db, props.pan, props.mute, props.solo) = (0.0, 0.0, false, false);
     props.sends.clear();
     (props.output, props.freeze, props.input) = (None, None, None);
+    // Its fader, pan, mute and sends play after the file, live: only its fx's lanes are in it.
+    alone.automation.lanes.retain(|l| l.target.fx().is_some());
     let mut props = composition.props.clone();
     props.master = Master::default();
     let mut solo = project.clone();

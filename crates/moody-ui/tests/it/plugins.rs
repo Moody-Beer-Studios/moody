@@ -442,3 +442,27 @@ fn the_frame_that_adds_a_slow_plugin_runs_none_of_its_load_and_the_next_ones_one
     assert_eq!(frames.iter().filter(|f| **f >= slow).count(), 1, "{frames:?}");
     assert!(frames.iter().all(|f| *f < slow * 2), "{frames:?}");
 }
+
+#[test]
+fn a_plugins_parameter_is_automated_from_the_palette_and_its_row_follows_the_lane() {
+    let mut rig = window("plugin-automation");
+    rig.open_mixer();
+    let fx = add_from_strip(&mut rig, "test gain");
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.key(Key::K, CMD);
+    rig.text("Add automation lane");
+    rig.key(Key::Enter, NONE);
+    let choices = rig.app.palette_choices().unwrap();
+    assert!(choices.contains(&"Test Gain · Gain".to_string()), "{choices:?}");
+    rig.text("test gain gain");
+    rig.key(Key::Enter, NONE);
+    let lane = rig.tracks()[0].automation.lanes[0].clone();
+    assert_eq!(lane.name, "Test Gain · Gain");
+    assert_eq!(lane.target, moody_model::AutoTarget::Param { fx, param: "0".into() });
+    let args = serde_json::json!({ "lane": lane.id.to_string(), "seconds": 0.0, "value": 0.25 });
+    rig.app.session_mut().run("automation.add_point", args).unwrap();
+    rig.wait(0.05);
+    let row = param_row(&rig, "Gain");
+    let text = rig.app.plugins().param_text(fx, 0, 0.25).unwrap();
+    assert!(rig.texts_in(row).contains(&text), "{:?} against {text}", rig.texts_in(row));
+}

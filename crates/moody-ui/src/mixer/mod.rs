@@ -16,7 +16,7 @@ use crate::timeline::draw_meter_on;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{ParamDesc, Unit, analyser, builtin, eq};
 use moody_dsp::spectrum::Spectrum;
-use moody_model::{ChannelFormat, FxId, FxKind, FxSlot, SendId, Track, TrackId};
+use moody_model::{AutoOwner, AutoTarget, ChannelFormat, FxId, FxKind, FxSlot, SendId, Track, TrackId};
 use moody_plugins::ParamInfo;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -64,44 +64,16 @@ const HEADING_H: f32 = 20.0;
 /// How long the wheel rests before a Q it set is one step.
 const WHEEL_REST: f64 = 0.4;
 
-/// The level a fader at its foot sets: silence, shown as −∞. An action takes only finite
-/// numbers, and below the noise of any converter this is nothing.
-pub(crate) const FLOOR_DB: f64 = -150.0;
-pub(crate) const TOP_DB: f64 = 12.0;
-/// The fader's law: position from 0 at the foot to 1 at the top, against dB, straight in
-/// dB between these points. Most of the travel goes to −24…+6 dB, where mixing happens.
-const LAW: [(f64, f64); 5] = [(0.0, FLOOR_DB), (0.05, -60.0), (0.2, -24.0), (0.92, 6.0), (1.0, TOP_DB)];
+/// The level a fader at its foot sets: silence, shown as −∞ (the law is the document's, so
+/// that automation moves along it too).
+pub(crate) const FLOOR_DB: f64 = moody_model::FADER_FLOOR_DB;
+pub(crate) const TOP_DB: f64 = moody_model::FADER_TOP_DB;
+pub use moody_model::{fader_db, fader_pos};
 
 /// The actions the mixer runs from a gesture rather than from a menu line: with
 /// `menu::IN_PLACE`, how it is known that nothing is out of reach.
 #[cfg(test)]
 pub(crate) const GESTURES: &[&str] = &["fx.move", "fx.set_param", "fx.set_params", "send.set_level"];
-
-/// The level of a fader at `pos` (0 at the foot, 1 at the top).
-pub fn fader_db(pos: f64) -> f64 {
-    let pos = pos.clamp(0.0, 1.0);
-    for w in LAW.windows(2) {
-        let ((p0, d0), (p1, d1)) = (w[0], w[1]);
-        if pos <= p1 {
-            return d0 + (pos - p0) / (p1 - p0) * (d1 - d0);
-        }
-    }
-    TOP_DB
-}
-
-/// Where a fader at `db` stands, from 0 to 1.
-pub fn fader_pos(db: f64) -> f64 {
-    if db <= FLOOR_DB {
-        return 0.0;
-    }
-    for w in LAW.windows(2) {
-        let ((p0, d0), (p1, d1)) = (w[0], w[1]);
-        if db <= d1 {
-            return p0 + (db - d0) / (d1 - d0) * (p1 - p0);
-        }
-    }
-    1.0
-}
 
 /// A level as the strips show it.
 pub(crate) fn db_text(db: f64) -> String {
@@ -124,7 +96,7 @@ pub(crate) fn parse_level(text: &str) -> Option<f64> {
     db.is_finite().then(|| db.clamp(FLOOR_DB, 24.0))
 }
 
-fn pan_text(pan: f64) -> String {
+pub(crate) fn pan_text(pan: f64) -> String {
     match (pan * 100.0).round() as i64 {
         0 => "C".into(),
         n if n < 0 => format!("L{}", -n),
@@ -604,6 +576,7 @@ impl App {
                     })
                     .collect(),
             ),
+            ("automation.add", "target") => Some(self.automation_choices()),
             ("track.set_format", "format") => Some(vec![
                 Choice { title: "Mono".into(), note: "one channel, placed by the pan".into(), value: "mono".into() },
                 Choice { title: "Stereo".into(), note: "left and right".into(), value: "stereo".into() },
@@ -630,8 +603,15 @@ impl App {
         self.mixer.clicked.second(what, now)
     }
 
-    /// Sets the level of a strip, as one step.
+    /// Sets the level of a strip, as one step; or writes it, or keeps it where its
+    /// automation has it (X-7).
     fn set_level(&mut self, track: Option<TrackId>, db: f64, drag: bool) {
+        let owner = crate::automation::owner(self, track);
+        let had =
+            if drag { self.automate(owner, &AutoTarget::Gain, db) } else { self.automate_once(owner, &AutoTarget::Gain, db) };
+        if had {
+            return;
+        }
         let (id, args) = match track {
             Some(id) => {
                 self.select_only(id);
@@ -642,7 +622,11 @@ impl App {
         if drag { self.preview(id, args) } else { self.act(id, args) }
     }
 
+    /// The level a strip shows: its automation's while that plays, else its fader's.
     fn level_of(&self, track: Option<TrackId>) -> f64 {
+        if let Some(db) = self.automated_value(crate::automation::owner(self, track), &AutoTarget::Gain) {
+            return db;
+        }
         let project = self.session.project();
         match track {
             Some(id) => project.track(id).map_or(0.0, |t| t.props.gain_db),

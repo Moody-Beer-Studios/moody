@@ -16,8 +16,30 @@ fn the_mix_path_with_a_hosted_plugin_never_allocates_on_the_audio_thread() {
     let b = s.track(s.dc, |_| {});
     s.act("fx.add", json!({ "kind": "clap:moody.test.mono", "track": b.to_string() }));
     s.act("fx.add", json!({ "kind": GAIN_ID, "track": "master" }));
+    // Automation of the fader, the pan, a mute and the plug-in's gain (X-7), held now and then.
+    let params = s.plugins.params(fx);
+    let described = params.iter().map(|p| moody_core::PluginParam {
+        id: p.id,
+        name: p.name.clone(),
+        min: p.min,
+        max: p.max,
+        stepped: p.stepped,
+    });
+    s.session.set_plugin_params(fx, described.collect());
+    for target in ["gain".to_string(), "pan".into(), "mute".into(), format!("fx:{fx}:{PARAM_GAIN}")] {
+        s.act("automation.add", json!({ "target": target, "track": a.to_string() }));
+    }
+    let lanes = s.session.project().track(a).unwrap().automation.lanes.clone();
+    for (lane, points) in lanes.iter().zip(["0:-6 1:0", "0:-1 1:1", "0:0 0.5:1 0.6:0", "0:0.5 1:1"]) {
+        s.act("automation.write", json!({ "lane": lane.id.to_string(), "start": 0.0, "end": 1.0, "points": points }));
+    }
     s.engine.set_loop(Some((0.0, 1.0)));
     for n in 0..30 {
+        if n % 4 == 2 {
+            s.engine.touch(lanes[0].id, Some(-3.0 - n as f64));
+        } else if n % 4 == 3 {
+            s.engine.touch(lanes[0].id, None);
+        }
         if n % 10 == 5 {
             s.engine.stop();
         } else if n % 10 == 0 {

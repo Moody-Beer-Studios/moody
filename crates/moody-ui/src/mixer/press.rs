@@ -187,7 +187,9 @@ impl App {
             if self.double(Clicked::Send(send), now) {
                 self.act("send.set_level", json!({ "send": send.to_string(), "db": 0.0 }));
             } else if let Some(found) = self.find_send(send) {
-                self.mixer.press = MixPress::Send { send, at: p.x, orig: found.gain_db, span: row.width() };
+                let owner = self.send_owner(send);
+                let orig = self.automated_value(owner, &AutoTarget::Send { send }).unwrap_or(found.gain_db);
+                self.mixer.press = MixPress::Send { send, at: p.x, orig, span: row.width() };
             }
         } else if let (Some(add), Some(id)) = (strip.send_add, track)
             && add.contains(p)
@@ -199,9 +201,11 @@ impl App {
         {
             if self.double(Clicked::Pan(id), now) {
                 self.select_only(id);
-                self.act("track.set_pan", json!({ "pan": 0.0 }));
+                if !self.automate_once(AutoOwner::Track(id), &AutoTarget::Pan, 0.0) {
+                    self.act("track.set_pan", json!({ "pan": 0.0 }));
+                }
             } else {
-                let orig = self.session.project().track(id).map_or(0.0, |t| t.props.pan);
+                let orig = self.shown_value(AutoOwner::Track(id), &AutoTarget::Pan).unwrap_or(0.0);
                 self.mixer.press = MixPress::Pan { track: id, at: p.x, orig, span: pan.width() - 28.0 };
             }
         } else if let (Some(buttons), Some(id)) = (strip.buttons, track)
@@ -240,6 +244,14 @@ impl App {
                 self.select_only(id);
             }
         }
+    }
+
+    /// The track whose send `send` is.
+    fn send_owner(&self, send: SendId) -> AutoOwner {
+        let composition = self.session.project().composition(self.session.view().composition);
+        let track =
+            composition.and_then(|c| c.tracks_flat().into_iter().find(|(t, _)| t.props.sends.iter().any(|s| s.id == send)));
+        AutoOwner::Track(track.map_or(TrackId::new(), |(t, _)| t.id))
     }
 
     fn find_send(&self, send: SendId) -> Option<moody_model::Send> {
@@ -282,14 +294,18 @@ impl App {
                 }
                 let pan = (orig + ((p.x - at) / span * 2.0 * scale) as f64).clamp(-1.0, 1.0);
                 self.select_only(track);
-                self.preview("track.set_pan", json!({ "pan": pan }));
+                if !self.automate(AutoOwner::Track(track), &AutoTarget::Pan, pan) {
+                    self.preview("track.set_pan", json!({ "pan": pan }));
+                }
             }
             MixPress::Send { send, at, orig, span } => {
                 if p.x == at && !self.session.previewing() {
                     return;
                 }
                 let db = if p.x == at { orig } else { fader_db(fader_pos(orig) + ((p.x - at) / span * scale) as f64) };
-                self.preview("send.set_level", json!({ "send": send.to_string(), "db": db }));
+                if !self.automate(self.send_owner(send), &AutoTarget::Send { send }, db) {
+                    self.preview("send.set_level", json!({ "send": send.to_string(), "db": db }));
+                }
             }
             MixPress::Param { fx, desc, at, orig, span, .. } => {
                 if p.x == at && !self.session.previewing() {
@@ -298,7 +314,10 @@ impl App {
                 // Along the unit's law: a frequency moves by octaves, a time by doublings.
                 let value =
                     if p.x == at { orig } else { desc.value_at(desc.position(orig) + ((p.x - at) / span * scale) as f64) };
-                self.preview("fx.set_param", json!({ "fx": fx.to_string(), "param": desc.name, "value": value }));
+                let target = AutoTarget::Param { fx, param: desc.name.to_string() };
+                if !self.automate(self.fx_owner(fx), &target, value) {
+                    self.preview("fx.set_param", json!({ "fx": fx.to_string(), "param": desc.name, "value": value }));
+                }
             }
             MixPress::EqBand { fx, band, at, orig: (freq, gain, q), plot } => {
                 if p == at && !self.session.previewing() {
@@ -331,7 +350,10 @@ impl App {
                     next = orig;
                 }
                 if next != value {
-                    self.plugins.set_param(fx, id, next);
+                    let target = AutoTarget::Param { fx, param: id.to_string() };
+                    if !self.automate(self.fx_owner(fx), &target, next) {
+                        self.plugins.set_param(fx, id, next);
+                    }
                     if let MixPress::PluginParam { value, .. } = &mut self.mixer.press {
                         *value = next;
                     }
@@ -360,6 +382,22 @@ impl App {
     }
 
     fn mixer_release(&mut self, at: Option<Pos2>) {
+        // A control let go: a lane it wrote in touch goes back to its curve.
+        let held = match &self.mixer.press {
+            MixPress::Fader { track, .. } => Some((crate::automation::owner(self, *track), AutoTarget::Gain)),
+            MixPress::Pan { track, .. } => Some((AutoOwner::Track(*track), AutoTarget::Pan)),
+            MixPress::Send { send, .. } => Some((self.send_owner(*send), AutoTarget::Send { send: *send })),
+            MixPress::Param { fx, desc, .. } => {
+                Some((self.fx_owner(*fx), AutoTarget::Param { fx: *fx, param: desc.name.into() }))
+            }
+            MixPress::PluginParam { fx, id, .. } => {
+                Some((self.fx_owner(*fx), AutoTarget::Param { fx: *fx, param: id.to_string() }))
+            }
+            _ => None,
+        };
+        if let Some((owner, target)) = held {
+            self.let_go(owner, &target);
+        }
         match std::mem::replace(&mut self.mixer.press, MixPress::None) {
             MixPress::Plus { action, given, rect } => {
                 if at.is_some_and(|p| rect.contains(p)) {

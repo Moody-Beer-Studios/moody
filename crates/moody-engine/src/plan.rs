@@ -1,6 +1,7 @@
 //! Compiling a composition into a plan: an immutable, flat description of what to play,
 //! prepared for one engine rate. Built off the audio thread and swapped in whole.
 
+use crate::auto::{Curve, ParamAuto, Touches, TrackAuto};
 use crate::click::ClickSamples;
 use crate::media::{Audio, Media};
 use crate::monitor::{Hear, Monitor};
@@ -8,8 +9,8 @@ use crate::rack::{DelayCell, Edge, FxCell, Rack};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{
-    ChannelFormat, ClickSound, Composition, CompositionId, Content, Envelope, Fade, FadeShape, FxSlot, LaneId, Output, Piece,
-    Project, TempoMap, Track, TrackId,
+    AutoLane, AutoTarget, Automation, ChannelFormat, ClickSound, Composition, CompositionId, Content, Envelope, Fade, FadeShape,
+    FxSlot, LaneId, Output, Piece, Project, TempoMap, Track, TrackId,
 };
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -104,18 +105,25 @@ pub(crate) struct PlanTrack {
     pub out_latency: usize,
     /// Where the audio thread leaves the track's level.
     pub meter: Arc<Meter>,
+    /// Its fader, pan and mute as automated, in place of `gain` (X-7).
+    pub auto: Option<TrackAuto>,
 }
 
 pub(crate) struct PlanFx {
     pub cell: FxCell,
     pub bypass: bool,
+    /// The parameters set in the document, but for those automated.
     pub params: Vec<(u32, f64)>,
+    /// Its automated parameters (X-7).
+    pub autos: Vec<ParamAuto>,
 }
 
 pub(crate) struct PlanSend {
     /// A later track.
     pub to: usize,
     pub gain: f32,
+    /// Its level as automated, in place of `gain` (X-7).
+    pub auto: Option<Curve>,
     pub pre: bool,
     pub delay: Option<(DelayCell, usize)>,
 }
@@ -124,6 +132,8 @@ pub(crate) struct PlanSend {
 pub(crate) struct PlanMaster {
     pub fx: Vec<PlanFx>,
     pub gain: f32,
+    /// Its fader as automated, in place of `gain` (X-7).
+    pub auto: Option<Curve>,
     /// Where the mix goes on the device.
     pub out: PlanOut,
 }
@@ -232,7 +242,7 @@ impl Plan {
             latency: 0,
             master_latency: 0,
             tracks: Vec::new(),
-            master: PlanMaster { fx: Vec::new(), gain: 1.0, out: PlanOut::MAIN },
+            master: PlanMaster { fx: Vec::new(), gain: 1.0, auto: None, out: PlanOut::MAIN },
             hardware: Vec::new(),
             monitoring: false,
             listen_fx: Vec::new(),
@@ -261,7 +271,7 @@ impl Plan {
 
 /// Left and right gain for a pan position: unity at the centre, and turning to one side
 /// only lowers the other.
-fn balance(pan: f64) -> [f32; 2] {
+pub(crate) fn balance(pan: f64) -> [f32; 2] {
     [(1.0 - pan).clamp(0.0, 1.0) as f32, (1.0 + pan).clamp(0.0, 1.0) as f32]
 }
 
@@ -370,7 +380,7 @@ fn nodes(tracks: &[Track]) -> Vec<Node<'_>> {
             out.push(Node {
                 track,
                 parent,
-                muted: !props.solo && (muted || props.mute),
+                muted: !props.solo && (muted || own_mute(track)),
                 solo: solo || props.solo,
                 solo_below: false,
             });
@@ -386,6 +396,24 @@ fn nodes(tracks: &[Track]) -> Vec<Node<'_>> {
         }
     }
     out
+}
+
+/// Whether a track's own mute button mutes it: not when its mute is automated, which is
+/// then the lane's to say (X-7).
+fn own_mute(track: &Track) -> bool {
+    track.props.mute && !automated(&track.automation, &AutoTarget::Mute)
+}
+
+/// Whether `target` plays from a lane: the owner reads, and the lane has points or may be
+/// written (touch, latch).
+fn automated(automation: &Automation, target: &AutoTarget) -> bool {
+    lane_of(automation, target).is_some()
+}
+
+/// The lane of `target` that plays, if it does.
+fn lane_of<'a>(automation: &'a Automation, target: &AutoTarget) -> Option<&'a AutoLane> {
+    let mode = automation.mode;
+    automation.of(target).filter(|l| mode.reads() && (!l.points.is_empty() || mode.writes()))
 }
 
 /// The sends that are followed, as (from, send, to) in tree order: those to a track of
@@ -511,6 +539,7 @@ pub fn compile_with(
         mutes,
         &[],
         &mut Meters::default(),
+        &mut Touches::default(),
         &mut rack,
         None,
     )
@@ -527,11 +556,12 @@ pub fn compile_in(
     kernels: &mut KernelCache,
     rack: &mut Rack,
 ) -> Plan {
-    compile_metered(project, composition, media, rate, quality, kernels, None, &[], &[], &mut Meters::default(), rack, None)
+    let (meters, touches) = (&mut Meters::default(), &mut Touches::default());
+    compile_metered(project, composition, media, rate, quality, kernels, None, &[], &[], meters, touches, rack, None)
 }
 
 /// As `compile_with`, with the tracks of `monitors` hearing the input (never in a render),
-/// the tracks' levels going to `meters`, the fx kept in `rack`, and the device's
+/// the tracks' levels going to `meters`, the lanes held through `touches`, the fx kept in `rack`, and the device's
 /// `channels`: a track whose outputs it does not have plays through the master, as does
 /// the master on 1–2 (T-5). A render has no device (`None`): a track with outputs of its
 /// own is then not in the master at all.
@@ -547,6 +577,7 @@ pub(crate) fn compile_metered(
     mutes: &[RecordMute],
     monitors: &[Monitor],
     meters: &mut Meters,
+    touches: &mut Touches,
     rack: &mut Rack,
     channels: Option<u16>,
 ) -> Plan {
@@ -557,12 +588,12 @@ pub(crate) fn compile_metered(
             let tempo = &composition.props.tempo;
             let compiler =
                 Compiler { media, rate, quality, kernels, audition, mutes, monitors, tempo, sounds: HashMap::new(), channels };
-            build(composition, compiler, meters, rack)
+            build(composition, compiler, meters, &mut Lanes { touches, rate }, rack)
         }
         None => Plan::empty(rate),
     };
     // The monitor fx (X-8): the rack's own, never a render's.
-    plan.listen_fx = chain(rack, &rack.listen.clone(), 2).0;
+    plan.listen_fx = chain(rack, &rack.listen.clone(), 2, None).0;
     rack.end();
     // Forget the tracks that are gone.
     let Meters { by_id, order } = meters;
@@ -572,20 +603,64 @@ pub(crate) fn compile_metered(
 
 /// The chain of `slots` on a bus of `channels` as a plan runs it, and the latency it
 /// adds. A bypassed slot, or one that could not be made, adds none.
-fn chain(rack: &mut Rack, slots: &[FxSlot], channels: usize) -> (Vec<PlanFx>, usize) {
+/// With `auto`, its owner's automation, the lanes that play it and how late (frames) its
+/// signal reaches the chain: each fx's parameters are automated as the signal reaches it.
+fn chain(
+    rack: &mut Rack,
+    slots: &[FxSlot],
+    channels: usize,
+    mut auto: Option<(&Automation, &mut Lanes, usize)>,
+) -> (Vec<PlanFx>, usize) {
     let mut latency = 0;
     let mut out = Vec::new();
     for slot in slots {
         let Some(made) = rack.fx(slot, channels) else { continue };
+        let mut autos = Vec::new();
+        if let Some((automation, lanes, arrive)) = auto.as_mut() {
+            for lane in automation.lanes.iter().filter(|l| l.target.fx() == Some(slot.id)) {
+                let AutoTarget::Param { param, .. } = &lane.target else { continue };
+                let (Some(id), Some(lane)) = (param_id(slot, param), lane_of(automation, &lane.target)) else { continue };
+                autos.push(ParamAuto::new(id, lanes.curve(lane, *arrive + latency)));
+            }
+        }
         if !slot.bypass {
             latency += made.latency;
         }
-        out.push(PlanFx { cell: made.cell, bypass: slot.bypass, params: made.params });
+        // An automated parameter is the lane's: the document's value would fight it.
+        let params = made.params.into_iter().filter(|(id, _)| autos.iter().all(|a| a.id != *id)).collect();
+        out.push(PlanFx { cell: made.cell, bypass: slot.bypass, params, autos });
     }
     (out, latency)
 }
 
-fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters, rack: &mut Rack) -> Plan {
+/// What `Fx::set_param` calls the parameter a lane names: a built-in's by its name, a
+/// plug-in's its number.
+fn param_id(slot: &FxSlot, param: &str) -> Option<u32> {
+    match &slot.kind {
+        moody_model::FxKind::Builtin { name, .. } => moody_dsp::fx::builtin(name)?.param(param).map(|d| d.id),
+        moody_model::FxKind::Plugin { .. } => param.parse().ok(),
+    }
+}
+
+/// Makes the curves of a plan.
+struct Lanes<'a> {
+    touches: &'a mut Touches,
+    rate: f64,
+}
+
+impl Lanes<'_> {
+    /// `lane` as it plays on a signal `late` frames behind the transport.
+    fn curve(&mut self, lane: &AutoLane, late: usize) -> Curve {
+        Curve { lane: Arc::new(lane.clone()), touch: self.touches.get(lane.id), late: late as f64 / self.rate }
+    }
+
+    /// The lane of `target` in `automation`, if it plays.
+    fn of(&mut self, automation: &Automation, target: &AutoTarget, late: usize) -> Option<Curve> {
+        lane_of(automation, target).map(|lane| self.curve(lane, late))
+    }
+}
+
+fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters, lanes: &mut Lanes, rack: &mut Rack) -> Plan {
     let rate = compiler.rate;
     let nodes = nodes(&composition.tracks);
     let any_solo = nodes.iter().any(|n| n.track.props.solo);
@@ -605,13 +680,14 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
         let props = &node.track.props;
         let fed = sends.iter().any(|(from, send, to)| *to == i && live[*from] && !send.mute);
         own_on[i] = !node.muted && (!any_solo || node.solo || fed);
-        let pass = !props.mute || node.solo || node.solo_below;
+        let pass = !own_mute(node.track) || node.solo || node.solo_below;
         let child_live = nodes.iter().enumerate().any(|(c, child)| child.parent == Some(i) && live[c]);
         live[i] = pass && (own_on[i] || child_live || fed);
         open[i] = pass && (!any_solo || live[i]);
         // A frozen track's fx are in its file, and are not made: their plug-ins go.
+        let auto = Some((&node.track.automation, &mut *lanes, arrive[i]));
         let (fx, latency) =
-            if props.freeze.is_some() { (Vec::new(), 0) } else { chain(rack, &props.fx, props.format.channels()) };
+            if props.freeze.is_some() { (Vec::new(), 0) } else { chain(rack, &props.fx, props.format.channels(), auto) };
         leave[i] = arrive[i] + latency;
         chains[i] = Some((fx, latency));
         // What it feeds sums later; each input is delayed up to the latest.
@@ -621,8 +697,10 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
             arrive[t] = arrive[t].max(leave[i]);
         }
     }
-    let (master_fx, master_latency) = chain(rack, &composition.props.master.fx, 2);
     let master_arrive = nodes.iter().enumerate().filter(|(_, n)| n.parent.is_none()).map(|(i, _)| leave[i]).max().unwrap_or(0);
+    let master_auto = &composition.props.master.automation;
+    let (master_fx, master_latency) =
+        chain(rack, &composition.props.master.fx, 2, Some((master_auto, &mut *lanes, master_arrive)));
     // Top-level tracks with outputs of their own that the device has, and those outputs:
     // a bus each, after the master's, reached as late as the master's output so that
     // every output plays in time.
@@ -650,6 +728,21 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
             (true, None) => compiler.own(node.track),
         };
         let (fx, _) = chains[i].take().expect("every track has its chain");
+        let automation = &node.track.automation;
+        // Its fader, pan and sends act on what leaves its chain.
+        let (gain_lane, pan_lane, mute_lane) = (
+            lanes.of(automation, &AutoTarget::Gain, leave[i]),
+            lanes.of(automation, &AutoTarget::Pan, leave[i]),
+            lanes.of(automation, &AutoTarget::Mute, leave[i]),
+        );
+        let auto = (gain_lane.is_some() || pan_lane.is_some() || mute_lane.is_some()).then(|| TrackAuto {
+            gain: gain_lane,
+            pan: pan_lane,
+            mute: mute_lane,
+            gain_db: props.gain_db,
+            pan_at: props.pan,
+            open: open[i],
+        });
         let gain = if open[i] {
             let (fader, pan) = (db_to_gain(props.gain_db), balance(props.pan));
             [fader * pan[0], fader * pan[1]]
@@ -668,12 +761,15 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
         let mut plan_sends = Vec::new();
         for (_, send, to) in sends.iter().filter(|(from, ..)| *from == i) {
             let level = if open[i] && !send.mute { db_to_gain(send.gain_db) } else { 0.0 };
-            if level == 0.0 {
+            let curve = lanes.of(automation, &AutoTarget::Send { send: send.id }, leave[i]).filter(|_| open[i] && !send.mute);
+            // A send whose mute is automated may sound though it is silent now.
+            let gated = auto.as_ref().is_some_and(|a| a.mute.is_some()) && open[i] && !send.mute;
+            if level == 0.0 && curve.is_none() && !gated {
                 continue;
             }
             let frames = arrive[*to] - leave[i];
             let delay = rack.delay(Edge::Send(send.id), frames).map(|d| (d, frames));
-            plan_sends.push(PlanSend { to: bus[*to], gain: level, pre: send.pre, delay });
+            plan_sends.push(PlanSend { to: bus[*to], gain: level, auto: curve, pre: send.pre, delay });
         }
         tracks.push(PlanTrack {
             id: node.track.id,
@@ -689,11 +785,14 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
             out,
             out_delay,
             meter: tree_meters[i].clone(),
+            auto,
         });
     }
     let monitoring = tracks.iter().any(|t| t.monitor.is_some());
     let master_out = composition.props.master.output.filter(|o| has_output(*o, channels)).map_or(PlanOut::MAIN, PlanOut::of);
-    let master = PlanMaster { fx: master_fx, gain: db_to_gain(composition.props.master.gain_db), out: master_out };
+    let master_gain = lanes.of(master_auto, &AutoTarget::Gain, master_arrive + master_latency);
+    let gain = db_to_gain(composition.props.master.gain_db);
+    let master = PlanMaster { fx: master_fx, gain, auto: master_gain, out: master_out };
     let latency = master_arrive + master_latency;
     Plan { rate, end: composition.end(), latency, master_latency, tracks, master, hardware, monitoring, listen_fx: Vec::new() }
 }

@@ -5,8 +5,8 @@
 use crate::Error;
 use crate::actions::{self, ActionDef, Run};
 use crate::args::Args;
-use moody_model::{Comp, CompId, Composition, CompositionId, Item, ItemId, LaneId, Op, Project, Track, TrackId};
-use std::collections::BTreeSet;
+use moody_model::{Comp, CompId, Composition, CompositionId, FxId, Item, ItemId, LaneId, Op, Project, Track, TrackId};
+use std::collections::{BTreeSet, HashMap};
 
 /// State that belongs to the window, not the document. It is not saved with the project
 /// and, apart from the selection, undo leaves it alone.
@@ -28,6 +28,8 @@ pub struct View {
     pub takes_shown: BTreeSet<TrackId>,
     /// The lane that plays alone on its track in place of the comp, until switched off (C-6).
     pub audition: Option<LaneId>,
+    /// Whether automation lanes are shown under the tracks that have them (`A`, X-7).
+    pub automation_shown: bool,
 }
 
 impl View {
@@ -66,6 +68,17 @@ pub struct InstalledPlugin {
     pub vendor: String,
 }
 
+/// A parameter of a running plug-in as the frontend reads it, so that `automation.add`
+/// can name a lane of it and give the lane its range. The core runs no plug-ins.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginParam {
+    pub id: u32,
+    pub name: String,
+    pub min: f64,
+    pub max: f64,
+    pub stepped: bool,
+}
+
 /// One entry of the undo or redo stack.
 struct Step {
     title: String,
@@ -101,6 +114,8 @@ pub struct Session {
     held: Option<Change>,
     /// The plug-ins the frontend found, which `fx.add` offers.
     installed: Vec<InstalledPlugin>,
+    /// The parameters of running plug-ins, by slot, as the frontend last read them.
+    plugin_params: HashMap<FxId, Vec<PluginParam>>,
     /// Changed outside the document's edits since the last save: a plug-in's settings.
     touched: bool,
 }
@@ -123,6 +138,8 @@ pub struct Txn<'a> {
     pub view: &'a mut View,
     /// The plug-ins that can be added.
     pub installed: &'a [InstalledPlugin],
+    /// What the running plug-ins say of their parameters.
+    pub plugin_params: &'a HashMap<FxId, Vec<PluginParam>>,
     inverses: Vec<Op>,
     /// The edits that were applied, in order.
     forwards: Vec<Op>,
@@ -258,6 +275,7 @@ impl Session {
                 selection: Selection::default(),
                 takes_shown: BTreeSet::new(),
                 audition: None,
+                automation_shown: false,
             },
             undo: Vec::new(),
             redo: Vec::new(),
@@ -269,6 +287,7 @@ impl Session {
             holding: false,
             held: None,
             installed: Vec::new(),
+            plugin_params: HashMap::new(),
             touched: false,
         }
     }
@@ -344,6 +363,11 @@ impl Session {
 
     pub fn installed(&self) -> &[InstalledPlugin] {
         &self.installed
+    }
+
+    /// Tells `automation.add` what the plug-in in slot `fx` says of its parameters.
+    pub fn set_plugin_params(&mut self, fx: FxId, params: Vec<PluginParam>) {
+        self.plugin_params.insert(fx, params);
     }
 
     /// Goes up by one every time the document changes, undo and redo included.
@@ -458,6 +482,7 @@ impl Session {
             project: &mut self.project,
             view: &mut self.view,
             installed: &self.installed,
+            plugin_params: &self.plugin_params,
             inverses: Vec::new(),
             forwards: Vec::new(),
         };

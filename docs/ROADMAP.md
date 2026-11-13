@@ -413,6 +413,53 @@ master. A click track has no arm button or input and is never recorded onto.
 trackpad; the gap of up to a strip's width it leaves at the column; the two-line header
 in a long session, and at depth three where the format word gives way.
 
+**Done (automation, X-7)**, on the simulated device and with test plug-ins only:
+
+- Lanes of a track's fader, pan, mute, sends' levels and every parameter of its fx,
+  built-ins and hosted CLAP and VST3 plug-ins, and of the master's fader; saved in the
+  project, documents without them read and written byte for byte as before; each edit an
+  action with undo (`automation.add`, `remove`, `set_mode`, `add_point`, `set_point`,
+  `move_points`, `delete_points`, `write`, `clear_range`, `move_range`, `toggle`), in the
+  Automation menu, the context menus of a lane and a header, and the palette.
+- Played on the audio thread without allocating or locking: values taken every 64 frames
+  from where the transport was placed and gains ramped frame by frame between them, so a
+  render and playback in blocks of any size give the same frames (tested); an fx's
+  parameters set at the same nodes, a built-in through `set_param` (it glides), a plug-in
+  through its parameter events. Each lane acts on the sound it is drawn over: it is read as
+  late as the latency of the fx before it (and of the tracks feeding it), so a mute drawn at
+  1 s mutes at 1 s behind a latent plug-in. Renders play it: they compile the same plans.
+- The window: `A` shows the lanes under their tracks, below the take rows; points drawn,
+  picked, dragged, deleted and erased; a stretch drawn; the automation of the time range
+  dragged with the Range tool; values written as text while dragged and in the lane's
+  header at the playhead; the mode on the header; faders, pan, sends and parameter rows
+  following the lanes as they play.
+- Touch and latch from the mixer's fader, pan, sends and parameter rows (built-ins' and
+  plug-ins'): heard at once through a value the engine holds, written once a frame, one undo
+  step when the transport stops, thinned.
+- Items moved, duplicated or copied along their track take the automation over them along
+  (a setting turns it off). A frozen track refuses changes to the lanes of its fx, which
+  its file holds; its fader, pan, mute and sends' lanes stay free.
+
+**Needs trying by hand (automation)**: writing with touch and latch on a real fader with a
+trackpad and a mouse, and how a pass sounds where it starts and ends (the return to the
+curve over 0.1 s); zipper noise, by ear, on fast gain, pan and EQ moves and on a real
+plug-in's parameter; drawing a stretch and dragging points at many zoom levels; whether the
+mode word reads well beside the format, and the dashed line of an empty lane.
+
+**Known gaps (automation)**: the master's lanes play and are written from its fader but have
+no row in the timeline; a hosted plug-in's own editor does not write automation (its
+gestures are reported, but not taken as a touch yet); the mixer strip has no mode row (the
+header and the context menu have it); a track with takes shown has no room for the mode on
+line 2. While a pass loops, what it wrote is not heard on the next lap: the lane changes
+when the transport stops. Automation does not follow items moved to another track, comps,
+takes moved between lanes, trims, tempo changes (its points are in seconds) or section
+moves, and the range operations it should ripple with (D-5) are not built. A plug-in's own
+processing latency is not added to when its parameter changes. No curve shapes between
+points, no copy and paste of points, no rubber band over points. A muted folder whose mute
+is automated does not pass a soloed child as a muted folder does. A built-in's picture (the
+EQ's curve, the strip's thumbnail) and the `M` buttons show the document's values, not the
+lanes'.
+
 ## M5 — MIDI and time
 
 *Program drums, play synths, drive the pedal, fix timing.*

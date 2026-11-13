@@ -164,7 +164,10 @@ impl App {
             let Some(send) = track.and_then(|tr| tr.props.sends.iter().find(|s| s.id == *id)) else { continue };
             let to = project.track(send.to).map_or("?".to_string(), |tr| tr.props.name.clone());
             let ink = if send.mute { t.faint } else { t.text };
-            let level = db_text(send.gain_db);
+            let owner = track.map(|t| AutoOwner::Track(t.id));
+            let automated = owner.and_then(|o| self.automated_value(o, &AutoTarget::Send { send: send.id }));
+            let gain_db = automated.unwrap_or(send.gain_db);
+            let level = db_text(gain_db);
             let level_w = painter.layout_no_wrap(level.clone(), small.clone(), ink).size().x;
             let name_room = Rect::from_min_max(row.min, pos2(row.right() - level_w - 4.0, row.bottom()));
             text_in(name_room, row.left() + 2.0, &to, &small, ink, Align2::LEFT_CENTER);
@@ -179,7 +182,7 @@ impl App {
             let bar_ink = if send.pre && !send.mute { t.accent } else { t.faint };
             painter.text(pos2(row.right() - 1.0, row.center().y), Align2::RIGHT_CENTER, level, small.clone(), level_ink);
             let y = row.bottom() - 1.5;
-            let until = row.left() + row.width() * fader_pos(send.gain_db) as f32;
+            let until = row.left() + row.width() * fader_pos(gain_db) as f32;
             painter.line_segment([pos2(row.left(), y), pos2(row.right(), y)], Stroke::new(1.0, t.meter_back));
             painter.line_segment([pos2(row.left(), y), pos2(until, y)], Stroke::new(1.0, bar_ink));
         }
@@ -218,13 +221,14 @@ impl App {
             let groove = Rect::from_min_max(pan.min, pos2(pan.right() - 28.0, pan.bottom()));
             painter.rect_filled(groove, 2.0, t.groove);
             let mid = groove.center().x;
-            let at = mid + (groove.width() * 0.5 - 2.0) * track.props.pan as f32;
+            let pan_at = self.shown_value(AutoOwner::Track(track.id), &AutoTarget::Pan).unwrap_or(track.props.pan);
+            let at = mid + (groove.width() * 0.5 - 2.0) * pan_at as f32;
             let lit = Rect::from_min_max(pos2(mid.min(at), groove.top() + 3.0), pos2(mid.max(at), groove.bottom() - 3.0));
             painter.rect_filled(lit, 0.0, t.faint);
             painter.line_segment([pos2(mid, groove.top() + 1.0), pos2(mid, groove.bottom() - 1.0)], Stroke::new(1.0, t.line));
             painter.line_segment([pos2(at, groove.top()), pos2(at, groove.bottom())], Stroke::new(2.0, t.dim));
-            let ink = if track.props.pan == 0.0 { t.dim } else { t.text };
-            painter.text(pos2(pan.right(), pan.center().y), Align2::RIGHT_CENTER, pan_text(track.props.pan), small.clone(), ink);
+            let ink = if pan_at == 0.0 { t.dim } else { t.text };
+            painter.text(pos2(pan.right(), pan.center().y), Align2::RIGHT_CENTER, pan_text(pan_at), small.clone(), ink);
         }
 
         if let (Some(buttons), Some(track)) = (strip.buttons, track) {

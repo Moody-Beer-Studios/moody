@@ -95,6 +95,14 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         ],
     ),
     (
+        "Automation",
+        &[
+            &["automation.toggle"],
+            &["automation.add", "automation.set_mode"],
+            &["automation.clear_range", "automation.move_range"],
+        ],
+    ),
+    (
         "Song",
         &[
             &["tempo.set", "tempo.move_point", "tempo.remove_point"],
@@ -161,6 +169,14 @@ pub const IN_PLACE: &[&str] = &[
     "send.set_level",
     "send.toggle_pre",
     "send.toggle_mute",
+    // An automation lane, named by its id, and its points: reached from the lane itself,
+    // its context menu and the palette.
+    "automation.remove",
+    "automation.add_point",
+    "automation.set_point",
+    "automation.move_points",
+    "automation.delete_points",
+    "automation.write",
 ];
 
 /// Titles that would read the same as another line of the menus.

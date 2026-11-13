@@ -1023,3 +1023,40 @@ fn cut_texts(shape: &egui::Shape, clip: egui::Rect, zone: egui::Rect, cut: &mut 
 /// before it calls it hung: far longer than any takes, as that work runs at a lowered
 /// priority and a machine under heavy load can starve it for a long while.
 pub const HUNG: std::time::Duration = std::time::Duration::from_secs(600);
+
+impl Rig {
+    /// Adds an automation lane of `target` to the track on `row`, through the action.
+    pub fn automate(&mut self, row: usize, target: &str) -> moody_model::AutoId {
+        self.on_track(row, "automation.add", serde_json::json!({ "target": target }));
+        let lanes = &self.tracks()[row].automation.lanes;
+        lanes.last().expect("the lane was added").id
+    }
+
+    /// Where every automation row shown is.
+    pub fn auto_rows(&self) -> Vec<moody_ui::AutoRowLayout> {
+        self.app.layout().automation
+    }
+
+    /// The automation row of lane `id`; it must be shown.
+    pub fn auto_row(&self, id: moody_model::AutoId) -> moody_ui::AutoRowLayout {
+        self.auto_rows().into_iter().find(|r| r.lane == id).expect("the lane has no row shown")
+    }
+
+    /// The point in the row of lane `id` at `secs` and `part` of the way up its values.
+    pub fn on_auto(&self, id: moody_model::AutoId, secs: f64, part: f64) -> Pos2 {
+        let row = self.auto_row(id);
+        let l = self.app.layout();
+        pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, row.y_of(part))
+    }
+
+    /// The lane `id` as the document has it.
+    pub fn auto_lane(&self, id: moody_model::AutoId) -> moody_model::AutoLane {
+        let found = self.tracks().iter().find_map(|t| t.automation.lane(id).cloned());
+        found.expect("there is no such lane")
+    }
+
+    /// Its points as (seconds, value).
+    pub fn auto_points(&self, id: moody_model::AutoId) -> Vec<(f64, f64)> {
+        self.auto_lane(id).points.iter().map(|p| (p.t, p.v)).collect()
+    }
+}

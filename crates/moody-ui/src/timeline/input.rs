@@ -13,13 +13,15 @@ type PressZone = fn(&mut App, &Frame, Pos2) -> bool;
 
 /// Where a press goes: to the first of these that takes it, so that where zones overlap
 /// the earlier one wins. A new kind of press goes in here, in its place.
-const PRESS_ORDER: [PressZone; 12] = [
+const PRESS_ORDER: [PressZone; 13] = [
     // The ruler: the range's markers and band, the playhead.
     App::press_ruler,
     // The lower edges of the Tempo lane's header and of the tracks' headers.
     App::press_tempo_grip_zone,
     App::press_track_grip,
     App::press_folder,
+    // Automation rows, header and lane (`auto.rs`).
+    App::press_automation,
     // A take row's header, else a track's.
     App::press_headers,
     App::press_range_tool,
@@ -63,6 +65,7 @@ impl App {
         self.drag_tempo_grip(p);
         self.drag_takes(p, lanes, snap);
         self.drag_band(p, lanes, mods.shift || mods.command);
+        self.drag_automation(p, lanes, snap, mods);
     }
 
     /// Lets go of the press: a click that never became a drag does what a click does, and
@@ -70,7 +73,9 @@ impl App {
     pub(super) fn release(&mut self, f: &Frame) {
         let now = f.now;
         let cycle = self.fade_cycle(now);
-        match std::mem::replace(&mut self.press, Press::None) {
+        let press = std::mem::replace(&mut self.press, Press::None);
+        self.release_automation(&press, f);
+        match press {
             // A rubber band has selected what it touched as it went.
             Press::Empty { moved: true, .. } => {}
             Press::Empty { at, .. } => {
@@ -169,7 +174,21 @@ impl App {
         let grip = matches!(self.press, Press::Grip { .. } | Press::TempoGrip { .. })
             || (matches!(self.press, Press::None)
                 && over.is_some_and(|p| self.grip_at(lanes, p).is_some() || self.tempo_grip_at(lanes, p)));
-        if grip {
+        // On an automation lane: a point to grab, or where the Draw tool draws.
+        let auto = over.filter(|p| lanes.contains(*p) && matches!(self.press, Press::None)).and_then(|p| {
+            let row = self.auto_row_at(lanes, p)?;
+            Some((self.tool, self.auto_point_at(&row, p).is_some()))
+        });
+        if matches!(self.press, Press::AutoPoints { moved: true, .. }) {
+            ctx.set_cursor_icon(CursorIcon::Grabbing);
+        } else if let Some((tool, on_point)) = auto {
+            match (tool, on_point) {
+                (SELECT, true) => ctx.set_cursor_icon(CursorIcon::Grab),
+                (DRAW, _) => ctx.set_cursor_icon(CursorIcon::Crosshair),
+                (crate::app::ERASE, true) => ctx.set_cursor_icon(CursorIcon::PointingHand),
+                _ => {}
+            }
+        } else if grip {
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
         } else if let Some(zone) = z.x_zone {
             ctx.set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });

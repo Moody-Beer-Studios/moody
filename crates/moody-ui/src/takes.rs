@@ -7,7 +7,7 @@ use crate::theme::tint;
 use crate::timeline::{HEADER_W, Press, Release, Zone, zone_at};
 use eframe::egui::{self, Align2, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_model::comp::boundaries;
-use moody_model::{Item, ItemId, LaneId, Track, TrackId};
+use moody_model::{AutoId, Item, ItemId, LaneId, Track, TrackId};
 use serde_json::{Value, json};
 
 /// What the window keeps about take lanes besides the session's view state.
@@ -33,12 +33,19 @@ pub(crate) struct Row {
     /// The lanes drawn as rows under the track's own row, main lane first; none while its
     /// takes are hidden.
     pub lanes: Vec<LaneId>,
+    /// The automation lanes drawn as rows under those, while automation is shown (X-7).
+    pub autos: Vec<AutoId>,
 }
 
 impl Row {
     /// The height of the track's own row and the lane rows under it.
     pub fn total(&self) -> f32 {
-        self.h + self.sub_rows() as f32 * self.sub
+        self.h + (self.sub_rows() + self.autos.len()) as f32 * self.sub
+    }
+
+    /// The top of automation row `n`, from the top of the first track: under the take rows.
+    pub fn auto_top(&self, n: usize) -> f32 {
+        self.lane_top(self.sub_rows() + n)
     }
 
     /// The top of lane row `n`, from the top of the first track.
@@ -81,8 +88,22 @@ pub(crate) fn spot_in(rows: &[Row], y: f32) -> Option<Spot> {
         return None;
     }
     let below = y - r.top - r.h;
+    // The automation rows are not lanes of takes: what is there is `auto_spot_in`'s.
+    if below >= r.sub_rows() as f32 * r.sub {
+        return None;
+    }
     let lane = (below >= 0.0).then(|| ((below / r.sub) as usize).min(r.sub_rows().saturating_sub(1)));
     Some(Spot { row, lane })
+}
+
+/// The automation row at `y` among `rows`, measured from the top of the first: the row of
+/// its track and which of its automation rows.
+pub(crate) fn auto_spot_in(rows: &[Row], y: f32) -> Option<(usize, usize)> {
+    let row = rows.iter().rposition(|r| r.top <= y.max(0.0))?;
+    let r = &rows[row];
+    let below = y - r.auto_top(0);
+    let n = (below / r.sub).floor();
+    (below >= 0.0 && (n as usize) < r.autos.len()).then_some((row, n as usize))
 }
 
 impl App {
@@ -115,8 +136,12 @@ impl App {
         for (track, depth) in view.visible_tracks(composition) {
             let shown = track.has_takes() && view.takes_shown.contains(&track.id);
             let lanes = if shown { track.lanes.iter().map(|l| l.id).collect() } else { Vec::new() };
+            let autos = match view.automation_shown {
+                true => track.automation.lanes.iter().map(|l| l.id).collect(),
+                false => Vec::new(),
+            };
             let h = self.height_of(track.id);
-            let row = Row { track: track.id, depth, top, h, sub: Self::sub_of(h), lanes };
+            let row = Row { track: track.id, depth, top, h, sub: Self::sub_of(h), lanes, autos };
             top += row.total();
             out.push(row);
         }

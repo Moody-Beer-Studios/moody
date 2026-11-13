@@ -3,6 +3,7 @@
 
 mod app;
 mod audio;
+mod automation;
 mod clickedit;
 mod commands;
 mod context;
@@ -45,7 +46,7 @@ pub use meter::MeterReading;
 pub use mixer::{MixerLayout, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos, value_rect};
 pub use relink::How;
 pub use render::{Control, Field, RenderLayout};
-pub use timeline::HeaderLayout;
+pub use timeline::{AutoRowLayout, HeaderLayout};
 
 use eframe::egui;
 

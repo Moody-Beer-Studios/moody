@@ -2,10 +2,11 @@
 //! the edit that undoes it. Actions are built from them; they are also what the crash
 //! journal will record, which is why they serialise.
 
+use crate::automation::check_automation;
 use crate::mix::{check_chain, check_gain, check_output, check_sends};
 use crate::{
-    Comp, CompSeg, CompositionId, CompositionProps, Content, Error, Item, ItemId, Lane, LaneId, Project, Source, SourceId, Track,
-    TrackId, TrackProps, TrackSlot,
+    AutoOwner, Automation, Comp, CompSeg, CompositionId, CompositionProps, Content, Error, Item, ItemId, Lane, LaneId, Project,
+    Source, SourceId, Track, TrackId, TrackProps, TrackSlot,
 };
 use serde::{Deserialize, Serialize};
 
@@ -70,6 +71,11 @@ pub enum Op {
         track: TrackId,
         comps: Vec<Comp>,
     },
+    /// Replaces the automation of a track or of the master: its mode and lanes (X-7).
+    SetAutomation {
+        owner: AutoOwner,
+        automation: Automation,
+    },
 }
 
 impl Op {
@@ -118,6 +124,7 @@ impl Op {
                 check_gain(props.master.gain_db, "master gain")?;
                 check_chain(&props.master.fx)?;
                 check_output(props.master.output)?;
+                check_automation(&props.master.automation)?;
                 let old = std::mem::replace(&mut project.composition_mut(id)?.props, props);
                 Ok(Op::SetComposition { id, props: old })
             }
@@ -260,6 +267,14 @@ impl Op {
                 let found = project.track_mut(track)?;
                 Ok(Op::SetComps { track, comps: std::mem::replace(&mut found.comps, comps) })
             }
+            Op::SetAutomation { owner, automation } => {
+                check_automation(&automation)?;
+                let slot = match owner {
+                    AutoOwner::Track(id) => &mut project.track_mut(id)?.automation,
+                    AutoOwner::Master(id) => &mut project.composition_mut(id)?.props.master.automation,
+                };
+                Ok(Op::SetAutomation { owner, automation: std::mem::replace(slot, automation) })
+            }
         }
     }
 }
@@ -270,6 +285,7 @@ const LOOP: &str = "that would route the track's signal back into itself";
 /// The fx chains and sends of a track and of its children are well formed.
 fn check_mix(track: &Track) -> Result<(), Error> {
     check_gain(track.props.gain_db, "track gain")?;
+    check_automation(&track.automation)?;
     check_chain(&track.props.fx)?;
     check_sends(track.id, &track.props.sends)?;
     check_output(track.props.output)?;

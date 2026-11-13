@@ -1,0 +1,302 @@
+//! Automation lanes (X-7): `A` shows them under their tracks; a lane is added by choosing
+//! what it moves; points are drawn, moved and deleted; the header's mode control; values
+//! as text; rows beside take lanes; a frozen track; and writing with touch and latch while
+//! the simulated device plays, one undo step a pass.
+
+use super::*;
+use moody_model::{AutoMode, AutoTarget};
+
+fn points_of(rig: &Rig, id: moody_model::AutoId) -> Vec<(f64, f64)> {
+    rig.auto_points(id)
+}
+
+fn add_point(rig: &mut Rig, id: moody_model::AutoId, t: f64, v: f64) {
+    let args = serde_json::json!({ "lane": id.to_string(), "seconds": t, "value": v });
+    rig.app.session_mut().run("automation.add_point", args).unwrap();
+    rig.frame(vec![], NONE);
+}
+
+#[test]
+fn a_shows_and_hides_the_automation_lanes_under_each_track_that_has_them() {
+    let mut rig = Rig::new("auto-toggle");
+    let before = rig.app.layout().rows_height;
+    let gain = rig.automate(1, "gain");
+    // Adding a lane shows the lanes.
+    let rows = rig.auto_rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].track, rig.tracks()[1].id);
+    let l = rig.app.layout();
+    assert!(rows[0].rect.top() >= l.lanes.top() + l.rows[1].0 + l.rows[1].1 - 1.0, "under its track: {:?}", rows[0]);
+    assert!(rig.app.layout().rows_height > before);
+    assert_eq!(rig.texts_in(rows[0].head)[0], "Gain");
+    rig.key(Key::A, NONE);
+    assert!(rig.auto_rows().is_empty());
+    assert_eq!(rig.app.layout().rows_height, before);
+    rig.key(Key::A, NONE);
+    assert_eq!(rig.auto_row(gain).lane, gain);
+    assert_eq!(rig.app.shortcut("automation.toggle"), Some("A".into()));
+    let automation = rig.app.menus().into_iter().find(|m| m.title == "Automation").unwrap();
+    assert!(automation.items.iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "automation.add", .. })));
+}
+
+#[test]
+fn a_lane_is_added_by_choosing_a_parameter_of_the_track_in_the_palette() {
+    let mut rig = Rig::new("auto-palette");
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "utility" }));
+    rig.key(Key::K, CMD);
+    rig.text("Add automation lane");
+    rig.key(Key::Enter, NONE);
+    let choices = rig.app.palette_choices().unwrap();
+    for title in ["Gain", "Pan", "Mute", "Utility · Gain", "Utility · Width"] {
+        assert!(choices.contains(&title.to_string()), "{title} is not offered: {choices:?}");
+    }
+    rig.text("width");
+    rig.key(Key::Enter, NONE);
+    let lanes = &rig.tracks()[0].automation.lanes;
+    assert_eq!(lanes.len(), 1);
+    assert_eq!(lanes[0].name, "Utility · Width");
+    assert!(matches!(lanes[0].target, AutoTarget::Param { .. }));
+    assert_eq!(rig.undo_title(), Some("Add automation lane".into()));
+}
+
+#[test]
+fn the_draw_tool_adds_a_point_with_a_click_and_draws_a_stretch_with_a_drag() {
+    let mut rig = Rig::new("auto-draw");
+    let pan = rig.automate(0, "pan");
+    rig.key(Key::Num7, NONE);
+    rig.click(rig.on_auto(pan, 1.0, 0.75), NONE);
+    let points = points_of(&rig, pan);
+    assert_eq!(points.len(), 1);
+    assert!((points[0].0 - 1.0).abs() < 1e-6 && (points[0].1 - 0.5).abs() < 0.05, "{points:?}");
+    assert_eq!(rig.undo_title(), Some("Add automation point".into()));
+    // A stroke from 2 s to 3 s, low to high, shows its value as it goes.
+    let (from, to) = (rig.on_auto(pan, 2.0, 0.0), rig.on_auto(pan, 3.0, 1.0));
+    rig.press(from, NONE);
+    rig.move_to(from + (to - from) * 0.5, NONE);
+    rig.move_to(to, NONE);
+    let row = rig.auto_row(pan);
+    assert!(rig.texts_in(row.rect).contains(&"R100".to_string()), "{:?}", rig.texts_in(row.rect));
+    rig.release(to, NONE);
+    let lane = rig.auto_lane(pan);
+    assert!((lane.value_at(2.0).unwrap() + 1.0).abs() < 0.05, "{:?}", lane.points);
+    assert!((lane.value_at(3.0).unwrap() - 1.0).abs() < 0.05, "{:?}", lane.points);
+    assert_eq!(rig.undo_title(), Some("Write automation".into()));
+    rig.key(Key::Z, CMD);
+    assert_eq!(points_of(&rig, pan).len(), 1, "one step");
+}
+
+#[test]
+fn the_select_tool_moves_points_with_their_value_as_text_and_delete_removes_them() {
+    let mut rig = Rig::new("auto-select");
+    let gain = rig.automate(0, "gain");
+    add_point(&mut rig, gain, 1.0, 0.0);
+    add_point(&mut rig, gain, 2.0, -6.0);
+    let from = rig.on_auto(gain, 2.0, moody_ui::fader_pos(-6.0));
+    let to = rig.on_auto(gain, 2.0, moody_ui::fader_pos(-12.0));
+    rig.press(from, CMD);
+    rig.move_to(from + (to - from) * 0.5, CMD);
+    rig.move_to(to, CMD);
+    let texts = rig.texts_in(rig.auto_row(gain).rect);
+    assert!(texts.iter().any(|t| t.ends_with(" dB")), "the value shows while dragging: {texts:?}");
+    rig.release(to, CMD);
+    let points = points_of(&rig, gain);
+    assert!((points[1].1 + 12.0).abs() < 0.5, "{points:?}");
+    assert_eq!(points[1].0, 2.0, "⌘ suspended snap and nothing moved sideways");
+    assert_eq!(rig.undo_title(), Some("Move automation point".into()));
+    // ⇧ adds the first to the selection; Delete takes both.
+    rig.click(rig.on_auto(gain, 1.0, moody_ui::fader_pos(0.0)), Modifiers::SHIFT);
+    rig.key(Key::Delete, NONE);
+    assert!(points_of(&rig, gain).is_empty());
+    assert_eq!(rig.undo_title(), Some("Delete automation points".into()));
+    // The items are where they were.
+    assert_eq!(rig.items(0).len(), 1);
+}
+
+#[test]
+fn the_erase_tool_deletes_the_point_it_is_on() {
+    let mut rig = Rig::new("auto-erase");
+    let pan = rig.automate(0, "pan");
+    add_point(&mut rig, pan, 1.0, 0.0);
+    add_point(&mut rig, pan, 2.0, 0.5);
+    rig.key(Key::Num5, NONE);
+    rig.click(rig.on_auto(pan, 2.0, 0.75), NONE);
+    assert_eq!(points_of(&rig, pan), [(1.0, 0.0)]);
+}
+
+#[test]
+fn the_range_tool_drags_the_automation_inside_the_range() {
+    let mut rig = Rig::new("auto-range");
+    let pan = rig.automate(0, "pan");
+    for (t, v) in [(0.0, 0.0), (1.0, 0.0), (1.5, 1.0), (2.0, 0.0), (4.0, 0.0)] {
+        add_point(&mut rig, pan, t, v);
+    }
+    rig.app.session_mut().run("range.set", serde_json::json!({ "start": 1.0, "end": 2.0 })).unwrap();
+    rig.key(Key::Num2, NONE);
+    let from = rig.on_auto(pan, 1.5, 0.5);
+    rig.drag(from, rig.on_auto(pan, 2.5, 0.5), NONE);
+    let lane = rig.auto_lane(pan);
+    assert!((lane.value_at(2.5).unwrap() - 1.0).abs() < 1e-6, "{:?}", lane.points);
+    assert!(lane.value_at(1.5).unwrap().abs() < 1e-6, "{:?}", lane.points);
+    assert_eq!(range(&rig), Some((2.0, 3.0)), "the range went with it");
+    assert_eq!(rig.undo_title(), Some("Move automation in range".into()));
+}
+
+#[test]
+fn the_header_steps_through_the_modes_and_says_which() {
+    let mut rig = Rig::new("auto-mode");
+    assert_eq!(rig.head(0).automation, None, "no lanes, no control");
+    rig.automate(0, "gain");
+    let control = rig.head(0).automation.expect("the control is on line 2");
+    assert_eq!(rig.texts_in(control), ["read"]);
+    for (want, mode) in [("touch", AutoMode::Touch), ("latch", AutoMode::Latch), ("off", AutoMode::Off), ("read", AutoMode::Read)]
+    {
+        rig.click(control.center(), NONE);
+        assert_eq!(rig.tracks()[0].automation.mode, mode);
+        assert_eq!(rig.texts_in(control), [want]);
+    }
+    assert!(control.right() <= rig.head(0).meter.left(), "clear of the meter");
+}
+
+#[test]
+fn automation_rows_sit_under_take_lanes_and_neither_takes_the_others_presses() {
+    let mut rig = Rig::new("auto-takes");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let pan = rig.automate(0, "pan");
+    let row = rig.auto_row(pan);
+    // Under the take rows and the empty one for a new take.
+    let takes = rig.tracks()[0].lanes.len();
+    assert!(row.rect.top() >= rig.on_lane(0.0, takes, 1.0).y - 1.0, "{row:?}");
+    // A swipe on a take row still assigns the comp; a click on the automation row adds a
+    // point there and nothing to the comp.
+    rig.key(Key::Num7, NONE);
+    rig.swipe(rig.on_lane(1.2, 1, 0.5), rig.on_lane(2.0, 1, 0.5));
+    let comp = rig.comp(0);
+    rig.key(Key::Num7, NONE);
+    rig.click(rig.on_auto(pan, 1.5, 0.5), NONE);
+    assert_eq!(rig.comp(0), comp);
+    assert_eq!(points_of(&rig, pan).len(), 1);
+    let names = rig.texts_in(row.head);
+    assert_eq!(names[0], "Pan");
+}
+
+#[test]
+fn a_frozen_track_keeps_its_fx_lanes_and_lets_its_fader_lanes_be_drawn() {
+    let mut rig = Rig::new("auto-frozen");
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "utility" }));
+    let fx = rig.tracks()[0].props.fx[0].id;
+    let width = rig.automate(0, &format!("fx:{fx}:width"));
+    let gain = rig.automate(0, "gain");
+    let id = rig.tracks()[0].id;
+    let mut props = rig.tracks()[0].props.clone();
+    props.freeze = Some(moody_model::Freeze { id: moody_model::SourceId::new(), key: "stale".into() });
+    rig.app.session_mut().edit("Freeze", |t| t.apply(moody_model::Op::SetTrack { id, props })).unwrap();
+    rig.frame(vec![], NONE);
+    rig.key(Key::Num7, NONE);
+    rig.click(rig.on_auto(width, 1.0, 0.5), NONE);
+    assert!(points_of(&rig, width).is_empty());
+    assert!(rig.app.message().contains("frozen"), "{}", rig.app.message());
+    rig.click(rig.on_auto(gain, 1.0, 0.5), NONE);
+    assert_eq!(points_of(&rig, gain).len(), 1);
+}
+
+#[test]
+fn the_header_says_the_value_at_the_playhead_in_the_parameters_units() {
+    let mut rig = Rig::new("auto-value");
+    let gain = rig.automate(0, "gain");
+    let pan = rig.automate(0, "pan");
+    add_point(&mut rig, gain, 0.0, -6.0);
+    add_point(&mut rig, pan, 0.0, -0.3);
+    add_point(&mut rig, pan, 2.0, 1.0);
+    assert_eq!(rig.texts_in(rig.auto_row(gain).value), ["−6.0 dB"]);
+    assert_eq!(rig.texts_in(rig.auto_row(pan).value), ["L30"]);
+    rig.stand_at(2.0);
+    assert_eq!(rig.texts_in(rig.auto_row(pan).value), ["R100"]);
+    // The mixer's strip follows the lane too.
+    rig.open_mixer();
+    let strip = rig.strip(0);
+    assert!(rig.texts_in(strip.rect).contains(&"R100".to_string()), "{:?}", rig.texts_in(strip.rect));
+    assert!(rig.texts_in(strip.level).contains(&"−6.0 dB".to_string()));
+}
+
+/// A simulated window playing a flat file on one track, its gain automated, the mixer open.
+fn playing(test: &str, mode: &str) -> (Rig, moody_model::AutoId) {
+    let mut rig = Rig::simulated(test, vec![flat(&format!("{test}.wav"), 0.5)]);
+    let gain = rig.automate(0, "gain");
+    rig.on_track(0, "automation.set_mode", serde_json::json!({ "mode": mode }));
+    rig.open_mixer();
+    (rig, gain)
+}
+
+#[test]
+fn touch_writes_what_the_fader_does_while_held_and_one_undo_step_when_the_transport_stops() {
+    let (mut rig, gain) = playing("auto-touch", "touch");
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    let strip = rig.strip(0);
+    let cap = rig.fader_cap(&strip, 0.0);
+    rig.press(cap, NONE);
+    let down = rig.fader_cap(&strip, -20.0);
+    rig.move_to(down, NONE);
+    for _ in 0..10 {
+        rig.wait(0.05);
+    }
+    // Heard at once: the engine plays the value held.
+    let heard = rig.listen(0.1);
+    let level = heard[heard.len() - 2];
+    assert!((level - 0.5 * 0.1).abs() < 0.005, "{level}");
+    assert_eq!(rig.texts_in(rig.auto_row(gain).value), ["−20.0 dB"]);
+    rig.release(down, NONE);
+    for _ in 0..6 {
+        rig.wait(0.05);
+    }
+    rig.key(Key::Space, NONE);
+    rig.wait(0.1);
+    assert_eq!(rig.undo_title(), Some("Write automation".into()));
+    assert_eq!(rig.tracks()[0].props.gain_db, 0.0, "the fader's own value stays");
+    let lane = rig.auto_lane(gain);
+    assert!(lane.points.len() <= 8, "thinned: {:?}", lane.points);
+    let first = lane.points[0].t;
+    assert!((lane.value_at(first + 0.3).unwrap() + 20.0).abs() < 0.5, "{:?}", lane.points);
+    // Back to where it was (the fader's 0 dB) after it was let go.
+    assert!(lane.value_at(lane.points.last().unwrap().t + 0.1).unwrap().abs() < 1e-6, "{:?}", lane.points);
+    rig.key(Key::Z, CMD);
+    assert!(rig.auto_lane(gain).points.is_empty(), "the pass was one step");
+}
+
+#[test]
+fn latch_holds_the_last_value_until_the_transport_stops() {
+    let (mut rig, gain) = playing("auto-latch", "latch");
+    rig.key(Key::Space, NONE);
+    rig.wait(0.25);
+    let strip = rig.strip(0);
+    let cap = rig.fader_cap(&strip, 0.0);
+    let down = rig.fader_cap(&strip, -12.0);
+    rig.drag(cap, down, NONE);
+    let let_go = rig.app.session().view().cursor;
+    for _ in 0..10 {
+        rig.wait(0.05);
+    }
+    assert_eq!(rig.app.held_automation().len(), 1, "still writing after the fader was let go");
+    rig.key(Key::Space, NONE);
+    rig.wait(0.1);
+    let lane = rig.auto_lane(gain);
+    assert!((lane.value_at(let_go + 0.4).unwrap() + 12.0).abs() < 0.5, "held on: {:?}", lane.points);
+    assert!(rig.app.held_automation().is_empty());
+}
+
+#[test]
+fn a_control_whose_lane_reads_stays_with_its_lane_and_says_why() {
+    let (mut rig, gain) = playing("auto-read", "read");
+    rig.app
+        .session_mut()
+        .run("automation.add_point", serde_json::json!({ "lane": gain.to_string(), "seconds": 0.0, "value": -6.0 }))
+        .unwrap();
+    rig.frame(vec![], NONE);
+    let strip = rig.strip(0);
+    let cap = rig.fader_cap(&strip, -6.0);
+    rig.drag(cap, rig.fader_cap(&strip, 0.0), NONE);
+    assert_eq!(rig.tracks()[0].props.gain_db, 0.0);
+    assert_eq!(rig.auto_points(gain), [(0.0, -6.0)]);
+    assert!(rig.app.message().contains("follows its automation"), "{}", rig.app.message());
+}

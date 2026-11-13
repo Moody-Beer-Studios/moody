@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use crate::rig::*;
 
+mod automation;
 mod items;
 mod lanes;
 mod menus;

@@ -389,6 +389,8 @@ pub struct App {
     /// The key that is holding a tool, and since when.
     tool_down: Option<(Key, Instant)>,
     pub(crate) press: Press,
+    /// Automation's points selected and passes being written (X-7).
+    pub(crate) autos: crate::automation::Autos,
     /// The project as it was when the drag being previewed began. What a drag snaps to is
     /// read from it: read from the previewed project, the points move with the drag (an
     /// item cut back under the dragged one), and the drag flips between two places.
@@ -525,6 +527,7 @@ impl App {
             prev_tool: SELECT,
             tool_down: None,
             press: Press::None,
+            autos: Default::default(),
             rest: None,
             follow: true,
             reveal: false,
@@ -572,6 +575,9 @@ impl App {
         }
         let args = self.with_settings(id, args);
         self.store_plugin_states();
+        if id == "automation.add" {
+            self.describe_plugins();
+        }
         let result = self.session.run(id, args);
         self.settle(result, before);
     }
@@ -586,6 +592,14 @@ impl App {
                 args = json!({});
             }
             args["crossfade_max"] = json!(self.settings.num("crossfade_max"));
+        }
+        // Automation follows items unless the setting says not (DESIGN §8).
+        const FOLLOWING: [&str; 3] = ["item.move_by", "item.duplicate", "item.duplicate_to"];
+        if FOLLOWING.contains(&id) && args.get("automation").is_none() {
+            if args.is_null() {
+                args = json!({});
+            }
+            args["automation"] = json!(self.settings.text("automation_follows_items") != "off");
         }
         args
     }
@@ -1599,6 +1613,10 @@ impl App {
     fn escape(&mut self) {
         if self.input_menu.take().is_some() {
         } else if self.session.previewing() {
+            // The range a drag of automation moved goes back with it.
+            if let Press::AutoRange { from, .. } = self.press {
+                self.session.view_mut().range = Some(from);
+            }
             self.session.cancel_preview();
             self.press = Press::None;
             self.mixer.press = crate::mixer::MixPress::None;
@@ -1683,7 +1701,7 @@ impl App {
                     continue;
                 }
                 // A section or tempo point that was clicked takes Backspace and Delete.
-                if matches!(key, Key::Backspace | Key::Delete) && !repeat && self.delete_picked() {
+                if matches!(key, Key::Backspace | Key::Delete) && !repeat && (self.delete_picked() || self.delete_auto_points()) {
                     continue;
                 }
                 let Some(bind) = self.keymap.lookup(Chord::of(*modifiers, key), Context::Timeline) else { continue };
@@ -1923,6 +1941,7 @@ impl App {
         }
         let window_now = ctx.input(|i| i.time);
         self.update_meters(ctx, window_now);
+        self.tick_automation();
         if self.recording.is_some() {
             self.read_live();
         }
@@ -2187,6 +2206,8 @@ pub struct Layout {
     pub range_markers: Option<(egui::Pos2, egui::Pos2)>,
     /// Where the parts of each shown track's header are, as `rows`.
     pub headers: Vec<crate::timeline::HeaderLayout>,
+    /// Where each automation row shown is, in the order of the tracks (X-7).
+    pub automation: Vec<crate::timeline::AutoRowLayout>,
 }
 
 impl App {
@@ -2232,6 +2253,7 @@ impl App {
             rows_height: self.rows_height(),
             range_markers: self.range_markers(self.lanes),
             headers: self.track_rows().iter().map(|r| self.header_layout(self.lanes, r)).collect(),
+            automation: self.auto_rows(self.lanes),
         }
     }
 

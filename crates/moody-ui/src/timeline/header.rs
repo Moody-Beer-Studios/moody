@@ -10,7 +10,7 @@ use crate::field::TextField;
 use crate::takes::Row;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Shape, Stroke, pos2};
-use moody_model::{ChannelFormat, Input, Parent, TrackId, TrackSlot};
+use moody_model::{AutoMode, ChannelFormat, Input, Parent, TrackId, TrackSlot};
 use serde_json::{Value, json};
 
 /// What the meter at the right edge of a header takes: two bars of 3 points, a point
@@ -51,6 +51,9 @@ pub struct HeaderLayout {
     pub freeze: Option<Rect>,
     /// The channel format as a word; a click switches it.
     pub format: Option<Rect>,
+    /// How the track plays its automation (off, read, touch, latch), when it has lanes; a
+    /// click steps on to the next (X-7).
+    pub automation: Option<Rect>,
     /// The control that shows and hides a track's take lanes, when it has takes.
     pub takes: Option<Rect>,
 }
@@ -63,11 +66,23 @@ const INPUT_W: f32 = 44.0;
 /// Room for "stereo", in the 10-point type it is drawn in.
 const FORMAT_W: f32 = 30.0;
 const TAKES_W: f32 = 30.0;
+/// Room for "touch" and "latch", in the 10-point type they are drawn in.
+const AUTO_W: f32 = 30.0;
 
 /// The layout of the header of a row spanning `y0..y0 + h` whose header ends at `right`,
 /// at `depth` in the tree. `takes` says whether the track has takes, `records` whether it
-/// can record (it is not a click track).
-fn header_layout(track: TrackId, right: f32, y0: f32, h: f32, depth: usize, takes: bool, records: bool) -> HeaderLayout {
+/// can record (it is not a click track), `autos` whether it has automation lanes.
+#[allow(clippy::too_many_arguments)]
+fn header_layout(
+    track: TrackId,
+    right: f32,
+    y0: f32,
+    h: f32,
+    depth: usize,
+    takes: bool,
+    records: bool,
+    autos: bool,
+) -> HeaderLayout {
     let left = right + 1.0 - HEADER_W;
     let y1 = y0 + h - 1.0;
     let two_lines = h >= TWO_LINES;
@@ -96,6 +111,7 @@ fn header_layout(track: TrackId, right: f32, y0: f32, h: f32, depth: usize, take
         input: None,
         freeze: None,
         format: None,
+        automation: None,
         takes: None,
     };
     if !two_lines {
@@ -120,6 +136,7 @@ fn header_layout(track: TrackId, right: f32, y0: f32, h: f32, depth: usize, take
     layout.input = place(INPUT_W).filter(|_| records);
     layout.freeze = place(BUTTON.x);
     layout.format = place(FORMAT_W);
+    layout.automation = place(AUTO_W).filter(|_| autos);
     layout
 }
 
@@ -152,7 +169,8 @@ impl App {
         let y0 = lanes.top() + row.top - self.scroll_y;
         let track = self.session.project().track(row.track);
         let (takes, records) = track.map_or((false, true), |t| (t.has_takes(), !t.is_click()));
-        header_layout(row.track, lanes.left() - 1.0, y0, row.h, row.depth, takes, records)
+        let autos = track.is_some_and(|t| !t.automation.lanes.is_empty());
+        header_layout(row.track, lanes.left() - 1.0, y0, row.h, row.depth, takes, records, autos)
     }
 
     /// As `header_layout`, for the row at `row` in the track list.
@@ -395,6 +413,7 @@ impl App {
             (solo, "track.toggle_solo"),
             (head.arm, "track.toggle_arm"),
             (head.format, "track.set_format"),
+            (head.automation, "automation.set_mode"),
         ];
         let button = buttons.iter().find(|(r, _)| r.is_some_and(|r| r.contains(p))).map(|(_, action)| *action);
         let on_input = head.input.is_some_and(|r| r.contains(p));
@@ -421,6 +440,10 @@ impl App {
         match button {
             // Freezing is a command: it renders before it acts.
             Some("track.toggle_freeze") if plain => self.run_command("track.toggle_freeze", Value::Null),
+            Some("automation.set_mode") if plain => {
+                let mode = self.session.project().track(track).map_or(AutoMode::Read, |t| t.automation.mode.next());
+                self.act("automation.set_mode", json!({ "mode": mode.name() }));
+            }
             Some("track.set_format") if plain => {
                 let mono = self.session.project().track(track).is_some_and(|t| t.props.format == ChannelFormat::Mono);
                 self.act("track.set_format", json!({ "format": if mono { "stereo" } else { "mono" } }));
@@ -523,6 +546,17 @@ impl App {
             let mono = props.format == ChannelFormat::Mono;
             let (word, ink) = if mono { ("mono", self.theme.text) } else { ("stereo", self.theme.faint) };
             head_clip.text(pos2(format.left() + 1.0, format.center().y), Align2::LEFT_CENTER, word, small.clone(), ink);
+        }
+        // How it plays its automation: quiet while it reads, lit while it may write.
+        if let Some(mode) = layout.automation {
+            let now = track.automation.mode;
+            let ink = match now {
+                AutoMode::Off => self.theme.faint,
+                AutoMode::Read => self.theme.dim,
+                AutoMode::Touch | AutoMode::Latch => self.theme.accent,
+            };
+            head_clip.rect_stroke(mode, 3.0, Stroke::new(1.0, quiet), egui::StrokeKind::Inside);
+            head_clip.text(mode.center(), Align2::CENTER_CENTER, now.name(), small.clone(), ink);
         }
     }
 

@@ -116,6 +116,12 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         number 0.0 to 2.0, 0.05
     ),
     setting!(
+        "automation_follows_items",
+        "Automation follows items",
+        "Whether moving or copying items along a track takes its automation with them",
+        one of &["on", "off"], "on"
+    ),
+    setting!(
         "post_roll",
         "Post-roll",
         "Seconds the input is kept after a take ends, hidden behind its right edge",

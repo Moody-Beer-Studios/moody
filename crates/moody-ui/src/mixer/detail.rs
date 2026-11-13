@@ -210,8 +210,13 @@ impl App {
         }
         let Some((name, row)) = params.rows.iter().find(|(_, r)| r.contains(p)) else { return };
         let Some(desc) = descs.iter().find(|d| d.name == *name).copied() else { return };
-        let value = values.get(desc.name).copied().unwrap_or(desc.default);
+        let automated = self.fx_auto_value(params.fx, desc.name);
+        let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
         let set = |app: &mut App, value: f64| {
+            let (owner, target) = (app.fx_owner(params.fx), AutoTarget::Param { fx: params.fx, param: desc.name.into() });
+            if app.automate_once(owner, &target, value) {
+                return;
+            }
             app.act("fx.set_param", json!({ "fx": params.fx.to_string(), "param": desc.name, "value": value }))
         };
         match desc.unit {
@@ -349,7 +354,8 @@ impl App {
             self.plugins.set_param(fx, id, info.default);
             return;
         }
-        let value = self.plugins.param_value(fx, id).unwrap_or(info.default);
+        let automated = self.fx_auto_value(fx, &id.to_string());
+        let value = automated.or_else(|| self.plugins.param_value(fx, id)).unwrap_or(info.default);
         let (range, stepped, span) = ((info.min, info.max), info.stepped, row.width());
         self.mixer.press = MixPress::PluginParam { fx, id, at: p.x, orig: value, value, range, stepped, span };
     }
@@ -412,7 +418,8 @@ impl App {
         let editing = self.mixer.edit.as_ref().and_then(|e| e.param.filter(|(fx, _)| *fx == params.fx).map(|(_, d)| (d.name, e)));
         for (name_of_row, row) in &params.rows {
             let Some(desc) = descs.iter().find(|d| d.name == *name_of_row) else { continue };
-            let value = values.get(desc.name).copied().unwrap_or(desc.default);
+            let automated = self.fx_auto_value(params.fx, desc.name);
+            let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
             let text = fxview::param_text(name, desc, value);
             let mid = row.top() + 11.0;
             list.text(pos2(row.left(), mid), Align2::LEFT_CENTER, desc.title, FontId::proportional(11.0), t.dim);
@@ -561,7 +568,8 @@ impl App {
         for (id, row) in &params.plugin_rows {
             let Some(info) = self.mixer.plugin_params.iter().find(|p| p.id == *id) else { continue };
             let held = dragged.filter(|(d, _)| d == id).map(|(_, v)| v);
-            let value = held.or_else(|| self.plugins.param_value(fx, *id)).unwrap_or(info.default);
+            let automated = self.fx_auto_value(fx, &id.to_string());
+            let value = held.or(automated).or_else(|| self.plugins.param_value(fx, *id)).unwrap_or(info.default);
             let text = self.plugins.param_text(fx, *id, value).unwrap_or_else(|| format!("{value:.2}"));
             // What the plug-in only reports is dimmed and does not react.
             let (name_ink, ink) = match (info.read_only, held.is_some()) {
