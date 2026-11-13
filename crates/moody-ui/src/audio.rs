@@ -9,37 +9,31 @@
 
 use crate::app::App;
 use crate::machine::MonitorSection;
-use crate::mixer::{FLOOR_DB, LOWER_H, Lower, MIN_LOWER_H, db_text, fader_pos};
+use crate::mixer::{FLOOR_DB, db_text, fader_pos};
 use crate::palette::Choice;
+use crate::panel::{self, Grip, Lower, SETTING_H};
 use crate::scroll::Spans;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use moody_engine::{BUFFERS, Choice as Devices, DeviceInfo, has_output, pick};
 use moody_model::{Output, Track};
 use serde_json::Value;
 
-const GRIP_H: f32 = 5.0;
-const PAD: f32 = 8.0;
 const GAP: f32 = 6.0;
 const HEAD_H: f32 = 24.0;
 const ROW_H: f32 = 22.0;
 const LIST_W: f32 = 280.0;
 const SETTINGS_W: f32 = 440.0;
-const LABEL_W: f32 = 62.0;
+/// The height of the monitor strip's buttons, and of its fx rows.
 const BUTTON_H: f32 = 18.0;
 const BUTTON_W: f32 = 40.0;
 const LINE_H: f32 = 17.0;
-const DOUBLE_CLICK: f64 = 0.5;
 
 /// The monitor strip's width, right of the master's.
 pub(crate) const MONITOR_W: f32 = 72.0;
 
 /// The Audio panel's own state: view state for the session.
 pub(crate) struct AudioPanel {
-    pub zone: Rect,
-    pub window_h: f32,
-    /// The top edge being dragged: where it was pressed, and how tall the zone was.
-    grip: Option<(f32, f32)>,
-    grip_click: Option<f64>,
+    grip: Grip,
     /// When the devices were last asked for while the panel shows.
     asked: f64,
     /// How far the outputs and the inputs are scrolled.
@@ -48,7 +42,7 @@ pub(crate) struct AudioPanel {
 
 impl Default for AudioPanel {
     fn default() -> Self {
-        Self { zone: Rect::NOTHING, window_h: 900.0, grip: None, grip_click: None, asked: f64::NEG_INFINITY, scroll: [0.0; 2] }
+        Self { grip: Grip::default(), asked: f64::NEG_INFINITY, scroll: [0.0; 2] }
     }
 }
 
@@ -187,8 +181,7 @@ fn not_there(name: &str, output: Output, device: &str, channels: u16, track: boo
 impl App {
     /// Where the Audio panel is, while it shows.
     pub fn audio_layout(&self) -> Option<AudioLayout> {
-        (self.lower == Some(Lower::Audio) && self.devices_panel.zone.is_positive())
-            .then(|| self.audio_layout_in(self.devices_panel.zone))
+        self.shown_zone(Lower::Audio).map(|zone| self.audio_layout_in(zone))
     }
 
     /// On the simulated devices, makes them stand for these (the first the system's
@@ -442,8 +435,8 @@ impl App {
     }
 
     fn audio_layout_in(&self, zone: Rect) -> AudioLayout {
-        let grip = Rect::from_min_max(zone.min, pos2(zone.right(), zone.top() + GRIP_H));
-        let inner = Rect::from_min_max(zone.min + vec2(PAD, GRIP_H + PAD - 2.0), zone.max - vec2(PAD, PAD));
+        let grip = panel::grip_rect(zone);
+        let inner = panel::inner(zone);
         let column = |x: f32, w: f32| Rect::from_min_max(pos2(x, inner.top()), pos2((x + w).min(inner.right()), inner.bottom()));
         let outputs_panel = column(inner.left(), LIST_W);
         let inputs_panel = column(outputs_panel.right() + GAP, LIST_W);
@@ -467,25 +460,19 @@ impl App {
         };
         let (outputs, outputs_h) = rows(outputs_panel, &list.outputs, &choice.output, self.devices_panel.scroll[0]);
         let (inputs, inputs_h) = rows(inputs_panel, &list.inputs, &choice.input, self.devices_panel.scroll[1]);
-        let line = |y: f32| {
-            Rect::from_min_max(pos2(settings_panel.left() + LABEL_W, y), pos2(settings_panel.right() - 6.0, y + BUTTON_H))
-        };
+        let line = |y: f32| panel::setting_row(settings_panel, y);
         let buttons = |r: Rect, values: Vec<Option<u32>>| {
             // As wide as a number needs, not as wide as the panel.
-            let w = ((r.width() - 3.0 * (values.len() as f32 - 1.0)) / values.len() as f32).min(BUTTON_W);
-            values
-                .into_iter()
-                .enumerate()
-                .map(|(n, v)| (v, Rect::from_min_size(pos2(r.left() + n as f32 * (w + 3.0), r.top()), vec2(w, BUTTON_H))))
-                .collect::<Vec<_>>()
+            let rects = panel::setting_buttons(r, values.len(), BUTTON_W);
+            values.into_iter().zip(rects).collect::<Vec<_>>()
         };
         let top = settings_panel.top() + HEAD_H;
         let device_rates = self.output_device().map(|d| d.rates).unwrap_or_default();
         let rates = buttons(line(top), [None].into_iter().chain(device_rates.into_iter().map(Some)).collect());
         let buffers =
-            buttons(line(top + BUTTON_H + 6.0), [None].into_iter().chain(self.buffers().into_iter().map(Some)).collect());
+            buttons(line(top + SETTING_H + 6.0), [None].into_iter().chain(self.buffers().into_iter().map(Some)).collect());
         let status = Rect::from_min_max(
-            pos2(settings_panel.left() + 8.0, top + 2.0 * (BUTTON_H + 6.0) + 4.0),
+            pos2(settings_panel.left() + 8.0, top + 2.0 * (SETTING_H + 6.0) + 4.0),
             settings_panel.max - vec2(8.0, 4.0),
         );
         let lists_h = [outputs_h, inputs_h];
@@ -493,10 +480,7 @@ impl App {
     }
 
     /// The lower zone, when it shows the Audio panel: takes the pointer, then draws.
-    pub(crate) fn audio_panel(&mut self, ui: &mut egui::Ui) {
-        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::hover());
-        self.devices_panel.zone = resp.rect;
-        self.devices_panel.window_h = ui.ctx().content_rect().height();
+    pub(crate) fn audio_panel(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
         // The list stays fresh while it is looked at: a device plugged in shows up.
         let now = ui.input(|i| i.time);
         if now - self.devices_panel.asked >= 1.0 {
@@ -504,27 +488,25 @@ impl App {
             self.engine.refresh_devices();
         }
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-        self.audio_pointer(ui, resp.rect);
-        let layout = self.audio_layout_in(resp.rect);
-        self.draw_audio(&painter, &layout);
+        self.audio_pointer(ui, zone);
+        let layout = self.audio_layout_in(zone);
+        self.draw_audio(painter, &layout);
     }
 
     fn audio_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let (hover, pressed, down, released, now) = ui.input(|i| {
-            (i.pointer.hover_pos(), i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.primary_released(), i.time)
-        });
-        let blocked = self.palette.is_some() || self.context.is_some() || self.input_menu.is_some();
-        let over = hover.filter(|p| zone.contains(*p) && !blocked);
+        let pointer = self.pointer_in(ui, zone);
+        let over = pointer.over;
         let layout = self.audio_layout_in(zone);
-        if let Some(p) = over.filter(|_| pressed) {
-            self.audio_press(p, &layout, now);
+        if let Some(p) = pointer.press()
+            && !self.devices_panel.grip.press(layout.grip, p, pointer.now, &mut self.lower_h, self.zone.window_h)
+        {
+            self.audio_press(p, &layout);
         }
-        if let (true, Some(p), Some((at, base))) = (down, hover, self.devices_panel.grip) {
-            let most = (self.devices_panel.window_h - 300.0).max(MIN_LOWER_H);
-            self.lower_h = (base + at - p.y).clamp(MIN_LOWER_H, most);
+        if let Some(h) = self.devices_panel.grip.drag(pointer.down, pointer.hover, self.zone.window_h) {
+            self.lower_h = h;
         }
-        if released {
-            self.devices_panel.grip = None;
+        if pointer.released {
+            self.devices_panel.grip.release();
         }
         // The wheel scrolls the list of devices under it.
         let panels = [layout.outputs_panel, layout.inputs_panel];
@@ -540,24 +522,14 @@ impl App {
             let buttons = layout.rates.iter().chain(&layout.buffers).map(|(_, r)| r);
             rows.chain(buttons).any(|r| r.contains(p))
         };
-        if self.devices_panel.grip.is_some() || over.is_some_and(|p| layout.grip.contains(p)) {
+        if self.devices_panel.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
         } else if over.is_some_and(clickable) {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
     }
 
-    fn audio_press(&mut self, p: Pos2, layout: &AudioLayout, now: f64) {
-        if layout.grip.contains(p) {
-            match self.devices_panel.grip_click.take() {
-                Some(at) if now - at < DOUBLE_CLICK => self.lower_h = LOWER_H,
-                _ => {
-                    self.devices_panel.grip_click = Some(now);
-                    self.devices_panel.grip = Some((p.y, self.lower_height(self.devices_panel.window_h)));
-                }
-            }
-            return;
-        }
+    fn audio_press(&mut self, p: Pos2, layout: &AudioLayout) {
         if let Some((name, _)) = layout.outputs.iter().find(|(_, r)| r.contains(p)) {
             let name = name.clone();
             self.choose_devices(|c| c.output = name);
@@ -604,12 +576,7 @@ impl App {
     fn draw_audio(&self, painter: &Painter, layout: &AudioLayout) {
         let t = &self.theme;
         let zone = layout.zone;
-        painter.rect_filled(zone, 0.0, t.bg);
-        let lit = self.devices_panel.grip.is_some();
-        painter.line_segment(
-            [pos2(zone.left(), zone.top() + 0.5), pos2(zone.right(), zone.top() + 0.5)],
-            Stroke::new(1.0, if lit { t.accent } else { t.line }),
-        );
+        panel::draw_ground(painter, t, zone, self.devices_panel.grip.held());
         for panel in [layout.outputs_panel, layout.inputs_panel, layout.settings_panel] {
             painter.rect_filled(panel, 4.0, t.strip);
         }
@@ -663,9 +630,7 @@ impl App {
                 let note_ink = if info.is_none() && name.is_some() { t.armed } else { t.faint };
                 let note_w = clip.layout_no_wrap(note.clone(), small.clone(), note_ink).size().x;
                 let room = (row.width() - 20.0 - note_w - 10.0).max(10.0);
-                let mut job = egui::text::LayoutJob::simple_singleline(title, body.clone(), ink);
-                job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-                let galley = clip.layout_job(job);
+                let galley = crate::scroll::fitted(&clip, title, body.clone(), ink, room);
                 clip.galley(pos2(row.left() + 18.0, row.center().y - galley.size().y * 0.5), galley, ink);
                 clip.text(pos2(row.right() - 6.0, row.center().y), Align2::RIGHT_CENTER, note, small.clone(), note_ink);
             }
@@ -678,17 +643,10 @@ impl App {
         // The rate and the buffer, as rows of buttons like the Render panel's.
         let s = &layout.settings_panel;
         let painter = &painter.with_clip_rect(*s);
-        let button = |r: Rect, text: &str, on: bool| {
-            painter.rect_filled(r, 3.0, if on { t.accent } else { t.line });
-            let ink = if on { t.bg } else { t.dim };
-            let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), small.clone(), ink);
-            job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 4.0);
-            let galley = painter.layout_job(job);
-            painter.galley(r.center() - galley.size() * 0.5, galley, ink);
-        };
+        let button = |r: Rect, text: &str, on: bool| panel::setting_button(painter, t, r, text, on);
         let label = |r: Option<&(Option<u32>, Rect)>, text: &str| {
             if let Some((_, r)) = r {
-                painter.text(pos2(s.left() + 8.0, r.center().y), Align2::LEFT_CENTER, text, small.clone(), t.dim);
+                panel::setting_label(painter, t, *s, r.center().y, text);
             }
         };
         label(layout.rates.first(), "Rate kHz");

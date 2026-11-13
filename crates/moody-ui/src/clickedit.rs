@@ -7,14 +7,12 @@
 //! `click.reset_bar`, `click.set_pattern`), so the palette and scripts can do the same.
 
 use crate::app::App;
-use crate::mixer::{LOWER_H, Lower, MIN_LOWER_H};
+use crate::panel::{self, DoubleClick, GRIP_H, Grip, Lower, PAD};
 use crate::scroll::Spans;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_model::{CLICK_LEVELS, ClickPattern, ClickSound, Item, ItemId, TempoMap};
 use serde_json::json;
 
-const GRIP_H: f32 = 5.0;
-const PAD: f32 = 8.0;
 const TOP_H: f32 = 22.0;
 const HEAD_H: f32 = 18.0;
 const BUTTON_H: f32 = 16.0;
@@ -23,7 +21,6 @@ const BEAT_GAP: f32 = 4.0;
 const MIN_BAR_W: f32 = 76.0;
 /// The splits of a beat the buttons offer; any other is set from the palette.
 const SPLITS: [u32; 4] = [1, 2, 3, 4];
-const DOUBLE_CLICK: f64 = 0.5;
 
 /// A drag that sets the levels of one bar: where it began, and the levels so far.
 #[derive(Clone, Debug)]
@@ -34,29 +31,17 @@ struct Paint {
 }
 
 pub(crate) struct ClickPanel {
-    /// Where the zone was drawn last frame.
-    pub zone: Rect,
-    window_h: f32,
     /// How far the bars are scrolled, points.
     scroll: f32,
     paint: Option<Paint>,
-    grip: Option<(f32, f32)>,
-    grip_click: Option<f64>,
+    grip: Grip,
     /// The bar whose number was last clicked, and when: a second click soon after resets it.
-    head_click: Option<(u32, f64)>,
+    head_click: DoubleClick<u32>,
 }
 
 impl Default for ClickPanel {
     fn default() -> Self {
-        ClickPanel {
-            zone: Rect::NOTHING,
-            window_h: 900.0,
-            scroll: 0.0,
-            paint: None,
-            grip: None,
-            grip_click: None,
-            head_click: None,
-        }
+        ClickPanel { scroll: 0.0, paint: None, grip: Grip::default(), head_click: DoubleClick::default() }
     }
 }
 
@@ -121,7 +106,7 @@ impl App {
 
     /// Where the Click panel is, while it is shown.
     pub fn click_layout(&self) -> Option<ClickLayout> {
-        (self.click_shown() && self.click.zone.is_positive()).then(|| self.click_layout_in(self.click.zone))
+        self.shown_zone(Lower::Click).map(|zone| self.click_layout_in(zone))
     }
 
     /// The click region the panel edits: the first selected one.
@@ -159,8 +144,8 @@ impl App {
     }
 
     fn click_layout_in(&self, zone: Rect) -> ClickLayout {
-        let grip = Rect::from_min_max(zone.min, pos2(zone.right(), zone.top() + GRIP_H));
-        let inner = Rect::from_min_max(zone.min + vec2(PAD, GRIP_H + PAD - 2.0), zone.max - vec2(PAD, PAD));
+        let grip = panel::grip_rect(zone);
+        let inner = panel::inner(zone);
         let mut out = ClickLayout {
             zone,
             grip,
@@ -239,46 +224,34 @@ impl App {
     }
 
     /// The lower zone, when it shows the Click panel: takes the pointer, then draws.
-    pub(crate) fn click_panel(&mut self, ui: &mut egui::Ui) {
-        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::hover());
-        self.click.zone = resp.rect;
-        self.click.window_h = ui.ctx().content_rect().height();
-        self.click_pointer(ui, resp.rect);
-        let layout = self.click_layout_in(resp.rect);
-        self.draw_click(&painter, &layout);
+    pub(crate) fn click_panel(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
+        self.click_pointer(ui, zone);
+        let layout = self.click_layout_in(zone);
+        self.draw_click(painter, &layout);
     }
 
     fn click_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let (hover, pressed, down, released, now, command, events) = ui.input(|i| {
-            (
-                i.pointer.hover_pos(),
-                i.pointer.primary_pressed(),
-                i.pointer.primary_down(),
-                i.pointer.primary_released(),
-                i.time,
-                i.modifiers.command,
-                i.events.clone(),
-            )
-        });
+        let pointer = self.pointer_in(ui, zone);
+        let (hover, over, down, released, now) = (pointer.hover, pointer.over, pointer.down, pointer.released, pointer.now);
+        let (command, events) = ui.input(|i| (i.modifiers.command, i.events.clone()));
         // A drag that Escape took back is over.
         if self.click.paint.is_some() && !self.session.previewing() {
             self.click.paint = None;
         }
-        let blocked = self.palette.is_some() || self.context.is_some() || self.input_menu.is_some();
-        let over = hover.filter(|p| zone.contains(*p) && !blocked);
         let layout = self.click_layout_in(zone);
-        if let Some(p) = over.filter(|_| pressed) {
+        if let Some(p) = pointer.press()
+            && !self.click.grip.press(layout.grip, p, now, &mut self.lower_h, self.zone.window_h)
+        {
             self.click_press(p, &layout, now, command);
         }
-        if let (true, Some(p), Some((at, base))) = (down, hover, self.click.grip) {
-            let most = (self.click.window_h - 300.0).max(MIN_LOWER_H);
-            self.lower_h = (base + at - p.y).clamp(MIN_LOWER_H, most);
+        if let Some(h) = self.click.grip.drag(down, hover, self.zone.window_h) {
+            self.lower_h = h;
         }
         if let (true, Some(p), Some(paint)) = (down, hover, self.click.paint.clone()) {
             self.click_paint(p, &layout, paint, command);
         }
         if released {
-            self.click.grip = None;
+            self.click.grip.release();
             if self.click.paint.take().is_some() {
                 self.session.commit_preview();
             }
@@ -290,7 +263,7 @@ impl App {
         }
         let spans = Spans::stacked(self.click_bar_widths(), 0.0, BAR_GAP);
         self.click.scroll = self.click.scroll.clamp(0.0, spans.most(layout.strip.width()));
-        let icon = if self.click.grip.is_some() || over.is_some_and(|p| layout.grip.contains(p)) {
+        let icon = if self.click.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
             Some(CursorIcon::ResizeVertical)
         } else if self.click.paint.is_some()
             || over.is_some_and(|p| layout.bars.iter().any(|b| b.cells.iter().any(|c| c.contains(p))))
@@ -321,16 +294,6 @@ impl App {
     }
 
     fn click_press(&mut self, p: Pos2, layout: &ClickLayout, now: f64, command: bool) {
-        if layout.grip.contains(p) {
-            match self.click.grip_click.take() {
-                Some(at) if now - at < DOUBLE_CLICK => self.lower_h = LOWER_H,
-                _ => {
-                    self.click.grip_click = Some(now);
-                    self.click.grip = Some((p.y, self.lower_height(self.click.window_h)));
-                }
-            }
-            return;
-        }
         let Some(pattern) = self.click_region().and_then(|r| r.click_pattern().cloned()) else { return };
         let region_args = |pattern: &ClickPattern| json!({ "subdivision": pattern.subdivision, "sound": pattern.sound.name(), "accents": csv(&pattern.accents) });
         if let Some((sound, _)) = layout.sounds.iter().find(|(_, r)| r.contains(p)) {
@@ -346,15 +309,11 @@ impl App {
         let Some(bar) = layout.bars.iter().find(|b| b.rect.contains(p)) else { return };
         let at_bar = bar.bar + 1;
         if bar.head.contains(p) {
-            match self.click.head_click.take() {
-                Some((b, at)) if b == bar.bar && now - at < DOUBLE_CLICK => {
-                    self.act("click.reset_bar", json!({ "at_bar": at_bar }));
-                }
-                _ => {
-                    self.click.head_click = Some((bar.bar, now));
-                    let secs = self.click_tempo().bar_start_secs(bar.bar);
-                    self.act("cursor.set", json!({ "seconds": secs }));
-                }
+            if self.click.head_click.second(bar.bar, now) {
+                self.act("click.reset_bar", json!({ "at_bar": at_bar }));
+            } else {
+                let secs = self.click_tempo().bar_start_secs(bar.bar);
+                self.act("cursor.set", json!({ "seconds": secs }));
             }
             return;
         }
@@ -396,12 +355,7 @@ impl App {
     fn draw_click(&self, painter: &Painter, layout: &ClickLayout) {
         let t = &self.theme;
         let zone = layout.zone;
-        painter.rect_filled(zone, 0.0, t.bg);
-        let lit = self.click.grip.is_some();
-        painter.line_segment(
-            [pos2(zone.left(), zone.top() + 0.5), pos2(zone.right(), zone.top() + 0.5)],
-            Stroke::new(1.0, if lit { t.accent } else { t.line }),
-        );
+        panel::draw_ground(painter, t, zone, self.click.grip.held());
         let small = FontId::proportional(10.0);
         let body = FontId::proportional(11.0);
         let title = FontId::proportional(13.0);

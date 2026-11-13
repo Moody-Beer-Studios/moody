@@ -8,8 +8,9 @@ use crate::lanes::Lanes;
 use crate::loader::Loader;
 use crate::machine::{Machine, pair};
 use crate::meter::{Meter, MeterReading};
-use crate::mixer::{LOWER_H, Lower, Mixer};
+use crate::mixer::Mixer;
 use crate::palette::Palette;
+use crate::panel::{LOWER_H, Lower};
 use crate::settings::{self, Settings};
 use crate::takes::Takes;
 use crate::theme::{self, Theme};
@@ -366,6 +367,8 @@ pub struct App {
     /// What the lower zone shows, if it is open, and how tall it is. View state.
     pub(crate) lower: Option<Lower>,
     pub(crate) lower_h: f32,
+    /// Where the lower zone was drawn last frame, for which panel.
+    pub(crate) zone: crate::panel::Zone,
     pub(crate) mixer: Mixer,
     pub(crate) render: crate::render::RenderPanel,
     /// Tracks being frozen, and what is known of the frozen files (T-7).
@@ -466,6 +469,7 @@ impl App {
             tempo_h: crate::lanes::TEMPO_H,
             lower: None,
             lower_h: LOWER_H,
+            zone: Default::default(),
             mixer: Mixer::default(),
             render: Default::default(),
             freezes: Default::default(),
@@ -2318,11 +2322,7 @@ impl App {
             .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(6.0))
             .show(ui, |ui| self.status_line(ui));
         // Only the panel shown has a place this frame.
-        self.mixer.zone = egui::Rect::NOTHING;
-        self.render.zone = egui::Rect::NOTHING;
-        self.click.zone = egui::Rect::NOTHING;
-        self.files.zone = egui::Rect::NOTHING;
-        self.devices_panel.zone = egui::Rect::NOTHING;
+        self.zone.clear();
         if let Some(lower) = self.lower {
             let h = self.lower_height(ctx.content_rect().height());
             egui::Panel::bottom("lower")
@@ -2330,13 +2330,7 @@ impl App {
                 .resizable(false)
                 .show_separator_line(false)
                 .frame(egui::Frame::new().fill(self.theme.bg))
-                .show(ui, |ui| match lower {
-                    Lower::Mixer => self.mixer(ui),
-                    Lower::Render => self.render_panel(ui),
-                    Lower::Audio => self.audio_panel(ui),
-                    Lower::Click => self.click_panel(ui),
-                    Lower::Media => self.media_panel(ui),
-                });
+                .show(ui, |ui| self.lower_panel(ui, lower));
         }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
         self.palette_ui(ctx);

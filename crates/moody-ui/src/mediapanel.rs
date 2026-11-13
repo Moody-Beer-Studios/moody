@@ -12,7 +12,7 @@
 
 use crate::app::App;
 use crate::loader::Loaded;
-use crate::mixer::{LOWER_H, Lower, MIN_LOWER_H};
+use crate::panel::{self, Grip, Lower, PAD};
 use crate::relink::{self, How, Outcome, Task, ToCollect};
 use crate::scroll::Spans;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
@@ -24,15 +24,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-const GRIP_H: f32 = 5.0;
-const PAD: f32 = 8.0;
 const TOP_H: f32 = 24.0;
 const ROW_H: f32 = 20.0;
 const BUTTON_H: f32 = 18.0;
 const JOB_H: f32 = 30.0;
 /// The foot of the list, saying how to relink, while files are offline.
 const HINT_H: f32 = 22.0;
-const DOUBLE_CLICK: f64 = 0.5;
 
 /// Where a source's file stands.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,8 +52,6 @@ pub struct MediaRow {
 }
 
 pub(crate) struct MediaPanel {
-    pub zone: Rect,
-    window_h: f32,
     /// The sources whose file could not be read, with why.
     pub offline: BTreeMap<SourceId, String>,
     /// How the last search found each file it found.
@@ -65,8 +60,7 @@ pub(crate) struct MediaPanel {
     /// The line chosen: the missing file a chosen file is for.
     pub chosen: Option<SourceId>,
     scroll: f32,
-    grip: Option<(f32, f32)>,
-    grip_click: Option<f64>,
+    grip: Grip,
     /// How many offline files the status line has told of.
     told: usize,
     /// How often the system's chooser was asked for; tests count it, as none opens there.
@@ -80,15 +74,12 @@ pub(crate) struct MediaPanel {
 impl Default for MediaPanel {
     fn default() -> Self {
         MediaPanel {
-            zone: Rect::NOTHING,
-            window_h: 900.0,
             offline: BTreeMap::new(),
             found: HashMap::new(),
             task: None,
             chosen: None,
             scroll: 0.0,
-            grip: None,
-            grip_click: None,
+            grip: Grip::default(),
             told: 0,
             asked: 0,
             picked: Rc::default(),
@@ -148,7 +139,7 @@ impl App {
 
     /// Where the Media panel is, while it is shown.
     pub fn media_layout(&self) -> Option<MediaLayout> {
-        (self.media_shown() && self.files.zone.is_positive()).then(|| self.media_layout_in(self.files.zone))
+        self.shown_zone(Lower::Media).map(|zone| self.media_layout_in(zone))
     }
 
     /// The sources whose file is offline.
@@ -432,8 +423,8 @@ impl App {
     }
 
     fn media_layout_in(&self, zone: Rect) -> MediaLayout {
-        let grip = Rect::from_min_max(zone.min, pos2(zone.right(), zone.top() + GRIP_H));
-        let inner = Rect::from_min_max(zone.min + vec2(PAD, GRIP_H + PAD - 2.0), zone.max - vec2(PAD, PAD));
+        let grip = panel::grip_rect(zone);
+        let inner = panel::inner(zone);
         let collect = Rect::from_min_size(pos2(inner.right() - 150.0, inner.top() + 2.0), vec2(150.0, BUTTON_H));
         let relink = Rect::from_min_size(pos2(collect.left() - 96.0, inner.top() + 2.0), vec2(90.0, BUTTON_H));
         let mut top = inner.top() + TOP_H + 4.0;
@@ -465,30 +456,17 @@ impl App {
 
     /// The lower zone, when it shows the Media panel: takes the pointer and what is
     /// dropped on it, then draws.
-    pub(crate) fn media_panel(&mut self, ui: &mut egui::Ui) {
-        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::hover());
-        self.files.zone = resp.rect;
-        self.files.window_h = ui.ctx().content_rect().height();
-        self.media_pointer(ui, resp.rect);
-        let layout = self.media_layout_in(resp.rect);
+    pub(crate) fn media_panel(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
+        self.media_pointer(ui, zone);
+        let layout = self.media_layout_in(zone);
         let hovering = ui.input(|i| !i.raw.hovered_files.is_empty());
-        self.draw_media(&painter, &layout, hovering);
+        self.draw_media(painter, &layout, hovering);
     }
 
     fn media_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let (hover, pressed, down, released, now, events, dropped) = ui.input(|i| {
-            (
-                i.pointer.hover_pos(),
-                i.pointer.primary_pressed(),
-                i.pointer.primary_down(),
-                i.pointer.primary_released(),
-                i.time,
-                i.events.clone(),
-                i.raw.dropped_files.clone(),
-            )
-        });
-        let blocked = self.palette.is_some() || self.context.is_some() || self.input_menu.is_some();
-        let over = hover.filter(|p| zone.contains(*p) && !blocked);
+        let pointer = self.pointer_in(ui, zone);
+        let over = pointer.over;
+        let (events, dropped) = ui.input(|i| (i.events.clone(), i.raw.dropped_files.clone()));
         let layout = self.media_layout_in(zone);
         // A file or folder dropped here is for relinking, not for importing as a track.
         if over.is_some() && !dropped.is_empty() {
@@ -498,15 +476,16 @@ impl App {
                 self.run_command("media.relink", json!({ "path": path.to_string_lossy(), "source": chosen }));
             }
         }
-        if let Some(p) = over.filter(|_| pressed) {
-            self.media_press(p, &layout, now);
+        if let Some(p) = pointer.press()
+            && !self.files.grip.press(layout.grip, p, pointer.now, &mut self.lower_h, self.zone.window_h)
+        {
+            self.media_press(p, &layout);
         }
-        if let (true, Some(p), Some((at, base))) = (down, hover, self.files.grip) {
-            let most = (self.files.window_h - 300.0).max(MIN_LOWER_H);
-            self.lower_h = (base + at - p.y).clamp(MIN_LOWER_H, most);
+        if let Some(h) = self.files.grip.drag(pointer.down, pointer.hover, self.zone.window_h) {
+            self.lower_h = h;
         }
-        if released {
-            self.files.grip = None;
+        if pointer.released {
+            self.files.grip.release();
         }
         if over.is_some_and(|p| layout.list.contains(p)) {
             self.files.scroll -= crate::scroll::wheel(&events).y;
@@ -517,24 +496,14 @@ impl App {
         let pointing = can(layout.relink, !self.files.offline.is_empty() && !busy)
             || can(layout.collect, !busy)
             || layout.job.and_then(|(_, c)| c).is_some_and(|c| can(c, true));
-        if self.files.grip.is_some() || over.is_some_and(|p| layout.grip.contains(p)) {
+        if self.files.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
         } else if pointing {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
     }
 
-    fn media_press(&mut self, p: Pos2, layout: &MediaLayout, now: f64) {
-        if layout.grip.contains(p) {
-            match self.files.grip_click.take() {
-                Some(at) if now - at < DOUBLE_CLICK => self.lower_h = LOWER_H,
-                _ => {
-                    self.files.grip_click = Some(now);
-                    self.files.grip = Some((p.y, self.lower_height(self.files.window_h)));
-                }
-            }
-            return;
-        }
+    fn media_press(&mut self, p: Pos2, layout: &MediaLayout) {
         if layout.relink.contains(p) {
             return self.run_command("media.choose", Value::Null);
         }
@@ -558,12 +527,7 @@ impl App {
     fn draw_media(&self, painter: &Painter, layout: &MediaLayout, hovering: bool) {
         let t = &self.theme;
         let zone = layout.zone;
-        painter.rect_filled(zone, 0.0, t.bg);
-        let lit = self.files.grip.is_some();
-        painter.line_segment(
-            [pos2(zone.left(), zone.top() + 0.5), pos2(zone.right(), zone.top() + 0.5)],
-            Stroke::new(1.0, if lit { t.accent } else { t.line }),
-        );
+        panel::draw_ground(painter, t, zone, self.files.grip.held());
         let small = FontId::proportional(10.0);
         let body = FontId::proportional(11.0);
         let rows = self.media_rows();
@@ -603,25 +567,17 @@ impl App {
                 Some(Outcome::Failed(_)) => "failed".into(),
                 Some(_) => "done".into(),
             };
-            let mut line = egui::text::LayoutJob::default();
-            line.append(&task.label, 0.0, egui::TextFormat::simple(body.clone(), t.text));
-            line.append(&format!("  {state}"), 0.0, egui::TextFormat::simple(small.clone(), t.dim));
-            line.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 24.0);
-            let galley = painter.layout_job(line);
+            let galley = panel::job_line(painter, t, &task.label, &state, r.width() - 24.0);
             painter.galley(pos2(r.left(), r.top() + 8.0 - galley.size().y * 0.5), galley, t.text);
             let bar = Rect::from_min_size(pos2(r.left(), r.top() + 17.0), vec2(r.width(), 5.0));
-            painter.rect_filled(bar, 2.0, t.groove);
             let fraction = match &task.outcome {
                 None => task.progress().fraction(),
                 Some(Outcome::Found(_) | Outcome::Collected { .. }) => 1.0,
                 Some(_) => 0.0,
             };
-            painter.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * fraction, bar.height())), 2.0, t.meter);
+            panel::draw_progress(painter, t, bar, fraction);
             if let Some(c) = cancel {
-                let c = c.shrink(3.5);
-                let stroke = Stroke::new(1.4, t.dim);
-                painter.line_segment([c.left_top(), c.right_bottom()], stroke);
-                painter.line_segment([c.right_top(), c.left_bottom()], stroke);
+                panel::draw_cancel(painter, t, c);
             }
         }
 
@@ -664,9 +620,7 @@ impl App {
                 _ => state,
             };
             let text = |x: f32, w: f32, s: &str, font: &FontId, ink: Color32| {
-                let mut job = egui::text::LayoutJob::simple_singleline(s.to_string(), font.clone(), ink);
-                job.wrap = egui::text::TextWrapping::truncate_at_width(w.max(0.0));
-                let galley = clip.layout_job(job);
+                let galley = crate::scroll::fitted(&clip, s, font.clone(), ink, w);
                 clip.galley(pos2(x, cy - galley.size().y * 0.5), galley, ink);
             };
             let name_ink = if matches!(row.state, State::Offline(_)) { warn } else { t.text };

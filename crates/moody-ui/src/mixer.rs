@@ -9,6 +9,8 @@ use crate::context::Target;
 use crate::field::TextField;
 use crate::fxview;
 use crate::palette::Choice;
+pub(crate) use crate::panel::LOWER_H;
+use crate::panel::{DoubleClick, GRIP_H, Lower, Pointer};
 use crate::theme::tint;
 use crate::timeline::draw_meter_on;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
@@ -19,52 +21,14 @@ use moody_plugins::ParamInfo;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 
-/// What the lower zone shows: one panel at a time (DESIGN §3). The Editor will be one more
-/// of these, taking the same place, height and toggle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Lower {
-    Mixer,
-    /// The Render panel (`render.rs`).
-    Render,
-    /// The devices (`audio.rs`).
-    Audio,
-    /// The Click panel (`clickedit.rs`).
-    Click,
-    /// The Media panel (`mediapanel.rs`).
-    Media,
-}
-
-impl Lower {
-    /// As the view file keeps it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Lower::Mixer => "mixer",
-            Lower::Render => "render",
-            Lower::Audio => "audio",
-            Lower::Click => "click",
-            Lower::Media => "media",
-        }
-    }
-
-    pub fn named(name: &str) -> Option<Self> {
-        [Lower::Mixer, Lower::Render, Lower::Audio, Lower::Click, Lower::Media].into_iter().find(|lower| lower.name() == name)
-    }
-}
-
-/// The lower zone's height until it is dragged, and the least it can be: what the
-/// shortest strip needs (`SHORTEST`) with the zone's margins, so that no fader is shorter
-/// than `MIN_FADER` and nothing of a strip is cut.
-pub(crate) const LOWER_H: f32 = 360.0;
+/// The least the lower zone can be: what the shortest strip needs (`SHORTEST`) with the
+/// zone's margins, so that no fader is shorter than `MIN_FADER` and nothing of a strip is cut.
 pub(crate) const MIN_LOWER_H: f32 = ABOVE + SHORTEST + BELOW;
-/// What the timeline keeps of the window however tall the lower zone is dragged.
-const KEEP_TIMELINE: f32 = 300.0;
 
 pub(crate) const STRIP_W: f32 = 88.0;
 const GAP: f32 = 4.0;
 /// How far a folder's group reaches out around its strips, per level of nesting.
 const PAD: f32 = 4.0;
-/// The band at the zone's top edge that is dragged to resize it.
-const GRIP_H: f32 = 5.0;
 const ROW_H: f32 = 18.0;
 const PAN_H: f32 = 14.0;
 /// The channel format at the right of the output row: room for "stereo".
@@ -92,8 +56,6 @@ const PARAM_H: f32 = 34.0;
 const TOOLS_H: f32 = 26.0;
 const PLUGIN_ROW_H: f32 = 28.0;
 const HEADING_H: f32 = 20.0;
-/// How long between two presses still makes a double click.
-const DOUBLE_CLICK: f64 = 0.5;
 /// How long the wheel rests before a Q it set is one step.
 const WHEEL_REST: f64 = 0.4;
 
@@ -368,7 +330,7 @@ impl MixerLayout {
 
     /// The top edge of the zone, which is dragged to resize it.
     pub fn grip(&self) -> Rect {
-        Rect::from_min_max(self.zone.min, pos2(self.zone.right(), self.zone.top() + GRIP_H))
+        crate::panel::grip_rect(self.zone)
     }
 }
 
@@ -488,7 +450,7 @@ pub(crate) struct Mixer {
     /// The fx whose parameters are open beside its strip.
     pub open_fx: Option<FxId>,
     pub edit: Option<LevelEdit>,
-    clicked: Option<(Clicked, f64)>,
+    clicked: DoubleClick<Clicked>,
     /// How far the fx list of a strip is scrolled, in points, where it has more than fit.
     fx_scroll: HashMap<Option<TrackId>, f32>,
     /// The parameters of the open fx when it is a running plug-in, as it described them
@@ -498,10 +460,6 @@ pub(crate) struct Mixer {
     param_scroll: f32,
     pub filter: TextField,
     pub filtering: bool,
-    /// Where the zone was drawn last frame (nothing while it is closed), and the window's
-    /// height, which bounds how tall it can be dragged.
-    pub zone: Rect,
-    window_h: f32,
     /// The spectra of the open built-ins that show one, kept for their averages and peaks.
     spectra: HashMap<FxId, Spectrum>,
     /// A Q being set by the wheel over an EQ's handle: the band, its Q before, and when
@@ -521,14 +479,12 @@ impl Default for Mixer {
             press: MixPress::None,
             open_fx: None,
             edit: None,
-            clicked: None,
+            clicked: DoubleClick::default(),
             fx_scroll: HashMap::new(),
             plugin_params: Vec::new(),
             param_scroll: 0.0,
             filter: TextField::default(),
             filtering: false,
-            zone: Rect::NOTHING,
-            window_h: 900.0,
             spectra: HashMap::new(),
             wheel_q: None,
             reveal: false,
@@ -587,36 +543,9 @@ fn chain_arg(track: Option<TrackId>) -> String {
 }
 
 impl App {
-    /// The lower zone's height as it is drawn in a window `window_h` high.
-    pub(crate) fn lower_height(&self, window_h: f32) -> f32 {
-        self.lower_h.clamp(MIN_LOWER_H, (window_h - KEEP_TIMELINE).max(MIN_LOWER_H))
-    }
-
-    /// `⌘1`: shows the mixer in the lower zone, or closes the zone.
-    pub(crate) fn toggle_lower(&mut self, lower: Lower) {
-        self.lower = if self.lower == Some(lower) { None } else { Some(lower) };
-        self.finish_level_edit(true);
-        self.finish_render_edit(true);
-        // A filter out of sight takes no more typing.
-        self.mixer.filtering = false;
-        self.mixer.press = MixPress::None;
-    }
-
     /// Where the mixer is, while it is shown.
     pub fn mixer_layout(&self) -> Option<MixerLayout> {
-        (self.lower == Some(Lower::Mixer) && self.mixer.zone.is_positive()).then(|| self.mixer_layout_in(self.mixer.zone))
-    }
-
-    /// Where the lower zone was drawn last frame, whichever panel it shows.
-    pub fn lower_zone(&self) -> Option<Rect> {
-        let zone = match self.lower? {
-            Lower::Mixer => self.mixer.zone,
-            Lower::Render => self.render.zone,
-            Lower::Audio => self.devices_panel.zone,
-            Lower::Click => self.click.zone,
-            Lower::Media => self.files.zone,
-        };
-        zone.is_positive().then_some(zone)
+        self.shown_zone(Lower::Mixer).map(|zone| self.mixer_layout_in(zone))
     }
 
     /// Whether the lower zone shows the mixer.
@@ -1067,13 +996,7 @@ impl App {
 
     /// Whether this press is the second of a double click on `what`; else it is the first.
     fn double(&mut self, what: Clicked, now: f64) -> bool {
-        match self.mixer.clicked.take() {
-            Some((last, at)) if last == what && now - at < DOUBLE_CLICK => true,
-            _ => {
-                self.mixer.clicked = Some((what, now));
-                false
-            }
-        }
+        self.mixer.clicked.second(what, now)
     }
 
     /// Sets the level of a strip, as one step.
@@ -1101,7 +1024,7 @@ impl App {
         let Some(edit) = self.mixer.edit.take() else { return };
         if edit.param.is_some() {
             // A click after typing is a click of its own, not the second of a double.
-            self.mixer.clicked = None;
+            self.mixer.clicked.forget();
         }
         if !keep {
             return;
@@ -1165,11 +1088,7 @@ impl App {
     }
 
     /// The lower zone, when it shows the mixer: takes the pointer, then draws.
-    pub(crate) fn mixer(&mut self, ui: &mut egui::Ui) {
-        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::hover());
-        let zone = resp.rect;
-        self.mixer.zone = zone;
-        self.mixer.window_h = ui.ctx().content_rect().height();
+    pub(crate) fn mixer(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
         self.mixer_pointer(ui, zone);
         self.mixer.plugin_params = match self.mixer.open_fx {
             Some(fx) if self.plugins.is_running(fx) => self.plugins.params(fx),
@@ -1184,7 +1103,7 @@ impl App {
             self.reveal_open_strip(zone);
         }
         let layout = self.mixer_layout_in(zone);
-        self.draw_mixer(&painter, &layout);
+        self.draw_mixer(painter, &layout);
     }
 
     /// Scrolls the strips so that the one whose fx is open is wholly in sight, the least
@@ -1209,22 +1128,9 @@ impl App {
     }
 
     fn mixer_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let (hover, pressed, down, released, secondary, mods, now, events) = ui.input(|i| {
-            (
-                i.pointer.hover_pos(),
-                i.pointer.primary_pressed(),
-                i.pointer.primary_down(),
-                i.pointer.primary_released(),
-                i.pointer.button_pressed(egui::PointerButton::Secondary),
-                i.modifiers,
-                i.time,
-                i.events.clone(),
-            )
-        });
-        // The palette, a menu or the input menu lie over everything and take the pointer.
-        let blocked = self.palette.is_some() || self.context.is_some() || self.input_menu.is_some();
-        let (pressed, secondary) = if blocked { (false, false) } else { (pressed, secondary) };
-        let over = hover.filter(|p| zone.contains(*p) && !blocked);
+        let Pointer { hover, over, pressed, down, released, now } = self.pointer_in(ui, zone);
+        let (secondary, mods, events) =
+            ui.input(|i| (i.pointer.button_pressed(egui::PointerButton::Secondary), i.modifiers, i.events.clone()));
 
         let layout = self.mixer_layout_in(zone);
         // A press anywhere but in the level being typed sets it.
@@ -1332,7 +1238,7 @@ impl App {
             if self.double(Clicked::Grip, now) {
                 self.lower_h = LOWER_H;
             } else {
-                self.mixer.press = MixPress::Grip { at: p.y, base: self.lower_height(self.mixer.window_h) };
+                self.mixer.press = MixPress::Grip { at: p.y, base: self.lower_height(self.zone.window_h) };
             }
             return;
         }
@@ -1637,13 +1543,12 @@ impl App {
             _ => false,
         };
         if far {
-            self.mixer.clicked = None;
+            self.mixer.clicked.forget();
         }
         match self.mixer.press {
             MixPress::None | MixPress::Plus { .. } => {}
             MixPress::Grip { at, base } => {
-                let most = (self.mixer.window_h - KEEP_TIMELINE).max(MIN_LOWER_H);
-                self.lower_h = (base + at - p.y).clamp(MIN_LOWER_H, most);
+                self.lower_h = crate::panel::dragged(base, at, p.y, self.zone.window_h);
             }
             // Where the pointer is back where it was pressed, the value is what it was:
             // a click is not an edit, and the law's round trip does not creep.
@@ -1810,13 +1715,7 @@ impl App {
     fn draw_mixer(&self, painter: &Painter, layout: &MixerLayout) {
         let t = &self.theme;
         let zone = layout.zone;
-        painter.rect_filled(zone, 0.0, t.bg);
-        // The top edge, which is dragged; lit while it is.
-        let grip = matches!(self.mixer.press, MixPress::Grip { .. });
-        painter.line_segment(
-            [pos2(zone.left(), zone.top() + 0.5), pos2(zone.right(), zone.top() + 0.5)],
-            Stroke::new(1.0, if grip { t.accent } else { t.line }),
-        );
+        crate::panel::draw_ground(painter, t, zone, matches!(self.mixer.press, MixPress::Grip { .. }));
         let area = painter.with_clip_rect(layout.area.intersect(zone));
         let project = self.session.project();
         let flat: Vec<(&Track, usize)> =
@@ -1888,9 +1787,7 @@ impl App {
             painter.rect_stroke(strip.eq, 3.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
         }
         let text_in = |r: Rect, x: f32, text: &str, font: &FontId, colour: Color32, align: Align2| {
-            let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font.clone(), colour);
-            job.wrap = egui::text::TextWrapping::truncate_at_width((r.right() - x - 2.0).max(0.0));
-            let galley = painter.layout_job(job);
+            let galley = crate::scroll::fitted(painter, text, font.clone(), colour, r.right() - x - 2.0);
             let at = match align {
                 Align2::CENTER_CENTER => pos2(r.center().x - galley.size().x * 0.5, r.center().y - galley.size().y * 0.5),
                 _ => pos2(x, r.center().y - galley.size().y * 0.5),
@@ -2349,9 +2246,13 @@ impl App {
             };
             let mid = row.top() + 9.0;
             let shown = list.text(pos2(row.right(), mid), Align2::RIGHT_CENTER, text, FontId::monospace(10.0), ink);
-            let mut job = egui::text::LayoutJob::simple_singleline(info.name.clone(), FontId::proportional(11.0), name_ink);
-            job.wrap = egui::text::TextWrapping::truncate_at_width((shown.left() - 6.0 - row.left()).max(0.0));
-            let name = list.layout_job(job);
+            let name = crate::scroll::fitted(
+                &list,
+                info.name.clone(),
+                FontId::proportional(11.0),
+                name_ink,
+                shown.left() - 6.0 - row.left(),
+            );
             list.galley(pos2(row.left(), mid - name.size().y * 0.5), name, name_ink);
             let bar = Rect::from_min_max(pos2(row.left(), row.top() + 19.0), pos2(row.right(), row.top() + 22.0));
             let span = info.max - info.min;

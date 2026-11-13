@@ -12,8 +12,8 @@
 
 use crate::app::App;
 use crate::field::TextField;
-use crate::mixer::{LOWER_H, Lower};
 use crate::palette::Choice;
+use crate::panel::{self, Grip, Lower, SETTING_H};
 use crate::scroll::Spans;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
@@ -29,8 +29,6 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-const GRIP_H: f32 = 5.0;
-const PAD: f32 = 8.0;
 const GAP: f32 = 6.0;
 const ROW_H: f32 = 22.0;
 const HEAD_H: f32 = 26.0;
@@ -39,13 +37,9 @@ const COLUMN_W: f32 = 84.0;
 const TICK: f32 = 14.0;
 const INDENT: f32 = 12.0;
 const SETTINGS_W: f32 = 300.0;
-const LABEL_W: f32 = 62.0;
 const OUTPUT_W: f32 = 360.0;
-const BUTTON_H: f32 = 18.0;
 const LINE_H: f32 = 18.0;
 const BAR_H: f32 = 6.0;
-/// How long between two presses still makes a double click.
-const DOUBLE_CLICK: f64 = 0.5;
 /// How many finished jobs stay listed.
 const KEEP_JOBS: usize = 4;
 
@@ -97,17 +91,12 @@ pub(crate) struct RenderPanel {
     pub preset: Option<String>,
     pub editing: Option<(Field, TextField)>,
     pub jobs: Vec<JobView>,
-    /// Where the zone was drawn last frame.
-    pub zone: Rect,
-    window_h: f32,
     scroll: egui::Vec2,
     /// How far the list of jobs, and of the names to be written, are scrolled.
     jobs_scroll: f32,
     preview_scroll: f32,
     settings_scroll: f32,
-    /// The zone's top edge being dragged: where the press was and the height then.
-    grip: Option<(f32, f32)>,
-    grip_click: Option<f64>,
+    grip: Grip,
     /// A button that opens the palette, pressed: it opens on the release, as the palette
     /// closes on a press outside it.
     asking: Option<(&'static str, Rect)>,
@@ -123,14 +112,11 @@ impl Default for RenderPanel {
             preset: None,
             editing: None,
             jobs: Vec::new(),
-            zone: Rect::NOTHING,
-            window_h: 900.0,
             scroll: egui::Vec2::ZERO,
             jobs_scroll: 0.0,
             preview_scroll: 0.0,
             settings_scroll: 0.0,
-            grip: None,
-            grip_click: None,
+            grip: Grip::default(),
             asking: None,
             revealed: Vec::new(),
         }
@@ -273,7 +259,7 @@ fn tail_text(tail: f64) -> String {
 impl App {
     /// Where the Render panel is, while it is shown.
     pub fn render_layout(&self) -> Option<RenderLayout> {
-        (self.lower == Some(Lower::Render) && self.render.zone.is_positive()).then(|| self.render_layout_in(self.render.zone))
+        self.shown_zone(Lower::Render).map(|zone| self.render_layout_in(zone))
     }
 
     /// Whether the lower zone shows the Render panel.
@@ -679,8 +665,8 @@ impl App {
 
     /// Escape: ends a drag of the zone's edge as it began. Whether it did.
     pub(crate) fn render_escape(&mut self) -> bool {
-        match self.render.grip.take() {
-            Some((_, base)) => {
+        match self.render.grip.escape() {
+            Some(base) => {
                 self.lower_h = base;
                 true
             }
@@ -690,8 +676,8 @@ impl App {
 
     fn render_layout_in(&self, zone: Rect) -> RenderLayout {
         let mut out = RenderLayout::empty(zone);
-        out.grip = Rect::from_min_max(zone.min, pos2(zone.right(), zone.top() + GRIP_H));
-        let inner = Rect::from_min_max(zone.min + vec2(PAD, GRIP_H + PAD - 2.0), zone.max - vec2(PAD, PAD));
+        out.grip = panel::grip_rect(zone);
+        let inner = panel::inner(zone);
         let output = Rect::from_min_max(pos2(inner.right() - OUTPUT_W, inner.top()), inner.max);
         let settings =
             Rect::from_min_max(pos2(output.left() - GAP - SETTINGS_W, inner.top()), pos2(output.left() - GAP, inner.bottom()));
@@ -726,24 +712,16 @@ impl App {
         // zone is too short for them all.
         let list = settings.shrink2(vec2(0.0, 4.0));
         let rows = setting_rows(&self.render.settings);
-        let lines = Spans::stacked(std::iter::repeat_n(BUTTON_H, rows.len() + 3), 0.0, 6.0);
+        let lines = Spans::stacked(std::iter::repeat_n(SETTING_H, rows.len() + 3), 0.0, 6.0);
         let places = lines.place(list.height(), self.render.settings_scroll);
-        let row = |n: usize| {
-            places[n].map(|at| {
-                let y = list.top() + at;
-                Rect::from_min_max(pos2(settings.left() + LABEL_W, y), pos2(settings.right() - 6.0, y + BUTTON_H))
-            })
-        };
+        let row = |n: usize| places[n].map(|at| panel::setting_row(settings, list.top() + at));
         for (n, (_, buttons)) in rows.iter().enumerate() {
             let Some(r) = row(n) else { continue };
-            let w = (r.width() - 3.0 * (buttons.len() as f32 - 1.0)) / buttons.len() as f32;
-            for (n, (control, _)) in buttons.iter().enumerate() {
-                let x = r.left() + n as f32 * (w + 3.0);
-                out.buttons.push((*control, Rect::from_min_size(pos2(x, r.top()), vec2(w, BUTTON_H))));
-            }
+            let rects = panel::setting_buttons(r, buttons.len(), f32::INFINITY);
+            out.buttons.extend(buttons.iter().map(|(control, _)| *control).zip(rects));
         }
         if let Some(r) = row(rows.len()) {
-            let auto = Rect::from_min_size(r.min, vec2(64.0, BUTTON_H));
+            let auto = Rect::from_min_size(r.min, vec2(64.0, SETTING_H));
             out.buttons.push((Control::TailAuto, auto));
             out.fields.push((Field::Tail, Rect::from_min_max(pos2(auto.right() + 3.0, r.top()), r.max)));
         }
@@ -752,8 +730,8 @@ impl App {
         }
         if let Some(r) = row(rows.len() + 2) {
             let half = (r.width() - 3.0) / 2.0;
-            out.load = Rect::from_min_size(r.min, vec2(half, BUTTON_H));
-            out.save = Rect::from_min_size(pos2(r.left() + half + 3.0, r.top()), vec2(half, BUTTON_H));
+            out.load = Rect::from_min_size(r.min, vec2(half, SETTING_H));
+            out.save = Rect::from_min_size(pos2(r.left() + half + 3.0, r.top()), vec2(half, SETTING_H));
         }
         out.settings_h = lines.total;
 
@@ -816,34 +794,21 @@ impl App {
     }
 
     /// The lower zone, when it shows the Render panel: takes the pointer, then draws.
-    pub(crate) fn render_panel(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn render_panel(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
         // The names shown are the ones that will be written, and they come from the
         // project's folder: an idea gets its folder now, as it would at its first save.
         if self.store().is_none() {
             self.ensure_store();
         }
-        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::hover());
-        self.render.zone = resp.rect;
-        self.render.window_h = ui.ctx().content_rect().height();
-        self.render_pointer(ui, resp.rect);
-        let layout = self.render_layout_in(resp.rect);
-        self.draw_render(&painter, &layout);
+        self.render_pointer(ui, zone);
+        let layout = self.render_layout_in(zone);
+        self.draw_render(painter, &layout);
     }
 
     fn render_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let (hover, pressed, down, released, now, events) = ui.input(|i| {
-            (
-                i.pointer.hover_pos(),
-                i.pointer.primary_pressed(),
-                i.pointer.primary_down(),
-                i.pointer.primary_released(),
-                i.time,
-                i.events.clone(),
-            )
-        });
-        let blocked = self.palette.is_some() || self.context.is_some() || self.input_menu.is_some();
-        let pressed = pressed && !blocked;
-        let over = hover.filter(|p| zone.contains(*p) && !blocked);
+        let pointer = self.pointer_in(ui, zone);
+        let (hover, over, pressed, released) = (pointer.hover, pointer.over, pointer.pressed, pointer.released);
+        let events = ui.input(|i| i.events.clone());
         let layout = self.render_layout_in(zone);
         if pressed && let Some((field, _)) = &self.render.editing {
             let inside = hover.is_some_and(|p| layout.field(*field).is_some_and(|r| r.contains(p)));
@@ -851,15 +816,16 @@ impl App {
                 self.finish_render_edit(true);
             }
         }
-        if let Some(p) = over.filter(|_| pressed) {
-            self.render_press(p, &layout, now);
+        if let Some(p) = pointer.press()
+            && !self.render.grip.press(layout.grip, p, pointer.now, &mut self.lower_h, self.zone.window_h)
+        {
+            self.render_press(p, &layout);
         }
-        if let (true, Some(p), Some((at, base))) = (down, hover, self.render.grip) {
-            let most = (self.render.window_h - 300.0).max(crate::mixer::MIN_LOWER_H);
-            self.lower_h = (base + at - p.y).clamp(crate::mixer::MIN_LOWER_H, most);
+        if let Some(h) = self.render.grip.drag(pointer.down, hover, self.zone.window_h) {
+            self.lower_h = h;
         }
         if released {
-            self.render.grip = None;
+            self.render.grip.release();
             if let Some((id, rect)) = self.render.asking.take()
                 && hover.is_some_and(|p| rect.contains(p))
             {
@@ -889,7 +855,7 @@ impl App {
         let matrix = layout.matrix;
         let most = vec2(most(columns, matrix.width() - NAME_W), most(rows, matrix.height() - HEAD_H));
         self.render.scroll = self.render.scroll.clamp(egui::Vec2::ZERO, most);
-        let icon = if self.render.grip.is_some() || over.is_some_and(|p| layout.grip.contains(p)) {
+        let icon = if self.render.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
             Some(CursorIcon::ResizeVertical)
         } else if over.is_some_and(|p| layout.fields.iter().any(|(_, r)| r.contains(p))) {
             Some(CursorIcon::Text)
@@ -911,17 +877,7 @@ impl App {
         (scope.sources().len() as f32 * ROW_H, scope.ranges().len() as f32 * COLUMN_W)
     }
 
-    fn render_press(&mut self, p: Pos2, layout: &RenderLayout, now: f64) {
-        if layout.grip.contains(p) {
-            match self.render.grip_click.take() {
-                Some(at) if now - at < DOUBLE_CLICK => self.lower_h = LOWER_H,
-                _ => {
-                    self.render.grip_click = Some(now);
-                    self.render.grip = Some((p.y, self.lower_height(self.render.window_h)));
-                }
-            }
-            return;
-        }
+    fn render_press(&mut self, p: Pos2, layout: &RenderLayout) {
         let in_matrix = layout.matrix.contains(p);
         if in_matrix && p.y > layout.matrix.top() + HEAD_H {
             // A tick, or a row's name: the whole row.
@@ -1002,12 +958,7 @@ impl App {
     fn draw_render(&self, painter: &Painter, layout: &RenderLayout) {
         let t = &self.theme;
         let zone = layout.zone;
-        painter.rect_filled(zone, 0.0, t.bg);
-        let lit = self.render.grip.is_some();
-        painter.line_segment(
-            [pos2(zone.left(), zone.top() + 0.5), pos2(zone.right(), zone.top() + 0.5)],
-            Stroke::new(1.0, if lit { t.accent } else { t.line }),
-        );
+        panel::draw_ground(painter, t, zone, self.render.grip.held());
         for panel in [layout.matrix, layout.settings, layout.output] {
             painter.rect_filled(panel, 4.0, t.strip);
         }
@@ -1056,9 +1007,7 @@ impl App {
             }
             let ink = if usable { t.text } else { t.faint };
             let room = head.shrink2(vec2(4.0, 0.0));
-            let mut job = egui::text::LayoutJob::simple_singleline(title, small.clone(), ink);
-            job.wrap = egui::text::TextWrapping::truncate_at_width(room.width());
-            let galley = painter.layout_job(job);
+            let galley = crate::scroll::fitted(painter, title, small.clone(), ink, room.width());
             heads.galley(
                 pos2(room.center().x - galley.size().x * 0.5, head.center().y - galley.size().y * 0.5 - 1.0),
                 galley,
@@ -1096,9 +1045,7 @@ impl App {
                 }
             };
             let text_x = if matches!(source, Source::Master) { x } else { x + 8.0 };
-            let mut job = egui::text::LayoutJob::simple_singleline(title, body.clone(), ink);
-            job.wrap = egui::text::TextWrapping::truncate_at_width((row.right() - text_x - 6.0).max(0.0));
-            let galley = painter.layout_job(job);
+            let galley = crate::scroll::fitted(painter, title, body.clone(), ink, row.right() - text_x - 6.0);
             names.galley(pos2(text_x, row.center().y - galley.size().y * 0.5), galley, ink);
             if matches!(source, Source::Master) {
                 let y = row.bottom() - 0.5;
@@ -1136,19 +1083,9 @@ impl App {
     fn draw_settings(&self, painter: &Painter, layout: &RenderLayout) {
         let t = &self.theme;
         let painter = &painter.with_clip_rect(layout.settings);
-        let small = FontId::proportional(10.0);
         let s = &self.render.settings;
-        let label = |y: f32, text: &str| {
-            painter.text(pos2(layout.settings.left() + 8.0, y), Align2::LEFT_CENTER, text, small.clone(), t.dim);
-        };
-        let button = |r: Rect, text: &str, on: bool| {
-            painter.rect_filled(r, 3.0, if on { t.accent } else { t.line });
-            let mut job =
-                egui::text::LayoutJob::simple_singleline(text.to_string(), small.clone(), if on { t.bg } else { t.dim });
-            job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 4.0);
-            let galley = painter.layout_job(job);
-            painter.galley(r.center() - galley.size() * 0.5, galley, if on { t.bg } else { t.dim });
-        };
+        let label = |y: f32, text: &str| panel::setting_label(painter, t, layout.settings, y, text);
+        let button = |r: Rect, text: &str, on: bool| panel::setting_button(painter, t, r, text, on);
         for (title, buttons) in &setting_rows(s) {
             if let Some(first) = buttons.first().and_then(|(c, _)| layout.button(*c)) {
                 label(first.center().y, title);
@@ -1276,14 +1213,9 @@ impl App {
                     }
                 };
                 let title_room = head.width() - if cancel.is_some() { 22.0 } else { 0.0 };
-                let mut job_line = egui::text::LayoutJob::default();
-                job_line.append(&job.label, 0.0, egui::TextFormat::simple(body.clone(), t.text));
-                job_line.append(&format!("  {state}"), 0.0, egui::TextFormat::simple(small.clone(), t.dim));
-                job_line.wrap = egui::text::TextWrapping::truncate_at_width(title_room);
-                let galley = painter.layout_job(job_line);
+                let galley = panel::job_line(painter, t, &job.label, &state, title_room);
                 painter.galley(pos2(head.left(), head.top() + LINE_H * 0.5 - galley.size().y * 0.5), galley, t.text);
                 let bar = Rect::from_min_size(pos2(head.left(), head.top() + LINE_H + 1.0), vec2(head.width(), BAR_H));
-                painter.rect_filled(bar, 2.0, t.groove);
                 // Full when every file was written; a job that stopped short leaves it empty.
                 let whole = results.iter().all(|r| r.outcome == Outcome::Wrote);
                 let fraction = match done {
@@ -1291,13 +1223,9 @@ impl App {
                     true => 0.0,
                     false => job.task.fraction() as f32,
                 };
-                let fill = Rect::from_min_size(bar.min, vec2(bar.width() * fraction, bar.height()));
-                painter.rect_filled(fill, 2.0, t.meter);
+                panel::draw_progress(painter, t, bar, fraction);
                 if let Some(c) = cancel {
-                    let c = c.shrink(3.5);
-                    let stroke = Stroke::new(1.4, t.dim);
-                    painter.line_segment([c.left_top(), c.right_bottom()], stroke);
-                    painter.line_segment([c.right_top(), c.left_bottom()], stroke);
+                    panel::draw_cancel(painter, t, c);
                 }
                 continue;
             };

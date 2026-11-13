@@ -21,6 +21,7 @@ mod meter;
 mod mixer;
 mod monitorfx;
 mod palette;
+mod panel;
 #[cfg(target_os = "macos")]
 mod picker;
 mod plugins;

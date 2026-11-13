@@ -1,0 +1,323 @@
+//! The lower zone's frame (DESIGN §3): what every panel in it shares. The zone shows one
+//! panel at a time under the timeline, as tall as it was dragged; its top edge is the grip
+//! that resizes it, and a double click there gives it back its height. A panel is only its
+//! content: each frame it is given the zone's rect and painter, and takes the pointer, lays
+//! out and draws inside them. How a list in it scrolls is `scroll.rs`.
+//!
+//! A new panel is a variant of `Lower` (its `name` and `ALL`), an arm in `lower_panel`, and
+//! a command that toggles it.
+
+use crate::app::App;
+use crate::mixer::MIN_LOWER_H;
+use crate::theme::Theme;
+use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
+
+/// What the lower zone shows: one panel at a time (DESIGN §3). The Editor will be one more
+/// of these, taking the same place, height and toggle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lower {
+    /// The mixer (`mixer.rs`).
+    Mixer,
+    /// The Render panel (`render.rs`).
+    Render,
+    /// The devices (`audio.rs`).
+    Audio,
+    /// The Click panel (`clickedit.rs`).
+    Click,
+    /// The Media panel (`mediapanel.rs`).
+    Media,
+}
+
+impl Lower {
+    pub const ALL: [Lower; 5] = [Lower::Mixer, Lower::Render, Lower::Audio, Lower::Click, Lower::Media];
+
+    /// As the view file keeps it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Lower::Mixer => "mixer",
+            Lower::Render => "render",
+            Lower::Audio => "audio",
+            Lower::Click => "click",
+            Lower::Media => "media",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|lower| lower.name() == name)
+    }
+}
+
+/// The lower zone's height until it is dragged.
+pub(crate) const LOWER_H: f32 = 360.0;
+/// What the timeline keeps of the window however tall the lower zone is dragged.
+const KEEP_TIMELINE: f32 = 300.0;
+/// The band at the zone's top edge that is dragged to resize it.
+pub(crate) const GRIP_H: f32 = 5.0;
+/// The margin of a panel's content inside the zone (not the mixer's, whose strips reach
+/// its edges).
+pub(crate) const PAD: f32 = 8.0;
+/// How long between two presses still makes a double click.
+pub(crate) const DOUBLE_CLICK: f64 = 0.5;
+/// A row of a panel's settings: the width of its label and the height of its buttons.
+pub(crate) const LABEL_W: f32 = 62.0;
+pub(crate) const SETTING_H: f32 = 18.0;
+
+/// The zone `lower_h` asks for in a window `window_h` high: never less than the shortest
+/// strip needs, nor so tall that the timeline has less than it keeps.
+pub(crate) fn height(lower_h: f32, window_h: f32) -> f32 {
+    lower_h.clamp(MIN_LOWER_H, (window_h - KEEP_TIMELINE).max(MIN_LOWER_H))
+}
+
+/// The zone's height while its edge, pressed at `at` when it was `base` tall, is held at `y`.
+pub(crate) fn dragged(base: f32, at: f32, y: f32, window_h: f32) -> f32 {
+    let most = (window_h - KEEP_TIMELINE).max(MIN_LOWER_H);
+    (base + at - y).clamp(MIN_LOWER_H, most)
+}
+
+/// The top edge of `zone`, which is dragged to resize it.
+pub(crate) fn grip_rect(zone: Rect) -> Rect {
+    Rect::from_min_max(zone.min, pos2(zone.right(), zone.top() + GRIP_H))
+}
+
+/// Where a panel's content goes: inside its margin, under the grip.
+pub(crate) fn inner(zone: Rect) -> Rect {
+    Rect::from_min_max(zone.min + vec2(PAD, GRIP_H + PAD - 2.0), zone.max - vec2(PAD, PAD))
+}
+
+/// Where the zone was drawn last frame and which panel it showed, and the window's height,
+/// which bounds how tall it can be dragged.
+pub(crate) struct Zone {
+    shown: Option<(Lower, Rect)>,
+    pub window_h: f32,
+}
+
+impl Default for Zone {
+    fn default() -> Self {
+        Zone { shown: None, window_h: 900.0 }
+    }
+}
+
+impl Zone {
+    /// Where `lower` was drawn last frame: nothing when it was not shown.
+    pub fn of(&self, lower: Lower) -> Rect {
+        match self.shown {
+            Some((shown, zone)) if shown == lower => zone,
+            _ => Rect::NOTHING,
+        }
+    }
+
+    /// At the start of a frame: only the panel shown has a place in it.
+    pub fn clear(&mut self) {
+        self.shown = None;
+    }
+}
+
+/// The last press on something a second press soon after does more to: whether a press on
+/// `what` is the second of a double click.
+pub(crate) struct DoubleClick<T>(Option<(T, f64)>);
+
+impl<T> Default for DoubleClick<T> {
+    fn default() -> Self {
+        DoubleClick(None)
+    }
+}
+
+impl<T: PartialEq> DoubleClick<T> {
+    /// Whether this press on `what` at `now` is the second of a double click; else it is
+    /// the first.
+    pub fn second(&mut self, what: T, now: f64) -> bool {
+        match self.0.take() {
+            Some((last, at)) if last == what && now - at < DOUBLE_CLICK => true,
+            _ => {
+                self.0 = Some((what, now));
+                false
+            }
+        }
+    }
+
+    /// A press that turned into something else is not the first of a double click.
+    pub fn forget(&mut self) {
+        self.0 = None;
+    }
+}
+
+/// The zone's top edge as a panel holds it: where it was pressed and how tall the zone was
+/// then, while it is dragged.
+#[derive(Default)]
+pub(crate) struct Grip {
+    held: Option<(f32, f32)>,
+    clicked: DoubleClick<()>,
+}
+
+impl Grip {
+    /// A press at `p`: on the edge (`grip`), it is dragged from here, or a double click
+    /// gives the zone its height until dragged. Whether it was on the edge.
+    pub fn press(&mut self, grip: Rect, p: Pos2, now: f64, lower_h: &mut f32, window_h: f32) -> bool {
+        if !grip.contains(p) {
+            return false;
+        }
+        if self.clicked.second((), now) {
+            *lower_h = LOWER_H;
+        } else {
+            self.held = Some((p.y, height(*lower_h, window_h)));
+        }
+        true
+    }
+
+    /// The zone's height while the edge is held with the pointer at `hover`.
+    pub fn drag(&self, down: bool, hover: Option<Pos2>, window_h: f32) -> Option<f32> {
+        match (down, hover, self.held) {
+            (true, Some(p), Some((at, base))) => Some(dragged(base, at, p.y, window_h)),
+            _ => None,
+        }
+    }
+
+    pub fn release(&mut self) {
+        self.held = None;
+    }
+
+    /// Escape: the height the zone had before the drag, when it is being dragged.
+    pub fn escape(&mut self) -> Option<f32> {
+        self.held.take().map(|(_, base)| base)
+    }
+
+    pub fn held(&self) -> bool {
+        self.held.is_some()
+    }
+}
+
+/// The pointer as a panel takes it in a frame. While the palette, a menu or the input menu
+/// lies over the window, it is not over the zone and presses nothing there.
+pub(crate) struct Pointer {
+    pub hover: Option<Pos2>,
+    /// Where it is, when that is in the zone.
+    pub over: Option<Pos2>,
+    pub pressed: bool,
+    pub down: bool,
+    pub released: bool,
+    pub now: f64,
+}
+
+impl Pointer {
+    /// Where it was pressed this frame, in the zone.
+    pub fn press(&self) -> Option<Pos2> {
+        self.over.filter(|_| self.pressed)
+    }
+}
+
+impl App {
+    /// The lower zone's height as it is drawn in a window `window_h` high.
+    pub(crate) fn lower_height(&self, window_h: f32) -> f32 {
+        height(self.lower_h, window_h)
+    }
+
+    /// Shows `lower` in the lower zone, or closes the zone when it shows it already.
+    pub(crate) fn toggle_lower(&mut self, lower: Lower) {
+        self.lower = if self.lower == Some(lower) { None } else { Some(lower) };
+        self.finish_level_edit(true);
+        self.finish_render_edit(true);
+        // A filter out of sight takes no more typing.
+        self.mixer.filtering = false;
+        self.mixer.press = crate::mixer::MixPress::None;
+    }
+
+    /// Where the lower zone was drawn last frame, whichever panel it shows.
+    pub fn lower_zone(&self) -> Option<Rect> {
+        self.shown_zone(self.lower?)
+    }
+
+    /// Where `lower` was drawn last frame, while the zone shows it.
+    pub(crate) fn shown_zone(&self, lower: Lower) -> Option<Rect> {
+        let zone = self.zone.of(lower);
+        (self.lower == Some(lower) && zone.is_positive()).then_some(zone)
+    }
+
+    /// Whether something lies over the window and takes the pointer from the zone.
+    fn lower_blocked(&self) -> bool {
+        self.palette.is_some() || self.context.is_some() || self.input_menu.is_some()
+    }
+
+    /// The pointer in `zone` this frame.
+    pub(crate) fn pointer_in(&self, ui: &egui::Ui, zone: Rect) -> Pointer {
+        let (hover, pressed, down, released, now) = ui.input(|i| {
+            (i.pointer.hover_pos(), i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.primary_released(), i.time)
+        });
+        let blocked = self.lower_blocked();
+        let over = hover.filter(|p| zone.contains(*p) && !blocked);
+        Pointer { hover, over, pressed: pressed && !blocked, down, released, now }
+    }
+
+    /// The lower zone, showing `lower` in all the room it is given: the panel takes the
+    /// pointer, then draws.
+    pub(crate) fn lower_panel(&mut self, ui: &mut egui::Ui, lower: Lower) {
+        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::hover());
+        let zone = resp.rect;
+        self.zone.shown = Some((lower, zone));
+        self.zone.window_h = ui.ctx().content_rect().height();
+        match lower {
+            Lower::Mixer => self.mixer(ui, &painter, zone),
+            Lower::Render => self.render_panel(ui, &painter, zone),
+            Lower::Audio => self.audio_panel(ui, &painter, zone),
+            Lower::Click => self.click_panel(ui, &painter, zone),
+            Lower::Media => self.media_panel(ui, &painter, zone),
+        }
+    }
+}
+
+/// The zone's ground, and its top edge, lit while it is dragged.
+pub(crate) fn draw_ground(painter: &Painter, t: &Theme, zone: Rect, lit: bool) {
+    painter.rect_filled(zone, 0.0, t.bg);
+    painter.line_segment(
+        [pos2(zone.left(), zone.top() + 0.5), pos2(zone.right(), zone.top() + 0.5)],
+        Stroke::new(1.0, if lit { t.accent } else { t.line }),
+    );
+}
+
+/// The buttons area of a settings row at `y` in `panel`, right of its label.
+pub(crate) fn setting_row(panel: Rect, y: f32) -> Rect {
+    Rect::from_min_max(pos2(panel.left() + LABEL_W, y), pos2(panel.right() - 6.0, y + SETTING_H))
+}
+
+/// `count` buttons side by side in a settings row, sharing its width but no wider than `most`.
+pub(crate) fn setting_buttons(row: Rect, count: usize, most: f32) -> impl Iterator<Item = Rect> {
+    let w = ((row.width() - 3.0 * (count as f32 - 1.0)) / count as f32).min(most);
+    (0..count).map(move |n| Rect::from_min_size(pos2(row.left() + n as f32 * (w + 3.0), row.top()), vec2(w, SETTING_H)))
+}
+
+/// A settings row's label, at the left of `panel`.
+pub(crate) fn setting_label(painter: &Painter, t: &Theme, panel: Rect, y: f32, text: &str) {
+    painter.text(pos2(panel.left() + 8.0, y), Align2::LEFT_CENTER, text, FontId::proportional(10.0), t.dim);
+}
+
+/// A button of a settings row: lit when it is what is set, its text cut to fit.
+pub(crate) fn setting_button(painter: &Painter, t: &Theme, r: Rect, text: &str, on: bool) {
+    painter.rect_filled(r, 3.0, if on { t.accent } else { t.line });
+    let ink = if on { t.bg } else { t.dim };
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), FontId::proportional(10.0), ink);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 4.0);
+    let galley = painter.layout_job(job);
+    painter.galley(r.center() - galley.size() * 0.5, galley, ink);
+}
+
+/// A job's line: its label, then how it stands, small, cut to `width`.
+pub(crate) fn job_line(painter: &Painter, t: &Theme, label: &str, state: &str, width: f32) -> std::sync::Arc<egui::Galley> {
+    let mut line = egui::text::LayoutJob::default();
+    line.append(label, 0.0, egui::TextFormat::simple(FontId::proportional(11.0), t.text));
+    line.append(&format!("  {state}"), 0.0, egui::TextFormat::simple(FontId::proportional(10.0), t.dim));
+    line.wrap = egui::text::TextWrapping::truncate_at_width(width);
+    painter.layout_job(line)
+}
+
+/// A job's bar, filled as far as it has come.
+pub(crate) fn draw_progress(painter: &Painter, t: &Theme, bar: Rect, fraction: f32) {
+    painter.rect_filled(bar, 2.0, t.groove);
+    painter.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * fraction, bar.height())), 2.0, t.meter);
+}
+
+/// The cross that cancels a running job.
+pub(crate) fn draw_cancel(painter: &Painter, t: &Theme, cancel: Rect) {
+    let c = cancel.shrink(3.5);
+    let stroke = Stroke::new(1.4, t.dim);
+    painter.line_segment([c.left_top(), c.right_bottom()], stroke);
+    painter.line_segment([c.right_top(), c.left_bottom()], stroke);
+}
