@@ -20,6 +20,7 @@ pub(crate) struct Takes {
 }
 
 /// Where a track is in the lanes.
+#[derive(Clone)]
 pub(crate) struct Row {
     pub track: TrackId,
     pub depth: usize,
@@ -69,6 +70,19 @@ pub(crate) struct Canvas<'a> {
     pub lanes: Rect,
     pub lane_clip: &'a Painter,
     pub head_clip: &'a Painter,
+}
+
+/// What is at `y` among `rows`, measured from the top of the first.
+pub(crate) fn spot_in(rows: &[Row], y: f32) -> Option<Spot> {
+    let y = y.max(0.0);
+    let row = rows.iter().rposition(|r| r.top <= y)?;
+    let r = &rows[row];
+    if y >= r.top + r.total() {
+        return None;
+    }
+    let below = y - r.top - r.h;
+    let lane = (below >= 0.0).then(|| ((below / r.sub) as usize).min(r.sub_rows().saturating_sub(1)));
+    Some(Spot { row, lane })
 }
 
 impl App {
@@ -121,15 +135,7 @@ impl App {
 
     /// What is at `y`, measured from the top of the first track. Above it is the first.
     pub(crate) fn spot(&self, y: f32) -> Option<Spot> {
-        let (y, rows) = (y.max(0.0), self.track_rows());
-        let row = rows.iter().rposition(|r| r.top <= y)?;
-        let r = &rows[row];
-        if y >= r.top + r.total() {
-            return None;
-        }
-        let below = y - r.top - r.h;
-        let lane = (below >= 0.0).then(|| ((below / r.sub) as usize).min(r.sub_rows().saturating_sub(1)));
-        Some(Spot { row, lane })
+        spot_in(&self.track_rows(), y)
     }
 
     /// The disclosure control of a track with takes, at the foot of its header.
@@ -261,7 +267,6 @@ impl App {
         let Some((id, _)) = zone.or_else(|| self.lane_hit(p, lanes)) else { return false };
         let Some(found) = self.session.project().item(id) else { return false };
         let (track, orig) = (found.track.id, Box::new(found.item.clone()));
-        let count = found.track.lanes.iter().map(|l| l.id).collect();
         let selection = &mut self.session.view_mut().selection;
         // `⇧` takes a take in or out at once; `⌘` does after the press, since it may become
         // a drag, in which `⌘` suspends snap.
@@ -286,7 +291,17 @@ impl App {
             // Worked as on any track: a trim leaves the audio where it is, as far as its
             // source reaches. The comp keeps to the item: a boundary on the edge follows it.
             Some((_, zone)) => Press::Item { id, zone, at: p, orig, moved: false, copy: false, bent: false, release },
-            None => Press::TakeMove { id, track, lanes: count, at: p, orig, moved: false, free: false, release },
+            None => Press::TakeMove {
+                id,
+                track,
+                rows: self.track_rows(),
+                at: p,
+                orig,
+                moved: false,
+                free: false,
+                copy: mods.alt,
+                release,
+            },
         };
         true
     }
@@ -329,23 +344,33 @@ impl App {
 
     /// A drag of an item in a lane row: to the lane row the pointer is level with, the empty
     /// one under them making a lane of its own, and in time only once it has gone `FREE`
-    /// points sideways, so that a change of lane keeps the take in time.
+    /// points sideways, so that a change of lane keeps the take in time. Over another track
+    /// it goes there: to a lane row of its takes, or to its main lane from its own row. With
+    /// `⌥` it is copied instead and the original stays. The rows are those of the press: a
+    /// preview adds and takes away lanes, which must not move what the pointer is over.
     fn drag_take_item(&mut self, p: Pos2, lanes: Rect, from_x: f32, snap: bool) {
         const FREE: f32 = 8.0;
-        let Press::TakeMove { id, track, lanes: held, orig, free, .. } = &mut self.press else { return };
+        let Press::TakeMove { id, track, rows, orig, free, copy, .. } = &mut self.press else { return };
         *free |= (p.x - from_x).abs() > FREE;
-        let (id, track, held, orig, free) = (*id, *track, held.clone(), orig.clone(), *free);
-        let rows = self.track_rows();
-        let Some(row) = rows.iter().find(|r| r.track == track) else { return };
-        let below = p.y - lanes.top() + self.scroll_y - row.top - row.h;
-        // Measured against the lanes there were at the press, not those of a preview.
+        let (id, track, rows, orig, free, copy) = (*id, *track, rows.clone(), orig.clone(), *free, *copy);
+        let y = p.y - lanes.top() + self.scroll_y;
+        let Some(own) = rows.iter().find(|r| r.track == track) else { return };
+        let over = spot_in(&rows, y).map(|spot| &rows[spot.row]).filter(|r| r.track != track);
+        let row = over.unwrap_or(own);
+        let below = y - row.top - row.h;
         let n = (below / row.sub).floor().max(0.0) as usize;
-        let lane = held.get(n).map_or("new".to_string(), |l| l.to_string());
+        let main = self.session.project().track(row.track).map(|t| t.lanes[0].id);
+        let lane = match (row.lanes.get(n), below < 0.0 || row.lanes.is_empty()) {
+            (_, true) if over.is_some() => main.map_or("new".to_string(), |m| m.to_string()),
+            (Some(l), _) => l.to_string(),
+            _ => "new".to_string(),
+        };
         let seconds = match free {
             true => self.moved_start(&orig, (p.x - from_x) as f64 / self.pps, snap) - orig.start,
             false => 0.0,
         };
-        self.preview("take.move_item", json!({ "item": id.to_string(), "lane": lane, "seconds": seconds }));
+        let action = if copy { "take.copy_item" } else { "take.move_item" };
+        self.preview(action, json!({ "item": id.to_string(), "lane": lane, "seconds": seconds, "track": row.track.to_string() }));
     }
 
     /// The comp boundaries in a track's own row, a thin line each: faint until the pointer

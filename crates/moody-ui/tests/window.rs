@@ -3870,3 +3870,267 @@ fn the_monitoring_setting_takes_only_its_three_modes() {
     let rig = Rig::open_with_files("monitor-setting", vec![wav("monitor-setting.wav")], None, Some("monitoring = \"loud\"\n"));
     assert_eq!(rig.app.settings_problems(), ["monitoring: it must be one of off, tape, always; off is used"]);
 }
+
+/// Tracks a, b, c, d, e with c and d put inside b, and b folded: shown are a, b and e.
+fn folded_middle(test: &str) -> (Rig, Vec<TrackId>) {
+    let mut rig = Rig::with_tracks(test, &["a", "b", "c", "d", "e"]);
+    let ids = rig.track_ids();
+    rig.drag(rig.header(2, 0.5), rig.header(1, 0.5), NONE);
+    rig.drag(rig.header(3, 0.5), rig.header(1, 0.5), NONE);
+    assert_eq!(rig.parent_of(ids[2]), Parent::Track(ids[1]));
+    assert_eq!(rig.parent_of(ids[3]), Parent::Track(ids[1]));
+    rig.click(rig.triangle(1), NONE);
+    assert!(rig.app.session().view().folded.contains(&ids[1]));
+    rig.wait(1.0);
+    assert_eq!(rig.app.layout().rows.len(), 3, "a, b and e are shown");
+    (rig, ids)
+}
+
+fn items_of(rig: &Rig, id: TrackId) -> usize {
+    rig.app.session().project().track(id).unwrap().items().count()
+}
+
+#[test]
+fn an_item_dragged_across_a_folded_folder_lands_on_the_track_below_it() {
+    let (mut rig, ids) = folded_middle("drag-over-fold");
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 2, 0.6));
+    rig.drag(from, to, CMD);
+    assert_eq!([0, 4].map(|n| items_of(&rig, ids[n])), [0, 2]);
+    assert_eq!([1, 2, 3].map(|n| items_of(&rig, ids[n])), [1, 1, 1], "the folder and the hidden children are as they were");
+    assert_eq!(rig.app.session().undo_title(), Some("Move items"));
+}
+
+#[test]
+fn an_alt_drag_across_a_folded_folder_copies_to_the_track_below_it() {
+    let (mut rig, ids) = folded_middle("alt-drag-over-fold");
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 2, 0.6));
+    rig.drag(from, to, ALT);
+    assert_eq!([0, 4].map(|n| items_of(&rig, ids[n])), [1, 2]);
+    assert_eq!([1, 2, 3].map(|n| items_of(&rig, ids[n])), [1, 1, 1]);
+}
+
+#[test]
+fn items_on_several_tracks_dragged_across_a_folded_folder_keep_their_distance() {
+    let (mut rig, ids) = folded_middle("block-over-fold");
+    // Select the items of a and of the folder, and drag the folder's one a row down.
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    rig.click(rig.at(2.0, 1, 0.6), SHIFT);
+    assert_eq!(rig.selected(), 2);
+    rig.wait(1.0);
+    rig.drag(rig.at(2.0, 1, 0.6), rig.at(2.0, 2, 0.6), CMD);
+    assert_eq!([0, 1, 4].map(|n| items_of(&rig, ids[n])), [0, 1, 2]);
+    assert_eq!([2, 3].map(|n| items_of(&rig, ids[n])), [1, 1], "the hidden children are untouched");
+}
+
+#[test]
+fn an_item_dropped_on_a_folded_folders_row_goes_on_the_folder_track_itself() {
+    let (mut rig, ids) = folded_middle("drop-on-fold");
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 1, 0.6));
+    rig.drag(from, to, CMD);
+    assert_eq!([0, 1, 2, 3, 4].map(|n| items_of(&rig, ids[n])), [0, 2, 1, 1, 1]);
+}
+
+/// Whether the File menu lists "Open a copy".
+fn in_file_menu(rig: &Rig) -> bool {
+    let file = rig.app.menus().into_iter().find(|m| m.title == "File").unwrap();
+    file.items.iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "project.open_copy", .. }))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_locked_project_offers_a_copy_that_opens_editable_and_leaves_the_original_alone() {
+    let mut first = Rig::new("open-copy");
+    first.wait(1.5);
+    let store = first.app.store().expect("saved after a second").clone();
+    assert!(!in_file_menu(&first), "not offered when nothing holds the project");
+    drop(first);
+    let mut other = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+    let lock = format!("{{\"pid\":{},\"host\":\"{}\",\"time\":1}}\n", other.id(), moody_core::host_name());
+    std::fs::create_dir_all(store.lock_file().parent().unwrap()).unwrap();
+    std::fs::write(store.lock_file(), &lock).unwrap();
+    let document = std::fs::read(store.document()).unwrap();
+
+    let mut rig = Rig::open("open-copy", vec![store.dir().to_path_buf()]);
+    assert!(rig.app.read_only().unwrap().contains("Open a copy"), "the notice says what to do");
+    assert!(in_file_menu(&rig), "it is in the File menu");
+    rig.key(Key::K, CMD);
+    assert!(rig.app.palette().unwrap().contains(&"project.open_copy"), "and in the palette");
+    rig.key(Key::Escape, NONE);
+    // A change made while read-only goes with the copy.
+    let from = rig.at(2.0, 0, 0.6);
+    rig.drag(from, from + vec2(60.0, 0.0), CMD);
+    let moved = rig.items(0)[0].start;
+    assert_eq!(moved, 1.0);
+    let items: Vec<_> = rig.tracks().iter().flat_map(|t| t.items().map(|i| (i.start, i.len))).collect();
+
+    rig.app.run_menu("project.open_copy");
+    rig.frame(vec![], NONE);
+    let copy = rig.app.store().unwrap().clone();
+    assert_eq!(copy.dir(), store.dir().parent().unwrap().join(format!("{} copy", store.name())));
+    assert!(rig.app.read_only().is_none(), "the copy is editable");
+    assert!(rig.app.message().starts_with("Opened a copy"), "{}", rig.app.message());
+    assert!(rig.app.message().contains("none copied"), "{}", rig.app.message());
+    let now: Vec<_> = rig.tracks().iter().flat_map(|t| t.items().map(|i| (i.start, i.len))).collect();
+    assert_eq!(now, items, "the same items, with the change");
+    assert!(copy.lock_file().is_file(), "with a lock of its own");
+    assert_eq!(std::fs::read_to_string(store.lock_file()).unwrap(), lock, "the other's lock is left alone");
+    assert_eq!(std::fs::read(store.document()).unwrap(), document, "the original is as it was");
+    assert!(!in_file_menu(&rig));
+
+    // Edits are saved to the copy now.
+    rig.wait(1.0);
+    let from = rig.at(2.0, 0, 0.6);
+    rig.drag(from, from + vec2(60.0, 0.0), CMD);
+    rig.wait(5.0);
+    let (_, saved) = moody_core::Store::open(copy.dir()).unwrap();
+    assert_ne!(saved.all_tracks()[0].items().next().unwrap().start, moved, "the edit reached the copy");
+    assert_eq!(std::fs::read(store.document()).unwrap(), document);
+    other.kill().unwrap();
+    other.wait().unwrap();
+}
+
+/// The point `secs` along lane row `lane` (0 is the main lane) of the track on `row`, `part` of
+/// the way down, when that track's takes are shown.
+fn in_lane_of(rig: &Rig, secs: f64, row: usize, lane: usize, part: f32) -> egui::Pos2 {
+    let l = rig.app.layout();
+    let (top, h) = l.rows[row];
+    pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.lanes.top() + top + h + (lane as f32 + part) * l.sub_h)
+}
+
+/// A window of two tracks, both with a take recorded over them from 1 to 3 s, and takes shown.
+fn two_with_takes(test: &str) -> Rig {
+    let mut rig = Rig::new(test);
+    rig.record(0, 1.0, 3.0);
+    rig.record(1, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    assert_eq!(rig.app.session().view().takes_shown.len(), 2);
+    rig.wait(1.0);
+    rig
+}
+
+#[test]
+fn an_alt_drag_of_a_take_copies_it_to_another_lane_or_a_new_one_and_leaves_the_comp() {
+    let mut rig = Rig::new("take-copy");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let (take, first, comp, start) = (rig.lane_item(2), rig.lane_item(1), rig.comp(0), rig.app.session().project().clone());
+    // Onto the first take, a second later: the copy follows the pointer while it lasts.
+    let (from, to) = (rig.on_lane(2.0, 2, 0.6), rig.on_lane(3.05, 1, 0.6));
+    rig.press(from, ALT);
+    rig.move_to(from + vec2(30.0, 0.0), ALT);
+    rig.move_to(to, ALT);
+    assert_eq!(rig.tracks()[0].lanes[1].items.len(), 2, "the copy is there while the drag lasts");
+    assert_eq!(rig.lane_item(2), take, "and the take is where it was");
+    rig.release(to, ALT);
+    let t = rig.tracks()[0];
+    assert_eq!((t.lanes[1].items.len(), t.lanes[2].items.clone()), (2, vec![take.clone()]));
+    let copy = t.lanes[1].items.iter().find(|i| i.id != first.id).unwrap();
+    assert_eq!((copy.start, copy.len), (2.0, take.len));
+    assert_eq!(rig.app.session().view().selection.items, [copy.id].into(), "the copy is selected");
+    assert_eq!(rig.comp(0), comp, "the ranges are as they were");
+    assert_eq!(rig.app.session().undo_title(), Some("Copy take item"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.app.session().project(), &start, "one undo step");
+
+    // On the empty row under the last lane: a lane of its own, the original stays.
+    rig.wait(1.0);
+    rig.drag(rig.on_lane(2.0, 2, 0.6), rig.on_lane(2.0, 3, 0.6) + vec2(5.0, 0.0), ALT);
+    let t = rig.tracks()[0];
+    assert_eq!(t.lanes.len(), 4);
+    assert_eq!(t.lanes[2].items, std::slice::from_ref(&take));
+    assert_eq!((t.lanes[3].items.len(), t.lanes[3].items[0].start), (1, take.start));
+    assert_eq!(rig.comp(0), comp);
+    rig.key(Key::Z, CMD);
+
+    // Without ⌥ the same drag moves it.
+    rig.wait(1.0);
+    rig.drag(rig.on_lane(2.0, 2, 0.6), rig.on_lane(2.0, 3, 0.6) + vec2(5.0, 0.0), NONE);
+    assert_eq!(rig.app.session().undo_title(), Some("Move take item"));
+}
+
+#[test]
+fn a_take_dragged_to_another_tracks_lanes_or_main_row_moves_there() {
+    let mut rig = two_with_takes("take-to-track");
+    let (take, start) = (rig.lane_item(2), rig.app.session().project().clone());
+    let theirs = rig.tracks()[1].lanes[1].items.len();
+    // Onto a take lane of the second track.
+    let to = in_lane_of(&rig, 2.0, 1, 1, 0.6) + vec2(5.0, 0.0);
+    rig.drag(rig.on_lane(2.0, 2, 0.6), to, NONE);
+    let t = rig.tracks();
+    assert_eq!(t[0].lanes.len(), 2, "the lane it left empty goes");
+    assert_eq!(t[1].lanes[1].items.len(), theirs + 1);
+    assert!(t[1].lanes[1].items.iter().any(|i| i.id == take.id && i.start == take.start));
+    assert!(
+        t[0].comp.iter().all(|seg| t[0].lane(seg.lane).is_some()) && t[1].comp.iter().all(|seg| t[1].lane(seg.lane).is_some())
+    );
+    assert_eq!(rig.app.session().undo_title(), Some("Move take item"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.app.session().project(), &start);
+
+    // Onto the empty row under the lanes of the second track: a lane of its own there.
+    rig.wait(1.0);
+    let rows = rig.tracks()[1].lanes.len();
+    rig.drag(rig.on_lane(2.0, 2, 0.6), in_lane_of(&rig, 2.0, 1, rows, 0.5) + vec2(5.0, 0.0), NONE);
+    assert_eq!(rig.tracks()[1].lanes.len(), rows + 1);
+    assert_eq!(rig.tracks()[1].lanes[rows].items[0].id, take.id);
+    rig.key(Key::Z, CMD);
+
+    // Onto the second track's own row: an ordinary item of its main lane.
+    rig.wait(1.0);
+    let main = rig.tracks()[1].lanes[0].items.len();
+    rig.drag(rig.on_lane(2.0, 2, 0.6), rig.at(2.0, 1, 0.5) + vec2(5.0, 0.0), NONE);
+    let t = rig.tracks();
+    assert_eq!(t[1].lanes[0].items.len(), main + 1);
+    assert!(t[1].comp_with(take.id).is_none() && t[0].comp_with(take.id).is_none());
+    assert_eq!(t[0].lanes.len(), 2);
+}
+
+#[test]
+fn a_comp_dragged_down_to_another_track_goes_there_with_its_takes_in_one_undo_step() {
+    let mut rig = Rig::new("comp-to-track");
+    rig.record(0, 1.0, 3.0);
+    let start = rig.app.session().project().clone();
+    let comp = rig.tracks()[0].comps[0].clone();
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    assert_eq!(rig.comps(), [comp.id].into());
+    rig.wait(1.0);
+    rig.drag(rig.at(2.0, 0, 0.6), rig.at(2.0, 1, 0.6), CMD);
+    let t = rig.tracks();
+    assert!(!t[0].has_takes() && t[0].comps.is_empty(), "the track it left has no takes");
+    assert_eq!((t[1].comps.len(), t[1].comps[0].id, t[1].comps[0].start), (1, comp.id, comp.start));
+    assert_eq!(t[1].lanes.len(), 3, "its two takes, each on a lane of its own");
+    assert_eq!(rig.comp(1), [(0.0, 1.0, 1), (1.0, 3.0, 2), (3.0, 4.0, 1)]);
+    assert_eq!(t[1].lanes[0].items.len(), 1, "what the track had is where it was");
+    assert_eq!(rig.comps(), [comp.id].into(), "still selected");
+    assert_eq!(rig.app.session().undo_title(), Some("Move items"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.app.session().project(), &start);
+}
+
+#[test]
+fn the_fades_of_a_comp_show_over_its_take_rows_where_they_show_in_the_top_row() {
+    let mut rig = Rig::new("comp-fades-in-rows");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, NONE);
+    let comp = rig.tracks()[0].comps[0].id.to_string();
+    for (action, seconds) in [("comp.set_fade_in", 1.0), ("comp.set_fade_out", 0.5)] {
+        rig.app.session_mut().run(action, serde_json::json!({ "comp": comp, "seconds": seconds })).unwrap();
+    }
+    // Curves are lines of points; the take rows are the two lanes under the main lane.
+    let curves = |rig: &Rig| rig.output.shapes.iter().filter(|c| matches!(&c.shape, egui::Shape::Path(_))).count();
+    rig.move_to(rig.at(2.0, 0, 0.5), NONE);
+    let quiet = curves(&rig);
+    rig.move_to(rig.at(0.3, 0, 0.5), NONE);
+    assert_eq!(curves(&rig), quiet + 3, "the fade in over the comp, and over each of its two take rows");
+    rig.move_to(rig.at(3.8, 0, 0.5), NONE);
+    assert_eq!(curves(&rig), quiet + 3, "and the fade out");
+    // Over a take row itself the comp's fade is not shown: only the top row asks for it.
+    rig.move_to(rig.on_lane(0.3, 2, 0.5), NONE);
+    assert_eq!(curves(&rig), quiet);
+    // Hidden takes have no rows to show them in: only the top row's.
+    rig.key(Key::T, NONE);
+    rig.move_to(rig.at(2.0, 0, 0.5), NONE);
+    let hidden = curves(&rig);
+    rig.move_to(rig.at(0.3, 0, 0.5), NONE);
+    assert_eq!(curves(&rig), hidden + 1);
+}

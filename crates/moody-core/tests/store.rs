@@ -1,4 +1,4 @@
-use moody_core::{Session, Store, new_idea_dir};
+use moody_core::{Copied, Lock, Session, Store, new_idea_dir};
 use moody_model::*;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -170,4 +170,56 @@ fn recordings_get_a_fresh_file_named_after_the_track() {
     assert_ne!(store.recording_path("Gtr L/R").unwrap(), first);
     assert_eq!(store.source_path(&first), format!("audio/{name}"));
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}
+
+#[test]
+fn a_copy_is_a_whole_project_beside_the_original_and_leaves_it_alone() {
+    let root = scratch("copy").join("Song");
+    let store = Store::create(&root).unwrap();
+    let project = sample(&store);
+    store.save(&project).unwrap();
+    fs::write(store.audio_dir().join("Guitar 1.wav"), b"recording").unwrap();
+    fs::write(root.join("notes.jsonl"), "{}\n").unwrap();
+    fs::create_dir_all(root.join(".moody")).unwrap();
+    fs::write(root.join(".moody/lock"), "held").unwrap();
+    fs::write(store.view_file(), "{}").unwrap();
+    let before = fs::read(store.document()).unwrap();
+
+    // The copy is of the project as it is open, with a change that is not saved.
+    let mut changed = project.clone();
+    changed.sources[0].hash = "changed".into();
+    let (copy, copied) = store.copy_to_sibling(&changed).unwrap();
+    assert_eq!(copy.dir(), root.parent().unwrap().join("Song copy"));
+    assert_eq!(copied, Copied { linked: 1, referred: 0 });
+    assert_eq!(fs::read(store.document()).unwrap(), before, "the original is as it was");
+    assert!(Store::is_project(copy.dir()) && copy.document().ends_with("Song copy.moody"));
+
+    let (opened, read) = Store::open(copy.dir()).unwrap();
+    assert_eq!(read, changed, "the copy plays the same items");
+    assert_eq!(fs::read(opened.resolve(&read.sources[0].path)).unwrap(), b"recording", "its audio is in its own folder");
+    assert_eq!(opened.resolve(&read.sources[1].path), Path::new("/Volumes/Samples/kick.wav"));
+    assert!(copy.dir().join("notes.jsonl").is_file() && copy.view_file().is_file());
+    assert!(!copy.lock_file().exists(), "the other's lock is not carried over");
+    // It is editable and has a lock of its own.
+    let lock = Lock::acquire(&opened).expect("nobody holds the copy");
+    assert!(copy.lock_file().is_file() && store.lock_file().is_file());
+    drop(lock);
+
+    // A second copy does not take the name of the first.
+    let (again, _) = store.copy_to_sibling(&project).unwrap();
+    assert_eq!(again.dir(), root.parent().unwrap().join("Song copy 2"));
+}
+
+#[test]
+fn a_recording_that_cannot_be_linked_is_referred_to_and_never_copied() {
+    let root = scratch("copy-refer").join("Song");
+    let store = Store::create(&root).unwrap();
+    let project = sample(&store);
+    store.save(&project).unwrap();
+    // The file of the recording is not there to link.
+    let (copy, copied) = store.copy_to_sibling(&project).unwrap();
+    assert_eq!(copied, Copied { linked: 0, referred: 1 });
+    let (opened, read) = Store::open(copy.dir()).unwrap();
+    assert_eq!(opened.resolve(&read.sources[0].path), store.audio_dir().join("Guitar 1.wav"));
+    assert!(fs::read_dir(copy.audio_dir()).unwrap().next().is_none());
 }

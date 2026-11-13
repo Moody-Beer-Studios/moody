@@ -167,6 +167,94 @@ impl Store {
     }
 }
 
+/// What `Store::copy_to_sibling` did with the audio of the project.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Copied {
+    /// Files of `audio/` hard-linked into the copy: no bytes are copied.
+    pub linked: usize,
+    /// Files that could not be linked, which the copy refers to in the original's folder.
+    pub referred: usize,
+}
+
+impl Store {
+    /// Writes `project` (this project's document as it is now, which may hold changes not
+    /// saved) as a new project in a folder beside this one, named "<name> copy" and, when
+    /// that is taken, "<name> copy 2" and on. Recordings never change after they are
+    /// written, so those inside the project folder are hard-linked rather than copied: the
+    /// copy is whole and costs no disk. Where a link cannot be made (another disk, a file
+    /// system without them) the copy refers to the original's file by its absolute path
+    /// instead; gigabytes are never copied silently. Sources outside the folder stay as
+    /// they were. Notes, presets and the view come along; `.moody/` (journal, lock) does not.
+    /// The original is not touched.
+    pub fn copy_to_sibling(&self, project: &Project) -> Result<(Store, Copied), StoreError> {
+        let parent = self.dir.parent().ok_or_else(|| StoreError(format!("{} has no folder around it", self.dir.display())))?;
+        let base = format!("{} copy", self.name());
+        let mut dir = parent.join(&base);
+        let mut n = 2;
+        while dir.exists() {
+            dir = parent.join(format!("{base} {n}"));
+            n += 1;
+        }
+        let copy = Store::create(&dir)?;
+        let result = self.fill_copy(&copy, project);
+        if result.is_err() {
+            // Nothing half-made is left beside the original.
+            let _ = fs::remove_dir_all(&dir);
+        }
+        result.map(|copied| (copy, copied))
+    }
+
+    fn fill_copy(&self, copy: &Store, project: &Project) -> Result<Copied, StoreError> {
+        let mut project = project.clone();
+        let mut copied = Copied::default();
+        for source in &mut project.sources {
+            if Path::new(&source.path).is_absolute() {
+                continue;
+            }
+            let (from, to) = (self.resolve(&source.path), copy.resolve(&source.path));
+            if let Some(dir) = to.parent() {
+                fs::create_dir_all(dir).map_err(io(dir))?;
+            }
+            match fs::hard_link(&from, &to) {
+                Ok(()) => copied.linked += 1,
+                Err(_) => {
+                    source.path = from.to_string_lossy().to_string();
+                    copied.referred += 1;
+                }
+            }
+        }
+        copy.save(&project)?;
+        // Small files that belong to the project; a missing one is simply not there.
+        let notes = self.dir.join("notes.jsonl");
+        if notes.is_file() {
+            fs::copy(&notes, copy.dir.join("notes.jsonl")).map_err(io(&notes))?;
+        }
+        let presets = self.dir.join("presets");
+        if presets.is_dir() {
+            copy_dir(&presets, &copy.dir.join("presets"))?;
+        }
+        let view = self.view_file();
+        if view.is_file() {
+            let to = copy.view_file();
+            if let Some(dir) = to.parent() {
+                fs::create_dir_all(dir).map_err(io(dir))?;
+            }
+            fs::copy(&view, &to).map_err(io(&view))?;
+        }
+        Ok(copied)
+    }
+}
+
+/// Copies the files of `from` and its folders into `to`.
+fn copy_dir(from: &Path, to: &Path) -> Result<(), StoreError> {
+    fs::create_dir_all(to).map_err(io(to))?;
+    for entry in fs::read_dir(from).map_err(io(from))?.flatten() {
+        let (path, target) = (entry.path(), to.join(entry.file_name()));
+        if path.is_dir() { copy_dir(&path, &target)? } else { fs::copy(&path, &target).map(|_| ()).map_err(io(&path))? }
+    }
+    Ok(())
+}
+
 /// A folder for a new untitled project inside `ideas`, named after the current date and
 /// time (R-9). Nothing is created on disk.
 pub fn new_idea_dir(ideas: &Path) -> PathBuf {

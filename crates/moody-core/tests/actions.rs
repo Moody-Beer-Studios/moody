@@ -1258,3 +1258,48 @@ fn an_item_fade_takes_a_bend_clamped_keeps_it_when_resized_or_reshaped_and_undoe
     f.s.run("item.set_fade_in", json!({ "seconds": 0.5 })).unwrap();
     assert_eq!(item(&f.s, f.item).fade_in.bend, 0.0);
 }
+
+/// Tracks a (the item), b with c and d inside it, folded, and e: shown are a, b and e.
+fn folded_fixture() -> (Fixture, TrackId, [TrackId; 2], TrackId) {
+    let mut f = fixture();
+    let root = Parent::Composition(f.s.view().composition);
+    let (c, d, e) = (Track::new("C"), Track::new("D"), Track::new("E"));
+    let (c_id, d_id, e_id) = (c.id, d.id, e.id);
+    let second = f.second;
+    f.s.edit("More tracks", |t| {
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Track(second), index: 0 }, track: c })?;
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Track(second), index: 1 }, track: d })?;
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 2 }, track: e })
+    })
+    .unwrap();
+    f.s.view_mut().folded.insert(second);
+    (f, second, [c_id, d_id], e_id)
+}
+
+#[test]
+fn moving_by_tracks_counts_the_rows_shown_and_not_those_a_folded_folder_hides() {
+    let (mut f, folder, hidden, last) = folded_fixture();
+    select(&mut f.s, &[f.item]);
+    f.s.run("item.move_by", json!({ "tracks": 1 })).unwrap();
+    assert_eq!(f.s.project().item(f.item).unwrap().track.id, folder, "one row down is the folder itself");
+    f.s.run("item.move_by", json!({ "tracks": 1 })).unwrap();
+    assert_eq!(f.s.project().item(f.item).unwrap().track.id, last);
+    f.s.run("item.move_by", json!({ "tracks": 5 })).unwrap();
+    assert_eq!(f.s.project().item(f.item).unwrap().track.id, last, "held back at the last row");
+    f.s.run("item.duplicate_to", json!({ "tracks": -2 })).unwrap();
+    assert_eq!(items(&f.s).len(), 2);
+    assert!(hidden.iter().all(|id| f.s.project().track(*id).unwrap().items().count() == 0));
+}
+
+#[test]
+fn an_item_on_a_hidden_track_moves_from_the_row_of_the_folder_that_hides_it() {
+    let (mut f, folder, hidden, last) = folded_fixture();
+    let lane = f.s.project().track(hidden[1]).unwrap().lanes[0].id;
+    let item = f.s.project().item(f.item).unwrap().item.clone();
+    f.s.edit("Put one in", |t| t.apply(Op::InsertItem { lane, item: Item { id: ItemId::new(), ..item } })).unwrap();
+    let others: Vec<ItemId> = items(&f.s).iter().filter(|i| i.id != f.item).map(|i| i.id).collect();
+    select(&mut f.s, &others);
+    f.s.run("item.move_by", json!({ "tracks": 1 })).unwrap();
+    let moved = f.s.project().track(last).unwrap().items().count();
+    assert_eq!((moved, f.s.project().track(folder).unwrap().items().count()), (1, 0));
+}

@@ -1200,6 +1200,34 @@ impl App {
         }
     }
 
+    /// Writes the project as it is now to a folder of its own beside the original and opens
+    /// that, editable, with a lock of its own: what to do with a project another Moody has
+    /// open. The original is not touched, and recordings are linked, never copied.
+    fn open_copy(&mut self) {
+        let Some(store) = self.store.clone().filter(|_| self.other.is_some()) else {
+            return self.message = "nothing to copy: the project is not read-only".into();
+        };
+        self.session.commit_preview();
+        match store.copy_to_sibling(self.session.project()) {
+            Ok((copy, copied)) => {
+                self.open(copy.dir());
+                // After `open`, which may have a message of its own.
+                let s = |n: usize| if n == 1 { "" } else { "s" };
+                let audio = match (copied.linked, copied.referred) {
+                    (linked, 0) => format!("{linked} recording{} linked, none copied", s(linked)),
+                    (linked, referred) => {
+                        format!(
+                            "{linked} linked, {referred} recording{} not linkable and read from the original folder",
+                            s(referred)
+                        )
+                    }
+                };
+                self.message = format!("Opened a copy, {} ({audio})", copy.name());
+            }
+            Err(e) => self.message = format!("cannot copy: {e}"),
+        }
+    }
+
     /// Writes the document to the project folder. An untitled project gets its folder,
     /// in the Ideas folder, the first time there is something to save.
     pub fn save(&mut self) {
@@ -1390,6 +1418,7 @@ impl App {
             "transport.stop_and_return" => self.stop_and_return(),
             "transport.toggle_loop" => self.toggle_loop(),
             "project.save" => self.save(),
+            "project.open_copy" => self.open_copy(),
             "audio.measure_latency" => self.measure_latency(),
             "sim.unplug" => self.engine.sim_unplug(),
             "sim.unplug_input" => self.engine.sim_unplug_input(),
@@ -2041,7 +2070,7 @@ impl App {
     pub fn read_only(&self) -> Option<String> {
         let held = self.other.as_ref()?;
         let host = if held.host == moody_core::host_name() { String::new() } else { format!(" on {}", held.host) };
-        Some(format!("Read-only: open in another Moody (pid {}{host})", held.pid))
+        Some(format!("Read-only: open in another Moody (pid {}{host}). File > Open a copy keeps your changes", held.pid))
     }
 
     /// How many audio files are still being loaded.

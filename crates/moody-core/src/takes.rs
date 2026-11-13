@@ -1,14 +1,14 @@
 //! Take lanes and the comp (SPEC C-1 to C-6). These actions change which lane plays when,
 //! and the lanes themselves; none of them cuts, trims or moves an item, except
 //! `comp.flatten`, which is asked for by name (C-5), `comp.trim`, which trims the takes
-//! at the edge of a comp, `comp.move`, which moves its takes, and `take.move_item`, which
-//! moves one item among the lanes.
+//! at the edge of a comp, `comp.move`, which moves its takes, and `take.move_item` and
+//! `take.copy_item`, which move or copy one item among the lanes, those of other tracks too.
 
 use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, TIMELINE, always, edit, has_tracks};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
-use moody_model::comp::{assign, keep_heard, overlay, spans, tidy, within};
+use moody_model::comp::{assign, join, keep_heard, overlay, spans, tidy, within};
 use moody_model::{Comp, CompId, CompSeg, Fade, FadeShape, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN, Op, Track, TrackId};
 
 /// A boundary given as a time is found within this of where it is.
@@ -61,10 +61,11 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("item", "An item's id, on a lane of a track with takes", None),
         Param::text(
             "lane",
-            "The lane of the same track it goes to; the main lane makes it an ordinary item, \"new\" a new take lane at the bottom",
+            "The lane it goes to, of any track; a main lane makes it an ordinary item, \"new\" a new take lane at the bottom",
             None,
         ),
         Param::num("seconds", "Distance in seconds; negative is earlier", Some(0.0)),
+        Param::text("track", "With \"new\": the track that gets the lane; empty is the item's own", Some("")),
     ];
     const RENAME: &[Param] = &[Param::text("lane", "A lane's id", None), Param::text("name", "The new name", None)];
     const MOVE: &[Param] =
@@ -98,6 +99,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("comp.trim", "Trim comp", TIMELINE, TRIM, always, trim_comp),
         edit("comp.move", "Move comp", TIMELINE, COMP_MOVE, always, move_comp),
         edit("take.move_item", "Move take item", TIMELINE, MOVE_ITEM, always, move_item),
+        edit("take.copy_item", "Copy take item", TIMELINE, MOVE_ITEM, always, copy_item),
         edit("take.rename", "Rename take", TIMELINE, RENAME, always, |t, a| {
             let name = a.text("name").trim().to_string();
             if name.is_empty() {
@@ -344,30 +346,42 @@ fn move_comp(t: &mut Txn, args: &Args) -> Result<(), Error> {
     Ok(())
 }
 
-/// Moves one item of a track with takes to another of its lanes, the main lane included,
-/// and by `seconds` in time. The comp goes with it: in time, the parts of segments over
-/// it ride along; to another take lane they go to that lane; to the main lane they are
-/// dropped, as the main lane plays it there now; and from the main lane, segments are made
-/// for it where it was heard. A lane it leaves empty stays. `"new"` as the lane puts it on
-/// a take lane of its own, added below the others.
+/// The lane an item goes to by the `lane` argument, and the track that has it. `"new"` makes a
+/// take lane at the bottom of the `track` argument's track, or of `own` when there is none.
+fn target_lane(t: &mut Txn, args: &Args, own: &Track) -> Result<(TrackId, LaneId), Error> {
+    let lane = args.text("lane");
+    if lane == "new" {
+        let track = match args.text("track") {
+            "" => own.id,
+            _ => track_arg(t, args)?.id,
+        };
+        return Ok((track, new_take(t, track, Vec::new())?));
+    }
+    let to: LaneId = lane.parse().map_err(|_| Error::Refused(format!("\"{lane}\" is not a lane id")))?;
+    let (track, _) = t.project().lane(to).ok_or_else(|| Error::Refused(format!("there is no lane {to}")))?;
+    Ok((track.id, to))
+}
+
+/// Moves one item of a track with takes to another lane, of its track or another, the main
+/// lane included, and by `seconds` in time. The comp goes with it: in time, the parts of
+/// segments over it ride along; to a take lane they go to that lane; to a main lane they
+/// are dropped, as the main lane plays it there; and from a main lane, segments are made
+/// for it where it was heard. On another track it is the same: the source loses the
+/// segments over the item, the target gets them on the lane, and the item, now a take
+/// there, joins the comp it lands on or founds one (`comp::settle`), as when any item moves
+/// between tracks. A lane it leaves empty goes. `"new"` as the lane puts it on a take lane
+/// of its own, added below the others.
 fn move_item(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let text = args.text("item");
     let id: ItemId = text.parse().map_err(|_| Error::Refused(format!("\"{text}\" is not an item id")))?;
     let found = t.project().item(id).ok_or_else(|| Error::Refused(format!("there is no item {id}")))?;
     let (track, from, item) = (found.track.clone(), found.lane.id, found.item.clone());
-    let lane = args.text("lane");
     let by = args.num("seconds").max(-item.start);
     if !by.is_finite() {
         return Err(Error::Refused("a move is a number of seconds".into()));
     }
     // The empty row under the lanes: the item goes to a take lane made for it, in this step.
-    let to: LaneId = match lane {
-        "new" => new_take(t, track.id, Vec::new())?,
-        _ => lane.parse().map_err(|_| Error::Refused(format!("\"{lane}\" is not a lane id")))?,
-    };
-    if lane != "new" && track.lane(to).is_none() {
-        return Err(Error::Refused(format!("lane {to} is not on the track item {id} is on")));
-    }
+    let (target, to) = target_lane(t, args, &track)?;
     let moved = Item { start: item.start + by, ..item.clone() };
     if to == from {
         // The comp rides along by itself (`comp::fit`).
@@ -395,16 +409,121 @@ fn move_item(t: &mut Txn, args: &Args) -> Result<(), Error> {
     if from == main {
         over = keep_heard(&track, std::slice::from_ref(&item), to);
     }
-    let mut comp = kept;
-    if to != main {
-        for seg in over {
-            comp = overlay(&comp, CompSeg { start: seg.start + by, end: seg.end + by, lane: to, ..seg });
+    if target == track.id {
+        let mut comp = kept;
+        if to != main {
+            for seg in over {
+                comp = overlay(&comp, CompSeg { start: seg.start + by, end: seg.end + by, lane: to, ..seg });
+            }
         }
+        tidy(&mut comp);
+        t.apply(Op::RemoveItem(id))?;
+        t.apply(Op::InsertItem { lane: to, item: moved })?;
+        return set_comp(t, &track, comp);
     }
-    tidy(&mut comp);
+    // To another track: its comp is laid over with what was heard of the item.
+    let other = t.project().track(target).expect("the lane was found on this track").clone();
+    let on_take_lane = other.lanes[0].id != to;
+    set_comp(t, &track, kept)?;
     t.apply(Op::RemoveItem(id))?;
     t.apply(Op::InsertItem { lane: to, item: moved })?;
-    set_comp(t, &track, comp)
+    if on_take_lane {
+        t.view.takes_shown.insert(target);
+        let comp = over.into_iter().fold(other.comp.clone(), |comp, seg| {
+            overlay(&comp, CompSeg { start: seg.start + by, end: seg.end + by, lane: to, ..seg })
+        });
+        set_comp(t, &other, comp)?;
+    }
+    Ok(())
+}
+
+/// Copies one item to a lane, of its track or another, `seconds` later: the copy has an
+/// id of its own and is selected alone. The comp does not change, so nothing is heard
+/// differently until the copy is chosen with a swipe; a copy on a take lane joins the comp
+/// it lands on or founds one, and one on a main lane is an ordinary item.
+fn copy_item(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let text = args.text("item");
+    let id: ItemId = text.parse().map_err(|_| Error::Refused(format!("\"{text}\" is not an item id")))?;
+    let found = t.project().item(id).ok_or_else(|| Error::Refused(format!("there is no item {id}")))?;
+    let (track, item) = (found.track.clone(), found.item.clone());
+    let by = args.num("seconds").max(-item.start);
+    if !by.is_finite() {
+        return Err(Error::Refused("a move is a number of seconds".into()));
+    }
+    let (_, to) = target_lane(t, args, &track)?;
+    let copy = Item { id: ItemId::new(), start: item.start + by, ..item };
+    t.view.selection.items = [copy.id].into();
+    t.view.selection.comps.clear();
+    t.apply(Op::InsertItem { lane: to, item: copy })
+}
+
+/// Moves `comp` of the track `from` to the track `to`, `by` seconds later, with all its
+/// takes. Its takes go on lanes of their own at the bottom of the target, one for each lane
+/// of the source they were on, with the lane's name (a new one when taken) and mute; the
+/// source keeps the lanes that other comps still have items on, and loses the others. The
+/// comp keeps its id, level and fades, and the parts of the source's comp over it go with
+/// it. It lands as a recording or a swipe does: where it is laid over what the target
+/// plays, its ranges win, the main lane under it stays as it is, and a comp of the target
+/// that it comes over becomes one with it (`comp::join`). Takes the target shows are shown.
+pub(crate) fn move_comp_to(t: &mut Txn, from: TrackId, comp: &Comp, to: TrackId, by: f64) -> Result<(), Error> {
+    let source = t.project().track(from).ok_or_else(|| Error::Refused(format!("there is no track {from}")))?.clone();
+    if from == to {
+        for item in source.take_items().filter(|i| comp.items.contains(&i.id)) {
+            t.apply(Op::SetItem(Item { start: item.start + by, ..item.clone() }))?;
+        }
+        return Ok(());
+    }
+    let target = t.project().track(to).ok_or_else(|| Error::Refused(format!("there is no track {to}")))?.clone();
+    let mut lanes: Vec<(LaneId, Lane)> = Vec::new();
+    for lane in &source.lanes[1..] {
+        let items: Vec<Item> =
+            lane.items.iter().filter(|i| comp.items.contains(&i.id)).map(|i| Item { start: i.start + by, ..i.clone() }).collect();
+        if items.is_empty() {
+            continue;
+        }
+        let mut name = lane.name.clone();
+        let mut n = target.lanes.len() + lanes.len() + 1;
+        while target.lanes.iter().chain(lanes.iter().map(|(_, l)| l)).any(|l| l.name == name) {
+            name = format!("Take {n}");
+            n += 1;
+        }
+        let mut moved = Lane::new(name);
+        (moved.mute, moved.items) = (lane.mute, items);
+        lanes.push((lane.id, moved));
+    }
+    // The source's ranges over the comp, cut out of its comp and put on the new lanes.
+    let (mut stays, mut goes) = (Vec::new(), Vec::new());
+    for seg in &source.comp {
+        let new = lanes.iter().find(|(old, _)| *old == seg.lane).map(|(_, l)| l.id);
+        let (a, b) = (seg.start.max(comp.start), seg.end.min(comp.end));
+        let Some(new) = new.filter(|_| b - a > 1e-9) else {
+            stays.push(*seg);
+            continue;
+        };
+        if seg.start < a {
+            stays.push(CompSeg { end: a, ..*seg });
+        }
+        if seg.end > b {
+            stays.push(CompSeg { start: b, ..*seg });
+        }
+        goes.push(CompSeg { start: a + by, end: b + by, lane: new, ..*seg });
+    }
+    set_comp(t, &source, stays)?;
+    for item in source.take_items().filter(|i| comp.items.contains(&i.id)) {
+        t.apply(Op::RemoveItem(item.id))?;
+    }
+    let rest: Vec<Comp> = source.comps.iter().filter(|c| c.id != comp.id).cloned().collect();
+    t.apply(Op::SetComps { track: from, comps: rest })?;
+    for (_, lane) in &lanes {
+        let index = t.project().track(to).expect("the target was just found").lanes.len();
+        t.apply(Op::InsertLane { track: to, index, lane: lane.clone() })?;
+    }
+    let laid = goes.into_iter().fold(target.comp.clone(), |laid, seg| overlay(&laid, seg));
+    t.apply(Op::SetComp { track: to, comp: laid })?;
+    let arrived = Comp { start: comp.start + by, end: comp.end + by, ..comp.clone() };
+    t.apply(Op::SetComps { track: to, comps: join(&target.comps, arrived) })?;
+    t.view.takes_shown.insert(to);
+    Ok(())
 }
 
 /// The crossfade at the boundary at `at` (C-4).

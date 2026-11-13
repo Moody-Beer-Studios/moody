@@ -93,6 +93,12 @@ Every track has a height of its own: dragging the lower edge of a header sets it
 selected tracks when the header is one of them, and a double-click there puts it back to
 the default. The zoom gestures still scale all tracks together.
 
+A folded folder hides its children, and a drag of items counts the rows it crosses as they
+are shown: from the track above a folded folder to the one below it is two rows, however
+many tracks are inside. Dropped on the folder's own row, items go on the folder track itself,
+which can hold items like any track (P3); the hidden children are never touched by a drag,
+and an item of a hidden child that is still selected moves from the row of its folder.
+
 Every track header has a **level meter** at its right edge, clear of the buttons and the grip:
 two thin bars, left and right (one for a mono input), on a scale from -60 dB to 0 dB, drawn
 in the hot colour from -6 dB up. A thin line holds the highest level for 1.5 s, and a mark at
@@ -285,6 +291,24 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   run across comp boundaries; main-lane items keep their own. They stay with the comp when
   its takes are moved or trimmed, and are worked into the items when the track loses its
   takes or is flattened.
+- With `⌥` held at the press, the same drag of a take copies it: the original stays, the
+  copy goes where it is dropped (a lane, the empty row, another track), and the comp's
+  ranges are not changed, so nothing sounds different until the copy is swiped in. One undo
+  step, the copy selected.
+- A take dragged over another track goes there: onto a lane row of its takes, onto the empty
+  row under them (a lane of its own) or onto its own row (an ordinary item of its main lane).
+  Where the take was heard it is heard in the same way on the new track; the track it left
+  loses that part of its comp, and a lane it leaves empty goes.
+- A comp dragged in the top row to another track (or moved by tracks with *Move items*) goes
+  there with all its takes, one new lane at the bottom of the target for each lane its takes
+  were on, with the lane's name and mute. It keeps its id, level and fades, and its ranges
+  go with it. It lands as a swipe or a recording does: its ranges win over those of the
+  target where they overlap, the main lane under it stays as it is, a comp of the target it
+  comes over becomes one with it, and the target's takes are shown. The track it left keeps
+  the lanes other comps still use and loses the rest.
+- The comp's fades show faintly over its take rows as well, at its edges, whenever its fade
+  in the top row is shown; they have no handles there, and the takes' own waveforms are not
+  drawn faded.
 - Loop recording makes one take per pass. `T` shows or hides take lanes.
 - *Flatten comp* turns the comp into ordinary items on request, and only on request.
 

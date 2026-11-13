@@ -333,6 +333,33 @@ pub fn settle(track: &Track, before: Option<&Track>) -> Vec<Comp> {
     out
 }
 
+/// `comps` with `incoming` among them: a comp it comes over becomes one with it, as when
+/// an edit makes comps meet (`settle`). The result keeps the id, level and items of
+/// `incoming`, gets the fade in of the earlier and the fade out of the later, and holds
+/// the members of all.
+pub fn join(comps: &[Comp], incoming: Comp) -> Vec<Comp> {
+    let (hit, mut out): (Vec<&Comp>, Vec<Comp>) = {
+        let hit = |c: &&Comp| c.start < incoming.end - OVERLAP_MIN && incoming.start < c.end - OVERLAP_MIN;
+        (comps.iter().filter(hit).collect(), comps.iter().filter(|c| !hit(c)).cloned().collect())
+    };
+    let mut joined = incoming;
+    for other in hit {
+        if other.start < joined.start {
+            joined.fade_in = other.fade_in;
+        }
+        if other.end > joined.end {
+            joined.fade_out = other.fade_out;
+        }
+        joined.start = joined.start.min(other.start);
+        joined.end = joined.end.max(other.end);
+        joined.items.extend(&other.items);
+    }
+    joined.fit_fades();
+    out.push(joined);
+    out.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
+    out
+}
+
 /// From the start of the first of `items` to the end of the last.
 fn span<'a>(items: impl Iterator<Item = &'a Item>) -> Option<(f64, f64)> {
     items.fold(None, |acc, i| Some(acc.map_or((i.start, i.end()), |(lo, hi): (f64, f64)| (lo.min(i.start), hi.max(i.end())))))

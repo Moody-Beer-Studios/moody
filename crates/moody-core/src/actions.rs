@@ -716,48 +716,83 @@ fn split_comp(t: &mut Txn, track: TrackId, comp: Comp, at: f64) -> Result<(), Er
     t.apply(Op::SetComps { track, comps })
 }
 
-/// How far a block move of the selected items can go: the seconds and whole tracks asked
-/// for, held back where the first item reaches time zero or the outermost item reaches
-/// the first or last track. Also the tracks in display order.
-fn block_move(t: &Txn, items: &[Placed], args: &Args) -> (f64, i64, Vec<TrackId>) {
-    let order: Vec<TrackId> = t.composition().tracks_flat().iter().map(|(track, _)| track.id).collect();
-    let row = |id: TrackId| order.iter().position(|o| *o == id).expect("a placed item is on a track of this composition") as i64;
-    let earliest = items.iter().map(|p| p.item.start).fold(f64::INFINITY, f64::min);
-    let (top, bottom) = items.iter().fold((i64::MAX, i64::MIN), |(a, b), p| (a.min(row(p.track)), b.max(row(p.track))));
-    let seconds = args.num("seconds").max(-earliest);
-    let rows = (args.num("tracks").round() as i64).clamp(-top, order.len() as i64 - 1 - bottom);
-    (seconds, rows, order)
+/// The rows of the track list as the window shows them: a folded folder hides what is in it.
+/// A drag counts the rows it crosses, so these are what it must count too.
+struct Shown {
+    order: Vec<TrackId>,
+    /// The row of every track; a hidden one has the row of the folder that hides it.
+    row: std::collections::BTreeMap<TrackId, usize>,
 }
 
-/// The first lane of the track `rows` below the one `from` is on.
-fn lane_below(t: &Txn, order: &[TrackId], from: TrackId, rows: i64) -> moody_model::LaneId {
-    let row = order.iter().position(|o| *o == from).expect("a placed item is on a track of this composition") as i64;
-    let target = order[(row + rows) as usize];
+impl Shown {
+    fn of(t: &Txn) -> Shown {
+        fn walk(tracks: &[Track], folded: &std::collections::BTreeSet<TrackId>, hidden_in: Option<usize>, out: &mut Shown) {
+            for track in tracks {
+                let row = hidden_in.unwrap_or(out.order.len());
+                if hidden_in.is_none() {
+                    out.order.push(track.id);
+                }
+                out.row.insert(track.id, row);
+                walk(&track.children, folded, hidden_in.or(folded.contains(&track.id).then_some(row)), out);
+            }
+        }
+        let mut shown = Shown { order: Vec::new(), row: Default::default() };
+        walk(&t.composition().tracks, &t.view.folded, None, &mut shown);
+        shown
+    }
+
+    fn row(&self, id: TrackId) -> i64 {
+        self.row[&id] as i64
+    }
+}
+
+/// How far a block move of the selected items can go: the seconds and whole rows asked
+/// for, held back where the first item reaches time zero or the outermost item reaches
+/// the first or last row. Also the rows shown.
+fn block_move(t: &Txn, items: &[Placed], args: &Args) -> (f64, i64, Shown) {
+    let shown = Shown::of(t);
+    let earliest = items.iter().map(|p| p.item.start).fold(f64::INFINITY, f64::min);
+    let (top, bottom) =
+        items.iter().fold((i64::MAX, i64::MIN), |(a, b), p| (a.min(shown.row(p.track)), b.max(shown.row(p.track))));
+    let seconds = args.num("seconds").max(-earliest);
+    let rows = (args.num("tracks").round() as i64).clamp(-top, shown.order.len() as i64 - 1 - bottom);
+    (seconds, rows, shown)
+}
+
+/// The first lane of the track `rows` below the one `from` is on, in the rows shown. A
+/// folded folder's row is the folder's own track.
+fn lane_below(t: &Txn, shown: &Shown, from: TrackId, rows: i64) -> moody_model::LaneId {
+    let target = shown.order[(shown.row(from) + rows) as usize];
     t.project().track(target).expect("the track is in the composition").lanes[0].id
 }
 
 /// Moves the selection as one block: it stops when the first item reaches time zero or
-/// the outermost item reaches the first or last track.
+/// the outermost item reaches the first or last row. A selected comp goes with it, takes
+/// and all, to the track its row leads to (`takes::move_comp_to`).
 fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let items = t.selected_with_comps();
-    let (seconds, rows, order) = block_move(t, &items, args);
-    // A comp stays on its track.
-    let rows = if t.view.selection.comps.is_empty() { rows } else { 0 };
+    let (seconds, rows, shown) = block_move(t, &items, args);
     if seconds == 0.0 && rows == 0 {
         return Ok(());
     }
+    // On its own track a comp is moved with the rest, as items.
+    let comps = if rows == 0 { Vec::new() } else { t.selected_comps() };
     let mut moved = Vec::new();
-    for p in items {
+    for p in items.into_iter().filter(|p| !comps.iter().any(|(_, c)| c.items.contains(&p.item.id))) {
         let mut item = p.item;
         moved.push((item.id, (rows == 0).then_some((item.start, item.end()))));
         item.start += seconds;
         if rows == 0 {
             t.apply(Op::SetItem(item))?;
         } else {
-            let lane = lane_below(t, &order, p.track, rows);
+            let lane = lane_below(t, &shown, p.track, rows);
             t.apply(Op::RemoveItem(item.id))?;
             t.apply(Op::InsertItem { lane, item })?;
         }
+    }
+    for (track, comp) in comps {
+        let to = shown.order[(shown.row(track) + rows) as usize];
+        crate::takes::move_comp_to(t, track, &comp, to, seconds)?;
     }
     settle(t, &moved, args.num("crossfade_max"))
 }
@@ -766,9 +801,9 @@ fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
 /// copies. The originals stay.
 fn duplicate_to(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let items = t.selected_with_comps();
-    let (seconds, rows, order) = block_move(t, &items, args);
+    let (seconds, rows, shown) = block_move(t, &items, args);
     let rows = if t.view.selection.comps.is_empty() { rows } else { 0 };
-    copy_selection(t, items, seconds, |t, p| if rows == 0 { p.lane } else { lane_below(t, &order, p.track, rows) })
+    copy_selection(t, items, seconds, |t, p| if rows == 0 { p.lane } else { lane_below(t, &shown, p.track, rows) })
 }
 
 /// Copies `items` (the selection, with the takes of the selected comps) `seconds` later,

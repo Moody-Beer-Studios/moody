@@ -162,7 +162,13 @@ Night Bus/
 - **Journal.** Every action is appended to `.moody/journal` before it is applied. After a
   crash the journal is replayed onto the last saved document. Autosave is a periodic
   snapshot that truncates the journal.
-- A lock file names who has the project open; a second opener gets read-only or "open a copy".
+- A lock file names who has the project open; a second opener gets read-only or "open a
+  copy". *Open a copy* (palette, File menu, named in the read-only notice) writes the project
+  as it is open, with changes not saved, to "<name> copy" beside the original ("<name> copy
+  2" and on), and opens that, editable and with a lock of its own. Recordings never change
+  after they are written, so those in `audio/` are hard-linked, not copied: no bytes, no
+  disk. A file that cannot be linked is referred to in the original's folder by its absolute
+  path, and the status line says so. Notes, presets and the view come along; `.moody/` does not.
 
 ## 10. Actions and undo
 

@@ -29,6 +29,9 @@ const GLIDE_PARAMS: &[Param] = &[Param::num("speed", "Screen widths per second; 
 /// it back, to try a lost device by hand (E-7).
 const SIM: [&str; 3] = ["sim.unplug", "sim.unplug_input", "sim.plug"];
 
+/// Offered only while the project is read-only because another Moody has it open.
+pub(crate) const OPEN_COPY: &str = "project.open_copy";
+
 /// The tools, in the order of the tool bar.
 const TOOLS: [&str; 9] = [
     "tool.select",
@@ -48,6 +51,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("transport.stop_and_return", "Stop and return to where playback started", "return, go back, stop"),
     command("transport.toggle_loop", "Loop the range", "repeat, cycle, loop playback"),
     command("project.save", "Save", "write, store"),
+    command(OPEN_COPY, "Open a copy", "locked, read-only, duplicate, save as, another moody"),
     command("view.zoom_in", "Zoom in", "closer, bigger, magnify"),
     command("view.zoom_out", "Zoom out", "wider, smaller, overview"),
     command("view.zoom_tracks_in", "Make tracks taller", "zoom tracks in, track height, bigger"),
@@ -96,9 +100,10 @@ pub(crate) struct Entry {
 }
 
 impl App {
-    /// Whether the window offers `command` now: the simulated device's own only on it.
+    /// Whether the window offers `command` now: the simulated device's own only on it, and
+    /// a copy only of a project that is read-only.
     pub(crate) fn offers(&self, command: &Command) -> bool {
-        !SIM.contains(&command.id) || self.engine.simulating()
+        (!SIM.contains(&command.id) || self.engine.simulating()) && (command.id != OPEN_COPY || self.read_only().is_some())
     }
 
     /// The parameters of a command or action, or None if there is none of that name.

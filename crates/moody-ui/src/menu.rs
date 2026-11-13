@@ -32,7 +32,7 @@ pub enum MenuItem {
 /// Everything the palette lists but a setting must be here once (a test checks it); what
 /// is not ends up in a menu of its own at the end, so it is never out of reach.
 const MENUS: &[(&str, &[&[&str]])] = &[
-    ("File", &[&["project.save"], &["settings.open_file", "keymap.open_file"]]),
+    ("File", &[&["project.save", "project.open_copy"], &["settings.open_file", "keymap.open_file"]]),
     (
         "Edit",
         &[
@@ -68,7 +68,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         "Takes",
         &[
             &["takes.toggle", "takes.toggle_all"],
-            &["take.rename", "take.move", "take.move_item", "take.toggle_mute", "take.audition", "take.remove"],
+            &["take.rename", "take.move", "take.move_item", "take.copy_item", "take.toggle_mute", "take.audition", "take.remove"],
             &[
                 "comp.assign",
                 "comp.move_boundary",

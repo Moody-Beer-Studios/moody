@@ -5,7 +5,7 @@
 use crate::app::{App, DEFAULT_INPUT, DRAW, ERASE, GLUE, LiveWave, MAX_TRACK_H, MIN_TRACK_H, MUTE, RANGE, Rename, SELECT, SPLIT};
 use crate::field::TextField;
 use crate::meter::{self, MeterReading};
-use crate::takes::Canvas;
+use crate::takes::{Canvas, Row};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
 use moody_dsp::db_to_gain;
@@ -163,6 +163,9 @@ pub(crate) enum Press {
         zone: Zone,
         at: Pos2,
         orig: Box<Item>,
+        /// The tracks' rows at the press, which a move to another track leaves as they were
+        /// for measuring the pointer: its takes leave their lanes and arrive in others.
+        rows: Vec<Row>,
         moved: bool,
         /// As for `Item`.
         bent: bool,
@@ -216,18 +219,21 @@ pub(crate) enum Press {
         click_toggles: bool,
     },
     /// A drag on the body of an item in a lane row: it goes to the lane row under the
-    /// pointer, and in time once the pointer has gone far enough sideways (`free`), so
-    /// that a change of lane keeps a take in time. `orig` is the item as it was. `lanes` is
-    /// the track's lanes at the press: a preview adds one on the empty row, and takes away
-    /// a lane left empty, neither of which may move the rows the pointer is measured against.
+    /// pointer, of its track or another, and in time once the pointer has gone far enough
+    /// sideways (`free`), so that a change of lane keeps a take in time. `orig` is the item as
+    /// it was. `rows` is the tracks' rows at the press: a preview adds a lane on the empty
+    /// row and takes away one left empty, neither of which may move the rows the pointer is
+    /// measured against.
     TakeMove {
         id: ItemId,
         track: TrackId,
-        lanes: Vec<LaneId>,
+        rows: Vec<Row>,
         at: Pos2,
         orig: Box<Item>,
         moved: bool,
         free: bool,
+        /// ⌥ was held at the press: the drag places a copy and leaves the take.
+        copy: bool,
         release: Release,
     },
     /// A swipe along a take's row with the Select tool, from the time `from`.
@@ -836,20 +842,45 @@ impl App {
         hover: Option<Pos2>,
         visible: (f32, f32),
     ) {
-        let ink = self.theme.text.gamma_multiply(0.7);
+        let shown = self.fades_shown(r, fades, lit, hover);
+        self.draw_fade_curves(painter, r, fades, shown, lit, visible, 0.7);
+    }
+
+    /// Which of the fades of what is drawn in `r` show: those whose stretch the pointer is
+    /// over, a little past where it ends so that the handle there does not flicker, and
+    /// those `lit`.
+    pub(crate) fn fades_shown(&self, r: Rect, fades: [Fade; 2], lit: [bool; 2], hover: Option<Pos2>) -> [bool; 2] {
+        [0, 1].map(|n| {
+            let len = (fades[n].len * self.pps) as f32;
+            let (from, to) = if n == 0 { (r.left(), r.left() + len) } else { (r.right() - len, r.right()) };
+            len > 0.0
+                && (lit[n]
+                    || hover
+                        .is_some_and(|p| p.y >= r.top() && p.y <= r.bottom() && p.x >= from - HANDLE_R && p.x <= to + HANDLE_R))
+        })
+    }
+
+    /// The curves of the `shown` fades drawn in `r`, at `strength` of the text colour, and
+    /// the handle of a `lit` one.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_fade_curves(
+        &self,
+        painter: &egui::Painter,
+        r: Rect,
+        fades: [Fade; 2],
+        shown: [bool; 2],
+        lit: [bool; 2],
+        visible: (f32, f32),
+        strength: f32,
+    ) {
+        let ink = self.theme.text.gamma_multiply(strength);
         for (n, fade) in fades.into_iter().enumerate() {
             let inward = n == 0;
             let len = (fade.len * self.pps) as f32;
-            if len <= 0.0 {
+            if len <= 0.0 || !shown[n] {
                 continue;
             }
             let (from, to) = if inward { (r.left(), r.left() + len) } else { (r.right() - len, r.right()) };
-            // A little past where it ends, so that the handle there does not flicker.
-            let over =
-                hover.is_some_and(|p| p.y >= r.top() && p.y <= r.bottom() && p.x >= from - HANDLE_R && p.x <= to + HANDLE_R);
-            if !(over || lit[n]) {
-                continue;
-            }
             let (lo, hi) = (from.max(visible.0), to.min(visible.1));
             let at = |x: f32| {
                 let u = ((x - from) / len) as f64;
@@ -1177,12 +1208,18 @@ impl App {
     /// as on an item.
     fn drag_comp(&mut self, p: Pos2, snap: bool) {
         let pps = self.pps;
-        let Press::Comp { comp, zone, at, orig, moved, bent, .. } = &mut self.press else { return };
+        let Press::Comp { comp, zone, at, orig, rows, moved, bent, .. } = &mut self.press else { return };
         if !*moved && (p - *at).length() < 3.0 {
             return;
         }
         *moved = true;
         let (comp, zone, orig, dt, dy) = (comp.to_string(), *zone, orig.clone(), (p.x - at.x) as f64 / pps, p.y - at.y);
+        // The tracks it goes down, in the rows of the press.
+        let row_at = |y: f32| {
+            let y = (y - self.lanes.top() + self.scroll_y).max(0.0);
+            rows.iter().position(|r| y < r.top + r.total()).unwrap_or(rows.len()) as f32
+        };
+        let tracks = row_at(p.y) - row_at(at.y);
         let bend = fade_bend(bent, dy, if zone == Zone::FadeIn { orig.fade_in.bend } else { orig.fade_out.bend });
         match zone {
             Zone::FadeIn => {
@@ -1203,10 +1240,10 @@ impl App {
                 let to = self.place_near(from + dt, snap, &points);
                 self.preview("comp.trim", json!({ "comp": comp, "edge": edge, "to": to }));
             }
-            // It stays on its track.
+            // To the track of the row it is let go in, with its takes.
             Zone::Body => {
                 let start = self.moved_start(&orig, dt, snap);
-                self.preview("item.move_by", json!({ "seconds": start - orig.start }));
+                self.preview("item.move_by", json!({ "seconds": start - orig.start, "tracks": tracks }));
             }
         }
     }
@@ -1670,7 +1707,9 @@ impl App {
                         }
                     };
                     let orig = Box::new(comp_item(comp));
-                    self.press = Press::Comp { comp: comp.id, zone: *zone, at: p, orig, moved: false, bent: false, release };
+                    let rows = self.track_rows();
+                    self.press =
+                        Press::Comp { comp: comp.id, zone: *zone, at: p, orig, rows, moved: false, bent: false, release };
                 }
             } else if lanes.contains(p) {
                 let selection = &self.session.view().selection;
@@ -1934,6 +1973,9 @@ impl App {
         let mut hot: Option<(Rect, Item)> = None;
         // The fades to draw over the waveforms: where, what, and which handle is lit.
         let mut fades: Vec<(Rect, [Fade; 2], [bool; 2])> = Vec::new();
+        // The comps' fades as they show over their takes' rows, faintly: where the one in
+        // the top row shows. The rectangle is of a take row, the flags those shown there.
+        let mut take_fades: Vec<(Rect, [Fade; 2], [bool; 2])> = Vec::new();
         // The names of items, drawn after the waveforms so that no waveform covers them:
         // the item's rect to clip to, where the text starts, the text, its colour and the
         // item's own colour to put behind it.
@@ -2057,7 +2099,17 @@ impl App {
                     Press::Comp { zone, .. } if held => Some(*zone),
                     _ => comp_hit.as_ref().filter(|_| pointed).map(|h| h.zone),
                 };
-                fades.push((r, [comp.fade_in, comp.fade_out], [zone == Some(Zone::FadeIn), zone == Some(Zone::FadeOut)]));
+                let lit = [zone == Some(Zone::FadeIn), zone == Some(Zone::FadeOut)];
+                let pair = [comp.fade_in, comp.fade_out];
+                fades.push((r, pair, lit));
+                let shown = app.fades_shown(r, pair, lit, hover);
+                if shown.iter().any(|s| *s) {
+                    for n in 1..place.lanes.len() {
+                        let top = y0 + place.h + n as f32 * place.sub;
+                        let row = Rect::from_min_max(pos2(r.left(), top + 2.0), pos2(r.right(), top + place.sub - 3.0));
+                        take_fades.push((row, pair, shown));
+                    }
+                }
             }
             for (item, outer, loose) in &shown {
                 if item.end() <= t_left || item.start >= t_right {
@@ -2200,6 +2252,10 @@ impl App {
         }
         for (r, pair, lit) in fades {
             app.draw_fades(&lane_clip, r, pair, lit, hover, (lanes.left(), lanes.right()));
+        }
+        // Over the take rows the curves are fainter and have no handle: they are the comp's.
+        for (r, pair, shown) in take_fades {
+            app.draw_fade_curves(&lane_clip, r, pair, shown, [false; 2], (lanes.left(), lanes.right()), 0.4);
         }
         // The range: a quiet band over the lanes, and in the ruler a band between two
         // markers that point inward, each with its position when there is room.
