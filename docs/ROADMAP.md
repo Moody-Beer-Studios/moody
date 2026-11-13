@@ -350,10 +350,7 @@ plug-in latency; a plug-in's tweaks are not undo steps; fx tails are cut when th
 transport stops; bypass and track fader changes switch hard; editor window places are
 not saved; copy and paste in a plug-in's text fields probably does not work. VST3: no
 transport (playing, tempo) in its process context, no note events, sidechain buses get
-silence. Renders: a range cuts items hard at its end (no ramp); the panel's ticks and
-settings last only the session (a preset keeps them); `moody render` renders the saved
-document, not what a crash journal holds; a section's column is there only for sections,
-not markers; the render thread is lowered in priority on macOS only.
+silence. Renders: the render thread is lowered in priority on macOS only (the rest is in M4).
 
 **Needs trying by hand (devices)**: everything on a real device: the device thread has
 only been compiled and reasoned about, never run here. Choosing the Helix and the built-in
@@ -408,6 +405,49 @@ list shrinks to two rows) and the fader keeps its least height, which makes the 
 273 points at its least. Every lower-zone panel stays inside its room and scrolls by whole
 rows, guarded by `tests/it/zone.rs`; fx, EQ and monitor fx open in one column left of the
 master. A click track has no arm button or input and is never recorded onto.
+
+**Done (render, N-3…N-5, N-7, N-8)**, on the simulated device and test plug-ins only:
+
+- N-8 is a property a test holds: the window and `moody render` start every job from the
+  same code (`render::prepare`; everything `moody render` does after its arguments is
+  `moody_plugins::headless`), and the same presets rendered both ways (FLAC and WAV,
+  16-bit dithered, master and stems, the song, sections, 44.1 kHz from 48, mono, through
+  the master, fx, an unsaved change) are the same bytes. What could make them differ is
+  gone: the rate with none named is the project's (its recording rate, or that of most of
+  its files, or 48 kHz), never the device's; `moody render` reads what the crash journal
+  holds (read only), as the window opens it. Dither is seeded per file from its source and
+  range, so stems no longer share their noise.
+- N-7: a job holds its own copy of the project, audio and plug-in settings; a test edits
+  (moves an item, a fader, mutes and undoes, saves) while it runs and finds the files the
+  same bytes as those of the untouched project. Quitting during a render is held once,
+  then stops it; nothing is ever half-written under its own name (hidden `.part` file,
+  then a link that takes only a free name, or a rename on disks without links).
+- N-3: the matrix of the master, every track and folder and the click over the song, the
+  selection and every section; cells, rows and columns; many files a run; scrolled by
+  whole rows and columns inside the zone (`zone.rs` with sixteen sections, a long pattern
+  and a finished render, at the default and the least height). Markers are points and
+  have no column (decided).
+- N-4: the names change with each key while the pattern is typed, with the tokens over
+  them; a mistyped token is said in the record colour; a numbered name says why ("name
+  taken", "named twice"); the field shows the stretch around the caret when the pattern
+  is longer than it; long names give way in the middle.
+- N-5: presets per project and global (the project's wins on a name), saved from the
+  panel with ids for its tracks and sections so a rename does not lose them, the same
+  names for `moody render --preset`. The panel's ticks and settings are kept in
+  `.moody/render.toml` and come back when the project is opened.
+- Each rendered file's loudness (integrated LUFS, true peak) in the jobs list, in the
+  record colour over 0 dBTP.
+
+**Known gaps (render)**: no ramp where a range cuts an item (a section is cut exactly, as
+DESIGN says; a ramp would belong in the processor); the time selection cannot be rendered
+headless; the preset last loaded is not kept with the panel's state; hidden `.part` files
+of a killed render are not cleaned up; MP3 and MIDI (N-6) are not there.
+
+**Needs trying by hand (render)**: a long render while editing and playing a heavy
+session (does the window stay smooth); quitting with ⌘Q during a render (the app menu's
+Quit may end the process without the window being asked, leaving only a hidden `.part`);
+rendering to an exFAT stick; listening to dither, and the loudness readings against a
+meter one trusts; typing a long pattern.
 
 **Needs trying by hand (layout)**: scrolling that stops on whole strips and rows with a
 trackpad; the gap of up to a strip's width it leaves at the column; the two-line header

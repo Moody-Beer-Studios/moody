@@ -16,10 +16,11 @@ mod names;
 mod preset;
 mod run;
 
-pub use names::{TOKENS, expand, file_names, today};
+pub use names::{TOKENS, expand, file_names, today, unknown_tokens};
 pub use preset::{Place, Preset, RangeSpec, SourceSpec, presets_in};
-pub use run::{FileResult, Job, Outcome, Progress, Running, run};
+pub use run::{FileResult, Job, Outcome, Progress, Reading, Running, run};
 
+use crate::media::Media;
 use moody_model::{CompositionId, Project, SectionId, TrackId};
 use std::path::{Path, PathBuf};
 
@@ -39,6 +40,24 @@ pub fn output_dir(settings: &Settings, project_dir: &Path) -> PathBuf {
     let folder = settings.folder.trim();
     let folder = if folder.is_empty() { DEFAULT_FOLDER } else { folder };
     project_dir.join(folder)
+}
+
+/// The rate a project renders at when nothing names another: the rate it records at, or
+/// before it has recorded, the rate most of its audio files have, or 48 kHz. Never the
+/// device's: `moody render` has none, and the window and it must write the same files (N-8).
+pub fn project_rate(project: &Project) -> u32 {
+    if let Some(rate) = project.record_rate {
+        return rate;
+    }
+    let mut counts: Vec<(u32, usize)> = Vec::new();
+    for source in &project.sources {
+        match counts.iter_mut().find(|(r, _)| *r == source.rate) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((source.rate, 1)),
+        }
+    }
+    // The most files; of as many, the higher rate.
+    counts.into_iter().max_by_key(|&(rate, n)| (n, rate)).map_or(48_000, |(rate, _)| rate)
 }
 
 /// The rates a render can be asked for besides the project's own.
@@ -309,4 +328,54 @@ pub struct Planned {
     /// The name the pattern gave, before a number kept it apart from another file.
     pub base: String,
     pub path: PathBuf,
+}
+
+impl Planned {
+    /// Where the file's dither noise starts: from what it is of, so that the same file
+    /// gets the same noise from the window and from `moody render` (N-8), and stems added
+    /// together do not add the same noise up.
+    pub fn seed(&self) -> u64 {
+        let source = match self.source {
+            Source::Master => "master".to_string(),
+            Source::Track(id) => id.to_string(),
+        };
+        let range = match self.range {
+            Range::Song => "song".to_string(),
+            Range::Selection => "selection".to_string(),
+            Range::Section(id) => id.to_string(),
+        };
+        // FNV-1a: the same on every machine and in every build, as std's hasher is not.
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in source.bytes().chain(*b"/").chain(range.bytes()) {
+            hash = (hash ^ byte as u64).wrapping_mul(0x0100_0000_01b3);
+        }
+        hash
+    }
+}
+
+/// A cell that cannot be rendered, and why.
+pub type Refused = ((Source, Range), String);
+
+/// The job that renders `cells` of `scope` with `settings` into `folder`, from `project` (the
+/// project as heard: frozen tracks whose files are lost thawed) and `media`; and the cells
+/// that cannot be rendered, with why. The window and `moody render` both start here, so
+/// that the same preset makes the same files (N-8).
+pub fn prepare(
+    scope: &Scope,
+    settings: Settings,
+    cells: &[(Source, Range)],
+    folder: &Path,
+    project: Project,
+    media: Media,
+) -> (Job, Vec<Refused>) {
+    let mut files = Vec::new();
+    let mut refused = Vec::new();
+    for (planned, cell) in file_names(scope, &settings, cells, folder).into_iter().zip(cells) {
+        match planned {
+            Ok(file) => files.push(file),
+            Err(why) => refused.push((*cell, why)),
+        }
+    }
+    let rate = scope.rate_of(&settings);
+    (Job { project, composition: scope.composition, media, settings, rate, files }, refused)
 }

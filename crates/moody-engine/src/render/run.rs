@@ -82,6 +82,15 @@ pub enum Outcome {
     Cancelled,
 }
 
+/// How loud a written file is, as BS.1770 measures it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reading {
+    /// Gated integrated loudness, LUFS; very low (−∞ in effect) for silence.
+    pub integrated: f64,
+    /// The highest true peak, dBTP.
+    pub true_peak: f64,
+}
+
 /// How a file of a job ended.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileResult {
@@ -90,6 +99,15 @@ pub struct FileResult {
     pub name: String,
     pub path: PathBuf,
     pub outcome: Outcome,
+    /// How loud it is, once written.
+    pub reading: Option<Reading>,
+}
+
+impl FileResult {
+    /// A file that was not written.
+    pub fn not_written(name: String, path: PathBuf, outcome: Outcome) -> FileResult {
+        FileResult { name, path, outcome, reading: None }
+    }
 }
 
 /// How far a job is, read from any thread.
@@ -137,22 +155,37 @@ fn partial(path: &Path) -> PathBuf {
 }
 
 /// Gives the finished file at `from` the name `to`, or when a file has taken it meanwhile
-/// the next free one after `base` ("Bass 3.wav"): never over another file.
+/// the next free one after `base` ("Bass 3.wav"): never over another file. A hard link
+/// takes a name only if it is free; a disk without hard links (FAT, exFAT, some shares)
+/// gets a rename to a name that was free a moment before.
 fn settle(from: &Path, to: &Path, base: &str) -> std::io::Result<PathBuf> {
     let ext = to.extension().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut path = to.to_path_buf();
     let mut k = 1;
+    let mut links = true;
     loop {
-        match std::fs::hard_link(from, &path) {
-            Ok(()) => {
-                std::fs::remove_file(from)?;
-                return Ok(path);
+        let taken = if links {
+            match std::fs::hard_link(from, &path) {
+                Ok(()) => {
+                    std::fs::remove_file(from)?;
+                    return Ok(path);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => true,
+                Err(_) if !path.exists() => {
+                    links = false;
+                    continue;
+                }
+                Err(e) => return Err(e),
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                k += 1;
-                path = to.with_file_name(format!("{base} {k}.{ext}"));
-            }
-            Err(e) => return Err(e),
+        } else if path.exists() {
+            true
+        } else {
+            std::fs::rename(from, &path)?;
+            return Ok(path);
+        };
+        if taken {
+            k += 1;
+            path = to.with_file_name(format!("{base} {k}.{ext}"));
         }
     }
 }
@@ -166,16 +199,18 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, mut report: impl Fn
     let lengths: Vec<usize> = job.files.iter().map(|f| ((f.to - f.from + tail) * rate).round().max(0.0) as usize).collect();
     progress.total.store(lengths.iter().sum::<usize>() as u64, Relaxed);
     let (mut processor, _control) = Processor::new(plan.clone());
-    let spec = Spec {
+    let mut spec = Spec {
         format: job.settings.format,
         depth: job.settings.depth_for_format(),
         channels: job.settings.channels,
         rate: job.rate,
         dither: job.settings.dithers(),
+        seed: 0,
     };
     for (n, file) in job.files.iter().enumerate() {
         progress.file.store(n, Relaxed);
-        let result = |outcome| FileResult { name: file.name.clone(), path: file.path.clone(), outcome };
+        let result = |outcome| FileResult::not_written(file.name.clone(), file.path.clone(), outcome);
+        spec.seed = file.seed();
         if progress.cancelled() {
             report(n, result(Outcome::Cancelled));
             continue;
@@ -228,15 +263,15 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, mut report: impl Fn
         };
         let part = partial(&file.path);
         let outcome = match encode::write(&part, spec, &mut feed) {
-            Ok(true) => match settle(&part, &file.path, &file.base) {
+            Ok(Some(reading)) => match settle(&part, &file.path, &file.base) {
                 Ok(path) => {
                     let name = path.file_name().map_or_else(|| file.name.clone(), |n| n.to_string_lossy().into_owned());
-                    report(n, FileResult { name, path, outcome: Outcome::Wrote });
+                    report(n, FileResult { name, path, outcome: Outcome::Wrote, reading: Some(reading) });
                     continue;
                 }
                 Err(e) => Outcome::Failed(format!("{}: {e}", file.path.display())),
             },
-            Ok(false) => Outcome::Cancelled,
+            Ok(None) => Outcome::Cancelled,
             Err(why) => Outcome::Failed(why),
         };
         let _ = std::fs::remove_file(&part);

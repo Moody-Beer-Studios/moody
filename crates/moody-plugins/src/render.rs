@@ -9,12 +9,17 @@
 //! runs on the render's thread; when it is done the instances go here, on the thread that
 //! made them, as both formats ask.
 
-use crate::{LoadStep, PluginFx, PluginHandle, PluginLoad, Plugins};
-use moody_engine::render::{FileResult, Job, Outcome, Running};
-use moody_engine::{FxFactory, Rack, make_builtin};
-use moody_model::{CompositionId, FxId, FxKind, Project};
+use crate::{LoadStep, PluginFx, PluginHandle, PluginLoad, Plugins, ScanConfig};
+use moody_core::{Journal, Store};
+use moody_engine::render::{
+    Channels, Depth, FileResult, Format, Job, Outcome, Place, Preset, RangeSpec, Running, Scope, SourceSpec, global_presets_dir,
+    output_dir, prepare, presets_in, project_presets_dir, project_rate, today,
+};
+use moody_engine::{Audio, FxFactory, Media, Rack, make_builtin};
+use moody_model::{CompositionId, FxId, FxKind, FxSlot, Project};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -249,7 +254,7 @@ impl RenderTask {
     fn end_all(&mut self, outcome: Outcome) {
         for (n, (name, path)) in self.names.iter().enumerate() {
             if self.results[n].is_none() {
-                self.results[n] = Some(FileResult { name: name.clone(), path: path.clone(), outcome: outcome.clone() });
+                self.results[n] = Some(FileResult::not_written(name.clone(), path.clone(), outcome.clone()));
             }
         }
         self.task = Task::Done;
@@ -310,4 +315,194 @@ impl RenderTask {
     pub fn results(&self) -> &[Option<FileResult>] {
         &self.results
     }
+}
+
+/// What `moody render` is asked: a project, a preset, and what the command line says over
+/// the preset. Everything `moody render` does after reading its arguments is `headless`, so
+/// that a test can hold it to what the window writes (N-8).
+#[derive(Clone, Debug, Default)]
+pub struct Headless {
+    /// The project's folder or its document.
+    pub project: PathBuf,
+    /// A preset of the project's, the global ones or the built-in ones; none is "Master".
+    pub preset: Option<String>,
+    /// In place of the preset's sources (and its single cells), when not empty.
+    pub sources: Vec<SourceSpec>,
+    /// In place of the preset's ranges (and its single cells), when not empty.
+    pub ranges: Vec<RangeSpec>,
+    pub format: Option<Format>,
+    pub bits: Option<Depth>,
+    /// `Some(None)`: the project's rate.
+    pub rate: Option<Option<u32>>,
+    pub dither: Option<bool>,
+    /// `Some(None)`: from the fx.
+    pub tail: Option<Option<f64>>,
+    pub through_master: bool,
+    pub mono: bool,
+    pub pattern: Option<String>,
+    /// Where the files go, in place of the settings' folder.
+    pub out: Option<PathBuf>,
+    /// A missing plug-in or audio file fails the render instead of rendering dry or silent.
+    pub strict: bool,
+    pub plugin_dirs: Vec<PathBuf>,
+    /// The plug-in scan's cache.
+    pub cache_dir: PathBuf,
+    /// Moody's config folder, where the global presets are.
+    pub config_dir: PathBuf,
+}
+
+/// Renders as `moody render` does, with no window and no audio device: the project as the
+/// window would open it (what a crash journal holds goes in, in memory only), the preset
+/// and the overrides, its audio, frozen files and plug-ins, every file in turn. `say` hears
+/// what a person at a terminal should: the plan, progress, missing plug-ins. Returns how
+/// each file ended (the cells that could not even start first), or why it could not start.
+pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileResult>, String> {
+    let (store, mut project) = Store::open(&ask.project).map_err(|e| e.to_string())?;
+    // As the window opens it: what a crash left in the journal, or what a running Moody
+    // has changed and not saved yet, is in the journal. It is only read here.
+    match Journal::recover(&store, &mut project) {
+        Ok(0) => {}
+        Ok(n) => say(&format!("with {n} change{} from the journal, not saved yet", plural(n))),
+        Err(e) => say(&format!("the journal cannot be read ({e}): rendering the saved document")),
+    }
+    let composition = project.compositions.first().map(|c| c.id).ok_or("the project has no composition")?;
+
+    // The preset, then what the command line says over it.
+    let dirs = [(global_presets_dir(&ask.config_dir), Place::Global), (project_presets_dir(store.dir()), Place::Project)];
+    let (presets, problems) = presets_in(&dirs.iter().map(|(d, p)| (d.as_path(), *p)).collect::<Vec<_>>());
+    let mut preset = match &ask.preset {
+        Some(name) => {
+            let found = presets.into_iter().find(|p| p.name.eq_ignore_ascii_case(name.trim()));
+            found.ok_or_else(|| {
+                let more = problems.iter().map(|p| format!("\n  {p}")).collect::<String>();
+                format!("there is no preset \"{name}\"{more}")
+            })?
+        }
+        None => {
+            let mut master = Preset::builtins().remove(0);
+            master.name = "the command line".into();
+            master
+        }
+    };
+    if !ask.sources.is_empty() {
+        preset.sources = ask.sources.clone();
+        preset.cells.clear();
+    }
+    if !ask.ranges.is_empty() {
+        preset.ranges = ask.ranges.clone();
+        preset.cells.clear();
+    }
+    let settings = &mut preset.settings;
+    if let Some(format) = ask.format {
+        settings.format = format;
+    }
+    if let Some(bits) = ask.bits {
+        settings.depth = bits;
+    }
+    if !settings.format.depths().contains(&settings.depth) {
+        return Err(format!("{} cannot hold {}", settings.format.title(), settings.depth.title()));
+    }
+    if let Some(rate) = ask.rate {
+        settings.rate = rate;
+    }
+    if ask.dither.is_some() {
+        settings.dither = ask.dither;
+    }
+    if let Some(tail) = ask.tail {
+        settings.tail = tail;
+    }
+    settings.through_master |= ask.through_master;
+    if ask.mono {
+        settings.channels = Channels::Mono;
+    }
+    if let Some(pattern) = &ask.pattern {
+        settings.pattern = pattern.clone();
+    }
+    let folder = ask.out.clone().unwrap_or_else(|| output_dir(settings, store.dir()));
+
+    // The audio, as the window reads it.
+    let mut media = Media::new();
+    for source in &project.sources {
+        match Audio::load_wav(&store.resolve(&source.path)) {
+            Ok(audio) => media.insert(source.id, audio),
+            Err(e) if ask.strict => return Err(e.to_string()),
+            Err(e) => say(&format!("{e}: it renders as silence")),
+        }
+    }
+    // Frozen tracks play their files; one whose file is lost or stale plays live.
+    let live = moody_engine::freeze::load(&project, &store.freeze_dir(), &mut media);
+    for (track, why) in &live {
+        let name = project.track(*track).map(|t| t.props.name.clone()).unwrap_or_default();
+        say(&format!("“{name}” is frozen, but {why}: it renders live"));
+    }
+    let live: Vec<_> = live.into_iter().map(|(t, _)| t).collect();
+    let heard = moody_engine::freeze::heard(&project, &live).into_owned();
+
+    let name = store.name();
+    let date = today();
+    let scope = Scope { project: &heard, composition, selection: None, name: &name, date: &date, rate: project_rate(&heard) };
+    let cells = preset.cells_in(&scope)?;
+    let (job, refused) = prepare(&scope, preset.settings.clone(), &cells, &folder, heard.clone(), media);
+    let mut results = Vec::new();
+    for ((source, range), why) in refused {
+        let what =
+            format!("{} over {}", scope.source_name(source).unwrap_or_default(), scope.range_name(range).unwrap_or_default());
+        say(&format!("not rendered: {what}: {why}"));
+        results.push(FileResult::not_written(what, PathBuf::new(), Outcome::Failed(why)));
+    }
+
+    // The plug-ins, from the scan's cache; scanned again first when it lacks one the
+    // project uses.
+    let plugin_dirs = if ask.plugin_dirs.is_empty() { crate::default_dirs() } else { ask.plugin_dirs.clone() };
+    let mut plugins = Plugins::new(ScanConfig::new(plugin_dirs, ask.cache_dir.clone()));
+    let unknown = heard.compositions.iter().any(|c| {
+        // A frozen track plays its file: its plug-ins are not needed.
+        let tracks = c.tracks_flat();
+        let live = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());
+        let slots: Vec<FxSlot> = live.flat_map(|(t, _)| t.props.fx.clone()).chain(c.props.master.fx.clone()).collect();
+        slots.iter().filter(|slot| !slot.bypass).any(|slot| match &slot.kind {
+            FxKind::Plugin { .. } => plugins.why_missing(slot).is_some(),
+            FxKind::Builtin { .. } => false,
+        })
+    });
+    if unknown {
+        say("scanning plug-ins…");
+        plugins.wait_for_scan();
+    }
+
+    let s = &job.settings;
+    let count = job.files.len();
+    say(&format!(
+        "rendering {count} file{} with {}: {} {} at {} Hz into {}",
+        plural(count),
+        preset.name,
+        s.depth_for_format().title(),
+        s.format.title(),
+        job.rate,
+        folder.display()
+    ));
+    let mut task = RenderTask::start(&plugins, job, ask.strict);
+    let (mut told, mut said) = (0, 0);
+    loop {
+        task.tick(true);
+        for why in &task.missing()[told..] {
+            say(why);
+        }
+        told = task.missing().len();
+        if task.is_done() {
+            break;
+        }
+        let percent = (task.fraction() * 100.0) as usize / 10 * 10;
+        if percent > said {
+            say(&format!("{percent}%"));
+            said = percent;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    results.extend(task.results().iter().flatten().cloned());
+    Ok(results)
+}
+
+fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
 }

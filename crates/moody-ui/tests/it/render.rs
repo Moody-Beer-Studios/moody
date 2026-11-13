@@ -3,8 +3,9 @@
 //! presets saved and loaded. Nothing plays and no device is opened.
 
 use crate::rig::*;
-use eframe::egui::{Key, Pos2, Rect};
-use moody_engine::render::{Channels, Depth, Format, Outcome, Range, Source};
+use eframe::egui::{Key, Pos2, Rect, ViewportCommand, ViewportEvent, ViewportId};
+use egui_kittest::TestRenderer;
+use moody_engine::render::{Channels, Depth, FileResult, Format, Outcome, Range, Source};
 use moody_ui::{Control, Field, RenderLayout};
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -52,6 +53,25 @@ impl Rig {
 
     fn cell(&self, source: Source, range: Range) -> Pos2 {
         self.panel().cell(source, range).expect("no such cell").center()
+    }
+
+    /// Asks the window to close, as its close button or ⌘Q would; whether it held back.
+    fn close_window(&mut self) -> bool {
+        let mut input = eframe::egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, eframe::egui::vec2(1440.0, 900.0))),
+            time: Some(self.time),
+            focused: true,
+            ..Default::default()
+        };
+        let root = input.viewports.entry(ViewportId::ROOT).or_default();
+        root.native_pixels_per_point = Some(PIXELS_PER_POINT);
+        root.events.push(ViewportEvent::Close);
+        self.time += 1.0 / 60.0;
+        let app = &mut self.app;
+        let mut output = self.ctx.run_ui(input, |ui| app.frame(ui));
+        self.renderer.handle_delta(&mut output.textures_delta);
+        let commands = output.viewport_output.get(&ViewportId::ROOT).map(|v| v.commands.clone()).unwrap_or_default();
+        commands.contains(&ViewportCommand::CancelClose)
     }
 
     /// Lets frames pass until no render runs, for at most a while.
@@ -180,8 +200,11 @@ fn rendering_from_the_panel_writes_what_it_named_and_lists_each_file_to_reveal()
     rig.click(panel.files[1].1.center(), NONE);
     assert_eq!(rig.app.revealed(), [panel.files[1].0.clone()]);
     assert!(rig.app.message().contains("rendered 2 files"), "{}", rig.app.message());
-    // The names that are taken now go on to the next number.
-    assert_eq!(names(&rig, rig.panel().preview)[1], preview[0].replace(".wav", " 2.wav"));
+    // The names that are taken now go on to the next number, and say why.
+    assert_eq!(names(&rig, rig.panel().preview)[1], preview[0].replace(".wav", " 2.wav  name taken"));
+    // How loud each came out, beside it.
+    assert!(listed.iter().any(|t| t.ends_with("dBTP")), "{listed:?}");
+    assert!(results[0].iter().all(|r| r.reading.is_some_and(|l| l.integrated > -40.0 && l.true_peak.is_finite())), "{results:?}");
 }
 
 /// The length of a WAV file in frames, from its header.
@@ -242,7 +265,9 @@ fn a_preset_saved_from_the_panel_brings_back_its_ticks_and_settings() {
     let file = rig.app.store().unwrap().dir().join("presets/render/Verses.toml");
     let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{e}: {}", rig.app.message()));
     assert!(text.contains("sources = [\"all-stems\"]"), "every top-level track is all the stems: {text}");
-    assert!(text.contains("ranges = [\"section:Verse\"]"), "{text}");
+    // A project's preset names the section by id too, so that a rename does not lose it.
+    let verse_id = rig.sections().iter().find(|s| s.name == "Verse").unwrap().id;
+    assert!(text.contains(&format!("ranges = [\"section:Verse#{verse_id}\"]")), "{text}");
     assert!(text.contains("format = \"flac\""));
     assert_eq!(names(&rig, rig.panel().settings).iter().filter(|t| *t == "Verses").count(), 1, "the preset's name is shown");
 
@@ -286,20 +311,217 @@ fn a_render_is_cancelled_from_its_bar_and_leaves_no_partial_file() {
     assert!(names(&rig, rig.panel().output).iter().any(|t| t.contains("cancelled")));
 }
 
+/// Runs `action` with `args` on the track called `name`.
+fn on(rig: &mut Rig, name: &str, action: &str, args: serde_json::Value) {
+    let Source::Track(id) = rig.id_of(name) else { unreachable!() };
+    rig.app.session_mut().view_mut().selection.tracks = [id].into();
+    rig.app.session_mut().run(action, args).unwrap();
+    rig.app.session_mut().view_mut().selection.tracks.clear();
+}
+
+/// The files of each job that were written, in the order of the job.
+fn wrote(rig: &Rig, job: usize) -> Vec<FileResult> {
+    let results = rig.app.render_results()[job].clone();
+    assert!(results.iter().all(|r| r.outcome == Outcome::Wrote), "{results:?}");
+    results
+}
+
+fn bytes(path: &std::path::Path) -> Vec<u8> {
+    std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
 #[test]
-fn edits_made_while_it_renders_do_not_change_the_render() {
+fn the_window_and_moody_render_write_the_same_bytes_for_the_same_preset() {
+    let mut rig = Rig::for_render("render-same");
+    on(&mut rig, "Bass", "fx.add", json!({ "kind": "reverb" }));
+    rig.app.session_mut().run("fx.add", json!({ "kind": "limiter", "track": "master" })).unwrap();
+    rig.frame(vec![], NONE);
+    let store = rig.app.store().unwrap().clone();
+    let presets = store.dir().join("presets/render");
+    std::fs::create_dir_all(&presets).unwrap();
+    // Dithered FLAC of the master and the stems over the song and a section; dithered,
+    // mono WAV at another rate of the stems through the master and a track in a folder.
+    std::fs::write(
+        presets.join("Flac.toml"),
+        "sources = [\"master\", \"all-stems\"]\nranges = [\"song\", \"section:Chorus\"]\nformat = \"flac\"\nbits = 16\n\
+         dither = true\ntail = 0.5\n",
+    )
+    .unwrap();
+    std::fs::write(
+        presets.join("Wav.toml"),
+        "sources = [\"all-stems\", \"track:Kick\"]\nranges = [\"section:Verse\"]\nformat = \"wav\"\nbits = 16\nrate = 44100\n\
+         dither = true\nchannels = \"mono\"\nthrough_master = true\npattern = \"{n} {source} {range} {rate} {bits}\"\n",
+    )
+    .unwrap();
+    rig.app.save();
+    for (n, preset) in ["Flac", "Wav"].into_iter().enumerate() {
+        if n == 1 {
+            // Changed and not saved: the journal holds it, and `moody render` reads it there.
+            on(&mut rig, "Kick", "track.set_gain", json!({ "db": -4.5 }));
+            rig.frame(vec![], NONE);
+        }
+        let out = scratch(&format!("render-same-{preset}"));
+        let ask = moody_plugins::Headless {
+            project: store.dir().to_path_buf(),
+            preset: Some(preset.into()),
+            out: Some(out.clone()),
+            cache_dir: out.join("cache"),
+            config_dir: out.join("config"),
+            plugin_dirs: vec![out.join("plug-ins")],
+            ..Default::default()
+        };
+        let mut said = Vec::new();
+        let headless = moody_plugins::headless(&ask, &mut |line| said.push(line.to_string())).unwrap();
+        assert_eq!(said.iter().any(|s| s.contains("from the journal")), n == 1, "{said:?}");
+        rig.palette("Render with preset", &[preset]);
+        rig.rendered();
+        let window = wrote(&rig, n);
+        assert!(window.len() >= 3, "{window:?}");
+        let names = |files: &[FileResult]| files.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&headless), names(&window), "{said:?}");
+        for (cli, gui) in headless.iter().zip(&window) {
+            assert_eq!(cli.outcome, Outcome::Wrote);
+            assert_eq!(cli.path.parent(), Some(out.as_path()));
+            assert!(bytes(&cli.path) == bytes(&gui.path), "{} differs from the window's", cli.name);
+            assert_eq!(cli.reading, gui.reading);
+        }
+    }
+    // Each file has its own dither: the Drums folder holds only the Kick, so their stems
+    // are the same sound, and would be the same bytes with the same noise.
+    let wav = wrote(&rig, 1);
+    let (drums, kick) = (&wav[0], &wav[2]);
+    assert!(drums.name.contains("Drums") && kick.name.contains("Kick"));
+    assert_eq!(drums.reading, kick.reading);
+    assert!(bytes(&drums.path) != bytes(&kick.path));
+}
+
+#[test]
+fn edits_made_while_it_renders_do_not_change_the_render_and_saving_does_not_wait_for_it() {
     let mut rig = Rig::for_render("render-snapshot");
+    rig.palette("Load render preset", &["Stems"]);
+    rig.click(rig.cell(Source::Master, Range::Song), NONE);
     rig.click(rig.panel().field(Field::Tail).unwrap().center(), NONE);
-    rig.text("20");
+    rig.text("10");
+    rig.key(Key::Enter, NONE);
+    rig.click(rig.panel().button(Control::Bits(Depth::Int16)).unwrap().center(), NONE);
+    assert_eq!(rig.app.render_ticks().len(), 3);
+    // The project untouched.
+    rig.click(rig.panel().render.center(), NONE);
+    rig.rendered();
+    let before = wrote(&rig, 0);
+
+    // Again, and while it renders: an item moved, a fader down, the master muted, one of
+    // them undone, the project saved.
+    rig.click(rig.panel().render.center(), NONE);
+    rig.frame(vec![], NONE);
+    assert!(rig.app.rendering());
+    let item =
+        rig.app.session().project().compositions[0].tracks_flat().iter().find(|(t, _)| t.props.name == "Bass").unwrap().0.lanes
+            [0]
+        .items[0]
+            .id;
+    rig.app.session_mut().view_mut().selection.items = [item].into();
+    rig.app.session_mut().run("item.move_by", json!({ "seconds": 0.5 })).unwrap();
+    on(&mut rig, "Kick", "track.set_gain", json!({ "db": -30.0 }));
+    on(&mut rig, "Bass", "track.toggle_mute", json!({}));
+    rig.app.session_mut().run("edit.undo", json!({})).unwrap();
+    rig.frame(vec![], NONE);
+    rig.app.save();
+    assert!(rig.app.rendering(), "the render still runs: nothing waited for it");
+    rig.rendered();
+    let after = wrote(&rig, 1);
+    assert_eq!(after.len(), before.len());
+    for (a, b) in after.iter().zip(&before) {
+        assert_eq!(a.name, b.name.replace(".wav", " 2.wav"));
+        assert!(bytes(&a.path) == bytes(&b.path), "{} is not the untouched project's", a.name);
+    }
+    // The edits are there, in the project.
+    let project = rig.app.session().project();
+    let kick = project.compositions[0].tracks_flat().into_iter().find(|(t, _)| t.props.name == "Kick").unwrap().0;
+    assert_eq!(kick.props.gain_db, -30.0);
+}
+
+#[test]
+fn quitting_while_it_renders_is_held_once_and_then_stops_it_leaving_no_file_half_written() {
+    let mut rig = Rig::for_render("render-quit");
+    rig.click(rig.panel().field(Field::Tail).unwrap().center(), NONE);
+    rig.text("600");
     rig.key(Key::Enter, NONE);
     rig.click(rig.panel().render.center(), NONE);
-    // Muted at once, while the render has only just begun.
-    let ids = rig.track_ids();
-    rig.app.session_mut().view_mut().selection.tracks = ids.iter().copied().collect();
-    rig.app.session_mut().run("track.toggle_mute", json!({})).unwrap();
-    rig.rendered();
-    let result = &rig.app.render_results()[0][0];
-    assert_eq!(result.outcome, Outcome::Wrote);
-    let audio = moody_engine::Audio::load_wav(&result.path).unwrap();
-    assert!(audio.channels[0][..48_000].iter().any(|x| x.abs() > 0.1), "it rendered the project as it was");
+    rig.frame(vec![], NONE);
+    assert!(rig.app.rendering());
+    assert!(rig.close_window(), "the first quit is held while a render runs");
+    assert!(rig.app.message().contains("quit again"), "{}", rig.app.message());
+    assert!(!rig.close_window(), "the second goes through");
+    let renders = rig.app.store().unwrap().dir().join("Renders");
+    // The window goes: what it holds goes with it, the render too.
+    drop(rig);
+    let left: Vec<String> = std::fs::read_dir(&renders)
+        .map(|d| d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn the_panel_keeps_its_ticks_and_settings_with_the_project_through_a_rename() {
+    let mut rig = Rig::for_render("render-kept");
+    let (bass, chorus) = (rig.id_of("Bass"), rig.section("Chorus"));
+    rig.click(rig.cell(bass, chorus), NONE);
+    rig.click(rig.panel().button(Control::Format(Format::Flac)).unwrap().center(), NONE);
+    rig.click(rig.panel().field(Field::Pattern).unwrap().center(), NONE);
+    rig.text("{n} {source}");
+    rig.key(Key::Enter, NONE);
+    let ticks = rig.app.render_ticks();
+    // Renamed, so that only the ids find them again.
+    on(&mut rig, "Bass", "track.rename", json!({ "name": "Low end" }));
+    let id = rig.sections().iter().find(|s| s.name == "Chorus").unwrap().id;
+    rig.app.session_mut().run("section.rename", json!({ "id": id.to_string(), "name": "Hook" })).unwrap();
+    rig.frame(vec![], NONE);
+    rig.app.save();
+    let dir = rig.app.store().unwrap().dir().to_path_buf();
+    let kept = std::fs::read_to_string(dir.join(".moody/render.toml")).unwrap();
+    assert!(kept.contains("format = \"flac\"") && kept.contains("pattern = \"{n} {source}\""), "{kept}");
+    drop(rig);
+
+    let mut rig = Rig::open("render-kept-again", vec![dir]);
+    rig.app.run_menu("render.panel");
+    rig.frame(vec![], NONE);
+    let mut back = rig.app.render_ticks();
+    back.sort();
+    let mut ticks = ticks;
+    ticks.sort();
+    assert_eq!(back, ticks);
+    let s = rig.app.render_settings();
+    assert_eq!((s.format, s.pattern.as_str()), (Format::Flac, "{n} {source}"));
+    let preview = names(&rig, rig.panel().preview);
+    assert!(preview.iter().any(|n| n.starts_with("01 Low end") || n.starts_with("02 Low end")), "{preview:?}");
+}
+
+#[test]
+fn the_names_change_as_the_pattern_is_typed_and_say_what_is_wrong_with_them() {
+    let mut rig = Rig::for_render("render-pattern");
+    let (bass, kick) = (rig.id_of("Bass"), rig.id_of("Kick"));
+    rig.click(rig.cell(bass, Range::Song), NONE);
+    rig.click(rig.cell(kick, Range::Song), NONE);
+    rig.click(rig.panel().field(Field::Pattern).unwrap().center(), NONE);
+    // While it is typed, the tokens are listed over the names, and the names follow.
+    rig.text("{source}");
+    let preview = names(&rig, rig.panel().preview);
+    assert!(preview[0].starts_with("{project} {source} {range}"), "{preview:?}");
+    assert_eq!(&preview[1..], ["Master.wav", "Kick.wav", "Bass.wav"]);
+    // A name used twice is numbered and says so; a character no disk takes is a dash.
+    rig.key(Key::A, CMD);
+    rig.text("Take: {range}");
+    let preview = names(&rig, rig.panel().preview);
+    assert_eq!(&preview[1..], ["Take- Song.wav", "Take- Song 2.wav  named twice", "Take- Song 3.wav  named twice"]);
+    // A token that is not one is said in the record colour, and kept as typed.
+    rig.key(Key::A, CMD);
+    rig.text("{source} {sorce}");
+    let preview = names(&rig, rig.panel().preview);
+    assert_eq!(preview[0], "Not a token: {sorce}");
+    assert_eq!(preview[1], "Master {sorce}.wav");
+    // Nothing is taken until Enter.
+    assert_eq!(rig.app.render_settings().pattern, moody_engine::render::DEFAULT_PATTERN);
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.render_settings().pattern, "{source} {sorce}");
 }

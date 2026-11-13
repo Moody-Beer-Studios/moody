@@ -582,9 +582,9 @@ fn a_preset_survives_its_file_and_a_project_preset_shadows_a_global_one() {
             pattern: "{source} \"{range}\"".into(),
             folder: "/tmp/out".into(),
         },
-        sources: vec![SourceSpec::AllStems, SourceSpec::Track("Lead Vox".into())],
+        sources: vec![SourceSpec::AllStems, SourceSpec::track("Lead Vox")],
         ranges: vec![RangeSpec::Song, RangeSpec::Sections],
-        cells: vec![(SourceSpec::Master, RangeSpec::Section("Bridge".into())), (SourceSpec::Click, RangeSpec::Selection)],
+        cells: vec![(SourceSpec::Master, RangeSpec::section("Bridge")), (SourceSpec::Click, RangeSpec::Selection)],
     };
     let global = tempfile::tempdir().unwrap();
     let project = tempfile::tempdir().unwrap();
@@ -639,10 +639,9 @@ fn a_preset_names_its_files_by_what_they_are_in_any_project() {
         stems.cells_in(&scope).unwrap(),
         vec![(From::Track(drums), Range::Song), (From::Track(bass), Range::Song), (From::Track(click), Range::Song)]
     );
-    stems.sources = vec![SourceSpec::Track("kick".into()), SourceSpec::Click];
+    stems.sources = vec![SourceSpec::track("kick"), SourceSpec::Click];
     stems.ranges = vec![RangeSpec::Sections];
-    stems.cells =
-        vec![(SourceSpec::Master, RangeSpec::Song), (SourceSpec::Track("Kick".into()), RangeSpec::Section("verse".into()))];
+    stems.cells = vec![(SourceSpec::Master, RangeSpec::Song), (SourceSpec::track("Kick"), RangeSpec::section("verse"))];
     let want = vec![
         (From::Track(kick), Range::Section(intro)),
         (From::Track(kick), Range::Section(verse)),
@@ -651,7 +650,7 @@ fn a_preset_names_its_files_by_what_they_are_in_any_project() {
         (From::Master, Range::Song),
     ];
     assert_eq!(stems.cells_in(&scope).unwrap(), want);
-    stems.sources = vec![SourceSpec::Track("Tuba".into())];
+    stems.sources = vec![SourceSpec::track("Tuba")];
     assert_eq!(stems.cells_in(&scope).unwrap_err(), "there is no track \"Tuba\"");
 }
 
@@ -813,4 +812,60 @@ fn a_track_with_outputs_of_its_own_is_not_in_the_master_render_but_has_its_stem(
     let worst = stem[inside.clone()].iter().zip(&source[inside]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
     assert!(worst < 1e-6, "its stem is the track, aligned: off by {worst}");
     assert_eq!(top.len(), 4);
+}
+
+#[test]
+fn each_file_says_how_loud_it_is_and_a_mono_file_reads_as_one_channel() {
+    let mut song = Song::new();
+    let tone = song.source(RATE, vec![sine(3.0, RATE, 1000.0, 0.5)]);
+    song.track("Tone", None, Some((tone, 3.0)), |_| {});
+    let dir = tempfile::tempdir().unwrap();
+    let reading = |channels| {
+        let settings = Settings { channels, ..float(0.0) };
+        let results = song.render(&song.job(&settings, &[(From::Master, Range::Song)], dir.path(), None));
+        results[0].reading.expect("a written file is measured")
+    };
+    let (stereo, mono) = (reading(Channels::Stereo), reading(Channels::Mono));
+    // The same tone in both channels counts twice: 3 LU louder than it alone.
+    assert!((stereo.integrated - mono.integrated - 3.01).abs() < 0.05, "{stereo:?} {mono:?}");
+    assert!((stereo.true_peak - mono.true_peak).abs() < 0.01);
+    assert!(stereo.integrated > -20.0 && stereo.true_peak < 0.0, "{stereo:?}");
+    // Silence reads as nothing at all.
+    let quiet = song.render(&song.job(&float(0.0), &[(From::Master, Range::Selection)], dir.path(), Some((3.5, 4.0))));
+    assert_eq!(quiet[0].reading.unwrap().integrated, f64::NEG_INFINITY);
+}
+
+#[test]
+fn a_project_renders_at_the_rate_it_records_at_or_that_most_of_its_files_have() {
+    let mut song = Song::new();
+    assert_eq!(render::project_rate(&song.project), 48_000, "with no files, 48 kHz");
+    song.source(44_100, vec![vec![0.0; 10]]);
+    song.source(44_100, vec![vec![0.0; 10]]);
+    song.source(96_000, vec![vec![0.0; 10]]);
+    assert_eq!(render::project_rate(&song.project), 44_100);
+    song.project.record_rate = Some(48_000);
+    assert_eq!(render::project_rate(&song.project), 48_000, "the rate it records at comes first");
+}
+
+#[test]
+fn a_project_preset_finds_a_renamed_track_and_section_by_id_and_any_other_project_by_name() {
+    let mut song = Song::new();
+    let dc = song.source(RATE, vec![vec![0.5; RATE as usize]]);
+    let bass = song.track("Bass", None, Some((dc, 1.0)), |_| {});
+    let verse = song.section("Verse", 0.0, 0.5);
+    let text = format!("cells = [[\"track:Bass#{bass}\", \"section:Verse#{verse}\"]]\n");
+    let preset = Preset::parse("Mine", Place::Project, &text).unwrap();
+    assert_eq!(preset.cells[0], (SourceSpec::Track("Bass".into(), Some(bass)), RangeSpec::Section("Verse".into(), Some(verse))));
+    assert!(preset.to_toml().contains(text.trim_end()), "{}", preset.to_toml());
+    song.set(bass, |p| p.name = "Low end".into());
+    song.project.compositions[0].props.sections[0].name = "Intro".into();
+    assert_eq!(preset.cells_in(&song.scope(None)).unwrap(), vec![(From::Track(bass), Range::Section(verse))]);
+    // In another project, the names.
+    let mut other = Song::new();
+    let dc = other.source(RATE, vec![vec![0.5; RATE as usize]]);
+    let theirs = other.track("bass", None, Some((dc, 1.0)), |_| {});
+    let section = other.section("verse", 0.0, 0.5);
+    assert_eq!(preset.cells_in(&other.scope(None)).unwrap(), vec![(From::Track(theirs), Range::Section(section))]);
+    // A name with a # in it that is no id stays a name.
+    assert_eq!(SourceSpec::parse("track:Take #2").unwrap(), SourceSpec::track("Take #2"));
 }

@@ -18,8 +18,8 @@ use crate::scroll::Spans;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_engine::render::{
-    Channels, Depth, FileResult, Format, Job, Outcome, Place, Planned, Preset, RATES, RangeSpec, Scope, Settings, SourceSpec,
-    file_names, global_presets_dir, output_dir, presets_in, project_presets_dir, today,
+    Channels, Depth, FileResult, Format, Outcome, Place, Preset, RATES, RangeSpec, Reading, Scope, Settings, SourceSpec, TOKENS,
+    file_names, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate, today, unknown_tokens,
 };
 pub use moody_engine::render::{Range, Source};
 use moody_model::TrackId;
@@ -101,6 +101,20 @@ pub(crate) struct RenderPanel {
     asking: Option<(&'static str, Rect)>,
     /// The files asked to be shown in the Finder, latest last.
     pub revealed: Vec<PathBuf>,
+    /// The project folder the ticks and settings are of, and what of them is in its
+    /// `.moody/render.toml`: they are kept there as they change.
+    kept_for: Option<PathBuf>,
+    kept: Option<(BTreeSet<(Source, Range)>, Settings)>,
+    /// A quit was held back once because a render was running: the next one goes through.
+    quit_held: bool,
+}
+
+/// A name the panel shows before it is written, and why it is not the one the pattern
+/// gave, when it is not.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Named {
+    pub name: String,
+    pub note: Option<String>,
 }
 
 impl Default for RenderPanel {
@@ -117,6 +131,9 @@ impl Default for RenderPanel {
             settings_scroll: 0.0,
             asking: None,
             revealed: Vec::new(),
+            kept_for: None,
+            kept: None,
+            quit_held: false,
         }
     }
 }
@@ -248,6 +265,122 @@ fn chosen(settings: &Settings, control: Control) -> bool {
     }
 }
 
+/// A cell as a preset names it: by name, and with `ids` by id first too.
+fn spec_of(scope: &Scope, (source, range): (Source, Range), ids: bool) -> (SourceSpec, RangeSpec) {
+    let source = match source {
+        Source::Master => SourceSpec::Master,
+        Source::Track(id) => SourceSpec::Track(scope.source_name(source).unwrap_or_default(), ids.then_some(id)),
+    };
+    let range = match range {
+        Range::Song => RangeSpec::Song,
+        Range::Selection => RangeSpec::Selection,
+        Range::Section(id) => RangeSpec::Section(scope.range_name(range).unwrap_or_default(), ids.then_some(id)),
+    };
+    (source, range)
+}
+
+/// The cells `preset` ticks in `scope`, leaving out those that are not there any more,
+/// where `cells_in` would refuse them all.
+fn resolve_each(preset: &Preset, scope: &Scope) -> BTreeSet<(Source, Range)> {
+    let mut out = BTreeSet::new();
+    let product = preset.sources.iter().flat_map(|s| preset.ranges.iter().map(move |r| (s, r)));
+    for (s, r) in product.chain(preset.cells.iter().map(|(s, r)| (s, r))) {
+        if let (Ok(sources), Ok(ranges)) = (s.resolve(scope), r.resolve(scope)) {
+            out.extend(sources.into_iter().flat_map(|s| ranges.iter().map(move |r| (s, *r))));
+        }
+    }
+    out
+}
+
+/// A rendered file's loudness, short: integrated LUFS and true peak, a peak over 0 dBTP
+/// with its sign (the file clips, or would once it is cut down to integers).
+fn reading_text(reading: Reading) -> String {
+    let number = |v: f64| {
+        let v = (v * 10.0).round() / 10.0;
+        if v == 0.0 { "0.0".to_string() } else { format!("{v:.1}").replace('-', "−") }
+    };
+    if reading.integrated < -70.0 {
+        return "silent".into();
+    }
+    let sign = if reading.true_peak >= 0.05 { "+" } else { "" };
+    format!("{} LUFS  {sign}{} dBTP", number(reading.integrated), number(reading.true_peak))
+}
+
+/// `text` as it fits in `width`: whole, or with "…" in the middle, keeping more of the end,
+/// where the names of a render's files differ.
+fn fitted_middle(painter: &Painter, text: &str, font: &FontId, width: f32) -> String {
+    let fits = |s: &str| painter.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x <= width;
+    if fits(text) {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    // The longest that fits, a third of it from the start.
+    let (mut lo, mut hi) = (0, chars.len());
+    let cut = |n: usize| {
+        let head = n / 3;
+        let tail = n - head;
+        format!("{}…{}", chars[..head].iter().collect::<String>(), chars[chars.len() - tail..].iter().collect::<String>())
+    };
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if fits(&cut(mid)) { lo = mid } else { hi = mid - 1 }
+    }
+    cut(lo)
+}
+
+/// A field being typed into, within `room`: as `TextField` draws it when it fits; when it
+/// does not, the stretch around the caret, whole characters only, with "…" for what is
+/// out of sight on either side, so a long pattern can be typed to its end.
+fn paint_field(painter: &Painter, field: &TextField, room: Rect, font: FontId, t: &crate::theme::Theme) {
+    let at = pos2(room.left(), room.center().y);
+    let width = |s: &str| painter.layout_no_wrap(s.to_string(), font.clone(), t.text).size().x;
+    let text = field.text();
+    if width(text) <= room.width() {
+        field.paint(painter, at, font, t.text, t.accent, t.selection());
+        return;
+    }
+    let caret = if field.is_selected() { text.len() } else { field.caret() };
+    let bounds: Vec<usize> = text.char_indices().map(|(i, _)| i).chain([text.len()]).collect();
+    let shown = |from: usize, to: usize| {
+        let mut s = String::new();
+        if from > 0 {
+            s.push('…');
+        }
+        s.push_str(&text[from..to]);
+        if to < text.len() {
+            s.push('…');
+        }
+        s
+    };
+    // From the caret leftwards as far as it fits, then rightwards.
+    let (mut from, mut to) = (caret, caret);
+    for &b in bounds.iter().rev().filter(|&&b| b < caret) {
+        if width(&shown(b, to)) > room.width() {
+            break;
+        }
+        from = b;
+    }
+    for &b in bounds.iter().filter(|&&b| b > caret) {
+        if width(&shown(from, b)) > room.width() {
+            break;
+        }
+        to = b;
+    }
+    let line = shown(from, to);
+    let before = width(&format!("{}{}", if from > 0 { "…" } else { "" }, &text[from..caret]));
+    if field.is_selected() {
+        let half = font.size * 0.75;
+        let rect = Rect::from_min_max(pos2(at.x - 1.0, at.y - half), pos2(at.x + width(&line) + 1.0, at.y + half));
+        painter.rect_filled(rect, 2.0, t.selection());
+    }
+    painter.text(at, Align2::LEFT_CENTER, line, font.clone(), t.text);
+    if !field.is_selected() {
+        let x = at.x + before + 1.0;
+        let half = font.size * 0.6;
+        painter.line_segment([pos2(x, at.y - half), pos2(x, at.y + half)], Stroke::new(1.0, t.accent));
+    }
+}
+
 fn tail_text(tail: f64) -> String {
     let text = format!("{tail:.2}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
@@ -293,7 +426,8 @@ impl App {
     /// What the scope of a render is now: the project as it is, its folder's name, the
     /// time selection and today.
     fn render_scope<'a>(&'a self, name: &'a str, date: &'a str) -> Scope<'a> {
-        let rate = self.session.project().record_rate.or(self.engine.rate()).unwrap_or(48_000);
+        // The project's rate, never the device's: `moody render` has no device (N-8).
+        let rate = project_rate(self.session.project());
         let view = self.session.view();
         Scope { project: self.session.project(), composition: view.composition, selection: view.range, name, date, rate }
     }
@@ -320,23 +454,33 @@ impl App {
 
     /// The files the ticks would write now, as names, or why one cannot be: what the panel
     /// shows before anything is written.
-    pub fn render_preview(&self) -> Vec<Result<String, String>> {
+    pub fn render_preview(&self) -> Vec<Result<Named, String>> {
         let (name, date) = (self.project_name(), today());
         let scope = self.render_scope(&name, &date);
         let folder = self.render_folder();
         let cells = self.ticked();
-        file_names(&scope, &self.render.settings, &cells, &folder)
+        let settings = self.shown_render_settings();
+        let ext = settings.format.name();
+        file_names(&scope, &settings, &cells, &folder)
             .into_iter()
             .zip(&cells)
             .map(|(planned, (source, range))| {
-                planned.map(|p| p.name).map_err(|why| {
-                    let what = format!(
-                        "{} · {}",
-                        scope.source_name(*source).unwrap_or_default(),
-                        scope.range_name(*range).unwrap_or_default()
-                    );
-                    format!("{what}: {why}")
-                })
+                planned
+                    .map(|p| {
+                        // A name the pattern gave that is taken gets a number: say by what.
+                        let given = format!("{}.{ext}", p.base);
+                        let note = (p.name != given)
+                            .then(|| if folder.join(&given).exists() { "name taken" } else { "named twice" }.to_string());
+                        Named { name: p.name, note }
+                    })
+                    .map_err(|why| {
+                        let what = format!(
+                            "{} · {}",
+                            scope.source_name(*source).unwrap_or_default(),
+                            scope.range_name(*range).unwrap_or_default()
+                        );
+                        format!("{what}: {why}")
+                    })
             })
             .collect()
     }
@@ -346,6 +490,98 @@ impl App {
     fn render_folder(&self) -> PathBuf {
         let dir = self.store().map_or_else(|| PathBuf::from("."), |s| s.dir().to_path_buf());
         output_dir(&self.render.settings, &dir)
+    }
+
+    /// The settings as the names are shown: while the pattern is typed, with what is typed
+    /// so far, so that the names change with each key (N-4).
+    fn shown_render_settings(&self) -> std::borrow::Cow<'_, Settings> {
+        match &self.render.editing {
+            Some((Field::Pattern, text)) if !text.text().trim().is_empty() => {
+                let mut settings = self.render.settings.clone();
+                settings.pattern = text.text().trim().to_string();
+                std::borrow::Cow::Owned(settings)
+            }
+            _ => std::borrow::Cow::Borrowed(&self.render.settings),
+        }
+    }
+
+    /// The pattern's tokens that are not tokens, as shown now.
+    pub fn render_unknown_tokens(&self) -> Vec<String> {
+        unknown_tokens(&self.shown_render_settings().pattern)
+    }
+
+    /// Keeps the panel's ticks and settings with the project, in `.moody/render.toml`, as a
+    /// preset of single cells that names its tracks and sections by id: written when they
+    /// change, read when another project is opened. A project opened for the first time
+    /// with no such file starts from the defaults; an idea that has just got its folder
+    /// keeps what was ticked before it had one.
+    pub(crate) fn keep_render_panel(&mut self) {
+        let Some(store) = self.store().cloned() else { return };
+        let file = store.view_file().with_file_name("render.toml");
+        let dir = store.dir().to_path_buf();
+        if self.render.kept_for.as_ref() != Some(&dir) {
+            let fresh = self.render.kept_for.is_some();
+            self.render.kept_for = Some(dir);
+            match std::fs::read_to_string(&file) {
+                Ok(text) => match Preset::parse_any("render", Place::Project, &text) {
+                    Ok(preset) => {
+                        let scope = self.render_scope("", "");
+                        let ticks = resolve_each(&preset, &scope);
+                        self.render.ticks = ticks;
+                        self.render.settings = preset.settings;
+                    }
+                    Err(why) => {
+                        self.message = format!("{}: {why}", file.display());
+                        self.reset_render_panel();
+                    }
+                },
+                Err(_) if fresh => self.reset_render_panel(),
+                Err(_) => {}
+            }
+            self.render.kept = Some((self.render.ticks.clone(), self.render.settings.clone()));
+            return;
+        }
+        let now = (self.render.ticks.clone(), self.render.settings.clone());
+        if self.render.kept.as_ref() == Some(&now) || self.read_only().is_some() {
+            return;
+        }
+        let scope = self.render_scope("", "");
+        let cells = self.ticked().into_iter().map(|cell| spec_of(&scope, cell, true)).collect();
+        let preset = Preset {
+            name: "render".into(),
+            place: Place::Project,
+            settings: now.1.clone(),
+            sources: Vec::new(),
+            ranges: Vec::new(),
+            cells,
+        };
+        let text = format!("# The Render panel of this project as it was left: what is ticked, and how.\n{}", preset.to_toml());
+        if let Some(Err(e)) = file.parent().map(|d| std::fs::create_dir_all(d).and_then(|()| std::fs::write(&file, text))) {
+            self.message = format!("{}: {e}", file.display());
+        }
+        self.render.kept = Some(now);
+    }
+
+    /// The ticks and settings a project starts with: the master over the song, as 24-bit WAV.
+    fn reset_render_panel(&mut self) {
+        let fresh = RenderPanel::default();
+        self.render.ticks = fresh.ticks;
+        self.render.settings = fresh.settings;
+        self.render.preset = None;
+        self.render.editing = None;
+    }
+
+    /// Holds back the first quit while a render runs, and says how to go on: the second
+    /// quits, cancelling the render (the file being written is removed; those done stay).
+    fn hold_quit_for_render(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|i| i.viewport().close_requested()) || !self.rendering() {
+            return;
+        }
+        if !self.render.quit_held {
+            self.render.quit_held = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.message = "a render is running: quit again to stop it, or wait for it to finish".into();
+        }
     }
 
     /// The presets there are, built in, global and the project's, and what in their files
@@ -468,15 +704,10 @@ impl App {
         let composition = self.session.project().composition(scope.composition);
         let top: Vec<Source> = composition.map(|c| c.tracks.iter().map(|t| Source::Track(t.id)).collect()).unwrap_or_default();
         let sections: Vec<Range> = scope.ranges().into_iter().filter(|r| matches!(r, Range::Section(_))).collect();
-        let source_spec = |s: Source| match s {
-            Source::Master => SourceSpec::Master,
-            Source::Track(_) => SourceSpec::Track(scope.source_name(s).unwrap_or_default()),
-        };
-        let range_spec = |r: Range| match r {
-            Range::Song => RangeSpec::Song,
-            Range::Selection => RangeSpec::Selection,
-            Range::Section(_) => RangeSpec::Section(scope.range_name(r).unwrap_or_default()),
-        };
+        // A project's preset finds its tracks and sections by id first, so that a rename
+        // does not lose them; a global one serves other projects, by name.
+        let source_spec = |s: Source| spec_of(&scope, (s, Range::Song), !global).0;
+        let range_spec = |r: Range| spec_of(&scope, (Source::Master, r), !global).1;
         // A product of sources and ranges is written as one; anything else cell by cell.
         let sources: Vec<Source> = ticked.iter().map(|c| c.0).fold(Vec::new(), |mut v, s| {
             if !v.contains(&s) {
@@ -540,32 +771,22 @@ impl App {
         let (name, date) = (store.name(), today());
         let scope = self.render_scope(&name, &date);
         let folder = output_dir(&settings, store.dir());
-        let rate = scope.rate_of(&settings);
-        let mut files: Vec<Planned> = Vec::new();
-        let mut early = Vec::new();
-        for (planned, (source, range)) in file_names(&scope, &settings, &cells, &folder).into_iter().zip(&cells) {
-            match planned {
-                Ok(file) => files.push(file),
-                Err(why) => {
-                    let what = format!(
-                        "{} · {}",
-                        scope.source_name(*source).unwrap_or_default(),
-                        scope.range_name(*range).unwrap_or_default()
-                    );
-                    early.push(FileResult { name: what, path: PathBuf::new(), outcome: Outcome::Failed(why) });
-                }
-            }
-        }
-        // A frozen track whose file is lost renders live, as it plays.
+        // A frozen track whose file is lost renders live, as it plays. The job holds its
+        // own copy of the project and the audio: what is edited from now on is not in it.
         let live: Vec<_> = self.freezes.live.keys().copied().collect();
-        let job = Job {
-            project: moody_engine::freeze::heard(self.session.project(), &live).into_owned(),
-            composition: scope.composition,
-            media: self.media.clone(),
-            settings,
-            rate,
-            files,
-        };
+        let heard = moody_engine::freeze::heard(self.session.project(), &live).into_owned();
+        let (job, refused) = prepare(&scope, settings, &cells, &folder, heard, self.media.clone());
+        let early = refused
+            .into_iter()
+            .map(|((source, range), why)| {
+                let what = format!(
+                    "{} · {}",
+                    scope.source_name(source).unwrap_or_default(),
+                    scope.range_name(range).unwrap_or_default()
+                );
+                FileResult::not_written(what, PathBuf::new(), Outcome::Failed(why))
+            })
+            .collect();
         let task = RenderTask::start(&self.plugins, job, false);
         self.render.jobs.push(JobView { label, task, early, told: false });
         // The oldest finished ones make room.
@@ -583,9 +804,11 @@ impl App {
     /// Each frame: moves the jobs on, a plug-in phase only in a frame the playing plug-ins
     /// have none, and says when one is done.
     pub(crate) fn tick_renders(&mut self, ctx: &egui::Context) {
+        self.keep_render_panel();
         if self.render.jobs.is_empty() {
             return;
         }
+        self.hold_quit_for_render(ctx);
         let may_load = self.plugins.loading().is_none();
         let mut active = false;
         for job in &mut self.render.jobs {
@@ -1091,15 +1314,12 @@ impl App {
             let clip = painter.with_clip_rect(r.shrink(1.0));
             let font = FontId::proportional(11.0);
             match editing {
-                Some((_, text)) => text.paint(&clip, pos2(r.left() + 5.0, r.center().y), font, t.text, t.accent, t.selection()),
+                Some((_, text)) => paint_field(&clip, text, r.shrink2(vec2(5.0, 0.0)), font, t),
                 None => {
-                    clip.text(
-                        pos2(r.left() + 5.0, r.center().y),
-                        Align2::LEFT_CENTER,
-                        shown,
-                        font,
-                        if ghost { t.faint } else { t.text },
-                    );
+                    // Too long for the field, it ends in "…" rather than being cut.
+                    let ink = if ghost { t.faint } else { t.text };
+                    let galley = crate::scroll::fitted(painter, shown, font, ink, r.width() - 10.0);
+                    clip.galley(pos2(r.left() + 5.0, r.center().y - galley.size().y * 0.5), galley, ink);
                 }
             }
         };
@@ -1153,17 +1373,42 @@ impl App {
 
         // The names, as they will be written, or why a tick cannot be.
         let p = layout.preview;
-        let folder = self.render_folder();
-        let shown_folder = folder.file_name().map_or_else(String::new, |f| f.to_string_lossy().into_owned());
-        let into = crate::scroll::fitted(painter, format!("Into {shown_folder}"), small.clone(), t.faint, p.width());
-        painter.galley(pos2(p.left(), p.top() + 6.0 - into.size().y * 0.5), into, t.faint);
+        // Over the names: a token mistyped, the tokens while the pattern is typed, or else
+        // the folder they go into.
+        let unknown = self.render_unknown_tokens();
+        let editing = matches!(self.render.editing, Some((Field::Pattern, _)));
+        let (head, ink) = if !unknown.is_empty() {
+            let s = if unknown.len() == 1 { "" } else { "s" };
+            (format!("Not a token{s}: {}", unknown.join(" ")), t.armed)
+        } else if editing {
+            (TOKENS.iter().map(|(t, _)| format!("{{{t}}}")).collect::<Vec<_>>().join(" "), t.faint)
+        } else {
+            let folder = self.render_folder();
+            let shown_folder = folder.file_name().map_or_else(String::new, |f| f.to_string_lossy().into_owned());
+            (format!("Into {shown_folder}"), t.faint)
+        };
+        let into = crate::scroll::fitted(painter, head, small.clone(), ink, p.width());
+        painter.galley(pos2(p.left(), p.top() + 6.0 - into.size().y * 0.5), into, ink);
         for (n, r) in &layout.names {
-            let (text, ink, font) = match preview.get(*n) {
-                Some(Ok(name)) => (name.clone(), t.text, &body),
-                Some(Err(why)) => (why.clone(), t.armed, &small),
-                None => ("Tick a source under a range".to_string(), t.faint, &small),
+            let (text, note, ink, font) = match preview.get(*n) {
+                Some(Ok(named)) => (named.name.clone(), named.note.clone(), t.text, &body),
+                Some(Err(why)) => (why.clone(), None, t.armed, &small),
+                None => ("Tick a source under a range".to_string(), None, t.faint, &small),
             };
-            let galley = crate::scroll::fitted(painter, text, font.clone(), ink, r.width() - 6.0);
+            // A name that got a number says why, after it, in small type.
+            let note = note.map(|n| format!("  {n}"));
+            let note_w = note.as_ref().map_or(0.0, |n| painter.layout_no_wrap(n.clone(), small.clone(), t.faint).size().x);
+            let text = match preview.get(*n) {
+                Some(Ok(_)) => fitted_middle(painter, &text, font, r.width() - 6.0 - note_w),
+                _ => text,
+            };
+            let mut job = egui::text::LayoutJob::default();
+            job.append(&text, 0.0, egui::TextFormat::simple(font.clone(), ink));
+            if let Some(note) = note {
+                job.append(&note, 0.0, egui::TextFormat::simple(small.clone(), t.faint));
+            }
+            job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 6.0);
+            let galley = painter.layout_job(job);
             painter.galley(pos2(r.left(), r.top() + 2.0 + (LINE_H - 4.0 - galley.size().y) * 0.5), galley, ink);
         }
         let a = layout.names_area;
@@ -1217,9 +1462,18 @@ impl App {
             match &result.outcome {
                 Outcome::Wrote => {
                     let reveal = files.next().map(|(_, r)| *r);
-                    let right = reveal.map_or(line.right(), |r| r.left() - 4.0);
-                    let galley =
-                        crate::scroll::fitted(painter, result.name.clone(), body.clone(), t.text, right - line.left() - 12.0);
+                    let mut right = reveal.map_or(line.right(), |r| r.left() - 4.0);
+                    // How loud it came out, before Reveal.
+                    if let Some(reading) = result.reading {
+                        // Over 0 dBTP it clips: said in the record colour.
+                        let ink = if reading.true_peak >= 0.05 { t.armed } else { t.dim };
+                        let galley = painter.layout_no_wrap(reading_text(reading), small.clone(), ink);
+                        right -= galley.size().x;
+                        painter.galley(pos2(right, centre - galley.size().y * 0.5), galley, ink);
+                        right -= 8.0;
+                    }
+                    let name = fitted_middle(painter, &result.name, &body, right - line.left() - 12.0);
+                    let galley = painter.layout_no_wrap(name, body.clone(), t.text);
                     painter.circle_filled(pos2(line.left() + 3.0, centre), 2.5, t.meter);
                     painter.galley(pos2(line.left() + 12.0, centre - galley.size().y * 0.5), galley, t.text);
                     if let Some(r) = reveal {

@@ -20,7 +20,7 @@ pub const TOKENS: [(&str, &str); 8] = [
 
 /// `pattern` with every `{token}` replaced by what `value` gives for it; an unknown token
 /// is kept as it is written, braces and all, so that a typo shows in the name.
-pub fn expand(pattern: &str, value: impl Fn(&str) -> Option<String>) -> String {
+pub fn expand(pattern: &str, mut value: impl FnMut(&str) -> Option<String>) -> String {
     let mut out = String::new();
     let mut rest = pattern;
     while let Some(open) = rest.find('{') {
@@ -42,6 +42,22 @@ pub fn expand(pattern: &str, value: impl Fn(&str) -> Option<String>) -> String {
         }
     }
     out.push_str(rest);
+    out
+}
+
+/// The tokens of `pattern` that are not tokens, braces and all, each once: they stay in
+/// the names as typed, so the panel says so.
+pub fn unknown_tokens(pattern: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    expand(pattern, |token| {
+        if !TOKENS.iter().any(|(t, _)| *t == token) {
+            let token = format!("{{{token}}}");
+            if !out.contains(&token) {
+                out.push(token);
+            }
+        }
+        Some(String::new())
+    });
     out
 }
 
@@ -147,6 +163,12 @@ mod tests {
         assert_eq!(expand("{a} - {b} - {a", value), "x - {b} - {a");
         assert_eq!(expand("plain", value), "plain");
         assert_eq!(expand("{ a }", value), "x");
+    }
+
+    #[test]
+    fn tokens_that_are_not_tokens_are_named() {
+        assert_eq!(unknown_tokens("{project} {sorce} {n} {sorce} {}"), ["{sorce}", "{}"]);
+        assert!(unknown_tokens("{ range } - {date}").is_empty());
     }
 
     #[test]

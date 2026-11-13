@@ -743,7 +743,7 @@ shows what will be written. Presets are files, saved per project or globally. Th
 preset runs headless: `moody render song.moody --preset "Stems"`. Rendering runs in the
 background while you keep working.
 
-**As built (N-1, N-2, E-5).**
+**As built (N-1…N-5, N-7, N-8, E-5).**
 
 - **A stem** is what one track hands on: its items, its children, and what the sends to it
   bring, through its own fx, fader and pan, as it is heard in the mix. Every other track
@@ -755,32 +755,47 @@ background while you keep working.
   test holds this, folders, sends and fx included); *through the master* puts each through
   the master's fx and fader on its own. A render hears mute and solo as they were when it
   started. A click track is a track, so the click is a stem like any other (M-6).
-- **Ranges**: the song runs from 0 to the end of the last item; a section is cut exactly;
-  the selection is the window's. The **tail** is rendered after each range with the items
-  silent, so only fx ring on: by default the longest tail the fx report, at most 10 s;
-  typed, any number of seconds. The graph starts afresh at each range: a reverb does not
-  carry in what came before it.
+- **Ranges**: the song runs from 0 to the end of the last item; a section is cut exactly,
+  with no ramp at either end, so that the sections of a song put end to end are the song;
+  the selection is the window's. Markers are points, not stretches: they have no column.
+  The **tail** is rendered after each range with the items silent, so only fx ring on: by
+  default the longest tail the fx report, at most 10 s; typed, any number of seconds. The
+  graph starts afresh at each range: a reverb does not carry in what came before it.
 - **Files**: WAV (16, 24-bit, 32-bit float) and FLAC (16, 24). 16-bit is dithered (TPDF,
-  one step each way, from a fixed seed, so the same render writes the same bytes); 24-bit
-  is not unless asked. Stereo or mono (left and right halved and added). The rate is the
-  project's (or the device's) or 44.1, 48, 88.2 or 96 kHz: the graph runs at that rate,
-  sources through the long resampler (E-5), plug-ins prepared for it and told they render
-  offline. MP3 is not there: no encoder in pure Rust under a licence Moody can take was
-  good enough to trust.
+  one step each way); 24-bit is not unless asked. Each file's noise starts from a seed made
+  of what it is of (its source and range), so the same file is the same bytes from the
+  window and from `moody render`, and stems added together do not add up the same noise.
+  Stereo or mono (left and right halved and added). The rate is the project's — the rate
+  it records at, or before it has recorded, the rate most of its audio files have, or
+  48 kHz; never the device's, which `moody render` does not have — or 44.1, 48, 88.2 or
+  96 kHz: the graph runs at that rate, sources through the long resampler (E-5), plug-ins
+  prepared for it and told they render offline. Each file is measured as it is written
+  (BS.1770 integrated loudness and true peak) and the jobs list says it beside its name,
+  in the record colour when the peak is over 0 dBTP. MP3 is not there: no encoder in pure
+  Rust under a licence Moody can take was good enough to trust.
 - **Names** come from a pattern, `{project} - {source} - {range}` to begin with; the
-  tokens are `{project} {source} {range} {date} {rate} {bits} {format} {n}`, and one not
-  known stays as typed. Characters no disk takes become `-`. A render never writes over a
-  file: a name that is taken, on disk or by another file of the job, gets the next number
-  ("Bass 2.wav"), and a file that turns up under it while it renders pushes it on again.
-  The panel lists the names before anything is written. Files go to `Renders` in the
-  project's folder unless the settings say another folder.
+  tokens are `{project} {source} {range} {date} {rate} {bits} {format} {n}`. The names
+  shown change with each key as the pattern is typed, with the tokens listed over them;
+  one not known stays in the names as typed and is said over them in the record colour
+  ("Not a token: {sorce}"). Characters no disk takes become `-`. A render never writes
+  over a file: a name that is taken, on disk or by another file of the job, gets the next
+  number ("Bass 2.wav") and says so beside it ("name taken", "named twice"), and a file
+  that turns up under it while it renders pushes it on again. A file is written under a
+  hidden name (`.Bass.wav.part`) and given its own only when whole, by a hard link, which
+  takes a name only when it is free (a disk without hard links gets a rename); cancelled,
+  failed or stopped by a quit, the hidden file is removed. Names too long for the panel
+  give way in the middle, where they are alike. Files go to `Renders` in the project's
+  folder unless the settings say another folder.
 - **Presets** are TOML files, a project's in `presets/render/` beside the document (they go
   with a copy of the project; `.moody/` may be thrown away) and global ones in
   `render-presets/` in the config folder. A preset names its files by what they are
   (`master`, `all-stems`, `click`, `track:<name>` over `song`, `selection`, `sections`,
-  `section:<name>`, or single cells), so it serves any project. "Master" and "Stems"
-  (every top-level track over the song, before the master) are built in; a file of the
-  same name takes their place, and a project's a global one's.
+  `section:<name>`, or single cells), so it serves any project. A project's preset saved
+  from the panel adds each track's and section's id (`track:Bass#0190…`): found by it
+  first, a renamed one is still found, and in another project the name serves. "Master",
+  "Stems" (every top-level track over the song, before the master) and "Click" are built
+  in; a file of the same name takes their place, and a project's a global one's. The
+  same names reach `moody render --preset`.
 - **The panel** (`⌘3`): the matrix (sources down, the track tree indented with a folder's
   rows tinted in its colour; ranges across, a section's colour under its name), where a
   click ticks a cell, a row's name the whole row and a column's head the whole column; the
@@ -788,20 +803,33 @@ background while you keep working.
   master, channels), the tail and the name pattern typed in place, a preset loaded or saved
   from the palette; and on the right the Render button with the count, the names it will
   write (a tick that cannot render says why instead, in the record colour), and each job
-  with its bar, a cross to cancel it, and once done its files, each with *Reveal* (the
-  Finder). The ticks and settings are view state for the session; a preset keeps them.
-  An idea gets its folder when the panel opens, as at its first save, so that the names
-  shown are the ones written.
+  with its bar, a cross to cancel it, and once done its files, each with its loudness and
+  *Reveal* (the Finder). The ticks and settings are kept with the project in
+  `.moody/render.toml` (a preset of single cells, by id) as they change, and come back
+  when it is opened; a project opened with none starts from the master over the song. An
+  idea gets its folder when the panel opens, as at its first save, so that the names shown
+  are the ones written.
+- **In the background** (N-7): a job holds its own copy of the project, the audio and the
+  plug-ins' settings as they were when it started; edits, undo and saving go on meanwhile
+  and do not change it, and nothing waits for it. Quitting while one runs is held back
+  once, with a word in the status line; quitting again stops it (the files done stay, the
+  one being written is removed). Moody has one project open at a time; a job started
+  before *Open a copy* goes on writing into the first project's folder.
 - **Commands**, in the File menu and the palette: *Render…* (the panel), *Render master*,
   *Render stems of selected tracks*, *Render with preset…*, *Render the ticked files*,
   *Cancel the render*, *Load render preset…*, *Save render preset as…*.
 - **Headless**: `moody render PROJECT [--preset NAME] [--source …] [--range …] [--format]
   [--bits] [--rate] [--dither] [--tail] [--mono] [--through-master] [--pattern] [--out]
   [--strict]` prints the files it wrote, one a line, and progress on standard error; it
-  exits with 1 when a file was not written and 2 when it could not start. Plug-ins load
+  exits with 1 when a file was not written and 2 when it could not start. It renders the
+  project as the window would open it: what the crash journal holds (a crash's, or the
+  unsaved changes of a Moody that has it open) is read in, never written. Plug-ins load
   from the scan's cache (scanned again first when the cache lacks one the project uses);
   a missing one is reported and its slot rendered dry, unless `--strict`. There is no time
-  selection without a window.
+  selection without a window. The window and it start every job from the same code
+  (`render::prepare`, `moody_plugins::headless`), and a test renders the same presets
+  both ways, WAV and FLAC, dithered, stems, a section, another rate, mono and an unsaved
+  change, and compares the files byte for byte (N-8).
 
 ## 14. Notes
 

@@ -1,16 +1,11 @@
 //! `moody render`: renders a project to files without a window or an audio device, as the
-//! Render panel would with the same preset (N-8). Plug-ins load as in the window, from the
-//! scan's cache; a slot whose plug-in is missing renders dry and is reported, unless
-//! `--strict`.
+//! Render panel would with the same preset (N-8). This reads the arguments; the rest is
+//! `moody_plugins::headless`, which the window's tests hold to what the window writes.
+//! Plug-ins load as in the window, from the scan's cache; a slot whose plug-in is missing
+//! renders dry and is reported, unless `--strict`.
 
-use moody_core::Store;
-use moody_engine::render::{
-    Channels, Depth, Format, Job, Outcome, Place, Preset, RangeSpec, Scope, SourceSpec, file_names, global_presets_dir,
-    output_dir, presets_in, project_presets_dir, today,
-};
-use moody_engine::{Audio, Media};
-use moody_model::FxKind;
-use moody_plugins::{Plugins, RenderTask, ScanConfig};
+use moody_engine::render::{Depth, Format, Outcome, RangeSpec, SourceSpec};
+use moody_plugins::Headless;
 use std::path::PathBuf;
 
 pub const USAGE: &str = "\
@@ -146,171 +141,36 @@ pub fn main(args: &[String]) -> i32 {
 }
 
 fn render(args: Args) -> Result<i32, String> {
-    let path = args.project.as_ref().expect("parse asks for it");
-    let (store, project) = Store::open(path).map_err(|e| e.to_string())?;
-    let composition = project.compositions.first().map(|c| c.id).ok_or("the project has no composition")?;
-
-    // The preset, then what the command line says over it.
-    let dirs = [(global_presets_dir(&moody_ui::config_dir()), Place::Global), (project_presets_dir(store.dir()), Place::Project)];
-    let (presets, problems) = presets_in(&dirs.iter().map(|(d, p)| (d.as_path(), *p)).collect::<Vec<_>>());
-    let mut preset = match &args.preset {
-        Some(name) => {
-            let found = presets.into_iter().find(|p| p.name.eq_ignore_ascii_case(name.trim()));
-            found.ok_or_else(|| {
-                let more = problems.iter().map(|p| format!("\n  {p}")).collect::<String>();
-                format!("there is no preset \"{name}\"{more}")
-            })?
-        }
-        None => {
-            let mut master = Preset::builtins().remove(0);
-            master.name = "the command line".into();
-            master
-        }
+    let out = match &args.out {
+        Some(out) => Some(std::env::current_dir().map_err(|e| e.to_string())?.join(out)),
+        None => None,
     };
-    if !args.sources.is_empty() {
-        preset.sources = args.sources.clone();
-        preset.cells.clear();
-    }
-    if !args.ranges.is_empty() {
-        preset.ranges = args.ranges.clone();
-        preset.cells.clear();
-    }
-    let settings = &mut preset.settings;
-    if let Some(format) = args.format {
-        settings.format = format;
-    }
-    if let Some(bits) = args.bits {
-        settings.depth = bits;
-    }
-    if !settings.format.depths().contains(&settings.depth) {
-        return Err(format!("{} cannot hold {}", settings.format.title(), settings.depth.title()));
-    }
-    if let Some(rate) = args.rate {
-        settings.rate = rate;
-    }
-    if args.dither.is_some() {
-        settings.dither = args.dither;
-    }
-    if let Some(tail) = args.tail {
-        settings.tail = tail;
-    }
-    settings.through_master |= args.through_master;
-    if args.mono {
-        settings.channels = Channels::Mono;
-    }
-    if let Some(pattern) = &args.pattern {
-        settings.pattern = pattern.clone();
-    }
-    let folder = match &args.out {
-        Some(out) => std::env::current_dir().map_err(|e| e.to_string())?.join(out),
-        None => output_dir(settings, store.dir()),
+    let ask = Headless {
+        project: args.project.expect("parse asks for it"),
+        preset: args.preset,
+        sources: args.sources,
+        ranges: args.ranges,
+        format: args.format,
+        bits: args.bits,
+        rate: args.rate,
+        dither: args.dither,
+        tail: args.tail,
+        through_master: args.through_master,
+        mono: args.mono,
+        pattern: args.pattern,
+        out,
+        strict: args.strict,
+        plugin_dirs: args.plugin_dirs,
+        cache_dir: args.cache_dir.unwrap_or_else(moody_analysis::default_cache_dir),
+        config_dir: moody_ui::config_dir(),
     };
-
-    let name = store.name();
-    let date = today();
-    let scope = Scope {
-        project: &project,
-        composition,
-        selection: None,
-        name: &name,
-        date: &date,
-        rate: project.record_rate.unwrap_or(48_000),
-    };
-    let cells = preset.cells_in(&scope)?;
-    let planned = file_names(&scope, &preset.settings, &cells, &folder);
+    let results = moody_plugins::headless(&ask, &mut |line| eprintln!("{line}"))?;
     let mut failed = 0;
-    let mut files = Vec::new();
-    for (planned, (source, range)) in planned.into_iter().zip(&cells) {
-        match planned {
-            Ok(file) => files.push(file),
-            Err(why) => {
-                let what = format!(
-                    "{} over {}",
-                    scope.source_name(*source).unwrap_or_default(),
-                    scope.range_name(*range).unwrap_or_default()
-                );
-                eprintln!("not rendered: {what}: {why}");
-                failed += 1;
-            }
-        }
-    }
-
-    // The audio, as the window reads it.
-    let mut media = Media::new();
-    for source in &project.sources {
-        let file = store.resolve(&source.path);
-        match Audio::load_wav(&file) {
-            Ok(audio) => media.insert(source.id, audio),
-            Err(e) if args.strict => return Err(e.to_string()),
-            Err(e) => eprintln!("{e}: it renders as silence"),
-        }
-    }
-    // Frozen tracks play their files; one whose file is lost or stale plays live.
-    let live = moody_engine::freeze::load(&project, &store.freeze_dir(), &mut media);
-    for (track, why) in &live {
-        let name = project.track(*track).map(|t| t.props.name.clone()).unwrap_or_default();
-        eprintln!("“{name}” is frozen, but {why}: it renders live");
-    }
-    let live: Vec<_> = live.into_iter().map(|(t, _)| t).collect();
-    let project = moody_engine::freeze::heard(&project, &live).into_owned();
-
-    // The plug-ins, from the scan's cache; scanned again first when it lacks one the
-    // project uses.
-    let plugin_dirs = if args.plugin_dirs.is_empty() { moody_plugins::default_dirs() } else { args.plugin_dirs.clone() };
-    let cache_dir = args.cache_dir.clone().unwrap_or_else(moody_analysis::default_cache_dir);
-    let mut plugins = Plugins::new(ScanConfig::new(plugin_dirs, cache_dir));
-    let wanted = project.compositions.iter().flat_map(|c| {
-        // A frozen track plays its file: its plug-ins are not needed.
-        let tracks = c.tracks_flat();
-        let live = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());
-        live.flat_map(|(t, _)| t.props.fx.clone()).chain(c.props.master.fx.clone()).collect::<Vec<_>>()
-    });
-    let unknown = wanted.filter(|slot| !slot.bypass).any(|slot| match &slot.kind {
-        FxKind::Plugin { .. } => plugins.why_missing(&slot).is_some(),
-        FxKind::Builtin { .. } => false,
-    });
-    if unknown {
-        eprintln!("scanning plug-ins…");
-        plugins.wait_for_scan();
-    }
-
-    let rate = scope.rate_of(&preset.settings);
-    let s = &preset.settings;
-    let count = files.len();
-    eprintln!(
-        "rendering {count} file{} with {}: {} {} at {} Hz into {}",
-        if count == 1 { "" } else { "s" },
-        preset.name,
-        s.depth_for_format().title(),
-        s.format.title(),
-        rate,
-        folder.display()
-    );
-    let job = Job { project: project.clone(), composition, media, settings: preset.settings.clone(), rate, files };
-    let mut task = RenderTask::start(&plugins, job, args.strict);
-    let mut told = 0;
-    let mut said = 0;
-    while !task.is_done() {
-        task.tick(true);
-        for why in &task.missing()[told..] {
-            eprintln!("{why}");
-        }
-        told = task.missing().len();
-        let percent = (task.fraction() * 100.0) as usize / 10 * 10;
-        if percent > said && !task.is_done() {
-            eprintln!("{percent}%");
-            said = percent;
-        }
-        if !task.is_done() {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-    }
-    for why in &task.missing()[told..] {
-        eprintln!("{why}");
-    }
-    for result in task.results().iter().flatten() {
+    for result in &results {
         match &result.outcome {
             Outcome::Wrote => println!("{}", result.path.display()),
+            // Said before the render began.
+            Outcome::Failed(_) if result.path.as_os_str().is_empty() => failed += 1,
             Outcome::Failed(why) => {
                 eprintln!("failed: {}: {why}", result.name);
                 failed += 1;

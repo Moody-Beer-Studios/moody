@@ -27,7 +27,7 @@ pub use moody_dsp::fx::Fx;
 pub use moody_model::PluginFormat;
 pub use plugin::{ParamChange, Tick};
 pub use plugins::{Effect, Plugins};
-pub use render::{RenderPlugins, RenderTask};
+pub use render::{Headless, RenderPlugins, RenderTask, headless};
 pub use scan::{
     BundleScan, Outcome, Progress, SERVE_SCAN, Scan, ScanConfig, ScanReport, default_dirs, default_helper, find_bundles,
     load_cache, prime_cache, scan_and_exit, serve_scan_if_asked,

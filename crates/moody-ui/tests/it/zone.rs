@@ -126,6 +126,69 @@ fn every_panel_of_the_lower_zone_keeps_its_text_inside_the_zone_at_any_height() 
 }
 
 #[test]
+fn the_render_panel_with_many_sections_a_long_pattern_and_loud_files_keeps_to_its_room_and_scrolls_whole_columns() {
+    let mut rig = Rig::with_tracks("zone-render", &["one", "two"]);
+    for (n, name) in ["Intro", "Verse one", "Pre-chorus", "Chorus that goes on and on", "Verse two", "Bridge", "Solo", "Outro"]
+        .into_iter()
+        .chain((1..9).map(|_| "Tag"))
+        .enumerate()
+    {
+        rig.app.session_mut().run("section.add", json!({ "name": name, "at_bar": n + 1, "bars": 1 })).unwrap();
+    }
+    rig.app.session_mut().run("section.add", json!({ "name": "A marker", "at_bar": 3, "bars": 0 })).ok();
+    rig.app.session_mut().view_mut().range = Some((0.0, 0.1));
+    rig.app.run_menu("render.panel");
+    rig.frame(vec![], NONE);
+    let panel = rig.app.render_layout().unwrap();
+    // A pattern far too long for its field, and a column of files ticked.
+    rig.click(panel.field(moody_ui::Field::Pattern).unwrap().center(), NONE);
+    rig.text("{n} {project} {source} {range} {date} {rate} {bits} {format} and a lot more words");
+    rig.key(Key::Enter, NONE);
+    rig.click(panel.field(moody_ui::Field::Tail).unwrap().center(), NONE);
+    rig.text("0");
+    rig.key(Key::Enter, NONE);
+    rig.click(panel.cell(Source::Master, Range::Song).unwrap().center(), NONE);
+    rig.click(panel.column(Range::Selection).unwrap().center(), NONE);
+    rig.app.run_menu("render.start");
+    let deadline = std::time::Instant::now() + HUNG;
+    while rig.app.rendering() {
+        assert!(std::time::Instant::now() < deadline, "the render never ended");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rig.frame(vec![], NONE);
+    }
+    keeps_to_its_room(&mut rig, "the Render panel with many sections");
+    // Markers are points, not stretches: no column of their own.
+    let panel = rig.app.render_layout().unwrap();
+    let heads: Vec<String> = panel.columns.iter().flat_map(|(_, r)| rig.texts_in(*r)).collect();
+    assert!(!heads.iter().any(|h| h.contains("marker")), "{heads:?}");
+    // Scrolled across, a column at a time: every head in sight is whole, none cut by an edge.
+    let first = panel.columns[0].0;
+    let at = panel.cell(Source::Master, first).unwrap().center();
+    for _ in 0..3 {
+        rig.move_to(at, NONE);
+        let event = eframe::egui::Event::MouseWheel {
+            unit: eframe::egui::MouseWheelUnit::Point,
+            delta: vec2(-50.0, 0.0),
+            modifiers: NONE,
+            phase: eframe::egui::TouchPhase::Move,
+            source: eframe::egui::MouseWheelSource::Wheel,
+        };
+        rig.frame(vec![eframe::egui::Event::PointerMoved(at), event], NONE);
+    }
+    rig.frame(vec![], NONE);
+    let panel = rig.app.render_layout().unwrap();
+    assert_ne!(panel.columns[0].0, first, "it scrolled");
+    for (_, head) in &panel.columns {
+        assert!(head.left() >= panel.matrix.left() && head.right() <= panel.matrix.right(), "{head:?} in {:?}", panel.matrix);
+    }
+    keeps_to_its_room(&mut rig, "the Render panel scrolled across");
+    // While the pattern is typed, the tokens are listed over the names.
+    let field = rig.app.render_layout().unwrap().field(moody_ui::Field::Pattern).unwrap();
+    rig.click(field.center(), NONE);
+    keeps_to_its_room(&mut rig, "the Render panel while its pattern is typed");
+}
+
+#[test]
 fn whatever_opens_in_the_detail_column_stands_beside_the_master_and_no_strip_is_covered() {
     let mut rig = busy_project("zone-column");
     rig.open_mixer();

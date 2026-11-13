@@ -1,12 +1,33 @@
 //! Render presets: what to render and how, kept as a TOML file people can read and edit
 //! (N-5). A preset names its sources and ranges by what they are ("all-stems", "section:
-//! Verse"), not by ids, so that one preset serves every project. Two are built in, "Master"
-//! and "Stems"; a file of the same name shadows them, and a project's file shadows a global
-//! one.
+//! Verse"), not by ids, so that one preset serves every project. A preset of one project may
+//! add the id after a `#` ("track:Bass#0190…"): the track or section is then found by it
+//! first, so that renaming it does not lose it, and by its name in any other project. Three
+//! are built in, "Master", "Stems" and "Click"; a file of the same name shadows them, and a
+//! project's file shadows a global one.
 
 use super::{Channels, DEFAULT_FOLDER, DEFAULT_PATTERN, Depth, Format, Range, Scope, Settings, Source};
+use moody_model::{SectionId, TrackId};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+/// A name and, after the last `#`, an id, when what follows it is one.
+fn named<T: FromStr>(text: &str) -> (String, Option<T>) {
+    if let Some((name, id)) = text.rsplit_once('#')
+        && let Ok(id) = id.trim().parse()
+    {
+        return (name.trim().to_string(), Some(id));
+    }
+    (text.trim().to_string(), None)
+}
+
+fn with_id(kind: &str, name: &str, id: Option<impl std::fmt::Display>) -> String {
+    match id {
+        Some(id) => format!("{kind}:{name}#{id}"),
+        None => format!("{kind}:{name}"),
+    }
+}
 
 /// A source as a preset or the command line names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,8 +37,9 @@ pub enum SourceSpec {
     AllStems,
     /// Every click track (M-6): a click track is a track.
     Click,
-    /// The tracks of this name, wherever they are in the tree.
-    Track(String),
+    /// The track of this id, or when there is none, the tracks of this name, wherever they
+    /// are in the tree.
+    Track(String, Option<TrackId>),
 }
 
 impl SourceSpec {
@@ -27,7 +49,10 @@ impl SourceSpec {
             "master" => SourceSpec::Master,
             "all-stems" | "stems" => SourceSpec::AllStems,
             "click" => SourceSpec::Click,
-            lower if lower.starts_with("track:") => SourceSpec::Track(text["track:".len()..].trim().to_string()),
+            lower if lower.starts_with("track:") => {
+                let (name, id) = named(&text["track:".len()..]);
+                SourceSpec::Track(name, id)
+            }
             _ => return Err(format!("not a source: \"{text}\" (master, all-stems, click or track:<name>)")),
         })
     }
@@ -37,8 +62,13 @@ impl SourceSpec {
             SourceSpec::Master => "master".into(),
             SourceSpec::AllStems => "all-stems".into(),
             SourceSpec::Click => "click".into(),
-            SourceSpec::Track(name) => format!("track:{name}"),
+            SourceSpec::Track(name, id) => with_id("track", name, *id),
         }
+    }
+
+    /// The tracks of this name.
+    pub fn track(name: &str) -> SourceSpec {
+        SourceSpec::Track(name.into(), None)
     }
 
     /// The sources it stands for in `scope`, in the order of the tree.
@@ -49,7 +79,8 @@ impl SourceSpec {
             SourceSpec::Master => return Ok(vec![Source::Master]),
             SourceSpec::AllStems => composition.tracks.iter().map(|t| Source::Track(t.id)).collect(),
             SourceSpec::Click => tracks.iter().filter(|(t, _)| t.is_click()).map(|(t, _)| Source::Track(t.id)).collect(),
-            SourceSpec::Track(name) => tracks
+            SourceSpec::Track(_, Some(id)) if tracks.iter().any(|(t, _)| t.id == *id) => vec![Source::Track(*id)],
+            SourceSpec::Track(name, _) => tracks
                 .iter()
                 .filter(|(t, _)| t.props.name.trim().eq_ignore_ascii_case(name))
                 .map(|(t, _)| Source::Track(t.id))
@@ -57,7 +88,7 @@ impl SourceSpec {
         };
         if found.is_empty() {
             return Err(match self {
-                SourceSpec::Track(name) => format!("there is no track \"{name}\""),
+                SourceSpec::Track(name, _) => format!("there is no track \"{name}\""),
                 SourceSpec::Click => "there is no click track".into(),
                 _ => "there are no tracks".into(),
             });
@@ -73,7 +104,8 @@ pub enum RangeSpec {
     Selection,
     /// Every section, each a file.
     Sections,
-    Section(String),
+    /// The section of this id, or when there is none, those of this name.
+    Section(String, Option<SectionId>),
 }
 
 impl RangeSpec {
@@ -83,7 +115,10 @@ impl RangeSpec {
             "song" | "all" => RangeSpec::Song,
             "selection" => RangeSpec::Selection,
             "sections" => RangeSpec::Sections,
-            lower if lower.starts_with("section:") => RangeSpec::Section(text["section:".len()..].trim().to_string()),
+            lower if lower.starts_with("section:") => {
+                let (name, id) = named(&text["section:".len()..]);
+                RangeSpec::Section(name, id)
+            }
             _ => return Err(format!("not a range: \"{text}\" (song, selection, sections or section:<name>)")),
         })
     }
@@ -93,8 +128,13 @@ impl RangeSpec {
             RangeSpec::Song => "song".into(),
             RangeSpec::Selection => "selection".into(),
             RangeSpec::Sections => "sections".into(),
-            RangeSpec::Section(name) => format!("section:{name}"),
+            RangeSpec::Section(name, id) => with_id("section", name, *id),
         }
+    }
+
+    /// The sections of this name.
+    pub fn section(name: &str) -> RangeSpec {
+        RangeSpec::Section(name.into(), None)
     }
 
     pub fn resolve(&self, scope: &Scope) -> Result<Vec<Range>, String> {
@@ -104,13 +144,14 @@ impl RangeSpec {
             RangeSpec::Song => return Ok(vec![Range::Song]),
             RangeSpec::Selection => return Ok(vec![Range::Selection]),
             RangeSpec::Sections => sections.map(|s| Range::Section(s.id)).collect(),
-            RangeSpec::Section(name) => {
+            RangeSpec::Section(_, Some(id)) if sections.clone().any(|s| s.id == *id) => vec![Range::Section(*id)],
+            RangeSpec::Section(name, _) => {
                 sections.filter(|s| s.name.trim().eq_ignore_ascii_case(name)).map(|s| Range::Section(s.id)).collect()
             }
         };
         if found.is_empty() {
             return Err(match self {
-                RangeSpec::Section(name) => format!("there is no section \"{name}\""),
+                RangeSpec::Section(name, _) => format!("there is no section \"{name}\""),
                 _ => "there are no sections".into(),
             });
         }
@@ -165,6 +206,7 @@ const HEADER: &str = "\
 # A render preset of Moody: what to render (sources × ranges, plus single cells) and how.
 # sources: master, all-stems, click, track:<name>
 # ranges:  song, selection, sections, section:<name>
+# A name may end in #<id>: that track or section of this project, whatever it is called.
 # Left out: rate is the project's, dither is on for 16-bit, tail comes from the fx.
 # Tokens in pattern: {project} {source} {range} {date} {rate} {bits} {format} {n}
 ";
@@ -189,6 +231,16 @@ impl Preset {
     }
 
     pub fn parse(name: &str, place: Place, text: &str) -> Result<Preset, String> {
+        let preset = Preset::parse_any(name, place, text)?;
+        if (preset.sources.is_empty() || preset.ranges.is_empty()) && preset.cells.is_empty() {
+            return Err("it renders nothing: give it sources and ranges, or cells".into());
+        }
+        Ok(preset)
+    }
+
+    /// As `parse`, and a preset of nothing is one too: what the Render panel keeps of
+    /// itself, ticks and settings, when nothing is ticked.
+    pub fn parse_any(name: &str, place: Place, text: &str) -> Result<Preset, String> {
         let file: PresetFile = toml::from_str(text).map_err(|e| e.message().to_string())?;
         let mut settings = Settings::default();
         if let Some(format) = &file.format {
@@ -226,9 +278,6 @@ impl Preset {
             .iter()
             .map(|[s, r]| Ok((SourceSpec::parse(s)?, RangeSpec::parse(r)?)))
             .collect::<Result<Vec<_>, String>>()?;
-        if (sources.is_empty() || ranges.is_empty()) && cells.is_empty() {
-            return Err("it renders nothing: give it sources and ranges, or cells".into());
-        }
         Ok(Preset { name: name.into(), place, settings, sources, ranges, cells })
     }
 
