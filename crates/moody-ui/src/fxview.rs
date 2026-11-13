@@ -494,7 +494,7 @@ pub(crate) fn draw_analyser(
 }
 
 /// Where a loudness meter's Reset is.
-pub(crate) fn loudness_reset(view: Rect) -> Rect {
+pub fn loudness_reset(view: Rect) -> Rect {
     Rect::from_min_size(pos2(view.right() - 58.0, view.top() + 4.0), vec2(54.0, 18.0))
 }
 

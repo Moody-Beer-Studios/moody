@@ -226,8 +226,7 @@ fn a_right_click_on_a_comp_selects_the_comp_and_opens_its_menu() {
     rig.right_click(rig.on_lane(2.0, 1, 0.5) + vec2(0.0, 0.0), NONE);
     assert_eq!(rig.menu_ids()[..2], ["item.split_at_cursor", "item.toggle_mute"]);
     rig.key(Key::Escape, NONE);
-    let l = rig.app.layout();
-    let header = pos2(l.lanes.left() - 100.0, l.lanes.top() + l.track_h + 1.5 * l.sub_h);
+    let header = rig.take_head(1).center();
     rig.wait(1.0);
     rig.right_click(header, NONE);
     let ids = rig.menu_ids();

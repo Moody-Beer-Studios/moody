@@ -125,8 +125,8 @@ fn the_monitor_strip_dims_monos_and_mutes_what_is_heard_and_not_the_master() {
     assert_eq!(peaks(&rig.listen(0.5), 2)[0], 0.0, "muted");
     rig.click(monitor.buttons[3].center(), NONE);
     // The level: dragged on the faders' law, a double click back to 0 dB.
-    let (foot, top) = (monitor.fader.bottom() - 8.0, monitor.fader.top() + 8.0);
-    let cap = |db: f64| pos2(monitor.fader.center().x + 8.0, foot - (foot - top) * moody_ui::fader_pos(db) as f32);
+    let (foot, top) = monitor.travel();
+    let cap = |db: f64| pos2(monitor.fader.center().x, foot - (foot - top) * moody_ui::fader_pos(db) as f32);
     rig.drag(cap(0.0), cap(-12.0), NONE);
     let level = rig.app.monitor_state().0;
     assert!((level + 12.0).abs() < 0.5, "{level}");

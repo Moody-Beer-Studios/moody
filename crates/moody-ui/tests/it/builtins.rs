@@ -3,7 +3,7 @@
 //! measure moving while the simulated device plays. No audio device is opened.
 
 use crate::rig::*;
-use eframe::egui::{self, Key, Modifiers, Pos2, Rect, vec2};
+use eframe::egui::{self, Key, Modifiers, Pos2, vec2};
 use moody_model::{FxId, FxKind};
 
 const ALT: Modifiers = Modifiers { alt: true, ctrl: false, shift: false, mac_cmd: false, command: false };
@@ -164,7 +164,7 @@ fn a_value_is_typed_in_its_row() {
     open(&mut rig, 0, 0);
     let rows = rig.mixer().params.unwrap().rows;
     let (_, freq) = rows.iter().find(|(name, _)| *name == "freq_1").copied().unwrap();
-    let value = egui::pos2(freq.right() - 10.0, freq.top() + 10.0);
+    let value = moody_ui::value_rect(freq).center();
     rig.click(value, NONE);
     assert_eq!(rig.app.level_typed(), Some("80.0 Hz"));
     rig.text("1.5k");
@@ -244,7 +244,7 @@ fn what_built_ins_measure_moves_while_the_simulated_device_plays_and_stands_stil
     // reads anew as it plays, and stays when stopped.
     open(&mut rig, 0, 2);
     let view = rig.mixer().params.unwrap().view.unwrap();
-    let button = Rect::from_min_size(egui::pos2(view.right() - 58.0, view.top() + 4.0), vec2(54.0, 18.0));
+    let button = moody_ui::loudness_reset(view);
     assert!(rig.texts_in(button).contains(&"Reset".to_string()));
     assert!(!view_texts(&rig).contains(&"—".to_string()), "{:?}", view_texts(&rig));
     rig.click(button.center(), NONE);

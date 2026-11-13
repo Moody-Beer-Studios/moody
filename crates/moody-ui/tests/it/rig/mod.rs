@@ -251,7 +251,7 @@ impl Rig {
     /// dragged from.
     pub fn grip(&self, row: usize) -> Pos2 {
         let l = self.app.layout();
-        pos2(l.lanes.left() - 100.0, l.lanes.top() + self.down(row, 1.0) - 2.0)
+        pos2(self.header_x(), l.lanes.top() + self.down(row, 1.0) - 2.0)
     }
 
     pub fn press(&mut self, pos: Pos2, modifiers: Modifiers) {
@@ -419,8 +419,7 @@ impl Rig {
     /// A point in the header of the Tempo lane at its lower edge, where its height is
     /// dragged from.
     pub fn tempo_grip(&self) -> Pos2 {
-        let l = self.app.layout();
-        pos2(l.lanes.left() - 100.0, l.tempo.bottom() - 2.0)
+        pos2(self.header_x(), self.app.layout().tempo.bottom() - 2.0)
     }
 
     /// A drag with the Draw tool, and back to the Select tool.
@@ -528,12 +527,48 @@ impl Rig {
     /// whose take lanes are shown (lane 0 is the main lane).
     pub fn on_lane(&self, secs: f64, lane: usize, part: f32) -> Pos2 {
         let l = self.app.layout();
-        pos2(self.at(secs, 0, 0.0).x, l.lanes.top() + l.track_h + (lane as f32 + part) * l.sub_h)
+        pos2(self.at(secs, 0, 0.0).x, l.lanes.top() + self.down(0, 1.0) + (lane as f32 + part) * l.sub_h)
     }
 
     /// Every item of the project as the document writes it.
     pub fn written(&self) -> Vec<String> {
         self.tracks().iter().flat_map(|t| t.items()).map(|i| serde_json::to_string(i).unwrap()).collect()
+    }
+}
+
+impl Rig {
+    /// The middle of the column of headers, left of the lanes: the tracks', the take rows'
+    /// and the Tempo lane's headers all begin and end at the same x.
+    pub fn header_x(&self) -> f32 {
+        self.app.layout().headers[0].rect.center().x
+    }
+
+    /// The header of lane row `lane` of the first track, whose take lanes are shown.
+    pub fn take_head(&self, lane: usize) -> egui::Rect {
+        let (top, bottom) = (self.on_lane(0.0, lane, 0.0).y, self.on_lane(0.0, lane, 1.0).y);
+        egui::Rect::from_min_max(pos2(self.head(0).rect.left(), top), pos2(self.app.layout().lanes.left(), bottom))
+    }
+
+    /// Where the text `label` is drawn in the header of lane row `lane` of the first track:
+    /// its name, or "M" and "A" on its mute and audition buttons.
+    pub fn in_take_head(&self, lane: usize, label: &str) -> Pos2 {
+        let head = self.take_head(lane);
+        let found = self.texts().into_iter().find(|(r, text)| text == label && head.contains(r.center()));
+        found.unwrap_or_else(|| panic!("no {label:?} in {:?}", self.texts_in(head))).0.center()
+    }
+
+    /// The point in the ruler at `secs`, `part` of the way down it: its upper half places
+    /// the playhead, its lower half draws a range.
+    pub fn on_ruler(&self, secs: f64, part: f32) -> Pos2 {
+        let ruler = self.app.layout().ruler;
+        pos2(self.at(secs, 0, 0.0).x, ruler.top() + part * ruler.height())
+    }
+
+    /// A point in the lanes where nothing is: below the tracks, near the right.
+    pub fn empty_lanes(&self) -> Pos2 {
+        let l = self.app.layout();
+        let below = l.lanes.top() + l.rows_height;
+        pos2(l.lanes.right() - 0.1 * l.lanes.width(), (below + l.lanes.bottom()) * 0.5)
     }
 }
 
@@ -561,8 +596,7 @@ pub fn item_of(rig: &Rig, id: ItemId) -> Item {
 impl Rig {
     /// Puts the playhead at `secs` with a click on the ruler (⌘ keeps it off the grid).
     pub fn playhead_to(&mut self, secs: f64) {
-        let ruler = pos2(self.at(secs, 0, 0.0).x, self.app.layout().ruler.top() + 4.0);
-        self.click(ruler, CMD);
+        self.click(self.on_ruler(secs, 0.15), CMD);
         // While playing, the playhead runs a little ahead of the place it was put.
         assert!((self.app.session().view().cursor - secs).abs() < 0.06);
     }
@@ -774,8 +808,8 @@ impl Rig {
 
     /// Where the cap of the fader of `strip` is drawn now.
     pub fn fader_cap(&self, strip: &moody_ui::StripLayout, db: f64) -> Pos2 {
-        let (foot, top) = (strip.fader.bottom() - 8.0, strip.fader.top() + 8.0);
-        pos2(strip.fader.left() + 44.0, foot - (foot - top) * moody_ui::fader_pos(db) as f32)
+        let (foot, top) = strip.travel();
+        pos2(strip.groove_x(), foot - (foot - top) * moody_ui::fader_pos(db) as f32)
     }
 
     pub fn gain(&self, row: usize) -> f64 {

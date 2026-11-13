@@ -882,8 +882,7 @@ impl Show {
     }
 
     fn ruler(&self, secs: f64) -> Pos2 {
-        let l = self.rig.app.layout();
-        pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.ruler.top() + 7.0)
+        self.rig.on_ruler(secs, 0.25)
     }
 
     fn strip(&self, name: &str) -> moody_ui::StripLayout {
@@ -1068,8 +1067,8 @@ fn storyboard(s: &mut Show) {
     s.scene("The mixer");
     s.say("The Range tool marks the verse and chorus; L loops them");
     s.key(Key::Num2, "2");
-    let ruler = s.rig.app.layout().ruler;
-    let low = |s: &Show, secs: f64| pos2(s.ruler(secs).x, ruler.bottom() - 6.0);
+    // The lower half of the ruler, where a drag draws the range.
+    let low = |s: &Show, secs: f64| s.rig.on_ruler(secs, 0.8);
     s.drag(low(s, 8.0), low(s, 24.0), 1.0);
     s.key(Key::Num1, "1");
     s.key(Key::L, "L");

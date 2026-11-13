@@ -151,7 +151,7 @@ impl MonitorLayout {
     }
 
     /// The cap's travel: its centre at the foot and at the top.
-    pub(crate) fn travel(&self) -> (f32, f32) {
+    pub fn travel(&self) -> (f32, f32) {
         (self.fader.bottom() - 8.0, self.fader.top() + 8.0)
     }
 

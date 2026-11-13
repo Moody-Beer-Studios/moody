@@ -259,18 +259,18 @@ pub struct StripLayout {
 
 impl StripLayout {
     /// The fader's travel: the height of the cap's centre at the foot and at the top.
-    fn travel(&self) -> (f32, f32) {
+    pub fn travel(&self) -> (f32, f32) {
         (self.fader.bottom() - CAP_H * 0.5 - 2.0, self.fader.top() + CAP_H * 0.5 + 2.0)
     }
 
     /// The x of the fader's groove.
-    fn groove_x(&self) -> f32 {
+    pub fn groove_x(&self) -> f32 {
         self.fader.left() + 44.0
     }
 }
 
 /// Where a row's value is written: a click there lets it be typed.
-fn value_rect(row: Rect) -> Rect {
+pub fn value_rect(row: Rect) -> Rect {
     Rect::from_min_max(pos2(row.right() - 72.0, row.top()), pos2(row.right(), row.top() + 20.0))
 }
 

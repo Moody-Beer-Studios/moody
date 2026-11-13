@@ -63,24 +63,24 @@ fn the_range_tool_draws_the_range_snapped_and_a_click_clears_it() {
 #[test]
 fn the_ruler_draws_the_range_with_any_tool_from_its_lower_half() {
     let mut rig = Rig::new("range-ruler");
-    let top = rig.app.layout().ruler.bottom();
-    let ruler = |rig: &Rig, secs: f64, y: f32| pos2(rig.at(secs, 0, 0.0).x, top + y);
-    rig.drag(ruler(&rig, 1.0, -10.0), ruler(&rig, 3.0, -10.0), NONE);
+    // The lower half of the ruler, and the upper.
+    let (lower, upper) = (0.65, 0.15);
+    rig.drag(rig.on_ruler(1.0, lower), rig.on_ruler(3.0, lower), NONE);
     assert!(near(range(&rig), Some((1.0, 3.0))), "{:?}", range(&rig));
     assert_eq!(rig.app.tool(), 0);
     // The press still places the playhead, as it always did.
     assert!((rig.app.session().view().cursor - 1.0).abs() < 1e-3);
     // The upper half only places the playhead; a click on the lower half does not clear.
-    rig.drag(ruler(&rig, 5.0, -24.0), ruler(&rig, 6.0, -24.0), NONE);
+    rig.drag(rig.on_ruler(5.0, upper), rig.on_ruler(6.0, upper), NONE);
     assert!(near(range(&rig), Some((1.0, 3.0))));
     assert!((rig.app.session().view().cursor - 5.0).abs() < 1e-3);
-    rig.click(ruler(&rig, 6.0, -10.0), NONE);
+    rig.click(rig.on_ruler(6.0, lower), NONE);
     assert!(near(range(&rig), Some((1.0, 3.0))));
     // With the Range tool the ruler draws anywhere, and a click clears.
     rig.key(Key::Num2, NONE);
-    rig.drag(ruler(&rig, 2.0, -24.0), ruler(&rig, 4.0, -24.0), NONE);
+    rig.drag(rig.on_ruler(2.0, upper), rig.on_ruler(4.0, upper), NONE);
     assert!(near(range(&rig), Some((2.0, 4.0))), "{:?}", range(&rig));
-    rig.click(ruler(&rig, 6.0, -24.0), NONE);
+    rig.click(rig.on_ruler(6.0, upper), NONE);
     assert_eq!(range(&rig), None);
 }
 
@@ -733,7 +733,7 @@ fn escape_in_a_tempo_height_drag_and_a_double_click_put_the_height_back_and_only
     // Along the lane itself the foot belongs to the points: a drag there does not resize.
     rig.wait(1.0);
     let l = rig.app.layout();
-    let foot = pos2(l.lanes.left() + 600.0, l.tempo.bottom() - 2.0);
+    let foot = pos2(l.tempo.center().x, l.tempo.bottom() - 2.0);
     rig.drag(foot, foot + vec2(0.0, 50.0), NONE);
     assert_eq!(rig.app.layout().tempo.height(), default);
 }

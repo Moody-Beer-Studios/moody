@@ -101,7 +101,7 @@ fn in_file_menu(rig: &Rig) -> bool {
 fn in_lane_of(rig: &Rig, secs: f64, row: usize, lane: usize, part: f32) -> egui::Pos2 {
     let l = rig.app.layout();
     let (top, h) = l.rows[row];
-    pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.lanes.top() + top + h + (lane as f32 + part) * l.sub_h)
+    pos2(rig.at(secs, row, 0.0).x, l.lanes.top() + top + h + (lane as f32 + part) * l.sub_h)
 }
 
 /// A window of two tracks, both with a take recorded over them from 1 to 3 s, and takes shown.
@@ -125,7 +125,8 @@ fn drag_fader(rig: &mut Rig, strip: &moody_ui::StripLayout, db: f64, up: f32, mo
 
 /// How far a fader's cap travels from its foot to its top.
 fn travel(strip: &moody_ui::StripLayout) -> f32 {
-    strip.fader.height() - 16.0
+    let (foot, top) = strip.travel();
+    foot - top
 }
 
 /// A rig whose first track has two utilities, with the mixer open.

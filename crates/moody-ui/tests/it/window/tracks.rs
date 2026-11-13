@@ -299,10 +299,11 @@ fn dragging_one_of_several_selected_headers_moves_them_all_as_one_step() {
 fn a_click_on_a_track_name_and_then_a_drag_from_it_moves_the_track_and_edits_no_name() {
     let mut rig = Rig::new("header-click-drag");
     let ids: Vec<_> = rig.tracks().iter().map(|t| t.id).collect();
-    let (l, x) = (rig.app.layout(), rig.name_of(0).x);
-    let name = |row: f32| pos2(x, l.lanes.top() + (row + 0.3) * l.track_h);
-    rig.click(name(0.0), NONE);
-    rig.drag(name(0.0), name(1.9), NONE);
+    let x = rig.name_of(0).x;
+    // From the name of the first track to below the second's middle.
+    let (from, to) = (pos2(x, rig.header(0, 0.3).y), pos2(x, rig.header(0, 2.2).y));
+    rig.click(from, NONE);
+    rig.drag(from, to, NONE);
     assert_eq!(rig.app.renaming(), None, "no name field opened");
     assert_eq!(rig.tracks().iter().map(|t| t.id).collect::<Vec<_>>(), [ids[1], ids[0]]);
 }

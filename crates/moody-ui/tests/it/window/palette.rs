@@ -81,7 +81,7 @@ fn the_palette_finds_and_runs_actions_and_keeps_typing_to_itself() {
     assert!(!rig.items(0)[0].mute);
     assert_eq!(rig.app.palette().unwrap().first(), Some(&"item.split_at_cursor"));
     // Nor does a click reach the timeline under the palette: it only closes it.
-    rig.click(pos2(1300.0, 600.0), NONE);
+    rig.click(rig.empty_lanes(), NONE);
     assert_eq!(rig.app.palette(), None);
     assert!(rig.app.session().view().cursor < 2.1);
     assert_eq!(rig.selected(), 1);

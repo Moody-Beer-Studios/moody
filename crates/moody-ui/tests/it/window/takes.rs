@@ -119,8 +119,7 @@ fn double_clicking_a_take_name_renames_it_and_its_buttons_mute_and_audition_it()
     let mut rig = Rig::new("takes-rename");
     rig.record(0, 1.0, 3.0);
     rig.key(Key::T, NONE);
-    let l = rig.app.layout();
-    let name = pos2(rig.head(0).rect.left() + 50.0, rig.on_lane(0.0, 1, 0.5).y);
+    let name = rig.in_take_head(1, "Take 2");
     rig.click(name, NONE);
     rig.click(name, NONE);
     assert_eq!(rig.app.renaming(), Some("Take 2"));
@@ -130,10 +129,9 @@ fn double_clicking_a_take_name_renames_it_and_its_buttons_mute_and_audition_it()
     assert_eq!(rig.tracks()[0].lanes[1].name, "Best");
     assert_eq!(rig.app.session().undo_title(), Some("Rename take"));
     // Mute, then audition: the buttons at the right of the row's header.
-    let y = rig.on_lane(0.0, 1, 0.5).y;
-    rig.click(pos2(l.lanes.left() - 1.0 - 18.0 - 22.0, y), NONE);
+    rig.click(rig.in_take_head(1, "M"), NONE);
     assert!(rig.tracks()[0].lanes[1].mute);
-    rig.click(pos2(l.lanes.left() - 1.0 - 18.0, y), NONE);
+    rig.click(rig.in_take_head(1, "A"), NONE);
     assert_eq!(rig.app.session().view().audition, Some(rig.tracks()[0].lanes[1].id));
 }
 
