@@ -47,6 +47,9 @@ strip = "#1f2129"
 groove = "#0c0d11"
 cap = "#c9ccd8"
 
+# A frozen track: its freeze button, and the frost laid over its items.
+frozen = "#8fc8ff"
+
 wave_ink = 0.0
 
 # Colours of new tracks, in the order they are handed out.

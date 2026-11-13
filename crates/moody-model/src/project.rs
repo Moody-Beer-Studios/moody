@@ -98,6 +98,21 @@ pub struct TrackProps {
     /// (T-5, DESIGN §6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<Output>,
+    /// What plays in place of its items, polarity and fx while it is frozen (T-7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freeze: Option<Freeze>,
+}
+
+/// A frozen track: its items through its polarity and fx, rendered once to a file, which
+/// plays before its fader, pan and sends, so the mix still works on it. The file is the
+/// project's cache (`.moody/freeze/<id>.wav`): when it is lost or no longer fits the
+/// track (`key`), the track plays live until it is frozen again.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Freeze {
+    /// Names the file; not a source of the project's, so no item, relink or collect sees it.
+    pub id: SourceId,
+    /// What the track was when it was frozen, as `moody_engine::freeze::key` puts it.
+    pub key: String,
 }
 
 /// The device inputs a track records from: `count` channels starting at `first` (1-based).
@@ -528,6 +543,7 @@ impl Track {
                 fx: Vec::new(),
                 sends: Vec::new(),
                 output: None,
+                freeze: None,
             },
             lanes: vec![Lane::new("Take 1")],
             comp: Vec::new(),

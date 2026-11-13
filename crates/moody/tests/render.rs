@@ -252,3 +252,45 @@ fn moody_render_renders_a_missing_plugin_dry_unless_strict() {
     assert!(written(&out).is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("failed: Night Bus - Master - Song"));
 }
+
+#[test]
+fn moody_render_plays_a_frozen_track_from_its_file_without_its_plugins_and_live_when_the_file_is_lost() {
+    let song = song();
+    let mut project = song.project.clone();
+    let keys = project.compositions[0].tracks[1].id;
+    let limiter = FxSlot::new(FxKind::Builtin { name: "limiter".into(), params: [("input".to_string(), 12.0)].into() });
+    let missing = FxSlot::new(FxKind::plugin(PluginFormat::Clap, "com.nowhere.verb", "Nowhere Verb"));
+    let mut props = project.track(keys).unwrap().props.clone();
+    props.fx = vec![limiter, missing];
+    Op::SetTrack { id: keys, props: props.clone() }.apply(&mut project).unwrap();
+    // Frozen as the window freezes it, the missing plug-in passing the sound.
+    let mut media = Media::new();
+    media.load(&project, song.store.dir());
+    let id = SourceId::new();
+    let job = moody_engine::freeze::job(&project, keys, id, &song.store.freeze_dir(), RATE, &media).unwrap();
+    let plan = Arc::new(job.compile(&mut Rack::default()));
+    let mut results = Vec::new();
+    run(&job, &plan, &Progress::default(), |_, r| results.push(r));
+    assert_eq!(results[0].outcome, Outcome::Wrote);
+    let key = moody_engine::freeze::key(&project, project.track(keys).unwrap());
+    props.freeze = Some(Freeze { id, key });
+    Op::SetTrack { id: keys, props }.apply(&mut project).unwrap();
+    song.store.save(&project).unwrap();
+
+    // Strict, as the plug-in it does not need is not looked for.
+    let out = song.render(&["--strict"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let frozen = Audio::load_wav(&written(&out)[0]).unwrap();
+    assert!(frozen.channels[0].iter().any(|x| x.abs() > 0.1));
+
+    std::fs::remove_dir_all(song.store.freeze_dir()).unwrap();
+    let out = song.render(&[]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("“Keys” is frozen, but its frozen audio cannot be read"), "{stderr}");
+    assert!(stderr.contains("it renders live") && stderr.contains("“Nowhere Verb” is not installed"), "{stderr}");
+    let live = Audio::load_wav(&written(&out)[0]).unwrap();
+    // 24-bit files of the same mix: live and frozen differ by no more than their last bit.
+    let diff = frozen.channels[0].iter().zip(&live.channels[0]).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(diff < 1e-6, "frozen and live renders differ by {diff}");
+}

@@ -17,7 +17,7 @@ pub use id::{CompId, CompositionId, FxId, ItemId, LaneId, SectionId, SendId, Sou
 pub use mix::{FxKind, FxSlot, Master, Output, PluginFormat, Send, base64, reaches};
 pub use op::Op;
 pub use project::{
-    Colour, Composition, CompositionProps, Content, FORMAT, Fade, FadeShape, Input, Item, ItemRef, LOG_RANGE_DB, Lane,
+    Colour, Composition, CompositionProps, Content, FORMAT, Fade, FadeShape, Freeze, Input, Item, ItemRef, LOG_RANGE_DB, Lane,
     MIN_ITEM_LEN, Parent, Project, Source, Timebase, Track, TrackProps, TrackSlot,
 };
 pub use section::Section;

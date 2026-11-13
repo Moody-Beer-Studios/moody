@@ -131,6 +131,8 @@ pub struct Rack {
     used_delays: HashSet<Edge>,
     /// Instances kept out of the plans until they are prepared again (`restart`).
     held: HashSet<FxId>,
+    /// The monitor fx (X-8), which only the engine's plans run.
+    pub(crate) listen: Vec<FxSlot>,
 }
 
 impl Default for Rack {
@@ -149,6 +151,7 @@ impl Rack {
             used_fx: HashSet::new(),
             used_delays: HashSet::new(),
             held: HashSet::new(),
+            listen: Vec::new(),
         }
     }
 

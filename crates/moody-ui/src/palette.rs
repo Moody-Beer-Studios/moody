@@ -143,6 +143,7 @@ impl App {
                 .choices(entry.id, param.name)
                 .or_else(|| self.render_choices(entry.id, param.name))
                 .or_else(|| self.audio_choices(entry.id, param.name))
+                .or_else(|| self.monitor_fx_choices(entry.id, param.name))
         {
             let given = if given.is_object() { given.clone() } else { json!({}) };
             let scanning = entry.id == "fx.add" && self.plugins.is_scanning();

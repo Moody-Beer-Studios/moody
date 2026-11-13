@@ -38,6 +38,9 @@ strip = "#fbfaf8"
 groove = "#d9d7d0"
 cap = "#4b4f5d"
 
+# A frozen track: its freeze button, and the frost laid over its items.
+frozen = "#2f78c4"
+
 wave_ink = 0.3
 
 tracks = ["#d8603f", "#3f82d6", "#c79a1f", "#7f66d6", "#1f9d8c", "#cf5c92"]

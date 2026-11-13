@@ -69,6 +69,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["track.rename", "track.set_colour", "track.set_gain", "track.set_pan"],
             &["track.toggle_mute", "track.toggle_solo", "track.toggle_arm", "track.set_input", "track.toggle_phase"],
             &["track.set_output"],
+            &["track.freeze", "track.unfreeze", "track.toggle_freeze", "freeze.cancel"],
             &["track.duplicate", "track.duplicate_empty"],
             &["track.move", "track.move_into", "track.move_out", "track.move_to", "track.toggle_folded"],
             &["fx.add", "send.add", "master.set_gain", "plugins.rescan", "fx.close_editors"],
@@ -119,6 +120,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["cursor.set", "cursor.move_by", "cursor.move_by_bars", "cursor.to_range_start"],
             &["audio.panel", "audio.choose_output", "audio.choose_input", "audio.set_rate", "audio.set_buffer"],
             &["monitor.toggle_dim", "monitor.toggle_mono", "monitor.toggle_swap", "monitor.toggle_mute", "monitor.set_level"],
+            &["monitor.add_fx", "monitor.remove_fx", "monitor.toggle_fx_bypass"],
             &["audio.measure_latency"],
             // Only on the simulated device.
             &["sim.unplug", "sim.unplug_input", "sim.plug"],
@@ -228,7 +230,7 @@ impl App {
     }
 
     /// As `run_menu`, with arguments the menu already knows.
-    pub(crate) fn run_menu_with(&mut self, id: &str, given: Value) {
+    pub fn run_menu_with(&mut self, id: &str, given: Value) {
         let Some(entry) = self.entry_of(id) else { return };
         self.context = None;
         self.run_or_ask(entry, given);

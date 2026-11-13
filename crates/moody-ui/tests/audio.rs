@@ -106,7 +106,10 @@ fn the_monitor_strip_dims_monos_and_mutes_what_is_heard_and_not_the_master() {
     let mut rig = rig("audio-monitor");
     rig.open_mixer();
     let monitor = rig.mixer().monitor;
-    assert_eq!(rig.texts_in(monitor.rect), ["Dim", "Mono", "Swap", "Mute", "6", "0", "12", "24", "∞", "0.0 dB", "Monitor"]);
+    assert_eq!(
+        rig.texts_in(monitor.rect),
+        ["Dim", "Mono", "Swap", "Mute", "+ fx", "6", "0", "12", "24", "∞", "0.0 dB", "Monitor"]
+    );
     let undo = rig.undo_title();
     rig.key(Key::Space, NONE);
     rig.wait(0.1);
@@ -136,6 +139,63 @@ fn the_monitor_strip_dims_monos_and_mutes_what_is_heard_and_not_the_master() {
     assert_eq!(rig.undo_title(), undo);
     let kept = std::fs::read_to_string(Rig::home("audio-monitor").join("settings.json")).unwrap();
     assert!(kept.contains("\"monitor\"") && kept.contains("\"level_db\": 0.0"), "{kept}");
+}
+
+#[test]
+fn monitor_fx_are_heard_on_the_monitors_alone_kept_for_the_machine_and_never_rendered() {
+    let mut rig = rig("audio-monitor-fx");
+    rig.open_mixer();
+    let undo = rig.undo_title();
+    rig.click(rig.mixer().monitor.fx_add.center(), NONE);
+    assert_eq!(rig.app.palette_choices().unwrap()[..2], ["EQ".to_string(), "Compressor".to_string()]);
+    rig.text("utility");
+    rig.key(Key::Enter, NONE);
+    rig.wait(0.05);
+    let monitor = rig.mixer().monitor;
+    assert_eq!(monitor.fx.len(), 1);
+    let fx = monitor.fx[0].0;
+    assert!(rig.texts_in(monitor.fx[0].1).contains(&"Utility".to_string()), "{:?}", rig.texts_in(monitor.rect));
+    // Its panel opens beside the master, as the master's do, and works as theirs does.
+    assert_eq!(rig.app.open_fx(), Some(fx));
+    let panel = rig.mixer().params.expect("the panel is open");
+    assert!(panel.rect.right() < rig.master().rect.left(), "{:?}", panel.rect);
+    rig.key(Key::Space, NONE);
+    rig.wait(0.1);
+    let full = peaks(&rig.listen(0.5), 2)[0];
+    rig.app.run_menu_with("fx.set_param", serde_json::json!({ "fx": fx.to_string(), "param": "gain", "value": -6.0206 }));
+    rig.wait(0.1);
+    let lower = peaks(&rig.listen(0.5), 2)[0];
+    assert!(near(lower, full * 0.5), "heard on the monitors: {lower} of {full}");
+    assert!(rig.app.master_meter().db[0] > -3.0, "not on the master's meter");
+    // The document knows nothing of it.
+    assert_eq!(rig.undo_title(), undo);
+    assert!(rig.tracks().iter().all(|t| t.props.fx.is_empty()));
+    assert!(rig.app.session().project().compositions[0].props.master.fx.is_empty());
+    let kept = std::fs::read_to_string(Rig::home("audio-monitor-fx").join("settings.json")).unwrap();
+    assert!(kept.contains("\"monitor_fx\"") && kept.contains("utility") && kept.contains("-6.02"), "{kept}");
+    // A render of the master is the mix, without it.
+    rig.key(Key::Space, NONE);
+    rig.app.run_menu("render.master");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while rig.app.rendering() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rig.frame(vec![], NONE);
+    }
+    let path = rig.app.render_results()[0][0].path.clone();
+    let rendered = moody_engine::Audio::load_wav(&path).unwrap();
+    let peak = rendered.channels[0].iter().fold(0f32, |m, x| m.max(x.abs()));
+    assert!(near(peak, full), "rendered without the monitor fx: {peak} of {full}");
+    // The switch bypasses it; removed, it is gone from the machine too.
+    rig.open_mixer();
+    let row = rig.mixer().monitor.fx[0].1;
+    rig.click(moody_ui::bypass_switch(row).center(), NONE);
+    assert!(rig.app.monitor_fx()[0].bypass);
+    rig.app.run_menu_with("monitor.remove_fx", serde_json::json!({ "fx": fx.to_string() }));
+    assert!(rig.app.monitor_fx().is_empty());
+    assert!(rig.mixer().params.is_none() || rig.app.open_fx() != Some(fx));
+    let kept = std::fs::read_to_string(Rig::home("audio-monitor-fx").join("settings.json")).unwrap();
+    assert!(!kept.contains("utility"), "{kept}");
 }
 
 #[test]

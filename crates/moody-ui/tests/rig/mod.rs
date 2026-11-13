@@ -866,7 +866,31 @@ impl Rig {
         Self::with_plugin_bundles(test, true, settings, false, "moody-slow")
     }
 
+    /// As `with_plugins` on the simulated device, opening the project at `path`.
+    pub fn with_plugins_opening(test: &str, path: &Path) -> Self {
+        Self::plugins_rig(test, true, None, false, "moody-test", vec![path.to_path_buf()])
+    }
+
     fn with_plugin_bundles(test: &str, audio: bool, settings: Option<&str>, vst3: bool, name: &str) -> Self {
+        Self::plugins_rig(test, audio, settings, vst3, name, vec![wav(&format!("{test}.wav"))])
+    }
+
+    /// How many instances of the CLAP test plug-in this rig's copy of it has now: made, and
+    /// not yet destroyed (by the engine, a render, or one being loaded).
+    pub fn clap_instances(&self) -> u32 {
+        let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{}-home", self.test));
+        let bundle = home.join("CLAP").join("moody-test.clap");
+        let binary = if cfg!(target_os = "macos") { bundle.join("Contents").join("MacOS").join("moody-test") } else { bundle };
+        // SAFETY: the library is the test plug-in, loaded already by the host, and the
+        // function has this signature there.
+        unsafe {
+            let library = libloading::Library::new(&binary).unwrap();
+            let count: libloading::Symbol<extern "C" fn() -> u32> = library.get(b"moody_test_clap_instances").unwrap();
+            count()
+        }
+    }
+
+    fn plugins_rig(test: &str, audio: bool, settings: Option<&str>, vst3: bool, name: &str, paths: Vec<PathBuf>) -> Self {
         let home = scratch(&format!("{test}-home"));
         let mut bundles = vec![test_plugin_named(&home.join("CLAP"), name)];
         if vst3 {
@@ -884,7 +908,7 @@ impl Rig {
             std::fs::write(home.join("settings.toml"), settings).unwrap();
         }
         let options = Options {
-            paths: vec![wav(&format!("{test}.wav"))],
+            paths,
             started: Instant::now(),
             audio,
             simulated: audio.then_some(moody_engine::Drive::Stepped),

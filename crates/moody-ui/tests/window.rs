@@ -301,10 +301,10 @@ fn r_always_has_a_track_to_record_on_and_the_header_picks_its_input() {
     rig.key(Key::R, NONE);
     assert_eq!(rig.tracks().len(), 1);
 
-    // The input shown left of the buttons opens a menu: each input, then the stereo pairs.
+    // The input shown left of the four buttons opens a menu: each input, then the stereo pairs.
     // With no device to ask, there are two inputs.
     let lanes = rig.app.layout().lanes;
-    let label = pos2(lanes.left() - 19.0 - 2.0 * 22.0 - 30.0, rig.at(0.0, 0, 0.5).y);
+    let label = pos2(lanes.left() - 19.0 - 3.0 * 22.0 - 30.0, rig.at(0.0, 0, 0.5).y);
     let input = |rig: &Rig| rig.tracks()[0].props.input.map(|i| (i.first, i.count));
     assert_eq!(input(&rig), None);
     rig.click(label, NONE);

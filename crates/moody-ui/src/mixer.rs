@@ -592,7 +592,8 @@ impl App {
 
         let open_chain = self.mixer.open_fx.and_then(|fx| {
             let on = |track: Option<TrackId>| chain_of(self, track).iter().any(|s| s.id == fx);
-            flat.iter().map(|(t, _)| Some(t.id)).chain([None]).find(|track| on(*track))
+            let found = flat.iter().map(|(t, _)| Some(t.id)).chain([None]).find(|track| on(*track));
+            found.or_else(|| self.monitor_slot(fx).map(|_| None))
         });
         let monitor_rect =
             Rect::from_min_max(pos2(zone.right() - GAP - crate::audio::MONITOR_W, top), pos2(zone.right() - GAP, bottom));
@@ -666,7 +667,8 @@ impl App {
             .collect();
         strips.push(self.strip_layout(master_rect, None, fx_rows, send_rows));
         let master_fader = strips.last().map_or(monitor_rect, |m| m.fader);
-        let monitor = crate::audio::MonitorLayout::new(monitor_rect, master_fader, LEVEL_H, NAME_H);
+        let monitor_fx: Vec<FxId> = self.monitor_fx().iter().map(|s| s.id).collect();
+        let monitor = crate::audio::MonitorLayout::new(monitor_rect, master_fader, LEVEL_H, NAME_H, &monitor_fx);
         MixerLayout { zone, area, strips, groups, params, monitor, content_w, scroll_x: self.mixer.scroll_x }
     }
 
@@ -843,7 +845,7 @@ impl App {
 
     /// Opens the parameters of `fx` beside its strip, or closes them: a panel opened anew
     /// starts at its top, unfiltered.
-    fn open_params(&mut self, fx: Option<FxId>) {
+    pub(crate) fn open_params(&mut self, fx: Option<FxId>) {
         if self.mixer.open_fx != fx {
             self.mixer.param_scroll = 0.0;
             self.mixer.filter = TextField::default();
@@ -937,10 +939,14 @@ impl App {
     }
 
     /// The fx of that id, with the strip it is on.
-    fn find_fx(&self, fx: FxId) -> Option<(Option<TrackId>, FxSlot)> {
+    /// The slot `fx` and the strip whose chain holds it (none for the master's, and for
+    /// the monitor's, whose panel opens beside the master's too).
+    pub(crate) fn find_fx(&self, fx: FxId) -> Option<(Option<TrackId>, FxSlot)> {
         let composition = self.session.project().composition(self.session.view().composition)?;
         let tracks = composition.tracks_flat().into_iter().map(|(t, _)| Some(t.id));
-        tracks.chain([None]).find_map(|track| chain_of(self, track).iter().find(|s| s.id == fx).map(|s| (track, s.clone())))
+        let found =
+            tracks.chain([None]).find_map(|track| chain_of(self, track).iter().find(|s| s.id == fx).map(|s| (track, s.clone())));
+        found.or_else(|| self.monitor_slot(fx).map(|s| (None, s.clone())))
     }
 
     /// What an argument of an action can be, where the window knows: the palette offers
@@ -1233,6 +1239,14 @@ impl App {
                 ["monitor.toggle_dim", "monitor.toggle_mono", "monitor.toggle_swap", "monitor.toggle_mute"];
             if let Some(n) = monitor.buttons.iter().position(|b| b.contains(p)) {
                 self.audio_command(TOGGLES[n], &Value::Null);
+            } else if let Some((fx, row)) = monitor.fx.iter().find(|(_, r)| r.contains(p)) {
+                if bypass_switch(*row).contains(p) {
+                    self.act("fx.toggle_bypass", json!({ "fx": fx.to_string() }));
+                } else {
+                    self.open_params(if self.mixer.open_fx == Some(*fx) { None } else { Some(*fx) });
+                }
+            } else if monitor.fx_add.contains(p) {
+                self.mixer.press = MixPress::Plus { action: "monitor.add_fx", given: Value::Null, rect: monitor.fx_add };
             } else if monitor.fader.contains(p) {
                 if self.double(Clicked::Monitor, now) {
                     self.set_monitor(|m| m.level_db = 0.0, true);
@@ -2126,6 +2140,14 @@ impl App {
         if self.plugins.is_loading(fx) {
             let end = say(below, &format!("Loading {}…", slot.kind.name()), t.dim);
             say(end + 8.0, "Its slot passes the sound through until then.", t.faint);
+            return;
+        }
+        let frozen = self
+            .find_fx(fx)
+            .is_some_and(|(chain, _)| chain.is_some_and(|t| self.freeze_state(t) == crate::freeze::FreezeState::Frozen));
+        if frozen && !self.plugins.is_running(fx) {
+            let end = say(below, "Unloaded: its track is frozen and plays what it rendered.", t.frozen);
+            say(end + 8.0, "Unfreeze the track to load it again, with these settings.", t.faint);
             return;
         }
         if !self.plugins.is_running(fx) {

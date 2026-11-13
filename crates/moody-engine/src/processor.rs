@@ -409,6 +409,9 @@ impl Processor {
                 peak = [peak[0].max(l.abs()), peak[1].max(r.abs())];
             }
             self.listen_gain = listen(self.listen, self.listen_gain, &mut self.l[..n], &mut self.r[..n]);
+            if mixed {
+                run_chain(&self.plan.listen_fx, &mut self.l[..n], &mut self.r[..n]);
+            }
             let block = &mut out[done * channels..(done + n) * channels];
             block.fill(0.0);
             put(block, channels, self.plan.master.out, &self.l[..n], &self.r[..n]);
@@ -642,7 +645,7 @@ fn own(
     let t0 = now - track.shift;
     let t1 = t0 + n as f64 / rate;
     for item in track.items.iter().filter(|_| items) {
-        let end = item.end.min(until);
+        let end = if item.frozen { item.end } else { item.end.min(until) };
         if end <= t0 || item.start >= t1 || item.start >= end {
             continue;
         }

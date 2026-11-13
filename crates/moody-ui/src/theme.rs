@@ -51,6 +51,8 @@ pub(crate) struct Theme {
     pub strip: Color32,
     pub groove: Color32,
     pub cap: Color32,
+    /// A frozen track (T-7): its freeze button and the frost over its items.
+    pub frozen: Color32,
     /// How much of `text` is mixed into waveforms: bright track colours need some on a
     /// pale lane.
     pub wave_ink: f32,
@@ -60,7 +62,7 @@ pub(crate) struct Theme {
 
 /// The tokens that are colours, in the order of the built-in files.
 #[cfg(test)]
-const COLOURS: [&str; 24] = [
+const COLOURS: [&str; 25] = [
     "bg",
     "panel",
     "lane",
@@ -85,6 +87,7 @@ const COLOURS: [&str; 24] = [
     "strip",
     "groove",
     "cap",
+    "frozen",
 ];
 
 impl Theme {
@@ -114,6 +117,7 @@ impl Theme {
             "strip" => &mut self.strip,
             "groove" => &mut self.groove,
             "cap" => &mut self.cap,
+            "frozen" => &mut self.frozen,
             _ => return None,
         })
     }
@@ -266,6 +270,7 @@ pub(crate) fn builtin(name: &str) -> Option<Theme> {
         strip: Color32::TRANSPARENT,
         groove: Color32::TRANSPARENT,
         cap: Color32::TRANSPARENT,
+        frozen: Color32::TRANSPARENT,
         wave_ink: 0.0,
         tracks: Vec::new(),
     };

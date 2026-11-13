@@ -182,7 +182,25 @@ Decisions:
   device's interleaved channels, a pair as left and right, one channel as their halved sum.
 - The monitor section (X-8) is not in the plan: a `Listen` (gain, mono, swap) sent to the
   processor as a command, applied to the master's outputs after the meter, gain gliding
-  over a block. A render never sees it.
+  over a block. A render never sees it. The monitor fx are: `Engine::set_monitor_fx` puts
+  the slots on the engine's rack (`Rack::listen`), each compile makes them into
+  `Plan::listen_fx`, and the processor runs them after the `Listen` on the master's
+  outputs, while it mixes. A render's graph has a rack of its own, so it never has them.
+  Their latency is not compensated (nothing else is on that path).
+- Freeze (T-7, `freeze.rs`): a frozen track (`TrackProps::freeze`: a file id and a key)
+  compiles to one item of its file from 0, its `frozen` flag letting it ring past a
+  render's range; its fx are not asked of the rack, so their instances (plug-ins too) go
+  when the plan that held them comes back; no polarity, no monitor. The file is rendered
+  as a job of a project of that track alone at unity through no master (`freeze::job`),
+  32-bit float, ten seconds of tail cut back to the last sample above −140 dB when read:
+  the render drops the track's latency, so the file is aligned with the timeline and the
+  rest of the mix is compensated as for a track without latency (frozen and live null).
+  The key is a hash (FNV-1a) of its lanes, comps, polarity, fx without plug-in state, its
+  files' content hashes and, for click items, the tempo. `freeze::stale` and a file that
+  cannot be read leave a track live: `freeze::heard` is the project without their freeze,
+  which the window hands the engine and renders, and `moody render` builds with
+  `freeze::load`. A render's plug-ins (`RenderPlugins`) skip frozen tracks'. Edits are
+  refused in `Session::transact` (`moody-core/src/frozen.rs`), from the transaction's ops.
 - Devices (`devices.rs`): a `DeviceList` of outputs and inputs (name, channels, rates of
   the usual ones, buffer range, default) and a `Choice` (output, input, rate, buffer by
   name; `None` follows the system), resolved by `pick`, which falls back to the default
@@ -314,7 +332,12 @@ Night Bus/
   2" and on), and opens that, editable and with a lock of its own. Recordings never change
   after they are written, so those in `audio/` are hard-linked, not copied: no bytes, no
   disk. A file that cannot be linked is referred to in the original's folder by its absolute
-  path, and the status line says so. Notes, presets and the view come along; `.moody/` does not.
+  path, and the status line says so. Notes, presets and the view come along; `.moody/` does
+  not, but for the files of frozen tracks (linked, or copied).
+- **Frozen files** (T-7) are `.moody/freeze/<id>.wav` (`Store::freeze_dir`): cache, as
+  they can be made again from the document, which keeps the plug-ins' states. A lost one
+  leaves its track playing live until it is frozen again. Files no track uses any more are
+  not cleaned up yet.
 - **Offline media, relink and collect (S-7, S-8), as built.** A source is offline when its
   file cannot be read, or reads with another rate, channel count or length than the
   document recorded. Its items are drawn hatched in the clip colour with "· offline"

@@ -639,6 +639,7 @@ const ALSO: &[(&str, &str)] = &[
     ("takes.toggle", "show takes, hide takes, take lanes, playlists"),
     ("takes.toggle_all", "show all takes, hide all takes, take lanes, playlists"),
     ("track.toggle_phase", "phase, polarity, invert, flip, ø"),
+    ("track.unfreeze", "thaw, unfreeze, frozen, plug-ins back, live, freeze"),
     ("fx.add", "effect, plugin, insert, processor, utility, gain, width, mono"),
     ("fx.remove", "delete effect, delete plugin, remove insert"),
     ("fx.move", "reorder effects, drag plugin, effect order, move insert"),

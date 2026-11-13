@@ -59,6 +59,13 @@ const RELINK_PARAMS: &[Param] = &[
     Param::text("source", "The missing source a chosen file is for; empty goes by its name", Some("")),
 ];
 
+/// The monitor fx (X-8): Moody's own, by name, and one of the chain by its id.
+const MONITOR_ADD_PARAMS: &[Param] = &[Param::text("kind", "One of Moody's own fx, such as \"eq\"", None)];
+const MONITOR_FX_PARAMS: &[Param] = &[Param::text("fx", "A monitor fx's id", None)];
+
+/// The track a freeze command works on (T-7).
+const TRACK_PARAMS: &[Param] = &[Param::text("track", "A track's id; empty is the selected tracks", Some(""))];
+
 /// Offered only while the project is read-only because another Moody has it open.
 pub(crate) const OPEN_COPY: &str = "project.open_copy";
 
@@ -121,6 +128,22 @@ pub(crate) const COMMANDS: &[Command] = &[
     },
     command("media.collect", "Collect media into the project", "consolidate, copy, gather, share, external, audio files"),
     command("media.cancel", "Cancel the relink or collect", "stop, abort, media"),
+    with(
+        "monitor.add_fx",
+        "Add a monitor fx",
+        "headphone correction, reference, monitor eq, monitor chain, monitor fx",
+        MONITOR_ADD_PARAMS,
+    ),
+    with("monitor.remove_fx", "Remove a monitor fx", "monitor chain, monitor fx, delete", MONITOR_FX_PARAMS),
+    with(
+        "monitor.toggle_fx_bypass",
+        "Bypass a monitor fx or turn it back on",
+        "monitor chain, monitor fx, off, on",
+        MONITOR_FX_PARAMS,
+    ),
+    with("track.freeze", "Freeze tracks", "freeze, render fx, unload plug-ins, cpu, bounce in place", TRACK_PARAMS),
+    with("track.toggle_freeze", "Freeze or unfreeze tracks", "freeze, unfreeze, thaw, cpu", TRACK_PARAMS),
+    with("freeze.cancel", "Cancel freezing", "stop, abort, freeze", TRACK_PARAMS),
     command("view.zoom_in", "Zoom in", "closer, bigger, magnify"),
     command("view.zoom_out", "Zoom out", "wider, smaller, overview"),
     command("view.zoom_tracks_in", "Make tracks taller", "zoom tracks in, track height, bigger"),

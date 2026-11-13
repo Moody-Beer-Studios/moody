@@ -132,6 +132,11 @@ impl Store {
 
     /// Where the window keeps the view of this project (zoom, scroll): disposable, so it
     /// sits in `.moody/`.
+    /// Where frozen tracks' files are (T-7): in the cache, as they can be made again.
+    pub fn freeze_dir(&self) -> PathBuf {
+        self.dir.join(".moody").join("freeze")
+    }
+
     pub fn view_file(&self) -> PathBuf {
         self.dir.join(".moody").join("view.json")
     }
@@ -232,6 +237,19 @@ impl Store {
         let presets = self.dir.join("presets");
         if presets.is_dir() {
             copy_dir(&presets, &copy.dir.join("presets"))?;
+        }
+        // Frozen tracks stay frozen in the copy: their files are linked as recordings
+        // are, or copied; one that is missing is made again there by freezing again.
+        for track in project.all_tracks() {
+            let Some(freeze) = &track.props.freeze else { continue };
+            let name = format!("{}.wav", freeze.id);
+            let (from, to) = (self.freeze_dir().join(&name), copy.freeze_dir().join(&name));
+            if from.is_file() {
+                fs::create_dir_all(copy.freeze_dir()).map_err(io(&to))?;
+                if fs::hard_link(&from, &to).is_err() {
+                    fs::copy(&from, &to).map_err(io(&from))?;
+                }
+            }
         }
         let view = self.view_file();
         if view.is_file() {

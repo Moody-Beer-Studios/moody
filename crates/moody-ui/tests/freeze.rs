@@ -1,0 +1,270 @@
+//! Freezing tracks in the window (T-7): the button in the header freezes in the background
+//! with its progress drawn in it, a frozen track plays its file and its plug-ins go (the
+//! test plug-in counts its instances), edits are refused in words, a save and an open keep
+//! it frozen without loading its plug-ins, unfreezing brings them back with their settings,
+//! and a lost file leaves the track playing live.
+
+use eframe::egui::{Key, Rect};
+use moody_model::{FxKind, TrackId};
+
+mod rig;
+use rig::*;
+
+/// The freeze button of the header of track `row`: the "F" drawn there.
+fn freeze_button(rig: &Rig, row: usize) -> Rect {
+    let header = rig.row_rect(row);
+    let found = rig
+        .texts()
+        .into_iter()
+        .find(|(r, t)| t == "F" && header.contains(r.center()) && r.right() < rig.app.layout().lanes.left());
+    found.unwrap_or_else(|| panic!("no freeze button: {:?}", rig.texts_in(header))).0.expand(3.0)
+}
+
+/// Adds the test gain plug-in to the first track, at `gain`, and waits for it to run.
+fn with_gain(rig: &mut Rig, gain: f64) -> moody_model::FxId {
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.key(Key::K, CMD);
+    rig.text("test gain");
+    rig.key(Key::Enter, NONE);
+    rig.wait(0.05);
+    rig.loaded();
+    let fx = rig.tracks()[0].props.fx[0].id;
+    assert!(rig.app.plugins().is_running(fx));
+    rig.app.plugins_mut().set_param(fx, 0, gain);
+    rig.wait(0.05);
+    fx
+}
+
+/// Frames until the freezes are done, in window time and real time.
+fn until_frozen(rig: &mut Rig, track: TrackId) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while rig.app.freeze_state(track) != moody_ui::FreezeState::Frozen {
+        assert!(std::time::Instant::now() < deadline, "never frozen: {:?} {}", rig.app.freeze_state(track), rig.app.message());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rig.wait(0.02);
+    }
+    // The plan that let go of the plug-in comes back, and the host lets go of it.
+    for _ in 0..5 {
+        rig.wait(0.02);
+    }
+}
+
+fn peak(s: &[f32]) -> f32 {
+    s.iter().fold(0f32, |m, x| m.max(x.abs()))
+}
+
+fn listen(rig: &mut Rig) -> Vec<f32> {
+    rig.playhead_to(0.0);
+    rig.key(Key::Space, NONE);
+    let heard = rig.listen(0.5);
+    rig.key(Key::Space, NONE);
+    heard
+}
+
+#[test]
+fn the_freeze_button_freezes_a_track_and_its_plugins_go_while_it_sounds_the_same() {
+    let mut rig = Rig::with_plugins("freeze-button", true, None);
+    let fx = with_gain(&mut rig, 0.5);
+    let track = rig.tracks()[0].id;
+    assert_eq!(rig.clap_instances(), 1, "the engine's");
+    let live = listen(&mut rig);
+    assert_eq!(rig.app.freeze_state(track), moody_ui::FreezeState::Live);
+
+    rig.app.plugins().pause_loads(true);
+    rig.click(freeze_button(&rig, 0).center(), NONE);
+    assert!(matches!(rig.app.freeze_state(track), moody_ui::FreezeState::Freezing(_)), "{}", rig.app.message());
+    assert!(rig.tracks()[0].props.freeze.is_none(), "not frozen before its file is in");
+    rig.app.plugins().pause_loads(false);
+    until_frozen(&mut rig, track);
+    assert_eq!(rig.undo_title(), Some(format!("Freeze “{}”", rig.tracks()[0].props.name)));
+    assert!(!rig.app.plugins().is_running(fx), "the plug-in is unloaded");
+    assert_eq!(rig.clap_instances(), 0, "no instance is left: not the engine's, not the render's");
+    let frozen = listen(&mut rig);
+    let (a, b) = (peak(&live), peak(&frozen));
+    assert!(a > 0.1 && (a - b).abs() < 1e-3, "it sounds as it did: {a} then {b}");
+
+    // An edit of what the file holds is refused in words; the fader still works.
+    let items = rig.items(0);
+    rig.drag(rig.at(1.0, 0, 0.5), rig.at(1.5, 0, 0.5), NONE);
+    assert_eq!(rig.items(0), items, "the item did not move");
+    assert!(rig.app.message().contains("is frozen: unfreeze it to change it"), "{}", rig.app.message());
+    rig.app.session_mut().run("track.set_gain", serde_json::json!({ "db": -6.0 })).unwrap();
+    assert_eq!(rig.tracks()[0].props.gain_db, -6.0);
+
+    // Unfrozen from the same button: the plug-in comes back with its settings.
+    rig.click(freeze_button(&rig, 0).center(), NONE);
+    rig.wait(0.05);
+    rig.loaded();
+    assert!(rig.tracks()[0].props.freeze.is_none());
+    assert!(rig.app.plugins().is_running(fx));
+    assert_eq!(rig.clap_instances(), 1);
+    let value = rig.app.plugins().param_value(fx, 0).unwrap();
+    assert!((value - 0.5).abs() < 1e-9, "its settings are intact: {value}");
+}
+
+#[test]
+fn a_freeze_is_cancelled_from_its_button_and_the_track_stays_live() {
+    let mut rig = Rig::with_plugins("freeze-cancel", true, None);
+    let fx = with_gain(&mut rig, 1.0);
+    let track = rig.tracks()[0].id;
+    // The render's instance waits to be made, so the freeze is still under way.
+    rig.app.plugins().pause_loads(true);
+    rig.app.run_menu("track.freeze");
+    assert!(matches!(rig.app.freeze_state(track), moody_ui::FreezeState::Freezing(_)));
+    rig.click(freeze_button(&rig, 0).center(), NONE);
+    rig.wait(0.05);
+    assert_eq!(rig.app.freeze_state(track), moody_ui::FreezeState::Live);
+    assert!(rig.app.message().contains("cancelled"), "{}", rig.app.message());
+    assert!(rig.tracks()[0].props.freeze.is_none());
+    assert!(rig.app.plugins().is_running(fx));
+    rig.app.plugins().pause_loads(false);
+}
+
+#[test]
+fn a_frozen_track_stays_frozen_through_a_save_and_an_open_without_loading_its_plugins() {
+    let mut rig = Rig::with_plugins("freeze-reopen", true, None);
+    let fx = with_gain(&mut rig, 0.5);
+    let track = rig.tracks()[0].id;
+    let live = listen(&mut rig);
+    rig.app.run_menu("track.freeze");
+    until_frozen(&mut rig, track);
+    rig.app.save();
+    let dir = rig.app.store().unwrap().dir().to_path_buf();
+    drop(rig);
+
+    let mut rig = Rig::with_plugins_opening("freeze-reopened", &dir);
+    for _ in 0..10 {
+        rig.wait(0.02);
+    }
+    assert_eq!(rig.app.freeze_state(track), moody_ui::FreezeState::Frozen, "{}", rig.app.message());
+    assert!(!rig.app.plugins().is_running(fx) && !rig.app.plugins().is_loading(fx), "not loaded while frozen");
+    assert_eq!(rig.clap_instances(), 0);
+    let heard = listen(&mut rig);
+    assert!((peak(&live) - peak(&heard)).abs() < 1e-3, "{} then {}", peak(&live), peak(&heard));
+    // The header says so: the item is frozen.
+    assert!(rig.texts_in(rig.row_rect(0)).iter().any(|t| t.ends_with("· frozen")), "{:?}", rig.texts_in(rig.row_rect(0)));
+
+    // Unfrozen, the plug-in loads with the settings the document kept.
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.app.run_menu("track.unfreeze");
+    rig.wait(0.05);
+    rig.loaded();
+    assert!(rig.app.plugins().is_running(fx));
+    assert!((rig.app.plugins().param_value(fx, 0).unwrap() - 0.5).abs() < 1e-9);
+    assert!(matches!(&rig.tracks()[0].props.fx[0].kind, FxKind::Plugin { .. }));
+}
+
+#[test]
+fn a_frozen_track_whose_file_is_lost_plays_live_and_says_so() {
+    let mut rig = Rig::with_plugins("freeze-lost", true, None);
+    let fx = with_gain(&mut rig, 0.5);
+    let track = rig.tracks()[0].id;
+    let live = listen(&mut rig);
+    rig.app.run_menu("track.freeze");
+    until_frozen(&mut rig, track);
+    rig.app.save();
+    let store = rig.app.store().unwrap().clone();
+    drop(rig);
+    // `.moody/` is the cache: deleting it loses nothing but time.
+    std::fs::remove_dir_all(store.freeze_dir()).unwrap();
+
+    let mut rig = Rig::with_plugins_opening("freeze-lost-reopened", store.dir());
+    for _ in 0..10 {
+        rig.wait(0.02);
+    }
+    rig.loaded();
+    match rig.app.freeze_state(track) {
+        moody_ui::FreezeState::Thawed(why) => assert!(why.contains("cannot be read"), "{why}"),
+        other => panic!("not playing live: {other:?}"),
+    }
+    assert!(rig.app.message().contains("it plays live until it is frozen again or unfrozen"), "{}", rig.app.message());
+    assert!(rig.app.plugins().is_running(fx), "it plays live, through its plug-in");
+    let heard = listen(&mut rig);
+    assert!((peak(&live) - peak(&heard)).abs() < 1e-3, "{} then {}", peak(&live), peak(&heard));
+    // Edits stay refused: it is still frozen in the document. The button freezes it again.
+    rig.click(freeze_button(&rig, 0).center(), NONE);
+    until_frozen(&mut rig, track);
+    assert!(!rig.app.plugins().is_running(fx));
+    assert!(store.freeze_dir().read_dir().unwrap().count() == 1, "the new file is there");
+}
+
+#[test]
+fn an_empty_track_is_not_frozen_and_the_status_line_says_why() {
+    let mut rig = Rig::with_tracks("freeze-refused", &["Bass"]);
+    rig.app.session_mut().run("track.add", serde_json::json!({ "name": "Empty" })).unwrap();
+    let empty = rig.tracks()[1].id;
+    rig.app.session_mut().view_mut().selection.tracks = [empty].into();
+    rig.app.run_menu("track.freeze");
+    assert_eq!(rig.app.message(), "“Empty” has nothing to freeze");
+    assert_eq!(rig.app.freeze_state(empty), moody_ui::FreezeState::Live);
+}
+
+/// Waits for the renders the window runs.
+fn rendered(rig: &mut Rig) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while rig.app.rendering() {
+        assert!(std::time::Instant::now() < deadline, "the render never ended");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rig.frame(vec![], NONE);
+    }
+    rig.frame(vec![], NONE);
+}
+
+#[test]
+fn it_plays_on_while_a_track_freezes_and_a_render_of_the_frozen_mix_is_the_live_one() {
+    let mut rig = Rig::with_plugins("freeze-playing", true, None);
+    with_gain(&mut rig, 0.5);
+    let track = rig.tracks()[0].id;
+    rig.app.run_menu("render.master");
+    rendered(&mut rig);
+    rig.playhead_to(0.0);
+    rig.key(Key::Space, NONE);
+    rig.app.run_menu("track.freeze");
+    // Playing on, block after block, while it renders and is swapped in.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut quiet = 0;
+    while rig.app.freeze_state(track) != moody_ui::FreezeState::Frozen {
+        assert!(std::time::Instant::now() < deadline, "never frozen: {}", rig.app.message());
+        let heard = rig.listen(0.02);
+        if rig.app.playing() && peak(&heard) < 1e-3 {
+            quiet += 1;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let after = rig.listen(0.1);
+    rig.key(Key::Space, NONE);
+    assert!(quiet == 0 && peak(&after) > 0.1, "it never fell silent: {quiet} quiet blocks");
+    for _ in 0..5 {
+        rig.wait(0.02);
+    }
+    rig.app.run_menu("render.master");
+    rendered(&mut rig);
+    assert_eq!(rig.clap_instances(), 0, "the render made no instance of a frozen track's plug-in");
+    let results = rig.app.render_results();
+    let (live, frozen) = (&results[0][0].path, &results[1][0].path);
+    let (live, frozen) = (moody_engine::Audio::load_wav(live).unwrap(), moody_engine::Audio::load_wav(frozen).unwrap());
+    assert!(peak(&live.channels[0]) > 0.1);
+    let diff = live.channels[0].iter().zip(&frozen.channels[0]).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+    assert!(diff < 1e-6, "the frozen mix renders as the live one: {diff}");
+}
+
+#[test]
+fn a_frozen_tracks_plugin_panel_says_it_is_unloaded_and_how_to_bring_it_back() {
+    let mut rig = Rig::with_plugins("freeze-mixer", true, None);
+    with_gain(&mut rig, 0.5);
+    let track = rig.tracks()[0].id;
+    rig.app.run_menu("track.freeze");
+    until_frozen(&mut rig, track);
+    rig.open_mixer();
+    let row = rig.strip(0).fx[0].1;
+    rig.click(row.center(), NONE);
+    rig.wait(0.05);
+    let panel = rig.texts_in(rig.mixer().params.unwrap().rect);
+    assert_eq!(
+        panel[1..],
+        [
+            "Unloaded: its track is frozen and plays what it rendered.",
+            "Unfreeze the track to load it again, with these settings."
+        ]
+    );
+}

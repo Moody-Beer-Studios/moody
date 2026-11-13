@@ -21,6 +21,8 @@ moody-engine = { path = "../moody-engine" }
 egui_kittest = { version = "0.37.0", features = ["wgpu"] }
 egui_system_font_provider = "0.37.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Asks the test plug-in how many instances it has. In the build already, for hosting.
+libloading = "0.8.9"
 
 # The menu bar. All four are in the build already, through winit.
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -6,6 +6,7 @@ mod click;
 mod device;
 mod devices;
 mod engine;
+pub mod freeze;
 mod latency;
 mod media;
 mod monitor;

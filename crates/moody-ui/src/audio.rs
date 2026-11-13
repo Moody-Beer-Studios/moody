@@ -95,11 +95,15 @@ pub struct MonitorLayout {
     pub fader: Rect,
     pub level: Rect,
     pub name: Rect,
+    /// The monitor fx, a row each, and the row that adds one.
+    pub fx: Vec<(moody_model::FxId, Rect)>,
+    pub fx_add: Rect,
 }
 
 impl MonitorLayout {
     /// In `rect`, its fader beside the master's `fader`, at the same height.
-    pub(crate) fn new(rect: Rect, fader: Rect, level_h: f32, name_h: f32) -> Self {
+    /// In `rect`, its fader beside the master's `fader` (lower when its `fx` need the room).
+    pub(crate) fn new(rect: Rect, fader: Rect, level_h: f32, name_h: f32, fx: &[moody_model::FxId]) -> Self {
         let (left, right) = (rect.left() + 4.0, rect.right() - 4.0);
         let mut y = rect.top() + 6.0;
         let buttons = [0, 1, 2, 3].map(|_| {
@@ -107,10 +111,18 @@ impl MonitorLayout {
             y += BUTTON_H + 4.0;
             r
         });
+        y += 2.0;
+        let mut row = || {
+            let r = Rect::from_min_max(pos2(left - 2.0, y), pos2(right + 2.0, y + BUTTON_H));
+            y += BUTTON_H;
+            r
+        };
+        let fx: Vec<_> = fx.iter().map(|id| (*id, row())).collect();
+        let fx_add = row();
         let name = Rect::from_min_max(pos2(rect.left(), rect.bottom() - name_h), rect.max);
         let level = Rect::from_min_max(pos2(left, name.top() - 2.0 - level_h), pos2(right, name.top() - 2.0));
         let fader = Rect::from_min_max(pos2(left, fader.top().max(y + 6.0)), pos2(right, fader.bottom()));
-        Self { rect, buttons, fader, level, name }
+        Self { rect, buttons, fader, level, name, fx, fx_add }
     }
 
     /// The cap's travel: its centre at the foot and at the top.
@@ -670,6 +682,35 @@ impl App {
             painter.rect_filled(*r, 3.0, if on { lit } else { t.line });
             painter.text(r.center(), Align2::CENTER_CENTER, text, small.clone(), if on { t.bg } else { t.dim });
         }
+        // The monitor fx: a switch that bypasses and the name, as on a strip; "+ fx" adds.
+        for (id, row) in &m.fx {
+            let Some(slot) = self.monitor_slot(*id) else { continue };
+            let open = self.mixer.open_fx == Some(*id);
+            if open {
+                painter.rect_filled(*row, 3.0, t.line);
+            }
+            let dot = pos2(row.left() + 6.0, row.center().y);
+            match slot.bypass {
+                true => painter.circle_stroke(dot, 2.5, Stroke::new(1.0, t.faint)),
+                false => painter.circle_filled(dot, 3.0, t.meter),
+            };
+            let ink = if slot.bypass {
+                t.faint
+            } else if open {
+                t.accent
+            } else {
+                t.text
+            };
+            let words = Rect::from_min_max(pos2(row.left() + 13.0, row.top()), row.max);
+            painter.with_clip_rect(words).text(
+                pos2(words.left(), row.center().y),
+                Align2::LEFT_CENTER,
+                crate::mixer::slot_title(slot),
+                small.clone(),
+                ink,
+            );
+        }
+        painter.text(m.fx_add.center(), Align2::CENTER_CENTER, "+ fx", small.clone(), t.faint);
         let (foot, top) = m.travel();
         let y_of = |db: f64| foot - (foot - top) * fader_pos(db) as f32;
         let x = m.fader.center().x + 8.0;
@@ -693,7 +734,8 @@ impl App {
         painter.text(m.level.center(), Align2::CENTER_CENTER, level, FontId::monospace(11.0), t.text);
         let band = Rect::from_min_max(pos2(m.name.left(), m.name.bottom() - 3.0), m.name.max);
         // Not the mix: its band is quiet unless the section changes what is heard.
-        let changed = section.dim || section.mono || section.swap || section.mute || section.level_db != 0.0;
+        let fx = self.monitor_fx().iter().any(|s| !s.bypass);
+        let changed = section.dim || section.mono || section.swap || section.mute || section.level_db != 0.0 || fx;
         let ink: Color32 = if changed { t.solo } else { t.faint };
         painter.rect_filled(band, egui::CornerRadius { nw: 0, ne: 0, sw: 4, se: 4 }, ink);
         let words = Rect::from_min_max(m.name.min, pos2(m.name.right(), band.top()));

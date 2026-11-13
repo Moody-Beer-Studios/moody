@@ -362,6 +362,8 @@ pub struct App {
     pub(crate) lower_h: f32,
     pub(crate) mixer: Mixer,
     pub(crate) render: crate::render::RenderPanel,
+    /// Tracks being frozen, and what is known of the frozen files (T-7).
+    pub(crate) freezes: crate::freeze::Freezes,
     pub(crate) devices_panel: crate::audio::AudioPanel,
     pub(crate) click: crate::clickedit::ClickPanel,
     /// The Media panel, with what is offline and the relink or collect running.
@@ -460,6 +462,7 @@ impl App {
             lower_h: LOWER_H,
             mixer: Mixer::default(),
             render: Default::default(),
+            freezes: Default::default(),
             devices_panel: Default::default(),
             click: Default::default(),
             files: Default::default(),
@@ -538,6 +541,7 @@ impl App {
         // section as it was left.
         let _ = app.engine.choose(app.machine.devices.clone());
         app.engine.set_listen(app.machine.monitor.listen());
+        app.engine.set_monitor_fx(app.machine.monitor_fx.clone());
         app
     }
 
@@ -553,6 +557,9 @@ impl App {
     /// Runs an action. An action with nothing to work on is not an error worth showing.
     pub(crate) fn act(&mut self, id: &str, args: Value) {
         let before = self.cursor();
+        if self.monitor_fx_action(id, &args) {
+            return;
+        }
         let args = self.with_settings(id, args);
         self.store_plugin_states();
         let result = self.session.run(id, args);
@@ -575,6 +582,9 @@ impl App {
 
     /// Runs an action as the current state of a drag (see `Session::preview`).
     pub(crate) fn preview(&mut self, id: &str, args: Value) {
+        if self.monitor_fx_action(id, &args) {
+            return;
+        }
         let before = self.cursor();
         let args = self.with_settings(id, args);
         if !self.session.previewing() {
@@ -1172,6 +1182,7 @@ impl App {
         self.media = Media::new();
         self.peaks.clear();
         self.files.clear();
+        self.freezes = Default::default();
         self.track_scale.clear();
         for source in &project.sources {
             self.loader.load(source.id, store.resolve(&source.path), source.hash.clone());
@@ -1504,8 +1515,10 @@ impl App {
             }
             "view.toggle_mixer" => self.toggle_lower(Lower::Mixer),
             id if id.starts_with("render.") => self.render_command(id, &args),
+            "monitor.add_fx" | "monitor.remove_fx" | "monitor.toggle_fx_bypass" => self.monitor_fx_command(id, &args),
             id if id.starts_with("audio.") || id.starts_with("monitor.") => self.audio_command(id, &args),
             id if id.starts_with("media.") => self.media_command(id, &args),
+            "track.freeze" | "track.toggle_freeze" | "freeze.cancel" => self.freeze_command(id, &args),
             "click.panel" => self.toggle_click_panel(),
             "view.zoom_in" => self.zoom_step(1.25, false),
             "view.zoom_out" => self.zoom_step(0.8, false),
@@ -1821,7 +1834,9 @@ impl App {
         }
         self.tick_plugins(ctx);
         for loaded in self.loader.take() {
-            self.take_loaded(loaded);
+            if let Err(loaded) = self.take_frozen(loaded) {
+                self.take_loaded(loaded);
+            }
         }
         self.tick_media(ctx);
         if self.loader.waiting > 0 {
@@ -1866,7 +1881,11 @@ impl App {
             self.takes.audition_sent = audition;
         }
         if self.synced != Some(self.session.revision()) {
-            self.engine.set_project(self.session.project(), self.session.view().composition, &self.media);
+            let composition = self.session.view().composition;
+            match self.heard_project() {
+                Some(heard) => self.engine.set_project(&heard, composition, &self.media),
+                None => self.engine.set_project(self.session.project(), composition, &self.media),
+            }
             self.synced = Some(self.session.revision());
             // The input is open while a track is armed, so that `R` records at once.
             let armed = !self.armed().is_empty();

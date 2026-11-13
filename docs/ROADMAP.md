@@ -314,6 +314,15 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
 - Missing media shown offline and listed in the Media panel; relink from a folder or a
   chosen file, by name, length and content hash, in the background and cancellable (S-7).
   Collect into `audio/`, one undo step, the copies kept on undo (S-8).
+- Freeze (T-7): the `F` button in a track's header, menus, context menus and palette; the
+  track rendered in the background with its plug-ins' render instances (progress in the
+  button, cancellable), then played from `.moody/freeze/` before its fader, its plug-ins
+  unloaded and not loaded on open; frozen and live null, latency included; edits of what
+  the file holds refused in words; one undo step each way, plug-in settings intact; a
+  lost or stale file plays live and says so; kept through save, open, *Open a copy* and
+  renders (`moody render` too).
+- Monitor FX (X-8), first version: Moody's built-ins in a chain on the monitor strip,
+  after the monitor section, this machine's, edited in the mixer's panels, never rendered.
 
 **Needs trying by hand**: real plug-ins and their editors (drawing, resizing, typing in
 their fields, Space from an editor), CLAP and VST3, the feel of faders and scrolling in the
@@ -321,8 +330,11 @@ mixer; listening to renders (dither, rate conversion, a stem through the master)
 render of a heavy session while playing; how each built-in sounds, and the feel of the EQ
 handles, ⌥- and wheel-Q and the rows' drag laws; the click's accents and silent beats by
 ear and dragging levels in the Click panel; the file chooser and Finder drops for relink.
+Freezing a heavy real plug-in (time it takes, a real plug-in's offline mode, its editor
+closing as it unloads, its settings back on unfreeze); whether the `F` button reads well
+beside `M S R`; a monitor EQ by ear on headphones.
 
-**Next**: monitor FX (X-8); freeze (T-7); channel formats (E-8); MP3 renders, once there is an encoder to trust; the rest of
+**Next**: channel formats (E-8); hosted plug-ins on the monitor chain; MP3 renders, once there is an encoder to trust; the rest of
 X-6 (gate, delay, saturator, tuner, presets, true peak in the limiter, a loudness reading
 for renders).
 
@@ -347,9 +359,16 @@ section move; a paint drag stays in one bar; offline items in take lanes are not
 renders do not warn about offline files; after undoing a relink the offline mark only
 returns on the next open.
 
-**Known gaps (devices, outputs, monitor)**: no monitor FX (headphone correction, reference
-A/B): a chain outside the document needs the mixer's fx panels to work on a chain that is
-not the document's, and plug-in states kept per machine. No meter on the monitor strip, no
+**Known gaps (freeze)**: folders, tracks fed by sends and armed tracks are not frozen; a
+frozen file is rendered from 0 and holds up to ten seconds of tail, cut back to where it
+falls silent; a render of a range past which a frozen track has audio plays its file on
+into the tail rather than only its fx's tails; frozen files no track uses are never
+deleted; a tempo change refuses when it would move a frozen track's items; the header's
+name has 22 points less room for the button.
+
+**Known gaps (devices, outputs, monitor)**: the monitor FX take Moody's built-ins only
+(a plug-in there would need its state kept per machine and its own instance); their
+latency is not compensated and there is no A/B of chains. No meter on the monitor strip, no
 metering per output. Outputs are pairs and singles, no more channels at once (E-8 will
 need it). Devices are known by name: two of one name are one. The simulated devices run
 only at 48 kHz. The list is polled once a second while a device is wanted rather than

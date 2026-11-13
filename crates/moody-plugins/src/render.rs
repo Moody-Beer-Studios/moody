@@ -53,7 +53,9 @@ impl Plugins {
             RenderPlugins { loads: Vec::new(), made: HashMap::new(), handles: Vec::new(), missing: Vec::new(), total: 0 };
         let Some(composition) = project.composition(composition) else { return out };
         let tracks = composition.tracks_flat();
-        let chains = tracks.iter().map(|(t, _)| &t.props.fx).chain([&composition.props.master.fx]);
+        // A frozen track plays its file: its plug-ins are not made.
+        let tracks = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());
+        let chains = tracks.map(|(t, _)| &t.props.fx).chain([&composition.props.master.fx]);
         let mut seen = Vec::new();
         for slot in chains.flatten().filter(|s| !s.bypass) {
             let FxKind::Plugin { format, id, name, .. } = &slot.kind else { continue };

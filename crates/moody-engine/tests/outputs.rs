@@ -154,6 +154,51 @@ fn the_monitor_section_works_on_the_master_s_outputs_alone_and_not_on_its_meter(
 }
 
 #[test]
+fn the_monitor_fx_play_on_the_master_s_outputs_alone_and_never_in_a_render() {
+    let mut doc = Doc::new();
+    doc.track(0.5, |p| p.pan = -1.0);
+    doc.track(0.25, |p| p.output = Some(Output::pair(3)));
+    let mut engine = doc.engine("Quad");
+    engine.play();
+    let utility = |db: f64| {
+        let mut slot = FxSlot::new(FxKind::Builtin { name: "utility".into(), params: [("gain".to_string(), db)].into() });
+        slot.id = "00000000-0000-4000-8000-000000000001".parse().unwrap();
+        slot
+    };
+    engine.set_monitor_fx(vec![utility(-6.0206)]);
+    engine.advance(0.1);
+    let heard = peaks(&engine.advance_heard_all(0.5), 4);
+    assert!(near(heard[0], 0.25), "the master's outputs hear it: {heard:?}");
+    assert!(near(heard[2], 0.25), "a track's own outputs do not: {heard:?}");
+    assert!(near(engine.take_peak()[0], 0.5), "nor does the master's meter");
+    // A change of a parameter is heard.
+    engine.set_monitor_fx(vec![utility(0.0)]);
+    engine.advance(0.1);
+    let heard = peaks(&engine.advance_heard_all(0.5), 4);
+    assert!(near(heard[0], 0.5), "{heard:?}");
+    engine.set_monitor_fx(vec![utility(-60.0)]);
+    engine.advance(0.1);
+    // A render's graph is compiled with a rack of its own, so it never has them.
+    let mut rack = moody_engine::Rack::default();
+    let mut kernels = moody_engine::KernelCache::default();
+    let composition = doc.project.compositions[0].id;
+    let plan = moody_engine::compile_in(
+        &doc.project,
+        composition,
+        &doc.media,
+        RATE as f64,
+        moody_engine::Quality::Offline,
+        &mut kernels,
+        &mut rack,
+    );
+    let rendered = moody_engine::render(std::sync::Arc::new(plan), 0.0, 0.5);
+    assert!(near(rendered.iter().fold(0f32, |m, x| m.max(x.abs())), 0.5));
+    engine.set_monitor_fx(Vec::new());
+    engine.advance(0.1);
+    assert!(near(peaks(&engine.advance_heard_all(0.5), 4)[0], 0.5));
+}
+
+#[test]
 fn a_change_of_the_monitor_gain_glides_rather_than_jumps() {
     let mut doc = Doc::new();
     doc.track(0.5, |_| {});

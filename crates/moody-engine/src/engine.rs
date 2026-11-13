@@ -16,7 +16,7 @@ use crate::rack::{FxFactory, Rack};
 use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
 use crate::sim::{self, Drive, SimDevice, SimSpec};
 use moody_dsp::resample::Quality;
-use moody_model::{CompositionId, FxId, LaneId, Project, TrackId};
+use moody_model::{CompositionId, FxId, FxSlot, LaneId, Project, TrackId};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -813,6 +813,17 @@ impl Engine {
     /// document; playback continues across the swap.
     pub fn set_project(&mut self, project: &Project, composition: CompositionId, media: &Media) {
         self.doc = Some(Doc { project: project.clone(), composition, media: media.clone() });
+        self.recompile();
+    }
+
+    /// Runs `slots` after the monitor section, on the master's outputs only (X-8): this
+    /// machine's chain, never the document's, never in a render. Their instances live in
+    /// the engine's rack, so `fx_readout` reads them by their ids.
+    pub fn set_monitor_fx(&mut self, slots: Vec<FxSlot>) {
+        if slots == self.rack.listen {
+            return;
+        }
+        self.rack.listen = slots;
         self.recompile();
     }
 

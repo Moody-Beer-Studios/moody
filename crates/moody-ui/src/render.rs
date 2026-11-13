@@ -549,8 +549,10 @@ impl App {
                 }
             }
         }
+        // A frozen track whose file is lost renders live, as it plays.
+        let live: Vec<_> = self.freezes.live.keys().copied().collect();
         let job = Job {
-            project: self.session.project().clone(),
+            project: moody_engine::freeze::heard(self.session.project(), &live).into_owned(),
             composition: scope.composition,
             media: self.media.clone(),
             settings,

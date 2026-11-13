@@ -453,6 +453,7 @@ impl Session {
     fn transact<T>(&mut self, title: &str, f: impl FnOnce(&mut Txn) -> Result<T, Error>) -> Result<T, Error> {
         let before = self.view.clone();
         let takes: Vec<Track> = self.project.all_tracks().into_iter().filter(|t| t.has_takes()).cloned().collect();
+        let frozen = crate::frozen::Frozen::of(&self.project);
         let mut txn = Txn {
             project: &mut self.project,
             view: &mut self.view,
@@ -461,6 +462,7 @@ impl Session {
             forwards: Vec::new(),
         };
         let result = f(&mut txn).and_then(|value| txn.fit_comps(&takes).map(|()| value));
+        let result = result.and_then(|value| frozen.as_ref().map_or(Ok(()), |f| f.check(&txn.forwards)).map(|()| value));
         let (mut inverses, forwards) = (txn.inverses, txn.forwards);
         inverses.reverse();
         match result {

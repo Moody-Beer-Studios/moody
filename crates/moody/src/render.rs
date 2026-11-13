@@ -245,6 +245,14 @@ fn render(args: Args) -> Result<i32, String> {
             Err(e) => eprintln!("{e}: it renders as silence"),
         }
     }
+    // Frozen tracks play their files; one whose file is lost or stale plays live.
+    let live = moody_engine::freeze::load(&project, &store.freeze_dir(), &mut media);
+    for (track, why) in &live {
+        let name = project.track(*track).map(|t| t.props.name.clone()).unwrap_or_default();
+        eprintln!("“{name}” is frozen, but {why}: it renders live");
+    }
+    let live: Vec<_> = live.into_iter().map(|(t, _)| t).collect();
+    let project = moody_engine::freeze::heard(&project, &live).into_owned();
 
     // The plug-ins, from the scan's cache; scanned again first when it lacks one the
     // project uses.
@@ -252,9 +260,10 @@ fn render(args: Args) -> Result<i32, String> {
     let cache_dir = args.cache_dir.clone().unwrap_or_else(moody_analysis::default_cache_dir);
     let mut plugins = Plugins::new(ScanConfig::new(plugin_dirs, cache_dir));
     let wanted = project.compositions.iter().flat_map(|c| {
-        let chains: Vec<_> =
-            c.tracks_flat().iter().flat_map(|(t, _)| t.props.fx.clone()).chain(c.props.master.fx.clone()).collect();
-        chains
+        // A frozen track plays its file: its plug-ins are not needed.
+        let tracks = c.tracks_flat();
+        let live = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());
+        live.flat_map(|(t, _)| t.props.fx.clone()).chain(c.props.master.fx.clone()).collect::<Vec<_>>()
     });
     let unknown = wanted.filter(|slot| !slot.bypass).any(|slot| match &slot.kind {
         FxKind::Plugin { .. } => plugins.why_missing(&slot).is_some(),

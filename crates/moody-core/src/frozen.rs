@@ -1,0 +1,65 @@
+//! What an edit may not do to a frozen track (T-7): change what its frozen file holds, its
+//! items, lanes, comps, polarity and fx, or arm it, so that nothing is lost or goes stale
+//! by accident. Every transaction is checked here once, as comps are fitted: an action that
+//! would do it is refused as a whole, saying which track and how to go on. Its fader, pan,
+//! mute, solo, sends, name and colour stay free, and so does removing it.
+
+use crate::Error;
+use moody_model::{ItemId, LaneId, Op, Project, TrackId, TrackProps};
+use std::collections::HashMap;
+
+/// The frozen tracks of a project as a transaction began, and what is theirs.
+pub(crate) struct Frozen {
+    tracks: HashMap<TrackId, TrackProps>,
+    lanes: HashMap<LaneId, TrackId>,
+    items: HashMap<ItemId, TrackId>,
+}
+
+impl Frozen {
+    /// None when no track is frozen, which is the usual case and costs nothing more.
+    pub(crate) fn of(project: &Project) -> Option<Frozen> {
+        let frozen: Vec<_> = project.all_tracks().into_iter().filter(|t| t.props.freeze.is_some()).collect();
+        if frozen.is_empty() {
+            return None;
+        }
+        let mut out = Frozen { tracks: HashMap::new(), lanes: HashMap::new(), items: HashMap::new() };
+        for track in frozen {
+            out.tracks.insert(track.id, track.props.clone());
+            for lane in &track.lanes {
+                out.lanes.insert(lane.id, track.id);
+                out.items.extend(lane.items.iter().map(|i| (i.id, track.id)));
+            }
+        }
+        Some(out)
+    }
+
+    /// Refuses `ops` when one of them changes a frozen track where it may not.
+    pub(crate) fn check(&self, ops: &[Op]) -> Result<(), Error> {
+        let touched = ops.iter().find_map(|op| match op {
+            Op::SetTrack { id, props } => {
+                self.tracks.get(id).filter(|was| props.freeze.is_some() && changes(was, props)).map(|_| *id)
+            }
+            Op::InsertItem { lane, .. } | Op::RemoveLane(lane) | Op::SetLane { id: lane, .. } | Op::MoveLane { id: lane, .. } => {
+                self.lanes.get(lane).copied()
+            }
+            Op::RemoveItem(item) => self.items.get(item).copied(),
+            Op::SetItem(item) => self.items.get(&item.id).copied(),
+            Op::InsertLane { track, .. } | Op::SetComp { track, .. } | Op::SetComps { track, .. } => {
+                self.tracks.contains_key(track).then_some(*track)
+            }
+            _ => None,
+        });
+        match touched {
+            Some(id) => {
+                let name = self.tracks.get(&id).map_or("", |p| p.name.as_str());
+                Err(Error::Refused(format!("“{name}” is frozen: unfreeze it to change it")))
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+/// Whether `now` changes what the file of a track frozen with `was` holds, or arms it.
+fn changes(was: &TrackProps, now: &TrackProps) -> bool {
+    was.fx != now.fx || was.phase != now.phase || (now.armed && !was.armed)
+}

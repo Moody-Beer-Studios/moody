@@ -354,15 +354,16 @@ fn meter_strip(right: f32, y0: f32, y1: f32) -> Rect {
     Rect::from_min_max(pos2(right - 10.0, y0 + 4.0), pos2(right - 3.0, y1 - GRIP - 3.0))
 }
 
-/// The mute, solo and record-arm buttons of a track header whose row spans `y0..y1` and
-/// ends at `right`.
-fn header_buttons(right: f32, y0: f32, y1: f32) -> [Rect; 3] {
+/// The freeze, mute, solo and record-arm buttons of a track header whose row spans
+/// `y0..y1` and ends at `right`.
+fn header_buttons(right: f32, y0: f32, y1: f32) -> [Rect; 4] {
     let cy = (y0 + y1) * 0.5;
-    [2.0, 1.0, 0.0].map(|n: f32| Rect::from_center_size(pos2(right - METER_ROOM - 18.0 - n * 22.0, cy), egui::vec2(18.0, 16.0)))
+    [3.0, 2.0, 1.0, 0.0]
+        .map(|n: f32| Rect::from_center_size(pos2(right - METER_ROOM - 18.0 - n * 22.0, cy), egui::vec2(18.0, 16.0)))
 }
 
 /// Where a header shows the input its track records from, left of the buttons.
-fn input_label(buttons: &[Rect; 3]) -> Rect {
+fn input_label(buttons: &[Rect; 4]) -> Rect {
     Rect::from_min_max(pos2(buttons[0].left() - 48.0, buttons[0].top()), pos2(buttons[0].left() - 4.0, buttons[0].bottom()))
 }
 
@@ -1595,7 +1596,7 @@ impl App {
                     let y0 = lanes.top() + self.row_top(row) - self.scroll_y;
                     let h = self.height_of(track);
                     let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + h - 1.0);
-                    let actions = ["track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
+                    let actions = ["track.toggle_freeze", "track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
                     let button = buttons.iter().position(|b| b.contains(p));
                     let selected = self.session.view().selection.tracks.contains(&track);
                     // A plain press on a header that is not a button grabs it for a drag.
@@ -1618,6 +1619,7 @@ impl App {
                     }
                     let plain = !mods.command && !mods.shift;
                     match button {
+                        Some(0) if plain => self.run_command(actions[0], Value::Null),
                         Some(n) if plain => self.act(actions[n], Value::Null),
                         None if plain && input_label(&buttons).contains(p) => {
                             self.open_input_menu(track, pos2(input_label(&buttons).left(), y0 + h * 0.5 + 9.0))
@@ -2081,7 +2083,8 @@ impl App {
                 head_clip.rect_stroke(label, 3.0, Stroke::new(1.0, app.theme.line), egui::StrokeKind::Inside);
                 let text = input_name(props.input.unwrap_or(DEFAULT_INPUT));
                 head_clip.text(label.center(), Align2::CENTER_CENTER, text, FontId::proportional(10.0), colour);
-                for (button, (label, on, lit)) in buttons.into_iter().zip(states) {
+                app.draw_freeze_button(&head_clip, buttons[0], *track_id);
+                for (button, (label, on, lit)) in buttons.into_iter().skip(1).zip(states) {
                     head_clip.rect_filled(button, 3.0, if on { lit } else { app.theme.line });
                     head_clip.text(
                         button.center(),
@@ -2138,6 +2141,7 @@ impl App {
                     }
                 }
             }
+            let frozen = props.freeze.is_some() && !app.freezes.live.contains_key(track_id);
             for (item, outer, loose) in &shown {
                 if item.end() <= t_left || item.start >= t_right {
                     continue;
@@ -2162,6 +2166,11 @@ impl App {
                         Stroke::new(1.0, app.theme.clip.gamma_multiply(strength)),
                         egui::StrokeKind::Inside,
                     );
+                }
+                // Frozen (T-7): edged in frost; what plays is the file, and edits are refused.
+                if frozen {
+                    let frost = app.theme.frozen.gamma_multiply(strength);
+                    lane_clip.rect_stroke(r, 4.0, Stroke::new(1.5, frost), egui::StrokeKind::Inside);
                 }
                 if hit.as_ref().is_some_and(|h| h.item == item.id)
                     || matches!(&app.press, Press::Item { id, .. } if *id == item.id)
@@ -2228,6 +2237,7 @@ impl App {
                     };
                     let label = item.name.clone().or_else(stem).unwrap_or_default();
                     let label = if offline { format!("{label} · offline") } else { label };
+                    let label = if frozen { format!("{label} · frozen") } else { label };
                     let at = pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0);
                     names.push((r, at, label, if quiet { app.theme.dim } else { app.theme.text }, body));
                 }

@@ -250,6 +250,27 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 - **Freeze** renders the track's FX offline and unloads the plugins; unfreeze restores them.
   The frozen audio lives in the disposable project cache.
 
+  **As built (T-7).** The `F` button of a header (left of `M S R`), *Track ▸ Freeze tracks*
+  (`track.freeze`), *Unfreeze tracks* (`track.unfreeze`), the header's and the strip's
+  context menus and the palette; the button works on the selected tracks when its track is
+  one of them. Freezing renders the track's items through its polarity and fx, offline
+  with the plug-ins' own render instances, in the background: the button fills with the
+  frost colour as it goes, and a click on it then cancels. Meanwhile the track plays live
+  and can be edited; a track changed while it was frozen is not frozen ("changed while it
+  was being frozen"). When the file is in, the track is frozen as one undo step ("Freeze
+  “Bass”"): the button is lit in the frost colour, its items are edged in it and named
+  "· frozen", it plays the file and its plug-ins are unloaded (instances gone, editors
+  closed); their panels in the mixer say so and how to bring them back. The freeze point
+  is after the fx, before the fader, pan, sends and mute: the mix still works on a frozen
+  track. An edit of what the file holds (items, takes, comps, fx and their parameters,
+  polarity, arming) is refused as a whole, in the status line: "“Bass” is frozen: unfreeze
+  it to change it". Unfreezing is one undo step; the plug-ins load with the settings they
+  had. Folders, tracks fed by sends (heard twice), armed tracks and empty ones are not
+  frozen, saying why. A frozen track whose file is lost, unreadable or no longer fits it
+  plays live (its plug-ins load), its button edged in the record colour, and the status
+  line says so; the button then freezes it again. Frozen tracks stay frozen through a save,
+  an open and *Open a copy* (their files linked across).
+
 ## 7. Recording
 
 ### Pre-roll and punch
@@ -572,7 +593,7 @@ reduction goes to 0, a spectrum holds, the loudness keeps its readings.
 **Monitor section** on the master: mono, dim, swap, and a monitor-FX chain (headphone
 correction, reference A/B). Nothing in the monitor section is ever rendered.
 
-**As built (X-8, without monitor FX).** A narrow strip right of the master: Dim (−20 dB),
+**As built (X-8).** A narrow strip right of the master: Dim (−20 dB),
 Mono, Swap and Mute as buttons, and the monitor level on a fader of the faders' law, apart
 from the master's fader (a double click puts 0 dB back). It works on the master's outputs
 only, after the master: not on a track's outputs of its own (the drummer's click is not
@@ -580,7 +601,14 @@ dimmed), not on the master's meter, never in a render. Its name band is lit whil
 changes what is heard. Gain changes glide over a block. It is this machine's setting
 (`settings.json` in the config folder), not the document's, and not an undo step; also in
 the Transport menu and the palette (`monitor.toggle_dim` and the rest, `monitor.set_level`).
-The monitor-FX chain is not built yet.
+**Monitor FX**, a first version with Moody's own only: under the four buttons, a row per
+fx (a switch that bypasses, the name) and "+ fx", which asks for one of the built-ins.
+A click on a row opens its panel beside the master's, where it works as any chain's;
+`monitor.add_fx`, `monitor.remove_fx` and `monitor.toggle_fx_bypass` from the Transport
+menu and the palette, and the `fx.*` actions on its ids. They run after the monitor
+section, on the master's outputs only, and light the strip's name band while one is on.
+This machine's (`settings.json`), never the document's, no undo step, never rendered.
+Hosted plug-ins are not offered there (their state would have to be kept per machine).
 
 **Audio devices** (`audio.panel`, *Audio devices…* in the Transport menu, a panel of the
 lower zone): the output devices and the input devices as lists ("System default" first,

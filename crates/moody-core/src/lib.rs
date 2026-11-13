@@ -5,6 +5,7 @@
 mod actions;
 mod args;
 mod crossfade;
+mod frozen;
 mod journal;
 mod lock;
 mod mix;

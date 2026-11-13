@@ -21,6 +21,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("index", "Place in the chain, from 0; negative is last", Some(-1.0)),
     ];
     const FX: &[Param] = &[Param::text("fx", "An fx's id", None)];
+    const TRACK: &[Param] = &[Param::text("track", "A track's id; empty is the selected tracks", Some(""))];
     const MOVE: &[Param] = &[
         Param::text("fx", "An fx's id", None),
         Param::num("index", "Place in the chain, from 0; negative is last", None),
@@ -55,6 +56,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("track.toggle_phase", "Invert or restore track polarity", GLOBAL, &[], has_tracks, |t, _| {
             toggle_tracks(t, |p| &mut p.phase)
         }),
+        edit("track.unfreeze", "Unfreeze tracks", GLOBAL, TRACK, any_frozen, unfreeze),
         edit("fx.add", "Add fx", GLOBAL, ADD, always, add_fx),
         edit("fx.remove", "Remove fx", GLOBAL, FX, always, |t, a| {
             let (chain, at) = find_fx(t, a.text("fx"))?;
@@ -98,6 +100,28 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             t.apply(Op::SetComposition { id, props })
         }),
     ]
+}
+
+fn any_frozen(s: &crate::Session) -> bool {
+    s.project().all_tracks().iter().any(|t| t.props.freeze.is_some())
+}
+
+/// Brings frozen tracks back to life (T-7): their items and fx play again, their plug-ins
+/// are made with the settings the document kept. The frozen file stays in the cache, so
+/// an undo freezes them again at once.
+fn unfreeze(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let mut any = false;
+    for chain in chains(t, a.text("track"))? {
+        let Chain::Track(id) = chain else { continue };
+        let Some(track) = t.project().track(id).filter(|t| t.props.freeze.is_some()) else { continue };
+        let props = moody_model::TrackProps { freeze: None, ..track.props.clone() };
+        t.apply(Op::SetTrack { id, props })?;
+        any = true;
+    }
+    match any {
+        true => Ok(()),
+        false => Err(Error::Refused("no track to unfreeze: none of them is frozen".into())),
+    }
 }
 
 /// An fx chain: a track's, or the master's of the composition being edited.

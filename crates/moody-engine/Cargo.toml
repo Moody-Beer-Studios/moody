@@ -13,6 +13,8 @@ cpal = "0.18.2"
 hound = "3.5.1"
 rtrb = "0.4.1"
 serde.workspace = true
+# The key a frozen file is checked against.
+serde_json.workspace = true
 # Render presets are TOML, as the other files people edit are. In the build already.
 toml = "1"
 # FLAC renders: a pure Rust encoder, Apache-2.0. Single-threaded, so renders repeat exactly.

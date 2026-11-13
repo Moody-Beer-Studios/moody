@@ -223,3 +223,25 @@ fn a_recording_that_cannot_be_linked_is_referred_to_and_never_copied() {
     assert_eq!(opened.resolve(&read.sources[0].path), store.audio_dir().join("Guitar 1.wav"));
     assert!(fs::read_dir(copy.audio_dir()).unwrap().next().is_none());
 }
+
+#[test]
+fn a_copy_keeps_frozen_tracks_frozen_with_their_files_linked() {
+    let root = scratch("copy-frozen").join("Song");
+    let store = Store::create(&root).unwrap();
+    let mut project = sample(&store);
+    let id = SourceId::new();
+    let guitar = project.compositions[0].tracks[0].id;
+    let props = TrackProps { freeze: Some(Freeze { id, key: "k".into() }), ..project.track(guitar).unwrap().props.clone() };
+    Op::SetTrack { id: guitar, props }.apply(&mut project).unwrap();
+    fs::create_dir_all(store.freeze_dir()).unwrap();
+    fs::write(store.freeze_dir().join(format!("{id}.wav")), b"frozen").unwrap();
+    // A file no frozen track plays is left behind.
+    fs::write(store.freeze_dir().join("old.wav"), b"old").unwrap();
+    store.save(&project).unwrap();
+    let (copy, _) = store.copy_to_sibling(&project).unwrap();
+    let file = copy.freeze_dir().join(format!("{id}.wav"));
+    assert_eq!(fs::read(&file).unwrap(), b"frozen");
+    assert!(!copy.freeze_dir().join("old.wav").exists());
+    let (_, read) = Store::open(copy.dir()).unwrap();
+    assert_eq!(read.track(guitar).unwrap().props.freeze.as_ref().map(|f| f.id), Some(id));
+}

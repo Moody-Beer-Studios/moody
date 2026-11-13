@@ -4,6 +4,7 @@
 //! was last used at, and the monitor section (X-8). None of it is in a project.
 
 use moody_engine::{Choice, Listen};
+use moody_model::{FxKind, FxSlot};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
@@ -46,6 +47,8 @@ pub(crate) struct Machine {
     /// The rate and buffer each output device was last chosen at, by its name.
     per_device: Map<String, Value>,
     pub monitor: MonitorSection,
+    /// The monitor fx (X-8): Moody's own only.
+    pub monitor_fx: Vec<FxSlot>,
 }
 
 /// The name a pair of devices is remembered under. The rates are part of it: a device's
@@ -85,7 +88,18 @@ impl Machine {
             swap: flag("swap"),
             mute: flag("mute"),
         };
-        Self { path: path.to_path_buf(), round_trips: object("round_trips"), devices, per_device: object("per_device"), monitor }
+        let monitor_fx: Vec<FxSlot> =
+            read.get("monitor_fx").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+        // A plug-in written there by hand is not hosted on the monitors.
+        let monitor_fx = monitor_fx.into_iter().filter(|s| matches!(s.kind, FxKind::Builtin { .. })).collect();
+        Self {
+            path: path.to_path_buf(),
+            round_trips: object("round_trips"),
+            devices,
+            per_device: object("per_device"),
+            monitor,
+            monitor_fx,
+        }
     }
 
     pub fn round_trip(&self, pair: &str) -> Option<f64> {
@@ -119,6 +133,11 @@ impl Machine {
         self.save()
     }
 
+    pub fn set_monitor_fx(&mut self, fx: Vec<FxSlot>) -> Result<(), String> {
+        self.monitor_fx = fx;
+        self.save()
+    }
+
     fn save(&self) -> Result<(), String> {
         let fail = |e: std::io::Error| format!("{}: {e}", self.path.display());
         if let Some(dir) = self.path.parent() {
@@ -130,6 +149,7 @@ impl Machine {
             "devices": { "output": d.output, "input": d.input, "rate": d.rate, "buffer": d.buffer },
             "per_device": self.per_device,
             "monitor": { "level_db": m.level_db, "dim": m.dim, "mono": m.mono, "swap": m.swap, "mute": m.mute },
+            "monitor_fx": self.monitor_fx,
         });
         let text = serde_json::to_string_pretty(&whole).unwrap_or_default();
         std::fs::write(&self.path, text + "\n").map_err(fail)
@@ -168,7 +188,11 @@ mod tests {
         machine.set_devices(Choice { output: Some("Speakers".into()), ..Choice::default() }, Some("Speakers")).unwrap();
         let monitor = MonitorSection { level_db: -6.0, dim: true, mono: false, swap: true, mute: false };
         machine.set_monitor(monitor).unwrap();
+        let eq = FxSlot::new(FxKind::Builtin { name: "eq".into(), params: [("gain_2".to_string(), -3.0)].into() });
+        let plugin = FxSlot::new(FxKind::plugin(moody_model::PluginFormat::Clap, "com.x", "X"));
+        machine.set_monitor_fx(vec![eq.clone(), plugin]).unwrap();
         let again = Machine::load(&path);
+        assert_eq!(again.monitor_fx, [eq], "Moody's own only");
         assert_eq!(again.devices.output.as_deref(), Some("Speakers"));
         assert_eq!(again.device_settings("Helix"), (Some(96_000), Some(128)));
         assert_eq!(again.device_settings("Speakers"), (None, None));

@@ -46,6 +46,8 @@ pub struct Plan {
     pub(crate) hardware: Vec<PlanOut>,
     /// Whether any track hears the input, so that a stopped transport still mixes.
     pub(crate) monitoring: bool,
+    /// The monitor fx (X-8), after the monitor section, on the master's outputs only.
+    pub(crate) listen_fx: Vec<PlanFx>,
 }
 
 /// Device channels: `count`, one or two, from `first`, counted from 0.
@@ -183,6 +185,8 @@ pub(crate) struct PlanItem {
     /// The fades of the comp the item is in, laid over its own (DESIGN §7, Takes).
     pub outer: Option<Envelope>,
     pub content: PlanContent,
+    /// Frozen audio, whose fx tails are in it: it plays on past the end of a render's range.
+    pub frozen: bool,
 }
 
 pub(crate) enum PlanContent {
@@ -228,6 +232,7 @@ impl Plan {
             master: PlanMaster { fx: Vec::new(), gain: 1.0, out: PlanOut::MAIN },
             hardware: Vec::new(),
             monitoring: false,
+            listen_fx: Vec::new(),
         }
     }
 
@@ -237,9 +242,9 @@ impl Plan {
         self.tracks.len() + 1 + self.hardware.len()
     }
 
-    /// Every fx of the plan, the master's last.
+    /// Every fx of the plan, the master's, then the monitor's, last.
     pub(crate) fn fx(&self) -> impl Iterator<Item = &PlanFx> {
-        self.tracks.iter().flat_map(|t| t.fx.iter()).chain(self.master.fx.iter())
+        self.tracks.iter().flat_map(|t| t.fx.iter()).chain(self.master.fx.iter()).chain(self.listen_fx.iter())
     }
 
     /// Every delay line of the plan.
@@ -333,7 +338,18 @@ impl Compiler<'_> {
             fade_out: ramp(item.fade_out, joined(false)),
             outer: piece.outer,
             content,
+            frozen: false,
         })
+    }
+
+    /// What a frozen track plays: its frozen file from the start, as it is (T-7). Nothing
+    /// until the file is in `media`.
+    fn frozen(&mut self, id: moody_model::SourceId) -> Vec<PlanItem> {
+        let Some(audio) = self.media.get(id).cloned() else { return Vec::new() };
+        let kernel = (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality));
+        let edge = Fade { len: 0.0, ..ANTI_CLICK };
+        let (end, content) = (audio.secs(), PlanContent::Audio { audio, kernel, offset: 0.0 });
+        vec![PlanItem { start: 0.0, end, gain: 1.0, fade_in: edge, fade_out: edge, outer: None, content, frozen: true }]
     }
 }
 
@@ -533,7 +549,7 @@ pub(crate) fn compile_metered(
 ) -> Plan {
     meters.order.clear();
     rack.begin(rate);
-    let plan = match project.composition(composition) {
+    let mut plan = match project.composition(composition) {
         Some(composition) => {
             let tempo = &composition.props.tempo;
             let compiler =
@@ -542,6 +558,8 @@ pub(crate) fn compile_metered(
         }
         None => Plan::empty(rate),
     };
+    // The monitor fx (X-8): the rack's own, never a render's.
+    plan.listen_fx = chain(rack, &rack.listen.clone()).0;
     rack.end();
     // Forget the tracks that are gone.
     let Meters { by_id, order } = meters;
@@ -588,7 +606,8 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
         let child_live = nodes.iter().enumerate().any(|(c, child)| child.parent == Some(i) && live[c]);
         live[i] = pass && (own_on[i] || child_live || fed);
         open[i] = pass && (!any_solo || live[i]);
-        let (fx, latency) = chain(rack, &props.fx);
+        // A frozen track's fx are in its file, and are not made: their plug-ins go.
+        let (fx, latency) = if props.freeze.is_some() { (Vec::new(), 0) } else { chain(rack, &props.fx) };
         leave[i] = arrive[i] + latency;
         chains[i] = Some((fx, latency));
         // What it feeds sums later; each input is delayed up to the latest.
@@ -621,7 +640,11 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
     for &i in &order {
         let node = &nodes[i];
         let props = &node.track.props;
-        let (items, monitor) = if own_on[i] { compiler.own(node.track) } else { (Vec::new(), None) };
+        let (items, monitor) = match (own_on[i], &props.freeze) {
+            (false, _) => (Vec::new(), None),
+            (true, Some(freeze)) => (compiler.frozen(freeze.id), None),
+            (true, None) => compiler.own(node.track),
+        };
         let (fx, _) = chains[i].take().expect("every track has its chain");
         let gain = if open[i] {
             let (fader, pan) = (db_to_gain(props.gain_db), balance(props.pan));
@@ -654,7 +677,7 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
             shift: arrive[i] as f64 / rate,
             items,
             monitor,
-            phase: props.phase,
+            phase: props.phase && props.freeze.is_none(),
             fx,
             gain,
             sends: plan_sends,
@@ -667,5 +690,5 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
     let master_out = composition.props.master.output.filter(|o| has_output(*o, channels)).map_or(PlanOut::MAIN, PlanOut::of);
     let master = PlanMaster { fx: master_fx, gain: db_to_gain(composition.props.master.gain_db), out: master_out };
     let latency = master_arrive + master_latency;
-    Plan { rate, end: composition.end(), latency, master_latency, tracks, master, hardware, monitoring }
+    Plan { rate, end: composition.end(), latency, master_latency, tracks, master, hardware, monitoring, listen_fx: Vec::new() }
 }

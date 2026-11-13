@@ -355,6 +355,7 @@ unsafe extern "C" fn factory_create(
         pos: 0,
     });
     let plugin = Box::into_raw(plugin);
+    INSTANCES.fetch_add(1, Ordering::Relaxed);
     // SAFETY: just allocated; plugin_data lets every callback find the box again.
     unsafe {
         (*plugin).clap.plugin_data = plugin as *mut c_void;
@@ -459,6 +460,15 @@ unsafe extern "C" fn plugin_init(p: *const clap_plugin) -> bool {
 unsafe extern "C" fn plugin_destroy(p: *const clap_plugin) {
     // SAFETY: the box made in factory_create, dropped once.
     unsafe { drop(Box::from_raw((*p).plugin_data as *mut Plugin)) }
+    INSTANCES.fetch_sub(1, Ordering::Relaxed);
+}
+
+/// How many instances of this library there are now: made and not yet destroyed.
+static INSTANCES: AtomicU32 = AtomicU32::new(0);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn moody_test_clap_instances() -> u32 {
+    INSTANCES.load(Ordering::Relaxed)
 }
 
 unsafe extern "C" fn plugin_activate(p: *const clap_plugin, _rate: f64, _min: u32, _max: u32) -> bool {
