@@ -287,7 +287,9 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
   factories without making instances; a plug-in installed in both formats is offered twice,
   with its format beside its vendor. The scan of this machine's VST3 folder lists Element
   FX, Helix Native, Surge XT Effects and the rest; no real VST3 plug-in has been loaded yet.
-- The first built-in: utility (X-6).
+- The first built-ins (X-6): utility, EQ, compressor, limiter, reverb, analyser and
+  loudness meter, each drawn in the mixer's panel with a live readout; an EQ thumbnail on
+  every strip; values typed in rows; several parameters set as one step (`fx.set_params`).
 - Render of the master and stems to files (N-1, N-2, E-5), from the Render panel in the
   lower zone (`⌘3`) and headless (`moody render`): a matrix of sources over the song, the
   selection and each section; WAV and FLAC at the project's rate or another, the graph at
@@ -299,12 +301,14 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
 **Needs trying by hand**: real plug-ins and their editors (drawing, resizing, typing in
 their fields, Space from an editor), CLAP and VST3, the feel of faders and scrolling in the
 mixer; listening to renders (dither, rate conversion, a stem through the master) and a
-render of a heavy session while playing.
+render of a heavy session while playing; how each built-in sounds, and the feel of the EQ
+handles, ⌥- and wheel-Q and the rows' drag laws.
 
-**Next**: the built-ins EQ, compressor, limiter, reverb, analyser and
-loudness meter (X-6); outputs, the monitor section and device choice (T-5, X-8); freeze
+**Next**: outputs, the monitor section and device choice (T-5, X-8); freeze
 (T-7); channel formats (E-8); click patterns per bar and the click to its own output
-(M-5, M-6); relink and collect (S-7, S-8); MP3 renders, once there is an encoder to trust.
+(M-5, M-6); relink and collect (S-7, S-8); MP3 renders, once there is an encoder to trust; the rest of
+X-6 (gate, delay, saturator, tuner, presets, true peak in the limiter, a loudness reading
+for renders).
 
 **Known gaps in what is done**: the playhead and recordings are not compensated for
 plug-in latency; a plug-in's tweaks are not undo steps; fx tails are cut when the

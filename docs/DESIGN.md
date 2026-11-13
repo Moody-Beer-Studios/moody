@@ -500,6 +500,44 @@ Built in, drawn in Moody's own UI and usable inline on the strip:
 **EQ, compressor, gate, limiter, saturator, reverb, delay, utility (gain / phase / width /
 mono), tuner, spectrum analyser, loudness meter.**
 
+**As built (X-6, first set).** The chooser offers EQ, Compressor, Limiter, Reverb, Utility,
+Analyser and Loudness, in that order, before the plug-ins. A built-in's panel has its own
+picture under its title and its rows below it, the rows being the whole truth: every value
+is there, grouped under headings where it has groups ("Band 2"), scrolled by the wheel when
+they do not all fit. A number is dragged on its unit's law (a frequency by octaves, a time
+or a ratio by doublings, so 20 Hz–20 kHz is not all at the end of the groove); a click on
+the value lets it be typed in place, all selected ("1.5k", "2 kHz", "1.2 s", "4:1", "−6",
+"on", the start of a choice's name), set with Enter or a click elsewhere, left with Escape.
+A choice (an EQ band's type, a detection) is a button that steps on to the next with each
+click. A panel with a picture of frequencies is wider (360 points).
+
+- **EQ**: six bands, each a low cut (12 or 24 dB/oct), low shelf, bell, high shelf, high
+  cut (12 or 24) or notch, with frequency, gain, Q and a switch; by default a low shelf,
+  four bells and a high shelf, all flat. The picture is the response on octaves (±24 dB)
+  with each band's handle in its colour, numbered, over the spectrum of what comes out of
+  the EQ while it plays. A handle is dragged for frequency and gain (sideways only for a
+  type with no gain), with `⌥` up and down for its Q; the wheel over it sets the Q; a
+  double click puts the band back as it came. A drag, or the wheel until it rests, is one
+  undo step (`fx.set_params` sets several parameters at once); taking a handle scrolls
+  its band's rows into sight. **Each strip's top** is the thumbnail of its first EQ's
+  curve; a click opens that EQ, or adds one at the head of the chain and opens it ("+ EQ").
+- **Compressor**: threshold, ratio, attack, release, knee, make-up, auto make-up, mix,
+  a high-pass on what it listens to (off at its lowest), peak or RMS. The picture is its
+  curve, input against output, with the level it hears as a dot on it, and the gain
+  reduction as a bar and a number.
+- **Limiter**: input gain, ceiling, release; the gain reduction as a bar and a number. It
+  looks ahead 1.5 ms, which the mix compensates.
+- **Reverb**: size, decay, pre-delay, damping, low cut, high cut, width, mix; the picture
+  sketches how lows and highs die away after the pre-delay.
+- **Analyser**: the spectrum across the panel on octaves, with slope (dB/oct around
+  1 kHz), averaging and peak hold; a click on it lets go of the held peaks.
+- **Loudness** (EBU R 128): integrated loudness large, momentary and short-term as bars
+  with −23 LUFS marked, loudness range and true peak; Reset starts it again, and so does
+  every start of the transport and every seek, so it measures what was played since.
+
+What a built-in measures moves while the sound runs and stands still when it stops: a gain
+reduction goes to 0, a spectrum holds, the loudness keeps its readings.
+
 **Monitor section** on the master: mono, dim, swap, and a monitor-FX chain (headphone
 correction, reference A/B). Nothing in the monitor section is ever rendered.
 

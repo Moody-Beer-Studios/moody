@@ -400,3 +400,58 @@ fn an_fx_keeps_its_state_across_edits_and_hears_a_new_setting_without_a_reset() 
     let fourth = engine.advance_heard(0.1);
     assert_eq!(at(&fourth, 0), 0.0);
 }
+
+#[test]
+fn every_built_in_renders_in_a_chain() {
+    for b in moody_engine::BUILTINS {
+        let mut mix = Mix::new();
+        mix.track(None, Some(mix.noise), |p| p.fx = vec![fx(b.name, &[])]);
+        let out = mix.render();
+        assert!(out.0.iter().chain(&out.1).all(|x| x.is_finite()), "{}", b.name);
+        assert!(loudest(&out) > 0.1, "{} plays nothing", b.name);
+    }
+}
+
+#[test]
+fn the_limiters_look_ahead_is_compensated_so_it_nulls_against_an_inverted_copy() {
+    let mut mix = Mix::new();
+    // Under its ceiling the limiter is a delay alone; the copy is delayed to meet it.
+    let quiet = || fx("utility", &[("gain", -12.0)]);
+    mix.track(None, Some(mix.noise), |p| p.fx = vec![quiet(), fx("limiter", &[("ceiling", 0.0)])]);
+    mix.track(None, Some(mix.noise), |p| {
+        p.phase = true;
+        p.fx = vec![quiet()];
+    });
+    assert_eq!(mix.plan().latency, (RATE as f64 * 0.0015).round() as usize);
+    assert_eq!(loudest(&mix.render()), 0.0);
+}
+
+#[test]
+fn a_built_ins_readout_and_state_last_across_an_edit_while_playing() {
+    use moody_dsp::fx::loudness::{INTEGRATED as integrated, measured};
+    let mut mix = Mix::new();
+    let meter = fx("loudness", &[]);
+    let id = meter.id;
+    let track = mix.track(None, Some(mix.noise), |p| p.fx = vec![fx("utility", &[]), meter]);
+    let composition = mix.project.compositions[0].id;
+    let mut engine = Engine::simulated(Drive::Stepped);
+    engine.set_project(&mix.project, composition, &mix.media);
+    engine.open().unwrap();
+    let readout = engine.fx_readout(id).expect("the loudness meter has a readout");
+    engine.play();
+    engine.advance(0.6);
+    assert!(measured(readout.get(integrated)), "{}", readout.get(integrated));
+    // An edit of the other fx swaps the plan in; the meter is the same and carries on.
+    mix.set(track, |p| {
+        let FxKind::Builtin { params, .. } = &mut p.fx[0].kind else { unreachable!() };
+        params.insert("gain".into(), -3.0);
+    });
+    engine.set_project(&mix.project, composition, &mix.media);
+    assert!(Arc::ptr_eq(&readout, &engine.fx_readout(id).unwrap()));
+    assert!(measured(readout.get(integrated)), "not started again");
+    engine.advance(0.2);
+    assert!(measured(readout.get(integrated)));
+    // One with nothing to show has no readout.
+    let utility = mix.project.track(track).unwrap().props.fx[0].id;
+    assert!(engine.fx_readout(utility).is_none());
+}

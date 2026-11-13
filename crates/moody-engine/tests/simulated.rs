@@ -511,6 +511,10 @@ fn the_mix_path_never_allocates_on_the_audio_thread() {
     let folder = doc.track(None, false, |p| p.fx = vec![FxSlot::new(FxKind::builtin("utility"))]);
     let a = doc.track(Some(folder), true, |p| p.fx = vec![late(64)]);
     let ret = doc.track(None, false, |p| p.fx = vec![late(16), FxSlot::new(FxKind::builtin("utility"))]);
+    // Every built-in, on a track that plays, its parameters moved as it runs.
+    let all = doc.track(None, true, |p| {
+        p.fx = moody_engine::BUILTINS.iter().map(|b| FxSlot::new(FxKind::builtin(b.name))).collect();
+    });
     let mut engine = Engine::simulated(Drive::Stepped);
     engine.set_fx_factory(std::rc::Rc::new(|slot: &FxSlot| {
         let FxKind::Builtin { name, .. } = &slot.kind else { return None };
@@ -544,6 +548,17 @@ fn the_mix_path_never_allocates_on_the_audio_thread() {
         if n % 4 == 0 {
             edit(&mut doc, ret, &|p| p.fx.rotate_left(1));
         }
+        edit(&mut doc, all, &|p| {
+            for slot in &mut p.fx {
+                let FxKind::Builtin { name, params } = &mut slot.kind else { unreachable!() };
+                for desc in moody_engine::builtin(name).unwrap().params {
+                    params.insert(desc.name.into(), desc.value_at((n as f64 * 0.37 + desc.id as f64 * 0.11).fract()));
+                }
+            }
+            if n % 5 == 0 {
+                p.fx.rotate_left(1);
+            }
+        });
         if n == 20 {
             edit(&mut doc, a, &|p| p.fx.clear());
         }

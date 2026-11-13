@@ -141,6 +141,25 @@ Decisions:
   `set_param` as the plan is swapped in. They are made and dropped off the audio thread.
   While stopped and not monitoring the graph does not run; a seek or a start resets every
   fx and delay line, which keeps renders deterministic.
+- What an fx measures for the window (a gain reduction, a spectrum, a loudness) goes out
+  through a `Readout` (moody-dsp): a few `f32` values and a ring of the latest samples,
+  all atomics, made off the audio thread with the instance and handed out once by
+  `Fx::readout` (a default method returning none, so hosted plug-ins are untouched). The
+  audio thread only stores into it, so it never waits nor allocates; the rack keeps it
+  beside the instance by `FxId`, so it lasts across plan swaps and restarts, and the window
+  asks `Engine::fx_readout(id)` each frame. A render's instances fill theirs and nobody
+  reads them. Spectra are made in the window from the ring (`moody_dsp::spectrum`, an FFT
+  of its own), so the audio thread pays nothing for a picture nobody looks at; loudness
+  needs every sample, so the meter measures on the audio thread and leaves its readings.
+  The way back (a loudness meter's Reset) is a counter in the readout the processor looks
+  at each block, and in `idle` while the graph is stopped.
+- Built-ins (`moody_dsp::fx`): EQ (Simper's trapezoidal SVF sections, the RBJ cookbook's
+  responses), compressor (Giannoulis, Massberg and Reiss), look-ahead limiter (sliding
+  minimum and moving average, 1.5 ms of latency, which the graph compensates as any
+  other), FDN reverb (Jot and Chaigne), analyser and loudness meter (BS.1770-4, EBU Tech
+  3341/3342, in `moody_dsp::loudness`, which a render can use too). Their parameters
+  glide or fade, `reset` clears their state, `prepare` recomputes for a new rate, and
+  nothing in `process` allocates (the engine's no-allocation test runs them all).
 - Capture: each armed input feeds a ring buffer that spills to a temp file.
 - Offline render is the same graph driven faster than real time with the best resampler;
   the monitor section is simply not part of that graph. A render to files

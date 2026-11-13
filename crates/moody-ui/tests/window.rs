@@ -4333,7 +4333,9 @@ fn the_plus_row_adds_utility_through_the_palette() {
     let mut rig = Rig::new("mixer-add-fx");
     rig.open_mixer();
     rig.click(rig.strip(1).fx_add.center(), NONE);
-    assert_eq!(rig.app.palette_choices(), Some(vec!["Utility".to_string()]));
+    let built_ins = ["EQ", "Compressor", "Limiter", "Reverb", "Utility", "Analyser", "Loudness"].map(String::from).to_vec();
+    assert_eq!(rig.app.palette_choices(), Some(built_ins.clone()), "Moody's own, what a strip needs most first");
+    rig.text("util");
     rig.key(Key::Enter, NONE);
     assert!(rig.app.palette().is_none());
     let fx = &rig.tracks()[1].props.fx;
@@ -4348,7 +4350,7 @@ fn the_plus_row_adds_utility_through_the_palette() {
     assert_eq!(rig.app.session().project().compositions[0].props.master.fx.len(), 1);
     rig.app.run_menu("fx.add");
     rig.frame(vec![], NONE);
-    assert_eq!(rig.app.palette_choices(), Some(vec!["Utility".to_string()]));
+    assert_eq!(rig.app.palette_choices(), Some(built_ins));
 }
 
 /// A rig whose first track has two utilities, with the mixer open.

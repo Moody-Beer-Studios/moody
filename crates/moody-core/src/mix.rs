@@ -31,6 +31,10 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("param", "The parameter's name, such as \"gain\"", None),
         Param::num("value", "Its value, in its unit; held to its range", None),
     ];
+    const PARAMS: &[Param] = &[
+        Param::text("fx", "An fx's id", None),
+        Param::text("values", "Parameters and values as name=value, apart by spaces, such as \"freq_2=1000 gain_2=3\"", None),
+    ];
     const SEND_ADD: &[Param] = &[
         Param::text("to", "The id of the track that receives it", None),
         Param::num("db", "Level in decibels", Some(0.0)),
@@ -58,6 +62,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             set_chain(t, chain, fx)
         }),
         edit("fx.set_param", "Set fx parameter", GLOBAL, PARAM, always, set_param),
+        edit("fx.set_params", "Set fx parameters", GLOBAL, PARAMS, always, set_param_list),
         edit("send.add", "Add send", GLOBAL, SEND_ADD, has_tracks, add_send),
         edit("send.remove", "Remove send", GLOBAL, SEND, always, |t, a| {
             edit_send(t, a, |sends, at| {
@@ -228,20 +233,46 @@ fn move_fx(t: &mut Txn, a: &Args) -> Result<(), Error> {
 /// Sets one parameter of a built-in, held to its range. A built-in Moody does not know
 /// (from a newer build) takes any number.
 fn set_param(t: &mut Txn, a: &Args) -> Result<(), Error> {
-    let (chain, at) = find_fx(t, a.text("fx"))?;
+    set_params(t, a.text("fx"), &[(a.text("param").trim().to_string(), a.num("value"))])
+}
+
+/// `fx.set_params`: several parameters of one fx in one step, written `name=value`
+/// apart by spaces or commas, as a drag on an EQ's curve sets a band's frequency and gain.
+fn set_param_list(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let mut values = Vec::new();
+    for pair in a.text("values").split([' ', ',', ';']).filter(|p| !p.trim().is_empty()) {
+        let parsed = pair.split_once('=').and_then(|(name, value)| Some((name.trim().to_string(), value.trim().parse().ok()?)));
+        let Some((name, value)) = parsed else {
+            return Err(Error::Refused(format!("not a name=value pair: \"{pair}\"")));
+        };
+        values.push((name, value));
+    }
+    set_params(t, a.text("fx"), &values)
+}
+
+fn set_params(t: &mut Txn, fx_id: &str, values: &[(String, f64)]) -> Result<(), Error> {
+    let (chain, at) = find_fx(t, fx_id)?;
     let mut fx = chain_of(t, chain);
-    let (param, mut value) = (a.text("param").trim().to_string(), a.num("value"));
     let FxKind::Builtin { name, params } = &mut fx[at].kind else {
         return Err(Error::Refused("a plug-in's parameters are set in the plug-in, and kept in its state".into()));
     };
-    if let Some(known) = builtin(name) {
-        let Some(desc) = known.param(&param) else {
-            let names: Vec<&str> = known.params.iter().map(|p| p.name).collect();
-            return Err(Error::Refused(format!("{} has the parameters {}, not \"{param}\"", known.title, names.join(", "))));
-        };
-        value = value.clamp(desc.min, desc.max);
+    for (param, value) in values {
+        let mut value = *value;
+        if !value.is_finite() {
+            return Err(Error::Refused(format!("not a number for \"{param}\"")));
+        }
+        if let Some(known) = builtin(name) {
+            let Some(desc) = known.param(param) else {
+                let names: Vec<&str> = known.params.iter().map(|p| p.name).collect();
+                return Err(Error::Refused(format!("{} has the parameters {}, not \"{param}\"", known.title, names.join(", "))));
+            };
+            value = value.clamp(desc.min, desc.max);
+            if desc.unit.stepped() {
+                value = value.round();
+            }
+        }
+        params.insert(param.clone(), value);
     }
-    params.insert(param, value);
     set_chain(t, chain, fx)
 }
 

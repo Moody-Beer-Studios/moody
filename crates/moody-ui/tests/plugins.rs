@@ -107,6 +107,9 @@ fn param_row(rig: &Rig, name: &str) -> Rect {
     params.plugin_rows.iter().find(|(row, _)| *row == id).unwrap_or_else(|| panic!("{name} is not in sight")).1
 }
 
+/// What the chooser offers of Moody's own, first and in this order.
+const BUILT_INS: &[&str] = &["EQ", "Compressor", "Limiter", "Reverb", "Utility", "Analyser", "Loudness"];
+
 fn value(rig: &Rig, fx: FxId, name: &str) -> f64 {
     let id = rig.app.plugins().params(fx).into_iter().find(|p| p.name == name).unwrap().id;
     rig.app.plugins().param_value(fx, id).unwrap()
@@ -119,12 +122,12 @@ fn the_plus_row_offers_moodys_own_then_every_plugin_with_its_vendor() {
     rig.click(rig.strip(0).fx_add.center(), NONE);
     assert_eq!(
         rig.app.palette_choices().unwrap(),
-        ["Utility", "Test Gain", "Test Many", "Test Mono Gain"],
+        [BUILT_INS, &["Test Gain", "Test Many", "Test Mono Gain"]].concat(),
         "built-ins first, then the plug-ins by name; not the instrument"
     );
-    assert_eq!(rig.app.palette_notes().unwrap(), ["", "Moody · CLAP", "Moody · CLAP", "Moody · CLAP"]);
+    assert_eq!(rig.app.palette_notes().unwrap(), [[""; 7].as_slice(), &["Moody · CLAP"; 3]].concat());
     let rows = rig.app.palette_rows();
-    assert_eq!(rig.texts_in(rows[1]), ["Test Gain", "Moody · CLAP"], "the vendor and format are drawn beside the name");
+    assert_eq!(rig.texts_in(rows[7]), ["Test Gain", "Moody · CLAP"], "the vendor and format are drawn beside the name");
     // Found by its vendor too.
     rig.text("mood");
     assert_eq!(rig.app.palette_choices().unwrap().len(), 3);
@@ -319,13 +322,13 @@ fn the_chooser_tells_a_vst3_plugin_by_its_format_and_its_parameters_show_and_tak
     rig.click(rig.strip(0).fx_add.center(), NONE);
     assert_eq!(
         rig.app.palette_choices().unwrap(),
-        ["Utility", "Test Gain", "Test Gain", "Test Many", "Test Mono Gain", "Test Mono Gain", "Test Split Gain"],
+        [BUILT_INS, &["Test Gain", "Test Gain", "Test Many", "Test Mono Gain", "Test Mono Gain", "Test Split Gain"]].concat(),
         "the same plug-in in two formats is offered twice"
     );
     let notes = rig.app.palette_notes().unwrap();
-    assert_eq!(notes[1..3], ["Moody · CLAP", "Moody · VST3"]);
+    assert_eq!(notes[7..9], ["Moody · CLAP", "Moody · VST3"]);
     let rows = rig.app.palette_rows();
-    assert_eq!(rig.texts_in(rows[2]), ["Test Gain", "Moody · VST3"], "the format is drawn, dimmed, beside the vendor");
+    assert_eq!(rig.texts_in(rows[8]), ["Test Gain", "Moody · VST3"], "the format is drawn, dimmed, beside the vendor");
     // Found by its format too.
     rig.text("vst3");
     assert_eq!(rig.app.palette_choices().unwrap(), ["Test Gain", "Test Mono Gain", "Test Split Gain"]);

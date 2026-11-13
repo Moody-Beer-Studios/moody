@@ -5,6 +5,7 @@ mod app;
 mod commands;
 mod context;
 mod field;
+mod fxview;
 mod keymap;
 mod lanes;
 mod loader;

@@ -94,6 +94,36 @@ fn fx_are_added_set_bypassed_moved_and_removed_by_id() {
 }
 
 #[test]
+fn several_parameters_of_an_fx_are_set_in_one_step() {
+    let (mut s, [a, ..]) = session();
+    step(&mut s, "fx.add", json!({ "kind": "eq" }));
+    let fx = props(&s, a).fx[0].id.to_string();
+    step(&mut s, "fx.set_params", json!({ "fx": fx, "values": "freq_2=1234.5, gain_2=30 type_2=2.7" }));
+    let FxKind::Builtin { params, .. } = &props(&s, a).fx[0].kind else { unreachable!() };
+    assert_eq!((params["freq_2"], params["gain_2"], params["type_2"]), (1234.5, 24.0, 3.0), "held to range, a choice whole");
+    assert_eq!(s.undo_title(), Some("Set fx parameters"));
+    s.undo();
+    let FxKind::Builtin { params, .. } = &props(&s, a).fx[0].kind else { unreachable!() };
+    assert!(params.is_empty(), "one undo step takes both back");
+    let why = refused(&mut s, "fx.set_params", json!({ "fx": fx, "values": "freq_2=1000 drive=3" }));
+    assert!(why.contains("not \"drive\""), "{why}");
+    let why = refused(&mut s, "fx.set_params", json!({ "fx": fx, "values": "freq_2" }));
+    assert!(why.contains("name=value"), "{why}");
+    let FxKind::Builtin { params, .. } = &props(&s, a).fx[0].kind else { unreachable!() };
+    assert!(params.is_empty(), "a refused list sets none of it");
+}
+
+#[test]
+fn removing_an_fx_twice_is_refused() {
+    let (mut s, _) = session();
+    step(&mut s, "fx.add", json!({ "kind": "utility", "track": "master" }));
+    let first = master(&s).fx[0].id.to_string();
+    step(&mut s, "fx.remove", json!({ "fx": first }));
+    let why = refused(&mut s, "fx.remove", json!({ "fx": first }));
+    assert!(why.contains("no fx"), "{why}");
+}
+
+#[test]
 fn the_master_takes_fx_and_a_level() {
     let (mut s, _) = session();
     s.view_mut().selection.tracks.clear();

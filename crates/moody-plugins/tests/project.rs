@@ -337,16 +337,20 @@ fn adding_a_plugin_is_one_undo_step_and_unknown_ones_are_refused() {
     assert!(matches!(set, Err(moody_core::Error::Refused(_))));
     let names: Vec<String> = s.plugins.effects().iter().map(|e| format!("{} {}", e.key, e.vendor)).collect();
     let v = |id: &str| format!("vst3:{id} Moody");
+    let own = ["eq", "compressor", "limiter", "reverb", "utility", "analyser", "loudness"].map(|b| format!("{b} Moody"));
     assert_eq!(
         names,
         [
-            "utility Moody".into(),
-            "clap:moody.test.gain Moody".into(),
-            v(vst3::GAIN),
-            "clap:moody.test.many Moody".into(),
-            "clap:moody.test.mono Moody".into(),
-            v(vst3::MONO),
-            v(vst3::SPLIT),
+            &own[..],
+            &[
+                "clap:moody.test.gain Moody".into(),
+                v(vst3::GAIN),
+                "clap:moody.test.many Moody".into(),
+                "clap:moody.test.mono Moody".into(),
+                v(vst3::MONO),
+                v(vst3::SPLIT),
+            ],
         ]
+        .concat()
     );
 }

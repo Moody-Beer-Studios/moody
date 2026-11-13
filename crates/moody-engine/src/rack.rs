@@ -8,7 +8,7 @@
 //! main thread.
 
 use crate::processor::MAX_BLOCK;
-use moody_dsp::fx::{Fx, builtin};
+use moody_dsp::fx::{Fx, Readout, builtin};
 use moody_model::{FxId, FxKind, FxSlot, SendId, TrackId};
 use std::cell::UnsafeCell;
 use std::collections::{HashMap, HashSet};
@@ -110,6 +110,8 @@ struct Instance {
     kind: FxKind,
     cell: FxCell,
     latency: usize,
+    /// What it shows the window, taken when it was made.
+    readout: Option<Arc<Readout>>,
 }
 
 /// A running instance as a plan uses it.
@@ -180,6 +182,11 @@ impl Rack {
         true
     }
 
+    /// What the instance of `id` measures for the window, while there is one.
+    pub fn readout(&self, id: FxId) -> Option<Arc<Readout>> {
+        self.fx.get(&id).and_then(|i| i.readout.clone())
+    }
+
     /// The rate the instances were prepared for.
     pub(crate) fn rate(&self) -> f64 {
         self.rate
@@ -233,9 +240,10 @@ impl Rack {
         }
         fx.reset();
         let latency = fx.latency();
+        let readout = fx.readout();
         let cell = Arc::new(Rt::new(fx));
         if !twice {
-            self.fx.insert(slot.id, Instance { kind: slot.kind.clone(), cell: cell.clone(), latency });
+            self.fx.insert(slot.id, Instance { kind: slot.kind.clone(), cell: cell.clone(), latency, readout });
         }
         Some(Made { cell, latency, params })
     }

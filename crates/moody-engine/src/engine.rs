@@ -547,6 +547,13 @@ impl Engine {
         self.meters.take()
     }
 
+    /// What the running instance of the fx `id` measures for the window (a gain
+    /// reduction, a spectrum, a loudness): None for one with nothing to show, a plug-in, or
+    /// one not running. The same while the instance lives, across edits.
+    pub fn fx_readout(&self, id: FxId) -> Option<std::sync::Arc<moody_dsp::fx::Readout>> {
+        self.rack.readout(id)
+    }
+
     /// The rate of the running stream.
     pub fn rate(&self) -> Option<u32> {
         match &self.output {

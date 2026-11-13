@@ -20,7 +20,7 @@ pub use engine::{Engine, Event};
 pub use latency::{Probe, probe, round_trip};
 pub use media::{Audio, Media, save_wav};
 pub use monitor::{Hear, Monitor, MonitorIn};
-pub use moody_dsp::fx::{BUILTINS, Builtin, Fx, ParamDesc, Unit, builtin};
+pub use moody_dsp::fx::{BUILTINS, Builtin, Fx, ParamDesc, Readout, Unit, builtin};
 pub use moody_dsp::resample::Quality;
 pub use plan::{KernelCache, Plan, RecordMute, compile, compile_auditioning, compile_in, compile_with};
 pub use processor::{Cmd, Control, MAX_BLOCK, Processor, Scratch, Shared, render};
