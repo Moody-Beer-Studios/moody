@@ -66,7 +66,7 @@ One window, four zones. See the *Arrange* artboard.
   whole; one that an edge would cut is left out, neither drawn nor clickable. Text too long
   for its room ends in "…" rather than being cut mid-glyph. The window tests hold every
   panel to this with realistic content at the default height and at the least
-  (`tests/zone.rs`, `Rig::texts_cut_in_lower_zone`).
+  (`tests/it/zone.rs`, `Rig::texts_cut_in_lower_zone`).
 - **Status line** — current context, device and rate, source-rate summary, CPU.
 
 **A lost device** (E-7) pauses the transport where the audio stopped. A recording in

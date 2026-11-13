@@ -6,6 +6,7 @@
 //! nothing flashes at whoever sits at the machine. `MOODY_LOOK=1` writes what the first
 //! editor window holds to `target/tmp/look/editor/editor.png`.
 
+#[path = "it/common/mod.rs"]
 mod common;
 
 fn main() {

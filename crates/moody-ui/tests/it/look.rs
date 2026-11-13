@@ -1,0 +1,121 @@
+//! Pictures of the window in the states most worth seeing. Each test renders through
+//! wgpu, so a frame that cannot be drawn, or text no font has, fails here; the pictures
+//! land in `target/tmp/look/<test>/` for anyone who wants to see them. They are also
+//! the examples of how to look at the window from a test: see `rig/look.rs`.
+
+use crate::rig::*;
+use eframe::egui::{Key, Modifiers, Rect, Shape, vec2};
+
+#[test]
+fn the_timeline_draws_its_tracks_and_items() {
+    let mut rig = Rig::new("look-timeline");
+    rig.look("window");
+    rig.look_at("first-item", rig.item_rect(0, 0));
+    let header = rig.texts_in(rig.row_rect(0));
+    assert!(header.contains(&"look-timeline-one".to_string()), "{header:?}");
+    let top: Vec<String> = rig.texts_in(rig.app.layout().ruler).into_iter().take(3).collect();
+    assert_eq!(top, ["1", "2", "3"]);
+}
+
+#[test]
+fn the_palette_draws_over_the_dimmed_window() {
+    let mut rig = Rig::new("look-palette");
+    rig.key(Key::K, CMD);
+    rig.text("tempo");
+    rig.look("window");
+    assert!(rig.texts().iter().any(|(_, text)| text == "Set tempo"));
+}
+
+#[test]
+fn take_lanes_draw_their_rows_and_the_comp() {
+    let mut rig = Rig::new("look-takes");
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::T, Modifiers::NONE);
+    rig.look("window");
+    let rows: Vec<String> = rig.texts().into_iter().map(|(_, text)| text).collect();
+    // The first lane is the main lane, and its row says so.
+    for name in ["Main", "Take 2", "Take 3"] {
+        assert!(rows.iter().any(|text| text == name), "{name} is not drawn: {rows:?}");
+    }
+}
+
+#[test]
+fn the_light_theme_draws() {
+    let paths = vec![wav("look-light-one.wav")];
+    let mut rig = Rig::open_with_files("look-light", paths, None, Some("theme = \"light\"\n"));
+    rig.look("window");
+}
+
+#[test]
+fn the_built_ins_draw_their_pictures_while_the_simulated_device_plays() {
+    let paths = vec![wav("look-builtins-one.wav"), wav("look-builtins-two.wav")];
+    let mut rig = Rig::simulated("look-builtins", paths);
+    for (row, kind) in [(0, "eq"), (0, "analyser"), (0, "loudness"), (1, "compressor"), (1, "limiter"), (1, "reverb")] {
+        rig.on_track(row, "fx.add", serde_json::json!({ "kind": kind }));
+    }
+    let set = |rig: &mut Rig, row: usize, n: usize, values: &str| {
+        let args = serde_json::json!({ "fx": rig.tracks()[row].props.fx[n].id.to_string(), "values": values });
+        rig.app.session_mut().run("fx.set_params", args).unwrap();
+    };
+    set(&mut rig, 0, 0, "gain_2=6 freq_2=300 gain_4=-8 q_4=3 type_1=1 freq_1=60 gain_6=4");
+    set(&mut rig, 1, 0, "threshold=-30");
+    set(&mut rig, 1, 1, "ceiling=-30");
+    rig.open_mixer();
+    rig.key(Key::Space, Modifiers::NONE);
+    rig.wait(0.5);
+    rig.wait(0.5);
+
+    // The EQ with a handle held: the curve over the spectrum, the band's rows in sight.
+    rig.click(rig.strip(0).fx[0].1.center(), Modifiers::NONE);
+    let handle = rig.app.eq_handle(1).unwrap();
+    rig.press(handle, Modifiers::NONE);
+    rig.move_to(handle + vec2(30.0, -10.0), Modifiers::NONE);
+    let params = rig.mixer().params.unwrap();
+    rig.look_at("eq", params.rect);
+    let texts = rig.texts_in(params.rect);
+    for want in ["EQ", "1", "6", "1k", "Band 2", "Frequency"] {
+        assert!(texts.contains(&want.to_string()), "{want}: {texts:?}");
+    }
+    rig.release(handle + vec2(30.0, -10.0), Modifiers::NONE);
+    rig.look_at("thumbnail", rig.strip(0).eq.expand(4.0));
+
+    for (row, n, name, want) in [
+        (0, 1, "analyser", "Peak hold"),
+        (0, 2, "loudness", "LUFS"),
+        (1, 0, "compressor", "Threshold"),
+        (1, 1, "limiter", "Gain reduction"),
+        (1, 2, "reverb", "Pre-delay"),
+    ] {
+        rig.click(rig.strip(row).fx[n].1.center(), Modifiers::NONE);
+        rig.wait(0.1);
+        let params = rig.mixer().params.unwrap();
+        rig.look_at(name, params.rect);
+        let texts = rig.texts_in(params.rect);
+        assert!(texts.contains(&want.to_string()), "{name}: {texts:?}");
+        assert!(!texts.iter().any(|t| t.starts_with("−0.0")), "{name} reads minus zero: {texts:?}");
+    }
+    rig.look("mixer");
+}
+
+#[test]
+fn item_names_are_drawn_over_the_waveform_and_long_track_names_end_before_the_buttons() {
+    let name = "look-names-a-rather-long-name-for-a-track";
+    let mut rig = Rig::open("look-names", vec![wav(&format!("{name}.wav"))]);
+    let lanes = rig.app.layout().lanes;
+    rig.look_at("header", rig.row_rect(0).with_max_x(lanes.left()));
+    rig.look_at("item-start", rig.item_rect(0, 0).with_max_x(rig.at(1.0, 0, 0.0).x));
+
+    // The waveforms are one mesh; the item's name comes after it, so it is on top.
+    let shapes = &rig.output.shapes;
+    let mesh = shapes.iter().rposition(|c| matches!(&c.shape, Shape::Mesh(m) if !m.vertices.is_empty())).unwrap();
+    let label = shapes
+        .iter()
+        .position(|c| matches!(&c.shape, Shape::Text(t) if t.galley.text() == name && t.pos.x >= lanes.left()))
+        .expect("the item's name is drawn");
+    assert!(label > mesh, "the waveform is drawn over the item's name");
+
+    // In the header the name is cut short with "…" before the mute button.
+    let header: Vec<(Rect, String)> = rig.texts().into_iter().filter(|(r, _)| r.left() < lanes.left()).collect();
+    let find = |text: &str| header.iter().find(|(_, t)| t == text).map(|(r, _)| *r).unwrap();
+    assert!(find(name).right() + 4.0 <= find("M").left(), "{header:?}");
+}

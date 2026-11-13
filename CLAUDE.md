@@ -5,18 +5,43 @@ is egui (eframe), drawn almost entirely by hand with a painter in `crates/moody-
 
 ## Tests
 
-`cargo test --workspace` runs everything. `cargo clippy --workspace --all-targets` should
-stay clean.
+`tools/check.sh` runs what runs before every commit: `cargo fmt --all --check`, `cargo test
+--workspace` and `cargo clippy --workspace --all-targets`, and prints only the failures,
+the warnings and the counts (logs in `target/check/`). All three must be clean.
+`tools/check.sh --quick moody-ui` tests and lints one crate.
 
-The window tests in `crates/moody-ui/tests` drive the real `App::frame` code with a
+Each crate's integration tests are one binary, `tests/it/`: `main.rs` declares each file
+as a module, and shared helpers (`rig` in moody-ui, `common` in moody-plugins) are modules
+of it too, used with `use crate::rig::*`. Tests of all modules run side by side in one
+process, so a test keeps its files in folders named after it, never in shared ones. A new
+test file is a new `mod` line in `main.rs`, not a new binary. The plug-in editor tests
+(`moody-ui/tests/editors.rs`, `moody-plugins/tests/editor.rs`) are binaries of their own
+because AppKit wants the main thread.
+
+- One module: `cargo test -p moody-core --test it takes::`
+- One test: `cargo test -p moody-ui --test it window::items::escape_cancels_a_drag`
+  (or any part of its name)
+
+The window tests in `crates/moody-ui/tests/it` drive the real `App::frame` code with a
 simulated pointer and keyboard, without a window or an audio device:
 
-- `tests/rig/mod.rs` is the rig: open a window with files (`Rig::new`, `Rig::with_tracks`,
+- `rig/mod.rs` is the rig: open a window with files (`Rig::new`, `Rig::with_tracks`,
   `Rig::open_with_files`), press, drag, type, and reach states that are otherwise hard to
   reach (`record` makes a recording without a device, so take lanes and comps can be set
   up in a test).
-- `tests/window.rs` checks what gestures do to the project, the selection and undo.
-- `tests/look.rs` renders states worth seeing and is the place for examples of looking.
+- `window/` checks what gestures do to the project, the selection and undo, a module per
+  subject (`items`, `tracks`, `takes`, `lanes`, `transport`, `palette`, `menus`,
+  `project`, `mixer`); the helpers they share are in `window/mod.rs`.
+- `look.rs` renders states worth seeing and is the place for examples of looking.
+
+A window test reaches a place through the rig and `app.layout()` (`rig.head(row)`,
+`rig.strip(n)`, `rig.at(secs, row, part)`, the rects of the layout), never through numbers
+added to `lanes.left()` or other offsets of its own: six tests once broke on a change of
+the header's width because of that.
+
+The dev profile packs debug info (see `Cargo.toml`): loose object files once filled
+`target/debug/deps` until window tests timed out with "the audio never finished loading".
+`tools/check.sh` says when the folder has grown too big again.
 
 ## Look at what you change in the window
 
@@ -40,10 +65,10 @@ window, display or screen control. Use the cheapest way that answers the questio
 
 Pictures go to `target/tmp/look/<test>/<name>.png`; open them with the Read tool. To see
 how an existing test leaves the window, without changing it:
-`MOODY_LOOK=1 cargo test -p moody-ui --test window <test name>` writes `end.png` (or
+`MOODY_LOOK=1 cargo test -p moody-ui --test it <test name>` writes `end.png` (or
 `failed.png` when the test fails) for every rig in it.
 
-For a look that is not worth keeping, add a test to `tests/look.rs`, look, and remove it
+For a look that is not worth keeping, add a test to `tests/it/look.rs`, look, and remove it
 before committing. A look that shows something worth guarding becomes an assertion on
 `texts_in` or on the project.
 
@@ -57,6 +82,19 @@ has fails the test instead of drawing a box.
   microphone) need the running app and the user's hands. Say so instead of claiming it.
 - The running app can be checked with computer use, but it fails while the display is
   locked and cannot send ⌥-gestures. Prefer the rig.
+
+## Rules for agents
+
+- Never open a real audio device: tests use the simulated one (`Rig::simulated`,
+  `moody_engine::sim`).
+- Never run the `moody` binary as a window.
+- Never load third-party plug-ins or open their editors. The workspace's test plug-ins
+  (`moody-test-clap`, `moody-test-vst3`) are fine.
+- No new dependencies or installs without asking.
+- Do not edit `docs/OBSERVATIONS.md`.
+- Commit messages end with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`.
+- rustfmt's `max_width` is 130. Comments are terse and say why. British spelling. Test
+  names are sentences.
 
 ## Briefs for subagents
 

@@ -1,0 +1,562 @@
+//! Playback, recording, the click track, meters, a lost device and input monitoring.
+
+use super::*;
+
+#[test]
+fn a_glide_during_playback_moves_the_playhead_and_playback_follows_at_the_end() {
+    let mut rig = Rig::new("glide");
+    rig.key(Key::Space, NONE);
+    let held = |pressed| {
+        vec![Event::Key { key: Key::CloseBracket, physical_key: Some(Key::CloseBracket), pressed, repeat: false, modifiers: CMD }]
+    };
+    rig.frame(held(true), CMD);
+    let mut last = rig.app.session().view().cursor;
+    for _ in 0..30 {
+        rig.frame(vec![], CMD);
+        let now = rig.app.session().view().cursor;
+        assert!(now > last, "the playhead glides on every frame and is not pulled back to where playback is");
+        last = now;
+    }
+    assert!(last > 1.0, "half a second of gliding covered only {last} s");
+    // Letting go sends playback to the playhead, which stays where it was put.
+    rig.frame(held(false), NONE);
+    rig.frame(vec![], NONE);
+    assert!((rig.app.session().view().cursor - last).abs() < 0.1);
+    rig.key(Key::Space, NONE);
+}
+
+#[test]
+fn r_always_has_a_track_to_record_on_and_the_header_picks_its_input() {
+    // In an empty project `R` makes an armed track. These tests have no audio, so the
+    // recording itself is refused, and said to be.
+    let mut rig = Rig::open("record-empty", vec![]);
+    rig.key(Key::R, NONE);
+    let state: Vec<(&str, bool)> = rig.tracks().iter().map(|t| (t.props.name.as_str(), t.props.armed)).collect();
+    assert_eq!(state, [("Audio 1", true)]);
+    assert!(!rig.app.recording());
+    assert!(rig.app.message().starts_with("cannot record"), "{}", rig.app.message());
+    // With a track armed already, no other is added.
+    rig.key(Key::R, NONE);
+    assert_eq!(rig.tracks().len(), 1);
+
+    // The input shown left of the four buttons opens a menu: each input, then the stereo pairs.
+    // With no device to ask, there are two inputs.
+    let label = rig.head(0).input.unwrap().center();
+    let input = |rig: &Rig| rig.tracks()[0].props.input.map(|i| (i.first, i.count));
+    assert_eq!(input(&rig), None);
+    rig.click(label, NONE);
+    let rows = rig.app.input_menu();
+    assert_eq!(rows.len(), 3);
+    rig.click(rows[1].center(), NONE);
+    assert_eq!(input(&rig), Some((2, 1)));
+    assert!(rig.app.input_menu().is_empty(), "choosing closes the menu");
+    rig.click(label, NONE);
+    rig.click(rig.app.input_menu()[2].center(), NONE);
+    assert_eq!(input(&rig), Some((1, 2)));
+    assert_eq!(rig.app.session().undo_title(), Some("Set the input tracks record from"));
+
+    // A press elsewhere, or Escape, closes the menu and does nothing else.
+    let cursor = rig.app.session().view().cursor;
+    rig.click(label, NONE);
+    rig.click(rig.at(3.0, 0, -0.2), NONE);
+    assert!(rig.app.input_menu().is_empty());
+    assert_eq!(rig.app.session().view().cursor, cursor);
+    rig.click(label, NONE);
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.input_menu().is_empty());
+    assert_eq!(input(&rig), Some((1, 2)));
+    assert!(rig.tracks()[0].props.armed);
+}
+
+#[test]
+fn measuring_latency_needs_audio_and_a_stopped_transport() {
+    const SHIFT_CMD: Modifiers = Modifiers { alt: false, ctrl: false, shift: true, mac_cmd: true, command: true };
+    let mut rig = Rig::new("latency");
+    rig.key(Key::L, SHIFT_CMD);
+    assert_eq!(rig.app.message(), "cannot measure latency: audio is off");
+    rig.key(Key::Space, NONE);
+    rig.key(Key::L, SHIFT_CMD);
+    assert_eq!(rig.app.message(), "stop the transport before measuring latency");
+}
+
+#[test]
+fn c_adds_a_click_track_and_then_mutes_it() {
+    let mut rig = Rig::new("click");
+    rig.key(Key::C, NONE);
+    let names: Vec<&str> = rig.tracks().iter().map(|t| t.props.name.as_str()).collect();
+    assert_eq!(names, ["Click", "click-one", "click-two"]);
+    assert!(rig.tracks()[0].is_click() && !rig.tracks()[0].props.mute);
+    assert!(rig.items(0)[0].source().is_none());
+    // A few frames draw its ticks: nothing looks for a source it does not have.
+    rig.wait(0.05);
+    rig.key(Key::C, NONE);
+    assert!(rig.tracks()[0].props.mute);
+    assert_eq!(rig.tracks().len(), 3);
+}
+
+#[test]
+fn a_click_track_header_has_no_record_arm_or_input_and_its_place_does_nothing() {
+    let mut rig = Rig::new("click-header");
+    rig.key(Key::C, NONE);
+    let (click, other) = (rig.head(0), rig.head(1));
+    assert!(rig.tracks()[0].is_click() && click.two_lines);
+    assert!(click.arm.is_none() && click.input.is_none());
+    let header = |rig: &Rig, row| rig.row_rect(row).with_max_x(rig.app.layout().lanes.left());
+    assert_eq!(rig.texts_in(header(&rig, 0)), ["Click", "M", "S", "F", "stereo"]);
+    assert_eq!(rig.texts_in(header(&rig, 1)), ["click-header-one", "M", "S", "R", "in 1", "F", "stereo"]);
+    // What it keeps lines up with the other tracks.
+    let xs = |r: Option<egui::Rect>| r.map(|r| (r.left(), r.right()));
+    for n in 0..2 {
+        assert_eq!(xs(click.buttons.map(|b| b[n])), xs(other.buttons.map(|b| b[n])));
+    }
+    assert_eq!((xs(click.freeze), xs(click.format)), (xs(other.freeze), xs(other.format)));
+
+    // A press where R and the input would be arms nothing and opens no menu.
+    let y = |r: egui::Rect| click.buttons.unwrap()[0].center().y + r.center().y - other.buttons.unwrap()[0].center().y;
+    let (arm, input) = (other.arm.unwrap(), other.input.unwrap());
+    rig.click(pos2(arm.center().x, y(arm)), NONE);
+    rig.click(pos2(input.center().x, y(input)), NONE);
+    assert!(rig.app.input_menu().is_empty());
+    assert!(rig.tracks().iter().all(|t| !t.props.armed));
+
+    // Its mixer strip has no R either, and a press in its place says nothing.
+    rig.key(Key::Num1, CMD);
+    let (strip, beside) = (rig.strip(0), rig.strip(1));
+    let buttons = |s: &moody_ui::StripLayout| s.buttons.unwrap().iter().fold(egui::Rect::NOTHING, |a, b| a.union(*b));
+    let has_arm = |rig: &Rig, s: &moody_ui::StripLayout| rig.texts_in(buttons(s)).iter().any(|t| t == "R");
+    assert!(!has_arm(&rig, &strip) && has_arm(&rig, &beside), "{:?}", rig.texts_in(buttons(&strip)));
+    let message = rig.app.message().to_string();
+    rig.click(strip.buttons.unwrap()[3].center(), NONE);
+    assert_eq!(rig.app.message(), message);
+    assert!(rig.tracks().iter().all(|t| !t.props.armed));
+}
+
+#[test]
+fn a_click_track_armed_in_its_file_does_not_record() {
+    let mut rig = Rig::new("click-armed");
+    rig.key(Key::C, NONE);
+    // As a project saved before arming a click was refused would have it.
+    let mut track = rig.tracks()[0].clone();
+    track.props.armed = true;
+    let op = moody_model::Op::SetTrack { id: track.id, props: track.props };
+    rig.app.session_mut().edit("Arm the click", |t| t.apply(op)).unwrap();
+    rig.frame(vec![], NONE);
+    // `R` finds no track to record on, so it makes one, as in an empty project.
+    rig.key(Key::R, NONE);
+    let names: Vec<&str> = rig.tracks().iter().filter(|t| t.props.armed).map(|t| t.props.name.as_str()).collect();
+    assert_eq!(names, ["Click", "Audio 4"]);
+}
+
+#[test]
+fn l_loops_the_range_and_stops_when_there_is_none() {
+    let mut rig = Rig::new("loop");
+    rig.key(Key::L, NONE);
+    assert!(!rig.app.looping());
+    assert_eq!(rig.app.message(), "no range to loop");
+    rig.key(Key::Num2, NONE);
+    rig.drag(rig.at(1.0, 0, 0.6), rig.at(2.0, 0, 0.6), NONE);
+    rig.key(Key::L, NONE);
+    assert!(rig.app.looping());
+    rig.key(Key::L, NONE);
+    assert!(!rig.app.looping());
+    rig.key(Key::L, NONE);
+    assert!(rig.app.looping());
+    // No range, no loop.
+    rig.click(rig.at(3.0, 0, 0.6), NONE);
+    rig.wait(0.05);
+    assert!(!rig.app.looping());
+}
+
+#[test]
+fn r_punches_in_at_the_playhead_or_the_range_with_the_pre_roll_before_it() {
+    let test = "punch-plan";
+    let mut rig = Rig::open_with_files(test, vec![wav("punch-plan.wav")], None, Some("pre_roll_bars = 1\n"));
+    assert_eq!(rig.app.setting("post_roll").as_deref(), Some("0.5"));
+    let plan = |rig: &Rig| {
+        let p = rig.app.record_plan();
+        (p.start, p.from, p.to)
+    };
+    let eq = |a: (f64, f64, Option<f64>), b: (f64, f64, Option<f64>)| {
+        let to = match (a.2, b.2) {
+            (Some(x), Some(y)) => (x - y).abs() < 1e-3,
+            (x, y) => x == y,
+        };
+        (a.0 - b.0).abs() < 1e-3 && (a.1 - b.1).abs() < 1e-3 && to
+    };
+    // 120 bpm in 4/4: a bar is 2 s. At the start there is nothing to run in from.
+    assert!(eq(plan(&rig), (0.0, 0.0, None)));
+    rig.stand_at(6.0);
+    assert!(eq(plan(&rig), (4.0, 6.0, None)), "{:?}", plan(&rig));
+    // With a range the take is the range, and the pre-roll comes before its start.
+    rig.key(Key::Num2, NONE);
+    rig.drag(rig.at(8.0, 0, 0.6), rig.at(12.0, 0, 0.6), NONE);
+    assert!(eq(plan(&rig), (6.0, 8.0, Some(12.0))), "{:?}", plan(&rig));
+    // Pre-roll off.
+    rig.write_config(test, "settings.toml", "pre_roll_bars = 0\n");
+    assert!(eq(plan(&rig), (8.0, 8.0, Some(12.0))), "{:?}", plan(&rig));
+    // Recording needs audio, which these tests do not have; asking is refused, politely.
+    rig.key(Key::R, NONE);
+    assert!(!rig.app.recording() && !rig.app.pre_rolling());
+    assert!(rig.app.message().starts_with("cannot record"), "{}", rig.app.message());
+}
+
+#[test]
+fn enter_stops_and_puts_the_playhead_back_where_playback_started() {
+    let mut rig = Rig::new("stop-return");
+    assert_eq!(rig.app.shortcut("transport.stop_and_return").as_deref().map(str::is_empty), Some(false));
+    rig.playhead_to(1.0);
+    rig.key(Key::Space, NONE);
+    assert!(rig.app.playing());
+    rig.playhead_to(3.0);
+    rig.key(Key::Enter, NONE);
+    assert!(!rig.app.playing());
+    assert_eq!(rig.cursor(), 1.0);
+    // Stopped, it does nothing: the playhead stays where it was put.
+    rig.playhead_to(2.0);
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.cursor(), 2.0);
+    // Starting again remembers the new place.
+    rig.key(Key::Space, NONE);
+    rig.key(Key::Space, NONE);
+    rig.playhead_to(0.5);
+    rig.key(Key::Space, NONE);
+    rig.playhead_to(3.5);
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.cursor(), 0.5);
+}
+
+#[test]
+fn a_playhead_leaving_the_view_to_the_left_pages_back_to_the_right_edge() {
+    let mut rig = Rig::new("page-back");
+    // Content far to the right, so that the view may go there.
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    rig.app.session_mut().run("item.move_by", serde_json::json!({ "seconds": 100.0 })).unwrap();
+    for _ in 0..30 {
+        rig.key(Key::CloseBracket, NONE);
+    }
+    let (view, share) = (rig.app.layout().lanes.width() / rig.app.layout().pps as f32, |rig: &Rig| {
+        let l = rig.app.layout();
+        (rig.app.session().view().cursor - l.scroll_t) * l.pps / l.lanes.width() as f64
+    });
+    assert!(share(&rig) < 0.1, "going right the playhead comes in near the left edge, at {}", share(&rig));
+    let scroll = rig.app.layout().scroll_t;
+    assert!(scroll > view as f64);
+    // Back a bar at a time: nothing moves until the playhead is off the left edge.
+    loop {
+        rig.key(Key::OpenBracket, NONE);
+        if rig.app.session().view().cursor < scroll {
+            break;
+        }
+        assert_eq!(rig.app.layout().scroll_t, scroll);
+    }
+    assert!((share(&rig) - 0.95).abs() < 0.01, "going left it comes in near the right edge, at {}", share(&rig));
+    assert_eq!(rig.app.session().undo_title(), Some("Move items"), "paging is no edit");
+    // Never before time zero: back at the start the view is at the start.
+    for _ in 0..40 {
+        rig.key(Key::OpenBracket, NONE);
+    }
+    assert_eq!((rig.app.session().view().cursor, rig.app.layout().scroll_t), (0.0, 0.0));
+}
+
+#[test]
+fn a_playing_track_shows_its_output_level_and_a_muted_one_none() {
+    let paths = vec![flat("meter-loud.wav", 0.25), flat("meter-muted.wav", 0.5)];
+    let mut rig = Rig::simulated("meter-play", paths);
+    rig.on_track(1, "track.toggle_mute", serde_json::json!({}));
+    assert!(!rig.meter(0).lit(), "nothing is shown before anything plays");
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    rig.wait(0.5);
+    let loud = rig.meter(0);
+    assert!(!loud.input && loud.channels == 2, "{loud:?}");
+    assert!(loud.db.iter().all(|db| within(*db, -12.0, 1.0)), "{loud:?}");
+    assert!(within(loud.hold[0], -12.0, 1.0), "{loud:?}");
+    assert!(!rig.meter(1).lit(), "{:?}", rig.meter(1));
+    assert!(rig.app.meters_lit());
+
+    rig.key(Key::Space, NONE);
+    rig.wait(0.1);
+    assert!(rig.meter(0).db[0] > -20.0, "the bar falls, it does not drop: {:?}", rig.meter(0));
+    // Frames come a few at a time in a second, as in the window.
+    for _ in 0..8 {
+        rig.wait(0.25);
+    }
+    assert!(rig.meter(0).db[0] < -45.0, "{:?}", rig.meter(0));
+    for _ in 0..8 {
+        rig.wait(0.25);
+    }
+    assert!(!rig.meter(0).lit(), "{:?}", rig.meter(0));
+    assert!(!rig.app.meters_lit(), "a quiet window has nothing to redraw for");
+}
+
+#[test]
+fn an_armed_track_shows_the_level_of_its_input_channel() {
+    let mut rig = Rig::simulated("meter-input", vec![flat("meter-input.wav", 0.1), flat("meter-input2.wav", 0.1)]);
+    rig.arm(0, 1);
+    rig.arm(1, 2);
+    // Input is open while a track is armed; the plucks come every half second.
+    for _ in 0..4 {
+        rig.wait(0.25);
+    }
+    let (one, two) = (rig.meter(0), rig.meter(1));
+    assert!(one.input && two.input && one.channels == 1, "{one:?} {two:?}");
+    assert!(within(one.hold[0], -6.0, 1.0), "{one:?}");
+    assert!(within(two.hold[0], -18.0, 1.0), "{two:?}");
+}
+
+#[test]
+fn a_sample_at_full_scale_lights_the_clip_mark_for_two_seconds() {
+    let mut rig = Rig::simulated("meter-clip", vec![flat("meter-clip.wav", 1.0)]);
+    assert!(!rig.meter(0).clip);
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    assert!(rig.meter(0).clip, "{:?}", rig.meter(0));
+    rig.key(Key::Space, NONE);
+    rig.wait(1.0);
+    assert!(rig.meter(0).clip, "still lit a second on");
+    rig.wait(1.5);
+    assert!(!rig.meter(0).clip, "gone after two seconds");
+}
+
+#[test]
+fn the_waveform_of_a_recording_grows_and_gives_way_to_the_item() {
+    let drive = Some(moody_engine::Drive::Stepped);
+    let paths = vec![flat("meter-rec.wav", 0.1)];
+    let mut rig = Rig::open_on("meter-record", paths, None, Some("pre_roll_bars = 0\npost_roll = 0\n"), drive);
+    rig.arm(0, 1);
+    let track = rig.tracks()[0].id;
+    rig.app.session_mut().view_mut().cursor = 2.0;
+    rig.frame(vec![], NONE);
+    rig.key(Key::R, NONE);
+    assert!(rig.app.recording());
+    rig.wait(1.0);
+    let first = rig.app.live_bins(track);
+    assert!((900..=1100).contains(&first), "{first} bins after a second");
+    rig.wait(1.0);
+    let second = rig.app.live_bins(track);
+    assert!(second > first + 900, "{first} then {second}");
+    let (from, until) = rig.app.recording_span(track).expect("the recording area");
+    assert!(from >= 2.0 - 1e-6 && until > from + 1.5, "{from} {until}");
+    assert!(rig.app.live_start(track).is_some_and(|start| (start - 2.0).abs() < 0.05), "{:?}", rig.app.live_start(track));
+
+    rig.key(Key::R, NONE);
+    rig.wait(4.0);
+    let deadline = Instant::now() + std::time::Duration::from_secs(10);
+    while rig.app.loading() > 0 && Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rig.frame(vec![], NONE);
+    }
+    rig.frame(vec![], NONE);
+    assert!(!rig.app.recording());
+    assert!(rig.items(0).len() >= 2, "the recording is an item: {:?}", rig.items(0));
+    assert_eq!(rig.app.live_bins(track), 0, "the live bins are gone");
+}
+
+#[test]
+fn meters_leave_a_quiet_window_to_sleep() {
+    let mut rig = Rig::simulated("meter-quiet", vec![flat("meter-quiet.wav", 0.25)]);
+    for _ in 0..4 {
+        rig.wait(0.25);
+    }
+    assert!(!rig.app.meters_lit());
+    assert!(!rig.meter(0).lit());
+}
+
+#[test]
+fn unplugging_the_device_while_playing_pauses_where_the_audio_stopped_and_waits_for_it() {
+    let mut rig = Rig::simulated("lost-play", vec![flat("lost-play.wav", 0.25)]);
+    assert!(!rig.shows(WAITING));
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    rig.wait(0.5);
+    rig.app.run_menu("sim.unplug");
+    rig.wait(0.1);
+    assert!(!rig.app.playing(), "the transport is paused");
+    assert_eq!(rig.cursor(), 1.0, "the playhead stops where the audio did");
+    assert!(rig.app.message().starts_with("the audio output went away; paused at"), "{}", rig.app.message());
+    for _ in 0..8 {
+        rig.wait(0.25);
+    }
+    assert!(rig.shows(WAITING), "{:?}", rig.texts());
+    assert_eq!(rig.cursor(), 1.0);
+    // The project stays open and editable.
+    rig.on_track(0, "track.rename", serde_json::json!({ "name": "still here" }));
+    assert_eq!(rig.track_names()[0], "still here");
+    assert!(rig.meter(0).db[0] < -45.0, "the meters fall, as when stopped: {:?}", rig.meter(0));
+    // Space does not start what cannot be heard.
+    rig.key(Key::Space, NONE);
+    assert!(!rig.app.playing());
+    assert_eq!(rig.app.message(), WAITING);
+
+    rig.app.run_menu("sim.plug");
+    rig.wait(0.1);
+    assert!(rig.app.message().starts_with("output: Simulated"), "{}", rig.app.message());
+    rig.wait(0.5);
+    assert!(!rig.shows(WAITING));
+    assert!(!rig.app.playing(), "a device that is back does not start playing by itself");
+    assert_eq!(rig.cursor(), 1.0);
+    rig.key(Key::Space, NONE);
+    assert!(rig.app.playing());
+    rig.wait(0.5);
+    assert!((rig.cursor() - 1.5).abs() < 0.06, "it plays on from there: {}", rig.cursor());
+}
+
+#[test]
+fn unplugging_the_device_while_recording_keeps_the_take_where_it_was_played() {
+    let drive = Some(moody_engine::Drive::Stepped);
+    let paths = vec![flat("lost-rec.wav", 0.1)];
+    let mut rig = Rig::open_on("lost-record", paths, None, Some("pre_roll_bars = 0\npost_roll = 0\n"), drive);
+    rig.arm(0, 1);
+    let track = rig.tracks()[0].id;
+    rig.app.session_mut().view_mut().cursor = 5.0;
+    rig.frame(vec![], NONE);
+    rig.key(Key::R, NONE);
+    rig.wait(0.5);
+    rig.wait(0.5);
+    assert!(rig.app.live_bins(track) > 900);
+    rig.app.run_menu("sim.unplug");
+    rig.wait(0.1);
+    assert!(!rig.app.recording() && !rig.app.playing());
+    assert!(rig.app.message().contains("the recording so far was kept"), "{}", rig.app.message());
+    assert_eq!(rig.cursor(), 6.0);
+    settle(&mut rig);
+    let items = rig.items(0);
+    assert_eq!(items.len(), 2, "{items:?}");
+    let take = &items[1];
+    assert!((take.start - 5.0).abs() < 1e-6, "{take:?}");
+    // What came in, up to the input latency short of where the audio stopped.
+    assert!(take.len > 0.98 && take.len <= 1.0, "{take:?}");
+    assert_eq!(rig.app.live_bins(track), 0, "no live waveform is left behind");
+    assert!(rig.tracks()[0].props.armed, "the track stays armed");
+    assert!(rig.shows(WAITING) && rig.shows(NO_INPUT), "{:?}", rig.texts());
+
+    rig.app.run_menu("sim.plug");
+    rig.wait(0.1);
+    rig.wait(0.1);
+    assert!(!rig.shows(WAITING) && !rig.shows(NO_INPUT), "{:?}", rig.texts());
+    assert!(!rig.app.playing() && !rig.app.recording());
+}
+
+#[test]
+fn losing_the_input_while_recording_keeps_the_take_and_pauses_playback() {
+    let drive = Some(moody_engine::Drive::Stepped);
+    let paths = vec![flat("lost-input-rec.wav", 0.1)];
+    let mut rig = Rig::open_on("lost-input-record", paths, None, Some("pre_roll_bars = 0\npost_roll = 0\n"), drive);
+    rig.arm(0, 1);
+    rig.app.session_mut().view_mut().cursor = 5.0;
+    rig.frame(vec![], NONE);
+    rig.key(Key::R, NONE);
+    rig.wait(0.5);
+    rig.app.run_menu("sim.unplug_input");
+    rig.wait(0.1);
+    assert!(!rig.app.recording() && !rig.app.playing(), "the performer has lost their input: everything stops");
+    assert!(rig.app.message().starts_with("the audio input went away; the recording so far was kept"), "{}", rig.app.message());
+    settle(&mut rig);
+    assert_eq!(rig.items(0).len(), 2);
+    assert!(rig.shows(NO_INPUT) && !rig.shows(WAITING));
+}
+
+#[test]
+fn a_lost_input_leaves_armed_tracks_armed_and_is_opened_again_once_it_is_back() {
+    let mut rig = Rig::simulated("lost-input", vec![flat("lost-input.wav", 0.1)]);
+    rig.arm(0, 1);
+    for _ in 0..4 {
+        rig.wait(0.25);
+    }
+    assert!(within(rig.meter(0).hold[0], -6.0, 1.0), "{:?}", rig.meter(0));
+    rig.app.run_menu("sim.unplug_input");
+    rig.wait(0.1);
+    assert_eq!(rig.app.message(), "the audio input went away");
+    for _ in 0..12 {
+        rig.wait(0.25);
+    }
+    assert!(rig.tracks()[0].props.armed);
+    assert!(rig.shows(NO_INPUT) && !rig.shows(WAITING), "{:?}", rig.texts());
+    assert!(rig.meter(0).db[0] <= -59.0, "the meter falls to nothing: {:?}", rig.meter(0));
+
+    rig.app.run_menu("sim.plug");
+    rig.wait(0.1);
+    assert!(rig.app.message().starts_with("input: Simulated"), "{}", rig.app.message());
+    for _ in 0..4 {
+        rig.wait(0.25);
+    }
+    assert!(!rig.shows(NO_INPUT));
+    assert!(within(rig.meter(0).hold[0], -6.0, 1.0), "{:?}", rig.meter(0));
+}
+
+#[test]
+fn the_simulated_device_has_commands_to_unplug_it_only_when_it_is_simulated() {
+    let mut rig = Rig::simulated("sim-commands", vec![flat("sim-commands.wav", 0.1)]);
+    let menus = rig.app.menus();
+    let transport = menus.iter().find(|m| m.title == "Transport").unwrap();
+    let ids: Vec<&str> = transport
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            moody_ui::MenuItem::Action { id, .. } => Some(*id),
+            moody_ui::MenuItem::Separator => None,
+        })
+        .collect();
+    assert!(ids.ends_with(&["sim.unplug", "sim.unplug_input", "sim.plug"]), "{ids:?}");
+    assert!(menus.iter().all(|m| m.title != "More"));
+    rig.key(Key::K, CMD);
+    assert!(rig.app.palette().unwrap().contains(&"sim.unplug"));
+    rig.key(Key::Escape, NONE);
+
+    let plain = Rig::new("sim-commands-plain");
+    let everything: Vec<String> = plain.app.menus().iter().flat_map(|m| &m.items).map(|i| format!("{i:?}")).collect();
+    assert!(everything.iter().all(|i| !i.contains("sim.")));
+}
+
+#[test]
+fn monitoring_is_off_by_default() {
+    let mut rig = monitored("monitor-off", "");
+    assert_eq!(rig.app.setting("monitoring").as_deref(), Some("off"));
+    assert_eq!(loudest(&rig.listen(1.0)), 0.0, "stopped, nothing is heard");
+    rig.key(Key::Space, NONE);
+    assert!(within(loudest(&rig.listen(1.0)), 0.1, 0.001), "only the item");
+}
+
+#[test]
+fn always_monitoring_hears_an_armed_track_stopped_and_playing() {
+    let mut rig = monitored("monitor-always", "monitoring = \"always\"\n");
+    assert!(within(loudest(&rig.listen(1.0)), 0.5, 0.02));
+    rig.key(Key::Space, NONE);
+    assert!(loudest(&rig.listen(1.0)) > 0.55, "the input and the item");
+    rig.on_track(0, "track.toggle_arm", serde_json::json!({}));
+    rig.key(Key::Space, NONE);
+    rig.wait(0.1);
+    assert_eq!(loudest(&rig.listen(1.0)), 0.0, "a track that is not armed hears nothing");
+}
+
+#[test]
+fn tape_monitoring_hears_the_input_stopped_and_punched_in_and_the_track_otherwise() {
+    let mut rig = monitored("monitor-tape", "monitoring = \"tape\"\npre_roll_bars = 1\npost_roll = 0\n");
+    assert!(within(loudest(&rig.listen(1.0)), 0.5, 0.02), "stopped, the input");
+    rig.key(Key::Space, NONE);
+    assert!(within(loudest(&rig.listen(1.0)), 0.1, 0.001), "playing, only the item");
+    rig.key(Key::Space, NONE);
+
+    // From 2 s, with a bar of pre-roll from 0 s.
+    rig.app.session_mut().view_mut().cursor = 2.0;
+    rig.frame(vec![], NONE);
+    rig.key(Key::R, NONE);
+    assert!(rig.app.pre_rolling());
+    let pre = rig.listen(2.0);
+    assert!(within(loudest(&pre), 0.1, 0.001), "the pre-roll hears the item, not the input");
+    let punched = rig.listen(0.9);
+    assert!(within(loudest(&punched), 0.5, 0.02), "punched in, the input");
+    let silent = punched.iter().filter(|s| **s == 0.0).count();
+    assert!(silent > 48_000 / 10, "the item under the recording is silent: {silent} silent samples");
+    rig.key(Key::R, NONE);
+    settle(&mut rig);
+    assert!(!rig.app.recording());
+    rig.wait(0.1);
+    assert!(within(loudest(&rig.listen(1.0)), 0.5, 0.02), "stopped again, the input");
+}
+
+#[test]
+fn the_monitoring_setting_takes_only_its_three_modes() {
+    let rig = Rig::open_with_files("monitor-setting", vec![wav("monitor-setting.wav")], None, Some("monitoring = \"loud\"\n"));
+    assert_eq!(rig.app.settings_problems(), ["monitoring: it must be one of off, tape, always; off is used"]);
+}

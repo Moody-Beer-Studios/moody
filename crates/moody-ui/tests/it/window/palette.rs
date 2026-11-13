@@ -1,0 +1,400 @@
+//! The palette, the keymap and the settings and theme files.
+
+use super::*;
+
+#[test]
+fn the_keymap_file_rebinds_keys_and_is_read_again_when_it_changes() {
+    let keymap = "[[bind]]\nkey = \"x\"\naction = \"item.split_at_cursor\"\n\n[[bind]]\nkey = \"s\"\naction = \"none\"\n\n\
+                  [[bind]]\nkey = \"q\"\naction = \"item.explode\"\n";
+    let test = "keymap";
+    let mut rig = Rig::open_with_keymap(test, vec![wav("keymap-one.wav"), wav("keymap-two.wav")], Some(keymap));
+    assert_eq!(rig.app.keymap_problems(), ["bind 3 (q): there is no action \"item.explode\""]);
+    assert_eq!(rig.app.shortcut("item.split_at_cursor").as_deref(), Some("X"));
+    rig.stand_at(2.0);
+    rig.key(Key::S, NONE);
+    assert_eq!(rig.items(0).len(), 1, "S was turned off");
+    rig.key(Key::X, NONE);
+    assert_eq!(rig.items(0).len(), 2);
+    // The built-in keys that the file does not mention still work.
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.items(0).len(), 1);
+
+    std::fs::write(Rig::keymap_path(test), "[[bind]]\nkey = \"shift+k\"\naction = \"track.add\"\nargs = { name = \"Keys\" }\n")
+        .unwrap();
+    rig.wait(1.0);
+    assert_eq!(rig.app.keymap_problems(), [""; 0]);
+    rig.key(Key::S, NONE);
+    assert_eq!(rig.items(0).len(), 2, "S is back");
+    rig.key(Key::K, SHIFT);
+    assert_eq!(rig.tracks().last().unwrap().props.name, "Keys");
+}
+
+#[test]
+fn tools_and_bars_keep_their_keys() {
+    let mut rig = Rig::new("builtin-keys");
+    rig.key(Key::Num3, NONE);
+    assert_eq!(rig.app.tool(), 2);
+    rig.key(Key::Num1, NONE);
+    assert_eq!(rig.app.tool(), 0);
+    rig.key(Key::CloseBracket, NONE);
+    assert_eq!(rig.app.session().view().cursor, 2.0);
+    // With ⇧ the key types a brace; it is still the bracket key.
+    rig.frame(
+        vec![Event::Key { key: Key::CloseCurlyBracket, physical_key: None, pressed: true, repeat: false, modifiers: SHIFT }],
+        SHIFT,
+    );
+    assert_eq!(rig.app.session().view().cursor, 10.0);
+    rig.key(Key::OpenBracket, NONE);
+    assert_eq!(rig.app.session().view().cursor, 8.0);
+    // ⌘] glides for as long as it is held, and stops when ⌘ is let go.
+    rig.frame(
+        vec![Event::Key {
+            key: Key::CloseBracket,
+            physical_key: Some(Key::CloseBracket),
+            pressed: true,
+            repeat: false,
+            modifiers: CMD,
+        }],
+        CMD,
+    );
+    rig.frame(vec![], CMD);
+    let glided = rig.app.session().view().cursor;
+    assert!(glided > 8.0);
+    rig.frame(vec![], NONE);
+    rig.frame(vec![], NONE);
+    let stopped = rig.app.session().view().cursor;
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.session().view().cursor, stopped);
+}
+
+#[test]
+fn the_palette_finds_and_runs_actions_and_keeps_typing_to_itself() {
+    let mut rig = Rig::new("palette");
+    rig.stand_at(2.0);
+    assert_eq!(rig.selected(), 1);
+    rig.key(Key::K, CMD);
+    let listed = rig.app.palette().expect("the palette is open");
+    assert!(listed.contains(&"item.glue") && listed.contains(&"transport.toggle_play") && !listed.contains(&"cursor.glide"));
+    // What is typed is searched for, not run: `s` does not split and `m` does not mute.
+    rig.text("split ms");
+    assert_eq!(rig.items(0).len(), 1);
+    assert!(!rig.items(0)[0].mute);
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"item.split_at_cursor"));
+    // Nor does a click reach the timeline under the palette: it only closes it.
+    rig.click(pos2(1300.0, 600.0), NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert!(rig.app.session().view().cursor < 2.1);
+    assert_eq!(rig.selected(), 1);
+
+    rig.key(Key::K, CMD);
+    // "split" alone finds the Split tool first; a word more tells them apart.
+    rig.text("split it");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert_eq!(rig.items(0).len(), 2);
+    rig.key(Key::K, CMD);
+    // What has nothing to work on comes after what has: with no track selected, muting
+    // tracks ranks below muting the selected item.
+    rig.text("mute");
+    let listed = rig.app.palette().unwrap();
+    let place = |id: &str| listed.iter().position(|listed| *listed == id).unwrap();
+    assert!(place("item.toggle_mute") < place("track.toggle_mute"));
+    // A click on a line runs it.
+    let row = rig.app.palette_rows()[place("item.toggle_mute")];
+    rig.click(row.center(), NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert!(rig.items(0).iter().any(|item| item.mute));
+    // What was run last leads the list the next time. Escape closes the palette and
+    // nothing else: the selection stays.
+    rig.key(Key::K, CMD);
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"item.toggle_mute"));
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.palette(), None);
+    // The split item leaves only its later piece selected.
+    assert_eq!(rig.selected(), 1);
+}
+
+#[test]
+fn the_palette_asks_for_arguments() {
+    let mut rig = Rig::new("palette-options");
+    rig.key(Key::K, CMD);
+    rig.text("add track");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"track.add"));
+    rig.key(Key::Tab, NONE);
+    rig.text("Bass");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.tracks().last().unwrap().props.name, "Bass");
+    assert_eq!(rig.app.session().undo_title(), Some("Add track"));
+
+    // Actions are found under other names too: "new" is not in "Add track".
+    rig.key(Key::K, CMD);
+    rig.text("new");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"track.add"));
+    rig.key(Key::Backspace, CMD);
+    rig.text("cut");
+    let listed = rig.app.palette().unwrap();
+    assert!(listed.contains(&"tool.split") && listed.contains(&"item.split_at"));
+    rig.key(Key::Escape, NONE);
+
+    // An action that cannot do without an argument asks for it on Enter, and says what
+    // is wrong with what was typed.
+    rig.key(Key::K, CMD);
+    rig.text("set track gain");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"track.set_gain"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette_rows().len(), 1);
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette_note(), "argument \"db\" is required");
+    rig.text("loud");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette_note(), "db must be a number");
+    for _ in 0..4 {
+        rig.key(Key::Backspace, NONE);
+    }
+    rig.text("-6");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert_eq!(rig.tracks().last().unwrap().props.gain_db, -6.0);
+}
+
+#[test]
+fn the_palette_binds_a_key_and_asks_before_taking_one() {
+    let test = "palette-bind";
+    let mut rig = Rig::new(test);
+    rig.key(Key::K, CMD);
+    rig.text("glue tool");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"tool.glue"));
+    rig.key(Key::B, CMD);
+    // J is free: it is bound at once, and written to the file. The letter the key types
+    // comes with the press and is not for the search.
+    let press = Event::Key { key: Key::J, physical_key: Some(Key::J), pressed: true, repeat: false, modifiers: NONE };
+    rig.frame(vec![press, Event::Text("j".into())], NONE);
+    rig.frame(vec![Event::Key { key: Key::J, physical_key: Some(Key::J), pressed: false, repeat: false, modifiers: NONE }], NONE);
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"tool.glue"));
+    assert_eq!(rig.app.palette_note(), "J is now Glue tool");
+    let file = std::fs::read_to_string(Rig::keymap_path(test)).unwrap();
+    assert!(file.ends_with("[[bind]]\nkey = \"j\"\naction = \"tool.glue\"\n"), "{file}");
+    // S splits: it is only taken when it is pressed a second time.
+    rig.key(Key::B, CMD);
+    rig.key(Key::S, NONE);
+    assert_eq!(rig.app.shortcut("item.split_at_cursor").as_deref(), Some("S"));
+    rig.key(Key::S, NONE);
+    assert_eq!(rig.app.palette_note(), "S is now Glue tool");
+    assert_eq!(rig.app.shortcut("item.split_at_cursor"), None);
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.keymap_problems(), [""; 0]);
+
+    rig.stand_at(2.0);
+    rig.key(Key::S, NONE);
+    assert_eq!((rig.app.tool(), rig.items(0).len()), (3, 1));
+    rig.key(Key::Num1, NONE);
+    rig.key(Key::J, NONE);
+    assert_eq!(rig.app.tool(), 3);
+}
+
+#[test]
+fn the_settings_file_chooses_the_theme_and_is_read_again_when_it_changes() {
+    let test = "settings-theme";
+    let mut rig = Rig::open_with_files(test, vec![], None, Some("theme = \"light\"\n"));
+    assert_eq!((rig.app.theme_name(), rig.app.theme_token("bg").as_deref()), ("light", Some("#e9e8e4")));
+    assert_eq!(rig.app.settings_problems(), [""; 0]);
+
+    rig.write_config(test, "settings.toml", "theme = \"dark\"\nsnap_distance = 20\n");
+    assert_eq!((rig.app.theme_name(), rig.app.theme_token("bg").as_deref()), ("dark", Some("#13141a")));
+    assert_eq!(rig.app.setting("snap_distance").as_deref(), Some("20"));
+    // Gone again: the defaults return.
+    std::fs::remove_file(Rig::home(test).join("settings.toml")).unwrap();
+    rig.wait(1.0);
+    assert_eq!(rig.app.setting("snap_distance").as_deref(), Some("8"));
+}
+
+#[test]
+fn a_bad_setting_is_reported_and_its_default_used() {
+    let test = "settings-bad";
+    let mut rig = Rig::open_with_files(test, vec![], None, Some("snap_distance = 900\nvolume = 11\ntheme = \"sepia\"\n"));
+    assert_eq!(rig.app.setting("snap_distance").as_deref(), Some("8"));
+    assert_eq!(rig.app.settings_problems().len(), 2);
+    assert!(rig.app.settings_problems()[0].contains("out of range"), "{:?}", rig.app.settings_problems());
+    // A theme that does not exist is the dark one, and says so.
+    assert_eq!((rig.app.theme_name(), rig.app.theme_problems().len()), ("dark", 1));
+    rig.write_config(test, "settings.toml", "snap_distance = 9\n");
+    assert_eq!((rig.app.settings_problems().len(), rig.app.theme_problems().len()), (0, 0));
+}
+
+#[test]
+fn a_user_theme_overrides_a_token_and_follows_its_file() {
+    let test = "settings-user-theme";
+    let mut rig = Rig::open_with_files(test, vec![], None, Some("theme = \"mine\"\n"));
+    assert_eq!(rig.app.theme_problems().len(), 1, "no file yet");
+    rig.write_config(test, "themes/mine.toml", "accent = \"#00ff00\"\n");
+    assert_eq!(rig.app.theme_problems(), [""; 0]);
+    assert_eq!((rig.app.theme_name(), rig.app.theme_token("accent").as_deref()), ("mine", Some("#00ff00")));
+    assert_eq!(rig.app.theme_token("bg").as_deref(), Some("#13141a"));
+    rig.write_config(test, "themes/mine.toml", "base = \"light\"\naccent = \"#0000ff\"\nglow = \"#fff\"\n");
+    assert_eq!(
+        (rig.app.theme_token("accent").as_deref(), rig.app.theme_token("bg").as_deref()),
+        (Some("#0000ff"), Some("#e9e8e4"))
+    );
+    assert_eq!(rig.app.theme_problems().len(), 1);
+}
+
+#[test]
+fn a_setting_is_changed_from_the_palette_and_written_to_the_file() {
+    let test = "settings-palette";
+    let mut rig = Rig::open_with_files(test, vec![], None, Some("# my notes\nsnap_distance = 4 # tight\n"));
+    rig.key(Key::K, CMD);
+    rig.text("snap distance");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"setting.snap_distance"));
+    rig.key(Key::Enter, NONE);
+    // The field holds the current value; the new one replaces it.
+    assert_eq!(rig.app.palette_rows().len(), 1);
+    rig.key(Key::Backspace, CMD);
+    rig.text("99");
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.palette().is_some() && rig.app.palette_note().contains("out of range"), "{}", rig.app.palette_note());
+    rig.key(Key::Backspace, CMD);
+    rig.text("12");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert_eq!(rig.app.setting("snap_distance").as_deref(), Some("12"));
+    let file = std::fs::read_to_string(Rig::home(test).join("settings.toml")).unwrap();
+    assert_eq!(file, "# my notes\nsnap_distance = 12 # tight\n");
+
+    // The theme is found by its explanation too, and the toggle writes it, with its
+    // documentation, into a file that did not have it.
+    rig.key(Key::K, CMD);
+    rig.text("colours of the window");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"setting.theme"));
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::K, CMD);
+    rig.text("light theme");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"theme.toggle"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.theme_name(), "light");
+    let file = std::fs::read_to_string(Rig::home(test).join("settings.toml")).unwrap();
+    assert!(file.contains("snap_distance = 12 # tight\n") && file.ends_with("\ntheme = \"light\"\n"), "{file}");
+    assert!(file.contains("# The colours of the window"), "{file}");
+    rig.key(Key::K, CMD);
+    rig.text("light theme");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.theme_name(), "dark");
+}
+
+#[test]
+fn settings_change_what_they_are_wired_to() {
+    let test = "settings-wired";
+    let mut rig = Rig::open_with_files(test, vec![], None, Some("track_height = 100\n"));
+    assert_eq!(rig.app.layout().track_h, 100.0);
+    rig.write_config(test, "settings.toml", "track_height = 40\n");
+    assert_eq!(rig.app.layout().track_h, 40.0);
+}
+
+#[test]
+fn the_palettes_fields_have_a_caret_that_moves() {
+    let mut rig = Rig::new("palette-caret");
+    rig.key(Key::K, CMD);
+    rig.text("set tmpo");
+    assert_eq!(rig.app.palette_field(), Some(("set tmpo", 8)));
+    for _ in 0..3 {
+        rig.key(Key::ArrowLeft, NONE);
+    }
+    rig.text("e");
+    assert_eq!(rig.app.palette_field(), Some(("set tempo", 6)));
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"tempo.set"));
+    rig.key(Key::ArrowLeft, Modifiers { alt: true, ..NONE });
+    assert_eq!(rig.app.palette_field().unwrap().1, 4);
+    rig.key(Key::ArrowRight, CMD);
+    assert_eq!(rig.app.palette_field().unwrap().1, 9);
+    rig.key(Key::Home, NONE);
+    rig.key(Key::Delete, NONE);
+    rig.key(Key::Delete, Modifiers { alt: true, ..NONE });
+    assert_eq!(rig.app.palette_field(), Some((" tempo", 0)));
+    // Up and down still move through the list; they leave the caret alone.
+    rig.key(Key::ArrowDown, NONE);
+    assert_eq!(rig.app.palette_field().unwrap().1, 0);
+
+    // The fields of an action's arguments work the same way.
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::K, CMD);
+    rig.text("set tempo");
+    rig.key(Key::Enter, NONE);
+    rig.text("600");
+    rig.key(Key::ArrowLeft, NONE);
+    rig.text("1");
+    assert_eq!(rig.app.palette_field(), Some(("6010", 3)));
+    rig.key(Key::Backspace, CMD);
+    rig.text("9");
+    assert_eq!(rig.app.palette_field(), Some(("90", 1)));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert_eq!(rig.app.session().undo_title(), Some("Set tempo"));
+    // At 90 bpm in 4/4 a bar is 8/3 s.
+    rig.key(Key::CloseBracket, NONE);
+    assert!((rig.app.session().view().cursor - 8.0 / 3.0).abs() < 1e-6);
+}
+
+#[test]
+fn enter_still_belongs_to_the_palette_and_to_text_being_edited() {
+    let mut rig = Rig::new("stop-return-keys");
+    rig.playhead_to(1.0);
+    rig.key(Key::Space, NONE);
+    rig.playhead_to(3.0);
+    rig.key(Key::K, CMD);
+    rig.text("zoom in");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None, "Enter chose the entry");
+    assert!(rig.app.playing());
+    // A track name being typed ends with Enter and the transport runs on.
+    rig.click(rig.name_of(1), NONE);
+    rig.click(rig.name_of(1), NONE);
+    rig.text("x");
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.renaming().is_none() && rig.app.playing());
+    rig.key(Key::Enter, NONE);
+    assert!(!rig.app.playing());
+}
+
+#[test]
+fn a_palette_field_opened_on_a_current_value_has_it_selected_and_the_search_does_not() {
+    let mut rig = Rig::open_with_files("palette-selected", vec![], None, Some("track_height = 100\n"));
+    rig.key(Key::K, CMD);
+    rig.text("track height");
+    rig.text("s");
+    assert_eq!(rig.app.palette_field(), Some(("track heights", 13)), "the search is typed into, not replaced");
+    rig.key(Key::Backspace, NONE);
+    // The setting is the third of what the search finds.
+    rig.key(Key::ArrowDown, NONE);
+    rig.key(Key::ArrowDown, NONE);
+    assert_eq!(rig.app.palette().unwrap().get(2), Some(&"setting.track_height"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette_field(), Some(("100", 3)));
+    rig.text("50");
+    assert_eq!(rig.app.palette_field(), Some(("50", 2)), "typing replaces the value it opened with");
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::Enter, NONE);
+    rig.key(Key::ArrowLeft, NONE);
+    rig.text("2");
+    assert_eq!(rig.app.palette_field(), Some(("2100", 1)), "an arrow key keeps it");
+}
+
+#[test]
+fn the_wheel_scrolls_a_long_palette_list() {
+    let mut rig = Rig::new("palette-wheel");
+    rig.key(Key::K, CMD);
+    assert_eq!(rig.app.palette_top(), Some(0));
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, -3.0),
+        modifiers: NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    let first = rig.app.palette_rows()[0];
+    rig.move_to(first.center(), NONE);
+    rig.frame(vec![wheel], NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.palette_top(), Some(3));
+    let fourth = rig.app.palette().unwrap()[3];
+    let rows = rig.app.palette_rows();
+    assert!(rig.texts_in(rows[0]).contains(&fourth.to_string()), "{:?}", rig.texts_in(rows[0]));
+}

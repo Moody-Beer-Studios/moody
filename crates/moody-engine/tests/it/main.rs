@@ -1,0 +1,16 @@
+//! moody-engine's integration tests, in one binary: each file a module.
+
+// Any allocation inside `Processor::process` aborts the test run (B-5). The check is per
+// thread, so tests outside `assert_no_alloc` allocate freely.
+#[global_allocator]
+static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
+
+mod engine;
+mod formats;
+mod freeze;
+mod mix;
+mod outputs;
+mod recorder;
+mod recording_over;
+mod render;
+mod simulated;

@@ -1,0 +1,497 @@
+//! Track headers: names, buttons, the track selection, reordering, folders and heights.
+
+use super::*;
+
+#[test]
+fn a_long_track_name_is_drawn_in_full_at_the_default_height() {
+    let mut rig = Rig::with_tracks("header-long", &["Kick"]);
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.app.session_mut().run("track.rename", serde_json::json!({ "name": "Backing Vocals" })).unwrap();
+    rig.frame(vec![], NONE);
+    let head = rig.head(0);
+    assert!(head.two_lines);
+    let name = rig.output.shapes.iter().find_map(|c| match &c.shape {
+        egui::Shape::Text(t) if t.galley.text() == "Backing Vocals" => Some(t.clone()),
+        _ => None,
+    });
+    let name = name.expect("the name is drawn");
+    assert!(!name.galley.elided, "the name is cut short");
+    assert!(name.visual_bounding_rect().right() <= head.buttons.unwrap()[0].left());
+    // Under it, the second line: the input, the freeze button and the channel format.
+    let line = egui::Rect::from_min_max(head.input.unwrap().min, head.format.unwrap().max);
+    assert_eq!(rig.texts_in(line), ["in 1", "F", "stereo"]);
+    assert!(line.top() > name.visual_bounding_rect().bottom());
+}
+
+#[test]
+fn a_squeezed_row_shows_only_its_first_line_and_its_second_cannot_be_clicked() {
+    let mut rig = Rig::with_tracks("header-squeezed", &["Kick", "Bass"]);
+    let (was, h) = (rig.head(0), rig.app.layout().track_h);
+    rig.drag(rig.grip(0), rig.grip(0) - vec2(0.0, h - 40.0), NONE);
+    let head = rig.head(0);
+    assert_eq!(head.rect.height(), 39.0, "{head:?}");
+    assert!(!head.two_lines && head.input.is_none() && head.freeze.is_none() && head.format.is_none());
+    let header = rig.row_rect(0).with_max_x(rig.app.layout().lanes.left());
+    assert_eq!(rig.texts_in(header), ["header-squeezed-Kick", "M", "S", "R"]);
+    // Where the second line was is now the next row, or nothing of this one.
+    rig.click(was.format.unwrap().center(), NONE);
+    rig.click(was.input.unwrap().center(), NONE);
+    assert!(rig.app.input_menu().is_empty());
+    assert!(rig.tracks().iter().all(|t| t.props.format == moody_model::ChannelFormat::Stereo));
+    assert!(rig.head(1).two_lines, "the other track keeps its height");
+}
+
+#[test]
+fn header_buttons_and_track_keys() {
+    let mut rig = Rig::new("headers");
+    // Mute, solo and arm sit at the right of the header, in that order.
+    let button = |rig: &Rig, n: usize, row: usize| {
+        if n == 2 { rig.head(row).arm.unwrap() } else { rig.head(row).buttons.unwrap()[n] }.center()
+    };
+    rig.click(button(&rig, 0, 1), NONE);
+    rig.click(button(&rig, 1, 0), NONE);
+    rig.click(button(&rig, 2, 0), NONE);
+    let state: Vec<(bool, bool, bool)> = rig.tracks().iter().map(|t| (t.props.mute, t.props.solo, t.props.armed)).collect();
+    assert_eq!(state, [(false, true, true), (true, false, false)]);
+
+    // ⌘T adds a track below the selected one.
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.key(Key::T, CMD);
+    let names: Vec<&str> = rig.tracks().iter().map(|t| t.props.name.as_str()).collect();
+    assert_eq!(names, ["headers-one", "Track 3", "headers-two"]);
+}
+
+#[test]
+fn double_clicking_a_track_name_edits_it_in_place() {
+    let mut rig = Rig::new("rename");
+    rig.click(rig.name_of(1), NONE);
+    assert_eq!(rig.app.renaming(), None, "one click only selects");
+    rig.click(rig.name_of(1), NONE);
+    assert_eq!(rig.app.renaming(), Some("rename-two"));
+
+    // Typing goes to the name: M and ⌘⇧D would otherwise mute and duplicate.
+    rig.key(Key::M, NONE);
+    rig.key(Key::D, Modifiers { shift: true, ..CMD });
+    assert_eq!(rig.tracks().len(), 2);
+    rig.key(Key::Backspace, CMD);
+    rig.text("Lead");
+    rig.frame(vec![Event::Paste(" vox\n".into())], NONE);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.app.renaming(), Some("Lead vo"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.renaming(), None);
+    assert_eq!(rig.track_names(), ["rename-one", "Lead vo"]);
+    assert_eq!(rig.app.session().undo_title(), Some("Rename tracks"));
+    assert!(rig.tracks().iter().all(|t| !t.props.mute));
+
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.track_names(), ["rename-one", "rename-two"]);
+}
+
+#[test]
+fn escape_cancels_a_rename_and_a_click_elsewhere_commits_it() {
+    let mut rig = Rig::new("rename-end");
+    rig.click(rig.name_of(0), NONE);
+    rig.click(rig.name_of(0), NONE);
+    rig.text("X");
+    rig.key(Key::Escape, NONE);
+    assert_eq!((rig.app.renaming(), rig.track_names()[0].as_str()), (None, "rename-end-one"));
+    assert_eq!(rig.app.session().undo_title(), Some("Import audio"));
+
+    rig.wait(1.0);
+    rig.click(rig.name_of(0), NONE);
+    rig.click(rig.name_of(0), NONE);
+    rig.key(Key::Backspace, CMD);
+    rig.text("Drums");
+    rig.click(rig.at(6.0, 1, 0.6), NONE);
+    assert_eq!(rig.app.renaming(), None);
+    assert_eq!(rig.track_names()[0], "Drums");
+
+    // An empty name is not a name: the old one stays.
+    rig.wait(1.0);
+    rig.click(rig.name_of(0), NONE);
+    rig.click(rig.name_of(0), NONE);
+    rig.key(Key::Backspace, CMD);
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.track_names()[0], "Drums");
+    assert_eq!(rig.app.message(), "");
+}
+
+#[test]
+fn two_clicks_on_different_tracks_do_not_edit() {
+    let mut rig = Rig::new("rename-two-tracks");
+    rig.click(rig.name_of(0), NONE);
+    rig.click(rig.name_of(1), NONE);
+    assert_eq!(rig.app.renaming(), None);
+}
+
+#[test]
+fn shift_and_cmd_click_extend_and_toggle_the_track_selection() {
+    let mut rig = Rig::new("track-select");
+    rig.click(rig.name_of(0), NONE);
+    assert_eq!(rig.selected_tracks(), 1);
+    rig.click(rig.name_of(1), SHIFT);
+    assert_eq!(rig.selected_tracks(), 2);
+    rig.click(rig.name_of(0), CMD);
+    assert_eq!(rig.selected_tracks(), 1, "⌘ takes one out");
+    rig.click(rig.name_of(0), CMD);
+    assert_eq!(rig.selected_tracks(), 2, "and puts it back");
+    assert_eq!(rig.app.renaming(), None);
+
+    // A header button works on every selected track.
+    let mute = rig.head(0).buttons.unwrap()[0].center();
+    rig.click(mute, NONE);
+    assert!(rig.tracks().iter().all(|t| t.props.mute));
+    rig.click(rig.name_of(1), NONE);
+    assert_eq!(rig.selected_tracks(), 1);
+}
+
+#[test]
+fn cmd_shift_d_duplicates_the_selected_tracks_without_their_items() {
+    let mut rig = Rig::new("dup-empty");
+    rig.click(rig.name_of(0), NONE);
+    rig.key(Key::D, Modifiers { shift: true, ..CMD });
+    assert_eq!(rig.track_names(), ["dup-empty-one", "dup-empty-one", "dup-empty-two"]);
+    assert_eq!((rig.items(0).len(), rig.items(1).len(), rig.items(2).len()), (1, 0, 1));
+    assert_eq!(rig.app.session().undo_title(), Some("Duplicate track without content"));
+    assert_eq!(rig.app.session().view().selection.tracks, [rig.tracks()[1].id].into());
+    assert_eq!(rig.app.shortcut("track.duplicate_empty").as_deref(), Some("⇧⌘D"));
+    // ⌘D is still the items' duplicate.
+    assert_eq!(rig.app.shortcut("item.duplicate").as_deref(), Some("⌘D"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.tracks().len(), 2);
+}
+
+#[test]
+fn dragging_a_header_onto_the_middle_of_another_makes_it_a_child() {
+    let mut rig = Rig::with_tracks("folder-drop", &["a", "b"]);
+    let ids = rig.track_ids();
+    // Nothing changes until the drop.
+    rig.press(rig.header(0, 0.5), NONE);
+    rig.move_to(rig.header(0, 0.9), NONE);
+    rig.move_to(rig.header(1, 0.5), NONE);
+    assert!(matches!(rig.parent_of(ids[0]), Parent::Composition(_)));
+    rig.release(rig.header(1, 0.5), NONE);
+    assert_eq!(rig.parent_of(ids[0]), Parent::Track(ids[1]));
+    assert_eq!(rig.app.session().undo_title(), Some("Move tracks to a place"));
+    assert_eq!(rig.selected_track_ids(), [ids[0]]);
+
+    rig.key(Key::Z, CMD);
+    assert!(matches!(rig.parent_of(ids[0]), Parent::Composition(_)));
+    // Dropped back on itself, or let go after Escape, it stays where it was.
+    rig.drag(rig.header(0, 0.5), rig.header(0, 0.4), NONE);
+    assert!(matches!(rig.parent_of(ids[0]), Parent::Composition(_)));
+    rig.press(rig.header(0, 0.5), NONE);
+    rig.move_to(rig.header(1, 0.5), NONE);
+    rig.key(Key::Escape, NONE);
+    rig.release(rig.header(1, 0.5), NONE);
+    assert!(matches!(rig.parent_of(ids[0]), Parent::Composition(_)));
+}
+
+#[test]
+fn dragging_a_header_between_two_others_reorders_the_tracks() {
+    let mut rig = Rig::with_tracks("folder-order", &["a", "b", "c"]);
+    let ids = rig.track_ids();
+    rig.drag(rig.header(0, 0.5), rig.header(1, 0.9), NONE);
+    assert_eq!(rig.track_ids(), [ids[1], ids[0], ids[2]]);
+    // To the very top: the upper edge of the first row. And to the very end: below them.
+    rig.drag(rig.header(2, 0.5), rig.header(0, 0.1), NONE);
+    assert_eq!(rig.track_ids(), [ids[2], ids[1], ids[0]]);
+    rig.drag(rig.header(0, 0.5), rig.header(2, 0.95), NONE);
+    assert_eq!(rig.track_ids(), [ids[1], ids[0], ids[2]]);
+    rig.drag(rig.header(0, 0.5), rig.header(5, 0.5), NONE);
+    assert_eq!(rig.track_ids(), [ids[0], ids[2], ids[1]]);
+    assert!(rig.track_ids().iter().all(|id| matches!(rig.parent_of(*id), Parent::Composition(_))));
+}
+
+#[test]
+fn a_click_on_a_header_without_moving_still_selects() {
+    let mut rig = Rig::with_tracks("folder-click", &["a", "b"]);
+    let ids = rig.track_ids();
+    rig.click(rig.header(1, 0.5), NONE);
+    assert_eq!(rig.selected_track_ids(), [ids[1]]);
+    rig.click(rig.header(0, 0.5), SHIFT);
+    assert_eq!(rig.selected_track_ids().len(), 2);
+    // A small wobble is still a click.
+    rig.drag(rig.header(0, 0.5), rig.header(0, 0.5) + vec2(0.0, 2.0), NONE);
+    assert_eq!(rig.track_ids(), ids);
+    assert_eq!(rig.selected_track_ids(), [ids[0]]);
+}
+
+#[test]
+fn folding_a_folder_hides_its_children_and_the_rows_below_still_hit() {
+    let mut rig = Rig::with_tracks("folder-fold", &["a", "b", "c"]);
+    let ids = rig.track_ids();
+    rig.drag(rig.header(2, 0.5), rig.header(0, 0.5), NONE);
+    assert_eq!(rig.parent_of(ids[2]), Parent::Track(ids[0]));
+    // Shown: a, c (in a), b.
+    rig.click(rig.header(2, 0.5), NONE);
+    assert_eq!(rig.selected_track_ids(), [ids[1]]);
+
+    rig.click(rig.triangle(0), NONE);
+    assert!(rig.app.session().view().folded.contains(&ids[0]));
+    assert_eq!(rig.app.session().undo_title(), Some("Move tracks to a place"), "folding is not an undo step");
+    // Shown: a, b. The second row is b now, in the headers and in the lanes.
+    rig.click(rig.header(1, 0.5), NONE);
+    assert_eq!(rig.selected_track_ids(), [ids[1]]);
+    rig.click(rig.at(1.0, 1, 0.6), NONE);
+    let item = *rig.app.session().view().selection.items.iter().next().unwrap();
+    assert_eq!(rig.app.session().project().item(item).unwrap().track.id, ids[1]);
+
+    // Open again: the child is back in the second row. The triangle did not select.
+    rig.click(rig.triangle(0), NONE);
+    assert!(rig.app.session().view().folded.is_empty());
+    assert!(!rig.selected_track_ids().contains(&ids[0]));
+    rig.click(rig.header(1, 0.5), NONE);
+    assert_eq!(rig.selected_track_ids(), [ids[2]]);
+}
+
+#[test]
+fn a_track_name_is_edited_at_the_caret() {
+    let mut rig = Rig::new("rename-caret");
+    rig.click(rig.name_of(1), NONE);
+    rig.click(rig.name_of(1), NONE);
+    rig.key(Key::Backspace, CMD);
+    rig.text("Ld");
+    rig.key(Key::ArrowLeft, NONE);
+    rig.text("ea");
+    assert_eq!(rig.app.renaming(), Some("Lead"));
+    rig.key(Key::ArrowLeft, Modifiers { alt: true, ..NONE });
+    rig.text("The ");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.track_names()[1], "The Lead");
+}
+
+#[test]
+fn dragging_one_of_several_selected_headers_moves_them_all_as_one_step() {
+    let mut rig = Rig::with_tracks("headers-move", &["a", "b", "c"]);
+    let ids = rig.track_ids();
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.click(rig.header(1, 0.5), SHIFT);
+    assert_eq!(rig.selected_tracks(), 2);
+    // Below the last: they keep their order.
+    rig.wait(1.0);
+    rig.drag(rig.header(0, 0.5), rig.header(2, 0.9), NONE);
+    assert_eq!(rig.track_ids(), [ids[2], ids[0], ids[1]]);
+    assert_eq!(rig.selected_track_ids().len(), 2, "both stay selected");
+    assert_eq!(rig.app.session().undo_title(), Some("Move tracks to a place"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.track_ids(), ids);
+    assert_ne!(rig.app.session().undo_title(), Some("Move tracks to a place"), "one step");
+
+    // Onto the middle of the third, they become its children.
+    rig.wait(1.0);
+    rig.drag(rig.header(1, 0.5), rig.header(2, 0.5), NONE);
+    let children: Vec<TrackId> = rig.app.session().project().track(ids[2]).unwrap().children.iter().map(|t| t.id).collect();
+    assert_eq!(children, [ids[0], ids[1]]);
+    rig.key(Key::Z, CMD);
+    // Not onto one of themselves, nor to where they already are.
+    assert_eq!(rig.selected_tracks(), 2);
+    rig.wait(1.0);
+    rig.drag(rig.header(0, 0.5), rig.header(1, 0.5), NONE);
+    rig.wait(1.0);
+    rig.drag(rig.header(0, 0.5), rig.header(1, 0.9), NONE);
+    assert_eq!((rig.track_ids(), rig.app.renaming()), (ids, None));
+    assert_ne!(rig.app.session().undo_title(), Some("Move tracks to a place"));
+}
+
+#[test]
+fn a_click_on_a_track_name_and_then_a_drag_from_it_moves_the_track_and_edits_no_name() {
+    let mut rig = Rig::new("header-click-drag");
+    let ids: Vec<_> = rig.tracks().iter().map(|t| t.id).collect();
+    let (l, x) = (rig.app.layout(), rig.name_of(0).x);
+    let name = |row: f32| pos2(x, l.lanes.top() + (row + 0.3) * l.track_h);
+    rig.click(name(0.0), NONE);
+    rig.drag(name(0.0), name(1.9), NONE);
+    assert_eq!(rig.app.renaming(), None, "no name field opened");
+    assert_eq!(rig.tracks().iter().map(|t| t.id).collect::<Vec<_>>(), [ids[1], ids[0]]);
+}
+
+#[test]
+fn a_renamed_track_opens_with_its_name_selected_so_typing_replaces_it() {
+    let mut rig = Rig::new("rename-selected");
+    rig.click(rig.name_of(1), NONE);
+    rig.click(rig.name_of(1), NONE);
+    assert_eq!(rig.app.renaming(), Some("rename-selected-two"));
+    rig.text("Lead");
+    assert_eq!(rig.app.renaming(), Some("Lead"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.track_names()[1], "Lead");
+}
+
+#[test]
+fn an_arrow_key_keeps_the_name_that_was_selected() {
+    let mut rig = Rig::new("rename-arrow");
+    for (key, expected) in [(Key::ArrowRight, "rename-arrow-two!"), (Key::ArrowLeft, "!rename-arrow-two")] {
+        rig.wait(1.0);
+        rig.click(rig.name_of(1), NONE);
+        rig.click(rig.name_of(1), NONE);
+        rig.key(key, NONE);
+        rig.text("!");
+        assert_eq!(rig.app.renaming(), Some(expected));
+        rig.key(Key::Escape, NONE);
+    }
+    // ⌘A selects it again after the caret has moved.
+    rig.wait(1.0);
+    rig.click(rig.name_of(0), NONE);
+    rig.click(rig.name_of(0), NONE);
+    rig.key(Key::ArrowLeft, NONE);
+    rig.key(Key::A, CMD);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.app.renaming(), Some(""));
+}
+
+#[test]
+fn dragging_the_lower_edge_of_a_header_sets_that_tracks_height_and_moves_the_rows_below() {
+    let mut rig = Rig::with_tracks("height-drag", &["a", "b", "c"]);
+    let default = rig.app.layout().track_h;
+    rig.drag(rig.grip(1), rig.grip(1) + vec2(0.0, 40.0), NONE);
+    let l = rig.app.layout();
+    assert_eq!(l.rows.iter().map(|r| r.1).collect::<Vec<_>>(), [default, default + 40.0, default]);
+    assert_eq!(l.rows[2].0, 2.0 * default + 40.0, "the row below starts where the taller one ends");
+    assert_eq!(l.rows_height, 3.0 * default + 40.0);
+    // Not part of the document, and nothing was selected by it.
+    assert_eq!(rig.app.session().undo_title(), Some("Import audio"));
+    assert_eq!(rig.selected_tracks(), 0);
+
+    // Lower, with the pointer far above, and the least is kept.
+    rig.wait(1.0);
+    rig.drag(rig.grip(1), rig.grip(1) - vec2(0.0, 500.0), NONE);
+    assert_eq!(rig.app.layout().rows[1].1, 24.0);
+}
+
+#[test]
+fn escape_during_a_height_drag_puts_the_height_back() {
+    let mut rig = Rig::with_tracks("height-escape", &["a", "b"]);
+    let default = rig.app.layout().track_h;
+    let from = rig.grip(0);
+    rig.press(from, NONE);
+    rig.move_to(from + vec2(0.0, 30.0), NONE);
+    assert_eq!(rig.app.layout().rows[0].1, default + 30.0);
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.layout().rows[0].1, default);
+}
+
+#[test]
+fn the_height_goes_to_all_selected_tracks_when_the_header_is_one_of_them() {
+    let mut rig = Rig::with_tracks("height-selected", &["a", "b", "c"]);
+    let default = rig.app.layout().track_h;
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.click(rig.header(1, 0.5), CMD);
+    assert_eq!(rig.selected_tracks(), 2);
+    rig.wait(1.0);
+    rig.drag(rig.grip(1), rig.grip(1) + vec2(0.0, 30.0), NONE);
+    let heights: Vec<f32> = rig.app.layout().rows.iter().map(|r| r.1).collect();
+    assert_eq!(heights, [default + 30.0, default + 30.0, default]);
+    assert_eq!(rig.selected_tracks(), 2, "the selection stays");
+
+    // A header that is not selected sets only its own height.
+    rig.wait(1.0);
+    rig.drag(rig.grip(2), rig.grip(2) + vec2(0.0, 10.0), NONE);
+    let heights: Vec<f32> = rig.app.layout().rows.iter().map(|r| r.1).collect();
+    assert_eq!(heights, [default + 30.0, default + 30.0, default + 10.0]);
+
+    // And a double-click on the edge of a selected one puts all of them back.
+    rig.wait(1.0);
+    rig.click(rig.grip(0), NONE);
+    rig.click(rig.grip(0), NONE);
+    let heights: Vec<f32> = rig.app.layout().rows.iter().map(|r| r.1).collect();
+    assert_eq!(heights, [default, default, default + 10.0]);
+}
+
+#[test]
+fn a_double_click_on_the_lower_edge_puts_the_default_height_back() {
+    let mut rig = Rig::with_tracks("height-reset", &["a", "b"]);
+    let default = rig.app.layout().track_h;
+    rig.drag(rig.grip(0), rig.grip(0) + vec2(0.0, 50.0), NONE);
+    assert_eq!(rig.app.layout().rows[0].1, default + 50.0);
+    rig.wait(1.0);
+    rig.click(rig.grip(0), NONE);
+    assert_eq!(rig.app.layout().rows[0].1, default + 50.0, "one click leaves it");
+    rig.click(rig.grip(0), NONE);
+    assert_eq!(rig.app.layout().rows[0].1, default);
+    assert_eq!(rig.app.layout().rows[1].0, default);
+}
+
+#[test]
+fn zooming_the_tracks_scales_a_height_of_its_own_with_the_others() {
+    let mut rig = Rig::with_tracks("height-zoom", &["a", "b"]);
+    let default = rig.app.layout().track_h;
+    rig.drag(rig.grip(0), rig.grip(0) + vec2(0.0, default), NONE);
+    assert_eq!(rig.app.layout().rows[0].1, 2.0 * default);
+    rig.key(Key::Minus, Modifiers { alt: true, ..CMD });
+    rig.wait(1.0);
+    let l = rig.app.layout();
+    assert!(l.track_h < default, "{} was {default}", l.track_h);
+    assert!((l.rows[0].1 / l.rows[1].1 - 2.0).abs() < 1e-3, "{:?}", l.rows);
+}
+
+#[test]
+fn the_heights_of_tracks_come_back_when_the_project_is_reopened() {
+    let mut rig = Rig::with_tracks("height-reopen", &["a", "b"]);
+    let default = rig.app.layout().track_h;
+    rig.drag(rig.grip(1), rig.grip(1) + vec2(0.0, 36.0), NONE);
+    rig.app.save();
+    rig.wait(0.5);
+    rig.wait(1.5);
+    let store = rig.app.store().unwrap().clone();
+    assert!(std::fs::read_to_string(store.view_file()).unwrap().contains("track_scales"));
+    let reopened = Rig::open("height-reopened", vec![store.dir().to_path_buf()]);
+    let heights: Vec<f32> = reopened.app.layout().rows.iter().map(|r| r.1).collect();
+    assert_eq!(heights, [default, default + 36.0]);
+}
+
+#[test]
+fn the_edge_grip_leaves_the_other_header_gestures_alone() {
+    let mut rig = Rig::with_tracks("height-gestures", &["a", "b", "c"]);
+    rig.drag(rig.grip(0), rig.grip(0) + vec2(0.0, 30.0), NONE);
+    // A click above the edge selects as ever; a drag from there still reorders.
+    rig.wait(1.0);
+    rig.click(rig.header(1, 0.5), NONE);
+    assert_eq!(rig.selected_tracks(), 1);
+    let before = rig.track_names();
+    rig.drag(rig.header(1, 0.5), rig.header(2, 0.9), NONE);
+    assert_ne!(rig.track_names(), before);
+    // The heights belong to the tracks, not to the places: the taller one is still first.
+    assert!(rig.app.layout().rows[0].1 > rig.app.layout().track_h);
+}
+
+#[test]
+fn an_item_dragged_across_a_folded_folder_lands_on_the_track_below_it() {
+    let (mut rig, ids) = folded_middle("drag-over-fold");
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 2, 0.6));
+    rig.drag(from, to, CMD);
+    assert_eq!([0, 4].map(|n| items_of(&rig, ids[n])), [0, 2]);
+    assert_eq!([1, 2, 3].map(|n| items_of(&rig, ids[n])), [1, 1, 1], "the folder and the hidden children are as they were");
+    assert_eq!(rig.app.session().undo_title(), Some("Move items"));
+}
+
+#[test]
+fn an_alt_drag_across_a_folded_folder_copies_to_the_track_below_it() {
+    let (mut rig, ids) = folded_middle("alt-drag-over-fold");
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 2, 0.6));
+    rig.drag(from, to, ALT);
+    assert_eq!([0, 4].map(|n| items_of(&rig, ids[n])), [1, 2]);
+    assert_eq!([1, 2, 3].map(|n| items_of(&rig, ids[n])), [1, 1, 1]);
+}
+
+#[test]
+fn items_on_several_tracks_dragged_across_a_folded_folder_keep_their_distance() {
+    let (mut rig, ids) = folded_middle("block-over-fold");
+    // Select the items of a and of the folder, and drag the folder's one a row down.
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    rig.click(rig.at(2.0, 1, 0.6), SHIFT);
+    assert_eq!(rig.selected(), 2);
+    rig.wait(1.0);
+    rig.drag(rig.at(2.0, 1, 0.6), rig.at(2.0, 2, 0.6), CMD);
+    assert_eq!([0, 1, 4].map(|n| items_of(&rig, ids[n])), [0, 1, 2]);
+    assert_eq!([2, 3].map(|n| items_of(&rig, ids[n])), [1, 1], "the hidden children are untouched");
+}
+
+#[test]
+fn an_item_dropped_on_a_folded_folders_row_goes_on_the_folder_track_itself() {
+    let (mut rig, ids) = folded_middle("drop-on-fold");
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 1, 0.6));
+    rig.drag(from, to, CMD);
+    assert_eq!([0, 1, 2, 3, 4].map(|n| items_of(&rig, ids[n])), [0, 2, 1, 1, 1]);
+}

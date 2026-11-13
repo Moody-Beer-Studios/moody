@@ -1,7 +1,7 @@
 // Assembles Moody's showcase video from the frames and the sound that the ignored
-// `showcase` test writes (see crates/moody-ui/tests/showcase.rs), with AVFoundation only.
+// `showcase` test writes (see crates/moody-ui/tests/it/showcase.rs), with AVFoundation only.
 //
-//   cargo test --release -p moody-ui --test showcase -- --ignored --nocapture
+//   cargo test --release -p moody-ui --test it showcase -- --ignored --nocapture
 //   swift tools/showcase/assemble.swift                 # frames + WAV -> moody-showcase.mp4
 //   swift tools/showcase/assemble.swift --info          # duration, tracks, size
 //   swift tools/showcase/assemble.swift --frame-at 12.5 out.png   # a frame back out

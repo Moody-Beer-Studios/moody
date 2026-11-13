@@ -1,0 +1,19 @@
+//! moody-ui's integration tests, in one binary: each file a module, `rig` the window they
+//! drive. The editor tests need the main thread and are a binary of their own
+//! (`tests/editors.rs`).
+
+mod rig;
+
+mod audio;
+mod budget;
+mod builtins;
+mod click;
+mod formats;
+mod freeze;
+mod look;
+mod media;
+mod plugins;
+mod render;
+mod showcase;
+mod window;
+mod zone;

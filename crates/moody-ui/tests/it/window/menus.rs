@@ -1,0 +1,356 @@
+//! The menu bar's model (A-10) and the context menus (A-11).
+
+use super::*;
+
+// ---- the menu bar's model (A-10) ------------------------------------------------------
+
+#[test]
+fn every_action_and_command_is_in_exactly_one_menu() {
+    let mut rig = Rig::new("menus-all");
+    let menus = rig.app.menus();
+    assert!(menus.iter().all(|menu| menu.title != "More"), "something is in no menu: {:?}", menus.last());
+    let in_menus: Vec<&str> = menus
+        .iter()
+        .flat_map(|menu| &menu.items)
+        .filter_map(|item| match item {
+            moody_ui::MenuItem::Action { id, .. } => Some(*id),
+            moody_ui::MenuItem::Separator => None,
+        })
+        .collect();
+    let mut once = in_menus.clone();
+    once.sort_unstable();
+    once.dedup();
+    assert_eq!(once.len(), in_menus.len(), "an id is in two menus");
+    // What the palette lists, but for the settings, and the palette itself.
+    rig.key(Key::K, CMD);
+    let mut listed: Vec<&str> = rig.app.palette().unwrap().into_iter().filter(|id| !id.starts_with("setting.")).collect();
+    listed.push("palette.open");
+    // What works on one fx or send is reached from it, in the mixer, and not from a menu.
+    assert!(moody_ui::IN_PLACE.iter().all(|id| listed.contains(id) && !once.contains(id)));
+    listed.retain(|id| !moody_ui::IN_PLACE.contains(id));
+    listed.sort_unstable();
+    assert_eq!(once, listed);
+    assert!(
+        rig.app.session().actions().iter().all(|action| once.contains(&action.id) || moody_ui::IN_PLACE.contains(&action.id))
+    );
+    // No menu is empty, and a separator is never first, last or doubled.
+    for menu in &menus {
+        assert!(!menu.items.is_empty() && menu.items.first() != Some(&moody_ui::MenuItem::Separator), "{}", menu.title);
+        assert!(menu.items.last() != Some(&moody_ui::MenuItem::Separator), "{}", menu.title);
+        assert!(!menu.items.windows(2).any(|w| w[0] == w[1] && w[0] == moody_ui::MenuItem::Separator), "{}", menu.title);
+    }
+}
+
+#[test]
+fn a_menu_line_says_its_key_whether_it_applies_and_whether_it_asks_for_arguments() {
+    let rig = Rig::new("menus-lines");
+    let find = |id: &str| {
+        rig.app.menus().into_iter().flat_map(|m| m.items).find_map(|item| match item {
+            moody_ui::MenuItem::Action { id: found, title, shortcut, enabled } if found == id => Some((title, shortcut, enabled)),
+            _ => None,
+        })
+    };
+    let (title, shortcut, enabled) = find("edit.undo").unwrap();
+    assert_eq!((title.as_str(), shortcut, enabled), ("Undo", rig.app.shortcut("edit.undo"), true));
+    assert!(shortcut_of_undo_is_a_key(&rig));
+    // Nothing is selected: deleting items has nothing to work on.
+    assert!(!find("item.delete").unwrap().2);
+    assert!(!find("edit.redo").unwrap().2);
+    // An action with an argument that has no default asks for it.
+    assert_eq!(find("tempo.set").unwrap().0, "Set tempo…");
+    assert_eq!(find("project.save").unwrap().0, "Save");
+    assert_ne!(find("item.duplicate").unwrap().0, find("item.duplicate_to").unwrap().0);
+}
+
+#[test]
+fn choosing_a_menu_line_does_what_its_key_does() {
+    let mut keyed = Rig::new("menus-run-key");
+    let mut menued = Rig::new("menus-run-menu");
+    for rig in [&mut keyed, &mut menued] {
+        rig.click(rig.at(2.0, 0, 0.6), NONE);
+        assert_eq!(rig.selected(), 1);
+    }
+    keyed.key(Key::Backspace, NONE);
+    menued.app.run_menu("item.delete");
+    menued.frame(vec![], NONE);
+    assert_eq!((keyed.items(0).len(), keyed.items(1).len()), (menued.items(0).len(), menued.items(1).len()));
+    assert_eq!(menued.items(0).len(), 0);
+    assert_eq!(keyed.undo_title(), menued.undo_title());
+    assert_eq!(menued.undo_title(), Some("Delete items".into()));
+    // The line that needs arguments opens the palette on them, as the palette does.
+    menued.app.run_menu("tempo.set");
+    menued.frame(vec![], NONE);
+    assert!(menued.app.palette().is_some());
+    assert_eq!(menued.app.palette_rows().len(), 3, "the fields of Set tempo");
+}
+
+// ---- context menus (A-11) -------------------------------------------------------------
+
+#[test]
+fn a_right_click_on_an_unselected_item_selects_it_and_opens_the_item_menu() {
+    let mut rig = Rig::new("context-item");
+    assert!(rig.app.context_menu().is_none());
+    rig.right_click(rig.at(2.0, 1, 0.6), NONE);
+    assert_eq!(rig.selected_items(), [rig.items(1)[0].id].into());
+    let ids = rig.menu_ids();
+    assert!(ids.contains(&"item.delete") && ids.contains(&"item.split_at_cursor"), "{ids:?}");
+    assert!(!ids.contains(&"track.rename"));
+    // Titles on the left, keys on the right, and "…" where an argument is wanted.
+    let menu = rig.app.context_menu_rect().unwrap();
+    let texts = rig.texts_in(menu);
+    assert!(texts.contains(&"Delete items".to_string()) && texts.contains(&"Set fade in…".to_string()), "{texts:?}");
+    assert_eq!(rig.undo_title(), Some("Import audio".into()), "opening a menu is no edit");
+}
+
+#[test]
+fn a_right_click_on_one_of_two_selected_items_keeps_both() {
+    let mut rig = Rig::new("context-keep");
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 1, 0.6), SHIFT);
+    assert_eq!(rig.selected(), 2);
+    rig.right_click(rig.at(2.0, 1, 0.6), NONE);
+    assert_eq!(rig.selected(), 2);
+    assert!(rig.app.context_menu().is_some());
+}
+
+#[test]
+fn choosing_delete_in_the_item_menu_deletes_as_one_undo_step_and_closes_the_menu() {
+    let mut rig = Rig::new("context-delete");
+    rig.right_click(rig.at(2.0, 1, 0.6), NONE);
+    rig.wait(1.0);
+    rig.choose("Delete items");
+    assert!(rig.app.context_menu().is_none());
+    assert_eq!((rig.items(0).len(), rig.items(1).len()), (1, 0));
+    assert_eq!(rig.undo_title(), Some("Delete items".into()));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.items(1).len(), 1);
+    assert_eq!(rig.undo_title(), Some("Import audio".into()), "one step");
+}
+
+#[test]
+fn escape_and_a_click_outside_close_the_menu_and_nothing_underneath_reacts() {
+    let mut rig = Rig::new("context-close");
+    rig.right_click(rig.at(2.0, 1, 0.6), NONE);
+    let (revision, selected) = (rig.app.session().revision(), rig.selected_items());
+    // Keys do not run their actions while it is open.
+    rig.key(Key::Space, NONE);
+    assert!(!rig.app.playing() && rig.app.context_menu().is_some());
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.context_menu().is_none());
+    assert_eq!((rig.app.session().revision(), rig.selected_items()), (revision, selected.clone()));
+
+    // A click outside closes it, and does not also select what is under it.
+    rig.wait(1.0);
+    rig.right_click(rig.at(2.0, 1, 0.6), NONE);
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    assert!(rig.app.context_menu().is_none());
+    assert_eq!(rig.selected_items(), selected, "the click only closed the menu");
+    // The next click is an ordinary one again.
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    assert_eq!(rig.selected_items(), [rig.items(0)[0].id].into());
+}
+
+#[test]
+fn a_greyed_line_does_nothing_and_leaves_the_menu_open() {
+    let mut rig = Rig::new("context-disabled");
+    // Away from the empty space's playhead, nothing is selected: select-none has nothing
+    // to do, and with no range the range cannot be cleared.
+    rig.right_click(rig.at(8.0, 0, 0.6), NONE);
+    let lines = rig.app.context_menu().unwrap();
+    let off = lines.iter().find_map(|line| match line {
+        moody_ui::MenuItem::Action { id: "range.clear", title, enabled: false, .. } => Some(title.clone()),
+        _ => None,
+    });
+    let title = off.expect("Clear time range is greyed out without a range");
+    let revision = rig.app.session().revision();
+    rig.wait(1.0);
+    rig.choose(&title);
+    assert!(rig.app.context_menu().is_some(), "a greyed line keeps the menu open");
+    assert_eq!(rig.app.session().revision(), revision);
+    assert!(rig.app.message().is_empty());
+}
+
+#[test]
+fn every_kind_of_thing_has_a_menu_of_its_own() {
+    // A track header.
+    let mut rig = Rig::new("context-kinds");
+    rig.right_click(rig.header(1, 0.5), NONE);
+    assert_eq!(rig.selected_track_ids(), [rig.track_ids()[1]]);
+    let header = rig.menu_ids();
+    assert!(header.contains(&"track.rename") && header.contains(&"track.delete") && !header.contains(&"item.delete"));
+    rig.key(Key::Escape, NONE);
+
+    // The ruler puts the playhead there, and leaves the range alone.
+    rig.wait(1.0);
+    let ruler = pos2(rig.at(3.0, 0, 0.0).x, rig.app.layout().ruler.center().y);
+    rig.right_click(ruler, CMD);
+    assert!((rig.cursor() - 3.0).abs() < 1e-3, "{}", rig.cursor());
+    assert_eq!(range(&rig), None);
+    let ids = rig.menu_ids();
+    assert!(ids.contains(&"range.toggle") && ids.contains(&"marker.add") && !ids.contains(&"track.rename"));
+    rig.key(Key::Escape, NONE);
+
+    // The empty part of a lane: the playhead goes there and the selection ends.
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    rig.wait(1.0);
+    rig.right_click(rig.at(6.0, 0, 0.6), CMD);
+    assert!((rig.cursor() - 6.0).abs() < 1e-3, "{}", rig.cursor());
+    assert_eq!(rig.selected(), 0);
+    let ids = rig.menu_ids();
+    assert!(ids.contains(&"select.all_items") && ids.contains(&"track.add") && !ids.contains(&"item.delete"));
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.undo_title(), Some("Import audio".into()));
+}
+
+#[test]
+fn a_right_click_on_a_comp_selects_the_comp_and_opens_its_menu() {
+    let mut rig = Rig::new("context-comp");
+    rig.record(0, 1.0, 3.0);
+    let comp = rig.tracks()[0].comps[0].id;
+    rig.right_click(rig.at(2.0, 0, 0.6), NONE);
+    assert_eq!((rig.comps(), rig.selected()), ([comp].into(), 0));
+    let ids = rig.menu_ids();
+    assert!(ids.contains(&"comp.flatten") && ids.contains(&"comp.set_gain"), "{ids:?}");
+    // The comp is known to its lines: only the level is asked for.
+    let titles = rig.texts_in(rig.app.context_menu_rect().unwrap());
+    assert!(titles.contains(&"Set comp level…".to_string()));
+    rig.key(Key::Escape, NONE);
+
+    // A take lane's header and an item in a lane row have their own.
+    rig.key(Key::T, NONE);
+    rig.wait(1.0);
+    rig.right_click(rig.on_lane(2.0, 1, 0.5) + vec2(0.0, 0.0), NONE);
+    assert_eq!(rig.menu_ids()[..2], ["item.split_at_cursor", "item.toggle_mute"]);
+    rig.key(Key::Escape, NONE);
+    let l = rig.app.layout();
+    let header = pos2(l.lanes.left() - 100.0, l.lanes.top() + l.track_h + 1.5 * l.sub_h);
+    rig.wait(1.0);
+    rig.right_click(header, NONE);
+    let ids = rig.menu_ids();
+    assert!(ids.contains(&"take.audition") && ids.contains(&"take.remove"), "{ids:?}");
+    // Choosing "Remove take" runs at once: the lane is known.
+    let before = rig.tracks()[0].lanes.len();
+    rig.wait(1.0);
+    rig.choose("Remove take");
+    assert_eq!(rig.tracks()[0].lanes.len(), before - 1);
+    assert!(rig.app.palette().is_none());
+}
+
+#[test]
+fn a_right_click_on_a_section_picks_it_and_its_lines_know_which() {
+    let mut rig = Rig::with_section("context-section");
+    let id = rig.sections()[0].id;
+    rig.right_click(rig.in_sections(5.0), NONE);
+    let ids = rig.menu_ids();
+    assert!(ids.contains(&"section.remove") && ids.contains(&"section.rename"), "{ids:?}");
+    let texts = rig.texts_in(rig.app.context_menu_rect().unwrap());
+    assert!(texts.contains(&"Remove section".to_string()) && texts.contains(&"Rename section…".to_string()), "{texts:?}");
+    rig.wait(1.0);
+    rig.choose("Remove section");
+    assert!(rig.sections().iter().all(|s| s.id != id));
+    // The empty Sections lane and the Tempo lane have theirs.
+    rig.wait(1.0);
+    rig.right_click(rig.in_sections(9.0), NONE);
+    assert!(rig.menu_ids().contains(&"section.add"));
+    rig.key(Key::Escape, NONE);
+    rig.wait(1.0);
+    rig.right_click(rig.in_tempo(300.0), NONE);
+    assert!(rig.menu_ids().contains(&"tempo.set"));
+}
+
+#[test]
+fn a_right_click_on_a_tempo_point_names_its_bar() {
+    let mut rig = Rig::with_tempo_point("context-tempo");
+    rig.right_click(rig.in_tempo(4.0 * 60.0 + 8.0), NONE);
+    let ids = rig.menu_ids();
+    assert!(ids.contains(&"tempo.remove_point"), "{ids:?}");
+    rig.wait(1.0);
+    rig.choose("Remove tempo change");
+    assert_eq!(rig.points(), [(1, 120.0, false)]);
+}
+
+#[test]
+fn a_ctrl_click_opens_the_menu_when_let_go_and_a_ctrl_drag_still_slips() {
+    let mut rig = Rig::new("context-ctrl");
+    let at = rig.at(2.0, 1, 0.6);
+    let revision = rig.app.session().revision();
+    rig.press(at, CTRL);
+    assert!(rig.app.context_menu().is_none(), "not before the button is let go");
+    rig.release(at, CTRL);
+    assert!(rig.app.context_menu().is_some());
+    assert_eq!(rig.selected_items(), [rig.items(1)[0].id].into());
+    assert_eq!(rig.app.session().revision(), revision, "no edit, no preview");
+    assert!(!rig.app.session().previewing());
+    assert_eq!(rig.undo_title(), Some("Import audio".into()));
+    rig.key(Key::Escape, NONE);
+
+    // A ⌃-click on a header opens its menu and keeps the selection of headers.
+    rig.wait(1.0);
+    rig.click(rig.header(0, 0.5), SHIFT);
+    rig.wait(1.0);
+    rig.click(rig.header(1, 0.5), SHIFT);
+    assert_eq!(rig.selected_tracks(), 2);
+    rig.wait(1.0);
+    rig.click(rig.header(1, 0.5), CTRL);
+    assert_eq!(rig.selected_tracks(), 2);
+    assert!(rig.menu_ids().contains(&"track.rename"));
+    rig.key(Key::Escape, NONE);
+
+    // Dragging with ⌃ slips the content, as before, and opens no menu. The item is cut
+    // short first, so that there is audio to slip.
+    let id = rig.items(1)[0].id;
+    let session = rig.app.session_mut();
+    session.view_mut().selection.items = [id].into();
+    session.run("item.trim_by", serde_json::json!({ "end": -1.0 })).unwrap();
+    rig.wait(1.0);
+    let before = rig.items(1)[0].clone();
+    rig.drag(at, at - vec2(60.0, 0.0), CTRL);
+    assert!(rig.app.context_menu().is_none());
+    let after = rig.items(1)[0].clone();
+    assert_eq!((after.start, after.len), (before.start, before.len));
+    assert!(after.offset() != before.offset(), "the content slipped");
+    assert_eq!(rig.undo_title(), Some("Slip item contents".into()));
+}
+
+#[test]
+fn a_menu_near_the_bottom_right_corner_stays_inside_the_window() {
+    let mut rig = Rig::new("context-corner");
+    // Empty space in the lanes, at the very corner of the window.
+    let corner = rig.app.layout().lanes.max - vec2(4.0, 4.0);
+    rig.right_click(corner, NONE);
+    let menu = rig.app.context_menu_rect().expect("a menu opens in the corner");
+    let window = egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(1440.0, 900.0));
+    assert!(window.contains_rect(menu), "{menu:?}");
+    assert!(menu.right() <= corner.x + 0.5 && menu.bottom() <= corner.y + 0.5, "it hangs up and to the left");
+    let texts = rig.texts_in(menu);
+    assert!(!texts.is_empty());
+    for (rect, text) in rig.texts().into_iter().filter(|(r, _)| menu.intersects(*r)) {
+        assert!(menu.contains_rect(rect.shrink(0.5)), "{text:?} sticks out of the menu: {rect:?}");
+    }
+    // And near the top left it hangs down and to the right of the pointer.
+    rig.key(Key::Escape, NONE);
+    rig.wait(1.0);
+    let at = rig.header(0, 0.5);
+    rig.right_click(at, NONE);
+    let menu = rig.app.context_menu_rect().unwrap();
+    assert!(menu.left() >= at.x - 0.5 && menu.top() >= at.y - 0.5 && window.contains_rect(menu));
+}
+
+#[test]
+fn the_arrow_keys_and_return_work_the_menu() {
+    let mut rig = Rig::new("context-keys");
+    rig.right_click(rig.at(2.0, 1, 0.6), NONE);
+    // Up from nothing reaches the last line, Delete items; Down and Up move between lines.
+    rig.key(Key::ArrowUp, NONE);
+    rig.key(Key::ArrowUp, NONE);
+    rig.key(Key::ArrowDown, NONE);
+    assert!(rig.app.context_menu().is_some());
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.context_menu().is_none());
+    assert_eq!(rig.items(1).len(), 0);
+    assert_eq!(rig.undo_title(), Some("Delete items".into()));
+}

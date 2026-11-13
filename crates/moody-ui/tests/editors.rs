@@ -5,6 +5,9 @@
 //! has no harness (`harness = false` in Cargo.toml) and `main` runs the tests in turn on the
 //! main thread. The editor windows are made but kept off the screen.
 
+// The rig of `it`; this binary uses only part of it.
+#[path = "it/rig/mod.rs"]
+#[allow(dead_code)]
 mod rig;
 
 fn main() {
