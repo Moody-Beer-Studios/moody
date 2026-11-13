@@ -10,9 +10,12 @@ use moody_model::{FxKind, TrackId};
 mod rig;
 use rig::*;
 
-/// The freeze button of the header of track `row`: the "F" drawn there.
-fn freeze_button(rig: &Rig, row: usize) -> Rect {
+/// The freeze button of the header of track `row`: the "F" drawn there, with the pointer on
+/// the header.
+fn freeze_button(rig: &mut Rig, row: usize) -> Rect {
     let header = rig.row_rect(row);
+    // A live track shows the button only under the pointer.
+    rig.move_to(eframe::egui::pos2(rig.app.layout().lanes.left() - 150.0, header.center().y), NONE);
     let found = rig
         .texts()
         .into_iter()
@@ -49,6 +52,12 @@ fn until_frozen(rig: &mut Rig, track: TrackId) {
     }
 }
 
+/// Whether the header of track `row` draws its freeze button as the window stands.
+fn shows_freeze(rig: &Rig, row: usize) -> bool {
+    let header = rig.row_rect(row).with_max_x(rig.app.layout().lanes.left());
+    rig.texts_in(header).iter().any(|t| t == "F")
+}
+
 fn peak(s: &[f32]) -> f32 {
     s.iter().fold(0f32, |m, x| m.max(x.abs()))
 }
@@ -70,8 +79,13 @@ fn the_freeze_button_freezes_a_track_and_its_plugins_go_while_it_sounds_the_same
     let live = listen(&mut rig);
     assert_eq!(rig.app.freeze_state(track), moody_ui::FreezeState::Live);
 
+    // A live track leaves the button's place to its name until the pointer is on its header.
+    rig.move_to(rig.at(1.0, 0, 0.5), NONE);
+    assert!(!shows_freeze(&rig, 0), "{:?}", rig.texts_in(rig.row_rect(0)));
+
     rig.app.plugins().pause_loads(true);
-    rig.click(freeze_button(&rig, 0).center(), NONE);
+    let button = freeze_button(&mut rig, 0);
+    rig.click(button.center(), NONE);
     assert!(matches!(rig.app.freeze_state(track), moody_ui::FreezeState::Freezing(_)), "{}", rig.app.message());
     assert!(rig.tracks()[0].props.freeze.is_none(), "not frozen before its file is in");
     rig.app.plugins().pause_loads(false);
@@ -79,6 +93,8 @@ fn the_freeze_button_freezes_a_track_and_its_plugins_go_while_it_sounds_the_same
     assert_eq!(rig.undo_title(), Some(format!("Freeze “{}”", rig.tracks()[0].props.name)));
     assert!(!rig.app.plugins().is_running(fx), "the plug-in is unloaded");
     assert_eq!(rig.clap_instances(), 0, "no instance is left: not the engine's, not the render's");
+    rig.move_to(rig.at(1.0, 0, 0.5), NONE);
+    assert!(shows_freeze(&rig, 0), "a frozen track says so with the pointer elsewhere");
     let frozen = listen(&mut rig);
     let (a, b) = (peak(&live), peak(&frozen));
     assert!(a > 0.1 && (a - b).abs() < 1e-3, "it sounds as it did: {a} then {b}");
@@ -92,7 +108,8 @@ fn the_freeze_button_freezes_a_track_and_its_plugins_go_while_it_sounds_the_same
     assert_eq!(rig.tracks()[0].props.gain_db, -6.0);
 
     // Unfrozen from the same button: the plug-in comes back with its settings.
-    rig.click(freeze_button(&rig, 0).center(), NONE);
+    let button = freeze_button(&mut rig, 0);
+    rig.click(button.center(), NONE);
     rig.wait(0.05);
     rig.loaded();
     assert!(rig.tracks()[0].props.freeze.is_none());
@@ -111,7 +128,8 @@ fn a_freeze_is_cancelled_from_its_button_and_the_track_stays_live() {
     rig.app.plugins().pause_loads(true);
     rig.app.run_menu("track.freeze");
     assert!(matches!(rig.app.freeze_state(track), moody_ui::FreezeState::Freezing(_)));
-    rig.click(freeze_button(&rig, 0).center(), NONE);
+    let button = freeze_button(&mut rig, 0);
+    rig.click(button.center(), NONE);
     rig.wait(0.05);
     assert_eq!(rig.app.freeze_state(track), moody_ui::FreezeState::Live);
     assert!(rig.app.message().contains("cancelled"), "{}", rig.app.message());
@@ -182,7 +200,8 @@ fn a_frozen_track_whose_file_is_lost_plays_live_and_says_so() {
     let heard = listen(&mut rig);
     assert!((peak(&live) - peak(&heard)).abs() < 1e-3, "{} then {}", peak(&live), peak(&heard));
     // Edits stay refused: it is still frozen in the document. The button freezes it again.
-    rig.click(freeze_button(&rig, 0).center(), NONE);
+    let button = freeze_button(&mut rig, 0);
+    rig.click(button.center(), NONE);
     until_frozen(&mut rig, track);
     assert!(!rig.app.plugins().is_running(fx));
     assert!(store.freeze_dir().read_dir().unwrap().count() == 1, "the new file is there");

@@ -350,7 +350,7 @@ impl Rig {
     /// A point on the name of track `row` in its header.
     pub fn name_of(&self, row: usize) -> Pos2 {
         let l = self.app.layout();
-        pos2(l.lanes.left() - 200.0 + 40.0, l.lanes.top() + self.down(row, 0.5))
+        pos2(l.lanes.left() - 240.0 + 40.0, l.lanes.top() + self.down(row, 0.5))
     }
 
     pub fn track_names(&self) -> Vec<String> {
@@ -452,13 +452,13 @@ impl Rig {
     /// A point in the header of the track on `row`, on its name, `part` of the way down.
     pub fn header(&self, row: usize, part: f32) -> Pos2 {
         let l = self.app.layout();
-        pos2(l.lanes.left() - 160.0, l.lanes.top() + self.down(row, part))
+        pos2(l.lanes.left() - 200.0, l.lanes.top() + self.down(row, part))
     }
 
     /// The folding triangle of the header on `row`, at the depth of a top-level track.
     pub fn triangle(&self, row: usize) -> Pos2 {
         let l = self.app.layout();
-        pos2(l.lanes.left() - 181.0, l.lanes.top() + self.down(row, 0.5))
+        pos2(l.lanes.left() - 221.0, l.lanes.top() + self.down(row, 0.5))
     }
 
     pub fn parent_of(&self, id: TrackId) -> Parent {

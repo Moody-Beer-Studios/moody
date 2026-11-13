@@ -165,7 +165,7 @@ fn header_buttons_and_track_keys() {
     assert_eq!(state, [(false, true, true), (true, false, false)]);
 
     // ⌘T adds a track below the selected one.
-    rig.click(pos2(lanes.left() - 150.0, row_y(&rig, 0)), NONE);
+    rig.click(pos2(lanes.left() - 200.0, row_y(&rig, 0)), NONE);
     rig.key(Key::T, CMD);
     let names: Vec<&str> = rig.tracks().iter().map(|t| t.props.name.as_str()).collect();
     assert_eq!(names, ["headers-one", "Track 3", "headers-two"]);
@@ -1448,7 +1448,7 @@ fn a_recording_over_an_item_becomes_a_take_lane_that_t_shows() {
     assert!(rig.app.session().view().takes_shown.is_empty());
     // The control in the header shows one track's takes.
     let l = rig.app.layout();
-    rig.click(pos2(l.lanes.left() - 200.0 + 25.0, l.lanes.top() + l.track_h - 10.0), NONE);
+    rig.click(pos2(l.lanes.left() - 240.0 + 25.0, l.lanes.top() + l.track_h - 10.0), NONE);
     assert!(rig.app.session().view().takes_shown.contains(&track));
 }
 
@@ -1540,7 +1540,7 @@ fn double_clicking_a_take_name_renames_it_and_its_buttons_mute_and_audition_it()
     rig.record(0, 1.0, 3.0);
     rig.key(Key::T, NONE);
     let l = rig.app.layout();
-    let name = pos2(l.lanes.left() - 200.0 + 50.0, rig.on_lane(0.0, 1, 0.5).y);
+    let name = pos2(l.lanes.left() - 240.0 + 50.0, rig.on_lane(0.0, 1, 0.5).y);
     rig.click(name, NONE);
     rig.click(name, NONE);
     assert_eq!(rig.app.renaming(), Some("Take 2"));
@@ -2509,7 +2509,7 @@ fn a_click_on_a_track_name_and_then_a_drag_from_it_moves_the_track_and_edits_no_
     let mut rig = Rig::new("header-click-drag");
     let ids: Vec<_> = rig.tracks().iter().map(|t| t.id).collect();
     let l = rig.app.layout();
-    let name = |row: f32| pos2(l.lanes.left() - 150.0, l.lanes.top() + (row + 0.3) * l.track_h);
+    let name = |row: f32| pos2(l.lanes.left() - 200.0, l.lanes.top() + (row + 0.3) * l.track_h);
     rig.click(name(0.0), NONE);
     rig.drag(name(0.0), name(1.9), NONE);
     assert_eq!(rig.app.renaming(), None, "no name field opened");

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-pub(crate) const HEADER_W: f32 = 200.0;
+pub(crate) const HEADER_W: f32 = 240.0;
 /// How far up from the foot of a track's header its grip for the height reaches.
 const GRIP: f32 = 4.0;
 pub(crate) const RULER_H: f32 = 28.0;
@@ -355,16 +355,22 @@ fn meter_strip(right: f32, y0: f32, y1: f32) -> Rect {
 }
 
 /// The freeze, mute, solo and record-arm buttons of a track header whose row spans
-/// `y0..y1` and ends at `right`.
+/// `y0..y1` and ends at `right`. Freeze is left of the input and shows only where
+/// `App::shows_freeze` says, so a track's name has its place otherwise.
 fn header_buttons(right: f32, y0: f32, y1: f32) -> [Rect; 4] {
     let cy = (y0 + y1) * 0.5;
-    [3.0, 2.0, 1.0, 0.0]
-        .map(|n: f32| Rect::from_center_size(pos2(right - METER_ROOM - 18.0 - n * 22.0, cy), egui::vec2(18.0, 16.0)))
+    let at = |x: f32| Rect::from_center_size(pos2(right - METER_ROOM - 18.0 - x, cy), egui::vec2(18.0, 16.0));
+    [at(44.0 + 4.0 + INPUT_W + 4.0 + 18.0), at(44.0), at(22.0), at(0.0)]
 }
 
-/// Where a header shows the input its track records from, left of the buttons.
+const INPUT_W: f32 = 44.0;
+
+/// Where a header shows the input its track records from, left of mute.
 fn input_label(buttons: &[Rect; 4]) -> Rect {
-    Rect::from_min_max(pos2(buttons[0].left() - 48.0, buttons[0].top()), pos2(buttons[0].left() - 4.0, buttons[0].bottom()))
+    Rect::from_min_max(
+        pos2(buttons[1].left() - 4.0 - INPUT_W, buttons[1].top()),
+        pos2(buttons[1].left() - 4.0, buttons[1].bottom()),
+    )
 }
 
 fn input_name(input: Input) -> String {
@@ -758,13 +764,21 @@ impl App {
         }
     }
 
+    /// Whether the header of `track` shows its freeze button: under the pointer, or when
+    /// the track is anything but live. Elsewhere its place is the name's.
+    pub(crate) fn shows_freeze(&self, track: TrackId) -> bool {
+        self.header_hover == Some(track) || self.freeze_state(track) != crate::freeze::FreezeState::Live
+    }
+
     /// Where the name of the track on `row` is drawn in its header, and clicked to edit.
     fn name_rect(&self, lanes: Rect, row: usize, depth: usize) -> Rect {
         let y0 = lanes.top() + self.row_top(row) - self.scroll_y;
         let h = self.track_rows().get(row).map_or(self.track_h, |r| r.h);
         let left = lanes.left() - HEADER_W + 26.0 + depth as f32 * 12.0;
         let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + h - 1.0);
-        let right = if h >= 20.0 { input_label(&buttons).left() - 4.0 } else { lanes.left() - 8.0 };
+        let freeze = self.track_rows().get(row).is_some_and(|r| self.shows_freeze(r.track));
+        let room = if freeze { buttons[0].left() } else { input_label(&buttons).left() };
+        let right = if h >= 20.0 { room - 4.0 } else { lanes.left() - 8.0 };
         Rect::from_min_max(pos2(left, y0), pos2(right.max(left), y0 + h - 1.0))
     }
 
@@ -1368,6 +1382,9 @@ impl App {
             (None, None) => (hover, pressed, released),
             _ => (None, false, false),
         };
+        self.header_hover = hover
+            .filter(|p| p.x < lanes.left() && p.x >= lanes.left() - HEADER_W && p.y >= lanes.top() && p.y < rect.bottom())
+            .and_then(|p| self.track_rows().get(self.row_at_y(lanes, p.y)).map(|r| r.track));
         // A right click opens the context menu. A `⌃`-click does, once let go without
         // having moved: `⌃`-drag slips an item's content, so the press is its own until then.
         let secondary = hover.is_some() && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary));
@@ -1597,7 +1614,7 @@ impl App {
                     let h = self.height_of(track);
                     let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + h - 1.0);
                     let actions = ["track.toggle_freeze", "track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
-                    let button = buttons.iter().position(|b| b.contains(p));
+                    let button = buttons.iter().position(|b| b.contains(p)).filter(|n| *n > 0 || self.shows_freeze(track));
                     let selected = self.session.view().selection.tracks.contains(&track);
                     // A plain press on a header that is not a button grabs it for a drag.
                     let grab = !mods.command && !mods.shift && button.is_none() && !input_label(&buttons).contains(p);
@@ -2083,7 +2100,9 @@ impl App {
                 head_clip.rect_stroke(label, 3.0, Stroke::new(1.0, app.theme.line), egui::StrokeKind::Inside);
                 let text = input_name(props.input.unwrap_or(DEFAULT_INPUT));
                 head_clip.text(label.center(), Align2::CENTER_CENTER, text, FontId::proportional(10.0), colour);
-                app.draw_freeze_button(&head_clip, buttons[0], *track_id);
+                if app.shows_freeze(*track_id) {
+                    app.draw_freeze_button(&head_clip, buttons[0], *track_id);
+                }
                 for (button, (label, on, lit)) in buttons.into_iter().skip(1).zip(states) {
                     head_clip.rect_filled(button, 3.0, if on { lit } else { app.theme.line });
                     head_clip.text(

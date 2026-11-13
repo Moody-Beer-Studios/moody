@@ -364,6 +364,8 @@ pub struct App {
     pub(crate) render: crate::render::RenderPanel,
     /// Tracks being frozen, and what is known of the frozen files (T-7).
     pub(crate) freezes: crate::freeze::Freezes,
+    /// The track whose header the pointer is over: it shows its freeze button.
+    pub(crate) header_hover: Option<TrackId>,
     pub(crate) devices_panel: crate::audio::AudioPanel,
     pub(crate) click: crate::clickedit::ClickPanel,
     /// The Media panel, with what is offline and the relink or collect running.
@@ -463,6 +465,7 @@ impl App {
             mixer: Mixer::default(),
             render: Default::default(),
             freezes: Default::default(),
+            header_hover: None,
             devices_panel: Default::default(),
             click: Default::default(),
             files: Default::default(),

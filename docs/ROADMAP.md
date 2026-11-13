@@ -368,7 +368,9 @@ returns on the next open.
 
 **Known gaps (channel formats)**: no tracks wider than stereo; the track header does not
 show the format; a plug-in passes its input through for a frame or two while it is laid
-out again. With the `F` button the header leaves little room for a track's name.
+out again. The header is 240 points wide and shows `F` only under the pointer or on a
+track that is not live, so a name has about 85 points: a stopgap until the room in the
+header is budgeted (see M4).
 
 **Known gaps (freeze)**: folders, tracks fed by sends and armed tracks are not frozen; a
 frozen file is rendered from 0 and holds up to ten seconds of tail, cut back to where it
@@ -399,6 +401,12 @@ matching, render in place, reverse, macros, visibility sets, render matrix with 
 background and CLI render, capture.
 
 Requirements: T-8, T-10, R-7, D-5…D-8, D-11…D-13, X-7, A-4, N-3…N-5, N-7, N-8.
+
+**Before adding to them**: budget the room of the three places every feature lands on, the
+track header, the mixer strip and the lower zone. For each, list what M4 and later still
+put there, then decide what always shows, what collapses and what moves to a panel. The
+lower zone's panels assume more height and width than it gives them: the last row of an
+EQ is cut off and the monitor fx panel opens over a strip.
 
 ## M5 — MIDI and time
 
