@@ -28,8 +28,8 @@ fn meter_strip(right: f32, y0: f32, y1: f32) -> Rect {
 /// In a row of `TWO_LINES` or more a second line under the name holds the input, the freeze
 /// button and the channel format, laid left to right, and the takes control under the
 /// buttons; what does not fit before the meter is left out. A click track records nothing,
-/// so it has no record-arm button and no input; the rest stay where they are on any track. Drawing, pressing and the tests
-/// all go by this, so they cannot drift apart.
+/// so it has no record-arm button and no input; the rest stay where they are on any track.
+/// Drawing, pressing and the tests all go by this, so they cannot drift apart.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HeaderLayout {
     pub track: TrackId,
@@ -555,14 +555,14 @@ impl App {
         }
     }
 
-    /// The line or the lit header of the drop being aimed at.
-    pub(super) fn draw_header_drop(&self, painter: &egui::Painter, lanes: Rect) {
+    /// The line or the lit header of the drop being aimed at, among the frame's `rows`.
+    pub(super) fn draw_header_drop(&self, painter: &egui::Painter, lanes: Rect, rows: &[(TrackId, usize)]) {
         let Press::Header { drop: Some(drop), .. } = &self.press else { return };
         let left = lanes.left() - HEADER_W;
         let painter = painter.with_clip_rect(Rect::from_min_max(pos2(left, lanes.top()), pos2(lanes.left(), lanes.bottom())));
         match drop.shown {
             DropShown::Onto(id) => {
-                let Some(row) = self.rows().iter().position(|r| r.0 == id) else { return };
+                let Some(row) = rows.iter().position(|r| r.0 == id) else { return };
                 let (y0, y1) = self.row_span(lanes, row);
                 let r = Rect::from_min_max(pos2(left, y0), pos2(lanes.left() - 1.0, y1 - 1.0));
                 painter.rect_filled(r, 0.0, self.theme.accent.gamma_multiply(0.25));

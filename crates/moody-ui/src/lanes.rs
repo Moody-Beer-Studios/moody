@@ -226,7 +226,8 @@ impl App {
         self.lane.edit.as_ref().map(|e| e.text.text())
     }
 
-    fn x_of(&self, lane: Rect, t: f64) -> f32 {
+    /// The screen x of the time `t` in `lane`, as the timeline is scrolled and zoomed.
+    pub(crate) fn x_of(&self, lane: Rect, t: f64) -> f32 {
         lane.left() + ((t - self.scroll_t) * self.pps) as f32
     }
 

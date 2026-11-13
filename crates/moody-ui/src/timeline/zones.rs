@@ -131,7 +131,7 @@ impl App {
         let row = self.spot(y).filter(|spot| spot.lane.is_none())?.row;
         let track = self.session.project().track(rows.get(row)?.0)?;
         let (top, h) = self.track_rows().get(row).map(|r| (r.top, r.h))?;
-        let t = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
+        let t = self.time_of(lanes, p.x);
         let main = track.lanes[0].id;
         let in_comp = track.comps.iter().any(|c| t >= c.start && t < c.end);
         if track.has_takes() && (in_comp || !track.regions().iter().any(|r| r.lane == main && t >= r.start && t < r.end)) {
@@ -155,7 +155,7 @@ impl App {
         let row = self.spot(y).filter(|spot| spot.lane.is_none())?.row;
         let track = self.session.project().track(rows.get(row)?.0).filter(|track| track.has_takes())?;
         let (top, h) = self.track_rows().get(row).map(|r| (r.top, r.h))?;
-        let t = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
+        let t = self.time_of(lanes, p.x);
         let comp = track.comps.iter().rfind(|c| t >= c.start && t < c.end)?.clone();
         let x = ((t - comp.start) * self.pps) as f32;
         let (fade_in, fade_out) = ((comp.fade_in.len * self.pps) as f32, (comp.fade_out.len * self.pps) as f32);
@@ -171,7 +171,7 @@ impl App {
         }
         let row = self.spot(p.y - lanes.top() + self.scroll_y).filter(|spot| spot.lane.is_none())?.row;
         let track = self.session.project().track(rows.get(row)?.0).filter(|track| !track.has_takes())?;
-        let x = |t: f64| lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
+        let x = |t: f64| self.x_of(lanes, t);
         track.main_lane().crossfades().into_iter().find_map(|c| {
             let (x0, x1) = (x(c.start), x(c.end).max(x(c.start) + 2.0));
             if p.x < x0 - 3.0 || p.x > x1 + 3.0 {
@@ -193,14 +193,12 @@ impl App {
         let (lanes, rows, over) = (f.lanes, &f.rows, f.over);
         let xhit = over.and_then(|p| self.crossfade_at(lanes, p, rows));
         // A comp boundary's handle wins over the item and the comp it is on.
-        let on_boundary = |app: &App, p: &Pos2| app.tool == SELECT && app.boundary_at(*p, lanes).is_some();
+        let on_boundary = over.is_some_and(|p| self.tool == SELECT && self.boundary_at(p, lanes).is_some());
         let hit = over
-            .filter(|p| !on_boundary(self, p))
+            .filter(|_| !on_boundary)
             .and_then(|p| self.hit(lanes, p, rows))
             .filter(|_| xhit.is_none() || self.tool != SELECT);
-        let comp_hit = over
-            .filter(|p| self.tool == SELECT && self.boundary_at(*p, lanes).is_none())
-            .and_then(|p| self.comp_hit(lanes, p, rows));
+        let comp_hit = over.filter(|_| self.tool == SELECT && !on_boundary).and_then(|p| self.comp_hit(lanes, p, rows));
         // The other tools work on what is under them in a lane row as on any item, and on
         // the comp in the top row as a whole.
         let tooled = [SPLIT, GLUE, ERASE, MUTE].contains(&self.tool);

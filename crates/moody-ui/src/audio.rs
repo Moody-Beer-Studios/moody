@@ -11,7 +11,7 @@ use crate::app::App;
 use crate::machine::MonitorSection;
 use crate::mixer::{FLOOR_DB, db_text, fader_pos};
 use crate::palette::Choice;
-use crate::panel::{self, Grip, Lower, SETTING_H};
+use crate::panel::{self, Lower, SETTING_H};
 use crate::scroll::Spans;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use moody_engine::{BUFFERS, Choice as Devices, DeviceInfo, has_output, pick};
@@ -33,7 +33,6 @@ pub(crate) const MONITOR_W: f32 = 72.0;
 
 /// The Audio panel's own state: view state for the session.
 pub(crate) struct AudioPanel {
-    grip: Grip,
     /// When the devices were last asked for while the panel shows.
     asked: f64,
     /// How far the outputs and the inputs are scrolled.
@@ -42,7 +41,7 @@ pub(crate) struct AudioPanel {
 
 impl Default for AudioPanel {
     fn default() -> Self {
-        Self { grip: Grip::default(), asked: f64::NEG_INFINITY, scroll: [0.0; 2] }
+        Self { asked: f64::NEG_INFINITY, scroll: [0.0; 2] }
     }
 }
 
@@ -154,6 +153,11 @@ impl MonitorLayout {
     /// The cap's travel: its centre at the foot and at the top.
     pub(crate) fn travel(&self) -> (f32, f32) {
         (self.fader.bottom() - 8.0, self.fader.top() + 8.0)
+    }
+
+    /// How far the fx list scrolls, in points: to its last row, by the rows `new` lays out.
+    pub(crate) fn fx_scroll_most(&self) -> f32 {
+        self.fx_hidden as f32 * BUTTON_H
     }
 }
 
@@ -498,16 +502,11 @@ impl App {
         let over = pointer.over;
         let layout = self.audio_layout_in(zone);
         if let Some(p) = pointer.press()
-            && !self.devices_panel.grip.press(layout.grip, p, pointer.now, &mut self.lower_h, self.zone.window_h)
+            && !self.press_zone_grip(layout.grip, p, pointer.now)
         {
             self.audio_press(p, &layout);
         }
-        if let Some(h) = self.devices_panel.grip.drag(pointer.down, pointer.hover, self.zone.window_h) {
-            self.lower_h = h;
-        }
-        if pointer.released {
-            self.devices_panel.grip.release();
-        }
+        self.follow_zone_grip(pointer);
         // The wheel scrolls the list of devices under it.
         let panels = [layout.outputs_panel, layout.inputs_panel];
         for (n, panel) in panels.into_iter().enumerate() {
@@ -522,7 +521,7 @@ impl App {
             let buttons = layout.rates.iter().chain(&layout.buffers).map(|(_, r)| r);
             rows.chain(buttons).any(|r| r.contains(p))
         };
-        if self.devices_panel.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
+        if self.zone.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
         } else if over.is_some_and(clickable) {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -576,7 +575,7 @@ impl App {
     fn draw_audio(&self, painter: &Painter, layout: &AudioLayout) {
         let t = &self.theme;
         let zone = layout.zone;
-        panel::draw_ground(painter, t, zone, self.devices_panel.grip.held());
+        panel::draw_ground(painter, t, zone, self.zone.grip.held());
         for panel in [layout.outputs_panel, layout.inputs_panel, layout.settings_panel] {
             painter.rect_filled(panel, 4.0, t.strip);
         }

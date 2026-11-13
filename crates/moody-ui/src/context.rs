@@ -334,7 +334,7 @@ impl App {
         if !window.contains(p) {
             return None;
         }
-        let at = |app: &App| app.scroll_t + (p.x - lanes.left()) as f64 / app.pps;
+        let at = |app: &App| app.time_of(lanes, p.x);
         let place = |app: &mut App| {
             let secs = app.place_near(at(app), snap, &app.snap_points(false, false));
             app.act("cursor.set", json!({ "seconds": secs }));

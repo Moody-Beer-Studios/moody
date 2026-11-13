@@ -1602,7 +1602,7 @@ impl App {
             self.session.cancel_preview();
             self.press = Press::None;
             self.mixer.press = crate::mixer::MixPress::None;
-        } else if self.mixer_escape() || self.render_escape() {
+        } else if self.zone_grip_escape() || self.mixer_escape() {
         } else if matches!(self.press, Press::Header { .. }) {
             self.press = Press::None;
         } else if let Press::Grip { before, .. } = &self.press {

@@ -39,7 +39,7 @@ impl Rig {
 
     /// Frames until no relink or collect runs.
     fn media_done(&mut self) {
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + HUNG;
         while self.app.media_busy() {
             assert!(Instant::now() < deadline, "the media job never ended");
             std::thread::sleep(Duration::from_millis(2));

@@ -462,3 +462,30 @@ fn a_strip_with_more_fx_than_fit_says_how_many_more_and_its_list_scrolls() {
     rig.choose("Remove fx");
     assert!(rig.tracks()[0].props.fx.iter().all(|s| s.id != last));
 }
+
+#[test]
+fn the_monitor_fx_list_scrolls_to_its_last_fx_however_many_are_not_in_sight() {
+    let mut rig = Rig::new("mixer-monitor-fx-more");
+    for _ in 0..16 {
+        rig.app.run_menu_with("monitor.add_fx", serde_json::json!({ "kind": "utility" }));
+    }
+    rig.open_mixer();
+    let monitor = rig.mixer().monitor;
+    // Enough out of sight that a row height off by two points loses one at the end.
+    assert!(monitor.fx_hidden >= 5, "{} shown, {} more", monitor.fx.len(), monitor.fx_hidden);
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -10_000.0),
+        modifiers: NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    rig.move_to(monitor.fx_area.center(), NONE);
+    rig.frame(vec![wheel], NONE);
+    rig.frame(vec![], NONE);
+    let scrolled = rig.mixer().monitor;
+    let last = rig.app.monitor_fx().last().unwrap().id;
+    assert_eq!(scrolled.fx_first, monitor.fx_hidden);
+    assert_eq!(scrolled.fx.last().map(|(id, _)| *id), Some(last), "the last is in sight");
+    assert_eq!(rig.mixer().scroll_x, 0.0);
+}

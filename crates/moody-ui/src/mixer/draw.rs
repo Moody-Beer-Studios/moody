@@ -6,7 +6,7 @@ impl App {
     pub(super) fn draw_mixer(&self, painter: &Painter, layout: &MixerLayout) {
         let t = &self.theme;
         let zone = layout.zone;
-        crate::panel::draw_ground(painter, t, zone, matches!(self.mixer.press, MixPress::Grip { .. }));
+        crate::panel::draw_ground(painter, t, zone, self.zone.grip.held());
         let area = painter.with_clip_rect(layout.area.intersect(zone));
         let project = self.session.project();
         let flat: Vec<(&Track, usize)> =

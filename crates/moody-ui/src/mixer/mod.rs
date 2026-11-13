@@ -349,18 +349,12 @@ enum Clicked {
     PluginParam(FxId, u32),
     EqBand(FxId, usize),
     Fx(FxId),
-    Grip,
     Monitor,
 }
 
 /// A press in the mixer, followed until it is let go.
 pub(crate) enum MixPress {
     None,
-    /// The top edge: `base` is how tall the zone was.
-    Grip {
-        at: f32,
-        base: f32,
-    },
     Fader {
         track: Option<TrackId>,
         at: f32,
@@ -582,7 +576,6 @@ impl App {
         }
     }
 
-    /// The fx of that id, with the strip it is on.
     /// The slot `fx` and the strip whose chain holds it (none for the master's, and for
     /// the monitor's, whose panel opens beside the master's too).
     pub(crate) fn find_fx(&self, fx: FxId) -> Option<(Option<TrackId>, FxSlot)> {
@@ -707,10 +700,6 @@ impl App {
                 let open = self.mixer.open_fx.is_some();
                 self.open_params(None);
                 open
-            }
-            MixPress::Grip { base, .. } => {
-                self.lower_h = base;
-                true
             }
             MixPress::PluginParam { fx, id, orig, value, .. } => {
                 if value != orig {

@@ -7,7 +7,7 @@
 //! `click.reset_bar`, `click.set_pattern`), so the palette and scripts can do the same.
 
 use crate::app::App;
-use crate::panel::{self, DoubleClick, GRIP_H, Grip, Lower, PAD};
+use crate::panel::{self, DoubleClick, GRIP_H, Lower, PAD};
 use crate::scroll::Spans;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_model::{CLICK_LEVELS, ClickPattern, ClickSound, Item, ItemId, TempoMap};
@@ -34,14 +34,13 @@ pub(crate) struct ClickPanel {
     /// How far the bars are scrolled, points.
     scroll: f32,
     paint: Option<Paint>,
-    grip: Grip,
     /// The bar whose number was last clicked, and when: a second click soon after resets it.
     head_click: DoubleClick<u32>,
 }
 
 impl Default for ClickPanel {
     fn default() -> Self {
-        ClickPanel { scroll: 0.0, paint: None, grip: Grip::default(), head_click: DoubleClick::default() }
+        ClickPanel { scroll: 0.0, paint: None, head_click: DoubleClick::default() }
     }
 }
 
@@ -240,21 +239,16 @@ impl App {
         }
         let layout = self.click_layout_in(zone);
         if let Some(p) = pointer.press()
-            && !self.click.grip.press(layout.grip, p, now, &mut self.lower_h, self.zone.window_h)
+            && !self.press_zone_grip(layout.grip, p, now)
         {
             self.click_press(p, &layout, now, command);
         }
-        if let Some(h) = self.click.grip.drag(down, hover, self.zone.window_h) {
-            self.lower_h = h;
-        }
+        self.follow_zone_grip(pointer);
         if let (true, Some(p), Some(paint)) = (down, hover, self.click.paint.clone()) {
             self.click_paint(p, &layout, paint, command);
         }
-        if released {
-            self.click.grip.release();
-            if self.click.paint.take().is_some() {
-                self.session.commit_preview();
-            }
+        if released && self.click.paint.take().is_some() {
+            self.session.commit_preview();
         }
         if over.is_some() {
             let d = crate::scroll::wheel(&events);
@@ -263,7 +257,7 @@ impl App {
         }
         let spans = Spans::stacked(self.click_bar_widths(), 0.0, BAR_GAP);
         self.click.scroll = self.click.scroll.clamp(0.0, spans.most(layout.strip.width()));
-        let icon = if self.click.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
+        let icon = if self.zone.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
             Some(CursorIcon::ResizeVertical)
         } else if self.click.paint.is_some()
             || over.is_some_and(|p| layout.bars.iter().any(|b| b.cells.iter().any(|c| c.contains(p))))
@@ -355,7 +349,7 @@ impl App {
     fn draw_click(&self, painter: &Painter, layout: &ClickLayout) {
         let t = &self.theme;
         let zone = layout.zone;
-        panel::draw_ground(painter, t, zone, self.click.grip.held());
+        panel::draw_ground(painter, t, zone, self.zone.grip.held());
         let small = FontId::proportional(10.0);
         let body = FontId::proportional(11.0);
         let title = FontId::proportional(13.0);

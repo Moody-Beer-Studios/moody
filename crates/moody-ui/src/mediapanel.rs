@@ -12,7 +12,7 @@
 
 use crate::app::App;
 use crate::loader::Loaded;
-use crate::panel::{self, Grip, Lower, PAD};
+use crate::panel::{self, Lower, PAD};
 use crate::relink::{self, How, Outcome, Task, ToCollect};
 use crate::scroll::Spans;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
@@ -60,7 +60,6 @@ pub(crate) struct MediaPanel {
     /// The line chosen: the missing file a chosen file is for.
     pub chosen: Option<SourceId>,
     scroll: f32,
-    grip: Grip,
     /// How many offline files the status line has told of.
     told: usize,
     /// How often the system's chooser was asked for; tests count it, as none opens there.
@@ -79,7 +78,6 @@ impl Default for MediaPanel {
             task: None,
             chosen: None,
             scroll: 0.0,
-            grip: Grip::default(),
             told: 0,
             asked: 0,
             picked: Rc::default(),
@@ -477,16 +475,11 @@ impl App {
             }
         }
         if let Some(p) = pointer.press()
-            && !self.files.grip.press(layout.grip, p, pointer.now, &mut self.lower_h, self.zone.window_h)
+            && !self.press_zone_grip(layout.grip, p, pointer.now)
         {
             self.media_press(p, &layout);
         }
-        if let Some(h) = self.files.grip.drag(pointer.down, pointer.hover, self.zone.window_h) {
-            self.lower_h = h;
-        }
-        if pointer.released {
-            self.files.grip.release();
-        }
+        self.follow_zone_grip(pointer);
         if over.is_some_and(|p| layout.list.contains(p)) {
             self.files.scroll -= crate::scroll::wheel(&events).y;
         }
@@ -496,7 +489,7 @@ impl App {
         let pointing = can(layout.relink, !self.files.offline.is_empty() && !busy)
             || can(layout.collect, !busy)
             || layout.job.and_then(|(_, c)| c).is_some_and(|c| can(c, true));
-        if self.files.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
+        if self.zone.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
         } else if pointing {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -527,7 +520,7 @@ impl App {
     fn draw_media(&self, painter: &Painter, layout: &MediaLayout, hovering: bool) {
         let t = &self.theme;
         let zone = layout.zone;
-        panel::draw_ground(painter, t, zone, self.files.grip.held());
+        panel::draw_ground(painter, t, zone, self.zone.grip.held());
         let small = FontId::proportional(10.0);
         let body = FontId::proportional(11.0);
         let rows = self.media_rows();

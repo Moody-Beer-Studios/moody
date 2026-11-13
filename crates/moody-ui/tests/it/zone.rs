@@ -6,6 +6,7 @@
 use crate::rig::*;
 use eframe::egui::{Key, vec2};
 use moody_engine::SimSpec;
+use moody_engine::render::{Range, Source};
 use serde_json::json;
 
 /// Fails when the zone, as it is now and at its least, draws text cut by an edge.
@@ -79,19 +80,32 @@ fn every_panel_of_the_lower_zone_keeps_its_text_inside_the_zone_at_any_height() 
     keeps_to_its_room(&mut rig, "a monitor fx");
     rig.key(Key::Escape, NONE);
 
-    // Every track and the master ticked for the whole song: a file each.
+    // Every track and the master ticked: a file each, enough that the lists scroll. Each
+    // a tenth of a second with no tail, so that a busy machine renders them soon; the
+    // deadline is only there so that a render that hangs fails.
+    rig.app.session_mut().view_mut().range = Some((0.0, 0.1));
     rig.app.run_menu("render.panel");
     rig.frame(vec![], NONE);
-    let song = rig.app.render_layout().unwrap().column(moody_engine::render::Range::Song).unwrap();
-    rig.click(song.center(), NONE);
+    let panel = rig.app.render_layout().unwrap();
+    rig.click(panel.cell(Source::Master, Range::Song).unwrap().center(), NONE);
+    rig.click(panel.column(Range::Selection).unwrap().center(), NONE);
+    rig.click(panel.field(moody_ui::Field::Tail).unwrap().center(), NONE);
+    rig.text("0");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.render_settings().tail, Some(0.0));
+    let ticks = rig.app.render_ticks();
+    assert!(ticks.len() == rig.tracks().len() + 1 && ticks.iter().all(|(_, r)| *r == Range::Selection), "{ticks:?}");
     rig.app.run_menu("render.start");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let deadline = std::time::Instant::now() + HUNG;
     while rig.app.rendering() {
         assert!(std::time::Instant::now() < deadline, "the render never ended");
         std::thread::sleep(std::time::Duration::from_millis(5));
         rig.frame(vec![], NONE);
     }
     assert!(rig.app.render_shown());
+    let results = &rig.app.render_results()[0];
+    assert_eq!(results.len(), ticks.len());
+    assert!(results.iter().all(|r| r.outcome == moody_engine::render::Outcome::Wrote), "{results:?}");
     keeps_to_its_room(&mut rig, "the Render panel with a render done");
 
     rig.app.run_menu("click.toggle");
@@ -168,4 +182,87 @@ fn a_short_zone_folds_the_sends_drops_the_eq_thumbnail_and_shrinks_the_fx_lists_
     rig.click(short.send_add.unwrap().center(), NONE);
     assert!(rig.app.palette().is_some(), "the palette asks where to");
     rig.key(Key::Escape, NONE);
+}
+
+/// The point on the lower zone's top edge where it is dragged from.
+fn zone_edge(rig: &Rig) -> eframe::egui::Pos2 {
+    let zone = rig.app.lower_zone().expect("the lower zone is not shown");
+    zone.center_top() + vec2(0.0, 2.0)
+}
+
+#[test]
+fn escape_puts_back_the_height_of_whichever_panel_is_being_resized() {
+    let mut rig = Rig::new("zone-escape-grip");
+    for (what, command) in [
+        ("the mixer", "view.toggle_mixer"),
+        ("the Render panel", "render.panel"),
+        ("the Audio panel", "audio.panel"),
+        ("the Click panel", "click.panel"),
+        ("the Media panel", "media.panel"),
+    ] {
+        rig.app.run_menu(command);
+        rig.frame(vec![], NONE);
+        let tall = rig.app.lower_zone().unwrap().height();
+        let edge = zone_edge(&rig);
+        rig.press(edge, NONE);
+        rig.move_to(edge + vec2(0.0, 60.0), NONE);
+        rig.frame(vec![], NONE);
+        assert!(rig.app.lower_zone().unwrap().height() < tall - 50.0, "{what}: the drag moved the edge");
+        rig.key(Key::Escape, NONE);
+        rig.frame(vec![], NONE);
+        assert_eq!(rig.app.lower_zone().unwrap().height(), tall, "{what}: Escape put the height back");
+        // The rest of the drag does nothing more.
+        rig.move_to(edge + vec2(0.0, 120.0), NONE);
+        rig.release(edge + vec2(0.0, 120.0), NONE);
+        rig.frame(vec![], NONE);
+        assert_eq!(rig.app.lower_zone().unwrap().height(), tall, "{what}: the edge is let go");
+        rig.app.run_menu(command);
+        assert!(rig.app.lower_zone().is_none(), "{what}");
+    }
+}
+
+#[test]
+fn a_panel_hidden_or_switched_while_its_edge_is_held_lets_go_of_it() {
+    let mut rig = Rig::new("zone-hide-grip");
+    let panels = ["view.toggle_mixer", "render.panel", "audio.panel", "click.panel", "media.panel"];
+    for (n, command) in panels.into_iter().enumerate() {
+        // Hidden, then shown again with the button still down.
+        rig.app.run_menu(command);
+        rig.frame(vec![], NONE);
+        let tall = rig.app.lower_zone().unwrap().height();
+        let edge = zone_edge(&rig);
+        rig.press(edge, NONE);
+        rig.move_to(edge + vec2(0.0, 40.0), NONE);
+        rig.app.run_menu(command);
+        rig.frame(vec![], NONE);
+        rig.app.run_menu(command);
+        rig.frame(vec![], NONE);
+        let held = rig.app.lower_zone().unwrap().height();
+        assert!(held < tall - 30.0, "{command}: the drag moved the edge");
+        rig.move_to(edge + vec2(0.0, 100.0), NONE);
+        rig.frame(vec![], NONE);
+        assert_eq!(rig.app.lower_zone().unwrap().height(), held, "{command}: shown again, it does not follow the pointer");
+        rig.release(edge + vec2(0.0, 100.0), NONE);
+        // Switched to the next panel, and back, with the button still down.
+        let other = panels[(n + 1) % panels.len()];
+        rig.press(zone_edge(&rig), NONE);
+        rig.move_to(zone_edge(&rig) + vec2(0.0, -40.0), NONE);
+        rig.app.run_menu(other);
+        rig.frame(vec![], NONE);
+        rig.app.run_menu(command);
+        rig.frame(vec![], NONE);
+        let held = rig.app.lower_zone().unwrap().height();
+        rig.move_to(zone_edge(&rig) + vec2(0.0, -150.0), NONE);
+        rig.frame(vec![], NONE);
+        assert_eq!(rig.app.lower_zone().unwrap().height(), held, "{command}: switched back, it does not follow the pointer");
+        rig.release(zone_edge(&rig), NONE);
+        rig.app.run_menu(command);
+        assert!(rig.app.lower_zone().is_none(), "{command}");
+        // Back to the height it started from, for the next.
+        rig.app.run_menu(command);
+        rig.frame(vec![], NONE);
+        rig.double_click(zone_edge(&rig));
+        rig.app.run_menu(command);
+        rig.frame(vec![], NONE);
+    }
 }

@@ -13,7 +13,7 @@
 use crate::app::App;
 use crate::field::TextField;
 use crate::palette::Choice;
-use crate::panel::{self, Grip, Lower, SETTING_H};
+use crate::panel::{self, Lower, SETTING_H};
 use crate::scroll::Spans;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
@@ -96,7 +96,6 @@ pub(crate) struct RenderPanel {
     jobs_scroll: f32,
     preview_scroll: f32,
     settings_scroll: f32,
-    grip: Grip,
     /// A button that opens the palette, pressed: it opens on the release, as the palette
     /// closes on a press outside it.
     asking: Option<(&'static str, Rect)>,
@@ -116,7 +115,6 @@ impl Default for RenderPanel {
             jobs_scroll: 0.0,
             preview_scroll: 0.0,
             settings_scroll: 0.0,
-            grip: Grip::default(),
             asking: None,
             revealed: Vec::new(),
         }
@@ -663,17 +661,6 @@ impl App {
         }
     }
 
-    /// Escape: ends a drag of the zone's edge as it began. Whether it did.
-    pub(crate) fn render_escape(&mut self) -> bool {
-        match self.render.grip.escape() {
-            Some(base) => {
-                self.lower_h = base;
-                true
-            }
-            None => false,
-        }
-    }
-
     fn render_layout_in(&self, zone: Rect) -> RenderLayout {
         let mut out = RenderLayout::empty(zone);
         out.grip = panel::grip_rect(zone);
@@ -817,20 +804,16 @@ impl App {
             }
         }
         if let Some(p) = pointer.press()
-            && !self.render.grip.press(layout.grip, p, pointer.now, &mut self.lower_h, self.zone.window_h)
+            && !self.press_zone_grip(layout.grip, p, pointer.now)
         {
             self.render_press(p, &layout);
         }
-        if let Some(h) = self.render.grip.drag(pointer.down, hover, self.zone.window_h) {
-            self.lower_h = h;
-        }
-        if released {
-            self.render.grip.release();
-            if let Some((id, rect)) = self.render.asking.take()
-                && hover.is_some_and(|p| rect.contains(p))
-            {
-                self.run_menu(id);
-            }
+        self.follow_zone_grip(pointer);
+        if released
+            && let Some((id, rect)) = self.render.asking.take()
+            && hover.is_some_and(|p| rect.contains(p))
+        {
+            self.run_menu(id);
         }
         // The wheel scrolls the list under it: the matrix down and across, the settings,
         // the names to be written, the jobs.
@@ -855,7 +838,7 @@ impl App {
         let matrix = layout.matrix;
         let most = vec2(most(columns, matrix.width() - NAME_W), most(rows, matrix.height() - HEAD_H));
         self.render.scroll = self.render.scroll.clamp(egui::Vec2::ZERO, most);
-        let icon = if self.render.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
+        let icon = if self.zone.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
             Some(CursorIcon::ResizeVertical)
         } else if over.is_some_and(|p| layout.fields.iter().any(|(_, r)| r.contains(p))) {
             Some(CursorIcon::Text)
@@ -958,7 +941,7 @@ impl App {
     fn draw_render(&self, painter: &Painter, layout: &RenderLayout) {
         let t = &self.theme;
         let zone = layout.zone;
-        panel::draw_ground(painter, t, zone, self.render.grip.held());
+        panel::draw_ground(painter, t, zone, self.zone.grip.held());
         for panel in [layout.matrix, layout.settings, layout.output] {
             painter.rect_filled(panel, 4.0, t.strip);
         }

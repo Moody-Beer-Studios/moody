@@ -84,16 +84,18 @@ pub(crate) fn inner(zone: Rect) -> Rect {
     Rect::from_min_max(zone.min + vec2(PAD, GRIP_H + PAD - 2.0), zone.max - vec2(PAD, PAD))
 }
 
-/// Where the zone was drawn last frame and which panel it showed, and the window's height,
-/// which bounds how tall it can be dragged.
+/// Where the zone was drawn last frame and which panel it showed, the window's height,
+/// which bounds how tall it can be dragged, and its top edge: one for every panel, so that
+/// Escape and hiding the panel let go of it whichever panel holds it.
 pub(crate) struct Zone {
     shown: Option<(Lower, Rect)>,
     pub window_h: f32,
+    pub grip: Grip,
 }
 
 impl Default for Zone {
     fn default() -> Self {
-        Zone { shown: None, window_h: 900.0 }
+        Zone { shown: None, window_h: 900.0, grip: Grip::default() }
     }
 }
 
@@ -154,6 +156,8 @@ impl Grip {
     /// gives the zone its height until dragged. Whether it was on the edge.
     pub fn press(&mut self, grip: Rect, p: Pos2, now: f64, lower_h: &mut f32, window_h: f32) -> bool {
         if !grip.contains(p) {
+            // A press elsewhere in between is not a double click on the edge.
+            self.clicked.forget();
             return false;
         }
         if self.clicked.second((), now) {
@@ -188,6 +192,7 @@ impl Grip {
 
 /// The pointer as a panel takes it in a frame. While the palette, a menu or the input menu
 /// lies over the window, it is not over the zone and presses nothing there.
+#[derive(Clone, Copy)]
 pub(crate) struct Pointer {
     pub hover: Option<Pos2>,
     /// Where it is, when that is in the zone.
@@ -216,9 +221,34 @@ impl App {
         self.lower = if self.lower == Some(lower) { None } else { Some(lower) };
         self.finish_level_edit(true);
         self.finish_render_edit(true);
-        // A filter out of sight takes no more typing.
+        // A filter out of sight takes no more typing, and an edge out of sight is let go:
+        // the next press on it starts afresh.
         self.mixer.filtering = false;
         self.mixer.press = crate::mixer::MixPress::None;
+        self.zone.grip = Grip::default();
+    }
+
+    /// A press at `p` on the zone's edge `grip`: dragged from here, or a double click gives
+    /// the zone its height back. Whether it was on the edge.
+    pub(crate) fn press_zone_grip(&mut self, grip: Rect, p: Pos2, now: f64) -> bool {
+        self.zone.grip.press(grip, p, now, &mut self.lower_h, self.zone.window_h)
+    }
+
+    /// The edge as `pointer` holds it: the zone as tall as it is dragged, until let go.
+    pub(crate) fn follow_zone_grip(&mut self, pointer: Pointer) {
+        if let Some(h) = self.zone.grip.drag(pointer.down, pointer.hover, self.zone.window_h) {
+            self.lower_h = h;
+        }
+        if pointer.released {
+            self.zone.grip.release();
+        }
+    }
+
+    /// Escape: the zone's edge, while it is dragged, goes back to where it was. Whether it did.
+    pub(crate) fn zone_grip_escape(&mut self) -> bool {
+        let Some(base) = self.zone.grip.escape() else { return false };
+        self.lower_h = base;
+        true
     }
 
     /// Where the lower zone was drawn last frame, whichever panel it shows.

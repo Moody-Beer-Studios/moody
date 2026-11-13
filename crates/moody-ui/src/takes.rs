@@ -161,7 +161,7 @@ impl App {
         let spot = self.spot(p.y - lanes.top() + self.scroll_y).filter(|s| s.lane.is_none() && lanes.contains(p))?;
         let id = self.track_rows().get(spot.row)?.track;
         let track = self.session.project().track(id).filter(|t| t.has_takes())?;
-        let x = |t: f64| lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
+        let x = |t: f64| self.x_of(lanes, t);
         let near = handles(track).into_iter().filter(|b| (x(*b) - p.x).abs() <= 4.0);
         near.min_by(|a, b| (x(*a) - p.x).abs().total_cmp(&(x(*b) - p.x).abs())).map(|at| (id, at))
     }
@@ -181,7 +181,7 @@ impl App {
         let row = &self.track_rows()[row];
         let track = self.session.project().track(row.track)?;
         let lane = track.lane(*row.lanes.get(n)?)?;
-        let t = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
+        let t = self.time_of(lanes, p.x);
         let item = lane.items.iter().rfind(|i| t >= i.start && t < i.end())?;
         let (x, w) = (((t - item.start) * self.pps) as f32, (item.len * self.pps) as f32);
         // The item is drawn from 2 points under the top of its row, 5 short of it.
@@ -252,7 +252,7 @@ impl App {
             let Some(Spot { row, lane: Some(n) }) = self.spot(p.y - lanes.top() + self.scroll_y) else { return false };
             // A swipe on the empty row has no lane to give the range to, and starts nothing.
             let Some(&lane) = self.track_rows()[row].lanes.get(n) else { return true };
-            let at = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
+            let at = self.time_of(lanes, p.x);
             let from = self.place_near(at, snap, &self.snap_points(false, false));
             self.press = Press::Swipe { lane, from, at: p, moved: false };
             return true;
@@ -320,7 +320,7 @@ impl App {
         let points = self.snap_points(false, false);
         match self.press {
             Press::Swipe { lane, from, .. } => {
-                let t = self.place_near(self.scroll_t + (p.x - lanes.left()) as f64 / self.pps, snap, &points);
+                let t = self.place_near(self.time_of(lanes, p.x), snap, &points);
                 if (t - from).abs() < 1e-6 {
                     self.session.cancel_preview();
                 } else {
@@ -374,14 +374,14 @@ impl App {
         // The held one follows the drag, so it is known by the pointer, not by where it was.
         let held = matches!(self.press, Press::Boundary { track: id, .. } if id == track.id);
         let lit = lit.or_else(|| {
-            let t = hover.filter(|_| held).map(|p| self.scroll_t + (p.x - c.lanes.left()) as f64 / self.pps)?;
+            let t = hover.filter(|_| held).map(|p| self.time_of(c.lanes, p.x))?;
             handles(track).into_iter().min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()))
         });
         let height = self.height_of(track.id);
         let row = Rect::from_min_max(pos2(c.lanes.left(), y0), pos2(c.lanes.right(), y0 + height));
-        let pointed = hover.filter(|p| row.contains(*p)).map(|p| self.scroll_t + (p.x - c.lanes.left()) as f64 / self.pps);
+        let pointed = hover.filter(|p| row.contains(*p)).map(|p| self.time_of(c.lanes, p.x));
         for at in handles(track) {
-            let x = c.lanes.left() + ((at - self.scroll_t) * self.pps) as f32;
+            let x = self.x_of(c.lanes, at);
             let hot = lit == Some(at);
             let near =
                 pointed.is_some_and(|t| track.comps.iter().any(|c| c.start <= at && at <= c.end && c.start <= t && t < c.end));
@@ -432,7 +432,7 @@ impl App {
         let regions = track.regions();
         let audition = self.session.view().audition;
         let sub_h = row.sub;
-        let to_x = |t: f64| c.lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
+        let to_x = |t: f64| self.x_of(c.lanes, t);
         let (t_left, t_right) = (self.scroll_t, self.scroll_t + c.lanes.width() as f64 / self.pps);
         for (n, id) in row.lanes.iter().enumerate() {
             let Some(lane) = track.lane(*id) else { continue };

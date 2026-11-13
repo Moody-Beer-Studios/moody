@@ -56,7 +56,7 @@ impl Rig {
 
     /// Lets frames pass until no render runs, for at most a while.
     fn rendered(&mut self) {
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + HUNG;
         while self.app.rendering() {
             assert!(Instant::now() < deadline, "the render never ended");
             std::thread::sleep(Duration::from_millis(5));

@@ -34,7 +34,7 @@ fn with_gain(rig: &mut Rig, gain: f64) -> moody_model::FxId {
 
 /// Frames until the freezes are done, in window time and real time.
 fn until_frozen(rig: &mut Rig, track: TrackId) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let deadline = std::time::Instant::now() + HUNG;
     while rig.app.freeze_state(track) != moody_ui::FreezeState::Frozen {
         assert!(std::time::Instant::now() < deadline, "never frozen: {:?} {}", rig.app.freeze_state(track), rig.app.message());
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -214,7 +214,7 @@ fn an_empty_track_is_not_frozen_and_the_status_line_says_why() {
 
 /// Waits for the renders the window runs.
 fn rendered(rig: &mut Rig) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let deadline = std::time::Instant::now() + HUNG;
     while rig.app.rendering() {
         assert!(std::time::Instant::now() < deadline, "the render never ended");
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -239,7 +239,7 @@ fn it_plays_on_while_a_track_freezes_and_a_render_of_the_frozen_mix_is_the_live_
     rig.key(Key::Space, NONE);
     rig.app.run_menu("track.freeze");
     // Playing on, block after block, while it renders and is swapped in.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let deadline = std::time::Instant::now() + HUNG;
     let mut quiet = 0;
     while rig.app.freeze_state(track) != moody_ui::FreezeState::Frozen {
         assert!(std::time::Instant::now() < deadline, "never frozen: {}", rig.app.message());

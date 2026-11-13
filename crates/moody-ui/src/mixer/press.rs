@@ -5,7 +5,8 @@ use super::*;
 
 impl App {
     pub(super) fn mixer_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let Pointer { hover, over, pressed, down, released, now } = self.pointer_in(ui, zone);
+        let pointer = self.pointer_in(ui, zone);
+        let Pointer { hover, over, pressed, down, released, now } = pointer;
         let (secondary, mods, events) =
             ui.input(|i| (i.pointer.button_pressed(egui::PointerButton::Secondary), i.modifiers, i.events.clone()));
 
@@ -34,6 +35,7 @@ impl App {
         if let Some(p) = over.filter(|_| pressed) {
             self.mixer_press(p, &layout, mods, now);
         }
+        self.follow_zone_grip(pointer);
         if let (true, Some(p)) = (down, hover) {
             self.mixer_drag(p, &layout, mods);
         }
@@ -59,9 +61,7 @@ impl App {
                 let most = (params.list_h - params.list.height()).max(0.0);
                 self.mixer.param_scroll = (self.mixer.param_scroll - d.y).clamp(0.0, most);
             } else if monitor.fx_hidden > 0 && monitor.fx_area.contains(p) {
-                // A row at a time, as a strip's fx list scrolls.
-                let most = monitor.fx_hidden as f32 * BUTTON_H;
-                self.mixer.monitor_scroll = (self.mixer.monitor_scroll - d.y).clamp(0.0, most);
+                self.mixer.monitor_scroll = (self.mixer.monitor_scroll - d.y).clamp(0.0, monitor.fx_scroll_most());
             } else if let Some(strip) = fx_list {
                 let most = strip.fx_hidden as f32 * ROW_H;
                 let scroll = self.mixer.fx_scroll.entry(strip.track).or_default();
@@ -77,7 +77,8 @@ impl App {
         }
 
         let icon = match &self.mixer.press {
-            MixPress::Grip { .. } | MixPress::Fader { .. } => Some(CursorIcon::ResizeVertical),
+            _ if self.zone.grip.held() => Some(CursorIcon::ResizeVertical),
+            MixPress::Fader { .. } => Some(CursorIcon::ResizeVertical),
             MixPress::Pan { .. } | MixPress::Send { .. } | MixPress::Param { .. } | MixPress::PluginParam { .. } => {
                 Some(CursorIcon::ResizeHorizontal)
             }
@@ -111,12 +112,9 @@ impl App {
         if self.mixer.wheel_q.take().is_some() {
             self.session.commit_preview();
         }
-        if layout.grip().contains(p) {
-            if self.double(Clicked::Grip, now) {
-                self.lower_h = LOWER_H;
-            } else {
-                self.mixer.press = MixPress::Grip { at: p.y, base: self.lower_height(self.zone.window_h) };
-            }
+        if self.press_zone_grip(layout.grip(), p, now) {
+            // Nor is a press on another control after it a double click there.
+            self.mixer.clicked.forget();
             return;
         }
         if let Some(params) = layout.params.as_ref().filter(|ps| ps.rect.contains(p)) {
@@ -266,9 +264,6 @@ impl App {
         }
         match self.mixer.press {
             MixPress::None | MixPress::Plus { .. } => {}
-            MixPress::Grip { at, base } => {
-                self.lower_h = crate::panel::dragged(base, at, p.y, self.zone.window_h);
-            }
             // Where the pointer is back where it was pressed, the value is what it was:
             // a click is not an edit, and the law's round trip does not creep.
             MixPress::Monitor { at, orig, span } => {
@@ -402,13 +397,14 @@ impl App {
             }
             // Kept once let go, not at every step of the drag.
             MixPress::Monitor { .. } => self.set_monitor(|_| {}, true),
-            MixPress::None | MixPress::Grip { .. } | MixPress::Fx { .. } | MixPress::PluginParam { .. } => {}
+            MixPress::None | MixPress::Fx { .. } | MixPress::PluginParam { .. } => {}
             _ => self.session.commit_preview(),
         }
     }
 
     fn mixer_context(&mut self, p: Pos2, layout: &MixerLayout) {
         self.mixer.press = MixPress::None;
+        self.zone.grip.release();
         self.finish_level_edit(true);
         let Some(strip) = layout.strip_at(p).cloned() else { return };
         let target = if let Some((fx, _)) = strip.fx.iter().find(|(_, r)| r.contains(p)) {

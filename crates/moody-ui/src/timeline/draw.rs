@@ -103,7 +103,7 @@ impl App {
         self.draw_hot_zone(&d, later.hot.as_ref());
         self.draw_band(&d);
         self.draw_lanes(painter, rect, lanes);
-        self.draw_header_drop(painter, lanes);
+        self.draw_header_drop(painter, lanes, &f.rows);
         self.draw_playhead(&d);
         self.draw_borders(&d);
         self.draw_input_menu(&d);

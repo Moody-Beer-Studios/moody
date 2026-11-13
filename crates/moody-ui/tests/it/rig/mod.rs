@@ -984,3 +984,8 @@ fn cut_texts(shape: &egui::Shape, clip: egui::Rect, zone: egui::Rect, cut: &mut 
         _ => {}
     }
 }
+
+/// How long a test waits for work in the background (a render, a freeze, a media job)
+/// before it calls it hung: far longer than any takes, as that work runs at a lowered
+/// priority and a machine under heavy load can starve it for a long while.
+pub const HUNG: std::time::Duration = std::time::Duration::from_secs(600);

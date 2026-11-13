@@ -12,7 +12,7 @@ impl App {
     pub(crate) fn range_markers(&self, lanes: Rect) -> Option<(Pos2, Pos2)> {
         let (start, end) = self.session.view().range?;
         let y = self.ruler_rect(lanes).top() + RULER_H * 0.75;
-        let x = |t: f64| lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
+        let x = |t: f64| self.x_of(lanes, t);
         Some((pos2(x(start), y), pos2(x(end), y)))
     }
 
@@ -21,7 +21,7 @@ impl App {
     pub(crate) fn ruler_band(&self, lanes: Rect) -> Option<(f32, f32)> {
         let view = self.session.view();
         let (start, end) = view.range.or(view.range_off)?;
-        let x = |t: f64| lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
+        let x = |t: f64| self.x_of(lanes, t);
         Some((x(start), x(end)))
     }
 
@@ -106,10 +106,8 @@ impl App {
     /// The time a press on the range starts from: the far end when `p` is on an edge of
     /// the range and the Range tool is in hand, else the snapped time under `p`.
     pub(super) fn range_anchor(&self, p: Pos2, lanes: Rect, snap: bool) -> (f64, bool) {
-        let at = |app: &Self| {
-            app.place_near(app.scroll_t + (p.x - lanes.left()) as f64 / app.pps, snap, &app.snap_points(false, false))
-        };
-        let x = |t: f64| lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
+        let at = |app: &Self| app.place_near(app.time_of(lanes, p.x), snap, &app.snap_points(false, false));
+        let x = |t: f64| self.x_of(lanes, t);
         let edge =
             self.session.view().range.filter(|_| self.tool == RANGE).and_then(|(a, b)| {
                 [(a, b), (b, a)].into_iter().find(|(near, _)| (x(*near) - p.x).abs() <= 5.0).map(|(_, far)| far)
@@ -128,7 +126,7 @@ impl App {
         }
         *moved = true;
         let anchor = *anchor;
-        let t = self.place_near(self.scroll_t + (p.x - lanes.left()) as f64 / self.pps, snap, &self.snap_points(false, false));
+        let t = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
         if (t - anchor).abs() > 1e-6 {
             self.act("range.set", json!({ "start": t.min(anchor), "end": t.max(anchor) }));
         }
@@ -141,10 +139,9 @@ impl App {
         if !(p.y < rect.top() + RULER_H && p.x >= lanes.left()) {
             return false;
         }
-        if self.marker_at(p, lanes).is_some() {
+        if let Some(anchor) = self.marker_at(p, lanes) {
             // A marker of the range moves that edge and leaves the playhead alone.
             let before = self.session.view().range;
-            let anchor = self.marker_at(p, lanes).unwrap_or_default();
             self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: false, click_toggles: false };
             return true;
         }

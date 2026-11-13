@@ -354,3 +354,21 @@ fn the_arrow_keys_and_return_work_the_menu() {
     assert_eq!(rig.items(1).len(), 0);
     assert_eq!(rig.undo_title(), Some("Delete items".into()));
 }
+
+#[test]
+fn a_ctrl_press_let_go_under_the_palette_opens_no_menu_at_the_next_click_there() {
+    let mut rig = Rig::new("context-ctrl-stale");
+    let at = rig.at(2.0, 1, 0.6);
+    rig.press(at, CTRL);
+    // The palette opens while the button is down, and is over the timeline when let go.
+    rig.app.run_menu("palette.open");
+    rig.frame(vec![], CTRL);
+    rig.release(at, CTRL);
+    assert!(rig.app.palette().is_some());
+    assert!(rig.app.context_menu().is_none());
+    // A plain click there closes the palette, and is not a ⌃-click.
+    rig.wait(1.0);
+    rig.click(at, NONE);
+    assert!(rig.app.palette().is_none());
+    assert!(rig.app.context_menu().is_none(), "a plain click opened {:?}", rig.app.context_menu());
+}

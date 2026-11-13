@@ -238,7 +238,7 @@ impl App {
     /// What the rubber band `band` touches, in lanes at `lanes`: items of tracks' own rows,
     /// the comps of those with takes, and the items of the lane rows shown under them.
     fn touched(&self, band: Rect, lanes: Rect) -> (BTreeSet<ItemId>, BTreeSet<CompId>) {
-        let time = |x: f32| self.scroll_t + (x - lanes.left()) as f64 / self.pps;
+        let time = |x: f32| self.time_of(lanes, x);
         let (t0, t1) = (time(band.left()), time(band.right()));
         let (y0, y1) = (band.top() - lanes.top() + self.scroll_y, band.bottom() - lanes.top() + self.scroll_y);
         let over = |a: f32, len: f32| a < y1 && a + len > y0;

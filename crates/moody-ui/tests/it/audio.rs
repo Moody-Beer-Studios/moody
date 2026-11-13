@@ -175,7 +175,7 @@ fn monitor_fx_are_heard_on_the_monitors_alone_kept_for_the_machine_and_never_ren
     // A render of the master is the mix, without it.
     rig.key(Key::Space, NONE);
     rig.app.run_menu("render.master");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = std::time::Instant::now() + HUNG;
     while rig.app.rendering() {
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(std::time::Duration::from_millis(5));

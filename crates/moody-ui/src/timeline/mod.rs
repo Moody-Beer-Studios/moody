@@ -309,6 +309,9 @@ impl App {
                 i.time,
             )
         });
+        // A `⌃`-press ends with its release, also one under the palette or a menu: else the
+        // next click there would be taken for its end.
+        let ctrl_press = if released { self.ctrl_press.take() } else { None };
         // The palette lies over the timeline and takes the pointer while it is open.
         let (hover, pressed, released) = match (&self.palette, &self.context) {
             (None, None) => (hover, pressed, released),
@@ -318,9 +321,8 @@ impl App {
         // having moved: `⌃`-drag slips an item's content, so the press is its own until then.
         let secondary = hover.is_some() && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary));
         let ctrl_only = mods.ctrl && !mods.mac_cmd && !mods.shift && !mods.alt;
-        let ctrl_click = released
-            && self.ctrl_press.take().zip(hover).is_some_and(|(at, p)| (at - p).length() < 3.0)
-            && !self.session.previewing();
+        let ctrl_click =
+            released && ctrl_press.zip(hover).is_some_and(|(at, p)| (at - p).length() < 3.0) && !self.session.previewing();
         if pressed {
             self.ctrl_press = ctrl_only.then(|| hover.unwrap_or_default());
         }
