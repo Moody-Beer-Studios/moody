@@ -26,6 +26,8 @@ pub(crate) enum Lower {
     Mixer,
     /// The Render panel (`render.rs`).
     Render,
+    /// The devices (`audio.rs`).
+    Audio,
 }
 
 impl Lower {
@@ -34,11 +36,12 @@ impl Lower {
         match self {
             Lower::Mixer => "mixer",
             Lower::Render => "render",
+            Lower::Audio => "audio",
         }
     }
 
     pub fn named(name: &str) -> Option<Self> {
-        [Lower::Mixer, Lower::Render].into_iter().find(|lower| lower.name() == name)
+        [Lower::Mixer, Lower::Render, Lower::Audio].into_iter().find(|lower| lower.name() == name)
     }
 }
 
@@ -246,6 +249,9 @@ pub struct StripLayout {
     /// The rows of the sends and their "+" row; the master has none.
     pub sends: Vec<(SendId, Rect)>,
     pub send_add: Option<Rect>,
+    /// Where it goes: the master, its folder, or device outputs (T-5); a click on it
+    /// chooses outputs.
+    pub output: Rect,
     pub pan: Option<Rect>,
     /// ø, M, S and R.
     pub buttons: Option<[Rect; 4]>,
@@ -311,6 +317,8 @@ pub struct MixerLayout {
     /// The tinted groups of the folders: the folder, and the rect around it and its tracks.
     pub groups: Vec<(TrackId, Rect)>,
     pub params: Option<ParamsLayout>,
+    /// The monitor section, right of the master (X-8).
+    pub monitor: crate::audio::MonitorLayout,
     /// How wide all the tracks' strips are together, and how far they are scrolled.
     pub content_w: f32,
     pub scroll_x: f32,
@@ -343,6 +351,7 @@ enum Clicked {
     EqBand(FxId, usize),
     Fx(FxId),
     Grip,
+    Monitor,
 }
 
 /// A press in the mixer, followed until it is let go.
@@ -355,6 +364,12 @@ pub(crate) enum MixPress {
     },
     Fader {
         track: Option<TrackId>,
+        at: f32,
+        orig: f64,
+        span: f32,
+    },
+    /// The monitor level: this machine's, not the document's, so no undo step.
+    Monitor {
         at: f32,
         orig: f64,
         span: f32,
@@ -547,8 +562,22 @@ impl App {
         // The sections are as tall in every strip, so that the strips line up.
         let top = zone.top() + GRIP_H + 8.0;
         let bottom = zone.bottom() - 10.0;
-        let fixed =
-            fxview::THUMB_H + 4.0 + 6.0 + 4.0 + 6.0 + PAN_H + 6.0 + BUTTON_H + 6.0 + LEVEL_H + 2.0 + NAME_H + 6.0 + MIN_FADER;
+        let fixed = fxview::THUMB_H
+            + 4.0
+            + 6.0
+            + 4.0
+            + 6.0
+            + ROW_H
+            + 4.0
+            + PAN_H
+            + 6.0
+            + BUTTON_H
+            + 6.0
+            + LEVEL_H
+            + 2.0
+            + NAME_H
+            + 6.0
+            + MIN_FADER;
         let room = (((bottom - top - fixed) / ROW_H).floor() as usize).max(2);
         let most_fx = flat.iter().map(|(t, _)| t.props.fx.len()).chain([master_fx]).max().unwrap_or(0);
         let most_sends = flat.iter().map(|(t, _)| t.props.sends.len()).max().unwrap_or(0);
@@ -559,7 +588,10 @@ impl App {
             let on = |track: Option<TrackId>| chain_of(self, track).iter().any(|s| s.id == fx);
             flat.iter().map(|(t, _)| Some(t.id)).chain([None]).find(|track| on(*track))
         });
-        let master_rect = Rect::from_min_max(pos2(zone.right() - GAP - STRIP_W, top), pos2(zone.right() - GAP, bottom));
+        let monitor_rect =
+            Rect::from_min_max(pos2(zone.right() - GAP - crate::audio::MONITOR_W, top), pos2(zone.right() - GAP, bottom));
+        let master_right = monitor_rect.left() - GAP;
+        let master_rect = Rect::from_min_max(pos2(master_right - STRIP_W, top), pos2(master_right, bottom));
         // The master stands apart from what scrolls, past a line.
         let apart = 3.0 * GAP;
         let mut params = None;
@@ -627,7 +659,9 @@ impl App {
             })
             .collect();
         strips.push(self.strip_layout(master_rect, None, fx_rows, send_rows));
-        MixerLayout { zone, area, strips, groups, params, content_w, scroll_x: self.mixer.scroll_x }
+        let master_fader = strips.last().map_or(monitor_rect, |m| m.fader);
+        let monitor = crate::audio::MonitorLayout::new(monitor_rect, master_fader, LEVEL_H, NAME_H);
+        MixerLayout { zone, area, strips, groups, params, monitor, content_w, scroll_x: self.mixer.scroll_x }
     }
 
     fn strip_layout(&self, rect: Rect, track: Option<&Track>, fx_rows: usize, send_rows: usize) -> StripLayout {
@@ -655,6 +689,8 @@ impl App {
             None => (Vec::new(), None),
         };
         y += send_rows as f32 * ROW_H + 6.0;
+        let output = row(y);
+        y += ROW_H + 4.0;
         let pan = track.map(|_| Rect::from_min_max(pos2(left, y), pos2(right, y + PAN_H)));
         y += PAN_H + 6.0;
         let buttons = track.map(|_| {
@@ -680,6 +716,7 @@ impl App {
             fx_hidden,
             sends,
             send_add,
+            output,
             pan,
             buttons,
             fader,
@@ -1184,6 +1221,23 @@ impl App {
         if let Some(params) = layout.params.as_ref().filter(|ps| ps.rect.contains(p)) {
             return self.press_param(p, params, now);
         }
+        let monitor = &layout.monitor;
+        if monitor.rect.contains(p) {
+            const TOGGLES: [&str; 4] =
+                ["monitor.toggle_dim", "monitor.toggle_mono", "monitor.toggle_swap", "monitor.toggle_mute"];
+            if let Some(n) = monitor.buttons.iter().position(|b| b.contains(p)) {
+                self.audio_command(TOGGLES[n], &Value::Null);
+            } else if monitor.fader.contains(p) {
+                if self.double(Clicked::Monitor, now) {
+                    self.set_monitor(|m| m.level_db = 0.0, true);
+                } else {
+                    let (foot, top) = monitor.travel();
+                    let orig = self.monitor_section().level_db;
+                    self.mixer.press = MixPress::Monitor { at: p.y, orig, span: foot - top };
+                }
+            }
+            return;
+        }
         let Some(strip) = layout.strip_at(p).cloned() else { return };
         let track = strip.track;
         if strip.eq.contains(p) {
@@ -1204,6 +1258,14 @@ impl App {
         } else if strip.fx_add.contains(p) {
             self.mixer.press =
                 MixPress::Plus { action: "fx.add", given: json!({ "track": chain_arg(track) }), rect: strip.fx_add };
+        } else if strip.output.contains(p) {
+            // A track in a folder plays through it: there is nothing to choose.
+            let slot = track.and_then(|id| self.session.project().slot_of(id));
+            let in_folder = slot.is_some_and(|s| matches!(s.parent, moody_model::Parent::Track(_)));
+            if !in_folder {
+                let given = json!({ "track": chain_arg(track) });
+                self.mixer.press = MixPress::Plus { action: "track.set_output", given, rect: strip.output };
+            }
         } else if let Some((send, row)) = strip.sends.iter().find(|(_, r)| r.contains(p)) {
             let send = *send;
             if self.double(Clicked::Send(send), now) {
@@ -1430,7 +1492,7 @@ impl App {
         let scale = if mods.shift { 0.1 } else { 1.0 };
         // A press that has become a drag is not the first of a double click.
         let far = match self.mixer.press {
-            MixPress::Fader { at, .. } => (p.y - at).abs() > 2.0,
+            MixPress::Fader { at, .. } | MixPress::Monitor { at, .. } => (p.y - at).abs() > 2.0,
             MixPress::Pan { at, .. } | MixPress::Send { at, .. } | MixPress::Param { at, .. } => (p.x - at).abs() > 2.0,
             MixPress::PluginParam { at, .. } => (p.x - at).abs() > 2.0,
             MixPress::Fx { moved, .. } => moved,
@@ -1448,6 +1510,10 @@ impl App {
             }
             // Where the pointer is back where it was pressed, the value is what it was:
             // a click is not an edit, and the law's round trip does not creep.
+            MixPress::Monitor { at, orig, span } => {
+                let db = if p.y == at { orig } else { fader_db(fader_pos(orig) + ((at - p.y) / span * scale) as f64) };
+                self.set_monitor(|m| m.level_db = db, false);
+            }
             MixPress::Fader { track, at, orig, span } => {
                 let db = if p.y == at { orig } else { fader_db(fader_pos(orig) + ((at - p.y) / span * scale) as f64) };
                 if p.y != at || self.session.previewing() {
@@ -1573,6 +1639,8 @@ impl App {
                     self.mixer.edit = Some(LevelEdit { track, text: TextField::selected(text), param: Some((fx, desc)) });
                 }
             }
+            // Kept once let go, not at every step of the drag.
+            MixPress::Monitor { .. } => self.set_monitor(|_| {}, true),
             MixPress::None | MixPress::Grip { .. } | MixPress::Fx { .. } | MixPress::PluginParam { .. } => {}
             _ => self.session.commit_preview(),
         }
@@ -1641,6 +1709,7 @@ impl App {
                 }
             }
         }
+        self.draw_monitor(painter, &layout.monitor, matches!(self.mixer.press, MixPress::Monitor { .. }));
         if let Some(params) = &layout.params {
             let on_master = params.rect.left() > layout.area.right();
             self.draw_params(if on_master { painter } else { &area }, params);
@@ -1795,6 +1864,18 @@ impl App {
         if let Some(add) = strip.send_add {
             text_in(add, add.left(), "+", &body, t.faint, Align2::CENTER_CENTER);
         }
+
+        // Where it goes: in the record colour when the device does not have those outputs.
+        let (to, missing) = self.output_label(track);
+        let routed = track.is_some_and(|tr| tr.props.output.is_some());
+        let ink = if missing {
+            t.armed
+        } else if routed {
+            t.accent
+        } else {
+            t.dim
+        };
+        text_in(strip.output, strip.output.left() + 2.0, &to, &small, ink, Align2::LEFT_CENTER);
 
         if let (Some(pan), Some(track)) = (strip.pan, track) {
             // The groove, lit from the middle to where the track stands, and the position

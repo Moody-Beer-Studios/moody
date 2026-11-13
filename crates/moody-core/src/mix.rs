@@ -7,7 +7,7 @@ use crate::actions::{ActionDef, GLOBAL, always, each_track, edit, has_tracks, to
 use crate::args::{Args, Param};
 use crate::session::Txn;
 use moody_dsp::fx::{BUILTINS, builtin};
-use moody_model::{FxId, FxKind, FxSlot, Op, Send, SendId, TrackId};
+use moody_model::{FxId, FxKind, FxSlot, Op, Output, Parent, Send, SendId, TrackId};
 
 pub(crate) fn actions() -> Vec<ActionDef> {
     const TARGET: &str = "A track's id, or \"master\"; empty is the selected tracks";
@@ -43,6 +43,14 @@ pub(crate) fn actions() -> Vec<ActionDef> {
     const SEND: &[Param] = &[Param::text("send", "A send's id", None)];
     const SEND_LEVEL: &[Param] = &[Param::text("send", "A send's id", None), Param::num("db", "Level in decibels", None)];
     const DB: &[Param] = &[Param::num("db", "Level in decibels", None)];
+    const OUTPUT: &[Param] = &[
+        Param::text(
+            "to",
+            "Device outputs, counted from 1: a pair as \"3-4\", one as \"3\"; \"master\" puts a track back on the master, and the master on 1-2",
+            None,
+        ),
+        Param::text("track", TARGET, Some("")),
+    ];
     vec![
         edit("track.toggle_phase", "Invert or restore track polarity", GLOBAL, &[], has_tracks, |t, _| {
             toggle_tracks(t, |p| &mut p.phase)
@@ -79,6 +87,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("send.toggle_mute", "Mute or unmute send", GLOBAL, SEND, always, |t, a| {
             edit_send(t, a, |sends, at| sends[at].mute = !sends[at].mute)
         }),
+        edit("track.set_output", "Set the outputs tracks play to", GLOBAL, OUTPUT, always, set_output),
         edit("master.set_gain", "Set master gain", GLOBAL, DB, always, |t, a| {
             let id = t.view.composition;
             let mut props = t.composition().props.clone();
@@ -304,4 +313,55 @@ fn edit_send(t: &mut Txn, a: &Args, change: impl FnOnce(&mut Vec<Send>, usize)) 
     let found = tracks.iter().find_map(|(track, _)| track.props.sends.iter().position(|s| s.id == id).map(|at| (track.id, at)));
     let Some((track, at)) = found else { return Err(Error::Refused(format!("there is no send {id} here"))) };
     each_one(t, track, |props| change(&mut props.sends, at))
+}
+
+/// What `track.set_output` was given: device outputs, or none of its own ("master").
+fn output_arg(text: &str) -> Result<Option<Output>, Error> {
+    let text = text.trim();
+    if text.is_empty() || ["master", "main", "mix"].contains(&text.to_lowercase().as_str()) {
+        return Ok(None);
+    }
+    let number = |s: &str| s.trim().parse::<u16>().ok().filter(|n| (1..=1024).contains(n));
+    let bad = || Error::Refused(format!("outputs are a pair such as \"3-4\", or one such as \"3\", not \"{text}\""));
+    match text.split_once(['-', '–']) {
+        Some((a, b)) => match (number(a), number(b)) {
+            (Some(a), Some(b)) if b == a + 1 => Ok(Some(Output::pair(a))),
+            (Some(_), Some(_)) => Err(Error::Refused("a pair is two outputs side by side, such as \"3-4\"".into())),
+            _ => Err(bad()),
+        },
+        None => number(text).map(|first| Some(Output { first, count: 1 })).ok_or_else(bad),
+    }
+}
+
+/// `track.set_output` (T-5): a top-level track to device outputs of its own instead of
+/// the master, or back; the master to other outputs than 1–2. A track inside a folder
+/// plays through it, so it is refused: the folder is what gets an output.
+fn set_output(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let output = output_arg(a.text("to"))?;
+    for chain in chains(t, a.text("track"))? {
+        match chain {
+            Chain::Master => {
+                let id = t.view.composition;
+                let mut props = t.composition().props.clone();
+                props.master.output = output.filter(|o| *o != Output::MAIN);
+                if props != t.composition().props {
+                    t.apply(Op::SetComposition { id, props })?;
+                }
+            }
+            Chain::Track(id) => {
+                let folder = match t.project().slot_of(id).map(|s| s.parent) {
+                    Some(Parent::Track(folder)) => t.project().track(folder).map(|f| f.props.name.clone()),
+                    _ => None,
+                };
+                if let Some(folder) = folder {
+                    let name = t.project().track(id).map_or(String::new(), |t| t.props.name.clone());
+                    return Err(Error::Refused(format!(
+                        "\"{name}\" plays through its folder \"{folder}\"; give the folder an output instead"
+                    )));
+                }
+                each_one(t, id, |props| props.output = output)?;
+            }
+        }
+    }
+    Ok(())
 }

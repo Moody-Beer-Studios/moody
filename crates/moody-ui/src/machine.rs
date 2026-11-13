@@ -1,14 +1,51 @@
-//! What Moody remembers about this machine rather than what the user chose (that is
-//! `settings.toml`, see `settings.rs`): the measured round-trip latency of each pair of
-//! devices (B-7).
+//! What Moody remembers about this machine rather than what the user chose for their
+//! work (that is `settings.toml`, see `settings.rs`): the measured round-trip latency of
+//! each pair of devices (B-7), the devices chosen, the rate and buffer each output device
+//! was last used at, and the monitor section (X-8). None of it is in a project.
 
+use moody_engine::{Choice, Listen};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
+
+/// How far Dim lowers the monitors.
+pub(crate) const DIM_DB: f64 = -20.0;
+
+/// The monitor section (X-8): what the master's outputs hear, after the master, as this
+/// machine is set. Never in a render.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MonitorSection {
+    /// The monitor level, apart from the master's fader.
+    pub level_db: f64,
+    pub dim: bool,
+    pub mono: bool,
+    /// Left and right the other way round.
+    pub swap: bool,
+    pub mute: bool,
+}
+
+impl Default for MonitorSection {
+    fn default() -> Self {
+        Self { level_db: 0.0, dim: false, mono: false, swap: false, mute: false }
+    }
+}
+
+impl MonitorSection {
+    /// What the engine applies.
+    pub fn listen(&self) -> Listen {
+        let dim = if self.dim { moody_dsp::db_to_gain(DIM_DB) } else { 1.0 };
+        let level = if self.level_db <= crate::mixer::FLOOR_DB { 0.0 } else { moody_dsp::db_to_gain(self.level_db) };
+        Listen { gain: if self.mute { 0.0 } else { level * dim }, mono: self.mono, swap: self.swap }
+    }
+}
 
 pub(crate) struct Machine {
     path: PathBuf,
     /// Seconds, by device pair (see `pair`).
     round_trips: Map<String, Value>,
+    pub devices: Choice,
+    /// The rate and buffer each output device was last chosen at, by its name.
+    per_device: Map<String, Value>,
+    pub monitor: MonitorSection,
 }
 
 /// The name a pair of devices is remembered under. The rates are part of it: a device's
@@ -17,12 +54,38 @@ pub(crate) fn pair(output: &str, out_rate: u32, input: &str, in_rate: u32) -> St
     format!("{output} @ {out_rate} -> {input} @ {in_rate}")
 }
 
+fn text(v: &Value, key: &str) -> Option<String> {
+    v.get(key)?.as_str().map(str::to_string)
+}
+
+fn whole(v: &Value, key: &str) -> Option<u32> {
+    v.get(key)?.as_u64().and_then(|n| u32::try_from(n).ok())
+}
+
 impl Machine {
-    /// Reads the file at `path`. A missing or unreadable one gives an empty record.
+    /// Reads the file at `path`. A missing or unreadable one gives an empty record, and
+    /// whatever in it cannot be read is left as if it were not there.
     pub fn load(path: &Path) -> Self {
         let read = std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
-        let round_trips = read.and_then(|v| v.get("round_trips")?.as_object().cloned()).unwrap_or_default();
-        Self { path: path.to_path_buf(), round_trips }
+        let read = read.unwrap_or(Value::Null);
+        let object = |key: &str| read.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
+        let devices = read.get("devices").map_or_else(Choice::default, |d| Choice {
+            output: text(d, "output"),
+            input: text(d, "input"),
+            rate: whole(d, "rate"),
+            buffer: whole(d, "buffer"),
+        });
+        let m = read.get("monitor").cloned().unwrap_or(Value::Null);
+        let flag = |key: &str| m.get(key).and_then(Value::as_bool).unwrap_or(false);
+        let level = m.get("level_db").and_then(Value::as_f64).filter(|db| db.is_finite()).unwrap_or(0.0);
+        let monitor = MonitorSection {
+            level_db: level.clamp(crate::mixer::FLOOR_DB, crate::mixer::TOP_DB),
+            dim: flag("dim"),
+            mono: flag("mono"),
+            swap: flag("swap"),
+            mute: flag("mute"),
+        };
+        Self { path: path.to_path_buf(), round_trips: object("round_trips"), devices, per_device: object("per_device"), monitor }
     }
 
     pub fn round_trip(&self, pair: &str) -> Option<f64> {
@@ -32,11 +95,43 @@ impl Machine {
     /// Remembers a measurement and writes the file.
     pub fn set_round_trip(&mut self, pair: &str, secs: f64) -> Result<(), String> {
         self.round_trips.insert(pair.to_string(), json!(secs));
+        self.save()
+    }
+
+    /// The rate and buffer `device` was last chosen at.
+    pub fn device_settings(&self, device: &str) -> (Option<u32>, Option<u32>) {
+        let Some(d) = self.per_device.get(device) else { return (None, None) };
+        (whole(d, "rate"), whole(d, "buffer"))
+    }
+
+    /// Remembers the devices chosen, and the rate and buffer of the output among them
+    /// under `device`, the output device they go with; writes the file.
+    pub fn set_devices(&mut self, devices: Choice, device: Option<&str>) -> Result<(), String> {
+        if let Some(device) = device {
+            self.per_device.insert(device.to_string(), json!({ "rate": devices.rate, "buffer": devices.buffer }));
+        }
+        self.devices = devices;
+        self.save()
+    }
+
+    pub fn set_monitor(&mut self, monitor: MonitorSection) -> Result<(), String> {
+        self.monitor = monitor;
+        self.save()
+    }
+
+    fn save(&self) -> Result<(), String> {
         let fail = |e: std::io::Error| format!("{}: {e}", self.path.display());
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir).map_err(fail)?;
         }
-        let text = serde_json::to_string_pretty(&json!({ "round_trips": self.round_trips })).unwrap_or_default();
+        let (d, m) = (&self.devices, &self.monitor);
+        let whole = json!({
+            "round_trips": self.round_trips,
+            "devices": { "output": d.output, "input": d.input, "rate": d.rate, "buffer": d.buffer },
+            "per_device": self.per_device,
+            "monitor": { "level_db": m.level_db, "dim": m.dim, "mono": m.mono, "swap": m.swap, "mute": m.mute },
+        });
+        let text = serde_json::to_string_pretty(&whole).unwrap_or_default();
         std::fs::write(&self.path, text + "\n").map_err(fail)
     }
 }
@@ -45,9 +140,13 @@ impl Machine {
 mod tests {
     use super::*;
 
+    fn file(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("moody-machine-{}-{name}", std::process::id())).join("deep").join("settings.json")
+    }
+
     #[test]
     fn measurements_are_kept_per_device_pair_across_runs() {
-        let path = std::env::temp_dir().join(format!("moody-machine-{}", std::process::id())).join("deep").join("settings.json");
+        let path = file("pairs");
         let helix = pair("Helix", 48_000, "Helix", 48_000);
         let mut machine = Machine::load(&path);
         assert_eq!(machine.round_trip(&helix), None);
@@ -55,6 +154,27 @@ mod tests {
         let again = Machine::load(&path);
         assert_eq!(again.round_trip(&helix), Some(0.004354));
         assert_eq!(again.round_trip(&pair("Helix", 44_100, "Helix", 44_100)), None);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
+    }
+
+    #[test]
+    fn the_devices_each_device_s_rate_and_the_monitor_section_are_kept_across_runs() {
+        let path = file("devices");
+        let mut machine = Machine::load(&path);
+        assert_eq!((machine.devices.clone(), machine.monitor), (Choice::default(), MonitorSection::default()));
+        machine.set_round_trip("a", 0.01).unwrap();
+        let helix = Choice { output: Some("Helix".into()), input: Some("Helix".into()), rate: Some(96_000), buffer: Some(128) };
+        machine.set_devices(helix.clone(), Some("Helix")).unwrap();
+        machine.set_devices(Choice { output: Some("Speakers".into()), ..Choice::default() }, Some("Speakers")).unwrap();
+        let monitor = MonitorSection { level_db: -6.0, dim: true, mono: false, swap: true, mute: false };
+        machine.set_monitor(monitor).unwrap();
+        let again = Machine::load(&path);
+        assert_eq!(again.devices.output.as_deref(), Some("Speakers"));
+        assert_eq!(again.device_settings("Helix"), (Some(96_000), Some(128)));
+        assert_eq!(again.device_settings("Speakers"), (None, None));
+        assert_eq!((again.monitor, again.round_trip("a")), (monitor, Some(0.01)));
+        assert!((monitor.listen().gain - 0.0501).abs() < 1e-4, "−6 dB and dimmed by 20 dB");
+        assert_eq!(MonitorSection { mute: true, ..monitor }.listen().gain, 0.0);
         let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
     }
 }

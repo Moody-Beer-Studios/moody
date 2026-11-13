@@ -1,11 +1,12 @@
-//! The output device: a stream that owns the processor while it runs and hands it back
-//! when it stops.
+//! Real device streams, on the device thread (`devices`): the output owns the processor
+//! while it runs and hands it back when it stops.
 
 use crate::Error;
+use crate::devices::MakeFeed;
+use crate::monitor::MonitorIn;
 use crate::processor::Processor;
-use crate::recorder::{Feed, Recorder};
 use assert_no_alloc::assert_no_alloc;
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::{DeviceTrait, StreamTrait};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc;
@@ -97,45 +98,6 @@ impl Drop for Returner {
     }
 }
 
-/// The default output device with its current settings, or with `want_rate` and a
-/// `buffer` size in frames when given.
-pub(crate) fn pick_output(
-    host: &cpal::Host,
-    want_rate: Option<u32>,
-    buffer: Option<u32>,
-) -> Result<(cpal::Device, cpal::StreamConfig), Error> {
-    let device = host.default_output_device().ok_or_else(|| Error("there is no output device".into()))?;
-    let default = device.default_output_config().map_err(Error::from_display)?;
-    if default.sample_format() != cpal::SampleFormat::F32 {
-        return Err(Error(format!("only 32-bit float devices are supported so far; this one is {}", default.sample_format())));
-    }
-    let mut config = default.config();
-    if let Some(frames) = buffer {
-        config.buffer_size = cpal::BufferSize::Fixed(frames);
-    }
-    if let Some(rate) = want_rate {
-        let supported = device
-            .supported_output_configs()
-            .map_err(Error::from_display)?
-            .any(|r| r.channels() == config.channels && r.sample_format() == cpal::SampleFormat::F32 && r.contains_rate(rate));
-        if !supported {
-            return Err(Error(format!("the output device does not offer {rate} Hz")));
-        }
-        config.sample_rate = rate;
-    }
-    Ok((device, config))
-}
-
-/// The id and current rate of the default output, to notice changes made elsewhere.
-pub(crate) fn observe(host: &cpal::Host) -> (String, u32) {
-    match host.default_output_device() {
-        Some(d) => {
-            (d.id().map(|i| i.to_string()).unwrap_or_default(), d.default_output_config().map(|c| c.sample_rate()).unwrap_or(0))
-        }
-        None => (String::new(), 0),
-    }
-}
-
 pub(crate) struct Output {
     stream: cpal::Stream,
     home: mpsc::Receiver<Processor>,
@@ -197,20 +159,19 @@ impl Output {
     }
 }
 
-/// The default input device, feeding the recorder while it is open.
+/// An input device, feeding the recorder while it is open.
 pub(crate) struct Input {
     _stream: cpal::Stream,
-    lost: Arc<AtomicBool>,
+    pub lost: Arc<AtomicBool>,
     pub rate: u32,
     pub channels: u16,
     pub name: String,
 }
 
 impl Input {
-    /// Starts the default input. `feed` makes the feed for its rate and channel count:
-    /// the recorder's, tapped for monitoring as on the simulated device.
-    pub fn start(host: &cpal::Host, recorder: &Recorder, feed: impl FnOnce(u32, u16) -> Feed) -> Result<Self, Error> {
-        let device = host.default_input_device().ok_or_else(|| Error("there is no input device".into()))?;
+    /// Starts `device`. `make` makes the feed for its rate and channel count: the
+    /// recorder's, tapped for monitoring as on the simulated device, and the monitor's end.
+    pub fn start(device: &cpal::Device, make: MakeFeed) -> Result<(Self, Box<MonitorIn>), Error> {
         let default = device.default_input_config().map_err(Error::from_display)?;
         if default.sample_format() != cpal::SampleFormat::F32 {
             return Err(Error(format!(
@@ -220,7 +181,7 @@ impl Input {
         }
         let config = default.config();
         let (rate, channels) = (config.sample_rate, config.channels);
-        let mut feed = feed(rate, channels);
+        let (mut feed, monitor) = make(rate, channels);
         let data = move |input: &[f32], info: &cpal::InputCallbackInfo| {
             let ts = info.timestamp();
             let behind = ts.callback.duration_since(ts.capture).as_nanos() as u64;
@@ -234,23 +195,9 @@ impl Input {
                 flag.store(true, Relaxed);
             }
         };
-        let built = device.build_input_stream(config, data, on_error, None).and_then(|s| s.play().map(|_| s));
-        match built {
-            Ok(stream) => Ok(Self {
-                _stream: stream,
-                lost,
-                rate,
-                channels,
-                name: device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "?".into()),
-            }),
-            Err(e) => {
-                recorder.close();
-                Err(Error::from_display(e))
-            }
-        }
-    }
-
-    pub fn lost(&self) -> bool {
-        self.lost.load(Relaxed)
+        let stream = device.build_input_stream(config, data, on_error, None).and_then(|s| s.play().map(|_| s));
+        let stream = stream.map_err(Error::from_display)?;
+        let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "?".into());
+        Ok((Self { _stream: stream, lost, rate, channels, name }, monitor))
     }
 }

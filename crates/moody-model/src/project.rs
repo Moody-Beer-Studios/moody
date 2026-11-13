@@ -2,8 +2,8 @@
 //! stored in samples (ARCHITECTURE §4 to §6).
 
 use crate::{
-    ClickPattern, Comp, CompId, CompSeg, CompositionId, Error, FxSlot, ItemId, LaneId, Master, Section, Send, SourceId, TempoMap,
-    TrackId,
+    ClickPattern, Comp, CompId, CompSeg, CompositionId, Error, FxSlot, ItemId, LaneId, Master, Output, Section, Send, SourceId,
+    TempoMap, TrackId,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -94,6 +94,10 @@ pub struct TrackProps {
     pub fx: Vec<FxSlot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<Send>,
+    /// Device outputs of its own, in place of the master; only a top-level track has them
+    /// (T-5, DESIGN §6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<Output>,
 }
 
 /// The device inputs a track records from: `count` channels starting at `first` (1-based).
@@ -523,6 +527,7 @@ impl Track {
                 phase: false,
                 fx: Vec::new(),
                 sends: Vec::new(),
+                output: None,
             },
             lanes: vec![Lane::new("Take 1")],
             comp: Vec::new(),

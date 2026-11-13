@@ -198,3 +198,35 @@ fn a_duplicated_track_has_fx_and_sends_of_its_own() {
     assert_ne!(copied.sends[0].id, original.sends[0].id);
     assert_eq!((copied.fx[0].kind.clone(), copied.sends[0].to), (original.fx[0].kind.clone(), b));
 }
+
+#[test]
+fn a_top_level_track_and_the_master_get_outputs_of_their_own_as_one_step_each() {
+    let (mut s, [a, _, folder, _]) = session();
+    step(&mut s, "track.set_output", json!({ "to": "3-4" }));
+    assert_eq!(props(&s, a).output, Some(Output { first: 3, count: 2 }));
+    step(&mut s, "track.set_output", json!({ "to": "5", "track": folder.to_string() }));
+    assert_eq!(props(&s, folder).output, Some(Output { first: 5, count: 1 }));
+    step(&mut s, "track.set_output", json!({ "to": "master" }));
+    assert_eq!(props(&s, a).output, None);
+
+    step(&mut s, "track.set_output", json!({ "to": "7–8", "track": "master" }));
+    assert_eq!(master(&s).output, Some(Output::pair(7)));
+    // Back on 1–2 is no output of its own: the document reads as before.
+    step(&mut s, "track.set_output", json!({ "to": "1-2", "track": "master" }));
+    assert_eq!(master(&s).output, None);
+}
+
+#[test]
+fn an_output_for_a_track_in_a_folder_or_out_of_range_is_refused_in_words() {
+    let (mut s, [_, _, _, child]) = session();
+    let why = refused(&mut s, "track.set_output", json!({ "to": "3-4", "track": child.to_string() }));
+    assert_eq!(why, "\"Child\" plays through its folder \"Folder\"; give the folder an output instead");
+    assert_eq!(
+        refused(&mut s, "track.set_output", json!({ "to": "left" })),
+        "outputs are a pair such as \"3-4\", or one such as \"3\", not \"left\""
+    );
+    assert!(refused(&mut s, "track.set_output", json!({ "to": "3-5" })).contains("side by side"));
+    assert!(refused(&mut s, "track.set_output", json!({ "to": "0" })).contains("a pair such as"));
+    s.view_mut().selection.tracks.clear();
+    assert!(refused(&mut s, "track.set_output", json!({ "to": "3-4" })).contains("select a track"));
+}

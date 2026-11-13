@@ -2,6 +2,7 @@
 //! actions, and has no other way to change a project.
 
 mod app;
+mod audio;
 mod commands;
 mod context;
 mod field;
@@ -25,6 +26,7 @@ mod timeline;
 mod viewfile;
 
 pub use app::{App, Layout, Options, config_dir};
+pub use audio::{AudioLayout, MonitorLayout};
 pub use menu::{IN_PLACE, Menu, MenuItem};
 pub use meter::MeterReading;
 pub use mixer::{MixerLayout, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos};

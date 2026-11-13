@@ -101,6 +101,12 @@ impl Rig {
         Self::open_on(test, paths, None, None, Some(moody_engine::Drive::Stepped))
     }
 
+    /// A window on simulated devices standing for `devices`, the first the system's
+    /// default, stepped by `wait`. Nothing real is opened and nothing plays.
+    pub fn with_devices(test: &str, paths: Vec<PathBuf>, devices: Vec<moody_engine::SimSpec>) -> Self {
+        Self::open_full(test, paths, None, None, Some(moody_engine::Drive::Stepped), Some(devices))
+    }
+
     /// As `open_with_files`, on the simulated device when `device` says how to drive it.
     pub fn open_on(
         test: &str,
@@ -109,10 +115,23 @@ impl Rig {
         settings: Option<&str>,
         device: Option<moody_engine::Drive>,
     ) -> Self {
+        Self::open_full(test, paths, keymap, settings, device, None)
+    }
+
+    fn open_full(
+        test: &str,
+        paths: Vec<PathBuf>,
+        keymap: Option<&str>,
+        settings: Option<&str>,
+        device: Option<moody_engine::Drive>,
+        devices: Option<Vec<moody_engine::SimSpec>>,
+    ) -> Self {
         let dirs = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-home"));
         std::fs::create_dir_all(&dirs).unwrap();
         let _ = std::fs::remove_file(dirs.join("keymap.toml"));
         let _ = std::fs::remove_file(dirs.join("settings.toml"));
+        // What an earlier run chose for the machine (devices, monitor section) is not kept.
+        let _ = std::fs::remove_file(dirs.join("settings.json"));
         let _ = std::fs::remove_dir_all(dirs.join("themes"));
         if let Some(settings) = settings {
             std::fs::write(dirs.join("settings.toml"), settings).unwrap();
@@ -134,7 +153,11 @@ impl Rig {
             plugin_dirs: Vec::new(),
             finder: false,
         };
-        let mut rig = Self::with_app(test, App::new(options));
+        let mut app = App::new(options);
+        if let Some(devices) = devices {
+            app.simulate_devices(devices);
+        }
+        let mut rig = Self::with_app(test, app);
         for _ in 0..3 {
             rig.frame(vec![], NONE);
         }
@@ -152,7 +175,7 @@ impl Rig {
         assert!(
             rig.app.message().is_empty()
                 || rig.app.message().starts_with("Recovered")
-                || rig.app.message().starts_with("output: Simulated"),
+                || rig.app.message().starts_with("output: "),
             "{}",
             rig.app.message()
         );

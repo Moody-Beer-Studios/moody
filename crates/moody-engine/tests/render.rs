@@ -754,3 +754,23 @@ fn rendering_while_the_engine_plays_leaves_what_it_plays_unchanged() {
     assert!(alone.iter().any(|x| x.abs() > 0.1));
     assert_eq!(play(Some(&song)), alone);
 }
+
+#[test]
+fn a_track_with_outputs_of_its_own_is_not_in_the_master_render_but_has_its_stem() {
+    // T-5: stems and the master are the buses, not the device's outputs. A click on 3–4
+    // for the drummer is not in the mix, and renders as a stem like any track.
+    let (mut song, top) = mixed();
+    let click = song.source(RATE, vec![noise(1.0, 9)]);
+    let alone = song.track("Click", None, Some((click, 1.0)), |p| p.output = Some(Output::pair(3)));
+    let (with, _) = song.file(&float(0.0), (From::Master, Range::Song), None);
+    let (without, _) = mixed().0.file(&float(0.0), (From::Master, Range::Song), None);
+    assert!(with.iter().zip(&without).all(|(a, b)| a.to_bits() == b.to_bits()), "the master is as without it");
+    let (stem, _) = song.file(&float(0.0), (From::Track(alone), Range::Song), None);
+    let source = &song.media.get(click).unwrap().channels[0];
+    // Delayed up to the master's output, as it plays beside it; the render drops that.
+    // (The first and last 2 ms are the item's anti-click ramps.)
+    let inside = 96..RATE as usize - 96;
+    let worst = stem[inside.clone()].iter().zip(&source[inside]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    assert!(worst < 1e-6, "its stem is the track, aligned: off by {worst}");
+    assert_eq!(top.len(), 4);
+}

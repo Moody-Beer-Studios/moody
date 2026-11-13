@@ -157,11 +157,13 @@ fn main() -> Res<()> {
 
 fn report(event: &Event) {
     match event {
+        Event::Opening => println!("opening the output"),
         Event::Opened { device, rate, channels } => println!("output: \"{device}\" at {rate} Hz, {channels} ch"),
         Event::Changed => println!("the output device changed; reopening"),
         Event::Failed(why) => println!("no output yet ({why}); retrying"),
         Event::InputLost => println!("the input device went away"),
         Event::InputOpened { device, rate, channels } => println!("input: \"{device}\" at {rate} Hz, {channels} ch"),
+        Event::InputFailed(why) => println!("no input yet ({why}); retrying"),
     }
 }
 

@@ -8,8 +8,8 @@ use crate::rack::{DelayCell, Edge, FxCell, Rack};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{
-    ClickSound, Composition, CompositionId, Content, Envelope, Fade, FadeShape, FxSlot, LaneId, Piece, Project, TempoMap, Track,
-    TrackId,
+    ClickSound, Composition, CompositionId, Content, Envelope, Fade, FadeShape, FxSlot, LaneId, Output, Piece, Project, TempoMap,
+    Track, TrackId,
 };
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -41,8 +41,38 @@ pub struct Plan {
     /// In processing order: every track after the tracks that feed it.
     pub(crate) tracks: Vec<PlanTrack>,
     pub(crate) master: PlanMaster,
+    /// The device outputs of tracks that go there instead of to the master (T-5), a bus
+    /// each after the master's, in this order.
+    pub(crate) hardware: Vec<PlanOut>,
     /// Whether any track hears the input, so that a stopped transport still mixes.
     pub(crate) monitoring: bool,
+}
+
+/// Device channels: `count`, one or two, from `first`, counted from 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PlanOut {
+    pub first: usize,
+    pub count: usize,
+}
+
+impl Default for PlanOut {
+    fn default() -> Self {
+        Self::MAIN
+    }
+}
+
+impl PlanOut {
+    pub const MAIN: PlanOut = PlanOut { first: 0, count: 2 };
+
+    fn of(output: Output) -> Self {
+        Self { first: output.first.saturating_sub(1) as usize, count: output.count.clamp(1, 2) as usize }
+    }
+}
+
+/// Whether a device of `channels` outputs has `output`; with none named (a render), every
+/// output is there.
+pub fn has_output(output: Output, channels: Option<u16>) -> bool {
+    channels.is_none_or(|c| output.last() <= c)
 }
 
 /// A track is a bus: what it plays and hears, what its children and the sends to it
@@ -89,6 +119,8 @@ pub(crate) struct PlanSend {
 pub(crate) struct PlanMaster {
     pub fx: Vec<PlanFx>,
     pub gain: f32,
+    /// Where the mix goes on the device.
+    pub out: PlanOut,
 }
 
 /// A track's left and right peak since it was last read: f32 bits, raised by the audio
@@ -193,14 +225,16 @@ impl Plan {
             latency: 0,
             master_latency: 0,
             tracks: Vec::new(),
-            master: PlanMaster { fx: Vec::new(), gain: 1.0 },
+            master: PlanMaster { fx: Vec::new(), gain: 1.0, out: PlanOut::MAIN },
+            hardware: Vec::new(),
             monitoring: false,
         }
     }
 
-    /// How many bus buffers a processor needs to run it: one per track and the master.
+    /// How many bus buffers a processor needs to run it: one per track, the master and
+    /// one per device output a track goes to.
     pub(crate) fn buses(&self) -> usize {
-        self.tracks.len() + 1
+        self.tracks.len() + 1 + self.hardware.len()
     }
 
     /// Every fx of the plan, the master's last.
@@ -247,6 +281,8 @@ struct Compiler<'a> {
     tempo: &'a TempoMap,
     /// The click sounds at this rate, made once per compile.
     sounds: HashMap<ClickSound, Arc<ClickSamples>>,
+    /// How many outputs the device has; `None` for a render, which has every output.
+    channels: Option<u16>,
 }
 
 impl Compiler<'_> {
@@ -445,7 +481,20 @@ pub fn compile_with(
     mutes: &[RecordMute],
 ) -> Plan {
     let mut rack = Rack::default();
-    compile_metered(project, composition, media, rate, quality, kernels, audition, mutes, &[], &mut Meters::default(), &mut rack)
+    compile_metered(
+        project,
+        composition,
+        media,
+        rate,
+        quality,
+        kernels,
+        audition,
+        mutes,
+        &[],
+        &mut Meters::default(),
+        &mut rack,
+        None,
+    )
 }
 
 /// As `compile`, with the fx instances and delay lines of `rack`: a plan compiled after
@@ -459,11 +508,14 @@ pub fn compile_in(
     kernels: &mut KernelCache,
     rack: &mut Rack,
 ) -> Plan {
-    compile_metered(project, composition, media, rate, quality, kernels, None, &[], &[], &mut Meters::default(), rack)
+    compile_metered(project, composition, media, rate, quality, kernels, None, &[], &[], &mut Meters::default(), rack, None)
 }
 
 /// As `compile_with`, with the tracks of `monitors` hearing the input (never in a render),
-/// the tracks' levels going to `meters` and the fx kept in `rack`.
+/// the tracks' levels going to `meters`, the fx kept in `rack`, and the device's
+/// `channels`: a track whose outputs it does not have plays through the master, as does
+/// the master on 1–2 (T-5). A render has no device (`None`): a track with outputs of its
+/// own is then not in the master at all.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn compile_metered(
     project: &Project,
@@ -477,13 +529,15 @@ pub(crate) fn compile_metered(
     monitors: &[Monitor],
     meters: &mut Meters,
     rack: &mut Rack,
+    channels: Option<u16>,
 ) -> Plan {
     meters.order.clear();
     rack.begin(rate);
     let plan = match project.composition(composition) {
         Some(composition) => {
             let tempo = &composition.props.tempo;
-            let compiler = Compiler { media, rate, quality, kernels, audition, mutes, monitors, tempo, sounds: HashMap::new() };
+            let compiler =
+                Compiler { media, rate, quality, kernels, audition, mutes, monitors, tempo, sounds: HashMap::new(), channels };
             build(composition, compiler, meters, rack)
         }
         None => Plan::empty(rate),
@@ -546,6 +600,17 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
     }
     let (master_fx, master_latency) = chain(rack, &composition.props.master.fx);
     let master_arrive = nodes.iter().enumerate().filter(|(_, n)| n.parent.is_none()).map(|(i, _)| leave[i]).max().unwrap_or(0);
+    // Top-level tracks with outputs of their own that the device has, and those outputs:
+    // a bus each, after the master's, reached as late as the master's output so that
+    // every output plays in time.
+    let channels = compiler.channels;
+    let routed = |node: &Node| node.parent.is_none().then_some(node.track.props.output?).filter(|o| has_output(*o, channels));
+    let mut hardware: Vec<PlanOut> = Vec::new();
+    for out in nodes.iter().filter_map(routed).map(PlanOut::of) {
+        if !hardware.contains(&out) {
+            hardware.push(out);
+        }
+    }
     // Tracks in tree order get their meters there, so that the meters read in that order.
     let tree_meters: Vec<Arc<Meter>> = nodes.iter().map(|node| meters.get(node.track.id)).collect();
     let mut bus = vec![0usize; n];
@@ -564,9 +629,13 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
         } else {
             [0.0; 2]
         };
-        let (out, target_arrive) = match node.parent {
-            Some(p) => (bus[p], arrive[p]),
-            None => (n, master_arrive),
+        let (out, target_arrive) = match (node.parent, routed(node)) {
+            (Some(p), _) => (bus[p], arrive[p]),
+            (None, Some(output)) => {
+                let at = hardware.iter().position(|h| *h == PlanOut::of(output)).expect("every output has its bus");
+                (n + 1 + at, master_arrive + master_latency)
+            }
+            (None, None) => (n, master_arrive),
         };
         let out_delay = rack.delay(Edge::Out(node.track.id), target_arrive - leave[i]).map(|d| (d, target_arrive - leave[i]));
         let mut plan_sends = Vec::new();
@@ -595,6 +664,8 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
         });
     }
     let monitoring = tracks.iter().any(|t| t.monitor.is_some());
-    let master = PlanMaster { fx: master_fx, gain: db_to_gain(composition.props.master.gain_db) };
-    Plan { rate, end: composition.end(), latency: master_arrive + master_latency, master_latency, tracks, master, monitoring }
+    let master_out = composition.props.master.output.filter(|o| has_output(*o, channels)).map_or(PlanOut::MAIN, PlanOut::of);
+    let master = PlanMaster { fx: master_fx, gain: db_to_gain(composition.props.master.gain_db), out: master_out };
+    let latency = master_arrive + master_latency;
+    Plan { rate, end: composition.end(), latency, master_latency, tracks, master, hardware, monitoring }
 }

@@ -2,7 +2,7 @@
 //! locks or touches disk (B-5, checked in debug builds by assert_no_alloc).
 
 use crate::monitor::{Hear, MonitorIn};
-use crate::plan::{Plan, PlanContent, PlanFx, PlanTrack};
+use crate::plan::{Plan, PlanContent, PlanFx, PlanOut, PlanTrack};
 use crate::recorder::Sync;
 use assert_no_alloc::assert_no_alloc;
 use moody_model::Fade;
@@ -34,6 +34,26 @@ pub enum Cmd {
     /// Bus buffers for plans with more tracks than the ones there are; sent before such a
     /// plan.
     Scratch(Box<Scratch>),
+    /// The monitor section (X-8): what the mix's own outputs hear, after the master.
+    Listen(Listen),
+}
+
+/// The monitor section as the audio thread applies it to the master's outputs, and to
+/// nothing else: not to a track's outputs of its own, not to a render, not to the meters
+/// (X-8). Its gain glides over a block, so that dim and mute do not click.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Listen {
+    pub gain: f32,
+    /// Left and right summed and halved, to both.
+    pub mono: bool,
+    /// Left to the right and right to the left.
+    pub swap: bool,
+}
+
+impl Default for Listen {
+    fn default() -> Self {
+        Self { gain: 1.0, mono: false, swap: false }
+    }
 }
 
 /// What the audio thread has finished with, to be freed on the main thread.
@@ -141,6 +161,9 @@ pub struct Processor {
     /// are silent, so that a render of a stretch ends where it says and only fx ring on.
     tap: Tap,
     items_until: f64,
+    listen: Listen,
+    /// The monitor gain reached at the end of the last block, which the next glides on from.
+    listen_gain: f32,
 }
 
 /// What a render hears: the master as played, or one track's output alone (a stem), sent
@@ -185,6 +208,8 @@ impl Processor {
             scratch,
             tap: Tap::MASTER,
             items_until: f64::INFINITY,
+            listen: Listen::default(),
+            listen_gain: 1.0,
         };
         (processor, Control { cmds: cmd_tx, retired: ret_rx, shared, syncs: Some(sync_rx) })
     }
@@ -204,6 +229,11 @@ impl Processor {
     /// Main thread, engine stopped (the device went away or changed rate). Installs a plan
     /// for the new rate and keeps the transport where it was in seconds.
     pub fn reconfigure(&mut self, plan: Arc<Plan>) {
+        drop(self.replace_plan(plan));
+    }
+
+    /// As `reconfigure`, handing back the plan it held, for whoever must drop it.
+    pub(crate) fn replace_plan(&mut self, plan: Arc<Plan>) -> Arc<Plan> {
         self.anchor = self.pos();
         self.frames = 0;
         if plan.buses() > self.scratch.buses() {
@@ -213,7 +243,7 @@ impl Processor {
         if plan.rate == self.plan.rate {
             tune(&self.plan, &plan);
         }
-        self.plan = plan;
+        std::mem::replace(&mut self.plan, plan)
     }
 
     /// Offline: starts a render at `from` seconds that hears `tap`, its items silent from
@@ -231,7 +261,7 @@ impl Processor {
     /// Offline: the next `l.len()` frames (at most `MAX_BLOCK`) of a render.
     pub(crate) fn render_block(&mut self, l: &mut [f32], r: &mut [f32]) {
         let n = l.len().min(MAX_BLOCK);
-        self.mix(n, true, false);
+        let _ = self.mix(n, true, false);
         l[..n].copy_from_slice(&self.l[..n]);
         r[..n].copy_from_slice(&self.r[..n]);
         self.frames += n as u64;
@@ -246,7 +276,7 @@ impl Processor {
     /// away, so the first real callback does not pay for cold memory, then forgets what
     /// the fx heard.
     pub fn prime(&mut self) {
-        self.mix(MAX_BLOCK, true, false);
+        let _ = self.mix(MAX_BLOCK, true, false);
         self.reset_graph();
     }
 
@@ -321,6 +351,7 @@ impl Processor {
                         let _ = self.retired.push(Garbage::Monitor(old));
                     }
                 }
+                Cmd::Listen(listen) => self.listen = listen,
             }
         }
     }
@@ -355,8 +386,8 @@ impl Processor {
                 }
                 _ => false,
             };
-            if self.playing || live {
-                self.mix(n, self.playing, live);
+            let mixed = if self.playing || live {
+                self.mix(n, self.playing, live)
             } else {
                 self.l[..n].fill(0.0);
                 self.r[..n].fill(0.0);
@@ -364,7 +395,8 @@ impl Processor {
                     // SAFETY: the processor's thread runs the plan, one cell at a time.
                     unsafe { fx.cell.get() }.idle();
                 }
-            }
+                false
+            };
             if self.playing {
                 self.frames += n as u64;
             }
@@ -372,16 +404,20 @@ impl Processor {
                 self.anchor = start;
                 self.frames = 0;
             }
-            let frames = out[done * channels..(done + n) * channels].chunks_exact_mut(channels);
-            for (i, frame) in frames.enumerate() {
-                let (l, r) = (self.l[i], self.r[i]);
+            // The master's meter reads the mix before the monitor section, as a render has it.
+            for (l, r) in self.l[..n].iter().zip(&self.r[..n]) {
                 peak = [peak[0].max(l.abs()), peak[1].max(r.abs())];
-                if channels == 1 {
-                    frame[0] = 0.5 * (l + r);
-                } else {
-                    frame[0] = l;
-                    frame[1] = r;
-                    frame[2..].fill(0.0);
+            }
+            self.listen_gain = listen(self.listen, self.listen_gain, &mut self.l[..n], &mut self.r[..n]);
+            let block = &mut out[done * channels..(done + n) * channels];
+            block.fill(0.0);
+            put(block, channels, self.plan.master.out, &self.l[..n], &self.r[..n]);
+            if mixed {
+                // The tracks with outputs of their own, from their buses after the master's.
+                let first = self.plan.tracks.len() + 1;
+                for (k, to) in self.plan.hardware.iter().enumerate() {
+                    let (l, r) = bus(&mut self.scratch.0, first + k);
+                    put(block, channels, *to, &l[..n], &r[..n]);
                 }
             }
             done += n;
@@ -397,7 +433,8 @@ impl Processor {
     /// Mixes `n` frames from the current position into `l` and `r`: the items when
     /// `items`, and the monitored input when `live`. Each track in turn is summed in its
     /// bus, processed and added to the buses it feeds, which come later; the master last.
-    fn mix(&mut self, n: usize, items: bool, live: bool) {
+    /// Whether the buses hold this block, the device outputs' among them.
+    fn mix(&mut self, n: usize, items: bool, live: bool) -> bool {
         let t0 = self.pos();
         let playing = self.playing;
         let (tap, until) = (self.tap, self.items_until);
@@ -407,7 +444,7 @@ impl Processor {
         let count = plan.tracks.len();
         if plan.buses() > scratch.buses() {
             // A plan sent without room for it: silence rather than a fault.
-            return;
+            return false;
         }
         let buses = &mut scratch.0[..plan.buses() * 2 * MAX_BLOCK];
         for chunk in buses.as_chunks_mut::<MAX_BLOCK>().0 {
@@ -451,13 +488,59 @@ impl Processor {
         if !tap.master {
             out_l[..n].copy_from_slice(l);
             out_r[..n].copy_from_slice(r);
-            return;
+            return true;
         }
         run_chain(&plan.master.fx, l, r);
         let gain = plan.master.gain;
         for i in 0..n {
             out_l[i] = gain * l[i];
             out_r[i] = gain * r[i];
+        }
+        true
+    }
+}
+
+/// Runs the monitor section over the master's `l` and `r`, its gain gliding from `from`
+/// to the gain asked for across the block. Returns where the gain ended.
+fn listen(listen: Listen, from: f32, l: &mut [f32], r: &mut [f32]) -> f32 {
+    if listen.mono {
+        for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+            let m = 0.5 * (*a + *b);
+            (*a, *b) = (m, m);
+        }
+    }
+    if listen.swap {
+        l.swap_with_slice(r);
+    }
+    let to = listen.gain;
+    if from == to {
+        if to != 1.0 {
+            l.iter_mut().chain(r.iter_mut()).for_each(|x| *x *= to);
+        }
+        return to;
+    }
+    let step = (to - from) / l.len().max(1) as f32;
+    for (i, (a, b)) in l.iter_mut().zip(r.iter_mut()).enumerate() {
+        let g = from + step * (i + 1) as f32;
+        *a *= g;
+        *b *= g;
+    }
+    to
+}
+
+/// Adds `l` and `r` to the device channels `to` of an interleaved block of `channels`: as
+/// they are to a pair, halved and summed to one channel. Channels the device does not
+/// have are left out.
+fn put(block: &mut [f32], channels: usize, to: PlanOut, l: &[f32], r: &[f32]) {
+    let (a, b) = (to.first, to.first + 1);
+    let pair = to.count >= 2 && b < channels;
+    for (i, frame) in block.chunks_exact_mut(channels).enumerate() {
+        let (x, y) = (l[i], r[i]);
+        if pair {
+            frame[a] += x;
+            frame[b] += y;
+        } else if a < channels {
+            frame[a] += 0.5 * (x + y);
         }
     }
 }

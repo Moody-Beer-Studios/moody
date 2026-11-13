@@ -293,7 +293,7 @@ pub struct App {
     pub(crate) fade_click: Option<(crate::timeline::FadeTarget, bool, f64)>,
     /// Where ⇧-click on a header extends the selection from.
     pub(crate) track_anchor: Option<TrackId>,
-    machine: Machine,
+    pub(crate) machine: Machine,
     pub(crate) settings: Settings,
     settings_path: PathBuf,
     /// The settings file's and the theme file's modification times as of the last look.
@@ -362,6 +362,7 @@ pub struct App {
     pub(crate) lower_h: f32,
     pub(crate) mixer: Mixer,
     pub(crate) render: crate::render::RenderPanel,
+    pub(crate) devices_panel: crate::audio::AudioPanel,
     /// Whether revealing a rendered file shows it in the Finder; the tests leave it off.
     pub(crate) finder: bool,
     /// Tracks of a height of their own: the factor of `track_h` each has. View state, not
@@ -456,6 +457,7 @@ impl App {
             lower_h: LOWER_H,
             mixer: Mixer::default(),
             render: Default::default(),
+            devices_panel: Default::default(),
             finder,
             crossfade_click: None,
             fade_click: None,
@@ -527,6 +529,10 @@ impl App {
         app.load_settings();
         app.load_keymap();
         app.engine.set_fx_factory(app.plugins.factory());
+        // The devices this machine was set to, opened on the first frame; the monitor
+        // section as it was left.
+        let _ = app.engine.choose(app.machine.devices.clone());
+        app.engine.set_listen(app.machine.monitor.listen());
         app
     }
 
@@ -1492,6 +1498,7 @@ impl App {
             }
             "view.toggle_mixer" => self.toggle_lower(Lower::Mixer),
             id if id.starts_with("render.") => self.render_command(id, &args),
+            id if id.starts_with("audio.") || id.starts_with("monitor.") => self.audio_command(id, &args),
             "view.zoom_in" => self.zoom_step(1.25, false),
             "view.zoom_out" => self.zoom_step(0.8, false),
             "view.zoom_tracks_in" => self.zoom_step(1.25, true),
@@ -1734,8 +1741,12 @@ impl App {
         self.frames += 1;
     }
 
-    fn note(&mut self, event: &Event) {
+    pub(crate) fn note(&mut self, event: &Event) {
         self.message = match event {
+            // Said only when it is not one of the tries every second.
+            Event::Opening if self.told_gone => return,
+            Event::Opening => "opening the audio output…".into(),
+            Event::InputFailed(why) => format!("no audio input: {why}"),
             Event::Opened { device, rate, channels } => {
                 self.told_gone = false;
                 format!("output: {device}, {rate} Hz, {channels} ch")
@@ -2031,6 +2042,9 @@ impl App {
             if self.audio && self.engine.input_missing() {
                 notices.push("no audio input — waiting for it".to_string());
             }
+            if self.audio {
+                notices.extend(self.audio_notices());
+            }
             // What is heard is not the mix yet: said where it cannot be missed.
             if let Some((n, of)) = plugins.filter(|_| self.playing || self.recording.is_some()) {
                 let left = of + 1 - n;
@@ -2276,18 +2290,23 @@ impl App {
                     .frame(egui::Frame::new().fill(self.theme.bg))
                     .show(ui, |ui| match lower {
                         Lower::Mixer => {
-                            self.render.zone = egui::Rect::NOTHING;
+                            (self.render.zone, self.devices_panel.zone) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
                             self.mixer(ui)
                         }
                         Lower::Render => {
-                            self.mixer.zone = egui::Rect::NOTHING;
+                            (self.mixer.zone, self.devices_panel.zone) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
                             self.render_panel(ui)
+                        }
+                        Lower::Audio => {
+                            (self.mixer.zone, self.render.zone) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
+                            self.audio_panel(ui)
                         }
                     });
             }
             None => {
                 self.mixer.zone = egui::Rect::NOTHING;
                 self.render.zone = egui::Rect::NOTHING;
+                self.devices_panel.zone = egui::Rect::NOTHING;
             }
         }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));

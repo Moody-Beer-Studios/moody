@@ -1,25 +1,31 @@
 //! The engine as the app sees it: give it the project, tell it to play, and call `tick`
-//! regularly. It follows the default output device, and when that device or its rate
-//! changes it rebuilds for the new rate with the transport where it was (E-2). Or it runs
-//! on the simulated device (`sim`), which never touches a real one.
+//! regularly. It opens the devices chosen (`Choice`), or the system's defaults, and when
+//! the device or its rate changes it rebuilds for the new rate with the transport where it
+//! was (E-2). Real devices are handled on a thread of their own (`devices`), so nothing
+//! here waits on one: an open is asked for, and `tick` reports how it went. Or it runs on
+//! the simulated devices (`sim`), which never touch a real one and answer at once.
 
 use crate::Error;
-use crate::device::{Input, Load, Output, Stats, observe, pick_output};
+use crate::device::{Load, Stats};
+use crate::devices::{Choice, DeviceInfo, DeviceList, DeviceThread, Done, Job, MakeFeed, pick};
 use crate::media::Media;
 use crate::monitor::{self, Monitor};
 use crate::plan::{KernelCache, Meters, Plan, RecordMute, compile_metered};
-use crate::processor::{Cmd, Control, Processor, Scratch};
+use crate::processor::{Cmd, Control, Listen, Processor, Scratch};
 use crate::rack::{FxFactory, Rack};
 use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
-use crate::sim::{self, Drive, SimDevice};
+use crate::sim::{self, Drive, SimDevice, SimSpec};
 use moody_dsp::resample::Quality;
 use moody_model::{CompositionId, FxId, LaneId, Project, TrackId};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 /// Something `tick` noticed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
+    /// A real device is being opened, off the window's thread; `Opened` or `Failed` follows.
+    Opening,
     /// A stream is running on this device.
     Opened { device: String, rate: u32, channels: u16 },
     /// The device or its rate changed, or the stream died; the engine is reopening. The
@@ -33,6 +39,39 @@ pub enum Event {
     InputLost,
     /// An input that was lost, or could not be opened, is open again.
     InputOpened { device: String, rate: u32, channels: u16 },
+    /// A real input could not be opened; the engine keeps trying once a second.
+    InputFailed(String),
+}
+
+/// What the device thread has said and is doing, for real devices.
+struct Real {
+    thread: DeviceThread,
+    list: Option<DeviceList>,
+    /// Lists asked for and not yet come.
+    lists_asked: usize,
+    /// An open, or an input, waiting for a list to choose from.
+    open_waiting: bool,
+    input_waiting: bool,
+    /// The output being started, by the number of its start; answers to older ones are
+    /// stale.
+    starting: Option<String>,
+    start: u64,
+    input_pending: bool,
+    input_start: u64,
+    input_lost: Option<Arc<AtomicBool>>,
+    /// The rate of the plan the processor holds on the thread, once it has gone there.
+    rate: Option<f64>,
+    /// A list has shown the device in use gone, or another one to use in its place.
+    changed: bool,
+}
+
+impl Real {
+    fn ask_list(&mut self) {
+        if self.lists_asked == 0 {
+            self.lists_asked += 1;
+            self.thread.send(Job::List);
+        }
+    }
 }
 
 struct Doc {
@@ -42,13 +81,18 @@ struct Doc {
 }
 
 pub struct Engine {
-    /// The system's audio; `None` on the simulated device, which must not touch it.
-    host: Option<cpal::Host>,
+    /// The system's devices, through their thread; `None` on the simulated devices, which
+    /// must not touch them.
+    real: Option<Real>,
     sim: Option<SimDevice>,
     control: Control,
-    /// The processor while no stream is running; otherwise the stream has it.
+    /// The processor while no stream is running; otherwise the stream has it. With real
+    /// devices it goes to their thread at the first open and stays there.
     parked: Option<Processor>,
-    output: Option<Output>,
+    /// The output that runs: its device, rate and channels.
+    out: Option<(String, u32, u16)>,
+    /// The channels the plans are compiled for: the output's that runs, or ran last.
+    channels: Option<u16>,
     stats: Arc<Stats>,
     doc: Option<Doc>,
     /// The take lane being auditioned, if one is.
@@ -63,16 +107,24 @@ pub struct Engine {
     rack: Rack,
     /// How many buses the audio thread has buffers for.
     buses: usize,
-    want_rate: Option<u32>,
-    buffer: Option<u32>,
-    seen: (String, u32),
+    choice: Choice,
+    /// The chosen output and input that failed to open, passed over until the choice
+    /// changes or they go away and come back.
+    refused: Option<String>,
+    refused_input: Option<String>,
+    /// Why the output, and the input, are not the ones chosen, while they are not.
+    fallback: Option<String>,
+    input_fallback: Option<String>,
+    /// The monitor section (X-8).
+    listen: Listen,
     last_poll: Instant,
     retry_at: Option<Instant>,
     /// Whether a stream is wanted: set by `open`, cleared by `close`.
     wanted: bool,
     /// The recording worker, started when an input is first opened.
-    recorder: Option<Recorder>,
-    input: Option<Input>,
+    recorder: Option<Arc<Recorder>>,
+    /// The real input that is open: its device, rate and channels.
+    input: Option<(String, u32, u16)>,
     /// Whether an input is wanted: set by `open_input`, cleared by `close_input`. While
     /// it is wanted and not open, `tick` tries again once a second.
     input_wanted: bool,
@@ -89,8 +141,27 @@ impl Default for Engine {
 
 impl Engine {
     /// An engine with no device open yet. Commands sent now take effect once `open` succeeds.
+    /// The devices are listed at once, on their thread.
     pub fn new() -> Self {
-        Self::with(Some(cpal::default_host()), None)
+        let real = DeviceThread::spawn().ok().map(|thread| Real {
+            thread,
+            list: None,
+            lists_asked: 0,
+            open_waiting: false,
+            input_waiting: false,
+            starting: None,
+            start: 0,
+            input_pending: false,
+            input_start: 0,
+            input_lost: None,
+            rate: None,
+            changed: false,
+        });
+        let mut engine = Self::with(real, None);
+        if let Some(real) = &mut engine.real {
+            real.ask_list();
+        }
+        engine
     }
 
     /// An engine on the simulated device pair (`sim`) instead of the system's. `open` and
@@ -102,14 +173,24 @@ impl Engine {
         engine
     }
 
-    fn with(host: Option<cpal::Host>, sim: Option<SimDevice>) -> Self {
+    /// As `simulated`, standing for these devices, the first the system's default.
+    pub fn simulated_with(drive: Drive, devices: Vec<SimSpec>) -> Self {
+        let mut engine = Self::simulated(drive);
+        if let Some(sim) = &mut engine.sim {
+            sim.specs = devices;
+        }
+        engine
+    }
+
+    fn with(real: Option<Real>, sim: Option<SimDevice>) -> Self {
         let (processor, control) = Processor::new(Arc::new(Plan::empty(48_000.0)));
         Self {
-            host,
+            real,
             sim,
             control,
             parked: Some(processor),
-            output: None,
+            out: None,
+            channels: None,
             stats: Arc::new(Stats::default()),
             doc: None,
             audition: None,
@@ -119,9 +200,12 @@ impl Engine {
             meters: Meters::default(),
             rack: Rack::default(),
             buses: 0,
-            want_rate: None,
-            buffer: None,
-            seen: (String::new(), 0),
+            choice: Choice::default(),
+            refused: None,
+            refused_input: None,
+            fallback: None,
+            input_fallback: None,
+            listen: Listen::default(),
             last_poll: Instant::now(),
             retry_at: None,
             wanted: false,
@@ -148,6 +232,7 @@ impl Engine {
                 &self.monitors,
                 &mut self.meters,
                 &mut self.rack,
+                self.channels,
             ),
             None => Plan::empty(rate),
         })
@@ -206,61 +291,85 @@ impl Engine {
     }
 
     /// Compiles and puts the plan where it plays: sent to the running stream, or into
-    /// the parked processor at its rate when the rack has made fx for that rate.
+    /// the parked processor at its rate when the rack has made fx for that rate (on the
+    /// device thread, when the processor is there).
     fn install(&mut self) {
         if self.rate().is_some() {
             self.recompile();
             return;
         }
-        let Some(rate) = self.parked.as_ref().map(Processor::rate).filter(|r| self.doc.is_some() && self.rack.rate() == *r)
-        else {
+        let parked = self.parked.as_ref().map(Processor::rate).or(self.real.as_ref().and_then(|r| r.rate));
+        let Some(rate) = parked.filter(|r| self.doc.is_some() && self.rack.rate() == *r) else {
             return;
         };
         let plan = self.compile(rate);
-        if let Some(processor) = &mut self.parked {
-            processor.reconfigure(plan);
+        match (&mut self.parked, &self.real) {
+            (Some(processor), _) => processor.reconfigure(plan),
+            (None, Some(real)) => real.thread.send(Job::Reconfigure(plan)),
+            (None, None) => {}
         }
     }
 
-    /// Opens the default output device and starts the stream.
+    /// Opens the output chosen (the default when none is, or when it is not there or
+    /// fails to open) and starts the stream. A real device opens on its thread: this
+    /// answers `Opening`, and `tick` says how it went.
     pub fn open(&mut self) -> Result<Event, Error> {
-        self.shut();
+        self.shut(false);
         self.wanted = true;
         if self.sim.is_some() {
             return self.open_sim();
         }
-        let host = self.host.as_ref().ok_or_else(|| Error("there is no audio host".into()))?;
-        let (device, config) = pick_output(host, self.want_rate, self.buffer)?;
-        let plan = self.compile(config.sample_rate as f64);
-        let Some(mut processor) = self.parked.take() else {
-            return Err(Error("the processor did not come back from the audio thread".into()));
+        let Some(real) = &mut self.real else { return Err(Error("there is no audio host".into())) };
+        let Some(list) = &real.list else {
+            real.open_waiting = true;
+            real.ask_list();
+            return Ok(Event::Opening);
         };
-        processor.reconfigure(plan);
-        processor.prime();
-        self.buses = processor.buses();
-        self.stats.reset();
-        match Output::start(&device, config, processor, self.stats.clone()) {
-            Ok(output) => {
-                let event = Event::Opened { device: output.name.clone(), rate: output.rate, channels: output.channels };
-                self.output = Some(output);
-                self.seen = self.host.as_ref().map(observe).unwrap_or_default();
-                self.retry_at = None;
-                Ok(event)
-            }
-            Err((processor, e)) => {
-                self.parked = processor;
-                Err(e)
-            }
-        }
+        let (info, why) = pick(&list.outputs, self.choice.output.as_deref(), self.refused.as_deref())
+            .map(|(info, why)| (info.clone(), why))
+            .ok_or_else(|| Error("there is no output device".into()))?;
+        let rate = rate_for(&info, self.choice.rate)?;
+        self.fallback = why;
+        self.channels = Some(info.channels);
+        let plan = self.compile(rate as f64);
+        self.buses = self.buses.max(plan.buses());
+        let Some(real) = &mut self.real else { unreachable!("checked above") };
+        real.start += 1;
+        real.starting = Some(info.name.clone());
+        real.rate = Some(rate as f64);
+        let processor = self.parked.take();
+        let (buffer, stats) = (self.choice.buffer, self.stats.clone());
+        real.thread.send(Job::Start { name: info.name, rate, buffer, plan, processor, stats, start: real.start });
+        Ok(Event::Opening)
     }
 
     fn open_sim(&mut self) -> Result<Event, Error> {
-        if self.sim.as_ref().is_some_and(|s| !s.plugged().0) {
+        let Some(sim) = &self.sim else { return Err(Error("there is no simulated device".into())) };
+        if !sim.plugged().0 {
             return Err(Error("the simulated device is unplugged".into()));
         }
-        if let Some(rate) = self.want_rate.filter(|r| *r != sim::RATE) {
+        if let Some(rate) = self.choice.rate.filter(|r| *r != sim::RATE) {
             return Err(Error(format!("the simulated device offers only {} Hz, not {rate}", sim::RATE)));
         }
+        let list = sim.list();
+        let wanted = self.choice.output.clone();
+        let mut avoid = self.refused.clone();
+        let (spec, why) = loop {
+            let (info, why) = pick(&list.outputs, wanted.as_deref(), avoid.as_deref())
+                .ok_or_else(|| Error("there is no output device".into()))?;
+            let spec = sim.specs.iter().find(|s| s.name == info.name).cloned().expect("a listed device has its spec");
+            if spec.opens {
+                break (spec, why);
+            }
+            // A chosen device that fails gives way to the default, once.
+            if avoid.as_deref() == Some(spec.name.as_str()) || wanted.as_deref() != Some(spec.name.as_str()) {
+                return Err(Error(format!("{} could not be opened", spec.name)));
+            }
+            avoid = Some(spec.name.clone());
+        };
+        self.refused = avoid;
+        self.fallback = why;
+        self.channels = Some(spec.outputs);
         let plan = self.compile(sim::RATE as f64);
         let Some(mut processor) = self.parked.take() else {
             return Err(Error("the processor did not come back from the audio thread".into()));
@@ -269,17 +378,27 @@ impl Engine {
         processor.prime();
         self.buses = processor.buses();
         self.stats.reset();
-        let buffer = self.buffer.map_or(sim::BUFFER, |b| b as usize);
+        let buffer = self.choice.buffer.map_or(sim::BUFFER, |b| b as usize);
+        let out = (spec.name.clone(), sim::RATE, spec.outputs);
         if let Some(sim) = &mut self.sim {
-            sim.start(processor, buffer);
+            sim.start(processor, buffer, spec);
         }
+        self.out = Some(out.clone());
         self.retry_at = None;
-        Ok(Event::Opened { device: sim::NAME.into(), rate: sim::RATE, channels: sim::OUTPUTS })
+        Ok(Event::Opened { device: out.0, rate: out.1, channels: out.2 })
     }
 
     /// Whether an output stream is running.
     fn running(&self) -> bool {
-        self.output.is_some() || self.sim.as_ref().is_some_and(SimDevice::running)
+        match &self.sim {
+            Some(sim) => sim.running(),
+            None => self.out.is_some(),
+        }
+    }
+
+    /// Whether a real output is being opened, or waits for the list to open from.
+    pub fn opening(&self) -> bool {
+        self.real.as_ref().is_some_and(|r| r.starting.is_some() || r.open_waiting)
     }
 
     /// The simulated device, stepped by hand: runs `secs` of output and input on this
@@ -298,14 +417,25 @@ impl Engine {
         heard
     }
 
-    fn step(&mut self, secs: f64, mut heard: Option<&mut Vec<f32>>) {
+    /// As `advance_heard`, with every output of the device, interleaved (`channels`).
+    pub fn advance_heard_all(&mut self, secs: f64) -> Vec<f32> {
+        let mut heard = Vec::new();
+        self.step_all(secs, Some(&mut heard), true);
+        heard
+    }
+
+    fn step(&mut self, secs: f64, heard: Option<&mut Vec<f32>>) {
+        self.step_all(secs, heard, false);
+    }
+
+    fn step_all(&mut self, secs: f64, mut heard: Option<&mut Vec<f32>>, all: bool) {
         let Some(sim) = self.sim.as_mut().filter(|s| s.drive() == Drive::Stepped) else { return };
         let mut left = (secs.max(0.0) * sim::RATE as f64).round() as u64;
         // The recorder's rings hold two seconds; empty them well before that.
         let slice = sim::RATE as u64 / 4;
         while left > 0 {
             let n = left.min(slice);
-            sim.advance(n, heard.as_deref_mut());
+            sim.advance(n, heard.as_deref_mut(), all);
             left -= n;
             if let Some(recorder) = &self.recorder {
                 recorder.pump();
@@ -336,6 +466,26 @@ impl Engine {
         }
     }
 
+    /// Takes the simulated device `name` away, as a cable pulled: `tick` then reports what
+    /// was in use on it lost, and opens the default in its place.
+    pub fn sim_remove(&mut self, name: &str) -> bool {
+        self.sim.as_mut().is_some_and(|sim| sim.remove(name))
+    }
+
+    /// Makes the simulated devices these, the first the system's default.
+    pub fn sim_set_devices(&mut self, devices: Vec<SimSpec>) {
+        if let Some(sim) = &mut self.sim {
+            sim.specs = devices;
+        }
+    }
+
+    /// Plugs in a simulated device, or brings one back.
+    pub fn sim_add(&mut self, device: SimSpec) {
+        if let Some(sim) = &mut self.sim {
+            sim.add(device);
+        }
+    }
+
     /// Whether the simulated device is unplugged, wholly or its input.
     pub fn sim_unplugged(&self) -> bool {
         self.sim.as_ref().is_some_and(|s| s.plugged() != (true, true))
@@ -356,28 +506,114 @@ impl Engine {
     pub fn close(&mut self) {
         self.wanted = false;
         self.retry_at = None;
-        self.shut();
+        if let Some(real) = &mut self.real {
+            real.open_waiting = false;
+        }
+        self.shut(false);
     }
 
-    fn shut(&mut self) {
-        if let Some(output) = self.output.take() {
-            self.parked = output.close();
-        }
+    /// Stops the output; with `halt` the transport too, where the audio stopped (E-7).
+    fn shut(&mut self, halt: bool) {
+        self.out = None;
         if let Some(sim) = self.sim.as_mut().filter(|s| s.running()) {
             self.parked = sim.stop();
+        }
+        if let Some(processor) = self.parked.as_mut().filter(|_| halt) {
+            processor.halt();
+        }
+        if let Some(real) = &mut self.real {
+            real.starting = None;
+            // Answers to a start before this one are stale.
+            real.start += 1;
+            if real.rate.is_some() {
+                real.thread.send(Job::Stop { halt });
+            }
         }
     }
 
     /// Whether an output is wanted but none is running: it was lost, or could not be
     /// opened, and the engine is waiting for one (E-7).
     pub fn output_missing(&self) -> bool {
-        self.wanted && !self.running()
+        self.wanted && !self.running() && !self.opening()
     }
 
     /// Whether an input is wanted but none is open: it was lost, or could not be opened,
     /// and the engine is waiting for one.
     pub fn input_missing(&self) -> bool {
-        self.input_wanted && self.input().is_none()
+        let pending = self.real.as_ref().is_some_and(|r| r.input_pending || r.input_waiting);
+        self.input_wanted && self.input().is_none() && !pending
+    }
+
+    /// The devices there are, as last listed. Real devices are listed on their thread,
+    /// once a second while one is wanted; `refresh_devices` asks now.
+    pub fn devices(&self) -> Option<DeviceList> {
+        match &self.sim {
+            Some(sim) => Some(sim.list()),
+            None => self.real.as_ref().and_then(|r| r.list.clone()),
+        }
+    }
+
+    pub fn refresh_devices(&mut self) {
+        if let Some(real) = &mut self.real {
+            real.ask_list();
+        }
+    }
+
+    /// The devices, rate and buffer size chosen.
+    pub fn choice(&self) -> &Choice {
+        &self.choice
+    }
+
+    /// Makes `choice` what is opened, reopening what it changes: the output (and the
+    /// transport plays on, on the new device) and the input. Refused while recording.
+    /// What opening the output said, when it was reopened.
+    pub fn choose(&mut self, choice: Choice) -> Result<Option<Event>, Error> {
+        if self.recording {
+            return Err(Error("stop recording before changing the audio devices".into()));
+        }
+        if choice == self.choice {
+            return Ok(None);
+        }
+        let old = std::mem::replace(&mut self.choice, choice);
+        let new = &self.choice;
+        if old.output != new.output {
+            self.refused = None;
+        }
+        if old.input != new.input {
+            self.refused_input = None;
+        }
+        let output = old.output != new.output || old.rate != new.rate || old.buffer != new.buffer;
+        if old.input != self.choice.input && self.input_wanted {
+            self.drop_input();
+            if let Err(e) = self.open_input() {
+                self.input_retry_at = Some(Instant::now() + self.retry_delay());
+                if !output || !self.wanted {
+                    return Err(e);
+                }
+            }
+        }
+        match output && self.wanted {
+            true => self.open().map(Some),
+            false => Ok(None),
+        }
+    }
+
+    /// Why the output, or the input, is not the device chosen, while it is not.
+    pub fn fallback(&self) -> Option<&str> {
+        self.fallback.as_deref().or(self.input_fallback.as_deref())
+    }
+
+    /// How many outputs the running device has.
+    pub fn channels(&self) -> Option<u16> {
+        self.out.as_ref().map(|o| o.2)
+    }
+
+    /// The monitor section (X-8): applied to the master's outputs as they play, never to
+    /// a render.
+    pub fn set_listen(&mut self, listen: Listen) {
+        if listen != self.listen && self.control.send(Cmd::Listen(listen)) {
+            self.listen = listen;
+        }
     }
 
     /// How long to wait before trying a device again: a second, or not at all on a stepped
@@ -387,7 +623,106 @@ impl Engine {
     }
 
     fn input_lost(&self) -> bool {
-        self.input.as_ref().is_some_and(Input::lost) || self.sim.as_ref().is_some_and(SimDevice::input_lost)
+        let real = self.real.as_ref().and_then(|r| r.input_lost.as_ref()).is_some_and(|lost| lost.load(Relaxed));
+        real || self.sim.as_ref().is_some_and(SimDevice::input_lost)
+    }
+
+    /// Takes in what the device thread has answered.
+    fn hear_devices(&mut self, events: &mut Vec<Event>) {
+        loop {
+            let Some(done) = self.real.as_ref().and_then(|r| r.thread.take()) else { return };
+            let Some(real) = &mut self.real else { return };
+            match done {
+                Done::List(list) => {
+                    real.lists_asked = real.lists_asked.saturating_sub(1);
+                    // A device that failed and has gone may be tried again when it is back.
+                    let listed = |name: &Option<String>, devices: &[DeviceInfo]| {
+                        name.as_ref().is_some_and(|n| devices.iter().any(|d| &d.name == n))
+                    };
+                    if !listed(&self.refused, &list.outputs) {
+                        self.refused = None;
+                    }
+                    if !listed(&self.refused_input, &list.inputs) {
+                        self.refused_input = None;
+                    }
+                    if let Some((name, rate, _)) = &self.out {
+                        let target = pick(&list.outputs, self.choice.output.as_deref(), self.refused.as_deref());
+                        real.changed |= target
+                            .is_none_or(|(info, _)| info.name != *name || (self.choice.rate.is_none() && info.rate != *rate));
+                    }
+                    real.list = Some(list);
+                    if std::mem::take(&mut real.open_waiting) {
+                        match self.open() {
+                            Ok(Event::Opening) => {}
+                            Ok(event) => events.push(event),
+                            Err(e) => {
+                                self.retry_at = Some(Instant::now() + self.retry_delay());
+                                events.push(Event::Failed(e.to_string()));
+                            }
+                        }
+                    }
+                    if self.real.as_mut().is_some_and(|r| std::mem::take(&mut r.input_waiting))
+                        && let Err(e) = self.open_input()
+                    {
+                        self.input_retry_at = Some(Instant::now() + self.retry_delay());
+                        events.push(Event::InputFailed(e.to_string()));
+                    }
+                }
+                Done::Started(start, _) if start != real.start => {}
+                Done::Started(_, Ok((device, rate, channels))) => {
+                    real.starting = None;
+                    real.changed = false;
+                    self.out = Some((device.clone(), rate, channels));
+                    self.retry_at = None;
+                    if self.channels != Some(channels) {
+                        // The plan was made for the channels listed; these are the stream's.
+                        self.channels = Some(channels);
+                        self.recompile();
+                    }
+                    events.push(Event::Opened { device, rate, channels });
+                }
+                Done::Started(_, Err(e)) => {
+                    let tried = real.starting.take();
+                    events.push(Event::Failed(e.to_string()));
+                    // A chosen device that fails gives way to the default.
+                    if tried.is_some() && tried == self.choice.output && self.refused != tried {
+                        self.refused = tried;
+                        match self.open() {
+                            Ok(Event::Opening) => {}
+                            Ok(event) => events.push(event),
+                            Err(e) => events.push(Event::Failed(e.to_string())),
+                        }
+                    }
+                    if !self.running() && !self.opening() {
+                        self.retry_at = Some(Instant::now() + self.retry_delay());
+                    }
+                }
+                Done::Input(start, _) if start != real.input_start => {}
+                Done::Input(_, Ok(opened)) => {
+                    real.input_pending = false;
+                    real.input_lost = Some(opened.lost);
+                    self.input = Some((opened.name.clone(), opened.rate, opened.channels));
+                    self.control.send(Cmd::Monitor(Some(opened.monitor)));
+                    events.push(Event::InputOpened { device: opened.name, rate: opened.rate, channels: opened.channels });
+                }
+                Done::Input(_, Err(e)) => {
+                    real.input_pending = false;
+                    if let Some(recorder) = &self.recorder {
+                        recorder.close();
+                    }
+                    events.push(Event::InputFailed(e.to_string()));
+                    let tried = self.input_fallback.is_none().then(|| self.choice.input.clone()).flatten();
+                    if tried.is_some() && self.refused_input != tried {
+                        self.refused_input = tried;
+                        if self.open_input().is_ok() {
+                            continue;
+                        }
+                    }
+                    self.input_retry_at = Some(Instant::now() + self.retry_delay());
+                }
+                Done::Garbage(plan) => drop(plan),
+            }
+        }
     }
 
     /// Housekeeping: call it a few times a second or more. Frees what the audio thread
@@ -395,6 +730,13 @@ impl Engine {
     pub fn tick(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
         self.control.collect_garbage();
+        self.hear_devices(&mut events);
+        if let Some(real) = self.real.as_mut().filter(|_| self.wanted || self.input_wanted)
+            && self.last_poll.elapsed() >= Duration::from_secs(1)
+        {
+            self.last_poll = Instant::now();
+            real.ask_list();
+        }
         if self.input_lost() {
             self.drop_input();
             self.input_retry_at = Some(Instant::now() + self.retry_delay());
@@ -402,25 +744,29 @@ impl Engine {
         }
         if let Some(at) = self.retry_at {
             if Instant::now() >= at {
-                // Whatever rate was asked for belonged to the device that went away.
-                self.want_rate = None;
-                match self.open() {
-                    Ok(event) => events.push(event),
-                    Err(e) => {
-                        self.retry_at = Some(Instant::now() + self.retry_delay());
-                        events.push(Event::Failed(e.to_string()));
+                self.retry_at = None;
+                self.loosen_rate();
+                match &mut self.real {
+                    // The list is asked for afresh, so as not to open from an old one.
+                    Some(real) => {
+                        real.open_waiting = true;
+                        real.ask_list();
                     }
+                    None => match self.open() {
+                        Ok(event) => events.push(event),
+                        Err(e) => {
+                            self.retry_at = Some(Instant::now() + self.retry_delay());
+                            events.push(Event::Failed(e.to_string()));
+                        }
+                    },
                 }
             }
-        } else if self.running() && (self.stats.lost() || self.default_changed()) {
-            self.shut();
+        } else if self.running() && (self.stats.lost() || self.device_changed()) {
             // Paused where the audio stopped: a device coming back must not start playing.
-            if let Some(processor) = &mut self.parked {
-                processor.halt();
-            }
+            self.shut(true);
             self.retry_at = Some(Instant::now());
             events.push(Event::Changed);
-        } else if !self.running() && self.wanted {
+        } else if !self.running() && self.wanted && !self.opening() {
             // An open that failed: keep trying.
             self.retry_at = Some(Instant::now() + self.retry_delay());
         }
@@ -441,14 +787,26 @@ impl Engine {
         events
     }
 
-    /// Whether the default output or its rate changed, asked twice a second.
-    fn default_changed(&mut self) -> bool {
-        let Some(host) = self.host.as_ref().filter(|_| self.output.is_some()) else { return false };
-        if self.last_poll.elapsed() <= Duration::from_millis(500) {
-            return false;
+    /// Whether another device should play than the one that does: the system's default
+    /// changed, the device or its rate did, or the device chosen is back after it fell back.
+    fn device_changed(&mut self) -> bool {
+        if let Some(real) = &mut self.real {
+            return std::mem::take(&mut real.changed);
         }
-        self.last_poll = Instant::now();
-        observe(host) != self.seen
+        let (Some(sim), Some((name, ..))) = (&self.sim, &self.out) else { return false };
+        let list = sim.list();
+        pick(&list.outputs, self.choice.output.as_deref(), self.refused.as_deref()).is_none_or(|(info, _)| info.name != *name)
+    }
+
+    /// A rate chosen that the device to open does not offer gives way to the device's own.
+    fn loosen_rate(&mut self) {
+        let Some(rate) = self.choice.rate else { return };
+        let Some(list) = self.devices() else { return };
+        if let Some((info, _)) = pick(&list.outputs, self.choice.output.as_deref(), self.refused.as_deref())
+            && !info.rates.contains(&rate)
+        {
+            self.choice.rate = None;
+        }
     }
 
     /// Makes this state of the project what plays. Call it after every change to the
@@ -495,16 +853,16 @@ impl Engine {
     /// Asks the device for a sample rate, or with `None` for whatever it is set to.
     /// If the device refuses, the engine reopens at the device's own rate.
     pub fn set_rate(&mut self, rate: Option<u32>) -> Result<Event, Error> {
-        self.want_rate = rate;
+        self.choice.rate = rate;
         self.open().or_else(|e| {
-            self.want_rate = None;
+            self.choice.rate = None;
             self.open().and(Err(e))
         })
     }
 
     /// Asks for a device buffer size in frames, or with `None` for the device's own.
     pub fn set_buffer(&mut self, frames: Option<u32>) -> Result<Event, Error> {
-        self.buffer = frames;
+        self.choice.buffer = frames;
         self.open()
     }
 
@@ -556,17 +914,11 @@ impl Engine {
 
     /// The rate of the running stream.
     pub fn rate(&self) -> Option<u32> {
-        match &self.output {
-            Some(output) => Some(output.rate),
-            None => self.sim.as_ref().filter(|s| s.running()).map(|_| sim::RATE),
-        }
+        self.out.as_ref().filter(|_| self.running()).map(|o| o.1)
     }
 
     pub fn device(&self) -> Option<&str> {
-        match &self.output {
-            Some(output) => Some(output.name.as_str()),
-            None => self.sim.as_ref().filter(|s| s.running()).map(|_| sim::NAME),
-        }
+        self.out.as_ref().filter(|_| self.running()).map(|o| o.0.as_str())
     }
 
     /// How hard the audio callback is working, since the stream started.
@@ -574,37 +926,66 @@ impl Engine {
         self.stats.load(self.rate().unwrap_or(0))
     }
 
-    /// Opens the default input device, so that it can be recorded. Opening it for the
-    /// first time is when the system asks the user for access to the microphone.
-    /// While it is wanted and cannot be opened, or is lost, `tick` keeps trying.
+    /// Opens the input chosen (the default when none is, or when it is not there or fails
+    /// to open), so that it can be recorded. Opening it for the first time is when the
+    /// system asks the user for access to the microphone. A real one opens on the device
+    /// thread, and `tick` says how it went. While it is wanted and cannot be opened, or is
+    /// lost, `tick` keeps trying.
     pub fn open_input(&mut self) -> Result<(), Error> {
         self.input_wanted = true;
-        if self.input().is_some() {
+        if self.input().is_some() || self.real.as_ref().is_some_and(|r| r.input_pending) {
             return Ok(());
         }
         if self.recorder.is_none() {
-            self.recorder = self.control.syncs.take().map(Recorder::spawn);
+            self.recorder = self.control.syncs.take().map(|syncs| Arc::new(Recorder::spawn(syncs)));
         }
-        let recorder = self.recorder.as_ref().ok_or_else(|| Error("the recorder could not be started".into()))?;
+        let recorder = self.recorder.clone().ok_or_else(|| Error("the recorder could not be started".into()))?;
         // The recorder's feed, tapped so that the output can monitor the input.
-        let mut monitor = None;
-        let mut feed = |rate, channels| {
+        let make: MakeFeed = Box::new(move |rate, channels| {
             let mut feed = recorder.open(rate, channels);
             let (out, input) = monitor::ring(rate, channels);
             feed.tap(out);
-            monitor = Some(Box::new(input));
-            feed
-        };
+            (feed, Box::new(input))
+        });
+        let wanted = self.choice.input.clone();
         if let Some(sim) = &mut self.sim {
             if !sim.plugged().1 {
                 return Err(Error("the simulated input is unplugged".into()));
             }
-            sim.set_feed(Some(feed(sim::RATE, sim::INPUTS)));
-        } else {
-            let host = self.host.as_ref().ok_or_else(|| Error("there is no audio host".into()))?;
-            self.input = Some(Input::start(host, recorder, feed)?);
+            let list = sim.list();
+            let mut avoid = self.refused_input.clone();
+            let (spec, why) = loop {
+                let (info, why) = pick(&list.inputs, wanted.as_deref(), avoid.as_deref())
+                    .ok_or_else(|| Error("there is no input device".into()))?;
+                let spec = sim.specs.iter().find(|s| s.name == info.name).cloned().expect("a listed device has its spec");
+                if spec.opens {
+                    break (spec, why);
+                }
+                if avoid.as_deref() == Some(spec.name.as_str()) || wanted.as_deref() != Some(spec.name.as_str()) {
+                    return Err(Error(format!("{} could not be opened", spec.name)));
+                }
+                avoid = Some(spec.name.clone());
+            };
+            self.refused_input = avoid;
+            self.input_fallback = why;
+            let (feed, monitor) = make(sim::RATE, spec.inputs);
+            sim.set_feed(Some(feed), Some(spec));
+            self.control.send(Cmd::Monitor(Some(monitor)));
+            return Ok(());
         }
-        self.control.send(Cmd::Monitor(monitor));
+        let Some(real) = &mut self.real else { return Err(Error("there is no audio host".into())) };
+        let Some(list) = &real.list else {
+            real.input_waiting = true;
+            real.ask_list();
+            return Ok(());
+        };
+        let (name, why) = pick(&list.inputs, wanted.as_deref(), self.refused_input.as_deref())
+            .map(|(info, why)| (info.name.clone(), why))
+            .ok_or_else(|| Error("there is no input device".into()))?;
+        self.input_fallback = why;
+        real.input_start += 1;
+        real.input_pending = true;
+        real.thread.send(Job::OpenInput { name, make, start: real.input_start });
         Ok(())
     }
 
@@ -617,9 +998,21 @@ impl Engine {
     fn drop_input(&mut self) {
         let sim_open = self.sim.as_ref().is_some_and(|s| s.input_open);
         if let Some(sim) = self.sim.as_mut().filter(|_| sim_open) {
-            sim.set_feed(None);
+            sim.set_feed(None, None);
         }
-        if self.input.take().is_some() || sim_open {
+        let mut real_open = false;
+        if let Some(real) = &mut self.real {
+            real_open = self.input.take().is_some() || real.input_pending;
+            real.input_pending = false;
+            real.input_waiting = false;
+            real.input_lost = None;
+            // Answers to an open before this one are stale.
+            real.input_start += 1;
+            if real_open {
+                real.thread.send(Job::CloseInput);
+            }
+        }
+        if real_open || sim_open {
             self.control.send(Cmd::Monitor(None));
             if let Some(recorder) = &self.recorder {
                 recorder.close();
@@ -630,33 +1023,31 @@ impl Engine {
     /// The open input: its name, rate and channel count.
     pub fn input(&self) -> Option<(&str, u32, u16)> {
         if let Some(sim) = &self.sim {
-            return sim.input_open.then_some((sim::NAME, sim::RATE, sim::INPUTS));
+            let spec = sim.input_on.as_ref().filter(|_| sim.input_open)?;
+            return Some((spec.name.as_str(), sim::RATE, spec.inputs));
         }
-        self.input.as_ref().map(|i| (i.name.as_str(), i.rate, i.channels))
+        self.input.as_ref().map(|(name, rate, channels)| (name.as_str(), *rate, *channels))
     }
 
     /// How many channels there are to record from: those of the open input, or of the
-    /// default input device when none is open. Asking does not open the device.
+    /// input that would be opened. Asking opens nothing and waits on nothing.
     pub fn input_channels(&self) -> Option<u16> {
-        use cpal::traits::{DeviceTrait, HostTrait};
-        if self.sim.is_some() {
-            return Some(sim::INPUTS);
+        if let Some((_, _, channels)) = self.input() {
+            return Some(channels);
         }
-        match &self.input {
-            Some(input) => Some(input.channels),
-            None => Some(self.host.as_ref()?.default_input_device()?.default_input_config().ok()?.channels()),
-        }
+        let list = self.devices()?;
+        pick(&list.inputs, self.choice.input.as_deref(), self.refused_input.as_deref()).map(|(info, _)| info.channels)
     }
 
     /// The input peak over all channels since the last call.
     pub fn take_input_peak(&self) -> f32 {
-        self.recorder.as_ref().map_or(0.0, Recorder::take_peak)
+        self.recorder.as_ref().map_or(0.0, |r| r.take_peak())
     }
 
     /// The peak of each channel of the open input since the last call, counted from 0
     /// (a track's `Input { first, count }` counts from 1). Empty before an input is opened.
     pub fn take_input_peaks(&self) -> Vec<f32> {
-        self.recorder.as_ref().map(Recorder::take_peaks).unwrap_or_default()
+        self.recorder.as_ref().map(|r| r.take_peaks()).unwrap_or_default()
     }
 
     /// The round trip to compensate for when placing recordings, in seconds: a measured
@@ -695,6 +1086,15 @@ impl Engine {
         if !std::mem::take(&mut self.recording) {
             return Vec::new();
         }
-        self.recorder.as_ref().map(Recorder::stop).unwrap_or_default()
+        self.recorder.as_ref().map(|r| r.stop()).unwrap_or_default()
+    }
+}
+
+/// The rate to open `device` at: the one chosen, which it must offer, or its own.
+fn rate_for(device: &DeviceInfo, chosen: Option<u32>) -> Result<u32, Error> {
+    match chosen {
+        Some(rate) if !device.rates.contains(&rate) => Err(Error(format!("{} does not offer {rate} Hz", device.name))),
+        Some(rate) => Ok(rate),
+        None => Ok(device.rate),
     }
 }

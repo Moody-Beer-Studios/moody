@@ -43,6 +43,16 @@ const SAVE_PRESET_PARAMS: &[Param] =
 /// Shows a rendered file in the Finder: from its line in the Render panel, which names it.
 const REVEAL_PARAMS: &[Param] = &[Param::text("path", "The rendered file", None)];
 
+/// The audio devices and their settings, chosen in the Audio panel or by name.
+const DEVICE_PARAMS: &[Param] = &[Param::text("device", "A device by its name, or \"default\" for the system's", None)];
+const RATE_PARAMS: &[Param] = &[Param::text("rate", "Hz, such as 48000, or \"own\" for the device's own", None)];
+const BUFFER_PARAMS: &[Param] = &[Param::text("frames", "Frames, such as 256, or \"own\" for the device's own", None)];
+const MONITOR_LEVEL_PARAMS: &[Param] = &[Param::num("db", "The monitor level in decibels, apart from the master's fader", None)];
+
+const fn with(id: &'static str, title: &'static str, also: &'static str, params: &'static [Param]) -> Command {
+    Command { id, title, also, params, listed: true }
+}
+
 /// Offered only while the project is read-only because another Moody has it open.
 pub(crate) const OPEN_COPY: &str = "project.open_copy";
 
@@ -107,6 +117,25 @@ pub(crate) const COMMANDS: &[Command] = &[
     command(TOOLS[7], "Stretch tool", "time stretch, warp, tempo"),
     command(TOOLS[8], "Listen tool", "scrub, audition, preview"),
     command("audio.measure_latency", "Measure round-trip latency", "delay, calibrate, compensation, loopback"),
+    command(
+        "audio.panel",
+        "Audio devices…",
+        "audio settings, interface, output device, input device, sample rate, buffer size, preferences, lower zone",
+    ),
+    with(
+        "audio.choose_output",
+        "Choose the output device",
+        "interface, speakers, headphones, sound card, playback",
+        DEVICE_PARAMS,
+    ),
+    with("audio.choose_input", "Choose the input device", "interface, microphone, recording, sound card", DEVICE_PARAMS),
+    with("audio.set_rate", "Set the sample rate", "sample rate, khz, 44.1, 48, 96, audio settings", RATE_PARAMS),
+    with("audio.set_buffer", "Set the buffer size", "latency, buffer, frames, audio settings, dropouts", BUFFER_PARAMS),
+    command("monitor.toggle_dim", "Dim the monitors or bring them back", "monitor section, quieter, talkback, dim"),
+    command("monitor.toggle_mono", "Listen in mono or stereo", "monitor section, mono check, sum, phase check"),
+    command("monitor.toggle_swap", "Swap left and right in the monitors", "monitor section, reverse stereo, flip channels"),
+    command("monitor.toggle_mute", "Mute the monitors or unmute them", "monitor section, cut, silence speakers"),
+    with("monitor.set_level", "Set the monitor level", "monitor section, volume, speakers, headphones", MONITOR_LEVEL_PARAMS),
     command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
     command("settings.open_file", "Edit settings", "preferences, options, configuration, settings file"),
     command("theme.toggle", "Switch between dark and light theme", "dark mode, light mode, appearance, colours"),

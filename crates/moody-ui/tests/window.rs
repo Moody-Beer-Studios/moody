@@ -4407,7 +4407,7 @@ fn an_fx_is_removed_and_bypassed_from_its_context_menu() {
     assert_eq!(rig.selected_track_ids(), [rig.track_ids()[1]]);
     rig.key(Key::Escape, NONE);
     rig.right_click(rig.master().fader.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["master.set_gain", "fx.add"]);
+    assert_eq!(rig.menu_ids(), ["master.set_gain", "fx.add", "track.set_output"]);
 }
 
 fn param(rig: &Rig, name: &str) -> Option<f64> {

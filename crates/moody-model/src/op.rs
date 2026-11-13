@@ -2,7 +2,7 @@
 //! the edit that undoes it. Actions are built from them; they are also what the crash
 //! journal will record, which is why they serialise.
 
-use crate::mix::{check_chain, check_gain, check_sends};
+use crate::mix::{check_chain, check_gain, check_output, check_sends};
 use crate::{
     Comp, CompSeg, CompositionId, CompositionProps, Content, Error, Item, ItemId, Lane, LaneId, Project, Source, SourceId, Track,
     TrackId, TrackProps, TrackSlot,
@@ -106,6 +106,7 @@ impl Op {
                 crate::section::tidy(&mut props.sections)?;
                 check_gain(props.master.gain_db, "master gain")?;
                 check_chain(&props.master.fx)?;
+                check_output(props.master.output)?;
                 let old = std::mem::replace(&mut project.composition_mut(id)?.props, props);
                 Ok(Op::SetComposition { id, props: old })
             }
@@ -148,6 +149,7 @@ impl Op {
                 }
                 check_chain(&props.fx)?;
                 check_sends(id, &props.sends)?;
+                check_output(props.output)?;
                 let composition = project.composition_of(id).ok_or(Error::missing("track", id))?;
                 let elsewhere =
                     |to: TrackId| project.track(to).is_some() && composition.tracks_flat().iter().all(|(t, _)| t.id != to);
@@ -259,6 +261,7 @@ fn check_mix(track: &Track) -> Result<(), Error> {
     check_gain(track.props.gain_db, "track gain")?;
     check_chain(&track.props.fx)?;
     check_sends(track.id, &track.props.sends)?;
+    check_output(track.props.output)?;
     track.children.iter().try_for_each(check_mix)
 }
 

@@ -143,6 +143,39 @@ pub struct Master {
     pub gain_db: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fx: Vec<FxSlot>,
+    /// The device outputs the mix goes to; the first two when none is set (T-5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<Output>,
+}
+
+/// Device outputs (T-5): `count` channels, one or two, from `first`, counted from 1 as
+/// `Input` counts inputs. A track with one goes there instead of to the master.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Output {
+    pub first: u16,
+    pub count: u16,
+}
+
+impl Output {
+    /// Where the mix goes unless told otherwise.
+    pub const MAIN: Output = Output { first: 1, count: 2 };
+
+    pub fn pair(first: u16) -> Self {
+        Self { first, count: 2 }
+    }
+
+    /// The last channel it uses, counted from 1.
+    pub fn last(self) -> u16 {
+        self.first + self.count.max(1) - 1
+    }
+
+    /// As people name outputs: "3–4", or "3" for one.
+    pub fn label(self) -> String {
+        match self.count {
+            0 | 1 => format!("{}", self.first),
+            _ => format!("{}–{}", self.first, self.last()),
+        }
+    }
 }
 
 impl Master {
@@ -178,6 +211,16 @@ pub(crate) fn check_chain(fx: &[FxSlot]) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// Outputs are counted from 1, one or two at a time.
+pub(crate) fn check_output(output: Option<Output>) -> Result<(), Error> {
+    match output {
+        Some(o) if o.first == 0 || !(1..=2).contains(&o.count) || o.first > 1024 => {
+            Err(Error::Invalid("outputs are one or two, counted from 1".into()))
+        }
+        _ => Ok(()),
+    }
 }
 
 pub(crate) fn check_sends(track: TrackId, sends: &[Send]) -> Result<(), Error> {

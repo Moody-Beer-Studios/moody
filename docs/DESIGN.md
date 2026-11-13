@@ -233,6 +233,19 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   (mono / stereo / multi) that is switchable at any time.
 - Hardware outputs are assigned on any top-level track, so Click can go to output 3 for
   the drummer while the mix goes to 1–2.
+
+  **As built (T-5).** A strip has a row under its sends that says where it goes: "→ Master",
+  "→ 3–4", or for a track in a folder the folder's name. A click on it (or *Set the outputs
+  tracks play to*, `track.set_output`, also in the strip's and the master's context menus)
+  lists the device's pairs and single outputs in the palette; one output gets left and
+  right halved and summed. A track with outputs of its own leaves the master: it is not in
+  the mix, and plays in time with it (delayed as late as the master's output). The master
+  can go to other outputs than 1–2. A track inside a folder plays through the folder, so
+  setting it is refused in words. Outputs the device does not have play through the
+  master (the master on 1–2): the row says so in the record colour, and so does the status
+  line ("Click: outputs 3–4 are not on MacBook Pro Speakers (2 outputs); it plays through
+  the master"); the document keeps what was set. Renders are of the buses: a track with
+  outputs of its own is not in the master file and has its stem like any other.
 - *Duplicate track without content* (`⇧⌘D`) copies FX, routing and settings only.
 - **Freeze** renders the track's FX offline and unloads the plugins; unfreeze restores them.
   The frozen audio lives in the disposable project cache.
@@ -540,6 +553,31 @@ reduction goes to 0, a spectrum holds, the loudness keeps its readings.
 
 **Monitor section** on the master: mono, dim, swap, and a monitor-FX chain (headphone
 correction, reference A/B). Nothing in the monitor section is ever rendered.
+
+**As built (X-8, without monitor FX).** A narrow strip right of the master: Dim (−20 dB),
+Mono, Swap and Mute as buttons, and the monitor level on a fader of the faders' law, apart
+from the master's fader (a double click puts 0 dB back). It works on the master's outputs
+only, after the master: not on a track's outputs of its own (the drummer's click is not
+dimmed), not on the master's meter, never in a render. Its name band is lit while it
+changes what is heard. Gain changes glide over a block. It is this machine's setting
+(`settings.json` in the config folder), not the document's, and not an undo step; also in
+the Transport menu and the palette (`monitor.toggle_dim` and the rest, `monitor.set_level`).
+The monitor-FX chain is not built yet.
+
+**Audio devices** (`audio.panel`, *Audio devices…* in the Transport menu, a panel of the
+lower zone): the output devices and the input devices as lists ("System default" first,
+then each with its channel count, a filled dot on the one in use, the chosen one lit), the
+sample rate and the buffer size as rows of buttons ("Own" is the device's), and lines
+saying what plays, what records, and why either is not the one chosen. Also from the
+palette (`audio.choose_output`, `audio.choose_input`, `audio.set_rate`, `audio.set_buffer`).
+The choice is this machine's and is remembered, and so are the rate and buffer each output
+device was last used at, which come back with it. A real device is opened off the window's
+thread: the panel says "Opening the output…" meanwhile. A device chosen that fails to open
+gives way to the system's default and is not tried again until it is chosen again or goes
+and comes back; one that is not connected does the same, and Moody goes back to it, paused,
+when it is plugged in again. Changing the device while playing plays on, on the new device;
+while recording it is refused. Input monitoring stays a setting and stays off by default;
+the panel says how it is set.
 
 ## 12. Actions, palette, keys, settings
 

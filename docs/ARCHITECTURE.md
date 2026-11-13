@@ -173,6 +173,29 @@ Decisions:
   through the tail. Files are written as they are rendered (hound for WAV, flacenc a frame
   at a time for FLAC), under a hidden name, and given their own (a hard link, so never over
   another file) only when whole; a cancel or an error removes them.
+- Device outputs (T-5): a top-level track with an output of its own goes to a bus of its
+  own after the master's (one per distinct output, `Plan::hardware`), reached as late as
+  the master's output, so every output plays in time. The compile is told the device's
+  channel count: outputs it does not have go to the master (the master's to 1–2). A
+  render's compile has no device, so such a track is never in the master file; its stem
+  taps it as any other. The processor writes the master and each output bus into the
+  device's interleaved channels, a pair as left and right, one channel as their halved sum.
+- The monitor section (X-8) is not in the plan: a `Listen` (gain, mono, swap) sent to the
+  processor as a command, applied to the master's outputs after the meter, gain gliding
+  over a block. A render never sees it.
+- Devices (`devices.rs`): a `DeviceList` of outputs and inputs (name, channels, rates of
+  the usual ones, buffer range, default) and a `Choice` (output, input, rate, buffer by
+  name; `None` follows the system), resolved by `pick`, which falls back to the default
+  and says why. Real devices live on a thread of their own (`moody-devices`): listing,
+  starting and stopping streams, opening inputs. The engine sends it jobs and takes the
+  answers in `tick`, so the window never waits on CoreAudio; a start carries a number so
+  that stale answers are dropped. The processor goes to that thread at the first open and
+  stays there; plans it lets go of come back to the main thread to be dropped (plug-ins).
+  A device in use that leaves the list, or a chosen one that comes back, is a change as
+  E-7 has it: paused, reopened. Lists are asked for once a second while a device is
+  wanted. The simulated devices (`sim::SimSpec`) stand for a list of their own (2, 4, 8
+  outputs, one that fails, one that is pulled), answer at once, and are what the tests
+  drive.
 - Later: parallel processing of independent branches, and rendering ahead for tracks that
   are not armed.
 

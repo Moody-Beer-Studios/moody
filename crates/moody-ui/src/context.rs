@@ -162,13 +162,14 @@ const STRIP: &[&str] = &[
     "-",
     "fx.add",
     "send.add",
+    "track.set_output",
     "-",
     "track.rename",
     "track.set_colour",
     "-",
     "track.delete",
 ];
-const MASTER: &[&str] = &["master.set_gain", "fx.add"];
+const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output"];
 const FX: &[&str] = &["fx.toggle_bypass", "-", "fx.remove"];
 const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
 const SEND: &[&str] = &["send.toggle_pre", "send.toggle_mute", "-", "send.remove"];

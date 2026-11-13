@@ -4,6 +4,7 @@
 
 mod click;
 mod device;
+mod devices;
 mod engine;
 mod latency;
 mod media;
@@ -16,17 +17,18 @@ pub mod render;
 pub mod sim;
 
 pub use device::Load;
+pub use devices::{BUFFERS, Choice, DeviceInfo, DeviceList, RATES, pick};
 pub use engine::{Engine, Event};
 pub use latency::{Probe, probe, round_trip};
 pub use media::{Audio, Media, save_wav};
 pub use monitor::{Hear, Monitor, MonitorIn};
 pub use moody_dsp::fx::{BUILTINS, Builtin, Fx, ParamDesc, Readout, Unit, builtin};
 pub use moody_dsp::resample::Quality;
-pub use plan::{KernelCache, Plan, RecordMute, compile, compile_auditioning, compile_in, compile_with};
-pub use processor::{Cmd, Control, MAX_BLOCK, Processor, Scratch, Shared, render};
+pub use plan::{KernelCache, Plan, RecordMute, compile, compile_auditioning, compile_in, compile_with, has_output};
+pub use processor::{Cmd, Control, Listen, MAX_BLOCK, Processor, Scratch, Shared, render};
 pub use rack::{FxFactory, Rack, builtins, make_builtin};
 pub use recorder::{Feed, LIVE_BINS_PER_SECOND, LiveTake, Recorder, Sync, Take, TakeSpec};
-pub use sim::Drive;
+pub use sim::{Drive, SimSpec};
 
 use std::fmt;
 

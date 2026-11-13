@@ -6,6 +6,10 @@
 //!
 //! The input plays a known signal (`signal`), and both sides have a fixed latency, so a
 //! recording has something to compensate for.
+//!
+//! It can stand for several devices (`SimSpec`): one of each number of outputs, one that
+//! fails to open, one that is unplugged while in use, so that choosing a device can be
+//! tried without hardware. They all run at `RATE` on the one clock.
 
 use crate::device::Stats;
 use crate::processor::Processor;
@@ -36,6 +40,39 @@ pub const PLUCK_HZ: f64 = 220.0;
 /// A pluck starts every `PLUCK_EVERY` seconds and dies away over `PLUCK_LEN`.
 pub const PLUCK_EVERY: f64 = 0.5;
 pub const PLUCK_LEN: f64 = 0.4;
+
+/// A simulated device as it is listed: its name, how many outputs and inputs it has, and
+/// whether it opens.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SimSpec {
+    pub name: String,
+    pub outputs: u16,
+    pub inputs: u16,
+    pub opens: bool,
+}
+
+impl SimSpec {
+    pub fn new(name: &str, outputs: u16, inputs: u16) -> Self {
+        Self { name: name.into(), outputs, inputs, opens: true }
+    }
+
+    /// A device that is listed but fails whenever it is opened.
+    pub fn broken(name: &str, outputs: u16, inputs: u16) -> Self {
+        Self { opens: false, ..Self::new(name, outputs, inputs) }
+    }
+
+    /// What the device list says of it, for outputs or inputs.
+    pub(crate) fn info(&self, outputs: bool, default: bool) -> crate::devices::DeviceInfo {
+        crate::devices::DeviceInfo {
+            name: self.name.clone(),
+            channels: if outputs { self.outputs } else { self.inputs },
+            rates: vec![RATE],
+            rate: RATE,
+            buffers: Some((16, 4096)),
+            default,
+        }
+    }
+}
 
 /// How the simulated device is run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +112,9 @@ struct Core {
     buffer: usize,
     out: Vec<f32>,
     input: Vec<f32>,
+    /// The channels of the output and of the input open now.
+    outputs: usize,
+    inputs: usize,
     stats: Arc<Stats>,
     /// Unplugged: no more callbacks until the device is started again.
     gone: Arc<AtomicBool>,
@@ -85,7 +125,9 @@ struct Core {
 impl Core {
     fn new(stats: Arc<Stats>, gone: Arc<AtomicBool>, input_gone: Arc<AtomicBool>) -> Self {
         let (out, input) = (Vec::new(), Vec::new());
-        let mut core = Self { processor: None, feed: None, clock: 0, buffer: 0, out, input, stats, gone, input_gone };
+        let (outputs, inputs) = (OUTPUTS as usize, INPUTS as usize);
+        let mut core =
+            Self { processor: None, feed: None, clock: 0, buffer: 0, out, input, outputs, inputs, stats, gone, input_gone };
         core.resize(BUFFER);
         core
     }
@@ -101,14 +143,15 @@ impl Core {
         let at = ns(self.clock);
         let started = Instant::now();
         processor.stamp(at, OUTPUT_LATENCY_NS);
-        processor.process(&mut self.out[..frames * OUTPUTS as usize], OUTPUTS as usize);
+        processor.process(&mut self.out[..frames * self.outputs], self.outputs);
         self.stats.count(frames as u64, started.elapsed().as_nanos() as u64);
         if let Some(feed) = self.feed.as_mut().filter(|_| !self.input_gone.load(Relaxed)) {
             // The first frame was captured one input latency before it is handed over.
             let first = self.clock as i64 - INPUT_LATENCY_FRAMES;
-            let input = &mut self.input[..frames * INPUTS as usize];
+            let input = &mut self.input[..frames * self.inputs];
+            let inputs = self.inputs;
             assert_no_alloc(|| {
-                for (i, frame) in input.as_chunks_mut::<{ INPUTS as usize }>().0.iter_mut().enumerate() {
+                for (i, frame) in input.chunks_exact_mut(inputs).enumerate() {
                     for (c, s) in frame.iter_mut().enumerate() {
                         *s = signal(c, first + i as i64);
                     }
@@ -122,13 +165,13 @@ impl Core {
 
     fn resize(&mut self, buffer: usize) {
         self.buffer = buffer.max(1);
-        self.out = vec![0.0; self.buffer * OUTPUTS as usize];
-        self.input = vec![0.0; self.buffer * INPUTS as usize];
+        self.out = vec![0.0; self.buffer * self.outputs];
+        self.input = vec![0.0; self.buffer * self.inputs];
     }
 }
 
 enum ToThread {
-    Feed(Option<Feed>),
+    Feed(Option<Feed>, usize),
     Stop,
 }
 
@@ -150,7 +193,14 @@ fn run(mut core: Box<Core>, inbox: mpsc::Receiver<ToThread>) -> Box<Core> {
     loop {
         loop {
             match inbox.try_recv() {
-                Ok(ToThread::Feed(feed)) => core.feed = feed,
+                Ok(ToThread::Feed(feed, inputs)) => {
+                    // Made off the audio thread, as a real device's buffers are.
+                    if inputs != core.inputs {
+                        core.inputs = inputs;
+                        core.resize(core.buffer);
+                    }
+                    core.feed = feed;
+                }
                 Ok(ToThread::Stop) | Err(mpsc::TryRecvError::Disconnected) => return core,
                 Err(mpsc::TryRecvError::Empty) => break,
             }
@@ -181,6 +231,11 @@ pub(crate) struct SimDevice {
     /// The input is open (its feed is with the callbacks).
     pub input_open: bool,
     running: bool,
+    /// The devices it stands for; the first is the system's default.
+    pub specs: Vec<SimSpec>,
+    /// The device whose output runs, and whose input is open.
+    pub output_on: Option<SimSpec>,
+    pub input_on: Option<SimSpec>,
 }
 
 impl SimDevice {
@@ -199,7 +254,43 @@ impl SimDevice {
             input_lost: Arc::new(AtomicBool::new(false)),
             input_open: false,
             running: false,
+            specs: vec![SimSpec::new(NAME, OUTPUTS, INPUTS)],
+            output_on: None,
+            input_on: None,
         }
+    }
+
+    /// What the devices list, outputs and inputs.
+    pub fn list(&self) -> crate::devices::DeviceList {
+        let outputs = self.specs.iter().filter(|s| s.outputs > 0);
+        let inputs = self.specs.iter().filter(|s| s.inputs > 0);
+        crate::devices::DeviceList {
+            outputs: outputs.enumerate().map(|(n, s)| s.info(true, n == 0)).collect(),
+            inputs: inputs.enumerate().map(|(n, s)| s.info(false, n == 0)).collect(),
+        }
+    }
+
+    /// Takes the device `name` away, as a cable pulled: if it is in use, its streams are
+    /// lost (E-7). Whether there was one.
+    pub fn remove(&mut self, name: &str) -> bool {
+        let before = self.specs.len();
+        self.specs.retain(|s| s.name != name);
+        let on = |spec: &Option<SimSpec>| spec.as_ref().is_some_and(|s| s.name == name);
+        if on(&self.output_on) {
+            self.gone.store(true, Relaxed);
+            self.stats.lose();
+        }
+        if on(&self.input_on) || on(&self.output_on) {
+            self.input_gone.store(true, Relaxed);
+            self.input_lost.store(true, Relaxed);
+        }
+        self.specs.len() != before
+    }
+
+    /// Lists a device, as one plugged in.
+    pub fn add(&mut self, spec: SimSpec) {
+        self.specs.retain(|s| s.name != spec.name);
+        self.specs.push(spec);
     }
 
     pub fn drive(&self) -> Drive {
@@ -210,15 +301,18 @@ impl SimDevice {
         self.running
     }
 
-    /// Starts the output with this processor and buffer size.
-    pub fn start(&mut self, processor: Processor, buffer: usize) {
+    /// Starts the output of `spec` with this processor and buffer size.
+    pub fn start(&mut self, processor: Processor, buffer: usize, spec: SimSpec) {
         self.stop();
         self.gone.store(false, Relaxed);
         let State::Here(mut core) = std::mem::replace(&mut self.state, State::Moving) else { unreachable!() };
         core.processor = Some(processor);
-        if core.buffer != buffer.max(1) {
+        let outputs = spec.outputs.max(1) as usize;
+        if core.buffer != buffer.max(1) || core.outputs != outputs {
+            core.outputs = outputs;
             core.resize(buffer);
         }
+        self.output_on = Some(spec);
         self.state = match self.drive {
             Drive::Stepped => State::Here(core),
             Drive::RealTime => {
@@ -236,6 +330,7 @@ impl SimDevice {
     /// Stops the output and hands its processor back. The input stays open.
     pub fn stop(&mut self) -> Option<Processor> {
         self.running = false;
+        self.output_on = None;
         if let State::Away { .. } = self.state {
             let State::Away { tx, thread } = std::mem::replace(&mut self.state, State::Moving) else { unreachable!() };
             let _ = tx.send(ToThread::Stop);
@@ -250,16 +345,25 @@ impl SimDevice {
         }
     }
 
-    /// Connects the recorder's feed to the input callback, or disconnects it.
-    pub fn set_feed(&mut self, feed: Option<Feed>) {
+    /// Connects the recorder's feed to the input callback of `spec`, or disconnects it.
+    pub fn set_feed(&mut self, feed: Option<Feed>, spec: Option<SimSpec>) {
         self.input_open = feed.is_some();
         if self.input_open {
             self.input_lost.store(false, Relaxed);
+            self.input_gone.store(false, Relaxed);
         }
+        let inputs = spec.as_ref().map_or(INPUTS, |s| s.inputs.max(1)) as usize;
+        self.input_on = spec;
         match &mut self.state {
-            State::Here(core) => core.feed = feed,
+            State::Here(core) => {
+                if inputs != core.inputs {
+                    core.inputs = inputs;
+                    core.resize(core.buffer);
+                }
+                core.feed = feed;
+            }
             State::Away { tx, .. } => {
-                let _ = tx.send(ToThread::Feed(feed));
+                let _ = tx.send(ToThread::Feed(feed, inputs));
             }
             State::Moving => {}
         }
@@ -270,9 +374,10 @@ impl SimDevice {
     }
 
     /// Runs `frames` of output and input on this thread, in buffers of the set size, and
-    /// adds what the output played to `heard` (interleaved stereo) when given. Does nothing
-    /// unless the device is stepped and its output started.
-    pub fn advance(&mut self, frames: u64, mut heard: Option<&mut Vec<f32>>) {
+    /// adds what the output played to `heard` when given: interleaved stereo (the first two
+    /// outputs), or every output when `all`. Does nothing unless the device is stepped and
+    /// its output started.
+    pub fn advance(&mut self, frames: u64, mut heard: Option<&mut Vec<f32>>, all: bool) {
         let State::Here(core) = &mut self.state else { return };
         let mut left = frames;
         while left > 0 {
@@ -280,7 +385,14 @@ impl SimDevice {
             if core.step(n as usize)
                 && let Some(heard) = heard.as_deref_mut()
             {
-                heard.extend_from_slice(&core.out[..n as usize * OUTPUTS as usize]);
+                let played = &core.out[..n as usize * core.outputs];
+                if all {
+                    heard.extend_from_slice(played);
+                } else {
+                    for frame in played.chunks_exact(core.outputs) {
+                        heard.extend_from_slice(&[frame[0], frame.get(1).copied().unwrap_or(frame[0])]);
+                    }
+                }
             }
             left -= n;
         }

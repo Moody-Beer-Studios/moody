@@ -247,9 +247,9 @@ by hand afterwards.
 
 **Later milestones**:
 
-- M3, with the outputs and the monitor section: choosing the input and output device in the app (it follows
-  the system default now), with the settings of each device combination remembered, as
-  measured latency already is.
+- Done in M3, with the outputs and the monitor section: choosing the input and output
+  device in the app, each output device's rate and buffer remembered, as measured latency
+  is.
 - M4, with visibility sets (T-8): hiding and showing single tracks (T-10). It needs a
   design first: where hiding is reached from, and how hidden tracks are found again.
 
@@ -297,6 +297,16 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
   pattern, never over a file; presets as TOML files; in the background, cancellable, its
   plug-ins its own instances, rendered offline. The click renders as a stem (M-6 in part).
   MP3 is not there (no encoder to trust under a licence Moody can take).
+- Outputs per track (T-5): a top-level track, or the master, to device outputs of its own
+  (pairs or single), from the strip's output row; outputs the device lacks play through
+  the master and the window says so; renders are of the buses (a routed track is out of
+  the master file, its stem is there).
+- The monitor section (X-8, first part): Dim, Mono, Swap, Mute and a monitor level on a
+  strip beside the master, machine settings, never rendered.
+- Choosing the output and input device, the rate and the buffer in the app (the Audio
+  panel, `audio.panel`, and the palette), remembered per machine with each device's rate
+  and buffer; real devices opened off the window's thread; a device that fails or goes
+  falls back to the default and says so.
 
 **Needs trying by hand**: real plug-ins and their editors (drawing, resizing, typing in
 their fields, Space from an editor), CLAP and VST3, the feel of faders and scrolling in the
@@ -304,7 +314,7 @@ mixer; listening to renders (dither, rate conversion, a stem through the master)
 render of a heavy session while playing; how each built-in sounds, and the feel of the EQ
 handles, ⌥- and wheel-Q and the rows' drag laws.
 
-**Next**: outputs, the monitor section and device choice (T-5, X-8); freeze
+**Next**: monitor FX (X-8); freeze
 (T-7); channel formats (E-8); click patterns per bar and the click to its own output
 (M-5, M-6); relink and collect (S-7, S-8); MP3 renders, once there is an encoder to trust; the rest of
 X-6 (gate, delay, saturator, tuner, presets, true peak in the limiter, a loudness reading
@@ -319,6 +329,20 @@ silence. Renders: a range cuts items hard at its end (no ramp); the panel's tick
 settings last only the session (a preset keeps them); `moody render` renders the saved
 document, not what a crash journal holds; a section's column is there only for sections,
 not markers; the render thread is lowered in priority on macOS only.
+
+**Needs trying by hand (devices)**: everything on a real device: the device thread has
+only been compiled and reasoned about, never run here. Choosing the Helix and the built-in
+speakers, back and forth while playing; a click to 3–4 on the Helix; unplugging the Helix
+while playing and plugging it back; a rate the Helix does not offer; buffer sizes; how long
+an open takes; Dim, Mono, Swap and the monitor level by ear (does a gain change click).
+
+**Known gaps (devices, outputs, monitor)**: no monitor FX (headphone correction, reference
+A/B): a chain outside the document needs the mixer's fx panels to work on a chain that is
+not the document's, and plug-in states kept per machine. No meter on the monitor strip, no
+metering per output. Outputs are pairs and singles, no more channels at once (E-8 will
+need it). Devices are known by name: two of one name are one. The simulated devices run
+only at 48 kHz. The list is polled once a second while a device is wanted rather than
+told by the system. Input monitoring still needs input and output at one rate.
 
 **Put off until it hurts**: a heavy plug-in still stalls the window while it loads (Helix
 Native: about 0.6 s when added, cause not found, and 1.9 s in its own `initialize`, which
