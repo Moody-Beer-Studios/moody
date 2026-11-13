@@ -29,6 +29,11 @@ const GLIDE_PARAMS: &[Param] = &[Param::num("speed", "Screen widths per second; 
 /// it back, to try a lost device by hand (E-7).
 const SIM: [&str; 3] = ["sim.unplug", "sim.unplug_input", "sim.plug"];
 
+/// Opens the editor window of the plug-in in an fx slot: from the slot itself (a double
+/// click, its panel, its context menu), which names it, so the palette does not list it.
+pub(crate) const OPEN_EDITOR: &str = "fx.open_editor";
+const OPEN_EDITOR_PARAMS: &[Param] = &[Param::text("fx", "The fx slot whose plug-in's editor opens", None)];
+
 /// Offered only while the project is read-only because another Moody has it open.
 pub(crate) const OPEN_COPY: &str = "project.open_copy";
 
@@ -76,6 +81,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     command(SIM[2], "Simulate: plug the device back in", "reconnect, device back, test"),
     Command { id: "palette.open", title: "Command palette", also: "", params: &[], listed: false },
     Command { id: GLIDE, title: "Glide the playhead", also: "", params: GLIDE_PARAMS, listed: false },
+    Command { id: OPEN_EDITOR, title: "Open plug-in editor", also: "", params: OPEN_EDITOR_PARAMS, listed: false },
 ];
 
 /// The tool that `id` switches to.

@@ -429,7 +429,13 @@ A strip, top to bottom:
 - **Fx list**, a row per slot. The dot at its left bypasses it (green when on, hollow when
   bypassed, and the name is dimmed). A click on the name opens its parameters; a drag moves
   it in the chain, or into another strip's. A right click offers bypass and remove. The `+`
-  row after the slots chooses a kind in the palette and adds it there (`fx.add`).
+  row after the slots chooses a kind in the palette and adds it there (`fx.add`): Moody's
+  own first, then every scanned plug-in effect by name with its vendor dimmed beside it,
+  found by either as letters are typed; the wheel scrolls the list, and while a scan still
+  runs its foot says so (what it finds joins the open list). When a chain has more slots
+  than the strip has rows, the wheel over the list scrolls it, and the `+` row says how
+  many are out of sight ("3 more") beside a thin bar: scrolling keeps every slot one
+  gesture away and the strips the same height, where a row that unfolds them would not.
 - **Sends**, a row per send: where it goes and its level, with a thin line for the level.
   A drag sideways sets the level (on the fader's law), a double click puts it at 0 dB; a
   right click offers pre/post fader, mute and remove. A send taken before the fader shows
@@ -459,6 +465,25 @@ its default, and a double click goes back to the default; a switch is a button. 
 step per drag. A second click on the name, or Escape, closes it. This is how `utility` is
 used; a built-in's panel is drawn from its parameter descriptions, so a new built-in needs
 no drawing of its own.
+
+**A plug-in's panel** is drawn from what the running plug-in says of its parameters: a row
+per parameter it does not hide, in its own order, with a heading where its module path
+changes (`EQ / Band 1`), its value in the plug-in's own text, and a groove dragged sideways
+(`⇧` finer) with a mark at its default; a double click goes back to the default. A stepped
+or enum parameter moves by whole values and shows its steps when they are few; one the
+plug-in only reports (a meter, a gain reduction) is dimmed and does not react. Setting a
+plug-in's parameter is not an undo step (see the host, `moody-plugins`): the project
+changes, as with the plug-in's own editor. Values the plug-in changes itself show up
+without a click, as the panel is redrawn often while it is open. The list scrolls under
+the wheel; when it is longer than the panel a filter field stands at its top, and every
+word typed there must begin a word of a parameter's module or name ("band 12 q"). Enter or
+Escape leaves the field; a second Escape closes the panel. Above it, **Open editor** opens
+the plug-in's own window, as a double click on its name on the strip and the line in its
+context menu do (`fx.open_editor`). A slot whose plug-in is missing has a calm mark at the
+end of its row, in the meters' warning colour, and its panel says why in the plug-in's
+name; it still passes the sound, and can still be bypassed, moved and removed. A plug-in
+that is not running because no audio device is open says that instead of showing controls
+that would do nothing.
 
 Built in, drawn in Moody's own UI and usable inline on the strip:
 **EQ, compressor, gate, limiter, saturator, reverb, delay, utility (gain / phase / width /

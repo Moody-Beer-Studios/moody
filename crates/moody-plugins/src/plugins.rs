@@ -184,6 +184,12 @@ impl Plugins {
         self.scan.as_mut().map(|s| s.poll().clone())
     }
 
+    /// Whether a scan runs, or has finished and `tick` has not taken it in yet: what is
+    /// offered may still grow.
+    pub fn is_scanning(&self) -> bool {
+        self.scan.is_some()
+    }
+
     /// Waits for the scan that runs, for tests and tools; the next `tick` takes in what it
     /// found.
     pub fn wait_for_scan(&mut self) {

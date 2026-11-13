@@ -43,7 +43,7 @@ fn the_scan_finds_the_plugin_and_the_second_scan_opens_nothing() {
     assert_eq!(first.bundles.len(), 1);
     assert_eq!(first.bundles[0].path, path);
     let ids: Vec<&str> = first.plugins().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["moody.test.gain", "moody.test.mono", "moody.test.synth"]);
+    assert_eq!(ids, ["moody.test.gain", "moody.test.mono", "moody.test.synth", "moody.test.many"]);
     assert_eq!(first.find("moody.test.gain").unwrap().audio_outputs[0].channels, 2);
     assert!(!first.find("moody.test.synth").unwrap().is_effect());
 
@@ -59,7 +59,7 @@ fn the_scan_finds_the_plugin_and_the_second_scan_opens_nothing() {
     drop(file);
     let third = Scan::start(config(vec![plugins.path().into()], cache.path())).wait();
     assert_eq!(third.helpers_spawned, 1);
-    assert_eq!(third.plugins().count(), 3);
+    assert_eq!(third.plugins().count(), 4);
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn bundles_that_crash_or_hang_are_marked_bad_and_the_rest_still_scan() {
     assert!(start.elapsed() < Duration::from_secs(20));
     assert_eq!(report.helpers_spawned, 4);
     let outcome = |p: &PathBuf| &report.bundles.iter().find(|b| b.path == *p).unwrap().outcome;
-    assert!(matches!(outcome(&good), Outcome::Plugins(p) if p.len() == 3));
+    assert!(matches!(outcome(&good), Outcome::Plugins(p) if p.len() == 4));
     match outcome(&crash) {
         Outcome::Bad(why) => assert!(why.contains("crashed") && why.contains("signal 9"), "{why}"),
         other => panic!("{other:?}"),
@@ -107,5 +107,5 @@ fn the_helper_prints_its_result_as_json() {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_moody-scan")).arg(&path).output().unwrap();
     assert!(out.status.success());
     let outcome: Outcome = serde_json::from_slice(&out.stdout).unwrap();
-    assert!(matches!(outcome, Outcome::Plugins(p) if p.len() == 3));
+    assert!(matches!(outcome, Outcome::Plugins(p) if p.len() == 4));
 }

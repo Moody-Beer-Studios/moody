@@ -4597,3 +4597,60 @@ fn a_folders_tracks_sit_beside_it_in_its_group_also_when_it_is_folded() {
     assert_eq!(rig.app.layout().rows.len(), 2);
     assert_eq!(rig.mixer().strips.len(), 5);
 }
+
+#[test]
+fn a_strip_with_more_fx_than_fit_says_how_many_more_and_its_list_scrolls() {
+    let mut rig = Rig::new("mixer-fx-more");
+    for _ in 0..10 {
+        rig.on_track(0, "fx.add", serde_json::json!({ "kind": "utility" }));
+    }
+    rig.open_mixer();
+    let strip = rig.strip(0);
+    let shown = strip.fx.len();
+    assert!(shown < 10 && strip.fx_hidden == 10 - shown, "{shown} {}", strip.fx_hidden);
+    let more = format!("{} more", 10 - shown);
+    assert!(rig.texts_in(strip.fx_add).contains(&more), "{:?}", rig.texts_in(strip.fx_add));
+    // The wheel over the list scrolls it, and not the strips.
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -1000.0),
+        modifiers: NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    rig.move_to(strip.fx_area.center(), NONE);
+    rig.frame(vec![wheel], NONE);
+    rig.frame(vec![], NONE);
+    let scrolled = rig.strip(0);
+    let last = rig.tracks()[0].props.fx[9].id;
+    assert_eq!(scrolled.fx_first, 10 - shown);
+    assert_eq!(scrolled.fx.last().map(|(id, _)| *id), Some(last), "the last is in sight");
+    assert_eq!(rig.mixer().scroll_x, 0.0);
+    // A slot scrolled into sight is worked on as any other: its menu removes it.
+    let row = scrolled.fx.last().unwrap().1;
+    rig.right_click(row.center(), NONE);
+    rig.choose("Remove fx");
+    assert!(rig.tracks()[0].props.fx.iter().all(|s| s.id != last));
+}
+
+#[test]
+fn the_wheel_scrolls_a_long_palette_list() {
+    let mut rig = Rig::new("palette-wheel");
+    rig.key(Key::K, CMD);
+    assert_eq!(rig.app.palette_top(), Some(0));
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, -3.0),
+        modifiers: NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    let first = rig.app.palette_rows()[0];
+    rig.move_to(first.center(), NONE);
+    rig.frame(vec![wheel], NONE);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.palette_top(), Some(3));
+    let fourth = rig.app.palette().unwrap()[3];
+    let rows = rig.app.palette_rows();
+    assert!(rig.texts_in(rows[0]).contains(&fourth.to_string()), "{:?}", rig.texts_in(rows[0]));
+}

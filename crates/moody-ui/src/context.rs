@@ -44,8 +44,9 @@ pub(crate) enum Target {
     Strip,
     /// The master's strip.
     Master,
-    /// An fx and a send on a strip.
+    /// An fx and a send on a strip; a plug-in's fx offers its editor too.
     Fx(FxId),
+    Plugin(FxId),
     Send(SendId),
 }
 
@@ -169,6 +170,7 @@ const STRIP: &[&str] = &[
 ];
 const MASTER: &[&str] = &["master.set_gain", "fx.add"];
 const FX: &[&str] = &["fx.toggle_bypass", "-", "fx.remove"];
+const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
 const SEND: &[&str] = &["send.toggle_pre", "send.toggle_mute", "-", "send.remove"];
 
 /// Every list above, for the test that all their ids exist.
@@ -193,6 +195,7 @@ pub(crate) const LISTS: &[&[&str]] = &[
     STRIP,
     MASTER,
     FX,
+    PLUGIN,
     SEND,
 ];
 
@@ -218,6 +221,7 @@ impl Target {
             Target::Strip => STRIP,
             Target::Master => MASTER,
             Target::Fx(_) => FX,
+            Target::Plugin(_) => PLUGIN,
             Target::Send(_) => SEND,
         }
     }
@@ -231,7 +235,7 @@ impl Target {
             Target::Section(id) | Target::Marker(id) => json!({ "id": id.to_string() }),
             Target::Tempo(bar) | Target::Signature(bar) => json!({ "at_bar": bar, "from_bar": bar }),
             Target::Master => json!({ "track": "master" }),
-            Target::Fx(id) => json!({ "fx": id.to_string() }),
+            Target::Fx(id) | Target::Plugin(id) => json!({ "fx": id.to_string() }),
             Target::Send(id) => json!({ "send": id.to_string() }),
             _ => Value::Null,
         }
@@ -264,7 +268,8 @@ impl App {
                 }
                 continue;
             }
-            let Some(entry) = entries.iter().copied().find(|e| e.id == *id) else { continue };
+            // A command only menus reach is found too: the plug-in's editor.
+            let Some(entry) = entries.iter().copied().find(|e| e.id == *id).or_else(|| self.entry_of(id)) else { continue };
             // Only the arguments the action has: the others are not for it.
             let own: serde_json::Map<String, Value> = match &given {
                 Value::Object(map) => map

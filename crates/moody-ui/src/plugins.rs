@@ -4,6 +4,7 @@
 
 use crate::app::App;
 use crate::commands::Entry;
+use moody_model::FxId;
 use moody_plugins::{Plugins, ScanConfig};
 use serde_json::json;
 use std::collections::HashSet;
@@ -73,6 +74,20 @@ impl App {
                 via: None,
             })
             .collect()
+    }
+
+    /// Opens the editor window of the plug-in in slot `fx`; false when it has none to open.
+    /// No editor yet: this is where the window lands.
+    pub fn open_plugin_editor(&mut self, _fx: FxId) -> bool {
+        false
+    }
+
+    /// Opens the plug-in's editor, or says why it did not open.
+    pub(crate) fn open_editor_of(&mut self, fx: FxId) {
+        if !self.open_plugin_editor(fx) {
+            let name = crate::mixer::fx_title(self, fx).unwrap_or_else(|| "the plug-in".into());
+            self.message = format!("“{name}” has no editor window to open");
+        }
     }
 
     /// Runs a palette line of `effect_entries`; false when `id` is not one.

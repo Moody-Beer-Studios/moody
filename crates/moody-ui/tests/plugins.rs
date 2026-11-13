@@ -1,76 +1,20 @@
 //! Plug-ins in the window: the palette offers the scanned ones, adding one puts it in the
 //! selected track's chain, it is heard, and a save keeps its settings.
 
-use eframe::egui::Key;
-use moody_model::FxKind;
-use moody_ui::{App, Options};
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Instant;
+use eframe::egui::{self, Key, Rect, vec2};
+use moody_model::{FxId, FxKind, FxSlot, Op, PluginFormat};
 
 mod rig;
 use rig::*;
 
-/// The test plug-in (`moody-test-clap`) as a bundle in `dir`, built by a cargo of its own
-/// as `moody-plugins`' tests build it.
-fn test_plugin(dir: &Path) -> PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("test-clap");
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    let status = Command::new(cargo)
-        .current_dir(&root)
-        .args(["build", "--quiet", "-p", "moody-test-clap", "--target-dir"])
-        .arg(&target)
-        .status()
-        .expect("cannot run cargo");
-    assert!(status.success(), "the test plug-in did not build");
-    let library =
-        target.join("debug").join(format!("{}moody_test_clap{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX));
-    let path = dir.join("moody-test.clap");
-    if cfg!(target_os = "macos") {
-        let macos = path.join("Contents").join("MacOS");
-        std::fs::create_dir_all(&macos).unwrap();
-        std::fs::copy(&library, macos.join("moody-test")).unwrap();
-        let plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
-             <key>CFBundleExecutable</key><string>moody-test</string>\
-             <key>CFBundlePackageType</key><string>BNDL</string></dict></plist>\n";
-        std::fs::write(path.join("Contents").join("Info.plist"), plist).unwrap();
-    } else {
-        std::fs::create_dir_all(dir).unwrap();
-        std::fs::copy(&library, &path).unwrap();
-    }
-    path
+/// A window on the simulated device with the test plug-in installed and a track.
+fn window(test: &str) -> Rig {
+    Rig::with_plugins(test, true, None)
 }
 
-/// A window on the simulated device with the test plug-in installed and `wav` as a track.
-/// The scan's cache is primed as a scan would leave it, so no helper process is needed.
-fn window(test: &str) -> Rig {
-    let home = scratch(&format!("{test}-home"));
-    let bundle = test_plugin(&home.join("CLAP"));
-    let found = moody_plugins::describe_bundle(&bundle).unwrap();
-    moody_plugins::prime_cache(&home.join("Cache"), vec![(bundle, moody_plugins::Outcome::Plugins(found))]).unwrap();
-    let options = Options {
-        paths: vec![wav(&format!("{test}.wav"))],
-        started: Instant::now(),
-        audio: true,
-        simulated: Some(moody_engine::Drive::Stepped),
-        ideas_dir: home.join("Ideas"),
-        cache_dir: home.join("Cache"),
-        machine_path: home.join("settings.json"),
-        settings_path: home.join("settings.toml"),
-        themes_dir: home.join("themes"),
-        keymap_path: home.join("keymap.toml"),
-        plugin_dirs: vec![home.join("CLAP")],
-    };
-    let mut rig = Rig::with_app(test, App::new(options));
-    let deadline = Instant::now() + std::time::Duration::from_secs(10);
-    while rig.app.loading() > 0 || rig.tracks().is_empty() {
-        assert!(Instant::now() < deadline, "the audio never finished loading");
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        rig.frame(vec![], NONE);
-    }
-    rig.wait(0.1);
-    rig
+/// As `window`, with no audio device at all when not `audio`.
+fn window_on(test: &str, audio: bool) -> Rig {
+    Rig::with_plugins(test, audio, None)
 }
 
 #[test]
@@ -134,4 +78,233 @@ fn a_plugin_added_in_the_window_is_heard_and_saved_with_its_settings() {
     // The test plug-in's state is a tag and its gain.
     assert_eq!(&state[4..], 0.5f64.to_le_bytes(), "{text}");
     assert!(!rig.app.session().dirty());
+}
+
+// ---- plug-ins in the mixer -------------------------------------------------------------
+
+/// Adds the effect called `name` to the first track from its strip's "+" row, and opens its
+/// parameters. Returns its slot's id.
+fn add_from_strip(rig: &mut Rig, name: &str) -> FxId {
+    rig.click(rig.strip(0).fx_add.center(), NONE);
+    rig.text(name);
+    rig.key(Key::Enter, NONE);
+    rig.wait(0.05);
+    let fx = rig.tracks()[0].props.fx.last().expect("an fx was added").id;
+    let row = rig.strip(0).fx.iter().find(|(id, _)| *id == fx).unwrap().1;
+    rig.click(row.center(), NONE);
+    rig.wait(0.05);
+    assert_eq!(rig.app.open_fx(), Some(fx));
+    fx
+}
+
+/// The row of the open plug-in's parameter called `name`, which must be in sight.
+fn param_row(rig: &Rig, name: &str) -> Rect {
+    let params = rig.mixer().params.expect("the parameters are open");
+    let id = rig.app.plugins().params(params.fx).into_iter().find(|p| p.name == name).expect("no such parameter").id;
+    params.plugin_rows.iter().find(|(row, _)| *row == id).unwrap_or_else(|| panic!("{name} is not in sight")).1
+}
+
+fn value(rig: &Rig, fx: FxId, name: &str) -> f64 {
+    let id = rig.app.plugins().params(fx).into_iter().find(|p| p.name == name).unwrap().id;
+    rig.app.plugins().param_value(fx, id).unwrap()
+}
+
+#[test]
+fn the_plus_row_offers_moodys_own_then_every_plugin_with_its_vendor() {
+    let mut rig = window("mixer-plugin-choose");
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx_add.center(), NONE);
+    assert_eq!(
+        rig.app.palette_choices().unwrap(),
+        ["Utility", "Test Gain", "Test Many", "Test Mono Gain"],
+        "built-ins first, then the plug-ins by name; not the instrument"
+    );
+    assert_eq!(rig.app.palette_notes().unwrap(), ["", "Moody", "Moody", "Moody"]);
+    let rows = rig.app.palette_rows();
+    assert_eq!(rig.texts_in(rows[1]), ["Test Gain", "Moody"], "the vendor is drawn beside the name");
+    // Found by its vendor too.
+    rig.text("mood");
+    assert_eq!(rig.app.palette_choices().unwrap().len(), 3);
+    rig.key(Key::Escape, NONE);
+
+    let fx = add_from_strip(&mut rig, "many");
+    assert!(matches!(&rig.tracks()[0].props.fx[0].kind, FxKind::Plugin { id, .. } if id == "moody.test.many"));
+    assert!(rig.app.plugins().is_running(fx));
+    assert_eq!(rig.undo_title(), Some("Add fx".into()));
+}
+
+#[test]
+fn a_plugins_parameters_are_dragged_on_the_plugin_without_an_undo_step() {
+    let mut rig = window("mixer-plugin-params");
+    rig.open_mixer();
+    let fx = add_from_strip(&mut rig, "test gain");
+    let params = rig.mixer().params.unwrap();
+    assert_eq!(params.plugin_rows.len(), 3, "the hidden ones are left out: {:?}", rig.texts_in(params.rect));
+    assert!(params.filter.is_none(), "three fit, so there is nothing to filter");
+    let texts = rig.texts_in(params.rect);
+    for want in ["Test Gain", "Open editor", "Gain", "1.00", "Peak", "Latency", "64.00"] {
+        assert!(texts.contains(&want.to_string()), "{want} is not shown: {texts:?}");
+    }
+    let title = rig.undo_title();
+    rig.app.save();
+    let gain = param_row(&rig, "Gain");
+    rig.drag(gain.center(), gain.center() + vec2(gain.width() * 0.25, 0.0), NONE);
+    rig.wait(0.05);
+    assert!((value(&rig, fx, "Gain") - 2.0).abs() < 0.02, "a quarter of 0…4 further: {}", value(&rig, fx, "Gain"));
+    assert_eq!(rig.undo_title(), title, "not an undo step");
+    assert!(rig.app.session().dirty(), "but a change to save");
+    assert!(rig.texts_in(gain).contains(&"2.00".to_string()), "{:?}", rig.texts_in(gain));
+    // A double click is its default.
+    rig.wait(1.0);
+    rig.double_click(gain.center());
+    rig.wait(0.05);
+    assert_eq!(value(&rig, fx, "Gain"), 1.0);
+
+    // A stepped one goes by whole values.
+    let latency = param_row(&rig, "Latency");
+    rig.drag(latency.center(), latency.center() + vec2(0.37, 0.0) * 5.0, NONE);
+    rig.wait(0.05);
+    let frames = value(&rig, fx, "Latency");
+    assert!(frames > 64.0 && frames.fract() == 0.0, "{frames}");
+
+    // What the plug-in only reports does not react.
+    let peak = param_row(&rig, "Peak");
+    rig.drag(peak.center(), peak.center() + vec2(60.0, 0.0), NONE);
+    rig.wait(0.05);
+    assert_eq!(value(&rig, fx, "Peak"), 0.0);
+}
+
+#[test]
+fn values_the_plugin_changes_itself_show_without_a_click() {
+    let mut rig = window("mixer-plugin-live");
+    rig.open_mixer();
+    add_from_strip(&mut rig, "test gain");
+    let peak = param_row(&rig, "Peak");
+    assert!(rig.texts_in(peak).contains(&"0.00".to_string()));
+    rig.playhead_to(0.0);
+    rig.key(Key::Space, NONE);
+    rig.wait(0.3);
+    rig.wait(0.1);
+    rig.key(Key::Space, NONE);
+    let shown = rig.texts_in(peak);
+    assert!(!shown.contains(&"0.00".to_string()), "the peak it reports is shown: {shown:?}");
+}
+
+#[test]
+fn a_plugin_with_many_parameters_scrolls_and_is_filtered_by_name_or_module() {
+    let mut rig = window("mixer-plugin-many");
+    rig.open_mixer();
+    let fx = add_from_strip(&mut rig, "many");
+    let params = rig.mixer().params.unwrap();
+    assert!(params.list_h > params.list.height() * 4.0, "more than fit: {} in {}", params.list_h, params.list.height());
+    let field = params.filter.expect("a filter when they do not fit");
+    // Grouped under their modules, in the plug-in's order.
+    assert_eq!(params.headings.first().map(|(m, _)| m.as_str()), Some("EQ/Band 1"), "after the ungrouped ones");
+    assert!(rig.texts_in(params.list).contains(&"EQ / Band 1".to_string()));
+
+    // The wheel scrolls them, and not the strips.
+    let wheel = |dy: f32| egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, dy),
+        modifiers: NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    rig.move_to(params.list.center(), NONE);
+    rig.frame(vec![wheel(-100_000.0)], NONE);
+    rig.frame(vec![], NONE);
+    let end = rig.mixer().params.unwrap();
+    assert!(end.headings.iter().any(|(m, _)| m == "Dynamics"), "at the end: {:?}", end.headings);
+    assert_eq!(rig.mixer().scroll_x, 0.0);
+
+    // Typed into, the filter keeps what matches; a key typed there runs nothing else.
+    rig.click(field.center(), NONE);
+    rig.text("band 12 q");
+    assert_eq!(rig.app.param_filter(), Some("band 12 q"));
+    let found = rig.mixer().params.unwrap();
+    assert_eq!(found.plugin_rows.len(), 1, "{:?}", rig.texts_in(found.list));
+    assert_eq!(rig.texts_in(found.list), ["EQ / Band 12", "0.70", "Q"], "the value is drawn first, the name up to it");
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.param_filter(), None, "Escape leaves the field");
+    assert_eq!(rig.app.open_fx(), Some(fx), "and only a second one closes the panel");
+
+    // An enum steps through its names.
+    rig.click(field.center(), NONE);
+    for _ in 0..9 {
+        rig.key(Key::Backspace, NONE);
+    }
+    rig.text("mode");
+    rig.key(Key::Enter, NONE);
+    let mode = param_row(&rig, "Mode");
+    assert!(rig.texts_in(mode).contains(&"Clean".to_string()));
+    rig.drag(mode.center() - vec2(mode.width() * 0.5 - 1.0, 0.0), mode.center(), NONE);
+    rig.wait(0.05);
+    assert_eq!(value(&rig, fx, "Mode"), 1.0);
+    assert!(rig.texts_in(mode).contains(&"Warm".to_string()), "{:?}", rig.texts_in(mode));
+}
+
+#[test]
+fn a_missing_plugin_is_marked_and_its_panel_says_why_and_it_can_still_be_bypassed() {
+    let mut rig = window("mixer-plugin-missing");
+    let track = rig.tracks()[0].id;
+    let missing = FxSlot::new(FxKind::plugin(PluginFormat::Clap, "com.nobody.verb", "Verb"));
+    let id = missing.id;
+    rig.app
+        .session_mut()
+        .edit("Add a missing plug-in", |t| {
+            let mut props = t.project().track(track).unwrap().props.clone();
+            props.fx.push(missing);
+            t.apply(Op::SetTrack { id: track, props })
+        })
+        .unwrap();
+    rig.wait(0.05);
+    rig.wait(0.05);
+    rig.open_mixer();
+    let row = rig.strip(0).fx[0].1;
+    assert!(rig.texts_in(row).contains(&"Verb".to_string()));
+    rig.click(row.center(), NONE);
+    let params = rig.mixer().params.unwrap();
+    let said = rig.texts_in(params.rect).join(" ");
+    assert!(said.contains("“Verb”") && said.contains("not installed"), "{said}");
+    assert!(params.editor.is_none() && params.plugin_rows.is_empty());
+    rig.click(moody_ui::bypass_switch(row).center(), NONE);
+    assert!(rig.tracks()[0].props.fx[0].bypass);
+    rig.right_click(row.center(), NONE);
+    assert_eq!(rig.menu_ids(), ["fx.open_editor", "fx.toggle_bypass", "fx.remove"]);
+    rig.choose("Remove fx");
+    assert!(rig.tracks()[0].props.fx.iter().all(|s| s.id != id));
+}
+
+#[test]
+fn a_plugin_that_does_not_run_for_want_of_a_device_says_so() {
+    let mut rig = window_on("mixer-plugin-silent", false);
+    rig.open_mixer();
+    let fx = add_from_strip(&mut rig, "test gain");
+    assert!(!rig.app.plugins().is_running(fx));
+    let params = rig.mixer().params.unwrap();
+    assert!(params.plugin_rows.is_empty() && params.editor.is_none(), "no dead controls");
+    let said = rig.texts_in(params.rect).join(" ");
+    assert!(said.contains("no audio device"), "{said}");
+}
+
+#[test]
+fn the_plugins_editor_is_asked_for_from_its_row_its_panel_and_its_menu() {
+    let mut rig = window("mixer-plugin-editor");
+    rig.open_mixer();
+    let fx = add_from_strip(&mut rig, "test gain");
+    let said = "“Test Gain” has no editor window to open";
+    let editor = rig.mixer().params.unwrap().editor.unwrap();
+    rig.click(editor.center(), NONE);
+    assert_eq!(rig.app.message(), said);
+    rig.wait(1.0);
+    // A double click on the name: the panel stays open.
+    let row = rig.strip(0).fx[0].1;
+    rig.double_click(row.center());
+    assert_eq!(rig.app.open_fx(), Some(fx));
+    assert_eq!(rig.app.message(), said);
+    rig.right_click(row.center(), NONE);
+    assert_eq!(rig.menu_ids(), ["fx.open_editor", "fx.toggle_bypass", "fx.remove"]);
+    rig.choose("Open plug-in editor");
+    assert_eq!(rig.app.message(), said);
+    assert!(rig.app.palette().is_none(), "it asks for nothing");
 }

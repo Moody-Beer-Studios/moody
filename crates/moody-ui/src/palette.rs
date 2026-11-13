@@ -21,11 +21,29 @@ const ROWS: usize = 10;
 /// How many of the last used commands lead the list before anything is typed.
 const RECENT: usize = 8;
 
+/// Something an argument can be, as the palette offers it.
+#[derive(Clone, Debug)]
+pub(crate) struct Choice {
+    pub title: String,
+    /// Shown dimmed beside the title, and found by a search as well: an effect's vendor.
+    pub note: String,
+    /// What the argument then is.
+    pub value: String,
+}
+
+impl Choice {
+    pub fn new(title: impl Into<String>, value: impl Into<String>) -> Self {
+        Choice { title: title.into(), note: String::new(), value: value.into() }
+    }
+}
+
 pub(crate) struct Palette {
     query: TextField,
     /// The highlighted match, and the first one shown.
     selected: usize,
     top: usize,
+    /// What the wheel has turned that is not yet a whole line.
+    wheel: f32,
     mode: Mode,
     /// What the palette has to say about the last thing done in it.
     note: String,
@@ -47,9 +65,10 @@ enum Mode {
         entry: Entry,
         given: Value,
         param: &'static str,
-        /// What is shown, and what the argument then is.
-        choices: Vec<(String, String)>,
+        choices: Vec<Choice>,
         query: TextField,
+        /// The choices were made while plug-ins were being scanned: more may come.
+        scanning: bool,
     },
     /// Waiting for the key to bind an action to. `taken` is a key that was pressed and
     /// already does something else, with what it does: pressing it again moves it.
@@ -107,6 +126,7 @@ impl App {
             query: TextField::default(),
             selected: 0,
             top: 0,
+            wheel: 0.0,
             mode: Mode::Search,
             note: String::new(),
             rows: Vec::new(),
@@ -122,7 +142,8 @@ impl App {
             && let Some(choices) = self.choices(entry.id, param.name)
         {
             let given = if given.is_object() { given.clone() } else { json!({}) };
-            return Mode::Choose { entry, given, param: param.name, choices, query: TextField::default() };
+            let scanning = entry.id == "fx.add" && self.plugins.is_scanning();
+            return Mode::Choose { entry, given, param: param.name, choices, query: TextField::default(), scanning };
         }
         let mut mode = self.options(entry);
         if let Mode::Options { values, field, .. } = &mut mode {
@@ -137,11 +158,12 @@ impl App {
         mode
     }
 
-    /// The choices of a `Choose`, as `query` finds them, best first: their places in `choices`.
-    fn chosen(query: &str, choices: &[(String, String)]) -> Vec<usize> {
+    /// The choices of a `Choose`, as `query` finds them by title or by note, best first:
+    /// their places in `choices`.
+    fn chosen(query: &str, choices: &[Choice]) -> Vec<usize> {
         let query = query.trim().to_lowercase();
-        let mut found: Vec<(i32, usize)> =
-            choices.iter().enumerate().filter_map(|(n, (title, _))| Some((fuzzy(&query, title)?, n))).collect();
+        let score = |c: &Choice| fuzzy(&query, &c.title).max(fuzzy(&query, &c.note).map(|score| score - 3));
+        let mut found: Vec<(i32, usize)> = choices.iter().enumerate().filter_map(|(n, c)| Some((score(c)?, n))).collect();
         if !query.is_empty() {
             found.sort_by_key(|(score, n)| (-score, *n));
         }
@@ -342,7 +364,7 @@ impl App {
                     _ => {}
                 }
             }
-            Mode::Choose { entry, given, param, choices, query } => {
+            Mode::Choose { entry, given, param, choices, query, .. } => {
                 let found = Self::chosen(query.text(), choices);
                 let typed = query.text().len();
                 if query.key(key, modifiers) {
@@ -358,7 +380,7 @@ impl App {
                     Key::Enter => {
                         if let Some(&n) = found.get(palette.selected) {
                             let mut args = given.clone();
-                            args[*param] = json!(choices[n].1);
+                            args[*param] = json!(choices[n].value);
                             let entry = *entry;
                             self.run_from_palette(entry, args);
                             return false;
@@ -405,12 +427,43 @@ impl App {
         let Some(mut palette) = self.palette.take() else { return };
         let t = self.theme.clone();
         let screen = ctx.content_rect();
+        // Effects found by a scan that ended while the list was open are offered too.
+        if let Mode::Choose { entry, param, choices, scanning: scanning @ true, .. } = &mut palette.mode
+            && !self.plugins.is_scanning()
+        {
+            *choices = self.choices(entry.id, param).unwrap_or_default();
+            *scanning = false;
+        }
         let found = self.matches(palette.query.text());
-        palette.top = palette.top.min(palette.selected).max((palette.selected + 1).saturating_sub(ROWS));
         let chosen = match &palette.mode {
             Mode::Choose { query, choices, .. } => Self::chosen(query.text(), choices),
             _ => Vec::new(),
         };
+        let count = match &palette.mode {
+            Mode::Search => found.len(),
+            Mode::Choose { .. } => chosen.len(),
+            _ => 0,
+        };
+        // The wheel scrolls a long list a line at a time; the highlight stays in sight.
+        palette.wheel -= ctx.input(|i| {
+            let lines = i.events.iter().filter_map(|event| match event {
+                egui::Event::MouseWheel { unit, delta, .. } => Some(match unit {
+                    egui::MouseWheelUnit::Point => delta.y,
+                    egui::MouseWheelUnit::Line => delta.y * ROW_H,
+                    egui::MouseWheelUnit::Page => delta.y * ROW_H * ROWS as f32,
+                }),
+                _ => None,
+            });
+            lines.sum::<f32>()
+        });
+        let turned = (palette.wheel / ROW_H).trunc();
+        palette.wheel -= turned * ROW_H;
+        if turned != 0.0 {
+            let last = count.saturating_sub(ROWS) as f32;
+            palette.top = (palette.top as f32 + turned).clamp(0.0, last) as usize;
+            palette.selected = palette.selected.clamp(palette.top, palette.top + ROWS - 1).min(count.saturating_sub(1));
+        }
+        palette.top = palette.top.min(palette.selected).max((palette.selected + 1).saturating_sub(ROWS));
         let lines = match &palette.mode {
             Mode::Search => found.len().saturating_sub(palette.top).min(ROWS),
             Mode::Choose { .. } => chosen.len().saturating_sub(palette.top).min(ROWS),
@@ -440,7 +493,7 @@ impl App {
                 }
                 (Mode::Choose { entry, given, param, choices, .. }, Some(row)) => {
                     let mut args = given.clone();
-                    args[*param] = json!(choices[chosen[palette.top + row]].1);
+                    args[*param] = json!(choices[chosen[palette.top + row]].value);
                     let entry = *entry;
                     self.run_from_palette(entry, args);
                     return;
@@ -527,7 +580,7 @@ impl App {
                 }
                 "Enter runs · Tab moves on · Esc goes back".to_string()
             }
-            Mode::Choose { entry, choices, query, .. } => {
+            Mode::Choose { entry, choices, query, scanning, .. } => {
                 let font = FontId::proportional(15.0);
                 let title = text(head, Align2::LEFT_CENTER, entry.title, font.clone(), t.dim);
                 let at = pos2(title.right() + 12.0, head.y);
@@ -542,12 +595,35 @@ impl App {
                     if palette.top + n == palette.selected {
                         painter.rect_filled(row.shrink2(vec2(4.0, 1.0)), 4.0, t.line);
                     }
-                    text(pos2(left + 14.0, row.center().y), Align2::LEFT_CENTER, &choices[*choice].0, body.clone(), t.text);
+                    let choice = &choices[*choice];
+                    let y = row.center().y;
+                    let title = text(pos2(left + 14.0, y), Align2::LEFT_CENTER, &choice.title, body.clone(), t.text);
+                    if !choice.note.is_empty() {
+                        text(pos2(title.right() + 8.0, y), Align2::LEFT_CENTER, &choice.note, small.clone(), t.faint);
+                    }
                 }
-                match chosen.is_empty() {
+                // How far down a list longer than the palette is.
+                if chosen.len() > ROWS && !palette.rows.is_empty() {
+                    let track = Rect::from_min_max(
+                        pos2(left + width - 5.0, palette.rows[0].top() + 2.0),
+                        pos2(left + width - 3.0, palette.rows[palette.rows.len() - 1].bottom() - 2.0),
+                    );
+                    let (part, from) = (ROWS as f32 / chosen.len() as f32, palette.top as f32 / chosen.len() as f32);
+                    let thumb = Rect::from_min_max(
+                        pos2(track.left(), track.top() + track.height() * from),
+                        pos2(track.right(), track.top() + track.height() * (from + part)),
+                    );
+                    painter.rect_filled(thumb, 1.0, t.faint);
+                }
+                let mut foot = match chosen.is_empty() {
                     true => "Nothing to choose".to_string(),
+                    false if chosen.len() > ROWS => format!("{} to choose from · Enter chooses · Esc closes", chosen.len()),
                     false => "Enter chooses · Esc closes".to_string(),
+                };
+                if *scanning {
+                    foot = format!("Plug-ins are still being scanned · {foot}");
                 }
+                foot
             }
             Mode::Bind { entry, taken } => {
                 let ask = format!("Press the key for {}", entry.title);
@@ -597,7 +673,18 @@ impl App {
     /// What the open palette offers to choose from, as shown, when it asks for a choice.
     pub fn palette_choices(&self) -> Option<Vec<String>> {
         let Mode::Choose { choices, query, .. } = &self.palette.as_ref()?.mode else { return None };
-        Some(Self::chosen(query.text(), choices).into_iter().map(|n| choices[n].0.clone()).collect())
+        Some(Self::chosen(query.text(), choices).into_iter().map(|n| choices[n].title.clone()).collect())
+    }
+
+    /// The dimmed notes beside the choices of the open palette, as shown: an effect's vendor.
+    pub fn palette_notes(&self) -> Option<Vec<String>> {
+        let Mode::Choose { choices, query, .. } = &self.palette.as_ref()?.mode else { return None };
+        Some(Self::chosen(query.text(), choices).into_iter().map(|n| choices[n].note.clone()).collect())
+    }
+
+    /// The first match the open palette shows, counted from the top of its list.
+    pub fn palette_top(&self) -> Option<usize> {
+        self.palette.as_ref().map(|palette| palette.top)
     }
 
     /// What the open palette last had to say.

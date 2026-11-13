@@ -260,5 +260,8 @@ fn adding_a_plugin_is_one_undo_step_and_unknown_ones_are_refused() {
     let set = s.session.run("fx.set_param", json!({ "fx": fx.to_string(), "param": "gain", "value": 1.0 }));
     assert!(matches!(set, Err(moody_core::Error::Refused(_))));
     let names: Vec<String> = s.plugins.effects().iter().map(|e| format!("{} {}", e.key, e.vendor)).collect();
-    assert_eq!(names, ["utility Moody", "clap:moody.test.gain Moody", "clap:moody.test.mono Moody"]);
+    assert_eq!(
+        names,
+        ["utility Moody", "clap:moody.test.gain Moody", "clap:moody.test.many Moody", "clap:moody.test.mono Moody"]
+    );
 }

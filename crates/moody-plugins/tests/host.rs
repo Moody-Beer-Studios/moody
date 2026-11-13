@@ -26,7 +26,7 @@ fn a_bundle_lists_its_plugins_with_their_ports_and_whether_they_are_effects() {
     let (_dir, path) = plugins();
     let plugins = describe_bundle(&path).unwrap();
     let ids: Vec<&str> = plugins.iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["moody.test.gain", "moody.test.mono", "moody.test.synth"]);
+    assert_eq!(ids, ["moody.test.gain", "moody.test.mono", "moody.test.synth", "moody.test.many"]);
 
     let gain = &plugins[0];
     assert_eq!((gain.name.as_str(), gain.vendor.as_str(), gain.version.as_str()), ("Test Gain", "Moody", "1.0.0"));

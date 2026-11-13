@@ -1450,6 +1450,10 @@ impl App {
             "sim.unplug_input" => self.engine.sim_unplug_input(),
             "sim.plug" => self.engine.sim_plug(),
             "plugins.rescan" => self.plugins.rescan(),
+            crate::commands::OPEN_EDITOR => match args["fx"].as_str().and_then(|fx| fx.parse().ok()) {
+                Some(fx) => self.open_editor_of(fx),
+                None => self.message = format!("not an fx id: {}", args["fx"]),
+            },
             "palette.open" => self.open_palette(),
             "keymap.open_file" => self.open_keymap_file(),
             "settings.open_file" => self.open_text_file(self.settings_path.clone(), settings::HEADER, "settings"),
@@ -1559,6 +1563,10 @@ impl App {
             self.held.clear();
             self.tool_down = None;
             self.level_input(&events);
+        } else if self.mixer.filtering {
+            self.held.clear();
+            self.tool_down = None;
+            self.filter_input(&events);
         } else if self.rename.is_some() {
             self.held.clear();
             self.tool_down = None;

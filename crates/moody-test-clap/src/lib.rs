@@ -7,7 +7,9 @@
 //!   parameter, makes it ask the host for a restart; the new latency holds from the next
 //!   activation, as CLAP has it;
 //! - `moody.test.mono`: the same with mono ports;
-//! - `moody.test.synth`: an instrument with a note input and no audio input.
+//! - `moody.test.synth`: an instrument with a note input and no audio input;
+//! - `moody.test.many`: the stereo gain with over a hundred more parameters, grouped in
+//!   modules, among them a stepped one, an enum and a read-only one, for the mixer's panel.
 //!
 //! Setting `MOODY_TEST_CLAP` to `crash` or `hang`, or naming the bundle so that its file name
 //! contains `crash` or `hang`, makes loading the bundle kill the process or never return. The
@@ -47,6 +49,15 @@ pub const PARAM_LATENCY: u32 = 3;
 pub const PARAM_ACTIVATIONS: u32 = 4;
 pub const PARAM_RESTART: u32 = 5;
 const PARAMS_COUNT: u32 = 6;
+/// The ids of the many plug-in's own parameters start here.
+pub const EXTRA_BASE: u32 = 100;
+/// Bands of three parameters each (frequency, gain, Q), then the four of `Dynamics`.
+const BANDS: u32 = 36;
+const EXTRA_COUNT: u32 = BANDS * 3 + 4;
+/// The id of `Dynamics/Mode`, an enum of `MODES`, and of the read-only `Dynamics/Reduction`.
+pub const PARAM_MODE: u32 = EXTRA_BASE + BANDS * 3 + 1;
+pub const PARAM_REDUCTION: u32 = EXTRA_BASE + BANDS * 3 + 3;
+const MODES: [&str; 3] = ["Clean", "Warm", "Hot"];
 /// The most latency it can be set to.
 const MAX_LATENCY: u32 = 1 << 16;
 
@@ -75,11 +86,54 @@ const fn descriptor(id: &'static CStr, name: &'static CStr, features: *const *co
     }
 }
 
-static DESCRIPTORS: [clap_plugin_descriptor; 3] = [
+static DESCRIPTORS: [clap_plugin_descriptor; 4] = [
     descriptor(c"moody.test.gain", c"Test Gain", GAIN_FEATURES.0.as_ptr()),
     descriptor(c"moody.test.mono", c"Test Mono Gain", MONO_FEATURES.0.as_ptr()),
     descriptor(c"moody.test.synth", c"Test Synth", SYNTH_FEATURES.0.as_ptr()),
+    descriptor(c"moody.test.many", c"Test Many", GAIN_FEATURES.0.as_ptr()),
 ];
+
+/// A parameter of the many plug-in: name, module, flags, min, max, default.
+fn extra(index: u32) -> Option<(String, String, u32, f64, f64, f64)> {
+    const AUTO: u32 = CLAP_PARAM_IS_AUTOMATABLE;
+    let band = index / 3;
+    Some(match index {
+        _ if band < BANDS => {
+            let module = format!("EQ/Band {}", band + 1);
+            match index % 3 {
+                0 => ("Frequency".into(), module, AUTO, 20.0, 20_000.0, 1000.0),
+                1 => ("Gain".into(), module, AUTO, -18.0, 18.0, 0.0),
+                _ => ("Q".into(), module, AUTO, 0.1, 10.0, 0.7),
+            }
+        }
+        _ => {
+            let module = "Dynamics".to_string();
+            match index - BANDS * 3 {
+                0 => ("Threshold".into(), module, AUTO, -60.0, 0.0, -12.0),
+                1 => ("Mode".into(), module, AUTO | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_ENUM, 0.0, 2.0, 0.0),
+                2 => ("Oversampling".into(), module, AUTO | CLAP_PARAM_IS_STEPPED, 1.0, 8.0, 2.0),
+                3 => ("Reduction".into(), module, CLAP_PARAM_IS_READONLY, 0.0, 24.0, 0.0),
+                _ => return None,
+            }
+        }
+    })
+}
+
+/// The many plug-in's text for a value of one of its own parameters.
+fn extra_text(index: u32, value: f64) -> String {
+    if index < BANDS * 3 {
+        return match index % 3 {
+            0 => format!("{value:.0} Hz"),
+            1 => format!("{value:+.1} dB"),
+            _ => format!("{value:.2}"),
+        };
+    }
+    match index - BANDS * 3 {
+        0 | 3 => format!("{value:.1} dB"),
+        1 => MODES[(value.round() as usize).min(MODES.len() - 1)].to_string(),
+        _ => format!("{}×", value.round()),
+    }
+}
 
 #[unsafe(no_mangle)]
 pub static clap_entry: clap_plugin_entry = clap_plugin_entry {
@@ -163,6 +217,8 @@ struct Plugin {
     latency: AtomicU32,
     next_latency: AtomicU32,
     activations: AtomicU32,
+    /// The many plug-in's own parameters, by index from `EXTRA_BASE`; empty for the others.
+    extra: Vec<AtomicU64>,
     delay: Vec<Vec<f32>>,
     pos: usize,
 }
@@ -178,10 +234,12 @@ unsafe extern "C" fn factory_create(
         return std::ptr::null();
     };
     let kind = match index {
-        0 => Kind::Gain { channels: 2 },
+        0 | 3 => Kind::Gain { channels: 2 },
         1 => Kind::Gain { channels: 1 },
         _ => Kind::Synth,
     };
+    let extras = if index == 3 { EXTRA_COUNT } else { 0 };
+    let extra = (0..extras).map(|i| AtomicU64::new(extra(i).map_or(0.0, |e| e.5).to_bits())).collect();
     let plugin = Box::new(Plugin {
         clap: clap_plugin {
             desc: &DESCRIPTORS[index],
@@ -207,6 +265,7 @@ unsafe extern "C" fn factory_create(
         latency: AtomicU32::new(LATENCY as u32),
         next_latency: AtomicU32::new(LATENCY as u32),
         activations: AtomicU32::new(0),
+        extra,
         delay: Vec::new(),
         pos: 0,
     });
@@ -259,7 +318,16 @@ impl Plugin {
                         }
                     }
                     PARAM_RESTART => self.request_restart(),
-                    _ => {}
+                    id => {
+                        let index = id.wrapping_sub(EXTRA_BASE);
+                        if let (Some(slot), Some((_, _, flags, min, max, _))) = (self.extra.get(index as usize), extra(index))
+                            && flags & CLAP_PARAM_IS_READONLY == 0
+                        {
+                            let value = event.value.clamp(min, max);
+                            let value = if flags & CLAP_PARAM_IS_STEPPED != 0 { value.round() } else { value };
+                            slot.store(value.to_bits(), Ordering::Relaxed);
+                        }
+                    }
                 }
             }
         }
@@ -384,6 +452,10 @@ unsafe extern "C" fn plugin_process(p: *const clap_plugin, process: *const clap_
             plugin.pos = pos;
         }
         let peak = peak as f64;
+        // The many plug-in's read-only reduction moves by itself, with the sound.
+        if let Some(reduction) = plugin.extra.get((PARAM_REDUCTION - EXTRA_BASE) as usize) {
+            reduction.store((peak * 12.0).min(24.0).to_bits(), Ordering::Relaxed);
+        }
         if (peak - f64::from_bits(plugin.peak.load(Ordering::Relaxed))).abs() > 1e-9 && !process.out_events.is_null() {
             plugin.peak.store(peak.to_bits(), Ordering::Relaxed);
             let event = clap_event_param_value {
@@ -450,8 +522,9 @@ unsafe extern "C" fn plugin_extension(p: *const clap_plugin, id: *const c_char) 
     ext
 }
 
-unsafe extern "C" fn params_count(_: *const clap_plugin) -> u32 {
-    PARAMS_COUNT
+unsafe extern "C" fn params_count(p: *const clap_plugin) -> u32 {
+    // SAFETY: called by the host on a live plug-in.
+    PARAMS_COUNT + unsafe { this(p) }.extra.len() as u32
 }
 
 fn copy_str(dst: &mut [c_char], s: &str) {
@@ -468,20 +541,30 @@ unsafe extern "C" fn params_info(p: *const clap_plugin, index: u32, info: *mut c
         this(p).check(true);
         &mut *info
     };
-    let (name, flags, min, max, default) = match index {
-        0 => ("Gain", CLAP_PARAM_IS_AUTOMATABLE, 0.0, 4.0, 1.0),
-        1 => ("Peak", CLAP_PARAM_IS_READONLY, 0.0, 4.0, 0.0),
-        2 => ("Thread errors", CLAP_PARAM_IS_READONLY | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN, 0.0, 1e9, 0.0),
-        3 => ("Latency", CLAP_PARAM_IS_STEPPED, 0.0, MAX_LATENCY as f64, LATENCY as f64),
-        4 => ("Activations", CLAP_PARAM_IS_READONLY | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN, 0.0, 1e9, 0.0),
-        5 => ("Restart", CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN, 0.0, 1.0, 0.0),
+    let (name, module, flags, min, max, default) = match index {
+        0 => ("Gain".into(), String::new(), CLAP_PARAM_IS_AUTOMATABLE, 0.0, 4.0, 1.0),
+        1 => ("Peak".into(), String::new(), CLAP_PARAM_IS_READONLY, 0.0, 4.0, 0.0),
+        2 => {
+            let flags = CLAP_PARAM_IS_READONLY | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN;
+            ("Thread errors".into(), String::new(), flags, 0.0, 1e9, 0.0)
+        }
+        3 => ("Latency".into(), String::new(), CLAP_PARAM_IS_STEPPED, 0.0, MAX_LATENCY as f64, LATENCY as f64),
+        4 => {
+            let flags = CLAP_PARAM_IS_READONLY | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN;
+            ("Activations".into(), String::new(), flags, 0.0, 1e9, 0.0)
+        }
+        5 => ("Restart".into(), String::new(), CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN, 0.0, 1.0, 0.0),
+        _ if ((index - PARAMS_COUNT) as usize) < unsafe { this(p) }.extra.len() => match extra(index - PARAMS_COUNT) {
+            Some(found) => found,
+            None => return false,
+        },
         _ => return false,
     };
-    info.id = index;
+    info.id = if index < PARAMS_COUNT { index } else { EXTRA_BASE + index - PARAMS_COUNT };
     info.flags = flags;
     info.cookie = std::ptr::null_mut();
-    copy_str(&mut info.name, name);
-    copy_str(&mut info.module, "");
+    copy_str(&mut info.name, &name);
+    copy_str(&mut info.module, &module);
     info.min_value = min;
     info.max_value = max;
     info.default_value = default;
@@ -500,17 +583,23 @@ unsafe extern "C" fn params_value(p: *const clap_plugin, id: u32, out: *mut f64)
             PARAM_LATENCY => plugin.next_latency.load(Ordering::Relaxed) as f64,
             PARAM_ACTIVATIONS => plugin.activations.load(Ordering::Relaxed) as f64,
             PARAM_RESTART => 0.0,
-            _ => return false,
+            id => match plugin.extra.get(id.wrapping_sub(EXTRA_BASE) as usize) {
+                Some(value) => f64::from_bits(value.load(Ordering::Relaxed)),
+                None => return false,
+            },
         };
     }
     true
 }
 
-unsafe extern "C" fn params_to_text(_: *const clap_plugin, id: u32, value: f64, out: *mut c_char, capacity: u32) -> bool {
-    if id >= PARAMS_COUNT || capacity == 0 {
+unsafe extern "C" fn params_to_text(p: *const clap_plugin, id: u32, value: f64, out: *mut c_char, capacity: u32) -> bool {
+    // SAFETY: called by the host on a live plug-in.
+    let extras = unsafe { this(p) }.extra.len() as u32;
+    let index = id.wrapping_sub(EXTRA_BASE);
+    if (id >= PARAMS_COUNT && index >= extras) || capacity == 0 {
         return false;
     }
-    let text = format!("{value:.2}");
+    let text = if id < PARAMS_COUNT { format!("{value:.2}") } else { extra_text(index, value) };
     // SAFETY: the host gives a buffer of `capacity` bytes.
     copy_str(unsafe { std::slice::from_raw_parts_mut(out, capacity as usize) }, &text);
     true

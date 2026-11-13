@@ -658,3 +658,76 @@ impl Rig {
         self.tracks()[row].props.gain_db
     }
 }
+
+/// The test plug-in (`moody-test-clap`) as a bundle in `dir`, built by a cargo of its own
+/// as `moody-plugins`' tests build it: once per test binary, as tests running side by side
+/// would otherwise copy it while another's cargo writes it.
+pub fn test_plugin(dir: &Path) -> PathBuf {
+    static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let library = BUILT.get_or_init(|| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("test-clap");
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let status = std::process::Command::new(cargo)
+            .current_dir(&root)
+            .args(["build", "--quiet", "-p", "moody-test-clap", "--target-dir"])
+            .arg(&target)
+            .status()
+            .expect("cannot run cargo");
+        assert!(status.success(), "the test plug-in did not build");
+        let name = format!("{}moody_test_clap{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+        target.join("debug").join(name)
+    });
+    let path = dir.join("moody-test.clap");
+    if cfg!(target_os = "macos") {
+        let macos = path.join("Contents").join("MacOS");
+        std::fs::create_dir_all(&macos).unwrap();
+        std::fs::copy(library, macos.join("moody-test")).unwrap();
+        let plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+             <key>CFBundleExecutable</key><string>moody-test</string>\
+             <key>CFBundlePackageType</key><string>BNDL</string></dict></plist>\n";
+        std::fs::write(path.join("Contents").join("Info.plist"), plist).unwrap();
+    } else {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::copy(library, &path).unwrap();
+    }
+    path
+}
+
+impl Rig {
+    /// A window with the test plug-in installed and one track, on the simulated device when
+    /// `audio`, else with no device at all; `settings` as the settings file. The scan's
+    /// cache is primed as a scan would leave it, so no helper process is needed and no
+    /// plug-in of this machine is looked at.
+    pub fn with_plugins(test: &str, audio: bool, settings: Option<&str>) -> Self {
+        let home = scratch(&format!("{test}-home"));
+        let bundle = test_plugin(&home.join("CLAP"));
+        let found = moody_plugins::describe_bundle(&bundle).unwrap();
+        moody_plugins::prime_cache(&home.join("Cache"), vec![(bundle, moody_plugins::Outcome::Plugins(found))]).unwrap();
+        if let Some(settings) = settings {
+            std::fs::write(home.join("settings.toml"), settings).unwrap();
+        }
+        let options = Options {
+            paths: vec![wav(&format!("{test}.wav"))],
+            started: Instant::now(),
+            audio,
+            simulated: audio.then_some(moody_engine::Drive::Stepped),
+            ideas_dir: home.join("Ideas"),
+            cache_dir: home.join("Cache"),
+            machine_path: home.join("settings.json"),
+            settings_path: home.join("settings.toml"),
+            themes_dir: home.join("themes"),
+            keymap_path: home.join("keymap.toml"),
+            plugin_dirs: vec![home.join("CLAP")],
+        };
+        let mut rig = Rig::with_app(test, App::new(options));
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        while rig.app.loading() > 0 || rig.tracks().is_empty() {
+            assert!(Instant::now() < deadline, "the audio never finished loading");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            rig.frame(vec![], NONE);
+        }
+        rig.wait(0.1);
+        rig
+    }
+}
