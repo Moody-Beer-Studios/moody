@@ -767,6 +767,22 @@ impl Rig {
         rig
     }
 
+    /// Frames until the transients and levels of every loaded file are found (D-8, D-11).
+    pub fn analysed(&mut self) {
+        let deadline = Instant::now() + HUNG;
+        loop {
+            let time = self.time;
+            self.frame(vec![], NONE);
+            self.time = time + 1e-4;
+            if self.app.analysing() == 0 && self.app.loading() == 0 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the files were never analysed");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        self.frame(vec![], NONE);
+    }
+
     /// Frames until no audio file is loading.
     pub fn settle(&mut self) {
         let deadline = Instant::now() + HUNG;

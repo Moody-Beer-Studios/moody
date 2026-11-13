@@ -263,6 +263,8 @@ pub struct App {
     pub(crate) plugins_frame: Option<u64>,
     pub(crate) media: Media,
     pub(crate) peaks: HashMap<SourceId, Peaks>,
+    /// Finds the transients and levels of loaded files, in the background (D-8, D-11).
+    pub(crate) analyser: crate::analyser::Analyser,
     audio: bool,
     /// The timeline's whole area last frame.
     pub(crate) window: egui::Rect,
@@ -443,6 +445,7 @@ impl App {
             other: None,
             ideas_dir,
             loader: Loader::new(&cache_dir),
+            analyser: crate::analyser::Analyser::new(&cache_dir),
             view_seen: None,
             view_changed: 0.0,
             view_kept: None,
@@ -1966,6 +1969,12 @@ impl App {
                 self.take_loaded(loaded);
             }
         }
+        for (id, analysis) in self.analyser.take() {
+            self.session.set_analysis(id, analysis);
+        }
+        if self.analyser.waiting > 0 {
+            ctx.request_repaint_after(Duration::from_millis(50));
+        }
         self.tick_media(ctx);
         if self.loader.waiting > 0 {
             ctx.request_repaint_after(Duration::from_millis(30));
@@ -2345,6 +2354,11 @@ impl App {
     /// How many audio files are still being loaded.
     pub fn loading(&self) -> usize {
         self.loader.waiting
+    }
+
+    /// How many loaded files are still having their transients and levels found.
+    pub fn analysing(&self) -> usize {
+        self.analyser.waiting
     }
 
     pub fn layout(&self) -> Layout {

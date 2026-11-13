@@ -169,6 +169,18 @@ pub struct Item {
     /// Always written; read as musical when missing.
     #[serde(default)]
     pub timebase: Timebase,
+    /// Plays its stretch of the source backwards (D-13): the same stretch, so reversing
+    /// twice gives back what was there. Written only when set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reversed: bool,
+    /// How readily its transients show, 0 (only the clearest) to 1 (D-8); none is the
+    /// default. Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensitivity: Option<f64>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// What an item plays. MIDI and nested compositions will be further kinds, so code that
@@ -603,6 +615,8 @@ impl Item {
             name: None,
             colour: None,
             timebase: Timebase::Musical,
+            reversed: false,
+            sensitivity: None,
         }
     }
 
@@ -650,9 +664,8 @@ impl Item {
         right.id = ItemId::new();
         right.start = at;
         right.len = self.len - cut;
-        if let Content::Audio { offset, .. } = &mut right.content {
-            *offset += cut;
-        }
+        left.cut_source(self, self.start, at);
+        right.cut_source(self, at, self.end());
         right.fade_in = Fade { len: 0.0, ..self.fade_in };
         right.fit_fades();
         (left, right)
@@ -663,20 +676,65 @@ impl Item {
     /// `source_secs` long (which nothing else reads). The content stays where it is on
     /// the timeline.
     pub fn trimmed(&self, source_secs: f64, start: f64, end: f64) -> Item {
+        // Where the source's start and end are on the timeline; reversed, its end is first.
         let (earliest, latest) = match self.content {
+            Content::Audio { offset, .. } if self.reversed => ((self.end() + offset - source_secs).max(0.0), self.end() + offset),
             Content::Audio { offset, .. } => ((self.start - offset).max(0.0), self.start - offset + source_secs),
             Content::Click(_) => (0.0, f64::INFINITY),
         };
         let start = start.min(self.end() - MIN_ITEM_LEN).max(earliest);
         let end = end.max(start + MIN_ITEM_LEN).min(latest.max(start + MIN_ITEM_LEN));
         let mut item = self.clone();
-        if let Content::Audio { offset, .. } = &mut item.content {
-            *offset = (*offset + start - self.start).max(0.0);
-        }
+        item.cut_source(self, start, end);
         item.start = start;
         item.len = end - start;
         item.fit_fades();
         item
+    }
+
+    /// Makes this audio item, a copy of `whole` that is to show only `start..end` of the
+    /// timeline (inside or around it), start in the source where that stretch does. A
+    /// reversed item plays its source from the end of its stretch, so a cut at its start
+    /// leaves its offset and a cut at its end moves it.
+    pub fn cut_source(&mut self, whole: &Item, start: f64, end: f64) {
+        if let Content::Audio { offset, .. } = &mut self.content
+            && let Some(from) = whole.offset()
+        {
+            let moved = if whole.reversed { whole.end() - end } else { start - whole.start };
+            *offset = (from + moved).max(0.0);
+        }
+    }
+
+    /// Where in its source an audio item plays at `t` on the timeline, seconds: backwards
+    /// from the end of its stretch when reversed.
+    pub fn source_at(&self, t: f64) -> Option<f64> {
+        let offset = self.offset()?;
+        Some(if self.reversed { offset + self.end() - t } else { offset + t - self.start })
+    }
+
+    /// Where on the timeline the audio item plays its source's second `s`, if it is in the
+    /// item's stretch of it.
+    pub fn time_of_source(&self, s: f64) -> Option<f64> {
+        let offset = self.offset()?;
+        let t = if self.reversed { self.end() - (s - offset) } else { self.start + s - offset };
+        (s >= offset && s <= offset + self.len).then_some(t)
+    }
+
+    /// Whether `next`, an audio item, plays on in its source from where this one stops,
+    /// in the same direction: as the two halves of a split do.
+    pub fn runs_into(&self, next: &Item) -> bool {
+        const NEAR: f64 = 1e-6;
+        match (&self.content, &next.content) {
+            (Content::Audio { source: a, offset: at }, Content::Audio { source: b, offset: bt }) => {
+                a == b
+                    && self.reversed == next.reversed
+                    && match self.reversed {
+                        false => (bt - (at + self.len)).abs() < NEAR,
+                        true => (at - (bt + next.len)).abs() < NEAR,
+                    }
+            }
+            _ => false,
+        }
     }
 
     /// Shortens the fades so that they fit in the item without overlapping.

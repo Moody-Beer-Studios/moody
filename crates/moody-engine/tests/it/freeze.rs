@@ -261,3 +261,21 @@ fn a_frozen_track_plays_on_the_engine_without_allocating() {
     let heard = engine.advance_heard(0.4);
     assert!(heard.iter().any(|x| x.abs() > 0.01), "the frozen file is heard");
 }
+
+#[test]
+fn a_reversed_item_freezes_as_it_plays_and_reversing_it_makes_the_file_stale() {
+    let mut song = Song::new();
+    let bass = song.track("Bass", 0.1, 0.8, 5, |p| p.fx = vec![fx("eq", &[("gain_2", 4.0)])]);
+    let before = freeze::key(&song.project, song.project.track(bass).unwrap());
+    let mut item = song.project.track(bass).unwrap().lanes[0].items[0].clone();
+    item.reversed = true;
+    Op::SetItem(item).apply(&mut song.project).unwrap();
+    let key = freeze::key(&song.project, song.project.track(bass).unwrap());
+    assert_ne!(key, before, "the flag is in what the file depends on");
+    let live = song.master(builtins());
+    let dir = tempfile::tempdir().unwrap();
+    song.freeze(bass, dir.path());
+    let frozen = song.master(builtins());
+    let (diff, peak) = residue(&live, &frozen);
+    assert!(peak > 0.1 && diff < 1e-5, "frozen and live differ by {diff} (peak {peak})");
+}

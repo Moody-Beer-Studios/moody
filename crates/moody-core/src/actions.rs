@@ -423,7 +423,9 @@ pub fn standard() -> Vec<ActionDef> {
             each_item(t, |item, source_secs| {
                 // Positive moves the audio later, so the item shows earlier source material.
                 // Clicks sit on the tempo map and cannot slip.
-                let len = item.len;
+                // A reversed item shows its source backwards, so moving the audio later
+                // shows later source material.
+                let (len, by) = (item.len, if item.reversed { -by } else { by });
                 if let Content::Audio { offset, .. } = &mut item.content {
                     *offset = (*offset - by).min(source_secs - len).max(0.0);
                 }
@@ -552,6 +554,9 @@ pub fn standard() -> Vec<ActionDef> {
     actions.extend(crate::automation::actions());
     actions.extend(crate::ripple::actions());
     actions.extend(crate::visibility::actions());
+    actions.extend(crate::transients::actions());
+    actions.extend(crate::levels::actions());
+    actions.extend(crate::reverse::actions());
     for action in &mut actions {
         let also = ALSO.iter().chain(crate::ripple::ALSO).find(|(id, _)| *id == action.id);
         action.also = also.map_or("", |(_, words)| words);
@@ -686,6 +691,13 @@ const ALSO: &[(&str, &str)] = &[
     ("set.update", "visibility set, screenset, overwrite, store"),
     ("set.rename", "visibility set, screenset"),
     ("set.delete", "visibility set, screenset, remove"),
+    ("transients.toggle", "show transients, hide transients, hits, onsets, markers, tab"),
+    ("item.set_transient_sensitivity", "transient threshold, onset sensitivity, detection, hits"),
+    ("item.split_at_transients", "slice at hits, cut at onsets, chop drums, beat detective, transient split"),
+    ("cursor.next_transient", "tab, next hit, next onset, jump"),
+    ("cursor.previous_transient", "shift tab, previous hit, previous onset, jump"),
+    ("item.even_out_levels", "level match, normalize, normalise, loudness, balance, gain match, vocals"),
+    ("item.toggle_reverse", "reverse, backwards, flip, reversed reverb, swell"),
 ];
 
 pub(crate) fn always(_: &Session) -> bool {
@@ -976,9 +988,7 @@ fn copy_selection(t: &mut Txn, items: Vec<Placed>, seconds: f64, lane: impl Fn(&
 fn continues(item: &Item, next: &Item) -> bool {
     const NEAR: f64 = 1e-6;
     let same_content = match (&item.content, &next.content) {
-        (Content::Audio { source: a, offset: at }, Content::Audio { source: b, offset: bt }) => {
-            a == b && (bt - (at + item.len)).abs() < NEAR
-        }
+        (Content::Audio { .. }, Content::Audio { .. }) => item.runs_into(next),
         // Clicks sit on the tempo map, so equal patterns always continue each other; the
         // bars of their own each keeps are joined (`join_bars`).
         (Content::Click(a), Content::Click(b)) => a.same_but_bars(b),
@@ -1028,6 +1038,10 @@ fn glue(t: &mut Txn, _: &Args) -> Result<(), Error> {
             {
                 join_bars(&t.composition().props.tempo, whole, &item);
                 whole.len += item.len;
+                // Reversed, the later piece plays the earlier part of the source.
+                if let (true, Content::Audio { offset, .. }, Some(from)) = (whole.reversed, &mut whole.content, item.offset()) {
+                    *offset = from;
+                }
                 whole.fade_out = item.fade_out;
                 (*last, *grown) = (item.id, true);
                 let items = &mut t.view.selection.items;

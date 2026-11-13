@@ -1,0 +1,288 @@
+//! Item features that rest on what is worked out about files (transients D-8, levels
+//! D-11) and reversing (D-13): the actions, their undo, and where they put things.
+
+use moody_analysis::Analysis;
+use moody_core::{Error, Session, transients};
+use moody_model::*;
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+const RATE: u32 = 48_000;
+
+/// Noise bursts at `hits` seconds, each of `level`, in a file `secs` long.
+fn hits(secs: f64, hits: &[(f64, f32)]) -> Vec<f32> {
+    let mut x = vec![0.0f32; (secs * RATE as f64) as usize];
+    let mut seed = 0x2545_f491_u32;
+    for (at, level) in hits {
+        let start = (at * RATE as f64) as usize;
+        for (i, s) in x[start..].iter_mut().take(RATE as usize / 4).enumerate() {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            *s += level * ((seed as f32 / u32::MAX as f32) * 2.0 - 1.0) * (-(i as f32) / 2400.0).exp();
+        }
+    }
+    x
+}
+
+/// A 997 Hz sine at `level` (peak), `secs` long.
+fn sine(secs: f64, level: f32) -> Vec<f32> {
+    (0..(secs * RATE as f64) as usize).map(|i| level * (std::f32::consts::TAU * 997.0 * i as f32 / RATE as f32).sin()).collect()
+}
+
+struct Song {
+    s: Session,
+    tracks: Vec<(TrackId, LaneId)>,
+}
+
+impl Song {
+    fn new(tracks: usize) -> Self {
+        let mut s = Session::new(Project::new());
+        let root = Parent::Composition(s.view().composition);
+        let made: Vec<Track> = (0..tracks).map(|n| Track::new(format!("T{n}"))).collect();
+        let ids = made.iter().map(|t| (t.id, t.lanes[0].id)).collect();
+        s.edit("Set up", |t| {
+            for (index, track) in made.into_iter().enumerate() {
+                t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index }, track })?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        Self { s, tracks: ids }
+    }
+
+    /// A source of `audio` (mono), analysed as the window would.
+    fn source(&mut self, audio: Vec<f32>) -> SourceId {
+        let id = SourceId::new();
+        let frames = audio.len() as u64;
+        let source = Source { id, path: format!("audio/{id}.wav"), hash: String::new(), rate: RATE, channels: 1, frames };
+        self.s.edit("Add source", |t| t.apply(Op::AddSource(source))).unwrap();
+        self.s.set_analysis(id, Arc::new(Analysis::of(RATE, &[audio])));
+        id
+    }
+
+    fn item(&mut self, track: usize, item: Item) -> ItemId {
+        let (id, lane) = (item.id, self.tracks[track].1);
+        self.s.edit("Add item", |t| t.apply(Op::InsertItem { lane, item })).unwrap();
+        id
+    }
+
+    fn get(&self, id: ItemId) -> Item {
+        self.s.project().item(id).unwrap().item.clone()
+    }
+
+    fn select(&mut self, items: &[ItemId]) {
+        self.s.view_mut().selection.items = items.iter().copied().collect();
+    }
+
+    fn items(&self, track: usize) -> Vec<Item> {
+        self.s.project().track(self.tracks[track].0).unwrap().lanes[0].items.clone()
+    }
+}
+
+#[track_caller]
+fn near(got: &[f64], want: &[f64]) {
+    assert_eq!(got.len(), want.len(), "{got:?} is not {want:?}");
+    for (g, w) in got.iter().zip(want) {
+        assert!((g - w).abs() < 0.001, "{got:?} is not {want:?}");
+    }
+}
+
+/// A file with hits at 0.5, 1.5, 2.5 (quiet, after nothing), 3.5 s, and an item from 1 s
+/// to 4 s on the timeline showing it from 1 s: the hits at 1.5, 2.5, 3.5 are in the item.
+fn drums() -> (Song, ItemId) {
+    let mut song = Song::new(2);
+    let source = song.source(hits(5.0, &[(0.5, 0.8), (1.5, 0.8), (2.5, 0.8), (3.5, 0.8)]));
+    let item = song.item(0, Item::new(source, 1.0, 3.0, 1.0));
+    (song, item)
+}
+
+#[test]
+fn an_items_transients_are_its_files_onsets_where_it_plays_them() {
+    let (mut song, id) = drums();
+    near(&song.s.transients(&song.get(id)).unwrap(), &[1.5, 2.5, 3.5]);
+    // Moved, they move with it; slipped, the content moves under it.
+    song.select(&[id]);
+    song.s.run("item.move_by", json!({ "seconds": 2.0 })).unwrap();
+    near(&song.s.transients(&song.get(id)).unwrap(), &[3.5, 4.5, 5.5]);
+    song.s.run("item.slip_by", json!({ "seconds": 0.25 })).unwrap();
+    near(&song.s.transients(&song.get(id)).unwrap(), &[3.75, 4.75, 5.75]);
+    // Reversed, an item has none: a hit played backwards ends in a cut-off, not an attack.
+    song.s.run("item.toggle_reverse", Value::Null).unwrap();
+    assert_eq!(song.s.transients(&song.get(id)), Some(vec![]));
+    // Without its file analysed yet, nothing is known.
+    let mut other = Song::new(1);
+    let source = SourceId::new();
+    let file = Source { id: source, path: "a.wav".into(), hash: String::new(), rate: RATE, channels: 1, frames: 10 };
+    other.s.edit("Add", |t| t.apply(Op::AddSource(file))).unwrap();
+    let item = other.item(0, Item::new(source, 0.0, 0.0001, 0.0));
+    assert_eq!(other.s.transients(&other.get(item)), None);
+}
+
+#[test]
+fn sensitivity_chooses_among_the_onsets_at_once_and_is_one_undo_step() {
+    let mut song = Song::new(1);
+    // A loud hit, a faint one in its tail, and a clear one.
+    let source = song.source(hits(2.0, &[(0.25, 0.9), (0.45, 0.06), (1.0, 0.5)]));
+    let id = song.item(0, Item::new(source, 0.0, 2.0, 0.0));
+    let analysis = song.s.analysis(source).unwrap().clone();
+    let item = song.get(id);
+    near(&transients::of_item(&analysis, &item), &[0.25, 0.45, 1.0]);
+    near(&transients::of_item_at(&analysis, &item, 0.3), &[0.25, 1.0]);
+    song.select(&[id]);
+    song.s.run("item.set_transient_sensitivity", json!({ "percent": 30 })).unwrap();
+    assert_eq!(song.get(id).sensitivity, Some(0.3));
+    near(&song.s.transients(&song.get(id)).unwrap(), &[0.25, 1.0]);
+    assert_eq!(song.s.undo_title(), Some("Set transient sensitivity"));
+    song.s.undo();
+    assert_eq!(song.get(id).sensitivity, None);
+    assert!(matches!(song.s.run("item.set_transient_sensitivity", json!({ "percent": 150 })), Err(Error::Refused(_))));
+}
+
+#[test]
+fn split_at_transients_cuts_each_selected_item_at_its_hits_as_one_step() {
+    let (mut song, id) = drums();
+    let before = song.s.project().clone();
+    song.select(&[id]);
+    song.s.run("item.split_at_transients", Value::Null).unwrap();
+    let pieces = song.items(0);
+    near(&pieces.iter().map(|i| i.start).collect::<Vec<_>>(), &[1.0, 1.5, 2.5, 3.5]);
+    // Each piece carries on in the file where the one before stopped, so it plays as before.
+    assert!(pieces.windows(2).all(|w| w[0].runs_into(&w[1])));
+    assert_eq!(song.s.view().selection.items.len(), 4, "every piece is selected");
+    assert_eq!(song.s.undo_title(), Some("Split items at transients"));
+    song.s.undo();
+    assert_eq!(song.s.project(), &before);
+    // Nothing to split at is said.
+    let mut quiet = Song::new(1);
+    let source = quiet.source(vec![0.0; RATE as usize]);
+    let item = quiet.item(0, Item::new(source, 0.0, 1.0, 0.0));
+    quiet.select(&[item]);
+    assert!(matches!(quiet.s.run("item.split_at_transients", Value::Null), Err(Error::Refused(_))));
+}
+
+#[test]
+fn tab_steps_the_cursor_through_the_transients() {
+    let (mut song, id) = drums();
+    // With nothing selected, every item's.
+    song.s.run("cursor.next_transient", Value::Null).unwrap();
+    assert!((song.s.view().cursor - 1.5).abs() < 0.001);
+    song.s.run("cursor.next_transient", Value::Null).unwrap();
+    song.s.run("cursor.next_transient", Value::Null).unwrap();
+    assert!((song.s.view().cursor - 3.5).abs() < 0.001);
+    assert!(!song.s.enabled("cursor.next_transient"), "nothing after the last");
+    song.s.run("cursor.previous_transient", Value::Null).unwrap();
+    assert!((song.s.view().cursor - 2.5).abs() < 0.001);
+    // With another item selected, only its.
+    let source = song.source(hits(2.0, &[(0.2, 0.8)]));
+    let other = song.item(1, Item::new(source, 0.0, 2.0, 0.0));
+    song.select(&[other]);
+    song.s.run("cursor.previous_transient", Value::Null).unwrap();
+    assert!((song.s.view().cursor - 0.2).abs() < 0.001);
+    let _ = id;
+}
+
+#[test]
+fn even_out_moves_each_items_gain_towards_the_median_loudness() {
+    let mut song = Song::new(3);
+    // −20, −26 and −14 LUFS as heard (a 997 Hz sine in both channels reads its level).
+    let levels = [0.1f32, 0.05, 0.2];
+    let ids: Vec<ItemId> = levels
+        .iter()
+        .enumerate()
+        .map(|(n, level)| {
+            let source = song.source(sine(2.0, *level));
+            song.item(n, Item::new(source, 0.0, 2.0, 0.0))
+        })
+        .collect();
+    let heard = |song: &Song, id: ItemId| song.s.loudness(&song.get(id)).unwrap() + song.get(id).gain_db;
+    assert!((heard(&song, ids[0]) + 20.0).abs() < 0.1, "{}", heard(&song, ids[0]));
+    song.select(&ids);
+    let before = song.s.project().clone();
+    song.s.run("item.even_out_levels", json!({ "strength": 50 })).unwrap();
+    let gains: Vec<f64> = ids.iter().map(|id| song.get(*id).gain_db).collect();
+    assert!(gains[0].abs() < 0.05 && (gains[1] - 3.01).abs() < 0.05 && (gains[2] + 3.01).abs() < 0.05, "{gains:?}");
+    assert_eq!(song.s.undo_title(), Some("Even out item levels"));
+    song.s.undo();
+    assert_eq!(song.s.project(), &before);
+    // At full strength, all as loud as the median; an item's own gain counts.
+    song.s.run("item.even_out_levels", Value::Null).unwrap();
+    for id in &ids {
+        assert!((heard(&song, *id) + 20.0).abs() < 0.05, "{}", heard(&song, *id));
+    }
+    // One item alone, or silence, has nothing to even out against.
+    song.select(&ids[..1]);
+    assert!(song.s.run("item.even_out_levels", Value::Null).is_err());
+}
+
+#[test]
+fn even_out_hears_fades_and_waits_for_measuring() {
+    let mut song = Song::new(2);
+    let loud = song.source(sine(2.0, 0.1));
+    let a = song.item(0, Item::new(loud, 0.0, 2.0, 0.0));
+    let mut faded = Item::new(loud, 0.0, 2.0, 0.0);
+    faded.fade_out = Fade { len: 2.0, shape: FadeShape::Linear, bend: 0.0 };
+    let b = song.item(1, faded);
+    let quieter = song.s.loudness(&song.get(b)).unwrap();
+    assert!(quieter < song.s.loudness(&song.get(a)).unwrap() - 3.0, "{quieter}");
+    // A file not measured yet: refused, nothing changed.
+    let pending = SourceId::new();
+    let file = Source { id: pending, path: "p.wav".into(), hash: String::new(), rate: RATE, channels: 1, frames: 96_000 };
+    song.s.edit("Add", |t| t.apply(Op::AddSource(file))).unwrap();
+    let c = song.item(1, Item::new(pending, 3.0, 1.0, 0.0));
+    song.select(&[a, b, c]);
+    let revision = song.s.revision();
+    let refused = song.s.run("item.even_out_levels", Value::Null);
+    assert!(matches!(&refused, Err(Error::Refused(why)) if why.contains("still being measured")), "{refused:?}");
+    assert_eq!(song.s.revision(), revision);
+}
+
+#[test]
+fn reversing_is_a_flag_twice_is_nothing_and_survives_save() {
+    let (mut song, id) = drums();
+    let before = song.s.project().clone();
+    song.select(&[id]);
+    song.s.run("item.toggle_reverse", Value::Null).unwrap();
+    assert!(song.get(id).reversed);
+    assert_eq!(song.s.undo_title(), Some("Reverse items"));
+    let item = song.get(id);
+    assert_eq!((item.start, item.len, item.offset()), (1.0, 3.0, Some(1.0)), "it keeps its stretch and place");
+    // Written in the document only when set, and read back.
+    let text = serde_json::to_string(&item).unwrap();
+    assert!(text.contains("\"reversed\":true"));
+    assert_eq!(serde_json::from_str::<Item>(&text).unwrap(), item);
+    assert!(!serde_json::to_string(&before.item(id).unwrap().item).unwrap().contains("reversed"));
+    song.s.run("item.toggle_reverse", Value::Null).unwrap();
+    assert_eq!(song.s.project(), &before);
+}
+
+#[test]
+fn a_reversed_item_splits_and_glues_back_into_itself() {
+    let (mut song, id) = drums();
+    song.select(&[id]);
+    song.s.run("item.toggle_reverse", Value::Null).unwrap();
+    let whole = song.get(id);
+    song.s.run("item.split_at", json!({ "seconds": 2.0 })).unwrap();
+    let halves = song.items(0);
+    // The later half plays the start of the stretch: its offset is the item's.
+    assert_eq!(halves.len(), 2);
+    assert!((halves[0].offset().unwrap() - 3.0).abs() < 1e-9 && (halves[1].offset().unwrap() - 1.0).abs() < 1e-9, "{halves:?}");
+    assert!(halves[0].runs_into(&halves[1]));
+    song.select(&[halves[0].id, halves[1].id]);
+    song.s.run("item.glue", Value::Null).unwrap();
+    assert_eq!(song.items(0), vec![whole]);
+}
+
+#[test]
+fn a_reversed_take_cut_by_a_comp_plays_the_right_part() {
+    // The model's cut, as a comp's piece makes it: a reversed item cut to its middle.
+    let mut item = Item::new(SourceId::new(), 1.0, 4.0, 2.0);
+    item.reversed = true;
+    let mut piece = item.clone();
+    piece.cut_source(&item, 2.0, 3.0);
+    // At 2 s the whole plays source second 2 + (5 − 2) = 5; the piece must too.
+    piece.start = 2.0;
+    piece.len = 1.0;
+    assert!((piece.source_at(2.0).unwrap() - item.source_at(2.0).unwrap()).abs() < 1e-12);
+    assert!((piece.source_at(3.0).unwrap() - item.source_at(3.0).unwrap()).abs() < 1e-12);
+}

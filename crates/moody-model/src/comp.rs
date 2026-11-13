@@ -587,9 +587,7 @@ fn clip(item: &Item, region: &Region) -> Option<Item> {
     if !cut_start && !cut_end {
         return Some(piece);
     }
-    if let Content::Audio { offset, .. } = &mut piece.content {
-        *offset += start - item.start;
-    }
+    piece.cut_source(item, start, end);
     piece.start = start;
     piece.len = end - start;
     if let Some(fade) = region.fade_in {

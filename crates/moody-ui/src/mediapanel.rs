@@ -199,7 +199,7 @@ impl App {
         match loaded.result {
             Ok((audio, peaks)) => {
                 let read = (audio.rate, audio.channels.len() as u16, audio.frames() as u64);
-                if let Some(source) = source.filter(|s| read != (s.rate, s.channels, s.frames)) {
+                if let Some(source) = source.clone().filter(|s| read != (s.rate, s.channels, s.frames)) {
                     let why = format!("another file is there ({:.2} s, not {:.2} s)", audio.secs(), source.secs());
                     self.files.offline.insert(id, why);
                     return;
@@ -207,6 +207,9 @@ impl App {
                 self.files.offline.remove(&id);
                 self.peaks.insert(id, peaks);
                 self.media.insert(id, audio);
+                if let (Some(audio), Some(source)) = (self.media.get(id).cloned(), source) {
+                    self.analyser.analyse(id, source.hash, audio);
+                }
                 // The engine has the project already, but not this audio.
                 self.synced = None;
             }

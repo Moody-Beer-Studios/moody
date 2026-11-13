@@ -9,6 +9,10 @@ use moody_model::{Content, Envelope, Item};
 /// Below this height a band of a multi-channel waveform is not readable.
 const MIN_BAND_H: f32 = 12.0;
 
+/// Transients closer than this on average, points, are not drawn: zoomed out that far
+/// they would only darken the item.
+const MIN_GAP: f32 = 6.0;
+
 /// How many bands a waveform of `channels` channels is drawn in within a row `height` high,
 /// and how high each is: one per channel, or one merged waveform over the full height for
 /// a mono source or a row too low for readable bands.
@@ -70,7 +74,11 @@ impl App {
             let mut x = span.0;
             while x <= span.1 {
                 let local = ((x - x0) as f64 / pps).max(0.0);
-                let (t0, t1) = (offset + local, offset + local + col);
+                // A reversed item shows its stretch of the source from the end (D-13).
+                let (t0, t1) = match item.reversed {
+                    false => (offset + local, offset + local + col),
+                    true => (offset + item.len - local - col, offset + item.len - local),
+                };
                 let (lo, hi) = if bands > 1 {
                     peaks.range_channel(band, audio.rate, &audio.channels, t0, t1)
                 } else {
@@ -98,6 +106,42 @@ impl App {
                 n += 1;
                 x += 1.0;
             }
+        }
+    }
+
+    /// The transients of an item drawn in `r` (D-8), when they are shown: a thin line
+    /// through the item at each, with a notch at its top, into the frame's mesh over the
+    /// waveform. Not when they would be too close to tell apart, on average closer than
+    /// `MIN_GAP`; nor in what of the item is off screen, outside `span`.
+    pub(crate) fn draw_transients(&self, mesh: &mut Mesh, item: &Item, r: Rect, span: (f32, f32)) {
+        if !self.session.view().transients_shown {
+            return;
+        }
+        let Some(times) = self.session.transients(item) else { return };
+        let xs: Vec<f32> = times
+            .iter()
+            .map(|t| r.left() + ((t - item.start) * self.pps) as f32)
+            .filter(|x| *x >= span.0 && *x <= span.1 && *x > r.left() + 0.5)
+            .collect();
+        if xs.is_empty() || (span.1 - span.0) < xs.len() as f32 * MIN_GAP {
+            return;
+        }
+        let ink = self.theme.text.gamma_multiply(0.55);
+        for x in xs {
+            let x = (x * 2.0).round() * 0.5;
+            let base = mesh.vertices.len() as u32;
+            for p in
+                [pos2(x - 0.5, r.top() + 1.0), pos2(x + 0.5, r.top() + 1.0), pos2(x + 0.5, r.bottom()), pos2(x - 0.5, r.bottom())]
+            {
+                mesh.colored_vertex(p, ink);
+            }
+            mesh.add_triangle(base, base + 1, base + 2);
+            mesh.add_triangle(base, base + 2, base + 3);
+            let base = mesh.vertices.len() as u32;
+            for p in [pos2(x - 3.0, r.top() + 1.0), pos2(x + 3.0, r.top() + 1.0), pos2(x, r.top() + 5.0)] {
+                mesh.colored_vertex(p, ink);
+            }
+            mesh.add_triangle(base, base + 1, base + 2);
         }
     }
 

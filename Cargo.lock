@@ -2109,6 +2109,7 @@ name = "moody-analysis"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "moody-dsp",
 ]
 
 [[package]]
@@ -2116,6 +2117,7 @@ name = "moody-core"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "moody-analysis",
  "moody-dsp",
  "moody-model",
  "serde_json",

@@ -6,6 +6,7 @@ mod comps;
 mod crossfades;
 mod formats;
 mod freeze;
+mod items;
 mod journal;
 mod lock;
 mod macros;

@@ -317,6 +317,9 @@ fn check_item(project: &Project, item: &Item) -> Result<(), Error> {
     if item.gain_db.is_nan() || item.gain_db == f64::INFINITY {
         return Err(Error::Invalid(format!("item {} has a gain that is not a number", item.id)));
     }
+    if item.sensitivity.is_some_and(|s| !(0.0..=1.0).contains(&s)) {
+        return Err(Error::Invalid(format!("item {} has a transient sensitivity outside 0 to 1", item.id)));
+    }
     if item.fade_in.len + item.fade_out.len > item.len + 1e-9 {
         return Err(Error::Invalid(format!("the fades of item {} are longer than the item", item.id)));
     }

@@ -221,11 +221,13 @@ impl App {
                 self.preview(id, json!({ "seconds": start - orig.start, "tracks": tracks }));
             }
             Zone::TrimL => {
-                let start = self.place_near(orig.start + dt, snap, &self.snap_points(true, true));
+                let points = [self.snap_points(true, true), self.shown_transients(&orig)].concat();
+                let start = self.place_near(orig.start + dt, snap, &points);
                 self.preview("item.trim_by", json!({ "start": start - orig.start }));
             }
             Zone::TrimR => {
-                let end = self.place_near(orig.end() + dt, snap, &self.snap_points(true, true));
+                let points = [self.snap_points(true, true), self.shown_transients(&orig)].concat();
+                let end = self.place_near(orig.end() + dt, snap, &points);
                 self.preview("item.trim_by", json!({ "end": end - orig.end() }));
             }
             Zone::FadeIn => self.preview("item.set_fade_in", fade_args(None, (orig.fade_in.len + dt).max(0.0), bend)),

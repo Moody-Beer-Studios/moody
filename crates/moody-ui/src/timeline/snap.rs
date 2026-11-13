@@ -36,8 +36,9 @@ impl App {
         tempo.secs_at(beat).max(0.0)
     }
 
-    /// What a drag or a click is drawn to besides the grid: the edges of items, and the
-    /// playhead when `cursor` says so and it is standing still. With `moving`, the
+    /// What a drag or a click is drawn to besides the grid: the edges of items, their
+    /// transients while they are shown (D-8), and the playhead when `cursor` says so and it
+    /// is standing still. With `moving`, the
     /// selected items and the takes of the selected comps are left out, since they are what
     /// is being dragged.
     pub(crate) fn snap_points(&self, moving: bool, cursor: bool) -> Vec<f64> {
@@ -50,12 +51,25 @@ impl App {
         let comps = tracks.iter().flat_map(|(track, _)| &track.comps).filter(|c| selection.comps.contains(&c.id));
         let members: Vec<ItemId> = comps.flat_map(|c| c.items.iter().copied()).collect();
         let selected = |id: &ItemId| selection.items.contains(id) || members.contains(id);
-        let items = tracks.iter().flat_map(|(track, _)| track.items()).filter(|item| !(moving && selected(&item.id)));
-        let mut points: Vec<f64> = items.flat_map(|item| [item.start, item.end()]).collect();
+        let items: Vec<&Item> =
+            tracks.iter().flat_map(|(track, _)| track.items()).filter(|item| !(moving && selected(&item.id))).collect();
+        let mut points: Vec<f64> = items.iter().flat_map(|item| [item.start, item.end()]).collect();
+        for item in items {
+            points.extend(self.shown_transients(item));
+        }
         if cursor && !self.playing {
             points.push(self.cursor());
         }
         points
+    }
+
+    /// The transients of `item` while transients are shown, else none: an edge trimmed
+    /// is drawn to those of its own item, which stay put while it moves.
+    pub(crate) fn shown_transients(&self, item: &Item) -> Vec<f64> {
+        match self.session.view().transients_shown {
+            true => self.session.transients(item).unwrap_or_default(),
+            false => Vec::new(),
+        }
     }
 
     /// The point nearest to `t` that is within reach of it on screen (the snap distance setting).

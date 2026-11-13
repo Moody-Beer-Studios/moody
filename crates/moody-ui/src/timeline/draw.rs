@@ -393,6 +393,7 @@ impl App {
             let wave = self.theme.wave(tint(colour, strength, self.theme.lane));
             let span = (x0.max(lanes.left()).floor(), (x1 - 1.0).min(lanes.right()));
             self.draw_wave(&mut later.mesh, item, outer, r, span, wave);
+            self.draw_transients(&mut later.mesh, item, r, span);
         }
 
         if r.width() > 48.0 && t.place.h > 30.0 {
@@ -404,6 +405,8 @@ impl App {
             let label = item.name.clone().or_else(stem).unwrap_or_default();
             let label = if offline { format!("{label} · offline") } else { label };
             let label = if frozen { format!("{label} · frozen") } else { label };
+            // Reversed (D-13): said in words, as offline and frozen are.
+            let label = if item.reversed { format!("{label} · reversed") } else { label };
             let at = pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0);
             later.names.push((r, at, label, if quiet { self.theme.dim } else { self.theme.text }, body));
         }

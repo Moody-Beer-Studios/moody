@@ -19,8 +19,10 @@ mod mixer;
 mod palette;
 mod project;
 mod ranges;
+mod reverse;
 mod takes;
 mod tracks;
+mod transients;
 mod transport;
 mod visibility;
 

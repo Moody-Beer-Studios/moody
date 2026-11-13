@@ -608,6 +608,33 @@ captured take lines up with what was heard as a recording does, with the measure
 trip; how long the write stalls the window with several armed tracks; whether takes for
 what was played while stopped are wanted or mostly noise.
 
+**Done: transients, even out, reverse (D-8, D-11, D-13).** `moody-analysis` finds onsets
+(spectral flux in decibels, placed on the attack in the waveform) and loudness steps per
+file, in the background, cached by content hash beside the peaks; tests on synthesized
+clicks, decaying sines, noise bursts, quiet hits after loud ones, close hits, a held
+vibrato tone and a kick/snare/hat pattern under noise find every hit within 0.25 ms and
+nothing else. Sensitivity per item is applied at display time. `⌥T` shows markers, `Tab`
+/ `⇧Tab` step through them, drags and trims snap to them when shown, *Split items at
+transients* cuts at them; `moody_core::transients::of_item` is what quantize (D-9) and
+edit groups (D-7) start from. *Even out item levels* (median of gated loudness as heard,
+strength %). *Reverse items* (`⌥R`): a flag the engine plays by reading the stretch
+backwards from memory (no allocation, renders and freeze included; the freeze key
+changes with it); waveform drawn back to front; trims, splits, glue and comps keep what
+is heard in place. All in the Item menu, the item context menu and the palette.
+
+**Known gaps (transients, levels, reverse)**: a reversed item shows no transients; a
+file is analysed on load whether or not transients are wanted, at normal priority; the
+markers' "too dense" rule is an average, so a close flam can draw two lines a few points
+apart; the markers are not drawn while the analysis is pending and nothing says it is;
+the sensitivity has no control on the item, only the action; loudness is measured from
+the file, not through the track's fx; the reversed-reverb macro waits for render in place
+(D-12).
+
+**Needs trying by ear and by hand (transients, levels, reverse)**: the detector on real
+multi-mic drum takes (bleed in the overheads and room mics), on picked and strummed
+guitar and on bass; whether 60 % is the right default; Tab with a trackpad user's habits;
+reversed items heard across a split or a comp boundary; evening out scratch vocals by ear.
+
 ## M5 — MIDI and time
 
 *Program drums, play synths, drive the pedal, fix timing.*

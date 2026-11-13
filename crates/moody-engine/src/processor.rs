@@ -852,8 +852,8 @@ fn own(
         } else {
             g[a..b].fill(item.gain);
         }
-        let (audio, kernel, offset) = match &item.content {
-            PlanContent::Audio { audio, kernel, offset } => (audio, kernel, *offset),
+        let (audio, kernel, offset, reversed) = match &item.content {
+            PlanContent::Audio { audio, kernel, offset, reversed } => (audio, kernel, *offset, *reversed),
             PlanContent::Click { clicks, sound } => {
                 // The first click still sounding at the block's start.
                 let tail = sound.secs();
@@ -877,13 +877,18 @@ fn own(
         };
         let src_rate = audio.rate as f64;
         // Source position (in source samples) of block frame 0. This is the only
-        // place seconds become samples.
-        let base = (t0 - item.start + offset) * src_rate;
+        // place seconds become samples. Reversed, the item's last frame reads where the
+        // stretch starts and each frame before it a frame's step on: the forward reading,
+        // backwards (at one rate, the stretch's last sample first).
+        let (base, dir) = match reversed {
+            false => ((t0 - item.start + offset) * src_rate, 1.0),
+            true => ((offset + item.end - t0) * src_rate - src_rate / rate, -1.0),
+        };
         let Some(left) = audio.channels.first() else { continue };
         let right = audio.channels.get(1);
         match kernel {
             Some(kernel) => {
-                let step = src_rate / rate;
+                let step = dir * src_rate / rate;
                 for i in a..b {
                     let p = base + i as f64 * step;
                     let x = kernel.sample(left, p);
@@ -893,9 +898,9 @@ fn own(
                 }
             }
             None => {
-                let first = base.round() as isize;
+                let (first, dir) = (base.round() as isize, dir as isize);
                 for i in a..b {
-                    let p = first + i as isize;
+                    let p = first + dir * i as isize;
                     if p >= 0 && (p as usize) < left.len() {
                         let x = left[p as usize];
                         let y = right.map_or(x, |right| right[p as usize]);

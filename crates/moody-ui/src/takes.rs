@@ -529,6 +529,7 @@ impl App {
                     let span = (xa.max(span.0).floor(), xb.min(span.1));
                     self.draw_wave(mesh, item, None, r, span, self.theme.wave(tint(colour, strength, self.theme.lane)));
                 }
+                self.draw_transients(mesh, item, r, span);
                 // After the heard parts, which would otherwise cover it.
                 if self.session.view().selection.items.contains(&item.id) {
                     c.lane_clip.rect_stroke(r, 3.0, Stroke::new(1.0, self.theme.accent), StrokeKind::Inside);

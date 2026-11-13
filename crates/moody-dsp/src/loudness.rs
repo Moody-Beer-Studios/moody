@@ -183,6 +183,37 @@ impl TruePeak {
     }
 }
 
+/// The K-weighting of one channel on its own, for what measures loudness outside a
+/// `Loudness`: the level of an item, from its file (D-11).
+#[derive(Clone, Copy, Debug)]
+pub struct KWeight([Biquad; 2]);
+
+impl KWeight {
+    pub fn new(rate: f64) -> Self {
+        Self(k_weighting(rate))
+    }
+
+    pub fn tick(&mut self, x: f64) -> f64 {
+        let [shelf, high_pass] = &mut self.0;
+        high_pass.tick(shelf.tick(x))
+    }
+}
+
+/// The gated loudness (BS.1770-4 §2.8) of 400 ms blocks given by their mean squares: those
+/// above −70 LUFS, then those above 10 LU under their mean. `NONE` when nothing passes.
+pub fn gated(blocks: &[f64]) -> f64 {
+    let above = |gate: f64| {
+        let passing: Vec<f64> = blocks.iter().copied().filter(|e| lufs(*e) > gate).collect();
+        (passing.iter().sum::<f64>() / passing.len().max(1) as f64, passing.len())
+    };
+    let (mean, n) = above(ABSOLUTE_GATE);
+    if n == 0 {
+        return NONE;
+    }
+    let (mean, n) = above(lufs(mean) + RELATIVE_GATE);
+    if n == 0 { NONE } else { lufs(mean) }
+}
+
 /// A loudness measurement of a stereo signal, from when it was made or last cleared.
 pub struct Loudness {
     rate: f64,

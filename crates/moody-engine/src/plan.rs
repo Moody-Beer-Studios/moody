@@ -208,6 +208,8 @@ pub(crate) enum PlanContent {
         /// None when the source is already at the engine rate: the resampler is bypassed.
         kernel: Option<Arc<Kernel>>,
         offset: f64,
+        /// Its stretch of the source is read from the end back (D-13).
+        reversed: bool,
     },
     /// The clicks the item lets through, in order. A click that starts before the item is
     /// kept when its tail reaches into it, so that a split does not cut it short. Only
@@ -326,7 +328,7 @@ impl Compiler<'_> {
             Content::Audio { source, offset } => {
                 let audio = self.media.get(*source)?.clone();
                 let kernel = (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality));
-                PlanContent::Audio { audio, kernel, offset: *offset }
+                PlanContent::Audio { audio, kernel, offset: *offset, reversed: item.reversed }
             }
             Content::Click(pattern) => {
                 let rate = self.rate;
@@ -361,7 +363,7 @@ impl Compiler<'_> {
         let Some(audio) = self.media.get(id).cloned() else { return Vec::new() };
         let kernel = (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality));
         let edge = Fade { len: 0.0, ..ANTI_CLICK };
-        let (end, content) = (audio.secs(), PlanContent::Audio { audio, kernel, offset: 0.0 });
+        let (end, content) = (audio.secs(), PlanContent::Audio { audio, kernel, offset: 0.0, reversed: false });
         vec![PlanItem { start: 0.0, end, gain: 1.0, fade_in: edge, fade_out: edge, outer: None, content, frozen: true }]
     }
 }
@@ -480,12 +482,7 @@ fn continues_on(piece: &Piece, other: &Piece, before: bool) -> bool {
     if other.lane != piece.lane || other.item.id == piece.item.id || other.item.mute {
         return false;
     }
-    match (&a.content, &b.content) {
-        (Content::Audio { source: s, offset: at }, Content::Audio { source: t, offset: bt }) => {
-            s == t && (a.end() - b.start).abs() < NEAR && (bt - (at + a.len)).abs() < NEAR
-        }
-        _ => false,
-    }
+    (a.end() - b.start).abs() < NEAR && a.runs_into(b)
 }
 
 /// Compiles one composition for an engine running at `rate`. Items whose source has no

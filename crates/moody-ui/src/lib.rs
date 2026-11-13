@@ -1,6 +1,7 @@
 //! Moody's window. A frontend to `moody-core`: it draws the session and turns input into
 //! actions, and has no other way to change a project.
 
+mod analyser;
 mod app;
 mod audio;
 mod automation;

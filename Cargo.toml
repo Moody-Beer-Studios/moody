@@ -9,6 +9,7 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
+moody-analysis = { path = "crates/moody-analysis" }
 moody-dsp = { path = "crates/moody-dsp" }
 moody-model = { path = "crates/moody-model" }
 serde = { version = "1", features = ["derive"] }

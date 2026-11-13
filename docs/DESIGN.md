@@ -562,6 +562,28 @@ All editing is non-destructive: items are windows onto immutable source files.
   loudness by a strength %. Meant for scratch vocals.
 - **Render in place.** Render selected items through the track's FX (with tail) to a new take.
   Combined with *Reverse*, this is the reversed-reverb swell, shipped as an example macro.
+
+  **As built (D-8, D-11, D-13).** Each loaded file is analysed once on a thread of its own,
+  after its waveform is up, and cached beside the peaks by content hash: its onsets with
+  their strengths, and its loudness in 10 ms steps. The onsets are a spectral flux (frames
+  of about 11 ms, the largest quarter of the bins' rises in decibels over the frame two
+  before, its neighbours' loudest) peaked within 10 ms over the median of the 150 ms
+  around, then placed on the attack in the waveform (0.5 ms blocks, the biggest jump, the
+  first sample a tenth of the way up): within a quarter of a millisecond on the test
+  material. An item's *sensitivity* (0–100 %, 60 by default, `item.set_transient_sensitivity`)
+  only chooses among the stored onsets, on a logarithmic scale, so it is instant. `⌥T`
+  shows them as thin lines with a notch at the top, not where they would be on average
+  closer than 6 points; shown, they draw drags and trimmed edges as items' edges do.
+  `Tab` / `⇧Tab` step the cursor through those of the selected items (else of the selected
+  tracks, else all). *Split items at transients* cuts at each and selects every piece. A
+  reversed item has none: its attacks play as cut-offs. Before the first whole frame of
+  a file nothing is an onset (the file's edge marks it).
+  *Even out item levels* measures each item as heard (fades in, gain out) as BS.1770 gates
+  a programme, or the plain mean under 400 ms; the target is the median; strength 100 %
+  by default. *Reverse items* (`⌥R`) is a flag: the item keeps its stretch of the source
+  and its place, plays it from the end, draws it so and says "· reversed" after its name;
+  its trims, splits, glue and comp pieces cut its stretch from the other end, so what is
+  left stays where it was heard. The reversed-reverb macro waits for *Render in place*.
 - **Automation.** `A` shows automation lanes under each track. Lanes are named, points are
   drawn with the Draw tool, ranges of automation move with the Range tool, and automation
   follows items when they move (on by default).

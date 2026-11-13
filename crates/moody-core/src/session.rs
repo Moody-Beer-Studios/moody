@@ -5,8 +5,12 @@
 use crate::Error;
 use crate::actions::{self, ActionDef, Run};
 use crate::args::Args;
-use moody_model::{Comp, CompId, Composition, CompositionId, FxId, Item, ItemId, LaneId, Op, Project, SetId, Track, TrackId};
+use moody_analysis::Analysis;
+use moody_model::{
+    Comp, CompId, Composition, CompositionId, FxId, Item, ItemId, LaneId, Op, Project, SetId, SourceId, Track, TrackId,
+};
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 mod batch;
 
@@ -41,6 +45,8 @@ pub struct View {
     pub hidden: BTreeSet<TrackId>,
     /// The visibility set last recalled (T-8), which `set_status` compares with `hidden`.
     pub set: Option<SetId>,
+    /// Whether items show their transients (D-8).
+    pub transients_shown: bool,
 }
 
 impl View {
@@ -133,6 +139,8 @@ pub struct Session {
     /// The stretch of time `range.copy` or `range.cut` took, for `range.paste`. Not saved,
     /// not undone.
     clipboard: Option<crate::ripple::RangeClip>,
+    /// What the frontend has worked out about the sources so far (D-8, D-11).
+    analysis: HashMap<SourceId, Arc<Analysis>>,
 }
 
 /// A drag in progress: the action it will end up as has been run with the values so far,
@@ -157,6 +165,8 @@ pub struct Txn<'a> {
     pub plugin_params: &'a HashMap<FxId, Vec<PluginParam>>,
     /// The stretch of time copied, which the range operations read and write.
     pub clipboard: &'a mut Option<crate::ripple::RangeClip>,
+    /// The sources analysed so far.
+    pub analysis: &'a HashMap<SourceId, Arc<Analysis>>,
     inverses: Vec<Op>,
     /// The edits that were applied, in order.
     forwards: Vec<Op>,
@@ -296,6 +306,7 @@ impl Session {
                 note: None,
                 hidden: BTreeSet::new(),
                 set: None,
+                transients_shown: false,
             },
             undo: Vec::new(),
             redo: Vec::new(),
@@ -310,11 +321,27 @@ impl Session {
             plugin_params: HashMap::new(),
             touched: false,
             clipboard: None,
+            analysis: HashMap::new(),
         }
     }
 
     pub fn project(&self) -> &Project {
         &self.project
+    }
+
+    /// Takes in what the frontend worked out about a source, in the background: its
+    /// transients and levels. Not an edit: nothing is compiled again for it.
+    pub fn set_analysis(&mut self, source: SourceId, analysis: Arc<Analysis>) {
+        self.analysis.insert(source, analysis);
+    }
+
+    /// What is known about a source so far.
+    pub fn analysis(&self, source: SourceId) -> Option<&Arc<Analysis>> {
+        self.analysis.get(&source)
+    }
+
+    pub(crate) fn analyses(&self) -> &HashMap<SourceId, Arc<Analysis>> {
+        &self.analysis
     }
 
     pub fn view(&self) -> &View {
@@ -510,6 +537,7 @@ impl Session {
             installed: &self.installed,
             plugin_params: &self.plugin_params,
             clipboard: &mut self.clipboard,
+            analysis: &self.analysis,
             inverses: Vec::new(),
             forwards: Vec::new(),
         };
