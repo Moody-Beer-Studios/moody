@@ -307,16 +307,22 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
   panel, `audio.panel`, and the palette), remembered per machine with each device's rate
   and buffer; real devices opened off the window's thread; a device that fails or goes
   falls back to the default and says so.
+- Click patterns per bar (M-5): accents, levels, silent clicks and a split per bar, kept by
+  the song's bar number and following signature changes, in a Click panel and through
+  `click.set_bar` / `click.reset_bar`. A built-in "Click" render preset, which hears the
+  click though it is muted (M-6; the click to its own output is a track's output).
+- Missing media shown offline and listed in the Media panel; relink from a folder or a
+  chosen file, by name, length and content hash, in the background and cancellable (S-7).
+  Collect into `audio/`, one undo step, the copies kept on undo (S-8).
 
 **Needs trying by hand**: real plug-ins and their editors (drawing, resizing, typing in
 their fields, Space from an editor), CLAP and VST3, the feel of faders and scrolling in the
 mixer; listening to renders (dither, rate conversion, a stem through the master) and a
 render of a heavy session while playing; how each built-in sounds, and the feel of the EQ
-handles, ⌥- and wheel-Q and the rows' drag laws.
+handles, ⌥- and wheel-Q and the rows' drag laws; the click's accents and silent beats by
+ear and dragging levels in the Click panel; the file chooser and Finder drops for relink.
 
-**Next**: monitor FX (X-8); freeze
-(T-7); channel formats (E-8); click patterns per bar and the click to its own output
-(M-5, M-6); relink and collect (S-7, S-8); MP3 renders, once there is an encoder to trust; the rest of
+**Next**: monitor FX (X-8); freeze (T-7); channel formats (E-8); MP3 renders, once there is an encoder to trust; the rest of
 X-6 (gate, delay, saturator, tuner, presets, true peak in the limiter, a loudness reading
 for renders).
 
@@ -335,6 +341,11 @@ only been compiled and reasoned about, never run here. Choosing the Helix and th
 speakers, back and forth while playing; a click to 3–4 on the Helix; unplugging the Helix
 while playing and plugging it back; a rate the Helix does not offer; buffer sizes; how long
 an open takes; Dim, Mono, Swap and the monitor level by ear (does a gain change click).
+
+**Known gaps (click, media)**: a bar's pattern does not travel with a duplicate or a
+section move; a paint drag stays in one bar; offline items in take lanes are not hatched;
+renders do not warn about offline files; after undoing a relink the offline mark only
+returns on the next open.
 
 **Known gaps (devices, outputs, monitor)**: no monitor FX (headphone correction, reference
 A/B): a chain outside the document needs the mixer's fx panels to work on a chain that is
