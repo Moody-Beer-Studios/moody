@@ -6,6 +6,7 @@
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 mod automation;
+mod capture;
 mod engine;
 mod formats;
 mod freeze;

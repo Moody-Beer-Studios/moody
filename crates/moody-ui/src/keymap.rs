@@ -154,6 +154,7 @@ fn builtin() -> Vec<Bind> {
         ("space", "transport.toggle_play", Value::Null),
         ("enter", "transport.stop_and_return", Value::Null),
         ("r", "transport.toggle_record", Value::Null),
+        ("shift+r", "transport.capture", Value::Null),
         ("l", "transport.toggle_loop", Value::Null),
         ("cmd+s", "project.save", Value::Null),
         ("cmd+k", "palette.open", Value::Null),

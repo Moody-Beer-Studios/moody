@@ -391,7 +391,8 @@ impl Processor {
 
     fn process_inner(&mut self, out: &mut [f32], channels: usize) {
         self.drain_commands();
-        if let Some((at_ns, latency_ns)) = self.stamp.take() {
+        let stamp = self.stamp.take();
+        if let Some((at_ns, latency_ns)) = stamp {
             let _ = self.syncs.push(Sync { at_ns, latency_ns, pos: self.pos(), playing: self.playing });
         }
         let total = out.len() / channels;
@@ -436,6 +437,11 @@ impl Processor {
             if let Some(start) = wrap_to {
                 self.anchor = start;
                 self.frames = 0;
+                // The jump back is inside the buffer: capture places what was played by it.
+                if let Some((at_ns, latency_ns)) = stamp {
+                    let at_ns = at_ns + ((done + n) as f64 * 1e9 / self.plan.rate) as u64;
+                    let _ = self.syncs.push(Sync { at_ns, latency_ns, pos: start, playing: true });
+                }
             }
             // The master's meter reads the mix before the monitor section, as a render has it.
             for (l, r) in self.l[..n].iter().zip(&self.r[..n]) {

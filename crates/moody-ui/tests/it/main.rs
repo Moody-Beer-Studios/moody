@@ -7,6 +7,7 @@ mod rig;
 mod audio;
 mod budget;
 mod builtins;
+mod capture;
 mod click;
 mod formats;
 mod freeze;

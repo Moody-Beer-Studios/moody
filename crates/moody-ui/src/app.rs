@@ -19,9 +19,10 @@ use crate::viewfile::ViewState;
 use eframe::egui::{self, Key};
 use moody_analysis::{Peaks, content_hash, default_cache_dir};
 use moody_core::{
-    Context, Error, Held, Journal, Lock, Phase, Punch, Recorded, Session, Store, add_recordings, new_idea_dir, placement,
+    Context, Error, Held, Journal, Lock, Phase, Punch, Recorded, Session, Store, add_captures, add_recordings, new_idea_dir,
+    placement,
 };
-use moody_engine::{Audio, Drive, Engine, Event, Hear, Media, Monitor, RecordMute, TakeSpec};
+use moody_engine::{Audio, CaptureSpec, Drive, Engine, Event, Hear, Media, Monitor, RecordMute, TakeSpec};
 use moody_model::{Colour, Input, Item, LaneId, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -1077,6 +1078,72 @@ impl App {
         }
     }
 
+    /// `⇧R`: puts what the armed tracks played in the last minutes on them as takes, whether
+    /// or not anything was recording (R-7): a stretch played with the transport running
+    /// where it was heard, one played while it stood still at the playhead, oldest first,
+    /// as one undo step. What was handed out once is not handed out again.
+    fn capture(&mut self) {
+        if self.measuring.is_some() || self.recording.is_some() {
+            return self.message = "cannot capture while recording".into();
+        }
+        if self.other.is_some() {
+            return self.message = "cannot capture: the project is read-only".into();
+        }
+        if !self.audio {
+            return self.message = "cannot capture: audio is off".into();
+        }
+        let names: HashMap<TrackId, String> = self.armed().iter().map(|t| (t.id, t.props.name.clone())).collect();
+        if names.is_empty() {
+            return self.message = "nothing to capture: arm a track and play".into();
+        }
+        let Some(store) = self.ensure_store() else { return };
+        let name = |track| names.get(&track).map_or("Take", String::as_str);
+        let taken = self.engine.capture(|track| store.recording_path(name(track)).unwrap_or_default());
+        let mut recorded = Vec::new();
+        let mut notes = Vec::new();
+        let mut secs = 0.0;
+        for captured in taken {
+            let captured = match captured {
+                Ok(captured) => captured,
+                Err(e) => {
+                    notes.push(e.to_string());
+                    continue;
+                }
+            };
+            let hash = match content_hash(&captured.path) {
+                Ok(hash) => hash,
+                Err(e) => {
+                    notes.push(format!("{}: {e}", captured.path.display()));
+                    continue;
+                }
+            };
+            let source = Source {
+                id: SourceId::new(),
+                path: store.source_path(&captured.path),
+                hash: hash.clone(),
+                rate: captured.rate,
+                channels: captured.channels,
+                frames: captured.frames,
+            };
+            self.loader.load(source.id, captured.path.clone(), hash);
+            let len = captured.frames as f64 / captured.rate as f64;
+            secs += len;
+            let (track, start) = (captured.track, captured.start);
+            recorded.push(Recorded { track, source, file_start: start, from: start, until: start + len });
+        }
+        if recorded.is_empty() {
+            notes.insert(0, "nothing to capture: nothing was played since the last capture".into());
+        } else {
+            let n = recorded.len();
+            let total = secs.round() as u64;
+            notes.insert(0, format!("captured {n} take{} ({}:{:02})", if n == 1 { "" } else { "s" }, total / 60, total % 60));
+            if let Err(e) = add_captures(&mut self.session, recorded) {
+                notes = vec![e.to_string()];
+            }
+        }
+        self.message = notes.join(" · ");
+    }
+
     /// The output and input devices that are open, as the settings name the pair.
     fn device_pair(&self) -> Option<String> {
         let (input, in_rate, _) = self.engine.input()?;
@@ -1529,6 +1596,7 @@ impl App {
         match id {
             "transport.toggle_play" => self.toggle_play(),
             "transport.toggle_record" => self.toggle_record(),
+            "transport.capture" => self.capture(),
             "transport.stop_and_return" => self.stop_and_return(),
             "transport.toggle_loop" => self.toggle_loop(),
             "project.save" => self.save(),
@@ -1919,6 +1987,12 @@ impl App {
         self.engine.set_record_mute(record_mutes(self.recording.as_ref()));
         let monitors = monitors(self.settings.text("monitoring"), &self.armed(), self.recording.as_ref());
         self.engine.set_monitors(monitors);
+        let capture =
+            self.armed().into_iter().map(|t| CaptureSpec { track: t.id, input: t.props.input.unwrap_or(DEFAULT_INPUT) });
+        self.engine.set_capture(self.settings.num("capture_minutes") * 60.0, capture.collect());
+        // What is played while stopped is captured at the playhead, which the stopped
+        // transport does not follow.
+        self.engine.set_playhead(self.cursor());
         // The loop is the range, and is not heard while recording.
         let range = self.session.view().range;
         self.looping &= range.is_some();
@@ -2089,7 +2163,14 @@ impl App {
                             None => "latency not measured".into(),
                         },
                     };
-                    format!(" · in: {name} · {rate} Hz · {channels} ch · {db:.0} dB · {latency}")
+                    // How much a capture would bring back, while it would bring back any.
+                    let held = self.engine.capture_held().round() as u64;
+                    let capture = match self.key_label("transport.capture") {
+                        Some(key) if held > 0 => format!(" · capture {}:{:02} ({key})", held / 60, held % 60),
+                        _ if held > 0 => format!(" · capture {}:{:02}", held / 60, held % 60),
+                        _ => String::new(),
+                    };
+                    format!(" · in: {name} · {rate} Hz · {channels} ch · {db:.0} dB · {latency}{capture}")
                 }
                 None => String::new(),
             };

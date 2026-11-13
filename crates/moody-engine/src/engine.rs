@@ -7,6 +7,7 @@
 
 use crate::Error;
 use crate::auto::Touches;
+use crate::capture::{CAPTURE_SECS, CaptureSpec, Captured};
 use crate::device::{Load, Stats};
 use crate::devices::{Choice, DeviceInfo, DeviceList, DeviceThread, Done, Job, MakeFeed, pick};
 use crate::media::Media;
@@ -18,6 +19,7 @@ use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
 use crate::sim::{self, Drive, SimDevice, SimSpec};
 use moody_dsp::resample::Quality;
 use moody_model::{CompositionId, FxId, FxSlot, LaneId, Project, TrackId};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -134,6 +136,10 @@ pub struct Engine {
     input_retry_at: Option<Instant>,
     recording: bool,
     round_trip: Option<f64>,
+    /// How long, and which tracks' input, capture keeps (R-7).
+    capture: (f64, Vec<CaptureSpec>),
+    /// Where the window's playhead is, last sent.
+    playhead: Option<f64>,
 }
 
 impl Default for Engine {
@@ -219,6 +225,8 @@ impl Engine {
             input_retry_at: None,
             recording: false,
             round_trip: None,
+            capture: (CAPTURE_SECS, Vec::new()),
+            playhead: None,
         }
     }
 
@@ -970,6 +978,7 @@ impl Engine {
         }
         if self.recorder.is_none() {
             self.recorder = self.control.syncs.take().map(|syncs| Arc::new(Recorder::spawn(syncs)));
+            self.send_capture();
         }
         let recorder = self.recorder.clone().ok_or_else(|| Error("the recorder could not be started".into()))?;
         // The recorder's feed, tapped so that the output can monitor the input.
@@ -1085,7 +1094,92 @@ impl Engine {
     /// The round trip to compensate for when placing recordings, in seconds: a measured
     /// one, or `None` for what the devices report.
     pub fn set_round_trip(&mut self, secs: Option<f64>) {
-        self.round_trip = secs;
+        if secs != self.round_trip {
+            self.round_trip = secs;
+            self.send_capture();
+        }
+    }
+
+    /// Keeps the last `secs` of the input of these tracks (the armed ones), whether or not
+    /// anything plays or records, for `capture` (R-7). Each track's ring is made when it is
+    /// first listed (or the input opens), off the audio thread: `capture_bytes` of memory.
+    /// A track no longer listed lets go of what it held; another length starts afresh.
+    pub fn set_capture(&mut self, secs: f64, specs: Vec<CaptureSpec>) {
+        let capture = (secs, specs);
+        if capture != self.capture {
+            self.capture = capture;
+            self.send_capture();
+        }
+    }
+
+    /// Where the window's playhead is. The transport does not follow it while stopped (a
+    /// seek would reset every fx), but what is played while stopped is captured there.
+    pub fn set_playhead(&mut self, secs: f64) {
+        if self.playhead != Some(secs) {
+            self.playhead = Some(secs);
+            if let Some(recorder) = &self.recorder {
+                recorder.set_playhead(secs);
+            }
+        }
+    }
+
+    fn send_capture(&self) {
+        if let Some(recorder) = &self.recorder {
+            if let Some(secs) = self.playhead {
+                recorder.set_playhead(secs);
+            }
+            recorder.set_capture(self.capture.0, self.capture.1.clone(), self.round_trip);
+            if self.stepped() {
+                // Armed from the next buffer stepped, not whenever the worker wakes.
+                recorder.pump();
+            }
+        }
+    }
+
+    /// Seconds of input a capture would hand out now, of the track that holds most.
+    pub fn capture_held(&self) -> f64 {
+        self.recorder.as_ref().map_or(0.0, |r| r.capture_held())
+    }
+
+    /// Writes what the armed tracks played and capture still holds to files, one per
+    /// stretch and track, oldest first, at the paths `path` gives as each is written. A
+    /// stretch is the transport playing on without a jump, placed where it was heard as a
+    /// recording is, or standing still, placed at the playhead where it stood; what was
+    /// recorded is left out. Nothing is handed out twice.
+    pub fn capture(&mut self, mut path: impl FnMut(TrackId) -> PathBuf) -> Vec<Result<Captured, Error>> {
+        let Some(recorder) = &self.recorder else { return Vec::new() };
+        let now = self.pos();
+        let write = |piece: crate::capture::Piece, path: PathBuf| {
+            let fail = |e: hound::Error| Error(format!("{}: {e}", path.display()));
+            let spec = hound::WavSpec {
+                channels: piece.channels,
+                sample_rate: piece.rate,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            };
+            let mut writer = hound::WavWriter::create(&path, spec).map_err(fail)?;
+            for s in &piece.samples {
+                writer.write_sample(*s).map_err(fail)?;
+            }
+            writer.finalize().map_err(fail)?;
+            Ok(Captured {
+                track: piece.track,
+                rate: piece.rate,
+                channels: piece.channels,
+                frames: (piece.samples.len() / piece.channels.max(1) as usize) as u64,
+                start: piece.start.unwrap_or(now),
+                playing: piece.playing,
+                path,
+            })
+        };
+        recorder
+            .take_capture()
+            .into_iter()
+            .map(|piece| {
+                let to = path(piece.track);
+                write(piece, to)
+            })
+            .collect()
     }
 
     /// Starts writing the input to these files, from now. The transport is not touched.

@@ -411,6 +411,30 @@ Armed inputs are always being buffered. **Capture** (`⇧R`) drops the last few 
 what you played onto the timeline, aligned to where the playhead was when you played it.
 Works for audio and MIDI. This is the "I wasn't recording" button.
 
+As built (audio; MIDI joins with M5):
+
+- Each armed track keeps the last `capture_minutes` (default 5) of its input, from the
+  moment it is armed, whether the transport plays, stands or records. Disarming lets go of
+  what it held; arming again starts afresh. The status line says how much a capture
+  would bring back ("capture 2:13 (⇧R)").
+- What is held is cut into **stretches**: the transport playing on without a jump; or
+  standing still in one place. A start, a stop, a seek, a loop going round and a gap in
+  the input (lost, reopened) each begin a new one. A stretch shorter than half a second
+  (the moment between a stop and the next start) is left out, as is whatever was being
+  recorded with `R`, which is a take already.
+- A stretch played with the transport running lands where it was heard, compensated for
+  the round trip as a recording is. One played while the transport stood still lands at
+  the playhead where it stood; moving the playhead while stopped begins a new stretch.
+- Every stretch of every armed track becomes an item on it, in its own file in `audio/`,
+  oldest first and as one undo step ("Capture"). Over existing material, or where
+  stretches overlap (a loop's passes, a pass and what was played while stopped at its
+  start), each later one becomes the next take, as a recording does, so the comp plays
+  the last one played. Nothing is trimmed: silence stays, and an unwanted take is deleted
+  like any other.
+- What one capture brought back is not brought back by the next: capturing again brings
+  only what was played since.
+- Capture changes nothing that is heard: monitoring stays as its setting has it.
+
 ### Ideas
 
 Launching Moody without a project opens an untitled idea project that is already autosaving

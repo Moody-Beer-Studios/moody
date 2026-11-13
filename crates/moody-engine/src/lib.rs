@@ -3,6 +3,7 @@
 //! are seconds until the last moment, so no rate is special (E-1, E-2).
 
 mod auto;
+mod capture;
 mod click;
 mod device;
 mod devices;
@@ -18,6 +19,7 @@ mod recorder;
 pub mod render;
 pub mod sim;
 
+pub use capture::{CAPTURE_SECS, CaptureSpec, Captured, MIN_PIECE_SECS, capture_bytes};
 pub use device::Load;
 pub use devices::{BUFFERS, Choice, DeviceInfo, DeviceList, RATES, pick};
 pub use engine::{Engine, Event};

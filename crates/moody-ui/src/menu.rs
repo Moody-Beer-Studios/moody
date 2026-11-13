@@ -127,6 +127,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         "Transport",
         &[
             &["transport.toggle_play", "transport.toggle_record", "transport.stop_and_return", "transport.toggle_loop"],
+            &["transport.capture"],
             &["cursor.set", "cursor.move_by", "cursor.move_by_bars", "cursor.to_range_start"],
             &["audio.panel", "audio.choose_output", "audio.choose_input", "audio.set_rate", "audio.set_buffer"],
             &["monitor.toggle_dim", "monitor.toggle_mono", "monitor.toggle_swap", "monitor.toggle_mute", "monitor.set_level"],

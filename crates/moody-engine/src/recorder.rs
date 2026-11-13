@@ -9,12 +9,13 @@
 //! given; neither depends on the buffer size.
 
 use crate::Error;
+use crate::capture::{Capture, CaptureSpec, Piece};
 use crate::monitor::MonitorOut;
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -195,6 +196,16 @@ enum Msg {
     Stop(mpsc::Sender<Vec<Result<Take, Error>>>),
     /// Answered once everything that had arrived has been taken in.
     Pump(mpsc::Sender<()>),
+    /// Keep this much of these tracks' input for capture (R-7).
+    Capture {
+        secs: f64,
+        specs: Vec<CaptureSpec>,
+        round_trip: Option<f64>,
+    },
+    /// Hand out what capture holds.
+    TakeCapture(mpsc::Sender<Vec<Piece>>),
+    /// Where the window's playhead is.
+    Playhead(f64),
 }
 
 struct Line {
@@ -395,6 +406,7 @@ struct Worker {
     job: Option<Job>,
     scratch: Vec<f32>,
     live: Arc<Mutex<Live>>,
+    capture: Capture,
 }
 
 /// A poisoned lock only means a panic elsewhere; the data is still good to draw.
@@ -422,9 +434,12 @@ impl Worker {
                 read.commit_all();
             }
             // A recording does not carry on across a change of input format.
-            if let Some(job) = self.job.as_mut().filter(|j| j.rate == line.rate && j.channels == line.channels) {
+            let job = self.job.as_mut().filter(|j| j.rate == line.rate && j.channels == line.channels);
+            let recording = job.is_some();
+            if let Some(job) = job {
                 job.write(&chunk, &self.scratch, &self.recent);
             }
+            self.capture.take(chunk.lost, &self.scratch, chunk.at_ns, chunk.latency_ns, &self.recent, recording);
         }
     }
 
@@ -445,8 +460,19 @@ impl Worker {
             };
             self.pump();
             match msg {
-                Some(Msg::Open { samples, chunks, rate, channels }) => self.line = Some(Line { samples, chunks, rate, channels }),
-                Some(Msg::Close) => self.line = None,
+                Some(Msg::Open { samples, chunks, rate, channels }) => {
+                    self.capture.open(rate, channels);
+                    self.line = Some(Line { samples, chunks, rate, channels })
+                }
+                Some(Msg::Close) => {
+                    self.capture.close();
+                    self.line = None
+                }
+                Some(Msg::Capture { secs, specs, round_trip }) => self.capture.set(secs, specs, round_trip),
+                Some(Msg::Playhead(secs)) => self.capture.playhead = Some(secs),
+                Some(Msg::TakeCapture(reply)) => {
+                    let _ = reply.send(self.capture.capture());
+                }
                 Some(Msg::Start { takes, round_trip }) => {
                     self.job = Some(Job::new(takes, round_trip, self.line.as_ref(), self.live.clone()))
                 }
@@ -473,6 +499,8 @@ pub struct Recorder {
     /// The per-channel peaks of the input opened last.
     peaks: Mutex<Arc<[AtomicU32]>>,
     live: Arc<Mutex<Live>>,
+    /// Seconds capture holds, as f64 bits.
+    held: Arc<AtomicU64>,
 }
 
 impl Recorder {
@@ -481,9 +509,12 @@ impl Recorder {
     pub fn spawn(syncs: rtrb::Consumer<Sync>) -> Self {
         let (ctl, inbox) = mpsc::channel();
         let live = Arc::new(Mutex::new(Live::default()));
-        let worker = Worker { syncs, recent: VecDeque::new(), line: None, job: None, scratch: Vec::new(), live: live.clone() };
+        let held = Arc::new(AtomicU64::new(0));
+        let capture = Capture::new(held.clone());
+        let worker =
+            Worker { syncs, recent: VecDeque::new(), line: None, job: None, scratch: Vec::new(), live: live.clone(), capture };
         std::thread::spawn(move || worker.run(inbox));
-        Self { ctl, peak: Arc::new(AtomicU32::new(0)), peaks: Mutex::new(Arc::new([])), live }
+        Self { ctl, peak: Arc::new(AtomicU32::new(0)), peaks: Mutex::new(Arc::new([])), live, held }
     }
 
     /// Connects an input of this format; the feed goes to its callback. Replaces the
@@ -522,6 +553,31 @@ impl Recorder {
         let (reply, done) = mpsc::channel();
         let _ = self.ctl.send(Msg::Stop(reply));
         done.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
+    }
+
+    /// Keeps the last `secs` of these tracks' input from now on, for `take_capture`; the
+    /// rings are made on the worker, never on the audio thread. `round_trip` places it as
+    /// `start` places a recording.
+    pub fn set_capture(&self, secs: f64, specs: Vec<CaptureSpec>, round_trip: Option<f64>) {
+        let _ = self.ctl.send(Msg::Capture { secs, specs, round_trip });
+    }
+
+    /// Where the window's playhead is: what is played while the transport is stopped is
+    /// captured there rather than where the transport stands.
+    pub fn set_playhead(&self, secs: f64) {
+        let _ = self.ctl.send(Msg::Playhead(secs));
+    }
+
+    /// Hands out what capture holds and has not handed out before.
+    pub(crate) fn take_capture(&self) -> Vec<Piece> {
+        let (reply, done) = mpsc::channel();
+        let _ = self.ctl.send(Msg::TakeCapture(reply));
+        done.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
+    }
+
+    /// Seconds a capture would hand out now, of the track holding most.
+    pub fn capture_held(&self) -> f64 {
+        f64::from_bits(self.held.load(Relaxed))
     }
 
     /// The input peak over all channels since the last call.

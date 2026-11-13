@@ -550,6 +550,34 @@ paste on real material, and a bar of 2/4 left by half a bar deleted against the 
 (transport, panels, tools, settings); a macro takes no arguments of its own; macros are
 global, not per project; the reversed-reverb swell waits for *Reverse* and *Render in
 place*; the file is parsed in `moody-ui`, so the CLI and scripts do not read it yet.
+**Done: capture (R-7), audio only**, on the simulated device (DESIGN §7 "Capture" as
+built). `transport.capture` (`⇧R`, the Transport menu, the palette) puts what the armed
+tracks played in the last `capture_minutes` (default 5) on them as takes, one undo step.
+The rings live on the recorder's worker, not the audio thread: it copies each armed
+track's channels out of the input buffers it already takes, so the callback does no more
+than before. A ring is made when a track is armed (or the input opens) and dropped when it
+is disarmed: 4 bytes a frame a channel, 11.5 MB a minute for a mono track at 48 kHz, so
+57.6 MB mono and 115.2 MB stereo for five minutes, the pages taken only as it fills. Where
+the transport was is noted per buffer from the output's syncs (the processor now also
+sends one where a loop goes round inside a buffer), so a stretch is placed to the frame;
+what is played while stopped lands at the window's playhead, which the engine is told of
+(a seek would reset every fx). Tests: sample-exact against the simulated input over a wrap of the ring, stopped,
+playing, per loop pass, armed part-way, a lost input, a recording left out, no allocation
+on the audio thread, and `⇧R` in the window. *Decision:* in memory rather than spilled to
+a temp file as ARCHITECTURE §7 says: five minutes of a few tracks fits, and nothing is
+written until asked for.
+
+**Known gaps (capture)**: no MIDI (M5). A change of the input's rate or channel count, or
+of `capture_minutes`, drops what was held; so does disarming. Stretches are not trimmed of
+silence, so a long wait with the transport stopped comes back as a long take. The files
+are written on the window's thread when asked for (five minutes of stereo is about 115 MB,
+a short stall). Not compensated for plug-in latency, as recordings are not. Capturing is
+refused while recording.
+
+**Needs trying by hand (capture)**: on a real device (the Helix, a microphone): that a
+captured take lines up with what was heard as a recording does, with the measured round
+trip; how long the write stalls the window with several armed tracks; whether takes for
+what was played while stopped are wanted or mostly noise.
 
 ## M5 — MIDI and time
 

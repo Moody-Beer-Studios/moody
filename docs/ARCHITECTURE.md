@@ -160,7 +160,11 @@ Decisions:
   3341/3342, in `moody_dsp::loudness`, which a render can use too). Their parameters
   glide or fade, `reset` clears their state, `prepare` recomputes for a new rate, and
   nothing in `process` allocates (the engine's no-allocation test runs them all).
-- Capture: each armed input feeds a ring buffer that spills to a temp file.
+- Capture (`capture.rs`): the recorder's worker copies each armed track's channels from
+  the input buffers it takes in into a ring of its own, made off the audio thread when the
+  track is armed, and notes per buffer, from the output's syncs, where the transport was
+  (playing, standing, recording); `Engine::capture` hands the stretches out as files. In
+  memory, not spilled to a temp file as first planned: a few tracks' five minutes fit.
 - Offline render is the same graph driven faster than real time with the best resampler;
   the monitor section is simply not part of that graph. A render to files
   (`moody_engine::render`) compiles a plan of its own from a snapshot of the project (a copy

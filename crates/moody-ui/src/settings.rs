@@ -133,6 +133,12 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "Whether an armed track plays its input: off (the default; many listen to their interface's direct output), tape (while stopped and once punched in) or always",
         one of &["off", "tape", "always"], "off"
     ),
+    setting!(
+        "capture_minutes",
+        "Capture length",
+        "Minutes of each armed track's input kept for Capture (shift+R): a mono track takes 11.5 MB a minute at 48 kHz",
+        number 0.5 to 60.0, 5.0
+    ),
 ];
 
 pub(crate) fn def(key: &str) -> Option<&'static SettingDef> {

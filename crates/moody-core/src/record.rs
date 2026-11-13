@@ -104,7 +104,18 @@ pub fn placement(file_start: f64, secs: f64, from: f64, until: f64) -> Option<Pl
 /// holds outside that stays behind its edges and can be dragged out (R-4). Recorded over
 /// existing items, or on a track that has takes, it goes on a new take lane (R-5).
 pub fn add_recordings(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
-    session.edit("Record", |t| {
+    add(session, "Record", takes)
+}
+
+/// Adds what a capture handed out (R-7) as `add_recordings` adds a recording, as one undo
+/// step named "Capture": in the order given, so that where stretches overlap on a track
+/// each later one is the next take and the comp plays the last one played.
+pub fn add_captures(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
+    add(session, "Capture", takes)
+}
+
+fn add(session: &mut Session, title: &str, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
+    session.edit(title, |t| {
         let mut added = Vec::new();
         for take in takes {
             let Some(track) = t.project().track(take.track) else { continue };
