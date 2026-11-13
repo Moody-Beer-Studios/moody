@@ -106,7 +106,7 @@ the top lights for 2 s after a sample at 0 dBFS. An armed track shows the input 
 records from (channel 1 when none is set); any other track shows its output after fader and
 pan, and a muted one stays empty. Bars jump up at once and fall at 20 dB a second. Take-lane
 rows have no meter. The colours are the `meter`, `meter_hot`, `clip` and `meter_back` tokens.
-While a take is recorded, its waveform grows in the recording area as it comes in.
+While a take is recorded, its waveform grows in the recording area as it comes in. A stereo item, and a stereo take while it is recorded, is drawn as two waveforms, the left channel in the upper half and the right in the lower, each around its own centre line; a mono item is one, and a row too low for two readable bands draws the channels merged.
 
 A single track can be hidden and shown again without a visibility set. Hidden tracks keep
 playing, and the foot of the track list says how many are hidden and brings them back.

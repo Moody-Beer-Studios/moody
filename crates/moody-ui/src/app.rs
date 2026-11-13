@@ -71,9 +71,9 @@ impl LiveWave {
         self.ended.map(|(_, from, until)| (from, until))
     }
 
-    /// The lowest and highest sample over all channels from `t0` to `t1` seconds on the
-    /// timeline; `None` where there are no bins (yet).
-    pub fn range(&self, t0: f64, t1: f64) -> Option<(f32, f32)> {
+    /// The lowest and highest sample of one channel, or over all channels for `None`, from
+    /// `t0` to `t1` seconds on the timeline; `None` where there are no bins (yet).
+    pub fn range(&self, channel: Option<usize>, t0: f64, t1: f64) -> Option<(f32, f32)> {
         let per = moody_engine::LIVE_BINS_PER_SECOND;
         let start = self.start?;
         let (a, b) = ((t0 - start) * per, (t1 - start) * per);
@@ -84,8 +84,9 @@ impl LiveWave {
         let a = a.max(0.0) as usize;
         let b = (b.ceil() as usize).clamp(a + 1, n);
         let mut out = (0.0f32, 0.0f32);
-        for channel in &self.channels {
-            for (lo, hi) in &channel[a..b.min(channel.len())] {
+        let all = &self.channels[..];
+        for bins in channel.map_or(all, |c| &all[c..=c]) {
+            for (lo, hi) in &bins[a..b.min(bins.len())] {
                 out = (out.0.min(*lo), out.1.max(*hi));
             }
         }

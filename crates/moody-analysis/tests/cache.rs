@@ -25,9 +25,24 @@ fn peaks_come_back_from_the_cache_unchanged() {
 
     // No hash, no caching. A damaged file counts as missing and is replaced.
     assert!(!cache.get("", 48_000, &channels).1 && !cache.get("", 48_000, &channels).1);
-    fs::write(dir.join("peaks/abc.peaks"), b"MDPEAKS1 truncated").unwrap();
+    fs::write(dir.join("peaks/abc.peaks"), b"MDPEAKS2 truncated").unwrap();
     assert!(cache.load("abc").is_none());
     assert!(!cache.get("abc", 48_000, &channels).1 && cache.get("abc", 48_000, &channels).1);
+
+    // A file of the old layout (one merged channel) is rebuilt, not misread.
+    fs::write(dir.join("peaks/abc.peaks"), [b"MDPEAKS1".as_slice(), &2u64.to_le_bytes(), &[0u8; 16]].concat()).unwrap();
+    assert!(cache.load("abc").is_none());
+}
+
+#[test]
+fn every_channel_comes_back_from_the_cache() {
+    let dir = scratch("cache_stereo");
+    let cache = PeakCache::new(&dir);
+    let channels = vec![vec![0.5; 4800], vec![-0.25; 4800]];
+    let (built, _) = cache.get("st", 48_000, &channels);
+    let (loaded, cached) = cache.get("st", 48_000, &[]);
+    assert!(cached && loaded == built && loaded.channel_count() == 2);
+    assert_eq!(loaded.range_channel(1, 48_000, &channels, 0.0, 0.1), (-0.25, 0.0));
 }
 
 #[test]

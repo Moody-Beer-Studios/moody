@@ -1250,6 +1250,7 @@ impl App {
 
     /// The waveform of an audio item drawn in `r`, between the screen columns `span`: one
     /// min/max column per point, emitted as a triangle strip into the frame's one mesh.
+    /// A source with several channels gets a band of its own for each, one above the other.
     /// `outer` is the fades of the comp the item is in, when it shows a piece of one.
     pub(crate) fn draw_wave(
         &self,
@@ -1263,62 +1264,76 @@ impl App {
         let Content::Audio { source, offset } = &item.content else { return };
         let (Some(audio), Some(peaks)) = (self.media.get(*source), self.peaks.get(source)) else { return };
         let (pps, x0, offset) = (self.pps, r.left(), *offset);
-        let cy = r.center().y;
-        let amp = (r.height() * 0.5 - 1.0) * self.wave_zoom * db_to_gain(item.gain_db);
-        let limit = r.height() * 0.5;
+        let (bands, band_h) = bands(r.height(), peaks.channel_count());
+        let gain = self.wave_zoom * db_to_gain(item.gain_db);
+        let amp = (band_h * 0.5 - 1.0) * gain;
+        let limit = band_h * 0.5;
         let col = 1.0 / pps;
-        let base = mesh.vertices.len() as u32;
-        let mut n = 0u32;
-        let mut x = span.0;
-        while x <= span.1 {
-            let local = ((x - x0) as f64 / pps).max(0.0);
-            let (lo, hi) = peaks.range(audio.rate, &audio.channels, offset + local, offset + local + col);
-            let mut fade = 1.0;
-            if local < item.fade_in.len {
-                fade *= curve(&item.fade_in, local / item.fade_in.len);
+        for band in 0..bands {
+            let cy = r.top() + band_h * (band as f32 + 0.5);
+            let base = mesh.vertices.len() as u32;
+            let mut n = 0u32;
+            let mut x = span.0;
+            while x <= span.1 {
+                let local = ((x - x0) as f64 / pps).max(0.0);
+                let (t0, t1) = (offset + local, offset + local + col);
+                let (lo, hi) = if bands > 1 {
+                    peaks.range_channel(band, audio.rate, &audio.channels, t0, t1)
+                } else {
+                    peaks.range(audio.rate, &audio.channels, t0, t1)
+                };
+                let mut fade = 1.0;
+                if local < item.fade_in.len {
+                    fade *= curve(&item.fade_in, local / item.fade_in.len);
+                }
+                if item.len - local < item.fade_out.len {
+                    fade *= curve(&item.fade_out, (item.len - local) / item.fade_out.len);
+                }
+                if let Some(outer) = outer {
+                    fade *= outer.level(item.start + local) as f32;
+                }
+                let top = (hi * amp * fade).clamp(0.5, limit);
+                let bottom = (-lo * amp * fade).clamp(0.5, limit);
+                mesh.colored_vertex(pos2(x, cy - top), wave);
+                mesh.colored_vertex(pos2(x, cy + bottom), wave);
+                if n > 0 {
+                    let i = base + n * 2;
+                    mesh.add_triangle(i - 2, i - 1, i);
+                    mesh.add_triangle(i - 1, i + 1, i);
+                }
+                n += 1;
+                x += 1.0;
             }
-            if item.len - local < item.fade_out.len {
-                fade *= curve(&item.fade_out, (item.len - local) / item.fade_out.len);
-            }
-            if let Some(outer) = outer {
-                fade *= outer.level(item.start + local) as f32;
-            }
-            let top = (hi * amp * fade).clamp(0.5, limit);
-            let bottom = (-lo * amp * fade).clamp(0.5, limit);
-            mesh.colored_vertex(pos2(x, cy - top), wave);
-            mesh.colored_vertex(pos2(x, cy + bottom), wave);
-            if n > 0 {
-                let i = base + n * 2;
-                mesh.add_triangle(i - 2, i - 1, i);
-                mesh.add_triangle(i - 1, i + 1, i);
-            }
-            n += 1;
-            x += 1.0;
         }
     }
 
     /// The waveform of a recording so far in `r`, which begins at `from` seconds, one
-    /// column a point as `draw_wave` does; stops where the bins do.
+    /// column a point and one band a channel as `draw_wave` does; stops where the bins do.
     pub(crate) fn draw_live_wave(&self, mesh: &mut Mesh, wave: &LiveWave, r: Rect, span: (f32, f32), ink: Color32, from: f64) {
-        let (cy, x0) = (r.center().y, r.left());
-        let amp = (r.height() * 0.5 - 1.0) * self.wave_zoom;
-        let limit = r.height() * 0.5;
+        let x0 = r.left();
+        let (bands, band_h) = bands(r.height(), wave.channels.len());
+        let amp = (band_h * 0.5 - 1.0) * self.wave_zoom;
+        let limit = band_h * 0.5;
         let col = 1.0 / self.pps;
-        let base = mesh.vertices.len() as u32;
-        let mut n = 0u32;
-        let mut x = span.0;
-        while x <= span.1 {
-            let local = ((x - x0) as f64 / self.pps).max(0.0);
-            let Some((lo, hi)) = wave.range(from + local, from + local + col) else { break };
-            mesh.colored_vertex(pos2(x, cy - (hi * amp).clamp(0.5, limit)), ink);
-            mesh.colored_vertex(pos2(x, cy + (-lo * amp).clamp(0.5, limit)), ink);
-            if n > 0 {
-                let i = base + n * 2;
-                mesh.add_triangle(i - 2, i - 1, i);
-                mesh.add_triangle(i - 1, i + 1, i);
+        for band in 0..bands {
+            let cy = r.top() + band_h * (band as f32 + 0.5);
+            let base = mesh.vertices.len() as u32;
+            let mut n = 0u32;
+            let mut x = span.0;
+            while x <= span.1 {
+                let local = ((x - x0) as f64 / self.pps).max(0.0);
+                let (t0, t1) = (from + local, from + local + col);
+                let Some((lo, hi)) = wave.range((bands > 1).then_some(band), t0, t1) else { break };
+                mesh.colored_vertex(pos2(x, cy - (hi * amp).clamp(0.5, limit)), ink);
+                mesh.colored_vertex(pos2(x, cy + (-lo * amp).clamp(0.5, limit)), ink);
+                if n > 0 {
+                    let i = base + n * 2;
+                    mesh.add_triangle(i - 2, i - 1, i);
+                    mesh.add_triangle(i - 1, i + 1, i);
+                }
+                n += 1;
+                x += 1.0;
             }
-            n += 1;
-            x += 1.0;
         }
     }
 
@@ -2339,6 +2354,16 @@ impl App {
             }
         }
     }
+}
+
+/// Below this height a band of a multi-channel waveform is not readable.
+const MIN_BAND_H: f32 = 12.0;
+
+/// How many bands a waveform of `channels` channels is drawn in within a row `height` high,
+/// and how high each is: one per channel, or one merged waveform over the full height for
+/// a mono source or a row too low for readable bands.
+fn bands(height: f32, channels: usize) -> (usize, f32) {
+    if channels >= 2 && height / channels as f32 >= MIN_BAND_H { (channels, height / channels as f32) } else { (1, height) }
 }
 
 #[cfg(test)]

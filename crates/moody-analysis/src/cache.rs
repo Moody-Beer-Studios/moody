@@ -7,7 +7,9 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-const MAGIC: &[u8; 8] = b"MDPEAKS1";
+/// The version is in the magic: files of an older layout (`MDPEAKS1`, one merged channel)
+/// do not match it, count as not cached and are rebuilt.
+const MAGIC: &[u8; 8] = b"MDPEAKS2";
 
 /// The hash of a file's contents, as hex.
 pub fn content_hash(path: &Path) -> io::Result<String> {
@@ -58,13 +60,18 @@ impl PeakCache {
         }
         let bytes = fs::read(self.file(hash)).ok()?;
         let body = bytes.strip_prefix(MAGIC)?;
-        let (count, values) = body.split_at_checked(8)?;
-        let count = u64::from_le_bytes(count.try_into().ok()?) as usize;
-        if values.len() != count.checked_mul(8)? {
+        let (header, values) = body.split_at_checked(16)?;
+        let channels = u64::from_le_bytes(header[..8].try_into().ok()?) as usize;
+        let count = u64::from_le_bytes(header[8..].try_into().ok()?) as usize;
+        if channels == 0 || values.len() != channels.checked_mul(count)?.checked_mul(8)? {
             return None;
         }
         let value = |bytes: &[u8]| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-        Some(Peaks::from_base(values.as_chunks::<8>().0.iter().map(|pair| (value(&pair[..4]), value(&pair[4..]))).collect()))
+        let pairs = values.as_chunks::<8>().0;
+        let bases = (0..channels)
+            .map(|c| pairs[c * count..(c + 1) * count].iter().map(|pair| (value(&pair[..4]), value(&pair[4..]))).collect())
+            .collect();
+        Some(Peaks::from_bases(bases))
     }
 
     pub fn store(&self, hash: &str, peaks: &Peaks) -> io::Result<()> {
@@ -72,13 +79,16 @@ impl PeakCache {
             return Ok(());
         }
         fs::create_dir_all(&self.dir)?;
-        let base = peaks.base();
-        let mut bytes = Vec::with_capacity(16 + base.len() * 8);
+        let count = peaks.bases().next().map_or(0, <[_]>::len);
+        let mut bytes = Vec::with_capacity(24 + peaks.channel_count() * count * 8);
         bytes.extend_from_slice(MAGIC);
-        bytes.extend_from_slice(&(base.len() as u64).to_le_bytes());
-        for (lo, hi) in base {
-            bytes.extend_from_slice(&lo.to_le_bytes());
-            bytes.extend_from_slice(&hi.to_le_bytes());
+        bytes.extend_from_slice(&(peaks.channel_count() as u64).to_le_bytes());
+        bytes.extend_from_slice(&(count as u64).to_le_bytes());
+        for base in peaks.bases() {
+            for (lo, hi) in base {
+                bytes.extend_from_slice(&lo.to_le_bytes());
+                bytes.extend_from_slice(&hi.to_le_bytes());
+            }
         }
         // Written beside the target and renamed, so a reader never sees half a file.
         let scratch = self.dir.join(format!(".{hash}.tmp"));
