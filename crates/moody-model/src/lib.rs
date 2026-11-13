@@ -5,6 +5,7 @@ mod click;
 pub mod comp;
 mod id;
 pub mod migrate;
+mod mix;
 mod op;
 mod project;
 mod section;
@@ -12,7 +13,8 @@ mod tempo;
 
 pub use click::{Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
 pub use comp::{COMP_FADE, Comp, CompSeg, Crossfade, Envelope, OVERLAP_MIN, Piece, Region};
-pub use id::{CompId, CompositionId, ItemId, LaneId, SectionId, SourceId, TrackId};
+pub use id::{CompId, CompositionId, FxId, ItemId, LaneId, SectionId, SendId, SourceId, TrackId};
+pub use mix::{FxKind, FxSlot, Master, Send, reaches};
 pub use op::Op;
 pub use project::{
     Colour, Composition, CompositionProps, Content, FORMAT, Fade, FadeShape, Input, Item, ItemRef, LOG_RANGE_DB, Lane,

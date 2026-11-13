@@ -58,9 +58,12 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         &[
             &["track.add"],
             &["track.rename", "track.set_colour", "track.set_gain"],
-            &["track.toggle_mute", "track.toggle_solo", "track.toggle_arm", "track.set_input"],
+            &["track.toggle_mute", "track.toggle_solo", "track.toggle_arm", "track.set_input", "track.toggle_phase"],
             &["track.duplicate", "track.duplicate_empty"],
             &["track.move", "track.move_into", "track.move_out", "track.move_to", "track.toggle_folded"],
+            &["fx.add", "fx.remove", "fx.move", "fx.toggle_bypass", "fx.set_param"],
+            &["send.add", "send.remove", "send.set_level", "send.toggle_pre", "send.toggle_mute"],
+            &["master.set_gain"],
             &["track.delete"],
         ],
     ),

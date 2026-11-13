@@ -1,0 +1,170 @@
+//! The mix actions: polarity, fx, sends and the master, each one undo step.
+
+use moody_core::{Error, Session};
+use moody_model::*;
+use serde_json::{Value, json};
+
+/// Two top-level tracks, "A" selected, and a folder with a child.
+fn session() -> (Session, [TrackId; 4]) {
+    let mut s = Session::new(Project::new());
+    let root = Parent::Composition(s.view().composition);
+    let (a, b, folder, child) = (Track::new("A"), Track::new("B"), Track::new("Folder"), Track::new("Child"));
+    let ids = [a.id, b.id, folder.id, child.id];
+    s.edit("Set up", |t| {
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track: a })?;
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 1 }, track: b })?;
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 2 }, track: folder })?;
+        t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Track(ids[2]), index: 0 }, track: child })
+    })
+    .unwrap();
+    s.view_mut().selection.tracks = [ids[0]].into();
+    (s, ids)
+}
+
+fn props(s: &Session, id: TrackId) -> TrackProps {
+    s.project().track(id).unwrap().props.clone()
+}
+
+fn master(s: &Session) -> Master {
+    s.project().compositions[0].props.master.clone()
+}
+
+/// Runs the action as one undo step, which undo takes back exactly and redo makes again.
+fn step(s: &mut Session, id: &str, args: Value) {
+    let before = s.project().clone();
+    s.run(id, args).unwrap();
+    let after = s.project().clone();
+    assert_ne!(after, before, "{id} changed nothing");
+    assert!(s.undo());
+    assert_eq!(*s.project(), before, "undoing {id}");
+    assert!(s.redo());
+    assert_eq!(*s.project(), after, "redoing {id}");
+}
+
+fn refused(s: &mut Session, id: &str, args: Value) -> String {
+    let before = s.project().clone();
+    let why = match s.run(id, args) {
+        Err(Error::Refused(why)) => why,
+        other => panic!("{id} was not refused: {other:?}"),
+    };
+    assert_eq!(*s.project(), before);
+    why
+}
+
+#[test]
+fn polarity_toggles_on_the_selected_tracks() {
+    let (mut s, [a, ..]) = session();
+    step(&mut s, "track.toggle_phase", json!({}));
+    assert!(props(&s, a).phase);
+    step(&mut s, "track.toggle_phase", json!({}));
+    assert!(!props(&s, a).phase);
+}
+
+#[test]
+fn fx_are_added_set_bypassed_moved_and_removed_by_id() {
+    let (mut s, [a, b, ..]) = session();
+    step(&mut s, "fx.add", json!({ "kind": "utility" }));
+    step(&mut s, "fx.add", json!({ "kind": "utility", "track": b.to_string(), "index": 0 }));
+    step(&mut s, "fx.add", json!({ "kind": "utility", "index": 0 }));
+    let chain = props(&s, a).fx;
+    assert_eq!(chain.len(), 2);
+    let (first, second) = (chain[0].id.to_string(), chain[1].id.to_string());
+    let why = refused(&mut s, "fx.add", json!({ "kind": "reverb 9000" }));
+    assert!(why.contains("utility"), "{why}");
+
+    step(&mut s, "fx.set_param", json!({ "fx": second, "param": "gain", "value": 100.0 }));
+    let FxKind::Builtin { params, .. } = &props(&s, a).fx[1].kind;
+    assert_eq!(params["gain"], 24.0, "held to its range");
+    let why = refused(&mut s, "fx.set_param", json!({ "fx": second, "param": "drive", "value": 1.0 }));
+    assert!(why.contains("width"), "{why}");
+
+    step(&mut s, "fx.toggle_bypass", json!({ "fx": first }));
+    assert!(props(&s, a).fx[0].bypass);
+
+    step(&mut s, "fx.move", json!({ "fx": first, "index": -1 }));
+    assert_eq!(props(&s, a).fx[1].id.to_string(), first);
+    step(&mut s, "fx.move", json!({ "fx": first, "index": 0, "track": "master" }));
+    assert_eq!(props(&s, a).fx.len(), 1);
+    assert_eq!(master(&s).fx[0].id.to_string(), first, "the same fx, so the same instance, on the master");
+
+    step(&mut s, "fx.remove", json!({ "fx": first }));
+    assert!(master(&s).fx.is_empty());
+    let why = refused(&mut s, "fx.remove", json!({ "fx": first }));
+    assert!(why.contains("no fx"), "{why}");
+}
+
+#[test]
+fn the_master_takes_fx_and_a_level() {
+    let (mut s, _) = session();
+    s.view_mut().selection.tracks.clear();
+    let why = refused(&mut s, "fx.add", json!({ "kind": "utility" }));
+    assert!(why.contains("select a track"), "{why}");
+    step(&mut s, "fx.add", json!({ "kind": "utility", "track": "master" }));
+    assert_eq!(master(&s).fx.len(), 1);
+    step(&mut s, "master.set_gain", json!({ "db": -3.0 }));
+    assert_eq!(master(&s).gain_db, -3.0);
+}
+
+#[test]
+fn sends_are_added_levelled_switched_and_removed() {
+    let (mut s, [a, b, ..]) = session();
+    step(&mut s, "send.add", json!({ "to": b.to_string(), "db": -6.0 }));
+    let send = props(&s, a).sends[0].clone();
+    assert_eq!((send.to, send.gain_db, send.pre, send.mute), (b, -6.0, false, false));
+    let id = send.id.to_string();
+    step(&mut s, "send.set_level", json!({ "send": id, "db": -12.0 }));
+    step(&mut s, "send.toggle_pre", json!({ "send": id }));
+    step(&mut s, "send.toggle_mute", json!({ "send": id }));
+    let send = props(&s, a).sends[0].clone();
+    assert_eq!((send.gain_db, send.pre, send.mute), (-12.0, true, true));
+    step(&mut s, "send.remove", json!({ "send": id }));
+    assert!(props(&s, a).sends.is_empty());
+}
+
+#[test]
+fn a_send_that_would_loop_is_refused_with_the_reason() {
+    let (mut s, [a, b, folder, child]) = session();
+    let why = refused(&mut s, "send.add", json!({ "to": a.to_string() }));
+    assert!(why.contains("itself"), "{why}");
+    s.run("send.add", json!({ "to": b.to_string() })).unwrap();
+    s.view_mut().selection.tracks = [b].into();
+    let why = refused(&mut s, "send.add", json!({ "to": a.to_string() }));
+    assert_eq!(why, "\"A\" already feeds \"B\", so a send back would loop");
+    // A child feeds its folder, so the folder cannot send to it.
+    s.view_mut().selection.tracks = [folder].into();
+    let why = refused(&mut s, "send.add", json!({ "to": child.to_string() }));
+    assert!(why.contains("would loop"), "{why}");
+    // Nor can a track move into a folder that sends to it.
+    s.run("send.add", json!({ "to": a.to_string() })).unwrap();
+    s.view_mut().selection.tracks = [a].into();
+    let before = s.project().clone();
+    let result = s.run("track.move_into", json!({ "parent": folder.to_string() }));
+    assert!(
+        matches!(&result, Err(Error::Model(moody_model::Error::Invalid(why))) if why.contains("back into itself")),
+        "{result:?}"
+    );
+    assert_eq!(*s.project(), before);
+}
+
+#[test]
+fn deleting_a_track_takes_the_sends_to_it_and_undo_brings_them_back() {
+    let (mut s, [a, b, ..]) = session();
+    s.run("send.add", json!({ "to": b.to_string() })).unwrap();
+    s.view_mut().selection.tracks = [b].into();
+    step(&mut s, "track.delete", json!({}));
+    assert!(props(&s, a).sends.is_empty());
+}
+
+#[test]
+fn a_duplicated_track_has_fx_and_sends_of_its_own() {
+    let (mut s, [a, b, ..]) = session();
+    s.run("fx.add", json!({ "kind": "utility" })).unwrap();
+    s.run("send.add", json!({ "to": b.to_string() })).unwrap();
+    s.run("track.duplicate_empty", json!({})).unwrap();
+    let copy = *s.view().selection.tracks.iter().next().unwrap();
+    let (original, copied) = (props(&s, a), props(&s, copy));
+    assert_eq!((copied.fx.len(), copied.sends.len()), (1, 1));
+    assert_ne!(copied.fx[0].id, original.fx[0].id);
+    assert_ne!(copied.sends[0].id, original.sends[0].id);
+    assert_eq!((copied.fx[0].kind.clone(), copied.sends[0].to), (original.fx[0].kind.clone(), b));
+}

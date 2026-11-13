@@ -48,3 +48,5 @@ id!(LaneId);
 id!(ItemId);
 id!(CompId);
 id!(SectionId);
+id!(FxId);
+id!(SendId);

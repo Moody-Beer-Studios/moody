@@ -2,7 +2,7 @@
 //! locks or touches disk (B-5, checked in debug builds by assert_no_alloc).
 
 use crate::monitor::{Hear, MonitorIn};
-use crate::plan::{Plan, PlanContent};
+use crate::plan::{Plan, PlanContent, PlanFx, PlanTrack};
 use crate::recorder::Sync;
 use assert_no_alloc::assert_no_alloc;
 use moody_model::Fade;
@@ -31,13 +31,39 @@ pub enum Cmd {
     Plan(Arc<Plan>),
     /// The input to monitor from, or `None` once it is closed.
     Monitor(Option<Box<MonitorIn>>),
+    /// Bus buffers for plans with more tracks than the ones there are; sent before such a
+    /// plan.
+    Scratch(Box<Scratch>),
 }
 
 /// What the audio thread has finished with, to be freed on the main thread.
 pub(crate) enum Garbage {
     Plan(#[allow(dead_code)] Arc<Plan>),
     Monitor(#[allow(dead_code)] Box<MonitorIn>),
+    Scratch(#[allow(dead_code)] Box<Scratch>),
 }
+
+/// The bus buffers a processor mixes into: left and right of a block for each bus.
+pub struct Scratch(Vec<f32>);
+
+impl Scratch {
+    /// Room for `buses` buses.
+    pub fn new(buses: usize) -> Self {
+        Self(vec![0.0; buses * 2 * MAX_BLOCK])
+    }
+
+    pub fn buses(&self) -> usize {
+        self.0.len() / (2 * MAX_BLOCK)
+    }
+}
+
+/// The left and right of bus `index` of a run of buses.
+fn bus(buses: &mut [f32], index: usize) -> (&mut [f32], &mut [f32]) {
+    buses[index * 2 * MAX_BLOCK..(index + 1) * 2 * MAX_BLOCK].split_at_mut(MAX_BLOCK)
+}
+
+/// The fewest buses a processor starts with, so that small edits never wait for more.
+const MIN_BUSES: usize = 16;
 
 /// What the rest of the app may read while the engine runs.
 #[derive(Default)]
@@ -110,6 +136,7 @@ pub struct Processor {
     stamp: Option<(u64, u64)>,
     /// The input heard by monitoring tracks, while one is open (R-8).
     monitor: Option<Box<MonitorIn>>,
+    scratch: Box<Scratch>,
 }
 
 impl Processor {
@@ -118,6 +145,7 @@ impl Processor {
         let (ret_tx, ret_rx) = rtrb::RingBuffer::new(64);
         let (sync_tx, sync_rx) = rtrb::RingBuffer::new(1024);
         let shared = Arc::new(Shared::default());
+        let scratch = Box::new(Scratch::new(plan.buses().max(MIN_BUSES)));
         let processor = Self {
             plan,
             anchor: 0.0,
@@ -135,6 +163,7 @@ impl Processor {
             syncs: sync_tx,
             stamp: None,
             monitor: None,
+            scratch,
         };
         (processor, Control { cmds: cmd_tx, retired: ret_rx, shared, syncs: Some(sync_rx) })
     }
@@ -156,13 +185,40 @@ impl Processor {
     pub fn reconfigure(&mut self, plan: Arc<Plan>) {
         self.anchor = self.pos();
         self.frames = 0;
+        if plan.buses() > self.scratch.buses() {
+            *self.scratch = Scratch::new(plan.buses());
+        }
+        // Instances it shares with the plan before may have been set since.
+        if plan.rate == self.plan.rate {
+            tune(&self.plan, &plan);
+        }
         self.plan = plan;
     }
 
+    /// How many buses the processor has buffers for.
+    pub(crate) fn buses(&self) -> usize {
+        self.scratch.buses()
+    }
+
     /// Main thread, engine stopped. Mixes one block at the current position and throws it
-    /// away, so the first real callback does not pay for cold memory.
+    /// away, so the first real callback does not pay for cold memory, then forgets what
+    /// the fx heard.
     pub fn prime(&mut self) {
         self.mix(MAX_BLOCK, true, false);
+        self.reset_graph();
+    }
+
+    /// Clears the state of every fx and delay line, as a seek or a start does: what plays
+    /// next owes nothing to what played before.
+    fn reset_graph(&mut self) {
+        for fx in self.plan.fx() {
+            // SAFETY: the processor's thread runs the plan, one cell at a time.
+            unsafe { fx.cell.get() }.reset();
+        }
+        for delay in self.plan.delays() {
+            // SAFETY: as above.
+            unsafe { delay.get() }.clear();
+        }
     }
 
     /// Main thread, engine stopped because the device went away (E-7): takes in what was
@@ -191,17 +247,32 @@ impl Processor {
         while !self.retired.is_full() {
             let Ok(cmd) = self.cmds.pop() else { break };
             match cmd {
-                Cmd::Play => self.playing = true,
+                Cmd::Play => {
+                    if !self.playing {
+                        self.reset_graph();
+                    }
+                    self.playing = true;
+                }
                 Cmd::Stop => self.playing = false,
                 Cmd::Seek(t) => {
                     self.anchor = if t.is_finite() { t.max(0.0) } else { 0.0 };
                     self.frames = 0;
+                    self.reset_graph();
                 }
                 Cmd::Loop(range) => self.looping = range.filter(|(a, b)| *a >= 0.0 && b - a >= 0.001),
                 Cmd::Plan(plan) => {
                     // A plan for another rate was compiled for a device that is gone.
-                    let old = if plan.rate == self.plan.rate { std::mem::replace(&mut self.plan, plan) } else { plan };
+                    let old = if plan.rate == self.plan.rate {
+                        tune(&self.plan, &plan);
+                        std::mem::replace(&mut self.plan, plan)
+                    } else {
+                        plan
+                    };
                     let _ = self.retired.push(Garbage::Plan(old));
+                }
+                Cmd::Scratch(scratch) => {
+                    let old = std::mem::replace(&mut self.scratch, scratch);
+                    let _ = self.retired.push(Garbage::Scratch(old));
                 }
                 Cmd::Monitor(monitor) => {
                     if let Some(old) = std::mem::replace(&mut self.monitor, monitor) {
@@ -278,153 +349,260 @@ impl Processor {
     }
 
     /// Mixes `n` frames from the current position into `l` and `r`: the items when
-    /// `items`, and the monitored input when `live`.
+    /// `items`, and the monitored input when `live`. Each track in turn is summed in its
+    /// bus, processed and added to the buses it feeds, which come later; the master last.
     fn mix(&mut self, n: usize, items: bool, live: bool) {
         let t0 = self.pos();
         let playing = self.playing;
-        let Self { plan, l: out_l, r: out_r, g, tl: l, tr: r, monitor, .. } = self;
-        let rate = plan.rate;
-        let t1 = t0 + n as f64 / rate;
+        let Self { plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, .. } = self;
         out_l[..n].fill(0.0);
         out_r[..n].fill(0.0);
+        let count = plan.tracks.len();
+        if plan.buses() > scratch.buses() {
+            // A plan sent without room for it: silence rather than a fault.
+            return;
+        }
+        let buses = &mut scratch.0[..plan.buses() * 2 * MAX_BLOCK];
+        for chunk in buses.as_chunks_mut::<MAX_BLOCK>().0 {
+            chunk[..n].fill(0.0);
+        }
         let input = monitor.as_deref().filter(|_| live);
-        for track in &plan.tracks {
-            l[..n].fill(0.0);
-            r[..n].fill(0.0);
-            if let (Some(m), Some(input)) = (track.monitor, input) {
-                // The frames of this block in which the track hears its input.
-                let (a, b) = match m.when {
-                    Hear::Always => (0, n),
-                    Hear::Stopped if !playing => (0, n),
-                    Hear::Between { from, until } if playing => (
-                        (frames_until(from - t0, rate) as usize).min(n),
-                        until.map_or(n, |u| (frames_until(u - t0, rate) as usize).min(n)),
-                    ),
-                    _ => (0, 0),
-                };
-                let ch = input.channels();
-                let b = b.min(input.frames);
-                if m.first + if m.stereo { 1 } else { 0 } < ch {
-                    let [gain_l, gain_r] = track.gain;
-                    for i in a..b {
-                        let x = input.buf[i * ch + m.first];
-                        let y = if m.stereo { input.buf[i * ch + m.first + 1] } else { x };
-                        l[i] += gain_l * x;
-                        r[i] += gain_r * y;
-                    }
-                }
+        for (index, track) in plan.tracks.iter().enumerate() {
+            let (here, later) = buses.split_at_mut((index + 1) * 2 * MAX_BLOCK);
+            let (l, r) = bus(here, index);
+            let (l, r) = (&mut l[..n], &mut r[..n]);
+            own(track, l, r, g, plan.rate, t0, n, items, playing, input);
+            if track.phase {
+                l.iter_mut().chain(r.iter_mut()).for_each(|x| *x = -*x);
             }
-            for item in track.items.iter().filter(|_| items) {
-                if item.end <= t0 || item.start >= t1 {
-                    continue;
-                }
-                // Frames of this block that fall inside the item.
-                let a = (frames_until(item.start - t0, rate) as usize).min(n);
-                let b = (frames_until(item.end - t0, rate) as usize).min(n);
-                let (fade_in, fade_out) = (item.fade_in, item.fade_out);
-                let (in_end, out_start) = (item.start + fade_in.len, item.end - fade_out.len);
-                // The comp's fades, when this block reaches into them.
-                let outer = item.outer.filter(|o| {
-                    (o.fade_in.len > 0.0 && t0 < o.start + o.fade_in.len) || (o.fade_out.len > 0.0 && t1 > o.end - o.fade_out.len)
-                });
-                if (fade_in.len > 0.0 && t0 < in_end) || (fade_out.len > 0.0 && t1 > out_start) || outer.is_some() {
-                    for (i, gain) in g.iter_mut().enumerate().take(b).skip(a) {
-                        let t = t0 + i as f64 / rate;
-                        *gain = item.gain;
-                        if fade_in.len > 0.0 && t < in_end {
-                            *gain *= curve(&fade_in, (t - item.start) / fade_in.len);
-                        }
-                        if fade_out.len > 0.0 && t > out_start {
-                            *gain *= curve(&fade_out, (item.end - t) / fade_out.len);
-                        }
-                        if let Some(o) = &outer {
-                            if o.fade_in.len > 0.0 && t < o.start + o.fade_in.len {
-                                *gain *= curve(&o.fade_in, (t - o.start) / o.fade_in.len);
-                            }
-                            if o.fade_out.len > 0.0 && t > o.end - o.fade_out.len {
-                                *gain *= curve(&o.fade_out, (o.end - t) / o.fade_out.len);
-                            }
-                        }
-                    }
-                } else {
-                    g[a..b].fill(item.gain);
-                }
-                let [gain_l, gain_r] = track.gain;
-                let (audio, kernel, offset) = match &item.content {
-                    PlanContent::Audio { audio, kernel, offset } => (audio, kernel, *offset),
-                    PlanContent::Click { clicks, sound } => {
-                        // The first click still sounding at the block's start.
-                        let tail = sound.secs();
-                        let first = clicks.partition_point(|c| c.secs + tail <= t0);
-                        for click in clicks[first..].iter().take_while(|c| c.secs < t1) {
-                            let samples = if click.accent { &sound.accent } else { &sound.plain };
-                            // Sample of the click at block frame 0, counted from the
-                            // transport so that block sizes do not move it.
-                            let base = ((t0 - click.secs) * rate).round() as isize;
-                            for i in a..b {
-                                let p = base + i as isize;
-                                if p >= 0 && (p as usize) < samples.len() {
-                                    let x = g[i] * click.level * samples[p as usize];
-                                    l[i] += gain_l * x;
-                                    r[i] += gain_r * x;
-                                }
-                            }
-                        }
-                        continue;
-                    }
-                };
-                let src_rate = audio.rate as f64;
-                // Source position (in source samples) of block frame 0. This is the only
-                // place seconds become samples.
-                let base = (t0 - item.start + offset) * src_rate;
-                let Some(left) = audio.channels.first() else { continue };
-                let right = audio.channels.get(1);
-                match kernel {
-                    Some(kernel) => {
-                        let step = src_rate / rate;
-                        for i in a..b {
-                            let p = base + i as f64 * step;
-                            let x = kernel.sample(left, p);
-                            let y = right.map_or(x, |right| kernel.sample(right, p));
-                            l[i] += g[i] * gain_l * x;
-                            r[i] += g[i] * gain_r * y;
-                        }
-                    }
-                    None => {
-                        let first = base.round() as isize;
-                        for i in a..b {
-                            let p = first + i as isize;
-                            if p >= 0 && (p as usize) < left.len() {
-                                let x = left[p as usize];
-                                let y = right.map_or(x, |right| right[p as usize]);
-                                l[i] += g[i] * gain_l * x;
-                                r[i] += g[i] * gain_r * y;
-                            }
-                        }
-                    }
-                }
+            run_chain(&track.fx, l, r);
+            send(track, true, l, r, tl, tr, later, index);
+            let [gain_l, gain_r] = track.gain;
+            if track.gain != [1.0, 1.0] {
+                l.iter_mut().for_each(|x| *x *= gain_l);
+                r.iter_mut().for_each(|x| *x *= gain_r);
             }
-            let mut peak = [0.0f32; 2];
-            for i in 0..n {
-                peak = [peak[0].max(l[i].abs()), peak[1].max(r[i].abs())];
-                out_l[i] += l[i];
-                out_r[i] += r[i];
-            }
+            send(track, false, l, r, tl, tr, later, index);
+            let peak = l.iter().zip(r.iter()).fold([0.0f32; 2], |[a, b], (x, y)| [a.max(x.abs()), b.max(y.abs())]);
             track.meter.raise(peak);
+            if let Some((delay, frames)) = &track.out_delay {
+                // SAFETY: the processor's thread runs the plan, one cell at a time.
+                unsafe { delay.get() }.run(l, r, *frames);
+            }
+            let (to_l, to_r) = bus(later, track.out - index - 1);
+            add(&mut to_l[..n], l, 1.0);
+            add(&mut to_r[..n], r, 1.0);
+        }
+        let (l, r) = bus(buses, count);
+        let (l, r) = (&mut l[..n], &mut r[..n]);
+        run_chain(&plan.master.fx, l, r);
+        let gain = plan.master.gain;
+        for i in 0..n {
+            out_l[i] = gain * l[i];
+            out_r[i] = gain * r[i];
+        }
+    }
+}
+
+/// Adds `gain` times `from` to `to`.
+fn add(to: &mut [f32], from: &[f32], gain: f32) {
+    for (to, from) in to.iter_mut().zip(from) {
+        *to += gain * from;
+    }
+}
+
+fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32]) {
+    for fx in chain.iter().filter(|fx| !fx.bypass) {
+        // SAFETY: the processor's thread runs the plan, one cell at a time.
+        unsafe { fx.cell.get() }.process(l, r);
+    }
+}
+
+/// Adds the track's sends taken before the fader (`pre`) or after it to the buses they go
+/// to, through their delay lines. `later` holds the buses after the track's own.
+#[allow(clippy::too_many_arguments)]
+fn send(track: &PlanTrack, pre: bool, l: &[f32], r: &[f32], tl: &mut [f32], tr: &mut [f32], later: &mut [f32], index: usize) {
+    let n = l.len();
+    for send in track.sends.iter().filter(|s| s.pre == pre) {
+        let (to_l, to_r) = bus(later, send.to - index - 1);
+        match &send.delay {
+            Some((delay, frames)) => {
+                let (tl, tr) = (&mut tl[..n], &mut tr[..n]);
+                tl.copy_from_slice(l);
+                tr.copy_from_slice(r);
+                // SAFETY: the processor's thread runs the plan, one cell at a time.
+                unsafe { delay.get() }.run(tl, tr, *frames);
+                add(&mut to_l[..n], tl, send.gain);
+                add(&mut to_r[..n], tr, send.gain);
+            }
+            None => {
+                add(&mut to_l[..n], l, send.gain);
+                add(&mut to_r[..n], r, send.gain);
+            }
+        }
+    }
+}
+
+/// Gives each fx of `new` the parameters that differ from what it had in `old`, or all of
+/// them when it was not in `old`. On the audio thread, as the plan is swapped in.
+fn tune(old: &Plan, new: &Plan) {
+    for fx in new.fx() {
+        let before = old.fx().find(|o| Arc::ptr_eq(&o.cell, &fx.cell));
+        // SAFETY: the processor's thread runs the plans, one cell at a time.
+        let instance = unsafe { fx.cell.get() };
+        for &(id, value) in &fx.params {
+            let had = before.and_then(|b| b.params.iter().find(|(i, _)| *i == id)).map(|(_, v)| *v);
+            if had != Some(value) {
+                instance.set_param(id, value);
+            }
+        }
+    }
+}
+
+/// Adds what `track` plays itself into `l` and `r`: its items, read `track.shift` late,
+/// when `items`, and its monitored input when there is `input`.
+#[allow(clippy::too_many_arguments)]
+fn own(
+    track: &PlanTrack,
+    l: &mut [f32],
+    r: &mut [f32],
+    g: &mut [f32],
+    rate: f64,
+    now: f64,
+    n: usize,
+    items: bool,
+    playing: bool,
+    input: Option<&MonitorIn>,
+) {
+    if let (Some(m), Some(input)) = (track.monitor, input) {
+        let t0 = now;
+        // The frames of this block in which the track hears its input.
+        let (a, b) = match m.when {
+            Hear::Always => (0, n),
+            Hear::Stopped if !playing => (0, n),
+            Hear::Between { from, until } if playing => (
+                (frames_until(from - t0, rate) as usize).min(n),
+                until.map_or(n, |u| (frames_until(u - t0, rate) as usize).min(n)),
+            ),
+            _ => (0, 0),
+        };
+        let ch = input.channels();
+        let b = b.min(input.frames);
+        if m.first + if m.stereo { 1 } else { 0 } < ch {
+            for i in a..b {
+                let x = input.buf[i * ch + m.first];
+                let y = if m.stereo { input.buf[i * ch + m.first + 1] } else { x };
+                l[i] += x;
+                r[i] += y;
+            }
+        }
+    }
+    let t0 = now - track.shift;
+    let t1 = t0 + n as f64 / rate;
+    for item in track.items.iter().filter(|_| items) {
+        if item.end <= t0 || item.start >= t1 {
+            continue;
+        }
+        // Frames of this block that fall inside the item.
+        let a = (frames_until(item.start - t0, rate) as usize).min(n);
+        let b = (frames_until(item.end - t0, rate) as usize).min(n);
+        let (fade_in, fade_out) = (item.fade_in, item.fade_out);
+        let (in_end, out_start) = (item.start + fade_in.len, item.end - fade_out.len);
+        // The comp's fades, when this block reaches into them.
+        let outer = item.outer.filter(|o| {
+            (o.fade_in.len > 0.0 && t0 < o.start + o.fade_in.len) || (o.fade_out.len > 0.0 && t1 > o.end - o.fade_out.len)
+        });
+        if (fade_in.len > 0.0 && t0 < in_end) || (fade_out.len > 0.0 && t1 > out_start) || outer.is_some() {
+            for (i, gain) in g.iter_mut().enumerate().take(b).skip(a) {
+                let t = t0 + i as f64 / rate;
+                *gain = item.gain;
+                if fade_in.len > 0.0 && t < in_end {
+                    *gain *= curve(&fade_in, (t - item.start) / fade_in.len);
+                }
+                if fade_out.len > 0.0 && t > out_start {
+                    *gain *= curve(&fade_out, (item.end - t) / fade_out.len);
+                }
+                if let Some(o) = &outer {
+                    if o.fade_in.len > 0.0 && t < o.start + o.fade_in.len {
+                        *gain *= curve(&o.fade_in, (t - o.start) / o.fade_in.len);
+                    }
+                    if o.fade_out.len > 0.0 && t > o.end - o.fade_out.len {
+                        *gain *= curve(&o.fade_out, (o.end - t) / o.fade_out.len);
+                    }
+                }
+            }
+        } else {
+            g[a..b].fill(item.gain);
+        }
+        let (audio, kernel, offset) = match &item.content {
+            PlanContent::Audio { audio, kernel, offset } => (audio, kernel, *offset),
+            PlanContent::Click { clicks, sound } => {
+                // The first click still sounding at the block's start.
+                let tail = sound.secs();
+                let first = clicks.partition_point(|c| c.secs + tail <= t0);
+                for click in clicks[first..].iter().take_while(|c| c.secs < t1) {
+                    let samples = if click.accent { &sound.accent } else { &sound.plain };
+                    // Sample of the click at block frame 0, counted from the
+                    // transport so that block sizes do not move it.
+                    let base = ((t0 - click.secs) * rate).round() as isize;
+                    for i in a..b {
+                        let p = base + i as isize;
+                        if p >= 0 && (p as usize) < samples.len() {
+                            let x = g[i] * click.level * samples[p as usize];
+                            l[i] += x;
+                            r[i] += x;
+                        }
+                    }
+                }
+                continue;
+            }
+        };
+        let src_rate = audio.rate as f64;
+        // Source position (in source samples) of block frame 0. This is the only
+        // place seconds become samples.
+        let base = (t0 - item.start + offset) * src_rate;
+        let Some(left) = audio.channels.first() else { continue };
+        let right = audio.channels.get(1);
+        match kernel {
+            Some(kernel) => {
+                let step = src_rate / rate;
+                for i in a..b {
+                    let p = base + i as f64 * step;
+                    let x = kernel.sample(left, p);
+                    let y = right.map_or(x, |right| kernel.sample(right, p));
+                    l[i] += g[i] * x;
+                    r[i] += g[i] * y;
+                }
+            }
+            None => {
+                let first = base.round() as isize;
+                for i in a..b {
+                    let p = first + i as isize;
+                    if p >= 0 && (p as usize) < left.len() {
+                        let x = left[p as usize];
+                        let y = right.map_or(x, |right| right[p as usize]);
+                        l[i] += g[i] * x;
+                        r[i] += g[i] * y;
+                    }
+                }
+            }
         }
     }
 }
 
 /// Offline render of the stretch from `from` to `to` seconds: the same processor, driven
-/// as fast as it will go. Returns interleaved stereo at the plan's rate.
+/// as fast as it will go. Returns interleaved stereo at the plan's rate, aligned: the
+/// graph's latency is rendered on past `to` and dropped from the start.
 pub fn render(plan: Arc<Plan>, from: f64, to: f64) -> Vec<f32> {
     let frames = ((to - from).max(0.0) * plan.rate).round() as usize;
+    let latency = plan.latency;
     let (mut processor, mut control) = Processor::new(plan);
     control.send(Cmd::Seek(from));
     control.send(Cmd::Play);
-    let mut out = vec![0.0f32; frames * 2];
+    let mut out = vec![0.0f32; (frames + latency) * 2];
     for block in out.chunks_mut(512 * 2) {
         processor.process(block, 2);
     }
+    out.drain(..latency * 2);
     out
 }

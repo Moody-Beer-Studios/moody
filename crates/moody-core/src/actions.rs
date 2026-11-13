@@ -467,6 +467,14 @@ pub fn standard() -> Vec<ActionDef> {
                     t.apply(Op::RemoveTrack(id))?;
                 }
             }
+            // A send to a track that is gone goes with it; undo brings both back.
+            let tracks: Vec<Track> = t.composition().tracks_flat().into_iter().map(|(track, _)| track.clone()).collect();
+            for track in tracks {
+                let sends: Vec<_> = track.props.sends.iter().filter(|s| t.project().track(s.to).is_some()).cloned().collect();
+                if sends != track.props.sends {
+                    t.apply(Op::SetTrack { id: track.id, props: TrackProps { sends, ..track.props } })?;
+                }
+            }
             Ok(())
         }),
         edit("track.rename", "Rename tracks", GLOBAL, NAME, has_tracks, |t, a| {
@@ -515,6 +523,7 @@ pub fn standard() -> Vec<ActionDef> {
     ];
     actions.extend(crate::takes::actions());
     actions.extend(crate::crossfade::actions());
+    actions.extend(crate::mix::actions());
     for action in &mut actions {
         action.also = ALSO.iter().find(|(id, _)| *id == action.id).map_or("", |(_, words)| words);
     }
@@ -610,6 +619,18 @@ const ALSO: &[(&str, &str)] = &[
     ("take.audition", "solo take, listen to take, preview take"),
     ("takes.toggle", "show takes, hide takes, take lanes, playlists"),
     ("takes.toggle_all", "show all takes, hide all takes, take lanes, playlists"),
+    ("track.toggle_phase", "phase, polarity, invert, flip, ø"),
+    ("fx.add", "effect, plugin, insert, processor, utility, gain, width, mono"),
+    ("fx.remove", "delete effect, delete plugin, remove insert"),
+    ("fx.move", "reorder effects, drag plugin, effect order, move insert"),
+    ("fx.toggle_bypass", "disable effect, enable effect, bypass plugin, off"),
+    ("fx.set_param", "parameter, knob, effect setting, plugin setting, automate"),
+    ("send.add", "aux, bus, effect return, reverb send, route"),
+    ("send.remove", "delete send, delete aux, unroute"),
+    ("send.set_level", "send volume, aux level, send gain"),
+    ("send.toggle_pre", "pre-fader, post-fader, pre fader, post fader, headphone mix"),
+    ("send.toggle_mute", "silence send, disable send, enable send"),
+    ("master.set_gain", "master volume, master fader, output level, main out"),
 ];
 
 pub(crate) fn always(_: &Session) -> bool {
@@ -1140,7 +1161,7 @@ fn each_item(t: &mut Txn, change: impl Fn(&mut Item, f64)) -> Result<(), Error> 
     Ok(())
 }
 
-fn each_track(t: &mut Txn, change: impl Fn(&mut TrackProps)) -> Result<(), Error> {
+pub(crate) fn each_track(t: &mut Txn, change: impl Fn(&mut TrackProps)) -> Result<(), Error> {
     for id in t.view.selection.tracks.clone() {
         let Some(track) = t.project().track(id) else { continue };
         let mut props = track.props.clone();
@@ -1153,7 +1174,7 @@ fn each_track(t: &mut Txn, change: impl Fn(&mut TrackProps)) -> Result<(), Error
 }
 
 /// Turns a switch on for all selected tracks, or off when it is already on for all.
-fn toggle_tracks(t: &mut Txn, field: fn(&mut TrackProps) -> &mut bool) -> Result<(), Error> {
+pub(crate) fn toggle_tracks(t: &mut Txn, field: fn(&mut TrackProps) -> &mut bool) -> Result<(), Error> {
     let selected = t.view.selection.tracks.clone();
     let all_on = selected.iter().filter_map(|id| t.project().track(*id)).all(|track| *field(&mut track.props.clone()));
     each_track(t, |props| *field(props) = !all_on)
@@ -1271,6 +1292,13 @@ fn top_selected(t: &Txn) -> Vec<TrackId> {
 fn copy_track(track: &Track, content: bool) -> Track {
     let mut copy = track.clone();
     copy.id = TrackId::new();
+    // Each fx gets an instance of its own.
+    for slot in &mut copy.props.fx {
+        slot.id = moody_model::FxId::new();
+    }
+    for send in &mut copy.props.sends {
+        send.id = moody_model::SendId::new();
+    }
     for comp in &mut copy.comps {
         comp.id = CompId::new();
     }

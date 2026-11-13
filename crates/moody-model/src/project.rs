@@ -1,7 +1,10 @@
 //! The document. Plain data: positions are in seconds, levels in decibels, and nothing is
 //! stored in samples (ARCHITECTURE §4 to §6).
 
-use crate::{ClickPattern, Comp, CompId, CompSeg, CompositionId, Error, ItemId, LaneId, Section, SourceId, TempoMap, TrackId};
+use crate::{
+    ClickPattern, Comp, CompId, CompSeg, CompositionId, Error, FxSlot, ItemId, LaneId, Master, Section, Send, SourceId, TempoMap,
+    TrackId,
+};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The version of the file format this build reads and writes.
@@ -48,6 +51,9 @@ pub struct CompositionProps {
     /// By start. Documents from before sections have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<Section>,
+    /// Documents from before the mix have a master at 0 dB with no fx.
+    #[serde(default, skip_serializing_if = "Master::is_default")]
+    pub master: Master,
 }
 
 /// The one track type: it can hold items and child tracks (T-1).
@@ -81,6 +87,13 @@ pub struct TrackProps {
     pub armed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<Input>,
+    /// Inverts the polarity of what the track hears, before its fx.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub phase: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fx: Vec<FxSlot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sends: Vec<Send>,
 }
 
 /// The device inputs a track records from: `count` channels starting at `first` (1-based).
@@ -339,7 +352,12 @@ impl Project {
             sources: Vec::new(),
             compositions: vec![Composition {
                 id: CompositionId::new(),
-                props: CompositionProps { name: "Main".into(), tempo: TempoMap::default(), sections: Vec::new() },
+                props: CompositionProps {
+                    name: "Main".into(),
+                    tempo: TempoMap::default(),
+                    sections: Vec::new(),
+                    master: Master::default(),
+                },
                 tracks: Vec::new(),
             }],
         }
@@ -379,6 +397,11 @@ impl Project {
     /// A comp with the track it is on.
     pub fn comp(&self, id: CompId) -> Option<(&Track, &Comp)> {
         self.all_tracks().into_iter().find_map(|t| t.find_comp(id).map(|c| (t, c)))
+    }
+
+    /// The composition a track is in.
+    pub fn composition_of(&self, id: TrackId) -> Option<&Composition> {
+        self.compositions.iter().find(|c| c.tracks_flat().iter().any(|(t, _)| t.id == id))
     }
 
     /// Where a track sits among its siblings.
@@ -497,6 +520,9 @@ impl Track {
                 solo: false,
                 armed: false,
                 input: None,
+                phase: false,
+                fx: Vec::new(),
+                sends: Vec::new(),
             },
             lanes: vec![Lane::new("Take 1")],
             comp: Vec::new(),

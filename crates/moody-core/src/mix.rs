@@ -1,0 +1,254 @@
+//! Actions on what flows through the mix: polarity, fx chains, sends and the master
+//! (DESIGN §6, §11). Fx and sends are named by their ids, so a script or a strip can
+//! address one without counting.
+
+use crate::Error;
+use crate::actions::{ActionDef, GLOBAL, always, each_track, edit, has_tracks, toggle_tracks};
+use crate::args::{Args, Param};
+use crate::session::Txn;
+use moody_dsp::fx::{BUILTINS, builtin};
+use moody_model::{FxId, FxKind, FxSlot, Op, Send, SendId, TrackId};
+
+pub(crate) fn actions() -> Vec<ActionDef> {
+    const TARGET: &str = "A track's id, or \"master\"; empty is the selected tracks";
+    const ADD: &[Param] = &[
+        Param::text("kind", "The built-in processor, such as \"utility\"", None),
+        Param::text("track", TARGET, Some("")),
+        Param::num("index", "Place in the chain, from 0; negative is last", Some(-1.0)),
+    ];
+    const FX: &[Param] = &[Param::text("fx", "An fx's id", None)];
+    const MOVE: &[Param] = &[
+        Param::text("fx", "An fx's id", None),
+        Param::num("index", "Place in the chain, from 0; negative is last", None),
+        Param::text("track", "A track's id or \"master\" to move it to; empty keeps it in its chain", Some("")),
+    ];
+    const PARAM: &[Param] = &[
+        Param::text("fx", "An fx's id", None),
+        Param::text("param", "The parameter's name, such as \"gain\"", None),
+        Param::num("value", "Its value, in its unit; held to its range", None),
+    ];
+    const SEND_ADD: &[Param] = &[
+        Param::text("to", "The id of the track that receives it", None),
+        Param::num("db", "Level in decibels", Some(0.0)),
+        Param::flag("pre", "Taken before the fader, pan and mute", Some(false)),
+    ];
+    const SEND: &[Param] = &[Param::text("send", "A send's id", None)];
+    const SEND_LEVEL: &[Param] = &[Param::text("send", "A send's id", None), Param::num("db", "Level in decibels", None)];
+    const DB: &[Param] = &[Param::num("db", "Level in decibels", None)];
+    vec![
+        edit("track.toggle_phase", "Invert or restore track polarity", GLOBAL, &[], has_tracks, |t, _| {
+            toggle_tracks(t, |p| &mut p.phase)
+        }),
+        edit("fx.add", "Add fx", GLOBAL, ADD, always, add_fx),
+        edit("fx.remove", "Remove fx", GLOBAL, FX, always, |t, a| {
+            let (chain, at) = find_fx(t, a.text("fx"))?;
+            let mut fx = chain_of(t, chain);
+            fx.remove(at);
+            set_chain(t, chain, fx)
+        }),
+        edit("fx.move", "Move fx", GLOBAL, MOVE, always, move_fx),
+        edit("fx.toggle_bypass", "Bypass fx or turn it back on", GLOBAL, FX, always, |t, a| {
+            let (chain, at) = find_fx(t, a.text("fx"))?;
+            let mut fx = chain_of(t, chain);
+            fx[at].bypass = !fx[at].bypass;
+            set_chain(t, chain, fx)
+        }),
+        edit("fx.set_param", "Set fx parameter", GLOBAL, PARAM, always, set_param),
+        edit("send.add", "Add send", GLOBAL, SEND_ADD, has_tracks, add_send),
+        edit("send.remove", "Remove send", GLOBAL, SEND, always, |t, a| {
+            edit_send(t, a, |sends, at| {
+                sends.remove(at);
+            })
+        }),
+        edit("send.set_level", "Set send level", GLOBAL, SEND_LEVEL, always, |t, a| {
+            let db = a.num("db");
+            edit_send(t, a, |sends, at| sends[at].gain_db = db)
+        }),
+        edit("send.toggle_pre", "Take send before or after the fader", GLOBAL, SEND, always, |t, a| {
+            edit_send(t, a, |sends, at| sends[at].pre = !sends[at].pre)
+        }),
+        edit("send.toggle_mute", "Mute or unmute send", GLOBAL, SEND, always, |t, a| {
+            edit_send(t, a, |sends, at| sends[at].mute = !sends[at].mute)
+        }),
+        edit("master.set_gain", "Set master gain", GLOBAL, DB, always, |t, a| {
+            let id = t.view.composition;
+            let mut props = t.composition().props.clone();
+            props.master.gain_db = a.num("db");
+            if props == t.composition().props {
+                return Ok(());
+            }
+            t.apply(Op::SetComposition { id, props })
+        }),
+    ]
+}
+
+/// An fx chain: a track's, or the master's of the composition being edited.
+#[derive(Clone, Copy, PartialEq)]
+enum Chain {
+    Track(TrackId),
+    Master,
+}
+
+/// The chains `text` names: a track, the master, or (empty) the selected tracks.
+fn chains(t: &Txn, text: &str) -> Result<Vec<Chain>, Error> {
+    match text.trim() {
+        "master" => Ok(vec![Chain::Master]),
+        "" => {
+            let selected = &t.view.selection.tracks;
+            let tracks = t.composition().tracks_flat();
+            let chains: Vec<Chain> = tracks
+                .iter()
+                .filter(|(track, _)| selected.contains(&track.id))
+                .map(|(track, _)| Chain::Track(track.id))
+                .collect();
+            if chains.is_empty() {
+                return Err(Error::Refused("select a track, or name one".into()));
+            }
+            Ok(chains)
+        }
+        text => Ok(vec![Chain::Track(track_arg(t, text)?)]),
+    }
+}
+
+fn track_arg(t: &Txn, text: &str) -> Result<TrackId, Error> {
+    let id: TrackId = text.trim().parse().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?;
+    match t.composition().tracks_flat().iter().any(|(track, _)| track.id == id) {
+        true => Ok(id),
+        false => Err(Error::Refused(format!("there is no track {id} here"))),
+    }
+}
+
+fn chain_of(t: &Txn, chain: Chain) -> Vec<FxSlot> {
+    match chain {
+        Chain::Track(id) => t.project().track(id).map(|track| track.props.fx.clone()).unwrap_or_default(),
+        Chain::Master => t.composition().props.master.fx.clone(),
+    }
+}
+
+fn set_chain(t: &mut Txn, chain: Chain, fx: Vec<FxSlot>) -> Result<(), Error> {
+    if fx == chain_of(t, chain) {
+        return Ok(());
+    }
+    match chain {
+        Chain::Track(id) => each_one(t, id, |props| props.fx = fx),
+        Chain::Master => {
+            let id = t.view.composition;
+            let mut props = t.composition().props.clone();
+            props.master.fx = fx;
+            t.apply(Op::SetComposition { id, props })
+        }
+    }
+}
+
+/// Changes the props of one track.
+fn each_one(t: &mut Txn, id: TrackId, change: impl FnOnce(&mut moody_model::TrackProps)) -> Result<(), Error> {
+    let Some(track) = t.project().track(id) else { return Err(Error::Refused(format!("there is no track {id}"))) };
+    let mut props = track.props.clone();
+    change(&mut props);
+    if props == track.props {
+        return Ok(());
+    }
+    t.apply(Op::SetTrack { id, props })
+}
+
+/// The chain the fx is in, and where in it.
+fn find_fx(t: &Txn, text: &str) -> Result<(Chain, usize), Error> {
+    let id: FxId = text.trim().parse().map_err(|_| Error::Refused(format!("not an fx id: \"{text}\"")))?;
+    let tracks = t.composition().tracks_flat();
+    let on_track = tracks
+        .iter()
+        .find_map(|(track, _)| track.props.fx.iter().position(|slot| slot.id == id).map(|at| (Chain::Track(track.id), at)));
+    let on_master = || t.composition().props.master.fx.iter().position(|slot| slot.id == id).map(|at| (Chain::Master, at));
+    on_track.or_else(on_master).ok_or_else(|| Error::Refused(format!("there is no fx {id} here")))
+}
+
+/// A place in a chain of `len`: as asked, or last when negative or past the end.
+fn place(index: f64, len: usize) -> usize {
+    if index < 0.0 { len } else { (index as usize).min(len) }
+}
+
+/// Adds a built-in, with its parameters at their defaults, to each chain named.
+fn add_fx(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let name = a.text("kind").trim();
+    if builtin(name).is_none() {
+        let names: Vec<&str> = BUILTINS.iter().map(|b| b.name).collect();
+        return Err(Error::Refused(format!("the built-in fx are {}, not \"{name}\"", names.join(", "))));
+    }
+    for chain in chains(t, a.text("track"))? {
+        let mut fx = chain_of(t, chain);
+        fx.insert(place(a.num("index"), fx.len()), FxSlot::new(FxKind::builtin(name)));
+        set_chain(t, chain, fx)?;
+    }
+    Ok(())
+}
+
+/// Moves an fx within its chain, or to another chain, keeping its id and so its instance.
+fn move_fx(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (from, at) = find_fx(t, a.text("fx"))?;
+    let to = match a.text("track").trim() {
+        "" => from,
+        text => match chains(t, text)?.as_slice() {
+            [one] => *one,
+            _ => unreachable!("a named chain is one chain"),
+        },
+    };
+    let mut fx = chain_of(t, from);
+    let slot = fx.remove(at);
+    if to == from {
+        fx.insert(place(a.num("index"), fx.len()), slot);
+        return set_chain(t, from, fx);
+    }
+    // Out of the old chain first, so that the id is never in two at once.
+    set_chain(t, from, fx)?;
+    let mut fx = chain_of(t, to);
+    fx.insert(place(a.num("index"), fx.len()), slot);
+    set_chain(t, to, fx)
+}
+
+/// Sets one parameter of a built-in, held to its range. A built-in Moody does not know
+/// (from a newer build) takes any number.
+fn set_param(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (chain, at) = find_fx(t, a.text("fx"))?;
+    let mut fx = chain_of(t, chain);
+    let (param, mut value) = (a.text("param").trim().to_string(), a.num("value"));
+    let FxKind::Builtin { name, params } = &mut fx[at].kind;
+    if let Some(known) = builtin(name) {
+        let Some(desc) = known.param(&param) else {
+            let names: Vec<&str> = known.params.iter().map(|p| p.name).collect();
+            return Err(Error::Refused(format!("{} has the parameters {}, not \"{param}\"", known.title, names.join(", "))));
+        };
+        value = value.clamp(desc.min, desc.max);
+    }
+    params.insert(param, value);
+    set_chain(t, chain, fx)
+}
+
+/// Adds a send from each selected track to `to`. A send that would bring a track's signal
+/// back to itself is refused.
+fn add_send(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let to = track_arg(t, a.text("to"))?;
+    let (db, pre) = (a.num("db"), a.flag("pre"));
+    let composition = t.composition();
+    let name = |id: TrackId| {
+        composition.tracks_flat().iter().find(|(t, _)| t.id == id).map_or(String::new(), |(t, _)| t.props.name.clone())
+    };
+    for from in t.view.selection.tracks.iter().copied() {
+        if from == to {
+            return Err(Error::Refused(format!("\"{}\" cannot send to itself", name(to))));
+        }
+        if composition.reaches(to, from) {
+            return Err(Error::Refused(format!("\"{}\" already feeds \"{}\", so a send back would loop", name(to), name(from))));
+        }
+    }
+    each_track(t, |props| props.sends.push(Send { pre, ..Send::new(to, db) }))
+}
+
+/// Changes the send `a` names on the track it is on.
+fn edit_send(t: &mut Txn, a: &Args, change: impl FnOnce(&mut Vec<Send>, usize)) -> Result<(), Error> {
+    let text = a.text("send");
+    let id: SendId = text.trim().parse().map_err(|_| Error::Refused(format!("not a send id: \"{text}\"")))?;
+    let tracks = t.composition().tracks_flat();
+    let found = tracks.iter().find_map(|(track, _)| track.props.sends.iter().position(|s| s.id == id).map(|at| (track.id, at)));
+    let Some((track, at)) = found else { return Err(Error::Refused(format!("there is no send {id} here"))) };
+    each_one(t, track, |props| change(&mut props.sends, at))
+}

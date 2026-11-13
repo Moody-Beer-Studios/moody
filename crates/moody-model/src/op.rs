@@ -2,6 +2,7 @@
 //! the edit that undoes it. Actions are built from them; they are also what the crash
 //! journal will record, which is why they serialise.
 
+use crate::mix::{check_chain, check_gain, check_sends};
 use crate::{
     Comp, CompSeg, CompositionId, CompositionProps, Content, Error, Item, ItemId, Lane, LaneId, Project, Source, SourceId, Track,
     TrackId, TrackProps, TrackSlot,
@@ -103,6 +104,8 @@ impl Op {
             }
             Op::SetComposition { id, mut props } => {
                 crate::section::tidy(&mut props.sections)?;
+                check_gain(props.master.gain_db, "master gain")?;
+                check_chain(&props.master.fx)?;
                 let old = std::mem::replace(&mut project.composition_mut(id)?.props, props);
                 Ok(Op::SetComposition { id, props: old })
             }
@@ -114,12 +117,21 @@ impl Op {
                     return Err(Error::Invalid("a track needs at least one lane".into()));
                 }
                 check_comps(&track)?;
+                check_mix(&track)?;
                 let id = track.id;
+                let mut ids = Vec::new();
+                collect_ids(&track, &mut ids);
                 let siblings = project.siblings_mut(slot.parent)?;
                 if slot.index > siblings.len() {
                     return Err(Error::Invalid(format!("no position {} among {} tracks", slot.index, siblings.len())));
                 }
                 siblings.insert(slot.index, track);
+                // The tracks were not there before, so any loop through them is new.
+                let looped = project.composition_of(id).is_some_and(|c| ids.iter().any(|t| c.loops_through(*t)));
+                if looped {
+                    Op::RemoveTrack(id).apply(project)?;
+                    return Err(Error::Invalid(LOOP.into()));
+                }
                 Ok(Op::RemoveTrack(id))
             }
             Op::RemoveTrack(id) => {
@@ -134,7 +146,21 @@ impl Op {
                 if !(-1.0..=1.0).contains(&props.pan) {
                     return Err(Error::Invalid("pan must be between -1 and 1".into()));
                 }
+                check_chain(&props.fx)?;
+                check_sends(id, &props.sends)?;
+                let composition = project.composition_of(id).ok_or(Error::missing("track", id))?;
+                let elsewhere =
+                    |to: TrackId| project.track(to).is_some() && composition.tracks_flat().iter().all(|(t, _)| t.id != to);
+                if props.sends.iter().any(|s| elsewhere(s.to)) {
+                    return Err(Error::Invalid("a send goes to a track of the same composition".into()));
+                }
+                // A document that already loops through the track can still be edited.
+                let looped = composition.loops_through(id);
                 let old = std::mem::replace(&mut project.track_mut(id)?.props, props);
+                if !looped && project.composition_of(id).is_some_and(|c| c.loops_through(id)) {
+                    project.track_mut(id)?.props = old;
+                    return Err(Error::Invalid(LOOP.into()));
+                }
                 Ok(Op::SetTrack { id, props: old })
             }
             Op::InsertItem { lane, item } => {
@@ -223,6 +249,22 @@ impl Op {
             }
         }
     }
+}
+
+/// Why an edit that would feed a signal back into itself is refused.
+const LOOP: &str = "that would route the track's signal back into itself";
+
+/// The fx chains and sends of a track and of its children are well formed.
+fn check_mix(track: &Track) -> Result<(), Error> {
+    check_gain(track.props.gain_db, "track gain")?;
+    check_chain(&track.props.fx)?;
+    check_sends(track.id, &track.props.sends)?;
+    track.children.iter().try_for_each(check_mix)
+}
+
+fn collect_ids(track: &Track, out: &mut Vec<TrackId>) {
+    out.push(track.id);
+    track.children.iter().for_each(|child| collect_ids(child, out));
 }
 
 /// The comps of a track and of its children name their own take lanes.

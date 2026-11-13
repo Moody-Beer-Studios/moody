@@ -126,6 +126,20 @@ Decisions:
   continuously and flushes headers periodically, so a crash loses at most a second.
 - Folder tracks sum children; sends are extra edges; plugin delay compensation is solved on
   the graph.
+- Signal flow per track: items + monitored input + children + received sends → polarity →
+  fx chain → pre-fader sends → fader, pan, mute → post-fader sends → meter → the parent's
+  bus, or the master. Master: sum → master fx → master fader → output. The compile orders
+  tracks so that every track comes after all that feed it; a send that would close a loop
+  is refused by the edit (and left out of a document that has one anyway).
+- Delay compensation: each fx reports its latency when it is made; every input of a bus is
+  delayed up to the latest one (delay lines on a track's way out and on sends; a track's
+  own items are simply read later). A render drops the total latency from its start.
+  Playback is late by it, and the position shown does not account for that yet.
+- Fx instances and delay lines belong to their ids (`Rack`) and survive plan swaps, so an
+  edit while playing resets nothing; parameter changes reach the running instance through
+  `set_param` as the plan is swapped in. They are made and dropped off the audio thread.
+  While stopped and not monitoring the graph does not run; a seek or a start resets every
+  fx and delay line, which keeps renders deterministic.
 - Capture: each armed input feeds a ring buffer that spills to a temp file.
 - Offline render is the same graph driven faster than real time with the best resampler;
   the monitor section is simply not part of that graph.

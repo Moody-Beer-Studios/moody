@@ -8,7 +8,8 @@ use crate::device::{Input, Load, Output, Stats, observe, pick_output};
 use crate::media::Media;
 use crate::monitor::{self, Monitor};
 use crate::plan::{KernelCache, Meters, Plan, RecordMute, compile_metered};
-use crate::processor::{Cmd, Control, Processor};
+use crate::processor::{Cmd, Control, Processor, Scratch};
+use crate::rack::{FxFactory, Rack};
 use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
 use crate::sim::{self, Drive, SimDevice};
 use moody_dsp::resample::Quality;
@@ -58,6 +59,10 @@ pub struct Engine {
     monitors: Vec<Monitor>,
     kernels: KernelCache,
     meters: Meters,
+    /// The fx instances and delay lines the plans share, so that an edit resets none.
+    rack: Rack,
+    /// How many buses the audio thread has buffers for.
+    buses: usize,
     want_rate: Option<u32>,
     buffer: Option<u32>,
     seen: (String, u32),
@@ -112,6 +117,8 @@ impl Engine {
             monitors: Vec::new(),
             kernels: KernelCache::default(),
             meters: Meters::default(),
+            rack: Rack::default(),
+            buses: 0,
             want_rate: None,
             buffer: None,
             seen: (String::new(), 0),
@@ -140,9 +147,31 @@ impl Engine {
                 &self.record_mute,
                 &self.monitors,
                 &mut self.meters,
+                &mut self.rack,
             ),
             None => Plan::empty(rate),
         })
+    }
+
+    /// Compiles for the running stream, if there is one, and hands the plan over, with
+    /// room for its buses first when the audio thread has too little.
+    fn recompile(&mut self) {
+        let Some(rate) = self.rate() else { return };
+        let plan = self.compile(rate as f64);
+        if plan.buses() > self.buses {
+            let buses = plan.buses().max(2 * self.buses);
+            if self.control.send(Cmd::Scratch(Box::new(Scratch::new(buses)))) {
+                self.buses = buses;
+            }
+        }
+        self.control.send(Cmd::Plan(plan));
+    }
+
+    /// Makes fx with `factory` from now on (the built-ins are the default). Every
+    /// instance is made again.
+    pub fn set_fx_factory(&mut self, factory: FxFactory) {
+        self.rack.set_factory(factory);
+        self.recompile();
     }
 
     /// Opens the default output device and starts the stream.
@@ -160,6 +189,7 @@ impl Engine {
         };
         processor.reconfigure(plan);
         processor.prime();
+        self.buses = processor.buses();
         self.stats.reset();
         match Output::start(&device, config, processor, self.stats.clone()) {
             Ok(output) => {
@@ -189,6 +219,7 @@ impl Engine {
         };
         processor.reconfigure(plan);
         processor.prime();
+        self.buses = processor.buses();
         self.stats.reset();
         let buffer = self.buffer.map_or(sim::BUFFER, |b| b as usize);
         if let Some(sim) = &mut self.sim {
@@ -376,10 +407,7 @@ impl Engine {
     /// document; playback continues across the swap.
     pub fn set_project(&mut self, project: &Project, composition: CompositionId, media: &Media) {
         self.doc = Some(Doc { project: project.clone(), composition, media: media.clone() });
-        if let Some(rate) = self.rate() {
-            let plan = self.compile(rate as f64);
-            self.control.send(Cmd::Plan(plan));
-        }
+        self.recompile();
     }
 
     /// Lets these tracks hear the input (R-8); an empty list ends it. Only the plan
@@ -389,10 +417,7 @@ impl Engine {
             return;
         }
         self.monitors = monitors;
-        if let Some(rate) = self.rate() {
-            let plan = self.compile(rate as f64);
-            self.control.send(Cmd::Plan(plan));
-        }
+        self.recompile();
     }
 
     /// Why monitoring cannot be heard though the devices are open: the input and output
@@ -410,19 +435,13 @@ impl Engine {
             return;
         }
         self.record_mute = mutes;
-        if let Some(rate) = self.rate() {
-            let plan = self.compile(rate as f64);
-            self.control.send(Cmd::Plan(plan));
-        }
+        self.recompile();
     }
 
     /// Plays only the lane `audition` on its track, whole, until it is given `None` (C-6).
     pub fn set_audition(&mut self, audition: Option<LaneId>) {
         self.audition = audition;
-        if let Some(rate) = self.rate() {
-            let plan = self.compile(rate as f64);
-            self.control.send(Cmd::Plan(plan));
-        }
+        self.recompile();
     }
 
     /// Asks the device for a sample rate, or with `None` for whatever it is set to.
@@ -466,16 +485,16 @@ impl Engine {
         self.control.shared.playing()
     }
 
-    /// Left and right output peak since the last call.
+    /// Left and right output peak since the last call: the master's meter.
     pub fn take_peak(&self) -> [f32; 2] {
         self.control.shared.take_peak()
     }
 
-    /// Each track's left and right peak since the last call, after its fader, pan and
-    /// mute and those of the folders above it, for every track of the composition in the
-    /// order of the track tree. A track that plays nothing gives 0, as does everything
-    /// while the transport is stopped, but for the input of a track that monitors it. A folder gives the loudest of the tracks in it,
-    /// until there is a folder bus.
+    /// Each track's left and right peak since the last call, after its fx, fader, pan and
+    /// mute, for every track of the composition in the order of the track tree. A folder
+    /// is a bus: it gives the level of its sum. A track that plays nothing gives 0, as
+    /// does everything while the transport is stopped, but for the input of a track that
+    /// monitors it. The master's level is `take_peak`.
     pub fn take_track_peaks(&self) -> Vec<(TrackId, [f32; 2])> {
         self.meters.take()
     }

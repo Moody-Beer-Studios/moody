@@ -7,6 +7,7 @@ mod args;
 mod crossfade;
 mod journal;
 mod lock;
+mod mix;
 mod record;
 mod session;
 mod store;

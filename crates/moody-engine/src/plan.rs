@@ -4,12 +4,15 @@
 use crate::click::ClickSamples;
 use crate::media::{Audio, Media};
 use crate::monitor::{Hear, Monitor};
+use crate::rack::{DelayCell, Edge, FxCell, Rack};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{
-    ClickSound, CompositionId, Content, Envelope, Fade, FadeShape, LaneId, Piece, Project, TempoMap, Track, TrackId,
+    ClickSound, Composition, CompositionId, Content, Envelope, Fade, FadeShape, FxSlot, LaneId, Piece, Project, TempoMap, Track,
+    TrackId,
 };
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
@@ -30,20 +33,56 @@ pub struct Plan {
     pub rate: f64,
     /// The end of the last item, seconds.
     pub end: f64,
+    /// Frames from where sound enters the graph to where it leaves the master: what the
+    /// fx delay it by, once compensated. A render drops this many from its start.
+    pub latency: usize,
+    /// In processing order: every track after the tracks that feed it.
     pub(crate) tracks: Vec<PlanTrack>,
+    pub(crate) master: PlanMaster,
     /// Whether any track hears the input, so that a stopped transport still mixes.
     pub(crate) monitoring: bool,
 }
 
+/// A track is a bus: what it plays and hears, what its children and the sends to it
+/// bring, through its polarity, fx, fader, pan and mute (ARCHITECTURE §7).
 pub(crate) struct PlanTrack {
-    /// Left and right gain, with the faders, pans and mutes of the track and of every
-    /// folder above it already multiplied in.
-    pub gain: [f32; 2],
+    /// How much later its own content is read than the transport, seconds, so that it
+    /// lines up with the latent signals that reach the same bus.
+    pub shift: f64,
     pub items: Vec<PlanItem>,
     /// The input this track hears, if it monitors one.
     pub monitor: Option<PlanMonitor>,
+    pub phase: bool,
+    pub fx: Vec<PlanFx>,
+    /// Left and right gain of the fader and pan; 0 when muted.
+    pub gain: [f32; 2],
+    /// Those that make a sound, in the track's order.
+    pub sends: Vec<PlanSend>,
+    /// The bus it goes to: a later track, or the master (`tracks.len()`).
+    pub out: usize,
+    pub out_delay: Option<(DelayCell, usize)>,
     /// Where the audio thread leaves the track's level.
     pub meter: Arc<Meter>,
+}
+
+pub(crate) struct PlanFx {
+    pub cell: FxCell,
+    pub bypass: bool,
+    pub params: Vec<(u32, f64)>,
+}
+
+pub(crate) struct PlanSend {
+    /// A later track.
+    pub to: usize,
+    pub gain: f32,
+    pub pre: bool,
+    pub delay: Option<(DelayCell, usize)>,
+}
+
+#[derive(Default)]
+pub(crate) struct PlanMaster {
+    pub fx: Vec<PlanFx>,
+    pub gain: f32,
 }
 
 /// A track's left and right peak since it was last read: f32 bits, raised by the audio
@@ -72,30 +111,20 @@ impl Meter {
 #[derive(Default)]
 pub(crate) struct Meters {
     by_id: HashMap<TrackId, Arc<Meter>>,
-    /// Each track with its meter and the index of its folder in this list.
-    order: Vec<(TrackId, Arc<Meter>, Option<usize>)>,
+    order: Vec<(TrackId, Arc<Meter>)>,
 }
 
 impl Meters {
-    fn get(&mut self, id: TrackId, parent: Option<usize>) -> Arc<Meter> {
+    fn get(&mut self, id: TrackId) -> Arc<Meter> {
         let meter = self.by_id.entry(id).or_default().clone();
-        self.order.push((id, meter.clone(), parent));
+        self.order.push((id, meter.clone()));
         meter
     }
 
-    /// Every track's left and right peak since the last call. A folder has no bus yet,
-    /// so it shows the loudest of what is under it.
+    /// Every track's left and right peak since the last call. A folder is a bus, so its
+    /// level is its own.
     pub fn take(&self) -> Vec<(TrackId, [f32; 2])> {
-        let mut out: Vec<(TrackId, [f32; 2])> = self.order.iter().map(|(id, meter, _)| (*id, meter.take())).collect();
-        // Children come after their folder, so going backwards finishes each child first.
-        for i in (0..out.len()).rev() {
-            if let Some(parent) = self.order[i].2 {
-                let [l, r] = out[i].1;
-                let p = &mut out[parent].1;
-                *p = [p[0].max(l), p[1].max(r)];
-            }
-        }
-        out
+        self.order.iter().map(|(id, meter)| (*id, meter.take())).collect()
     }
 }
 
@@ -152,7 +181,32 @@ impl KernelCache {
 
 impl Plan {
     pub fn empty(rate: f64) -> Self {
-        Self { rate, end: 0.0, tracks: Vec::new(), monitoring: false }
+        Self {
+            rate,
+            end: 0.0,
+            latency: 0,
+            tracks: Vec::new(),
+            master: PlanMaster { fx: Vec::new(), gain: 1.0 },
+            monitoring: false,
+        }
+    }
+
+    /// How many bus buffers a processor needs to run it: one per track and the master.
+    pub(crate) fn buses(&self) -> usize {
+        self.tracks.len() + 1
+    }
+
+    /// Every fx of the plan, the master's last.
+    pub(crate) fn fx(&self) -> impl Iterator<Item = &PlanFx> {
+        self.tracks.iter().flat_map(|t| t.fx.iter()).chain(self.master.fx.iter())
+    }
+
+    /// Every delay line of the plan.
+    pub(crate) fn delays(&self) -> impl Iterator<Item = &DelayCell> {
+        let tracks = self.tracks.iter();
+        tracks.flat_map(|t| {
+            t.out_delay.iter().map(|(d, _)| d).chain(t.sends.iter().filter_map(|s| s.delay.as_ref().map(|(d, _)| d)))
+        })
     }
 }
 
@@ -162,12 +216,23 @@ fn balance(pan: f64) -> [f32; 2] {
     [(1.0 - pan).clamp(0.0, 1.0) as f32, (1.0 + pan).clamp(0.0, 1.0) as f32]
 }
 
+/// A track of the tree, with what the tree says about it.
+struct Node<'a> {
+    track: &'a Track,
+    parent: Option<usize>,
+    /// Muted, by itself or a folder above, and not soloed.
+    muted: bool,
+    /// Soloed, by itself or a folder above.
+    solo: bool,
+    /// A track below it is soloed: a muted folder still passes that.
+    solo_below: bool,
+}
+
 struct Compiler<'a> {
     media: &'a Media,
     rate: f64,
     quality: Quality,
     kernels: &'a mut KernelCache,
-    any_solo: bool,
     /// The lane that plays alone and whole on its track (C-6).
     audition: Option<LaneId>,
     mutes: &'a [RecordMute],
@@ -175,45 +240,23 @@ struct Compiler<'a> {
     tempo: &'a TempoMap,
     /// The click sounds at this rate, made once per compile.
     sounds: HashMap<ClickSound, Arc<ClickSamples>>,
-    out: Vec<PlanTrack>,
-    meters: &'a mut Meters,
 }
 
 impl Compiler<'_> {
-    /// `gain`, `muted` and `solo` are what the folders above pass down; `parent` is the
-    /// folder's place in the meters.
-    fn track(&mut self, track: &Track, gain: [f32; 2], muted: bool, solo: bool, parent: Option<usize>) {
-        let index = self.meters.order.len();
-        let meter = self.meters.get(track.id, parent);
-        let props = &track.props;
-        let fader = db_to_gain(props.gain_db);
-        let pan = balance(props.pan);
-        let gain = [gain[0] * fader * pan[0], gain[1] * fader * pan[1]];
-        // Solo wins over mute: a soloed track plays even if it, or a folder above it, is
-        // muted, and falls silent again when the solo is taken off. Tracks inside a
-        // soloed folder keep their own mutes.
-        let muted = !props.solo && (muted || props.mute);
-        let solo = solo || props.solo;
-        if !muted && (solo || !self.any_solo) && gain != [0.0, 0.0] {
-            // What the comp picks, cut at its boundaries and crossfaded there (C-2 to C-4).
-            let pieces = match self.mutes.iter().find(|m| m.track == track.id) {
-                Some(m) => track.pieces_silent(self.audition, m.from, m.until),
-                None => track.pieces(self.audition),
-            };
-            let items: Vec<PlanItem> =
-                pieces.iter().filter(|piece| !piece.item.mute).filter_map(|piece| self.item(piece, &pieces)).collect();
-            let monitor = self.monitors.iter().find(|m| m.track == track.id).map(|m| PlanMonitor {
-                first: m.input.first.saturating_sub(1) as usize,
-                stereo: m.input.count >= 2,
-                when: m.when,
-            });
-            if !items.is_empty() || monitor.is_some() {
-                self.out.push(PlanTrack { gain, items, monitor, meter });
-            }
-        }
-        for child in &track.children {
-            self.track(child, gain, muted, solo, Some(index));
-        }
+    /// What the track plays itself: its items and its monitored input.
+    fn own(&mut self, track: &Track) -> (Vec<PlanItem>, Option<PlanMonitor>) {
+        // What the comp picks, cut at its boundaries and crossfaded there (C-2 to C-4).
+        let pieces = match self.mutes.iter().find(|m| m.track == track.id) {
+            Some(m) => track.pieces_silent(self.audition, m.from, m.until),
+            None => track.pieces(self.audition),
+        };
+        let items = pieces.iter().filter(|piece| !piece.item.mute).filter_map(|piece| self.item(piece, &pieces)).collect();
+        let monitor = self.monitors.iter().find(|m| m.track == track.id).map(|m| PlanMonitor {
+            first: m.input.first.saturating_sub(1) as usize,
+            stereo: m.input.count >= 2,
+            when: m.when,
+        });
+        (items, monitor)
     }
 
     fn item(&mut self, piece: &Piece, pieces: &[Piece]) -> Option<PlanItem> {
@@ -251,6 +294,94 @@ impl Compiler<'_> {
     }
 }
 
+/// The tracks of the tree in tree order, with their mute and solo as the tree passes them
+/// down (solo wins over mute; a track inside a soloed folder keeps its own mute).
+fn nodes(tracks: &[Track]) -> Vec<Node<'_>> {
+    fn walk<'a>(tracks: &'a [Track], parent: Option<usize>, out: &mut Vec<Node<'a>>) {
+        for track in tracks {
+            let (muted, solo) = match parent {
+                Some(p) => (out[p].muted, out[p].solo),
+                None => (false, false),
+            };
+            let props = &track.props;
+            let index = out.len();
+            out.push(Node {
+                track,
+                parent,
+                muted: !props.solo && (muted || props.mute),
+                solo: solo || props.solo,
+                solo_below: false,
+            });
+            walk(&track.children, Some(index), out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(tracks, None, &mut out);
+    // Children come after their folder, so going backwards finishes each child first.
+    for i in (0..out.len()).rev() {
+        if let Some(p) = out[i].parent {
+            out[p].solo_below |= out[i].solo_below || out[i].track.props.solo;
+        }
+    }
+    out
+}
+
+/// The sends that are followed, as (from, send, to) in tree order: those to a track of
+/// the composition that do not close a loop. Actions refuse loops; a document that has
+/// one anyway loses the sends that close it, the later ones in tree order.
+fn sends<'a>(nodes: &[Node<'a>]) -> Vec<(usize, &'a moody_model::Send, usize)> {
+    let index: HashMap<TrackId, usize> = nodes.iter().enumerate().map(|(i, n)| (n.track.id, i)).collect();
+    let mut next: Vec<Vec<usize>> = nodes.iter().map(|n| n.parent.into_iter().collect()).collect();
+    let reaches = |next: &[Vec<usize>], from: usize, to: usize| {
+        let mut seen = vec![false; next.len()];
+        let mut todo = vec![from];
+        while let Some(at) = todo.pop() {
+            if at == to {
+                return true;
+            }
+            if !std::mem::replace(&mut seen[at], true) {
+                todo.extend(&next[at]);
+            }
+        }
+        false
+    };
+    let mut out = Vec::new();
+    for (from, node) in nodes.iter().enumerate() {
+        for send in &node.track.props.sends {
+            let Some(&to) = index.get(&send.to) else { continue };
+            if to != from && !reaches(&next, to, from) {
+                next[from].push(to);
+                out.push((from, send, to));
+            }
+        }
+    }
+    out
+}
+
+/// The tree's tracks in an order where every track comes after all that feed it,
+/// children and senders; otherwise as close to tree order as that allows.
+fn order(nodes: &[Node], sends: &[(usize, &moody_model::Send, usize)]) -> Vec<usize> {
+    let mut waiting = vec![0usize; nodes.len()];
+    let mut next: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+    let edges = nodes.iter().enumerate().filter_map(|(i, n)| n.parent.map(|p| (i, p)));
+    for (from, to) in edges.chain(sends.iter().map(|(from, _, to)| (*from, *to))) {
+        waiting[to] += 1;
+        next[from].push(to);
+    }
+    let mut ready: BinaryHeap<Reverse<usize>> = (0..nodes.len()).filter(|i| waiting[*i] == 0).map(Reverse).collect();
+    let mut out = Vec::with_capacity(nodes.len());
+    while let Some(Reverse(at)) = ready.pop() {
+        out.push(at);
+        for &to in &next[at] {
+            waiting[to] -= 1;
+            if waiting[to] == 0 {
+                ready.push(Reverse(to));
+            }
+        }
+    }
+    out
+}
+
 /// Whether `other`, heard on the same lane, runs into `piece` (`before`) or on from it
 /// without a gap and without a jump in the source.
 fn continues_on(piece: &Piece, other: &Piece, before: bool) -> bool {
@@ -268,7 +399,7 @@ fn continues_on(piece: &Piece, other: &Piece, before: bool) -> bool {
 }
 
 /// Compiles one composition for an engine running at `rate`. Items whose source has no
-/// audio in `media` are left out.
+/// audio in `media` are left out; fx are Moody's built-ins, made for this plan alone.
 pub fn compile(
     project: &Project,
     composition: CompositionId,
@@ -306,11 +437,26 @@ pub fn compile_with(
     audition: Option<LaneId>,
     mutes: &[RecordMute],
 ) -> Plan {
-    compile_metered(project, composition, media, rate, quality, kernels, audition, mutes, &[], &mut Meters::default())
+    let mut rack = Rack::default();
+    compile_metered(project, composition, media, rate, quality, kernels, audition, mutes, &[], &mut Meters::default(), &mut rack)
 }
 
-/// As `compile_with`, with the tracks of `monitors` hearing the input (never in a render)
-/// and the tracks' levels going to `meters`.
+/// As `compile`, with the fx instances and delay lines of `rack`: a plan compiled after
+/// an edit with the same rack carries on where the one before it was.
+pub fn compile_in(
+    project: &Project,
+    composition: CompositionId,
+    media: &Media,
+    rate: f64,
+    quality: Quality,
+    kernels: &mut KernelCache,
+    rack: &mut Rack,
+) -> Plan {
+    compile_metered(project, composition, media, rate, quality, kernels, None, &[], &[], &mut Meters::default(), rack)
+}
+
+/// As `compile_with`, with the tracks of `monitors` hearing the input (never in a render),
+/// the tracks' levels going to `meters` and the fx kept in `rack`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn compile_metered(
     project: &Project,
@@ -323,37 +469,123 @@ pub(crate) fn compile_metered(
     mutes: &[RecordMute],
     monitors: &[Monitor],
     meters: &mut Meters,
+    rack: &mut Rack,
 ) -> Plan {
     meters.order.clear();
-    let plan = compile_tracks(project, composition, media, rate, quality, kernels, audition, mutes, monitors, meters);
+    rack.begin(rate);
+    let plan = match project.composition(composition) {
+        Some(composition) => {
+            let tempo = &composition.props.tempo;
+            let compiler = Compiler { media, rate, quality, kernels, audition, mutes, monitors, tempo, sounds: HashMap::new() };
+            build(composition, compiler, meters, rack)
+        }
+        None => Plan::empty(rate),
+    };
+    rack.end();
     // Forget the tracks that are gone.
     let Meters { by_id, order } = meters;
-    by_id.retain(|id, _| order.iter().any(|(o, _, _)| o == id));
+    by_id.retain(|id, _| order.iter().any(|(o, _)| o == id));
     plan
 }
 
-#[allow(clippy::too_many_arguments)]
-fn compile_tracks(
-    project: &Project,
-    composition: CompositionId,
-    media: &Media,
-    rate: f64,
-    quality: Quality,
-    kernels: &mut KernelCache,
-    audition: Option<LaneId>,
-    mutes: &[RecordMute],
-    monitors: &[Monitor],
-    meters: &mut Meters,
-) -> Plan {
-    let Some(composition) = project.composition(composition) else { return Plan::empty(rate) };
-    let any_solo = composition.tracks_flat().iter().any(|(t, _)| t.props.solo);
-    let tempo = &composition.props.tempo;
-    let sounds = HashMap::new();
-    let mut compiler =
-        Compiler { media, rate, quality, kernels, any_solo, audition, mutes, monitors, tempo, sounds, out: Vec::new(), meters };
-    for track in &composition.tracks {
-        compiler.track(track, [1.0, 1.0], false, false, None);
+/// The chain of `slots` as a plan runs it, and the latency it adds. A bypassed slot, or
+/// one that could not be made, adds none.
+fn chain(rack: &mut Rack, slots: &[FxSlot]) -> (Vec<PlanFx>, usize) {
+    let mut latency = 0;
+    let mut out = Vec::new();
+    for slot in slots {
+        let Some(made) = rack.fx(slot) else { continue };
+        if !slot.bypass {
+            latency += made.latency;
+        }
+        out.push(PlanFx { cell: made.cell, bypass: slot.bypass, params: made.params });
     }
-    let monitoring = compiler.out.iter().any(|t| t.monitor.is_some());
-    Plan { rate, end: composition.end(), tracks: compiler.out, monitoring }
+    (out, latency)
+}
+
+fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters, rack: &mut Rack) -> Plan {
+    let rate = compiler.rate;
+    let nodes = nodes(&composition.tracks);
+    let any_solo = nodes.iter().any(|n| n.track.props.solo);
+    let sends = sends(&nodes);
+    let order = order(&nodes, &sends);
+    let n = nodes.len();
+    // Whether a track's output carries something to hear, in processing order: under a
+    // solo, a track sounds when it is soloed, holds or receives from what sounds.
+    let mut live = vec![false; n];
+    let mut own_on = vec![false; n];
+    let mut open = vec![false; n];
+    // Latency where a bus sums its inputs, and where it leaves the track.
+    let (mut arrive, mut leave) = (vec![0usize; n], vec![0usize; n]);
+    let mut chains: Vec<Option<(Vec<PlanFx>, usize)>> = (0..n).map(|_| None).collect();
+    for &i in &order {
+        let node = &nodes[i];
+        let props = &node.track.props;
+        let fed = sends.iter().any(|(from, send, to)| *to == i && live[*from] && !send.mute);
+        own_on[i] = !node.muted && (!any_solo || node.solo || fed);
+        let pass = !props.mute || node.solo || node.solo_below;
+        let child_live = nodes.iter().enumerate().any(|(c, child)| child.parent == Some(i) && live[c]);
+        live[i] = pass && (own_on[i] || child_live || fed);
+        open[i] = pass && (!any_solo || live[i]);
+        let (fx, latency) = chain(rack, &props.fx);
+        leave[i] = arrive[i] + latency;
+        chains[i] = Some((fx, latency));
+        // What it feeds sums later; each input is delayed up to the latest.
+        let mut to: Vec<usize> = sends.iter().filter(|(from, ..)| *from == i).map(|(_, _, to)| *to).collect();
+        to.extend(node.parent);
+        for t in to {
+            arrive[t] = arrive[t].max(leave[i]);
+        }
+    }
+    let (master_fx, master_latency) = chain(rack, &composition.props.master.fx);
+    let master_arrive = nodes.iter().enumerate().filter(|(_, n)| n.parent.is_none()).map(|(i, _)| leave[i]).max().unwrap_or(0);
+    // Tracks in tree order get their meters there, so that the meters read in that order.
+    let tree_meters: Vec<Arc<Meter>> = nodes.iter().map(|node| meters.get(node.track.id)).collect();
+    let mut bus = vec![0usize; n];
+    for (place, &i) in order.iter().enumerate() {
+        bus[i] = place;
+    }
+    let mut tracks = Vec::with_capacity(n);
+    for &i in &order {
+        let node = &nodes[i];
+        let props = &node.track.props;
+        let (items, monitor) = if own_on[i] { compiler.own(node.track) } else { (Vec::new(), None) };
+        let (fx, _) = chains[i].take().expect("every track has its chain");
+        let gain = if open[i] {
+            let (fader, pan) = (db_to_gain(props.gain_db), balance(props.pan));
+            [fader * pan[0], fader * pan[1]]
+        } else {
+            [0.0; 2]
+        };
+        let (out, target_arrive) = match node.parent {
+            Some(p) => (bus[p], arrive[p]),
+            None => (n, master_arrive),
+        };
+        let out_delay = rack.delay(Edge::Out(node.track.id), target_arrive - leave[i]).map(|d| (d, target_arrive - leave[i]));
+        let mut plan_sends = Vec::new();
+        for (_, send, to) in sends.iter().filter(|(from, ..)| *from == i) {
+            let level = if open[i] && !send.mute { db_to_gain(send.gain_db) } else { 0.0 };
+            if level == 0.0 {
+                continue;
+            }
+            let frames = arrive[*to] - leave[i];
+            let delay = rack.delay(Edge::Send(send.id), frames).map(|d| (d, frames));
+            plan_sends.push(PlanSend { to: bus[*to], gain: level, pre: send.pre, delay });
+        }
+        tracks.push(PlanTrack {
+            shift: arrive[i] as f64 / rate,
+            items,
+            monitor,
+            phase: props.phase,
+            fx,
+            gain,
+            sends: plan_sends,
+            out,
+            out_delay,
+            meter: tree_meters[i].clone(),
+        });
+    }
+    let monitoring = tracks.iter().any(|t| t.monitor.is_some());
+    let master = PlanMaster { fx: master_fx, gain: db_to_gain(composition.props.master.gain_db) };
+    Plan { rate, end: composition.end(), latency: master_arrive + master_latency, tracks, master, monitoring }
 }

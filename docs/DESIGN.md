@@ -213,8 +213,13 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 
 - Dragging a track onto another makes it a child. Children are summed into the parent; the
   parent's FX, fader and automation apply to the sum. That is the whole bus concept.
-- A **send** goes from any track to any other track. An "FX return" is just a track that
-  receives sends.
+- A **send** goes from any track to any other track, before or after the fader. An "FX
+  return" is just a track that receives sends. A send that would bring a track's signal
+  back to it, through sends and folders, is refused.
+- **Mute** silences a track's output and all its sends. **Solo** wins over mute; the
+  children of a soloed folder are heard; a folder above a heard track passes it, even when
+  it is muted; a track that receives a send from a heard track is heard too, unless it is
+  muted itself.
 - A track has one FX chain, a fader, pan, phase invert, and a channel format
   (mono / stereo / multi) that is switchable at any time.
 - Hardware outputs are assigned on any top-level track, so Click can go to output 3 for

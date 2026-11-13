@@ -95,7 +95,8 @@ fn the_simulated_device_plays_exactly_what_was_stepped_and_meters_every_track() 
     let ids: Vec<TrackId> = peaks.iter().map(|(id, _)| *id).collect();
     assert_eq!(ids, [plain, lower, muted, empty, left, folder, child], "every track, in the order of the tree");
     let half_down = 0.5 * 10f32.powf(-6.0 / 20.0);
-    let expect = [[0.5, 0.5], [half_down; 2], [0.0; 2], [0.0; 2], [0.5, 0.0], [0.0, half_down], [0.0, half_down]];
+    // A folder is a bus with a level of its own; the child's is before the folder's fader.
+    let expect = [[0.5, 0.5], [half_down; 2], [0.0; 2], [0.0; 2], [0.5, 0.0], [0.0, half_down], [0.0, 0.5]];
     for ((id, got), want) in peaks.iter().zip(expect) {
         assert!(near(got[0], want[0]) && near(got[1], want[1]), "{id:?}: {got:?}, expected {want:?}");
     }
@@ -477,4 +478,80 @@ fn the_simulated_device_runs_on_its_own_in_real_time() {
     let closed = engine.pos();
     std::thread::sleep(std::time::Duration::from_millis(50));
     assert_eq!(engine.pos(), closed);
+}
+
+/// Delays by a whole number of frames, and says so, to give the graph delay lines.
+struct Late(Vec<f32>, usize);
+
+impl moody_engine::Fx for Late {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
+        for x in l.iter_mut().chain(r.iter_mut()) {
+            *x = std::mem::replace(&mut self.0[self.1], *x);
+            self.1 = (self.1 + 1) % self.0.len();
+        }
+    }
+    fn latency(&self) -> usize {
+        self.0.len() / 2
+    }
+    fn reset(&mut self) {
+        self.0.fill(0.0);
+    }
+    fn set_param(&mut self, _: u32, _: f64) {}
+}
+
+#[test]
+fn the_mix_path_never_allocates_on_the_audio_thread() {
+    // Folders, sends both ways of the fader, built-in and latent fx on tracks and the
+    // master, and edits while playing that add tracks past the buses the audio thread
+    // had, change parameters, bypass, move and remove fx, and seek. The allocator of
+    // this test binary aborts on any allocation inside the callbacks.
+    let mut doc = Doc::new();
+    let late = |frames: usize| FxSlot::new(FxKind::builtin(format!("late {frames}")));
+    let folder = doc.track(None, false, |p| p.fx = vec![FxSlot::new(FxKind::builtin("utility"))]);
+    let a = doc.track(Some(folder), true, |p| p.fx = vec![late(64)]);
+    let ret = doc.track(None, false, |p| p.fx = vec![late(16), FxSlot::new(FxKind::builtin("utility"))]);
+    let mut engine = Engine::simulated(Drive::Stepped);
+    engine.set_fx_factory(std::sync::Arc::new(|kind: &FxKind| {
+        let FxKind::Builtin { name, .. } = kind;
+        match name.strip_prefix("late ") {
+            Some(frames) => Some(Box::new(Late(vec![0.0; 2 * frames.parse::<usize>().unwrap()], 0)) as Box<dyn moody_engine::Fx>),
+            None => moody_engine::builtin(name).map(|b| b.make()),
+        }
+    }));
+    let edit = |doc: &mut Doc, id: TrackId, change: &dyn Fn(&mut TrackProps)| {
+        let mut props = doc.project.track(id).unwrap().props.clone();
+        change(&mut props);
+        Op::SetTrack { id, props }.apply(&mut doc.project).unwrap();
+    };
+    edit(&mut doc, a, &|p| p.sends = vec![Send { pre: true, ..Send::new(ret, -6.0) }]);
+    let composition = doc.project.compositions[0].id;
+    let mut props = doc.project.compositions[0].props.clone();
+    props.master.fx = vec![late(8)];
+    Op::SetComposition { id: composition, props }.apply(&mut doc.project).unwrap();
+    engine.set_project(&doc.project, composition, &doc.media);
+    engine.open().unwrap();
+    engine.play();
+    for n in 0..40 {
+        engine.advance(0.02);
+        let track = doc.track(Some(folder), true, |_| {});
+        edit(&mut doc, track, &|p| p.sends = vec![Send::new(ret, -12.0)]);
+        edit(&mut doc, folder, &|p| {
+            let FxKind::Builtin { params, .. } = &mut p.fx[0].kind;
+            params.insert("gain".into(), -(n as f64));
+            p.fx[0].bypass = n % 3 == 0;
+        });
+        if n % 4 == 0 {
+            edit(&mut doc, ret, &|p| p.fx.rotate_left(1));
+        }
+        if n == 20 {
+            edit(&mut doc, a, &|p| p.fx.clear());
+        }
+        engine.set_project(&doc.project, composition, &doc.media);
+        if n % 7 == 0 {
+            engine.seek(0.1);
+        }
+        let _ = engine.tick();
+    }
+    assert!(engine.take_peak()[0] > 0.0);
 }

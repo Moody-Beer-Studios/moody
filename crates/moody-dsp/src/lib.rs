@@ -1,5 +1,6 @@
 //! Signal processing that knows nothing about projects or devices.
 
+pub mod fx;
 pub mod resample;
 
 /// Decibels to a linear factor. Minus infinity is silence.

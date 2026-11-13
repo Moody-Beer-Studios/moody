@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+moody-dsp.workspace = true
 moody-model.workspace = true
 serde_json.workspace = true
 
