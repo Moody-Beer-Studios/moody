@@ -241,8 +241,6 @@ it needs real devices and shares the path from the audio thread to the window:
 - Undecided: the view scrolling smoothly under a standing playhead instead of jumping a
   page. Worth trying once the page jump is in; it depends on steady frame times.
 
-**This is the first version worth giving to the band.**
-
 ## M3 — Mix it
 
 *Finish a rough mix without leaving Moody.*
@@ -252,6 +250,8 @@ built-ins (EQ, compressor, limiter, reverb, utility, analyser, loudness), monito
 master and stem render, per-bar click patterns and click export, media relink and collect.
 
 Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-8, N-1, N-2, M-5, M-6, S-7, S-8.
+
+**This is the first version worth giving to the band: they need their plug-ins (X-2, X-3).**
 
 ## M4 — Edit like you mean it
 
