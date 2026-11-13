@@ -3533,3 +3533,111 @@ fn a_right_click_on_the_empty_signature_lane_and_on_the_empty_tempo_lane_give_th
     assert!(ids.contains(&"tempo.set") && !ids.contains(&"tempo.set_signature"), "{ids:?}");
     rig.key(Key::Escape, NONE);
 }
+
+fn within(got: f32, want: f32, by: f32) -> bool {
+    (got - want).abs() <= by
+}
+
+#[test]
+fn a_playing_track_shows_its_output_level_and_a_muted_one_none() {
+    let paths = vec![flat("meter-loud.wav", 0.25), flat("meter-muted.wav", 0.5)];
+    let mut rig = Rig::simulated("meter-play", paths);
+    rig.on_track(1, "track.toggle_mute", serde_json::json!({}));
+    assert!(!rig.meter(0).lit(), "nothing is shown before anything plays");
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    rig.wait(0.5);
+    let loud = rig.meter(0);
+    assert!(!loud.input && loud.channels == 2, "{loud:?}");
+    assert!(loud.db.iter().all(|db| within(*db, -12.0, 1.0)), "{loud:?}");
+    assert!(within(loud.hold[0], -12.0, 1.0), "{loud:?}");
+    assert!(!rig.meter(1).lit(), "{:?}", rig.meter(1));
+    assert!(rig.app.meters_lit());
+
+    rig.key(Key::Space, NONE);
+    rig.wait(0.1);
+    assert!(rig.meter(0).db[0] > -20.0, "the bar falls, it does not drop: {:?}", rig.meter(0));
+    // Frames come a few at a time in a second, as in the window.
+    for _ in 0..8 {
+        rig.wait(0.25);
+    }
+    assert!(rig.meter(0).db[0] < -45.0, "{:?}", rig.meter(0));
+    for _ in 0..8 {
+        rig.wait(0.25);
+    }
+    assert!(!rig.meter(0).lit(), "{:?}", rig.meter(0));
+    assert!(!rig.app.meters_lit(), "a quiet window has nothing to redraw for");
+}
+
+#[test]
+fn an_armed_track_shows_the_level_of_its_input_channel() {
+    let mut rig = Rig::simulated("meter-input", vec![flat("meter-input.wav", 0.1), flat("meter-input2.wav", 0.1)]);
+    rig.arm(0, 1);
+    rig.arm(1, 2);
+    // Input is open while a track is armed; the plucks come every half second.
+    for _ in 0..4 {
+        rig.wait(0.25);
+    }
+    let (one, two) = (rig.meter(0), rig.meter(1));
+    assert!(one.input && two.input && one.channels == 1, "{one:?} {two:?}");
+    assert!(within(one.hold[0], -6.0, 1.0), "{one:?}");
+    assert!(within(two.hold[0], -18.0, 1.0), "{two:?}");
+}
+
+#[test]
+fn a_sample_at_full_scale_lights_the_clip_mark_for_two_seconds() {
+    let mut rig = Rig::simulated("meter-clip", vec![flat("meter-clip.wav", 1.0)]);
+    assert!(!rig.meter(0).clip);
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    assert!(rig.meter(0).clip, "{:?}", rig.meter(0));
+    rig.key(Key::Space, NONE);
+    rig.wait(1.0);
+    assert!(rig.meter(0).clip, "still lit a second on");
+    rig.wait(1.5);
+    assert!(!rig.meter(0).clip, "gone after two seconds");
+}
+
+#[test]
+fn the_waveform_of_a_recording_grows_and_gives_way_to_the_item() {
+    let drive = Some(moody_engine::Drive::Stepped);
+    let paths = vec![flat("meter-rec.wav", 0.1)];
+    let mut rig = Rig::open_on("meter-record", paths, None, Some("pre_roll_bars = 0\npost_roll = 0\n"), drive);
+    rig.arm(0, 1);
+    let track = rig.tracks()[0].id;
+    rig.app.session_mut().view_mut().cursor = 2.0;
+    rig.frame(vec![], NONE);
+    rig.key(Key::R, NONE);
+    assert!(rig.app.recording());
+    rig.wait(1.0);
+    let first = rig.app.live_bins(track);
+    assert!((900..=1100).contains(&first), "{first} bins after a second");
+    rig.wait(1.0);
+    let second = rig.app.live_bins(track);
+    assert!(second > first + 900, "{first} then {second}");
+    let (from, until) = rig.app.recording_span(track).expect("the recording area");
+    assert!(from >= 2.0 - 1e-6 && until > from + 1.5, "{from} {until}");
+    assert!(rig.app.live_start(track).is_some_and(|start| (start - 2.0).abs() < 0.05), "{:?}", rig.app.live_start(track));
+
+    rig.key(Key::R, NONE);
+    rig.wait(4.0);
+    let deadline = Instant::now() + std::time::Duration::from_secs(10);
+    while rig.app.loading() > 0 && Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rig.frame(vec![], NONE);
+    }
+    rig.frame(vec![], NONE);
+    assert!(!rig.app.recording());
+    assert!(rig.items(0).len() >= 2, "the recording is an item: {:?}", rig.items(0));
+    assert_eq!(rig.app.live_bins(track), 0, "the live bins are gone");
+}
+
+#[test]
+fn meters_leave_a_quiet_window_to_sleep() {
+    let mut rig = Rig::simulated("meter-quiet", vec![flat("meter-quiet.wav", 0.25)]);
+    for _ in 0..4 {
+        rig.wait(0.25);
+    }
+    assert!(!rig.app.meters_lit());
+    assert!(!rig.meter(0).lit());
+}

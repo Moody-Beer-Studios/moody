@@ -92,6 +92,23 @@ impl Rig {
     /// As `open_with_keymap`, with `settings` as the settings file. The themes folder is
     /// empty.
     pub fn open_with_files(test: &str, paths: Vec<PathBuf>, keymap: Option<&str>, settings: Option<&str>) -> Self {
+        Self::open_on(test, paths, keymap, settings, None)
+    }
+
+    /// A window on the simulated device pair, stepped by `wait`, with `paths` as `open`.
+    /// Nothing real is opened and nothing plays.
+    pub fn simulated(test: &str, paths: Vec<PathBuf>) -> Self {
+        Self::open_on(test, paths, None, None, Some(moody_engine::Drive::Stepped))
+    }
+
+    /// As `open_with_files`, on the simulated device when `device` says how to drive it.
+    pub fn open_on(
+        test: &str,
+        paths: Vec<PathBuf>,
+        keymap: Option<&str>,
+        settings: Option<&str>,
+        device: Option<moody_engine::Drive>,
+    ) -> Self {
         let dirs = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-home"));
         std::fs::create_dir_all(&dirs).unwrap();
         let _ = std::fs::remove_file(dirs.join("keymap.toml"));
@@ -106,8 +123,8 @@ impl Rig {
         let options = Options {
             paths,
             started: Instant::now(),
-            audio: false,
-            simulated: None,
+            audio: device.is_some(),
+            simulated: device,
             ideas_dir: dirs.join("Ideas"),
             cache_dir: dirs.join("Cache"),
             machine_path: dirs.join("settings.json"),
@@ -130,12 +147,19 @@ impl Rig {
             rig.time = time + 1e-4;
         }
         rig.frame(vec![], NONE);
-        assert!(rig.app.message().is_empty() || rig.app.message().starts_with("Recovered"), "{}", rig.app.message());
+        assert!(
+            rig.app.message().is_empty()
+                || rig.app.message().starts_with("Recovered")
+                || rig.app.message().starts_with("output: Simulated"),
+            "{}",
+            rig.app.message()
+        );
         rig
     }
 
     /// Lets `secs` of window time pass.
     pub fn wait(&mut self, secs: f64) {
+        self.app.advance_device(secs);
         self.time += secs;
         self.frame(vec![], NONE);
     }
@@ -556,4 +580,32 @@ impl Rig {
     pub fn undo_title(&self) -> Option<String> {
         self.app.session().undo_title().map(str::to_string)
     }
+}
+
+impl Rig {
+    /// Selects track `row` and runs `action` on it.
+    pub fn on_track(&mut self, row: usize, action: &str, args: serde_json::Value) {
+        let id = self.tracks()[row].id;
+        self.app.session_mut().view_mut().selection.tracks = [id].into();
+        self.app.session_mut().run(action, args).unwrap();
+        self.frame(vec![], NONE);
+    }
+
+    /// Arms track `row`, recording from input channel `first` (1-based).
+    pub fn arm(&mut self, row: usize, first: u16) {
+        self.on_track(row, "track.set_input", serde_json::json!({ "first": first, "count": 1 }));
+        self.on_track(row, "track.toggle_arm", serde_json::json!({}));
+    }
+
+    /// The level meter of track `row`.
+    pub fn meter(&self, row: usize) -> moody_ui::MeterReading {
+        self.app.meter(self.tracks()[row].id).expect("the track has a meter")
+    }
+}
+
+/// A 3 s stereo file of a constant `level`, for a meter to read.
+pub fn flat(name: &str, level: f32) -> PathBuf {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    moody_engine::save_wav(&path, 48_000, &vec![level; 48_000 * 3 * 2]).unwrap();
+    path
 }

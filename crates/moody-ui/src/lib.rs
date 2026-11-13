@@ -12,6 +12,7 @@ mod machine;
 mod menu;
 #[cfg(target_os = "macos")]
 mod menubar;
+mod meter;
 mod palette;
 mod settings;
 mod takes;
@@ -21,6 +22,7 @@ mod viewfile;
 
 pub use app::{App, Layout, Options};
 pub use menu::{Menu, MenuItem};
+pub use meter::MeterReading;
 
 use eframe::egui;
 

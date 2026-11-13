@@ -216,6 +216,12 @@ impl Engine {
         self.sim.is_some()
     }
 
+    /// Whether the device runs only when `advance` is called: then a command sent now
+    /// has taken effect by the next `advance`, and no older position can still arrive.
+    pub fn stepped(&self) -> bool {
+        self.sim.as_ref().is_some_and(|s| s.drive() == Drive::Stepped)
+    }
+
     /// Stops the stream. The transport keeps its position.
     pub fn close(&mut self) {
         self.wanted = false;
@@ -461,7 +467,7 @@ impl Engine {
         self.open_input()?;
         let recorder = self.recorder.as_ref().ok_or_else(|| Error("the recorder could not be started".into()))?;
         recorder.start(takes, self.round_trip);
-        if self.sim.as_ref().is_some_and(|s| s.drive() == Drive::Stepped) {
+        if self.stepped() {
             // Recording begins with the next buffer stepped, not whenever the worker wakes.
             recorder.pump();
         }

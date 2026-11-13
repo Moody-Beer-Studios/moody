@@ -35,6 +35,13 @@ scrim = "#0000006e"
 # Crossfades: the overlap of two items on one lane, tinted, with the fade curves drawn in it.
 crossfade = "#8fd3ff"
 
+# Level meters on track headers: the bar, the part of it from -6 dB up, the mark for a
+# sample at 0 dBFS, and the empty scale behind the bar.
+meter = "#52c28a"
+meter_hot = "#f2c14e"
+clip = "#e5484d"
+meter_back = "#ffffff0e"
+
 wave_ink = 0.0
 
 # Colours of new tracks, in the order they are handed out.

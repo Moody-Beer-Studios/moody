@@ -215,8 +215,10 @@ the instrument: a simulated device (an output that keeps time and an input that 
 known signal) runs the same path in tests and in the app, and the real devices are tried
 by hand afterwards.
 
-- A level meter on every track: output while playing, input while armed.
-- The waveform drawn while recording.
+- Done: a level meter on every track, output while playing and input while armed, with a
+  peak hold and a clip mark. A folder shows its loudest child until it has a bus (M3).
+- Done: the waveform drawn while recording.
+- Done: the simulated device. `MOODY_DEVICE=sim` runs the app on it.
 
 **Finding things without the palette** (M2) — the band will not start from `⌘K`:
 

@@ -41,6 +41,12 @@ pub(crate) struct Theme {
     pub scrim: Color32,
     /// The tinted region over two overlapping items, and the curves in it.
     pub crossfade: Color32,
+    /// Level meters: the bar, the part of it from -6 dB up, the mark for a sample at 0 dBFS,
+    /// and the empty scale behind the bar.
+    pub meter: Color32,
+    pub meter_hot: Color32,
+    pub clip: Color32,
+    pub meter_back: Color32,
     /// How much of `text` is mixed into waveforms: bright track colours need some on a
     /// pale lane.
     pub wave_ink: f32,
@@ -50,7 +56,7 @@ pub(crate) struct Theme {
 
 /// The tokens that are colours, in the order of the built-in files.
 #[cfg(test)]
-const COLOURS: [&str; 17] = [
+const COLOURS: [&str; 21] = [
     "bg",
     "panel",
     "lane",
@@ -68,6 +74,10 @@ const COLOURS: [&str; 17] = [
     "beat_line",
     "scrim",
     "crossfade",
+    "meter",
+    "meter_hot",
+    "clip",
+    "meter_back",
 ];
 
 impl Theme {
@@ -90,6 +100,10 @@ impl Theme {
             "beat_line" => &mut self.beat_line,
             "scrim" => &mut self.scrim,
             "crossfade" => &mut self.crossfade,
+            "meter" => &mut self.meter,
+            "meter_hot" => &mut self.meter_hot,
+            "clip" => &mut self.clip,
+            "meter_back" => &mut self.meter_back,
             _ => return None,
         })
     }
@@ -235,6 +249,10 @@ pub(crate) fn builtin(name: &str) -> Option<Theme> {
         beat_line: Color32::TRANSPARENT,
         scrim: Color32::TRANSPARENT,
         crossfade: Color32::TRANSPARENT,
+        meter: Color32::TRANSPARENT,
+        meter_hot: Color32::TRANSPARENT,
+        clip: Color32::TRANSPARENT,
+        meter_back: Color32::TRANSPARENT,
         wave_ink: 0.0,
         tracks: Vec::new(),
     };

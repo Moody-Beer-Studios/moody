@@ -7,6 +7,7 @@ use crate::keymap::{Chord, HEADER, Keymap, base};
 use crate::lanes::Lanes;
 use crate::loader::Loader;
 use crate::machine::{Machine, pair};
+use crate::meter::{Meter, MeterReading};
 use crate::palette::Palette;
 use crate::settings::{self, Settings};
 use crate::takes::Takes;
@@ -40,6 +41,54 @@ pub(crate) const DRAW: usize = 6;
 
 /// What a track records from when it has not been given an input.
 pub(crate) const DEFAULT_INPUT: Input = Input { first: 1, count: 1 };
+
+/// What a recording has written so far, to draw its waveform as it grows (from the
+/// engine's min/max bins), and for the moment after it ends until the new item's own
+/// peaks are there.
+pub(crate) struct LiveWave {
+    pub track: TrackId,
+    /// Which recording of the engine this is; another one means the bins are not these.
+    recording: u64,
+    /// Where the take's first frame is on the timeline, once known.
+    pub start: Option<f64>,
+    /// Per channel of the take, bins of `LIVE_BINS_PER_SECOND` from `start`.
+    pub channels: Vec<Vec<(f32, f32)>>,
+    /// Once the recording is over: the item's source, and the stretch it covers.
+    ended: Option<(SourceId, f64, f64)>,
+}
+
+impl LiveWave {
+    /// How many bins there are.
+    pub fn bins(&self) -> usize {
+        self.channels.first().map_or(0, Vec::len)
+    }
+
+    /// The stretch of the timeline that is left to draw once the recording is over.
+    pub fn ended(&self) -> Option<(f64, f64)> {
+        self.ended.map(|(_, from, until)| (from, until))
+    }
+
+    /// The lowest and highest sample over all channels from `t0` to `t1` seconds on the
+    /// timeline; `None` where there are no bins (yet).
+    pub fn range(&self, t0: f64, t1: f64) -> Option<(f32, f32)> {
+        let per = moody_engine::LIVE_BINS_PER_SECOND;
+        let start = self.start?;
+        let (a, b) = ((t0 - start) * per, (t1 - start) * per);
+        let n = self.bins();
+        if n == 0 || b < 0.0 || a >= n as f64 {
+            return None;
+        }
+        let a = a.max(0.0) as usize;
+        let b = (b.ceil() as usize).clamp(a + 1, n);
+        let mut out = (0.0f32, 0.0f32);
+        for channel in &self.channels {
+            for (lo, hi) in &channel[a..b.min(channel.len())] {
+                out = (out.0.min(*lo), out.1.max(*hi));
+            }
+        }
+        Some(out)
+    }
+}
 
 /// A recording in progress.
 struct Recording {
@@ -240,6 +289,13 @@ pub struct App {
     input_wanted: bool,
     /// The input level, for the status line.
     input_peak: f32,
+    /// What each track's meter shows, from the peaks the engine gave last frame.
+    meters: HashMap<TrackId, Meter>,
+    /// The window time the meters were last fed, and whether any of them is lit.
+    meter_at: f64,
+    meters_lit: bool,
+    /// The waveforms of the recording in progress, a take each in the order of its tracks.
+    pub(crate) live: Vec<LiveWave>,
     /// The last position the engine reported and when it changed, to move the playhead
     /// smoothly between audio callbacks.
     heard: (f64, Instant),
@@ -367,6 +423,10 @@ impl App {
             latency_pair: None,
             input_wanted: false,
             input_peak: 0.0,
+            meters: HashMap::new(),
+            meter_at: 0.0,
+            meters_lit: false,
+            live: Vec::new(),
             heard: (0.0, Instant::now()),
             hold_until: None,
             play_origin: None,
@@ -460,7 +520,8 @@ impl App {
     fn seek(&mut self, secs: f64) {
         self.engine.seek(secs);
         self.heard = (secs, Instant::now());
-        self.hold_until = Some(Instant::now() + Duration::from_millis(80));
+        // A device's next callback may still report where it was; a stepped one cannot.
+        self.hold_until = (!self.engine.stepped()).then(|| Instant::now() + Duration::from_millis(80));
     }
 
     fn toggle_play(&mut self) {
@@ -502,9 +563,113 @@ impl App {
 
     /// The stretch of the timeline the recording on `track` has taken so far, if one is
     /// running: from the punch-in point, growing with the playhead up to the punch-out.
-    pub(crate) fn recording_span(&self, track: TrackId) -> Option<(f64, f64)> {
+    pub fn recording_span(&self, track: TrackId) -> Option<(f64, f64)> {
         let r = self.recording.as_ref().filter(|r| r.tracks.contains(&track))?;
         Some((r.punch.from, r.tail.map_or_else(|| r.punch.end_at(self.cursor()), |(_, until)| until)))
+    }
+
+    /// Fetches the bins the recording has written since the last frame.
+    fn read_live(&mut self) {
+        let Some(recording) = &self.recording else { return };
+        let have = self.live.iter().map(LiveWave::bins).min().unwrap_or(0);
+        let takes = self.engine.live_takes(have);
+        if takes.len() != recording.tracks.len() {
+            return;
+        }
+        let fresh = takes.first().is_some_and(|t| self.live.first().is_none_or(|w| w.recording != t.recording));
+        if fresh || self.live.len() != takes.len() {
+            self.live.clear();
+            if fresh && have > 0 {
+                // Bins from the middle of a recording that is not ours: ask again from the start.
+                return;
+            }
+            for (track, take) in recording.tracks.iter().zip(&takes) {
+                self.live.push(LiveWave {
+                    track: *track,
+                    recording: take.recording,
+                    start: take.start,
+                    channels: vec![Vec::new(); take.channels.len()],
+                    ended: None,
+                });
+            }
+        }
+        for (wave, take) in self.live.iter_mut().zip(takes) {
+            wave.start = take.start;
+            wave.channels.resize(take.channels.len(), Vec::new());
+            for (mine, new) in wave.channels.iter_mut().zip(take.channels) {
+                // Only whole runs of bins are added; if the engine's do not follow ours, start over.
+                if take.first <= mine.len() {
+                    mine.truncate(take.first);
+                    mine.extend(new);
+                } else {
+                    mine.clear();
+                }
+            }
+        }
+    }
+
+    /// Reads the engine's peaks once and moves every track's meter on: an armed track
+    /// shows the input channels it records from, any other its output.
+    fn update_meters(&mut self, ctx: &egui::Context, now: f64) {
+        let output = self.engine.take_track_peaks();
+        let input = self.engine.take_input_peaks();
+        let composition = self.session.project().composition(self.session.view().composition);
+        let tracks: Vec<(TrackId, Option<Input>)> = composition
+            .map(|c| {
+                let all = c.tracks_flat().into_iter();
+                all.map(|(t, _)| (t.id, t.props.armed.then(|| t.props.input.unwrap_or(DEFAULT_INPUT)))).collect()
+            })
+            .unwrap_or_default();
+        self.meters.retain(|id, _| tracks.iter().any(|(t, _)| t == id));
+        for (id, armed) in tracks {
+            let (is_input, channels, peaks) = match armed {
+                Some(armed) => {
+                    let at = |n: usize| input.get((armed.first as usize).saturating_sub(1) + n).copied().unwrap_or(0.0);
+                    match armed.count {
+                        1 => (true, 1, [at(0); 2]),
+                        _ => (true, 2, [at(0), at(1)]),
+                    }
+                }
+                None => (false, 2, output.iter().find(|(t, _)| *t == id).map_or([0.0; 2], |(_, p)| *p)),
+            };
+            let meter = self.meters.entry(id).or_insert_with(|| Meter::new(is_input, channels, now));
+            if !meter.is(is_input, channels) {
+                *meter = Meter::new(is_input, channels, now);
+            }
+            meter.feed(peaks, now);
+        }
+        self.meter_at = now;
+        self.meters_lit = self.meters.values().any(|m| m.lit(now));
+        if self.meters_lit {
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
+    }
+
+    /// What the meter on `track`'s header shows, when it has one.
+    pub fn meter(&self, track: TrackId) -> Option<MeterReading> {
+        self.meters.get(&track).map(|m| m.reading(self.meter_at))
+    }
+
+    /// Whether any meter shows something, so that the window keeps redrawing; when none
+    /// does, the meters leave the window to sleep.
+    pub fn meters_lit(&self) -> bool {
+        self.meters_lit
+    }
+
+    /// How many bins of its waveform the recording on `track` has, once it has begun.
+    pub fn live_bins(&self, track: TrackId) -> usize {
+        self.live.iter().find(|w| w.track == track).map_or(0, LiveWave::bins)
+    }
+
+    /// Where the first frame of the recording on `track` is on the timeline.
+    pub fn live_start(&self, track: TrackId) -> Option<f64> {
+        self.live.iter().find(|w| w.track == track).and_then(|w| w.start)
+    }
+
+    /// Runs the simulated device (`Drive::Stepped`) on for `secs`, on this thread. Does
+    /// nothing on any other device.
+    pub fn advance_device(&mut self, secs: f64) {
+        self.engine.advance(secs);
     }
 
     /// Whether the transport is running.
@@ -644,6 +809,7 @@ impl App {
         if let Err(e) = self.engine.record(takes) {
             return self.message = format!("cannot record: {e}");
         }
+        self.live.clear();
         let punch = self.record_plan();
         self.recording = Some(Recording { punch, tracks, tail: None });
         self.message.clear();
@@ -697,8 +863,12 @@ impl App {
 
     /// Stops the transport, finishes the files and puts them on their tracks.
     fn finish_recording(&mut self) {
-        let Some(recording) = self.recording.take() else { return };
+        let Some(recording) = self.recording.as_ref() else { return };
         let until = recording.tail.map_or_else(|| recording.punch.end_at(self.cursor()), |(_, until)| until);
+        // What came in since the last frame belongs to the waveform too.
+        self.read_live();
+        let mut waves = std::mem::take(&mut self.live);
+        let Some(recording) = self.recording.take() else { return };
         let done = self.engine.finish();
         self.engine.stop();
         self.playing = false;
@@ -746,8 +916,14 @@ impl App {
             };
             self.loader.load(source.id, take.path.clone(), hash);
             notes.push(format!("round trip {:.1} ms", take.round_trip * 1e3));
+            if let Some(wave) = waves.iter_mut().find(|w| w.track == *track) {
+                wave.ended = Some((source.id, recording.punch.from, until));
+            }
             recorded.push(Recorded { track: *track, source, file_start, from: recording.punch.from, until });
         }
+        // Kept until the item's own peaks are loaded, so that its waveform does not blink.
+        waves.retain(|w| w.ended.is_some());
+        self.live = waves;
         notes.dedup();
         self.message = notes.join(" · ");
         if !recorded.is_empty()
@@ -1500,6 +1676,13 @@ impl App {
             self.input_peak = self.engine.take_input_peak().max(self.input_peak * 0.9);
             ctx.request_repaint_after(Duration::from_millis(50));
         }
+        let window_now = ctx.input(|i| i.time);
+        self.update_meters(ctx, window_now);
+        if self.recording.is_some() {
+            self.read_live();
+        }
+        let (peaks, waiting) = (&self.peaks, self.loader.waiting);
+        self.live.retain(|w| w.ended.is_none_or(|(source, ..)| waiting > 0 && !peaks.contains_key(&source)));
         if self.playing && !self.gliding {
             let now = Instant::now();
             if self.hold_until.is_some_and(|until| now >= until) {

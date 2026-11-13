@@ -2,8 +2,9 @@
 //! smart zones) is the one tuned in the M0 spike; what is new is that it shows the real
 //! project and that every gesture ends up as an action.
 
-use crate::app::{App, DEFAULT_INPUT, DRAW, ERASE, GLUE, MAX_TRACK_H, MIN_TRACK_H, MUTE, RANGE, Rename, SELECT, SPLIT};
+use crate::app::{App, DEFAULT_INPUT, DRAW, ERASE, GLUE, LiveWave, MAX_TRACK_H, MIN_TRACK_H, MUTE, RANGE, Rename, SELECT, SPLIT};
 use crate::field::TextField;
+use crate::meter::{self, MeterReading};
 use crate::takes::Canvas;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
@@ -337,11 +338,21 @@ fn curve(fade: &Fade, x: f64) -> f32 {
     fade.gain(x) as f32
 }
 
+/// What the meter at the right edge of a header takes: two bars of 3 points, a point
+/// between, and some air before the buttons and the edge.
+const METER_ROOM: f32 = 5.0;
+
+/// The meter strip of a header whose row spans `y0..y1` and ends at `right`: clear of the
+/// grip at the lower edge, with the clip mark in its top three points.
+fn meter_strip(right: f32, y0: f32, y1: f32) -> Rect {
+    Rect::from_min_max(pos2(right - 10.0, y0 + 4.0), pos2(right - 3.0, y1 - GRIP - 3.0))
+}
+
 /// The mute, solo and record-arm buttons of a track header whose row spans `y0..y1` and
 /// ends at `right`.
 fn header_buttons(right: f32, y0: f32, y1: f32) -> [Rect; 3] {
     let cy = (y0 + y1) * 0.5;
-    [2.0, 1.0, 0.0].map(|n: f32| Rect::from_center_size(pos2(right - 18.0 - n * 22.0, cy), egui::vec2(18.0, 16.0)))
+    [2.0, 1.0, 0.0].map(|n: f32| Rect::from_center_size(pos2(right - METER_ROOM - 18.0 - n * 22.0, cy), egui::vec2(18.0, 16.0)))
 }
 
 /// Where a header shows the input its track records from, left of the buttons.
@@ -354,6 +365,34 @@ fn input_name(input: Input) -> String {
         1 => format!("in {}", input.first),
         n => format!("in {}–{}", input.first, input.first + n - 1),
     }
+}
+
+/// A meter in `strip`: a faint scale, the bar of each channel from the foot up (hot from
+/// -6 dB), the peak-hold line, and the clip mark in the top three points.
+fn draw_meter(painter: &egui::Painter, strip: Rect, reading: &MeterReading, theme: &crate::theme::Theme) {
+    let scale = Rect::from_min_max(pos2(strip.left(), strip.top() + 4.0), strip.max);
+    let height = |db: f32| scale.height() * ((db - meter::FLOOR) / -meter::FLOOR).clamp(0.0, 1.0);
+    let at = |db: f32| scale.bottom() - height(db);
+    let bars: &[f32] = if reading.channels == 1 { &[2.0] } else { &[0.0, 4.0] };
+    for (n, dx) in bars.iter().enumerate() {
+        let (left, width) = (strip.left() + dx, 3.0);
+        let column = |top: f32, bottom: f32| Rect::from_min_max(pos2(left, top), pos2(left + width, bottom));
+        painter.rect_filled(column(scale.top(), scale.bottom()), 0.0, theme.meter_back);
+        let (db, hold) = (reading.db[n], reading.hold[n]);
+        if db > meter::FLOOR {
+            painter.rect_filled(column(at(db.min(meter::HOT)), scale.bottom()), 0.0, theme.meter);
+            if db > meter::HOT {
+                painter.rect_filled(column(at(db), at(meter::HOT)), 0.0, theme.meter_hot);
+            }
+        }
+        if hold > meter::FLOOR {
+            let y = at(hold).clamp(scale.top(), scale.bottom() - 1.0);
+            let colour = if hold >= meter::HOT { theme.meter_hot } else { theme.meter };
+            painter.rect_filled(column(y, y + 1.0), 0.0, colour);
+        }
+    }
+    let mark = Rect::from_min_max(strip.min, pos2(strip.right(), strip.top() + 3.0));
+    painter.rect_filled(mark, 0.0, if reading.clip { theme.clip } else { theme.meter_back });
 }
 
 impl App {
@@ -1221,6 +1260,31 @@ impl App {
         }
     }
 
+    /// The waveform of a recording so far in `r`, which begins at `from` seconds, one
+    /// column a point as `draw_wave` does; stops where the bins do.
+    pub(crate) fn draw_live_wave(&self, mesh: &mut Mesh, wave: &LiveWave, r: Rect, span: (f32, f32), ink: Color32, from: f64) {
+        let (cy, x0) = (r.center().y, r.left());
+        let amp = (r.height() * 0.5 - 1.0) * self.wave_zoom;
+        let limit = r.height() * 0.5;
+        let col = 1.0 / self.pps;
+        let base = mesh.vertices.len() as u32;
+        let mut n = 0u32;
+        let mut x = span.0;
+        while x <= span.1 {
+            let local = ((x - x0) as f64 / self.pps).max(0.0);
+            let Some((lo, hi)) = wave.range(from + local, from + local + col) else { break };
+            mesh.colored_vertex(pos2(x, cy - (hi * amp).clamp(0.5, limit)), ink);
+            mesh.colored_vertex(pos2(x, cy + (-lo * amp).clamp(0.5, limit)), ink);
+            if n > 0 {
+                let i = base + n * 2;
+                mesh.add_triangle(i - 2, i - 1, i);
+                mesh.add_triangle(i - 1, i + 1, i);
+            }
+            n += 1;
+            x += 1.0;
+        }
+    }
+
     pub(crate) fn timeline(&mut self, ui: &mut egui::Ui) {
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
         let rect = resp.rect;
@@ -1958,6 +2022,10 @@ impl App {
                         if on { app.theme.bg } else { app.theme.dim },
                     );
                 }
+                let strip = meter_strip(lanes.left() - 1.0, y0, y1 - 1.0);
+                if let (Some(reading), true) = (app.meter(*track_id), strip.height() > 14.0) {
+                    draw_meter(&head_clip, strip, &reading, &app.theme);
+                }
             }
 
             app.draw_disclosure(&canvas, track, place, y0);
@@ -2105,6 +2173,16 @@ impl App {
                     4.0,
                     tint([app.theme.armed.r(), app.theme.armed.g(), app.theme.armed.b()], 0.5, app.theme.lane),
                 );
+            }
+            // Its waveform so far, in the style of an item's; kept over the new item's place
+            // until the item has peaks of its own.
+            for wave in app.live.iter().filter(|w| w.track == *track_id) {
+                let span = wave.ended().or_else(|| app.recording_span(*track_id));
+                let Some((from, until)) = span else { continue };
+                let x0 = to_x(from);
+                let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(to_x(until).max(x0 + 1.0), y1 - 3.0));
+                let ink = app.theme.wave(tint(colour, 1.0, app.theme.lane));
+                app.draw_live_wave(&mut mesh, wave, r, (x0.max(lanes.left()).floor(), r.right().min(lanes.right())), ink, from);
             }
             if track.has_takes() {
                 app.draw_boundaries(&canvas, track, y0, hover);

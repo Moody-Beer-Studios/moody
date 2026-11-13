@@ -83,6 +83,15 @@ Every track has a height of its own: dragging the lower edge of a header sets it
 selected tracks when the header is one of them, and a double-click there puts it back to
 the default. The zoom gestures still scale all tracks together.
 
+Every track header has a **level meter** at its right edge, clear of the buttons and the grip:
+two thin bars, left and right (one for a mono input), on a scale from -60 dB to 0 dB, drawn
+in the hot colour from -6 dB up. A thin line holds the highest level for 1.5 s, and a mark at
+the top lights for 2 s after a sample at 0 dBFS. An armed track shows the input channels it
+records from (channel 1 when none is set); any other track shows its output after fader and
+pan, and a muted one stays empty. Bars jump up at once and fall at 20 dB a second. Take-lane
+rows have no meter. The colours are the `meter`, `meter_hot`, `clip` and `meter_back` tokens.
+While a take is recorded, its waveform grows in the recording area as it comes in.
+
 A single track can be hidden and shown again without a visibility set. Hidden tracks keep
 playing, and the foot of the track list says how many are hidden and brings them back.
 How hiding is reached from the header, and how it sits with visibility sets, still needs a
