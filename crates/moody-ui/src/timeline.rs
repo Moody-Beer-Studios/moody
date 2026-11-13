@@ -4,7 +4,6 @@
 
 use crate::app::{App, DEFAULT_INPUT, DRAW, ERASE, GLUE, MAX_TRACK_H, MIN_TRACK_H, MUTE, RANGE, Rename, SELECT, SPLIT};
 use crate::field::TextField;
-use crate::lanes::GLOBAL_H;
 use crate::takes::Canvas;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
@@ -194,6 +193,12 @@ pub(crate) enum Press {
         base: f32,
         tracks: Vec<TrackId>,
         before: BTreeMap<TrackId, f32>,
+    },
+    /// A drag of the lower edge of the Tempo lane's header: `at` is where the press was
+    /// and `base` how tall the lane was then, which Escape puts back.
+    TempoGrip {
+        at: f32,
+        base: f32,
     },
     /// Drawing the time range, or dragging one of its edges: `anchor` is the end that stays.
     Range {
@@ -904,7 +909,7 @@ impl App {
     /// the lower half of the ruler.
     pub(crate) fn range_markers(&self, lanes: Rect) -> Option<(Pos2, Pos2)> {
         let (start, end) = self.session.view().range?;
-        let y = crate::lanes::ruler_rect(lanes).top() + RULER_H * 0.75;
+        let y = self.ruler_rect(lanes).top() + RULER_H * 0.75;
         let x = |t: f64| lanes.left() + ((t - self.scroll_t) * self.pps) as f32;
         Some((pos2(x(start), y), pos2(x(end), y)))
     }
@@ -986,7 +991,7 @@ impl App {
     fn marker_at(&self, p: Pos2, lanes: Rect) -> Option<f64> {
         let (start, end) = self.session.view().range?;
         let (a, b) = self.range_markers(lanes)?;
-        let ruler = crate::lanes::ruler_rect(lanes);
+        let ruler = self.ruler_rect(lanes);
         let near = |m: Pos2| (m.x - p.x).abs() <= 6.0 && p.y >= ruler.top() + RULER_H * 0.5 && p.y < ruler.bottom();
         match (near(a), near(b)) {
             (true, true) => Some(if (a.x - p.x).abs() <= (b.x - p.x).abs() { end } else { start }),
@@ -1219,7 +1224,7 @@ impl App {
     pub(crate) fn timeline(&mut self, ui: &mut egui::Ui) {
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
         let rect = resp.rect;
-        let lanes = Rect::from_min_max(pos2(rect.left() + HEADER_W, rect.top() + RULER_H + GLOBAL_H), rect.max);
+        let lanes = Rect::from_min_max(pos2(rect.left() + HEADER_W, rect.top() + RULER_H + self.global_h()), rect.max);
         let (mods, hover, pressed, down, released) = ui.input(|i| {
             (
                 i.modifiers,
@@ -1449,6 +1454,8 @@ impl App {
                     let click_clears = self.tool == RANGE && !edge && !on_band;
                     self.press = Press::Range { anchor, at: p, moved: false, before, click_clears, click_toggles: on_band };
                 }
+            } else if self.tempo_grip_at(lanes, p) && self.rename.is_none() {
+                self.press_tempo_grip(p, now);
             } else if let Some(track) = self.grip_at(lanes, p).filter(|_| self.rename.is_none()) {
                 self.press_grip(track, p, now);
             } else if let Some(folder) = self.disclosure_at(lanes, p, &rows) {
@@ -1614,6 +1621,7 @@ impl App {
             self.drag_range(p, lanes, snap);
             self.drag_header(p, lanes, &rows);
             self.drag_grip(p);
+            self.drag_tempo_grip(p);
             self.drag_takes(p, lanes, snap);
             self.drag_band(p, lanes, mods.shift || mods.command);
         }
@@ -1749,8 +1757,9 @@ impl App {
             .or(hit.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone))
             .or(comp_hit.as_ref().map(|h| h.zone))
             .or(lane_edge);
-        let grip = matches!(self.press, Press::Grip { .. })
-            || (matches!(self.press, Press::None) && over.is_some_and(|p| self.grip_at(lanes, p).is_some()));
+        let grip = matches!(self.press, Press::Grip { .. } | Press::TempoGrip { .. })
+            || (matches!(self.press, Press::None)
+                && over.is_some_and(|p| self.grip_at(lanes, p).is_some() || self.tempo_grip_at(lanes, p)));
         if grip {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
         } else if let Some(zone) = x_zone {

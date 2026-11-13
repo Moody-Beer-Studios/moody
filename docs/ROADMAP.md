@@ -133,8 +133,10 @@ rest of what is listed here has only been tested headless:
   `tempo.move_signature` and `tempo.remove_signature`
   keep every musical item on its beat; `item.set_timebase` makes an item absolute. The
   Tempo lane under the ruler shows the points (steps as steps, ramps as slopes) and
-  signatures and edits them in place: a point drags to another bar and up or down for its
-  tempo, `⌥`-click switches it between step and ramp, and the Draw tool adds one.
+  edits them in place: a point drags to another bar and up or down for its tempo,
+  `⌥`-click switches it between step and ramp, and the Draw tool adds one. The
+  signatures have a Signature lane of their own above it, as in Cubase, and the Tempo
+  lane's height is dragged from the lower edge of its header.
   *Decision:* positions are stored in seconds and musical items are re-placed when the map
   changes, rather than stored as rational beats as ARCHITECTURE §5 says. Revisit with MIDI.
 - Sections (M-3): named, coloured regions and markers in a lane under the ruler. Drag to
@@ -205,8 +207,8 @@ counted), and "open a copy" for a locked project.
 
 What using it turned up ([OBSERVATIONS.md](OBSERVATIONS.md)), placed where it will be
 done. (Two groups are done already: small fixes to editing, and fades and the tempo lane.
-Left undecided from the second: whether a tempo point should hold a tempo and a signature
-together, as in Reaper; they are separate things today.)
+Decided from the second: a Signature lane and a Tempo lane of their own, as in Cubase,
+rather than one point holding both as in Reaper; done.)
 
 **The session at the instrument** (M2) — together with R-6, R-8 and E-7 above, since all of
 it needs real devices and shares the path from the audio thread to the window:

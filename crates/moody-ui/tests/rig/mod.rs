@@ -310,10 +310,33 @@ impl Rig {
         pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.sections.center().y)
     }
 
-    /// The point in the Tempo lane `dx` points right of the start of the timeline.
+    /// The point in the Signature lane `dx` points right of the start of the timeline.
+    pub fn in_signatures(&self, dx: f32) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() + dx, l.signatures.center().y)
+    }
+
+    /// The point in the Tempo lane `dx` points right of the start of the timeline, `down`
+    /// of the way from its top to its foot.
+    pub fn in_tempo_at(&self, dx: f32, down: f32) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() + dx, l.tempo.top() + down * l.tempo.height())
+    }
+
+    /// The point in the Tempo lane `dx` points right of the start of the timeline, at the
+    /// height its tempo is drawn at there.
     pub fn in_tempo(&self, dx: f32) -> Pos2 {
         let l = self.app.layout();
-        pos2(l.lanes.left() + dx, l.tempo.center().y)
+        let map = self.tempo();
+        let bpm = map.bpm_at(map.beat_at(l.scroll_t + dx as f64 / l.pps));
+        pos2(l.lanes.left() + dx, self.app.tempo_dot_y(bpm))
+    }
+
+    /// A point in the header of the Tempo lane at its lower edge, where its height is
+    /// dragged from.
+    pub fn tempo_grip(&self) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() - 100.0, l.tempo.bottom() - 2.0)
     }
 
     /// A drag with the Draw tool, and back to the Select tool.

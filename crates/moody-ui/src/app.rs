@@ -189,6 +189,8 @@ pub struct App {
     /// The track whose header's lower edge was pressed last, and when: a second press soon
     /// after puts its height back.
     pub(crate) grip_click: Option<(TrackId, f64)>,
+    /// When the grip of the Tempo lane was last pressed, to tell a double click.
+    pub(crate) tempo_grip_click: Option<f64>,
     /// The crossfade last clicked (by its earlier item) and when: a second click soon
     /// after cycles its shape.
     pub(crate) crossfade_click: Option<(moody_model::ItemId, f64)>,
@@ -247,6 +249,8 @@ pub struct App {
     pub(crate) pps: f64,
     pub(crate) scroll_t: f64,
     pub(crate) track_h: f32,
+    /// The height of the Tempo lane, which is dragged. View state like the track heights.
+    pub(crate) tempo_h: f32,
     /// Tracks of a height of their own: the factor of `track_h` each has. View state, not
     /// the document, kept with the rest of the view.
     pub(crate) track_scale: BTreeMap<TrackId, f32>,
@@ -319,6 +323,8 @@ impl App {
             takes: Takes::default(),
             header_click: None,
             grip_click: None,
+            tempo_grip_click: None,
+            tempo_h: crate::lanes::TEMPO_H,
             crossfade_click: None,
             fade_click: None,
             track_anchor: None,
@@ -893,6 +899,7 @@ impl App {
             self.scroll_t = view.scroll_t;
             self.scroll_y = view.scroll_y as f32;
             self.track_h = view.track_h as f32;
+            self.tempo_h = view.tempo_h as f32;
             self.session.view_mut().cursor = view.cursor;
             let project = self.session.project();
             self.track_scale =
@@ -912,6 +919,7 @@ impl App {
             scroll_t: self.scroll_t,
             scroll_y: self.scroll_y as f64,
             track_h: self.track_h as f64,
+            tempo_h: self.tempo_h as f64,
             scales: self
                 .track_scale
                 .iter()
@@ -1230,6 +1238,9 @@ impl App {
         } else if let Press::Grip { before, .. } = &self.press {
             // The heights the drag started from.
             self.track_scale = before.clone();
+            self.press = Press::None;
+        } else if let Press::TempoGrip { base, .. } = self.press {
+            self.tempo_h = base;
             self.press = Press::None;
         } else if let Press::Range { before, .. } = self.press {
             self.session.view_mut().range = before;
@@ -1675,10 +1686,11 @@ impl eframe::App for App {
 #[derive(Clone, Debug)]
 pub struct Layout {
     /// The area the track lanes are drawn in; the headers are to its left, and above it
-    /// are the Tempo lane, the Sections lane and the ruler.
+    /// are the Tempo, Signature and Sections lanes and the ruler.
     pub lanes: egui::Rect,
     pub ruler: egui::Rect,
     pub sections: egui::Rect,
+    pub signatures: egui::Rect,
     pub tempo: egui::Rect,
     /// Points per second.
     pub pps: f64,
@@ -1728,9 +1740,10 @@ impl App {
     pub fn layout(&self) -> Layout {
         Layout {
             lanes: self.lanes,
-            ruler: crate::lanes::ruler_rect(self.lanes),
-            sections: crate::lanes::sections_rect(self.lanes),
-            tempo: crate::lanes::tempo_rect(self.lanes),
+            ruler: self.ruler_rect(self.lanes),
+            sections: self.sections_rect(self.lanes),
+            signatures: self.signatures_rect(self.lanes),
+            tempo: self.tempo_rect(self.lanes),
             pps: self.pps,
             scroll_t: self.scroll_t,
             track_h: self.track_h,

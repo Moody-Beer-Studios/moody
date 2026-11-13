@@ -8,13 +8,15 @@ use std::fs;
 use std::path::Path;
 
 /// Horizontal zoom (points per second), horizontal and vertical scroll, track height,
-/// the factor of it that tracks of a height of their own have, and playhead position.
+/// the factor of it that tracks of a height of their own have, the height of the Tempo
+/// lane, and playhead position.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ViewState {
     pub pps: f64,
     pub scroll_t: f64,
     pub scroll_y: f64,
     pub track_h: f64,
+    pub tempo_h: f64,
     pub scales: BTreeMap<TrackId, f64>,
     pub cursor: f64,
 }
@@ -26,6 +28,7 @@ impl ViewState {
             && within(self.scroll_t, 0.0, 1e7)
             && within(self.scroll_y, 0.0, 1e7)
             && within(self.track_h, 16.0, 260.0)
+            && within(self.tempo_h, 20.0, 240.0)
             && within(self.cursor, 0.0, 1e7)
     }
 
@@ -38,6 +41,8 @@ impl ViewState {
             scroll_t: get("scroll_t")?,
             scroll_y: get("scroll_y")?,
             track_h: get("track_h")?,
+            // Missing in files from before the lane could be resized: the default.
+            tempo_h: get("tempo_h").unwrap_or(crate::lanes::TEMPO_H as f64),
             // Missing in files from before tracks had a height of their own; an entry that
             // cannot be read is the default height, not a reason to lose the rest.
             scales: value
@@ -58,7 +63,7 @@ impl ViewState {
         let scales: BTreeMap<String, f64> = self.scales.iter().map(|(id, f)| (id.to_string(), *f)).collect();
         let text = json!({
             "pps": self.pps, "scroll_t": self.scroll_t, "scroll_y": self.scroll_y,
-            "track_h": self.track_h, "track_scales": scales, "cursor": self.cursor,
+            "track_h": self.track_h, "tempo_h": self.tempo_h, "track_scales": scales, "cursor": self.cursor,
         });
         if let Some(dir) = file.parent() {
             let _ = fs::create_dir_all(dir);
@@ -76,7 +81,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("moody-viewfile-{}", std::process::id()));
         let file = dir.join(".moody").join("view.json");
         let scales = BTreeMap::from([(TrackId::new(), 1.5)]);
-        let view = ViewState { pps: 120.0, scroll_t: 3.5, scroll_y: 10.0, track_h: 90.0, scales, cursor: 2.0 };
+        let view = ViewState { pps: 120.0, scroll_t: 3.5, scroll_y: 10.0, track_h: 90.0, tempo_h: 120.0, scales, cursor: 2.0 };
         view.write(&file);
         assert_eq!(ViewState::read(&file), Some(view.clone()));
 
@@ -84,7 +89,7 @@ mod tests {
         let id = TrackId::new();
         let old = r#"{"pps":120,"scroll_t":0,"scroll_y":0,"track_h":72,"cursor":0}"#;
         fs::write(&file, old).unwrap();
-        assert_eq!(ViewState::read(&file).map(|v| v.scales), Some(BTreeMap::new()));
+        assert_eq!(ViewState::read(&file).map(|v| (v.scales, v.tempo_h)), Some((BTreeMap::new(), crate::lanes::TEMPO_H as f64)));
         let mixed = format!(
             r#"{{"pps":120,"scroll_t":0,"scroll_y":0,"track_h":72,"cursor":0,"track_scales":{{"{id}":2.0,"x":1.5,"{}":-3}}}}"#,
             TrackId::new()

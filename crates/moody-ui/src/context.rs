@@ -4,7 +4,6 @@
 //! thing, run through the same path as the palette (`App::run_menu_with`).
 
 use crate::app::App;
-use crate::lanes::ruler_rect;
 use crate::menu::MenuItem;
 use eframe::egui::{self, Align2, Color32, FontId, Key, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_model::{CompId, ItemId, LaneId, SectionId};
@@ -35,8 +34,9 @@ pub(crate) enum Target {
     /// A tempo point or a signature, by the bar it is at counted from 1.
     Tempo(u32),
     Signature(u32),
-    /// The part of the Sections or Tempo lane that holds nothing.
+    /// The part of the Sections, Signature or Tempo lane that holds nothing.
     SectionsLane,
+    SignatureLane,
     TempoLane,
     /// The part of a track lane that holds nothing.
     EmptyLane,
@@ -126,12 +126,12 @@ const RULER: &[&str] = &[
 ];
 const SECTION: &[&str] = &["section.rename", "section.set_colour", "-", "section.add", "marker.add", "-", "section.remove"];
 const MARKER: &[&str] = &["section.rename", "section.set_colour", "-", "marker.add", "-", "section.remove"];
-const TEMPO: &[&str] = &["tempo.set", "tempo.move_point", "tempo.remove_point", "-", "tempo.set_signature", "-", "click.toggle"];
-const SIGNATURE: &[&str] =
-    &["tempo.set_signature", "tempo.move_signature", "tempo.remove_signature", "-", "tempo.set", "-", "click.toggle"];
+const TEMPO: &[&str] = &["tempo.set", "tempo.move_point", "tempo.remove_point", "-", "click.toggle"];
+const SIGNATURE: &[&str] = &["tempo.set_signature", "tempo.move_signature", "tempo.remove_signature"];
 const SECTIONS_LANE: &[&str] =
     &["section.add", "marker.add", "-", "cursor.previous_section", "cursor.next_section", "-", "range.from_selection"];
-const TEMPO_LANE: &[&str] = &["tempo.set", "tempo.set_signature", "-", "click.toggle", "click.add_region"];
+const SIGNATURE_LANE: &[&str] = &["tempo.set_signature"];
+const TEMPO_LANE: &[&str] = &["tempo.set", "-", "click.toggle", "click.add_region"];
 const EMPTY_LANE: &[&str] = &[
     "select.all_items",
     "range.from_selection",
@@ -163,6 +163,7 @@ pub(crate) const LISTS: &[&[&str]] = &[
     TEMPO,
     SIGNATURE,
     SECTIONS_LANE,
+    SIGNATURE_LANE,
     TEMPO_LANE,
     EMPTY_LANE,
 ];
@@ -183,6 +184,7 @@ impl Target {
             Target::Tempo(_) => TEMPO,
             Target::Signature(_) => SIGNATURE,
             Target::SectionsLane => SECTIONS_LANE,
+            Target::SignatureLane => SIGNATURE_LANE,
             Target::TempoLane => TEMPO_LANE,
             Target::EmptyLane => EMPTY_LANE,
         }
@@ -280,7 +282,7 @@ impl App {
             let secs = app.place_near(at(app), snap, &app.snap_points(false, false));
             app.act("cursor.set", json!({ "seconds": secs }));
         };
-        if ruler_rect(lanes).contains(p) {
+        if self.ruler_rect(lanes).contains(p) {
             place(self);
             return Some(Target::Ruler);
         }

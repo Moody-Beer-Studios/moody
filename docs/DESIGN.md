@@ -45,8 +45,8 @@ One window, four zones. See the *Arrange* artboard.
 
 - **Top bar** — project name, tool strip (`1`–`9`), transport, position, tempo/signature,
   click, pre-roll and punch toggles, lane toggles, action search.
-- **Global tracks** — pinned above the track list: bar ruler, Sections, Tempo (with
-  signatures), Click. They scroll horizontally with the timeline and never vertically.
+- **Global tracks** — pinned above the track list: bar ruler, Sections, Signature,
+  Tempo, Click. They scroll horizontally with the timeline and never vertically.
 - **Track list and timeline** — headers left, lanes right.
 - **Lower zone** — Mixer, Editor (audio or MIDI, depending on selection) or Render; one at a
   time, toggled with `⌘1`/`⌘2`/`⌘3`, resizable, detachable to a second window.
@@ -309,14 +309,23 @@ All editing is non-destructive: items are windows onto immutable source files.
 
 ## 9. Time: tempo, sections, click
 
-- **Tempo track** holds tempo points (step or ramp) and time signatures. A step is drawn as
-  a level that jumps at the next point, a ramp as a slope to it. A point drags sideways to
-  another bar (not onto another point; the first stays at the start) and up or down for its
-  tempo, half a bpm a point, in one undo step; `⌥`-click switches it between step and
-  ramp, a double-click types its value, and the Draw tool adds one at the bar and the
-  tempo under the pointer, on the lane's scale (lowest point at the foot, highest at the
-  top). Tempo and signature are separate points; whether one point should hold both is
-  undecided.
+- **Tempo track** holds tempo points (step or ramp) and nothing else. A step is drawn as
+  a level that jumps at the next point, a ramp as a slope to it, each point with its value
+  above it. A point drags sideways to another bar (not onto another point; the first stays
+  at the start) and up or down for its tempo, half a bpm a point whatever the lane's
+  height, in one undo step; `⌥`-click switches it between step and ramp, a double-click
+  types its value, and the Draw tool adds one at the bar and the tempo under the pointer,
+  on the lane's scale (lowest point at the foot, highest at the top). The lane is
+  resizable, from 20 to 240 points (44 to begin with): the lower edge of its header is a
+  grip like a track header's, a double-click on it puts the height back and Escape during
+  the drag restores it. Along the lane itself the foot belongs to the points, so only the
+  header has the grip. The height is view state, kept in `.moody/view.json`, not an undo
+  step.
+- **Signature track** is a lane of its own under Sections, as in Cubase, with a height of
+  one line that does not change. It holds the time signatures: a click picks one, a drag
+  carries it to another bar (`⌥` drag a copy), a double-click types its value or, on
+  nothing, adds one at the bar. Tempo and signature are separate points in separate lanes;
+  a point holding both, as in Reaper, was weighed and not chosen.
 - **Sections track** holds named, coloured regions (Intro, Verse…) and plain markers.
   Dragging a section moves that part of the song on every track; `⌥` drag duplicates it.
   Sections are the columns of the render matrix. A marker is drawn over the sections and

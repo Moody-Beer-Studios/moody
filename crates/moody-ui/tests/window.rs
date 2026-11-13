@@ -1202,9 +1202,9 @@ fn editing_a_tempo_in_its_lane_changes_the_map() {
     rig.key(Key::Z, CMD);
     assert_eq!(rig.tempo().points()[0].bpm, 120.0);
 
-    // The signature sits beside the tempo that starts at the same place.
+    // The signature has a lane of its own.
     rig.wait(1.0);
-    rig.double_click(rig.in_tempo(35.0));
+    rig.double_click(rig.in_signatures(10.0));
     assert_eq!(rig.app.lane_text(), Some("4/4"));
     rig.key(Key::Backspace, CMD);
     rig.text("6/8");
@@ -1854,10 +1854,10 @@ fn the_ruler_marks_the_range_and_either_marker_drags_that_edge_with_any_tool() {
 }
 
 #[test]
-fn alt_double_click_in_the_tempo_lane_edits_or_adds_a_signature_and_a_plain_one_still_edits_tempo() {
+fn double_click_in_the_signature_lane_edits_or_adds_a_signature_and_one_in_the_tempo_lane_still_edits_tempo() {
     let mut rig = Rig::new("signature-edit");
     // Bars are 120 points wide: the fourth begins at 360.
-    let in_bar_4 = rig.in_tempo(3.0 * 120.0 + 30.0);
+    let in_bar_4 = rig.in_signatures(3.0 * 120.0 + 30.0);
     rig.click(in_bar_4, ALT);
     rig.click(in_bar_4, ALT);
     assert_eq!(rig.app.lane_text(), Some("4/4"), "prefilled with the signature in force");
@@ -1870,7 +1870,7 @@ fn alt_double_click_in_the_tempo_lane_edits_or_adds_a_signature_and_a_plain_one_
     assert_eq!(rig.app.session().undo_title(), Some("Set time signature"));
     // The same as is in force at a bar of its own adds nothing, and Escape cancels.
     rig.wait(1.0);
-    let in_bar_6 = rig.in_tempo(5.0 * 120.0 + 60.0);
+    let in_bar_6 = rig.in_signatures(5.0 * 120.0 + 60.0);
     rig.click(in_bar_6, ALT);
     rig.click(in_bar_6, ALT);
     assert_eq!(rig.app.lane_text(), Some("6/8"));
@@ -1959,30 +1959,30 @@ fn a_drag_carries_a_signature_to_the_nearest_bar_that_has_none_and_alt_carries_a
     run(&mut rig, 6, 5);
     let bars = |rig: &Rig| rig.tempo().signatures().iter().map(|s| (s.bar + 1, s.beats_per_bar)).collect::<Vec<_>>();
     // The first signature, beside the first tempo, stays.
-    rig.drag(rig.in_tempo(30.0), rig.in_tempo(270.0), NONE);
+    rig.drag(rig.in_signatures(10.0), rig.in_signatures(250.0), NONE);
     assert_eq!(bars(&rig), [(1, 4), (3, 3), (6, 5)]);
     // Bars of 4/4 are 120 points wide: the third begins at 240. A little past the middle
     // of the fourth bar is nearest the fifth.
-    rig.drag(rig.in_tempo(245.0), rig.in_tempo(245.0 + 190.0), NONE);
+    rig.drag(rig.in_signatures(245.0), rig.in_signatures(245.0 + 190.0), NONE);
     assert_eq!(bars(&rig), [(1, 4), (5, 3), (6, 5)]);
     assert_eq!(rig.app.session().undo_title(), Some("Move time signature"));
     // A bar that has a signature is stepped over, to the side the pointer is nearer.
     let from = (rig.tempo().bar_start_secs(4) * rig.app.layout().pps) as f32;
-    rig.drag(rig.in_tempo(from + 5.0), rig.in_tempo(from + 5.0 + 110.0), NONE);
+    rig.drag(rig.in_signatures(from + 5.0), rig.in_signatures(from + 5.0 + 110.0), NONE);
     assert_eq!(bars(&rig), [(1, 4), (5, 3), (6, 5)]);
     rig.wait(1.0);
-    rig.drag(rig.in_tempo(from + 5.0), rig.in_tempo(from + 5.0 + 210.0), NONE);
+    rig.drag(rig.in_signatures(from + 5.0), rig.in_signatures(from + 5.0 + 210.0), NONE);
     assert_eq!(bars(&rig), [(1, 4), (6, 5), (7, 3)]);
     // Backspace removes the one that was carried last.
     rig.key(Key::Backspace, NONE);
     assert_eq!(bars(&rig), [(1, 4), (6, 5)]);
     // With ⌥ a copy goes and the signature stays, the first one too.
     rig.wait(1.0);
-    rig.drag(rig.in_tempo(30.0), rig.in_tempo(30.0 + 240.0), ALT);
+    rig.drag(rig.in_signatures(10.0), rig.in_signatures(10.0 + 240.0), ALT);
     assert_eq!(bars(&rig), [(1, 4), (3, 4), (6, 5)]);
     assert_eq!(rig.app.session().undo_title(), Some("Set time signature"));
     let from = (rig.tempo().bar_start_secs(5) * rig.app.layout().pps) as f32;
-    rig.drag(rig.in_tempo(from + 5.0), rig.in_tempo(from + 5.0 - 240.0), ALT);
+    rig.drag(rig.in_signatures(from + 5.0), rig.in_signatures(from + 5.0 - 240.0), ALT);
     assert_eq!(bars(&rig), [(1, 4), (3, 4), (4, 5), (6, 5)]);
 }
 
@@ -2748,12 +2748,11 @@ fn the_draw_tool_adds_a_tempo_point_at_the_bar_and_the_tempo_under_the_pointer()
     // Points of 120 at the start and 60 at bar 5 give the lane a scale: 60 at the foot, 120 at the top.
     rig.app.session_mut().run("tempo.set", serde_json::json!({ "bpm": 60.0, "at_bar": 5 })).unwrap();
     rig.wait(0.1);
-    let l = rig.app.layout();
-    let (lane, undo) = (l.tempo, rig.app.session().undo_title().map(str::to_string));
+    let undo = rig.app.session().undo_title().map(str::to_string);
     assert_eq!(undo.as_deref(), Some("Set tempo"));
     rig.key(Key::Num7, NONE);
     // Half way up, in bar 3 (the click is nearer to its line than to bar 4's).
-    let at = pos2(rig.in_tempo(4.0 * 60.0 + 20.0).x, lane.top() + 10.0);
+    let at = pos2(rig.in_tempo(4.0 * 60.0 + 20.0).x, rig.app.tempo_dot_y(90.0));
     rig.click(at, NONE);
     assert_eq!(rig.points(), [(1, 120.0, false), (3, 90.0, false), (5, 60.0, false)]);
     assert_eq!(rig.app.session().undo_title(), Some("Set tempo"));
@@ -2762,10 +2761,10 @@ fn the_draw_tool_adds_a_tempo_point_at_the_bar_and_the_tempo_under_the_pointer()
     assert_eq!(rig.points(), [(1, 120.0, false), (5, 60.0, false)]);
     // Nearer the top, a faster tempo; at an existing point nothing is added.
     rig.wait(1.0);
-    rig.click(pos2(rig.in_tempo(2.0 * 60.0 + 10.0).x, lane.top() + 3.0), NONE);
+    rig.click(pos2(rig.in_tempo(2.0 * 60.0 + 10.0).x, rig.app.tempo_dot_y(120.0)), NONE);
     assert_eq!(rig.points(), [(1, 120.0, false), (2, 120.0, false), (5, 60.0, false)]);
     rig.wait(1.0);
-    rig.click(pos2(rig.in_tempo(2.0 * 60.0 + 10.0).x, lane.top() + 17.0), NONE);
+    rig.click(pos2(rig.in_tempo(2.0 * 60.0 + 10.0).x, rig.app.tempo_dot_y(120.0) + 2.0), NONE);
     assert_eq!(rig.points().len(), 3);
     rig.key(Key::Num1, NONE);
 }
@@ -3354,4 +3353,182 @@ fn the_arrow_keys_and_return_work_the_menu() {
     assert!(rig.app.context_menu().is_none());
     assert_eq!(rig.items(1).len(), 0);
     assert_eq!(rig.undo_title(), Some("Delete items".into()));
+}
+
+/// A signature of 3/4 at bar 3 and a tempo of 60 at bar 5, so that both lanes have something.
+/// At 60 points a second, bar 3 begins at 240 points and bar 5 at 420.
+fn with_signature_and_tempo(test: &str) -> Rig {
+    let mut rig = Rig::new(test);
+    let signature = serde_json::json!({ "beats_per_bar": 3, "beat_unit": 4, "at_bar": 3 });
+    rig.app.session_mut().run("tempo.set_signature", signature).unwrap();
+    rig.app.session_mut().run("tempo.set", serde_json::json!({ "bpm": 60.0, "at_bar": 5 })).unwrap();
+    rig.wait(1.0);
+    rig
+}
+
+#[test]
+fn the_three_global_lanes_sit_under_the_ruler_in_order_and_the_tracks_start_below_them() {
+    let rig = Rig::new("lanes-order");
+    let l = rig.app.layout();
+    assert_eq!((l.ruler.bottom(), l.sections.bottom()), (l.sections.top(), l.signatures.top()));
+    assert_eq!((l.signatures.bottom(), l.tempo.bottom()), (l.tempo.top(), l.lanes.top()));
+    assert_eq!((l.sections.height(), l.signatures.height(), l.tempo.height()), (20.0, 20.0, 44.0));
+    for name in ["Sections", "Signature", "Tempo"] {
+        let found = rig.texts().into_iter().find(|(r, text)| text == name && r.right() < l.lanes.left());
+        assert!(found.is_some(), "no {name:?} in the header column");
+    }
+}
+
+#[test]
+fn a_signature_is_picked_dragged_and_typed_in_its_own_lane_and_the_tempo_lane_at_the_same_time_does_not_touch_it() {
+    let mut rig = with_signature_and_tempo("signature-lane");
+    let bars = |rig: &Rig| rig.tempo().signatures().iter().map(|s| (s.bar + 1, s.beats_per_bar, s.beat_unit)).collect::<Vec<_>>();
+    assert_eq!(bars(&rig), [(1, 4, 4), (3, 3, 4)]);
+    // A click, a drag and a double click in the Tempo lane at bar 3 leave the signature alone.
+    let revision = rig.app.session().revision();
+    rig.click(rig.in_tempo_at(250.0, 0.9), NONE);
+    rig.key(Key::Backspace, NONE);
+    rig.wait(1.0);
+    rig.drag(rig.in_tempo_at(250.0, 0.9), rig.in_tempo_at(400.0, 0.9), NONE);
+    rig.wait(1.0);
+    rig.double_click(rig.in_tempo_at(250.0, 0.9));
+    assert_eq!(rig.app.lane_text(), None, "no signature is typed in the Tempo lane");
+    assert_eq!((bars(&rig), rig.tempo().points().len()), (vec![(1, 4, 4), (3, 3, 4)], 3));
+    rig.key(Key::Z, CMD);
+    assert!(rig.app.session().revision() >= revision);
+    // In its own lane a click picks it, and Backspace removes it.
+    rig.wait(1.0);
+    rig.click(rig.in_signatures(250.0), NONE);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(bars(&rig), [(1, 4, 4)]);
+    rig.key(Key::Z, CMD);
+    assert_eq!(bars(&rig), [(1, 4, 4), (3, 3, 4)]);
+    // A drag carries it to another bar.
+    rig.wait(1.0);
+    rig.drag(rig.in_signatures(250.0), rig.in_signatures(250.0 + 240.0), NONE);
+    assert_eq!(bars(&rig), [(1, 4, 4), (5, 3, 4)]);
+    rig.key(Key::Z, CMD);
+    // A double click types its value.
+    rig.wait(1.0);
+    rig.double_click(rig.in_signatures(250.0));
+    assert_eq!(rig.app.lane_text(), Some("3/4"));
+    rig.key(Key::Backspace, CMD);
+    rig.text("6/8");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(bars(&rig), [(1, 4, 4), (3, 6, 8)]);
+    // And on nothing it adds one, at the bar under the pointer (bar 2, from 120 to 240).
+    rig.wait(1.0);
+    rig.double_click(rig.in_signatures(190.0));
+    assert_eq!(rig.app.lane_text(), Some("4/4"));
+    rig.key(Key::Backspace, CMD);
+    rig.text("7/8");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(bars(&rig), [(1, 4, 4), (2, 7, 8), (3, 6, 8)]);
+}
+
+#[test]
+fn a_tempo_point_is_dragged_sideways_and_up_and_down_in_the_tempo_lane_and_half_a_bpm_a_point_at_any_height() {
+    let mut rig = with_signature_and_tempo("tempo-lane-drag");
+    assert_eq!(rig.points(), [(1, 120.0, false), (5, 60.0, false)]);
+    // Sideways to bar 6 (without the point the bars are 90 points wide from bar 5 at 420), and 10 points up.
+    let from = rig.in_tempo(420.0 + 4.0);
+    rig.drag(from, from + vec2(120.0, -10.0), NONE);
+    assert_eq!(rig.points(), [(1, 120.0, false), (6, 65.0, false)]);
+    assert_eq!(rig.app.session().undo_title(), Some("Move tempo change"));
+    rig.key(Key::Z, CMD);
+    // A taller lane changes nothing about that.
+    rig.wait(1.0);
+    rig.drag(rig.tempo_grip(), rig.tempo_grip() + vec2(0.0, 100.0), NONE);
+    rig.wait(1.0);
+    let from = rig.in_tempo(420.0 + 4.0);
+    rig.drag(from, from + vec2(0.0, 20.0), NONE);
+    assert_eq!(rig.points(), [(1, 120.0, false), (5, 50.0, false)]);
+}
+
+#[test]
+fn dragging_the_lower_edge_of_the_tempo_header_makes_the_lane_taller_and_the_tracks_follow() {
+    let mut rig = Rig::with_tracks("tempo-height", &["a", "b"]);
+    let before = rig.app.layout();
+    rig.drag(rig.tempo_grip(), rig.tempo_grip() + vec2(0.0, 60.0), NONE);
+    let after = rig.app.layout();
+    assert_eq!(after.tempo.height(), before.tempo.height() + 60.0);
+    assert_eq!(after.lanes.top(), before.lanes.top() + 60.0, "the track lanes move down by the same amount");
+    assert_eq!(
+        (after.ruler.top(), after.sections.top(), after.signatures.top()),
+        (before.ruler.top(), before.sections.top(), before.signatures.top())
+    );
+    assert_eq!(after.signatures.height(), 20.0);
+    assert_eq!(rig.app.session().undo_title(), Some("Import audio"), "a view, not an undo step");
+    // Items are hit where they are drawn.
+    rig.wait(1.0);
+    let at = rig.at(2.0, 1, 0.5);
+    assert!(at.y > after.lanes.top());
+    rig.drag(at, at + vec2(30.0, 0.0), CMD);
+    assert!(rig.items(1)[0].start > 0.0 && rig.items(0)[0].start == 0.0);
+    // The playhead and the grid run through the lanes: the ruler and the tracks are as far apart as the lanes are tall.
+    assert_eq!(after.tempo.bottom(), after.lanes.top());
+
+    // The most and the least.
+    rig.wait(1.0);
+    rig.drag(rig.tempo_grip(), rig.tempo_grip() + vec2(0.0, 600.0), NONE);
+    assert_eq!(rig.app.layout().tempo.height(), 240.0);
+    rig.wait(1.0);
+    rig.drag(rig.tempo_grip(), rig.tempo_grip() - vec2(0.0, 600.0), NONE);
+    assert_eq!(rig.app.layout().tempo.height(), 20.0);
+}
+
+#[test]
+fn escape_in_a_tempo_height_drag_and_a_double_click_put_the_height_back_and_only_the_header_has_the_grip() {
+    let mut rig = Rig::new("tempo-height-reset");
+    let default = rig.app.layout().tempo.height();
+    let from = rig.tempo_grip();
+    rig.press(from, NONE);
+    rig.move_to(from + vec2(0.0, 50.0), NONE);
+    assert_eq!(rig.app.layout().tempo.height(), default + 50.0);
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.layout().tempo.height(), default);
+    rig.release(from, NONE);
+    assert_eq!(rig.app.layout().tempo.height(), default);
+
+    rig.wait(1.0);
+    rig.drag(from, from + vec2(0.0, 50.0), NONE);
+    assert_eq!(rig.app.layout().tempo.height(), default + 50.0);
+    rig.wait(1.0);
+    rig.double_click(rig.tempo_grip());
+    assert_eq!(rig.app.layout().tempo.height(), default);
+
+    // Along the lane itself the foot belongs to the points: a drag there does not resize.
+    rig.wait(1.0);
+    let l = rig.app.layout();
+    let foot = pos2(l.lanes.left() + 600.0, l.tempo.bottom() - 2.0);
+    rig.drag(foot, foot + vec2(0.0, 50.0), NONE);
+    assert_eq!(rig.app.layout().tempo.height(), default);
+}
+
+#[test]
+fn the_height_of_the_tempo_lane_comes_back_when_the_project_is_reopened() {
+    let mut rig = Rig::with_tracks("tempo-height-reopen", &["a"]);
+    rig.drag(rig.tempo_grip(), rig.tempo_grip() + vec2(0.0, 36.0), NONE);
+    let tall = rig.app.layout().tempo.height();
+    rig.app.save();
+    rig.wait(0.5);
+    rig.wait(1.5);
+    let store = rig.app.store().unwrap().clone();
+    assert!(std::fs::read_to_string(store.view_file()).unwrap().contains("tempo_h"));
+    let reopened = Rig::open("tempo-height-reopened", vec![store.dir().to_path_buf()]);
+    assert_eq!(reopened.app.layout().tempo.height(), tall);
+}
+
+#[test]
+fn a_right_click_on_the_empty_signature_lane_and_on_the_empty_tempo_lane_give_their_own_menus() {
+    let mut rig = Rig::new("context-lanes");
+    rig.right_click(rig.in_signatures(300.0), NONE);
+    let ids = rig.menu_ids();
+    assert!(ids.contains(&"tempo.set_signature") && !ids.contains(&"tempo.set"), "{ids:?}");
+    rig.key(Key::Escape, NONE);
+    rig.wait(1.0);
+    rig.right_click(rig.in_tempo_at(300.0, 0.8), NONE);
+    let ids = rig.menu_ids();
+    assert!(ids.contains(&"tempo.set") && !ids.contains(&"tempo.set_signature"), "{ids:?}");
+    rig.key(Key::Escape, NONE);
 }
