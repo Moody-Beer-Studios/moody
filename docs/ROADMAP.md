@@ -218,7 +218,9 @@ it needs real devices and shares the path from the audio thread to the window:
 
 **Finding things without the palette** (M2) — the band will not start from `⌘K`:
 
-- A menu bar built from the action registry (A-10).
+- Done on macOS: a menu bar built from the action registry (A-10), the system's own. The
+  keys beside the items are only shown: the keymap still handles them, so a text field
+  keeps `⌘A`. Windows and Linux have no menu bar yet (M6).
 - Done: context menus on a right click or `⌃`-click (A-11). `⌃`-drag still slips an item's
   content, so a `⌃`-click opens the menu at its release when it did not move. There is no
   copy and paste yet, so the menus have none; renaming from a menu goes through the palette.

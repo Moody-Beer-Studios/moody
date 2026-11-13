@@ -10,6 +10,8 @@ mod lanes;
 mod loader;
 mod machine;
 mod menu;
+#[cfg(target_os = "macos")]
+mod menubar;
 mod palette;
 mod settings;
 mod takes;

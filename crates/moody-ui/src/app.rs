@@ -211,6 +211,8 @@ pub struct App {
     visuals_stale: bool,
     /// The track height setting as last applied, to follow it when it changes.
     track_height_set: f64,
+    #[cfg(target_os = "macos")]
+    bar: Option<crate::menubar::Bar>,
     pub(crate) keymap: Keymap,
     pub(crate) keymap_path: PathBuf,
     /// When the keymap file was last changed, as of the last look, and when that was.
@@ -330,6 +332,8 @@ impl App {
             theme_problems: Vec::new(),
             visuals_stale: true,
             track_height_set: 0.0,
+            #[cfg(target_os = "macos")]
+            bar: None,
             keymap: Keymap::builtin(),
             keymap_path,
             keymap_seen: None,
@@ -1631,8 +1635,29 @@ impl App {
     }
 }
 
+#[cfg(target_os = "macos")]
+impl App {
+    /// Runs what was chosen in the menu bar and brings the bar up to date. Only the real
+    /// window comes here; tests build frames without it.
+    fn menu_bar(&mut self, ctx: &egui::Context) {
+        if self.bar.is_none() {
+            self.bar = crate::menubar::Bar::new(ctx);
+        }
+        let chosen = self.bar.as_mut().map(|bar| bar.chosen()).unwrap_or_default();
+        for id in chosen {
+            self.run_menu(id);
+        }
+        let menus = self.menus();
+        if let Some(bar) = &mut self.bar {
+            bar.sync(menus);
+        }
+    }
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(target_os = "macos")]
+        self.menu_bar(ui.ctx());
         self.frame(ui);
     }
 
