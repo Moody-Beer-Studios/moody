@@ -239,7 +239,7 @@ pub struct App {
     lock: Option<Lock>,
     other: Option<Held>,
     ideas_dir: PathBuf,
-    loader: Loader,
+    pub(crate) loader: Loader,
     /// The view as last seen, when it last changed (egui time), and as last written or read.
     view_seen: Option<ViewState>,
     view_changed: f64,
@@ -263,7 +263,7 @@ pub struct App {
     /// Paths named on the command line, opened on the first frame.
     pending: Vec<PathBuf>,
     /// The document revision the engine was last given.
-    synced: Option<u64>,
+    pub(crate) synced: Option<u64>,
     frames: u64,
     /// What the user asked for; the engine follows within a buffer.
     pub(crate) playing: bool,
@@ -363,6 +363,9 @@ pub struct App {
     pub(crate) mixer: Mixer,
     pub(crate) render: crate::render::RenderPanel,
     pub(crate) devices_panel: crate::audio::AudioPanel,
+    pub(crate) click: crate::clickedit::ClickPanel,
+    /// The Media panel, with what is offline and the relink or collect running.
+    pub(crate) files: crate::mediapanel::MediaPanel,
     /// Whether revealing a rendered file shows it in the Finder; the tests leave it off.
     pub(crate) finder: bool,
     /// Tracks of a height of their own: the factor of `track_h` each has. View state, not
@@ -458,6 +461,8 @@ impl App {
             mixer: Mixer::default(),
             render: Default::default(),
             devices_panel: Default::default(),
+            click: Default::default(),
+            files: Default::default(),
             finder,
             crossfade_click: None,
             fade_click: None,
@@ -1166,6 +1171,7 @@ impl App {
         }
         self.media = Media::new();
         self.peaks.clear();
+        self.files.clear();
         self.track_scale.clear();
         for source in &project.sources {
             self.loader.load(source.id, store.resolve(&source.path), source.hash.clone());
@@ -1499,6 +1505,8 @@ impl App {
             "view.toggle_mixer" => self.toggle_lower(Lower::Mixer),
             id if id.starts_with("render.") => self.render_command(id, &args),
             id if id.starts_with("audio.") || id.starts_with("monitor.") => self.audio_command(id, &args),
+            id if id.starts_with("media.") => self.media_command(id, &args),
+            "click.panel" => self.toggle_click_panel(),
             "view.zoom_in" => self.zoom_step(1.25, false),
             "view.zoom_out" => self.zoom_step(0.8, false),
             "view.zoom_tracks_in" => self.zoom_step(1.25, true),
@@ -1813,16 +1821,9 @@ impl App {
         }
         self.tick_plugins(ctx);
         for loaded in self.loader.take() {
-            match loaded.result {
-                Ok((audio, peaks)) => {
-                    self.peaks.insert(loaded.id, peaks);
-                    self.media.insert(loaded.id, audio);
-                    // The engine has the project already, but not this audio.
-                    self.synced = None;
-                }
-                Err(e) => self.message = e,
-            }
+            self.take_loaded(loaded);
         }
+        self.tick_media(ctx);
         if self.loader.waiting > 0 {
             ctx.request_repaint_after(Duration::from_millis(30));
         }
@@ -2280,34 +2281,26 @@ impl App {
         egui::Panel::bottom("status")
             .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(6.0))
             .show(ui, |ui| self.status_line(ui));
-        match self.lower {
-            Some(lower) => {
-                let h = self.lower_height(ctx.content_rect().height());
-                egui::Panel::bottom("lower")
-                    .exact_size(h)
-                    .resizable(false)
-                    .show_separator_line(false)
-                    .frame(egui::Frame::new().fill(self.theme.bg))
-                    .show(ui, |ui| match lower {
-                        Lower::Mixer => {
-                            (self.render.zone, self.devices_panel.zone) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
-                            self.mixer(ui)
-                        }
-                        Lower::Render => {
-                            (self.mixer.zone, self.devices_panel.zone) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
-                            self.render_panel(ui)
-                        }
-                        Lower::Audio => {
-                            (self.mixer.zone, self.render.zone) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
-                            self.audio_panel(ui)
-                        }
-                    });
-            }
-            None => {
-                self.mixer.zone = egui::Rect::NOTHING;
-                self.render.zone = egui::Rect::NOTHING;
-                self.devices_panel.zone = egui::Rect::NOTHING;
-            }
+        // Only the panel shown has a place this frame.
+        self.mixer.zone = egui::Rect::NOTHING;
+        self.render.zone = egui::Rect::NOTHING;
+        self.click.zone = egui::Rect::NOTHING;
+        self.files.zone = egui::Rect::NOTHING;
+        self.devices_panel.zone = egui::Rect::NOTHING;
+        if let Some(lower) = self.lower {
+            let h = self.lower_height(ctx.content_rect().height());
+            egui::Panel::bottom("lower")
+                .exact_size(h)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::new().fill(self.theme.bg))
+                .show(ui, |ui| match lower {
+                    Lower::Mixer => self.mixer(ui),
+                    Lower::Render => self.render_panel(ui),
+                    Lower::Audio => self.audio_panel(ui),
+                    Lower::Click => self.click_panel(ui),
+                    Lower::Media => self.media_panel(ui),
+                });
         }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
         self.palette_ui(ctx);

@@ -38,6 +38,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["project.save", "project.open_copy"],
             &["render.panel", "render.master", "render.selected_stems", "render.preset", "render.start", "render.cancel"],
             &["render.load_preset", "render.save_preset"],
+            &["media.panel", "media.choose", "media.relink", "media.collect", "media.cancel"],
             &["settings.open_file", "keymap.open_file"],
         ],
     ),
@@ -108,6 +109,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             ],
             &["cursor.next_section", "cursor.previous_section"],
             &["click.toggle", "click.add_region", "click.set_pattern"],
+            &["click.panel", "click.set_bar", "click.reset_bar"],
         ],
     ),
     (

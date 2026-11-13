@@ -2151,6 +2151,18 @@ impl App {
                 let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(x1 - 1.0, y1 - 3.0));
                 let body = tint(colour, if selected { 0.42 } else { 0.24 } * strength, app.theme.lane);
                 lane_clip.rect_filled(r, 4.0, body);
+                // Offline (S-7): hatched, so it never reads as an edit that left silence.
+                let offline = item.source().is_some_and(|s| app.is_offline(s));
+                if offline {
+                    let warn = app.theme.clip.gamma_multiply(0.55 * strength);
+                    crate::mediapanel::hatch(&lane_clip, r.shrink(1.0), warn);
+                    lane_clip.rect_stroke(
+                        r,
+                        4.0,
+                        Stroke::new(1.0, app.theme.clip.gamma_multiply(strength)),
+                        egui::StrokeKind::Inside,
+                    );
+                }
                 if hit.as_ref().is_some_and(|h| h.item == item.id)
                     || matches!(&app.press, Press::Item { id, .. } if *id == item.id)
                 {
@@ -2193,7 +2205,8 @@ impl App {
                         let (ticks, tall) = thin_clicks(pattern.clicks(&tempo, from, to), room);
                         let wave = app.theme.wave(tint(colour, strength, app.theme.lane));
                         let (cy, half) = (r.center().y, r.height() * 0.5 - 2.0);
-                        for tick in ticks {
+                        // A silent click (M-5) is a gap, as it is heard.
+                        for tick in ticks.into_iter().filter(|t| t.level > 0.0) {
                             let x = to_x(tick.secs);
                             let h = half * if tick.accent || tall { 1.0 } else { 0.25 + 0.5 * tick.level as f32 };
                             lane_clip.line_segment([pos2(x, cy - h), pos2(x, cy + h)], Stroke::new(1.0, wave));
@@ -2214,6 +2227,7 @@ impl App {
                             .and_then(|s| Path::new(&s.path).file_stem().map(|n| n.to_string_lossy().to_string()))
                     };
                     let label = item.name.clone().or_else(stem).unwrap_or_default();
+                    let label = if offline { format!("{label} · offline") } else { label };
                     let at = pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0);
                     names.push((r, at, label, if quiet { app.theme.dim } else { app.theme.text }, body));
                 }

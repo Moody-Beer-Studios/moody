@@ -655,6 +655,85 @@ pub fn flat(name: &str, level: f32) -> PathBuf {
     path
 }
 
+/// A file dropped from the Finder, as the window is handed it.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+impl Rig {
+    /// Drops `path` (a file or a folder) on the window at `at`, as from the Finder.
+    pub fn drop_file(&mut self, path: &Path, at: Pos2) {
+        self.frame(vec![Event::PointerMoved(at)], NONE);
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))),
+            time: Some(self.time),
+            events: vec![Event::PointerMoved(at)],
+            focused: true,
+            ..Default::default()
+        };
+        input.dropped_files.push(std::sync::Arc::new(Dropped(path.to_path_buf())));
+        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(PIXELS_PER_POINT);
+        self.time += 1.0 / 60.0;
+        let app = &mut self.app;
+        let mut output = self.ctx.run_ui(input, |ui| app.frame(ui));
+        self.renderer.handle_delta(&mut output.textures_delta);
+        self.output = output;
+        self.frame(vec![], NONE);
+    }
+
+    /// Opens the project at `path` in a new window and waits for its audio, whatever the
+    /// status line then says: for projects with files missing.
+    pub fn reopen(test: &str, path: &Path) -> Self {
+        let dirs = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-home"));
+        std::fs::create_dir_all(&dirs).unwrap();
+        let options = Options {
+            paths: vec![path.to_path_buf()],
+            started: Instant::now(),
+            audio: false,
+            simulated: None,
+            ideas_dir: dirs.join("Ideas"),
+            cache_dir: dirs.join("Cache"),
+            machine_path: dirs.join("settings.json"),
+            settings_path: dirs.join("settings.toml"),
+            themes_dir: dirs.join("themes"),
+            keymap_path: dirs.join("keymap.toml"),
+            plugin_dirs: Vec::new(),
+            finder: false,
+        };
+        let mut rig = Self::with_app(test, App::new(options));
+        for _ in 0..3 {
+            rig.frame(vec![], NONE);
+        }
+        rig.settle();
+        rig
+    }
+
+    /// Frames until no audio file is loading.
+    pub fn settle(&mut self) {
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            let time = self.time;
+            self.frame(vec![], NONE);
+            self.time = time + 1e-4;
+            if self.app.loading() == 0 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the audio never finished loading");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        self.frame(vec![], NONE);
+    }
+}
+
 impl Rig {
     /// Opens the mixer with ⌘1.
     pub fn open_mixer(&mut self) {

@@ -52,6 +52,12 @@ const MONITOR_LEVEL_PARAMS: &[Param] = &[Param::num("db", "The monitor level in 
 const fn with(id: &'static str, title: &'static str, also: &'static str, params: &'static [Param]) -> Command {
     Command { id, title, also, params, listed: true }
 }
+/// Where to look for the missing files: a folder, or one of them, whose folder is then
+/// looked through for the rest (S-7).
+const RELINK_PARAMS: &[Param] = &[
+    Param::text("path", "A missing file, or a folder to look for the missing files in", None),
+    Param::text("source", "The missing source a chosen file is for; empty goes by its name", Some("")),
+];
 
 /// Offered only while the project is read-only because another Moody has it open.
 pub(crate) const OPEN_COPY: &str = "project.open_copy";
@@ -103,6 +109,18 @@ pub(crate) const COMMANDS: &[Command] = &[
         listed: true,
     },
     command("render.cancel", "Cancel the render", "stop, abort, render"),
+    command("click.panel", "Edit the click per bar", "metronome, click pattern, accents, silent beats, per bar, lower zone"),
+    command("media.panel", "Media files", "missing, offline, moved, audio files, relink, collect, sources, lower zone"),
+    command("media.choose", "Relink missing files…", "missing, offline, moved, find, locate, browse, folder"),
+    Command {
+        id: "media.relink",
+        title: "Relink missing files from a place",
+        also: "missing, offline, moved, find, locate, folder, path",
+        params: RELINK_PARAMS,
+        listed: true,
+    },
+    command("media.collect", "Collect media into the project", "consolidate, copy, gather, share, external, audio files"),
+    command("media.cancel", "Cancel the relink or collect", "stop, abort, media"),
     command("view.zoom_in", "Zoom in", "closer, bigger, magnify"),
     command("view.zoom_out", "Zoom out", "wider, smaller, overview"),
     command("view.zoom_tracks_in", "Make tracks taller", "zoom tracks in, track height, bigger"),

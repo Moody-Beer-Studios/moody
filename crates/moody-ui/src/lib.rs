@@ -3,6 +3,7 @@
 
 mod app;
 mod audio;
+mod clickedit;
 mod commands;
 mod context;
 mod field;
@@ -11,13 +12,17 @@ mod keymap;
 mod lanes;
 mod loader;
 mod machine;
+mod mediapanel;
 mod menu;
 #[cfg(target_os = "macos")]
 mod menubar;
 mod meter;
 mod mixer;
 mod palette;
+#[cfg(target_os = "macos")]
+mod picker;
 mod plugins;
+mod relink;
 mod render;
 mod settings;
 mod takes;
@@ -27,9 +32,12 @@ mod viewfile;
 
 pub use app::{App, Layout, Options, config_dir};
 pub use audio::{AudioLayout, MonitorLayout};
+pub use clickedit::{BarView, ClickLayout};
+pub use mediapanel::{MediaLayout, MediaRow, State as MediaState};
 pub use menu::{IN_PLACE, Menu, MenuItem};
 pub use meter::MeterReading;
 pub use mixer::{MixerLayout, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos};
+pub use relink::How;
 pub use render::{Control, Field, RenderLayout};
 
 use eframe::egui;

@@ -315,6 +315,27 @@ Night Bus/
   after they are written, so those in `audio/` are hard-linked, not copied: no bytes, no
   disk. A file that cannot be linked is referred to in the original's folder by its absolute
   path, and the status line says so. Notes, presets and the view come along; `.moody/` does not.
+- **Offline media, relink and collect (S-7, S-8), as built.** A source is offline when its
+  file cannot be read, or reads with another rate, channel count or length than the
+  document recorded. Its items are drawn hatched in the clip colour with "· offline"
+  after the name; the status line names what is missing and the Media panel (lower zone,
+  File ▸ Media files) opens itself if the zone is free. The panel lists the files items
+  use (unused sources are left out), each offline (with why), outside the project, or in
+  it. Relink looks through a folder (or the folder of one chosen file) on a thread of its
+  own, up to 12 folders deep, skipping hidden entries and links: a file is taken for a
+  missing one with the same name and the same rate, channels and length (in its header),
+  preferring one with the same content hash; under another name only with the same hash.
+  A file chosen for a line (dropped on the panel after clicking the line, or picked with
+  the system's chooser) must have the same rate, channels and length. A file of the same
+  name and length but other bytes is taken and said so; its new hash is kept. Collect
+  copies the files from outside the folder that items use into `audio/`, under their own
+  names or the next free one ("kick 2.wav"), reusing a file already there with the same
+  content; copies are written under a hidden name and renamed when whole, and a cancel or
+  failure removes every copy that job made. Offline files are not collected. Both end in
+  one undo step ("Relink media", "Collect media", `Op::SetSource`); undo points the
+  document back, the copies stay on disk. Both are refused while the project is read-only.
+  The chooser is AppKit's open panel, modeless; with `Options::finder` off (the tests) it
+  is never opened.
 
 ## 10. Actions and undo
 

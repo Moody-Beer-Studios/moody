@@ -28,6 +28,10 @@ pub(crate) enum Lower {
     Render,
     /// The devices (`audio.rs`).
     Audio,
+    /// The Click panel (`clickedit.rs`).
+    Click,
+    /// The Media panel (`mediapanel.rs`).
+    Media,
 }
 
 impl Lower {
@@ -37,11 +41,13 @@ impl Lower {
             Lower::Mixer => "mixer",
             Lower::Render => "render",
             Lower::Audio => "audio",
+            Lower::Click => "click",
+            Lower::Media => "media",
         }
     }
 
     pub fn named(name: &str) -> Option<Self> {
-        [Lower::Mixer, Lower::Render, Lower::Audio].into_iter().find(|lower| lower.name() == name)
+        [Lower::Mixer, Lower::Render, Lower::Audio, Lower::Click, Lower::Media].into_iter().find(|lower| lower.name() == name)
     }
 }
 
