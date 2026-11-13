@@ -14,3 +14,10 @@ moody-model = { path = "crates/moody-model" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v7", "serde"] }
+
+# macOS otherwise keeps every object file beside the binaries for their debug info: tens of
+# thousands of files in `target/debug/deps`, which a window test lists on its first frame.
+# Packed, with line tables only, backtraces keep their lines and the folder stays small.
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "packed"
