@@ -1,10 +1,10 @@
 //! No editor windows on this platform: `available` says so and nothing else is reached.
 
 use crate::PluginError;
-use crate::editor::{Gui, Place};
+use crate::editor::{Place, View};
 use crate::host::Waker;
-use clap_sys::ext::gui::clap_gui_resize_hints;
 use std::ffi::c_void;
+use std::rc::Rc;
 
 pub(crate) fn available_here() -> bool {
     false
@@ -21,7 +21,7 @@ pub(crate) fn main_view() -> Option<*mut c_void> {
 pub(crate) struct EditorWindow;
 
 impl EditorWindow {
-    pub fn new(_: &str, _: (u32, u32), _: Option<Place>, _: Gui, _: Option<Waker>) -> Result<Self, PluginError> {
+    pub fn new(_: &str, _: (u32, u32), _: Option<Place>, _: Rc<dyn View>, _: Option<Waker>) -> Result<Self, PluginError> {
         let _ = super::off_screen();
         Err(PluginError("plug-in editors are not available on this platform yet".into()))
     }
@@ -36,7 +36,7 @@ impl EditorWindow {
 
     pub fn hide(&self) {}
 
-    pub fn set_resizable(&self, _: bool, _: Option<clap_gui_resize_hints>) {}
+    pub fn set_resizable(&self, _: bool, _: Option<(u32, u32)>) {}
 
     pub fn resizable(&self) -> bool {
         false

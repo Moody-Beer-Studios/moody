@@ -27,8 +27,14 @@ thread_local! {
     static TAG: u8 = const { 0 };
 }
 
-fn thread_tag() -> usize {
+/// Which thread this is, without allocating.
+pub(crate) fn thread_tag() -> usize {
     TAG.with(|t| t as *const u8 as usize)
+}
+
+/// Whether this thread is running a plug-in's audio-thread call now.
+pub(crate) fn in_audio() -> bool {
+    IN_AUDIO.with(|a| a.get())
 }
 
 /// Runs `f` as the audio thread, as CLAP calls it: `is_audio_thread` answers yes inside.

@@ -17,7 +17,7 @@
 //! the session.
 
 use crate::scan::{Scan, ScanConfig, ScanReport, load_cache};
-use crate::{ParamChange, ParamInfo, Place, PluginHandle, PluginInfo, Progress, Waker};
+use crate::{ParamChange, ParamInfo, Place, PluginFx, PluginHandle, PluginInfo, Progress, Waker};
 use moody_core::{InstalledPlugin, Session};
 use moody_dsp::fx::{BUILTINS, Fx};
 use moody_engine::{Engine, FxFactory, KernelCache, Media, Quality, Rack, compile_in, make_builtin, render};
@@ -39,6 +39,8 @@ pub struct Effect {
     pub key: String,
     pub name: String,
     pub vendor: String,
+    /// How it is hosted; none for a built-in. The same plug-in is often installed in two.
+    pub format: Option<PluginFormat>,
     /// What the scan found out about it; none for a built-in.
     pub plugin: Option<PluginInfo>,
 }
@@ -100,13 +102,13 @@ impl Inner {
     /// (when the engine makes one again, at a new rate), else those of the one that went,
     /// else the document's.
     fn make(&mut self, slot: &FxSlot) -> Option<Box<dyn Fx>> {
-        let FxKind::Plugin { format: PluginFormat::Clap, id, name, state: stored } = &slot.kind else {
+        let FxKind::Plugin { format, id, name, state: stored } = &slot.kind else {
             return make_builtin(&slot.kind);
         };
         if self.missing.contains_key(&slot.id) {
             return None;
         }
-        let info = match self.report.find(id) {
+        let info = match self.report.get(*format, id) {
             Some(info) if info.is_effect() => info.clone(),
             Some(info) => {
                 let why = info.not_an_effect.clone().unwrap_or_default();
@@ -131,6 +133,11 @@ impl Inner {
             Ok(handle) => handle,
             Err(e) => return self.miss(slot.id, format!("“{name}” could not be loaded: {e}")),
         };
+        // What a scan could not tell without loading it (a VST3 plug-in's buses) may say it
+        // is no effect after all.
+        if let Some(why) = handle.info().not_an_effect.clone() {
+            return self.miss(slot.id, format!("“{name}” cannot be used as an effect: {why}"));
+        }
         if let Some(bytes) = written.as_deref().map(base64::decode) {
             // A state it cannot read is kept in the document as it is, for a version of the
             // plug-in that can.
@@ -142,7 +149,7 @@ impl Inner {
         handle.set_waker(self.waker.clone());
         let settable = settable(&handle);
         self.live.insert(slot.id, Live { handle, settable, dirty: false, written, restarting: false, set: false });
-        Some(Box::new(fx))
+        Some(fx.boxed())
     }
 
     fn miss(&mut self, id: FxId, why: String) -> Option<Box<dyn Fx>> {
@@ -233,22 +240,22 @@ impl Plugins {
     fn list_installed(&self) -> Vec<InstalledPlugin> {
         let inner = self.inner.borrow();
         let mut seen = HashSet::new();
-        let effects = inner.report.plugins().filter(|p| p.is_effect() && seen.insert(p.id.clone()));
+        let effects = inner.report.plugins().filter(|p| p.is_effect() && seen.insert((p.format, p.id.clone())));
         effects
-            .map(|p| InstalledPlugin {
-                format: PluginFormat::Clap,
-                id: p.id.clone(),
-                name: p.name.clone(),
-                vendor: p.vendor.clone(),
-            })
+            .map(|p| InstalledPlugin { format: p.format, id: p.id.clone(), name: p.name.clone(), vendor: p.vendor.clone() })
             .collect()
     }
 
     /// Everything that can go in a chain: Moody's own, then the plug-ins by name.
     pub fn effects(&self) -> Vec<Effect> {
         let inner = self.inner.borrow();
-        let own =
-            BUILTINS.iter().map(|b| Effect { key: b.name.into(), name: b.title.into(), vendor: "Moody".into(), plugin: None });
+        let own = BUILTINS.iter().map(|b| Effect {
+            key: b.name.into(),
+            name: b.title.into(),
+            vendor: "Moody".into(),
+            format: None,
+            plugin: None,
+        });
         let mut plugins: Vec<Effect> = self
             .installed
             .iter()
@@ -256,10 +263,11 @@ impl Plugins {
                 key: FxKind::plugin(p.format, &p.id, "").key(),
                 name: p.name.clone(),
                 vendor: p.vendor.clone(),
-                plugin: inner.report.find(&p.id).cloned(),
+                plugin: inner.report.get(p.format, &p.id).cloned(),
+                format: Some(p.format),
             })
             .collect();
-        plugins.sort_by_key(|e| (e.name.to_lowercase(), e.vendor.to_lowercase()));
+        plugins.sort_by_key(|e| (e.name.to_lowercase(), e.vendor.to_lowercase(), e.format.map(PluginFormat::prefix)));
         own.chain(plugins).collect()
     }
 
@@ -288,13 +296,16 @@ impl Plugins {
             states.extend(base64::decode(kept).ok().map(|s| (*id, s)));
         }
         Rc::new(move |slot: &FxSlot| {
-            let FxKind::Plugin { format: PluginFormat::Clap, id, .. } = &slot.kind else { return make_builtin(&slot.kind) };
-            let mut handle = PluginHandle::open(report.find(id).filter(|i| i.is_effect())?).ok()?;
+            let FxKind::Plugin { format, id, .. } = &slot.kind else { return make_builtin(&slot.kind) };
+            let mut handle = PluginHandle::open(report.get(*format, id).filter(|i| i.is_effect())?).ok()?;
+            if !handle.info().is_effect() {
+                return None;
+            }
             let state = states.get(&slot.id).cloned().or_else(|| slot.kind.plugin_state().and_then(Result::ok));
             if let Some(state) = state {
                 let _ = handle.load_state(&state);
             }
-            handle.take_fx().map(|fx| Box::new(fx) as Box<dyn Fx>)
+            handle.take_fx().map(PluginFx::boxed)
         })
     }
 
@@ -437,11 +448,11 @@ impl Plugins {
     /// Why the plug-in of `slot` does not run, if it cannot: not installed, not an effect,
     /// failed to load. `None` for one that runs or can, and for a built-in Moody has.
     pub fn why_missing(&self, slot: &FxSlot) -> Option<String> {
-        let (id, name) = match &slot.kind {
+        let (format, id, name) = match &slot.kind {
             FxKind::Builtin { name, .. } => {
                 return make_builtin(&slot.kind).is_none().then(|| format!("this Moody has no built-in “{name}”"));
             }
-            FxKind::Plugin { id, name, .. } => (id, name),
+            FxKind::Plugin { format, id, name, .. } => (*format, id, name),
         };
         let inner = self.inner.borrow();
         if inner.live.contains_key(&slot.id) {
@@ -450,7 +461,7 @@ impl Plugins {
         if let Some(why) = inner.missing.get(&slot.id) {
             return Some(why.clone());
         }
-        match inner.report.find(id) {
+        match inner.report.get(format, id) {
             Some(info) => info.not_an_effect.as_ref().map(|why| format!("“{name}” cannot be used as an effect: {why}")),
             None if self.scan.is_some() => Some(format!("“{name}” has not been found yet; the plug-ins are being scanned")),
             None => Some(format!("“{name}” ({id}) is not installed")),

@@ -1,23 +1,28 @@
-//! Moody's plug-in host: CLAP bundles are scanned in a helper process (`moody-scan`) so a bad
-//! one cannot take the app down, the results are cached, and a scanned plug-in is hosted as an
-//! [`Fx`] with a main-thread [`PluginHandle`] beside it. [`Plugins`] is what the app holds:
-//! the scan, the handles of the plug-ins in the project, and the factory the engine makes
-//! them with. A plug-in's editor opens in a window of Moody's (`clap.gui`, macOS only).
+//! Moody's plug-in host: CLAP and VST3 bundles are scanned in a helper process (`moody-scan`)
+//! so a bad one cannot take the app down, the results are cached, and a scanned plug-in is
+//! hosted as an [`Fx`] with a main-thread [`PluginHandle`] beside it, whatever its format
+//! (`handle.rs`). [`Plugins`] is what the app holds: the scan, the handles of the plug-ins in
+//! the project, and the factory the engine makes them with. A plug-in's editor opens in a
+//! window of Moody's (macOS only).
 
 mod bundle;
 mod editor;
+mod handle;
 mod host;
 mod info;
 mod plugin;
 mod plugins;
 mod scan;
+mod vst3;
 mod window;
 
 pub use editor::Place;
+pub use handle::{PluginFx, PluginHandle, describe_bundle, format_of};
 pub use host::Waker;
 pub use info::{ParamInfo, PluginInfo, PortInfo};
 pub use moody_dsp::fx::Fx;
-pub use plugin::{ClapFx, ParamChange, PluginHandle, Tick, describe_bundle};
+pub use moody_model::PluginFormat;
+pub use plugin::{ParamChange, Tick};
 pub use plugins::{Effect, Plugins};
 pub use scan::{
     BundleScan, Outcome, Progress, SERVE_SCAN, Scan, ScanConfig, ScanReport, default_dirs, default_helper, find_bundles,

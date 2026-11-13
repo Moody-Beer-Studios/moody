@@ -13,6 +13,25 @@ use std::time::Duration;
 pub const RATE: u32 = sim::RATE;
 pub const GAIN_ID: &str = "clap:moody.test.gain";
 
+/// The test gain in one format: what `fx.add` calls it, and how its gain parameter's value
+/// is told from the gain it makes (CLAP's is the gain; VST3's a quarter of it).
+#[derive(Debug, Clone, Copy)]
+pub struct Gain {
+    pub key: &'static str,
+    pub format: PluginFormat,
+    per_gain: f64,
+}
+
+pub const CLAP: Gain = Gain { key: GAIN_ID, format: PluginFormat::Clap, per_gain: 1.0 };
+pub const VST3: Gain = Gain { key: super::vst3::GAIN_KEY, format: PluginFormat::Vst3, per_gain: 0.25 };
+
+impl Gain {
+    /// The parameter's value that makes `gain`.
+    pub fn value(&self, gain: f64) -> f64 {
+        gain * self.per_gain
+    }
+}
+
 pub struct Studio {
     pub plugins: Plugins,
     pub session: Session,
@@ -48,11 +67,17 @@ pub fn config(dir: PathBuf, cache: PathBuf) -> ScanConfig {
     config
 }
 
+/// Both test plug-ins, CLAP and VST3, in a directory of their own.
+pub fn both() -> tempfile::TempDir {
+    let (dir, _) = plugins();
+    vst3_bundle(dir.path(), "moody-test");
+    dir
+}
+
 impl Studio {
-    /// The test plug-in installed, its scan done, and an empty project with its sources.
+    /// Both test plug-ins installed, their scan done, and an empty project with its sources.
     pub fn new() -> Studio {
-        let (plugin_dir, _) = plugins();
-        Studio::with(plugin_dir, Session::new(Project::new()))
+        Studio::with(both(), Session::new(Project::new()))
     }
 
     /// As `new`, with `session` as the project. The plug-ins live in `plugin_dir`.
@@ -139,9 +164,14 @@ impl Studio {
         id
     }
 
-    /// Adds the test gain to `track` and returns its slot's id.
+    /// Adds the CLAP test gain to `track` and returns its slot's id.
     pub fn add_gain(&mut self, track: TrackId) -> FxId {
-        self.act("fx.add", json!({ "kind": GAIN_ID, "track": track.to_string() }));
+        self.add(track, CLAP)
+    }
+
+    /// Adds the test gain of a format to `track` and returns its slot's id.
+    pub fn add(&mut self, track: TrackId, gain: Gain) -> FxId {
+        self.act("fx.add", json!({ "kind": gain.key, "track": track.to_string() }));
         self.fx(track).last().unwrap().id
     }
 

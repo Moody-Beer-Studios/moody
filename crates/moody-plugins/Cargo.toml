@@ -1,6 +1,6 @@
 [package]
 name = "moody-plugins"
-description = "Moody's plug-in host: scans CLAP bundles out of process and hosts them as effects"
+description = "Moody's plug-in host: scans CLAP and VST3 bundles out of process and hosts them as effects"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -17,6 +17,7 @@ moody-model.workspace = true
 clap-sys = "0.5.0"
 libloading = "0.8.9"
 rtrb = "0.4.1"
+vst3 = "0.3.0"
 serde.workspace = true
 serde_json.workspace = true
 

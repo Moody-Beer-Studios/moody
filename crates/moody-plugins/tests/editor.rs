@@ -51,6 +51,15 @@ mod mac {
         ("the_plugin_can_hide_and_show_its_editor", hide_and_show),
         ("an_editor_that_only_floats_gets_a_window_of_its_own_and_can_close_it", floating_editor),
         ("an_editor_opens_only_on_the_main_thread", only_on_main_thread),
+        ("a_vst3_editor_opens_in_a_window_of_its_own_holding_the_plugins_view_at_its_size", v3::opens_in_a_window),
+        ("closing_a_vst3_editors_window_removes_its_view_once_on_the_main_thread", v3::closing_removes_once),
+        ("a_vst3_window_and_view_resize_each_other_within_what_the_plugin_allows", v3::resize_both_ways),
+        ("dropping_a_vst3_handle_with_its_editor_open_closes_the_editor_before_the_plugin_goes", v3::drop_handle),
+        ("removing_a_vst3_slot_closes_its_editor_and_a_restart_keeps_it", v3::remove_and_restart),
+        ("a_vst3_plugin_without_an_editor_says_so_when_asked_and_is_not_asked_again", v3::no_editor),
+        ("a_vst3_editor_that_cannot_be_attached_is_reported_not_crashed", v3::broken_editor),
+        ("space_that_a_vst3_editor_does_not_use_goes_to_the_transport", v3::space_to_transport),
+        ("a_vst3_editor_opens_only_on_the_main_thread", v3::only_on_main_thread),
     ];
 
     pub fn run() {
@@ -450,5 +459,217 @@ mod mac {
         assert!(has);
         assert!(opened.unwrap_err().contains("main thread"));
         assert!(!gui_calls(&path).iter().any(|c| c.starts_with("create")));
+    }
+
+    /// The same for VST3 editors, through `moody-test-vst3`'s view.
+    mod v3 {
+        use super::super::common::vst3::{self as t, gui};
+        use super::*;
+
+        fn load(id: &str) -> (tempfile::TempDir, PathBuf, PluginHandle) {
+            let (dir, path) = vst3_editors();
+            let handle = PluginHandle::load(&path, id).unwrap();
+            (dir, path, handle)
+        }
+
+        fn opened() -> (tempfile::TempDir, PathBuf, PluginHandle, Retained<NSWindow>) {
+            let (dir, path, mut handle) = load(t::EDITOR);
+            handle.open_editor("Test Editor — Bass", None).unwrap();
+            let window = handle.editor_window().expect("an embedded editor has a window of Moody's");
+            (dir, path, handle, window)
+        }
+
+        /// Every view call came on the main thread, and the plug-in counted none that did not.
+        fn all_on_main(path: &Path, handle: Option<&PluginHandle>) {
+            let calls = vst3_gui_calls(path);
+            assert!(calls.iter().all(|c| !c.contains("off the main thread")), "{calls:?}");
+            if let Some(handle) = handle {
+                assert_eq!(value(handle, t::PARAM_GUI_THREAD_ERRORS), 0.0);
+                assert_eq!(value(handle, PARAM_THREAD_ERRORS), 0.0);
+            }
+        }
+
+        pub fn opens_in_a_window() {
+            let (_dir, path, handle, window) = opened();
+            assert_eq!(window.title().to_string(), "Test Editor — Bass");
+            assert_eq!(content(&window), gui::SIZE);
+            let views = views(&window);
+            assert_eq!(views.len(), 1, "the plug-in's view is the one in our content view");
+            assert_eq!(view_size(&views[0]), gui::SIZE);
+            assert!(window.styleMask().contains(NSWindowStyleMask::Resizable));
+            assert!(!window.isVisible(), "kept off the screen in tests");
+            assert!(handle.editor_is_open());
+            assert_eq!(
+                vst3_gui_calls(&path),
+                ["createView", "isPlatformTypeSupported", "setFrame", "getSize", "canResize", "attached"]
+            );
+            all_on_main(&path, Some(&handle));
+            // What the window shows is the plug-in's view, in its colour.
+            let view = window.contentView().unwrap();
+            let bounds = view.bounds();
+            let rep = view.bitmapImageRepForCachingDisplayInRect(bounds).unwrap();
+            view.cacheDisplayInRect_toBitmapImageRep(bounds, &rep);
+            let (r, g, b) = gui::COLOUR;
+            let want = NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0).colorUsingColorSpace(&rep.colorSpace()).unwrap();
+            let want = (want.redComponent(), want.greenComponent(), want.blueComponent());
+            let (w, h) = (rep.pixelsWide(), rep.pixelsHigh());
+            for (x, y) in [(1, 1), (w / 2, h / 2), (w - 2, h - 2)] {
+                let got = rep.colorAtX_y(x, y).unwrap();
+                let got = (got.redComponent(), got.greenComponent(), got.blueComponent());
+                let near = |a: f64, b: f64| (a - b).abs() < 1.5 / 255.0;
+                assert!(near(got.0, want.0) && near(got.1, want.1) && near(got.2, want.2), "{got:?} at {x}, {y}; want {want:?}");
+            }
+        }
+
+        pub fn closing_removes_once() {
+            let (_dir, path, mut handle, window) = opened();
+            window.performClose(None);
+            let ticks = tick_for(&mut handle, 0.0);
+            assert!(ticks.iter().any(|t| t.editor_closed));
+            assert!(!handle.editor_is_open() && handle.editor_window().is_none());
+            let calls = vst3_gui_calls(&path);
+            assert_eq!(calls[calls.len() - 2..], ["removed", "setFrame none"]);
+            assert_eq!(count(&calls, "removed"), 1);
+            assert!(views(&window).is_empty(), "the plug-in took its view away");
+            assert!(window.delegate().is_none(), "the window calls nothing any more");
+            handle.close_editor();
+            assert_eq!(count(&vst3_gui_calls(&path), "removed"), 1);
+            // It opens again, with a new view.
+            handle.open_editor("Test Editor — Bass", None).unwrap();
+            assert_eq!(count(&vst3_gui_calls(&path), "createView"), 2);
+            drop(handle);
+            assert_eq!(count(&vst3_gui_calls(&path), "removed"), 2);
+            all_on_main(&path, None);
+        }
+
+        pub fn resize_both_ways() {
+            let (_dir, path, mut handle, window) = opened();
+            let delegate = window.delegate().unwrap();
+            let frame = delegate.windowWillResize_toSize(&window, NSSize::new(2000.0, 2000.0));
+            let allowed = window.contentRectForFrameRect(NSRect::new(NSPoint::ZERO, frame)).size;
+            assert_eq!((allowed.width, allowed.height), gui::MAX, "the view's constraint holds");
+            window.setContentSize(NSSize::new(500.0, 350.0));
+            assert!(vst3_gui_calls(&path).contains(&"onSize 500x350".to_string()), "{:?}", vst3_gui_calls(&path));
+            assert_eq!(view_size(&views(&window)[0]), (500.0, 350.0));
+
+            // The plug-in asks for a size: the window takes it, its top-left corner staying put,
+            // and the view is told.
+            let place = handle.editor_place().unwrap();
+            handle.set_param(t::PARAM_GUI_REQUEST, gui::RESIZE);
+            tick_for(&mut handle, 0.02);
+            assert_eq!(content(&window), gui::ASKED);
+            assert_eq!(view_size(&views(&window)[0]), gui::ASKED);
+            assert_eq!(handle.editor_place().unwrap(), place);
+            all_on_main(&path, Some(&handle));
+        }
+
+        pub fn drop_handle() {
+            let (_dir, path, mut handle, window) = opened();
+            let mut fx = handle.take_fx().unwrap();
+            moody_plugins::Fx::prepare(&mut fx, 48000.0, 256);
+            drop(handle);
+            let calls = vst3_gui_calls(&path);
+            assert_eq!(calls[calls.len() - 2..], ["removed", "setFrame none"]);
+            assert!(views(&window).is_empty() && window.delegate().is_none());
+            drop(fx);
+            all_on_main(&path, None);
+        }
+
+        fn studio() -> (Studio, PathBuf, TrackId) {
+            let (dir, path) = vst3_editors();
+            let mut studio = Studio::with(dir, Session::new(Project::new()));
+            let noise = studio.noise;
+            let track = studio.track(noise, |_| {});
+            (studio, path, track)
+        }
+
+        fn add(studio: &mut Studio, track: TrackId, id: &str) -> FxId {
+            studio.act("fx.add", json!({ "kind": format!("vst3:{id}"), "track": track.to_string() }));
+            let fx = studio.fx(track).last().unwrap().id;
+            assert!(studio.plugins.is_running(fx));
+            fx
+        }
+
+        pub fn remove_and_restart() {
+            let (mut s, path, track) = studio();
+            let fx = add(&mut s, track, t::EDITOR);
+            assert_eq!(s.plugins.open_editor(fx, "Test Editor — Track"), Ok(true));
+            assert_eq!(s.plugins.editor_wake(), None, "a VST3 editor has no timers to tick for");
+            s.wait(0.05);
+            let activations = s.value(fx, PARAM_ACTIVATIONS).unwrap();
+            s.plugins.set_param(fx, PARAM_RESTART, 1.0);
+            for _ in 0..5 {
+                s.wait(0.02);
+            }
+            assert!(s.value(fx, PARAM_ACTIVATIONS).unwrap() > activations, "it was restarted");
+            assert!(s.plugins.editor_is_open(fx), "with its editor open");
+            assert_eq!(count(&vst3_gui_calls(&path), "createView"), 1);
+            s.act("fx.remove", json!({ "fx": fx.to_string() }));
+            for _ in 0..5 {
+                s.wait(0.02);
+            }
+            assert!(!s.plugins.is_running(fx));
+            assert_eq!(s.plugins.editors_open(), 0);
+            assert_eq!(count(&vst3_gui_calls(&path), "removed"), 1);
+            assert!(s.session.undo());
+            s.frame();
+            assert_eq!(s.plugins.open_editor(fx, "Test Editor — Track"), Ok(true));
+            let _dirs = std::mem::take(&mut s.dirs);
+            drop(s);
+            let calls = vst3_gui_calls(&path);
+            assert_eq!((count(&calls, "createView"), count(&calls, "removed")), (2, 2));
+            all_on_main(&path, None);
+        }
+
+        pub fn no_editor() {
+            let (_dir, path, mut handle) = load(t::GAIN);
+            assert!(handle.has_editor(), "VST3 tells only when asked");
+            let e = handle.open_editor("Test Gain", None).unwrap_err();
+            assert!(e.0.contains("has no editor"), "{e}");
+            assert!(!handle.has_editor(), "and is not asked again");
+            assert!(handle.open_editor("Test Gain", None).unwrap_err().0.contains("has no editor"));
+            let (mut s, _, track) = studio();
+            let fx = add(&mut s, track, t::GAIN);
+            assert!(s.plugins.open_editor(fx, "Test Gain — Track").is_err());
+            assert_eq!(s.plugins.open_editor(fx, "Test Gain — Track"), Ok(false));
+            assert!(vst3_gui_calls(&path).is_empty());
+        }
+
+        pub fn broken_editor() {
+            let (_dir, path, mut handle) = load(t::BROKEN);
+            let e = handle.open_editor("Test Broken Editor", None).unwrap_err();
+            assert!(e.0.contains("could not open its editor"), "{e}");
+            assert!(handle.editor_window().is_none() && !handle.editor_is_open());
+            let calls = vst3_gui_calls(&path);
+            assert_eq!(calls.last().map(String::as_str), Some("setFrame none"), "{calls:?}");
+            assert_eq!(count(&calls, "removed"), 0, "what was never attached is not removed");
+            assert!(handle.has_editor(), "it has one; it failed this time");
+            tick_for(&mut handle, 0.02);
+            drop(handle);
+            all_on_main(&path, None);
+        }
+
+        pub fn space_to_transport() {
+            let (_dir, _path, mut handle, window) = opened();
+            let view = &views(&window)[0];
+            view.keyDown(&key(&window, " ", NSEventModifierFlags::empty(), false));
+            view.keyDown(&key(&window, " ", NSEventModifierFlags::empty(), true));
+            let space: u32 = tick_for(&mut handle, 0.0).iter().map(|t| t.space).sum();
+            assert_eq!(space, 1, "held down, it is still one press");
+        }
+
+        pub fn only_on_main_thread() {
+            let (_dir, path) = vst3_editors();
+            let opened = std::thread::scope(|s| {
+                s.spawn(|| {
+                    let mut handle = PluginHandle::load(&path, t::EDITOR).unwrap();
+                    handle.open_editor("Test Editor", None).map_err(|e| e.0)
+                })
+                .join()
+                .unwrap()
+            });
+            assert!(opened.unwrap_err().contains("main thread"));
+            assert!(!vst3_gui_calls(&path).iter().any(|c| c == "createView"));
+        }
     }
 }

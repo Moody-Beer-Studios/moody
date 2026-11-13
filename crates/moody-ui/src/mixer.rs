@@ -749,14 +749,16 @@ impl App {
     /// these to choose from. The kinds of fx, and the tracks the selected ones can send to.
     pub(crate) fn choices(&self, id: &str, param: &str) -> Option<Vec<Choice>> {
         match (id, param) {
-            // Moody's own first, then the plug-ins by name with their vendors.
+            // Moody's own first, then the plug-ins by name with their vendors and formats.
             ("fx.add", "kind") => Some(
                 self.plugins
                     .effects()
                     .into_iter()
                     .map(|e| Choice {
                         title: e.name,
-                        note: if e.plugin.is_some() { e.vendor } else { String::new() },
+                        // The same plug-in is often installed in two formats: the note tells
+                        // them apart.
+                        note: e.format.map_or(String::new(), |f| format!("{} · {}", e.vendor, f.title())),
                         value: e.key,
                     })
                     .collect(),

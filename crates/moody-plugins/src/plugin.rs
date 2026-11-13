@@ -1,5 +1,5 @@
-//! A hosted CLAP plug-in, split as CLAP splits it: [`PluginHandle`] lives on the main thread and
-//! owns the instance; [`ClapFx`] is its audio half and implements [`Fx`].
+//! The CLAP backend: a hosted CLAP plug-in, split as CLAP splits it: [`ClapHandle`] lives on
+//! the main thread and owns the instance; [`ClapFx`] is its audio half and implements [`Fx`].
 //!
 //! The two talk through lock-free queues: parameter values set on the handle reach the audio
 //! thread as CLAP events, and values the plug-in reports from `process` come back to `tick`.
@@ -30,10 +30,12 @@ use clap_sys::version::clap_version_is_compatible;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::bundle::{self, Bundle};
-use crate::editor::Editor;
+use crate::editor::{Editor, Place};
+use crate::handle::{AudioHalf, Backend, PluginFx};
 use crate::host::{Host, Requests, Waker, as_audio};
 use crate::{ParamInfo, PluginError, PluginInfo, PortInfo};
 use moody_dsp::fx::Fx;
+use moody_model::PluginFormat;
 
 /// Parameter events one block can carry from the host; more wait for the next block.
 const EVENT_CAPACITY: usize = 512;
@@ -333,9 +335,9 @@ unsafe extern "C" fn events_push(list: *const clap_output_events, event: *const 
     }
 }
 
-/// The main-thread half of a hosted plug-in. Not `Send`: CLAP binds these calls to the thread
-/// that created the plug-in.
-pub struct PluginHandle {
+/// The main-thread half of a hosted CLAP plug-in. Not `Send`: CLAP binds these calls to the
+/// thread that created the plug-in.
+pub(crate) struct ClapHandle {
     pub(crate) instance: Arc<Instance>,
     to_audio: Producer<ParamEvent>,
     changes: Consumer<ParamChange>,
@@ -348,10 +350,10 @@ pub struct PluginHandle {
     _main_thread: PhantomData<*const ()>,
 }
 
-impl PluginHandle {
+impl ClapHandle {
     /// Loads the bundle (once per process) and creates the plug-in with this id. The calling
     /// thread becomes the plug-in's main thread.
-    pub fn load(bundle: &Path, id: &str) -> Result<PluginHandle, PluginError> {
+    pub fn load(bundle: &Path, id: &str) -> Result<ClapHandle, PluginError> {
         let instance = Arc::new(Instance::new(Bundle::open(bundle)?, id)?);
         let (to_audio, from_main) = RingBuffer::new(EVENT_CAPACITY);
         let (audio_changes, changes) = RingBuffer::new(CHANGE_CAPACITY);
@@ -359,7 +361,7 @@ impl PluginHandle {
         // come through a queue of their own.
         let (main_changes, flush_changes) = RingBuffer::new(CHANGE_CAPACITY);
         let fx = ClapFx::new(instance.clone(), from_main, audio_changes);
-        Ok(PluginHandle {
+        Ok(ClapHandle {
             instance,
             to_audio,
             changes,
@@ -369,11 +371,6 @@ impl PluginHandle {
             editor: None,
             _main_thread: PhantomData,
         })
-    }
-
-    /// Creates the plug-in a scan found.
-    pub fn open(info: &PluginInfo) -> Result<PluginHandle, PluginError> {
-        Self::load(&info.bundle, &info.id)
     }
 
     pub fn info(&self) -> &PluginInfo {
@@ -399,6 +396,7 @@ impl PluginHandle {
                         ParamInfo {
                             id: info.id,
                             name: bundle::string_from(&info.name),
+                            units: String::new(),
                             module: bundle::string_from(&info.module),
                             min: info.min_value,
                             max: info.max_value,
@@ -576,16 +574,101 @@ impl PluginHandle {
     }
 }
 
-impl Drop for PluginHandle {
+impl Drop for ClapHandle {
     /// The editor goes first: its window must never outlive the plug-in.
     fn drop(&mut self) {
         self.close_editor();
     }
 }
 
-impl std::fmt::Debug for PluginHandle {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PluginHandle").field("id", &self.instance.info.id).field("bundle", &self.instance.info.bundle).finish()
+impl Backend for ClapHandle {
+    fn info(&self) -> &PluginInfo {
+        ClapHandle::info(self)
+    }
+
+    fn take_fx(&mut self) -> Option<PluginFx> {
+        ClapHandle::take_fx(self).map(PluginFx::new)
+    }
+
+    fn params(&self) -> Vec<ParamInfo> {
+        ClapHandle::params(self)
+    }
+
+    fn param_value(&self, id: u32) -> Option<f64> {
+        ClapHandle::param_value(self, id)
+    }
+
+    fn param_text(&self, id: u32, value: f64) -> Option<String> {
+        ClapHandle::param_text(self, id, value)
+    }
+
+    fn param_from_text(&self, id: u32, text: &str) -> Option<f64> {
+        ClapHandle::param_from_text(self, id, text)
+    }
+
+    fn set_param(&mut self, id: u32, value: f64) {
+        ClapHandle::set_param(self, id, value)
+    }
+
+    fn save_state(&self) -> Result<Vec<u8>, PluginError> {
+        ClapHandle::save_state(self)
+    }
+
+    fn load_state(&mut self, bytes: &[u8]) -> Result<(), PluginError> {
+        ClapHandle::load_state(self, bytes)
+    }
+
+    fn latency(&self) -> usize {
+        ClapHandle::latency(self)
+    }
+
+    fn tick(&mut self) -> Tick {
+        ClapHandle::tick(self)
+    }
+
+    fn next_timer(&self) -> Option<std::time::Instant> {
+        ClapHandle::next_timer(self)
+    }
+
+    fn set_waker(&self, waker: Option<Waker>) {
+        ClapHandle::set_waker(self, waker)
+    }
+
+    fn audio_alive(&self) -> bool {
+        ClapHandle::audio_alive(self)
+    }
+
+    fn host_misbehaviour(&self) -> u32 {
+        ClapHandle::host_misbehaviour(self)
+    }
+
+    fn has_editor(&self) -> bool {
+        ClapHandle::has_editor(self)
+    }
+
+    fn editor_is_open(&self) -> bool {
+        ClapHandle::editor_is_open(self)
+    }
+
+    fn open_editor(&mut self, title: &str, place: Option<Place>) -> Result<(), PluginError> {
+        ClapHandle::open_editor(self, title, place)
+    }
+
+    fn close_editor(&mut self) {
+        ClapHandle::close_editor(self)
+    }
+
+    fn editor_place(&self) -> Option<Place> {
+        ClapHandle::editor_place(self)
+    }
+
+    fn editor_title(&self) -> Option<&str> {
+        ClapHandle::editor_title(self)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn editor_window(&self) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
+        ClapHandle::editor_window(self)
     }
 }
 
@@ -682,12 +765,6 @@ impl ClapFx {
             main_out: None,
             steady_time: 0,
         }
-    }
-
-    /// Whether the last `prepare` activated the plug-in. When it did not, `process` passes the
-    /// audio through untouched.
-    pub fn is_active(&self) -> bool {
-        self.active
     }
 
     fn deactivate(&mut self) {
@@ -886,6 +963,12 @@ impl Fx for ClapFx {
     }
 }
 
+impl AudioHalf for ClapFx {
+    fn is_active(&self) -> bool {
+        self.active
+    }
+}
+
 impl std::fmt::Debug for ClapFx {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ClapFx").field("id", &self.instance.info.id).field("active", &self.active).finish()
@@ -902,7 +985,7 @@ impl Drop for ClapFx {
 /// bundle can crash or hang, so the app calls this only through `moody-scan`.
 ///
 /// A plug-in that cannot be created is still listed, from its descriptor, as not an effect.
-pub fn describe_bundle(path: &Path) -> Result<Vec<PluginInfo>, PluginError> {
+pub(crate) fn describe_clap_bundle(path: &Path) -> Result<Vec<PluginInfo>, PluginError> {
     let bundle = Bundle::open(path)?;
     // Never unloaded: some plug-ins crash in deinit or unloading, which says nothing about
     // whether they can be hosted.
@@ -919,6 +1002,7 @@ pub fn describe_bundle(path: &Path) -> Result<Vec<PluginInfo>, PluginError> {
 
 fn descriptor_info(bundle: &Bundle, desc: &clap_plugin_descriptor) -> PluginInfo {
     PluginInfo {
+        format: PluginFormat::Clap,
         bundle: bundle.path.clone(),
         id: bundle::string(desc.id),
         name: bundle::string(desc.name),

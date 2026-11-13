@@ -103,3 +103,104 @@ pub fn plugins() -> (tempfile::TempDir, PathBuf) {
     let path = bundle(dir.path(), "moody-test");
     (dir, path)
 }
+
+/// The VST3 test plug-in (`moody-test-vst3`): its class ids, parameters and editor.
+pub mod vst3 {
+    pub const GAIN: &str = "4D6F6F64795465737456535400000001";
+    pub const MONO: &str = "4D6F6F64795465737456535400000002";
+    pub const SYNTH: &str = "4D6F6F64795465737456535400000003";
+    pub const SPLIT: &str = "4D6F6F64795465737456535400000004";
+    pub const EDITOR: &str = "4D6F6F64795465737456535400000006";
+    pub const BROKEN: &str = "4D6F6F64795465737456535400000007";
+    pub const GAIN_KEY: &str = "vst3:4D6F6F64795465737456535400000001";
+    /// Ids and step counts as in `moody-test-vst3`. The gain is 4 × its value, 0…1.
+    pub const PARAM_POKE: u32 = 6;
+    pub const PARAM_ZOOM: u32 = 7;
+    pub const PARAM_CONNECTED: u32 = 8;
+    pub const PARAM_GUI_REQUEST: u32 = 9;
+    pub const PARAM_GUI_THREAD_ERRORS: u32 = 10;
+    pub const MAX_LATENCY: f64 = 65536.0;
+    pub mod gui {
+        pub const SIZE: (f64, f64) = (400.0, 300.0);
+        pub const MAX: (f64, f64) = (800.0, 600.0);
+        pub const ASKED: (f64, f64) = (600.0, 450.0);
+        pub const COLOUR: (f64, f64, f64) = (0.6, 0.3, 0.2);
+        pub const RESIZE: f64 = 1.0;
+    }
+}
+
+/// The VST3 test plug-in's library, built as `library` builds the CLAP one, in a target
+/// directory of its own so that the two builds never wait on each other.
+pub fn vst3_library() -> &'static Path {
+    static LIB: OnceLock<PathBuf> = OnceLock::new();
+    LIB.get_or_init(|| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("test-vst3");
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let status = Command::new(cargo)
+            .current_dir(&root)
+            .args(["build", "--quiet", "-p", "moody-test-vst3", "--target-dir"])
+            .arg(&target)
+            .status()
+            .expect("cannot run cargo");
+        assert!(status.success(), "the VST3 test plug-in did not build");
+        let name = format!("{}moody_test_vst3{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+        target.join("debug").join(name)
+    })
+}
+
+/// The binary inside a `.vst3` bundle that `vst3_bundle` made.
+pub fn vst3_binary(bundle: &Path) -> PathBuf {
+    let name = bundle.file_stem().unwrap().to_string_lossy().into_owned();
+    if cfg!(target_os = "macos") {
+        bundle.join("Contents").join("MacOS").join(name)
+    } else {
+        bundle.join("Contents").join(format!("{}-linux", std::env::consts::ARCH)).join(format!("{name}.so"))
+    }
+}
+
+/// A bundle called `<name>.vst3` in `dir` holding the VST3 test plug-in, laid out as on this
+/// platform. Its name sets its mode: `crash`, `hang` or `editor`.
+pub fn vst3_bundle(dir: &Path, name: &str) -> PathBuf {
+    let path = dir.join(format!("{name}.vst3"));
+    let binary = vst3_binary(&path);
+    std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
+    std::fs::copy(vst3_library(), &binary).unwrap();
+    if cfg!(target_os = "macos") {
+        let plist = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+             <key>CFBundleExecutable</key><string>{name}</string>\
+             <key>CFBundlePackageType</key><string>BNDL</string></dict></plist>\n"
+        );
+        std::fs::write(path.join("Contents").join("Info.plist"), plist).unwrap();
+    }
+    path
+}
+
+/// One VST3 test bundle in a directory of its own.
+pub fn vst3_plugins() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = vst3_bundle(dir.path(), "moody-test");
+    (dir, path)
+}
+
+/// A VST3 test bundle that also holds the plug-ins with editors, in a directory of its own.
+pub fn vst3_editors() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = vst3_bundle(dir.path(), "moody-editor");
+    (dir, path)
+}
+
+/// The calls the VST3 editors in `bundle` received, as `gui_calls` has them for CLAP's.
+pub fn vst3_gui_calls(bundle: &Path) -> Vec<String> {
+    // SAFETY: the library is the test plug-in, loaded already, and the function has this
+    // signature there.
+    unsafe {
+        let library = libloading::Library::new(vst3_binary(bundle)).unwrap();
+        let calls: libloading::Symbol<unsafe extern "C" fn(*mut u8, usize) -> usize> =
+            library.get(b"moody_test_vst3_gui_calls").unwrap();
+        let mut buf = vec![0u8; calls(std::ptr::null_mut(), 0)];
+        calls(buf.as_mut_ptr(), buf.len());
+        String::from_utf8(buf).unwrap().lines().map(str::to_owned).collect()
+    }
+}

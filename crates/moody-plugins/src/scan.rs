@@ -1,4 +1,4 @@
-//! Finding plug-ins: bundles are opened one per helper process (`moody-scan`) with a time
+//! Finding plug-ins, CLAP and VST3: bundles are opened one per helper process (`moody-scan`) with a time
 //! limit, on a background thread, and the results cached by path, size and modification time
 //! so that a start-up with nothing new opens nothing.
 
@@ -13,8 +13,8 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::PluginInfo;
 use crate::bundle;
+use crate::{PluginFormat, PluginInfo};
 
 const CACHE_FILE: &str = "clap-scan.json";
 const CACHE_VERSION: u32 = 1;
@@ -65,9 +65,14 @@ impl ScanReport {
         })
     }
 
-    /// The plug-in with this id, from whichever bundle has it.
+    /// The plug-in with this id, of either format, from whichever bundle has it.
     pub fn find(&self, id: &str) -> Option<&PluginInfo> {
         self.plugins().find(|p| p.id == id)
+    }
+
+    /// The plug-in of this format with this id: the same plug-in is often installed as both.
+    pub fn get(&self, format: PluginFormat, id: &str) -> Option<&PluginInfo> {
+        self.plugins().find(|p| p.format == format && p.id == id)
     }
 }
 
@@ -108,19 +113,28 @@ impl ScanConfig {
     }
 }
 
-/// Where plug-ins are installed: `CLAP_PATH` first, then the platform's standard places.
+/// Where plug-ins are installed: `CLAP_PATH` first, then the platform's standard places for
+/// CLAP, then those for VST3.
 pub fn default_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("CLAP_PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
     let home = std::env::var_os("HOME").map(PathBuf::from);
+    let env = |name: &str| std::env::var_os(name).map(PathBuf::from);
     if cfg!(target_os = "macos") {
-        dirs.extend(home.map(|h| h.join("Library/Audio/Plug-Ins/CLAP")));
+        dirs.extend(home.as_ref().map(|h| h.join("Library/Audio/Plug-Ins/CLAP")));
         dirs.push("/Library/Audio/Plug-Ins/CLAP".into());
+        dirs.extend(home.map(|h| h.join("Library/Audio/Plug-Ins/VST3")));
+        dirs.push("/Library/Audio/Plug-Ins/VST3".into());
     } else if cfg!(windows) {
-        dirs.extend(std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs").join("Common").join("CLAP")));
-        dirs.extend(std::env::var_os("COMMONPROGRAMFILES").map(|d| PathBuf::from(d).join("CLAP")));
+        dirs.extend(env("LOCALAPPDATA").map(|d| d.join("Programs").join("Common").join("CLAP")));
+        dirs.extend(env("COMMONPROGRAMFILES").map(|d| d.join("CLAP")));
+        dirs.extend(env("LOCALAPPDATA").map(|d| d.join("Programs").join("Common").join("VST3")));
+        dirs.extend(env("COMMONPROGRAMFILES").map(|d| d.join("VST3")));
     } else {
-        dirs.extend(home.map(|h| h.join(".clap")));
+        dirs.extend(home.as_ref().map(|h| h.join(".clap")));
         dirs.push("/usr/lib/clap".into());
+        dirs.extend(home.map(|h| h.join(".vst3")));
+        dirs.push("/usr/lib/vst3".into());
+        dirs.push("/usr/local/lib/vst3".into());
     }
     dirs
 }
@@ -147,7 +161,7 @@ pub fn serve_scan_if_asked() {
     let mut args = std::env::args_os().skip(1);
     if args.next().is_some_and(|a| a == SERVE_SCAN) {
         let Some(path) = args.next() else {
-            eprintln!("usage: {SERVE_SCAN} <path to .clap>");
+            eprintln!("usage: {SERVE_SCAN} <path to .clap or .vst3>");
             std::process::exit(2);
         };
         scan_and_exit(path.as_ref());
@@ -171,14 +185,14 @@ pub fn scan_and_exit(path: &Path) -> ! {
     std::process::exit(if matches!(outcome, Outcome::Bad(_)) { 1 } else { 0 })
 }
 
-/// Every `.clap` under the directories, without looking inside bundles.
+/// Every `.clap` and `.vst3` under the directories, without looking inside bundles.
 pub fn find_bundles(dirs: &[PathBuf]) -> Vec<PathBuf> {
     fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         let mut entries: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
         entries.sort();
         for path in entries {
-            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("clap")) {
+            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("clap") || e.eq_ignore_ascii_case("vst3")) {
                 out.push(path);
             } else if depth > 0 && path.is_dir() {
                 walk(&path, depth - 1, out);
@@ -385,34 +399,50 @@ pub(crate) fn run_helper(helper: &Path, args: &[OsString], bundle: &Path, timeou
             Err(_) => break None,
         }
     };
-    // A plug-in that started a process of its own may hold the pipes open; do not wait on it.
-    let grace = Duration::from_millis(500);
-    let stdout = stdout.recv_timeout(grace).unwrap_or_default();
-    let stderr = stderr.recv_timeout(grace).unwrap_or_default();
+    // The pipes may stay open after the helper is gone: held by a process a plug-in started,
+    // or by one spawned from another thread at the moment they were made. What the helper
+    // wrote is in them all the same, so lines are taken as they come, for a while.
+    let grace = Instant::now() + Duration::from_millis(500);
+    let stdout = collect(&stdout, grace);
+    let stderr = collect(&stderr, grace);
     // The last line that is JSON: a plug-in may print to stdout itself.
-    let text = String::from_utf8_lossy(&stdout);
-    if let Some(outcome) = text.lines().rev().filter(|l| l.starts_with('{')).find_map(|l| serde_json::from_str::<Outcome>(l).ok())
+    if let Some(outcome) =
+        stdout.iter().rev().filter(|l| l.starts_with('{')).find_map(|l| serde_json::from_str::<Outcome>(l).ok())
     {
         return outcome;
     }
     let mut why = status.map_or("the helper could not be waited for".to_owned(), describe_exit);
-    let stderr = String::from_utf8_lossy(&stderr);
-    if let Some(last) = stderr.lines().rev().map(str::trim).find(|l| !l.is_empty()) {
+    if let Some(last) = stderr.iter().rev().map(|l| l.trim()).find(|l| !l.is_empty()) {
         why = format!("{why}; it said: {}", last.chars().take(200).collect::<String>());
     }
     Outcome::Bad(why)
 }
 
-fn drain(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
+/// The lines a pipe gives, one by one, as they are read.
+fn drain(pipe: Option<impl Read + Send + 'static>) -> Receiver<String> {
     let (tx, rx) = channel();
-    if let Some(mut pipe) = pipe {
+    if let Some(pipe) = pipe {
         std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let _ = pipe.read_to_end(&mut bytes);
-            let _ = tx.send(bytes);
+            let mut reader = std::io::BufReader::new(pipe);
+            let mut line = Vec::new();
+            while std::io::BufRead::read_until(&mut reader, b'\n', &mut line).is_ok_and(|n| n > 0) {
+                if tx.send(String::from_utf8_lossy(&line).trim_end().to_owned()).is_err() {
+                    break;
+                }
+                line.clear();
+            }
         });
     }
     rx
+}
+
+/// The lines read until the pipe closes, or until `until` if it stays open.
+fn collect(lines: &Receiver<String>, until: Instant) -> Vec<String> {
+    let mut out = Vec::new();
+    while let Ok(line) = lines.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        out.push(line);
+    }
+    out
 }
 
 fn describe_exit(status: ExitStatus) -> String {
@@ -448,10 +478,12 @@ mod tests {
         let root = dir.path();
         std::fs::create_dir_all(root.join("Vendor/A.clap/Contents/MacOS")).unwrap();
         std::fs::create_dir_all(root.join("Vendor/A.clap/Contents/Inner.clap")).unwrap();
+        std::fs::create_dir_all(root.join("Vendor/C.vst3/Contents/Resources/Inner.vst3")).unwrap();
         std::fs::write(root.join("B.clap"), b"").unwrap();
+        std::fs::write(root.join("D.VST3"), b"").unwrap();
         std::fs::write(root.join("notes.txt"), b"").unwrap();
         let found = find_bundles(&[root.to_owned(), root.join("missing")]);
-        assert_eq!(found, vec![root.join("B.clap"), root.join("Vendor/A.clap")]);
+        assert_eq!(found, vec![root.join("B.clap"), root.join("D.VST3"), root.join("Vendor/A.clap"), root.join("Vendor/C.vst3")]);
     }
 
     #[test]

@@ -111,7 +111,8 @@ impl App {
         self.plugins.store_states(&mut self.session);
     }
 
-    /// A palette line for every effect there is to add: "Add Test Gain (Moody)".
+    /// A palette line for every effect there is to add: "Add Test Gain (Moody, VST3)", or
+    /// "Add Utility (Moody)" for one of Moody's own.
     pub(crate) fn effect_entries(&self) -> Vec<Entry> {
         let enabled = !self.session.view().selection.tracks.is_empty();
         self.plugins
@@ -119,7 +120,10 @@ impl App {
             .into_iter()
             .map(|e| Entry {
                 id: keep(format!("{EFFECT}{}", e.key)),
-                title: keep(format!("Add {} ({})", e.name, e.vendor)),
+                title: keep(match e.format {
+                    Some(format) => format!("Add {} ({}, {})", e.name, e.vendor, format.title()),
+                    None => format!("Add {} ({})", e.name, e.vendor),
+                }),
                 also: keep(format!("fx, effect, plug-in, insert, {}", e.vendor)),
                 params: &[],
                 enabled,

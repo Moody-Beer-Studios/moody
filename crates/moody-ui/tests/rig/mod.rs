@@ -694,16 +694,69 @@ pub fn test_plugin(dir: &Path) -> PathBuf {
     path
 }
 
+/// The VST3 test plug-in (`moody-test-vst3`) as a bundle in `dir`, built as `test_plugin`
+/// builds the CLAP one, in a target directory of its own.
+pub fn test_vst3_plugin(dir: &Path) -> PathBuf {
+    static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let library = BUILT.get_or_init(|| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("test-vst3");
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let status = std::process::Command::new(cargo)
+            .current_dir(&root)
+            .args(["build", "--quiet", "-p", "moody-test-vst3", "--target-dir"])
+            .arg(&target)
+            .status()
+            .expect("cannot run cargo");
+        assert!(status.success(), "the VST3 test plug-in did not build");
+        let name = format!("{}moody_test_vst3{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+        target.join("debug").join(name)
+    });
+    let path = dir.join("moody-test.vst3");
+    let binary = if cfg!(target_os = "macos") {
+        path.join("Contents").join("MacOS").join("moody-test")
+    } else {
+        path.join("Contents").join(format!("{}-linux", std::env::consts::ARCH)).join("moody-test.so")
+    };
+    std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
+    std::fs::copy(library, &binary).unwrap();
+    if cfg!(target_os = "macos") {
+        let plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+             <key>CFBundleExecutable</key><string>moody-test</string>\
+             <key>CFBundlePackageType</key><string>BNDL</string></dict></plist>\n";
+        std::fs::write(path.join("Contents").join("Info.plist"), plist).unwrap();
+    }
+    path
+}
+
 impl Rig {
     /// A window with the test plug-in installed and one track, on the simulated device when
     /// `audio`, else with no device at all; `settings` as the settings file. The scan's
     /// cache is primed as a scan would leave it, so no helper process is needed and no
     /// plug-in of this machine is looked at.
     pub fn with_plugins(test: &str, audio: bool, settings: Option<&str>) -> Self {
+        Self::with_plugin_bundles(test, audio, settings, false)
+    }
+
+    /// As `with_plugins`, with the VST3 test plug-in installed beside the CLAP one.
+    pub fn with_vst3_plugins(test: &str) -> Self {
+        Self::with_plugin_bundles(test, true, None, true)
+    }
+
+    fn with_plugin_bundles(test: &str, audio: bool, settings: Option<&str>, vst3: bool) -> Self {
         let home = scratch(&format!("{test}-home"));
-        let bundle = test_plugin(&home.join("CLAP"));
-        let found = moody_plugins::describe_bundle(&bundle).unwrap();
-        moody_plugins::prime_cache(&home.join("Cache"), vec![(bundle, moody_plugins::Outcome::Plugins(found))]).unwrap();
+        let mut bundles = vec![test_plugin(&home.join("CLAP"))];
+        if vst3 {
+            bundles.push(test_vst3_plugin(&home.join("CLAP")));
+        }
+        let found = bundles
+            .into_iter()
+            .map(|bundle| {
+                let plugins = moody_plugins::describe_bundle(&bundle).unwrap();
+                (bundle, moody_plugins::Outcome::Plugins(plugins))
+            })
+            .collect();
+        moody_plugins::prime_cache(&home.join("Cache"), found).unwrap();
         if let Some(settings) = settings {
             std::fs::write(home.join("settings.toml"), settings).unwrap();
         }

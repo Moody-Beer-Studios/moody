@@ -283,12 +283,17 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
 - CLAP hosting (X-2): scan in a helper process, cached, in the background (X-5);
   plug-ins in fx chains, saved with the project and rendered; their parameters in the
   mixer and their own editors in windows.
+- VST3 hosting (X-3), behind the same host as CLAP and tested the same way: the scan reads
+  factories without making instances; a plug-in installed in both formats is offered twice,
+  with its format beside its vendor. The scan of this machine's VST3 folder lists Element
+  FX, Helix Native, Surge XT Effects and the rest; no real VST3 plug-in has been loaded yet.
 - The first built-in: utility (X-6).
 
 **Needs trying by hand**: real plug-ins and their editors (drawing, resizing, typing in
-their fields, Space from an editor), the feel of faders and scrolling in the mixer.
+their fields, Space from an editor), CLAP and VST3, the feel of faders and scrolling in the
+mixer.
 
-**Next**: VST3 hosting (X-3); the built-ins EQ, compressor, limiter, reverb, analyser and
+**Next**: the built-ins EQ, compressor, limiter, reverb, analyser and
 loudness meter (X-6); render of the master and stems (N-1, N-2, E-5); outputs, the
 monitor section and device choice (T-5, X-8); freeze (T-7); channel formats (E-8); click
 patterns per bar and click export (M-5, M-6); relink and collect (S-7, S-8).
@@ -296,7 +301,9 @@ patterns per bar and click export (M-5, M-6); relink and collect (S-7, S-8).
 **Known gaps in what is done**: the playhead and recordings are not compensated for
 plug-in latency; a plug-in's tweaks are not undo steps; fx tails are cut when the
 transport stops; bypass and track fader changes switch hard; editor window places are
-not saved; copy and paste in a plug-in's text fields probably does not work.
+not saved; copy and paste in a plug-in's text fields probably does not work. VST3: no
+transport (playing, tempo) in its process context, no note events, sidechain buses get
+silence, renders run in realtime mode.
 
 ## M4 — Edit like you mean it
 

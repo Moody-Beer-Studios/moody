@@ -155,8 +155,23 @@ Decisions:
 - The helper is `moody-scan`, beside the app; where it is missing (`cargo run -p moody`)
   the app runs itself as the helper (`moody --moody-scan <bundle>`). The cache sits with
   the peaks in the cache folder. Start-up shows the cached results at once.
-- Formats: CLAP, VST3, AU (macOS). Built-in processors implement the same internal trait
-  (`moody_dsp::fx::Fx`) and need no window: their UI is drawn by Moody.
+- Formats: CLAP and VST3 so far, AU (macOS) to come. Each is a backend behind two traits in
+  moody-plugins (`handle.rs`): `Backend`, the main-thread half (`PluginHandle` holds a boxed
+  one), and `AudioHalf`, the `Fx` the engine runs (`PluginFx`). Nothing above them knows
+  the format; the document, the scan and `fx.add` (`clap:<id>`, `vst3:<class id>`) name it.
+  Built-in processors implement the same `moody_dsp::fx::Fx` and need no window: their UI
+  is drawn by Moody.
+- VST3 (the `vst3` crate's bindings; the host is Moody's): a scan reads the factory's class
+  infos and makes no instance (a sampler is slow to make, and some show licence dialogs), so
+  an instrument is told by its sub-categories and the buses are learnt at the first load; a
+  plug-in that turns out to be no effect then is treated as missing, with the reason. Values
+  in `ParamInfo` are VST3's normalised ones, times the step count when there are steps, so
+  the mixer's panel drags evenly and steps by one without knowing the format; it shows the
+  plug-in's own text. Values go to the controller at once and to the processor as parameter
+  changes in its next block (a block of no frames while stopped, and before a restart);
+  what the processor reports goes to the controller in `tick`, as VST3 leaves to the host.
+  The slot's state is the component's and the controller's in a small container (`MVS3`,
+  a version, then each as a length and bytes); CLAP's states are the plug-in's own bytes.
 - In the document a plug-in is an fx kind of its own: format, id, name (so a missing one
   can be shown) and its state in base64. Moody never reads the state, so a plug-in that is
   not installed, or not an effect, or fails to load, keeps its slot and state byte for
@@ -179,15 +194,17 @@ Decisions:
   `Fx::idle`, which flushes them.
 - A render makes a second instance of every plug-in with the running one's state, on the
   calling thread, so it is deterministic and leaves playback alone.
-- Editors (`clap.gui`, macOS only so far): Moody embeds the plug-in's view (Cocoa, an
-  `NSView` parent) in an `NSPanel` of its own, made by moody-plugins (`window/mac.rs`) on
+- Editors (`clap.gui` and VST3's `IPlugView`, macOS only so far): Moody embeds the plug-in's
+  view (Cocoa, an `NSView` parent) in an `NSPanel` of its own, made by moody-plugins (`window/mac.rs`) on
   the main thread; a plug-in that only floats gets its own window. The panel floats above
   Moody's window while Moody is active and hides while it is not; it can become key, so
   keys go to the plug-in first, and a plain Space it does not use comes up the responder
   chain to the panel and plays or stops. An editor is created when opened and destroyed
   when closed, and the handle closes it before it lets go of the instance, so no window
   outlives its plug-in; a restart keeps it, a new instance for the slot reopens it. Where
-  each slot's window was is kept for the session, not in the project.
+  each slot's window was is kept for the session, not in the project. VST3 cannot say
+  whether it has an editor without making one, so the button shows until it says it has
+  none; a size a VST3 view asks for is met in the next `tick`, as CLAP's are.
 - Timers (`clap.timer-support`) fire from `tick`; while an editor is open the window ticks
   at their rate, but not more often than every 30 ms, and what editors ask for wakes it.
   `clap.posix-fd-support`, which Linux editors also need, is not hosted.

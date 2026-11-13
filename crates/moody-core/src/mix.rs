@@ -12,7 +12,11 @@ use moody_model::{FxId, FxKind, FxSlot, Op, Send, SendId, TrackId};
 pub(crate) fn actions() -> Vec<ActionDef> {
     const TARGET: &str = "A track's id, or \"master\"; empty is the selected tracks";
     const ADD: &[Param] = &[
-        Param::text("kind", "A built-in processor, such as \"utility\", or an installed plug-in, \"clap:<id>\"", None),
+        Param::text(
+            "kind",
+            "A built-in processor, such as \"utility\", or an installed plug-in, \"clap:<id>\" or \"vst3:<class id>\"",
+            None,
+        ),
         Param::text("track", TARGET, Some("")),
         Param::num("index", "Place in the chain, from 0; negative is last", Some(-1.0)),
     ];
@@ -168,7 +172,7 @@ fn place(index: f64, len: usize) -> usize {
 }
 
 /// What `kind` names: a built-in, with its parameters at their defaults, or an installed
-/// plug-in (`clap:<id>`), in the state it starts in.
+/// plug-in (`clap:<id>`, `vst3:<class id>`), in the state it starts in.
 fn fx_kind(t: &Txn, kind: &str) -> Result<FxKind, Error> {
     if let Some((format, id)) = kind.split_once(':') {
         let installed = t.installed.iter().find(|p| p.format.prefix() == format && p.id == id);
@@ -180,7 +184,7 @@ fn fx_kind(t: &Txn, kind: &str) -> Result<FxKind, Error> {
     if builtin(kind).is_none() {
         let names: Vec<&str> = BUILTINS.iter().map(|b| b.name).collect();
         return Err(Error::Refused(format!(
-            "the built-in fx are {}, and a plug-in is \"clap:<id>\", not \"{kind}\"",
+            "the built-in fx are {}, and a plug-in is \"clap:<id>\" or \"vst3:<class id>\", not \"{kind}\"",
             names.join(", ")
         )));
     }

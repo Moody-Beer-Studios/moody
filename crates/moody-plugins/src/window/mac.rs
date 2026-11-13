@@ -10,9 +10,8 @@
 
 use super::off_screen;
 use crate::PluginError;
-use crate::editor::{Gui, Place};
+use crate::editor::{Place, View};
 use crate::host::Waker;
-use clap_sys::ext::gui::clap_gui_resize_hints;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -21,7 +20,7 @@ use objc2_app_kit::{
     NSWindowStyleMask,
 };
 use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::Rc;
 
@@ -44,9 +43,9 @@ pub(crate) fn main_view() -> Option<*mut c_void> {
 
 /// What the window and its delegate share.
 struct Shared {
-    /// The plug-in's editor, until it is going: cleared before `destroy`, so AppKit never
-    /// calls it after.
-    gui: Cell<Option<Gui>>,
+    /// The plug-in's view, until it is going: cleared before the editor is destroyed, so
+    /// AppKit never calls it after.
+    view: RefCell<Option<Rc<dyn View>>>,
     resizable: Cell<bool>,
     /// Moody is resizing the window itself, at the plug-in's request.
     ours: Cell<bool>,
@@ -56,6 +55,11 @@ struct Shared {
 }
 
 impl Shared {
+    /// The view, lent out of the cell so that a call into the plug-in borrows nothing.
+    fn view(&self) -> Option<Rc<dyn View>> {
+        self.view.borrow().clone()
+    }
+
     fn wake(&self) {
         if let Some(wake) = &self.waker {
             wake();
@@ -141,18 +145,18 @@ define_class!(
         #[unsafe(method(windowWillResize:toSize:))]
         fn window_will_resize(&self, window: &NSWindow, frame: NSSize) -> NSSize {
             let shared = self.ivars();
-            let Some(gui) = shared.gui.get().filter(|_| shared.resizable.get()) else { return frame };
+            let Some(view) = shared.view().filter(|_| shared.resizable.get()) else { return frame };
             let content = window.contentRectForFrameRect(NSRect::new(NSPoint::ZERO, frame)).size;
-            let adjusted = gui.adjust(round(content));
+            let adjusted = view.adjust(round(content));
             window.frameRectForContentRect(NSRect::new(NSPoint::ZERO, size(adjusted))).size
         }
 
         #[unsafe(method(windowDidResize:))]
         fn window_did_resize(&self, notification: &NSNotification) {
             let shared = self.ivars();
-            let Some(gui) = shared.gui.get().filter(|_| shared.resizable.get() && !shared.ours.get()) else { return };
+            let Some(view) = shared.view().filter(|_| shared.resizable.get() && !shared.ours.get()) else { return };
             let Some(window) = notification.object().and_then(|o| o.downcast::<NSWindow>().ok()) else { return };
-            gui.set_size(round(window.contentRectForFrameRect(window.frame()).size));
+            view.set_size(round(window.contentRectForFrameRect(window.frame()).size));
         }
     }
 );
@@ -179,14 +183,14 @@ impl EditorWindow {
         title: &str,
         content: (u32, u32),
         place: Option<Place>,
-        gui: Gui,
+        view: Rc<dyn View>,
         waker: Option<Waker>,
     ) -> Result<Self, PluginError> {
         let mtm = MainThreadMarker::new().ok_or_else(|| PluginError("editors open only on the main thread".into()))?;
         // AppKit wants its application before any window.
         let _ = NSApplication::sharedApplication(mtm);
         let shared = Rc::new(Shared {
-            gui: Cell::new(Some(gui)),
+            view: RefCell::new(Some(view)),
             resizable: Cell::new(false),
             ours: Cell::new(false),
             close_asked: Cell::new(false),
@@ -236,13 +240,14 @@ impl EditorWindow {
         self.panel.orderOut(None);
     }
 
-    pub fn set_resizable(&self, resizable: bool, hints: Option<clap_gui_resize_hints>) {
+    /// Whether the user can resize it, and the ratio of width to height it keeps if any.
+    pub fn set_resizable(&self, resizable: bool, aspect: Option<(u32, u32)>) {
         self.shared.resizable.set(resizable);
         let mut style = self.panel.styleMask();
         style.set(NSWindowStyleMask::Resizable, resizable);
         self.panel.setStyleMask(style);
-        match hints.filter(|h| h.preserve_aspect_ratio && h.aspect_ratio_width > 0 && h.aspect_ratio_height > 0) {
-            Some(h) => self.panel.setContentAspectRatio(size((h.aspect_ratio_width, h.aspect_ratio_height))),
+        match aspect {
+            Some(ratio) => self.panel.setContentAspectRatio(size(ratio)),
             // Setting increments is what clears an aspect ratio.
             None => self.panel.setContentResizeIncrements(NSSize::new(1.0, 1.0)),
         }
@@ -277,7 +282,7 @@ impl EditorWindow {
 
     /// From now on the window does not call the plug-in: its editor is going.
     pub fn detach(&self) {
-        self.shared.gui.set(None);
+        self.shared.view.replace(None);
     }
 
     pub fn close(self) {

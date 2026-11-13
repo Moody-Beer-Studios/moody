@@ -44,6 +44,8 @@ pub enum FxKind {
 #[serde(rename_all = "snake_case")]
 pub enum PluginFormat {
     Clap,
+    /// Its id is the class id as 32 hex digits.
+    Vst3,
 }
 
 impl PluginFormat {
@@ -51,6 +53,15 @@ impl PluginFormat {
     pub fn prefix(self) -> &'static str {
         match self {
             PluginFormat::Clap => "clap",
+            PluginFormat::Vst3 => "vst3",
+        }
+    }
+
+    /// What it is called where people read it.
+    pub fn title(self) -> &'static str {
+        match self {
+            PluginFormat::Clap => "CLAP",
+            PluginFormat::Vst3 => "VST3",
         }
     }
 }
@@ -82,7 +93,7 @@ impl FxKind {
         }
     }
 
-    /// What `fx.add` calls it: a built-in's name, or `clap:<id>` for a plug-in.
+    /// What `fx.add` calls it: a built-in's name, or `clap:<id>` or `vst3:<id>` for a plug-in.
     pub fn key(&self) -> String {
         match self {
             FxKind::Builtin { name, .. } => name.clone(),

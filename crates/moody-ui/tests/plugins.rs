@@ -1,5 +1,6 @@
 //! Plug-ins in the window: the palette offers the scanned ones, adding one puts it in the
-//! selected track's chain, it is heard, and a save keeps its settings.
+//! selected track's chain, it is heard, and a save keeps its settings. CLAP's mostly; VST3's
+//! go through the same code, and one test shows they do.
 
 use eframe::egui::{self, Key, Rect, vec2};
 use moody_model::{FxId, FxKind, FxSlot, Op, PluginFormat};
@@ -26,7 +27,7 @@ fn the_palette_offers_scanned_plugins_and_adds_one_to_the_selected_track() {
     rig.text("test gain");
     assert_eq!(rig.app.palette().unwrap().first(), Some(&"effect:clap:moody.test.gain"));
     rig.wait(0.0);
-    assert!(rig.shows("Add Test Gain (Moody)"), "{:?}", rig.texts());
+    assert!(rig.shows("Add Test Gain (Moody, CLAP)"), "{:?}", rig.texts());
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.app.palette(), None);
     let fx = rig.tracks()[0].props.fx.clone();
@@ -119,9 +120,9 @@ fn the_plus_row_offers_moodys_own_then_every_plugin_with_its_vendor() {
         ["Utility", "Test Gain", "Test Many", "Test Mono Gain"],
         "built-ins first, then the plug-ins by name; not the instrument"
     );
-    assert_eq!(rig.app.palette_notes().unwrap(), ["", "Moody", "Moody", "Moody"]);
+    assert_eq!(rig.app.palette_notes().unwrap(), ["", "Moody · CLAP", "Moody · CLAP", "Moody · CLAP"]);
     let rows = rig.app.palette_rows();
-    assert_eq!(rig.texts_in(rows[1]), ["Test Gain", "Moody"], "the vendor is drawn beside the name");
+    assert_eq!(rig.texts_in(rows[1]), ["Test Gain", "Moody · CLAP"], "the vendor and format are drawn beside the name");
     // Found by its vendor too.
     rig.text("mood");
     assert_eq!(rig.app.palette_choices().unwrap().len(), 3);
@@ -307,4 +308,51 @@ fn the_plugins_editor_is_asked_for_from_its_row_its_panel_and_its_menu() {
     rig.choose("Open plug-in editor");
     assert_eq!(rig.app.message(), said);
     assert!(rig.app.palette().is_none(), "it asks for nothing");
+}
+
+#[test]
+fn the_chooser_tells_a_vst3_plugin_by_its_format_and_its_parameters_show_and_take_the_plugins_values() {
+    let mut rig = Rig::with_vst3_plugins("mixer-plugin-vst3");
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx_add.center(), NONE);
+    assert_eq!(
+        rig.app.palette_choices().unwrap(),
+        ["Utility", "Test Gain", "Test Gain", "Test Many", "Test Mono Gain", "Test Mono Gain", "Test Split Gain"],
+        "the same plug-in in two formats is offered twice"
+    );
+    let notes = rig.app.palette_notes().unwrap();
+    assert_eq!(notes[1..3], ["Moody · CLAP", "Moody · VST3"]);
+    let rows = rig.app.palette_rows();
+    assert_eq!(rig.texts_in(rows[2]), ["Test Gain", "Moody · VST3"], "the format is drawn, dimmed, beside the vendor");
+    // Found by its format too.
+    rig.text("vst3");
+    assert_eq!(rig.app.palette_choices().unwrap(), ["Test Gain", "Test Mono Gain", "Test Split Gain"]);
+    rig.key(Key::Enter, NONE);
+    rig.wait(0.05);
+    let slot = rig.tracks()[0].props.fx[0].clone();
+    assert!(matches!(&slot.kind, FxKind::Plugin { format: PluginFormat::Vst3, name, .. } if name == "Test Gain"), "{slot:?}");
+    assert!(rig.app.plugins().is_running(slot.id));
+
+    // Its parameters, as the plug-in names and shows them.
+    let row = rig.strip(0).fx.iter().find(|(id, _)| *id == slot.id).unwrap().1;
+    rig.click(row.center(), NONE);
+    rig.wait(0.05);
+    let params = rig.mixer().params.expect("the parameters are open");
+    let texts = rig.texts_in(params.rect);
+    for want in ["Test Gain", "Gain", "1.00", "Peak", "Latency", "64 smp", "Zoom", "Medium", "Display / Size"] {
+        assert!(texts.contains(&want.to_string()), "{want} is not shown: {texts:?}");
+    }
+    assert_eq!(params.plugin_rows.len(), 4, "the hidden ones are left out: {texts:?}");
+    // A drag a quarter of the way along sets a quarter more of its range.
+    let gain = param_row(&rig, "Gain");
+    rig.drag(gain.center(), gain.center() + vec2(gain.width() * 0.25, 0.0), NONE);
+    rig.wait(0.05);
+    assert!((value(&rig, slot.id, "Gain") - 0.5).abs() < 0.01, "{}", value(&rig, slot.id, "Gain"));
+    assert!(rig.texts_in(gain).contains(&"2.00".to_string()), "the plug-in's text: {:?}", rig.texts_in(gain));
+    // A list steps through its names: a third of the way is one of its three steps.
+    let zoom = param_row(&rig, "Zoom");
+    rig.drag(zoom.center(), zoom.center() + vec2(zoom.width() * 0.36, 0.0), NONE);
+    rig.wait(0.05);
+    assert_eq!(value(&rig, slot.id, "Zoom"), 2.0);
+    assert!(rig.texts_in(zoom).contains(&"Large".to_string()), "{:?}", rig.texts_in(zoom));
 }

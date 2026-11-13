@@ -8,7 +8,7 @@
 //! plug-in (its `Drop`), so no window outlives the plug-in whose view it shows.
 
 use crate::PluginError;
-use crate::plugin::{PluginHandle, Tick};
+use crate::plugin::{ClapHandle, Tick};
 use crate::window::{self, EditorWindow};
 use clap_sys::ext::gui::*;
 use clap_sys::plugin::clap_plugin;
@@ -20,7 +20,18 @@ use std::sync::atomic::Ordering;
 pub type Place = (f64, f64);
 
 /// The size of an editor that cannot say what size it is.
-const FALLBACK_SIZE: (u32, u32) = (640, 480);
+pub(crate) const FALLBACK_SIZE: (u32, u32) = (640, 480);
+
+/// What Moody's window around an embedded editor asks of the plug-in's view as the user
+/// resizes it, whatever the format. Called on the main thread while the view lives: the window
+/// lets go of it (`detach`) before the plug-in's editor goes.
+pub(crate) trait View {
+    /// The size nearest to `size` that the editor can take.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn adjust(&self, size: (u32, u32)) -> (u32, u32);
+    /// Tells the editor its new size; false when it refused it.
+    fn set_size(&self, size: (u32, u32)) -> bool;
+}
 
 pub(crate) struct Editor {
     /// Moody's window around an embedded editor; none for a floating one.
@@ -85,20 +96,29 @@ impl Gui {
         }
     }
 
-    /// The size nearest to `size` that the editor can take.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub fn adjust(&self, size: (u32, u32)) -> (u32, u32) {
+    /// The width and height whose ratio it keeps, if it keeps one.
+    fn aspect(&self) -> Option<(u32, u32)> {
+        let h = self.hints()?;
+        (h.preserve_aspect_ratio && h.aspect_ratio_width > 0 && h.aspect_ratio_height > 0)
+            .then_some((h.aspect_ratio_width, h.aspect_ratio_height))
+    }
+}
+
+impl View for Gui {
+    fn adjust(&self, size: (u32, u32)) -> (u32, u32) {
         let (mut w, mut h) = size;
         // SAFETY: see `supports`.
         let ok = unsafe { self.ext().adjust_size.is_some_and(|f| f(self.plugin, &mut w, &mut h)) };
         if ok && w > 0 && h > 0 { (w, h) } else { size }
     }
 
-    pub fn set_size(&self, (w, h): (u32, u32)) -> bool {
+    fn set_size(&self, (w, h): (u32, u32)) -> bool {
         // SAFETY: see `supports`.
         unsafe { self.ext().set_size.is_some_and(|f| f(self.plugin, w, h)) }
     }
+}
 
+impl Gui {
     fn window(view: *mut c_void) -> clap_window {
         clap_window { api: CLAP_WINDOW_API_COCOA.as_ptr(), specific: clap_window_handle { cocoa: view } }
     }
@@ -148,7 +168,7 @@ impl Gui {
     }
 }
 
-impl PluginHandle {
+impl ClapHandle {
     fn gui(&self) -> Option<Gui> {
         let inst = &self.instance;
         (!inst.ext.gui.is_null()).then_some(Gui { plugin: inst.plugin, ext: inst.ext.gui })
@@ -219,9 +239,9 @@ impl PluginHandle {
     fn embed(&self, gui: Gui, title: &str, place: Option<Place>) -> Result<EditorWindow, PluginError> {
         // CLAP has Cocoa editors sized in points, so `set_scale` is not for them.
         let size = gui.size().unwrap_or(FALLBACK_SIZE);
-        let window = EditorWindow::new(title, size, place, gui, self.instance.host.waker())?;
+        let window = EditorWindow::new(title, size, place, std::rc::Rc::new(gui), self.instance.host.waker())?;
         let resizable = gui.can_resize();
-        window.set_resizable(resizable, gui.hints().filter(|_| resizable));
+        window.set_resizable(resizable, gui.aspect().filter(|_| resizable));
         if !gui.set_parent(window.parent()) {
             window.close();
             return Err(PluginError(format!("“{}” could not put its editor in a window", self.info().name)));
@@ -281,7 +301,7 @@ impl PluginHandle {
             tick.space += window.take_space();
             if asks.hints_changed {
                 let resizable = gui.can_resize();
-                window.set_resizable(resizable, gui.hints().filter(|_| resizable));
+                window.set_resizable(resizable, gui.aspect().filter(|_| resizable));
             }
             if let Some(size) = asks.resize {
                 window.resize(size);
