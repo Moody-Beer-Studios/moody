@@ -13,6 +13,7 @@ mod menu;
 #[cfg(target_os = "macos")]
 mod menubar;
 mod meter;
+mod mixer;
 mod palette;
 mod settings;
 mod takes;
@@ -21,8 +22,9 @@ mod timeline;
 mod viewfile;
 
 pub use app::{App, Layout, Options};
-pub use menu::{Menu, MenuItem};
+pub use menu::{IN_PLACE, Menu, MenuItem};
 pub use meter::MeterReading;
+pub use mixer::{MixerLayout, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos};
 
 use eframe::egui;
 

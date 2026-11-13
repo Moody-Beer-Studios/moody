@@ -623,3 +623,37 @@ pub fn flat(name: &str, level: f32) -> PathBuf {
     moody_engine::save_wav(&path, 48_000, &vec![level; 48_000 * 3 * 2]).unwrap();
     path
 }
+
+impl Rig {
+    /// Opens the mixer with ⌘1.
+    pub fn open_mixer(&mut self) {
+        self.key(Key::Num1, CMD);
+        assert!(self.app.mixer_shown());
+    }
+
+    /// Where everything in the mixer is; it must be shown.
+    pub fn mixer(&self) -> moody_ui::MixerLayout {
+        self.app.mixer_layout().expect("the mixer is not shown")
+    }
+
+    /// The mixer strip of the track on `row` of the track tree, counted as `tracks` does.
+    pub fn strip(&self, row: usize) -> moody_ui::StripLayout {
+        let id = self.tracks()[row].id;
+        self.mixer().strip(Some(id)).cloned().expect("the track has no strip")
+    }
+
+    /// The master's strip.
+    pub fn master(&self) -> moody_ui::StripLayout {
+        self.mixer().strip(None).cloned().expect("there is no master strip")
+    }
+
+    /// Where the cap of the fader of `strip` is drawn now.
+    pub fn fader_cap(&self, strip: &moody_ui::StripLayout, db: f64) -> Pos2 {
+        let (foot, top) = (strip.fader.bottom() - 8.0, strip.fader.top() + 8.0);
+        pos2(strip.fader.left() + 44.0, foot - (foot - top) * moody_ui::fader_pos(db) as f32)
+    }
+
+    pub fn gain(&self, row: usize) -> f64 {
+        self.tracks()[row].props.gain_db
+    }
+}

@@ -8,6 +8,7 @@ use crate::lanes::Lanes;
 use crate::loader::Loader;
 use crate::machine::{Machine, pair};
 use crate::meter::{Meter, MeterReading};
+use crate::mixer::{LOWER_H, Lower, Mixer};
 use crate::palette::Palette;
 use crate::settings::{self, Settings};
 use crate::takes::Takes;
@@ -318,8 +319,10 @@ pub struct App {
     told_gone: bool,
     /// What each track's meter shows, from the peaks the engine gave last frame.
     meters: HashMap<TrackId, Meter>,
+    /// The master's meter, from the engine's peak of the output.
+    pub(crate) master_meter: Meter,
     /// The window time the meters were last fed, and whether any of them is lit.
-    meter_at: f64,
+    pub(crate) meter_at: f64,
     meters_lit: bool,
     /// The waveforms of the recording in progress, a take each in the order of its tracks.
     pub(crate) live: Vec<LiveWave>,
@@ -338,6 +341,10 @@ pub struct App {
     pub(crate) track_h: f32,
     /// The height of the Tempo lane, which is dragged. View state like the track heights.
     pub(crate) tempo_h: f32,
+    /// What the lower zone shows, if it is open, and how tall it is. View state.
+    pub(crate) lower: Option<Lower>,
+    pub(crate) lower_h: f32,
+    pub(crate) mixer: Mixer,
     /// Tracks of a height of their own: the factor of `track_h` each has. View state, not
     /// the document, kept with the rest of the view.
     pub(crate) track_scale: BTreeMap<TrackId, f32>,
@@ -422,6 +429,9 @@ impl App {
             grip_click: None,
             tempo_grip_click: None,
             tempo_h: crate::lanes::TEMPO_H,
+            lower: None,
+            lower_h: LOWER_H,
+            mixer: Mixer::default(),
             crossfade_click: None,
             fade_click: None,
             track_anchor: None,
@@ -452,6 +462,7 @@ impl App {
             input_peak: 0.0,
             told_gone: false,
             meters: HashMap::new(),
+            master_meter: Meter::new(false, 2, 0.0),
             meter_at: 0.0,
             meters_lit: false,
             live: Vec::new(),
@@ -668,8 +679,9 @@ impl App {
             }
             meter.feed(peaks, now);
         }
+        self.master_meter.feed(self.engine.take_peak(), now);
         self.meter_at = now;
-        self.meters_lit = self.meters.values().any(|m| m.lit(now));
+        self.meters_lit = self.meters.values().any(|m| m.lit(now)) || self.master_meter.lit(now);
         if self.meters_lit {
             ctx.request_repaint_after(Duration::from_millis(33));
         }
@@ -1133,6 +1145,8 @@ impl App {
             self.scroll_y = view.scroll_y as f32;
             self.track_h = view.track_h as f32;
             self.tempo_h = view.tempo_h as f32;
+            self.lower = Lower::named(&view.lower);
+            self.lower_h = view.lower_h as f32;
             self.session.view_mut().cursor = view.cursor;
             let project = self.session.project();
             self.track_scale =
@@ -1153,6 +1167,8 @@ impl App {
             scroll_y: self.scroll_y as f64,
             track_h: self.track_h as f64,
             tempo_h: self.tempo_h as f64,
+            lower: self.lower.map_or("", Lower::name).to_string(),
+            lower_h: self.lower_h as f64,
             scales: self
                 .track_scale
                 .iter()
@@ -1435,6 +1451,7 @@ impl App {
                 let key = id.trim_start_matches("setting.");
                 self.change_setting(key, &args["value"]);
             }
+            "view.toggle_mixer" => self.toggle_lower(Lower::Mixer),
             "view.zoom_in" => self.zoom_step(1.25, false),
             "view.zoom_out" => self.zoom_step(0.8, false),
             "view.zoom_tracks_in" => self.zoom_step(1.25, true),
@@ -1498,6 +1515,8 @@ impl App {
         } else if self.session.previewing() {
             self.session.cancel_preview();
             self.press = Press::None;
+            self.mixer.press = crate::mixer::MixPress::None;
+        } else if self.mixer_escape() {
         } else if matches!(self.press, Press::Header { .. }) {
             self.press = Press::None;
         } else if let Press::Grip { before, .. } = &self.press {
@@ -1526,6 +1545,10 @@ impl App {
             self.held.clear();
             self.tool_down = None;
             self.lane_edit_input(&events);
+        } else if self.mixer.edit.is_some() {
+            self.held.clear();
+            self.tool_down = None;
+            self.level_input(&events);
         } else if self.rename.is_some() {
             self.held.clear();
             self.tool_down = None;
@@ -2182,6 +2205,20 @@ impl App {
         egui::Panel::bottom("status")
             .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(6.0))
             .show(ui, |ui| self.status_line(ui));
+        match self.lower {
+            Some(lower) => {
+                let h = self.lower_height(ctx.content_rect().height());
+                egui::Panel::bottom("lower")
+                    .exact_size(h)
+                    .resizable(false)
+                    .show_separator_line(false)
+                    .frame(egui::Frame::new().fill(self.theme.bg))
+                    .show(ui, |ui| match lower {
+                        Lower::Mixer => self.mixer(ui),
+                    });
+            }
+            None => self.mixer.zone = egui::Rect::NOTHING,
+        }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
         self.palette_ui(ctx);
         self.context_ui(ctx);

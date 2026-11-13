@@ -6,7 +6,7 @@
 use crate::app::App;
 use crate::menu::MenuItem;
 use eframe::egui::{self, Align2, Color32, FontId, Key, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
-use moody_model::{CompId, ItemId, LaneId, SectionId};
+use moody_model::{CompId, FxId, ItemId, LaneId, SectionId, SendId};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -40,6 +40,13 @@ pub(crate) enum Target {
     TempoLane,
     /// The part of a track lane that holds nothing.
     EmptyLane,
+    /// A mixer strip of a track, which is selected first, as a header is.
+    Strip,
+    /// The master's strip.
+    Master,
+    /// An fx and a send on a strip.
+    Fx(FxId),
+    Send(SendId),
 }
 
 const ITEM: &[&str] = &[
@@ -146,6 +153,23 @@ const EMPTY_LANE: &[&str] = &[
     "view.zoom_in",
     "view.zoom_out",
 ];
+const STRIP: &[&str] = &[
+    "track.toggle_mute",
+    "track.toggle_solo",
+    "track.toggle_arm",
+    "track.toggle_phase",
+    "-",
+    "fx.add",
+    "send.add",
+    "-",
+    "track.rename",
+    "track.set_colour",
+    "-",
+    "track.delete",
+];
+const MASTER: &[&str] = &["master.set_gain", "fx.add"];
+const FX: &[&str] = &["fx.toggle_bypass", "-", "fx.remove"];
+const SEND: &[&str] = &["send.toggle_pre", "send.toggle_mute", "-", "send.remove"];
 
 /// Every list above, for the test that all their ids exist.
 #[cfg(test)]
@@ -166,6 +190,10 @@ pub(crate) const LISTS: &[&[&str]] = &[
     SIGNATURE_LANE,
     TEMPO_LANE,
     EMPTY_LANE,
+    STRIP,
+    MASTER,
+    FX,
+    SEND,
 ];
 
 impl Target {
@@ -187,6 +215,10 @@ impl Target {
             Target::SignatureLane => SIGNATURE_LANE,
             Target::TempoLane => TEMPO_LANE,
             Target::EmptyLane => EMPTY_LANE,
+            Target::Strip => STRIP,
+            Target::Master => MASTER,
+            Target::Fx(_) => FX,
+            Target::Send(_) => SEND,
         }
     }
 
@@ -198,6 +230,9 @@ impl Target {
             Target::TakeLane(id, _) => json!({ "lane": id.to_string() }),
             Target::Section(id) | Target::Marker(id) => json!({ "id": id.to_string() }),
             Target::Tempo(bar) | Target::Signature(bar) => json!({ "at_bar": bar, "from_bar": bar }),
+            Target::Master => json!({ "track": "master" }),
+            Target::Fx(id) => json!({ "fx": id.to_string() }),
+            Target::Send(id) => json!({ "send": id.to_string() }),
             _ => Value::Null,
         }
     }
@@ -267,6 +302,15 @@ impl App {
         self.finish_rename(true);
         self.finish_lane_edit(true);
         let Some(target) = self.target_at(p, snap) else { return };
+        self.press = crate::timeline::Press::None;
+        self.input_menu = None;
+        self.context = Some(ContextMenu { at: p, target, selected: None, fresh: true, frame: Rect::NOTHING });
+    }
+
+    /// Opens the menu of `target` at `p`, which the caller has already made the target.
+    pub(crate) fn open_context_on(&mut self, p: Pos2, target: Target) {
+        self.finish_rename(true);
+        self.finish_lane_edit(true);
         self.press = crate::timeline::Press::None;
         self.input_menu = None;
         self.context = Some(ContextMenu { at: p, target, selected: None, fresh: true, frame: Rect::NOTHING });
@@ -485,6 +529,14 @@ mod tests {
                 assert!(session.action(id).is_some() || COMMANDS.iter().any(|c| c.id == *id), "{id} is no action or command");
             }
             assert!(list.first() != Some(&"-") && list.last() != Some(&"-"), "{list:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_not_in_the_menu_bar_is_reached_from_a_context_menu_or_a_gesture_of_the_mixer() {
+        for id in crate::menu::IN_PLACE {
+            let listed = LISTS.iter().any(|list| list.contains(id));
+            assert!(listed || crate::mixer::GESTURES.contains(id), "{id} cannot be reached from where it works");
         }
     }
 }

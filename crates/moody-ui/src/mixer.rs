@@ -1,0 +1,1291 @@
+//! The mixer (X-1, DESIGN §11), in the lower zone under the timeline: a strip for every
+//! track in the order of the track tree, children beside their folder inside a tinted
+//! group, and the master pinned at the right edge. Every control runs an action, so undo,
+//! the palette and the context menus stay true; a drag is a preview, one undo step when
+//! it is let go.
+
+use crate::app::App;
+use crate::context::Target;
+use crate::field::TextField;
+use crate::theme::tint;
+use crate::timeline::draw_meter_on;
+use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
+use moody_dsp::fx::{BUILTINS, ParamDesc, Unit, builtin};
+use moody_model::{FxId, FxKind, FxSlot, SendId, Track, TrackId};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+/// What the lower zone shows: one panel at a time (DESIGN §3). The Editor and Render will
+/// be more of these, taking the same place, height and toggle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lower {
+    Mixer,
+}
+
+impl Lower {
+    /// As the view file keeps it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Lower::Mixer => "mixer",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        [Lower::Mixer].into_iter().find(|lower| lower.name() == name)
+    }
+}
+
+/// The lower zone's height until it is dragged, and the least it can be.
+pub(crate) const LOWER_H: f32 = 360.0;
+pub(crate) const MIN_LOWER_H: f32 = 240.0;
+/// What the timeline keeps of the window however tall the lower zone is dragged.
+const KEEP_TIMELINE: f32 = 300.0;
+
+pub(crate) const STRIP_W: f32 = 88.0;
+const GAP: f32 = 4.0;
+/// How far a folder's group reaches out around its strips, per level of nesting.
+const PAD: f32 = 4.0;
+/// The band at the zone's top edge that is dragged to resize it.
+const GRIP_H: f32 = 5.0;
+const ROW_H: f32 = 18.0;
+const PAN_H: f32 = 14.0;
+const BUTTON_H: f32 = 16.0;
+const LEVEL_H: f32 = 16.0;
+const NAME_H: f32 = 22.0;
+const MIN_FADER: f32 = 70.0;
+const CAP_H: f32 = 12.0;
+/// The inline parameters of an fx, beside its strip.
+const PARAMS_W: f32 = 196.0;
+const PARAMS_HEAD: f32 = 26.0;
+const PARAM_H: f32 = 34.0;
+/// How long between two presses still makes a double click.
+const DOUBLE_CLICK: f64 = 0.5;
+
+/// The level a fader at its foot sets: silence, shown as −∞. An action takes only finite
+/// numbers, and below the noise of any converter this is nothing.
+pub(crate) const FLOOR_DB: f64 = -150.0;
+pub(crate) const TOP_DB: f64 = 12.0;
+/// The fader's law: position from 0 at the foot to 1 at the top, against dB, straight in
+/// dB between these points. Most of the travel goes to −24…+6 dB, where mixing happens.
+const LAW: [(f64, f64); 5] = [(0.0, FLOOR_DB), (0.05, -60.0), (0.2, -24.0), (0.92, 6.0), (1.0, TOP_DB)];
+
+/// The actions the mixer runs from a gesture rather than from a menu line: with
+/// `menu::IN_PLACE`, how it is known that nothing is out of reach.
+#[cfg(test)]
+pub(crate) const GESTURES: &[&str] = &["fx.move", "fx.set_param", "send.set_level"];
+
+/// The level of a fader at `pos` (0 at the foot, 1 at the top).
+pub fn fader_db(pos: f64) -> f64 {
+    let pos = pos.clamp(0.0, 1.0);
+    for w in LAW.windows(2) {
+        let ((p0, d0), (p1, d1)) = (w[0], w[1]);
+        if pos <= p1 {
+            return d0 + (pos - p0) / (p1 - p0) * (d1 - d0);
+        }
+    }
+    TOP_DB
+}
+
+/// Where a fader at `db` stands, from 0 to 1.
+pub fn fader_pos(db: f64) -> f64 {
+    if db <= FLOOR_DB {
+        return 0.0;
+    }
+    for w in LAW.windows(2) {
+        let ((p0, d0), (p1, d1)) = (w[0], w[1]);
+        if db <= d1 {
+            return p0 + (db - d0) / (d1 - d0) * (p1 - p0);
+        }
+    }
+    1.0
+}
+
+/// A level as the strips show it.
+pub(crate) fn db_text(db: f64) -> String {
+    if db <= FLOOR_DB + 1e-6 {
+        "−∞".into()
+    } else if db.abs() < 0.05 {
+        "0.0".into()
+    } else {
+        format!("{db:+.1}").replace('-', "−")
+    }
+}
+
+/// A level as typed: a number of dB ("-3", "−3,5 dB"), or "-inf" / "−∞" for silence.
+pub(crate) fn parse_level(text: &str) -> Option<f64> {
+    let text = text.trim().trim_end_matches("dB").trim_end_matches("db").trim().replace('−', "-").replace(',', ".");
+    if text == "-∞" || text.eq_ignore_ascii_case("-inf") {
+        return Some(FLOOR_DB);
+    }
+    let db: f64 = text.parse().ok()?;
+    db.is_finite().then(|| db.clamp(FLOOR_DB, 24.0))
+}
+
+fn pan_text(pan: f64) -> String {
+    match (pan * 100.0).round() as i64 {
+        0 => "C".into(),
+        n if n < 0 => format!("L{}", -n),
+        n => format!("R{n}"),
+    }
+}
+
+/// What a slot is called on its strip. The one place that looks at what kind of fx it is,
+/// with `slot_params`, so that another kind is added here.
+pub(crate) fn slot_title(slot: &FxSlot) -> String {
+    match &slot.kind {
+        FxKind::Builtin { name, .. } => builtin(name).map_or_else(|| name.clone(), |b| b.title.to_string()),
+    }
+}
+
+/// The parameters a slot has, with the values it stores: those of a built-in Moody knows.
+fn slot_params(slot: &FxSlot) -> Option<(&'static [ParamDesc], &BTreeMap<String, f64>)> {
+    match &slot.kind {
+        FxKind::Builtin { name, params } => builtin(name).map(|b| (b.params, params)),
+    }
+}
+
+fn param_text(desc: &ParamDesc, value: f64) -> String {
+    match desc.unit {
+        Unit::Db => format!("{} dB", db_text(value)),
+        Unit::Percent => format!("{value:.0} %"),
+        Unit::Toggle => if value >= 0.5 { "On" } else { "Off" }.into(),
+    }
+}
+
+/// A strip: a track's, or the master's (`track` is None).
+#[derive(Clone, Debug)]
+pub struct StripLayout {
+    pub track: Option<TrackId>,
+    pub rect: Rect,
+    /// The rows of the fx list, a row per slot shown, the "+" row after them, and where
+    /// they all are (an fx is dropped there).
+    pub fx: Vec<(FxId, Rect)>,
+    pub fx_add: Rect,
+    pub fx_area: Rect,
+    /// The rows of the sends and their "+" row; the master has none.
+    pub sends: Vec<(SendId, Rect)>,
+    pub send_add: Option<Rect>,
+    pub pan: Option<Rect>,
+    /// ø, M, S and R.
+    pub buttons: Option<[Rect; 4]>,
+    /// Where the fader is dragged: its scale and its groove.
+    pub fader: Rect,
+    pub meter: Rect,
+    pub level: Rect,
+    pub name: Rect,
+}
+
+impl StripLayout {
+    /// The fader's travel: the height of the cap's centre at the foot and at the top.
+    fn travel(&self) -> (f32, f32) {
+        (self.fader.bottom() - CAP_H * 0.5 - 2.0, self.fader.top() + CAP_H * 0.5 + 2.0)
+    }
+
+    /// The x of the fader's groove.
+    fn groove_x(&self) -> f32 {
+        self.fader.left() + 44.0
+    }
+}
+
+/// The switch at the left of an fx row, which bypasses it.
+pub fn bypass_switch(row: Rect) -> Rect {
+    Rect::from_min_size(row.min, vec2(14.0, row.height()))
+}
+
+/// The inline parameters of the fx being worked on.
+#[derive(Clone, Debug)]
+pub struct ParamsLayout {
+    pub fx: FxId,
+    pub rect: Rect,
+    /// A row per parameter, by the name it is stored under.
+    pub rows: Vec<(&'static str, Rect)>,
+}
+
+/// Where everything in the mixer is.
+#[derive(Clone, Debug)]
+pub struct MixerLayout {
+    pub zone: Rect,
+    /// Where the strips of the tracks scroll; the master is right of it.
+    pub area: Rect,
+    /// The tracks' strips in track order, then the master's.
+    pub strips: Vec<StripLayout>,
+    /// The tinted groups of the folders: the folder, and the rect around it and its tracks.
+    pub groups: Vec<(TrackId, Rect)>,
+    pub params: Option<ParamsLayout>,
+    /// How wide all the tracks' strips are together, and how far they are scrolled.
+    pub content_w: f32,
+    pub scroll_x: f32,
+}
+
+impl MixerLayout {
+    pub fn strip(&self, track: Option<TrackId>) -> Option<&StripLayout> {
+        self.strips.iter().find(|s| s.track == track)
+    }
+
+    /// The strip under `p`: the master's, or a track's where the area shows it.
+    fn strip_at(&self, p: Pos2) -> Option<&StripLayout> {
+        self.strips.iter().find(|s| s.rect.contains(p) && (s.track.is_none() || self.area.contains(p)))
+    }
+
+    /// The top edge of the zone, which is dragged to resize it.
+    pub fn grip(&self) -> Rect {
+        Rect::from_min_max(self.zone.min, pos2(self.zone.right(), self.zone.top() + GRIP_H))
+    }
+}
+
+/// A control clicked, to tell a second click soon after: a double click resets it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Clicked {
+    Fader(Option<TrackId>),
+    Pan(TrackId),
+    Send(SendId),
+    Param(FxId, &'static str),
+    Grip,
+}
+
+/// A press in the mixer, followed until it is let go.
+pub(crate) enum MixPress {
+    None,
+    /// The top edge: `base` is how tall the zone was.
+    Grip {
+        at: f32,
+        base: f32,
+    },
+    Fader {
+        track: Option<TrackId>,
+        at: f32,
+        orig: f64,
+        span: f32,
+    },
+    Pan {
+        track: TrackId,
+        at: f32,
+        orig: f64,
+        span: f32,
+    },
+    Send {
+        send: SendId,
+        at: f32,
+        orig: f64,
+        span: f32,
+    },
+    Param {
+        fx: FxId,
+        name: &'static str,
+        at: f32,
+        orig: f64,
+        range: (f64, f64),
+        span: f32,
+    },
+    /// A "+" row, which runs `action` with `given` when it is let go over it: the palette
+    /// it opens to choose from must not take this press as one outside it.
+    Plus {
+        action: &'static str,
+        given: Value,
+        rect: Rect,
+    },
+    /// An fx row: let go where it was it opens the parameters; dragged it goes to `drop`.
+    Fx {
+        fx: FxId,
+        at: Pos2,
+        moved: bool,
+        drop: Option<FxDrop>,
+    },
+}
+
+/// Where a dragged fx would go: the chain (a track's, or the master's) and the place in it
+/// as it is now, from 0 to its length.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FxDrop {
+    chain: Option<TrackId>,
+    place: usize,
+}
+
+/// A level being typed in place, under a fader.
+pub(crate) struct LevelEdit {
+    pub track: Option<TrackId>,
+    pub text: TextField,
+}
+
+/// The mixer's own state: view state, not the document.
+pub(crate) struct Mixer {
+    pub scroll_x: f32,
+    pub press: MixPress,
+    /// The fx whose parameters are open beside its strip.
+    pub open_fx: Option<FxId>,
+    pub edit: Option<LevelEdit>,
+    clicked: Option<(Clicked, f64)>,
+    /// Where the zone was drawn last frame (nothing while it is closed), and the window's
+    /// height, which bounds how tall it can be dragged.
+    pub zone: Rect,
+    window_h: f32,
+}
+
+impl Default for Mixer {
+    fn default() -> Self {
+        Self {
+            scroll_x: 0.0,
+            press: MixPress::None,
+            open_fx: None,
+            edit: None,
+            clicked: None,
+            zone: Rect::NOTHING,
+            window_h: 900.0,
+        }
+    }
+}
+
+/// The fx chain of a strip.
+fn chain_of(app: &App, track: Option<TrackId>) -> &[FxSlot] {
+    let project = app.session.project();
+    match track {
+        Some(id) => project.track(id).map_or(&[][..], |t| &t.props.fx),
+        None => project.composition(app.session.view().composition).map_or(&[][..], |c| &c.props.master.fx),
+    }
+}
+
+/// How an action names a chain.
+fn chain_arg(track: Option<TrackId>) -> String {
+    track.map_or_else(|| "master".into(), |id| id.to_string())
+}
+
+impl App {
+    /// The lower zone's height as it is drawn in a window `window_h` high.
+    pub(crate) fn lower_height(&self, window_h: f32) -> f32 {
+        self.lower_h.clamp(MIN_LOWER_H, (window_h - KEEP_TIMELINE).max(MIN_LOWER_H))
+    }
+
+    /// `⌘1`: shows the mixer in the lower zone, or closes the zone.
+    pub(crate) fn toggle_lower(&mut self, lower: Lower) {
+        self.lower = if self.lower == Some(lower) { None } else { Some(lower) };
+        self.finish_level_edit(true);
+        self.mixer.press = MixPress::None;
+    }
+
+    /// Where the mixer is, while it is shown.
+    pub fn mixer_layout(&self) -> Option<MixerLayout> {
+        (self.lower == Some(Lower::Mixer) && self.mixer.zone.is_positive()).then(|| self.mixer_layout_in(self.mixer.zone))
+    }
+
+    /// Whether the lower zone shows the mixer.
+    pub fn mixer_shown(&self) -> bool {
+        self.lower == Some(Lower::Mixer)
+    }
+
+    /// The master's level meter.
+    pub fn master_meter(&self) -> crate::MeterReading {
+        self.master_meter.reading(self.meter_at)
+    }
+
+    /// The fx whose parameters are open in the mixer.
+    pub fn open_fx(&self) -> Option<FxId> {
+        self.mixer.open_fx
+    }
+
+    /// The level being typed under a fader.
+    pub fn level_typed(&self) -> Option<&str> {
+        self.mixer.edit.as_ref().map(|e| e.text.text())
+    }
+
+    fn mixer_layout_in(&self, zone: Rect) -> MixerLayout {
+        let project = self.session.project();
+        let composition = project.composition(self.session.view().composition);
+        let flat: Vec<(&Track, usize)> = composition.map(|c| c.tracks_flat()).unwrap_or_default();
+        let master_fx = composition.map_or(0, |c| c.props.master.fx.len());
+
+        // The sections are as tall in every strip, so that the strips line up.
+        let top = zone.top() + GRIP_H + 8.0;
+        let bottom = zone.bottom() - 10.0;
+        let fixed = 6.0 + 4.0 + 6.0 + PAN_H + 6.0 + BUTTON_H + 6.0 + LEVEL_H + 2.0 + NAME_H + 6.0 + MIN_FADER;
+        let room = (((bottom - top - fixed) / ROW_H).floor() as usize).max(2);
+        let most_fx = flat.iter().map(|(t, _)| t.props.fx.len()).chain([master_fx]).max().unwrap_or(0);
+        let most_sends = flat.iter().map(|(t, _)| t.props.sends.len()).max().unwrap_or(0);
+        let fx_rows = (most_fx + 1).max(2).min(room - 1);
+        let send_rows = (most_sends + 1).min(room - fx_rows).max(1);
+
+        let open_chain = self.mixer.open_fx.and_then(|fx| {
+            let on = |track: Option<TrackId>| chain_of(self, track).iter().any(|s| s.id == fx);
+            flat.iter().map(|(t, _)| Some(t.id)).chain([None]).find(|track| on(*track))
+        });
+        let master_rect = Rect::from_min_max(pos2(zone.right() - GAP - STRIP_W, top), pos2(zone.right() - GAP, bottom));
+        // The master stands apart from what scrolls, past a line.
+        let apart = 3.0 * GAP;
+        let mut params = None;
+        let area_right = match (open_chain, self.mixer.open_fx) {
+            (Some(None), Some(fx)) => {
+                let rect =
+                    Rect::from_min_max(pos2(master_rect.left() - GAP - PARAMS_W, top), pos2(master_rect.left() - GAP, bottom));
+                params = Some(self.params_layout(fx, rect));
+                rect.left() - apart
+            }
+            _ => master_rect.left() - apart,
+        };
+        let area = Rect::from_min_max(zone.min, pos2(area_right, zone.bottom()));
+
+        // A folder's group runs from its strip over all of its tracks', and reaches out
+        // further the more groups it holds, so that nested ones show inside each other.
+        let groups: Vec<(usize, usize, f32)> = flat
+            .iter()
+            .enumerate()
+            .filter(|(_, (t, _))| !t.children.is_empty())
+            .map(|(i, (_, depth))| {
+                let end = (i + 1..flat.len()).take_while(|j| flat[*j].1 > *depth).last().unwrap_or(i);
+                let deepest =
+                    flat[i..=end].iter().filter(|(t, _)| !t.children.is_empty()).map(|(_, d)| *d).max().unwrap_or(*depth);
+                (i, end, PAD * (deepest - depth + 1) as f32)
+            })
+            .collect();
+        let reach_out =
+            |pick: &dyn Fn(&(usize, usize, f32)) -> bool| groups.iter().filter(|g| pick(g)).map(|g| g.2).fold(0.0, f32::max);
+        let mut strips = Vec::new();
+        let mut rights = Vec::new();
+        let origin = area.left() + GAP - self.mixer.scroll_x;
+        let mut x = origin;
+        for (i, (track, _)) in flat.iter().enumerate() {
+            x += reach_out(&|g| g.0 == i);
+            if i > 0 {
+                x += GAP + reach_out(&|g| g.1 == i - 1);
+            }
+            let rect = Rect::from_min_max(pos2(x, top), pos2(x + STRIP_W, bottom));
+            strips.push(self.strip_layout(rect, Some(track), fx_rows, send_rows));
+            x = rect.right();
+            if open_chain == Some(Some(track.id))
+                && let Some(fx) = self.mixer.open_fx
+            {
+                let rect = Rect::from_min_max(pos2(x + GAP, top), pos2(x + GAP + PARAMS_W, bottom));
+                params = Some(self.params_layout(fx, rect));
+                x = rect.right();
+            }
+            rights.push(x);
+        }
+        if let Some(last) = flat.len().checked_sub(1) {
+            x += reach_out(&|g| g.1 == last);
+        }
+        let content_w = x + GAP - origin + GAP;
+        let groups = groups
+            .iter()
+            .map(|(start, end, out)| {
+                let rect = Rect::from_min_max(
+                    pos2(strips[*start].rect.left() - out, zone.top() + GRIP_H + 3.0),
+                    pos2(rights[*end] + out, zone.bottom() - 6.0),
+                );
+                (flat[*start].0.id, rect)
+            })
+            .collect();
+        strips.push(self.strip_layout(master_rect, None, fx_rows, send_rows));
+        MixerLayout { zone, area, strips, groups, params, content_w, scroll_x: self.mixer.scroll_x }
+    }
+
+    fn strip_layout(&self, rect: Rect, track: Option<&Track>, fx_rows: usize, send_rows: usize) -> StripLayout {
+        let (left, right) = (rect.left() + 4.0, rect.right() - 4.0);
+        let row = |y: f32| Rect::from_min_max(pos2(left, y), pos2(right, y + ROW_H));
+        let mut y = rect.top() + 6.0;
+        let chain = chain_of(self, track.map(|t| t.id));
+        let shown = chain.len().min(fx_rows - 1);
+        let fx = chain[..shown].iter().enumerate().map(|(n, slot)| (slot.id, row(y + n as f32 * ROW_H))).collect();
+        let fx_add = row(y + shown as f32 * ROW_H);
+        let fx_area = Rect::from_min_max(pos2(left, y), pos2(right, y + fx_rows as f32 * ROW_H));
+        y = fx_area.bottom() + 4.0;
+        let (sends, send_add) = match track {
+            Some(track) => {
+                let shown = track.props.sends.len().min(send_rows - 1);
+                let sends = track.props.sends[..shown].iter().enumerate().map(|(n, s)| (s.id, row(y + n as f32 * ROW_H)));
+                (sends.collect(), Some(row(y + shown as f32 * ROW_H)))
+            }
+            None => (Vec::new(), None),
+        };
+        y += send_rows as f32 * ROW_H + 6.0;
+        let pan = track.map(|_| Rect::from_min_max(pos2(left, y), pos2(right, y + PAN_H)));
+        y += PAN_H + 6.0;
+        let buttons = track.map(|_| {
+            let w = (right - left - 9.0) / 4.0;
+            [0.0, 1.0, 2.0, 3.0].map(|n: f32| Rect::from_min_size(pos2(left + n * (w + 3.0), y), vec2(w, BUTTON_H)))
+        });
+        y += BUTTON_H + 6.0;
+        let name = Rect::from_min_max(pos2(rect.left(), rect.bottom() - NAME_H), rect.max);
+        let level = Rect::from_min_max(pos2(left, name.top() - 2.0 - LEVEL_H), pos2(right, name.top() - 2.0));
+        let area = Rect::from_min_max(pos2(left, y), pos2(right, level.top() - 6.0));
+        // The meter's scale is the fader's, beside it: its clip mark is above the travel.
+        let travel = (area.top() + CAP_H * 0.5 + 2.0, area.bottom() - CAP_H * 0.5 - 2.0);
+        let meter = Rect::from_min_max(pos2(area.right() - 9.0, travel.0 - 4.0), pos2(area.right() - 2.0, travel.1));
+        let fader = Rect::from_min_max(area.min, pos2(meter.left() - 3.0, area.bottom()));
+        StripLayout {
+            track: track.map(|t| t.id),
+            rect,
+            fx,
+            fx_add,
+            fx_area,
+            sends,
+            send_add,
+            pan,
+            buttons,
+            fader,
+            meter,
+            level,
+            name,
+        }
+    }
+
+    fn params_layout(&self, fx: FxId, rect: Rect) -> ParamsLayout {
+        let slot = self.find_fx(fx).map(|(_, slot)| slot);
+        let descs = slot.as_ref().and_then(slot_params).map_or(&[][..], |(descs, _)| descs);
+        let rows = descs
+            .iter()
+            .enumerate()
+            .map(|(n, d)| {
+                let y = rect.top() + PARAMS_HEAD + 4.0 + n as f32 * PARAM_H;
+                (d.name, Rect::from_min_max(pos2(rect.left() + 8.0, y), pos2(rect.right() - 8.0, y + PARAM_H)))
+            })
+            .collect();
+        ParamsLayout { fx, rect, rows }
+    }
+
+    /// The fx of that id, with the strip it is on.
+    fn find_fx(&self, fx: FxId) -> Option<(Option<TrackId>, FxSlot)> {
+        let composition = self.session.project().composition(self.session.view().composition)?;
+        let tracks = composition.tracks_flat().into_iter().map(|(t, _)| Some(t.id));
+        tracks.chain([None]).find_map(|track| chain_of(self, track).iter().find(|s| s.id == fx).map(|s| (track, s.clone())))
+    }
+
+    /// What an argument of an action can be, where the window knows: the palette offers
+    /// these to choose from. The kinds of fx, and the tracks the selected ones can send to.
+    pub(crate) fn choices(&self, id: &str, param: &str) -> Option<Vec<(String, String)>> {
+        match (id, param) {
+            ("fx.add", "kind") => Some(BUILTINS.iter().map(|b| (b.title.to_string(), b.name.to_string())).collect()),
+            ("send.add", "to") => {
+                let composition = self.session.project().composition(self.session.view().composition)?;
+                let from = &self.session.view().selection.tracks;
+                let tracks = composition.tracks_flat().into_iter().map(|(t, _)| t);
+                // Not a track itself, nor one whose signal comes back to it.
+                let can = |to: TrackId| from.iter().all(|f| *f != to && !composition.reaches(to, *f));
+                Some(tracks.filter(|t| can(t.id)).map(|t| (t.props.name.clone(), t.id.to_string())).collect())
+            }
+            _ => None,
+        }
+    }
+
+    fn select_only(&mut self, track: TrackId) {
+        self.session.view_mut().selection.tracks = [track].into();
+        self.track_anchor = Some(track);
+    }
+
+    /// Whether this press is the second of a double click on `what`; else it is the first.
+    fn double(&mut self, what: Clicked, now: f64) -> bool {
+        match self.mixer.clicked.take() {
+            Some((last, at)) if last == what && now - at < DOUBLE_CLICK => true,
+            _ => {
+                self.mixer.clicked = Some((what, now));
+                false
+            }
+        }
+    }
+
+    /// Sets the level of a strip, as one step.
+    fn set_level(&mut self, track: Option<TrackId>, db: f64, drag: bool) {
+        let (id, args) = match track {
+            Some(id) => {
+                self.select_only(id);
+                ("track.set_gain", json!({ "db": db }))
+            }
+            None => ("master.set_gain", json!({ "db": db })),
+        };
+        if drag { self.preview(id, args) } else { self.act(id, args) }
+    }
+
+    fn level_of(&self, track: Option<TrackId>) -> f64 {
+        let project = self.session.project();
+        match track {
+            Some(id) => project.track(id).map_or(0.0, |t| t.props.gain_db),
+            None => project.composition(self.session.view().composition).map_or(0.0, |c| c.props.master.gain_db),
+        }
+    }
+
+    /// Ends the typing of a level, setting what was typed when `keep`.
+    pub(crate) fn finish_level_edit(&mut self, keep: bool) {
+        let Some(edit) = self.mixer.edit.take() else { return };
+        if !keep {
+            return;
+        }
+        match parse_level(edit.text.text()) {
+            Some(db) if db != self.level_of(edit.track) => self.set_level(edit.track, db, false),
+            Some(_) => {}
+            None => self.message = format!("not a level: \"{}\" (a number of dB, or -inf)", edit.text.text()),
+        }
+    }
+
+    /// While a level is typed, all typing goes to it.
+    pub(crate) fn level_input(&mut self, events: &[egui::Event]) {
+        for event in events {
+            let Some(edit) = &mut self.mixer.edit else { return };
+            match event {
+                egui::Event::Text(text) | egui::Event::Paste(text) => edit.text.insert(text),
+                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
+                    egui::Key::Enter => self.finish_level_edit(true),
+                    egui::Key::Escape => self.finish_level_edit(false),
+                    key => {
+                        edit.text.key(key, *modifiers);
+                    }
+                },
+                _ => {}
+            }
+        }
+    }
+
+    /// Escape: ends a drag in the mixer as it began, or closes the open parameters.
+    /// Returns whether it did either.
+    pub(crate) fn mixer_escape(&mut self) -> bool {
+        match std::mem::replace(&mut self.mixer.press, MixPress::None) {
+            MixPress::None => self.mixer.open_fx.take().is_some(),
+            MixPress::Grip { base, .. } => {
+                self.lower_h = base;
+                true
+            }
+            _ => {
+                self.session.cancel_preview();
+                true
+            }
+        }
+    }
+
+    /// The lower zone, when it shows the mixer: takes the pointer, then draws.
+    pub(crate) fn mixer(&mut self, ui: &mut egui::Ui) {
+        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::hover());
+        let zone = resp.rect;
+        self.mixer.zone = zone;
+        self.mixer.window_h = ui.ctx().content_rect().height();
+        self.mixer_pointer(ui, zone);
+        let layout = self.mixer_layout_in(zone);
+        self.draw_mixer(&painter, &layout);
+    }
+
+    fn mixer_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
+        let (hover, pressed, down, released, secondary, mods, now, events) = ui.input(|i| {
+            (
+                i.pointer.hover_pos(),
+                i.pointer.primary_pressed(),
+                i.pointer.primary_down(),
+                i.pointer.primary_released(),
+                i.pointer.button_pressed(egui::PointerButton::Secondary),
+                i.modifiers,
+                i.time,
+                i.events.clone(),
+            )
+        });
+        // The palette, a menu or the input menu lie over everything and take the pointer.
+        let blocked = self.palette.is_some() || self.context.is_some() || self.input_menu.is_some();
+        let (pressed, secondary) = if blocked { (false, false) } else { (pressed, secondary) };
+        let over = hover.filter(|p| zone.contains(*p) && !blocked);
+
+        let layout = self.mixer_layout_in(zone);
+        // A press anywhere but in the level being typed sets it.
+        if pressed && let Some(edit) = &self.mixer.edit {
+            let field = layout.strip(edit.track).map(|s| s.level);
+            if !hover.is_some_and(|p| field.is_some_and(|f| f.contains(p))) {
+                self.finish_level_edit(true);
+            }
+        }
+        if let Some(p) = over.filter(|_| pressed) {
+            self.mixer_press(p, &layout, mods, now);
+        }
+        if let (true, Some(p)) = (down, hover) {
+            self.mixer_drag(p, &layout, mods.shift);
+        }
+        if released {
+            self.mixer_release(hover);
+        }
+        if let Some(p) = over.filter(|_| secondary) {
+            self.mixer_context(p, &layout);
+        }
+        // Strips scroll sideways, by a trackpad or by the wheel.
+        if over.is_some_and(|p| layout.area.contains(p)) {
+            for event in &events {
+                if let egui::Event::MouseWheel { unit, delta, .. } = event {
+                    let d = match unit {
+                        egui::MouseWheelUnit::Point => *delta,
+                        egui::MouseWheelUnit::Line => *delta * 40.0,
+                        egui::MouseWheelUnit::Page => *delta * 400.0,
+                    };
+                    self.mixer.scroll_x -= if d.x != 0.0 { d.x } else { d.y };
+                }
+            }
+        }
+        let most = (layout.content_w - layout.area.width()).max(0.0);
+        self.mixer.scroll_x = self.mixer.scroll_x.clamp(0.0, most);
+
+        let icon = match &self.mixer.press {
+            MixPress::Grip { .. } | MixPress::Fader { .. } => Some(CursorIcon::ResizeVertical),
+            MixPress::Pan { .. } | MixPress::Send { .. } | MixPress::Param { .. } => Some(CursorIcon::ResizeHorizontal),
+            MixPress::Fx { moved: true, .. } => Some(CursorIcon::Grabbing),
+            _ => over.and_then(|p| {
+                let strip = layout.strip_at(p);
+                if layout.grip().contains(p) || strip.is_some_and(|s| s.fader.contains(p)) {
+                    Some(CursorIcon::ResizeVertical)
+                } else if strip
+                    .is_some_and(|s| s.pan.is_some_and(|r| r.contains(p)) || s.sends.iter().any(|(_, r)| r.contains(p)))
+                    || layout.params.as_ref().is_some_and(|ps| ps.rows.iter().any(|(_, r)| r.contains(p)))
+                {
+                    Some(CursorIcon::ResizeHorizontal)
+                } else {
+                    None
+                }
+            }),
+        };
+        if let Some(icon) = icon {
+            ui.ctx().set_cursor_icon(icon);
+        }
+    }
+
+    fn mixer_press(&mut self, p: Pos2, layout: &MixerLayout, mods: egui::Modifiers, now: f64) {
+        self.mixer.press = MixPress::None;
+        if layout.grip().contains(p) {
+            if self.double(Clicked::Grip, now) {
+                self.lower_h = LOWER_H;
+            } else {
+                self.mixer.press = MixPress::Grip { at: p.y, base: self.lower_height(self.mixer.window_h) };
+            }
+            return;
+        }
+        if let Some(params) = layout.params.as_ref().filter(|ps| ps.rect.contains(p)) {
+            return self.press_param(p, params, now);
+        }
+        let Some(strip) = layout.strip_at(p).cloned() else { return };
+        let track = strip.track;
+        if let Some((fx, row)) = strip.fx.iter().find(|(_, r)| r.contains(p)) {
+            if bypass_switch(*row).contains(p) {
+                self.act("fx.toggle_bypass", json!({ "fx": fx.to_string() }));
+            } else {
+                self.mixer.press = MixPress::Fx { fx: *fx, at: p, moved: false, drop: None };
+            }
+        } else if strip.fx_add.contains(p) {
+            self.mixer.press =
+                MixPress::Plus { action: "fx.add", given: json!({ "track": chain_arg(track) }), rect: strip.fx_add };
+        } else if let Some((send, row)) = strip.sends.iter().find(|(_, r)| r.contains(p)) {
+            let send = *send;
+            if self.double(Clicked::Send(send), now) {
+                self.act("send.set_level", json!({ "send": send.to_string(), "db": 0.0 }));
+            } else if let Some(found) = self.find_send(send) {
+                self.mixer.press = MixPress::Send { send, at: p.x, orig: found.gain_db, span: row.width() };
+            }
+        } else if let (Some(add), Some(id)) = (strip.send_add, track)
+            && add.contains(p)
+        {
+            self.select_only(id);
+            self.mixer.press = MixPress::Plus { action: "send.add", given: Value::Null, rect: add };
+        } else if let (Some(pan), Some(id)) = (strip.pan, track)
+            && pan.contains(p)
+        {
+            if self.double(Clicked::Pan(id), now) {
+                self.select_only(id);
+                self.act("track.set_pan", json!({ "pan": 0.0 }));
+            } else {
+                let orig = self.session.project().track(id).map_or(0.0, |t| t.props.pan);
+                self.mixer.press = MixPress::Pan { track: id, at: p.x, orig, span: pan.width() - 28.0 };
+            }
+        } else if let (Some(buttons), Some(id)) = (strip.buttons, track)
+            && let Some(n) = buttons.iter().position(|b| b.contains(p))
+        {
+            // As on a header: a button works on all the selected tracks when its track is one.
+            if !self.session.view().selection.tracks.contains(&id) {
+                self.select_only(id);
+            }
+            let actions = ["track.toggle_phase", "track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
+            self.act(actions[n], Value::Null);
+        } else if strip.fader.contains(p) {
+            if self.double(Clicked::Fader(track), now) {
+                self.set_level(track, 0.0, false);
+            } else {
+                let (foot, top) = strip.travel();
+                self.mixer.press = MixPress::Fader { track, at: p.y, orig: self.level_of(track), span: foot - top };
+            }
+        } else if strip.level.contains(p) {
+            self.mixer.edit =
+                Some(LevelEdit { track, text: TextField::selected(db_text(self.level_of(track)).replace('−', "-")) });
+        } else if let Some(id) = track {
+            // The name, or anywhere else on the strip: the track is selected as by its header.
+            if mods.command {
+                let tracks = &mut self.session.view_mut().selection.tracks;
+                if !tracks.remove(&id) {
+                    tracks.insert(id);
+                }
+                self.track_anchor = Some(id);
+            } else {
+                self.select_only(id);
+            }
+        }
+    }
+
+    fn press_param(&mut self, p: Pos2, params: &ParamsLayout, now: f64) {
+        let Some((_, slot)) = self.find_fx(params.fx) else { return };
+        let Some((descs, values)) = slot_params(&slot) else { return };
+        let Some((name, row)) = params.rows.iter().find(|(_, r)| r.contains(p)) else { return };
+        let Some(desc) = descs.iter().find(|d| d.name == *name) else { return };
+        let value = values.get(desc.name).copied().unwrap_or(desc.default);
+        let set = |app: &mut App, value: f64| {
+            app.act("fx.set_param", json!({ "fx": params.fx.to_string(), "param": desc.name, "value": value }))
+        };
+        if desc.unit == Unit::Toggle {
+            set(self, if value >= 0.5 { 0.0 } else { 1.0 });
+        } else if self.double(Clicked::Param(params.fx, desc.name), now) {
+            set(self, desc.default);
+        } else {
+            let range = (desc.min, desc.max);
+            self.mixer.press = MixPress::Param { fx: params.fx, name: desc.name, at: p.x, orig: value, range, span: row.width() };
+        }
+    }
+
+    fn find_send(&self, send: SendId) -> Option<moody_model::Send> {
+        let composition = self.session.project().composition(self.session.view().composition)?;
+        composition.tracks_flat().into_iter().find_map(|(t, _)| t.props.sends.iter().find(|s| s.id == send).cloned())
+    }
+
+    fn mixer_drag(&mut self, p: Pos2, layout: &MixerLayout, fine: bool) {
+        // ⇧ makes a drag finer, as it does everywhere a value is dragged.
+        let scale = if fine { 0.1 } else { 1.0 };
+        // A press that has become a drag is not the first of a double click.
+        let far = match self.mixer.press {
+            MixPress::Fader { at, .. } => (p.y - at).abs() > 2.0,
+            MixPress::Pan { at, .. } | MixPress::Send { at, .. } | MixPress::Param { at, .. } => (p.x - at).abs() > 2.0,
+            _ => false,
+        };
+        if far {
+            self.mixer.clicked = None;
+        }
+        match self.mixer.press {
+            MixPress::None | MixPress::Plus { .. } => {}
+            MixPress::Grip { at, base } => {
+                let most = (self.mixer.window_h - KEEP_TIMELINE).max(MIN_LOWER_H);
+                self.lower_h = (base + at - p.y).clamp(MIN_LOWER_H, most);
+            }
+            // Where the pointer is back where it was pressed, the value is what it was:
+            // a click is not an edit, and the law's round trip does not creep.
+            MixPress::Fader { track, at, orig, span } => {
+                let db = if p.y == at { orig } else { fader_db(fader_pos(orig) + ((at - p.y) / span * scale) as f64) };
+                if p.y != at || self.session.previewing() {
+                    self.set_level(track, db, true);
+                }
+            }
+            MixPress::Pan { track, at, orig, span } => {
+                if p.x == at && !self.session.previewing() {
+                    return;
+                }
+                let pan = (orig + ((p.x - at) / span * 2.0 * scale) as f64).clamp(-1.0, 1.0);
+                self.select_only(track);
+                self.preview("track.set_pan", json!({ "pan": pan }));
+            }
+            MixPress::Send { send, at, orig, span } => {
+                if p.x == at && !self.session.previewing() {
+                    return;
+                }
+                let db = if p.x == at { orig } else { fader_db(fader_pos(orig) + ((p.x - at) / span * scale) as f64) };
+                self.preview("send.set_level", json!({ "send": send.to_string(), "db": db }));
+            }
+            MixPress::Param { fx, name, at, orig, range: (min, max), span } => {
+                if p.x == at && !self.session.previewing() {
+                    return;
+                }
+                let value = (orig + ((p.x - at) / span * scale) as f64 * (max - min)).clamp(min, max);
+                self.preview("fx.set_param", json!({ "fx": fx.to_string(), "param": name, "value": value }));
+            }
+            MixPress::Fx { fx, at, moved, .. } => {
+                if !moved && (p - at).length() < 4.0 {
+                    return;
+                }
+                let drop = self.fx_drop(fx, p, layout);
+                self.mixer.press = MixPress::Fx { fx, at, moved: true, drop };
+            }
+        }
+    }
+
+    /// Where a dragged fx would go if let go at `p`: into the fx list of the strip under it.
+    /// None where it would stay as it is.
+    fn fx_drop(&self, fx: FxId, p: Pos2, layout: &MixerLayout) -> Option<FxDrop> {
+        let strip = layout.strip_at(p).filter(|s| s.fx_area.expand2(vec2(0.0, 6.0)).contains(p))?;
+        let place = (((p.y - strip.fx_area.top()) / ROW_H).round().max(0.0) as usize).min(strip.fx.len());
+        let from = chain_of(self, strip.track).iter().position(|s| s.id == fx);
+        if from.is_some_and(|from| place == from || place == from + 1) {
+            return None;
+        }
+        Some(FxDrop { chain: strip.track, place })
+    }
+
+    fn mixer_release(&mut self, at: Option<Pos2>) {
+        match std::mem::replace(&mut self.mixer.press, MixPress::None) {
+            MixPress::Plus { action, given, rect } => {
+                if at.is_some_and(|p| rect.contains(p)) {
+                    self.run_menu_with(action, given);
+                }
+            }
+            MixPress::Fx { fx, moved: false, .. } => {
+                // A click on the name opens its parameters, or closes them.
+                self.mixer.open_fx = if self.mixer.open_fx == Some(fx) { None } else { Some(fx) };
+            }
+            MixPress::Fx { fx, drop: Some(drop), .. } => {
+                let same = chain_of(self, drop.chain).iter().position(|s| s.id == fx);
+                // Counted in the chain without the fx, as `fx.move` places it.
+                let index = match same {
+                    Some(from) if drop.place > from => drop.place - 1,
+                    _ => drop.place,
+                };
+                let mut args = json!({ "fx": fx.to_string(), "index": index });
+                if same.is_none() {
+                    args["track"] = json!(chain_arg(drop.chain));
+                }
+                self.act("fx.move", args);
+            }
+            MixPress::None | MixPress::Grip { .. } | MixPress::Fx { .. } => {}
+            _ => self.session.commit_preview(),
+        }
+    }
+
+    fn mixer_context(&mut self, p: Pos2, layout: &MixerLayout) {
+        self.mixer.press = MixPress::None;
+        self.finish_level_edit(true);
+        let Some(strip) = layout.strip_at(p).cloned() else { return };
+        let target = if let Some((fx, _)) = strip.fx.iter().find(|(_, r)| r.contains(p)) {
+            Target::Fx(*fx)
+        } else if let Some((send, _)) = strip.sends.iter().find(|(_, r)| r.contains(p)) {
+            Target::Send(*send)
+        } else if let Some(id) = strip.track {
+            if !self.session.view().selection.tracks.contains(&id) {
+                self.select_only(id);
+            }
+            Target::Strip
+        } else {
+            Target::Master
+        };
+        self.open_context_on(p, target);
+    }
+
+    // ---- drawing: nothing below changes any state ----------------------------------
+
+    fn draw_mixer(&self, painter: &Painter, layout: &MixerLayout) {
+        let t = &self.theme;
+        let zone = layout.zone;
+        painter.rect_filled(zone, 0.0, t.bg);
+        // The top edge, which is dragged; lit while it is.
+        let grip = matches!(self.mixer.press, MixPress::Grip { .. });
+        painter.line_segment(
+            [pos2(zone.left(), zone.top() + 0.5), pos2(zone.right(), zone.top() + 0.5)],
+            Stroke::new(1.0, if grip { t.accent } else { t.line }),
+        );
+        let area = painter.with_clip_rect(layout.area.intersect(zone));
+        let project = self.session.project();
+        let flat: Vec<(&Track, usize)> =
+            project.composition(self.session.view().composition).map(|c| c.tracks_flat()).unwrap_or_default();
+        let colour_of = |n: usize, track: &Track| track.props.colour.map_or(t.tracks[n % t.tracks.len()], |c| [c.0, c.1, c.2]);
+        for (folder, rect) in &layout.groups {
+            let Some(n) = flat.iter().position(|(track, _)| track.id == *folder) else { continue };
+            let colour = colour_of(n, flat[n].0);
+            area.rect_filled(*rect, 6.0, tint(colour, 0.12, t.bg));
+            area.rect_stroke(*rect, 6.0, Stroke::new(1.0, tint(colour, 0.35, t.bg)), StrokeKind::Inside);
+        }
+        for strip in &layout.strips {
+            match strip.track {
+                Some(id) => {
+                    let Some(n) = flat.iter().position(|(track, _)| track.id == id) else { continue };
+                    self.draw_strip(&area, strip, Some(flat[n].0), colour_of(n, flat[n].0));
+                }
+                None => {
+                    // The master stands apart, at the right edge, over what scrolls.
+                    let edge = layout.area.right() + GAP * 1.5;
+                    painter.line_segment(
+                        [pos2(edge, zone.top() + GRIP_H + 4.0), pos2(edge, zone.bottom() - 6.0)],
+                        Stroke::new(1.0, t.line),
+                    );
+                    let accent = [t.text.r(), t.text.g(), t.text.b()];
+                    self.draw_strip(painter, strip, None, accent);
+                }
+            }
+        }
+        if let Some(params) = &layout.params {
+            let on_master = params.rect.left() > layout.area.right();
+            self.draw_params(if on_master { painter } else { &area }, params);
+        }
+        if let MixPress::Fx { moved: true, drop: Some(drop), .. } = &self.mixer.press
+            && let Some(strip) = layout.strip(drop.chain)
+        {
+            let y = strip.fx_area.top() + drop.place as f32 * ROW_H;
+            let line = [pos2(strip.fx_area.left(), y), pos2(strip.fx_area.right(), y)];
+            let target = if strip.track.is_some() { &area } else { painter };
+            target.line_segment(line, Stroke::new(2.0, t.accent));
+        }
+        // How far along the strips are, when they do not all fit.
+        if layout.content_w > layout.area.width() {
+            let (w, total) = (layout.area.width(), layout.content_w);
+            let bar = Rect::from_min_max(
+                pos2(layout.area.left() + 4.0, zone.bottom() - 4.0),
+                pos2(layout.area.right() - 4.0, zone.bottom() - 2.0),
+            );
+            let from = bar.left() + bar.width() * layout.scroll_x / total;
+            let thumb = Rect::from_min_max(pos2(from, bar.top()), pos2(from + bar.width() * w / total, bar.bottom()));
+            painter.rect_filled(bar, 1.0, t.meter_back);
+            painter.rect_filled(thumb, 1.0, t.faint);
+        }
+    }
+
+    fn draw_strip(&self, painter: &Painter, strip: &StripLayout, track: Option<&Track>, colour: [u8; 3]) {
+        let t = &self.theme;
+        let small = FontId::proportional(10.0);
+        let body = FontId::proportional(11.0);
+        let selected = track.is_some_and(|tr| self.session.view().selection.tracks.contains(&tr.id));
+        // Marked by an outline: the header's fill would hide the buttons, drawn in `line`.
+        painter.rect_filled(strip.rect, 4.0, t.strip);
+        if selected {
+            painter.rect_stroke(strip.rect, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+        }
+        let text_in = |r: Rect, x: f32, text: &str, font: &FontId, colour: Color32, align: Align2| {
+            let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font.clone(), colour);
+            job.wrap = egui::text::TextWrapping::truncate_at_width((r.right() - x - 2.0).max(0.0));
+            let galley = painter.layout_job(job);
+            let at = match align {
+                Align2::CENTER_CENTER => pos2(r.center().x - galley.size().x * 0.5, r.center().y - galley.size().y * 0.5),
+                _ => pos2(x, r.center().y - galley.size().y * 0.5),
+            };
+            painter.galley(at, galley, colour);
+        };
+
+        // The fx list: a switch that bypasses, and the name, dimmed when bypassed.
+        let chain = chain_of(self, strip.track);
+        for (id, row) in &strip.fx {
+            let Some(slot) = chain.iter().find(|s| s.id == *id) else { continue };
+            let open = self.mixer.open_fx == Some(*id);
+            let dragged = matches!(&self.mixer.press, MixPress::Fx { fx, moved: true, .. } if fx == id);
+            if open || dragged {
+                painter.rect_filled(*row, 3.0, t.line);
+            }
+            let dot = pos2(row.left() + 6.0, row.center().y);
+            match slot.bypass {
+                true => painter.circle_stroke(dot, 2.5, Stroke::new(1.0, t.faint)),
+                false => painter.circle_filled(dot, 3.0, t.meter),
+            };
+            let ink = if slot.bypass {
+                t.faint
+            } else if open {
+                t.accent
+            } else {
+                t.text
+            };
+            text_in(*row, row.left() + 14.0, &slot_title(slot), &body, ink, Align2::LEFT_CENTER);
+        }
+        text_in(strip.fx_add, strip.fx_add.left(), "+", &body, t.faint, Align2::CENTER_CENTER);
+        let rule = strip.fx_area.bottom() + 2.0;
+        painter.line_segment([pos2(strip.fx_area.left(), rule), pos2(strip.fx_area.right(), rule)], Stroke::new(1.0, t.line));
+
+        // The sends: where to, and how loud, with a line for the level.
+        let project = self.session.project();
+        for (id, row) in &strip.sends {
+            let Some(send) = track.and_then(|tr| tr.props.sends.iter().find(|s| s.id == *id)) else { continue };
+            let to = project.track(send.to).map_or("?".to_string(), |tr| tr.props.name.clone());
+            let ink = if send.mute { t.faint } else { t.text };
+            let level = db_text(send.gain_db);
+            let level_w = painter.layout_no_wrap(level.clone(), small.clone(), ink).size().x;
+            let name_room = Rect::from_min_max(row.min, pos2(row.right() - level_w - 4.0, row.bottom()));
+            text_in(name_room, row.left() + 2.0, &to, &small, ink, Align2::LEFT_CENTER);
+            // A send taken before the fader says so in the accent.
+            let level_ink = if send.mute {
+                t.faint
+            } else if send.pre {
+                t.accent
+            } else {
+                t.dim
+            };
+            let bar_ink = if send.pre && !send.mute { t.accent } else { t.faint };
+            painter.text(pos2(row.right() - 1.0, row.center().y), Align2::RIGHT_CENTER, level, small.clone(), level_ink);
+            let y = row.bottom() - 1.5;
+            let until = row.left() + row.width() * fader_pos(send.gain_db) as f32;
+            painter.line_segment([pos2(row.left(), y), pos2(row.right(), y)], Stroke::new(1.0, t.meter_back));
+            painter.line_segment([pos2(row.left(), y), pos2(until, y)], Stroke::new(1.0, bar_ink));
+        }
+        if let Some(add) = strip.send_add {
+            text_in(add, add.left(), "+", &body, t.faint, Align2::CENTER_CENTER);
+        }
+
+        if let (Some(pan), Some(track)) = (strip.pan, track) {
+            // The groove, lit from the middle to where the track stands, and the position
+            // as text beside it, where no line crosses it.
+            let groove = Rect::from_min_max(pan.min, pos2(pan.right() - 28.0, pan.bottom()));
+            painter.rect_filled(groove, 2.0, t.groove);
+            let mid = groove.center().x;
+            let at = mid + (groove.width() * 0.5 - 2.0) * track.props.pan as f32;
+            let lit = Rect::from_min_max(pos2(mid.min(at), groove.top() + 3.0), pos2(mid.max(at), groove.bottom() - 3.0));
+            painter.rect_filled(lit, 0.0, t.faint);
+            painter.line_segment([pos2(mid, groove.top() + 1.0), pos2(mid, groove.bottom() - 1.0)], Stroke::new(1.0, t.line));
+            painter.line_segment([pos2(at, groove.top()), pos2(at, groove.bottom())], Stroke::new(2.0, t.dim));
+            let ink = if track.props.pan == 0.0 { t.dim } else { t.text };
+            painter.text(pos2(pan.right(), pan.center().y), Align2::RIGHT_CENTER, pan_text(track.props.pan), small.clone(), ink);
+        }
+
+        if let (Some(buttons), Some(track)) = (strip.buttons, track) {
+            let p = &track.props;
+            let states = [("ø", p.phase, t.accent), ("M", p.mute, t.muted), ("S", p.solo, t.solo), ("R", p.armed, t.armed)];
+            for (button, (label, on, lit)) in buttons.into_iter().zip(states) {
+                painter.rect_filled(button, 3.0, if on { lit } else { t.line });
+                painter.text(button.center(), Align2::CENTER_CENTER, label, small.clone(), if on { t.bg } else { t.dim });
+            }
+        }
+
+        self.draw_fader(painter, strip);
+        let reading = match strip.track {
+            Some(id) => self.meter(id),
+            None => Some(self.master_meter()),
+        };
+        if let Some(reading) = reading {
+            // Read off the fader's scale; the bottom is empty, not the start of the law.
+            let part = |db: f32| if db <= crate::meter::FLOOR { 0.0 } else { fader_pos(db as f64) as f32 };
+            draw_meter_on(painter, strip.meter, &reading, t, &part);
+        }
+
+        // The level, or the field it is typed into.
+        let level = self.level_of(strip.track);
+        match self.mixer.edit.as_ref().filter(|e| e.track == strip.track) {
+            Some(edit) => {
+                painter.rect_filled(strip.level, 3.0, t.bg);
+                painter.rect_stroke(strip.level, 3.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+                let font = FontId::monospace(11.0);
+                edit.text.paint(
+                    &painter.with_clip_rect(strip.level),
+                    pos2(strip.level.left() + 4.0, strip.level.center().y),
+                    font,
+                    t.text,
+                    t.accent,
+                    t.selection(),
+                );
+            }
+            None => {
+                let text = format!("{} dB", db_text(level));
+                painter.text(strip.level.center(), Align2::CENTER_CENTER, text, FontId::monospace(11.0), t.text);
+            }
+        }
+
+        // The name at the foot, in the track's colour over a band of it.
+        let ink = Color32::from_rgb(colour[0], colour[1], colour[2]);
+        let band = Rect::from_min_max(pos2(strip.name.left(), strip.name.bottom() - 3.0), strip.name.max);
+        painter.rect_filled(band, egui::CornerRadius { nw: 0, ne: 0, sw: 4, se: 4 }, ink);
+        let (name, muted) = match track {
+            Some(track) => (track.props.name.as_str(), track.props.mute),
+            None => ("Master", false),
+        };
+        let words = Rect::from_min_max(strip.name.min + vec2(4.0, 0.0), pos2(strip.name.right() - 4.0, band.top()));
+        text_in(words, words.left(), name, &body, if muted { t.dim } else { ink }, Align2::CENTER_CENTER);
+    }
+
+    fn draw_fader(&self, painter: &Painter, strip: &StripLayout) {
+        let t = &self.theme;
+        let (foot, top) = strip.travel();
+        let y_of = |db: f64| foot - (foot - top) * fader_pos(db) as f32;
+        let x = strip.groove_x();
+        // The scale: a line per mark, and its number where there is room for it.
+        // The numbers most worth reading first; one that would crowd those already there
+        // gives way, so that a short fader still shows −∞, 0 and −24.
+        let mut labelled: Vec<f32> = Vec::new();
+        for (db, label) in [
+            (FLOOR_DB, "∞"),
+            (0.0, "0"),
+            (-24.0, "24"),
+            (-12.0, "12"),
+            (6.0, "6"),
+            (-6.0, "6"),
+            (-18.0, "18"),
+            (-40.0, "40"),
+            (12.0, "12"),
+            (-60.0, "60"),
+        ] {
+            let y = y_of(db);
+            let long = if db == 0.0 { 8.0 } else { 4.0 };
+            painter.line_segment([pos2(x - 13.0 - long, y), pos2(x - 13.0, y)], Stroke::new(1.0, t.faint));
+            if labelled.iter().all(|other| (y - other).abs() >= 11.0) {
+                painter.text(pos2(x - 22.0, y), Align2::RIGHT_CENTER, label, FontId::proportional(9.0), t.faint);
+                labelled.push(y);
+            }
+        }
+        let groove = Rect::from_min_max(pos2(x - 2.0, top), pos2(x + 2.0, foot));
+        painter.rect_filled(groove, 2.0, t.groove);
+        let held = matches!(self.mixer.press, MixPress::Fader { track, .. } if track == strip.track);
+        let y = y_of(self.level_of(strip.track));
+        let cap = Rect::from_center_size(pos2(x, y), vec2(26.0, CAP_H));
+        painter.rect_filled(cap, 2.0, if held { t.accent } else { t.cap });
+        painter.line_segment([pos2(cap.left() + 3.0, y), pos2(cap.right() - 3.0, y)], Stroke::new(1.0, t.groove));
+    }
+
+    fn draw_params(&self, painter: &Painter, params: &ParamsLayout) {
+        let t = &self.theme;
+        painter.rect_filled(params.rect, 4.0, t.panel);
+        painter.rect_stroke(params.rect, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+        let Some((_, slot)) = self.find_fx(params.fx) else { return };
+        let head = pos2(params.rect.left() + 10.0, params.rect.top() + PARAMS_HEAD * 0.5 + 2.0);
+        let title = painter.text(head, Align2::LEFT_CENTER, slot_title(&slot), FontId::proportional(12.0), t.text);
+        if slot.bypass {
+            let at = pos2(title.right() + 8.0, head.y);
+            painter.text(at, Align2::LEFT_CENTER, "bypassed", FontId::proportional(10.0), t.faint);
+        }
+        let Some((descs, values)) = slot_params(&slot) else {
+            let at = pos2(head.x, head.y + PARAMS_HEAD);
+            painter.text(at, Align2::LEFT_CENTER, "no parameters Moody can show", FontId::proportional(10.0), t.faint);
+            return;
+        };
+        let dragged = match &self.mixer.press {
+            MixPress::Param { name, .. } => Some(*name),
+            _ => None,
+        };
+        for (name, row) in &params.rows {
+            let Some(desc) = descs.iter().find(|d| d.name == *name) else { continue };
+            let value = values.get(desc.name).copied().unwrap_or(desc.default);
+            let mid = row.top() + 11.0;
+            painter.text(pos2(row.left(), mid), Align2::LEFT_CENTER, desc.title, FontId::proportional(11.0), t.dim);
+            if desc.unit == Unit::Toggle {
+                let on = value >= 0.5;
+                let button = Rect::from_min_max(pos2(row.right() - 40.0, mid - 8.0), pos2(row.right(), mid + 8.0));
+                painter.rect_filled(button, 3.0, if on { t.accent } else { t.line });
+                painter.text(
+                    button.center(),
+                    Align2::CENTER_CENTER,
+                    param_text(desc, value),
+                    FontId::proportional(10.0),
+                    if on { t.bg } else { t.dim },
+                );
+                continue;
+            }
+            let ink = if dragged == Some(desc.name) { t.accent } else { t.text };
+            painter.text(pos2(row.right(), mid), Align2::RIGHT_CENTER, param_text(desc, value), FontId::monospace(11.0), ink);
+            let bar = Rect::from_min_max(pos2(row.left(), row.top() + 22.0), pos2(row.right(), row.top() + 26.0));
+            let part = ((value - desc.min) / (desc.max - desc.min)).clamp(0.0, 1.0) as f32;
+            painter.rect_filled(bar, 2.0, t.groove);
+            painter.rect_filled(Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * part, bar.bottom())), 2.0, ink);
+            // Where the default is, so that it can be found again.
+            let home = bar.left() + bar.width() * ((desc.default - desc.min) / (desc.max - desc.min)) as f32;
+            painter.line_segment([pos2(home, bar.top() - 2.0), pos2(home, bar.bottom() + 2.0)], Stroke::new(1.0, t.faint));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fader_law_gives_most_of_its_travel_to_minus_24_to_plus_6_db_and_ends_in_silence() {
+        assert_eq!(fader_db(0.0), FLOOR_DB);
+        assert_eq!(fader_db(1.0), TOP_DB);
+        assert!(fader_pos(6.0) - fader_pos(-24.0) > 0.7);
+        for db in [-150.0, -90.0, -60.0, -24.0, -3.0, 0.0, 6.0, 12.0] {
+            assert!((fader_db(fader_pos(db)) - db).abs() < 1e-9, "{db}");
+        }
+        let steps: Vec<f64> = (0..=100).map(|n| fader_db(n as f64 / 100.0)).collect();
+        assert!(steps.windows(2).all(|w| w[1] > w[0]), "it only rises");
+    }
+
+    #[test]
+    fn a_level_is_shown_and_read_as_typed() {
+        assert_eq!(
+            (db_text(0.0), db_text(-3.04), db_text(2.5), db_text(FLOOR_DB)),
+            ("0.0".into(), "−3.0".into(), "+2.5".into(), "−∞".into())
+        );
+        assert_eq!(parse_level("-3"), Some(-3.0));
+        assert_eq!(parse_level("−4,5 dB"), Some(-4.5));
+        assert_eq!(parse_level("-inf"), Some(FLOOR_DB));
+        assert_eq!(parse_level("−∞"), Some(FLOOR_DB));
+        assert_eq!(parse_level("-500"), Some(FLOOR_DB));
+        assert_eq!(parse_level("loud"), None);
+        assert_eq!((pan_text(0.0), pan_text(-0.3), pan_text(1.0)), ("C".into(), "L30".into(), "R100".into()));
+    }
+}

@@ -9,7 +9,7 @@ use std::path::Path;
 
 /// Horizontal zoom (points per second), horizontal and vertical scroll, track height,
 /// the factor of it that tracks of a height of their own have, the height of the Tempo
-/// lane, and playhead position.
+/// lane, the panel of the lower zone and its height, and playhead position.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ViewState {
     pub pps: f64,
@@ -18,6 +18,9 @@ pub(crate) struct ViewState {
     pub track_h: f64,
     pub tempo_h: f64,
     pub scales: BTreeMap<TrackId, f64>,
+    /// What the lower zone shows, by name ("mixer"); empty while it is closed.
+    pub lower: String,
+    pub lower_h: f64,
     pub cursor: f64,
 }
 
@@ -29,6 +32,7 @@ impl ViewState {
             && within(self.scroll_y, 0.0, 1e7)
             && within(self.track_h, 16.0, 260.0)
             && within(self.tempo_h, 20.0, 240.0)
+            && within(self.lower_h, 100.0, 4000.0)
             && within(self.cursor, 0.0, 1e7)
     }
 
@@ -53,6 +57,9 @@ impl ViewState {
                     map.iter().filter_map(entry).filter(|(_, f)| f.is_finite() && (0.05..=20.0).contains(f)).collect()
                 })
                 .unwrap_or_default(),
+            // Missing in files from before the lower zone: closed, at its default height.
+            lower: value.get("lower").and_then(Value::as_str).unwrap_or_default().to_string(),
+            lower_h: get("lower_h").unwrap_or(crate::mixer::LOWER_H as f64),
             cursor: get("cursor")?,
         };
         view.in_range().then_some(view)
@@ -63,7 +70,8 @@ impl ViewState {
         let scales: BTreeMap<String, f64> = self.scales.iter().map(|(id, f)| (id.to_string(), *f)).collect();
         let text = json!({
             "pps": self.pps, "scroll_t": self.scroll_t, "scroll_y": self.scroll_y,
-            "track_h": self.track_h, "tempo_h": self.tempo_h, "track_scales": scales, "cursor": self.cursor,
+            "track_h": self.track_h, "tempo_h": self.tempo_h, "track_scales": scales,
+            "lower": self.lower, "lower_h": self.lower_h, "cursor": self.cursor,
         });
         if let Some(dir) = file.parent() {
             let _ = fs::create_dir_all(dir);
@@ -81,7 +89,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("moody-viewfile-{}", std::process::id()));
         let file = dir.join(".moody").join("view.json");
         let scales = BTreeMap::from([(TrackId::new(), 1.5)]);
-        let view = ViewState { pps: 120.0, scroll_t: 3.5, scroll_y: 10.0, track_h: 90.0, tempo_h: 120.0, scales, cursor: 2.0 };
+        let (lower, lower_h) = ("mixer".to_string(), 420.0);
+        let view = ViewState {
+            pps: 120.0,
+            scroll_t: 3.5,
+            scroll_y: 10.0,
+            track_h: 90.0,
+            tempo_h: 120.0,
+            scales,
+            lower,
+            lower_h,
+            cursor: 2.0,
+        };
         view.write(&file);
         assert_eq!(ViewState::read(&file), Some(view.clone()));
 
@@ -90,6 +109,7 @@ mod tests {
         let old = r#"{"pps":120,"scroll_t":0,"scroll_y":0,"track_h":72,"cursor":0}"#;
         fs::write(&file, old).unwrap();
         assert_eq!(ViewState::read(&file).map(|v| (v.scales, v.tempo_h)), Some((BTreeMap::new(), crate::lanes::TEMPO_H as f64)));
+        assert_eq!(ViewState::read(&file).map(|v| (v.lower, v.lower_h)), Some((String::new(), crate::mixer::LOWER_H as f64)));
         let mixed = format!(
             r#"{{"pps":120,"scroll_t":0,"scroll_y":0,"track_h":72,"cursor":0,"track_scales":{{"{id}":2.0,"x":1.5,"{}":-3}}}}"#,
             TrackId::new()

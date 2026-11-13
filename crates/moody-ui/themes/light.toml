@@ -33,6 +33,11 @@ meter_hot = "#d99a1c"
 clip = "#d93a40"
 meter_back = "#00000012"
 
+# The mixer: a strip's surface, the groove a fader or pan runs in, and the fader's cap.
+strip = "#fbfaf8"
+groove = "#d9d7d0"
+cap = "#4b4f5d"
+
 wave_ink = 0.3
 
 tracks = ["#d8603f", "#3f82d6", "#c79a1f", "#7f66d6", "#1f9d8c", "#cf5c92"]

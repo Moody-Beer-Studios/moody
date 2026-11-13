@@ -52,6 +52,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("transport.toggle_loop", "Loop the range", "repeat, cycle, loop playback"),
     command("project.save", "Save", "write, store"),
     command(OPEN_COPY, "Open a copy", "locked, read-only, duplicate, save as, another moody"),
+    command("view.toggle_mixer", "Show or hide the mixer", "mixer, console, faders, strips, channels, lower zone"),
     command("view.zoom_in", "Zoom in", "closer, bigger, magnify"),
     command("view.zoom_out", "Zoom out", "wider, smaller, overview"),
     command("view.zoom_tracks_in", "Make tracks taller", "zoom tracks in, track height, bigger"),

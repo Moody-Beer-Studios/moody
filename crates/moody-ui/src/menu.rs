@@ -57,13 +57,11 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         "Track",
         &[
             &["track.add"],
-            &["track.rename", "track.set_colour", "track.set_gain"],
+            &["track.rename", "track.set_colour", "track.set_gain", "track.set_pan"],
             &["track.toggle_mute", "track.toggle_solo", "track.toggle_arm", "track.set_input", "track.toggle_phase"],
             &["track.duplicate", "track.duplicate_empty"],
             &["track.move", "track.move_into", "track.move_out", "track.move_to", "track.toggle_folded"],
-            &["fx.add", "fx.remove", "fx.move", "fx.toggle_bypass", "fx.set_param"],
-            &["send.add", "send.remove", "send.set_level", "send.toggle_pre", "send.toggle_mute"],
-            &["master.set_gain"],
+            &["fx.add", "send.add", "master.set_gain"],
             &["track.delete"],
         ],
     ),
@@ -116,6 +114,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "View",
         &[
+            &["view.toggle_mixer"],
             &["view.zoom_in", "view.zoom_out", "view.zoom_tracks_in", "view.zoom_tracks_out"],
             &[
                 "tool.select",
@@ -131,6 +130,21 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["theme.toggle", "palette.open"],
         ],
     ),
+];
+
+/// Actions that work on one fx or send, named by its id: they are reached from the thing
+/// itself, a mixer strip and its context menu (A-11), which give the id, and from the
+/// palette. A line of the menu bar has no such target, so they are not in it; they count
+/// as placed, so that "More" stays for what has no home.
+pub const IN_PLACE: &[&str] = &[
+    "fx.remove",
+    "fx.move",
+    "fx.toggle_bypass",
+    "fx.set_param",
+    "send.remove",
+    "send.set_level",
+    "send.toggle_pre",
+    "send.toggle_mute",
 ];
 
 /// Titles that would read the same as another line of the menus.
@@ -181,6 +195,7 @@ impl App {
             }
             menus.push(Menu { title, items });
         }
+        placed.extend(IN_PLACE);
         let left: Vec<MenuItem> = entries
             .iter()
             .filter(|e| settings::by_id(e.id).is_none() && !placed.contains(&e.id))

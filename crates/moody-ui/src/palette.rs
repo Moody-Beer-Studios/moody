@@ -41,6 +41,16 @@ enum Mode {
         values: Vec<TextField>,
         field: usize,
     },
+    /// Choosing the one argument an action still needs from what it can be: an fx's kind,
+    /// a send's target. `given` are the arguments it already has.
+    Choose {
+        entry: Entry,
+        given: Value,
+        param: &'static str,
+        /// What is shown, and what the argument then is.
+        choices: Vec<(String, String)>,
+        query: TextField,
+    },
     /// Waiting for the key to bind an action to. `taken` is a key that was pressed and
     /// already does something else, with what it does: pressing it again moves it.
     Bind {
@@ -101,6 +111,41 @@ impl App {
             note: String::new(),
             rows: Vec::new(),
         });
+    }
+
+    /// How the palette asks for what `entry` still needs besides `given`: a list to choose
+    /// from when that is one argument whose values are known, else the fields of all of
+    /// them, with those in `given` filled in.
+    fn ask(&self, entry: Entry, given: &Value) -> Mode {
+        let missing: Vec<&Param> = entry.params.iter().filter(|p| p.default.is_none() && given.get(p.name).is_none()).collect();
+        if let [param] = missing[..]
+            && let Some(choices) = self.choices(entry.id, param.name)
+        {
+            let given = if given.is_object() { given.clone() } else { json!({}) };
+            return Mode::Choose { entry, given, param: param.name, choices, query: TextField::default() };
+        }
+        let mut mode = self.options(entry);
+        if let Mode::Options { values, field, .. } = &mut mode {
+            for (param, value) in entry.params.iter().zip(values.iter_mut()) {
+                if let Some(given) = given.get(param.name) {
+                    *value = TextField::selected(given.as_str().map_or_else(|| given.to_string(), str::to_string));
+                }
+            }
+            // The first field that is still empty is the one to type into.
+            *field = values.iter().position(|v| v.is_empty()).unwrap_or(0);
+        }
+        mode
+    }
+
+    /// The choices of a `Choose`, as `query` finds them, best first: their places in `choices`.
+    fn chosen(query: &str, choices: &[(String, String)]) -> Vec<usize> {
+        let query = query.trim().to_lowercase();
+        let mut found: Vec<(i32, usize)> =
+            choices.iter().enumerate().filter_map(|(n, (title, _))| Some((fuzzy(&query, title)?, n))).collect();
+        if !query.is_empty() {
+            found.sort_by_key(|(score, n)| (-score, *n));
+        }
+        found.into_iter().map(|(_, n)| n).collect()
     }
 
     /// The fields of `entry`: empty, or for a setting holding its current value.
@@ -171,7 +216,7 @@ impl App {
     fn choose(&mut self, palette: &mut Palette, entry: Entry) -> bool {
         // A setting is always asked for its value, which it already holds.
         if entry.params.iter().any(|p| p.default.is_none()) || settings::by_id(entry.id).is_some() {
-            palette.mode = self.options(entry);
+            palette.mode = self.ask(entry, &Value::Null);
             return true;
         }
         self.run_from_palette(entry, Value::Null);
@@ -188,16 +233,7 @@ impl App {
             return;
         }
         self.open_palette();
-        let mut mode = self.options(entry);
-        if let Mode::Options { values, field, .. } = &mut mode {
-            for (param, value) in entry.params.iter().zip(values.iter_mut()) {
-                if let Some(given) = given.get(param.name) {
-                    *value = TextField::selected(given.as_str().map_or_else(|| given.to_string(), str::to_string));
-                }
-            }
-            // The first field that is still empty is the one to type into.
-            *field = values.iter().position(|v| v.is_empty()).unwrap_or(0);
-        }
+        let mode = self.ask(entry, &given);
         if let Some(palette) = &mut self.palette {
             palette.mode = mode;
         }
@@ -220,6 +256,10 @@ impl App {
                             palette.selected = 0;
                         }
                         Mode::Options { values, field, .. } => values[*field].insert(&text),
+                        Mode::Choose { query, .. } => {
+                            query.insert(&text);
+                            palette.selected = 0;
+                        }
                         Mode::Bind { .. } => {}
                     }
                     palette.note.clear();
@@ -234,7 +274,11 @@ impl App {
                 return;
             }
         }
-        palette.selected = palette.selected.min(self.matches(palette.query.text()).len().saturating_sub(1));
+        let shown = match &palette.mode {
+            Mode::Choose { query, choices, .. } => Self::chosen(query.text(), choices).len(),
+            _ => self.matches(palette.query.text()).len(),
+        };
+        palette.selected = palette.selected.min(shown.saturating_sub(1));
         self.palette = Some(palette);
     }
 
@@ -294,6 +338,31 @@ impl App {
                     _ => {}
                 }
             }
+            Mode::Choose { entry, given, param, choices, query } => {
+                let found = Self::chosen(query.text(), choices);
+                let typed = query.text().len();
+                if query.key(key, modifiers) {
+                    if query.text().len() != typed {
+                        palette.selected = 0;
+                    }
+                    return true;
+                }
+                match key {
+                    Key::Escape => return false,
+                    Key::ArrowDown => palette.selected = (palette.selected + 1).min(found.len().saturating_sub(1)),
+                    Key::ArrowUp => palette.selected = palette.selected.saturating_sub(1),
+                    Key::Enter => {
+                        if let Some(&n) = found.get(palette.selected) {
+                            let mut args = given.clone();
+                            args[*param] = json!(choices[n].1);
+                            let entry = *entry;
+                            self.run_from_palette(entry, args);
+                            return false;
+                        }
+                    }
+                    _ => {}
+                }
+            }
             Mode::Bind { entry, taken } => {
                 if key == Key::Escape {
                     next = Some(Mode::Search);
@@ -334,8 +403,13 @@ impl App {
         let screen = ctx.content_rect();
         let found = self.matches(palette.query.text());
         palette.top = palette.top.min(palette.selected).max((palette.selected + 1).saturating_sub(ROWS));
+        let chosen = match &palette.mode {
+            Mode::Choose { query, choices, .. } => Self::chosen(query.text(), choices),
+            _ => Vec::new(),
+        };
         let lines = match &palette.mode {
             Mode::Search => found.len().saturating_sub(palette.top).min(ROWS),
+            Mode::Choose { .. } => chosen.len().saturating_sub(palette.top).min(ROWS),
             Mode::Options { entry, .. } => entry.params.len(),
             Mode::Bind { .. } => 0,
         };
@@ -359,6 +433,13 @@ impl App {
                     if !self.choose(&mut palette, entry) {
                         return;
                     }
+                }
+                (Mode::Choose { entry, given, param, choices, .. }, Some(row)) => {
+                    let mut args = given.clone();
+                    args[*param] = json!(choices[chosen[palette.top + row]].1);
+                    let entry = *entry;
+                    self.run_from_palette(entry, args);
+                    return;
                 }
                 _ => {}
             }
@@ -442,6 +523,28 @@ impl App {
                 }
                 "Enter runs · Tab moves on · Esc goes back".to_string()
             }
+            Mode::Choose { entry, choices, query, .. } => {
+                let font = FontId::proportional(15.0);
+                let title = text(head, Align2::LEFT_CENTER, entry.title, font.clone(), t.dim);
+                let at = pos2(title.right() + 12.0, head.y);
+                if query.is_empty() {
+                    let placeholder = text(at, Align2::LEFT_CENTER, "type to narrow", font, t.faint);
+                    caret(placeholder.left() - 2.0, placeholder);
+                } else {
+                    let typed = text(at, Align2::LEFT_CENTER, query.text(), font.clone(), t.text);
+                    caret(typed.left() + query.caret_offset(&painter, &font) + 1.0, typed);
+                }
+                for (n, (row, choice)) in palette.rows.iter().zip(&chosen[palette.top..]).enumerate() {
+                    if palette.top + n == palette.selected {
+                        painter.rect_filled(row.shrink2(vec2(4.0, 1.0)), 4.0, t.line);
+                    }
+                    text(pos2(left + 14.0, row.center().y), Align2::LEFT_CENTER, &choices[*choice].0, body.clone(), t.text);
+                }
+                match chosen.is_empty() {
+                    true => "Nothing to choose".to_string(),
+                    false => "Enter chooses · Esc closes".to_string(),
+                }
+            }
             Mode::Bind { entry, taken } => {
                 let ask = format!("Press the key for {}", entry.title);
                 text(head, Align2::LEFT_CENTER, &ask, FontId::proportional(15.0), t.text);
@@ -481,9 +584,16 @@ impl App {
         let palette = self.palette.as_ref()?;
         let field = match &palette.mode {
             Mode::Options { values, field, .. } => &values[*field],
+            Mode::Choose { query, .. } => query,
             _ => &palette.query,
         };
         Some((field.text(), field.caret()))
+    }
+
+    /// What the open palette offers to choose from, as shown, when it asks for a choice.
+    pub fn palette_choices(&self) -> Option<Vec<String>> {
+        let Mode::Choose { choices, query, .. } = &self.palette.as_ref()?.mode else { return None };
+        Some(Self::chosen(query.text(), choices).into_iter().map(|n| choices[n].0.clone()).collect())
     }
 
     /// What the open palette last had to say.

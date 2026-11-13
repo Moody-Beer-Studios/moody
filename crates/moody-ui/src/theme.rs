@@ -47,6 +47,10 @@ pub(crate) struct Theme {
     pub meter_hot: Color32,
     pub clip: Color32,
     pub meter_back: Color32,
+    /// The mixer: a strip's surface, the groove a fader or pan runs in, and the fader's cap.
+    pub strip: Color32,
+    pub groove: Color32,
+    pub cap: Color32,
     /// How much of `text` is mixed into waveforms: bright track colours need some on a
     /// pale lane.
     pub wave_ink: f32,
@@ -56,7 +60,7 @@ pub(crate) struct Theme {
 
 /// The tokens that are colours, in the order of the built-in files.
 #[cfg(test)]
-const COLOURS: [&str; 21] = [
+const COLOURS: [&str; 24] = [
     "bg",
     "panel",
     "lane",
@@ -78,6 +82,9 @@ const COLOURS: [&str; 21] = [
     "meter_hot",
     "clip",
     "meter_back",
+    "strip",
+    "groove",
+    "cap",
 ];
 
 impl Theme {
@@ -104,6 +111,9 @@ impl Theme {
             "meter_hot" => &mut self.meter_hot,
             "clip" => &mut self.clip,
             "meter_back" => &mut self.meter_back,
+            "strip" => &mut self.strip,
+            "groove" => &mut self.groove,
+            "cap" => &mut self.cap,
             _ => return None,
         })
     }
@@ -253,6 +263,9 @@ pub(crate) fn builtin(name: &str) -> Option<Theme> {
         meter_hot: Color32::TRANSPARENT,
         clip: Color32::TRANSPARENT,
         meter_back: Color32::TRANSPARENT,
+        strip: Color32::TRANSPARENT,
+        groove: Color32::TRANSPARENT,
+        cap: Color32::TRANSPARENT,
         wave_ink: 0.0,
         tracks: Vec::new(),
     };

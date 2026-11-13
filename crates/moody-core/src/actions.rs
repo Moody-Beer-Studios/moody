@@ -64,6 +64,7 @@ pub fn standard() -> Vec<ActionDef> {
     ];
     const SECONDS: &[Param] = &[Param::num("seconds", "Distance in seconds; negative is earlier", None)];
     const DB: &[Param] = &[Param::num("db", "Level in decibels", None)];
+    const PAN: &[Param] = &[Param::num("pan", "-1 is hard left, 0 the middle, 1 hard right", None)];
     const NAME: &[Param] = &[Param::text("name", "The new name", None)];
     const BARS: &[Param] = &[
         Param::num("bars", "Bars to move; negative is earlier", None),
@@ -506,6 +507,10 @@ pub fn standard() -> Vec<ActionDef> {
             let db = a.num("db");
             each_track(t, |props| props.gain_db = db)
         }),
+        edit("track.set_pan", "Set track pan", GLOBAL, PAN, has_tracks, |t, a| {
+            let pan = a.num("pan").clamp(-1.0, 1.0);
+            each_track(t, |props| props.pan = pan)
+        }),
         edit("track.toggle_mute", "Mute or unmute tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.mute)),
         edit("track.toggle_solo", "Solo or unsolo tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.solo)),
         edit("track.set_input", "Set the input tracks record from", GLOBAL, INPUT, has_tracks, |t, a| {
@@ -591,6 +596,7 @@ const ALSO: &[(&str, &str)] = &[
     ("track.move_to", "reorder, drag, folder, nest, arrange"),
     ("track.toggle_folded", "folder, collapse, expand, disclose, hide children, group"),
     ("track.set_gain", "volume, level, fader"),
+    ("track.set_pan", "balance, panorama, left, right, stereo position"),
     ("track.toggle_mute", "silence"),
     ("track.toggle_solo", "isolate, listen alone"),
     ("track.set_input", "source, channel, record from"),

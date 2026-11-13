@@ -375,9 +375,21 @@ fn input_name(input: Input) -> String {
 
 /// A meter in `strip`: a faint scale, the bar of each channel from the foot up (hot from
 /// -6 dB), the peak-hold line, and the clip mark in the top three points.
-fn draw_meter(painter: &egui::Painter, strip: Rect, reading: &MeterReading, theme: &crate::theme::Theme) {
+pub(crate) fn draw_meter(painter: &egui::Painter, strip: Rect, reading: &MeterReading, theme: &crate::theme::Theme) {
+    draw_meter_on(painter, strip, reading, theme, &|db| ((db - meter::FLOOR) / -meter::FLOOR).clamp(0.0, 1.0));
+}
+
+/// As `draw_meter`, with `part` saying how far up its scale a level is, from 0 to 1: the
+/// mixer draws its meters on the scale of the fader beside them.
+pub(crate) fn draw_meter_on(
+    painter: &egui::Painter,
+    strip: Rect,
+    reading: &MeterReading,
+    theme: &crate::theme::Theme,
+    part: &dyn Fn(f32) -> f32,
+) {
     let scale = Rect::from_min_max(pos2(strip.left(), strip.top() + 4.0), strip.max);
-    let height = |db: f32| scale.height() * ((db - meter::FLOOR) / -meter::FLOOR).clamp(0.0, 1.0);
+    let height = |db: f32| scale.height() * part(db);
     let at = |db: f32| scale.bottom() - height(db);
     let bars: &[f32] = if reading.channels == 1 { &[2.0] } else { &[0.0, 4.0] };
     for (n, dx) in bars.iter().enumerate() {

@@ -49,7 +49,11 @@ One window, four zones. See the *Arrange* artboard.
   Tempo, Click. They scroll horizontally with the timeline and never vertically.
 - **Track list and timeline** — headers left, lanes right.
 - **Lower zone** — Mixer, Editor (audio or MIDI, depending on selection) or Render; one at a
-  time, toggled with `⌘1`/`⌘2`/`⌘3`, resizable, detachable to a second window.
+  time, toggled with `⌘1`/`⌘2`/`⌘3`, resizable, detachable to a second window. The timeline
+  gives up the room it takes. Its top edge is dragged to resize it (a double click puts the
+  default height back), never so far that the timeline has less than 300 points; which panel
+  is open and how tall it is are view state, kept in `.moody/view.json`. Only the Mixer
+  (`⌘1`, `view.toggle_mixer`, in the View menu) is built so far, and it does not detach yet.
 - **Status line** — current context, device and rate, source-rate summary, CPU.
 
 **A lost device** (E-7) pauses the transport where the audio stopped. A recording in
@@ -66,7 +70,11 @@ Notes and the inspector open as a right-hand panel only when asked for.
 
 The **menu bar** is for finding things: it is built from the action registry, so every
 action is in a menu under its context, with its shortcut, greyed out when it does not
-apply. Nothing is only in a menu; the palette stays the fast way.
+apply. Nothing is only in a menu; the palette stays the fast way. What works on one fx or
+send, named by its id (bypass, remove, move, a parameter, a send's level, pre/post, mute),
+has no line there: it is reached from the mixer strip and its context menu, which name it,
+and from the palette. Where an action still needs an argument whose values are known (the
+kind of fx to add, the track to send to), the palette offers them to choose from.
 
 A **right click** (or `⌃`-click, without a drag) on an item, comp, take, track header, the
 ruler, a section, tempo point, marker or the empty part of a lane opens a context menu of
@@ -407,6 +415,50 @@ All editing is non-destructive: items are windows onto immutable source files.
 The mixer mirrors the track tree: children sit beside their folder strip inside a tinted
 group. Each strip shows an EQ thumbnail, the FX list, sends, pan, phase invert, fader and
 meters.
+
+**As built (X-1).** Strips go left to right in track order; a folder's strip comes first in
+its group, which is tinted in the folder's colour and reaches out further around the
+groups it holds. A folded folder still shows its tracks in the mixer: folding saves room in
+the timeline, and the mix still needs those faders. The master is pinned at the right edge,
+past a line, and does not scroll; the tracks' strips scroll sideways (trackpad, wheel) when
+they do not fit, with a thin bar at the foot saying how far. Every control runs an action,
+so undo, the palette and the context menus see what it does; a drag is one undo step.
+
+A strip, top to bottom:
+
+- **Fx list**, a row per slot. The dot at its left bypasses it (green when on, hollow when
+  bypassed, and the name is dimmed). A click on the name opens its parameters; a drag moves
+  it in the chain, or into another strip's. A right click offers bypass and remove. The `+`
+  row after the slots chooses a kind in the palette and adds it there (`fx.add`).
+- **Sends**, a row per send: where it goes and its level, with a thin line for the level.
+  A drag sideways sets the level (on the fader's law), a double click puts it at 0 dB; a
+  right click offers pre/post fader, mute and remove. A send taken before the fader shows
+  its level in the accent. `+` chooses in the palette among the tracks it can send to: not
+  itself, nor one whose signal already comes back to it.
+- **Pan**: a groove lit from the middle, and the position as text beside it (`C`, `L30`,
+  `R100`). Dragged sideways; a double click centres it.
+- **ø M S R**: polarity, mute, solo and arm. As on a header, a button of a selected track
+  works on all the selected tracks.
+- **Fader** with its dB scale and the meter beside it, drawn on the fader's scale so a level
+  is read off the same numbers. The law gives most of its travel to −24…+6 dB, runs to +12
+  at the top and to silence (−∞) at the foot. Dragged up and down (finer with `⇧`), a double
+  click puts it at 0 dB. An action takes only finite numbers, so −∞ is stored as −150 dB.
+- **Level** as text; a click edits it in place (all of it selected, so typing replaces it):
+  a number of dB or `-inf`, set with Enter or a click elsewhere, Escape leaves it.
+- **Name** at the foot, in the track's colour over a band of it. A click on it, or anywhere
+  on the strip that is not a control, selects the track as its header does (`⌘` adds); a
+  selected track's strip has an outline in the accent. A right click is the track's menu.
+
+The fader, pan and level select their track and work on it alone. The track headers have
+no fader or pan of their own yet; when they get one it is the same value.
+
+**Inline parameters.** A click on an fx's name opens a panel beside its strip (pushing the
+strips after it aside, or left of the master for an fx on the master): a row per parameter
+with its title and value. A number is a groove dragged sideways (`⇧` finer) with a mark at
+its default, and a double click goes back to the default; a switch is a button. One undo
+step per drag. A second click on the name, or Escape, closes it. This is how `utility` is
+used; a built-in's panel is drawn from its parameter descriptions, so a new built-in needs
+no drawing of its own.
 
 Built in, drawn in Moody's own UI and usable inline on the strip:
 **EQ, compressor, gate, limiter, saturator, reverb, delay, utility (gain / phase / width /
