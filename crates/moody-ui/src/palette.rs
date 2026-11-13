@@ -92,6 +92,7 @@ impl App {
         self.session.commit_preview();
         self.press = Press::None;
         self.input_menu = None;
+        self.context = None;
         self.palette = Some(Palette {
             query: TextField::default(),
             selected: 0,
@@ -175,6 +176,31 @@ impl App {
         }
         self.run_from_palette(entry, Value::Null);
         false
+    }
+
+    /// Runs `entry` with `given` as far as it goes: at once when nothing is missing, else
+    /// the palette opens on it with those arguments filled in, to ask for the rest. What a
+    /// menu does when a row is chosen, as Enter does on a match.
+    pub(crate) fn run_or_ask(&mut self, entry: Entry, given: Value) {
+        let missing = entry.params.iter().any(|p| p.default.is_none() && given.get(p.name).is_none());
+        if !missing && settings::by_id(entry.id).is_none() {
+            self.run_from_palette(entry, given);
+            return;
+        }
+        self.open_palette();
+        let mut mode = self.options(entry);
+        if let Mode::Options { values, field, .. } = &mut mode {
+            for (param, value) in entry.params.iter().zip(values.iter_mut()) {
+                if let Some(given) = given.get(param.name) {
+                    *value = TextField::selected(given.as_str().map_or_else(|| given.to_string(), str::to_string));
+                }
+            }
+            // The first field that is still empty is the one to type into.
+            *field = values.iter().position(|v| v.is_empty()).unwrap_or(0);
+        }
+        if let Some(palette) = &mut self.palette {
+            palette.mode = mode;
+        }
     }
 
     /// While the palette is open, all typing goes to it.

@@ -219,6 +219,10 @@ pub struct App {
     /// When the files were last looked at, for all that are watched.
     watch_checked: f64,
     pub(crate) palette: Option<Palette>,
+    /// The context menu, while one is open.
+    pub(crate) context: Option<crate::context::ContextMenu>,
+    /// Where a `⌃`-press began: let go without moving it opens the context menu.
+    pub(crate) ctrl_press: Option<egui::Pos2>,
     /// What the palette ran last, latest first.
     pub(crate) recent: Vec<&'static str>,
     measuring: Option<Measuring>,
@@ -332,6 +336,8 @@ impl App {
             keymap_checked: 0.0,
             watch_checked: 0.0,
             palette: None,
+            context: None,
+            ctrl_press: None,
             recent: Vec::new(),
             measuring: None,
             latency_pair: None,
@@ -1248,6 +1254,10 @@ impl App {
             self.held.clear();
             self.tool_down = None;
             self.palette_input(&events);
+        } else if self.context.is_some() {
+            self.held.clear();
+            self.tool_down = None;
+            self.context_input(&events);
         } else {
             let mut run = Vec::new();
             for event in &events {
@@ -1493,7 +1503,10 @@ impl App {
                     self.theme.faint
                 };
                 let label = egui::RichText::new(format!("{} {}", n + 1, name)).color(colour).size(12.0);
-                if ui.add(egui::Label::new(label).sense(egui::Sense::click())).clicked() && self.palette.is_none() {
+                if ui.add(egui::Label::new(label).sense(egui::Sense::click())).clicked()
+                    && self.palette.is_none()
+                    && self.context.is_none()
+                {
                     self.tool = n;
                 }
             }
@@ -1791,6 +1804,7 @@ impl App {
             .show(ui, |ui| self.status_line(ui));
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
         self.palette_ui(ctx);
+        self.context_ui(ctx);
         // An edit made this frame should be heard without waiting for the next one.
         self.sync(ctx);
         self.journal_changes();

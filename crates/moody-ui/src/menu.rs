@@ -1,0 +1,202 @@
+//! The menu bar's model (A-10): every action and window command under the menu of what it
+//! works on, with its key, and whether it applies right now. Plain data, so a menu bar of
+//! any kind can be hung on it; choosing an item is `App::run_menu`, which does what the
+//! palette does.
+
+use crate::app::App;
+use crate::commands::{COMMANDS, Entry};
+use crate::settings;
+use serde_json::Value;
+
+/// A menu of the menu bar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Menu {
+    pub title: &'static str,
+    pub items: Vec<MenuItem>,
+}
+
+/// A line of a menu.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MenuItem {
+    /// `title` ends in "…" when choosing it asks for arguments first.
+    Action {
+        id: &'static str,
+        title: String,
+        shortcut: Option<String>,
+        enabled: bool,
+    },
+    Separator,
+}
+
+/// The menus, and in each the groups of ids between separators, in the order they read.
+/// Everything the palette lists but a setting must be here once (a test checks it); what
+/// is not ends up in a menu of its own at the end, so it is never out of reach.
+const MENUS: &[(&str, &[&[&str]])] = &[
+    ("File", &[&["project.save"], &["settings.open_file", "keymap.open_file"]]),
+    (
+        "Edit",
+        &[
+            &["edit.undo", "edit.redo"],
+            &["select.all_items", "select.none"],
+            &["range.set", "range.clear", "range.toggle", "range.from_selection"],
+        ],
+    ),
+    (
+        "Item",
+        &[
+            &["item.split_at_cursor", "item.split_at", "item.glue"],
+            &["item.duplicate", "item.duplicate_to"],
+            &["item.move_by", "item.trim_by", "item.trim_start_to_cursor", "item.trim_end_to_cursor", "item.slip_by"],
+            &["item.set_gain", "item.adjust_gain", "item.set_fade_in", "item.set_fade_out"],
+            &["item.crossfade", "crossfade.set_length", "crossfade.set_shape", "crossfade.set"],
+            &["item.toggle_mute", "item.rename", "item.set_timebase"],
+            &["item.delete"],
+        ],
+    ),
+    (
+        "Track",
+        &[
+            &["track.add"],
+            &["track.rename", "track.set_colour", "track.set_gain"],
+            &["track.toggle_mute", "track.toggle_solo", "track.toggle_arm", "track.set_input"],
+            &["track.duplicate", "track.duplicate_empty"],
+            &["track.move", "track.move_into", "track.move_out", "track.move_to", "track.toggle_folded"],
+            &["track.delete"],
+        ],
+    ),
+    (
+        "Takes",
+        &[
+            &["takes.toggle", "takes.toggle_all"],
+            &["take.rename", "take.move", "take.move_item", "take.toggle_mute", "take.audition", "take.remove"],
+            &[
+                "comp.assign",
+                "comp.move_boundary",
+                "comp.set_fade",
+                "comp.set_gain",
+                "comp.set_fade_in",
+                "comp.set_fade_out",
+                "comp.trim",
+                "comp.move",
+            ],
+            &["comp.flatten"],
+        ],
+    ),
+    (
+        "Song",
+        &[
+            &["tempo.set", "tempo.move_point", "tempo.remove_point"],
+            &["tempo.set_signature", "tempo.move_signature", "tempo.remove_signature"],
+            &[
+                "section.add",
+                "marker.add",
+                "section.rename",
+                "section.set_colour",
+                "section.move",
+                "section.resize",
+                "section.remove",
+            ],
+            &["cursor.next_section", "cursor.previous_section"],
+            &["click.toggle", "click.add_region", "click.set_pattern"],
+        ],
+    ),
+    (
+        "Transport",
+        &[
+            &["transport.toggle_play", "transport.toggle_record", "transport.stop_and_return", "transport.toggle_loop"],
+            &["cursor.set", "cursor.move_by", "cursor.move_by_bars", "cursor.to_range_start"],
+            &["audio.measure_latency"],
+        ],
+    ),
+    (
+        "View",
+        &[
+            &["view.zoom_in", "view.zoom_out", "view.zoom_tracks_in", "view.zoom_tracks_out"],
+            &[
+                "tool.select",
+                "tool.range",
+                "tool.split",
+                "tool.glue",
+                "tool.erase",
+                "tool.mute",
+                "tool.draw",
+                "tool.stretch",
+                "tool.listen",
+            ],
+            &["theme.toggle", "palette.open"],
+        ],
+    ),
+];
+
+/// Titles that would read the same as another line of the menus.
+const RETITLED: &[(&str, &str)] = &[("item.duplicate_to", "Duplicate items to a place")];
+
+impl App {
+    /// The line of the palette for `id`, or the command that only keys and menus reach.
+    pub(crate) fn entry_of(&self, id: &str) -> Option<Entry> {
+        let listed = self.entries().into_iter().find(|entry| entry.id == id);
+        listed.or_else(|| {
+            let c = COMMANDS.iter().find(|c| c.id == id && c.id != crate::commands::GLIDE)?;
+            Some(Entry { id: c.id, title: c.title, also: c.also, params: c.params, enabled: true, via: None })
+        })
+    }
+
+    /// The line of a menu that runs `entry` given `given`: its title says whether choosing
+    /// it asks for more.
+    pub(crate) fn menu_item(&self, entry: &Entry, given: &Value) -> MenuItem {
+        let asks = entry.params.iter().any(|p| p.default.is_none() && given.get(p.name).is_none());
+        let title = RETITLED.iter().find(|(id, _)| *id == entry.id).map_or(entry.title, |(_, title)| title);
+        MenuItem::Action {
+            id: entry.id,
+            title: if asks { format!("{title}…") } else { title.to_string() },
+            shortcut: self.key_label(entry.id),
+            enabled: entry.enabled,
+        }
+    }
+
+    /// The menu bar: every action and window command once, grouped by what it works on.
+    /// Settings are not here; the files that hold them are.
+    pub fn menus(&self) -> Vec<Menu> {
+        let entries = self.entries();
+        let find = |id: &str| entries.iter().copied().find(|e| e.id == id).or_else(|| self.entry_of(id));
+        let mut placed: Vec<&str> = Vec::new();
+        let mut menus = Vec::new();
+        for (title, groups) in MENUS {
+            let mut items = Vec::new();
+            for group in *groups {
+                let lines: Vec<MenuItem> =
+                    group.iter().filter_map(|id| find(id)).map(|entry| self.menu_item(&entry, &Value::Null)).collect();
+                placed.extend(group.iter());
+                if !lines.is_empty() {
+                    if !items.is_empty() {
+                        items.push(MenuItem::Separator);
+                    }
+                    items.extend(lines);
+                }
+            }
+            menus.push(Menu { title, items });
+        }
+        let left: Vec<MenuItem> = entries
+            .iter()
+            .filter(|e| settings::by_id(e.id).is_none() && !placed.contains(&e.id))
+            .map(|e| self.menu_item(e, &Value::Null))
+            .collect();
+        if !left.is_empty() {
+            menus.push(Menu { title: "More", items: left });
+        }
+        menus
+    }
+
+    /// Chooses `id` in a menu: what the palette does with it, so a line that needs
+    /// arguments opens the palette on it, and one that is run is among the recent.
+    pub fn run_menu(&mut self, id: &str) {
+        self.run_menu_with(id, Value::Null);
+    }
+
+    /// As `run_menu`, with arguments the menu already knows.
+    pub(crate) fn run_menu_with(&mut self, id: &str, given: Value) {
+        let Some(entry) = self.entry_of(id) else { return };
+        self.context = None;
+        self.run_or_ask(entry, given);
+    }
+}

@@ -3,6 +3,7 @@
 //! action, and a drag is previewed through the session and is one undo step.
 
 use crate::app::{App, DRAW};
+use crate::context::Target;
 use crate::field::TextField;
 use crate::theme::tint;
 use crate::timeline::RULER_H;
@@ -123,6 +124,11 @@ pub(crate) struct Lanes {
 impl Lanes {
     pub(crate) fn editing(&self) -> bool {
         self.edit.is_some()
+    }
+
+    /// Lets go of the click that would have placed the playhead on release.
+    pub(crate) fn forget_click(&mut self) {
+        self.place = None;
     }
 }
 
@@ -335,6 +341,30 @@ impl App {
             Some(Zone::Body) => CursorIcon::Grab,
             None => return,
         });
+    }
+
+    /// What a right click at `p` in the Sections or Tempo lane is on: a click would pick
+    /// it, so it is picked and Delete works on it. On nothing, the playhead goes there.
+    pub(crate) fn lane_target(&mut self, lanes: Rect, p: Pos2, snap: bool) -> Option<Target> {
+        let (sections, tempo) = (sections_rect(lanes), tempo_rect(lanes));
+        let in_sections = sections.contains(p);
+        if !in_sections && !tempo.contains(p) {
+            return None;
+        }
+        let found = if in_sections { self.section_at(sections, p).map(|(pick, _)| pick) } else { self.tempo_at(tempo, p) };
+        self.lane.picked = found;
+        let map = self.tempo();
+        Some(match found {
+            Some(Pick::Section(id)) if self.sections().iter().any(|s| s.id == id && s.is_marker()) => Target::Marker(id),
+            Some(Pick::Section(id)) => Target::Section(id),
+            Some(Pick::Tempo(beat)) => Target::Tempo(map.bar_at(beat).0 + 1),
+            Some(Pick::Signature(bar)) => Target::Signature(bar + 1),
+            None => {
+                let at = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
+                self.act("cursor.set", json!({ "seconds": at }));
+                if in_sections { Target::SectionsLane } else { Target::TempoLane }
+            }
+        })
     }
 
     fn press_lane(&mut self, lanes: Rect, p: Pos2, in_sections: bool, snap: bool, alt: bool, now: f64) {
@@ -626,7 +656,7 @@ impl App {
     }
 
     /// Ends the typing of a value, and changes it when the text says something new.
-    fn finish_lane_edit(&mut self, keep: bool) {
+    pub(crate) fn finish_lane_edit(&mut self, keep: bool) {
         let Some(edit) = self.lane.edit.take() else { return };
         let text = edit.text.text().trim();
         if !keep || text.is_empty() || self.edit_text(edit.pick).is_none_or(|was| was == text) {

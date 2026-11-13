@@ -3,11 +3,13 @@
 
 mod app;
 mod commands;
+mod context;
 mod field;
 mod keymap;
 mod lanes;
 mod loader;
 mod machine;
+mod menu;
 mod palette;
 mod settings;
 mod takes;
@@ -16,6 +18,7 @@ mod timeline;
 mod viewfile;
 
 pub use app::{App, Layout, Options};
+pub use menu::{Menu, MenuItem};
 
 use eframe::egui;
 

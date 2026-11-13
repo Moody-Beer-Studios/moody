@@ -61,7 +61,14 @@ apply. Nothing is only in a menu; the palette stays the fast way.
 A **right click** (or `⌃`-click, without a drag) on an item, comp, take, track header, the
 ruler, a section, tempo point, marker or the empty part of a lane opens a context menu of
 the actions that apply to what is under the pointer, the same ones the palette would rank
-first there.
+first there. The thing under the pointer becomes the target first, as a plain click would
+make it: an unselected item, comp, take or header is selected; one that is selected keeps
+the whole selection, which the menu then acts on; on the ruler or the empty part of a lane
+the playhead goes there (snapped as a click is), and on a lane the selection ends. A section,
+tempo point or signature is picked, and its lines already know which it is. Lines that are
+greyed out do nothing and leave the menu open; lines that still need an argument end in "…"
+and open the palette on it, as the menu bar's do. While it is open nothing underneath
+reacts, and the click that closes it does nothing else.
 
 Any text edited in place (a track name, the tempo, a signature, a section name) opens
 with all of its text selected, so typing replaces it and an arrow key keeps it.

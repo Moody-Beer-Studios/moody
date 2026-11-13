@@ -219,8 +219,9 @@ it needs real devices and shares the path from the audio thread to the window:
 **Finding things without the palette** (M2) — the band will not start from `⌘K`:
 
 - A menu bar built from the action registry (A-10).
-- Context menus on a right click or `⌃`-click (A-11). `⌃`-drag already slips an item's
-  content, so the menu opens at the release of a click that did not move.
+- Done: context menus on a right click or `⌃`-click (A-11). `⌃`-drag still slips an item's
+  content, so a `⌃`-click opens the menu at its release when it did not move. There is no
+  copy and paste yet, so the menus have none; renaming from a menu goes through the palette.
 - Done: text fields open with all of their text selected (A-12).
 - Done: a height per track, by dragging the lower edge of its header (T-9); a double-click
   there puts it back. Kept per project in `.moody/view.json`, not an undo step.

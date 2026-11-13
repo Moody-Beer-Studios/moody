@@ -263,7 +263,7 @@ struct Hit {
 
 /// A comp under the pointer, and the zone of it the pointer is in.
 pub(crate) struct CompHit {
-    comp: Comp,
+    pub(crate) comp: Comp,
     zone: Zone,
 }
 
@@ -358,7 +358,7 @@ impl App {
 
     /// The tracks shown, in display order, with their depth in the tree: a folded folder
     /// hides what is inside it.
-    fn rows(&self) -> Vec<(TrackId, usize)> {
+    pub(crate) fn rows(&self) -> Vec<(TrackId, usize)> {
         let composition = self.session.project().composition(self.session.view().composition);
         let view = self.session.view();
         composition.map(|c| view.visible_tracks(c).into_iter().map(|(t, depth)| (t.id, depth)).collect()).unwrap_or_default()
@@ -703,6 +703,11 @@ impl App {
         let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + h - 1.0);
         let right = if h >= 20.0 { input_label(&buttons).left() - 4.0 } else { lanes.left() - 8.0 };
         Rect::from_min_max(pos2(left, y0), pos2(right.max(left), y0 + h - 1.0))
+    }
+
+    /// The item of a track's own row under `p`, with any tool.
+    pub(crate) fn item_hit(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<ItemId> {
+        self.hit(lanes, p, rows).map(|hit| hit.item)
     }
 
     fn hit(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<Hit> {
@@ -1225,10 +1230,22 @@ impl App {
             )
         });
         // The palette lies over the timeline and takes the pointer while it is open.
-        let (hover, pressed, released) = match self.palette {
-            Some(_) => (None, false, false),
-            None => (hover, pressed, released),
+        let (hover, pressed, released) = match (&self.palette, &self.context) {
+            (None, None) => (hover, pressed, released),
+            _ => (None, false, false),
         };
+        // A right click opens the context menu. A `⌃`-click does, once let go without
+        // having moved: `⌃`-drag slips an item's content, so the press is its own until then.
+        let secondary = hover.is_some() && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary));
+        let ctrl_only = mods.ctrl && !mods.mac_cmd && !mods.shift && !mods.alt;
+        let ctrl_click = released
+            && self.ctrl_press.take().zip(hover).is_some_and(|(at, p)| (at - p).length() < 3.0)
+            && !self.session.previewing();
+        if pressed {
+            self.ctrl_press = ctrl_only.then(|| hover.unwrap_or_default());
+        }
+        // With a tool that acts at the press, a `⌃`-click would act: it only opens the menu.
+        let pressed = pressed && !(ctrl_only && self.tool != SELECT);
         let over = hover.filter(|p| rect.contains(*p));
         self.window = rect;
         // A press with the input menu open belongs to the menu, wherever it lands.
@@ -1600,6 +1617,12 @@ impl App {
             self.drag_takes(p, lanes, snap);
             self.drag_band(p, lanes, mods.shift || mods.command);
         }
+        if ctrl_click {
+            // Not a click of any other kind: nothing is placed, selected or edited by it
+            // but what the menu does when it opens.
+            self.press = Press::None;
+            self.lane.forget_click();
+        }
         if released {
             // A second click soon after the first on a fade's handle, or on the corner of
             // something that has a fade there, cycles the shape of that fade.
@@ -1704,6 +1727,9 @@ impl App {
             self.session.commit_preview();
         }
         self.lanes_pointer(ui.ctx(), lanes, over, pressed, down, released, snap, mods.alt, now);
+        if let Some(p) = hover.filter(|p| (secondary || ctrl_click) && rect.contains(*p)) {
+            self.open_context_menu(p, snap);
+        }
         let x_zone = match &self.press {
             Press::Crossfade { zone, .. } => Some(*zone),
             _ => xhit.filter(|_| self.tool == SELECT).map(|(_, zone)| zone),

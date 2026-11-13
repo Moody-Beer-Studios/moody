@@ -191,6 +191,15 @@ impl Rig {
         self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers }], modifiers);
     }
 
+    /// A press and release of the secondary button at `pos`.
+    pub fn right_click(&mut self, pos: Pos2, modifiers: Modifiers) {
+        self.frame(vec![Event::PointerMoved(pos)], modifiers);
+        for pressed in [true, false] {
+            let button = PointerButton::Secondary;
+            self.frame(vec![Event::PointerButton { pos, button, pressed, modifiers }], modifiers);
+        }
+    }
+
     pub fn move_to(&mut self, pos: Pos2, modifiers: Modifiers) {
         self.frame(vec![Event::PointerMoved(pos)], modifiers);
     }
@@ -485,5 +494,42 @@ impl Rig {
         assert_eq!(rig.points(), [(1, 120.0, false), (3, 120.0, false)]);
         rig.wait(1.0);
         rig
+    }
+}
+
+pub const CTRL: Modifiers = Modifiers { alt: false, ctrl: true, shift: false, mac_cmd: false, command: false };
+
+impl Rig {
+    /// The middle of the line of the open context menu that is titled `title`.
+    pub fn menu_row(&self, title: &str) -> Pos2 {
+        let menu = self.app.context_menu_rect().expect("no context menu is open");
+        let found = self.texts().into_iter().find(|(r, text)| text == title && menu.contains_rect(*r));
+        found.unwrap_or_else(|| panic!("no line {title:?} in {:?}", self.texts_in(menu))).0.center()
+    }
+
+    /// Clicks the line of the open context menu titled `title`.
+    pub fn choose(&mut self, title: &str) {
+        let at = self.menu_row(title);
+        self.click(at, NONE);
+    }
+
+    /// The ids of the lines of the open context menu, separators left out.
+    pub fn menu_ids(&self) -> Vec<&'static str> {
+        let lines = self.app.context_menu().expect("no context menu is open");
+        lines
+            .into_iter()
+            .filter_map(|line| match line {
+                moody_ui::MenuItem::Action { id, .. } => Some(id),
+                moody_ui::MenuItem::Separator => None,
+            })
+            .collect()
+    }
+
+    pub fn selected_items(&self) -> std::collections::BTreeSet<ItemId> {
+        self.app.session().view().selection.items.clone()
+    }
+
+    pub fn undo_title(&self) -> Option<String> {
+        self.app.session().undo_title().map(str::to_string)
     }
 }
