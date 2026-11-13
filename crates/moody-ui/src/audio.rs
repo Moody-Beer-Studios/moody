@@ -11,6 +11,7 @@ use crate::app::App;
 use crate::machine::MonitorSection;
 use crate::mixer::{FLOOR_DB, LOWER_H, Lower, MIN_LOWER_H, db_text, fader_pos};
 use crate::palette::Choice;
+use crate::scroll::Spans;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use moody_engine::{BUFFERS, Choice as Devices, DeviceInfo, has_output, pick};
 use moody_model::{Output, Track};
@@ -41,12 +42,19 @@ pub(crate) struct AudioPanel {
     grip_click: Option<f64>,
     /// When the devices were last asked for while the panel shows.
     asked: f64,
+    /// How far the outputs and the inputs are scrolled.
+    scroll: [f32; 2],
 }
 
 impl Default for AudioPanel {
     fn default() -> Self {
-        Self { zone: Rect::NOTHING, window_h: 900.0, grip: None, grip_click: None, asked: f64::NEG_INFINITY }
+        Self { zone: Rect::NOTHING, window_h: 900.0, grip: None, grip_click: None, asked: f64::NEG_INFINITY, scroll: [0.0; 2] }
     }
+}
+
+/// Where a panel's devices are listed, under its head.
+fn device_list(panel: Rect) -> Rect {
+    Rect::from_min_max(pos2(panel.left() + 4.0, panel.top() + HEAD_H), pos2(panel.right() - 4.0, panel.bottom() - 4.0))
 }
 
 /// Where everything in the Audio panel is.
@@ -61,6 +69,9 @@ pub struct AudioLayout {
     /// chosen that is not there has one too.
     pub outputs: Vec<(Option<String>, Rect)>,
     pub inputs: Vec<(Option<String>, Rect)>,
+    /// How tall the outputs' and the inputs' rows are all together: those that do not fit
+    /// their panel scroll, and have no row here while out of sight.
+    pub lists_h: [f32; 2],
     /// The rates and buffer sizes offered; `None` is the device's own.
     pub rates: Vec<(Option<u32>, Rect)>,
     pub buffers: Vec<(Option<u32>, Rect)>,
@@ -95,34 +106,55 @@ pub struct MonitorLayout {
     pub fader: Rect,
     pub level: Rect,
     pub name: Rect,
-    /// The monitor fx, a row each, and the row that adds one.
+    /// The monitor fx in sight, a row each, and the row that adds one; where they all are,
+    /// the place in the chain of the first shown and how many are not shown.
     pub fx: Vec<(moody_model::FxId, Rect)>,
     pub fx_add: Rect,
+    pub fx_area: Rect,
+    pub fx_first: usize,
+    pub fx_hidden: usize,
 }
 
 impl MonitorLayout {
-    /// In `rect`, its fader beside the master's `fader`, at the same height.
-    /// In `rect`, its fader beside the master's `fader` (lower when its `fx` need the room).
-    pub(crate) fn new(rect: Rect, fader: Rect, level_h: f32, name_h: f32, fx: &[moody_model::FxId]) -> Self {
+    /// In `rect`, its fader beside the master's `fader`, lower when its `fx` need the room
+    /// but never shorter than `min_fader`: what does not fit of the fx scrolls, by
+    /// `scroll` points, a row at a time.
+    pub(crate) fn new(
+        rect: Rect,
+        fader: Rect,
+        (level_h, name_h, min_fader): (f32, f32, f32),
+        fx: &[moody_model::FxId],
+        scroll: f32,
+    ) -> Self {
         let (left, right) = (rect.left() + 4.0, rect.right() - 4.0);
-        let mut y = rect.top() + 6.0;
-        let buttons = [0, 1, 2, 3].map(|_| {
-            let r = Rect::from_min_max(pos2(left, y), pos2(right, y + BUTTON_H));
-            y += BUTTON_H + 4.0;
-            r
+        let total = fx.len();
+        let top = rect.top() + 6.0;
+        let room = |buttons_h: f32| ((fader.bottom() - min_fader - 6.0 - (top + buttons_h + 2.0)) / BUTTON_H).floor();
+        // A button a row; two a row when that leaves no room for a single fx.
+        let paired = total > 0 && room(4.0 * (BUTTON_H + 4.0)) < 2.0;
+        let buttons = [0, 1, 2, 3].map(|n| match paired {
+            false => Rect::from_min_size(pos2(left, top + n as f32 * (BUTTON_H + 4.0)), vec2(right - left, BUTTON_H)),
+            true => {
+                let w = (right - left - 3.0) / 2.0;
+                let at = pos2(left + (n % 2) as f32 * (w + 3.0), top + (n / 2) as f32 * (BUTTON_H + 4.0));
+                Rect::from_min_size(at, vec2(w, BUTTON_H))
+            }
         });
-        y += 2.0;
-        let mut row = || {
-            let r = Rect::from_min_max(pos2(left - 2.0, y), pos2(right + 2.0, y + BUTTON_H));
-            y += BUTTON_H;
-            r
+        let mut y = buttons[3].bottom() + 4.0 + 2.0;
+        let rows = (((fader.bottom() - min_fader - 6.0 - y) / BUTTON_H).floor().max(1.0) as usize).min(total + 1);
+        let shown = total.min(rows - 1);
+        let first = ((scroll / BUTTON_H).round().max(0.0) as usize).min(total - shown);
+        let row = |n: usize| {
+            Rect::from_min_max(pos2(left - 2.0, y + n as f32 * BUTTON_H), pos2(right + 2.0, y + (n + 1) as f32 * BUTTON_H))
         };
-        let fx: Vec<_> = fx.iter().map(|id| (*id, row())).collect();
-        let fx_add = row();
+        let fx_area = Rect::from_min_max(row(0).min, row(rows - 1).max);
+        let fx_add = row(shown);
+        let fx = fx[first..first + shown].iter().enumerate().map(|(n, id)| (*id, row(n))).collect();
+        y = fx_area.bottom();
         let name = Rect::from_min_max(pos2(rect.left(), rect.bottom() - name_h), rect.max);
         let level = Rect::from_min_max(pos2(left, name.top() - 2.0 - level_h), pos2(right, name.top() - 2.0));
         let fader = Rect::from_min_max(pos2(left, fader.top().max(y + 6.0)), pos2(right, fader.bottom()));
-        Self { rect, buttons, fader, level, name, fx, fx_add }
+        Self { rect, buttons, fader, level, name, fx, fx_add, fx_area, fx_first: first, fx_hidden: total - shown }
     }
 
     /// The cap's travel: its centre at the foot and at the top.
@@ -418,22 +450,23 @@ impl App {
         let settings_panel = column(inputs_panel.right() + GAP, SETTINGS_W);
         let list = self.engine.devices().unwrap_or_default();
         let choice = self.engine.choice();
-        let rows = |panel: Rect, devices: &[DeviceInfo], chosen: &Option<String>| {
+        // A row per device, those in sight: the list scrolls a whole row at a time.
+        let rows = |panel: Rect, devices: &[DeviceInfo], chosen: &Option<String>, scroll: f32| {
             let mut names: Vec<Option<String>> = vec![None];
             names.extend(devices.iter().map(|d| Some(d.name.clone())));
             if chosen.as_ref().is_some_and(|c| devices.iter().all(|d| &d.name != c)) {
                 names.push(chosen.clone());
             }
-            let row = |n: usize| {
-                Rect::from_min_size(
-                    pos2(panel.left() + 4.0, panel.top() + HEAD_H + n as f32 * ROW_H),
-                    vec2(panel.width() - 8.0, ROW_H),
-                )
-            };
-            names.into_iter().enumerate().map(|(n, name)| (name, row(n))).collect::<Vec<_>>()
+            let spans = Spans::stacked(std::iter::repeat_n(ROW_H, names.len()), 0.0, 0.0);
+            let list = device_list(panel);
+            let places = spans.place(list.height(), scroll);
+            let rows = names.into_iter().zip(places).filter_map(|(name, at)| {
+                at.map(|at| (name, Rect::from_min_size(pos2(list.left(), list.top() + at), vec2(list.width(), ROW_H))))
+            });
+            (rows.collect::<Vec<_>>(), spans.total)
         };
-        let outputs = rows(outputs_panel, &list.outputs, &choice.output);
-        let inputs = rows(inputs_panel, &list.inputs, &choice.input);
+        let (outputs, outputs_h) = rows(outputs_panel, &list.outputs, &choice.output, self.devices_panel.scroll[0]);
+        let (inputs, inputs_h) = rows(inputs_panel, &list.inputs, &choice.input, self.devices_panel.scroll[1]);
         let line = |y: f32| {
             Rect::from_min_max(pos2(settings_panel.left() + LABEL_W, y), pos2(settings_panel.right() - 6.0, y + BUTTON_H))
         };
@@ -455,7 +488,8 @@ impl App {
             pos2(settings_panel.left() + 8.0, top + 2.0 * (BUTTON_H + 6.0) + 4.0),
             settings_panel.max - vec2(8.0, 4.0),
         );
-        AudioLayout { zone, grip, outputs_panel, inputs_panel, settings_panel, outputs, inputs, rates, buffers, status }
+        let lists_h = [outputs_h, inputs_h];
+        AudioLayout { zone, grip, outputs_panel, inputs_panel, settings_panel, outputs, inputs, lists_h, rates, buffers, status }
     }
 
     /// The lower zone, when it shows the Audio panel: takes the pointer, then draws.
@@ -491,6 +525,15 @@ impl App {
         }
         if released {
             self.devices_panel.grip = None;
+        }
+        // The wheel scrolls the list of devices under it.
+        let panels = [layout.outputs_panel, layout.inputs_panel];
+        for (n, panel) in panels.into_iter().enumerate() {
+            let scroll = &mut self.devices_panel.scroll[n];
+            if over.is_some_and(|p| panel.contains(p)) {
+                *scroll -= ui.input(|i| crate::scroll::wheel(&i.events)).y;
+            }
+            *scroll = scroll.clamp(0.0, (layout.lists_h[n] - device_list(panel).height()).max(0.0));
         }
         let clickable = |p: Pos2| {
             let rows = layout.outputs.iter().chain(&layout.inputs).map(|(_, r)| r);
@@ -592,8 +635,11 @@ impl App {
             ),
             (layout.inputs_panel, &layout.inputs, &list.inputs, &choice.input, in_use_in, "in"),
         ];
-        for (panel, rows, devices, chosen, in_use, what) in lists {
+        for (n, (panel, rows, devices, chosen, in_use, what)) in lists.into_iter().enumerate() {
             let clip = painter.with_clip_rect(panel);
+            let list = device_list(panel);
+            let track = Rect::from_min_max(pos2(panel.right() - 4.0, list.top()), pos2(panel.right() - 2.0, list.bottom()));
+            crate::scroll::draw_bar(painter, t, track, list.height(), layout.lists_h[n], self.devices_panel.scroll[n]);
             let default = devices.iter().find(|d| d.default).map(|d| d.name.clone());
             for (name, row) in rows.iter() {
                 let picked = name == chosen;
@@ -653,6 +699,7 @@ impl App {
         for (frames, r) in &layout.buffers {
             button(*r, &frames.map_or("Own".into(), |f| f.to_string()), *frames == choice.buffer);
         }
+        // The lines that fit, whole: the first say what runs, which matters most.
         let mut y = layout.status.top() + LINE_H * 0.5;
         for (line, notice) in self.audio_status() {
             let ink = if notice { t.armed } else { t.dim };
@@ -660,7 +707,11 @@ impl App {
             job.wrap.max_rows = 2;
             let galley = painter.layout_job(job);
             let h = galley.size().y;
-            painter.galley(pos2(layout.status.left(), y - LINE_H * 0.5 + 2.0), galley, ink);
+            let top = y - LINE_H * 0.5 + 2.0;
+            if top + h > layout.status.bottom() {
+                break;
+            }
+            painter.galley(pos2(layout.status.left(), top), galley, ink);
             y += h.max(LINE_H - 4.0) + 4.0;
         }
     }
@@ -701,16 +752,21 @@ impl App {
             } else {
                 t.text
             };
-            let words = Rect::from_min_max(pos2(row.left() + 13.0, row.top()), row.max);
-            painter.with_clip_rect(words).text(
-                pos2(words.left(), row.center().y),
-                Align2::LEFT_CENTER,
-                crate::mixer::slot_title(slot),
-                small.clone(),
-                ink,
-            );
+            let name = crate::scroll::fitted(painter, crate::mixer::slot_title(slot), small.clone(), ink, row.width() - 15.0);
+            painter.galley(pos2(row.left() + 13.0, row.center().y - name.size().y * 0.5), name, ink);
         }
-        painter.text(m.fx_add.center(), Align2::CENTER_CENTER, "+ fx", small.clone(), t.faint);
+        // More than fit: "+" and how many are out of sight, and where the list is scrolled.
+        if m.fx_hidden > 0 {
+            let r = m.fx_add;
+            painter.text(pos2(r.left() + 6.0, r.center().y), Align2::LEFT_CENTER, "+", small.clone(), t.faint);
+            let more = format!("{} more", m.fx_hidden);
+            painter.text(pos2(r.right() - 2.0, r.center().y), Align2::RIGHT_CENTER, more, small.clone(), t.faint);
+            let track = Rect::from_min_max(pos2(m.rect.right() - 3.0, m.fx_area.top()), pos2(m.rect.right() - 1.5, r.top()));
+            let all = m.fx.len() + m.fx_hidden;
+            crate::scroll::draw_bar(painter, t, track, m.fx.len() as f32, all as f32, m.fx_first as f32);
+        } else {
+            painter.text(m.fx_add.center(), Align2::CENTER_CENTER, "+ fx", small.clone(), t.faint);
+        }
         let (foot, top) = m.travel();
         let y_of = |db: f64| foot - (foot - top) * fader_pos(db) as f32;
         let x = m.fader.center().x + 8.0;

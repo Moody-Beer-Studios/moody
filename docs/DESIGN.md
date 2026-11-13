@@ -55,6 +55,18 @@ One window, four zones. See the *Arrange* artboard.
   is open and how tall it is are view state, kept in `.moody/view.json`. The Mixer
   (`⌘1`, `view.toggle_mixer`, in the View menu) and Render (`⌘3`, `render.panel`, "Render…"
   in the File menu) are built so far; neither detaches yet.
+
+  **Every panel keeps to the zone's room.** It lays out inside the rect it is given, at
+  any height down to the least (273 points: what the shortest mixer strip needs, §11), and
+  a list that does not fit — the mixer's strips and fx panels, Render's matrix, settings,
+  names and jobs, the Audio panel's devices, the Click panel's bars, the Media panel's
+  files — scrolls under the wheel or a trackpad, with a thin bar that says where it is.
+  All of them scroll the same way (`scroll.rs`): a whole line, strip or bar at a time. The
+  scroll stops at the start of the line nearest, or as far as it goes so that the last is
+  whole; one that an edge would cut is left out, neither drawn nor clickable. Text too long
+  for its room ends in "…" rather than being cut mid-glyph. The window tests hold every
+  panel to this with realistic content at the default height and at the least
+  (`tests/zone.rs`, `Rig::texts_cut_in_lower_zone`).
 - **Status line** — current context, device and rate, source-rate summary, CPU.
 
 **A lost device** (E-7) pauses the transport where the audio stopped. A recording in
@@ -543,9 +555,31 @@ A strip, top to bottom:
 The fader, pan and level select their track and work on it alone. The track headers have
 no fader or pan of their own yet; when they get one it is the same value.
 
-**Inline parameters.** A click on an fx's name opens a panel beside its strip (pushing the
-strips after it aside, or left of the master for an fx on the master): a row per parameter
-with its title and value. A number is a groove dragged sideways (`⇧` finer) with a mark at
+**A short zone.** Every strip has the same sections at the same heights, so they line up;
+when the zone is too short for all of them, room is given up in a fixed order, the same in
+every strip: first the sends fold to one line that counts them ("3 sends") with the `+` at
+its end, which still adds one (a right click on the line is the track's menu, which has
+*Add send* too; the sends' levels are back when the zone is taller); then the EQ thumbnail
+goes; then the fx list shrinks, down to two rows (it scrolls, and says "N more"). Output,
+pan, buttons, level and name always stay, and the fader is never shorter than its least
+(70 points): the zone's least height is what the shortest strip needs, 273 points. The
+monitor strip keeps its fader level with the master's: its fx list scrolls a row at a time
+when it does not fit, and in the shortest zone its four buttons stand two by two.
+
+**The detail column.** Whatever is opened from a strip — an fx's parameters, a built-in's
+picture and rows, a plug-in's parameters, a monitor fx — opens in one column between the
+tracks' strips and the master. One thing is open in it at a time; opening another
+replaces it, and a second click on its name or Escape closes it. The master and the
+monitor stay where they are beside it, and the tracks' strips give up the width it takes
+and scroll: no panel is ever drawn over a strip. The strip whose fx was opened is
+scrolled into sight beside it, and the column's head names the fx and whose it is (the
+track, the master or the monitor), as it no longer stands beside its strip. It is as wide
+as a parameter list (196 points), wider for a built-in whose picture wants the room (an
+EQ or analyser 360). Its rows scroll, a whole row at a time; in a short zone a built-in's
+picture gets shorter before its rows go out of sight.
+
+**Inline parameters.** A click on an fx's name opens its panel in the detail column: a row
+per parameter with its title and value. A number is a groove dragged sideways (`⇧` finer) with a mark at
 its default, and a double click goes back to the default; a switch is a button. One undo
 step per drag. A second click on the name, or Escape, closes it. This is how `utility` is
 used; a built-in's panel is drawn from its parameter descriptions, so a new built-in needs
@@ -635,7 +669,7 @@ changes what is heard. Gain changes glide over a block. It is this machine's set
 the Transport menu and the palette (`monitor.toggle_dim` and the rest, `monitor.set_level`).
 **Monitor FX**, a first version with Moody's own only: under the four buttons, a row per
 fx (a switch that bypasses, the name) and "+ fx", which asks for one of the built-ins.
-A click on a row opens its panel beside the master's, where it works as any chain's;
+A click on a row opens its panel in the detail column, where it works as any chain's;
 `monitor.add_fx`, `monitor.remove_fx` and `monitor.toggle_fx_bypass` from the Transport
 menu and the palette, and the `fx.*` actions on its ids. They run after the monitor
 section, on the master's outputs only, and light the strip's name band while one is on.

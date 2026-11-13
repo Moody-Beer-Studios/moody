@@ -26,9 +26,10 @@ pub(crate) fn panel_width(name: &str) -> f32 {
 
 /// How tall a built-in's picture is in a panel of `height` below its head; 0 for none.
 pub(crate) fn view_height(name: &str, height: f32) -> f32 {
+    // A short zone takes from the picture before the rows: some of them stay in sight.
     match name {
-        "eq" => 156.0,
-        "compressor" => 128.0,
+        "eq" => (height - 100.0).clamp(96.0, 156.0),
+        "compressor" => (height - 100.0).clamp(80.0, 128.0),
         "limiter" => 64.0,
         "reverb" => 72.0,
         // The analyser's spectrum takes what its three rows leave; the loudness meter has

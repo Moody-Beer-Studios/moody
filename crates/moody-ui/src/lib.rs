@@ -26,6 +26,7 @@ mod picker;
 mod plugins;
 mod relink;
 mod render;
+mod scroll;
 mod settings;
 mod takes;
 mod theme;

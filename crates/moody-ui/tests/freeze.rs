@@ -274,8 +274,9 @@ fn a_frozen_tracks_plugin_panel_says_it_is_unloaded_and_how_to_bring_it_back() {
     rig.click(row.center(), NONE);
     rig.wait(0.05);
     let panel = rig.texts_in(rig.mixer().params.unwrap().rect);
+    // Under the head, which names the fx and its track.
     assert_eq!(
-        panel[1..],
+        panel[2..],
         [
             "Unloaded: its track is frozen and plays what it rendered.",
             "Unfreeze the track to load it again, with these settings."

@@ -14,6 +14,7 @@ use crate::app::App;
 use crate::field::TextField;
 use crate::mixer::{LOWER_H, Lower};
 use crate::palette::Choice;
+use crate::scroll::Spans;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_engine::render::{
@@ -100,8 +101,10 @@ pub(crate) struct RenderPanel {
     pub zone: Rect,
     window_h: f32,
     scroll: egui::Vec2,
-    /// How far the list of jobs is scrolled.
+    /// How far the list of jobs, and of the names to be written, are scrolled.
     jobs_scroll: f32,
+    preview_scroll: f32,
+    settings_scroll: f32,
     /// The zone's top edge being dragged: where the press was and the height then.
     grip: Option<(f32, f32)>,
     grip_click: Option<f64>,
@@ -124,6 +127,8 @@ impl Default for RenderPanel {
             window_h: 900.0,
             scroll: egui::Vec2::ZERO,
             jobs_scroll: 0.0,
+            preview_scroll: 0.0,
+            settings_scroll: 0.0,
             grip: None,
             grip_click: None,
             asking: None,
@@ -142,21 +147,33 @@ pub struct RenderLayout {
     pub columns: Vec<(Range, Rect)>,
     pub rows: Vec<(Source, usize, Rect)>,
     pub cells: Vec<((Source, Range), Rect)>,
+    /// The settings and how tall their rows are together: those that do not fit scroll.
     pub settings: Rect,
+    pub settings_h: f32,
     pub buttons: Vec<(Control, Rect)>,
     pub fields: Vec<(Field, Rect)>,
     pub load: Rect,
     pub save: Rect,
     pub output: Rect,
     pub render: Rect,
-    /// The names of the files that will be written.
+    /// The names of the files that will be written: the folder's line on top, then a line
+    /// per name in sight (by its place in `render_preview`) within `names_area`, where they
+    /// scroll; `names_h` is how tall they are all together.
     pub preview: Rect,
-    /// Where the jobs are listed, and how tall their list is before it is scrolled.
+    pub names: Vec<(usize, Rect)>,
+    pub names_area: Rect,
+    pub names_h: f32,
+    /// Where the jobs are, where their lines scroll, and how tall those are together.
     pub jobs_area: Rect,
+    pub jobs_list: Rect,
     pub jobs_h: f32,
-    /// Each job, newest first: its head with the bar, and its cancel while it runs.
+    /// Each job, newest first: its head with the bar, and its cancel while it runs;
+    /// nothing for a head scrolled out of sight.
     pub jobs: Vec<(Rect, Option<Rect>)>,
-    /// The files written, with the place to click to show each in the Finder.
+    /// The lines in sight of the jobs: the job (in the order they began), the file (None
+    /// for its head) and where.
+    pub job_lines: Vec<(usize, Option<usize>, Rect)>,
+    /// The files written in sight, with the place to click to show each in the Finder.
     pub files: Vec<(PathBuf, Rect)>,
 }
 
@@ -171,6 +188,7 @@ impl RenderLayout {
             rows: Vec::new(),
             cells: Vec::new(),
             settings: none,
+            settings_h: 0.0,
             buttons: Vec::new(),
             fields: Vec::new(),
             load: none,
@@ -178,9 +196,14 @@ impl RenderLayout {
             output: none,
             render: none,
             preview: none,
+            names: Vec::new(),
+            names_area: none,
+            names_h: 0.0,
             jobs_area: none,
+            jobs_list: none,
             jobs_h: 0.0,
             jobs: Vec::new(),
+            job_lines: Vec::new(),
             files: Vec::new(),
         }
     }
@@ -678,14 +701,20 @@ impl App {
         // The matrix: column heads along the top, row names down the left.
         let scope = self.render_scope("", "");
         let body_top = matrix.top() + HEAD_H;
+        // Whole rows and columns only: one an edge would cut is left out.
         let (sx, sy) = (self.render.scroll.x, self.render.scroll.y);
-        let left = matrix.left() + NAME_W - sx;
-        for (n, range) in scope.ranges().into_iter().enumerate() {
-            let x = left + n as f32 * COLUMN_W;
+        let ranges = scope.ranges();
+        let across = Spans::stacked(std::iter::repeat_n(COLUMN_W, ranges.len()), 0.0, 0.0);
+        for (range, at) in ranges.into_iter().zip(across.place(matrix.width() - NAME_W, sx)) {
+            let Some(at) = at else { continue };
+            let x = matrix.left() + NAME_W + at;
             out.columns.push((range, Rect::from_min_size(pos2(x, matrix.top()), vec2(COLUMN_W, HEAD_H))));
         }
-        for (n, (source, depth)) in scope.sources().into_iter().enumerate() {
-            let y = body_top + n as f32 * ROW_H - sy;
+        let sources = scope.sources();
+        let down = Spans::stacked(std::iter::repeat_n(ROW_H, sources.len()), 0.0, 0.0);
+        for ((source, depth), at) in sources.into_iter().zip(down.place(matrix.height() - HEAD_H, sy)) {
+            let Some(at) = at else { continue };
+            let y = body_top + at;
             out.rows.push((source, depth, Rect::from_min_size(pos2(matrix.left(), y), vec2(NAME_W, ROW_H))));
             for (range, head) in &out.columns {
                 let centre = pos2(head.center().x, y + ROW_H * 0.5);
@@ -693,55 +722,96 @@ impl App {
             }
         }
 
-        // The settings: a row each, the buttons sharing its width.
-        let mut y = settings.top() + 4.0;
-        let row = |y: f32| Rect::from_min_max(pos2(settings.left() + LABEL_W, y), pos2(settings.right() - 6.0, y + BUTTON_H));
-        for (_, buttons) in setting_rows(&self.render.settings) {
-            let r = row(y);
+        // The settings: a row each, the buttons sharing its width; they scroll when the
+        // zone is too short for them all.
+        let list = settings.shrink2(vec2(0.0, 4.0));
+        let rows = setting_rows(&self.render.settings);
+        let lines = Spans::stacked(std::iter::repeat_n(BUTTON_H, rows.len() + 3), 0.0, 6.0);
+        let places = lines.place(list.height(), self.render.settings_scroll);
+        let row = |n: usize| {
+            places[n].map(|at| {
+                let y = list.top() + at;
+                Rect::from_min_max(pos2(settings.left() + LABEL_W, y), pos2(settings.right() - 6.0, y + BUTTON_H))
+            })
+        };
+        for (n, (_, buttons)) in rows.iter().enumerate() {
+            let Some(r) = row(n) else { continue };
             let w = (r.width() - 3.0 * (buttons.len() as f32 - 1.0)) / buttons.len() as f32;
             for (n, (control, _)) in buttons.iter().enumerate() {
                 let x = r.left() + n as f32 * (w + 3.0);
                 out.buttons.push((*control, Rect::from_min_size(pos2(x, r.top()), vec2(w, BUTTON_H))));
             }
-            y += BUTTON_H + 6.0;
         }
-        let r = row(y);
-        let auto = Rect::from_min_size(r.min, vec2(64.0, BUTTON_H));
-        out.buttons.push((Control::TailAuto, auto));
-        out.fields.push((Field::Tail, Rect::from_min_max(pos2(auto.right() + 3.0, r.top()), r.max)));
-        y += BUTTON_H + 6.0;
-        out.fields.push((Field::Pattern, row(y)));
-        y += BUTTON_H + 6.0;
-        let r = row(y);
-        let half = (r.width() - 3.0) / 2.0;
-        out.load = Rect::from_min_size(r.min, vec2(half, BUTTON_H));
-        out.save = Rect::from_min_size(pos2(r.left() + half + 3.0, r.top()), vec2(half, BUTTON_H));
+        if let Some(r) = row(rows.len()) {
+            let auto = Rect::from_min_size(r.min, vec2(64.0, BUTTON_H));
+            out.buttons.push((Control::TailAuto, auto));
+            out.fields.push((Field::Tail, Rect::from_min_max(pos2(auto.right() + 3.0, r.top()), r.max)));
+        }
+        if let Some(r) = row(rows.len() + 1) {
+            out.fields.push((Field::Pattern, r));
+        }
+        if let Some(r) = row(rows.len() + 2) {
+            let half = (r.width() - 3.0) / 2.0;
+            out.load = Rect::from_min_size(r.min, vec2(half, BUTTON_H));
+            out.save = Rect::from_min_size(pos2(r.left() + half + 3.0, r.top()), vec2(half, BUTTON_H));
+        }
+        out.settings_h = lines.total;
 
-        // The output: the button, the names to be written, then the jobs.
+        // The output: the button, the names to be written, then the jobs; each list scrolls,
+        // a whole line at a time.
         let o = output.shrink2(vec2(8.0, 6.0));
         out.render = Rect::from_min_size(o.min, vec2(o.width(), 24.0));
         let jobs = self.render.jobs.len();
         let preview_bottom = if jobs == 0 { o.bottom() } else { (out.render.bottom() + 6.0 + o.height() * 0.4).min(o.bottom()) };
         out.preview = Rect::from_min_max(pos2(o.left(), out.render.bottom() + 6.0), pos2(o.right(), preview_bottom));
-        out.jobs_area = Rect::from_min_max(pos2(output.left(), out.preview.bottom() + 4.0), output.max);
-        let top = out.preview.bottom() + 8.0;
-        let mut y = top - self.render.jobs_scroll;
-        for job in self.render.jobs.iter().rev() {
-            let head = Rect::from_min_size(pos2(o.left(), y), vec2(o.width(), LINE_H + BAR_H + 4.0));
-            let cancel = (!job.task.is_done())
-                .then(|| Rect::from_center_size(pos2(o.right() - 7.0, head.top() + LINE_H * 0.5), vec2(14.0, 14.0)));
-            out.jobs.push((head, cancel));
-            y = head.bottom() + 2.0;
-            for result in job.results() {
-                if result.outcome == Outcome::Wrote {
-                    let reveal = Rect::from_min_size(pos2(o.right() - 48.0, y), vec2(48.0, LINE_H));
-                    out.files.push((result.path.clone(), reveal));
-                }
-                y += LINE_H;
+        // Under the line that names the folder.
+        let names = Rect::from_min_max(pos2(o.left(), out.preview.top() + LINE_H - 2.0), out.preview.max);
+        let count = self.render_preview().len().max(1);
+        let spans = Spans::stacked(std::iter::repeat_n(LINE_H, count), 0.0, 0.0);
+        for (n, at) in spans.place(names.height(), self.render.preview_scroll).into_iter().enumerate() {
+            if let Some(at) = at {
+                out.names.push((n, Rect::from_min_size(pos2(names.left(), names.top() + at), vec2(names.width(), LINE_H))));
             }
-            y += 6.0;
         }
-        out.jobs_h = y + self.render.jobs_scroll - top;
+        out.names_area = names;
+        out.names_h = spans.total;
+        out.jobs_area = Rect::from_min_max(pos2(output.left(), out.preview.bottom() + 4.0), output.max);
+        let list = Rect::from_min_max(pos2(o.left(), out.preview.bottom() + 8.0), pos2(o.right(), output.bottom() - 4.0));
+        // A line for each job's head and each of its files, newest job first.
+        let mut lines: Vec<(usize, Option<usize>, f32)> = Vec::new();
+        for (n, job) in self.render.jobs.iter().enumerate().rev() {
+            lines.push((n, None, LINE_H + BAR_H + 6.0));
+            let results = job.results().len();
+            for r in 0..results {
+                lines.push((n, Some(r), if r + 1 == results { LINE_H + 6.0 } else { LINE_H }));
+            }
+        }
+        let spans = Spans::stacked(lines.iter().map(|l| l.2), 0.0, 0.0);
+        out.jobs = vec![(Rect::NOTHING, None); jobs];
+        for ((job, result, h), at) in lines.iter().zip(spans.place(list.height(), self.render.jobs_scroll)) {
+            let Some(at) = at else { continue };
+            let line = Rect::from_min_size(pos2(o.left(), list.top() + at), vec2(o.width(), *h));
+            match result {
+                None => {
+                    let head = Rect::from_min_size(line.min, vec2(o.width(), LINE_H + BAR_H + 4.0));
+                    let running = !self.render.jobs[*job].task.is_done();
+                    let cancel = running
+                        .then(|| Rect::from_center_size(pos2(o.right() - 7.0, head.top() + LINE_H * 0.5), vec2(14.0, 14.0)));
+                    out.jobs[jobs - 1 - job] = (head, cancel);
+                }
+                Some(r) => {
+                    let results = self.render.jobs[*job].results();
+                    let result = &results[*r];
+                    if result.outcome == Outcome::Wrote {
+                        let reveal = Rect::from_min_size(pos2(o.right() - 48.0, line.top()), vec2(48.0, LINE_H));
+                        out.files.push((result.path.clone(), reveal));
+                    }
+                }
+            }
+            out.job_lines.push((*job, *result, line));
+        }
+        out.jobs_list = list;
+        out.jobs_h = spans.total;
         out
     }
 
@@ -796,25 +866,28 @@ impl App {
                 self.run_menu(id);
             }
         }
-        // The wheel scrolls the matrix, down and across.
-        for event in &events {
-            let (egui::Event::MouseWheel { unit, delta, .. }, Some(p)) = (event, over) else { continue };
-            let d = match unit {
-                egui::MouseWheelUnit::Point => *delta,
-                egui::MouseWheelUnit::Line => *delta * 40.0,
-                egui::MouseWheelUnit::Page => *delta * 400.0,
-            };
+        // The wheel scrolls the list under it: the matrix down and across, the settings,
+        // the names to be written, the jobs.
+        if let Some(p) = over {
+            let d = crate::scroll::wheel(&events);
             if layout.matrix.contains(p) {
                 self.render.scroll -= d;
+            } else if layout.settings.contains(p) {
+                self.render.settings_scroll -= d.y;
+            } else if layout.names_area.contains(p) {
+                self.render.preview_scroll -= d.y;
             } else if layout.jobs_area.contains(p) {
                 self.render.jobs_scroll -= d.y;
             }
         }
-        let most_jobs = (layout.jobs_h - layout.jobs_area.height() + 8.0).max(0.0);
-        self.render.jobs_scroll = self.render.jobs_scroll.clamp(0.0, most_jobs);
-        let rows = layout.rows.len() as f32 * ROW_H;
-        let columns = layout.columns.len() as f32 * COLUMN_W;
-        let most = vec2((NAME_W + columns - layout.matrix.width()).max(0.0), (HEAD_H + rows - layout.matrix.height()).max(0.0));
+        let most = |total: f32, room: f32| (total - room).max(0.0);
+        self.render.jobs_scroll = self.render.jobs_scroll.clamp(0.0, most(layout.jobs_h, layout.jobs_list.height()));
+        self.render.preview_scroll = self.render.preview_scroll.clamp(0.0, most(layout.names_h, layout.names_area.height()));
+        let settings = most(layout.settings_h, layout.settings.height() - 8.0);
+        self.render.settings_scroll = self.render.settings_scroll.clamp(0.0, settings);
+        let (rows, columns) = self.matrix_size();
+        let matrix = layout.matrix;
+        let most = vec2(most(columns, matrix.width() - NAME_W), most(rows, matrix.height() - HEAD_H));
         self.render.scroll = self.render.scroll.clamp(egui::Vec2::ZERO, most);
         let icon = if self.render.grip.is_some() || over.is_some_and(|p| layout.grip.contains(p)) {
             Some(CursorIcon::ResizeVertical)
@@ -830,6 +903,12 @@ impl App {
         if let Some(icon) = icon {
             ui.ctx().set_cursor_icon(icon);
         }
+    }
+
+    /// How tall all the matrix's rows are together, and how wide its columns.
+    fn matrix_size(&self) -> (f32, f32) {
+        let scope = self.render_scope("", "");
+        (scope.sources().len() as f32 * ROW_H, scope.ranges().len() as f32 * COLUMN_W)
     }
 
     fn render_press(&mut self, p: Pos2, layout: &RenderLayout, now: f64) {
@@ -852,14 +931,17 @@ impl App {
                 }
                 return;
             }
+            // A whole row or column: those scrolled out of sight too.
             if let Some((source, ..)) = layout.rows.iter().find(|(_, _, r)| r.contains(p)) {
-                let cells: Vec<(Source, Range)> = layout.columns.iter().map(|(range, _)| (*source, *range)).collect();
+                let ranges = self.render_scope("", "").ranges();
+                let cells: Vec<(Source, Range)> = ranges.into_iter().map(|range| (*source, range)).collect();
                 self.toggle_all(&cells);
             }
             return;
         }
         if in_matrix && let Some((range, _)) = layout.columns.iter().find(|(_, r)| r.contains(p)) {
-            let cells: Vec<(Source, Range)> = layout.rows.iter().map(|(source, ..)| (*source, *range)).collect();
+            let sources = self.render_scope("", "").sources();
+            let cells: Vec<(Source, Range)> = sources.into_iter().map(|(source, _)| (source, *range)).collect();
             self.toggle_all(&cells);
             return;
         }
@@ -1025,24 +1107,12 @@ impl App {
             }
         }
         // How far the matrix is scrolled, when it does not fit: thin bars, as the mixer has.
-        let (wide, tall) = (layout.columns.len() as f32 * COLUMN_W, layout.rows.len() as f32 * ROW_H);
+        let (tall, wide) = self.matrix_size();
         let (room_w, room_h) = (m.width() - NAME_W, m.height() - HEAD_H);
-        if wide > room_w {
-            let bar = Rect::from_min_max(pos2(m.left() + NAME_W, m.bottom() - 4.0), pos2(m.right() - 6.0, m.bottom() - 2.0));
-            let from = bar.left() + bar.width() * self.render.scroll.x / wide;
-            painter.rect_filled(bar, 1.0, t.meter_back);
-            painter.rect_filled(Rect::from_min_size(pos2(from, bar.top()), vec2(bar.width() * room_w / wide, 2.0)), 1.0, t.faint);
-        }
-        if tall > room_h {
-            let bar = Rect::from_min_max(pos2(m.right() - 4.0, m.top() + HEAD_H), pos2(m.right() - 2.0, m.bottom() - 6.0));
-            let from = bar.top() + bar.height() * self.render.scroll.y / tall;
-            painter.rect_filled(bar, 1.0, t.meter_back);
-            painter.rect_filled(
-                Rect::from_min_size(pos2(bar.left(), from), vec2(2.0, bar.height() * room_h / tall)),
-                1.0,
-                t.faint,
-            );
-        }
+        let across = Rect::from_min_max(pos2(m.left() + NAME_W, m.bottom() - 4.0), pos2(m.right() - 6.0, m.bottom() - 2.0));
+        crate::scroll::draw_bar(painter, t, across, room_w, wide, self.render.scroll.x);
+        let down = Rect::from_min_max(pos2(m.right() - 4.0, m.top() + HEAD_H), pos2(m.right() - 2.0, m.bottom() - 6.0));
+        crate::scroll::draw_bar(painter, t, down, room_h, tall, self.render.scroll.y);
         for ((source, range), cell) in &layout.cells {
             let usable = scope.span(*range).is_ok();
             let on = self.render.ticks.contains(&(*source, *range));
@@ -1079,17 +1149,14 @@ impl App {
             let galley = painter.layout_job(job);
             painter.galley(r.center() - galley.size() * 0.5, galley, if on { t.bg } else { t.dim });
         };
-        let rows = setting_rows(s);
-        let mut n = 0;
-        for (title, buttons) in &rows {
-            if let Some((_, first)) = layout.buttons.get(n) {
+        for (title, buttons) in &setting_rows(s) {
+            if let Some(first) = buttons.first().and_then(|(c, _)| layout.button(*c)) {
                 label(first.center().y, title);
             }
             for (control, text) in buttons {
                 if let Some(r) = layout.button(*control) {
                     button(r, text, chosen(s, *control));
                 }
-                n += 1;
             }
         }
         if let Some(auto) = layout.button(Control::TailAuto) {
@@ -1125,10 +1192,24 @@ impl App {
             label(r.center().y, "Name");
         }
         field(Field::Pattern, s.pattern.clone(), false);
-        label(layout.load.center().y, "Preset");
-        let preset = self.render.preset.clone().unwrap_or_else(|| "Load…".into());
-        button(layout.load, &preset, false);
-        button(layout.save, "Save as…", false);
+        if layout.load.is_positive() {
+            label(layout.load.center().y, "Preset");
+            let preset = self.render.preset.clone().unwrap_or_else(|| "Load…".into());
+            button(layout.load, &preset, false);
+            button(layout.save, "Save as…", false);
+        }
+        let track = Rect::from_min_max(
+            pos2(layout.settings.right() - 4.0, layout.settings.top() + 4.0),
+            pos2(layout.settings.right() - 2.0, layout.settings.bottom() - 4.0),
+        );
+        crate::scroll::draw_bar(
+            painter,
+            t,
+            track,
+            layout.settings.height() - 8.0,
+            layout.settings_h,
+            self.render.settings_scroll,
+        );
     }
 
     fn draw_output(&self, painter: &Painter, layout: &RenderLayout) {
@@ -1151,106 +1232,103 @@ impl App {
         );
 
         // The names, as they will be written, or why a tick cannot be.
-        let list = painter.with_clip_rect(layout.preview);
+        let p = layout.preview;
         let folder = self.render_folder();
         let shown_folder = folder.file_name().map_or_else(String::new, |f| f.to_string_lossy().into_owned());
-        let mut y = layout.preview.top() + 6.0;
-        list.text(pos2(layout.preview.left(), y), Align2::LEFT_CENTER, format!("Into {shown_folder}"), small.clone(), t.faint);
-        y += LINE_H - 2.0;
-        let line = |y: f32, text: String, ink: Color32, font: &FontId, right: f32| {
-            let mut job = egui::text::LayoutJob::simple_singleline(text, font.clone(), ink);
-            job.wrap = egui::text::TextWrapping::truncate_at_width((right - layout.preview.left()).max(0.0));
-            let galley = painter.layout_job(job);
-            (galley, pos2(layout.preview.left(), y))
-        };
-        for name in &preview {
-            let (galley, at) = match name {
-                Ok(name) => line(y, name.clone(), t.text, &body, layout.preview.right()),
-                Err(why) => line(y, why.clone(), t.armed, &small, layout.preview.right()),
+        let into = crate::scroll::fitted(painter, format!("Into {shown_folder}"), small.clone(), t.faint, p.width());
+        painter.galley(pos2(p.left(), p.top() + 6.0 - into.size().y * 0.5), into, t.faint);
+        for (n, r) in &layout.names {
+            let (text, ink, font) = match preview.get(*n) {
+                Some(Ok(name)) => (name.clone(), t.text, &body),
+                Some(Err(why)) => (why.clone(), t.armed, &small),
+                None => ("Tick a source under a range".to_string(), t.faint, &small),
             };
-            list.galley(at - vec2(0.0, galley.size().y * 0.5), galley, t.text);
-            y += LINE_H;
+            let galley = crate::scroll::fitted(painter, text, font.clone(), ink, r.width() - 6.0);
+            painter.galley(pos2(r.left(), r.top() + 2.0 + (LINE_H - 4.0 - galley.size().y) * 0.5), galley, ink);
         }
-        if preview.is_empty() {
-            list.text(pos2(layout.preview.left(), y), Align2::LEFT_CENTER, "Tick a source under a range", small.clone(), t.faint);
-        }
+        let a = layout.names_area;
+        let track = Rect::from_min_max(pos2(a.right() + 3.0, a.top()), pos2(a.right() + 5.0, a.bottom()));
+        crate::scroll::draw_bar(painter, t, track, a.height(), layout.names_h, self.render.preview_scroll);
 
         // The jobs, newest first: a bar each, and their files.
-        let painter = &painter.with_clip_rect(layout.jobs_area.intersect(layout.output));
+        let l = layout.jobs_list;
+        let track = Rect::from_min_max(pos2(l.right() + 3.0, l.top()), pos2(l.right() + 5.0, l.bottom()));
+        crate::scroll::draw_bar(painter, t, track, l.height(), layout.jobs_h, self.render.jobs_scroll);
         let mut files = layout.files.iter();
-        for ((head, cancel), job) in layout.jobs.iter().zip(self.render.jobs.iter().rev()) {
+        for (job_n, result_n, line) in &layout.job_lines {
+            let job = &self.render.jobs[*job_n];
             let done = job.task.is_done();
             let results = job.results();
-            let state = match job.task.preparing() {
-                Some((n, of)) => format!("loading plug-ins {n} of {of}"),
-                None if !done => {
-                    format!("{} of {}", (job.task.file().unwrap_or(0) + job.early.len() + 1).min(job.files()), job.files())
-                }
-                None => {
-                    let wrote = results.iter().filter(|r| r.outcome == Outcome::Wrote).count();
-                    match results.iter().filter(|r| r.outcome == Outcome::Cancelled).count() {
-                        0 if wrote == results.len() => "done".into(),
-                        0 => format!("{wrote} of {} written", results.len()),
-                        _ => "cancelled".into(),
+            let Some(r) = result_n else {
+                let (head, cancel) = layout.jobs[self.render.jobs.len() - 1 - job_n];
+                let state = match job.task.preparing() {
+                    Some((n, of)) => format!("loading plug-ins {n} of {of}"),
+                    None if !done => {
+                        format!("{} of {}", (job.task.file().unwrap_or(0) + job.early.len() + 1).min(job.files()), job.files())
                     }
-                }
-            };
-            let title_room = head.width() - if cancel.is_some() { 22.0 } else { 0.0 };
-            let mut job_line = egui::text::LayoutJob::default();
-            job_line.append(&job.label, 0.0, egui::TextFormat::simple(body.clone(), t.text));
-            job_line.append(&format!("  {state}"), 0.0, egui::TextFormat::simple(small.clone(), t.dim));
-            job_line.wrap = egui::text::TextWrapping::truncate_at_width(title_room);
-            let galley = painter.layout_job(job_line);
-            painter.galley(pos2(head.left(), head.top() + LINE_H * 0.5 - galley.size().y * 0.5), galley, t.text);
-            let bar = Rect::from_min_size(pos2(head.left(), head.top() + LINE_H + 1.0), vec2(head.width(), BAR_H));
-            painter.rect_filled(bar, 2.0, t.groove);
-            // Full when every file was written; a job that stopped short leaves it empty.
-            let whole = results.iter().all(|r| r.outcome == Outcome::Wrote);
-            let fraction = match done {
-                true if whole => 1.0,
-                true => 0.0,
-                false => job.task.fraction() as f32,
-            };
-            let fill = Rect::from_min_size(bar.min, vec2(bar.width() * fraction, bar.height()));
-            painter.rect_filled(fill, 2.0, t.meter);
-            if let Some(c) = cancel {
-                let c = c.shrink(3.5);
-                let stroke = Stroke::new(1.4, t.dim);
-                painter.line_segment([c.left_top(), c.right_bottom()], stroke);
-                painter.line_segment([c.right_top(), c.left_bottom()], stroke);
-            }
-            let mut y = head.bottom() + 2.0;
-            for result in &results {
-                let centre = y + LINE_H * 0.5;
-                match &result.outcome {
-                    Outcome::Wrote => {
-                        let reveal = files.next().map(|(_, r)| *r);
-                        let right = reveal.map_or(head.right(), |r| r.left() - 4.0);
-                        let mut job = egui::text::LayoutJob::simple_singleline(result.name.clone(), body.clone(), t.text);
-                        job.wrap = egui::text::TextWrapping::truncate_at_width(right - head.left() - 12.0);
-                        let galley = painter.layout_job(job);
-                        painter.circle_filled(pos2(head.left() + 3.0, centre), 2.5, t.meter);
-                        painter.galley(pos2(head.left() + 12.0, centre - galley.size().y * 0.5), galley, t.text);
-                        if let Some(r) = reveal {
-                            painter.text(pos2(r.right(), centre), Align2::RIGHT_CENTER, "Reveal", small.clone(), t.accent);
+                    None => {
+                        let wrote = results.iter().filter(|r| r.outcome == Outcome::Wrote).count();
+                        match results.iter().filter(|r| r.outcome == Outcome::Cancelled).count() {
+                            0 if wrote == results.len() => "done".into(),
+                            0 => format!("{wrote} of {} written", results.len()),
+                            _ => "cancelled".into(),
                         }
                     }
-                    outcome => {
-                        // A failure in the record colour; a cancel was asked for, so it is calm.
-                        let (why, ink) = match outcome {
-                            Outcome::Failed(why) => (why.clone(), t.armed),
-                            _ => ("cancelled".into(), t.faint),
-                        };
-                        let mut job = egui::text::LayoutJob::default();
-                        job.append(&result.name, 0.0, egui::TextFormat::simple(body.clone(), t.dim));
-                        job.append(&format!("  {why}"), 0.0, egui::TextFormat::simple(small.clone(), ink));
-                        job.wrap = egui::text::TextWrapping::truncate_at_width(head.width() - 12.0);
-                        let galley = painter.layout_job(job);
-                        painter.circle_stroke(pos2(head.left() + 3.0, centre), 2.5, Stroke::new(1.0, ink));
-                        painter.galley(pos2(head.left() + 12.0, centre - galley.size().y * 0.5), galley, t.text);
+                };
+                let title_room = head.width() - if cancel.is_some() { 22.0 } else { 0.0 };
+                let mut job_line = egui::text::LayoutJob::default();
+                job_line.append(&job.label, 0.0, egui::TextFormat::simple(body.clone(), t.text));
+                job_line.append(&format!("  {state}"), 0.0, egui::TextFormat::simple(small.clone(), t.dim));
+                job_line.wrap = egui::text::TextWrapping::truncate_at_width(title_room);
+                let galley = painter.layout_job(job_line);
+                painter.galley(pos2(head.left(), head.top() + LINE_H * 0.5 - galley.size().y * 0.5), galley, t.text);
+                let bar = Rect::from_min_size(pos2(head.left(), head.top() + LINE_H + 1.0), vec2(head.width(), BAR_H));
+                painter.rect_filled(bar, 2.0, t.groove);
+                // Full when every file was written; a job that stopped short leaves it empty.
+                let whole = results.iter().all(|r| r.outcome == Outcome::Wrote);
+                let fraction = match done {
+                    true if whole => 1.0,
+                    true => 0.0,
+                    false => job.task.fraction() as f32,
+                };
+                let fill = Rect::from_min_size(bar.min, vec2(bar.width() * fraction, bar.height()));
+                painter.rect_filled(fill, 2.0, t.meter);
+                if let Some(c) = cancel {
+                    let c = c.shrink(3.5);
+                    let stroke = Stroke::new(1.4, t.dim);
+                    painter.line_segment([c.left_top(), c.right_bottom()], stroke);
+                    painter.line_segment([c.right_top(), c.left_bottom()], stroke);
+                }
+                continue;
+            };
+            let Some(result) = results.get(*r) else { continue };
+            let centre = line.top() + LINE_H * 0.5;
+            match &result.outcome {
+                Outcome::Wrote => {
+                    let reveal = files.next().map(|(_, r)| *r);
+                    let right = reveal.map_or(line.right(), |r| r.left() - 4.0);
+                    let galley =
+                        crate::scroll::fitted(painter, result.name.clone(), body.clone(), t.text, right - line.left() - 12.0);
+                    painter.circle_filled(pos2(line.left() + 3.0, centre), 2.5, t.meter);
+                    painter.galley(pos2(line.left() + 12.0, centre - galley.size().y * 0.5), galley, t.text);
+                    if let Some(r) = reveal {
+                        painter.text(pos2(r.right(), centre), Align2::RIGHT_CENTER, "Reveal", small.clone(), t.accent);
                     }
                 }
-                y += LINE_H;
+                outcome => {
+                    // A failure in the record colour; a cancel was asked for, so it is calm.
+                    let (why, ink) = match outcome {
+                        Outcome::Failed(why) => (why.clone(), t.armed),
+                        _ => ("cancelled".into(), t.faint),
+                    };
+                    let mut job = egui::text::LayoutJob::default();
+                    job.append(&result.name, 0.0, egui::TextFormat::simple(body.clone(), t.dim));
+                    job.append(&format!("  {why}"), 0.0, egui::TextFormat::simple(small.clone(), ink));
+                    job.wrap = egui::text::TextWrapping::truncate_at_width(line.width() - 12.0);
+                    let galley = painter.layout_job(job);
+                    painter.circle_stroke(pos2(line.left() + 3.0, centre), 2.5, Stroke::new(1.0, ink));
+                    painter.galley(pos2(line.left() + 12.0, centre - galley.size().y * 0.5), galley, t.text);
+                }
             }
         }
     }

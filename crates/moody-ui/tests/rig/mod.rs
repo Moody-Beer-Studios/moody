@@ -938,3 +938,45 @@ impl Rig {
         rig
     }
 }
+
+impl Rig {
+    /// The text the last frame drew in the lower zone that is not whole inside it: text
+    /// that starts in the zone and crosses its bottom or right edge, or that the panel it
+    /// is drawn in cuts. Empty when every panel kept to its room.
+    pub fn texts_cut_in_lower_zone(&self) -> Vec<String> {
+        let zone = self.app.lower_zone().expect("the lower zone is not shown");
+        let mut cut = Vec::new();
+        for clipped in &self.output.shapes {
+            cut_texts(&clipped.shape, clipped.clip_rect, zone, &mut cut);
+        }
+        cut
+    }
+
+    /// Drags the lower zone's top edge as far down as it goes: the zone at its least.
+    pub fn shortest_lower_zone(&mut self) {
+        let zone = self.app.lower_zone().expect("the lower zone is not shown");
+        let grip = pos2(zone.center().x, zone.top() + 2.0);
+        self.drag(grip, grip + vec2(0.0, 600.0), NONE);
+        self.frame(vec![], NONE);
+    }
+}
+
+fn cut_texts(shape: &egui::Shape, clip: egui::Rect, zone: egui::Rect, cut: &mut Vec<String>) {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| cut_texts(shape, clip, zone, cut)),
+        egui::Shape::Text(text) => {
+            let rect = text.visual_bounding_rect();
+            let words = text.galley.text();
+            // Wholly clipped away is not drawn; a point of slack for antialiasing.
+            if words.trim().is_empty() || !rect.intersects(clip) || !zone.contains(rect.min) {
+                return;
+            }
+            if !zone.expand(1.0).contains_rect(rect) {
+                cut.push(format!("{words:?} at {rect:?} crosses the zone's edge {zone:?}"));
+            } else if !clip.expand(1.0).contains_rect(rect) {
+                cut.push(format!("{words:?} at {rect:?} is cut by its panel {clip:?}"));
+            }
+        }
+        _ => {}
+    }
+}

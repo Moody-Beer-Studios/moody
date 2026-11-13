@@ -51,9 +51,11 @@ impl Lower {
     }
 }
 
-/// The lower zone's height until it is dragged, and the least it can be.
+/// The lower zone's height until it is dragged, and the least it can be: what the
+/// shortest strip needs (`SHORTEST`) with the zone's margins, so that no fader is shorter
+/// than `MIN_FADER` and nothing of a strip is cut.
 pub(crate) const LOWER_H: f32 = 360.0;
-pub(crate) const MIN_LOWER_H: f32 = 240.0;
+pub(crate) const MIN_LOWER_H: f32 = ABOVE + SHORTEST + BELOW;
 /// What the timeline keeps of the window however tall the lower zone is dragged.
 const KEEP_TIMELINE: f32 = 300.0;
 
@@ -70,9 +72,18 @@ const FORMAT_W: f32 = 32.0;
 const BUTTON_H: f32 = 16.0;
 const LEVEL_H: f32 = 16.0;
 const NAME_H: f32 = 22.0;
-const MIN_FADER: f32 = 70.0;
+pub(crate) const MIN_FADER: f32 = 70.0;
 const CAP_H: f32 = 12.0;
-/// The inline parameters of an fx, beside its strip.
+/// What a strip keeps however short the zone is, its fader at `MIN_FADER`: the margins,
+/// output, pan, buttons, level and name; not its EQ thumbnail and lists.
+const KEEP: f32 = 6.0 + 4.0 + 6.0 + ROW_H + 4.0 + PAN_H + 6.0 + BUTTON_H + 6.0 + MIN_FADER + 6.0 + LEVEL_H + 2.0 + NAME_H;
+/// The shortest a strip is: what it keeps, two rows of fx and one of sends.
+const SHORTEST: f32 = KEEP + 3.0 * ROW_H;
+/// The zone above the strips (its top edge) and below them (the bar of their scroll).
+const ABOVE: f32 = GRIP_H + 8.0;
+const BELOW: f32 = 10.0;
+/// The detail column, right of the strips: as wide as a parameter list, wider for a
+/// built-in whose picture wants the room (`fxview::panel_width`).
 const PARAMS_W: f32 = 196.0;
 const PARAMS_HEAD: f32 = 26.0;
 const PARAM_H: f32 = 34.0;
@@ -243,7 +254,8 @@ fn eq_bands(slot: &FxSlot) -> Option<[eq::BandSettings; eq::BANDS]> {
 pub struct StripLayout {
     pub track: Option<TrackId>,
     pub rect: Rect,
-    /// The thumbnail of its first EQ, at the top: a click opens it, or adds one.
+    /// The thumbnail of its first EQ, at the top: a click opens it, or adds one. Nothing
+    /// (`Rect::NOTHING`) when the zone is too short for it.
     pub eq: Rect,
     /// The rows of the fx list, a row per slot shown, the "+" row after them, and where
     /// they all are (an fx is dropped there).
@@ -254,9 +266,12 @@ pub struct StripLayout {
     /// the chain of the first slot shown, and how many are not shown.
     pub fx_first: usize,
     pub fx_hidden: usize,
-    /// The rows of the sends and their "+" row; the master has none.
+    /// The rows of the sends and their "+" row; the master has none. When the zone is too
+    /// short for them all, one line says how many there are (`sends_summary`) with the "+"
+    /// at its end, and `sends` is empty.
     pub sends: Vec<(SendId, Rect)>,
     pub send_add: Option<Rect>,
+    pub sends_summary: Option<Rect>,
     /// Where it goes: the master, its folder, or device outputs (T-5); a click on it
     /// chooses outputs.
     pub output: Rect,
@@ -270,6 +285,9 @@ pub struct StripLayout {
     pub meter: Rect,
     pub level: Rect,
     pub name: Rect,
+    /// Whether it is wholly in sight: a track's strip partly scrolled out of the area is
+    /// neither drawn nor pressed.
+    pub shown: bool,
 }
 
 impl StripLayout {
@@ -326,12 +344,16 @@ pub struct MixerLayout {
     pub strips: Vec<StripLayout>,
     /// The tinted groups of the folders: the folder, and the rect around it and its tracks.
     pub groups: Vec<(TrackId, Rect)>,
+    /// The detail column, between the strips and the master, while an fx is open in it.
     pub params: Option<ParamsLayout>,
     /// The monitor section, right of the master (X-8).
     pub monitor: crate::audio::MonitorLayout,
-    /// How wide all the tracks' strips are together, and how far they are scrolled.
+    /// How wide all the tracks' strips are together, and how far they are scrolled (as
+    /// asked; they are drawn from the start of the strip nearest).
     pub content_w: f32,
     pub scroll_x: f32,
+    /// Where each track's strip starts and ends along what scrolls, for `scroll::Spans`.
+    pub(crate) spans: Vec<(f32, f32)>,
 }
 
 impl MixerLayout {
@@ -339,9 +361,9 @@ impl MixerLayout {
         self.strips.iter().find(|s| s.track == track)
     }
 
-    /// The strip under `p`: the master's, or a track's where the area shows it.
+    /// The strip under `p`: the master's, or a track's that is in sight.
     fn strip_at(&self, p: Pos2) -> Option<&StripLayout> {
-        self.strips.iter().find(|s| s.rect.contains(p) && (s.track.is_none() || self.area.contains(p)))
+        self.strips.iter().find(|s| s.rect.contains(p) && s.shown)
     }
 
     /// The top edge of the zone, which is dragged to resize it.
@@ -485,6 +507,11 @@ pub(crate) struct Mixer {
     /// A Q being set by the wheel over an EQ's handle: the band, its Q before, and when
     /// the wheel last moved; it is one step once the wheel rests.
     wheel_q: Option<(FxId, usize, f64, f64)>,
+    /// An fx just opened in the detail column: its strip is scrolled into sight, as the
+    /// column takes width from the strips.
+    reveal: bool,
+    /// How far the monitor's fx list is scrolled, in points.
+    monitor_scroll: f32,
 }
 
 impl Default for Mixer {
@@ -504,6 +531,8 @@ impl Default for Mixer {
             window_h: 900.0,
             spectra: HashMap::new(),
             wheel_q: None,
+            reveal: false,
+            monitor_scroll: 0.0,
         }
     }
 }
@@ -515,6 +544,41 @@ fn chain_of(app: &App, track: Option<TrackId>) -> &[FxSlot] {
         Some(id) => project.track(id).map_or(&[][..], |t| &t.props.fx),
         None => project.composition(app.session.view().composition).map_or(&[][..], |c| &c.props.master.fx),
     }
+}
+
+/// How a strip's height is shared out: the same in every strip, so that they line up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Budget {
+    eq: bool,
+    /// The rows of the fx list, its "+" row among them.
+    fx_rows: usize,
+    /// The rows of the sends, the "+" row among them; `folded` when they are one line
+    /// that counts them.
+    send_rows: usize,
+    folded: bool,
+}
+
+/// What strips `height` tall show when the most fx on one is `most_fx` and the most sends
+/// `most_sends`: all of it while there is room; else room is given up in this order: the
+/// sends fold to a line that counts them, the EQ thumbnail goes, the fx list shrinks to
+/// two rows (it scrolls). The fader has what is left, and never less than `MIN_FADER`
+/// in a zone as tall as `MIN_LOWER_H`.
+fn strip_budget(height: f32, most_fx: usize, most_sends: usize) -> Budget {
+    let room = height - KEEP;
+    let need = |b: &Budget| if b.eq { fxview::THUMB_H + 4.0 } else { 0.0 } + (b.fx_rows + b.send_rows) as f32 * ROW_H;
+    let mut b = Budget { eq: true, fx_rows: (most_fx + 1).max(2), send_rows: most_sends + 1, folded: false };
+    if need(&b) > room && b.send_rows > 1 {
+        b.send_rows = 1;
+        b.folded = true;
+    }
+    if need(&b) > room {
+        b.eq = false;
+    }
+    if need(&b) > room {
+        let fit = ((room - b.send_rows as f32 * ROW_H) / ROW_H).floor().max(0.0) as usize;
+        b.fx_rows = fit.max(2);
+    }
+    b
 }
 
 /// How an action names a chain.
@@ -541,6 +605,18 @@ impl App {
     /// Where the mixer is, while it is shown.
     pub fn mixer_layout(&self) -> Option<MixerLayout> {
         (self.lower == Some(Lower::Mixer) && self.mixer.zone.is_positive()).then(|| self.mixer_layout_in(self.mixer.zone))
+    }
+
+    /// Where the lower zone was drawn last frame, whichever panel it shows.
+    pub fn lower_zone(&self) -> Option<Rect> {
+        let zone = match self.lower? {
+            Lower::Mixer => self.mixer.zone,
+            Lower::Render => self.render.zone,
+            Lower::Audio => self.devices_panel.zone,
+            Lower::Click => self.click.zone,
+            Lower::Media => self.files.zone,
+        };
+        zone.is_positive().then_some(zone)
     }
 
     /// Whether the lower zone shows the mixer.
@@ -570,53 +646,26 @@ impl App {
         let master_fx = composition.map_or(0, |c| c.props.master.fx.len());
 
         // The sections are as tall in every strip, so that the strips line up.
-        let top = zone.top() + GRIP_H + 8.0;
-        let bottom = zone.bottom() - 10.0;
-        let fixed = fxview::THUMB_H
-            + 4.0
-            + 6.0
-            + 4.0
-            + 6.0
-            + ROW_H
-            + 4.0
-            + PAN_H
-            + 6.0
-            + BUTTON_H
-            + 6.0
-            + LEVEL_H
-            + 2.0
-            + NAME_H
-            + 6.0
-            + MIN_FADER;
-        let room = (((bottom - top - fixed) / ROW_H).floor() as usize).max(2);
+        let top = zone.top() + ABOVE;
+        let bottom = zone.bottom() - BELOW;
         let most_fx = flat.iter().map(|(t, _)| t.props.fx.len()).chain([master_fx]).max().unwrap_or(0);
         let most_sends = flat.iter().map(|(t, _)| t.props.sends.len()).max().unwrap_or(0);
-        let fx_rows = (most_fx + 1).max(2).min(room - 1);
-        let send_rows = (most_sends + 1).min(room - fx_rows).max(1);
+        let budget = strip_budget(bottom - top, most_fx, most_sends);
 
-        let open_chain = self.mixer.open_fx.and_then(|fx| {
-            let on = |track: Option<TrackId>| chain_of(self, track).iter().any(|s| s.id == fx);
-            let found = flat.iter().map(|(t, _)| Some(t.id)).chain([None]).find(|track| on(*track));
-            found.or_else(|| self.monitor_slot(fx).map(|_| None))
-        });
         let monitor_rect =
             Rect::from_min_max(pos2(zone.right() - GAP - crate::audio::MONITOR_W, top), pos2(zone.right() - GAP, bottom));
         let master_right = monitor_rect.left() - GAP;
         let master_rect = Rect::from_min_max(pos2(master_right - STRIP_W, top), pos2(master_right, bottom));
-        // The master stands apart from what scrolls, past a line.
+        // The detail column stands between the strips and the master: whatever is open in
+        // it, the master and the monitor stay beside it, and the strips give up the width.
+        let open = self.mixer.open_fx.filter(|fx| self.find_fx(*fx).is_some());
+        let column = open.map(|fx| {
+            Rect::from_min_max(pos2(master_rect.left() - GAP - self.panel_w(fx), top), pos2(master_rect.left() - GAP, bottom))
+        });
+        let params = open.zip(column).map(|(fx, rect)| self.params_layout(fx, rect));
+        // What scrolls stands apart from what does not, past a line.
         let apart = 3.0 * GAP;
-        let mut params = None;
-        let area_right = match (open_chain, self.mixer.open_fx) {
-            (Some(None), Some(fx)) => {
-                let rect = Rect::from_min_max(
-                    pos2(master_rect.left() - GAP - self.panel_w(fx), top),
-                    pos2(master_rect.left() - GAP, bottom),
-                );
-                params = Some(self.params_layout(fx, rect));
-                rect.left() - apart
-            }
-            _ => master_rect.left() - apart,
-        };
+        let area_right = column.map_or(master_rect.left(), |c| c.left()) - apart;
         let area = Rect::from_min_max(zone.min, pos2(area_right, zone.bottom()));
 
         // A folder's group runs from its strip over all of its tracks', and reaches out
@@ -634,73 +683,95 @@ impl App {
             .collect();
         let reach_out =
             |pick: &dyn Fn(&(usize, usize, f32)) -> bool| groups.iter().filter(|g| pick(g)).map(|g| g.2).fold(0.0, f32::max);
-        let mut strips = Vec::new();
-        let mut rights = Vec::new();
-        let origin = area.left() + GAP - self.mixer.scroll_x;
-        let mut x = origin;
-        for (i, (track, _)) in flat.iter().enumerate() {
+        // Where each strip is along what scrolls, from the area's left edge: a strip's span
+        // starts where the one before it ends, so that scrolled to it, it is the first whole.
+        let mut lefts = Vec::new();
+        let mut spans = Vec::new();
+        let mut x = GAP;
+        for i in 0..flat.len() {
+            let start = if i == 0 { 0.0 } else { x };
             x += reach_out(&|g| g.0 == i);
             if i > 0 {
                 x += GAP + reach_out(&|g| g.1 == i - 1);
             }
-            let rect = Rect::from_min_max(pos2(x, top), pos2(x + STRIP_W, bottom));
-            strips.push(self.strip_layout(rect, Some(track), fx_rows, send_rows));
-            x = rect.right();
-            if open_chain == Some(Some(track.id))
-                && let Some(fx) = self.mixer.open_fx
-            {
-                let rect = Rect::from_min_max(pos2(x + GAP, top), pos2(x + GAP + self.panel_w(fx), bottom));
-                params = Some(self.params_layout(fx, rect));
-                x = rect.right();
-            }
-            rights.push(x);
+            lefts.push(x);
+            spans.push((start, x + STRIP_W));
+            x += STRIP_W;
         }
         if let Some(last) = flat.len().checked_sub(1) {
             x += reach_out(&|g| g.1 == last);
         }
-        let content_w = x + GAP - origin + GAP;
+        let content_w = x + GAP;
+        let spans = crate::scroll::Spans { spans, total: content_w };
+        let offset = spans.offset(area.width(), self.mixer.scroll_x);
+        let mut strips = Vec::new();
+        for ((track, _), left) in flat.iter().zip(&lefts) {
+            let x = area.left() + left - offset;
+            let rect = Rect::from_min_max(pos2(x, top), pos2(x + STRIP_W, bottom));
+            let shown = rect.left() >= area.left() - 0.01 && rect.right() <= area.right() + 0.01;
+            strips.push(self.strip_layout(rect, Some(track), budget, shown));
+        }
         let groups = groups
             .iter()
             .map(|(start, end, out)| {
                 let rect = Rect::from_min_max(
                     pos2(strips[*start].rect.left() - out, zone.top() + GRIP_H + 3.0),
-                    pos2(rights[*end] + out, zone.bottom() - 6.0),
+                    pos2(strips[*end].rect.right() + out, zone.bottom() - 6.0),
                 );
                 (flat[*start].0.id, rect)
             })
             .collect();
-        strips.push(self.strip_layout(master_rect, None, fx_rows, send_rows));
+        strips.push(self.strip_layout(master_rect, None, budget, true));
         let master_fader = strips.last().map_or(monitor_rect, |m| m.fader);
         let monitor_fx: Vec<FxId> = self.monitor_fx().iter().map(|s| s.id).collect();
-        let monitor = crate::audio::MonitorLayout::new(monitor_rect, master_fader, LEVEL_H, NAME_H, &monitor_fx);
-        MixerLayout { zone, area, strips, groups, params, monitor, content_w, scroll_x: self.mixer.scroll_x }
+        let monitor = crate::audio::MonitorLayout::new(
+            monitor_rect,
+            master_fader,
+            (LEVEL_H, NAME_H, MIN_FADER),
+            &monitor_fx,
+            self.mixer.monitor_scroll,
+        );
+        MixerLayout { zone, area, strips, groups, params, monitor, content_w, scroll_x: self.mixer.scroll_x, spans: spans.spans }
     }
 
-    fn strip_layout(&self, rect: Rect, track: Option<&Track>, fx_rows: usize, send_rows: usize) -> StripLayout {
+    fn strip_layout(&self, rect: Rect, track: Option<&Track>, budget: Budget, shown: bool) -> StripLayout {
         let (left, right) = (rect.left() + 4.0, rect.right() - 4.0);
         let row = |y: f32| Rect::from_min_max(pos2(left, y), pos2(right, y + ROW_H));
         let mut y = rect.top() + 6.0;
-        let eq = Rect::from_min_max(pos2(left, y), pos2(right, y + fxview::THUMB_H));
-        y = eq.bottom() + 4.0;
+        let eq = match budget.eq {
+            true => {
+                let eq = Rect::from_min_max(pos2(left, y), pos2(right, y + fxview::THUMB_H));
+                y = eq.bottom() + 4.0;
+                eq
+            }
+            false => Rect::NOTHING,
+        };
+        let fx_rows = budget.fx_rows;
         let chain = chain_of(self, track.map(|t| t.id));
-        let shown = chain.len().min(fx_rows - 1);
+        let shown_fx = chain.len().min(fx_rows - 1);
         let scrolled = self.mixer.fx_scroll.get(&track.map(|t| t.id)).copied().unwrap_or(0.0);
-        let fx_first = ((scrolled / ROW_H).round().max(0.0) as usize).min(chain.len() - shown);
-        let slots = chain[fx_first..fx_first + shown].iter().enumerate();
+        let fx_first = ((scrolled / ROW_H).round().max(0.0) as usize).min(chain.len() - shown_fx);
+        let slots = chain[fx_first..fx_first + shown_fx].iter().enumerate();
         let fx = slots.map(|(n, slot)| (slot.id, row(y + n as f32 * ROW_H))).collect();
-        let fx_hidden = chain.len() - shown;
-        let fx_add = row(y + shown as f32 * ROW_H);
+        let fx_hidden = chain.len() - shown_fx;
+        let fx_add = row(y + shown_fx as f32 * ROW_H);
         let fx_area = Rect::from_min_max(pos2(left, y), pos2(right, y + fx_rows as f32 * ROW_H));
         y = fx_area.bottom() + 4.0;
-        let (sends, send_add) = match track {
-            Some(track) => {
-                let shown = track.props.sends.len().min(send_rows - 1);
-                let sends = track.props.sends[..shown].iter().enumerate().map(|(n, s)| (s.id, row(y + n as f32 * ROW_H)));
-                (sends.collect(), Some(row(y + shown as f32 * ROW_H)))
+        let (sends, send_add, sends_summary) = match track {
+            // Folded: a line that counts them, with its "+" at the end.
+            Some(track) if budget.folded && !track.props.sends.is_empty() => {
+                let line = row(y);
+                let add = Rect::from_min_max(pos2(line.right() - 16.0, line.top()), line.max);
+                (Vec::new(), Some(add), Some(line.with_max_x(add.left())))
             }
-            None => (Vec::new(), None),
+            Some(track) => {
+                let shown = track.props.sends.len().min(budget.send_rows - 1);
+                let sends = track.props.sends[..shown].iter().enumerate().map(|(n, s)| (s.id, row(y + n as f32 * ROW_H)));
+                (sends.collect(), Some(row(y + shown as f32 * ROW_H)), None)
+            }
+            None => (Vec::new(), None, None),
         };
-        y += send_rows as f32 * ROW_H + 6.0;
+        y += budget.send_rows as f32 * ROW_H + 6.0;
         // A track's row ends in its format; the master's is all output.
         let format = track.map(|_| Rect::from_min_max(pos2(right - FORMAT_W, y), pos2(right, y + ROW_H)));
         let output = format.map_or(row(y), |f| Rect::from_min_max(pos2(left, y), pos2(f.left() - 2.0, f.bottom())));
@@ -730,6 +801,7 @@ impl App {
             fx_hidden,
             sends,
             send_add,
+            sends_summary,
             output,
             format,
             pan,
@@ -738,6 +810,7 @@ impl App {
             meter,
             level,
             name,
+            shown,
         }
     }
 
@@ -793,14 +866,11 @@ impl App {
             }
             lines.push((Some(desc.name), "", PARAM_H));
         }
-        layout.list_h = lines.iter().map(|l| l.2).sum::<f32>() + 4.0;
-        let mut y = list.top() + 2.0 - self.mixer.param_scroll.clamp(0.0, (layout.list_h - list.height()).max(0.0));
-        for (name, heading, h) in lines {
-            let row = Rect::from_min_max(pos2(rect.left() + 8.0, y), pos2(rect.right() - 8.0, y + h));
-            y = row.bottom();
-            if !row.intersects(list) {
-                continue;
-            }
+        let spans = crate::scroll::Spans::stacked(lines.iter().map(|l| l.2), 2.0, 0.0);
+        layout.list_h = spans.total;
+        for ((name, heading, h), at) in lines.iter().zip(spans.place(list.height(), self.mixer.param_scroll)) {
+            let Some(at) = at else { continue };
+            let row = Rect::from_min_max(pos2(rect.left() + 8.0, list.top() + at), pos2(rect.right() - 8.0, list.top() + at + h));
             match name {
                 Some(name) => layout.rows.push((name, row)),
                 None => layout.headings.push((heading.to_string(), row)),
@@ -822,14 +892,12 @@ impl App {
         // The filter is there when it is needed, and stays while it is used.
         let filtered = height(&all) > list.height() || !filter.is_empty() || self.mixer.filtering;
         let lines = if filter.is_empty() { all } else { panel_lines(shown().filter(|p| param_matches(p, filter))) };
-        layout.list_h = height(&lines);
-        let mut y = list.top() + 2.0 - self.mixer.param_scroll.clamp(0.0, (layout.list_h - list.height()).max(0.0));
-        for line in &lines {
+        let spans = crate::scroll::Spans::stacked(lines.iter().map(PanelLine::height), 2.0, 0.0);
+        layout.list_h = spans.total;
+        for (line, at) in lines.iter().zip(spans.place(list.height(), self.mixer.param_scroll)) {
+            let Some(at) = at else { continue };
+            let y = list.top() + at;
             let row = Rect::from_min_max(pos2(rect.left() + 8.0, y), pos2(rect.right() - 8.0, y + line.height()));
-            y = row.bottom();
-            if !row.intersects(list) {
-                continue;
-            }
             match line {
                 PanelLine::Heading(module) => layout.headings.push((module.to_string(), row)),
                 PanelLine::Param(param) => layout.plugin_rows.push((param.id, row)),
@@ -850,13 +918,15 @@ impl App {
         }
     }
 
-    /// Opens the parameters of `fx` beside its strip, or closes them: a panel opened anew
-    /// starts at its top, unfiltered.
+    /// Opens the parameters of `fx` in the detail column, in place of what was open there,
+    /// or closes it: a panel opened anew starts at its top, unfiltered, and its strip is
+    /// brought into sight beside the column.
     pub(crate) fn open_params(&mut self, fx: Option<FxId>) {
         if self.mixer.open_fx != fx {
             self.mixer.param_scroll = 0.0;
             self.mixer.filter = TextField::default();
             self.mixer.filtering = false;
+            self.mixer.reveal = fx.is_some();
         }
         self.mixer.open_fx = fx;
     }
@@ -1110,8 +1180,32 @@ impl App {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
         }
         self.read_open_fx(ui.ctx());
+        if std::mem::take(&mut self.mixer.reveal) {
+            self.reveal_open_strip(zone);
+        }
         let layout = self.mixer_layout_in(zone);
         self.draw_mixer(&painter, &layout);
+    }
+
+    /// Scrolls the strips so that the one whose fx is open is wholly in sight, the least
+    /// way, when the column has taken its place.
+    fn reveal_open_strip(&mut self, zone: Rect) {
+        let Some((Some(track), _)) = self.mixer.open_fx.and_then(|fx| self.find_fx(fx)) else { return };
+        let layout = self.mixer_layout_in(zone);
+        let Some(n) = layout.strips.iter().position(|s| s.track == Some(track)) else { return };
+        if layout.strips[n].shown {
+            return;
+        }
+        let spans = crate::scroll::Spans { spans: layout.spans.clone(), total: layout.content_w };
+        let room = layout.area.width();
+        let (start, end) = layout.spans[n];
+        // Each place a scroll stops at, nearest first, until one shows the strip whole.
+        let mut stops: Vec<f32> = layout.spans.iter().map(|s| s.0).chain([0.0, spans.most(room)]).collect();
+        let now = spans.offset(room, self.mixer.scroll_x);
+        stops.sort_by(|a, b| (a - now).abs().total_cmp(&(b - now).abs()));
+        if let Some(stop) = stops.into_iter().find(|s| *s <= start + 0.01 && s + room >= end - 0.01 && *s <= spans.most(room)) {
+            self.mixer.scroll_x = stop;
+        }
     }
 
     fn mixer_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
@@ -1169,21 +1263,22 @@ impl App {
         // The wheel scrolls a plug-in's parameters under it, or a strip's fx list that has
         // more than fit; elsewhere the strips go sideways, by a trackpad or by the wheel.
         for event in &events {
-            let (egui::Event::MouseWheel { unit, delta, .. }, Some(p)) = (event, over) else { continue };
-            let d = match unit {
-                egui::MouseWheelUnit::Point => *delta,
-                egui::MouseWheelUnit::Line => *delta * 40.0,
-                egui::MouseWheelUnit::Page => *delta * 400.0,
-            };
+            let (egui::Event::MouseWheel { .. }, Some(p)) = (event, over) else { continue };
+            let d = crate::scroll::wheel(std::slice::from_ref(event));
             if let Some((fx, band)) = self.eq_handle_at(&layout, p) {
                 self.wheel_q(fx, band, d.y, now);
                 continue;
             }
             let params = layout.params.as_ref().filter(|ps| ps.list.contains(p));
             let fx_list = layout.strip_at(p).filter(|s| s.fx_hidden > 0 && s.fx_area.contains(p) && d.y.abs() > d.x.abs());
+            let monitor = &layout.monitor;
             if let Some(params) = params {
                 let most = (params.list_h - params.list.height()).max(0.0);
                 self.mixer.param_scroll = (self.mixer.param_scroll - d.y).clamp(0.0, most);
+            } else if monitor.fx_hidden > 0 && monitor.fx_area.contains(p) {
+                // A row at a time, as a strip's fx list scrolls.
+                let most = monitor.fx_hidden as f32 * BUTTON_H;
+                self.mixer.monitor_scroll = (self.mixer.monitor_scroll - d.y).clamp(0.0, most);
             } else if let Some(strip) = fx_list {
                 let most = strip.fx_hidden as f32 * ROW_H;
                 let scroll = self.mixer.fx_scroll.entry(strip.track).or_default();
@@ -1733,12 +1828,14 @@ impl App {
         }
         for strip in &layout.strips {
             match strip.track {
+                // A strip partly out of sight is left out, not cut.
+                Some(_) if !strip.shown => {}
                 Some(id) => {
                     let Some(n) = flat.iter().position(|(track, _)| track.id == id) else { continue };
                     self.draw_strip(&area, strip, Some(flat[n].0), colour_of(n, flat[n].0));
                 }
                 None => {
-                    // The master stands apart, at the right edge, over what scrolls.
+                    // What scrolls ends at a line; the column and the master stand past it.
                     let edge = layout.area.right() + GAP * 1.5;
                     painter.line_segment(
                         [pos2(edge, zone.top() + GRIP_H + 4.0), pos2(edge, zone.bottom() - 6.0)],
@@ -1751,8 +1848,7 @@ impl App {
         }
         self.draw_monitor(painter, &layout.monitor, matches!(self.mixer.press, MixPress::Monitor { .. }));
         if let Some(params) = &layout.params {
-            let on_master = params.rect.left() > layout.area.right();
-            self.draw_params(if on_master { painter } else { &area }, params);
+            self.draw_params(painter, params);
         }
         if let MixPress::Fx { moved: true, drop: Some(drop), .. } = &self.mixer.press
             && let Some(strip) = layout.strip(drop.chain)
@@ -1763,17 +1859,11 @@ impl App {
             target.line_segment(line, Stroke::new(2.0, t.accent));
         }
         // How far along the strips are, when they do not all fit.
-        if layout.content_w > layout.area.width() {
-            let (w, total) = (layout.area.width(), layout.content_w);
-            let bar = Rect::from_min_max(
-                pos2(layout.area.left() + 4.0, zone.bottom() - 4.0),
-                pos2(layout.area.right() - 4.0, zone.bottom() - 2.0),
-            );
-            let from = bar.left() + bar.width() * layout.scroll_x / total;
-            let thumb = Rect::from_min_max(pos2(from, bar.top()), pos2(from + bar.width() * w / total, bar.bottom()));
-            painter.rect_filled(bar, 1.0, t.meter_back);
-            painter.rect_filled(thumb, 1.0, t.faint);
-        }
+        let bar = Rect::from_min_max(
+            pos2(layout.area.left() + 4.0, zone.bottom() - 4.0),
+            pos2(layout.area.right() - 4.0, zone.bottom() - 2.0),
+        );
+        crate::scroll::draw_bar(painter, t, bar, layout.area.width(), layout.content_w, layout.scroll_x);
     }
 
     fn draw_strip(&self, painter: &Painter, strip: &StripLayout, track: Option<&Track>, colour: [u8; 3]) {
@@ -1789,8 +1879,10 @@ impl App {
         // The thumbnail of its first EQ, outlined while that EQ is open.
         let first_eq = chain_of(self, strip.track).iter().find(|s| builtin_name(s) == Some("eq"));
         let bands = first_eq.and_then(|s| eq_bands(s).map(|b| (b, s.bypass)));
-        fxview::draw_eq_thumbnail(painter, t, strip.eq, bands.as_ref().map(|(b, bypass)| (&b[..], *bypass)));
-        if first_eq.is_some_and(|s| self.mixer.open_fx == Some(s.id)) {
+        if strip.eq.is_positive() {
+            fxview::draw_eq_thumbnail(painter, t, strip.eq, bands.as_ref().map(|(b, bypass)| (&b[..], *bypass)));
+        }
+        if strip.eq.is_positive() && first_eq.is_some_and(|s| self.mixer.open_fx == Some(s.id)) {
             painter.rect_stroke(strip.eq, 3.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
         }
         let text_in = |r: Rect, x: f32, text: &str, font: &FontId, colour: Color32, align: Align2| {
@@ -1900,6 +1992,13 @@ impl App {
             let until = row.left() + row.width() * fader_pos(send.gain_db) as f32;
             painter.line_segment([pos2(row.left(), y), pos2(row.right(), y)], Stroke::new(1.0, t.meter_back));
             painter.line_segment([pos2(row.left(), y), pos2(until, y)], Stroke::new(1.0, bar_ink));
+        }
+        // Folded in a short zone: how many there are, dimmed when they are all muted.
+        if let (Some(line), Some(track)) = (strip.sends_summary, track) {
+            let n = track.props.sends.len();
+            let ink = if track.props.sends.iter().all(|s| s.mute) { t.faint } else { t.dim };
+            let text = format!("{n} send{}", if n == 1 { "" } else { "s" });
+            text_in(line, line.left() + 2.0, &text, &small, ink, Align2::LEFT_CENTER);
         }
         if let Some(add) = strip.send_add {
             text_in(add, add.left(), "+", &body, t.faint, Align2::CENTER_CENTER);
@@ -2034,12 +2133,33 @@ impl App {
         let t = &self.theme;
         painter.rect_filled(params.rect, 4.0, t.panel);
         painter.rect_stroke(params.rect, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
-        let Some((_, slot)) = self.find_fx(params.fx) else { return };
+        let Some((chain, slot)) = self.find_fx(params.fx) else { return };
         let head = pos2(params.rect.left() + 10.0, params.rect.top() + PARAMS_HEAD * 0.5 + 2.0);
-        let title = painter.text(head, Align2::LEFT_CENTER, slot_title(&slot), FontId::proportional(12.0), t.text);
+        // The column is not beside the strip, so the head says whose fx it is.
+        let owner = match chain {
+            Some(id) => self.session.project().track(id).map_or(String::new(), |t| t.props.name.clone()),
+            None if self.monitor_slot(params.fx).is_some() => "Monitor".into(),
+            None => "Master".into(),
+        };
+        // The fx's name first; "bypassed" and whose it is after it, in what room is left.
+        let right = params.rect.right() - 10.0;
+        let small = FontId::proportional(10.0);
+        let mut words = Vec::new();
         if slot.bypass {
-            let at = pos2(title.right() + 8.0, head.y);
-            painter.text(at, Align2::LEFT_CENTER, "bypassed", FontId::proportional(10.0), t.faint);
+            words.push(("bypassed".to_string(), small.clone(), t.faint));
+        }
+        words.push((owner, small.clone(), t.dim));
+        let title = crate::scroll::fitted(painter, slot_title(&slot), FontId::proportional(12.0), t.text, right - head.x - 60.0);
+        let mut x = head.x + title.size().x + 8.0;
+        painter.galley(pos2(head.x, head.y - title.size().y * 0.5), title, t.text);
+        for (text, font, ink) in words {
+            if right - x < 24.0 || text.is_empty() {
+                break;
+            }
+            let galley = crate::scroll::fitted(painter, text, font, ink, right - x);
+            let w = galley.size().x;
+            painter.galley(pos2(x, head.y - galley.size().y * 0.5), galley, ink);
+            x += w + 8.0;
         }
         if is_plugin(&slot) {
             return self.draw_plugin_params(painter, params, &slot);
@@ -2097,21 +2217,14 @@ impl App {
             let home = bar.left() + bar.width() * desc.position(desc.default) as f32;
             list.line_segment([pos2(home, bar.top() - 2.0), pos2(home, bar.bottom() + 2.0)], Stroke::new(1.0, t.faint));
         }
-        // How far down the rows are, when they do not all fit.
-        if params.list_h > params.list.height() {
-            let rect = params.rect;
-            let track = Rect::from_min_max(
-                pos2(rect.right() - 4.0, params.list.top() + 2.0),
-                pos2(rect.right() - 2.5, params.list.bottom() - 2.0),
-            );
-            let most = params.list_h - params.list.height();
-            let from = self.mixer.param_scroll.clamp(0.0, most) / params.list_h;
-            let thumb = Rect::from_min_max(
-                pos2(track.left(), track.top() + track.height() * from),
-                pos2(track.right(), track.top() + track.height() * (from + params.list.height() / params.list_h)),
-            );
-            painter.rect_filled(thumb, 1.0, t.faint);
-        }
+        self.draw_params_bar(painter, params);
+    }
+
+    /// How far down the rows of a panel are, when they do not all fit.
+    fn draw_params_bar(&self, painter: &Painter, params: &ParamsLayout) {
+        let (rect, list) = (params.rect, params.list);
+        let track = Rect::from_min_max(pos2(rect.right() - 4.0, list.top() + 2.0), pos2(rect.right() - 2.5, list.bottom() - 2.0));
+        crate::scroll::draw_bar(painter, &self.theme, track, list.height(), params.list_h, self.mixer.param_scroll);
     }
 
     /// A built-in's picture of itself, from its parameters and what it measures.
@@ -2259,20 +2372,7 @@ impl App {
             let none = if self.mixer.filter.text().trim().is_empty() { "No parameters to show" } else { "Nothing matches" };
             list.text(pos2(rect.left() + 10.0, params.list.top() + 12.0), Align2::LEFT_CENTER, none, small.clone(), t.faint);
         }
-        // How far down the parameters are, when they do not all fit.
-        if params.list_h > params.list.height() {
-            let track = Rect::from_min_max(
-                pos2(rect.right() - 4.0, params.list.top() + 2.0),
-                pos2(rect.right() - 2.5, params.list.bottom() - 2.0),
-            );
-            let most = params.list_h - params.list.height();
-            let from = self.mixer.param_scroll.clamp(0.0, most) / params.list_h;
-            let thumb = Rect::from_min_max(
-                pos2(track.left(), track.top() + track.height() * from),
-                pos2(track.right(), track.top() + track.height() * (from + params.list.height() / params.list_h)),
-            );
-            painter.rect_filled(thumb, 1.0, t.faint);
-        }
+        self.draw_params_bar(painter, params);
     }
 }
 
@@ -2290,6 +2390,20 @@ mod tests {
         }
         let steps: Vec<f64> = (0..=100).map(|n| fader_db(n as f64 / 100.0)).collect();
         assert!(steps.windows(2).all(|w| w[1] > w[0]), "it only rises");
+    }
+
+    #[test]
+    fn a_short_zone_folds_the_sends_then_drops_the_eq_then_shrinks_the_fx_and_keeps_the_fader() {
+        let tall = strip_budget(600.0, 3, 2);
+        assert_eq!(tall, Budget { eq: true, fx_rows: 4, send_rows: 3, folded: false });
+        // Room for everything but the sends: they fold first.
+        let h = KEEP + fxview::THUMB_H + 4.0 + 7.0 * ROW_H;
+        assert_eq!(strip_budget(h - 1.0, 3, 2), Budget { eq: true, fx_rows: 4, send_rows: 1, folded: true });
+        assert_eq!(strip_budget(KEEP + 5.0 * ROW_H, 3, 2), Budget { eq: false, fx_rows: 4, send_rows: 1, folded: true });
+        assert_eq!(strip_budget(KEEP + 4.0 * ROW_H, 3, 2), Budget { eq: false, fx_rows: 3, send_rows: 1, folded: true });
+        // The shortest zone holds the shortest strip, its fader at its least.
+        let shortest = strip_budget(MIN_LOWER_H - ABOVE - BELOW, 12, 6);
+        assert_eq!(shortest, Budget { eq: false, fx_rows: 2, send_rows: 1, folded: true });
     }
 
     #[test]

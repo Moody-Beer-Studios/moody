@@ -14,6 +14,7 @@ use crate::app::App;
 use crate::loader::Loaded;
 use crate::mixer::{LOWER_H, Lower, MIN_LOWER_H};
 use crate::relink::{self, How, Outcome, Task, ToCollect};
+use crate::scroll::Spans;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use moody_model::{Content, Op, Source, SourceId};
 use serde_json::{Value, json};
@@ -29,6 +30,8 @@ const TOP_H: f32 = 24.0;
 const ROW_H: f32 = 20.0;
 const BUTTON_H: f32 = 18.0;
 const JOB_H: f32 = 30.0;
+/// The foot of the list, saying how to relink, while files are offline.
+const HINT_H: f32 = 22.0;
 const DOUBLE_CLICK: f64 = 0.5;
 
 /// Where a source's file stands.
@@ -115,7 +118,11 @@ pub struct MediaLayout {
     /// The job's line with its bar, and its cancel while it runs.
     pub job: Option<(Rect, Option<Rect>)>,
     pub list: Rect,
+    /// A row per file in sight, within `rows_area`, where they scroll; `rows_h` is how
+    /// tall they are all together.
     pub rows: Vec<(SourceId, Rect)>,
+    pub rows_area: Rect,
+    pub rows_h: f32,
 }
 
 impl MediaLayout {
@@ -440,16 +447,20 @@ impl App {
             top += JOB_H;
         }
         let list = Rect::from_min_max(pos2(inner.left(), top), inner.max);
-        let rows = self
-            .media_rows()
+        // While files are offline, the foot of the list says how to relink them.
+        let foot = if self.files.offline.is_empty() { 0.0 } else { HINT_H };
+        let room = Rect::from_min_max(list.min, pos2(list.right(), list.bottom() - foot));
+        let sources = self.media_rows();
+        let spans = Spans::stacked(std::iter::repeat_n(ROW_H, sources.len()), 4.0, 0.0);
+        let rows = sources
             .iter()
-            .enumerate()
-            .map(|(n, row)| {
-                let y = list.top() + 4.0 + n as f32 * ROW_H - self.files.scroll;
-                (row.source.id, Rect::from_min_size(pos2(list.left(), y), vec2(list.width(), ROW_H)))
+            .zip(spans.place(room.height(), self.files.scroll))
+            .filter_map(|(row, at)| {
+                let at = at?;
+                Some((row.source.id, Rect::from_min_size(pos2(list.left(), room.top() + at), vec2(list.width(), ROW_H))))
             })
             .collect();
-        MediaLayout { zone, grip, relink, collect, job, list, rows }
+        MediaLayout { zone, grip, relink, collect, job, list, rows, rows_area: room, rows_h: spans.total }
     }
 
     /// The lower zone, when it shows the Media panel: takes the pointer and what is
@@ -497,18 +508,10 @@ impl App {
         if released {
             self.files.grip = None;
         }
-        for event in &events {
-            let (egui::Event::MouseWheel { unit, delta, .. }, Some(p)) = (event, over) else { continue };
-            if layout.list.contains(p) {
-                self.files.scroll -= match unit {
-                    egui::MouseWheelUnit::Point => delta.y,
-                    egui::MouseWheelUnit::Line => delta.y * 40.0,
-                    egui::MouseWheelUnit::Page => delta.y * 400.0,
-                };
-            }
+        if over.is_some_and(|p| layout.list.contains(p)) {
+            self.files.scroll -= crate::scroll::wheel(&events).y;
         }
-        let most = (layout.rows.len() as f32 * ROW_H + 8.0 - layout.list.height()).max(0.0);
-        self.files.scroll = self.files.scroll.clamp(0.0, most);
+        self.files.scroll = self.files.scroll.clamp(0.0, (layout.rows_h - layout.rows_area.height()).max(0.0));
         let busy = self.media_busy();
         let can = |r: Rect, ok: bool| ok && over.is_some_and(|p| r.contains(p));
         let pointing = can(layout.relink, !self.files.offline.is_empty() && !busy)
@@ -577,7 +580,8 @@ impl App {
         if outside > 0 {
             summary += &format!(" · {outside} outside the project");
         }
-        painter.text(pos2(left + 50.0, y), Align2::LEFT_CENTER, summary, body.clone(), t.dim);
+        let summary = crate::scroll::fitted(painter, summary, body.clone(), t.dim, layout.relink.left() - 8.0 - (left + 50.0));
+        painter.galley(pos2(left + 50.0, y - summary.size().y * 0.5), summary, t.dim);
         let busy = self.media_busy();
         let button = |r: Rect, text: &str, strong: bool, can: bool| {
             let fill = if strong && can { t.accent } else { t.line };
@@ -634,10 +638,11 @@ impl App {
         let name_w = (list.width() * 0.28).clamp(140.0, 280.0);
         let state_w = 230.0;
         let warn = t.clip;
-        for (row, (_, r)) in rows.iter().zip(&layout.rows) {
-            if r.bottom() < list.top() || r.top() > list.bottom() {
-                continue;
-            }
+        let a = layout.rows_area;
+        let track = Rect::from_min_max(pos2(a.right() - 4.0, a.top() + 4.0), pos2(a.right() - 2.0, a.bottom() - 2.0));
+        crate::scroll::draw_bar(painter, t, track, a.height(), layout.rows_h, self.files.scroll);
+        for (id, r) in &layout.rows {
+            let Some(row) = rows.iter().find(|row| row.source.id == *id) else { continue };
             if self.files.chosen == Some(row.source.id) {
                 clip.rect_filled(r.shrink2(vec2(3.0, 1.0)), 3.0, t.line);
             }
@@ -676,8 +681,9 @@ impl App {
                 Some(_) => "Drop the file for the chosen line here, or a folder to look in",
                 None => "Drop a file or a folder here to relink · click a missing line to choose the file for it",
             };
-            let y = (layout.rows.last().map_or(list.top(), |(_, r)| r.bottom()) + 14.0).min(list.bottom() - 10.0);
-            clip.text(pos2(list.left() + 12.0, y), Align2::LEFT_CENTER, hint, small, t.faint);
+            let hint = crate::scroll::fitted(painter, hint, small, t.faint, list.width() - 24.0);
+            let y = layout.rows_area.bottom() + HINT_H * 0.5;
+            clip.galley(pos2(list.left() + 12.0, y - hint.size().y * 0.5), hint, t.faint);
         }
     }
 }

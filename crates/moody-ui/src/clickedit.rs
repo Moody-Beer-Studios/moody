@@ -8,6 +8,7 @@
 
 use crate::app::App;
 use crate::mixer::{LOWER_H, Lower, MIN_LOWER_H};
+use crate::scroll::Spans;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_model::{CLICK_LEVELS, ClickPattern, ClickSound, Item, ItemId, TempoMap};
 use serde_json::json;
@@ -189,23 +190,18 @@ impl App {
         let first = tempo.bar_at_secs(region.start).floor().max(0.0) as u32;
         let end = tempo.bar_at_secs(region.end()).ceil().max(first as f64 + 1.0) as u32;
         let strip = out.strip;
-        let mut x = strip.left() - self.click.scroll;
-        for bar in first..end {
+        // Whole bars only: one an edge would cut is left out, and the scroll stops at bars.
+        let widths = self.click_bar_widths();
+        let spans = Spans::stacked(widths.iter().copied(), 0.0, BAR_GAP);
+        let places = spans.place(strip.width(), self.click.scroll);
+        for (bar, at) in (first..end).zip(places) {
+            let Some(at) = at else { continue };
             let signature = tempo.signature_at_bar(bar);
             let (sub, levels) = pattern.bar_levels(bar, signature.beats_per_bar);
-            let cell = match sub {
-                1..=4 => 12.0,
-                5..=8 => 8.0,
-                _ => 5.0,
-            };
+            let cell = bar_cell(sub);
             let beats = signature.beats_per_bar as f32;
-            let w = (levels.len() as f32 * cell + (beats - 1.0) * BEAT_GAP + 12.0).max(MIN_BAR_W);
-            let rect = Rect::from_min_size(pos2(x, strip.top()), vec2(w, strip.height()));
-            x += w + BAR_GAP;
-            if rect.right() < strip.left() - 200.0 || rect.left() > strip.right() + 200.0 {
-                // Out of sight: kept only for its place.
-                continue;
-            }
+            let w = widths[(bar - first) as usize];
+            let rect = Rect::from_min_size(pos2(strip.left() + at, strip.top()), vec2(w, strip.height()));
             let head = Rect::from_min_size(rect.min, vec2(w, HEAD_H));
             let buttons_top = rect.bottom() - BUTTON_H - 4.0;
             let body =
@@ -287,18 +283,13 @@ impl App {
                 self.session.commit_preview();
             }
         }
-        for event in &events {
-            let (egui::Event::MouseWheel { unit, delta, .. }, Some(_)) = (event, over) else { continue };
-            let d = match unit {
-                egui::MouseWheelUnit::Point => *delta,
-                egui::MouseWheelUnit::Line => *delta * 40.0,
-                egui::MouseWheelUnit::Page => *delta * 400.0,
-            };
+        if over.is_some() {
+            let d = crate::scroll::wheel(&events);
             // Across, or down as across: the bars run one way only.
             self.click.scroll -= if d.x.abs() > d.y.abs() { d.x } else { d.y };
         }
-        let width = self.click_strip_width();
-        self.click.scroll = self.click.scroll.clamp(0.0, (width - layout.strip.width()).max(0.0));
+        let spans = Spans::stacked(self.click_bar_widths(), 0.0, BAR_GAP);
+        self.click.scroll = self.click.scroll.clamp(0.0, spans.most(layout.strip.width()));
         let icon = if self.click.grip.is_some() || over.is_some_and(|p| layout.grip.contains(p)) {
             Some(CursorIcon::ResizeVertical)
         } else if self.click.paint.is_some()
@@ -313,10 +304,10 @@ impl App {
         }
     }
 
-    /// How wide all the bars of the region are side by side, for the scroll's limit.
-    fn click_strip_width(&self) -> f32 {
-        let Some(region) = self.click_region() else { return 0.0 };
-        let Some(pattern) = region.click_pattern() else { return 0.0 };
+    /// How wide each bar of the region is, side by side.
+    fn click_bar_widths(&self) -> Vec<f32> {
+        let Some(region) = self.click_region() else { return Vec::new() };
+        let Some(pattern) = region.click_pattern() else { return Vec::new() };
         let tempo = self.click_tempo();
         let first = tempo.bar_at_secs(region.start).floor().max(0.0) as u32;
         let end = tempo.bar_at_secs(region.end()).ceil().max(first as f64 + 1.0) as u32;
@@ -324,14 +315,9 @@ impl App {
             .map(|bar| {
                 let beats = tempo.signature_at_bar(bar).beats_per_bar;
                 let (sub, levels) = pattern.bar_levels(bar, beats);
-                let cell = match sub {
-                    1..=4 => 12.0,
-                    5..=8 => 8.0,
-                    _ => 5.0,
-                };
-                (levels.len() as f32 * cell + (beats as f32 - 1.0) * BEAT_GAP + 12.0).max(MIN_BAR_W) + BAR_GAP
+                (levels.len() as f32 * bar_cell(sub) + (beats as f32 - 1.0) * BEAT_GAP + 12.0).max(MIN_BAR_W)
             })
-            .sum()
+            .collect()
     }
 
     fn click_press(&mut self, p: Pos2, layout: &ClickLayout, now: f64, command: bool) {
@@ -458,13 +444,17 @@ impl App {
             let hint = "Drag in a bar to set its clicks (⌘ any level) · double-click its number for the region's";
             let room = zone.right() - PAD - r.right() - 16.0;
             if room > 120.0 {
-                let mut job = egui::text::LayoutJob::simple_singleline(hint.into(), small.clone(), t.faint);
-                job.wrap = egui::text::TextWrapping::truncate_at_width(room);
-                job.halign = egui::Align::RIGHT;
-                let galley = painter.layout_job(job);
-                painter.galley(pos2(zone.right() - PAD, r.center().y - galley.size().y * 0.5), galley, t.faint);
+                // Placed by its own width from the right edge: cut with "…", never by the edge.
+                let galley = crate::scroll::fitted(painter, hint, small.clone(), t.faint, room);
+                let at = pos2(zone.right() - PAD - galley.size().x, r.center().y - galley.size().y * 0.5);
+                painter.galley(at, galley, t.faint);
             }
         }
+        // How far along the bars are, when they do not all fit.
+        let spans = Spans::stacked(self.click_bar_widths(), 0.0, BAR_GAP);
+        let s = layout.strip;
+        let bar = Rect::from_min_max(pos2(s.left() + 4.0, s.bottom() + 3.0), pos2(s.right() - 4.0, s.bottom() + 5.0));
+        crate::scroll::draw_bar(painter, t, bar, s.width(), spans.total, self.click.scroll);
 
         let strip = painter.with_clip_rect(layout.strip);
         let cursor_bar = tempo.bar_at_secs(self.cursor()).floor().max(0.0) as u32;
@@ -505,6 +495,15 @@ impl App {
                 strip.text(r.center(), Align2::CENTER_CENTER, split.to_string(), small.clone(), if on { t.text } else { t.dim });
             }
         }
+    }
+}
+
+/// How wide a click is drawn in a bar split `sub` ways.
+fn bar_cell(sub: u32) -> f32 {
+    match sub {
+        1..=4 => 12.0,
+        5..=8 => 8.0,
+        _ => 5.0,
     }
 }
 
