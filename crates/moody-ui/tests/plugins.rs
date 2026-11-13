@@ -412,3 +412,31 @@ fn a_plugin_that_is_loading_says_so_on_its_strip_its_panel_and_the_status_line()
     let params = rig.mixer().params.unwrap();
     assert!(params.editor.is_some() && !params.plugin_rows.is_empty(), "its controls once it runs");
 }
+
+#[test]
+fn the_frame_that_adds_a_slow_plugin_runs_none_of_its_load_and_the_next_ones_one_phase_each() {
+    let slow = std::time::Duration::from_millis(300);
+    let mut rig = Rig::with_slow_plugins("mixer-plugin-add-frame", None);
+    rig.open_mixer();
+    // An edit made before a frame, as a command or the menu bar makes it: the frame syncs at
+    // its start, which starts the load, and again at its end, which must not run a phase.
+    let started = std::time::Instant::now();
+    let add = serde_json::json!({ "kind": "clap:moody.test.gain", "track": "master" });
+    rig.app.session_mut().run("fx.add", add).unwrap();
+    rig.frame(vec![], NONE);
+    let took = started.elapsed();
+    assert!(took < slow / 2, "the frame that added it took {took:?}");
+    assert_eq!(rig.app.plugins().loading(), Some((1, 1)));
+    let mut frames = Vec::new();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while rig.app.plugins().loading().is_some() || rig.app.plugins().load_due() {
+        assert!(std::time::Instant::now() < deadline);
+        let started = std::time::Instant::now();
+        rig.frame(vec![], NONE);
+        frames.push(started.elapsed());
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    // Making it is the one slow phase: a frame of its own, the others quick.
+    assert_eq!(frames.iter().filter(|f| **f >= slow).count(), 1, "{frames:?}");
+    assert!(frames.iter().all(|f| *f < slow * 2), "{frames:?}");
+}

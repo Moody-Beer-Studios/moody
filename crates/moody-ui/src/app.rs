@@ -241,6 +241,9 @@ pub struct App {
     title: Option<String>,
     pub(crate) engine: Engine,
     pub(crate) plugins: moody_plugins::Plugins,
+    /// The frame the plug-ins were last ticked in: a frame syncs twice, but a load must move
+    /// on one phase a frame, never two.
+    pub(crate) plugins_frame: Option<u64>,
     pub(crate) media: Media,
     pub(crate) peaks: HashMap<SourceId, Peaks>,
     audio: bool,
@@ -418,6 +421,7 @@ impl App {
             session: Session::new(Project::new()),
             engine: simulated.map_or_else(Engine::new, Engine::simulated),
             plugins: crate::plugins::start(plugin_dirs, &cache_dir),
+            plugins_frame: None,
             media: Media::new(),
             peaks: HashMap::new(),
             pending: paths,

@@ -294,3 +294,38 @@ fn editor_while_loading(g: Gain) {
     s.loaded();
     assert!(s.plugins.is_running(fx));
 }
+
+both!(
+    what_the_window_asks_each_frame_never_waits_for_a_library_being_opened,
+    what_the_window_asks_each_frame_never_waits_for_a_vst3_library_being_opened,
+    asked_while_opening
+);
+
+fn asked_while_opening(g: Gain) {
+    let mut s = Studio::with(slow(), Session::new(Project::new()));
+    let track = s.track(s.dc, |_| {});
+    s.act_now("fx.add", json!({ "kind": g.key, "track": track.to_string() }));
+    let slot = s.fx(track)[0].clone();
+    let fx = slot.id;
+    // The worker sits in the module's entry, holding the library's lock, for `SLOW_MS`.
+    let quick = Duration::from_millis(50);
+    let mut asked = 0;
+    while !s.plugins.load_due() {
+        let started = Instant::now();
+        s.frame();
+        let _ = (s.plugins.is_loading(fx), s.plugins.is_running(fx), s.plugins.why_missing(&slot));
+        let _ = (s.plugins.params(fx), s.plugins.param_value(fx, PARAM_GAIN), s.plugins.param_text(fx, PARAM_GAIN, 1.0));
+        let _ = (s.plugins.loading(), s.plugins.editor_wake(), s.plugins.has_editor(fx), s.plugins.editor_is_open(fx));
+        let _ = (s.plugins.effects(), s.plugins.open_editor(fx, "Test Gain — Track"));
+        let took = started.elapsed();
+        // The worker may have finished between the check above and the frame, which then
+        // ran a phase of the load: that round says nothing about waiting.
+        if s.plugins.load_due() {
+            break;
+        }
+        assert!(took < quick, "a frame's questions took {took:?} while the library opened");
+        asked += 1;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(asked >= 5, "asked {asked} times while it opened");
+}

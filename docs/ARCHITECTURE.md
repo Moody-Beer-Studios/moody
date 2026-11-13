@@ -177,7 +177,8 @@ Decisions:
   through. A worker thread opens the library: `dlopen`, and the module's entry and factory
   (CLAP's `init` and `get_factory`, which CLAP lets any thread call; VST3's `bundleEntry`
   and `GetPluginFactory`, which VST3 gives no thread). What the formats keep to the main
-  thread is cut into phases, one per frame and never two loads in one frame: CLAP creates,
+  thread is cut into phases, one per frame and never two loads in one frame (the window
+  syncs twice a frame but ticks the plug-ins once): CLAP creates,
   then `init`s; VST3 creates the component, `initialize`s it, then makes and connects the
   controller; then the slot's state is restored. The `tick` after that the engine compiles
   again and takes it, activating it (`prepare`) and compensating its latency. Measured on

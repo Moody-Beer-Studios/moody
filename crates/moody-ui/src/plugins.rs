@@ -68,8 +68,14 @@ impl App {
         &mut self.plugins
     }
 
-    /// Each frame, after the engine's tick.
+    /// Each frame, after the engine's tick: once, though the frame syncs at its start and
+    /// again at its end (and egui may run a pass twice), as each tick may run a phase of a
+    /// load, and two in one frame would hold it for both.
     pub(crate) fn tick_plugins(&mut self, ctx: &egui::Context) {
+        let frame = ctx.cumulative_frame_nr();
+        if self.plugins_frame.replace(frame) == Some(frame) {
+            return;
+        }
         if !self.plugins.has_waker() {
             let ctx = ctx.clone();
             self.plugins.set_waker(Arc::new(move || ctx.request_repaint()));
