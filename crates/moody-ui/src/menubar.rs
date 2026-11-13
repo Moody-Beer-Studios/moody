@@ -138,6 +138,9 @@ impl Bar {
 /// never get it) and flash a menu title at every repeat of a held key, which costs the
 /// window frames: a held ⌘] glide drew at less than half the rate. So keys with ⌘ or ⌃, the only ones a menu is asked about, go to the window
 /// before the menus see them. The application's own menu keeps its keys: quit, hide.
+///
+/// Only Moody's own window: in a plug-in's editor the keys go as AppKit sends them, to the
+/// plug-in's views first and then to the menus.
 fn watch_keys(mtm: MainThreadMarker) -> Option<Retained<AnyObject>> {
     let pass = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
         // SAFETY: AppKit hands over a live event for the length of the call.
@@ -145,6 +148,9 @@ fn watch_keys(mtm: MainThreadMarker) -> Option<Retained<AnyObject>> {
         let app = NSApplication::sharedApplication(mtm);
         let held = key.modifierFlags().intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Control);
         let (true, Some(window)) = (held, app.keyWindow()) else { return event.as_ptr() };
+        if app.mainWindow().is_none_or(|main| main != window) {
+            return event.as_ptr();
+        }
         let own = app.mainMenu().and_then(|bar| bar.itemAtIndex(0)).and_then(|first| first.submenu());
         if own.is_some_and(|own| own.performKeyEquivalent(key)) {
             return std::ptr::null_mut();

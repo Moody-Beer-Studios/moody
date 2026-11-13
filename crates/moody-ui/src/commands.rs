@@ -76,6 +76,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("settings.open_file", "Edit settings", "preferences, options, configuration, settings file"),
     command("theme.toggle", "Switch between dark and light theme", "dark mode, light mode, appearance, colours"),
     command("plugins.rescan", "Rescan plug-ins", "clap, plugins, effects, scan, refresh, install"),
+    command("fx.close_editors", "Close plug-in windows", "editors, plug-in windows, gui, hide"),
     command(SIM[0], "Simulate: unplug the device", "lost device, disconnect, pull the plug, test"),
     command(SIM[1], "Simulate: unplug the input", "lost input, disconnect, microphone, test"),
     command(SIM[2], "Simulate: plug the device back in", "reconnect, device back, test"),

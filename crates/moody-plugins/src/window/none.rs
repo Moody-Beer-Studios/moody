@@ -1,0 +1,62 @@
+//! No editor windows on this platform: `available` says so and nothing else is reached.
+
+use crate::PluginError;
+use crate::editor::{Gui, Place};
+use crate::host::Waker;
+use clap_sys::ext::gui::clap_gui_resize_hints;
+use std::ffi::c_void;
+
+pub(crate) fn available_here() -> bool {
+    false
+}
+
+pub(crate) fn available() -> bool {
+    false
+}
+
+pub(crate) fn main_view() -> Option<*mut c_void> {
+    None
+}
+
+pub(crate) struct EditorWindow;
+
+impl EditorWindow {
+    pub fn new(_: &str, _: (u32, u32), _: Option<Place>, _: Gui, _: Option<Waker>) -> Result<Self, PluginError> {
+        let _ = super::off_screen();
+        Err(PluginError("plug-in editors are not available on this platform yet".into()))
+    }
+
+    pub fn parent(&self) -> *mut c_void {
+        std::ptr::null_mut()
+    }
+
+    pub fn set_title(&self, _: &str) {}
+
+    pub fn show(&self) {}
+
+    pub fn hide(&self) {}
+
+    pub fn set_resizable(&self, _: bool, _: Option<clap_gui_resize_hints>) {}
+
+    pub fn resizable(&self) -> bool {
+        false
+    }
+
+    pub fn resize(&self, _: (u32, u32)) {}
+
+    pub fn place(&self) -> Place {
+        (0.0, 0.0)
+    }
+
+    pub fn take_close_asked(&self) -> bool {
+        false
+    }
+
+    pub fn take_space(&self) -> u32 {
+        0
+    }
+
+    pub fn detach(&self) {}
+
+    pub fn close(self) {}
+}

@@ -11,11 +11,13 @@
 //! played) keeps the state its instance had when it went, so an undo or a switch back finds
 //! it as it was.
 //!
-//! The editor window (`clap.gui`) belongs here too: it needs the handle (`with_handle`) on
-//! this thread, and its timers and fds driven from `tick`.
+//! Editors open from here too (`open_editor`), on this thread, with their timers fired from
+//! `tick`. An editor closes before its instance goes, whatever the reason; one whose slot
+//! gets a new instance opens again on it. Where each slot's editor window was is kept for
+//! the session.
 
 use crate::scan::{Scan, ScanConfig, ScanReport, load_cache};
-use crate::{ParamChange, ParamInfo, PluginHandle, PluginInfo, Progress};
+use crate::{ParamChange, ParamInfo, Place, PluginHandle, PluginInfo, Progress, Waker};
 use moody_core::{InstalledPlugin, Session};
 use moody_dsp::fx::{BUILTINS, Fx};
 use moody_engine::{Engine, FxFactory, KernelCache, Media, Quality, Rack, compile_in, make_builtin, render};
@@ -24,6 +26,11 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// The shortest wait between frames that editors' timers ask for: a frame of the whole
+/// window is not free, and on macOS editors keep their own animations going themselves.
+const EDITOR_FRAME: Duration = Duration::from_millis(30);
 
 /// Something that can go in a chain: one of Moody's own, or a scanned plug-in.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +54,8 @@ pub struct Plugins {
     installed: Vec<InstalledPlugin>,
     /// The slots whose missing plug-in the user has been told about.
     told: HashSet<FxId>,
+    /// Presses of Space that editors did not use, since `take_editor_space`.
+    space: u32,
 }
 
 struct Inner {
@@ -60,6 +69,11 @@ struct Inner {
     missing: HashMap<FxId, String>,
     /// The document revision `store_states` last brought up to date.
     stored_at: Option<u64>,
+    waker: Option<Waker>,
+    /// Where each slot's editor window was last.
+    places: HashMap<FxId, Place>,
+    /// Slots whose editor was open when they got a new instance, and its title.
+    reopen: Vec<(FxId, String)>,
 }
 
 /// A running plug-in.
@@ -101,7 +115,12 @@ impl Inner {
             None => return self.miss(slot.id, format!("“{name}” ({id}) is not installed; its slot passes the sound through")),
         };
         let written = match self.live.remove(&slot.id) {
-            Some(old) => {
+            Some(mut old) => {
+                if let Some(title) = old.handle.editor_title().map(str::to_owned) {
+                    self.places.extend(old.handle.editor_place().map(|p| (slot.id, p)));
+                    old.handle.close_editor();
+                    self.reopen.push((slot.id, title));
+                }
                 let state = old.handle.save_state().ok().map(|b| base64::encode(&b)).or(old.written);
                 self.dying.push(old.handle);
                 state
@@ -120,6 +139,7 @@ impl Inner {
             }
         }
         let fx = handle.take_fx()?;
+        handle.set_waker(self.waker.clone());
         let settable = settable(&handle);
         self.live.insert(slot.id, Live { handle, settable, dirty: false, written, restarting: false, set: false });
         Some(Box::new(fx))
@@ -158,6 +178,9 @@ impl Plugins {
             kept: HashMap::new(),
             missing: HashMap::new(),
             stored_at: None,
+            waker: None,
+            places: HashMap::new(),
+            reopen: Vec::new(),
         };
         let mut plugins = Plugins {
             inner: Rc::new(RefCell::new(inner)),
@@ -166,6 +189,7 @@ impl Plugins {
             asked: false,
             installed: Vec::new(),
             told: HashSet::new(),
+            space: 0,
         };
         plugins.installed = plugins.list_installed();
         plugins
@@ -295,7 +319,7 @@ impl Plugins {
     /// try again the plug-ins it could not make), tells `session` what can be added and
     /// that the project changed when a plug-in's settings did, restarts the plug-ins that
     /// ask for it, and lets go of those whose slots are gone. Returns what the user should
-    /// be told.
+    /// be told. Fires the timers of the plug-ins and meets what their editors asked for.
     pub fn tick(&mut self, session: &mut Session, engine: &mut Engine) -> Vec<String> {
         let mut messages = Vec::new();
         let mut rebuild = false;
@@ -322,6 +346,10 @@ impl Plugins {
             let inner = &mut *self.inner.borrow_mut();
             for (id, live) in inner.live.iter_mut() {
                 let tick = live.handle.tick();
+                self.space += tick.space;
+                if let Some(place) = live.handle.editor_place() {
+                    inner.places.insert(*id, place);
+                }
                 if tick.params_changed {
                     live.settable = settable(&live.handle);
                 }
@@ -346,6 +374,12 @@ impl Plugins {
                 }
             }
             inner.dying.retain(PluginHandle::audio_alive);
+            for (id, title) in std::mem::take(&mut inner.reopen) {
+                let place = inner.places.get(&id).copied();
+                if let Some(Err(e)) = inner.live.get_mut(&id).map(|l| l.handle.open_editor(&title, place)) {
+                    messages.push(e.0);
+                }
+            }
             if self.scan.is_none() {
                 for (id, why) in &inner.missing {
                     if self.told.insert(*id) {
@@ -458,8 +492,74 @@ impl Plugins {
         true
     }
 
-    /// The handle of the plug-in in slot `fx`, for what this does not wrap (its editor
-    /// window, later). `f` must not compile the engine: the factory needs what is lent here.
+    /// What wakes the window when a plug-in or its editor asks for something, as the window
+    /// sleeps while nothing happens in it.
+    pub fn set_waker(&mut self, waker: Waker) {
+        let inner = &mut *self.inner.borrow_mut();
+        for live in inner.live.values() {
+            live.handle.set_waker(Some(waker.clone()));
+        }
+        inner.waker = Some(waker);
+    }
+
+    pub fn has_waker(&self) -> bool {
+        self.inner.borrow().waker.is_some()
+    }
+
+    /// Whether the plug-in in slot `fx` runs and has an editor to open.
+    pub fn has_editor(&self, fx: FxId) -> bool {
+        self.with_handle(fx, |h| h.has_editor()).unwrap_or(false)
+    }
+
+    /// Opens the editor of the plug-in in slot `fx` in a window titled `title`, where that
+    /// slot's was last this session; one already open comes to the front. False when the
+    /// plug-in does not run or has no editor; an error says why one that should have opened
+    /// did not.
+    pub fn open_editor(&mut self, fx: FxId, title: &str) -> Result<bool, String> {
+        let place = self.inner.borrow().places.get(&fx).copied();
+        let opened = self.with_handle(fx, |h| h.has_editor().then(|| h.open_editor(title, place)));
+        match opened.flatten() {
+            Some(Ok(())) => Ok(true),
+            Some(Err(e)) => Err(e.0),
+            None => Ok(false),
+        }
+    }
+
+    pub fn close_editor(&mut self, fx: FxId) {
+        self.with_handle(fx, PluginHandle::close_editor);
+    }
+
+    pub fn close_editors(&mut self) {
+        for live in self.inner.borrow_mut().live.values_mut() {
+            live.handle.close_editor();
+        }
+    }
+
+    pub fn editor_is_open(&self, fx: FxId) -> bool {
+        self.with_handle(fx, |h| h.editor_is_open()).unwrap_or(false)
+    }
+
+    pub fn editors_open(&self) -> usize {
+        self.inner.borrow().live.values().filter(|l| l.handle.editor_is_open()).count()
+    }
+
+    /// How soon the window should run `tick` again for the timers of open editors, none
+    /// while no editor is open. What editors ask for wakes the window by itself.
+    pub fn editor_wake(&self) -> Option<Duration> {
+        let inner = self.inner.borrow();
+        let open = inner.live.values().filter(|l| l.handle.editor_is_open());
+        let due = open.filter_map(|l| l.handle.next_timer()).min()?;
+        Some(due.saturating_duration_since(Instant::now()).max(EDITOR_FRAME))
+    }
+
+    /// Presses of Space in editor windows that the plug-ins did not use, since the last call:
+    /// they are the transport's.
+    pub fn take_editor_space(&mut self) -> u32 {
+        std::mem::take(&mut self.space)
+    }
+
+    /// The handle of the plug-in in slot `fx`, for what this does not wrap. `f` must not
+    /// compile the engine: the factory needs what is lent here.
     pub fn with_handle<R>(&self, fx: FxId, f: impl FnOnce(&mut PluginHandle) -> R) -> Option<R> {
         self.inner.borrow_mut().live.get_mut(&fx).map(|live| f(&mut live.handle))
     }

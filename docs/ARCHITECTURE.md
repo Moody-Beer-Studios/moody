@@ -179,6 +179,20 @@ Decisions:
   `Fx::idle`, which flushes them.
 - A render makes a second instance of every plug-in with the running one's state, on the
   calling thread, so it is deterministic and leaves playback alone.
+- Editors (`clap.gui`, macOS only so far): Moody embeds the plug-in's view (Cocoa, an
+  `NSView` parent) in an `NSPanel` of its own, made by moody-plugins (`window/mac.rs`) on
+  the main thread; a plug-in that only floats gets its own window. The panel floats above
+  Moody's window while Moody is active and hides while it is not; it can become key, so
+  keys go to the plug-in first, and a plain Space it does not use comes up the responder
+  chain to the panel and plays or stops. An editor is created when opened and destroyed
+  when closed, and the handle closes it before it lets go of the instance, so no window
+  outlives its plug-in; a restart keeps it, a new instance for the slot reopens it. Where
+  each slot's window was is kept for the session, not in the project.
+- Timers (`clap.timer-support`) fire from `tick`; while an editor is open the window ticks
+  at their rate, but not more often than every 30 ms, and what editors ask for wakes it.
+  `clap.posix-fd-support`, which Linux editors also need, is not hosted.
+- AppKit runs on the main thread only, so the editor tests are binaries without libtest's
+  harness that run on it, with the windows made but kept off the screen.
 - Optional per-plugin sandboxing (run in the helper process) is a later milestone; the
   hosting interface is written so the host can be local or remote.
 

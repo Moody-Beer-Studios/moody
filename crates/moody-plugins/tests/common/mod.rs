@@ -57,6 +57,46 @@ pub fn bundle(dir: &Path, name: &str) -> PathBuf {
     path
 }
 
+/// The parameters of the plug-ins with editors, and what their editors are like (see
+/// `moody-test-clap`'s `gui.rs`).
+pub const PARAM_TICKS: u32 = 6;
+pub const PARAM_GUI_THREAD_ERRORS: u32 = 7;
+pub const PARAM_GUI_REQUEST: u32 = 8;
+pub mod gui {
+    pub const SIZE: (f64, f64) = (400.0, 300.0);
+    pub const MAX: (f64, f64) = (800.0, 600.0);
+    pub const ASKED: (f64, f64) = (600.0, 450.0);
+    pub const COLOUR: (f64, f64, f64) = (0.2, 0.6, 0.4);
+    pub const RESIZE: f64 = 1.0;
+    pub const HIDE: f64 = 2.0;
+    pub const SHOW: f64 = 3.0;
+    pub const CLOSED: f64 = 4.0;
+}
+
+/// A test bundle that also holds the plug-ins with editors, in a directory of its own.
+pub fn editors() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = bundle(dir.path(), "moody-editor");
+    (dir, path)
+}
+
+/// The calls the editors in `bundle` received, one a line, each saying when it came off the
+/// main thread. Every bundle is a copy of the library of its own, with a list of its own.
+pub fn gui_calls(bundle: &Path) -> Vec<String> {
+    let name = bundle.file_stem().unwrap();
+    let binary = if cfg!(target_os = "macos") { bundle.join("Contents").join("MacOS").join(name) } else { bundle.to_owned() };
+    // SAFETY: the library is the test plug-in, loaded already, and the function has this
+    // signature there.
+    unsafe {
+        let library = libloading::Library::new(&binary).unwrap();
+        let calls: libloading::Symbol<unsafe extern "C" fn(*mut u8, usize) -> usize> =
+            library.get(b"moody_test_clap_gui_calls").unwrap();
+        let mut buf = vec![0u8; calls(std::ptr::null_mut(), 0)];
+        calls(buf.as_mut_ptr(), buf.len());
+        String::from_utf8(buf).unwrap().lines().map(str::to_owned).collect()
+    }
+}
+
 /// One test bundle in a directory of its own.
 pub fn plugins() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();

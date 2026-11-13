@@ -4,10 +4,8 @@
 //! The two talk through lock-free queues: parameter values set on the handle reach the audio
 //! thread as CLAP events, and values the plug-in reports from `process` come back to `tick`.
 //!
-//! The editor window (`clap.gui`) is not hosted yet. It belongs on the handle: it needs the
-//! handle's main thread, a parent `NSView` from the app's window (or a floating window), the
-//! host's `clap.gui` extension for resize and close requests, and `clap.timer-support` or
-//! `clap.posix-fd-support`, which many editors demand, driven from `tick`.
+//! The editor (`clap.gui`) is the handle's too, in `editor.rs`, as it needs the main thread;
+//! the timers editors register (`clap.timer-support`) fire from `tick`.
 
 use std::ffi::{CString, c_char, c_void};
 use std::marker::PhantomData;
@@ -18,11 +16,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::*;
 use clap_sys::ext::audio_ports::*;
+use clap_sys::ext::gui::{CLAP_EXT_GUI, clap_plugin_gui};
 use clap_sys::ext::latency::*;
 use clap_sys::ext::note_ports::*;
 use clap_sys::ext::params::*;
 use clap_sys::ext::state::*;
 use clap_sys::ext::tail::*;
+use clap_sys::ext::timer_support::{CLAP_EXT_TIMER_SUPPORT, clap_plugin_timer_support};
 use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
 use clap_sys::process::*;
 use clap_sys::stream::{clap_istream, clap_ostream};
@@ -30,7 +30,8 @@ use clap_sys::version::clap_version_is_compatible;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::bundle::{self, Bundle};
-use crate::host::{Host, Requests, as_audio};
+use crate::editor::Editor;
+use crate::host::{Host, Requests, Waker, as_audio};
 use crate::{ParamInfo, PluginError, PluginInfo, PortInfo};
 use moody_dsp::fx::Fx;
 
@@ -75,10 +76,16 @@ pub struct Tick {
     /// The plug-in's state changed outside parameters, so the project has unsaved changes.
     pub state_dirty: bool,
     pub param_changes: Vec<ParamChange>,
+    /// Its editor went: closed by the user or by the plug-in.
+    pub editor_closed: bool,
+    /// Presses of Space in its editor window that the plug-in did not use: the transport's.
+    pub space: u32,
 }
 
 /// The extensions of a plug-in, read once after `init`.
-struct Extensions {
+pub(crate) struct Extensions {
+    pub gui: *const clap_plugin_gui,
+    timer: *const clap_plugin_timer_support,
     params: *const clap_plugin_params,
     state: *const clap_plugin_state,
     latency: *const clap_plugin_latency,
@@ -89,11 +96,11 @@ struct Extensions {
 
 /// The instance both halves share. Dropped with the last half: deactivated by `ClapFx` and
 /// destroyed here.
-struct Instance {
-    plugin: *const clap_plugin,
-    ext: Extensions,
-    host: Box<Host>,
-    info: PluginInfo,
+pub(crate) struct Instance {
+    pub plugin: *const clap_plugin,
+    pub ext: Extensions,
+    pub host: Box<Host>,
+    pub info: PluginInfo,
     /// Activated, so parameter values go through the audio thread rather than `flush`.
     active: AtomicBool,
     latency: AtomicUsize,
@@ -143,6 +150,8 @@ impl Instance {
             }
         }
         let ext = Extensions {
+            gui: extension(plugin, CLAP_EXT_GUI.as_ptr()),
+            timer: extension(plugin, CLAP_EXT_TIMER_SUPPORT.as_ptr()),
             params: extension(plugin, CLAP_EXT_PARAMS.as_ptr()),
             state: extension(plugin, CLAP_EXT_STATE.as_ptr()),
             latency: extension(plugin, CLAP_EXT_LATENCY.as_ptr()),
@@ -327,7 +336,7 @@ unsafe extern "C" fn events_push(list: *const clap_output_events, event: *const 
 /// The main-thread half of a hosted plug-in. Not `Send`: CLAP binds these calls to the thread
 /// that created the plug-in.
 pub struct PluginHandle {
-    instance: Arc<Instance>,
+    pub(crate) instance: Arc<Instance>,
     to_audio: Producer<ParamEvent>,
     changes: Consumer<ParamChange>,
     flush_changes: Consumer<ParamChange>,
@@ -335,6 +344,7 @@ pub struct PluginHandle {
     main_events: EventLists,
     /// The audio half until it is taken.
     fx: Option<ClapFx>,
+    pub(crate) editor: Option<Editor>,
     _main_thread: PhantomData<*const ()>,
 }
 
@@ -356,6 +366,7 @@ impl PluginHandle {
             flush_changes,
             main_events: EventLists::new(main_changes),
             fx: Some(fx),
+            editor: None,
             _main_thread: PhantomData,
         })
     }
@@ -518,11 +529,39 @@ impl PluginHandle {
             params_changed: r.params_rescan.swap(0, Ordering::AcqRel) != 0,
             state_dirty: Requests::take(&r.state_dirty),
             param_changes: Vec::new(),
+            editor_closed: false,
+            space: 0,
         };
         while let Ok(change) = self.flush_changes.pop().or_else(|_| self.changes.pop()) {
             tick.param_changes.push(change);
         }
+        self.fire_timers();
+        self.tick_editor(&mut tick);
         tick
+    }
+
+    /// Calls `on_timer` for each timer that is due. One may unregister the next, so each is
+    /// looked up again before it fires.
+    fn fire_timers(&self) {
+        let inst = &self.instance;
+        // SAFETY: the extension table lives as long as the plug-in.
+        let Some(on_timer) = (unsafe { inst.ext.timer.as_ref() }).and_then(|t| t.on_timer) else { return };
+        for id in inst.host.due_timers(std::time::Instant::now()) {
+            if inst.host.has_timer(id) {
+                // SAFETY: on_timer on the main thread, for a timer the plug-in registered.
+                unsafe { on_timer(inst.plugin, id) };
+            }
+        }
+    }
+
+    /// When the plug-in's soonest timer is due, if it has any.
+    pub fn next_timer(&self) -> Option<std::time::Instant> {
+        self.instance.host.next_timer()
+    }
+
+    /// What wakes the window when the plug-in or its editor asks for something.
+    pub fn set_waker(&self, waker: Option<Waker>) {
+        self.instance.host.set_waker(waker);
     }
 
     /// Whether its audio half is out there: taken and not dropped yet. Once it is gone the
@@ -534,6 +573,13 @@ impl PluginHandle {
     /// Messages the plug-in logged saying Moody misbehaved.
     pub fn host_misbehaviour(&self) -> u32 {
         self.instance.host.requests.host_misbehaving.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for PluginHandle {
+    /// The editor goes first: its window must never outlive the plug-in.
+    fn drop(&mut self) {
+        self.close_editor();
     }
 }
 

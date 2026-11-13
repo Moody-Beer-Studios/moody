@@ -11,6 +11,13 @@
 //! - `moody.test.many`: the stereo gain with over a hundred more parameters, grouped in
 //!   modules, among them a stepped one, an enum and a read-only one, for the mixer's panel.
 //!
+//! A bundle whose file name contains `editor` holds three more, gains with editors
+//! (`clap.gui`, macOS only; see `gui.rs`) and three more parameters (timer ticks, calls
+//! made off the main thread, and a request the editor makes of the host at its next timer):
+//! - `moody.test.editor`: an embedded, resizable editor;
+//! - `moody.test.editor-broken`: one whose `create` fails;
+//! - `moody.test.editor-floating`: one that only floats.
+//!
 //! Setting `MOODY_TEST_CLAP` to `crash` or `hang`, or naming the bundle so that its file name
 //! contains `crash` or `hang`, makes loading the bundle kill the process or never return. The
 //! bundle name is what tests use, as it needs no change to the environment.
@@ -18,17 +25,24 @@
 #![allow(non_upper_case_globals)]
 
 use std::ffi::{CStr, c_char, c_void};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use clap_sys::entry::clap_plugin_entry;
 use clap_sys::events::*;
+#[cfg(target_os = "macos")]
+mod gui;
+
 use clap_sys::ext::audio_ports::*;
+#[cfg(target_os = "macos")]
+use clap_sys::ext::gui::{CLAP_EXT_GUI, clap_host_gui};
 use clap_sys::ext::latency::*;
 use clap_sys::ext::note_ports::*;
 use clap_sys::ext::params::*;
 use clap_sys::ext::state::*;
 use clap_sys::ext::tail::*;
 use clap_sys::ext::thread_check::*;
+#[cfg(target_os = "macos")]
+use clap_sys::ext::timer_support::{CLAP_EXT_TIMER_SUPPORT, clap_host_timer_support};
 use clap_sys::factory::plugin_factory::*;
 use clap_sys::host::clap_host;
 use clap_sys::id::CLAP_INVALID_ID;
@@ -58,6 +72,12 @@ const EXTRA_COUNT: u32 = BANDS * 3 + 4;
 pub const PARAM_MODE: u32 = EXTRA_BASE + BANDS * 3 + 1;
 pub const PARAM_REDUCTION: u32 = EXTRA_BASE + BANDS * 3 + 3;
 const MODES: [&str; 3] = ["Clean", "Warm", "Hot"];
+/// The editors' own: how often their timer fired, how many of their calls came off the main
+/// thread, and what to ask the host at the next timer (`gui::request`).
+pub const PARAM_TICKS: u32 = 6;
+pub const PARAM_GUI_THREAD_ERRORS: u32 = 7;
+pub const PARAM_GUI_REQUEST: u32 = 8;
+const EDITOR_PARAMS_COUNT: u32 = 9;
 /// The most latency it can be set to.
 const MAX_LATENCY: u32 = 1 << 16;
 
@@ -86,12 +106,25 @@ const fn descriptor(id: &'static CStr, name: &'static CStr, features: *const *co
     }
 }
 
-static DESCRIPTORS: [clap_plugin_descriptor; 4] = [
+static DESCRIPTORS: [clap_plugin_descriptor; 7] = [
     descriptor(c"moody.test.gain", c"Test Gain", GAIN_FEATURES.0.as_ptr()),
     descriptor(c"moody.test.mono", c"Test Mono Gain", MONO_FEATURES.0.as_ptr()),
     descriptor(c"moody.test.synth", c"Test Synth", SYNTH_FEATURES.0.as_ptr()),
     descriptor(c"moody.test.many", c"Test Many", GAIN_FEATURES.0.as_ptr()),
+    descriptor(c"moody.test.editor", c"Test Editor", GAIN_FEATURES.0.as_ptr()),
+    descriptor(c"moody.test.editor-broken", c"Test Broken Editor", GAIN_FEATURES.0.as_ptr()),
+    descriptor(c"moody.test.editor-floating", c"Test Floating Editor", GAIN_FEATURES.0.as_ptr()),
 ];
+
+/// Whether this copy of the library offers the plug-ins with editors.
+static EDITORS: AtomicBool = AtomicBool::new(false);
+
+/// How many of `DESCRIPTORS` a bundle without editors offers: all but the last three.
+const WITHOUT_EDITORS: usize = 4;
+
+fn offered() -> usize {
+    if EDITORS.load(Ordering::Relaxed) { DESCRIPTORS.len() } else { WITHOUT_EDITORS }
+}
 
 /// A parameter of the many plug-in: name, module, flags, min, max, default.
 fn extra(index: u32) -> Option<(String, String, u32, f64, f64, f64)> {
@@ -162,6 +195,7 @@ unsafe extern "C" fn entry_init(path: *const c_char) -> bool {
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
     }
+    EDITORS.store(name.contains("editor"), Ordering::Relaxed);
     true
 }
 
@@ -190,11 +224,11 @@ unsafe extern "C" fn entry_get_factory(id: *const c_char) -> *const c_void {
 }
 
 unsafe extern "C" fn factory_count(_: *const clap_plugin_factory) -> u32 {
-    DESCRIPTORS.len() as u32
+    offered() as u32
 }
 
 unsafe extern "C" fn factory_descriptor(_: *const clap_plugin_factory, index: u32) -> *const clap_plugin_descriptor {
-    DESCRIPTORS.get(index as usize).map_or(std::ptr::null(), |d| d as *const _)
+    DESCRIPTORS[..offered()].get(index as usize).map_or(std::ptr::null(), |d| d as *const _)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -203,12 +237,31 @@ enum Kind {
     Synth,
 }
 
+/// What editor a plug-in has.
+#[derive(Clone, Copy, PartialEq)]
+enum GuiKind {
+    None,
+    Embedded,
+    Broken,
+    Floating,
+}
+
 struct Plugin {
     clap: clap_plugin,
     host: *const clap_host,
     thread_check: *const clap_host_thread_check,
     host_latency: *const clap_host_latency,
+    #[cfg(target_os = "macos")]
+    host_gui: *const clap_host_gui,
+    #[cfg(target_os = "macos")]
+    host_timers: *const clap_host_timer_support,
     kind: Kind,
+    gui: GuiKind,
+    #[cfg(target_os = "macos")]
+    editor: gui::Editor,
+    ticks: AtomicU32,
+    gui_thread_errors: AtomicU32,
+    gui_request: AtomicU32,
     /// Shared between threads: the host reads it on the main thread while the audio thread sets it.
     gain: AtomicU64,
     peak: AtomicU64,
@@ -230,13 +283,19 @@ unsafe extern "C" fn factory_create(
 ) -> *const clap_plugin {
     // SAFETY: the host passes a nul-terminated id.
     let id = unsafe { CStr::from_ptr(id) };
-    let Some(index) = DESCRIPTORS.iter().position(|d| unsafe { CStr::from_ptr(d.id) } == id) else {
+    let Some(index) = DESCRIPTORS[..offered()].iter().position(|d| unsafe { CStr::from_ptr(d.id) } == id) else {
         return std::ptr::null();
     };
     let kind = match index {
-        0 | 3 => Kind::Gain { channels: 2 },
         1 => Kind::Gain { channels: 1 },
-        _ => Kind::Synth,
+        2 => Kind::Synth,
+        _ => Kind::Gain { channels: 2 },
+    };
+    let gui = match index {
+        4 => GuiKind::Embedded,
+        5 => GuiKind::Broken,
+        6 => GuiKind::Floating,
+        _ => GuiKind::None,
     };
     let extras = if index == 3 { EXTRA_COUNT } else { 0 };
     let extra = (0..extras).map(|i| AtomicU64::new(extra(i).map_or(0.0, |e| e.5).to_bits())).collect();
@@ -258,7 +317,17 @@ unsafe extern "C" fn factory_create(
         host,
         thread_check: std::ptr::null(),
         host_latency: std::ptr::null(),
+        #[cfg(target_os = "macos")]
+        host_gui: std::ptr::null(),
+        #[cfg(target_os = "macos")]
+        host_timers: std::ptr::null(),
         kind,
+        gui,
+        #[cfg(target_os = "macos")]
+        editor: gui::Editor::default(),
+        ticks: AtomicU32::new(0),
+        gui_thread_errors: AtomicU32::new(0),
+        gui_request: AtomicU32::new(0),
         gain: AtomicU64::new(1f64.to_bits()),
         peak: AtomicU64::new(0f64.to_bits()),
         thread_errors: AtomicU32::new(0),
@@ -318,6 +387,7 @@ impl Plugin {
                         }
                     }
                     PARAM_RESTART => self.request_restart(),
+                    PARAM_GUI_REQUEST => self.gui_request.store(event.value as u32, Ordering::Relaxed),
                     id => {
                         let index = id.wrapping_sub(EXTRA_BASE);
                         if let (Some(slot), Some((_, _, flags, min, max, _))) = (self.extra.get(index as usize), extra(index))
@@ -360,6 +430,11 @@ unsafe extern "C" fn plugin_init(p: *const clap_plugin) -> bool {
         let host = &*plugin.host;
         plugin.thread_check = host.get_extension.unwrap()(plugin.host, CLAP_EXT_THREAD_CHECK.as_ptr()) as *const _;
         plugin.host_latency = host.get_extension.unwrap()(plugin.host, CLAP_EXT_LATENCY.as_ptr()) as *const _;
+        #[cfg(target_os = "macos")]
+        if plugin.gui != GuiKind::None {
+            plugin.host_gui = host.get_extension.unwrap()(plugin.host, CLAP_EXT_GUI.as_ptr()) as *const _;
+            plugin.host_timers = host.get_extension.unwrap()(plugin.host, CLAP_EXT_TIMER_SUPPORT.as_ptr()) as *const _;
+        }
         plugin.check(true);
     }
     true
@@ -502,8 +577,18 @@ static NOTE_PORTS: clap_plugin_note_ports = clap_plugin_note_ports { count: Some
 
 unsafe extern "C" fn plugin_extension(p: *const clap_plugin, id: *const c_char) -> *const c_void {
     // SAFETY: the host passes a nul-terminated id for a live plug-in.
-    let (id, kind) = unsafe { (CStr::from_ptr(id), this(p).kind) };
+    let (id, kind, gui) = unsafe { (CStr::from_ptr(id), this(p).kind, this(p).gui) };
     let gain = kind != Kind::Synth;
+    #[cfg(target_os = "macos")]
+    if gui != GuiKind::None {
+        if id == CLAP_EXT_GUI {
+            return &gui::GUI as *const _ as _;
+        } else if id == CLAP_EXT_TIMER_SUPPORT {
+            return &gui::TIMER as *const _ as _;
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = gui;
     let ext: *const c_void = if id == CLAP_EXT_AUDIO_PORTS {
         &AUDIO_PORTS as *const _ as _
     } else if id == CLAP_EXT_NOTE_PORTS && !gain {
@@ -524,7 +609,21 @@ unsafe extern "C" fn plugin_extension(p: *const clap_plugin, id: *const c_char) 
 
 unsafe extern "C" fn params_count(p: *const clap_plugin) -> u32 {
     // SAFETY: called by the host on a live plug-in.
-    PARAMS_COUNT + unsafe { this(p) }.extra.len() as u32
+    count(unsafe { this(p) })
+}
+
+/// How many parameters of its own a plug-in has, before the many plug-in's extra ones.
+fn own_count(plugin: &Plugin) -> u32 {
+    if plugin.gui == GuiKind::None { PARAMS_COUNT } else { EDITOR_PARAMS_COUNT }
+}
+
+fn count(plugin: &Plugin) -> u32 {
+    own_count(plugin) + plugin.extra.len() as u32
+}
+
+/// Whether `id` names one of the plug-in's parameters.
+fn has_param(plugin: &Plugin, id: u32) -> bool {
+    id < own_count(plugin) || (id.wrapping_sub(EXTRA_BASE) as usize) < plugin.extra.len()
 }
 
 fn copy_str(dst: &mut [c_char], s: &str) {
@@ -537,30 +636,30 @@ fn copy_str(dst: &mut [c_char], s: &str) {
 
 unsafe extern "C" fn params_info(p: *const clap_plugin, index: u32, info: *mut clap_param_info) -> bool {
     // SAFETY: the host passes a live plug-in and a writable info struct.
-    let info = unsafe {
-        this(p).check(true);
-        &mut *info
-    };
+    let (plugin, info) = unsafe { (this(p), &mut *info) };
+    plugin.check(true);
+    if index >= count(plugin) {
+        return false;
+    }
+    let own = own_count(plugin);
+    let hidden = CLAP_PARAM_IS_READONLY | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN;
     let (name, module, flags, min, max, default) = match index {
-        0 => ("Gain".into(), String::new(), CLAP_PARAM_IS_AUTOMATABLE, 0.0, 4.0, 1.0),
-        1 => ("Peak".into(), String::new(), CLAP_PARAM_IS_READONLY, 0.0, 4.0, 0.0),
-        2 => {
-            let flags = CLAP_PARAM_IS_READONLY | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN;
-            ("Thread errors".into(), String::new(), flags, 0.0, 1e9, 0.0)
-        }
-        3 => ("Latency".into(), String::new(), CLAP_PARAM_IS_STEPPED, 0.0, MAX_LATENCY as f64, LATENCY as f64),
-        4 => {
-            let flags = CLAP_PARAM_IS_READONLY | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN;
-            ("Activations".into(), String::new(), flags, 0.0, 1e9, 0.0)
-        }
-        5 => ("Restart".into(), String::new(), CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN, 0.0, 1.0, 0.0),
-        _ if ((index - PARAMS_COUNT) as usize) < unsafe { this(p) }.extra.len() => match extra(index - PARAMS_COUNT) {
+        _ if index >= own => match extra(index - own) {
             Some(found) => found,
             None => return false,
         },
+        0 => ("Gain".into(), String::new(), CLAP_PARAM_IS_AUTOMATABLE, 0.0, 4.0, 1.0),
+        1 => ("Peak".into(), String::new(), CLAP_PARAM_IS_READONLY, 0.0, 4.0, 0.0),
+        2 => ("Thread errors".into(), String::new(), hidden, 0.0, 1e9, 0.0),
+        3 => ("Latency".into(), String::new(), CLAP_PARAM_IS_STEPPED, 0.0, MAX_LATENCY as f64, LATENCY as f64),
+        4 => ("Activations".into(), String::new(), hidden, 0.0, 1e9, 0.0),
+        5 => ("Restart".into(), String::new(), CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN, 0.0, 1.0, 0.0),
+        6 => ("Timer ticks".into(), String::new(), hidden, 0.0, 1e9, 0.0),
+        7 => ("Editor thread errors".into(), String::new(), hidden, 0.0, 1e9, 0.0),
+        8 => ("Editor request".into(), String::new(), CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN, 0.0, 5.0, 0.0),
         _ => return false,
     };
-    info.id = if index < PARAMS_COUNT { index } else { EXTRA_BASE + index - PARAMS_COUNT };
+    info.id = if index < own { index } else { EXTRA_BASE + index - own };
     info.flags = flags;
     info.cookie = std::ptr::null_mut();
     copy_str(&mut info.name, &name);
@@ -576,13 +675,18 @@ unsafe extern "C" fn params_value(p: *const clap_plugin, id: u32, out: *mut f64)
     unsafe {
         let plugin = this(p);
         plugin.check(true);
+        if !has_param(plugin, id) {
+            return false;
+        }
         *out = match id {
             PARAM_GAIN => plugin.gain(),
             PARAM_PEAK => f64::from_bits(plugin.peak.load(Ordering::Relaxed)),
             PARAM_THREAD_ERRORS => plugin.thread_errors.load(Ordering::Relaxed) as f64,
             PARAM_LATENCY => plugin.next_latency.load(Ordering::Relaxed) as f64,
             PARAM_ACTIVATIONS => plugin.activations.load(Ordering::Relaxed) as f64,
-            PARAM_RESTART => 0.0,
+            PARAM_RESTART | PARAM_GUI_REQUEST => 0.0,
+            PARAM_TICKS => plugin.ticks.load(Ordering::Relaxed) as f64,
+            PARAM_GUI_THREAD_ERRORS => plugin.gui_thread_errors.load(Ordering::Relaxed) as f64,
             id => match plugin.extra.get(id.wrapping_sub(EXTRA_BASE) as usize) {
                 Some(value) => f64::from_bits(value.load(Ordering::Relaxed)),
                 None => return false,
@@ -594,12 +698,11 @@ unsafe extern "C" fn params_value(p: *const clap_plugin, id: u32, out: *mut f64)
 
 unsafe extern "C" fn params_to_text(p: *const clap_plugin, id: u32, value: f64, out: *mut c_char, capacity: u32) -> bool {
     // SAFETY: called by the host on a live plug-in.
-    let extras = unsafe { this(p) }.extra.len() as u32;
     let index = id.wrapping_sub(EXTRA_BASE);
-    if (id >= PARAMS_COUNT && index >= extras) || capacity == 0 {
+    if !has_param(unsafe { this(p) }, id) || capacity == 0 {
         return false;
     }
-    let text = if id < PARAMS_COUNT { format!("{value:.2}") } else { extra_text(index, value) };
+    let text = if id < EXTRA_BASE { format!("{value:.2}") } else { extra_text(index, value) };
     // SAFETY: the host gives a buffer of `capacity` bytes.
     copy_str(unsafe { std::slice::from_raw_parts_mut(out, capacity as usize) }, &text);
     true

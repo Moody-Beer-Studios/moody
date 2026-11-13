@@ -1,15 +1,22 @@
 //! The window's side of plug-ins. The host (`moody_plugins::Plugins`) does the work; here it
 //! is started, run each frame, has its states written into the document before an action
 //! or a save, and offers its effects in the palette, one line each, which run `fx.add`.
+//!
+//! A plug-in's editor opens in a window of its own (`open_plugin_editor`). While one is
+//! open the window keeps ticking for the editors' timers, and Space that an editor does not
+//! use plays or stops, as it does here.
 
 use crate::app::App;
 use crate::commands::Entry;
-use moody_model::FxId;
+use crate::keymap::Chord;
+use eframe::egui;
+use moody_core::Context;
+use moody_model::{FxId, Project};
 use moody_plugins::{Plugins, ScanConfig};
 use serde_json::json;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// What the id of a palette line that adds an effect starts with; the effect's key follows.
 pub(crate) const EFFECT: &str = "effect:";
@@ -18,6 +25,17 @@ pub(crate) const EFFECT: &str = "effect:";
 /// `cache_dir`, beside the peaks.
 pub(crate) fn start(dirs: Vec<PathBuf>, cache_dir: &Path) -> Plugins {
     Plugins::new(ScanConfig::new(dirs, cache_dir))
+}
+
+/// "Test Gain — Bass": the plug-in in slot `fx` and the track whose chain holds it.
+fn editor_title(project: &Project, fx: FxId) -> Option<String> {
+    project.compositions.iter().find_map(|composition| {
+        let master = composition.props.master.fx.iter().find(|s| s.id == fx).map(|s| (s, "Master"));
+        let tracks = composition.tracks_flat();
+        let mut on_track = tracks.iter().filter_map(|(t, _)| Some((t.props.fx.iter().find(|s| s.id == fx)?, &*t.props.name)));
+        let (slot, owner) = master.or_else(|| on_track.next())?;
+        Some(format!("{} — {owner}", slot.kind.name()))
+    })
 }
 
 /// `text` for as long as the process runs, kept once: the palette's lines are `'static`,
@@ -46,11 +64,45 @@ impl App {
     }
 
     /// Each frame, after the engine's tick.
-    pub(crate) fn tick_plugins(&mut self) {
+    pub(crate) fn tick_plugins(&mut self, ctx: &egui::Context) {
+        if !self.plugins.has_waker() {
+            let ctx = ctx.clone();
+            self.plugins.set_waker(Arc::new(move || ctx.request_repaint()));
+        }
         let messages = self.plugins.tick(&mut self.session, &mut self.engine);
         if let Some(last) = messages.into_iter().last() {
             self.message = last;
         }
+        // What plain Space does here, it does from an editor that did not use it.
+        for _ in 0..self.plugins.take_editor_space() {
+            let space = Chord::of(egui::Modifiers::NONE, egui::Key::Space);
+            if let Some(bind) = self.keymap.lookup(space, Context::Timeline).cloned() {
+                self.run_command(&bind.action, bind.args);
+            }
+        }
+        if let Some(wait) = self.plugins.editor_wake() {
+            ctx.request_repaint_after(wait);
+        }
+    }
+
+    /// Opens the editor of the plug-in in slot `fx` in a window of its own, titled with the
+    /// plug-in and its track, or brings it to the front when it is open. False when the
+    /// plug-in has no editor or does not run; one that fails to open says why in the status
+    /// line.
+    pub fn open_plugin_editor(&mut self, fx: FxId) -> bool {
+        self.try_open_editor(fx).unwrap_or_else(|e| {
+            self.message = e;
+            false
+        })
+    }
+
+    /// `open_plugin_editor`, with why it failed to open as the error.
+    fn try_open_editor(&mut self, fx: FxId) -> Result<bool, String> {
+        if !self.plugins.is_running(fx) {
+            return Ok(false);
+        }
+        let title = editor_title(self.session.project(), fx).unwrap_or_else(|| "Plug-in".into());
+        self.plugins.open_editor(fx, &title)
     }
 
     /// Before an action runs or the project is saved: what the plug-ins hold now goes into
@@ -76,17 +128,15 @@ impl App {
             .collect()
     }
 
-    /// Opens the editor window of the plug-in in slot `fx`; false when it has none to open.
-    /// No editor yet: this is where the window lands.
-    pub fn open_plugin_editor(&mut self, _fx: FxId) -> bool {
-        false
-    }
-
     /// Opens the plug-in's editor, or says why it did not open.
     pub(crate) fn open_editor_of(&mut self, fx: FxId) {
-        if !self.open_plugin_editor(fx) {
-            let name = crate::mixer::fx_title(self, fx).unwrap_or_else(|| "the plug-in".into());
-            self.message = format!("“{name}” has no editor window to open");
+        match self.try_open_editor(fx) {
+            Ok(true) => {}
+            Ok(false) => {
+                let name = crate::mixer::fx_title(self, fx).unwrap_or_else(|| "the plug-in".into());
+                self.message = format!("“{name}” has no editor window to open");
+            }
+            Err(e) => self.message = e,
         }
     }
 

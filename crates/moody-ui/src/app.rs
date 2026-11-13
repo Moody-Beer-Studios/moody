@@ -1454,6 +1454,7 @@ impl App {
                 Some(fx) => self.open_editor_of(fx),
                 None => self.message = format!("not an fx id: {}", args["fx"]),
             },
+            "fx.close_editors" => self.plugins.close_editors(),
             "palette.open" => self.open_palette(),
             "keymap.open_file" => self.open_keymap_file(),
             "settings.open_file" => self.open_text_file(self.settings_path.clone(), settings::HEADER, "settings"),
@@ -1770,7 +1771,7 @@ impl App {
         for event in events.iter().filter(|e| !(output_gone && **e == Event::InputLost)) {
             self.note(event);
         }
-        self.tick_plugins();
+        self.tick_plugins(ctx);
         for loaded in self.loader.take() {
             match loaded.result {
                 Ok((audio, peaks)) => {

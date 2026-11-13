@@ -20,6 +20,32 @@ rtrb = "0.4.1"
 serde.workspace = true
 serde_json.workspace = true
 
+# Editor windows. All three are in the build already, through winit.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
+    "NSApplication",
+    "NSBitmapImageRep",
+    "NSColor",
+    "NSColorSpace",
+    "NSEvent",
+    "NSGraphics",
+    "NSGraphicsContext",
+    "NSImageRep",
+    "NSPanel",
+    "NSResponder",
+    "NSView",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSNotification", "NSString"] }
+
+# AppKit runs on the main thread only, which libtest does not run tests on.
+[[test]]
+name = "editor"
+harness = false
+
 [dev-dependencies]
 assert_no_alloc = "1.1.2"
 tempfile = "3.27.0"
