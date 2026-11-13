@@ -143,7 +143,17 @@ Decisions:
   fx and delay line, which keeps renders deterministic.
 - Capture: each armed input feeds a ring buffer that spills to a temp file.
 - Offline render is the same graph driven faster than real time with the best resampler;
-  the monitor section is simply not part of that graph.
+  the monitor section is simply not part of that graph. A render to files
+  (`moody_engine::render`) compiles a plan of its own from a snapshot of the project (a copy
+  of the document, the decoded audio shared) at the file's rate with `Quality::Offline`,
+  and runs it on a thread of its own at a lower priority (on macOS, QoS utility) with a
+  processor of its own: playback is never touched and never waits. A stem is a *tap* on
+  that processor: one track's output goes straight to the master bus, every other way to
+  it is shut, and the master's fx and fader are run or not; the render drops that track's
+  own latency from its start. Items fall silent at the end of the range, so only fx ring
+  through the tail. Files are written as they are rendered (hound for WAV, flacenc a frame
+  at a time for FLAC), under a hidden name, and given their own (a hard link, so never over
+  another file) only when whole; a cancel or an error removes them.
 - Later: parallel processing of independent branches, and rendering ahead for tracks that
   are not armed.
 
@@ -209,8 +219,14 @@ Decisions:
   sound through meanwhile, a few blocks.
 - While the graph is stopped plug-ins still take parameter changes: the audio thread calls
   `Fx::idle`, which flushes them.
-- A render makes a second instance of every plug-in with the running one's state, on the
-  calling thread, so it is deterministic and leaves playback alone.
+- A render makes a second instance of every plug-in with the running one's state, so it is
+  deterministic and leaves playback alone. A render to files (`RenderPlugins`,
+  `RenderTask` in moody-plugins) makes them as the engine's loads are made, a main-thread
+  phase per frame and only in a frame whose own loads have none, tells each it renders
+  offline (CLAP's `clap.render`, VST3's `kOffline` in `setupProcessing` and `process`),
+  activates them on the main thread as the plan is compiled, and runs them on the render's
+  thread; the plan comes back to the main thread to be dropped, and the handles after it.
+  `Plugins::render` (tests, tools) makes them at once on the calling thread, offline too.
 - Editors (`clap.gui` and VST3's `IPlugView`, macOS only so far): Moody embeds the plug-in's
   view (Cocoa, an `NSView` parent) in an `NSPanel` of its own, made by moody-plugins (`window/mac.rs`) on
   the main thread; a plug-in that only floats gets its own window. The panel floats above
@@ -237,8 +253,8 @@ Night Bus/
 ├─ Night Bus.moody       project document (JSON, stable key order)
 ├─ audio/                recordings; immutable; "<track> <timestamp>.wav"
 ├─ notes.jsonl           notes, append-only
-├─ presets/              render presets, project-local device maps
-├─ renders/              output
+├─ presets/              render presets (presets/render/*.toml), project-local device maps
+├─ Renders/              rendered files
 └─ .moody/               disposable: journal, autosaves, freeze files, lock
 ```
 
@@ -288,7 +304,9 @@ struct ActionDef {
   `analysis.*`, `render.*`, plus change notifications. The GUI can run with the server on
   or off.
 - **CLI**: `moody render <project> --preset <name>`, `moody run <project> <script>`,
-  `moody actions`, `moody mcp`. Headless, no window, no audio device needed.
+  `moody actions`, `moody mcp`. Headless, no window, no audio device needed. `moody render`
+  is built (`crates/moody/src/render.rs`, flags in DESIGN §13): the same `RenderTask` the
+  window runs, so the same preset writes the same bytes (N-8, tested).
 - **Lua** scripts live in the user's config folder and register as actions, so they appear
   in the palette and can be bound to keys.
 - **MCP** maps tools onto the same API: describe the project, list and run actions, analyse

@@ -1,0 +1,296 @@
+//! Running a job: a thread of its own goes through the files one by one with a processor
+//! of its own, at a lower priority than the audio and the window. It works from a snapshot
+//! (the job holds its own copy of the project and the audio), so edits made meanwhile do
+//! not change it, and it never touches the engine that plays. A file is written under a
+//! hidden name and given its own only when it is whole; cancelled or failed, it is removed.
+
+use super::encode::{self, Spec};
+use super::{Planned, Settings, Source, TAIL_CAP};
+use crate::media::Media;
+use crate::plan::{KernelCache, Plan, compile_in};
+use crate::processor::{MAX_BLOCK, Processor, Tap};
+use crate::rack::Rack;
+use moody_dsp::resample::Quality;
+use moody_model::{CompositionId, Project};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::mpsc::{Receiver, channel};
+use std::thread::JoinHandle;
+
+/// The block the graph is run in, as the offline render of the engine runs it: a render of
+/// the master is then the same, sample for sample.
+const BLOCK: usize = 512;
+const _: () = assert!(BLOCK <= MAX_BLOCK);
+
+/// What a render works from and what it writes.
+#[derive(Clone)]
+pub struct Job {
+    pub project: Project,
+    pub composition: CompositionId,
+    pub media: Media,
+    pub settings: Settings,
+    /// The rate the graph runs at and the files have.
+    pub rate: u32,
+    pub files: Vec<Planned>,
+}
+
+impl Job {
+    /// The graph the job runs: at its rate, with the long resampler (E-5), fx made by
+    /// `rack` (Moody's own, and the instances a render made of the plug-ins). Never the
+    /// input, a recording's mutes or an audition.
+    pub fn compile(&self, rack: &mut Rack) -> Plan {
+        let mut kernels = KernelCache::default();
+        compile_in(&self.project, self.composition, &self.media, self.rate as f64, Quality::Offline, &mut kernels, rack)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Wrote,
+    Failed(String),
+    Cancelled,
+}
+
+/// How a file of a job ended.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileResult {
+    /// Its name, and where it is: where it was planned, or the next free name when another
+    /// file took that one while it was rendered.
+    pub name: String,
+    pub path: PathBuf,
+    pub outcome: Outcome,
+}
+
+/// How far a job is, read from any thread.
+#[derive(Default)]
+pub struct Progress {
+    frames: AtomicU64,
+    total: AtomicU64,
+    file: AtomicUsize,
+    cancel: AtomicBool,
+}
+
+impl Progress {
+    /// From 0 to 1, by frames over all files.
+    pub fn fraction(&self) -> f64 {
+        let total = self.total.load(Relaxed);
+        if total == 0 { 0.0 } else { (self.frames.load(Relaxed) as f64 / total as f64).min(1.0) }
+    }
+
+    /// The file being rendered, counted from 0.
+    pub fn file(&self) -> usize {
+        self.file.load(Relaxed)
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.store(true, Relaxed);
+    }
+
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Relaxed)
+    }
+}
+
+/// The longest tail of the plan's fx, at most `TAIL_CAP`. Only the thread that runs the
+/// plan may ask.
+fn fx_tail(plan: &Plan) -> f64 {
+    // SAFETY: called on the thread that runs the plan, before it runs it.
+    let tail = plan.fx().filter(|fx| !fx.bypass).map(|fx| unsafe { fx.cell.get() }.tail()).fold(0.0, f64::max);
+    if tail.is_finite() { tail.clamp(0.0, TAIL_CAP) } else { TAIL_CAP }
+}
+
+/// Where a file is written while it is not whole: hidden, beside where it goes.
+fn partial(path: &Path) -> PathBuf {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    path.with_file_name(format!(".{name}.part"))
+}
+
+/// Gives the finished file at `from` the name `to`, or when a file has taken it meanwhile
+/// the next free one after `base` ("Bass 3.wav"): never over another file.
+fn settle(from: &Path, to: &Path, base: &str) -> std::io::Result<PathBuf> {
+    let ext = to.extension().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut path = to.to_path_buf();
+    let mut k = 1;
+    loop {
+        match std::fs::hard_link(from, &path) {
+            Ok(()) => {
+                std::fs::remove_file(from)?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                k += 1;
+                path = to.with_file_name(format!("{base} {k}.{ext}"));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Renders every file of `job` from `plan` (which `Job::compile` made and nothing else
+/// runs), in order, telling `report` how each ended. Stops at a cancel; the files after it
+/// end as cancelled.
+pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, mut report: impl FnMut(usize, FileResult)) {
+    let rate = job.rate as f64;
+    let tail = job.settings.tail.unwrap_or_else(|| fx_tail(plan)).max(0.0);
+    let lengths: Vec<usize> = job.files.iter().map(|f| ((f.to - f.from + tail) * rate).round().max(0.0) as usize).collect();
+    progress.total.store(lengths.iter().sum::<usize>() as u64, Relaxed);
+    let (mut processor, _control) = Processor::new(plan.clone());
+    let spec = Spec {
+        format: job.settings.format,
+        depth: job.settings.depth_for_format(),
+        channels: job.settings.channels,
+        rate: job.rate,
+        dither: job.settings.dithers(),
+    };
+    for (n, file) in job.files.iter().enumerate() {
+        progress.file.store(n, Relaxed);
+        let result = |outcome| FileResult { name: file.name.clone(), path: file.path.clone(), outcome };
+        if progress.cancelled() {
+            report(n, result(Outcome::Cancelled));
+            continue;
+        }
+        let (tap, latency) = match file.source {
+            Source::Master => (Tap::MASTER, plan.latency),
+            Source::Track(id) => match plan.tracks.iter().position(|t| t.id == id) {
+                Some(index) => {
+                    let master = job.settings.through_master;
+                    let latency = plan.tracks[index].out_latency + if master { plan.master_latency } else { 0 };
+                    (Tap { track: Some(index), master }, latency)
+                }
+                None => {
+                    report(n, result(Outcome::Failed("the track is gone".into())));
+                    continue;
+                }
+            },
+        };
+        if let Some(folder) = file.path.parent()
+            && let Err(e) = std::fs::create_dir_all(folder)
+        {
+            report(n, result(Outcome::Failed(format!("{}: {e}", folder.display()))));
+            continue;
+        }
+        processor.start_render(file.from, file.to, tap);
+        let (mut skip, mut left) = (latency, lengths[n]);
+        let (mut bl, mut br) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
+        let (mut at, mut have) = (0, 0);
+        let mut feed = |l: &mut [f32], r: &mut [f32]| -> Option<usize> {
+            if progress.cancelled() {
+                return None;
+            }
+            let want = l.len().min(left);
+            let mut done = 0;
+            while done < want {
+                if at == have {
+                    processor.render_block(&mut bl, &mut br);
+                    (at, have) = (skip.min(BLOCK), BLOCK);
+                    skip -= at;
+                    continue;
+                }
+                let n = (have - at).min(want - done);
+                l[done..done + n].copy_from_slice(&bl[at..at + n]);
+                r[done..done + n].copy_from_slice(&br[at..at + n]);
+                (at, done) = (at + n, done + n);
+            }
+            left -= done;
+            progress.frames.fetch_add(done as u64, Relaxed);
+            Some(done)
+        };
+        let part = partial(&file.path);
+        let outcome = match encode::write(&part, spec, &mut feed) {
+            Ok(true) => match settle(&part, &file.path, &file.base) {
+                Ok(path) => {
+                    let name = path.file_name().map_or_else(|| file.name.clone(), |n| n.to_string_lossy().into_owned());
+                    report(n, FileResult { name, path, outcome: Outcome::Wrote });
+                    continue;
+                }
+                Err(e) => Outcome::Failed(format!("{}: {e}", file.path.display())),
+            },
+            Ok(false) => Outcome::Cancelled,
+            Err(why) => Outcome::Failed(why),
+        };
+        let _ = std::fs::remove_file(&part);
+        report(n, result(outcome));
+    }
+}
+
+/// A job running on a thread of its own.
+pub struct Running {
+    progress: Arc<Progress>,
+    results: Receiver<(usize, FileResult)>,
+    thread: Option<JoinHandle<()>>,
+    /// Kept here so that the plan, and with it any plug-in instance in it, goes on the
+    /// thread that made it, once the render has let go of it.
+    plan: Option<Arc<Plan>>,
+}
+
+impl Running {
+    /// Starts rendering `job` from `plan` on a thread of its own.
+    pub fn spawn(job: Job, plan: Plan) -> Running {
+        let plan = Arc::new(plan);
+        let progress = Arc::new(Progress::default());
+        let (tx, results) = channel();
+        let thread = {
+            let (plan, progress) = (plan.clone(), progress.clone());
+            std::thread::Builder::new().name("moody-render".into()).spawn(move || {
+                lower_priority();
+                run(&job, &plan, &progress, |n, result| {
+                    let _ = tx.send((n, result));
+                });
+            })
+        };
+        let thread = match thread {
+            Ok(thread) => Some(thread),
+            Err(e) => {
+                eprintln!("moody: no thread to render on: {e}");
+                None
+            }
+        };
+        Running { progress, results, thread, plan: Some(plan) }
+    }
+
+    pub fn progress(&self) -> &Progress {
+        &self.progress
+    }
+
+    pub fn cancel(&self) {
+        self.progress.cancel();
+    }
+
+    /// The files that ended since the last call, by their place in the job.
+    pub fn poll(&mut self) -> Vec<(usize, FileResult)> {
+        self.results.try_iter().collect()
+    }
+
+    /// Whether the thread is done: every file has ended, and `poll` has the last of them.
+    pub fn is_finished(&self) -> bool {
+        self.thread.as_ref().is_none_or(|t| t.is_finished())
+    }
+
+    /// Waits for the thread, then lets go of the plan here.
+    pub fn wait(&mut self) -> Vec<(usize, FileResult)> {
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+        self.plan = None;
+        self.poll()
+    }
+}
+
+impl Drop for Running {
+    /// A job let go of before it is done stops, and its plan goes here.
+    fn drop(&mut self) {
+        self.cancel();
+        self.wait();
+    }
+}
+
+/// Below the window and far below the audio, whose thread the system runs in real time: a
+/// render takes what is left over.
+fn lower_priority() {
+    #[cfg(target_os = "macos")]
+    // SAFETY: sets the class of the calling thread only.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
+    }
+}

@@ -36,6 +36,8 @@ pub struct Plan {
     /// Frames from where sound enters the graph to where it leaves the master: what the
     /// fx delay it by, once compensated. A render drops this many from its start.
     pub latency: usize,
+    /// Frames the master's own fx add, the last part of `latency`.
+    pub(crate) master_latency: usize,
     /// In processing order: every track after the tracks that feed it.
     pub(crate) tracks: Vec<PlanTrack>,
     pub(crate) master: PlanMaster,
@@ -46,6 +48,7 @@ pub struct Plan {
 /// A track is a bus: what it plays and hears, what its children and the sends to it
 /// bring, through its polarity, fx, fader, pan and mute (ARCHITECTURE §7).
 pub(crate) struct PlanTrack {
+    pub id: TrackId,
     /// How much later its own content is read than the transport, seconds, so that it
     /// lines up with the latent signals that reach the same bus.
     pub shift: f64,
@@ -61,6 +64,9 @@ pub(crate) struct PlanTrack {
     /// The bus it goes to: a later track, or the master (`tracks.len()`).
     pub out: usize,
     pub out_delay: Option<(DelayCell, usize)>,
+    /// Frames of latency the track's output has once it leaves (its way out delayed up
+    /// to the bus it goes to): what a render of it alone drops from its start.
+    pub out_latency: usize,
     /// Where the audio thread leaves the track's level.
     pub meter: Arc<Meter>,
 }
@@ -185,6 +191,7 @@ impl Plan {
             rate,
             end: 0.0,
             latency: 0,
+            master_latency: 0,
             tracks: Vec::new(),
             master: PlanMaster { fx: Vec::new(), gain: 1.0 },
             monitoring: false,
@@ -573,6 +580,8 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
             plan_sends.push(PlanSend { to: bus[*to], gain: level, pre: send.pre, delay });
         }
         tracks.push(PlanTrack {
+            id: node.track.id,
+            out_latency: target_arrive,
             shift: arrive[i] as f64 / rate,
             items,
             monitor,
@@ -587,5 +596,5 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
     }
     let monitoring = tracks.iter().any(|t| t.monitor.is_some());
     let master = PlanMaster { fx: master_fx, gain: db_to_gain(composition.props.master.gain_db) };
-    Plan { rate, end: composition.end(), latency: master_arrive + master_latency, tracks, master, monitoring }
+    Plan { rate, end: composition.end(), latency: master_arrive + master_latency, master_latency, tracks, master, monitoring }
 }

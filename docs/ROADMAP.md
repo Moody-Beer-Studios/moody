@@ -288,22 +288,33 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
   with its format beside its vendor. The scan of this machine's VST3 folder lists Element
   FX, Helix Native, Surge XT Effects and the rest; no real VST3 plug-in has been loaded yet.
 - The first built-in: utility (X-6).
+- Render of the master and stems to files (N-1, N-2, E-5), from the Render panel in the
+  lower zone (`⌘3`) and headless (`moody render`): a matrix of sources over the song, the
+  selection and each section; WAV and FLAC at the project's rate or another, the graph at
+  that rate with the long resampler; dither for 16-bit; a tail from the fx; names from a
+  pattern, never over a file; presets as TOML files; in the background, cancellable, its
+  plug-ins its own instances, rendered offline. The click renders as a stem (M-6 in part).
+  MP3 is not there (no encoder to trust under a licence Moody can take).
 
 **Needs trying by hand**: real plug-ins and their editors (drawing, resizing, typing in
 their fields, Space from an editor), CLAP and VST3, the feel of faders and scrolling in the
-mixer.
+mixer; listening to renders (dither, rate conversion, a stem through the master) and a
+render of a heavy session while playing.
 
 **Next**: the built-ins EQ, compressor, limiter, reverb, analyser and
-loudness meter (X-6); render of the master and stems (N-1, N-2, E-5); outputs, the
-monitor section and device choice (T-5, X-8); freeze (T-7); channel formats (E-8); click
-patterns per bar and click export (M-5, M-6); relink and collect (S-7, S-8).
+loudness meter (X-6); outputs, the monitor section and device choice (T-5, X-8); freeze
+(T-7); channel formats (E-8); click patterns per bar and the click to its own output
+(M-5, M-6); relink and collect (S-7, S-8); MP3 renders, once there is an encoder to trust.
 
 **Known gaps in what is done**: the playhead and recordings are not compensated for
 plug-in latency; a plug-in's tweaks are not undo steps; fx tails are cut when the
 transport stops; bypass and track fader changes switch hard; editor window places are
 not saved; copy and paste in a plug-in's text fields probably does not work. VST3: no
 transport (playing, tempo) in its process context, no note events, sidechain buses get
-silence, renders run in realtime mode.
+silence. Renders: a range cuts items hard at its end (no ramp); the panel's ticks and
+settings last only the session (a preset keeps them); `moody render` renders the saved
+document, not what a crash journal holds; a section's column is there only for sections,
+not markers; the render thread is lowered in priority on macOS only.
 
 **Put off until it hurts**: a heavy plug-in still stalls the window while it loads (Helix
 Native: about 0.6 s when added, cause not found, and 1.9 s in its own `initialize`, which

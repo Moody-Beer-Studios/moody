@@ -27,6 +27,7 @@ pub(crate) trait Backend {
     fn save_state(&self) -> Result<Vec<u8>, PluginError>;
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), PluginError>;
     fn latency(&self) -> usize;
+    fn set_offline(&mut self) -> bool;
     fn tick(&mut self) -> Tick;
     fn next_timer(&self) -> Option<Instant>;
     fn set_waker(&self, waker: Option<Waker>);
@@ -122,6 +123,14 @@ impl PluginHandle {
     /// Frames of delay, as read at the last activation.
     pub fn latency(&self) -> usize {
         self.backend.latency()
+    }
+
+    /// Tells the plug-in it renders offline, not in real time (CLAP's `clap.render`, VST3's
+    /// `kOffline`): it may take its time and use its best quality. For a render's own
+    /// instance, before its audio half is prepared. Whether the plug-in took it (a VST3 one
+    /// is not asked, only told).
+    pub fn set_offline(&mut self) -> bool {
+        self.backend.set_offline()
     }
 
     /// Handles what the plug-in asked for since the last call. Call it every frame.

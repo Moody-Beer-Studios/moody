@@ -139,7 +139,7 @@ impl App {
     fn ask(&self, entry: Entry, given: &Value) -> Mode {
         let missing: Vec<&Param> = entry.params.iter().filter(|p| p.default.is_none() && given.get(p.name).is_none()).collect();
         if let [param] = missing[..]
-            && let Some(choices) = self.choices(entry.id, param.name)
+            && let Some(choices) = self.choices(entry.id, param.name).or_else(|| self.render_choices(entry.id, param.name))
         {
             let given = if given.is_object() { given.clone() } else { json!({}) };
             let scanning = entry.id == "fx.add" && self.plugins.is_scanning();

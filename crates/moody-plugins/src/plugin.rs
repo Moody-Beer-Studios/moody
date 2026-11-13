@@ -20,6 +20,7 @@ use clap_sys::ext::gui::{CLAP_EXT_GUI, clap_plugin_gui};
 use clap_sys::ext::latency::*;
 use clap_sys::ext::note_ports::*;
 use clap_sys::ext::params::*;
+use clap_sys::ext::render::{CLAP_EXT_RENDER, CLAP_RENDER_OFFLINE, clap_plugin_render};
 use clap_sys::ext::state::*;
 use clap_sys::ext::tail::*;
 use clap_sys::ext::timer_support::{CLAP_EXT_TIMER_SUPPORT, clap_plugin_timer_support};
@@ -403,6 +404,15 @@ impl ClapHandle {
         self.fx.take()
     }
 
+    /// Asks for offline rendering (`clap.render`). Whether the plug-in has the extension and
+    /// took it.
+    pub fn set_offline(&mut self) -> bool {
+        let inst = &self.instance;
+        let render: *const clap_plugin_render = extension(inst.plugin, CLAP_EXT_RENDER.as_ptr());
+        // SAFETY: render.set on the main thread of an initialised, inactive plug-in.
+        unsafe { render.as_ref().and_then(|r| r.set).is_some_and(|set| set(inst.plugin, CLAP_RENDER_OFFLINE)) }
+    }
+
     pub fn params(&self) -> Vec<ParamInfo> {
         let inst = &self.instance;
         // SAFETY: params.count and get_info on the main thread; `info` is written by the plug-in.
@@ -609,6 +619,10 @@ impl Backend for ClapHandle {
 
     fn take_fx(&mut self) -> Option<PluginFx> {
         ClapHandle::take_fx(self).map(PluginFx::new)
+    }
+
+    fn set_offline(&mut self) -> bool {
+        ClapHandle::set_offline(self)
     }
 
     fn params(&self) -> Vec<ParamInfo> {

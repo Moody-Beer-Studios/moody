@@ -434,13 +434,10 @@ impl Plugins {
         })
     }
 
-    /// A factory for a render: a fresh instance of every plug-in, with the settings the
-    /// running one has now, so that the render owes nothing to what played before and the
-    /// running instances are not touched. Its instances are made, activated and dropped on
-    /// this thread, which the factory not being `Send` holds it to.
-    pub fn render_factory(&self) -> FxFactory {
+    /// The settings every plug-in has now, for a render's own instances: a running one's,
+    /// else those of one that went or is loading, by slot. Slots not here have the document's.
+    pub(crate) fn render_states(&self) -> HashMap<FxId, Vec<u8>> {
         let inner = self.inner.borrow();
-        let report = inner.report.clone();
         let mut states: HashMap<FxId, Vec<u8>> = HashMap::new();
         for (id, live) in &inner.live {
             states.extend(live.handle.save_state().ok().map(|s| (*id, s)));
@@ -449,6 +446,22 @@ impl Plugins {
         for (id, state) in inner.kept.iter().chain(loading) {
             states.extend(base64::decode(state).ok().map(|s| (*id, s)));
         }
+        states
+    }
+
+    /// What the last scan found, for a render to make its instances from.
+    pub(crate) fn report(&self) -> ScanReport {
+        self.inner.borrow().report.clone()
+    }
+
+    /// A factory for a render: a fresh instance of every plug-in, with the settings the
+    /// running one has now, so that the render owes nothing to what played before and the
+    /// running instances are not touched. Its instances are made, activated and dropped on
+    /// this thread, which the factory not being `Send` holds it to. It waits for each
+    /// plug-in to load: `RenderPlugins` is the way that does not.
+    pub fn render_factory(&self) -> FxFactory {
+        let report = self.report();
+        let states = self.render_states();
         Rc::new(move |slot: &FxSlot| {
             let FxKind::Plugin { format, id, .. } = &slot.kind else { return make_builtin(&slot.kind) };
             let mut handle = PluginHandle::open(report.get(*format, id).filter(|i| i.is_effect())?).ok()?;
@@ -459,6 +472,7 @@ impl Plugins {
             if let Some(state) = state {
                 let _ = handle.load_state(&state);
             }
+            handle.set_offline();
             handle.take_fx().map(PluginFx::boxed)
         })
     }

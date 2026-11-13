@@ -34,6 +34,15 @@ const SIM: [&str; 3] = ["sim.unplug", "sim.unplug_input", "sim.plug"];
 pub(crate) const OPEN_EDITOR: &str = "fx.open_editor";
 const OPEN_EDITOR_PARAMS: &[Param] = &[Param::text("fx", "The fx slot whose plug-in's editor opens", None)];
 
+/// The render preset a render command works with: one of the project's, the global ones or
+/// the built-in "Master" and "Stems".
+const PRESET_PARAMS: &[Param] = &[Param::text("preset", "The render preset, by name", None)];
+const SAVE_PRESET_PARAMS: &[Param] =
+    &[Param::text("name", "The preset's name", None), Param::flag("global", "For every project, not only this one", Some(false))];
+
+/// Shows a rendered file in the Finder: from its line in the Render panel, which names it.
+const REVEAL_PARAMS: &[Param] = &[Param::text("path", "The rendered file", None)];
+
 /// Offered only while the project is read-only because another Moody has it open.
 pub(crate) const OPEN_COPY: &str = "project.open_copy";
 
@@ -58,6 +67,32 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("project.save", "Save", "write, store"),
     command(OPEN_COPY, "Open a copy", "locked, read-only, duplicate, save as, another moody"),
     command("view.toggle_mixer", "Show or hide the mixer", "mixer, console, faders, strips, channels, lower zone"),
+    command("render.panel", "Render…", "export, bounce, mixdown, stems, files, render panel, lower zone"),
+    command("render.start", "Render the ticked files", "export, bounce, go, render matrix"),
+    command("render.master", "Render master", "export, bounce, mixdown, master, wav, flac"),
+    command("render.selected_stems", "Render stems of selected tracks", "export, bounce, stems, tracks"),
+    Command {
+        id: "render.preset",
+        title: "Render with preset",
+        also: "export, bounce, preset",
+        params: PRESET_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: "render.load_preset",
+        title: "Load render preset",
+        also: "render settings, preset",
+        params: PRESET_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: "render.save_preset",
+        title: "Save render preset as",
+        also: "render settings, preset, keep",
+        params: SAVE_PRESET_PARAMS,
+        listed: true,
+    },
+    command("render.cancel", "Cancel the render", "stop, abort, render"),
     command("view.zoom_in", "Zoom in", "closer, bigger, magnify"),
     command("view.zoom_out", "Zoom out", "wider, smaller, overview"),
     command("view.zoom_tracks_in", "Make tracks taller", "zoom tracks in, track height, bigger"),
@@ -83,6 +118,13 @@ pub(crate) const COMMANDS: &[Command] = &[
     Command { id: "palette.open", title: "Command palette", also: "", params: &[], listed: false },
     Command { id: GLIDE, title: "Glide the playhead", also: "", params: GLIDE_PARAMS, listed: false },
     Command { id: OPEN_EDITOR, title: "Open plug-in editor", also: "", params: OPEN_EDITOR_PARAMS, listed: false },
+    Command {
+        id: "render.reveal",
+        title: "Show the rendered file in the Finder",
+        also: "",
+        params: REVEAL_PARAMS,
+        listed: false,
+    },
 ];
 
 /// The tool that `id` switches to.

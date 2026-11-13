@@ -190,6 +190,8 @@ pub struct Options {
     pub keymap_path: PathBuf,
     /// Where CLAP plug-ins are looked for; their scan is cached in `cache_dir`.
     pub plugin_dirs: Vec<PathBuf>,
+    /// Whether "Reveal" on a rendered file opens the Finder. Tests leave it off.
+    pub finder: bool,
 }
 
 impl Options {
@@ -198,11 +200,7 @@ impl Options {
         let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default());
         let music = home.join("Music");
         let ideas_dir = if music.is_dir() { music } else { home.clone() }.join("Moody").join("Ideas");
-        let config = if cfg!(target_os = "macos") {
-            home.join("Library").join("Application Support").join("Moody")
-        } else {
-            home.join(".config").join("moody")
-        };
+        let config = config_dir();
         Self {
             paths,
             started,
@@ -215,7 +213,18 @@ impl Options {
             themes_dir: config.join("themes"),
             keymap_path: config.join("keymap.toml"),
             plugin_dirs: moody_plugins::default_dirs(),
+            finder: true,
         }
+    }
+}
+
+/// Where the user's settings, keys, themes and render presets are kept.
+pub fn config_dir() -> PathBuf {
+    let home = PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default());
+    if cfg!(target_os = "macos") {
+        home.join("Library").join("Application Support").join("Moody")
+    } else {
+        home.join(".config").join("moody")
     }
 }
 
@@ -352,6 +361,9 @@ pub struct App {
     pub(crate) lower: Option<Lower>,
     pub(crate) lower_h: f32,
     pub(crate) mixer: Mixer,
+    pub(crate) render: crate::render::RenderPanel,
+    /// Whether revealing a rendered file shows it in the Finder; the tests leave it off.
+    pub(crate) finder: bool,
     /// Tracks of a height of their own: the factor of `track_h` each has. View state, not
     /// the document, kept with the rest of the view.
     pub(crate) track_scale: BTreeMap<TrackId, f32>,
@@ -402,6 +414,7 @@ impl App {
             themes_dir,
             keymap_path,
             plugin_dirs,
+            finder,
         } = options;
         let mut app = Self {
             store: None,
@@ -442,6 +455,8 @@ impl App {
             lower: None,
             lower_h: LOWER_H,
             mixer: Mixer::default(),
+            render: Default::default(),
+            finder,
             crossfade_click: None,
             fade_click: None,
             track_anchor: None,
@@ -513,6 +528,11 @@ impl App {
         app.load_keymap();
         app.engine.set_fx_factory(app.plugins.factory());
         app
+    }
+
+    /// The folder of the user's settings, keys, themes and render presets.
+    pub(crate) fn config_dir(&self) -> PathBuf {
+        self.settings_path.parent().map_or_else(config_dir, Path::to_path_buf)
     }
 
     pub(crate) fn cursor(&self) -> f64 {
@@ -1088,7 +1108,7 @@ impl App {
     }
 
     /// The project's folder; an untitled project gets one in the Ideas folder.
-    fn ensure_store(&mut self) -> Option<Store> {
+    pub(crate) fn ensure_store(&mut self) -> Option<Store> {
         if self.store.is_none() {
             match Store::create(&new_idea_dir(&self.ideas_dir)) {
                 Ok(store) => {
@@ -1471,6 +1491,7 @@ impl App {
                 self.change_setting(key, &args["value"]);
             }
             "view.toggle_mixer" => self.toggle_lower(Lower::Mixer),
+            id if id.starts_with("render.") => self.render_command(id, &args),
             "view.zoom_in" => self.zoom_step(1.25, false),
             "view.zoom_out" => self.zoom_step(0.8, false),
             "view.zoom_tracks_in" => self.zoom_step(1.25, true),
@@ -1535,7 +1556,7 @@ impl App {
             self.session.cancel_preview();
             self.press = Press::None;
             self.mixer.press = crate::mixer::MixPress::None;
-        } else if self.mixer_escape() {
+        } else if self.mixer_escape() || self.render_escape() {
         } else if matches!(self.press, Press::Header { .. }) {
             self.press = Press::None;
         } else if let Press::Grip { before, .. } = &self.press {
@@ -1572,6 +1593,10 @@ impl App {
             self.held.clear();
             self.tool_down = None;
             self.filter_input(&events);
+        } else if self.render.editing.is_some() {
+            self.held.clear();
+            self.tool_down = None;
+            self.render_input(&events);
         } else if self.rename.is_some() {
             self.held.clear();
             self.tool_down = None;
@@ -2250,10 +2275,20 @@ impl App {
                     .show_separator_line(false)
                     .frame(egui::Frame::new().fill(self.theme.bg))
                     .show(ui, |ui| match lower {
-                        Lower::Mixer => self.mixer(ui),
+                        Lower::Mixer => {
+                            self.render.zone = egui::Rect::NOTHING;
+                            self.mixer(ui)
+                        }
+                        Lower::Render => {
+                            self.mixer.zone = egui::Rect::NOTHING;
+                            self.render_panel(ui)
+                        }
                     });
             }
-            None => self.mixer.zone = egui::Rect::NOTHING,
+            None => {
+                self.mixer.zone = egui::Rect::NOTHING;
+                self.render.zone = egui::Rect::NOTHING;
+            }
         }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
         self.palette_ui(ctx);

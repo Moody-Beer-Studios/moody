@@ -240,7 +240,7 @@ impl App {
     }
 
     /// The colour a section is drawn in: its own, or the next of the track palette.
-    fn section_colour(&self, index: usize, section: &Section) -> [u8; 3] {
+    pub(crate) fn section_colour(&self, index: usize, section: &Section) -> [u8; 3] {
         section.colour.map_or(self.theme.tracks[index % self.theme.tracks.len()], |c| [c.0, c.1, c.2])
     }
 

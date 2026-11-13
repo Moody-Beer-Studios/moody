@@ -89,6 +89,8 @@ pub(crate) struct Instance {
     main_thread: usize,
     /// Activated, so values reach the processor through the audio thread.
     active: AtomicBool,
+    /// Rendered offline (`kOffline`), as a render's own instance is; set before `prepare`.
+    offline: AtomicBool,
     latency: AtomicUsize,
     /// Seconds as f64 bits.
     tail: AtomicU64,
@@ -248,6 +250,7 @@ impl Instance {
             info,
             main_thread: thread_tag(),
             active: AtomicBool::new(false),
+            offline: AtomicBool::new(false),
             latency: AtomicUsize::new(0),
             tail: AtomicU64::new(0f64.to_bits()),
             scales: Mutex::new(Vec::new()),
@@ -510,6 +513,11 @@ impl Backend for Vst3Handle {
 
     fn take_fx(&mut self) -> Option<PluginFx> {
         self.fx.take().map(PluginFx::new)
+    }
+
+    fn set_offline(&mut self) -> bool {
+        self.instance.offline.store(true, Ordering::Relaxed);
+        true
     }
 
     fn params(&self) -> Vec<ParamInfo> {
@@ -779,6 +787,8 @@ pub(crate) struct Vst3Fx {
     main_in: Option<usize>,
     main_out: Option<usize>,
     steady_time: i64,
+    /// `kRealtime` or `kOffline`, as at `prepare`.
+    mode: i32,
 }
 
 // SAFETY: the raw pointers are into buffers this struct owns; the change lists are used by
@@ -808,6 +818,7 @@ impl Vst3Fx {
             main_in: None,
             main_out: None,
             steady_time: 0,
+            mode: ProcessModes_::kRealtime as i32,
         }
     }
 
@@ -850,7 +861,7 @@ impl Vst3Fx {
         self.context.projectTimeSamples = self.steady_time;
         self.context.continousTimeSamples = self.steady_time;
         let mut data = ProcessData {
-            processMode: ProcessModes_::kRealtime as i32,
+            processMode: self.mode,
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
             numSamples: frames as i32,
             numInputs: self.in_vst.len() as i32,
@@ -963,8 +974,12 @@ impl Fx for Vst3Fx {
         self.out_vst = self.outs.iter_mut().map(Bus::vst).collect();
         self.rate = rate;
         self.max_block = max_block;
+        self.mode = match inst.offline.load(Ordering::Relaxed) {
+            true => ProcessModes_::kOffline as i32,
+            false => ProcessModes_::kRealtime as i32,
+        };
         let mut setup = ProcessSetup {
-            processMode: ProcessModes_::kRealtime as i32,
+            processMode: self.mode,
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
             maxSamplesPerBlock: max_block as i32,
             sampleRate: rate,

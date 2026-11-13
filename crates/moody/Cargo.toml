@@ -6,6 +6,14 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+moody-analysis = { path = "../moody-analysis" }
+moody-core = { path = "../moody-core" }
+moody-engine = { path = "../moody-engine" }
+moody-model.workspace = true
 moody-plugins = { path = "../moody-plugins" }
 moody-ui = { path = "../moody-ui" }
 assert_no_alloc = "1.1.2"
+
+[dev-dependencies]
+hound = "3.5.1"
+tempfile = "3.27.0"

@@ -165,6 +165,7 @@ fn builtin() -> Vec<Bind> {
         ("cmd+a", "select.all_items", Value::Null),
         ("cmd+t", "track.add", Value::Null),
         ("cmd+1", "view.toggle_mixer", Value::Null),
+        ("cmd+3", "render.panel", Value::Null),
         ("t", "takes.toggle_all", Value::Null),
         ("s", "item.split_at_cursor", Value::Null),
         ("g", "item.glue", Value::Null),

@@ -16,16 +16,18 @@ mod meter;
 mod mixer;
 mod palette;
 mod plugins;
+mod render;
 mod settings;
 mod takes;
 mod theme;
 mod timeline;
 mod viewfile;
 
-pub use app::{App, Layout, Options};
+pub use app::{App, Layout, Options, config_dir};
 pub use menu::{IN_PLACE, Menu, MenuItem};
 pub use meter::MeterReading;
 pub use mixer::{MixerLayout, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos};
+pub use render::{Control, Field, RenderLayout};
 
 use eframe::egui;
 

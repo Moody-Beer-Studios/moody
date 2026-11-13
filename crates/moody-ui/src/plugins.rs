@@ -102,6 +102,8 @@ impl App {
         } else if self.plugins.loading().is_some() {
             ctx.request_repaint_after(LOADING_FRAME);
         }
+        // Renders move on here, once a frame, after the playing plug-ins had their phase.
+        self.tick_renders(ctx);
     }
 
     /// Opens the editor of the plug-in in slot `fx` in a window of its own, titled with the

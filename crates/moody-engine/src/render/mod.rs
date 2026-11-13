@@ -1,0 +1,312 @@
+//! Rendering to files (N-1, N-2, E-5): a job is a list of files, each a source (the master,
+//! or one track's output: a stem) over a range (the song, the time selection, a section),
+//! with a tail. The graph is compiled for the file's rate with the long resampler, run on a
+//! thread of its own from a snapshot of the project, and written as it goes.
+//!
+//! A stem is what one track hands on: its items, its children and what the sends to it
+//! bring, through its own fx, fader and pan, as it is heard in the mix. Every other track
+//! still runs, so that what reaches the track is as in the mix; only the way to the master
+//! bus is shut for all but it. What its sends feed is in the stem when the track it sends to
+//! is part of it (a return inside the same folder), and otherwise not. So the stems of the
+//! top-level tracks, taken before the master, add up to the master bus (`Tap`). A stem
+//! goes through the master's fx and fader when the job says so.
+
+mod encode;
+mod names;
+mod preset;
+mod run;
+
+pub use names::{TOKENS, expand, file_names, today};
+pub use preset::{Place, Preset, RangeSpec, SourceSpec, presets_in};
+pub use run::{FileResult, Job, Outcome, Progress, Running, run};
+
+use moody_model::{CompositionId, Project, SectionId, TrackId};
+use std::path::{Path, PathBuf};
+
+/// Where a project keeps its render presets: in its folder beside the document, where they
+/// go with a copy of it (ARCHITECTURE §9), not in `.moody/`, which may be thrown away.
+pub fn project_presets_dir(project_dir: &Path) -> PathBuf {
+    project_dir.join("presets").join("render")
+}
+
+/// Where the render presets every project sees are kept, in Moody's config folder.
+pub fn global_presets_dir(config_dir: &Path) -> PathBuf {
+    config_dir.join("render-presets")
+}
+
+/// The folder `settings` write to: relative to the project's folder, or absolute.
+pub fn output_dir(settings: &Settings, project_dir: &Path) -> PathBuf {
+    let folder = settings.folder.trim();
+    let folder = if folder.is_empty() { DEFAULT_FOLDER } else { folder };
+    project_dir.join(folder)
+}
+
+/// The rates a render can be asked for besides the project's own.
+pub const RATES: [u32; 4] = [44_100, 48_000, 88_200, 96_000];
+
+/// The longest tail a render takes from the fx by itself: a reverb that says it never ends
+/// is cut here. One typed in is taken as it is.
+pub const TAIL_CAP: f64 = 10.0;
+
+/// What a render writes when nothing says otherwise.
+pub const DEFAULT_PATTERN: &str = "{project} - {source} - {range}";
+pub const DEFAULT_FOLDER: &str = "Renders";
+
+/// The kind of file. MP3 is not here: no encoder that is pure Rust with a licence Moody can
+/// take (GPLv3) was good enough to trust; it would be one more of these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Format {
+    Wav,
+    Flac,
+}
+
+impl Format {
+    pub const ALL: [Format; 2] = [Format::Wav, Format::Flac];
+
+    /// As presets and the command line write it, and the file's extension.
+    pub fn name(self) -> &'static str {
+        match self {
+            Format::Wav => "wav",
+            Format::Flac => "flac",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Format::Wav => "WAV",
+            Format::Flac => "FLAC",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Format> {
+        Format::ALL.into_iter().find(|f| f.name().eq_ignore_ascii_case(text.trim()))
+    }
+
+    /// The sample formats it can hold.
+    pub fn depths(self) -> &'static [Depth] {
+        match self {
+            Format::Wav => &[Depth::Int16, Depth::Int24, Depth::Float32],
+            Format::Flac => &[Depth::Int16, Depth::Int24],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Depth {
+    Int16,
+    Int24,
+    Float32,
+}
+
+impl Depth {
+    pub const ALL: [Depth; 3] = [Depth::Int16, Depth::Int24, Depth::Float32];
+
+    pub fn bits(self) -> u32 {
+        match self {
+            Depth::Int16 => 16,
+            Depth::Int24 => 24,
+            Depth::Float32 => 32,
+        }
+    }
+
+    /// 16, 24, or 32 for float.
+    pub fn from_bits(bits: u32) -> Option<Depth> {
+        Depth::ALL.into_iter().find(|d| d.bits() == bits)
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Depth::Int16 => "16-bit",
+            Depth::Int24 => "24-bit",
+            Depth::Float32 => "32-bit float",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Channels {
+    Stereo,
+    /// Left and right, halved and added: a centred mono track comes out as it went in.
+    Mono,
+}
+
+impl Channels {
+    pub fn count(self) -> usize {
+        match self {
+            Channels::Stereo => 2,
+            Channels::Mono => 1,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Channels::Stereo => "stereo",
+            Channels::Mono => "mono",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Channels> {
+        [Channels::Stereo, Channels::Mono].into_iter().find(|c| c.name().eq_ignore_ascii_case(text.trim()))
+    }
+}
+
+/// How a job's files are made, whatever their sources and ranges.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub format: Format,
+    pub depth: Depth,
+    /// `None`: the project's rate (or the engine's, when the project has none).
+    pub rate: Option<u32>,
+    /// `None`: on for 16-bit, off for 24. Never for float.
+    pub dither: Option<bool>,
+    /// Seconds rendered past each range, items silent; `None`: the longest fx tail, at most
+    /// `TAIL_CAP`.
+    pub tail: Option<f64>,
+    /// Stems go through the master's fx and fader; else they are taken as they reach it.
+    pub through_master: bool,
+    pub channels: Channels,
+    pub pattern: String,
+    /// Where the files go: relative to the project's folder, or absolute.
+    pub folder: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            format: Format::Wav,
+            depth: Depth::Int24,
+            rate: None,
+            dither: None,
+            tail: None,
+            through_master: false,
+            channels: Channels::Stereo,
+            pattern: DEFAULT_PATTERN.into(),
+            folder: DEFAULT_FOLDER.into(),
+        }
+    }
+}
+
+impl Settings {
+    /// Whether the samples are dithered as they are cut down to integers.
+    pub fn dithers(&self) -> bool {
+        self.depth != Depth::Float32 && self.dither.unwrap_or(self.depth == Depth::Int16)
+    }
+
+    /// The depth this format can hold nearest to the one asked for: FLAC has no float.
+    pub fn depth_for_format(&self) -> Depth {
+        match (self.format, self.depth) {
+            (Format::Flac, Depth::Float32) => Depth::Int24,
+            (_, depth) => depth,
+        }
+    }
+}
+
+/// What a file is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Source {
+    Master,
+    /// A track's output, a folder's with all under it: a stem.
+    Track(TrackId),
+}
+
+/// The stretch of the song a file holds, before its tail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Range {
+    /// From the start to the end of the last item.
+    Song,
+    /// The time selection of the window.
+    Selection,
+    Section(SectionId),
+}
+
+/// What a job's sources and ranges are read against: the project and the window's state.
+pub struct Scope<'a> {
+    pub project: &'a Project,
+    pub composition: CompositionId,
+    /// The time selection, if there is one (none without a window).
+    pub selection: Option<(f64, f64)>,
+    /// `{project}` in a name.
+    pub name: &'a str,
+    /// `{date}` in a name.
+    pub date: &'a str,
+    /// The rate a job renders at when its settings name none.
+    pub rate: u32,
+}
+
+impl Scope<'_> {
+    /// The sources there are: the master, then every track in the order of the tree, with
+    /// its depth.
+    pub fn sources(&self) -> Vec<(Source, usize)> {
+        let tracks = self.project.composition(self.composition).map(|c| c.tracks_flat()).unwrap_or_default();
+        std::iter::once((Source::Master, 0)).chain(tracks.into_iter().map(|(t, depth)| (Source::Track(t.id), depth))).collect()
+    }
+
+    /// The ranges there are: the song, the selection, then each section (markers are no
+    /// stretch).
+    pub fn ranges(&self) -> Vec<Range> {
+        let sections = self.project.composition(self.composition).map(|c| &c.props.sections[..]).unwrap_or_default();
+        let sections = sections.iter().filter(|s| !s.is_marker()).map(|s| Range::Section(s.id));
+        [Range::Song, Range::Selection].into_iter().chain(sections).collect()
+    }
+
+    pub fn source_name(&self, source: Source) -> Option<String> {
+        match source {
+            Source::Master => Some("Master".into()),
+            Source::Track(id) => {
+                let composition = self.project.composition(self.composition)?;
+                let tracks = composition.tracks_flat();
+                tracks.iter().find(|(t, _)| t.id == id).map(|(t, _)| t.props.name.clone())
+            }
+        }
+    }
+
+    pub fn range_name(&self, range: Range) -> Option<String> {
+        match range {
+            Range::Song => Some("Song".into()),
+            Range::Selection => Some("Selection".into()),
+            Range::Section(id) => {
+                let composition = self.project.composition(self.composition)?;
+                composition.props.sections.iter().find(|s| s.id == id).map(|s| s.name.clone())
+            }
+        }
+    }
+
+    /// Where a range starts and ends, seconds, or why it cannot be rendered.
+    pub fn span(&self, range: Range) -> Result<(f64, f64), String> {
+        let composition = self.project.composition(self.composition).ok_or("the composition is gone")?;
+        let (from, to) = match range {
+            Range::Song => (0.0, composition.end()),
+            Range::Selection => self.selection.ok_or("there is no time selection")?,
+            Range::Section(id) => {
+                let section = composition.props.sections.iter().find(|s| s.id == id).ok_or("the section is gone")?;
+                (section.start, section.end())
+            }
+        };
+        if to - from < 0.001 {
+            return Err(match range {
+                Range::Song => "the song is empty".into(),
+                _ => "the range is empty".into(),
+            });
+        }
+        Ok((from, to))
+    }
+
+    /// The rate `settings` render at.
+    pub fn rate_of(&self, settings: &Settings) -> u32 {
+        settings.rate.unwrap_or(self.rate)
+    }
+}
+
+/// A file a job will write, as worked out before it starts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Planned {
+    pub source: Source,
+    pub range: Range,
+    pub from: f64,
+    pub to: f64,
+    /// The file's name, and where it goes.
+    pub name: String,
+    /// The name the pattern gave, before a number kept it apart from another file.
+    pub base: String,
+    pub path: PathBuf,
+}

@@ -12,7 +12,19 @@ assert_no_alloc = "1.1.2"
 cpal = "0.18.2"
 hound = "3.5.1"
 rtrb = "0.4.1"
+serde.workspace = true
+# Render presets are TOML, as the other files people edit are. In the build already.
+toml = "1"
+# FLAC renders: a pure Rust encoder, Apache-2.0. Single-threaded, so renders repeat exactly.
+flacenc = { version = "0.5.1", default-features = false }
+
+# A render runs at a lower priority than the audio and the window.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 moody-core = { path = "../moody-core" }
 serde_json.workspace = true
+# Reads the FLAC files a render writes back, to check them: Apache-2.0, pure Rust.
+claxon = "0.4"
+tempfile = "3.27.0"

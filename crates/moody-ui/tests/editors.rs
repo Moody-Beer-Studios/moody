@@ -92,6 +92,7 @@ mod mac {
             themes_dir: home.join("themes"),
             keymap_path: home.join("keymap.toml"),
             plugin_dirs: vec![home.join("CLAP")],
+            finder: false,
         };
         let mut rig = Rig::with_app(test, App::new(options));
         let deadline = Instant::now() + std::time::Duration::from_secs(10);

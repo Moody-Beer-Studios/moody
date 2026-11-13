@@ -211,6 +211,14 @@ extern "system" fn bundleEntry(_: *mut c_void) -> bool {
 }
 
 #[cfg(target_os = "macos")]
+/// How many times an instance of this library was set up to process offline (`kOffline`).
+static OFFLINE: AtomicU32 = AtomicU32::new(0);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn moody_test_vst3_offline() -> u32 {
+    OFFLINE.load(Ordering::Relaxed)
+}
+
 #[unsafe(no_mangle)]
 extern "system" fn bundleExit() -> bool {
     true
@@ -832,8 +840,12 @@ impl<const ROLE: u8> IAudioProcessorTrait for Plugin<ROLE> {
         self.proc.latency.load(Ordering::Relaxed)
     }
 
-    unsafe fn setupProcessing(&self, _: *mut ProcessSetup) -> tresult {
+    unsafe fn setupProcessing(&self, setup: *mut ProcessSetup) -> tresult {
         self.main_only();
+        // SAFETY: the host passes a setup for the call.
+        if unsafe { setup.as_ref() }.is_some_and(|s| s.processMode == ProcessModes_::kOffline as i32) {
+            OFFLINE.fetch_add(1, Ordering::Relaxed);
+        }
         kResultOk
     }
 

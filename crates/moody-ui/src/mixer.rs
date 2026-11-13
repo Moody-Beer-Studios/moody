@@ -17,11 +17,13 @@ use moody_plugins::ParamInfo;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 
-/// What the lower zone shows: one panel at a time (DESIGN §3). The Editor and Render will
-/// be more of these, taking the same place, height and toggle.
+/// What the lower zone shows: one panel at a time (DESIGN §3). The Editor will be one more
+/// of these, taking the same place, height and toggle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Lower {
     Mixer,
+    /// The Render panel (`render.rs`).
+    Render,
 }
 
 impl Lower {
@@ -29,11 +31,12 @@ impl Lower {
     pub fn name(self) -> &'static str {
         match self {
             Lower::Mixer => "mixer",
+            Lower::Render => "render",
         }
     }
 
     pub fn named(name: &str) -> Option<Self> {
-        [Lower::Mixer].into_iter().find(|lower| lower.name() == name)
+        [Lower::Mixer, Lower::Render].into_iter().find(|lower| lower.name() == name)
     }
 }
 
@@ -456,6 +459,7 @@ impl App {
     pub(crate) fn toggle_lower(&mut self, lower: Lower) {
         self.lower = if self.lower == Some(lower) { None } else { Some(lower) };
         self.finish_level_edit(true);
+        self.finish_render_edit(true);
         // A filter out of sight takes no more typing.
         self.mixer.filtering = false;
         self.mixer.press = MixPress::None;

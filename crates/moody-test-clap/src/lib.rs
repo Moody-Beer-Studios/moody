@@ -40,6 +40,7 @@ use clap_sys::ext::gui::{CLAP_EXT_GUI, clap_host_gui};
 use clap_sys::ext::latency::*;
 use clap_sys::ext::note_ports::*;
 use clap_sys::ext::params::*;
+use clap_sys::ext::render::*;
 use clap_sys::ext::state::*;
 use clap_sys::ext::tail::*;
 use clap_sys::ext::thread_check::*;
@@ -587,6 +588,27 @@ static PARAMS: clap_plugin_params = clap_plugin_params {
 static STATE: clap_plugin_state = clap_plugin_state { save: Some(state_save), load: Some(state_load) };
 static LATENCY_EXT: clap_plugin_latency = clap_plugin_latency { get: Some(latency_get) };
 static TAIL_EXT: clap_plugin_tail = clap_plugin_tail { get: Some(tail_get) };
+static RENDER_EXT: clap_plugin_render =
+    clap_plugin_render { has_hard_realtime_requirement: Some(render_hard_realtime), set: Some(render_set) };
+
+/// How many instances of this library were told to render offline (`clap.render`).
+static OFFLINE: AtomicU32 = AtomicU32::new(0);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn moody_test_clap_offline() -> u32 {
+    OFFLINE.load(Ordering::Relaxed)
+}
+
+unsafe extern "C" fn render_hard_realtime(_: *const clap_plugin) -> bool {
+    false
+}
+
+unsafe extern "C" fn render_set(_: *const clap_plugin, mode: clap_plugin_render_mode) -> bool {
+    if mode == CLAP_RENDER_OFFLINE {
+        OFFLINE.fetch_add(1, Ordering::Relaxed);
+    }
+    true
+}
 static AUDIO_PORTS: clap_plugin_audio_ports = clap_plugin_audio_ports { count: Some(ports_count), get: Some(ports_get) };
 static NOTE_PORTS: clap_plugin_note_ports = clap_plugin_note_ports { count: Some(notes_count), get: Some(notes_get) };
 
@@ -616,6 +638,8 @@ unsafe extern "C" fn plugin_extension(p: *const clap_plugin, id: *const c_char) 
         &LATENCY_EXT as *const _ as _
     } else if id == CLAP_EXT_TAIL && gain {
         &TAIL_EXT as *const _ as _
+    } else if id == CLAP_EXT_RENDER && gain {
+        &RENDER_EXT as *const _ as _
     } else {
         std::ptr::null()
     };

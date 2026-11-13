@@ -12,6 +12,7 @@ mod plan;
 mod processor;
 mod rack;
 mod recorder;
+pub mod render;
 pub mod sim;
 
 pub use device::Load;

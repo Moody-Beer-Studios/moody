@@ -32,7 +32,15 @@ pub enum MenuItem {
 /// Everything the palette lists but a setting must be here once (a test checks it); what
 /// is not ends up in a menu of its own at the end, so it is never out of reach.
 const MENUS: &[(&str, &[&[&str]])] = &[
-    ("File", &[&["project.save", "project.open_copy"], &["settings.open_file", "keymap.open_file"]]),
+    (
+        "File",
+        &[
+            &["project.save", "project.open_copy"],
+            &["render.panel", "render.master", "render.selected_stems", "render.preset", "render.start", "render.cancel"],
+            &["render.load_preset", "render.save_preset"],
+            &["settings.open_file", "keymap.open_file"],
+        ],
+    ),
     (
         "Edit",
         &[

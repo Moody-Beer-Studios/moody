@@ -132,6 +132,7 @@ impl Rig {
             themes_dir: dirs.join("themes"),
             keymap_path: dirs.join("keymap.toml"),
             plugin_dirs: Vec::new(),
+            finder: false,
         };
         let mut rig = Self::with_app(test, App::new(options));
         for _ in 0..3 {
@@ -792,6 +793,7 @@ impl Rig {
             themes_dir: home.join("themes"),
             keymap_path: home.join("keymap.toml"),
             plugin_dirs: vec![home.join("CLAP")],
+            finder: false,
         };
         let mut rig = Rig::with_app(test, App::new(options));
         let deadline = Instant::now() + std::time::Duration::from_secs(10);

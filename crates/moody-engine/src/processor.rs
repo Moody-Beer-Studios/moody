@@ -137,6 +137,25 @@ pub struct Processor {
     /// The input heard by monitoring tracks, while one is open (R-8).
     monitor: Option<Box<MonitorIn>>,
     scratch: Box<Scratch>,
+    /// Offline only: what reaches the output (see `Tap`), and the time past which items
+    /// are silent, so that a render of a stretch ends where it says and only fx ring on.
+    tap: Tap,
+    items_until: f64,
+}
+
+/// What a render hears: the master as played, or one track's output alone (a stem), sent
+/// straight to the master bus while every other way to it is shut, then through the
+/// master's fx and fader or not. Everything else still runs, so that what the track
+/// receives (from sends, from children) is as in the mix.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Tap {
+    /// The track by its place in the plan's processing order; `None` is the whole mix.
+    pub track: Option<usize>,
+    pub master: bool,
+}
+
+impl Tap {
+    pub const MASTER: Tap = Tap { track: None, master: true };
 }
 
 impl Processor {
@@ -164,6 +183,8 @@ impl Processor {
             stamp: None,
             monitor: None,
             scratch,
+            tap: Tap::MASTER,
+            items_until: f64::INFINITY,
         };
         (processor, Control { cmds: cmd_tx, retired: ret_rx, shared, syncs: Some(sync_rx) })
     }
@@ -193,6 +214,27 @@ impl Processor {
             tune(&self.plan, &plan);
         }
         self.plan = plan;
+    }
+
+    /// Offline: starts a render at `from` seconds that hears `tap`, its items silent from
+    /// `until` on. Every fx and delay line starts afresh, as at a seek.
+    pub(crate) fn start_render(&mut self, from: f64, until: f64, tap: Tap) {
+        self.anchor = from;
+        self.frames = 0;
+        self.playing = true;
+        self.looping = None;
+        self.tap = tap;
+        self.items_until = until;
+        self.reset_graph();
+    }
+
+    /// Offline: the next `l.len()` frames (at most `MAX_BLOCK`) of a render.
+    pub(crate) fn render_block(&mut self, l: &mut [f32], r: &mut [f32]) {
+        let n = l.len().min(MAX_BLOCK);
+        self.mix(n, true, false);
+        l[..n].copy_from_slice(&self.l[..n]);
+        r[..n].copy_from_slice(&self.r[..n]);
+        self.frames += n as u64;
     }
 
     /// How many buses the processor has buffers for.
@@ -358,6 +400,7 @@ impl Processor {
     fn mix(&mut self, n: usize, items: bool, live: bool) {
         let t0 = self.pos();
         let playing = self.playing;
+        let (tap, until) = (self.tap, self.items_until);
         let Self { plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, .. } = self;
         out_l[..n].fill(0.0);
         out_r[..n].fill(0.0);
@@ -375,7 +418,7 @@ impl Processor {
             let (here, later) = buses.split_at_mut((index + 1) * 2 * MAX_BLOCK);
             let (l, r) = bus(here, index);
             let (l, r) = (&mut l[..n], &mut r[..n]);
-            own(track, l, r, g, plan.rate, t0, n, items, playing, input);
+            own(track, l, r, g, plan.rate, t0, n, items, until, playing, input);
             if track.phase {
                 l.iter_mut().chain(r.iter_mut()).for_each(|x| *x = -*x);
             }
@@ -393,12 +436,23 @@ impl Processor {
                 // SAFETY: the processor's thread runs the plan, one cell at a time.
                 unsafe { delay.get() }.run(l, r, *frames);
             }
-            let (to_l, to_r) = bus(later, track.out - index - 1);
+            // A stem: the tapped track alone reaches the master bus, whatever it feeds.
+            let out = match tap.track {
+                Some(t) if t == index => count,
+                Some(_) if track.out == count => continue,
+                _ => track.out,
+            };
+            let (to_l, to_r) = bus(later, out - index - 1);
             add(&mut to_l[..n], l, 1.0);
             add(&mut to_r[..n], r, 1.0);
         }
         let (l, r) = bus(buses, count);
         let (l, r) = (&mut l[..n], &mut r[..n]);
+        if !tap.master {
+            out_l[..n].copy_from_slice(l);
+            out_r[..n].copy_from_slice(r);
+            return;
+        }
         run_chain(&plan.master.fx, l, r);
         let gain = plan.master.gain;
         for i in 0..n {
@@ -475,6 +529,7 @@ fn own(
     now: f64,
     n: usize,
     items: bool,
+    until: f64,
     playing: bool,
     input: Option<&MonitorIn>,
 ) {
@@ -504,12 +559,13 @@ fn own(
     let t0 = now - track.shift;
     let t1 = t0 + n as f64 / rate;
     for item in track.items.iter().filter(|_| items) {
-        if item.end <= t0 || item.start >= t1 {
+        let end = item.end.min(until);
+        if end <= t0 || item.start >= t1 || item.start >= end {
             continue;
         }
         // Frames of this block that fall inside the item.
         let a = (frames_until(item.start - t0, rate) as usize).min(n);
-        let b = (frames_until(item.end - t0, rate) as usize).min(n);
+        let b = (frames_until(end - t0, rate) as usize).min(n);
         let (fade_in, fade_out) = (item.fade_in, item.fade_out);
         let (in_end, out_start) = (item.start + fade_in.len, item.end - fade_out.len);
         // The comp's fades, when this block reaches into them.
