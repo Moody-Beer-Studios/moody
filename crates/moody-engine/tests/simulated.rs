@@ -512,8 +512,8 @@ fn the_mix_path_never_allocates_on_the_audio_thread() {
     let a = doc.track(Some(folder), true, |p| p.fx = vec![late(64)]);
     let ret = doc.track(None, false, |p| p.fx = vec![late(16), FxSlot::new(FxKind::builtin("utility"))]);
     let mut engine = Engine::simulated(Drive::Stepped);
-    engine.set_fx_factory(std::sync::Arc::new(|kind: &FxKind| {
-        let FxKind::Builtin { name, .. } = kind;
+    engine.set_fx_factory(std::rc::Rc::new(|slot: &FxSlot| {
+        let FxKind::Builtin { name, .. } = &slot.kind else { return None };
         match name.strip_prefix("late ") {
             Some(frames) => Some(Box::new(Late(vec![0.0; 2 * frames.parse::<usize>().unwrap()], 0)) as Box<dyn moody_engine::Fx>),
             None => moody_engine::builtin(name).map(|b| b.make()),
@@ -537,7 +537,7 @@ fn the_mix_path_never_allocates_on_the_audio_thread() {
         let track = doc.track(Some(folder), true, |_| {});
         edit(&mut doc, track, &|p| p.sends = vec![Send::new(ret, -12.0)]);
         edit(&mut doc, folder, &|p| {
-            let FxKind::Builtin { params, .. } = &mut p.fx[0].kind;
+            let FxKind::Builtin { params, .. } = &mut p.fx[0].kind else { unreachable!() };
             params.insert("gain".into(), -(n as f64));
             p.fx[0].bypass = n % 3 == 0;
         });

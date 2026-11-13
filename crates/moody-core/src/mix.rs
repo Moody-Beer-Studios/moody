@@ -12,7 +12,7 @@ use moody_model::{FxId, FxKind, FxSlot, Op, Send, SendId, TrackId};
 pub(crate) fn actions() -> Vec<ActionDef> {
     const TARGET: &str = "A track's id, or \"master\"; empty is the selected tracks";
     const ADD: &[Param] = &[
-        Param::text("kind", "The built-in processor, such as \"utility\"", None),
+        Param::text("kind", "A built-in processor, such as \"utility\", or an installed plug-in, \"clap:<id>\"", None),
         Param::text("track", TARGET, Some("")),
         Param::num("index", "Place in the chain, from 0; negative is last", Some(-1.0)),
     ];
@@ -167,16 +167,32 @@ fn place(index: f64, len: usize) -> usize {
     if index < 0.0 { len } else { (index as usize).min(len) }
 }
 
-/// Adds a built-in, with its parameters at their defaults, to each chain named.
-fn add_fx(t: &mut Txn, a: &Args) -> Result<(), Error> {
-    let name = a.text("kind").trim();
-    if builtin(name).is_none() {
-        let names: Vec<&str> = BUILTINS.iter().map(|b| b.name).collect();
-        return Err(Error::Refused(format!("the built-in fx are {}, not \"{name}\"", names.join(", "))));
+/// What `kind` names: a built-in, with its parameters at their defaults, or an installed
+/// plug-in (`clap:<id>`), in the state it starts in.
+fn fx_kind(t: &Txn, kind: &str) -> Result<FxKind, Error> {
+    if let Some((format, id)) = kind.split_once(':') {
+        let installed = t.installed.iter().find(|p| p.format.prefix() == format && p.id == id);
+        return match installed {
+            Some(plugin) => Ok(FxKind::plugin(plugin.format, id, plugin.name.clone())),
+            None => Err(Error::Refused(format!("no installed plug-in is called \"{kind}\""))),
+        };
     }
+    if builtin(kind).is_none() {
+        let names: Vec<&str> = BUILTINS.iter().map(|b| b.name).collect();
+        return Err(Error::Refused(format!(
+            "the built-in fx are {}, and a plug-in is \"clap:<id>\", not \"{kind}\"",
+            names.join(", ")
+        )));
+    }
+    Ok(FxKind::builtin(kind))
+}
+
+/// Adds a built-in or a plug-in to each chain named.
+fn add_fx(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let kind = fx_kind(t, a.text("kind").trim())?;
     for chain in chains(t, a.text("track"))? {
         let mut fx = chain_of(t, chain);
-        fx.insert(place(a.num("index"), fx.len()), FxSlot::new(FxKind::builtin(name)));
+        fx.insert(place(a.num("index"), fx.len()), FxSlot::new(kind.clone()));
         set_chain(t, chain, fx)?;
     }
     Ok(())
@@ -211,7 +227,9 @@ fn set_param(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let (chain, at) = find_fx(t, a.text("fx"))?;
     let mut fx = chain_of(t, chain);
     let (param, mut value) = (a.text("param").trim().to_string(), a.num("value"));
-    let FxKind::Builtin { name, params } = &mut fx[at].kind;
+    let FxKind::Builtin { name, params } = &mut fx[at].kind else {
+        return Err(Error::Refused("a plug-in's parameters are set in the plug-in, and kept in its state".into()));
+    };
     if let Some(known) = builtin(name) {
         let Some(desc) = known.param(&param) else {
             let names: Vec<&str> = known.params.iter().map(|p| p.name).collect();

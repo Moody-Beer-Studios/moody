@@ -73,7 +73,7 @@ fn fx_are_added_set_bypassed_moved_and_removed_by_id() {
     assert!(why.contains("utility"), "{why}");
 
     step(&mut s, "fx.set_param", json!({ "fx": second, "param": "gain", "value": 100.0 }));
-    let FxKind::Builtin { params, .. } = &props(&s, a).fx[1].kind;
+    let FxKind::Builtin { params, .. } = &props(&s, a).fx[1].kind else { unreachable!() };
     assert_eq!(params["gain"], 24.0, "held to its range");
     let why = refused(&mut s, "fx.set_param", json!({ "fx": second, "param": "drive", "value": 1.0 }));
     assert!(why.contains("width"), "{why}");

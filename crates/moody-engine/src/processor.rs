@@ -318,6 +318,10 @@ impl Processor {
             } else {
                 self.l[..n].fill(0.0);
                 self.r[..n].fill(0.0);
+                for fx in self.plan.fx() {
+                    // SAFETY: the processor's thread runs the plan, one cell at a time.
+                    unsafe { fx.cell.get() }.idle();
+                }
             }
             if self.playing {
                 self.frames += n as u64;

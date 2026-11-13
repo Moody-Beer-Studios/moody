@@ -188,6 +188,8 @@ pub struct Options {
     pub themes_dir: PathBuf,
     /// The file of key bindings laid over the built-in ones (A-3).
     pub keymap_path: PathBuf,
+    /// Where CLAP plug-ins are looked for; their scan is cached in `cache_dir`.
+    pub plugin_dirs: Vec<PathBuf>,
 }
 
 impl Options {
@@ -212,6 +214,7 @@ impl Options {
             settings_path: config.join("settings.toml"),
             themes_dir: config.join("themes"),
             keymap_path: config.join("keymap.toml"),
+            plugin_dirs: moody_plugins::default_dirs(),
         }
     }
 }
@@ -237,6 +240,7 @@ pub struct App {
     /// A window title waiting to be set.
     title: Option<String>,
     pub(crate) engine: Engine,
+    pub(crate) plugins: moody_plugins::Plugins,
     pub(crate) media: Media,
     pub(crate) peaks: HashMap<SourceId, Peaks>,
     audio: bool,
@@ -394,6 +398,7 @@ impl App {
             settings_path,
             themes_dir,
             keymap_path,
+            plugin_dirs,
         } = options;
         let mut app = Self {
             store: None,
@@ -412,6 +417,7 @@ impl App {
             lanes: egui::Rect::NOTHING,
             session: Session::new(Project::new()),
             engine: simulated.map_or_else(Engine::new, Engine::simulated),
+            plugins: crate::plugins::start(plugin_dirs, &cache_dir),
             media: Media::new(),
             peaks: HashMap::new(),
             pending: paths,
@@ -501,6 +507,7 @@ impl App {
         };
         app.load_settings();
         app.load_keymap();
+        app.engine.set_fx_factory(app.plugins.factory());
         app
     }
 
@@ -512,6 +519,7 @@ impl App {
     pub(crate) fn act(&mut self, id: &str, args: Value) {
         let before = self.cursor();
         let args = self.with_settings(id, args);
+        self.store_plugin_states();
         let result = self.session.run(id, args);
         self.settle(result, before);
     }
@@ -1249,6 +1257,7 @@ impl App {
     /// in the Ideas folder, the first time there is something to save.
     pub fn save(&mut self) {
         self.session.commit_preview();
+        self.store_plugin_states();
         // Journalled before the save, or the entry would be replayed onto a document
         // that has it already.
         self.journal_changes();
@@ -1440,6 +1449,7 @@ impl App {
             "sim.unplug" => self.engine.sim_unplug(),
             "sim.unplug_input" => self.engine.sim_unplug_input(),
             "sim.plug" => self.engine.sim_plug(),
+            "plugins.rescan" => self.plugins.rescan(),
             "palette.open" => self.open_palette(),
             "keymap.open_file" => self.open_keymap_file(),
             "settings.open_file" => self.open_text_file(self.settings_path.clone(), settings::HEADER, "settings"),
@@ -1752,6 +1762,7 @@ impl App {
         for event in events.iter().filter(|e| !(output_gone && **e == Event::InputLost)) {
             self.note(event);
         }
+        self.tick_plugins();
         for loaded in self.loader.take() {
             match loaded.result {
                 Ok((audio, peaks)) => {

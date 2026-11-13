@@ -2,23 +2,35 @@
 //! what it serves (an `FxId`, a track's output, a send), so that a plan compiled after an
 //! edit runs the same instances as the one before it: a reverb's tail and a plug-in's
 //! state survive the edit. Instances are made and dropped here, off the audio thread.
+//!
+//! A rack belongs to the thread that compiles with it (the window's), and so does its
+//! factory: a plug-in must be made, activated and destroyed on the thread it calls its
+//! main thread.
 
 use crate::processor::MAX_BLOCK;
 use moody_dsp::fx::{Fx, builtin};
 use moody_model::{FxId, FxKind, FxSlot, SendId, TrackId};
 use std::cell::UnsafeCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// Makes the processor a slot asks for, or `None` when it cannot (an unknown built-in, a
-/// missing plug-in): the slot then passes its input through.
-pub type FxFactory = Arc<dyn Fn(&FxKind) -> Option<Box<dyn Fx>> + std::marker::Send + Sync>;
+/// missing plug-in): the slot then passes its input through. Called on the thread that
+/// compiles, which is the one plug-ins treat as their main thread, hence not `Send`.
+pub type FxFactory = Rc<dyn Fn(&FxSlot) -> Option<Box<dyn Fx>>>;
 
 /// The factory of Moody's own processors.
 pub fn builtins() -> FxFactory {
-    Arc::new(|kind: &FxKind| match kind {
+    Rc::new(|slot: &FxSlot| make_builtin(&slot.kind))
+}
+
+/// A built-in processor, or `None` for a plug-in or a built-in this build does not have.
+pub fn make_builtin(kind: &FxKind) -> Option<Box<dyn Fx>> {
+    match kind {
         FxKind::Builtin { name, .. } => builtin(name).map(|b| b.make()),
-    })
+        FxKind::Plugin { .. } => None,
+    }
 }
 
 /// State that only the audio thread touches once a plan holding it is published. The
@@ -43,6 +55,12 @@ impl<T> Rt<T> {
     pub(crate) unsafe fn get(&self) -> &mut T {
         // SAFETY: the caller keeps to the contract above.
         unsafe { &mut *self.0.get() }
+    }
+
+    /// The value, when this is the only reference to the cell: then no plan, sent or
+    /// retired, holds it, and the audio thread cannot be using it.
+    fn get_alone(cell: &mut Arc<Self>) -> Option<&mut T> {
+        Arc::get_mut(cell).map(|rt| rt.0.get_mut())
     }
 }
 
@@ -109,6 +127,8 @@ pub struct Rack {
     delays: HashMap<Edge, (DelayCell, usize)>,
     used_fx: HashSet<FxId>,
     used_delays: HashSet<Edge>,
+    /// Instances kept out of the plans until they are prepared again (`restart`).
+    held: HashSet<FxId>,
 }
 
 impl Default for Rack {
@@ -126,6 +146,7 @@ impl Rack {
             delays: HashMap::new(),
             used_fx: HashSet::new(),
             used_delays: HashSet::new(),
+            held: HashSet::new(),
         }
     }
 
@@ -133,6 +154,40 @@ impl Rack {
     pub fn set_factory(&mut self, factory: FxFactory) {
         self.factory = factory;
         self.fx.clear();
+        self.held.clear();
+    }
+
+    /// Prepares the instance of `id` again, as a plug-in that asked for a restart needs,
+    /// and takes in the latency it reports then. It must not be in use while that
+    /// happens, so the first call leaves it out of the plans compiled from then on (its
+    /// slot passes its input through) and returns false; a call once no plan holds it any
+    /// more prepares it, lets it back in and returns true. True too when there is no such
+    /// instance. Compile after either.
+    pub fn restart(&mut self, id: FxId) -> bool {
+        let rate = self.rate;
+        let Some(instance) = self.fx.get_mut(&id) else {
+            self.held.remove(&id);
+            return true;
+        };
+        if self.held.insert(id) {
+            return false;
+        }
+        let Some(fx) = Rt::get_alone(&mut instance.cell) else { return false };
+        fx.prepare(rate, MAX_BLOCK);
+        fx.reset();
+        instance.latency = fx.latency();
+        self.held.remove(&id);
+        true
+    }
+
+    /// The rate the instances were prepared for.
+    pub(crate) fn rate(&self) -> f64 {
+        self.rate
+    }
+
+    /// Whether `id` is kept out of the plans while it waits to be prepared again.
+    pub fn holding(&self, id: FxId) -> bool {
+        self.held.contains(&id)
     }
 
     /// Starts a compile at `rate`. Instances prepared for another rate are dropped.
@@ -140,6 +195,7 @@ impl Rack {
         if rate != self.rate {
             self.fx.clear();
             self.delays.clear();
+            self.held.clear();
             self.rate = rate;
         }
         self.used_fx.clear();
@@ -151,6 +207,7 @@ impl Rack {
         let (used_fx, used_delays) = (&self.used_fx, &self.used_delays);
         self.fx.retain(|id, _| used_fx.contains(id));
         self.delays.retain(|edge, _| used_delays.contains(edge));
+        self.held.retain(|id| used_fx.contains(id));
     }
 
     /// The instance for `slot`: the one it had, or a new one, prepared and set up. A slot
@@ -159,10 +216,13 @@ impl Rack {
     pub(crate) fn fx(&mut self, slot: &FxSlot) -> Option<Made> {
         let params = param_ids(&slot.kind);
         let twice = !self.used_fx.insert(slot.id);
-        if !twice && let Some(instance) = self.fx.get(&slot.id).filter(|i| i.kind.name() == slot.kind.name()) {
+        if !twice && self.held.contains(&slot.id) {
+            return None;
+        }
+        if !twice && let Some(instance) = self.fx.get(&slot.id).filter(|i| i.kind.same_processor(&slot.kind)) {
             return Some(Made { cell: instance.cell.clone(), latency: instance.latency, params });
         }
-        let mut fx = (self.factory)(&slot.kind)?;
+        let mut fx = (self.factory)(slot)?;
         fx.prepare(self.rate, MAX_BLOCK);
         for (id, value) in &params {
             fx.set_param(*id, *value);
@@ -201,5 +261,7 @@ pub(crate) fn param_ids(kind: &FxKind) -> Vec<(u32, f64)> {
             Some(b) => b.params.iter().map(|p| (p.id, params.get(p.name).copied().unwrap_or(p.default))).collect(),
             None => params.values().enumerate().map(|(i, v)| (i as u32, *v)).collect(),
         },
+        // A plug-in's settings are in its state, which its host restores.
+        FxKind::Plugin { .. } => Vec::new(),
     }
 }

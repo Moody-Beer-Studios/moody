@@ -1,9 +1,11 @@
 //! A CLAP plug-in that Moody's host is tested against, written on `clap-sys` alone.
 //!
 //! It holds three plug-ins:
-//! - `moody.test.gain`: stereo gain with a fixed latency, a tail, state, and two read-only
-//!   parameters that report back to the host (the output peak, and how often the host called
-//!   it on the wrong thread);
+//! - `moody.test.gain`: stereo gain with a latency, a tail, state, and read-only parameters
+//!   that report back to the host (the output peak, how often the host called it on the
+//!   wrong thread, how often it was activated). Setting its latency, or its restart
+//!   parameter, makes it ask the host for a restart; the new latency holds from the next
+//!   activation, as CLAP has it;
 //! - `moody.test.mono`: the same with mono ports;
 //! - `moody.test.synth`: an instrument with a note input and no audio input.
 //!
@@ -33,7 +35,7 @@ use clap_sys::process::*;
 use clap_sys::stream::*;
 use clap_sys::version::CLAP_VERSION;
 
-/// Frames of delay the gain plug-ins add.
+/// Frames of delay the gain plug-ins add until their latency is set.
 pub const LATENCY: usize = 64;
 /// Frames the gain plug-ins say they keep sounding.
 pub const TAIL: u32 = 2400;
@@ -41,6 +43,12 @@ pub const TAIL: u32 = 2400;
 pub const PARAM_GAIN: u32 = 0;
 pub const PARAM_PEAK: u32 = 1;
 pub const PARAM_THREAD_ERRORS: u32 = 2;
+pub const PARAM_LATENCY: u32 = 3;
+pub const PARAM_ACTIVATIONS: u32 = 4;
+pub const PARAM_RESTART: u32 = 5;
+const PARAMS_COUNT: u32 = 6;
+/// The most latency it can be set to.
+const MAX_LATENCY: u32 = 1 << 16;
 
 const STATE_MAGIC: &[u8; 4] = b"MTC1";
 
@@ -145,12 +153,17 @@ struct Plugin {
     clap: clap_plugin,
     host: *const clap_host,
     thread_check: *const clap_host_thread_check,
+    host_latency: *const clap_host_latency,
     kind: Kind,
     /// Shared between threads: the host reads it on the main thread while the audio thread sets it.
     gain: AtomicU64,
     peak: AtomicU64,
     thread_errors: AtomicU32,
-    delay: Vec<[f32; LATENCY]>,
+    /// The latency reported, fixed while active, and the one set for the next activation.
+    latency: AtomicU32,
+    next_latency: AtomicU32,
+    activations: AtomicU32,
+    delay: Vec<Vec<f32>>,
     pos: usize,
 }
 
@@ -186,10 +199,14 @@ unsafe extern "C" fn factory_create(
         },
         host,
         thread_check: std::ptr::null(),
+        host_latency: std::ptr::null(),
         kind,
         gain: AtomicU64::new(1f64.to_bits()),
         peak: AtomicU64::new(0f64.to_bits()),
         thread_errors: AtomicU32::new(0),
+        latency: AtomicU32::new(LATENCY as u32),
+        next_latency: AtomicU32::new(LATENCY as u32),
+        activations: AtomicU32::new(0),
         delay: Vec::new(),
         pos: 0,
     });
@@ -233,11 +250,25 @@ impl Plugin {
         unsafe {
             if (*event).space_id == CLAP_CORE_EVENT_SPACE_ID && (*event).type_ == CLAP_EVENT_PARAM_VALUE {
                 let event = &*(event as *const clap_event_param_value);
-                if event.param_id == PARAM_GAIN {
-                    self.gain.store(event.value.clamp(0.0, 4.0).to_bits(), Ordering::Relaxed);
+                match event.param_id {
+                    PARAM_GAIN => self.gain.store(event.value.clamp(0.0, 4.0).to_bits(), Ordering::Relaxed),
+                    PARAM_LATENCY => {
+                        let frames = event.value.clamp(0.0, MAX_LATENCY as f64) as u32;
+                        if self.next_latency.swap(frames, Ordering::Relaxed) != frames {
+                            self.request_restart();
+                        }
+                    }
+                    PARAM_RESTART => self.request_restart(),
+                    _ => {}
                 }
             }
         }
+    }
+
+    /// Callable from any thread.
+    fn request_restart(&self) {
+        // SAFETY: the host outlives the plug-in.
+        unsafe { (*self.host).request_restart.unwrap()(self.host) }
     }
 
     fn apply_all(&self, events: *const clap_input_events) {
@@ -260,6 +291,7 @@ unsafe extern "C" fn plugin_init(p: *const clap_plugin) -> bool {
         let plugin = this(p);
         let host = &*plugin.host;
         plugin.thread_check = host.get_extension.unwrap()(plugin.host, CLAP_EXT_THREAD_CHECK.as_ptr()) as *const _;
+        plugin.host_latency = host.get_extension.unwrap()(plugin.host, CLAP_EXT_LATENCY.as_ptr()) as *const _;
         plugin.check(true);
     }
     true
@@ -274,8 +306,15 @@ unsafe extern "C" fn plugin_activate(p: *const clap_plugin, _rate: f64, _min: u3
     // SAFETY: called by the host on a live plug-in.
     let plugin = unsafe { this(p) };
     plugin.check(true);
+    plugin.activations.fetch_add(1, Ordering::Relaxed);
+    let latency = plugin.next_latency.load(Ordering::Relaxed);
+    if plugin.latency.swap(latency, Ordering::Relaxed) != latency && !plugin.host_latency.is_null() {
+        // SAFETY: the host's extension is valid for the plug-in's life; `changed` is
+        // allowed while activating.
+        unsafe { (*plugin.host_latency).changed.unwrap()(plugin.host) }
+    }
     if let Kind::Gain { channels } = plugin.kind {
-        plugin.delay = vec![[0.0; LATENCY]; channels];
+        plugin.delay = vec![vec![0.0; latency as usize]; channels];
         plugin.pos = 0;
     }
     true
@@ -333,9 +372,13 @@ unsafe extern "C" fn plugin_process(p: *const clap_plugin, process: *const clap_
             let mut pos = start;
             for (s, d) in src.iter().zip(dst.iter_mut()) {
                 let x = *s;
-                *d = line[pos] * gain;
-                line[pos] = x;
-                pos = (pos + 1) % LATENCY;
+                if line.is_empty() {
+                    *d = x * gain;
+                } else {
+                    *d = line[pos] * gain;
+                    line[pos] = x;
+                    pos = (pos + 1) % line.len();
+                }
                 peak = peak.max(d.abs());
             }
             plugin.pos = pos;
@@ -408,7 +451,7 @@ unsafe extern "C" fn plugin_extension(p: *const clap_plugin, id: *const c_char) 
 }
 
 unsafe extern "C" fn params_count(_: *const clap_plugin) -> u32 {
-    3
+    PARAMS_COUNT
 }
 
 fn copy_str(dst: &mut [c_char], s: &str) {
@@ -429,6 +472,9 @@ unsafe extern "C" fn params_info(p: *const clap_plugin, index: u32, info: *mut c
         0 => ("Gain", CLAP_PARAM_IS_AUTOMATABLE, 0.0, 4.0, 1.0),
         1 => ("Peak", CLAP_PARAM_IS_READONLY, 0.0, 4.0, 0.0),
         2 => ("Thread errors", CLAP_PARAM_IS_READONLY | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN, 0.0, 1e9, 0.0),
+        3 => ("Latency", CLAP_PARAM_IS_STEPPED, 0.0, MAX_LATENCY as f64, LATENCY as f64),
+        4 => ("Activations", CLAP_PARAM_IS_READONLY | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN, 0.0, 1e9, 0.0),
+        5 => ("Restart", CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_HIDDEN, 0.0, 1.0, 0.0),
         _ => return false,
     };
     info.id = index;
@@ -451,6 +497,9 @@ unsafe extern "C" fn params_value(p: *const clap_plugin, id: u32, out: *mut f64)
             PARAM_GAIN => plugin.gain(),
             PARAM_PEAK => f64::from_bits(plugin.peak.load(Ordering::Relaxed)),
             PARAM_THREAD_ERRORS => plugin.thread_errors.load(Ordering::Relaxed) as f64,
+            PARAM_LATENCY => plugin.next_latency.load(Ordering::Relaxed) as f64,
+            PARAM_ACTIVATIONS => plugin.activations.load(Ordering::Relaxed) as f64,
+            PARAM_RESTART => 0.0,
             _ => return false,
         };
     }
@@ -458,7 +507,7 @@ unsafe extern "C" fn params_value(p: *const clap_plugin, id: u32, out: *mut f64)
 }
 
 unsafe extern "C" fn params_to_text(_: *const clap_plugin, id: u32, value: f64, out: *mut c_char, capacity: u32) -> bool {
-    if id > PARAM_THREAD_ERRORS || capacity == 0 {
+    if id >= PARAMS_COUNT || capacity == 0 {
         return false;
     }
     let text = format!("{value:.2}");
@@ -526,8 +575,9 @@ unsafe extern "C" fn state_load(p: *const clap_plugin, stream: *const clap_istre
     true
 }
 
-unsafe extern "C" fn latency_get(_: *const clap_plugin) -> u32 {
-    LATENCY as u32
+unsafe extern "C" fn latency_get(p: *const clap_plugin) -> u32 {
+    // SAFETY: called by the host on a live plug-in.
+    unsafe { this(p) }.latency.load(Ordering::Relaxed)
 }
 
 unsafe extern "C" fn tail_get(_: *const clap_plugin) -> u32 {

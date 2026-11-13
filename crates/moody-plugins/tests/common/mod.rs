@@ -11,6 +11,11 @@ pub const TAIL_FRAMES: u32 = 2400;
 pub const PARAM_GAIN: u32 = 0;
 pub const PARAM_PEAK: u32 = 1;
 pub const PARAM_THREAD_ERRORS: u32 = 2;
+pub const PARAM_LATENCY: u32 = 3;
+pub const PARAM_ACTIVATIONS: u32 = 4;
+pub const PARAM_RESTART: u32 = 5;
+
+pub mod studio;
 
 /// The test plug-in's library, built by a cargo of its own: in its own target directory under
 /// cargo's temporary one, so it never waits on the build that runs these tests.

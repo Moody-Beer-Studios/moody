@@ -14,6 +14,8 @@ use std::time::Instant;
 static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 fn main() {
+    // Started as the plug-in scan's helper when there is no `moody-scan` beside it.
+    moody_plugins::serve_scan_if_asked();
     let started = Instant::now();
     let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     if let Err(e) = moody_ui::run(moody_ui::Options::standard(paths, started)) {

@@ -2,6 +2,7 @@
 //! limit, on a background thread, and the results cached by path, size and modification time
 //! so that a start-up with nothing new opens nothing.
 
+use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -76,8 +77,10 @@ pub struct ScanConfig {
     pub dirs: Vec<PathBuf>,
     /// Where the cache file lives.
     pub cache_dir: PathBuf,
-    /// The `moody-scan` binary; see `default_helper`.
+    /// The program that opens one bundle, and what it is given before the bundle's path;
+    /// see `default_helper`.
     pub helper: PathBuf,
+    pub helper_args: Vec<OsString>,
     /// How long one bundle may take to load before it counts as hung.
     pub timeout: Duration,
     /// Helpers run at once.
@@ -88,10 +91,16 @@ pub struct ScanConfig {
 
 impl ScanConfig {
     pub fn new(dirs: Vec<PathBuf>, cache_dir: impl Into<PathBuf>) -> ScanConfig {
+        let helper = default_helper();
+        let (helper, helper_args) = match std::env::current_exe() {
+            Ok(exe) if !helper.is_file() => (exe, vec![SERVE_SCAN.into()]),
+            _ => (helper, Vec::new()),
+        };
         ScanConfig {
             dirs,
             cache_dir: cache_dir.into(),
-            helper: default_helper(),
+            helper,
+            helper_args,
             timeout: Duration::from_secs(10),
             jobs: 4,
             retry_bad: false,
@@ -116,10 +125,50 @@ pub fn default_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// `moody-scan` beside the running binary, where cargo and the app bundle both put it.
+/// `moody-scan` beside the running binary, where cargo and the app bundle both put it, or
+/// one folder up from a test binary in `deps`. Where there is none, `ScanConfig::new` has
+/// the running binary scan, as one that calls `serve_scan_if_asked` can.
 pub fn default_helper() -> PathBuf {
     let name = format!("moody-scan{}", std::env::consts::EXE_SUFFIX);
-    std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(&name))).unwrap_or_else(|| name.into())
+    let exe = std::env::current_exe().ok();
+    let dir = exe.as_deref().and_then(Path::parent);
+    let beside = dir.map(|d| d.join(&name));
+    let above = dir.filter(|d| d.ends_with("deps")).and_then(Path::parent).map(|d| d.join(&name));
+    beside.iter().chain(above.iter()).find(|p| p.is_file()).cloned().or(beside).unwrap_or_else(|| name.into())
+}
+
+/// What a binary is passed to scan one bundle when it serves as its own helper.
+pub const SERVE_SCAN: &str = "--moody-scan";
+
+/// Call first thing in `main`: when the process was started to scan a bundle (`moody
+/// --moody-scan <bundle>`), scans it, prints the result and exits. So `cargo run -p moody`
+/// can scan though it does not build `moody-scan`.
+pub fn serve_scan_if_asked() {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|a| a == SERVE_SCAN) {
+        let Some(path) = args.next() else {
+            eprintln!("usage: {SERVE_SCAN} <path to .clap>");
+            std::process::exit(2);
+        };
+        scan_and_exit(path.as_ref());
+    }
+}
+
+/// Opens one bundle, prints what it holds as one line of JSON and exits: what a helper
+/// process does.
+pub fn scan_and_exit(path: &Path) -> ! {
+    use std::io::Write;
+    let outcome = match crate::describe_bundle(path) {
+        Ok(plugins) => Outcome::Plugins(plugins),
+        Err(e) => Outcome::Bad(e.0),
+    };
+    let line = serde_json::to_string(&outcome).expect("plug-in info is always JSON");
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{line}");
+    let _ = out.flush();
+    // Exit without unloading: some plug-ins crash in their teardown, which is no reason to
+    // call a bundle that listed fine bad.
+    std::process::exit(if matches!(outcome, Outcome::Bad(_)) { 1 } else { 0 })
 }
 
 /// Every `.clap` under the directories, without looking inside bundles.
@@ -163,6 +212,19 @@ pub fn load_cache(cache_dir: &Path) -> Option<ScanReport> {
     let text = std::fs::read_to_string(cache_dir.join(CACHE_FILE)).ok()?;
     let file: CacheFile = serde_json::from_str(&text).ok()?;
     (file.version == CACHE_VERSION).then_some(ScanReport { bundles: file.bundles, helpers_spawned: 0 })
+}
+
+/// Leaves the cache a scan that found `outcomes` would, so that the next scan of those
+/// bundles, unchanged, opens none: for tests that have no helper to run.
+pub fn prime_cache(cache_dir: &Path, outcomes: Vec<(PathBuf, Outcome)>) -> std::io::Result<()> {
+    let bundles: Vec<BundleScan> = outcomes
+        .into_iter()
+        .map(|(path, outcome)| {
+            let (size, modified) = key(&path).unwrap_or_default();
+            BundleScan { path, size, modified, outcome }
+        })
+        .collect();
+    save_cache(cache_dir, &bundles)
 }
 
 fn save_cache(cache_dir: &Path, bundles: &[BundleScan]) -> std::io::Result<()> {
@@ -283,7 +345,7 @@ fn run(config: &ScanConfig, tx: &Sender<Message>) -> ScanReport {
                 while let Some(&(i, size, modified)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let path = &paths[i];
                     let _ = tx.send(Message::Started(path.clone()));
-                    let outcome = run_helper(&config.helper, path, config.timeout);
+                    let outcome = run_helper(&config.helper, &config.helper_args, path, config.timeout);
                     slots.lock().unwrap_or_else(|e| e.into_inner())[i] =
                         Some(BundleScan { path: path.clone(), size, modified, outcome });
                     let _ = tx.send(Message::Done);
@@ -301,8 +363,9 @@ fn run(config: &ScanConfig, tx: &Sender<Message>) -> ScanReport {
 }
 
 /// Opens one bundle in a helper process and waits for it, at most `timeout`.
-pub(crate) fn run_helper(helper: &Path, bundle: &Path, timeout: Duration) -> Outcome {
-    let child = Command::new(helper).arg(bundle).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+pub(crate) fn run_helper(helper: &Path, args: &[OsString], bundle: &Path, timeout: Duration) -> Outcome {
+    let child =
+        Command::new(helper).args(args).arg(bundle).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
     let mut child = match child {
         Ok(c) => c,
         Err(e) => return Outcome::Bad(format!("the scan helper {} could not start: {e}", helper.display())),
@@ -393,7 +456,7 @@ mod tests {
 
     #[test]
     fn a_missing_helper_marks_the_bundle_bad_with_the_reason() {
-        let outcome = run_helper(Path::new("/nonexistent/moody-scan"), Path::new("/x.clap"), Duration::from_secs(1));
+        let outcome = run_helper(Path::new("/nonexistent/moody-scan"), &[], Path::new("/x.clap"), Duration::from_secs(1));
         assert!(matches!(outcome, Outcome::Bad(why) if why.contains("could not start")));
     }
 }

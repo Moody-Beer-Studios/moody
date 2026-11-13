@@ -99,7 +99,7 @@ fn parameters_set_from_the_host_reach_the_audio_and_changes_come_back() {
     let (_dir, mut handle) = gain();
     let params = handle.params();
     let names: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
-    assert_eq!(names, ["Gain", "Peak", "Thread errors"]);
+    assert_eq!(names, ["Gain", "Peak", "Thread errors", "Latency", "Activations", "Restart"]);
     assert_eq!((params[0].min, params[0].max, params[0].default), (0.0, 4.0, 1.0));
     assert!(params[0].automatable && !params[0].read_only);
     assert!(params[1].read_only && params[2].hidden);

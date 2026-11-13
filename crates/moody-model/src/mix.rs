@@ -15,8 +15,8 @@ pub struct FxSlot {
     pub bypass: bool,
 }
 
-/// What a slot runs. Externally tagged, so that plug-ins can be another kind later
-/// (`Plugin { format, id, state }`) without touching the files that hold built-ins.
+/// What a slot runs. Externally tagged, so that a plug-in is another kind and the files
+/// that hold only built-ins read and write as before.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FxKind {
@@ -27,6 +27,32 @@ pub enum FxKind {
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         params: BTreeMap<String, f64>,
     },
+    /// A plug-in, by its format and the id its format gives it. The name is kept so that a
+    /// plug-in that is not installed can still be shown. The state is the plug-in's own
+    /// bytes in base64; Moody never reads it, so a missing plug-in keeps it as it was.
+    Plugin {
+        format: PluginFormat,
+        id: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state: Option<String>,
+    },
+}
+
+/// How a plug-in is hosted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginFormat {
+    Clap,
+}
+
+impl PluginFormat {
+    /// What it is called in an fx's key, as in `clap:com.vendor.plugin`.
+    pub fn prefix(self) -> &'static str {
+        match self {
+            PluginFormat::Clap => "clap",
+        }
+    }
 }
 
 impl FxKind {
@@ -34,10 +60,42 @@ impl FxKind {
         FxKind::Builtin { name: name.into(), params: BTreeMap::new() }
     }
 
+    /// A plug-in with no state yet: it starts as it starts.
+    pub fn plugin(format: PluginFormat, id: impl Into<String>, name: impl Into<String>) -> Self {
+        FxKind::Plugin { format, id: id.into(), name: name.into(), state: None }
+    }
+
     /// The name shown for it.
     pub fn name(&self) -> &str {
         match self {
-            FxKind::Builtin { name, .. } => name,
+            FxKind::Builtin { name, .. } | FxKind::Plugin { name, .. } => name,
+        }
+    }
+
+    /// Whether `other` is the same processor, whatever its settings: an instance made for
+    /// one serves the other.
+    pub fn same_processor(&self, other: &FxKind) -> bool {
+        match (self, other) {
+            (FxKind::Builtin { name: a, .. }, FxKind::Builtin { name: b, .. }) => a == b,
+            (FxKind::Plugin { format: f, id: a, .. }, FxKind::Plugin { format: g, id: b, .. }) => f == g && a == b,
+            _ => false,
+        }
+    }
+
+    /// What `fx.add` calls it: a built-in's name, or `clap:<id>` for a plug-in.
+    pub fn key(&self) -> String {
+        match self {
+            FxKind::Builtin { name, .. } => name.clone(),
+            FxKind::Plugin { format, id, .. } => format!("{}:{id}", format.prefix()),
+        }
+    }
+
+    /// A plug-in's stored state as bytes: `None` when it has none, an error when the text
+    /// is not base64.
+    pub fn plugin_state(&self) -> Option<Result<Vec<u8>, Error>> {
+        match self {
+            FxKind::Plugin { state: Some(state), .. } => Some(base64::decode(state)),
+            _ => None,
         }
     }
 }
@@ -95,12 +153,17 @@ pub(crate) fn check_chain(fx: &[FxSlot]) -> Result<(), Error> {
         if fx[..n].iter().any(|other| other.id == slot.id) {
             return Err(Error::Invalid(format!("fx {} is in the chain twice", slot.id)));
         }
-        let FxKind::Builtin { name, params } = &slot.kind;
-        if name.is_empty() {
-            return Err(Error::Invalid("a built-in fx needs a name".into()));
-        }
-        if let Some((param, _)) = params.iter().find(|(_, v)| !v.is_finite()) {
-            return Err(Error::Invalid(format!("the parameter {param} of fx {} is not a number", slot.id)));
+        match &slot.kind {
+            FxKind::Builtin { name, params } => {
+                if name.is_empty() {
+                    return Err(Error::Invalid("a built-in fx needs a name".into()));
+                }
+                if let Some((param, _)) = params.iter().find(|(_, v)| !v.is_finite()) {
+                    return Err(Error::Invalid(format!("the parameter {param} of fx {} is not a number", slot.id)));
+                }
+            }
+            FxKind::Plugin { id, .. } if id.is_empty() => return Err(Error::Invalid("a plug-in fx needs an id".into())),
+            FxKind::Plugin { .. } => {}
         }
     }
     Ok(())
@@ -148,6 +211,63 @@ impl Composition {
     pub fn loops_through(&self, track: TrackId) -> bool {
         let routes = self.routes();
         routes.get(&track).is_some_and(|next| next.iter().any(|n| reaches(&routes, *n, track)))
+    }
+}
+
+/// Base64 (RFC 4648, padded) for plug-in state: small enough to write here rather than
+/// take a crate for it.
+pub mod base64 {
+    use crate::Error;
+
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    pub fn encode(bytes: &[u8]) -> String {
+        let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+        for chunk in bytes.chunks(3) {
+            let b = [chunk[0], chunk.get(1).copied().unwrap_or(0), chunk.get(2).copied().unwrap_or(0)];
+            let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+            for i in 0..4 {
+                out.push(if i <= chunk.len() { ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+            }
+        }
+        out
+    }
+
+    pub fn decode(text: &str) -> Result<Vec<u8>, Error> {
+        let bad = || Error::Invalid("a plug-in state is not base64".into());
+        let text = text.trim_end_matches('=').as_bytes();
+        if text.len() % 4 == 1 {
+            return Err(bad());
+        }
+        let mut out = Vec::with_capacity(text.len() * 3 / 4);
+        for chunk in text.chunks(4) {
+            let mut n = 0u32;
+            for (i, c) in chunk.iter().enumerate() {
+                n |= (ALPHABET.iter().position(|a| a == c).ok_or_else(bad)? as u32) << (18 - 6 * i);
+            }
+            out.extend_from_slice(&[(n >> 16) as u8, (n >> 8) as u8, n as u8][..chunk.len() - 1]);
+        }
+        Ok(out)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn bytes_of_every_length_round_trip_as_the_standard_writes_them() {
+            assert_eq!(encode(b""), "");
+            assert_eq!(encode(b"f"), "Zg==");
+            assert_eq!(encode(b"fo"), "Zm8=");
+            assert_eq!(encode(b"foo"), "Zm9v");
+            assert_eq!(encode(b"foobar"), "Zm9vYmFy");
+            let all: Vec<u8> = (0..=255).rev().collect();
+            for len in 0..all.len() {
+                assert_eq!(decode(&encode(&all[..len])).unwrap(), &all[..len]);
+            }
+            assert!(decode("Zm9v!").is_err());
+            assert!(decode("Z").is_err());
+        }
     }
 }
 

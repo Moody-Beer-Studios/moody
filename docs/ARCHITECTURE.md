@@ -57,7 +57,7 @@ Revisit only if the M0 spikes fail.
 | `moody-core` | Action registry, contexts, undo journal, selection, project I/O, autosave | model |
 | `moody-engine` | Graph compile, RT process, transport, recording, PDC, offline render | model |
 | `moody-dsp` | Built-in processors, resampler, stretch, meters, click generator | — |
-| `moody-plugins` | Scan (out of process), CLAP / VST3 / AU hosting, state, editor windows | — |
+| `moody-plugins` | Scan (out of process), CLAP / VST3 / AU hosting, state, editor windows | dsp, model, engine, core |
 | `moody-analysis` | Peaks, transients, loudness, pitch; cached by content hash | — |
 | `moody-api` | JSON-RPC server over a local socket; MCP server on top of it | core |
 | `moody-script` | Lua runtime bound to the action registry | core |
@@ -131,9 +131,10 @@ Decisions:
   bus, or the master. Master: sum → master fx → master fader → output. The compile orders
   tracks so that every track comes after all that feed it; a send that would close a loop
   is refused by the edit (and left out of a document that has one anyway).
-- Delay compensation: each fx reports its latency when it is made; every input of a bus is
-  delayed up to the latest one (delay lines on a track's way out and on sends; a track's
-  own items are simply read later). A render drops the total latency from its start.
+- Delay compensation: each fx reports its latency when it is made, and a plug-in again when
+  it is restarted; every input of a bus is delayed up to the latest one (delay lines on a
+  track's way out and on sends; a track's own items are simply read later). A render drops
+  the total latency from its start.
   Playback is late by it, and the position shown does not account for that yet.
 - Fx instances and delay lines belong to their ids (`Rack`) and survive plan swaps, so an
   edit while playing resets nothing; parameter changes reach the running instance through
@@ -151,8 +152,33 @@ Decisions:
 - Scanning happens in a helper process, incrementally, in the background, cached. A plugin
   that crashes during scan is marked and skipped; the app is unaffected and start-up never
   waits for it.
+- The helper is `moody-scan`, beside the app; where it is missing (`cargo run -p moody`)
+  the app runs itself as the helper (`moody --moody-scan <bundle>`). The cache sits with
+  the peaks in the cache folder. Start-up shows the cached results at once.
 - Formats: CLAP, VST3, AU (macOS). Built-in processors implement the same internal trait
-  and need no window: their UI is drawn by Moody.
+  (`moody_dsp::fx::Fx`) and need no window: their UI is drawn by Moody.
+- In the document a plug-in is an fx kind of its own: format, id, name (so a missing one
+  can be shown) and its state in base64. Moody never reads the state, so a plug-in that is
+  not installed, or not an effect, or fails to load, keeps its slot and state byte for
+  byte, and the slot passes the sound through.
+- `Plugins` (moody-plugins) lives on the main thread and owns every plug-in's main-thread
+  handle; the engine gets the audio half through its fx factory, which is not `Send`: the
+  compile thread is the plug-ins' main thread, and activation (in `prepare`) asserts it in
+  debug builds. Handles whose audio half is gone (dropped with the last plan that held it,
+  on the main thread) are let go of in `tick`.
+- Settings live in the running instance; the slot's state is a copy, written before every
+  action and every save (so duplicates and copies carry it) without an undo step. A change
+  in a plug-in marks the project changed but is not an undo step, and undo never changes a
+  plug-in's settings. A slot that leaves the plan keeps its last state for when it comes
+  back.
+- A restart (asked for, or a new latency) takes the instance out of the plan; once the
+  audio thread has given back every plan that held it (its `Arc` is the rack's alone) it is
+  prepared again on the main thread and put back with its new latency. The slot passes the
+  sound through meanwhile, a few blocks.
+- While the graph is stopped plug-ins still take parameter changes: the audio thread calls
+  `Fx::idle`, which flushes them.
+- A render makes a second instance of every plug-in with the running one's state, on the
+  calling thread, so it is deterministic and leaves playback alone.
 - Optional per-plugin sandboxing (run in the helper process) is a later milestone; the
   hosting interface is written so the host can be local or remote.
 

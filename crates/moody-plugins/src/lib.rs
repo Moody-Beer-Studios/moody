@@ -1,19 +1,23 @@
 //! Moody's plug-in host: CLAP bundles are scanned in a helper process (`moody-scan`) so a bad
 //! one cannot take the app down, the results are cached, and a scanned plug-in is hosted as an
-//! [`Fx`] with a main-thread [`PluginHandle`] beside it.
+//! [`Fx`] with a main-thread [`PluginHandle`] beside it. [`Plugins`] is what the app holds:
+//! the scan, the handles of the plug-ins in the project, and the factory the engine makes
+//! them with.
 
 mod bundle;
 mod host;
 mod info;
 mod plugin;
-pub mod process;
+mod plugins;
 mod scan;
 
 pub use info::{ParamInfo, PluginInfo, PortInfo};
+pub use moody_dsp::fx::Fx;
 pub use plugin::{ClapFx, ParamChange, PluginHandle, Tick, describe_bundle};
-pub use process::Fx;
+pub use plugins::{Effect, Plugins};
 pub use scan::{
-    BundleScan, Outcome, Progress, Scan, ScanConfig, ScanReport, default_dirs, default_helper, find_bundles, load_cache,
+    BundleScan, Outcome, Progress, SERVE_SCAN, Scan, ScanConfig, ScanReport, default_dirs, default_helper, find_bundles,
+    load_cache, prime_cache, scan_and_exit, serve_scan_if_asked,
 };
 
 /// Why a plug-in could not be loaded or did not do what was asked.

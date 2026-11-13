@@ -13,7 +13,7 @@ use crate::rack::{FxFactory, Rack};
 use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
 use crate::sim::{self, Drive, SimDevice};
 use moody_dsp::resample::Quality;
-use moody_model::{CompositionId, LaneId, Project, TrackId};
+use moody_model::{CompositionId, FxId, LaneId, Project, TrackId};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -172,6 +172,51 @@ impl Engine {
     pub fn set_fx_factory(&mut self, factory: FxFactory) {
         self.rack.set_factory(factory);
         self.recompile();
+    }
+
+    /// Compiles again, as `set_project` does: for fx that could not be made before and
+    /// may be now (a plug-in a scan has just found).
+    pub fn rebuild(&mut self) {
+        self.recompile();
+    }
+
+    /// Prepares the instance of `id` again, for a plug-in that asked to be restarted or
+    /// whose latency changed. The audio thread must not be inside it meanwhile, so it is
+    /// first left out of the plan (its slot passes its input through) and prepared only
+    /// once the audio thread has given back every plan that held it; then it goes back
+    /// in with the latency it reports now. Call it until it returns true: each call
+    /// takes what the audio thread gave back.
+    pub fn restart_fx(&mut self, id: FxId) -> bool {
+        self.control.collect_garbage();
+        let held = self.rack.holding(id);
+        if self.rack.restart(id) {
+            if held {
+                self.install();
+            }
+            return true;
+        }
+        if held {
+            return false;
+        }
+        self.install();
+        // With no stream running, the plan that held it is already gone.
+        self.restart_fx(id)
+    }
+
+    /// Compiles and puts the plan where it plays: sent to the running stream, or into
+    /// the parked processor at its rate when the rack has made fx for that rate.
+    fn install(&mut self) {
+        if self.rate().is_some() {
+            return self.recompile();
+        }
+        let Some(rate) = self.parked.as_ref().map(Processor::rate).filter(|r| self.doc.is_some() && self.rack.rate() == *r)
+        else {
+            return;
+        };
+        let plan = self.compile(rate);
+        if let Some(processor) = &mut self.parked {
+            processor.reconfigure(plan);
+        }
     }
 
     /// Opens the default output device and starts the stream.

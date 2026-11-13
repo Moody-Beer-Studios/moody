@@ -247,6 +247,7 @@ fn a_missing_file_is_reported_and_the_rest_still_opens() {
         settings_path: scratch("missing-cache").join("settings.toml"),
         themes_dir: scratch("missing-cache").join("themes"),
         keymap_path: scratch("missing-cache").join("keymap.toml"),
+        plugin_dirs: Vec::new(),
     };
     let mut reopened = Rig::with_app("missing-reopened", App::new(options));
     for _ in 0..500 {
@@ -4407,7 +4408,7 @@ fn an_fx_is_removed_and_bypassed_from_its_context_menu() {
 }
 
 fn param(rig: &Rig, name: &str) -> Option<f64> {
-    let moody_model::FxKind::Builtin { params, .. } = &rig.tracks()[0].props.fx[0].kind;
+    let moody_model::FxKind::Builtin { params, .. } = &rig.tracks()[0].props.fx[0].kind else { panic!("not a built-in") };
     params.get(name).copied()
 }
 

@@ -19,7 +19,7 @@ pub use crossfade::CROSSFADE_MAX;
 pub use journal::Journal;
 pub use lock::{Held, Lock, host_name};
 pub use record::{Phase, Placement, Punch, Recorded, add_recordings, placement};
-pub use session::{Change, Placed, Selection, Session, Txn, View};
+pub use session::{Change, InstalledPlugin, Placed, Selection, Session, Txn, View};
 pub use store::{Copied, EXTENSION, Store, StoreError, new_idea_dir};
 
 use std::fmt;

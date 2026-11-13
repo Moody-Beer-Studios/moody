@@ -134,6 +134,7 @@ fn pan_text(pan: f64) -> String {
 pub(crate) fn slot_title(slot: &FxSlot) -> String {
     match &slot.kind {
         FxKind::Builtin { name, .. } => builtin(name).map_or_else(|| name.clone(), |b| b.title.to_string()),
+        FxKind::Plugin { name, .. } => name.clone(),
     }
 }
 
@@ -141,6 +142,7 @@ pub(crate) fn slot_title(slot: &FxSlot) -> String {
 fn slot_params(slot: &FxSlot) -> Option<(&'static [ParamDesc], &BTreeMap<String, f64>)> {
     match &slot.kind {
         FxKind::Builtin { name, params } => builtin(name).map(|b| (b.params, params)),
+        FxKind::Plugin { .. } => None,
     }
 }
 

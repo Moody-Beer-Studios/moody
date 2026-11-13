@@ -86,7 +86,7 @@ fn set(p: &mut Project, id: TrackId, change: impl FnOnce(&mut TrackProps)) -> Re
 fn fx_sends_polarity_and_the_master_are_written_and_read_back() {
     let (mut p, [a, b, ..]) = tracks();
     let mut utility = FxSlot::new(FxKind::builtin("utility"));
-    let FxKind::Builtin { params, .. } = &mut utility.kind;
+    let FxKind::Builtin { params, .. } = &mut utility.kind else { unreachable!() };
     params.insert("width".into(), 50.0);
     set(&mut p, a, |props| {
         props.phase = true;
@@ -103,6 +103,27 @@ fn fx_sends_polarity_and_the_master_are_written_and_read_back() {
     let back = Project::from_json(&text).unwrap();
     assert_eq!(back, p);
     assert_eq!(back.to_json(), text);
+}
+
+#[test]
+fn a_plugin_slot_is_written_with_its_name_and_state_and_read_back() {
+    let (mut p, [a, ..]) = tracks();
+    let mut kind = FxKind::plugin(PluginFormat::Clap, "com.vendor.verb", "Verb");
+    assert_eq!(kind.key(), "clap:com.vendor.verb");
+    assert!(kind.plugin_state().is_none());
+    let FxKind::Plugin { state, .. } = &mut kind else { unreachable!() };
+    *state = Some(base64::encode(&[0, 1, 2, 250, 255]));
+    assert_eq!(kind.plugin_state().unwrap().unwrap(), [0, 1, 2, 250, 255]);
+    assert!(kind.same_processor(&FxKind::plugin(PluginFormat::Clap, "com.vendor.verb", "Renamed")));
+    assert!(!kind.same_processor(&FxKind::builtin("com.vendor.verb")));
+    set(&mut p, a, |props| props.fx = vec![FxSlot::new(kind.clone())]).unwrap();
+    let text = p.to_json();
+    assert!(text.contains(r#""plugin": {"#) && text.contains(r#""format": "clap""#) && text.contains(r#""state": "AAEC+v8=""#));
+    let back = Project::from_json(&text).unwrap();
+    assert_eq!(back, p);
+    assert_eq!(back.to_json(), text);
+    let no_id = FxKind::plugin(PluginFormat::Clap, "", "Nothing");
+    assert!(matches!(set(&mut p, a, |props| props.fx = vec![FxSlot::new(no_id)]), Err(Error::Invalid(_))));
 }
 
 #[test]
@@ -147,7 +168,7 @@ fn chains_and_sends_must_be_well_formed() {
     assert!(invalid(set(&mut p, a, |props| props.fx = vec![slot.clone(), slot.clone()])), "one id twice");
     assert!(invalid(set(&mut p, a, |props| props.fx = vec![FxSlot::new(FxKind::builtin(""))])), "no name");
     let mut nan = slot.clone();
-    let FxKind::Builtin { params, .. } = &mut nan.kind;
+    let FxKind::Builtin { params, .. } = &mut nan.kind else { unreachable!() };
     params.insert("gain".into(), f64::NAN);
     assert!(invalid(set(&mut p, a, |props| props.fx = vec![nan])), "a parameter that is no number");
     assert!(invalid(set(&mut p, a, |props| props.sends = vec![Send::new(b, f64::NAN)])));

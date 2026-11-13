@@ -11,6 +11,7 @@ moody-core = { path = "../moody-core" }
 moody-dsp.workspace = true
 moody-engine = { path = "../moody-engine" }
 moody-model.workspace = true
+moody-plugins = { path = "../moody-plugins" }
 serde_json.workspace = true
 toml_edit = "0.25"
 eframe = "0.37.0"

@@ -159,7 +159,9 @@ impl App {
     fn matches(&self, query: &str) -> Vec<Entry> {
         let query = query.trim().to_lowercase();
         let mut found: Vec<(i32, usize, Entry)> = Vec::new();
-        for (n, mut entry) in self.entries().into_iter().enumerate() {
+        // A line per effect, when something is typed: there may be hundreds.
+        let effects = if query.is_empty() { Vec::new() } else { self.effect_entries() };
+        for (n, mut entry) in self.entries().into_iter().chain(effects).enumerate() {
             let score = if query.is_empty() {
                 Some(self.recent.iter().position(|id| *id == entry.id).map_or(0, |used| (RECENT - used) as i32))
             } else {
@@ -205,7 +207,9 @@ impl App {
         self.recent.insert(0, entry.id);
         self.recent.truncate(RECENT);
         self.message.clear();
-        self.run_command(entry.id, args);
+        if !self.add_effect(entry.id) {
+            self.run_command(entry.id, args);
+        }
         if !entry.enabled && self.message.is_empty() {
             self.message = format!("{}: there is nothing to work on", entry.title);
         }

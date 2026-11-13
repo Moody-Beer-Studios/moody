@@ -10,6 +10,10 @@ name = "moody-scan"
 path = "src/bin/moody-scan.rs"
 
 [dependencies]
+moody-core = { path = "../moody-core" }
+moody-dsp.workspace = true
+moody-engine = { path = "../moody-engine" }
+moody-model.workspace = true
 clap-sys = "0.5.0"
 libloading = "0.8.9"
 rtrb = "0.4.1"

@@ -19,6 +19,9 @@ pub trait Fx: Send {
     fn reset(&mut self);
     /// Safe on the audio thread.
     fn set_param(&mut self, id: u32, value: f64);
+    /// On the audio thread in place of `process` while the graph does not run, so that a
+    /// hosted plug-in still takes in parameters set from its window or a strip.
+    fn idle(&mut self) {}
 }
 
 /// What a parameter's number means, for drawing it and its value.

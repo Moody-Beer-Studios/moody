@@ -1972,6 +1972,7 @@ name = "moody"
 version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
+ "moody-plugins",
  "moody-ui",
 ]
 
@@ -2026,6 +2027,10 @@ dependencies = [
  "assert_no_alloc",
  "clap-sys",
  "libloading",
+ "moody-core",
+ "moody-dsp",
+ "moody-engine",
+ "moody-model",
  "rtrb",
  "serde",
  "serde_json",
@@ -2053,6 +2058,7 @@ dependencies = [
  "moody-dsp",
  "moody-engine",
  "moody-model",
+ "moody-plugins",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",

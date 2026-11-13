@@ -31,8 +31,8 @@ use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::bundle::{self, Bundle};
 use crate::host::{Host, Requests, as_audio};
-use crate::process::Fx;
 use crate::{ParamInfo, PluginError, PluginInfo, PortInfo};
+use moody_dsp::fx::Fx;
 
 /// Parameter events one block can carry from the host; more wait for the next block.
 const EVENT_CAPACITY: usize = 512;
@@ -499,15 +499,22 @@ impl PluginHandle {
                 }
             }
         }
-        if Requests::take(&r.flush) && !inst.active.load(Ordering::Acquire) {
+        let active = inst.active.load(Ordering::Acquire);
+        // While active a flush is the audio thread's (`Fx::idle`), so the request waits there.
+        if !active && Requests::take(&r.flush) {
             inst.flush(&mut self.main_events);
         }
-        if Requests::take(&r.tail_changed) && inst.active.load(Ordering::Acquire) {
+        if Requests::take(&r.tail_changed) && active {
             inst.read_tail(f64::from_bits(inst.rate_bits.load(Ordering::Relaxed)));
+        }
+        // A latency is read when the plug-in is activated, so a new one needs a restart.
+        let latency_changed = Requests::take(&r.latency_changed);
+        if latency_changed && active {
+            r.restart.store(true, Ordering::Release);
         }
         let mut tick = Tick {
             restart: r.restart.load(Ordering::Acquire),
-            latency_changed: Requests::take(&r.latency_changed),
+            latency_changed,
             params_changed: r.params_rescan.swap(0, Ordering::AcqRel) != 0,
             state_dirty: Requests::take(&r.state_dirty),
             param_changes: Vec::new(),
@@ -516,6 +523,12 @@ impl PluginHandle {
             tick.param_changes.push(change);
         }
         tick
+    }
+
+    /// Whether its audio half is out there: taken and not dropped yet. Once it is gone the
+    /// handle is all that is left of the plug-in and can be dropped without a care.
+    pub fn audio_alive(&self) -> bool {
+        self.fx.is_none() && Arc::strong_count(&self.instance) > 1
     }
 
     /// Messages the plug-in logged saying Moody misbehaved.
@@ -720,6 +733,11 @@ impl ClapFx {
 impl Fx for ClapFx {
     fn prepare(&mut self, rate: f64, max_block: usize) {
         let inst = self.instance.clone();
+        debug_assert!(
+            inst.host.is_main_thread(),
+            "{} is prepared on a thread other than the one that made it: CLAP activates on the main thread",
+            inst.info.id
+        );
         let restart = Requests::take(&inst.host.requests.restart);
         if self.active && !restart && rate == self.rate && max_block <= self.max_block {
             return;
@@ -748,6 +766,8 @@ impl Fx for ClapFx {
         // SAFETY: latency.get on the main thread while active.
         let latency = unsafe { inst.ext.latency.as_ref().and_then(|l| l.get).map_or(0, |get| get(inst.plugin)) };
         inst.latency.store(latency as usize, Ordering::Relaxed);
+        // What it said while activating is what was just read.
+        Requests::take(&inst.host.requests.latency_changed);
         inst.read_tail(rate);
         inst.active.store(true, Ordering::Release);
     }
@@ -792,6 +812,31 @@ impl Fx for ClapFx {
 
     fn set_param(&mut self, id: u32, value: f64) {
         self.events.push(id, value);
+    }
+
+    /// Delivers what waits for the plug-in through `params.flush`, as CLAP has an active
+    /// plug-in take parameters while it is not processing.
+    fn idle(&mut self) {
+        if !self.active {
+            return;
+        }
+        let asked = Requests::take(&self.instance.host.requests.flush);
+        while let Ok(e) = self.from_main.pop() {
+            self.events.push(e.id, e.value);
+        }
+        if !asked && self.events.params.is_empty() {
+            return;
+        }
+        let plugin = self.instance.plugin;
+        // SAFETY: the extension table lives as long as the plug-in.
+        let flush = unsafe { self.instance.ext.params.as_ref() }.and_then(|p| p.flush);
+        if let Some(flush) = flush {
+            let (input, output) = self.events.lists();
+            // SAFETY: flush on the audio thread of an active plug-in, not during `process`
+            // (the caller runs one or the other); the lists live for the call.
+            as_audio(|| unsafe { flush(plugin, &input, &output) });
+        }
+        self.events.params.clear();
     }
 }
 

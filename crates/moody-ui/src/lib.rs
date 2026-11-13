@@ -15,6 +15,7 @@ mod menubar;
 mod meter;
 mod mixer;
 mod palette;
+mod plugins;
 mod settings;
 mod takes;
 mod theme;

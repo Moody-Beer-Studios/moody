@@ -5,6 +5,7 @@ use moody_engine::{Audio, sim};
 use moody_engine::{Drive, Engine, Fx, FxFactory, KernelCache, Media, Quality, Rack, builtin, compile_in, render};
 use moody_model::*;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 // Any allocation inside `Processor::process` aborts the test run (B-5).
@@ -80,8 +81,8 @@ impl Fx for Counter {
 
 /// The built-ins and the test processors above.
 fn factory() -> FxFactory {
-    Arc::new(|kind: &FxKind| {
-        let FxKind::Builtin { name, params } = kind;
+    Rc::new(|slot: &FxSlot| {
+        let FxKind::Builtin { name, params } = &slot.kind else { return None };
         let fx: Box<dyn Fx> = match name.as_str() {
             "test.late" => Box::new(Late { line: vec![[0.0; 2]; params["frames"] as usize], at: 0 }),
             "test.clip" => Box::new(Clip),

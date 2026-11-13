@@ -1,0 +1,58 @@
+//! The engine's audio callback allocates nothing with a hosted plug-in in the graph, through
+//! parameter changes, restarts, idling, seeks and edits. In a binary of its own because the
+//! checking allocator aborts the process on a violation.
+//!
+//! Only the host's side is checked: the plug-in library has its own allocator.
+
+mod common;
+
+use assert_no_alloc::AllocDisabler;
+use common::studio::*;
+use common::*;
+use serde_json::json;
+
+#[global_allocator]
+static ALLOC: AllocDisabler = AllocDisabler;
+
+#[test]
+fn the_mix_path_with_a_hosted_plugin_never_allocates_on_the_audio_thread() {
+    let mut s = Studio::new();
+    let a = s.track(s.noise, |_| {});
+    let fx = s.add_gain(a);
+    let b = s.track(s.dc, |_| {});
+    s.act("fx.add", json!({ "kind": "clap:moody.test.mono", "track": b.to_string() }));
+    s.act("fx.add", json!({ "kind": GAIN_ID, "track": "master" }));
+    s.engine.set_loop(Some((0.0, 1.0)));
+    for n in 0..30 {
+        if n % 10 == 5 {
+            s.engine.stop();
+        } else if n % 10 == 0 {
+            s.engine.play();
+        }
+        // Values from the main thread while playing and while idle, a latency change and a
+        // restart, which take the slot out of the plan and back.
+        s.plugins.set_param(fx, PARAM_GAIN, 0.5 + n as f64 * 0.05);
+        if n % 7 == 3 {
+            s.plugins.set_param(fx, PARAM_LATENCY, 32.0 * n as f64);
+        }
+        if n % 9 == 4 {
+            s.plugins.set_param(fx, PARAM_RESTART, 1.0);
+        }
+        if n % 6 == 2 {
+            s.act("track.toggle_phase", json!({}));
+        }
+        if n == 12 {
+            s.act("fx.remove", json!({ "fx": fx.to_string() }));
+        }
+        if n == 13 {
+            s.act("edit.undo", json!({}));
+        }
+        if n % 8 == 1 {
+            s.engine.seek(0.25);
+        }
+        s.wait(0.02);
+    }
+    assert!(s.engine.take_peak()[0] > 0.0);
+    assert_eq!(s.value(fx, PARAM_THREAD_ERRORS), Some(0.0));
+    assert!(s.value(fx, PARAM_ACTIVATIONS).unwrap() >= 2.0, "it was restarted");
+}

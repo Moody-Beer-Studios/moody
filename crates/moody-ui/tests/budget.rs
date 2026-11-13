@@ -114,6 +114,7 @@ fn a_sixty_track_project_shows_its_timeline_within_two_seconds() {
         settings_path: home.join("settings.toml"),
         themes_dir: home.join("themes"),
         keymap_path: home.join("keymap.toml"),
+        plugin_dirs: Vec::new(),
     };
 
     // From launch to the frame after the project has been opened and drawn.

@@ -56,6 +56,16 @@ pub struct Selection {
     pub tracks: BTreeSet<TrackId>,
 }
 
+/// A plug-in that a frontend's scan found and `fx.add` can put in a chain. The core does
+/// not scan: what is installed is the frontend's to say.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InstalledPlugin {
+    pub format: moody_model::PluginFormat,
+    pub id: String,
+    pub name: String,
+    pub vendor: String,
+}
+
 /// One entry of the undo or redo stack.
 struct Step {
     title: String,
@@ -89,6 +99,10 @@ pub struct Session {
     /// While a drag is previewed, where `transact` leaves its change instead of `changes`.
     holding: bool,
     held: Option<Change>,
+    /// The plug-ins the frontend found, which `fx.add` offers.
+    installed: Vec<InstalledPlugin>,
+    /// Changed outside the document's edits since the last save: a plug-in's settings.
+    touched: bool,
 }
 
 /// A drag in progress: the action it will end up as has been run with the values so far,
@@ -107,6 +121,8 @@ struct Preview {
 pub struct Txn<'a> {
     project: &'a mut Project,
     pub view: &'a mut View,
+    /// The plug-ins that can be added.
+    pub installed: &'a [InstalledPlugin],
     inverses: Vec<Op>,
     /// The edits that were applied, in order.
     forwards: Vec<Op>,
@@ -252,6 +268,8 @@ impl Session {
             changes: Vec::new(),
             holding: false,
             held: None,
+            installed: Vec::new(),
+            touched: false,
         }
     }
 
@@ -271,12 +289,61 @@ impl Session {
 
     /// Whether the document has changed since `mark_saved` (or since it was opened).
     pub fn dirty(&self) -> bool {
-        self.revision != self.saved
+        self.revision != self.saved || self.touched
     }
 
     /// Records that the document as it is now is on disk.
     pub fn mark_saved(&mut self) {
         self.saved = self.revision;
+        self.touched = false;
+    }
+
+    /// Says that the project has changed where the document does not show it yet: a
+    /// plug-in's settings, which go into the document (`store_fx_state`) when it is saved.
+    /// Nothing is compiled again for it.
+    pub fn touch(&mut self) {
+        self.touched = true;
+    }
+
+    /// Writes a plug-in's state into its slot, wherever the slot is. Not an undo step:
+    /// undo never changes a plug-in's settings, and the state written here is what the
+    /// running plug-in holds anyway. The crash journal gets it as a change of its own.
+    /// Returns false when there is no such plug-in slot or it holds that state already.
+    pub fn store_fx_state(&mut self, id: moody_model::FxId, state: Option<String>) -> bool {
+        let set = |fx: &mut Vec<moody_model::FxSlot>| {
+            let slot = fx.iter_mut().find(|s| s.id == id)?;
+            let moody_model::FxKind::Plugin { state: stored, .. } = &mut slot.kind else { return None };
+            (*stored != state).then(|| *stored = state.clone())
+        };
+        let mut op = None;
+        for composition in &self.project.compositions {
+            for (track, _) in composition.tracks_flat() {
+                let mut props = track.props.clone();
+                if set(&mut props.fx).is_some() {
+                    op = Some(Op::SetTrack { id: track.id, props });
+                }
+            }
+            let mut props = composition.props.clone();
+            if set(&mut props.master.fx).is_some() {
+                op = Some(Op::SetComposition { id: composition.id, props });
+            }
+        }
+        let Some(op) = op else { return false };
+        if op.clone().apply(&mut self.project).is_err() {
+            return false;
+        }
+        self.changes.push(Change { title: "Plug-in settings".into(), ops: vec![op] });
+        self.revision += 1;
+        true
+    }
+
+    /// Tells `fx.add` which plug-ins there are to add.
+    pub fn set_installed(&mut self, plugins: Vec<InstalledPlugin>) {
+        self.installed = plugins;
+    }
+
+    pub fn installed(&self) -> &[InstalledPlugin] {
+        &self.installed
     }
 
     /// Goes up by one every time the document changes, undo and redo included.
@@ -386,7 +453,13 @@ impl Session {
     fn transact<T>(&mut self, title: &str, f: impl FnOnce(&mut Txn) -> Result<T, Error>) -> Result<T, Error> {
         let before = self.view.clone();
         let takes: Vec<Track> = self.project.all_tracks().into_iter().filter(|t| t.has_takes()).cloned().collect();
-        let mut txn = Txn { project: &mut self.project, view: &mut self.view, inverses: Vec::new(), forwards: Vec::new() };
+        let mut txn = Txn {
+            project: &mut self.project,
+            view: &mut self.view,
+            installed: &self.installed,
+            inverses: Vec::new(),
+            forwards: Vec::new(),
+        };
         let result = f(&mut txn).and_then(|value| txn.fit_comps(&takes).map(|()| value));
         let (mut inverses, forwards) = (txn.inverses, txn.forwards);
         inverses.reverse();

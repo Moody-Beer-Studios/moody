@@ -131,6 +131,7 @@ impl Rig {
             settings_path: dirs.join("settings.toml"),
             themes_dir: dirs.join("themes"),
             keymap_path: dirs.join("keymap.toml"),
+            plugin_dirs: Vec::new(),
         };
         let mut rig = Self::with_app(test, App::new(options));
         for _ in 0..3 {
