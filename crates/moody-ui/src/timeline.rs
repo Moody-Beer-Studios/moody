@@ -358,7 +358,8 @@ fn meter_strip(right: f32, y0: f32, y1: f32) -> Rect {
 /// mute, solo and record-arm buttons and, at the right edge over the whole row, the meter.
 /// In a row of `TWO_LINES` or more a second line under the name holds the input, the freeze
 /// button and the channel format, laid left to right, and the takes control under the
-/// buttons; what does not fit before the meter is left out. Drawing, pressing and the tests
+/// buttons; what does not fit before the meter is left out. A click track records nothing,
+/// so it has no record-arm button and no input; the rest stay where they are on any track. Drawing, pressing and the tests
 /// all go by this, so they cannot drift apart.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HeaderLayout {
@@ -371,8 +372,10 @@ pub struct HeaderLayout {
     pub triangle: Rect,
     /// Where the name is drawn, edited, and clicked to edit.
     pub name: Rect,
-    /// Mute, solo and record-arm, when the row is tall enough for buttons.
-    pub buttons: Option<[Rect; 3]>,
+    /// Mute and solo, when the row is tall enough for buttons.
+    pub buttons: Option<[Rect; 2]>,
+    /// Record-arm, right of solo, on a track that can record.
+    pub arm: Option<Rect>,
     pub meter: Rect,
     /// Line 2: the input the track records from, which opens the menu of inputs.
     pub input: Option<Rect>,
@@ -393,8 +396,9 @@ const FORMAT_W: f32 = 30.0;
 const TAKES_W: f32 = 30.0;
 
 /// The layout of the header of a row spanning `y0..y0 + h` whose header ends at `right`,
-/// at `depth` in the tree. `takes` says whether the track has takes.
-fn header_layout(track: TrackId, right: f32, y0: f32, h: f32, depth: usize, takes: bool) -> HeaderLayout {
+/// at `depth` in the tree. `takes` says whether the track has takes, `records` whether it
+/// can record (it is not a click track).
+fn header_layout(track: TrackId, right: f32, y0: f32, h: f32, depth: usize, takes: bool, records: bool) -> HeaderLayout {
     let left = right + 1.0 - HEADER_W;
     let y1 = y0 + h - 1.0;
     let two_lines = h >= TWO_LINES;
@@ -404,7 +408,8 @@ fn header_layout(track: TrackId, right: f32, y0: f32, h: f32, depth: usize, take
     let indent = left + 8.0 + depth as f32 * 12.0;
     let triangle = Rect::from_center_size(pos2(indent + 11.0, cy), egui::vec2(14.0, 20.0));
     let at = |x: f32, cy: f32| Rect::from_center_size(pos2(right - METER_ROOM - 18.0 - x, cy), BUTTON);
-    let buttons = (h >= 20.0).then(|| [at(44.0, cy), at(22.0, cy), at(0.0, cy)]);
+    let buttons = (h >= 20.0).then(|| [at(44.0, cy), at(22.0, cy)]);
+    let arm = buttons.filter(|_| records).map(|_| at(0.0, cy));
     let name_left = indent + 18.0;
     let name_right = buttons.map_or(right - 7.0, |b| b[0].left() - 4.0);
     let (top, bottom) = if two_lines { (cy - 11.0, cy + 11.0) } else { (y0, y1) };
@@ -417,6 +422,7 @@ fn header_layout(track: TrackId, right: f32, y0: f32, h: f32, depth: usize, take
         triangle,
         name,
         buttons,
+        arm,
         meter,
         input: None,
         freeze: None,
@@ -441,7 +447,8 @@ fn header_layout(track: TrackId, right: f32, y0: f32, h: f32, depth: usize, take
         x = r.right() + 4.0;
         (r.right() <= end).then_some(r)
     };
-    layout.input = place(INPUT_W);
+    // A click track keeps the input's room empty, so that F and the format line up.
+    layout.input = place(INPUT_W).filter(|_| records);
     layout.freeze = place(BUTTON.x);
     layout.format = place(FORMAT_W);
     layout
@@ -834,8 +841,9 @@ impl App {
     /// Where the parts of the header of the track on `row` are on screen.
     pub(crate) fn header_layout(&self, lanes: Rect, row: &Row) -> HeaderLayout {
         let y0 = lanes.top() + row.top - self.scroll_y;
-        let takes = self.session.project().track(row.track).is_some_and(|t| t.has_takes());
-        header_layout(row.track, lanes.left() - 1.0, y0, row.h, row.depth, takes)
+        let track = self.session.project().track(row.track);
+        let (takes, records) = track.map_or((false, true), |t| (t.has_takes(), !t.is_click()));
+        header_layout(row.track, lanes.left() - 1.0, y0, row.h, row.depth, takes, records)
     }
 
     /// As `header_layout`, for the row at `row` in the track list.
@@ -1675,12 +1683,12 @@ impl App {
                 if let Some((row, head)) = row.and_then(|row| Some((row, self.header_at(lanes, row)?))) {
                     let track = head.track;
                     // The buttons, by the action each runs.
-                    let [mute, solo, arm] = head.buttons.map_or([None; 3], |b| b.map(Some));
+                    let [mute, solo] = head.buttons.map_or([None; 2], |b| b.map(Some));
                     let buttons = [
                         (head.freeze, "track.toggle_freeze"),
                         (mute, "track.toggle_mute"),
                         (solo, "track.toggle_solo"),
-                        (arm, "track.toggle_arm"),
+                        (head.arm, "track.toggle_arm"),
                         (head.format, "track.set_format"),
                     ];
                     let button = buttons.iter().find(|(r, _)| r.is_some_and(|r| r.contains(p))).map(|(_, action)| *action);
@@ -2162,9 +2170,9 @@ impl App {
             }
             let small = FontId::proportional(10.0);
             if let Some(buttons) = layout.buttons {
-                let states =
-                    [("M", props.mute, app.theme.muted), ("S", props.solo, app.theme.solo), ("R", props.armed, app.theme.armed)];
-                for (button, (label, on, lit)) in buttons.into_iter().zip(states) {
+                let states = [("M", props.mute, app.theme.muted), ("S", props.solo, app.theme.solo)];
+                let arm = layout.arm.map(|r| (r, ("R", props.armed, app.theme.armed)));
+                for (button, (label, on, lit)) in buttons.into_iter().zip(states).chain(arm) {
                     head_clip.rect_filled(button, 3.0, if on { lit } else { quiet });
                     let ink = if on { app.theme.bg } else { app.theme.dim };
                     head_clip.text(button.center(), Align2::CENTER_CENTER, label, small.clone(), ink);

@@ -864,6 +864,32 @@ fn click_toggle_adds_a_click_track_at_the_top_and_then_mutes_it() {
 }
 
 #[test]
+fn a_click_track_is_never_armed_and_takes_no_input() {
+    let mut f = fixture();
+    f.s.run("click.toggle", Value::Null).unwrap();
+    let click = click_track(&f.s).unwrap().id;
+    let undo = f.s.undo_title().map(str::to_string);
+
+    // Alone it is refused in words, and nothing changes.
+    f.s.view_mut().selection.tracks = [click].into();
+    let Err(Error::Refused(why)) = f.s.run("track.toggle_arm", Value::Null) else { panic!("arming the click was not refused") };
+    assert_eq!(why, "“Click” is a click track: it has nothing to record");
+    assert!(matches!(f.s.run("track.set_input", json!({ "first": 2 })), Err(Error::Refused(_))));
+    assert_eq!(f.s.undo_title().map(str::to_string), undo);
+
+    // With others it is passed over, and does not count towards "all on".
+    f.s.view_mut().selection.tracks = [click, f.first, f.second].into();
+    f.s.run("track.toggle_arm", Value::Null).unwrap();
+    f.s.run("track.set_input", json!({ "first": 2 })).unwrap();
+    let click_props = click_track(&f.s).unwrap().props.clone();
+    assert!(!click_props.armed && click_props.input.is_none());
+    let others: Vec<_> = f.s.project().all_tracks().into_iter().filter(|t| !t.is_click()).map(|t| t.props.clone()).collect();
+    assert!(others.iter().all(|p| p.armed && p.input.is_some_and(|i| i.first == 2)));
+    f.s.run("track.toggle_arm", Value::Null).unwrap();
+    assert!(f.s.project().all_tracks().iter().all(|t| !t.props.armed), "a second press disarms them");
+}
+
+#[test]
 fn click_regions_are_added_at_the_cursor_bar_and_get_patterns() {
     let mut f = fixture();
     assert!(!f.s.enabled("click.add_region"), "it needs a track");

@@ -102,7 +102,10 @@ button, not a menu item, drawn in every state) and the channel format as a word,
 that shows them under the buttons. A row too low for two lines (under 46 points) keeps the
 first line, centred, and the second is neither drawn nor clicked: its controls are in the
 context menu and the palette. What does not fit on the second line before the meter, deep in
-a tree, is left out the same way. Sub-lanes (takes, automation, CC) are indented under their
+a tree, is left out the same way. A click track records nothing: it has no `R` and no input,
+with their places left empty so that the rest lines up, and arming it is refused in words
+(passed over when other tracks are armed with it; a file that has it armed records nothing
+on it). Sub-lanes (takes, automation, CC) are indented under their
 track with a quieter header. Dragging a header reorders the track, or puts it in a folder
 when let go on the middle of another; when it is one of several selected headers they all
 go, in their order, as one step. Every track has a height of its own: dragging the lower

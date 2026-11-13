@@ -524,9 +524,14 @@ pub fn standard() -> Vec<ActionDef> {
                 return Err(Error::Refused("inputs are counted in whole numbers from 1".into()));
             }
             let input = Input { first: first as u16, count: count as u16 };
-            each_track(t, |props| props.input = Some(input))
+            let tracks = recording_tracks(t)?;
+            each_of(t, &tracks, |props| props.input = Some(input))
         }),
-        edit("track.toggle_arm", "Arm or disarm tracks", GLOBAL, &[], has_tracks, |t, _| toggle_tracks(t, |p| &mut p.armed)),
+        edit("track.toggle_arm", "Arm or disarm tracks", GLOBAL, &[], has_tracks, |t, _| {
+            let tracks = recording_tracks(t)?;
+            let all_on = tracks.iter().filter_map(|id| t.project().track(*id)).all(|track| track.props.armed);
+            each_of(t, &tracks, |props| props.armed = !all_on)
+        }),
         edit("click.toggle", "Click on or off", GLOBAL, &[], always, toggle_click),
         edit("click.add_region", "Add click region", GLOBAL, CLICK_BARS, has_tracks, add_click_region),
         edit("click.set_pattern", "Set click pattern", TIMELINE, PATTERN, has_items, set_click_pattern),
@@ -1196,7 +1201,25 @@ fn each_item(t: &mut Txn, change: impl Fn(&mut Item, f64)) -> Result<(), Error> 
 }
 
 pub(crate) fn each_track(t: &mut Txn, change: impl Fn(&mut TrackProps)) -> Result<(), Error> {
-    for id in t.view.selection.tracks.clone() {
+    let tracks: Vec<TrackId> = t.view.selection.tracks.iter().copied().collect();
+    each_of(t, &tracks, change)
+}
+
+/// The selected tracks that can record. A click track has nothing to record: it is passed
+/// over, and refused when it is all there is.
+fn recording_tracks(t: &Txn) -> Result<Vec<TrackId>, Error> {
+    let selected: Vec<&Track> = t.view.selection.tracks.iter().filter_map(|id| t.project().track(*id)).collect();
+    let tracks: Vec<TrackId> = selected.iter().filter(|track| !track.is_click()).map(|track| track.id).collect();
+    match selected.iter().find(|track| track.is_click()) {
+        Some(click) if tracks.is_empty() => {
+            Err(Error::Refused(format!("“{}” is a click track: it has nothing to record", click.props.name)))
+        }
+        _ => Ok(tracks),
+    }
+}
+
+fn each_of(t: &mut Txn, tracks: &[TrackId], change: impl Fn(&mut TrackProps)) -> Result<(), Error> {
+    for &id in tracks {
         let Some(track) = t.project().track(id) else { continue };
         let mut props = track.props.clone();
         change(&mut props);

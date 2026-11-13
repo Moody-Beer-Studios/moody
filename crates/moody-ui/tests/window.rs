@@ -194,7 +194,9 @@ fn a_squeezed_row_shows_only_its_first_line_and_its_second_cannot_be_clicked() {
 fn header_buttons_and_track_keys() {
     let mut rig = Rig::new("headers");
     // Mute, solo and arm sit at the right of the header, in that order.
-    let button = |rig: &Rig, n: usize, row: usize| rig.head(row).buttons.unwrap()[n].center();
+    let button = |rig: &Rig, n: usize, row: usize| {
+        if n == 2 { rig.head(row).arm.unwrap() } else { rig.head(row).buttons.unwrap()[n] }.center()
+    };
     rig.click(button(&rig, 0, 1), NONE);
     rig.click(button(&rig, 1, 0), NONE);
     rig.click(button(&rig, 2, 0), NONE);
@@ -894,6 +896,48 @@ fn c_adds_a_click_track_and_then_mutes_it() {
     rig.key(Key::C, NONE);
     assert!(rig.tracks()[0].props.mute);
     assert_eq!(rig.tracks().len(), 3);
+}
+
+#[test]
+fn a_click_track_header_has_no_record_arm_or_input_and_its_place_does_nothing() {
+    let mut rig = Rig::new("click-header");
+    rig.key(Key::C, NONE);
+    let (click, other) = (rig.head(0), rig.head(1));
+    assert!(rig.tracks()[0].is_click() && click.two_lines);
+    assert!(click.arm.is_none() && click.input.is_none());
+    let header = |rig: &Rig, row| rig.row_rect(row).with_max_x(rig.app.layout().lanes.left());
+    assert_eq!(rig.texts_in(header(&rig, 0)), ["Click", "M", "S", "F", "stereo"]);
+    assert_eq!(rig.texts_in(header(&rig, 1)), ["click-header-one", "M", "S", "R", "in 1", "F", "stereo"]);
+    // What it keeps lines up with the other tracks.
+    let xs = |r: Option<egui::Rect>| r.map(|r| (r.left(), r.right()));
+    for n in 0..2 {
+        assert_eq!(xs(click.buttons.map(|b| b[n])), xs(other.buttons.map(|b| b[n])));
+    }
+    assert_eq!((xs(click.freeze), xs(click.format)), (xs(other.freeze), xs(other.format)));
+
+    // A press where R and the input would be arms nothing and opens no menu.
+    let y = |r: egui::Rect| click.buttons.unwrap()[0].center().y + r.center().y - other.buttons.unwrap()[0].center().y;
+    let (arm, input) = (other.arm.unwrap(), other.input.unwrap());
+    rig.click(pos2(arm.center().x, y(arm)), NONE);
+    rig.click(pos2(input.center().x, y(input)), NONE);
+    assert!(rig.app.input_menu().is_empty());
+    assert!(rig.tracks().iter().all(|t| !t.props.armed));
+}
+
+#[test]
+fn a_click_track_armed_in_its_file_does_not_record() {
+    let mut rig = Rig::new("click-armed");
+    rig.key(Key::C, NONE);
+    // As a project saved before arming a click was refused would have it.
+    let mut track = rig.tracks()[0].clone();
+    track.props.armed = true;
+    let op = moody_model::Op::SetTrack { id: track.id, props: track.props };
+    rig.app.session_mut().edit("Arm the click", |t| t.apply(op)).unwrap();
+    rig.frame(vec![], NONE);
+    // `R` finds no track to record on, so it makes one, as in an empty project.
+    rig.key(Key::R, NONE);
+    let names: Vec<&str> = rig.tracks().iter().filter(|t| t.props.armed).map(|t| t.props.name.as_str()).collect();
+    assert_eq!(names, ["Click", "Audio 4"]);
 }
 
 #[test]

@@ -115,6 +115,12 @@ fn record_mutes(recording: Option<&Recording>) -> Vec<RecordMute> {
     r.tracks.iter().map(|track| RecordMute { track: *track, from: r.punch.from, until: r.punch.to }).collect()
 }
 
+/// Whether `track` records: it is armed and is not a click track, which a file may still
+/// have armed from before arming one was refused.
+fn records(track: &Track) -> bool {
+    track.props.armed && !track.is_click()
+}
+
 /// Which armed tracks hear their input (R-8), by the `monitoring` setting: never (`off`),
 /// whenever the input is open (`always`), or tape-style (`tape`): while the transport is
 /// stopped, and while recording only from the punch-in to the punch-out point, the very
@@ -711,7 +717,7 @@ impl App {
         let tracks: Vec<(TrackId, Option<Input>, usize)> = composition
             .map(|c| {
                 let all = c.tracks_flat().into_iter();
-                let input = |t: &moody_model::Track| t.props.armed.then(|| t.props.input.unwrap_or(DEFAULT_INPUT));
+                let input = |t: &moody_model::Track| records(t).then(|| t.props.input.unwrap_or(DEFAULT_INPUT));
                 all.map(|(t, _)| (t.id, input(t), t.props.format.channels())).collect()
             })
             .unwrap_or_default();
@@ -817,9 +823,10 @@ impl App {
         self.looping = !self.looping;
     }
 
+    /// The tracks that record when `R` is pressed, and hear their input.
     fn armed(&self) -> Vec<&Track> {
         let composition = self.session.project().composition(self.session.view().composition);
-        composition.map(|c| c.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| t.props.armed).collect()).unwrap_or_default()
+        composition.map(|c| c.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| records(t)).collect()).unwrap_or_default()
     }
 
     /// The inputs a track can be given: every channel of the input device on its own,
