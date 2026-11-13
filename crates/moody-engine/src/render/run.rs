@@ -11,7 +11,7 @@ use crate::plan::{KernelCache, Plan, compile_in};
 use crate::processor::{MAX_BLOCK, Processor, Tap};
 use crate::rack::Rack;
 use moody_dsp::resample::Quality;
-use moody_model::{CompositionId, Project};
+use moody_model::{CompositionId, Op, Project, TrackId};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
@@ -41,7 +41,37 @@ impl Job {
     /// input, a recording's mutes or an audition.
     pub fn compile(&self, rack: &mut Rack) -> Plan {
         let mut kernels = KernelCache::default();
-        compile_in(&self.project, self.composition, &self.media, self.rate as f64, Quality::Offline, &mut kernels, rack)
+        let project = self.heard();
+        compile_in(&project, self.composition, &self.media, self.rate as f64, Quality::Offline, &mut kernels, rack)
+    }
+
+    /// The project as the job hears it. A job of nothing but click tracks (the "Click"
+    /// preset, M-6) hears them whether they are muted or another track is soloed: the
+    /// click is switched off in the room far more often than it is meant to be left out
+    /// of its own file. Anything else hears mute and solo as they are.
+    fn heard(&self) -> std::borrow::Cow<'_, Project> {
+        let clicks: Vec<TrackId> = self
+            .files
+            .iter()
+            .map(|f| match f.source {
+                Source::Track(id) if self.project.track(id).is_some_and(|t| t.is_click()) => Some(id),
+                _ => None,
+            })
+            .collect::<Option<_>>()
+            .unwrap_or_default();
+        if clicks.is_empty() {
+            return std::borrow::Cow::Borrowed(&self.project);
+        }
+        let mut project = self.project.clone();
+        let ids: Vec<TrackId> = project.all_tracks().iter().map(|t| t.id).collect();
+        for id in ids {
+            let Some(mut props) = project.track(id).map(|t| t.props.clone()) else { continue };
+            props.solo = false;
+            props.mute &= !clicks.contains(&id);
+            // Only mute and solo change, so this cannot fail.
+            let _ = Op::SetTrack { id, props }.apply(&mut project);
+        }
+        std::borrow::Cow::Owned(project)
     }
 }
 

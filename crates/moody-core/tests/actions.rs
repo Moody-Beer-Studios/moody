@@ -877,7 +877,7 @@ fn click_regions_are_added_at_the_cursor_bar_and_get_patterns() {
     assert!(matches!(f.s.run("click.add_region", json!({ "bars": 0.5 })), Err(Error::Refused(_))));
 
     f.s.run("click.set_pattern", json!({ "subdivision": 2, "sound": "rim", "accents": "1, 0.2,0.5" })).unwrap();
-    let pattern = ClickPattern { subdivision: 2, accents: vec![1.0, 0.2, 0.5], sound: ClickSound::Rim };
+    let pattern = ClickPattern { subdivision: 2, accents: vec![1.0, 0.2, 0.5], sound: ClickSound::Rim, bars: vec![] };
     let second = f.s.view().selection.items.iter().next().copied().unwrap();
     assert_eq!(item(&f.s, second).click_pattern(), Some(&pattern));
     assert_eq!(item(&f.s, placed.id).click_pattern(), Some(&ClickPattern::default()), "only the selection changes");
@@ -924,6 +924,84 @@ fn click_regions_split_trim_slip_duplicate_and_glue() {
     f.s.run("item.duplicate", Value::Null).unwrap();
     let copy = item(&f.s, *f.s.view().selection.items.iter().next().unwrap());
     assert_eq!((copy.start, &copy.content), (3.0, &item(&f.s, id).content));
+}
+
+#[test]
+fn a_bar_of_a_click_region_gets_its_own_pattern_as_one_undo_step_and_gives_it_back() {
+    let mut f = fixture();
+    f.s.view_mut().selection.tracks = [f.second].into();
+    // Four bars of 4/4 at 120 bpm from 0 s: two seconds a bar.
+    f.s.run("click.add_region", json!({ "bars": 4 })).unwrap();
+    let id = *f.s.view().selection.items.iter().next().unwrap();
+    f.s.run("click.set_bar", json!({ "at_bar": 2, "levels": "1, 0, 0.3, 0" })).unwrap();
+    assert_eq!(f.s.undo_title(), Some("Set the click of a bar"));
+    let tempo = f.s.project().compositions[0].props.tempo.clone();
+    let pattern = item(&f.s, id).click_pattern().unwrap().clone();
+    let bar = |from: f64| pattern.clicks(&tempo, from, from + 2.0).iter().map(|c| c.level).collect::<Vec<_>>();
+    assert_eq!(bar(0.0), [1.0, 0.6, 0.6, 0.6], "the first bar plays the region's pattern");
+    assert_eq!(bar(2.0), [1.0, 0.0, 0.3, 0.0], "the second its own, with silent beats");
+
+    // Eighths in the third bar, from the cursor: the default levels of eighths.
+    f.s.run("cursor.set", json!({ "seconds": 4.5 })).unwrap();
+    f.s.run("click.set_bar", json!({ "subdivision": 2 })).unwrap();
+    let pattern = item(&f.s, id).click_pattern().unwrap().clone();
+    let third = pattern.clicks(&tempo, 4.0, 6.0);
+    assert_eq!(third.len(), 8);
+    assert_eq!(third[1].secs, 4.25);
+    assert_eq!(pattern.bars.iter().map(|b| b.bar).collect::<Vec<_>>(), [1, 2], "kept by the song's bar, from 0");
+
+    // The region's own pattern changes; the bars of their own stay.
+    f.s.run("click.set_pattern", json!({ "sound": "rim" })).unwrap();
+    assert_eq!(item(&f.s, id).click_pattern().unwrap().bars.len(), 2);
+
+    for bad in [
+        json!({ "at_bar": 2, "levels": "1, 1, 1, 1, 1" }),
+        json!({ "at_bar": 2, "levels": "2" }),
+        json!({ "at_bar": 2, "subdivision": 17 }),
+        json!({ "at_bar": 9 }),
+        json!({ "at_bar": 1.5 }),
+    ] {
+        assert!(matches!(f.s.run("click.set_bar", bad.clone()), Err(Error::Refused(_))), "{bad}");
+    }
+    f.s.run("click.reset_bar", json!({ "at_bar": 2 })).unwrap();
+    assert_eq!(item(&f.s, id).click_pattern().unwrap().bars.iter().map(|b| b.bar).collect::<Vec<_>>(), [2]);
+    f.s.undo();
+    assert_eq!(item(&f.s, id).click_pattern().unwrap().bars.len(), 2, "undone");
+}
+
+#[test]
+fn a_bar_follows_a_signature_change_and_split_pieces_with_edited_bars_still_glue() {
+    let mut f = fixture();
+    f.s.view_mut().selection.tracks = [f.second].into();
+    f.s.run("click.add_region", json!({ "bars": 4 })).unwrap();
+    let id = *f.s.view().selection.items.iter().next().unwrap();
+    f.s.run("click.set_bar", json!({ "at_bar": 3, "levels": "1, 0, 0, 0.3" })).unwrap();
+    // The bar becomes 3/4, then 5/4: it plays what it has room for, then the default.
+    let levels = |s: &Session| {
+        let tempo = &s.project().compositions[0].props.tempo;
+        let pattern = item(s, id).click_pattern().unwrap().clone();
+        let start = tempo.bar_start_secs(2);
+        let end = tempo.bar_start_secs(3);
+        pattern.clicks(tempo, start, end).iter().map(|c| c.level).collect::<Vec<_>>()
+    };
+    f.s.run("tempo.set_signature", json!({ "beats_per_bar": 3, "beat_unit": 4, "at_bar": 3 })).unwrap();
+    assert_eq!(levels(&f.s), [1.0, 0.0, 0.0]);
+    f.s.run("tempo.set_signature", json!({ "beats_per_bar": 5, "beat_unit": 4, "at_bar": 3 })).unwrap();
+    assert_eq!(levels(&f.s), [1.0, 0.0, 0.0, 0.3, 0.6]);
+
+    // Split in the second bar, then a bar of each piece changed where it is heard.
+    f.s.run("cursor.set", json!({ "seconds": 3.0 })).unwrap();
+    f.s.run("item.split_at_cursor", Value::Null).unwrap();
+    let pieces: Vec<ItemId> = f.s.project().compositions[0].tracks[1].items().map(|i| i.id).collect();
+    select(&mut f.s, &[pieces[0]]);
+    f.s.run("click.set_bar", json!({ "at_bar": 1, "levels": "1, 1, 1, 1" })).unwrap();
+    select(&mut f.s, &[pieces[1]]);
+    f.s.run("click.reset_bar", json!({ "at_bar": 3 })).unwrap();
+    select(&mut f.s, &pieces);
+    f.s.run("item.glue", Value::Null).unwrap();
+    let glued = item(&f.s, pieces[0]);
+    let bars: Vec<u32> = glued.click_pattern().unwrap().bars.iter().map(|b| b.bar).collect();
+    assert_eq!(bars, [0], "each piece's bars where it played them");
 }
 
 #[test]

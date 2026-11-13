@@ -331,6 +331,28 @@ fn clicks_fall_on_the_beats_of_the_tempo_map() {
 }
 
 #[test]
+fn bars_of_their_own_are_written_only_when_there_are_some_and_checked_when_read() {
+    let (mut p, _, item) = click_project();
+    assert!(!p.to_json().contains("\"bars\""), "a pattern without them reads as before");
+    let mut changed = item.clone();
+    let Content::Click(pattern) = &mut changed.content else { unreachable!() };
+    pattern.set_bar(1, Some(BarClick { bar: 1, subdivision: 2, levels: vec![1.0, 0.0] }));
+    assert_eq!(pattern.bar_levels(1, 4), (2, vec![1.0, 0.0, 0.6, 0.3, 0.6, 0.3, 0.6, 0.3]));
+    assert_eq!(pattern.bar_levels(0, 3), (1, vec![1.0, 0.6, 0.6]));
+    Op::SetItem(changed.clone()).apply(&mut p).unwrap();
+    let text = p.to_json();
+    assert!(text.contains("\"bars\""));
+    assert_eq!(Project::from_json(&text).unwrap(), p);
+
+    let Content::Click(pattern) = &mut changed.content else { unreachable!() };
+    pattern.bars.push(BarClick { bar: 0, subdivision: 1, levels: vec![] });
+    assert!(Op::SetItem(changed.clone()).apply(&mut p).is_err(), "out of order");
+    let Content::Click(pattern) = &mut changed.content else { unreachable!() };
+    pattern.bars = vec![BarClick { bar: 4, subdivision: 0, levels: vec![] }];
+    assert!(Op::SetItem(changed).apply(&mut p).is_err(), "no clicks a beat");
+}
+
+#[test]
 fn a_click_region_has_no_source_and_trims_outward_freely() {
     let (mut p, lane, item) = click_project();
     assert_eq!((item.source(), item.offset()), (None, None));

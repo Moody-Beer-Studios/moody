@@ -170,8 +170,9 @@ const HEADER: &str = "\
 ";
 
 impl Preset {
-    /// "Master" (the master over the song) and "Stems" (every top-level track over the song,
-    /// before the master).
+    /// "Master" (the master over the song), "Stems" (every top-level track over the song,
+    /// before the master) and "Click" (each click track over the song, mono, with no
+    /// tail: the file a live rig plays to the band, M-6).
     pub fn builtins() -> Vec<Preset> {
         let preset = |name: &str, source| Preset {
             name: name.into(),
@@ -181,7 +182,10 @@ impl Preset {
             ranges: vec![RangeSpec::Song],
             cells: Vec::new(),
         };
-        vec![preset("Master", SourceSpec::Master), preset("Stems", SourceSpec::AllStems)]
+        let mut click = preset("Click", SourceSpec::Click);
+        click.settings.channels = Channels::Mono;
+        click.settings.tail = Some(0.0);
+        vec![preset("Master", SourceSpec::Master), preset("Stems", SourceSpec::AllStems), click]
     }
 
     pub fn parse(name: &str, place: Place, text: &str) -> Result<Preset, String> {

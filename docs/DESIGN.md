@@ -411,6 +411,24 @@ All editing is non-destructive: items are windows onto immutable source files.
   pattern: subdivision, accents, sounds, count-in. Zoomed out, a region draws fewer ticks:
   the beats, then the bar starts, then every 2nd, 4th... bar. Patterns can change per bar. Because it
   is a track, the click can be routed to its own output, automated, frozen and exported.
+- **As built (M-5, M-6).** A bar can have a pattern of its own: its clicks per beat and
+  the level of each click, from 0 (silent) to 1 (an accent, the higher sound). It is kept
+  by the song's bar, as the clicks are, so trimming, splitting and moving the region never
+  shift it against the music; a duplicate placed elsewhere does not carry it. A signature
+  change that makes the bar longer plays the region's levels past the stored ones; a
+  shorter bar plays what fits. Split pieces glue again, each keeping the bars it plays.
+  The **Click panel** (Song ▸ "Edit the click per bar", or the palette) shows
+  the bars of the selected click region side by side, each click a column as tall as it
+  is loud, accents in the accent colour and a silent one a dot. A drag in a bar sets the
+  clicks under the pointer, snapped to accent, beat, between and silent (`⌘` any level in
+  twentieths), one undo step per drag; the buttons under a bar split its beats in 1 to 4;
+  a click on its number moves the playhead there and a double click gives the bar back to
+  the region; the row on top sets the region's sound and split. An own bar is outlined in
+  the accent. The actions are `click.set_bar` and `click.reset_bar`. In the lane a silent
+  click is a gap. The built-in render preset **Click** renders each click track over the
+  song, mono and with no tail; a job of nothing but click tracks hears them even while
+  muted (`C`) or while another track is soloed, as the click is switched off in the room
+  far more often than it is meant to be missing from its own file.
 - Each item is either *musical* (follows tempo changes) or *absolute* (stays at its time).
   Audio defaults to musical position without stretching; MIDI is always musical.
 

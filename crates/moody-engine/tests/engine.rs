@@ -433,6 +433,26 @@ fn subdivisions_click_between_the_beats() {
 }
 
 #[test]
+fn a_bar_with_its_own_pattern_plays_it_with_silent_beats_silent_and_without_allocating() {
+    // The processor runs under the allocator that aborts on any allocation (B-5).
+    let mut rig = Rig::new();
+    let mut pattern = ClickPattern::default();
+    // Bar 2 (from 2 s): eighths, only the first and the fourth heard, the fourth an accent.
+    let levels = vec![0.6, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+    pattern.set_bar(1, Some(BarClick { bar: 1, subdivision: 2, levels }));
+    // Bar 3 (from 4 s): silent.
+    pattern.set_bar(2, Some(BarClick { bar: 2, subdivision: 1, levels: vec![0.0; 4] }));
+    click(&mut rig, pattern, 0.0, 8.0);
+    let (l, _) = rig.render(48_000, 0.0, 6.5);
+    clicks_at(&l, 48_000, &[0.5, 1.0, 1.5], 0.45);
+    clicks_at(&l, 48_000, &[2.0], 0.45);
+    clicks_at(&l, 48_000, &[2.75], 0.7);
+    assert_eq!(peak(&l, 48_000, 2.8, 6.0), 0.0, "the rest of bar 2 and all of bar 3 are silent");
+    assert!(peak(&l, 48_000, 2.75, 2.8) > peak(&l, 48_000, 2.0, 2.05), "the accent is louder");
+    clicks_at(&l, 48_000, &[6.0], 2.0);
+}
+
+#[test]
 fn the_click_follows_a_tempo_change() {
     let mut rig = Rig::new();
     let id = rig.project.compositions[0].id;

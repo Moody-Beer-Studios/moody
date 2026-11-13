@@ -515,6 +515,11 @@ fn the_mix_path_never_allocates_on_the_audio_thread() {
     let all = doc.track(None, true, |p| {
         p.fx = moody_engine::BUILTINS.iter().map(|b| FxSlot::new(FxKind::builtin(b.name))).collect();
     });
+    // A click whose bars have patterns of their own, changed as it plays (M-5).
+    let click = doc.track(None, false, |_| {});
+    let lane = doc.project.track(click).unwrap().lanes[0].id;
+    let mut region = Item::click(ClickPattern { subdivision: 2, ..ClickPattern::default() }, 0.0, 8.0);
+    Op::InsertItem { lane, item: region.clone() }.apply(&mut doc.project).unwrap();
     let mut engine = Engine::simulated(Drive::Stepped);
     engine.set_fx_factory(std::rc::Rc::new(|slot: &FxSlot| {
         let FxKind::Builtin { name, .. } = &slot.kind else { return None };
@@ -562,6 +567,11 @@ fn the_mix_path_never_allocates_on_the_audio_thread() {
         if n == 20 {
             edit(&mut doc, a, &|p| p.fx.clear());
         }
+        if let Content::Click(pattern) = &mut region.content {
+            let levels = (0..16).map(|k| if (k + n) % 3 == 0 { 1.0 } else { 0.0 }).collect();
+            pattern.set_bar((n % 4) as u32, Some(BarClick { bar: 0, subdivision: 1 + (n % 4) as u32, levels }));
+        }
+        Op::SetItem(region.clone()).apply(&mut doc.project).unwrap();
         engine.set_project(&doc.project, composition, &doc.media);
         if n % 7 == 0 {
             engine.seek(0.1);

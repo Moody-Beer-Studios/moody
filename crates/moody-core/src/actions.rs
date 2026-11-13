@@ -8,9 +8,9 @@ use crate::crossfade::{MAX_PARAM, settle};
 use crate::session::{Placed, Session, Txn};
 use crate::takes::{fade_bend, fade_of, fade_shape};
 use moody_model::{
-    ClickPattern, ClickSound, Colour, Comp, CompId, CompSeg, Content, Fade, Input, Item, ItemId, LaneId, MAX_SUBDIVISION,
-    MIN_ITEM_LEN, Op, Parent, Section, SectionId, Signature, TempoMap, TempoPoint, Timebase, Track, TrackId, TrackProps,
-    TrackSlot,
+    BarClick, ClickPattern, ClickSound, Colour, Comp, CompId, CompSeg, Content, Fade, Input, Item, ItemId, LaneId,
+    MAX_SUBDIVISION, MIN_ITEM_LEN, Op, Parent, Section, SectionId, Signature, TempoMap, TempoPoint, Timebase, Track, TrackId,
+    TrackProps, TrackSlot,
 };
 
 /// Where an action makes sense. Key bindings are resolved per context.
@@ -141,6 +141,11 @@ pub fn standard() -> Vec<ActionDef> {
         Param::num("subdivision", "Clicks per beat: 1 on the beat, 2 for eighths in 4/4", Some(1.0)),
         Param::text("sound", "\"beep\", \"block\" or \"rim\"", Some("beep")),
         Param::text("accents", "Levels from 0 to 1 of the clicks in a bar, by commas; empty for the default", Some("")),
+    ];
+    const CLICK_BAR: &[Param] = &[
+        Param::num("at_bar", CURSOR_BAR, Some(0.0)),
+        Param::num("subdivision", "Clicks per beat in this bar; 0 keeps what it has", Some(0.0)),
+        Param::text("levels", "Levels from 0 (silent) to 1 (accent) of its clicks, by commas; empty for the default", Some("")),
     ];
     const SECTION: &[Param] = &[Param::text("id", "A section's id; empty is the one under the cursor", Some(""))];
     const SECTION_NAME: &[Param] = &[
@@ -525,6 +530,11 @@ pub fn standard() -> Vec<ActionDef> {
         edit("click.toggle", "Click on or off", GLOBAL, &[], always, toggle_click),
         edit("click.add_region", "Add click region", GLOBAL, CLICK_BARS, has_tracks, add_click_region),
         edit("click.set_pattern", "Set click pattern", TIMELINE, PATTERN, has_items, set_click_pattern),
+        edit("click.set_bar", "Set the click of a bar", TIMELINE, CLICK_BAR, has_items, set_click_bar),
+        edit("click.reset_bar", "Give a bar back the region's click", TIMELINE, AT_BAR, has_items, |t, a| {
+            let bar = bar_arg(t, a)?;
+            change_bar(t, bar, |_| Ok(None))
+        }),
     ];
     actions.extend(crate::takes::actions());
     actions.extend(crate::crossfade::actions());
@@ -605,6 +615,8 @@ const ALSO: &[(&str, &str)] = &[
     ("click.toggle", "metronome, click track, tick, beat"),
     ("click.add_region", "metronome, click track, tick"),
     ("click.set_pattern", "metronome, subdivision, accents, click sound, eighths"),
+    ("click.set_bar", "metronome, per bar, accents, silent beats, subdivision, fill, click pattern"),
+    ("click.reset_bar", "metronome, per bar, click pattern, default, clear"),
     ("item.crossfade", "blend, overlap, join smoothly, fade between, dissolve"),
     ("crossfade.set_length", "crossfade length, overlap length, blend length"),
     ("crossfade.set_shape", "equal power, linear, logarithmic, crossfade curve, fade curve"),
@@ -894,8 +906,9 @@ fn continues(item: &Item, next: &Item) -> bool {
         (Content::Audio { source: a, offset: at }, Content::Audio { source: b, offset: bt }) => {
             a == b && (bt - (at + item.len)).abs() < NEAR
         }
-        // Clicks sit on the tempo map, so equal patterns always continue each other.
-        (Content::Click(a), Content::Click(b)) => a == b,
+        // Clicks sit on the tempo map, so equal patterns always continue each other; the
+        // bars of their own each keeps are joined (`join_bars`).
+        (Content::Click(a), Content::Click(b)) => a.same_but_bars(b),
         _ => false,
     };
     same_content
@@ -940,6 +953,7 @@ fn glue(t: &mut Txn, _: &Args) -> Result<(), Error> {
                 && continues(whole, &item)
                 && joins(*last, item.id)
             {
+                join_bars(&t.composition().props.tempo, whole, &item);
                 whole.len += item.len;
                 whole.fade_out = item.fade_out;
                 (*last, *grown) = (item.id, true);
@@ -964,6 +978,17 @@ fn glue(t: &mut Txn, _: &Args) -> Result<(), Error> {
         t.apply(op)?;
     }
     Ok(())
+}
+
+/// Gives the click region `whole`, about to take in `next` after it, the bars of their own
+/// that each plays: its own up to where `next` starts, those of `next` from there. A
+/// split gives both halves all bars, and a bar edited since is edited where it is heard.
+fn join_bars(tempo: &TempoMap, whole: &mut Item, next: &Item) {
+    let (Content::Click(a), Content::Click(b)) = (&mut whole.content, &next.content) else { return };
+    let from = tempo.bar_at_secs(next.start).floor().max(0.0) as u32;
+    let mut bars: Vec<BarClick> = a.bars.iter().filter(|bar| bar.bar < from).cloned().collect();
+    bars.extend(b.bars.iter().filter(|bar| bar.bar >= from).cloned());
+    a.bars = bars;
 }
 
 /// Copies the selection to directly after itself and selects the copies.
@@ -1260,14 +1285,67 @@ fn set_click_pattern(t: &mut Txn, args: &Args) -> Result<(), Error> {
         .map(|a| a.parse::<f64>().ok().filter(|level| (0.0..=1.0).contains(level)))
         .collect::<Option<Vec<f64>>>()
         .ok_or_else(|| Error::Refused("accents are levels from 0 to 1, separated by commas".into()))?;
-    let pattern = ClickPattern { subdivision: subdivision as u32, accents, sound };
     if !t.selected_items().iter().any(|p| p.item.click_pattern().is_some()) {
         return Err(Error::Refused("none of the selected items is a click region".into()));
     }
+    // The bars of their own stay: they are what the region plays otherwise.
     each_item(t, |item, _| {
         if let Content::Click(old) = &mut item.content {
-            *old = pattern.clone();
+            *old = ClickPattern { subdivision: subdivision as u32, accents: accents.clone(), sound, bars: old.bars.clone() };
         }
+    })
+}
+
+/// Gives `bar` of the selected click regions that play it a pattern of its own, or back
+/// to theirs with None (M-5). Refused when none of them plays that bar.
+fn change_bar(t: &mut Txn, bar: u32, own: impl Fn(&ClickPattern) -> Result<Option<BarClick>, Error>) -> Result<(), Error> {
+    let tempo = t.composition().props.tempo.clone();
+    let plays = |item: &Item| {
+        let (first, end) = (tempo.bar_at_secs(item.start).floor(), tempo.bar_at_secs(item.end()));
+        (first..end).contains(&(bar as f64))
+    };
+    let regions: Vec<Item> =
+        t.selected_items().iter().map(|p| p.item.clone()).filter(|i| i.click_pattern().is_some() && plays(i)).collect();
+    if regions.is_empty() {
+        return Err(Error::Refused(format!("none of the selected click regions plays bar {}", bar + 1)));
+    }
+    for mut item in regions {
+        if let Content::Click(pattern) = &mut item.content {
+            let own = own(pattern)?;
+            pattern.set_bar(bar, own);
+        }
+        t.apply(Op::SetItem(item))?;
+    }
+    Ok(())
+}
+
+/// Gives a bar of the selected click regions its own clicks per beat and levels.
+fn set_click_bar(t: &mut Txn, args: &Args) -> Result<(), Error> {
+    let bar = bar_arg(t, args)?;
+    let subdivision = args.num("subdivision");
+    if subdivision < 0.0 || subdivision > MAX_SUBDIVISION as f64 || subdivision.fract() != 0.0 {
+        return Err(Error::Refused(format!("a beat is split into a whole number of clicks, 1 to {MAX_SUBDIVISION}")));
+    }
+    let levels = args.text("levels").split(',').map(str::trim).filter(|a| !a.is_empty());
+    let levels = levels
+        .map(|a| a.parse::<f64>().ok().filter(|level| (0.0..=1.0).contains(level)))
+        .collect::<Option<Vec<f64>>>()
+        .ok_or_else(|| Error::Refused("levels are from 0 to 1, separated by commas".into()))?;
+    let beats = t.composition().props.tempo.signature_at_bar(bar).beats_per_bar;
+    change_bar(t, bar, |pattern| {
+        let (now, playing) = pattern.bar_levels(bar, beats);
+        let sub = if subdivision == 0.0 { now } else { subdivision as u32 };
+        let count = (beats * sub) as usize;
+        if levels.len() > count {
+            return Err(Error::Refused(format!("bar {} has {count} clicks, not {}", bar + 1, levels.len())));
+        }
+        // Without levels: those it plays now when the split stays, otherwise the default.
+        let levels = match (levels.is_empty(), sub == now) {
+            (false, _) => levels.clone(),
+            (true, true) => playing,
+            (true, false) => (0..count).map(|n| pattern.default_level(n, sub)).collect(),
+        };
+        Ok(Some(BarClick { bar, subdivision: sub, levels }))
     })
 }
 

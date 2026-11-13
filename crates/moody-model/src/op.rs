@@ -16,6 +16,9 @@ pub enum Op {
     AddSource(Source),
     /// Fails while an item still uses the source.
     RemoveSource(SourceId),
+    /// Replaces the source with the same id: where its file is, after a relink or a
+    /// collect (S-7, S-8). Its items stay as they are.
+    SetSource(Source),
     SetComposition {
         id: CompositionId,
         props: CompositionProps,
@@ -101,6 +104,14 @@ impl Op {
                     return Err(Error::Invalid("only the most recently added source can be removed".into()));
                 }
                 Ok(Op::AddSource(project.sources.remove(index)))
+            }
+            Op::SetSource(source) => {
+                if source.rate == 0 || source.channels == 0 {
+                    return Err(Error::Invalid("a source needs a sample rate and at least one channel".into()));
+                }
+                let id = source.id;
+                let old = project.sources.iter_mut().find(|s| s.id == id).ok_or(Error::missing("source", id))?;
+                Ok(Op::SetSource(std::mem::replace(old, source)))
             }
             Op::SetComposition { id, mut props } => {
                 crate::section::tidy(&mut props.sections)?;

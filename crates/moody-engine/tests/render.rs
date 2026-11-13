@@ -604,7 +604,13 @@ fn a_preset_survives_its_file_and_a_project_preset_shadows_a_global_one() {
     let names: Vec<(&str, Place)> = presets.iter().map(|p| (p.name.as_str(), p.place)).collect();
     assert_eq!(
         names,
-        vec![("Master", Place::Builtin), ("Stems", Place::Builtin), ("Stems for Ann", Place::Project), ("Plain", Place::Project)]
+        vec![
+            ("Master", Place::Builtin),
+            ("Stems", Place::Builtin),
+            ("Click", Place::Builtin),
+            ("Stems for Ann", Place::Project),
+            ("Plain", Place::Project)
+        ]
     );
     assert_eq!(presets[3].settings, Settings::default());
     assert_eq!(problems.len(), 1);
@@ -651,6 +657,44 @@ fn a_preset_names_its_files_by_what_they_are_in_any_project() {
     assert_eq!(stems.cells_in(&scope).unwrap(), want);
     stems.sources = vec![SourceSpec::Track("Tuba".into())];
     assert_eq!(stems.cells_in(&scope).unwrap_err(), "there is no track \"Tuba\"");
+}
+
+#[test]
+fn the_click_preset_renders_the_click_with_its_bars_even_when_the_click_is_muted() {
+    let mut song = Song::new();
+    let dc = song.source(RATE, vec![vec![0.5; RATE as usize * 4]]);
+    let bass = song.track("Bass", None, Some((dc, 4.0)), |p| p.solo = true);
+    let click = song.track("Click", None, None, |p| p.mute = true);
+    let lane = song.project.track(click).unwrap().lanes[0].id;
+    let mut pattern = ClickPattern::default();
+    // The second bar (2 s to 4 s at 120 bpm) is silent.
+    pattern.set_bar(1, Some(BarClick { bar: 1, subdivision: 1, levels: vec![0.0; 4] }));
+    Op::InsertItem { lane, item: Item::click(pattern, 0.0, 4.0) }.apply(&mut song.project).unwrap();
+    let preset = Preset::builtins().into_iter().find(|p| p.name == "Click").unwrap();
+    let cells = preset.cells_in(&song.scope(None)).unwrap();
+    assert_eq!(cells, [(From::Track(click), Range::Song)]);
+    assert_eq!((preset.settings.channels, preset.settings.tail), (Channels::Mono, Some(0.0)));
+
+    let dir = tempfile::tempdir().unwrap();
+    let job = song.job(&preset.settings, &cells, dir.path(), None);
+    let results = song.render(&job);
+    let (l, _, _) = read(&results[0].path);
+    let peak = |from: f64, to: f64| {
+        l[(from * RATE as f64) as usize..(to * RATE as f64) as usize].iter().fold(0f32, |m, x| m.max(x.abs()))
+    };
+    assert_eq!(l.len(), 4 * RATE as usize, "the song, with no tail");
+    for beat in [0.0, 0.5, 1.0, 1.5] {
+        assert!(peak(beat, beat + 0.01) > 0.1, "the click at {beat} s is heard though it is muted");
+    }
+    assert_eq!(peak(1.6, 4.0), 0.0, "nothing of the bass, and the silent bar is silent");
+
+    // With the master in the job the mix is heard as it is: the click stays muted.
+    let cells = [(From::Track(click), Range::Song), (From::Master, Range::Song)];
+    let job = song.job(&preset.settings, &cells, dir.path(), None);
+    let results = song.render(&job);
+    let (l, _, _) = read(&results[0].path);
+    assert_eq!(l.iter().fold(0f32, |m, x| m.max(x.abs())), 0.0);
+    let _ = bass;
 }
 
 /// A long song, so that a render of it takes a while.

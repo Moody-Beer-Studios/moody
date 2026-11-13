@@ -11,7 +11,7 @@ mod project;
 mod section;
 mod tempo;
 
-pub use click::{Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
+pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
 pub use comp::{COMP_FADE, Comp, CompSeg, Crossfade, Envelope, OVERLAP_MIN, Piece, Region};
 pub use id::{CompId, CompositionId, FxId, ItemId, LaneId, SectionId, SendId, SourceId, TrackId};
 pub use mix::{FxKind, FxSlot, Master, Output, PluginFormat, Send, base64, reaches};
