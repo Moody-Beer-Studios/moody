@@ -105,7 +105,7 @@ impl App {
     /// The fields of `entry`: empty, or for a setting holding its current value.
     fn options(&self, entry: Entry) -> Mode {
         let current = settings::by_id(entry.id).and_then(|def| self.settings.get(def.key)).map(|value| value.show());
-        Mode::Options { entry, values: vec![TextField::new(current.unwrap_or_default()); entry.params.len()], field: 0 }
+        Mode::Options { entry, values: vec![TextField::selected(current.unwrap_or_default()); entry.params.len()], field: 0 }
     }
 
     /// What `query` finds, best first. What has something to work on right now comes
@@ -405,8 +405,11 @@ impl App {
                     let about = format!("{} ({})", param.doc, default_of(param));
                     text(pos2(left + width - 14.0, y), Align2::RIGHT_CENTER, &about, small.clone(), t.faint);
                     let at = pos2(name.right().max(left + 90.0) + 10.0, y);
+                    if let Some(r) = value.selection_rect(&painter, at, &body) {
+                        painter.rect_filled(r.with_min_y(y - 9.0).with_max_y(y + 9.0), 2.0, t.selection());
+                    }
                     let typed = text(at, Align2::LEFT_CENTER, value.text(), body.clone(), t.text);
-                    if n == *field {
+                    if n == *field && !value.is_selected() {
                         let x = if value.is_empty() { at.x } else { at.x + value.caret_offset(&painter, &body) + 1.0 };
                         caret(x, Rect::from_min_max(pos2(x, typed.top().min(y - 8.0)), pos2(x, typed.bottom().max(y + 8.0))));
                     }

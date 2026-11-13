@@ -1,6 +1,7 @@
 //! The text of a one-line field that is edited in place: the palette's search and
-//! arguments, a track name, a value typed into a lane. A caret that moves, and no
-//! selection.
+//! arguments, a track name, a value typed into a lane. A caret that moves, and one
+//! selection: all of the text, or none. A field opened on an existing value starts with
+//! it all selected, so typing replaces it and an arrow key keeps it.
 
 use eframe::egui::{Align2, Color32, FontId, Key, Modifiers, Painter, Pos2, Stroke, pos2};
 
@@ -9,6 +10,8 @@ pub(crate) struct TextField {
     text: String,
     /// A byte offset on a character boundary.
     caret: usize,
+    /// All of the text is selected; the caret is then at its end.
+    selected: bool,
 }
 
 fn is_word(c: char) -> bool {
@@ -19,7 +22,16 @@ impl TextField {
     /// A field holding `text`, with the caret after it.
     pub fn new(text: impl Into<String>) -> Self {
         let text = text.into();
-        Self { caret: text.len(), text }
+        Self { caret: text.len(), text, selected: false }
+    }
+
+    /// A field holding `text`, all of it selected.
+    pub fn selected(text: impl Into<String>) -> Self {
+        Self { selected: true, ..Self::new(text) }
+    }
+
+    pub fn is_selected(&self) -> bool {
+        self.selected
     }
 
     pub fn text(&self) -> &str {
@@ -38,6 +50,10 @@ impl TextField {
     /// Typed or pasted text goes in at the caret. Control characters are left out.
     pub fn insert(&mut self, text: &str) {
         let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        if self.selected && !text.is_empty() {
+            self.remove(0, self.text.len());
+        }
+        self.selected = false;
         self.text.insert_str(self.caret, &text);
         self.caret += text.len();
     }
@@ -68,6 +84,7 @@ impl TextField {
     fn remove(&mut self, from: usize, to: usize) {
         self.text.replace_range(from..to, "");
         self.caret = from;
+        self.selected = false;
     }
 
     /// Edits or moves for a key: arrows, Home and End (⌥ by word, ⌘ to the ends), Backspace
@@ -75,7 +92,18 @@ impl TextField {
     /// these.
     pub fn key(&mut self, key: Key, modifiers: Modifiers) -> bool {
         let len = self.text.len();
+        if self.selected {
+            match key {
+                Key::Backspace | Key::Delete => self.remove(0, len),
+                Key::ArrowLeft | Key::Home => (self.caret, self.selected) = (0, false),
+                Key::ArrowRight | Key::End => self.selected = false,
+                Key::A if modifiers.command => {}
+                _ => return false,
+            }
+            return true;
+        }
         match key {
+            Key::A if modifiers.command => (self.caret, self.selected) = (len, true),
             Key::ArrowLeft if modifiers.command => self.caret = 0,
             Key::ArrowRight if modifiers.command => self.caret = len,
             Key::ArrowLeft if modifiers.alt => self.caret = self.word_before(),
@@ -95,12 +123,29 @@ impl TextField {
         true
     }
 
-    /// Draws the text with its left edge middle at `at`, and the caret.
-    pub fn paint(&self, painter: &Painter, at: Pos2, font: FontId, text: Color32, caret: Color32) {
+    /// Draws the text with its left edge middle at `at`, and the caret, or the selection
+    /// in `select` behind the text.
+    pub fn paint(&self, painter: &Painter, at: Pos2, font: FontId, text: Color32, caret: Color32, select: Color32) {
+        if let Some(rect) = self.selection_rect(painter, at, &font) {
+            painter.rect_filled(rect, 2.0, select);
+        }
         painter.text(at, Align2::LEFT_CENTER, &self.text, font.clone(), text);
+        if self.selected {
+            return;
+        }
         let x = at.x + self.caret_offset(painter, &font) + 1.0;
         let half = font.size * 0.6;
         painter.line_segment([pos2(x, at.y - half), pos2(x, at.y + half)], Stroke::new(1.0, caret));
+    }
+
+    /// Where the selection is drawn, if there is one: the text and a little around it.
+    pub fn selection_rect(&self, painter: &Painter, at: Pos2, font: &FontId) -> Option<eframe::egui::Rect> {
+        if !self.selected || self.text.is_empty() {
+            return None;
+        }
+        let width = self.caret_offset(painter, font);
+        let half = font.size * 0.75;
+        Some(eframe::egui::Rect::from_min_max(pos2(at.x - 1.0, at.y - half), pos2(at.x + width + 1.0, at.y + half)))
     }
 
     /// How far right of the start of the text the caret is drawn.
@@ -121,7 +166,7 @@ mod tests {
     const CMD: Modifiers = Modifiers { command: true, mac_cmd: true, ..Modifiers::NONE };
 
     fn at(text: &str, caret: usize) -> TextField {
-        TextField { text: text.into(), caret }
+        TextField { text: text.into(), caret, selected: false }
     }
 
     #[test]
@@ -198,6 +243,44 @@ mod tests {
         assert_eq!((f.text(), f.caret()), ("two", 0));
         f.key(Key::Delete, CMD);
         assert_eq!((f.text(), f.caret()), ("", 0));
+    }
+
+    #[test]
+    fn typing_replaces_a_selection_and_so_does_pasting() {
+        let mut f = TextField::selected("old");
+        f.insert("new");
+        assert_eq!((f.text(), f.caret(), f.is_selected()), ("new", 3, false));
+        let mut f = TextField::selected("old");
+        f.insert("\n");
+        assert_eq!(f.text(), "old", "nothing typed keeps the selection and the text");
+    }
+
+    #[test]
+    fn backspace_and_delete_remove_a_selection() {
+        for key in [Key::Backspace, Key::Delete] {
+            let mut f = TextField::selected("old");
+            f.key(key, NONE);
+            assert_eq!((f.text(), f.caret(), f.is_selected()), ("", 0, false));
+        }
+    }
+
+    #[test]
+    fn arrows_deselect_without_losing_text() {
+        for (key, caret) in [(Key::ArrowLeft, 0), (Key::Home, 0), (Key::ArrowRight, 3), (Key::End, 3)] {
+            let mut f = TextField::selected("old");
+            assert!(f.key(key, NONE));
+            assert_eq!((f.text(), f.caret(), f.is_selected()), ("old", caret, false), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn command_a_selects_all() {
+        let mut f = at("old", 1);
+        assert!(f.key(Key::A, CMD));
+        assert!(f.is_selected());
+        f.insert("x");
+        assert_eq!(f.text(), "x");
+        assert!(!TextField::new("old").is_selected());
     }
 
     #[test]

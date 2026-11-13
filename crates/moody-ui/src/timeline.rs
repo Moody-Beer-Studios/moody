@@ -2,7 +2,7 @@
 //! smart zones) is the one tuned in the M0 spike; what is new is that it shows the real
 //! project and that every gesture ends up as an action.
 
-use crate::app::{App, DEFAULT_INPUT, DRAW, ERASE, GLUE, MUTE, RANGE, Rename, SELECT, SPLIT};
+use crate::app::{App, DEFAULT_INPUT, DRAW, ERASE, GLUE, MAX_TRACK_H, MIN_TRACK_H, MUTE, RANGE, Rename, SELECT, SPLIT};
 use crate::field::TextField;
 use crate::lanes::GLOBAL_H;
 use crate::takes::Canvas;
@@ -14,10 +14,12 @@ use moody_model::{
     TrackId, TrackSlot,
 };
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub(crate) const HEADER_W: f32 = 200.0;
+/// How far up from the foot of a track's header its grip for the height reaches.
+const GRIP: f32 = 4.0;
 pub(crate) const RULER_H: f32 = 28.0;
 /// The timeline never ends before this, so there is room to record into.
 const MIN_EXTENT: f64 = 30.0;
@@ -183,6 +185,15 @@ pub(crate) enum Press {
         moved: bool,
         drop: Option<HeaderDrop>,
         name: bool,
+    },
+    /// A drag of the lower edge of a header: the height of `tracks` follows the pointer.
+    /// `at` is where the press was and `base` how high the pressed track was then;
+    /// `before` is every track's factor then, which Escape puts back.
+    Grip {
+        at: f32,
+        base: f32,
+        tracks: Vec<TrackId>,
+        before: BTreeMap<TrackId, f32>,
     },
     /// Drawing the time range, or dragging one of its edges: `anchor` is the end that stays.
     Range {
@@ -356,13 +367,67 @@ impl App {
     /// Where the row of the track list at `row` is on screen: its top and bottom.
     fn row_span(&self, lanes: Rect, row: usize) -> (f32, f32) {
         let top = lanes.top() + self.row_top(row) - self.scroll_y;
-        (top, top + self.track_rows().get(row).map_or(self.track_h, |r| self.row_h(r)))
+        (top, top + self.track_rows().get(row).map_or(self.track_h, |r| r.total()))
     }
 
     /// The row at screen height `y`; one past the last row when below them.
     fn row_at_y(&self, lanes: Rect, y: f32) -> usize {
         let (y, rows) = ((y - lanes.top() + self.scroll_y).max(0.0), self.track_rows());
-        rows.iter().position(|r| y < r.top + self.row_h(r)).unwrap_or(rows.len())
+        rows.iter().position(|r| y < r.top + r.total()).unwrap_or(rows.len())
+    }
+
+    /// The track whose header's lower edge is under `p`: the grip that sets its height.
+    pub(crate) fn grip_at(&self, lanes: Rect, p: Pos2) -> Option<TrackId> {
+        if p.x >= lanes.left() || p.x < lanes.left() - HEADER_W || p.y < lanes.top() {
+            return None;
+        }
+        let y = p.y - lanes.top() + self.scroll_y;
+        let spot = self.spot(y).filter(|spot| spot.lane.is_none())?;
+        let row = &self.track_rows()[spot.row];
+        (y >= row.top + row.h - GRIP).then_some(row.track)
+    }
+
+    /// The tracks a height set on `track` is given to: all the selected ones when it is
+    /// one of them, else only it.
+    fn height_targets(&self, track: TrackId) -> Vec<TrackId> {
+        let selected = &self.session.view().selection.tracks;
+        match selected.contains(&track) {
+            true => self.track_rows().into_iter().map(|r| r.track).filter(|id| selected.contains(id)).collect(),
+            false => vec![track],
+        }
+    }
+
+    /// A press on a header's lower edge: a second one soon after puts the height of the
+    /// track, or of all the selected, back to the default; else it begins a drag.
+    fn press_grip(&mut self, track: TrackId, p: Pos2, now: f64) {
+        let tracks = self.height_targets(track);
+        match self.grip_click.take() {
+            Some((last, at)) if last == track && now - at < 0.5 => {
+                for id in &tracks {
+                    self.track_scale.remove(id);
+                }
+            }
+            _ => {
+                self.grip_click = Some((track, now));
+                let (at, base, before) = (p.y, self.height_of(track), self.track_scale.clone());
+                self.press = Press::Grip { at, base, tracks, before };
+            }
+        }
+    }
+
+    /// Follows a drag of the lower edge: all its tracks get the height the pointer is at.
+    fn drag_grip(&mut self, p: Pos2) {
+        let Press::Grip { at, base, tracks, .. } = &self.press else { return };
+        let h = (base + p.y - at).clamp(MIN_TRACK_H, MAX_TRACK_H);
+        let tracks = tracks.clone();
+        // Near the default it lands on it, and the tracks have no height of their own.
+        let default = (h - self.track_h).abs() < 2.0;
+        for id in tracks {
+            match default {
+                true => self.track_scale.remove(&id),
+                false => self.track_scale.insert(id, h / self.track_h),
+            };
+        }
     }
 
     /// The folding triangle of a header: where it is clicked.
@@ -522,8 +587,8 @@ impl App {
             let item = selection.items.first()?;
             Some(self.session.project().item(*item)?.track.id)
         })?;
-        let row = self.rows().iter().position(|(id, _)| *id == track)?;
-        Some(self.row_top(row) + 0.5 * self.track_h - self.scroll_y)
+        let row = self.track_rows().into_iter().find(|r| r.track == track)?;
+        Some(row.top + 0.5 * row.h - self.scroll_y)
     }
 
     /// Track-height zoom keeps the selection in place when it is on screen.
@@ -633,10 +698,11 @@ impl App {
     /// Where the name of the track on `row` is drawn in its header, and clicked to edit.
     fn name_rect(&self, lanes: Rect, row: usize, depth: usize) -> Rect {
         let y0 = lanes.top() + self.row_top(row) - self.scroll_y;
+        let h = self.track_rows().get(row).map_or(self.track_h, |r| r.h);
         let left = lanes.left() - HEADER_W + 26.0 + depth as f32 * 12.0;
-        let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + self.track_h - 1.0);
-        let right = if self.track_h >= 20.0 { input_label(&buttons).left() - 4.0 } else { lanes.left() - 8.0 };
-        Rect::from_min_max(pos2(left, y0), pos2(right.max(left), y0 + self.track_h - 1.0))
+        let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + h - 1.0);
+        let right = if h >= 20.0 { input_label(&buttons).left() - 4.0 } else { lanes.left() - 8.0 };
+        Rect::from_min_max(pos2(left, y0), pos2(right.max(left), y0 + h - 1.0))
     }
 
     fn hit(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<Hit> {
@@ -650,6 +716,7 @@ impl App {
         // an item of the main lane is still an ordinary item where it is heard.
         let row = self.spot(y).filter(|spot| spot.lane.is_none())?.row;
         let track = self.session.project().track(rows.get(row)?.0)?;
+        let (top, h) = self.track_rows().get(row).map(|r| (r.top, r.h))?;
         let t = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
         let main = track.lanes[0].id;
         let in_comp = track.comps.iter().any(|c| t >= c.start && t < c.end);
@@ -660,8 +727,7 @@ impl App {
         let item = track.lanes[0].items.iter().rfind(|it| t >= it.start && t < it.end())?;
         let x = ((t - item.start) * self.pps) as f32;
         let (fade_in, fade_out) = ((item.fade_in.len * self.pps) as f32, (item.fade_out.len * self.pps) as f32);
-        let zone =
-            zone_with_fades(x, y - self.row_top(row) - 2.0, (item.len * self.pps) as f32, self.track_h - 5.0, fade_in, fade_out);
+        let zone = zone_with_fades(x, y - top - 2.0, (item.len * self.pps) as f32, h - 5.0, fade_in, fade_out);
         Some(Hit { item: item.id, zone })
     }
 
@@ -674,18 +740,12 @@ impl App {
         let y = p.y - lanes.top() + self.scroll_y;
         let row = self.spot(y).filter(|spot| spot.lane.is_none())?.row;
         let track = self.session.project().track(rows.get(row)?.0).filter(|track| track.has_takes())?;
+        let (top, h) = self.track_rows().get(row).map(|r| (r.top, r.h))?;
         let t = self.scroll_t + (p.x - lanes.left()) as f64 / self.pps;
         let comp = track.comps.iter().rfind(|c| t >= c.start && t < c.end)?.clone();
         let x = ((t - comp.start) * self.pps) as f32;
         let (fade_in, fade_out) = ((comp.fade_in.len * self.pps) as f32, (comp.fade_out.len * self.pps) as f32);
-        let zone = zone_with_fades(
-            x,
-            y - self.row_top(row) - 2.0,
-            (comp.len() * self.pps) as f32,
-            self.track_h - 5.0,
-            fade_in,
-            fade_out,
-        );
+        let zone = zone_with_fades(x, y - top - 2.0, (comp.len() * self.pps) as f32, h - 5.0, fade_in, fade_out);
         Some(CompHit { comp, zone })
     }
 
@@ -964,7 +1024,7 @@ impl App {
 
     /// Turns the drag so far into the action it stands for, and previews that.
     fn apply_drag(&mut self, p: Pos2, snap: bool, slip: bool) {
-        let (pps, track_h) = (self.pps, self.track_h);
+        let (pps, lanes) = (self.pps, self.lanes);
         let Press::Item { zone, at, orig, moved, copy, bent, .. } = &mut self.press else { return };
         if !*moved && (p - *at).length() < 3.0 {
             return;
@@ -973,12 +1033,15 @@ impl App {
         let (zone, orig, copy) = (*zone, orig.clone(), *copy);
         let dt = (p.x - at.x) as f64 / pps;
         let dy = p.y - at.y;
+        let press_y = at.y;
         let bend = fade_bend(bent, dy, if zone == Zone::FadeIn { orig.fade_in.bend } else { orig.fade_out.bend });
         match zone {
             Zone::Body if slip => self.preview("item.slip_by", json!({ "seconds": dt })),
             Zone::Body => {
                 let start = self.moved_start(&orig, dt, snap);
-                let tracks = (dy / track_h).round();
+                // Rows are of different heights: the row the pointer is in, from the one it was
+                // pressed in.
+                let tracks = self.row_at_y(lanes, p.y) as f32 - self.row_at_y(lanes, press_y) as f32;
                 let id = if copy { "item.duplicate_to" } else { "item.move_by" };
                 self.preview(id, json!({ "seconds": start - orig.start, "tracks": tracks }));
             }
@@ -1018,7 +1081,7 @@ impl App {
         let (mut items, mut comps) = (BTreeSet::new(), BTreeSet::new());
         for row in self.track_rows() {
             let Some(track) = self.session.project().track(row.track) else { continue };
-            if over(row.top, self.track_h) {
+            if over(row.top, row.h) {
                 if track.has_takes() {
                     comps.extend(track.comps.iter().filter(|c| c.start < t1 && c.end > t0).map(|c| c.id));
                     // What the main lane plays outside the comps is an item of its own.
@@ -1033,7 +1096,7 @@ impl App {
             }
             for (n, id) in row.lanes.iter().enumerate() {
                 let Some(lane) = track.lane(*id) else { continue };
-                if over(row.top + self.track_h + n as f32 * self.sub_h(), self.sub_h()) {
+                if over(row.lane_top(n), row.sub) {
                     items.extend(lane.items.iter().filter(|i| across(i)).map(|i| i.id));
                 }
             }
@@ -1369,6 +1432,8 @@ impl App {
                     let click_clears = self.tool == RANGE && !edge && !on_band;
                     self.press = Press::Range { anchor, at: p, moved: false, before, click_clears, click_toggles: on_band };
                 }
+            } else if let Some(track) = self.grip_at(lanes, p).filter(|_| self.rename.is_none()) {
+                self.press_grip(track, p, now);
             } else if let Some(folder) = self.disclosure_at(lanes, p, &rows) {
                 self.act("track.toggle_folded", json!({ "track": folder.to_string() }));
             } else if p.x < lanes.left() && p.y >= lanes.top() && self.press_take_header(p, lanes, now) {
@@ -1376,7 +1441,8 @@ impl App {
                 if let Some(track) = row_at(self, p) {
                     let row = rows.iter().position(|r| r.0 == track).unwrap_or(0);
                     let y0 = lanes.top() + self.row_top(row) - self.scroll_y;
-                    let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + self.track_h - 1.0);
+                    let h = self.height_of(track);
+                    let buttons = header_buttons(lanes.left() - 1.0, y0, y0 + h - 1.0);
                     let actions = ["track.toggle_mute", "track.toggle_solo", "track.toggle_arm"];
                     let button = buttons.iter().position(|b| b.contains(p));
                     let selected = self.session.view().selection.tracks.contains(&track);
@@ -1402,7 +1468,7 @@ impl App {
                     match button {
                         Some(n) if plain => self.act(actions[n], Value::Null),
                         None if plain && input_label(&buttons).contains(p) => {
-                            self.open_input_menu(track, pos2(input_label(&buttons).left(), y0 + self.track_h * 0.5 + 9.0))
+                            self.open_input_menu(track, pos2(input_label(&buttons).left(), y0 + h * 0.5 + 9.0))
                         }
                         _ => {}
                     }
@@ -1530,6 +1596,7 @@ impl App {
             self.drag_crossfade(p, snap);
             self.drag_range(p, lanes, snap);
             self.drag_header(p, lanes, &rows);
+            self.drag_grip(p);
             self.drag_takes(p, lanes, snap);
             self.drag_band(p, lanes, mods.shift || mods.command);
         }
@@ -1577,7 +1644,7 @@ impl App {
                     match self.header_click.take() {
                         Some((last, at)) if name && last == track && now - at < 0.5 => {
                             let text = self.session.project().track(track).map(|t| t.props.name.clone());
-                            self.rename = text.map(|text| Rename { track, text: TextField::new(text), lane: None });
+                            self.rename = text.map(|text| Rename { track, text: TextField::selected(text), lane: None });
                         }
                         _ if name => self.header_click = Some((track, now)),
                         _ => {}
@@ -1656,7 +1723,11 @@ impl App {
             .or(hit.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone))
             .or(comp_hit.as_ref().map(|h| h.zone))
             .or(lane_edge);
-        if let Some(zone) = x_zone {
+        let grip = matches!(self.press, Press::Grip { .. })
+            || (matches!(self.press, Press::None) && over.is_some_and(|p| self.grip_at(lanes, p).is_some()));
+        if grip {
+            ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
+        } else if let Some(zone) = x_zone {
             ui.ctx().set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
         } else if take_grab {
             ui.ctx().set_cursor_icon(CursorIcon::Grab);
@@ -1692,7 +1763,7 @@ impl App {
         let app = &*self;
         let project = app.session.project();
         let selection = &app.session.view().selection;
-        let (pps, scroll_t, track_h) = (app.pps, app.scroll_t, app.track_h);
+        let (pps, scroll_t) = (app.pps, app.scroll_t);
         let to_x = |t: f64| lanes.left() + ((t - scroll_t) * pps) as f32;
         let t_left = scroll_t;
         let t_right = scroll_t + lanes.width() as f64 / pps;
@@ -1723,10 +1794,10 @@ impl App {
                     lane_clip.rect_filled(r, 0.0, app.theme.lane);
                 }
             };
-            fill(top, top + track_h);
+            fill(top, top + place.h);
             for n in 0..place.lanes.len() {
-                let y = top + track_h + n as f32 * app.sub_h();
-                fill(y, y + app.sub_h());
+                let y = top + place.h + n as f32 * place.sub;
+                fill(y, y + place.sub);
             }
         }
         let font = FontId::monospace(10.0);
@@ -1774,8 +1845,9 @@ impl App {
             let props = &track.props;
             let colour = props.colour.map_or(app.theme.tracks[row % app.theme.tracks.len()], |c| [c.0, c.1, c.2]);
             let y0 = lanes.top() + place.top - app.scroll_y;
+            let track_h = place.h;
             let y1 = y0 + track_h;
-            if y0 + app.row_h(place) < lanes.top() || y0 > lanes.bottom() {
+            if y0 + place.total() < lanes.top() || y0 > lanes.bottom() {
                 continue;
             }
             let track_selected = selection.tracks.contains(track_id);
@@ -1807,6 +1879,7 @@ impl App {
                         FontId::proportional(12.0),
                         app.theme.text,
                         app.theme.accent,
+                        app.theme.selection(),
                     );
                 }
                 None => {

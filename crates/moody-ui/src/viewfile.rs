@@ -1,18 +1,21 @@
 //! The view of a project, kept in `.moody/view.json` so that it opens as it was left. It
 //! is not part of the document and not undoable; losing the file loses nothing else.
 
+use moody_model::TrackId;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-/// Horizontal zoom (points per second), horizontal and vertical scroll, track height and
-/// playhead position.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Horizontal zoom (points per second), horizontal and vertical scroll, track height,
+/// the factor of it that tracks of a height of their own have, and playhead position.
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ViewState {
     pub pps: f64,
     pub scroll_t: f64,
     pub scroll_y: f64,
     pub track_h: f64,
+    pub scales: BTreeMap<TrackId, f64>,
     pub cursor: f64,
 }
 
@@ -35,6 +38,16 @@ impl ViewState {
             scroll_t: get("scroll_t")?,
             scroll_y: get("scroll_y")?,
             track_h: get("track_h")?,
+            // Missing in files from before tracks had a height of their own; an entry that
+            // cannot be read is the default height, not a reason to lose the rest.
+            scales: value
+                .get("track_scales")
+                .and_then(Value::as_object)
+                .map(|map| {
+                    let entry = |(id, v): (&String, &Value)| Some((id.parse().ok()?, v.as_f64()?));
+                    map.iter().filter_map(entry).filter(|(_, f)| f.is_finite() && (0.05..=20.0).contains(f)).collect()
+                })
+                .unwrap_or_default(),
             cursor: get("cursor")?,
         };
         view.in_range().then_some(view)
@@ -42,9 +55,10 @@ impl ViewState {
 
     /// Best effort: a view that cannot be kept is not worth a message.
     pub fn write(&self, file: &Path) {
+        let scales: BTreeMap<String, f64> = self.scales.iter().map(|(id, f)| (id.to_string(), *f)).collect();
         let text = json!({
             "pps": self.pps, "scroll_t": self.scroll_t, "scroll_y": self.scroll_y,
-            "track_h": self.track_h, "cursor": self.cursor,
+            "track_h": self.track_h, "track_scales": scales, "cursor": self.cursor,
         });
         if let Some(dir) = file.parent() {
             let _ = fs::create_dir_all(dir);
@@ -61,9 +75,22 @@ mod tests {
     fn a_view_comes_back_and_a_bad_file_is_ignored() {
         let dir = std::env::temp_dir().join(format!("moody-viewfile-{}", std::process::id()));
         let file = dir.join(".moody").join("view.json");
-        let view = ViewState { pps: 120.0, scroll_t: 3.5, scroll_y: 10.0, track_h: 90.0, cursor: 2.0 };
+        let scales = BTreeMap::from([(TrackId::new(), 1.5)]);
+        let view = ViewState { pps: 120.0, scroll_t: 3.5, scroll_y: 10.0, track_h: 90.0, scales, cursor: 2.0 };
         view.write(&file);
-        assert_eq!(ViewState::read(&file), Some(view));
+        assert_eq!(ViewState::read(&file), Some(view.clone()));
+
+        // A file from before tracks had heights of their own has none; bad entries go.
+        let id = TrackId::new();
+        let old = r#"{"pps":120,"scroll_t":0,"scroll_y":0,"track_h":72,"cursor":0}"#;
+        fs::write(&file, old).unwrap();
+        assert_eq!(ViewState::read(&file).map(|v| v.scales), Some(BTreeMap::new()));
+        let mixed = format!(
+            r#"{{"pps":120,"scroll_t":0,"scroll_y":0,"track_h":72,"cursor":0,"track_scales":{{"{id}":2.0,"x":1.5,"{}":-3}}}}"#,
+            TrackId::new()
+        );
+        fs::write(&file, mixed).unwrap();
+        assert_eq!(ViewState::read(&file).map(|v| v.scales), Some(BTreeMap::from([(id, 2.0)])));
 
         for bad in ["", "not json", "{}", r#"{"pps":-1,"scroll_t":0,"scroll_y":0,"track_h":72,"cursor":0}"#] {
             fs::write(&file, bad).unwrap();

@@ -393,7 +393,7 @@ impl App {
         match (found, double) {
             (Some((pick, _)), true) => {
                 if let Some(text) = self.edit_text(pick) {
-                    self.lane.edit = Some(Edit { pick, text: TextField::new(text) });
+                    self.lane.edit = Some(Edit { pick, text: TextField::selected(text) });
                 }
             }
             (Some((Pick::Section(id), zone)), false) => {
@@ -425,7 +425,7 @@ impl App {
                 let tempo = self.tempo();
                 let bar = tempo.bar_at(tempo.beat_at(self.time_of(lanes, p.x).max(0.0))).0;
                 let pick = Pick::Signature(bar);
-                self.lane.edit = self.edit_text(pick).map(|text| Edit { pick, text: TextField::new(text) });
+                self.lane.edit = self.edit_text(pick).map(|text| Edit { pick, text: TextField::selected(text) });
             }
             (None, true) => self.add_at(lanes, p, in_sections),
             (None, false) => {}
@@ -702,7 +702,7 @@ impl App {
             painter.rect_filled(rect, 3.0, theme.bg);
             painter.rect_stroke(rect, 3.0, Stroke::new(1.0, theme.accent), StrokeKind::Inside);
             let at = pos2(rect.left() + 4.0, rect.center().y);
-            text.paint(&painter.with_clip_rect(rect), at, font, theme.text, theme.accent);
+            text.paint(&painter.with_clip_rect(rect), at, font, theme.text, theme.accent, theme.selection());
         };
 
         let clip = painter.with_clip_rect(sections);

@@ -2794,3 +2794,213 @@ fn an_item_held_still_over_another_stays_where_it_is() {
     rig.release(rig.at(4.0, 0, 0.6), NONE);
     assert_eq!(worst, 0.0, "the item moved while the pointer stood still");
 }
+
+#[test]
+fn a_renamed_track_opens_with_its_name_selected_so_typing_replaces_it() {
+    let mut rig = Rig::new("rename-selected");
+    rig.click(rig.name_of(1), NONE);
+    rig.click(rig.name_of(1), NONE);
+    assert_eq!(rig.app.renaming(), Some("rename-selected-two"));
+    rig.text("Lead");
+    assert_eq!(rig.app.renaming(), Some("Lead"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.track_names()[1], "Lead");
+}
+
+#[test]
+fn an_arrow_key_keeps_the_name_that_was_selected() {
+    let mut rig = Rig::new("rename-arrow");
+    for (key, expected) in [(Key::ArrowRight, "rename-arrow-two!"), (Key::ArrowLeft, "!rename-arrow-two")] {
+        rig.wait(1.0);
+        rig.click(rig.name_of(1), NONE);
+        rig.click(rig.name_of(1), NONE);
+        rig.key(key, NONE);
+        rig.text("!");
+        assert_eq!(rig.app.renaming(), Some(expected));
+        rig.key(Key::Escape, NONE);
+    }
+    // ⌘A selects it again after the caret has moved.
+    rig.wait(1.0);
+    rig.click(rig.name_of(0), NONE);
+    rig.click(rig.name_of(0), NONE);
+    rig.key(Key::ArrowLeft, NONE);
+    rig.key(Key::A, CMD);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.app.renaming(), Some(""));
+}
+
+#[test]
+fn dragging_the_lower_edge_of_a_header_sets_that_tracks_height_and_moves_the_rows_below() {
+    let mut rig = Rig::with_tracks("height-drag", &["a", "b", "c"]);
+    let default = rig.app.layout().track_h;
+    rig.drag(rig.grip(1), rig.grip(1) + vec2(0.0, 40.0), NONE);
+    let l = rig.app.layout();
+    assert_eq!(l.rows.iter().map(|r| r.1).collect::<Vec<_>>(), [default, default + 40.0, default]);
+    assert_eq!(l.rows[2].0, 2.0 * default + 40.0, "the row below starts where the taller one ends");
+    assert_eq!(l.rows_height, 3.0 * default + 40.0);
+    // Not part of the document, and nothing was selected by it.
+    assert_eq!(rig.app.session().undo_title(), Some("Import audio"));
+    assert_eq!(rig.selected_tracks(), 0);
+
+    // Lower, with the pointer far above, and the least is kept.
+    rig.wait(1.0);
+    rig.drag(rig.grip(1), rig.grip(1) - vec2(0.0, 500.0), NONE);
+    assert_eq!(rig.app.layout().rows[1].1, 24.0);
+}
+
+#[test]
+fn escape_during_a_height_drag_puts_the_height_back() {
+    let mut rig = Rig::with_tracks("height-escape", &["a", "b"]);
+    let default = rig.app.layout().track_h;
+    let from = rig.grip(0);
+    rig.press(from, NONE);
+    rig.move_to(from + vec2(0.0, 30.0), NONE);
+    assert_eq!(rig.app.layout().rows[0].1, default + 30.0);
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.layout().rows[0].1, default);
+}
+
+#[test]
+fn the_height_goes_to_all_selected_tracks_when_the_header_is_one_of_them() {
+    let mut rig = Rig::with_tracks("height-selected", &["a", "b", "c"]);
+    let default = rig.app.layout().track_h;
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.click(rig.header(1, 0.5), CMD);
+    assert_eq!(rig.selected_tracks(), 2);
+    rig.wait(1.0);
+    rig.drag(rig.grip(1), rig.grip(1) + vec2(0.0, 30.0), NONE);
+    let heights: Vec<f32> = rig.app.layout().rows.iter().map(|r| r.1).collect();
+    assert_eq!(heights, [default + 30.0, default + 30.0, default]);
+    assert_eq!(rig.selected_tracks(), 2, "the selection stays");
+
+    // A header that is not selected sets only its own height.
+    rig.wait(1.0);
+    rig.drag(rig.grip(2), rig.grip(2) + vec2(0.0, 10.0), NONE);
+    let heights: Vec<f32> = rig.app.layout().rows.iter().map(|r| r.1).collect();
+    assert_eq!(heights, [default + 30.0, default + 30.0, default + 10.0]);
+
+    // And a double-click on the edge of a selected one puts all of them back.
+    rig.wait(1.0);
+    rig.click(rig.grip(0), NONE);
+    rig.click(rig.grip(0), NONE);
+    let heights: Vec<f32> = rig.app.layout().rows.iter().map(|r| r.1).collect();
+    assert_eq!(heights, [default, default, default + 10.0]);
+}
+
+#[test]
+fn a_double_click_on_the_lower_edge_puts_the_default_height_back() {
+    let mut rig = Rig::with_tracks("height-reset", &["a", "b"]);
+    let default = rig.app.layout().track_h;
+    rig.drag(rig.grip(0), rig.grip(0) + vec2(0.0, 50.0), NONE);
+    assert_eq!(rig.app.layout().rows[0].1, default + 50.0);
+    rig.wait(1.0);
+    rig.click(rig.grip(0), NONE);
+    assert_eq!(rig.app.layout().rows[0].1, default + 50.0, "one click leaves it");
+    rig.click(rig.grip(0), NONE);
+    assert_eq!(rig.app.layout().rows[0].1, default);
+    assert_eq!(rig.app.layout().rows[1].0, default);
+}
+
+#[test]
+fn zooming_the_tracks_scales_a_height_of_its_own_with_the_others() {
+    let mut rig = Rig::with_tracks("height-zoom", &["a", "b"]);
+    let default = rig.app.layout().track_h;
+    rig.drag(rig.grip(0), rig.grip(0) + vec2(0.0, default), NONE);
+    assert_eq!(rig.app.layout().rows[0].1, 2.0 * default);
+    rig.key(Key::Minus, Modifiers { alt: true, ..CMD });
+    rig.wait(1.0);
+    let l = rig.app.layout();
+    assert!(l.track_h < default, "{} was {default}", l.track_h);
+    assert!((l.rows[0].1 / l.rows[1].1 - 2.0).abs() < 1e-3, "{:?}", l.rows);
+}
+
+#[test]
+fn the_heights_of_tracks_come_back_when_the_project_is_reopened() {
+    let mut rig = Rig::with_tracks("height-reopen", &["a", "b"]);
+    let default = rig.app.layout().track_h;
+    rig.drag(rig.grip(1), rig.grip(1) + vec2(0.0, 36.0), NONE);
+    rig.app.save();
+    rig.wait(0.5);
+    rig.wait(1.5);
+    let store = rig.app.store().unwrap().clone();
+    assert!(std::fs::read_to_string(store.view_file()).unwrap().contains("track_scales"));
+    let reopened = Rig::open("height-reopened", vec![store.dir().to_path_buf()]);
+    let heights: Vec<f32> = reopened.app.layout().rows.iter().map(|r| r.1).collect();
+    assert_eq!(heights, [default, default + 36.0]);
+}
+
+#[test]
+fn items_of_a_taller_track_are_hit_where_they_are_drawn() {
+    let mut rig = Rig::with_tracks("height-hit", &["a", "b"]);
+    let default = rig.app.layout().track_h;
+    rig.drag(rig.grip(0), rig.grip(0) + vec2(0.0, 100.0), NONE);
+    // The lower part of the taller row is the item, not the row below.
+    let low = rig.at(2.0, 0, 0.9);
+    assert!(low.y - rig.app.layout().lanes.top() > default + 50.0);
+    rig.drag(low, low + vec2(30.0, 0.0), CMD);
+    assert!(rig.items(0)[0].start > 0.0 && rig.items(1)[0].start == 0.0);
+    assert_eq!(rig.selected(), 1);
+    // The second track's item is where its row is drawn, further down.
+    rig.wait(1.0);
+    let second = rig.at(2.0, 1, 0.5);
+    assert!(second.y - rig.app.layout().lanes.top() > default + 100.0);
+    rig.drag(second, second + vec2(30.0, 0.0), CMD);
+    assert!(rig.items(1)[0].start > 0.0);
+    // A drag down from the taller row lands in the next one, whatever their heights.
+    rig.wait(1.0);
+    rig.key(Key::Escape, NONE);
+    rig.drag(rig.at(2.0, 0, 0.9), rig.at(2.0, 1, 0.5), CMD);
+    assert_eq!((rig.items(0).len(), rig.items(1).len()), (0, 2), "{:?}", rig.app.layout().rows);
+}
+
+#[test]
+fn the_edge_grip_leaves_the_other_header_gestures_alone() {
+    let mut rig = Rig::with_tracks("height-gestures", &["a", "b", "c"]);
+    rig.drag(rig.grip(0), rig.grip(0) + vec2(0.0, 30.0), NONE);
+    // A click above the edge selects as ever; a drag from there still reorders.
+    rig.wait(1.0);
+    rig.click(rig.header(1, 0.5), NONE);
+    assert_eq!(rig.selected_tracks(), 1);
+    let before = rig.track_names();
+    rig.drag(rig.header(1, 0.5), rig.header(2, 0.9), NONE);
+    assert_ne!(rig.track_names(), before);
+    // The heights belong to the tracks, not to the places: the taller one is still first.
+    assert!(rig.app.layout().rows[0].1 > rig.app.layout().track_h);
+}
+
+#[test]
+fn a_value_in_a_lane_opens_selected_so_typing_replaces_it_and_an_arrow_keeps_it() {
+    let mut rig = Rig::with_section("lane-selected");
+    rig.double_click(rig.in_sections(10.0));
+    rig.text("Verse");
+    assert_eq!(rig.app.lane_text(), Some("Verse"));
+    rig.key(Key::Escape, NONE);
+    rig.wait(1.0);
+    rig.double_click(rig.in_sections(10.0));
+    rig.key(Key::ArrowRight, NONE);
+    rig.text("!");
+    assert_eq!(rig.app.lane_text(), Some("Section 1!"));
+}
+
+#[test]
+fn a_palette_field_opened_on_a_current_value_has_it_selected_and_the_search_does_not() {
+    let mut rig = Rig::open_with_files("palette-selected", vec![], None, Some("track_height = 100\n"));
+    rig.key(Key::K, CMD);
+    rig.text("track height");
+    rig.text("s");
+    assert_eq!(rig.app.palette_field(), Some(("track heights", 13)), "the search is typed into, not replaced");
+    rig.key(Key::Backspace, NONE);
+    // The setting is the third of what the search finds.
+    rig.key(Key::ArrowDown, NONE);
+    rig.key(Key::ArrowDown, NONE);
+    assert_eq!(rig.app.palette().unwrap().get(2), Some(&"setting.track_height"));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette_field(), Some(("100", 3)));
+    rig.text("50");
+    assert_eq!(rig.app.palette_field(), Some(("50", 2)), "typing replaces the value it opened with");
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::Enter, NONE);
+    rig.key(Key::ArrowLeft, NONE);
+    rig.text("2");
+    assert_eq!(rig.app.palette_field(), Some(("2100", 1)), "an arrow key keeps it");
+}

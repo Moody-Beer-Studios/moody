@@ -67,8 +67,8 @@ impl Rig {
 
     /// The whole row of track `row` (hidden take lanes aside): its header and its lane.
     pub fn row_rect(&self, row: usize) -> Rect {
-        let top = self.at(0.0, row, 0.0).y;
-        Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(self.app.layout().lanes.right(), top + self.app.layout().track_h))
+        let (top, bottom) = (self.at(0.0, row, 0.0).y, self.at(0.0, row, 1.0).y);
+        Rect::from_min_max(egui::pos2(0.0, top), egui::pos2(self.app.layout().lanes.right(), bottom))
     }
 
     /// The last frame, drawn at `PIXELS_PER_POINT`.

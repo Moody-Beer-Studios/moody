@@ -21,7 +21,7 @@ use moody_core::{
 use moody_engine::{Audio, Engine, Event, Media, RecordMute, TakeSpec};
 use moody_model::{Colour, Input, Item, LaneId, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -67,6 +67,11 @@ pub(crate) struct InputMenu {
     at: egui::Pos2,
     choices: Vec<Input>,
 }
+
+/// The least and the most a track's own row can be high when it has a height of its own:
+/// at the least its header's buttons still fit.
+pub(crate) const MIN_TRACK_H: f32 = 24.0;
+pub(crate) const MAX_TRACK_H: f32 = 520.0;
 
 /// A track name being edited in its header, or with `lane` the name of one of its takes.
 pub(crate) struct Rename {
@@ -181,6 +186,9 @@ pub struct App {
     /// The track header last clicked without a modifier, and when: a second click on its
     /// name soon after edits the name.
     pub(crate) header_click: Option<(TrackId, f64)>,
+    /// The track whose header's lower edge was pressed last, and when: a second press soon
+    /// after puts its height back.
+    pub(crate) grip_click: Option<(TrackId, f64)>,
     /// The crossfade last clicked (by its earlier item) and when: a second click soon
     /// after cycles its shape.
     pub(crate) crossfade_click: Option<(moody_model::ItemId, f64)>,
@@ -233,6 +241,9 @@ pub struct App {
     pub(crate) pps: f64,
     pub(crate) scroll_t: f64,
     pub(crate) track_h: f32,
+    /// Tracks of a height of their own: the factor of `track_h` each has. View state, not
+    /// the document, kept with the rest of the view.
+    pub(crate) track_scale: BTreeMap<TrackId, f32>,
     pub(crate) scroll_y: f32,
     pub(crate) wave_zoom: f32,
     pub(crate) tool: usize,
@@ -301,6 +312,7 @@ impl App {
             lane: Lanes::default(),
             takes: Takes::default(),
             header_click: None,
+            grip_click: None,
             crossfade_click: None,
             fade_click: None,
             track_anchor: None,
@@ -332,6 +344,7 @@ impl App {
             pps: 60.0,
             scroll_t: 0.0,
             track_h: 72.0,
+            track_scale: BTreeMap::new(),
             scroll_y: 0.0,
             wave_zoom: 1.0,
             tool: SELECT,
@@ -854,6 +867,7 @@ impl App {
         }
         self.media = Media::new();
         self.peaks.clear();
+        self.track_scale.clear();
         for source in &project.sources {
             self.loader.load(source.id, store.resolve(&source.path), source.hash.clone());
         }
@@ -870,20 +884,30 @@ impl App {
             self.scroll_y = view.scroll_y as f32;
             self.track_h = view.track_h as f32;
             self.session.view_mut().cursor = view.cursor;
+            let project = self.session.project();
+            self.track_scale =
+                view.scales.iter().filter(|(id, _)| project.track(**id).is_some()).map(|(id, f)| (*id, *f as f32)).collect();
         }
         self.view_seen = Some(self.view());
-        self.view_kept = self.view_seen;
+        self.view_kept = self.view_seen.clone();
         self.store = Some(store);
         self.synced = None;
         self.dirty_since = None;
     }
 
     fn view(&self) -> ViewState {
+        let project = self.session.project();
         ViewState {
             pps: self.pps,
             scroll_t: self.scroll_t,
             scroll_y: self.scroll_y as f64,
             track_h: self.track_h as f64,
+            scales: self
+                .track_scale
+                .iter()
+                .filter(|(id, _)| project.track(**id).is_some())
+                .map(|(id, f)| (*id, *f as f64))
+                .collect(),
             cursor: self.cursor(),
         }
     }
@@ -895,11 +919,11 @@ impl App {
             return;
         }
         let view = self.view();
-        if self.view_seen != Some(view) {
-            self.view_seen = Some(view);
+        if self.view_seen.as_ref() != Some(&view) {
+            self.view_seen = Some(view.clone());
             self.view_changed = now;
         }
-        if self.view_kept != Some(view) && (force || now - self.view_changed >= 1.0) {
+        if self.view_kept.as_ref() != Some(&view) && (force || now - self.view_changed >= 1.0) {
             view.write(&store.view_file());
             self.view_kept = Some(view);
         }
@@ -1192,6 +1216,10 @@ impl App {
             self.session.cancel_preview();
             self.press = Press::None;
         } else if matches!(self.press, Press::Header { .. }) {
+            self.press = Press::None;
+        } else if let Press::Grip { before, .. } = &self.press {
+            // The heights the drag started from.
+            self.track_scale = before.clone();
             self.press = Press::None;
         } else if let Press::Range { before, .. } = self.press {
             self.session.view_mut().range = before;
@@ -1606,7 +1634,7 @@ impl eframe::App for App {
 }
 
 /// Where things are on screen, for tests that drive the window with a simulated pointer.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Layout {
     /// The area the track lanes are drawn in; the headers are to its left, and above it
     /// are the Tempo lane, the Sections lane and the ruler.
@@ -1619,6 +1647,9 @@ pub struct Layout {
     /// The time at the left edge of the lanes.
     pub scroll_t: f64,
     pub track_h: f32,
+    /// Where each shown track's own row is, from the top of the lanes before scrolling:
+    /// its top and its height, which is `track_h` unless the track has one of its own.
+    pub rows: Vec<(f32, f32)>,
     /// The height of a take's row under its track.
     pub sub_h: f32,
     /// The height of all tracks together, take rows and the empty row under them included.
@@ -1665,6 +1696,7 @@ impl App {
             pps: self.pps,
             scroll_t: self.scroll_t,
             track_h: self.track_h,
+            rows: self.track_rows().iter().map(|r| (r.top, r.h)).collect(),
             sub_h: self.sub_h(),
             rows_height: self.rows_height(),
             range_markers: self.range_markers(self.lanes),

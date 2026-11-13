@@ -107,6 +107,12 @@ impl Theme {
         (r as u32 * 299 + g as u32 * 587 + b as u32 * 114) / 1000 >= 128
     }
 
+    /// What selected text in a field is drawn on: the accent, faintly, over the field.
+    pub fn selection(&self) -> Color32 {
+        let [r, g, b, _] = self.accent.to_array();
+        Color32::from_rgba_unmultiplied(r, g, b, 90)
+    }
+
     /// A waveform colour, `colour` with the theme's ink worked in.
     pub fn wave(&self, colour: Color32) -> Color32 {
         let mix = |a: u8, b: u8| (a as f32 * (1.0 - self.wave_ink) + b as f32 * self.wave_ink) as u8;

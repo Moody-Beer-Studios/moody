@@ -168,7 +168,22 @@ impl Rig {
     /// The point in the lanes at `secs` on the timeline, `part` of the way down track `row`.
     pub fn at(&self, secs: f64, row: usize, part: f32) -> Pos2 {
         let l = self.app.layout();
-        pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.lanes.top() + (row as f32 + part) * l.track_h)
+        pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.lanes.top() + self.down(row, part))
+    }
+
+    /// How far down the lanes track `row` is, `part` of its own row further: the rows are
+    /// not all as high as each other once a track has a height of its own.
+    pub fn down(&self, row: usize, part: f32) -> f32 {
+        let l = self.app.layout();
+        let (top, h) = l.rows.get(row).copied().unwrap_or((row as f32 * l.track_h, l.track_h));
+        top + part * h
+    }
+
+    /// A point in the header of the track on `row` at its lower edge, where its height is
+    /// dragged from.
+    pub fn grip(&self, row: usize) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() - 100.0, l.lanes.top() + self.down(row, 1.0) - 2.0)
     }
 
     pub fn press(&mut self, pos: Pos2, modifiers: Modifiers) {
@@ -256,7 +271,7 @@ impl Rig {
     /// A point on the name of track `row` in its header.
     pub fn name_of(&self, row: usize) -> Pos2 {
         let l = self.app.layout();
-        pos2(l.lanes.left() - 200.0 + 40.0, l.lanes.top() + (row as f32 + 0.5) * l.track_h)
+        pos2(l.lanes.left() - 200.0 + 40.0, l.lanes.top() + self.down(row, 0.5))
     }
 
     pub fn track_names(&self) -> Vec<String> {
@@ -335,13 +350,13 @@ impl Rig {
     /// A point in the header of the track on `row`, on its name, `part` of the way down.
     pub fn header(&self, row: usize, part: f32) -> Pos2 {
         let l = self.app.layout();
-        pos2(l.lanes.left() - 160.0, l.lanes.top() + (row as f32 + part) * l.track_h)
+        pos2(l.lanes.left() - 160.0, l.lanes.top() + self.down(row, part))
     }
 
     /// The folding triangle of the header on `row`, at the depth of a top-level track.
     pub fn triangle(&self, row: usize) -> Pos2 {
         let l = self.app.layout();
-        pos2(l.lanes.left() - 181.0, l.lanes.top() + (row as f32 + 0.5) * l.track_h)
+        pos2(l.lanes.left() - 181.0, l.lanes.top() + self.down(row, 0.5))
     }
 
     pub fn parent_of(&self, id: TrackId) -> Parent {
