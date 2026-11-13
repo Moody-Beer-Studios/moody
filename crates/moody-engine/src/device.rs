@@ -3,7 +3,7 @@
 
 use crate::Error;
 use crate::processor::Processor;
-use crate::recorder::Recorder;
+use crate::recorder::{Feed, Recorder};
 use assert_no_alloc::assert_no_alloc;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::Arc;
@@ -207,7 +207,9 @@ pub(crate) struct Input {
 }
 
 impl Input {
-    pub fn start(host: &cpal::Host, recorder: &Recorder) -> Result<Self, Error> {
+    /// Starts the default input. `feed` makes the feed for its rate and channel count:
+    /// the recorder's, tapped for monitoring as on the simulated device.
+    pub fn start(host: &cpal::Host, recorder: &Recorder, feed: impl FnOnce(u32, u16) -> Feed) -> Result<Self, Error> {
         let device = host.default_input_device().ok_or_else(|| Error("there is no input device".into()))?;
         let default = device.default_input_config().map_err(Error::from_display)?;
         if default.sample_format() != cpal::SampleFormat::F32 {
@@ -218,7 +220,7 @@ impl Input {
         }
         let config = default.config();
         let (rate, channels) = (config.sample_rate, config.channels);
-        let mut feed = recorder.open(rate, channels);
+        let mut feed = feed(rate, channels);
         let data = move |input: &[f32], info: &cpal::InputCallbackInfo| {
             let ts = info.timestamp();
             let behind = ts.callback.duration_since(ts.capture).as_nanos() as u64;

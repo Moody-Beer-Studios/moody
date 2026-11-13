@@ -61,7 +61,7 @@ marked *(UI)*.
 | R-5 | Recording over existing items creates a new take lane and leaves every existing item byte-identical in the document | 2 |
 | R-6 | Loop recording creates one take per pass | 2 |
 | R-7 | Capture: retrieve the last ≥ 5 minutes of armed input, audio and MIDI | 4 |
-| R-8 | Input monitoring modes: tape-style (default), always, off | 2 |
+| R-8 | Input monitoring modes: off (default), tape-style, always | 2 |
 | R-9 | Untitled projects autosave into the Ideas folder without prompting | 1 |
 
 ## 5. Takes and comping

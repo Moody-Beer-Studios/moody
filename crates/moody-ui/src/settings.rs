@@ -19,7 +19,12 @@ pub(crate) const HEADER: &str = "\
 
 pub(crate) enum Shape {
     Text,
-    Number { min: f64, max: f64 },
+    /// One of these words.
+    Choice(&'static [&'static str]),
+    Number {
+        min: f64,
+        max: f64,
+    },
 }
 
 pub(crate) struct SettingDef {
@@ -44,6 +49,17 @@ macro_rules! setting {
             label: concat!("Setting: ", $title),
             doc: $doc,
             shape: Shape::Text,
+            default: Lit::Text($default),
+            params: &[Param::text("value", $doc, Some($default))],
+        }
+    };
+    ($key:literal, $title:literal, $doc:literal, one of $choices:expr, $default:literal) => {
+        SettingDef {
+            key: $key,
+            id: concat!("setting.", $key),
+            label: concat!("Setting: ", $title),
+            doc: $doc,
+            shape: Shape::Choice($choices),
             default: Lit::Text($default),
             params: &[Param::text("value", $doc, Some($default))],
         }
@@ -105,6 +121,12 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "Seconds the input is kept after a take ends, hidden behind its right edge",
         number 0.0 to 10.0, 0.5
     ),
+    setting!(
+        "monitoring",
+        "Input monitoring",
+        "Whether an armed track plays its input: off (the default; many listen to their interface's direct output), tape (while stopped and once punched in) or always",
+        one of &["off", "tape", "always"], "off"
+    ),
 ];
 
 pub(crate) fn def(key: &str) -> Option<&'static SettingDef> {
@@ -148,6 +170,9 @@ impl SettingDef {
                 Err(format!("{} is out of range ({} to {})", Value::Num(n).show(), min, max))
             }
             (Shape::Text, Value::Text(t)) if t.trim().is_empty() => Err("it needs a value".into()),
+            (Shape::Choice(choices), Value::Text(t)) if !choices.contains(&t.as_str()) => {
+                Err(format!("it must be one of {}", choices.join(", ")))
+            }
             (_, value) => Ok(value),
         }
     }
@@ -156,7 +181,7 @@ impl SettingDef {
     pub fn parse(&self, typed: &str) -> Result<Value, String> {
         let typed = typed.trim();
         let value = match self.shape {
-            Shape::Text => Value::Text(typed.to_string()),
+            Shape::Text | Shape::Choice(_) => Value::Text(typed.to_string()),
             Shape::Number { .. } => Value::Num(typed.replace(',', ".").parse().map_err(|_| "it must be a number".to_string())?),
         };
         self.accept(value)
@@ -165,7 +190,7 @@ impl SettingDef {
     /// An item of the file.
     fn read(&self, item: &Item) -> Result<Value, String> {
         let value = match self.shape {
-            Shape::Text => Value::Text(item.as_str().ok_or("it must be text, in quotes")?.to_string()),
+            Shape::Text | Shape::Choice(_) => Value::Text(item.as_str().ok_or("it must be text, in quotes")?.to_string()),
             Shape::Number { .. } => {
                 Value::Num(item.as_float().or_else(|| item.as_integer().map(|n| n as f64)).ok_or("it must be a number")?)
             }

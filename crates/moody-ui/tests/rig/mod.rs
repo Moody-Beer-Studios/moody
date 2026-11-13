@@ -164,6 +164,20 @@ impl Rig {
         self.frame(vec![], NONE);
     }
 
+    /// As `wait`, and returns what the simulated output played meanwhile: interleaved
+    /// stereo at 48 kHz.
+    pub fn listen(&mut self, secs: f64) -> Vec<f32> {
+        let heard = self.app.hear_device(secs);
+        self.time += secs;
+        self.frame(vec![], NONE);
+        heard
+    }
+
+    /// Whether some piece of text drawn in the last frame is `text`.
+    pub fn shows(&self, text: &str) -> bool {
+        self.texts().iter().any(|(_, t)| t == text)
+    }
+
     pub fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
         let mut events = events;
         events.insert(0, Event::ModifiersChanged(modifiers));

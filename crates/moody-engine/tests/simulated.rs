@@ -2,7 +2,7 @@
 //! recording and a lost device, through the same code a real device runs.
 
 use moody_engine::sim::{self, INPUT_LATENCY_NS, OUTPUT_LATENCY_NS, RATE};
-use moody_engine::{Audio, Drive, Engine, Event, LIVE_BINS_PER_SECOND, Media, TakeSpec};
+use moody_engine::{Audio, Drive, Engine, Event, Hear, LIVE_BINS_PER_SECOND, Media, Monitor, TakeSpec};
 use moody_model::*;
 use std::path::PathBuf;
 
@@ -216,8 +216,12 @@ fn a_recording_on_the_simulated_device_has_its_signal_and_lands_where_the_transp
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+fn opened() -> Event {
+    Event::Opened { device: "Simulated".into(), rate: RATE, channels: 2 }
+}
+
 #[test]
-fn unplugging_the_simulated_device_is_reported_by_tick_and_it_comes_back() {
+fn a_lost_device_pauses_the_transport_where_the_audio_stopped_and_stays_paused_when_it_is_back() {
     let mut engine = Doc::new().engine();
     engine.open_input().unwrap();
     engine.play();
@@ -227,10 +231,229 @@ fn unplugging_the_simulated_device_is_reported_by_tick_and_it_comes_back() {
     assert_eq!(engine.pos(), 0.1, "an unplugged device makes no callbacks");
     let events = engine.tick();
     assert!(events.contains(&Event::InputLost) && events.contains(&Event::Changed), "{events:?}");
-    assert_eq!(engine.input(), None);
-    assert_eq!(engine.tick(), [Event::Opened { device: "Simulated".into(), rate: RATE, channels: 2 }]);
+    assert!(!engine.playing(), "the transport is paused");
+    assert_eq!((engine.input(), engine.device()), (None, None));
+    assert!(engine.output_missing() && engine.input_missing());
+    // It stays away, and the engine keeps trying.
+    for _ in 0..5 {
+        let events = engine.tick();
+        assert!(matches!(events.as_slice(), [Event::Failed(_)]), "{events:?}");
+        engine.advance(0.1);
+    }
+    assert_eq!(engine.pos(), 0.1);
+
+    engine.sim_plug();
+    let events = engine.tick();
+    assert_eq!(events, [opened(), Event::InputOpened { device: "Simulated".into(), rate: RATE, channels: 2 }]);
+    assert!(!engine.output_missing() && !engine.input_missing());
+    engine.advance(0.2);
+    assert!(!engine.playing(), "a device that comes back does not start playing by itself");
+    assert_eq!(engine.pos(), 0.1, "ready at the same position");
+    engine.play();
     engine.advance(0.1);
     assert!((engine.pos() - 0.2).abs() < 1e-9);
+    assert!(engine.tick().is_empty());
+}
+
+#[test]
+fn a_play_sent_just_before_the_device_goes_does_not_start_when_it_is_back() {
+    let mut engine = Doc::new().engine();
+    engine.advance(0.1);
+    engine.play();
+    engine.sim_unplug();
+    assert!(engine.tick().contains(&Event::Changed));
+    engine.sim_plug();
+    assert_eq!(engine.tick(), [opened()]);
+    engine.advance(0.1);
+    assert!(!engine.playing());
+    assert_eq!(engine.pos(), 0.0);
+}
+
+#[test]
+fn a_recording_cut_off_by_a_lost_device_keeps_what_came_in_and_its_place() {
+    let dir = scratch("lost");
+    let mut engine = Doc::new().engine();
+    engine.seek(4.0);
+    engine.play();
+    engine.open_input().unwrap();
+    engine.advance(0.2);
+    let began = engine.pos();
+    engine.record(vec![TakeSpec { path: dir.join("take.wav"), first: 0, count: 1 }]).unwrap();
+    engine.advance(0.5);
+    engine.sim_unplug();
+    engine.advance(0.5);
+    assert!(engine.tick().contains(&Event::InputLost));
+    let done = engine.finish();
+    let take = done[0].as_ref().unwrap();
+    assert_eq!((take.frames, take.lost), ((0.5 * RATE as f64) as u64, 0));
+    let expected = began - (OUTPUT_LATENCY_NS + INPUT_LATENCY_NS) as f64 / 1e9;
+    assert!((take.start.unwrap() - expected).abs() < 0.1 / RATE as f64, "{:?}", take.start);
+    let audio = Audio::load_wav(&take.path).unwrap();
+    assert_eq!(audio.channels[0].len(), take.frames as usize, "the file is whole");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_lost_input_is_opened_again_by_itself_once_it_is_back() {
+    let mut engine = Doc::new().engine();
+    engine.open_input().unwrap();
+    engine.advance(0.5);
+    assert!(engine.take_input_peaks()[0] > 0.4);
+    engine.sim_unplug_input();
+    assert_eq!(engine.tick(), [Event::InputLost]);
+    for _ in 0..3 {
+        engine.advance(0.5);
+        assert!(engine.tick().is_empty(), "it keeps trying, quietly");
+    }
+    assert!(engine.device().is_some(), "the output plays on");
+    assert!(engine.take_input_peaks().iter().all(|p| *p == 0.0), "nothing comes in");
+    engine.sim_plug();
+    assert_eq!(engine.tick(), [Event::InputOpened { device: "Simulated".into(), rate: RATE, channels: 2 }]);
+    engine.advance(0.5);
+    assert!(engine.take_input_peaks()[0] > 0.4);
+
+    // Closed by hand, it is not wanted any more.
+    engine.close_input();
+    assert!(!engine.input_missing());
+    engine.advance(0.1);
+    assert!(engine.tick().is_empty());
+    assert_eq!(engine.input(), None);
+}
+
+// ---- input monitoring (R-8) -----------------------------------------------------------
+
+/// The loudest sample of the left and of the right channel of interleaved stereo.
+fn peaks(heard: &[f32]) -> [f32; 2] {
+    heard.as_chunks::<2>().0.iter().fold([0.0f32; 2], |[l, r], f| [l.max(f[0].abs()), r.max(f[1].abs())])
+}
+
+/// An engine with one empty track, changed by `change`, hearing input `first` at `when`;
+/// the input is open and the ring has filled.
+fn monitoring(first: u16, when: Hear, change: impl FnOnce(&mut TrackProps)) -> (Engine, Doc, TrackId) {
+    let mut doc = Doc::new();
+    let track = doc.track(None, false, change);
+    let mut engine = doc.engine();
+    engine.set_monitors(vec![Monitor { track, input: Input { first, count: 1 }, when }]);
+    engine.open_input().unwrap();
+    engine.advance(0.1);
+    let _ = engine.take_track_peaks();
+    let _ = engine.take_peak();
+    (engine, doc, track)
+}
+
+const DB6: f32 = 0.501_187_2;
+
+/// Within 2 %: the plucks' sampled peaks fall a little short of their level.
+fn close(got: f32, want: f32) -> bool {
+    (got / want - 1.0).abs() < 0.02
+}
+
+#[test]
+fn a_monitored_input_is_heard_through_its_track_a_few_buffers_late() {
+    let (mut engine, _doc, track) = monitoring(1, Hear::Always, |_| {});
+    let start = (0.1 * RATE as f64) as i64;
+    let heard = engine.advance_heard(1.0);
+    assert_eq!(heard.len(), 2 * RATE as usize);
+    let [l, r] = peaks(&heard);
+    assert!(close(l, DB6) && close(r, DB6), "{l} {r}");
+    // Two buffers of the ring and the input's own latency late, sample for sample.
+    let late = 2 * sim::BUFFER as i64 + (INPUT_LATENCY_NS * RATE as u64 / 1_000_000_000) as i64;
+    for (i, frame) in heard.as_chunks::<2>().0.iter().enumerate() {
+        let want = sim::signal(0, start + i as i64 - late);
+        assert!(frame[0] == want && frame[1] == want, "frame {i}: {frame:?}, expected {want}");
+    }
+    // Stopped, the track's meter and the master show it.
+    let meter = engine.take_track_peaks().into_iter().find(|(id, _)| *id == track).unwrap().1;
+    assert!(close(meter[0], DB6) && close(meter[1], DB6), "{meter:?}");
+    let master = engine.take_peak();
+    assert!(close(master[0], DB6), "{master:?}");
+    // And while playing.
+    engine.play();
+    let [l, _] = peaks(&engine.advance_heard(0.5));
+    assert!(close(l, DB6));
+}
+
+#[test]
+fn monitoring_follows_the_channel_the_fader_the_pan_and_the_mute() {
+    let level = |first, change: fn(&mut TrackProps)| {
+        let (mut engine, ..) = monitoring(first, Hear::Always, change);
+        peaks(&engine.advance_heard(1.0))
+    };
+    let [l, r] = level(2, |_| {});
+    assert!(close(l, sim::LEVELS[1]) && close(r, sim::LEVELS[1]), "input 2 is −18 dBFS: {l} {r}");
+    let [l, _] = level(1, |p| p.gain_db = -6.0);
+    assert!(close(l, DB6 * DB6), "6 dB less through the fader: {l}");
+    let [l, r] = level(1, |p| p.pan = -1.0);
+    assert!(close(l, DB6) && r == 0.0, "hard left: {l} {r}");
+    assert_eq!(level(1, |p| p.mute = true), [0.0, 0.0], "a muted track hears nothing");
+}
+
+#[test]
+fn a_stereo_input_is_heard_left_and_right_and_none_is_heard_without_monitors() {
+    let mut doc = Doc::new();
+    let track = doc.track(None, false, |_| {});
+    let mut engine = doc.engine();
+    engine.open_input().unwrap();
+    engine.advance(0.1);
+    assert_eq!(peaks(&engine.advance_heard(1.0)), [0.0, 0.0], "nothing monitors");
+    engine.set_monitors(vec![Monitor { track, input: Input { first: 1, count: 2 }, when: Hear::Always }]);
+    let [l, r] = peaks(&engine.advance_heard(1.0));
+    assert!(close(l, sim::LEVELS[0]) && close(r, sim::LEVELS[1]), "{l} {r}");
+    engine.set_monitors(Vec::new());
+    engine.advance(0.1);
+    assert_eq!(peaks(&engine.advance_heard(1.0)), [0.0, 0.0], "monitoring ended");
+    // Closing the input ends it too, and opening it again brings it back.
+    engine.set_monitors(vec![Monitor { track, input: Input { first: 1, count: 2 }, when: Hear::Always }]);
+    engine.close_input();
+    let _ = engine.tick();
+    assert_eq!(peaks(&engine.advance_heard(0.5)), [0.0, 0.0]);
+    engine.open_input().unwrap();
+    assert!(peaks(&engine.advance_heard(1.0))[0] > 0.4);
+}
+
+#[test]
+fn heard_only_while_stopped_is_not_heard_while_playing() {
+    let (mut engine, ..) = monitoring(1, Hear::Stopped, |_| {});
+    assert!(close(peaks(&engine.advance_heard(1.0))[0], DB6));
+    engine.play();
+    engine.advance(0.01);
+    assert_eq!(peaks(&engine.advance_heard(1.0)), [0.0, 0.0]);
+    engine.stop();
+    engine.advance(0.01);
+    assert!(close(peaks(&engine.advance_heard(1.0))[0], DB6));
+}
+
+#[test]
+fn heard_between_two_points_switches_on_at_the_first_to_the_frame() {
+    let from = 1.0;
+    let (mut engine, ..) = monitoring(1, Hear::Between { from, until: Some(2.0) }, |_| {});
+    assert_eq!(peaks(&engine.advance_heard(0.5)), [0.0, 0.0], "not while stopped");
+    engine.seek(0.0);
+    engine.play();
+    let heard = engine.advance_heard(2.5);
+    let at = |secs: f64| (secs * RATE as f64).round() as usize * 2;
+    assert_eq!(peaks(&heard[..at(from)]), [0.0, 0.0], "nothing before the punch-in point");
+    assert!(close(peaks(&heard[at(from)..at(2.0)])[0], DB6));
+    assert_eq!(peaks(&heard[at(2.0)..]), [0.0, 0.0], "nothing after the punch-out point");
+}
+
+#[test]
+fn the_monitoring_path_never_allocates_on_the_audio_thread() {
+    // The allocator of this test binary aborts on any allocation inside the callbacks; a
+    // long run with plan swaps and an input that comes and goes would have hit one.
+    let (mut engine, mut doc, track) = monitoring(1, Hear::Always, |_| {});
+    for n in 0..20 {
+        engine.advance(0.05);
+        let mut props = doc.project.track(track).unwrap().props.clone();
+        props.gain_db = -(n as f64);
+        Op::SetTrack { id: track, props }.apply(&mut doc.project).unwrap();
+        engine.set_project(&doc.project, doc.project.compositions[0].id, &doc.media);
+        if n % 5 == 0 {
+            engine.close_input();
+            engine.open_input().unwrap();
+        }
+        let _ = engine.tick();
+    }
 }
 
 #[test]

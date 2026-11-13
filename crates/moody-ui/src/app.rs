@@ -19,7 +19,7 @@ use moody_analysis::{Peaks, content_hash, default_cache_dir};
 use moody_core::{
     Context, Error, Held, Journal, Lock, Phase, Punch, Recorded, Session, Store, add_recordings, new_idea_dir, placement,
 };
-use moody_engine::{Audio, Drive, Engine, Event, Media, RecordMute, TakeSpec};
+use moody_engine::{Audio, Drive, Engine, Event, Hear, Media, Monitor, RecordMute, TakeSpec};
 use moody_model::{Colour, Input, Item, LaneId, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -40,6 +40,9 @@ pub(crate) const MUTE: usize = 5;
 pub(crate) const DRAW: usize = 6;
 
 /// What a track records from when it has not been given an input.
+/// What the status line says while the output is gone (E-7).
+const WAITING: &str = "no audio output — waiting for a device";
+
 pub(crate) const DEFAULT_INPUT: Input = Input { first: 1, count: 1 };
 
 /// What a recording has written so far, to draw its waveform as it grows (from the
@@ -108,6 +111,26 @@ struct Recording {
 fn record_mutes(recording: Option<&Recording>) -> Vec<RecordMute> {
     let Some(r) = recording.filter(|r| r.tail.is_none()) else { return Vec::new() };
     r.tracks.iter().map(|track| RecordMute { track: *track, from: r.punch.from, until: r.punch.to }).collect()
+}
+
+/// Which armed tracks hear their input (R-8), by the `monitoring` setting: never (`off`),
+/// whenever the input is open (`always`), or tape-style (`tape`): while the transport is
+/// stopped, and while recording only from the punch-in to the punch-out point, the very
+/// stretch `record_mutes` silences, so that one place says when a track is recorded over.
+/// Pre-roll, post-roll and plain playback hear the track's own audio.
+fn monitors(mode: &str, armed: &[&Track], recording: Option<&Recording>) -> Vec<Monitor> {
+    let input = |track: &Track| track.props.input.unwrap_or(DEFAULT_INPUT);
+    let all = |when: Hear| armed.iter().map(|t| Monitor { track: t.id, input: input(t), when }).collect();
+    match (mode, recording) {
+        ("always", _) => all(Hear::Always),
+        ("tape", None) => all(Hear::Stopped),
+        ("tape", Some(_)) => record_mutes(recording)
+            .into_iter()
+            .filter_map(|m| armed.iter().find(|t| t.id == m.track).map(|t| (m, input(t))))
+            .map(|(m, input)| Monitor { track: m.track, input, when: Hear::Between { from: m.from, until: m.until } })
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// The menu of inputs, open on a track header.
@@ -289,6 +312,9 @@ pub struct App {
     input_wanted: bool,
     /// The input level, for the status line.
     input_peak: f32,
+    /// Whether the user has been told the output is gone, since it was last opened: told
+    /// once, while the status line says that Moody is waiting for a device.
+    told_gone: bool,
     /// What each track's meter shows, from the peaks the engine gave last frame.
     meters: HashMap<TrackId, Meter>,
     /// The window time the meters were last fed, and whether any of them is lit.
@@ -423,6 +449,7 @@ impl App {
             latency_pair: None,
             input_wanted: false,
             input_peak: 0.0,
+            told_gone: false,
             meters: HashMap::new(),
             meter_at: 0.0,
             meters_lit: false,
@@ -533,6 +560,8 @@ impl App {
         } else if self.playing {
             self.engine.stop();
             self.playing = false;
+        } else if self.output_missing() {
+            self.message = WAITING.into();
         } else {
             self.play_origin = Some(self.cursor());
             self.seek(self.cursor());
@@ -672,6 +701,12 @@ impl App {
         self.engine.advance(secs);
     }
 
+    /// As `advance_device`, and returns what the simulated output played meanwhile:
+    /// interleaved stereo at its rate.
+    pub fn hear_device(&mut self, secs: f64) -> Vec<f32> {
+        self.engine.advance_heard(secs)
+    }
+
     /// Whether the transport is running.
     pub fn playing(&self) -> bool {
         self.playing
@@ -759,6 +794,9 @@ impl App {
         }
         if self.other.is_some() {
             return self.message = "cannot record: the project is read-only".into();
+        }
+        if self.output_missing() {
+            return self.message = WAITING.into();
         }
         self.session.commit_preview();
         if self.armed().is_empty() {
@@ -951,6 +989,10 @@ impl App {
             return self.message = "cannot measure latency: audio is off".into();
         }
         if let Err(e) = self.engine.open_input() {
+            // Not to be waited for unless a track is armed.
+            if !self.input_wanted {
+                self.engine.close_input();
+            }
             return self.message = format!("cannot measure latency: {e}");
         }
         let (Some(pair), Some((_, rate, _))) = (self.device_pair(), self.engine.input()) else {
@@ -1349,6 +1391,9 @@ impl App {
             "transport.toggle_loop" => self.toggle_loop(),
             "project.save" => self.save(),
             "audio.measure_latency" => self.measure_latency(),
+            "sim.unplug" => self.engine.sim_unplug(),
+            "sim.unplug_input" => self.engine.sim_unplug_input(),
+            "sim.plug" => self.engine.sim_plug(),
             "palette.open" => self.open_palette(),
             "keymap.open_file" => self.open_keymap_file(),
             "settings.open_file" => self.open_text_file(self.settings_path.clone(), settings::HEADER, "settings"),
@@ -1590,22 +1635,69 @@ impl App {
 
     fn note(&mut self, event: &Event) {
         self.message = match event {
-            Event::Opened { device, rate, channels } => format!("output: {device}, {rate} Hz, {channels} ch"),
-            Event::Changed => "the output device changed; reopening".into(),
-            Event::Failed(why) => format!("no audio output: {why}"),
-            Event::InputLost => "the audio input went away".into(),
+            Event::Opened { device, rate, channels } => {
+                self.told_gone = false;
+                format!("output: {device}, {rate} Hz, {channels} ch")
+            }
+            Event::Changed => {
+                self.told_gone = true;
+                match self.pause_lost() {
+                    Some(what) => format!("the audio output went away; {what}"),
+                    None => "the output device went away or changed; reopening".into(),
+                }
+            }
+            Event::Failed(why) => {
+                // Tried again every second: the status line says it stands, so say it once.
+                if std::mem::replace(&mut self.told_gone, true) {
+                    return;
+                }
+                format!("no audio output: {why}")
+            }
+            // The engine opens the input again by itself once it is back.
+            Event::InputLost => match self.recording.is_some().then(|| self.pause_lost()).flatten() {
+                Some(what) => format!("the audio input went away; {what}"),
+                None => "the audio input went away".into(),
+            },
+            Event::InputOpened { device, rate, channels } => format!("input: {device}, {rate} Hz, {channels} ch"),
         };
-        if *event == Event::InputLost {
-            // Keep what was recorded so far. The input is opened again when a track is
-            // armed anew or `R` is pressed.
-            self.finish_recording();
+    }
+
+    /// The audio stopped by itself (E-7): the playhead stays where the audio stopped, a
+    /// recording ends keeping what came in, and the transport is paused; it does not start
+    /// again by itself when a device is back. Says what it did, if anything.
+    fn pause_lost(&mut self) -> Option<String> {
+        if !self.playing && self.recording.is_none() {
+            return None;
         }
+        if self.playing {
+            let pos = self.engine.pos();
+            self.session.view_mut().cursor = pos;
+            self.heard = (pos, Instant::now());
+            self.hold_until = None;
+        }
+        let what = if self.recording.is_some() {
+            self.finish_recording();
+            "the recording so far was kept".to_string()
+        } else {
+            format!("paused at {}", self.position_text(self.cursor()).replace("   ", " · "))
+        };
+        self.engine.stop();
+        self.playing = false;
+        Some(what)
+    }
+
+    /// Whether the output is gone and Moody is waiting for a device.
+    fn output_missing(&self) -> bool {
+        self.audio && self.engine.output_missing()
     }
 
     /// Keeps the engine and the playhead in step with the session.
     fn sync(&mut self, ctx: &egui::Context) {
-        for event in self.engine.tick() {
-            self.note(&event);
+        let events = self.engine.tick();
+        // A lost output takes the input with it; the output says what happened.
+        let output_gone = events.contains(&Event::Changed);
+        for event in events.iter().filter(|e| !(output_gone && **e == Event::InputLost)) {
+            self.note(event);
         }
         for loaded in self.loader.take() {
             match loaded.result {
@@ -1644,6 +1736,8 @@ impl App {
             self.latency_pair = pair;
         }
         self.engine.set_record_mute(record_mutes(self.recording.as_ref()));
+        let monitors = monitors(self.settings.text("monitoring"), &self.armed(), self.recording.as_ref());
+        self.engine.set_monitors(monitors);
         // The loop is the range, and is not heard while recording.
         let range = self.session.view().range;
         self.looping &= range.is_some();
@@ -1795,6 +1889,8 @@ impl App {
                 (Some(name), Some(rate)) => {
                     format!("{name} · {rate} Hz · load {:.0}% · {} xruns", load.average * 100.0, load.xruns)
                 }
+                // Said below, where it cannot be missed.
+                _ if self.output_missing() => String::new(),
                 _ => "no audio output".into(),
             };
             let input = match self.engine.input() {
@@ -1821,6 +1917,25 @@ impl App {
                 self.cpu_ms,
                 self.startup_ms.unwrap_or(0.0)
             );
+            // What stands in the way of hearing and recording, in the record colour, first.
+            let mut notices = Vec::new();
+            if self.output_missing() {
+                notices.push(WAITING.to_string());
+            }
+            if self.audio && self.engine.input_missing() {
+                notices.push("no audio input — waiting for it".to_string());
+            }
+            if self.settings.text("monitoring") != "off"
+                && let Some(why) = self.engine.monitor_problem()
+            {
+                notices.push(why);
+            }
+            for notice in notices {
+                ui.label(egui::RichText::new(notice).color(self.theme.armed).strong().size(11.0));
+                ui.separator();
+            }
+            // With the device said in a notice, nothing goes before the first separator.
+            let text = text.trim_start_matches(" · ");
             ui.label(egui::RichText::new(text).color(self.theme.dim).monospace().size(11.0));
             let problems = self.config_problems();
             if let Some(first) = problems.first() {

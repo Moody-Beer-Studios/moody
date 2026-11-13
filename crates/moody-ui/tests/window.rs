@@ -3641,3 +3641,232 @@ fn meters_leave_a_quiet_window_to_sleep() {
     assert!(!rig.app.meters_lit());
     assert!(!rig.meter(0).lit());
 }
+
+// ---- a lost device (E-7) ---------------------------------------------------------------
+
+const WAITING: &str = "no audio output — waiting for a device";
+const NO_INPUT: &str = "no audio input — waiting for it";
+
+/// Lets the loader finish what a recording left it.
+fn settle(rig: &mut Rig) {
+    let deadline = Instant::now() + std::time::Duration::from_secs(10);
+    while rig.app.loading() > 0 && Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        rig.frame(vec![], NONE);
+    }
+    rig.frame(vec![], NONE);
+}
+
+#[test]
+fn unplugging_the_device_while_playing_pauses_where_the_audio_stopped_and_waits_for_it() {
+    let mut rig = Rig::simulated("lost-play", vec![flat("lost-play.wav", 0.25)]);
+    assert!(!rig.shows(WAITING));
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    rig.wait(0.5);
+    rig.app.run_menu("sim.unplug");
+    rig.wait(0.1);
+    assert!(!rig.app.playing(), "the transport is paused");
+    assert_eq!(rig.cursor(), 1.0, "the playhead stops where the audio did");
+    assert!(rig.app.message().starts_with("the audio output went away; paused at"), "{}", rig.app.message());
+    for _ in 0..8 {
+        rig.wait(0.25);
+    }
+    assert!(rig.shows(WAITING), "{:?}", rig.texts());
+    assert_eq!(rig.cursor(), 1.0);
+    // The project stays open and editable.
+    rig.on_track(0, "track.rename", serde_json::json!({ "name": "still here" }));
+    assert_eq!(rig.track_names()[0], "still here");
+    assert!(rig.meter(0).db[0] < -45.0, "the meters fall, as when stopped: {:?}", rig.meter(0));
+    // Space does not start what cannot be heard.
+    rig.key(Key::Space, NONE);
+    assert!(!rig.app.playing());
+    assert_eq!(rig.app.message(), WAITING);
+
+    rig.app.run_menu("sim.plug");
+    rig.wait(0.1);
+    assert!(rig.app.message().starts_with("output: Simulated"), "{}", rig.app.message());
+    rig.wait(0.5);
+    assert!(!rig.shows(WAITING));
+    assert!(!rig.app.playing(), "a device that is back does not start playing by itself");
+    assert_eq!(rig.cursor(), 1.0);
+    rig.key(Key::Space, NONE);
+    assert!(rig.app.playing());
+    rig.wait(0.5);
+    assert!((rig.cursor() - 1.5).abs() < 0.06, "it plays on from there: {}", rig.cursor());
+}
+
+#[test]
+fn unplugging_the_device_while_recording_keeps_the_take_where_it_was_played() {
+    let drive = Some(moody_engine::Drive::Stepped);
+    let paths = vec![flat("lost-rec.wav", 0.1)];
+    let mut rig = Rig::open_on("lost-record", paths, None, Some("pre_roll_bars = 0\npost_roll = 0\n"), drive);
+    rig.arm(0, 1);
+    let track = rig.tracks()[0].id;
+    rig.app.session_mut().view_mut().cursor = 5.0;
+    rig.frame(vec![], NONE);
+    rig.key(Key::R, NONE);
+    rig.wait(0.5);
+    rig.wait(0.5);
+    assert!(rig.app.live_bins(track) > 900);
+    rig.app.run_menu("sim.unplug");
+    rig.wait(0.1);
+    assert!(!rig.app.recording() && !rig.app.playing());
+    assert!(rig.app.message().contains("the recording so far was kept"), "{}", rig.app.message());
+    assert_eq!(rig.cursor(), 6.0);
+    settle(&mut rig);
+    let items = rig.items(0);
+    assert_eq!(items.len(), 2, "{items:?}");
+    let take = &items[1];
+    assert!((take.start - 5.0).abs() < 1e-6, "{take:?}");
+    // What came in, up to the input latency short of where the audio stopped.
+    assert!(take.len > 0.98 && take.len <= 1.0, "{take:?}");
+    assert_eq!(rig.app.live_bins(track), 0, "no live waveform is left behind");
+    assert!(rig.tracks()[0].props.armed, "the track stays armed");
+    assert!(rig.shows(WAITING) && rig.shows(NO_INPUT), "{:?}", rig.texts());
+
+    rig.app.run_menu("sim.plug");
+    rig.wait(0.1);
+    rig.wait(0.1);
+    assert!(!rig.shows(WAITING) && !rig.shows(NO_INPUT), "{:?}", rig.texts());
+    assert!(!rig.app.playing() && !rig.app.recording());
+}
+
+#[test]
+fn losing_the_input_while_recording_keeps_the_take_and_pauses_playback() {
+    let drive = Some(moody_engine::Drive::Stepped);
+    let paths = vec![flat("lost-input-rec.wav", 0.1)];
+    let mut rig = Rig::open_on("lost-input-record", paths, None, Some("pre_roll_bars = 0\npost_roll = 0\n"), drive);
+    rig.arm(0, 1);
+    rig.app.session_mut().view_mut().cursor = 5.0;
+    rig.frame(vec![], NONE);
+    rig.key(Key::R, NONE);
+    rig.wait(0.5);
+    rig.app.run_menu("sim.unplug_input");
+    rig.wait(0.1);
+    assert!(!rig.app.recording() && !rig.app.playing(), "the performer has lost their input: everything stops");
+    assert!(rig.app.message().starts_with("the audio input went away; the recording so far was kept"), "{}", rig.app.message());
+    settle(&mut rig);
+    assert_eq!(rig.items(0).len(), 2);
+    assert!(rig.shows(NO_INPUT) && !rig.shows(WAITING));
+}
+
+#[test]
+fn a_lost_input_leaves_armed_tracks_armed_and_is_opened_again_once_it_is_back() {
+    let mut rig = Rig::simulated("lost-input", vec![flat("lost-input.wav", 0.1)]);
+    rig.arm(0, 1);
+    for _ in 0..4 {
+        rig.wait(0.25);
+    }
+    assert!(within(rig.meter(0).hold[0], -6.0, 1.0), "{:?}", rig.meter(0));
+    rig.app.run_menu("sim.unplug_input");
+    rig.wait(0.1);
+    assert_eq!(rig.app.message(), "the audio input went away");
+    for _ in 0..12 {
+        rig.wait(0.25);
+    }
+    assert!(rig.tracks()[0].props.armed);
+    assert!(rig.shows(NO_INPUT) && !rig.shows(WAITING), "{:?}", rig.texts());
+    assert!(rig.meter(0).db[0] <= -59.0, "the meter falls to nothing: {:?}", rig.meter(0));
+
+    rig.app.run_menu("sim.plug");
+    rig.wait(0.1);
+    assert!(rig.app.message().starts_with("input: Simulated"), "{}", rig.app.message());
+    for _ in 0..4 {
+        rig.wait(0.25);
+    }
+    assert!(!rig.shows(NO_INPUT));
+    assert!(within(rig.meter(0).hold[0], -6.0, 1.0), "{:?}", rig.meter(0));
+}
+
+#[test]
+fn the_simulated_device_has_commands_to_unplug_it_only_when_it_is_simulated() {
+    let mut rig = Rig::simulated("sim-commands", vec![flat("sim-commands.wav", 0.1)]);
+    let menus = rig.app.menus();
+    let transport = menus.iter().find(|m| m.title == "Transport").unwrap();
+    let ids: Vec<&str> = transport
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            moody_ui::MenuItem::Action { id, .. } => Some(*id),
+            moody_ui::MenuItem::Separator => None,
+        })
+        .collect();
+    assert!(ids.ends_with(&["sim.unplug", "sim.unplug_input", "sim.plug"]), "{ids:?}");
+    assert!(menus.iter().all(|m| m.title != "More"));
+    rig.key(Key::K, CMD);
+    assert!(rig.app.palette().unwrap().contains(&"sim.unplug"));
+    rig.key(Key::Escape, NONE);
+
+    let plain = Rig::new("sim-commands-plain");
+    let everything: Vec<String> = plain.app.menus().iter().flat_map(|m| &m.items).map(|i| format!("{i:?}")).collect();
+    assert!(everything.iter().all(|i| !i.contains("sim.")));
+}
+
+// ---- input monitoring (R-8) -------------------------------------------------------------
+
+/// The loudest sample of interleaved stereo, and whether any stretch of it is silent.
+fn loudest(heard: &[f32]) -> f32 {
+    heard.iter().fold(0.0f32, |m, s| m.max(s.abs()))
+}
+
+fn monitored(test: &str, settings: &str) -> Rig {
+    let drive = Some(moody_engine::Drive::Stepped);
+    let mut rig = Rig::open_on(test, vec![flat(&format!("{test}.wav"), 0.1)], None, Some(settings), drive);
+    rig.arm(0, 1);
+    rig.wait(0.1);
+    rig
+}
+
+#[test]
+fn monitoring_is_off_by_default() {
+    let mut rig = monitored("monitor-off", "");
+    assert_eq!(rig.app.setting("monitoring").as_deref(), Some("off"));
+    assert_eq!(loudest(&rig.listen(1.0)), 0.0, "stopped, nothing is heard");
+    rig.key(Key::Space, NONE);
+    assert!(within(loudest(&rig.listen(1.0)), 0.1, 0.001), "only the item");
+}
+
+#[test]
+fn always_monitoring_hears_an_armed_track_stopped_and_playing() {
+    let mut rig = monitored("monitor-always", "monitoring = \"always\"\n");
+    assert!(within(loudest(&rig.listen(1.0)), 0.5, 0.02));
+    rig.key(Key::Space, NONE);
+    assert!(loudest(&rig.listen(1.0)) > 0.55, "the input and the item");
+    rig.on_track(0, "track.toggle_arm", serde_json::json!({}));
+    rig.key(Key::Space, NONE);
+    rig.wait(0.1);
+    assert_eq!(loudest(&rig.listen(1.0)), 0.0, "a track that is not armed hears nothing");
+}
+
+#[test]
+fn tape_monitoring_hears_the_input_stopped_and_punched_in_and_the_track_otherwise() {
+    let mut rig = monitored("monitor-tape", "monitoring = \"tape\"\npre_roll_bars = 1\npost_roll = 0\n");
+    assert!(within(loudest(&rig.listen(1.0)), 0.5, 0.02), "stopped, the input");
+    rig.key(Key::Space, NONE);
+    assert!(within(loudest(&rig.listen(1.0)), 0.1, 0.001), "playing, only the item");
+    rig.key(Key::Space, NONE);
+
+    // From 2 s, with a bar of pre-roll from 0 s.
+    rig.app.session_mut().view_mut().cursor = 2.0;
+    rig.frame(vec![], NONE);
+    rig.key(Key::R, NONE);
+    assert!(rig.app.pre_rolling());
+    let pre = rig.listen(2.0);
+    assert!(within(loudest(&pre), 0.1, 0.001), "the pre-roll hears the item, not the input");
+    let punched = rig.listen(0.9);
+    assert!(within(loudest(&punched), 0.5, 0.02), "punched in, the input");
+    let silent = punched.iter().filter(|s| **s == 0.0).count();
+    assert!(silent > 48_000 / 10, "the item under the recording is silent: {silent} silent samples");
+    rig.key(Key::R, NONE);
+    settle(&mut rig);
+    assert!(!rig.app.recording());
+    rig.wait(0.1);
+    assert!(within(loudest(&rig.listen(1.0)), 0.5, 0.02), "stopped again, the input");
+}
+
+#[test]
+fn the_monitoring_setting_takes_only_its_three_modes() {
+    let rig = Rig::open_with_files("monitor-setting", vec![wav("monitor-setting.wav")], None, Some("monitoring = \"loud\"\n"));
+    assert_eq!(rig.app.settings_problems(), ["monitoring: it must be one of off, tape, always; off is used"]);
+}

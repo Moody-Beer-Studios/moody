@@ -161,6 +161,7 @@ fn report(event: &Event) {
         Event::Changed => println!("the output device changed; reopening"),
         Event::Failed(why) => println!("no output yet ({why}); retrying"),
         Event::InputLost => println!("the input device went away"),
+        Event::InputOpened { device, rate, channels } => println!("input: \"{device}\" at {rate} Hz, {channels} ch"),
     }
 }
 

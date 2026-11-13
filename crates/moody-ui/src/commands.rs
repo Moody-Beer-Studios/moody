@@ -25,6 +25,10 @@ const fn command(id: &'static str, title: &'static str, also: &'static str) -> C
 pub(crate) const GLIDE: &str = "cursor.glide";
 const GLIDE_PARAMS: &[Param] = &[Param::num("speed", "Screen widths per second; negative is earlier", None)];
 
+/// What only the simulated device offers (`MOODY_DEVICE=sim`): taking it away and giving
+/// it back, to try a lost device by hand (E-7).
+const SIM: [&str; 3] = ["sim.unplug", "sim.unplug_input", "sim.plug"];
+
 /// The tools, in the order of the tool bar.
 const TOOLS: [&str; 9] = [
     "tool.select",
@@ -61,6 +65,9 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
     command("settings.open_file", "Edit settings", "preferences, options, configuration, settings file"),
     command("theme.toggle", "Switch between dark and light theme", "dark mode, light mode, appearance, colours"),
+    command(SIM[0], "Simulate: unplug the device", "lost device, disconnect, pull the plug, test"),
+    command(SIM[1], "Simulate: unplug the input", "lost input, disconnect, microphone, test"),
+    command(SIM[2], "Simulate: plug the device back in", "reconnect, device back, test"),
     Command { id: "palette.open", title: "Command palette", also: "", params: &[], listed: false },
     Command { id: GLIDE, title: "Glide the playhead", also: "", params: GLIDE_PARAMS, listed: false },
 ];
@@ -89,6 +96,11 @@ pub(crate) struct Entry {
 }
 
 impl App {
+    /// Whether the window offers `command` now: the simulated device's own only on it.
+    pub(crate) fn offers(&self, command: &Command) -> bool {
+        !SIM.contains(&command.id) || self.engine.simulating()
+    }
+
     /// The parameters of a command or action, or None if there is none of that name.
     pub(crate) fn params_of(&self, id: &str) -> Option<&'static [Param]> {
         let command = COMMANDS.iter().find(|c| c.id == id).map(|c| c.params);
@@ -112,7 +124,7 @@ impl App {
     /// Everything the palette can run.
     pub(crate) fn entries(&self) -> Vec<Entry> {
         let enabled = |c: &Command| tool_index(c.id).is_none_or(|n| TOOL_READY[n]);
-        let commands = COMMANDS.iter().filter(|c| c.listed);
+        let commands = COMMANDS.iter().filter(|c| c.listed && self.offers(c));
         let commands =
             commands.map(|c| Entry { id: c.id, title: c.title, also: c.also, params: c.params, enabled: enabled(c), via: None });
         let actions = self.session.actions().iter();

@@ -106,6 +106,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["transport.toggle_play", "transport.toggle_record", "transport.stop_and_return", "transport.toggle_loop"],
             &["cursor.set", "cursor.move_by", "cursor.move_by_bars", "cursor.to_range_start"],
             &["audio.measure_latency"],
+            // Only on the simulated device.
+            &["sim.unplug", "sim.unplug_input", "sim.plug"],
         ],
     ),
     (
@@ -136,7 +138,7 @@ impl App {
     pub(crate) fn entry_of(&self, id: &str) -> Option<Entry> {
         let listed = self.entries().into_iter().find(|entry| entry.id == id);
         listed.or_else(|| {
-            let c = COMMANDS.iter().find(|c| c.id == id && c.id != crate::commands::GLIDE)?;
+            let c = COMMANDS.iter().find(|c| c.id == id && c.id != crate::commands::GLIDE && self.offers(c))?;
             Some(Entry { id: c.id, title: c.title, also: c.also, params: c.params, enabled: true, via: None })
         })
     }

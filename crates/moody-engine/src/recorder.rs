@@ -9,6 +9,7 @@
 //! given; neither depends on the buffer size.
 
 use crate::Error;
+use crate::monitor::MonitorOut;
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::BufWriter;
@@ -45,6 +46,8 @@ pub struct Feed {
     peak: Arc<AtomicU32>,
     /// One per input channel.
     peaks: Arc<[AtomicU32]>,
+    /// Where the output hears the input from, when it is monitored (R-8).
+    monitor: Option<MonitorOut>,
 }
 
 impl Feed {
@@ -53,6 +56,9 @@ impl Feed {
     pub fn push(&mut self, interleaved: &[f32], at_ns: u64, latency_ns: u64) {
         let frames = interleaved.len() / self.channels;
         let samples = &interleaved[..frames * self.channels];
+        if let Some(monitor) = &mut self.monitor {
+            monitor.push(samples);
+        }
         if self.samples.slots() < samples.len() || self.chunks.is_full() {
             self.lost = self.lost.saturating_add(frames as u32);
             return;
@@ -67,6 +73,13 @@ impl Feed {
         for (c, slot) in self.peaks.iter().enumerate() {
             raise(slot, samples.iter().skip(c).step_by(self.channels).fold(0.0f32, |m, s| m.max(s.abs())));
         }
+    }
+}
+
+impl Feed {
+    /// Hands every buffer to the output as well, to be monitored.
+    pub(crate) fn tap(&mut self, monitor: MonitorOut) {
+        self.monitor = Some(monitor);
     }
 }
 
@@ -483,7 +496,15 @@ impl Recorder {
         let _ = self.ctl.send(Msg::Open { samples, chunks, rate, channels });
         let peaks: Arc<[AtomicU32]> = (0..channels).map(|_| AtomicU32::new(0)).collect();
         *lock(&self.peaks) = peaks.clone();
-        Feed { samples: sample_tx, chunks: chunk_tx, channels: channels as usize, lost: 0, peak: self.peak.clone(), peaks }
+        Feed {
+            samples: sample_tx,
+            chunks: chunk_tx,
+            channels: channels as usize,
+            lost: 0,
+            peak: self.peak.clone(),
+            peaks,
+            monitor: None,
+        }
     }
 
     pub fn close(&self) {

@@ -52,6 +52,16 @@ One window, four zones. See the *Arrange* artboard.
   time, toggled with `⌘1`/`⌘2`/`⌘3`, resizable, detachable to a second window.
 - **Status line** — current context, device and rate, source-rate summary, CPU.
 
+**A lost device** (E-7) pauses the transport where the audio stopped. A recording in
+progress ends and keeps what came in, as it does when the input alone goes (the performer
+has lost their input, so playback pauses then too). The project stays open and editable,
+Space and `R` do nothing while there is no output, and the status line says, in the record
+colour, "no audio output — waiting for a device" (or that the input is gone) until it is
+back. Moody tries again about once a second; when a device is back the notice goes and the
+transport is ready at the same position, but it **never starts playing by itself**: a band
+member plugging the interface back in must not be surprised by sound. A lost input leaves
+armed tracks armed, their meters fall, and it is opened again by itself once it is back.
+
 Notes and the inspector open as a right-hand panel only when asked for.
 
 The **menu bar** is for finding things: it is built from the action registry, so every
@@ -217,8 +227,15 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 - Input is captured from the moment the transport starts, not from the punch point. The
   pre-roll audio sits hidden behind the new item's left edge: drag the edge left to reveal a
   pickup note you played early. Same for a short post-roll on the right.
-- During pre-roll you hear the existing take; at the punch point monitoring switches to
-  input. (Tape-style, the default; "always input" is a setting.)
+- **Monitoring** — hearing an armed track's input through its fader, pan and mute — is
+  **off by default**: many record while listening to their interface's direct output, and
+  a laptop's microphone next to its speakers would feed back the moment a track is armed.
+  The `monitoring` setting turns it on: *tape* hears the input while stopped and, while
+  recording, from the punch-in to the punch-out point, exactly where the track's existing
+  audio is silenced; during pre-roll, post-roll and plain playback you hear the existing
+  take. *Always* hears the input whenever the track is armed. Monitoring is never rendered
+  and never recorded: the take is the dry input. It needs the input and output at the same
+  rate; when they differ the status line says monitoring is off and why.
 
 ### Takes
 

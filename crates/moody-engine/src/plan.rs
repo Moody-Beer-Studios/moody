@@ -3,6 +3,7 @@
 
 use crate::click::ClickSamples;
 use crate::media::{Audio, Media};
+use crate::monitor::{Hear, Monitor};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{
@@ -30,6 +31,8 @@ pub struct Plan {
     /// The end of the last item, seconds.
     pub end: f64,
     pub(crate) tracks: Vec<PlanTrack>,
+    /// Whether any track hears the input, so that a stopped transport still mixes.
+    pub(crate) monitoring: bool,
 }
 
 pub(crate) struct PlanTrack {
@@ -37,6 +40,8 @@ pub(crate) struct PlanTrack {
     /// folder above it already multiplied in.
     pub gain: [f32; 2],
     pub items: Vec<PlanItem>,
+    /// The input this track hears, if it monitors one.
+    pub monitor: Option<PlanMonitor>,
     /// Where the audio thread leaves the track's level.
     pub meter: Arc<Meter>,
 }
@@ -94,6 +99,14 @@ impl Meters {
     }
 }
 
+/// A track's monitored input: channels from `first` (counted from 0), one or two.
+#[derive(Clone, Copy)]
+pub(crate) struct PlanMonitor {
+    pub first: usize,
+    pub stereo: bool,
+    pub when: Hear,
+}
+
 pub(crate) struct PlanItem {
     pub start: f64,
     pub end: f64,
@@ -139,7 +152,7 @@ impl KernelCache {
 
 impl Plan {
     pub fn empty(rate: f64) -> Self {
-        Self { rate, end: 0.0, tracks: Vec::new() }
+        Self { rate, end: 0.0, tracks: Vec::new(), monitoring: false }
     }
 }
 
@@ -158,6 +171,7 @@ struct Compiler<'a> {
     /// The lane that plays alone and whole on its track (C-6).
     audition: Option<LaneId>,
     mutes: &'a [RecordMute],
+    monitors: &'a [Monitor],
     tempo: &'a TempoMap,
     /// The click sounds at this rate, made once per compile.
     sounds: HashMap<ClickSound, Arc<ClickSamples>>,
@@ -188,8 +202,13 @@ impl Compiler<'_> {
             };
             let items: Vec<PlanItem> =
                 pieces.iter().filter(|piece| !piece.item.mute).filter_map(|piece| self.item(piece, &pieces)).collect();
-            if !items.is_empty() {
-                self.out.push(PlanTrack { gain, items, meter });
+            let monitor = self.monitors.iter().find(|m| m.track == track.id).map(|m| PlanMonitor {
+                first: m.input.first.saturating_sub(1) as usize,
+                stereo: m.input.count >= 2,
+                when: m.when,
+            });
+            if !items.is_empty() || monitor.is_some() {
+                self.out.push(PlanTrack { gain, items, monitor, meter });
             }
         }
         for child in &track.children {
@@ -287,10 +306,11 @@ pub fn compile_with(
     audition: Option<LaneId>,
     mutes: &[RecordMute],
 ) -> Plan {
-    compile_metered(project, composition, media, rate, quality, kernels, audition, mutes, &mut Meters::default())
+    compile_metered(project, composition, media, rate, quality, kernels, audition, mutes, &[], &mut Meters::default())
 }
 
-/// As `compile_with`, with the tracks' levels going to `meters`.
+/// As `compile_with`, with the tracks of `monitors` hearing the input (never in a render)
+/// and the tracks' levels going to `meters`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn compile_metered(
     project: &Project,
@@ -301,10 +321,11 @@ pub(crate) fn compile_metered(
     kernels: &mut KernelCache,
     audition: Option<LaneId>,
     mutes: &[RecordMute],
+    monitors: &[Monitor],
     meters: &mut Meters,
 ) -> Plan {
     meters.order.clear();
-    let plan = compile_tracks(project, composition, media, rate, quality, kernels, audition, mutes, meters);
+    let plan = compile_tracks(project, composition, media, rate, quality, kernels, audition, mutes, monitors, meters);
     // Forget the tracks that are gone.
     let Meters { by_id, order } = meters;
     by_id.retain(|id, _| order.iter().any(|(o, _, _)| o == id));
@@ -321,6 +342,7 @@ fn compile_tracks(
     kernels: &mut KernelCache,
     audition: Option<LaneId>,
     mutes: &[RecordMute],
+    monitors: &[Monitor],
     meters: &mut Meters,
 ) -> Plan {
     let Some(composition) = project.composition(composition) else { return Plan::empty(rate) };
@@ -328,9 +350,10 @@ fn compile_tracks(
     let tempo = &composition.props.tempo;
     let sounds = HashMap::new();
     let mut compiler =
-        Compiler { media, rate, quality, kernels, any_solo, audition, mutes, tempo, sounds, out: Vec::new(), meters };
+        Compiler { media, rate, quality, kernels, any_solo, audition, mutes, monitors, tempo, sounds, out: Vec::new(), meters };
     for track in &composition.tracks {
         compiler.track(track, [1.0, 1.0], false, false, None);
     }
-    Plan { rate, end: composition.end(), tracks: compiler.out }
+    let monitoring = compiler.out.iter().any(|t| t.monitor.is_some());
+    Plan { rate, end: composition.end(), tracks: compiler.out, monitoring }
 }

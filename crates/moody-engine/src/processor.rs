@@ -1,6 +1,7 @@
 //! The real-time half: a transport in seconds and a block processor that never allocates,
 //! locks or touches disk (B-5, checked in debug builds by assert_no_alloc).
 
+use crate::monitor::{Hear, MonitorIn};
 use crate::plan::{Plan, PlanContent};
 use crate::recorder::Sync;
 use assert_no_alloc::assert_no_alloc;
@@ -28,6 +29,14 @@ pub enum Cmd {
     /// Repeat between two positions, or `None` to play straight on.
     Loop(Option<(f64, f64)>),
     Plan(Arc<Plan>),
+    /// The input to monitor from, or `None` once it is closed.
+    Monitor(Option<Box<MonitorIn>>),
+}
+
+/// What the audio thread has finished with, to be freed on the main thread.
+pub(crate) enum Garbage {
+    Plan(#[allow(dead_code)] Arc<Plan>),
+    Monitor(#[allow(dead_code)] Box<MonitorIn>),
 }
 
 /// What the rest of the app may read while the engine runs.
@@ -56,7 +65,7 @@ impl Shared {
 /// The control side: commands in, retired plans out (so they are freed off the RT thread).
 pub struct Control {
     cmds: rtrb::Producer<Cmd>,
-    retired: rtrb::Consumer<Arc<Plan>>,
+    retired: rtrb::Consumer<Garbage>,
     pub shared: Arc<Shared>,
     /// Where the transport was at each stamped buffer, for the recorder to take.
     pub syncs: Option<rtrb::Consumer<Sync>>,
@@ -94,11 +103,13 @@ pub struct Processor {
     tl: Vec<f32>,
     tr: Vec<f32>,
     cmds: rtrb::Consumer<Cmd>,
-    retired: rtrb::Producer<Arc<Plan>>,
+    retired: rtrb::Producer<Garbage>,
     shared: Arc<Shared>,
     syncs: rtrb::Producer<Sync>,
     /// When the device handed over the buffer about to be processed, and its latency.
     stamp: Option<(u64, u64)>,
+    /// The input heard by monitoring tracks, while one is open (R-8).
+    monitor: Option<Box<MonitorIn>>,
 }
 
 impl Processor {
@@ -123,6 +134,7 @@ impl Processor {
             shared: shared.clone(),
             syncs: sync_tx,
             stamp: None,
+            monitor: None,
         };
         (processor, Control { cmds: cmd_tx, retired: ret_rx, shared, syncs: Some(sync_rx) })
     }
@@ -150,7 +162,17 @@ impl Processor {
     /// Main thread, engine stopped. Mixes one block at the current position and throws it
     /// away, so the first real callback does not pay for cold memory.
     pub fn prime(&mut self) {
-        self.mix(MAX_BLOCK);
+        self.mix(MAX_BLOCK, true, false);
+    }
+
+    /// Main thread, engine stopped because the device went away (E-7): takes in what was
+    /// sent so far, then stops the transport where it is, so that nothing plays by itself
+    /// when a device is back.
+    pub fn halt(&mut self) {
+        self.drain_commands();
+        self.playing = false;
+        self.shared.playing.store(false, Relaxed);
+        self.shared.pos.store(self.pos().to_bits(), Relaxed);
     }
 
     /// Says when the device handed over the next buffer to be processed (any clock the
@@ -179,7 +201,12 @@ impl Processor {
                 Cmd::Plan(plan) => {
                     // A plan for another rate was compiled for a device that is gone.
                     let old = if plan.rate == self.plan.rate { std::mem::replace(&mut self.plan, plan) } else { plan };
-                    let _ = self.retired.push(old);
+                    let _ = self.retired.push(Garbage::Plan(old));
+                }
+                Cmd::Monitor(monitor) => {
+                    if let Some(old) = std::mem::replace(&mut self.monitor, monitor) {
+                        let _ = self.retired.push(Garbage::Monitor(old));
+                    }
                 }
             }
         }
@@ -207,12 +234,22 @@ impl Processor {
                     }
                 }
             }
-            if self.playing {
-                self.mix(n);
-                self.frames += n as u64;
+            // The input is read whether or not a track hears it, so that it stays fresh.
+            let live = match &mut self.monitor {
+                Some(monitor) if monitor.rate() as f64 == self.plan.rate => {
+                    monitor.read(n);
+                    self.plan.monitoring
+                }
+                _ => false,
+            };
+            if self.playing || live {
+                self.mix(n, self.playing, live);
             } else {
                 self.l[..n].fill(0.0);
                 self.r[..n].fill(0.0);
+            }
+            if self.playing {
+                self.frames += n as u64;
             }
             if let Some(start) = wrap_to {
                 self.anchor = start;
@@ -240,18 +277,44 @@ impl Processor {
         }
     }
 
-    /// Mixes `n` frames from the current position into `l` and `r`.
-    fn mix(&mut self, n: usize) {
+    /// Mixes `n` frames from the current position into `l` and `r`: the items when
+    /// `items`, and the monitored input when `live`.
+    fn mix(&mut self, n: usize, items: bool, live: bool) {
         let t0 = self.pos();
-        let Self { plan, l: out_l, r: out_r, g, tl: l, tr: r, .. } = self;
+        let playing = self.playing;
+        let Self { plan, l: out_l, r: out_r, g, tl: l, tr: r, monitor, .. } = self;
         let rate = plan.rate;
         let t1 = t0 + n as f64 / rate;
         out_l[..n].fill(0.0);
         out_r[..n].fill(0.0);
+        let input = monitor.as_deref().filter(|_| live);
         for track in &plan.tracks {
             l[..n].fill(0.0);
             r[..n].fill(0.0);
-            for item in &track.items {
+            if let (Some(m), Some(input)) = (track.monitor, input) {
+                // The frames of this block in which the track hears its input.
+                let (a, b) = match m.when {
+                    Hear::Always => (0, n),
+                    Hear::Stopped if !playing => (0, n),
+                    Hear::Between { from, until } if playing => (
+                        (frames_until(from - t0, rate) as usize).min(n),
+                        until.map_or(n, |u| (frames_until(u - t0, rate) as usize).min(n)),
+                    ),
+                    _ => (0, 0),
+                };
+                let ch = input.channels();
+                let b = b.min(input.frames);
+                if m.first + if m.stereo { 1 } else { 0 } < ch {
+                    let [gain_l, gain_r] = track.gain;
+                    for i in a..b {
+                        let x = input.buf[i * ch + m.first];
+                        let y = if m.stereo { input.buf[i * ch + m.first + 1] } else { x };
+                        l[i] += gain_l * x;
+                        r[i] += gain_r * y;
+                    }
+                }
+            }
+            for item in track.items.iter().filter(|_| items) {
                 if item.end <= t0 || item.start >= t1 {
                     continue;
                 }

@@ -6,6 +6,7 @@
 use crate::Error;
 use crate::device::{Input, Load, Output, Stats, observe, pick_output};
 use crate::media::Media;
+use crate::monitor::{self, Monitor};
 use crate::plan::{KernelCache, Meters, Plan, RecordMute, compile_metered};
 use crate::processor::{Cmd, Control, Processor};
 use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
@@ -20,12 +21,17 @@ use std::time::{Duration, Instant};
 pub enum Event {
     /// A stream is running on this device.
     Opened { device: String, rate: u32, channels: u16 },
-    /// The device or its rate changed, or the stream died; the engine is reopening.
+    /// The device or its rate changed, or the stream died; the engine is reopening. The
+    /// transport has been paused where the audio stopped, and stays paused once a device
+    /// is back: nothing plays by itself on a reconnect (E-7).
     Changed,
     /// Opening failed; the engine keeps trying once a second.
     Failed(String),
-    /// The input device went away; a recording in progress has stopped getting audio.
+    /// The input device went away; a recording in progress has stopped getting audio. The
+    /// engine tries to open an input again once a second until `close_input`.
     InputLost,
+    /// An input that was lost, or could not be opened, is open again.
+    InputOpened { device: String, rate: u32, channels: u16 },
 }
 
 struct Doc {
@@ -48,6 +54,8 @@ pub struct Engine {
     audition: Option<LaneId>,
     /// Tracks being recorded over, silent there; never part of the document.
     record_mute: Vec<RecordMute>,
+    /// Tracks that hear the input (R-8); never part of the document or a render.
+    monitors: Vec<Monitor>,
     kernels: KernelCache,
     meters: Meters,
     want_rate: Option<u32>,
@@ -60,6 +68,10 @@ pub struct Engine {
     /// The recording worker, started when an input is first opened.
     recorder: Option<Recorder>,
     input: Option<Input>,
+    /// Whether an input is wanted: set by `open_input`, cleared by `close_input`. While
+    /// it is wanted and not open, `tick` tries again once a second.
+    input_wanted: bool,
+    input_retry_at: Option<Instant>,
     recording: bool,
     round_trip: Option<f64>,
 }
@@ -97,6 +109,7 @@ impl Engine {
             doc: None,
             audition: None,
             record_mute: Vec::new(),
+            monitors: Vec::new(),
             kernels: KernelCache::default(),
             meters: Meters::default(),
             want_rate: None,
@@ -107,6 +120,8 @@ impl Engine {
             wanted: false,
             recorder: None,
             input: None,
+            input_wanted: false,
+            input_retry_at: None,
             recording: false,
             round_trip: None,
         }
@@ -123,6 +138,7 @@ impl Engine {
                 &mut self.kernels,
                 self.audition,
                 &self.record_mute,
+                &self.monitors,
                 &mut self.meters,
             ),
             None => Plan::empty(rate),
@@ -161,6 +177,9 @@ impl Engine {
     }
 
     fn open_sim(&mut self) -> Result<Event, Error> {
+        if self.sim.as_ref().is_some_and(|s| !s.plugged().0) {
+            return Err(Error("the simulated device is unplugged".into()));
+        }
         if let Some(rate) = self.want_rate.filter(|r| *r != sim::RATE) {
             return Err(Error(format!("the simulated device offers only {} Hz, not {rate}", sim::RATE)));
         }
@@ -189,13 +208,25 @@ impl Engine {
     /// input gave. Does nothing on a real device, on a simulated one that runs in real
     /// time, or while the output is closed.
     pub fn advance(&mut self, secs: f64) {
+        self.step(secs, None);
+    }
+
+    /// As `advance`, and returns what the output played meanwhile: interleaved stereo at
+    /// the simulated rate, nothing for the stretches it was unplugged or closed.
+    pub fn advance_heard(&mut self, secs: f64) -> Vec<f32> {
+        let mut heard = Vec::new();
+        self.step(secs, Some(&mut heard));
+        heard
+    }
+
+    fn step(&mut self, secs: f64, mut heard: Option<&mut Vec<f32>>) {
         let Some(sim) = self.sim.as_mut().filter(|s| s.drive() == Drive::Stepped) else { return };
         let mut left = (secs.max(0.0) * sim::RATE as f64).round() as u64;
         // The recorder's rings hold two seconds; empty them well before that.
         let slice = sim::RATE as u64 / 4;
         while left > 0 {
             let n = left.min(slice);
-            sim.advance(n);
+            sim.advance(n, heard.as_deref_mut());
             left -= n;
             if let Some(recorder) = &self.recorder {
                 recorder.pump();
@@ -204,11 +235,31 @@ impl Engine {
     }
 
     /// Pulls the plug on the simulated device, as a device error would on a real one:
-    /// `tick` then reports the input lost and the output changed (E-7).
+    /// `tick` then reports the input lost and the output changed, and keeps failing to
+    /// open them until `sim_plug` (E-7).
     pub fn sim_unplug(&mut self) {
         if let Some(sim) = &mut self.sim {
-            sim.unplug();
+            sim.unplug(true, true);
         }
+    }
+
+    /// Pulls the plug on the simulated input alone; the output plays on.
+    pub fn sim_unplug_input(&mut self) {
+        if let Some(sim) = &mut self.sim {
+            sim.unplug(false, true);
+        }
+    }
+
+    /// Plugs the simulated device back in: `tick` opens what is wanted again.
+    pub fn sim_plug(&mut self) {
+        if let Some(sim) = &mut self.sim {
+            sim.plug();
+        }
+    }
+
+    /// Whether the simulated device is unplugged, wholly or its input.
+    pub fn sim_unplugged(&self) -> bool {
+        self.sim.as_ref().is_some_and(|s| s.plugged() != (true, true))
     }
 
     /// Whether the engine runs on the simulated device.
@@ -238,6 +289,24 @@ impl Engine {
         }
     }
 
+    /// Whether an output is wanted but none is running: it was lost, or could not be
+    /// opened, and the engine is waiting for one (E-7).
+    pub fn output_missing(&self) -> bool {
+        self.wanted && !self.running()
+    }
+
+    /// Whether an input is wanted but none is open: it was lost, or could not be opened,
+    /// and the engine is waiting for one.
+    pub fn input_missing(&self) -> bool {
+        self.input_wanted && self.input().is_none()
+    }
+
+    /// How long to wait before trying a device again: a second, or not at all on a stepped
+    /// simulated device, whose tests tick far faster than the wall clock.
+    fn retry_delay(&self) -> Duration {
+        if self.stepped() { Duration::ZERO } else { Duration::from_secs(1) }
+    }
+
     fn input_lost(&self) -> bool {
         self.input.as_ref().is_some_and(Input::lost) || self.sim.as_ref().is_some_and(SimDevice::input_lost)
     }
@@ -248,7 +317,8 @@ impl Engine {
         let mut events = Vec::new();
         self.control.collect_garbage();
         if self.input_lost() {
-            self.close_input();
+            self.drop_input();
+            self.input_retry_at = Some(Instant::now() + self.retry_delay());
             events.push(Event::InputLost);
         }
         if let Some(at) = self.retry_at {
@@ -258,18 +328,36 @@ impl Engine {
                 match self.open() {
                     Ok(event) => events.push(event),
                     Err(e) => {
-                        self.retry_at = Some(Instant::now() + Duration::from_secs(1));
+                        self.retry_at = Some(Instant::now() + self.retry_delay());
                         events.push(Event::Failed(e.to_string()));
                     }
                 }
             }
         } else if self.running() && (self.stats.lost() || self.default_changed()) {
             self.shut();
+            // Paused where the audio stopped: a device coming back must not start playing.
+            if let Some(processor) = &mut self.parked {
+                processor.halt();
+            }
             self.retry_at = Some(Instant::now());
             events.push(Event::Changed);
         } else if !self.running() && self.wanted {
             // An open that failed: keep trying.
-            self.retry_at = Some(Instant::now() + Duration::from_secs(1));
+            self.retry_at = Some(Instant::now() + self.retry_delay());
+        }
+        if self.input_missing() {
+            match self.input_retry_at {
+                Some(at) if Instant::now() >= at => {
+                    self.input_retry_at = Some(Instant::now() + self.retry_delay());
+                    if self.open_input().is_ok()
+                        && let Some((device, rate, channels)) = self.input()
+                    {
+                        events.push(Event::InputOpened { device: device.into(), rate, channels });
+                    }
+                }
+                Some(_) => {}
+                None => self.input_retry_at = Some(Instant::now() + self.retry_delay()),
+            }
         }
         events
     }
@@ -292,6 +380,27 @@ impl Engine {
             let plan = self.compile(rate as f64);
             self.control.send(Cmd::Plan(plan));
         }
+    }
+
+    /// Lets these tracks hear the input (R-8); an empty list ends it. Only the plan
+    /// changes, never the document, and a render never hears it.
+    pub fn set_monitors(&mut self, monitors: Vec<Monitor>) {
+        if monitors == self.monitors {
+            return;
+        }
+        self.monitors = monitors;
+        if let Some(rate) = self.rate() {
+            let plan = self.compile(rate as f64);
+            self.control.send(Cmd::Plan(plan));
+        }
+    }
+
+    /// Why monitoring cannot be heard though the devices are open: the input and output
+    /// run at different rates, and the monitor path does not convert rates yet.
+    pub fn monitor_problem(&self) -> Option<String> {
+        let (_, input, _) = self.input()?;
+        let output = self.rate()?;
+        (input != output).then(|| format!("monitoring is off: the input runs at {input} Hz, the output at {output} Hz"))
     }
 
     /// Silences each track from `from` to `until` (to the end when `None`) while it is
@@ -365,7 +474,7 @@ impl Engine {
     /// Each track's left and right peak since the last call, after its fader, pan and
     /// mute and those of the folders above it, for every track of the composition in the
     /// order of the track tree. A track that plays nothing gives 0, as does everything
-    /// while the transport is stopped. A folder gives the loudest of the tracks in it,
+    /// while the transport is stopped, but for the input of a track that monitors it. A folder gives the loudest of the tracks in it,
     /// until there is a folder bus.
     pub fn take_track_peaks(&self) -> Vec<(TrackId, [f32; 2])> {
         self.meters.take()
@@ -393,34 +502,54 @@ impl Engine {
 
     /// Opens the default input device, so that it can be recorded. Opening it for the
     /// first time is when the system asks the user for access to the microphone.
+    /// While it is wanted and cannot be opened, or is lost, `tick` keeps trying.
     pub fn open_input(&mut self) -> Result<(), Error> {
-        if self.input.is_some() {
+        self.input_wanted = true;
+        if self.input().is_some() {
             return Ok(());
         }
         if self.recorder.is_none() {
             self.recorder = self.control.syncs.take().map(Recorder::spawn);
         }
         let recorder = self.recorder.as_ref().ok_or_else(|| Error("the recorder could not be started".into()))?;
+        // The recorder's feed, tapped so that the output can monitor the input.
+        let mut monitor = None;
+        let mut feed = |rate, channels| {
+            let mut feed = recorder.open(rate, channels);
+            let (out, input) = monitor::ring(rate, channels);
+            feed.tap(out);
+            monitor = Some(Box::new(input));
+            feed
+        };
         if let Some(sim) = &mut self.sim {
-            if !sim.input_open {
-                sim.set_feed(Some(recorder.open(sim::RATE, sim::INPUTS)));
+            if !sim.plugged().1 {
+                return Err(Error("the simulated input is unplugged".into()));
             }
-            return Ok(());
+            sim.set_feed(Some(feed(sim::RATE, sim::INPUTS)));
+        } else {
+            let host = self.host.as_ref().ok_or_else(|| Error("there is no audio host".into()))?;
+            self.input = Some(Input::start(host, recorder, feed)?);
         }
-        let host = self.host.as_ref().ok_or_else(|| Error("there is no audio host".into()))?;
-        self.input = Some(Input::start(host, recorder)?);
+        self.control.send(Cmd::Monitor(monitor));
         Ok(())
     }
 
+    /// Closes the input, and stops waiting for one.
     pub fn close_input(&mut self) {
+        self.input_wanted = false;
+        self.drop_input();
+    }
+
+    fn drop_input(&mut self) {
         let sim_open = self.sim.as_ref().is_some_and(|s| s.input_open);
         if let Some(sim) = self.sim.as_mut().filter(|_| sim_open) {
             sim.set_feed(None);
         }
-        if (self.input.take().is_some() || sim_open)
-            && let Some(recorder) = &self.recorder
-        {
-            recorder.close();
+        if self.input.take().is_some() || sim_open {
+            self.control.send(Cmd::Monitor(None));
+            if let Some(recorder) = &self.recorder {
+                recorder.close();
+            }
         }
     }
 

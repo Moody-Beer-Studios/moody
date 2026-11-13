@@ -78,28 +78,32 @@ struct Core {
     stats: Arc<Stats>,
     /// Unplugged: no more callbacks until the device is started again.
     gone: Arc<AtomicBool>,
+    /// The input alone unplugged: the output runs on, the input gives nothing.
+    input_gone: Arc<AtomicBool>,
 }
 
 impl Core {
-    fn new(stats: Arc<Stats>, gone: Arc<AtomicBool>) -> Self {
-        let mut core = Self { processor: None, feed: None, clock: 0, buffer: 0, out: Vec::new(), input: Vec::new(), stats, gone };
+    fn new(stats: Arc<Stats>, gone: Arc<AtomicBool>, input_gone: Arc<AtomicBool>) -> Self {
+        let (out, input) = (Vec::new(), Vec::new());
+        let mut core = Self { processor: None, feed: None, clock: 0, buffer: 0, out, input, stats, gone, input_gone };
         core.resize(BUFFER);
         core
     }
 
     /// One buffer of `frames` on both sides, the output first, as a device whose two
     /// callbacks come at the same moment.
-    fn step(&mut self, frames: usize) {
+    /// Returns whether the device made the callbacks.
+    fn step(&mut self, frames: usize) -> bool {
         if self.gone.load(Relaxed) {
-            return;
+            return false;
         }
-        let Some(processor) = &mut self.processor else { return };
+        let Some(processor) = &mut self.processor else { return false };
         let at = ns(self.clock);
         let started = Instant::now();
         processor.stamp(at, OUTPUT_LATENCY_NS);
         processor.process(&mut self.out[..frames * OUTPUTS as usize], OUTPUTS as usize);
         self.stats.count(frames as u64, started.elapsed().as_nanos() as u64);
-        if let Some(feed) = &mut self.feed {
+        if let Some(feed) = self.feed.as_mut().filter(|_| !self.input_gone.load(Relaxed)) {
             // The first frame was captured one input latency before it is handed over.
             let first = self.clock as i64 - INPUT_LATENCY_FRAMES;
             let input = &mut self.input[..frames * INPUTS as usize];
@@ -113,6 +117,7 @@ impl Core {
             });
         }
         self.clock += frames as u64;
+        true
     }
 
     fn resize(&mut self, buffer: usize) {
@@ -168,7 +173,11 @@ pub(crate) struct SimDevice {
     state: State,
     stats: Arc<Stats>,
     gone: Arc<AtomicBool>,
+    input_gone: Arc<AtomicBool>,
     input_lost: Arc<AtomicBool>,
+    /// Unplugged until plugged back in: opening fails meanwhile.
+    output_out: bool,
+    input_out: bool,
     /// The input is open (its feed is with the callbacks).
     pub input_open: bool,
     running: bool,
@@ -177,12 +186,16 @@ pub(crate) struct SimDevice {
 impl SimDevice {
     pub fn new(drive: Drive, stats: Arc<Stats>) -> Self {
         let gone = Arc::new(AtomicBool::new(false));
-        let core = Core::new(stats.clone(), gone.clone());
+        let input_gone = Arc::new(AtomicBool::new(false));
+        let core = Core::new(stats.clone(), gone.clone(), input_gone.clone());
         Self {
             drive,
             state: State::Here(Box::new(core)),
             stats,
             gone,
+            input_gone,
+            output_out: false,
+            input_out: false,
             input_lost: Arc::new(AtomicBool::new(false)),
             input_open: false,
             running: false,
@@ -227,7 +240,8 @@ impl SimDevice {
             let State::Away { tx, thread } = std::mem::replace(&mut self.state, State::Moving) else { unreachable!() };
             let _ = tx.send(ToThread::Stop);
             // A thread that panicked took its callbacks with it; start from nothing.
-            let core = thread.join().unwrap_or_else(|_| Box::new(Core::new(self.stats.clone(), self.gone.clone())));
+            let fresh = || Box::new(Core::new(self.stats.clone(), self.gone.clone(), self.input_gone.clone()));
+            let core = thread.join().unwrap_or_else(|_| fresh());
             self.state = State::Here(core);
         }
         match &mut self.state {
@@ -255,24 +269,49 @@ impl SimDevice {
         self.input_open && self.input_lost.load(Relaxed)
     }
 
-    /// Runs `frames` of output and input on this thread, in buffers of the set size. Does
-    /// nothing unless the device is stepped and its output started.
-    pub fn advance(&mut self, frames: u64) {
+    /// Runs `frames` of output and input on this thread, in buffers of the set size, and
+    /// adds what the output played to `heard` (interleaved stereo) when given. Does nothing
+    /// unless the device is stepped and its output started.
+    pub fn advance(&mut self, frames: u64, mut heard: Option<&mut Vec<f32>>) {
         let State::Here(core) = &mut self.state else { return };
         let mut left = frames;
         while left > 0 {
             let n = left.min(core.buffer as u64);
-            core.step(n as usize);
+            if core.step(n as usize)
+                && let Some(heard) = heard.as_deref_mut()
+            {
+                heard.extend_from_slice(&core.out[..n as usize * OUTPUTS as usize]);
+            }
             left -= n;
         }
     }
 
-    /// Pulls the plug, as a device error would: both streams report themselves lost and
-    /// the callbacks stop.
-    pub fn unplug(&mut self) {
-        self.gone.store(true, Relaxed);
-        self.stats.lose();
-        self.input_lost.store(true, Relaxed);
+    /// Pulls the plug of the output (which takes the input with it: they share a clock),
+    /// or of the input alone, as a device error would: the streams report themselves lost
+    /// and their callbacks stop. They stay away until `plug`.
+    pub fn unplug(&mut self, output: bool, input: bool) {
+        if output {
+            self.output_out = true;
+            self.gone.store(true, Relaxed);
+            self.stats.lose();
+        }
+        if output || input {
+            self.input_out = true;
+            self.input_gone.store(true, Relaxed);
+            self.input_lost.store(true, Relaxed);
+        }
+    }
+
+    /// Plugs both back in: they can be opened again.
+    pub fn plug(&mut self) {
+        self.output_out = false;
+        self.input_out = false;
+        self.input_gone.store(false, Relaxed);
+    }
+
+    /// Whether the output, and the input, can be opened.
+    pub fn plugged(&self) -> (bool, bool) {
+        (!self.output_out, !self.input_out)
     }
 }
 
