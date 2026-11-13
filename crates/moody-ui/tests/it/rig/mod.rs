@@ -159,7 +159,7 @@ impl Rig {
         for _ in 0..3 {
             rig.frame(vec![], NONE);
         }
-        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = Instant::now() + HUNG;
         while rig.app.loading() > 0 {
             assert!(Instant::now() < deadline, "the audio never finished loading");
             std::thread::sleep(std::time::Duration::from_millis(2));
@@ -768,7 +768,7 @@ impl Rig {
 
     /// Frames until no audio file is loading.
     pub fn settle(&mut self) {
-        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = Instant::now() + HUNG;
         loop {
             let time = self.time;
             self.frame(vec![], NONE);
@@ -966,7 +966,7 @@ impl Rig {
             finder: false,
         };
         let mut rig = Rig::with_app(test, App::new(options));
-        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = Instant::now() + HUNG;
         while rig.app.loading() > 0 || rig.tracks().is_empty() {
             assert!(Instant::now() < deadline, "the audio never finished loading");
             std::thread::sleep(std::time::Duration::from_millis(2));
