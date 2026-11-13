@@ -51,3 +51,4 @@ id!(SectionId);
 id!(FxId);
 id!(SendId);
 id!(AutoId);
+id!(SetId);

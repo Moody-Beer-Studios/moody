@@ -50,6 +50,8 @@ pub(crate) enum Target {
     Send(SendId),
     /// An automation row, header or lane.
     Automation(AutoId),
+    /// The foot of the track list (T-10).
+    Foot,
 }
 
 const ITEM: &[&str] = &[
@@ -123,6 +125,10 @@ const TRACK_HEADER: &[&str] = &[
     "automation.add",
     "automation.set_mode",
     "-",
+    "track.hide",
+    "track.show_only",
+    "set.save",
+    "-",
     "track.delete",
 ];
 const RULER: &[&str] = &[
@@ -184,6 +190,7 @@ const EMPTY_LANE: &[&str] = &[
     "-",
     "track.add",
     "takes.toggle_all",
+    "track.show_all",
     "-",
     "view.zoom_in",
     "view.zoom_out",
@@ -205,8 +212,13 @@ const STRIP: &[&str] = &[
     "track.rename",
     "track.set_colour",
     "-",
+    "track.hide",
+    "track.show_only",
+    "-",
     "track.delete",
 ];
+/// The foot of the track list, while tracks are hidden or a set is shown.
+const FOOT: &[&str] = &["track.show_all", "track.show", "-", "set.recall", "set.update", "set.save"];
 const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output"];
 const FX: &[&str] = &["fx.toggle_bypass", "-", "fx.remove"];
 const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
@@ -247,6 +259,7 @@ pub(crate) const LISTS: &[&[&str]] = &[
     PLUGIN,
     SEND,
     AUTOMATION,
+    FOOT,
 ];
 
 impl Target {
@@ -274,6 +287,7 @@ impl Target {
             Target::Plugin(_) => PLUGIN,
             Target::Send(_) => SEND,
             Target::Automation(_) => AUTOMATION,
+            Target::Foot => FOOT,
         }
     }
 
@@ -386,6 +400,10 @@ impl App {
         if self.ruler_rect(lanes).contains(p) {
             place(self);
             return Some(Target::Ruler);
+        }
+        // Over the headers it is drawn over, and selecting nothing.
+        if self.foot_rect().is_some_and(|r| r.contains(p)) {
+            return Some(Target::Foot);
         }
         if let Some(target) = self.lane_target(lanes, p, snap) {
             return Some(target);

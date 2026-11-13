@@ -1313,6 +1313,12 @@ impl App {
             let project = self.session.project();
             self.track_scale =
                 view.scales.iter().filter(|(id, _)| project.track(**id).is_some()).map(|(id, f)| (*id, *f as f32)).collect();
+            let known = |ids: &std::collections::BTreeSet<TrackId>| {
+                ids.iter().copied().filter(|id| project.track(*id).is_some()).collect()
+            };
+            let (hidden, folded) = (known(&view.hidden), known(&view.folded));
+            let shown = self.session.view_mut();
+            (shown.hidden, shown.folded, shown.set) = (hidden, folded, view.set);
         }
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
@@ -1338,6 +1344,9 @@ impl App {
                 .map(|(id, f)| (*id, *f as f64))
                 .collect(),
             cursor: self.cursor(),
+            hidden: self.session.view().hidden.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
+            folded: self.session.view().folded.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
+            set: self.session.view().set,
         }
     }
 
@@ -2305,6 +2314,9 @@ pub struct Layout {
     pub headers: Vec<crate::timeline::HeaderLayout>,
     /// Where each automation row shown is, in the order of the tracks (X-7).
     pub automation: Vec<crate::timeline::AutoRowLayout>,
+    /// The foot of the track list, while tracks are hidden or a visibility set is shown
+    /// (T-10, T-8): a click on it shows them all.
+    pub foot: Option<egui::Rect>,
 }
 
 impl App {
@@ -2351,6 +2363,7 @@ impl App {
             range_markers: self.range_markers(self.lanes),
             headers: self.track_rows().iter().map(|r| self.header_layout(self.lanes, r)).collect(),
             automation: self.auto_rows(self.lanes),
+            foot: self.foot_rect(),
         }
     }
 

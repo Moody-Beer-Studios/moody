@@ -197,8 +197,14 @@ fn builtin() -> Vec<Bind> {
         ("cmd+-", "view.zoom_out", Value::Null),
         ("cmd+alt+=", "view.zoom_tracks_in", Value::Null),
         ("cmd+alt+-", "view.zoom_tracks_out", Value::Null),
+        ("ctrl+h", "track.hide", Value::Null),
+        ("ctrl+0", "track.show_all", Value::Null),
+        ("cmd+alt+v", "set.save", Value::Null),
     ];
     binds.extend(fixed.into_iter().map(|(key, action, args)| (key.to_string(), action.to_string(), args)));
+    // The visibility sets by their place (T-8).
+    let sets = (1..=9).map(|n| (format!("ctrl+{n}"), "set.recall".to_string(), json!({ "set": n.to_string() })));
+    binds.extend(sets);
     binds
         .into_iter()
         .map(|(key, action, args)| Bind {
@@ -313,6 +319,12 @@ impl Keymap {
             of(Some(context)).or_else(|| of(None))
         });
         found.filter(|bind| bind.action != NONE)
+    }
+
+    /// The key that runs `action` with exactly `args`, if one does.
+    pub fn key_with(&self, action: &str, args: &Value, context: Context) -> Option<Chord> {
+        let mut binds = self.user.iter().chain(&self.builtin).filter(|b| b.action == action && b.args == *args);
+        binds.find(|b| self.lookup(b.chord, context).is_some_and(|found| std::ptr::eq(found, *b))).map(|b| b.chord)
     }
 
     /// The key that runs `action` with no arguments, if one does.

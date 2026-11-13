@@ -8,7 +8,7 @@ use crate::app::{App, DEFAULT_INPUT, SELECT};
 use crate::takes::{Canvas, Row};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
-use moody_model::{Content, Envelope, Fade, Item, TempoMap, Track};
+use moody_model::{Content, Envelope, Fade, Item, TempoMap, Track, TrackId};
 use std::path::Path;
 
 /// What the layers of a frame draw with.
@@ -106,6 +106,7 @@ impl App {
         self.draw_header_drop(painter, lanes, &f.rows);
         self.draw_playhead(&d);
         self.draw_borders(&d);
+        self.draw_foot(painter, f.hover);
         self.draw_input_menu(&d);
     }
 
@@ -191,9 +192,14 @@ impl App {
     /// Each track on screen, top to bottom: its header, then what is in its rows.
     fn draw_tracks(&self, d: &Paint, later: &mut Later) {
         let (f, project) = (d.f, self.session.project());
-        for (row, ((track_id, depth), place)) in f.rows.iter().zip(&d.geometry).enumerate() {
+        // A track's automatic colour goes by its place among all tracks, as in the mixer, so
+        // that folding or hiding others does not change it.
+        let flat = project.composition(self.session.view().composition).map(|c| c.tracks_flat()).unwrap_or_default();
+        let place_of = |id: TrackId| flat.iter().position(|(t, _)| t.id == id).unwrap_or(0);
+        for ((track_id, depth), place) in f.rows.iter().zip(&d.geometry) {
             let Some(track) = project.track(*track_id) else { continue };
-            let colour = track.props.colour.map_or(self.theme.tracks[row % self.theme.tracks.len()], |c| [c.0, c.1, c.2]);
+            let n = place_of(*track_id);
+            let colour = track.props.colour.map_or(self.theme.tracks[n % self.theme.tracks.len()], |c| [c.0, c.1, c.2]);
             let y0 = f.lanes.top() + place.top - self.scroll_y;
             let y1 = y0 + place.h;
             if y0 + place.total() < f.lanes.top() || y0 > f.lanes.bottom() {

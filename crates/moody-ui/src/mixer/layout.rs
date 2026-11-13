@@ -7,7 +7,8 @@ impl App {
     pub(super) fn mixer_layout_in(&self, zone: Rect) -> MixerLayout {
         let project = self.session.project();
         let composition = project.composition(self.session.view().composition);
-        let flat: Vec<(&Track, usize)> = composition.map(|c| c.tracks_flat()).unwrap_or_default();
+        // The mixer follows the track list's hiding (T-8), not its folding.
+        let flat: Vec<(&Track, usize)> = composition.map(|c| self.session.view().shown_tracks(c)).unwrap_or_default();
         let master_fx = composition.map_or(0, |c| c.props.master.fx.len());
 
         // The sections are as tall in every strip, so that the strips line up.

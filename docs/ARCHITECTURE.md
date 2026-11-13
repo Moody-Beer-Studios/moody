@@ -75,6 +75,7 @@ Project
 ├─ compositions[]
 │   ├─ tempo map    points (step | ramp), signatures
 │   ├─ sections[]   name, colour, range
+│   ├─ sets[]       visibility sets: name, the tracks shown (by id)
 │   ├─ tracks[]     tree; each: name, colour, format, input, output, fx[], sends[],
 │   │   │           fader, pan, phase, frozen, edit-group flag
 │   │   ├─ lanes[]  takes
@@ -83,7 +84,7 @@ Project
 │   │   ├─ comp[]   (range → lane)
 │   │   └─ automation[]  target, name, points
 │   └─ notes → stored separately
-├─ visibility sets, render presets (refs), device maps (refs)
+├─ render presets (refs), device maps (refs)
 └─ format version
 ```
 

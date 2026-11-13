@@ -35,6 +35,7 @@ mod takes;
 mod theme;
 mod timeline;
 mod viewfile;
+mod visibility;
 
 pub use app::{App, Layout, Options, config_dir};
 pub use audio::{AudioLayout, MonitorLayout};

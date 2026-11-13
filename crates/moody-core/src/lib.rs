@@ -16,6 +16,7 @@ mod ripple;
 mod session;
 mod store;
 mod takes;
+mod visibility;
 
 pub use actions::{ActionDef, Context, Run};
 pub use args::{Args, Kind, Lit, Param};

@@ -143,14 +143,60 @@ While a take is recorded, its waveform grows in the recording area as it comes i
 
 A single track can be hidden and shown again without a visibility set. Hidden tracks keep
 playing, and the foot of the track list says how many are hidden and brings them back.
-How hiding is reached from the header, and how it sits with visibility sets, still needs a
-design.
+
+**As built (T-10).** *Hide tracks* (`track.hide`, `⌃H`) hides the selected tracks: in the
+header's and the strip's context menus, the View menu and the palette. The header has no
+control for it: line 2 is kept for what is used while playing, and a hide button on every
+row would be one click from losing a track. *Show only the selected tracks*
+(`track.show_only`) hides the rest, *Show a hidden track* (`track.show`) offers the hidden
+ones by name in the palette, and *Show all tracks* (`track.show_all`, `⌃0`) brings every one
+back. A hidden folder hides what is in it; a hidden track inside a shown folder is simply
+not there; showing one track inside a hidden folder brings the folder back with only that
+track. Folding is apart from hiding: a folded folder's tracks are not counted as hidden,
+are still in the mixer, and unfolding never shows a hidden track. What is hidden is view
+state, as folding is: no undo step, nothing in the document or the crash journal, and kept
+per user in `.moody/view.json` with the folded folders and the set last shown, so a
+project opens as it was left. Nothing hidden stays selected: hiding a selected track
+deselects it with its items and comps, so no action on "the selected" works on what cannot
+be seen, and *Select all items* leaves hidden tracks out; a drag of items counts only the
+rows shown, and snapping ignores what is hidden. New tracks are shown. The Render panel
+still lists every track: hidden tracks are in the mix and have stems. Arming a hidden track
+is allowed (it records, as it plays), and the foot says so.
+
+The **foot** is a bar pinned under the headers at the bottom of the timeline, so it stays
+in sight however the list is scrolled: the background's colour under a line, no colour
+bar, no buttons, so it is never taken for a track. It is there while tracks are hidden or a
+set is shown. It reads "3 hidden", then how many of them are armed (in the record colour)
+or soloed, which would otherwise surprise, and "Show all" at the right; a click anywhere on
+it shows all. With a set shown it has a second line above, the set's name, followed by
+"changed" once a track has been hidden or shown on top of it (or one added that the set
+does not name), so a long name never pushes the count out of sight. A right click offers
+show all, show a track, and the sets.
 
 ### Visibility sets
 
 A visibility set is a saved "which tracks are shown" state: *Drums + Gtr L*, *Vocals*,
 *Show rig*. Sets are created from the current selection (`⌥⌘V`), listed in the palette and
 bound to `⌃1…9`. Hidden tracks keep playing. The mixer follows the same set.
+
+**As built (T-8).** One piece of view state says which tracks are hidden; a set is a named
+snapshot of it, the tracks it shows by id (so a rename keeps them), saved in the
+composition with the project, because a band shares its *Show rig*: saving, updating,
+renaming and deleting a set are undo steps and travel with the document; recalling one is
+not, any more than hiding is. *Save a visibility set of the selected tracks* (`set.save`,
+`⌥⌘V`) makes one of the selected tracks, everything inside a selected folder, and the
+folders above a selected track, names it after them ("Drums + Gtr L", "Drums + Gtr L + 2
+more"; Tab in the palette gives it a name of one's own), and shows it. `⌃1…9` recall the
+first nine by their place (`set.recall` with `set = "1"`…, in the keymap like any binding);
+each set has a line in the palette and in the View menu, "Show set “Vocals”", with its key.
+*Update*, *rename* and *delete* offer the sets to choose from. Recalling a set replaces
+what is hidden: the tracks it does not name are hidden, also tracks made since it was
+saved, and the folders above a track it names are shown with it, with their other tracks
+hidden. Hiding or showing a track afterwards is a change on top, which the foot shows as
+"changed"; *Update a visibility set to the tracks shown* takes it in. *Show all* leaves no
+set. Deleting a track takes it out of every set (undo puts it back). The mixer follows
+whatever is hidden, set or not; a folder's tinted group holds those of its tracks that are
+shown.
 
 ## 4. Navigation
 
@@ -631,7 +677,8 @@ meters.
 **As built (X-1).** Strips go left to right in track order; a folder's strip comes first in
 its group, which is tinted in the folder's colour and reaches out further around the
 groups it holds. A folded folder still shows its tracks in the mixer: folding saves room in
-the timeline, and the mix still needs those faders. The master is pinned at the right edge,
+the timeline, and the mix still needs those faders. A hidden track has no strip, and a hidden folder takes its
+tracks with it (T-10): the mixer follows what is shown (§3, *Visibility sets*). The master is pinned at the right edge,
 past a line, and does not scroll; the tracks' strips scroll sideways (trackpad, wheel) when
 they do not fit, with a thin bar at the foot saying how far. Every control runs an action,
 so undo, the palette and the context menus see what it does; a drag is one undo step.

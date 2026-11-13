@@ -154,6 +154,9 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "tool.listen",
             ],
             &["theme.toggle", "palette.open"],
+            // Which tracks are shown (T-10, T-8); the sets follow, each by name.
+            &["track.hide", "track.show", "track.show_only", "track.show_all"],
+            &["set.save", "set.recall", "set.update", "set.rename", "set.delete"],
         ],
     ),
     // The macros of the user's file follow the line that opens it.
@@ -229,6 +232,11 @@ impl App {
                     }
                     items.extend(lines);
                 }
+            }
+            if *title == "View" {
+                let sets = self.set_entries();
+                items.extend(sets.iter().map(|entry| self.menu_item(entry, &Value::Null)));
+                placed.extend(sets.iter().map(|entry| entry.id));
             }
             if *title == "Macros" {
                 let macros = self.macro_entries();

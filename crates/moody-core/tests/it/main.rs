@@ -14,3 +14,4 @@ mod ripple;
 mod sections;
 mod store;
 mod takes;
+mod visibility;

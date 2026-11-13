@@ -54,6 +54,10 @@ pub struct CompositionProps {
     /// Documents from before the mix have a master at 0 dB with no fx.
     #[serde(default, skip_serializing_if = "Master::is_default")]
     pub master: Master,
+    /// Visibility sets (T-8), in the order of their keys (`⌃1…9`). Documents from before
+    /// them have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sets: Vec<crate::VisibilitySet>,
 }
 
 /// The one track type: it can hold items and child tracks (T-1).
@@ -383,6 +387,7 @@ impl Project {
                     tempo: TempoMap::default(),
                     sections: Vec::new(),
                     master: Master::default(),
+                    sets: Vec::new(),
                 },
                 tracks: Vec::new(),
             }],

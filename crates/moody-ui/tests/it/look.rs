@@ -141,3 +141,29 @@ fn automation_lanes_draw_under_their_track_beside_take_lanes() {
     // The second track has no takes: its mode control has room on line 2.
     assert_eq!(rig.texts_in(rig.head(1).automation.unwrap()), ["read"]);
 }
+
+#[test]
+fn the_foot_of_the_track_list_names_the_set_and_counts_what_is_hidden() {
+    let names = ["a", "b", "c", "d", "e", "f"];
+    let mut rig = Rig::with_tracks("look-hidden", &names);
+    let ids: Vec<_> = rig.tracks().iter().map(|t| t.id).collect();
+    for (n, title) in ["Drums", "Kick", "Snare", "Gtr L", "Gtr R", "Vox"].iter().enumerate() {
+        rig.on_track(n, "track.rename", serde_json::json!({ "name": title }));
+    }
+    let run = |rig: &mut Rig, tracks: &[usize], action: &str| {
+        rig.app.session_mut().view_mut().selection.tracks = tracks.iter().map(|n| ids[*n]).collect();
+        let args =
+            if action == "track.move_into" { serde_json::json!({ "parent": ids[0].to_string() }) } else { serde_json::json!({}) };
+        rig.app.session_mut().run(action, args).unwrap();
+    };
+    run(&mut rig, &[1, 2], "track.move_into");
+    run(&mut rig, &[5], "track.toggle_arm");
+    run(&mut rig, &[0, 3], "set.save");
+    run(&mut rig, &[2], "track.hide");
+    rig.frame(vec![], Modifiers::NONE);
+    let foot = rig.app.layout().foot.unwrap();
+    let near = Rect::from_min_max(foot.left_top() - vec2(0.0, 30.0), foot.right_bottom() + vec2(60.0, 0.0));
+    rig.look_at("foot", near);
+    // The set's name above, so that a long one cannot push the count out of sight.
+    assert_eq!(rig.texts_in(foot), ["Drums + Gtr L · changed", "3 hidden · 1 armed", "Show all"]);
+}

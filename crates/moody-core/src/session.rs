@@ -5,7 +5,7 @@
 use crate::Error;
 use crate::actions::{self, ActionDef, Run};
 use crate::args::Args;
-use moody_model::{Comp, CompId, Composition, CompositionId, FxId, Item, ItemId, LaneId, Op, Project, Track, TrackId};
+use moody_model::{Comp, CompId, Composition, CompositionId, FxId, Item, ItemId, LaneId, Op, Project, SetId, Track, TrackId};
 use std::collections::{BTreeSet, HashMap};
 
 mod batch;
@@ -23,7 +23,8 @@ pub struct View {
     pub range: Option<(f64, f64)>,
     /// A range that was turned off, kept so that it can be turned on again.
     pub range_off: Option<(f64, f64)>,
-    /// Folders whose children are hidden in the track list. Not saved, not undoable.
+    /// Folders whose children are hidden in the track list. Not undoable; the window keeps
+    /// it with the view.
     pub folded: BTreeSet<TrackId>,
     pub selection: Selection,
     /// The tracks whose take lanes are shown under them (C-1).
@@ -35,22 +36,28 @@ pub struct View {
     /// What the last action wants said besides what it did: a bar a range operation gave a
     /// signature of its own, say. The frontend takes it.
     pub note: Option<String>,
+    /// Tracks hidden from the track list and the mixer (T-10): a hidden folder hides what
+    /// is in it. They keep playing. Not undoable, as folding is not (`visibility.rs`).
+    pub hidden: BTreeSet<TrackId>,
+    /// The visibility set last recalled (T-8), which `set_status` compares with `hidden`.
+    pub set: Option<SetId>,
 }
 
 impl View {
     /// The tracks of `composition` that are shown, in display order with their depth: a
-    /// folded folder hides everything inside it.
+    /// folded folder hides everything inside it, and a hidden track is left out with
+    /// everything inside it.
     pub fn visible_tracks<'a>(&self, composition: &'a Composition) -> Vec<(&'a Track, usize)> {
-        fn walk<'a>(tracks: &'a [Track], depth: usize, folded: &BTreeSet<TrackId>, out: &mut Vec<(&'a Track, usize)>) {
-            for t in tracks {
+        fn walk<'a>(tracks: &'a [Track], depth: usize, view: &View, out: &mut Vec<(&'a Track, usize)>) {
+            for t in tracks.iter().filter(|t| !view.hidden.contains(&t.id)) {
                 out.push((t, depth));
-                if !folded.contains(&t.id) {
-                    walk(&t.children, depth + 1, folded, out);
+                if !view.folded.contains(&t.id) {
+                    walk(&t.children, depth + 1, view, out);
                 }
             }
         }
         let mut out = Vec::new();
-        walk(&composition.tracks, 0, &self.folded, &mut out);
+        walk(&composition.tracks, 0, self, &mut out);
         out
     }
 }
@@ -287,6 +294,8 @@ impl Session {
                 audition: None,
                 automation_shown: false,
                 note: None,
+                hidden: BTreeSet::new(),
+                set: None,
             },
             undo: Vec::new(),
             redo: Vec::new(),
@@ -589,6 +598,8 @@ impl Session {
         if !selection.comps.is_empty() {
             selection.comps.retain(|id| project.comp(*id).is_some());
         }
+        // Nothing out of sight stays selected, so that no action works on what cannot be seen.
+        crate::visibility::deselect_hidden(&self.project, &mut self.view);
         // An audition stops with its lane.
         if self.view.audition.is_some_and(|lane| project.lane(lane).is_none()) {
             self.view.audition = None;

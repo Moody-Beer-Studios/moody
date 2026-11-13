@@ -12,6 +12,7 @@ mod auto;
 mod camera;
 mod draw;
 mod fades;
+mod foot;
 mod header;
 mod input;
 mod items;

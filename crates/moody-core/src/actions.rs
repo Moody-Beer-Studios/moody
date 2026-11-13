@@ -485,7 +485,8 @@ pub fn standard() -> Vec<ActionDef> {
                     t.apply(Op::SetTrack { id: track.id, props: TrackProps { sends, ..track.props } })?;
                 }
             }
-            Ok(())
+            // So do they from the visibility sets.
+            crate::visibility::forget_gone(t)
         }),
         edit("track.rename", "Rename tracks", GLOBAL, NAME, has_tracks, |t, a| {
             let name = a.text("name").trim().to_string();
@@ -550,6 +551,7 @@ pub fn standard() -> Vec<ActionDef> {
     actions.extend(crate::mix::actions());
     actions.extend(crate::automation::actions());
     actions.extend(crate::ripple::actions());
+    actions.extend(crate::visibility::actions());
     for action in &mut actions {
         let also = ALSO.iter().chain(crate::ripple::ALSO).find(|(id, _)| *id == action.id);
         action.also = also.map_or("", |(_, words)| words);
@@ -675,6 +677,15 @@ const ALSO: &[(&str, &str)] = &[
     ("automation.write", "draw automation, record automation, envelope"),
     ("automation.clear_range", "erase automation, delete envelope points in range"),
     ("automation.move_range", "shift automation, move envelope, range"),
+    ("track.hide", "conceal, declutter, unclutter, visibility"),
+    ("track.show", "unhide, reveal, bring back, hidden tracks, visibility"),
+    ("track.show_only", "focus, hide others, hide the rest, visibility"),
+    ("track.show_all", "unhide all, reveal, hidden tracks, visibility"),
+    ("set.save", "visibility set, screenset, track view, store view, layout"),
+    ("set.recall", "visibility set, screenset, track view, switch, layout"),
+    ("set.update", "visibility set, screenset, overwrite, store"),
+    ("set.rename", "visibility set, screenset"),
+    ("set.delete", "visibility set, screenset, remove"),
 ];
 
 pub(crate) fn always(_: &Session) -> bool {
@@ -781,7 +792,8 @@ fn split_comp(t: &mut Txn, track: TrackId, comp: Comp, at: f64) -> Result<(), Er
     t.apply(Op::SetComps { track, comps })
 }
 
-/// The rows of the track list as the window shows them: a folded folder hides what is in it.
+/// The rows of the track list as the window shows them: a folded folder hides what is in it,
+/// and a hidden track is not there.
 /// A drag counts the rows it crosses, so these are what it must count too.
 struct Shown {
     order: Vec<TrackId>,
@@ -791,18 +803,19 @@ struct Shown {
 
 impl Shown {
     fn of(t: &Txn) -> Shown {
-        fn walk(tracks: &[Track], folded: &std::collections::BTreeSet<TrackId>, hidden_in: Option<usize>, out: &mut Shown) {
-            for track in tracks {
+        fn walk(tracks: &[Track], view: &crate::View, hidden_in: Option<usize>, out: &mut Shown) {
+            // A hidden track has no row, nor what is in it: nothing on it is selected.
+            for track in tracks.iter().filter(|t| !view.hidden.contains(&t.id)) {
                 let row = hidden_in.unwrap_or(out.order.len());
                 if hidden_in.is_none() {
                     out.order.push(track.id);
                 }
                 out.row.insert(track.id, row);
-                walk(&track.children, folded, hidden_in.or(folded.contains(&track.id).then_some(row)), out);
+                walk(&track.children, view, hidden_in.or(view.folded.contains(&track.id).then_some(row)), out);
             }
         }
         let mut shown = Shown { order: Vec::new(), row: Default::default() };
-        walk(&t.composition().tracks, &t.view.folded, None, &mut shown);
+        walk(&t.composition().tracks, t.view, None, &mut shown);
         shown
     }
 

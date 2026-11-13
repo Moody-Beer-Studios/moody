@@ -1,9 +1,9 @@
 //! The view of a project, kept in `.moody/view.json` so that it opens as it was left. It
 //! is not part of the document and not undoable; losing the file loses nothing else.
 
-use moody_model::TrackId;
+use moody_model::{SetId, TrackId};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
@@ -22,6 +22,11 @@ pub(crate) struct ViewState {
     pub lower: String,
     pub lower_h: f64,
     pub cursor: f64,
+    /// Which tracks are shown: the hidden ones, the folded folders and the visibility set
+    /// last recalled (T-10, T-8). Each user's own, as the rest of the view is.
+    pub hidden: BTreeSet<TrackId>,
+    pub folded: BTreeSet<TrackId>,
+    pub set: Option<SetId>,
 }
 
 impl ViewState {
@@ -61,6 +66,10 @@ impl ViewState {
             lower: value.get("lower").and_then(Value::as_str).unwrap_or_default().to_string(),
             lower_h: get("lower_h").unwrap_or(crate::mixer::LOWER_H as f64),
             cursor: get("cursor")?,
+            // Missing in files from before tracks could be hidden: all shown, none folded.
+            hidden: ids(&value, "hidden"),
+            folded: ids(&value, "folded"),
+            set: value.get("set").and_then(Value::as_str).and_then(|id| id.parse().ok()),
         };
         view.in_range().then_some(view)
     }
@@ -72,12 +81,21 @@ impl ViewState {
             "pps": self.pps, "scroll_t": self.scroll_t, "scroll_y": self.scroll_y,
             "track_h": self.track_h, "tempo_h": self.tempo_h, "track_scales": scales,
             "lower": self.lower, "lower_h": self.lower_h, "cursor": self.cursor,
+            "hidden": self.hidden.iter().map(TrackId::to_string).collect::<Vec<_>>(),
+            "folded": self.folded.iter().map(TrackId::to_string).collect::<Vec<_>>(),
+            "set": self.set.map(|id| id.to_string()),
         });
         if let Some(dir) = file.parent() {
             let _ = fs::create_dir_all(dir);
         }
         let _ = fs::write(file, text.to_string());
     }
+}
+
+/// The track ids listed under `key`; one that cannot be read is left out.
+fn ids(value: &Value, key: &str) -> BTreeSet<TrackId> {
+    let list = value.get(key).and_then(Value::as_array);
+    list.map(|list| list.iter().filter_map(|id| id.as_str()?.parse().ok()).collect()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -100,6 +118,9 @@ mod tests {
             lower,
             lower_h,
             cursor: 2.0,
+            hidden: [TrackId::new(), TrackId::new()].into(),
+            folded: [TrackId::new()].into(),
+            set: Some(SetId::new()),
         };
         view.write(&file);
         assert_eq!(ViewState::read(&file), Some(view.clone()));
@@ -110,6 +131,8 @@ mod tests {
         fs::write(&file, old).unwrap();
         assert_eq!(ViewState::read(&file).map(|v| (v.scales, v.tempo_h)), Some((BTreeMap::new(), crate::lanes::TEMPO_H as f64)));
         assert_eq!(ViewState::read(&file).map(|v| (v.lower, v.lower_h)), Some((String::new(), crate::mixer::LOWER_H as f64)));
+        let shown = ViewState::read(&file).map(|v| (v.hidden.is_empty(), v.folded.is_empty(), v.set));
+        assert_eq!(shown, Some((true, true, None)), "a file from before hiding shows everything");
         let mixed = format!(
             r#"{{"pps":120,"scroll_t":0,"scroll_y":0,"track_h":72,"cursor":0,"track_scales":{{"{id}":2.0,"x":1.5,"{}":-3}}}}"#,
             TrackId::new()

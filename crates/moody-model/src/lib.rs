@@ -12,13 +12,14 @@ mod project;
 pub mod ripple;
 mod section;
 mod tempo;
+mod visibility;
 
 pub use automation::{
     AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, Automation, FADER_FLOOR_DB, FADER_TOP_DB, Law, fader_db, fader_pos,
 };
 pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
 pub use comp::{COMP_FADE, Comp, CompSeg, Crossfade, Envelope, OVERLAP_MIN, Piece, Region};
-pub use id::{AutoId, CompId, CompositionId, FxId, ItemId, LaneId, SectionId, SendId, SourceId, TrackId};
+pub use id::{AutoId, CompId, CompositionId, FxId, ItemId, LaneId, SectionId, SendId, SetId, SourceId, TrackId};
 pub use mix::{ChannelFormat, FxKind, FxSlot, Master, Output, PluginFormat, Send, base64, reaches};
 pub use op::Op;
 pub use project::{
@@ -27,6 +28,7 @@ pub use project::{
 };
 pub use section::Section;
 pub use tempo::{BPM_RANGE, Signature, TempoMap, TempoPoint};
+pub use visibility::VisibilitySet;
 
 use std::fmt;
 
