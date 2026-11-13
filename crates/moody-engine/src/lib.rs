@@ -10,6 +10,7 @@ mod media;
 mod plan;
 mod processor;
 mod recorder;
+pub mod sim;
 
 pub use device::Load;
 pub use engine::{Engine, Event};
@@ -18,7 +19,8 @@ pub use media::{Audio, Media, save_wav};
 pub use moody_dsp::resample::Quality;
 pub use plan::{KernelCache, Plan, RecordMute, compile, compile_auditioning, compile_with};
 pub use processor::{Cmd, Control, MAX_BLOCK, Processor, Shared, render};
-pub use recorder::{Feed, Recorder, Sync, Take, TakeSpec};
+pub use recorder::{Feed, LIVE_BINS_PER_SECOND, LiveTake, Recorder, Sync, Take, TakeSpec};
+pub use sim::Drive;
 
 use std::fmt;
 

@@ -107,6 +107,7 @@ impl Rig {
             paths,
             started: Instant::now(),
             audio: false,
+            simulated: None,
             ideas_dir: dirs.join("Ideas"),
             cache_dir: dirs.join("Cache"),
             machine_path: dirs.join("settings.json"),

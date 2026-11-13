@@ -13,9 +13,8 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 /// Sent by the output callback: the buffer handed over at `at_ns` starts at transport
@@ -44,6 +43,8 @@ pub struct Feed {
     channels: usize,
     lost: u32,
     peak: Arc<AtomicU32>,
+    /// One per input channel.
+    peaks: Arc<[AtomicU32]>,
 }
 
 impl Feed {
@@ -62,8 +63,84 @@ impl Feed {
             let _ = self.samples.push(*s);
         }
         let _ = self.chunks.push(Chunk { at_ns, latency_ns, frames: frames as u32, lost: std::mem::take(&mut self.lost) });
-        let old = f32::from_bits(self.peak.load(Relaxed));
-        self.peak.store(old.max(peak).to_bits(), Relaxed);
+        raise(&self.peak, peak);
+        for (c, slot) in self.peaks.iter().enumerate() {
+            raise(slot, samples.iter().skip(c).step_by(self.channels).fold(0.0f32, |m, s| m.max(s.abs())));
+        }
+    }
+}
+
+fn raise(slot: &AtomicU32, peak: f32) {
+    if peak > f32::from_bits(slot.load(Relaxed)) {
+        slot.store(peak.to_bits(), Relaxed);
+    }
+}
+
+/// Peaks per second in a live take's waveform: the finest level of the waveform overviews
+/// (`moody_analysis::Peaks`), so a take being recorded is drawn as it will be once done.
+pub const LIVE_BINS_PER_SECOND: f64 = 1000.0;
+
+/// What a recording in progress has written to one of its files so far, for drawing it as
+/// it grows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LiveTake {
+    /// Which recording this is; it changes when another one starts, so the caller knows to
+    /// drop the bins it has.
+    pub recording: u64,
+    /// The transport position of the first frame, once it is known.
+    pub start: Option<f64>,
+    pub rate: u32,
+    /// Frames written so far.
+    pub frames: u64,
+    /// The index of the first bin in `channels`, as asked for.
+    pub first: usize,
+    /// Per channel of the take, (min, max) of each bin from `first` on. Bin i covers frames
+    /// ⌊i·rate/LIVE_BINS_PER_SECOND⌋ up to the next bin's first, and always includes 0,
+    /// as `Peaks` does. Only whole bins are listed.
+    pub channels: Vec<Vec<(f32, f32)>>,
+}
+
+/// The live takes as the worker leaves them for the window.
+#[derive(Default)]
+struct Live {
+    recording: u64,
+    start: Option<f64>,
+    rate: u32,
+    frames: u64,
+    /// Per take, per channel, every whole bin.
+    takes: Vec<Vec<Vec<(f32, f32)>>>,
+}
+
+/// Bins the worker is filling, before they are handed to `Live`.
+struct Binner {
+    per_bin: f64,
+    /// Bins finished.
+    done: usize,
+    /// The first frame of the next bin.
+    edge: u64,
+    /// The bin being filled, for every channel of every take, in order.
+    open: Vec<(f32, f32)>,
+    /// Finished bins not yet handed over, laid out as `open` is, bin after bin.
+    ready: Vec<(f32, f32)>,
+}
+
+impl Binner {
+    fn new(rate: u32, channels: usize) -> Self {
+        let per_bin = rate as f64 / LIVE_BINS_PER_SECOND;
+        Self { per_bin, done: 0, edge: per_bin as u64, open: vec![(0.0, 0.0); channels], ready: Vec::new() }
+    }
+
+    /// Takes frame number `at` in; `values` gives its sample for each slot of `open`.
+    fn frame(&mut self, at: u64, values: impl Iterator<Item = f32>) {
+        while at >= self.edge {
+            self.ready.extend_from_slice(&self.open);
+            self.open.fill((0.0, 0.0));
+            self.done += 1;
+            self.edge = ((self.done + 1) as f64 * self.per_bin) as u64;
+        }
+        for (slot, v) in self.open.iter_mut().zip(values) {
+            *slot = (slot.0.min(v), slot.1.max(v));
+        }
     }
 }
 
@@ -91,10 +168,20 @@ pub struct Take {
 }
 
 enum Msg {
-    Open { samples: rtrb::Consumer<f32>, chunks: rtrb::Consumer<Chunk>, rate: u32, channels: u16 },
+    Open {
+        samples: rtrb::Consumer<f32>,
+        chunks: rtrb::Consumer<Chunk>,
+        rate: u32,
+        channels: u16,
+    },
     Close,
-    Start { takes: Vec<TakeSpec>, round_trip: Option<f64> },
+    Start {
+        takes: Vec<TakeSpec>,
+        round_trip: Option<f64>,
+    },
     Stop(mpsc::Sender<Vec<Result<Take, Error>>>),
+    /// Answered once everything that had arrived has been taken in.
+    Pump(mpsc::Sender<()>),
 }
 
 struct Line {
@@ -106,6 +193,8 @@ struct Line {
 
 struct Writing {
     spec: TakeSpec,
+    /// Whether the input has the channels asked for.
+    fits: bool,
     writer: Result<hound::WavWriter<BufWriter<File>>, Error>,
 }
 
@@ -133,12 +222,14 @@ struct Job {
     used_round_trip: f64,
     /// What each of the first buffers says the position of frame 0 is.
     estimates: Vec<f64>,
+    bins: Binner,
+    live: Arc<Mutex<Live>>,
 }
 
 impl Job {
-    fn new(takes: Vec<TakeSpec>, round_trip: Option<f64>, line: Option<&Line>) -> Self {
+    fn new(takes: Vec<TakeSpec>, round_trip: Option<f64>, line: Option<&Line>, live: Arc<Mutex<Live>>) -> Self {
         let (rate, channels) = line.map_or((0, 0), |l| (l.rate, l.channels));
-        let takes = takes
+        let takes: Vec<Writing> = takes
             .into_iter()
             .map(|spec| {
                 let writer = if line.is_none() {
@@ -154,9 +245,21 @@ impl Job {
                     };
                     hound::WavWriter::create(&spec.path, wav).map_err(|e| Error(format!("{}: {e}", spec.path.display())))
                 };
-                Writing { spec, writer }
+                Writing { fits: writer.is_ok(), spec, writer }
             })
             .collect();
+        let width = |t: &Writing| if t.fits { t.spec.count as usize } else { 0 };
+        {
+            let mut live = lock(&live);
+            *live = Live {
+                recording: live.recording + 1,
+                start: None,
+                rate,
+                frames: 0,
+                takes: takes.iter().map(|t| vec![Vec::new(); width(t)]).collect(),
+            };
+        }
+        let bins = Binner::new(rate, takes.iter().map(width).sum());
         Self {
             takes,
             rate,
@@ -167,7 +270,50 @@ impl Job {
             round_trip,
             used_round_trip: round_trip.unwrap_or(0.0),
             estimates: Vec::new(),
+            bins,
+            live,
         }
+    }
+
+    /// Where frame 0 belongs: the median of the estimates.
+    fn start(&self) -> Option<f64> {
+        let mut sorted = self.estimates.clone();
+        sorted.sort_by(|a, b| a.total_cmp(b));
+        sorted.get(sorted.len() / 2).copied()
+    }
+
+    /// Adds `samples` (interleaved input, or silence when `None`) to the live waveforms.
+    fn bin(&mut self, frames: u64, samples: Option<&[f32]>) {
+        let channels = self.channels as usize;
+        let Self { takes, bins, .. } = self;
+        for j in 0..frames {
+            let frame = samples.map(|s| &s[j as usize * channels..(j as usize + 1) * channels]);
+            let values = takes.iter().filter(|t| t.fits).flat_map(|t| {
+                let (first, count) = (t.spec.first as usize, t.spec.count as usize);
+                (first..first + count).map(move |c| frame.map_or(0.0, |f| f[c]))
+            });
+            bins.frame(self.frames + j, values);
+        }
+    }
+
+    /// Hands the finished bins and the placement to the window.
+    fn publish(&mut self, new_estimate: bool) {
+        let start = if new_estimate { Some(self.start()) } else { None };
+        let mut live = lock(&self.live);
+        if let Some(start) = start {
+            live.start = start;
+        }
+        live.frames = self.frames;
+        let width = self.bins.open.len();
+        if width > 0 {
+            for bin in self.bins.ready.chunks_exact(width) {
+                let mut values = bin.iter();
+                for channel in live.takes.iter_mut().flatten() {
+                    channel.extend(values.next());
+                }
+            }
+        }
+        self.bins.ready.clear();
     }
 
     fn write(&mut self, chunk: &Chunk, samples: &[f32], syncs: &VecDeque<Sync>) {
@@ -177,9 +323,11 @@ impl Job {
                 let n = chunk.lost as usize * take.spec.count as usize;
                 take.write(std::iter::repeat_n(0.0, n));
             }
+            self.bin(chunk.lost as u64, None);
             self.frames += chunk.lost as u64;
             self.lost += chunk.lost as u64;
         }
+        let estimates = self.estimates.len();
         if self.estimates.len() < 512 {
             let at = chunk.at_ns as f64;
             let target = |s: &Sync| at - self.round_trip.unwrap_or((s.latency_ns + chunk.latency_ns) as f64 / 1e9) * 1e9;
@@ -195,7 +343,9 @@ impl Job {
             let (first, count) = (take.spec.first as usize, take.spec.count as usize);
             take.write(samples.chunks_exact(channels).flat_map(|frame| frame[first..first + count].iter().copied()));
         }
+        self.bin(chunk.frames as u64, Some(samples));
         self.frames += chunk.frames as u64;
+        self.publish(self.estimates.len() != estimates);
         self.unflushed += chunk.frames as u64;
         // Bring the headers up to date about once a second, so a crash loses no more.
         if self.unflushed >= self.rate as u64 {
@@ -210,12 +360,14 @@ impl Job {
         }
     }
 
-    fn finish(mut self) -> Vec<Result<Take, Error>> {
-        self.estimates.sort_by(|a, b| a.total_cmp(b));
-        let start = self.estimates.get(self.estimates.len() / 2).copied();
+    fn finish(self) -> Vec<Result<Take, Error>> {
+        let start = self.start();
+        let mut live = lock(&self.live);
+        *live = Live { recording: live.recording, ..Live::default() };
+        drop(live);
         let (rate, frames, lost, round_trip) = (self.rate, self.frames, self.lost, self.used_round_trip);
         let done = |take: Writing| {
-            let Writing { spec, writer } = take;
+            let Writing { spec, writer, .. } = take;
             writer?.finalize().map_err(|e| Error(format!("{}: {e}", spec.path.display())))?;
             Ok(Take { path: spec.path, rate, channels: spec.count, frames, start, round_trip, lost })
         };
@@ -229,6 +381,12 @@ struct Worker {
     line: Option<Line>,
     job: Option<Job>,
     scratch: Vec<f32>,
+    live: Arc<Mutex<Live>>,
+}
+
+/// A poisoned lock only means a panic elsewhere; the data is still good to draw.
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Worker {
@@ -276,9 +434,14 @@ impl Worker {
             match msg {
                 Some(Msg::Open { samples, chunks, rate, channels }) => self.line = Some(Line { samples, chunks, rate, channels }),
                 Some(Msg::Close) => self.line = None,
-                Some(Msg::Start { takes, round_trip }) => self.job = Some(Job::new(takes, round_trip, self.line.as_ref())),
+                Some(Msg::Start { takes, round_trip }) => {
+                    self.job = Some(Job::new(takes, round_trip, self.line.as_ref(), self.live.clone()))
+                }
                 Some(Msg::Stop(reply)) => {
                     let _ = reply.send(self.job.take().map(Job::finish).unwrap_or_default());
+                }
+                Some(Msg::Pump(reply)) => {
+                    let _ = reply.send(());
                 }
                 None => {}
             }
@@ -294,6 +457,9 @@ impl Worker {
 pub struct Recorder {
     ctl: mpsc::Sender<Msg>,
     peak: Arc<AtomicU32>,
+    /// The per-channel peaks of the input opened last.
+    peaks: Mutex<Arc<[AtomicU32]>>,
+    live: Arc<Mutex<Live>>,
 }
 
 impl Recorder {
@@ -301,9 +467,10 @@ impl Recorder {
     /// (`Control::syncs`).
     pub fn spawn(syncs: rtrb::Consumer<Sync>) -> Self {
         let (ctl, inbox) = mpsc::channel();
-        let worker = Worker { syncs, recent: VecDeque::new(), line: None, job: None, scratch: Vec::new() };
+        let live = Arc::new(Mutex::new(Live::default()));
+        let worker = Worker { syncs, recent: VecDeque::new(), line: None, job: None, scratch: Vec::new(), live: live.clone() };
         std::thread::spawn(move || worker.run(inbox));
-        Self { ctl, peak: Arc::new(AtomicU32::new(0)) }
+        Self { ctl, peak: Arc::new(AtomicU32::new(0)), peaks: Mutex::new(Arc::new([])), live }
     }
 
     /// Connects an input of this format; the feed goes to its callback. Replaces the
@@ -314,7 +481,9 @@ impl Recorder {
         let (sample_tx, samples) = rtrb::RingBuffer::new(rate as usize * channels as usize * 2);
         let (chunk_tx, chunks) = rtrb::RingBuffer::new(4096);
         let _ = self.ctl.send(Msg::Open { samples, chunks, rate, channels });
-        Feed { samples: sample_tx, chunks: chunk_tx, channels: channels as usize, lost: 0, peak: self.peak.clone() }
+        let peaks: Arc<[AtomicU32]> = (0..channels).map(|_| AtomicU32::new(0)).collect();
+        *lock(&self.peaks) = peaks.clone();
+        Feed { samples: sample_tx, chunks: chunk_tx, channels: channels as usize, lost: 0, peak: self.peak.clone(), peaks }
     }
 
     pub fn close(&self) {
@@ -337,5 +506,35 @@ impl Recorder {
     /// The input peak over all channels since the last call.
     pub fn take_peak(&self) -> f32 {
         f32::from_bits(self.peak.swap(0, Relaxed))
+    }
+
+    /// The peak of each input channel since the last call, counted from 0.
+    pub fn take_peaks(&self) -> Vec<f32> {
+        lock(&self.peaks).iter().map(|p| f32::from_bits(p.swap(0, Relaxed))).collect()
+    }
+
+    /// Waits until the worker has taken in everything pushed so far and the messages sent
+    /// before, so that a caller stepping a device by hand sees the result.
+    pub fn pump(&self) {
+        let (reply, done) = mpsc::channel();
+        if self.ctl.send(Msg::Pump(reply)).is_ok() {
+            let _ = done.recv_timeout(Duration::from_secs(5));
+        }
+    }
+
+    /// What the recording in progress has written so far, one entry per take in the order
+    /// they were asked for; empty when nothing is being recorded. Bins before `from` are
+    /// left out, so a caller that keeps what it was given only copies what is new.
+    pub fn live(&self, from: usize) -> Vec<LiveTake> {
+        let live = lock(&self.live);
+        let take = |channels: &Vec<Vec<(f32, f32)>>| LiveTake {
+            recording: live.recording,
+            start: live.start,
+            rate: live.rate,
+            frames: live.frames,
+            first: from,
+            channels: channels.iter().map(|c| c.get(from..).unwrap_or_default().to_vec()).collect(),
+        };
+        live.takes.iter().map(take).collect()
     }
 }

@@ -90,6 +90,9 @@ pub struct Processor {
     r: Vec<f32>,
     /// Per-frame item gain (level and fades) for the item being mixed.
     g: Vec<f32>,
+    /// The track being mixed, kept apart to take its level before it joins `l` and `r`.
+    tl: Vec<f32>,
+    tr: Vec<f32>,
     cmds: rtrb::Consumer<Cmd>,
     retired: rtrb::Producer<Arc<Plan>>,
     shared: Arc<Shared>,
@@ -113,6 +116,8 @@ impl Processor {
             l: vec![0.0; MAX_BLOCK],
             r: vec![0.0; MAX_BLOCK],
             g: vec![0.0; MAX_BLOCK],
+            tl: vec![0.0; MAX_BLOCK],
+            tr: vec![0.0; MAX_BLOCK],
             cmds: cmd_rx,
             retired: ret_tx,
             shared: shared.clone(),
@@ -238,12 +243,14 @@ impl Processor {
     /// Mixes `n` frames from the current position into `l` and `r`.
     fn mix(&mut self, n: usize) {
         let t0 = self.pos();
-        let Self { plan, l, r, g, .. } = self;
+        let Self { plan, l: out_l, r: out_r, g, tl: l, tr: r, .. } = self;
         let rate = plan.rate;
         let t1 = t0 + n as f64 / rate;
-        l[..n].fill(0.0);
-        r[..n].fill(0.0);
+        out_l[..n].fill(0.0);
+        out_r[..n].fill(0.0);
         for track in &plan.tracks {
+            l[..n].fill(0.0);
+            r[..n].fill(0.0);
             for item in &track.items {
                 if item.end <= t0 || item.start >= t1 {
                     continue;
@@ -334,6 +341,13 @@ impl Processor {
                     }
                 }
             }
+            let mut peak = [0.0f32; 2];
+            for i in 0..n {
+                peak = [peak[0].max(l[i].abs()), peak[1].max(r[i].abs())];
+                out_l[i] += l[i];
+                out_r[i] += r[i];
+            }
+            track.meter.raise(peak);
         }
     }
 }

@@ -107,6 +107,7 @@ fn a_sixty_track_project_shows_its_timeline_within_two_seconds() {
         paths: vec![dir],
         started: Instant::now(),
         audio: false,
+        simulated: None,
         ideas_dir: home.join("Ideas"),
         cache_dir: home.join("Cache"),
         machine_path: home.join("settings.json"),

@@ -18,7 +18,7 @@ use moody_analysis::{Peaks, content_hash, default_cache_dir};
 use moody_core::{
     Context, Error, Held, Journal, Lock, Phase, Punch, Recorded, Session, Store, add_recordings, new_idea_dir, placement,
 };
-use moody_engine::{Audio, Engine, Event, Media, RecordMute, TakeSpec};
+use moody_engine::{Audio, Drive, Engine, Event, Media, RecordMute, TakeSpec};
 use moody_model::{Colour, Input, Item, LaneId, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -99,6 +99,9 @@ pub struct Options {
     pub started: Instant,
     /// Whether to open an audio output. The tests run without one.
     pub audio: bool,
+    /// Run on the simulated device pair instead of the system's, driven this way
+    /// (`MOODY_DEVICE=sim` in real time). No real device is opened.
+    pub simulated: Option<Drive>,
     /// Where untitled projects are saved (R-9).
     pub ideas_dir: PathBuf,
     /// Where peaks are cached (S-3).
@@ -128,6 +131,7 @@ impl Options {
             paths,
             started,
             audio: true,
+            simulated: (std::env::var("MOODY_DEVICE").as_deref() == Ok("sim")).then_some(Drive::RealTime),
             ideas_dir,
             cache_dir: default_cache_dir(),
             machine_path: config.join("settings.json"),
@@ -289,8 +293,18 @@ pub struct App {
 
 impl App {
     pub fn new(options: Options) -> Self {
-        let Options { paths, started, audio, ideas_dir, cache_dir, machine_path, settings_path, themes_dir, keymap_path } =
-            options;
+        let Options {
+            paths,
+            started,
+            audio,
+            simulated,
+            ideas_dir,
+            cache_dir,
+            machine_path,
+            settings_path,
+            themes_dir,
+            keymap_path,
+        } = options;
         let mut app = Self {
             store: None,
             journal: None,
@@ -307,7 +321,7 @@ impl App {
             window: egui::Rect::NOTHING,
             lanes: egui::Rect::NOTHING,
             session: Session::new(Project::new()),
-            engine: Engine::new(),
+            engine: simulated.map_or_else(Engine::new, Engine::simulated),
             media: Media::new(),
             peaks: HashMap::new(),
             pending: paths,

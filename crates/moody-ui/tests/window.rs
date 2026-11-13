@@ -240,6 +240,7 @@ fn a_missing_file_is_reported_and_the_rest_still_opens() {
         paths: vec![store.document()],
         started: Instant::now(),
         audio: false,
+        simulated: None,
         ideas_dir: scratch("missing-ideas"),
         cache_dir: scratch("missing-cache"),
         machine_path: scratch("missing-cache").join("settings.json"),

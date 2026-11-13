@@ -50,6 +50,20 @@ impl Stats {
         self.lost.load(Relaxed)
     }
 
+    /// What a device error does: the stream is gone.
+    pub(crate) fn lose(&self) {
+        self.lost.store(true, Relaxed);
+    }
+
+    /// Counts one callback of `frames` that took `ns`.
+    pub(crate) fn count(&self, frames: u64, ns: u64) {
+        self.calls.fetch_add(1, Relaxed);
+        self.frames.fetch_add(frames, Relaxed);
+        self.busy_ns.fetch_add(ns, Relaxed);
+        self.max_ns.fetch_max(ns, Relaxed);
+        self.max_frames.fetch_max(frames as u32, Relaxed);
+    }
+
     pub fn load(&self, rate: u32) -> Load {
         let audio_ns = self.frames.load(Relaxed) as f64 / rate.max(1) as f64 * 1e9;
         Load {
@@ -153,20 +167,14 @@ impl Output {
                 p.stamp(ts.callback.as_nanos() as u64, ahead.saturating_sub(buffer_ns(out.len() / channels, rate)));
                 p.process(out, channels);
             }
-            let ns = started.elapsed().as_nanos() as u64;
-            let frames = (out.len() / channels) as u64;
-            cb_stats.calls.fetch_add(1, Relaxed);
-            cb_stats.frames.fetch_add(frames, Relaxed);
-            cb_stats.busy_ns.fetch_add(ns, Relaxed);
-            cb_stats.max_ns.fetch_max(ns, Relaxed);
-            cb_stats.max_frames.fetch_max(frames as u32, Relaxed);
+            cb_stats.count((out.len() / channels) as u64, started.elapsed().as_nanos() as u64);
         };
         let on_error = move |e: cpal::Error| {
             if e.kind() == cpal::ErrorKind::Xrun {
                 stats.xruns.fetch_add(1, Relaxed);
             } else {
                 // Anything else means the stream is gone or about to be.
-                stats.lost.store(true, Relaxed);
+                stats.lose();
             }
         };
         let built = device.build_output_stream(config, data, on_error, None).and_then(|s| s.play().map(|_| s));
