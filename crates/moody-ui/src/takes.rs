@@ -138,12 +138,6 @@ impl App {
         spot_in(&self.track_rows(), y)
     }
 
-    /// The disclosure control of a track with takes, at the foot of its header.
-    fn disclosure(&self, lanes: Rect, y0: f32, row: &Row) -> Option<Rect> {
-        let left = lanes.left() - HEADER_W + 20.0 + row.depth as f32 * 12.0;
-        (row.h >= 36.0).then(|| Rect::from_min_size(pos2(left, y0 + row.h - 16.0), vec2(30.0, 12.0)))
-    }
-
     /// The name and the mute and audition buttons of a lane row whose top is at `top`.
     fn take_header(&self, lanes: Rect, top: f32, row: &Row) -> (Rect, [Rect; 2]) {
         let (bottom, right, depth) = (top + row.sub - 1.0, lanes.left() - 1.0, row.depth);
@@ -205,7 +199,7 @@ impl App {
         let y0 = lanes.top() + row.top - self.scroll_y;
         let Some(track) = self.session.project().track(row.track) else { return false };
         let Some(n) = spot.lane else {
-            if !track.has_takes() || !self.disclosure(lanes, y0, row).is_some_and(|r| r.contains(p)) {
+            if !self.header_layout(lanes, row).takes.is_some_and(|r| r.contains(p)) {
                 return false;
             }
             self.session.view_mut().selection.tracks = [row.track].into();
@@ -402,8 +396,8 @@ impl App {
 
     /// The disclosure control of a track with takes: a triangle, with how many takes
     /// there are while they are hidden.
-    pub(crate) fn draw_disclosure(&self, c: &Canvas, track: &Track, row: &Row, y0: f32) {
-        let Some(r) = self.disclosure(c.lanes, y0, row).filter(|_| track.has_takes()) else { return };
+    pub(crate) fn draw_disclosure(&self, c: &Canvas, track: &Track, row: &Row, at: Option<Rect>) {
+        let Some(r) = at else { return };
         let (cx, cy) = (r.left() + 5.0, r.center().y);
         let shown = !row.lanes.is_empty();
         let points = match shown {

@@ -42,6 +42,7 @@ pub use meter::MeterReading;
 pub use mixer::{MixerLayout, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos};
 pub use relink::How;
 pub use render::{Control, Field, RenderLayout};
+pub use timeline::HeaderLayout;
 
 use eframe::egui;
 

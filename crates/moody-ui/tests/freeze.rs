@@ -10,17 +10,12 @@ use moody_model::{FxKind, TrackId};
 mod rig;
 use rig::*;
 
-/// The freeze button of the header of track `row`: the "F" drawn there, with the pointer on
-/// the header.
-fn freeze_button(rig: &mut Rig, row: usize) -> Rect {
-    let header = rig.row_rect(row);
-    // A live track shows the button only under the pointer.
-    rig.move_to(eframe::egui::pos2(rig.app.layout().lanes.left() - 150.0, header.center().y), NONE);
-    let found = rig
-        .texts()
-        .into_iter()
-        .find(|(r, t)| t == "F" && header.contains(r.center()) && r.right() < rig.app.layout().lanes.left());
-    found.unwrap_or_else(|| panic!("no freeze button: {:?}", rig.texts_in(header))).0.expand(3.0)
+/// The freeze button of the header of track `row`, on its second line, with the "F" drawn
+/// in it.
+fn freeze_button(rig: &Rig, row: usize) -> Rect {
+    let button = rig.head(row).freeze.expect("the header has no second line");
+    assert_eq!(rig.texts_in(button), ["F"]);
+    button
 }
 
 /// Adds the test gain plug-in to the first track, at `gain`, and waits for it to run.
@@ -79,12 +74,12 @@ fn the_freeze_button_freezes_a_track_and_its_plugins_go_while_it_sounds_the_same
     let live = listen(&mut rig);
     assert_eq!(rig.app.freeze_state(track), moody_ui::FreezeState::Live);
 
-    // A live track leaves the button's place to its name until the pointer is on its header.
+    // A live track shows the button too, with the pointer elsewhere.
     rig.move_to(rig.at(1.0, 0, 0.5), NONE);
-    assert!(!shows_freeze(&rig, 0), "{:?}", rig.texts_in(rig.row_rect(0)));
+    assert!(shows_freeze(&rig, 0), "{:?}", rig.texts_in(rig.row_rect(0)));
 
     rig.app.plugins().pause_loads(true);
-    let button = freeze_button(&mut rig, 0);
+    let button = freeze_button(&rig, 0);
     rig.click(button.center(), NONE);
     assert!(matches!(rig.app.freeze_state(track), moody_ui::FreezeState::Freezing(_)), "{}", rig.app.message());
     assert!(rig.tracks()[0].props.freeze.is_none(), "not frozen before its file is in");
@@ -108,7 +103,7 @@ fn the_freeze_button_freezes_a_track_and_its_plugins_go_while_it_sounds_the_same
     assert_eq!(rig.tracks()[0].props.gain_db, -6.0);
 
     // Unfrozen from the same button: the plug-in comes back with its settings.
-    let button = freeze_button(&mut rig, 0);
+    let button = freeze_button(&rig, 0);
     rig.click(button.center(), NONE);
     rig.wait(0.05);
     rig.loaded();
@@ -128,7 +123,7 @@ fn a_freeze_is_cancelled_from_its_button_and_the_track_stays_live() {
     rig.app.plugins().pause_loads(true);
     rig.app.run_menu("track.freeze");
     assert!(matches!(rig.app.freeze_state(track), moody_ui::FreezeState::Freezing(_)));
-    let button = freeze_button(&mut rig, 0);
+    let button = freeze_button(&rig, 0);
     rig.click(button.center(), NONE);
     rig.wait(0.05);
     assert_eq!(rig.app.freeze_state(track), moody_ui::FreezeState::Live);
@@ -200,7 +195,7 @@ fn a_frozen_track_whose_file_is_lost_plays_live_and_says_so() {
     let heard = listen(&mut rig);
     assert!((peak(&live) - peak(&heard)).abs() < 1e-3, "{} then {}", peak(&live), peak(&heard));
     // Edits stay refused: it is still frozen in the document. The button freezes it again.
-    let button = freeze_button(&mut rig, 0);
+    let button = freeze_button(&rig, 0);
     rig.click(button.center(), NONE);
     until_frozen(&mut rig, track);
     assert!(!rig.app.plugins().is_running(fx));

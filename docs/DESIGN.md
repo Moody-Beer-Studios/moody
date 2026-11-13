@@ -94,13 +94,21 @@ with all of its text selected, so typing replaces it and an arrow key keeps it.
 
 ### Track headers
 
-Name, colour, input, and `freeze · M · S · R`. Freeze is a first-class button, not a menu item.
-Sub-lanes (takes, automation, CC) are indented under their track with a quieter header.
-Dragging a header reorders the track, or puts it in a folder when let go on the middle of
-another; when it is one of several selected headers they all go, in their order, as one step.
-Every track has a height of its own: dragging the lower edge of a header sets it, for all
-selected tracks when the header is one of them, and a double-click there puts it back to
-the default. The zoom gestures still scale all tracks together.
+A header has two lines. The first is the colour bar, a folder's triangle, the name, which
+has all the room up to `M · S · R`, and the buttons; the meter stands at the right edge over
+the whole row. The second, under the name, is the input, the freeze button (a first-class
+button, not a menu item, drawn in every state) and the channel format as a word, `mono` or
+`stereo`, which a click switches as on the mixer strip; a track with takes has the control
+that shows them under the buttons. A row too low for two lines (under 46 points) keeps the
+first line, centred, and the second is neither drawn nor clicked: its controls are in the
+context menu and the palette. What does not fit on the second line before the meter, deep in
+a tree, is left out the same way. Sub-lanes (takes, automation, CC) are indented under their
+track with a quieter header. Dragging a header reorders the track, or puts it in a folder
+when let go on the middle of another; when it is one of several selected headers they all
+go, in their order, as one step. Every track has a height of its own: dragging the lower
+edge of a header sets it, for all selected tracks when the header is one of them, and a
+double-click there puts it back to the default. The zoom gestures still scale all tracks
+together.
 
 A folded folder hides its children, and a drag of items counts the rows it crosses as they
 are shown: from the track above a folded folder to the one below it is two rows, however

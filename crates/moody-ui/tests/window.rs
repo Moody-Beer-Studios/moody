@@ -152,20 +152,57 @@ fn tools_split_erase_and_mute() {
 }
 
 #[test]
+fn a_long_track_name_is_drawn_in_full_at_the_default_height() {
+    let mut rig = Rig::with_tracks("header-long", &["Kick"]);
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.app.session_mut().run("track.rename", serde_json::json!({ "name": "Backing Vocals" })).unwrap();
+    rig.frame(vec![], NONE);
+    let head = rig.head(0);
+    assert!(head.two_lines);
+    let name = rig.output.shapes.iter().find_map(|c| match &c.shape {
+        egui::Shape::Text(t) if t.galley.text() == "Backing Vocals" => Some(t.clone()),
+        _ => None,
+    });
+    let name = name.expect("the name is drawn");
+    assert!(!name.galley.elided, "the name is cut short");
+    assert!(name.visual_bounding_rect().right() <= head.buttons.unwrap()[0].left());
+    // Under it, the second line: the input, the freeze button and the channel format.
+    let line = egui::Rect::from_min_max(head.input.unwrap().min, head.format.unwrap().max);
+    assert_eq!(rig.texts_in(line), ["in 1", "F", "stereo"]);
+    assert!(line.top() > name.visual_bounding_rect().bottom());
+}
+
+#[test]
+fn a_squeezed_row_shows_only_its_first_line_and_its_second_cannot_be_clicked() {
+    let mut rig = Rig::with_tracks("header-squeezed", &["Kick", "Bass"]);
+    let (was, h) = (rig.head(0), rig.app.layout().track_h);
+    rig.drag(rig.grip(0), rig.grip(0) - vec2(0.0, h - 40.0), NONE);
+    let head = rig.head(0);
+    assert_eq!(head.rect.height(), 39.0, "{head:?}");
+    assert!(!head.two_lines && head.input.is_none() && head.freeze.is_none() && head.format.is_none());
+    let header = rig.row_rect(0).with_max_x(rig.app.layout().lanes.left());
+    assert_eq!(rig.texts_in(header), ["header-squeezed-Kick", "M", "S", "R"]);
+    // Where the second line was is now the next row, or nothing of this one.
+    rig.click(was.format.unwrap().center(), NONE);
+    rig.click(was.input.unwrap().center(), NONE);
+    assert!(rig.app.input_menu().is_empty());
+    assert!(rig.tracks().iter().all(|t| t.props.format == moody_model::ChannelFormat::Stereo));
+    assert!(rig.head(1).two_lines, "the other track keeps its height");
+}
+
+#[test]
 fn header_buttons_and_track_keys() {
     let mut rig = Rig::new("headers");
-    let lanes = rig.app.layout().lanes;
-    let row_y = |rig: &Rig, row: usize| rig.at(0.0, row, 0.5).y;
     // Mute, solo and arm sit at the right of the header, in that order.
-    let button = |rig: &Rig, n: f32, row: usize| pos2(lanes.left() - 19.0 - (2.0 - n) * 22.0, row_y(rig, row));
-    rig.click(button(&rig, 0.0, 1), NONE);
-    rig.click(button(&rig, 1.0, 0), NONE);
-    rig.click(button(&rig, 2.0, 0), NONE);
+    let button = |rig: &Rig, n: usize, row: usize| rig.head(row).buttons.unwrap()[n].center();
+    rig.click(button(&rig, 0, 1), NONE);
+    rig.click(button(&rig, 1, 0), NONE);
+    rig.click(button(&rig, 2, 0), NONE);
     let state: Vec<(bool, bool, bool)> = rig.tracks().iter().map(|t| (t.props.mute, t.props.solo, t.props.armed)).collect();
     assert_eq!(state, [(false, true, true), (true, false, false)]);
 
     // ⌘T adds a track below the selected one.
-    rig.click(pos2(lanes.left() - 200.0, row_y(&rig, 0)), NONE);
+    rig.click(rig.header(0, 0.5), NONE);
     rig.key(Key::T, CMD);
     let names: Vec<&str> = rig.tracks().iter().map(|t| t.props.name.as_str()).collect();
     assert_eq!(names, ["headers-one", "Track 3", "headers-two"]);
@@ -303,8 +340,7 @@ fn r_always_has_a_track_to_record_on_and_the_header_picks_its_input() {
 
     // The input shown left of the four buttons opens a menu: each input, then the stereo pairs.
     // With no device to ask, there are two inputs.
-    let lanes = rig.app.layout().lanes;
-    let label = pos2(lanes.left() - 19.0 - 3.0 * 22.0 - 30.0, rig.at(0.0, 0, 0.5).y);
+    let label = rig.head(0).input.unwrap().center();
     let input = |rig: &Rig| rig.tracks()[0].props.input.map(|i| (i.first, i.count));
     assert_eq!(input(&rig), None);
     rig.click(label, NONE);
@@ -699,8 +735,7 @@ fn shift_and_cmd_click_extend_and_toggle_the_track_selection() {
     assert_eq!(rig.app.renaming(), None);
 
     // A header button works on every selected track.
-    let l = rig.app.layout();
-    let mute = pos2(l.lanes.left() - 1.0 - 18.0 - 2.0 * 22.0, l.lanes.top() + l.track_h * 0.5);
+    let mute = rig.head(0).buttons.unwrap()[0].center();
     rig.click(mute, NONE);
     assert!(rig.tracks().iter().all(|t| t.props.mute));
     rig.click(rig.name_of(1), NONE);
@@ -1447,8 +1482,7 @@ fn a_recording_over_an_item_becomes_a_take_lane_that_t_shows() {
     rig.key(Key::T, NONE);
     assert!(rig.app.session().view().takes_shown.is_empty());
     // The control in the header shows one track's takes.
-    let l = rig.app.layout();
-    rig.click(pos2(l.lanes.left() - 240.0 + 25.0, l.lanes.top() + l.track_h - 10.0), NONE);
+    rig.click(rig.head(0).takes.unwrap().center(), NONE);
     assert!(rig.app.session().view().takes_shown.contains(&track));
 }
 
@@ -1540,7 +1574,7 @@ fn double_clicking_a_take_name_renames_it_and_its_buttons_mute_and_audition_it()
     rig.record(0, 1.0, 3.0);
     rig.key(Key::T, NONE);
     let l = rig.app.layout();
-    let name = pos2(l.lanes.left() - 240.0 + 50.0, rig.on_lane(0.0, 1, 0.5).y);
+    let name = pos2(rig.head(0).rect.left() + 50.0, rig.on_lane(0.0, 1, 0.5).y);
     rig.click(name, NONE);
     rig.click(name, NONE);
     assert_eq!(rig.app.renaming(), Some("Take 2"));
@@ -2508,8 +2542,8 @@ fn a_marker_inside_a_section_is_drawn_over_it_and_can_be_picked_dragged_and_rena
 fn a_click_on_a_track_name_and_then_a_drag_from_it_moves_the_track_and_edits_no_name() {
     let mut rig = Rig::new("header-click-drag");
     let ids: Vec<_> = rig.tracks().iter().map(|t| t.id).collect();
-    let l = rig.app.layout();
-    let name = |row: f32| pos2(l.lanes.left() - 200.0, l.lanes.top() + (row + 0.3) * l.track_h);
+    let (l, x) = (rig.app.layout(), rig.name_of(0).x);
+    let name = |row: f32| pos2(x, l.lanes.top() + (row + 0.3) * l.track_h);
     rig.click(name(0.0), NONE);
     rig.drag(name(0.0), name(1.9), NONE);
     assert_eq!(rig.app.renaming(), None, "no name field opened");
@@ -3343,9 +3377,10 @@ fn a_menu_near_the_bottom_right_corner_stays_inside_the_window() {
     // And near the top left it hangs down and to the right of the pointer.
     rig.key(Key::Escape, NONE);
     rig.wait(1.0);
-    rig.right_click(rig.header(0, 0.5), NONE);
+    let at = rig.header(0, 0.5);
+    rig.right_click(at, NONE);
     let menu = rig.app.context_menu_rect().unwrap();
-    assert!(menu.left() >= 39.5 && window.contains_rect(menu));
+    assert!(menu.left() >= at.x - 0.5 && menu.top() >= at.y - 0.5 && window.contains_rect(menu));
 }
 
 #[test]

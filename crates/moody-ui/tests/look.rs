@@ -99,7 +99,7 @@ fn the_built_ins_draw_their_pictures_while_the_simulated_device_plays() {
 }
 
 #[test]
-fn item_names_are_drawn_over_the_waveform_and_long_track_names_end_before_the_input() {
+fn item_names_are_drawn_over_the_waveform_and_long_track_names_end_before_the_buttons() {
     let name = "look-names-a-rather-long-name-for-a-track";
     let mut rig = Rig::open("look-names", vec![wav(&format!("{name}.wav"))]);
     let lanes = rig.app.layout().lanes;
@@ -115,8 +115,8 @@ fn item_names_are_drawn_over_the_waveform_and_long_track_names_end_before_the_in
         .expect("the item's name is drawn");
     assert!(label > mesh, "the waveform is drawn over the item's name");
 
-    // In the header the name is cut short with "…" before the box of the input.
+    // In the header the name is cut short with "…" before the mute button.
     let header: Vec<(Rect, String)> = rig.texts().into_iter().filter(|(r, _)| r.left() < lanes.left()).collect();
     let find = |text: &str| header.iter().find(|(_, t)| t == text).map(|(r, _)| *r).unwrap();
-    assert!(find(name).right() + 8.0 < find("in 1").left(), "{header:?}");
+    assert!(find(name).right() + 4.0 <= find("M").left(), "{header:?}");
 }

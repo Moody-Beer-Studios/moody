@@ -349,8 +349,13 @@ pub const ALT: Modifiers = Modifiers { alt: true, ctrl: false, shift: false, mac
 impl Rig {
     /// A point on the name of track `row` in its header.
     pub fn name_of(&self, row: usize) -> Pos2 {
-        let l = self.app.layout();
-        pos2(l.lanes.left() - 240.0 + 40.0, l.lanes.top() + self.down(row, 0.5))
+        let name = self.head(row).name;
+        pos2(name.left() + 14.0, name.center().y)
+    }
+
+    /// Where the parts of the header of the track on `row` are.
+    pub fn head(&self, row: usize) -> moody_ui::HeaderLayout {
+        self.app.layout().headers[row]
     }
 
     pub fn track_names(&self) -> Vec<String> {
@@ -449,16 +454,17 @@ impl Rig {
         self.tracks().iter().map(|t| t.id).collect()
     }
 
-    /// A point in the header of the track on `row`, on its name, `part` of the way down.
+    /// A point in the header of the track on `row`, left of its colour bar where there is
+    /// nothing but the header to grab, `part` of the way down.
     pub fn header(&self, row: usize, part: f32) -> Pos2 {
         let l = self.app.layout();
-        pos2(l.lanes.left() - 200.0, l.lanes.top() + self.down(row, part))
+        // Every header begins at the same x; a row past the last is below them.
+        pos2(l.headers[0].rect.left() + 4.0, l.lanes.top() + self.down(row, part))
     }
 
-    /// The folding triangle of the header on `row`, at the depth of a top-level track.
+    /// The folding triangle of the header on `row`.
     pub fn triangle(&self, row: usize) -> Pos2 {
-        let l = self.app.layout();
-        pos2(l.lanes.left() - 221.0, l.lanes.top() + self.down(row, 0.5))
+        self.head(row).triangle.center()
     }
 
     pub fn parent_of(&self, id: TrackId) -> Parent {

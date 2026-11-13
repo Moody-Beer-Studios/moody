@@ -1183,8 +1183,7 @@ fn storyboard(s: &mut Show) {
     s.cmd(Key::Num1, "⌘1");
     s.hold(0.3);
     let guitar = s.id("Guitar");
-    // A live track shows its freeze button once the pointer is on its header.
-    s.glide(s.header_button("Guitar", "M"));
+    // The freeze button is on the header's second line, under the name.
     s.click(s.header_button("Guitar", "F"));
     s.glide(s.header_button("Guitar", "F") + vec2(40.0, 30.0));
     s.until(1.5, |rig| rig.app.freeze_state(guitar) == moody_ui::FreezeState::Frozen);
