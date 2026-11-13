@@ -231,6 +231,27 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   muted itself.
 - A track has one FX chain, a fader, pan, phase invert, and a channel format
   (mono / stereo / multi) that is switchable at any time.
+
+  **As built (E-8).** A track is mono or stereo; a new one is stereo, and nothing changes
+  it by itself (not the first file put on it). A mono track sums what it hears (items,
+  children, sends, input) to one channel, left and right halved and added, before its
+  polarity and fx; its fader and pan then place that channel with the same law as a
+  stereo track's pan: unity at the centre, turning to one side lowers only the other. So
+  a mono file sounds exactly the same on a mono and a stereo track through symmetric fx,
+  and a project that never set a format plays bit for bit as before. A built-in on a mono
+  track gets the channel on both sides and its two sides are summed and halved (a reverb
+  is heard folded to mono); a plug-in that offers a mono layout (CLAP
+  `audio-ports-config`, VST3 `setBusArrangements`) runs mono, else as the built-ins.
+  Switching keeps the chain and every setting: a plug-in is laid out again as the same
+  instance (held out of the plan for a frame or two, deactivated and activated with the
+  new buses), never made again. The strip says "mono" in the text colour, or a quiet
+  "stereo", at the right of its output row; a click switches it (on all the selected
+  tracks when its track is one), and *Set track channel format* (`track.set_format`) is in
+  the Track menu, the strip's context menu and the palette. A mono track's meter is one
+  bar. Formats wider than stereo are refused in words: not there yet. Renders: a stem is
+  taken after the pan, so a mono track's stem is stereo (and the stems still add up to
+  the master); the Render panel's Mono gives a mono file, which for a centred mono track
+  is its one channel exactly.
 - Hardware outputs are assigned on any top-level track, so Click can go to output 3 for
   the drummer while the mix goes to 1–2.
 

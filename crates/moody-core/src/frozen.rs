@@ -61,5 +61,5 @@ impl Frozen {
 
 /// Whether `now` changes what the file of a track frozen with `was` holds, or arms it.
 fn changes(was: &TrackProps, now: &TrackProps) -> bool {
-    was.fx != now.fx || was.phase != now.phase || (now.armed && !was.armed)
+    was.fx != now.fx || was.phase != now.phase || was.format != now.format || (now.armed && !was.armed)
 }

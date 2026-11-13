@@ -169,6 +169,7 @@ const STRIP: &[&str] = &[
     "fx.add",
     "send.add",
     "track.set_output",
+    "track.set_format",
     "-",
     "track.rename",
     "track.set_colour",

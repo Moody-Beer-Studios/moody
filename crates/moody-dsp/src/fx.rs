@@ -16,7 +16,8 @@ pub use readout::Readout;
 
 use std::sync::Arc;
 
-/// A stereo processor. The engine owns it on the audio thread once it is in a plan.
+/// A stereo processor, or one channel on a mono track (`process_mono`). The engine owns it
+/// on the audio thread once it is in a plan.
 pub trait Fx: Send {
     /// Off the audio thread, before first use and when the rate changes.
     fn prepare(&mut self, rate: f64, max_block: usize);
@@ -36,6 +37,24 @@ pub trait Fx: Send {
     /// On the audio thread in place of `process` while the graph does not run, so that a
     /// hosted plug-in still takes in parameters set from its window or a strip.
     fn idle(&mut self) {}
+    /// Off the audio thread and before `prepare`: asks it to take and give `channels` (1
+    /// or 2) from its next `prepare` on. Whether it will. A built-in is a stereo pair
+    /// whatever the track; a plug-in may offer a mono layout (E-8).
+    fn set_channels(&mut self, channels: usize) -> bool {
+        channels == 2
+    }
+    /// One channel in place, on a mono track. `spare` is as long as `x`, for it to use as
+    /// it likes. Unless it runs mono itself, it gets the signal on both sides and the two
+    /// sides it gives are summed and halved: a mono signal through a symmetric processor
+    /// comes out exactly as a stereo pair of it would on each side.
+    fn process_mono(&mut self, x: &mut [f32], spare: &mut [f32]) {
+        let spare = &mut spare[..x.len()];
+        spare.copy_from_slice(x);
+        self.process(x, spare);
+        for (a, b) in x.iter_mut().zip(spare.iter()) {
+            *a = 0.5 * (*a + *b);
+        }
+    }
     /// What it measures for the window to show (a gain reduction, a spectrum, a loudness):
     /// made with the instance and shared with it, so that the audio thread only stores
     /// into it. Asked for off the audio thread. None for one with nothing to show, as a

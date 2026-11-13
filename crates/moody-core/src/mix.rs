@@ -7,7 +7,7 @@ use crate::actions::{ActionDef, GLOBAL, always, each_track, edit, has_tracks, to
 use crate::args::{Args, Param};
 use crate::session::Txn;
 use moody_dsp::fx::{BUILTINS, builtin};
-use moody_model::{FxId, FxKind, FxSlot, Op, Output, Parent, Send, SendId, TrackId};
+use moody_model::{ChannelFormat, FxId, FxKind, FxSlot, Op, Output, Parent, Send, SendId, TrackId};
 
 pub(crate) fn actions() -> Vec<ActionDef> {
     const TARGET: &str = "A track's id, or \"master\"; empty is the selected tracks";
@@ -52,7 +52,12 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         ),
         Param::text("track", TARGET, Some("")),
     ];
+    const FORMAT: &[Param] = &[
+        Param::text("format", "\"mono\" or \"stereo\"", None),
+        Param::text("track", "A track's id; empty is the selected tracks", Some("")),
+    ];
     vec![
+        edit("track.set_format", "Set track channel format", GLOBAL, FORMAT, always, set_format),
         edit("track.toggle_phase", "Invert or restore track polarity", GLOBAL, &[], has_tracks, |t, _| {
             toggle_tracks(t, |p| &mut p.phase)
         }),
@@ -386,6 +391,44 @@ fn set_output(t: &mut Txn, a: &Args) -> Result<(), Error> {
                 each_one(t, id, |props| props.output = output)?;
             }
         }
+    }
+    Ok(())
+}
+
+/// What `track.set_format` was given.
+fn format_arg(text: &str) -> Result<ChannelFormat, Error> {
+    let wider = || Error::Refused("tracks wider than stereo are not there yet: a track is mono or stereo".into());
+    match text.trim().to_lowercase().as_str() {
+        "mono" | "1" => Ok(ChannelFormat::Mono),
+        "stereo" | "2" => Ok(ChannelFormat::Stereo),
+        "multi" | "surround" | "quad" | "5.1" | "7.1" => Err(wider()),
+        n if n.parse::<u32>().is_ok_and(|n| n > 2) => Err(wider()),
+        _ => Err(Error::Refused(format!("a track is \"mono\" or \"stereo\", not \"{}\"", text.trim()))),
+    }
+}
+
+/// `track.set_format` (E-8): the channels a track's bus carries. Its fx stay as they are:
+/// the engine runs them on the new format (a plug-in that offers it is laid out again).
+fn set_format(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let format = format_arg(a.text("format"))?;
+    let text = a.text("track").trim();
+    if text == "master" {
+        return Err(Error::Refused("the master is stereo".into()));
+    }
+    let ids = match text {
+        "" => {
+            let selected = &t.view.selection.tracks;
+            let ids: Vec<TrackId> =
+                t.composition().tracks_flat().iter().map(|(track, _)| track.id).filter(|id| selected.contains(id)).collect();
+            if ids.is_empty() {
+                return Err(Error::Refused("select a track, or name one".into()));
+            }
+            ids
+        }
+        text => vec![track_arg(t, text)?],
+    };
+    for id in ids {
+        each_one(t, id, |props| props.format = format)?;
     }
     Ok(())
 }

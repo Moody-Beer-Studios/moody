@@ -314,6 +314,12 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
 - Missing media shown offline and listed in the Media panel; relink from a folder or a
   chosen file, by name, length and content hash, in the background and cancellable (S-7).
   Collect into `audio/`, one undo step, the copies kept on undo (S-8).
+- Channel formats (E-8, mono and stereo): a mono track sums to one channel before its fx
+  and is placed by its pan; built-ins run as a pair and are summed; plug-ins that offer
+  mono buses run mono, laid out again as the same instance with their settings kept. The
+  strip's output row says and switches it (`track.set_format`); a mono meter is one bar.
+  A project with no format set renders bit for bit as before. A frozen track refuses a
+  change of format.
 - Freeze (T-7): the `F` button in a track's header, menus, context menus and palette; the
   track rendered in the background with its plug-ins' render instances (progress in the
   button, cancellable), then played from `.moody/freeze/` before its fader, its plug-ins
@@ -334,7 +340,8 @@ Freezing a heavy real plug-in (time it takes, a real plug-in's offline mode, its
 closing as it unloads, its settings back on unfreeze); whether the `F` button reads well
 beside `M S R`; a monitor EQ by ear on headphones.
 
-**Next**: channel formats (E-8); hosted plug-ins on the monitor chain; MP3 renders, once there is an encoder to trust; the rest of
+**Next**: tracks wider than stereo (the rest of E-8: buses of any width, outputs beyond
+pairs, multi-channel plug-in layouts); hosted plug-ins on the monitor chain; MP3 renders, once there is an encoder to trust; the rest of
 X-6 (gate, delay, saturator, tuner, presets, true peak in the limiter, a loudness reading
 for renders).
 
@@ -358,6 +365,10 @@ an open takes; Dim, Mono, Swap and the monitor level by ear (does a gain change 
 section move; a paint drag stays in one bar; offline items in take lanes are not hatched;
 renders do not warn about offline files; after undoing a relink the offline mark only
 returns on the next open.
+
+**Known gaps (channel formats)**: no tracks wider than stereo; the track header does not
+show the format; a plug-in passes its input through for a frame or two while it is laid
+out again. With the `F` button the header leaves little room for a track's name.
 
 **Known gaps (freeze)**: folders, tracks fed by sends and armed tracks are not frozen; a
 frozen file is rendered from 0 and holds up to ten seconds of tail, cut back to where it

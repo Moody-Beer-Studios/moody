@@ -112,6 +112,22 @@ struct Instance {
     latency: usize,
     /// What it shows the window, taken when it was made.
     readout: Option<Arc<Readout>>,
+    /// The channels it runs with, and which it can (E-8): `[mono, stereo]`.
+    channels: usize,
+    can: [bool; 2],
+    /// The channels it is held for, to be laid out with them once no plan holds it.
+    relayout: Option<usize>,
+}
+
+/// The channels a processor that `can` take one or two runs with on a track of `channels`:
+/// as many when it can, else what it has.
+fn layout(channels: usize, can: [bool; 2]) -> usize {
+    match (channels, can) {
+        (1, [true, _]) => 1,
+        (_, [_, true]) => 2,
+        (_, [true, false]) => 1,
+        _ => 2,
+    }
 }
 
 /// A running instance as a plan uses it.
@@ -178,6 +194,10 @@ impl Rack {
             return false;
         }
         let Some(fx) = Rt::get_alone(&mut instance.cell) else { return false };
+        if let Some(channels) = instance.relayout.take() {
+            fx.set_channels(channels);
+            instance.channels = channels;
+        }
         fx.prepare(rate, MAX_BLOCK);
         fx.reset();
         instance.latency = fx.latency();
@@ -193,6 +213,12 @@ impl Rack {
     /// The rate the instances were prepared for.
     pub(crate) fn rate(&self) -> f64 {
         self.rate
+    }
+
+    /// The instances held to be laid out for another channel format, which `restart`
+    /// finishes once no plan holds them.
+    pub fn relayouts(&self) -> Vec<FxId> {
+        self.fx.iter().filter(|(_, i)| i.relayout.is_some()).map(|(id, _)| *id).collect()
     }
 
     /// Whether `id` is kept out of the plans while it waits to be prepared again.
@@ -220,11 +246,14 @@ impl Rack {
         self.held.retain(|id| used_fx.contains(id));
     }
 
-    /// The instance for `slot`: the one it had, or a new one, prepared and set up. A slot
-    /// whose id was already used in this compile (a document that copied one) gets an
-    /// instance of its own that is not kept; a hosted plug-in's passes its input through, as
-    /// plug-ins load in the background for the slot that owns the id.
-    pub(crate) fn fx(&mut self, slot: &FxSlot) -> Option<Made> {
+    /// The instance for `slot` on a track of `channels`: the one it had, or a new one,
+    /// prepared and set up. A slot whose id was already used in this compile (a document
+    /// that copied one) gets an instance of its own that is not kept; a hosted plug-in's
+    /// passes its input through, as plug-ins load in the background for the slot that owns
+    /// the id. One that runs with other channels than the track now wants, and can run
+    /// with them, is held out of the plans (its slot passes its input through) until
+    /// `restart` lays it out again: the same instance, so its settings stay as they are.
+    pub(crate) fn fx(&mut self, slot: &FxSlot, channels: usize) -> Option<Made> {
         let params = param_ids(&slot.kind);
         let twice = !self.used_fx.insert(slot.id);
         if twice && matches!(slot.kind, FxKind::Plugin { .. }) {
@@ -233,10 +262,22 @@ impl Rack {
         if !twice && self.held.contains(&slot.id) {
             return None;
         }
-        if !twice && let Some(instance) = self.fx.get(&slot.id).filter(|i| i.kind.same_processor(&slot.kind)) {
+        if !twice && let Some(instance) = self.fx.get_mut(&slot.id).filter(|i| i.kind.same_processor(&slot.kind)) {
+            let want = layout(channels, instance.can);
+            if want != instance.channels {
+                instance.relayout = Some(want);
+                self.held.insert(slot.id);
+                return None;
+            }
+            instance.relayout = None;
             return Some(Made { cell: instance.cell.clone(), latency: instance.latency, params });
         }
         let mut fx = (self.factory)(slot)?;
+        let can = [fx.set_channels(1), fx.set_channels(2)];
+        let runs = layout(channels, can);
+        if runs != 2 {
+            fx.set_channels(runs);
+        }
         fx.prepare(self.rate, MAX_BLOCK);
         for (id, value) in &params {
             fx.set_param(*id, *value);
@@ -246,7 +287,9 @@ impl Rack {
         let readout = fx.readout();
         let cell = Arc::new(Rt::new(fx));
         if !twice {
-            self.fx.insert(slot.id, Instance { kind: slot.kind.clone(), cell: cell.clone(), latency, readout });
+            let instance =
+                Instance { kind: slot.kind.clone(), cell: cell.clone(), latency, readout, channels: runs, can, relayout: None };
+            self.fx.insert(slot.id, instance);
         }
         Some(Made { cell, latency, params })
     }

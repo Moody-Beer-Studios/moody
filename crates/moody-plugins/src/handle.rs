@@ -27,6 +27,8 @@ pub(crate) trait Backend {
     fn save_state(&self) -> Result<Vec<u8>, PluginError>;
     fn load_state(&mut self, bytes: &[u8]) -> Result<(), PluginError>;
     fn latency(&self) -> usize;
+    /// The channels of its main output as it is laid out now.
+    fn channels(&self) -> Option<u32>;
     fn set_offline(&mut self) -> bool;
     fn tick(&mut self) -> Tick;
     fn next_timer(&self) -> Option<Instant>;
@@ -123,6 +125,12 @@ impl PluginHandle {
     /// Frames of delay, as read at the last activation.
     pub fn latency(&self) -> usize {
         self.backend.latency()
+    }
+
+    /// The channels of its main output as it is laid out now: 1 on a mono track when it
+    /// offers mono (E-8).
+    pub fn channels(&self) -> Option<u32> {
+        self.backend.channels()
     }
 
     /// Tells the plug-in it renders offline, not in real time (CLAP's `clap.render`, VST3's
@@ -265,11 +273,70 @@ impl Fx for PluginFx {
     fn idle(&mut self) {
         self.0.idle()
     }
+
+    fn set_channels(&mut self, channels: usize) -> bool {
+        self.0.set_channels(channels)
+    }
+
+    fn process_mono(&mut self, x: &mut [f32], spare: &mut [f32]) {
+        self.0.process_mono(x, spare)
+    }
 }
 
 impl std::fmt::Debug for PluginFx {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PluginFx").field("active", &self.is_active()).finish()
+    }
+}
+
+/// Fills a plug-in's main input port from a stereo pair, or from one channel when `r` is
+/// none: a mono port gets the pair halved and summed, a stereo one the channel on both
+/// sides; channels past two get silence.
+pub(crate) fn to_port(port: &mut [Vec<f32>], l: &[f32], r: Option<&[f32]>) {
+    let frames = l.len();
+    match (port, r) {
+        ([mono], Some(r)) => {
+            for ((m, a), b) in mono.iter_mut().zip(l).zip(r) {
+                *m = 0.5 * (a + b);
+            }
+        }
+        ([mono], None) => mono[..frames].copy_from_slice(l),
+        ([a, b, rest @ ..], r) => {
+            a[..frames].copy_from_slice(l);
+            b[..frames].copy_from_slice(r.unwrap_or(l));
+            rest.iter_mut().for_each(|c| c[..frames].fill(0.0));
+        }
+        ([], _) => {}
+    }
+}
+
+/// Takes what a plug-in's main output port gave into a stereo pair, or into one channel
+/// when `r` is none: a mono port on both sides, a stereo one halved and summed. No port
+/// (or a failed call) gives silence.
+pub(crate) fn from_port(port: &[Vec<f32>], l: &mut [f32], r: Option<&mut [f32]>) {
+    let frames = l.len();
+    match (port, r) {
+        ([mono], r) => {
+            l.copy_from_slice(&mono[..frames]);
+            if let Some(r) = r {
+                r.copy_from_slice(&mono[..frames]);
+            }
+        }
+        ([a, b, ..], Some(r)) => {
+            l.copy_from_slice(&a[..frames]);
+            r.copy_from_slice(&b[..frames]);
+        }
+        ([a, b, ..], None) => {
+            for ((x, a), b) in l.iter_mut().zip(a).zip(b) {
+                *x = 0.5 * (a + b);
+            }
+        }
+        ([], r) => {
+            l.fill(0.0);
+            if let Some(r) = r {
+                r.fill(0.0);
+            }
+        }
     }
 }
 

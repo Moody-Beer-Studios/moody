@@ -8,8 +8,8 @@ use crate::rack::{DelayCell, Edge, FxCell, Rack};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{
-    ClickSound, Composition, CompositionId, Content, Envelope, Fade, FadeShape, FxSlot, LaneId, Output, Piece, Project, TempoMap,
-    Track, TrackId,
+    ChannelFormat, ClickSound, Composition, CompositionId, Content, Envelope, Fade, FadeShape, FxSlot, LaneId, Output, Piece,
+    Project, TempoMap, Track, TrackId,
 };
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -88,6 +88,9 @@ pub(crate) struct PlanTrack {
     /// The input this track hears, if it monitors one.
     pub monitor: Option<PlanMonitor>,
     pub phase: bool,
+    /// A mono track (E-8): what it hears is summed to one channel before its polarity
+    /// and fx, and its fader and pan place that channel.
+    pub mono: bool,
     pub fx: Vec<PlanFx>,
     /// Left and right gain of the fader and pan; 0 when muted.
     pub gain: [f32; 2],
@@ -559,7 +562,7 @@ pub(crate) fn compile_metered(
         None => Plan::empty(rate),
     };
     // The monitor fx (X-8): the rack's own, never a render's.
-    plan.listen_fx = chain(rack, &rack.listen.clone()).0;
+    plan.listen_fx = chain(rack, &rack.listen.clone(), 2).0;
     rack.end();
     // Forget the tracks that are gone.
     let Meters { by_id, order } = meters;
@@ -567,13 +570,13 @@ pub(crate) fn compile_metered(
     plan
 }
 
-/// The chain of `slots` as a plan runs it, and the latency it adds. A bypassed slot, or
-/// one that could not be made, adds none.
-fn chain(rack: &mut Rack, slots: &[FxSlot]) -> (Vec<PlanFx>, usize) {
+/// The chain of `slots` on a bus of `channels` as a plan runs it, and the latency it
+/// adds. A bypassed slot, or one that could not be made, adds none.
+fn chain(rack: &mut Rack, slots: &[FxSlot], channels: usize) -> (Vec<PlanFx>, usize) {
     let mut latency = 0;
     let mut out = Vec::new();
     for slot in slots {
-        let Some(made) = rack.fx(slot) else { continue };
+        let Some(made) = rack.fx(slot, channels) else { continue };
         if !slot.bypass {
             latency += made.latency;
         }
@@ -607,7 +610,8 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
         live[i] = pass && (own_on[i] || child_live || fed);
         open[i] = pass && (!any_solo || live[i]);
         // A frozen track's fx are in its file, and are not made: their plug-ins go.
-        let (fx, latency) = if props.freeze.is_some() { (Vec::new(), 0) } else { chain(rack, &props.fx) };
+        let (fx, latency) =
+            if props.freeze.is_some() { (Vec::new(), 0) } else { chain(rack, &props.fx, props.format.channels()) };
         leave[i] = arrive[i] + latency;
         chains[i] = Some((fx, latency));
         // What it feeds sums later; each input is delayed up to the latest.
@@ -617,7 +621,7 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
             arrive[t] = arrive[t].max(leave[i]);
         }
     }
-    let (master_fx, master_latency) = chain(rack, &composition.props.master.fx);
+    let (master_fx, master_latency) = chain(rack, &composition.props.master.fx, 2);
     let master_arrive = nodes.iter().enumerate().filter(|(_, n)| n.parent.is_none()).map(|(i, _)| leave[i]).max().unwrap_or(0);
     // Top-level tracks with outputs of their own that the device has, and those outputs:
     // a bus each, after the master's, reached as late as the master's output so that
@@ -678,6 +682,7 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
             items,
             monitor,
             phase: props.phase && props.freeze.is_none(),
+            mono: props.format == ChannelFormat::Mono,
             fx,
             gain,
             sends: plan_sends,

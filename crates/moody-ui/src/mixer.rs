@@ -14,7 +14,7 @@ use crate::timeline::draw_meter_on;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{ParamDesc, Unit, analyser, builtin, eq};
 use moody_dsp::spectrum::Spectrum;
-use moody_model::{FxId, FxKind, FxSlot, SendId, Track, TrackId};
+use moody_model::{ChannelFormat, FxId, FxKind, FxSlot, SendId, Track, TrackId};
 use moody_plugins::ParamInfo;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -65,6 +65,8 @@ const PAD: f32 = 4.0;
 const GRIP_H: f32 = 5.0;
 const ROW_H: f32 = 18.0;
 const PAN_H: f32 = 14.0;
+/// The channel format at the right of the output row: room for "stereo".
+const FORMAT_W: f32 = 32.0;
 const BUTTON_H: f32 = 16.0;
 const LEVEL_H: f32 = 16.0;
 const NAME_H: f32 = 22.0;
@@ -258,6 +260,8 @@ pub struct StripLayout {
     /// Where it goes: the master, its folder, or device outputs (T-5); a click on it
     /// chooses outputs.
     pub output: Rect,
+    /// A track's channel format, at the right of the output's row (E-8); a click switches it.
+    pub format: Option<Rect>,
     pub pan: Option<Rect>,
     /// ø, M, S and R.
     pub buttons: Option<[Rect; 4]>,
@@ -697,7 +701,9 @@ impl App {
             None => (Vec::new(), None),
         };
         y += send_rows as f32 * ROW_H + 6.0;
-        let output = row(y);
+        // A track's row ends in its format; the master's is all output.
+        let format = track.map(|_| Rect::from_min_max(pos2(right - FORMAT_W, y), pos2(right, y + ROW_H)));
+        let output = format.map_or(row(y), |f| Rect::from_min_max(pos2(left, y), pos2(f.left() - 2.0, f.bottom())));
         y += ROW_H + 4.0;
         let pan = track.map(|_| Rect::from_min_max(pos2(left, y), pos2(right, y + PAN_H)));
         y += PAN_H + 6.0;
@@ -725,6 +731,7 @@ impl App {
             sends,
             send_add,
             output,
+            format,
             pan,
             buttons,
             fader,
@@ -967,6 +974,10 @@ impl App {
                     })
                     .collect(),
             ),
+            ("track.set_format", "format") => Some(vec![
+                Choice { title: "Mono".into(), note: "one channel, placed by the pan".into(), value: "mono".into() },
+                Choice { title: "Stereo".into(), note: "left and right".into(), value: "stereo".into() },
+            ]),
             ("send.add", "to") => {
                 let composition = self.session.project().composition(self.session.view().composition)?;
                 let from = &self.session.view().selection.tracks;
@@ -1278,6 +1289,15 @@ impl App {
         } else if strip.fx_add.contains(p) {
             self.mixer.press =
                 MixPress::Plus { action: "fx.add", given: json!({ "track": chain_arg(track) }), rect: strip.fx_add };
+        } else if let (Some(format), Some(id)) = (strip.format, track)
+            && format.contains(p)
+        {
+            // As the buttons: on all the selected tracks when its track is one.
+            if !self.session.view().selection.tracks.contains(&id) {
+                self.select_only(id);
+            }
+            let mono = self.session.project().track(id).is_some_and(|t| t.props.format == ChannelFormat::Mono);
+            self.act("track.set_format", json!({ "format": if mono { "stereo" } else { "mono" } }));
         } else if strip.output.contains(p) {
             // A track in a folder plays through it: there is nothing to choose.
             let slot = track.and_then(|id| self.session.project().slot_of(id));
@@ -1896,6 +1916,12 @@ impl App {
             t.dim
         };
         text_in(strip.output, strip.output.left() + 2.0, &to, &small, ink, Align2::LEFT_CENTER);
+        // Mono is said in the text's colour; stereo, what most tracks are, stays quiet.
+        if let (Some(format), Some(track)) = (strip.format, track) {
+            let mono = track.props.format == ChannelFormat::Mono;
+            let (word, ink) = if mono { ("mono", t.text) } else { ("stereo", t.faint) };
+            painter.text(pos2(format.right() - 1.0, format.center().y), Align2::RIGHT_CENTER, word, small.clone(), ink);
+        }
 
         if let (Some(pan), Some(track)) = (strip.pan, track) {
             // The groove, lit from the middle to where the track stands, and the position

@@ -459,10 +459,22 @@ impl Processor {
             let (l, r) = bus(here, index);
             let (l, r) = (&mut l[..n], &mut r[..n]);
             own(track, l, r, g, plan.rate, t0, n, items, until, playing, input);
-            if track.phase {
-                l.iter_mut().chain(r.iter_mut()).for_each(|x| *x = -*x);
+            if track.mono {
+                // One channel through the fx, `r` their spare, then on both sides for the pan.
+                for (a, b) in l.iter_mut().zip(r.iter()) {
+                    *a = 0.5 * (*a + *b);
+                }
+                if track.phase {
+                    l.iter_mut().for_each(|x| *x = -*x);
+                }
+                run_chain_mono(&track.fx, l, r);
+                r.copy_from_slice(l);
+            } else {
+                if track.phase {
+                    l.iter_mut().chain(r.iter_mut()).for_each(|x| *x = -*x);
+                }
+                run_chain(&track.fx, l, r);
             }
-            run_chain(&track.fx, l, r);
             send(track, true, l, r, tl, tr, later, index);
             let [gain_l, gain_r] = track.gain;
             if track.gain != [1.0, 1.0] {
@@ -559,6 +571,13 @@ fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32]) {
     for fx in chain.iter().filter(|fx| !fx.bypass) {
         // SAFETY: the processor's thread runs the plan, one cell at a time.
         unsafe { fx.cell.get() }.process(l, r);
+    }
+}
+
+fn run_chain_mono(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32]) {
+    for fx in chain.iter().filter(|fx| !fx.bypass) {
+        // SAFETY: the processor's thread runs the plan, one cell at a time.
+        unsafe { fx.cell.get() }.process_mono(x, spare);
     }
 }
 

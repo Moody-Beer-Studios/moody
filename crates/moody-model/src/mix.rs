@@ -148,6 +148,49 @@ pub struct Master {
     pub output: Option<Output>,
 }
 
+/// The channels a track's bus carries (E-8): everything it hears is brought to this many
+/// before its fx, and its pan places the result between left and right. Externally
+/// tagged, so that a format wider than stereo can be added as a variant with its channel
+/// count without changing how these two are written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChannelFormat {
+    /// One channel: a stereo source is summed and halved, the fx run on one channel, and
+    /// the pan places it.
+    Mono,
+    #[default]
+    Stereo,
+}
+
+impl ChannelFormat {
+    pub fn channels(self) -> usize {
+        match self {
+            ChannelFormat::Mono => 1,
+            ChannelFormat::Stereo => 2,
+        }
+    }
+
+    pub fn is_stereo(&self) -> bool {
+        *self == ChannelFormat::Stereo
+    }
+
+    /// As the window and the actions name it.
+    pub fn title(self) -> &'static str {
+        match self {
+            ChannelFormat::Mono => "Mono",
+            ChannelFormat::Stereo => "Stereo",
+        }
+    }
+
+    /// What `track.set_format` takes.
+    pub fn key(self) -> &'static str {
+        match self {
+            ChannelFormat::Mono => "mono",
+            ChannelFormat::Stereo => "stereo",
+        }
+    }
+}
+
 /// Device outputs (T-5): `count` channels, one or two, from `first`, counted from 1 as
 /// `Input` counts inputs. A track with one goes there instead of to the master.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

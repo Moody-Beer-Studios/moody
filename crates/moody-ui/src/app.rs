@@ -708,14 +708,15 @@ impl App {
         let output = self.engine.take_track_peaks();
         let input = self.engine.take_input_peaks();
         let composition = self.session.project().composition(self.session.view().composition);
-        let tracks: Vec<(TrackId, Option<Input>)> = composition
+        let tracks: Vec<(TrackId, Option<Input>, usize)> = composition
             .map(|c| {
                 let all = c.tracks_flat().into_iter();
-                all.map(|(t, _)| (t.id, t.props.armed.then(|| t.props.input.unwrap_or(DEFAULT_INPUT)))).collect()
+                let input = |t: &moody_model::Track| t.props.armed.then(|| t.props.input.unwrap_or(DEFAULT_INPUT));
+                all.map(|(t, _)| (t.id, input(t), t.props.format.channels())).collect()
             })
             .unwrap_or_default();
-        self.meters.retain(|id, _| tracks.iter().any(|(t, _)| t == id));
-        for (id, armed) in tracks {
+        self.meters.retain(|id, _| tracks.iter().any(|(t, ..)| t == id));
+        for (id, armed, format) in tracks {
             let (is_input, channels, peaks) = match armed {
                 Some(armed) => {
                     let at = |n: usize| input.get((armed.first as usize).saturating_sub(1) + n).copied().unwrap_or(0.0);
@@ -724,7 +725,13 @@ impl App {
                         _ => (true, 2, [at(0), at(1)]),
                     }
                 }
-                None => (false, 2, output.iter().find(|(t, _)| *t == id).map_or([0.0; 2], |(_, p)| *p)),
+                None => {
+                    let [l, r] = output.iter().find(|(t, _)| *t == id).map_or([0.0; 2], |(_, p)| *p);
+                    // A mono track's one bar: its level after the fader, which the pan
+                    // leaves on the nearer side.
+                    let peaks = if format == 1 { [l.max(r); 2] } else { [l, r] };
+                    (false, format, peaks)
+                }
             };
             let meter = self.meters.entry(id).or_insert_with(|| Meter::new(is_input, channels, now));
             if !meter.is(is_input, channels) {

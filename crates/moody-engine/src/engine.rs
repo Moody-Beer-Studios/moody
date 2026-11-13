@@ -730,6 +730,10 @@ impl Engine {
     pub fn tick(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
         self.control.collect_garbage();
+        // Fx held to be laid out for a track's new channel format (E-8).
+        for id in self.rack.relayouts() {
+            self.restart_fx(id);
+        }
         self.hear_devices(&mut events);
         if let Some(real) = self.real.as_mut().filter(|_| self.wanted || self.input_wanted)
             && self.last_poll.elapsed() >= Duration::from_secs(1)

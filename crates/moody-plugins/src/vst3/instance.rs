@@ -25,7 +25,7 @@ use super::com::{Handler, HostApp, Link, ParamChanges, ParamEvent, Stream};
 use super::view::Editor;
 use super::{AUDIO_MODULE, Module, iid, parse_id, string16};
 use crate::editor::Place;
-use crate::handle::{AudioHalf, Backend, PluginFx};
+use crate::handle::{AudioHalf, Backend, PluginFx, from_port, to_port};
 use crate::host::{Requests, Waker, as_audio, thread_tag};
 use crate::{ParamChange, ParamInfo, PluginError, PluginInfo, PortInfo, Tick};
 use moody_dsp::fx::Fx;
@@ -339,16 +339,16 @@ impl Instance {
             .collect()
     }
 
-    /// Asks for stereo on the main buses, keeping the others as they are. A plug-in that
-    /// cannot keeps its own, and is met with a mix down or a copy.
-    fn arrange(&self, ins: &[PortInfo], outs: &[PortInfo]) {
+    /// Asks for mono or stereo (`channels`) on the main buses, keeping the others as they
+    /// are. A plug-in that cannot keeps its own, and is met with a mix down or a copy.
+    fn arrange(&self, ins: &[PortInfo], outs: &[PortInfo], channels: usize) {
         let arrangements = |dir: BusDirections, ports: &[PortInfo]| -> Vec<SpeakerArrangement> {
             ports
                 .iter()
                 .enumerate()
                 .map(|(i, p)| {
                     if p.main {
-                        return SpeakerArr::kStereo;
+                        return if channels == 1 { SpeakerArr::kMono } else { SpeakerArr::kStereo };
                     }
                     let mut a: SpeakerArrangement = 0;
                     // SAFETY: getBusArrangement on the UI thread into a value it writes.
@@ -646,6 +646,11 @@ impl Backend for Vst3Handle {
         self.instance.latency.load(Ordering::Relaxed)
     }
 
+    fn channels(&self) -> Option<u32> {
+        let outs = self.instance.buses(MediaTypes_::kAudio, BusDirections_::kOutput);
+        outs.iter().find(|p| p.main).or(outs.first()).map(|p| p.channels)
+    }
+
     fn tick(&mut self) -> Tick {
         let r = &self.instance.link.requests;
         let active = self.instance.active.load(Ordering::Acquire);
@@ -789,6 +794,10 @@ pub(crate) struct Vst3Fx {
     steady_time: i64,
     /// `kRealtime` or `kOffline`, as at `prepare`.
     mode: i32,
+    /// The channels asked of its main buses (`set_channels`), and whether they were
+    /// asked for again since it was activated.
+    channels: usize,
+    relaid: bool,
 }
 
 // SAFETY: the raw pointers are into buffers this struct owns; the change lists are used by
@@ -819,6 +828,8 @@ impl Vst3Fx {
             main_out: None,
             steady_time: 0,
             mode: ProcessModes_::kRealtime as i32,
+            channels: 2,
+            relaid: false,
         }
     }
 
@@ -897,23 +908,12 @@ impl Vst3Fx {
         self.call(0);
     }
 
-    fn process_block(&mut self, l: &mut [f32], r: &mut [f32]) {
+    /// A block through the processor: a stereo pair, or one channel when `r` is none.
+    fn process_block(&mut self, l: &mut [f32], r: Option<&mut [f32]>) {
         let frames = l.len();
         self.take_from_main();
         if let Some(i) = self.main_in {
-            match self.ins[i].channels.as_mut_slice() {
-                [mono] => {
-                    for ((m, a), b) in mono.iter_mut().zip(l.iter()).zip(r.iter()) {
-                        *m = 0.5 * (a + b);
-                    }
-                }
-                [a, b, rest @ ..] => {
-                    a[..frames].copy_from_slice(l);
-                    b[..frames].copy_from_slice(r);
-                    rest.iter_mut().for_each(|c| c[..frames].fill(0.0));
-                }
-                [] => {}
-            }
+            to_port(&mut self.ins[i].channels, l, r.as_deref());
         }
         for (i, bus) in self.ins.iter_mut().enumerate() {
             if Some(i) != self.main_in {
@@ -922,20 +922,8 @@ impl Vst3Fx {
         }
         let ok = self.call(frames);
         self.steady_time += frames as i64;
-        match self.main_out.map(|i| self.outs[i].channels.as_slice()) {
-            Some([mono]) if ok => {
-                l.copy_from_slice(&mono[..frames]);
-                r.copy_from_slice(&mono[..frames]);
-            }
-            Some([a, b, ..]) if ok => {
-                l.copy_from_slice(&a[..frames]);
-                r.copy_from_slice(&b[..frames]);
-            }
-            _ => {
-                l.fill(0.0);
-                r.fill(0.0);
-            }
-        }
+        let out = self.main_out.filter(|_| ok).map(|i| self.outs[i].channels.as_slice());
+        from_port(out.unwrap_or(&[]), l, r);
     }
 }
 
@@ -948,7 +936,8 @@ impl Fx for Vst3Fx {
             inst.info.name
         );
         let restart = Requests::take(&inst.link.requests.restart);
-        if self.active && !restart && rate == self.rate && max_block <= self.max_block {
+        let relaid = std::mem::take(&mut self.relaid);
+        if self.active && !restart && !relaid && rate == self.rate && max_block <= self.max_block {
             return;
         }
         // What waits for the processor reaches it before it goes down: a new latency, say.
@@ -960,7 +949,7 @@ impl Fx for Vst3Fx {
         let (kin, kout) = (BusDirections_::kInput, BusDirections_::kOutput);
         let ins = inst.buses(MediaTypes_::kAudio, kin);
         let outs = inst.buses(MediaTypes_::kAudio, kout);
-        inst.arrange(&ins, &outs);
+        inst.arrange(&ins, &outs, self.channels);
         // The buses as the arrangement left them.
         let ins = inst.buses(MediaTypes_::kAudio, kin);
         let outs = inst.buses(MediaTypes_::kAudio, kout);
@@ -1013,8 +1002,41 @@ impl Fx for Vst3Fx {
         self.start_processing();
         let block = self.max_block;
         for (l, r) in l.chunks_mut(block).zip(r.chunks_mut(block)) {
-            self.process_block(l, r);
+            self.process_block(l, Some(r));
         }
+    }
+
+    /// One channel straight to mono buses, or on both sides of stereo ones and summed.
+    fn process_mono(&mut self, x: &mut [f32], _: &mut [f32]) {
+        if !self.active {
+            return;
+        }
+        self.start_processing();
+        let block = self.max_block;
+        for x in x.chunks_mut(block) {
+            self.process_block(x, None);
+        }
+    }
+
+    /// Mono or stereo main buses through `setBusArrangements`, which VST3 takes only while
+    /// inactive: it is deactivated first, and the next `prepare` sets it up again. Whether
+    /// the main output bus has `channels` once asked.
+    fn set_channels(&mut self, channels: usize) -> bool {
+        let inst = self.instance.clone();
+        let (kin, kout) = (BusDirections_::kInput, BusDirections_::kOutput);
+        let main = |ports: &[PortInfo]| ports.iter().find(|p| p.main).or(ports.first()).map(|p| p.channels as usize);
+        let fits = || main(&inst.buses(MediaTypes_::kAudio, kout)) == Some(channels);
+        if channels == self.channels && fits() {
+            return true;
+        }
+        if self.active {
+            self.flush();
+        }
+        self.deactivate();
+        self.channels = channels;
+        self.relaid = true;
+        inst.arrange(&inst.buses(MediaTypes_::kAudio, kin), &inst.buses(MediaTypes_::kAudio, kout), channels);
+        fits()
     }
 
     fn latency(&self) -> usize {

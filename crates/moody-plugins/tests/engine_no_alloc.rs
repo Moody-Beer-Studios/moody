@@ -1,5 +1,5 @@
 //! The engine's audio callback allocates nothing with a hosted plug-in, CLAP or VST3, in the graph, through
-//! parameter changes, restarts, idling, seeks and edits. In a binary of its own because the
+//! parameter changes, restarts, channel formats, idling, seeks and edits. In a binary of its own because the
 //! checking allocator aborts the process on a violation.
 //!
 //! Only the host's side is checked: the plug-in library has its own allocator.
@@ -40,6 +40,12 @@ fn the_mix_path_with_a_hosted_plugin_never_allocates_on_the_audio_thread() {
         }
         if n % 6 == 2 {
             s.act("track.toggle_phase", json!({}));
+        }
+        // Mono and back, which lays the plug-in out again (E-8).
+        if n % 11 == 6 {
+            let format = if n % 22 < 11 { "mono" } else { "stereo" };
+            s.act("track.set_format", json!({ "format": format, "track": a.to_string() }));
+            s.act("track.set_format", json!({ "format": format, "track": b.to_string() }));
         }
         if n == 12 {
             s.act("fx.remove", json!({ "fx": fx.to_string() }));
@@ -86,6 +92,12 @@ fn the_mix_path_with_a_hosted_vst3_plugin_never_allocates_on_the_audio_thread() 
         }
         if n % 6 == 2 {
             s.act("track.toggle_phase", json!({}));
+        }
+        // Mono and back, which lays the plug-in out again (E-8).
+        if n % 11 == 6 {
+            let format = if n % 22 < 11 { "mono" } else { "stereo" };
+            s.act("track.set_format", json!({ "format": format, "track": a.to_string() }));
+            s.act("track.set_format", json!({ "format": format, "track": b.to_string() }));
         }
         if n == 12 {
             s.act("fx.remove", json!({ "fx": fx.to_string() }));

@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::*;
 use clap_sys::ext::audio_ports::*;
+use clap_sys::ext::audio_ports_config::*;
 use clap_sys::ext::gui::{CLAP_EXT_GUI, clap_plugin_gui};
 use clap_sys::ext::latency::*;
 use clap_sys::ext::note_ports::*;
@@ -32,7 +33,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::bundle::{self, Bundle};
 use crate::editor::{Editor, Place};
-use crate::handle::{AudioHalf, Backend, PluginFx};
+use crate::handle::{AudioHalf, Backend, PluginFx, from_port, to_port};
 use crate::host::{Host, Requests, Waker, as_audio};
 use crate::{ParamInfo, PluginError, PluginInfo, PortInfo};
 use moody_dsp::fx::Fx;
@@ -94,6 +95,7 @@ pub(crate) struct Extensions {
     latency: *const clap_plugin_latency,
     tail: *const clap_plugin_tail,
     audio_ports: *const clap_plugin_audio_ports,
+    audio_ports_config: *const clap_plugin_audio_ports_config,
     note_ports: *const clap_plugin_note_ports,
 }
 
@@ -182,6 +184,7 @@ impl Instance {
             latency: extension(plugin, CLAP_EXT_LATENCY.as_ptr()),
             tail: extension(plugin, CLAP_EXT_TAIL.as_ptr()),
             audio_ports: extension(plugin, CLAP_EXT_AUDIO_PORTS.as_ptr()),
+            audio_ports_config: extension(plugin, CLAP_EXT_AUDIO_PORTS_CONFIG.as_ptr()),
             note_ports: extension(plugin, CLAP_EXT_NOTE_PORTS.as_ptr()),
         };
         let mut info = descriptor_info(&bundle, &desc);
@@ -228,6 +231,40 @@ impl Instance {
                 })
                 .collect()
         }
+    }
+
+    /// The channels of the main input and output ports as they are now.
+    pub(crate) fn main_channels(&self) -> (Option<u32>, Option<u32>) {
+        let main = |ports: Vec<PortInfo>| ports.iter().find(|p| p.main).or(ports.first()).map(|p| p.channels);
+        (main(self.ports(true)), main(self.ports(false)))
+    }
+
+    /// Selects the first configuration of `clap.audio-ports-config` whose main ports have
+    /// `channels`, unless the ports have them already. Whether they have them now. On the
+    /// main thread, while deactivated.
+    fn choose_channels(&self, channels: u32) -> bool {
+        let fits = |(i, o): (Option<u32>, Option<u32>)| o == Some(channels) && i.is_none_or(|i| i == channels);
+        if fits(self.main_channels()) {
+            return true;
+        }
+        // SAFETY: the extension table lives as long as the plug-in; count, get and select on
+        // the main thread, select while deactivated, as the caller sees to.
+        unsafe {
+            let Some(ext) = self.ext.audio_ports_config.as_ref() else { return false };
+            let (Some(count), Some(get), Some(select)) = (ext.count, ext.get, ext.select) else { return false };
+            for index in 0..count(self.plugin).min(64) {
+                let mut config: clap_audio_ports_config = std::mem::zeroed();
+                if !get(self.plugin, index, &mut config) {
+                    continue;
+                }
+                let output = config.has_main_output && config.main_output_channel_count == channels;
+                let input = !config.has_main_input || config.main_input_channel_count == channels;
+                if output && input && select(self.plugin, config.id) {
+                    return fits(self.main_channels());
+                }
+            }
+        }
+        false
     }
 
     fn note_ports(&self) -> (u32, u32) {
@@ -657,6 +694,10 @@ impl Backend for ClapHandle {
         ClapHandle::latency(self)
     }
 
+    fn channels(&self) -> Option<u32> {
+        self.instance.main_channels().1
+    }
+
     fn tick(&mut self) -> Tick {
         ClapHandle::tick(self)
     }
@@ -776,6 +817,8 @@ pub struct ClapFx {
     main_in: Option<usize>,
     main_out: Option<usize>,
     steady_time: i64,
+    /// Its ports were configured again since it was activated.
+    relaid: bool,
 }
 
 // SAFETY: the raw pointers are into buffers this struct owns; the instance is shared under
@@ -799,6 +842,7 @@ impl ClapFx {
             main_in: None,
             main_out: None,
             steady_time: 0,
+            relaid: false,
         }
     }
 
@@ -827,26 +871,15 @@ impl ClapFx {
         }
     }
 
-    fn process_block(&mut self, l: &mut [f32], r: &mut [f32]) {
+    /// A block through the plug-in: a stereo pair, or one channel when `r` is none (see
+    /// `to_port` and `from_port` for how either meets the ports it has).
+    fn process_block(&mut self, l: &mut [f32], r: Option<&mut [f32]>) {
         let frames = l.len();
         while let Ok(e) = self.from_main.pop() {
             self.events.push(e.id, e.value);
         }
         if let Some(i) = self.main_in {
-            let port = &mut self.inputs[i];
-            match port.channels.as_mut_slice() {
-                [mono] => {
-                    for ((m, a), b) in mono.iter_mut().zip(l.iter()).zip(r.iter()) {
-                        *m = 0.5 * (a + b);
-                    }
-                }
-                [a, b, rest @ ..] => {
-                    a[..frames].copy_from_slice(l);
-                    b[..frames].copy_from_slice(r);
-                    rest.iter_mut().for_each(|c| c[..frames].fill(0.0));
-                }
-                [] => {}
-            }
+            to_port(&mut self.inputs[i].channels, l, r.as_deref());
         }
         for (i, port) in self.inputs.iter_mut().enumerate() {
             if Some(i) != self.main_in {
@@ -871,20 +904,18 @@ impl ClapFx {
         let status = as_audio(|| unsafe { inst.plugin().process.map_or(CLAP_PROCESS_ERROR, |p| p(inst.plugin, &process)) });
         self.events.params.clear();
         self.steady_time += frames as i64;
-        match self.main_out.map(|i| self.outputs[i].channels.as_slice()) {
-            Some([mono]) if status != CLAP_PROCESS_ERROR => {
-                l.copy_from_slice(&mono[..frames]);
-                r.copy_from_slice(&mono[..frames]);
-            }
-            Some([a, b, ..]) if status != CLAP_PROCESS_ERROR => {
-                l.copy_from_slice(&a[..frames]);
-                r.copy_from_slice(&b[..frames]);
-            }
-            _ => {
-                l.fill(0.0);
-                r.fill(0.0);
-            }
+        let out = self.main_out.filter(|_| status != CLAP_PROCESS_ERROR).map(|i| self.outputs[i].channels.as_slice());
+        from_port(out.unwrap_or(&[]), l, r);
+    }
+
+    /// Starts processing if it has not yet; whether it processes.
+    fn start(&mut self) -> bool {
+        if !self.processing {
+            let inst = &self.instance;
+            // SAFETY: start_processing on the audio thread of an active plug-in.
+            self.processing = as_audio(|| unsafe { inst.plugin().start_processing.is_none_or(|s| s(inst.plugin)) });
         }
+        self.processing
     }
 }
 
@@ -897,7 +928,8 @@ impl Fx for ClapFx {
             inst.info.id
         );
         let restart = Requests::take(&inst.host.requests.restart);
-        if self.active && !restart && rate == self.rate && max_block <= self.max_block {
+        let relaid = std::mem::take(&mut self.relaid);
+        if self.active && !restart && !relaid && rate == self.rate && max_block <= self.max_block {
             return;
         }
         self.deactivate();
@@ -931,21 +963,38 @@ impl Fx for ClapFx {
     }
 
     fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
-        if !self.active || l.len() != r.len() {
+        if !self.active || l.len() != r.len() || !self.start() {
             return;
-        }
-        if !self.processing {
-            let inst = &self.instance;
-            // SAFETY: start_processing on the audio thread of an active plug-in.
-            self.processing = as_audio(|| unsafe { inst.plugin().start_processing.is_none_or(|s| s(inst.plugin)) });
-            if !self.processing {
-                return;
-            }
         }
         let block = self.max_block;
         for (l, r) in l.chunks_mut(block).zip(r.chunks_mut(block)) {
-            self.process_block(l, r);
+            self.process_block(l, Some(r));
         }
+    }
+
+    /// One channel straight to a mono layout, or on both sides of a stereo one and summed.
+    fn process_mono(&mut self, x: &mut [f32], _: &mut [f32]) {
+        if !self.active || !self.start() {
+            return;
+        }
+        let block = self.max_block;
+        for x in x.chunks_mut(block) {
+            self.process_block(x, None);
+        }
+    }
+
+    /// Mono through `clap.audio-ports-config`, when the plug-in offers a configuration
+    /// whose main ports are mono; stereo back the same way. Deactivates it first, as
+    /// CLAP has it: the next `prepare` activates it with the ports as they are then.
+    fn set_channels(&mut self, channels: usize) -> bool {
+        let inst = self.instance.clone();
+        let fits = |(i, o): (Option<u32>, Option<u32>)| o == Some(channels as u32) && i.is_none_or(|i| i == channels as u32);
+        if fits(inst.main_channels()) {
+            return true;
+        }
+        self.deactivate();
+        self.relaid = true;
+        inst.choose_channels(channels as u32)
     }
 
     fn latency(&self) -> usize {

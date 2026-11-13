@@ -611,6 +611,7 @@ const ALSO: &[(&str, &str)] = &[
     ("track.toggle_solo", "isolate, listen alone"),
     ("track.set_input", "source, channel, record from"),
     ("track.set_output", "hardware output, route, destination, headphones, cue, monitor mix, outputs 3-4"),
+    ("track.set_format", "mono, stereo, channels, channel format, sum to mono, width"),
     ("track.toggle_arm", "record enable, rec"),
     ("click.toggle", "metronome, click track, tick, beat"),
     ("click.add_region", "metronome, click track, tick"),

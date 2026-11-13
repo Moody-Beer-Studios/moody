@@ -6,6 +6,7 @@
 //!   wrong thread, how often it was activated). Setting its latency, or its restart
 //!   parameter, makes it ask the host for a restart; the new latency holds from the next
 //!   activation, as CLAP has it;
+//!   It offers mono ports as well (`clap.audio-ports-config`: `Stereo` and `Mono`);
 //! - `moody.test.mono`: the same with mono ports;
 //! - `moody.test.synth`: an instrument with a note input and no audio input;
 //! - `moody.test.many`: the stereo gain with over a hundred more parameters, grouped in
@@ -35,6 +36,7 @@ use clap_sys::events::*;
 mod gui;
 
 use clap_sys::ext::audio_ports::*;
+use clap_sys::ext::audio_ports_config::*;
 #[cfg(target_os = "macos")]
 use clap_sys::ext::gui::{CLAP_EXT_GUI, clap_host_gui};
 use clap_sys::ext::latency::*;
@@ -48,7 +50,7 @@ use clap_sys::ext::thread_check::*;
 use clap_sys::ext::timer_support::{CLAP_EXT_TIMER_SUPPORT, clap_host_timer_support};
 use clap_sys::factory::plugin_factory::*;
 use clap_sys::host::clap_host;
-use clap_sys::id::CLAP_INVALID_ID;
+use clap_sys::id::{CLAP_INVALID_ID, clap_id};
 use clap_sys::plugin::*;
 use clap_sys::process::*;
 use clap_sys::stream::*;
@@ -271,6 +273,10 @@ struct Plugin {
     #[cfg(target_os = "macos")]
     host_timers: *const clap_host_timer_support,
     kind: Kind,
+    /// Its place in `DESCRIPTORS`.
+    desc_index: usize,
+    /// Between `activate` and `deactivate`.
+    active: bool,
     gui: GuiKind,
     #[cfg(target_os = "macos")]
     editor: gui::Editor,
@@ -338,6 +344,8 @@ unsafe extern "C" fn factory_create(
         #[cfg(target_os = "macos")]
         host_timers: std::ptr::null(),
         kind,
+        desc_index: index,
+        active: false,
         gui,
         #[cfg(target_os = "macos")]
         editor: gui::Editor::default(),
@@ -475,6 +483,7 @@ unsafe extern "C" fn plugin_activate(p: *const clap_plugin, _rate: f64, _min: u3
     // SAFETY: called by the host on a live plug-in.
     let plugin = unsafe { this(p) };
     plugin.check(true);
+    plugin.active = true;
     plugin.activations.fetch_add(1, Ordering::Relaxed);
     let latency = plugin.next_latency.load(Ordering::Relaxed);
     if plugin.latency.swap(latency, Ordering::Relaxed) != latency && !plugin.host_latency.is_null() {
@@ -491,7 +500,9 @@ unsafe extern "C" fn plugin_activate(p: *const clap_plugin, _rate: f64, _min: u3
 
 unsafe extern "C" fn plugin_deactivate(p: *const clap_plugin) {
     // SAFETY: called by the host on a live plug-in.
-    unsafe { this(p) }.check(true);
+    let plugin = unsafe { this(p) };
+    plugin.check(true);
+    plugin.active = false;
 }
 
 unsafe extern "C" fn plugin_start(p: *const clap_plugin) -> bool {
@@ -620,6 +631,53 @@ unsafe extern "C" fn render_set(_: *const clap_plugin, mode: clap_plugin_render_
     true
 }
 static AUDIO_PORTS: clap_plugin_audio_ports = clap_plugin_audio_ports { count: Some(ports_count), get: Some(ports_get) };
+static PORTS_CONFIG: clap_plugin_audio_ports_config =
+    clap_plugin_audio_ports_config { count: Some(configs_count), get: Some(configs_get), select: Some(configs_select) };
+
+/// Whether a plug-in offers the `Stereo` and `Mono` configurations: the stereo gains do.
+fn configurable(plugin: &Plugin) -> bool {
+    plugin.kind != Kind::Synth && plugin.desc_index != 1
+}
+
+unsafe extern "C" fn configs_count(p: *const clap_plugin) -> u32 {
+    // SAFETY: called by the host on a live plug-in.
+    let plugin = unsafe { this(p) };
+    plugin.check(true);
+    if configurable(plugin) { 2 } else { 0 }
+}
+
+unsafe extern "C" fn configs_get(p: *const clap_plugin, index: u32, config: *mut clap_audio_ports_config) -> bool {
+    // SAFETY: called by the host on a live plug-in with a writable config.
+    let (plugin, config) = unsafe { (this(p), &mut *config) };
+    plugin.check(true);
+    if index > 1 || !configurable(plugin) {
+        return false;
+    }
+    let channels = 2 - index;
+    config.id = index;
+    copy_str(&mut config.name, if index == 0 { "Stereo" } else { "Mono" });
+    config.input_port_count = 1;
+    config.output_port_count = 1;
+    config.has_main_input = true;
+    config.main_input_channel_count = channels;
+    config.main_input_port_type = if channels == 1 { CLAP_PORT_MONO.as_ptr() } else { CLAP_PORT_STEREO.as_ptr() };
+    config.has_main_output = true;
+    config.main_output_channel_count = channels;
+    config.main_output_port_type = config.main_input_port_type;
+    true
+}
+
+/// On the main thread while deactivated, as CLAP has it; refused otherwise.
+unsafe extern "C" fn configs_select(p: *const clap_plugin, id: clap_id) -> bool {
+    // SAFETY: called by the host on a live plug-in.
+    let plugin = unsafe { this(p) };
+    plugin.check(true);
+    if id > 1 || !configurable(plugin) || plugin.active {
+        return false;
+    }
+    plugin.kind = Kind::Gain { channels: 2 - id as usize };
+    true
+}
 static NOTE_PORTS: clap_plugin_note_ports = clap_plugin_note_ports { count: Some(notes_count), get: Some(notes_get) };
 
 unsafe extern "C" fn plugin_extension(p: *const clap_plugin, id: *const c_char) -> *const c_void {
@@ -638,6 +696,8 @@ unsafe extern "C" fn plugin_extension(p: *const clap_plugin, id: *const c_char) 
     let _ = gui;
     let ext: *const c_void = if id == CLAP_EXT_AUDIO_PORTS {
         &AUDIO_PORTS as *const _ as _
+    } else if id == CLAP_EXT_AUDIO_PORTS_CONFIG && gain {
+        &PORTS_CONFIG as *const _ as _
     } else if id == CLAP_EXT_NOTE_PORTS && !gain {
         &NOTE_PORTS as *const _ as _
     } else if id == CLAP_EXT_PARAMS && gain {

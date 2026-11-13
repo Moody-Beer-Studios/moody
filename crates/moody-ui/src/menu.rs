@@ -68,7 +68,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["track.add"],
             &["track.rename", "track.set_colour", "track.set_gain", "track.set_pan"],
             &["track.toggle_mute", "track.toggle_solo", "track.toggle_arm", "track.set_input", "track.toggle_phase"],
-            &["track.set_output"],
+            &["track.set_output", "track.set_format"],
             &["track.freeze", "track.unfreeze", "track.toggle_freeze", "freeze.cancel"],
             &["track.duplicate", "track.duplicate_empty"],
             &["track.move", "track.move_into", "track.move_out", "track.move_to", "track.toggle_folded"],

@@ -180,6 +180,17 @@ Decisions:
   render's compile has no device, so such a track is never in the master file; its stem
   taps it as any other. The processor writes the master and each output bus into the
   device's interleaved channels, a pair as left and right, one channel as their halved sum.
+- Channel formats (E-8): `TrackProps.format` (`ChannelFormat`, mono or stereo, not written
+  for stereo). Buses stay stereo pairs; a mono track's bus is folded to its left (halved
+  sum) after its own content is added, run through its chain with `Fx::process_mono` (the
+  right as the spare), and copied to both sides before the fader and pan. `process_mono`'s
+  default feeds the channel to both sides of `process` and halves their sum; a hosted
+  plug-in overrides it to use its mono buses. `Fx::set_channels` asks a processor for one
+  or two channels before `prepare`: the rack asks each new instance what it can, records
+  it, and when a track's format changes holds an instance that can follow out of the
+  plans; `Engine::tick` finishes it through the restart path (`set_channels`, `prepare`)
+  once no plan holds it. Wider formats would need buses of any width (processor,
+  delay lines, the `Fx` trait, plug-in layouts, outputs beyond pairs, meters, renders).
 - The monitor section (X-8) is not in the plan: a `Listen` (gain, mono, swap) sent to the
   processor as a command, applied to the master's outputs after the meter, gain gliding
   over a block. A render never sees it. The monitor fx are: `Engine::set_monitor_fx` puts

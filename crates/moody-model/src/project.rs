@@ -2,8 +2,8 @@
 //! stored in samples (ARCHITECTURE §4 to §6).
 
 use crate::{
-    ClickPattern, Comp, CompId, CompSeg, CompositionId, Error, FxSlot, ItemId, LaneId, Master, Output, Section, Send, SourceId,
-    TempoMap, TrackId,
+    ChannelFormat, ClickPattern, Comp, CompId, CompSeg, CompositionId, Error, FxSlot, ItemId, LaneId, Master, Output, Section,
+    Send, SourceId, TempoMap, TrackId,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -101,6 +101,10 @@ pub struct TrackProps {
     /// What plays in place of its items, polarity and fx while it is frozen (T-7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freeze: Option<Freeze>,
+    /// How many channels its bus carries (E-8). Not written for stereo, so documents from
+    /// before it read and write unchanged.
+    #[serde(default, skip_serializing_if = "ChannelFormat::is_stereo")]
+    pub format: ChannelFormat,
 }
 
 /// A frozen track: its items through its polarity and fx, rendered once to a file, which
@@ -544,6 +548,7 @@ impl Track {
                 sends: Vec::new(),
                 output: None,
                 freeze: None,
+                format: ChannelFormat::Stereo,
             },
             lanes: vec![Lane::new("Take 1")],
             comp: Vec::new(),

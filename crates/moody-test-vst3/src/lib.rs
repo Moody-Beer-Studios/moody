@@ -10,6 +10,7 @@
 //!   (`performEdit`), and one the controller alone keeps (`Zoom`, a list, in the unit
 //!   `Display/Size`). The component's state holds the gain and latency; the controller's the
 //!   zoom;
+//!   It takes mono buses as well as stereo ones (`setBusArrangements`), as many effects do;
 //! - 2 `Test Mono Gain`: the same with mono buses, refusing stereo;
 //! - 3 `Test Synth`: an instrument (`Instrument|Synth`) with an event input and no audio input;
 //! - 4 `Test Split Gain`: the gain with a controller of its own (class 5), connected to its
@@ -403,6 +404,8 @@ struct Ctrl {
 
 pub(crate) struct Plugin<const ROLE: u8> {
     kind: Kind,
+    /// A stereo gain arranged for mono buses.
+    mono: AtomicBool,
     pub(crate) gui: GuiKind,
     /// The thread that made it: the UI thread.
     main: ThreadId,
@@ -465,6 +468,7 @@ impl<const ROLE: u8> Plugin<ROLE> {
         let values = std::array::from_fn(|id| bits(param(id as u32).map_or(0.0, |p| p.3)));
         Plugin {
             kind,
+            mono: AtomicBool::new(false),
             gui,
             main: std::thread::current().id(),
             in_process: AtomicBool::new(false),
@@ -508,6 +512,7 @@ impl<const ROLE: u8> Plugin<ROLE> {
 
     fn channels(&self) -> usize {
         match self.kind {
+            Kind::Gain { .. } if self.mono.load(Ordering::Relaxed) => 1,
             Kind::Gain { channels } => channels,
             Kind::Synth => 2,
         }
@@ -617,7 +622,7 @@ impl<const ROLE: u8> Plugin<ROLE> {
         unsafe {
             let output = &*data.outputs;
             let outs = std::slice::from_raw_parts(output.__field0.channelBuffers32, output.numChannels.max(0) as usize);
-            let Kind::Gain { channels } = self.kind else {
+            let Kind::Gain { .. } = self.kind else {
                 outs.iter().for_each(|c| std::slice::from_raw_parts_mut(*c, frames).fill(0.0));
                 return;
             };
@@ -626,6 +631,7 @@ impl<const ROLE: u8> Plugin<ROLE> {
             }
             let input = &*data.inputs;
             let ins = std::slice::from_raw_parts(input.__field0.channelBuffers32, input.numChannels.max(0) as usize);
+            let channels = self.channels();
             let gain = load(&self.proc.gain) as f32;
             let mut peak = 0f32;
             let mut delay = self.proc.delay.lock().unwrap_or_else(|e| e.into_inner());
@@ -817,7 +823,13 @@ impl<const ROLE: u8> IAudioProcessorTrait for Plugin<ROLE> {
         if num_ins != want_ins || num_outs != 1 {
             return kResultFalse;
         }
+        // A stereo gain takes mono too.
         // SAFETY: the host passes arrays of the lengths it says.
+        let out = unsafe { *outputs };
+        if self.kind == (Kind::Gain { channels: 2 }) && (out == SpeakerArr::kMono || out == SpeakerArr::kStereo) {
+            self.mono.store(out == SpeakerArr::kMono, Ordering::Relaxed);
+        }
+        // SAFETY: as above.
         let ok = unsafe { (num_ins == 0 || *inputs == self.arrangement()) && *outputs == self.arrangement() };
         if ok { kResultTrue } else { kResultFalse }
     }
