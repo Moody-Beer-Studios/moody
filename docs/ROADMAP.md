@@ -275,6 +275,29 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
 
 **This is the first version worth giving to the band: they need their plug-ins (X-2, X-3).**
 
+**Done**, on the simulated device and with test plug-ins only:
+
+- The mix path: every track is a bus with an fx chain, sends (pre or post), polarity
+  and a master; delay compensation across tracks, folders and sends (E-6, T-3, T-4).
+- The mixer in the lower zone (`⌘1`), mirroring the track tree (X-1).
+- CLAP hosting (X-2): scan in a helper process, cached, in the background (X-5);
+  plug-ins in fx chains, saved with the project and rendered; their parameters in the
+  mixer and their own editors in windows.
+- The first built-in: utility (X-6).
+
+**Needs trying by hand**: real plug-ins and their editors (drawing, resizing, typing in
+their fields, Space from an editor), the feel of faders and scrolling in the mixer.
+
+**Next**: VST3 hosting (X-3); the built-ins EQ, compressor, limiter, reverb, analyser and
+loudness meter (X-6); render of the master and stems (N-1, N-2, E-5); outputs, the
+monitor section and device choice (T-5, X-8); freeze (T-7); channel formats (E-8); click
+patterns per bar and click export (M-5, M-6); relink and collect (S-7, S-8).
+
+**Known gaps in what is done**: the playhead and recordings are not compensated for
+plug-in latency; a plug-in's tweaks are not undo steps; fx tails are cut when the
+transport stops; bypass and track fader changes switch hard; editor window places are
+not saved; copy and paste in a plug-in's text fields probably does not work.
+
 ## M4 — Edit like you mean it
 
 *Tighten a multi-mic drum take and rearrange the song.*
