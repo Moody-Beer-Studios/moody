@@ -305,6 +305,11 @@ not saved; copy and paste in a plug-in's text fields probably does not work. VST
 transport (playing, tempo) in its process context, no note events, sidechain buses get
 silence, renders run in realtime mode.
 
+**Put off until it hurts**: a heavy plug-in still stalls the window while it loads (Helix
+Native: about 0.6 s when added, cause not found, and 1.9 s in its own `initialize`, which
+VST3 wants on the window's thread). Loads are spread over frames and shown, but only
+hosting plug-ins in a separate process (ARCHITECTURE §8) takes the stalls away.
+
 ## M4 — Edit like you mean it
 
 *Tighten a multi-mic drum take and rearrange the song.*
