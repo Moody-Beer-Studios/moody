@@ -18,6 +18,7 @@ mod menus;
 mod mixer;
 mod palette;
 mod project;
+mod ranges;
 mod takes;
 mod tracks;
 mod transport;

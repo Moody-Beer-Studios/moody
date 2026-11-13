@@ -130,6 +130,13 @@ const RULER: &[&str] = &[
     "range.clear",
     "range.from_selection",
     "-",
+    "range.cut",
+    "range.copy",
+    "range.paste",
+    "range.delete_time",
+    "range.insert_silence",
+    "range.duplicate",
+    "-",
     "transport.toggle_loop",
     "cursor.to_range_start",
     "-",
@@ -139,7 +146,20 @@ const RULER: &[&str] = &[
     "tempo.set",
     "tempo.set_signature",
 ];
-const SECTION: &[&str] = &["section.rename", "section.set_colour", "-", "section.add", "marker.add", "-", "section.remove"];
+const SECTION: &[&str] = &[
+    "section.rename",
+    "section.set_colour",
+    "-",
+    "section.move_earlier",
+    "section.move_later",
+    "section.duplicate",
+    "-",
+    "section.add",
+    "marker.add",
+    "-",
+    "section.remove",
+    "section.delete_time",
+];
 const MARKER: &[&str] = &["section.rename", "section.set_colour", "-", "marker.add", "-", "section.remove"];
 const TEMPO: &[&str] = &["tempo.set", "tempo.move_point", "tempo.remove_point", "-", "click.toggle"];
 const SIGNATURE: &[&str] = &["tempo.set_signature", "tempo.move_signature", "tempo.remove_signature"];
@@ -151,6 +171,13 @@ const EMPTY_LANE: &[&str] = &[
     "select.all_items",
     "range.from_selection",
     "range.clear",
+    "-",
+    "range.cut",
+    "range.copy",
+    "range.paste",
+    "range.delete_time",
+    "range.insert_silence",
+    "range.duplicate",
     "-",
     "marker.add",
     "section.add",

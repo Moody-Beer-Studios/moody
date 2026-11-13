@@ -627,6 +627,10 @@ impl App {
             Ok(()) | Err(Error::Disabled(_)) => {}
             Err(e) => self.message = e.to_string(),
         }
+        // What an action has to say besides (a bar a range operation gave a signature).
+        if let Some(note) = self.session.view_mut().note.take() {
+            self.message = note;
+        }
         let cursor = self.cursor();
         if cursor != cursor_before {
             self.reveal = true;
@@ -1618,7 +1622,7 @@ impl App {
     }
 
     fn escape(&mut self) {
-        if self.input_menu.take().is_some() {
+        if self.input_menu.take().is_some() || self.cancel_section_drag() {
         } else if self.session.previewing() {
             // The range a drag of automation moved goes back with it.
             if let Press::AutoRange { from, .. } = self.press {
@@ -1707,8 +1711,12 @@ impl App {
                     }
                     continue;
                 }
-                // A section or tempo point that was clicked takes Backspace and Delete.
-                if matches!(key, Key::Backspace | Key::Delete) && !repeat && (self.delete_picked() || self.delete_auto_points()) {
+                // A section or tempo point that was clicked takes Backspace and Delete (⇧ deletes time).
+                if matches!(key, Key::Backspace | Key::Delete)
+                    && !repeat
+                    && !modifiers.shift
+                    && (self.delete_picked() || self.delete_auto_points())
+                {
                     continue;
                 }
                 let Some(bind) = self.keymap.lookup(Chord::of(*modifiers, key), Context::Timeline) else { continue };

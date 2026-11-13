@@ -141,7 +141,7 @@ rest of what is listed here has only been tested headless:
   changes, rather than stored as rational beats as ARCHITECTURE §5 says. Revisit with MIDI.
 - Sections (M-3): named, coloured regions and markers in a lane under the ruler. Drag to
   move or resize, double-click to rename or add; `⌥]` / `⌥[` jump between them, `⌥M` adds
-  a marker. Moving a section does not move the song yet (that is M4's range operations).
+  a marker. Dragging a section's body moves the song with it since M4 (D-6).
 - Click (M-4): an item's content is audio or a click pattern (subdivision, accents, one of
   three synthesised sounds), so the click is an ordinary track. `C` adds the click track
   or mutes it. No count-in of its own: the click plays during pre-roll like any track.
@@ -358,8 +358,9 @@ speakers, back and forth while playing; a click to 3–4 on the Helix; unpluggin
 while playing and plugging it back; a rate the Helix does not offer; buffer sizes; how long
 an open takes; Dim, Mono, Swap and the monitor level by ear (does a gain change click).
 
-**Known gaps (click, media)**: a bar's pattern does not travel with a duplicate or a
-section move; a paint drag stays in one bar; offline items in take lanes are not hatched;
+**Known gaps (click, media)**: a bar's pattern does not travel with a copy of the item
+made elsewhere (`item.duplicate`, an ⌥-drag; range and section operations carry it since
+M4); a paint drag stays in one bar; offline items in take lanes are not hatched;
 renders do not warn about offline files; after undoing a relink the offline mark only
 returns on the next open.
 
@@ -492,8 +493,8 @@ gestures are reported, but not taken as a touch yet); the mixer strip has no mod
 header and the context menu have it); a track with takes shown has no room for the mode on
 line 2. While a pass loops, what it wrote is not heard on the next lap: the lane changes
 when the transport stops. Automation does not follow items moved to another track, comps,
-takes moved between lanes, trims, tempo changes (its points are in seconds) or section
-moves, and the range operations it should ripple with (D-5) are not built. A plug-in's own
+takes moved between lanes, trims or tempo changes (its points are in seconds); it does
+ripple with the range and section operations (D-5, D-6). A plug-in's own
 processing latency is not added to when its parameter changes. No curve shapes between
 points, no copy and paste of points, no rubber band over points. A muted folder whose mute
 is automated does not pass a soloed child as a muted folder does. A built-in's picture (the
@@ -507,6 +508,43 @@ taken back whole when a step fails, with the step and the reason on the status l
 In the palette with their `macro.` id, greyed out when the first step has nothing to work
 on; in a Macros menu; bound to keys like actions. Mistakes in the file are reported by line
 and the rest is used. A new file starts with two working examples.
+
+**Done: range and section operations (D-5, D-6).** On the time range, across every track:
+*Cut time* (`⌘X`), *Copy time* (`⌘C`), *Paste time* (`⌘V`, a gap opened at the playhead),
+*Delete time* (`⇧⌫`), *Insert silence* (`⇧⌘E`) and *Duplicate time* (`⌥⌘D`), each one undo
+step, in the Edit menu, the palette and the context menus of the ruler and empty lanes
+(`moody-core` `ripple.rs`, `moody-model` `ripple.rs`). All are one splice: at a place a
+stretch is taken out and another put in. Items on every lane are cut at the edges as a split
+cuts them; take lanes, the comp's segments and the comps (`Comp`) go with their takes; the
+automation of every track and the master keeps its curve on both sides with points at the
+join; tempo points move by beats and signatures by bars, and a range that is not whole bars
+gives the bar at the join a signature of its own, said on the status line, so every bar
+after keeps its beats; sections and markers ripple; click regions' bars of their own are
+renumbered, in copies too. The clipboard holds the stretch by track id: a track gone since is
+left out and named, a lost take lane comes back. A frozen track the edit reaches refuses it,
+naming every such track. A section dragged by its body moves its time with everything in it
+to the section edge (or time) a line in the accent colour shows, `⌥` a copy, Escape cancels;
+*Move section before / after the one before / after it*, *Duplicate* and *Delete section
+with its time* are in the Song menu, the section's menu and the palette. Tested in
+`moody-core` (each kind of thing at, before, after and across the edges; undo bit for bit;
+delete then insert silence, cut then paste at the same place; frozen tracks; a gone track;
+odd bars), `moody-engine` (a render after deleting 2 s is the render before with those 2 s
+taken out, within 1e-6 away from the 256 frames around the cut) and the window (keys, the
+ruler's and the section's menus, a section drag with its indicator, Escape and ⌥).
+
+**Known gaps (range and section operations)**: where a tempo ramp runs into the place of an
+edit and the tempo on the other side differs, the ramp now ends at that tempo, so its bars
+before the place shift a little (steps and ramps elsewhere are kept exactly). No range over
+some tracks only: DESIGN has the range across all tracks. MIDI notes do not exist yet; items
+are cut by their kind of content (`window` and `cut_item` in `ripple.rs`), where notes will
+be cut too. The clipboard is not shared between projects or kept when the window closes. A
+section drag does not scroll the view: it lands on what is on screen. The drop indicator at
+the very start of the song puts the name over the first section's.
+
+**Needs trying by hand (range and section operations)**: dragging sections about with a
+trackpad and a mouse (do the 16 points of pull to an edge feel right); `⌘X`, `⌘C` and `⌘V`
+in the real window with the menu bar there; listening across the cuts of a delete and a
+paste on real material, and a bar of 2/4 left by half a bar deleted against the click.
 
 **Known gaps (macros)**: only edits of the project can be steps, not the window's commands
 (transport, panels, tools, settings); a macro takes no arguments of its own; macros are

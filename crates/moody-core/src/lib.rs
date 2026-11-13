@@ -12,6 +12,7 @@ mod lock;
 mod macros;
 mod mix;
 mod record;
+mod ripple;
 mod session;
 mod store;
 mod takes;
@@ -24,6 +25,7 @@ pub use journal::Journal;
 pub use lock::{Held, Lock, host_name};
 pub use macros::{MACRO_PREFIX, Macro, MacroStep, Macros, Planned};
 pub use record::{Phase, Placement, Punch, Recorded, add_recordings, placement};
+pub use ripple::{RangeClip, TrackClip};
 pub use session::{Change, InstalledPlugin, Placed, PluginParam, Selection, Session, Txn, View};
 pub use store::{Copied, EXTENSION, Store, StoreError, new_idea_dir};
 

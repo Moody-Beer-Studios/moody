@@ -305,7 +305,8 @@ impl AutoLane {
         }
         let a = points[next - 1];
         let Some(b) = points.get(next) else { return Some(a.v) };
-        if self.stepped() || b.t <= a.t {
+        // On a point it is that point's value exactly, not one through the lane's law.
+        if self.stepped() || b.t <= a.t || t == a.t {
             return Some(a.v);
         }
         let x = (t - a.t) / (b.t - a.t);

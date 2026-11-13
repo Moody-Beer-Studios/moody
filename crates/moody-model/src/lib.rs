@@ -9,6 +9,7 @@ pub mod migrate;
 mod mix;
 mod op;
 mod project;
+pub mod ripple;
 mod section;
 mod tempo;
 

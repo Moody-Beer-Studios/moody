@@ -32,6 +32,9 @@ pub struct View {
     pub audition: Option<LaneId>,
     /// Whether automation lanes are shown under the tracks that have them (`A`, X-7).
     pub automation_shown: bool,
+    /// What the last action wants said besides what it did: a bar a range operation gave a
+    /// signature of its own, say. The frontend takes it.
+    pub note: Option<String>,
 }
 
 impl View {
@@ -120,6 +123,9 @@ pub struct Session {
     plugin_params: HashMap<FxId, Vec<PluginParam>>,
     /// Changed outside the document's edits since the last save: a plug-in's settings.
     touched: bool,
+    /// The stretch of time `range.copy` or `range.cut` took, for `range.paste`. Not saved,
+    /// not undone.
+    clipboard: Option<crate::ripple::RangeClip>,
 }
 
 /// A drag in progress: the action it will end up as has been run with the values so far,
@@ -142,6 +148,8 @@ pub struct Txn<'a> {
     pub installed: &'a [InstalledPlugin],
     /// What the running plug-ins say of their parameters.
     pub plugin_params: &'a HashMap<FxId, Vec<PluginParam>>,
+    /// The stretch of time copied, which the range operations read and write.
+    pub clipboard: &'a mut Option<crate::ripple::RangeClip>,
     inverses: Vec<Op>,
     /// The edits that were applied, in order.
     forwards: Vec<Op>,
@@ -278,6 +286,7 @@ impl Session {
                 takes_shown: BTreeSet::new(),
                 audition: None,
                 automation_shown: false,
+                note: None,
             },
             undo: Vec::new(),
             redo: Vec::new(),
@@ -291,6 +300,7 @@ impl Session {
             installed: Vec::new(),
             plugin_params: HashMap::new(),
             touched: false,
+            clipboard: None,
         }
     }
 
@@ -365,6 +375,11 @@ impl Session {
 
     pub fn installed(&self) -> &[InstalledPlugin] {
         &self.installed
+    }
+
+    /// The stretch of time last copied or cut, which `range.paste` puts in.
+    pub fn clipboard(&self) -> Option<&crate::ripple::RangeClip> {
+        self.clipboard.as_ref()
     }
 
     /// Tells `automation.add` what the plug-in in slot `fx` says of its parameters.
@@ -485,6 +500,7 @@ impl Session {
             view: &mut self.view,
             installed: &self.installed,
             plugin_params: &self.plugin_params,
+            clipboard: &mut self.clipboard,
             inverses: Vec::new(),
             forwards: Vec::new(),
         };

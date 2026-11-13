@@ -442,6 +442,52 @@ All editing is non-destructive: items are windows onto immutable source files.
   Pitch editing of monophonic audio in the timeline is a later milestone.
 - **Range operations.** A range across all tracks can be cut, copied, deleted, duplicated or
   have silence inserted; tempo, signatures, sections, automation and notes ripple with it.
+
+  **As built (D-5).** The time range works on every track, hidden and folded ones too; the
+  selected tracks play no part. *Cut time* (`range.cut`, `⌘X`) takes the range out and
+  closes the gap, keeping what it took; *Copy time* (`range.copy`, `⌘C`) keeps it and
+  changes nothing; *Paste time* (`range.paste`, `⌘V`) opens a gap at the playhead as long as
+  what was kept and puts it there; *Delete time* (`range.delete_time`, `⇧⌫`) takes it out;
+  *Insert silence* (`range.insert_silence`, `⇧⌘E`) opens a gap as long as the range at its
+  start; *Duplicate time* (`range.duplicate`, `⌥⌘D`) puts the range again after itself and
+  moves the range onto the copy, so the key goes on repeating it. Each is one undo step, in
+  the Edit menu, the palette and the context menus of the ruler and of empty lane space.
+  Everything after the place moves by what was taken out or put in, and on either side
+  everything plays as it did:
+  - An item across an edge is cut there as a split cuts it (no fade at the cut, only the
+    engine's anti-click ramp); one inside the range goes. Take lanes the same; the comp's
+    segments are cut and moved with them (one the cut is inside closes up around it, one a
+    gap opens in is cut in two), and a comp keeps the pieces of its takes (a gap opening
+    inside it makes two comps, as a split does). A click region is not cut but shrinks or
+    grows, its clicks being the song's; click regions that come to meet with the same
+    pattern are one.
+  - Automation of every track and of the master keeps its curve on both sides with points
+    at the join. A point exactly on the start of the range is the value arriving there and
+    stays; one exactly on its end is the value leaving it and moves to the join, so a jump
+    on an edge stays a jump. A gap of silence holds the value the lane has at its place.
+  - Tempo points move by beats and signatures by bars. A range that is not a whole number
+    of bars leaves the bar at the join a length of its own, with a signature of its own
+    (half a bar out of 4/4 leaves a 2/4 bar), so that every bar after it starts on the beat
+    it did; the status line says which bar ("bar 3 is 2/4 now, so that the bars after it
+    keep their beats"). A length no signature writes (not whole 64ths) leaves the bars after
+    off their lines, and that is said too. The range is as exact as the Range tool's snap
+    made it.
+  - A section inside the range goes, one across an edge is cut back, and one the edit is
+    inside grows or shrinks; when pasted sections land inside one, it is cut in two around
+    them. A marker from the start of the range up to its end is part of it.
+  - The bars of their own of click regions are renumbered with the bars, in a copy too.
+  - The playhead stays over what it was over. Cut and Delete time clear the range; Paste
+    time sets it on what was pasted.
+  - What Copy and Cut keep is the stretch on every track, known by the track's id, with its
+    take lanes, comps and automation, the sections in it, its tempo and its bars; it is not
+    saved. Paste puts each track's part on the track with that id. A track that has gone
+    since is left out, and the status line names it; a take lane that has gone comes back
+    at the bottom of its track; a track made since only gets the gap. Items, comps and
+    sections keep their ids where those are free, so a cut and a paste, or a moved section,
+    keep them.
+  - A frozen track that the edit reaches (anything of its own at or after the place) refuses
+    the whole edit, naming every such track: "“Bass” and “Keys” are frozen: unfreeze them to
+    change the time of the song". A frozen track with nothing after the place is not touched.
 - **Even out levels.** Select several items → each item's gain moves toward their shared
   loudness by a strength %. Meant for scratch vocals.
 - **Render in place.** Render selected items through the track's FX (with tail) to a new take.
@@ -501,6 +547,19 @@ All editing is non-destructive: items are windows onto immutable source files.
   a point holding both, as in Reaper, was weighed and not chosen.
 - **Sections track** holds named, coloured regions (Intro, Verse…) and plain markers.
   Dragging a section moves that part of the song on every track; `⌥` drag duplicates it.
+
+  **As built (D-6).** A region dragged by its body takes its time with everything in it
+  (Range operations, §8). While it is dragged, a line in the accent colour down through the
+  Sections lane and the tracks, with the section's name beside it ("+ Chorus" for a copy),
+  shows where it will land: on the edge of a section nearest the pointer while the pointer
+  is over another section or within 16 points of an edge, else at the time under it,
+  snapped. Let go there, its time is cut and pasted in there (*Move section with its time*,
+  `section.move_to`), the sections after closing up and making room, as one undo step; over
+  its own stretch nothing happens, and Escape cancels. `⌥` at the press drags a copy. Its
+  edges still resize the section alone, and a marker is dragged alone. *Move section before
+  the one before it* (`section.move_earlier`), *after the one after it*
+  (`section.move_later`), *Duplicate section with its time* and *Delete section with its
+  time* are in the Song menu, the section's context menu and the palette.
   Sections are the columns of the render matrix. A marker is drawn over the sections and
   picked by its flag and pole first, so one inside a section can be moved and renamed.
 - **Click track** is a real track with a generated source. Each click region carries a
@@ -510,7 +569,8 @@ All editing is non-destructive: items are windows onto immutable source files.
 - **As built (M-5, M-6).** A bar can have a pattern of its own: its clicks per beat and
   the level of each click, from 0 (silent) to 1 (an accent, the higher sound). It is kept
   by the song's bar, as the clicks are, so trimming, splitting and moving the region never
-  shift it against the music; a duplicate placed elsewhere does not carry it. A signature
+  shift it against the music; a copy of an item placed elsewhere does not carry it, while the
+  range and section operations (§8) carry it with the bars. A signature
   change that makes the bar longer plays the region's levels past the stored ones; a
   shorter bar plays what fits. Split pieces glue again, each keeping the bars it plays.
   The **Click panel** (Song ▸ "Edit the click per bar", or the palette) shows

@@ -14,4 +14,5 @@ mod outputs;
 mod recorder;
 mod recording_over;
 mod render;
+mod ripple;
 mod simulated;

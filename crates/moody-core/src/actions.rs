@@ -549,8 +549,10 @@ pub fn standard() -> Vec<ActionDef> {
     actions.extend(crate::crossfade::actions());
     actions.extend(crate::mix::actions());
     actions.extend(crate::automation::actions());
+    actions.extend(crate::ripple::actions());
     for action in &mut actions {
-        action.also = ALSO.iter().find(|(id, _)| *id == action.id).map_or("", |(_, words)| words);
+        let also = ALSO.iter().chain(crate::ripple::ALSO).find(|(id, _)| *id == action.id);
+        action.also = also.map_or("", |(_, words)| words);
     }
     debug_assert!(ALSO.iter().all(|(id, _)| actions.iter().any(|a| a.id == *id)), "ALSO names an action that does not exist");
     actions

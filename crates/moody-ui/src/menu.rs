@@ -48,6 +48,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["edit.undo", "edit.redo"],
             &["select.all_items", "select.none"],
             &["range.set", "range.clear", "range.toggle", "range.from_selection"],
+            &["range.cut", "range.copy", "range.paste", "range.delete_time", "range.insert_silence", "range.duplicate"],
         ],
     ),
     (
@@ -116,6 +117,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "section.resize",
                 "section.remove",
             ],
+            &["section.move_to", "section.move_earlier", "section.move_later", "section.duplicate", "section.delete_time"],
             &["cursor.next_section", "cursor.previous_section"],
             &["click.toggle", "click.add_region", "click.set_pattern"],
             &["click.panel", "click.set_bar", "click.reset_bar"],

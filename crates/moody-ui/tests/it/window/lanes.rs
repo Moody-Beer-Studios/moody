@@ -132,7 +132,7 @@ fn double_clicking_empty_space_in_the_sections_lane_adds_a_section_and_alt_m_a_m
 }
 
 #[test]
-fn dragging_a_section_edge_resizes_it_and_dragging_its_body_moves_it_each_as_one_undo_step() {
+fn dragging_a_section_edge_resizes_it_as_one_undo_step_and_its_body_within_itself_moves_nothing() {
     let mut rig = Rig::with_section("section-drag");
     let edge = rig.in_sections(4.0) + vec2(2.0, 0.0);
     rig.drag(edge, edge - vec2(121.0, 0.0), NONE);
@@ -149,21 +149,13 @@ fn dragging_a_section_edge_resizes_it_and_dragging_its_body_moves_it_each_as_one
     rig.drag(end, end - vec2(240.0, 0.0), NONE);
     assert_eq!((rig.sections()[0].start, rig.sections()[0].len), (4.0, 12.0));
 
+    // The body moves the section's time (D-6); let go over its own stretch, it stays.
     rig.wait(1.0);
     let body = rig.in_sections(8.0);
     rig.drag(body, body + vec2(60.0, 0.0), NONE);
-    assert_eq!((rig.sections()[0].start, rig.sections()[0].len), (5.0, 12.0));
-    assert_eq!(rig.app.session().undo_title(), Some("Move section"));
-    assert_eq!(rig.items(0)[0].start, 0.0, "moving a section moves no audio");
-
-    // Escape takes a drag back.
-    rig.wait(1.0);
-    rig.press(rig.in_sections(8.0), NONE);
-    rig.move_to(rig.in_sections(8.0) + vec2(90.0, 0.0), NONE);
-    rig.move_to(rig.in_sections(8.0) + vec2(120.0, 0.0), NONE);
-    rig.key(Key::Escape, NONE);
-    rig.release(rig.in_sections(8.0) + vec2(120.0, 0.0), NONE);
-    assert_eq!(rig.sections()[0].start, 5.0);
+    assert_eq!((rig.sections()[0].start, rig.sections()[0].len), (4.0, 12.0));
+    assert_eq!(rig.app.session().undo_title(), Some("Resize section"), "no step");
+    assert_eq!(rig.items(0)[0].start, 0.0);
 }
 
 #[test]
@@ -332,9 +324,10 @@ fn dragging_a_section_does_not_move_the_playhead() {
     let mut rig = Rig::with_section("lane-drag");
     rig.playhead_to(1.0);
     rig.wait(1.0);
-    rig.drag(rig.in_sections(6.0), rig.in_sections(7.0), NONE);
+    // Into the empty time before it: its 16 s are taken out and put in at 2 s.
+    rig.drag(rig.in_sections(6.0), rig.in_sections(2.0), NONE);
     assert_eq!(rig.cursor(), 1.0);
-    assert_ne!(rig.sections()[0].start, 4.0, "it moved");
+    assert_eq!(rig.sections()[0].start, 2.0, "it moved");
 }
 
 #[test]
@@ -483,8 +476,10 @@ fn a_marker_inside_a_section_is_drawn_over_it_and_can_be_picked_dragged_and_rena
     // Elsewhere in the section, the section is still what is hit.
     rig.key(Key::Escape, NONE);
     rig.wait(1.0);
-    rig.drag(rig.in_sections(14.0), rig.in_sections(14.0) + vec2(60.0, 0.0), NONE);
-    assert_eq!(rig.sections().iter().find(|s| !s.is_marker()).map(|s| s.start), Some(5.0));
+    rig.drag(rig.in_sections(14.0), rig.in_sections(2.0), NONE);
+    let sections = rig.sections();
+    assert_eq!(sections.iter().find(|s| !s.is_marker()).map(|s| s.start), Some(2.0));
+    assert_eq!(sections.iter().find(|s| s.is_marker()).map(|s| s.start), Some(7.0), "the marker in it goes with it");
 }
 
 #[test]

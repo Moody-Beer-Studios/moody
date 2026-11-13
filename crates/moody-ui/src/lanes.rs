@@ -59,6 +59,19 @@ struct Drag {
     at: Pos2,
     orig: Section,
     moved: bool,
+    /// ⌥ at the press: the body of a region drags a copy of its time.
+    copy: bool,
+    /// Where the time of a region dragged by its body lands when it is let go (D-6); None
+    /// while that is its own place.
+    to: Option<f64>,
+}
+
+impl Drag {
+    /// Whether this drag moves the region's time with everything in it, rather than the
+    /// section alone: the body of a region does, an edge or a marker does not.
+    fn rearranges(&self) -> bool {
+        self.zone == Zone::Body && !self.orig.is_marker()
+    }
 }
 
 /// A signature being carried to another bar, or a copy of it with ⌥.
@@ -408,7 +421,7 @@ impl App {
             }
         }
         if let (true, Some(p)) = (down, over) {
-            self.drag_section(p, snap);
+            self.drag_section(lanes, p, snap);
             self.carry_signature(p);
             self.drag_tempo(p);
         }
@@ -419,6 +432,13 @@ impl App {
                 || self.lane.tempo_drag.as_ref().is_some_and(|d| d.moved);
             if let Some(at) = self.lane.place.take().filter(|_| !dragged) {
                 self.act("cursor.set", json!({ "seconds": at }));
+            }
+            // A region dragged by its body goes, with its time, where the indicator says.
+            if let Some(drag) = self.lane.drag.take().filter(|d| d.moved && d.rearranges())
+                && let Some(to) = drag.to
+            {
+                self.act("section.move_to", json!({ "id": drag.orig.id.to_string(), "to": to, "copy": drag.copy }));
+                self.lane.picked = Some(Pick::Section(drag.orig.id));
             }
             self.lane.drag = None;
             self.lane.carry = None;
@@ -520,7 +540,7 @@ impl App {
             }
             (Some((Pick::Section(id), zone)), false) => {
                 let orig = self.sections().into_iter().find(|s| s.id == id);
-                self.lane.drag = orig.map(|orig| Drag { zone, at: p, orig, moved: false });
+                self.lane.drag = orig.map(|orig| Drag { zone, at: p, orig, moved: false, copy: alt, to: None });
             }
             // A signature is carried along the bars, and with ⌥ a copy of it is. The first
             // one stays, so it can only be copied.
@@ -575,11 +595,13 @@ impl App {
         }
     }
 
-    /// Turns the drag so far into the action it stands for, and previews that.
-    fn drag_section(&mut self, p: Pos2, snap: bool) {
+    /// Turns the drag so far into the action it stands for, and previews that. The body of
+    /// a region is not previewed: where its time will land is shown (`draw_section_drop`)
+    /// and it goes there when it is let go.
+    fn drag_section(&mut self, lanes: Rect, p: Pos2, snap: bool) {
         let Some(drag) = &mut self.lane.drag else { return };
         // A drag the user cancelled has taken its preview back; it does not start again.
-        if drag.moved && !self.session.previewing() {
+        if drag.moved && !drag.rearranges() && !self.session.previewing() {
             self.lane.drag = None;
             return;
         }
@@ -587,6 +609,14 @@ impl App {
             return;
         }
         drag.moved = true;
+        if drag.rearranges() {
+            let orig = drag.orig.clone();
+            let to = self.section_drop_at(lanes, &orig, p, snap);
+            if let Some(drag) = &mut self.lane.drag {
+                drag.to = to;
+            }
+            return;
+        }
         let (zone, orig, dt) = (drag.zone, drag.orig.clone(), (p.x - drag.at.x) as f64 / self.pps);
         let id = orig.id.to_string();
         // What the edges are drawn to: those of items and of the other sections.
@@ -611,6 +641,58 @@ impl App {
                 self.preview("section.resize", json!({ "id": id, "start": orig.start, "len": end - orig.start }));
             }
         }
+    }
+
+    /// Where the time of `orig`, dragged by its body to `p`, would go: the edge of a region
+    /// nearest the pointer when it is over another region or close to an edge, else the
+    /// time under it, snapped. None in its own stretch, where it stays.
+    fn section_drop_at(&self, lanes: Rect, orig: &Section, p: Pos2, snap: bool) -> Option<f64> {
+        let regions: Vec<Section> = self.sections().into_iter().filter(|s| !s.is_marker()).collect();
+        let t = self.time_of(lanes, p.x).max(0.0);
+        let edges = regions.iter().flat_map(|s| [s.start, s.end()]);
+        let nearest = edges.min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()));
+        let over_other = regions.iter().any(|s| s.id != orig.id && t > s.start && t < s.end());
+        let to = match nearest {
+            Some(edge) if over_other || (self.x_of(lanes, edge) - p.x).abs() <= 16.0 => edge,
+            _ => self.place(t, snap),
+        };
+        (to < orig.start - 1e-9 || to > orig.end() + 1e-9).then_some(to)
+    }
+
+    /// Where a region being dragged by its body will land, seconds, while the drag shows it.
+    pub fn section_drop(&self) -> Option<f64> {
+        self.lane.drag.as_ref().filter(|d| d.moved && d.rearranges()).and_then(|d| d.to)
+    }
+
+    /// Escape: a region being dragged by its body stays where it is. Whether one was.
+    pub(crate) fn cancel_section_drag(&mut self) -> bool {
+        let dragging = self.lane.drag.as_ref().is_some_and(|d| d.moved && d.rearranges());
+        if dragging {
+            self.lane.drag = None;
+            self.lane.place = None;
+        }
+        dragging
+    }
+
+    /// The line where a region dragged by its body will land, down through the Sections
+    /// lane and the tracks, with its name beside it in the Sections lane (and a + for a copy).
+    fn draw_section_drop(&self, painter: &Painter, lanes: Rect) {
+        let Some(drag) = self.lane.drag.as_ref().filter(|d| d.moved && d.rearranges()) else { return };
+        let Some(to) = drag.to else { return };
+        let (theme, sections) = (&self.theme, self.sections_rect(lanes));
+        // At the very start of the song the line stays inside the lanes, to be seen.
+        let x = self.x_of(lanes, to).round().max(lanes.left() + 1.0);
+        let clip = painter.with_clip_rect(Rect::from_min_max(sections.min, lanes.max));
+        clip.line_segment([pos2(x, sections.top()), pos2(x, lanes.bottom())], Stroke::new(2.0, theme.accent));
+        let name = if drag.copy { format!("+ {}", drag.orig.name) } else { drag.orig.name.clone() };
+        // Left of the line where there is room, so that the name of the section it lands
+        // before stays in sight.
+        let size = vec2(flag_width(&name) + 6.0, sections.height() - 6.0);
+        let left = x - 3.0 - size.x;
+        let tag = Rect::from_min_size(pos2(if left >= lanes.left() { left } else { x + 3.0 }, sections.top() + 3.0), size);
+        let tags = painter.with_clip_rect(sections);
+        tags.rect_filled(tag, 3.0, theme.accent);
+        tags.text(pos2(tag.left() + 5.0, tag.center().y), Align2::LEFT_CENTER, name, FontId::proportional(10.0), theme.bg);
     }
 
     /// Previews the carried signature at the bar line nearest the pointer that has no
@@ -873,6 +955,7 @@ impl App {
                 field(&clip, field_rect, &e.text, FontId::proportional(11.0));
             }
         }
+        self.draw_section_drop(painter, lanes);
 
         let clip = painter.with_clip_rect(tempo_lane);
         let extent = tempo_extent(&tempo);

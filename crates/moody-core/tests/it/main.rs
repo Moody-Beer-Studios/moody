@@ -10,6 +10,7 @@ mod journal;
 mod lock;
 mod macros;
 mod mix;
+mod ripple;
 mod sections;
 mod store;
 mod takes;
