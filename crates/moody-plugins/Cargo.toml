@@ -1,0 +1,21 @@
+[package]
+name = "moody-plugins"
+description = "Moody's plug-in host: scans CLAP bundles out of process and hosts them as effects"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "moody-scan"
+path = "src/bin/moody-scan.rs"
+
+[dependencies]
+clap-sys = "0.5.0"
+libloading = "0.8.9"
+rtrb = "0.4.1"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+assert_no_alloc = "1.1.2"
+tempfile = "3.27.0"

@@ -1,0 +1,13 @@
+[package]
+name = "moody-test-clap"
+description = "A small CLAP plug-in that Moody's plug-in host is tested against"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+clap-sys = "0.5.0"

@@ -634,6 +634,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "clap-sys"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a76abbdb2907f6fd97fb6bc0b7be96b77d328f2dd9669d1075cc03369ed22154"
+
+[[package]]
 name = "clipboard-win"
 version = "5.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2011,6 +2017,26 @@ dependencies = [
  "serde",
  "serde_json",
  "uuid",
+]
+
+[[package]]
+name = "moody-plugins"
+version = "0.1.0"
+dependencies = [
+ "assert_no_alloc",
+ "clap-sys",
+ "libloading",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "moody-test-clap"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
 ]
 
 [[package]]

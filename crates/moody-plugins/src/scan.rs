@@ -1,0 +1,399 @@
+//! Finding plug-ins: bundles are opened one per helper process (`moody-scan`) with a time
+//! limit, on a background thread, and the results cached by path, size and modification time
+//! so that a start-up with nothing new opens nothing.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use crate::PluginInfo;
+use crate::bundle;
+
+const CACHE_FILE: &str = "clap-scan.json";
+const CACHE_VERSION: u32 = 1;
+
+/// What opening one bundle gave. Also what `moody-scan` prints, as one line of JSON.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Plugins(Vec<PluginInfo>),
+    /// It failed, crashed or hung; the reason says which.
+    Bad(String),
+}
+
+/// One bundle's scan, with the key that decides whether the cache still holds for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BundleScan {
+    pub path: PathBuf,
+    pub size: u64,
+    /// Nanoseconds since the Unix epoch.
+    pub modified: u64,
+    pub outcome: Outcome,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ScanReport {
+    pub bundles: Vec<BundleScan>,
+    /// Helper processes this scan started: none when everything came from the cache.
+    pub helpers_spawned: usize,
+}
+
+impl ScanReport {
+    /// Every plug-in found, effects or not.
+    pub fn plugins(&self) -> impl Iterator<Item = &PluginInfo> {
+        self.bundles
+            .iter()
+            .filter_map(|b| match &b.outcome {
+                Outcome::Plugins(p) => Some(p.iter()),
+                Outcome::Bad(_) => None,
+            })
+            .flatten()
+    }
+
+    /// Bundles that failed, with the reason.
+    pub fn bad(&self) -> impl Iterator<Item = (&Path, &str)> {
+        self.bundles.iter().filter_map(|b| match &b.outcome {
+            Outcome::Bad(why) => Some((b.path.as_path(), why.as_str())),
+            Outcome::Plugins(_) => None,
+        })
+    }
+
+    /// The plug-in with this id, from whichever bundle has it.
+    pub fn find(&self, id: &str) -> Option<&PluginInfo> {
+        self.plugins().find(|p| p.id == id)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ScanConfig {
+    /// Directories searched, in order; see `default_dirs`.
+    pub dirs: Vec<PathBuf>,
+    /// Where the cache file lives.
+    pub cache_dir: PathBuf,
+    /// The `moody-scan` binary; see `default_helper`.
+    pub helper: PathBuf,
+    /// How long one bundle may take to load before it counts as hung.
+    pub timeout: Duration,
+    /// Helpers run at once.
+    pub jobs: usize,
+    /// Open bundles again that the cache says are bad, though they have not changed.
+    pub retry_bad: bool,
+}
+
+impl ScanConfig {
+    pub fn new(dirs: Vec<PathBuf>, cache_dir: impl Into<PathBuf>) -> ScanConfig {
+        ScanConfig {
+            dirs,
+            cache_dir: cache_dir.into(),
+            helper: default_helper(),
+            timeout: Duration::from_secs(10),
+            jobs: 4,
+            retry_bad: false,
+        }
+    }
+}
+
+/// Where plug-ins are installed: `CLAP_PATH` first, then the platform's standard places.
+pub fn default_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("CLAP_PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    if cfg!(target_os = "macos") {
+        dirs.extend(home.map(|h| h.join("Library/Audio/Plug-Ins/CLAP")));
+        dirs.push("/Library/Audio/Plug-Ins/CLAP".into());
+    } else if cfg!(windows) {
+        dirs.extend(std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs").join("Common").join("CLAP")));
+        dirs.extend(std::env::var_os("COMMONPROGRAMFILES").map(|d| PathBuf::from(d).join("CLAP")));
+    } else {
+        dirs.extend(home.map(|h| h.join(".clap")));
+        dirs.push("/usr/lib/clap".into());
+    }
+    dirs
+}
+
+/// `moody-scan` beside the running binary, where cargo and the app bundle both put it.
+pub fn default_helper() -> PathBuf {
+    let name = format!("moody-scan{}", std::env::consts::EXE_SUFFIX);
+    std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(&name))).unwrap_or_else(|| name.into())
+}
+
+/// Every `.clap` under the directories, without looking inside bundles.
+pub fn find_bundles(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        for path in entries {
+            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("clap")) {
+                out.push(path);
+            } else if depth > 0 && path.is_dir() {
+                walk(&path, depth - 1, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for dir in dirs {
+        walk(dir, 6, &mut out);
+    }
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|p| seen.insert(p.clone()));
+    out
+}
+
+/// The cache's key for a bundle: its binary's size and modification time.
+fn key(path: &Path) -> Option<(u64, u64)> {
+    let meta = std::fs::metadata(bundle::binary(path)).or_else(|_| std::fs::metadata(path)).ok()?;
+    let modified = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos() as u64;
+    Some((meta.len(), modified))
+}
+
+#[derive(Serialize, Deserialize)]
+struct CacheFile {
+    version: u32,
+    bundles: Vec<BundleScan>,
+}
+
+/// The last scan's results, read at once: what start-up shows while a new scan runs.
+pub fn load_cache(cache_dir: &Path) -> Option<ScanReport> {
+    let text = std::fs::read_to_string(cache_dir.join(CACHE_FILE)).ok()?;
+    let file: CacheFile = serde_json::from_str(&text).ok()?;
+    (file.version == CACHE_VERSION).then_some(ScanReport { bundles: file.bundles, helpers_spawned: 0 })
+}
+
+fn save_cache(cache_dir: &Path, bundles: &[BundleScan]) -> std::io::Result<()> {
+    std::fs::create_dir_all(cache_dir)?;
+    let file = CacheFile { version: CACHE_VERSION, bundles: bundles.to_vec() };
+    let tmp = cache_dir.join(format!("{CACHE_FILE}.tmp"));
+    std::fs::write(&tmp, serde_json::to_vec(&file)?)?;
+    std::fs::rename(tmp, cache_dir.join(CACHE_FILE))
+}
+
+/// How far a scan has got.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Progress {
+    /// Bundles finished, from the cache or a helper.
+    pub done: usize,
+    pub total: usize,
+    /// The bundle a helper opened most recently.
+    pub current: Option<PathBuf>,
+    pub finished: bool,
+}
+
+enum Message {
+    Total(usize),
+    Started(PathBuf),
+    Done,
+    Finished(ScanReport),
+}
+
+/// A scan running on its own thread. Poll it each frame; nothing here blocks but `wait`.
+pub struct Scan {
+    rx: Receiver<Message>,
+    progress: Progress,
+    report: Option<ScanReport>,
+}
+
+impl Scan {
+    pub fn start(config: ScanConfig) -> Scan {
+        let (tx, rx) = channel();
+        std::thread::Builder::new()
+            .name("plug-in scan".into())
+            .spawn(move || {
+                let report = run(&config, &tx);
+                let _ = tx.send(Message::Finished(report));
+            })
+            .expect("cannot start the scan thread");
+        Scan { rx, progress: Progress::default(), report: None }
+    }
+
+    /// Takes in what happened since the last poll, without waiting.
+    pub fn poll(&mut self) -> &Progress {
+        while let Ok(message) = self.rx.try_recv() {
+            self.take(message);
+        }
+        &self.progress
+    }
+
+    /// The results, once finished.
+    pub fn report(&mut self) -> Option<&ScanReport> {
+        self.poll();
+        self.report.as_ref()
+    }
+
+    /// Blocks until the scan is done.
+    pub fn wait(mut self) -> ScanReport {
+        while self.report.is_none() {
+            match self.rx.recv() {
+                Ok(message) => self.take(message),
+                Err(_) => break,
+            }
+        }
+        self.report.unwrap_or_default()
+    }
+
+    fn take(&mut self, message: Message) {
+        match message {
+            Message::Total(n) => self.progress.total = n,
+            Message::Started(path) => self.progress.current = Some(path),
+            Message::Done => self.progress.done += 1,
+            Message::Finished(report) => {
+                self.progress.finished = true;
+                self.progress.current = None;
+                self.report = Some(report);
+            }
+        }
+    }
+}
+
+fn run(config: &ScanConfig, tx: &Sender<Message>) -> ScanReport {
+    let cached = load_cache(&config.cache_dir).map(|r| r.bundles).unwrap_or_default();
+    let paths = find_bundles(&config.dirs);
+    let _ = tx.send(Message::Total(paths.len()));
+    let mut slots: Vec<Option<BundleScan>> = Vec::with_capacity(paths.len());
+    let mut todo = Vec::new();
+    for (i, path) in paths.iter().enumerate() {
+        let (size, modified) = key(path).unwrap_or_default();
+        let hit = cached.iter().find(|c| {
+            c.path == *path
+                && c.size == size
+                && c.modified == modified
+                && !(config.retry_bad && matches!(c.outcome, Outcome::Bad(_)))
+        });
+        if let Some(hit) = hit {
+            slots.push(Some(hit.clone()));
+            let _ = tx.send(Message::Done);
+        } else {
+            slots.push(None);
+            todo.push((i, size, modified));
+        }
+    }
+    let spawned = todo.len();
+    let slots = Mutex::new(slots);
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..config.jobs.clamp(1, 16).min(todo.len()) {
+            let tx = tx.clone();
+            s.spawn(|| {
+                let tx = tx;
+                while let Some(&(i, size, modified)) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let path = &paths[i];
+                    let _ = tx.send(Message::Started(path.clone()));
+                    let outcome = run_helper(&config.helper, path, config.timeout);
+                    slots.lock().unwrap_or_else(|e| e.into_inner())[i] =
+                        Some(BundleScan { path: path.clone(), size, modified, outcome });
+                    let _ = tx.send(Message::Done);
+                }
+            });
+        }
+    });
+    let bundles: Vec<BundleScan> = slots.into_inner().unwrap_or_else(|e| e.into_inner()).into_iter().flatten().collect();
+    if (spawned > 0 || bundles.len() != cached.len())
+        && let Err(e) = save_cache(&config.cache_dir, &bundles)
+    {
+        eprintln!("cannot write the plug-in scan cache in {}: {e}", config.cache_dir.display());
+    }
+    ScanReport { bundles, helpers_spawned: spawned }
+}
+
+/// Opens one bundle in a helper process and waits for it, at most `timeout`.
+pub(crate) fn run_helper(helper: &Path, bundle: &Path, timeout: Duration) -> Outcome {
+    let child = Command::new(helper).arg(bundle).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
+    let mut child = match child {
+        Ok(c) => c,
+        Err(e) => return Outcome::Bad(format!("the scan helper {} could not start: {e}", helper.display())),
+    };
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Outcome::Bad(format!("it did not finish loading within {} s", timeout.as_secs_f64()));
+            }
+            Err(_) => break None,
+        }
+    };
+    // A plug-in that started a process of its own may hold the pipes open; do not wait on it.
+    let grace = Duration::from_millis(500);
+    let stdout = stdout.recv_timeout(grace).unwrap_or_default();
+    let stderr = stderr.recv_timeout(grace).unwrap_or_default();
+    // The last line that is JSON: a plug-in may print to stdout itself.
+    let text = String::from_utf8_lossy(&stdout);
+    if let Some(outcome) = text.lines().rev().filter(|l| l.starts_with('{')).find_map(|l| serde_json::from_str::<Outcome>(l).ok())
+    {
+        return outcome;
+    }
+    let mut why = status.map_or("the helper could not be waited for".to_owned(), describe_exit);
+    let stderr = String::from_utf8_lossy(&stderr);
+    if let Some(last) = stderr.lines().rev().map(str::trim).find(|l| !l.is_empty()) {
+        why = format!("{why}; it said: {}", last.chars().take(200).collect::<String>());
+    }
+    Outcome::Bad(why)
+}
+
+fn drain(pipe: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
+    let (tx, rx) = channel();
+    if let Some(mut pipe) = pipe {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = pipe.read_to_end(&mut bytes);
+            let _ = tx.send(bytes);
+        });
+    }
+    rx
+}
+
+fn describe_exit(status: ExitStatus) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            let name = match signal {
+                4 => " (SIGILL)",
+                6 => " (SIGABRT)",
+                9 => " (SIGKILL)",
+                10 if cfg!(target_os = "macos") => " (SIGBUS)",
+                7 if cfg!(target_os = "linux") => " (SIGBUS)",
+                11 => " (SIGSEGV)",
+                _ => "",
+            };
+            return format!("it crashed the scan: signal {signal}{name}");
+        }
+    }
+    match status.code() {
+        Some(code) => format!("the scan ended with code {code} and no result"),
+        None => "the scan ended with no result".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundles_are_found_in_subfolders_but_not_inside_bundles() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("Vendor/A.clap/Contents/MacOS")).unwrap();
+        std::fs::create_dir_all(root.join("Vendor/A.clap/Contents/Inner.clap")).unwrap();
+        std::fs::write(root.join("B.clap"), b"").unwrap();
+        std::fs::write(root.join("notes.txt"), b"").unwrap();
+        let found = find_bundles(&[root.to_owned(), root.join("missing")]);
+        assert_eq!(found, vec![root.join("B.clap"), root.join("Vendor/A.clap")]);
+    }
+
+    #[test]
+    fn a_missing_helper_marks_the_bundle_bad_with_the_reason() {
+        let outcome = run_helper(Path::new("/nonexistent/moody-scan"), Path::new("/x.clap"), Duration::from_secs(1));
+        assert!(matches!(outcome, Outcome::Bad(why) if why.contains("could not start")));
+    }
+}
