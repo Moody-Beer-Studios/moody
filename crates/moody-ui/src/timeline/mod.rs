@@ -1,0 +1,358 @@
+//! The timeline: camera, pointer gestures and drawing. The feel (pan, zoom, paging,
+//! smart zones) is the one tuned in the M0 spike; what is new is that it shows the real
+//! project and that every gesture ends up as an action.
+//!
+//! A frame of it (`App::timeline`) gathers its input and geometry into a `Frame`, moves the
+//! camera, gives a press to the first zone that takes it (`input::PRESS_ORDER`), follows
+//! drags, lets go, and then draws the layers in order (`draw`). What is under the pointer
+//! is found once before the press (`Hits`) and once after it (`Pointed`), and the
+//! gestures, the cursor and the drawing all read that.
+
+mod camera;
+mod draw;
+mod fades;
+mod header;
+mod input;
+mod items;
+mod meter;
+mod range;
+mod snap;
+mod wave;
+mod zones;
+
+pub use header::HeaderLayout;
+pub(crate) use meter::draw_meter_on;
+pub(crate) use zones::{CompHit, XZone, Zone, zone_at, zone_rect};
+
+use crate::app::App;
+use crate::takes::Row;
+use eframe::egui::{self, Pos2, Rect, pos2};
+use moody_model::{CompId, Crossfade, Item, ItemId, LaneId, TempoMap, TrackId};
+use std::collections::{BTreeMap, BTreeSet};
+use zones::Hit;
+
+pub(crate) const HEADER_W: f32 = 200.0;
+/// How far up from the foot of a track's header its grip for the height reaches.
+const GRIP: f32 = 4.0;
+pub(crate) const RULER_H: f32 = 28.0;
+
+/// What a fade belongs to: an item, or a comp in the top row of a track.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum FadeTarget {
+    Item(ItemId),
+    Comp(CompId),
+}
+
+/// What letting go of a press that never became a drag does to the selection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Release {
+    /// Selects what was pressed, and nothing else: a click among several selected things.
+    Only,
+    /// Leaves the selection as the press made it: `⌘` added the thing, a drag may follow.
+    Keep,
+    /// Takes the thing out of the selection: `⌘` on one that was in it. It is decided on
+    /// release because `⌘` also suspends snap in a drag, which this press may become.
+    Remove,
+}
+
+pub(crate) enum Press {
+    None,
+    /// A press on a crossfade with the Select tool: `x` is the crossfade as it was.
+    Crossfade {
+        x: Crossfade,
+        zone: XZone,
+        at: Pos2,
+        moved: bool,
+    },
+    /// A press on an item with the Select tool. `orig` is the item as it was.
+    Item {
+        id: ItemId,
+        zone: Zone,
+        at: Pos2,
+        orig: Box<Item>,
+        moved: bool,
+        /// ⌥ was held at the press: the drag places a copy and leaves the item.
+        copy: bool,
+        /// A fade handle has been pulled up or down far enough to bend the fade.
+        bent: bool,
+        release: Release,
+    },
+    /// A press on a comp, in the top row of a track with takes, with the Select tool.
+    /// `orig` is the comp as it was, as an item (`comp_item`).
+    Comp {
+        comp: CompId,
+        zone: Zone,
+        at: Pos2,
+        orig: Box<Item>,
+        /// The tracks' rows at the press, which a move to another track leaves as they were
+        /// for measuring the pointer: its takes leave their lanes and arrive in others.
+        rows: Vec<Row>,
+        moved: bool,
+        /// As for `Item`.
+        bent: bool,
+        release: Release,
+    },
+    /// A press on empty lane space: a click places the playhead; a drag with the Select
+    /// tool is a rubber band that selects what it touches. `base` is what was selected
+    /// at the press, which `⇧` and `⌘` add to.
+    Empty {
+        at: Pos2,
+        moved: bool,
+        base: (BTreeSet<ItemId>, BTreeSet<CompId>),
+    },
+    /// A press on a track header: a drag from it moves the track, `drop` being where it
+    /// would land if let go now. `name` is whether the press was on the track's name, where
+    /// two clicks edit it.
+    Header {
+        track: TrackId,
+        at: Pos2,
+        moved: bool,
+        drop: Option<header::HeaderDrop>,
+        name: bool,
+    },
+    /// A drag of the lower edge of a header: the height of `tracks` follows the pointer.
+    /// `at` is where the press was and `base` how high the pressed track was then;
+    /// `before` is every track's factor then, which Escape puts back.
+    Grip {
+        at: f32,
+        base: f32,
+        tracks: Vec<TrackId>,
+        before: BTreeMap<TrackId, f32>,
+    },
+    /// A drag of the lower edge of the Tempo lane's header: `at` is where the press was
+    /// and `base` how tall the lane was then, which Escape puts back.
+    TempoGrip {
+        at: f32,
+        base: f32,
+    },
+    /// Drawing the time range, or dragging one of its edges: `anchor` is the end that stays.
+    Range {
+        anchor: f64,
+        at: Pos2,
+        moved: bool,
+        /// The range as it was, which Escape puts back.
+        before: Option<(f64, f64)>,
+        /// Whether a click without a drag clears the range: only with the Range tool, and
+        /// not when it grabbed an edge.
+        click_clears: bool,
+        /// Whether a click without a drag turns the range off or on again: one on its
+        /// band in the ruler.
+        click_toggles: bool,
+    },
+    /// A drag on the body of an item in a lane row: it goes to the lane row under the
+    /// pointer, of its track or another, and in time once the pointer has gone far enough
+    /// sideways (`free`), so that a change of lane keeps a take in time. `orig` is the item as
+    /// it was. `rows` is the tracks' rows at the press: a preview adds a lane on the empty
+    /// row and takes away one left empty, neither of which may move the rows the pointer is
+    /// measured against.
+    TakeMove {
+        id: ItemId,
+        track: TrackId,
+        rows: Vec<Row>,
+        at: Pos2,
+        orig: Box<Item>,
+        moved: bool,
+        free: bool,
+        /// ⌥ was held at the press: the drag places a copy and leaves the take.
+        copy: bool,
+        release: Release,
+    },
+    /// A swipe along a take's row with the Select tool, from the time `from`.
+    Swipe {
+        lane: LaneId,
+        from: f64,
+        at: Pos2,
+        moved: bool,
+    },
+    /// Dragging the comp boundary that was at `at` on `track`.
+    Boundary {
+        track: TrackId,
+        at: f64,
+        grab: Pos2,
+        moved: bool,
+    },
+}
+
+/// What a frame of the timeline goes by, gathered once at its start.
+struct Frame {
+    /// The whole timeline: ruler, global tracks, headers and lanes.
+    rect: Rect,
+    /// The tracks' lanes, right of the headers and under the ruler and the global tracks.
+    lanes: Rect,
+    mods: egui::Modifiers,
+    /// The pointer, unless the palette or a context menu has it.
+    hover: Option<Pos2>,
+    /// `hover` when it is in the timeline.
+    over: Option<Pos2>,
+    /// A press of the primary button that is the timeline's: not a menu's, nor one in the
+    /// name being edited.
+    pressed: bool,
+    down: bool,
+    released: bool,
+    /// A right click, which opens the context menu.
+    secondary: bool,
+    /// A `⌃`-click let go without having moved, which opens it too.
+    ctrl_click: bool,
+    now: f64,
+    /// `⌘` suspends snap.
+    snap: bool,
+    /// The tracks shown, with their depth, as they were at the start of the frame.
+    rows: Vec<(TrackId, usize)>,
+    /// What is under the pointer, found before the press.
+    hits: Hits,
+}
+
+impl Frame {
+    /// The track whose row, or one of whose lane rows, is under `p`.
+    fn track_at(&self, app: &App, p: Pos2) -> Option<TrackId> {
+        app.spot(p.y - self.lanes.top() + app.scroll_y).and_then(|spot| self.rows.get(spot.row)).map(|r| r.0)
+    }
+}
+
+/// What is under the pointer before the press, which the press goes by and the drawing lights.
+#[derive(Default)]
+struct Hits {
+    /// The crossfade, and where on it.
+    crossfade: Option<(Crossfade, XZone)>,
+    /// The item of a track's own row; with a tool other than Select, also one in a lane row.
+    item: Option<Hit>,
+    /// The comp, with the Select tool and off a comp boundary.
+    comp: Option<CompHit>,
+    /// The comp under a tool that works on it as a whole, where there is no item.
+    comp_tooled: Option<CompHit>,
+}
+
+/// What the pointer is on once the input has been handled, for the cursor and the zone that
+/// lights up.
+struct Pointed {
+    /// The zone of the crossfade held or under the pointer.
+    x_zone: Option<XZone>,
+    /// The zone of the item or comp being held.
+    dragged_zone: Option<Zone>,
+    /// The item of a lane row under the pointer, and its zone.
+    lane_zone: Option<(ItemId, Zone)>,
+    /// The zone that lights up and sets the cursor.
+    active_zone: Option<Zone>,
+}
+
+impl App {
+    pub(crate) fn tempo(&self) -> TempoMap {
+        self.session.project().composition(self.session.view().composition).map(|c| c.props.tempo.clone()).unwrap_or_default()
+    }
+
+    /// The tracks shown, in display order, with their depth in the tree: a folded folder
+    /// hides what is inside it.
+    pub(crate) fn rows(&self) -> Vec<(TrackId, usize)> {
+        let composition = self.session.project().composition(self.session.view().composition);
+        let view = self.session.view();
+        composition.map(|c| view.visible_tracks(c).into_iter().map(|(t, depth)| (t.id, depth)).collect()).unwrap_or_default()
+    }
+
+    /// Where the row of the track list at `row` is on screen: its top and bottom.
+    fn row_span(&self, lanes: Rect, row: usize) -> (f32, f32) {
+        let top = lanes.top() + self.row_top(row) - self.scroll_y;
+        (top, top + self.track_rows().get(row).map_or(self.track_h, |r| r.total()))
+    }
+
+    /// The row at screen height `y`; one past the last row when below them.
+    fn row_at_y(&self, lanes: Rect, y: f32) -> usize {
+        let (y, rows) = ((y - lanes.top() + self.scroll_y).max(0.0), self.track_rows());
+        rows.iter().position(|r| y < r.top + r.total()).unwrap_or(rows.len())
+    }
+
+    /// A frame of the timeline. Order is behaviour: the camera moves before the pointer is
+    /// measured, what is under the pointer is found before the press changes it, and the
+    /// layers are drawn bottom to top.
+    pub(crate) fn timeline(&mut self, ui: &mut egui::Ui) {
+        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
+        let mut f = self.begin_frame(ui, resp.rect);
+        self.camera(ui, &f);
+        self.import_dropped(ui, &f);
+        f.pressed = self.press_rename(&f);
+        f.hits = self.hits(&f);
+        if let (true, Some(p)) = (f.pressed, f.over) {
+            self.press(&f, p);
+        }
+        if let (true, Some(p)) = (f.down, f.hover) {
+            self.drag(&f, p);
+        }
+        if f.ctrl_click {
+            // Not a click of any other kind: nothing is placed, selected or edited by it
+            // but what the menu does when it opens.
+            self.press = Press::None;
+            self.lane.forget_click();
+        }
+        if f.released {
+            self.release(&f);
+        }
+        self.lanes_pointer(ui.ctx(), f.lanes, f.over, f.pressed, f.down, f.released, f.snap, f.mods.alt, f.now);
+        if let Some(p) = f.hover.filter(|p| (f.secondary || f.ctrl_click) && f.rect.contains(*p)) {
+            self.open_context_menu(p, f.snap);
+        }
+        let pointed = self.pointed(&f);
+        self.set_cursor(ui.ctx(), &f, &pointed);
+        // Nothing from here on changes any state.
+        self.draw(&painter, &f, &pointed);
+    }
+
+    /// Reads the frame's input and where the parts of the timeline are. The input menu
+    /// takes a press while it is open, wherever it lands.
+    fn begin_frame(&mut self, ui: &egui::Ui, rect: Rect) -> Frame {
+        let lanes = Rect::from_min_max(pos2(rect.left() + HEADER_W, rect.top() + RULER_H + self.global_h()), rect.max);
+        let (mods, hover, pressed, down, released, now) = ui.input(|i| {
+            (
+                i.modifiers,
+                i.pointer.hover_pos(),
+                i.pointer.primary_pressed(),
+                i.pointer.primary_down(),
+                i.pointer.primary_released(),
+                i.time,
+            )
+        });
+        // The palette lies over the timeline and takes the pointer while it is open.
+        let (hover, pressed, released) = match (&self.palette, &self.context) {
+            (None, None) => (hover, pressed, released),
+            _ => (None, false, false),
+        };
+        // A right click opens the context menu. A `⌃`-click does, once let go without
+        // having moved: `⌃`-drag slips an item's content, so the press is its own until then.
+        let secondary = hover.is_some() && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary));
+        let ctrl_only = mods.ctrl && !mods.mac_cmd && !mods.shift && !mods.alt;
+        let ctrl_click = released
+            && self.ctrl_press.take().zip(hover).is_some_and(|(at, p)| (at - p).length() < 3.0)
+            && !self.session.previewing();
+        if pressed {
+            self.ctrl_press = ctrl_only.then(|| hover.unwrap_or_default());
+        }
+        // With a tool that acts at the press, a `⌃`-click would act: it only opens the menu.
+        let pressed = pressed && !(ctrl_only && self.tool != crate::app::SELECT);
+        let over = hover.filter(|p| rect.contains(*p));
+        self.window = rect;
+        // A press with the input menu open belongs to the menu, wherever it lands.
+        let pressed = match (pressed && self.input_menu.is_some(), hover) {
+            (true, Some(p)) => {
+                self.press_input_menu(p, rect);
+                false
+            }
+            _ => pressed,
+        };
+        let rows = self.rows();
+        self.lanes = lanes;
+        Frame {
+            rect,
+            lanes,
+            mods,
+            hover,
+            over,
+            pressed,
+            down,
+            released,
+            secondary,
+            ctrl_click,
+            now,
+            snap: !mods.command,
+            rows,
+            hits: Hits::default(),
+        }
+    }
+}

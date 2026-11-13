@@ -230,7 +230,7 @@ impl App {
         lane.left() + ((t - self.scroll_t) * self.pps) as f32
     }
 
-    fn time_of(&self, lane: Rect, x: f32) -> f64 {
+    pub(crate) fn time_of(&self, lane: Rect, x: f32) -> f64 {
         self.scroll_t + (x - lane.left()) as f64 / self.pps
     }
 

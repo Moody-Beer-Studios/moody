@@ -1,0 +1,84 @@
+//! Where a time snaps to: the grid, which follows zoom, and the points a drag is drawn to.
+
+use crate::app::App;
+use moody_model::{Item, ItemId};
+
+impl App {
+    /// Snap grid follows zoom: the finest power-of-two division of the beat (down to a
+    /// sixteenth of it) whose lines are still at least 12 points apart, at the tempo where
+    /// the view starts. In quarter-note beats.
+    pub(crate) fn snap_grid(&self) -> f64 {
+        let tempo = self.tempo();
+        let at = tempo.beat_at(self.scroll_t.max(0.0));
+        let beat_secs = 60.0 / tempo.bpm_at(at);
+        let mut grid = 4.0 / tempo.signature_at_bar(tempo.bar_at(at).0).beat_unit as f64 / 16.0;
+        while grid * beat_secs * self.pps < 12.0 {
+            grid *= 2.0;
+        }
+        grid
+    }
+
+    /// `t` on the snap grid, or as it is with snap suspended. The grid starts again at
+    /// every bar line; coarser than a bar, it is whole groups of bars.
+    pub(crate) fn place(&self, t: f64, snap: bool) -> f64 {
+        if !snap {
+            return t.max(0.0);
+        }
+        let (tempo, grid) = (self.tempo(), self.snap_grid());
+        let (bar, within) = tempo.bar_at(tempo.beat_at(t));
+        let len = tempo.signature_at_bar(bar).bar_beats();
+        let beat = if grid < len {
+            tempo.beat_of_bar(bar) + ((within / grid).round() * grid).min(len)
+        } else {
+            let bars = (grid / len).round();
+            tempo.beat_of_bar((((bar as f64 + within / len) / bars).round() * bars).max(0.0) as u32)
+        };
+        tempo.secs_at(beat).max(0.0)
+    }
+
+    /// What a drag or a click is drawn to besides the grid: the edges of items, and the
+    /// playhead when `cursor` says so and it is standing still. With `moving`, the
+    /// selected items and the takes of the selected comps are left out, since they are what
+    /// is being dragged.
+    pub(crate) fn snap_points(&self, moving: bool, cursor: bool) -> Vec<f64> {
+        let selection = &self.session.view().selection;
+        // During a drag, the project as it was before it (`App::rest`).
+        let project = self.rest.as_ref().filter(|_| self.session.previewing()).unwrap_or(self.session.project());
+        let composition = project.composition(self.session.view().composition);
+        let tracks = composition.map(|c| c.tracks_flat()).unwrap_or_default();
+        let comps = tracks.iter().flat_map(|(track, _)| &track.comps).filter(|c| selection.comps.contains(&c.id));
+        let members: Vec<ItemId> = comps.flat_map(|c| c.items.iter().copied()).collect();
+        let selected = |id: &ItemId| selection.items.contains(id) || members.contains(id);
+        let items = tracks.iter().flat_map(|(track, _)| track.items()).filter(|item| !(moving && selected(&item.id)));
+        let mut points: Vec<f64> = items.flat_map(|item| [item.start, item.end()]).collect();
+        if cursor && !self.playing {
+            points.push(self.cursor());
+        }
+        points
+    }
+
+    /// The point nearest to `t` that is within reach of it on screen (the snap distance setting).
+    pub(crate) fn magnet(&self, t: f64, points: &[f64]) -> Option<f64> {
+        let near = points.iter().copied().filter(|p| (p - t).abs() * self.pps <= self.settings.num("snap_distance"));
+        near.min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()))
+    }
+
+    /// `t` on the nearest of `points` when one is within reach, else on the snap grid; as
+    /// it is with snap suspended.
+    pub(crate) fn place_near(&self, t: f64, snap: bool, points: &[f64]) -> f64 {
+        match self.magnet(t, points).filter(|_| snap) {
+            Some(point) => point,
+            None => self.place(t, snap),
+        }
+    }
+
+    /// Where an item that starts at `orig.start` goes when dragged by `dt`: either end of
+    /// it may be drawn to a point, the nearer one winning, else the start to the grid.
+    pub(crate) fn moved_start(&self, orig: &Item, dt: f64, snap: bool) -> f64 {
+        let points = self.snap_points(true, true);
+        let raw = orig.start + dt;
+        let pulls = [raw, raw + orig.len].map(|edge| self.magnet(edge, &points).map(|point| point - edge));
+        let pull = pulls.into_iter().flatten().min_by(|a, b| a.abs().total_cmp(&b.abs())).filter(|_| snap);
+        pull.map_or_else(|| self.place(raw, snap), |pull| (raw + pull).max(0.0))
+    }
+}

@@ -1,0 +1,579 @@
+//! The track headers: where their parts are (`HeaderLayout`), what a press on them does,
+//! dragging them to move tracks and their lower edge to set a track's height, and drawing
+//! them.
+
+use super::draw::{Paint, TrackRow};
+use super::meter::draw_meter;
+use super::{Frame, GRIP, HEADER_W, Press};
+use crate::app::{App, DEFAULT_INPUT, MAX_TRACK_H, MIN_TRACK_H, Rename};
+use crate::field::TextField;
+use crate::takes::Row;
+use crate::theme::tint;
+use eframe::egui::{self, Align2, FontId, Pos2, Rect, Shape, Stroke, pos2};
+use moody_model::{ChannelFormat, Input, Parent, TrackId, TrackSlot};
+use serde_json::{Value, json};
+
+/// What the meter at the right edge of a header takes: two bars of 3 points, a point
+/// between, and some air before the buttons and the edge.
+const METER_ROOM: f32 = 5.0;
+
+/// The meter strip of a header whose row spans `y0..y1` and ends at `right`: clear of the
+/// grip at the lower edge, with the clip mark in its top three points.
+fn meter_strip(right: f32, y0: f32, y1: f32) -> Rect {
+    Rect::from_min_max(pos2(right - 10.0, y0 + 4.0), pos2(right - 3.0, y1 - GRIP - 3.0))
+}
+
+/// Where the parts of a track's header are. Line 1 holds the fold triangle, the name, the
+/// mute, solo and record-arm buttons and, at the right edge over the whole row, the meter.
+/// In a row of `TWO_LINES` or more a second line under the name holds the input, the freeze
+/// button and the channel format, laid left to right, and the takes control under the
+/// buttons; what does not fit before the meter is left out. A click track records nothing,
+/// so it has no record-arm button and no input; the rest stay where they are on any track. Drawing, pressing and the tests
+/// all go by this, so they cannot drift apart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeaderLayout {
+    pub track: TrackId,
+    /// The header of the track's own row, take rows left out.
+    pub rect: Rect,
+    /// Whether the row is tall enough for line 2.
+    pub two_lines: bool,
+    /// Where a folder's triangle is, and is clicked.
+    pub triangle: Rect,
+    /// Where the name is drawn, edited, and clicked to edit.
+    pub name: Rect,
+    /// Mute and solo, when the row is tall enough for buttons.
+    pub buttons: Option<[Rect; 2]>,
+    /// Record-arm, right of solo, on a track that can record.
+    pub arm: Option<Rect>,
+    pub meter: Rect,
+    /// Line 2: the input the track records from, which opens the menu of inputs.
+    pub input: Option<Rect>,
+    pub freeze: Option<Rect>,
+    /// The channel format as a word; a click switches it.
+    pub format: Option<Rect>,
+    /// The control that shows and hides a track's take lanes, when it has takes.
+    pub takes: Option<Rect>,
+}
+
+/// The height from which a track's header has its second line: two lines of 16 points, 4
+/// apart, 3 clear of the top and of the grip at the lower edge.
+pub(crate) const TWO_LINES: f32 = 46.0;
+const BUTTON: egui::Vec2 = egui::vec2(18.0, 16.0);
+const INPUT_W: f32 = 44.0;
+/// Room for "stereo", in the 10-point type it is drawn in.
+const FORMAT_W: f32 = 30.0;
+const TAKES_W: f32 = 30.0;
+
+/// The layout of the header of a row spanning `y0..y0 + h` whose header ends at `right`,
+/// at `depth` in the tree. `takes` says whether the track has takes, `records` whether it
+/// can record (it is not a click track).
+fn header_layout(track: TrackId, right: f32, y0: f32, h: f32, depth: usize, takes: bool, records: bool) -> HeaderLayout {
+    let left = right + 1.0 - HEADER_W;
+    let y1 = y0 + h - 1.0;
+    let two_lines = h >= TWO_LINES;
+    // The two lines sit together in the middle of the row above the grip.
+    let middle = y0 + (h - GRIP) * 0.5;
+    let cy = if two_lines { middle - 10.0 } else { (y0 + y1) * 0.5 };
+    let indent = left + 8.0 + depth as f32 * 12.0;
+    let triangle = Rect::from_center_size(pos2(indent + 11.0, cy), egui::vec2(14.0, 20.0));
+    let at = |x: f32, cy: f32| Rect::from_center_size(pos2(right - METER_ROOM - 18.0 - x, cy), BUTTON);
+    let buttons = (h >= 20.0).then(|| [at(44.0, cy), at(22.0, cy)]);
+    let arm = buttons.filter(|_| records).map(|_| at(0.0, cy));
+    let name_left = indent + 18.0;
+    let name_right = buttons.map_or(right - 7.0, |b| b[0].left() - 4.0);
+    let (top, bottom) = if two_lines { (cy - 11.0, cy + 11.0) } else { (y0, y1) };
+    let name = Rect::from_min_max(pos2(name_left, top), pos2(name_right.max(name_left), bottom));
+    let meter = meter_strip(right, y0, y1);
+    let mut layout = HeaderLayout {
+        track,
+        rect: Rect::from_min_max(pos2(left, y0), pos2(right, y1)),
+        two_lines,
+        triangle,
+        name,
+        buttons,
+        arm,
+        meter,
+        input: None,
+        freeze: None,
+        format: None,
+        takes: None,
+    };
+    if !two_lines {
+        return layout;
+    }
+    let cy = middle + 10.0;
+    let mut end = meter.left() - 4.0;
+    // The takes control is under the buttons, and the rest makes way for it.
+    if takes {
+        let r = Rect::from_min_max(pos2(right - METER_ROOM - 9.0 - TAKES_W, cy - 6.0), pos2(right - METER_ROOM - 9.0, cy + 6.0));
+        layout.takes = Some(r);
+        end = r.left() - 4.0;
+    }
+    // Left to right under the name; more controls go in this list.
+    let mut x = name_left;
+    let mut place = |w: f32| {
+        let r = Rect::from_min_max(pos2(x, cy - BUTTON.y * 0.5), pos2(x + w, cy + BUTTON.y * 0.5));
+        x = r.right() + 4.0;
+        (r.right() <= end).then_some(r)
+    };
+    // A click track keeps the input's room empty, so that F and the format line up.
+    layout.input = place(INPUT_W).filter(|_| records);
+    layout.freeze = place(BUTTON.x);
+    layout.format = place(FORMAT_W);
+    layout
+}
+
+fn input_name(input: Input) -> String {
+    match input.count {
+        1 => format!("in {}", input.first),
+        n => format!("in {}–{}", input.first, input.first + n - 1),
+    }
+}
+
+/// Where a dragged track header would land.
+pub(crate) struct HeaderDrop {
+    /// The folder it goes into; none is the top level.
+    pub(super) parent: Option<TrackId>,
+    /// Its place among the tracks of the folder that stay.
+    pub(super) index: usize,
+    shown: DropShown,
+}
+
+enum DropShown {
+    /// Into the folder: its header is lit.
+    Onto(TrackId),
+    /// Between rows: a line at the top or bottom edge of `row`, indented to `depth`.
+    Line { row: usize, below: bool, depth: usize },
+}
+
+impl App {
+    /// Where the parts of the header of the track on `row` are on screen.
+    pub(crate) fn header_layout(&self, lanes: Rect, row: &Row) -> HeaderLayout {
+        let y0 = lanes.top() + row.top - self.scroll_y;
+        let track = self.session.project().track(row.track);
+        let (takes, records) = track.map_or((false, true), |t| (t.has_takes(), !t.is_click()));
+        header_layout(row.track, lanes.left() - 1.0, y0, row.h, row.depth, takes, records)
+    }
+
+    /// As `header_layout`, for the row at `row` in the track list.
+    fn header_at(&self, lanes: Rect, row: usize) -> Option<HeaderLayout> {
+        self.track_rows().get(row).map(|r| self.header_layout(lanes, r))
+    }
+
+    /// Where the name of the track on `row` is drawn in its header, and clicked to edit.
+    fn name_rect(&self, lanes: Rect, row: usize) -> Rect {
+        self.header_at(lanes, row).map_or(Rect::NOTHING, |h| h.name)
+    }
+
+    /// The track whose header's lower edge is under `p`: the grip that sets its height.
+    pub(crate) fn grip_at(&self, lanes: Rect, p: Pos2) -> Option<TrackId> {
+        if p.x >= lanes.left() || p.x < lanes.left() - HEADER_W || p.y < lanes.top() {
+            return None;
+        }
+        let y = p.y - lanes.top() + self.scroll_y;
+        let spot = self.spot(y).filter(|spot| spot.lane.is_none())?;
+        let row = &self.track_rows()[spot.row];
+        (y >= row.top + row.h - GRIP).then_some(row.track)
+    }
+
+    /// The tracks a height set on `track` is given to: all the selected ones when it is
+    /// one of them, else only it.
+    fn height_targets(&self, track: TrackId) -> Vec<TrackId> {
+        let selected = &self.session.view().selection.tracks;
+        match selected.contains(&track) {
+            true => self.track_rows().into_iter().map(|r| r.track).filter(|id| selected.contains(id)).collect(),
+            false => vec![track],
+        }
+    }
+
+    /// A press on a header's lower edge: a second one soon after puts the height of the
+    /// track, or of all the selected, back to the default; else it begins a drag.
+    fn press_grip(&mut self, track: TrackId, p: Pos2, now: f64) {
+        let tracks = self.height_targets(track);
+        match self.grip_click.take() {
+            Some((last, at)) if last == track && now - at < 0.5 => {
+                for id in &tracks {
+                    self.track_scale.remove(id);
+                }
+            }
+            _ => {
+                self.grip_click = Some((track, now));
+                let (at, base, before) = (p.y, self.height_of(track), self.track_scale.clone());
+                self.press = Press::Grip { at, base, tracks, before };
+            }
+        }
+    }
+
+    /// Follows a drag of the lower edge: all its tracks get the height the pointer is at.
+    pub(super) fn drag_grip(&mut self, p: Pos2) {
+        let Press::Grip { at, base, tracks, .. } = &self.press else { return };
+        let h = (base + p.y - at).clamp(MIN_TRACK_H, MAX_TRACK_H);
+        let tracks = tracks.clone();
+        // Near the default it lands on it, and the tracks have no height of their own.
+        let default = (h - self.track_h).abs() < 2.0;
+        for id in tracks {
+            match default {
+                true => self.track_scale.remove(&id),
+                false => self.track_scale.insert(id, h / self.track_h),
+            };
+        }
+    }
+
+    /// The folder whose triangle is under `p`, if any.
+    fn disclosure_at(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<TrackId> {
+        if p.x >= lanes.left() || p.y < lanes.top() {
+            return None;
+        }
+        let row = self.row_at_y(lanes, p.y);
+        let &(id, _) = rows.get(row)?;
+        let folder = !self.session.project().track(id)?.children.is_empty();
+        (folder && self.header_at(lanes, row)?.triangle.contains(p)).then_some(id)
+    }
+
+    /// The tracks a drag of the header of `track` moves: all the selected ones when it is
+    /// one of them, each with the tracks inside it, and only it otherwise. In display order.
+    fn dragged_tracks(&self, track: TrackId) -> Vec<TrackId> {
+        let project = self.session.project();
+        let Some(composition) = project.composition(self.session.view().composition) else { return vec![track] };
+        let selected = &self.session.view().selection.tracks;
+        if !selected.contains(&track) {
+            return vec![track];
+        }
+        let inside_selected = |id: TrackId| {
+            let mut up = project.slot_of(id).and_then(|s| if let Parent::Track(p) = s.parent { Some(p) } else { None });
+            while let Some(parent) = up {
+                if selected.contains(&parent) {
+                    return true;
+                }
+                up = project.slot_of(parent).and_then(|s| if let Parent::Track(p) = s.parent { Some(p) } else { None });
+            }
+            false
+        };
+        let found = composition.tracks_flat().into_iter().map(|(t, _)| t.id);
+        found.filter(|id| selected.contains(id) && !inside_selected(*id)).collect()
+    }
+
+    /// Where letting go of the headers of `dragged` at `p` would put them: into the track
+    /// under the middle of `p`, or between rows near their edges. None where they would
+    /// not move, or would put a track inside itself.
+    fn header_drop(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)], dragged: &[TrackId]) -> Option<HeaderDrop> {
+        let project = self.session.project();
+        let composition = project.composition(self.session.view().composition)?;
+        let within = |id: TrackId| {
+            let mut at = Some(id);
+            while let Some(id) = at {
+                if dragged.contains(&id) {
+                    return true;
+                }
+                at = match project.slot_of(id) {
+                    Some(TrackSlot { parent: Parent::Track(up), .. }) => Some(up),
+                    _ => None,
+                };
+            }
+            false
+        };
+        let siblings = |parent: Parent| match parent {
+            Parent::Composition(_) => composition.tracks.as_slice(),
+            Parent::Track(id) => project.track(id).map_or(&[][..], |t| t.children.as_slice()),
+        };
+        // The tracks go in at `at` among the siblings of `parent`, counted with them in.
+        let place = |parent: Parent, at: usize, shown: DropShown| {
+            let list = siblings(parent);
+            let index = at - list[..at.min(list.len())].iter().filter(|t| dragged.contains(&t.id)).count();
+            // Where they are already, one after the other, is not a move.
+            let slots: Option<Vec<TrackSlot>> = dragged.iter().map(|id| project.slot_of(*id)).collect();
+            let in_place =
+                slots.is_some_and(|slots| slots.iter().enumerate().all(|(n, s)| s.parent == parent && s.index == index + n));
+            if in_place {
+                return None;
+            }
+            let parent = match parent {
+                Parent::Composition(_) => None,
+                Parent::Track(id) => Some(id),
+            };
+            Some(HeaderDrop { parent, index, shown })
+        };
+        let root = Parent::Composition(composition.id);
+        let row = self.row_at_y(lanes, p.y);
+        let Some(&(target, depth)) = rows.get(row) else {
+            let last = rows.len().checked_sub(1)?;
+            return place(root, composition.tracks.len(), DropShown::Line { row: last, below: true, depth: 0 });
+        };
+        if within(target) {
+            return None;
+        }
+        let (y0, y1) = self.row_span(lanes, row);
+        let part = (p.y - y0) / (y1 - y0);
+        let slot = project.slot_of(target)?;
+        if (0.25..=0.75).contains(&part) {
+            return place(Parent::Track(target), siblings(Parent::Track(target)).len(), DropShown::Onto(target));
+        }
+        if part < 0.25 {
+            return place(slot.parent, slot.index, DropShown::Line { row, below: false, depth });
+        }
+        // Under an open folder is where its first child would go.
+        let open = !self.session.view().folded.contains(&target) && !siblings(Parent::Track(target)).is_empty();
+        match open {
+            true => place(Parent::Track(target), 0, DropShown::Line { row, below: true, depth: depth + 1 }),
+            false => place(slot.parent, slot.index + 1, DropShown::Line { row, below: true, depth }),
+        }
+    }
+
+    /// Follows a header drag: once it has moved, the drop is worked out afresh.
+    pub(super) fn drag_header(&mut self, p: Pos2, lanes: Rect, rows: &[(TrackId, usize)]) {
+        let Press::Header { track, at, moved, .. } = &self.press else { return };
+        if !*moved && (p - *at).length() < 4.0 {
+            return;
+        }
+        let track = *track;
+        let found = self.header_drop(lanes, p, rows, &self.dragged_tracks(track));
+        if let Press::Header { moved, drop, .. } = &mut self.press {
+            (*moved, *drop) = (true, found);
+        }
+    }
+
+    /// Whether `p` is in the name being edited; none when no name is.
+    fn in_rename(&self, f: &Frame, p: Pos2) -> Option<bool> {
+        let rename = self.rename.as_ref()?;
+        if let Some(lane) = rename.lane {
+            return self.take_name_rect(f.lanes, lane).map(|r| r.contains(p));
+        }
+        let row = f.rows.iter().position(|r| r.0 == rename.track)?;
+        Some(self.name_rect(f.lanes, row).contains(p))
+    }
+
+    /// A press outside the name being edited commits it; one inside belongs to the text.
+    /// Whether the press is still the timeline's.
+    pub(super) fn press_rename(&mut self, f: &Frame) -> bool {
+        match (f.pressed && self.rename.is_some(), f.over) {
+            (true, Some(p)) if self.in_rename(f, p) == Some(true) => false,
+            (true, _) => {
+                self.finish_rename(true);
+                f.pressed
+            }
+            _ => f.pressed,
+        }
+    }
+
+    /// A press on the lower edge of a track's header, unless a name is being edited.
+    pub(super) fn press_track_grip(&mut self, f: &Frame, p: Pos2) -> bool {
+        let Some(track) = self.grip_at(f.lanes, p).filter(|_| self.rename.is_none()) else { return false };
+        self.press_grip(track, p, f.now);
+        true
+    }
+
+    /// A press on a folder's triangle folds or unfolds it.
+    pub(super) fn press_folder(&mut self, f: &Frame, p: Pos2) -> bool {
+        let Some(folder) = self.disclosure_at(f.lanes, p, &f.rows) else { return false };
+        self.act("track.toggle_folded", json!({ "track": folder.to_string() }));
+        true
+    }
+
+    /// A press left of the lanes: on a take's row header, or on a track's.
+    pub(super) fn press_headers(&mut self, f: &Frame, p: Pos2) -> bool {
+        if !(p.x < f.lanes.left() && p.y >= f.lanes.top()) {
+            return false;
+        }
+        if !self.press_take_header(p, f.lanes, f.now) {
+            self.press_track_header(f, p);
+        }
+        true
+    }
+
+    /// A press on a track's header: its buttons, its input, and the selection of tracks;
+    /// a plain press elsewhere on it grabs it for a drag.
+    fn press_track_header(&mut self, f: &Frame, p: Pos2) {
+        let (lanes, rows, mods) = (f.lanes, &f.rows, f.mods);
+        let row = f.track_at(self, p).and_then(|track| rows.iter().position(|r| r.0 == track));
+        let Some((row, head)) = row.and_then(|row| Some((row, self.header_at(lanes, row)?))) else { return };
+        let track = head.track;
+        // The buttons, by the action each runs.
+        let [mute, solo] = head.buttons.map_or([None; 2], |b| b.map(Some));
+        let buttons = [
+            (head.freeze, "track.toggle_freeze"),
+            (mute, "track.toggle_mute"),
+            (solo, "track.toggle_solo"),
+            (head.arm, "track.toggle_arm"),
+            (head.format, "track.set_format"),
+        ];
+        let button = buttons.iter().find(|(r, _)| r.is_some_and(|r| r.contains(p))).map(|(_, action)| *action);
+        let on_input = head.input.is_some_and(|r| r.contains(p));
+        let selected = self.session.view().selection.tracks.contains(&track);
+        // A plain press on a header that is not a button grabs it for a drag.
+        let grab = !mods.command && !mods.shift && button.is_none() && !on_input;
+        if mods.command {
+            let tracks = &mut self.session.view_mut().selection.tracks;
+            if !tracks.remove(&track) {
+                tracks.insert(track);
+            }
+            self.track_anchor = Some(track);
+        } else if mods.shift {
+            // From the track last clicked to this one, added to what is selected.
+            let from = self.track_anchor.and_then(|a| rows.iter().position(|r| r.0 == a)).unwrap_or(row);
+            let range = rows[from.min(row)..=from.max(row)].iter().map(|r| r.0);
+            self.session.view_mut().selection.tracks.extend(range);
+        } else if !selected || (button.is_none() && !grab) {
+            // A button works on all selected tracks when its track is one of them.
+            self.session.view_mut().selection.tracks = [track].into();
+            self.track_anchor = Some(track);
+        }
+        let plain = !mods.command && !mods.shift;
+        match button {
+            // Freezing is a command: it renders before it acts.
+            Some("track.toggle_freeze") if plain => self.run_command("track.toggle_freeze", Value::Null),
+            Some("track.set_format") if plain => {
+                let mono = self.session.project().track(track).is_some_and(|t| t.props.format == ChannelFormat::Mono);
+                self.act("track.set_format", json!({ "format": if mono { "stereo" } else { "mono" } }));
+            }
+            Some(action) if plain => self.act(action, Value::Null),
+            None if plain && on_input => {
+                let input = head.input.unwrap_or(Rect::NOTHING);
+                self.open_input_menu(track, pos2(input.left(), input.bottom() + 1.0));
+            }
+            _ => {}
+        }
+        if grab {
+            let name = plain && button.is_none() && head.name.contains(p);
+            self.press = Press::Header { track, at: p, moved: false, drop: None, name };
+        }
+    }
+
+    /// A click on a header, let go without a drag: it selects just that track, and a
+    /// second click on the name soon after the first edits it.
+    pub(super) fn click_header(&mut self, track: TrackId, name: bool, now: f64) {
+        self.session.view_mut().selection.tracks = [track].into();
+        self.track_anchor = Some(track);
+        // A second click on the name soon after the first edits it. Clicks are
+        // counted at the release, so that a click and then a drag is no rename.
+        match self.header_click.take() {
+            Some((last, at)) if name && last == track && now - at < 0.5 => {
+                let text = self.session.project().track(track).map(|t| t.props.name.clone());
+                self.rename = text.map(|text| Rename { track, text: TextField::selected(text), lane: None });
+            }
+            _ if name => self.header_click = Some((track, now)),
+            _ => {}
+        }
+    }
+
+    /// Lets go of dragged headers where `drop` says.
+    pub(super) fn drop_headers(&mut self, drop: HeaderDrop) {
+        self.header_click = None;
+        let parent = drop.parent.map(|id| id.to_string()).unwrap_or_default();
+        self.act("track.move_to", json!({ "parent": parent, "index": drop.index }));
+    }
+
+    /// A track's header: its background, colour, fold triangle, name, buttons, meter and
+    /// line 2.
+    pub(super) fn draw_header(&self, d: &Paint, t: &TrackRow, layout: &HeaderLayout) {
+        let (head_clip, rect, lanes) = (&d.head_clip, d.f.rect, d.f.lanes);
+        let (track, props, (y0, y1)) = (t.track, &t.track.props, (t.y0, t.y1));
+        let track_selected = self.session.view().selection.tracks.contains(&track.id);
+        let head = if track_selected { self.theme.selected } else { self.theme.panel };
+        // What an unlit button is filled with: the line colour is the selected header's own.
+        let quiet = if track_selected { self.theme.bg } else { self.theme.line };
+        head_clip.rect_filled(Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0)), 0.0, head);
+        let indent = rect.left() + 8.0 + t.depth as f32 * 12.0;
+        head_clip.rect_filled(
+            Rect::from_min_max(pos2(indent, y0 + 4.0), pos2(indent + 4.0, y1 - 5.0)),
+            2.0,
+            tint(t.colour, 1.0, self.theme.bg),
+        );
+        if !track.children.is_empty() {
+            // Right when folded, down when open.
+            let c = layout.triangle.center();
+            let points = match self.session.view().folded.contains(&track.id) {
+                true => vec![pos2(c.x - 2.5, c.y - 4.0), pos2(c.x - 2.5, c.y + 4.0), pos2(c.x + 3.5, c.y)],
+                false => vec![pos2(c.x - 4.0, c.y - 2.5), pos2(c.x + 4.0, c.y - 2.5), pos2(c.x, c.y + 3.5)],
+            };
+            head_clip.add(Shape::convex_polygon(points, self.theme.dim, Stroke::NONE));
+        }
+        self.draw_header_name(head_clip, t, layout.name);
+        let small = FontId::proportional(10.0);
+        if let Some(buttons) = layout.buttons {
+            let states = [("M", props.mute, self.theme.muted), ("S", props.solo, self.theme.solo)];
+            let arm = layout.arm.map(|r| (r, ("R", props.armed, self.theme.armed)));
+            for (button, (label, on, lit)) in buttons.into_iter().zip(states).chain(arm) {
+                head_clip.rect_filled(button, 3.0, if on { lit } else { quiet });
+                let ink = if on { self.theme.bg } else { self.theme.dim };
+                head_clip.text(button.center(), Align2::CENTER_CENTER, label, small.clone(), ink);
+            }
+            if let (Some(reading), true) = (self.meter(track.id), layout.meter.height() > 14.0) {
+                draw_meter(head_clip, layout.meter, &reading, &self.theme);
+            }
+        }
+        // Line 2. The input the track records from; a click on it opens the menu of inputs.
+        if let Some(label) = layout.input {
+            let open = self.input_menu.as_ref().is_some_and(|m| m.track == track.id);
+            let colour = if open {
+                self.theme.accent
+            } else if props.armed {
+                self.theme.text
+            } else {
+                self.theme.dim
+            };
+            head_clip.rect_stroke(label, 3.0, Stroke::new(1.0, quiet), egui::StrokeKind::Inside);
+            let text = input_name(props.input.unwrap_or(DEFAULT_INPUT));
+            head_clip.text(label.center(), Align2::CENTER_CENTER, text, small.clone(), colour);
+        }
+        if let Some(button) = layout.freeze {
+            self.draw_freeze_button(head_clip, button, track.id, quiet);
+        }
+        // As on the mixer strip: mono in the text's colour; stereo, what most tracks are, quiet.
+        if let Some(format) = layout.format {
+            let mono = props.format == ChannelFormat::Mono;
+            let (word, ink) = if mono { ("mono", self.theme.text) } else { ("stereo", self.theme.faint) };
+            head_clip.text(pos2(format.left() + 1.0, format.center().y), Align2::LEFT_CENTER, word, small.clone(), ink);
+        }
+    }
+
+    /// The track's name in `name`, or the field it is being edited in.
+    fn draw_header_name(&self, head_clip: &egui::Painter, t: &TrackRow, name: Rect) {
+        let props = &t.track.props;
+        match self.rename.as_ref().filter(|r| r.track == t.track.id && r.lane.is_none()) {
+            Some(rename) => {
+                let field = Rect::from_center_size(name.center(), egui::vec2(name.width(), (name.height() - 8.0).min(18.0)));
+                head_clip.rect_filled(field, 3.0, self.theme.bg);
+                head_clip.rect_stroke(field, 3.0, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);
+                rename.text.paint(
+                    &head_clip.with_clip_rect(field),
+                    pos2(field.left() + 4.0, field.center().y),
+                    FontId::proportional(12.0),
+                    self.theme.text,
+                    self.theme.accent,
+                    self.theme.selection(),
+                );
+            }
+            None => {
+                // A name too long for the room before the buttons ends in "…".
+                let colour = if props.mute { self.theme.dim } else { self.theme.text };
+                let mut job = egui::text::LayoutJob::simple_singleline(props.name.clone(), FontId::proportional(12.0), colour);
+                job.wrap = egui::text::TextWrapping::truncate_at_width(name.width());
+                let galley = head_clip.layout_job(job);
+                let at = pos2(name.left(), name.center().y - galley.size().y * 0.5);
+                head_clip.galley(at, galley, colour);
+            }
+        }
+    }
+
+    /// The line or the lit header of the drop being aimed at.
+    pub(super) fn draw_header_drop(&self, painter: &egui::Painter, lanes: Rect) {
+        let Press::Header { drop: Some(drop), .. } = &self.press else { return };
+        let left = lanes.left() - HEADER_W;
+        let painter = painter.with_clip_rect(Rect::from_min_max(pos2(left, lanes.top()), pos2(lanes.left(), lanes.bottom())));
+        match drop.shown {
+            DropShown::Onto(id) => {
+                let Some(row) = self.rows().iter().position(|r| r.0 == id) else { return };
+                let (y0, y1) = self.row_span(lanes, row);
+                let r = Rect::from_min_max(pos2(left, y0), pos2(lanes.left() - 1.0, y1 - 1.0));
+                painter.rect_filled(r, 0.0, self.theme.accent.gamma_multiply(0.25));
+                painter.rect_stroke(r, 0.0, Stroke::new(2.0, self.theme.accent), egui::StrokeKind::Inside);
+            }
+            DropShown::Line { row, below, depth } => {
+                let (y0, y1) = self.row_span(lanes, row);
+                let y = if below { y1 - 1.0 } else { y0 };
+                let from = left + 8.0 + depth as f32 * 12.0;
+                painter.line_segment([pos2(from, y), pos2(lanes.left() - 1.0, y)], Stroke::new(2.0, self.theme.accent));
+            }
+        }
+    }
+}
