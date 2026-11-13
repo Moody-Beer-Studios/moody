@@ -3,14 +3,15 @@
 //! the items stay the keymap's to handle, so a field being typed in still gets `⌘A`.
 
 use crate::menu::{Menu, MenuItem};
+use block2::RcBlock;
 use eframe::egui;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, ProtocolObject, Sel};
+use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
-use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuDelegate, NSMenuItem};
+use objc2_app_kit::{NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSMenu, NSMenuItem};
 use objc2_foundation::{NSObject, NSObjectProtocol, NSString};
 use std::cell::RefCell;
-use std::ffi::c_void;
+use std::ptr::NonNull;
 
 thread_local! {
     /// The tags of the items chosen since the last frame.
@@ -32,39 +33,16 @@ define_class!(
             CHOSEN.with_borrow_mut(|chosen| chosen.push(item.tag() as usize));
             WAKE.with_borrow(|ctx| ctx.iter().for_each(egui::Context::request_repaint));
         }
-
-        /// No key belongs to a menu: an item only shows the key that the keymap binds.
-        /// Left alone, the menu would take `⌘A` before the window saw it, and a field
-        /// being typed in would never get it. So every key is claimed here and handed on.
-        #[unsafe(method(menuHasKeyEquivalent:forEvent:target:action:))]
-        fn has_key(&self, _menu: &NSMenu, _event: &NSEvent, target: *mut *const AnyObject, action: *mut *const c_void) -> bool {
-            // SAFETY: AppKit passes two places to write the receiver and its method to.
-            unsafe {
-                *target = (self as *const Self).cast();
-                *action = std::mem::transmute::<Sel, *const c_void>(sel!(passKey:));
-            }
-            true
-        }
-
-        /// Gives the key that a menu was asked about to the window, as if there were no menu.
-        #[unsafe(method(passKey:))]
-        fn pass_key(&self, _sender: Option<&AnyObject>) {
-            let app = NSApplication::sharedApplication(self.mtm());
-            let (Some(event), Some(window)) = (app.currentEvent(), app.keyWindow()) else { return };
-            if let Some(responder) = window.firstResponder().filter(|_| event.r#type() == NSEventType::KeyDown) {
-                responder.keyDown(&event);
-            }
-        }
     }
 
     unsafe impl NSObjectProtocol for Target {}
-
-    unsafe impl NSMenuDelegate for Target {}
 );
 
 pub(crate) struct Bar {
     mtm: MainThreadMarker,
     target: Retained<Target>,
+    /// Kept for as long as the bar: letting go of it would end the watch on the keys.
+    _keys: Option<Retained<AnyObject>>,
     /// What the bar shows now.
     shown: Vec<Menu>,
     /// Our menus in the bar, after the application's own.
@@ -81,7 +59,7 @@ impl Bar {
         let target = Target::alloc(mtm).set_ivars(());
         // SAFETY: NSObject's `init` is all there is to initialise.
         let target: Retained<Target> = unsafe { msg_send![super(target), init] };
-        Some(Self { mtm, target, shown: Vec::new(), tops: Vec::new(), lines: Vec::new() })
+        Some(Self { mtm, target, _keys: watch_keys(mtm), shown: Vec::new(), tops: Vec::new(), lines: Vec::new() })
     }
 
     /// The ids of the items chosen since the last call.
@@ -121,7 +99,6 @@ impl Bar {
             let title = NSString::from_str(menu.title);
             let sub = NSMenu::initWithTitle(self.mtm.alloc(), &title);
             sub.setAutoenablesItems(false);
-            sub.setDelegate(Some(ProtocolObject::from_ref(&*self.target)));
             for item in &menu.items {
                 let MenuItem::Action { id, title, shortcut, enabled } = item else {
                     sub.addItem(&NSMenuItem::separatorItem(self.mtm));
@@ -154,6 +131,30 @@ impl Bar {
             self.tops.push(top);
         }
     }
+}
+
+/// No key belongs to a menu: an item only shows the key that the keymap binds. Left alone,
+/// the menu bar would take `⌘A` before the window saw it (a field being typed in would
+/// never get it) and flash a menu title at every repeat of a held key, which costs the
+/// window frames: a held ⌘] glide drew at less than half the rate. So keys with ⌘ or ⌃, the only ones a menu is asked about, go to the window
+/// before the menus see them. The application's own menu keeps its keys: quit, hide.
+fn watch_keys(mtm: MainThreadMarker) -> Option<Retained<AnyObject>> {
+    let pass = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+        // SAFETY: AppKit hands over a live event for the length of the call.
+        let key = unsafe { event.as_ref() };
+        let app = NSApplication::sharedApplication(mtm);
+        let held = key.modifierFlags().intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Control);
+        let (true, Some(window)) = (held, app.keyWindow()) else { return event.as_ptr() };
+        let own = app.mainMenu().and_then(|bar| bar.itemAtIndex(0)).and_then(|first| first.submenu());
+        if own.is_some_and(|own| own.performKeyEquivalent(key)) {
+            return std::ptr::null_mut();
+        }
+        let Some(responder) = window.firstResponder() else { return event.as_ptr() };
+        responder.keyDown(key);
+        std::ptr::null_mut()
+    });
+    // SAFETY: the block returns the event it was given or null.
+    unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &pass) }
 }
 
 /// Whether two sets of menus differ at most in what applies.
