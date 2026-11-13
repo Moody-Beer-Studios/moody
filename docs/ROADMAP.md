@@ -368,9 +368,7 @@ returns on the next open.
 
 **Known gaps (channel formats)**: no tracks wider than stereo; the track header does not
 show the format; a plug-in passes its input through for a frame or two while it is laid
-out again. The header is 240 points wide and shows `F` only under the pointer or on a
-track that is not live, so a name has about 85 points: a stopgap until the room in the
-header is budgeted (see M4).
+out again.
 
 **Known gaps (freeze)**: folders, tracks fed by sends and armed tracks are not frozen; a
 frozen file is rendered from 0 and holds up to ten seconds of tail, cut back to where it
@@ -402,11 +400,18 @@ background and CLI render, capture.
 
 Requirements: T-8, T-10, R-7, D-5…D-8, D-11…D-13, X-7, A-4, N-3…N-5, N-7, N-8.
 
-**Before adding to them**: budget the room of the three places every feature lands on, the
-track header, the mixer strip and the lower zone. For each, list what M4 and later still
-put there, then decide what always shows, what collapses and what moves to a panel. The
-lower zone's panels assume more height and width than it gives them: the last row of an
-EQ is cut off and the monitor fx panel opens over a strip.
+**Done first**: the room of the three places every feature lands on is budgeted. The
+track header has two lines (name, `M S R` and meter; then input, `F`, format and the takes
+control, in rows of 46 points and up), and later controls are placed on line 2. A mixer
+strip gives up room in a fixed order (sends fold to a line, the EQ thumbnail goes, the fx
+list shrinks to two rows) and the fader keeps its least height, which makes the lower zone
+273 points at its least. Every lower-zone panel stays inside its room and scrolls by whole
+rows, guarded by `tests/zone.rs`; fx, EQ and monitor fx open in one column left of the
+master. A click track has no arm button or input and is never recorded onto.
+
+**Needs trying by hand (layout)**: scrolling that stops on whole strips and rows with a
+trackpad; the gap of up to a strip's width it leaves at the column; the two-line header
+in a long session, and at depth three where the format word gives way.
 
 ## M5 — MIDI and time
 

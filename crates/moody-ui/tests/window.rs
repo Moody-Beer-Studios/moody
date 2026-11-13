@@ -922,6 +922,17 @@ fn a_click_track_header_has_no_record_arm_or_input_and_its_place_does_nothing() 
     rig.click(pos2(input.center().x, y(input)), NONE);
     assert!(rig.app.input_menu().is_empty());
     assert!(rig.tracks().iter().all(|t| !t.props.armed));
+
+    // Its mixer strip has no R either, and a press in its place says nothing.
+    rig.key(Key::Num1, CMD);
+    let (strip, beside) = (rig.strip(0), rig.strip(1));
+    let buttons = |s: &moody_ui::StripLayout| s.buttons.unwrap().iter().fold(egui::Rect::NOTHING, |a, b| a.union(*b));
+    let has_arm = |rig: &Rig, s: &moody_ui::StripLayout| rig.texts_in(buttons(s)).iter().any(|t| t == "R");
+    assert!(!has_arm(&rig, &strip) && has_arm(&rig, &beside), "{:?}", rig.texts_in(buttons(&strip)));
+    let message = rig.app.message().to_string();
+    rig.click(strip.buttons.unwrap()[3].center(), NONE);
+    assert_eq!(rig.app.message(), message);
+    assert!(rig.tracks().iter().all(|t| !t.props.armed));
 }
 
 #[test]

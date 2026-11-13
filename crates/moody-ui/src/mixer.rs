@@ -1425,6 +1425,8 @@ impl App {
             }
         } else if let (Some(buttons), Some(id)) = (strip.buttons, track)
             && let Some(n) = buttons.iter().position(|b| b.contains(p))
+            // A click track has no arm button, as on its header.
+            && !(n == 3 && self.session.project().track(id).is_some_and(|t| t.is_click()))
         {
             // As on a header: a button works on all the selected tracks when its track is one.
             if !self.session.view().selection.tracks.contains(&id) {
@@ -2040,7 +2042,9 @@ impl App {
         if let (Some(buttons), Some(track)) = (strip.buttons, track) {
             let p = &track.props;
             let states = [("ø", p.phase, t.accent), ("M", p.mute, t.muted), ("S", p.solo, t.solo), ("R", p.armed, t.armed)];
-            for (button, (label, on, lit)) in buttons.into_iter().zip(states) {
+            // A click track records nothing: its arm button's place stays empty.
+            let shown = if track.is_click() { 3 } else { 4 };
+            for (button, (label, on, lit)) in buttons.into_iter().zip(states).take(shown) {
                 painter.rect_filled(button, 3.0, if on { lit } else { t.line });
                 painter.text(button.center(), Align2::CENTER_CENTER, label, small.clone(), if on { t.bg } else { t.dim });
             }
