@@ -198,10 +198,9 @@ rest of what is listed here has only been tested headless:
   build (0.3 s in debug); peaks follow. A test guards it.
 - Text fields (palette, names, lane values) have a caret with word and line moves.
 
-M2 work still open: loop recording (R-6), input monitoring (R-8) and a lost device (E-7)
-— all three need real devices to get right, so they were left for a session with someone
-at the instrument — plus dragging items across folded folders (hidden rows are still
-counted), and "open a copy" for a locked project.
+M2 work still open: loop recording (R-6), input monitoring (R-8) and a lost device (E-7),
+plus dragging items across folded folders (hidden rows are still counted), and "open a
+copy" for a locked project.
 
 ### From hands-on use
 
@@ -211,10 +210,11 @@ Decided from the second: a Signature lane and a Tempo lane of their own, as in C
 rather than one point holding both as in Reaper; done.)
 
 **The session at the instrument** (M2) — together with R-6, R-8 and E-7 above, since all of
-it needs real devices and shares the path from the audio thread to the window:
+it shares the path from the audio thread to the window. None of it waits for someone at
+the instrument: a simulated device (an output that keeps time and an input that plays a
+known signal) runs the same path in tests and in the app, and the real devices are tried
+by hand afterwards.
 
-- Choosing the input and output device in the app (it follows the system default now),
-  with the settings of each device combination remembered, as measured latency already is.
 - A level meter on every track: output while playing, input while armed.
 - The waveform drawn while recording.
 
@@ -234,6 +234,9 @@ it needs real devices and shares the path from the audio thread to the window:
 
 **Later milestones**:
 
+- M3, with the outputs and the monitor section: choosing the input and output device in the app (it follows
+  the system default now), with the settings of each device combination remembered, as
+  measured latency already is.
 - M4, with visibility sets (T-8): hiding and showing single tracks (T-10). It needs a
   design first: where hiding is reached from, and how hidden tracks are found again.
 
