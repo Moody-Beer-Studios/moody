@@ -118,8 +118,24 @@ pub(crate) struct Instance {
 unsafe impl Send for Instance {}
 unsafe impl Sync for Instance {}
 
+/// A plug-in its factory created and that is not initialised yet: the first of the two
+/// main-thread phases of making one (see `ClapBuild`).
+struct Created {
+    plugin: *const clap_plugin,
+    host: Box<Host>,
+    desc: clap_plugin_descriptor,
+}
+
 impl Instance {
     fn new(bundle: Arc<Bundle>, id: &str) -> Result<Instance, PluginError> {
+        let created = Self::create(&bundle, id)?;
+        Self::init(bundle, created)
+    }
+
+    /// Creates the plug-in with the factory, on the thread that becomes its main thread.
+    /// CLAP's factory may be called from any thread, but common wrappers set up their own
+    /// main thread when they make their processor here, so it is kept to the main thread.
+    fn create(bundle: &Bundle, id: &str) -> Result<Created, PluginError> {
         let desc = bundle
             .descriptors()
             .into_iter()
@@ -132,7 +148,7 @@ impl Instance {
         let host = Host::new(&bundle::string(desc.name));
         let c_id = CString::new(id).map_err(|_| PluginError("id has a nul byte".into()))?;
         // SAFETY: the factory is valid while the bundle is loaded; the host box outlives the
-        // instance, which is destroyed in Drop before the box is.
+        // instance, which is destroyed in Drop (or by `init` or `ClapBuild`) before the box is.
         let plugin = unsafe {
             let f = &*bundle.factory;
             let create = f.create_plugin.ok_or_else(|| PluginError("the factory cannot create plug-ins".into()))?;
@@ -141,6 +157,12 @@ impl Instance {
         if plugin.is_null() {
             return Err(PluginError(format!("{id} could not be created")));
         }
+        Ok(Created { plugin, host, desc })
+    }
+
+    /// Initialises a created plug-in (`init` is a main-thread call) and reads what it is.
+    fn init(bundle: Arc<Bundle>, created: Created) -> Result<Instance, PluginError> {
+        let Created { plugin, host, desc } = created;
         // SAFETY: a plug-in just created by its factory, on this (its main) thread.
         unsafe {
             let p = &*plugin;
@@ -148,7 +170,7 @@ impl Instance {
                 if let Some(destroy) = p.destroy {
                     destroy(plugin);
                 }
-                return Err(PluginError(format!("{id} failed to initialise")));
+                return Err(PluginError(format!("{} failed to initialise", bundle::string(desc.id))));
             }
         }
         let ext = Extensions {
@@ -351,17 +373,16 @@ pub(crate) struct ClapHandle {
 }
 
 impl ClapHandle {
-    /// Loads the bundle (once per process) and creates the plug-in with this id. The calling
-    /// thread becomes the plug-in's main thread.
-    pub fn load(bundle: &Path, id: &str) -> Result<ClapHandle, PluginError> {
-        let instance = Arc::new(Instance::new(Bundle::open(bundle)?, id)?);
+    /// The handle of an initialised instance, with its audio half ready to be taken.
+    fn wrap(instance: Instance) -> ClapHandle {
+        let instance = Arc::new(instance);
         let (to_audio, from_main) = RingBuffer::new(EVENT_CAPACITY);
         let (audio_changes, changes) = RingBuffer::new(CHANGE_CAPACITY);
         // rtrb queues have one producer each, so changes reported during a main-thread flush
         // come through a queue of their own.
         let (main_changes, flush_changes) = RingBuffer::new(CHANGE_CAPACITY);
         let fx = ClapFx::new(instance.clone(), from_main, audio_changes);
-        Ok(ClapHandle {
+        ClapHandle {
             instance,
             to_audio,
             changes,
@@ -370,7 +391,7 @@ impl ClapHandle {
             fx: Some(fx),
             editor: None,
             _main_thread: PhantomData,
-        })
+        }
     }
 
     pub fn info(&self) -> &PluginInfo {
@@ -985,6 +1006,49 @@ impl Drop for ClapFx {
 /// bundle can crash or hang, so the app calls this only through `moody-scan`.
 ///
 /// A plug-in that cannot be created is still listed, from its descriptor, as not an effect.
+/// A CLAP plug-in being made on its main thread from a bundle opened already (possibly on
+/// another thread: the entry may be), one phase a `step` so that the window can draw in
+/// between: created by the factory, then initialised.
+pub(crate) struct ClapBuild {
+    bundle: Arc<Bundle>,
+    id: String,
+    created: Option<Created>,
+    _main_thread: PhantomData<*const ()>,
+}
+
+impl ClapBuild {
+    pub fn new(bundle: Arc<Bundle>, id: &str) -> ClapBuild {
+        ClapBuild { bundle, id: id.to_owned(), created: None, _main_thread: PhantomData }
+    }
+
+    /// The next phase; the handle once the last is done.
+    pub fn step(&mut self) -> Result<Option<ClapHandle>, PluginError> {
+        match self.created.take() {
+            None => {
+                self.created = Some(Instance::create(&self.bundle, &self.id)?);
+                Ok(None)
+            }
+            Some(created) => Ok(Some(ClapHandle::wrap(Instance::init(self.bundle.clone(), created)?))),
+        }
+    }
+}
+
+impl Drop for ClapBuild {
+    /// A plug-in created and never initialised is destroyed, on its main thread, before its
+    /// host box goes.
+    fn drop(&mut self) {
+        if let Some(created) = self.created.take() {
+            // SAFETY: a plug-in its factory made on this thread and that nothing else holds;
+            // destroy is a main-thread call, and its last.
+            unsafe {
+                if let Some(destroy) = (*created.plugin).destroy {
+                    destroy(created.plugin);
+                }
+            }
+        }
+    }
+}
+
 pub(crate) fn describe_clap_bundle(path: &Path) -> Result<Vec<PluginInfo>, PluginError> {
     let bundle = Bundle::open(path)?;
     // Never unloaded: some plug-ins crash in deinit or unloading, which says nothing about

@@ -11,13 +11,21 @@
 //! played) keeps the state its instance had when it went, so an undo or a switch back finds
 //! it as it was.
 //!
+//! Plug-ins load in the background of the window. When the engine asks for a slot's instance
+//! and there is none, a load starts (`PluginLoad`: the library on a worker thread, then one
+//! main-thread phase per `tick`, never two loads in one frame) and the slot passes the sound
+//! through meanwhile; once made and its settings restored, the instance goes to the engine
+//! at the next `tick`, which compiles again, so that it is activated in a frame of its own
+//! and its latency compensated. The settings a slot loads with stay the document's until
+//! then: a save while it loads writes nothing over them.
+//!
 //! Editors open from here too (`open_editor`), on this thread, with their timers fired from
 //! `tick`. An editor closes before its instance goes, whatever the reason; one whose slot
 //! gets a new instance opens again on it. Where each slot's editor window was is kept for
 //! the session.
 
 use crate::scan::{Scan, ScanConfig, ScanReport, load_cache};
-use crate::{ParamChange, ParamInfo, Place, PluginFx, PluginHandle, PluginInfo, Progress, Waker};
+use crate::{LoadStep, ParamChange, ParamInfo, Place, PluginFx, PluginHandle, PluginInfo, PluginLoad, Progress, Waker};
 use moody_core::{InstalledPlugin, Session};
 use moody_dsp::fx::{BUILTINS, Fx};
 use moody_engine::{Engine, FxFactory, KernelCache, Media, Quality, Rack, compile_in, make_builtin, render};
@@ -76,6 +84,63 @@ struct Inner {
     places: HashMap<FxId, Place>,
     /// Slots whose editor was open when they got a new instance, and its title.
     reopen: Vec<(FxId, String)>,
+    /// Plug-ins being loaded, in the order the engine asked for them.
+    jobs: Vec<Job>,
+    /// Loads asked for since none was under way, and how many of them are over.
+    asked: usize,
+    loaded: usize,
+    /// Calls of `tick`, which tell a load made ready in this frame from one of an earlier.
+    ticks: u64,
+    /// Loads stand still (`pause_loads`).
+    paused: bool,
+}
+
+/// A plug-in being loaded for a slot.
+struct Job {
+    id: FxId,
+    /// What it loads: a slot that holds another plug-in by now starts again.
+    kind: FxKind,
+    name: String,
+    /// The settings it starts with (base64): what the document holds for it meanwhile.
+    state: Option<String>,
+    stage: Stage,
+}
+
+enum Stage {
+    /// Being made, a phase a frame.
+    Loading(PluginLoad),
+    /// Made; its settings are restored in the next frame.
+    Restore(PluginHandle),
+    /// For the engine to take, from the `tick` after the one it became ready in.
+    Ready(PluginHandle, u64),
+}
+
+impl Job {
+    /// Whether it has a phase to run on this thread now.
+    fn due(&mut self) -> bool {
+        match &mut self.stage {
+            Stage::Loading(load) => load.due(),
+            Stage::Restore(_) => true,
+            Stage::Ready(..) => false,
+        }
+    }
+
+    /// Whether its main-thread phases have begun.
+    fn under_way(&self) -> bool {
+        match &self.stage {
+            Stage::Loading(load) => load.started(),
+            Stage::Restore(_) | Stage::Ready(..) => true,
+        }
+    }
+
+    fn ready(&self) -> bool {
+        matches!(self.stage, Stage::Ready(..))
+    }
+
+    /// Ready since a `tick` before `now`.
+    fn ready_before(&self, now: u64) -> bool {
+        matches!(self.stage, Stage::Ready(_, at) if at < now)
+    }
 }
 
 /// A running plug-in.
@@ -98,15 +163,26 @@ fn settable(handle: &PluginHandle) -> HashSet<u32> {
 }
 
 impl Inner {
-    /// The instance for `slot`, with the newest settings there are: a running instance's
-    /// (when the engine makes one again, at a new rate), else those of the one that went,
-    /// else the document's.
+    /// The instance for `slot`, when it has loaded; else its load starts, and the slot passes
+    /// the sound through until it is ready. It loads with the newest settings there are: a
+    /// running instance's (when the engine makes one again, at a new rate), else those of the
+    /// one that went, else the document's.
     fn make(&mut self, slot: &FxSlot) -> Option<Box<dyn Fx>> {
         let FxKind::Plugin { format, id, name, state: stored } = &slot.kind else {
             return make_builtin(&slot.kind);
         };
         if self.missing.contains_key(&slot.id) {
             return None;
+        }
+        if let Some(n) = self.jobs.iter().position(|j| j.id == slot.id) {
+            if !self.jobs[n].kind.same_processor(&slot.kind) {
+                // What it loads, and the settings it loads with, are another plug-in's.
+                self.give_up(n, false);
+            } else if self.jobs[n].ready_before(self.ticks) {
+                return self.take(n);
+            } else {
+                return None;
+            }
         }
         let info = match self.report.get(*format, id) {
             Some(info) if info.is_effect() => info.clone(),
@@ -116,7 +192,7 @@ impl Inner {
             }
             None => return self.miss(slot.id, format!("“{name}” ({id}) is not installed; its slot passes the sound through")),
         };
-        let written = match self.live.remove(&slot.id) {
+        let state = match self.live.remove(&slot.id) {
             Some(mut old) => {
                 if let Some(title) = old.handle.editor_title().map(str::to_owned) {
                     self.places.extend(old.handle.editor_place().map(|p| (slot.id, p)));
@@ -125,31 +201,103 @@ impl Inner {
                 }
                 let state = old.handle.save_state().ok().map(|b| base64::encode(&b)).or(old.written);
                 self.dying.push(old.handle);
+                // Newer than the document's, maybe: the next `store_states` writes it.
+                self.stored_at = None;
                 state
             }
             None => self.kept.remove(&slot.id).or_else(|| stored.clone()),
         };
-        let mut handle = match PluginHandle::open(&info) {
-            Ok(handle) => handle,
-            Err(e) => return self.miss(slot.id, format!("“{name}” could not be loaded: {e}")),
-        };
-        // What a scan could not tell without loading it (a VST3 plug-in's buses) may say it
-        // is no effect after all.
-        if let Some(why) = handle.info().not_an_effect.clone() {
-            return self.miss(slot.id, format!("“{name}” cannot be used as an effect: {why}"));
-        }
-        if let Some(bytes) = written.as_deref().map(base64::decode) {
-            // A state it cannot read is kept in the document as it is, for a version of the
-            // plug-in that can.
-            if let Err(e) = bytes.map_err(|e| e.to_string()).and_then(|b| handle.load_state(&b).map_err(|e| e.0)) {
-                eprintln!("“{name}” starts with its own settings: {e}");
-            }
-        }
+        let load = PluginLoad::start(&info, self.waker.clone());
+        self.jobs.push(Job { id: slot.id, kind: slot.kind.clone(), name: name.clone(), state, stage: Stage::Loading(load) });
+        self.asked += 1;
+        None
+    }
+
+    /// The instance of a load that is ready, running from now on.
+    fn take(&mut self, n: usize) -> Option<Box<dyn Fx>> {
+        let job = self.jobs.remove(n);
+        self.settle();
+        let Stage::Ready(mut handle, _) = job.stage else { unreachable!("taken when ready") };
         let fx = handle.take_fx()?;
         handle.set_waker(self.waker.clone());
         let settable = settable(&handle);
-        self.live.insert(slot.id, Live { handle, settable, dirty: false, written, restarting: false, set: false });
+        let live = Live { handle, settable, dirty: false, written: job.state, restarting: false, set: false };
+        self.live.insert(job.id, live);
         Some(fx.boxed())
+    }
+
+    /// Runs the next phase of load `n`, if it has one to run now.
+    fn step(&mut self, n: usize) {
+        let mut job = self.jobs.remove(n);
+        let name = job.name.clone();
+        job.stage = match job.stage {
+            Stage::Loading(mut load) => match load.step() {
+                Ok(LoadStep::Waiting | LoadStep::Stepped) => Stage::Loading(load),
+                // What a scan could not tell without loading it (a VST3 plug-in's buses) may
+                // say it is no effect after all.
+                Ok(LoadStep::Done(handle)) => match handle.info().not_an_effect.clone() {
+                    Some(why) => return self.fail(job.id, job.state, format!("“{name}” cannot be used as an effect: {why}")),
+                    None if job.state.is_some() => Stage::Restore(handle),
+                    None => self.made_ready(handle),
+                },
+                Err(e) => return self.fail(job.id, job.state, format!("“{name}” could not be loaded: {e}")),
+            },
+            Stage::Restore(mut handle) => {
+                let bytes = job.state.as_deref().map(base64::decode);
+                // A state it cannot read is kept in the document as it is, for a version of
+                // the plug-in that can.
+                if let Some(Err(e)) =
+                    bytes.map(|b| b.map_err(|e| e.to_string()).and_then(|b| handle.load_state(&b).map_err(|e| e.0)))
+                {
+                    eprintln!("“{name}” starts with its own settings: {e}");
+                }
+                self.made_ready(handle)
+            }
+            ready @ Stage::Ready(..) => ready,
+        };
+        self.jobs.insert(n, job);
+    }
+
+    fn made_ready(&mut self, handle: PluginHandle) -> Stage {
+        self.loaded += 1;
+        Stage::Ready(handle, self.ticks)
+    }
+
+    /// A load that failed leaves its slot missing, with why.
+    fn fail(&mut self, id: FxId, state: Option<String>, why: String) {
+        self.loaded += 1;
+        self.missing.insert(id, why);
+        if let Some(state) = state {
+            self.kept.insert(id, state);
+        }
+        self.settle();
+    }
+
+    /// Gives up load `n`; its settings are kept for the slot when `keep`.
+    fn give_up(&mut self, n: usize, keep: bool) {
+        let job = self.jobs.remove(n);
+        if !job.ready() {
+            self.loaded += 1;
+        }
+        if let Some(state) = job.state.filter(|_| keep) {
+            self.kept.insert(job.id, state);
+        }
+        self.settle();
+    }
+
+    /// Once no load is under way, the count starts again.
+    fn settle(&mut self) {
+        if self.jobs.is_empty() {
+            (self.asked, self.loaded) = (0, 0);
+        }
+    }
+
+    /// The load to give this frame's phase to: one under way first, so that a plug-in is
+    /// finished before the next is started, then one on a selected track, then the first
+    /// asked for.
+    fn next(&mut self, selected: &HashSet<FxId>) -> Option<usize> {
+        let due: Vec<usize> = (0..self.jobs.len()).filter(|&n| self.jobs[n].due()).collect();
+        due.into_iter().min_by_key(|&n| (!self.jobs[n].under_way(), !selected.contains(&self.jobs[n].id), n))
     }
 
     fn miss(&mut self, id: FxId, why: String) -> Option<Box<dyn Fx>> {
@@ -188,6 +336,11 @@ impl Plugins {
             waker: None,
             places: HashMap::new(),
             reopen: Vec::new(),
+            jobs: Vec::new(),
+            asked: 0,
+            loaded: 0,
+            ticks: 0,
+            paused: false,
         };
         let mut plugins = Plugins {
             inner: Rc::new(RefCell::new(inner)),
@@ -292,8 +445,9 @@ impl Plugins {
         for (id, live) in &inner.live {
             states.extend(live.handle.save_state().ok().map(|s| (*id, s)));
         }
-        for (id, kept) in &inner.kept {
-            states.extend(base64::decode(kept).ok().map(|s| (*id, s)));
+        let loading = inner.jobs.iter().filter_map(|j| Some((&j.id, j.state.as_ref()?)));
+        for (id, state) in inner.kept.iter().chain(loading) {
+            states.extend(base64::decode(state).ok().map(|s| (*id, s)));
         }
         Rc::new(move |slot: &FxSlot| {
             let FxKind::Plugin { format, id, .. } = &slot.kind else { return make_builtin(&slot.kind) };
@@ -310,7 +464,8 @@ impl Plugins {
     }
 
     /// Renders `composition` from `from` to `to` seconds offline, plug-ins included (see
-    /// `render_factory`): interleaved stereo at `rate`.
+    /// `render_factory`): interleaved stereo at `rate`. Waits for the plug-ins that are being
+    /// loaded first, so that none is left out: not for the window's thread while it draws.
     pub fn render(
         &self,
         project: &Project,
@@ -320,6 +475,7 @@ impl Plugins {
         from: f64,
         to: f64,
     ) -> Vec<f32> {
+        self.wait_for_loads();
         let mut rack = Rack::new(self.render_factory());
         let mut kernels = KernelCache::default();
         let plan = compile_in(project, composition, media, rate, Quality::Offline, &mut kernels, &mut rack);
@@ -331,7 +487,9 @@ impl Plugins {
     /// that the project changed when a plug-in's settings did, restarts the plug-ins that
     /// ask for it, and lets go of those whose slots are gone. Returns what the user should
     /// be told. Fires the timers of the plug-ins and meets what their editors asked for.
+    /// Moves the loads on: one phase of one plug-in, or a loaded one into the engine.
     pub fn tick(&mut self, session: &mut Session, engine: &mut Engine) -> Vec<String> {
+        self.inner.borrow_mut().ticks += 1;
         let mut messages = Vec::new();
         let mut rebuild = false;
         if let Some(report) = self.scan.as_mut().and_then(|s| s.report().cloned()) {
@@ -387,8 +545,11 @@ impl Plugins {
             inner.dying.retain(PluginHandle::audio_alive);
             for (id, title) in std::mem::take(&mut inner.reopen) {
                 let place = inner.places.get(&id).copied();
-                if let Some(Err(e)) = inner.live.get_mut(&id).map(|l| l.handle.open_editor(&title, place)) {
-                    messages.push(e.0);
+                match inner.live.get_mut(&id) {
+                    Some(live) => messages.extend(live.handle.open_editor(&title, place).err().map(|e| e.0)),
+                    // Its new instance is still loading.
+                    None if inner.jobs.iter().any(|j| j.id == id) => inner.reopen.push((id, title)),
+                    None => {}
                 }
             }
             if self.scan.is_none() {
@@ -412,7 +573,89 @@ impl Plugins {
         if rebuild {
             engine.rebuild();
         }
+        self.load(session, engine);
         messages
+    }
+
+    /// One frame's worth of loading: loads whose slot left the project are given up; a
+    /// plug-in made ready in an earlier frame goes to the engine, which activates it as it
+    /// compiles (one that compile did not ask for is not played, and goes); else one phase of
+    /// one load runs.
+    fn load(&mut self, session: &Session, engine: &mut Engine) {
+        let now = {
+            let inner = &mut *self.inner.borrow_mut();
+            if inner.jobs.is_empty() {
+                return;
+            }
+            let present = stored_states(session.project());
+            while let Some(n) = inner.jobs.iter().position(|j| !present.contains_key(&j.id)) {
+                inner.give_up(n, true);
+            }
+            if inner.paused {
+                return;
+            }
+            inner.ticks
+        };
+        let waiting = self.inner.borrow().jobs.iter().any(|j| j.ready_before(now));
+        if waiting && engine.rebuild() {
+            let inner = &mut *self.inner.borrow_mut();
+            while let Some(n) = inner.jobs.iter().position(|j| j.ready_before(now)) {
+                inner.give_up(n, true);
+            }
+            return;
+        }
+        let project = session.project();
+        let tracks = session.view().selection.tracks.iter().filter_map(|t| project.track(*t));
+        let selected: HashSet<FxId> = tracks.flat_map(|t| t.props.fx.iter().map(|s| s.id)).collect();
+        let inner = &mut *self.inner.borrow_mut();
+        if let Some(n) = inner.next(&selected) {
+            inner.step(n);
+        }
+    }
+
+    /// Waits until every plug-in being loaded is ready, running what is left of their loads
+    /// on this thread: for renders, tests and tools. The engine takes them at the next
+    /// `tick`.
+    pub fn wait_for_loads(&self) {
+        let inner = &mut *self.inner.borrow_mut();
+        while let Some(n) = inner.jobs.iter().position(|j| !j.ready()) {
+            if inner.jobs[n].due() {
+                inner.step(n);
+            } else {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+
+    /// Holds the loads where they are, or lets them go on: for tests that look at a slot
+    /// while it loads. `wait_for_loads` still finishes them.
+    pub fn pause_loads(&self, paused: bool) {
+        self.inner.borrow_mut().paused = paused;
+    }
+
+    /// Whether the plug-in of slot `fx` is being loaded: its slot passes the sound through
+    /// until it is ready.
+    pub fn is_loading(&self, fx: FxId) -> bool {
+        self.inner.borrow().jobs.iter().any(|j| j.id == fx)
+    }
+
+    /// While plug-ins are being loaded: which of how many is under way, counted since none
+    /// was.
+    pub fn loading(&self) -> Option<(usize, usize)> {
+        let inner = self.inner.borrow();
+        let busy = inner.jobs.iter().any(|j| !j.ready());
+        busy.then(|| ((inner.loaded + 1).min(inner.asked), inner.asked))
+    }
+
+    /// Whether a load has something to do on this thread at the next `tick`, rather than wait
+    /// for its worker: the window should come round again at once.
+    pub fn load_due(&self) -> bool {
+        let inner = &mut *self.inner.borrow_mut();
+        if inner.paused {
+            return false;
+        }
+        let now = inner.ticks + 1;
+        inner.jobs.iter_mut().any(|j| j.ready_before(now) || j.due())
     }
 
     /// Writes the state of every plug-in whose settings the document does not have yet
@@ -434,7 +677,11 @@ impl Plugins {
         }
         let stored = stored_states(session.project());
         let live = inner.live.iter().filter_map(|(id, l)| Some((*id, l.written.as_ref()?)));
+        // A slot whose plug-in is loading has the settings it loads with; none, the
+        // document's stay.
+        let loading = inner.jobs.iter().filter_map(|j| Some((j.id, j.state.as_ref()?)));
         let writes: Vec<(FxId, String)> = live
+            .chain(loading)
             .chain(inner.kept.iter().map(|(id, s)| (*id, s)))
             .filter(|(id, state)| stored.get(id).is_some_and(|now| *now != Some(*state)))
             .map(|(id, state)| (id, state.clone()))
@@ -455,7 +702,7 @@ impl Plugins {
             FxKind::Plugin { format, id, name, .. } => (*format, id, name),
         };
         let inner = self.inner.borrow();
-        if inner.live.contains_key(&slot.id) {
+        if inner.live.contains_key(&slot.id) || inner.jobs.iter().any(|j| j.id == slot.id) {
             return None;
         }
         if let Some(why) = inner.missing.get(&slot.id) {
@@ -525,8 +772,11 @@ impl Plugins {
     /// Opens the editor of the plug-in in slot `fx` in a window titled `title`, where that
     /// slot's was last this session; one already open comes to the front. False when the
     /// plug-in does not run or has no editor; an error says why one that should have opened
-    /// did not.
+    /// did not, or that it is still loading.
     pub fn open_editor(&mut self, fx: FxId, title: &str) -> Result<bool, String> {
+        if let Some(job) = self.inner.borrow().jobs.iter().find(|j| j.id == fx) {
+            return Err(format!("“{}” is still loading", job.name));
+        }
         let place = self.inner.borrow().places.get(&fx).copied();
         let opened = self.with_handle(fx, |h| h.has_editor().then(|| h.open_editor(title, place)));
         match opened.flatten() {

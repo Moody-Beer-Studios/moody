@@ -1370,19 +1370,33 @@ impl App {
                 true => painter.circle_stroke(dot, 2.5, Stroke::new(1.0, t.faint)),
                 false => painter.circle_filled(dot, 3.0, t.meter),
             };
-            // A slot whose fx is missing passes the sound through: marked, calmly, at the end.
+            // A slot whose fx is missing passes the sound through: marked, calmly, at the end;
+            // so does one whose plug-in is still loading, with a mark that turns.
             let missing = self.why_missing(slot).is_some();
+            let loading = !missing && self.plugins.is_loading(slot.id);
             let ink = if slot.bypass {
                 t.faint
             } else if open {
                 t.accent
-            } else if missing {
+            } else if missing || loading {
                 t.dim
             } else {
                 t.text
             };
-            let name = if missing { row.with_max_x(row.right() - 10.0) } else { *row };
+            let name = if missing || loading { row.with_max_x(row.right() - 10.0) } else { *row };
             text_in(name, row.left() + 14.0, &slot_title(slot), &body, ink, Align2::LEFT_CENTER);
+            if loading {
+                let mark = pos2(row.right() - 4.0, row.center().y);
+                // The missing mark's ring, faint, with a quarter of it in the name's ink going
+                // round, slowly.
+                painter.circle_stroke(mark, 4.0, Stroke::new(1.0, t.faint));
+                let turn = painter.ctx().input(|i| i.time) * std::f64::consts::TAU * 0.8;
+                let arc = (0..=8).map(|k| {
+                    let a = (turn + k as f64 * 0.2) as f32;
+                    mark + vec2(a.cos(), a.sin()) * 4.0
+                });
+                painter.add(egui::Shape::line(arc.collect(), Stroke::new(1.2, t.dim)));
+            }
             if missing {
                 let mark = pos2(row.right() - 4.0, row.center().y);
                 // In the meters' warning colour: worth seeing, not an alarm.
@@ -1625,6 +1639,11 @@ impl App {
         if let Some(why) = self.why_missing(slot) {
             let end = say(below, &why, t.text);
             say(end + 8.0, "Its slot can still be bypassed, moved or removed.", t.faint);
+            return;
+        }
+        if self.plugins.is_loading(fx) {
+            let end = say(below, &format!("Loading {}…", slot.kind.name()), t.dim);
+            say(end + 8.0, "Its slot passes the sound through until then.", t.faint);
             return;
         }
         if !self.plugins.is_running(fx) {

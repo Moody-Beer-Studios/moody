@@ -25,7 +25,8 @@
 //! Setting `MOODY_TEST_VST3` to `crash` or `hang`, or naming the bundle so that its file name
 //! contains `crash` or `hang`, makes the module's entry kill the process or never return. One
 //! whose name contains `no-instances` kills it when asked for an instance: a scan must make
-//! none.
+//! none. One whose name contains `slow` takes `SLOW_MS` over its entry and over making each
+//! instance, as big plug-ins take long to load.
 
 #![allow(non_snake_case)]
 
@@ -108,6 +109,16 @@ static EDITORS: AtomicBool = AtomicBool::new(false);
 /// Whether making an instance kills the process: for a scan, which must make none.
 static NO_INSTANCES: AtomicBool = AtomicBool::new(false);
 
+/// How long a `slow` bundle takes over its entry and over making an instance.
+pub const SLOW_MS: u64 = 300;
+static SLOW: AtomicBool = AtomicBool::new(false);
+
+fn dawdle() {
+    if SLOW.load(Ordering::Relaxed) {
+        std::thread::sleep(std::time::Duration::from_millis(SLOW_MS));
+    }
+}
+
 fn offered() -> &'static [ClassDesc] {
     if EDITORS.load(Ordering::Relaxed) { &CLASSES } else { &CLASSES[..5] }
 }
@@ -171,6 +182,8 @@ fn enter() -> bool {
     }
     EDITORS.store(name.contains("editor"), Ordering::Relaxed);
     NO_INSTANCES.store(name.contains("no-instances"), Ordering::Relaxed);
+    SLOW.store(name.contains("slow"), Ordering::Relaxed);
+    dawdle();
     true
 }
 
@@ -273,6 +286,7 @@ impl IPluginFactoryTrait for Factory {
         if NO_INSTANCES.load(Ordering::Relaxed) {
             die();
         }
+        dawdle();
         let kind = match cid {
             MONO => Kind::Gain { channels: 1 },
             SYNTH => Kind::Synth,

@@ -12,7 +12,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::path::Path;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -119,22 +119,90 @@ fn create<I: vst3::Interface>(module: &Module, cid: &TUID) -> Option<ComPtr<I>> 
     }
 }
 
-impl Instance {
-    fn new(module: Arc<Module>, id: &str, link: Arc<Link>) -> Result<Instance, PluginError> {
-        let cid = parse_id(id).ok_or_else(|| PluginError(format!("“{id}” is not a VST3 class id")))?;
-        let class = module.classes().into_iter().find(|c| c.cid == cid && c.category == AUDIO_MODULE);
-        let class = class.ok_or_else(|| PluginError(format!("{} has no plug-in {id}", module.path.display())))?;
-        let host = ComWrapper::new(HostApp);
-        module.set_host_context(&host);
-        let context = host.as_com_ref::<FUnknown>().map_or(std::ptr::null_mut(), |c| c.as_ptr());
-        let name = &class.name;
-        let component =
-            create::<IComponent>(&module, &cid).ok_or_else(|| PluginError(format!("“{name}” could not be created")))?;
-        // SAFETY: initialize on a component just made, on its UI thread, with our host as its
-        // context, which outlives it.
-        if unsafe { component.initialize(context) } != kResultOk {
-            return Err(PluginError(format!("“{name}” failed to initialise")));
+/// A VST3 plug-in being made on the UI thread from a module opened already (on another
+/// thread: VST3 sets no thread for the module's entry and factory), one phase a `step`, so
+/// that the window can draw in between: the component created by the factory, then
+/// initialised, then its controller made and connected. Creating and initialising are
+/// UI-thread calls, and a plug-in may take long over each.
+pub(crate) struct Vst3Build {
+    module: Arc<Module>,
+    id: String,
+    name: String,
+    host: Option<ComWrapper<HostApp>>,
+    component: Option<ComPtr<IComponent>>,
+    initialised: bool,
+    _main_thread: PhantomData<*const ()>,
+}
+
+impl Vst3Build {
+    pub fn new(module: Arc<Module>, id: &str) -> Vst3Build {
+        Vst3Build {
+            module,
+            id: id.to_owned(),
+            name: id.to_owned(),
+            host: None,
+            component: None,
+            initialised: false,
+            _main_thread: PhantomData,
         }
+    }
+
+    /// The next phase; the handle once the last is done.
+    pub fn step(&mut self) -> Result<Option<Vst3Handle>, PluginError> {
+        let Some(component) = &self.component else {
+            let cid = parse_id(&self.id).ok_or_else(|| PluginError(format!("“{}” is not a VST3 class id", self.id)))?;
+            let class = self.module.classes().into_iter().find(|c| c.cid == cid && c.category == AUDIO_MODULE);
+            let class = class.ok_or_else(|| PluginError(format!("{} has no plug-in {}", self.module.path.display(), self.id)))?;
+            self.name = class.name;
+            let host = ComWrapper::new(HostApp);
+            self.module.set_host_context(&host);
+            let component = create::<IComponent>(&self.module, &cid)
+                .ok_or_else(|| PluginError(format!("“{}” could not be created", self.name)))?;
+            self.host = Some(host);
+            self.component = Some(component);
+            return Ok(None);
+        };
+        let host = self.host.as_ref().expect("made with the component");
+        if !self.initialised {
+            let context = host.as_com_ref::<FUnknown>().map_or(std::ptr::null_mut(), |c| c.as_ptr());
+            // SAFETY: initialize on a component just made, on its UI thread, with our host as
+            // its context, which outlives it.
+            if unsafe { component.initialize(context) } != kResultOk {
+                // Released without terminate, as VST3 has it for a failed initialize.
+                self.component = None;
+                return Err(PluginError(format!("“{}” failed to initialise", self.name)));
+            }
+            self.initialised = true;
+            return Ok(None);
+        }
+        let (host, component) = (self.host.take().expect("made"), self.component.take().expect("made"));
+        Vst3Handle::wrap(self.module.clone(), &self.id, &self.name, host, component).map(Some)
+    }
+}
+
+impl Drop for Vst3Build {
+    /// A component initialised and never made into an instance is terminated, on its UI
+    /// thread.
+    fn drop(&mut self) {
+        if let Some(component) = self.component.take().filter(|_| self.initialised) {
+            // SAFETY: the last use of a component initialised on this thread.
+            unsafe { component.terminate() };
+        }
+    }
+}
+
+impl Instance {
+    /// The instance around a component made and initialised on this thread: its controller
+    /// made, the two connected, and what it is read.
+    fn finish(
+        module: Arc<Module>,
+        id: &str,
+        name: &str,
+        host: ComWrapper<HostApp>,
+        component: ComPtr<IComponent>,
+        link: Arc<Link>,
+    ) -> Result<Instance, PluginError> {
+        let context = host.as_com_ref::<FUnknown>().map_or(std::ptr::null_mut(), |c| c.as_ptr());
         let (controller, single) = match component.cast::<IEditController>() {
             Some(controller) => (Some(controller), true),
             None => (Self::make_controller(&module, &component, context), false),
@@ -364,12 +432,19 @@ pub(crate) struct Vst3Handle {
 }
 
 impl Vst3Handle {
-    pub fn load(bundle: &Path, id: &str) -> Result<Vst3Handle, PluginError> {
+    /// The handle around a component made and initialised on this thread.
+    fn wrap(
+        module: Arc<Module>,
+        id: &str,
+        name: &str,
+        host: ComWrapper<HostApp>,
+        component: ComPtr<IComponent>,
+    ) -> Result<Vst3Handle, PluginError> {
         let (to_audio, from_main) = RingBuffer::new(EVENT_CAPACITY);
         let (edits_in, edits) = RingBuffer::new(CHANGE_CAPACITY);
         let (reports, reported) = RingBuffer::new(CHANGE_CAPACITY);
         let link = Arc::new(Link::new(to_audio, edits_in));
-        let instance = Arc::new(Instance::new(Module::open(bundle)?, id, link)?);
+        let instance = Arc::new(Instance::finish(module, id, name, host, component, link)?);
         let fx = Vst3Fx::new(instance.clone(), from_main, reports);
         let handle = Vst3Handle {
             instance,

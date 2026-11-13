@@ -11,8 +11,7 @@ use moody_model::PluginFormat;
 
 use crate::editor::Place;
 use crate::host::Waker;
-use crate::plugin::{ClapHandle, Tick};
-use crate::vst3::Vst3Handle;
+use crate::plugin::Tick;
 use crate::{ParamInfo, PluginError, PluginInfo};
 use moody_dsp::fx::Fx;
 
@@ -63,14 +62,15 @@ impl PluginHandle {
     }
 
     fn load_as(format: PluginFormat, bundle: &Path, id: &str) -> Result<PluginHandle, PluginError> {
-        let backend: Box<dyn Backend> = match format {
-            PluginFormat::Clap => Box::new(ClapHandle::load(bundle, id)?),
-            PluginFormat::Vst3 => Box::new(Vst3Handle::load(bundle, id)?),
-        };
-        Ok(PluginHandle { backend, _main_thread: PhantomData })
+        crate::load::load_now(format, bundle, id)
     }
 
-    /// Makes the plug-in a scan found.
+    pub(crate) fn from_backend(backend: Box<dyn Backend>) -> PluginHandle {
+        PluginHandle { backend, _main_thread: PhantomData }
+    }
+
+    /// Makes the plug-in a scan found, wholly on this thread, which waits for it: see
+    /// `PluginLoad` for a load that does not.
     pub fn open(info: &PluginInfo) -> Result<PluginHandle, PluginError> {
         Self::load_as(info.format, &info.bundle, &info.id)
     }

@@ -485,6 +485,16 @@ name; it still passes the sound, and can still be bypassed, moved and removed. A
 that is not running because no audio device is open says that instead of showing controls
 that would do nothing.
 
+**A plug-in loads in the background:** the window keeps drawing and answering while it does.
+Until its instance is ready its slot passes the sound through: its name is dimmed with a
+small turning mark where the missing mark would be (the same ring, faint), its panel says
+"Loading Test Gain…", and the status line says "Loading plug-ins: 2 of 5". Playing or
+recording meanwhile is allowed, and the status line says so first, in the notices' colour
+("2 plug-ins still loading — their slots play dry"), so that nobody mixes against a dry
+track unknowingly. Its editor answers that it is still loading. A load that fails ends as a
+missing slot, with why. Some plug-ins take seconds over a step that must run on the
+window's thread (Helix Native, about 1.8 s to initialise); that one frame still waits.
+
 Built in, drawn in Moody's own UI and usable inline on the strip:
 **EQ, compressor, gate, limiter, saturator, reverb, delay, utility (gain / phase / width /
 mono), tuner, spectrum analyser, loudness meter.**

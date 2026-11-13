@@ -21,7 +21,7 @@ use vst3::Steinberg::*;
 use vst3::{ComPtr, ComWrapper, Interface};
 
 use crate::{PluginError, PluginInfo};
-pub(crate) use instance::Vst3Handle;
+pub(crate) use instance::Vst3Build;
 
 /// The category of the classes that are plug-ins (`kVstAudioEffectClass`).
 const AUDIO_MODULE: &str = "Audio Module Class";

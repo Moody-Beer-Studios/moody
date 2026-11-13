@@ -154,9 +154,9 @@ impl Engine {
     }
 
     /// Compiles for the running stream, if there is one, and hands the plan over, with
-    /// room for its buses first when the audio thread has too little.
-    fn recompile(&mut self) {
-        let Some(rate) = self.rate() else { return };
+    /// room for its buses first when the audio thread has too little. Whether it compiled.
+    fn recompile(&mut self) -> bool {
+        let Some(rate) = self.rate() else { return false };
         let plan = self.compile(rate as f64);
         if plan.buses() > self.buses {
             let buses = plan.buses().max(2 * self.buses);
@@ -165,6 +165,7 @@ impl Engine {
             }
         }
         self.control.send(Cmd::Plan(plan));
+        true
     }
 
     /// Makes fx with `factory` from now on (the built-ins are the default). Every
@@ -175,9 +176,10 @@ impl Engine {
     }
 
     /// Compiles again, as `set_project` does: for fx that could not be made before and
-    /// may be now (a plug-in a scan has just found).
-    pub fn rebuild(&mut self) {
-        self.recompile();
+    /// may be now (a plug-in a scan has just found, or one that has loaded). Whether it
+    /// compiled, which it does while a stream runs: then every fx of the plan was asked for.
+    pub fn rebuild(&mut self) -> bool {
+        self.recompile()
     }
 
     /// Prepares the instance of `id` again, for a plug-in that asked to be restarted or
@@ -207,7 +209,8 @@ impl Engine {
     /// the parked processor at its rate when the rack has made fx for that rate.
     fn install(&mut self) {
         if self.rate().is_some() {
-            return self.recompile();
+            self.recompile();
+            return;
         }
         let Some(rate) = self.parked.as_ref().map(Processor::rate).filter(|r| self.doc.is_some() && self.rack.rate() == *r)
         else {

@@ -52,6 +52,7 @@ fn a_plugin_added_in_the_window_is_heard_and_saved_with_its_settings() {
     rig.text("test gain");
     rig.key(Key::Enter, NONE);
     rig.wait(0.05);
+    rig.loaded();
     let id = rig.tracks()[0].props.fx[0].id;
     assert!(rig.app.plugins().is_running(id), "the engine made it with the window's factory");
     let peak = |s: &[f32]| s.iter().fold(0f32, |m, x| m.max(x.abs()));
@@ -90,6 +91,7 @@ fn add_from_strip(rig: &mut Rig, name: &str) -> FxId {
     rig.text(name);
     rig.key(Key::Enter, NONE);
     rig.wait(0.05);
+    rig.loaded();
     let fx = rig.tracks()[0].props.fx.last().expect("an fx was added").id;
     let row = rig.strip(0).fx.iter().find(|(id, _)| *id == fx).unwrap().1;
     rig.click(row.center(), NONE);
@@ -329,6 +331,7 @@ fn the_chooser_tells_a_vst3_plugin_by_its_format_and_its_parameters_show_and_tak
     assert_eq!(rig.app.palette_choices().unwrap(), ["Test Gain", "Test Mono Gain", "Test Split Gain"]);
     rig.key(Key::Enter, NONE);
     rig.wait(0.05);
+    rig.loaded();
     let slot = rig.tracks()[0].props.fx[0].clone();
     assert!(matches!(&slot.kind, FxKind::Plugin { format: PluginFormat::Vst3, name, .. } if name == "Test Gain"), "{slot:?}");
     assert!(rig.app.plugins().is_running(slot.id));
@@ -355,4 +358,57 @@ fn the_chooser_tells_a_vst3_plugin_by_its_format_and_its_parameters_show_and_tak
     rig.wait(0.05);
     assert_eq!(value(&rig, slot.id, "Zoom"), 2.0);
     assert!(rig.texts_in(zoom).contains(&"Large".to_string()), "{:?}", rig.texts_in(zoom));
+}
+
+#[test]
+fn a_plugin_that_is_loading_says_so_on_its_strip_its_panel_and_the_status_line() {
+    let slow = std::time::Duration::from_millis(300);
+    let mut rig = Rig::with_slow_plugins("mixer-plugin-loading", None);
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx_add.center(), NONE);
+    rig.text("test gain");
+    // The frame that adds it starts its load and does not wait for it.
+    let enter = |pressed| egui::Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: NONE };
+    let started = std::time::Instant::now();
+    rig.frame(vec![enter(true)], NONE);
+    let took = started.elapsed();
+    assert!(took < slow / 2, "adding it took {took:?}");
+    rig.app.plugins().pause_loads(true);
+    rig.frame(vec![enter(false)], NONE);
+    rig.wait(0.05);
+    let fx = rig.tracks()[0].props.fx[0].id;
+    assert!(rig.app.plugins().is_loading(fx));
+    let row = rig.strip(0).fx.iter().find(|(id, _)| *id == fx).unwrap().1;
+    assert_eq!(rig.texts_in(row), ["Test Gain"]);
+    rig.click(row.center(), NONE);
+    let params = rig.mixer().params.expect("its panel is open");
+    assert!(params.editor.is_none() && params.plugin_rows.is_empty(), "no controls while it loads");
+    assert_eq!(rig.texts_in(params.rect)[1..], ["Loading Test Gain…", "Its slot passes the sound through until then."]);
+    let status = |rig: &Rig| rig.texts().into_iter().map(|(_, t)| t).filter(|t| t.contains("plug-in")).collect::<Vec<_>>();
+    assert!(status(&rig)[0].starts_with("Loading plug-ins: 1 of 1 · "), "{:?}", status(&rig));
+    // Played meanwhile, the status line says that it is not heard.
+    rig.key(Key::Space, NONE);
+    assert!(status(&rig).contains(&"1 plug-in still loading — its slot plays dry".to_string()), "{:?}", status(&rig));
+    rig.key(Key::Space, NONE);
+    // Its editor waits for it.
+    rig.right_click(row.center(), NONE);
+    rig.choose("Open plug-in editor");
+    assert_eq!(rig.app.message(), "“Test Gain” is still loading");
+
+    // Let go, it loads a phase a frame, the window drawing between them.
+    rig.app.plugins().pause_loads(false);
+    let mut frames = Vec::new();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while rig.app.plugins().is_loading(fx) {
+        assert!(std::time::Instant::now() < deadline);
+        let started = std::time::Instant::now();
+        rig.wait(0.01);
+        frames.push(started.elapsed());
+    }
+    assert!(frames.len() >= 2 && frames.iter().all(|f| *f < slow * 2), "{frames:?}");
+    assert!(rig.app.plugins().is_running(fx));
+    rig.wait(0.01);
+    assert!(status(&rig).iter().all(|t| !t.contains("Loading plug-ins")), "{:?}", status(&rig));
+    let params = rig.mixer().params.unwrap();
+    assert!(params.editor.is_some() && !params.plugin_rows.is_empty(), "its controls once it runs");
 }

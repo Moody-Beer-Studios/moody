@@ -111,6 +111,7 @@ mod mac {
         rig.text(search);
         rig.key(Key::Enter, NONE);
         rig.wait(0.05);
+        rig.loaded();
         let id = rig.tracks()[0].props.fx.last().unwrap().id;
         assert!(rig.app.plugins().is_running(id));
         id

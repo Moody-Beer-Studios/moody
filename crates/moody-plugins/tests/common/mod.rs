@@ -14,6 +14,9 @@ pub const PARAM_THREAD_ERRORS: u32 = 2;
 pub const PARAM_LATENCY: u32 = 3;
 pub const PARAM_ACTIVATIONS: u32 = 4;
 pub const PARAM_RESTART: u32 = 5;
+/// How long a bundle whose name has `slow` in it takes over its entry and over making an
+/// instance, in both test plug-ins.
+pub const SLOW_MS: u64 = 300;
 
 pub mod studio;
 

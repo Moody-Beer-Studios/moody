@@ -212,10 +212,14 @@ impl Rack {
 
     /// The instance for `slot`: the one it had, or a new one, prepared and set up. A slot
     /// whose id was already used in this compile (a document that copied one) gets an
-    /// instance of its own that is not kept.
+    /// instance of its own that is not kept; a hosted plug-in's passes its input through, as
+    /// plug-ins load in the background for the slot that owns the id.
     pub(crate) fn fx(&mut self, slot: &FxSlot) -> Option<Made> {
         let params = param_ids(&slot.kind);
         let twice = !self.used_fx.insert(slot.id);
+        if twice && matches!(slot.kind, FxKind::Plugin { .. }) {
+            return None;
+        }
         if !twice && self.held.contains(&slot.id) {
             return None;
         }

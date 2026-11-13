@@ -313,6 +313,7 @@ mod mac {
         // Back with an undo, closed; open again, then the project goes with it open.
         assert!(s.session.undo());
         s.frame();
+        s.loaded();
         assert!(s.plugins.is_running(fx) && !s.plugins.editor_is_open(fx));
         assert_eq!(s.plugins.open_editor(fx, "Test Editor — Track"), Ok(true));
         // The bundle must outlive the studio, to be asked for its calls.
@@ -613,6 +614,7 @@ mod mac {
             assert_eq!(count(&vst3_gui_calls(&path), "removed"), 1);
             assert!(s.session.undo());
             s.frame();
+            s.loaded();
             assert_eq!(s.plugins.open_editor(fx, "Test Editor — Track"), Ok(true));
             let _dirs = std::mem::take(&mut s.dirs);
             drop(s);

@@ -67,6 +67,15 @@ pub fn config(dir: PathBuf, cache: PathBuf) -> ScanConfig {
     config
 }
 
+/// Both test plug-ins in their slow mode, which takes `SLOW_MS` over loading the library and
+/// over making each instance, in a directory of their own. Their plug-ins are the same.
+pub fn slow() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    bundle(dir.path(), "moody-slow");
+    vst3_bundle(dir.path(), "moody-slow");
+    dir
+}
+
 /// Both test plug-ins, CLAP and VST3, in a directory of their own.
 pub fn both() -> tempfile::TempDir {
     let (dir, _) = plugins();
@@ -80,8 +89,16 @@ impl Studio {
         Studio::with(both(), Session::new(Project::new()))
     }
 
-    /// As `new`, with `session` as the project. The plug-ins live in `plugin_dir`.
+    /// As `new`, with `session` as the project, its plug-ins loaded. The plug-ins live in
+    /// `plugin_dir`.
     pub fn with(plugin_dir: tempfile::TempDir, session: Session) -> Studio {
+        let mut studio = Studio::opening(plugin_dir, session);
+        studio.loaded();
+        studio
+    }
+
+    /// As `with`, after the first frame, while the project's plug-ins load.
+    pub fn opening(plugin_dir: tempfile::TempDir, session: Session) -> Studio {
         let cache = tempfile::tempdir().unwrap();
         let mut plugins = Plugins::new(config(plugin_dir.path().into(), cache.path().into()));
         plugins.wait_for_scan();
@@ -139,10 +156,23 @@ impl Studio {
         heard
     }
 
-    /// Runs an action as the window does: plug-in states into the document first.
+    /// Runs an action as the window does (plug-in states into the document first), and waits
+    /// for the plug-ins it has the engine load.
     pub fn act(&mut self, id: &str, args: Value) {
+        self.act_now(id, args);
+        self.loaded();
+    }
+
+    /// As `act`, without waiting for plug-ins to load: the frame the window runs.
+    pub fn act_now(&mut self, id: &str, args: Value) {
         self.plugins.store_states(&mut self.session);
         self.session.run(id, args).unwrap_or_else(|e| panic!("{id}: {e}"));
+        self.frame();
+    }
+
+    /// Waits for the plug-ins being loaded, and runs the frame that puts them in the engine.
+    pub fn loaded(&mut self) {
+        self.plugins.wait_for_loads();
         self.frame();
     }
 

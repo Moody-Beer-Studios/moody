@@ -172,6 +172,21 @@ Decisions:
   what the processor reports goes to the controller in `tick`, as VST3 leaves to the host.
   The slot's state is the component's and the controller's in a small container (`MVS3`,
   a version, then each as a length and bytes); CLAP's states are the plug-in's own bytes.
+- Loading is in the background of the window (`load.rs`, `PluginLoad`). When the engine
+  asks for a slot's instance and there is none, a load starts and the slot passes the sound
+  through. A worker thread opens the library: `dlopen`, and the module's entry and factory
+  (CLAP's `init` and `get_factory`, which CLAP lets any thread call; VST3's `bundleEntry`
+  and `GetPluginFactory`, which VST3 gives no thread). What the formats keep to the main
+  thread is cut into phases, one per frame and never two loads in one frame: CLAP creates,
+  then `init`s; VST3 creates the component, `initialize`s it, then makes and connects the
+  controller; then the slot's state is restored. The `tick` after that the engine compiles
+  again and takes it, activating it (`prepare`) and compensating its latency. Measured on
+  Helix Native (warm): entry 1.1 s and factory 0.55 s on the worker; `createInstance` 0.06–
+  0.2 s, `initialize` 1.8 s and state 0.05 s on the main thread, each a frame of its own;
+  a second instance shares the module. A load whose slot leaves the project is given up; a
+  ready one the compile does not ask for (its composition is not played) goes, its state
+  kept. A save writes a loading slot's state only when it is newer than the document's; a
+  render waits for the loads (`wait_for_loads`); an editor of a loading slot says so.
 - In the document a plug-in is an fx kind of its own: format, id, name (so a missing one
   can be shown) and its state in base64. Moody never reads the state, so a plug-in that is
   not installed, or not an effect, or fails to load, keeps its slot and state byte for
@@ -179,7 +194,8 @@ Decisions:
 - `Plugins` (moody-plugins) lives on the main thread and owns every plug-in's main-thread
   handle; the engine gets the audio half through its fx factory, which is not `Send`: the
   compile thread is the plug-ins' main thread, and activation (in `prepare`) asserts it in
-  debug builds. Handles whose audio half is gone (dropped with the last plan that held it,
+  debug builds. The factory never loads: it hands over an instance that has loaded, or
+  starts a load and answers none. A slot whose id a document repeats gets an instance once. Handles whose audio half is gone (dropped with the last plan that held it,
   on the main thread) are let go of in `tick`.
 - Settings live in the running instance; the slot's state is a copy, written before every
   action and every save (so duplicates and copies carry it) without an undo step. A change

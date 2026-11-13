@@ -174,6 +174,12 @@ impl Rig {
         heard
     }
 
+    /// Waits for the plug-ins being loaded, and runs the frame that puts them in the engine.
+    pub fn loaded(&mut self) {
+        self.app.plugins().wait_for_loads();
+        self.frame(vec![], NONE);
+    }
+
     /// Whether some piece of text drawn in the last frame is `text`.
     pub fn shows(&self, text: &str) -> bool {
         self.texts().iter().any(|(_, t)| t == text)
@@ -663,6 +669,12 @@ impl Rig {
 /// as `moody-plugins`' tests build it: once per test binary, as tests running side by side
 /// would otherwise copy it while another's cargo writes it.
 pub fn test_plugin(dir: &Path) -> PathBuf {
+    test_plugin_named(dir, "moody-test")
+}
+
+/// As `test_plugin`, in a bundle called `name`, which sets its mode: one with `slow` in it
+/// takes 300 ms over its entry and over making each instance.
+pub fn test_plugin_named(dir: &Path, name: &str) -> PathBuf {
     static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     let library = BUILT.get_or_init(|| {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -678,14 +690,16 @@ pub fn test_plugin(dir: &Path) -> PathBuf {
         let name = format!("{}moody_test_clap{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
         target.join("debug").join(name)
     });
-    let path = dir.join("moody-test.clap");
+    let path = dir.join(format!("{name}.clap"));
     if cfg!(target_os = "macos") {
         let macos = path.join("Contents").join("MacOS");
         std::fs::create_dir_all(&macos).unwrap();
-        std::fs::copy(library, macos.join("moody-test")).unwrap();
-        let plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
-             <key>CFBundleExecutable</key><string>moody-test</string>\
-             <key>CFBundlePackageType</key><string>BNDL</string></dict></plist>\n";
+        std::fs::copy(library, macos.join(name)).unwrap();
+        let plist = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+             <key>CFBundleExecutable</key><string>{name}</string>\
+             <key>CFBundlePackageType</key><string>BNDL</string></dict></plist>\n"
+        );
         std::fs::write(path.join("Contents").join("Info.plist"), plist).unwrap();
     } else {
         std::fs::create_dir_all(dir).unwrap();
@@ -735,17 +749,23 @@ impl Rig {
     /// cache is primed as a scan would leave it, so no helper process is needed and no
     /// plug-in of this machine is looked at.
     pub fn with_plugins(test: &str, audio: bool, settings: Option<&str>) -> Self {
-        Self::with_plugin_bundles(test, audio, settings, false)
+        Self::with_plugin_bundles(test, audio, settings, false, "moody-test")
     }
 
     /// As `with_plugins`, with the VST3 test plug-in installed beside the CLAP one.
     pub fn with_vst3_plugins(test: &str) -> Self {
-        Self::with_plugin_bundles(test, true, None, true)
+        Self::with_plugin_bundles(test, true, None, true, "moody-test")
     }
 
-    fn with_plugin_bundles(test: &str, audio: bool, settings: Option<&str>, vst3: bool) -> Self {
+    /// As `with_plugins` on the simulated device, with the CLAP test plug-in in its slow
+    /// mode: making an instance takes 300 ms, a frame of its own.
+    pub fn with_slow_plugins(test: &str, settings: Option<&str>) -> Self {
+        Self::with_plugin_bundles(test, true, settings, false, "moody-slow")
+    }
+
+    fn with_plugin_bundles(test: &str, audio: bool, settings: Option<&str>, vst3: bool, name: &str) -> Self {
         let home = scratch(&format!("{test}-home"));
-        let mut bundles = vec![test_plugin(&home.join("CLAP"))];
+        let mut bundles = vec![test_plugin_named(&home.join("CLAP"), name)];
         if vst3 {
             bundles.push(test_vst3_plugin(&home.join("CLAP")));
         }

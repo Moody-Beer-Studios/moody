@@ -102,3 +102,27 @@ fn the_mix_path_with_a_hosted_vst3_plugin_never_allocates_on_the_audio_thread() 
     assert_eq!(s.value(fx, PARAM_THREAD_ERRORS), Some(0.0));
     assert!(s.value(fx, PARAM_ACTIVATIONS).unwrap() >= 2.0, "it was restarted");
 }
+
+#[test]
+fn the_mix_path_never_allocates_on_the_audio_thread_while_plugins_load() {
+    let mut s = Studio::with(slow(), moody_core::Session::new(moody_model::Project::new()));
+    let a = s.track(s.noise, |_| {});
+    s.engine.set_loop(Some((0.0, 1.0)));
+    s.engine.play();
+    s.wait(0.02);
+    for g in [CLAP, VST3] {
+        s.act_now("fx.add", json!({ "kind": g.key, "track": a.to_string() }));
+    }
+    // Played through both loads, each slot passing the sound through and then swapped in.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while s.plugins.loading().is_some() || s.plugins.load_due() {
+        assert!(std::time::Instant::now() < deadline);
+        s.wait(0.02);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    for _ in 0..5 {
+        s.wait(0.02);
+    }
+    assert!(s.fx(a).iter().all(|f| s.plugins.is_running(f.id)));
+    assert!(s.engine.take_peak()[0] > 0.0);
+}

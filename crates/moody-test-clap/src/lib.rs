@@ -20,7 +20,9 @@
 //!
 //! Setting `MOODY_TEST_CLAP` to `crash` or `hang`, or naming the bundle so that its file name
 //! contains `crash` or `hang`, makes loading the bundle kill the process or never return. The
-//! bundle name is what tests use, as it needs no change to the environment.
+//! bundle name is what tests use, as it needs no change to the environment. One whose name
+//! contains `slow` takes `SLOW_MS` over its entry's `init` and over creating each plug-in, as
+//! big plug-ins take long to load.
 
 #![allow(non_upper_case_globals)]
 
@@ -119,6 +121,16 @@ static DESCRIPTORS: [clap_plugin_descriptor; 7] = [
 /// Whether this copy of the library offers the plug-ins with editors.
 static EDITORS: AtomicBool = AtomicBool::new(false);
 
+/// How long a `slow` bundle takes over its entry and over creating a plug-in.
+pub const SLOW_MS: u64 = 300;
+static SLOW: AtomicBool = AtomicBool::new(false);
+
+fn dawdle() {
+    if SLOW.load(Ordering::Relaxed) {
+        std::thread::sleep(std::time::Duration::from_millis(SLOW_MS));
+    }
+}
+
 /// How many of `DESCRIPTORS` a bundle without editors offers: all but the last three.
 const WITHOUT_EDITORS: usize = 4;
 
@@ -196,6 +208,8 @@ unsafe extern "C" fn entry_init(path: *const c_char) -> bool {
         }
     }
     EDITORS.store(name.contains("editor"), Ordering::Relaxed);
+    SLOW.store(name.contains("slow"), Ordering::Relaxed);
+    dawdle();
     true
 }
 
@@ -281,6 +295,7 @@ unsafe extern "C" fn factory_create(
     host: *const clap_host,
     id: *const c_char,
 ) -> *const clap_plugin {
+    dawdle();
     // SAFETY: the host passes a nul-terminated id.
     let id = unsafe { CStr::from_ptr(id) };
     let Some(index) = DESCRIPTORS[..offered()].iter().position(|d| unsafe { CStr::from_ptr(d.id) } == id) else {

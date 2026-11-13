@@ -1981,10 +1981,14 @@ impl App {
                 None => String::new(),
             };
             let undo = self.session.undo_title().map(|t| format!(" · undo: {t}")).unwrap_or_default();
-            let loading = match self.loader.waiting {
+            let mut loading = match self.loader.waiting {
                 0 => String::new(),
                 n => format!("loading {n} audio file{} · ", if n == 1 { "" } else { "s" }),
             };
+            let plugins = self.plugins.loading();
+            if let Some((n, of)) = plugins {
+                loading = format!("Loading plug-ins: {n} of {of} · {loading}");
+            }
             let text = format!(
                 "{loading}{device}{input}{undo} · ui {:.1} ms · start {:.0} ms",
                 self.cpu_ms,
@@ -1997,6 +2001,14 @@ impl App {
             }
             if self.audio && self.engine.input_missing() {
                 notices.push("no audio input — waiting for it".to_string());
+            }
+            // What is heard is not the mix yet: said where it cannot be missed.
+            if let Some((n, of)) = plugins.filter(|_| self.playing || self.recording.is_some()) {
+                let left = of + 1 - n;
+                notices.push(match left {
+                    1 => "1 plug-in still loading — its slot plays dry".to_string(),
+                    _ => format!("{left} plug-ins still loading — their slots play dry"),
+                });
             }
             if self.settings.text("monitoring") != "off"
                 && let Some(why) = self.engine.monitor_problem()

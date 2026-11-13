@@ -17,9 +17,14 @@ use serde_json::json;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// What the id of a palette line that adds an effect starts with; the effect's key follows.
 pub(crate) const EFFECT: &str = "effect:";
+
+/// How often the window draws while plug-ins load and wait for their workers: enough for a
+/// calm loading mark, little work.
+const LOADING_FRAME: Duration = Duration::from_millis(100);
 
 /// The host, with the scan of `dirs` starting in the background and its cache in
 /// `cache_dir`, beside the peaks.
@@ -83,6 +88,14 @@ impl App {
         if let Some(wait) = self.plugins.editor_wake() {
             ctx.request_repaint_after(wait);
         }
+        // A load moves on a phase a frame, so the window comes round at once while one has
+        // work here; while it waits for its worker (which wakes the window when done), often
+        // enough for the loading marks to turn.
+        if self.plugins.load_due() {
+            ctx.request_repaint();
+        } else if self.plugins.loading().is_some() {
+            ctx.request_repaint_after(LOADING_FRAME);
+        }
     }
 
     /// Opens the editor of the plug-in in slot `fx` in a window of its own, titled with the
@@ -96,9 +109,10 @@ impl App {
         })
     }
 
-    /// `open_plugin_editor`, with why it failed to open as the error.
+    /// `open_plugin_editor`, with why it failed to open as the error: that it is still
+    /// loading, say.
     fn try_open_editor(&mut self, fx: FxId) -> Result<bool, String> {
-        if !self.plugins.is_running(fx) {
+        if !self.plugins.is_running(fx) && !self.plugins.is_loading(fx) {
             return Ok(false);
         }
         let title = editor_title(self.session.project(), fx).unwrap_or_else(|| "Plug-in".into());
