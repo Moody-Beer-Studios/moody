@@ -1,0 +1,607 @@
+//! The detail column: the parameters of the fx open beside the strips, a built-in's picture
+//! of itself or a plug-in's list, laid out, pressed and drawn.
+
+use super::*;
+
+impl App {
+    /// How wide the panel of `fx` is: a built-in with a picture of frequencies wants room.
+    pub(super) fn panel_w(&self, fx: FxId) -> f32 {
+        match self.find_fx(fx).and_then(|(_, slot)| builtin_name(&slot)) {
+            Some(name) => fxview::panel_width(name),
+            None => PARAMS_W,
+        }
+    }
+
+    pub(super) fn params_layout(&self, fx: FxId, rect: Rect) -> ParamsLayout {
+        let slot = self.find_fx(fx).map(|(_, slot)| slot);
+        let mut layout = ParamsLayout {
+            fx,
+            rect,
+            view: None,
+            rows: Vec::new(),
+            plugin_rows: Vec::new(),
+            headings: Vec::new(),
+            list: Rect::NOTHING,
+            list_h: 0.0,
+            editor: None,
+            filter: None,
+        };
+        if slot.as_ref().is_some_and(is_plugin) && self.plugins.is_running(fx) {
+            self.plugin_layout(&mut layout);
+        } else if let Some(slot) = &slot {
+            self.builtin_layout(&mut layout, slot);
+        }
+        layout
+    }
+
+    /// A built-in's picture under the head, and its rows below it, with a heading where
+    /// a group of them starts; the rows scroll under the wheel when they do not all fit.
+    fn builtin_layout(&self, layout: &mut ParamsLayout, slot: &FxSlot) {
+        let Some((descs, _)) = slot_params(slot) else { return };
+        let rect = layout.rect;
+        let mut top = rect.top() + PARAMS_HEAD;
+        let view_h = builtin_name(slot).map_or(0.0, |name| fxview::view_height(name, rect.bottom() - top));
+        if view_h > 0.0 {
+            let view = Rect::from_min_max(pos2(rect.left() + 8.0, top + 2.0), pos2(rect.right() - 8.0, top + 2.0 + view_h));
+            layout.view = Some(view);
+            top = view.bottom() + 4.0;
+        }
+        let list = Rect::from_min_max(pos2(rect.left() + 1.0, top), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
+        let mut lines: Vec<(Option<&'static str>, &'static str, f32)> = Vec::new();
+        let mut group = "";
+        for desc in descs {
+            if desc.group != group {
+                lines.push((None, desc.group, HEADING_H));
+                group = desc.group;
+            }
+            lines.push((Some(desc.name), "", PARAM_H));
+        }
+        let spans = crate::scroll::Spans::stacked(lines.iter().map(|l| l.2), 2.0, 0.0);
+        layout.list_h = spans.total;
+        for ((name, heading, h), at) in lines.iter().zip(spans.place(list.height(), self.mixer.param_scroll)) {
+            let Some(at) = at else { continue };
+            let row = Rect::from_min_max(pos2(rect.left() + 8.0, list.top() + at), pos2(rect.right() - 8.0, list.top() + at + h));
+            match name {
+                Some(name) => layout.rows.push((name, row)),
+                None => layout.headings.push((heading.to_string(), row)),
+            }
+        }
+        layout.list = list;
+    }
+
+    /// The tools and the rows of a running plug-in's panel.
+    fn plugin_layout(&self, layout: &mut ParamsLayout) {
+        let rect = layout.rect;
+        let top = rect.top() + PARAMS_HEAD;
+        let editor = Rect::from_min_size(pos2(rect.left() + 8.0, top + 2.0), vec2(74.0, 18.0));
+        let list = Rect::from_min_max(pos2(rect.left() + 1.0, top + TOOLS_H), pos2(rect.right() - 1.0, rect.bottom() - 4.0));
+        let height = |lines: &[PanelLine]| lines.iter().map(PanelLine::height).sum::<f32>() + 4.0;
+        let shown = || self.mixer.plugin_params.iter().filter(|p| !p.hidden);
+        let all = panel_lines(shown());
+        let filter = self.mixer.filter.text().trim();
+        // The filter is there when it is needed, and stays while it is used.
+        let filtered = height(&all) > list.height() || !filter.is_empty() || self.mixer.filtering;
+        let lines = if filter.is_empty() { all } else { panel_lines(shown().filter(|p| param_matches(p, filter))) };
+        let spans = crate::scroll::Spans::stacked(lines.iter().map(PanelLine::height), 2.0, 0.0);
+        layout.list_h = spans.total;
+        for (line, at) in lines.iter().zip(spans.place(list.height(), self.mixer.param_scroll)) {
+            let Some(at) = at else { continue };
+            let y = list.top() + at;
+            let row = Rect::from_min_max(pos2(rect.left() + 8.0, y), pos2(rect.right() - 8.0, y + line.height()));
+            match line {
+                PanelLine::Heading(module) => layout.headings.push((module.to_string(), row)),
+                PanelLine::Param(param) => layout.plugin_rows.push((param.id, row)),
+            }
+        }
+        layout.editor = Some(editor);
+        layout.filter = filtered
+            .then(|| Rect::from_min_max(pos2(editor.right() + 6.0, editor.top()), pos2(rect.right() - 8.0, editor.bottom())));
+        layout.list = list;
+    }
+
+    /// Opens the parameters of `fx` in the detail column, in place of what was open there,
+    /// or closes it: a panel opened anew starts at its top, unfiltered, and its strip is
+    /// brought into sight beside the column.
+    pub(crate) fn open_params(&mut self, fx: Option<FxId>) {
+        if self.mixer.open_fx != fx {
+            self.mixer.param_scroll = 0.0;
+            self.mixer.filter = TextField::default();
+            self.mixer.filtering = false;
+            self.mixer.reveal = fx.is_some();
+        }
+        self.mixer.open_fx = fx;
+    }
+
+    /// Takes in what the open built-in measures: the spectrum of an EQ or an analyser, so
+    /// that its averaging and peaks run in the window's time; and redraws often while the
+    /// sound runs, so that meters move. Ends a Q set by the wheel once the wheel rests.
+    pub(super) fn read_open_fx(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        if self.mixer.wheel_q.is_some_and(|(.., at)| now - at > WHEEL_REST) {
+            self.mixer.wheel_q = None;
+            self.session.commit_preview();
+        }
+        if self.mixer.wheel_q.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(WHEEL_REST));
+        }
+        let open = self.mixer.open_fx;
+        self.mixer.spectra.retain(|id, _| Some(*id) == open);
+        let Some((fx, slot)) = open.and_then(|fx| self.find_fx(fx).map(|(_, slot)| (fx, slot))) else { return };
+        let Some(readout) = self.engine.fx_readout(fx) else { return };
+        let average = match (builtin_name(&slot), slot_params(&slot)) {
+            (Some("eq"), _) => Some(analyser::average_secs(2.0)),
+            (Some("analyser"), Some((descs, values))) => {
+                Some(analyser::average_secs(value_of(descs, values)(analyser::AVERAGING)))
+            }
+            _ => None,
+        };
+        if let Some(average) = average {
+            self.mixer.spectra.entry(fx).or_default().update(&readout, average, now);
+        }
+        if self.engine.playing() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        }
+    }
+
+    /// Where the handle of band `band` (from 0) of the open EQ is drawn.
+    pub fn eq_handle(&self, band: usize) -> Option<Pos2> {
+        let params = self.mixer_layout()?.params?;
+        let bands = self.find_fx(params.fx).and_then(|(_, slot)| eq_bands(&slot))?;
+        fxview::eq_handles(&fxview::eq_plot(params.view?), &bands).get(band).copied()
+    }
+
+    /// The loudest level in the spectrum the open built-in shows, dB, and how many times
+    /// it has taken in new sound: what a test can tell of a picture that moves.
+    pub fn open_spectrum(&self) -> Option<(f32, u64)> {
+        let spectrum = self.mixer.spectra.get(&self.mixer.open_fx?)?;
+        Some((spectrum.db.iter().copied().fold(f32::MIN, f32::max), spectrum.takes()))
+    }
+
+    /// The spectrum of the open built-in, if it shows one.
+    pub(crate) fn spectrum_of(&self, fx: FxId) -> Option<&Spectrum> {
+        self.mixer.spectra.get(&fx)
+    }
+
+    /// Forgets the peaks the open analyser holds.
+    fn clear_peaks(&mut self, fx: FxId) {
+        if let Some(spectrum) = self.mixer.spectra.get_mut(&fx) {
+            spectrum.clear_peaks();
+        }
+    }
+
+    /// While the filter of a plug-in's parameters is being typed into, all typing goes to
+    /// it; Enter or Escape leaves it, keeping what was typed.
+    pub(crate) fn filter_input(&mut self, events: &[egui::Event]) {
+        for event in events {
+            match event {
+                egui::Event::Text(text) | egui::Event::Paste(text) => {
+                    self.mixer.filter.insert(text);
+                    self.mixer.param_scroll = 0.0;
+                }
+                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
+                    egui::Key::Enter | egui::Key::Escape => self.mixer.filtering = false,
+                    key => {
+                        if self.mixer.filter.key(key, *modifiers) {
+                            self.mixer.param_scroll = 0.0;
+                        }
+                    }
+                },
+                _ => {}
+            }
+        }
+    }
+
+    /// What the parameters of the open plug-in are filtered by, while its filter is shown.
+    pub fn param_filter(&self) -> Option<&str> {
+        self.mixer.filtering.then(|| self.mixer.filter.text())
+    }
+
+    pub(super) fn press_param(&mut self, p: Pos2, params: &ParamsLayout, now: f64) {
+        let Some((_, slot)) = self.find_fx(params.fx) else { return };
+        if is_plugin(&slot) {
+            return self.press_plugin_param(p, params, now);
+        }
+        let Some((descs, values)) = slot_params(&slot) else { return };
+        if let Some(view) = params.view.filter(|v| v.contains(p)) {
+            return self.press_view(p, view, params.fx, &slot, now);
+        }
+        if !params.list.contains(p) {
+            return;
+        }
+        let Some((name, row)) = params.rows.iter().find(|(_, r)| r.contains(p)) else { return };
+        let Some(desc) = descs.iter().find(|d| d.name == *name).copied() else { return };
+        let value = values.get(desc.name).copied().unwrap_or(desc.default);
+        let set = |app: &mut App, value: f64| {
+            app.act("fx.set_param", json!({ "fx": params.fx.to_string(), "param": desc.name, "value": value }))
+        };
+        match desc.unit {
+            Unit::Toggle => set(self, if value >= 0.5 { 0.0 } else { 1.0 }),
+            // A choice steps on to the next with each click, round to the first.
+            Unit::Choice(names) => set(self, ((value.round() as usize + 1) % names.len()) as f64),
+            _ if self.double(Clicked::Param(params.fx, desc.name), now) => {
+                self.finish_level_edit(false);
+                set(self, desc.default);
+            }
+            _ => {
+                let on_value = value_rect(*row).contains(p);
+                self.mixer.press = MixPress::Param { fx: params.fx, desc, at: p.x, orig: value, span: row.width(), on_value };
+            }
+        }
+    }
+
+    /// A press on a built-in's picture: an EQ band's handle to drag (twice resets the
+    /// band), a loudness meter's Reset, an analyser's held peaks let go.
+    fn press_view(&mut self, p: Pos2, view: Rect, fx: FxId, slot: &FxSlot, now: f64) {
+        match builtin_name(slot) {
+            Some("eq") => {
+                let Some(bands) = eq_bands(slot) else { return };
+                let plot = fxview::eq_plot(view);
+                let Some(band) = fxview::eq_band_at(&plot, &bands, p) else { return };
+                if self.double(Clicked::EqBand(fx, band), now) {
+                    let defaults = eq::PARAMS[band * eq::PER_BAND as usize..(band + 1) * eq::PER_BAND as usize]
+                        .iter()
+                        .map(|d| format!("{}={}", d.name, d.default))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    self.act("fx.set_params", json!({ "fx": fx.to_string(), "values": defaults }));
+                    return;
+                }
+                let b = bands[band];
+                self.mixer.press = MixPress::EqBand { fx, band, at: p, orig: (b.freq, b.gain, b.q), plot };
+                self.scroll_to_group(fx, band);
+            }
+            Some("loudness") if fxview::loudness_reset(view).contains(p) => {
+                if let Some(readout) = self.engine.fx_readout(fx) {
+                    readout.request_reset();
+                }
+            }
+            Some("analyser") => self.clear_peaks(fx),
+            _ => {}
+        }
+    }
+
+    /// The EQ band whose handle is under `p` in the open panel.
+    pub(super) fn eq_handle_at(&self, layout: &MixerLayout, p: Pos2) -> Option<(FxId, usize)> {
+        let params = layout.params.as_ref()?;
+        let view = params.view.filter(|v| v.contains(p))?;
+        let bands = self.find_fx(params.fx).and_then(|(_, slot)| eq_bands(&slot))?;
+        fxview::eq_band_at(&fxview::eq_plot(view), &bands, p).map(|band| (params.fx, band))
+    }
+
+    /// Scrolls the open panel's rows to the group of band `band`, as its handle is taken.
+    fn scroll_to_group(&mut self, fx: FxId, band: usize) {
+        let Some(slot) = self.find_fx(fx).map(|(_, slot)| slot) else { return };
+        let Some((descs, _)) = slot_params(&slot) else { return };
+        let mut y = 0.0;
+        let mut group = "";
+        for desc in descs {
+            if desc.group != group {
+                if desc.id / eq::PER_BAND == band as u32 {
+                    self.mixer.param_scroll = y;
+                    return;
+                }
+                group = desc.group;
+                y += HEADING_H;
+            }
+            y += PARAM_H;
+        }
+    }
+
+    /// A click on the EQ thumbnail of a strip opens its first EQ, or adds one at the head
+    /// of its chain and opens that.
+    pub(super) fn press_thumbnail(&mut self, track: Option<TrackId>) {
+        if let Some(slot) = chain_of(self, track).iter().find(|s| builtin_name(s) == Some("eq")) {
+            let fx = slot.id;
+            self.open_params(if self.mixer.open_fx == Some(fx) { None } else { Some(fx) });
+            return;
+        }
+        if let Some(id) = track {
+            self.select_only(id);
+        }
+        self.act("fx.add", json!({ "kind": "eq", "track": chain_arg(track), "index": 0 }));
+        if let Some(slot) = chain_of(self, track).iter().find(|s| builtin_name(s) == Some("eq")) {
+            let fx = slot.id;
+            self.open_params(Some(fx));
+        }
+    }
+
+    /// Sets the Q of the EQ band under `p` by the wheel, as one step once it rests.
+    pub(super) fn wheel_q(&mut self, fx: FxId, band: usize, dy: f32, now: f64) {
+        let Some(slot) = self.find_fx(fx).map(|(_, slot)| slot) else { return };
+        let Some(bands) = eq_bands(&slot) else { return };
+        let orig = match self.mixer.wheel_q {
+            Some((f, b, orig, _)) if f == fx && b == band => orig,
+            _ => {
+                if self.mixer.wheel_q.take().is_some() {
+                    self.session.commit_preview();
+                }
+                bands[band].q
+            }
+        };
+        let desc = eq::PARAMS[band * eq::PER_BAND as usize + eq::Q as usize];
+        let q = desc.value_at(desc.position(bands[band].q) + (dy / 600.0) as f64);
+        self.mixer.wheel_q = Some((fx, band, orig, now));
+        self.preview("fx.set_param", json!({ "fx": fx.to_string(), "param": desc.name, "value": q }));
+    }
+
+    /// The parameter of the open plug-in under `p` that can be set: not one it only reports.
+    pub(super) fn settable_param_at(&self, params: &ParamsLayout, p: Pos2) -> Option<(u32, Rect)> {
+        if !params.list.contains(p) {
+            return None;
+        }
+        let (id, row) = params.plugin_rows.iter().find(|(_, r)| r.contains(p))?;
+        let info = self.mixer.plugin_params.iter().find(|i| i.id == *id)?;
+        (!info.read_only).then_some((*id, *row))
+    }
+
+    fn press_plugin_param(&mut self, p: Pos2, params: &ParamsLayout, now: f64) {
+        let fx = params.fx;
+        if params.editor.is_some_and(|r| r.contains(p)) {
+            return self.open_editor_of(fx);
+        }
+        if params.filter.is_some_and(|r| r.contains(p)) {
+            self.mixer.filtering = true;
+            return;
+        }
+        let Some((id, row)) = self.settable_param_at(params, p) else { return };
+        let Some(info) = self.mixer.plugin_params.iter().find(|i| i.id == id).cloned() else { return };
+        if self.double(Clicked::PluginParam(fx, id), now) {
+            self.plugins.set_param(fx, id, info.default);
+            return;
+        }
+        let value = self.plugins.param_value(fx, id).unwrap_or(info.default);
+        let (range, stepped, span) = ((info.min, info.max), info.stepped, row.width());
+        self.mixer.press = MixPress::PluginParam { fx, id, at: p.x, orig: value, value, range, stepped, span };
+    }
+
+    pub(super) fn draw_params(&self, painter: &Painter, params: &ParamsLayout) {
+        let t = &self.theme;
+        painter.rect_filled(params.rect, 4.0, t.panel);
+        painter.rect_stroke(params.rect, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+        let Some((chain, slot)) = self.find_fx(params.fx) else { return };
+        let head = pos2(params.rect.left() + 10.0, params.rect.top() + PARAMS_HEAD * 0.5 + 2.0);
+        // The column is not beside the strip, so the head says whose fx it is.
+        let owner = match chain {
+            Some(id) => self.session.project().track(id).map_or(String::new(), |t| t.props.name.clone()),
+            None if self.monitor_slot(params.fx).is_some() => "Monitor".into(),
+            None => "Master".into(),
+        };
+        // The fx's name first; "bypassed" and whose it is after it, in what room is left.
+        let right = params.rect.right() - 10.0;
+        let small = FontId::proportional(10.0);
+        let mut words = Vec::new();
+        if slot.bypass {
+            words.push(("bypassed".to_string(), small.clone(), t.faint));
+        }
+        words.push((owner, small.clone(), t.dim));
+        let title = crate::scroll::fitted(painter, slot_title(&slot), FontId::proportional(12.0), t.text, right - head.x - 60.0);
+        let mut x = head.x + title.size().x + 8.0;
+        painter.galley(pos2(head.x, head.y - title.size().y * 0.5), title, t.text);
+        for (text, font, ink) in words {
+            if right - x < 24.0 || text.is_empty() {
+                break;
+            }
+            let galley = crate::scroll::fitted(painter, text, font, ink, right - x);
+            let w = galley.size().x;
+            painter.galley(pos2(x, head.y - galley.size().y * 0.5), galley, ink);
+            x += w + 8.0;
+        }
+        if is_plugin(&slot) {
+            return self.draw_plugin_params(painter, params, &slot);
+        }
+        let Some((descs, values)) = slot_params(&slot) else {
+            let at = pos2(head.x, head.y + PARAMS_HEAD);
+            painter.text(at, Align2::LEFT_CENTER, "no parameters Moody can show", FontId::proportional(10.0), t.faint);
+            return;
+        };
+        let name = builtin_name(&slot).unwrap_or("");
+        if let Some(view) = params.view {
+            self.draw_view(painter, view, params.fx, &slot, name);
+        }
+        let dragged = match &self.mixer.press {
+            MixPress::Param { desc, .. } => Some(desc.name),
+            _ => None,
+        };
+        let list = painter.with_clip_rect(params.list.intersect(painter.clip_rect()));
+        let small = FontId::proportional(10.0);
+        for (heading, row) in &params.headings {
+            let y = row.bottom() - 6.0;
+            let words = list.text(pos2(row.left(), y), Align2::LEFT_BOTTOM, heading, small.clone(), t.faint);
+            list.line_segment([pos2(words.right() + 6.0, y - 5.0), pos2(row.right(), y - 5.0)], Stroke::new(1.0, t.line));
+        }
+        let editing = self.mixer.edit.as_ref().and_then(|e| e.param.filter(|(fx, _)| *fx == params.fx).map(|(_, d)| (d.name, e)));
+        for (name_of_row, row) in &params.rows {
+            let Some(desc) = descs.iter().find(|d| d.name == *name_of_row) else { continue };
+            let value = values.get(desc.name).copied().unwrap_or(desc.default);
+            let text = fxview::param_text(name, desc, value);
+            let mid = row.top() + 11.0;
+            list.text(pos2(row.left(), mid), Align2::LEFT_CENTER, desc.title, FontId::proportional(11.0), t.dim);
+            if let Some((_, edit)) = editing.filter(|(n, _)| n == name_of_row) {
+                let field = value_rect(*row).shrink2(vec2(0.0, 1.0));
+                list.rect_filled(field, 3.0, t.bg);
+                list.rect_stroke(field, 3.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+                let at = pos2(field.left() + 4.0, field.center().y);
+                edit.text.paint(&list.with_clip_rect(field), at, FontId::monospace(11.0), t.text, t.accent, t.selection());
+                continue;
+            }
+            if desc.unit.stepped() {
+                let on = desc.unit == Unit::Toggle && value >= 0.5;
+                let w = if desc.unit == Unit::Toggle { 40.0 } else { 96.0 };
+                let button = Rect::from_min_max(pos2(row.right() - w, mid - 8.0), pos2(row.right(), mid + 8.0));
+                list.rect_filled(button, 3.0, if on { t.accent } else { t.line });
+                list.text(button.center(), Align2::CENTER_CENTER, text, small.clone(), if on { t.bg } else { t.text });
+                continue;
+            }
+            let ink = if dragged == Some(desc.name) { t.accent } else { t.text };
+            list.text(pos2(row.right(), mid), Align2::RIGHT_CENTER, text, FontId::monospace(11.0), ink);
+            let bar = Rect::from_min_max(pos2(row.left(), row.top() + 22.0), pos2(row.right(), row.top() + 26.0));
+            let part = desc.position(value) as f32;
+            list.rect_filled(bar, 2.0, t.groove);
+            list.rect_filled(Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * part, bar.bottom())), 2.0, ink);
+            // Where the default is, so that it can be found again.
+            let home = bar.left() + bar.width() * desc.position(desc.default) as f32;
+            list.line_segment([pos2(home, bar.top() - 2.0), pos2(home, bar.bottom() + 2.0)], Stroke::new(1.0, t.faint));
+        }
+        self.draw_params_bar(painter, params);
+    }
+
+    /// How far down the rows of a panel are, when they do not all fit.
+    fn draw_params_bar(&self, painter: &Painter, params: &ParamsLayout) {
+        let (rect, list) = (params.rect, params.list);
+        let track = Rect::from_min_max(pos2(rect.right() - 4.0, list.top() + 2.0), pos2(rect.right() - 2.5, list.bottom() - 2.0));
+        crate::scroll::draw_bar(painter, &self.theme, track, list.height(), params.list_h, self.mixer.param_scroll);
+    }
+
+    /// A built-in's picture of itself, from its parameters and what it measures.
+    fn draw_view(&self, painter: &Painter, view: Rect, fx: FxId, slot: &FxSlot, name: &str) {
+        let t = &self.theme;
+        let Some((descs, values)) = slot_params(slot) else { return };
+        let value = value_of(descs, values);
+        let readout = self.engine.fx_readout(fx);
+        let rate = |at: usize| readout.as_ref().map_or(48_000.0, |r| r.get(at) as f64).max(8000.0);
+        match name {
+            "eq" => {
+                let Some(bands) = eq_bands(slot) else { return };
+                let held = match self.mixer.press {
+                    MixPress::EqBand { fx: f, band, .. } if f == fx => Some(band),
+                    _ => self.mixer.wheel_q.filter(|(f, ..)| *f == fx).map(|(_, band, ..)| band),
+                };
+                fxview::draw_eq(painter, t, view, &bands, rate(eq::RATE), self.spectrum_of(fx), held, slot.bypass);
+            }
+            "compressor" => fxview::draw_compressor(painter, t, view, &value, readout.as_deref()),
+            "limiter" => fxview::draw_limiter(painter, t, view, readout.as_deref()),
+            "reverb" => fxview::draw_reverb(painter, t, view, &value),
+            "analyser" => fxview::draw_analyser(painter, t, view, self.spectrum_of(fx), rate(analyser::RATE), &value),
+            "loudness" => fxview::draw_loudness(painter, t, view, readout.as_deref()),
+            _ => {}
+        }
+    }
+
+    /// A plug-in's panel below its head: why it does not run, or its tools and its
+    /// parameters, each with the plug-in's own text for its value.
+    fn draw_plugin_params(&self, painter: &Painter, params: &ParamsLayout, slot: &FxSlot) {
+        let t = &self.theme;
+        let fx = params.fx;
+        let rect = params.rect;
+        let small = FontId::proportional(10.0);
+        // A few lines of text across the panel, from `y`; returns where they end.
+        let say = |y: f32, text: &str, colour: Color32| {
+            let mut job = egui::text::LayoutJob::single_section(
+                text.to_string(),
+                egui::TextFormat::simple(FontId::proportional(11.0), colour),
+            );
+            job.wrap.max_width = rect.width() - 20.0;
+            let galley = painter.layout_job(job);
+            let bottom = y + galley.size().y;
+            painter.galley(pos2(rect.left() + 10.0, y), galley, colour);
+            bottom
+        };
+        let below = rect.top() + PARAMS_HEAD + 4.0;
+        if let Some(why) = self.why_missing(slot) {
+            let end = say(below, &why, t.text);
+            say(end + 8.0, "Its slot can still be bypassed, moved or removed.", t.faint);
+            return;
+        }
+        if self.plugins.is_loading(fx) {
+            let end = say(below, &format!("Loading {}…", slot.kind.name()), t.dim);
+            say(end + 8.0, "Its slot passes the sound through until then.", t.faint);
+            return;
+        }
+        let frozen = self
+            .find_fx(fx)
+            .is_some_and(|(chain, _)| chain.is_some_and(|t| self.freeze_state(t) == crate::freeze::FreezeState::Frozen));
+        if frozen && !self.plugins.is_running(fx) {
+            let end = say(below, "Unloaded: its track is frozen and plays what it rendered.", t.frozen);
+            say(end + 8.0, "Unfreeze the track to load it again, with these settings.", t.faint);
+            return;
+        }
+        if !self.plugins.is_running(fx) {
+            let why = match self.engine.device() {
+                None => "Not running: no audio device is open, so the plug-in has not been started. Its settings are kept.",
+                Some(_) => "Not running yet: it starts when this composition plays.",
+            };
+            say(below, why, t.dim);
+            return;
+        }
+        if let Some(editor) = params.editor {
+            painter.rect_filled(editor, 3.0, t.line);
+            painter.text(editor.center(), Align2::CENTER_CENTER, "Open editor", small.clone(), t.dim);
+        }
+        if let Some(field) = params.filter {
+            let typing = self.mixer.filtering;
+            painter.rect_filled(field, 3.0, t.bg);
+            painter.rect_stroke(field, 3.0, Stroke::new(1.0, if typing { t.accent } else { t.line }), StrokeKind::Inside);
+            let at = pos2(field.left() + 5.0, field.center().y);
+            if self.mixer.filter.is_empty() && !typing {
+                painter.text(at, Align2::LEFT_CENTER, "Filter", small.clone(), t.faint);
+            } else {
+                let caret = if typing { t.accent } else { Color32::TRANSPARENT };
+                self.mixer.filter.paint(
+                    &painter.with_clip_rect(field.shrink(1.0)),
+                    at,
+                    small.clone(),
+                    t.text,
+                    caret,
+                    t.selection(),
+                );
+            }
+        }
+        let list = painter.with_clip_rect(params.list.intersect(painter.clip_rect()));
+        for (module, row) in &params.headings {
+            let y = row.bottom() - 6.0;
+            let title = module.replace('/', " / ");
+            let words = list.text(pos2(row.left(), y), Align2::LEFT_BOTTOM, title, small.clone(), t.faint);
+            let x = if module.is_empty() { row.left() } else { words.right() + 6.0 };
+            list.line_segment([pos2(x, y - 5.0), pos2(row.right(), y - 5.0)], Stroke::new(1.0, t.line));
+        }
+        let dragged = match self.mixer.press {
+            MixPress::PluginParam { fx: held, id, value, .. } if held == fx => Some((id, value)),
+            _ => None,
+        };
+        for (id, row) in &params.plugin_rows {
+            let Some(info) = self.mixer.plugin_params.iter().find(|p| p.id == *id) else { continue };
+            let held = dragged.filter(|(d, _)| d == id).map(|(_, v)| v);
+            let value = held.or_else(|| self.plugins.param_value(fx, *id)).unwrap_or(info.default);
+            let text = self.plugins.param_text(fx, *id, value).unwrap_or_else(|| format!("{value:.2}"));
+            // What the plug-in only reports is dimmed and does not react.
+            let (name_ink, ink) = match (info.read_only, held.is_some()) {
+                (true, _) => (t.faint, t.faint),
+                (false, true) => (t.dim, t.accent),
+                (false, false) => (t.dim, t.text),
+            };
+            let mid = row.top() + 9.0;
+            let shown = list.text(pos2(row.right(), mid), Align2::RIGHT_CENTER, text, FontId::monospace(10.0), ink);
+            let name = crate::scroll::fitted(
+                &list,
+                info.name.clone(),
+                FontId::proportional(11.0),
+                name_ink,
+                shown.left() - 6.0 - row.left(),
+            );
+            list.galley(pos2(row.left(), mid - name.size().y * 0.5), name, name_ink);
+            let bar = Rect::from_min_max(pos2(row.left(), row.top() + 19.0), pos2(row.right(), row.top() + 22.0));
+            let span = info.max - info.min;
+            let part = |v: f64| if span > 0.0 { ((v - info.min) / span).clamp(0.0, 1.0) as f32 } else { 0.0 };
+            list.rect_filled(bar, 1.5, t.groove);
+            let lit = Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * part(value), bar.bottom()));
+            list.rect_filled(lit, 1.5, if info.read_only { t.faint } else { ink });
+            if info.read_only {
+                continue;
+            }
+            // A stepped one shows its steps when there are few enough to tell apart.
+            if info.stepped && (1.0..=12.0).contains(&span) {
+                for step in 0..=span as i64 {
+                    let x = bar.left() + bar.width() * part(info.min + step as f64);
+                    list.line_segment([pos2(x, bar.bottom() + 1.0), pos2(x, bar.bottom() + 3.0)], Stroke::new(1.0, t.faint));
+                }
+            }
+            let home = bar.left() + bar.width() * part(info.default);
+            list.line_segment([pos2(home, bar.top() - 2.0), pos2(home, bar.bottom() + 2.0)], Stroke::new(1.0, t.faint));
+        }
+        if params.plugin_rows.is_empty() {
+            let none = if self.mixer.filter.text().trim().is_empty() { "No parameters to show" } else { "Nothing matches" };
+            list.text(pos2(rect.left() + 10.0, params.list.top() + 12.0), Align2::LEFT_CENTER, none, small.clone(), t.faint);
+        }
+        self.draw_params_bar(painter, params);
+    }
+}

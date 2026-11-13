@@ -16,7 +16,7 @@ use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2
 /// of these, taking the same place, height and toggle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Lower {
-    /// The mixer (`mixer.rs`).
+    /// The mixer (`mixer/`).
     Mixer,
     /// The Render panel (`render.rs`).
     Render,

@@ -1,0 +1,792 @@
+//! The mixer (X-1, DESIGN §11), in the lower zone under the timeline: a strip for every
+//! track in the order of the track tree, children beside their folder inside a tinted
+//! group, and the master pinned at the right edge. Every control runs an action, so undo,
+//! the palette and the context menus stay true; a drag is a preview, one undo step when
+//! it is let go.
+
+use crate::app::App;
+use crate::context::Target;
+use crate::field::TextField;
+use crate::fxview;
+use crate::palette::Choice;
+pub(crate) use crate::panel::LOWER_H;
+use crate::panel::{DoubleClick, GRIP_H, Lower, Pointer};
+use crate::theme::tint;
+use crate::timeline::draw_meter_on;
+use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
+use moody_dsp::fx::{ParamDesc, Unit, analyser, builtin, eq};
+use moody_dsp::spectrum::Spectrum;
+use moody_model::{ChannelFormat, FxId, FxKind, FxSlot, SendId, Track, TrackId};
+use moody_plugins::ParamInfo;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
+
+mod detail;
+mod draw;
+mod layout;
+mod press;
+
+/// The least the lower zone can be: what the shortest strip needs (`SHORTEST`) with the
+/// zone's margins, so that no fader is shorter than `MIN_FADER` and nothing of a strip is cut.
+pub(crate) const MIN_LOWER_H: f32 = ABOVE + SHORTEST + BELOW;
+
+pub(crate) const STRIP_W: f32 = 88.0;
+const GAP: f32 = 4.0;
+/// How far a folder's group reaches out around its strips, per level of nesting.
+const PAD: f32 = 4.0;
+const ROW_H: f32 = 18.0;
+const PAN_H: f32 = 14.0;
+/// The channel format at the right of the output row: room for "stereo".
+const FORMAT_W: f32 = 32.0;
+const BUTTON_H: f32 = 16.0;
+const LEVEL_H: f32 = 16.0;
+const NAME_H: f32 = 22.0;
+pub(crate) const MIN_FADER: f32 = 70.0;
+const CAP_H: f32 = 12.0;
+/// What a strip keeps however short the zone is, its fader at `MIN_FADER`: the margins,
+/// output, pan, buttons, level and name; not its EQ thumbnail and lists.
+const KEEP: f32 = 6.0 + 4.0 + 6.0 + ROW_H + 4.0 + PAN_H + 6.0 + BUTTON_H + 6.0 + MIN_FADER + 6.0 + LEVEL_H + 2.0 + NAME_H;
+/// The shortest a strip is: what it keeps, two rows of fx and one of sends.
+const SHORTEST: f32 = KEEP + 3.0 * ROW_H;
+/// The zone above the strips (its top edge) and below them (the bar of their scroll).
+const ABOVE: f32 = GRIP_H + 8.0;
+const BELOW: f32 = 10.0;
+/// The detail column, right of the strips: as wide as a parameter list, wider for a
+/// built-in whose picture wants the room (`fxview::panel_width`).
+const PARAMS_W: f32 = 196.0;
+const PARAMS_HEAD: f32 = 26.0;
+const PARAM_H: f32 = 34.0;
+/// A plug-in's panel: the row of its tools under the head, a parameter's row, and the
+/// heading of a module of parameters.
+const TOOLS_H: f32 = 26.0;
+const PLUGIN_ROW_H: f32 = 28.0;
+const HEADING_H: f32 = 20.0;
+/// How long the wheel rests before a Q it set is one step.
+const WHEEL_REST: f64 = 0.4;
+
+/// The level a fader at its foot sets: silence, shown as −∞. An action takes only finite
+/// numbers, and below the noise of any converter this is nothing.
+pub(crate) const FLOOR_DB: f64 = -150.0;
+pub(crate) const TOP_DB: f64 = 12.0;
+/// The fader's law: position from 0 at the foot to 1 at the top, against dB, straight in
+/// dB between these points. Most of the travel goes to −24…+6 dB, where mixing happens.
+const LAW: [(f64, f64); 5] = [(0.0, FLOOR_DB), (0.05, -60.0), (0.2, -24.0), (0.92, 6.0), (1.0, TOP_DB)];
+
+/// The actions the mixer runs from a gesture rather than from a menu line: with
+/// `menu::IN_PLACE`, how it is known that nothing is out of reach.
+#[cfg(test)]
+pub(crate) const GESTURES: &[&str] = &["fx.move", "fx.set_param", "fx.set_params", "send.set_level"];
+
+/// The level of a fader at `pos` (0 at the foot, 1 at the top).
+pub fn fader_db(pos: f64) -> f64 {
+    let pos = pos.clamp(0.0, 1.0);
+    for w in LAW.windows(2) {
+        let ((p0, d0), (p1, d1)) = (w[0], w[1]);
+        if pos <= p1 {
+            return d0 + (pos - p0) / (p1 - p0) * (d1 - d0);
+        }
+    }
+    TOP_DB
+}
+
+/// Where a fader at `db` stands, from 0 to 1.
+pub fn fader_pos(db: f64) -> f64 {
+    if db <= FLOOR_DB {
+        return 0.0;
+    }
+    for w in LAW.windows(2) {
+        let ((p0, d0), (p1, d1)) = (w[0], w[1]);
+        if db <= d1 {
+            return p0 + (db - d0) / (d1 - d0) * (p1 - p0);
+        }
+    }
+    1.0
+}
+
+/// A level as the strips show it.
+pub(crate) fn db_text(db: f64) -> String {
+    if db <= FLOOR_DB + 1e-6 {
+        "−∞".into()
+    } else if db.abs() < 0.05 {
+        "0.0".into()
+    } else {
+        format!("{db:+.1}").replace('-', "−")
+    }
+}
+
+/// A level as typed: a number of dB ("-3", "−3,5 dB"), or "-inf" / "−∞" for silence.
+pub(crate) fn parse_level(text: &str) -> Option<f64> {
+    let text = text.trim().trim_end_matches("dB").trim_end_matches("db").trim().replace('−', "-").replace(',', ".");
+    if text == "-∞" || text.eq_ignore_ascii_case("-inf") {
+        return Some(FLOOR_DB);
+    }
+    let db: f64 = text.parse().ok()?;
+    db.is_finite().then(|| db.clamp(FLOOR_DB, 24.0))
+}
+
+fn pan_text(pan: f64) -> String {
+    match (pan * 100.0).round() as i64 {
+        0 => "C".into(),
+        n if n < 0 => format!("L{}", -n),
+        n => format!("R{n}"),
+    }
+}
+
+/// What a slot is called on its strip. The one place that looks at what kind of fx it is,
+/// with `slot_params`, so that another kind is added here.
+pub(crate) fn slot_title(slot: &FxSlot) -> String {
+    match &slot.kind {
+        FxKind::Builtin { name, .. } => builtin(name).map_or_else(|| name.clone(), |b| b.title.to_string()),
+        FxKind::Plugin { name, .. } => name.clone(),
+    }
+}
+
+/// The title of the fx of that id, wherever it is in the composition shown.
+pub(crate) fn fx_title(app: &App, fx: FxId) -> Option<String> {
+    app.find_fx(fx).map(|(_, slot)| slot_title(&slot))
+}
+
+fn is_plugin(slot: &FxSlot) -> bool {
+    matches!(slot.kind, FxKind::Plugin { .. })
+}
+
+/// Whether every word of `filter` begins a word of the parameter's module or name, as a
+/// setting is found by its explanation: "band 12 q" is the Q of band 12 and not its
+/// frequency.
+fn param_matches(param: &ParamInfo, filter: &str) -> bool {
+    crate::commands::words(&filter.to_lowercase(), &format!("{} {}", param.module, param.name)).is_some()
+}
+
+/// A line of a plug-in's panel: the heading of a module, or a parameter.
+enum PanelLine<'a> {
+    Heading(&'a str),
+    Param(&'a ParamInfo),
+}
+
+impl PanelLine<'_> {
+    fn height(&self) -> f32 {
+        match self {
+            PanelLine::Heading(_) => HEADING_H,
+            PanelLine::Param(_) => PLUGIN_ROW_H,
+        }
+    }
+}
+
+/// The parameters in the plug-in's own order, with a heading wherever the module changes:
+/// a plug-in orders them as its own panel does, so they are not sorted.
+fn panel_lines<'a>(params: impl Iterator<Item = &'a ParamInfo>) -> Vec<PanelLine<'a>> {
+    let mut lines = Vec::new();
+    let mut module: Option<&str> = None;
+    for param in params {
+        if module != Some(param.module.as_str()) && (module.is_some() || !param.module.is_empty()) {
+            lines.push(PanelLine::Heading(&param.module));
+        }
+        module = Some(&param.module);
+        lines.push(PanelLine::Param(param));
+    }
+    lines
+}
+
+/// The parameters a slot has, with the values it stores: those of a built-in Moody knows.
+fn slot_params(slot: &FxSlot) -> Option<(&'static [ParamDesc], &BTreeMap<String, f64>)> {
+    match &slot.kind {
+        FxKind::Builtin { name, params } => builtin(name).map(|b| (b.params, params)),
+        FxKind::Plugin { .. } => None,
+    }
+}
+
+/// A built-in's name, when the slot holds one Moody knows.
+fn builtin_name(slot: &FxSlot) -> Option<&'static str> {
+    match &slot.kind {
+        FxKind::Builtin { name, .. } => builtin(name).map(|b| b.name),
+        FxKind::Plugin { .. } => None,
+    }
+}
+
+/// The value of each parameter of a built-in by its id, as the slot stores it or its default.
+fn value_of<'a>(descs: &'a [ParamDesc], values: &'a BTreeMap<String, f64>) -> impl Fn(u32) -> f64 + 'a {
+    move |id| descs.iter().find(|d| d.id == id).map_or(0.0, |d| values.get(d.name).copied().unwrap_or(d.default))
+}
+
+/// The bands of the EQ in `slot`, as it is set.
+fn eq_bands(slot: &FxSlot) -> Option<[eq::BandSettings; eq::BANDS]> {
+    match builtin_name(slot) {
+        Some("eq") => slot_params(slot).map(|(descs, values)| eq::settings(value_of(descs, values))),
+        _ => None,
+    }
+}
+
+/// A strip: a track's, or the master's (`track` is None).
+#[derive(Clone, Debug)]
+pub struct StripLayout {
+    pub track: Option<TrackId>,
+    pub rect: Rect,
+    /// The thumbnail of its first EQ, at the top: a click opens it, or adds one. Nothing
+    /// (`Rect::NOTHING`) when the zone is too short for it.
+    pub eq: Rect,
+    /// The rows of the fx list, a row per slot shown, the "+" row after them, and where
+    /// they all are (an fx is dropped there).
+    pub fx: Vec<(FxId, Rect)>,
+    pub fx_add: Rect,
+    pub fx_area: Rect,
+    /// Where the list is scrolled to when the chain has more slots than fit: the place in
+    /// the chain of the first slot shown, and how many are not shown.
+    pub fx_first: usize,
+    pub fx_hidden: usize,
+    /// The rows of the sends and their "+" row; the master has none. When the zone is too
+    /// short for them all, one line says how many there are (`sends_summary`) with the "+"
+    /// at its end, and `sends` is empty.
+    pub sends: Vec<(SendId, Rect)>,
+    pub send_add: Option<Rect>,
+    pub sends_summary: Option<Rect>,
+    /// Where it goes: the master, its folder, or device outputs (T-5); a click on it
+    /// chooses outputs.
+    pub output: Rect,
+    /// A track's channel format, at the right of the output's row (E-8); a click switches it.
+    pub format: Option<Rect>,
+    pub pan: Option<Rect>,
+    /// ø, M, S and R.
+    pub buttons: Option<[Rect; 4]>,
+    /// Where the fader is dragged: its scale and its groove.
+    pub fader: Rect,
+    pub meter: Rect,
+    pub level: Rect,
+    pub name: Rect,
+    /// Whether it is wholly in sight: a track's strip partly scrolled out of the area is
+    /// neither drawn nor pressed.
+    pub shown: bool,
+}
+
+impl StripLayout {
+    /// The fader's travel: the height of the cap's centre at the foot and at the top.
+    fn travel(&self) -> (f32, f32) {
+        (self.fader.bottom() - CAP_H * 0.5 - 2.0, self.fader.top() + CAP_H * 0.5 + 2.0)
+    }
+
+    /// The x of the fader's groove.
+    fn groove_x(&self) -> f32 {
+        self.fader.left() + 44.0
+    }
+}
+
+/// Where a row's value is written: a click there lets it be typed.
+fn value_rect(row: Rect) -> Rect {
+    Rect::from_min_max(pos2(row.right() - 72.0, row.top()), pos2(row.right(), row.top() + 20.0))
+}
+
+/// The switch at the left of an fx row, which bypasses it.
+pub fn bypass_switch(row: Rect) -> Rect {
+    Rect::from_min_size(row.min, vec2(14.0, row.height()))
+}
+
+/// The inline parameters of the fx being worked on.
+#[derive(Clone, Debug)]
+pub struct ParamsLayout {
+    pub fx: FxId,
+    pub rect: Rect,
+    /// A built-in's picture of itself, above its rows.
+    pub view: Option<Rect>,
+    /// A built-in's: a row per parameter in sight, by the name it is stored under, within
+    /// `list`, with the headings of its groups.
+    pub rows: Vec<(&'static str, Rect)>,
+    /// A running plug-in's: a row per parameter in sight (by its id) and the headings of
+    /// its modules, both within `list`, where they scroll; `list_h` is how tall they are
+    /// all together. Above them its tools: the button that opens its editor, and the
+    /// filter when there are more parameters than fit.
+    pub plugin_rows: Vec<(u32, Rect)>,
+    pub headings: Vec<(String, Rect)>,
+    pub list: Rect,
+    pub list_h: f32,
+    pub editor: Option<Rect>,
+    pub filter: Option<Rect>,
+}
+
+/// Where everything in the mixer is.
+#[derive(Clone, Debug)]
+pub struct MixerLayout {
+    pub zone: Rect,
+    /// Where the strips of the tracks scroll; the master is right of it.
+    pub area: Rect,
+    /// The tracks' strips in track order, then the master's.
+    pub strips: Vec<StripLayout>,
+    /// The tinted groups of the folders: the folder, and the rect around it and its tracks.
+    pub groups: Vec<(TrackId, Rect)>,
+    /// The detail column, between the strips and the master, while an fx is open in it.
+    pub params: Option<ParamsLayout>,
+    /// The monitor section, right of the master (X-8).
+    pub monitor: crate::audio::MonitorLayout,
+    /// How wide all the tracks' strips are together, and how far they are scrolled (as
+    /// asked; they are drawn from the start of the strip nearest).
+    pub content_w: f32,
+    pub scroll_x: f32,
+    /// Where each track's strip starts and ends along what scrolls, for `scroll::Spans`.
+    pub(crate) spans: Vec<(f32, f32)>,
+}
+
+impl MixerLayout {
+    pub fn strip(&self, track: Option<TrackId>) -> Option<&StripLayout> {
+        self.strips.iter().find(|s| s.track == track)
+    }
+
+    /// The strip under `p`: the master's, or a track's that is in sight.
+    fn strip_at(&self, p: Pos2) -> Option<&StripLayout> {
+        self.strips.iter().find(|s| s.rect.contains(p) && s.shown)
+    }
+
+    /// The top edge of the zone, which is dragged to resize it.
+    pub fn grip(&self) -> Rect {
+        crate::panel::grip_rect(self.zone)
+    }
+}
+
+/// A control clicked, to tell a second click soon after: a double click resets it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Clicked {
+    Fader(Option<TrackId>),
+    Pan(TrackId),
+    Send(SendId),
+    Param(FxId, &'static str),
+    PluginParam(FxId, u32),
+    EqBand(FxId, usize),
+    Fx(FxId),
+    Grip,
+    Monitor,
+}
+
+/// A press in the mixer, followed until it is let go.
+pub(crate) enum MixPress {
+    None,
+    /// The top edge: `base` is how tall the zone was.
+    Grip {
+        at: f32,
+        base: f32,
+    },
+    Fader {
+        track: Option<TrackId>,
+        at: f32,
+        orig: f64,
+        span: f32,
+    },
+    /// The monitor level: this machine's, not the document's, so no undo step.
+    Monitor {
+        at: f32,
+        orig: f64,
+        span: f32,
+    },
+    Pan {
+        track: TrackId,
+        at: f32,
+        orig: f64,
+        span: f32,
+    },
+    Send {
+        send: SendId,
+        at: f32,
+        orig: f64,
+        span: f32,
+    },
+    /// A built-in's parameter, dragged on its unit's law; `on_value` when pressed on
+    /// its value, which a click then lets be typed.
+    Param {
+        fx: FxId,
+        desc: ParamDesc,
+        at: f32,
+        orig: f64,
+        span: f32,
+        on_value: bool,
+    },
+    /// An EQ band's handle: dragged it sets frequency and gain, or with ⌥ its Q up and
+    /// down, as one step. `orig` is its frequency, gain and Q when pressed.
+    EqBand {
+        fx: FxId,
+        band: usize,
+        at: Pos2,
+        orig: (f64, f64, f64),
+        plot: fxview::Plot,
+    },
+    /// A plug-in's parameter, set on the plug-in as it is dragged: no undo step, as a
+    /// plug-in's own panel is not one either. `value` is what it was last set to.
+    PluginParam {
+        fx: FxId,
+        id: u32,
+        at: f32,
+        orig: f64,
+        value: f64,
+        range: (f64, f64),
+        stepped: bool,
+        span: f32,
+    },
+    /// A "+" row, which runs `action` with `given` when it is let go over it: the palette
+    /// it opens to choose from must not take this press as one outside it.
+    Plus {
+        action: &'static str,
+        given: Value,
+        rect: Rect,
+    },
+    /// An fx row: let go where it was it opens the parameters; dragged it goes to `drop`.
+    Fx {
+        fx: FxId,
+        at: Pos2,
+        moved: bool,
+        drop: Option<FxDrop>,
+    },
+}
+
+/// Where a dragged fx would go: the chain (a track's, or the master's) and the place in it
+/// as it is now, from 0 to its length.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FxDrop {
+    chain: Option<TrackId>,
+    place: usize,
+}
+
+/// A level being typed in place, under a fader.
+pub(crate) struct LevelEdit {
+    pub track: Option<TrackId>,
+    pub text: TextField,
+    /// When it is a built-in's parameter being typed in its row, not a level.
+    pub param: Option<(FxId, ParamDesc)>,
+}
+
+/// The mixer's own state: view state, not the document.
+pub(crate) struct Mixer {
+    pub scroll_x: f32,
+    pub press: MixPress,
+    /// The fx whose parameters are open beside its strip.
+    pub open_fx: Option<FxId>,
+    pub edit: Option<LevelEdit>,
+    clicked: DoubleClick<Clicked>,
+    /// How far the fx list of a strip is scrolled, in points, where it has more than fit.
+    fx_scroll: HashMap<Option<TrackId>, f32>,
+    /// The parameters of the open fx when it is a running plug-in, as it described them
+    /// this frame; how far they are scrolled; what they are filtered by, and whether
+    /// typing goes to that filter.
+    plugin_params: Vec<ParamInfo>,
+    param_scroll: f32,
+    pub filter: TextField,
+    pub filtering: bool,
+    /// The spectra of the open built-ins that show one, kept for their averages and peaks.
+    spectra: HashMap<FxId, Spectrum>,
+    /// A Q being set by the wheel over an EQ's handle: the band, its Q before, and when
+    /// the wheel last moved; it is one step once the wheel rests.
+    wheel_q: Option<(FxId, usize, f64, f64)>,
+    /// An fx just opened in the detail column: its strip is scrolled into sight, as the
+    /// column takes width from the strips.
+    reveal: bool,
+    /// How far the monitor's fx list is scrolled, in points.
+    monitor_scroll: f32,
+}
+
+impl Default for Mixer {
+    fn default() -> Self {
+        Self {
+            scroll_x: 0.0,
+            press: MixPress::None,
+            open_fx: None,
+            edit: None,
+            clicked: DoubleClick::default(),
+            fx_scroll: HashMap::new(),
+            plugin_params: Vec::new(),
+            param_scroll: 0.0,
+            filter: TextField::default(),
+            filtering: false,
+            spectra: HashMap::new(),
+            wheel_q: None,
+            reveal: false,
+            monitor_scroll: 0.0,
+        }
+    }
+}
+
+/// The fx chain of a strip.
+fn chain_of(app: &App, track: Option<TrackId>) -> &[FxSlot] {
+    let project = app.session.project();
+    match track {
+        Some(id) => project.track(id).map_or(&[][..], |t| &t.props.fx),
+        None => project.composition(app.session.view().composition).map_or(&[][..], |c| &c.props.master.fx),
+    }
+}
+
+/// How a strip's height is shared out: the same in every strip, so that they line up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Budget {
+    eq: bool,
+    /// The rows of the fx list, its "+" row among them.
+    fx_rows: usize,
+    /// The rows of the sends, the "+" row among them; `folded` when they are one line
+    /// that counts them.
+    send_rows: usize,
+    folded: bool,
+}
+
+/// What strips `height` tall show when the most fx on one is `most_fx` and the most sends
+/// `most_sends`: all of it while there is room; else room is given up in this order: the
+/// sends fold to a line that counts them, the EQ thumbnail goes, the fx list shrinks to
+/// two rows (it scrolls). The fader has what is left, and never less than `MIN_FADER`
+/// in a zone as tall as `MIN_LOWER_H`.
+fn strip_budget(height: f32, most_fx: usize, most_sends: usize) -> Budget {
+    let room = height - KEEP;
+    let need = |b: &Budget| if b.eq { fxview::THUMB_H + 4.0 } else { 0.0 } + (b.fx_rows + b.send_rows) as f32 * ROW_H;
+    let mut b = Budget { eq: true, fx_rows: (most_fx + 1).max(2), send_rows: most_sends + 1, folded: false };
+    if need(&b) > room && b.send_rows > 1 {
+        b.send_rows = 1;
+        b.folded = true;
+    }
+    if need(&b) > room {
+        b.eq = false;
+    }
+    if need(&b) > room {
+        let fit = ((room - b.send_rows as f32 * ROW_H) / ROW_H).floor().max(0.0) as usize;
+        b.fx_rows = fit.max(2);
+    }
+    b
+}
+
+/// How an action names a chain.
+fn chain_arg(track: Option<TrackId>) -> String {
+    track.map_or_else(|| "master".into(), |id| id.to_string())
+}
+
+impl App {
+    /// Where the mixer is, while it is shown.
+    pub fn mixer_layout(&self) -> Option<MixerLayout> {
+        self.shown_zone(Lower::Mixer).map(|zone| self.mixer_layout_in(zone))
+    }
+
+    /// Whether the lower zone shows the mixer.
+    pub fn mixer_shown(&self) -> bool {
+        self.lower == Some(Lower::Mixer)
+    }
+
+    /// The master's level meter.
+    pub fn master_meter(&self) -> crate::MeterReading {
+        self.master_meter.reading(self.meter_at)
+    }
+
+    /// The fx whose parameters are open in the mixer.
+    pub fn open_fx(&self) -> Option<FxId> {
+        self.mixer.open_fx
+    }
+
+    /// The level being typed under a fader.
+    pub fn level_typed(&self) -> Option<&str> {
+        self.mixer.edit.as_ref().map(|e| e.text.text())
+    }
+
+    /// Why the fx in `slot` does nothing, if that is so: a plug-in that is not installed or
+    /// failed to load, a built-in this Moody does not have.
+    pub(crate) fn why_missing(&self, slot: &FxSlot) -> Option<String> {
+        match &slot.kind {
+            FxKind::Builtin { name, .. } => builtin(name).is_none().then(|| format!("this Moody has no built-in “{name}”")),
+            FxKind::Plugin { .. } => self.plugins.why_missing(slot),
+        }
+    }
+
+    /// The fx of that id, with the strip it is on.
+    /// The slot `fx` and the strip whose chain holds it (none for the master's, and for
+    /// the monitor's, whose panel opens beside the master's too).
+    pub(crate) fn find_fx(&self, fx: FxId) -> Option<(Option<TrackId>, FxSlot)> {
+        let composition = self.session.project().composition(self.session.view().composition)?;
+        let tracks = composition.tracks_flat().into_iter().map(|(t, _)| Some(t.id));
+        let found =
+            tracks.chain([None]).find_map(|track| chain_of(self, track).iter().find(|s| s.id == fx).map(|s| (track, s.clone())));
+        found.or_else(|| self.monitor_slot(fx).map(|s| (None, s.clone())))
+    }
+
+    /// What an argument of an action can be, where the window knows: the palette offers
+    /// these to choose from. The kinds of fx, and the tracks the selected ones can send to.
+    pub(crate) fn choices(&self, id: &str, param: &str) -> Option<Vec<Choice>> {
+        match (id, param) {
+            // Moody's own first, then the plug-ins by name with their vendors and formats.
+            ("fx.add", "kind") => Some(
+                self.plugins
+                    .effects()
+                    .into_iter()
+                    .map(|e| Choice {
+                        title: e.name,
+                        // The same plug-in is often installed in two formats: the note tells
+                        // them apart.
+                        note: e.format.map_or(String::new(), |f| format!("{} · {}", e.vendor, f.title())),
+                        value: e.key,
+                    })
+                    .collect(),
+            ),
+            ("track.set_format", "format") => Some(vec![
+                Choice { title: "Mono".into(), note: "one channel, placed by the pan".into(), value: "mono".into() },
+                Choice { title: "Stereo".into(), note: "left and right".into(), value: "stereo".into() },
+            ]),
+            ("send.add", "to") => {
+                let composition = self.session.project().composition(self.session.view().composition)?;
+                let from = &self.session.view().selection.tracks;
+                let tracks = composition.tracks_flat().into_iter().map(|(t, _)| t);
+                // Not a track itself, nor one whose signal comes back to it.
+                let can = |to: TrackId| from.iter().all(|f| *f != to && !composition.reaches(to, *f));
+                Some(tracks.filter(|t| can(t.id)).map(|t| Choice::new(t.props.name.clone(), t.id.to_string())).collect())
+            }
+            _ => None,
+        }
+    }
+
+    fn select_only(&mut self, track: TrackId) {
+        self.session.view_mut().selection.tracks = [track].into();
+        self.track_anchor = Some(track);
+    }
+
+    /// Whether this press is the second of a double click on `what`; else it is the first.
+    fn double(&mut self, what: Clicked, now: f64) -> bool {
+        self.mixer.clicked.second(what, now)
+    }
+
+    /// Sets the level of a strip, as one step.
+    fn set_level(&mut self, track: Option<TrackId>, db: f64, drag: bool) {
+        let (id, args) = match track {
+            Some(id) => {
+                self.select_only(id);
+                ("track.set_gain", json!({ "db": db }))
+            }
+            None => ("master.set_gain", json!({ "db": db })),
+        };
+        if drag { self.preview(id, args) } else { self.act(id, args) }
+    }
+
+    fn level_of(&self, track: Option<TrackId>) -> f64 {
+        let project = self.session.project();
+        match track {
+            Some(id) => project.track(id).map_or(0.0, |t| t.props.gain_db),
+            None => project.composition(self.session.view().composition).map_or(0.0, |c| c.props.master.gain_db),
+        }
+    }
+
+    /// Ends the typing of a level, setting what was typed when `keep`.
+    pub(crate) fn finish_level_edit(&mut self, keep: bool) {
+        let Some(edit) = self.mixer.edit.take() else { return };
+        if edit.param.is_some() {
+            // A click after typing is a click of its own, not the second of a double.
+            self.mixer.clicked.forget();
+        }
+        if !keep {
+            return;
+        }
+        if let Some((fx, desc)) = edit.param {
+            match fxview::parse_value(&desc, edit.text.text()) {
+                Some(value) => self.act("fx.set_param", json!({ "fx": fx.to_string(), "param": desc.name, "value": value })),
+                None => self.message = format!("not a value for {}: \"{}\"", desc.title, edit.text.text()),
+            }
+            return;
+        }
+        match parse_level(edit.text.text()) {
+            Some(db) if db != self.level_of(edit.track) => self.set_level(edit.track, db, false),
+            Some(_) => {}
+            None => self.message = format!("not a level: \"{}\" (a number of dB, or -inf)", edit.text.text()),
+        }
+    }
+
+    /// While a level is typed, all typing goes to it.
+    pub(crate) fn level_input(&mut self, events: &[egui::Event]) {
+        for event in events {
+            let Some(edit) = &mut self.mixer.edit else { return };
+            match event {
+                egui::Event::Text(text) | egui::Event::Paste(text) => edit.text.insert(text),
+                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
+                    egui::Key::Enter => self.finish_level_edit(true),
+                    egui::Key::Escape => self.finish_level_edit(false),
+                    key => {
+                        edit.text.key(key, *modifiers);
+                    }
+                },
+                _ => {}
+            }
+        }
+    }
+
+    /// Escape: ends a drag in the mixer as it began, or closes the open parameters.
+    /// Returns whether it did either.
+    pub(crate) fn mixer_escape(&mut self) -> bool {
+        match std::mem::replace(&mut self.mixer.press, MixPress::None) {
+            MixPress::None => {
+                let open = self.mixer.open_fx.is_some();
+                self.open_params(None);
+                open
+            }
+            MixPress::Grip { base, .. } => {
+                self.lower_h = base;
+                true
+            }
+            MixPress::PluginParam { fx, id, orig, value, .. } => {
+                if value != orig {
+                    self.plugins.set_param(fx, id, orig);
+                }
+                true
+            }
+            _ => {
+                self.session.cancel_preview();
+                true
+            }
+        }
+    }
+
+    /// The lower zone, when it shows the mixer: takes the pointer, then draws.
+    pub(crate) fn mixer(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
+        self.mixer_pointer(ui, zone);
+        self.mixer.plugin_params = match self.mixer.open_fx {
+            Some(fx) if self.plugins.is_running(fx) => self.plugins.params(fx),
+            _ => Vec::new(),
+        };
+        if !self.mixer.plugin_params.is_empty() {
+            // What the plug-in changes itself (its automation, a preset) shows up unasked.
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        self.read_open_fx(ui.ctx());
+        if std::mem::take(&mut self.mixer.reveal) {
+            self.reveal_open_strip(zone);
+        }
+        let layout = self.mixer_layout_in(zone);
+        self.draw_mixer(painter, &layout);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fader_law_gives_most_of_its_travel_to_minus_24_to_plus_6_db_and_ends_in_silence() {
+        assert_eq!(fader_db(0.0), FLOOR_DB);
+        assert_eq!(fader_db(1.0), TOP_DB);
+        assert!(fader_pos(6.0) - fader_pos(-24.0) > 0.7);
+        for db in [-150.0, -90.0, -60.0, -24.0, -3.0, 0.0, 6.0, 12.0] {
+            assert!((fader_db(fader_pos(db)) - db).abs() < 1e-9, "{db}");
+        }
+        let steps: Vec<f64> = (0..=100).map(|n| fader_db(n as f64 / 100.0)).collect();
+        assert!(steps.windows(2).all(|w| w[1] > w[0]), "it only rises");
+    }
+
+    #[test]
+    fn a_short_zone_folds_the_sends_then_drops_the_eq_then_shrinks_the_fx_and_keeps_the_fader() {
+        let tall = strip_budget(600.0, 3, 2);
+        assert_eq!(tall, Budget { eq: true, fx_rows: 4, send_rows: 3, folded: false });
+        // Room for everything but the sends: they fold first.
+        let h = KEEP + fxview::THUMB_H + 4.0 + 7.0 * ROW_H;
+        assert_eq!(strip_budget(h - 1.0, 3, 2), Budget { eq: true, fx_rows: 4, send_rows: 1, folded: true });
+        assert_eq!(strip_budget(KEEP + 5.0 * ROW_H, 3, 2), Budget { eq: false, fx_rows: 4, send_rows: 1, folded: true });
+        assert_eq!(strip_budget(KEEP + 4.0 * ROW_H, 3, 2), Budget { eq: false, fx_rows: 3, send_rows: 1, folded: true });
+        // The shortest zone holds the shortest strip, its fader at its least.
+        let shortest = strip_budget(MIN_LOWER_H - ABOVE - BELOW, 12, 6);
+        assert_eq!(shortest, Budget { eq: false, fx_rows: 2, send_rows: 1, folded: true });
+    }
+
+    #[test]
+    fn a_level_is_shown_and_read_as_typed() {
+        assert_eq!(
+            (db_text(0.0), db_text(-3.04), db_text(2.5), db_text(FLOOR_DB)),
+            ("0.0".into(), "−3.0".into(), "+2.5".into(), "−∞".into())
+        );
+        assert_eq!(parse_level("-3"), Some(-3.0));
+        assert_eq!(parse_level("−4,5 dB"), Some(-4.5));
+        assert_eq!(parse_level("-inf"), Some(FLOOR_DB));
+        assert_eq!(parse_level("−∞"), Some(FLOOR_DB));
+        assert_eq!(parse_level("-500"), Some(FLOOR_DB));
+        assert_eq!(parse_level("loud"), None);
+        assert_eq!((pan_text(0.0), pan_text(-0.3), pan_text(1.0)), ("C".into(), "L30".into(), "R100".into()));
+    }
+}
