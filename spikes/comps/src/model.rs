@@ -11,22 +11,35 @@
 //! What a row plays is defined once, by `eval_row`, as a list of `Span`s. The drawing, the
 //! mixer and `flatten` all read that and nothing else.
 //!
+//! # What a comp plays: the carry-on rule
+//!
+//! The transitions are the *choice*: "from here on, this take". What *plays* at a local
+//! time is the chosen take if it has an item there; if it has none, the take chosen before
+//! it; and so on back to `first`. Silence only when none of them has anything
+//! (`Comp::playing_at`, `Comp::plan`). So a take that is too short, has a hole, or was cut
+//! back never leaves a hole in the comp while an earlier choice has audio there.
+//!
 //! # Invariants (`check` tests them)
 //!
 //! 1. An item has `len > 0`, `rate > 0`, fades `>= 0` and `fade_in + fade_out <= len`.
 //! 2. Ids are unique within a row; take ids are unique within a comp.
-//! 3. A comp has at least one take. All takes are equal: there is no main take.
+//! 3. A comp has at least two takes. All takes are equal: there is no main take. A comp
+//!    left with one take is replaced by plain items (`collapse`).
 //! 4. A take's row holds audio items only (no comp inside a comp, in the spike).
 //! 5. `first` and every transition name a take of the comp. A transition names a take
 //!    (a row), never an item.
 //! 6. Transitions are strictly ordered in local time, and none names the take that is
-//!    already playing before it. (That is a canonical form of "which take plays when",
-//!    not a repair: it never looks at the takes' items.)
-//! 7. Nothing links a transition to an item. Editing a take's item never changes a
-//!    transition, and editing a transition never changes an item. Where the chosen take has
-//!    nothing, the comp is silent.
-//! 8. A comp owns its contents. A split copies them, so an edit inside one comp never
-//!    changes another item.
+//!    already chosen before it. (That is a canonical form of the choice: it never looks at
+//!    the takes' items.)
+//! 7. Nothing links a transition to an item. No edit of a take's item (move, trim, slip,
+//!    stretch, split, delete, mute) changes a transition, and no edit of a transition
+//!    changes an item. What an edit uncovers falls to the carry-on rule.
+//! 8. A comp owns its contents: an edit inside one comp never changes another item. A
+//!    split divides the contents between the halves; nothing is in both.
+//!
+//! Mute (`Item::muted`, `Take::muted`) is silence in place: a muted item or take still
+//! holds its time for the carry-on rule, so nothing else is heard instead of it and
+//! unmuting brings back exactly what was heard. `played` leaves muted spans out.
 //!
 //! What follows from these, and is tested: moving a comp changes what its row plays only by
 //! a shift in time; slip by +x then -x is the identity; split then glue is the identity;
@@ -41,6 +54,9 @@ pub type Id = u64;
 pub const MIN_LEN: f64 = 0.01;
 /// The crossfade a new transition gets, in local seconds.
 pub const DEFAULT_XFADE: f64 = 0.03;
+/// The crossfade where a take's audio ends or starts inside a stretch and another take
+/// carries on: short, so that it never clicks, and not something to set.
+pub const CARRY_FADE: f64 = 0.01;
 const EPS: f64 = 1e-9;
 pub const MIN_RATE: f64 = 0.25;
 pub const MAX_RATE: f64 = 4.0;
@@ -59,6 +75,8 @@ pub struct Item {
     pub gain: f32,
     pub fade_in: f64,
     pub fade_out: f64,
+    /// Plays nothing, and is otherwise as it was: see the note on mute above.
+    pub muted: bool,
     pub content: Content,
 }
 
@@ -82,6 +100,7 @@ pub struct Comp {
 pub struct Take {
     pub id: Id,
     pub name: String,
+    pub muted: bool,
     pub items: Vec<Item>,
 }
 
@@ -93,16 +112,25 @@ pub struct Transition {
     pub fade: f64,
 }
 
-/// A stretch of local time in which one take plays: derived from the transitions, never
-/// stored. The ends of the first and last are infinite. Fades are the crossfades that are
-/// heard (a stored fade is cut down to the stretches beside it).
+/// A stretch of the choice: between two transitions, the take they name. Derived from the
+/// transitions, never stored. The ends of the first and last are infinite.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Region {
     pub start: f64,
     pub end: f64,
     pub take: Id,
-    pub fade_in: f64,
-    pub fade_out: f64,
+}
+
+/// A stretch of what plays: the take heard from `start` to `end` by the carry-on rule, or
+/// silence. Derived, never stored. `fade_in` and `fade_out` are the crossfades with the
+/// stretches beside it, each as the times it runs from and to (the same time twice: none).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stretch {
+    pub start: f64,
+    pub end: f64,
+    pub take: Option<Id>,
+    pub fade_in: (f64, f64),
+    pub fade_out: (f64, f64),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -151,6 +179,8 @@ pub struct Span {
     pub rate: f64,
     pub gain: f32,
     pub envs: Vec<Env>,
+    /// From a muted item, take or comp: drawn, never played.
+    pub muted: bool,
     /// The item of the row this comes from; for a comp, also the take and the take's item.
     pub item: Id,
     pub take: Option<Id>,
@@ -190,6 +220,7 @@ impl Item {
             gain: 1.0,
             fade_in: 0.0,
             fade_out: 0.0,
+            muted: false,
             content: Content::Audio { source },
         }
     }
@@ -286,28 +317,85 @@ impl Comp {
         (end > start).then_some((start, end))
     }
 
-    /// The take that plays at local time `c`.
+    /// The take the transitions name at local time `c`: the choice, whether or not that
+    /// take has anything there.
     pub fn take_at(&self, c: f64) -> Id {
         self.transitions.iter().rev().find(|t| t.at <= c).map_or(self.first, |t| t.take)
     }
 
+    /// The stretches of the choice: what the transitions say, and no more.
     pub fn regions(&self) -> Vec<Region> {
-        let tr = &self.transitions;
-        // A crossfade is centred on its point and stays within the stretches beside it.
-        let heard = |i: usize| {
-            let before = if i == 0 { f64::INFINITY } else { tr[i].at - tr[i - 1].at };
-            let after = if i + 1 == tr.len() { f64::INFINITY } else { tr[i + 1].at - tr[i].at };
-            tr[i].fade.min(before).min(after).max(0.0)
-        };
-        let mut out = Vec::with_capacity(tr.len() + 1);
-        let mut region = Region { start: f64::NEG_INFINITY, end: f64::INFINITY, take: self.first, fade_in: 0.0, fade_out: 0.0 };
-        for (i, t) in tr.iter().enumerate() {
+        let mut out = Vec::with_capacity(self.transitions.len() + 1);
+        let mut region = Region { start: f64::NEG_INFINITY, end: f64::INFINITY, take: self.first };
+        for t in &self.transitions {
             region.end = t.at;
-            region.fade_out = heard(i);
             out.push(region);
-            region = Region { start: t.at, end: f64::INFINITY, take: t.take, fade_in: heard(i), fade_out: 0.0 };
+            region = Region { start: t.at, end: f64::INFINITY, take: t.take };
         }
         out.push(region);
+        out
+    }
+
+    fn has(&self, take: Id, c: f64) -> bool {
+        self.take(take).is_some_and(|t| t.items.iter().any(|i| i.start <= c && c < i.end()))
+    }
+
+    /// **The carry-on rule.** The take that plays at local time `c` is the chosen one if
+    /// it has an item there; if not, the one that was chosen before it, and so on back to
+    /// `first`. None of them: silence.
+    pub fn playing_at(&self, c: f64) -> Option<Id> {
+        let back = self.transitions.iter().rev().filter(|t| t.at <= c).map(|t| t.take).chain([self.first]);
+        back.into_iter().find(|id| self.has(*id, c))
+    }
+
+    /// What plays when, by the carry-on rule, with the crossfades: derived, never stored.
+    /// A change of take at a transition has that transition's crossfade, centred on it. A
+    /// change where a take's audio starts or ends (a carry-on) has `CARRY_FADE`, placed on
+    /// the side where both takes have audio. Next to silence there is none.
+    pub fn plan(&self) -> Vec<Stretch> {
+        let items = self.takes.iter().flat_map(|t| &t.items);
+        let mut points: Vec<f64> = self.transitions.iter().map(|t| t.at).chain(items.flat_map(|i| [i.start, i.end()])).collect();
+        points.sort_by(f64::total_cmp);
+        points.dedup_by(|a, b| (*a - *b).abs() < EPS);
+        // One time inside each stretch between two points.
+        let mut inside = vec![points.first().map_or(0.0, |p| p - 1.0)];
+        inside.extend(points.windows(2).map(|w| (w[0] + w[1]) / 2.0));
+        inside.extend(points.last().map(|p| p + 1.0));
+        let mut out: Vec<Stretch> = Vec::new();
+        for (n, c) in inside.iter().enumerate() {
+            let take = self.playing_at(*c);
+            let start = if n == 0 { f64::NEG_INFINITY } else { points[n - 1] };
+            let end = points.get(n).copied().unwrap_or(f64::INFINITY);
+            match out.last_mut() {
+                Some(last) if last.take == take => {
+                    last.end = end;
+                    last.fade_out = (end, end);
+                }
+                _ => out.push(Stretch { start, end, take, fade_in: (start, start), fade_out: (end, end) }),
+            }
+        }
+        for n in 1..out.len() {
+            let (a, b) = (out[n - 1], out[n]);
+            let at = b.start;
+            let room = (a.end - a.start).min(b.end - b.start);
+            let window = match (self.transitions.iter().find(|t| (t.at - at).abs() < EPS), a.take, b.take) {
+                (Some(t), _, _) => {
+                    let f = t.fade.min(room).max(0.0);
+                    (at - f / 2.0, at + f / 2.0)
+                }
+                (None, Some(_), Some(incoming)) => {
+                    let f = CARRY_FADE.min(room / 2.0);
+                    if self.has(incoming, at - f / 2.0) { (at - f, at) } else { (at, at + f) }
+                }
+                _ => continue,
+            };
+            if a.take.is_some() {
+                out[n - 1].fade_out = window;
+            }
+            if b.take.is_some() {
+                out[n].fade_in = window;
+            }
+        }
         out
     }
 
@@ -377,12 +465,13 @@ impl Comp {
     }
 
     pub fn add_take(&mut self, id: Id, name: &str) -> &mut Take {
-        self.takes.push(Take { id, name: name.to_string(), items: Vec::new() });
+        self.takes.push(Take { id, name: name.to_string(), muted: false, items: Vec::new() });
         self.takes.last_mut().unwrap()
     }
 
-    /// Removes a take. Where it played, the stretch before carries on. False, and nothing
-    /// done, when it is the last take: then the comp itself is what to delete.
+    /// Removes a take. Where it was chosen, the choice before it carries on. False, and
+    /// nothing done, when it is the last take. (`Project::remove_take` is the operation:
+    /// it also turns a comp left with one take into plain items.)
     pub fn remove_take(&mut self, id: Id) -> bool {
         if self.takes.len() < 2 || self.take(id).is_none() {
             return false;
@@ -405,8 +494,9 @@ fn sorted(items: &[Item]) -> Vec<&Item> {
     order
 }
 
-/// What a row plays. Items that overlap crossfade over the overlap: that is the ordinary
-/// item crossfade, and it is derived here, not stored.
+/// What a row holds as spans, those of muted things included and marked. Items that
+/// overlap crossfade over the overlap: that is the ordinary item crossfade, and it is
+/// derived here, not stored. What a row *plays* is these without the muted ones.
 pub fn eval_row(items: &[Item]) -> Vec<Span> {
     let order = sorted(items);
     let mut out = Vec::new();
@@ -440,6 +530,7 @@ pub fn eval_item(it: &Item) -> Vec<Span> {
             rate: it.rate,
             gain: it.gain,
             envs: Vec::new(),
+            muted: false,
             item: it.id,
             take: None,
             inner: None,
@@ -447,18 +538,19 @@ pub fn eval_item(it: &Item) -> Vec<Span> {
         Content::Comp(comp) => {
             let (w0, w1) = it.window();
             let mut out = Vec::new();
-            for r in comp.regions() {
-                // The stretch, half a crossfade wider on each side, inside the window.
-                let (a, b) = ((r.start - r.fade_in / 2.0).max(w0), (r.end + r.fade_out / 2.0).min(w1));
-                let Some(take) = comp.take(r.take).filter(|_| b - a > EPS) else { continue };
+            for st in comp.plan() {
+                // The stretch with its crossfades, inside the window.
+                let (a, b) = (st.fade_in.0.max(w0), st.fade_out.1.min(w1));
+                let Some(take) = st.take.and_then(|id| comp.take(id)).filter(|_| b - a > EPS) else { continue };
                 for s in eval_row(&take.items) {
                     let Some(mut s) = s.clip(a, b) else { continue };
-                    if r.fade_in > 0.0 {
-                        s.envs.push(Env { from: r.start - r.fade_in / 2.0, to: r.start + r.fade_in / 2.0 });
+                    if st.fade_in.1 > st.fade_in.0 {
+                        s.envs.push(Env { from: st.fade_in.0, to: st.fade_in.1 });
                     }
-                    if r.fade_out > 0.0 {
-                        s.envs.push(Env { from: r.end + r.fade_out / 2.0, to: r.end - r.fade_out / 2.0 });
+                    if st.fade_out.1 > st.fade_out.0 {
+                        s.envs.push(Env { from: st.fade_out.1, to: st.fade_out.0 });
                     }
+                    s.muted |= take.muted;
                     s.take = Some(take.id);
                     s.inner = Some(s.item);
                     out.push(it.map(s));
@@ -468,6 +560,7 @@ pub fn eval_item(it: &Item) -> Vec<Span> {
         }
     };
     for s in &mut spans {
+        s.muted |= it.muted;
         if it.fade_in > 0.0 {
             s.envs.push(Env { from: it.start, to: it.start + it.fade_in });
         }
@@ -574,14 +667,23 @@ pub fn set_fade_out(row: &mut [Item], id: Id, len: f64) {
     }
 }
 
+pub fn toggle_mute(row: &mut [Item], id: Id) {
+    if let Some(it) = find(row, id) {
+        it.muted = !it.muted;
+    }
+}
+
 pub fn set_gain(row: &mut [Item], id: Id, gain: f32) {
     if let Some(it) = find(row, id) {
         it.gain = gain.clamp(0.05, 4.0);
     }
 }
 
-/// Split at row time `at`: two items, each a window on its own copy of the contents. The
-/// right one gets a new id, which is returned.
+/// Split at row time `at`: two items. The right one gets a new id, which is returned.
+/// A comp is split through all its takes: each half holds its side of every take's items,
+/// an item across the split being cut like a plain one (its piece can be trimmed back out
+/// over the cut). Both halves keep every take and every transition; those past a half's
+/// edge are dormant there.
 pub fn split(row: &mut Vec<Item>, id: Id, at: f64, next_id: &mut Id) -> Option<Id> {
     let i = row.iter().position(|i| i.id == id)?;
     let it = &mut row[i];
@@ -599,6 +701,23 @@ pub fn split(row: &mut Vec<Item>, id: Id, at: f64, next_id: &mut Id) -> Option<I
     it.len = at - it.start;
     it.fade_out = 0.0;
     it.clamp_fades();
+    if let (Content::Comp(l), Content::Comp(r)) = (&mut it.content, &mut right.content) {
+        let cut = right.offset;
+        for take in &mut l.takes {
+            take.items = take.items.iter().filter_map(|i| i.clipped(f64::NEG_INFINITY, cut)).collect();
+        }
+        for take in &mut r.takes {
+            take.items = take.items.iter().filter_map(|i| i.clipped(cut, f64::INFINITY)).collect();
+            for piece in take
+                .items
+                .iter_mut()
+                .filter(|i| close(i.start, cut) && l.takes.iter().flat_map(|t| &t.items).any(|p| p.id == i.id))
+            {
+                piece.id = *next_id;
+                *next_id += 1;
+            }
+        }
+    }
     let new = right.id;
     row.insert(i + 1, right);
     Some(new)
@@ -608,82 +727,161 @@ fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6
 }
 
-/// Glue `b` onto the end of `a`: the inverse of split. The two must touch, at one rate and
-/// gain. Audio must carry on in the source. Two comps become one comp of what each showed:
-/// takes are matched by id (halves of a split have the same ones), what `a` had past the
-/// join and `b` before it is dropped, and a transition is put at the join if they differ
-/// there.
-pub fn glue(row: &mut Vec<Item>, a: Id, b: Id) -> Result<(), &'static str> {
+/// Glue `b` onto the end of `a`: the inverse of split. The two must touch. Returns the id
+/// of the item that results.
+///
+/// - Audio and audio: it must carry on in the source, at one rate and gain.
+/// - Comp and comp: one comp of what each showed. Takes with the same id are one row (the
+///   halves of a split); when no id is shared the rows are joined by order, first with
+///   first, so that the comp does not double its rows. Items cut at the join become whole
+///   again when they carry on. What `a` had past the join and `b` before it is dropped.
+/// - Audio and comp: the audio becomes an item on the row of the take that plays at the
+///   join, and that take is chosen over it.
+///
+/// A fade either had at the join is dropped.
+pub fn glue(row: &mut Vec<Item>, a: Id, b: Id) -> Result<Id, &'static str> {
     let ia = row.iter().position(|i| i.id == a).ok_or("no such item")?;
     let ib = row.iter().position(|i| i.id == b).ok_or("no such item")?;
     let (left, right) = (&row[ia], &row[ib]);
     if !close(left.end(), right.start) {
         return Err("glue: the items do not touch");
     }
-    if !close(left.rate, right.rate) || (left.gain - right.gain).abs() > 1e-6 {
-        return Err("glue: the items differ in stretch or gain");
-    }
+    let same_map = close(left.rate, right.rate) && (left.gain - right.gain).abs() < 1e-6;
     let join = left.to_content(left.end());
-    let merged = match (&left.content, &right.content) {
+    let mut out = left.clone();
+    match (&left.content, &right.content) {
         (Content::Audio { source: s }, Content::Audio { source: t }) => {
-            if s != t || !close(join, right.offset) {
+            if !same_map || s != t || !close(join, right.offset) {
                 return Err("glue: the audio does not carry on from one into the other");
             }
-            left.content.clone()
         }
-        (Content::Comp(l), Content::Comp(r)) => Content::Comp(glue_comps(l, r, join, join - right.offset)),
-        _ => return Err("glue: an audio item and a comp (record over the item, or flatten the comp)"),
-    };
-    let (len, fade_out) = (right.len, right.fade_out);
-    let left = &mut row[ia];
-    left.content = merged;
-    left.len += len;
-    left.fade_out = fade_out;
-    left.clamp_fades();
+        (Content::Comp(l), Content::Comp(r)) => {
+            if !same_map {
+                return Err("glue: the comps differ in stretch or gain");
+            }
+            out.content = Content::Comp(glue_comps(l, r, join, join - right.offset));
+        }
+        (Content::Audio { .. }, Content::Comp(c)) => {
+            out = right.clone();
+            out.start = left.start;
+            out.offset = right.to_content(left.start);
+            out.fade_in = 0.0;
+            out.content = Content::Comp(absorb(c, right, left, true));
+        }
+        (Content::Comp(c), Content::Audio { .. }) => {
+            out.fade_out = 0.0;
+            out.content = Content::Comp(absorb(c, left, right, false));
+        }
+    }
+    if right.comp().is_some() || left.comp().is_none() {
+        out.fade_out = right.fade_out;
+    }
+    out.len = left.len + right.len;
+    out.clamp_fades();
+    let id = out.id;
+    row[ia] = out;
     row.remove(ib);
-    Ok(())
+    Ok(id)
+}
+
+/// Whether `q` carries on where `p` ends: one piece of audio cut in two.
+fn carries_on(p: &Item, q: &Item) -> bool {
+    p.content == q.content
+        && p.muted == q.muted
+        && close(p.end(), q.start)
+        && close(p.to_content(p.end()), q.offset)
+        && close(p.rate, q.rate)
+        && p.gain == q.gain
+}
+
+/// Adds `it` to a row, as one with the item it carries on from at `join`, if there is one.
+fn rejoin(items: &mut Vec<Item>, it: Item, join: f64) {
+    match items.iter_mut().find(|p| close(p.end(), join) && carries_on(p, &it)) {
+        Some(p) => {
+            p.len += it.len;
+            p.fade_out = it.fade_out;
+        }
+        None => items.push(it),
+    }
 }
 
 /// `l` up to local time `join`, then `r` (whose local time is `shift` behind `l`'s).
 fn glue_comps(l: &Comp, r: &Comp, join: f64, shift: f64) -> Comp {
+    // Which row of `l` each take of `r` lands on.
+    let related = r.takes.iter().any(|t| l.take(t.id).is_some());
+    let row_of = |id: Id| -> Id {
+        let k = r.takes.iter().position(|t| t.id == id).unwrap_or(usize::MAX);
+        match l.takes.get(k) {
+            _ if l.take(id).is_some() => id,
+            Some(t) if !related => t.id,
+            _ => id,
+        }
+    };
     let mut out = Comp { takes: Vec::new(), first: l.first, transitions: Vec::new() };
-    let ids = l.takes.iter().map(|t| t.id).chain(r.takes.iter().map(|t| t.id).filter(|id| l.take(*id).is_none()));
-    for id in ids {
-        let name = l.take(id).or(r.take(id)).map(|t| t.name.clone()).unwrap_or_default();
-        let before = l.take(id).into_iter().flat_map(|t| &t.items).filter_map(|i| i.clipped(f64::NEG_INFINITY, join));
-        let after = r.take(id).into_iter().flat_map(|t| &t.items).filter_map(|i| {
+    for t in &l.takes {
+        let items = t.items.iter().filter_map(|i| i.clipped(f64::NEG_INFINITY, join)).collect();
+        out.takes.push(Take { id: t.id, name: t.name.clone(), muted: t.muted, items });
+    }
+    for t in &r.takes {
+        let row = row_of(t.id);
+        if out.take(row).is_none() {
+            out.add_take(row, &t.name);
+        }
+        let items = &mut out.take_mut(row).unwrap().items;
+        for i in &t.items {
             let mut i = i.clone();
             i.start += shift;
-            i.clipped(join, f64::INFINITY)
-        });
-        let mut items: Vec<Item> = Vec::new();
-        for it in before.chain(after) {
-            // The two halves of an item the split cut become that item again.
-            let whole = items.iter_mut().find(|p| {
-                p.id == it.id
-                    && p.content == it.content
-                    && close(p.end(), it.start)
-                    && close(p.to_content(p.end()), it.offset)
-                    && close(p.rate, it.rate)
-                    && p.gain == it.gain
-                    && close(p.end(), join)
-            });
-            match whole {
-                Some(p) => {
-                    p.len += it.len;
-                    p.fade_out = it.fade_out;
-                }
-                None => items.push(it),
+            if let Some(i) = i.clipped(join, f64::INFINITY) {
+                rejoin(items, i, join);
             }
         }
-        out.takes.push(Take { id, name, items });
     }
     out.transitions.extend(l.transitions.iter().filter(|t| t.at < join - EPS));
     let before = r.transitions.iter().rev().find(|t| t.at + shift < join - EPS).map_or(r.first, |t| t.take);
-    out.transitions.push(Transition { at: join, take: before, fade: 0.0 });
-    out.transitions
-        .extend(r.transitions.iter().filter(|t| t.at + shift >= join - EPS).map(|t| Transition { at: t.at + shift, ..*t }));
+    out.transitions.push(Transition { at: join, take: row_of(before), fade: 0.0 });
+    let after = r.transitions.iter().filter(|t| t.at + shift >= join - EPS);
+    out.transitions.extend(after.map(|t| Transition { at: t.at + shift, take: row_of(t.take), fade: t.fade }));
     out.canonical();
+    out
+}
+
+/// A comp with the plain item beside it taken in: on the row of the take that plays at
+/// the join, which makes way for it on that side and is chosen over it.
+fn absorb(comp: &Comp, holder: &Item, plain: &Item, plain_is_left: bool) -> Comp {
+    let mut out = comp.clone();
+    let mut x = plain.clone();
+    x.start = holder.to_content(plain.start);
+    x.len = plain.len * holder.rate;
+    x.rate = plain.rate / holder.rate;
+    x.gain = plain.gain / holder.gain;
+    x.fade_in = plain.fade_in * holder.rate;
+    x.fade_out = plain.fade_out * holder.rate;
+    let (w0, w1) = holder.window();
+    let (join, inside) = if plain_is_left { (w0, w0 + 1e-6) } else { (w1, w1 - 1e-6) };
+    let row = out.playing_at(inside).unwrap_or(out.take_at(inside));
+    let had = out.transitions.iter().any(|t| (t.at - join).abs() < EPS);
+    let (a, b) = (x.start, x.end());
+    let take = out.take_mut(row).unwrap();
+    let (keep_from, keep_to) = if plain_is_left { (join, f64::INFINITY) } else { (f64::NEG_INFINITY, join) };
+    take.items = take.items.iter().filter_map(|i| i.clipped(keep_from, keep_to)).collect();
+    if plain_is_left {
+        match take.items.iter_mut().find(|q| close(q.start, join) && carries_on(&x, q)) {
+            Some(q) => {
+                q.len += x.len;
+                q.start = x.start;
+                q.offset = x.offset;
+                q.fade_in = x.fade_in;
+            }
+            None => take.items.push(x),
+        }
+    } else {
+        rejoin(&mut take.items, x, join);
+    }
+    out.swipe(row, a, b);
+    // They met without a crossfade and still do.
+    if !had && let Some(t) = out.transitions.iter_mut().find(|t| (t.at - join).abs() < EPS) {
+        t.fade = 0.0;
+    }
     out
 }
 
@@ -709,30 +907,34 @@ pub fn resolve(row: &mut Vec<Item>, id: Id, next_id: &mut Id) {
     }
 }
 
-/// Replaces a comp by plain items of what it plays, each stretch's crossfade becoming an
-/// overlap. The comp's own fades land on the first and last of them, which is not the same
-/// thing when a fade is longer than that piece.
+/// Replaces a comp by plain items of what it plays, each crossfade becoming an overlap.
+/// The comp's own fades land on the first and last of them, which is not the same thing
+/// when a fade is longer than that piece.
 pub fn flatten(row: &mut Vec<Item>, id: Id, next_id: &mut Id) -> bool {
+    flatten_as(row, id, next_id, true)
+}
+
+fn flatten_as(row: &mut Vec<Item>, id: Id, next_id: &mut Id, name_by_take: bool) -> bool {
     let Some(i) = row.iter().position(|i| i.id == id) else { return false };
     let it = row[i].clone();
     let Content::Comp(comp) = &it.content else { return false };
     let (w0, w1) = it.window();
     // Pieces in local time, with the crossfade a cut edge has to make up for.
-    let mut pieces: Vec<(Item, f64, f64)> = Vec::new();
-    for r in comp.regions() {
-        let (a, b) = ((r.start - r.fade_in / 2.0).max(w0), (r.end + r.fade_out / 2.0).min(w1));
-        let Some(take) = comp.take(r.take) else { continue };
+    let mut pieces: Vec<(Item, f64, f64, Id)> = Vec::new();
+    for st in comp.plan() {
+        let (a, b) = (st.fade_in.0.max(w0), st.fade_out.1.min(w1));
+        let Some(take) = st.take.and_then(|id| comp.take(id)) else { continue };
         for x in sorted(&take.items) {
             let Some(p) = x.clipped(a, b) else { continue };
-            let cut_in = if p.start > x.start && close(p.start, r.start - r.fade_in / 2.0) { r.fade_in } else { 0.0 };
-            let cut_out = if p.end() < x.end() && close(p.end(), r.end + r.fade_out / 2.0) { r.fade_out } else { 0.0 };
-            pieces.push((p, cut_in, cut_out));
+            let cut_in = if p.start > x.start && close(p.start, st.fade_in.0) { st.fade_in.1 - st.fade_in.0 } else { 0.0 };
+            let cut_out = if p.end() < x.end() && close(p.end(), st.fade_out.1) { st.fade_out.1 - st.fade_out.0 } else { 0.0 };
+            pieces.push((p, cut_in, cut_out, take.id));
         }
     }
-    let bounds: Vec<(f64, f64)> = pieces.iter().map(|(p, _, _)| (p.start, p.end())).collect();
+    let bounds: Vec<(f64, f64)> = pieces.iter().map(|(p, ..)| (p.start, p.end())).collect();
     let met = |n: usize, a: f64, b: f64| bounds.iter().enumerate().any(|(m, (s, e))| m != n && *s < b - EPS && *e > a + EPS);
     let mut out = Vec::new();
-    for (n, (mut p, cut_in, cut_out)) in pieces.into_iter().enumerate() {
+    for (n, (mut p, cut_in, cut_out, take)) in pieces.into_iter().enumerate() {
         // A crossfade into silence has no overlap to come from: it becomes a fade.
         if cut_in > 0.0 && !met(n, p.start, p.start + cut_in) {
             p.fade_in = cut_in;
@@ -740,7 +942,10 @@ pub fn flatten(row: &mut Vec<Item>, id: Id, next_id: &mut Id) -> bool {
         if cut_out > 0.0 && !met(n, p.end() - cut_out, p.end()) {
             p.fade_out = cut_out;
         }
-        p.name = comp.take(comp.take_at((p.start + p.end()) / 2.0)).map_or(p.name.clone(), |t| t.name.clone());
+        if name_by_take {
+            p.name = comp.take(take).map_or(p.name.clone(), |t| t.name.clone());
+        }
+        p.muted |= it.muted || comp.take(take).is_some_and(|t| t.muted);
         p.len /= it.rate;
         p.fade_in /= it.rate;
         p.fade_out /= it.rate;
@@ -761,6 +966,17 @@ pub fn flatten(row: &mut Vec<Item>, id: Id, next_id: &mut Id) -> bool {
     }
     row.splice(i..=i, out);
     true
+}
+
+/// A comp with one take left is not a comp: it becomes plain items of that take, as
+/// `flatten` makes them. Called by the operations that can leave one take.
+pub fn collapse(row: &mut Vec<Item>, next_id: &mut Id) -> bool {
+    let single: Vec<Id> = row.iter().filter(|i| i.comp().is_some_and(|c| c.takes.len() == 1)).map(|i| i.id).collect();
+    single.iter().for_each(|id| {
+        // The items keep their own names: they are what the take held.
+        flatten_as(row, *id, next_id, false);
+    });
+    !single.is_empty()
 }
 
 // ---- the project -----------------------------------------------------------------------
@@ -799,7 +1015,9 @@ impl Project {
 
     /// What a track plays: the one definition the drawing and the mixer read.
     pub fn played(&self, track: usize) -> Vec<Span> {
-        self.tracks.get(track).map(|t| eval_row(&t.items)).unwrap_or_default()
+        let mut spans = self.tracks.get(track).map(|t| eval_row(&t.items)).unwrap_or_default();
+        spans.retain(|s| !s.muted);
+        spans
     }
 
     pub fn end(&self) -> f64 {
@@ -876,9 +1094,22 @@ impl Project {
             gain: 1.0,
             fade_in: 0.0,
             fade_out: 0.0,
+            muted: false,
             content: Content::Comp(comp),
         });
         Some(comp_id)
+    }
+
+    /// Removes a take of a comp. Where it was chosen, the choice before it carries on. A
+    /// comp left with one take becomes plain items: true when that happened.
+    pub fn remove_take(&mut self, track: usize, comp: Id, take: Id) -> Option<bool> {
+        if !self.comp_mut(track, comp)?.remove_take(take) {
+            return None;
+        }
+        let mut next = self.next_id;
+        let collapsed = collapse(&mut self.tracks[track].items, &mut next);
+        self.next_id = next;
+        Some(collapsed)
     }
 
     /// Tests the invariants at the top of this file.
@@ -906,8 +1137,8 @@ fn check_row(items: &[Item], inside: bool) -> Result<(), String> {
         if inside {
             return Err(format!("{name}: a comp inside a comp"));
         }
-        if c.takes.is_empty() {
-            return Err(format!("{name}: a comp with no take"));
+        if c.takes.len() < 2 {
+            return Err(format!("{name}: a comp with {} take", c.takes.len()));
         }
         if c.take(c.first).is_none() {
             return Err(format!("{name}: plays a take it has not got first"));

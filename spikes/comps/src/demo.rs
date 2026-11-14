@@ -14,6 +14,7 @@ fn comp_item(id: Id, name: &str, start: f64, len: f64, offset: f64, comp: Comp) 
         gain: 1.0,
         fade_in: 0.0,
         fade_out: 0.0,
+        muted: false,
         content: Content::Comp(comp),
     }
 }
@@ -56,7 +57,12 @@ pub fn project(bank: &Bank, own: bool) -> Project {
     }
     comp.canonical();
     let id = p.id();
-    p.tracks.push(Track { name: "Lead".into(), items: vec![comp_item(id, "Lead", 2.0, len, 1.0, comp)] });
+    let mut items = vec![comp_item(id, "Lead", 2.0, len, 1.0, comp)];
+    // One file is one take, and a comp of one take is a plain item.
+    let mut next = p.next_id;
+    collapse(&mut items, &mut next);
+    p.next_id = next;
+    p.tracks.push(Track { name: "Lead".into(), items });
 
     // 2: two comps side by side, overlapping half a second: an ordinary item crossfade.
     let mut items = Vec::new();

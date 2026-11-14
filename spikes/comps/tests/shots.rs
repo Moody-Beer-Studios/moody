@@ -15,6 +15,7 @@ use std::sync::Arc;
 const NONE: Modifiers = Modifiers::NONE;
 const CTRL: Modifiers = Modifiers { alt: false, ctrl: true, shift: false, mac_cmd: false, command: false };
 const ALT: Modifiers = Modifiers { alt: true, ctrl: false, shift: false, mac_cmd: false, command: false };
+const SHIFT: Modifiers = Modifiers { alt: false, ctrl: false, shift: true, mac_cmd: false, command: false };
 const CMD: Modifiers = Modifiers { alt: false, ctrl: false, shift: false, mac_cmd: true, command: true };
 
 struct Rig {
@@ -139,6 +140,19 @@ impl Rig {
         assert!(self.app.open.contains(&self.item(track, n).id), "the disclosure opens the comp");
     }
 
+    /// A point on the name tag of take row `k` of the comp `n` of `track`.
+    fn tag(&self, track: usize, n: usize, k: usize) -> Pos2 {
+        let l = &self.app.layout;
+        pos2(l.x(self.item(track, n).start) + 20.0, l.take_y(track, k).0 + 10.0)
+    }
+
+    /// What the track plays, as (source, from, to), in order.
+    fn plays(&self, track: usize) -> Vec<(usize, f64, f64)> {
+        let mut spans: Vec<_> = self.app.proj.played(track).iter().map(|s| (s.source, s.out_start, s.out_end)).collect();
+        spans.sort_by(|a, b| a.1.total_cmp(&b.1));
+        spans
+    }
+
     /// The whole window at one pixel per point, or `part` of it at two.
     fn shot(&mut self, name: &str, part: Option<Rect>) -> PathBuf {
         let image = self.renderer.render(&self.ctx, &self.output).expect("the frame could not be rendered");
@@ -191,23 +205,24 @@ fn the_window_opens_with_closed_comps_drawn_as_single_items() {
     let mut rig = Rig::new();
     assert_eq!(rig.app.proj.check(), Ok(()));
     let texts = rig.texts();
-    for want in ["Lead", "Two comps", "Plain A", "Take 2", "Lead  (4 takes)"] {
+    for want in ["Lead", "Two comps", "Plain A", "Take 2", "Lead  (4 takes)", "5 Mute"] {
         assert!(texts.iter().any(|t| t == want), "{want} is not drawn: {texts:?}");
     }
     rig.shot("closed", None);
-    let r = rig.rows(0, 2.0, 18.0);
-    rig.shot("closed-comp", Some(r));
 }
 
 #[test]
-fn the_disclosure_opens_a_comp_into_its_take_rows() {
+fn an_open_comp_shows_its_takes_cut_off_at_its_edges() {
     let mut rig = Rig::new();
     rig.open(0, 0);
     assert_eq!(rig.app.layout.rows[0].1, 4);
     assert!(rig.texts().iter().any(|t| t == "Take 4"));
-    rig.shot("open", None);
-    let r = rig.rows(0, 2.0, 18.0);
-    rig.shot("open-comp", Some(r));
+    // Take 1's item runs from 1 to 19 and the comp from 2 to 18: outside the comp there is
+    // nothing to see and nothing to grab.
+    let outside = rig.take(0, 0, 1.5);
+    assert_eq!(rig.app.hit(outside), moody_comps_spike::ui::Hit::None);
+    let r = rig.rows(0, 0.5, 19.5);
+    rig.shot("open-clipped", Some(r));
 }
 
 #[test]
@@ -218,8 +233,6 @@ fn ctrl_drag_slips_a_comp_takes_and_transitions_together() {
     let (a, b) = (rig.at(0, 9.0, 0.6), rig.at(0, 10.0, 0.6));
     rig.drag(a, b, CTRL);
     assert!(rig.app.status.contains("slips"), "{}", rig.app.status);
-    let r = rig.rows(0, 2.0, 18.0);
-    rig.shot("mid-slip", Some(r));
     rig.release(b, CTRL);
     let after = rig.item(0, 0).clone();
     assert_eq!((after.start, after.len), (before.start, before.len));
@@ -227,6 +240,34 @@ fn ctrl_drag_slips_a_comp_takes_and_transitions_together() {
     assert_eq!(after.content, before.content);
     rig.key(Key::Z, CMD);
     assert_eq!(rig.item(0, 0), &before, "undo");
+}
+
+#[test]
+fn slipping_a_comp_past_the_end_of_a_short_take_lets_the_take_before_carry_on() {
+    let mut rig = Rig::new();
+    // Take 1, chosen for the last stretch (from 16 on the timeline), is cut back to 16.5.
+    rig.app.edit(|p| {
+        let id = p.tracks[0].items[0].id;
+        let c = p.comp_mut(0, id).unwrap();
+        let inner = c.takes[0].items[0].id;
+        trim_end(&mut c.takes[0].items, inner, 15.5, &[30.0; 8]);
+    });
+    rig.frame(vec![], NONE);
+    rig.open(0, 0);
+    let (first, third) = (rig.comp(0, 0).takes[0].id, rig.comp(0, 0).takes[2].id);
+    let it = rig.item(0, 0).clone();
+    assert_eq!(it.comp().unwrap().playing_at(it.to_content(17.0)), Some(third), "Take 3, chosen before it, carries on");
+    // Slip a second earlier: Take 1 ends at 15.5 now, and Take 3 is heard from there.
+    rig.drag_and_drop(rig.at(0, 9.0, 0.6), rig.at(0, 8.0, 0.6), CTRL);
+    let it = rig.item(0, 0).clone();
+    assert!((it.offset - 2.0).abs() < 1e-6);
+    let c = it.comp().unwrap();
+    assert_eq!((c.playing_at(it.to_content(15.2)), c.playing_at(it.to_content(16.0))), (Some(first), Some(third)));
+    let last = *rig.plays(0).last().unwrap();
+    assert!((last.2 - 18.0).abs() < 1e-6 && (last.1 - (15.5 - CARRY_FADE)).abs() < 1e-6, "no hole at the end: {last:?}");
+    rig.frame(vec![], NONE);
+    let r = rig.rows(0, 9.0, 18.5);
+    rig.shot("slipped-past-a-short-take", Some(r));
 }
 
 #[test]
@@ -254,44 +295,71 @@ fn a_comp_moves_trims_fades_and_stretches_like_a_plain_item() {
     let it = rig.item(0, 0).clone();
     assert!((it.len - (len + 2.0)).abs() < 1e-6 && (it.rate - len / (len + 2.0)).abs() < 1e-6, "{} {}", it.len, it.rate);
     assert_eq!(it.content, before.content, "nothing inside changed through all of it");
-    rig.open(0, 0);
-    let r = rig.rows(0, 2.0, 20.0);
-    rig.shot("moved-trimmed-faded-stretched", Some(r));
+    // A click on an item puts the playhead there.
+    rig.click(rig.at(0, 11.0, 0.6));
+    assert!((rig.app.playhead - 11.0).abs() < 1e-6);
 }
 
 #[test]
-fn the_split_tool_makes_two_comps_and_one_half_moves_alone() {
+fn the_split_tool_cuts_a_comp_through_every_take_and_one_half_moves_alone() {
     let mut rig = Rig::new();
+    let whole = rig.plays(0);
     rig.key(Key::Num2, NONE);
     assert_eq!(rig.app.tool, Tool::Split);
     rig.click(rig.at(0, 9.0, 0.6));
     assert_eq!(rig.app.proj.tracks[0].items.len(), 2);
+    // Timeline 9 is local 8: Take 3 has a hole from 7 to 10, so it is not cut.
+    let ends =
+        |c: &Comp| c.takes.iter().map(|t| t.items.iter().map(|i| (i.start, i.end())).collect::<Vec<_>>()).collect::<Vec<_>>();
+    assert_eq!(ends(rig.comp(0, 0)), [vec![(0.0, 8.0)], vec![(0.0, 8.0)], vec![(0.0, 7.0)], vec![(0.0, 8.0)]]);
+    assert_eq!(ends(rig.comp(0, 1)), [vec![(8.0, 18.0)], vec![(8.0, 18.0)], vec![(10.0, 18.0)], vec![(8.0, 18.0)]]);
+    let halves = rig.plays(0);
+    assert_eq!(halves.len(), whole.len() + 1, "the same audio, cut once more: at the split");
     rig.key(Key::Num1, NONE);
     let left = rig.item(0, 0).clone();
     rig.drag_and_drop(rig.at(0, 12.0, 0.6), rig.at(0, 13.0, 0.6), NONE);
     assert_eq!(rig.item(0, 0), &left);
     assert!((rig.item(0, 1).start - 10.0).abs() < 1e-6);
     rig.open(0, 1);
-    rig.shot("after-split", None);
+    let r = rig.rows(0, 1.5, 20.5);
+    rig.shot("split-one-half-moved", Some(r));
+    // Glue is the way back: move it home, select the left half, G.
+    rig.drag_and_drop(rig.at(0, 13.0, 0.6), rig.at(0, 12.0, 0.6), NONE);
+    rig.click(rig.at(0, 5.0, 0.6));
+    rig.key(Key::G, NONE);
+    assert_eq!(rig.app.proj.tracks[0].items.len(), 1, "{}", rig.app.note);
+    assert_eq!(ends(rig.comp(0, 0)), [vec![(0.0, 18.0)], vec![(0.0, 18.0)], vec![(0.0, 7.0), (10.0, 18.0)], vec![(0.0, 18.0)]]);
+    assert_eq!(rig.plays(0), whole);
 }
 
 #[test]
-fn two_comps_dragged_over_each_other_crossfade() {
+fn one_comp_is_open_per_track_and_two_comps_glue_into_one() {
     let mut rig = Rig::new();
     rig.open(1, 0);
+    rig.open(0, 0);
+    let (verse, chorus) = (rig.item(1, 0).id, rig.item(1, 1).id);
     rig.open(1, 1);
+    assert!(!rig.app.open.contains(&verse) && rig.app.open.contains(&chorus), "opening the second closes the first");
+    assert!(rig.app.open.contains(&rig.item(0, 0).id), "a comp on another track stays open");
     let r = rig.rows(1, 0.5, 17.5);
-    rig.shot("two-comps-crossfaded", Some(r));
-    // Drag the second further over the first: a longer crossfade, nothing else.
-    let before = rig.item(1, 1).content.clone();
-    rig.drag_and_drop(rig.at(1, 14.0, 0.6), rig.at(1, 13.0, 0.6), NONE);
-    let (a, b) = (rig.item(1, 0).clone(), rig.item(1, 1).clone());
-    assert!((b.start - 7.5).abs() < 1e-6 && (a.end() - 9.0).abs() < 1e-6);
-    assert_eq!(b.content, before);
-    let spans = rig.app.proj.played(1);
-    assert!(spans.iter().filter(|s| s.item == b.id).all(|s| s.envs.contains(&Env { from: 7.5, to: 9.0 })));
-    let r = rig.rows(1, 0.5, 17.5);
-    rig.shot("two-comps-longer-crossfade", Some(r));
+    rig.shot("second-comp-opened-first-closed", Some(r));
+    // They overlap half a second (a crossfade). Drag the second clear of the first, to
+    // where they touch, select the first and glue.
+    rig.drag_and_drop(rig.at(1, 14.0, 0.6), rig.at(1, 14.5, 0.6), NONE);
+    assert!((rig.item(1, 1).start - 9.0).abs() < 1e-6);
+    let before = rig.plays(1);
+    rig.click(rig.at(1, 3.0, 0.6));
+    rig.key(Key::G, NONE);
+    assert_eq!(rig.app.proj.tracks[1].items.len(), 1, "{}", rig.app.note);
+    let c = rig.comp(1, 0).clone();
+    assert_eq!(c.takes.len(), 2, "row with row: two takes, not four");
+    assert_eq!(c.takes.iter().map(|t| t.items.len()).collect::<Vec<_>>(), [2, 2]);
+    assert_eq!(rig.plays(1), before, "and it plays what the two played");
+    assert_eq!(rig.app.proj.check(), Ok(()));
+    rig.frame(vec![], NONE);
+    rig.open(1, 0);
+    let r = rig.rows(1, 0.5, 18.0);
+    rig.shot("two-comps-glued", Some(r));
 }
 
 #[test]
@@ -299,67 +367,77 @@ fn the_comp_tool_swipes_and_a_transition_drags() {
     let mut rig = Rig::new();
     rig.open(0, 0);
     let takes = rig.comp(0, 0).takes.clone();
-    let third = takes[2].id;
+    let (first, third) = (takes[0].id, takes[2].id);
     rig.key(Key::Num4, NONE);
-    // Take 3 has a hole from 9 to 12 on the timeline: swipe across it.
-    rig.drag(rig.take(0, 2, 7.0), rig.take(0, 2, 13.0), NONE);
+    // Take 3 has a hole from 8 to 11 on the timeline: swipe across it.
+    rig.drag(rig.take(0, 2, 4.0), rig.take(0, 2, 13.0), NONE);
     assert!(rig.app.status.contains("swipe"), "{}", rig.app.status);
     rig.release(rig.take(0, 2, 13.0), NONE);
-    let c = rig.comp(0, 0).clone();
+    let (it, c) = (rig.item(0, 0).clone(), rig.comp(0, 0).clone());
     assert_eq!(c.takes, takes, "a swipe moves no audio");
-    assert_eq!(c.take_at(rig.item(0, 0).to_content(10.0)), third);
+    assert_eq!(c.take_at(it.to_content(9.0)), third, "Take 3 is chosen across its hole");
+    assert_eq!(c.playing_at(it.to_content(9.0)), Some(first), "and in the hole Take 1, chosen before it, carries on");
+    assert_eq!(c.playing_at(it.to_content(12.0)), Some(third));
+    rig.frame(vec![], NONE);
     let r = rig.rows(0, 2.0, 18.0);
-    rig.shot("swiped-over-a-hole", Some(r));
-    // Drag the transition at 7 to 8.
-    let i = c.transitions.iter().position(|t| (rig.item(0, 0).from_content(t.at) - 7.0).abs() < 1e-6).unwrap();
+    rig.shot("swiped-across-a-hole-the-take-before-carries-on", Some(r));
+    // Drag the transition at 4 to 5.
+    let i = c.transitions.iter().position(|t| (it.from_content(t.at) - 4.0).abs() < 1e-6).unwrap();
     rig.key(Key::Num1, NONE);
-    rig.drag_and_drop(rig.at(0, 7.0, 0.7), rig.at(0, 8.0, 0.7), NONE);
+    rig.drag_and_drop(rig.at(0, 4.0, 0.7), rig.at(0, 5.0, 0.7), NONE);
     let moved = rig.comp(0, 0).transitions[i].at;
-    assert!((rig.item(0, 0).from_content(moved) - 8.0).abs() < 1e-6);
+    assert!((rig.item(0, 0).from_content(moved) - 5.0).abs() < 1e-6);
     assert_eq!(rig.comp(0, 0).takes, takes);
     // Alt-drag sets its crossfade.
-    rig.drag_and_drop(rig.at(0, 8.0, 0.7), rig.at(0, 8.5, 0.7), ALT);
+    rig.drag_and_drop(rig.at(0, 5.0, 0.7), rig.at(0, 5.5, 0.7), ALT);
     assert!((rig.comp(0, 0).transitions[i].fade - (DEFAULT_XFADE + 1.0)).abs() < 1e-6);
     // A double click on another take switches the stretch.
-    let first = takes[0].id;
-    let p = rig.take(0, 0, 10.0);
-    rig.double_click(p);
-    assert_eq!(rig.comp(0, 0).take_at(rig.item(0, 0).to_content(10.0)), first);
-    let r = rig.rows(0, 2.0, 18.0);
-    rig.shot("transition-moved-crossfade-set-stretch-switched", Some(r));
+    let fourth = takes[3].id;
+    rig.double_click(rig.take(0, 3, 10.0));
+    assert_eq!(rig.comp(0, 0).take_at(rig.item(0, 0).to_content(10.0)), fourth);
 }
 
 #[test]
-fn a_takes_item_takes_the_same_gestures_as_any_item() {
+fn a_takes_item_takes_the_same_gestures_and_no_transition_moves() {
     let mut rig = Rig::new();
     rig.open(0, 0);
     let before = rig.comp(0, 0).clone();
-    // Take 2's item runs from 1 to 19 on the timeline (the comp shows 2 to 18 of it).
-    rig.drag_and_drop(rig.take(0, 1, 9.0), rig.take(0, 1, 9.5), NONE);
-    let c = rig.comp(0, 0).clone();
-    assert!((c.takes[1].items[0].start - 0.5).abs() < 1e-6);
-    assert_eq!(c.transitions, before.transitions, "moving a take's item moves no transition");
-    assert!(matches!(rig.app.sel, Sel::Inner { .. }));
-    // Slip it back with ctrl: the audio is where it was, the item is not.
-    rig.drag_and_drop(rig.take(0, 1, 9.0), rig.take(0, 1, 8.5), CTRL);
-    let x = rig.comp(0, 0).takes[1].items[0].clone();
-    assert!((x.offset - 0.5).abs() < 1e-6 && (x.start - 0.5).abs() < 1e-6);
-    // Split it with S at the playhead, trim the right half, fade it.
-    rig.click(rig.at(3, 12.0, 0.5));
+    let (first, second) = (before.takes[0].id, before.takes[1].id);
+    // Take 2 is chosen from 6 to 10 on the timeline. Trim its item's end back to 8: Take 1,
+    // chosen before it, carries on from there.
+    rig.playhead(8.0);
     rig.click(rig.take(0, 1, 9.0));
+    assert!(matches!(rig.app.sel, Sel::Inner { .. }));
+    rig.playhead(8.0);
     rig.key(Key::S, NONE);
     assert_eq!(rig.comp(0, 0).takes[1].items.len(), 2);
-    rig.drag_and_drop(rig.take(0, 1, 12.0) + vec2(3.0, 0.0), rig.take(0, 1, 13.0) + vec2(3.0, 0.0), NONE);
-    let x = rig.comp(0, 0).takes[1].items[1].clone();
-    assert!((rig.item(0, 0).from_content(x.start) - 13.0).abs() < 1e-6);
+    rig.click(rig.take(0, 1, 9.0));
+    rig.key(Key::Delete, NONE);
+    let (it, c) = (rig.item(0, 0).clone(), rig.comp(0, 0).clone());
+    assert_eq!(c.transitions, before.transitions);
+    assert_eq!((c.playing_at(it.to_content(7.0)), c.playing_at(it.to_content(9.0))), (Some(second), Some(first)));
+    // Move what is left of it a second later: the transitions stay, so it is heard a
+    // second longer (to 9) and Take 1 carries on from there.
+    rig.drag(rig.take(0, 1, 5.0), rig.take(0, 1, 6.0), NONE);
+    assert!(rig.app.status.contains("transitions, which stay"), "{}", rig.app.status);
+    rig.release(rig.take(0, 1, 6.0), NONE);
+    let (it, c) = (rig.item(0, 0).clone(), rig.comp(0, 0).clone());
+    assert!((c.takes[1].items[0].start - 1.0).abs() < 1e-6);
+    assert_eq!(c.transitions, before.transitions, "moving a take's item moves no transition");
+    assert_eq!((c.playing_at(it.to_content(8.5)), c.playing_at(it.to_content(9.5))), (Some(second), Some(first)));
+    // Slip it back with ctrl: its edges stay, its audio is where it was.
+    rig.drag_and_drop(rig.take(0, 1, 8.0), rig.take(0, 1, 7.0), CTRL);
+    let x = rig.comp(0, 0).takes[1].items[0].clone();
+    assert!((x.offset - 1.0).abs() < 1e-6 && (x.start - 1.0).abs() < 1e-6, "{} {}", x.offset, x.start);
     assert_eq!(rig.comp(0, 0).transitions, before.transitions);
     assert_eq!(rig.app.proj.check(), Ok(()));
-    let r = rig.rows(0, 0.5, 19.5);
-    rig.shot("take-item-moved-split-trimmed", Some(r));
+    rig.frame(vec![], NONE);
+    let r = rig.rows(0, 1.5, 18.5);
+    rig.shot("take-item-cut-back-and-moved-transitions-stay", Some(r));
 }
 
 #[test]
-fn recording_over_a_plain_item_makes_a_comp_and_again_adds_a_take() {
+fn recording_over_a_plain_item_makes_a_comp_and_removing_takes_collapses_it_again() {
     let mut rig = Rig::new();
     // The plain item on the last track runs from 4 to 10: record from 8.
     rig.click(rig.at(3, 12.0, 0.5));
@@ -369,20 +447,95 @@ fn recording_over_a_plain_item_makes_a_comp_and_again_adds_a_take() {
     let it = rig.item(3, 0).clone();
     assert_eq!((it.start, it.end()), (4.0, 12.0));
     assert_eq!(it.comp().unwrap().takes.len(), 2);
-    assert!(rig.app.open.contains(&it.id), "the new comp opens so that the takes are seen");
-    rig.frame(vec![], NONE);
-    let r = rig.rows(3, 3.0, 15.0);
-    rig.shot("recorded-over-a-plain-item", Some(r));
+    assert!(!rig.app.open.contains(&it.id), "it stays closed");
     rig.playhead(6.0);
     rig.key(Key::R, NONE);
     assert_eq!(rig.comp(3, 0).takes.len(), 3);
+    rig.key(Key::T, NONE);
+    assert!(rig.app.open.contains(&rig.item(3, 0).id));
     rig.frame(vec![], NONE);
     let r = rig.rows(3, 3.0, 15.0);
     rig.shot("recorded-a-third-take", Some(r));
-    // Flatten: plain items again, of what it played.
-    rig.key(Key::F, NONE);
-    assert!(rig.app.proj.tracks[3].items.iter().all(|i| i.comp().is_none()));
+    // Remove the third take, then the second: one take left is no comp.
+    rig.click(rig.take(3, 2, 7.0));
+    rig.key(Key::Delete, SHIFT);
+    assert_eq!(rig.comp(3, 0).takes.len(), 2);
+    rig.click(rig.take(3, 1, 11.0));
+    rig.key(Key::Delete, SHIFT);
+    let items = rig.app.proj.tracks[3].items.clone();
+    assert!(items.iter().all(|i| i.comp().is_none()), "{}", rig.app.note);
+    assert_eq!(items.iter().map(|i| (i.start, i.end())).collect::<Vec<_>>(), [(4.0, 10.0)], "the old item, as it was");
+    assert_eq!(rig.app.layout.rows[3].1, 0);
+    assert!(rig.app.note.contains("plain items"), "{}", rig.app.note);
     rig.frame(vec![], NONE);
     let r = rig.rows(3, 3.0, 15.0);
-    rig.shot("flattened", Some(r));
+    rig.shot("collapsed-to-a-plain-item", Some(r));
+}
+
+#[test]
+fn a_plain_item_glued_to_a_comp_lands_on_the_take_that_plays_there() {
+    let mut rig = Rig::new();
+    // Plain B (7 to 13) and Plain C (15 to 19): record over C to make it a comp, bring it
+    // up against B, and glue B to it.
+    rig.click(rig.at(2, 20.0, 0.5));
+    rig.playhead(16.0);
+    rig.key(Key::R, NONE);
+    let comp = rig.app.proj.tracks[2].items.iter().position(|i| i.comp().is_some()).unwrap();
+    assert_eq!(rig.item(2, comp).start, 15.0);
+    rig.drag_and_drop(rig.at(2, 17.0, 0.6), rig.at(2, 15.0, 0.6), NONE);
+    assert!((rig.item(2, comp).start - 13.0).abs() < 1e-6);
+    let before = rig.plays(2);
+    rig.click(rig.at(2, 10.0, 0.6));
+    rig.key(Key::G, NONE);
+    let items = &rig.app.proj.tracks[2].items;
+    assert_eq!(items.len(), 2, "{}", rig.app.note);
+    let it = items.iter().find(|i| i.comp().is_some()).unwrap();
+    assert_eq!((it.start, it.end()), (7.0, 18.0));
+    let c = it.comp().unwrap();
+    assert_eq!(
+        c.takes.iter().map(|t| t.items.len()).collect::<Vec<_>>(),
+        [2, 1],
+        "Plain B is on the row of the take that played at the join"
+    );
+    let now = rig.plays(2);
+    assert_eq!(now.iter().map(|s| s.0).collect::<Vec<_>>(), before.iter().map(|s| s.0).collect::<Vec<_>>());
+    rig.key(Key::T, NONE);
+    rig.frame(vec![], NONE);
+    let r = rig.rows(2, 1.5, 19.5);
+    rig.shot("plain-item-glued-to-a-comp", Some(r));
+}
+
+#[test]
+fn the_mute_tool_silences_an_item_a_take_or_a_comp_in_place() {
+    let mut rig = Rig::new();
+    rig.open(0, 0);
+    let before = rig.app.proj.clone();
+    let played = rig.plays(0);
+    rig.key(Key::Num5, NONE);
+    assert_eq!(rig.app.tool, Tool::Mute);
+    // A whole take, by its name tag: Take 2 plays from 6 to 10.
+    rig.click(rig.tag(0, 0, 1));
+    assert!(rig.comp(0, 0).takes[1].muted);
+    assert_eq!(rig.comp(0, 0).transitions, before.tracks[0].items[0].comp().unwrap().transitions);
+    let now = rig.plays(0);
+    assert_eq!(now.len(), played.len() - 1);
+    assert!(now.iter().all(|s| s.2 <= 6.02 || s.1 >= 9.98), "silent in place, nothing plays instead: {now:?}");
+    assert!(rig.texts().iter().any(|t| t == "Take 2 (muted)"));
+    // An item of a take, a plain item and a comp.
+    rig.click(rig.take(0, 3, 11.0));
+    assert!(rig.comp(0, 0).takes[3].items[0].muted);
+    rig.hover(rig.take(0, 3, 11.0), NONE);
+    assert!(rig.app.status.contains("muted"), "{}", rig.app.status);
+    rig.click(rig.at(2, 4.0, 0.6));
+    assert!(rig.item(2, 0).muted && rig.plays(2).len() == 2);
+    rig.click(rig.at(1, 4.0, 0.6));
+    assert!(rig.item(1, 0).muted);
+    rig.frame(vec![], NONE);
+    rig.shot("muted", None);
+    // Clicked again, everything is as it was.
+    for p in [rig.tag(0, 0, 1), rig.take(0, 3, 11.0), rig.at(2, 4.0, 0.6), rig.at(1, 4.0, 0.6)] {
+        rig.click(p);
+    }
+    assert_eq!(rig.app.proj, before);
+    assert_eq!(rig.plays(0), played);
 }

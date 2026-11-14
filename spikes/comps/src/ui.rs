@@ -31,13 +31,15 @@ pub enum Tool {
     Split,
     Stretch,
     Comp,
+    Mute,
 }
 
-const TOOLS: [(Tool, &str, Key); 4] = [
+const TOOLS: [(Tool, &str, Key); 5] = [
     (Tool::Select, "Select", Key::Num1),
     (Tool::Split, "Split", Key::Num2),
     (Tool::Stretch, "Stretch", Key::Num3),
     (Tool::Comp, "Comp", Key::Num4),
+    (Tool::Mute, "Mute", Key::Num5),
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -55,11 +57,38 @@ pub enum Zone {
 pub enum Hit {
     None,
     Ruler,
-    Item { track: usize, id: Id, zone: Zone },
-    Disclosure { track: usize, id: Id },
-    Transition { track: usize, comp: Id, index: usize },
-    TakeItem { track: usize, comp: Id, take: Id, id: Id, zone: Zone },
-    TakeRow { track: usize, comp: Id, take: Id },
+    Item {
+        track: usize,
+        id: Id,
+        zone: Zone,
+    },
+    Disclosure {
+        track: usize,
+        id: Id,
+    },
+    Transition {
+        track: usize,
+        comp: Id,
+        index: usize,
+    },
+    TakeItem {
+        track: usize,
+        comp: Id,
+        take: Id,
+        id: Id,
+        zone: Zone,
+    },
+    TakeRow {
+        track: usize,
+        comp: Id,
+        take: Id,
+    },
+    /// The name tag of a take's row. Only the Mute tool sees it.
+    TakeHead {
+        track: usize,
+        comp: Id,
+        take: Id,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -345,12 +374,9 @@ impl App {
         if let Some(id) = made {
             let comp = self.proj.item(track, id).and_then(Item::comp).map(|c| c.takes.len());
             self.note = match comp {
-                Some(n) => {
-                    self.open.insert(id);
-                    format!(
-                        "Recorded over what was there: it is a comp of {n} takes now, the new take playing where it was recorded."
-                    )
-                }
+                Some(n) => format!(
+                    "Recorded over what was there: it is a comp of {n} takes now, the new one playing where it was recorded. T opens it."
+                ),
                 None => "Recorded on empty track: a plain item. Record over it (R again) and it becomes a comp.".into(),
             };
             self.sel = Sel::Item { track, id };
@@ -378,7 +404,7 @@ impl App {
             Sel::Inner { track, comp, take, id } => (RowRef::Take { track, comp, take }, id),
             Sel::None => return,
         };
-        let mut result = Ok(());
+        let mut result = Ok(0);
         self.edit(|p| {
             let Some(items) = p.row_mut(row) else { return };
             let Some(end) = items.iter().find(|i| i.id == id).map(Item::end) else { return };
@@ -393,7 +419,12 @@ impl App {
             };
         });
         self.note = match result {
-            Ok(()) => "Glued with the item after it.".into(),
+            Ok(now) => {
+                if let Sel::Item { track, .. } = self.sel {
+                    self.sel = Sel::Item { track, id: now };
+                }
+                "Glued with the item after it.".into()
+            }
             Err(e) => e.into(),
         };
     }
@@ -405,12 +436,14 @@ impl App {
                 let mut said = "";
                 self.edit(|p| {
                     if whole_take {
-                        if !p.comp_mut(track, comp).is_some_and(|c| c.remove_take(take)) {
-                            said = "The last take of a comp stays: delete the comp instead.";
-                        }
+                        said = match p.remove_take(track, comp, take) {
+                            Some(true) => "Removed the take. One take was left, so the comp is plain items of that take now.",
+                            Some(false) => "Removed the take. Where it was chosen, the take chosen before it carries on.",
+                            None => "Nothing removed.",
+                        };
                     } else if let Some(row) = p.row_mut(RowRef::Take { track, comp, take }) {
                         delete(row, id);
-                        said = "Deleted the take's item. The transitions stay: where this take is chosen it is silent now.";
+                        said = "Deleted the take's item. The transitions stay: where this take is chosen, the take chosen before it carries on.";
                     }
                 });
                 self.note = said.into();
@@ -471,10 +504,17 @@ impl App {
         }
     }
 
+    /// Opens or closes a comp. One comp is open per track: opening one closes the other.
     pub fn toggle_open(&mut self, id: Id) {
-        if !self.open.remove(&id) {
-            self.open.insert(id);
+        if self.open.remove(&id) {
+            return;
         }
+        if let Some(track) = self.proj.tracks.iter().find(|t| t.items.iter().any(|i| i.id == id)) {
+            track.items.iter().for_each(|i| {
+                self.open.remove(&i.id);
+            });
+        }
+        self.open.insert(id);
     }
 
     fn all_spans(&self) -> Vec<Span> {
@@ -609,10 +649,14 @@ impl App {
                         .filter(|i| self.open.contains(&i.id))
                         .filter_map(|i| Some((i, i.comp()?, i.comp()?.takes.get(k)?)))
                 };
-                // The comp the pointer is under comes first; a take's item that sticks
-                // out past its comp can still be reached.
+                // Only inside the comp's edges: what a take has beyond them is out of
+                // sight and out of reach until the comp is trimmed open or slipped.
                 let inside = comps().find(|(i, _, _)| t >= i.start && t < i.end());
                 if let Some((it, c, take)) = inside {
+                    let tag = l.x(it.start).max(l.lanes.left());
+                    if self.tool == Tool::Mute && p.x < tag + 64.0 && p.y < y0 + 18.0 {
+                        return Hit::TakeHead { track, comp: it.id, take: take.id };
+                    }
                     let (w0, w1) = it.window();
                     let near = |tr: &Transition| tr.at > w0 && tr.at < w1 && (l.x(it.from_content(tr.at)) - p.x).abs() < 3.0;
                     if let Some(index) = c.transitions.iter().position(near) {
@@ -625,14 +669,6 @@ impl App {
                         return Hit::TakeItem { track, comp: it.id, take: take.id, id: x.id, zone };
                     }
                     return Hit::TakeRow { track, comp: it.id, take: take.id };
-                }
-                for (it, _, take) in comps() {
-                    let local = it.to_content(t);
-                    if let Some(x) = take.items.iter().rev().find(|x| local >= x.start && local < x.end()) {
-                        let r = l.take_item_rect(track, it, k, x);
-                        let zone = zone_at(p.x - r.left(), p.y - r.top(), r.width());
-                        return Hit::TakeItem { track, comp: it.id, take: take.id, id: x.id, zone };
-                    }
                 }
                 return Hit::None;
             }
@@ -686,7 +722,7 @@ impl App {
             (false, true) => "Comp",
             (false, false) => "Item",
         };
-        let name = item.map_or("", |i| i.name.as_str());
+        let name = item.map_or(String::new(), |i| if i.muted { format!("{}, muted", i.name) } else { i.name.clone() });
         let drag = self.drag_for(hit, mods, pos2(self.layout.x(item.map_or(0.0, |i| i.start)), 0.0));
         let zone = match hit {
             Hit::Item { zone, .. } | Hit::TakeItem { zone, .. } => zone,
@@ -704,13 +740,22 @@ impl App {
                 }
             }
             Hit::TakeRow { .. } => match self.tool {
-                Tool::Comp => "Take row (empty here): swipe to make this take play over the stretch; where it has nothing the comp is silent.".into(),
+                Tool::Comp => "Take row (empty here): swipe to choose this take over the stretch; where it has nothing, the take chosen before carries on.".into(),
                 _ => "Take row (empty here): double-click switches the stretch above to this take. 4 is the Comp tool for swiping.".into(),
             },
+            Hit::TakeHead { track, comp, take } => {
+                let muted = self.proj.item(track, comp).and_then(Item::comp).and_then(|c| c.take(take)).is_some_and(|t| t.muted);
+                format!("Take ({}): click to {} the whole take. Muted, it is silent where it would play; no other take plays instead.", if muted { "muted" } else { "playing" }, if muted { "unmute" } else { "mute" })
+            }
+            Hit::Item { .. } | Hit::TakeItem { .. } if self.tool == Tool::Mute => {
+                let muted = item.is_some_and(|i| i.muted);
+                let name = item.map_or("", |i| i.name.as_str());
+                format!("{what} '{name}' ({}): click to {} it. Muted, it is silent in place; nothing else changes.", if muted { "muted" } else { "playing" }, if muted { "unmute" } else { "mute" })
+            }
             Hit::Item { .. } | Hit::TakeItem { .. } => match (self.tool, drag) {
                 (Tool::Split, _) => {
                     if is_comp {
-                        format!("{what} '{name}': click splits it in two comps, each with its own copy of the takes and transitions.")
+                        format!("{what} '{name}': click splits it in two comps: every take is cut here, and each half holds its side.")
                     } else {
                         format!("{what} '{name}': click splits it here.")
                     }
@@ -735,7 +780,7 @@ impl App {
                     if is_comp {
                         format!("{what} '{name}': drag moves it; nothing inside changes. Onto a neighbour = crossfade. Ctrl-drag slips. Double-click opens.")
                     } else if inside {
-                        format!("{what} '{name}': drag moves it within its take; transitions stay put. Ctrl-drag slips. Double-click makes this take play here.")
+                        format!("{what} '{name}': drag moves it under the transitions, which stay; where it leaves a gap the take chosen before carries on. Ctrl-drag slips its audio and keeps its edges. Double-click chooses this take here.")
                     } else {
                         format!("{what} '{name}': drag moves it. Onto a neighbour = crossfade. Ctrl-drag slips.")
                     }
@@ -837,9 +882,13 @@ impl App {
         | Hit::Disclosure { track, .. }
         | Hit::Transition { track, .. }
         | Hit::TakeItem { track, .. }
-        | Hit::TakeRow { track, .. } = hit
+        | Hit::TakeRow { track, .. }
+        | Hit::TakeHead { track, .. } = hit
         {
             self.cur_track = track;
+        }
+        if self.tool == Tool::Mute && self.mute(hit) {
+            return;
         }
         match hit {
             Hit::Ruler => self.set_playhead(snapped),
@@ -880,7 +929,31 @@ impl App {
                 self.sel = Sel::Item { track, id: comp };
                 self.begin(p, hit, mods);
             }
+            Hit::TakeHead { .. } => {}
         }
+    }
+
+    /// The Mute tool's click: an item, a comp, an item of a take, or a whole take (by its
+    /// name tag) plays nothing until clicked again. Nothing else changes.
+    fn mute(&mut self, hit: Hit) -> bool {
+        match hit {
+            Hit::Item { .. } | Hit::TakeItem { .. } => {
+                let Some((row, id)) = target(hit) else { return false };
+                self.edit(|p| {
+                    if let Some(row) = p.row_mut(row) {
+                        toggle_mute(row, id);
+                    }
+                });
+            }
+            Hit::TakeHead { track, comp, take } => self.edit(|p| {
+                if let Some(t) = p.comp_mut(track, comp).and_then(|c| c.take_mut(take)) {
+                    t.muted = !t.muted;
+                }
+            }),
+            _ => return false,
+        }
+        self.note = "Muted things are silent in place: nothing else plays instead, and no transition moves.".into();
+        true
     }
 
     /// A double click: on a comp it opens or closes it, on a take it makes that take play
@@ -930,6 +1003,10 @@ impl App {
         {
             // A click with the Comp tool: the whole stretch goes to this take.
             self.switch(track, comp, take, self.layout.t(press.at.x));
+        } else if self.tool == Tool::Select && matches!(press.drag, Drag::Move | Drag::None) {
+            // A click on an item puts the playhead there, as a click beside it does.
+            let grid = self.snap_grid();
+            self.set_playhead((self.layout.t(press.at.x) / grid).round() * grid);
         }
     }
 
@@ -1110,7 +1187,8 @@ impl App {
         let lanes = l.lanes;
         let tr = &self.proj.tracks[track];
         let c = PALETTE[track % PALETTE.len()];
-        let spans = self.proj.played(track);
+        // Everything the row holds, what is muted too: that is drawn dimmed.
+        let spans = eval_row(&tr.items);
         let order = {
             let mut o: Vec<&Item> = tr.items.iter().collect();
             o.sort_by(|a, b| a.start.total_cmp(&b.start));
@@ -1128,7 +1206,7 @@ impl App {
             let body_top = if comp.is_some() { r.top() + TITLE_H } else { r.top() };
             let (cy, half) = ((body_top + r.bottom()) / 2.0, (r.bottom() - body_top) / 2.0 - 1.0);
             for s in spans.iter().filter(|s| s.item == it.id) {
-                d.wave(l, &self.bank, s, r.left(), r.right(), cy, half, tint(c, 1.0, LANE));
+                d.wave(l, &self.bank, s, r.left(), r.right(), cy, half, tint(c, if s.muted { 0.3 } else { 1.0 }, LANE));
             }
             // Where it plays nothing, say so: a chosen take with a hole, or an edge
             // opened past the takes.
@@ -1170,18 +1248,19 @@ impl App {
                 };
                 d.over.push((r, Shape::convex_polygon(tri, TEXT, Stroke::NONE)));
                 let rate = if (it.rate - 1.0).abs() > 1e-3 { format!("  x{:.2}", 1.0 / it.rate) } else { String::new() };
-                let title = format!("{}  ({} takes){rate}", it.name, comp.takes.len());
+                let muted = if it.muted { "  (muted)" } else { "" };
+                let title = format!("{}  ({} takes){rate}{muted}", it.name, comp.takes.len());
                 d.text(painter, r, pos2(r.left() + 33.0, r.top() + 1.0), &title, 10.5, TEXT);
-                // Each stretch says which take it plays; a line where the take changes.
+                // Each stretch says which take plays there (which is the chosen one, or
+                // the one that carries on); a line at each transition.
                 let (w0, w1) = it.window();
-                for reg in comp.regions() {
-                    let (a, b) = (reg.start.max(w0), reg.end.min(w1));
-                    if b <= a {
-                        continue;
-                    }
+                let plan = comp.plan();
+                for st in &plan {
+                    let (a, b) = (st.start.max(w0), st.end.min(w1));
+                    let Some(playing) = st.take.filter(|_| b > a) else { continue };
                     let (xa, xb) = (l.x(it.from_content(a)), l.x(it.from_content(b)));
                     if xb - xa > 34.0 {
-                        let name = comp.take(reg.take).map_or("?", |t| t.name.as_str());
+                        let name = comp.take(playing).map_or("?", |t| t.name.as_str());
                         let clip = Rect::from_min_max(pos2(xa, r.top()), pos2(xb - 3.0, r.bottom()));
                         d.text(
                             painter,
@@ -1199,12 +1278,15 @@ impl App {
                     }
                     let x = l.x(it.from_content(t.at)).round();
                     let hot = hit == Hit::Transition { track, comp: it.id, index };
-                    let color = if hot { ACCENT } else { TEXT.gamma_multiply(0.6) };
+                    // Faint when nothing changes there: the take it names has no audio
+                    // at that point, so the one before carries on across it.
+                    let live = plan.iter().any(|st| (st.start - t.at).abs() < 1e-9);
+                    let color = if hot { ACCENT } else { TEXT.gamma_multiply(if live { 0.6 } else { 0.22 }) };
                     let bottom = if open { l.take_y(track, comp.takes.len() - 1).1 } else { r.bottom() };
                     let clip = Rect::from_min_max(pos2(r.left(), r.top()), pos2(r.right(), bottom));
                     d.line(clip, pos2(x, r.top() + TITLE_H), pos2(x, bottom), if hot { 2.0 } else { 1.0 }, color);
                     let half_fade = (t.fade / 2.0 / it.rate * l.pps) as f32;
-                    if half_fade > 2.0 {
+                    if half_fade > 2.0 && live {
                         let band = Rect::from_min_max(pos2(x - half_fade, r.top() + TITLE_H), pos2(x + half_fade, r.bottom()));
                         d.over.push((clip, Shape::rect_filled(band, 0.0, Color32::from_white_alpha(22))));
                     }
@@ -1213,7 +1295,8 @@ impl App {
                     self.draw_takes(d, painter, track, it, comp, c, hit);
                 }
             } else if r.width() > 40.0 {
-                d.text(painter, r, pos2(label_x + 5.0, r.top() + 2.0), &it.name, 10.5, TEXT);
+                let label = if it.muted { format!("{} (muted)", it.name) } else { it.name.clone() };
+                d.text(painter, r, pos2(label_x + 5.0, r.top() + 2.0), &label, 10.5, if it.muted { DIM } else { TEXT });
             }
             if selected {
                 d.over.push((lanes, Shape::rect_stroke(r, 4.0, Stroke::new(1.5, ACCENT), egui::StrokeKind::Inside)));
@@ -1229,21 +1312,21 @@ impl App {
     }
 
     /// The rows of an open comp: each take's items through the comp's time map, lit where
-    /// that take is the one playing, faint where they lie outside the comp's edges.
+    /// that take is the one playing, cut off at the comp's edges.
     #[allow(clippy::too_many_arguments)]
     fn draw_takes(&self, d: &mut Draw, painter: &Painter, track: usize, it: &Item, comp: &Comp, c: [u8; 3], hit: Hit) {
         let l = &self.layout;
         let lanes = l.lanes;
         let (w0, w1) = it.window();
         let (x0, x1) = (l.x(it.start), l.x(it.end()));
-        let regions = comp.regions();
+        let plan = comp.plan();
         for (k, take) in comp.takes.iter().enumerate() {
             let (y0, y1) = l.take_y(track, k);
             let band = Rect::from_min_max(pos2(x0, y0), pos2(x1, y1));
             d.ground.push((lanes, Shape::rect_filled(band, 0.0, TAKE_LANE)));
-            // Lit: where this take is the one the comp plays.
+            // Lit: where this take is the one that plays, chosen or carrying on.
             let mut lit: Vec<(f32, f32)> = Vec::new();
-            for reg in regions.iter().filter(|r| r.take == take.id) {
+            for reg in plan.iter().filter(|r| r.take == Some(take.id)) {
                 let (a, b) = (reg.start.max(w0), reg.end.min(w1));
                 if b > a {
                     let (xa, xb) = (l.x(it.from_content(a)), l.x(it.from_content(b)));
@@ -1259,15 +1342,16 @@ impl App {
                 let r = l.take_item_rect(track, it, k, x);
                 let selected = self.sel == Sel::Inner { track, comp: it.id, take: take.id, id: x.id };
                 let edge = if selected { ACCENT } else { tint(c, 0.55, LANE) };
+                // Cut off at the comp's edges, as everything in the take rows is.
                 d.over.push((
-                    lanes,
+                    band,
                     Shape::rect_stroke(r, 3.0, Stroke::new(if selected { 1.5 } else { 1.0 }, edge), egui::StrokeKind::Inside),
                 ));
                 if x.fade_in > 0.0 {
-                    self.fade_curve(d, r, r.left(), l.x(it.from_content(x.start + x.fade_in)));
+                    self.fade_curve(d, r.intersect(band), r.left(), l.x(it.from_content(x.start + x.fade_in)));
                 }
                 if x.fade_out > 0.0 {
-                    self.fade_curve(d, r, r.right(), l.x(it.from_content(x.end() - x.fade_out)));
+                    self.fade_curve(d, r.intersect(band), r.right(), l.x(it.from_content(x.end() - x.fade_out)));
                 }
                 if let Hit::TakeItem { comp: hc, take: ht, id, zone, .. } = hit
                     && hc == it.id
@@ -1281,21 +1365,22 @@ impl App {
             for s in eval_row(&take.items) {
                 let mut s = it.map(s);
                 s.gain /= it.gain;
-                d.wave(l, &self.bank, &s, f32::MIN, f32::MAX, cy, half, tint(c, 0.22, LANE));
-                d.wave(l, &self.bank, &s, x0, x1, cy, half, tint(c, 0.5, LANE));
-                for (xa, xb) in &lit {
+                let silent = s.muted || take.muted || it.muted;
+                d.wave(l, &self.bank, &s, x0, x1, cy, half, tint(c, if silent { 0.25 } else { 0.5 }, LANE));
+                for (xa, xb) in lit.iter().filter(|_| !silent) {
                     d.wave(l, &self.bank, &s, *xa, *xb, cy, half, tint(c, 1.0, LANE));
                 }
             }
             // The take's name, on a tag at the comp's left edge, as in the folder.
             let tag = pos2(x0.max(lanes.left()) + 3.0, y0 + 3.0);
-            let galley = painter.layout_no_wrap(take.name.clone(), FontId::proportional(10.0), TEXT);
+            let tag_text = if take.muted { format!("{} (muted)", take.name) } else { take.name.clone() };
+            let galley = painter.layout_no_wrap(tag_text, FontId::proportional(10.0), if take.muted { DIM } else { TEXT });
             let back = Rect::from_min_size(tag, galley.size() + vec2(8.0, 2.0));
             d.over.push((lanes, Shape::rect_filled(back, 3.0, tint(c, 0.35, PANEL))));
             d.over.push((lanes, Shape::galley(tag + vec2(4.0, 1.0), galley, TEXT)));
             d.line(lanes, pos2(x0, y1), pos2(x1, y1), 1.0, LINE);
         }
-        // The comp's edges carried down: what is outside them is not played.
+        // The comp's edges carried down: the take rows end where the comp does.
         let bottom = l.take_y(track, comp.takes.len() - 1).1;
         for x in [x0, x1] {
             d.line(lanes, pos2(x, l.track_y(track).1), pos2(x, bottom), 1.0, tint(c, 0.7, LANE));
