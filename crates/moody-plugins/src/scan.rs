@@ -225,7 +225,19 @@ struct CacheFile {
 pub fn load_cache(cache_dir: &Path) -> Option<ScanReport> {
     let text = std::fs::read_to_string(cache_dir.join(CACHE_FILE)).ok()?;
     let file: CacheFile = serde_json::from_str(&text).ok()?;
-    (file.version == CACHE_VERSION).then_some(ScanReport { bundles: file.bundles, helpers_spawned: 0 })
+    let mut bundles = file.bundles;
+    // Cached before instruments were hosted (M5): they were judged unusable for it alone.
+    for bundle in &mut bundles {
+        if let Outcome::Plugins(plugins) = &mut bundle.outcome {
+            for p in plugins
+                .iter_mut()
+                .filter(|p| p.not_an_effect.as_deref().is_some_and(|w| w.contains("instruments are not hosted")))
+            {
+                p.not_an_effect = None;
+            }
+        }
+    }
+    (file.version == CACHE_VERSION).then_some(ScanReport { bundles, helpers_spawned: 0 })
 }
 
 /// Leaves the cache a scan that found `outcomes` would, so that the next scan of those

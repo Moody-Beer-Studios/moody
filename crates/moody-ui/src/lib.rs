@@ -22,6 +22,7 @@ mod menu;
 #[cfg(target_os = "macos")]
 mod menubar;
 mod meter;
+mod midi;
 mod mixer;
 mod monitorfx;
 mod palette;

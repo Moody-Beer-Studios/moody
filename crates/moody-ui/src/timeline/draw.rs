@@ -375,7 +375,7 @@ impl App {
         // Waveform: one min/max column per point, emitted as a triangle strip
         // into a single mesh for the whole frame.
         let audio = match &item.content {
-            Content::Audio { source, offset } => self.media.get(*source).zip(self.peaks.get(source)).map(|a| (a, *offset)),
+            Content::Audio { source, .. } => self.media.get(*source).zip(self.peaks.get(source)).map(|_| ()),
             // A tick per click, tall for accents, where the clicks are heard.
             Content::Click(pattern) => {
                 let (from, to) = (item.start.max(d.t_left), item.end().min(d.t_right));
@@ -391,6 +391,8 @@ impl App {
                 }
                 None
             }
+            // Its notes, drawn where the waveform would be (`notes.rs`).
+            Content::Midi(_) => Some(()),
         };
         if audio.is_some() {
             let wave = self.theme.wave(tint(colour, strength, self.theme.lane));
@@ -405,7 +407,8 @@ impl App {
                     .and_then(|id| self.session.project().source(id))
                     .and_then(|s| Path::new(&s.path).file_stem().map(|n| n.to_string_lossy().to_string()))
             };
-            let label = item.name.clone().or_else(stem).unwrap_or_default();
+            let midi = item.is_midi().then(|| "MIDI".to_string());
+            let label = item.name.clone().or_else(stem).or(midi).unwrap_or_default();
             let label = if offline { format!("{label} · offline") } else { label };
             let label = if frozen { format!("{label} · frozen") } else { label };
             // Reversed (D-13): said in words, as offline and frozen are.
@@ -549,7 +552,11 @@ impl App {
         let painter = d.painter;
         let menu = self.input_menu_rows(d.f.rect);
         if let (Some(open), Some((first, _)), Some((last, _))) = (&self.input_menu, menu.first(), menu.last()) {
-            let current = self.session.project().track(open.track).map(|t| t.props.input.unwrap_or(DEFAULT_INPUT));
+            let track = self.session.project().track(open.track);
+            let current = track.map(|t| match &t.props.midi_in {
+                Some(midi) => crate::app::InputChoice::Midi(midi.clone()),
+                None => crate::app::InputChoice::Audio(t.props.input.unwrap_or(DEFAULT_INPUT)),
+            });
             let frame = Rect::from_min_max(first.min, last.max).expand(3.0);
             painter.rect_filled(frame, 5.0, self.theme.panel);
             painter.rect_stroke(frame, 5.0, Stroke::new(1.0, self.theme.line), egui::StrokeKind::Outside);
@@ -557,11 +564,14 @@ impl App {
                 if d.f.hover.is_some_and(|p| row.contains(p)) {
                     painter.rect_filled(*row, 3.0, self.theme.line);
                 }
-                let name = match input.count {
-                    1 => format!("Input {}", input.first),
-                    n => format!("Inputs {}–{} (stereo)", input.first, input.first + n - 1),
+                let name = match input {
+                    crate::app::InputChoice::Audio(input) if input.count == 1 => format!("Input {}", input.first),
+                    crate::app::InputChoice::Audio(input) => {
+                        format!("Inputs {}–{} (stereo)", input.first, input.first + input.count - 1)
+                    }
+                    crate::app::InputChoice::Midi(midi) => midi.label(),
                 };
-                let colour = if current == Some(*input) { self.theme.accent } else { self.theme.text };
+                let colour = if current.as_ref() == Some(input) { self.theme.accent } else { self.theme.text };
                 painter.text(
                     pos2(row.left() + 8.0, row.center().y),
                     Align2::LEFT_CENTER,

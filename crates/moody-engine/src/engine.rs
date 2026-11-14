@@ -140,6 +140,9 @@ pub struct Engine {
     capture: (f64, Vec<CaptureSpec>),
     /// Where the window's playhead is, last sent.
     playhead: Option<f64>,
+    /// The MIDI ports, recording and capture (`midi_io.rs`).
+    midi: crate::midi_io::MidiIo,
+    midi_polled: Instant,
 }
 
 impl Default for Engine {
@@ -192,7 +195,9 @@ impl Engine {
     }
 
     fn with(real: Option<Real>, sim: Option<SimDevice>) -> Self {
-        let (processor, control) = Processor::new(Arc::new(Plan::empty(48_000.0)));
+        let (processor, mut control) = Processor::new(Arc::new(Plan::empty(48_000.0)));
+        let mut midi = crate::midi_io::MidiIo::new(sim.as_ref().map(|s| s.midi.clone()));
+        midi.set_heard(control.heard.take());
         Self {
             real,
             sim,
@@ -227,6 +232,8 @@ impl Engine {
             round_trip: None,
             capture: (CAPTURE_SECS, Vec::new()),
             playhead: None,
+            midi,
+            midi_polled: Instant::now(),
         }
     }
 
@@ -450,6 +457,7 @@ impl Engine {
             let n = left.min(slice);
             sim.advance(n, heard.as_deref_mut(), all);
             left -= n;
+            self.midi.pump();
             if let Some(recorder) = &self.recorder {
                 recorder.pump();
             }
@@ -743,6 +751,13 @@ impl Engine {
     pub fn tick(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
         self.control.collect_garbage();
+        self.midi.pump();
+        if self.midi.wanted() && self.midi_polled.elapsed() >= Duration::from_secs(1) {
+            self.midi_polled = Instant::now();
+            if let Some(live) = self.midi.refresh() {
+                self.control.send(Cmd::MidiIn(Some(live)));
+            }
+        }
         // Fx held to be laid out for a track's new channel format (E-8).
         for id in self.rack.relayouts() {
             self.restart_fx(id);
@@ -1115,6 +1130,7 @@ impl Engine {
     /// Where the window's playhead is. The transport does not follow it while stopped (a
     /// seek would reset every fx), but what is played while stopped is captured there.
     pub fn set_playhead(&mut self, secs: f64) {
+        self.midi.set_playhead(secs);
         if self.playhead != Some(secs) {
             self.playhead = Some(secs);
             if let Some(recorder) = &self.recorder {
@@ -1213,6 +1229,66 @@ impl Engine {
             return Vec::new();
         }
         self.recorder.as_ref().map(|r| r.stop()).unwrap_or_default()
+    }
+}
+
+/// MIDI (I-1): ports, recording and capture; the audio thread plays what comes in through
+/// armed instruments (`midi.rs`).
+impl Engine {
+    /// Opens every MIDI input port (the simulated ones on the simulated devices), and
+    /// keeps them open, listed again once a second, until the engine goes. Real ports are
+    /// opened only here.
+    pub fn open_midi(&mut self) {
+        if let Some(live) = self.midi.open() {
+            self.control.send(Cmd::MidiIn(Some(live)));
+        }
+    }
+
+    /// The MIDI ports there are, as last listed: none before `open_midi`.
+    pub fn midi_ports(&self) -> &crate::midi_io::MidiPorts {
+        &self.midi.ports
+    }
+
+    /// Plays `bytes` on the simulated MIDI input `port`, `after` seconds of the simulated
+    /// device's clock from now. Whether there is such a port.
+    pub fn sim_midi(&mut self, port: &str, after: f64, bytes: [u8; 3]) -> bool {
+        let frames = (after.max(0.0) * sim::RATE as f64).round() as u64;
+        self.midi.sim_play(port, frames, bytes)
+    }
+
+    /// Keeps the last `secs` of these tracks' MIDI (the armed ones that take MIDI), for
+    /// `capture_midi`. A track no longer listed lets go of what it held.
+    pub fn set_midi_capture(&mut self, secs: f64, tracks: Vec<(TrackId, moody_model::MidiIn)>) {
+        self.midi.set_capture(secs, tracks);
+    }
+
+    /// Seconds of MIDI a capture would hand out now.
+    pub fn midi_capture_held(&self) -> f64 {
+        self.midi.capture_held()
+    }
+
+    /// What capture holds of MIDI, a take per stretch and track, oldest first; nothing is
+    /// handed out twice, and what was recorded with `record_midi` is left out.
+    pub fn capture_midi(&mut self) -> Vec<crate::midi_io::MidiTake> {
+        self.midi.pump();
+        self.midi.capture()
+    }
+
+    /// Starts keeping what these tracks hear of MIDI, from now: their recording.
+    pub fn record_midi(&mut self, tracks: Vec<(TrackId, moody_model::MidiIn)>) {
+        self.midi.pump();
+        self.midi.record(tracks);
+    }
+
+    pub fn recording_midi(&self) -> bool {
+        self.midi.recording()
+    }
+
+    /// Ends the MIDI recording: each track's notes and events in seconds on the timeline,
+    /// placed where their players heard the song (the output latency taken off), notes
+    /// still held ended at `until`.
+    pub fn finish_midi(&mut self, from: f64, until: f64) -> Vec<crate::midi_io::MidiTake> {
+        self.midi.finish(from, until)
     }
 }
 

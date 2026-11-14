@@ -498,7 +498,8 @@ fn overlaps(items: &[&Item]) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut prev: Option<usize> = None;
     for (n, item) in items.iter().enumerate() {
-        if matches!(item.content, Content::Click(_)) {
+        // Clicks and notes do not crossfade.
+        if !matches!(item.content, Content::Audio { .. }) {
             continue;
         }
         let Some(p) = prev else {

@@ -121,9 +121,9 @@ both!(
 
 fn missing(g: Gain) {
     let mut s = Studio::new();
-    let (id, synth) = match g.format {
-        PluginFormat::Clap => ("com.nobody.verb", "moody.test.synth"),
-        PluginFormat::Vst3 => ("00000000000000000000000000000BAD", vst3::SYNTH),
+    let id = match g.format {
+        PluginFormat::Clap => "com.nobody.verb",
+        PluginFormat::Vst3 => "00000000000000000000000000000BAD",
     };
     let missing = FxSlot::new(FxKind::Plugin {
         format: g.format,
@@ -131,8 +131,7 @@ fn missing(g: Gain) {
         name: "Verb".into(),
         state: Some("c29tZXRoaW5nIG9ubHkgVmVyYiByZWFkcw==".into()),
     });
-    let synth = FxSlot::new(FxKind::plugin(g.format, synth, "Test Synth"));
-    let track = s.track(s.dc, |p| p.fx = vec![missing.clone(), synth.clone()]);
+    let track = s.track(s.dc, |p| p.fx = vec![missing.clone()]);
     let dir = tempfile::tempdir().unwrap();
     let store = Store::create(&dir.path().join("Song")).unwrap();
     store.save(s.session.project()).unwrap();
@@ -146,8 +145,6 @@ fn missing(g: Gain) {
     assert!(near(left(&s.wait(0.6))[MID], 1.0));
     let why = s.plugins.why_missing(&missing).unwrap();
     assert!(why.contains("Verb") && why.contains("not installed"), "{why}");
-    assert!(s.plugins.is_missing(&synth));
-    assert!(s.plugins.why_missing(&synth).unwrap().contains("instrument"));
     assert!(s.messages.iter().any(|m| m.contains("Verb")), "the user is told: {:?}", s.messages);
     assert!(!s.plugins.is_missing(&FxSlot::new(FxKind::builtin("utility"))));
     // Edits elsewhere and saves leave the slot alone.
@@ -157,7 +154,7 @@ fn missing(g: Gain) {
     s.plugins.store_states(&mut s.session);
     store.save(s.session.project()).unwrap();
     assert_eq!(std::fs::read(store.document()).unwrap(), bytes, "byte for byte");
-    assert_eq!(s.fx(track), [missing, synth]);
+    assert_eq!(s.fx(track), [missing]);
 }
 
 /// A track of noise through the test gain, and the same noise inverted on a track without
@@ -326,9 +323,6 @@ fn adding_a_plugin_is_one_undo_step_and_unknown_ones_are_refused() {
     };
     let why = refused(&mut s, json!({ "kind": "clap:com.nobody.verb" }));
     assert!(why.contains("no installed plug-in"), "{why}");
-    assert!(refused(&mut s, json!({ "kind": "clap:moody.test.synth" })).contains("no installed plug-in"), "not an effect");
-    let synth = format!("vst3:{}", vst3::SYNTH);
-    assert!(refused(&mut s, json!({ "kind": synth })).contains("no installed plug-in"), "nor is this one");
     let wrong = format!("clap:{}", vst3::GAIN);
     assert!(refused(&mut s, json!({ "kind": wrong })).contains("no installed plug-in"), "an id is of its format");
     let set = s.session.run("fx.set_param", json!({ "fx": fx.to_string(), "param": "gain", "value": 1.0 }));

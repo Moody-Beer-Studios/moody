@@ -8,7 +8,11 @@
 //!   activation, as CLAP has it;
 //!   It offers mono ports as well (`clap.audio-ports-config`: `Stereo` and `Mono`);
 //! - `moody.test.mono`: the same with mono ports;
-//! - `moody.test.synth`: an instrument with a note input and no audio input;
+//! - `moody.test.synth`: an instrument with a note input (CLAP notes and MIDI) and no audio
+//!   input: a voice per note, a cosine at the note's pitch from the note-on's frame at a
+//!   quarter of its velocity, ended at the note-off's. Read-only parameters say how many
+//!   notes it was given, the last controller (`SYNTH_CC`: number × 1000 + value), and the
+//!   transport it was told (tempo, beat, playing);
 //! - `moody.test.many`: the stereo gain with over a hundred more parameters, grouped in
 //!   modules, among them a stepped one, an enum and a read-only one, for the mixer's panel.
 //!
@@ -83,6 +87,13 @@ pub const PARAM_TICKS: u32 = 6;
 pub const PARAM_GUI_THREAD_ERRORS: u32 = 7;
 pub const PARAM_GUI_REQUEST: u32 = 8;
 const EDITOR_PARAMS_COUNT: u32 = 9;
+/// The synth's read-only parameters.
+pub const SYNTH_NOTES: u32 = 0;
+pub const SYNTH_CC: u32 = 1;
+pub const SYNTH_TEMPO: u32 = 2;
+pub const SYNTH_BEAT: u32 = 3;
+pub const SYNTH_PLAYING: u32 = 4;
+const SYNTH_PARAMS: [&str; 5] = ["Notes", "Last controller", "Tempo", "Beat", "Playing"];
 /// The most latency it can be set to.
 const MAX_LATENCY: u32 = 1 << 16;
 
@@ -295,6 +306,10 @@ struct Plugin {
     extra: Vec<AtomicU64>,
     delay: Vec<Vec<f32>>,
     pos: usize,
+    /// The synth's: its voices (channel, key, phase, level), its rate, and what it says.
+    voices: Vec<(i16, i16, f64, f32)>,
+    rate: f64,
+    synth: [AtomicU64; 5],
 }
 
 unsafe extern "C" fn factory_create(
@@ -361,6 +376,9 @@ unsafe extern "C" fn factory_create(
         extra,
         delay: Vec::new(),
         pos: 0,
+        voices: Vec::with_capacity(128),
+        rate: 48_000.0,
+        synth: Default::default(),
     });
     let plugin = Box::into_raw(plugin);
     INSTANCES.fetch_add(1, Ordering::Relaxed);
@@ -479,9 +497,10 @@ pub extern "C" fn moody_test_clap_instances() -> u32 {
     INSTANCES.load(Ordering::Relaxed)
 }
 
-unsafe extern "C" fn plugin_activate(p: *const clap_plugin, _rate: f64, _min: u32, _max: u32) -> bool {
+unsafe extern "C" fn plugin_activate(p: *const clap_plugin, rate: f64, _min: u32, _max: u32) -> bool {
     // SAFETY: called by the host on a live plug-in.
     let plugin = unsafe { this(p) };
+    plugin.rate = rate;
     plugin.check(true);
     plugin.active = true;
     plugin.activations.fetch_add(1, Ordering::Relaxed);
@@ -534,10 +553,7 @@ unsafe extern "C" fn plugin_process(p: *const clap_plugin, process: *const clap_
         plugin.apply_all(process.in_events);
         let frames = process.frames_count as usize;
         let Kind::Gain { channels } = plugin.kind else {
-            let out = &*process.audio_outputs;
-            for c in 0..out.channel_count as usize {
-                std::slice::from_raw_parts_mut(*out.data32.add(c), frames).fill(0.0);
-            }
+            synth(plugin, process, frames);
             return CLAP_PROCESS_CONTINUE;
         };
         let gain = plugin.gain() as f32;
@@ -591,6 +607,118 @@ unsafe extern "C" fn plugin_process(p: *const clap_plugin, process: *const clap_
         }
         CLAP_PROCESS_CONTINUE
     }
+}
+
+/// The synth's block: its voices, started and ended by the events on their frames.
+///
+/// # Safety
+/// `process` is the host's, valid for the call, with a stereo output.
+unsafe fn synth(plugin: &mut Plugin, process: &clap_process, frames: usize) {
+    unsafe {
+        if let Some(t) = process.transport.as_ref() {
+            let beats = t.song_pos_beats as f64 / clap_sys::fixedpoint::CLAP_BEATTIME_FACTOR as f64;
+            plugin.synth[SYNTH_TEMPO as usize].store(t.tempo.to_bits(), Ordering::Relaxed);
+            plugin.synth[SYNTH_BEAT as usize].store(beats.to_bits(), Ordering::Relaxed);
+            let playing = if t.flags & CLAP_TRANSPORT_IS_PLAYING != 0 { 1.0f64 } else { 0.0 };
+            plugin.synth[SYNTH_PLAYING as usize].store(playing.to_bits(), Ordering::Relaxed);
+        }
+        let out = &*process.audio_outputs;
+        let (l, r) =
+            (std::slice::from_raw_parts_mut(*out.data32, frames), std::slice::from_raw_parts_mut(*out.data32.add(1), frames));
+        let events = process.in_events;
+        let count = if events.is_null() { 0 } else { (*events).size.unwrap()(events) };
+        let mut next = 0;
+        for i in 0..frames {
+            while next < count {
+                let e = (*events).get.unwrap()(events, next);
+                if (*e).time as usize > i {
+                    break;
+                }
+                next += 1;
+                if (*e).space_id != CLAP_CORE_EVENT_SPACE_ID {
+                    continue;
+                }
+                let (on, ch, key, vel) = match (*e).type_ {
+                    CLAP_EVENT_NOTE_ON | CLAP_EVENT_NOTE_OFF => {
+                        let n = &*(e as *const clap_event_note);
+                        ((*e).type_ == CLAP_EVENT_NOTE_ON, n.channel, n.key, n.velocity as f32)
+                    }
+                    CLAP_EVENT_MIDI => {
+                        let m = &*(e as *const clap_event_midi);
+                        match m.data[0] & 0xf0 {
+                            0x90 if m.data[2] > 0 => (true, (m.data[0] & 15) as i16, m.data[1] as i16, m.data[2] as f32 / 127.0),
+                            0x80 | 0x90 => (false, (m.data[0] & 15) as i16, m.data[1] as i16, 0.0),
+                            0xb0 => {
+                                let cc = m.data[1] as f64 * 1000.0 + m.data[2] as f64;
+                                plugin.synth[SYNTH_CC as usize].store(cc.to_bits(), Ordering::Relaxed);
+                                continue;
+                            }
+                            _ => continue,
+                        }
+                    }
+                    _ => continue,
+                };
+                if on {
+                    let notes = &plugin.synth[SYNTH_NOTES as usize];
+                    notes.store((f64::from_bits(notes.load(Ordering::Relaxed)) + 1.0).to_bits(), Ordering::Relaxed);
+                    if plugin.voices.len() < plugin.voices.capacity() {
+                        plugin.voices.push((ch, key, 0.0, vel * 0.25));
+                    }
+                } else {
+                    plugin.voices.retain(|v| !(v.0 == ch && v.1 == key));
+                }
+            }
+            let mut x = 0.0f32;
+            for v in &mut plugin.voices {
+                x += v.3 * v.2.cos() as f32;
+                v.2 += std::f64::consts::TAU * 440.0 * 2f64.powf((v.1 as f64 - 69.0) / 12.0) / plugin.rate;
+            }
+            l[i] = x;
+            r[i] = x;
+        }
+    }
+}
+
+static SYNTH_PARAMS_EXT: clap_plugin_params = clap_plugin_params {
+    count: Some(synth_count),
+    get_info: Some(synth_info),
+    get_value: Some(synth_value),
+    value_to_text: Some(params_to_text_synth),
+    text_to_value: None,
+    flush: None,
+};
+
+unsafe extern "C" fn synth_count(_: *const clap_plugin) -> u32 {
+    SYNTH_PARAMS.len() as u32
+}
+
+unsafe extern "C" fn synth_info(_: *const clap_plugin, index: u32, info: *mut clap_param_info) -> bool {
+    let Some(name) = SYNTH_PARAMS.get(index as usize) else { return false };
+    // SAFETY: the host passes a writable info struct.
+    let info = unsafe { &mut *info };
+    info.id = index;
+    info.flags = CLAP_PARAM_IS_READONLY;
+    info.cookie = std::ptr::null_mut();
+    copy_str(&mut info.name, name);
+    copy_str(&mut info.module, "");
+    (info.min_value, info.max_value, info.default_value) = (0.0, 1e9, 0.0);
+    true
+}
+
+unsafe extern "C" fn synth_value(p: *const clap_plugin, id: u32, out: *mut f64) -> bool {
+    // SAFETY: the host passes a live plug-in and a writable value.
+    let Some(value) = (unsafe { this(p) }).synth.get(id as usize) else { return false };
+    unsafe { *out = f64::from_bits(value.load(Ordering::Relaxed)) };
+    true
+}
+
+unsafe extern "C" fn params_to_text_synth(_: *const clap_plugin, id: u32, value: f64, out: *mut c_char, capacity: u32) -> bool {
+    if id as usize >= SYNTH_PARAMS.len() || capacity == 0 {
+        return false;
+    }
+    // SAFETY: the host gives a buffer of `capacity` bytes.
+    copy_str(unsafe { std::slice::from_raw_parts_mut(out, capacity as usize) }, &format!("{value}"));
+    true
 }
 
 unsafe extern "C" fn plugin_on_main_thread(p: *const clap_plugin) {
@@ -702,6 +830,8 @@ unsafe extern "C" fn plugin_extension(p: *const clap_plugin, id: *const c_char) 
         &NOTE_PORTS as *const _ as _
     } else if id == CLAP_EXT_PARAMS && gain {
         &PARAMS as *const _ as _
+    } else if id == CLAP_EXT_PARAMS {
+        &SYNTH_PARAMS_EXT as *const _ as _
     } else if id == CLAP_EXT_STATE && gain {
         &STATE as *const _ as _
     } else if id == CLAP_EXT_LATENCY && gain {

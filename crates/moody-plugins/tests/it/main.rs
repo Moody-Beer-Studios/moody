@@ -13,6 +13,7 @@ mod engine_no_alloc;
 mod formats;
 mod host;
 mod inplace;
+mod instruments;
 mod loading;
 mod no_alloc;
 mod project;

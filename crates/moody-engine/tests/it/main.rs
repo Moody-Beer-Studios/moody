@@ -12,6 +12,8 @@ mod formats;
 mod freeze;
 mod groups;
 mod inplace;
+mod midi;
+mod midi_input;
 mod mix;
 mod outputs;
 mod recorder;

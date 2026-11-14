@@ -7,8 +7,8 @@
 //! step. Moving a section is a cut of its time and a paste-insert of it elsewhere.
 //!
 //! Items are cut at the edges with `Item::split_at`, as a split is: no fade at the cut, the
-//! engine's anti-click ramp only. Kinds of content that are not audio (clicks now, MIDI
-//! notes later) are cut by their own rules in `cut_item`.
+//! engine's anti-click ramp only. Click regions are cut by their own rules in `cut_item`.
+//! A MIDI item is cut as audio is, a window: a note belongs to the piece it starts in.
 
 use crate::Error;
 use crate::actions::{ActionDef, TIMELINE, edit};

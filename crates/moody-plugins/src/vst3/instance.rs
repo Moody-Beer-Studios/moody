@@ -21,7 +21,7 @@ use vst3::Steinberg::Vst::*;
 use vst3::Steinberg::*;
 use vst3::{ComPtr, ComWrapper};
 
-use super::com::{Handler, HostApp, Link, ParamChanges, ParamEvent, Stream};
+use super::com::{EventList, Handler, HostApp, Link, ParamChanges, ParamEvent, Stream};
 use super::view::Editor;
 use super::{AUDIO_MODULE, Module, iid, parse_id, string16};
 use crate::editor::Place;
@@ -32,6 +32,10 @@ use moody_dsp::fx::Fx;
 
 /// Parameter values one block can carry from the host; more wait for the next block.
 const EVENT_CAPACITY: usize = 512;
+/// Note events one block can carry.
+const NOTE_CAPACITY: usize = 4096;
+/// A channel's controllers in VST3's numbering: 0–127, aftertouch (128), pitch bend (129).
+const MIDI_SLOTS: usize = 130;
 /// Parameters the processor can report in one block.
 const OUTPUT_CAPACITY: usize = 1024;
 /// Parameter changes that can wait for `tick` before the newest are dropped.
@@ -363,6 +367,35 @@ impl Instance {
         // SAFETY: setBusArrangements on the UI thread while inactive, with arrays of the
         // lengths given.
         unsafe { self.processor.setBusArrangements(ptr(&mut a_in), a_in.len() as i32, ptr(&mut a_out), a_out.len() as i32) };
+    }
+
+    /// The parameter each MIDI controller of the first event bus moves, by channel and
+    /// controller (128 controllers, pressure, pitch bend: VST3's numbering), as the
+    /// controller maps them (`IMidiMapping`); `u32::MAX` for none. UI thread.
+    fn midi_map(&self) -> Vec<u32> {
+        let mut map = vec![u32::MAX; 16 * MIDI_SLOTS];
+        let Some(mapping) = self.controller.as_ref().and_then(|c| c.cast::<IMidiMapping>()) else { return map };
+        for ch in 0..16 {
+            for cc in 0..MIDI_SLOTS {
+                let mut id: ParamID = 0;
+                // SAFETY: getMidiControllerAssignment on the UI thread, writing to `id`.
+                if unsafe { mapping.getMidiControllerAssignment(0, ch as i16, cc as i16, &mut id) } == kResultOk {
+                    map[ch * MIDI_SLOTS + cc] = id;
+                }
+            }
+        }
+        map
+    }
+
+    /// Turns on the first event input bus, which an instrument plays from. UI thread,
+    /// while inactive.
+    fn activate_events(&self) -> bool {
+        if self.bus_count(MediaTypes_::kEvent, BusDirections_::kInput) == 0 {
+            return false;
+        }
+        // SAFETY: activateBus on the UI thread while inactive.
+        unsafe { self.component.activateBus(MediaTypes_::kEvent as MediaType, BusDirections_::kInput as BusDirection, 0, 1) };
+        true
     }
 
     fn activate_bus(&self, dir: BusDirections, index: Option<usize>) {
@@ -798,6 +831,15 @@ pub(crate) struct Vst3Fx {
     /// asked for again since it was activated.
     channels: usize,
     relaid: bool,
+    /// The note events of the next block, and the MIDI waiting for `process`, frames
+    /// counted from `from`.
+    events: ComWrapper<EventList>,
+    pending: Vec<moody_dsp::midi::MidiEvent>,
+    from: u32,
+    /// It has an event input, turned on at `prepare`.
+    takes_notes: bool,
+    /// Which parameter each controller moves (`Instance::midi_map`).
+    midi_map: Vec<u32>,
 }
 
 // SAFETY: the raw pointers are into buffers this struct owns; the change lists are used by
@@ -830,6 +872,11 @@ impl Vst3Fx {
             mode: ProcessModes_::kRealtime as i32,
             channels: 2,
             relaid: false,
+            events: ComWrapper::new(EventList::new(NOTE_CAPACITY)),
+            pending: Vec::with_capacity(NOTE_CAPACITY),
+            from: 0,
+            takes_notes: false,
+            midi_map: Vec::new(),
         }
     }
 
@@ -869,8 +916,9 @@ impl Vst3Fx {
     /// `input`, and passes on what the processor reports. Whether it went well.
     fn call(&mut self, frames: usize) -> bool {
         let ptr = |v: &mut Vec<AudioBusBuffers>| if v.is_empty() { std::ptr::null_mut() } else { v.as_mut_ptr() };
-        self.context.projectTimeSamples = self.steady_time;
+        // The project time is the transport's (`transport`); the continuous one counts on.
         self.context.continousTimeSamples = self.steady_time;
+        self.context.state |= ProcessContext_::StatesAndFlags_::kContTimeValid;
         let mut data = ProcessData {
             processMode: self.mode,
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
@@ -881,7 +929,10 @@ impl Vst3Fx {
             outputs: ptr(&mut self.out_vst),
             inputParameterChanges: self.input.as_com_ref::<IParameterChanges>().map_or(std::ptr::null_mut(), |r| r.as_ptr()),
             outputParameterChanges: self.output.as_com_ref::<IParameterChanges>().map_or(std::ptr::null_mut(), |r| r.as_ptr()),
-            inputEvents: std::ptr::null_mut(),
+            inputEvents: match self.events.is_empty() {
+                true => std::ptr::null_mut(),
+                false => self.events.as_com_ref::<IEventList>().map_or(std::ptr::null_mut(), |r| r.as_ptr()),
+            },
             outputEvents: std::ptr::null_mut(),
             processContext: &mut self.context,
         };
@@ -890,6 +941,7 @@ impl Vst3Fx {
         // at least `frames` frames for every bus it declared and lists alive for the call.
         let status = as_audio(|| unsafe { inst.processor.process(&mut data) });
         self.input.clear();
+        self.events.clear();
         let reports = &mut self.reports;
         self.output.each(|id, value| {
             let _ = reports.push(ParamChange::Value { id, value });
@@ -909,9 +961,28 @@ impl Vst3Fx {
     }
 
     /// A block through the processor: a stereo pair, or one channel when `r` is none.
-    fn process_block(&mut self, l: &mut [f32], r: Option<&mut [f32]>) {
+    fn process_block(&mut self, l: &mut [f32], r: Option<&mut [f32]>, at: usize) {
         let frames = l.len();
         self.take_from_main();
+        // This chunk's share of the MIDI: notes as events, controllers as the parameters
+        // the plug-in maps them to, from the chunk's start.
+        let (from, to) = (self.from as usize + at, self.from as usize + at + frames);
+        for e in self.pending.iter().filter(|e| (from..to).contains(&(e.frame as usize))) {
+            let (status, ch) = (e.bytes[0] & 0xf0, (e.bytes[0] & 15) as usize);
+            let (slot, value) = match status {
+                0x80 | 0x90 => {
+                    self.events.push_note((e.frame as usize - from) as i32, e.bytes);
+                    continue;
+                }
+                0xb0 => (e.bytes[1] as usize & 127, e.bytes[2] as f64 / 127.0),
+                0xd0 => (128, e.bytes[1] as f64 / 127.0),
+                0xe0 => (129, (e.bytes[1] as u16 | (e.bytes[2] as u16) << 7) as f64 / 16383.0),
+                _ => continue,
+            };
+            if let Some(&id) = self.midi_map.get(ch * MIDI_SLOTS + slot).filter(|id| **id != u32::MAX) {
+                self.input.set(id, value);
+            }
+        }
         if let Some(i) = self.main_in {
             to_port(&mut self.ins[i].channels, l, r.as_deref());
         }
@@ -957,6 +1028,8 @@ impl Fx for Vst3Fx {
         self.main_out = outs.iter().position(|p| p.main).or((!outs.is_empty()).then_some(0));
         inst.activate_bus(kin, self.main_in);
         inst.activate_bus(kout, self.main_out);
+        self.takes_notes = inst.activate_events();
+        self.midi_map = if self.takes_notes { inst.midi_map() } else { Vec::new() };
         self.ins = ins.iter().map(|p| Bus::new(p.channels, max_block)).collect();
         self.outs = outs.iter().map(|p| Bus::new(p.channels, max_block)).collect();
         self.in_vst = self.ins.iter_mut().map(Bus::vst).collect();
@@ -1001,9 +1074,10 @@ impl Fx for Vst3Fx {
         }
         self.start_processing();
         let block = self.max_block;
-        for (l, r) in l.chunks_mut(block).zip(r.chunks_mut(block)) {
-            self.process_block(l, Some(r));
+        for (n, (l, r)) in l.chunks_mut(block).zip(r.chunks_mut(block)).enumerate() {
+            self.process_block(l, Some(r), n * block);
         }
+        self.pending.clear();
     }
 
     /// One channel straight to mono buses, or on both sides of stereo ones and summed.
@@ -1013,9 +1087,43 @@ impl Fx for Vst3Fx {
         }
         self.start_processing();
         let block = self.max_block;
-        for x in x.chunks_mut(block) {
-            self.process_block(x, None);
+        for (n, x) in x.chunks_mut(block).enumerate() {
+            self.process_block(x, None, n * block);
         }
+        self.pending.clear();
+    }
+
+    fn takes_notes(&self) -> bool {
+        self.takes_notes
+    }
+
+    fn notes(&mut self, events: &[moody_dsp::midi::MidiEvent], from: u32) {
+        self.pending.clear();
+        let room = self.pending.capacity();
+        self.pending.extend(events.iter().take(room));
+        self.from = from;
+    }
+
+    /// The process context: tempo, signature, where the song is in quarter notes and
+    /// where its bar began, playing or not, and the loop.
+    fn transport(&mut self, t: &moody_dsp::midi::Transport) {
+        use ProcessContext_::StatesAndFlags_::*;
+        let c = &mut self.context;
+        let mut state = kTempoValid | kTimeSigValid | kProjectTimeMusicValid | kBarPositionValid;
+        if t.playing {
+            state |= kPlaying;
+        }
+        if let Some((a, b)) = t.looping {
+            state |= kCycleActive | kCycleValid;
+            (c.cycleStartMusic, c.cycleEndMusic) = (a, b);
+        }
+        c.state = state;
+        c.tempo = t.bpm;
+        c.projectTimeMusic = t.beat;
+        c.barPositionMusic = t.bar_beat;
+        c.timeSigNumerator = t.signature.0 as i32;
+        c.timeSigDenominator = t.signature.1 as i32;
+        c.projectTimeSamples = (t.secs * self.rate).round() as i64;
     }
 
     /// Mono or stereo main buses through `setBusArrangements`, which VST3 takes only while

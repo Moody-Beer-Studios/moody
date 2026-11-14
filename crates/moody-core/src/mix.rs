@@ -238,10 +238,24 @@ fn fx_kind(t: &Txn, kind: &str) -> Result<FxKind, Error> {
 /// Adds a built-in or a plug-in to each chain named.
 fn add_fx(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let kind = fx_kind(t, a.text("kind").trim())?;
+    let instrument = matches!(&kind, FxKind::Plugin { format, id, .. }
+        if t.installed.iter().any(|p| p.format == *format && p.id == *id && p.instrument));
     for chain in chains(t, a.text("track"))? {
         let mut fx = chain_of(t, chain);
         fx.insert(place(a.num("index"), fx.len()), FxSlot::new(kind.clone()));
         set_chain(t, chain, fx)?;
+        // An instrument plays what the track hears of MIDI: give it every port.
+        match chain {
+            Chain::Master if instrument => return Err(Error::Refused("an instrument goes on a track, not on the master".into())),
+            Chain::Track(id) if instrument => {
+                let track = t.project().track(id).expect("the chain's track exists");
+                if track.props.midi_in.is_none() {
+                    let props = moody_model::TrackProps { midi_in: Some(moody_model::MidiIn::default()), ..track.props.clone() };
+                    t.apply(Op::SetTrack { id, props })?;
+                }
+            }
+            _ => {}
+        }
     }
     Ok(())
 }

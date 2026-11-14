@@ -6,6 +6,7 @@ use crate::monitor::{Hear, MonitorIn};
 use crate::plan::{Plan, PlanContent, PlanFx, PlanItem, PlanOut, PlanTrack};
 use crate::recorder::Sync;
 use assert_no_alloc::assert_no_alloc;
+use moody_dsp::midi::MidiEvent;
 use moody_model::Fade;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -37,6 +38,8 @@ pub enum Cmd {
     Scratch(Box<Scratch>),
     /// The monitor section (X-8): what the mix's own outputs hear, after the master.
     Listen(Listen),
+    /// The live MIDI input, or `None` once its ports are closed (`midi.rs`).
+    MidiIn(Option<Box<crate::midi::LiveIn>>),
 }
 
 /// The monitor section as the audio thread applies it to the master's outputs, and to
@@ -62,6 +65,7 @@ pub(crate) enum Garbage {
     Plan(#[allow(dead_code)] Arc<Plan>),
     Monitor(#[allow(dead_code)] Box<MonitorIn>),
     Scratch(#[allow(dead_code)] Box<Scratch>),
+    MidiIn(#[allow(dead_code)] Box<crate::midi::LiveIn>),
 }
 
 /// The bus buffers a processor mixes into: left and right of a block for each bus.
@@ -116,6 +120,8 @@ pub struct Control {
     pub shared: Arc<Shared>,
     /// Where the transport was at each stamped buffer, for the recorder to take.
     pub syncs: Option<rtrb::Consumer<Sync>>,
+    /// The live MIDI as it was heard, for recording and capture.
+    pub heard: Option<rtrb::Consumer<crate::midi::Heard>>,
 }
 
 impl Control {
@@ -167,6 +173,8 @@ pub struct Processor {
     listen_gain: f32,
     /// Per-frame gains of automation (X-7), made once.
     ramps: Box<Ramps>,
+    /// What the instruments get, and which notes they have sounding (`midi.rs`).
+    midi: crate::midi::MidiRt,
 }
 
 /// Per-frame gains automation is ramped into: left and right of a fader and pan, a mute,
@@ -220,6 +228,7 @@ impl Processor {
         let (sync_tx, sync_rx) = rtrb::RingBuffer::new(1024);
         let shared = Arc::new(Shared::default());
         let scratch = Box::new(Scratch::new(plan.buses().max(MIN_BUSES)));
+        let (midi, heard) = crate::midi::MidiRt::new();
         let processor = Self {
             plan,
             anchor: 0.0,
@@ -243,8 +252,9 @@ impl Processor {
             listen: Listen::default(),
             listen_gain: 1.0,
             ramps: Box::new(Ramps { gain: [[0.0; MAX_BLOCK]; 2], mute: [[0.0; MAX_BLOCK]; 1], send: [[0.0; MAX_BLOCK]; 1] }),
+            midi,
         };
-        (processor, Control { cmds: cmd_tx, retired: ret_rx, shared, syncs: Some(sync_rx) })
+        (processor, Control { cmds: cmd_tx, retired: ret_rx, shared, syncs: Some(sync_rx), heard: Some(heard) })
     }
 
     pub fn pos(&self) -> f64 {
@@ -276,6 +286,7 @@ impl Processor {
         if plan.rate == self.plan.rate {
             tune(&self.plan, &plan);
         }
+        self.midi.swapped(&self.plan, &plan);
         std::mem::replace(&mut self.plan, plan)
     }
 
@@ -288,6 +299,7 @@ impl Processor {
         self.looping = None;
         self.tap = tap;
         self.items_until = until;
+        self.midi.jumped();
         self.reset_graph();
     }
 
@@ -365,13 +377,20 @@ impl Processor {
                 Cmd::Play => {
                     if !self.playing {
                         self.reset_graph();
+                        self.midi.jumped();
                     }
                     self.playing = true;
                 }
-                Cmd::Stop => self.playing = false,
+                Cmd::Stop => {
+                    if self.playing {
+                        self.midi.jumped();
+                    }
+                    self.playing = false
+                }
                 Cmd::Seek(t) => {
                     self.anchor = if t.is_finite() { t.max(0.0) } else { 0.0 };
                     self.frames = 0;
+                    self.midi.jumped();
                     self.reset_graph();
                 }
                 Cmd::Loop(range) => self.looping = range.filter(|(a, b)| *a >= 0.0 && b - a >= 0.001),
@@ -379,6 +398,7 @@ impl Processor {
                     // A plan for another rate was compiled for a device that is gone.
                     let old = if plan.rate == self.plan.rate {
                         tune(&self.plan, &plan);
+                        self.midi.swapped(&self.plan, &plan);
                         std::mem::replace(&mut self.plan, plan)
                     } else {
                         plan
@@ -395,6 +415,11 @@ impl Processor {
                     }
                 }
                 Cmd::Listen(listen) => self.listen = listen,
+                Cmd::MidiIn(input) => {
+                    if let Some(old) = self.midi.set_input(input) {
+                        let _ = self.retired.push(Garbage::MidiIn(old));
+                    }
+                }
             }
         }
     }
@@ -405,6 +430,7 @@ impl Processor {
         if let Some((at_ns, latency_ns)) = stamp {
             let _ = self.syncs.push(Sync { at_ns, latency_ns, pos: self.pos(), playing: self.playing });
         }
+        self.midi.take_input(stamp, self.pos(), self.playing);
         let total = out.len() / channels;
         let mut done = 0;
         let mut peak = [0.0f32; 2];
@@ -430,8 +456,11 @@ impl Processor {
                 }
                 _ => false,
             };
-            let mixed = if self.playing || live {
-                self.mix(n, self.playing, live)
+            // An armed instrument plays what comes in while the transport stands.
+            let mixed = if self.playing || live || self.plan.thru {
+                let mixed = self.mix(n, self.playing, live);
+                self.midi.live_given();
+                mixed
             } else {
                 self.l[..n].fill(0.0);
                 self.r[..n].fill(0.0);
@@ -447,6 +476,7 @@ impl Processor {
             if let Some(start) = wrap_to {
                 self.anchor = start;
                 self.frames = 0;
+                self.midi.jumped();
                 // The jump back is inside the buffer: capture places what was played by it.
                 if let Some((at_ns, latency_ns)) = stamp {
                     let at_ns = at_ns + ((done + n) as f64 * 1e9 / self.plan.rate) as u64;
@@ -459,7 +489,7 @@ impl Processor {
             }
             self.listen_gain = listen(self.listen, self.listen_gain, &mut self.l[..n], &mut self.r[..n]);
             if mixed {
-                run_chain(&self.plan.listen_fx, &mut self.l[..n], &mut self.r[..n]);
+                run_chain(&self.plan.listen_fx, &mut self.l[..n], &mut self.r[..n], None);
             }
             let block = &mut out[done * channels..(done + n) * channels];
             block.fill(0.0);
@@ -491,7 +521,14 @@ impl Processor {
         let playing = self.playing;
         let (tap, until) = (self.tap, self.items_until);
         let clock = Clock { anchor: self.anchor, frames: self.frames, rate: self.plan.rate };
-        let Self { plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, ramps, .. } = self;
+        let looping = self.looping;
+        let Self { plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, ramps, midi, .. } = self;
+        let jumped = midi.begin_block();
+        let transport = crate::midi::transport(&plan.tempo, t0, playing, looping);
+        for fx in plan.fx() {
+            // SAFETY: the processor's thread runs the plan, one cell at a time.
+            unsafe { fx.cell.get() }.transport(&transport);
+        }
         out_l[..n].fill(0.0);
         out_r[..n].fill(0.0);
         let count = plan.tracks.len();
@@ -509,6 +546,10 @@ impl Processor {
             let (l, r) = bus(here, index);
             let (l, r) = (&mut l[..n], &mut r[..n]);
             own(track, l, r, g, plan.rate, t0, n, items, until, playing, input);
+            let notes = track.midi.as_ref().and_then(|m| {
+                let key = crate::midi::instrument_key(track, m)?;
+                Some((m.instrument, midi.feed(m, key, t0 - track.shift, n, plan.rate, items && playing, until, jumped)))
+            });
             if track.mono {
                 // One channel through the fx, `r` their spare, then on both sides for the pan.
                 for (a, b) in l.iter_mut().zip(r.iter()) {
@@ -517,13 +558,13 @@ impl Processor {
                 if track.phase {
                     l.iter_mut().for_each(|x| *x = -*x);
                 }
-                run_chain_mono_at(&track.fx, l, r, clock);
+                run_chain_mono_at(&track.fx, l, r, clock, notes);
                 r.copy_from_slice(l);
             } else {
                 if track.phase {
                     l.iter_mut().chain(r.iter_mut()).for_each(|x| *x = -*x);
                 }
-                run_chain_at(&track.fx, l, r, clock);
+                run_chain_at(&track.fx, l, r, clock, notes);
             }
             if items && !track.post.is_empty() {
                 // Rendered through the fx already (D-12): after them, still one channel on
@@ -585,7 +626,7 @@ impl Processor {
             out_r[..n].copy_from_slice(r);
             return true;
         }
-        run_chain_at(&plan.master.fx, l, r, clock);
+        run_chain_at(&plan.master.fx, l, r, clock, None);
         let gain = plan.master.gain;
         match &plan.master.auto {
             None => {
@@ -666,23 +707,35 @@ fn level(curve: &Curve, t: f64, otherwise: f32) -> f32 {
 
 /// Runs a chain whose fx may have automated parameters: a stretch between grid nodes at a
 /// time, each fx given its values for the stretch before it runs it.
-fn run_chain_at(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], clock: Clock) {
+/// The instrument of a chain (its place) and its MIDI for the block, frames from its start.
+type Notes<'a> = Option<(usize, &'a [MidiEvent])>;
+
+fn run_chain_at(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], clock: Clock, notes: Notes) {
     if chain.iter().all(|fx| fx.autos.is_empty()) {
-        return run_chain(chain, l, r);
+        return run_chain(chain, l, r, notes.map(|(i, e)| (i, e, 0)));
     }
     for (a, b) in crate::auto::cuts(l.len(), clock.frames) {
         set_autos(chain, clock.at(a));
-        run_chain(chain, &mut l[a..b], &mut r[a..b]);
+        run_chain(chain, &mut l[a..b], &mut r[a..b], notes.map(|(i, e)| (i, e, a as u32)));
     }
 }
 
-fn run_chain_mono_at(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], clock: Clock) {
+fn run_chain_mono_at(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], clock: Clock, notes: Notes) {
     if chain.iter().all(|fx| fx.autos.is_empty()) {
-        return run_chain_mono(chain, x, spare);
+        return run_chain_mono(chain, x, spare, notes.map(|(i, e)| (i, e, 0)));
     }
     for (a, b) in crate::auto::cuts(x.len(), clock.frames) {
         set_autos(chain, clock.at(a));
-        run_chain_mono(chain, &mut x[a..b], &mut spare[a..b]);
+        run_chain_mono(chain, &mut x[a..b], &mut spare[a..b], notes.map(|(i, e)| (i, e, a as u32)));
+    }
+}
+
+/// Gives the instrument its MIDI before it runs: the events of the stretch from `from`.
+fn give_notes(fx: &mut dyn moody_dsp::fx::Fx, place: usize, notes: Option<(usize, &[MidiEvent], u32)>) {
+    if let Some((instrument, events, from)) = notes
+        && instrument == place
+    {
+        fx.notes(events, from);
     }
 }
 
@@ -699,17 +752,21 @@ fn set_autos(chain: &[PlanFx], t: f64) {
     }
 }
 
-fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32]) {
-    for fx in chain.iter().filter(|fx| !fx.bypass) {
+fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], notes: Option<(usize, &[MidiEvent], u32)>) {
+    for (place, fx) in chain.iter().enumerate().filter(|(_, fx)| !fx.bypass) {
         // SAFETY: the processor's thread runs the plan, one cell at a time.
-        unsafe { fx.cell.get() }.process(l, r);
+        let instance = unsafe { fx.cell.get() };
+        give_notes(instance.as_mut(), place, notes);
+        instance.process(l, r);
     }
 }
 
-fn run_chain_mono(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32]) {
-    for fx in chain.iter().filter(|fx| !fx.bypass) {
+fn run_chain_mono(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], notes: Option<(usize, &[MidiEvent], u32)>) {
+    for (place, fx) in chain.iter().enumerate().filter(|(_, fx)| !fx.bypass) {
         // SAFETY: the processor's thread runs the plan, one cell at a time.
-        unsafe { fx.cell.get() }.process_mono(x, spare);
+        let instance = unsafe { fx.cell.get() };
+        give_notes(instance.as_mut(), place, notes);
+        instance.process_mono(x, spare);
     }
 }
 

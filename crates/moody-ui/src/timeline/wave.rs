@@ -59,6 +59,9 @@ impl App {
         span: (f32, f32),
         wave: Color32,
     ) {
+        if item.is_midi() {
+            return self.draw_notes(mesh, item, r, span, wave);
+        }
         let Content::Audio { source, offset } = &item.content else { return };
         let (Some(audio), Some(peaks)) = (self.media.get(*source), self.peaks.get(source)) else { return };
         let (pps, x0, offset) = (self.pps, r.left(), *offset);

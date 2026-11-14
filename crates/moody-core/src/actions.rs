@@ -426,8 +426,11 @@ pub fn standard() -> Vec<ActionDef> {
                 // A reversed item shows its source backwards, so moving the audio later
                 // shows later source material.
                 let (len, by) = (item.len, if item.reversed { -by } else { by });
-                if let Content::Audio { offset, .. } = &mut item.content {
-                    *offset = (*offset - by).min(source_secs - len).max(0.0);
+                match &mut item.content {
+                    Content::Audio { offset, .. } => *offset = (*offset - by).min(source_secs - len).max(0.0),
+                    // Notes have no file to run out of.
+                    Content::Midi(midi) => midi.offset -= by,
+                    Content::Click(_) => {}
                 }
             })
         }),
@@ -441,14 +444,26 @@ pub fn standard() -> Vec<ActionDef> {
         }),
         edit("item.set_fade_in", "Set fade in", TIMELINE, FADE, has_items, |t, a| {
             let (len, shape, bend) = (a.num("seconds"), fade_shape(a.text("shape"))?, fade_bend(a));
+            crate::midi::refuse_all_midi(
+                &t.selected_items().iter().map(|p| p.item.clone()).collect::<Vec<_>>(),
+                crate::midi::NO_FADES,
+            )?;
             each_item(t, |item, _| {
-                item.fade_in = fade_of(item.fade_in, len.clamp(0.0, item.len - item.fade_out.len), shape, bend)
+                if !item.is_midi() {
+                    item.fade_in = fade_of(item.fade_in, len.clamp(0.0, item.len - item.fade_out.len), shape, bend)
+                }
             })
         }),
         edit("item.set_fade_out", "Set fade out", TIMELINE, FADE, has_items, |t, a| {
             let (len, shape, bend) = (a.num("seconds"), fade_shape(a.text("shape"))?, fade_bend(a));
+            crate::midi::refuse_all_midi(
+                &t.selected_items().iter().map(|p| p.item.clone()).collect::<Vec<_>>(),
+                crate::midi::NO_FADES,
+            )?;
             each_item(t, |item, _| {
-                item.fade_out = fade_of(item.fade_out, len.clamp(0.0, item.len - item.fade_in.len), shape, bend)
+                if !item.is_midi() {
+                    item.fade_out = fade_of(item.fade_out, len.clamp(0.0, item.len - item.fade_in.len), shape, bend)
+                }
             })
         }),
         edit("item.toggle_mute", "Mute or unmute items", TIMELINE, &[], has_selection, |t, _| {
@@ -469,7 +484,15 @@ pub fn standard() -> Vec<ActionDef> {
                 "absolute" => Timebase::Absolute,
                 other => return Err(Error::Refused(format!("a timebase is \"musical\" or \"absolute\", not \"{other}\""))),
             };
-            each_item(t, |item, _| item.timebase = timebase)
+            if timebase == Timebase::Absolute {
+                let items: Vec<Item> = t.selected_items().into_iter().map(|p| p.item).collect();
+                crate::midi::refuse_all_midi(&items, crate::midi::ALWAYS_MUSICAL)?;
+            }
+            each_item(t, |item, _| {
+                if !item.is_midi() {
+                    item.timebase = timebase
+                }
+            })
         }),
         edit("track.add", "Add track", GLOBAL, TRACK_NAME, always, add_track),
         edit("track.delete", "Delete tracks", GLOBAL, &[], has_tracks, |t, _| {
@@ -558,8 +581,14 @@ pub fn standard() -> Vec<ActionDef> {
     actions.extend(crate::levels::actions());
     actions.extend(crate::reverse::actions());
     actions.extend(crate::groups::actions());
+    actions.extend(crate::midi::actions());
     for action in &mut actions {
-        let also = ALSO.iter().chain(crate::ripple::ALSO).chain(crate::groups::ALSO).find(|(id, _)| *id == action.id);
+        let also = ALSO
+            .iter()
+            .chain(crate::ripple::ALSO)
+            .chain(crate::groups::ALSO)
+            .chain(crate::midi::ALSO)
+            .find(|(id, _)| *id == action.id);
         action.also = also.map_or("", |(_, words)| words);
     }
     debug_assert!(ALSO.iter().all(|(id, _)| actions.iter().any(|a| a.id == *id)), "ALSO names an action that does not exist");
@@ -998,6 +1027,8 @@ fn continues(item: &Item, next: &Item) -> bool {
         // Clicks sit on the tempo map, so equal patterns always continue each other; the
         // bars of their own each keeps are joined (`join_bars`).
         (Content::Click(a), Content::Click(b)) => a.same_but_bars(b),
+        // Notes are merged when glued (`midi::join`), so any two that touch go together.
+        (Content::Midi(_), Content::Midi(_)) => true,
         _ => false,
     };
     same_content
@@ -1043,6 +1074,7 @@ fn glue(t: &mut Txn, _: &Args) -> Result<(), Error> {
                 && joins(*last, item.id)
             {
                 join_bars(&t.composition().props.tempo, whole, &item);
+                crate::midi::join(&t.composition().props.tempo, whole, &item);
                 whole.len += item.len;
                 // Reversed, the later piece plays the earlier part of the source.
                 if let (true, Content::Audio { offset, .. }, Some(from)) = (whole.reversed, &mut whole.content, item.offset()) {
@@ -1244,12 +1276,19 @@ fn retime(t: &mut Txn, change: impl FnOnce(&mut TempoMap) -> Result<(), moody_mo
             t.apply(Op::SetComp { track: track.id, comp })?;
         }
     }
-    for p in t.items().into_iter().filter(|p| p.item.timebase == Timebase::Musical) {
-        let mut item = p.item;
+    for p in t.items().into_iter().filter(|p| p.item.timebase == Timebase::Musical || p.item.is_midi()) {
+        let mut item = p.item.clone();
         let was = item.start;
         item.start = new.secs_at(old.beat_at(was)).max(0.0);
+        // Notes are in beats: a MIDI item keeps the beats of its origin and its end too.
+        let (start, end) = (item.start, new.secs_at(old.beat_at(was + item.len)));
+        if let Content::Midi(midi) = &mut item.content {
+            midi.offset = start - new.secs_at(old.beat_at(was - midi.offset));
+            item.len = (end - start).max(MIN_ITEM_LEN);
+        }
         // Items the change does not reach would otherwise drift by rounding errors.
-        if (item.start - was).abs() > 1e-9 {
+        let stretched = item.is_midi() && (item.len - p.item.len).abs() > 1e-9;
+        if (item.start - was).abs() > 1e-9 || stretched {
             t.apply(Op::SetItem(item))?;
         }
     }
@@ -1326,6 +1365,16 @@ pub(crate) fn toggle_tracks(t: &mut Txn, field: fn(&mut TrackProps) -> &mut bool
     each_track(t, |props| *field(props) = !all_on)
 }
 
+/// Where a new track goes: below the last selected one, or at the bottom.
+pub(crate) fn new_track_slot(t: &Txn) -> TrackSlot {
+    let flat = t.composition().tracks_flat();
+    let below = flat.iter().rev().map(|(track, _)| track.id).find(|id| t.view.selection.tracks.contains(id));
+    match below.and_then(|id| t.project().slot_of(id)) {
+        Some(slot) => TrackSlot { index: slot.index + 1, ..slot },
+        None => TrackSlot { parent: Parent::Composition(t.view.composition), index: t.composition().tracks.len() },
+    }
+}
+
 /// Adds a track below the last selected one, or at the bottom, and selects it.
 fn add_track(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let flat = t.composition().tracks_flat();
@@ -1333,11 +1382,7 @@ fn add_track(t: &mut Txn, args: &Args) -> Result<(), Error> {
         "" => format!("Track {}", flat.len() + 1),
         name => name.to_string(),
     };
-    let below = flat.iter().rev().map(|(track, _)| track.id).find(|id| t.view.selection.tracks.contains(id));
-    let slot = match below.and_then(|id| t.project().slot_of(id)) {
-        Some(slot) => TrackSlot { index: slot.index + 1, ..slot },
-        None => TrackSlot { parent: Parent::Composition(t.view.composition), index: t.composition().tracks.len() },
-    };
+    let slot = new_track_slot(t);
     let track = Track::new(name);
     t.view.selection.tracks = [track.id].into();
     t.apply(Op::InsertTrack { slot, track })

@@ -19,8 +19,8 @@ use crate::viewfile::ViewState;
 use eframe::egui::{self, Key};
 use moody_analysis::{Peaks, content_hash, default_cache_dir};
 use moody_core::{
-    Context, Error, Held, Journal, Lock, Phase, Punch, Recorded, Session, Store, add_captures_grouped, add_recordings_grouped,
-    new_idea_dir, placement,
+    Context, Error, Held, Journal, Lock, Phase, Punch, Recorded, Session, Store, add_captures_with_midi,
+    add_recordings_with_midi, new_idea_dir, placement,
 };
 use moody_engine::{Audio, CaptureSpec, Drive, Engine, Event, Hear, Media, Monitor, RecordMute, TakeSpec};
 use moody_model::{Colour, Input, Item, LaneId, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
@@ -103,6 +103,8 @@ struct Recording {
     punch: Punch,
     /// The tracks being recorded, in the order their files were asked for.
     tracks: Vec<TrackId>,
+    /// Those recording MIDI (`midi.rs`).
+    midi: Vec<TrackId>,
     /// Once stopped, and while capture goes on for the post-roll: when to finish, and
     /// where the take ends on the timeline.
     tail: Option<(Instant, f64)>,
@@ -114,13 +116,13 @@ struct Recording {
 /// recording state each frame, so that no way out of that state can leave it on.
 fn record_mutes(recording: Option<&Recording>) -> Vec<RecordMute> {
     let Some(r) = recording.filter(|r| r.tail.is_none()) else { return Vec::new() };
-    r.tracks.iter().map(|track| RecordMute { track: *track, from: r.punch.from, until: r.punch.to }).collect()
+    r.tracks.iter().chain(&r.midi).map(|track| RecordMute { track: *track, from: r.punch.from, until: r.punch.to }).collect()
 }
 
 /// Whether `track` records: it is armed and is not a click track, which a file may still
 /// have armed from before arming one was refused.
 fn records(track: &Track) -> bool {
-    track.props.armed && !track.is_click()
+    track.props.armed && !track.is_click() && !track.takes_midi()
 }
 
 /// Which armed tracks hear their input (R-8), by the `monitoring` setting: never (`off`),
@@ -147,7 +149,15 @@ fn monitors(mode: &str, armed: &[&Track], recording: Option<&Recording>) -> Vec<
 pub(crate) struct InputMenu {
     pub track: TrackId,
     at: egui::Pos2,
-    choices: Vec<Input>,
+    choices: Vec<InputChoice>,
+}
+
+/// A line of the input menu: device inputs for a track that records audio, MIDI for one
+/// that takes MIDI (every port, or one).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum InputChoice {
+    Audio(Input),
+    Midi(moody_model::MidiIn),
 }
 
 /// The least and the most a track's own row can be high when it has a height of its own:
@@ -265,7 +275,9 @@ pub struct App {
     pub(crate) peaks: HashMap<SourceId, Peaks>,
     /// Finds the transients and levels of loaded files, in the background (D-8, D-11).
     pub(crate) analyser: crate::analyser::Analyser,
-    audio: bool,
+    pub(crate) audio: bool,
+    /// The MIDI ports are open: a track took MIDI (`midi.rs`).
+    pub(crate) midi_open: bool,
     /// The timeline's whole area last frame.
     pub(crate) window: egui::Rect,
     /// Where the lanes were drawn last frame.
@@ -454,6 +466,7 @@ impl App {
             dirty_since: None,
             title: None,
             audio,
+            midi_open: false,
             window: egui::Rect::NOTHING,
             lanes: egui::Rect::NOTHING,
             session: Session::new(Project::new()),
@@ -872,17 +885,22 @@ impl App {
 
     /// Opens the menu of inputs for `track`, hanging from `at`.
     pub(crate) fn open_input_menu(&mut self, track: TrackId, at: egui::Pos2) {
-        self.input_menu = Some(InputMenu { track, at, choices: self.input_choices() });
+        let midi = self.session.project().track(track).is_some_and(Track::takes_midi);
+        let choices = match midi {
+            true => self.midi_choices().into_iter().map(InputChoice::Midi).collect(),
+            false => self.input_choices().into_iter().map(InputChoice::Audio).collect(),
+        };
+        self.input_menu = Some(InputMenu { track, at, choices });
     }
 
     /// The rows of the open input menu, kept inside `within`.
-    pub(crate) fn input_menu_rows(&self, within: egui::Rect) -> Vec<(egui::Rect, Input)> {
+    pub(crate) fn input_menu_rows(&self, within: egui::Rect) -> Vec<(egui::Rect, InputChoice)> {
         let Some(menu) = &self.input_menu else { return Vec::new() };
-        let size = egui::vec2(120.0, 20.0);
+        let size = egui::vec2(if menu.choices.iter().any(|c| matches!(c, InputChoice::Midi(_))) { 180.0 } else { 120.0 }, 20.0);
         let top = menu.at.y.min(within.bottom() - size.y * menu.choices.len() as f32 - 4.0).max(within.top());
         let left = menu.at.x.min(within.right() - size.x - 4.0);
         let row = |n: usize| egui::Rect::from_min_size(egui::pos2(left, top + n as f32 * size.y), size);
-        menu.choices.iter().enumerate().map(|(n, input)| (row(n), *input)).collect()
+        menu.choices.iter().enumerate().map(|(n, input)| (row(n), input.clone())).collect()
     }
 
     /// A press while the input menu is open: on a row it gives the track that input.
@@ -890,9 +908,14 @@ impl App {
     pub(crate) fn press_input_menu(&mut self, p: egui::Pos2, within: egui::Rect) {
         let chosen = self.input_menu_rows(within).into_iter().find(|(row, _)| row.contains(p)).map(|(_, input)| input);
         let Some(menu) = self.input_menu.take() else { return };
-        if let Some(input) = chosen {
-            self.session.view_mut().selection.tracks = [menu.track].into();
-            self.act("track.set_input", json!({ "first": input.first, "count": input.count }));
+        self.session.view_mut().selection.tracks = [menu.track].into();
+        match chosen {
+            Some(InputChoice::Audio(input)) => self.act("track.set_input", json!({ "first": input.first, "count": input.count })),
+            Some(InputChoice::Midi(input)) => {
+                let channel = input.channel.map_or(0, |c| c + 1);
+                self.act("track.set_midi_input", json!({ "port": input.port.unwrap_or_default(), "channel": channel }))
+            }
+            None => {}
         }
     }
 
@@ -912,7 +935,7 @@ impl App {
             return self.message = WAITING.into();
         }
         self.session.commit_preview();
-        if self.armed().is_empty() {
+        if self.armed().is_empty() && self.armed_midi().is_empty() {
             let composition = self.session.view().composition;
             let result = self.session.edit("Add armed track", |t| {
                 let index = t.composition().tracks.len();
@@ -930,10 +953,12 @@ impl App {
         if !self.audio {
             return self.message = "cannot record: audio is off".into();
         }
-        if let Err(e) = self.engine.open_input() {
+        // Tracks that take MIDI record it, and need no audio input.
+        let audio = !self.armed().is_empty();
+        if audio && let Err(e) = self.engine.open_input() {
             return self.message = format!("cannot record: {e}");
         }
-        self.input_wanted = true;
+        self.input_wanted |= audio;
         let Some(store) = self.ensure_store() else { return };
         let mut tracks = Vec::new();
         let mut takes = Vec::new();
@@ -957,12 +982,13 @@ impl App {
                 Err(e) => return self.message = format!("cannot record: {e}"),
             }
         }
-        if let Err(e) = self.engine.record(takes) {
+        if audio && let Err(e) = self.engine.record(takes) {
             return self.message = format!("cannot record: {e}");
         }
+        let midi = self.start_midi_recording();
         self.live.clear();
         let punch = self.record_plan();
-        self.recording = Some(Recording { punch, tracks, tail: None });
+        self.recording = Some(Recording { punch, tracks, midi, tail: None });
         self.message.clear();
         if !self.playing {
             // Capture begins with the transport, bars before the take if there is pre-roll.
@@ -1021,11 +1047,12 @@ impl App {
         let mut waves = std::mem::take(&mut self.live);
         let Some(recording) = self.recording.take() else { return };
         let done = self.engine.finish();
+        let mut notes = Vec::new();
+        let midi = self.finish_midi_recording(recording.punch.start, recording.punch.from, until, &mut notes);
         self.engine.stop();
         self.playing = false;
         let Some(store) = self.store.clone() else { return };
         let mut recorded = Vec::new();
-        let mut notes = Vec::new();
         for (track, take) in recording.tracks.iter().zip(done) {
             let take = match take {
                 Ok(take) => take,
@@ -1077,8 +1104,9 @@ impl App {
         self.live = waves;
         notes.dedup();
         self.message = notes.join(" · ");
-        if !recorded.is_empty()
-            && let Err(e) = add_recordings_grouped(&mut self.session, recorded, self.settings.text("group_recorded") != "off")
+        let group = self.settings.text("group_recorded") != "off";
+        if (!recorded.is_empty() || !midi.is_empty())
+            && let Err(e) = add_recordings_with_midi(&mut self.session, recorded, midi, group)
         {
             self.message = e.to_string();
         }
@@ -1099,7 +1127,7 @@ impl App {
             return self.message = "cannot capture: audio is off".into();
         }
         let names: HashMap<TrackId, String> = self.armed().iter().map(|t| (t.id, t.props.name.clone())).collect();
-        if names.is_empty() {
+        if names.is_empty() && self.armed_midi().is_empty() {
             return self.message = "nothing to capture: arm a track and play".into();
         }
         let Some(store) = self.ensure_store() else { return };
@@ -1137,13 +1165,16 @@ impl App {
             let (track, start) = (captured.track, captured.start);
             recorded.push(Recorded { track, source, file_start: start, from: start, until: start + len });
         }
-        if recorded.is_empty() {
+        let midi = self.capture_midi();
+        secs += midi.iter().map(|m| m.until - m.from).sum::<f64>();
+        if recorded.is_empty() && midi.is_empty() {
             notes.insert(0, "nothing to capture: nothing was played since the last capture".into());
         } else {
-            let n = recorded.len();
+            let n = recorded.len() + midi.len();
             let total = secs.round() as u64;
             notes.insert(0, format!("captured {n} take{} ({}:{:02})", if n == 1 { "" } else { "s" }, total / 60, total % 60));
-            if let Err(e) = add_captures_grouped(&mut self.session, recorded, self.settings.text("group_recorded") != "off") {
+            let group = self.settings.text("group_recorded") != "off";
+            if let Err(e) = add_captures_with_midi(&mut self.session, recorded, midi, group) {
                 notes = vec![e.to_string()];
             }
         }
@@ -2030,6 +2061,7 @@ impl App {
         let capture =
             self.armed().into_iter().map(|t| CaptureSpec { track: t.id, input: t.props.input.unwrap_or(DEFAULT_INPUT) });
         self.engine.set_capture(self.settings.num("capture_minutes") * 60.0, capture.collect());
+        self.sync_midi();
         // What is played while stopped is captured at the playhead, which the stopped
         // transport does not follow.
         self.engine.set_playhead(self.cursor());
@@ -2204,7 +2236,7 @@ impl App {
                         },
                     };
                     // How much a capture would bring back, while it would bring back any.
-                    let held = self.engine.capture_held().round() as u64;
+                    let held = self.engine.capture_held().max(self.engine.midi_capture_held()).round() as u64;
                     let capture = match self.key_label("transport.capture") {
                         Some(key) if held > 0 => format!(" · capture {}:{:02} ({key})", held / 60, held % 60),
                         _ if held > 0 => format!(" · capture {}:{:02}", held / 60, held % 60),
@@ -2537,7 +2569,7 @@ mod record_mute_tests {
     fn tracks_being_recorded_are_silent_from_the_punch_in_until_the_recording_is_stopped() {
         let tracks = vec![TrackId::new(), TrackId::new()];
         let punch = Punch { start: 2.0, from: 4.0, to: Some(8.0) };
-        let mut recording = Recording { punch, tracks: tracks.clone(), tail: None };
+        let mut recording = Recording { punch, tracks: tracks.clone(), midi: Vec::new(), tail: None };
         let want = |until| tracks.iter().map(|t| RecordMute { track: *t, from: 4.0, until }).collect::<Vec<_>>();
         assert_eq!(record_mutes(Some(&recording)), want(Some(8.0)));
         recording.punch.to = None;

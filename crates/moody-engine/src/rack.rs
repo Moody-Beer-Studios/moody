@@ -112,6 +112,8 @@ struct Instance {
     latency: usize,
     /// What it shows the window, taken when it was made.
     readout: Option<Arc<Readout>>,
+    /// It plays notes (`Fx::takes_notes`), asked when it was made.
+    notes: bool,
     /// The channels it runs with, and which it can (E-8): `[mono, stereo]`.
     channels: usize,
     can: [bool; 2],
@@ -135,6 +137,7 @@ pub(crate) struct Made {
     pub cell: FxCell,
     pub latency: usize,
     pub params: Vec<(u32, f64)>,
+    pub notes: bool,
 }
 
 pub struct Rack {
@@ -270,7 +273,7 @@ impl Rack {
                 return None;
             }
             instance.relayout = None;
-            return Some(Made { cell: instance.cell.clone(), latency: instance.latency, params });
+            return Some(Made { cell: instance.cell.clone(), latency: instance.latency, params, notes: instance.notes });
         }
         let mut fx = (self.factory)(slot)?;
         let can = [fx.set_channels(1), fx.set_channels(2)];
@@ -285,13 +288,14 @@ impl Rack {
         fx.reset();
         let latency = fx.latency();
         let readout = fx.readout();
+        let notes = fx.takes_notes();
         let cell = Arc::new(Rt::new(fx));
         if !twice {
-            let instance =
-                Instance { kind: slot.kind.clone(), cell: cell.clone(), latency, readout, channels: runs, can, relayout: None };
+            let (kind, cell) = (slot.kind.clone(), cell.clone());
+            let instance = Instance { kind, cell, latency, readout, notes, channels: runs, can, relayout: None };
             self.fx.insert(slot.id, instance);
         }
-        Some(Made { cell, latency, params })
+        Some(Made { cell, latency, params, notes })
     }
 
     /// The delay line on `edge`, long enough for `frames`; none when nothing is delayed.

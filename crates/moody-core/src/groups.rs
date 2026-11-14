@@ -135,6 +135,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
 /// complete: every action that is not here is free, and must say so in `FREE`.
 #[cfg(test)]
 const FREE: &[&str] = &[
+    // An empty item for the Draw tool, on the one track it is drawn on.
+    "item.add_midi",
     "item.set_gain",
     "item.adjust_gain",
     "item.even_out_levels",
@@ -817,7 +819,8 @@ mod tests {
         let free_by_kind = |id: &str| {
             ["cursor.", "range.", "select.", "tempo.", "section.", "marker.", "track.", "click.", "automation.", "set.", "fx."]
                 .iter()
-                .chain(&["send.", "master.", "transients.", "takes.", "group.", "edit.", "transport.", "view."])
+                // Notes are an item's content, each item its own (a layered synth's parts differ).
+                .chain(&["send.", "master.", "transients.", "takes.", "group.", "edit.", "transport.", "view.", "note."])
                 .any(|prefix| id.starts_with(prefix))
         };
         let undeclared: Vec<&str> = crate::actions::standard()

@@ -73,6 +73,20 @@ fn a_project_using_every_m4_feature_round_trips() {
     };
     let render = Rendered { track: kick, source: file, start: 1.0, len: 2.0, name: "Hit".into() };
     add_rendered(&mut s, "Render “Kick” in place", vec![render]).unwrap();
+    // M5: an instrument track hearing one port, with a MIDI item of notes and events.
+    s.run("track.add_instrument", json!({ "kind": "", "name": "Keys" })).unwrap();
+    s.run("track.set_midi_input", json!({ "port": "Keys", "channel": 3 })).unwrap();
+    s.run("item.add_midi", json!({ "start": 2.0 })).unwrap();
+    s.run("note.add", json!({ "beat": 0.5, "pitch": 62, "velocity": 90, "channel": 3 })).unwrap();
+    let keys = *s.view().selection.items.iter().next().unwrap();
+    s.edit("Events", |t| {
+        let mut item = t.project().item(keys).unwrap().item.clone();
+        if let Content::Midi(midi) = &mut item.content {
+            midi.clip_mut().controls.push(Control { at: 0, ch: 2, kind: ControlKind::Cc(1), value: 40 });
+        }
+        t.apply(Op::SetItem(item))
+    })
+    .unwrap();
 
     let project = s.project().clone();
     let text = project.to_json();
@@ -84,6 +98,9 @@ fn a_project_using_every_m4_feature_round_trips() {
         "\"sets\"",
         "\"automation\"",
         "\"mode\": \"latch\"",
+        "\"midi_in\"",
+        "\"480 960 62 90 ch3\"",
+        "\"0 cc1 40 ch3\"",
     ] {
         assert!(text.contains(field), "{field} is not written");
     }

@@ -647,3 +647,80 @@ impl IParameterChangesTrait for ParamChanges {
         self.queues[i].as_com_ref::<IParamValueQueue>().map_or(std::ptr::null_mut(), |r| r.as_ptr())
     }
 }
+
+/// The note events of one block for the processor: made once with room for `capacity`,
+/// so that filling and reading it allocates nothing. Used by one thread at a time.
+pub(crate) struct EventList {
+    events: RefCell<Vec<Event>>,
+    capacity: usize,
+}
+
+impl Class for EventList {
+    type Interfaces = (IEventList,);
+}
+
+impl EventList {
+    pub fn new(capacity: usize) -> EventList {
+        EventList { events: RefCell::new(Vec::with_capacity(capacity)), capacity }
+    }
+
+    /// A note-on or note-off at `offset` in the block; other messages are not events in
+    /// VST3 (controllers go as parameters, `IMidiMapping`).
+    pub fn push_note(&self, offset: i32, bytes: [u8; 3]) {
+        let mut events = self.events.borrow_mut();
+        if events.len() == self.capacity {
+            return;
+        }
+        let (status, channel, pitch) = (bytes[0] & 0xf0, (bytes[0] & 15) as i16, bytes[1] as i16);
+        let velocity = bytes[2] as f32 / 127.0;
+        let (r#type, body) = match status {
+            0x90 if bytes[2] > 0 => (
+                Event_::EventTypes_::kNoteOnEvent,
+                Event__type0 { noteOn: NoteOnEvent { channel, pitch, tuning: 0.0, velocity, length: 0, noteId: -1 } },
+            ),
+            0x80 | 0x90 => (
+                Event_::EventTypes_::kNoteOffEvent,
+                Event__type0 { noteOff: NoteOffEvent { channel, pitch, velocity, noteId: -1, tuning: 0.0 } },
+            ),
+            _ => return,
+        };
+        events.push(Event {
+            busIndex: 0,
+            sampleOffset: offset,
+            ppqPosition: 0.0,
+            flags: 0,
+            r#type: r#type as u16,
+            __field0: body,
+        });
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.events.borrow().is_empty()
+    }
+
+    pub fn clear(&self) {
+        self.events.borrow_mut().clear();
+    }
+}
+
+impl IEventListTrait for EventList {
+    unsafe fn getEventCount(&self) -> int32 {
+        self.events.borrow().len() as int32
+    }
+
+    unsafe fn getEvent(&self, index: int32, e: *mut Event) -> tresult {
+        let events = self.events.borrow();
+        match (index >= 0).then(|| events.get(index as usize)).flatten() {
+            Some(event) if !e.is_null() => {
+                // SAFETY: the plug-in passes somewhere to write an event.
+                unsafe { *e = *event };
+                kResultOk
+            }
+            _ => kInvalidArgument,
+        }
+    }
+
+    unsafe fn addEvent(&self, _: *mut Event) -> tresult {
+        kResultFalse
+    }
+}

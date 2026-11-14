@@ -395,13 +395,19 @@ impl Plugins {
         let mut seen = HashSet::new();
         let effects = inner.report.plugins().filter(|p| p.is_effect() && seen.insert((p.format, p.id.clone())));
         effects
-            .map(|p| InstalledPlugin { format: p.format, id: p.id.clone(), name: p.name.clone(), vendor: p.vendor.clone() })
+            .map(|p| InstalledPlugin {
+                format: p.format,
+                id: p.id.clone(),
+                name: p.name.clone(),
+                vendor: p.vendor.clone(),
+                instrument: p.is_instrument(),
+            })
             .collect()
     }
 
-    /// Everything that can go in a chain: Moody's own, then the plug-ins by name.
+    /// The effects that can go in a chain: Moody's own, then the plug-ins by name.
+    /// Instruments are `instruments`.
     pub fn effects(&self) -> Vec<Effect> {
-        let inner = self.inner.borrow();
         let own = BUILTINS.iter().map(|b| Effect {
             key: b.name.into(),
             name: b.title.into(),
@@ -409,9 +415,20 @@ impl Plugins {
             format: None,
             plugin: None,
         });
+        own.chain(self.installed_of(false)).collect()
+    }
+
+    /// The instrument plug-ins, by name: what an instrument track is made with (M5).
+    pub fn instruments(&self) -> Vec<Effect> {
+        self.installed_of(true)
+    }
+
+    fn installed_of(&self, instruments: bool) -> Vec<Effect> {
+        let inner = self.inner.borrow();
         let mut plugins: Vec<Effect> = self
             .installed
             .iter()
+            .filter(|p| p.instrument == instruments)
             .map(|p| Effect {
                 key: FxKind::plugin(p.format, &p.id, "").key(),
                 name: p.name.clone(),
@@ -421,7 +438,7 @@ impl Plugins {
             })
             .collect();
         plugins.sort_by_key(|e| (e.name.to_lowercase(), e.vendor.to_lowercase(), e.format.map(PluginFormat::prefix)));
-        own.chain(plugins).collect()
+        plugins
     }
 
     /// What the engine makes fx with: Moody's own, and the plug-ins, whose handles stay

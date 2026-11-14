@@ -120,14 +120,16 @@ struct Core {
     gone: Arc<AtomicBool>,
     /// The input alone unplugged: the output runs on, the input gives nothing.
     input_gone: Arc<AtomicBool>,
+    /// The simulated MIDI ports, played on this clock.
+    midi: Arc<crate::midi_io::SimMidi>,
 }
 
 impl Core {
-    fn new(stats: Arc<Stats>, gone: Arc<AtomicBool>, input_gone: Arc<AtomicBool>) -> Self {
+    fn new(stats: Arc<Stats>, gone: Arc<AtomicBool>, input_gone: Arc<AtomicBool>, midi: Arc<crate::midi_io::SimMidi>) -> Self {
         let (out, input) = (Vec::new(), Vec::new());
         let (outputs, inputs) = (OUTPUTS as usize, INPUTS as usize);
         let mut core =
-            Self { processor: None, feed: None, clock: 0, buffer: 0, out, input, outputs, inputs, stats, gone, input_gone };
+            Self { processor: None, feed: None, clock: 0, buffer: 0, out, input, outputs, inputs, stats, gone, input_gone, midi };
         core.resize(BUFFER);
         core
     }
@@ -140,6 +142,8 @@ impl Core {
             return false;
         }
         let Some(processor) = &mut self.processor else { return false };
+        // What was played on the MIDI ports before this buffer comes in now.
+        self.midi.release(self.clock, ns);
         let at = ns(self.clock);
         let started = Instant::now();
         processor.stamp(at, OUTPUT_LATENCY_NS);
@@ -160,6 +164,7 @@ impl Core {
             });
         }
         self.clock += frames as u64;
+        self.midi.at(self.clock);
         true
     }
 
@@ -236,13 +241,16 @@ pub(crate) struct SimDevice {
     /// The device whose output runs, and whose input is open.
     pub output_on: Option<SimSpec>,
     pub input_on: Option<SimSpec>,
+    /// The simulated MIDI ports, on the device's clock.
+    pub(crate) midi: Arc<crate::midi_io::SimMidi>,
 }
 
 impl SimDevice {
     pub fn new(drive: Drive, stats: Arc<Stats>) -> Self {
         let gone = Arc::new(AtomicBool::new(false));
         let input_gone = Arc::new(AtomicBool::new(false));
-        let core = Core::new(stats.clone(), gone.clone(), input_gone.clone());
+        let midi = Arc::new(crate::midi_io::SimMidi::default());
+        let core = Core::new(stats.clone(), gone.clone(), input_gone.clone(), midi.clone());
         Self {
             drive,
             state: State::Here(Box::new(core)),
@@ -257,6 +265,7 @@ impl SimDevice {
             specs: vec![SimSpec::new(NAME, OUTPUTS, INPUTS)],
             output_on: None,
             input_on: None,
+            midi,
         }
     }
 
@@ -335,7 +344,7 @@ impl SimDevice {
             let State::Away { tx, thread } = std::mem::replace(&mut self.state, State::Moving) else { unreachable!() };
             let _ = tx.send(ToThread::Stop);
             // A thread that panicked took its callbacks with it; start from nothing.
-            let fresh = || Box::new(Core::new(self.stats.clone(), self.gone.clone(), self.input_gone.clone()));
+            let fresh = || Box::new(Core::new(self.stats.clone(), self.gone.clone(), self.input_gone.clone(), self.midi.clone()));
             let core = thread.join().unwrap_or_else(|_| fresh());
             self.state = State::Here(core);
         }

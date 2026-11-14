@@ -42,8 +42,8 @@ fn a_bundle_lists_its_plugins_with_their_ports_and_whether_they_are_effects() {
     let synth = &plugins[2];
     assert!(synth.audio_inputs.is_empty());
     assert_eq!(synth.note_inputs, 1);
-    assert!(!synth.is_effect());
-    assert!(synth.not_an_effect.as_deref().unwrap().contains("instrument"));
+    assert!(synth.is_instrument());
+    assert!(synth.is_effect(), "an instrument goes in a chain too");
 }
 
 #[test]

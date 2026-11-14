@@ -281,6 +281,18 @@ impl Fx for PluginFx {
     fn process_mono(&mut self, x: &mut [f32], spare: &mut [f32]) {
         self.0.process_mono(x, spare)
     }
+
+    fn takes_notes(&self) -> bool {
+        self.0.takes_notes()
+    }
+
+    fn notes(&mut self, events: &[moody_dsp::midi::MidiEvent], from: u32) {
+        self.0.notes(events, from)
+    }
+
+    fn transport(&mut self, transport: &moody_dsp::midi::Transport) {
+        self.0.transport(transport)
+    }
 }
 
 impl std::fmt::Debug for PluginFx {

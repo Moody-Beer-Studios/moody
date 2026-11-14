@@ -112,6 +112,11 @@ impl Args {
         }
     }
 
+    /// Whether the action declared `name`.
+    pub fn has(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
     pub fn text(&self, name: &str) -> &str {
         match self.0.get(name) {
             Some(Value::Text(t)) => t,

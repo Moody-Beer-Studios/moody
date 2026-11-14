@@ -1,0 +1,486 @@
+//! MIDI in the core (I-1): instrument tracks, empty MIDI items for the Draw tool, and the
+//! note edits the editors are built on. A note is named by its item and its place in the
+//! item's notes (`Clip::notes`, kept in order); each action selects the notes it leaves,
+//! by their new places, in `Selection::notes`, so that the next edit goes on from there.
+//!
+//! Positions in the note actions are in beats from the item's start (the clip is counted
+//! from there, `fit`), rounded to whole ticks (`PPQ`).
+
+use crate::Error;
+use crate::actions::{ActionDef, GLOBAL, TIMELINE, edit, new_track_slot};
+use crate::args::{Args, Param};
+use crate::session::{Session, Txn};
+use moody_model::{
+    Clip, Content, FxKind, FxSlot, Item, ItemId, MidiIn, Note, Op, PPQ, PluginFormat, Project, TempoMap, Track, TrackId,
+};
+use std::collections::BTreeSet;
+
+/// The shortest note a resize leaves, ticks: a 64th.
+const MIN_NOTE: i64 = PPQ / 16;
+
+pub(crate) fn actions() -> Vec<ActionDef> {
+    const INSTRUMENT: &[Param] = &[
+        Param::text(
+            "kind",
+            "The instrument plug-in, \"clap:<id>\" or \"vst3:<class id>\"; empty for a track that only records MIDI",
+            None,
+        ),
+        Param::text("name", "Name; empty names it after the instrument", Some("")),
+    ];
+    const MIDI_IN: &[Param] = &[
+        Param::text("port", "The MIDI input port by name; empty for every port", Some("")),
+        Param::num("channel", "The channel, 1 to 16; 0 for every channel", Some(0.0)),
+    ];
+    const ADD_ITEM: &[Param] = &[
+        Param::text("track", "A track's id; empty is the first selected track", Some("")),
+        Param::num("start", "Where it starts, seconds", None),
+        Param::num("len", "How long it is, seconds; 0 is one bar", Some(0.0)),
+    ];
+    const ITEM: Param =
+        Param::text("item", "A MIDI item's id; empty is the item of the selected notes, or the selected MIDI item", Some(""));
+    const NOTES: Param = Param::text(
+        "notes",
+        "Which notes, by their places in the item counted from 0, by commas; empty is the selected notes; \"all\"",
+        Some(""),
+    );
+    const ADD: &[Param] = &[
+        ITEM,
+        Param::num("beat", "Where it starts, beats from the item's start", None),
+        Param::num("pitch", "0 to 127; 60 is middle C", None),
+        Param::num("beats", "How long it is, beats", Some(1.0)),
+        Param::num("velocity", "1 to 127", Some(100.0)),
+        Param::num("channel", "1 to 16", Some(1.0)),
+    ];
+    const WHICH: &[Param] = &[ITEM, NOTES];
+    const MOVE: &[Param] = &[
+        ITEM,
+        NOTES,
+        Param::num("beats", "How far, beats; negative is earlier", Some(0.0)),
+        Param::num("pitch", "Semitones; negative is lower", Some(0.0)),
+    ];
+    const RESIZE: &[Param] = &[
+        ITEM,
+        NOTES,
+        Param::num("start", "Beats to move their starts; negative lengthens", Some(0.0)),
+        Param::num("end", "Beats to move their ends; positive lengthens", Some(0.0)),
+    ];
+    const VELOCITY: &[Param] = &[
+        ITEM,
+        NOTES,
+        Param::num("velocity", "1 to 127; 0 keeps each note's own and only adds `by`", Some(0.0)),
+        Param::num("by", "Added to each velocity", Some(0.0)),
+    ];
+    const QUANTIZE: &[Param] = &[
+        ITEM,
+        NOTES,
+        Param::num("grid", "The grid, beats: 1 a quarter note, 0.5 an eighth, 1/3 an eighth triplet", Some(0.25)),
+        Param::num("strength", "How far toward the grid, percent", Some(100.0)),
+        Param::flag("ends", "Their ends too, keeping at least one grid step", Some(false)),
+    ];
+    const TRANSPOSE: &[Param] = &[ITEM, NOTES, Param::num("semitones", "Negative is lower", None)];
+    vec![
+        edit("track.add_instrument", "Add instrument track", GLOBAL, INSTRUMENT, always, add_instrument),
+        edit("track.set_midi_input", "Set the MIDI tracks hear", GLOBAL, MIDI_IN, crate::actions::has_tracks, set_midi_input),
+        edit("item.add_midi", "Add an empty MIDI item", TIMELINE, ADD_ITEM, always, add_item),
+        edit("note.add", "Add a note", TIMELINE, ADD, always, add_note),
+        edit("note.select", "Select notes", TIMELINE, WHICH, always, |t, a| {
+            let (id, notes) = target(t, a)?;
+            select(t, id, notes);
+            Ok(())
+        }),
+        edit("note.delete", "Delete notes", TIMELINE, WHICH, has_notes, |t, a| {
+            change(t, a, |_, clip, chosen| {
+                let mut at = 0;
+                clip.notes.retain(|_| {
+                    at += 1;
+                    !chosen.contains(&(at - 1))
+                });
+                Ok(Vec::new())
+            })
+        }),
+        edit("note.move", "Move notes", TIMELINE, MOVE, has_notes, |t, a| {
+            let (by, up) = (ticks(a.num("beats")), whole(a.num("pitch"), "pitch")?);
+            change(t, a, |_, clip, chosen| {
+                edit_notes(clip, chosen, |n| {
+                    let pitch = n.pitch as i64 + up;
+                    if !(0..=127).contains(&pitch) {
+                        return Err(Error::Refused("that would take a note past the highest or lowest pitch".into()));
+                    }
+                    Ok(Note { at: n.at + by, pitch: pitch as u8, ..n })
+                })
+            })
+        }),
+        edit("note.resize", "Resize notes", TIMELINE, RESIZE, has_notes, |t, a| {
+            let (ds, de) = (ticks(a.num("start")), ticks(a.num("end")));
+            change(t, a, |_, clip, chosen| {
+                edit_notes(clip, chosen, |n| {
+                    let end = (n.end() + de).max(n.at + MIN_NOTE);
+                    let at = (n.at + ds).min(end - MIN_NOTE);
+                    Ok(Note { at, len: end - at, ..n })
+                })
+            })
+        }),
+        edit("note.set_velocity", "Set note velocity", TIMELINE, VELOCITY, has_notes, |t, a| {
+            let (to, by) = (whole(a.num("velocity"), "velocity")?, whole(a.num("by"), "velocity")?);
+            if !(0..=127).contains(&to) {
+                return Err(Error::Refused("a velocity is 1 to 127".into()));
+            }
+            change(t, a, |_, clip, chosen| {
+                edit_notes(clip, chosen, |n| {
+                    let base = if to == 0 { n.vel as i64 } else { to };
+                    Ok(Note { vel: (base + by).clamp(1, 127) as u8, ..n })
+                })
+            })
+        }),
+        edit("note.quantize", "Quantize notes", TIMELINE, QUANTIZE, has_notes, |t, a| {
+            let (grid, strength, ends) = (a.num("grid"), a.num("strength"), a.flag("ends"));
+            if !(grid > 0.0 && grid <= 16.0) {
+                return Err(Error::Refused("a grid is more than 0 and at most 16 beats".into()));
+            }
+            if !(0.0..=100.0).contains(&strength) {
+                return Err(Error::Refused("the strength is 0 to 100 percent".into()));
+            }
+            let (grid, strength) = (grid * PPQ as f64, strength / 100.0);
+            change(t, a, |first, clip, chosen| edit_notes(clip, chosen, |n| Ok(quantize(n, first, grid, strength, ends))))
+        }),
+        edit("note.transpose", "Transpose notes", TIMELINE, TRANSPOSE, has_notes, |t, a| {
+            let up = whole(a.num("semitones"), "semitones")?;
+            change(t, a, |_, clip, chosen| {
+                edit_notes(clip, chosen, |n| {
+                    let pitch = n.pitch as i64 + up;
+                    if !(0..=127).contains(&pitch) {
+                        return Err(Error::Refused("that would take a note past the highest or lowest pitch".into()));
+                    }
+                    Ok(Note { pitch: pitch as u8, ..n })
+                })
+            })
+        }),
+    ]
+}
+
+/// The other names of the MIDI actions (see `ActionDef::also`).
+pub(crate) const ALSO: &[(&str, &str)] = &[
+    ("track.add_instrument", "synth, instrument, midi track, new track, software instrument, vsti, keys, drums"),
+    ("track.set_midi_input", "midi input, keyboard, controller, channel, midi port"),
+    ("item.add_midi", "new midi item, empty item, pattern, part, region, clip"),
+    ("note.add", "draw note, insert note, midi"),
+    ("note.delete", "remove notes, erase notes, midi"),
+    ("note.move", "drag notes, shift notes, nudge notes, midi"),
+    ("note.resize", "note length, lengthen, shorten, legato, midi"),
+    ("note.set_velocity", "dynamics, loudness, accent, midi"),
+    ("note.quantize", "snap notes, timing, fix timing, groove, grid, midi"),
+    ("note.transpose", "pitch, octave, key, semitone, midi"),
+    ("note.select", "pick notes, midi"),
+];
+
+fn always(_: &Session) -> bool {
+    true
+}
+
+fn has_notes(s: &Session) -> bool {
+    !s.view().selection.notes.is_empty() || selected_midi(s.project(), &s.view().selection.items).is_some()
+}
+
+/// The one selected item that is MIDI, if there is exactly one.
+fn selected_midi(project: &Project, items: &BTreeSet<ItemId>) -> Option<ItemId> {
+    let mut midi = items.iter().filter(|id| project.item(**id).is_some_and(|p| p.item.is_midi()));
+    match (midi.next(), midi.next()) {
+        (Some(id), None) => Some(*id),
+        _ => None,
+    }
+}
+
+/// Beats as whole ticks.
+fn ticks(beats: f64) -> i64 {
+    (beats * PPQ as f64).round() as i64
+}
+
+fn whole(n: f64, what: &str) -> Result<i64, Error> {
+    if n.fract() != 0.0 || n.abs() > 1e6 {
+        return Err(Error::Refused(format!("the {what} is a whole number")));
+    }
+    Ok(n as i64)
+}
+
+/// The tempo map of the composition `track` is in.
+fn tempo_of(project: &Project, track: TrackId) -> TempoMap {
+    project.composition_of(track).map(|c| c.props.tempo.clone()).unwrap_or_default()
+}
+
+/// The edits that count every MIDI item `ops` changed from its own start again, so that a
+/// move afterwards keeps its notes on their beats (`Midi::rebased`). What is heard does
+/// not change.
+pub(crate) fn rebase(project: &Project, ops: &[Op]) -> Vec<Op> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for op in ops {
+        let id = match op {
+            Op::SetItem(item) | Op::InsertItem { item, .. } if item.is_midi() => item.id,
+            _ => continue,
+        };
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(placed) = project.item(id) else { continue };
+        let Some(midi) = placed.item.midi() else { continue };
+        let tempo = tempo_of(project, placed.track.id);
+        if !midi.based(placed.item.start, &tempo) {
+            let rebased = midi.rebased(placed.item.start, &tempo);
+            out.push(Op::SetItem(Item { content: Content::Midi(rebased), ..placed.item.clone() }));
+        }
+    }
+    out
+}
+
+/// Makes `whole`, about to take in `next` right after it (glue), hold the notes of both:
+/// its own that start before its end, and those of `next` that start from its start on,
+/// moved into its count. A split glued again is whole: a note it cut sounds to its end.
+pub(crate) fn join(tempo: &TempoMap, whole: &mut Item, next: &Item) {
+    let (start, end) = (whole.start, whole.end());
+    let (Content::Midi(a), Content::Midi(b)) = (&mut whole.content, &next.content) else { return };
+    let (_, a_end) = a.window(start, end, tempo);
+    let (b_from, _) = b.window(next.start, next.end(), tempo);
+    let shift = ((b.origin_beat(next.start, tempo) - a.origin_beat(start, tempo)) * PPQ as f64).round() as i64;
+    let mut clip = Clip::new(
+        a.clip.notes.iter().filter(|n| (n.at as f64) < a_end - 1e-6).copied().collect(),
+        a.clip.controls.iter().filter(|c| (c.at as f64) < a_end - 1e-6).copied().collect(),
+    );
+    clip.notes.extend(b.clip.notes.iter().filter(|n| n.at as f64 >= b_from - 1e-6).map(|n| Note { at: n.at + shift, ..*n }));
+    clip.controls.extend(
+        b.clip.controls.iter().filter(|c| c.at as f64 >= b_from - 1e-6).map(|c| moody_model::Control { at: c.at + shift, ..*c }),
+    );
+    clip.sort();
+    a.clip = std::sync::Arc::new(clip);
+}
+
+/// A refusal when every one of `items` is MIDI, for what MIDI items do not have.
+pub(crate) fn refuse_all_midi<'a>(items: impl IntoIterator<Item = &'a Item>, why: &str) -> Result<(), Error> {
+    let mut items = items.into_iter().peekable();
+    if items.peek().is_some() && items.all(Item::is_midi) {
+        return Err(Error::Refused(why.into()));
+    }
+    Ok(())
+}
+
+pub(crate) const NO_FADES: &str = "MIDI items have no fades: their notes' velocities say how loud they play";
+pub(crate) const ALWAYS_MUSICAL: &str = "MIDI items always follow the tempo";
+
+/// Adds a track that plays MIDI through an instrument: the plug-in in its chain, hearing
+/// every MIDI port and channel, selected. With no instrument it records MIDI and is silent.
+fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let kind = a.text("kind").trim();
+    let fx = match kind {
+        "" => None,
+        kind => Some(instrument(t, kind)?),
+    };
+    let name = match (a.text("name").trim(), &fx) {
+        ("", Some(fx)) => fx.name().to_string(),
+        ("", None) => format!("MIDI {}", t.composition().tracks_flat().len() + 1),
+        (name, _) => name.to_string(),
+    };
+    let mut track = Track::new(name);
+    track.props.midi_in = Some(MidiIn::default());
+    track.props.fx = fx.into_iter().map(FxSlot::new).collect();
+    let slot = new_track_slot(t);
+    t.view.selection.tracks = [track.id].into();
+    t.apply(Op::InsertTrack { slot, track })
+}
+
+/// The installed instrument `kind` names.
+fn instrument(t: &Txn, kind: &str) -> Result<FxKind, Error> {
+    let found = kind
+        .split_once(':')
+        .and_then(|(format, id)| t.installed.iter().find(|p| p.format.prefix() == format && p.id == id && p.instrument));
+    match found {
+        Some(p) => Ok(FxKind::plugin(p.format, p.id.clone(), p.name.clone())),
+        None => {
+            let formats = [PluginFormat::Clap, PluginFormat::Vst3].map(|f| f.prefix()).join(":<id>\" or \"");
+            Err(Error::Refused(format!("no installed instrument is called \"{kind}\" (\"{formats}:<id>\")")))
+        }
+    }
+}
+
+fn set_midi_input(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let channel = a.num("channel");
+    if channel.fract() != 0.0 || !(0.0..=16.0).contains(&channel) {
+        return Err(Error::Refused("a MIDI channel is 1 to 16, or 0 for every channel".into()));
+    }
+    let port = Some(a.text("port").trim()).filter(|p| !p.is_empty()).map(String::from);
+    let input = MidiIn { port, channel: (channel > 0.0).then(|| channel as u8 - 1) };
+    let tracks: Vec<TrackId> = t.view.selection.tracks.iter().copied().collect();
+    for id in tracks {
+        let Some(track) = t.project().track(id) else { continue };
+        if track.is_click() {
+            continue;
+        }
+        let mut props = track.props.clone();
+        props.midi_in = Some(input.clone());
+        if props != track.props {
+            t.apply(Op::SetTrack { id, props })?;
+        }
+    }
+    Ok(())
+}
+
+/// An empty MIDI item on a track's main lane, selected alone: what the Draw tool makes.
+fn add_item(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let track = match a.text("track").trim() {
+        "" => t.view.selection.tracks.iter().copied().find(|id| t.project().track(*id).is_some()),
+        text => t.composition().tracks_flat().into_iter().map(|(track, _)| track.id).find(|id| id.to_string() == text),
+    };
+    let Some(track) = track.and_then(|id| t.project().track(id)) else {
+        return Err(Error::Refused("select the track to put the MIDI item on".into()));
+    };
+    if track.is_click() {
+        return Err(Error::Refused("a click track holds clicks, not notes".into()));
+    }
+    let tempo = &t.composition().props.tempo;
+    let start = a.num("start").max(0.0);
+    let len = match a.num("len") {
+        len if len > 0.0 => len,
+        _ => {
+            tempo.bar_start_secs(tempo.bar_at_secs(start).floor() as u32 + 1)
+                - tempo.bar_start_secs(tempo.bar_at_secs(start).floor() as u32)
+        }
+    };
+    let item = Item::new_midi(Clip::default(), start, len.max(moody_model::MIN_ITEM_LEN));
+    let lane = track.lanes[0].id;
+    t.view.selection.items = [item.id].into();
+    t.view.selection.notes.clear();
+    t.apply(Op::InsertItem { lane, item })
+}
+
+/// The item an action names and the places of the notes it works on.
+fn target(t: &Txn, a: &Args) -> Result<(ItemId, BTreeSet<usize>), Error> {
+    let selection = &t.view.selection;
+    let id = match a.text("item").trim() {
+        "" => {
+            let of_notes: BTreeSet<ItemId> = selection.notes.iter().map(|(id, _)| *id).collect();
+            match of_notes.len() {
+                1 => of_notes.into_iter().next(),
+                0 => selected_midi(t.project(), &selection.items),
+                _ => return Err(Error::Refused("the selected notes are in more than one item: name the item".into())),
+            }
+        }
+        text => t.project().all_tracks().into_iter().flat_map(|tr| tr.items()).map(|i| i.id).find(|id| id.to_string() == text),
+    };
+    let Some(id) = id else { return Err(Error::Refused("select a MIDI item, or name one".into())) };
+    let Some(midi) = t.project().item(id).and_then(|p| p.item.midi().cloned()) else {
+        return Err(Error::Refused("that is not a MIDI item".into()));
+    };
+    let count = midi.clip.notes.len();
+    let which = if a.has("notes") { a.text("notes").trim() } else { "" };
+    let notes: BTreeSet<usize> = match which {
+        "all" => (0..count).collect(),
+        "" => selection.notes.iter().filter(|(i, _)| *i == id).map(|(_, n)| *n).collect(),
+        text => {
+            let mut out = BTreeSet::new();
+            for word in text.split(',') {
+                match word.trim().parse::<usize>() {
+                    Ok(n) if n < count => out.insert(n),
+                    _ => {
+                        return Err(Error::Refused(format!(
+                            "the item has {count} notes, counted from 0; not \"{}\"",
+                            word.trim()
+                        )));
+                    }
+                };
+            }
+            out
+        }
+    };
+    Ok((id, notes))
+}
+
+/// Selects `notes` of `id`, and nothing else among the notes.
+fn select(t: &mut Txn, id: ItemId, notes: impl IntoIterator<Item = usize>) {
+    t.view.selection.notes = notes.into_iter().map(|n| (id, n)).collect();
+}
+
+/// Changes the notes chosen by the arguments of the item they name, in one step, and
+/// selects what `edit` says it left (by the notes it returns, found again after sorting),
+/// or the chosen notes as they were when it returns none. `edit` gets the item's first
+/// tick (in its own count), the clip, and the places of the chosen notes.
+fn change(
+    t: &mut Txn,
+    a: &Args,
+    edit: impl FnOnce(f64, &mut Clip, &BTreeSet<usize>) -> Result<Vec<Note>, Error>,
+) -> Result<(), Error> {
+    let (id, chosen) = target(t, a)?;
+    if chosen.is_empty() {
+        return Err(Error::Refused("no notes are selected".into()));
+    }
+    let placed = t.project().item(id).expect("the target exists");
+    let tempo = tempo_of(t.project(), placed.track.id);
+    let before = placed.item.clone();
+    let mut item = before.clone();
+    let Content::Midi(midi) = &mut item.content else { unreachable!("the target is MIDI") };
+    let first = midi.tick_at(item.start, item.start, &tempo);
+    let clip = midi.clip_mut();
+    let kept: Vec<Note> = chosen.iter().filter_map(|n| clip.notes.get(*n).copied()).collect();
+    let changed = edit(first, clip, &chosen)?;
+    let leave = if changed.is_empty() { kept } else { changed };
+    clip.sort();
+    let mut places = Vec::new();
+    for note in leave {
+        if let Some(at) = clip.notes.iter().enumerate().position(|(i, n)| *n == note && !places.contains(&i)) {
+            places.push(at);
+        }
+    }
+    let after = item.clone();
+    if after != before {
+        t.apply(Op::SetItem(after))?;
+    }
+    select(t, id, places);
+    Ok(())
+}
+
+/// Applies `f` to each chosen note; returns the notes as they are now, to be selected.
+fn edit_notes(clip: &mut Clip, chosen: &BTreeSet<usize>, f: impl Fn(Note) -> Result<Note, Error>) -> Result<Vec<Note>, Error> {
+    let mut out = Vec::new();
+    for &n in chosen {
+        let Some(note) = clip.notes.get_mut(n) else { continue };
+        *note = f(*note)?;
+        out.push(*note);
+    }
+    Ok(out)
+}
+
+/// A note moved toward the grid (counted from the item's start, `first`) by `strength`;
+/// with `ends`, its end too, keeping at least a grid step.
+fn quantize(n: Note, first: f64, grid: f64, strength: f64, ends: bool) -> Note {
+    let snap = |tick: i64| {
+        let from_start = tick as f64 - first;
+        let target = (from_start / grid).round() * grid + first;
+        (tick as f64 + (target - tick as f64) * strength).round() as i64
+    };
+    let at = snap(n.at);
+    let end = if ends { snap(n.end()).max(at + (grid * strength).round().max(1.0) as i64) } else { at + n.len };
+    Note { at, len: (end - at).max(1), ..n }
+}
+
+fn add_note(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (pitch, vel, ch) =
+        (whole(a.num("pitch"), "pitch")?, whole(a.num("velocity"), "velocity")?, whole(a.num("channel"), "channel")?);
+    if !(0..=127).contains(&pitch) || !(1..=127).contains(&vel) || !(1..=16).contains(&ch) {
+        return Err(Error::Refused("a note has a pitch of 0 to 127, a velocity of 1 to 127 and a channel of 1 to 16".into()));
+    }
+    let len = ticks(a.num("beats"));
+    if len < 1 {
+        return Err(Error::Refused("a note is longer than nothing".into()));
+    }
+    let (id, _) = target(t, a)?;
+    let placed = t.project().item(id).expect("the target exists");
+    let tempo = tempo_of(t.project(), placed.track.id);
+    let mut item = placed.item.clone();
+    let Content::Midi(midi) = &mut item.content else { unreachable!("the target is MIDI") };
+    let first = midi.tick_at(item.start, item.start, &tempo).round() as i64;
+    let note = Note { ch: (ch - 1) as u8, ..Note::new(first + ticks(a.num("beat")), len, pitch as u8, vel as u8) };
+    let clip = midi.clip_mut();
+    clip.notes.push(note);
+    clip.sort();
+    let at = clip.notes.iter().position(|n| *n == note).expect("just added");
+    t.apply(Op::SetItem(item))?;
+    select(t, id, [at]);
+    Ok(())
+}

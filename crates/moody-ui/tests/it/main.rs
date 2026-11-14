@@ -15,6 +15,7 @@ mod inplace;
 mod look;
 mod macros;
 mod media;
+mod midi;
 mod plugins;
 mod render;
 mod showcase;

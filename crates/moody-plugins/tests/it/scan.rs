@@ -44,7 +44,7 @@ fn the_scan_finds_the_plugin_and_the_second_scan_opens_nothing() {
     let ids: Vec<&str> = first.plugins().map(|p| p.id.as_str()).collect();
     assert_eq!(ids, ["moody.test.gain", "moody.test.mono", "moody.test.synth", "moody.test.many"]);
     assert_eq!(first.find("moody.test.gain").unwrap().audio_outputs[0].channels, 2);
-    assert!(!first.find("moody.test.synth").unwrap().is_effect());
+    assert!(first.find("moody.test.synth").unwrap().is_instrument());
 
     let second = Scan::start(config(vec![plugins.path().into()], cache.path())).wait();
     assert_eq!(second.helpers_spawned, 0, "everything came from the cache");
@@ -139,7 +139,7 @@ fn vst3_modules_are_scanned_cached_and_survive_crashes_and_hangs_beside_clap_bun
     assert_eq!(report.bad().count(), 3);
     let gain = report.get(PluginFormat::Vst3, crate::common::vst3::GAIN).unwrap();
     assert_eq!((gain.name.as_str(), gain.bundle.as_path()), ("Test Gain", good.as_path()));
-    assert!(!report.get(PluginFormat::Vst3, crate::common::vst3::SYNTH).unwrap().is_effect());
+    assert!(report.get(PluginFormat::Vst3, crate::common::vst3::SYNTH).unwrap().is_instrument());
     assert_eq!(report.get(PluginFormat::Clap, "moody.test.gain").unwrap().format, PluginFormat::Clap);
 
     let again = Scan::start(config(vec![plugins.path().into()], cache.path())).wait();

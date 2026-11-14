@@ -115,6 +115,13 @@ pub struct TrackProps {
     /// before it read and write unchanged.
     #[serde(default, skip_serializing_if = "ChannelFormat::is_stereo")]
     pub format: ChannelFormat,
+    /// The MIDI it hears (I-1): a track with one records MIDI, not audio, and plays what
+    /// comes in through its instrument. Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi_in: Option<crate::MidiIn>,
+    /// A hardware port its MIDI goes to as well (I-5). Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi_out: Option<crate::MidiOut>,
 }
 
 /// A frozen track: its items through its polarity and fx, rendered once to a file, which
@@ -204,6 +211,8 @@ pub enum Content {
     /// Clicks on the bars and beats of the composition. They sit at song positions, not
     /// relative to the item, and have no end, so the item can grow as far as it likes.
     Click(ClickPattern),
+    /// Notes and controller events (`midi.rs`), which follow the tempo.
+    Midi(crate::Midi),
 }
 
 /// What an item's position follows when the tempo map changes (M-2). Positions are
@@ -577,6 +586,8 @@ impl Track {
                 output: None,
                 freeze: None,
                 format: ChannelFormat::Stereo,
+                midi_in: None,
+                midi_out: None,
             },
             lanes: vec![Lane::new("Take 1")],
             comp: Vec::new(),
@@ -597,6 +608,12 @@ impl Track {
         let mut items = self.items().peekable();
         items.peek().is_some() && items.all(|i| matches!(i.content, Content::Click(_)))
     }
+
+    /// Whether it takes MIDI: it has a MIDI input, which a track with an instrument gets.
+    /// Such a track records MIDI rather than audio.
+    pub fn takes_midi(&self) -> bool {
+        self.props.midi_in.is_some()
+    }
 }
 
 impl Item {
@@ -608,6 +625,11 @@ impl Item {
     /// A click region from `start`, `len` seconds long.
     pub fn click(pattern: ClickPattern, start: f64, len: f64) -> Self {
         Self::with(Content::Click(pattern), start, len)
+    }
+
+    /// A MIDI item from `start`, `len` seconds long, its clip counted from its start.
+    pub fn new_midi(clip: crate::Clip, start: f64, len: f64) -> Self {
+        Self::with(Content::Midi(crate::Midi::new(clip)), start, len)
     }
 
     fn with(content: Content, start: f64, len: f64) -> Self {
@@ -637,14 +659,16 @@ impl Item {
     pub fn source(&self) -> Option<SourceId> {
         match self.content {
             Content::Audio { source, .. } => Some(source),
-            Content::Click(_) => None,
+            Content::Click(_) | Content::Midi(_) => None,
         }
     }
 
-    /// Where in its source an audio item starts, seconds.
+    /// Where in its source an audio item starts, seconds; for a MIDI item, how far its
+    /// clip's origin is before its start.
     pub fn offset(&self) -> Option<f64> {
-        match self.content {
-            Content::Audio { offset, .. } => Some(offset),
+        match &self.content {
+            Content::Audio { offset, .. } => Some(*offset),
+            Content::Midi(midi) => Some(midi.offset),
             Content::Click(_) => None,
         }
     }
@@ -652,8 +676,20 @@ impl Item {
     pub fn click_pattern(&self) -> Option<&ClickPattern> {
         match &self.content {
             Content::Click(pattern) => Some(pattern),
-            Content::Audio { .. } => None,
+            Content::Audio { .. } | Content::Midi(_) => None,
         }
+    }
+
+    /// The MIDI of a MIDI item.
+    pub fn midi(&self) -> Option<&crate::Midi> {
+        match &self.content {
+            Content::Midi(midi) => Some(midi),
+            _ => None,
+        }
+    }
+
+    pub fn is_midi(&self) -> bool {
+        matches!(self.content, Content::Midi(_))
     }
 
     /// Whether `at` is far enough inside the item to split there.
@@ -689,7 +725,8 @@ impl Item {
         let (earliest, latest) = match self.content {
             Content::Audio { offset, .. } if self.reversed => ((self.end() + offset - source_secs).max(0.0), self.end() + offset),
             Content::Audio { offset, .. } => ((self.start - offset).max(0.0), self.start - offset + source_secs),
-            Content::Click(_) => (0.0, f64::INFINITY),
+            // Notes have no end: what is outside the window is silence or hidden notes.
+            Content::Click(_) | Content::Midi(_) => (0.0, f64::INFINITY),
         };
         let start = start.min(self.end() - MIN_ITEM_LEN).max(earliest);
         let end = end.max(start + MIN_ITEM_LEN).min(latest.max(start + MIN_ITEM_LEN));
@@ -706,11 +743,12 @@ impl Item {
     /// reversed item plays its source from the end of its stretch, so a cut at its start
     /// leaves its offset and a cut at its end moves it.
     pub fn cut_source(&mut self, whole: &Item, start: f64, end: f64) {
-        if let Content::Audio { offset, .. } = &mut self.content
-            && let Some(from) = whole.offset()
-        {
-            let moved = if whole.reversed { whole.end() - end } else { start - whole.start };
-            *offset = (from + moved).max(0.0);
+        let moved = if whole.reversed { whole.end() - end } else { start - whole.start };
+        match (&mut self.content, whole.offset()) {
+            (Content::Audio { offset, .. }, Some(from)) => *offset = (from + moved).max(0.0),
+            // The origin stays where it is: a MIDI item may start before it.
+            (Content::Midi(midi), Some(from)) => midi.offset = from + moved,
+            _ => {}
         }
     }
 

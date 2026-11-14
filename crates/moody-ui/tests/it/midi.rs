@@ -1,0 +1,157 @@
+//! MIDI in the window (I-1): an instrument track from the palette, its MIDI input on the
+//! header, the Draw tool's empty item, a recording from the simulated keyboard drawn as
+//! notes, item edits on it, and the MIDI ports in the Audio panel.
+
+use crate::rig::*;
+use eframe::egui::{Key, Rect};
+use moody_model::*;
+
+const KEYS: &str = moody_engine::SIM_INPUT;
+
+/// A window with the test plug-ins and an instrument track of the test synth below the
+/// rig's audio track, selected.
+fn instrument(test: &str) -> Rig {
+    let mut rig = Rig::with_plugins(test, true, None);
+    rig.palette("Add instrument track", &["Test Synth"]);
+    rig.loaded();
+    rig
+}
+
+#[test]
+fn the_palette_makes_an_instrument_track_whose_header_says_it_hears_midi() {
+    let mut rig = Rig::with_plugins("midi-instrument-track", true, None);
+    rig.key(Key::K, CMD);
+    rig.text("Add instrument track");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette_choices().unwrap(), ["Test Synth", "No instrument"], "the instruments, and none");
+    assert_eq!(rig.app.palette_notes().unwrap(), ["Moody · CLAP", "records MIDI, silent"]);
+    rig.key(Key::Enter, NONE);
+    rig.loaded();
+    let track = rig.tracks()[1].clone();
+    assert_eq!(track.props.name, "Test Synth");
+    assert!(track.takes_midi());
+    assert_eq!(rig.texts_in(rig.head(1).input.unwrap()), ["MIDI"], "its input says MIDI");
+    assert!(rig.texts().iter().all(|(_, t)| !t.contains("no instrument")), "it has one");
+    // The input menu offers every port, and each.
+    rig.click(rig.head(1).input.unwrap().center(), NONE);
+    let rows = rig.app.input_menu();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rig.texts_in(rows[0]), ["All MIDI"]);
+    assert_eq!(rig.texts_in(rows[1]), [KEYS]);
+    rig.click(rows[1].center(), NONE);
+    assert_eq!(rig.tracks()[1].props.midi_in.as_ref().and_then(|m| m.port.as_deref()), Some(KEYS));
+    assert_eq!(rig.undo_title().as_deref(), Some("Set the MIDI tracks hear"));
+    let input = rig.head(1).input.unwrap();
+    let drawn: Vec<Rect> =
+        rig.texts().into_iter().filter(|(r, t)| input.contains(r.center()) && t == KEYS).map(|(r, _)| r).collect();
+    assert!(drawn.len() == 1 && drawn[0].width() <= input.width(), "a port's name cut to the room: {drawn:?}");
+}
+
+#[test]
+fn a_track_that_takes_midi_with_no_instrument_says_it_is_silent() {
+    let mut rig = Rig::with_plugins("midi-no-instrument", true, None);
+    rig.palette("Add instrument track", &["No instrument"]);
+    let says = rig.texts().into_iter().any(|(_, t)| t.contains("has no instrument: its MIDI is silent"));
+    assert!(says, "the status line says so");
+}
+
+#[test]
+fn the_draw_tool_makes_an_empty_midi_item_on_an_instrument_track_and_not_on_an_audio_one() {
+    let mut rig = instrument("midi-draw");
+    rig.key(Key::Num7, NONE);
+    let before = rig.items(0).len();
+    rig.click(rig.at(2.0, 1, 0.5), NONE);
+    let items = rig.items(1);
+    assert_eq!(items.len(), 1);
+    assert!(items[0].is_midi() && (items[0].len - 2.0).abs() < 1e-9, "a bar at 120");
+    assert_eq!(rig.undo_title().as_deref(), Some("Add an empty MIDI item"));
+    rig.click(rig.at(8.0, 0, 0.5), NONE);
+    assert_eq!(rig.items(0).len(), before, "the audio track gets no MIDI item");
+}
+
+/// Records two notes from the simulated keyboard on the instrument track, from 5 s.
+fn record(rig: &mut Rig) -> Item {
+    rig.app.session_mut().view_mut().selection.tracks = [rig.tracks()[1].id].into();
+    rig.palette("Arm or disarm tracks", &[]);
+    rig.app.session_mut().view_mut().cursor = 5.0;
+    rig.frame(vec![], NONE);
+    rig.key(Key::R, NONE);
+    // Two bars of pre-roll at 120: four seconds; then the take.
+    rig.wait(4.0);
+    assert!(rig.app.recording());
+    for (after, bytes) in [(0.25, [0x90, 60, 100]), (0.75, [0x80, 60, 0]), (0.5, [0x90, 67, 40]), (1.25, [0x80, 67, 0])] {
+        assert!(rig.app.simulate_midi(KEYS, after, bytes));
+    }
+    rig.wait(1.5);
+    rig.key(Key::R, NONE);
+    rig.wait(0.1);
+    rig.key(Key::R, NONE);
+    assert!(!rig.app.recording());
+    rig.items(1).into_iter().find(|i| i.is_midi()).expect("the take")
+}
+
+#[test]
+fn a_recording_from_the_keyboard_lands_the_notes_and_is_one_undo_step() {
+    let mut rig = instrument("midi-record");
+    let item = record(&mut rig);
+    assert_eq!(rig.undo_title().as_deref(), Some("Record"));
+    assert!((item.start - 5.0).abs() < 1e-9, "from the punch-in: {}", item.start);
+    let midi = item.midi().unwrap();
+    let tempo = rig.tempo();
+    let heard = midi.heard(item.start, item.end(), &tempo);
+    assert_eq!(heard.iter().map(|(_, _, n)| n.pitch).collect::<Vec<_>>(), [60, 67]);
+    let latency = moody_engine::sim::OUTPUT_LATENCY_NS as f64 / 1e9;
+    // Played a quarter second into the take, less the output's latency.
+    assert!((heard[0].0 - (5.25 - latency)).abs() < 0.01, "{:?}", heard[0]);
+    assert!((heard[1].1 - (6.25 - latency)).abs() < 0.01);
+    assert_eq!(heard[1].2.vel, 40);
+    rig.key(Key::Z, CMD);
+    assert!(rig.items(1).iter().all(|i| !i.is_midi()), "undone in one step");
+}
+
+#[test]
+fn a_midi_item_is_split_trimmed_and_moved_like_any_item() {
+    let mut rig = instrument("midi-edit");
+    let item = record(&mut rig);
+    rig.app.session_mut().view_mut().selection.items = [item.id].into();
+    rig.app.session_mut().view_mut().cursor = 5.5;
+    rig.frame(vec![], NONE);
+    rig.palette("Split items at cursor", &[]);
+    let items: Vec<Item> = rig.items(1).into_iter().filter(|i| i.is_midi()).collect();
+    assert_eq!(items.len(), 2);
+    let tempo = rig.tempo();
+    let pitches =
+        |i: &Item| i.midi().unwrap().heard(i.start, i.end(), &tempo).iter().map(|(_, _, n)| n.pitch).collect::<Vec<_>>();
+    assert_eq!(pitches(&items[0]), [60, 67], "both start before the split");
+    assert!(pitches(&items[1]).is_empty());
+    // The right piece dragged by its body a second later.
+    let middle = (items[1].start + items[1].end()) * 0.5;
+    rig.drag(rig.at(middle, 1, 0.6), rig.at(middle + 1.0, 1, 0.6), NONE);
+    let moved = rig.items(1).into_iter().find(|i| i.id == items[1].id).unwrap();
+    assert!((moved.start - (items[1].start + 1.0)).abs() < 0.05, "{} from {}", moved.start, items[1].start);
+}
+
+/// What the timeline shows of the instrument track's row.
+fn row(rig: &Rig) -> Rect {
+    rig.row_rect(1)
+}
+
+#[test]
+fn a_recorded_midi_item_is_drawn_as_notes_with_its_name() {
+    let mut rig = instrument("midi-drawn");
+    record(&mut rig);
+    rig.frame(vec![], NONE);
+    let r = rig.item_rect(1, 0);
+    assert_eq!(rig.texts_in(r), ["MIDI"], "an item with no name of its own says what it is");
+    let _ = row(&rig);
+}
+
+#[test]
+fn the_audio_panel_lists_the_midi_ports() {
+    let mut rig = instrument("midi-audio-panel");
+    rig.app.run_menu("audio.panel");
+    rig.frame(vec![], NONE);
+    let panel = rig.app.audio_layout().expect("the Audio panel shows");
+    let texts = rig.texts_in(panel.midi_panel);
+    assert_eq!(texts, ["MIDI ports", KEYS, "in", moody_engine::SIM_OUTPUT, "out"]);
+}

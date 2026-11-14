@@ -62,6 +62,15 @@ pub trait Fx: Send {
     fn readout(&self) -> Option<Arc<Readout>> {
         None
     }
+    /// Whether it plays notes: an instrument. Asked off the audio thread, once it is made.
+    fn takes_notes(&self) -> bool {
+        false
+    }
+    /// The MIDI for the next `process`, in order, frames counted from `from` (the place
+    /// of the next block in the one the events were placed in). Never allocates.
+    fn notes(&mut self, _events: &[crate::midi::MidiEvent], _from: u32) {}
+    /// Where the transport is at the start of the next block.
+    fn transport(&mut self, _transport: &crate::midi::Transport) {}
 }
 
 /// What a parameter's number means, for drawing it and its value, and how it is dragged.

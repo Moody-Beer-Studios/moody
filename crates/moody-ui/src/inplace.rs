@@ -79,12 +79,13 @@ impl App {
     /// job per track, from the project as it is now.
     fn start_in_place(&mut self) {
         let placed = self.selected_for_render();
-        let audio: Vec<_> = placed.iter().filter(|p| matches!(p.item.content, Content::Audio { .. })).collect();
+        // Notes are rendered through the track's instrument with the rest of its chain.
+        let audio: Vec<_> = placed.iter().filter(|p| !matches!(p.item.content, Content::Click(_))).collect();
         if audio.is_empty() {
             self.message = if placed.is_empty() {
                 "select the items to render in place".into()
             } else {
-                "only audio items are rendered in place".into()
+                "click regions are not rendered in place".into()
             };
             return;
         }
@@ -192,7 +193,7 @@ impl App {
         Ok(())
     }
 
-    fn track_name_of(&self, track: TrackId) -> String {
+    pub(crate) fn track_name_of(&self, track: TrackId) -> String {
         self.session.project().track(track).map(|t| t.props.name.clone()).unwrap_or_default()
     }
 

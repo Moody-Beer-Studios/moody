@@ -77,6 +77,9 @@ pub struct Selection {
     /// Comps, selected as themselves: selecting one selects none of its takes.
     pub comps: BTreeSet<CompId>,
     pub tracks: BTreeSet<TrackId>,
+    /// Notes by their item and their place among its notes (`midi.rs`): what the note
+    /// actions work on when they are not named.
+    pub notes: BTreeSet<(ItemId, usize)>,
 }
 
 /// A plug-in that a frontend's scan found and `fx.add` can put in a chain. The core does
@@ -87,6 +90,9 @@ pub struct InstalledPlugin {
     pub id: String,
     pub name: String,
     pub vendor: String,
+    /// It plays notes: `track.add_instrument` offers it, and `fx.add` gives the track a
+    /// MIDI input with it.
+    pub instrument: bool,
 }
 
 /// A parameter of a running plug-in as the frontend reads it, so that `automation.add`
@@ -187,6 +193,15 @@ impl Txn<'_> {
         let forward = op.clone();
         self.inverses.push(op.apply(self.project)?);
         self.forwards.push(forward);
+        Ok(())
+    }
+
+    /// Counts every MIDI item this transaction changed from its own start again, in the
+    /// same step (`midi::rebase`): nothing is heard differently.
+    fn fit_midi(&mut self) -> Result<(), Error> {
+        for op in crate::midi::rebase(self.project, &self.forwards) {
+            self.apply(op)?;
+        }
         Ok(())
     }
 
@@ -565,6 +580,7 @@ impl Session {
             reach: None,
         };
         let result = f(&mut txn).and_then(|value| txn.fit_comps(&takes).map(|()| value));
+        let result = result.and_then(|value| txn.fit_midi().map(|()| value));
         let result = result.and_then(|value| frozen.as_ref().map_or(Ok(()), |f| f.check(&txn.forwards)).map(|()| value));
         let (mut inverses, forwards) = (txn.inverses, txn.forwards);
         inverses.reverse();
@@ -646,6 +662,10 @@ impl Session {
             selection.items.retain(|id| alive.contains(id));
         }
         selection.tracks.retain(|id| project.track(*id).is_some());
+        if !selection.notes.is_empty() {
+            let count = |id: &ItemId| project.item(*id).and_then(|p| p.item.midi().map(|m| m.clip.notes.len())).unwrap_or(0);
+            selection.notes.retain(|(id, n)| *n < count(id));
+        }
         if !selection.comps.is_empty() {
             selection.comps.retain(|id| project.comp(*id).is_some());
         }

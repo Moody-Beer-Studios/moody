@@ -145,6 +145,16 @@ fn header_layout(
     layout
 }
 
+/// A MIDI input as the header has room for it: "MIDI", "MIDI 2" for a channel, or the port.
+fn midi_label(midi: &moody_model::MidiIn) -> String {
+    match (&midi.port, midi.channel) {
+        (None, None) => "MIDI".into(),
+        (None, Some(c)) => format!("MIDI {}", c + 1),
+        (Some(port), None) => port.clone(),
+        (Some(port), Some(c)) => format!("{port} {}", c + 1),
+    }
+}
+
 fn input_name(input: Input) -> String {
     match input.count {
         1 => format!("in {}", input.first),
@@ -541,8 +551,18 @@ impl App {
                 self.theme.dim
             };
             head_clip.rect_stroke(label, 3.0, Stroke::new(1.0, quiet), egui::StrokeKind::Inside);
-            let text = input_name(props.input.unwrap_or(DEFAULT_INPUT));
-            head_clip.text(label.center(), Align2::CENTER_CENTER, text, small.clone(), colour);
+            match &props.midi_in {
+                // A track that takes MIDI says what it hears, cut to the room with "…".
+                Some(midi) => {
+                    let galley = crate::scroll::fitted(head_clip, midi_label(midi), small.clone(), colour, label.width() - 4.0);
+                    let at = pos2(label.center().x - galley.size().x * 0.5, label.center().y - galley.size().y * 0.5);
+                    head_clip.galley(at, galley, colour);
+                }
+                None => {
+                    let text = input_name(props.input.unwrap_or(DEFAULT_INPUT));
+                    head_clip.text(label.center(), Align2::CENTER_CENTER, text, small.clone(), colour);
+                }
+            }
         }
         if let Some(button) = layout.freeze {
             self.draw_freeze_button(head_clip, button, track.id, quiet);

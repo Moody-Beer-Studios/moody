@@ -513,6 +513,18 @@ fn chain_arg(track: Option<TrackId>) -> String {
     track.map_or_else(|| "master".into(), |id| id.to_string())
 }
 
+/// A line of the fx chooser for an effect. The same plug-in is often installed in two
+/// formats: the note tells them apart.
+fn effect_choice(e: moody_plugins::Effect) -> Choice {
+    Choice { title: e.name, note: e.format.map_or(String::new(), |f| format!("{} · {}", e.vendor, f.title())), value: e.key }
+}
+
+/// A line for an instrument, its note led by `lead`.
+fn instrument_choice(e: moody_plugins::Effect, lead: &str) -> Choice {
+    let format = e.format.map_or("", |f| f.title());
+    Choice { title: e.name, note: format!("{lead}{} · {format}", e.vendor), value: e.key }
+}
+
 impl App {
     /// Where the mixer is, while it is shown.
     pub fn mixer_layout(&self) -> Option<MixerLayout> {
@@ -562,20 +574,17 @@ impl App {
     /// these to choose from. The kinds of fx, and the tracks the selected ones can send to.
     pub(crate) fn choices(&self, id: &str, param: &str) -> Option<Vec<Choice>> {
         match (id, param) {
-            // Moody's own first, then the plug-ins by name with their vendors and formats.
-            ("fx.add", "kind") => Some(
-                self.plugins
-                    .effects()
-                    .into_iter()
-                    .map(|e| Choice {
-                        title: e.name,
-                        // The same plug-in is often installed in two formats: the note tells
-                        // them apart.
-                        note: e.format.map_or(String::new(), |f| format!("{} · {}", e.vendor, f.title())),
-                        value: e.key,
-                    })
-                    .collect(),
-            ),
+            // Moody's own first, then the plug-ins by name with their vendors and formats,
+            // then the instruments, a group of their own (M5).
+            ("fx.add", "kind") => {
+                let instruments = self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "instrument · "));
+                Some(self.plugins.effects().into_iter().map(effect_choice).chain(instruments).collect())
+            }
+            // An instrument track: an instrument, or none for one that only records MIDI.
+            ("track.add_instrument", "kind") => {
+                let none = Choice { title: "No instrument".into(), note: "records MIDI, silent".into(), value: String::new() };
+                Some(self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "")).chain([none]).collect())
+            }
             ("automation.add", "target") => Some(self.automation_choices()),
             ("track.set_format", "format") => Some(vec![
                 Choice { title: "Mono".into(), note: "one channel, placed by the pan".into(), value: "mono".into() },

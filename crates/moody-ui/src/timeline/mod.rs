@@ -17,6 +17,7 @@ mod header;
 mod input;
 mod items;
 mod meter;
+mod notes;
 mod range;
 mod snap;
 mod wave;

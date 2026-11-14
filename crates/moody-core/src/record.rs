@@ -2,7 +2,7 @@
 
 use crate::Error;
 use crate::session::Session;
-use moody_model::{Item, ItemId, MIN_ITEM_LEN, Op, Source, TempoMap, TrackId};
+use moody_model::{Clip, Control, Item, ItemId, MIN_ITEM_LEN, Note, Op, Source, TempoMap, TrackId};
 
 /// A file that was recorded for a track.
 #[derive(Clone, Debug, PartialEq)]
@@ -16,6 +16,18 @@ pub struct Recorded {
     pub from: f64,
     /// Where the item ends: the punch-out point, or where the transport was stopped.
     /// Whatever the file holds past it stays behind the right edge.
+    pub until: f64,
+}
+
+/// The MIDI that was recorded (or captured) for a track: its notes (on, off, the note) and
+/// events in seconds on the timeline, shown as an item from `from` to `until`. What was
+/// played before or after stays in the item, hidden behind its edges (R-4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordedMidi {
+    pub track: TrackId,
+    pub notes: Vec<(f64, f64, Note)>,
+    pub controls: Vec<(f64, Control)>,
+    pub from: f64,
     pub until: f64,
 }
 
@@ -104,49 +116,87 @@ pub fn placement(file_start: f64, secs: f64, from: f64, until: f64) -> Option<Pl
 /// holds outside that stays behind its edges and can be dragged out (R-4). Recorded over
 /// existing items, or on a track that has takes, it goes on a new take lane (R-5).
 pub fn add_recordings(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
-    add(session, "Record", takes, false)
+    add(session, "Record", takes, Vec::new(), false)
+}
+
+/// As `add_recordings_grouped`, with the MIDI recorded on tracks that take MIDI: items of
+/// it as of the audio, in the same step, takes over what is there as audio becomes.
+pub fn add_recordings_with_midi(
+    session: &mut Session,
+    takes: Vec<Recorded>,
+    midi: Vec<RecordedMidi>,
+    group: bool,
+) -> Result<Vec<ItemId>, Error> {
+    add(session, "Record", takes, midi, group)
+}
+
+/// As `add_captures_grouped`, with the MIDI capture handed out.
+pub fn add_captures_with_midi(
+    session: &mut Session,
+    takes: Vec<Recorded>,
+    midi: Vec<RecordedMidi>,
+    group: bool,
+) -> Result<Vec<ItemId>, Error> {
+    add(session, "Capture", takes, midi, group)
 }
 
 /// As `add_recordings`; with `group`, tracks recorded together that are in no edit group
 /// become one, in the same undo step (D-7), as the setting `group_recorded` has it.
 pub fn add_recordings_grouped(session: &mut Session, takes: Vec<Recorded>, group: bool) -> Result<Vec<ItemId>, Error> {
-    add(session, "Record", takes, group)
+    add(session, "Record", takes, Vec::new(), group)
 }
 
 /// Adds what a capture handed out (R-7) as `add_recordings` adds a recording, as one undo
 /// step named "Capture": in the order given, so that where stretches overlap on a track
 /// each later one is the next take and the comp plays the last one played.
 pub fn add_captures(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
-    add(session, "Capture", takes, false)
+    add(session, "Capture", takes, Vec::new(), false)
 }
 
 /// As `add_captures`, grouping as `add_recordings_grouped` does.
 pub fn add_captures_grouped(session: &mut Session, takes: Vec<Recorded>, group: bool) -> Result<Vec<ItemId>, Error> {
-    add(session, "Capture", takes, group)
+    add(session, "Capture", takes, Vec::new(), group)
 }
 
-fn add(session: &mut Session, title: &str, takes: Vec<Recorded>, group: bool) -> Result<Vec<ItemId>, Error> {
+fn add(
+    session: &mut Session,
+    title: &str,
+    takes: Vec<Recorded>,
+    midi: Vec<RecordedMidi>,
+    group: bool,
+) -> Result<Vec<ItemId>, Error> {
     session.edit(title, |t| {
         let mut added = Vec::new();
         let mut tracks: Vec<TrackId> = Vec::new();
-        for take in takes {
-            let Some(track) = t.project().track(take.track) else { continue };
-            let Some(Placement { start, len, offset }) = placement(take.file_start, take.source.secs(), take.from, take.until)
-            else {
-                continue;
-            };
-            let item = Item::new(take.source.id, start, len, offset);
+        let tempo = t.composition().props.tempo.clone();
+        // MIDI first as items of its own, then audio, each the same way.
+        let midi = midi.into_iter().filter_map(|m| {
+            let (start, end) = (m.from.max(0.0), m.until);
+            (end - start >= MIN_ITEM_LEN).then(|| {
+                let clip = Clip::from_secs(&m.notes, &m.controls, start, &tempo);
+                (m.track, None, Item::new_midi(clip, start, end - start))
+            })
+        });
+        let audio = takes.into_iter().filter_map(|take| {
+            let Placement { start, len, offset } = placement(take.file_start, take.source.secs(), take.from, take.until)?;
+            Some((take.track, Some(take.source.clone()), Item::new(take.source.id, start, len, offset)))
+        });
+        let all: Vec<_> = midi.chain(audio).collect();
+        for (track_id, source, item) in all {
+            let Some(track) = t.project().track(track_id) else { continue };
             // Over what is there already, a recording becomes a take and the comp plays
             // it; what was there becomes a take too, heard as it was (R-5, `record_take`).
             let over = track.lanes[0].items.iter().any(|i| i.start < item.end() && i.end() > item.start);
             let (lane, as_take) = (track.lanes[0].id, over || track.has_takes());
             added.push(item.id);
-            if !tracks.contains(&take.track) {
-                tracks.push(take.track);
+            if !tracks.contains(&track_id) {
+                tracks.push(track_id);
             }
-            t.apply(Op::AddSource(take.source))?;
+            if let Some(source) = source {
+                t.apply(Op::AddSource(source))?;
+            }
             if as_take {
-                crate::takes::record_take(t, take.track, item)?;
+                crate::takes::record_take(t, track_id, item)?;
             } else {
                 t.apply(Op::InsertItem { lane, item })?;
             }

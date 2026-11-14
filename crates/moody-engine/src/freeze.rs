@@ -25,7 +25,7 @@ pub fn path(dir: &Path, id: SourceId) -> PathBuf {
 /// What a frozen file depends on, as a short text: the track's lanes, comps, polarity,
 /// fx and the automation of its fx (plug-ins' settings left out: they cannot change while it is frozen, and a plug-in
 /// may write the same settings in other bytes), the files its items play by content, and
-/// the tempo when it has clicks. Two keys alike mean the file still fits.
+/// the tempo when it has clicks or notes. Two keys alike mean the file still fits.
 pub fn key(project: &Project, track: &Track) -> String {
     let mut fx = track.props.fx.clone();
     for slot in &mut fx {
@@ -35,7 +35,8 @@ pub fn key(project: &Project, track: &Track) -> String {
     }
     let files: Vec<&str> =
         track.items().filter_map(|i| i.source()).filter_map(|s| project.source(s)).map(|s| s.hash.as_str()).collect();
-    let clicks = track.items().any(|i| matches!(i.content, Content::Click(_)));
+    // Clicks and notes sit on the tempo map: a tempo change makes another file.
+    let clicks = track.items().any(|i| !matches!(i.content, Content::Audio { .. }));
     let tempo = composition_of(project, track.id).filter(|_| clicks).map(|c| &c.props.tempo);
     // The lanes of its fx are in the file (X-7); a track without them keys as before.
     let fx_lanes: Vec<_> = track.automation.lanes.iter().filter(|l| l.target.fx().is_some()).collect();

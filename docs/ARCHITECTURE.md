@@ -80,7 +80,7 @@ Project
 │   ├─ tracks[]     tree; each: name, colour, format, input, output, fx[], sends[],
 │   │   │           fader, pan, phase, frozen
 │   │   ├─ lanes[]  takes
-│   │   │   └─ items[]   source ref | MIDI | click pattern | composition ref
+│   │   │   └─ items[]   source ref | MIDI (notes, events in ticks) | click pattern | composition ref
 │   │   │                position, length, offset, gain, fades, warp markers, timebase
 │   │   ├─ comp[]   (range → lane)
 │   │   └─ automation[]  target, name, points
@@ -231,6 +231,20 @@ Decisions:
   wanted. The simulated devices (`sim::SimSpec`) stand for a list of their own (2, 4, 8
   outputs, one that fails, one that is pulled), answer at once, and are what the tests
   drive.
+- MIDI (`midi.rs`, `midi_io.rs`): a track's instrument is the first fx whose instance
+  takes notes (`Fx::takes_notes`, asked by the rack when it makes it). The compile puts
+  each track's notes and controller events as heard (its comp's pieces) into the plan in
+  seconds, sorted; the processor hands each block's share to the instrument with its
+  frame (`Fx::notes`, frames counted from a sub-block's start where automation cuts the
+  block) and every fx the transport (`Fx::transport`). It keeps which notes it started on
+  each instance (by the instance, across plans) in fixed tables and ends them after a
+  start, stop, seek, loop or a swap that changed the track's events (a hash of them);
+  starting chases controllers and programs from the plan. The MIDI ports (`midir`, or the
+  simulated ones on the simulated device's clock) push onto one ring the audio thread
+  reads each callback: armed instruments play it at frame 0 (a plan with one runs while
+  stopped), and every message goes back on another ring with the transport position its
+  player heard (`pos + (t − output latency − buffer time)`), which the main thread keeps for
+  the recording and for capture. No allocation or lock on the audio thread.
 - Later: parallel processing of independent branches, and rendering ahead for tracks that
   are not armed.
 

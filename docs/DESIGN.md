@@ -830,6 +830,72 @@ All editing is non-destructive: items are windows onto immutable source files.
   inline. *CC 69 · Snapshot* reads *Clean, Crunch, Lead*, not 0, 1, 2.
 - A MIDI track can target a plugin instrument or a hardware port and channel.
 
+**As built (M5, the foundation: I-1 without its editor).** Settled here:
+- **One kind of track** (P3, T-1). A track *takes MIDI* when it has a MIDI input
+  (`midi_in`: a port or every port, a channel or every channel); then it records MIDI
+  rather than audio, and its header's input says "MIDI" (or the port, cut with "…"), a
+  click opening a menu of every port and each port; channels are set with *Set the MIDI
+  tracks hear* (`track.set_midi_input`). *Add instrument track* (`track.add_instrument`,
+  Track menu and palette) asks for an instrument plug-in, or "No instrument", and makes a
+  track hearing every port with the instrument first in its chain. Adding an instrument to
+  any track's chain with *Add fx* gives it every port in the same step. Its instrument is
+  the first fx of the chain that takes notes and is not bypassed; a track that takes MIDI
+  with none that plays is silent, and the status line says so ("“Keys” has no
+  instrument: its MIDI is silent"). There is no built-in instrument. A hardware MIDI
+  output and channel (`midi_out`, I-5) is in the document; nothing plays to it yet.
+- **Notes are in ticks**, 960 to the quarter note: whole numbers, exact on straight,
+  triplet and quintuplet grids, and finer than a cable resolves at any usable tempo. An
+  item stays a window in seconds onto its notes, as onto a file: its offset (seconds) says
+  where the notes' tick 0 lies, so every cut keeps the notes where they are; after each
+  edit the core counts the notes from the item's start again, and a tempo change keeps an
+  item's start, end and notes on their beats. MIDI is always musical: an absolute timebase
+  is refused in words.
+- **The content belongs to the item.** A copy shares it until either is changed (copy on
+  write); nothing is pooled.
+- **A note belongs to the item it starts in.** One starting before an item's start is not
+  heard, and one running past its end is cut there. So a split cuts a held note (the left
+  piece ends it, the right does not sound it again), a trim hides notes rather than
+  deleting them (trimming out brings them back), and gluing the pieces gives it back
+  whole. Range operations cut MIDI items as a split does. Notes are not chased: starting
+  in the middle of a note does not sound it; controllers, pitch bend, pressure and the
+  program (with its bank) are: their last values before the start are sent first.
+- **Item actions on MIDI items.** Move, nudge, trim, split, glue (any two MIDI items that
+  touch, their notes merged), duplicate, `⌥`-drag, slip (the notes slide inside the item),
+  mute, delete, rename, takes, comps and range operations work as on audio. An item's gain
+  is heard as velocity (scaled, 1 to 127). Fades, reverse and an absolute timebase are
+  refused in words ("MIDI items have no fades: their notes' velocities say how loud they
+  play"); crossfades, transients and *Even out levels* pass MIDI items over. Freeze and
+  *Render items in place* render through the instrument with the rest of the chain.
+- **Note actions**, for the editors to come, each one undo step and in the Item menu and
+  the palette: *Add a note*, *Select notes*, *Delete*, *Move* (beats and semitones),
+  *Resize* (start and end), *Set note velocity* (to a value and/or by an amount),
+  *Quantize* (grid in beats, strength %, ends optional) and *Transpose*. A note is named by
+  its item and its place among the item's notes; each action selects the notes it leaves
+  (`Selection::notes`). They are free of edit groups: notes are each item's own.
+- **Draw tool**: a press on empty space in the row of a track that takes MIDI makes an
+  empty MIDI item a bar long there (*Add an empty MIDI item*, `item.add_midi`).
+- **Playing.** Notes reach the instrument on their sample; the notes a plan started end
+  (note-offs at once) on a stop, a seek, a loop going round, a swap that changes what the
+  track plays (an edit, a mute) and at the end of a render's range. Plug-ins are told
+  the transport (tempo, signature, position in quarter notes and of the bar, playing, the
+  loop): CLAP's `clap_event_transport`, VST3's process context.
+- **Live input and monitoring.** An armed track that takes MIDI plays what it hears
+  through its instrument at once, whatever the `monitoring` setting, which is about the
+  audio input: an instrument cannot be played otherwise, and a synth makes no sound until
+  played, so it cannot feed back as a microphone does. Disarming ends the notes held.
+- **Recording** MIDI goes with `R` as audio does, in the same "Record" step: from the
+  transport's start, the pre-roll's notes behind the item's left edge; a note is placed
+  where its player heard the song (the output latency taken off); a note still held when
+  the recording ends ends there; over what is there it becomes a take. Tracks that take
+  MIDI need no audio input. **Capture** (`⇧R`) keeps the last `capture_minutes` of what the
+  armed MIDI tracks hear, each stretch (a run of the transport, or a stand at the
+  playhead) from its first message to just past its last.
+- The **Audio panel** lists the MIDI ports, inputs then outputs, a filled dot on the
+  inputs heard; they are opened (all of them) once a track takes MIDI.
+- Not yet: the piano roll and drum grid (so double-click and `⌘2` on a MIDI item do
+  nothing yet), controller lanes, device maps, MIDI out, export, MIDI comping beyond what
+  takes do, notes drawn while they are recorded.
+
 ## 11. Mixer and built-in processing
 
 The mixer mirrors the track tree: children sit beside their folder strip inside a tinted

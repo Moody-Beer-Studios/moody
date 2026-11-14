@@ -3,6 +3,7 @@
 pub mod complex;
 pub mod fx;
 pub mod loudness;
+pub mod midi;
 pub mod resample;
 pub mod spectrum;
 

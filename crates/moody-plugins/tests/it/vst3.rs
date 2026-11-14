@@ -42,8 +42,8 @@ fn a_module_lists_its_plugins_from_the_factory_without_making_them() {
     assert!(gain.audio_inputs.is_empty(), "the buses are learnt when it is loaded");
     assert!(gain.is_effect());
     let synth = &plugins[2];
-    assert!(!synth.is_effect());
-    assert!(synth.not_an_effect.as_deref().unwrap().contains("instrument"), "from its sub-categories");
+    assert!(synth.is_instrument(), "from its sub-categories");
+    assert!(synth.is_effect(), "an instrument goes in a chain too");
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn loading_learns_the_buses() {
     let (_dir, synth) = load(SYNTH);
     assert!(synth.info().audio_inputs.is_empty());
     assert_eq!(synth.info().note_inputs, 1);
-    assert!(!synth.info().is_effect());
+    assert!(synth.info().is_instrument());
 }
 
 #[test]

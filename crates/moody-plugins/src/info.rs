@@ -28,40 +28,32 @@ pub struct PluginInfo {
     pub audio_outputs: Vec<PortInfo>,
     pub note_inputs: u32,
     pub note_outputs: u32,
-    /// Why it cannot be used as an effect yet, if it cannot.
+    /// Why it cannot be put in a chain, if it cannot. An instrument can (M5).
     pub not_an_effect: Option<String>,
 }
 
 impl PluginInfo {
-    /// Whether it can be put in an effect chain: it has audio out, and it is not an instrument
-    /// without a main audio input.
+    /// Whether it can be put in a chain: it has audio out. An instrument can, and plays
+    /// the MIDI its track hears (M5).
     pub fn is_effect(&self) -> bool {
         self.not_an_effect.is_none()
     }
 
-    fn is_instrument(&self) -> bool {
+    /// Whether it plays notes: it says it is an instrument, or it takes notes and has no
+    /// main audio input. The chooser shows these in a group of their own.
+    pub fn is_instrument(&self) -> bool {
         self.features.iter().any(|f| f.eq_ignore_ascii_case("instrument"))
+            || (self.note_inputs > 0 && !self.audio_inputs.iter().any(|p| p.main))
     }
 
     pub(crate) fn judge(&mut self) {
-        self.not_an_effect = if self.audio_outputs.is_empty() {
-            Some("it has no audio output".into())
-        } else if !self.audio_inputs.iter().any(|p| p.main) && (self.note_inputs > 0 || self.is_instrument()) {
-            // An instrument may take audio on a side port (Surge XT does); without a main input
-            // it is still an instrument.
-            Some("it is an instrument, and instruments are not hosted yet".into())
-        } else {
-            None
-        };
+        self.not_an_effect = self.audio_outputs.is_empty().then(|| "it has no audio output".into());
     }
 
-    /// What a VST3 scan can tell without making an instance: its sub-categories. One that
-    /// says it is an instrument and not an effect is taken at its word; whether the rest
-    /// have the buses an effect needs is found when one is loaded.
+    /// What a VST3 scan can tell without making an instance: nothing against it. Whether it
+    /// has the buses a chain needs is found when one is loaded.
     pub(crate) fn judge_by_category(&mut self) {
-        let fx = self.features.iter().any(|f| f.eq_ignore_ascii_case("fx"));
-        self.not_an_effect =
-            (self.is_instrument() && !fx).then(|| "it is an instrument, and instruments are not hosted yet".into());
+        self.not_an_effect = None;
     }
 }
 

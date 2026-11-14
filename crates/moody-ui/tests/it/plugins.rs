@@ -121,15 +121,18 @@ fn the_plus_row_offers_moodys_own_then_every_plugin_with_its_vendor() {
     rig.click(rig.strip(0).fx_add.center(), NONE);
     assert_eq!(
         rig.app.palette_choices().unwrap(),
-        [BUILT_INS, &["Test Gain", "Test Many", "Test Mono Gain"]].concat(),
-        "built-ins first, then the plug-ins by name; not the instrument"
+        [BUILT_INS, &["Test Gain", "Test Many", "Test Mono Gain", "Test Synth"]].concat(),
+        "built-ins first, then the plug-ins by name, then the instruments, a group of their own"
     );
-    assert_eq!(rig.app.palette_notes().unwrap(), [[""; 7].as_slice(), &["Moody · CLAP"; 3]].concat());
+    assert_eq!(
+        rig.app.palette_notes().unwrap(),
+        [[""; 7].as_slice(), &["Moody · CLAP"; 3], &["instrument · Moody · CLAP"]].concat()
+    );
     let rows = rig.app.palette_rows();
     assert_eq!(rig.texts_in(rows[7]), ["Test Gain", "Moody · CLAP"], "the vendor and format are drawn beside the name");
     // Found by its vendor too.
     rig.text("mood");
-    assert_eq!(rig.app.palette_choices().unwrap().len(), 3);
+    assert_eq!(rig.app.palette_choices().unwrap().len(), 4);
     rig.key(Key::Escape, NONE);
 
     let fx = add_from_strip(&mut rig, "many");
@@ -321,7 +324,12 @@ fn the_chooser_tells_a_vst3_plugin_by_its_format_and_its_parameters_show_and_tak
     rig.click(rig.strip(0).fx_add.center(), NONE);
     assert_eq!(
         rig.app.palette_choices().unwrap(),
-        [BUILT_INS, &["Test Gain", "Test Gain", "Test Many", "Test Mono Gain", "Test Mono Gain", "Test Split Gain"]].concat(),
+        [
+            BUILT_INS,
+            &["Test Gain", "Test Gain", "Test Many", "Test Mono Gain", "Test Mono Gain", "Test Split Gain"],
+            &["Test Synth", "Test Synth"],
+        ]
+        .concat(),
         "the same plug-in in two formats is offered twice"
     );
     let notes = rig.app.palette_notes().unwrap();
@@ -330,7 +338,7 @@ fn the_chooser_tells_a_vst3_plugin_by_its_format_and_its_parameters_show_and_tak
     assert_eq!(rig.texts_in(rows[8]), ["Test Gain", "Moody · VST3"], "the format is drawn, dimmed, beside the vendor");
     // Found by its format too.
     rig.text("vst3");
-    assert_eq!(rig.app.palette_choices().unwrap(), ["Test Gain", "Test Mono Gain", "Test Split Gain"]);
+    assert_eq!(rig.app.palette_choices().unwrap(), ["Test Gain", "Test Mono Gain", "Test Split Gain", "Test Synth"]);
     rig.key(Key::Enter, NONE);
     rig.wait(0.05);
     rig.loaded();

@@ -277,6 +277,21 @@ impl Instance {
         }
     }
 
+    /// Whether the first note port takes CLAP's note events, and MIDI. Main thread.
+    fn note_dialects(&self) -> (bool, bool) {
+        // SAFETY: the extension's get on the live plug-in, from the main thread; `info` is a
+        // writable struct the plug-in fills.
+        unsafe {
+            let Some(get) = self.ext.note_ports.as_ref().and_then(|e| e.get) else { return (false, false) };
+            let mut info: clap_note_port_info = std::mem::zeroed();
+            if !get(self.plugin, 0, true, &mut info) {
+                return (false, false);
+            }
+            let d = info.supported_dialects;
+            (d & CLAP_NOTE_DIALECT_CLAP != 0, d & CLAP_NOTE_DIALECT_MIDI != 0)
+        }
+    }
+
     /// Delivers parameter values on the main thread while the plug-in is inactive.
     fn flush(&self, events: &mut EventLists) {
         // SAFETY: flush is a main-thread call while inactive; the lists live for the call.
@@ -319,15 +334,67 @@ fn extension<T>(plugin: *const clap_plugin, id: *const c_char) -> *const T {
     unsafe { (*plugin).get_extension.map_or(std::ptr::null(), |get| get(plugin, id) as *const T) }
 }
 
-/// The event lists handed to the plug-in: values in, changes out. Preallocated.
+/// A note or MIDI message for the plug-in, as CLAP has it.
+enum NoteIn {
+    Note(clap_event_note),
+    Midi(clap_event_midi),
+}
+
+impl NoteIn {
+    fn header(&self) -> *const clap_event_header {
+        match self {
+            NoteIn::Note(e) => &e.header,
+            NoteIn::Midi(e) => &e.header,
+        }
+    }
+}
+
+/// How much MIDI a block takes at most.
+const NOTE_CAPACITY: usize = 8192;
+
+/// The event lists handed to the plug-in: values in (all at frame 0, then the notes in
+/// order of their frames), changes out. Preallocated.
 struct EventLists {
     params: Vec<clap_event_param_value>,
+    notes: Vec<NoteIn>,
     changes: Producer<ParamChange>,
 }
 
 impl EventLists {
     fn new(changes: Producer<ParamChange>) -> EventLists {
-        EventLists { params: Vec::with_capacity(EVENT_CAPACITY), changes }
+        EventLists { params: Vec::with_capacity(EVENT_CAPACITY), notes: Vec::with_capacity(NOTE_CAPACITY), changes }
+    }
+
+    /// A MIDI message at `time` in the block: a note as a CLAP note when the plug-in takes
+    /// those (`clap`), else as MIDI; the rest as MIDI when it takes MIDI.
+    fn push_midi(&mut self, time: u32, bytes: [u8; 3], clap: bool, midi: bool) {
+        if self.notes.len() == NOTE_CAPACITY {
+            return;
+        }
+        let status = bytes[0] & 0xf0;
+        let off = status == 0x80 || (status == 0x90 && bytes[2] == 0);
+        let note = status == 0x80 || status == 0x90;
+        let header = |size: usize, type_: u16| clap_event_header {
+            size: size as u32,
+            time,
+            space_id: CLAP_CORE_EVENT_SPACE_ID,
+            type_,
+            flags: 0,
+        };
+        if note && clap {
+            let type_ = if off { CLAP_EVENT_NOTE_OFF } else { CLAP_EVENT_NOTE_ON };
+            self.notes.push(NoteIn::Note(clap_event_note {
+                header: header(size_of::<clap_event_note>(), type_),
+                note_id: -1,
+                port_index: 0,
+                channel: (bytes[0] & 15) as i16,
+                key: bytes[1] as i16,
+                velocity: bytes[2] as f64 / 127.0,
+            }));
+        } else if midi {
+            let header = header(size_of::<clap_event_midi>(), CLAP_EVENT_MIDI);
+            self.notes.push(NoteIn::Midi(clap_event_midi { header, port_index: 0, data: bytes }));
+        }
     }
 
     fn push(&mut self, id: u32, value: f64) {
@@ -364,13 +431,18 @@ impl EventLists {
 
 unsafe extern "C" fn events_size(list: *const clap_input_events) -> u32 {
     // SAFETY: ctx is the EventLists that made this list, alive for the call.
-    unsafe { (*((*list).ctx as *const EventLists)).params.len() as u32 }
+    let lists = unsafe { &*((*list).ctx as *const EventLists) };
+    (lists.params.len() + lists.notes.len()) as u32
 }
 
 unsafe extern "C" fn events_get(list: *const clap_input_events, index: u32) -> *const clap_event_header {
     // SAFETY: as in events_size.
     let lists = unsafe { &*((*list).ctx as *const EventLists) };
-    lists.params.get(index as usize).map_or(std::ptr::null(), |e| &e.header)
+    let index = index as usize;
+    match lists.params.get(index) {
+        Some(e) => &e.header,
+        None => lists.notes.get(index - lists.params.len()).map_or(std::ptr::null(), NoteIn::header),
+    }
 }
 
 unsafe extern "C" fn events_push(list: *const clap_output_events, event: *const clap_event_header) -> bool {
@@ -819,6 +891,13 @@ pub struct ClapFx {
     steady_time: i64,
     /// Its ports were configured again since it was activated.
     relaid: bool,
+    /// The MIDI for the next `process`, frames counted from `from`, and whether its note
+    /// port takes CLAP's notes and MIDI (`clap.note-ports`), as at `prepare`.
+    pending: Vec<moody_dsp::midi::MidiEvent>,
+    from: u32,
+    dialects: (bool, bool),
+    takes_notes: bool,
+    transport: clap_event_transport,
 }
 
 // SAFETY: the raw pointers are into buffers this struct owns; the instance is shared under
@@ -843,6 +922,12 @@ impl ClapFx {
             main_out: None,
             steady_time: 0,
             relaid: false,
+            pending: Vec::with_capacity(NOTE_CAPACITY),
+            from: 0,
+            dialects: (false, false),
+            takes_notes: false,
+            // SAFETY: plain numbers, for which zero is valid.
+            transport: unsafe { std::mem::zeroed() },
         }
     }
 
@@ -873,10 +958,16 @@ impl ClapFx {
 
     /// A block through the plug-in: a stereo pair, or one channel when `r` is none (see
     /// `to_port` and `from_port` for how either meets the ports it has).
-    fn process_block(&mut self, l: &mut [f32], r: Option<&mut [f32]>) {
+    fn process_block(&mut self, l: &mut [f32], r: Option<&mut [f32]>, at: usize) {
         let frames = l.len();
         while let Ok(e) = self.from_main.pop() {
             self.events.push(e.id, e.value);
+        }
+        // This chunk's share of the MIDI, its frames from the chunk's start.
+        let (from, to) = (self.from as usize + at, self.from as usize + at + frames);
+        let (clap, midi) = self.dialects;
+        for e in self.pending.iter().filter(|e| (from..to).contains(&(e.frame as usize))) {
+            self.events.push_midi((e.frame as usize - from) as u32, e.bytes, clap, midi);
         }
         if let Some(i) = self.main_in {
             to_port(&mut self.inputs[i].channels, l, r.as_deref());
@@ -890,7 +981,7 @@ impl ClapFx {
         let process = clap_process {
             steady_time: self.steady_time,
             frames_count: frames as u32,
-            transport: std::ptr::null(),
+            transport: if self.transport.header.size == 0 { std::ptr::null() } else { &self.transport },
             audio_inputs: self.in_clap.as_ptr(),
             audio_outputs: self.out_clap.as_mut_ptr(),
             audio_inputs_count: self.in_clap.len() as u32,
@@ -903,6 +994,7 @@ impl ClapFx {
         // of at least `frames` frames for every port it declared and lists alive for the call.
         let status = as_audio(|| unsafe { inst.plugin().process.map_or(CLAP_PROCESS_ERROR, |p| p(inst.plugin, &process)) });
         self.events.params.clear();
+        self.events.notes.clear();
         self.steady_time += frames as i64;
         let out = self.main_out.filter(|_| status != CLAP_PROCESS_ERROR).map(|i| self.outputs[i].channels.as_slice());
         from_port(out.unwrap_or(&[]), l, r);
@@ -959,6 +1051,8 @@ impl Fx for ClapFx {
         // What it said while activating is what was just read.
         Requests::take(&inst.host.requests.latency_changed);
         inst.read_tail(rate);
+        self.dialects = inst.note_dialects();
+        self.takes_notes = inst.info.note_inputs > 0;
         inst.active.store(true, Ordering::Release);
     }
 
@@ -967,9 +1061,10 @@ impl Fx for ClapFx {
             return;
         }
         let block = self.max_block;
-        for (l, r) in l.chunks_mut(block).zip(r.chunks_mut(block)) {
-            self.process_block(l, Some(r));
+        for (n, (l, r)) in l.chunks_mut(block).zip(r.chunks_mut(block)).enumerate() {
+            self.process_block(l, Some(r), n * block);
         }
+        self.pending.clear();
     }
 
     /// One channel straight to a mono layout, or on both sides of a stereo one and summed.
@@ -978,9 +1073,25 @@ impl Fx for ClapFx {
             return;
         }
         let block = self.max_block;
-        for x in x.chunks_mut(block) {
-            self.process_block(x, None);
+        for (n, x) in x.chunks_mut(block).enumerate() {
+            self.process_block(x, None, n * block);
         }
+        self.pending.clear();
+    }
+
+    fn takes_notes(&self) -> bool {
+        self.takes_notes
+    }
+
+    fn notes(&mut self, events: &[moody_dsp::midi::MidiEvent], from: u32) {
+        self.pending.clear();
+        let room = self.pending.capacity();
+        self.pending.extend(events.iter().take(room));
+        self.from = from;
+    }
+
+    fn transport(&mut self, t: &moody_dsp::midi::Transport) {
+        self.transport = clap_transport(t);
     }
 
     /// Mono through `clap.audio-ports-config`, when the plug-in offers a configuration
@@ -1062,6 +1173,45 @@ impl std::fmt::Debug for ClapFx {
 impl Drop for ClapFx {
     fn drop(&mut self) {
         self.deactivate();
+    }
+}
+
+/// The transport as CLAP gives it.
+fn clap_transport(t: &moody_dsp::midi::Transport) -> clap_event_transport {
+    use clap_sys::fixedpoint::{CLAP_BEATTIME_FACTOR, CLAP_SECTIME_FACTOR};
+    let beats = |b: f64| (b * CLAP_BEATTIME_FACTOR as f64).round() as i64;
+    let mut flags = CLAP_TRANSPORT_HAS_TEMPO
+        | CLAP_TRANSPORT_HAS_BEATS_TIMELINE
+        | CLAP_TRANSPORT_HAS_SECONDS_TIMELINE
+        | CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
+    if t.playing {
+        flags |= CLAP_TRANSPORT_IS_PLAYING;
+    }
+    if t.looping.is_some() {
+        flags |= CLAP_TRANSPORT_IS_LOOP_ACTIVE;
+    }
+    let (loop_start, loop_end) = t.looping.unwrap_or_default();
+    clap_event_transport {
+        header: clap_event_header {
+            size: size_of::<clap_event_transport>() as u32,
+            time: 0,
+            space_id: CLAP_CORE_EVENT_SPACE_ID,
+            type_: CLAP_EVENT_TRANSPORT,
+            flags: 0,
+        },
+        flags,
+        song_pos_beats: beats(t.beat),
+        song_pos_seconds: (t.secs * CLAP_SECTIME_FACTOR as f64).round() as i64,
+        tempo: t.bpm,
+        tempo_inc: 0.0,
+        loop_start_beats: beats(loop_start),
+        loop_end_beats: beats(loop_end),
+        loop_start_seconds: 0,
+        loop_end_seconds: 0,
+        bar_start: beats(t.bar_beat),
+        bar_number: t.bar as i32,
+        tsig_num: t.signature.0 as u16,
+        tsig_denom: t.signature.1 as u16,
     }
 }
 

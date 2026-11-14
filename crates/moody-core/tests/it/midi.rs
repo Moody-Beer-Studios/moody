@@ -1,0 +1,304 @@
+//! MIDI items in the core (I-1): every item action does the right thing with notes or says
+//! why not, the note actions with their undo, and instrument tracks.
+
+use moody_core::{InstalledPlugin, Session};
+use moody_model::*;
+use serde_json::json;
+
+/// 120 bpm: a beat is half a second.
+const BEAT: f64 = 0.5;
+
+struct Song {
+    s: Session,
+    track: TrackId,
+    lane: LaneId,
+}
+
+/// A quarter note on each beat from 0, rising a semitone each: C, C#, D, D#.
+fn scale(n: i64) -> Clip {
+    Clip::new((0..n).map(|i| Note::new(i * PPQ, PPQ, 60 + i as u8, 100)).collect(), Vec::new())
+}
+
+impl Song {
+    fn new() -> Self {
+        let mut s = Session::new(Project::new());
+        s.run("track.add_instrument", json!({ "kind": "", "name": "Keys" })).unwrap();
+        let track = *s.view().selection.tracks.iter().next().unwrap();
+        let lane = s.project().track(track).unwrap().lanes[0].id;
+        Self { s, track, lane }
+    }
+
+    /// A MIDI item of `clip` from `start`, `len` seconds long, selected alone.
+    fn item(&mut self, clip: Clip, start: f64, len: f64) -> ItemId {
+        let item = Item::new_midi(clip, start, len);
+        let (id, lane) = (item.id, self.lane);
+        self.s.edit("Add", |t| t.apply(Op::InsertItem { lane, item })).unwrap();
+        self.s.view_mut().selection.items = [id].into();
+        id
+    }
+
+    fn get(&self, id: ItemId) -> Item {
+        self.s.project().item(id).unwrap().item.clone()
+    }
+
+    fn tempo(&self) -> TempoMap {
+        self.s.project().compositions[0].props.tempo.clone()
+    }
+
+    /// (on, off, pitch) of what an item plays, seconds rounded to the microsecond.
+    fn heard(&self, id: ItemId) -> Vec<(f64, f64, u8)> {
+        let item = self.get(id);
+        let round = |t: f64| (t * 1e6).round() / 1e6;
+        item.midi()
+            .unwrap()
+            .heard(item.start, item.end(), &self.tempo())
+            .iter()
+            .map(|(a, b, n)| (round(*a), round(*b), n.pitch))
+            .collect()
+    }
+
+    fn items(&self) -> Vec<Item> {
+        self.s.project().track(self.track).unwrap().lanes[0].items.clone()
+    }
+
+    fn refused(&mut self, action: &str, args: serde_json::Value) -> String {
+        let before = self.s.project().clone();
+        let e = self.s.run(action, args).unwrap_err().to_string();
+        assert_eq!(*self.s.project(), before, "{action} changed nothing");
+        e
+    }
+}
+
+#[test]
+fn an_instrument_track_hears_every_midi_input_and_holds_its_instrument() {
+    let mut s = Session::new(Project::new());
+    s.set_installed(vec![InstalledPlugin {
+        format: PluginFormat::Clap,
+        id: "moody.test.synth".into(),
+        name: "Test Synth".into(),
+        vendor: "Moody".into(),
+        instrument: true,
+    }]);
+    s.run("track.add_instrument", json!({ "kind": "clap:moody.test.synth" })).unwrap();
+    let track = s.project().compositions[0].tracks[0].clone();
+    assert_eq!(track.props.name, "Test Synth");
+    assert_eq!(track.props.midi_in, Some(MidiIn::default()));
+    assert!(track.takes_midi());
+    assert!(matches!(&track.props.fx[0].kind, FxKind::Plugin { id, .. } if id == "moody.test.synth"));
+    assert_eq!(s.undo_title(), Some("Add instrument track"));
+    let e = s.run("track.add_instrument", json!({ "kind": "clap:nothing" })).unwrap_err().to_string();
+    assert!(e.contains("no installed instrument"), "{e}");
+    // An instrument added to a track as an fx gives it a MIDI input in the same step.
+    s.run("track.add", json!({})).unwrap();
+    let plain = *s.view().selection.tracks.iter().next().unwrap();
+    s.run("fx.add", json!({ "kind": "clap:moody.test.synth", "track": plain.to_string() })).unwrap();
+    assert!(s.project().track(plain).unwrap().takes_midi());
+    s.undo();
+    assert!(!s.project().track(plain).unwrap().takes_midi());
+    // A port and a channel; and back to every one.
+    s.view_mut().selection.tracks = [plain].into();
+    s.run("track.set_midi_input", json!({ "port": "Keys", "channel": 2 })).unwrap();
+    let input = s.project().track(plain).unwrap().props.midi_in.clone().unwrap();
+    assert_eq!(input.label(), "Keys · ch 2");
+    assert!(input.hears("Keys", 1) && !input.hears("Keys", 0) && !input.hears("Pads", 1));
+}
+
+#[test]
+fn the_draw_tool_s_empty_item_is_a_bar_of_midi_on_the_track() {
+    let mut g = Song::new();
+    g.s.run("item.add_midi", json!({ "start": 1.0 })).unwrap();
+    let items = g.items();
+    assert_eq!(items.len(), 1);
+    assert!(items[0].is_midi() && items[0].midi().unwrap().clip.is_empty());
+    assert!((items[0].len - 4.0 * BEAT).abs() < 1e-9, "a bar of 4/4 at 120");
+    assert_eq!(g.s.view().selection.items.iter().next(), Some(&items[0].id));
+}
+
+#[test]
+fn a_split_cuts_a_held_note_and_glue_gives_it_back_whole() {
+    let mut g = Song::new();
+    // A half note from beat 1 to 3 across the split at beat 2.
+    let clip =
+        Clip::new(vec![Note::new(0, PPQ, 60, 100), Note::new(PPQ, 2 * PPQ, 62, 90), Note::new(3 * PPQ, PPQ, 64, 80)], vec![]);
+    let id = g.item(clip, 0.0, 4.0 * BEAT);
+    g.s.run("item.split_at", json!({ "seconds": 2.0 * BEAT })).unwrap();
+    let items = g.items();
+    assert_eq!(items.len(), 2);
+    assert_eq!(g.heard(items[0].id), [(0.0, 0.5, 60), (0.5, 1.0, 62)], "the left piece ends the note at the cut");
+    assert_eq!(g.heard(items[1].id), [(1.5, 2.0, 64)], "the right one does not sound it again");
+    // Each piece counts from its own start: the right one's clip has moved.
+    assert!(items[1].midi().unwrap().offset.abs() < 1e-9);
+    assert_eq!(items[1].midi().unwrap().clip.notes.iter().find(|n| n.pitch == 64).unwrap().at, PPQ);
+    g.s.view_mut().selection.items = items.iter().map(|i| i.id).collect();
+    g.s.run("item.glue", json!({})).unwrap();
+    let items = g.items();
+    assert_eq!(items.len(), 1);
+    assert_eq!(g.heard(items[0].id), [(0.0, 0.5, 60), (0.5, 1.5, 62), (1.5, 2.0, 64)]);
+    assert_eq!(items[0].id, id);
+}
+
+#[test]
+fn a_trim_hides_notes_and_a_trim_back_shows_them_again() {
+    let mut g = Song::new();
+    let id = g.item(scale(4), 0.0, 4.0 * BEAT);
+    g.s.run("item.trim_by", json!({ "start": BEAT, "end": -BEAT })).unwrap();
+    assert_eq!(g.heard(id), [(0.5, 1.0, 61), (1.0, 1.5, 62)]);
+    assert_eq!(g.get(id).midi().unwrap().clip.notes.len(), 4, "nothing is deleted");
+    g.s.run("item.trim_by", json!({ "start": -2.0 * BEAT, "end": 2.0 * BEAT })).unwrap();
+    assert_eq!(g.heard(id), [(0.0, 0.5, 60), (0.5, 1.0, 61), (1.0, 1.5, 62), (1.5, 2.0, 63)], "stopped at time zero only");
+    assert!((g.get(id).len - 5.0 * BEAT).abs() < 1e-9, "past the last note is silence");
+}
+
+#[test]
+fn moved_duplicated_and_slipped_items_keep_their_notes_and_a_copy_is_its_own() {
+    let mut g = Song::new();
+    let id = g.item(scale(2), 0.0, 2.0 * BEAT);
+    g.s.run("item.move_by", json!({ "seconds": 1.0 })).unwrap();
+    assert_eq!(g.heard(id), [(1.0, 1.5, 60), (1.5, 2.0, 61)]);
+    g.s.run("item.duplicate", json!({})).unwrap();
+    let copy = *g.s.view().selection.items.iter().next().unwrap();
+    assert_eq!(g.heard(copy), [(2.0, 2.5, 60), (2.5, 3.0, 61)]);
+    g.s.run("note.transpose", json!({ "item": copy.to_string(), "notes": "all", "semitones": 12 })).unwrap();
+    assert_eq!(g.heard(copy)[0].2, 72);
+    assert_eq!(g.heard(id)[0].2, 60, "the original keeps its notes");
+    // Slip: the notes go later inside the item, which stays where it is.
+    g.s.view_mut().selection.items = [id].into();
+    g.s.run("item.slip_by", json!({ "seconds": BEAT })).unwrap();
+    assert_eq!(g.heard(id), [(1.5, 2.0, 60)]);
+    assert!((g.get(id).start - 1.0).abs() < 1e-9);
+    g.s.run("item.toggle_mute", json!({})).unwrap();
+    assert!(g.get(id).mute);
+    g.s.run("item.delete", json!({})).unwrap();
+    assert!(g.s.project().item(id).is_none());
+}
+
+#[test]
+fn what_a_midi_item_has_not_is_refused_in_words() {
+    let mut g = Song::new();
+    g.item(scale(2), 0.0, 1.0);
+    assert!(g.refused("item.set_fade_in", json!({ "seconds": 0.1 })).contains("no fades"));
+    assert!(g.refused("item.set_fade_out", json!({ "seconds": 0.1 })).contains("no fades"));
+    assert!(g.refused("item.toggle_reverse", json!({})).contains("audio"));
+    assert!(g.refused("item.set_timebase", json!({ "timebase": "absolute" })).contains("follow the tempo"));
+    assert!(g.refused("item.crossfade", json!({})).len() > 3);
+}
+
+#[test]
+fn a_tempo_change_keeps_notes_and_item_ends_on_their_beats() {
+    let mut g = Song::new();
+    let id = g.item(scale(4), 2.0 * BEAT, 4.0 * BEAT);
+    g.s.run("tempo.set", json!({ "bpm": 60.0, "at_bar": 1 })).unwrap();
+    // At 60 a beat is a second: the item from beat 2 for four beats.
+    let item = g.get(id);
+    assert!((item.start - 2.0).abs() < 1e-9 && (item.len - 4.0).abs() < 1e-9, "{} {}", item.start, item.len);
+    assert_eq!(g.heard(id), [(2.0, 3.0, 60), (3.0, 4.0, 61), (4.0, 5.0, 62), (5.0, 6.0, 63)]);
+}
+
+#[test]
+fn a_range_cut_takes_the_notes_out_with_the_time() {
+    let mut g = Song::new();
+    let id = g.item(scale(4), 0.0, 4.0 * BEAT);
+    g.s.run("range.set", json!({ "start": BEAT, "end": 2.0 * BEAT })).unwrap();
+    g.s.run("range.delete_time", json!({})).unwrap();
+    let items = g.items();
+    assert_eq!(items.len(), 2);
+    assert_eq!(g.heard(id), [(0.0, 0.5, 60)]);
+    assert_eq!(g.heard(items[1].id), [(0.5, 1.0, 62), (1.0, 1.5, 63)]);
+}
+
+#[test]
+fn note_actions_edit_select_and_undo_in_one_step_each() {
+    let mut g = Song::new();
+    let id = g.item(Clip::default(), 0.0, 4.0 * BEAT);
+    g.s.run("note.add", json!({ "beat": 1.0, "pitch": 64, "beats": 0.5 })).unwrap();
+    g.s.run("note.add", json!({ "beat": 0.0, "pitch": 60 })).unwrap();
+    assert_eq!(g.s.view().selection.notes.iter().collect::<Vec<_>>(), [&(id, 0)], "the new note, first in order");
+    assert_eq!(g.heard(id), [(0.0, 0.5, 60), (0.5, 0.75, 64)]);
+    g.s.run("note.move", json!({ "beats": 2.0, "pitch": 2 })).unwrap();
+    assert_eq!(g.heard(id), [(0.5, 0.75, 64), (1.0, 1.5, 62)]);
+    assert_eq!(g.s.view().selection.notes.iter().collect::<Vec<_>>(), [&(id, 1)], "it follows its note");
+    assert_eq!(g.s.undo_title(), Some("Move notes"));
+    g.s.undo();
+    assert_eq!(g.heard(id), [(0.0, 0.5, 60), (0.5, 0.75, 64)]);
+    g.s.run("note.resize", json!({ "notes": "1", "end": 0.5 })).unwrap();
+    assert_eq!(g.heard(id)[1], (0.5, 1.0, 64));
+    g.s.run("note.set_velocity", json!({ "notes": "all", "velocity": 30, "by": 5 })).unwrap();
+    assert!(g.get(id).midi().unwrap().clip.notes.iter().all(|n| n.vel == 35));
+    g.s.run("note.delete", json!({ "notes": "0" })).unwrap();
+    assert_eq!(g.heard(id), [(0.5, 1.0, 64)]);
+    assert!(g.refused("note.transpose", json!({ "notes": "all", "semitones": 100 })).contains("highest"));
+    assert!(g.refused("note.move", json!({ "notes": "7" })).contains("counted from 0"));
+}
+
+#[test]
+fn quantize_moves_notes_toward_the_grid_by_its_strength() {
+    let mut g = Song::new();
+    // Played late by a 16th and early by a 32nd against an eighth grid.
+    let id =
+        g.item(Clip::new(vec![Note::new(PPQ / 4, PPQ, 60, 100), Note::new(PPQ - PPQ / 8, PPQ / 3, 62, 100)], vec![]), 0.0, 2.0);
+    g.s.run("note.quantize", json!({ "notes": "all", "grid": 0.5, "strength": 50 })).unwrap();
+    let at: Vec<i64> = g.get(id).midi().unwrap().clip.notes.iter().map(|n| n.at).collect();
+    // A 16th is between two eighths: it rounds to the later and goes half way.
+    assert_eq!(at, [PPQ / 4 + PPQ / 8, PPQ - PPQ / 16]);
+    g.s.run("note.quantize", json!({ "notes": "all", "grid": 0.5, "ends": true })).unwrap();
+    let notes = g.get(id).midi().unwrap().clip.notes.clone();
+    assert_eq!(notes.iter().map(|n| (n.at, n.end())).collect::<Vec<_>>(), [(PPQ / 2, 3 * PPQ / 2), (PPQ, 3 * PPQ / 2)]);
+    // Triplets land on whole ticks.
+    g.s.run("note.quantize", json!({ "notes": "all", "grid": 1.0 / 3.0 })).unwrap();
+    assert!(g.get(id).midi().unwrap().clip.notes.iter().all(|n| n.at % (PPQ / 3) == 0));
+}
+
+#[test]
+fn midi_content_is_written_a_line_a_note_and_reads_back() {
+    let clip = Clip::new(
+        vec![Note { ch: 9, off_vel: 20, ..Note::new(0, 240, 36, 127) }, Note::new(480, 480, 60, 64)],
+        vec![
+            Control { at: 0, ch: 0, kind: ControlKind::Program { bank: Some(130) }, value: 5 },
+            Control { at: 10, ch: 0, kind: ControlKind::Cc(74), value: 64 },
+            Control { at: 20, ch: 1, kind: ControlKind::PitchBend, value: 16383 },
+            Control { at: 30, ch: 0, kind: ControlKind::Pressure, value: 3 },
+        ],
+    );
+    let item = Item::new_midi(clip, 1.0, 2.0);
+    let text = serde_json::to_string_pretty(&item).unwrap();
+    for line in [
+        "\"0 240 36 127 ch10 off20\"",
+        "\"480 480 60 64\"",
+        "\"0 program 5 bank 130\"",
+        "\"10 cc74 64\"",
+        "\"20 bend 16383 ch2\"",
+        "\"30 pressure 3\"",
+    ] {
+        assert!(text.contains(line), "{line} in {text}");
+    }
+    let back: Item = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, item);
+    for bad in ["\"0 0 60 64\"", "\"0 10 200 64\"", "\"0 10 60 64 ch17\"", "\"x\""] {
+        let doc = text.replace("\"480 480 60 64\"", bad);
+        assert!(serde_json::from_str::<Item>(&doc).is_err(), "{bad} is refused");
+    }
+}
+
+#[test]
+fn recorded_midi_becomes_an_item_with_its_pre_roll_hidden_and_a_take_over_what_was_there() {
+    use moody_core::{RecordedMidi, add_recordings_with_midi};
+    let mut g = Song::new();
+    let old = g.item(scale(2), 1.0, 2.0);
+    // Played from 0.5 s, the take from 1 s to 2 s: the first note is in the pre-roll.
+    let notes = vec![(0.5, 0.75, Note::new(0, 1, 50, 90)), (1.25, 1.5, Note::new(0, 1, 52, 80))];
+    let controls = vec![(1.0, Control { at: 0, ch: 0, kind: ControlKind::Cc(64), value: 127 })];
+    let take = RecordedMidi { track: g.track, notes, controls, from: 1.0, until: 2.0 };
+    let added = add_recordings_with_midi(&mut g.s, vec![], vec![take], false).unwrap();
+    assert_eq!(g.s.undo_title(), Some("Record"));
+    assert_eq!(g.heard(added[0]), [(1.25, 1.5, 52)], "the pre-roll's note is behind the left edge");
+    let midi = g.get(added[0]).midi().unwrap().clone();
+    assert_eq!(midi.clip.notes[0].at, -PPQ, "a beat before the start");
+    assert_eq!(midi.clip.controls[0].at, 0);
+    let track = g.s.project().track(g.track).unwrap();
+    assert!(track.has_takes(), "recorded over an item, it is a take");
+    assert!(track.lanes[1..].iter().any(|l| l.items.iter().any(|i| i.id == old)), "what was there is a take of its own");
+    // Trimmed outward, the pre-roll's note is there.
+    g.s.view_mut().selection.items = [added[0]].into();
+    g.s.run("item.trim_by", json!({ "start": -0.5 })).unwrap();
+    assert_eq!(g.heard(added[0])[0], (0.5, 0.75, 50));
+}

@@ -13,6 +13,7 @@ mod journal;
 mod levels;
 mod lock;
 mod macros;
+mod midi;
 mod mix;
 mod record;
 mod reverse;
@@ -34,7 +35,8 @@ pub use levels::loudness;
 pub use lock::{Held, Lock, host_name};
 pub use macros::{MACRO_PREFIX, Macro, MacroStep, Macros, Planned};
 pub use record::{
-    Phase, Placement, Punch, Recorded, add_captures, add_captures_grouped, add_recordings, add_recordings_grouped, placement,
+    Phase, Placement, Punch, Recorded, RecordedMidi, add_captures, add_captures_grouped, add_captures_with_midi, add_recordings,
+    add_recordings_grouped, add_recordings_with_midi, placement,
 };
 pub use ripple::{RangeClip, TrackClip};
 pub use session::{Change, InstalledPlugin, Placed, PluginParam, Selection, Session, Txn, View};

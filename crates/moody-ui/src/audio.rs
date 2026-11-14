@@ -35,13 +35,13 @@ pub(crate) const MONITOR_W: f32 = 72.0;
 pub(crate) struct AudioPanel {
     /// When the devices were last asked for while the panel shows.
     asked: f64,
-    /// How far the outputs and the inputs are scrolled.
-    scroll: [f32; 2],
+    /// How far the outputs, the inputs and the MIDI ports are scrolled.
+    scroll: [f32; 3],
 }
 
 impl Default for AudioPanel {
     fn default() -> Self {
-        Self { asked: f64::NEG_INFINITY, scroll: [0.0; 2] }
+        Self { asked: f64::NEG_INFINITY, scroll: [0.0; 3] }
     }
 }
 
@@ -58,13 +58,18 @@ pub struct AudioLayout {
     pub outputs_panel: Rect,
     pub inputs_panel: Rect,
     pub settings_panel: Rect,
+    /// The MIDI ports (I-1): a row each, the inputs then the outputs, by name, with
+    /// whether it is an input. They are listed, not chosen: a track takes every port, or
+    /// one it is given in its input menu.
+    pub midi_panel: Rect,
+    pub midi: Vec<(String, bool, Rect)>,
     /// A row per output device by name, the system's default first (`None`); a device
     /// chosen that is not there has one too.
     pub outputs: Vec<(Option<String>, Rect)>,
     pub inputs: Vec<(Option<String>, Rect)>,
     /// How tall the outputs' and the inputs' rows are all together: those that do not fit
     /// their panel scroll, and have no row here while out of sight.
-    pub lists_h: [f32; 2],
+    pub lists_h: [f32; 3],
     /// The rates and buffer sizes offered; `None` is the device's own.
     pub rates: Vec<(Option<u32>, Rect)>,
     pub buffers: Vec<(Option<u32>, Rect)>,
@@ -306,6 +311,7 @@ impl App {
                 out.push(format!("{n} outputs are not on {}; they play through the master", self.engine.device().unwrap_or("?")))
             }
         }
+        out.extend(self.silent_midi_notices());
         out
     }
 
@@ -445,6 +451,7 @@ impl App {
         let outputs_panel = column(inner.left(), LIST_W);
         let inputs_panel = column(outputs_panel.right() + GAP, LIST_W);
         let settings_panel = column(inputs_panel.right() + GAP, SETTINGS_W);
+        let midi_panel = column(settings_panel.right() + GAP, LIST_W);
         let list = self.engine.devices().unwrap_or_default();
         let choice = self.engine.choice();
         // A row per device, those in sight: the list scrolls a whole row at a time.
@@ -479,8 +486,35 @@ impl App {
             pos2(settings_panel.left() + 8.0, top + 2.0 * (SETTING_H + 6.0) + 4.0),
             settings_panel.max - vec2(8.0, 4.0),
         );
-        let lists_h = [outputs_h, inputs_h];
-        AudioLayout { zone, grip, outputs_panel, inputs_panel, settings_panel, outputs, inputs, lists_h, rates, buffers, status }
+        let ports = self.engine.midi_ports();
+        let names = ports.inputs.iter().map(|p| (p.clone(), true)).chain(ports.outputs.iter().map(|p| (p.clone(), false)));
+        let names: Vec<(String, bool)> = names.collect();
+        let spans = Spans::stacked(std::iter::repeat_n(ROW_H, names.len()), 0.0, 0.0);
+        let list = device_list(midi_panel);
+        let places = spans.place(list.height(), self.devices_panel.scroll[2]);
+        let midi = names
+            .into_iter()
+            .zip(places)
+            .filter_map(|((name, input), at)| {
+                at.map(|at| (name, input, Rect::from_min_size(pos2(list.left(), list.top() + at), vec2(list.width(), ROW_H))))
+            })
+            .collect();
+        let lists_h = [outputs_h, inputs_h, spans.total];
+        AudioLayout {
+            zone,
+            grip,
+            outputs_panel,
+            inputs_panel,
+            settings_panel,
+            midi_panel,
+            midi,
+            outputs,
+            inputs,
+            lists_h,
+            rates,
+            buffers,
+            status,
+        }
     }
 
     /// The lower zone, when it shows the Audio panel: takes the pointer, then draws.
@@ -508,7 +542,7 @@ impl App {
         }
         self.follow_zone_grip(pointer);
         // The wheel scrolls the list of devices under it.
-        let panels = [layout.outputs_panel, layout.inputs_panel];
+        let panels = [layout.outputs_panel, layout.inputs_panel, layout.midi_panel];
         for (n, panel) in panels.into_iter().enumerate() {
             let scroll = &mut self.devices_panel.scroll[n];
             if over.is_some_and(|p| panel.contains(p)) {
@@ -576,8 +610,10 @@ impl App {
         let t = &self.theme;
         let zone = layout.zone;
         panel::draw_ground(painter, t, zone, self.zone.grip.held());
-        for panel in [layout.outputs_panel, layout.inputs_panel, layout.settings_panel] {
-            painter.rect_filled(panel, 4.0, t.strip);
+        for panel in [layout.outputs_panel, layout.inputs_panel, layout.settings_panel, layout.midi_panel] {
+            if panel.width() > 0.0 {
+                painter.rect_filled(panel, 4.0, t.strip);
+            }
         }
         let small = FontId::proportional(10.0);
         let body = FontId::proportional(11.0);
@@ -587,6 +623,7 @@ impl App {
         head(layout.outputs_panel, "Output device");
         head(layout.inputs_panel, "Input device");
         head(layout.settings_panel, "Sample rate and buffer");
+        self.draw_midi_ports(painter, layout);
         let list = self.engine.devices().unwrap_or_default();
         let choice = self.engine.choice();
         let in_use_in = self.engine.input().map(|i| i.0.to_string());
@@ -670,6 +707,37 @@ impl App {
             }
             painter.galley(pos2(layout.status.left(), top), galley, ink);
             y += h.max(LINE_H - 4.0) + 4.0;
+        }
+    }
+
+    /// The MIDI ports: a filled dot on an input the tracks hear, `in` or `out` beside each.
+    fn draw_midi_ports(&self, painter: &Painter, layout: &AudioLayout) {
+        let (t, panel) = (&self.theme, layout.midi_panel);
+        if panel.width() <= 0.0 {
+            return;
+        }
+        let (small, body) = (FontId::proportional(10.0), FontId::proportional(11.0));
+        let clip = painter.with_clip_rect(panel);
+        clip.text(pos2(panel.left() + 8.0, panel.top() + HEAD_H * 0.5), Align2::LEFT_CENTER, "MIDI ports", body.clone(), t.dim);
+        let list = device_list(panel);
+        let track = Rect::from_min_max(pos2(panel.right() - 4.0, list.top()), pos2(panel.right() - 2.0, list.bottom()));
+        crate::scroll::draw_bar(painter, t, track, list.height(), layout.lists_h[2], self.devices_panel.scroll[2]);
+        for (name, input, row) in &layout.midi {
+            let dot = pos2(row.left() + 8.0, row.center().y);
+            match *input && self.midi_open {
+                true => clip.circle_filled(dot, 3.0, t.meter),
+                false => clip.circle_stroke(dot, 2.5, Stroke::new(1.0, t.faint)),
+            };
+            let note = if *input { "in" } else { "out" };
+            let galley = crate::scroll::fitted(&clip, name.clone(), body.clone(), t.text, row.width() - 50.0);
+            clip.galley(pos2(row.left() + 18.0, row.center().y - galley.size().y * 0.5), galley, t.text);
+            clip.text(pos2(row.right() - 6.0, row.center().y), Align2::RIGHT_CENTER, note, small.clone(), t.faint);
+        }
+        if layout.midi.is_empty() && layout.lists_h[2] == 0.0 {
+            let at = pos2(panel.left() + 8.0, panel.top() + HEAD_H + ROW_H * 0.5);
+            let text = if self.midi_open { "None found" } else { "Opened when a track takes MIDI" };
+            let galley = crate::scroll::fitted(&clip, text, small.clone(), t.faint, panel.width() - 16.0);
+            clip.galley(pos2(at.x, at.y - galley.size().y * 0.5), galley, t.faint);
         }
     }
 

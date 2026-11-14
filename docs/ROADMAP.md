@@ -750,6 +750,39 @@ MIDI export, warp markers and stretch, transient quantize, align to track.
 
 Requirements: C-7, D-9, D-10, I-1…I-7, N-6, O-7.
 
+### The MIDI foundation (I-1 without its editor)
+
+**Done**: MIDI items in the model (notes and controller events in ticks of 960 to the
+quarter, a line of text each in the document; content owned per item, copy on write),
+every item action on them or refused in words, the note actions the editors will call
+(add, select, delete, move, resize, velocity, quantize with strength, transpose), the
+Draw tool's empty MIDI item; instrument tracks (*Add instrument track*, a track's MIDI
+input on its header); instruments hosted in CLAP (notes as CLAP notes or MIDI by the note
+port's dialect, controllers as MIDI) and VST3 (note events on the event bus, controllers
+through `IMidiMapping` at the block's start), and both told the transport (CLAP's
+transport event; VST3's process context, which had none); sample-accurate delivery with
+no hanging notes on stop, seek, loop, mute or swap, controllers and programs chased;
+freeze and render in place through the instrument; MIDI ports through `midir` and
+simulated ones; thru to armed instruments; recording (compensated for the output latency,
+pre-roll hidden, takes) and capture of MIDI; notes drawn in the timeline; the Audio
+panel's MIDI ports; the scan tells instruments from effects and the fx chooser shows them
+as a group of their own.
+
+**Known gaps**: no piano roll or drum grid yet (double-click and `⌘2` on a MIDI item do
+nothing); no controller lanes, device maps, MIDI out to hardware (`midi_out` is in the
+document only), MIDI export, or MIDI-specific comping; notes are not drawn while they are
+recorded; live MIDI is played at the start of the next block (up to a buffer late) rather
+than at its time; a VST3 instrument gets controllers once a block and no program changes;
+poly aftertouch and sysex are dropped; the capture line of the status line counts MIDI only while an audio input is open; a stretch
+of captured MIDI starts at its first message, not where its run began.
+
+**Needs trying by hand**: real keyboards and controllers through CoreMIDI (that `midir`'s
+timestamps share the host clock with the audio device's, which placement relies on; a
+time over a second off is taken as "now"); real instruments (CLAP and VST3 synths and
+samplers: dialects, VST3 event buses, `IMidiMapping`, program changes); the feel of
+playing through thru at the buffer sizes used, and whether recorded notes land where they
+were played by ear; ports plugged in while running (listed again once a second).
+
 **This completes the live-rig use case: click, stems and pedal automation from one project.**
 
 ## M6 — Open it up

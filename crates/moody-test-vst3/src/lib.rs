@@ -12,7 +12,11 @@
 //!   zoom;
 //!   It takes mono buses as well as stereo ones (`setBusArrangements`), as many effects do;
 //! - 2 `Test Mono Gain`: the same with mono buses, refusing stereo;
-//! - 3 `Test Synth`: an instrument (`Instrument|Synth`) with an event input and no audio input;
+//! - 3 `Test Synth`: an instrument (`Instrument|Synth`) with an event input and no audio input:
+//!   a voice per note, a cosine at its pitch from the note-on's sample offset at a quarter of
+//!   its velocity, ended at the note-off's. `moody_test_vst3_synth` says how many notes it
+//!   was given and the process context it was last given (tempo, quarter notes, bar start,
+//!   playing);
 //! - 4 `Test Split Gain`: the gain with a controller of its own (class 5), connected to its
 //!   component through `IConnectionPoint`: they greet each other with messages the host makes,
 //!   and the controller's `Connected` says it heard back.
@@ -214,6 +218,20 @@ extern "system" fn bundleEntry(_: *mut c_void) -> bool {
 #[cfg(target_os = "macos")]
 /// How many times an instance of this library was set up to process offline (`kOffline`).
 static OFFLINE: AtomicU32 = AtomicU32::new(0);
+
+/// What the synth says (`moody_test_vst3_synth`), as f64 bits.
+static SAID: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+pub const SYNTH_NOTES: u32 = 0;
+pub const SYNTH_TEMPO: u32 = 1;
+pub const SYNTH_BEAT: u32 = 2;
+pub const SYNTH_BAR: u32 = 3;
+pub const SYNTH_PLAYING: u32 = 4;
+
+/// What the synths of this library were last given: `SYNTH_NOTES` and the others.
+#[unsafe(no_mangle)]
+pub extern "C" fn moody_test_vst3_synth(what: u32) -> f64 {
+    SAID.get(what as usize).map_or(f64::NAN, load)
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn moody_test_vst3_offline() -> u32 {
@@ -417,6 +435,9 @@ pub(crate) struct Plugin<const ROLE: u8> {
     peer: RefCell<Option<ComPtr<IConnectionPoint>>>,
     proc: Proc,
     ctrl: Ctrl,
+    /// The synth's voices (channel, pitch, phase, level) and rate.
+    voices: Mutex<Vec<(i16, i16, f64, f32)>>,
+    rate: AtomicU64,
 }
 
 impl Class for Plugin<SINGLE> {
@@ -492,6 +513,8 @@ impl<const ROLE: u8> Plugin<ROLE> {
                 #[cfg(target_os = "macos")]
                 view: RefCell::new(None),
             },
+            voices: Mutex::new(Vec::with_capacity(128)),
+            rate: bits(48_000.0),
         }
     }
 
@@ -611,6 +634,59 @@ impl<const ROLE: u8> Plugin<ROLE> {
         }
     }
 
+    /// The synth's block: its voices, started and ended on the events' sample offsets.
+    ///
+    /// # Safety
+    /// `data` and `outs` are the host's, valid for the call, `frames` long.
+    unsafe fn synth(&self, data: &ProcessData, outs: &[*mut f32], frames: usize) {
+        use ProcessContext_::StatesAndFlags_::*;
+        unsafe {
+            if let Some(c) = data.processContext.as_ref() {
+                store(&SAID[SYNTH_TEMPO as usize], if c.state & kTempoValid != 0 { c.tempo } else { f64::NAN });
+                store(&SAID[SYNTH_BEAT as usize], c.projectTimeMusic);
+                store(&SAID[SYNTH_BAR as usize], c.barPositionMusic);
+                store(&SAID[SYNTH_PLAYING as usize], if c.state & kPlaying != 0 { 1.0 } else { 0.0 });
+            }
+            let events = ComRef::from_raw(data.inputEvents);
+            let count = events.as_ref().map_or(0, |e| e.getEventCount());
+            let mut voices = self.voices.lock().unwrap_or_else(|e| e.into_inner());
+            let rate = load(&self.rate);
+            let mut next = 0;
+            for i in 0..frames {
+                while next < count {
+                    let mut e: Event = std::mem::zeroed();
+                    let Some(list) = &events else { break };
+                    if list.getEvent(next, &mut e) != kResultOk || e.sampleOffset as usize > i {
+                        break;
+                    }
+                    next += 1;
+                    match e.r#type as u32 {
+                        t if t == Event_::EventTypes_::kNoteOnEvent => {
+                            let n = e.__field0.noteOn;
+                            store(&SAID[SYNTH_NOTES as usize], load(&SAID[SYNTH_NOTES as usize]) + 1.0);
+                            if voices.len() < voices.capacity() {
+                                voices.push((n.channel, n.pitch, 0.0, n.velocity * 0.25));
+                            }
+                        }
+                        t if t == Event_::EventTypes_::kNoteOffEvent => {
+                            let n = e.__field0.noteOff;
+                            voices.retain(|v| !(v.0 == n.channel && v.1 == n.pitch));
+                        }
+                        _ => {}
+                    }
+                }
+                let mut x = 0.0f32;
+                for v in voices.iter_mut() {
+                    x += v.3 * v.2.cos() as f32;
+                    v.2 += std::f64::consts::TAU * 440.0 * 2f64.powf((v.1 as f64 - 69.0) / 12.0) / rate;
+                }
+                for c in outs {
+                    *c.add(i) = x;
+                }
+            }
+        }
+    }
+
     fn run(&self, data: &ProcessData) {
         self.apply(data.inputParameterChanges);
         let frames = data.numSamples.max(0) as usize;
@@ -623,7 +699,7 @@ impl<const ROLE: u8> Plugin<ROLE> {
             let output = &*data.outputs;
             let outs = std::slice::from_raw_parts(output.__field0.channelBuffers32, output.numChannels.max(0) as usize);
             let Kind::Gain { .. } = self.kind else {
-                outs.iter().for_each(|c| std::slice::from_raw_parts_mut(*c, frames).fill(0.0));
+                self.synth(data, outs, frames);
                 return;
             };
             if data.numInputs < 1 {
@@ -849,7 +925,7 @@ impl<const ROLE: u8> IAudioProcessorTrait for Plugin<ROLE> {
 
     unsafe fn getLatencySamples(&self) -> uint32 {
         self.main_only();
-        self.proc.latency.load(Ordering::Relaxed)
+        if self.kind == Kind::Synth { 0 } else { self.proc.latency.load(Ordering::Relaxed) }
     }
 
     unsafe fn setupProcessing(&self, setup: *mut ProcessSetup) -> tresult {
@@ -857,6 +933,10 @@ impl<const ROLE: u8> IAudioProcessorTrait for Plugin<ROLE> {
         // SAFETY: the host passes a setup for the call.
         if unsafe { setup.as_ref() }.is_some_and(|s| s.processMode == ProcessModes_::kOffline as i32) {
             OFFLINE.fetch_add(1, Ordering::Relaxed);
+        }
+        // SAFETY: as above.
+        if let Some(setup) = unsafe { setup.as_ref() } {
+            store(&self.rate, setup.sampleRate);
         }
         kResultOk
     }

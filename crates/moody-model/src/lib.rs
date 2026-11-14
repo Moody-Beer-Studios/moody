@@ -6,6 +6,7 @@ mod click;
 pub mod comp;
 mod groups;
 mod id;
+pub mod midi;
 pub mod migrate;
 mod mix;
 mod op;
@@ -22,6 +23,7 @@ pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUB
 pub use comp::{COMP_FADE, Comp, CompSeg, Crossfade, Envelope, OVERLAP_MIN, Piece, Region};
 pub use groups::EditGroup;
 pub use id::{AutoId, CompId, CompositionId, FxId, GroupId, ItemId, LaneId, SectionId, SendId, SetId, SourceId, TrackId};
+pub use midi::{Clip, Control, ControlKind, Midi, MidiIn, MidiOut, Note, PPQ};
 pub use mix::{ChannelFormat, FxKind, FxSlot, Master, Output, PluginFormat, Send, base64, reaches};
 pub use op::Op;
 pub use project::{

@@ -311,8 +311,11 @@ fn sort(items: &mut [Item]) {
 }
 
 fn check_item(project: &Project, item: &Item) -> Result<(), Error> {
-    let numbers = [item.start, item.len, item.offset().unwrap_or(0.0), item.fade_in.len, item.fade_out.len];
-    if numbers.iter().any(|n| !n.is_finite() || *n < 0.0) || item.len <= 0.0 {
+    // A MIDI item may start before its clip's origin: its offset is negative then.
+    let offset = item.source().and(item.offset()).unwrap_or(0.0);
+    let numbers = [item.start, item.len, offset, item.fade_in.len, item.fade_out.len];
+    let midi = item.midi().map_or(0.0, |m| m.offset);
+    if numbers.iter().any(|n| !n.is_finite() || *n < 0.0) || item.len <= 0.0 || !midi.is_finite() {
         return Err(Error::Invalid(format!("item {} has a time that is negative or not a number", item.id)));
     }
     if item.gain_db.is_nan() || item.gain_db == f64::INFINITY {
@@ -331,7 +334,7 @@ fn check_item(project: &Project, item: &Item) -> Result<(), Error> {
                 return Err(Error::Invalid(why));
             }
         }
-        Content::Audio { .. } => {}
+        Content::Audio { .. } | Content::Midi(_) => {}
     }
     Ok(())
 }

@@ -49,6 +49,11 @@ pub struct Plan {
     pub(crate) monitoring: bool,
     /// The monitor fx (X-8), after the monitor section, on the master's outputs only.
     pub(crate) listen_fx: Vec<PlanFx>,
+    /// The composition's tempo, for what plug-ins are told of the transport.
+    pub(crate) tempo: TempoMap,
+    /// Whether an armed track plays the live MIDI through its instrument, so that a
+    /// stopped transport still mixes (`midi.rs`).
+    pub(crate) thru: bool,
 }
 
 /// Device channels: `count`, one or two, from `first`, counted from 0.
@@ -111,6 +116,8 @@ pub(crate) struct PlanTrack {
     pub meter: Arc<Meter>,
     /// Its fader, pan and mute as automated, in place of `gain` (X-7).
     pub auto: Option<TrackAuto>,
+    /// What its instrument plays, when its chain has one (`midi.rs`).
+    pub midi: Option<crate::midi::PlanMidi>,
 }
 
 pub(crate) struct PlanFx {
@@ -120,6 +127,8 @@ pub(crate) struct PlanFx {
     pub params: Vec<(u32, f64)>,
     /// Its automated parameters (X-7).
     pub autos: Vec<ParamAuto>,
+    /// It plays notes: an instrument.
+    pub notes: bool,
 }
 
 pub(crate) struct PlanSend {
@@ -253,6 +262,8 @@ impl Plan {
             hardware: Vec::new(),
             monitoring: false,
             listen_fx: Vec::new(),
+            tempo: TempoMap::default(),
+            thru: false,
         }
     }
 
@@ -354,6 +365,8 @@ impl Compiler<'_> {
                 let clicks = clicks.iter().map(|c| PlanClick { secs: c.secs, level: c.level as f32, accent: c.accent }).collect();
                 PlanContent::Click { clicks, sound: sound.clone() }
             }
+            // Notes go to the track's instrument (`midi.rs`), not into its bus.
+            Content::Midi(_) => return None,
         };
         // Clicks decay on their own, and an edge that continues the audio of its
         // neighbour (a split) is not an edge at all.
@@ -642,7 +655,7 @@ fn chain(
         }
         // An automated parameter is the lane's: the document's value would fight it.
         let params = made.params.into_iter().filter(|(id, _)| autos.iter().all(|a| a.id != *id)).collect();
-        out.push(PlanFx { cell: made.cell, bypass: slot.bypass, params, autos });
+        out.push(PlanFx { cell: made.cell, bypass: slot.bypass, params, autos, notes: made.notes });
     }
     (out, latency)
 }
@@ -742,6 +755,8 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
             (true, None) => compiler.own(node.track),
         };
         let (fx, _) = chains[i].take().expect("every track has its chain");
+        let heard = own_on[i] && props.freeze.is_none();
+        let midi = crate::midi::plan(node.track, &fx, heard, compiler.audition, compiler.mutes, compiler.tempo);
         let automation = &node.track.automation;
         // Its fader, pan and sends act on what leaves its chain.
         let (gain_lane, pan_lane, mute_lane) = (
@@ -802,6 +817,7 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
             out_delay,
             meter: tree_meters[i].clone(),
             auto,
+            midi,
         });
     }
     let monitoring = tracks.iter().any(|t| t.monitor.is_some());
@@ -810,5 +826,7 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
     let gain = db_to_gain(composition.props.master.gain_db);
     let master = PlanMaster { fx: master_fx, gain, auto: master_gain, out: master_out };
     let latency = master_arrive + master_latency;
-    Plan { rate, end: composition.end(), latency, master_latency, tracks, master, hardware, monitoring, listen_fx: Vec::new() }
+    let (tempo, thru) = (compiler.tempo.clone(), tracks.iter().any(|t| t.midi.as_ref().is_some_and(|m| m.thru.is_some())));
+    let end = composition.end();
+    Plan { rate, end, latency, master_latency, tracks, master, hardware, monitoring, listen_fx: Vec::new(), tempo, thru }
 }

@@ -13,6 +13,7 @@ mod items;
 mod journal;
 mod lock;
 mod macros;
+mod midi;
 mod mix;
 mod ripple;
 mod seams;
