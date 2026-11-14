@@ -576,6 +576,42 @@ fn a_takes_item_takes_the_same_gestures_and_the_gap_it_leaves_is_filled_by_the_t
     rig.frame(vec![], NONE);
     let r = rig.rows(0, 1.5, 18.5);
     rig.shot("gaps-at-both-ends-each-filled-by-its-neighbour", Some(r));
+    // Each fill has a point, at 7 and at 9, drawn like the transitions at 6 and 10 and
+    // found by the pointer in the comp and in the take rows. Nothing is stored for them.
+    use moody_comps_spike::ui::Hit;
+    let id = rig.item(0, 0).id;
+    let (start, end) = (rig.item(0, 0).to_content(7.0), rig.item(0, 0).to_content(9.0));
+    assert_eq!(rig.comp(0, 0).fills(), [start, end]);
+    assert_eq!(rig.app.hit(rig.at(0, 7.0, 0.7)), Hit::Fill { track: 0, comp: id, at: start });
+    assert_eq!(rig.app.hit(rig.take(0, 3, 9.0)), Hit::Fill { track: 0, comp: id, at: end });
+    assert!(matches!(rig.app.hit(rig.at(0, 6.0, 0.7)), Hit::Transition { .. }));
+    rig.hover(rig.at(0, 9.0, 0.7), NONE);
+    assert!(rig.app.status.starts_with("Fill point"), "{}", rig.app.status);
+    assert_eq!(rig.comp(0, 0).transitions, before.transitions);
+    // A click on one changes nothing. A drag makes it a transition: the one at 9 to 8.5.
+    rig.click(rig.at(0, 9.0, 0.7));
+    assert_eq!(rig.comp(0, 0).transitions, before.transitions);
+    rig.drag_and_drop(rig.at(0, 9.0, 0.7), rig.at(0, 8.5, 0.7), NONE);
+    let (it, c) = (rig.item(0, 0).clone(), rig.comp(0, 0).clone());
+    let at = |c: &Comp| c.transitions.iter().map(|t| (it.from_content(t.at), t.take)).collect::<Vec<_>>();
+    assert_eq!(at(&c)[..2], [(6.0, second), (8.5, fourth)], "Take 4 is chosen from 8.5; the transition at 10 only repeated that");
+    assert_eq!(c.transitions.len(), 4);
+    assert_eq!(c.fills(), [start], "the other fill is still worked out");
+    assert_eq!(c.takes, rig.comp(0, 0).takes);
+    // Alt-drag on the one at 7 gives it a crossfade, and makes it real too: Take 2 is
+    // chosen from 7, and the transition at 6 that named it is gone.
+    rig.drag_and_drop(rig.at(0, 7.0, 0.7), rig.at(0, 7.25, 0.7), ALT);
+    let c = rig.comp(0, 0).clone();
+    assert_eq!(at(&c)[..2], [(7.0, second), (8.5, fourth)]);
+    assert!((c.transitions[0].fade - (CARRY_FADE + 0.5)).abs() < 1e-6 && c.fills().is_empty());
+    assert_eq!(
+        (c.playing_at(it.to_content(6.5)), c.playing_at(it.to_content(8.0)), c.playing_at(it.to_content(8.7))),
+        (Some(first), Some(second), Some(fourth))
+    );
+    assert_eq!(rig.app.proj.check(), Ok(()));
+    rig.frame(vec![], NONE);
+    let r = rig.rows(0, 1.5, 18.5);
+    rig.shot("fill-points-made-real", Some(r));
 }
 
 #[test]

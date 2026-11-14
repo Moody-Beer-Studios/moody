@@ -66,6 +66,13 @@ pub enum Hit {
         track: usize,
         id: Id,
     },
+    /// A fill point: where the playing take changes without a stored transition, at
+    /// local time `at`. Drawn and grabbed like a transition.
+    Fill {
+        track: usize,
+        comp: Id,
+        at: f64,
+    },
     Transition {
         track: usize,
         comp: Id,
@@ -686,6 +693,11 @@ impl App {
                     if let Some(index) = c.transitions.iter().position(near) {
                         return Hit::Transition { track, comp: it.id, index };
                     }
+                    if let Some(at) =
+                        c.fills().into_iter().find(|at| *at > w0 && *at < w1 && (l.x(it.from_content(*at)) - p.x).abs() < 4.0)
+                    {
+                        return Hit::Fill { track, comp: it.id, at };
+                    }
                 }
                 return Hit::Item { track, id: it.id, zone };
             }
@@ -713,6 +725,11 @@ impl App {
                     if let Some(index) = c.transitions.iter().position(near) {
                         return Hit::Transition { track, comp: it.id, index };
                     }
+                    if let Some(at) =
+                        c.fills().into_iter().find(|at| *at > w0 && *at < w1 && (l.x(it.from_content(*at)) - p.x).abs() < 3.0)
+                    {
+                        return Hit::Fill { track, comp: it.id, at };
+                    }
                     let local = it.to_content(t);
                     if let Some(x) = take.items.iter().rev().find(|x| local >= x.start && local < x.end()) {
                         let r = l.take_item_rect(track, it, k, x);
@@ -733,7 +750,7 @@ impl App {
             _ => None,
         };
         match (self.tool, hit) {
-            (_, Hit::Transition { .. }) => {
+            (_, Hit::Transition { .. } | Hit::Fill { .. }) => {
                 if mods.alt {
                     Drag::TransitionFade
                 } else {
@@ -791,6 +808,7 @@ impl App {
                     "Transition: drag moves the point where the next take takes over. No audio moves. Alt-drag sets its crossfade.".into()
                 }
             }
+            Hit::Fill { .. } => "Fill point: the take changes here because the chosen take's audio starts or ends. It is worked out, not stored: it goes when the gap goes. Drag it, or alt-drag for a crossfade, and it becomes a transition of its own.".into(),
             Hit::TakeRow { .. } => match self.tool {
                 Tool::Comp => "Take row (empty here): swipe to choose this take over the stretch; where it has nothing, the takes beside it fill in.".into(),
                 _ => "Take row (empty here): double-click switches the stretch above to this take. 4 is the Comp tool for swiping.".into(),
@@ -889,10 +907,17 @@ impl App {
                     c.swipe(take, a, b);
                 }
             }
-            (_, Hit::Transition { track, comp, index }) => {
+            (_, Hit::Transition { track, comp, .. } | Hit::Fill { track, comp, .. }) => {
                 let Some(it) = proj.item_mut(track, comp) else { return };
                 let map = Map { start: it.start, offset: it.offset, rate: it.rate };
                 let Some(c) = it.comp_mut() else { return };
+                // A fill point that is dragged is a transition from here on.
+                let index = match hit {
+                    Hit::Fill { at, .. } => c.realise(at),
+                    Hit::Transition { index, .. } => Some(index),
+                    _ => None,
+                };
+                let Some(index) = index else { return };
                 let Some(old) = c.transitions.get(index).copied() else { return };
                 if drag == Drag::TransitionFade {
                     c.set_fade(index, old.fade + dt * map.rate * 2.0);
@@ -949,6 +974,7 @@ impl App {
         if let Hit::Item { track, .. }
         | Hit::Disclosure { track, .. }
         | Hit::Transition { track, .. }
+        | Hit::Fill { track, .. }
         | Hit::TakeItem { track, .. }
         | Hit::TakeRow { track, .. }
         | Hit::TakeHead { track, .. } = hit
@@ -993,7 +1019,7 @@ impl App {
                 self.sel = Sel::Item { track, id: comp };
                 self.begin(p, hit, mods);
             }
-            Hit::Transition { track, comp, .. } => {
+            Hit::Transition { track, comp, .. } | Hit::Fill { track, comp, .. } => {
                 self.sel = Sel::Item { track, id: comp };
                 self.begin(p, hit, mods);
             }
@@ -1351,20 +1377,16 @@ impl App {
                         );
                     }
                 }
-                // Where the playing take changes without a transition (a gap being filled):
-                // a short dashed tick, so that it can be seen without being a handle.
-                for pair in plan.windows(2) {
-                    let at = pair[1].start;
-                    let filled = pair[0].take.is_some()
-                        && pair[1].take.is_some()
-                        && !comp.transitions.iter().any(|t| (t.at - at).abs() < 1e-9);
-                    if filled && at > w0 && at < w1 {
-                        let x = l.x(it.from_content(at)).round();
-                        for n in 0..3 {
-                            let y = r.top() + TITLE_H + 2.0 + n as f32 * 6.0;
-                            d.line(r, pos2(x, y), pos2(x, y + 3.0), 1.0, TEXT.gamma_multiply(0.5));
-                        }
-                    }
+                // A fill point: where the playing take changes without a transition. The
+                // same line as a transition's, through the comp and its take rows, a
+                // shade lighter, and without a crossfade band (its 10 ms would not show).
+                for at in comp.fills().into_iter().filter(|at| *at > w0 && *at < w1) {
+                    let x = l.x(it.from_content(at)).round();
+                    let hot = matches!(hit, Hit::Fill { comp: c, at: h, .. } if c == it.id && (h - at).abs() < 1e-9);
+                    let bottom = if open { l.take_y(track, comp.takes.len() - 1).1 } else { r.bottom() };
+                    let clip = Rect::from_min_max(pos2(r.left(), r.top()), pos2(r.right(), bottom));
+                    let color = if hot { ACCENT } else { TEXT.gamma_multiply(0.36) };
+                    d.line(clip, pos2(x, r.top() + TITLE_H), pos2(x, bottom), if hot { 2.0 } else { 1.0 }, color);
                 }
                 for (index, t) in comp.transitions.iter().enumerate() {
                     if t.at <= w0 || t.at >= w1 {

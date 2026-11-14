@@ -430,6 +430,38 @@ impl Comp {
         out
     }
 
+    /// The points where the playing take changes without a transition: where a gap is
+    /// filled, at the edge of the audio that leaves or ends it. Derived from what plays,
+    /// never stored, so they come and go with the gaps: an item moved away and back
+    /// leaves the comp exactly as it was. The window shows them like transitions.
+    pub fn fills(&self) -> Vec<f64> {
+        let plan = self.plan();
+        let stored = |at: f64| self.transitions.iter().any(|t| (t.at - at).abs() < EPS);
+        plan.windows(2)
+            .filter(|w| w[0].take.is_some() && w[1].take.is_some() && !stored(w[1].start))
+            .map(|w| w[1].start)
+            .collect()
+    }
+
+    /// Makes the fill point at `at` a stored transition, and returns its index: the takes
+    /// that play on either side of it are chosen there outright, as far as the stretch
+    /// and the next change of take go. What plays stays what played; there is nothing
+    /// left to fill on those sides, and a transition that now only repeats the choice
+    /// before it is gone (after a gap at the end of a stretch, the transition that ended
+    /// that stretch; before a gap at its start, the one that began it). It keeps the short
+    /// crossfade of a fill, centred now, until it is given another.
+    pub fn realise(&mut self, at: f64) -> Option<usize> {
+        let plan = self.plan();
+        let n = plan.iter().position(|s| (s.start - at).abs() < EPS).filter(|n| *n > 0)?;
+        let (before, after) = (plan[n - 1], plan[n]);
+        let region = self.regions().into_iter().find(|r| r.start <= at && at < r.end)?;
+        self.swipe(before.take?, before.start.max(region.start), at);
+        self.swipe(after.take?, at, after.end.min(region.end));
+        let i = self.transitions.iter().position(|t| (t.at - at).abs() < EPS)?;
+        self.transitions[i].fade = CARRY_FADE;
+        Some(i)
+    }
+
     /// Makes the comp play, within `window`, what `was` says played there, where it would
     /// not by itself: there the take that played is chosen outright. For the operations
     /// that take audio or choices away from where the fill rule looks (a split, a glue, a

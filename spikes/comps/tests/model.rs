@@ -1511,3 +1511,73 @@ fn a_half_of_a_split_plays_what_the_whole_played_also_where_a_gap_was_filled() {
     }
     assert_eq!(check_row_of(&row), Ok(()));
 }
+
+/// P is chosen to 10, T from 10 to 20, N from 20; P and N have audio throughout, T where
+/// `t_items` say.
+fn p_t_n(t_items: &[(f64, f64)]) -> Comp {
+    let mut c = Comp {
+        takes: Vec::new(),
+        first: 1,
+        transitions: vec![Transition { at: 10.0, take: 2, fade: 0.0 }, Transition { at: 20.0, take: 3, fade: 0.0 }],
+    };
+    c.add_take(1, "P").items.push(Item::audio(10, "p", 0, 0.0, 30.0, 0.0));
+    let t = c.add_take(2, "T");
+    for (n, (from, to)) in t_items.iter().enumerate() {
+        t.items.push(Item::audio(20 + n as Id, "t", 1, *from, to - from, 0.0));
+    }
+    c.add_take(3, "N").items.push(Item::audio(30, "n", 2, 0.0, 30.0, 0.0));
+    c
+}
+
+#[test]
+fn a_fill_shows_as_a_point_that_is_worked_out_and_goes_when_the_gap_goes() {
+    // T covers its stretch: no fill, no point.
+    let mut c = p_t_n(&[(10.0, 20.0)]);
+    let whole = c.clone();
+    assert_eq!(c.fills(), [] as [f64; 0]);
+    // Moved three seconds later, it leaves a gap at the start, which P fills: a point at 13,
+    // where T's audio starts. Nothing was stored for it.
+    move_to(&mut c.takes[1].items, 20, 13.0);
+    assert_eq!(c.fills(), [13.0]);
+    assert_eq!(c.transitions, whole.transitions);
+    // Moved back, the comp is exactly what it was.
+    move_to(&mut c.takes[1].items, 20, 10.0);
+    assert_eq!(c, whole);
+    assert_eq!(c.fills(), [] as [f64; 0]);
+    // Gaps at both ends: a point at each. A hole: a point at each side of it.
+    assert_eq!(p_t_n(&[(13.0, 16.0)]).fills(), [13.0, 16.0]);
+    assert_eq!(p_t_n(&[(10.0, 13.0), (16.0, 20.0)]).fills(), [13.0, 16.0]);
+}
+
+#[test]
+fn a_fill_point_made_real_is_a_transition_and_what_plays_stays() {
+    let heard = |c: &Comp, at: f64| c.playing_at(at);
+    let times = [5.0, 11.0, 12.9, 13.1, 15.0, 15.9, 16.1, 18.0, 19.9, 20.1, 25.0];
+    // A gap at the end, filled by N: made real, N is chosen from 16, and the transition
+    // at 20 that named N only repeats that, so it is gone. Nothing is left to fill.
+    let mut c = p_t_n(&[(10.0, 16.0)]);
+    let was = c.clone();
+    let i = c.realise(16.0).unwrap();
+    assert_eq!(c.transitions.iter().map(|t| (t.at, t.take, t.fade)).collect::<Vec<_>>(), [(10.0, 2, 0.0), (16.0, 3, CARRY_FADE)]);
+    assert_eq!((i, c.fills()), (1, vec![]));
+    assert!(times.iter().all(|t| heard(&c, *t) == heard(&was, *t)));
+    // From here on it is an ordinary transition: it moves and no audio does.
+    c.move_transition(i, 15.0);
+    assert_eq!((c.playing_at(15.5), c.takes == was.takes), (Some(3), true));
+    // A gap at the start, filled by P: made real, T is chosen from 13, and the transition
+    // at 10 that named T is gone.
+    let mut c = p_t_n(&[(13.0, 20.0)]);
+    let was = c.clone();
+    c.realise(13.0).unwrap();
+    assert_eq!(c.transitions.iter().map(|t| (t.at, t.take)).collect::<Vec<_>>(), [(13.0, 2), (20.0, 3)]);
+    assert!(times.iter().all(|t| heard(&c, *t) == heard(&was, *t)) && c.fills().is_empty());
+    // A hole: making one side real chooses P over the hole, which makes the other side a
+    // transition too. The stored ones stay.
+    let mut c = p_t_n(&[(10.0, 13.0), (16.0, 20.0)]);
+    let was = c.clone();
+    c.realise(13.0).unwrap();
+    assert_eq!(c.transitions.iter().map(|t| (t.at, t.take)).collect::<Vec<_>>(), [(10.0, 2), (13.0, 1), (16.0, 2), (20.0, 3)]);
+    assert!(times.iter().all(|t| heard(&c, *t) == heard(&was, *t)) && c.fills().is_empty());
+    // Not a fill point: nothing.
+    assert_eq!(c.clone().realise(14.0), None);
+}

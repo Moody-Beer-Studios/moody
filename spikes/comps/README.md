@@ -5,8 +5,7 @@ project?** No main take, no stored "pieces", no repair pass: a comp is moved, tr
 split, faded, crossfaded, stretched, slipped and muted by the same code as an audio item,
 and the takes inside it are rows of ordinary items edited by that same code again.
 
-This is the third round, after the owner tried the second. What changed is listed under
-"Third round" below.
+This is the fourth round. What changed is listed under "Fourth round" below.
 
     cargo run --release                     # synthetic takes
     cargo run --release -- ~/some/takes     # every WAV file of a folder becomes a take of the first comp
@@ -54,7 +53,8 @@ The status line at the bottom names what is under the pointer and what a drag th
 | Switch a stretch | double-click a take (Select), or click it (Comp tool) | the whole stretch between two transitions goes to that take |
 | Move a transition | drag its line, in the comp or in the take rows | the point moves; no audio moves |
 | Crossfade of a transition | alt-drag its line | drawn as a band around the line |
-| A gap | trim a chosen take's item back from either end, or delete part of it | the take it touches fills it: the one after for a gap at the end, the one before for a gap at the start. A small dashed tick in the comp marks where the take changes without a transition |
+| A gap | trim a chosen take's item back from either end, or delete part of it | the take it touches fills it: the one after for a gap at the end, the one before for a gap at the start. Where the take so changes, the comp shows a **fill point**: a line like a transition's, through the comp and the take rows |
+| A fill point | drag it, or alt-drag for a crossfade | it becomes a stored transition there, and an ordinary one from then on. A click changes nothing |
 | Mute a take, or one item of it | tool 5: click the take's name tag, or the item | silent in place: nothing else plays instead |
 | Remove a take | delete its last item (`Del`), or shift-`Del` on any item of it | no empty rows: the take goes. **One take left: the comp becomes plain items** |
 
@@ -112,10 +112,20 @@ become one) and dropping an empty take. Each of them **keeps what played**: wher
 result would fill a gap otherwise, the take that played is chosen there outright
 (`Comp::keep`). That adds a transition, with the short crossfade a fill has.
 
+**Fill points.** Where a fill makes the playing take change away from a transition, the
+comp has a fill point (`Comp::fills`). It is worked out from what plays and never stored,
+so it comes and goes with the gap: move an item away and back and the comp is exactly what
+it was. It is drawn and grabbed like a transition. Dragging it (or alt-dragging) makes it
+real (`Comp::realise`): the takes playing on either side of it are chosen there outright,
+which puts a stored transition at that point. Nothing is then left to fill on those sides,
+and a transition that now only repeats the choice before it is gone: after a gap at the
+end of a stretch, the transition that ended the stretch; before a gap at its start, the
+one that began it. What plays is the same before and after.
+
 **Crossfades.** At a transition: its own `fade`, centred on the point, kept within the
 transitions beside it. Where a gap is filled: a fixed 10 ms (`CARRY_FADE`), placed on the
-side where both takes have audio, so that it never clicks. It is not stored and cannot be
-set. Next to silence: none.
+side where both takes have audio, so that it never clicks. It is not stored; to set it,
+alt-drag the fill point, which makes it a transition. Next to silence: none.
 
 **Move and slip of a take's item.** Neither moves a transition. A *move* takes the item's
 edges along with its audio, so it can uncover a gap (which the fill rule fills) or
@@ -202,6 +212,15 @@ renders what `played` says.
   items alike.
 - **Nesting is forbidden** (invariant 4).
 
+## Fourth round: what changed
+
+The dashed tick is gone. A fill shows as a fill point, derived, drawn and grabbed like a
+transition, and a drag makes it a stored one. I kept it derived rather than storing a
+transition at edit time: stored, a move away and back would leave it behind (or a pass
+would have to take it out again, which is the repair pass once more). `Comp::keep` is as
+it was: it exists because a split, a glue or a dropped take changes what the fill rule
+sees, and showing fills differently does not change that.
+
 ## Third round: what changed
 
 A gap is filled by the neighbour it touches, and a tick marks it. A comp's edge pulled out
@@ -223,7 +242,16 @@ Stretch tool and double-click to open are now covered by a window test and a pic
   outright, the glued comp has a transition the original had not. It plays the same.
 - **A split through a crossfade of two items of a take shortens that crossfade**, as it
   does for two plain items.
-- **The tick for a fill is very quiet**, and hidden when the playhead is on it.
+- **A fill point and a transition look almost the same.** The shade between them is hard
+  to see, and a stored transition where nothing changes (drawn faint) is fainter than a
+  fill point beside it. A fill point is also hidden when the playhead is on it.
+- **Making a fill point real removes the transition next to it** (it only repeated the
+  choice). True to the model, but the owner asked for "add one, do not move the other".
+- **A fill point made real has its 10 ms crossfade centred**, so half of it has only one
+  take's audio. Dragging it away from the audio's edge, or giving it a crossfade, is what
+  one does next anyway.
+- **Dragging a made-real point past the audio's edge** opens a new gap, and a new fill
+  point appears where the old one was.
 - **Trimming a comp outwards changes its takes' items** when they end on the edge, and not
   when they do not. The same gesture does two things, depending on a coincidence of edges.
 - **A split half still does not slip past the cut**: slip does not pull items out.
@@ -270,8 +298,9 @@ is mono.
    before). Is that the rule you meant?
 2. Swipe Take 3 (tool 4) across its hole. The hole is in the middle, so the take chosen
    before fills it. Right, or should the nearer neighbour fill each half?
-3. Look for the small dashed tick where a fill starts. Enough, too quiet, or should a fill
-   look more like a transition?
+3. Trim Take 2's item back at both ends: each fill has a point now, a line through the
+   comp and the rows. Visible enough? Should it differ more from a stored transition, or
+   not at all?
 4. Split Lead (tool 2), then pull the left half's right edge out. The takes came along,
    and the halves crossfade. Is that what "a comp like any other" should do?
 5. On **Two comps**, drag Chorus right until it touches Verse, select Verse, `G`: four rows,
@@ -285,3 +314,6 @@ is mono.
    plain item)? Neither is built.
 8. Press `O`, then record over the Guitar item. The comp stayed closed. Is a key the right
    place for that setting?
+9. Drag a fill point. It became a transition, and the transition beside it (which only
+   repeated the choice) went. Fine, or should that one stay, faint?
+10. Should a click on a fill point already make it a transition, or only a drag (as now)?
