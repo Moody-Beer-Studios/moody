@@ -399,6 +399,13 @@ background and CLI render, capture.
 
 Requirements: T-8, T-10, R-7, D-5…D-8, D-11…D-13, X-7, A-4, N-3…N-5, N-7, N-8.
 
+**Status**: every requirement of M4 is built and merged, on the simulated device and test
+plug-ins only; nothing has been tried on a real device, with real plug-ins or by ear. What
+each part leaves open is under its own "Known gaps" below, and what needs hands and ears
+under "Needs trying by hand". Not shipped: the reversed-reverb swell macro (a macro cannot
+wait for a background render), a mode control on the mixer strip, a timeline row for the
+master's automation.
+
 **Done first**: the room of the three places every feature lands on is budgeted. The
 track header has two lines (name, `M S R` and meter; then input, `F`, format and the takes
 control, in rows of 46 points and up), and later controls are placed on line 2. A mixer
