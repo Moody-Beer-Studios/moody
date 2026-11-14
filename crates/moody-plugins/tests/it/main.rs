@@ -12,6 +12,7 @@ mod automation;
 mod engine_no_alloc;
 mod formats;
 mod host;
+mod inplace;
 mod loading;
 mod no_alloc;
 mod project;

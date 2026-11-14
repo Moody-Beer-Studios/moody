@@ -410,6 +410,7 @@ impl App {
             let label = if frozen { format!("{label} · frozen") } else { label };
             // Reversed (D-13): said in words, as offline and frozen are.
             let label = if item.reversed { format!("{label} · reversed") } else { label };
+            let label = if item.rendered { format!("{label} · rendered") } else { label };
             let at = pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0);
             later.names.push((r, at, label, if quiet { self.theme.dim } else { self.theme.text }, body));
         }

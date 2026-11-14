@@ -11,6 +11,7 @@ mod engine;
 mod formats;
 mod freeze;
 mod groups;
+mod inplace;
 mod mix;
 mod outputs;
 mod recorder;

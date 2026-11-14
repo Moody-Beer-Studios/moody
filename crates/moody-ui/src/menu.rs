@@ -67,6 +67,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             ],
             &["item.crossfade", "crossfade.set_length", "crossfade.set_shape", "crossfade.set"],
             &["item.toggle_mute", "item.toggle_reverse", "item.rename", "item.set_timebase"],
+            &["item.render_in_place", "inplace.cancel"],
             &["item.delete"],
         ],
     ),

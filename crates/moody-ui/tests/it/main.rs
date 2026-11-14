@@ -11,6 +11,7 @@ mod capture;
 mod click;
 mod formats;
 mod freeze;
+mod inplace;
 mod look;
 mod macros;
 mod media;

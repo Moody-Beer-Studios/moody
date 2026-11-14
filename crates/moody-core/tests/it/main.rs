@@ -8,6 +8,7 @@ mod document;
 mod formats;
 mod freeze;
 mod groups;
+mod inplace;
 mod items;
 mod journal;
 mod lock;

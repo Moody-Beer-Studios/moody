@@ -145,6 +145,12 @@ pub(crate) const COMMANDS: &[Command] = &[
     with("track.freeze", "Freeze tracks", "freeze, render fx, unload plug-ins, cpu, bounce in place", TRACK_PARAMS),
     with("track.toggle_freeze", "Freeze or unfreeze tracks", "freeze, unfreeze, thaw, cpu", TRACK_PARAMS),
     with("freeze.cancel", "Cancel freezing", "stop, abort, freeze", TRACK_PARAMS),
+    command(
+        "item.render_in_place",
+        "Render items in place",
+        "bounce in place, print fx, render fx, reverb tail, to a take, glue fx",
+    ),
+    command("inplace.cancel", "Cancel rendering in place", "stop, abort, render in place, bounce"),
     command("view.zoom_in", "Zoom in", "closer, bigger, magnify"),
     command("view.zoom_out", "Zoom out", "wider, smaller, overview"),
     command("view.zoom_tracks_in", "Make tracks taller", "zoom tracks in, track height, bigger"),

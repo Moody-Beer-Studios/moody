@@ -86,6 +86,10 @@ pub(crate) struct PlanTrack {
     /// lines up with the latent signals that reach the same bus.
     pub shift: f64,
     pub items: Vec<PlanItem>,
+    /// Items rendered through its fx already (D-12): added after them, read `post_shift`
+    /// late, as late as what leaves the chain, so that they line up with it.
+    pub post: Vec<PlanItem>,
+    pub post_shift: f64,
     /// The input this track hears, if it monitors one.
     pub monitor: Option<PlanMonitor>,
     pub phase: bool,
@@ -198,7 +202,8 @@ pub(crate) struct PlanItem {
     /// The fades of the comp the item is in, laid over its own (DESIGN §7, Takes).
     pub outer: Option<Envelope>,
     pub content: PlanContent,
-    /// Frozen audio, whose fx tails are in it: it plays on past the end of a render's range.
+    /// Frozen or rendered audio, whose fx tails are in it: once begun, it plays on past
+    /// the end of a render's range.
     pub frozen: bool,
 }
 
@@ -307,26 +312,38 @@ struct Compiler<'a> {
 
 impl Compiler<'_> {
     /// What the track plays itself: its items and its monitored input.
-    fn own(&mut self, track: &Track) -> (Vec<PlanItem>, Option<PlanMonitor>) {
+    /// Items rendered in place (D-12) come apart from the rest: they play after the fx.
+    fn own(&mut self, track: &Track) -> (Vec<PlanItem>, Vec<PlanItem>, Option<PlanMonitor>) {
         // What the comp picks, cut at its boundaries and crossfaded there (C-2 to C-4).
         let pieces = match self.mutes.iter().find(|m| m.track == track.id) {
             Some(m) => track.pieces_silent(self.audition, m.from, m.until),
             None => track.pieces(self.audition),
         };
-        let items = pieces.iter().filter(|piece| !piece.item.mute).filter_map(|piece| self.item(piece, &pieces)).collect();
+        let (mut items, mut post) = (Vec::new(), Vec::new());
+        for piece in pieces.iter().filter(|piece| !piece.item.mute) {
+            let Some(item) = self.item(piece, &pieces) else { continue };
+            if piece.item.rendered { post.push(item) } else { items.push(item) }
+        }
         let monitor = self.monitors.iter().find(|m| m.track == track.id).map(|m| PlanMonitor {
             first: m.input.first.saturating_sub(1) as usize,
             stereo: m.input.count >= 2,
             when: m.when,
         });
-        (items, monitor)
+        (items, post, monitor)
     }
 
     fn item(&mut self, piece: &Piece, pieces: &[Piece]) -> Option<PlanItem> {
         let item = &piece.item;
+        // Where a rendered item reaches its file's own start or end (D-12): the render
+        // began and ended there, so a ramp would only change what was heard.
+        let mut file_edges = (false, false);
         let content = match &item.content {
             Content::Audio { source, offset } => {
                 let audio = self.media.get(*source)?.clone();
+                const NEAR: f64 = 1e-9;
+                let (first, last) = (*offset <= NEAR, offset + item.len >= audio.secs() - NEAR);
+                let (start, end) = if item.reversed { (last, first) } else { (first, last) };
+                file_edges = (start && item.rendered, end && item.rendered);
                 let kernel = (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality));
                 PlanContent::Audio { audio, kernel, offset: *offset, reversed: item.reversed }
             }
@@ -349,11 +366,11 @@ impl Compiler<'_> {
             start: item.start,
             end: item.end(),
             gain: db_to_gain(item.gain_db),
-            fade_in: ramp(item.fade_in, joined(true)),
-            fade_out: ramp(item.fade_out, joined(false)),
+            fade_in: ramp(item.fade_in, joined(true) || file_edges.0),
+            fade_out: ramp(item.fade_out, joined(false) || file_edges.1),
             outer: piece.outer,
             content,
-            frozen: false,
+            frozen: item.rendered,
         })
     }
 
@@ -719,9 +736,9 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
     for &i in &order {
         let node = &nodes[i];
         let props = &node.track.props;
-        let (items, monitor) = match (own_on[i], &props.freeze) {
-            (false, _) => (Vec::new(), None),
-            (true, Some(freeze)) => (compiler.frozen(freeze.id), None),
+        let (items, post, monitor) = match (own_on[i], &props.freeze) {
+            (false, _) => (Vec::new(), Vec::new(), None),
+            (true, Some(freeze)) => (compiler.frozen(freeze.id), Vec::new(), None),
             (true, None) => compiler.own(node.track),
         };
         let (fx, _) = chains[i].take().expect("every track has its chain");
@@ -773,6 +790,8 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
             out_latency: target_arrive,
             shift: arrive[i] as f64 / rate,
             items,
+            post,
+            post_shift: leave[i] as f64 / rate,
             monitor,
             phase: props.phase && props.freeze.is_none(),
             mono: props.format == ChannelFormat::Mono,

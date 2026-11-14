@@ -378,6 +378,8 @@ pub struct App {
     pub(crate) render: crate::render::RenderPanel,
     /// Tracks being frozen, and what is known of the frozen files (T-7).
     pub(crate) freezes: crate::freeze::Freezes,
+    /// Items being rendered in place (D-12).
+    pub(crate) inplace: crate::inplace::InPlaces,
     pub(crate) devices_panel: crate::audio::AudioPanel,
     pub(crate) click: crate::clickedit::ClickPanel,
     /// The Media panel, with what is offline and the relink or collect running.
@@ -481,6 +483,7 @@ impl App {
             mixer: Mixer::default(),
             render: Default::default(),
             freezes: Default::default(),
+            inplace: Default::default(),
             devices_panel: Default::default(),
             click: Default::default(),
             files: Default::default(),
@@ -1642,6 +1645,7 @@ impl App {
             id if id.starts_with("audio.") || id.starts_with("monitor.") => self.audio_command(id, &args),
             id if id.starts_with("media.") => self.media_command(id, &args),
             "track.freeze" | "track.toggle_freeze" | "freeze.cancel" => self.freeze_command(id, &args),
+            "item.render_in_place" | "inplace.cancel" => self.in_place_command(id, &[]),
             "click.panel" => self.toggle_click_panel(),
             "view.zoom_in" => self.zoom_step(1.25, false),
             "view.zoom_out" => self.zoom_step(0.8, false),
@@ -1982,7 +1986,8 @@ impl App {
         }
         self.tick_plugins(ctx);
         for loaded in self.loader.take() {
-            if let Err(loaded) = self.take_frozen(loaded) {
+            let Err(loaded) = self.take_frozen(loaded) else { continue };
+            if let Err(loaded) = self.take_rendered(loaded) {
                 self.take_loaded(loaded);
             }
         }

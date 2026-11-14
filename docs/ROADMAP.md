@@ -695,6 +695,41 @@ refusals come where they make sense and read well, whether the bar reads as a gr
 a glance beside the tracks' colour bars, whether `⇧⌘G` is found and remembered; the
 reach of a click on a counterpart while other things are selected; by ear, a comp swipe
 and crossfades across the kit (the snare's bleed in the overheads stays in phase).
+**Done: render in place (D-12)**, on the simulated device and test plug-ins only (DESIGN
+§8 "As built (D-12)"). `item.render_in_place` renders what a track plays over its selected
+items, run by run, through its polarity and own fx chain (with their automation) and a
+tail of up to 10 s cut where it falls below −140 dB, in the background with the plug-ins'
+render instances (`moody_engine::inplace`, `moody_ui::inplace`); the result is a new take
+lane "Rendered" the comp plays with no crossfade at its edges, the original kept on a take
+of its own, one undo step per track (`moody_core::add_rendered`). A tail that rings over
+the next thing on the track takes it in and renders again. *Decision:* a rendered item is
+flagged and played after the track's fx (`PlanTrack::post`, read as late as the chain's
+latency, mono kept mono), so nothing is processed twice and nothing depends on the user
+bypassing anything. Files go to `audio/`, named after the item or track. Progress and
+cancel in the `F` button and `inplace.cancel`; a track changed meanwhile gets nothing and
+the files go. Tests: the song renders the same before and after, within 2·10⁻⁶, with a
+reverb (tail), a compressor with an EQ and reverb (and a later item left alone), a
+reversed item, an automated utility, a mono track, a tail taking in the next item, and a
+render rendered again (`moody-engine` `inplace.rs`); playback on the simulated device the
+same within 10⁻⁶ through the CLAP and the VST3 test gain with 300 samples of latency
+(`moody-plugins`); the take's lanes, comp, flag, file and undo (`moody-core`); and in the
+window, the take, the comp, the sound, undo, the menus, a cancel from the `F` button
+leaving no file, and an edit meanwhile discarding the render (`moody-ui` `inplace.rs`).
+
+**Known gaps (render in place)**: the reversed-reverb swell is not shipped as a macro: a
+macro cannot wait for a background render, and the swell needs the result moved earlier by
+its tail (see DESIGN). A run starts its fx afresh: a compressor or limiter that heard an
+earlier item's tail ringing into the run sounds slightly different there; where a run
+starts or ends at a split from its neighbour, the neighbour now gets the 1.5 ms anti-click
+ramp at that edge. A plug-in's settings changed while it renders are not noticed (as with
+freeze). Several tracks are separate undo steps. The progress fill shows nothing while the
+render's plug-in instances are still being made. The rendered item cannot be told to play
+through the fx again (no action to clear the flag). A rendered file undone stays in
+`audio/` as a recording does.
+
+**Needs trying by ear (render in place)**: a real reverb and delay plug-in's offline mode
+and tail; that the comp switching at the render's edges with no crossfade never clicks on
+real material; a long run on a heavy session (time, the `F` button's progress).
 
 ## M5 — MIDI and time
 

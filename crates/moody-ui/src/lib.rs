@@ -11,6 +11,7 @@ mod context;
 mod field;
 mod freeze;
 mod fxview;
+mod inplace;
 mod keymap;
 mod lanes;
 mod loader;

@@ -76,8 +76,11 @@ impl App {
             "track.freeze" => tracks.into_iter().for_each(|t| self.start_freeze(t)),
             "freeze.cancel" => self.cancel_freezes(&tracks),
             _ => {
-                // The button: a freeze under way stops, frozen tracks thaw, others freeze.
-                if tracks.iter().any(|t| self.freezing(*t).is_some()) {
+                // The button: a render in place or a freeze under way stops, frozen tracks
+                // thaw, others freeze.
+                if tracks.iter().any(|t| self.in_place_progress(*t).is_some()) {
+                    self.in_place_command("inplace.cancel_tracks", &tracks);
+                } else if tracks.iter().any(|t| self.freezing(*t).is_some()) {
                     self.cancel_freezes(&tracks);
                 } else if tracks.iter().all(|t| self.is_frozen(*t) && !self.freezes.live.contains_key(t)) {
                     self.act("track.unfreeze", serde_json::json!({ "track": named.map_or(String::new(), |t| t.to_string()) }));
@@ -300,6 +303,15 @@ impl App {
     pub(crate) fn draw_freeze_button(&self, painter: &egui::Painter, button: egui::Rect, track: TrackId, quiet: egui::Color32) {
         let t = &self.theme;
         let font = egui::FontId::proportional(10.0);
+        // A render in place shows here too (D-12), in the accent colour.
+        if let Some(done) = self.in_place_progress(track) {
+            painter.rect_filled(button, 3.0, quiet);
+            let mut part = button;
+            part.set_right(button.left() + button.width() * done.clamp(0.0, 1.0));
+            painter.with_clip_rect(part).rect_filled(button, 3.0, t.accent.gamma_multiply(0.7));
+            painter.text(button.center(), egui::Align2::CENTER_CENTER, "F", font, t.text);
+            return;
+        }
         let (fill, ink) = match self.freeze_state(track) {
             FreezeState::Live => (quiet, t.dim),
             FreezeState::Frozen => (t.frozen, t.bg),

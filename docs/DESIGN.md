@@ -656,7 +656,54 @@ All editing is non-destructive: items are windows onto immutable source files.
   by default. *Reverse items* (`⌥R`) is a flag: the item keeps its stretch of the source
   and its place, plays it from the end, draws it so and says "· reversed" after its name;
   its trims, splits, glue and comp pieces cut its stretch from the other end, so what is
-  left stays where it was heard. The reversed-reverb macro waits for *Render in place*.
+  left stays where it was heard. The reversed-reverb macro waits for a render in place a
+  macro can run (D-12 below).
+
+  **As built (D-12).** *Render items in place* (`item.render_in_place`, the Item menu, the
+  context menus of an item, a take item and a comp, the palette; no key, as none is named
+  here) renders what each track plays over its selected items (and the takes of selected
+  comps) through its polarity and its own fx chain, with the automation of those fx: the
+  freeze point, after the fx and before the fader, pan, sends and mute, so those stay live.
+  Not through its parent folder's fx, its sends' returns or the master: "through the track's
+  FX" is its own chain. A folder's own items go through its fx without its children; a
+  track fed by sends is rendered (what the sends bring still goes through the fx live); a
+  frozen track ("unfreeze it to render its items in place") and a click track are refused
+  in words, and click items are left out. Items that overlap or touch are one *run*, and a
+  run takes in whole whatever the track plays across its edges; each run becomes one item.
+  The tail rings on with the items silent, as a render's does, at most 10 s (`TAIL_CAP`),
+  and the item ends 2 ms after the last sample above −140 dB (so the anti-click ramp falls
+  on silence). Where the tail rings over the next thing the track plays, the run takes
+  that in too and is rendered again ("the tail of “Vox” rings over what comes next"): a
+  take stands for all of the track at its time. Each run is rendered from its own start
+  with the fx afresh, from a project of the track alone at unity; what rang on from before
+  the run keeps ringing from the live fx, so the two add up exactly for fx that only add
+  (reverb, delay, EQ); a compressor hearing an earlier tail hears it alone afterwards.
+  The result is a new take: what was under it on the main lane goes to a take of its own,
+  kept as it was, the files of a track go on one new lane named "Rendered", and the comp
+  plays them from their start to the end of their tail, with no crossfade at those edges.
+  **Not processed twice:** a rendered item is marked (`rendered`, "· rendered" after its
+  name) and plays *after* the track's fx (and polarity), read as late as the chain's
+  latency, still one channel on a mono track; so the track sounds as it did right after,
+  and goes on doing so whatever is done to the fx later, wherever the item is moved or
+  copied. A rendered item has no anti-click ramp where it reaches its file's own start or
+  end. The render runs in the background as a freeze does (plug-ins' own render
+  instances), its progress filling the track's `F` button in the accent colour; a click on
+  it, or *Cancel rendering in place* (`inplace.cancel`), stops it and removes what it wrote.
+  The project stays editable; a track whose lanes, comps, fx, their automation, polarity or
+  format changed meanwhile gets nothing ("changed while it was being rendered in place:
+  nothing was changed") and the files go. The files are WAV, 32-bit float, at the rate the
+  project plays at, in `audio/` beside the recordings, named after the first item's name or
+  the track ("Vox rendered 2026-11-14 1030.wav"): the project's own media, in the Media
+  panel and collected with it. Each track's result is one undo step ("Render “Vox” in
+  place"); undone, the file stays on disk as a recording's does.
+
+  The reversed-reverb swell is **not** shipped as a macro: a macro runs its steps as one
+  synchronous transaction, and render in place is a background render that ends in a
+  frame of its own, so it cannot be a step; and the swell also needs the result moved
+  earlier by its tail's length, which only the render knows. It needs either a render in
+  place that a macro waits for (a step that suspends the macro until its job ends, then
+  continues in the same undo step) or a *render in place reversed* option that reverses,
+  renders, reverses back and places the swell to end where the item began.
 - **Automation.** `A` shows automation lanes under each track. Lanes are named, points are
   drawn with the Draw tool, ranges of automation move with the Range tool, and automation
   follows items when they move (on by default).

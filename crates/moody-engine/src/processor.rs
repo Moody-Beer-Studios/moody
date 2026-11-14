@@ -3,7 +3,7 @@
 
 use crate::auto::{Curve, ramp};
 use crate::monitor::{Hear, MonitorIn};
-use crate::plan::{Plan, PlanContent, PlanFx, PlanOut, PlanTrack};
+use crate::plan::{Plan, PlanContent, PlanFx, PlanItem, PlanOut, PlanTrack};
 use crate::recorder::Sync;
 use assert_no_alloc::assert_no_alloc;
 use moody_model::Fade;
@@ -525,6 +525,17 @@ impl Processor {
                 }
                 run_chain_at(&track.fx, l, r, clock);
             }
+            if items && !track.post.is_empty() {
+                // Rendered through the fx already (D-12): after them, still one channel on
+                // a mono track (`l` and `r` are alike here, so their mean is that channel).
+                play(&track.post, track.post_shift, l, r, g, plan.rate, t0, n, until);
+                if track.mono {
+                    for (a, b) in l.iter_mut().zip(r.iter_mut()) {
+                        *a = 0.5 * (*a + *b);
+                        *b = *a;
+                    }
+                }
+            }
             match &track.auto {
                 None => {
                     send(track, true, l, r, tl, tr, later, index, (clock, &mut ramps.send, None));
@@ -824,10 +835,20 @@ fn own(
             }
         }
     }
-    let t0 = now - track.shift;
+    if items {
+        play(&track.items, track.shift, l, r, g, rate, now, n, until);
+    }
+}
+
+/// Adds `items`, read `shift` late, into `l` and `r`; `g` is room for their gains. A
+/// render's range ends at `until`: items are cut there, but frozen and rendered audio
+/// that has begun plays on with the fx tails in it.
+#[allow(clippy::too_many_arguments)]
+fn play(items: &[PlanItem], shift: f64, l: &mut [f32], r: &mut [f32], g: &mut [f32], rate: f64, now: f64, n: usize, until: f64) {
+    let t0 = now - shift;
     let t1 = t0 + n as f64 / rate;
-    for item in track.items.iter().filter(|_| items) {
-        let end = if item.frozen { item.end } else { item.end.min(until) };
+    for item in items {
+        let end = if item.frozen && item.start < until { item.end } else { item.end.min(until) };
         if end <= t0 || item.start >= t1 || item.start >= end {
             continue;
         }

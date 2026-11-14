@@ -620,7 +620,7 @@ fn remove_take(t: &mut Txn, args: &Args) -> Result<(), Error> {
 
 /// A new take lane at the bottom of `track`, named after its place among the takes,
 /// holding `items`.
-fn new_take(t: &mut Txn, track: TrackId, items: Vec<Item>) -> Result<LaneId, Error> {
+pub(crate) fn new_take(t: &mut Txn, track: TrackId, items: Vec<Item>) -> Result<LaneId, Error> {
     let found = t.project().track(track).ok_or_else(|| Error::Refused(format!("there is no track {track}")))?;
     let mut n = found.lanes.len() + 1;
     while found.lanes.iter().any(|l| l.name == format!("Take {n}")) {

@@ -180,6 +180,10 @@ pub struct Item {
     /// default. Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensitivity: Option<f64>,
+    /// Rendered through its track's fx in place (D-12): it holds what they made, so it
+    /// plays after them, not through them again. Written only when set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rendered: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -621,6 +625,7 @@ impl Item {
             timebase: Timebase::Musical,
             reversed: false,
             sensitivity: None,
+            rendered: false,
         }
     }
 
@@ -732,6 +737,7 @@ impl Item {
             (Content::Audio { source: a, offset: at }, Content::Audio { source: b, offset: bt }) => {
                 a == b
                     && self.reversed == next.reversed
+                    && self.rendered == next.rendered
                     && match self.reversed {
                         false => (bt - (at + self.len)).abs() < NEAR,
                         true => (at - (bt + next.len)).abs() < NEAR,

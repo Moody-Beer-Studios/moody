@@ -9,6 +9,7 @@ mod device;
 mod devices;
 mod engine;
 pub mod freeze;
+pub mod inplace;
 mod latency;
 mod media;
 mod monitor;
