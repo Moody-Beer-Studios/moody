@@ -8,11 +8,17 @@ impl App {
     /// sixteenth of it) whose lines are still at least 12 points apart, at the tempo where
     /// the view starts. In quarter-note beats.
     pub(crate) fn snap_grid(&self) -> f64 {
+        self.grid_at(self.pps, self.scroll_t)
+    }
+
+    /// The grid `snap_grid` gives a view of `pps` points per second starting at `scroll_t`:
+    /// the editor's view has a zoom of its own.
+    pub(crate) fn grid_at(&self, pps: f64, scroll_t: f64) -> f64 {
         let tempo = self.tempo();
-        let at = tempo.beat_at(self.scroll_t.max(0.0));
+        let at = tempo.beat_at(scroll_t.max(0.0));
         let beat_secs = 60.0 / tempo.bpm_at(at);
         let mut grid = 4.0 / tempo.signature_at_bar(tempo.bar_at(at).0).beat_unit as f64 / 16.0;
-        while grid * beat_secs * self.pps < 12.0 {
+        while grid * beat_secs * pps < 12.0 {
             grid *= 2.0;
         }
         grid
@@ -21,10 +27,15 @@ impl App {
     /// `t` on the snap grid, or as it is with snap suspended. The grid starts again at
     /// every bar line; coarser than a bar, it is whole groups of bars.
     pub(crate) fn place(&self, t: f64, snap: bool) -> f64 {
+        self.place_on(t, snap, self.snap_grid())
+    }
+
+    /// `t` on a grid of `grid` beats, as `place` puts it on the snap grid.
+    pub(crate) fn place_on(&self, t: f64, snap: bool, grid: f64) -> f64 {
         if !snap {
             return t.max(0.0);
         }
-        let (tempo, grid) = (self.tempo(), self.snap_grid());
+        let tempo = self.tempo();
         let (bar, within) = tempo.bar_at(tempo.beat_at(t));
         let len = tempo.signature_at_bar(bar).bar_beats();
         let beat = if grid < len {

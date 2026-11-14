@@ -1,0 +1,303 @@
+//! Drawing the Editor. Nothing here changes any state. Text is placed only where it fits
+//! whole: what would cross an edge is cut with "…" or left out (DESIGN §3).
+
+use super::press::EdPress;
+use super::{EditorLayout, Target};
+use crate::app::App;
+use crate::panel;
+use crate::theme::{Theme, tint};
+use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
+
+/// `text` at `at` (placed by `align`) when it fits wholly inside `room`; else nothing.
+fn text_in(painter: &Painter, room: Rect, at: Pos2, align: Align2, text: &str, font: FontId, ink: Color32) {
+    let galley = painter.layout_no_wrap(text.to_string(), font, ink);
+    let rect = align.anchor_size(at, galley.size());
+    if room.contains_rect(rect) {
+        painter.galley(rect.min, galley, ink);
+    }
+}
+
+/// The ink of a note played at `vel`: the accent, fainter the softer it is played.
+fn note_ink(t: &Theme, vel: u8) -> Color32 {
+    let a = t.accent;
+    tint([a.r(), a.g(), a.b()], 0.3 + 0.7 * vel as f32 / 127.0, t.lane)
+}
+
+impl App {
+    pub(super) fn draw_editor(&self, painter: &Painter, layout: &EditorLayout, hover: Option<Pos2>) {
+        let t = &self.theme;
+        let zone = layout.zone;
+        panel::draw_ground(painter, t, zone, self.zone.grip.held());
+        let inner = panel::inner(zone);
+        let head_y = inner.top() + super::HEAD_H * 0.5;
+        let title = FontId::proportional(13.0);
+        let small = FontId::proportional(10.0);
+        let body = FontId::proportional(11.0);
+        let title_w = painter.layout_no_wrap("Editor".into(), title.clone(), t.text).size().x;
+        painter.text(pos2(inner.left(), head_y), Align2::LEFT_CENTER, "Editor", title, t.text);
+        let Some(id) = layout.item else {
+            let hint = match self.editor_target() {
+                Target::Other => "The Editor edits MIDI items: the selected item is not one (audio items have no editor yet)",
+                _ => "Select a MIDI item to edit its notes, or double-click one",
+            };
+            let galley = crate::scroll::fitted(painter, hint, body, t.dim, zone.width() - 2.0 * panel::PAD);
+            painter.galley(zone.center() - galley.size() * 0.5, galley, t.dim);
+            return;
+        };
+        let Some(placed) = self.session.project().item(id) else { return };
+        let item = placed.item.clone();
+        // What it is: the item's name and track, and the drum map when one is missing.
+        let name = item.name.clone().unwrap_or_else(|| placed.track.props.name.clone());
+        let mut what = match &layout.drums {
+            true => format!("{name} · drum grid"),
+            false => format!("{name} · piano roll"),
+        };
+        if let Some((label, true)) = self.map_label(id) {
+            what = format!("{what} · {label}");
+        }
+        let first = [layout.piano, layout.grid].into_iter().flatten().next().map_or(inner.right(), |r| r.left() - 8.0);
+        let room = first - (inner.left() + title_w + 10.0);
+        if room > 20.0 {
+            let galley = crate::scroll::fitted(painter, what, body.clone(), t.dim, room);
+            painter.galley(pos2(inner.left() + title_w + 10.0, head_y - galley.size().y * 0.5), galley, t.dim);
+        }
+        let current = placed.track.props.drum_map.as_deref().map(|n| self.editor.maps.named(n).name.clone());
+        if let Some(r) = layout.piano {
+            panel::setting_button(painter, t, r, "Piano roll", !layout.drums);
+        }
+        if let Some(r) = layout.grid {
+            panel::setting_button(painter, t, r, "Drum grid", layout.drums);
+        }
+        for (map, r) in &layout.maps {
+            panel::setting_button(painter, t, *r, map, current.as_deref() == Some(map.as_str()));
+        }
+        if let Some(r) = layout.quantize {
+            panel::setting_button(painter, t, r, "Quantize", false);
+        }
+        for (s, r) in &layout.strengths {
+            panel::setting_button(painter, t, *r, &format!("{s}%"), self.editor.strength == *s);
+        }
+
+        self.draw_editor_ruler(painter, layout);
+        self.draw_editor_rows(painter, layout, &item);
+        self.draw_editor_notes(painter, layout, &item);
+        self.draw_editor_velocity(painter, layout, &item);
+        // The playhead, through the ruler, the notes and the velocity lane.
+        let x = layout.x_of(self.cursor()).round();
+        if x >= layout.notes.left() && x <= layout.notes.right() {
+            let stroke = Stroke::new(1.0, t.accent);
+            painter.line_segment([pos2(x, layout.ruler.top()), pos2(x, layout.notes.bottom())], stroke);
+            painter.line_segment([pos2(x, layout.velocity.top()), pos2(x, layout.velocity.bottom())], stroke);
+        }
+        // What a drag says, by the pointer and inside the notes.
+        if let (Some(label), Some(p)) = (&self.editor.label, hover) {
+            let galley = crate::scroll::fitted(painter, label.clone(), small, t.text, layout.notes.width() - 8.0);
+            let size = galley.size() + vec2(8.0, 4.0);
+            let x = (p.x + 12.0).min(layout.notes.right() - size.x - 2.0).max(layout.notes.left() + 2.0);
+            let y = (p.y - size.y - 6.0).max(layout.notes.top() + 2.0).min(layout.notes.bottom() - size.y - 2.0);
+            let back = Rect::from_min_size(pos2(x, y), size);
+            painter.rect_filled(back, 3.0, t.panel);
+            painter.rect_stroke(back, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+            painter.galley(back.min + vec2(4.0, 2.0), galley, t.text);
+        }
+        if let EdPress::Band { at, moved: true, .. } = self.editor.press
+            && let Some(p) = hover
+        {
+            let band = Rect::from_two_pos(at, p).intersect(layout.notes);
+            painter.rect_filled(band, 0.0, t.accent.gamma_multiply(0.12));
+            painter.rect_stroke(band, 0.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+        }
+    }
+
+    /// Bars numbered and beats ticked along the ruler, on the project's tempo.
+    fn draw_editor_ruler(&self, painter: &Painter, layout: &EditorLayout) {
+        let t = &self.theme;
+        let ruler = layout.ruler;
+        painter.rect_filled(ruler, 0.0, t.panel);
+        let clip = painter.with_clip_rect(ruler);
+        let tempo = self.tempo();
+        let (from, to) = (layout.time_at(ruler.left()).max(0.0), layout.time_at(ruler.right()));
+        let first = tempo.bar_at_secs(from).floor().max(0.0) as u32;
+        let bar = tempo.bar_start_secs(first + 1) - tempo.bar_start_secs(first);
+        let mut step = 1;
+        while step as f64 * bar * layout.pps < 40.0 {
+            step *= 2;
+        }
+        let font = FontId::monospace(9.0);
+        let mut n = first / step * step;
+        while tempo.bar_start_secs(n) < to {
+            let x = layout.x_of(tempo.bar_start_secs(n)).round();
+            clip.line_segment([pos2(x, ruler.top()), pos2(x, ruler.bottom())], Stroke::new(1.0, t.bar_line));
+            text_in(
+                &clip,
+                ruler,
+                pos2(x + 3.0, ruler.center().y),
+                Align2::LEFT_CENTER,
+                &(n + 1).to_string(),
+                font.clone(),
+                t.dim,
+            );
+            n += step;
+        }
+        // Beats, when they are far enough apart.
+        let beat = 60.0 / tempo.bpm_at(tempo.beat_at(from));
+        if beat * layout.pps >= 10.0 {
+            let mut b = tempo.beat_at(from).floor();
+            while tempo.secs_at(b) < to {
+                let x = layout.x_of(tempo.secs_at(b)).round();
+                clip.line_segment([pos2(x, ruler.bottom() - 4.0), pos2(x, ruler.bottom())], Stroke::new(1.0, t.faint));
+                b += 1.0;
+            }
+        }
+    }
+
+    /// The keyboard or the drums' names, and the rows' grounds across the notes, with the
+    /// grid of bars and of the snap.
+    fn draw_editor_rows(&self, painter: &Painter, layout: &EditorLayout, item: &moody_model::Item) {
+        let t = &self.theme;
+        let notes = layout.notes;
+        let label = FontId::proportional(if layout.drums { 10.0 } else { 9.0 });
+        let keys = painter.with_clip_rect(layout.keys);
+        let lanes = painter.with_clip_rect(notes);
+        lanes.rect_filled(notes, 0.0, t.bg);
+        let (white, black) = match t.is_light() {
+            true => (Color32::from_gray(250), Color32::from_gray(60)),
+            false => (Color32::from_gray(205), Color32::from_gray(38)),
+        };
+        for (n, row) in layout.rows.iter().enumerate() {
+            let ground = match (layout.drums, row.black) {
+                (false, true) => t.bg,
+                (true, _) if n % 2 == 1 => t.bg,
+                _ => t.lane,
+            };
+            lanes.rect_filled(row.lane.shrink2(vec2(0.0, 0.5)), 0.0, ground);
+            if layout.drums {
+                keys.rect_filled(row.key.shrink2(vec2(0.0, 0.5)), 0.0, if n % 2 == 1 { t.bg } else { t.lane });
+                let galley = crate::scroll::fitted(painter, row.name.clone(), label.clone(), t.text, row.key.width() - 8.0);
+                if galley.size().y <= row.key.height() + 1.0 {
+                    keys.galley(pos2(row.key.left() + 4.0, row.key.center().y - galley.size().y * 0.5), galley, t.text);
+                }
+                continue;
+            }
+            let key =
+                if row.black { Rect::from_min_max(row.key.min, pos2(row.key.right() - 14.0, row.key.max.y)) } else { row.key };
+            if !row.black {
+                keys.rect_filled(row.key, 0.0, white);
+            } else {
+                keys.rect_filled(row.key, 0.0, white);
+                keys.rect_filled(key, 0.0, black);
+            }
+            // A line between white keys; at each C an octave line across the notes too.
+            if row.pitch % 12 == 0 || row.pitch % 12 == 5 {
+                keys.line_segment(
+                    [pos2(row.key.left(), row.key.bottom()), pos2(row.key.right(), row.key.bottom())],
+                    Stroke::new(1.0, black),
+                );
+            }
+            if row.pitch % 12 == 0 {
+                lanes.line_segment(
+                    [pos2(notes.left(), row.lane.bottom()), pos2(notes.right(), row.lane.bottom())],
+                    Stroke::new(1.0, t.bar_line),
+                );
+                if row.key.height() >= 7.0 {
+                    let at = pos2(row.key.right() - 3.0, row.key.center().y);
+                    text_in(&keys, layout.keys, at, Align2::RIGHT_CENTER, &row.name, label.clone(), Color32::from_gray(70));
+                }
+            }
+        }
+        // The grid: bar lines, and the snap grid between them when it is fine enough.
+        let tempo = self.tempo();
+        let (from, to) = (layout.time_at(notes.left()).max(0.0), layout.time_at(notes.right()));
+        let grid = self.editor_grid();
+        let mut bar = tempo.bar_at_secs(from).floor().max(0.0) as u32;
+        let bottom = layout.rows.last().map_or(notes.bottom(), |r| r.lane.bottom());
+        while tempo.bar_start_secs(bar) < to {
+            let (start, len) = (tempo.beat_of_bar(bar), tempo.signature_at_bar(bar).bar_beats());
+            let mut k = 0.0;
+            while k < len - 1e-9 {
+                let x = layout.x_of(tempo.secs_at(start + k)).round();
+                let ink = if k == 0.0 { t.bar_line } else { t.beat_line };
+                if x >= notes.left() {
+                    lanes.line_segment([pos2(x, notes.top()), pos2(x, bottom)], Stroke::new(1.0, ink));
+                }
+                k += grid;
+            }
+            bar += 1;
+        }
+        // What is outside the item is shaded, and its edges are lines.
+        let (x0, x1) = (layout.x_of(item.start), layout.x_of(item.end()));
+        let shade = t.bg.gamma_multiply(0.6);
+        if x0 > notes.left() {
+            lanes.rect_filled(Rect::from_min_max(pos2(notes.left(), notes.top()), pos2(x0, bottom)), 0.0, shade);
+        }
+        if x1 < notes.right() {
+            lanes.rect_filled(Rect::from_min_max(pos2(x1, notes.top()), pos2(notes.right(), bottom)), 0.0, shade);
+        }
+        for x in [x0, x1] {
+            lanes.line_segment([pos2(x.round(), notes.top()), pos2(x.round(), bottom)], Stroke::new(1.0, t.dim));
+        }
+        // How far down the rows are, when they do not all fit.
+        let bar = Rect::from_min_max(pos2(notes.right() - 3.0, notes.top()), pos2(notes.right() - 1.0, bottom));
+        let total = layout.total_rows as f32 * layout.row_h;
+        crate::scroll::draw_bar(
+            painter,
+            t,
+            bar,
+            layout.rows.len() as f32 * layout.row_h,
+            total,
+            layout.top as f32 * layout.row_h,
+        );
+    }
+
+    /// The notes: bars along their rows, or the drum grid's hits; those the item does not
+    /// play (outside its window) faint, the selected ones outlined.
+    fn draw_editor_notes(&self, painter: &Painter, layout: &EditorLayout, item: &moody_model::Item) {
+        let t = &self.theme;
+        let clip = painter.with_clip_rect(layout.notes);
+        let selection = &self.session.view().selection.notes;
+        for p in self.placed_notes(item) {
+            let Some(r) = super::note_rect(layout, &p) else { continue };
+            if !r.intersects(layout.notes) {
+                continue;
+            }
+            let selected = p.heard && selection.contains(&(item.id, p.index));
+            let ink = if p.heard { note_ink(t, p.note.vel) } else { t.faint.gamma_multiply(0.5) };
+            if layout.drums {
+                let c = pos2(r.left() + r.width() * 0.5, r.center().y);
+                let half = vec2(r.width() * 0.5, r.height() * 0.5 * (0.55 + 0.45 * p.note.vel as f32 / 127.0));
+                let points =
+                    vec![pos2(c.x, c.y - half.y), pos2(c.x + half.x, c.y), pos2(c.x, c.y + half.y), pos2(c.x - half.x, c.y)];
+                let stroke = if selected { Stroke::new(1.5, t.text) } else { Stroke::NONE };
+                clip.add(Shape::convex_polygon(points, ink, stroke));
+                continue;
+            }
+            clip.rect_filled(r, 2.0, ink);
+            if selected {
+                clip.rect_stroke(r, 2.0, Stroke::new(1.5, t.text), StrokeKind::Inside);
+            } else if p.heard {
+                clip.rect_stroke(r, 2.0, Stroke::new(1.0, t.bg.gamma_multiply(0.6)), StrokeKind::Inside);
+            }
+        }
+    }
+
+    /// The velocity lane: a bar a note, as tall as it is played hard.
+    fn draw_editor_velocity(&self, painter: &Painter, layout: &EditorLayout, item: &moody_model::Item) {
+        let t = &self.theme;
+        let lane = layout.velocity;
+        painter.rect_filled(lane, 2.0, t.groove);
+        let label = layout.velocity_label;
+        let galley = crate::scroll::fitted(painter, "Velocity", FontId::proportional(10.0), t.dim, label.width() - 4.0);
+        if galley.size().y <= label.height() {
+            painter.galley(pos2(label.right() - galley.size().x - 2.0, label.top() + 2.0), galley, t.dim);
+        }
+        let clip = painter.with_clip_rect(lane);
+        let selection = &self.session.view().selection.notes;
+        for (n, r) in &layout.bars {
+            let selected = selection.contains(&(item.id, *n));
+            let vel = item.midi().and_then(|m| m.clip.notes.get(*n)).map_or(100, |note| note.vel);
+            let ink = if selected { t.accent } else { note_ink(t, vel) };
+            clip.rect_filled(*r, 1.0, ink);
+            clip.circle_filled(pos2(r.center().x, r.top()), 2.0, ink);
+        }
+    }
+}

@@ -53,8 +53,9 @@ One window, four zones. See the *Arrange* artboard.
   gives up the room it takes. Its top edge is dragged to resize it (a double click puts the
   default height back), never so far that the timeline has less than 300 points; which panel
   is open and how tall it is are view state, kept in `.moody/view.json`. The Mixer
-  (`⌘1`, `view.toggle_mixer`, in the View menu) and Render (`⌘3`, `render.panel`, "Render…"
-  in the File menu) are built so far; neither detaches yet.
+  (`⌘1`, `view.toggle_mixer`, in the View menu), the Editor (`⌘2`, `view.toggle_editor`, in
+  the View menu, or a double click on a MIDI item; §10) and Render (`⌘3`, `render.panel`,
+  "Render…" in the File menu) are built so far; none detaches yet.
 
   **Every panel keeps to the zone's room.** It lays out inside the rect it is given, at
   any height down to the least (273 points: what the shortest mixer strip needs, §11), and
@@ -941,9 +942,83 @@ All editing is non-destructive: items are windows onto immutable source files.
   playhead) from its first message to just past its last.
 - The **Audio panel** lists the MIDI ports, inputs then outputs, a filled dot on the
   inputs heard; they are opened (all of them) once a track takes MIDI.
-- Not yet: the piano roll and drum grid (so double-click and `⌘2` on a MIDI item do
-  nothing yet), controller lanes, device maps, MIDI out, export, MIDI comping beyond what
+- Not yet: controller lanes, device maps, MIDI out, export, MIDI comping beyond what
   takes do, notes drawn while they are recorded.
+
+**As built (M5, the editors: I-1's piano roll, I-2, I-3).** Settled here:
+- **The Editor** is a panel of the lower zone (`⌘2`, `view.toggle_editor`, the View menu;
+  a double click on a MIDI item opens it on that item, fitted to its notes). It edits one
+  MIDI item: the one it was opened on or that was clicked, while it (or one of its notes)
+  stays selected; else the earliest selected MIDI item. Several items at once are not
+  edited together. With nothing suitable selected it says so in words ("Select a MIDI
+  item…", or that the selected item is not MIDI: audio items have no editor yet). Its head
+  names the track and the view, and holds *Piano roll* / *Drum grid*, the drum maps (while
+  the grid is shown), *Quantize* and its strength (100, 75, 50 %; any other from the
+  palette); a button that does not fit the width is left out, not cut.
+- **The view.** Time is the timeline's (seconds on screen, the project's bars and beats,
+  its snap grid following the editor's own zoom, `⌘` suspending snap) with a zoom and
+  scroll of its own, not linked to the timeline's; the wheel and pinch work as there
+  (`⇧` wheel sideways, `⌘` wheel or pinch zooms time at the pointer, `⌥⌘` wheel or `⌥`
+  pinch the rows' height). Rows scroll a whole row at a time, with a thin bar on the right.
+  The ruler places the playhead; the playhead is drawn through the notes and velocities
+  and pages the view while playing, as the timeline does. Outside the item's window the
+  ground is shaded and its edges are lines; notes there (hidden by a trim) are drawn faint
+  and cannot be picked.
+- **The piano roll**: a keyboard down the left, each C named (middle C, 60, is C4); black
+  keys' rows darker, an octave line at each C; notes as bars, the accent stronger the
+  harder they are played, the selected ones outlined. A click on a key selects the notes
+  of its pitch (`⇧` adds). Clicking a key does not sound it: an audition path to an
+  unarmed track's instrument would need a new engine message, left for later.
+- **Tools** apply as in the timeline. Select: a click selects (`⇧`/`⌘` adds or takes
+  out), a drag from empty space is a rubber band, a click there lets go of the notes and
+  places the playhead; a drag on a note moves the selected notes in time (snapped) and
+  pitch (`⌥` copies), on a note's start or end resizes them; while dragging, a label by
+  the pointer says the pitch (or drum) and where (bar.beat.sixteenth). `⇧` double-click
+  selects every note of that pitch from the clicked one to the item's end (I-3). Draw: a
+  press adds a note a grid step long in the step under the pointer, a drag sets its
+  length; inside the item only. Erase deletes what it touches; Split cuts a note at the
+  snapped pointer. Notes have no mute of their own: the Mute tool says so. Range, Glue,
+  Stretch and Listen work as Select. Each gesture is one undo step of a note action,
+  previewed while dragged so that it is heard while playing.
+- **The velocity lane** under the notes: a bar a note at its start. A drag on a bar sets
+  that note's velocity to the height; with several selected notes and a selected bar
+  dragged, they all change by as much; a label says the value. Where notes start
+  together (a chord) their bars stand on one another; the tallest shows, and a selected
+  one is picked first.
+- **Keys**, while the last press was in the editor (the keymap's `when = "editor"`): Delete
+  and Backspace delete the selected notes, ↑/↓ a semitone (`⇧` an octave), ←/→ a grid step
+  (`⇧` a bar), `⌘A` selects every note, `Q` quantizes the selected notes (or all) to the
+  editor's grid at the head's strength. A press elsewhere gives the keys back.
+- **New note actions**: *Copy notes* (`note.copy`, beats and semitones away), *Split
+  notes* (`note.split`, at a beat), *Add notes* (`note.add_many`, one pitch at several
+  beats: a painted drum row), and *Set the drum map* (`track.set_drum_map`).
+- **The drum grid** (I-2): a track that names a drum map (`drum_map` in its properties,
+  saved, set with *Set the drum map* or the editor's head, undoable) shows a grid rather
+  than a piano roll: rows named by the map in its order, then a row for each other pitch
+  that has notes ("D#6 · 87"); hits as diamonds of a fixed width at their start, larger
+  and stronger the harder they are played (their length is not shown). Draw on a step
+  with no hit adds one (a grid step long, velocity 100), on a hit takes it away; a drag
+  paints the row (or clears it, when it began on a hit), one step. Select moves hits along
+  and between rows.
+- **Drum maps** are their own files, `drum-maps/*.toml` in the config folder (not part
+  of the device maps of I-4): a map's rows top to bottom. General MIDI's is built in
+  (Kick, Snare, Closed HH…); a file of that name takes its place. *Edit drum maps* opens
+  the track's map file, or a new one with this example. A file with mistakes is used as
+  far as it goes, and every problem is reported with its line where the keymap's and the
+  macros' are; a map that names no notes is left out; a track whose map is gone shows
+  General MIDI's rows and says so.
+
+  ```toml
+  name = "Studio kit"   # optional: else the file's name
+
+  [[note]]
+  pitch = 36            # 0 to 127; 60 is middle C (C4)
+  name = "Kick"
+
+  [[note]]
+  pitch = 38
+  name = "Snare"
+  ```
 
 ## 11. Mixer and built-in processing
 

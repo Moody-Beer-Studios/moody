@@ -1,0 +1,597 @@
+//! The Editor (I-1, I-2, I-3), in the lower zone (`⌘2`, DESIGN §3, §10): the notes of one
+//! MIDI item, as a piano roll or, for a track that names a drum map, as a drum grid.
+//!
+//! It edits the selected MIDI item; with several selected, the one it was opened on or
+//! clicked last, else the earliest. Time runs as in the timeline (seconds on screen, the
+//! project's bars, beats and snap grid, `⌘` suspending snap) with a zoom and scroll of its
+//! own; pitches (or drums) are rows, scrolled a whole row at a time. Every gesture is one
+//! of the core's note actions, previewed while it is dragged so that it is seen and heard,
+//! and one undo step when let go.
+//!
+//! `mod.rs` is what the editor shows and where (`EditorLayout`), `press.rs` the pointer,
+//! `draw.rs` the drawing.
+
+mod draw;
+mod press;
+
+use crate::app::App;
+use crate::drummap::{DrumMap, DrumMaps, GENERAL_MIDI};
+use crate::panel::{self, DoubleClick, Lower};
+use eframe::egui::{self, Painter, Pos2, Rect, pos2, vec2};
+use moody_model::{Item, ItemId, Midi, Note, TempoMap};
+use press::EdPress;
+use serde_json::json;
+
+const HEAD_H: f32 = 20.0;
+const RULER_H: f32 = 16.0;
+const VELOCITY_H: f32 = 48.0;
+const GAP: f32 = 4.0;
+/// The keyboard's width, and the drum names'.
+const KEYS_W: f32 = 46.0;
+const NAMES_W: f32 = 108.0;
+/// How tall a row is until zoomed, and at least and at most.
+const PIANO_ROW: f32 = 10.0;
+const DRUM_ROW: f32 = 18.0;
+const MIN_ROW: f32 = 6.0;
+const MAX_ROW: f32 = 36.0;
+/// How far time zooms in and out, points per second.
+const MIN_PPS: f64 = 4.0;
+const MAX_PPS: f64 = 4000.0;
+/// The quantize strengths the head offers, percent; any other is the palette's.
+const STRENGTHS: [u32; 3] = [100, 75, 50];
+
+/// The editor's own state: what it edits, its view and the gesture in progress.
+pub(crate) struct EditorPanel {
+    /// The item it edits, kept while that item (or one of its notes) is selected.
+    item: Option<ItemId>,
+    /// The item the view was last fitted to: another one is fitted when it comes.
+    fitted: Option<ItemId>,
+    pps: f64,
+    scroll_t: f64,
+    /// Row heights of the piano roll and of the drum grid, each zoomed on its own.
+    piano_row: f32,
+    drum_row: f32,
+    /// The first row shown, counted from the top; fractions gather wheel steps until they
+    /// make a whole row.
+    top: f32,
+    /// The last press was in the editor: keys go to it (`Context::MidiEditor`).
+    pub focused: bool,
+    press: EdPress,
+    /// The note last pressed, for `⇧` double-click (I-3).
+    note_click: DoubleClick<(ItemId, usize)>,
+    /// The item last clicked in the timeline, for a double click that opens it here.
+    pub item_click: DoubleClick<ItemId>,
+    /// How strongly the head's Quantize moves notes, percent.
+    strength: u32,
+    /// The playhead's place on screen last frame, to page when it crosses the line.
+    last_x: Option<f32>,
+    /// What a drag says while it is held: the pitch and where, or a velocity.
+    label: Option<String>,
+    pub maps: DrumMaps,
+}
+
+impl Default for EditorPanel {
+    fn default() -> Self {
+        EditorPanel {
+            item: None,
+            fitted: None,
+            pps: 100.0,
+            scroll_t: 0.0,
+            piano_row: PIANO_ROW,
+            drum_row: DRUM_ROW,
+            top: 0.0,
+            focused: false,
+            press: EdPress::None,
+            note_click: DoubleClick::default(),
+            item_click: DoubleClick::default(),
+            strength: 100,
+            last_x: None,
+            label: None,
+            maps: DrumMaps::default(),
+        }
+    }
+}
+
+/// A row of the editor as shown: a pitch, its name (a key's "C4" or a drum's "Kick"), and
+/// where it is across the keys and the notes.
+#[derive(Clone, Debug)]
+pub struct EditorRow {
+    pub pitch: u8,
+    pub name: String,
+    /// A black key's row (the piano roll only).
+    pub black: bool,
+    /// Its part of the keyboard or of the names.
+    pub key: Rect,
+    /// Its part of the notes.
+    pub lane: Rect,
+}
+
+/// Where the editor's parts are, for drawing, the pointer and tests.
+#[derive(Clone, Debug)]
+pub struct EditorLayout {
+    pub zone: Rect,
+    pub grip: Rect,
+    /// The item edited, if one is.
+    pub item: Option<ItemId>,
+    /// It shows a drum grid rather than a piano roll.
+    pub drums: bool,
+    /// The head's buttons: the piano roll and the drum grid, the maps to choose from (while
+    /// the drum grid is shown), Quantize and its strengths.
+    pub piano: Option<Rect>,
+    pub grid: Option<Rect>,
+    pub maps: Vec<(String, Rect)>,
+    pub quantize: Option<Rect>,
+    pub strengths: Vec<(u32, Rect)>,
+    pub ruler: Rect,
+    /// The keyboard, or the drums' names.
+    pub keys: Rect,
+    pub notes: Rect,
+    /// Its name, left of the velocity lane, and the lane.
+    pub velocity_label: Rect,
+    pub velocity: Rect,
+    /// The rows shown, top to bottom: whole rows only.
+    pub rows: Vec<EditorRow>,
+    /// How many rows there are in all, and how many are above those shown.
+    pub total_rows: usize,
+    pub top: usize,
+    pub row_h: f32,
+    pub pps: f64,
+    /// The time at the notes' left edge.
+    pub scroll_t: f64,
+    /// The notes heard in the item that are in sight, by their place in its notes, with
+    /// where each is drawn and its velocity's bar.
+    pub notes_at: Vec<(usize, Rect)>,
+    pub bars: Vec<(usize, Rect)>,
+}
+
+impl EditorLayout {
+    /// The screen x of `secs`.
+    pub fn x_of(&self, secs: f64) -> f32 {
+        self.notes.left() + ((secs - self.scroll_t) * self.pps) as f32
+    }
+
+    /// The time at screen x `x`.
+    pub fn time_at(&self, x: f32) -> f64 {
+        self.scroll_t + (x - self.notes.left()) as f64 / self.pps
+    }
+
+    /// The row of `pitch`, when it is shown.
+    pub fn row(&self, pitch: u8) -> Option<&EditorRow> {
+        self.rows.iter().find(|r| r.pitch == pitch)
+    }
+
+    /// The row under the height `y`, when one is shown there.
+    pub fn row_at(&self, y: f32) -> Option<&EditorRow> {
+        self.rows.iter().find(|r| r.lane.top() <= y && y < r.lane.bottom())
+    }
+
+    /// The point at `secs` in the middle of the row of `pitch`; it must be shown.
+    pub fn at(&self, secs: f64, pitch: u8) -> Pos2 {
+        let row = self.row(pitch).unwrap_or_else(|| panic!("the row of pitch {pitch} is not shown"));
+        pos2(self.x_of(secs), row.lane.center().y)
+    }
+
+    /// Where note `n` of the item is drawn, when it is heard and in sight.
+    pub fn note(&self, n: usize) -> Option<Rect> {
+        self.notes_at.iter().find(|(i, _)| *i == n).map(|(_, r)| *r)
+    }
+
+    /// The velocity bar of note `n`, when it is in sight.
+    pub fn bar(&self, n: usize) -> Option<Rect> {
+        self.bars.iter().find(|(i, _)| *i == n).map(|(_, r)| *r)
+    }
+
+    /// The height in the velocity lane that sets velocity `v`.
+    pub fn velocity_y(&self, v: u8) -> f32 {
+        self.velocity.bottom() - self.velocity.height() * v as f32 / 127.0
+    }
+}
+
+/// What the selection gives the editor to show.
+pub(crate) enum Target {
+    Midi(ItemId),
+    /// An item that is not MIDI is selected (audio or a click region).
+    Other,
+    Nothing,
+}
+
+/// A note of the item as the editor places it: its place among the item's notes, when it
+/// starts and ends on the timeline, and whether it is heard (inside the item's window).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Placed {
+    pub index: usize,
+    pub note: Note,
+    pub on: f64,
+    pub off: f64,
+    pub heard: bool,
+}
+
+/// `pitch` as a key is named: middle C (60) is C4.
+pub(crate) fn pitch_name(pitch: u8) -> String {
+    const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    format!("{}{}", NAMES[(pitch % 12) as usize], pitch as i32 / 12 - 1)
+}
+
+fn is_black(pitch: u8) -> bool {
+    matches!(pitch % 12, 1 | 3 | 6 | 8 | 10)
+}
+
+impl App {
+    /// Whether the lower zone shows the Editor.
+    pub fn editor_shown(&self) -> bool {
+        self.lower == Some(Lower::Editor)
+    }
+
+    /// Where the Editor's parts are, while it is shown.
+    pub fn editor_layout(&self) -> Option<EditorLayout> {
+        self.shown_zone(Lower::Editor).map(|zone| self.editor_layout_in(zone))
+    }
+
+    /// The item the Editor edits, if it edits one.
+    pub fn editor_item(&self) -> Option<ItemId> {
+        match self.editor_target() {
+            Target::Midi(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Whether keys go to the editor: it is shown, and the last press was in it.
+    pub(crate) fn editor_focused(&self) -> bool {
+        self.editor.focused && self.editor_shown()
+    }
+
+    /// What the problems with the drum map files are, as the status line shows them.
+    pub(crate) fn drum_map_problems(&self) -> &[String] {
+        &self.editor.maps.problems
+    }
+
+    /// The names of the drum maps there are, General MIDI's among them.
+    pub fn drum_maps(&self) -> Vec<String> {
+        self.editor.maps.list.iter().map(|m| m.name.clone()).collect()
+    }
+
+    pub(crate) fn drum_maps_dir(&self) -> std::path::PathBuf {
+        self.config_dir().join("drum-maps")
+    }
+
+    /// What the Editor shows, from the selection: the item it was on while it is still
+    /// selected (or has notes selected), else the earliest selected MIDI item, else the
+    /// item of the selected notes.
+    pub(crate) fn editor_target(&self) -> Target {
+        let project = self.session.project();
+        let selection = &self.session.view().selection;
+        let is_midi = |id: &ItemId| project.item(*id).is_some_and(|p| p.item.is_midi());
+        let mut midi: Vec<ItemId> = selection.items.iter().copied().filter(is_midi).collect();
+        midi.sort_by(|a, b| {
+            let start = |id: &ItemId| project.item(*id).map_or(0.0, |p| p.item.start);
+            start(a).total_cmp(&start(b))
+        });
+        let of_notes = selection.notes.iter().map(|(id, _)| *id).find(is_midi);
+        if let Some(id) = self.editor.item.filter(|id| is_midi(id) && (midi.contains(id) || of_notes == Some(*id))) {
+            return Target::Midi(id);
+        }
+        match (midi.first().copied(), of_notes) {
+            (Some(id), _) | (None, Some(id)) => Target::Midi(id),
+            (None, None) if !selection.items.is_empty() => Target::Other,
+            _ => Target::Nothing,
+        }
+    }
+
+    /// `view.toggle_editor`: shows the Editor on the selected MIDI item, or closes the zone.
+    pub(crate) fn toggle_editor(&mut self) {
+        self.toggle_lower(Lower::Editor);
+        self.editor.fitted = None;
+        self.editor.press = EdPress::None;
+        self.editor.focused = self.editor_shown();
+    }
+
+    /// Opens the Editor on `id`, fitted to its notes: a double click on a MIDI item.
+    pub(crate) fn open_editor_on(&mut self, id: ItemId) {
+        self.editor.item = Some(id);
+        self.editor.fitted = None;
+        self.editor.focused = true;
+        if !self.editor_shown() {
+            self.toggle_lower(Lower::Editor);
+        }
+    }
+
+    /// A click on an item in the timeline, released without a drag at `now`: the second of
+    /// a double click on a MIDI item opens the Editor on it. Whether it did.
+    pub(crate) fn clicked_item(&mut self, id: ItemId, now: f64) -> bool {
+        let midi = self.session.project().item(id).is_some_and(|p| p.item.is_midi());
+        if self.editor.item_click.second(id, now) && midi {
+            self.open_editor_on(id);
+            return true;
+        }
+        false
+    }
+
+    /// The drum map the track of `item` names, when it names one: its grid has rows of drums.
+    pub(crate) fn drum_map_of(&self, item: ItemId) -> Option<&DrumMap> {
+        let placed = self.session.project().item(item)?;
+        let name = placed.track.props.drum_map.as_deref()?;
+        Some(self.editor.maps.named(name))
+    }
+
+    /// Every row of the editor for `item`, top to bottom, as (pitch, name, black key): the
+    /// piano's 128 keys, highest first, or the drum map's rows and then one for each other
+    /// pitch that has notes.
+    fn row_defs(&self, item: &Item, map: Option<&DrumMap>) -> Vec<(u8, String, bool)> {
+        let Some(map) = map else {
+            return (0..=127u8).rev().map(|p| (p, pitch_name(p), is_black(p))).collect();
+        };
+        let mut rows: Vec<(u8, String, bool)> = map.notes.iter().map(|(p, n)| (*p, n.clone(), false)).collect();
+        let mut others: Vec<u8> = item.midi().map_or(Vec::new(), |m| m.clip.notes.iter().map(|n| n.pitch).collect());
+        others.retain(|p| map.name_of(*p).is_none());
+        others.sort_unstable_by(|a, b| b.cmp(a));
+        others.dedup();
+        rows.extend(others.into_iter().map(|p| (p, format!("{} · {p}", pitch_name(p)), false)));
+        rows
+    }
+
+    fn editor_tempo(&self, item: ItemId) -> TempoMap {
+        let project = self.session.project();
+        project
+            .item(item)
+            .and_then(|p| project.composition_of(p.track.id))
+            .map(|c| c.props.tempo.clone())
+            .unwrap_or_else(|| self.tempo())
+    }
+
+    /// The item's notes placed on the timeline: every one, heard or hidden.
+    pub(crate) fn placed_notes(&self, item: &Item) -> Vec<Placed> {
+        let Some(midi) = item.midi() else { return Vec::new() };
+        let tempo = self.editor_tempo(item.id);
+        let window = midi.window(item.start, item.end(), &tempo);
+        let at = |tick: i64| midi.secs_of(item.start, tick as f64, &tempo);
+        midi.clip
+            .notes
+            .iter()
+            .enumerate()
+            .map(|(index, n)| {
+                let heard = Midi::starts_in(n.at, window);
+                let off = if heard { at(n.end()).min(item.end()) } else { at(n.end()) };
+                Placed { index, note: *n, on: at(n.at), off, heard }
+            })
+            .collect()
+    }
+
+    /// The editor's snap grid, beats: as the timeline's, from its own zoom.
+    pub(crate) fn editor_grid(&self) -> f64 {
+        self.grid_at(self.editor.pps, self.editor.scroll_t)
+    }
+
+    /// The head's buttons from the right edge leftwards, each placed only where it fits
+    /// after `from`: (what it is, its rect).
+    fn head_buttons(&self, head: Rect, from: f32, drums: bool) -> Vec<(String, Rect)> {
+        let mut wanted: Vec<(String, f32)> = vec![("piano".into(), 70.0), ("grid".into(), 66.0)];
+        if drums {
+            wanted.extend(self.editor.maps.list.iter().map(|m| (format!("map:{}", m.name), 92.0)));
+        }
+        wanted.push(("quantize".into(), 62.0));
+        wanted.extend(STRENGTHS.iter().map(|s| (format!("strength:{s}"), 36.0)));
+        let mut out = Vec::new();
+        let mut x = from;
+        for (what, w) in wanted {
+            let gap = if what == "grid" || what.starts_with("strength") { 3.0 } else { 10.0 };
+            let left = x + if out.is_empty() { 0.0 } else { gap };
+            if left + w > head.right() {
+                break;
+            }
+            out.push((what, Rect::from_min_size(pos2(left, head.top() + 1.0), vec2(w, HEAD_H - 2.0))));
+            x = left + w;
+        }
+        out
+    }
+
+    pub(crate) fn editor_layout_in(&self, zone: Rect) -> EditorLayout {
+        let grip = panel::grip_rect(zone);
+        let inner = panel::inner(zone);
+        let target = match self.editor_target() {
+            Target::Midi(id) => self.session.project().item(id).map(|p| p.item.clone()),
+            _ => None,
+        };
+        let map = target.as_ref().and_then(|item| self.drum_map_of(item.id));
+        let drums = map.is_some();
+        let head = Rect::from_min_size(inner.min, vec2(inner.width(), HEAD_H));
+        let keys_w = if drums { NAMES_W } else { KEYS_W };
+        let body_top = head.bottom() + GAP;
+        let left = inner.left() + keys_w;
+        let ruler = Rect::from_min_max(pos2(left, body_top), pos2(inner.right(), body_top + RULER_H));
+        let velocity = Rect::from_min_max(pos2(left, inner.bottom() - VELOCITY_H), inner.max);
+        let velocity_label = Rect::from_min_max(pos2(inner.left(), velocity.top()), pos2(left - 4.0, velocity.bottom()));
+        let notes = Rect::from_min_max(pos2(left, ruler.bottom()), pos2(inner.right(), velocity.top() - GAP));
+        let keys = Rect::from_min_max(pos2(inner.left(), notes.top()), pos2(left - 1.0, notes.bottom()));
+        let row_h = if drums { self.editor.drum_row } else { self.editor.piano_row };
+        let mut out = EditorLayout {
+            zone,
+            grip,
+            item: target.as_ref().map(|i| i.id),
+            drums,
+            piano: None,
+            grid: None,
+            maps: Vec::new(),
+            quantize: None,
+            strengths: Vec::new(),
+            ruler,
+            keys,
+            notes,
+            velocity_label,
+            velocity,
+            rows: Vec::new(),
+            total_rows: 0,
+            top: 0,
+            row_h,
+            pps: self.editor.pps,
+            scroll_t: self.editor.scroll_t,
+            notes_at: Vec::new(),
+            bars: Vec::new(),
+        };
+        let Some(item) = target else { return out };
+        // The head: its title and the item's name take the left, the buttons what is left.
+        for (what, r) in self.head_buttons(head, head.left() + 240.0, drums) {
+            match what.as_str() {
+                "piano" => out.piano = Some(r),
+                "grid" => out.grid = Some(r),
+                "quantize" => out.quantize = Some(r),
+                w if w.starts_with("map:") => out.maps.push((w[4..].to_string(), r)),
+                w => out.strengths.extend(w.strip_prefix("strength:").and_then(|s| s.parse().ok()).map(|s| (s, r))),
+            }
+        }
+        let defs = self.row_defs(&item, map);
+        let shown = ((notes.height() / row_h).floor() as usize).max(1);
+        out.total_rows = defs.len();
+        out.top = (self.editor.top.max(0.0).floor() as usize).min(defs.len().saturating_sub(shown));
+        for (n, (pitch, name, black)) in defs.into_iter().enumerate().skip(out.top).take(shown) {
+            let y = notes.top() + (n - out.top) as f32 * row_h;
+            if y + row_h > notes.bottom() + 0.01 {
+                break;
+            }
+            out.rows.push(EditorRow {
+                pitch,
+                name,
+                black,
+                key: Rect::from_min_max(pos2(keys.left(), y), pos2(keys.right(), y + row_h)),
+                lane: Rect::from_min_max(pos2(notes.left(), y), pos2(notes.right(), y + row_h)),
+            });
+        }
+        for p in self.placed_notes(&item).into_iter().filter(|p| p.heard) {
+            let Some(rect) = note_rect(&out, &p) else { continue };
+            if rect.intersects(notes) {
+                out.notes_at.push((p.index, rect));
+            }
+            let x = out.x_of(p.on);
+            if x >= velocity.left() - 1.0 && x <= velocity.right() {
+                let top = out.velocity_y(p.note.vel);
+                out.bars.push((p.index, Rect::from_min_max(pos2(x - 1.5, top), pos2(x + 2.5, velocity.bottom()))));
+            }
+        }
+        out
+    }
+
+    /// Fits the view to `item`: its length across, its notes' pitches in the middle (a
+    /// drum grid from its first row).
+    fn fit_editor(&mut self, zone: Rect, item: &Item) {
+        let layout = self.editor_layout_in(zone);
+        let width = layout.notes.width().max(50.0) as f64;
+        let len = item.len.max(0.25);
+        self.editor.pps = (width / (len * 1.08)).clamp(MIN_PPS, MAX_PPS);
+        self.editor.scroll_t = (item.start - 0.04 * len).max(0.0);
+        let shown = layout.rows.len().max(1) as f32;
+        self.editor.top = 0.0;
+        if !layout.drums {
+            let range = item.midi().and_then(|m| m.clip.pitch_range()).unwrap_or((60, 72));
+            let middle = (range.0 as f32 + range.1 as f32) * 0.5;
+            // Row n is pitch 127 - n.
+            let top = (127.0 - middle - shown * 0.5).round();
+            let highest = 127.0 - range.1 as f32;
+            self.editor.top = top.min(highest).max(0.0);
+        }
+        self.editor.fitted = Some(item.id);
+    }
+
+    /// The lower zone, when it shows the Editor: finds what it edits, takes the pointer,
+    /// then draws.
+    pub(crate) fn editor_panel(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
+        let item = match self.editor_target() {
+            Target::Midi(id) => self.session.project().item(id).map(|p| p.item.clone()),
+            _ => None,
+        };
+        if let Some(item) = &item {
+            self.editor.item = Some(item.id);
+            if self.editor.fitted != Some(item.id) {
+                self.fit_editor(zone, item);
+            }
+        }
+        self.editor_pointer(ui, zone);
+        self.editor_follow(zone);
+        let layout = self.editor_layout_in(zone);
+        self.draw_editor(painter, &layout, ui.input(|i| i.pointer.hover_pos()));
+    }
+
+    /// While playing, the view pages as the timeline's does: it jumps when the playhead
+    /// crosses the line near its right edge, and never glides.
+    fn editor_follow(&mut self, zone: Rect) {
+        let layout = self.editor_layout_in(zone);
+        let x = layout.x_of(self.cursor());
+        let line = layout.notes.left() + layout.notes.width() * 0.95;
+        if self.playing && self.editor.last_x.is_some_and(|last| last < line) && x >= line {
+            self.editor.scroll_t = (self.cursor() - 0.05 * layout.notes.width() as f64 / self.editor.pps).max(0.0);
+        }
+        self.editor.last_x = Some(layout.x_of(self.cursor()));
+    }
+
+    /// `drum_maps.open_file`: opens the map the edited item's track names when it is a
+    /// file's, else a new map in the folder, written with an example to start from.
+    pub(crate) fn open_drum_map_file(&mut self) {
+        let dir = self.drum_maps_dir();
+        let named = self.editor_item().and_then(|id| self.session.project().item(id)?.track.props.drum_map.clone());
+        let file = named
+            .and_then(|name| {
+                let files = std::fs::read_dir(&dir).ok()?;
+                files.filter_map(Result::ok).map(|e| e.path()).find(|path| {
+                    let text = std::fs::read_to_string(path).unwrap_or_default();
+                    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                    crate::drummap::parse(&stem, &text).0.is_some_and(|m| m.name == name)
+                })
+            })
+            .unwrap_or_else(|| dir.join("kit.toml"));
+        self.open_text_file(file, crate::drummap::EXAMPLE, "drum map");
+    }
+
+    /// The window's commands that are the Editor's: they need its grid or its item.
+    pub(crate) fn editor_command(&mut self, id: &str, args: &serde_json::Value) {
+        let Some(item) = self.editor_item() else {
+            self.message = "the Editor has no MIDI item to work on".into();
+            return;
+        };
+        let item_arg = item.to_string();
+        let selected = self.session.view().selection.notes.iter().any(|(i, _)| *i == item);
+        match id {
+            "editor.select_all" => self.act("note.select", json!({ "item": item_arg, "notes": "all" })),
+            "editor.nudge" => {
+                let steps = args.get("steps").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                let bars = args.get("bars").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                let tempo = self.editor_tempo(item);
+                let at = self.session.project().item(item).map_or(0.0, |p| p.item.start);
+                let bar = tempo.signature_at_bar(tempo.bar_at(tempo.beat_at(at)).0).bar_beats();
+                let beats = steps * self.editor_grid() + bars * bar;
+                self.act("note.move", json!({ "item": item_arg, "beats": beats }));
+            }
+            "editor.quantize" => {
+                let notes = if selected { "" } else { "all" };
+                let (grid, strength) = (self.editor_grid(), self.editor.strength);
+                self.act("note.quantize", json!({ "item": item_arg, "notes": notes, "grid": grid, "strength": strength }));
+            }
+            _ => {}
+        }
+    }
+
+    /// Escape, while a gesture of the editor's is held that previews nothing: let go of it.
+    /// Whether there was one.
+    pub(crate) fn editor_escape(&mut self) -> bool {
+        !matches!(std::mem::replace(&mut self.editor.press, EdPress::None), EdPress::None)
+    }
+
+    /// The name the drum grid's head shows for the map of `item`'s track, and whether the
+    /// track names one that is not there (General MIDI's rows then stand in).
+    fn map_label(&self, item: ItemId) -> Option<(String, bool)> {
+        let placed = self.session.project().item(item)?;
+        let name = placed.track.props.drum_map.as_deref()?;
+        let found = self.editor.maps.list.iter().any(|m| m.name == name);
+        Some(if found { (name.to_string(), false) } else { (format!("“{name}” is missing: {GENERAL_MIDI}"), true) })
+    }
+}
+
+/// Where note `p` is drawn: a bar along its row as long as it is heard, or in the drum grid
+/// a hit of fixed width at its start. None when its row is not shown.
+fn note_rect(layout: &EditorLayout, p: &Placed) -> Option<Rect> {
+    let row = layout.row(p.note.pitch)?;
+    let x0 = layout.x_of(p.on);
+    if layout.drums {
+        let w = (layout.row_h * 0.8).clamp(7.0, 14.0);
+        return Some(Rect::from_min_max(pos2(x0, row.lane.top() + 1.0), pos2(x0 + w, row.lane.bottom() - 1.0)));
+    }
+    let x1 = layout.x_of(p.off).max(x0 + 3.0);
+    Some(Rect::from_min_max(pos2(x0, row.lane.top() + 1.0), pos2(x1, row.lane.bottom() - 1.0)))
+}

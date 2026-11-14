@@ -172,6 +172,7 @@ fn builtin() -> Vec<Bind> {
         ("cmd+a", "select.all_items", Value::Null),
         ("cmd+t", "track.add", Value::Null),
         ("cmd+1", "view.toggle_mixer", Value::Null),
+        ("cmd+2", "view.toggle_editor", Value::Null),
         ("cmd+3", "render.panel", Value::Null),
         ("t", "takes.toggle_all", Value::Null),
         ("a", "automation.toggle", Value::Null),
@@ -211,7 +212,7 @@ fn builtin() -> Vec<Bind> {
     // The visibility sets by their place (T-8).
     let sets = (1..=9).map(|n| (format!("ctrl+{n}"), "set.recall".to_string(), json!({ "set": n.to_string() })));
     binds.extend(sets);
-    binds
+    let mut binds: Vec<Bind> = binds
         .into_iter()
         .map(|(key, action, args)| Bind {
             chord: Chord::parse(&key).expect("the built-in keys are well formed"),
@@ -219,7 +220,29 @@ fn builtin() -> Vec<Bind> {
             action,
             args,
         })
-        .collect()
+        .collect();
+    // In the editor, the keys that edit notes rather than items (DESIGN §10).
+    let editor = [
+        ("backspace", "note.delete", Value::Null),
+        ("delete", "note.delete", Value::Null),
+        ("up", "note.move", json!({ "pitch": 1 })),
+        ("down", "note.move", json!({ "pitch": -1 })),
+        ("shift+up", "note.move", json!({ "pitch": 12 })),
+        ("shift+down", "note.move", json!({ "pitch": -12 })),
+        ("left", "editor.nudge", json!({ "steps": -1 })),
+        ("right", "editor.nudge", json!({ "steps": 1 })),
+        ("shift+left", "editor.nudge", json!({ "bars": -1 })),
+        ("shift+right", "editor.nudge", json!({ "bars": 1 })),
+        ("cmd+a", "editor.select_all", Value::Null),
+        ("q", "editor.quantize", Value::Null),
+    ];
+    binds.extend(editor.into_iter().map(|(key, action, args)| Bind {
+        chord: Chord::parse(key).expect("the built-in keys are well formed"),
+        when: Some(Context::MidiEditor),
+        action: action.to_string(),
+        args,
+    }));
+    binds
 }
 
 /// A TOML value as the JSON that actions take their arguments in.
@@ -242,7 +265,8 @@ fn when(name: &str) -> Result<Option<Context>, String> {
     match name {
         "global" => Ok(None),
         "timeline" => Ok(Some(Context::Timeline)),
-        other => Err(format!("there is no context \"{other}\" (global, timeline)")),
+        "editor" | "midi_editor" => Ok(Some(Context::MidiEditor)),
+        other => Err(format!("there is no context \"{other}\" (global, timeline, editor)")),
     }
 }
 
@@ -464,7 +488,7 @@ mod tests {
             "bind 4 (hyper+y): \"hyper\" is not a modifier (cmd, ctrl, alt, shift)",
             "bind 5 (z): unknown argument",
             "bind 6 (q): \"actoin\" is not part of a binding (key, action, args, when)",
-            "bind 7 (w): there is no context \"mixer\" (global, timeline)",
+            "bind 7 (w): there is no context \"mixer\" (global, timeline, editor)",
             "\"macro\" is not understood: bindings are written as [[bind]]",
         ];
         assert_eq!(keymap.problems, expected);

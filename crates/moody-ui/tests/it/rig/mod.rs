@@ -1077,3 +1077,31 @@ impl Rig {
         self.auto_lane(id).points.iter().map(|p| (p.t, p.v)).collect()
     }
 }
+
+impl Rig {
+    /// Where the Editor's parts are; it must be shown.
+    pub fn editor(&self) -> moody_ui::EditorLayout {
+        self.app.layout().editor.expect("the Editor is not shown")
+    }
+
+    /// The point in the Editor's notes at `secs` in the row of `pitch`.
+    pub fn in_editor(&self, secs: f64, pitch: u8) -> Pos2 {
+        self.editor().at(secs, pitch)
+    }
+
+    /// The middle of note `n` of the edited item as the Editor draws it.
+    pub fn on_note(&self, n: usize) -> Pos2 {
+        self.editor().note(n).unwrap_or_else(|| panic!("note {n} is not in sight")).center()
+    }
+
+    /// The notes of MIDI item `id`, as (start tick, length, pitch, velocity).
+    pub fn notes_of(&self, id: ItemId) -> Vec<(i64, i64, u8, u8)> {
+        let item = self.app.session().project().item(id).expect("there is no such item").item.clone();
+        item.midi().expect("not a MIDI item").clip.notes.iter().map(|n| (n.at, n.len, n.pitch, n.vel)).collect()
+    }
+
+    /// The places of the selected notes of `id`.
+    pub fn selected_notes(&self, id: ItemId) -> Vec<usize> {
+        self.app.session().view().selection.notes.iter().filter(|(i, _)| *i == id).map(|(_, n)| *n).collect()
+    }
+}

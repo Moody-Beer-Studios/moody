@@ -78,6 +78,29 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::flag("ends", "Their ends too, keeping at least one grid step", Some(false)),
     ];
     const TRANSPOSE: &[Param] = &[ITEM, NOTES, Param::num("semitones", "Negative is lower", None)];
+    const COPY: &[Param] = &[
+        ITEM,
+        NOTES,
+        Param::num("beats", "How far from the notes, beats; negative is earlier", Some(0.0)),
+        Param::num("pitch", "Semitones from the notes; negative is lower", Some(0.0)),
+    ];
+    const SPLIT: &[Param] = &[ITEM, NOTES, Param::num("beat", "Where to cut, beats from the item's start", None)];
+    const ADD_MANY: &[Param] = &[
+        ITEM,
+        Param::text("beats", "Where they start, beats from the item's start, by commas", None),
+        Param::num("pitch", "0 to 127; 60 is middle C", None),
+        Param::num("len", "How long each is, beats", Some(0.25)),
+        Param::num("velocity", "1 to 127", Some(100.0)),
+        Param::num("channel", "1 to 16", Some(1.0)),
+    ];
+    const DRUM_MAP: &[Param] = &[
+        Param::text(
+            "map",
+            "The drum map by name (\"General MIDI\" is built in); empty edits the tracks' MIDI in a piano roll",
+            Some(""),
+        ),
+        Param::text("track", "A track's id; empty is the selected tracks", Some("")),
+    ];
     vec![
         edit("track.add_instrument", "Add instrument track", GLOBAL, INSTRUMENT, always, add_instrument),
         edit("track.set_midi_input", "Set the MIDI tracks hear", GLOBAL, MIDI_IN, crate::actions::has_tracks, set_midi_input),
@@ -155,6 +178,40 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                 })
             })
         }),
+        edit("note.copy", "Copy notes", TIMELINE, COPY, has_notes, |t, a| {
+            let (by, up) = (ticks(a.num("beats")), whole(a.num("pitch"), "pitch")?);
+            change(t, a, |_, clip, chosen| {
+                let mut copies = Vec::new();
+                for n in chosen.iter().filter_map(|n| clip.notes.get(*n)) {
+                    let pitch = n.pitch as i64 + up;
+                    if !(0..=127).contains(&pitch) {
+                        return Err(Error::Refused("that would take a note past the highest or lowest pitch".into()));
+                    }
+                    copies.push(Note { at: n.at + by, pitch: pitch as u8, ..*n });
+                }
+                clip.notes.extend(copies.iter().copied());
+                Ok(copies)
+            })
+        }),
+        edit("note.split", "Split notes", TIMELINE, SPLIT, has_notes, |t, a| {
+            let beat = a.num("beat");
+            change(t, a, |first, clip, chosen| {
+                let cut = first.round() as i64 + ticks(beat);
+                let mut pieces = Vec::new();
+                for &n in chosen {
+                    let Some(note) = clip.notes.get(n).copied().filter(|n| n.at < cut && cut < n.end()) else { continue };
+                    clip.notes[n] = Note { len: cut - note.at, ..note };
+                    pieces.extend([clip.notes[n], Note { at: cut, len: note.end() - cut, ..note }]);
+                }
+                if pieces.is_empty() {
+                    return Err(Error::Refused("no selected note is held across that place".into()));
+                }
+                clip.notes.extend(pieces.iter().skip(1).step_by(2).copied());
+                Ok(pieces)
+            })
+        }),
+        edit("note.add_many", "Add notes", TIMELINE, ADD_MANY, always, add_notes),
+        edit("track.set_drum_map", "Set the drum map", GLOBAL, DRUM_MAP, crate::actions::has_tracks, set_drum_map),
     ]
 }
 
@@ -171,6 +228,10 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("note.quantize", "snap notes, timing, fix timing, groove, grid, midi"),
     ("note.transpose", "pitch, octave, key, semitone, midi"),
     ("note.select", "pick notes, midi"),
+    ("note.copy", "duplicate notes, clone notes, alt drag, midi"),
+    ("note.split", "cut notes, slice notes, midi"),
+    ("note.add_many", "draw notes, paint hits, drum pattern, step, midi"),
+    ("track.set_drum_map", "drum grid, drum editor, kit, piano roll, note names, gm drums, midi"),
 ];
 
 fn always(_: &Session) -> bool {
@@ -459,12 +520,81 @@ fn quantize(n: Note, first: f64, grid: f64, strength: f64, ends: bool) -> Note {
     Note { at, len: (end - at).max(1), ..n }
 }
 
-fn add_note(t: &mut Txn, a: &Args) -> Result<(), Error> {
+/// The pitch, velocity and channel (0-based) an adding action names, checked.
+fn note_args(a: &Args) -> Result<(u8, u8, u8), Error> {
     let (pitch, vel, ch) =
         (whole(a.num("pitch"), "pitch")?, whole(a.num("velocity"), "velocity")?, whole(a.num("channel"), "channel")?);
     if !(0..=127).contains(&pitch) || !(1..=127).contains(&vel) || !(1..=16).contains(&ch) {
         return Err(Error::Refused("a note has a pitch of 0 to 127, a velocity of 1 to 127 and a channel of 1 to 16".into()));
     }
+    Ok((pitch as u8, vel as u8, (ch - 1) as u8))
+}
+
+/// Notes of one pitch and length at several places (a drum row painted along), selected.
+fn add_notes(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (pitch, vel, ch) = note_args(a)?;
+    let len = ticks(a.num("len"));
+    if len < 1 {
+        return Err(Error::Refused("a note is longer than nothing".into()));
+    }
+    let mut beats = Vec::new();
+    for word in a.text("beats").split(',').map(str::trim).filter(|w| !w.is_empty()) {
+        match word.parse::<f64>() {
+            Ok(beat) if beat.is_finite() => beats.push(ticks(beat)),
+            _ => return Err(Error::Refused(format!("not a place in beats: \"{word}\""))),
+        }
+    }
+    beats.sort_unstable();
+    beats.dedup();
+    if beats.is_empty() {
+        return Err(Error::Refused("say where the notes start, in beats by commas".into()));
+    }
+    let (id, _) = target(t, a)?;
+    let placed = t.project().item(id).expect("the target exists");
+    let tempo = tempo_of(t.project(), placed.track.id);
+    let mut item = placed.item.clone();
+    let Content::Midi(midi) = &mut item.content else { unreachable!("the target is MIDI") };
+    let first = midi.tick_at(item.start, item.start, &tempo).round() as i64;
+    let added: Vec<Note> = beats.iter().map(|at| Note { ch, ..Note::new(first + at, len, pitch, vel) }).collect();
+    let clip = midi.clip_mut();
+    clip.notes.extend(added.iter().copied());
+    clip.sort();
+    let mut places = Vec::new();
+    for note in &added {
+        if let Some(at) = clip.notes.iter().enumerate().position(|(i, n)| n == note && !places.contains(&i)) {
+            places.push(at);
+        }
+    }
+    t.apply(Op::SetItem(item))?;
+    select(t, id, places);
+    Ok(())
+}
+
+/// Sets which drum map the selected tracks' MIDI is edited with, or none: a piano roll.
+fn set_drum_map(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let map = Some(a.text("map").trim()).filter(|m| !m.is_empty()).map(String::from);
+    let tracks: Vec<TrackId> = match a.text("track").trim() {
+        "" => t.view.selection.tracks.iter().copied().collect(),
+        text => match t.project().all_tracks().into_iter().map(|tr| tr.id).find(|id| id.to_string() == text) {
+            Some(id) => vec![id],
+            None => return Err(Error::Refused(format!("there is no track \"{text}\""))),
+        },
+    };
+    for id in tracks {
+        let Some(track) = t.project().track(id) else { continue };
+        if track.is_click() {
+            continue;
+        }
+        if track.props.drum_map != map {
+            let props = moody_model::TrackProps { drum_map: map.clone(), ..track.props.clone() };
+            t.apply(Op::SetTrack { id, props })?;
+        }
+    }
+    Ok(())
+}
+
+fn add_note(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (pitch, vel, ch) = note_args(a)?;
     let len = ticks(a.num("beats"));
     if len < 1 {
         return Err(Error::Refused("a note is longer than nothing".into()));
@@ -475,7 +605,7 @@ fn add_note(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let mut item = placed.item.clone();
     let Content::Midi(midi) = &mut item.content else { unreachable!("the target is MIDI") };
     let first = midi.tick_at(item.start, item.start, &tempo).round() as i64;
-    let note = Note { ch: (ch - 1) as u8, ..Note::new(first + ticks(a.num("beat")), len, pitch as u8, vel as u8) };
+    let note = Note { ch, ..Note::new(first + ticks(a.num("beat")), len, pitch, vel) };
     let clip = midi.clip_mut();
     clip.notes.push(note);
     clip.sort();

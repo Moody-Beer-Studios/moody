@@ -39,7 +39,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["render.panel", "render.master", "render.selected_stems", "render.preset", "render.start", "render.cancel"],
             &["render.load_preset", "render.save_preset"],
             &["media.panel", "media.choose", "media.relink", "media.collect", "media.cancel"],
-            &["settings.open_file", "keymap.open_file"],
+            &["settings.open_file", "keymap.open_file", "drum_maps.open_file"],
         ],
     ),
     (
@@ -78,10 +78,11 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "item.clear_warp",
             ],
             &["item.render_in_place", "inplace.cancel"],
-            // MIDI (M5): the notes of the selected MIDI item; the editor will draw them.
+            // MIDI (M5): the notes of the selected MIDI item, as the Editor edits them.
             &[
                 "item.add_midi",
                 "note.add",
+                "note.add_many",
                 "note.select",
                 "note.delete",
                 "note.move",
@@ -89,6 +90,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "note.set_velocity",
                 "note.quantize",
                 "note.transpose",
+                "note.copy",
+                "note.split",
             ],
             &["item.delete"],
         ],
@@ -104,6 +107,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "track.toggle_arm",
                 "track.set_input",
                 "track.set_midi_input",
+                "track.set_drum_map",
                 "track.toggle_phase",
             ],
             &["track.set_output", "track.set_format"],
@@ -178,7 +182,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "View",
         &[
-            &["view.toggle_mixer"],
+            &["view.toggle_mixer", "view.toggle_editor"],
             &["view.zoom_in", "view.zoom_out", "view.zoom_tracks_in", "view.zoom_tracks_out"],
             &[
                 "tool.select",

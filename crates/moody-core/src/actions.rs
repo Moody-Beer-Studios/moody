@@ -18,6 +18,8 @@ use moody_model::{
 pub enum Context {
     Global,
     Timeline,
+    /// The lower zone's MIDI editor, while the last press was in it (DESIGN §10).
+    MidiEditor,
 }
 
 #[derive(Clone, Copy)]

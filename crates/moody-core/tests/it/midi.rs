@@ -302,3 +302,45 @@ fn recorded_midi_becomes_an_item_with_its_pre_roll_hidden_and_a_take_over_what_w
     g.s.run("item.trim_by", json!({ "start": -0.5 })).unwrap();
     assert_eq!(g.heard(added[0])[0], (0.5, 0.75, 50));
 }
+
+#[test]
+fn copy_split_and_add_many_are_one_step_each_and_select_what_they_made() {
+    let mut g = Song::new();
+    let id = g.item(scale(2), 0.0, 8.0 * BEAT);
+    g.s.run("note.copy", json!({ "notes": "0", "beats": 2.0, "pitch": 12 })).unwrap();
+    assert_eq!(g.heard(id), [(0.0, 0.5, 60), (0.5, 1.0, 61), (1.0, 1.5, 72)], "the copy an octave up two beats on");
+    assert_eq!(g.s.view().selection.notes.iter().collect::<Vec<_>>(), [&(id, 2)], "the copy is selected");
+    assert_eq!(g.s.undo_title(), Some("Copy notes"));
+    g.s.undo();
+    assert_eq!(g.heard(id).len(), 2);
+
+    g.s.run("note.split", json!({ "notes": "0,1", "beat": 0.25 })).unwrap();
+    assert_eq!(g.heard(id), [(0.0, 0.125, 60), (0.125, 0.5, 60), (0.5, 1.0, 61)], "only the note held across is cut");
+    assert_eq!(g.s.view().selection.notes.len(), 2, "both pieces");
+    assert!(g.refused("note.split", json!({ "notes": "2", "beat": 3.0 })).contains("held across"));
+    g.s.undo();
+
+    g.s.run("note.add_many", json!({ "beats": "4, 4.5, 5, 4", "pitch": 36, "len": 0.25, "velocity": 90 })).unwrap();
+    let heard = g.heard(id);
+    assert_eq!(&heard[2..], [(2.0, 2.125, 36), (2.25, 2.375, 36), (2.5, 2.625, 36)], "once each, in order");
+    assert_eq!(g.s.view().selection.notes.len(), 3);
+    assert_eq!(g.s.undo_title(), Some("Add notes"));
+    assert!(g.refused("note.add_many", json!({ "beats": "x", "pitch": 36 })).contains("not a place"));
+}
+
+#[test]
+fn a_track_s_drum_map_is_set_undone_and_saved() {
+    let mut g = Song::new();
+    g.s.run("track.set_drum_map", json!({ "map": "General MIDI" })).unwrap();
+    assert_eq!(g.s.project().track(g.track).unwrap().props.drum_map.as_deref(), Some("General MIDI"));
+    assert_eq!(g.s.undo_title(), Some("Set the drum map"));
+    let text = g.s.project().to_json();
+    assert!(text.contains("\"drum_map\": \"General MIDI\""), "written");
+    assert_eq!(Project::from_json(&text).unwrap().track(g.track).unwrap().props.drum_map.as_deref(), Some("General MIDI"));
+    g.s.run("track.set_drum_map", json!({ "map": "" })).unwrap();
+    assert_eq!(g.s.project().track(g.track).unwrap().props.drum_map, None, "a piano roll again");
+    assert!(!g.s.project().to_json().contains("drum_map"), "not written when unset");
+    g.s.undo();
+    g.s.undo();
+    assert_eq!(g.s.project().track(g.track).unwrap().props.drum_map, None);
+}

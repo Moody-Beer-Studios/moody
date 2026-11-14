@@ -1,0 +1,393 @@
+//! The Editor in the lower zone (I-1, I-2, I-3): the piano roll and the drum grid, opened
+//! with `⌘2` or a double click, every gesture one undo step through the note actions, the
+//! velocity lane, the keys, drum maps and the view.
+
+use crate::rig::*;
+use eframe::egui::{self, Key, Modifiers, Pos2, vec2};
+use moody_model::*;
+use serde_json::json;
+
+/// 120 bpm: a beat is half a second, a bar two.
+const BAR: f64 = 2.0;
+
+/// C, Am, F, G: a bar each, the chords' notes a bar long, softer as they go.
+fn chords() -> Clip {
+    let chords: [[u8; 3]; 4] = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]];
+    let mut notes = Vec::new();
+    for (bar, chord) in chords.iter().enumerate() {
+        for (k, pitch) in chord.iter().enumerate() {
+            notes.push(Note::new(bar as i64 * 4 * PPQ, 4 * PPQ, *pitch, 110 - bar as u8 * 15 - k as u8 * 5));
+        }
+    }
+    Clip::new(notes, Vec::new())
+}
+
+/// A window with an audio track and an instrument track "Keys" holding a MIDI item of
+/// `clip` from 0 for four bars, selected, with the Editor open on it.
+fn keys(test: &str, clip: Clip) -> (Rig, ItemId) {
+    let mut rig = Rig::with_tracks(test, &["audio"]);
+    rig.app.session_mut().run("track.add_instrument", json!({ "kind": "", "name": "Keys" })).unwrap();
+    let lane = rig.tracks()[1].lanes[0].id;
+    let item = Item::new_midi(clip, 0.0, 4.0 * BAR);
+    let id = item.id;
+    rig.app.session_mut().edit("Add", |t| t.apply(Op::InsertItem { lane, item })).unwrap();
+    rig.app.session_mut().view_mut().selection.items = [id].into();
+    rig.frame(vec![], NONE);
+    rig.key(Key::Num2, CMD);
+    rig.frame(vec![], NONE);
+    (rig, id)
+}
+
+/// A click with `modifiers`, as two clicks soon after each other make a double click.
+fn click_with(rig: &mut Rig, at: Pos2, modifiers: Modifiers) {
+    rig.press(at, modifiers);
+    rig.release(at, modifiers);
+}
+
+fn wheel(rig: &mut Rig, at: Pos2, delta: eframe::egui::Vec2, modifiers: Modifiers) {
+    rig.move_to(at, modifiers);
+    let event = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta,
+        modifiers,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    rig.frame(vec![egui::Event::PointerMoved(at), event], modifiers);
+}
+
+#[test]
+fn command_2_opens_the_editor_on_the_selected_midi_item_and_says_what_it_cannot_edit() {
+    let (mut rig, id) = keys("editor-open", chords());
+    assert!(rig.app.editor_shown());
+    assert_eq!(rig.app.editor_item(), Some(id));
+    let e = rig.editor();
+    assert_eq!(e.notes_at.len(), 12, "every note of the chords is in sight, fitted on opening");
+    assert!(rig.texts_in(e.zone).contains(&"Keys · piano roll".to_string()), "{:?}", rig.texts_in(e.zone));
+    assert!(rig.texts_in(e.keys).contains(&"C4".to_string()), "octaves are named");
+    // An audio item: the editor says what it edits.
+    let audio = rig.items(0)[0].id;
+    rig.app.session_mut().view_mut().selection.items = [audio].into();
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.editor_item(), None);
+    assert!(rig.texts().iter().any(|(_, t)| t.starts_with("The Editor edits MIDI items")), "it says so");
+    rig.app.session_mut().view_mut().selection.items.clear();
+    rig.frame(vec![], NONE);
+    assert!(rig.shows("Select a MIDI item to edit its notes, or double-click one"));
+    rig.key(Key::Num2, CMD);
+    assert!(!rig.app.editor_shown(), "⌘2 closes it");
+    rig.app.run_menu("view.toggle_editor");
+    assert!(rig.app.editor_shown(), "the View menu's line opens it");
+}
+
+#[test]
+fn a_double_click_on_a_midi_item_opens_the_editor_on_it() {
+    let (mut rig, id) = keys("editor-double", chords());
+    rig.key(Key::Num2, CMD);
+    rig.app.session_mut().view_mut().selection.items.clear();
+    rig.frame(vec![], NONE);
+    let at = rig.at(1.0, 1, 0.5);
+    rig.double_click(at);
+    assert!(rig.app.editor_shown());
+    assert_eq!(rig.app.editor_item(), Some(id));
+    // On an audio item a double click opens nothing.
+    rig.key(Key::Num2, CMD);
+    rig.double_click(rig.at(1.0, 0, 0.5));
+    assert!(!rig.app.editor_shown());
+}
+
+#[test]
+fn clicks_shift_clicks_and_a_rubber_band_select_notes() {
+    let (mut rig, id) = keys("editor-select", chords());
+    rig.click(rig.on_note(0), NONE);
+    assert_eq!(rig.selected_notes(id), [0]);
+    rig.click(rig.on_note(4), SHIFT);
+    assert_eq!(rig.selected_notes(id), [0, 4]);
+    rig.click(rig.on_note(0), CMD);
+    assert_eq!(rig.selected_notes(id), [4], "⌘ takes a selected note out");
+    // A band from empty space over the second bar's upper notes.
+    let (from, to) = (rig.in_editor(BAR + 0.1, 66), rig.in_editor(2.0 * BAR - 0.1, 59));
+    rig.drag(from, to, NONE);
+    assert_eq!(rig.selected_notes(id), [4, 5], "C4 and E4 of the A minor bar");
+    // A click on empty space lets go of the notes and places the playhead.
+    rig.click(rig.in_editor(3.0 * BAR, 70), NONE);
+    assert!(rig.selected_notes(id).is_empty());
+    assert!((rig.cursor() - 3.0 * BAR).abs() < 1e-6);
+    assert_eq!(rig.selected(), 1, "the item stays selected");
+}
+
+#[test]
+fn a_drag_moves_notes_in_time_and_pitch_on_the_grid_as_one_step_and_says_where() {
+    let (mut rig, id) = keys("editor-move", chords());
+    rig.click(rig.on_note(0), NONE);
+    rig.click(rig.on_note(1), SHIFT);
+    let from = rig.in_editor(0.25, 60);
+    rig.press(from, NONE);
+    let to = rig.in_editor(1.0 + 0.27, 62);
+    rig.move_to(from + (to - from) * 0.5, NONE);
+    rig.move_to(to, NONE);
+    let label = rig.texts().into_iter().find(|(_, t)| t.starts_with("D4 · ")).map(|(_, t)| t);
+    assert_eq!(label.as_deref(), Some("D4 · 1.3.1"), "the pitch and where it starts");
+    rig.look_at("mid-drag", rig.editor().notes);
+    rig.release(to, NONE);
+    let notes = rig.notes_of(id);
+    assert!(notes.contains(&(2 * PPQ, 4 * PPQ, 62, 110)) && notes.contains(&(2 * PPQ, 4 * PPQ, 66, 105)), "{notes:?}");
+    assert_eq!(rig.undo_title().as_deref(), Some("Move notes"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.notes_of(id), chords().notes.iter().map(|n| (n.at, n.len, n.pitch, n.vel)).collect::<Vec<_>>());
+    // ⌥ copies.
+    rig.click(rig.on_note(0), NONE);
+    rig.drag(rig.in_editor(0.25, 60), rig.in_editor(0.25 + 3.0 * BAR, 72), ALT);
+    assert_eq!(rig.notes_of(id).len(), 13);
+    assert!(rig.notes_of(id).contains(&(12 * PPQ, 4 * PPQ, 72, 110)));
+    assert_eq!(rig.undo_title().as_deref(), Some("Copy notes"));
+}
+
+#[test]
+fn a_drag_on_a_note_s_end_resizes_it() {
+    let (mut rig, id) = keys("editor-resize", chords());
+    let r = rig.editor().note(0).unwrap();
+    let grab = Pos2::new(r.right() - 2.0, r.center().y);
+    let to = Pos2::new(rig.editor().x_of(1.0) - 2.0, r.center().y);
+    rig.drag(grab, to, NONE);
+    assert_eq!(rig.notes_of(id)[0], (0, 2 * PPQ, 60, 110), "a beat long, its end on the grid");
+    assert_eq!(rig.undo_title().as_deref(), Some("Resize notes"));
+}
+
+#[test]
+fn the_draw_tool_adds_a_note_a_grid_step_long_or_as_long_as_dragged() {
+    let (mut rig, id) = keys("editor-draw", Clip::default());
+    rig.key(Key::Num7, NONE);
+    rig.click(rig.in_editor(1.0 + 0.01, 65), NONE);
+    let grid = (rig.notes_of(id)[0].1 as f64 / PPQ as f64, rig.notes_of(id)[0].0);
+    assert_eq!(rig.notes_of(id).len(), 1);
+    assert_eq!(grid.1, 2 * PPQ, "from the step it was drawn in");
+    assert!(grid.0 > 0.0 && grid.0 <= 1.0, "a grid step long: {grid:?}");
+    assert_eq!(rig.undo_title().as_deref(), Some("Add a note"));
+    rig.drag(rig.in_editor(2.0 + 0.01, 67), rig.in_editor(4.0, 67), NONE);
+    assert!(rig.notes_of(id).contains(&(4 * PPQ, 4 * PPQ, 67, 100)), "{:?}", rig.notes_of(id));
+    assert_eq!(rig.undo_title().as_deref(), Some("Add a note"), "one step for the drag");
+}
+
+#[test]
+fn erase_split_and_mute_tools_on_notes() {
+    let (mut rig, id) = keys("editor-tools", chords());
+    rig.key(Key::Num5, NONE);
+    rig.click(rig.on_note(2), NONE);
+    assert_eq!(rig.notes_of(id).len(), 11);
+    assert_eq!(rig.undo_title().as_deref(), Some("Delete notes"));
+    rig.key(Key::Num3, NONE);
+    rig.click(rig.in_editor(1.0, 60), NONE);
+    assert!(rig.notes_of(id).contains(&(0, 2 * PPQ, 60, 110)) && rig.notes_of(id).contains(&(2 * PPQ, 2 * PPQ, 60, 110)));
+    assert_eq!(rig.undo_title().as_deref(), Some("Split notes"));
+    rig.key(Key::Num6, NONE);
+    let before = rig.notes_of(id);
+    rig.click(rig.on_note(0), NONE);
+    assert_eq!(rig.notes_of(id), before);
+    assert!(rig.app.message().contains("no mute of their own"), "{}", rig.app.message());
+}
+
+#[test]
+fn shift_double_click_selects_every_note_of_that_pitch_to_the_item_s_end() {
+    let mut clip = chords();
+    clip.notes.push(Note::new(14 * PPQ, PPQ, 60, 90));
+    clip.sort();
+    let (mut rig, id) = keys("editor-shift-double", clip);
+    // The C4 of the second bar, then every C4 after it: not the first bar's.
+    let second = rig.notes_of(id).iter().position(|n| n.0 == 4 * PPQ && n.2 == 60).unwrap();
+    let at = rig.on_note(second);
+    click_with(&mut rig, at, SHIFT);
+    click_with(&mut rig, at, SHIFT);
+    let picked: Vec<(i64, u8)> =
+        rig.selected_notes(id).iter().map(|n| (rig.notes_of(id)[*n].0, rig.notes_of(id)[*n].2)).collect();
+    assert_eq!(picked, [(4 * PPQ, 60), (8 * PPQ, 60), (14 * PPQ, 60)]);
+}
+
+#[test]
+fn the_velocity_lane_sets_a_note_s_velocity_and_several_selected_change_together() {
+    let (mut rig, id) = keys("editor-velocity", chords());
+    let e = rig.editor();
+    let bar = e.bar(9).unwrap();
+    rig.drag(bar.center_top(), Pos2::new(bar.center().x, e.velocity_y(40)), NONE);
+    assert_eq!(rig.notes_of(id)[9].3, 40);
+    assert_eq!(rig.undo_title().as_deref(), Some("Set note velocity"));
+    // Two notes selected: the one dragged follows the pointer, the other by as much.
+    rig.click(rig.on_note(6), NONE);
+    rig.click(rig.on_note(9), SHIFT);
+    let (a, b) = (rig.notes_of(id)[6].3, rig.notes_of(id)[9].3);
+    let e = rig.editor();
+    let bar = e.bar(9).unwrap();
+    rig.press(Pos2::new(bar.center().x, e.velocity_y(b)), NONE);
+    rig.move_to(Pos2::new(bar.center().x, e.velocity_y(b + 20)), NONE);
+    assert!(rig.shows(&format!("Velocity {}", b + 20)), "the drag says the velocity");
+    rig.look_at("velocity", rig.editor().velocity.expand(4.0));
+    rig.release(Pos2::new(bar.center().x, e.velocity_y(b + 20)), NONE);
+    assert_eq!((rig.notes_of(id)[6].3, rig.notes_of(id)[9].3), (a + 20, b + 20));
+}
+
+#[test]
+fn keys_in_the_editor_delete_nudge_transpose_select_all_and_quantize_notes() {
+    let mut clip = chords();
+    clip.notes[0].at += PPQ / 16;
+    clip.sort();
+    let (mut rig, id) = keys("editor-keys", clip);
+    let late = rig.notes_of(id).iter().position(|n| n.0 == PPQ / 16).unwrap();
+    rig.click(rig.on_note(late), NONE);
+    rig.key(Key::ArrowUp, NONE);
+    assert_eq!(rig.notes_of(id)[rig.selected_notes(id)[0]].2, 61);
+    rig.key(Key::ArrowUp, SHIFT);
+    assert_eq!(rig.notes_of(id)[rig.selected_notes(id)[0]].2, 73, "⇧ is an octave");
+    rig.key(Key::Q, NONE);
+    assert_eq!(rig.notes_of(id)[rig.selected_notes(id)[0]].0, 0, "quantized to the editor's grid");
+    assert_eq!(rig.undo_title().as_deref(), Some("Quantize notes"));
+    rig.key(Key::ArrowRight, NONE);
+    let at = rig.notes_of(id)[rig.selected_notes(id)[0]].0;
+    assert!(at > 0 && at <= PPQ, "a grid step later: {at}");
+    rig.key(Key::ArrowLeft, SHIFT);
+    assert_eq!(rig.app.message(), "", "a bar earlier than the item's start is a fine place for a hidden note");
+    rig.key(Key::A, CMD);
+    assert_eq!(rig.selected_notes(id).len(), 12);
+    assert_eq!(rig.selected(), 1, "⌘A selects notes, not items, in the editor");
+    rig.key(Key::Backspace, NONE);
+    assert!(rig.notes_of(id).is_empty());
+    assert_eq!(rig.undo_title().as_deref(), Some("Delete notes"));
+    // A press in the timeline gives the keys back to it.
+    rig.key(Key::Z, CMD);
+    rig.click(rig.at(1.0, 1, 0.5), NONE);
+    rig.key(Key::Backspace, NONE);
+    assert!(rig.items(1).is_empty(), "Backspace deletes the item there");
+}
+
+#[test]
+fn a_click_on_a_key_selects_the_notes_of_its_pitch() {
+    let (mut rig, id) = keys("editor-key-row", chords());
+    let key = rig.editor().row(60).unwrap().key.center();
+    rig.click(key, NONE);
+    assert_eq!(rig.selected_notes(id).iter().map(|n| rig.notes_of(id)[*n].2).collect::<Vec<_>>(), [60, 60, 60]);
+}
+
+#[test]
+fn the_wheel_scrolls_rows_whole_and_command_wheel_zooms_time_at_the_pointer() {
+    let (mut rig, _) = keys("editor-view", chords());
+    let e = rig.editor();
+    let (top, pps) = (e.top, e.pps);
+    let at = e.notes.center();
+    wheel(&mut rig, at, vec2(0.0, -3.5 * e.row_h), NONE);
+    let e = rig.editor();
+    assert_eq!(e.top, top + 3, "three whole rows down");
+    assert!(e.rows.iter().all(|r| r.lane.bottom() <= e.notes.bottom() + 0.01), "every row shown is whole");
+    let t = e.time_at(at.x);
+    wheel(&mut rig, at, vec2(0.0, -60.0), CMD);
+    let e = rig.editor();
+    assert!(e.pps > pps * 1.2, "zoomed in");
+    assert!((e.time_at(at.x) - t).abs() < 1e-6, "around the pointer");
+}
+
+#[test]
+fn the_playhead_moves_in_the_editor_while_playing() {
+    let (mut rig, _) = keys("editor-play", chords());
+    rig.click(rig.on_ruler(0.0, 0.5), NONE);
+    let x0 = rig.editor().x_of(rig.cursor());
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    rig.key(Key::Space, NONE);
+    assert!(rig.editor().x_of(rig.cursor()) > x0, "it moved on");
+}
+
+#[test]
+fn the_drum_grid_names_its_rows_from_the_map_and_toggles_and_paints_hits() {
+    let clip =
+        Clip::new(vec![Note::new(0, PPQ / 4, 36, 100), Note::new(PPQ, PPQ / 4, 38, 100), Note::new(0, PPQ / 4, 99, 80)], vec![]);
+    let (mut rig, id) = keys("editor-drums", clip);
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    assert_eq!(rig.tracks()[1].props.drum_map.as_deref(), Some("General MIDI"));
+    assert_eq!(rig.undo_title().as_deref(), Some("Set the drum map"));
+    let e = rig.editor();
+    assert!(e.drums);
+    let names: Vec<String> = e.rows.iter().map(|r| r.name.clone()).collect();
+    assert_eq!(&names[..4], ["Kick", "Kick 2", "Snare", "Snare 2"], "{names:?}");
+    assert_eq!(e.total_rows, 48, "General MIDI's 47, and one for the pitch it does not name");
+    assert!(rig.texts_in(e.keys).contains(&"Closed HH".to_string()));
+    // Draw: a hit on an empty step, then the same step again takes it away.
+    rig.key(Key::Num7, NONE);
+    rig.click(rig.in_editor(2.0 + 0.01, 42), NONE);
+    assert!(rig.notes_of(id).iter().any(|n| n.0 == 4 * PPQ && n.2 == 42));
+    assert_eq!(rig.undo_title().as_deref(), Some("Add notes"));
+    rig.click(rig.in_editor(2.0 + 0.01, 42), NONE);
+    assert!(!rig.notes_of(id).iter().any(|n| n.2 == 42));
+    // A drag paints a hit on every step along the row, one step.
+    let step = rig.app.layout().editor.unwrap();
+    let _ = step;
+    rig.drag(rig.in_editor(0.01, 42), rig.in_editor(1.0 - 0.01, 42), NONE);
+    let hats: Vec<i64> = rig.notes_of(id).iter().filter(|n| n.2 == 42).map(|n| n.0).collect();
+    assert!(hats.len() >= 2 && hats[0] == 0 && hats.windows(2).all(|w| w[1] > w[0]), "{hats:?}");
+    assert_eq!(rig.undo_title().as_deref(), Some("Add notes"));
+    rig.key(Key::Z, CMD);
+    assert!(!rig.notes_of(id).iter().any(|n| n.2 == 42), "one undo takes the row back");
+    // Select moves a hit to another drum's row.
+    rig.key(Key::Num1, NONE);
+    let kick = rig.notes_of(id).iter().position(|n| n.2 == 36).unwrap();
+    rig.drag(rig.on_note(kick), rig.in_editor(0.0, 38) + vec2(4.0, 0.0), NONE);
+    assert!(rig.notes_of(id).iter().filter(|n| n.2 == 38).count() == 2, "{:?}", rig.notes_of(id));
+    // Back to the piano roll.
+    rig.click(rig.editor().piano.unwrap().center(), NONE);
+    assert_eq!(rig.tracks()[1].props.drum_map, None);
+    assert!(!rig.editor().drums);
+}
+
+#[test]
+fn a_drum_map_file_names_the_rows_and_one_with_mistakes_is_reported() {
+    let test = "editor-drum-map";
+    let (mut rig, _) = keys(test, Clip::new(vec![Note::new(0, PPQ / 4, 36, 100)], vec![]));
+    rig.write_config(
+        test,
+        "drum-maps/kit.toml",
+        "name = \"Studio kit\"\n[[note]]\npitch = 36\nname = \"Big kick\"\n[[note]]\npitch = 38\nname = \"Snare\"\n",
+    );
+    rig.write_config(test, "drum-maps/broken.toml", "[[note]]\npitch = 300\nname = \"Huge\"\n");
+    assert_eq!(rig.app.drum_maps(), ["General MIDI", "Studio kit"]);
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    let studio = rig.editor().maps.iter().find(|(n, _)| n == "Studio kit").unwrap().1;
+    rig.click(studio.center(), NONE);
+    assert_eq!(rig.tracks()[1].props.drum_map.as_deref(), Some("Studio kit"));
+    let names: Vec<String> = rig.editor().rows.iter().map(|r| r.name.clone()).collect();
+    assert_eq!(names, ["Big kick", "Snare"]);
+    rig.frame(vec![], NONE);
+    assert!(
+        rig.texts().iter().any(|(_, t)| t.contains("drum-maps/broken.toml")),
+        "the status line reports the broken map: {:?}",
+        rig.texts()
+    );
+}
+
+#[test]
+fn look_at_the_editor() {
+    let (mut rig, _) = keys("editor-look", chords());
+    let e = rig.editor();
+    rig.look_at("piano-roll", e.zone);
+    rig.shortest_lower_zone();
+    rig.look_at("piano-roll-least", rig.editor().zone);
+    rig.app.session_mut().run("setting.theme", json!({ "value": "light" })).ok();
+    rig.app.run_menu("theme.toggle");
+    rig.frame(vec![], NONE);
+    rig.frame(vec![], NONE);
+    rig.look_at("piano-roll-light", rig.editor().zone);
+}
+
+#[test]
+fn look_at_the_drum_grid() {
+    let mut notes = Vec::new();
+    for step in 0..16 {
+        let at = step * PPQ / 4;
+        notes.push(Note::new(at, PPQ / 4, 42, if step % 2 == 0 { 100 } else { 60 }));
+        if step % 8 == 0 || step == 10 {
+            notes.push(Note::new(at, PPQ / 4, 36, 120));
+        }
+        if step % 8 == 4 {
+            notes.push(Note::new(at, PPQ / 4, 38, 110));
+        }
+    }
+    let (mut rig, _) = keys("editor-look-drums", Clip::new(notes, vec![]));
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    rig.look_at("drum-grid", rig.editor().zone);
+}

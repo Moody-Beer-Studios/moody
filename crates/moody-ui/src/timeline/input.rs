@@ -110,6 +110,9 @@ impl App {
             },
             // A plain click on one of several selected items selects just that one.
             Press::Item { id, moved: false, release, .. } | Press::TakeMove { id, moved: false, release, .. } => {
+                // A double click on a MIDI item opens the Editor on it.
+                self.clicked_item(id, now);
+                self.editor.focused = false;
                 let selection = &mut self.session.view_mut().selection;
                 match release {
                     Release::Only => (selection.items, selection.comps) = ([id].into(), BTreeSet::new()),

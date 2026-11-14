@@ -768,8 +768,7 @@ pre-roll hidden, takes) and capture of MIDI; notes drawn in the timeline; the Au
 panel's MIDI ports; the scan tells instruments from effects and the fx chooser shows them
 as a group of their own.
 
-**Known gaps**: no piano roll or drum grid yet (double-click and `⌘2` on a MIDI item do
-nothing); no controller lanes, device maps, MIDI out to hardware (`midi_out` is in the
+**Known gaps**: no controller lanes, device maps, MIDI out to hardware (`midi_out` is in the
 document only), MIDI export, or MIDI-specific comping; notes are not drawn while they are
 recorded; live MIDI is played at the start of the next block (up to a buffer late) rather
 than at its time; a VST3 instrument gets controllers once a block and no program changes;
@@ -782,6 +781,39 @@ time over a second off is taken as "now"); real instruments (CLAP and VST3 synth
 samplers: dialects, VST3 event buses, `IMidiMapping`, program changes); the feel of
 playing through thru at the buffer sizes used, and whether recorded notes land where they
 were played by ear; ports plugged in while running (listed again once a second).
+
+### The MIDI editors (I-1's piano roll, I-2, I-3)
+
+**Done**: the Editor in the lower zone (`⌘2`, the View menu, a double click on a MIDI
+item), fitted to the item on opening: a piano roll (keyboard, ruler on the project's
+grid, notes shaded by velocity, the playhead paging, the item's edges with hidden notes
+faint) and a drum grid for tracks that name a drum map (rows named by the map, hits as
+diamonds); Select (click, `⇧`/`⌘`, rubber band, move in time and pitch with snap, `⌥`
+copy, resize either end, a label of pitch and position while dragging), Draw (a note a
+grid step long, or as long as dragged; in the grid, toggling and painting hits), Erase,
+Split; `⇧` double-click (I-3); the velocity lane; keys (delete, nudge by grid or bar,
+semitone or octave, `⌘A`, `Q` at the head's strength); zoom and scroll as the timeline's,
+rows whole. Drum maps as `drum-maps/*.toml` with General MIDI built in, chosen per track
+(saved, undoable), problems reported with their line. New actions *Copy notes*, *Split
+notes*, *Add notes*, *Set the drum map*. Tests: the actions and the track's map in
+`moody-core`; map parsing in `moody-ui`; a window test for each gesture, key and tool in
+both views, the undo steps, opening by `⌘2` and double click, map rows from a file and a
+broken one reported, and the zone kept at its least height with 256 notes.
+
+**Known gaps (editors)**: one item at a time; no audio editor; clicking a key does not
+sound it (an audition to an unarmed track's instrument needs a new engine message, kept
+off the audio thread's allocations: left out); notes have no mute; velocity bars of notes
+that start together stand on one another (the tallest shows); the Editor's view is not
+linked to the timeline's and is not kept in the view file; its keys are not listed with
+the palette's shortcuts (which show the timeline's); no ghost notes of other items, no
+step input, no controller lanes in the editor; a drag that would put a note past the
+item's start keeps it there hidden rather than refusing.
+
+**Needs trying by hand (editors)**: the feel of dragging and drawing notes with a
+trackpad and a mouse, wheel and pinch zoom in the editor (the timeline's ⌘-release
+swallow is not copied), whether a 10-point row and the head's buttons suit real parts,
+editing while playing through a real instrument (heard at the next plan swap), and
+drum maps for real kits.
 
 **This completes the live-rig use case: click, stems and pedal automation from one project.**
 

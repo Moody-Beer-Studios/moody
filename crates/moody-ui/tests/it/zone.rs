@@ -329,3 +329,27 @@ fn a_panel_hidden_or_switched_while_its_edge_is_held_lets_go_of_it() {
         rig.frame(vec![], NONE);
     }
 }
+
+#[test]
+fn the_editor_with_many_notes_keeps_to_its_room_as_a_piano_roll_and_a_drum_grid() {
+    use moody_model::{Clip, Item, Note, Op, PPQ};
+    let mut rig = Rig::with_tracks("zone-editor", &["audio"]);
+    let name = "An instrument track with a name far too long for the editor's head";
+    rig.app.session_mut().run("track.add_instrument", json!({ "kind": "", "name": name })).unwrap();
+    // Sixteen bars of sixteenths over five octaves, and hits on pitches no map names.
+    let notes = (0..256).map(|n| Note::new(n * PPQ / 4, PPQ / 4, 30 + (n * 7 % 61) as u8, 20 + (n * 13 % 100) as u8));
+    let item = Item::new_midi(Clip::new(notes.collect(), Vec::new()), 0.0, 32.0);
+    let (id, lane) = (item.id, rig.tracks()[1].lanes[0].id);
+    rig.app.session_mut().edit("Add", |t| t.apply(Op::InsertItem { lane, item })).unwrap();
+    rig.app.session_mut().view_mut().selection.items = [id].into();
+    rig.key(Key::Num2, CMD);
+    assert_eq!(rig.app.editor_item(), Some(id));
+    keeps_to_its_room(&mut rig, "the piano roll");
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    assert!(rig.editor().drums);
+    keeps_to_its_room(&mut rig, "the drum grid");
+    // With nothing selected it says so, inside the zone.
+    rig.app.session_mut().view_mut().selection.items.clear();
+    rig.frame(vec![], NONE);
+    keeps_to_its_room(&mut rig, "the Editor with nothing to edit");
+}

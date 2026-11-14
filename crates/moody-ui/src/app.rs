@@ -396,6 +396,8 @@ pub struct App {
     pub(crate) inplace: crate::inplace::InPlaces,
     pub(crate) devices_panel: crate::audio::AudioPanel,
     pub(crate) click: crate::clickedit::ClickPanel,
+    /// The MIDI editor: the item it edits, its view, its gesture and the drum maps (`editor/`).
+    pub(crate) editor: crate::editor::EditorPanel,
     /// The Media panel, with what is offline and the relink or collect running.
     pub(crate) files: crate::mediapanel::MediaPanel,
     /// Whether revealing a rendered file shows it in the Finder; the tests leave it off.
@@ -501,6 +503,7 @@ impl App {
             inplace: Default::default(),
             devices_panel: Default::default(),
             click: Default::default(),
+            editor: Default::default(),
             files: Default::default(),
             finder,
             crossfade_click: None,
@@ -1588,7 +1591,9 @@ impl App {
         let settings = self.settings.problems.iter().map(|p| format!("settings.toml: {p}"));
         let themes = self.theme_problems.iter().map(|p| format!("theme {}: {p}", self.settings.text("theme")));
         let macros = self.macros.problems.iter().map(|p| format!("macros.toml: {p}"));
-        self.keymap.problems.iter().map(|p| format!("keymap.toml: {p}")).chain(macros).chain(settings).chain(themes).collect()
+        let drums = self.drum_map_problems().iter().cloned();
+        let keymap = self.keymap.problems.iter().map(|p| format!("keymap.toml: {p}"));
+        keymap.chain(macros).chain(drums).chain(settings).chain(themes).collect()
     }
 
     /// Writes a setting to the settings file and applies it.
@@ -1662,6 +1667,7 @@ impl App {
             "palette.open" => self.open_palette(),
             "keymap.open_file" => self.open_keymap_file(),
             "macros.open_file" => self.open_macros_file(),
+            "drum_maps.open_file" => self.open_drum_map_file(),
             id if id.starts_with(moody_core::MACRO_PREFIX) => self.run_macro(id),
             "settings.open_file" => self.open_text_file(self.settings_path.clone(), settings::HEADER, "settings"),
             "theme.toggle" => {
@@ -1673,6 +1679,8 @@ impl App {
                 self.change_setting(key, &args["value"]);
             }
             "view.toggle_mixer" => self.toggle_lower(Lower::Mixer),
+            "view.toggle_editor" => self.toggle_editor(),
+            id if id.starts_with("editor.") => self.editor_command(id, &args),
             id if id.starts_with("render.") => self.render_command(id, &args),
             "monitor.add_fx" | "monitor.remove_fx" | "monitor.toggle_fx_bypass" => self.monitor_fx_command(id, &args),
             id if id.starts_with("audio.") || id.starts_with("monitor.") => self.audio_command(id, &args),
@@ -1748,7 +1756,8 @@ impl App {
             self.session.cancel_preview();
             self.press = Press::None;
             self.mixer.press = crate::mixer::MixPress::None;
-        } else if self.zone_grip_escape() || self.mixer_escape() {
+            self.editor_escape();
+        } else if self.zone_grip_escape() || self.mixer_escape() || self.editor_escape() {
         } else if matches!(self.press, Press::Header { .. }) {
             self.press = Press::None;
         } else if let Press::Grip { before, .. } = &self.press {
@@ -1817,6 +1826,8 @@ impl App {
                     event => event,
                 })
                 .collect();
+            // Keys go to the editor while the last press was in it (`Context::MidiEditor`).
+            let context = if self.editor_focused() { Context::MidiEditor } else { Context::Timeline };
             for event in &events {
                 let egui::Event::Key { key, physical_key, pressed, repeat, modifiers } = event else { continue };
                 // Keys are told apart by where they are, not by what they type: with ⇧ the
@@ -1850,7 +1861,7 @@ impl App {
                 {
                     continue;
                 }
-                let Some(bind) = self.keymap.lookup(Chord::of(*modifiers, key), Context::Timeline) else { continue };
+                let Some(bind) = self.keymap.lookup(Chord::of(*modifiers, key), context) else { continue };
                 if bind.action == GLIDE {
                     if !self.held.contains(&key) {
                         self.held.push(key);
@@ -2043,6 +2054,8 @@ impl App {
         self.watch_keymap(now);
         self.watch_macros(now);
         self.watch_config(now);
+        let drum_maps = self.drum_maps_dir();
+        self.editor.maps.watch(&drum_maps, now);
         if self.measuring.as_ref().is_some_and(|m| Instant::now() >= m.until) {
             self.finish_measuring();
         }
@@ -2393,6 +2406,8 @@ pub struct Layout {
     /// The foot of the track list, while tracks are hidden or a visibility set is shown
     /// (T-10, T-8): a click on it shows them all.
     pub foot: Option<egui::Rect>,
+    /// Where the Editor's parts are, while the lower zone shows it.
+    pub editor: Option<crate::editor::EditorLayout>,
 }
 
 impl App {
@@ -2445,6 +2460,7 @@ impl App {
             headers: self.track_rows().iter().map(|r| self.header_layout(self.lanes, r)).collect(),
             automation: self.auto_rows(self.lanes),
             foot: self.foot_rect(),
+            editor: self.editor_layout(),
         }
     }
 

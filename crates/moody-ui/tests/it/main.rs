@@ -9,6 +9,7 @@ mod budget;
 mod builtins;
 mod capture;
 mod click;
+mod editor;
 mod formats;
 mod freeze;
 mod inplace;

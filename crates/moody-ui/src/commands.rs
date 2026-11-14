@@ -63,6 +63,12 @@ const RELINK_PARAMS: &[Param] = &[
 const MONITOR_ADD_PARAMS: &[Param] = &[Param::text("kind", "One of Moody's own fx, such as \"eq\"", None)];
 const MONITOR_FX_PARAMS: &[Param] = &[Param::text("fx", "A monitor fx's id", None)];
 
+/// How far the editor's arrow keys move notes: steps of its grid, or bars.
+const NUDGE_PARAMS: &[Param] = &[
+    Param::num("steps", "Steps of the editor's grid; negative is earlier", Some(0.0)),
+    Param::num("bars", "Bars; negative is earlier", Some(0.0)),
+];
+
 /// The track a freeze command works on (T-7).
 const TRACK_PARAMS: &[Param] = &[Param::text("track", "A track's id; empty is the selected tracks", Some(""))];
 
@@ -91,6 +97,10 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("project.save", "Save", "write, store"),
     command(OPEN_COPY, "Open a copy", "locked, read-only, duplicate, save as, another moody"),
     command("view.toggle_mixer", "Show or hide the mixer", "mixer, console, faders, strips, channels, lower zone"),
+    command("view.toggle_editor", "Show or hide the editor", "piano roll, drum grid, midi editor, notes, edit notes, lower zone"),
+    command("editor.select_all", "Select every note in the editor", "all notes, select all, midi"),
+    with("editor.nudge", "Nudge notes by the editor's grid", "move notes, arrow keys, shift notes, midi", NUDGE_PARAMS),
+    command("editor.quantize", "Quantize to the editor's grid", "snap notes, timing, quantise, midi"),
     command("render.panel", "Render…", "export, bounce, mixdown, stems, files, render panel, lower zone"),
     command("render.start", "Render the ticked files", "export, bounce, go, render matrix"),
     command("render.master", "Render master", "export, bounce, mixdown, master, wav, flac"),
@@ -186,6 +196,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     with("monitor.set_level", "Set the monitor level", "monitor section, volume, speakers, headphones", MONITOR_LEVEL_PARAMS),
     command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
     command("macros.open_file", "Edit macros", "macro, macros file, steps, sequence, automate, batch"),
+    command("drum_maps.open_file", "Edit drum maps", "drum map, drum grid, kit, note names, rows, drums"),
     command("settings.open_file", "Edit settings", "preferences, options, configuration, settings file"),
     command("theme.toggle", "Switch between dark and light theme", "dark mode, light mode, appearance, colours"),
     command("plugins.rescan", "Rescan plug-ins", "clap, plugins, effects, scan, refresh, install"),

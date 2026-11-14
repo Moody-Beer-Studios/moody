@@ -12,8 +12,7 @@ use crate::mixer::MIN_LOWER_H;
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
 
-/// What the lower zone shows: one panel at a time (DESIGN §3). The Editor will be one more
-/// of these, taking the same place, height and toggle.
+/// What the lower zone shows: one panel at a time (DESIGN §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Lower {
     /// The mixer (`mixer/`).
@@ -26,10 +25,12 @@ pub(crate) enum Lower {
     Click,
     /// The Media panel (`mediapanel.rs`).
     Media,
+    /// The MIDI editor: piano roll or drum grid (`editor/`).
+    Editor,
 }
 
 impl Lower {
-    pub const ALL: [Lower; 5] = [Lower::Mixer, Lower::Render, Lower::Audio, Lower::Click, Lower::Media];
+    pub const ALL: [Lower; 6] = [Lower::Mixer, Lower::Render, Lower::Audio, Lower::Click, Lower::Media, Lower::Editor];
 
     /// As the view file keeps it.
     pub fn name(self) -> &'static str {
@@ -39,6 +40,7 @@ impl Lower {
             Lower::Audio => "audio",
             Lower::Click => "click",
             Lower::Media => "media",
+            Lower::Editor => "editor",
         }
     }
 
@@ -290,6 +292,7 @@ impl App {
             Lower::Audio => self.audio_panel(ui, &painter, zone),
             Lower::Click => self.click_panel(ui, &painter, zone),
             Lower::Media => self.media_panel(ui, &painter, zone),
+            Lower::Editor => self.editor_panel(ui, &painter, zone),
         }
     }
 }
