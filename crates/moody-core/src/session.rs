@@ -47,6 +47,9 @@ pub struct View {
     pub set: Option<SetId>,
     /// Whether items show their transients (D-8).
     pub transients_shown: bool,
+    /// Edit groups let their tracks be edited one at a time (D-7). Not saved, so a project
+    /// always opens with its groups at work.
+    pub groups_suspended: bool,
 }
 
 impl View {
@@ -170,6 +173,9 @@ pub struct Txn<'a> {
     inverses: Vec<Op>,
     /// The edits that were applied, in order.
     forwards: Vec<Op>,
+    /// While an action locked to edit groups runs: the counterparts of the selection,
+    /// which the selection's accessors hand out with it (`groups.rs`).
+    pub(crate) reach: Option<crate::groups::Reach>,
 }
 
 impl Txn<'_> {
@@ -250,26 +256,40 @@ impl Txn<'_> {
         self.project.composition(self.view.composition).expect("the view always shows an existing composition")
     }
 
-    /// The selected items with their track and lane, in track order, then by start.
+    /// The selected items with their track and lane, in track order, then by start. While
+    /// an action locked to edit groups runs, their counterparts too.
     pub fn selected_items(&self) -> Vec<Placed> {
-        self.items().into_iter().filter(|p| self.view.selection.items.contains(&p.item.id)).collect()
+        self.items().into_iter().filter(|p| self.chosen(p.item.id)).collect()
+    }
+
+    fn chosen(&self, id: ItemId) -> bool {
+        self.view.selection.items.contains(&id) || self.reach.as_ref().is_some_and(|r| r.items.contains(&id))
+    }
+
+    fn chosen_comp(&self, id: CompId) -> bool {
+        self.view.selection.comps.contains(&id) || self.reach.as_ref().is_some_and(|r| r.comps.contains(&id))
+    }
+
+    /// The selected item a counterpart stands beside, while an action locked to edit
+    /// groups runs: what a cut at its transients goes by.
+    pub(crate) fn leader(&self, id: ItemId) -> ItemId {
+        self.reach.as_ref().and_then(|r| r.leader.get(&id)).copied().unwrap_or(id)
     }
 
     /// The selected items and the takes of the selected comps, each once, in track order,
     /// then by start: what the actions that move, copy, cut or remove things work on.
     pub fn selected_with_comps(&self) -> Vec<Placed> {
-        let selection = &self.view.selection;
         let tracks = self.composition().tracks_flat();
-        let comps = tracks.iter().flat_map(|(t, _)| t.comps.iter()).filter(|c| selection.comps.contains(&c.id));
+        let comps = tracks.iter().flat_map(|(t, _)| t.comps.iter()).filter(|c| self.chosen_comp(c.id));
         let members: Vec<ItemId> = comps.flat_map(|c| c.items.iter().copied()).collect();
-        self.items().into_iter().filter(|p| selection.items.contains(&p.item.id) || members.contains(&p.item.id)).collect()
+        self.items().into_iter().filter(|p| self.chosen(p.item.id) || members.contains(&p.item.id)).collect()
     }
 
     /// The selected comps of the composition being edited, with their tracks, in order.
     pub fn selected_comps(&self) -> Vec<(TrackId, Comp)> {
         let tracks = self.composition().tracks_flat();
         let comps = tracks.iter().flat_map(|(t, _)| t.comps.iter().map(move |c| (t.id, c)));
-        comps.filter(|(_, c)| self.view.selection.comps.contains(&c.id)).map(|(t, c)| (t, c.clone())).collect()
+        comps.filter(|(_, c)| self.chosen_comp(c.id)).map(|(t, c)| (t, c.clone())).collect()
     }
 
     /// Every item of the composition being edited, in track order, then by start.
@@ -307,6 +327,7 @@ impl Session {
                 hidden: BTreeSet::new(),
                 set: None,
                 transients_shown: false,
+                groups_suspended: false,
             },
             undo: Vec::new(),
             redo: Vec::new(),
@@ -455,12 +476,13 @@ impl Session {
 
     fn run_now(&mut self, id: &str, args: serde_json::Value) -> Result<(), Error> {
         let def = *self.action(id).ok_or_else(|| Error::UnknownAction(id.into()))?;
-        let args = Args::parse(def.params, &args).map_err(|why| Error::Args { action: def.id, why })?;
+        let raw = args;
+        let args = Args::parse(def.params, &raw).map_err(|why| Error::Args { action: def.id, why })?;
         if !(def.enabled)(self) {
             return Err(Error::Disabled(def.id));
         }
         match def.run {
-            Run::Edit(f) => self.transact(def.title, |txn| f(txn, &args)),
+            Run::Edit(f) => self.transact(def.title, |txn| crate::groups::run(txn, &def, f, &raw, &args)),
             Run::Direct(f) => f(self, &args),
         }
     }
@@ -540,6 +562,7 @@ impl Session {
             analysis: &self.analysis,
             inverses: Vec::new(),
             forwards: Vec::new(),
+            reach: None,
         };
         let result = f(&mut txn).and_then(|value| txn.fit_comps(&takes).map(|()| value));
         let result = result.and_then(|value| frozen.as_ref().map_or(Ok(()), |f| f.check(&txn.forwards)).map(|()| value));

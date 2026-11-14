@@ -52,3 +52,4 @@ id!(FxId);
 id!(SendId);
 id!(AutoId);
 id!(SetId);
+id!(GroupId);

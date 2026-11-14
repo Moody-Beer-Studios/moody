@@ -126,6 +126,7 @@ impl Op {
                 check_output(props.master.output)?;
                 check_automation(&props.master.automation)?;
                 crate::visibility::check(&props.sets)?;
+                crate::groups::check(&props.groups)?;
                 let old = std::mem::replace(&mut project.composition_mut(id)?.props, props);
                 Ok(Op::SetComposition { id, props: old })
             }

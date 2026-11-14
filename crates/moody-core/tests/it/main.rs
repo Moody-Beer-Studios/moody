@@ -7,6 +7,7 @@ mod crossfades;
 mod document;
 mod formats;
 mod freeze;
+mod groups;
 mod items;
 mod journal;
 mod lock;

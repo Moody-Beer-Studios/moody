@@ -58,6 +58,9 @@ pub struct CompositionProps {
     /// them have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sets: Vec<crate::VisibilitySet>,
+    /// Edit groups (D-7). Documents from before them have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<crate::EditGroup>,
 }
 
 /// The one track type: it can hold items and child tracks (T-1).
@@ -400,6 +403,7 @@ impl Project {
                     sections: Vec::new(),
                     master: Master::default(),
                     sets: Vec::new(),
+                    groups: Vec::new(),
                 },
                 tracks: Vec::new(),
             }],

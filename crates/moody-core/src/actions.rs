@@ -557,8 +557,9 @@ pub fn standard() -> Vec<ActionDef> {
     actions.extend(crate::transients::actions());
     actions.extend(crate::levels::actions());
     actions.extend(crate::reverse::actions());
+    actions.extend(crate::groups::actions());
     for action in &mut actions {
-        let also = ALSO.iter().chain(crate::ripple::ALSO).find(|(id, _)| *id == action.id);
+        let also = ALSO.iter().chain(crate::ripple::ALSO).chain(crate::groups::ALSO).find(|(id, _)| *id == action.id);
         action.also = also.map_or("", |(_, words)| words);
     }
     debug_assert!(ALSO.iter().all(|(id, _)| actions.iter().any(|a| a.id == *id)), "ALSO names an action that does not exist");
@@ -845,7 +846,8 @@ fn block_move(t: &Txn, items: &[Placed], args: &Args) -> (f64, i64, Shown) {
     let (top, bottom) =
         items.iter().fold((i64::MAX, i64::MIN), |(a, b), p| (a.min(shown.row(p.track)), b.max(shown.row(p.track))));
     let seconds = args.num("seconds").max(-earliest);
-    let rows = (args.num("tracks").round() as i64).clamp(-top, shown.order.len() as i64 - 1 - bottom);
+    let mut rows = (args.num("tracks").round() as i64).clamp(-top, shown.order.len() as i64 - 1 - bottom);
+    rows = crate::groups::in_time_only(t, rows);
     (seconds, rows, shown)
 }
 

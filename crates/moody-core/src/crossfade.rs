@@ -92,12 +92,14 @@ fn item(t: &Txn, id: ItemId) -> Item {
 /// The crossfades whose two items are both selected.
 fn selected_pairs(t: &Txn) -> Vec<Crossfade> {
     let mut lanes: Vec<LaneId> = Vec::new();
-    for p in t.selected_items() {
+    let selected = t.selected_items();
+    for p in &selected {
         if !lanes.contains(&p.lane) {
             lanes.push(p.lane);
         }
     }
-    let chosen = &t.view.selection.items;
+    // With the counterparts in an edit group (`groups.rs`).
+    let chosen: std::collections::BTreeSet<ItemId> = selected.iter().map(|p| p.item.id).collect();
     let mut out = Vec::new();
     for lane in lanes {
         let Some((_, lane)) = t.project().lane(lane) else { continue };

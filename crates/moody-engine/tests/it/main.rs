@@ -10,6 +10,7 @@ mod capture;
 mod engine;
 mod formats;
 mod freeze;
+mod groups;
 mod mix;
 mod outputs;
 mod recorder;

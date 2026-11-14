@@ -110,9 +110,13 @@ fn split_at_transients(t: &mut Txn, _: &crate::Args) -> Result<(), Error> {
         return Err(Error::Refused(format!("the transients of {waiting} of the items are still being found")));
     }
     let mut cut = false;
-    for p in items {
+    for p in &items {
+        // A counterpart in an edit group is cut where the item it stands beside is, so the
+        // mics stay together (D-7).
+        let leader = t.leader(p.item.id);
+        let by = items.iter().find(|q| q.item.id == leader).map_or(&p.item, |q| &q.item);
         let mut rest = p.item.clone();
-        for at in find(t.analysis, &p.item) {
+        for at in find(t.analysis, by) {
             if !rest.can_split_at(at) {
                 continue;
             }
