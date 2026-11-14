@@ -28,7 +28,9 @@ pub fn of_item(analysis: &Analysis, item: &Item) -> Vec<f64> {
 pub fn of_item_at(analysis: &Analysis, item: &Item, sensitivity: f64) -> Vec<f64> {
     let (Some(offset), false) = (item.offset(), item.reversed) else { return Vec::new() };
     let rate = analysis.rate as f64;
-    let (from, to) = ((offset * rate).ceil().max(0.0) as u64, ((offset + item.len) * rate).ceil().max(0.0) as u64);
+    // The stretch of source it plays, through its warp (D-10).
+    let (first, last) = (item.warp.source(offset), item.warp.source(offset + item.len));
+    let (from, to) = ((first * rate).ceil().max(0.0) as u64, (last * rate).ceil().max(0.0) as u64);
     analysis.onsets_in(from, to, threshold(sensitivity)).filter_map(|o| item.time_of_source(o.frame as f64 / rate)).collect()
 }
 

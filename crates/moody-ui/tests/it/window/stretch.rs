@@ -112,3 +112,45 @@ fn stretch_and_clear_warp_are_in_the_item_menus() {
     rig.choose("Clear warp");
     assert!(rig.items(0)[0].warp.is_empty());
 }
+
+/// Hits played late or early of the sixteenths at 120 bpm (0.125 s apart).
+const LOOSE: [f64; 7] = [0.27, 0.74, 1.28, 1.73, 2.26, 2.77, 3.24];
+
+/// A 4 s, 48 kHz file of noise hits at `LOOSE`.
+fn loose_drums(name: &str) -> std::path::PathBuf {
+    let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let mut x = vec![0.0f32; 48_000 * 4];
+    let mut seed = 0x2545_f491_u32;
+    for at in LOOSE {
+        let start = (at * 48_000.0) as usize;
+        for (i, s) in x[start..].iter_mut().take(6_000).enumerate() {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            *s += 0.7 * ((seed as f32 / u32::MAX as f32) * 2.0 - 1.0) * (-(i as f32) / 700.0).exp();
+        }
+    }
+    let stereo: Vec<f32> = x.iter().flat_map(|s| [*s, *s]).collect();
+    moody_engine::save_wav(&path, 48_000, &stereo).unwrap();
+    path
+}
+
+#[test]
+fn quantize_from_the_palette_puts_the_hits_on_the_grid_where_they_are_drawn() {
+    let mut rig = Rig::open("stretch-quantize", vec![loose_drums("stretch-quantize.wav")]);
+    rig.analysed();
+    rig.key(Key::T, ALT);
+    rig.click(rig.at(0.5, 0, 0.6), NONE);
+    rig.palette("Quantize transients", &["", "", "", ""]);
+    assert_eq!(rig.undo_title().as_deref(), Some("Quantize transients"));
+    let item = rig.items(0)[0].clone();
+    let heard = rig.app.session().transients(&item).unwrap();
+    let grid = [0.25, 0.75, 1.25, 1.75, 2.25, 2.75, 3.25];
+    assert_eq!(heard.len(), grid.len(), "{heard:?}");
+    for (h, g) in heard.iter().zip(grid) {
+        assert!((h - g).abs() < 0.001, "{h} for {g}: {heard:?}");
+    }
+    // A warp marker on each hit, and the item says it is warped.
+    assert_eq!(markers(&item).len(), grid.len());
+    assert!(rig.texts_in(rig.item_rect(0, 0)).iter().any(|t| t.ends_with("· warped")));
+}

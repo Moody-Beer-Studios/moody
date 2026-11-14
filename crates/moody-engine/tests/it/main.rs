@@ -16,6 +16,7 @@ mod midi;
 mod midi_input;
 mod mix;
 mod outputs;
+mod quantize;
 mod recorder;
 mod recording_over;
 mod render;

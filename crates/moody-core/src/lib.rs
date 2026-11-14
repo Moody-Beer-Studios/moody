@@ -15,6 +15,7 @@ mod lock;
 mod macros;
 mod midi;
 mod mix;
+pub mod quantize;
 mod record;
 mod reverse;
 mod ripple;
@@ -35,6 +36,8 @@ pub use journal::Journal;
 pub use levels::loudness;
 pub use lock::{Held, Lock, host_name};
 pub use macros::{MACRO_PREFIX, Macro, MacroStep, Macros, Planned};
+/// What `Session::set_analysis` takes, for those that analyse a file themselves (tests).
+pub use moody_analysis::Analysis;
 pub use record::{
     Phase, Placement, Punch, Recorded, RecordedMidi, add_captures, add_captures_grouped, add_captures_with_midi, add_recordings,
     add_recordings_grouped, add_recordings_with_midi, placement,

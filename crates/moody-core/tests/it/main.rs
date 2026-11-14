@@ -15,6 +15,7 @@ mod lock;
 mod macros;
 mod midi;
 mod mix;
+mod quantize;
 mod ripple;
 mod seams;
 mod sections;

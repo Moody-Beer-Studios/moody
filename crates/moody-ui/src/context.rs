@@ -68,6 +68,7 @@ const ITEM: &[&str] = &[
     "item.set_fade_out",
     "-",
     "item.split_at_transients",
+    "item.quantize_transients",
     "item.set_transient_sensitivity",
     "transients.toggle",
     "-",

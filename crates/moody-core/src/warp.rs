@@ -152,7 +152,7 @@ fn frame(item: &Item, t: f64) -> Result<f64, Error> {
 
 /// `to` (the frame) for marker `i`, kept between its neighbours so that neither piece
 /// beside it plays faster or slower than `STRETCH_RANGE` allows.
-fn clamp_between(warp: &Warp, i: usize, to: f64) -> f64 {
+pub(crate) fn clamp_between(warp: &Warp, i: usize, to: f64) -> f64 {
     let m = warp.markers();
     let (l, me, r) = (m[i - 1], m[i], m[i + 1]);
     let (slow, fast) = STRETCH_RANGE;

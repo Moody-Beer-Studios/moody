@@ -100,6 +100,7 @@ const LOCKS: &[(&str, Lock)] = &[
     ("item.clear_warp", Sel),
     ("item.set_stretch", Sel),
     ("item.stretch_to", Ids(&["item"])),
+    ("item.quantize_transients", Sel),
 ];
 
 /// The other names of the group actions (see `ActionDef::also`).

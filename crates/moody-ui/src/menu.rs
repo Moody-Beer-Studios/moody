@@ -62,6 +62,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "transients.toggle",
                 "item.set_transient_sensitivity",
                 "item.split_at_transients",
+                "item.quantize_transients",
                 "cursor.next_transient",
                 "cursor.previous_transient",
             ],
