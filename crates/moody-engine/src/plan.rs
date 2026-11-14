@@ -6,6 +6,7 @@ use crate::click::ClickSamples;
 use crate::media::{Audio, Media};
 use crate::monitor::{Hear, Monitor};
 use crate::rack::{DelayCell, Edge, FxCell, Rack};
+use crate::warp::{GrainCache, Partners, PlanWarp};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{
@@ -224,6 +225,8 @@ pub(crate) enum PlanContent {
         offset: f64,
         /// Its stretch of the source is read from the end back (D-13).
         reversed: bool,
+        /// Played through these grains, from its unwarped frame (D-10).
+        warp: Option<PlanWarp>,
     },
     /// The clicks the item lets through, in order. A click that starts before the item is
     /// kept when its tail reaches into it, so that a split does not cut it short. Only
@@ -241,7 +244,7 @@ pub(crate) struct PlanClick {
 /// Resampling kernels are costly to build and depend only on the two rates, so they are
 /// kept between compiles.
 #[derive(Default)]
-pub struct KernelCache(HashMap<(u32, u64, Quality), Arc<Kernel>>);
+pub struct KernelCache(HashMap<(u32, u64, Quality), Arc<Kernel>>, GrainCache);
 
 impl KernelCache {
     fn get(&mut self, src_rate: u32, rate: f64, quality: Quality) -> Arc<Kernel> {
@@ -319,6 +322,10 @@ struct Compiler<'a> {
     sounds: HashMap<ClickSound, Arc<ClickSamples>>,
     /// How many outputs the device has; `None` for a render, which has every output.
     channels: Option<u16>,
+    /// The tracks of edit groups that play warped items, whose counterparts share a plan.
+    partners: Partners,
+    /// The track whose items are being compiled.
+    track: Option<TrackId>,
 }
 
 impl Compiler<'_> {
@@ -331,6 +338,7 @@ impl Compiler<'_> {
             None => track.pieces(self.audition),
         };
         let (mut items, mut post) = (Vec::new(), Vec::new());
+        self.track = Some(track.id);
         for piece in pieces.iter().filter(|piece| !piece.item.mute) {
             let Some(item) = self.item(piece, &pieces) else { continue };
             if piece.item.rendered { post.push(item) } else { items.push(item) }
@@ -352,11 +360,18 @@ impl Compiler<'_> {
             Content::Audio { source, offset } => {
                 let audio = self.media.get(*source)?.clone();
                 const NEAR: f64 = 1e-9;
-                let (first, last) = (*offset <= NEAR, offset + item.len >= audio.secs() - NEAR);
+                // A map that only slips the item plays as an unwarped one would.
+                let offset = &(offset + item.warp.plain().unwrap_or(0.0));
+                let ends = [item.start, item.end()].map(|t| item.source_at(t).unwrap_or(0.0));
+                let (first, last) = (ends[0].min(ends[1]) <= NEAR, ends[0].max(ends[1]) >= audio.secs() - NEAR);
                 let (start, end) = if item.reversed { (last, first) } else { (first, last) };
                 file_edges = (start && item.rendered, end && item.rendered);
                 let kernel = (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality));
-                PlanContent::Audio { audio, kernel, offset: *offset, reversed: item.reversed }
+                let warp = match self.track {
+                    Some(track) => crate::warp::plan(&mut self.kernels.1, self.media, &self.partners, track, item, &audio),
+                    None => None,
+                };
+                PlanContent::Audio { audio, kernel, offset: *offset, reversed: item.reversed, warp }
             }
             Content::Click(pattern) => {
                 let rate = self.rate;
@@ -393,7 +408,7 @@ impl Compiler<'_> {
         let Some(audio) = self.media.get(id).cloned() else { return Vec::new() };
         let kernel = (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality));
         let edge = Fade { len: 0.0, ..ANTI_CLICK };
-        let (end, content) = (audio.secs(), PlanContent::Audio { audio, kernel, offset: 0.0, reversed: false });
+        let (end, content) = (audio.secs(), PlanContent::Audio { audio, kernel, offset: 0.0, reversed: false, warp: None });
         vec![PlanItem { start: 0.0, end, gain: 1.0, fade_in: edge, fade_out: edge, outer: None, content, frozen: true }]
     }
 }
@@ -613,8 +628,22 @@ pub(crate) fn compile_metered(
     let mut plan = match project.composition(composition) {
         Some(composition) => {
             let tempo = &composition.props.tempo;
-            let compiler =
-                Compiler { media, rate, quality, kernels, audition, mutes, monitors, tempo, sounds: HashMap::new(), channels };
+            let partners = Partners::new(composition, audition);
+            let sounds = HashMap::new();
+            let compiler = Compiler {
+                media,
+                rate,
+                quality,
+                kernels,
+                audition,
+                mutes,
+                monitors,
+                tempo,
+                sounds,
+                channels,
+                partners,
+                track: None,
+            };
             build(composition, compiler, meters, &mut Lanes { touches, rate }, rack)
         }
         None => Plan::empty(rate),

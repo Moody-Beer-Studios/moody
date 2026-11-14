@@ -1,6 +1,7 @@
 //! The document. Plain data: positions are in seconds, levels in decibels, and nothing is
 //! stored in samples (ARCHITECTURE §4 to §6).
 
+use crate::warp::Warp;
 use crate::{
     Automation, ChannelFormat, ClickPattern, Comp, CompId, CompSeg, CompositionId, Error, FxSlot, ItemId, LaneId, Master, Output,
     Section, Send, SourceId, TempoMap, TrackId,
@@ -191,6 +192,11 @@ pub struct Item {
     /// plays after them, not through them again. Written only when set.
     #[serde(default, skip_serializing_if = "is_false")]
     pub rendered: bool,
+    /// Where it plays which second of its source (D-10), in its unwarped frame (see
+    /// `warp`): stretched between markers, with its pitch kept. Written only when it has
+    /// markers.
+    #[serde(default, skip_serializing_if = "Warp::is_empty")]
+    pub warp: Warp,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -648,6 +654,7 @@ impl Item {
             reversed: false,
             sensitivity: None,
             rendered: false,
+            warp: Warp::default(),
         }
     }
 
@@ -722,9 +729,14 @@ impl Item {
     /// the timeline.
     pub fn trimmed(&self, source_secs: f64, start: f64, end: f64) -> Item {
         // Where the source's start and end are on the timeline; reversed, its end is first.
+        // In the unwarped frame they are where the warp plays the source's first and last
+        // second (at 0 and `source_secs` without one).
+        let (first, last) = (self.warp.position(0.0), self.warp.position(source_secs));
         let (earliest, latest) = match self.content {
-            Content::Audio { offset, .. } if self.reversed => ((self.end() + offset - source_secs).max(0.0), self.end() + offset),
-            Content::Audio { offset, .. } => ((self.start - offset).max(0.0), self.start - offset + source_secs),
+            Content::Audio { offset, .. } if self.reversed => {
+                ((self.end() + offset - last).max(0.0), self.end() + offset - first)
+            }
+            Content::Audio { offset, .. } => ((self.start - offset + first).max(0.0), self.start - offset + last),
             // Notes have no end: what is outside the window is silence or hidden notes.
             Content::Click(_) | Content::Midi(_) => (0.0, f64::INFINITY),
         };
@@ -745,7 +757,7 @@ impl Item {
     pub fn cut_source(&mut self, whole: &Item, start: f64, end: f64) {
         let moved = if whole.reversed { whole.end() - end } else { start - whole.start };
         match (&mut self.content, whole.offset()) {
-            (Content::Audio { offset, .. }, Some(from)) => *offset = (from + moved).max(0.0),
+            (Content::Audio { offset, .. }, Some(from)) => *offset = (from + moved).max(whole.warp.position(0.0).min(0.0)),
             // The origin stays where it is: a MIDI item may start before it.
             (Content::Midi(midi), Some(from)) => midi.offset = from + moved,
             _ => {}
@@ -756,15 +768,28 @@ impl Item {
     /// from the end of its stretch when reversed.
     pub fn source_at(&self, t: f64) -> Option<f64> {
         let offset = self.offset()?;
+        Some(self.warp.source(if self.reversed { offset + self.end() - t } else { offset + t - self.start }))
+    }
+
+    /// Where in its unwarped frame (see `warp`) an audio item is at `t` on the timeline.
+    pub fn frame_at(&self, t: f64) -> Option<f64> {
+        let offset = self.offset()?;
         Some(if self.reversed { offset + self.end() - t } else { offset + t - self.start })
+    }
+
+    /// Where on the timeline the item is at `x` of its unwarped frame.
+    pub fn time_of_frame(&self, x: f64) -> Option<f64> {
+        let offset = self.offset()?;
+        Some(if self.reversed { self.end() - (x - offset) } else { self.start + x - offset })
     }
 
     /// Where on the timeline the audio item plays its source's second `s`, if it is in the
     /// item's stretch of it.
     pub fn time_of_source(&self, s: f64) -> Option<f64> {
         let offset = self.offset()?;
-        let t = if self.reversed { self.end() - (s - offset) } else { self.start + s - offset };
-        (s >= offset && s <= offset + self.len).then_some(t)
+        let x = self.warp.position(s);
+        let t = if self.reversed { self.end() - (x - offset) } else { self.start + x - offset };
+        (x >= offset && x <= offset + self.len).then_some(t)
     }
 
     /// Whether `next`, an audio item, plays on in its source from where this one stops,
@@ -776,6 +801,7 @@ impl Item {
                 a == b
                     && self.reversed == next.reversed
                     && self.rendered == next.rendered
+                    && self.warp == next.warp
                     && match self.reversed {
                         false => (bt - (at + self.len)).abs() < NEAR,
                         true => (at - (bt + next.len)).abs() < NEAR,

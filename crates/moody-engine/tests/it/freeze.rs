@@ -320,3 +320,25 @@ fn a_frozen_track_with_automated_fx_and_fader_nulls_against_the_live_one() {
     let (diff, peak) = automated_bass(true);
     assert!(diff < 1e-4 * peak, "frozen and live differ by {diff} (peak {peak})");
 }
+
+#[test]
+fn a_warped_item_in_an_edit_group_freezes_as_it_plays() {
+    // Two mics of a kit, warped alike: their plan is made from both (D-10), so the frozen
+    // track's render has to hear the other one too, silently.
+    let mut song = Song::new();
+    let kick = song.track("Kick", 0.1, 1.5, 7, |p| p.fx = vec![fx("eq", &[("gain_2", 4.0)])]);
+    let room = song.track("Room", 0.1, 1.5, 9, |_| {});
+    song.project.compositions[0].props.groups = vec![EditGroup::new("Kit", vec![kick, room])];
+    for track in [kick, room] {
+        let mut item = song.project.track(track).unwrap().lanes[0].items[0].clone();
+        item.warp =
+            Warp(vec![WarpMarker { at: 0.0, src: 0.0 }, WarpMarker { at: 0.6, src: 0.7 }, WarpMarker { at: 1.5, src: 1.5 }]);
+        Op::SetItem(item).apply(&mut song.project).unwrap();
+    }
+    let live = song.master(builtins());
+    let dir = tempfile::tempdir().unwrap();
+    song.freeze(kick, dir.path());
+    let frozen = song.master(builtins());
+    let (diff, peak) = residue(&live, &frozen);
+    assert!(peak > 0.1 && diff < 1e-5, "frozen and live differ by {diff} (peak {peak})");
+}

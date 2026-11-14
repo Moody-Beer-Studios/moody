@@ -162,7 +162,9 @@ pub fn job(project: &Project, track: TrackId, runs: &[Run], paths: &[PathBuf], r
     let mut props = composition.props.clone();
     props.master = Master::default();
     let mut solo = project.clone();
-    solo.compositions = vec![Composition { id: composition.id, props, tracks: vec![alone] }];
+    // The tracks it shares warped items with in an edit group come along, silent (D-10).
+    let tracks = [vec![alone], crate::warp::guides(composition, track)].concat();
+    solo.compositions = vec![Composition { id: composition.id, props, tracks }];
     let settings = Settings {
         format: Format::Wav,
         depth: Depth::Float32,

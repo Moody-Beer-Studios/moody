@@ -15,6 +15,7 @@ pub mod ripple;
 mod section;
 mod tempo;
 mod visibility;
+pub mod warp;
 
 pub use automation::{
     AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, Automation, FADER_FLOOR_DB, FADER_TOP_DB, Law, fader_db, fader_pos,
@@ -33,6 +34,7 @@ pub use project::{
 pub use section::Section;
 pub use tempo::{BPM_RANGE, Signature, TempoMap, TempoPoint};
 pub use visibility::VisibilitySet;
+pub use warp::{MARKER_GAP, STRETCH_RANGE, Warp, WarpMarker};
 
 use std::fmt;
 

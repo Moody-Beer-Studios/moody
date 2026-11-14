@@ -940,8 +940,8 @@ fn play(items: &[PlanItem], shift: f64, l: &mut [f32], r: &mut [f32], g: &mut [f
         } else {
             g[a..b].fill(item.gain);
         }
-        let (audio, kernel, offset, reversed) = match &item.content {
-            PlanContent::Audio { audio, kernel, offset, reversed } => (audio, kernel, *offset, *reversed),
+        let (audio, kernel, offset, reversed, warp) = match &item.content {
+            PlanContent::Audio { audio, kernel, offset, reversed, warp } => (audio, kernel, *offset, *reversed, warp),
             PlanContent::Click { clicks, sound } => {
                 // The first click still sounding at the block's start.
                 let tail = sound.secs();
@@ -974,6 +974,22 @@ fn play(items: &[PlanItem], shift: f64, l: &mut [f32], r: &mut [f32], g: &mut [f
         };
         let Some(left) = audio.channels.first() else { continue };
         let right = audio.channels.get(1);
+        if let Some(warp) = warp {
+            play_warped(
+                warp,
+                kernel.as_deref(),
+                left,
+                right.map(Vec::as_slice),
+                base,
+                dir * src_rate / rate,
+                src_rate,
+                (a, b),
+                g,
+                l,
+                r,
+            );
+            continue;
+        }
         match kernel {
             Some(kernel) => {
                 let step = dir * src_rate / rate;
@@ -998,6 +1014,56 @@ fn play(items: &[PlanItem], shift: f64, l: &mut [f32], r: &mut [f32], g: &mut [f
                 }
             }
         }
+    }
+}
+
+/// Adds a warped item's frames `a..b` into `l` and `r` (D-10): frame `i` is what its grains
+/// hear at `(base + i * step) / src_rate` of its unwarped frame, each grain read at its own
+/// pitch from `left` and `right`, through the resampler when there is a `kernel`. Where two
+/// grains read alike (unity) the sum is the source itself, to the bit.
+#[allow(clippy::too_many_arguments)]
+fn play_warped(
+    warp: &crate::warp::PlanWarp,
+    kernel: Option<&moody_dsp::resample::Kernel>,
+    left: &[f32],
+    right: Option<&[f32]>,
+    base: f64,
+    step: f64,
+    src_rate: f64,
+    (a, b): (usize, usize),
+    g: &[f32],
+    l: &mut [f32],
+    r: &mut [f32],
+) {
+    let mut hint = 0;
+    let direct = |data: &[f32], p: f64| {
+        let p = p as isize;
+        if p >= 0 && (p as usize) < data.len() { data[p as usize] } else { 0.0 }
+    };
+    for i in a..b {
+        let p = base + i as f64 * step;
+        let Some(read) = warp.grains.at(p / src_rate + warp.ahead, &mut hint) else { continue };
+        let (x, y) = match kernel {
+            Some(k) => {
+                let mix = |data: &[f32]| {
+                    let first = k.sample(data, p + read.a);
+                    if read.weight == 0.0 { first } else { first + read.weight * (k.sample(data, p + read.b) - first) }
+                };
+                let x = mix(left);
+                (x, right.map_or(x, mix))
+            }
+            None => {
+                let p = p.round();
+                let mix = |data: &[f32]| {
+                    let first = direct(data, p + read.a);
+                    if read.weight == 0.0 { first } else { first + read.weight * (direct(data, p + read.b) - first) }
+                };
+                let x = mix(left);
+                (x, right.map_or(x, mix))
+            }
+        };
+        l[i] += g[i] * x;
+        r[i] += g[i] * y;
     }
 }
 

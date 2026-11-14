@@ -21,6 +21,7 @@ mod rack;
 mod recorder;
 pub mod render;
 pub mod sim;
+mod warp;
 
 pub use capture::{CAPTURE_SECS, CaptureSpec, Captured, MIN_PIECE_SECS, capture_bytes};
 pub use device::Load;

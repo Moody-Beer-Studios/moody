@@ -1,0 +1,201 @@
+//! Warped items as they are heard (D-10): an unwarped item, or one whose map only slips
+//! it, sounds exactly as before; a stretched one keeps its pitch and its length; the
+//! halves of a split play on into each other; a render from the middle is the whole's
+//! middle; reversed, it is the forward render backwards; and two grouped tracks playing
+//! one file in opposite polarity through the same map cancel to silence. Renders run the
+//! processor, which aborts on any allocation (B-5).
+
+use moody_engine::{Audio, KernelCache, Media, Quality, compile, render};
+use moody_model::*;
+use std::f64::consts::TAU;
+use std::sync::Arc;
+
+const RATE: u32 = 48_000;
+
+/// A tone with a click every 0.3 s, the same on every run.
+fn material(rate: u32, secs: f64, hz: f64) -> Vec<f32> {
+    let n = (rate as f64 * secs) as usize;
+    let mut x = 0x2545_f491_u32;
+    (0..n)
+        .map(|i| {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            let t = i as f64 / rate as f64;
+            let since = t % 0.3;
+            let click = if since < 0.01 { (-since * 400.0).exp() * ((x as f64 / u32::MAX as f64) * 2.0 - 1.0) } else { 0.0 };
+            (0.3 * (TAU * hz * t).sin() + 0.5 * click) as f32
+        })
+        .collect()
+}
+
+struct Song {
+    project: Project,
+    media: Media,
+    source: SourceId,
+    tracks: Vec<(TrackId, LaneId)>,
+}
+
+impl Song {
+    /// `tracks` tracks and one source of `channels` channels at `rate`, 6 s long.
+    fn new(rate: u32, channels: usize, tracks: usize) -> Self {
+        let mut project = Project::new();
+        let source = SourceId::new();
+        let audio: Vec<Vec<f32>> = (0..channels).map(|c| material(rate, 6.0, 220.0 + 110.0 * c as f64)).collect();
+        let frames = audio[0].len() as u64;
+        Op::AddSource(Source { id: source, path: String::new(), hash: String::new(), rate, channels: channels as u16, frames })
+            .apply(&mut project)
+            .unwrap();
+        let mut media = Media::new();
+        media.insert(source, Audio { rate, channels: audio });
+        let mut ids = Vec::new();
+        for n in 0..tracks {
+            let track = Track::new(format!("T{n}"));
+            ids.push((track.id, track.lanes[0].id));
+            let slot = TrackSlot { parent: Parent::Composition(project.compositions[0].id), index: n };
+            Op::InsertTrack { slot, track }.apply(&mut project).unwrap();
+        }
+        Self { project, media, source, tracks: ids }
+    }
+
+    fn put(&mut self, track: usize, item: Item) {
+        Op::InsertItem { lane: self.tracks[track].1, item }.apply(&mut self.project).unwrap();
+    }
+
+    fn set(&mut self, item: Item) {
+        Op::SetItem(item).apply(&mut self.project).unwrap();
+    }
+
+    /// Left and right of an offline render from `from` to `to` at 48 kHz.
+    fn render(&self, from: f64, to: f64) -> (Vec<f32>, Vec<f32>) {
+        let id = self.project.compositions[0].id;
+        let plan = compile(&self.project, id, &self.media, RATE as f64, Quality::Offline, &mut KernelCache::default());
+        let out = render(Arc::new(plan), from, to);
+        (out.iter().step_by(2).copied().collect(), out.iter().skip(1).step_by(2).copied().collect())
+    }
+}
+
+/// An item 3 s long from 1 s on, playing the source from 0.5 s through markers that put
+/// what was at 1.5 s at 1.2 s (faster, then slower).
+fn warped(source: SourceId) -> Item {
+    let mut item = Item::new(source, 1.0, 3.0, 0.5);
+    item.warp = Warp(vec![WarpMarker { at: 0.5, src: 0.5 }, WarpMarker { at: 1.2, src: 1.5 }, WarpMarker { at: 3.5, src: 3.5 }]);
+    item
+}
+
+fn worst(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0, f32::max)
+}
+
+#[test]
+fn an_item_whose_map_does_not_stretch_sounds_exactly_as_before() {
+    let mut song = Song::new(RATE, 2, 1);
+    let item = Item::new(song.source, 1.0, 3.0, 0.5);
+    song.put(0, item.clone());
+    let before = song.render(0.0, 5.0);
+    // Markers on the unwarped line: nothing is stretched.
+    let mut on_line = item.clone();
+    on_line.warp = Warp(vec![WarpMarker { at: 0.5, src: 0.5 }, WarpMarker { at: 2.0, src: 2.0 }]);
+    song.set(on_line);
+    assert_eq!(song.render(0.0, 5.0), before);
+    // A map that only slips is the slip, to the bit.
+    let mut slipped = item.clone();
+    slipped.warp = Warp(vec![WarpMarker { at: 0.5, src: 0.7 }, WarpMarker { at: 2.0, src: 2.2 }]);
+    song.set(slipped);
+    let mut slip = item.clone();
+    slip.content = Content::Audio { source: song.source, offset: 0.7 };
+    let heard = song.render(0.0, 5.0);
+    song.set(slip);
+    assert_eq!(heard, song.render(0.0, 5.0));
+}
+
+/// The frequency of a steady tone, from its rising zero crossings.
+fn frequency(x: &[f32]) -> f64 {
+    let ups: Vec<f64> = (1..x.len())
+        .filter(|i| x[i - 1] < 0.0 && x[*i] >= 0.0)
+        .map(|i| i as f64 - 1.0 + x[i - 1] as f64 / (x[i - 1] - x[i]) as f64)
+        .collect();
+    (ups.len() - 1) as f64 * RATE as f64 / (ups[ups.len() - 1] - ups[0])
+}
+
+#[test]
+fn a_stretched_tone_keeps_its_pitch_on_the_source_rate_and_resampled() {
+    for rate in [RATE, 44_100] {
+        let mut song = Song::new(rate, 1, 1);
+        // A plain tone, no clicks: 2 s of it heard over 3 s.
+        let tone: Vec<f32> =
+            (0..rate as usize * 6).map(|i| (0.5 * (TAU * 440.0 * i as f64 / rate as f64).sin()) as f32).collect();
+        song.media.insert(song.source, Audio { rate, channels: vec![tone] });
+        let mut item = Item::new(song.source, 1.0, 3.0, 0.5);
+        item.warp = Warp(vec![WarpMarker { at: 0.5, src: 0.5 }, WarpMarker { at: 3.5, src: 2.5 }]);
+        song.put(0, item);
+        let (left, _) = song.render(0.0, 5.0);
+        let f = frequency(&left[(1.2 * RATE as f64) as usize..(3.8 * RATE as f64) as usize]);
+        assert!((f / 440.0 - 1.0).abs() < 0.002, "{rate}: {f}");
+        // Silent outside the item, sounding to its end.
+        assert!(left[..(0.99 * RATE as f64) as usize].iter().all(|v| *v == 0.0));
+        assert!(left[(3.9 * RATE as f64) as usize..(3.99 * RATE as f64) as usize].iter().any(|v| v.abs() > 0.3));
+        assert!(left[(4.01 * RATE as f64) as usize..].iter().all(|v| *v == 0.0));
+    }
+}
+
+#[test]
+fn the_halves_of_a_split_warped_item_play_as_the_whole_did() {
+    let mut song = Song::new(RATE, 2, 1);
+    let item = warped(song.source);
+    song.put(0, item.clone());
+    let whole = song.render(0.0, 5.0);
+    let (left, right) = item.split_at(2.345);
+    song.set(left);
+    song.put(0, right);
+    let split = song.render(0.0, 5.0);
+    assert_eq!(worst(&whole.0, &split.0), 0.0);
+    assert_eq!(worst(&whole.1, &split.1), 0.0);
+}
+
+#[test]
+fn a_render_from_the_middle_hears_what_the_whole_render_does_there() {
+    let mut song = Song::new(RATE, 2, 1);
+    song.put(0, warped(song.source));
+    let whole = song.render(0.0, 5.0);
+    // On a frame of the song, as a render from a place starts.
+    let from = 97_781.0 / RATE as f64;
+    let part = song.render(from, 5.0);
+    let skip = (from * RATE as f64).round() as usize;
+    assert_eq!(worst(&whole.0[skip..skip + part.0.len() - 1], &part.0[..part.0.len() - 1]), 0.0);
+}
+
+#[test]
+fn a_reversed_warped_item_is_its_forward_render_backwards() {
+    let mut song = Song::new(RATE, 1, 1);
+    let item = warped(song.source);
+    song.put(0, item.clone());
+    let forward = song.render(1.0, 4.0).0;
+    song.set(Item { reversed: true, ..item });
+    let backward = song.render(1.0, 4.0).0;
+    let n = forward.len();
+    let edge = 96;
+    let error = (edge..n - edge).map(|i| (forward[i] - backward[n - 1 - i]).abs()).fold(0.0, f32::max);
+    assert_eq!(error, 0.0);
+}
+
+#[test]
+fn two_grouped_tracks_through_one_map_in_opposite_polarity_cancel() {
+    let mut song = Song::new(RATE, 1, 2);
+    let (a, b) = (song.tracks[0].0, song.tracks[1].0);
+    song.project.compositions[0].props.groups = vec![EditGroup::new("Kit", vec![a, b])];
+    let item = warped(song.source);
+    song.put(0, item.clone());
+    song.put(1, Item { id: ItemId::new(), ..item });
+    song.project.compositions[0].tracks[1].props.phase = true;
+    let (l, r) = song.render(0.0, 5.0);
+    let loudest = l.iter().chain(&r).fold(0.0f32, |m, v| m.max(v.abs()));
+    assert_eq!(loudest, 0.0);
+    // While one sample of slip on one of them is loud.
+    let mut slipped = song.project.compositions[0].tracks[1].lanes[0].items[0].clone();
+    slipped.content = Content::Audio { source: song.source, offset: 0.5 + 1.0 / RATE as f64 };
+    slipped.warp = slipped.warp.shifted(1.0 / RATE as f64);
+    song.set(slipped);
+    let (l, _) = song.render(0.0, 5.0);
+    assert!(l.iter().fold(0.0f32, |m, v| m.max(v.abs())) > 0.01);
+}

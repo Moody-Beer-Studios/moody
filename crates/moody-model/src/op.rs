@@ -324,6 +324,12 @@ fn check_item(project: &Project, item: &Item) -> Result<(), Error> {
     if item.sensitivity.is_some_and(|s| !(0.0..=1.0).contains(&s)) {
         return Err(Error::Invalid(format!("item {} has a transient sensitivity outside 0 to 1", item.id)));
     }
+    if !item.warp.is_valid() {
+        return Err(Error::Invalid(format!("the warp markers of item {} do not rise, or stretch it too far", item.id)));
+    }
+    if !item.warp.is_empty() && item.source().is_none() {
+        return Err(Error::Invalid(format!("item {} has warp markers but no audio", item.id)));
+    }
     if item.fade_in.len + item.fade_out.len > item.len + 1e-9 {
         return Err(Error::Invalid(format!("the fades of item {} are longer than the item", item.id)));
     }
