@@ -411,10 +411,16 @@ pub(crate) fn run(
             // a group, as a fade is on the MIDI items of a selection; refused when none
             // of the group's tracks has it.
             let mut passed: Option<Error> = None;
-            for raw in runs {
+            for (n, raw) in runs.into_iter().enumerate() {
                 let args = Args::parse(def.params, &raw).map_err(|why| Error::Args { action: def.id, why })?;
                 match f(t, &args) {
                     Err(Error::Refused(why)) if why == crate::midi::NO_COMP_FADES => passed = Some(Error::Refused(why)),
+                    // Refused on a counterpart (a warp marker on the notes of a trigger
+                    // beside its mics): say which track, since it is not the one edited.
+                    Err(Error::Refused(why)) if n > 0 => {
+                        let track = home_of(t.project(), &raw, names).map_or_else(String::new, |id| name(t.project(), id));
+                        return Err(Error::Refused(format!("“{track}”, in the same edit group: {why}; {SUSPEND}")));
+                    }
                     other => other?,
                 }
             }
@@ -426,6 +432,18 @@ pub(crate) fn run(
             Ok(())
         }
     }
+}
+
+/// The track of the first thing `raw` names in `names` (an item, a comp, a lane, a track).
+fn home_of(project: &Project, raw: &Value, names: &[&str]) -> Option<TrackId> {
+    names.iter().find_map(|name| {
+        let id = raw.get(name).and_then(Value::as_str)?;
+        let item = id.parse::<ItemId>().ok().and_then(|id| project.item(id)).map(|f| f.track.id);
+        let comp = || id.parse::<CompId>().ok().and_then(|id| project.comp(id)).map(|(t, _)| t.id);
+        let lane = || id.parse::<LaneId>().ok().and_then(|id| project.lane(id)).map(|(t, _)| t.id);
+        let track = || id.parse::<TrackId>().ok().filter(|id| project.track(*id).is_some());
+        item.or_else(comp).or_else(lane).or_else(track)
+    })
 }
 
 /// The arguments of an action that names its targets in `names`, once for each track of

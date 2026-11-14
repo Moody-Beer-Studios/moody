@@ -120,7 +120,7 @@ fn a_clap_instrument_is_told_the_transport_and_gets_controllers_as_midi() {
 #[test]
 fn a_vst3_instrument_is_told_the_transport_in_its_process_context() {
     let (mut s, _) = live(PluginFormat::Vst3);
-    let dir = s.dirs[0].path().to_owned();
+    let dir = s.plugin_dir.path().to_owned();
     assert_eq!(vst3_said(&dir, 0), 2.0, "both notes");
     assert_eq!(vst3_said(&dir, 1), 120.0, "the tempo");
     let beat = vst3_said(&dir, 2);

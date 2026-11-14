@@ -17,26 +17,37 @@ pub(crate) const EVERY: f64 = 0.005;
 
 /// The messages of `automation`'s controller lanes, on the first channel, added to `out`.
 pub(crate) fn events(automation: &Automation, out: &mut Vec<PlanEvent>) {
-    if !automation.mode.reads() {
-        return;
-    }
-    for lane in automation.lanes.iter().filter(|l| !l.points.is_empty()) {
-        if let Some(kind) = lane.target.control() {
-            lane_events(lane, kind, out);
-        }
+    for (secs, kind, value) in values(automation) {
+        push(kind, value, secs, out);
     }
 }
 
-fn lane_events(lane: &AutoLane, kind: ControlKind, out: &mut Vec<PlanEvent>) {
+/// What `automation`'s controller lanes send, lane by lane, each in order: when, which
+/// message and its whole value (a program's with its bank, `midi::program_value`). None
+/// while the automation is off. Playback and the `.mid` export both read this.
+pub(crate) fn values(automation: &Automation) -> Vec<(f64, ControlKind, u32)> {
+    let mut out = Vec::new();
+    if !automation.mode.reads() {
+        return out;
+    }
+    for lane in automation.lanes.iter().filter(|l| !l.points.is_empty()) {
+        if let Some(kind) = lane.target.control() {
+            lane_values(lane, kind, &mut out);
+        }
+    }
+    out
+}
+
+fn lane_values(lane: &AutoLane, kind: ControlKind, out: &mut Vec<(f64, ControlKind, u32)>) {
     let mut last: Option<u32> = None;
-    let mut emit = |secs: f64, out: &mut Vec<PlanEvent>| {
+    let mut emit = |secs: f64, out: &mut Vec<(f64, ControlKind, u32)>| {
         let Some(v) = lane.value_at(secs) else { return };
         let value = whole(kind, v);
         if last == Some(value) {
             return;
         }
         last = Some(value);
-        push(kind, value, secs, out);
+        out.push((secs, kind, value));
     };
     emit(0.0, out);
     let points = &lane.points;

@@ -95,10 +95,10 @@ fn at_one_tick_offs_come_first_then_controllers_with_the_bank_before_its_program
     let part: Vec<u8> = vec![
         b'M', b'T', b'r', b'k', 0, 0, 0, 48,
         0x00, 0xff, 0x03, 0,                         // a name, empty
-        0x00, 0xb1, 7, 100,                          // the volume
         0x00, 0xb1, 0, 1,                            // bank MSB (130 = 1 × 128 + 2)
         0x00, 0xb1, 32, 2,                           // bank LSB
         0x00, 0xc1, 5,                               // the program, after its bank
+        0x00, 0xb1, 7, 100,                          // the volume, after the patch it is for
         0x00, 0x91, 60, 90,                          // the note, after its patch
         0x83, 0x60, 0x81, 60, 0,                     // 480 on: the first note ends first,
         0x00, 0xe1, 0x7f, 0x7f,                      // the bend, at its top,

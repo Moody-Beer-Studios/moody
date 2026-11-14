@@ -626,6 +626,11 @@ All editing is non-destructive: items are windows onto immutable source files.
   the foot (transients are thin, in the text colour, notched at the top); the waveform is
   drawn through the map, so what is seen is what is heard; the item says "· ×1.25" after
   its name when stretched as a whole, else "· warped". All of it is locked to edit groups.
+  On a track with takes the tool works on the take under it in its own row (a click adds
+  a marker, a drag moves one), as Split, Glue, Erase and Mute do there; in the comp's row
+  it takes hold of nothing. In a group with a MIDI track (a trigger beside its mics) a
+  warp, stretch, quantize or align of a mic is refused whole, naming the MIDI track and
+  `⇧⌘G`: notes cannot be stretched with the audio, and the group would come apart.
 
   The stretcher is Moody's own (`moody-dsp` `stretch.rs`, behind the `Stretcher` trait):
   WSOLA, planned off the audio thread when the plan is compiled and cached between
@@ -901,8 +906,10 @@ All editing is non-destructive: items are windows onto immutable source files.
   any track's chain with *Add fx* gives it every port in the same step. Its instrument is
   the first fx of the chain that takes notes and is not bypassed; a track that takes MIDI
   with none that plays is silent, and the status line says so ("“Keys” has no
-  instrument: its MIDI is silent"). There is no built-in instrument. A hardware MIDI
-  output and channel (`midi_out`, I-5) is in the document; nothing plays to it yet.
+  instrument: its MIDI is silent"; with several such tracks, how many: "3 tracks have no
+  instrument: their MIDI is silent", so that the line keeps room for what was just done).
+  There is no built-in instrument. A hardware MIDI output and channel (`midi_out`, I-5)
+  takes the instrument's place (below).
 - **Notes are in ticks**, 960 to the quarter note: whole numbers, exact on straight,
   triplet and quintuplet grids, and finer than a cable resolves at any usable tempo. An
   item stays a window in seconds onto its notes, as onto a file: its offset (seconds) says
@@ -952,8 +959,8 @@ All editing is non-destructive: items are windows onto immutable source files.
   playhead) from its first message to just past its last.
 - The **Audio panel** lists the MIDI ports, inputs then outputs, a filled dot on the
   inputs heard; they are opened (all of them) once a track takes MIDI.
-- Not yet: controller lanes, device maps, MIDI out, export, MIDI comping beyond what
-  takes do, notes drawn while they are recorded.
+- Not yet: notes drawn while they are recorded. (The editors, comping, hardware out,
+  device maps, controller lanes and export are the sections below.)
 - **As built (I-7).** MIDI export is in the Render panel and the File menu (§13, "MIDI
   files"). A `.mid` dropped on the window becomes a MIDI item per track of the file that
   has notes or controllers, from where it is dropped (the playhead when not over a lane):
@@ -1102,9 +1109,16 @@ All editing is non-destructive: items are windows onto immutable source files.
     pass ended (the audio thread says where) and is not played again at the start of the
     next pass; the passes become takes in the order they were played, so the comp plays
     the last.
-- Not yet: the piano roll and drum grid (so double-click and `⌘2` on a MIDI item do
-  nothing yet), controller lanes, device maps, MIDI out, export, notes drawn while they
-  are recorded. (MIDI comping: see "Comping MIDI" above.)
+- **Where the Editor meets the rest (the seams pass).** It follows its item by the
+  selection, so an item deleted, cut away with its time or undone out of existence leaves
+  it saying what it wants, and its keys then change nothing; a split or a glue leaves it on
+  a piece that exists, with no note selected that is not there; a move to another track
+  renames its head. Hiding a track takes its items' notes out of the selection with the
+  items, so the Editor lets go: nothing out of sight is edited. On a frozen track every
+  note edit is refused in the frozen track's words. A take is edited as any item, and the
+  comp plays the edit. While the palette or a name is typed in, keys are the field's;
+  while another panel has the lower zone, they are the timeline's. `⌘X`, `⌘C`, `⌘V`, `⌘D`,
+  `S`, `G` and `M` are the timeline's in the Editor too (notes have no clipboard yet).
 
 **As built (I-4, I-5, I-6: hardware out, device maps, controller lanes).** Settled here:
 - **Where controller data lives.** A controller lane is an **automation lane of the track**
@@ -1119,7 +1133,14 @@ All editing is non-destructive: items are windows onto immutable source files.
   **off** sends none of them. The controller events a MIDI item holds (recorded, or from an
   editor) stay the item's (they move, split, copy and comp with it, right for a part) and
   play with its notes; they are not drawn in the lanes, which show the track's. A lane and
-  an item's events on the same controller both play; the later message wins.
+  an item's events on the same controller both play; the later message wins, and at the
+  same time the item's is sent first and the lane's after it, so the lane wins (a `.mid`
+  has the lane's alone there). Lanes of what is heard before the fader, an fx parameter
+  or a message to the instrument, belong to a frozen or rendered-in-place file: they are
+  played into it, a change of them makes it stale, and on a frozen track they cannot be
+  changed (the fader's, pan's, mute's and sends' lanes play after the file and stay
+  free). Touch and latch are the track's modes and write nothing to a controller lane: no
+  control of the window sends a controller.
 - **Hardware out.** A track's MIDI goes to its instrument or, once it is given one, to a
   hardware port and channel (`midi_out`, *Set where the tracks' MIDI goes*,
   `track.set_midi_output`): then every message (notes, the items' controller events, its
@@ -1144,7 +1165,11 @@ All editing is non-destructive: items are windows onto immutable source files.
   MIDI leaves Moody, so there is no audio to render…"); a mix or stem render hears nothing
   of it. A port that is not there sends nothing, and the status line says so ("“Pedal”
   plays to Helix, which is not there"); outputs are listed again once a second and opened
-  again when they change. MIDI clock, MMC and MTC are not in M5.
+  again when they change (several tracks on missing ports are one notice: "2 tracks play
+  to MIDI ports that are not there"). A frozen track cannot be given a port. In a `.mid`
+  a track that plays to a port has every event on the port's channel, with what its
+  controller lanes send, and writes no audio whatever is in its chain (§13). MIDI clock,
+  MMC and MTC are not in M5.
 - **Choosing.** The header's MIDI input menu lists, after the inputs, "→ Instrument" and
   each output port ("→ Helix …"), which then offers its 16 channels in the same place, and
   the device maps ("No device map", "Map: Example pedal"); what the track has is in the
@@ -1538,10 +1563,12 @@ background while you keep working.
   (the default), *Also .mid* (a cell whose source has MIDI writes a `.mid` beside its
   audio) or *Only .mid* (no audio is rendered). Presets write it as `midi = "also"` or
   `"only"` (left out for no, so older presets read the same), `moody render` takes
-  `--midi no|also|only`. A track's `.mid` holds it and the tracks under it that have MIDI
-  items; the master's holds every track with MIDI. A track with MIDI and nothing to play it
-  here (no plug-in in its chain that is not bypassed, no audio, click or children of its
-  own, no sends into it: it plays to hardware, or nowhere) has no audio to render: its cell
+  `--midi no|also|only`. A track's `.mid` holds it and the tracks under it that have MIDI:
+  MIDI items, or controller lanes with something in them (a pedal's track may have no
+  item at all); the master's holds every track with MIDI. A track with MIDI and nothing to
+  play it here (it plays to a hardware port, whatever is in its chain, or no plug-in in
+  its chain is not bypassed; and no audio, click or children of its own, no sends into
+  it) has no audio to render: its cell
   writes its `.mid` whatever the setting says, never a file of silence, and its name in the
   panel says why ("plays to hardware: no audio"; `moody render` prints it). A row of a
   track with MIDI says *MIDI* after its name.
@@ -1554,15 +1581,20 @@ background while you keep working.
   ticks to the quarter as the model, no running status, note-offs as note-offs with their
   release velocity. Track 0 has the project's name, the tempo (a ramp as steps a 32nd note
   apart that keep its time), the signatures, and a marker for each section's and marker's
-  start, by name; each track is a chunk named after it, its events on their own channels.
-  At one tick: note-offs, then controllers (a bank select pair before its program), then
-  note-ons, as playback sends them. What is written is what plays: the comp across takes,
+  start, by name; each track is a chunk named after it, its events on their own channels,
+  or, for a track that plays to a hardware port, all on the port's channel, as they are
+  sent there. At one tick: note-offs, then a program (its bank select pair before it), then
+  the other controllers, then note-ons, as playback sends them. A track's controller lanes
+  (§10) are written as playback sends them: a stepped lane's changes, a continuous lane's
+  values every 5 ms where it moves, a program with its bank, none while the track's
+  automation is off; where a lane and an item's event set the same controller on one tick
+  the file has the lane's, which wins on the port. What is written is what plays: the comp across takes,
   each item's window (notes before it left out, notes past its end ended there), muted
   items and lanes left out, item and comp gain as velocity, overlapping items both; a
   note on a comp boundary belongs to the lane playing at its start. Track mute and solo
   do not leave a track's notes out: they are the mix's. A range is cut and counted from its
-  start; the controllers, bend, pressure and program set before it are written at its
-  start, as playback chases them; a note begun before it is not, as playback does not.
+  start; the controllers, bend, pressure and program set before it (by items or by lanes)
+  are written at its start, as playback chases them; a note begun before it is not, as playback does not.
 - **Export MIDI of the selected tracks…** and **Export MIDI of the project…** (File menu
   and palette) are renders of `.mid` files only over the song, named by the panel's
   pattern: a file per selected track with MIDI, or the master's. They ask for a folder with

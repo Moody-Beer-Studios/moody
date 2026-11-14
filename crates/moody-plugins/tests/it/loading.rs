@@ -260,7 +260,7 @@ fn fails(g: Gain) {
     let mut s = Studio::with(slow(), Session::new(Project::new()));
     let track = s.track(s.dc, |_| {});
     // Uninstalled since the scan.
-    let dir = s.dirs[0].path().to_owned();
+    let dir = s.plugin_dir.path().to_owned();
     let ext = match g.format {
         PluginFormat::Clap => "clap",
         PluginFormat::Vst3 => "vst3",

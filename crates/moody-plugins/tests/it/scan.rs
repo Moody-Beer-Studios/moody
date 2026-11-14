@@ -10,13 +10,18 @@ use moody_plugins::{Outcome, PluginFormat, Scan, ScanConfig, ScanReport, load_ca
 fn config(dirs: Vec<PathBuf>, cache: &std::path::Path) -> ScanConfig {
     let mut config = ScanConfig::new(dirs, cache);
     config.helper = env!("CARGO_BIN_EXE_moody-scan").into();
-    config.timeout = Duration::from_secs(3);
+    // Long enough that only a bundle that hangs runs into it, however busy the machine
+    // (at 3 s the bundle that crashes, or the good one, was now and then said to hang).
+    config.timeout = HANGS;
     config
 }
 
+/// How long a bundle may take to load before it is said to hang, in these tests.
+const HANGS: Duration = Duration::from_secs(15);
+
 /// Polls as the app would each frame, checking that a poll never waits.
 fn poll_to_end(mut scan: Scan) -> ScanReport {
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + HANGS * 8;
     loop {
         let start = Instant::now();
         let finished = scan.poll().finished;
@@ -72,7 +77,8 @@ fn bundles_that_crash_or_hang_are_marked_bad_and_the_rest_still_scan() {
 
     let start = Instant::now();
     let report = poll_to_end(Scan::start(config(vec![plugins.path().into()], cache.path())));
-    assert!(start.elapsed() < Duration::from_secs(20));
+    // The bundle that hangs costs its timeout once, not for ever.
+    assert!(start.elapsed() < HANGS * 4);
     assert_eq!(report.helpers_spawned, 4);
     let outcome = |p: &PathBuf| &report.bundles.iter().find(|b| b.path == *p).unwrap().outcome;
     assert!(matches!(outcome(&good), Outcome::Plugins(p) if p.len() == 4));
@@ -81,7 +87,7 @@ fn bundles_that_crash_or_hang_are_marked_bad_and_the_rest_still_scan() {
         other => panic!("{other:?}"),
     }
     match outcome(&hang) {
-        Outcome::Bad(why) => assert!(why.contains("did not finish loading within 3 s"), "{why}"),
+        Outcome::Bad(why) => assert!(why.contains("did not finish loading within 15 s"), "{why}"),
         other => panic!("{other:?}"),
     }
     match outcome(&plugins.path().join("broken.clap")) {
@@ -123,7 +129,8 @@ fn vst3_modules_are_scanned_cached_and_survive_crashes_and_hangs_beside_clap_bun
 
     let start = Instant::now();
     let report = poll_to_end(Scan::start(config(vec![plugins.path().into()], cache.path())));
-    assert!(start.elapsed() < Duration::from_secs(20));
+    // The bundle that hangs costs its timeout once, not for ever.
+    assert!(start.elapsed() < HANGS * 4);
     assert_eq!(report.helpers_spawned, 5);
     let outcome = |p: &PathBuf| &report.bundles.iter().find(|b| b.path == *p).unwrap().outcome;
     assert!(matches!(outcome(&good), Outcome::Plugins(p) if p.len() == 4));
@@ -133,7 +140,7 @@ fn vst3_modules_are_scanned_cached_and_survive_crashes_and_hangs_beside_clap_bun
         other => panic!("{other:?}"),
     }
     match outcome(&hang) {
-        Outcome::Bad(why) => assert!(why.contains("did not finish loading within 3 s"), "{why}"),
+        Outcome::Bad(why) => assert!(why.contains("did not finish loading within 15 s"), "{why}"),
         other => panic!("{other:?}"),
     }
     assert_eq!(report.bad().count(), 3);

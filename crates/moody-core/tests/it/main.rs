@@ -14,6 +14,7 @@ mod inplace;
 mod items;
 mod journal;
 mod lock;
+mod m5_seams;
 mod macros;
 mod midi;
 mod midi_comps;

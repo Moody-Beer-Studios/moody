@@ -13,9 +13,9 @@
 //!   and every reader takes it; the reader here takes running status from other programs.
 //! - Note-offs are note-off messages (0x80) with the note's release velocity, never
 //!   note-ons of velocity 0.
-//! - At one tick: note-offs first (a note struck again is struck again), then controller
-//!   events (a bank select is the controller pair before its program change, and a patch
-//!   changed at a note's tick precedes it), then note-ons. This is the order playback sends
+//! - At one tick: note-offs first (a note struck again is struck again), then a program
+//!   change (its bank select the controller pair before it), then the other controller
+//!   events (a patch or controller changed at a note's tick precedes it), then note-ons. This is the order playback sends
 //!   them in (`moody-engine`'s plan).
 //! - Nothing that changes from run to run: no date, no tool's name, so the window and
 //!   `moody render` write the same bytes (N-8).
@@ -299,10 +299,13 @@ impl Song {
             for n in &part.clip.notes {
                 let ch = n.ch & 15;
                 events.push((at(n.end()), 1, Event::Channel(vec![0x80 | ch, n.pitch & 127, n.off_vel & 127])));
-                events.push((at(n.at), 3, Event::Channel(vec![0x90 | ch, n.pitch & 127, n.vel.clamp(1, 127)])));
+                events.push((at(n.at), 4, Event::Channel(vec![0x90 | ch, n.pitch & 127, n.vel.clamp(1, 127)])));
             }
             for c in &part.clip.controls {
-                events.extend(control_messages(c).into_iter().map(|m| (at(c.at), 2, Event::Channel(m))));
+                // A program (with its bank) before the other controllers of its tick, as
+                // playback sends it: a pedal loads its preset, then takes its snapshot.
+                let rank = if matches!(c.kind, ControlKind::Program { .. }) { 2 } else { 3 };
+                events.extend(control_messages(c).into_iter().map(|m| (at(c.at), rank, Event::Channel(m))));
             }
             tracks.push(events);
         }

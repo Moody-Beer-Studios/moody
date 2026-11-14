@@ -21,6 +21,69 @@ pub const SLOW_MS: u64 = 300;
 
 pub mod studio;
 
+/// The test plug-ins are strict about the host, as real ones are, and count what CLAP or
+/// VST3 forbids (an index out of bounds, a call on the wrong thread or in the wrong state,
+/// events out of order...). Every bundle made here is kept loaded, so that its counts
+/// outlive the host's use of it, and a `Bundles` asks for none when its test ends.
+static MADE: std::sync::Mutex<Vec<(PathBuf, libloading::Library, &'static [u8])>> = std::sync::Mutex::new(Vec::new());
+
+/// Keeps the library at `binary` loaded and its misbehaviour readable through `symbol`.
+/// Not those that kill or stall the process that loads them: only a scan's helper does.
+fn keep(binary: &Path, symbol: &'static [u8]) {
+    let name = binary.to_string_lossy();
+    if ["crash", "hang", "no-instances"].iter().any(|mode| name.contains(mode)) {
+        return;
+    }
+    // SAFETY: the test plug-in's library, whose loading runs nothing of its own.
+    let library = unsafe { libloading::Library::new(binary) }.unwrap();
+    MADE.lock().unwrap().push((binary.to_owned(), library, symbol));
+}
+
+/// What the host did to the test plug-ins in `dir` that their format forbids: a line per
+/// kind with how often, under the bundle's name. Empty when it behaved.
+pub fn misbehaviour(dir: &Path) -> String {
+    let mut out = String::new();
+    for (binary, library, symbol) in MADE.lock().unwrap().iter().filter(|(binary, ..)| binary.starts_with(dir)) {
+        // SAFETY: the function has this signature in both test plug-ins.
+        let text = unsafe {
+            let said: libloading::Symbol<unsafe extern "C" fn(*mut u8, usize) -> usize> = library.get(symbol).unwrap();
+            let mut buf = vec![0u8; said(std::ptr::null_mut(), 0)];
+            said(buf.as_mut_ptr(), buf.len());
+            String::from_utf8(buf).unwrap()
+        };
+        if !text.is_empty() {
+            let name = binary.file_name().unwrap().to_string_lossy();
+            let kind = if symbol.starts_with(b"moody_test_clap") { "CLAP" } else { "VST3" };
+            out.push_str(&format!("{name} ({kind}):\n{text}"));
+        }
+    }
+    out
+}
+
+/// A directory of test bundles that lives as long as its test, and fails it at its end
+/// when the host misbehaved toward a plug-in in it.
+pub struct Bundles(tempfile::TempDir);
+
+impl Bundles {
+    pub fn new() -> Self {
+        Bundles(tempfile::tempdir().unwrap())
+    }
+
+    pub fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+impl Drop for Bundles {
+    fn drop(&mut self) {
+        let said = misbehaviour(self.path());
+        MADE.lock().unwrap().retain(|(binary, ..)| !binary.starts_with(self.path()));
+        if !said.is_empty() && !std::thread::panicking() {
+            panic!("the host misbehaved toward a test plug-in:\n{said}");
+        }
+    }
+}
+
 /// The test plug-in's library, built by a cargo of its own: in its own target directory under
 /// cargo's temporary one, so it never waits on the build that runs these tests.
 pub fn library() -> &'static Path {
@@ -58,6 +121,8 @@ pub fn bundle(dir: &Path, name: &str) -> PathBuf {
     } else {
         std::fs::copy(library(), &path).unwrap();
     }
+    let binary = if cfg!(target_os = "macos") { path.join("Contents").join("MacOS").join(name) } else { path.clone() };
+    keep(&binary, b"moody_test_clap_misbehaviour");
     path
 }
 
@@ -78,8 +143,8 @@ pub mod gui {
 }
 
 /// A test bundle that also holds the plug-ins with editors, in a directory of its own.
-pub fn editors() -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
+pub fn editors() -> (Bundles, PathBuf) {
+    let dir = Bundles::new();
     let path = bundle(dir.path(), "moody-editor");
     (dir, path)
 }
@@ -102,8 +167,8 @@ pub fn gui_calls(bundle: &Path) -> Vec<String> {
 }
 
 /// One test bundle in a directory of its own.
-pub fn plugins() -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
+pub fn plugins() -> (Bundles, PathBuf) {
+    let dir = Bundles::new();
     let path = bundle(dir.path(), "moody-test");
     (dir, path)
 }
@@ -178,19 +243,20 @@ pub fn vst3_bundle(dir: &Path, name: &str) -> PathBuf {
         );
         std::fs::write(path.join("Contents").join("Info.plist"), plist).unwrap();
     }
+    keep(&binary, b"moody_test_vst3_misbehaviour");
     path
 }
 
 /// One VST3 test bundle in a directory of its own.
-pub fn vst3_plugins() -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
+pub fn vst3_plugins() -> (Bundles, PathBuf) {
+    let dir = Bundles::new();
     let path = vst3_bundle(dir.path(), "moody-test");
     (dir, path)
 }
 
 /// A VST3 test bundle that also holds the plug-ins with editors, in a directory of its own.
-pub fn vst3_editors() -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
+pub fn vst3_editors() -> (Bundles, PathBuf) {
+    let dir = Bundles::new();
     let path = vst3_bundle(dir.path(), "moody-editor");
     (dir, path)
 }

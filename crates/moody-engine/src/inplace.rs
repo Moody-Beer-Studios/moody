@@ -154,8 +154,9 @@ pub fn job(project: &Project, track: TrackId, runs: &[Run], paths: &[PathBuf], r
     (props.gain_db, props.pan, props.mute, props.solo) = (0.0, 0.0, false, false);
     props.sends.clear();
     (props.output, props.input, props.armed) = (None, None, false);
-    // Its fader, pan, mute and sends act after the file, live: only its fx's lanes are in it.
-    alone.automation.lanes.retain(|l| l.target.fx().is_some());
+    // Its fader, pan, mute and sends act after the file, live: only the lanes of its fx
+    // and of what its instrument is sent are in it.
+    alone.automation.lanes.retain(|l| l.target.in_chain());
     // Clicks are the song's and stay out (a click track is refused as a whole).
     for lane in &mut alone.lanes {
         lane.items.retain(|i| !matches!(i.content, Content::Click(_)));

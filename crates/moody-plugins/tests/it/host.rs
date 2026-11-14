@@ -5,7 +5,7 @@ use moody_plugins::{Fx, ParamChange, PluginHandle, describe_bundle};
 
 const RATE: f64 = 48000.0;
 
-fn gain() -> (tempfile::TempDir, PluginHandle) {
+fn gain() -> (Bundles, PluginHandle) {
     let (dir, path) = plugins();
     let handle = PluginHandle::load(&path, "moody.test.gain").unwrap();
     (dir, handle)

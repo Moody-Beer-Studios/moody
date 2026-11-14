@@ -177,6 +177,13 @@ impl AutoTarget {
         }
     }
 
+    /// Whether what it moves is heard before the track's fader: a parameter of an fx, or a
+    /// message to its instrument (I-4). Such a lane is in a frozen or rendered file; the
+    /// fader's, the pan's, the mute's and the sends' play after it.
+    pub fn in_chain(&self) -> bool {
+        self.fx().is_some() || self.control().is_some()
+    }
+
     /// The MIDI message it sends, when it is a controller lane (I-4).
     pub fn control(&self) -> Option<ControlKind> {
         match self {

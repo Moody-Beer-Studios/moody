@@ -7,7 +7,7 @@ use moody_plugins::{Fx, ParamChange, PluginFormat, PluginHandle, describe_bundle
 
 const RATE: f64 = 48000.0;
 
-fn load(id: &str) -> (tempfile::TempDir, PluginHandle) {
+fn load(id: &str) -> (Bundles, PluginHandle) {
     let (dir, path) = vst3_plugins();
     let handle = PluginHandle::load(&path, id).unwrap();
     (dir, handle)

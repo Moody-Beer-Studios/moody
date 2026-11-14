@@ -35,9 +35,59 @@ fn tick_of(tempo: &TempoMap, secs: f64) -> i64 {
     (tempo.beat_at(secs) * PPQ as f64).round() as i64
 }
 
-/// Whether a track has MIDI to export: a MIDI item on any lane.
+/// Whether a track has MIDI to export: a MIDI item on any lane, or a controller lane with
+/// something in it (I-4: a pedal's programs and snapshots with no notes at all).
 pub fn has_midi(track: &Track) -> bool {
     track.items().any(|i| i.is_midi())
+        || track.automation.lanes.iter().any(|l| l.target.control().is_some() && !l.points.is_empty())
+}
+
+/// `clip`, what the items of `track` play from `from` to `to`, with what the track's
+/// controller lanes send there (as playback sends it: `midi_lanes`), their last values
+/// before the range at its start; and, for a track that plays to a hardware port, every
+/// event on the port's channel, as it is sent there.
+fn with_lanes(mut clip: Clip, track: &Track, tempo: &TempoMap, from: f64, to: f64) -> Clip {
+    let (lo, hi) = (tick_of(tempo, from), tick_of(tempo, to));
+    let (mut notes, mut controls) = (clip.notes.clone(), clip.controls.clone());
+    let control = |at: i64, kind: ControlKind, value: u32| match kind {
+        ControlKind::Program { .. } => {
+            let (bank, program) = moody_model::midi::program_of(value as f64);
+            Control { at, ch: 0, kind: ControlKind::Program { bank }, value: program as u16 }
+        }
+        kind => Control { at, ch: 0, kind, value: value.min(Control::max(kind) as u32) as u16 },
+    };
+    let mut chased: Vec<Control> = Vec::new();
+    let mut inside: Vec<Control> = Vec::new();
+    for (secs, kind, value) in crate::midi_lanes::values(&track.automation) {
+        let at = tick_of(tempo, secs);
+        let c = control((at - lo).max(0), kind, value);
+        if at >= hi {
+            continue;
+        } else if at >= lo {
+            inside.push(c);
+        } else {
+            chased.retain(|k| slot(k) != slot(&c));
+            chased.push(c);
+        }
+    }
+    // What a lane sets at the range's start is written instead of what it held before.
+    chased.retain(|k| !inside.iter().any(|c| c.at == 0 && slot(c) == slot(k)));
+    // Where an item's event and a lane set the same thing at the same tick, playback sends
+    // the item's and then the lane's, which wins: the file holds the winner alone, since a
+    // clip keeps no order within a tick.
+    controls.retain(|c| !chased.iter().chain(&inside).any(|l| l.at == c.at && slot(l) == (0, slot(c).1, slot(c).2)));
+    controls.extend(chased);
+    controls.extend(inside);
+    if let Some(out) = &track.props.midi_out {
+        notes.iter_mut().for_each(|n| n.ch = out.channel & 15);
+        controls.iter_mut().for_each(|c| c.ch = out.channel & 15);
+    }
+    if notes == clip.notes && controls == clip.controls {
+        return clip;
+    }
+    controls.sort_by_key(|c| c.at);
+    clip = Clip::new(notes, controls);
+    clip
 }
 
 /// Where a controller event's value is kept in a chase: by channel and what it sets.
@@ -130,7 +180,8 @@ pub fn song(composition: &Composition, tracks: &[&Track], title: &str, from: f64
     for s in composition.props.sections.iter().filter(|s| s.start >= from - near && s.start < to - near) {
         out.markers.push((tick(tempo.beat_at(s.start)).max(0), s.name.clone()));
     }
-    out.tracks = tracks.iter().map(|t| Part { name: t.props.name.clone(), clip: played(t, tempo, from, to) }).collect();
+    let part = |t: &&Track| Part { name: t.props.name.clone(), clip: with_lanes(played(t, tempo, from, to), t, tempo, from, to) };
+    out.tracks = tracks.iter().map(part).collect();
     out
 }
 
@@ -151,11 +202,14 @@ pub fn tracks_under(root: &[Track]) -> Vec<&Track> {
 }
 
 /// Whether a track has no sound of its own to render: it has MIDI but nothing here to play
-/// it (no plug-in in its chain that is not bypassed: there is no built-in instrument, so it
-/// plays to hardware or nowhere), and no audio, click, children or sends into it that could
-/// sound instead. Its cell writes a `.mid` and no audio, rather than a file of silence.
+/// it (it plays to a hardware port, `midi_out`, whatever is in its chain: its instrument
+/// gets none of its MIDI then; or no plug-in in its chain is not bypassed: there is no
+/// built-in instrument, so it plays nowhere), and no audio, click, children or sends into
+/// it that could sound instead. Its cell writes a `.mid` and no audio, rather than a file
+/// of silence.
 pub fn no_audio(composition: &Composition, track: &Track) -> bool {
-    let plugin = track.props.fx.iter().any(|s| !s.bypass && matches!(s.kind, moody_model::FxKind::Plugin { .. }));
+    let plugin = track.props.midi_out.is_none()
+        && track.props.fx.iter().any(|s| !s.bypass && matches!(s.kind, moody_model::FxKind::Plugin { .. }));
     let sound = track.items().any(|i| !i.is_midi());
     let fed = composition.tracks_flat().iter().any(|(t, _)| t.props.sends.iter().any(|s| s.to == track.id));
     has_midi(track) && !plugin && !sound && track.children.is_empty() && !fed && track.props.freeze.is_none()

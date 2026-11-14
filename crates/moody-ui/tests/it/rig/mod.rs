@@ -952,6 +952,40 @@ impl Rig {
         }
     }
 
+    /// What the host did to this rig's test plug-ins that CLAP or VST3 forbids, as they
+    /// counted it (`moody_test_clap_misbehaviour`): a line per kind. Empty when it behaved,
+    /// or when the rig has no plug-ins.
+    pub fn plugin_misbehaviour(&self) -> String {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{}-home", self.test)).join("CLAP");
+        let mut out = String::new();
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let bundle = entry.path();
+            let name = bundle.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let (binary, symbol): (_, &[u8]) = match bundle.extension().and_then(|e| e.to_str()) {
+                Some("clap") if cfg!(target_os = "macos") => {
+                    (bundle.join("Contents").join("MacOS").join(&name), b"moody_test_clap_misbehaviour")
+                }
+                Some("clap") => (bundle.clone(), b"moody_test_clap_misbehaviour"),
+                Some("vst3") if cfg!(target_os = "macos") => {
+                    (bundle.join("Contents").join("MacOS").join(&name), b"moody_test_vst3_misbehaviour")
+                }
+                _ => continue,
+            };
+            // SAFETY: the library is the test plug-in, loaded by the host while the window
+            // lives, and the function has this signature there.
+            unsafe {
+                let Ok(library) = libloading::Library::new(&binary) else { continue };
+                let Ok(said) = library.get::<unsafe extern "C" fn(*mut u8, usize) -> usize>(symbol) else { continue };
+                let mut buf = vec![0u8; said(std::ptr::null_mut(), 0)];
+                said(buf.as_mut_ptr(), buf.len());
+                if !buf.is_empty() {
+                    out.push_str(&format!("{}:\n{}", entry.file_name().to_string_lossy(), String::from_utf8_lossy(&buf)));
+                }
+            }
+        }
+        out
+    }
+
     fn plugins_rig(test: &str, audio: bool, settings: Option<&str>, vst3: bool, name: &str, paths: Vec<PathBuf>) -> Self {
         let home = scratch(&format!("{test}-home"));
         let mut bundles = vec![test_plugin_named(&home.join("CLAP"), name)];

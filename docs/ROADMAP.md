@@ -750,6 +750,21 @@ MIDI export, warp markers and stretch, transient quantize, align to track.
 
 Requirements: C-7, D-9, D-10, I-1…I-7, N-6, O-7.
 
+**Status.** Everything M5 names is built and tested without a device: MIDI items,
+instrument tracks and instruments hosted in CLAP and VST3, MIDI input, thru, recording and
+capture; the Editor (piano roll, drum grid, drum maps); comping MIDI; MIDI to hardware
+ports, device maps and controller lanes; warp markers, the Stretch tool, quantize
+transients and align to track; MIDI files out of the Render panel, `moody render` and the
+export actions, and in by drop. A pass over where these six pieces meet each other and M4
+is below ("The seams of M5"). **Nothing of it has been tried on a real device, with a real
+instrument or keyboard, on the Helix, or by ear**: every claim rests on the simulated
+ports and device, the workspace's own test plug-ins and offline renders; each feature
+lists what needs hands and ears. Not shipped: a device map for the Helix (its numbers
+could not be checked here; "Example pedal" shows the format); Signalsmith Stretch (the
+stretcher is Moody's own WSOLA behind a `Stretcher` trait, see the decision under warp
+markers); loop recording (R-6: capture gives a take per pass); MIDI clock, MMC and MTC;
+an audio editor; controller data of items drawn or edited anywhere.
+
 ### The MIDI foundation (I-1 without its editor)
 
 **Done**: MIDI items in the model (notes and controller events in ticks of 960 to the
@@ -768,15 +783,13 @@ pre-roll hidden, takes) and capture of MIDI; notes drawn in the timeline; the Au
 panel's MIDI ports; the scan tells instruments from effects and the fx chooser shows them
 as a group of their own.
 
-**Known gaps**: no controller lanes, device maps, MIDI out to hardware (`midi_out` is in the
-document only), MIDI export, or MIDI-specific comping; notes are not drawn while they are
-**Known gaps**: no piano roll or drum grid yet (double-click and `⌘2` on a MIDI item do
-nothing); no controller lanes, device maps, MIDI out to hardware (`midi_out` is in the
-document only) or MIDI export (MIDI comping is done, below); notes are not drawn while they are
-recorded; live MIDI is played at the start of the next block (up to a buffer late) rather
-than at its time; a VST3 instrument gets controllers once a block and no program changes;
-poly aftertouch and sysex are dropped; the capture line of the status line counts MIDI only while an audio input is open; a stretch
-of captured MIDI starts at its first message, not where its run began.
+**Known gaps (foundation)**: notes are not drawn while they are recorded; live MIDI is
+played at the start of the next block (up to a buffer late) rather than at its time; a
+VST3 instrument gets controllers once a block and no program changes; poly aftertouch and
+sysex are dropped; the capture line of the status line counts MIDI only while an audio
+input is open; a stretch of captured MIDI starts at its first message, not where its run
+began. (The piano roll, controller lanes, device maps, MIDI out, export and MIDI comping,
+which this piece left open, are the entries below.)
 
 **Needs trying by hand**: real keyboards and controllers through CoreMIDI (that `midir`'s
 timestamps share the host clock with the audio device's, which placement relies on; a
@@ -817,7 +830,10 @@ trackpad and a mouse, wheel and pinch zoom in the editor (the timeline's ⌘-rel
 swallow is not copied), whether a 10-point row and the head's buttons suit real parts,
 editing while playing through a real instrument (heard at the next plan swap), and
 drum maps for real kits.
-**Done: comping MIDI (C-7)** (DESIGN §10 "Comping MIDI", as built). An audit of every take
+
+### Comping MIDI (C-7)
+
+**Done** (DESIGN §10 "Comping MIDI", as built). An audit of every take
 and comp action on MIDI takes, then the fixes. What a track plays of its MIDI is defined
 once (`moody_model::Track::played_midi`, with `Played::range` for a stretch of it) and read
 by the engine's plan, *Flatten comp*, the window and the export. At a comp boundary a
@@ -883,7 +899,10 @@ right on a sampled piano; the pedal lifted and pressed again at a boundary on in
 with slow releases or half-pedalling; the resets (expression to 127, modulation to 0) on
 real synths and on the Helix; comping a played part by ear against audio takes in a
 group.
-**Done: hardware MIDI out, device maps, controller lanes (I-4, I-5, I-6)** (DESIGN §10, as
+
+### Hardware MIDI out, device maps, controller lanes (I-4, I-5, I-6)
+
+**Done** (DESIGN §10, as
 built). A track plays to a port and channel in place of its instrument (header menu, strip
 output row, `track.set_midi_output`), thru included; messages are stamped with the time the
 listener hears them (buffer time, output latency, mix latency) and sent from a thread of
@@ -926,6 +945,8 @@ wants the program before or after its snapshot CC when both fall on one beat (Mo
 the program first); a real synth on a port, notes and bends.
 
 **This completes the live-rig use case: click, stems and pedal automation from one project.**
+
+### Warp markers, quantize transients, align to track (D-10, D-9, O-7)
 
 **Done: warp markers and stretch (D-10)** (DESIGN §8 "Stretch", as built). Markers on audio
 items in their unwarped frame, saved only when set; the Stretch tool (`8`): edges stretch
@@ -988,7 +1009,9 @@ and strummed guitars, bass, and vocals, at small ratios (quantize, ±5 %) and la
 whether quantize defaults (16ths, 100 %, 50 ms) and align defaults suit real takes; a DI
 lined up with its amp mic.
 
-**Done: MIDI export and MIDI in the render (I-7, N-6)** (DESIGN §13 "MIDI files", §10).
+### MIDI files (I-7, N-6)
+
+**Done** (DESIGN §13 "MIDI files", §10).
 A Standard MIDI File writer and reader in `moody-model` (no dependency): format 1, 960 PPQ,
 no running status written (read), note-offs with release velocity, the conductor with
 tempo (ramps as steps), signatures, section and marker names. A `.mid` holds what plays
@@ -1009,21 +1032,92 @@ actions and drop, the same bytes from the window and `moody render`, the zone at
 **Known gaps (MIDI files)**: a note held across a range's start is not in the range's
 file (as playback does not chase notes); a range starting mid-bar puts the file's bars
 off the song's; signatures with a beat unit that is not a power of two are rounded up to
-one; the device map's names and `midi_out`'s channel are not applied (events keep their
-own channels); a track
-counts as having an instrument when any plug-in is in its chain (an effect-only chain on a
-hardware track renders silence as audio); the jobs list shows a `.mid` as written, the
-reason it has no audio is said only in the names before the render; importing does not
-offer the file's tempo map. Playback sounds a MIDI note on a comp boundary from both lanes
-(the pieces run 10 ms past it to crossfade, as audio's do); the file has it once.
-(Since C-7 and the export reading `Track::played_midi` neither is so: the boundary cuts
-on itself in both.)
+one; the device map's names are not written (a file has numbers); a track that takes MIDI
+with only an effect plug-in in its chain and no port counts as having an instrument and
+renders silence as audio (one that plays to a port writes its `.mid` alone, whatever is in
+its chain); a song of controller lanes and nothing else has no length, so *Song* refuses
+it as empty (a range or a section works); a continuous controller lane is written as
+playback sends it, a message every 5 ms where it moves; where an item's controller event
+and a lane set the same controller on the same tick the file has the lane's alone (on the
+port the item's is sent first and the lane's wins); the jobs list shows a `.mid` as
+written, the reason it has no audio is said only in the names before the render;
+importing does not offer the file's tempo map.
 
 **Needs trying by hand (MIDI files)**: open exported files in another DAW and in a
 notation program (Logic, Reaper, MuseScore, Dorico): tempo changes and ramps, signatures,
 markers, track names, programs with banks, and a section's file lining up when placed at
 its bar; drag in `.mid` files from other programs (drum loops, General MIDI songs of
 format 0 and 1); the chooser for *Export MIDI…*.
+
+### The seams of M5
+
+**Done**: a pass over where the six pieces of M5 meet each other and M4, a test at each
+meeting point (`m5_seams` in `moody-core` and `moody-ui`, `strict` in `moody-plugins`,
+and tests added to the engine's `midi`, `midi_out`, `midifile`, `freeze` and `ripple`).
+What was wrong and is fixed:
+- **A frozen or rendered-in-place instrument lost its controller lanes.** The freeze and
+  the render in place kept only the lanes of fx parameters, so a bend, a CC or a program
+  drawn as a lane was not in the file, the freeze's key did not see it change, and it
+  could be edited on a frozen track. Lanes that are heard before the fader (fx parameters
+  and messages to the instrument, `AutoTarget::in_chain`) are now in the file, in its key,
+  and refused on a frozen track; so is giving a frozen track a hardware port.
+- **Controller lanes were not in a `.mid`**, and a pedal track with lanes and no items
+  had no `.mid` at all: the live rig's programs and snapshots could not be exported. They
+  are written as playback sends them (chased at a range's start), a track that plays to a
+  port writes every event on the port's channel, and counts as having no audio whatever
+  is in its chain. The writer puts a program (with its bank) before the other controllers
+  of its tick, as playback does; it wrote them after.
+- **The Editor went on editing an item of a hidden track**, its keys changing notes out
+  of sight: hiding a track takes its notes out of the selection, as it takes its items.
+- **Several silent instrument tracks pushed the message off the status line**: one notice
+  says how many ("3 tracks have no instrument: their MIDI is silent"), and one how many
+  play to ports that are not there.
+- **The Stretch tool did nothing on a take's row**: it now works on the take under it (a
+  click adds a marker, a drag moves one), as Split, Glue, Erase and Mute do there.
+- **A warp edit of a mic grouped with a MIDI trigger was refused with "only audio items
+  have warp markers"**, though an audio item was edited: a refusal that comes from a
+  counterpart now names its track and says how to go on (`⇧⌘G`).
+- **A number in the document could read back one bit off** (`serde_json` without
+  `float_roundtrip`): an item split at a hit or a warp marker saved and opened was not the
+  same number. The document now reads back to the last bit.
+- **The test plug-ins are strict about the host**, as real plug-ins are (Surge XT's
+  effects logged the host asking for a note port that is not there, fixed in a8126ed with
+  no test): both count an index out of bounds, a call on the wrong thread or in the wrong
+  state (processing while not active or not started, setting up while active), events out
+  of order, past their block or for a port or parameter that does not exist, and blocks
+  that do not fit; every test of `moody-plugins` and every window test with plug-ins asks
+  for none when it ends. The CLAP gains have the note-ports extension with no port, so
+  the old bug fails the host's tests when put back. The host was found to behave everywhere
+  else.
+- **Three tests failed on a busy machine**: the scan's "hangs" timeout of 3 s (now 15 s,
+  which only the bundle that hangs meets) and a count of frames for an offline render
+  with its own instances (now a deadline for a render that hangs).
+
+Found fine, with a test: every stretch, quantize and align action on a MIDI item or a
+selection of MIDI and audio (refused in words, or the audio alone changed); note edits on
+a frozen track (refused); the Editor through its item's deletion, split, glue, move to
+another track, deleted time and undo, on a take of a comp (the comp plays the edit), and
+its keys beside the palette's and a name's field and the other panels of the zone; a comp
+of takes on a port track (the port gets what `played_midi` says, the chase at the
+boundary, no note left); a tempo change and a solo elsewhere on a port track; a lane and
+an item's event on one controller at one time (the item's, then the lane's, every time);
+a banked program through duplicated, cut and pasted time and a copy of its track;
+controller lanes following items; macros of the new actions; warped items across deleted,
+cut, pasted and duplicated time and copied (to the sample outside the cut's ramp); a comp
+across warped takes, one reversed, frozen and rendered in place (within 10⁻⁵ of live); an
+audio and an instrument track recorded together (grouped, lined up, one undo step) and
+captured together under an open Editor.
+
+**Known gaps (seams)**: with only the MIDI item of a group of a trigger and its mics
+selected, *Split at transients* is refused (notes have no transients; select a mic);
+warp, stretch, quantize and align on a mic of such a group are refused whole (the notes
+cannot be stretched with the audio): suspend the group. In the Editor `⌘X`, `⌘C`, `⌘V`,
+`⌘D`, `S`, `G` and `M` are still the timeline's (they work on the time range and the
+items, not on notes). Touch and latch write nothing to a controller lane (no control of
+the window sends a controller); the modes are the track's and are not refused. Not
+covered by a test of its own: a tempo change under a warped item with a musical timebase,
+section moves of warped items (range operations are), the lower zone's grip while the
+Editor is switched for another panel.
 
 ## M6 — Open it up
 

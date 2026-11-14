@@ -13,7 +13,9 @@ moody-analysis = { path = "crates/moody-analysis" }
 moody-dsp = { path = "crates/moody-dsp" }
 moody-model = { path = "crates/moody-model" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# float_roundtrip: a number read back is the number written, to the last bit (warp markers,
+# split points). Without it a document could come back one bit off where it was saved.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 uuid = { version = "1", features = ["v7", "serde"] }
 
 # macOS otherwise keeps every object file beside the binaries for their debug info: tens of

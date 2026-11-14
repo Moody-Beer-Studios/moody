@@ -38,8 +38,9 @@ pub fn key(project: &Project, track: &Track) -> String {
     // Clicks and notes sit on the tempo map: a tempo change makes another file.
     let clicks = track.items().any(|i| !matches!(i.content, Content::Audio { .. }));
     let tempo = composition_of(project, track.id).filter(|_| clicks).map(|c| &c.props.tempo);
-    // The lanes of its fx are in the file (X-7); a track without them keys as before.
-    let fx_lanes: Vec<_> = track.automation.lanes.iter().filter(|l| l.target.fx().is_some()).collect();
+    // The lanes of its fx and of what its instrument is sent are in the file (X-7, I-4); a
+    // track without them keys as before.
+    let fx_lanes: Vec<_> = track.automation.lanes.iter().filter(|l| l.target.in_chain()).collect();
     let text = match fx_lanes.is_empty() {
         true => serde_json::to_string(&(&track.lanes, &track.comp, &track.comps, track.props.phase, &fx, files, tempo)),
         false => serde_json::to_string(&(
@@ -98,8 +99,9 @@ pub fn job(project: &Project, track: TrackId, id: SourceId, dir: &Path, rate: u3
     (props.gain_db, props.pan, props.mute, props.solo) = (0.0, 0.0, false, false);
     props.sends.clear();
     (props.output, props.freeze, props.input) = (None, None, None);
-    // Its fader, pan, mute and sends play after the file, live: only its fx's lanes are in it.
-    alone.automation.lanes.retain(|l| l.target.fx().is_some());
+    // Its fader, pan, mute and sends play after the file, live: only the lanes of its fx
+    // and of what its instrument is sent are in it.
+    alone.automation.lanes.retain(|l| l.target.in_chain());
     let mut props = composition.props.clone();
     props.master = Master::default();
     let mut solo = project.clone();

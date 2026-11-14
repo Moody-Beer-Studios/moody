@@ -518,3 +518,126 @@ fn a_render_writes_the_mid_files_it_names_and_they_read_back_as_what_plays() {
         assert_eq!(bytes, song_of(composition, &tracks, "Night Bus", from, to).to_bytes(), "the same bytes every time");
     }
 }
+
+// Where the export meets hardware output and controller lanes (I-4, I-5, I-6).
+
+/// The channel messages of the second chunk of a file written here (no running status, as
+/// the writer writes), with their ticks.
+fn channel_messages(bytes: &[u8]) -> Vec<(i64, Vec<u8>)> {
+    // Past the header and the conductor's chunk.
+    let conductor = u32::from_be_bytes(bytes[18..22].try_into().unwrap()) as usize;
+    let start = 22 + conductor + 8;
+    let chunk = &bytes[start..];
+    let (mut i, mut tick, mut out) = (0, 0i64, Vec::new());
+    while i < chunk.len() {
+        let mut delta = 0i64;
+        loop {
+            let b = chunk[i];
+            i += 1;
+            delta = (delta << 7) | (b & 127) as i64;
+            if b & 128 == 0 {
+                break;
+            }
+        }
+        tick += delta;
+        let status = chunk[i];
+        if status == 0xff {
+            let len = chunk[i + 2] as usize;
+            i += 3 + len;
+            continue;
+        }
+        let len = if matches!(status & 0xf0, 0xc0 | 0xd0) { 2 } else { 3 };
+        out.push((tick, chunk[i..i + len].to_vec()));
+        i += len;
+    }
+    out
+}
+
+/// A track "Rig" that plays to a port on channel 4 with no items: a program lane (a
+/// banked program from 4 s) and a snapshot lane, as a live rig's pedal track has them.
+fn rig_track() -> Track {
+    use moody_model::midi::program_value;
+    let mut rig = Track::new("Rig");
+    rig.props.midi_out = Some(MidiOut { port: "Helix".into(), channel: 3 });
+    let mut program = AutoLane::controller(AutoTarget::Program, "Program", true, 0.0, program_value(Some(300), 127));
+    program.points = vec![AutoPoint::new(0.0, 5.0), AutoPoint::new(4.0, program_value(Some(300), 12))];
+    let mut snapshot = AutoLane::controller(AutoTarget::Cc { number: 69 }, "Snapshot", true, 0.0, 2.0);
+    snapshot.points = vec![AutoPoint::new(0.0, 0.0), AutoPoint::new(2.0, 1.0), AutoPoint::new(4.0, 2.0)];
+    rig.automation.lanes = vec![program, snapshot];
+    rig
+}
+
+#[test]
+fn a_pedal_track_of_controller_lanes_alone_writes_them_to_its_mid_on_its_port_s_channel() {
+    // Beside tracks with items, as a song has: lanes alone give a song no length.
+    let (mut project, _) = three_tracks();
+    let id = add(&mut project, rig_track());
+    let composition = &project.compositions[0];
+    let scope = scope(&project, None);
+    assert_eq!(scope.midi_tracks(Source::Track(id)), vec![id], "lanes are MIDI to write");
+    let dir = tempfile::tempdir().unwrap();
+    let planned = file_names(&scope, &Settings::default(), &[(Source::Track(id), Range::Song)], dir.path());
+    assert_eq!(names(&planned), ["Night Bus - Rig - Song.mid (plays to hardware: no audio)"]);
+    // What the port is sent: at 120 bpm a second is 1920 ticks.
+    let track = project.track(id).unwrap();
+    let song = song_of(composition, &[track], "Rig", 0.0, 8.0);
+    // As the file has them, read back: the writer orders a tick as playback does.
+    let back = Song::from_bytes(&song.to_bytes()).unwrap();
+    assert_eq!(back.tracks[0].clip.controls.len(), song.tracks[0].clip.controls.len());
+    let sent = channel_messages(&song.to_bytes());
+    assert_eq!(
+        sent,
+        [
+            (0, vec![0xc3, 5]),
+            (0, vec![0xb3, 69, 0]),
+            (3840, vec![0xb3, 69, 1]),
+            (7680, vec![0xb3, 0, 2]),
+            (7680, vec![0xb3, 32, 44]),
+            (7680, vec![0xc3, 12]),
+            (7680, vec![0xb3, 69, 2]),
+        ],
+        "the bank and its program before the snapshot, on channel 4"
+    );
+    // A range from the bridge on starts on the bridge's program and snapshot.
+    let song = song_of(composition, &[track], "Rig", 3.0, 8.0);
+    let sent: Vec<(i64, u16)> = song.tracks[0].clip.controls.iter().map(|c| (c.at, c.value)).collect();
+    assert_eq!(sent, [(0, 1), (0, 5), (1920, 2), (1920, 12)], "in the clip's order; the writer puts the program first");
+    // With its automation off the track sends none of them, and has nothing to write.
+    let mut off = project.clone();
+    let automation = Automation { mode: AutoMode::Off, ..track.automation.clone() };
+    Op::SetAutomation { owner: AutoOwner::Track(id), automation }.apply(&mut off).unwrap();
+    let silent = song_of(&off.compositions[0], &[off.track(id).unwrap()], "Rig", 0.0, 8.0);
+    assert!(silent.tracks[0].clip.controls.is_empty());
+}
+
+#[test]
+fn a_hardware_track_with_an_effect_in_its_chain_still_writes_no_file_of_silence() {
+    let (mut project, [_, pedal, _]) = three_tracks();
+    let mut props = project.track(pedal).unwrap().props.clone();
+    props.fx = vec![FxSlot::new(FxKind::Plugin {
+        format: PluginFormat::Clap,
+        id: "com.example.reverb".into(),
+        name: "Reverb".into(),
+        state: None,
+    })];
+    Op::SetTrack { id: pedal, props }.apply(&mut project).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let planned = file_names(&scope(&project, None), &Settings::default(), &[(Source::Track(pedal), Range::Song)], dir.path());
+    assert_eq!(names(&planned), ["Night Bus - Pedal - Song.mid (plays to hardware: no audio)"]);
+}
+
+#[test]
+fn an_item_s_events_go_out_on_the_port_s_channel_and_a_lane_s_wins_at_the_same_tick() {
+    let mut rig = rig_track();
+    // A note and a snapshot of its own at 2 s, where the lane sets another.
+    let event = Control { at: 0, ch: 9, kind: ControlKind::Cc(69), value: 7 };
+    rig.lanes[0].items.push(Item::new_midi(Clip::new(vec![note(0, PPQ, 60, 100)], vec![event]), 2.0, 1.0));
+    let mut project = Project::new();
+    let id = add(&mut project, rig);
+    let track = project.track(id).unwrap();
+    let song = song_of(&project.compositions[0], &[track], "Rig", 0.0, 8.0);
+    let clip = &song.tracks[0].clip;
+    assert!(clip.notes.iter().all(|n| n.ch == 3) && clip.controls.iter().all(|c| c.ch == 3), "everything on channel 4");
+    let at_two: Vec<u16> = clip.controls.iter().filter(|c| c.at == 3840).map(|c| c.value).collect();
+    assert_eq!(at_two, [1], "the lane's: on the port it is sent after the item's, and the later message wins");
+}

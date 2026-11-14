@@ -104,5 +104,11 @@ impl Drop for Rig {
         if std::env::var_os("MOODY_LOOK").is_some() {
             self.look(if std::thread::panicking() { "failed" } else { "end" });
         }
+        // The test plug-ins are strict about the host, as real ones are: a rig that used
+        // them fails when the host did what their format forbids.
+        let said = self.plugin_misbehaviour();
+        if !said.is_empty() && !std::thread::panicking() {
+            panic!("the host misbehaved toward a test plug-in:\n{said}");
+        }
     }
 }

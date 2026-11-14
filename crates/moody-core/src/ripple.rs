@@ -398,8 +398,7 @@ pub fn splice(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>) -> Resul
         let part = clip.and_then(|c| c.tracks.iter().find(|p| p.track == track.id));
         let new = splice_track(track, at, cut, len, part, clip.is_some(), &bars, &mut taken, &mut lane_ids);
         let same_fx = |a: &moody_model::Automation, b: &moody_model::Automation| {
-            let fx =
-                |x: &moody_model::Automation| x.lanes.iter().filter(|l| l.target.fx().is_some()).cloned().collect::<Vec<_>>();
+            let fx = |x: &moody_model::Automation| x.lanes.iter().filter(|l| l.target.in_chain()).cloned().collect::<Vec<_>>();
             fx(a) == fx(b)
         };
         let content = new.lanes != track.lanes

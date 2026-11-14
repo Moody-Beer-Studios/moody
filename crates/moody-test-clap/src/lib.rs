@@ -23,6 +23,12 @@
 //! - `moody.test.editor-broken`: one whose `create` fails;
 //! - `moody.test.editor-floating`: one that only floats.
 //!
+//! They are strict about the host, as real plug-ins are (one logged "host misbehaving:
+//! Host called clap_plugin_note_ports.info() with an index out of bounds"): what CLAP
+//! forbids is counted per kind (`Bad`) for the whole library and read through
+//! `moody_test_clap_misbehaviour`, so that a test can ask for none. The gains have the
+//! note ports extension with no port, as effects do.
+//!
 //! Setting `MOODY_TEST_CLAP` to `crash` or `hang`, or naming the bundle so that its file name
 //! contains `crash` or `hang`, makes loading the bundle kill the process or never return. The
 //! bundle name is what tests use, as it needs no change to the environment. One whose name
@@ -131,6 +137,69 @@ static DESCRIPTORS: [clap_plugin_descriptor; 7] = [
     descriptor(c"moody.test.editor-broken", c"Test Broken Editor", GAIN_FEATURES.0.as_ptr()),
     descriptor(c"moody.test.editor-floating", c"Test Floating Editor", GAIN_FEATURES.0.as_ptr()),
 ];
+
+/// What a host may not do, as this plug-in can tell.
+#[derive(Clone, Copy)]
+enum Bad {
+    /// A port, configuration or parameter asked for by an index that is not there.
+    Index,
+    /// A call on the wrong thread, as the host's own thread check has it.
+    Thread,
+    /// A call in the wrong state: processing while not active or not started, activating
+    /// twice, destroying or reconfiguring while active.
+    State,
+    /// Events out of order in a block.
+    Order,
+    /// An event at or past the block's frame count.
+    Time,
+    /// A parameter id that does not exist, or a value for one that is read-only.
+    Param,
+    /// A note or MIDI event for a plug-in without note ports, or for a port it has not.
+    Notes,
+    /// A block longer than `activate` allowed, or buffers that do not fit the ports.
+    Buffers,
+}
+
+const BAD_NAMES: [&str; 8] = [
+    "an index out of bounds",
+    "a call on the wrong thread",
+    "a call in the wrong state",
+    "events out of order",
+    "an event past the end of its block",
+    "a parameter that does not exist or is read-only",
+    "a note event for a port that does not exist",
+    "a block or buffers that do not fit",
+];
+
+static BAD: [AtomicU32; 8] = [const { AtomicU32::new(0) }; 8];
+
+/// Counts a misbehaviour of the host. Nothing is allocated: it may be the audio thread.
+fn bad(kind: Bad) {
+    BAD[kind as usize].fetch_add(1, Ordering::Relaxed);
+}
+
+/// What the host did to the plug-ins of this library that CLAP forbids, a line per kind
+/// with how often ("an index out of bounds ×1"), written to `buf` as far as it fits; the
+/// length of all of it. Nothing when it behaved.
+///
+/// # Safety
+/// `buf` must be writable for `len` bytes, or null with `len` 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn moody_test_clap_misbehaviour(buf: *mut u8, len: usize) -> usize {
+    let mut text = String::new();
+    for (name, count) in BAD_NAMES.iter().zip(&BAD) {
+        let count = count.load(Ordering::Relaxed);
+        if count > 0 {
+            text.push_str(&format!("{name} ×{count}\n"));
+        }
+    }
+    let n = text.len().min(len);
+    if n > 0 {
+        // SAFETY: the caller's buffer holds `len` bytes.
+        unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), buf, n) };
+    }
+    text.len()
+}
 
 /// Whether this copy of the library offers the plug-ins with editors.
 static EDITORS: AtomicBool = AtomicBool::new(false);
@@ -288,6 +357,10 @@ struct Plugin {
     desc_index: usize,
     /// Between `activate` and `deactivate`.
     active: bool,
+    /// Between `start_processing` and `stop_processing`.
+    processing: bool,
+    /// The longest block `activate` allowed.
+    max_frames: u32,
     gui: GuiKind,
     #[cfg(target_os = "macos")]
     editor: gui::Editor,
@@ -379,6 +452,8 @@ unsafe extern "C" fn factory_create(
         voices: Vec::with_capacity(128),
         rate: 48_000.0,
         synth: Default::default(),
+        processing: false,
+        max_frames: 0,
     });
     let plugin = Box::into_raw(plugin);
     INSTANCES.fetch_add(1, Ordering::Relaxed);
@@ -413,6 +488,69 @@ impl Plugin {
         };
         if !ok {
             self.thread_errors.fetch_add(1, Ordering::Relaxed);
+            bad(Bad::Thread);
+        }
+    }
+
+    /// Counts `kind` unless `ok`.
+    fn must(&self, ok: bool, kind: Bad) {
+        if !ok {
+            bad(kind);
+        }
+    }
+
+    /// Whether a value may be sent for parameter `id`: it exists and is not read-only.
+    fn settable(&self, id: u32) -> bool {
+        match self.kind {
+            Kind::Synth => false,
+            Kind::Gain { .. } => match id {
+                PARAM_GAIN | PARAM_LATENCY | PARAM_RESTART => true,
+                PARAM_GUI_REQUEST => self.gui != GuiKind::None,
+                id => {
+                    let index = id.wrapping_sub(EXTRA_BASE);
+                    (index as usize) < self.extra.len()
+                        && extra(index).is_some_and(|(_, _, flags, ..)| flags & CLAP_PARAM_IS_READONLY == 0)
+                }
+            },
+        }
+    }
+
+    /// Looks at the events of a block of `frames` (a flush has none: `None`) as a strict
+    /// plug-in would: in order, inside the block, for parameters and ports that exist.
+    ///
+    /// # Safety
+    /// `events` is the host's list, valid for the call, or null.
+    unsafe fn inspect(&self, events: *const clap_input_events, frames: Option<u32>) {
+        if events.is_null() {
+            return;
+        }
+        // SAFETY: the host's event list is valid for this call.
+        unsafe {
+            let list = &*events;
+            let mut last = 0;
+            for i in 0..list.size.unwrap()(events) {
+                let e = &*list.get.unwrap()(events, i);
+                self.must(e.time >= last, Bad::Order);
+                last = last.max(e.time);
+                // An empty block's events are at its frame 0.
+                self.must(frames.is_none_or(|n| e.time < n.max(1)), Bad::Time);
+                if e.space_id != CLAP_CORE_EVENT_SPACE_ID {
+                    continue;
+                }
+                let port = match e.type_ {
+                    CLAP_EVENT_PARAM_VALUE => {
+                        let value = &*(e as *const clap_event_header as *const clap_event_param_value);
+                        self.must(self.settable(value.param_id), Bad::Param);
+                        continue;
+                    }
+                    CLAP_EVENT_NOTE_ON | CLAP_EVENT_NOTE_OFF | CLAP_EVENT_NOTE_CHOKE => {
+                        (*(e as *const clap_event_header as *const clap_event_note)).port_index
+                    }
+                    CLAP_EVENT_MIDI => (*(e as *const clap_event_header as *const clap_event_midi)).port_index as i16,
+                    _ => continue,
+                };
+                self.must(self.kind == Kind::Synth && port == 0, Bad::Notes);
+            }
         }
     }
 
@@ -484,6 +622,10 @@ unsafe extern "C" fn plugin_init(p: *const clap_plugin) -> bool {
 }
 
 unsafe extern "C" fn plugin_destroy(p: *const clap_plugin) {
+    // SAFETY: called by the host on a live plug-in.
+    let plugin = unsafe { this(p) };
+    plugin.check(true);
+    plugin.must(!plugin.active, Bad::State);
     // SAFETY: the box made in factory_create, dropped once.
     unsafe { drop(Box::from_raw((*p).plugin_data as *mut Plugin)) }
     INSTANCES.fetch_sub(1, Ordering::Relaxed);
@@ -497,12 +639,15 @@ pub extern "C" fn moody_test_clap_instances() -> u32 {
     INSTANCES.load(Ordering::Relaxed)
 }
 
-unsafe extern "C" fn plugin_activate(p: *const clap_plugin, rate: f64, _min: u32, _max: u32) -> bool {
+unsafe extern "C" fn plugin_activate(p: *const clap_plugin, rate: f64, min: u32, max: u32) -> bool {
     // SAFETY: called by the host on a live plug-in.
     let plugin = unsafe { this(p) };
     plugin.rate = rate;
     plugin.check(true);
+    plugin.must(!plugin.active, Bad::State);
+    plugin.must(rate > 0.0 && min >= 1 && min <= max, Bad::Buffers);
     plugin.active = true;
+    plugin.max_frames = max;
     plugin.activations.fetch_add(1, Ordering::Relaxed);
     let latency = plugin.next_latency.load(Ordering::Relaxed);
     if plugin.latency.swap(latency, Ordering::Relaxed) != latency && !plugin.host_latency.is_null() {
@@ -521,23 +666,32 @@ unsafe extern "C" fn plugin_deactivate(p: *const clap_plugin) {
     // SAFETY: called by the host on a live plug-in.
     let plugin = unsafe { this(p) };
     plugin.check(true);
+    plugin.must(plugin.active && !plugin.processing, Bad::State);
     plugin.active = false;
 }
 
 unsafe extern "C" fn plugin_start(p: *const clap_plugin) -> bool {
     // SAFETY: called by the host on a live plug-in.
-    unsafe { this(p) }.check(false);
+    let plugin = unsafe { this(p) };
+    plugin.check(false);
+    plugin.must(plugin.active && !plugin.processing, Bad::State);
+    plugin.processing = true;
     true
 }
 
 unsafe extern "C" fn plugin_stop(p: *const clap_plugin) {
     // SAFETY: called by the host on a live plug-in.
-    unsafe { this(p) }.check(false);
+    let plugin = unsafe { this(p) };
+    plugin.check(false);
+    plugin.must(plugin.active && plugin.processing, Bad::State);
+    plugin.processing = false;
 }
 
 unsafe extern "C" fn plugin_reset(p: *const clap_plugin) {
     // SAFETY: called by the host on a live plug-in.
     let plugin = unsafe { this(p) };
+    plugin.check(false);
+    plugin.must(plugin.active, Bad::State);
     for line in &mut plugin.delay {
         line.fill(0.0);
     }
@@ -550,6 +704,21 @@ unsafe extern "C" fn plugin_process(p: *const clap_plugin, process: *const clap_
         let plugin = this(p);
         plugin.check(false);
         let process = &*process;
+        plugin.must(plugin.active && plugin.processing, Bad::State);
+        plugin.must(process.frames_count <= plugin.max_frames, Bad::Buffers);
+        let (ins, outs) = match plugin.kind {
+            Kind::Gain { .. } => (1, 1),
+            Kind::Synth => (0, 1),
+        };
+        let fits = process.audio_inputs_count == ins
+            && process.audio_outputs_count == outs
+            && !process.audio_outputs.is_null()
+            && (ins == 0 || !process.audio_inputs.is_null());
+        plugin.must(fits, Bad::Buffers);
+        plugin.inspect(process.in_events, Some(process.frames_count));
+        if !fits {
+            return CLAP_PROCESS_ERROR;
+        }
         plugin.apply_all(process.in_events);
         let frames = process.frames_count as usize;
         let Kind::Gain { channels } = plugin.kind else {
@@ -559,6 +728,7 @@ unsafe extern "C" fn plugin_process(p: *const clap_plugin, process: *const clap_
         let gain = plugin.gain() as f32;
         let input = &*process.audio_inputs;
         let output = &*process.audio_outputs;
+        plugin.must(input.channel_count as usize == channels && output.channel_count as usize == channels, Bad::Buffers);
         let mut peak = 0f32;
         let start = plugin.pos;
         for c in 0..channels {
@@ -693,7 +863,10 @@ unsafe extern "C" fn synth_count(_: *const clap_plugin) -> u32 {
 }
 
 unsafe extern "C" fn synth_info(_: *const clap_plugin, index: u32, info: *mut clap_param_info) -> bool {
-    let Some(name) = SYNTH_PARAMS.get(index as usize) else { return false };
+    let Some(name) = SYNTH_PARAMS.get(index as usize) else {
+        bad(Bad::Index);
+        return false;
+    };
     // SAFETY: the host passes a writable info struct.
     let info = unsafe { &mut *info };
     info.id = index;
@@ -707,13 +880,17 @@ unsafe extern "C" fn synth_info(_: *const clap_plugin, index: u32, info: *mut cl
 
 unsafe extern "C" fn synth_value(p: *const clap_plugin, id: u32, out: *mut f64) -> bool {
     // SAFETY: the host passes a live plug-in and a writable value.
-    let Some(value) = (unsafe { this(p) }).synth.get(id as usize) else { return false };
+    let Some(value) = (unsafe { this(p) }).synth.get(id as usize) else {
+        bad(Bad::Param);
+        return false;
+    };
     unsafe { *out = f64::from_bits(value.load(Ordering::Relaxed)) };
     true
 }
 
 unsafe extern "C" fn params_to_text_synth(_: *const clap_plugin, id: u32, value: f64, out: *mut c_char, capacity: u32) -> bool {
     if id as usize >= SYNTH_PARAMS.len() || capacity == 0 {
+        bad(Bad::Param);
         return false;
     }
     // SAFETY: the host gives a buffer of `capacity` bytes.
@@ -779,6 +956,7 @@ unsafe extern "C" fn configs_get(p: *const clap_plugin, index: u32, config: *mut
     let (plugin, config) = unsafe { (this(p), &mut *config) };
     plugin.check(true);
     if index > 1 || !configurable(plugin) {
+        bad(Bad::Index);
         return false;
     }
     let channels = 2 - index;
@@ -800,6 +978,8 @@ unsafe extern "C" fn configs_select(p: *const clap_plugin, id: clap_id) -> bool 
     // SAFETY: called by the host on a live plug-in.
     let plugin = unsafe { this(p) };
     plugin.check(true);
+    plugin.must(!plugin.active, Bad::State);
+    plugin.must(id <= 1 && configurable(plugin), Bad::Index);
     if id > 1 || !configurable(plugin) || plugin.active {
         return false;
     }
@@ -826,7 +1006,7 @@ unsafe extern "C" fn plugin_extension(p: *const clap_plugin, id: *const c_char) 
         &AUDIO_PORTS as *const _ as _
     } else if id == CLAP_EXT_AUDIO_PORTS_CONFIG && gain {
         &PORTS_CONFIG as *const _ as _
-    } else if id == CLAP_EXT_NOTE_PORTS && !gain {
+    } else if id == CLAP_EXT_NOTE_PORTS {
         &NOTE_PORTS as *const _ as _
     } else if id == CLAP_EXT_PARAMS && gain {
         &PARAMS as *const _ as _
@@ -878,6 +1058,7 @@ unsafe extern "C" fn params_info(p: *const clap_plugin, index: u32, info: *mut c
     let (plugin, info) = unsafe { (this(p), &mut *info) };
     plugin.check(true);
     if index >= count(plugin) {
+        bad(Bad::Index);
         return false;
     }
     let own = own_count(plugin);
@@ -915,6 +1096,7 @@ unsafe extern "C" fn params_value(p: *const clap_plugin, id: u32, out: *mut f64)
         let plugin = this(p);
         plugin.check(true);
         if !has_param(plugin, id) {
+            bad(Bad::Param);
             return false;
         }
         *out = match id {
@@ -939,6 +1121,7 @@ unsafe extern "C" fn params_to_text(p: *const clap_plugin, id: u32, value: f64, 
     // SAFETY: called by the host on a live plug-in.
     let index = id.wrapping_sub(EXTRA_BASE);
     if !has_param(unsafe { this(p) }, id) || capacity == 0 {
+        bad(Bad::Param);
         return false;
     }
     let text = if id < EXTRA_BASE { format!("{value:.2}") } else { extra_text(index, value) };
@@ -947,7 +1130,10 @@ unsafe extern "C" fn params_to_text(p: *const clap_plugin, id: u32, value: f64, 
     true
 }
 
-unsafe extern "C" fn params_from_text(_: *const clap_plugin, id: u32, text: *const c_char, out: *mut f64) -> bool {
+unsafe extern "C" fn params_from_text(p: *const clap_plugin, id: u32, text: *const c_char, out: *mut f64) -> bool {
+    // SAFETY: called by the host on a live plug-in.
+    let plugin = unsafe { this(p) };
+    plugin.must(has_param(plugin, id), Bad::Param);
     // SAFETY: the host passes a nul-terminated text and a writable value.
     let text = unsafe { CStr::from_ptr(text) }.to_string_lossy();
     match text.trim().parse::<f64>() {
@@ -960,8 +1146,15 @@ unsafe extern "C" fn params_from_text(_: *const clap_plugin, id: u32, text: *con
 }
 
 unsafe extern "C" fn params_flush(p: *const clap_plugin, input: *const clap_input_events, _: *const clap_output_events) {
-    // SAFETY: called by the host on a live plug-in.
-    unsafe { this(p) }.apply_all(input);
+    // SAFETY: called by the host on a live plug-in, with a list valid for the call.
+    unsafe {
+        let plugin = this(p);
+        // On the audio thread while active, else on the main thread.
+        plugin.check(!plugin.active);
+        plugin.must(!plugin.processing || plugin.active, Bad::State);
+        plugin.inspect(input, None);
+        plugin.apply_all(input);
+    }
 }
 
 unsafe extern "C" fn state_save(p: *const clap_plugin, stream: *const clap_ostream) -> bool {
@@ -1008,7 +1201,9 @@ unsafe extern "C" fn state_load(p: *const clap_plugin, stream: *const clap_istre
 
 unsafe extern "C" fn latency_get(p: *const clap_plugin) -> u32 {
     // SAFETY: called by the host on a live plug-in.
-    unsafe { this(p) }.latency.load(Ordering::Relaxed)
+    let plugin = unsafe { this(p) };
+    plugin.check(true);
+    plugin.latency.load(Ordering::Relaxed)
 }
 
 unsafe extern "C" fn tail_get(_: *const clap_plugin) -> u32 {
@@ -1027,6 +1222,7 @@ unsafe extern "C" fn ports_get(p: *const clap_plugin, index: u32, is_input: bool
     // SAFETY: called by the host on a live plug-in with a writable info struct.
     let (kind, info) = unsafe { (this(p).kind, &mut *info) };
     if index != 0 || (kind == Kind::Synth && is_input) {
+        bad(Bad::Index);
         return false;
     }
     let channels = match kind {
@@ -1042,12 +1238,21 @@ unsafe extern "C" fn ports_get(p: *const clap_plugin, index: u32, is_input: bool
     true
 }
 
-unsafe extern "C" fn notes_count(_: *const clap_plugin, is_input: bool) -> u32 {
-    is_input as u32
+/// The synth has one note input; the gains have the extension and no port, as effects do.
+unsafe extern "C" fn notes_count(p: *const clap_plugin, is_input: bool) -> u32 {
+    // SAFETY: called by the host on a live plug-in.
+    let plugin = unsafe { this(p) };
+    plugin.check(true);
+    (is_input && plugin.kind == Kind::Synth) as u32
 }
 
-unsafe extern "C" fn notes_get(_: *const clap_plugin, index: u32, is_input: bool, info: *mut clap_note_port_info) -> bool {
-    if index != 0 || !is_input {
+unsafe extern "C" fn notes_get(p: *const clap_plugin, index: u32, is_input: bool, info: *mut clap_note_port_info) -> bool {
+    // SAFETY: called by the host on a live plug-in.
+    let plugin = unsafe { this(p) };
+    plugin.check(true);
+    if index != 0 || !is_input || plugin.kind != Kind::Synth {
+        // What a real plug-in logs as "host misbehaving".
+        bad(Bad::Index);
         return false;
     }
     // SAFETY: the host passes a writable info struct.

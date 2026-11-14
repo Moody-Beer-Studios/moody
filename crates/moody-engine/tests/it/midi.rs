@@ -431,3 +431,38 @@ fn an_instrument_track_freezes_and_renders_in_place_through_its_instrument() {
     assert_eq!(onset(&x, 0), Some(0), "a run's file starts with the run");
     assert!(x[frame(0.5) + 1..].iter().all(|s| *s == 0.0), "and the note ends with the item");
 }
+
+#[test]
+fn a_frozen_or_rendered_instrument_hears_the_controller_lanes_of_its_track() {
+    let mut song = Song::new();
+    song.item(Clip::new(vec![Note::new(0, PPQ, 69, 127)], vec![]), 1.0, 1.0);
+    let lanes = |project: &mut Project, track: TrackId, value: f64| {
+        let mut bend = AutoLane::controller(AutoTarget::Bend, "Pitch bend", true, 0.0, 16383.0);
+        bend.points = vec![AutoPoint::new(0.0, 8192.0), AutoPoint::new(1.25, value)];
+        // The fader's lane plays after the file and is not in it.
+        let mut gain = AutoLane::mix(AutoTarget::Gain, "Gain");
+        gain.points = vec![AutoPoint::new(0.0, -6.0)];
+        let automation = Automation { lanes: vec![bend, gain], ..project.track(track).unwrap().automation.clone() };
+        Op::SetAutomation { owner: AutoOwner::Track(track), automation }.apply(project).unwrap();
+    };
+    lanes(&mut song.project, song.track, 12000.0);
+    let bends = |song: &Song| -> Vec<(u64, [u8; 3])> { song.log().into_iter().filter(|(_, b)| b[0] == 0xe0).collect() };
+    let dir = tempfile::tempdir().unwrap();
+    let job = moody_engine::freeze::job(&song.project, song.track, SourceId::new(), dir.path(), RATE, &Media::new()).unwrap();
+    let x = run_job(&job, song.heard.clone()).remove(0);
+    assert!((x[frame(1.0)] - 0.25).abs() < 1e-6, "at unity: the fader's lane is not in the file");
+    let bent = [0xe0, (12000u16 & 127) as u8, (12000u16 >> 7) as u8];
+    assert_eq!(bends(&song), [(0, [0xe0, 0, 64]), (frame(1.25) as u64, bent)], "the frozen file was bent as the track is");
+    // A run rendered in place starts at 1 s: the bend chased, then its change a quarter second in.
+    song.clear_log();
+    let t = song.project.track(song.track).unwrap().clone();
+    let runs = moody_engine::inplace::runs(&t, &[(1.0, 2.0)]);
+    let paths = vec![dir.path().join("in place.wav")];
+    let job = moody_engine::inplace::job(&song.project, song.track, &runs, &paths, RATE, &Media::new()).unwrap();
+    run_job(&job, song.heard.clone());
+    assert_eq!(bends(&song), [(0, [0xe0, 0, 64]), (frame(0.25) as u64, bent)]);
+    // Another bend is another file.
+    let key = moody_engine::freeze::key(&song.project, song.project.track(song.track).unwrap());
+    lanes(&mut song.project, song.track, 9000.0);
+    assert_ne!(moody_engine::freeze::key(&song.project, song.project.track(song.track).unwrap()), key);
+}

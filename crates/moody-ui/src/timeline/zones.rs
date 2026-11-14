@@ -3,7 +3,7 @@
 //! input.
 
 use super::{Frame, Hits, Pointed, Press};
-use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT};
+use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT, STRETCH};
 use eframe::egui::{Pos2, Rect, pos2};
 use moody_model::{ClickPattern, Comp, Crossfade, Item, ItemId, TrackId};
 
@@ -207,8 +207,9 @@ impl App {
         // The other tools work on what is under them in a lane row as on any item, and on
         // the comp in the top row as a whole.
         let tooled = [SPLIT, GLUE, ERASE, MUTE].contains(&self.tool);
+        // The Stretch tool too, on the take under it: a take is warped in its own row.
         let hit = hit.or_else(|| {
-            let (item, _) = over.filter(|_| tooled).and_then(|p| self.lane_hit(p, lanes))?;
+            let (item, _) = over.filter(|_| tooled || self.tool == STRETCH).and_then(|p| self.lane_hit(p, lanes))?;
             Some(Hit { item, zone: Zone::Body })
         });
         let comp_tooled = over.filter(|_| tooled && hit.is_none()).and_then(|p| self.comp_hit(lanes, p, rows));

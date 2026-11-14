@@ -60,18 +60,24 @@ fn own_instance(g: Gain) {
     s.wait(0.01);
     let dir = tempfile::tempdir().unwrap();
     let job = job(&s, &[(From::Master, Range::Song), (From::Track(track), Range::Song)], dir.path());
-    assert_eq!(offline(s.dirs[0].path(), g), 0);
+    assert_eq!(offline(s.plugin_dir.path(), g), 0);
     s.engine.play();
     let heard_before = left(&s.wait(0.6));
     let mut task = RenderTask::start(&s.plugins, job, false);
     // A frame at a time, while the engine plays on.
+    // However long the machine takes over it: only a render that hangs fails here (a count
+    // of frames ran out when other builds had the processors).
     let mut frames = 0;
     let mut heard = Vec::new();
+    let hung = std::time::Instant::now() + std::time::Duration::from_secs(120);
     while !task.is_done() {
         task.tick(true);
         heard.extend(left(&s.wait(0.005)));
         frames += 1;
-        assert!(frames < 20_000, "the render never ended");
+        assert!(std::time::Instant::now() < hung, "the render never ended");
+        if frames > 2_000 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
     assert!(frames > 2, "the instance was made over several frames");
     for result in task.results() {
@@ -82,7 +88,7 @@ fn own_instance(g: Gain) {
         assert!((mid - 0.5).abs() < 1e-5, "the running instance's settings: {mid}");
     }
     assert!(task.missing().is_empty());
-    assert!(offline(s.dirs[0].path(), g) >= 1, "it was told to render offline");
+    assert!(offline(s.plugin_dir.path(), g) >= 1, "it was told to render offline");
     // The running instance is as it was, and so is what it plays.
     assert_eq!(s.value(fx, PARAM_GAIN), Some(g.value(0.5)));
     assert_eq!(s.value(fx, PARAM_ACTIVATIONS), Some(1.0), "the render made its own instance");

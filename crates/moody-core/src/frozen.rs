@@ -49,8 +49,8 @@ impl Frozen {
             Op::InsertLane { track, .. } | Op::SetComp { track, .. } | Op::SetComps { track, .. } => {
                 self.tracks.contains_key(track).then_some(*track)
             }
-            // The lanes of its fx are in the file; those of its fader, pan, mute and sends
-            // play after it and stay free.
+            // The lanes of its fx and its controller lanes are in the file; those of its
+            // fader, pan, mute and sends play after it and stay free.
             Op::SetAutomation { owner: AutoOwner::Track(id), automation } => {
                 self.automation.get(id).filter(|was| fx_lanes(was) != fx_lanes(automation)).map(|_| *id)
             }
@@ -66,14 +66,19 @@ impl Frozen {
     }
 }
 
-/// What of a track's automation its frozen file holds: the lanes of its fx, and its mode
-/// when it has any.
+/// What of a track's automation its frozen file holds: the lanes of its fx and of what its
+/// instrument is sent (I-4), and its mode when it has any.
 fn fx_lanes(automation: &Automation) -> (Option<AutoMode>, Vec<&AutoLane>) {
-    let lanes: Vec<&AutoLane> = automation.lanes.iter().filter(|l| l.target.fx().is_some()).collect();
+    let lanes: Vec<&AutoLane> = automation.lanes.iter().filter(|l| l.target.in_chain()).collect();
     ((!lanes.is_empty()).then_some(automation.mode), lanes)
 }
 
 /// Whether `now` changes what the file of a track frozen with `was` holds, or arms it.
 fn changes(was: &TrackProps, now: &TrackProps) -> bool {
-    was.fx != now.fx || was.phase != now.phase || was.format != now.format || (now.armed && !was.armed)
+    // Sent to a port, its MIDI would be heard there and in the file.
+    was.fx != now.fx
+        || was.phase != now.phase
+        || was.format != now.format
+        || (now.armed && !was.armed)
+        || (now.midi_out.is_some() && was.midi_out != now.midi_out)
 }

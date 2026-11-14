@@ -96,13 +96,13 @@ mod mac {
 
     const EDITOR: &str = "moody.test.editor";
 
-    fn load(id: &str) -> (tempfile::TempDir, PathBuf, PluginHandle) {
+    fn load(id: &str) -> (crate::common::Bundles, PathBuf, PluginHandle) {
         let (dir, path) = editors();
         let handle = PluginHandle::load(&path, id).unwrap();
         (dir, path, handle)
     }
 
-    fn opened(id: &str) -> (tempfile::TempDir, PathBuf, PluginHandle, Retained<NSWindow>) {
+    fn opened(id: &str) -> (crate::common::Bundles, PathBuf, PluginHandle, Retained<NSWindow>) {
         let (dir, path, mut handle) = load(id);
         handle.open_editor("Test Editor — Bass", None).unwrap();
         let window = handle.editor_window().expect("an embedded editor has a window of Moody's");
@@ -318,8 +318,7 @@ mod mac {
         assert!(s.plugins.is_running(fx) && !s.plugins.editor_is_open(fx));
         assert_eq!(s.plugins.open_editor(fx, "Test Editor — Track"), Ok(true));
         // The bundle must outlive the studio, to be asked for its calls.
-        let _dirs = std::mem::take(&mut s.dirs);
-        drop(s);
+        let _bundles = s.close();
         let calls = gui_calls(&path);
         assert_eq!((count(&calls, "create"), count(&calls, "destroy")), (2, 2));
         assert_eq!(calls.last().map(String::as_str), Some("destroy"));
@@ -468,13 +467,13 @@ mod mac {
         use super::super::common::vst3::{self as t, gui};
         use super::*;
 
-        fn load(id: &str) -> (tempfile::TempDir, PathBuf, PluginHandle) {
+        fn load(id: &str) -> (crate::common::Bundles, PathBuf, PluginHandle) {
             let (dir, path) = vst3_editors();
             let handle = PluginHandle::load(&path, id).unwrap();
             (dir, path, handle)
         }
 
-        fn opened() -> (tempfile::TempDir, PathBuf, PluginHandle, Retained<NSWindow>) {
+        fn opened() -> (crate::common::Bundles, PathBuf, PluginHandle, Retained<NSWindow>) {
             let (dir, path, mut handle) = load(t::EDITOR);
             handle.open_editor("Test Editor — Bass", None).unwrap();
             let window = handle.editor_window().expect("an embedded editor has a window of Moody's");
@@ -617,8 +616,7 @@ mod mac {
             s.frame();
             s.loaded();
             assert_eq!(s.plugins.open_editor(fx, "Test Editor — Track"), Ok(true));
-            let _dirs = std::mem::take(&mut s.dirs);
-            drop(s);
+            let _bundles = s.close();
             let calls = vst3_gui_calls(&path);
             assert_eq!((count(&calls, "createView"), count(&calls, "removed")), (2, 2));
             all_on_main(&path, None);

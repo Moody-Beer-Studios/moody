@@ -43,6 +43,8 @@ pub struct Studio {
     synced: Option<u64>,
     pub messages: Vec<String>,
     pub dirs: Vec<tempfile::TempDir>,
+    /// Last, so that the plug-ins are let go of before it asks how the host behaved.
+    pub plugin_dir: Bundles,
 }
 
 /// A second of something that never repeats, so that anything out of line shows.
@@ -63,21 +65,22 @@ pub fn config(dir: PathBuf, cache: PathBuf) -> ScanConfig {
     let mut config = ScanConfig::new(vec![dir], cache);
     config.helper = env!("CARGO_BIN_EXE_moody-scan").into();
     config.helper_args.clear();
-    config.timeout = Duration::from_secs(5);
+    // No bundle here hangs: the timeout is only for a machine too busy to load one.
+    config.timeout = Duration::from_secs(60);
     config
 }
 
 /// Both test plug-ins in their slow mode, which takes `SLOW_MS` over loading the library and
 /// over making each instance, in a directory of their own. Their plug-ins are the same.
-pub fn slow() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
+pub fn slow() -> Bundles {
+    let dir = Bundles::new();
     bundle(dir.path(), "moody-slow");
     vst3_bundle(dir.path(), "moody-slow");
     dir
 }
 
 /// Both test plug-ins, CLAP and VST3, in a directory of their own.
-pub fn both() -> tempfile::TempDir {
+pub fn both() -> Bundles {
     let (dir, _) = plugins();
     vst3_bundle(dir.path(), "moody-test");
     dir
@@ -91,14 +94,21 @@ impl Studio {
 
     /// As `new`, with `session` as the project, its plug-ins loaded. The plug-ins live in
     /// `plugin_dir`.
-    pub fn with(plugin_dir: tempfile::TempDir, session: Session) -> Studio {
+    pub fn with(plugin_dir: Bundles, session: Session) -> Studio {
         let mut studio = Studio::opening(plugin_dir, session);
         studio.loaded();
         studio
     }
 
+    /// Lets go of everything but the plug-ins' directory, which is handed back: a test
+    /// that asks a bundle what it was told after the studio has gone keeps it.
+    pub fn close(self) -> Bundles {
+        let Studio { plugin_dir, .. } = self;
+        plugin_dir
+    }
+
     /// As `with`, after the first frame, while the project's plug-ins load.
-    pub fn opening(plugin_dir: tempfile::TempDir, session: Session) -> Studio {
+    pub fn opening(plugin_dir: Bundles, session: Session) -> Studio {
         let cache = tempfile::tempdir().unwrap();
         let mut plugins = Plugins::new(config(plugin_dir.path().into(), cache.path().into()));
         plugins.wait_for_scan();
@@ -114,7 +124,8 @@ impl Studio {
             dc: SourceId::new(),
             synced: None,
             messages: Vec::new(),
-            dirs: vec![plugin_dir, cache],
+            dirs: vec![cache],
+            plugin_dir,
         };
         studio.add_sources();
         studio.frame();

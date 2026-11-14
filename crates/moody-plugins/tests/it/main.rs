@@ -19,4 +19,5 @@ mod no_alloc;
 mod project;
 mod render;
 mod scan;
+mod strict;
 mod vst3;

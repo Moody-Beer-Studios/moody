@@ -45,6 +45,17 @@ impl Rig {
         Self { project, track: id, lane, rack, processor, control, clock: 0, latency: LATENCY }
     }
 
+    /// `project` as it is, `track` playing to `PORT` on channel 3.
+    fn of(mut project: Project, track: TrackId) -> Self {
+        let mut props = project.track(track).unwrap().props.clone();
+        props.midi_out = Some(MidiOut { port: PORT.into(), channel: 2 });
+        Op::SetTrack { id: track, props }.apply(&mut project).unwrap();
+        let lane = project.track(track).unwrap().lanes[0].id;
+        let mut rack = Rack::default();
+        let (processor, control) = Processor::new(plan(&project, &mut rack));
+        Self { project, track, lane, rack, processor, control, clock: 0, latency: LATENCY }
+    }
+
     fn item(&mut self, clip: Clip, start: f64, len: f64) -> ItemId {
         let item = Item::new_midi(clip, start, len);
         let id = item.id;
@@ -396,4 +407,127 @@ fn drawing_a_controller_lane_while_a_note_sounds_leaves_the_note_alone() {
     rig.run(0.5);
     let sent: Vec<[u8; 3]> = rig.sent().iter().map(|(_, b)| *b).collect();
     assert_eq!(sent, [[0xb2, 69, 1]], "only the snapshot as it comes; the note sounds on");
+}
+
+// Where the port meets the rest of M5 and M4.
+
+/// Whether every note started on the port was ended there, in order.
+fn nothing_hangs(sent: &[(u64, [u8; 3])]) {
+    let mut sounding: Vec<u8> = Vec::new();
+    for (_, b) in sent {
+        match b[0] & 0xf0 {
+            0x90 => sounding.push(b[1]),
+            0x80 => {
+                let i = sounding.iter().position(|p| *p == b[1]).unwrap_or_else(|| panic!("a note-off for no note: {b:?}"));
+                sounding.remove(i);
+            }
+            _ => {}
+        }
+    }
+    assert!(sounding.is_empty(), "left sounding on the port: {sounding:?}");
+}
+
+#[test]
+fn a_comp_of_takes_on_a_port_track_sends_what_the_comp_plays_with_its_chase_and_no_note_left() {
+    use moody_core::{RecordedMidi, Session, add_recordings_with_midi};
+    use serde_json::json;
+    // Take 1 holds a pedal and a note across 1 s; take 2 plays another note early of it.
+    let mut s = Session::new(Project::new());
+    s.run("track.add_instrument", json!({ "kind": "", "name": "Pedal" })).unwrap();
+    let track = *s.view().selection.tracks.iter().next().unwrap();
+    let tick = 0.5 / PPQ as f64;
+    let record = |s: &mut Session, clip: Clip| {
+        let notes = clip.notes.iter().map(|n| (n.at as f64 * tick, n.end() as f64 * tick, *n)).collect();
+        let controls = clip.controls.iter().map(|c| (c.at as f64 * tick, *c)).collect();
+        let take = RecordedMidi { track, notes, controls, from: 0.0, until: 2.0 };
+        add_recordings_with_midi(s, vec![], vec![take], false).unwrap();
+    };
+    let pedal = Control { at: PPQ / 2, ch: 0, kind: ControlKind::Cc(64), value: 127 };
+    record(&mut s, Clip::new(vec![Note::new(PPQ, 2 * PPQ, 60, 100)], vec![pedal]));
+    record(&mut s, Clip::new(vec![Note::new(2 * PPQ - 10, PPQ, 67, 90), Note::new(3 * PPQ, PPQ / 2, 72, 80)], vec![]));
+    // The comp plays take 1 up to 1 s, take 2 from there.
+    let first = s.project().track(track).unwrap().lanes[1].id.to_string();
+    s.run("comp.assign", json!({ "lane": first, "start": 0.0, "end": 1.0 })).unwrap();
+    let mut rig = Rig::of(s.project().clone(), track);
+    let tempo = rig.project.compositions[0].props.tempo.clone();
+    let played = rig.project.track(track).unwrap().played_midi(None, &tempo);
+    assert!(played.notes.iter().any(|n| n.cut) && played.controls.iter().any(|c| c.chased), "a boundary worth the name");
+    rig.swap();
+    rig.send(Cmd::Play);
+    let start = rig.now();
+    rig.run(2.5);
+    let sent = rig.sent();
+    nothing_hangs(&sent);
+    // Every message the comp plays, on the port's channel, when it is heard (to the frame).
+    let mut want: Vec<(f64, [u8; 3])> = Vec::new();
+    for n in &played.notes {
+        want.push((n.on, [0x92, n.note.pitch, n.vel]));
+        want.push((n.off, [0x82, n.note.pitch, n.note.off_vel]));
+    }
+    for c in &played.controls {
+        let ControlKind::Cc(number) = c.control.kind else { panic!("only the pedal here") };
+        want.push((c.at, [0xb2, number, c.control.value as u8]));
+    }
+    let mut got = sent.clone();
+    got.sort_by_key(|(at, b)| (*at, *b));
+    want.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let frame = ns(1.0 / RATE);
+    assert_eq!(got.len(), want.len(), "{got:?} for {want:?}");
+    let mut got_bytes: Vec<[u8; 3]> = got.iter().map(|(_, b)| *b).collect();
+    let mut want_bytes: Vec<[u8; 3]> = want.iter().map(|(_, b)| *b).collect();
+    got_bytes.sort();
+    want_bytes.sort();
+    assert_eq!(got_bytes, want_bytes);
+    for (secs, bytes) in &want {
+        let at = start + LATENCY + ns(*secs);
+        assert!(got.iter().any(|(t, b)| b == bytes && t.abs_diff(at) <= frame), "{bytes:?} at {secs} s in {got:?}");
+    }
+    // At the boundary: the held note ends, the pedal take 2 never pressed is lifted, and
+    // only then does take 2's early note sound.
+    let at_boundary: Vec<[u8; 3]> =
+        sent.iter().filter(|(at, _)| at.abs_diff(start + LATENCY + ns(1.0)) <= frame).map(|(_, b)| *b).collect();
+    assert_eq!(at_boundary, [[0x82, 60, 64], [0xb2, 64, 0], [0x92, 67, 90]]);
+}
+
+#[test]
+fn a_lane_and_an_item_s_event_on_one_controller_at_one_time_send_the_item_s_then_the_lane_s() {
+    let mut rig = Rig::new();
+    let event = Control { at: PPQ, ch: 0, kind: ControlKind::Cc(69), value: 1 };
+    rig.item(Clip::new(vec![], vec![event]), 0.0, 4.0);
+    rig.lane(stepped(AutoTarget::Cc { number: 69 }, "Snapshot", 2.0, &[(0.0, 0.0), (0.5, 2.0)]));
+    for _ in 0..3 {
+        rig.swap();
+        rig.send(Cmd::Seek(0.25));
+        rig.send(Cmd::Play);
+        rig.run(0.5);
+        rig.send(Cmd::Stop);
+        rig.run(0.05);
+        let sent: Vec<[u8; 3]> = rig.sent().iter().map(|(_, b)| *b).collect();
+        assert_eq!(sent, [[0xb2, 69, 0], [0xb2, 69, 1], [0xb2, 69, 2]], "the later message wins: the lane's, every time");
+    }
+}
+
+#[test]
+fn a_tempo_change_moves_what_the_port_is_sent_and_a_solo_elsewhere_silences_it() {
+    let mut rig = Rig::new();
+    rig.item(Clip::new(vec![Note::new(PPQ, PPQ, 60, 100)], vec![]), 0.0, 8.0);
+    // At 60 bpm the second beat is a second in.
+    let composition = rig.project.compositions[0].id;
+    let mut props = rig.project.compositions[0].props.clone();
+    props.tempo = TempoMap::constant(60.0, 4, 4).unwrap();
+    Op::SetComposition { id: composition, props }.apply(&mut rig.project).unwrap();
+    rig.swap();
+    rig.send(Cmd::Play);
+    let start = rig.now();
+    rig.run(2.5);
+    assert_eq!(rig.sent(), [(start + LATENCY + ns(1.0), [0x92, 60, 100]), (start + LATENCY + ns(2.0), [0x82, 60, 64])]);
+    // Another track soloed: the pedal's track is not heard, so nothing is sent.
+    let mut other = Track::new("Solo");
+    other.props.solo = true;
+    let slot = TrackSlot { parent: Parent::Composition(composition), index: 1 };
+    Op::InsertTrack { slot, track: other }.apply(&mut rig.project).unwrap();
+    rig.swap();
+    rig.send(Cmd::Seek(0.0));
+    rig.run(2.5);
+    assert_eq!(rig.sent(), []);
 }

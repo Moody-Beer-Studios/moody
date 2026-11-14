@@ -112,16 +112,30 @@ impl App {
         };
         let composition = self.session.project().composition(self.session.view().composition);
         let tracks = composition.map(|c| c.tracks_flat().into_iter().map(|(t, _)| t).collect::<Vec<_>>()).unwrap_or_default();
-        let mut out: Vec<String> = tracks
+        let silent: Vec<&str> = tracks
             .iter()
             .filter(|t| t.takes_midi() && t.props.midi_out.is_none() && t.props.freeze.is_none() && !t.props.fx.iter().any(plays))
-            .map(|t| format!("“{}” has no instrument: its MIDI is silent", t.props.name))
+            .map(|t| t.props.name.as_str())
             .collect();
+        // One notice for each kind, however many tracks: the status line has to keep room
+        // for what was just done (as with outputs the device does not have).
+        let mut out = Vec::new();
+        match silent[..] {
+            [] => {}
+            [name] => out.push(format!("“{name}” has no instrument: its MIDI is silent")),
+            _ => out.push(format!("{} tracks have no instrument: their MIDI is silent", silent.len())),
+        }
         // A port unplugged: the track's MIDI goes nowhere until it is back.
-        for t in tracks.iter().filter(|_| self.midi_open) {
-            if let Some(o) = t.props.midi_out.as_ref().filter(|o| !self.midi_port_there(&o.port)) {
-                out.push(format!("“{}” plays to {}, which is not there", t.props.name, o.port));
-            }
+        let gone: Vec<(&str, &str)> = tracks
+            .iter()
+            .filter(|_| self.midi_open)
+            .filter_map(|t| Some((t.props.name.as_str(), t.props.midi_out.as_ref()?.port.as_str())))
+            .filter(|(_, port)| !self.midi_port_there(port))
+            .collect();
+        match gone[..] {
+            [] => {}
+            [(name, port)] => out.push(format!("“{name}” plays to {port}, which is not there")),
+            _ => out.push(format!("{} tracks play to MIDI ports that are not there", gone.len())),
         }
         out
     }

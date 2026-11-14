@@ -27,6 +27,12 @@
 //!   the host for a size when its `Editor request` parameter says so;
 //! - 7 `Test Broken Editor`: one whose view cannot be attached.
 //!
+//! It is strict about the host where that is cheap to tell: a bus, arrangement or parameter
+//! asked for by an index that is not there, a call on the wrong thread, processing while not
+//! active or not told to process, setting up while active, events for a bus that does not
+//! exist, out of order or past the block, a block longer than the setup allowed. Each is
+//! counted per kind for the whole library and read through `moody_test_vst3_misbehaviour`.
+//!
 //! Setting `MOODY_TEST_VST3` to `crash` or `hang`, or naming the bundle so that its file name
 //! contains `crash` or `hang`, makes the module's entry kill the process or never return. One
 //! whose name contains `no-instances` kills it when asked for an instance: a scan must make
@@ -218,6 +224,61 @@ extern "system" fn bundleEntry(_: *mut c_void) -> bool {
 #[cfg(target_os = "macos")]
 /// How many times an instance of this library was set up to process offline (`kOffline`).
 static OFFLINE: AtomicU32 = AtomicU32::new(0);
+
+/// What a host may not do, as this plug-in can tell (see `moody-test-clap`'s `Bad`).
+#[derive(Clone, Copy)]
+enum Bad {
+    Index,
+    Thread,
+    State,
+    Order,
+    Time,
+    Param,
+    Notes,
+    Buffers,
+}
+
+const BAD_NAMES: [&str; 8] = [
+    "an index out of bounds",
+    "a call on the wrong thread",
+    "a call in the wrong state",
+    "events out of order",
+    "an event past the end of its block",
+    "a parameter that does not exist",
+    "an event for a bus that does not exist",
+    "a block or buffers that do not fit",
+];
+
+static BAD: [AtomicU32; 8] = [const { AtomicU32::new(0) }; 8];
+
+/// Counts a misbehaviour of the host unless `ok`. Nothing is allocated.
+fn must(ok: bool, kind: Bad) {
+    if !ok {
+        BAD[kind as usize].fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// What the host did to the plug-ins of this library that VST3 forbids, a line per kind
+/// with how often, written to `buf` as far as it fits; the length of all of it.
+///
+/// # Safety
+/// `buf` must be writable for `len` bytes, or null with `len` 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn moody_test_vst3_misbehaviour(buf: *mut u8, len: usize) -> usize {
+    let mut text = String::new();
+    for (name, count) in BAD_NAMES.iter().zip(&BAD) {
+        let count = count.load(Ordering::Relaxed);
+        if count > 0 {
+            text.push_str(&format!("{name} ×{count}\n"));
+        }
+    }
+    let n = text.len().min(len);
+    if n > 0 {
+        // SAFETY: the caller's buffer holds `len` bytes.
+        unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), buf, n) };
+    }
+    text.len()
+}
 
 /// What the synth says (`moody_test_vst3_synth`), as f64 bits.
 static SAID: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
@@ -428,6 +489,11 @@ pub(crate) struct Plugin<const ROLE: u8> {
     /// The thread that made it: the UI thread.
     main: ThreadId,
     in_process: AtomicBool,
+    /// Between `setActive(true)` and `setActive(false)`, and `setProcessing` likewise.
+    active: AtomicBool,
+    processing: AtomicBool,
+    /// The longest block the setup allowed.
+    max_block: AtomicU32,
     /// Calls made where VST3 does not allow them.
     thread_errors: AtomicU32,
     pub(crate) gui_thread_errors: std::sync::Arc<AtomicU32>,
@@ -493,6 +559,9 @@ impl<const ROLE: u8> Plugin<ROLE> {
             gui,
             main: std::thread::current().id(),
             in_process: AtomicBool::new(false),
+            active: AtomicBool::new(false),
+            processing: AtomicBool::new(false),
+            max_block: AtomicU32::new(u32::MAX),
             thread_errors: AtomicU32::new(0),
             gui_thread_errors: std::sync::Arc::new(AtomicU32::new(0)),
             host: RefCell::new(None),
@@ -522,6 +591,7 @@ impl<const ROLE: u8> Plugin<ROLE> {
     fn main_only(&self) {
         if std::thread::current().id() != self.main || self.in_process.load(Ordering::Relaxed) {
             self.thread_errors.fetch_add(1, Ordering::Relaxed);
+            must(false, Bad::Thread);
         }
     }
 
@@ -611,6 +681,7 @@ impl<const ROLE: u8> Plugin<ROLE> {
                 if queue.getPoint(queue.getPointCount() - 1, &mut offset, &mut value) != kResultOk {
                     continue;
                 }
+                must(self.kind != Kind::Synth && self.has(queue.getParameterId()), Bad::Param);
                 match queue.getParameterId() {
                     PARAM_GAIN => store(&self.proc.gain, value.clamp(0.0, 1.0) * 4.0),
                     PARAM_LATENCY => {
@@ -651,6 +722,18 @@ impl<const ROLE: u8> Plugin<ROLE> {
             let count = events.as_ref().map_or(0, |e| e.getEventCount());
             let mut voices = self.voices.lock().unwrap_or_else(|e| e.into_inner());
             let rate = load(&self.rate);
+            // As a strict plug-in looks at them: in order, inside the block, on its one bus.
+            let mut last = 0;
+            for n in 0..count {
+                let mut e: Event = std::mem::zeroed();
+                let Some(list) = &events else { break };
+                if list.getEvent(n, &mut e) == kResultOk {
+                    must(e.sampleOffset >= last, Bad::Order);
+                    last = last.max(e.sampleOffset);
+                    must(e.sampleOffset >= 0 && (e.sampleOffset as usize) < frames.max(1), Bad::Time);
+                    must(e.busIndex == 0, Bad::Notes);
+                }
+            }
             let mut next = 0;
             for i in 0..frames {
                 while next < count {
@@ -690,6 +773,15 @@ impl<const ROLE: u8> Plugin<ROLE> {
     fn run(&self, data: &ProcessData) {
         self.apply(data.inputParameterChanges);
         let frames = data.numSamples.max(0) as usize;
+        must(data.numSamples >= 0 && data.numSamples as u32 <= self.max_block.load(Ordering::Relaxed), Bad::Buffers);
+        if let Kind::Gain { .. } = self.kind {
+            // SAFETY: the host's event list, when it gives one, is valid for the call.
+            let events = unsafe { ComRef::from_raw(data.inputEvents) }.map_or(0, |e| unsafe { e.getEventCount() });
+            must(events == 0, Bad::Notes);
+            must(frames == 0 || (data.numInputs == 1 && data.numOutputs == 1), Bad::Buffers);
+        } else {
+            must(frames == 0 || (data.numInputs == 0 && data.numOutputs == 1), Bad::Buffers);
+        }
         let out_changes = data.outputParameterChanges;
         if frames == 0 || data.numOutputs < 1 {
             return;
@@ -829,6 +921,7 @@ impl<const ROLE: u8> IComponentTrait for Plugin<ROLE> {
     unsafe fn getBusInfo(&self, media: MediaType, dir: BusDirection, index: int32, bus: *mut BusInfo) -> tresult {
         // SAFETY: our own method, which reads nothing the host passes.
         if index != 0 || index >= unsafe { self.getBusCount(media, dir) } {
+            must(false, Bad::Index);
             return kInvalidArgument;
         }
         // SAFETY: the host passes an info to fill.
@@ -846,13 +939,21 @@ impl<const ROLE: u8> IComponentTrait for Plugin<ROLE> {
         kNotImplemented
     }
 
-    unsafe fn activateBus(&self, _: MediaType, _: BusDirection, _: int32, _: TBool) -> tresult {
+    unsafe fn activateBus(&self, media: MediaType, dir: BusDirection, index: int32, _: TBool) -> tresult {
         self.main_only();
+        // SAFETY: our own method, which reads nothing the host passes.
+        if index < 0 || index >= unsafe { self.getBusCount(media, dir) } {
+            must(false, Bad::Index);
+            return kInvalidArgument;
+        }
         kResultOk
     }
 
     unsafe fn setActive(&self, state: TBool) -> tresult {
         self.main_only();
+        let was = self.active.swap(state != 0, Ordering::Relaxed);
+        must(was != (state != 0), Bad::State);
+        must(state != 0 || !self.processing.load(Ordering::Relaxed), Bad::State);
         if state != 0 {
             self.proc.activations.fetch_add(1, Ordering::Relaxed);
             let latency = self.proc.next_latency.load(Ordering::Relaxed);
@@ -895,6 +996,7 @@ impl<const ROLE: u8> IAudioProcessorTrait for Plugin<ROLE> {
         num_outs: int32,
     ) -> tresult {
         self.main_only();
+        must(!self.active.load(Ordering::Relaxed), Bad::State);
         let want_ins = if self.kind == Kind::Synth { 0 } else { 1 };
         if num_ins != want_ins || num_outs != 1 {
             return kResultFalse;
@@ -910,8 +1012,10 @@ impl<const ROLE: u8> IAudioProcessorTrait for Plugin<ROLE> {
         if ok { kResultTrue } else { kResultFalse }
     }
 
-    unsafe fn getBusArrangement(&self, _: BusDirection, index: int32, arr: *mut SpeakerArrangement) -> tresult {
-        if index != 0 {
+    unsafe fn getBusArrangement(&self, dir: BusDirection, index: int32, arr: *mut SpeakerArrangement) -> tresult {
+        // SAFETY: our own method, which reads nothing the host passes.
+        if index != 0 || unsafe { self.getBusCount(MediaTypes_::kAudio as MediaType, dir) } == 0 {
+            must(false, Bad::Index);
             return kInvalidArgument;
         }
         // SAFETY: the host passes somewhere to write.
@@ -930,7 +1034,13 @@ impl<const ROLE: u8> IAudioProcessorTrait for Plugin<ROLE> {
 
     unsafe fn setupProcessing(&self, setup: *mut ProcessSetup) -> tresult {
         self.main_only();
+        must(!self.active.load(Ordering::Relaxed), Bad::State);
         // SAFETY: the host passes a setup for the call.
+        if let Some(setup) = unsafe { setup.as_ref() } {
+            must(setup.maxSamplesPerBlock > 0 && setup.sampleRate > 0.0, Bad::Buffers);
+            self.max_block.store(setup.maxSamplesPerBlock.max(0) as u32, Ordering::Relaxed);
+        }
+        // SAFETY: as above.
         if unsafe { setup.as_ref() }.is_some_and(|s| s.processMode == ProcessModes_::kOffline as i32) {
             OFFLINE.fetch_add(1, Ordering::Relaxed);
         }
@@ -943,6 +1053,8 @@ impl<const ROLE: u8> IAudioProcessorTrait for Plugin<ROLE> {
 
     /// Stopping clears the delay, as hosts use it to reset.
     unsafe fn setProcessing(&self, state: TBool) -> tresult {
+        must(self.active.load(Ordering::Relaxed), Bad::State);
+        self.processing.store(state != 0, Ordering::Relaxed);
         if state == 0 {
             let mut delay = self.proc.delay.lock().unwrap_or_else(|e| e.into_inner());
             delay.0.iter_mut().for_each(|l| l.fill(0.0));
@@ -953,7 +1065,9 @@ impl<const ROLE: u8> IAudioProcessorTrait for Plugin<ROLE> {
     unsafe fn process(&self, data: *mut ProcessData) -> tresult {
         if self.in_process.swap(true, Ordering::Relaxed) {
             self.thread_errors.fetch_add(1, Ordering::Relaxed);
+            must(false, Bad::Thread);
         }
+        must(self.active.load(Ordering::Relaxed) && self.processing.load(Ordering::Relaxed), Bad::State);
         // SAFETY: the host's process data is valid for the call.
         self.run(unsafe { &*data });
         self.in_process.store(false, Ordering::Relaxed);
@@ -1004,6 +1118,7 @@ impl<const ROLE: u8> IEditControllerTrait for Plugin<ROLE> {
         self.main_only();
         let id = index as u32;
         let (Some((title, units, steps, default, flags, unit)), true) = (param(id), self.has(id)) else {
+            must(false, Bad::Index);
             return kInvalidArgument;
         };
         // SAFETY: the host passes an info to fill.

@@ -342,3 +342,47 @@ fn a_warped_item_in_an_edit_group_freezes_as_it_plays() {
     let (diff, peak) = residue(&live, &frozen);
     assert!(peak > 0.1 && diff < 1e-5, "frozen and live differ by {diff} (peak {peak})");
 }
+
+#[test]
+fn a_comp_across_warped_takes_one_of_them_reversed_freezes_and_renders_in_place_as_it_plays() {
+    use moody_core::{Recorded, Session, add_recordings};
+    let mut song = Song::new();
+    let track = song.track("Gtr", 0.0, 3.0, 21, |p| p.fx = vec![fx("eq", &[("gain_2", 4.0)])]);
+    // A take over it from 0.5 to 2.5 s, then the comp back on the first take for half a second.
+    let source =
+        Source { id: SourceId::new(), path: String::new(), hash: "take".into(), rate: RATE, channels: 2, frames: 96_000 };
+    song.media.insert(source.id, Audio { rate: RATE, channels: vec![noise(2.0, 31), noise(2.0, 32)] });
+    let mut s = Session::new(song.project.clone());
+    add_recordings(&mut s, vec![Recorded { track, source, file_start: 0.5, from: 0.5, until: 2.5 }]).unwrap();
+    let lanes = s.project().track(track).unwrap().lanes.clone();
+    assert_eq!(lanes.len(), 3, "the comp's lane and two takes");
+    let (first, second) = (lanes[1].items[0].clone(), lanes[2].items[0].clone());
+    let warp = |i: &Item, by: f64| {
+        let (lo, hi) = (i.offset().unwrap(), i.offset().unwrap() + i.len);
+        let mid = (lo + hi) / 2.0;
+        Warp(vec![WarpMarker { at: lo, src: lo }, WarpMarker { at: mid, src: mid + by }, WarpMarker { at: hi, src: hi }])
+    };
+    s.edit("Warp", |t| {
+        t.apply(Op::SetItem(Item { warp: warp(&first, 0.2), ..first.clone() }))?;
+        t.apply(Op::SetItem(Item { warp: warp(&second, -0.15), reversed: true, ..second.clone() }))
+    })
+    .unwrap();
+    s.run("comp.assign", serde_json::json!({ "lane": lanes[1].id.to_string(), "start": 1.2, "end": 1.7 })).unwrap();
+    song.project = s.project().clone();
+    let live = song.master(builtins());
+    // In place: the run's file is what the track plays there, before its fader.
+    let t = song.project.track(track).unwrap().clone();
+    let runs = moody_engine::inplace::runs(&t, &[(1.0, 2.0)]);
+    let dir = tempfile::tempdir().unwrap();
+    let paths = vec![dir.path().join("in place.wav")];
+    let job = moody_engine::inplace::job(&song.project, track, &runs, &paths, RATE, &song.media).unwrap();
+    let rendered = read(&render(&job, builtins()));
+    let from = (runs[0].from * RATE as f64).round() as usize;
+    let there = (live.0[from..].to_vec(), live.1[from..].to_vec());
+    let (diff, peak) = residue(&there, &rendered);
+    assert!(peak > 0.1 && diff < 1e-5, "rendered in place and live differ by {diff} (peak {peak}) from {}", runs[0].from);
+    song.freeze(track, dir.path());
+    let frozen = song.master(builtins());
+    let (diff, peak) = residue(&live, &frozen);
+    assert!(peak > 0.1 && diff < 1e-5, "frozen and live differ by {diff} (peak {peak})");
+}

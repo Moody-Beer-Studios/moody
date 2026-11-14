@@ -15,6 +15,7 @@ mod formats;
 mod freeze;
 mod inplace;
 mod look;
+mod m5_seams;
 mod macros;
 mod media;
 mod midi;
