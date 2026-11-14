@@ -122,13 +122,45 @@ fn a_comp_across_takes_exports_what_plays() {
     let _ = keys.render(4.0);
     assert_eq!(heard(&keys), messages(&part), "as the instrument heard it");
 
-    // A boundary on a note: it belongs to the lane that plays at its start, once. (Playback
-    // sounds it from both lanes, the pieces running 10 ms past the boundary to crossfade.)
+    // A boundary on a note: it belongs to the lane that plays at its start, once, as in
+    // playback.
     let track = keys.project.compositions[0].tracks.iter_mut().find(|t| t.id == keys.track).unwrap();
     track.comp[0].start = 1.0;
     let part = moody_engine::render::midifile::played(track_of(&keys), &tempo, 0.0, 4.0);
     let at_two: Vec<u8> = part.notes.iter().filter(|n| n.at == 2 * PPQ).map(|n| n.pitch).collect();
     assert_eq!(at_two, vec![67]);
+    keys.clear_log();
+    let _ = keys.render(4.0);
+    assert_eq!(heard(&keys), messages(&part), "as the instrument heard it");
+}
+
+#[test]
+fn a_file_across_a_comp_boundary_holds_the_pickup_and_the_chase_the_instrument_hears() {
+    let mut keys = Keys::new();
+    // Both takes hold the sustain pedal. The main lane plays C on every beat; the take plays
+    // G a little before beat 2 (1 s), inside the boundary's 20 ms pickup window, and sets
+    // the volume at its start, which the boundary chases.
+    let beats = Clip::new((0..8).map(|b| note(b * PPQ, PPQ / 4, 60, 100)).collect(), vec![cc(0, 64, 127)]);
+    keys.item(beats, 0.0, 4.0);
+    {
+        let track = keys.project.compositions[0].tracks.iter_mut().find(|t| t.id == keys.track).unwrap();
+        let mut lane = Lane::new("Take 2");
+        let early = Clip::new(vec![note(2 * PPQ - 20, PPQ, 67, 100)], vec![cc(0, 64, 127), cc(0, 7, 90)]);
+        lane.items.push(Item::new_midi(early, 0.0, 4.0));
+        let id = lane.id;
+        track.lanes.push(lane);
+        track.comp = vec![CompSeg::new(id, 1.0, 2.2)];
+    }
+    let tempo = keys.project.compositions[0].props.tempo.clone();
+    let part = moody_engine::render::midifile::played(track_of(&keys), &tempo, 0.0, 4.0);
+    let _ = keys.render(4.0);
+    assert_eq!(messages(&part), heard(&keys), "the file holds what the instrument heard");
+    let at_boundary: Vec<(u8, u8)> = part.notes.iter().filter(|n| n.at == 2 * PPQ).map(|n| (n.pitch, n.vel)).collect();
+    assert_eq!(at_boundary, vec![(67, 100)], "the early note is picked up on the boundary");
+    let pedal: Vec<u16> =
+        part.controls.iter().filter(|c| c.at == 2 * PPQ && c.kind == ControlKind::Cc(64)).map(|c| c.value).collect();
+    assert_eq!(pedal, vec![0, 127], "the pedal is lifted and pressed again");
+    assert!(part.controls.contains(&cc(2 * PPQ, 7, 90)), "the take's volume is chased: {:?}", part.controls);
 }
 
 /// A project at 120 bpm, then 90 from beat 4, 4/4 then 3/4 from bar 2 (beat 4); a track

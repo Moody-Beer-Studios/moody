@@ -194,7 +194,6 @@ impl Track {
                 heard.flat_map(|r| self.within_comps(r)).collect()
             }
         };
-        let main = self.lanes[0].id;
         let crossfaded: Vec<(LaneId, Vec<Item>)> =
             self.lanes.iter().map(|lane| (lane.id, with_crossfades(&lane.items))).collect();
         let mut out = Vec::new();
@@ -202,7 +201,7 @@ impl Track {
             let Some((lane, items)) = crossfaded.iter().find(|(id, _)| *id == region.lane) else { continue };
             // What the main lane plays inside a comp goes through the comp like its takes:
             // the comp is the bus for all that is heard in it.
-            let through = self.comps.iter().find(|c| region.lane == main && c.start <= region.start && region.end <= c.end);
+            let through = self.through(&region);
             out.extend(items.iter().filter_map(|item| clip(item, &region)).map(|mut item| {
                 item.gain_db += through.map_or(0.0, |c| c.gain_db);
                 Piece { lane: *lane, item, outer: through.and_then(Comp::envelope) }
@@ -216,6 +215,13 @@ impl Track {
             }
         }
         out
+    }
+
+    /// The comp that `region`, of the main lane, lies in and so plays through; the edges
+    /// are as near as `within_comps` cuts them.
+    pub(crate) fn through(&self, region: &Region) -> Option<&Comp> {
+        let inside = |c: &&Comp| c.start - NEAR <= region.start && region.end <= c.end + NEAR;
+        self.comps.iter().filter(|_| region.lane == self.lanes[0].id).find(inside)
     }
 
     /// `region` as it is, or when it is of the main lane and reaches across the edge of a
@@ -365,27 +371,37 @@ fn span<'a>(items: impl Iterator<Item = &'a Item>) -> Option<(f64, f64)> {
     items.fold(None, |acc, i| Some(acc.map_or((i.start, i.end()), |(lo, hi): (f64, f64)| (lo.min(i.start), hi.max(i.end())))))
 }
 
-/// The items of `track` that the comps it had are worked into: those of its take lanes,
-/// or, once it has none, those that were not on its main lane `before` the edit (what
-/// flattening left), since main-lane items were in no comp.
-fn shaped_items<'a>(track: &'a Track, before: &Track) -> Vec<&'a Item> {
+/// The items of `track` that `comp`, which it had, is worked into: those of its take
+/// lanes, or, once it has none, those that were not on its main lane `before` the edit
+/// (what flattening left) and those of the main lane that `played` there whole inside the
+/// comp, and so through it.
+fn shaped_items<'a>(track: &'a Track, before: &Track, played: &[Piece], comp: &Comp) -> Vec<&'a Item> {
     if track.has_takes() {
         return track.take_items().collect();
     }
-    let main = &before.lanes[0].items;
-    track.items().filter(|i| main.iter().all(|m| m.id != i.id)).collect()
+    let main = &before.lanes[0];
+    let through = |i: &Item| {
+        let whole = |p: &Piece| (p.item.start - i.start).abs() <= NEAR && (p.item.len - i.len).abs() <= NEAR;
+        played.iter().any(|p| p.lane == main.id && p.item.id == i.id && whole(p) && comp.holds((i.start + i.end()) * 0.5))
+    };
+    track.items().filter(|i| main.items.iter().all(|m| m.id != i.id) || through(i)).collect()
 }
 
 /// The items of `track` that change when `comps` are worked into them, for a track that
 /// is left with no takes and so has nowhere to keep them: the level goes into every item
 /// in the comp's span, the fade in onto its first item and the fade out onto its last,
-/// as far as they fit there and where they are longer than the item's own. Items that
-/// were on the main lane `before` the edit were in no comp and are left alone.
+/// as far as they fit there and where they are longer than the item's own. An item that
+/// was on the main lane `before` the edit takes part when it was heard whole inside the comp:
+/// the comp is the bus for all that plays in it (`Track::pieces`).
 pub fn bake(track: &Track, before: &Track, comps: &[Comp]) -> Vec<Item> {
     let mut out = Vec::new();
+    let played = if comps.is_empty() { Vec::new() } else { before.pieces(None) };
     for comp in comps {
-        let mut items: Vec<Item> =
-            shaped_items(track, before).into_iter().filter(|i| comp.holds((i.start + i.end()) * 0.5)).cloned().collect();
+        let mut items: Vec<Item> = shaped_items(track, before, &played, comp)
+            .into_iter()
+            .filter(|i| comp.holds((i.start + i.end()) * 0.5))
+            .cloned()
+            .collect();
         items.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
         let count = items.len();
         for (n, item) in items.iter_mut().enumerate() {
@@ -788,7 +804,8 @@ fn follow(seg: &mut CompSeg, before: &Lane, after: &Lane, lo: f64, hi: f64) {
 
 /// The comp of `track` with the segments of every comp (`Comp`) that was moved as a whole
 /// moved with it, given the track as it was `before` the edit: all of its takes are still
-/// there, unchanged but for their start, and went the same way by the same amount. Moved
+/// there, unchanged but for their start, and went the same way by the same amount. What
+/// goes with a comp is what of the segments lay within it. Moved
 /// segments win over those that stayed where they overlap. A take moved on its own leaves
 /// the segments where they are: the comp says which take is heard when, and its audio
 /// moves under them. `None` when no comp moved.
@@ -808,13 +825,27 @@ fn ride(track: &Track, before: &Track) -> Option<Vec<CompSeg>> {
             (together && by.abs() > NEAR).then_some((comp.start, comp.end, by))
         })
         .collect();
+    // A segment that runs across the edge of a moved comp (the audio of a take runs on
+    // into the comp beside it, as after a split) is cut there: only what is in the comp
+    // goes with it. The cut is on the edges of items, so no crossfade is added.
+    let mut parts: Vec<CompSeg> = track.comp.clone();
+    for edge in shifts.iter().flat_map(|(start, end, _)| [*start, *end]) {
+        let across = |seg: &CompSeg| seg.start < edge - NEAR && edge < seg.end - NEAR;
+        parts = parts
+            .into_iter()
+            .flat_map(|seg| match across(&seg) {
+                true => vec![CompSeg { end: edge, end_fade: NO_FADE, ..seg }, CompSeg { start: edge, fade: NO_FADE, ..seg }],
+                false => vec![seg],
+            })
+            .collect();
+    }
     let mut stayed = Vec::new();
     let mut moved = Vec::new();
-    for seg in &track.comp {
+    for seg in parts {
         let mid = (seg.start + seg.end) * 0.5;
         match shifts.iter().find(|(start, end, _)| *start <= mid && mid <= *end) {
-            Some((_, _, by)) => moved.push(CompSeg { start: seg.start + by, end: seg.end + by, ..*seg }),
-            None => stayed.push(*seg),
+            Some((_, _, by)) => moved.push(CompSeg { start: seg.start + by, end: seg.end + by, ..seg }),
+            None => stayed.push(seg),
         }
     }
     if moved.is_empty() {

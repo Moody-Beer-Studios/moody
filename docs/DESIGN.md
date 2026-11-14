@@ -405,7 +405,13 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 - Moving a take's item leaves the comp boundaries where they are: the comp says which
   take is heard when, so the same ranges play and the take's audio moves under them. Where
   the moved take no longer has audio under one of its ranges, that range ends where the
-  audio does. (Today the part of the comp over the item moves with it; to be changed.)
+  audio does, and the take heard on the other side of that boundary carries on up to it,
+  so that the move opens no hole. A comp moved as a whole takes its boundaries with it:
+  what of the comp's ranges lay within it, also where the audio of a take runs on into the
+  comp beside it (the halves of a split comp).
+- A change of tempo moves a comp range with the take it plays: over a musical take it
+  stays on its beats, over an absolute one it stays at its time, so that the same audio is
+  heard. Where the two meet, the boundary stays with the absolute take.
 - In the top row, each **comp** is one object with an id of its own, like a bus its takes
   play through. A take belongs to a comp because it was recorded or put there, not because
   it overlaps: a take with no comp joins the one it lands on, or starts its own. A take that
@@ -436,7 +442,8 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 - A comp has its own level and fade-in and fade-out, laid over its takes' own, so a fade can
   run across comp boundaries; main-lane items keep their own. They stay with the comp when
   its takes are moved or trimmed, and are worked into the items when the track loses its
-  takes or is flattened.
+  takes or is flattened: into the main lane's items that played whole inside the comp too,
+  since they were heard through it.
 - With `⌥` held at the press, the same drag of a take copies it: the original stays, the
   copy goes where it is dropped (a lane, the empty row, another track), and the comp's
   ranges are not changed, so nothing sounds different until the copy is swiped in. One undo

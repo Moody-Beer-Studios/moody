@@ -1,17 +1,17 @@
 //! What a `.mid` of a track or of the project holds (I-7, N-6): what plays, as playback
 //! has it (`crate::midi::plan`), in the model's ticks counted from the range's start.
 //!
-//! - A track plays its comp: the lanes and takes its comp picks, lanes muted left out, the
-//!   pieces cut where the comp cuts them, and the main lane's items inside a comp through
-//!   it (its gain too); within a piece, the notes that start in its window, each ended at
-//!   the piece's end at the latest. Muted items are left out; overlapping items both play,
-//!   as they do (MIDI does not crossfade). An item's gain is heard as velocity, scaled as
-//!   playback scales it.
-//! - Where the comp changes lane, a note belongs to the lane that plays at its start. Audio
-//!   pieces run half a crossfade (10 ms) past a comp's boundary to fade there, and playback
-//!   gives MIDI pieces the same margin, so a note on either side of the boundary within it
-//!   sounds from both lanes; the file cuts at the boundary itself instead.
-//! - Ticks come from beats, never from seconds: what follows the tempo is where it is.
+//! - A track plays what `Track::played_midi` says it plays, which is what the engine's plan
+//!   reads too: without takes each item's notes that start in it, each ended at its end at
+//!   the latest; with takes what the comp picks, lanes muted left out, and at a boundary
+//!   what playback does there (`moody_model::played`): a held note ends on it, a note the
+//!   incoming take played early within the crossfade's length is picked up on it, the
+//!   controllers are chased into the incoming take's state, and a pedal down on both sides
+//!   is lifted and pressed again. Muted items are left out; overlapping items both play, as
+//!   they do (MIDI does not crossfade). An item's gain and its comp's level are heard as
+//!   velocity, scaled as playback scales them.
+//! - Every event is on the composition's tick nearest to where it plays: for a note of an
+//!   item that is the tick its item has it on, counted from the item's origin.
 //! - A range is cut and counted from its start: a note starting before it is not heard (it
 //!   is not chased, as playback does not), one running past its end ends there. The
 //!   controllers, pitch bend, pressure and program (with its bank) last set before the start
@@ -25,7 +25,7 @@
 //!   markers that begin in it, by name.
 
 use moody_model::smf::{Part, Song};
-use moody_model::{Clip, Composition, Content, Control, ControlKind, Midi, Note, PPQ, TempoMap, Track};
+use moody_model::{Clip, Composition, Control, ControlKind, Note, PPQ, TempoMap, Track};
 
 /// The ticks of a ramp's steps: a 32nd note.
 const RAMP_STEP: f64 = PPQ as f64 / 8.0;
@@ -53,41 +53,19 @@ fn slot(c: &Control) -> (u8, u8, u8) {
 /// What `track` plays from `from` to `to` seconds, in ticks from `from`'s.
 pub fn played(track: &Track, tempo: &TempoMap, from: f64, to: f64) -> Clip {
     let (lo, hi) = (tick_of(tempo, from), tick_of(tempo, to));
+    let played = track.played_midi(None, tempo);
+    // The range is cut in ticks, as `Played::range` cuts in seconds: an event a rounding
+    // error before the range's start is on its tick all the same.
     let mut notes: Vec<Note> = Vec::new();
-    let mut controls: Vec<(i64, Control)> = Vec::new();
-    let regions = track.regions();
-    for piece in track.pieces(None).iter().filter(|p| !p.item.mute) {
-        let item = &piece.item;
-        let Content::Midi(midi) = &item.content else { continue };
-        // The piece within the comp's region it is of, without the crossfade's margin.
-        let overlap = |r: &&moody_model::Region| item.end().min(r.end) - item.start.max(r.start);
-        let region = regions.iter().filter(|r| r.lane == piece.lane).max_by(|a, b| overlap(a).total_cmp(&overlap(b)));
-        let (start, stop) = region.map_or((item.start, item.end()), |r| (item.start.max(r.start), item.end().min(r.end)));
-        if stop <= start {
-            continue;
-        }
-        let origin = midi.origin_beat(item.start, tempo) * PPQ as f64;
-        let window = (midi.tick_at(item.start, start, tempo), midi.tick_at(item.start, stop, tempo));
-        let end = tick_of(tempo, stop);
-        let gain = moody_dsp::db_to_gain(item.gain_db);
-        for n in midi.clip.notes.iter().filter(|n| Midi::starts_in(n.at, window)) {
-            let on = (origin + n.at as f64).round() as i64;
-            let off = ((origin + n.end() as f64).round() as i64).min(end).min(hi);
-            if on < lo || on >= hi {
-                continue;
-            }
-            let vel = ((n.vel as f32 * gain).round() as i32).clamp(1, 127) as u8;
-            notes.push(Note { at: on - lo, len: (off - on).max(1), vel, ..*n });
-        }
-        for c in midi.clip.controls.iter().filter(|c| Midi::starts_in(c.at, window)) {
-            let at = (origin + c.at as f64).round() as i64;
-            if at < hi {
-                controls.push((at, *c));
-            }
+    for n in &played.notes {
+        let (on, off) = (tick_of(tempo, n.on), tick_of(tempo, n.off).min(hi));
+        if on >= lo && on < hi {
+            notes.push(Note { at: on - lo, len: (off - on).max(1), vel: n.vel, ..n.note });
         }
     }
-    // The last value of each before the range, by time; in one tick, the later item's.
-    controls.sort_by_key(|(at, _)| *at);
+    // In order of time, and in one tick the order they are played in.
+    let controls: Vec<(i64, Control)> = played.controls.iter().map(|c| (tick_of(tempo, c.at), c.control)).collect();
+    // The last value of each before the range.
     let mut chased: Vec<Control> = Vec::new();
     for (_, c) in controls.iter().filter(|(at, _)| *at < lo) {
         match chased.iter_mut().find(|k| slot(k) == slot(c)) {
@@ -95,7 +73,8 @@ pub fn played(track: &Track, tempo: &TempoMap, from: f64, to: f64) -> Clip {
             None => chased.push(Control { at: 0, ..*c }),
         }
     }
-    let inside: Vec<Control> = controls.iter().filter(|(at, _)| *at >= lo).map(|(at, c)| Control { at: at - lo, ..*c }).collect();
+    let inside = controls.iter().filter(|(at, _)| *at >= lo && *at < hi).map(|(at, c)| Control { at: at - lo, ..*c });
+    let inside: Vec<Control> = inside.collect();
     chased.retain(|k| !inside.iter().any(|c| c.at == 0 && slot(c) == slot(k)));
     Clip::new(notes, chased.into_iter().chain(inside).collect())
 }

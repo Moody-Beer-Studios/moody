@@ -852,6 +852,31 @@ without takes would. A comp that holds audio and MIDI takes at once keeps its fa
 the audio; its MIDI ignores them. Poly aftertouch is not chased (it is dropped at input).
 What the main lane plays through a comp is cut at the comp's edges, as audio is.
 
+**Done: four fixes to takes and comps, from a review by reading** (each with a test that
+failed first):
+- A `.mid` across a comp boundary holds what plays there: the export reads
+  `Track::played_midi` as the plan does (the note picked up on the boundary, the chased
+  controllers, the pedal lifted and pressed again), where it had its own reading of the
+  pieces from before C-7. The range is still cut in ticks by the export itself.
+- A half of a split comp that is moved takes what of the comp's ranges lay within it and
+  no more (`comp::ride` cut a range by its midpoint and lost up to half of what a half
+  played). The split itself stores no cut: the range runs on over the take's audio.
+- *Flatten comp*, and any other way a track loses its takes, works the comp's level and
+  fades into a main-lane item that played whole inside the comp too (it came out 6 dB
+  louder under a comp at −6 dB, and the fade out went onto the take before it).
+- A change of tempo leaves a comp range over an absolute take where it is (it went with
+  the beats while its audio stayed, so another stretch of the take was heard, or none).
+- The main lane plays through a comp whose edge is a rounding error from a comp boundary
+  (the test for it had no tolerance where the cut at the edge has one).
+
+**Known gaps (takes and comps, from the same review)**: a tempo change still moves a
+boundary in the middle of a *musical* audio take by its beat while the audio under it
+is not stretched, so the takes are heard over other stretches than before (the default
+timebase of a recording); a comp's fade that reaches a main-lane item which does not end
+with the comp is baked as a fade to that item's end, as it is for a take; a comp range
+that plays an item whole gives it no fade at its edges, one that cuts it at one end fades
+the other by half a crossfade (`comp::clip`).
+
 **Needs trying by ear (comping MIDI)**: whether 20 ms is the right default window for a
 real player's early notes, and whether a picked-up chord played from the boundary sounds
 right on a sampled piano; the pedal lifted and pressed again at a boundary on instruments
@@ -991,6 +1016,8 @@ hardware track renders silence as audio); the jobs list shows a `.mid` as writte
 reason it has no audio is said only in the names before the render; importing does not
 offer the file's tempo map. Playback sounds a MIDI note on a comp boundary from both lanes
 (the pieces run 10 ms past it to crossfade, as audio's do); the file has it once.
+(Since C-7 and the export reading `Track::played_midi` neither is so: the boundary cuts
+on itself in both.)
 
 **Needs trying by hand (MIDI files)**: open exported files in another DAW and in a
 notation program (Logic, Reaper, MuseScore, Dorico): tempo changes and ramps, signatures,

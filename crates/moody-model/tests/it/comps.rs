@@ -164,10 +164,29 @@ fn baking_a_comp_puts_its_level_in_every_item_and_its_fades_on_the_first_and_las
     assert!(baked.iter().all(|i| i.gain_db == -4.0));
     assert_eq!((baked[0].fade_in.len, baked[0].fade_out.len), (1.0, 0.0));
     assert_eq!((baked[1].fade_in.len, baked[1].fade_out.len), (0.0, 7.0), "as far as it fits");
-    // An item that was on the main lane already was in no comp, and gets none.
+    // An item that was on the main lane already and heard inside the comp played through
+    // it, and keeps its level; one that a take was heard over was not, and gets none.
     let mut before = before;
     before.lanes[0].items.push(t.lanes[0].items[0].clone());
+    assert_eq!(bake(&t, &before, std::slice::from_ref(&comp)).len(), 2);
+    before.comp = vec![CompSeg::new(before.lanes[1].id, 0.0, 4.0)];
     assert_eq!(bake(&t, &before, &[comp]).len(), 1);
+}
+
+#[test]
+fn the_main_lane_plays_through_a_comp_whose_edge_is_a_rounding_error_from_a_boundary() {
+    // A comp from 2 to 8 s at −6 dB, and before it a take played up to a hair short of 2 s:
+    // the main lane takes over there, inside the comp for all that can be told.
+    let mut t = track(&[(2.0, 8.0)], &[(0.0, 2.0)]);
+    assert_eq!(spans(&t), [(0.0, 2.0, 1), (2.0, 8.0, 1)]);
+    t.comps[1].gain_db = -6.0;
+    t.comp = vec![CompSeg::new(t.lanes[2].id, 1.0, 2.0 - 1e-10)];
+    t.lanes[0].items = vec![Item::new(SourceId::new(), 3.0, 4.0, 0.0), Item::new_midi(Clip::default(), 3.0, 4.0)];
+    let main = t.lanes[0].id;
+    let levels: Vec<f64> = t.pieces(None).iter().filter(|p| p.lane == main).map(|p| p.item.gain_db).collect();
+    assert_eq!(levels, [-6.0, -6.0], "the comp's level is on what the main lane plays in it");
+    let played = t.played_midi(None, &TempoMap::default());
+    assert_eq!(played.pieces.iter().map(|p| p.comp).collect::<Vec<_>>(), [Some(t.comps[1].id)]);
 }
 
 #[test]

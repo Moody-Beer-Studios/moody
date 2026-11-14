@@ -82,7 +82,8 @@ Project
 │   │   ├─ lanes[]  takes
 │   │   │   └─ items[]   source ref | MIDI (notes, events in ticks) | click pattern | composition ref
 │   │   │                position, length, offset, gain, fades, warp markers, timebase
-│   │   ├─ comp[]   (range → lane)
+│   │   ├─ comp[]   (range → lane, the crossfades at its edges)
+│   │   ├─ comps[]  id, start, end, level, fade in and out, the take items in it (by id)
 │   │   └─ automation[]  target, name, points
 │   └─ notes → stored separately
 ├─ render presets (refs), device maps (refs)

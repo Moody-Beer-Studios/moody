@@ -1279,10 +1279,8 @@ fn retime(t: &mut Txn, change: impl FnOnce(&mut TempoMap) -> Result<(), moody_mo
     let comped: Vec<Track> =
         t.composition().tracks_flat().into_iter().map(|(t, _)| t).filter(|t| !t.comp.is_empty()).cloned().collect();
     for track in comped {
-        let comp: Vec<CompSeg> =
-            track.comp.iter().map(|seg| CompSeg { start: on_beat(seg.start), end: on_beat(seg.end), ..*seg }).collect();
-        let moved = comp.iter().zip(&track.comp).any(|(a, b)| (a.start - b.start).abs() > NEAR || (a.end - b.end).abs() > NEAR);
-        if moved {
+        let comp = retimed_comp(&track, on_beat);
+        if comp != track.comp {
             t.apply(Op::SetComp { track: track.id, comp })?;
         }
     }
@@ -1303,6 +1301,43 @@ fn retime(t: &mut Txn, change: impl FnOnce(&mut TempoMap) -> Result<(), moody_mo
         }
     }
     Ok(())
+}
+
+/// The comp of `track` after a change of tempo that takes a time to `on_beat` of it. A
+/// segment has no timebase of its own: it goes by the take it plays. Over a musical take
+/// it stays on its beats, as the take does. Over an absolute one (the item of its lane
+/// that most of it lies over keeps its time) it stays where it is, so that the same audio
+/// is heard. Where the two meet, the boundary stays with the absolute take, and a musical
+/// segment that comes to lie over an absolute one is cut back to it: what keeps its time
+/// is heard as it was.
+fn retimed_comp(track: &Track, on_beat: impl Fn(f64) -> f64) -> Vec<CompSeg> {
+    let absolute = |seg: &CompSeg| {
+        let over = |i: &&Item| i.end().min(seg.end) - i.start.max(seg.start);
+        let items = track.lane(seg.lane).map(|l| l.items.as_slice()).unwrap_or_default();
+        let under = items.iter().filter(|i| over(i) > 0.0).max_by(|a, b| over(a).total_cmp(&over(b)));
+        under.is_some_and(|i| i.timebase == Timebase::Absolute && !i.is_midi())
+    };
+    let stays: Vec<bool> = track.comp.iter().map(absolute).collect();
+    let meets = |n: Option<usize>, at: f64, edge: fn(&CompSeg) -> f64| {
+        n.filter(|n| *n < stays.len()).is_some_and(|n| stays[n] && (edge(&track.comp[n]) - at).abs() <= NEAR)
+    };
+    // As with items, what the change does not reach keeps its exact position.
+    let moved = |at: f64| {
+        let to = on_beat(at);
+        if (to - at).abs() > NEAR { to } else { at }
+    };
+    let mut out: Vec<CompSeg> = Vec::new();
+    for (n, seg) in track.comp.iter().enumerate().filter(|(n, _)| !stays[*n]) {
+        let start = if meets(n.checked_sub(1), seg.start, |s| s.end) { seg.start } else { moved(seg.start) };
+        let end = if meets(Some(n + 1), seg.end, |s| s.start) { seg.end } else { moved(seg.end) };
+        if end - start > NEAR {
+            out = moody_model::comp::overlay(&out, CompSeg { start, end, ..*seg });
+        }
+    }
+    for (_, seg) in track.comp.iter().enumerate().filter(|(n, _)| stays[*n]) {
+        out = moody_model::comp::overlay(&out, *seg);
+    }
+    out
 }
 
 /// The length of an audio item's source, seconds; 0 for other items.

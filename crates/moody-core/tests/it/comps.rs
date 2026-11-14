@@ -219,6 +219,34 @@ fn a_split_at_the_cursor_with_a_comp_selected_makes_two_comps_each_keeping_its_o
 }
 
 #[test]
+fn a_half_of_a_split_comp_that_is_moved_takes_its_part_of_the_comp_and_no_more() {
+    for (at, by) in [(4.0, 2.0), (6.0, 2.0), (6.0, -1.0)] {
+        // Two takes from 2 to 12 s, the second played whole.
+        let mut s = Session::new(Project::new());
+        let root = Parent::Composition(s.view().composition);
+        let vocal = Track::new("Vocal");
+        let id = vocal.id;
+        s.edit("Set up", |t| t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track: vocal })).unwrap();
+        record(&mut s, id, 2.0, 12.0);
+        record(&mut s, id, 2.0, 12.0);
+        let segs = |s: &Session| track(s, id).comp.iter().map(|seg| (seg.start, seg.end)).collect::<Vec<_>>();
+        assert_eq!(segs(&s), [(2.0, 12.0)]);
+        let (at, c) = (at + 2.0, first(&s, id));
+        select_comp(&mut s, c);
+        s.run("item.split_at", json!({ "seconds": at })).unwrap();
+        assert_eq!(segs(&s), [(2.0, 12.0)], "the take's audio runs on across the split");
+        let right = track(&s, id).comps[1].id;
+        select_comp(&mut s, right);
+        s.run("item.move_by", json!({ "seconds": by })).unwrap();
+        // Moved back over the left half, the halves of the take overlap and play on as one stretch.
+        let wanted = if by > 0.0 { vec![(2.0, at), (at + by, 12.0 + by)] } else { vec![(2.0, 12.0 + by)] };
+        assert_eq!(segs(&s), wanted, "split at {at}, moved by {by}: every part of each half is still played");
+        assert!(s.undo());
+        assert_eq!(segs(&s), [(2.0, 12.0)]);
+    }
+}
+
+#[test]
 fn duplicating_a_selected_comp_copies_it_with_its_shape_and_selects_the_copy() {
     let (mut s, id) = fixture();
     let c = first(&s, id);

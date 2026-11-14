@@ -568,7 +568,8 @@ fn set_fade(t: &mut Txn, args: &Args) -> Result<(), Error> {
 
 /// Turns the comp of each selected track into ordinary items on its main lane: the
 /// pieces that play, with fades where the crossfades were. The take lanes go. Items of
-/// the main lane that play whole stay as they are.
+/// the main lane that play whole stay as they are, but for the level and fades of a comp
+/// they played through, which are worked into them as into the pieces (`comp::bake`).
 fn flatten(t: &mut Txn, _: &Args) -> Result<(), Error> {
     let tracks: Vec<Track> = t
         .view

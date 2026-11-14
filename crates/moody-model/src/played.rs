@@ -241,7 +241,6 @@ impl Track {
 
     /// What the comp plays (see the module).
     fn comped(&self, tempo: &TempoMap) -> Played {
-        let main = self.lanes[0].id;
         let plays = |lane: LaneId| self.lane(lane).is_some_and(|l| !l.mute);
         let regions: Vec<Region> = self.regions().into_iter().flat_map(|r| self.within_comps(r)).collect();
         let tick = |secs: f64| tick_of(tempo, secs);
@@ -309,8 +308,7 @@ impl Track {
                     }
                 }
                 // What the main lane plays inside a comp goes through the comp, as its takes do.
-                let through = self.comps.iter().find(|c| region.lane == main && c.start <= region.start && region.end <= c.end);
-                let comp = self.comp_with(item.id).or(through);
+                let comp = self.comp_with(item.id).or(self.through(region));
                 raws.push(Raw {
                     item: item.id,
                     lane: lane.id,
