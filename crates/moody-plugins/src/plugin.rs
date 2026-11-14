@@ -279,6 +279,11 @@ impl Instance {
 
     /// Whether the first note port takes CLAP's note events, and MIDI. Main thread.
     fn note_dialects(&self) -> (bool, bool) {
+        // A plug-in with no note input has no first port to ask about: asking anyway is a
+        // host error, and Surge XT's effects say so in the log.
+        if self.note_ports().0 == 0 {
+            return (false, false);
+        }
         // SAFETY: the extension's get on the live plug-in, from the main thread; `info` is a
         // writable struct the plug-in fills.
         unsafe {
