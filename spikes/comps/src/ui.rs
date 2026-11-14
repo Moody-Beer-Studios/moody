@@ -1,0 +1,1373 @@
+//! The window of the spike. Everything it shows of the audio comes from `eval_row`, and
+//! every gesture is one model operation applied to the project as it was at the press, so
+//! a drag is always a preview of exactly one operation.
+
+use crate::audio::{BAR, BEAT, Bank};
+use crate::model::*;
+use crate::play::Player;
+use eframe::egui::{self, Color32, CursorIcon, FontId, Key, Mesh, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+const HEADER_W: f32 = 150.0;
+const RULER_H: f32 = 26.0;
+pub const TRACK_H: f32 = 96.0;
+pub const TAKE_H: f32 = 58.0;
+const TITLE_H: f32 = 15.0;
+
+const BG: Color32 = Color32::from_rgb(0x13, 0x14, 0x1a);
+const PANEL: Color32 = Color32::from_rgb(0x1b, 0x1d, 0x25);
+const LANE: Color32 = Color32::from_rgb(0x18, 0x1a, 0x21);
+const TAKE_LANE: Color32 = Color32::from_rgb(0x20, 0x22, 0x2b);
+const LINE: Color32 = Color32::from_rgb(0x2d, 0x30, 0x3c);
+const TEXT: Color32 = Color32::from_rgb(0xe9, 0xea, 0xf1);
+const DIM: Color32 = Color32::from_rgb(0xa3, 0xa7, 0xb9);
+const ACCENT: Color32 = Color32::from_rgb(0xf4, 0xb6, 0x3f);
+const PALETTE: [[u8; 3]; 4] = [[0xe8, 0x89, 0xb6], [0x6a, 0xa9, 0xf2], [0x56, 0xc7, 0xb6], [0xe3, 0xbd, 0x55]];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Tool {
+    Select,
+    Split,
+    Stretch,
+    Comp,
+}
+
+const TOOLS: [(Tool, &str, Key); 4] = [
+    (Tool::Select, "Select", Key::Num1),
+    (Tool::Split, "Split", Key::Num2),
+    (Tool::Stretch, "Stretch", Key::Num3),
+    (Tool::Comp, "Comp", Key::Num4),
+];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Zone {
+    Body,
+    TrimL,
+    TrimR,
+    FadeIn,
+    FadeOut,
+    Gain,
+}
+
+/// What is under the pointer.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Hit {
+    None,
+    Ruler,
+    Item { track: usize, id: Id, zone: Zone },
+    Disclosure { track: usize, id: Id },
+    Transition { track: usize, comp: Id, index: usize },
+    TakeItem { track: usize, comp: Id, take: Id, id: Id, zone: Zone },
+    TakeRow { track: usize, comp: Id, take: Id },
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Sel {
+    None,
+    Item { track: usize, id: Id },
+    Inner { track: usize, comp: Id, take: Id, id: Id },
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Drag {
+    None,
+    Move,
+    TrimL,
+    TrimR,
+    StretchL,
+    StretchR,
+    FadeIn,
+    FadeOut,
+    Gain,
+    Slip,
+    Transition,
+    TransitionFade,
+    Swipe,
+}
+
+struct Press {
+    hit: Hit,
+    drag: Drag,
+    at: Pos2,
+    orig: Project,
+    moved: bool,
+}
+
+/// Where the rows are, for the gestures and for the tests.
+#[derive(Clone)]
+pub struct Layout {
+    pub lanes: Rect,
+    /// Per track: the top of its row, and how many take rows are open beneath it.
+    pub rows: Vec<(f32, usize)>,
+    pub pps: f64,
+    pub scroll_t: f64,
+}
+
+impl Layout {
+    pub fn x(&self, t: f64) -> f32 {
+        self.lanes.left() + ((t - self.scroll_t) * self.pps) as f32
+    }
+
+    pub fn t(&self, x: f32) -> f64 {
+        self.scroll_t + (x - self.lanes.left()) as f64 / self.pps
+    }
+
+    /// The band a track's items are in.
+    pub fn track_y(&self, track: usize) -> (f32, f32) {
+        let top = self.rows.get(track).map_or(0.0, |r| r.0);
+        (top + 2.0, top + TRACK_H - 3.0)
+    }
+
+    /// The band of take row `k` beneath a track.
+    pub fn take_y(&self, track: usize, k: usize) -> (f32, f32) {
+        let top = self.rows.get(track).map_or(0.0, |r| r.0) + TRACK_H + k as f32 * TAKE_H;
+        (top, top + TAKE_H - 2.0)
+    }
+
+    pub fn item_rect(&self, track: usize, it: &Item) -> Rect {
+        let (y0, y1) = self.track_y(track);
+        Rect::from_min_max(pos2(self.x(it.start), y0), pos2(self.x(it.end()), y1))
+    }
+
+    /// A take's item as it lies under its comp: through the comp's time map.
+    pub fn take_item_rect(&self, track: usize, comp: &Item, k: usize, it: &Item) -> Rect {
+        let (y0, y1) = self.take_y(track, k);
+        Rect::from_min_max(
+            pos2(self.x(comp.from_content(it.start)), y0 + 1.0),
+            pos2(self.x(comp.from_content(it.end())), y1 - 1.0),
+        )
+    }
+}
+
+/// The time map between a row and the timeline: the identity for a track, the comp's map
+/// for a take.
+#[derive(Clone, Copy)]
+struct Map {
+    start: f64,
+    offset: f64,
+    rate: f64,
+}
+
+impl Map {
+    fn of(p: &Project, r: RowRef) -> Map {
+        match r {
+            RowRef::Take { track, comp, .. } => p.item(track, comp).map_or(Map { start: 0.0, offset: 0.0, rate: 1.0 }, |c| Map {
+                start: c.start,
+                offset: c.offset,
+                rate: c.rate,
+            }),
+            RowRef::Track(_) => Map { start: 0.0, offset: 0.0, rate: 1.0 },
+        }
+    }
+    fn out(&self, c: f64) -> f64 {
+        self.start + (c - self.offset) / self.rate
+    }
+    fn inn(&self, t: f64) -> f64 {
+        self.offset + (t - self.start) * self.rate
+    }
+}
+
+fn target(hit: Hit) -> Option<(RowRef, Id)> {
+    match hit {
+        Hit::Item { track, id, .. } => Some((RowRef::Track(track), id)),
+        Hit::TakeItem { track, comp, take, id, .. } => Some((RowRef::Take { track, comp, take }, id)),
+        _ => None,
+    }
+}
+
+fn zone_at(x: f32, y: f32, w: f32) -> Zone {
+    if w < 24.0 {
+        return Zone::Body;
+    }
+    if y < 12.0 && x < 14.0 {
+        Zone::FadeIn
+    } else if y < 12.0 && x > w - 14.0 {
+        Zone::FadeOut
+    } else if x < 6.0 {
+        Zone::TrimL
+    } else if x > w - 6.0 {
+        Zone::TrimR
+    } else if w > 90.0 && y < 9.0 && (x - w * 0.5).abs() < w * 0.15 {
+        Zone::Gain
+    } else {
+        Zone::Body
+    }
+}
+
+fn tint(c: [u8; 3], amount: f32, over: Color32) -> Color32 {
+    let m = |a: u8, b: u8| (a as f32 * amount + b as f32 * (1.0 - amount)) as u8;
+    Color32::from_rgb(m(c[0], over.r()), m(c[1], over.g()), m(c[2], over.b()))
+}
+
+/// What a frame draws, in three layers: grounds, then every waveform as one mesh, then
+/// lines and text on top.
+struct Draw {
+    ground: Vec<(Rect, Shape)>,
+    mesh: Mesh,
+    over: Vec<(Rect, Shape)>,
+}
+
+impl Draw {
+    fn text(&mut self, painter: &Painter, clip: Rect, at: Pos2, text: &str, size: f32, color: Color32) {
+        let galley = painter.layout_no_wrap(text.to_string(), FontId::proportional(size), color);
+        self.over.push((clip, Shape::galley(at, galley, color)));
+    }
+
+    fn line(&mut self, clip: Rect, a: Pos2, b: Pos2, width: f32, color: Color32) {
+        self.over.push((clip, Shape::line_segment([a, b], Stroke::new(width, color))));
+    }
+
+    /// One span as a waveform between `x0` and `x1`, around `cy`.
+    #[allow(clippy::too_many_arguments)]
+    fn wave(&mut self, l: &Layout, bank: &Bank, s: &Span, x0: f32, x1: f32, cy: f32, half: f32, color: Color32) {
+        let Some(src) = bank.sources.get(s.source) else { return };
+        let xa = l.x(s.out_start).max(x0).max(l.lanes.left()).floor();
+        let xb = l.x(s.out_end).min(x1).min(l.lanes.right());
+        let col = 1.0 / l.pps;
+        let base = self.mesh.vertices.len() as u32;
+        let mut n = 0u32;
+        let mut x = xa;
+        while x <= xb {
+            let t = l.t(x).clamp(s.out_start, s.out_end);
+            let (lo, hi) = src.range(s.src_at(t), s.src_at(t + col));
+            let amp = s.amp(t) * half;
+            let top = (hi * amp).clamp(0.5, half);
+            let bot = (-lo * amp).clamp(0.5, half);
+            self.mesh.colored_vertex(pos2(x, cy - top), color);
+            self.mesh.colored_vertex(pos2(x, cy + bot), color);
+            if n > 0 {
+                let i = base + n * 2;
+                self.mesh.add_triangle(i - 2, i - 1, i);
+                self.mesh.add_triangle(i - 1, i + 1, i);
+            }
+            n += 1;
+            x += 1.0;
+        }
+    }
+}
+
+pub struct App {
+    pub proj: Project,
+    pub bank: Arc<Bank>,
+    pub pps: f64,
+    pub scroll_t: f64,
+    pub scroll_y: f32,
+    pub tool: Tool,
+    pub playhead: f64,
+    pub playing: bool,
+    pub sel: Sel,
+    pub cur_track: usize,
+    /// The comps that are open, by item id.
+    pub open: HashSet<Id>,
+    pub layout: Layout,
+    /// The status line: what is under the pointer and what a drag there does.
+    pub status: String,
+    /// What the last command did, or why it did nothing.
+    pub note: String,
+    /// Never open an audio device.
+    pub mute: bool,
+    press: Option<Press>,
+    undo: Vec<Project>,
+    redo: Vec<Project>,
+    player: Option<Player>,
+    sent: Arc<Vec<Span>>,
+    recorded: usize,
+}
+
+impl App {
+    pub fn new(proj: Project, bank: Arc<Bank>) -> Self {
+        Self {
+            proj,
+            bank,
+            pps: 62.0,
+            scroll_t: 0.0,
+            scroll_y: 0.0,
+            tool: Tool::Select,
+            playhead: 2.0,
+            playing: false,
+            sel: Sel::None,
+            cur_track: 0,
+            open: HashSet::new(),
+            layout: Layout { lanes: Rect::ZERO, rows: Vec::new(), pps: 62.0, scroll_t: 0.0 },
+            status: String::new(),
+            note: String::new(),
+            mute: false,
+            press: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            player: None,
+            sent: Arc::default(),
+            recorded: 0,
+        }
+    }
+
+    /// One command on the project, as one undo step.
+    pub fn edit(&mut self, f: impl FnOnce(&mut Project)) {
+        let before = self.proj.clone();
+        f(&mut self.proj);
+        if self.proj != before {
+            self.undo.push(before);
+            self.redo.clear();
+        }
+        debug_assert_eq!(self.proj.check(), Ok(()));
+    }
+
+    pub fn undo(&mut self) {
+        if let Some(p) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.proj, p));
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if let Some(p) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.proj, p));
+        }
+    }
+
+    /// The finest power-of-two division of the beat whose lines are 12 points apart.
+    fn snap_grid(&self) -> f64 {
+        let mut g = BEAT / 16.0;
+        while g * self.pps < 12.0 {
+            g *= 2.0;
+        }
+        g
+    }
+
+    /// R: a take is recorded on the current track, two bars from the playhead.
+    pub fn record(&mut self) {
+        let (track, start) = (self.cur_track, self.playhead);
+        let source = (self.recorded + 3) % self.bank.sources.len();
+        self.recorded += 1;
+        let len = (2.0 * BAR).min(self.bank.sources[source].len());
+        let mut made = None;
+        self.edit(|p| made = p.record(track, start, len, source));
+        if let Some(id) = made {
+            let comp = self.proj.item(track, id).and_then(Item::comp).map(|c| c.takes.len());
+            self.note = match comp {
+                Some(n) => {
+                    self.open.insert(id);
+                    format!(
+                        "Recorded over what was there: it is a comp of {n} takes now, the new take playing where it was recorded."
+                    )
+                }
+                None => "Recorded on empty track: a plain item. Record over it (R again) and it becomes a comp.".into(),
+            };
+            self.sel = Sel::Item { track, id };
+        }
+    }
+
+    pub fn flatten(&mut self) {
+        let Sel::Item { track, id } = self.sel else { return };
+        let mut done = false;
+        self.edit(|p| {
+            let mut next = p.next_id;
+            done = flatten(&mut p.tracks[track].items, id, &mut next);
+            p.next_id = next;
+        });
+        if done {
+            self.sel = Sel::None;
+            self.note =
+                "Flattened: the comp is now plain items of what it played. The takes are gone (undo brings them back).".into();
+        }
+    }
+
+    pub fn glue(&mut self) {
+        let (row, id) = match self.sel {
+            Sel::Item { track, id } => (RowRef::Track(track), id),
+            Sel::Inner { track, comp, take, id } => (RowRef::Take { track, comp, take }, id),
+            Sel::None => return,
+        };
+        let mut result = Ok(());
+        self.edit(|p| {
+            let Some(items) = p.row_mut(row) else { return };
+            let Some(end) = items.iter().find(|i| i.id == id).map(Item::end) else { return };
+            let next = items
+                .iter()
+                .filter(|i| i.id != id && i.start >= end - 1e-6)
+                .min_by(|a, b| a.start.total_cmp(&b.start))
+                .map(|i| i.id);
+            result = match next {
+                Some(next) => glue(items, id, next),
+                None => Err("glue: nothing after the selected item"),
+            };
+        });
+        self.note = match result {
+            Ok(()) => "Glued with the item after it.".into(),
+            Err(e) => e.into(),
+        };
+    }
+
+    pub fn delete(&mut self, whole_take: bool) {
+        match self.sel {
+            Sel::Item { track, id } => self.edit(|p| delete(&mut p.tracks[track].items, id)),
+            Sel::Inner { track, comp, take, id } => {
+                let mut said = "";
+                self.edit(|p| {
+                    if whole_take {
+                        if !p.comp_mut(track, comp).is_some_and(|c| c.remove_take(take)) {
+                            said = "The last take of a comp stays: delete the comp instead.";
+                        }
+                    } else if let Some(row) = p.row_mut(RowRef::Take { track, comp, take }) {
+                        delete(row, id);
+                        said = "Deleted the take's item. The transitions stay: where this take is chosen it is silent now.";
+                    }
+                });
+                self.note = said.into();
+            }
+            Sel::None => {}
+        }
+        self.sel = Sel::None;
+    }
+
+    pub fn split_at(&mut self, row: RowRef, id: Id, t: f64) {
+        self.edit(|p| {
+            let at = Map::of(p, row).inn(t);
+            let mut next = p.next_id;
+            if let Some(items) = p.row_mut(row) {
+                split(items, id, at, &mut next);
+            }
+            p.next_id = next;
+        });
+    }
+
+    fn keys(&mut self, ctx: &egui::Context) {
+        let (pressed, mods): (Vec<Key>, egui::Modifiers) = ctx.input(|i| {
+            let keys = i.events.iter().filter_map(|e| match e {
+                egui::Event::Key { key, pressed: true, repeat: false, .. } => Some(*key),
+                _ => None,
+            });
+            (keys.collect(), i.modifiers)
+        });
+        for key in pressed {
+            if let Some((tool, _, _)) = TOOLS.iter().find(|t| t.2 == key) {
+                self.tool = *tool;
+                continue;
+            }
+            match key {
+                Key::Space => self.toggle_play(),
+                Key::Z if mods.command && mods.shift => self.redo(),
+                Key::Z if mods.command => self.undo(),
+                Key::R => self.record(),
+                Key::F => self.flatten(),
+                Key::G => self.glue(),
+                Key::T | Key::Enter => {
+                    if let Sel::Item { id, .. } | Sel::Inner { comp: id, .. } = self.sel {
+                        self.toggle_open(id);
+                    }
+                }
+                Key::S => {
+                    let t = self.playhead;
+                    match self.sel {
+                        Sel::Item { track, id } => self.split_at(RowRef::Track(track), id, t),
+                        Sel::Inner { track, comp, take, id } => self.split_at(RowRef::Take { track, comp, take }, id, t),
+                        Sel::None => {}
+                    }
+                }
+                Key::Delete | Key::Backspace => self.delete(mods.shift),
+                Key::Home => self.playhead = 0.0,
+                _ => {}
+            }
+        }
+    }
+
+    pub fn toggle_open(&mut self, id: Id) {
+        if !self.open.remove(&id) {
+            self.open.insert(id);
+        }
+    }
+
+    fn all_spans(&self) -> Vec<Span> {
+        (0..self.proj.tracks.len()).flat_map(|t| self.proj.played(t)).collect()
+    }
+
+    fn toggle_play(&mut self) {
+        self.playing = !self.playing;
+        if self.playing && self.player.is_none() && !self.mute {
+            match Player::start(self.bank.clone()) {
+                Ok(p) => {
+                    self.note = format!("Playing through {}.", p.name);
+                    self.player = Some(p);
+                }
+                Err(e) => {
+                    self.note = format!("No sound ({e}): the playhead runs silently.");
+                    self.mute = true;
+                }
+            }
+        }
+        if let Some(p) = &self.player
+            && let Ok(mut s) = p.shared.lock()
+        {
+            s.pos = self.playhead;
+            s.playing = self.playing;
+        }
+    }
+
+    /// Hands the player what the project plays now, if that changed, and reads the
+    /// playhead back from it.
+    fn sync_player(&mut self, dt: f64) {
+        if !self.playing {
+            return;
+        }
+        let Some(p) = &self.player else {
+            self.playhead += dt;
+            return;
+        };
+        let spans = self.all_spans();
+        let changed = *self.sent != spans;
+        if changed {
+            self.sent = Arc::new(spans);
+        }
+        if let Ok(mut s) = p.shared.lock() {
+            if changed {
+                s.spans = self.sent.clone();
+            }
+            self.playhead = s.pos;
+        }
+    }
+
+    fn set_playhead(&mut self, t: f64) {
+        self.playhead = t.max(0.0);
+        if let Some(p) = &self.player
+            && let Ok(mut s) = p.shared.lock()
+        {
+            s.pos = self.playhead;
+        }
+    }
+
+    // ---- what is where -----------------------------------------------------------------
+
+    fn lay_out(&mut self, lanes: Rect) {
+        let mut top = lanes.top() - self.scroll_y;
+        let rows = self
+            .proj
+            .tracks
+            .iter()
+            .map(|t| {
+                let takes = t
+                    .items
+                    .iter()
+                    .filter(|i| self.open.contains(&i.id))
+                    .filter_map(Item::comp)
+                    .map(|c| c.takes.len())
+                    .max()
+                    .unwrap_or(0);
+                let row = (top, takes);
+                top += TRACK_H + takes as f32 * TAKE_H + if takes > 0 { 6.0 } else { 0.0 };
+                row
+            })
+            .collect();
+        self.layout = Layout { lanes, rows, pps: self.pps, scroll_t: self.scroll_t };
+    }
+
+    pub fn hit(&self, p: Pos2) -> Hit {
+        let l = &self.layout;
+        if !l.lanes.contains(p) {
+            return if p.x >= l.lanes.left() && p.y < l.lanes.top() && p.y > l.lanes.top() - RULER_H {
+                Hit::Ruler
+            } else {
+                Hit::None
+            };
+        }
+        let t = l.t(p.x);
+        for (track, tr) in self.proj.tracks.iter().enumerate() {
+            let (y0, y1) = l.track_y(track);
+            if p.y >= y0 && p.y < y1 {
+                // Where two overlap, the selected one, else the later one.
+                let mut under: Vec<&Item> = tr.items.iter().filter(|i| t >= i.start && t < i.end()).collect();
+                under.sort_by(|a, b| a.start.total_cmp(&b.start));
+                // A disclosure is small and always wins, whichever item is on top.
+                for it in under.iter().rev().filter(|i| i.comp().is_some()) {
+                    let r = l.item_rect(track, it);
+                    if (14.0..32.0).contains(&(p.x - r.left())) && p.y - r.top() < TITLE_H {
+                        return Hit::Disclosure { track, id: it.id };
+                    }
+                }
+                let selected = under.iter().find(|i| self.sel == Sel::Item { track, id: i.id }).copied();
+                let Some(it) = selected.or(under.last().copied()) else { return Hit::None };
+                let r = l.item_rect(track, it);
+                let (x, y) = (p.x - r.left(), p.y - r.top());
+                let zone = zone_at(x, y, r.width());
+                // The comp's own edges and corners come before a transition that lies on them.
+                if let Some(c) = it.comp().filter(|_| zone == Zone::Body && y > TITLE_H + 2.0) {
+                    let (w0, w1) = it.window();
+                    let near = |tr: &Transition| tr.at > w0 && tr.at < w1 && (l.x(it.from_content(tr.at)) - p.x).abs() < 4.0;
+                    if let Some(index) = c.transitions.iter().position(near) {
+                        return Hit::Transition { track, comp: it.id, index };
+                    }
+                }
+                return Hit::Item { track, id: it.id, zone };
+            }
+            for k in 0..l.rows[track].1 {
+                let (y0, y1) = l.take_y(track, k);
+                if p.y < y0 || p.y >= y1 {
+                    continue;
+                }
+                let comps = || {
+                    tr.items
+                        .iter()
+                        .filter(|i| self.open.contains(&i.id))
+                        .filter_map(|i| Some((i, i.comp()?, i.comp()?.takes.get(k)?)))
+                };
+                // The comp the pointer is under comes first; a take's item that sticks
+                // out past its comp can still be reached.
+                let inside = comps().find(|(i, _, _)| t >= i.start && t < i.end());
+                if let Some((it, c, take)) = inside {
+                    let (w0, w1) = it.window();
+                    let near = |tr: &Transition| tr.at > w0 && tr.at < w1 && (l.x(it.from_content(tr.at)) - p.x).abs() < 3.0;
+                    if let Some(index) = c.transitions.iter().position(near) {
+                        return Hit::Transition { track, comp: it.id, index };
+                    }
+                    let local = it.to_content(t);
+                    if let Some(x) = take.items.iter().rev().find(|x| local >= x.start && local < x.end()) {
+                        let r = l.take_item_rect(track, it, k, x);
+                        let zone = zone_at(p.x - r.left(), p.y - r.top(), r.width());
+                        return Hit::TakeItem { track, comp: it.id, take: take.id, id: x.id, zone };
+                    }
+                    return Hit::TakeRow { track, comp: it.id, take: take.id };
+                }
+                for (it, _, take) in comps() {
+                    let local = it.to_content(t);
+                    if let Some(x) = take.items.iter().rev().find(|x| local >= x.start && local < x.end()) {
+                        let r = l.take_item_rect(track, it, k, x);
+                        let zone = zone_at(p.x - r.left(), p.y - r.top(), r.width());
+                        return Hit::TakeItem { track, comp: it.id, take: take.id, id: x.id, zone };
+                    }
+                }
+                return Hit::None;
+            }
+        }
+        Hit::None
+    }
+
+    fn drag_for(&self, hit: Hit, mods: egui::Modifiers, p: Pos2) -> Drag {
+        let zone = match hit {
+            Hit::Item { zone, .. } | Hit::TakeItem { zone, .. } => Some(zone),
+            _ => None,
+        };
+        match (self.tool, hit) {
+            (_, Hit::Transition { .. }) => {
+                if mods.alt {
+                    Drag::TransitionFade
+                } else {
+                    Drag::Transition
+                }
+            }
+            (Tool::Comp, Hit::TakeItem { .. } | Hit::TakeRow { .. }) => Drag::Swipe,
+            (Tool::Stretch, Hit::Item { .. } | Hit::TakeItem { .. }) => {
+                let Some((row, id)) = target(hit) else { return Drag::None };
+                let map = Map::of(&self.proj, row);
+                let Some(it) = self.proj.row(row).and_then(|r| r.iter().find(|i| i.id == id)) else { return Drag::None };
+                let mid = (map.out(it.start) + map.out(it.end())) / 2.0;
+                if self.layout.t(p.x) < mid { Drag::StretchL } else { Drag::StretchR }
+            }
+            (Tool::Select, Hit::Item { .. } | Hit::TakeItem { .. }) => match zone.unwrap_or(Zone::Body) {
+                Zone::Body if mods.ctrl => Drag::Slip,
+                Zone::Body => Drag::Move,
+                Zone::TrimL if mods.alt => Drag::StretchL,
+                Zone::TrimR if mods.alt => Drag::StretchR,
+                Zone::TrimL => Drag::TrimL,
+                Zone::TrimR => Drag::TrimR,
+                Zone::FadeIn => Drag::FadeIn,
+                Zone::FadeOut => Drag::FadeOut,
+                Zone::Gain => Drag::Gain,
+            },
+            _ => Drag::None,
+        }
+    }
+
+    /// The status line: names what is under the pointer and what a drag there does.
+    fn describe(&self, hit: Hit, mods: egui::Modifiers) -> String {
+        let item = target(hit).and_then(|(row, id)| self.proj.row(row)?.iter().find(|i| i.id == id));
+        let is_comp = item.is_some_and(|i| i.comp().is_some());
+        let inside = matches!(hit, Hit::TakeItem { .. });
+        let what = match (inside, is_comp) {
+            (true, _) => "Item of a take",
+            (false, true) => "Comp",
+            (false, false) => "Item",
+        };
+        let name = item.map_or("", |i| i.name.as_str());
+        let drag = self.drag_for(hit, mods, pos2(self.layout.x(item.map_or(0.0, |i| i.start)), 0.0));
+        let zone = match hit {
+            Hit::Item { zone, .. } | Hit::TakeItem { zone, .. } => zone,
+            _ => Zone::Body,
+        };
+        match hit {
+            Hit::None => "Empty: click puts the playhead here and makes this the current track. R records a take there.".into(),
+            Hit::Ruler => "Ruler: click puts the playhead.".into(),
+            Hit::Disclosure { .. } => "Disclosure: click opens or closes the comp's takes (T does it for the selection).".into(),
+            Hit::Transition { .. } => {
+                if mods.alt {
+                    "Transition: alt-drag sets its crossfade.".into()
+                } else {
+                    "Transition: drag moves the point where the next take takes over. No audio moves. Alt-drag sets its crossfade.".into()
+                }
+            }
+            Hit::TakeRow { .. } => match self.tool {
+                Tool::Comp => "Take row (empty here): swipe to make this take play over the stretch; where it has nothing the comp is silent.".into(),
+                _ => "Take row (empty here): double-click switches the stretch above to this take. 4 is the Comp tool for swiping.".into(),
+            },
+            Hit::Item { .. } | Hit::TakeItem { .. } => match (self.tool, drag) {
+                (Tool::Split, _) => {
+                    if is_comp {
+                        format!("{what} '{name}': click splits it in two comps, each with its own copy of the takes and transitions.")
+                    } else {
+                        format!("{what} '{name}': click splits it here.")
+                    }
+                }
+                (Tool::Comp, Drag::Swipe) => format!("Take: swipe to make it play over that stretch, click to switch the whole stretch above to it. ('{name}')"),
+                (Tool::Comp, _) => "Comp tool: swipe on a take row of an open comp. On items it does nothing.".into(),
+                (_, Drag::StretchL | Drag::StretchR) => {
+                    if is_comp {
+                        format!("{what} '{name}': drag stretches the comp. Takes and transitions stretch together, in phase.")
+                    } else {
+                        format!("{what} '{name}': drag stretches it (the spike resamples: pitch follows speed).")
+                    }
+                }
+                (_, Drag::Slip) => {
+                    if is_comp {
+                        format!("{what} '{name}': ctrl-drag slips. Every take and every transition slides under the comp's fixed edges.")
+                    } else {
+                        format!("{what} '{name}': ctrl-drag slips the audio under its fixed edges.")
+                    }
+                }
+                (_, Drag::Move) => {
+                    if is_comp {
+                        format!("{what} '{name}': drag moves it; nothing inside changes. Onto a neighbour = crossfade. Ctrl-drag slips. Double-click opens.")
+                    } else if inside {
+                        format!("{what} '{name}': drag moves it within its take; transitions stay put. Ctrl-drag slips. Double-click makes this take play here.")
+                    } else {
+                        format!("{what} '{name}': drag moves it. Onto a neighbour = crossfade. Ctrl-drag slips.")
+                    }
+                }
+                (_, Drag::TrimL | Drag::TrimR) => {
+                    if is_comp {
+                        format!("{what} '{name}': drag the edge to trim: shows or hides more of the takes inside. Alt-drag stretches.")
+                    } else {
+                        format!("{what} '{name}': drag the edge to trim. Alt-drag stretches.")
+                    }
+                }
+                (_, Drag::FadeIn | Drag::FadeOut) => {
+                    if is_comp {
+                        format!("{what} '{name}': drag sets the fade of the comp as a whole, over whatever takes play there.")
+                    } else {
+                        format!("{what} '{name}': drag sets the fade.")
+                    }
+                }
+                (_, Drag::Gain) => format!("{what} '{name}': drag up or down sets its gain ({:.2}).", item.map_or(1.0, |i| i.gain)),
+                _ => format!("{what} '{name}' ({zone:?})"),
+            },
+        }
+    }
+
+    fn apply_drag(&mut self, p: Pos2, snap: bool) {
+        let grid = self.snap_grid();
+        let Some(press) = &mut self.press else { return };
+        if !press.moved && (p - press.at).length() < 3.0 {
+            return;
+        }
+        press.moved = true;
+        let (hit, drag, at) = (press.hit, press.drag, press.at);
+        let mut proj = press.orig.clone();
+        let l = &self.layout;
+        let dt = (p.x - at.x) as f64 / l.pps;
+        let sn = |t: f64| if snap { (t / grid).round() * grid } else { t };
+        let lens = proj.source_lens.clone();
+        let mut next = proj.next_id;
+        match (drag, hit) {
+            (Drag::None, _) => return,
+            (Drag::Swipe, Hit::TakeItem { track, comp, take, .. } | Hit::TakeRow { track, comp, take }) => {
+                let Some(it) = proj.item_mut(track, comp) else { return };
+                let (a, b) = (it.to_content(sn(l.t(at.x))), it.to_content(sn(l.t(p.x))));
+                if let Some(c) = it.comp_mut() {
+                    c.swipe(take, a, b);
+                }
+            }
+            (_, Hit::Transition { track, comp, index }) => {
+                let Some(it) = proj.item_mut(track, comp) else { return };
+                let map = Map { start: it.start, offset: it.offset, rate: it.rate };
+                let Some(c) = it.comp_mut() else { return };
+                let Some(old) = c.transitions.get(index).copied() else { return };
+                if drag == Drag::TransitionFade {
+                    c.set_fade(index, old.fade + dt * map.rate * 2.0);
+                } else {
+                    c.move_transition(index, map.inn(sn(map.out(old.at) + dt)));
+                }
+            }
+            (_, Hit::Item { .. } | Hit::TakeItem { .. }) => {
+                let Some((r, id)) = target(hit) else { return };
+                let map = Map::of(&proj, r);
+                let top = matches!(r, RowRef::Track(_));
+                let Some(row) = proj.row_mut(r) else { return };
+                let Some(orig) = row.iter().find(|i| i.id == id).cloned() else { return };
+                let (t0, t1) = (map.out(orig.start), map.out(orig.end()));
+                match drag {
+                    Drag::Move => {
+                        let t = sn(t0 + dt);
+                        move_to(row, id, map.inn(if top { t.max(0.0) } else { t }));
+                    }
+                    Drag::TrimL => trim_start(row, id, map.inn(sn(t0 + dt)), &lens),
+                    Drag::TrimR => trim_end(row, id, map.inn(sn(t1 + dt)), &lens),
+                    Drag::StretchL => stretch_start(row, id, map.inn(sn(t0 + dt))),
+                    Drag::StretchR => stretch_end(row, id, map.inn(sn(t1 + dt))),
+                    Drag::FadeIn => set_fade_in(row, id, orig.fade_in + dt * map.rate),
+                    Drag::FadeOut => set_fade_out(row, id, orig.fade_out - dt * map.rate),
+                    Drag::Gain => set_gain(row, id, orig.gain - (p.y - at.y) * 0.012),
+                    Drag::Slip => {
+                        slip(row, id, dt * map.rate, &lens);
+                    }
+                    _ => {}
+                }
+                if matches!(drag, Drag::Move | Drag::TrimL | Drag::TrimR | Drag::StretchL | Drag::StretchR) {
+                    resolve(row, id, &mut next);
+                }
+            }
+            _ => return,
+        }
+        proj.next_id = next;
+        self.proj = proj;
+    }
+
+    fn press(&mut self, p: Pos2, hit: Hit, mods: egui::Modifiers) {
+        let l = self.layout.clone();
+        let t = l.t(p.x);
+        let grid = self.snap_grid();
+        let snapped = if mods.command { t } else { (t / grid).round() * grid };
+        if let Hit::Item { track, .. }
+        | Hit::Disclosure { track, .. }
+        | Hit::Transition { track, .. }
+        | Hit::TakeItem { track, .. }
+        | Hit::TakeRow { track, .. } = hit
+        {
+            self.cur_track = track;
+        }
+        match hit {
+            Hit::Ruler => self.set_playhead(snapped),
+            Hit::None => {
+                if l.lanes.contains(p) {
+                    self.set_playhead(snapped);
+                    self.sel = Sel::None;
+                    if let Some(track) = (0..l.rows.len()).rev().find(|n| p.y >= l.rows[*n].0) {
+                        self.cur_track = track;
+                    }
+                }
+            }
+            Hit::Disclosure { id, track } => {
+                self.sel = Sel::Item { track, id };
+                self.toggle_open(id);
+            }
+            Hit::Item { track, id, .. } => {
+                self.sel = Sel::Item { track, id };
+                if self.tool == Tool::Split {
+                    self.split_at(RowRef::Track(track), id, snapped);
+                } else {
+                    self.begin(p, hit, mods);
+                }
+            }
+            Hit::TakeItem { track, comp, take, id, .. } => {
+                self.sel = Sel::Inner { track, comp, take, id };
+                if self.tool == Tool::Split {
+                    self.split_at(RowRef::Take { track, comp, take }, id, snapped);
+                } else {
+                    self.begin(p, hit, mods);
+                }
+            }
+            Hit::TakeRow { track, comp, .. } => {
+                self.sel = Sel::Item { track, id: comp };
+                self.begin(p, hit, mods);
+            }
+            Hit::Transition { track, comp, .. } => {
+                self.sel = Sel::Item { track, id: comp };
+                self.begin(p, hit, mods);
+            }
+        }
+    }
+
+    /// A double click: on a comp it opens or closes it, on a take it makes that take play
+    /// over the stretch there.
+    fn double_click(&mut self, p: Pos2) {
+        let t = self.layout.t(p.x);
+        match self.hit(p) {
+            Hit::Item { track, id, .. }
+                if self.tool == Tool::Select && self.proj.item(track, id).is_some_and(|i| i.comp().is_some()) =>
+            {
+                self.toggle_open(id)
+            }
+            Hit::TakeItem { track, comp, take, .. } | Hit::TakeRow { track, comp, take } if self.tool != Tool::Split => {
+                self.switch(track, comp, take, t)
+            }
+            _ => {}
+        }
+    }
+
+    fn begin(&mut self, p: Pos2, hit: Hit, mods: egui::Modifiers) {
+        let drag = self.drag_for(hit, mods, p);
+        self.press = Some(Press { hit, drag, at: p, orig: self.proj.clone(), moved: false });
+    }
+
+    /// The stretch at timeline time `t` of a comp plays `take`.
+    pub fn switch(&mut self, track: usize, comp: Id, take: Id, t: f64) {
+        self.edit(|p| {
+            if let Some(it) = p.item_mut(track, comp) {
+                let at = it.to_content(t);
+                if let Some(c) = it.comp_mut() {
+                    c.switch(at, take);
+                }
+            }
+        });
+    }
+
+    fn release(&mut self) {
+        let Some(press) = self.press.take() else { return };
+        if press.moved {
+            if self.proj != press.orig {
+                self.undo.push(press.orig);
+                self.redo.clear();
+            }
+            debug_assert_eq!(self.proj.check(), Ok(()));
+        } else if press.drag == Drag::Swipe
+            && let Hit::TakeItem { track, comp, take, .. } | Hit::TakeRow { track, comp, take } = press.hit
+        {
+            // A click with the Comp tool: the whole stretch goes to this take.
+            self.switch(track, comp, take, self.layout.t(press.at.x));
+        }
+    }
+
+    // ---- the frame ---------------------------------------------------------------------
+
+    fn timeline(&mut self, ui: &mut egui::Ui) {
+        let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
+        let rect = resp.rect;
+        let lanes = Rect::from_min_max(pos2(rect.left() + HEADER_W, rect.top() + RULER_H), rect.max);
+        let (scroll, zoom, mods, hover, pressed, down, released, double) = ui.input(|i| {
+            (
+                i.smooth_scroll_delta,
+                i.zoom_delta(),
+                i.modifiers,
+                i.pointer.hover_pos(),
+                i.pointer.primary_pressed(),
+                i.pointer.primary_down(),
+                i.pointer.primary_released(),
+                i.pointer.button_double_clicked(egui::PointerButton::Primary),
+            )
+        });
+        let over = hover.filter(|p| rect.contains(*p));
+
+        // Camera: two-finger scroll pans, pinch or cmd-scroll zooms around the pointer.
+        if let Some(p) = over {
+            if zoom != 1.0 {
+                let anchor = (p.x - lanes.left()).max(0.0) as f64;
+                let t = self.scroll_t + anchor / self.pps;
+                self.pps = (self.pps * zoom as f64).clamp(8.0, 4000.0);
+                self.scroll_t = t - anchor / self.pps;
+            }
+            let scroll = if mods.shift && scroll.x == 0.0 { vec2(scroll.y, 0.0) } else { scroll };
+            self.scroll_t -= scroll.x as f64 / self.pps;
+            self.scroll_y -= scroll.y;
+        }
+        self.scroll_t = self.scroll_t.clamp(0.0, (self.proj.end() - 4.0).max(0.0));
+        self.lay_out(lanes);
+        let total = self.layout.rows.last().map_or(0.0, |r| r.0 + TRACK_H + r.1 as f32 * TAKE_H) - lanes.top() + self.scroll_y;
+        let max_y = (total - lanes.height() * 0.7).max(0.0);
+        if self.scroll_y > max_y || self.scroll_y < 0.0 {
+            self.scroll_y = self.scroll_y.clamp(0.0, max_y);
+            self.lay_out(lanes);
+        }
+        let l = self.layout.clone();
+
+        // Pointer.
+        if pressed && let Some(p) = over {
+            let hit = self.hit(p);
+            self.press(p, hit, mods);
+        }
+        if down && let Some(p) = hover {
+            self.apply_drag(p, !mods.command);
+        }
+        if released {
+            self.release();
+        }
+        if double && let Some(p) = over {
+            self.double_click(p);
+        }
+        let hit = match &self.press {
+            Some(press) => press.hit,
+            None => over.map_or(Hit::None, |p| self.hit(p)),
+        };
+        if over.is_some() || self.press.is_some() {
+            self.status = self.describe(hit, mods);
+        }
+        let drag = match &self.press {
+            Some(press) => press.drag,
+            None => self.drag_for(hit, mods, over.unwrap_or_default()),
+        };
+        ui.ctx().set_cursor_icon(match (hit, drag) {
+            (Hit::Disclosure { .. }, _) => CursorIcon::PointingHand,
+            (_, Drag::Move) => CursorIcon::Grab,
+            (_, Drag::Slip) => CursorIcon::AllScroll,
+            (_, Drag::TrimL | Drag::TrimR | Drag::StretchL | Drag::StretchR | Drag::Transition | Drag::TransitionFade) => {
+                CursorIcon::ResizeHorizontal
+            }
+            (_, Drag::FadeIn | Drag::FadeOut) => CursorIcon::Crosshair,
+            (_, Drag::Gain) => CursorIcon::ResizeVertical,
+            (_, Drag::Swipe) => CursorIcon::Cell,
+            _ if self.tool == Tool::Split && target(hit).is_some() => CursorIcon::VerticalText,
+            _ => CursorIcon::Default,
+        });
+
+        // Ground, ruler, grid.
+        painter.rect_filled(rect, 0.0, BG);
+        painter.rect_filled(Rect::from_min_max(rect.min, pos2(rect.right(), lanes.top())), 0.0, PANEL);
+        let lane_clip = painter.with_clip_rect(lanes);
+        let ruler_clip =
+            painter.with_clip_rect(Rect::from_min_max(pos2(lanes.left(), rect.top()), pos2(rect.right(), lanes.top())));
+        let head_clip =
+            painter.with_clip_rect(Rect::from_min_max(pos2(rect.left(), lanes.top()), pos2(lanes.left(), rect.bottom())));
+        let (t_left, t_right) = (l.t(lanes.left()), l.t(lanes.right()));
+        for (n, tr) in self.proj.tracks.iter().enumerate() {
+            let (top, takes) = l.rows[n];
+            let bottom = top + TRACK_H + takes as f32 * TAKE_H;
+            lane_clip.rect_filled(
+                Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), top + TRACK_H - 1.0)),
+                0.0,
+                LANE,
+            );
+            head_clip.rect_filled(Rect::from_min_max(pos2(rect.left(), top), pos2(lanes.left() - 1.0, bottom - 1.0)), 0.0, PANEL);
+            let c = PALETTE[n % PALETTE.len()];
+            head_clip.rect_filled(
+                Rect::from_min_max(pos2(rect.left() + 8.0, top + 6.0), pos2(rect.left() + 12.0, top + TRACK_H - 7.0)),
+                2.0,
+                tint(c, 1.0, BG),
+            );
+            let color = if n == self.cur_track { TEXT } else { DIM };
+            head_clip.text(
+                pos2(rect.left() + 20.0, top + 12.0),
+                egui::Align2::LEFT_TOP,
+                &tr.name,
+                FontId::proportional(13.0),
+                color,
+            );
+            if n == self.cur_track {
+                head_clip.text(
+                    pos2(rect.left() + 20.0, top + 32.0),
+                    egui::Align2::LEFT_TOP,
+                    "current track",
+                    FontId::proportional(10.0),
+                    DIM,
+                );
+            }
+        }
+        let mut step = BAR;
+        while step * self.pps < 70.0 {
+            step *= 2.0;
+        }
+        let mut t = (t_left / step).floor() * step;
+        while t < t_right {
+            let x = l.x(t).round();
+            lane_clip
+                .line_segment([pos2(x, lanes.top()), pos2(x, lanes.bottom())], Stroke::new(1.0, Color32::from_white_alpha(16)));
+            ruler_clip.text(
+                pos2(x + 4.0, rect.top() + 7.0),
+                egui::Align2::LEFT_TOP,
+                format!("{}", (t / BAR) as i64 + 1),
+                FontId::monospace(10.0),
+                DIM,
+            );
+            t += step;
+        }
+
+        // Items, takes, waveforms.
+        let mut d = Draw { ground: Vec::new(), mesh: Mesh::default(), over: Vec::new() };
+        for track in 0..self.proj.tracks.len() {
+            self.draw_track(&mut d, &painter, track, hit);
+        }
+        for (clip, shape) in d.ground {
+            painter.with_clip_rect(clip.intersect(lanes)).add(shape);
+        }
+        lane_clip.add(Shape::mesh(d.mesh));
+        for (clip, shape) in d.over {
+            painter.with_clip_rect(clip.intersect(lanes)).add(shape);
+        }
+
+        // Playhead and chrome.
+        let px = l.x(self.playhead).round();
+        if px >= lanes.left() {
+            painter.line_segment([pos2(px, rect.top()), pos2(px, rect.bottom())], Stroke::new(1.0, ACCENT));
+            painter.add(Shape::convex_polygon(
+                vec![pos2(px - 5.0, rect.top()), pos2(px + 6.0, rect.top()), pos2(px + 0.5, rect.top() + 9.0)],
+                ACCENT,
+                Stroke::NONE,
+            ));
+        }
+        painter.line_segment(
+            [pos2(lanes.left() - 1.0, rect.top()), pos2(lanes.left() - 1.0, rect.bottom())],
+            Stroke::new(1.0, LINE),
+        );
+        painter.line_segment([pos2(rect.left(), lanes.top()), pos2(rect.right(), lanes.top())], Stroke::new(1.0, LINE));
+    }
+
+    fn draw_track(&self, d: &mut Draw, painter: &Painter, track: usize, hit: Hit) {
+        let l = &self.layout;
+        let lanes = l.lanes;
+        let tr = &self.proj.tracks[track];
+        let c = PALETTE[track % PALETTE.len()];
+        let spans = self.proj.played(track);
+        let order = {
+            let mut o: Vec<&Item> = tr.items.iter().collect();
+            o.sort_by(|a, b| a.start.total_cmp(&b.start));
+            o
+        };
+        for (n, it) in order.iter().enumerate() {
+            let r = l.item_rect(track, it);
+            if r.right() < lanes.left() || r.left() > lanes.right() {
+                continue;
+            }
+            let selected = self.sel == Sel::Item { track, id: it.id };
+            let comp = it.comp();
+            let fill = if selected { tint(c, 0.36, LANE) } else { tint(c, 0.22, LANE) };
+            d.ground.push((lanes, Shape::rect_filled(r, 4.0, fill.gamma_multiply(0.92))));
+            let body_top = if comp.is_some() { r.top() + TITLE_H } else { r.top() };
+            let (cy, half) = ((body_top + r.bottom()) / 2.0, (r.bottom() - body_top) / 2.0 - 1.0);
+            for s in spans.iter().filter(|s| s.item == it.id) {
+                d.wave(l, &self.bank, s, r.left(), r.right(), cy, half, tint(c, 1.0, LANE));
+            }
+            // Where it plays nothing, say so: a chosen take with a hole, or an edge
+            // opened past the takes.
+            let mut covered: Vec<(f64, f64)> =
+                spans.iter().filter(|s| s.item == it.id).map(|s| (s.out_start, s.out_end)).collect();
+            covered.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut at = it.start;
+            for (a, b) in covered.into_iter().chain([(it.end(), it.end())]) {
+                if a - at > 3.0 / l.pps {
+                    self.hatch(d, Rect::from_min_max(pos2(l.x(at), body_top), pos2(l.x(a), r.bottom())));
+                }
+                at = at.max(b);
+            }
+            // The crossfade with the item before, where they overlap.
+            if n > 0 && order[n - 1].end() > it.start {
+                let x1 = l.x(order[n - 1].end().min(it.end()));
+                d.line(lanes, pos2(r.left(), r.bottom()), pos2(x1, r.top()), 1.0, TEXT);
+                d.line(lanes, pos2(r.left(), r.top()), pos2(x1, r.bottom()), 1.0, TEXT);
+            }
+            if it.fade_in > 0.0 {
+                self.fade_curve(d, r, l.x(it.start), l.x(it.start + it.fade_in));
+            }
+            if it.fade_out > 0.0 {
+                self.fade_curve(d, r, l.x(it.end()), l.x(it.end() - it.fade_out));
+            }
+            let label_x = r.left().max(lanes.left());
+            if let Some(comp) = comp {
+                let open = self.open.contains(&it.id);
+                // The head, as in a take folder: disclosure, number of takes, name.
+                d.ground.push((
+                    r,
+                    Shape::rect_filled(Rect::from_min_max(r.min, pos2(r.right(), r.top() + TITLE_H)), 4.0, tint(c, 0.5, LANE)),
+                ));
+                let (tx, ty) = (r.left() + 18.0, r.top() + 3.5);
+                let tri = if open {
+                    vec![pos2(tx, ty), pos2(tx + 9.0, ty), pos2(tx + 4.5, ty + 8.0)]
+                } else {
+                    vec![pos2(tx, ty - 0.5), pos2(tx + 8.0, ty + 4.0), pos2(tx, ty + 8.5)]
+                };
+                d.over.push((r, Shape::convex_polygon(tri, TEXT, Stroke::NONE)));
+                let rate = if (it.rate - 1.0).abs() > 1e-3 { format!("  x{:.2}", 1.0 / it.rate) } else { String::new() };
+                let title = format!("{}  ({} takes){rate}", it.name, comp.takes.len());
+                d.text(painter, r, pos2(r.left() + 33.0, r.top() + 1.0), &title, 10.5, TEXT);
+                // Each stretch says which take it plays; a line where the take changes.
+                let (w0, w1) = it.window();
+                for reg in comp.regions() {
+                    let (a, b) = (reg.start.max(w0), reg.end.min(w1));
+                    if b <= a {
+                        continue;
+                    }
+                    let (xa, xb) = (l.x(it.from_content(a)), l.x(it.from_content(b)));
+                    if xb - xa > 34.0 {
+                        let name = comp.take(reg.take).map_or("?", |t| t.name.as_str());
+                        let clip = Rect::from_min_max(pos2(xa, r.top()), pos2(xb - 3.0, r.bottom()));
+                        d.text(
+                            painter,
+                            clip.intersect(r),
+                            pos2(xa.max(lanes.left()) + 4.0, r.top() + TITLE_H + 1.0),
+                            name,
+                            10.0,
+                            TEXT.gamma_multiply(0.85),
+                        );
+                    }
+                }
+                for (index, t) in comp.transitions.iter().enumerate() {
+                    if t.at <= w0 || t.at >= w1 {
+                        continue;
+                    }
+                    let x = l.x(it.from_content(t.at)).round();
+                    let hot = hit == Hit::Transition { track, comp: it.id, index };
+                    let color = if hot { ACCENT } else { TEXT.gamma_multiply(0.6) };
+                    let bottom = if open { l.take_y(track, comp.takes.len() - 1).1 } else { r.bottom() };
+                    let clip = Rect::from_min_max(pos2(r.left(), r.top()), pos2(r.right(), bottom));
+                    d.line(clip, pos2(x, r.top() + TITLE_H), pos2(x, bottom), if hot { 2.0 } else { 1.0 }, color);
+                    let half_fade = (t.fade / 2.0 / it.rate * l.pps) as f32;
+                    if half_fade > 2.0 {
+                        let band = Rect::from_min_max(pos2(x - half_fade, r.top() + TITLE_H), pos2(x + half_fade, r.bottom()));
+                        d.over.push((clip, Shape::rect_filled(band, 0.0, Color32::from_white_alpha(22))));
+                    }
+                }
+                if open {
+                    self.draw_takes(d, painter, track, it, comp, c, hit);
+                }
+            } else if r.width() > 40.0 {
+                d.text(painter, r, pos2(label_x + 5.0, r.top() + 2.0), &it.name, 10.5, TEXT);
+            }
+            if selected {
+                d.over.push((lanes, Shape::rect_stroke(r, 4.0, Stroke::new(1.5, ACCENT), egui::StrokeKind::Inside)));
+            }
+            if let Hit::Item { track: ht, id, zone } = hit
+                && ht == track
+                && id == it.id
+                && self.tool == Tool::Select
+            {
+                self.zone_mark(d, r, zone);
+            }
+        }
+    }
+
+    /// The rows of an open comp: each take's items through the comp's time map, lit where
+    /// that take is the one playing, faint where they lie outside the comp's edges.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_takes(&self, d: &mut Draw, painter: &Painter, track: usize, it: &Item, comp: &Comp, c: [u8; 3], hit: Hit) {
+        let l = &self.layout;
+        let lanes = l.lanes;
+        let (w0, w1) = it.window();
+        let (x0, x1) = (l.x(it.start), l.x(it.end()));
+        let regions = comp.regions();
+        for (k, take) in comp.takes.iter().enumerate() {
+            let (y0, y1) = l.take_y(track, k);
+            let band = Rect::from_min_max(pos2(x0, y0), pos2(x1, y1));
+            d.ground.push((lanes, Shape::rect_filled(band, 0.0, TAKE_LANE)));
+            // Lit: where this take is the one the comp plays.
+            let mut lit: Vec<(f32, f32)> = Vec::new();
+            for reg in regions.iter().filter(|r| r.take == take.id) {
+                let (a, b) = (reg.start.max(w0), reg.end.min(w1));
+                if b > a {
+                    let (xa, xb) = (l.x(it.from_content(a)), l.x(it.from_content(b)));
+                    lit.push((xa, xb));
+                    d.ground.push((
+                        lanes,
+                        Shape::rect_filled(Rect::from_min_max(pos2(xa, y0), pos2(xb, y1)), 0.0, tint(c, 0.30, LANE)),
+                    ));
+                }
+            }
+            let (cy, half) = ((y0 + y1) / 2.0, (y1 - y0) / 2.0 - 2.0);
+            for x in &take.items {
+                let r = l.take_item_rect(track, it, k, x);
+                let selected = self.sel == Sel::Inner { track, comp: it.id, take: take.id, id: x.id };
+                let edge = if selected { ACCENT } else { tint(c, 0.55, LANE) };
+                d.over.push((
+                    lanes,
+                    Shape::rect_stroke(r, 3.0, Stroke::new(if selected { 1.5 } else { 1.0 }, edge), egui::StrokeKind::Inside),
+                ));
+                if x.fade_in > 0.0 {
+                    self.fade_curve(d, r, r.left(), l.x(it.from_content(x.start + x.fade_in)));
+                }
+                if x.fade_out > 0.0 {
+                    self.fade_curve(d, r, r.right(), l.x(it.from_content(x.end() - x.fade_out)));
+                }
+                if let Hit::TakeItem { comp: hc, take: ht, id, zone, .. } = hit
+                    && hc == it.id
+                    && ht == take.id
+                    && id == x.id
+                    && self.tool == Tool::Select
+                {
+                    self.zone_mark(d, r, zone);
+                }
+            }
+            for s in eval_row(&take.items) {
+                let mut s = it.map(s);
+                s.gain /= it.gain;
+                d.wave(l, &self.bank, &s, f32::MIN, f32::MAX, cy, half, tint(c, 0.22, LANE));
+                d.wave(l, &self.bank, &s, x0, x1, cy, half, tint(c, 0.5, LANE));
+                for (xa, xb) in &lit {
+                    d.wave(l, &self.bank, &s, *xa, *xb, cy, half, tint(c, 1.0, LANE));
+                }
+            }
+            // The take's name, on a tag at the comp's left edge, as in the folder.
+            let tag = pos2(x0.max(lanes.left()) + 3.0, y0 + 3.0);
+            let galley = painter.layout_no_wrap(take.name.clone(), FontId::proportional(10.0), TEXT);
+            let back = Rect::from_min_size(tag, galley.size() + vec2(8.0, 2.0));
+            d.over.push((lanes, Shape::rect_filled(back, 3.0, tint(c, 0.35, PANEL))));
+            d.over.push((lanes, Shape::galley(tag + vec2(4.0, 1.0), galley, TEXT)));
+            d.line(lanes, pos2(x0, y1), pos2(x1, y1), 1.0, LINE);
+        }
+        // The comp's edges carried down: what is outside them is not played.
+        let bottom = l.take_y(track, comp.takes.len() - 1).1;
+        for x in [x0, x1] {
+            d.line(lanes, pos2(x, l.track_y(track).1), pos2(x, bottom), 1.0, tint(c, 0.7, LANE));
+        }
+    }
+
+    fn hatch(&self, d: &mut Draw, r: Rect) {
+        let color = Color32::from_white_alpha(26);
+        let mut x = r.left() - r.height();
+        while x < r.right() {
+            d.over.push((r, Shape::line_segment([pos2(x, r.bottom()), pos2(x + r.height(), r.top())], Stroke::new(1.0, color))));
+            x += 7.0;
+        }
+    }
+
+    /// An equal-power fade as a curve from the foot at `x_from` to full at `x_to`.
+    fn fade_curve(&self, d: &mut Draw, r: Rect, x_from: f32, x_to: f32) {
+        let points: Vec<Pos2> = (0..=12)
+            .map(|n| {
+                let f = n as f32 / 12.0;
+                pos2(x_from + (x_to - x_from) * f, r.bottom() - (r.height() - 2.0) * (f * std::f32::consts::FRAC_PI_2).sin())
+            })
+            .collect();
+        d.over.push((r, Shape::line(points, Stroke::new(1.0, TEXT.gamma_multiply(0.8)))));
+    }
+
+    fn zone_mark(&self, d: &mut Draw, r: Rect, zone: Zone) {
+        let (x0, x1, y0, y1, w) = (r.left(), r.right(), r.top(), r.bottom(), r.width());
+        let mark = match zone {
+            Zone::Body => return,
+            Zone::TrimL => Rect::from_min_max(pos2(x0, y0), pos2(x0 + 6.0, y1)),
+            Zone::TrimR => Rect::from_min_max(pos2(x1 - 6.0, y0), pos2(x1, y1)),
+            Zone::FadeIn => Rect::from_min_max(pos2(x0, y0), pos2(x0 + 14.0, y0 + 12.0)),
+            Zone::FadeOut => Rect::from_min_max(pos2(x1 - 14.0, y0), pos2(x1, y0 + 12.0)),
+            Zone::Gain => Rect::from_min_max(pos2(x0 + w * 0.35, y0), pos2(x0 + w * 0.65, y0 + 9.0)),
+        };
+        d.over.push((self.layout.lanes, Shape::rect_filled(mark, 2.0, Color32::from_rgba_unmultiplied(0xf4, 0xb6, 0x3f, 150))));
+    }
+
+    /// One frame of the window: what eframe calls, and what the pictures call without it.
+    pub fn frame(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let dt = ctx.input(|i| i.stable_dt) as f64;
+        self.keys(&ctx);
+        self.sync_player(dt);
+        if self.playing {
+            ctx.request_repaint();
+        }
+        egui::Panel::top("bar").frame(egui::Frame::new().fill(PANEL).inner_margin(8.0)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (n, (tool, name, _)) in TOOLS.iter().enumerate() {
+                    let color = if *tool == self.tool { ACCENT } else { DIM };
+                    let label = egui::RichText::new(format!("{} {}", n + 1, name)).color(color).size(12.0);
+                    if ui.add(egui::Label::new(label).sense(egui::Sense::click())).clicked() {
+                        self.tool = *tool;
+                    }
+                }
+                ui.separator();
+                let keys = "Space play   R record a take   T open/close   S split at playhead   G glue   F flatten   Del delete (shift: the take)   cmd-Z undo";
+                ui.label(egui::RichText::new(keys).color(DIM).size(11.0));
+            });
+        });
+        egui::Panel::bottom("status").frame(egui::Frame::new().fill(PANEL).inner_margin(8.0)).show(ui, |ui| {
+            ui.label(egui::RichText::new(&self.status).color(TEXT).size(12.5));
+            ui.label(egui::RichText::new(&self.note).color(DIM).size(11.5));
+        });
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(BG)).show(ui, |ui| self.timeline(ui));
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.frame(ui);
+    }
+}

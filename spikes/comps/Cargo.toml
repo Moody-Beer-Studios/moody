@@ -1,0 +1,20 @@
+[package]
+name = "moody-comps-spike"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+eframe = "0.37.0"
+cpal = "0.18.2"
+hound = "3.5.1"
+
+[dev-dependencies]
+# The pictures of tests/shots.rs: the frame drawn offscreen, as moody-ui's rig does.
+egui_kittest = { version = "0.37.0", features = ["wgpu"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+split-debuginfo = "packed"
