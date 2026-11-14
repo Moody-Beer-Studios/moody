@@ -77,11 +77,13 @@ impl App {
             let mut x = span.0;
             while x <= span.1 {
                 let local = ((x - x0) as f64 / pps).max(0.0);
-                // A reversed item shows its stretch of the source from the end (D-13).
+                // A reversed item shows its stretch of the source from the end (D-13); a
+                // warped one what its map plays there (D-10): what is seen is what is heard.
                 let (t0, t1) = match item.reversed {
                     false => (offset + local, offset + local + col),
                     true => (offset + item.len - local - col, offset + item.len - local),
                 };
+                let (t0, t1) = (item.warp.source(t0), item.warp.source(t1));
                 let (lo, hi) = if bands > 1 {
                     peaks.range_channel(band, audio.rate, &audio.channels, t0, t1)
                 } else {

@@ -31,7 +31,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 pub(crate) const TOOLS: [&str; 9] = ["Select", "Range", "Split", "Glue", "Erase", "Mute", "Draw", "Stretch", "Listen"];
 /// The tools that do something so far.
-pub(crate) const TOOL_READY: [bool; 9] = [true, true, true, true, true, true, true, false, false];
+pub(crate) const TOOL_READY: [bool; 9] = [true, true, true, true, true, true, true, true, false];
 
 pub(crate) const SELECT: usize = 0;
 pub(crate) const RANGE: usize = 1;
@@ -41,6 +41,8 @@ pub(crate) const ERASE: usize = 4;
 pub(crate) const MUTE: usize = 5;
 /// Draws what the comp plays, with swipes over take lanes. Nothing else can be drawn yet.
 pub(crate) const DRAW: usize = 6;
+/// Stretches items by their edges and warp markers (D-10).
+pub(crate) const STRETCH: usize = 7;
 
 /// What a track records from when it has not been given an input.
 /// What the status line says while the output is gone (E-7).

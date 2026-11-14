@@ -20,6 +20,7 @@ mod meter;
 mod notes;
 mod range;
 mod snap;
+mod stretch;
 mod wave;
 mod zones;
 
@@ -206,6 +207,14 @@ pub(crate) enum Press {
     /// A press on an automation lane where there is no point, with the Select tool.
     AutoEmpty {
         at: Pos2,
+    },
+    /// A press on an item with the Stretch tool (D-10): `orig` is the item as it was.
+    Warp {
+        id: ItemId,
+        at: Pos2,
+        orig: Box<Item>,
+        grab: stretch::WarpGrab,
+        moved: bool,
     },
 }
 

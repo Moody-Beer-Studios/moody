@@ -105,6 +105,7 @@ impl App {
         self.draw_drop_hint(&d);
         self.draw_hot_zone(&d, later.hot.as_ref());
         self.draw_band(&d);
+        self.draw_stretch_ratio(&d);
         self.draw_lanes(painter, rect, lanes);
         self.draw_header_drop(painter, lanes, &f.rows);
         self.draw_playhead(&d);
@@ -399,6 +400,7 @@ impl App {
             let span = (x0.max(lanes.left()).floor(), (x1 - 1.0).min(lanes.right()));
             self.draw_wave(&mut later.mesh, item, outer, r, span, wave);
             self.draw_transients(&mut later.mesh, item, r, span);
+            self.draw_warp_markers(&mut later.mesh, item, r, span, self.theme.accent.gamma_multiply(strength));
         }
 
         if r.width() > 48.0 && t.place.h > 30.0 {
@@ -414,6 +416,12 @@ impl App {
             // Reversed (D-13): said in words, as offline and frozen are.
             let label = if item.reversed { format!("{label} · reversed") } else { label };
             let label = if item.rendered { format!("{label} · rendered") } else { label };
+            // Warped (D-10): its ratio when stretched as a whole, else that it is.
+            let label = match (item.warp.is_empty(), moody_core::warp::stretch_of(item)) {
+                (true, _) => label,
+                (false, ratio) if (ratio - 1.0).abs() > 0.005 => format!("{label} · ×{ratio:.2}"),
+                (false, _) => format!("{label} · warped"),
+            };
             let at = pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0);
             later.names.push((r, at, label, if quiet { self.theme.dim } else { self.theme.text }, body));
         }

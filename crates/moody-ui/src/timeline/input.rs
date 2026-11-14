@@ -70,6 +70,7 @@ impl App {
         self.drag_takes(p, lanes, snap);
         self.drag_band(p, lanes, mods.shift || mods.command);
         self.drag_automation(p, lanes, snap, mods);
+        self.drag_stretch(p, snap);
     }
 
     /// Lets go of the press: a click that never became a drag does what a click does, and
@@ -79,6 +80,7 @@ impl App {
         let cycle = self.fade_cycle(now);
         let press = std::mem::replace(&mut self.press, Press::None);
         self.release_automation(&press, f);
+        self.release_stretch(&press);
         match press {
             // A rubber band has selected what it touched as it went.
             Press::Empty { moved: true, .. } => {}
@@ -212,6 +214,8 @@ impl App {
             });
         } else if matches!(self.press, Press::Boundary { .. })
             || ((self.tool == SELECT || self.tool == DRAW) && over.is_some_and(|p| self.boundary_at(p, lanes).is_some()))
+            // An edge or a warp marker the Stretch tool would take hold of.
+            || over.is_some_and(|p| self.stretch_grip(f, p))
         {
             ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if f.hits.item.is_some() && self.tool == SPLIT {

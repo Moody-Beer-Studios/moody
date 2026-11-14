@@ -23,6 +23,7 @@ mod store;
 mod takes;
 pub mod transients;
 mod visibility;
+pub mod warp;
 
 pub use actions::{ActionDef, Context, Run};
 pub use args::{Args, Kind, Lit, Param};

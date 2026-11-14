@@ -3,7 +3,7 @@
 
 use super::zones::comp_item;
 use super::{Frame, Press, Release, XZone, Zone};
-use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT};
+use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT, STRETCH};
 use eframe::egui::{Pos2, Rect};
 use moody_model::{CompId, Item, ItemId};
 use serde_json::{Value, json};
@@ -111,6 +111,7 @@ impl App {
                 only(self);
                 self.act("item.toggle_mute", Value::Null);
             }
+            STRETCH => self.press_stretch(f, p, hit.item, hit.zone),
             _ => {}
         }
         true

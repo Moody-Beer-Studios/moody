@@ -94,6 +94,12 @@ const LOCKS: &[(&str, Lock)] = &[
     ("take.move", Ids(&["lane"])),
     ("take.toggle_mute", Ids(&["lane"])),
     ("take.remove", Ids(&["lane"])),
+    ("item.add_warp_marker", Ids(&["item"])),
+    ("item.move_warp_marker", Ids(&["item"])),
+    ("item.remove_warp_marker", Ids(&["item"])),
+    ("item.clear_warp", Sel),
+    ("item.set_stretch", Sel),
+    ("item.stretch_to", Ids(&["item"])),
 ];
 
 /// The other names of the group actions (see `ActionDef::also`).
@@ -629,6 +635,7 @@ impl Snapshot {
                 let (_, lane, first) = after[0];
                 let (_, _, was) = tuple[0];
                 let heard_alike = tuple.iter().all(|(_, _, i)| heard(i) == heard(was));
+                let warped_alike = tuple.iter().all(|(_, _, i)| same_warp(i, was));
                 for (k, (track, l, item)) in after.iter().enumerate() {
                     let before = tuple[k].2;
                     // A click item has no file to slip: what it plays never shifts.
@@ -639,6 +646,7 @@ impl Snapshot {
                         || !same(item.len, first.len)
                         || !moved_alike
                         || (heard_alike && !same_heard(item, first))
+                        || (warped_alike && !same_warp(item, first))
                     {
                         return refuse(*track);
                     }
@@ -690,6 +698,15 @@ fn same_heard(a: &Item, b: &Item) -> bool {
         && a.mute == b.mute
         && a.reversed == b.reversed
         && a.timebase == b.timebase
+}
+
+/// Whether two items play their sources through the same warp map (D-10), each in its own
+/// frame: the same markers, moved by the difference of their offsets.
+fn same_warp(a: &Item, b: &Item) -> bool {
+    let (Some(oa), Some(ob)) = (a.offset(), b.offset()) else { return a.warp == b.warp };
+    let (ma, mb) = (a.warp.shifted(-oa), b.warp.shifted(-ob));
+    ma.markers().len() == mb.markers().len()
+        && ma.markers().iter().zip(mb.markers()).all(|(x, y)| same(x.at, y.at) && same(x.src, y.src))
 }
 
 /// The item of `held` that `item`, new, was made from: one of the same source whose stretch

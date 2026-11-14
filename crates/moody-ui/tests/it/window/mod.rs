@@ -22,6 +22,7 @@ mod project;
 mod ranges;
 mod reverse;
 mod seams;
+mod stretch;
 mod takes;
 mod tracks;
 mod transients;

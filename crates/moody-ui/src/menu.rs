@@ -67,6 +67,14 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             ],
             &["item.crossfade", "crossfade.set_length", "crossfade.set_shape", "crossfade.set"],
             &["item.toggle_mute", "item.toggle_reverse", "item.rename", "item.set_timebase"],
+            &[
+                "item.set_stretch",
+                "item.stretch_to",
+                "item.add_warp_marker",
+                "item.move_warp_marker",
+                "item.remove_warp_marker",
+                "item.clear_warp",
+            ],
             &["item.render_in_place", "inplace.cancel"],
             // MIDI (M5): the notes of the selected MIDI item; the editor will draw them.
             &[
