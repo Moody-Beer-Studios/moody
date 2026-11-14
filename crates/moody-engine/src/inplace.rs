@@ -181,7 +181,7 @@ pub fn job(project: &Project, track: TrackId, runs: &[Run], paths: &[PathBuf], r
         .map(|(run, path)| {
             let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let base = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            Planned { source: Source::Master, range: Range::Song, from: run.from, to: run.to, name, base, path: path.clone() }
+            Planned::audio(Source::Master, Range::Song, run.from, run.to, name, base, path.clone())
         })
         .collect();
     Ok(Job { project: solo, composition: composition.id, media: media.clone(), settings, rate, files })

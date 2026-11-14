@@ -18,8 +18,9 @@ use crate::scroll::Spans;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_engine::render::{
-    Channels, Depth, FileResult, Format, Outcome, Place, Preset, RATES, RangeSpec, Reading, Scope, Settings, SourceSpec, TOKENS,
-    file_names, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate, today, unknown_tokens,
+    Channels, Depth, FileResult, Format, MidiFiles, Outcome, Place, Preset, RATES, RangeSpec, Reading, Scope, Settings,
+    SourceSpec, TOKENS, file_names, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate,
+    today, unknown_tokens,
 };
 pub use moody_engine::render::{Range, Source};
 use moody_model::TrackId;
@@ -53,6 +54,7 @@ pub enum Control {
     TailAuto,
     Through(bool),
     Channels(Channels),
+    Midi(MidiFiles),
 }
 
 /// A field typed into in place.
@@ -107,6 +109,11 @@ pub(crate) struct RenderPanel {
     kept: Option<(BTreeSet<(Source, Range)>, Settings)>,
     /// A quit was held back once because a render was running: the next one goes through.
     quit_held: bool,
+    /// An export of MIDI waiting for the chooser: its label and cells, and where the chosen
+    /// folder is handed over.
+    export: Option<(String, Vec<(Source, Range)>)>,
+    picked: std::rc::Rc<std::cell::RefCell<Option<PathBuf>>>,
+    ctx: Option<egui::Context>,
 }
 
 /// A name the panel shows before it is written, and why it is not the one the pattern
@@ -134,6 +141,9 @@ impl Default for RenderPanel {
             kept_for: None,
             kept: None,
             quit_held: false,
+            export: None,
+            picked: Default::default(),
+            ctx: None,
         }
     }
 }
@@ -249,7 +259,20 @@ fn setting_rows(settings: &Settings) -> Vec<(&'static str, Vec<(Control, String)
     let stems = vec![(Control::Through(false), "Before master".into()), (Control::Through(true), "Through master".into())];
     let channels =
         vec![(Control::Channels(Channels::Stereo), "Stereo".into()), (Control::Channels(Channels::Mono), "Mono".into())];
-    vec![("Format", format), ("Bits", bits), ("Rate", rate), ("Dither", dither), ("Stems", stems), ("Channels", channels)]
+    let midi = vec![
+        (Control::Midi(MidiFiles::No), "No .mid".into()),
+        (Control::Midi(MidiFiles::Also), "Also .mid".into()),
+        (Control::Midi(MidiFiles::Only), "Only .mid".into()),
+    ];
+    vec![
+        ("Format", format),
+        ("Bits", bits),
+        ("Rate", rate),
+        ("Dither", dither),
+        ("Stems", stems),
+        ("Channels", channels),
+        ("MIDI", midi),
+    ]
 }
 
 /// Whether `control` is what the settings hold.
@@ -262,6 +285,7 @@ fn chosen(settings: &Settings, control: Control) -> bool {
         Control::TailAuto => settings.tail.is_none(),
         Control::Through(t) => settings.through_master == t,
         Control::Channels(c) => settings.channels == c,
+        Control::Midi(m) => settings.midi == m,
     }
 }
 
@@ -460,24 +484,28 @@ impl App {
         let folder = self.render_folder();
         let cells = self.ticked();
         let settings = self.shown_render_settings();
-        let ext = settings.format.name();
         file_names(&scope, &settings, &cells, &folder)
             .into_iter()
-            .zip(&cells)
-            .map(|(planned, (source, range))| {
+            .map(|planned| {
                 planned
                     .map(|p| {
                         // A name the pattern gave that is taken gets a number: say by what.
+                        let ext = p.path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
                         let given = format!("{}.{ext}", p.base);
-                        let note = (p.name != given)
+                        let taken = (p.name != given)
                             .then(|| if folder.join(&given).exists() { "name taken" } else { "named twice" }.to_string());
+                        // A .mid alone says why there is no audio beside it.
+                        let note = match (taken, p.note) {
+                            (Some(a), Some(b)) => Some(format!("{a} · {b}")),
+                            (a, b) => a.or(b),
+                        };
                         Named { name: p.name, note }
                     })
-                    .map_err(|why| {
+                    .map_err(|((source, range), why)| {
                         let what = format!(
                             "{} · {}",
-                            scope.source_name(*source).unwrap_or_default(),
-                            scope.range_name(*range).unwrap_or_default()
+                            scope.source_name(source).unwrap_or_default(),
+                            scope.range_name(range).unwrap_or_default()
                         );
                         format!("{what}: {why}")
                     })
@@ -677,6 +705,7 @@ impl App {
                     job.task.cancel();
                 }
             }
+            "render.midi_selected" | "render.midi_project" => self.export_midi(id, args),
             "render.reveal" => {
                 let Some(path) = args["path"].as_str().map(PathBuf::from) else { return };
                 self.reveal(path);
@@ -760,6 +789,66 @@ impl App {
         }
     }
 
+    /// "Export MIDI of the selected tracks…" and "…of the project…" (I-7): a render of `.mid`
+    /// files only, over the song, named by the panel's pattern: a file per selected track
+    /// with MIDI (with what is under it), or one of every track with MIDI (the master's
+    /// `.mid`). Into the folder the arguments name, or the one the chooser gives, which
+    /// begins in the render folder; without a chooser (tests), the render folder.
+    fn export_midi(&mut self, id: &str, args: &Value) {
+        let scope = self.render_scope("", "");
+        let cells: Vec<(Source, Range)> = match id {
+            "render.midi_project" => vec![(Source::Master, Range::Song)],
+            _ => {
+                let selected = &self.session.view().selection.tracks;
+                let sources = scope.sources().into_iter().map(|(s, _)| s);
+                sources.filter(|s| matches!(s, Source::Track(id) if selected.contains(id))).map(|s| (s, Range::Song)).collect()
+            }
+        };
+        let cells: Vec<(Source, Range)> = cells.into_iter().filter(|(s, _)| !scope.midi_tracks(*s).is_empty()).collect();
+        if cells.is_empty() {
+            self.message = match id {
+                "render.midi_project" => "the project has no MIDI to export".into(),
+                _ => "select the tracks with MIDI to export".into(),
+            };
+            return;
+        }
+        let label = match id {
+            "render.midi_project" => "MIDI of the project",
+            _ => "MIDI of selected tracks",
+        }
+        .to_string();
+        if let Some(folder) = args["folder"].as_str().filter(|f| !f.trim().is_empty()) {
+            self.start_midi_export(label, cells, PathBuf::from(folder));
+            return;
+        }
+        if self.finder {
+            #[cfg(target_os = "macos")]
+            if let Some(ctx) = self.render.ctx.clone() {
+                let start = self.render_folder();
+                let start = if start.is_dir() { start } else { start.parent().map(PathBuf::from).unwrap_or(start) };
+                if crate::picker::choose_folder(
+                    &ctx,
+                    "Choose the folder for the .mid files",
+                    "Export",
+                    &start,
+                    self.render.picked.clone(),
+                ) {
+                    self.render.export = Some((label, cells));
+                    return;
+                }
+            }
+        }
+        let folder = self.render_folder();
+        self.start_midi_export(label, cells, folder);
+    }
+
+    fn start_midi_export(&mut self, label: String, cells: Vec<(Source, Range)>, folder: PathBuf) {
+        let mut settings = self.render.settings.clone();
+        settings.midi = MidiFiles::Only;
+        settings.folder = folder.to_string_lossy().into_owned();
+        self.start_render(label, cells, settings);
+    }
+
     /// Starts a job of `cells` with `settings`, from the project as it is now. The panel
     /// opens to show it.
     pub(crate) fn start_render(&mut self, label: String, cells: Vec<(Source, Range)>, settings: Settings) {
@@ -805,6 +894,13 @@ impl App {
     /// have none, and says when one is done.
     pub(crate) fn tick_renders(&mut self, ctx: &egui::Context) {
         self.keep_render_panel();
+        if self.render.ctx.is_none() {
+            self.render.ctx = Some(ctx.clone());
+        }
+        let picked = self.render.picked.borrow_mut().take();
+        if let (Some(folder), Some((label, cells))) = (picked, self.render.export.take()) {
+            self.start_midi_export(label, cells, folder);
+        }
         if self.render.jobs.is_empty() {
             return;
         }
@@ -1120,6 +1216,7 @@ impl App {
                 Control::TailAuto => s.tail = None,
                 Control::Through(t) => s.through_master = t,
                 Control::Channels(c) => s.channels = c,
+                Control::Midi(m) => s.midi = m,
             }
             return;
         }
@@ -1251,7 +1348,17 @@ impl App {
                 }
             };
             let text_x = if matches!(source, Source::Master) { x } else { x + 8.0 };
-            let galley = crate::scroll::fitted(painter, title, body.clone(), ink, row.right() - text_x - 6.0);
+            // A track with MIDI says so at the row's end: its cells can write a .mid (N-6).
+            let mut right = row.right() - 6.0;
+            if let Source::Track(id) = source
+                && flat.iter().any(|(tr, _)| tr.id == *id && moody_engine::render::has_midi(tr))
+            {
+                let tag = painter.layout_no_wrap("MIDI".into(), small.clone(), t.faint);
+                right -= tag.size().x;
+                names.galley(pos2(right, row.center().y - tag.size().y * 0.5), tag, t.faint);
+                right -= 6.0;
+            }
+            let galley = crate::scroll::fitted(painter, title, body.clone(), ink, right - text_x);
             names.galley(pos2(text_x, row.center().y - galley.size().y * 0.5), galley, ink);
             if matches!(source, Source::Master) {
                 let y = row.bottom() - 0.5;

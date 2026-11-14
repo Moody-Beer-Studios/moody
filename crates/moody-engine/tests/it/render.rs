@@ -3,8 +3,8 @@
 //! and leaves playback alone. No audio device is opened.
 
 use moody_engine::render::{
-    Channels, Depth, FileResult, Format, Job, Outcome, Place, Preset, Progress, Range, RangeSpec, Running, Scope, Settings,
-    Source as From, SourceSpec, file_names, presets_in, run,
+    Channels, Depth, FileResult, Format, Job, MidiFiles, Outcome, Place, Preset, Progress, Range, RangeSpec, Running, Scope,
+    Settings, Source as From, SourceSpec, file_names, presets_in, run,
 };
 use moody_engine::{Audio, Drive, Engine, Fx, FxFactory, KernelCache, Media, Quality, Rack, builtin, compile_in, render};
 use moody_model::*;
@@ -528,7 +528,7 @@ fn names_come_from_the_pattern_and_a_taken_name_gets_a_number() {
     ];
     let planned = file_names(&song.scope(None), &settings, &cells, dir.path());
     let names: Vec<Result<String, String>> =
-        planned.iter().map(|p| p.as_ref().map(|p| p.name.clone()).map_err(Clone::clone)).collect();
+        planned.iter().map(|p| p.as_ref().map(|p| p.name.clone()).map_err(|e| e.1.clone())).collect();
     assert_eq!(
         names,
         vec![
@@ -581,6 +581,7 @@ fn a_preset_survives_its_file_and_a_project_preset_shadows_a_global_one() {
             channels: Channels::Mono,
             pattern: "{source} \"{range}\"".into(),
             folder: "/tmp/out".into(),
+            midi: MidiFiles::Also,
         },
         sources: vec![SourceSpec::AllStems, SourceSpec::track("Lead Vox")],
         ranges: vec![RangeSpec::Song, RangeSpec::Sections],

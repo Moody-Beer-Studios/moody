@@ -13,6 +13,7 @@ mod op;
 mod project;
 pub mod ripple;
 mod section;
+pub mod smf;
 mod tempo;
 mod visibility;
 pub mod warp;

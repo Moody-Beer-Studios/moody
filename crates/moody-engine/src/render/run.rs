@@ -5,7 +5,7 @@
 //! hidden name and given its own only when it is whole; cancelled or failed, it is removed.
 
 use super::encode::{self, Spec};
-use super::{Planned, Settings, Source, TAIL_CAP};
+use super::{FileKind, Planned, Settings, Source, TAIL_CAP};
 use crate::media::Media;
 use crate::plan::{KernelCache, Plan, compile_in};
 use crate::processor::{MAX_BLOCK, Processor, Tap};
@@ -215,6 +215,10 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, mut report: impl Fn
             report(n, result(Outcome::Cancelled));
             continue;
         }
+        if let FileKind::Midi { title } = &file.kind {
+            report(n, write_midi(job, file, title));
+            continue;
+        }
         let (tap, latency) = match file.source {
             Source::Master => (Tap::MASTER, plan.latency),
             Source::Track(id) => match plan.tracks.iter().position(|t| t.id == id) {
@@ -276,6 +280,35 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, mut report: impl Fn
         };
         let _ = std::fs::remove_file(&part);
         report(n, result(outcome));
+    }
+}
+
+/// Writes a `.mid` of `file` (N-6): what its source's MIDI tracks play over its range, as a
+/// render's files are written, under a hidden name first.
+fn write_midi(job: &Job, file: &Planned, title: &str) -> FileResult {
+    let failed = |why: String| FileResult::not_written(file.name.clone(), file.path.clone(), Outcome::Failed(why));
+    let Some(composition) = job.project.composition(job.composition) else { return failed("the composition is gone".into()) };
+    let tracks = super::midifile::tracks_of(composition, file.source);
+    if tracks.is_empty() {
+        return failed("no MIDI to write".into());
+    }
+    let bytes = super::midifile::song(composition, &tracks, title, file.from, file.to).to_bytes();
+    if let Some(folder) = file.path.parent()
+        && let Err(e) = std::fs::create_dir_all(folder)
+    {
+        return failed(format!("{}: {e}", folder.display()));
+    }
+    let part = partial(&file.path);
+    let settled = std::fs::write(&part, &bytes).and_then(|()| settle(&part, &file.path, &file.base));
+    match settled {
+        Ok(path) => {
+            let name = path.file_name().map_or_else(|| file.name.clone(), |n| n.to_string_lossy().into_owned());
+            FileResult { name, path, outcome: Outcome::Wrote, reading: None }
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            failed(format!("{}: {e}", file.path.display()))
+        }
     }
 }
 

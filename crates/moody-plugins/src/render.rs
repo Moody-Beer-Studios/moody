@@ -12,8 +12,8 @@
 use crate::{LoadStep, PluginFx, PluginHandle, PluginLoad, Plugins, ScanConfig};
 use moody_core::{Journal, Store};
 use moody_engine::render::{
-    Channels, Depth, FileResult, Format, Job, Outcome, Place, Preset, RangeSpec, Running, Scope, SourceSpec, global_presets_dir,
-    output_dir, prepare, presets_in, project_presets_dir, project_rate, today,
+    Channels, Depth, FileResult, Format, Job, MidiFiles, Outcome, Place, Preset, RangeSpec, Running, Scope, SourceSpec,
+    global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate, today,
 };
 use moody_engine::{Audio, FxFactory, Media, Rack, make_builtin};
 use moody_model::{CompositionId, FxId, FxKind, FxSlot, Project};
@@ -192,7 +192,11 @@ pub struct RenderTask {
 
 impl RenderTask {
     pub fn start(plugins: &Plugins, job: Job, strict: bool) -> RenderTask {
-        let made = plugins.render_plugins(&job.project, job.composition);
+        // A job of nothing but `.mid` files runs no graph: no plug-in is made for it.
+        let made = match job.files.iter().all(|f| f.is_midi()) {
+            true => RenderPlugins { loads: Vec::new(), made: HashMap::new(), handles: Vec::new(), missing: Vec::new(), total: 0 },
+            false => plugins.render_plugins(&job.project, job.composition),
+        };
         let names = job.files.iter().map(|f| (f.name.clone(), f.path.clone())).collect();
         let results = vec![None; job.files.len()];
         RenderTask { task: Task::Preparing(job, made), names, results, strict, missing: Vec::new() }
@@ -339,6 +343,8 @@ pub struct Headless {
     pub tail: Option<Option<f64>>,
     pub through_master: bool,
     pub mono: bool,
+    /// Whether MIDI tracks write a `.mid` too, or alone (N-6), over the preset's.
+    pub midi: Option<MidiFiles>,
     pub pattern: Option<String>,
     /// Where the files go, in place of the settings' folder.
     pub out: Option<PathBuf>,
@@ -418,6 +424,9 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
     if let Some(pattern) = &ask.pattern {
         settings.pattern = pattern.clone();
     }
+    if let Some(midi) = ask.midi {
+        settings.midi = midi;
+    }
     let folder = ask.out.clone().unwrap_or_else(|| output_dir(settings, store.dir()));
 
     // The audio, as the window reads it.
@@ -443,6 +452,9 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
     let scope = Scope { project: &heard, composition, selection: None, name: &name, date: &date, rate: project_rate(&heard) };
     let cells = preset.cells_in(&scope)?;
     let (job, refused) = prepare(&scope, preset.settings.clone(), &cells, &folder, heard.clone(), media);
+    for file in job.files.iter().filter(|f| f.note.is_some()) {
+        say(&format!("{}: {}", file.name, file.note.as_deref().unwrap_or_default()));
+    }
     let mut results = Vec::new();
     for ((source, range), why) in refused {
         let what =

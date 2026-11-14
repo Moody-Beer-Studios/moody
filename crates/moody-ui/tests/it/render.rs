@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 impl Rig {
     /// A window with the tracks "Drums" (a folder holding "Kick") and "Bass", and the
     /// sections "Verse" (0–2 s) and "Chorus" (2–4 s), the Render panel open.
-    fn for_render(test: &str) -> Rig {
+    pub(crate) fn for_render(test: &str) -> Rig {
         let mut rig = Rig::with_tracks(test, &["kick", "bass"]);
         let ids = rig.track_ids();
         let session = rig.app.session_mut();
@@ -37,21 +37,21 @@ impl Rig {
         rig
     }
 
-    fn panel(&self) -> RenderLayout {
+    pub(crate) fn panel(&self) -> RenderLayout {
         self.app.render_layout().expect("the Render panel is not shown")
     }
 
-    fn id_of(&self, name: &str) -> Source {
+    pub(crate) fn id_of(&self, name: &str) -> Source {
         let project = self.app.session().project();
         let tracks = project.compositions[0].tracks_flat();
         Source::Track(tracks.iter().find(|(t, _)| t.props.name == name).unwrap_or_else(|| panic!("no track {name}")).0.id)
     }
 
-    fn section(&self, name: &str) -> Range {
+    pub(crate) fn section(&self, name: &str) -> Range {
         Range::Section(self.sections().iter().find(|s| s.name == name).unwrap().id)
     }
 
-    fn cell(&self, source: Source, range: Range) -> Pos2 {
+    pub(crate) fn cell(&self, source: Source, range: Range) -> Pos2 {
         self.panel().cell(source, range).expect("no such cell").center()
     }
 
@@ -75,7 +75,7 @@ impl Rig {
     }
 
     /// Lets frames pass until no render runs, for at most a while.
-    fn rendered(&mut self) {
+    pub(crate) fn rendered(&mut self) {
         let deadline = Instant::now() + HUNG;
         while self.app.rendering() {
             assert!(Instant::now() < deadline, "the render never ended");
@@ -312,7 +312,7 @@ fn a_render_is_cancelled_from_its_bar_and_leaves_no_partial_file() {
 }
 
 /// Runs `action` with `args` on the track called `name`.
-fn on(rig: &mut Rig, name: &str, action: &str, args: serde_json::Value) {
+pub(crate) fn on(rig: &mut Rig, name: &str, action: &str, args: serde_json::Value) {
     let Source::Track(id) = rig.id_of(name) else { unreachable!() };
     rig.app.session_mut().view_mut().selection.tracks = [id].into();
     rig.app.session_mut().run(action, args).unwrap();
@@ -320,13 +320,13 @@ fn on(rig: &mut Rig, name: &str, action: &str, args: serde_json::Value) {
 }
 
 /// The files of each job that were written, in the order of the job.
-fn wrote(rig: &Rig, job: usize) -> Vec<FileResult> {
+pub(crate) fn wrote(rig: &Rig, job: usize) -> Vec<FileResult> {
     let results = rig.app.render_results()[job].clone();
     assert!(results.iter().all(|r| r.outcome == Outcome::Wrote), "{results:?}");
     results
 }
 
-fn bytes(path: &std::path::Path) -> Vec<u8> {
+pub(crate) fn bytes(path: &std::path::Path) -> Vec<u8> {
     std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -393,6 +393,42 @@ fn the_window_and_moody_render_write_the_same_bytes_for_the_same_preset() {
     assert!(drums.name.contains("Drums") && kick.name.contains("Kick"));
     assert_eq!(drums.reading, kick.reading);
     assert!(bytes(&drums.path) != bytes(&kick.path));
+
+    // MIDI (N-6): the master's .mid beside its audio, and a track that plays to hardware
+    // as its .mid alone, over the song and a section, the same bytes both ways.
+    use crate::midifile::{keys_clip, midi_track, pedal_clip};
+    midi_track(&mut rig, "Keys", keys_clip(), true);
+    midi_track(&mut rig, "Pedal", pedal_clip(), true);
+    std::fs::write(
+        presets.join("Midi.toml"),
+        "sources = [\"master\", \"track:Pedal\"]\nranges = [\"song\", \"section:Chorus\"]\nbits = 16\nmidi = \"also\"\n",
+    )
+    .unwrap();
+    rig.app.save();
+    let out = scratch("render-same-Midi");
+    let ask = moody_plugins::Headless {
+        project: store.dir().to_path_buf(),
+        preset: Some("Midi".into()),
+        out: Some(out.clone()),
+        cache_dir: out.join("cache"),
+        config_dir: out.join("config"),
+        plugin_dirs: vec![out.join("plug-ins")],
+        ..Default::default()
+    };
+    let mut said = Vec::new();
+    let headless = moody_plugins::headless(&ask, &mut |line| said.push(line.to_string())).unwrap();
+    assert!(said.iter().any(|s| s.contains("Pedal - Song.mid: plays to hardware: no audio")), "{said:?}");
+    rig.palette("Render with preset", &["Midi"]);
+    rig.rendered();
+    let window = wrote(&rig, 2);
+    let names = |files: &[FileResult]| files.iter().map(|f| f.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&headless), names(&window));
+    assert_eq!(window.iter().filter(|f| f.name.ends_with(".mid")).count(), 4, "{:?}", names(&window));
+    assert_eq!(window.len(), 6, "{:?}", names(&window));
+    for (cli, gui) in headless.iter().zip(&window) {
+        assert_eq!(cli.outcome, Outcome::Wrote);
+        assert!(bytes(&cli.path) == bytes(&gui.path), "{} differs from the window's", cli.name);
+    }
 }
 
 #[test]

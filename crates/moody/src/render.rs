@@ -4,7 +4,7 @@
 //! Plug-ins load as in the window, from the scan's cache; a slot whose plug-in is missing
 //! renders dry and is reported, unless `--strict`.
 
-use moody_engine::render::{Depth, Format, Outcome, RangeSpec, SourceSpec};
+use moody_engine::render::{Depth, Format, MidiFiles, Outcome, RangeSpec, SourceSpec};
 use moody_plugins::Headless;
 use std::path::PathBuf;
 
@@ -24,6 +24,7 @@ every range, each a file. Without a preset or sources, the master over the whole
   --tail SECONDS         rendered past each range; auto takes it from the fx
   --through-master       stems go through the master's fx and fader
   --mono                 one channel instead of two
+  --midi no|also|only    MIDI tracks write a .mid beside their audio, or alone
   --pattern PATTERN      the files' names: {project} {source} {range} {date} {rate} {bits} {format} {n}
   --out FOLDER           where the files go (default: Renders in the project's folder)
   --strict               a missing plug-in fails the render instead of leaving its slot dry
@@ -45,6 +46,7 @@ struct Args {
     tail: Option<Option<f64>>,
     through_master: bool,
     mono: bool,
+    midi: Option<MidiFiles>,
     pattern: Option<String>,
     out: Option<PathBuf>,
     strict: bool,
@@ -100,6 +102,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--through-master" => out.through_master = true,
             "--mono" => out.mono = true,
+            "--midi" => {
+                let v = value()?;
+                out.midi = Some(MidiFiles::parse(&v).ok_or(format!("--midi is no, also or only, not {v}"))?);
+            }
             "--pattern" => out.pattern = Some(value()?),
             "--out" => out.out = Some(PathBuf::from(value()?)),
             "--strict" => out.strict = true,
@@ -157,6 +163,7 @@ fn render(args: Args) -> Result<i32, String> {
         tail: args.tail,
         through_master: args.through_master,
         mono: args.mono,
+        midi: args.midi,
         pattern: args.pattern,
         out,
         strict: args.strict,

@@ -25,6 +25,7 @@ mod menu;
 mod menubar;
 mod meter;
 mod midi;
+mod midifile;
 mod mixer;
 mod monitorfx;
 mod palette;

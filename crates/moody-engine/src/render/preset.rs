@@ -6,7 +6,7 @@
 //! are built in, "Master", "Stems" and "Click"; a file of the same name shadows them, and a
 //! project's file shadows a global one.
 
-use super::{Channels, DEFAULT_FOLDER, DEFAULT_PATTERN, Depth, Format, Range, Scope, Settings, Source};
+use super::{Channels, DEFAULT_FOLDER, DEFAULT_PATTERN, Depth, Format, MidiFiles, Range, Scope, Settings, Source};
 use moody_model::{SectionId, TrackId};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -199,6 +199,7 @@ struct PresetFile {
     channels: Option<String>,
     pattern: Option<String>,
     folder: Option<String>,
+    midi: Option<String>,
 }
 
 /// The top of a preset file Moody writes.
@@ -209,6 +210,7 @@ const HEADER: &str = "\
 # A name may end in #<id>: that track or section of this project, whatever it is called.
 # Left out: rate is the project's, dither is on for 16-bit, tail comes from the fx.
 # Tokens in pattern: {project} {source} {range} {date} {rate} {bits} {format} {n}
+# midi: no, also (a .mid beside each MIDI track's audio) or only (.mid files alone)
 ";
 
 impl Preset {
@@ -271,6 +273,9 @@ impl Preset {
         }
         settings.pattern = file.pattern.unwrap_or_else(|| DEFAULT_PATTERN.into());
         settings.folder = file.folder.unwrap_or_else(|| DEFAULT_FOLDER.into());
+        if let Some(midi) = &file.midi {
+            settings.midi = MidiFiles::parse(midi).ok_or(format!("midi is no, also or only, not \"{midi}\""))?;
+        }
         let sources = file.sources.iter().map(|s| SourceSpec::parse(s)).collect::<Result<Vec<_>, _>>()?;
         let ranges = file.ranges.iter().map(|r| RangeSpec::parse(r)).collect::<Result<Vec<_>, _>>()?;
         let cells = file
@@ -316,6 +321,10 @@ impl Preset {
         out += &format!("channels = {}\n", quote(s.channels.name()));
         out += &format!("pattern = {}\n", quote(&s.pattern));
         out += &format!("folder = {}\n", quote(&s.folder));
+        // Written only when asked for, so that the presets from before it read the same.
+        if s.midi != MidiFiles::No {
+            out += &format!("midi = {}\n", quote(s.midi.name()));
+        }
         out
     }
 

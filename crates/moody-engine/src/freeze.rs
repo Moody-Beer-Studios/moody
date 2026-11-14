@@ -120,7 +120,7 @@ pub fn job(project: &Project, track: TrackId, id: SourceId, dir: &Path, rate: u3
         channels: Channels::Stereo,
         ..Settings::default()
     };
-    let planned = Planned { source: Source::Master, range: Range::Song, from: 0.0, to, name, base, path: file };
+    let planned = Planned::audio(Source::Master, Range::Song, 0.0, to, name, base, file);
     Ok(Job { project: solo, composition: composition.id, media: media.clone(), settings, rate, files: vec![planned] })
 }
 

@@ -353,3 +353,47 @@ fn the_editor_with_many_notes_keeps_to_its_room_as_a_piano_roll_and_a_drum_grid(
     rig.frame(vec![], NONE);
     keeps_to_its_room(&mut rig, "the Editor with nothing to edit");
 }
+
+#[test]
+fn the_render_panel_with_midi_tracks_and_mid_names_keeps_to_its_room() {
+    use crate::midifile::{keys_clip, midi_track, pedal_clip};
+    let mut rig = Rig::with_tracks("zone-render-midi", &["one"]);
+    let keys = midi_track(&mut rig, "Keys with a name far too long for its row in the matrix", keys_clip(), false);
+    let pedal = midi_track(&mut rig, "Pedal", pedal_clip(), true);
+    rig.app.run_menu("render.panel");
+    rig.frame(vec![], NONE);
+    let panel = rig.app.render_layout().unwrap();
+    rig.click(panel.cell(keys, Range::Song).unwrap().center(), NONE);
+    rig.click(panel.cell(pedal, Range::Song).unwrap().center(), NONE);
+    rig.click(panel.button(moody_ui::Control::Midi(moody_engine::render::MidiFiles::Also)).unwrap().center(), NONE);
+    assert_eq!(rig.app.render_preview().len(), 5);
+    keeps_to_its_room(&mut rig, "the Render panel with .mid names");
+    // The MIDI row of the settings and a MIDI track's tag are there at the least height too,
+    // the settings scrolled to their end.
+    rig.shortest_lower_zone();
+    let panel = rig.app.render_layout().unwrap();
+    let row = rig.texts_in(panel.row(keys).unwrap());
+    assert_eq!(row.last().map(String::as_str), Some("MIDI"), "{row:?}");
+    // The name is cut short before the tag rather than drawn under it.
+    let texts = rig.texts();
+    let rect_of = |t: &str| texts.iter().find(|(_, s)| s.starts_with(t)).unwrap().0;
+    assert!(rect_of("Keys with").right() <= rect_of("MIDI").left(), "the name gives way to the tag");
+    rig.look_at("least", panel.zone);
+    let settings = panel.settings;
+    for _ in 0..10 {
+        rig.move_to(settings.center(), NONE);
+        let event = eframe::egui::Event::MouseWheel {
+            unit: eframe::egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -60.0),
+            modifiers: NONE,
+            phase: eframe::egui::TouchPhase::Move,
+            source: eframe::egui::MouseWheelSource::Wheel,
+        };
+        rig.frame(vec![eframe::egui::Event::PointerMoved(settings.center()), event], NONE);
+    }
+    let panel = rig.app.render_layout().unwrap();
+    assert!(panel.button(moody_ui::Control::Midi(moody_engine::render::MidiFiles::Only)).is_some());
+    assert!(rig.texts_in(panel.settings).iter().any(|t| t == "Only .mid"));
+    rig.look_at("least-settings", panel.settings);
+    assert!(rig.texts_cut_in_lower_zone().is_empty(), "{:?}", rig.texts_cut_in_lower_zone());
+}

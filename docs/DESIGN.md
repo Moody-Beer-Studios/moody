@@ -944,6 +944,15 @@ All editing is non-destructive: items are windows onto immutable source files.
   inputs heard; they are opened (all of them) once a track takes MIDI.
 - Not yet: controller lanes, device maps, MIDI out, export, MIDI comping beyond what
   takes do, notes drawn while they are recorded.
+- **As built (I-7).** MIDI export is in the Render panel and the File menu (§13, "MIDI
+  files"). A `.mid` dropped on the window becomes a MIDI item per track of the file that
+  has notes or controllers, from where it is dropped (the playhead when not over a lane):
+  the first onto the track it is dropped on when that track takes MIDI, the others onto new
+  tracks hearing every port, named after the file's tracks, under it; one undo step
+  ("Import MIDI"). Its ticks are rescaled to 960; its notes go on the song's beats: the
+  file's tempo and signatures are not applied to the project. Format 0 and 1 are read,
+  running status and note-ons of velocity 0 too; poly aftertouch and system exclusive are
+  left out, as the model has no place for them.
 
 **As built (M5, the editors: I-1's piano roll, I-2, I-3).** Settled here:
 - **The Editor** is a panel of the lower zone (`⌘2`, `view.toggle_editor`, the View menu;
@@ -1342,6 +1351,43 @@ background while you keep working.
   (`render::prepare`, `moody_plugins::headless`), and a test renders the same presets
   both ways, WAV and FLAC, dithered, stems, a section, another rate, mono and an unsaved
   change, and compares the files byte for byte (N-8).
+
+**As built (N-6, I-7: MIDI files).**
+
+- **The choice** is a setting of the panel and of a preset, the row *MIDI*: *No .mid*
+  (the default), *Also .mid* (a cell whose source has MIDI writes a `.mid` beside its
+  audio) or *Only .mid* (no audio is rendered). Presets write it as `midi = "also"` or
+  `"only"` (left out for no, so older presets read the same), `moody render` takes
+  `--midi no|also|only`. A track's `.mid` holds it and the tracks under it that have MIDI
+  items; the master's holds every track with MIDI. A track with MIDI and nothing to play it
+  here (no plug-in in its chain that is not bypassed, no audio, click or children of its
+  own, no sends into it: it plays to hardware, or nowhere) has no audio to render: its cell
+  writes its `.mid` whatever the setting says, never a file of silence, and its name in the
+  panel says why ("plays to hardware: no audio"; `moody render` prints it). A row of a
+  track with MIDI says *MIDI* after its name.
+- **Names** come from the same pattern, `{format}` reading `mid`, with the same numbering
+  ("name taken", "named twice") and the same hidden name until whole. The file is
+  deterministic (no date or tool inside), so the window and `moody render` write the same
+  bytes; the N-8 test holds `.mid` files to that too.
+- **What is in it** (`moody_model::smf`, `render::midifile`): a Standard MIDI File, format 1
+  always (one track exported too: the tempo is then in track 0 for every reader), 960
+  ticks to the quarter as the model, no running status, note-offs as note-offs with their
+  release velocity. Track 0 has the project's name, the tempo (a ramp as steps a 32nd note
+  apart that keep its time), the signatures, and a marker for each section's and marker's
+  start, by name; each track is a chunk named after it, its events on their own channels.
+  At one tick: note-offs, then controllers (a bank select pair before its program), then
+  note-ons, as playback sends them. What is written is what plays: the comp across takes,
+  each item's window (notes before it left out, notes past its end ended there), muted
+  items and lanes left out, item and comp gain as velocity, overlapping items both; a
+  note on a comp boundary belongs to the lane playing at its start. Track mute and solo
+  do not leave a track's notes out: they are the mix's. A range is cut and counted from its
+  start; the controllers, bend, pressure and program set before it are written at its
+  start, as playback chases them; a note begun before it is not, as playback does not.
+- **Export MIDI of the selected tracks…** and **Export MIDI of the project…** (File menu
+  and palette) are renders of `.mid` files only over the song, named by the panel's
+  pattern: a file per selected track with MIDI, or the master's. They ask for a folder with
+  the system's chooser, which opens in the render folder; given a `folder`, they write
+  there. No plug-in is loaded for a job of `.mid` files only.
 
 ## 14. Notes
 

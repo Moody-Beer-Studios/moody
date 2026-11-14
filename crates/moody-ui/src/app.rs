@@ -1498,6 +1498,9 @@ impl App {
     /// Adds a WAV file as an item at `at` seconds, on `track` or on a new track. The
     /// file stays where it is; its audio is decoded in the background.
     pub(crate) fn import(&mut self, path: &Path, at: f64, track: Option<TrackId>) {
+        if crate::midifile::is_midi_file(path) {
+            return self.import_midi(path, at, track);
+        }
         let file = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let probed = Audio::probe_wav(&file).map_err(|e| e.to_string());
         let hashed = content_hash(&file).map_err(|e| format!("{}: {e}", file.display()));

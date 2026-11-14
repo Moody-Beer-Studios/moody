@@ -878,6 +878,41 @@ and strummed guitars, bass, and vocals, at small ratios (quantize, ±5 %) and la
 whether quantize defaults (16ths, 100 %, 50 ms) and align defaults suit real takes; a DI
 lined up with its amp mic.
 
+**Done: MIDI export and MIDI in the render (I-7, N-6)** (DESIGN §13 "MIDI files", §10).
+A Standard MIDI File writer and reader in `moody-model` (no dependency): format 1, 960 PPQ,
+no running status written (read), note-offs with release velocity, the conductor with
+tempo (ramps as steps), signatures, section and marker names. A `.mid` holds what plays
+(comps, windows, mutes, gain as velocity, overlaps), a range cut and rebased with its
+controllers chased. The render's *MIDI* setting (no, also, only; presets, `--midi`); a
+track playing to hardware with no instrument writes its `.mid` and no audio; names,
+numbering and N-8 as for audio. *Export MIDI of the selected tracks…* and *…of the
+project…* with the system's chooser. A `.mid` dropped on the window imports as MIDI
+items. Tests: byte-exact files written out by hand (header, conductor, a note, the order at
+a tick, bank before program, VLQ edges 0/127/128/16383/16384…), a song through a file and
+back, files of other programs (running status, velocity-0 offs, format 0, another PPQ),
+what a track exports against what the test instrument hears (windows, trims, mutes, gain,
+overlap, a comp across takes), a range with chased controllers, rebased ticks and its own
+tempo map, a ramp's steps keeping its time, a structural walk of a rendered file, the
+names (`.mid` beside `.wav`, hardware alone, taken, twice), the window's panel, export
+actions and drop, the same bytes from the window and `moody render`, the zone at its least.
+
+**Known gaps (MIDI files)**: a note held across a range's start is not in the range's
+file (as playback does not chase notes); a range starting mid-bar puts the file's bars
+off the song's; signatures with a beat unit that is not a power of two are rounded up to
+one; the device map's names and `midi_out`'s channel are not applied (events keep their
+own channels); a track
+counts as having an instrument when any plug-in is in its chain (an effect-only chain on a
+hardware track renders silence as audio); the jobs list shows a `.mid` as written, the
+reason it has no audio is said only in the names before the render; importing does not
+offer the file's tempo map. Playback sounds a MIDI note on a comp boundary from both lanes
+(the pieces run 10 ms past it to crossfade, as audio's do); the file has it once.
+
+**Needs trying by hand (MIDI files)**: open exported files in another DAW and in a
+notation program (Logic, Reaper, MuseScore, Dorico): tempo changes and ramps, signatures,
+markers, track names, programs with banks, and a section's file lining up when placed at
+its bar; drag in `.mid` files from other programs (drum loops, General MIDI songs of
+format 0 and 1); the chooser for *Export MIDI…*.
+
 ## M6 — Open it up
 
 *Make it shareable and hackable.*

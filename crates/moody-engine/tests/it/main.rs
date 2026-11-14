@@ -14,6 +14,7 @@ mod groups;
 mod inplace;
 mod midi;
 mod midi_input;
+mod midifile;
 mod mix;
 mod outputs;
 mod quantize;

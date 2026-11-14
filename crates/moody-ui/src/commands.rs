@@ -40,6 +40,10 @@ const PRESET_PARAMS: &[Param] = &[Param::text("preset", "The render preset, by n
 const SAVE_PRESET_PARAMS: &[Param] =
     &[Param::text("name", "The preset's name", None), Param::flag("global", "For every project, not only this one", Some(false))];
 
+/// Where an export of MIDI goes: a folder; left out, the system's chooser asks (in the render
+/// folder without a window's chooser).
+const EXPORT_MIDI_PARAMS: &[Param] = &[Param::text("folder", "The folder the .mid files go into", Some(""))];
+
 /// Shows a rendered file in the Finder: from its line in the Render panel, which names it.
 const REVEAL_PARAMS: &[Param] = &[Param::text("path", "The rendered file", None)];
 
@@ -127,6 +131,20 @@ pub(crate) const COMMANDS: &[Command] = &[
         listed: true,
     },
     command("render.cancel", "Cancel the render", "stop, abort, render"),
+    Command {
+        id: "render.midi_selected",
+        title: "Export MIDI of the selected tracks…",
+        also: "export, save, smf, .mid, midi file, standard midi file, notes, track",
+        params: EXPORT_MIDI_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: "render.midi_project",
+        title: "Export MIDI of the project…",
+        also: "export, save, smf, .mid, midi file, standard midi file, notes, song, all tracks",
+        params: EXPORT_MIDI_PARAMS,
+        listed: true,
+    },
     command("click.panel", "Edit the click per bar", "metronome, click pattern, accents, silent beats, per bar, lower zone"),
     command("media.panel", "Media files", "missing, offline, moved, audio files, relink, collect, sources, lower zone"),
     command("media.choose", "Relink missing files…", "missing, offline, moved, find, locate, browse, folder"),

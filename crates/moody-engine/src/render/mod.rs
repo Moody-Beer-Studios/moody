@@ -12,6 +12,7 @@
 //! goes through the master's fx and fader when the job says so.
 
 mod encode;
+pub mod midifile;
 mod names;
 mod preset;
 mod run;
@@ -19,6 +20,9 @@ mod run;
 pub use names::{TOKENS, expand, file_names, today, unknown_tokens};
 pub use preset::{Place, Preset, RangeSpec, SourceSpec, presets_in};
 pub use run::{FileResult, Job, Outcome, Progress, Reading, Running, run};
+// The model's own, so that a caller needs no other crate to read what a .mid holds.
+pub use midifile::{has_midi, no_audio, song, tracks_of};
+pub use moody_model::smf;
 
 use crate::media::Media;
 use moody_model::{CompositionId, Project, SectionId, TrackId};
@@ -169,6 +173,42 @@ impl Channels {
     }
 }
 
+/// Whether the cells of tracks with MIDI write a `.mid` as well as their audio (N-6). A
+/// track with MIDI and nothing to play it (`midifile::no_audio`: it plays to hardware, or
+/// has no instrument) writes its `.mid` whatever this says, and no audio.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum MidiFiles {
+    /// Audio only.
+    #[default]
+    No,
+    /// Audio, and a `.mid` beside it of each cell whose source has MIDI.
+    Also,
+    /// A `.mid` only: no audio is rendered. The master's is every track with MIDI.
+    Only,
+}
+
+impl MidiFiles {
+    pub const ALL: [MidiFiles; 3] = [MidiFiles::No, MidiFiles::Also, MidiFiles::Only];
+
+    /// As presets and the command line write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            MidiFiles::No => "no",
+            MidiFiles::Also => "also",
+            MidiFiles::Only => "only",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<MidiFiles> {
+        let text = text.trim().to_lowercase();
+        match text.as_str() {
+            "off" | "false" => Some(MidiFiles::No),
+            "on" | "true" => Some(MidiFiles::Also),
+            _ => MidiFiles::ALL.into_iter().find(|m| m.name() == text),
+        }
+    }
+}
+
 /// How a job's files are made, whatever their sources and ranges.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -187,6 +227,8 @@ pub struct Settings {
     pub pattern: String,
     /// Where the files go: relative to the project's folder, or absolute.
     pub folder: String,
+    /// Whether MIDI tracks write a `.mid` too (N-6).
+    pub midi: MidiFiles,
 }
 
 impl Default for Settings {
@@ -201,6 +243,7 @@ impl Default for Settings {
             channels: Channels::Stereo,
             pattern: DEFAULT_PATTERN.into(),
             folder: DEFAULT_FOLDER.into(),
+            midi: MidiFiles::No,
         }
     }
 }
@@ -314,6 +357,35 @@ impl Scope<'_> {
     pub fn rate_of(&self, settings: &Settings) -> u32 {
         settings.rate.unwrap_or(self.rate)
     }
+
+    /// The tracks a source's `.mid` holds: every track with MIDI for the master, the track
+    /// and those under it with MIDI for a track; none when there is none.
+    pub fn midi_tracks(&self, source: Source) -> Vec<TrackId> {
+        let Some(composition) = self.project.composition(self.composition) else { return Vec::new() };
+        midifile::tracks_of(composition, source).iter().map(|t| t.id).collect()
+    }
+
+    /// Why a source has no audio to render, when it has none: a track with MIDI and nothing
+    /// to play it (`midifile::no_audio`).
+    pub fn no_audio(&self, source: Source) -> Option<String> {
+        let Source::Track(id) = source else { return None };
+        let composition = self.project.composition(self.composition)?;
+        let track = composition.tracks_flat().into_iter().map(|(t, _)| t).find(|t| t.id == id)?;
+        midifile::no_audio(composition, track).then(|| match track.props.midi_out {
+            Some(_) => "plays to hardware: no audio".to_string(),
+            None => "no instrument: no audio".to_string(),
+        })
+    }
+}
+
+/// What a file of a job is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FileKind {
+    /// Rendered through the graph.
+    Audio,
+    /// A Standard MIDI File of what the source's MIDI tracks play (`midifile`), with the
+    /// project's name as its title.
+    Midi { title: String },
 }
 
 /// A file a job will write, as worked out before it starts.
@@ -328,9 +400,22 @@ pub struct Planned {
     /// The name the pattern gave, before a number kept it apart from another file.
     pub base: String,
     pub path: PathBuf,
+    pub kind: FileKind,
+    /// Said beside its name before it is written: why a cell writes this and not audio.
+    pub note: Option<String>,
 }
 
 impl Planned {
+    /// An audio file of `source` over `range`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn audio(source: Source, range: Range, from: f64, to: f64, name: String, base: String, path: PathBuf) -> Planned {
+        Planned { source, range, from, to, name, base, path, kind: FileKind::Audio, note: None }
+    }
+
+    pub fn is_midi(&self) -> bool {
+        matches!(self.kind, FileKind::Midi { .. })
+    }
+
     /// Where the file's dither noise starts: from what it is of, so that the same file
     /// gets the same noise from the window and from `moody render` (N-8), and stems added
     /// together do not add the same noise up.
@@ -370,10 +455,10 @@ pub fn prepare(
 ) -> (Job, Vec<Refused>) {
     let mut files = Vec::new();
     let mut refused = Vec::new();
-    for (planned, cell) in file_names(scope, &settings, cells, folder).into_iter().zip(cells) {
+    for planned in file_names(scope, &settings, cells, folder) {
         match planned {
             Ok(file) => files.push(file),
-            Err(why) => refused.push((*cell, why)),
+            Err(why) => refused.push(why),
         }
     }
     let rate = scope.rate_of(&settings);
