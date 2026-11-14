@@ -843,10 +843,14 @@ impl Shown {
 fn block_move(t: &Txn, items: &[Placed], args: &Args) -> (f64, i64, Shown) {
     let shown = Shown::of(t);
     let earliest = items.iter().map(|p| p.item.start).fold(f64::INFINITY, f64::min);
-    let (top, bottom) =
-        items.iter().fold((i64::MAX, i64::MIN), |(a, b), p| (a.min(shown.row(p.track)), b.max(shown.row(p.track))));
+    // A hidden track has no row: only its items an edit group reaches are moved, in time only.
+    let rows_of = items.iter().filter_map(|p| shown.row.get(&p.track)).map(|row| *row as i64);
+    let (top, bottom) = rows_of.fold((i64::MAX, i64::MIN), |(a, b), row| (a.min(row), b.max(row)));
     let seconds = args.num("seconds").max(-earliest);
-    let mut rows = (args.num("tracks").round() as i64).clamp(-top, shown.order.len() as i64 - 1 - bottom);
+    let mut rows = match top <= bottom {
+        true => (args.num("tracks").round() as i64).clamp(-top, shown.order.len() as i64 - 1 - bottom),
+        false => 0,
+    };
     rows = crate::groups::in_time_only(t, rows);
     (seconds, rows, shown)
 }

@@ -558,6 +558,11 @@ All editing is non-destructive: items are windows onto immutable source files.
     snapped on its own. An edit one track cannot follow is refused as a whole, naming it:
     a trim stopped by the start of one track's file, a frozen track, a take moved to a track
     outside the group. There are no partial edits. One undo step per edit, as ever.
+  - **Out of sight.** A track of a group that is hidden, on its own or by a visibility set
+    showing only some of the group, is edited with the rest: phase comes before sight. The
+    status line says so as a time edit does ("1 hidden track changed too"). A folder's own
+    items and a click track in a group are edited as any track's; a click item has no file,
+    so a slip it cannot follow is refused, naming its track.
   - **How it is built** (`moody-core/src/groups.rs`). Each action is declared once, by how
     it finds what it works on: from the selection (the selection's accessors then hand out
     the counterparts as well), from the selected tracks (their groups' tracks join them for
@@ -668,7 +673,13 @@ All editing is non-destructive: items are windows onto immutable source files.
   FX" is its own chain. A folder's own items go through its fx without its children; a
   track fed by sends is rendered (what the sends bring still goes through the fx live); a
   frozen track ("unfreeze it to render its items in place") and a click track are refused
-  in words, and click items are left out. Items that overlap or touch are one *run*, and a
+  in words, and click items are left out. So is a track of an edit group at work ("“Kick”
+  is in the edit group “Drums”, whose takes would come apart: suspend edit groups (⇧⌘G) to
+  render it in place alone"): a "Rendered" lane on one track of the group would set its
+  take lanes apart, so that every later comp swipe there is refused, and rendering every
+  track would not line up either, each tail being as long as its own fx ring. Suspended,
+  one track renders alone, as any edit then is; groups resumed while it renders, it gets
+  nothing and the files go. Items that overlap or touch are one *run*, and a
   run takes in whole whatever the track plays across its edges; each run becomes one item.
   The tail rings on with the items silent, as a render's does, at most 10 s (`TAIL_CAP`),
   and the item ends 2 ms after the last sample above −140 dB (so the anti-click ramp falls

@@ -15,6 +15,7 @@ mod lock;
 mod macros;
 mod mix;
 mod ripple;
+mod seams;
 mod sections;
 mod store;
 mod takes;

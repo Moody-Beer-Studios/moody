@@ -28,7 +28,7 @@ pub use args::{Args, Kind, Lit, Param};
 pub use automation::write as write_automation;
 pub use crossfade::CROSSFADE_MAX;
 pub use groups::NEAR as GROUP_NEAR;
-pub use inplace::{Rendered, add_rendered};
+pub use inplace::{Rendered, add_rendered, in_place_refusal};
 pub use journal::Journal;
 pub use levels::loudness;
 pub use lock::{Held, Lock, host_name};

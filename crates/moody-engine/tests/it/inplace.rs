@@ -8,7 +8,7 @@
 use moody_core::{Rendered, Session, add_rendered};
 use moody_engine::inplace::{self, Run};
 use moody_engine::render::{Job, Outcome, Progress, Range, Scope, Settings, Source as From, file_names, run};
-use moody_engine::{Audio, Media, Rack};
+use moody_engine::{Audio, Media, Rack, freeze};
 use moody_model::*;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -79,6 +79,11 @@ impl Song {
 
     /// The master over the song and `tail` seconds after it, left and right.
     fn master(&self, tail: f64) -> (Vec<f32>, Vec<f32>) {
+        self.out(From::Master, tail)
+    }
+
+    /// What `from` (the master or a stem) gives over the song and `tail` seconds after it.
+    fn out(&self, from: From, tail: f64) -> (Vec<f32>, Vec<f32>) {
         let dir = tempfile::tempdir().unwrap();
         let settings = Settings { depth: moody_engine::render::Depth::Float32, tail: Some(tail), ..Settings::default() };
         let scope = Scope {
@@ -89,7 +94,7 @@ impl Song {
             date: "2026-11-14",
             rate: RATE,
         };
-        let files = file_names(&scope, &settings, &[(From::Master, Range::Song)], dir.path()).remove(0);
+        let files = file_names(&scope, &settings, &[(from, Range::Song)], dir.path()).remove(0);
         let job = Job {
             project: self.project.clone(),
             composition: self.composition(),
@@ -290,4 +295,57 @@ fn a_frozen_track_or_a_click_track_is_refused_in_words() {
     });
     let why = inplace::refusal(&song.project, click).unwrap();
     assert!(why.contains("click track"), "{why}");
+}
+
+#[test]
+fn a_rendered_item_moved_to_another_track_still_plays_after_its_fx_not_through_them() {
+    let mut song = Song::new();
+    let (vox, items) = song.track("Vox", &[(0.5, 1.0)], |t| t.props.fx = vec![fx("reverb", &[("decay", 0.8)])]);
+    // A track whose fx would all but silence what went through them.
+    let (other, _) = song.track("Other", &[], |t| t.props.fx = vec![fx("utility", &[("gain", -60.0)])]);
+    let rendered = same_after(&mut song, vox, &items, 3.0);
+    let lane = song.project.track(other).unwrap().lanes[0].id;
+    let item = rendered[0].clone();
+    Op::RemoveItem(item.id).apply(&mut song.project).unwrap();
+    Op::InsertItem { lane, item }.apply(&mut song.project).unwrap();
+    let moved = song.master(3.0);
+    let mut props = song.project.track(other).unwrap().props.clone();
+    props.fx.clear();
+    Op::SetTrack { id: other, props }.apply(&mut song.project).unwrap();
+    let (diff, peak) = residue(&moved, &song.master(3.0));
+    assert!(peak > 0.01, "it is heard on the other track at its level: {peak}");
+    assert!(diff < 1e-6, "the other track's fx do not act on it: {diff}");
+}
+
+#[test]
+fn a_track_holding_a_rendered_item_freezes_and_renders_as_a_stem_as_it_plays() {
+    let mut song = Song::new();
+    let (vox, items) = song.track("Vox", &[(0.5, 1.0), (4.0, 1.0)], |t| {
+        t.props.fx = vec![fx("compressor", &[("threshold", -20.0)]), fx("reverb", &[("decay", 0.8)])]
+    });
+    song.track("Drums", &[(0.0, 3.0)], |_| {});
+    let stem = song.out(From::Track(vox), 3.0);
+    let rendered = same_after(&mut song, vox, &items[..1], 3.0);
+    let (diff, _) = residue(&stem, &song.out(From::Track(vox), 3.0));
+    assert!(diff < 2e-6, "the stem is the same after: {diff}");
+    // Frozen, the rendered item goes into the file after the fx, as it plays live.
+    let live = song.master(3.0);
+    let dir = tempfile::tempdir().unwrap();
+    let id = SourceId::new();
+    let job = freeze::job(&song.project, vox, id, dir.path(), RATE, &song.media).unwrap();
+    let mut audio = Audio::load_wav(&render(&job)[0]).unwrap();
+    freeze::trim(&mut audio);
+    song.media.insert(id, audio);
+    let key = freeze::key(&song.project, song.project.track(vox).unwrap());
+    let mut props = song.project.track(vox).unwrap().props.clone();
+    props.freeze = Some(Freeze { id, key: key.clone() });
+    Op::SetTrack { id: vox, props }.apply(&mut song.project).unwrap();
+    let (diff, peak) = residue(&live, &song.master(3.0));
+    assert!(peak > 0.01 && diff < 2e-6, "frozen, it plays as it did live: {diff} (peak {peak})");
+    // The frozen file depends on the flag: an item that plays through the fx is another file.
+    let mut track = song.project.track(vox).unwrap().clone();
+    for item in track.lanes.iter_mut().flat_map(|l| &mut l.items).filter(|i| i.id == rendered[0].id) {
+        item.rendered = false;
+    }
+    assert_ne!(freeze::key(&song.project, &track), key);
 }

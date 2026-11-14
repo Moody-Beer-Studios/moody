@@ -6,9 +6,9 @@
 //! background (`moody_engine::inplace`); this is the one undo step at its end.
 
 use crate::Error;
-use crate::session::{Session, Txn};
+use crate::session::{Session, Txn, View};
 use moody_model::comp::{assign, keep_heard, overlay};
-use moody_model::{COMP_FADE, CompSeg, Fade, Item, ItemId, LaneId, Op, Source, TrackId};
+use moody_model::{COMP_FADE, CompSeg, Fade, Item, ItemId, LaneId, Op, Project, Source, TrackId};
 
 /// Positions closer than this are the same place.
 const NEAR: f64 = 1e-9;
@@ -26,13 +26,40 @@ pub struct Rendered {
     pub name: String,
 }
 
+/// Why the items of `track` cannot be rendered in place while its edit group is at work, if
+/// they cannot. A render is one track's: through its own fx, with a tail as long as they
+/// ring. Its "Rendered" lane on that track alone would set the group's take lanes apart, so
+/// that every later comp swipe there is refused; rendering every track of the group would
+/// not line up either, each tail being its own length. Suspended (`⇧⌘G`), one track is
+/// edited alone, as any edit then is.
+pub fn in_place_refusal(session: &Session, track: TrackId) -> Option<String> {
+    refusal(session.project(), session.view(), track)
+}
+
+fn refusal(project: &Project, view: &View, track: TrackId) -> Option<String> {
+    let groups = crate::groups::active(project, view);
+    groups.iter().find(|g| g.tracks.contains(&track))?;
+    let name = |id: TrackId| project.track(id).map_or_else(String::new, |t| t.props.name.clone());
+    let composition = project.composition(view.composition)?;
+    let group = composition.props.groups.iter().find(|g| g.tracks.contains(&track))?;
+    Some(format!(
+        "“{}” is in the edit group “{}”, whose takes would come apart: suspend edit groups (⇧⌘G) to render it in place alone",
+        name(track),
+        group.name
+    ))
+}
+
 /// Adds rendered files as items, a track's on one new take lane, as one undo step named
-/// `title`, and selects the new items.
+/// `title`, and selects the new items. Refused for a track whose edit group is at work
+/// (`in_place_refusal`), as groups may have been resumed while it rendered.
 pub fn add_rendered(session: &mut Session, title: &str, rendered: Vec<Rendered>) -> Result<Vec<ItemId>, Error> {
     session.edit(title, |t| {
         let mut tracks: Vec<TrackId> = Vec::new();
         for r in &rendered {
             if !tracks.contains(&r.track) && t.project().track(r.track).is_some() {
+                if let Some(why) = refusal(t.project(), t.view, r.track) {
+                    return Err(Error::Refused(why));
+                }
                 tracks.push(r.track);
             }
         }

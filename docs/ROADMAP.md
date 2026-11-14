@@ -694,7 +694,8 @@ are paired by what they play and how, and an edit there may be refused where it 
 safe; *Split items at transients* asks for the transients of every item reached, though
 it cuts by the selected one's; `crossfade.set` and the item context menu's actions work
 through the same locks, but the crossfade handles are tested in the core only; automation
-of the tracks follows their items as each track's setting has it, which can differ.
+of the tracks follows their items as each track's setting has it, which can differ; a
+click track can be grouped (a slip there is refused, naming it).
 
 **Needs trying by hand (edit groups)**: a real multi-mic drum take (kick in and out,
 snare top and bottom, hats, toms, overheads, room) tightened end to end: whether the
@@ -732,7 +733,9 @@ ramp at that edge. A plug-in's settings changed while it renders are not noticed
 freeze). Several tracks are separate undo steps. The progress fill shows nothing while the
 render's plug-in instances are still being made. The rendered item cannot be told to play
 through the fx again (no action to clear the flag). A rendered file undone stays in
-`audio/` as a recording does.
+`audio/` as a recording does. A track of an edit group at work is refused (its lanes
+would come apart from the group's): a group's tracks cannot be rendered together into
+takes that line up.
 
 **Needs trying by ear (render in place)**: a real reverb and delay plug-in's offline mode
 and tail; that the comp switching at the render's edges with no crossfade never clicks on

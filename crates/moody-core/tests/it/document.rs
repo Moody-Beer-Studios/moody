@@ -1,7 +1,7 @@
 //! The document across M4: a project an older build wrote reads and writes back byte for
 //! byte, and a project using every feature M4 added to the document round-trips.
 
-use moody_core::{Session, Store};
+use moody_core::{Rendered, Session, Store, add_rendered};
 use moody_model::*;
 use serde_json::json;
 
@@ -58,10 +58,33 @@ fn a_project_using_every_m4_feature_round_trips() {
     s.run("set.save", json!({ "name": "Kick only" })).unwrap();
     s.run("range.set", json!({ "start": 1.0, "end": 1.5 })).unwrap();
     s.run("range.duplicate", json!({})).unwrap();
+    // An edit group (`⌘G` on the folder), and Kick's item rendered in place while groups
+    // are suspended, as only then a track of a group renders alone.
+    s.view_mut().selection.tracks = [drums].into();
+    s.run("group.toggle", json!({})).unwrap();
+    s.run("group.toggle_suspended", json!({})).unwrap();
+    let file = Source {
+        id: SourceId::new(),
+        path: "audio/Hit rendered.wav".into(),
+        hash: "r".into(),
+        rate: 48_000,
+        channels: 2,
+        frames: 96_000,
+    };
+    let render = Rendered { track: kick, source: file, start: 1.0, len: 2.0, name: "Hit".into() };
+    add_rendered(&mut s, "Render “Kick” in place", vec![render]).unwrap();
 
     let project = s.project().clone();
     let text = project.to_json();
-    for field in ["\"reversed\": true", "\"sensitivity\": 0.35", "\"sets\"", "\"automation\"", "\"mode\": \"latch\""] {
+    for field in [
+        "\"rendered\": true",
+        "\"groups\"",
+        "\"reversed\": true",
+        "\"sensitivity\": 0.35",
+        "\"sets\"",
+        "\"automation\"",
+        "\"mode\": \"latch\"",
+    ] {
         assert!(text.contains(field), "{field} is not written");
     }
     let back = Project::from_json(&text).unwrap();

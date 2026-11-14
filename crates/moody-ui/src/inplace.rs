@@ -14,7 +14,7 @@ use crate::app::App;
 use crate::loader::Loaded;
 use eframe::egui;
 use moody_analysis::{Peaks, content_hash};
-use moody_core::{Rendered, add_rendered};
+use moody_core::{Rendered, add_rendered, in_place_refusal};
 use moody_engine::Audio;
 use moody_engine::inplace::{self, Run};
 use moody_engine::render::Outcome;
@@ -108,7 +108,7 @@ impl App {
                 notes.push(format!("“{name}” is being rendered in place already"));
                 continue;
             }
-            if let Some(why) = inplace::refusal(project, track) {
+            if let Some(why) = inplace::refusal(project, track).or_else(|| in_place_refusal(&self.session, track)) {
                 notes.push(why);
                 continue;
             }
@@ -341,6 +341,7 @@ impl App {
             }
             return;
         }
+        let paths: Vec<PathBuf> = read.iter().map(|(_, path, _, _)| path.clone()).collect();
         let mut rendered = Vec::new();
         for ((run, (mut source, _, audio, peaks)), (len, item)) in job.runs.iter().zip(read).zip(lens.into_iter().zip(&job.names))
         {
@@ -357,7 +358,11 @@ impl App {
         let title = format!("Render “{name}” in place");
         match add_rendered(&mut self.session, &title, rendered) {
             Ok(_) => self.message = format!("rendered “{name}” in place: a new take, the one heard"),
-            Err(e) => self.message = e.to_string(),
+            Err(e) => {
+                // Refused (its edit group was resumed meanwhile, say): nothing is left behind.
+                paths.iter().for_each(|p| drop(std::fs::remove_file(p)));
+                self.message = e.to_string();
+            }
         }
     }
 }

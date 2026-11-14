@@ -371,7 +371,9 @@ pub(crate) fn run(
             if raw.get("tracks").and_then(Value::as_f64).is_some_and(|rows| rows.round() != 0.0) {
                 t.view.note = Some(format!("an edit group moves in time only, on its own tracks: {SUSPEND}"));
             }
-            before.check(t.project())
+            before.check(t.project())?;
+            before.say_hidden(t);
+            Ok(())
         }
         Tracks => {
             let own = t.view.selection.tracks.clone();
@@ -385,7 +387,9 @@ pub(crate) fn run(
             let result = f(t, args);
             t.view.selection.tracks = own;
             result?;
-            before.check(t.project())
+            before.check(t.project())?;
+            before.say_hidden(t);
+            Ok(())
         }
         Ids(names) => {
             let runs = mapped(t.project(), &groups, raw, names)?;
@@ -397,7 +401,9 @@ pub(crate) fn run(
                 let args = Args::parse(def.params, &raw).map_err(|why| Error::Args { action: def.id, why })?;
                 f(t, &args)?;
             }
-            before.check(t.project())
+            before.check(t.project())?;
+            before.say_hidden(t);
+            Ok(())
         }
     }
 }
@@ -562,6 +568,26 @@ fn same_shape(a: &Held, b: &Held) -> bool {
 }
 
 impl Snapshot {
+    /// Says how many hidden tracks the edit changed through their groups, as a time edit
+    /// does: phase comes before sight, so they were edited, and the user should know.
+    fn say_hidden(&self, t: &mut Txn) {
+        let Some(composition) = t.project().composition(t.view.composition) else { return };
+        let hidden = t.view.hidden_tracks(composition);
+        let changed = hidden
+            .iter()
+            .filter(|track| self.tracks.get(&track.id).is_some_and(|was| was.lanes != track.lanes || was.comp != track.comp))
+            .count();
+        let said = match changed {
+            0 => return,
+            1 => "1 hidden track changed too".to_string(),
+            n => format!("{n} hidden tracks changed too"),
+        };
+        t.view.note = Some(match t.view.note.take() {
+            Some(note) if !note.is_empty() => format!("{note}; {said}"),
+            _ => said,
+        });
+    }
+
     fn of(project: &Project, groups: &[Group]) -> Snapshot {
         let tracks =
             groups.iter().flat_map(|g| &g.tracks).filter_map(|id| project.track(*id)).map(|t| (t.id, Held::of(t))).collect();
@@ -603,11 +629,9 @@ impl Snapshot {
                 let heard_alike = tuple.iter().all(|(_, _, i)| heard(i) == heard(was));
                 for (k, (track, l, item)) in after.iter().enumerate() {
                     let before = tuple[k].2;
-                    let shift = |i: &Item, b: &Item| i.offset().zip(b.offset()).map(|(a, b)| a - b);
-                    let moved_alike = match (shift(item, before), shift(first, was)) {
-                        (Some(a), Some(b)) => same(a, b),
-                        (a, b) => a.is_none() && b.is_none(),
-                    };
+                    // A click item has no file to slip: what it plays never shifts.
+                    let shift = |i: &Item, b: &Item| i.offset().zip(b.offset()).map_or(0.0, |(a, b)| a - b);
+                    let moved_alike = same(shift(item, before), shift(first, was));
                     if l != lane
                         || !same(item.start, first.start)
                         || !same(item.len, first.len)

@@ -239,3 +239,55 @@ fn a_full_status_line_keeps_the_message_and_the_problems_inside_the_window() {
     }
     assert!(find("1 hidden track").left() < find("keymap.toml").left(), "what was just done comes first");
 }
+
+/// Kick, Snare and OH, each with an item from 0 to 4 s, grouped with `⌘G` on their headers.
+fn grouped_kit(test: &str) -> Rig {
+    let mut rig = Rig::with_tracks(test, &["kick", "snare", "oh"]);
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.click(rig.header(2, 0.5), SHIFT);
+    rig.key(Key::G, CMD);
+    assert_eq!(rig.app.session().project().compositions[0].props.groups.len(), 1);
+    rig
+}
+
+#[test]
+fn dragging_an_item_of_a_group_with_a_hidden_track_moves_that_too_and_says_so() {
+    let mut rig = grouped_kit("seam-group-hidden");
+    rig.on_track(1, "track.hide", serde_json::json!({}));
+    rig.frame(vec![], NONE);
+    let pps = rig.app.layout().pps as f32;
+    let from = rig.at(2.0, 0, 0.6);
+    rig.drag(from, from + vec2(pps, 0.0), NONE);
+    let starts: Vec<f64> = rig.tracks().iter().map(|t| t.lanes[0].items[0].start).collect();
+    assert_eq!(starts, [1.0, 1.0, 1.0], "the hidden track moved with them");
+    assert!(rig.shows("1 hidden track changed too"), "{}", rig.app.message());
+}
+
+#[test]
+fn render_in_place_on_a_track_of_a_working_edit_group_is_refused_in_words() {
+    let mut rig = grouped_kit("seam-group-inplace");
+    rig.click(rig.at(1.0, 0, 0.5), NONE);
+    rig.app.run_menu("item.render_in_place");
+    assert!(!rig.app.rendering_in_place());
+    let said =
+        "is in the edit group “Group 1”, whose takes would come apart: suspend edit groups (⇧⌘G) to render it in place alone";
+    assert!(rig.app.message().contains(said), "{}", rig.app.message());
+    rig.frame(vec![], NONE);
+    let name = rig.tracks()[0].props.name.clone();
+    assert!(rig.shows(&format!("“{name}” {said}")), "{:?}", rig.texts());
+    assert_eq!(rig.tracks()[0].lanes.len(), 1);
+}
+
+#[test]
+fn the_edit_group_keys_stay_in_a_track_name_being_typed() {
+    let mut rig = grouped_kit("seam-group-keys");
+    let groups = rig.app.session().project().compositions[0].props.groups.clone();
+    rig.click(rig.name_of(0), NONE);
+    rig.click(rig.name_of(0), NONE);
+    assert!(rig.app.renaming().is_some());
+    rig.key(Key::G, CMD);
+    rig.key(Key::G, CMD | SHIFT);
+    assert_eq!(rig.app.session().project().compositions[0].props.groups, groups, "⌘G ungrouped nothing");
+    assert!(!rig.app.session().view().groups_suspended, "⇧⌘G suspended nothing");
+    rig.key(Key::Escape, NONE);
+}
