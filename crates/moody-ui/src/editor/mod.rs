@@ -46,6 +46,8 @@ pub(crate) struct EditorPanel {
     item: Option<ItemId>,
     /// The item the view was last fitted to: another one is fitted when it comes.
     fitted: Option<ItemId>,
+    /// Whether the rows were last fitted as a drum grid.
+    fitted_drums: bool,
     pps: f64,
     scroll_t: f64,
     /// Row heights of the piano roll and of the drum grid, each zoomed on its own.
@@ -75,6 +77,7 @@ impl Default for EditorPanel {
         EditorPanel {
             item: None,
             fitted: None,
+            fitted_drums: false,
             pps: 100.0,
             scroll_t: 0.0,
             piano_row: PIANO_ROW,
@@ -477,8 +480,17 @@ impl App {
         let len = item.len.max(0.25);
         self.editor.pps = (width / (len * 1.08)).clamp(MIN_PPS, MAX_PPS);
         self.editor.scroll_t = (item.start - 0.04 * len).max(0.0);
+        self.fit_editor_rows(&layout, item);
+        self.editor.fitted = Some(item.id);
+    }
+
+    /// Puts the item's pitches in the middle of a piano roll, and a drum grid at its first
+    /// row: on opening, and when the view changes from one to the other, since a row means
+    /// something else then.
+    fn fit_editor_rows(&mut self, layout: &EditorLayout, item: &Item) {
         let shown = layout.rows.len().max(1) as f32;
         self.editor.top = 0.0;
+        self.editor.fitted_drums = layout.drums;
         if !layout.drums {
             let range = item.midi().and_then(|m| m.clip.pitch_range()).unwrap_or((60, 72));
             let middle = (range.0 as f32 + range.1 as f32) * 0.5;
@@ -487,7 +499,6 @@ impl App {
             let highest = 127.0 - range.1 as f32;
             self.editor.top = top.min(highest).max(0.0);
         }
-        self.editor.fitted = Some(item.id);
     }
 
     /// The lower zone, when it shows the Editor: finds what it edits, takes the pointer,
@@ -501,6 +512,10 @@ impl App {
             self.editor.item = Some(item.id);
             if self.editor.fitted != Some(item.id) {
                 self.fit_editor(zone, item);
+            }
+            let layout = self.editor_layout_in(zone);
+            if layout.drums != self.editor.fitted_drums {
+                self.fit_editor_rows(&layout, item);
             }
         }
         self.editor_pointer(ui, zone);

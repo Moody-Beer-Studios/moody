@@ -333,6 +333,9 @@ fn the_drum_grid_names_its_rows_from_the_map_and_toggles_and_paints_hits() {
     rig.click(rig.editor().piano.unwrap().center(), NONE);
     assert_eq!(rig.tracks()[1].props.drum_map, None);
     assert!(!rig.editor().drums);
+    // The roll is fitted to the notes again: its rows are pitches now, not the map's drums.
+    rig.frame(vec![], NONE);
+    assert!(!rig.editor().notes_at.is_empty(), "the item's notes are in sight");
 }
 
 #[test]
