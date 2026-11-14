@@ -113,6 +113,7 @@ enum Drag {
     Transition,
     TransitionFade,
     Swipe,
+    Copy,
 }
 
 struct Press {
@@ -296,6 +297,8 @@ pub struct App {
     pub note: String,
     /// Never open an audio device.
     pub mute: bool,
+    /// Whether a recording over what is there opens the comp it makes. O toggles it.
+    pub record_opens: bool,
     press: Option<Press>,
     undo: Vec<Project>,
     redo: Vec<Project>,
@@ -322,6 +325,7 @@ impl App {
             status: String::new(),
             note: String::new(),
             mute: false,
+            record_opens: true,
             press: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -335,6 +339,8 @@ impl App {
     pub fn edit(&mut self, f: impl FnOnce(&mut Project)) {
         let before = self.proj.clone();
         f(&mut self.proj);
+        // The one place after every edit: no empty take, no comp of one take.
+        self.proj.tidy();
         if self.proj != before {
             self.undo.push(before);
             self.redo.clear();
@@ -374,9 +380,14 @@ impl App {
         if let Some(id) = made {
             let comp = self.proj.item(track, id).and_then(Item::comp).map(|c| c.takes.len());
             self.note = match comp {
-                Some(n) => format!(
-                    "Recorded over what was there: it is a comp of {n} takes now, the new one playing where it was recorded. T opens it."
-                ),
+                Some(n) => {
+                    if self.record_opens && !self.open.contains(&id) {
+                        self.toggle_open(id);
+                    }
+                    format!(
+                        "Recorded over what was there: a comp of {n} takes, the new one chosen where it was recorded. O sets whether that opens the comp."
+                    )
+                }
                 None => "Recorded on empty track: a plain item. Record over it (R again) and it becomes a comp.".into(),
             };
             self.sel = Sel::Item { track, id };
@@ -429,6 +440,38 @@ impl App {
         };
     }
 
+    /// D: a copy of the selection right after itself, on the same row.
+    pub fn duplicate(&mut self) {
+        let (row, id) = match self.sel {
+            Sel::Item { track, id } => (RowRef::Track(track), id),
+            Sel::Inner { track, comp, take, id } => (RowRef::Take { track, comp, take }, id),
+            Sel::None => return,
+        };
+        let mut made = None;
+        self.edit(|p| {
+            let mut next = p.next_id;
+            if let Some(items) = p.row_mut(row)
+                && let Some(end) = items.iter().find(|i| i.id == id).map(Item::end)
+            {
+                made = duplicate(items, id, end, &mut next);
+                if let Some(copy) = made {
+                    resolve(items, copy, &mut next);
+                }
+            }
+            p.next_id = next;
+        });
+        if let Some(copy) = made {
+            self.sel = match self.sel {
+                Sel::Item { track, .. } => Sel::Item { track, id: copy },
+                Sel::Inner { track, comp, take, .. } => Sel::Inner { track, comp, take, id: copy },
+                Sel::None => Sel::None,
+            };
+            self.note =
+                "Duplicated right after itself. A copy of a comp is a comp of its own; a copy inside a take moves no transition."
+                    .into();
+        }
+    }
+
     pub fn delete(&mut self, whole_take: bool) {
         match self.sel {
             Sel::Item { track, id } => self.edit(|p| delete(&mut p.tracks[track].items, id)),
@@ -438,12 +481,12 @@ impl App {
                     if whole_take {
                         said = match p.remove_take(track, comp, take) {
                             Some(true) => "Removed the take. One take was left, so the comp is plain items of that take now.",
-                            Some(false) => "Removed the take. Where it was chosen, the take chosen before it carries on.",
+                            Some(false) => "Removed the take. Where it was chosen, the choice before it carries on.",
                             None => "Nothing removed.",
                         };
                     } else if let Some(row) = p.row_mut(RowRef::Take { track, comp, take }) {
                         delete(row, id);
-                        said = "Deleted the take's item. The transitions stay: where this take is chosen, the take chosen before it carries on.";
+                        said = "Deleted the take's item. The transitions stay and the takes beside it fill the gap. (A take's last item takes the take with it.)";
                     }
                 });
                 self.note = said.into();
@@ -484,6 +527,14 @@ impl App {
                 Key::R => self.record(),
                 Key::F => self.flatten(),
                 Key::G => self.glue(),
+                Key::D => self.duplicate(),
+                Key::O => {
+                    self.record_opens = !self.record_opens;
+                    self.note = format!(
+                        "A recording over what is there {} the comp it makes (O).",
+                        if self.record_opens { "opens" } else { "does not open" }
+                    );
+                }
                 Key::T | Key::Enter => {
                     if let Sel::Item { id, .. } | Sel::Inner { comp: id, .. } = self.sel {
                         self.toggle_open(id);
@@ -699,6 +750,7 @@ impl App {
             }
             (Tool::Select, Hit::Item { .. } | Hit::TakeItem { .. }) => match zone.unwrap_or(Zone::Body) {
                 Zone::Body if mods.ctrl => Drag::Slip,
+                Zone::Body if mods.alt => Drag::Copy,
                 Zone::Body => Drag::Move,
                 Zone::TrimL if mods.alt => Drag::StretchL,
                 Zone::TrimR if mods.alt => Drag::StretchR,
@@ -740,7 +792,7 @@ impl App {
                 }
             }
             Hit::TakeRow { .. } => match self.tool {
-                Tool::Comp => "Take row (empty here): swipe to choose this take over the stretch; where it has nothing, the take chosen before carries on.".into(),
+                Tool::Comp => "Take row (empty here): swipe to choose this take over the stretch; where it has nothing, the takes beside it fill in.".into(),
                 _ => "Take row (empty here): double-click switches the stretch above to this take. 4 is the Comp tool for swiping.".into(),
             },
             Hit::TakeHead { track, comp, take } => {
@@ -769,6 +821,15 @@ impl App {
                         format!("{what} '{name}': drag stretches it (the spike resamples: pitch follows speed).")
                     }
                 }
+                (_, Drag::Copy) => {
+                    if is_comp {
+                        format!("{what} '{name}': alt-drag copies it, takes and transitions and all, as a comp of its own.")
+                    } else if inside {
+                        format!("{what} '{name}': alt-drag copies it within its take. No transition moves: it is heard where this take is chosen, or fills a gap.")
+                    } else {
+                        format!("{what} '{name}': alt-drag copies it. Onto a neighbour = crossfade.")
+                    }
+                }
                 (_, Drag::Slip) => {
                     if is_comp {
                         format!("{what} '{name}': ctrl-drag slips. Every take and every transition slides under the comp's fixed edges.")
@@ -780,7 +841,7 @@ impl App {
                     if is_comp {
                         format!("{what} '{name}': drag moves it; nothing inside changes. Onto a neighbour = crossfade. Ctrl-drag slips. Double-click opens.")
                     } else if inside {
-                        format!("{what} '{name}': drag moves it under the transitions, which stay; where it leaves a gap the take chosen before carries on. Ctrl-drag slips its audio and keeps its edges. Double-click chooses this take here.")
+                        format!("{what} '{name}': drag moves it under the transitions, which stay; where it leaves a gap the take beside it fills in. Ctrl-drag slips its audio and keeps its edges. Double-click chooses this take here.")
                     } else {
                         format!("{what} '{name}': drag moves it. Onto a neighbour = crossfade. Ctrl-drag slips.")
                     }
@@ -860,6 +921,13 @@ impl App {
                     Drag::Gain => set_gain(row, id, orig.gain - (p.y - at.y) * 0.012),
                     Drag::Slip => {
                         slip(row, id, dt * map.rate, &lens);
+                    }
+                    Drag::Copy => {
+                        // The original stays; the copy lands where a move would have.
+                        let t = sn(t0 + dt);
+                        if let Some(copy) = duplicate(row, id, map.inn(if top { t.max(0.0) } else { t }), &mut next) {
+                            resolve(row, copy, &mut next);
+                        }
                     }
                     _ => {}
                 }
@@ -993,6 +1061,16 @@ impl App {
     fn release(&mut self) {
         let Some(press) = self.press.take() else { return };
         if press.moved {
+            self.proj.tidy();
+            if press.drag == Drag::Copy {
+                // The copy is the first thing the drag made: select it.
+                let id = press.orig.next_id;
+                self.sel = match press.hit {
+                    Hit::Item { track, .. } => Sel::Item { track, id },
+                    Hit::TakeItem { track, comp, take, .. } => Sel::Inner { track, comp, take, id },
+                    _ => self.sel,
+                };
+            }
             if self.proj != press.orig {
                 self.undo.push(press.orig);
                 self.redo.clear();
@@ -1080,6 +1158,7 @@ impl App {
         ui.ctx().set_cursor_icon(match (hit, drag) {
             (Hit::Disclosure { .. }, _) => CursorIcon::PointingHand,
             (_, Drag::Move) => CursorIcon::Grab,
+            (_, Drag::Copy) => CursorIcon::Copy,
             (_, Drag::Slip) => CursorIcon::AllScroll,
             (_, Drag::TrimL | Drag::TrimR | Drag::StretchL | Drag::StretchR | Drag::Transition | Drag::TransitionFade) => {
                 CursorIcon::ResizeHorizontal
@@ -1252,7 +1331,7 @@ impl App {
                 let title = format!("{}  ({} takes){rate}{muted}", it.name, comp.takes.len());
                 d.text(painter, r, pos2(r.left() + 33.0, r.top() + 1.0), &title, 10.5, TEXT);
                 // Each stretch says which take plays there (which is the chosen one, or
-                // the one that carries on); a line at each transition.
+                // the one filling a gap); a line at each transition.
                 let (w0, w1) = it.window();
                 let plan = comp.plan();
                 for st in &plan {
@@ -1272,6 +1351,21 @@ impl App {
                         );
                     }
                 }
+                // Where the playing take changes without a transition (a gap being filled):
+                // a short dashed tick, so that it can be seen without being a handle.
+                for pair in plan.windows(2) {
+                    let at = pair[1].start;
+                    let filled = pair[0].take.is_some()
+                        && pair[1].take.is_some()
+                        && !comp.transitions.iter().any(|t| (t.at - at).abs() < 1e-9);
+                    if filled && at > w0 && at < w1 {
+                        let x = l.x(it.from_content(at)).round();
+                        for n in 0..3 {
+                            let y = r.top() + TITLE_H + 2.0 + n as f32 * 6.0;
+                            d.line(r, pos2(x, y), pos2(x, y + 3.0), 1.0, TEXT.gamma_multiply(0.5));
+                        }
+                    }
+                }
                 for (index, t) in comp.transitions.iter().enumerate() {
                     if t.at <= w0 || t.at >= w1 {
                         continue;
@@ -1279,7 +1373,7 @@ impl App {
                     let x = l.x(it.from_content(t.at)).round();
                     let hot = hit == Hit::Transition { track, comp: it.id, index };
                     // Faint when nothing changes there: the take it names has no audio
-                    // at that point, so the one before carries on across it.
+                    // at that point, so the takes beside it fill in across it.
                     let live = plan.iter().any(|st| (st.start - t.at).abs() < 1e-9);
                     let color = if hot { ACCENT } else { TEXT.gamma_multiply(if live { 0.6 } else { 0.22 }) };
                     let bottom = if open { l.take_y(track, comp.takes.len() - 1).1 } else { r.bottom() };
@@ -1324,7 +1418,7 @@ impl App {
             let (y0, y1) = l.take_y(track, k);
             let band = Rect::from_min_max(pos2(x0, y0), pos2(x1, y1));
             d.ground.push((lanes, Shape::rect_filled(band, 0.0, TAKE_LANE)));
-            // Lit: where this take is the one that plays, chosen or carrying on.
+            // Lit: where this take is the one that plays, chosen or filling a gap.
             let mut lit: Vec<(f32, f32)> = Vec::new();
             for reg in plan.iter().filter(|r| r.take == Some(take.id)) {
                 let (a, b) = (reg.start.max(w0), reg.end.min(w1));
@@ -1439,7 +1533,8 @@ impl App {
                     }
                 }
                 ui.separator();
-                let keys = "Space play   R record a take   T open/close   S split at playhead   G glue   F flatten   Del delete (shift: the take)   cmd-Z undo";
+                let opens = if self.record_opens { "opens" } else { "leaves closed" };
+                let keys = format!("Space play   R record (O: {opens} the comp)   T open/close   S split   D duplicate   G glue   F flatten   Del delete (shift: the take)   cmd-Z undo");
                 ui.label(egui::RichText::new(keys).color(DIM).size(11.0));
             });
         });

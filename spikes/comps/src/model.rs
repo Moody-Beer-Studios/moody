@@ -11,20 +11,23 @@
 //! What a row plays is defined once, by `eval_row`, as a list of `Span`s. The drawing, the
 //! mixer and `flatten` all read that and nothing else.
 //!
-//! # What a comp plays: the carry-on rule
+//! # What a comp plays: the fill rule
 //!
 //! The transitions are the *choice*: "from here on, this take". What *plays* at a local
-//! time is the chosen take if it has an item there; if it has none, the take chosen before
-//! it; and so on back to `first`. Silence only when none of them has anything
-//! (`Comp::playing_at`, `Comp::plan`). So a take that is too short, has a hole, or was cut
-//! back never leaves a hole in the comp while an earlier choice has audio there.
+//! time is the chosen take if it has an item there. If it has none, that time is in a gap
+//! of the chosen take's stretch, and a gap is filled by the neighbour it touches: a gap at
+//! the end of the stretch by the take chosen after it, reaching back; a gap at the start,
+//! in the middle, or the whole stretch by the take chosen before it, carrying on. Each
+//! falls back on the other side, and on takes chosen further away. Silence only when none
+//! of them has anything (`Comp::playing_at`, `Comp::plan`). Transitions never move for it.
 //!
 //! # Invariants (`check` tests them)
 //!
 //! 1. An item has `len > 0`, `rate > 0`, fades `>= 0` and `fade_in + fade_out <= len`.
 //! 2. Ids are unique within a row; take ids are unique within a comp.
-//! 3. A comp has at least two takes. All takes are equal: there is no main take. A comp
-//!    left with one take is replaced by plain items (`collapse`).
+//! 3. A comp has at least two takes and a take at least one item. All takes are equal:
+//!    there is no main take. `tidy`, the one place for it, removes a take left empty and
+//!    replaces a comp left with one take by plain items.
 //! 4. A take's row holds audio items only (no comp inside a comp, in the spike).
 //! 5. `first` and every transition name a take of the comp. A transition names a take
 //!    (a row), never an item.
@@ -32,13 +35,13 @@
 //!    already chosen before it. (That is a canonical form of the choice: it never looks at
 //!    the takes' items.)
 //! 7. Nothing links a transition to an item. No edit of a take's item (move, trim, slip,
-//!    stretch, split, delete, mute) changes a transition, and no edit of a transition
-//!    changes an item. What an edit uncovers falls to the carry-on rule.
+//!    stretch, split, delete, mute, copy) changes a transition, and no edit of a transition
+//!    changes an item. What an edit uncovers falls to the fill rule.
 //! 8. A comp owns its contents: an edit inside one comp never changes another item. A
 //!    split divides the contents between the halves; nothing is in both.
 //!
 //! Mute (`Item::muted`, `Take::muted`) is silence in place: a muted item or take still
-//! holds its time for the carry-on rule, so nothing else is heard instead of it and
+//! holds its time for the fill rule, so nothing else is heard instead of it and
 //! unmuting brings back exactly what was heard. `played` leaves muted spans out.
 //!
 //! What follows from these, and is tested: moving a comp changes what its row plays only by
@@ -340,17 +343,37 @@ impl Comp {
         self.take(take).is_some_and(|t| t.items.iter().any(|i| i.start <= c && c < i.end()))
     }
 
-    /// **The carry-on rule.** The take that plays at local time `c` is the chosen one if
-    /// it has an item there; if not, the one that was chosen before it, and so on back to
-    /// `first`. None of them: silence.
+    /// **The fill rule.** The take that plays at local time `c` is the chosen one if it has
+    /// an item there. If not, `c` is in a gap of the chosen take's stretch, and a gap is
+    /// filled by the neighbour it touches: a gap at the end of the stretch (and not at its
+    /// start) by the takes chosen after it, nearest first, then by those chosen before; any
+    /// other gap (at the start, in the middle, the whole stretch) by the takes chosen
+    /// before it, nearest first, then by those chosen after; last, by a take chosen nowhere,
+    /// in the order of the rows. No take has anything there: silence.
     pub fn playing_at(&self, c: f64) -> Option<Id> {
-        let back = self.transitions.iter().rev().filter(|t| t.at <= c).map(|t| t.take).chain([self.first]);
-        back.into_iter().find(|id| self.has(*id, c))
+        let n = self.transitions.iter().take_while(|t| t.at <= c).count();
+        let chosen = if n == 0 { self.first } else { self.transitions[n - 1].take };
+        if self.has(chosen, c) {
+            return Some(chosen);
+        }
+        // The gap around `c`, within the stretch.
+        let from = if n == 0 { f64::NEG_INFINITY } else { self.transitions[n - 1].at };
+        let to = self.transitions.get(n).map_or(f64::INFINITY, |t| t.at);
+        let items = || self.take(chosen).into_iter().flat_map(|t| &t.items);
+        let gap_from = items().map(Item::end).filter(|e| *e <= c).fold(from, f64::max);
+        let gap_to = items().map(|i| i.start).filter(|s| *s > c).fold(to, f64::min);
+        let at_end_only = gap_to >= to - EPS && gap_from > from + EPS;
+        let before = self.transitions[..n.saturating_sub(1)].iter().rev().map(|t| t.take).chain((n > 0).then_some(self.first));
+        let after = self.transitions[n..].iter().map(|t| t.take);
+        let (before, after): (Vec<Id>, Vec<Id>) = (before.collect(), after.collect());
+        let order = if at_end_only { [after, before] } else { [before, after] };
+        // Last, a take that is chosen nowhere: there is silence only where no take has audio.
+        order.into_iter().flatten().chain(self.takes.iter().map(|t| t.id)).find(|id| self.has(*id, c))
     }
 
-    /// What plays when, by the carry-on rule, with the crossfades: derived, never stored.
+    /// What plays when, by the fill rule, with the crossfades: derived, never stored.
     /// A change of take at a transition has that transition's crossfade, centred on it. A
-    /// change where a take's audio starts or ends (a carry-on) has `CARRY_FADE`, placed on
+    /// change where a take's audio starts or ends (a fill) has `CARRY_FADE`, placed on
     /// the side where both takes have audio. Next to silence there is none.
     pub fn plan(&self) -> Vec<Stretch> {
         let items = self.takes.iter().flat_map(|t| &t.items);
@@ -380,7 +403,15 @@ impl Comp {
             let room = (a.end - a.start).min(b.end - b.start);
             let window = match (self.transitions.iter().find(|t| (t.at - at).abs() < EPS), a.take, b.take) {
                 (Some(t), _, _) => {
-                    let f = t.fade.min(room).max(0.0);
+                    // Kept within the transitions beside it, whatever the takes hold: so
+                    // that it is the same crossfade in both halves of a split.
+                    let beside = self
+                        .transitions
+                        .iter()
+                        .filter(|o| o.at != t.at)
+                        .map(|o| (o.at - t.at).abs())
+                        .fold(f64::INFINITY, f64::min);
+                    let f = t.fade.min(beside).max(0.0);
                     (at - f / 2.0, at + f / 2.0)
                 }
                 (None, Some(_), Some(incoming)) => {
@@ -397,6 +428,41 @@ impl Comp {
             }
         }
         out
+    }
+
+    /// Makes the comp play, within `window`, what `was` says played there, where it would
+    /// not by itself: there the take that played is chosen outright. For the operations
+    /// that take audio or choices away from where the fill rule looks (a split, a glue, a
+    /// take dropped), so that they change nothing that is heard. `points` are the times
+    /// at which what played could change.
+    fn keep(&mut self, was: &dyn Fn(f64) -> Option<Id>, points: &[f64], window: (f64, f64)) {
+        let had: Vec<f64> = self.transitions.iter().map(|t| t.at).collect();
+        for _ in 0..4 {
+            let mut points: Vec<f64> =
+                points.iter().copied().chain(self.plan().iter().map(|s| s.end)).chain([window.0, window.1]).collect();
+            points.retain(|p| *p >= window.0 && *p <= window.1);
+            points.sort_by(f64::total_cmp);
+            points.dedup_by(|a, b| (*a - *b).abs() < EPS);
+            let wrong: Vec<(Id, f64, f64)> = points
+                .windows(2)
+                .filter_map(|w| {
+                    let mid = (w[0] + w[1]) / 2.0;
+                    was(mid)
+                        .filter(|take| self.playing_at(mid) != Some(*take) && self.take(*take).is_some())
+                        .map(|take| (take, w[0], w[1]))
+                })
+                .collect();
+            if wrong.is_empty() {
+                break;
+            }
+            for (take, a, b) in wrong {
+                self.swipe(take, a, b);
+            }
+        }
+        // What was a fill had the short crossfade: so has the transition that replaces it.
+        for t in self.transitions.iter_mut().filter(|t| !had.iter().any(|h| (h - t.at).abs() < EPS)) {
+            t.fade = CARRY_FADE;
+        }
     }
 
     /// Brings the transitions to their canonical form (invariant 6). Looks at nothing but
@@ -597,6 +663,7 @@ pub fn move_to(row: &mut [Item], id: Id, start: f64) {
 /// the row. Opens no further than the contents go.
 pub fn trim_start(row: &mut [Item], id: Id, new_start: f64, lens: &[f64]) {
     let Some(it) = find(row, id) else { return };
+    open_edge(it, new_start, false, lens);
     let open = extent(it, lens).map_or(0.0, |(a, _)| ((a - it.offset) / it.rate).min(0.0));
     let d = (new_start - it.start).min(it.len - MIN_LEN).max(open);
     it.offset += d * it.rate;
@@ -607,9 +674,33 @@ pub fn trim_start(row: &mut [Item], id: Id, new_start: f64, lens: &[f64]) {
 
 pub fn trim_end(row: &mut [Item], id: Id, new_end: f64, lens: &[f64]) {
     let Some(it) = find(row, id) else { return };
+    open_edge(it, new_end, true, lens);
     let open = extent(it, lens).map_or(it.len, |(_, b)| ((b - it.offset) / it.rate).max(it.len));
     it.len = (new_end - it.start).max(MIN_LEN).min(open);
     it.clamp_fades();
+}
+
+/// A comp's edge trimmed outwards takes along the items of its takes that end exactly on
+/// it, as far as their sources reach: so a comp opens the way an audio item does, in one
+/// gesture, also over a cut that a split made. Inwards nothing inside changes.
+fn open_edge(it: &mut Item, to: f64, end: bool, lens: &[f64]) {
+    let edge = if end { it.end() } else { it.start };
+    if (end && to <= edge) || (!end && to >= edge) {
+        return;
+    }
+    let (edge, to) = (it.to_content(edge), it.to_content(to));
+    let Some(comp) = it.comp_mut() else { return };
+    for take in &mut comp.takes {
+        let on_edge = |i: &Item| close(if end { i.end() } else { i.start }, edge);
+        let ids: Vec<Id> = take.items.iter().filter(|i| on_edge(i)).map(|i| i.id).collect();
+        for id in ids {
+            if end {
+                trim_end(&mut take.items, id, to, lens);
+            } else {
+                trim_start(&mut take.items, id, to, lens);
+            }
+        }
+    }
 }
 
 /// Slip: the contents slide `d` row seconds later under the item's fixed edges. For a
@@ -701,8 +792,10 @@ pub fn split(row: &mut Vec<Item>, id: Id, at: f64, next_id: &mut Id) -> Option<I
     it.len = at - it.start;
     it.fade_out = 0.0;
     it.clamp_fades();
+    let (from, to) = (it.offset, right.window().1);
     if let (Content::Comp(l), Content::Comp(r)) = (&mut it.content, &mut right.content) {
         let cut = right.offset;
+        let whole = l.clone();
         for take in &mut l.takes {
             take.items = take.items.iter().filter_map(|i| i.clipped(f64::NEG_INFINITY, cut)).collect();
         }
@@ -717,6 +810,11 @@ pub fn split(row: &mut Vec<Item>, id: Id, at: f64, next_id: &mut Id) -> Option<I
                 *next_id += 1;
             }
         }
+        // The fill rule looks at where a take's audio is in its stretch, and each half has
+        // lost the other's: where a half would fill a gap otherwise, what played is chosen.
+        let points: Vec<f64> = whole.plan().iter().map(|s| s.end).collect();
+        l.keep(&|c| whole.playing_at(c), &points, (from, cut));
+        r.keep(&|c| whole.playing_at(c), &points, (cut, to));
     }
     let new = right.id;
     row.insert(i + 1, right);
@@ -732,11 +830,12 @@ fn close(a: f64, b: f64) -> bool {
 ///
 /// - Audio and audio: it must carry on in the source, at one rate and gain.
 /// - Comp and comp: one comp of what each showed. Takes with the same id are one row (the
-///   halves of a split); when no id is shared the rows are joined by order, first with
-///   first, so that the comp does not double its rows. Items cut at the join become whole
+///   halves of a split). Of two comps that share no take, takes that use the same source
+///   share a row, and every other take keeps a row and its name; where the comp so made
+///   would fill a gap otherwise than the two did, the take that played is chosen there
+///   outright, so that it plays what the two played. Items cut at the join become whole
 ///   again when they carry on. What `a` had past the join and `b` before it is dropped.
-/// - Audio and comp: the audio becomes an item on the row of the take that plays at the
-///   join, and that take is chosen over it.
+/// - Audio and comp: refused.
 ///
 /// A fade either had at the join is dropped.
 pub fn glue(row: &mut Vec<Item>, a: Id, b: Id) -> Result<Id, &'static str> {
@@ -744,38 +843,31 @@ pub fn glue(row: &mut Vec<Item>, a: Id, b: Id) -> Result<Id, &'static str> {
     let ib = row.iter().position(|i| i.id == b).ok_or("no such item")?;
     let (left, right) = (&row[ia], &row[ib]);
     if !close(left.end(), right.start) {
-        return Err("glue: the items do not touch");
+        return Err("Glue: the items do not touch.");
     }
     let same_map = close(left.rate, right.rate) && (left.gain - right.gain).abs() < 1e-6;
     let join = left.to_content(left.end());
     let mut out = left.clone();
     match (&left.content, &right.content) {
         (Content::Audio { source: s }, Content::Audio { source: t }) => {
-            if !same_map || s != t || !close(join, right.offset) {
-                return Err("glue: the audio does not carry on from one into the other");
+            if !same_map || s != t || !close(join, right.offset) || left.muted != right.muted {
+                return Err("Glue: the audio does not carry on from one item into the other.");
             }
         }
         (Content::Comp(l), Content::Comp(r)) => {
-            if !same_map {
-                return Err("glue: the comps differ in stretch or gain");
+            if !same_map || left.muted != right.muted {
+                return Err("Glue: the comps differ in stretch, gain or mute.");
             }
-            out.content = Content::Comp(glue_comps(l, r, join, join - right.offset));
+            let shift = join - right.offset;
+            out.content = Content::Comp(glue_comps(l, r, join, shift, (left.offset, right.window().1 + shift)));
         }
-        (Content::Audio { .. }, Content::Comp(c)) => {
-            out = right.clone();
-            out.start = left.start;
-            out.offset = right.to_content(left.start);
-            out.fade_in = 0.0;
-            out.content = Content::Comp(absorb(c, right, left, true));
-        }
-        (Content::Comp(c), Content::Audio { .. }) => {
-            out.fade_out = 0.0;
-            out.content = Content::Comp(absorb(c, left, right, false));
+        _ => {
+            return Err(
+                "Glue: a comp and a plain item do not glue. Record over the item to make it a comp, or flatten the comp.",
+            );
         }
     }
-    if right.comp().is_some() || left.comp().is_none() {
-        out.fade_out = right.fade_out;
-    }
+    out.fade_out = right.fade_out;
     out.len = left.len + right.len;
     out.clamp_fades();
     let id = out.id;
@@ -805,18 +897,28 @@ fn rejoin(items: &mut Vec<Item>, it: Item, join: f64) {
     }
 }
 
+/// The sources a take uses, in order.
+fn sources(take: &Take) -> Vec<usize> {
+    let mut out: Vec<usize> =
+        take.items.iter().filter_map(|i| if let Content::Audio { source } = i.content { Some(source) } else { None }).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// `l` up to local time `join`, then `r` (whose local time is `shift` behind `l`'s).
-fn glue_comps(l: &Comp, r: &Comp, join: f64, shift: f64) -> Comp {
-    // Which row of `l` each take of `r` lands on.
+/// `window` is what the glued comp shows.
+fn glue_comps(l: &Comp, r: &Comp, join: f64, shift: f64, window: (f64, f64)) -> Comp {
+    // Which row each take of `r` lands on: its own from the split, else one of `l` that
+    // uses the same source and is not yet taken, else a row of its own.
     let related = r.takes.iter().any(|t| l.take(t.id).is_some());
-    let row_of = |id: Id| -> Id {
-        let k = r.takes.iter().position(|t| t.id == id).unwrap_or(usize::MAX);
-        match l.takes.get(k) {
-            _ if l.take(id).is_some() => id,
-            Some(t) if !related => t.id,
-            _ => id,
-        }
-    };
+    let mut rows: Vec<(Id, Id)> = Vec::new();
+    for t in &r.takes {
+        let free = |id: Id| r.take(id).is_none() && !rows.iter().any(|(_, row)| *row == id);
+        let shared = l.takes.iter().find(|o| !related && free(o.id) && sources(o) == sources(t)).map(|o| o.id);
+        rows.push((t.id, if l.take(t.id).is_some() { t.id } else { shared.unwrap_or(t.id) }));
+    }
+    let row_of = |id: Id| rows.iter().find(|(from, _)| *from == id).map_or(id, |(_, row)| *row);
     let mut out = Comp { takes: Vec::new(), first: l.first, transitions: Vec::new() };
     for t in &l.takes {
         let items = t.items.iter().filter_map(|i| i.clipped(f64::NEG_INFINITY, join)).collect();
@@ -825,7 +927,7 @@ fn glue_comps(l: &Comp, r: &Comp, join: f64, shift: f64) -> Comp {
     for t in &r.takes {
         let row = row_of(t.id);
         if out.take(row).is_none() {
-            out.add_take(row, &t.name);
+            out.add_take(row, &t.name).muted = t.muted;
         }
         let items = &mut out.take_mut(row).unwrap().items;
         for i in &t.items {
@@ -842,47 +944,44 @@ fn glue_comps(l: &Comp, r: &Comp, join: f64, shift: f64) -> Comp {
     let after = r.transitions.iter().filter(|t| t.at + shift >= join - EPS);
     out.transitions.extend(after.map(|t| Transition { at: t.at + shift, take: row_of(t.take), fade: t.fade }));
     out.canonical();
+    if !related {
+        // Two comps bring two histories of choices, and a gap is filled from the history.
+        // Where the one comp would fill a gap otherwise than the two did, the take that
+        // played is chosen there, so that the glue changes nothing that is heard.
+        let played = |c: f64| if c < join { l.playing_at(c) } else { r.playing_at(c - shift).map(row_of) };
+        let points: Vec<f64> =
+            l.plan().iter().map(|s| s.end).chain(r.plan().iter().map(|s| s.end + shift)).chain([join]).collect();
+        out.keep(&played, &points, window);
+    }
     out
 }
 
-/// A comp with the plain item beside it taken in: on the row of the take that plays at
-/// the join, which makes way for it on that side and is chosen over it.
-fn absorb(comp: &Comp, holder: &Item, plain: &Item, plain_is_left: bool) -> Comp {
-    let mut out = comp.clone();
-    let mut x = plain.clone();
-    x.start = holder.to_content(plain.start);
-    x.len = plain.len * holder.rate;
-    x.rate = plain.rate / holder.rate;
-    x.gain = plain.gain / holder.gain;
-    x.fade_in = plain.fade_in * holder.rate;
-    x.fade_out = plain.fade_out * holder.rate;
-    let (w0, w1) = holder.window();
-    let (join, inside) = if plain_is_left { (w0, w0 + 1e-6) } else { (w1, w1 - 1e-6) };
-    let row = out.playing_at(inside).unwrap_or(out.take_at(inside));
-    let had = out.transitions.iter().any(|t| (t.at - join).abs() < EPS);
-    let (a, b) = (x.start, x.end());
-    let take = out.take_mut(row).unwrap();
-    let (keep_from, keep_to) = if plain_is_left { (join, f64::INFINITY) } else { (f64::NEG_INFINITY, join) };
-    take.items = take.items.iter().filter_map(|i| i.clipped(keep_from, keep_to)).collect();
-    if plain_is_left {
-        match take.items.iter_mut().find(|q| close(q.start, join) && carries_on(&x, q)) {
-            Some(q) => {
-                q.len += x.len;
-                q.start = x.start;
-                q.offset = x.offset;
-                q.fade_in = x.fade_in;
+/// A copy of an item at `start` on the same row, with a new id, which is returned. A copy
+/// of a comp is a comp of its own: new take ids and item ids throughout, so nothing ties
+/// it to the original (gluing the two goes by the rule for comps that share no take).
+pub fn duplicate(row: &mut Vec<Item>, id: Id, start: f64, next_id: &mut Id) -> Option<Id> {
+    let mut copy = row.iter().find(|i| i.id == id)?.clone();
+    let mut fresh = || {
+        *next_id += 1;
+        *next_id - 1
+    };
+    copy.id = fresh();
+    copy.start = start;
+    if let Content::Comp(c) = &mut copy.content {
+        for n in 0..c.takes.len() {
+            let (old, new) = (c.takes[n].id, fresh());
+            c.takes[n].id = new;
+            c.takes[n].items.iter_mut().for_each(|i| i.id = fresh());
+            if c.first == old {
+                c.first = new;
             }
-            None => take.items.push(x),
+            // Old ids are all smaller than new ones, so no renamed take is renamed again.
+            c.transitions.iter_mut().filter(|t| t.take == old).for_each(|t| t.take = new);
         }
-    } else {
-        rejoin(&mut take.items, x, join);
     }
-    out.swipe(row, a, b);
-    // They met without a crossfade and still do.
-    if !had && let Some(t) = out.transitions.iter_mut().find(|t| (t.at - join).abs() < EPS) {
-        t.fade = 0.0;
-    }
-    out
+    let new = copy.id;
+    row.push(copy);
+    Some(new)
 }
 
 pub fn delete(row: &mut Vec<Item>, id: Id) {
@@ -968,15 +1067,34 @@ fn flatten_as(row: &mut Vec<Item>, id: Id, next_id: &mut Id, name_by_take: bool)
     true
 }
 
-/// A comp with one take left is not a comp: it becomes plain items of that take, as
-/// `flatten` makes them. Called by the operations that can leave one take.
-pub fn collapse(row: &mut Vec<Item>, next_id: &mut Id) -> bool {
-    let single: Vec<Id> = row.iter().filter(|i| i.comp().is_some_and(|c| c.takes.len() == 1)).map(|i| i.id).collect();
-    single.iter().for_each(|id| {
-        // The items keep their own names: they are what the take held.
-        flatten_as(row, *id, next_id, false);
-    });
-    !single.is_empty()
+/// The one place that keeps invariant 3, to be called after every edit: a take with no
+/// item left is removed (the choice falls to the takes beside it, as for any removed
+/// take), and a comp with one take left becomes plain items of that take, as `flatten`
+/// makes them. True when a comp went.
+pub fn tidy(row: &mut Vec<Item>, next_id: &mut Id) -> bool {
+    let mut collapsed = false;
+    for id in row.iter().filter(|i| i.comp().is_some()).map(|i| i.id).collect::<Vec<_>>() {
+        let Some(it) = find(row, id) else { continue };
+        let window = it.window();
+        let Some(comp) = it.comp_mut() else { continue };
+        let was = comp.clone();
+        while let Some(empty) = comp.takes.iter().find(|t| t.items.is_empty()).map(|t| t.id) {
+            if !comp.remove_take(empty) {
+                break;
+            }
+        }
+        if comp.takes.len() != was.takes.len() {
+            // With a take gone the choices are other ones: what played still plays.
+            let points: Vec<f64> = was.plan().iter().map(|s| s.end).collect();
+            comp.keep(&|c| was.playing_at(c), &points, window);
+        }
+        if comp.takes.len() == 1 {
+            // The items keep their own names: they are what the take held.
+            flatten_as(row, id, next_id, false);
+            collapsed = true;
+        }
+    }
+    collapsed
 }
 
 // ---- the project -----------------------------------------------------------------------
@@ -1106,10 +1224,18 @@ impl Project {
         if !self.comp_mut(track, comp)?.remove_take(take) {
             return None;
         }
+        Some(self.tidy())
+    }
+
+    /// `tidy` for every track.
+    pub fn tidy(&mut self) -> bool {
         let mut next = self.next_id;
-        let collapsed = collapse(&mut self.tracks[track].items, &mut next);
+        let mut collapsed = false;
+        for t in &mut self.tracks {
+            collapsed |= tidy(&mut t.items, &mut next);
+        }
         self.next_id = next;
-        Some(collapsed)
+        collapsed
     }
 
     /// Tests the invariants at the top of this file.
@@ -1154,6 +1280,9 @@ fn check_row(items: &[Item], inside: bool) -> Result<(), String> {
         for (k, take) in c.takes.iter().enumerate() {
             if c.takes[..k].iter().any(|o| o.id == take.id) {
                 return Err(format!("{name}: take id {} twice", take.id));
+            }
+            if take.items.is_empty() {
+                return Err(format!("{name}: take {} has no item", take.name));
             }
             check_row(&take.items, true).map_err(|e| format!("{name} / {}: {e}", take.name))?;
         }

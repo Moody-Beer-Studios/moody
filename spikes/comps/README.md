@@ -5,8 +5,8 @@ project?** No main take, no stored "pieces", no repair pass: a comp is moved, tr
 split, faded, crossfaded, stretched, slipped and muted by the same code as an audio item,
 and the takes inside it are rows of ordinary items edited by that same code again.
 
-This is the second round, after the owner tried the first. What changed is listed under
-"Second round" below.
+This is the third round, after the owner tried the second. What changed is listed under
+"Third round" below.
 
     cargo run --release                     # synthetic takes
     cargo run --release -- ~/some/takes     # every WAV file of a folder becomes a take of the first comp
@@ -32,15 +32,16 @@ The status line at the bottom names what is under the pointer and what a drag th
 | Try | How | What happens |
 |---|---|---|
 | Move | drag the body | only `start` changes; nothing inside knows where the comp is |
-| Trim | drag an edge | shows or hides more of the takes, as an item does of its source; stops where the takes end |
+| Copy | alt-drag the body; `D` duplicates right after itself | a comp of its own: all takes and transitions, under new ids |
+| Trim | drag an edge | inwards: hides its takes. Outwards: shows what was hidden, and **takes the take items that end on the edge along**, as far as their sources reach |
 | Fade, gain | top corners; top centre, up/down | on the comp's output, over whatever takes play there |
 | Slip | ctrl-drag the body | every take **and every transition** slides under the fixed edges |
-| Stretch | alt-drag an edge, or tool 3 | one time map for the comp: takes and transitions stretch together |
-| Split | tool 2 and click, or `S` at the playhead | two comps; **every take is cut there** and each half holds its side |
+| Stretch | alt-drag an edge, or tool 3 (drag in the half nearer the edge to move) | one time map for the comp: takes and transitions stretch together |
+| Split | tool 2 and click, or `S` at the playhead | two comps; **every take is cut there** and each half holds its side; a take with nothing on a side has no row there |
 | Crossfade | drag it partly over its neighbour | the overlap is the crossfade (comp over comp, comp over plain item) |
-| Glue | `G` (with the item after it; they must touch) | the inverse of split; two unrelated comps join row with row; a plain item goes onto the row of the take playing at the join |
+| Glue | `G` (with the item after it; they must touch) | the inverse of split. Two comps that share no take: takes of the same source share a row, the others keep rows and names. **A comp and a plain item: refused** |
 | Mute | tool 5, click | plays nothing, changes nothing else |
-| Open / close | the triangle, double-click, or `T` | take rows beneath, lit where each take plays. **One open comp per track**: opening another closes the first |
+| Open / close | the triangle, double-click, or `T` | take rows beneath, lit where each take plays. **One open comp per track** |
 | Flatten | `F` | plain items of what it plays; the takes are gone |
 | Playhead | click the item (or the ruler) | |
 
@@ -48,24 +49,28 @@ The status line at the bottom names what is under the pointer and what a drag th
 
 | Try | How | What happens |
 |---|---|---|
-| Move, trim, fade, gain, slip, stretch, split, glue, delete a take's item | the same gestures and keys, on the item in its take row | the same operations, on the take's row. **No transition ever moves.** |
+| Move, copy, trim, fade, gain, slip, stretch, split, glue, delete a take's item | the same gestures and keys, on the item in its take row | the same operations, on the take's row. **No transition ever moves.** |
 | Swipe | tool 4 (Comp), drag along a take row | that take is chosen over the swiped stretch |
 | Switch a stretch | double-click a take (Select), or click it (Comp tool) | the whole stretch between two transitions goes to that take |
 | Move a transition | drag its line, in the comp or in the take rows | the point moves; no audio moves |
 | Crossfade of a transition | alt-drag its line | drawn as a band around the line |
-| Carry-on | swipe Take 3 across its hole, or trim a chosen take's item back | where the chosen take has nothing, the take chosen before it is lit and heard |
+| A gap | trim a chosen take's item back from either end, or delete part of it | the take it touches fills it: the one after for a gap at the end, the one before for a gap at the start. A small dashed tick in the comp marks where the take changes without a transition |
 | Mute a take, or one item of it | tool 5: click the take's name tag, or the item | silent in place: nothing else plays instead |
-| Remove a take | select one of its items, shift-`Del` | the choice before it carries on. **One take left: the comp becomes plain items** |
+| Remove a take | delete its last item (`Del`), or shift-`Del` on any item of it | no empty rows: the take goes. **One take left: the comp becomes plain items** |
 
 The take rows are cut off at the comp's edges. What a take has beyond them is still there:
 trim the comp's edge outwards, or slip it, to bring it in.
+
+A take's item cannot be dragged or copied to another take's row or out of the comp: there
+is no vertical drag in the spike at all. See the questions.
 
 ### Recording (simulated)
 
 Click a track to make it current, click the ruler or an item to put the playhead, press
 `R`: two bars are "recorded" there. On empty track: a plain item. Over a plain item: both
 become a comp of two equal takes. Over a comp: one more take, and the comp grows over the
-overhang. The comp stays closed (`T` opens it).
+overhang. **`O` sets whether a recording opens the comp it makes** (default: it does); the
+key list at the top shows the setting.
 
 Also: two-finger scroll pans, pinch or cmd-scroll zooms, cmd suspends snap, cmd-Z / shift-cmd-Z.
 
@@ -85,25 +90,40 @@ Transition { at, take: TakeId, fade }          "from `at` (local time) on, `take
 Span       { source, out_start..out_end, src_start, rate, gain, envs, muted }   one thing a row holds
 ```
 
-**The choice and what plays (the carry-on rule).** The transitions are the choice. What
-plays at a local time is the chosen take if it has an item there; if it has none, the take
-chosen before it; and so on back to `first`. Silence (hatched) only when none of them has
-anything. `Comp::playing_at` is the rule, `Comp::plan` the stretches it gives. So a take
-that is short, has a hole, or was cut back or moved away leaves no hole while an earlier
-choice has audio there, and slipping or trimming a comp past a short take's end brings in
-the take before it.
+**The choice and what plays (the fill rule).** The transitions are the choice. What plays
+at a local time is the chosen take if it has an item there. If not, that time is in a gap
+of the chosen take's stretch, and **a gap is filled by the neighbour it touches**:
 
-**Crossfades.** At a transition: its own `fade`, centred on the point. Where a take's audio
-starts or ends inside a stretch and another carries on: a fixed 10 ms (`CARRY_FADE`), placed
-on the side where both takes have audio, so that it never clicks. It is not stored and
-cannot be set. Next to silence: none (the item's own fade is what there is).
+- a gap at the *end* of the stretch (the take's audio stops before the next transition):
+  by the take chosen *after* it, reaching back;
+- a gap at the *start*, a hole in the *middle*, or a stretch with *nothing* of the take in
+  it: by the take chosen *before* it, carrying on.
+
+Each falls back on the other side, then on takes chosen further away on that side, and
+last on a take that is chosen nowhere. Silence (hatched) only where no take has audio. A
+gap at both ends of one item is two gaps, each filled from its own side.
+`Comp::playing_at` is the rule, `Comp::plan` the stretches it gives. Transitions never move
+for any of it.
+
+The rule looks at where the chosen take's audio lies in its stretch, so an operation that
+takes audio or choices away from there could change what a gap is filled with. Three do:
+a split (each half loses the other's audio), a glue of two comps (two histories of choices
+become one) and dropping an empty take. Each of them **keeps what played**: where the
+result would fill a gap otherwise, the take that played is chosen there outright
+(`Comp::keep`). That adds a transition, with the short crossfade a fill has.
+
+**Crossfades.** At a transition: its own `fade`, centred on the point, kept within the
+transitions beside it. Where a gap is filled: a fixed 10 ms (`CARRY_FADE`), placed on the
+side where both takes have audio, so that it never clicks. It is not stored and cannot be
+set. Next to silence: none.
 
 **Move and slip of a take's item.** Neither moves a transition. A *move* takes the item's
-edges along with its audio, so it can uncover a gap (which the carry-on rule fills) or
-bring audio to where there was none. A *slip* keeps the item's edges and slides the audio
+edges along with its audio, so it can uncover a gap (which the fill rule fills) or
+bring audio to where there was none. A *copy* is a second item on the same row, and
+like a move it only changes what plays where its take is chosen or fills a gap. A *slip* keeps the item's edges and slides the audio
 inside them. Where the item covers its stretch before and after, the two sound the same.
 
-**Mute** is silence in place. A muted item or take still holds its time for the carry-on
+**Mute** is silence in place. A muted item or take still holds its time for the fill
 rule, so nothing else is heard instead, no transition moves, and unmuting brings back
 exactly what was heard. `played` leaves muted spans out; `eval_row` keeps them, marked, for
 the drawing.
@@ -118,20 +138,23 @@ after every gesture):
 
 1. An item has `len > 0`, `rate > 0`, fades `>= 0`, `fade_in + fade_out <= len`.
 2. Ids are unique within a row; take ids within a comp.
-3. A comp has at least two takes. No take is special. A comp left with one take is replaced
-   by plain items.
+3. A comp has at least two takes, and a take at least one item. No take is special. One
+   function, `tidy`, run after every edit, removes a take left empty and replaces a comp
+   left with one take by plain items.
 4. A take's row holds audio items only.
 5. `first` and every transition name a take of the comp: a row, never an item.
 6. Transitions are strictly ordered, and none names the take already chosen before it.
 7. Nothing links a transition to an item. No edit of a take's item (move, trim, slip,
-   stretch, split, delete, mute) changes a transition, and no edit of a transition changes
-   an item.
+   stretch, split, delete, mute, copy) changes a transition, and no edit of a transition
+   changes an item.
 8. A comp owns its contents: an edit inside one comp never changes another item. A split
    divides the contents; nothing is in both halves.
 
 Tested as consequences (`tests/model.rs`, also after 40 x 120 random operations, where
 `played` is compared with a second, point-by-point definition of what should be heard,
-carry-on rule and mute included): a move of a comp is only a shift; slip there and back is
+fill rule and mute included): a move of a comp is only a shift; a copy plays what its
+original plays; the halves of a split play what the whole played; dropping an empty take
+changes nothing that plays; slip there and back is
 the identity; split then glue is the identity; no edit of a take's item moves a transition
 or touches another take; mute and unmute is the identity and changes what no other item
 plays; an edit inside a comp changes no other item; a stretched and slipped comp of
@@ -143,88 +166,81 @@ renders what `played` says.
 - **No main take.** An item that was never recorded over is not a comp, and a comp that
   comes down to one take stops being one.
 - **Transitions name a take row, at a point in the comp's local time.** Nothing an item
-  does moves them. (The second round first had a moved item take its transitions along, as
-  an explicit transform; the owner reversed that the same day, and it is out again.)
-- **Carry-on instead of silence**, as above.
-- **"The stretch between two transitions" is not an object.** It is derived, for drawing
-  and for "switch this stretch".
-- **Split cuts every take at the split point.** Each half holds its side of every take's
-  items; an item across the split is cut like a plain one. Both halves keep all the take
-  rows (some may be empty on one side) and all the transitions; the transitions past a
-  half's edge are dormant there, which is what keeps the carry-on chain, and so the sound,
-  the same in each half. A comp's edge opens no further than its takes hold, so to open a
-  half back over the cut, pull the cut pieces back out inside it (their handles are at the
-  comp's edge) and then the comp.
+  does moves them.
+- **A gap is filled by the neighbour it touches**, as above. I found no single statement
+  simpler than "end gap: the take after; any other gap: the take before; then the other
+  side" that gives the owner's two cases.
+- **A take chosen nowhere can still fill a gap, last of all.** Otherwise deleting the only
+  chosen take's last item would turn silence into sound when the comp collapses.
+- **"The stretch between two transitions" is not an object.**
+- **Split cuts every take at the split point.** Both halves keep all the transitions; those
+  past a half's edge are dormant there. A take with nothing on a side loses its row there.
+- **A comp's edge trimmed outwards takes along the take items that end exactly on it**, as
+  far as their sources reach. That is a rule for every comp, not for split halves. Inwards
+  nothing inside changes, and an edge with hidden audio behind it just shows it.
 - **Glue** is the inverse of split: rows are joined by take id and items cut at the join
-  become whole when they carry on (same source, contiguous, same rate and gain).
-  - *Two comps that were never one*: rows are joined **by order** (first with first), so
-    the comp does not double its rows; the alternative, keeping every take as its own row,
-    is a question below.
-  - *A plain item and a comp*: the item becomes an item on the row of the take that plays
-    at the join, and that take is chosen over it. No new row.
-  - Fades the two had at the join are dropped. They must touch: an overlap (a crossfade)
-    does not glue.
-- **Collapse.** Removing the last take but one turns the comp into plain items: that take's
-  items inside the comp's edges, with the comp's gain worked in and its fades put on the
-  first and last item (approximate when a fade is longer than that item). Split and trim
-  never remove a take row, so they never collapse a comp.
-- **A transition past the comp's edge is dormant, not removed**: trimming back, or
-  slipping, restores it. Inside the comp, a transition where nothing changes (it names a
-  take with no audio there) is drawn faint.
-- **Take rows are cut off at the comp's edges, and the comp's edge wins**: a take's item
-  that runs past the edge has no handle there. Trim the comp open, or slip, to reach it.
-- **One open comp per track.**
-- **A click on an item puts the playhead there** (Select tool), so recording over an item
-  needs no trip to the ruler.
+  become whole when they carry on.
+  - *Two comps that share no take*: takes that use the same source share a row; every
+    other take keeps a row and its name.
+  - *A comp and a plain item*: refused, with a line saying so.
+  - Fades the two had at the join are dropped. They must touch.
+- **No empty take rows.** Deleting a take's last item removes the take. Shift-`Del` removes
+  the whole take of the selected item, whatever it holds.
+- **Collapse** at one take, as before: that take's items inside the comp's edges, with the
+  comp's gain worked in and its fades put on the first and last item (approximate when a
+  fade is longer than that item). They keep their own names.
+- **A copy of a comp is a comp of its own**: new take ids, so gluing it to its original
+  goes by the rule for comps that share no take (and since the takes are of the same
+  sources, they share rows).
+- **A take's item stays on its row**: no drag or copy to another take or out of the comp.
+- **A transition past the comp's edge is dormant, not removed.** Inside the comp, one where
+  nothing changes is drawn faint.
+- **Take rows are cut off at the comp's edges, and the comp's edge wins.**
+- **One open comp per track.** A recording opens its comp unless `O` says not to.
+- **A click on an item puts the playhead there** (Select tool).
 - **Crossfade between items on a row is derived from their overlap**, for comps and plain
-  items alike. An item dropped wholly over a shorter one removes it; dropped inside a
-  longer one, cuts it in two.
-- **Recording** as in round one; the comp stays closed.
-- **Nesting is forbidden** (invariant 4), though `eval_row` is recursive and would play it.
+  items alike.
+- **Nesting is forbidden** (invariant 4).
 
-## Second round: what changed
+## Third round: what changed
 
-Carry-on rule everywhere (model, second evaluator, drawing, flatten, mixer). Split cuts
-the takes instead of copying them. Glue of unrelated comps and of a plain item with a
-comp. Collapse at one take. Mute tool (5). One open comp per track. Take rows clipped.
-Click on an item places the playhead. Recording no longer opens the comp.
+A gap is filled by the neighbour it touches, and a tick marks it. A comp's edge pulled out
+takes the items on it along. No empty take rows, in a split half or anywhere. Glue of comps
+by source; no glue of a comp and a plain item. Copy (alt-drag, `D`) at both levels.
+Recording opens the comp, as a setting (`O`). Split, glue and tidy keep what played. The
+Stretch tool and double-click to open are now covered by a window test and a picture.
 
 ## What still feels wrong
 
-- **Carry-on changes take without a line.** A change of take at a transition has a line; a
-  carry-on has none, only the take's name in the comp and the lit row beneath. A short
-  stretch (as after trimming a take back a little) can be easy to miss.
-- **Carry-on reaches back, never forward.** A gap at the *start* of a chosen take's item is
-  filled by the take before, as the owner asked; but a gap inside a stretch is also filled
-  by the take before, not by the one that follows, even when that would be the natural
-  neighbour.
-- **Muted is not "has nothing".** A muted take is silent where it is chosen; a deleted or
-  trimmed one lets the take before carry on. Consistent with "mute changes nothing else",
-  but two kinds of absence.
-- **A split half does not open back over the cut from its own edge**: two steps (the cut
-  pieces inside, then the comp). A plain item does it in one.
-- **A split half does not slip past the cut either**: its takes end there.
-- **Glue by order is arbitrary**: "row 1 with row 1" means nothing when two comps were
-  recorded on different days. The take names of the right comp are lost.
-- **Glue changes the carry-on chain of unrelated comps**: the right comp's fallbacks become
-  the left comp's choices. Where the right comp was relying on carry-on from its own dormant
-  transitions, the glued comp can play something else there.
-- **Split then glue is not the identity when a fade is longer than its half**, now also for
-  an item of a take that the split cuts. Kept as it is.
-- **A comp that shows more than its takes hold slips only towards them.**
+- **The fill rule is not local.** What fills a gap depends on where the chosen take's
+  audio lies in its whole stretch, so a split, a glue or a dropped take could change it.
+  They do not, because each chooses outright what played where it would differ; but that
+  is a pass that compares before and after and adds transitions, which is close kin to the
+  repair pass this spike set out to do without. It never moves a transition or looks at
+  intent, only at what played. The plainer rule of round two ("the take before, always")
+  needed none of it.
+- **Split then glue is no longer always the identity**: where a half had to choose
+  outright, the glued comp has a transition the original had not. It plays the same.
+- **A split through a crossfade of two items of a take shortens that crossfade**, as it
+  does for two plain items.
+- **The tick for a fill is very quiet**, and hidden when the playhead is on it.
+- **Trimming a comp outwards changes its takes' items** when they end on the edge, and not
+  when they do not. The same gesture does two things, depending on a coincidence of edges.
+- **A split half still does not slip past the cut**: slip does not pull items out.
+- **Glue by source** puts unrelated material on one row if it happens to come from one
+  file, and gives duplicate names ("Take 1", "Take 1") to rows that do not.
+- **Muted is not "has nothing"**: a muted take is silent where chosen; a trimmed one lets
+  its neighbours in. As the owner chose.
 - **Flatten and collapse approximate the comp's own fades.**
-- **Empty take rows after a split** (a take with nothing on that side) are kept, and look
-  like clutter.
 - **Recording over a comp and a plain item at once** still leaves the plain item alone.
-- **Three items overlapping at one point** are not at unity gain; nothing prevents it.
-- **Select or Comp tool**: unchanged, "probably tolerable".
+- **Three items overlapping at one point** are not at unity gain.
 
 ## Not built
 
-MIDI, edit groups, tempo, persistence, moving an item to another track or take, snapping to
-transitions, copy/paste, renaming and reordering takes, auditioning one take, loop
-recording, muting a comp's single stretch. Stretch has one ratio, no warp map. Playback is
-mono.
+MIDI, edit groups, tempo, persistence, moving or copying an item to another track or take
+or out of a comp, snapping to transitions, clipboard copy/paste, renaming and reordering
+takes, auditioning one take, loop recording. Stretch has one ratio, no warp map. Playback
+is mono.
 
 ## What this would mean for the application
 
@@ -232,10 +248,10 @@ mono.
   pass is one more take in the same comp, all at the same local time. No main lane.
 - **MIDI takes**: a take's row holds MIDI items instead. The boundary rules of DESIGN §10
   (pickup window, controller chase) are rules of *evaluating* a change of take, so they move
-  into the MIDI counterpart of `eval_row`, at transitions and at carry-ons alike; nothing in
+  into the MIDI counterpart of `eval_row`, at transitions and at fills alike; nothing in
   the stored model changes.
 - **Edit groups**: a comp on each member track, with one transition list owned by the group
-  and referenced by its comps. Carry-on is then per track, so grouped tracks can differ in
+  and referenced by its comps. Filling a gap is then per track, so grouped tracks can differ in
   what plays where one of them has a hole: to decide.
 - **Range operations and ripple**: a comp is an item. Cut, copy, ripple and paste it like
   one; a range cut splits it at both ends, through its takes.
@@ -249,23 +265,23 @@ mono.
 
 ## Questions to answer by trying it
 
-1. Tool 5, click the **Take 2** tag of the open Lead comp. Its stretch goes silent. Should
-   a muted take instead let the take before it carry on, i.e. mute as "do not use this
-   take"?
-2. Tool 4, swipe Take 3 across its hole. Take 1 plays in the hole, with no line where it
-   takes over. Does a carry-on need a mark of its own in the comp?
-3. Split Lead (tool 2), then drag the right half's left edge outwards. It does not open.
-   Should a comp's edge pull the cut takes back out with it, as a plain item's does?
-4. Split Lead where Take 3 has its hole and open a half. Take 3's row is empty on one side.
-   Keep empty rows in a half, or drop them?
-5. On **Two comps**, drag Chorus right until it touches Verse, select Verse, `G`. The rows
-   were joined by order: two takes. Or should every take keep its own row (four)?
-6. On **Plain**: record over Plain C, drag the comp against Plain B, select B, `G`. B went
-   onto the row of the take playing at the join. Right row? Or a row of its own?
-7. Record twice on **Record (R)**, open it (`T`), shift-`Del` two takes. It became a plain
-   item again. Was that the moment you expected it to?
-8. After `R` the comp stays closed. Should a recording open it?
-9. Open Verse, then Chorus: Verse closes. One open comp per track, or one in the whole
-   window?
-10. Move a take's item, then ctrl-drag it. Is the difference (edges come along, or stay)
-    clear enough from what you see?
+1. Open Lead. Trim Take 2's item back from its right end, then from its left. The gap at
+   the end is filled by Take 4 (chosen after), the gap at the start by Take 1 (chosen
+   before). Is that the rule you meant?
+2. Swipe Take 3 (tool 4) across its hole. The hole is in the middle, so the take chosen
+   before fills it. Right, or should the nearer neighbour fill each half?
+3. Look for the small dashed tick where a fill starts. Enough, too quiet, or should a fill
+   look more like a transition?
+4. Split Lead (tool 2), then pull the left half's right edge out. The takes came along,
+   and the halves crossfade. Is that what "a comp like any other" should do?
+5. On **Two comps**, drag Chorus right until it touches Verse, select Verse, `G`: four rows,
+   since the four takes are of four files. Then undo, delete Chorus, select Verse, `D`,
+   select Verse, `G`: two rows, since the copy's takes are of the same files. Is "same file,
+   same row" the rule, or should a glue always keep every row?
+6. Open a comp and delete a take's last item with `Del`. The row went. And shift-`Del`
+   still removes a whole take at once: keep both?
+7. Alt-drag a take's item along its row, and press `D` on a comp. Then: should a take's
+   item be draggable to *another* take's row, and out of the comp onto the track (as a
+   plain item)? Neither is built.
+8. Press `O`, then record over the Guitar item. The comp stayed closed. Is a key the right
+   place for that setting?

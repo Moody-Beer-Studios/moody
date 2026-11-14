@@ -79,12 +79,29 @@ fn heard_item(it: &Item, t: f64, f: &dyn Fn(usize, f64) -> f64) -> f64 {
     inside * w
 }
 
-/// The carry-on rule, said again: the last take chosen at or before `c` that has an item
-/// there.
+/// The fill rule, said again: the chosen take if it has an item at `c`; else the gap
+/// around `c` is filled from the side it touches.
 fn heard_take(comp: &Comp, c: f64) -> Option<Id> {
-    let mut chosen = vec![comp.first];
-    chosen.extend(comp.transitions.iter().filter(|t| t.at <= c).map(|t| t.take));
-    chosen.into_iter().rev().find(|id| comp.take(*id).unwrap().items.iter().any(|i| i.start <= c && c < i.end()))
+    let has = |id: Id, at: f64| comp.take(id).unwrap().items.iter().any(|i| i.start <= at && at < i.end());
+    // The stretches of the choice, as (from, take).
+    let mut stretches = vec![(f64::NEG_INFINITY, comp.first)];
+    stretches.extend(comp.transitions.iter().map(|t| (t.at, t.take)));
+    let n = stretches.iter().rposition(|s| s.0 <= c).unwrap();
+    let (from, chosen) = stretches[n];
+    let to = stretches.get(n + 1).map_or(f64::INFINITY, |s| s.0);
+    if has(chosen, c) {
+        return Some(chosen);
+    }
+    // The gap's two ends: the nearest audio of the chosen take on each side, or the
+    // stretch's own ends.
+    let items = &comp.take(chosen).unwrap().items;
+    let left = items.iter().map(Item::end).filter(|e| *e <= c && *e > from).fold(from, f64::max);
+    let right = items.iter().map(|i| i.start).filter(|s| *s > c && *s < to).fold(to, f64::min);
+    let before: Vec<Id> = stretches[..n].iter().rev().map(|s| s.1).collect();
+    let after: Vec<Id> = stretches[n + 1..].iter().map(|s| s.1).collect();
+    let order = if right == to && left != from { [after, before].concat() } else { [before, after].concat() };
+    let unchosen = comp.takes.iter().map(|t| t.id);
+    order.into_iter().chain(unchosen).find(|id| has(*id, c))
 }
 
 type Fade = (f64, f64);
@@ -118,7 +135,10 @@ fn heard_plan(comp: &Comp) -> Vec<(Id, f64, f64, Fade, Fade)> {
         let room = length(n.wrapping_sub(1)).min(length(n));
         match (comp.transitions.iter().find(|t| (t.at - at).abs() < 1e-9), a, b) {
             (Some(t), _, _) => {
-                let f = t.fade.min(room);
+                let n = comp.transitions.iter().position(|o| o.at == t.at).unwrap();
+                let before = if n == 0 { f64::INFINITY } else { t.at - comp.transitions[n - 1].at };
+                let after = comp.transitions.get(n + 1).map_or(f64::INFINITY, |o| o.at - t.at);
+                let f = t.fade.min(before).min(after);
                 (at - f / 2.0, at + f / 2.0)
             }
             (None, Some(_), Some(incoming)) => {
@@ -232,6 +252,11 @@ fn project() -> (Project, Id) {
     (p, id)
 }
 
+/// The invariants, for a bare row.
+fn check_row_of(row: &[Item]) -> Result<(), String> {
+    Project { tracks: vec![Track { name: "t".into(), items: row.to_vec() }], source_lens: vec![30.0; 4], next_id: 1000 }.check()
+}
+
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-9
 }
@@ -262,7 +287,8 @@ fn same(a: &Item, b: &Item) -> bool {
                         x.id == y.id
                             && x.muted == y.muted
                             && x.items.len() == y.items.len()
-                            && x.items.iter().zip(&y.items).all(|(i, j)| same(i, j))
+                            // The order of the items in a row means nothing.
+                            && x.items.iter().all(|i| y.items.iter().any(|j| same(i, j)))
                     })
             }
             _ => false,
@@ -434,7 +460,6 @@ fn split_then_glue_is_the_identity_also_on_a_transition() {
         let before = p.item(0, id).unwrap().clone();
         let mut next = p.next_id;
         let right = split(&mut p.tracks[0].items, id, at, &mut next).unwrap();
-        assert_eq!(p.check(), Ok(()));
         let both: f64 = [id, right].iter().map(|i| heard_item(p.item(0, *i).unwrap(), at + 0.5, &tone)).sum();
         assert!((both - heard_item(&before, at + 0.5, &tone)).abs() < 1e-9);
         glue(&mut p.tracks[0].items, id, right).unwrap();
@@ -482,18 +507,23 @@ fn a_split_cuts_every_take_and_each_half_holds_its_side() {
     move_to(&mut p.tracks[0].items, right, 20.0);
     assert_eq!(p.item(0, id).unwrap(), &left_before);
     assert!(spans_close(&eval_item(p.item(0, right).unwrap()), &shifted(&right_before, 3.0)));
-    // A cut piece can be trimmed back out over the cut, as a plain item's can; the comp's
-    // own edge opens no further than what its takes hold.
-    let lens = [30.0; 4];
-    trim_start(&mut p.tracks[0].items, right, 0.0, &lens);
-    assert!(close(p.item(0, right).unwrap().offset, 9.0));
-    let c = p.comp_mut(0, right).unwrap();
-    let piece = c.takes[0].items[0].id;
-    trim_start(&mut c.takes[0].items, piece, 7.0, &lens);
-    assert!(close(c.takes[0].items[0].offset, 8.0), "the source is still there behind the cut");
-    trim_start(&mut p.tracks[0].items, right, 0.0, &lens);
-    assert!(close(p.item(0, right).unwrap().offset, 7.0));
+    // After every edit the rows are tidied: a take with nothing on this side has no row.
+    p.tidy();
+    assert_eq!(p.item(0, right).unwrap().comp().unwrap().takes.len(), 2);
+    assert_eq!(p.item(0, id).unwrap().comp().unwrap().takes.len(), 3);
     assert_eq!(p.check(), Ok(()));
+    // Glue brings the rows together again by take, and it plays what the whole played.
+    move_to(&mut p.tracks[0].items, right, 17.0);
+    assert_eq!(glue(&mut p.tracks[0].items, id, right), Ok(id));
+    let glued = p.item(0, id).unwrap();
+    assert_eq!(
+        glued.comp().unwrap().takes.iter().map(|t| t.id).collect::<Vec<_>>(),
+        before.comp().unwrap().takes.iter().map(|t| t.id).collect::<Vec<_>>()
+    );
+    for _ in 0..300 {
+        let t = rng.between(10.0, 26.0);
+        assert!((heard_item(glued, t, &tone) - heard_item(&before, t, &tone)).abs() < 1e-9, "glued, at {t}");
+    }
 }
 
 #[test]
@@ -794,55 +824,259 @@ fn flattening_a_comp_leaves_plain_items_that_play_the_same() {
 }
 
 #[test]
-fn gluing_two_comps_that_were_never_one_joins_their_rows_by_order() {
-    let (mut p, _) = project();
-    let row = &mut p.tracks[1].items;
-    let (left, right) = (row[0].id, row[1].id);
-    assert!(glue(row, left, right).is_err(), "they overlap: they do not touch");
-    trim_start(row, right, 8.0, &[30.0; 4]);
+fn a_comps_edge_trimmed_outwards_takes_the_items_on_it_along() {
+    let (mut p, id) = project();
+    let before = p.item(0, id).unwrap().clone();
+    let lens = [30.0; 4];
+    let mut next = p.next_id;
+    let right = split(&mut p.tracks[0].items, id, 17.0, &mut next).unwrap();
+    p.next_id = next;
+    p.tidy();
+    // The right half starts at the cut (local 9). Trim its start three seconds out: the
+    // pieces of A and B that start on the edge come out with it, in the one gesture.
+    trim_start(&mut p.tracks[0].items, right, 14.0, &lens);
+    let it = p.item(0, right).unwrap().clone();
+    assert!(close(it.start, 14.0) && close(it.offset, 6.0));
+    assert_eq!(it.comp().unwrap().takes.iter().map(|t| t.items[0].start).collect::<Vec<_>>(), [6.0, 6.0]);
+    // It is the audio that was there before the split.
+    let mut rng = Rng(31);
+    for _ in 0..200 {
+        let t = rng.between(14.0, 26.0);
+        assert!((heard_item(&it, t, &tone) - heard_item(&before, t, &tone)).abs() < 1e-9, "at {t}");
+    }
+    // As far as the sources reach: A's source starts at local -1, B's at local -2.
+    trim_start(&mut p.tracks[0].items, right, 0.0, &lens);
+    let it = p.item(0, right).unwrap().clone();
+    assert_eq!(it.comp().unwrap().takes.iter().map(|t| t.items[0].start).collect::<Vec<_>>(), [-1.0, -2.0]);
+    assert!(close(it.offset, -2.0) && close(it.start, 6.0));
+    // An edge that no item ends on opens as before, over what is hidden behind it, and
+    // changes nothing inside; inwards nothing inside changes either.
+    let (mut q, id) = project();
+    let contents = q.item(0, id).unwrap().content.clone();
+    trim_end(&mut q.tracks[0].items, id, 27.0, &lens);
+    trim_end(&mut q.tracks[0].items, id, 20.0, &lens);
+    trim_start(&mut q.tracks[0].items, id, 12.0, &lens);
+    assert_eq!(q.item(0, id).unwrap().content, contents);
+    assert_eq!(p.check(), Ok(()));
+}
+
+/// Two comps that touch at 8 on a row, sharing no take. Left: X (source 0) then Y
+/// (source 1). Right: Z (source 0 again) then W (source 2), W chosen where it has nothing
+/// yet, so that Z, chosen before it, fills in.
+fn two_comps() -> Vec<Item> {
+    let comp = |id: Id, start: f64, takes: [(Id, &str, usize, f64, f64); 2], at: f64| {
+        let mut c =
+            Comp { takes: Vec::new(), first: takes[0].0, transitions: vec![Transition { at, take: takes[1].0, fade: 0.1 }] };
+        for (n, (take, name, source, from, len)) in takes.into_iter().enumerate() {
+            c.add_take(take, name).items.push(Item::audio(id * 10 + n as Id, name, source, from, len, 1.0));
+        }
+        Item { content: Content::Comp(c), ..Item::audio(id, "comp", 0, start, 8.0, 0.0) }
+    };
+    vec![
+        comp(1, 0.0, [(11, "X", 0, 0.0, 12.0), (12, "Y", 1, 0.0, 12.0)], 4.0),
+        comp(2, 8.0, [(21, "Z", 0, 0.0, 12.0), (22, "W", 2, 5.0, 7.0)], 3.0),
+    ]
+}
+
+#[test]
+fn gluing_two_comps_that_share_no_take_puts_takes_of_one_source_on_one_row_and_plays_the_same() {
+    let mut row = two_comps();
+    // The right comp relies on a fill: W is chosen from local 3 and starts at 5.
+    assert_eq!(row[1].comp().unwrap().playing_at(4.0), Some(21));
     let before = row.clone();
-    assert_eq!(glue(row, left, right), Ok(left));
-    assert_eq!(row.len(), 1);
-    let c = row[0].comp().unwrap();
-    assert_eq!(c.takes.len(), 3, "first row with first row, and so on: the comp does not double its rows");
-    assert_eq!(c.takes[0].items.len(), 2, "the two comps' first takes share a row, each on its side of the join");
-    let mut rng = Rng(4);
-    for _ in 0..300 {
-        let t = rng.between(0.0, 16.5);
-        let (a, b) = (heard_row(&before, t, &tone), heard_row(row, t, &tone));
+    let spans = eval_row(&before);
+    assert_eq!(glue(&mut row, 1, 2), Ok(1));
+    let c = row[0].comp().unwrap().clone();
+    assert_eq!(
+        c.takes.iter().map(|t| (t.name.as_str(), t.items.len())).collect::<Vec<_>>(),
+        [("X", 2), ("Y", 1), ("W", 1)],
+        "Z, of X's source, is on X's row"
+    );
+    // The spans, before and after: the same audio from the same places at the same times.
+    let now = eval_row(&row);
+    let audio =
+        |spans: &[Span]| spans.iter().map(|s| (s.source, s.src_start - s.out_start, s.out_start, s.out_end)).collect::<Vec<_>>();
+    assert_eq!(audio(&now), audio(&spans));
+    let mut rng = Rng(41);
+    for _ in 0..400 {
+        let t = rng.between(0.0, 16.0);
+        let (a, b) = (heard_row(&before, t, &tone), heard_row(&row, t, &tone));
         assert!((a - b).abs() < 1e-9, "at {t}: {a} before, {b} glued");
     }
+    let mut next = 100;
+    tidy(&mut row, &mut next);
+    assert_eq!(check_row_of(&row), Ok(()));
+}
+
+#[test]
+fn where_the_glued_comp_would_fill_a_gap_otherwise_the_take_that_played_is_chosen() {
+    // The right comp chooses R1, then R2 (from 2), R3 (from 4), R4 (from 6). R2 has no
+    // audio in its stretch, R1 none there either, so R3, chosen after it, fills in. R4 is
+    // of the left comp's first source and will share its row: glued, that row is "chosen
+    // before" R2 and would fill the gap instead, were R3 not chosen there outright.
+    let mut row = two_comps();
+    let mut c = Comp {
+        takes: Vec::new(),
+        first: 31,
+        transitions: (0..3).map(|n| Transition { at: 2.0 + 2.0 * n as f64, take: 32 + n, fade: 0.0 }).collect(),
+    };
+    for (take, source, from, len) in [(31, 3, 0.0, 2.0), (32, 3, 10.0, 1.0), (33, 2, 2.0, 10.0), (34, 0, 2.0, 10.0)] {
+        c.add_take(take, "R").items.push(Item::audio(take * 10, "r", source, from, len, 0.0));
+    }
+    assert_eq!(
+        (c.playing_at(1.0), c.playing_at(3.0), c.playing_at(5.0), c.playing_at(7.0)),
+        (Some(31), Some(33), Some(33), Some(34))
+    );
+    row[1].content = Content::Comp(c);
+    let before = row.clone();
+    glue(&mut row, 1, 2).unwrap();
+    let c = row[0].comp().unwrap();
+    assert_eq!(c.takes.iter().map(|t| t.id).collect::<Vec<_>>(), [11, 12, 31, 32, 33], "R4 is on the left comp's first row");
+    assert_eq!((c.playing_at(11.0), c.take_at(11.0)), (Some(33), 33), "R3 plays in R2's stretch as it did, chosen now");
+    let mut rng = Rng(43);
+    for _ in 0..400 {
+        // (Not within a crossfade of the change that is now a transition.)
+        let t = rng.between(0.0, 16.0);
+        let (a, b) = (heard_row(&before, t, &tone), heard_row(&row, t, &tone));
+        assert!((t - 10.0).abs() < 0.05 || (a - b).abs() < 1e-9, "at {t}: {a} before, {b} glued");
+    }
+}
+
+#[test]
+fn a_comp_and_a_plain_item_do_not_glue() {
+    let (mut p, id) = project();
+    let plain = p.tracks[0].items[1].id;
+    move_to(&mut p.tracks[0].items, plain, 26.0);
+    let before = p.clone();
+    assert!(glue(&mut p.tracks[0].items, id, plain).is_err());
+    move_to(&mut p.tracks[0].items, plain, 5.0);
+    assert!(glue(&mut p.tracks[0].items, plain, id).is_err());
+    move_to(&mut p.tracks[0].items, plain, 26.0);
+    assert_eq!(p, before, "nothing changed");
+}
+
+#[test]
+fn a_gap_is_filled_by_the_neighbour_it_touches() {
+    // P is chosen to 10, T from 10 to 20, N from 20. P and N have audio throughout.
+    let build = |t_items: &[(f64, f64)]| {
+        let mut c = Comp {
+            takes: Vec::new(),
+            first: 1,
+            transitions: vec![Transition { at: 10.0, take: 2, fade: 0.0 }, Transition { at: 20.0, take: 3, fade: 0.0 }],
+        };
+        c.add_take(1, "P").items.push(Item::audio(10, "p", 0, 0.0, 30.0, 0.0));
+        let t = c.add_take(2, "T");
+        for (n, (from, to)) in t_items.iter().enumerate() {
+            t.items.push(Item::audio(20 + n as Id, "t", 1, *from, to - from, 0.0));
+        }
+        c.add_take(3, "N").items.push(Item::audio(30, "n", 2, 0.0, 30.0, 0.0));
+        c
+    };
+    let (p, t, n) = (Some(1), Some(2), Some(3));
+    // At the end of the stretch: the take chosen after it reaches back.
+    let c = build(&[(10.0, 16.0)]);
+    assert_eq!((c.playing_at(15.0), c.playing_at(18.0)), (t, n));
+    // At the start: the take chosen before it carries on.
+    let c = build(&[(13.0, 20.0)]);
+    assert_eq!((c.playing_at(11.0), c.playing_at(15.0)), (p, t));
+    // At both ends: each by its neighbour.
+    let c = build(&[(13.0, 16.0)]);
+    assert_eq!((c.playing_at(11.0), c.playing_at(15.0), c.playing_at(18.0)), (p, t, n));
+    // A hole in the middle: the take before.
+    let c = build(&[(10.0, 13.0), (16.0, 20.0)]);
+    assert_eq!((c.playing_at(12.0), c.playing_at(14.5), c.playing_at(18.0)), (t, p, t));
+    // Nothing of it in the stretch at all (its audio is elsewhere): the take before.
+    let c = build(&[(25.0, 28.0)]);
+    assert_eq!(c.playing_at(15.0), p);
+    // The neighbour it touches has nothing there either: the other one, then silence.
+    let mut c = build(&[(10.0, 16.0)]);
+    c.takes[2].items[0].start = 19.0;
+    assert_eq!((c.playing_at(18.0), c.playing_at(19.5)), (p, n), "N starts at 19: before that P fills the end gap");
+    c.takes[0].items[0].len = 17.0;
+    assert_eq!(c.playing_at(18.0), None);
+    // No transition moved for any of it, and the crossfade into a fill is the short one,
+    // where both takes have audio.
+    let c = build(&[(10.0, 16.0)]);
+    let st = c.plan().into_iter().find(|s| s.take == t).unwrap();
+    assert_eq!(st.fade_out, (16.0 - CARRY_FADE, 16.0));
+    assert_eq!(
+        c.plan().iter().filter(|s| s.take.is_some()).map(|s| (s.start, s.take)).collect::<Vec<_>>(),
+        [(0.0, p), (10.0, t), (16.0, n)]
+    );
+}
+
+#[test]
+fn a_take_left_without_items_goes_and_a_comp_left_with_one_take_collapses() {
+    let (mut p, id) = project();
+    let c = p.comp_mut(0, id).unwrap();
+    let (a, b) = (c.takes[0].id, c.takes[1].id);
+    let last = c.takes[2].items[0].id;
+    // C's only item is deleted: C has no row any more, and the choice of C is gone too.
+    delete(&mut c.takes[2].items, last);
+    assert!(p.check().is_err(), "an empty take is not a state to stay in");
+    assert!(!p.tidy());
+    let c = p.comp_mut(0, id).unwrap();
+    assert_eq!(c.takes.iter().map(|t| t.id).collect::<Vec<_>>(), [a, b]);
+    assert_eq!(c.transitions.iter().map(|t| (t.at, t.take)).collect::<Vec<_>>(), [(5.0, b), (15.0, a)]);
+    assert_eq!(p.check(), Ok(()));
+    // B's only item too: one take left, so plain items of it.
+    let c = p.comp_mut(0, id).unwrap();
+    let last = c.takes[1].items[0].id;
+    delete(&mut c.takes[1].items, last);
+    assert!(p.tidy());
+    assert!(p.tracks[0].items.iter().all(|i| i.comp().is_none()));
+    assert_eq!(p.tracks[0].items[0].content, Content::Audio { source: 0 });
     assert_eq!(p.check(), Ok(()));
 }
 
 #[test]
-fn a_plain_item_glued_to_a_comp_becomes_an_item_of_the_take_playing_at_the_join() {
-    for plain_first in [true, false] {
-        let (mut p, id) = project();
-        let comp = p.item(0, id).unwrap().clone();
-        let a = comp.comp().unwrap().takes[0].id;
-        let (start, plain) = if plain_first { (7.0, p.id()) } else { (26.0, p.id()) };
-        let mut item = Item::audio(plain, "plain", 3, start, 3.0, 1.0);
-        item.fade_in = 0.5;
-        item.gain = 0.5;
-        p.tracks[0].items.push(item);
-        let before = p.tracks[0].items.clone();
-        let (first, second) = if plain_first { (plain, id) } else { (id, plain) };
-        assert_eq!(glue(&mut p.tracks[0].items, first, second), Ok(id));
-        let it = p.item(0, id).unwrap();
-        assert_eq!((it.start, it.end()), if plain_first { (7.0, 26.0) } else { (10.0, 29.0) });
-        let c = it.comp().unwrap();
-        assert_eq!(c.takes.len(), 3, "no new row");
-        // A plays at both edges of this comp: the plain item is on A's row.
-        assert!(c.take(a).unwrap().items.iter().any(|i| i.content == Content::Audio { source: 3 }));
-        let mut rng = Rng(12);
-        for _ in 0..300 {
-            let t = rng.between(6.0, 30.0);
-            let (x, y) = (heard_row(&before, t, &tone), heard_row(&p.tracks[0].items, t, &tone));
-            assert!((x - y).abs() < 1e-6, "plain first {plain_first}, at {t}: {x} before, {y} glued");
-        }
-        assert_eq!(p.check(), Ok(()));
-    }
+fn a_copy_is_an_item_of_its_own_and_a_copy_inside_a_take_moves_no_transition() {
+    let (mut p, id) = project();
+    let mut next = p.next_id;
+    // A plain item, copied onto itself by half: the overlap is a crossfade, as for any two.
+    let plain = p.tracks[0].items[1].id;
+    let copy = duplicate(&mut p.tracks[0].items, plain, 32.5, &mut next).unwrap();
+    resolve(&mut p.tracks[0].items, copy, &mut next);
+    let (a, b) = (p.item(0, plain).unwrap(), p.item(0, copy).unwrap());
+    assert_eq!((b.start, b.len, b.offset, &b.content), (32.5, a.len, a.offset, &a.content));
+    assert!(eval_row(&p.tracks[0].items).iter().any(|s| s.item == copy && s.envs.contains(&Env { from: 32.5, to: 35.0 })));
+    // A comp: all its takes and transitions, under new ids.
+    let twin = duplicate(&mut p.tracks[0].items, id, 40.0, &mut next).unwrap();
+    let (orig, twin) = (p.item(0, id).unwrap().clone(), p.item(0, twin).unwrap().clone());
+    assert!(spans_close(&eval_item(&twin), &shifted(&eval_item(&orig), 30.0)));
+    let (c, d) = (orig.comp().unwrap(), twin.comp().unwrap());
+    assert!(d.takes.iter().all(|t| c.take(t.id).is_none()), "no take in common");
+    assert_eq!(
+        c.transitions.iter().map(|t| (t.at, t.fade)).collect::<Vec<_>>(),
+        d.transitions.iter().map(|t| (t.at, t.fade)).collect::<Vec<_>>()
+    );
+    // Glued to its original it goes by the rule for comps that share no take: the takes
+    // are of the same sources, so they share rows.
+    move_to(&mut p.tracks[0].items, twin.id, 26.0);
+    assert_eq!(glue(&mut p.tracks[0].items, id, twin.id), Ok(id));
+    assert_eq!(p.item(0, id).unwrap().comp().unwrap().takes.len(), 3);
+    // Inside a take: on the same row, and the transitions are where they were.
+    let (mut p, id) = project();
+    let mut next = p.next_id;
+    let c = p.comp_mut(0, id).unwrap();
+    let before = c.clone();
+    let third = c.takes[2].id;
+    let inner = c.takes[2].items[0].id;
+    // C has audio from 2 to 8 and is chosen from 10 to 15, where B fills in. A copy at 11:
+    let copy = duplicate(&mut c.takes[2].items, inner, 11.0, &mut next).unwrap();
+    resolve(&mut c.takes[2].items, copy, &mut next);
+    assert_eq!(c.transitions, before.transitions);
+    assert_eq!((c.takes[0].clone(), c.takes[1].clone()), (before.takes[0].clone(), before.takes[1].clone()));
+    assert_eq!(c.takes[2].items.len(), 2);
+    assert_eq!(
+        (before.playing_at(12.0), c.playing_at(12.0)),
+        (Some(before.takes[1].id), Some(third)),
+        "heard now, where C is chosen"
+    );
+    assert_eq!(c.playing_at(10.5), Some(before.takes[1].id), "and the gap before it is still filled");
+    p.next_id = next;
+    assert_eq!(p.check(), Ok(()));
+    assert_plays_what_is_heard(&p, &mut Rng(51), "copied inside a take");
 }
 
 // ---- the mixer ------------------------------------------------------------------------------
@@ -945,6 +1179,42 @@ fn random_op(p: &mut Project, rng: &mut Rng) -> String {
             let at = rng.between(it.start, it.end());
             if let Some(right) = split(row, id, at, &mut next) {
                 let halves = row.clone();
+                // The halves play what the whole played, unless the cut goes through a
+                // crossfade of two items of a take: an overlap cut short is a shorter
+                // crossfade, as it is for two plain items on a track.
+                let cut = it.to_content(at);
+                let through_a_crossfade = it.comp().into_iter().flat_map(|c| &c.takes).any(|t| {
+                    t.items.iter().any(|i| {
+                        i.start < cut
+                            && cut < i.end()
+                            && t.items.iter().any(|o| o.id != i.id && o.start < i.end() && i.start < o.end())
+                    })
+                });
+                // (Nor when a fade of the comp is longer than its half, which the split cuts down.)
+                let fades_fit = it.fade_in <= at - it.start && it.fade_out <= it.end() - at;
+                // (Nor to the millisecond where a half had to choose outright what the whole
+                // filled in: the crossfade there is a transition's now.)
+                let chose = halves
+                    .iter()
+                    .filter(|i| i.id == id || i.id == right)
+                    .any(|i| i.comp().is_some_and(|c| c.transitions != it.comp().unwrap().transitions));
+                let new_points: Vec<f64> = halves
+                    .iter()
+                    .filter(|i| i.id == id || i.id == right)
+                    .flat_map(|i| i.comp().into_iter().flat_map(|c| c.transitions.iter().map(|t| i.from_content(t.at))))
+                    .collect();
+                for k in (0..60).filter(|_| !through_a_crossfade && fades_fit) {
+                    let t = it.start + it.len * (k as f64 + 0.37) / 60.0;
+                    if chose && new_points.iter().any(|p| (p - t).abs() < 0.1) {
+                        continue;
+                    }
+                    let both: f64 = halves.iter().filter(|i| i.id == id || i.id == right).map(|i| heard_item(i, t, &tone)).sum();
+                    assert!(
+                        (both - heard_item(&it, t, &tone)).abs() < 1e-6,
+                        "split at {at}: the halves play {both} at {t}, the whole played {}",
+                        heard_item(&it, t, &tone)
+                    );
+                }
                 glue(row, id, right).unwrap();
                 // A fade longer than its half is cut down to it by the split: the one case
                 // in which glue does not give the item back.
@@ -954,8 +1224,8 @@ fn random_op(p: &mut Project, rng: &mut Rng) -> String {
                 let inner_fit = inner
                     .filter(|i| i.start < cut && cut < i.end())
                     .all(|i| i.fade_in <= cut - i.start && i.fade_out <= i.end() - cut);
-                let fits = inner_fit && it.fade_in <= at - it.start && it.fade_out <= it.end() - at;
-                assert!(!fits || same(&row[n], &it), "split at {at} then glue:\n{:#?}\n{it:#?}", row[n]);
+                let fits = inner_fit && !chose && it.fade_in <= at - it.start && it.fade_out <= it.end() - at;
+                assert!(!fits || same(&row[n], &it), "split at {at} then glue:\n{:?}\n{it:?}", row[n]);
                 *row = halves;
             }
             "split"
@@ -984,6 +1254,18 @@ fn random_op(p: &mut Project, rng: &mut Rng) -> String {
             p.record(track, rng.between(0.0, 30.0), rng.between(0.5, 5.0), rng.pick(4));
             next = p.next_id;
             "record"
+        }
+        9 if rng.next() < 0.5 => {
+            let before = eval_item(&it);
+            let to = rng.between(0.0, 30.0);
+            let copy = duplicate(&mut p.tracks[track].items, id, to, &mut next).unwrap();
+            assert!(
+                spans_close(&eval_item(p.item(track, copy).unwrap()), &shifted(&before, to - it.start)),
+                "a copy plays what its original plays"
+            );
+            assert_eq!(p.item(track, id), Some(&it), "copying changed the original");
+            resolve(&mut p.tracks[track].items, copy, &mut next);
+            "copy"
         }
         9 => {
             if p.tracks[track].items.len() > 3 {
@@ -1054,6 +1336,14 @@ fn random_op(p: &mut Project, rng: &mut Rng) -> String {
                     });
                     "inside: delete an item"
                 }
+                15 if b > 4.0 => {
+                    on_item(&mut |row, id, _, next| {
+                        if let Some(copy) = duplicate(row, id, a, next) {
+                            resolve(row, copy, next);
+                        }
+                    });
+                    "inside: copy an item"
+                }
                 15 => {
                     on_item(&mut |row, id, _, _| toggle_mute(row, id));
                     c.takes[k].muted = a > 15.0;
@@ -1096,6 +1386,21 @@ fn the_invariants_hold_and_played_is_what_is_heard_after_any_sequence_of_operati
         let mut log = Vec::new();
         for step in 0..120 {
             let said = random_op(&mut p, &mut rng);
+            let untidy = p.clone();
+            p.tidy();
+            // Dropping an empty take changes nothing that plays. (A collapse may: the comp's
+            // fades are worked into the items only roughly.)
+            let comps = |p: &Project, n: usize| p.tracks[n].items.iter().filter(|i| i.comp().is_some()).count();
+            for (n, track) in p.tracks.iter().enumerate().filter(|(n, _)| comps(&p, *n) == comps(&untidy, *n)) {
+                for k in 0..40 {
+                    let t = k as f64 * 1.13 - 1.0;
+                    let (a, b) = (heard_row(&untidy.tracks[n].items, t, &tone), heard_row(&track.items, t, &tone));
+                    assert!(
+                        (a - b).abs() < 1e-6,
+                        "seed {seed} step {step} ({said}): tidying changed what plays at {t}: {a} to {b}"
+                    );
+                }
+            }
             log.push(said.clone());
             if let Err(e) = p.check() {
                 panic!("seed {seed} step {step} ({said}): {e}\n{log:?}");
@@ -1171,4 +1476,38 @@ fn a_muted_item_take_or_comp_is_silent_in_place_and_unmuting_brings_back_what_wa
     toggle_mute(&mut p.tracks[0].items, plain);
     assert_eq!(p.played(0), played);
     assert_eq!(p, before);
+}
+
+#[test]
+fn a_half_of_a_split_plays_what_the_whole_played_also_where_a_gap_was_filled() {
+    // P to 10, T from 10 to 20 with audio to 16 only, N from 20: N reaches back over the
+    // gap at the end of T's stretch. Split at 17, the right half has nothing of T left,
+    // and "a stretch with nothing in it" would be filled by P: there N is chosen outright.
+    let mut c = Comp {
+        takes: Vec::new(),
+        first: 1,
+        transitions: vec![Transition { at: 10.0, take: 2, fade: 0.0 }, Transition { at: 20.0, take: 3, fade: 0.0 }],
+    };
+    c.add_take(1, "P").items.push(Item::audio(10, "p", 0, 0.0, 30.0, 0.0));
+    c.add_take(2, "T").items.push(Item::audio(20, "t", 1, 10.0, 6.0, 0.0));
+    c.add_take(3, "N").items.push(Item::audio(30, "n", 2, 0.0, 30.0, 0.0));
+    let mut row = vec![Item { content: Content::Comp(c), ..Item::audio(40, "comp", 0, 0.0, 30.0, 0.0) }];
+    let whole = row[0].clone();
+    let mut next = 100;
+    let right = split(&mut row, 40, 17.0, &mut next).unwrap();
+    let r = row.iter().find(|i| i.id == right).unwrap().comp().unwrap();
+    assert_eq!((r.playing_at(18.0), r.take_at(18.0), r.take_at(16.0)), (Some(3), 3, 2));
+    let l = row[0].comp().unwrap();
+    assert_eq!(l.transitions, whole.comp().unwrap().transitions, "the left half needed nothing");
+    for t in [5.0, 12.0, 16.5, 17.5, 19.0, 25.0] {
+        assert!((heard_row(&row, t, &tone) - heard_item(&whole, t, &tone)).abs() < 1e-9, "at {t}");
+    }
+    // Tidied (T has no row in the right half now) and glued, it still does.
+    tidy(&mut row, &mut next);
+    assert_eq!(row[1].comp().unwrap().takes.len(), 2);
+    glue(&mut row, 40, right).unwrap();
+    for t in [5.0, 12.0, 16.5, 17.5, 19.0, 25.0] {
+        assert!((heard_row(&row, t, &tone) - heard_item(&whole, t, &tone)).abs() < 1e-9, "glued, at {t}");
+    }
+    assert_eq!(check_row_of(&row), Ok(()));
 }

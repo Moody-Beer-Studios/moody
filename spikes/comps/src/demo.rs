@@ -60,7 +60,7 @@ pub fn project(bank: &Bank, own: bool) -> Project {
     let mut items = vec![comp_item(id, "Lead", 2.0, len, 1.0, comp)];
     // One file is one take, and a comp of one take is a plain item.
     let mut next = p.next_id;
-    collapse(&mut items, &mut next);
+    tidy(&mut items, &mut next);
     p.next_id = next;
     p.tracks.push(Track { name: "Lead".into(), items });
 
