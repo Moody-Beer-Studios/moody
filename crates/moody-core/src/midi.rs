@@ -264,7 +264,7 @@ fn whole(n: f64, what: &str) -> Result<i64, Error> {
 }
 
 /// The tempo map of the composition `track` is in.
-fn tempo_of(project: &Project, track: TrackId) -> TempoMap {
+pub(crate) fn tempo_of(project: &Project, track: TrackId) -> TempoMap {
     project.composition_of(track).map(|c| c.props.tempo.clone()).unwrap_or_default()
 }
 
@@ -324,6 +324,7 @@ pub(crate) fn refuse_all_midi<'a>(items: impl IntoIterator<Item = &'a Item>, why
 }
 
 pub(crate) const NO_FADES: &str = "MIDI items have no fades: their notes' velocities say how loud they play";
+pub(crate) const NO_COMP_FADES: &str = "a comp of MIDI takes has no fades: its notes' velocities say how loud they play";
 pub(crate) const ALWAYS_MUSICAL: &str = "MIDI items always follow the tempo";
 
 /// Adds a track that plays MIDI through an instrument: the plug-in in its chain, hearing

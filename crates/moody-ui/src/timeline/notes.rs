@@ -31,11 +31,24 @@ impl App {
         let Some(midi) = item.midi() else { return };
         let project = self.session.project();
         let Some(composition) = project.composition(self.session.view().composition) else { return };
-        let tempo = &composition.props.tempo;
-        let heard = midi.heard(item.start, item.end(), tempo);
-        if heard.is_empty() {
-            return;
-        }
+        let heard = midi.heard(item.start, item.end(), &composition.props.tempo);
+        self.draw_note_bars(mesh, item, r, span, ink, heard.into_iter());
+    }
+
+    /// `notes` (on, off, the note) drawn as bars in `r`, the rect of `item`, whose notes
+    /// say how the height is shared. A track with takes gives the notes it plays
+    /// (`Track::played_midi`): cut where a comp boundary cut them, and from the boundary
+    /// where it picked them up.
+    pub(crate) fn draw_note_bars(
+        &self,
+        mesh: &mut Mesh,
+        item: &Item,
+        r: Rect,
+        span: (f32, f32),
+        ink: Color32,
+        notes: impl Iterator<Item = (f64, f64, Note)>,
+    ) {
+        let Some(midi) = item.midi() else { return };
         // Fitted to all the item's notes, hidden ones too, so that a note keeps its height
         // in every piece of a comp and through a trim.
         let inner = r.shrink2(eframe::egui::vec2(0.0, 2.0));
@@ -43,7 +56,7 @@ impl App {
         let rows_used = (inner.height() / row).max(1.0);
         let bar = row.clamp(MIN_BAR, MAX_BAR).min(inner.height());
         let to_x = |t: f64| r.left() + ((t - item.start) * self.pps) as f32;
-        for (on, off, note) in heard {
+        for (on, off, note) in notes {
             let (a, b) = (to_x(on).max(span.0), to_x(off).max(to_x(on) + 1.5).min(span.1 + 1.0));
             if b <= a {
                 continue;
@@ -54,6 +67,16 @@ impl App {
             let shade = ink.gamma_multiply(0.35 + 0.65 * note.vel as f32 / 127.0);
             mesh.add_colored_rect(Rect::from_min_max(pos2(a, y0), pos2(b, y0 + bar)), shade);
         }
+    }
+
+    /// What a track with takes plays of its MIDI, for drawing; `None` when it has no takes
+    /// or no MIDI, and its items are drawn as they are.
+    pub(crate) fn played_for_drawing(&self, track: &moody_model::Track) -> Option<moody_model::Played> {
+        if !track.has_takes() || !track.items().any(Item::is_midi) {
+            return None;
+        }
+        let composition = self.session.project().composition(self.session.view().composition)?;
+        Some(track.played_midi(None, &composition.props.tempo))
     }
 }
 

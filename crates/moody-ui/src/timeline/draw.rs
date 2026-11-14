@@ -273,6 +273,10 @@ impl App {
                 Press::Comp { zone, .. } if held => Some(*zone),
                 _ => hits.comp.as_ref().filter(|_| pointed).map(|h| h.zone),
             };
+            // A comp of MIDI takes has no fades (C-7): no handles, in its row or its takes'.
+            if moody_core::midi_comp(track, comp) {
+                continue;
+            }
             let lit = [zone == Some(Zone::FadeIn), zone == Some(Zone::FadeOut)];
             let pair = [comp.fade_in, comp.fade_out];
             later.fades.push((r, pair, lit));
@@ -298,11 +302,13 @@ impl App {
             false => track.items().map(|item| (item.clone(), None, false)).collect(),
         };
         let frozen = track.props.freeze.is_some() && !self.freezes.live.contains_key(&track.id);
+        // MIDI in a comp is drawn as it plays: a note a boundary cut is drawn cut (C-7).
+        let played = self.played_for_drawing(track);
         for (item, outer, loose) in &shown {
             if item.end() <= d.t_left || item.start >= d.t_right {
                 continue;
             }
-            self.draw_item(d, t, item, outer.as_ref(), *loose, frozen, later);
+            self.draw_item(d, t, item, outer.as_ref(), *loose, frozen, played.as_ref().filter(|_| !item.mute), later);
         }
     }
 
@@ -318,6 +324,7 @@ impl App {
         outer: Option<&Envelope>,
         loose: bool,
         frozen: bool,
+        played: Option<&moody_model::Played>,
         later: &mut Later,
     ) {
         let (track, props, lanes, lane_clip) = (t.track, &t.track.props, d.f.lanes, &d.lane_clip);
@@ -398,7 +405,19 @@ impl App {
         if audio.is_some() {
             let wave = self.theme.wave(tint(colour, strength, self.theme.lane));
             let span = (x0.max(lanes.left()).floor(), (x1 - 1.0).min(lanes.right()));
-            self.draw_wave(&mut later.mesh, item, outer, r, span, wave);
+            match played.filter(|_| item.is_midi()) {
+                // The notes of the played pieces that lie in this piece of the item.
+                Some(played) => {
+                    let here = |n: &&moody_model::PlayedNote| {
+                        let piece = &played.pieces[n.piece];
+                        let mid = (piece.start + piece.end) * 0.5;
+                        n.item == item.id && mid >= item.start && mid < item.end()
+                    };
+                    let notes = played.notes.iter().filter(here).map(|n| (n.on, n.off, n.note));
+                    self.draw_note_bars(&mut later.mesh, item, r, span, wave, notes);
+                }
+                None => self.draw_wave(&mut later.mesh, item, outer, r, span, wave),
+            }
             self.draw_transients(&mut later.mesh, item, r, span);
             self.draw_warp_markers(&mut later.mesh, item, r, span, self.theme.accent.gamma_multiply(strength));
         }

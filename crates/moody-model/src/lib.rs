@@ -10,6 +10,7 @@ pub mod midi;
 pub mod migrate;
 mod mix;
 mod op;
+pub mod played;
 mod project;
 pub mod ripple;
 mod section;
@@ -28,6 +29,7 @@ pub use id::{AutoId, CompId, CompositionId, FxId, GroupId, ItemId, LaneId, Secti
 pub use midi::{Clip, Control, ControlKind, Midi, MidiIn, MidiOut, Note, PPQ};
 pub use mix::{ChannelFormat, FxKind, FxSlot, Master, Output, PluginFormat, Send, base64, reaches};
 pub use op::Op;
+pub use played::{Played, PlayedControl, PlayedNote, PlayedPiece};
 pub use project::{
     Colour, Composition, CompositionProps, Content, FORMAT, Fade, FadeShape, Freeze, Input, Item, ItemRef, LOG_RANGE_DB, Lane,
     MIN_ITEM_LEN, Parent, Project, Source, Timebase, Track, TrackProps, TrackSlot,

@@ -3,6 +3,7 @@
 mod comps;
 mod mix;
 mod model;
+mod played;
 mod smf;
 mod takes;
 mod tempo;

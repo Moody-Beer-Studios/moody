@@ -160,6 +160,11 @@ impl App {
         let x = ((t - comp.start) * self.pps) as f32;
         let (fade_in, fade_out) = ((comp.fade_in.len * self.pps) as f32, (comp.fade_out.len * self.pps) as f32);
         let zone = zone_with_fades(x, y - top - 2.0, (comp.len() * self.pps) as f32, h - 5.0, fade_in, fade_out);
+        // A comp of MIDI takes has no fades: its corners are its body.
+        let zone = match zone {
+            Zone::FadeIn | Zone::FadeOut if moody_core::midi_comp(track, &comp) => Zone::Body,
+            zone => zone,
+        };
         Some(CompHit { comp, zone })
     }
 

@@ -15,6 +15,7 @@ mod journal;
 mod lock;
 mod macros;
 mod midi;
+mod midi_comps;
 mod mix;
 mod quantize;
 mod ripple;

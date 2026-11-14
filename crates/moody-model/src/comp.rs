@@ -220,7 +220,7 @@ impl Track {
 
     /// `region` as it is, or when it is of the main lane and reaches across the edge of a
     /// comp, cut there without a fade: the part inside plays through the comp.
-    fn within_comps(&self, region: Region) -> Vec<Region> {
+    pub(crate) fn within_comps(&self, region: Region) -> Vec<Region> {
         if region.lane != self.lanes[0].id {
             return vec![region];
         }
@@ -390,6 +390,10 @@ pub fn bake(track: &Track, before: &Track, comps: &[Comp]) -> Vec<Item> {
         let count = items.len();
         for (n, item) in items.iter_mut().enumerate() {
             item.gain_db += comp.gain_db;
+            // MIDI items have no fades: the level, heard as velocity, is all they take.
+            if item.is_midi() {
+                continue;
+            }
             if n == 0 && comp.fade_in.len > item.fade_in.len {
                 item.fade_in = Fade { len: comp.fade_in.len.min(item.len - item.fade_out.len).max(0.0), ..comp.fade_in };
             }
@@ -577,6 +581,19 @@ impl Lane {
 /// region's edge and fades there. Where the item itself begins or ends inside a
 /// crossfade, its fade reaches to where the crossfade ends, unless its own is longer.
 fn clip(item: &Item, region: &Region) -> Option<Item> {
+    // Notes do not crossfade: a MIDI item is cut on the boundary itself (`played.rs`).
+    if item.is_midi() {
+        let (start, end) = (item.start.max(region.start), item.end().min(region.end));
+        if end - start <= NEAR {
+            return None;
+        }
+        let mut piece = item.clone();
+        if start > item.start || end < item.end() {
+            piece.cut_source(item, start, end);
+            (piece.start, piece.len) = (start, end - start);
+        }
+        return Some(piece);
+    }
     let half = |fade: Option<Fade>| fade.map_or(0.0, |f| f.len * 0.5);
     let (lo, hi) = (region.start - half(region.fade_in), region.end + half(region.fade_out));
     let (start, end) = (item.start.max(lo), item.end().min(hi));

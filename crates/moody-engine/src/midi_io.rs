@@ -223,6 +223,18 @@ impl MidiIo {
     pub(crate) fn pump(&mut self) {
         let Some(heard) = &mut self.heard else { return };
         while let Ok(e) = heard.pop() {
+            // The end of a pass of the loop: kept by every track that played in the pass,
+            // as where it ended.
+            if e.bytes == crate::midi::PASS_END {
+                let in_pass = |last: Option<&Heard>| last.is_some_and(|l| l.run == e.run && l.playing);
+                for take in self.recording.iter_mut().flatten().filter(|t| in_pass(t.events.last())) {
+                    take.events.push(e);
+                }
+                for held in self.held.iter_mut().filter(|h| in_pass(h.events.back())) {
+                    held.events.push_back(e);
+                }
+                continue;
+            }
             let port = self.open.get(e.port as usize).map_or("", String::as_str);
             let ch = e.bytes[0] & 15;
             // Played while stopped: at the playhead, a stretch from the first message.
@@ -290,16 +302,18 @@ impl MidiIo {
                 let split = i == events.len() || events[i].run != events[i - 1].run || events[i].playing != events[i - 1].playing;
                 if split {
                     let run = &events[start..i];
-                    if run.iter().any(|e| e.bytes[0] & 0xf0 == 0x90 || e.bytes[0] & 0xf0 >= 0xb0) {
+                    if run.iter().any(|e| e.bytes[0] & 0xf0 == 0x90 || (0xb0..0xf0).contains(&(e.bytes[0] & 0xf0))) {
                         let (from, until) = (run[0].pos, run[run.len() - 1].pos);
-                        out.push(take(held.track, run, from, until, run[0].playing));
+                        out.push((run[0].at_ns, take(held.track, run, from, until, run[0].playing)));
                     }
                     start = i;
                 }
             }
         }
-        out.sort_by(|a, b| a.from.total_cmp(&b.from));
-        out
+        // By when they were played, not where: of a loop's passes the last one played is
+        // the last take, which the comp plays.
+        out.sort_by_key(|(at_ns, _)| *at_ns);
+        out.into_iter().map(|(_, take)| take).collect()
     }
 
     /// Starts keeping what these tracks hear, from now.

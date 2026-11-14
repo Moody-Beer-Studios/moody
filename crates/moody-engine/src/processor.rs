@@ -474,9 +474,11 @@ impl Processor {
                 self.frames += n as u64;
             }
             if let Some(start) = wrap_to {
+                let passed =
+                    (self.pos(), stamp.map_or(0, |(at_ns, _)| at_ns + ((done + n) as f64 * 1e9 / self.plan.rate) as u64));
                 self.anchor = start;
                 self.frames = 0;
-                self.midi.jumped();
+                self.midi.looped(passed.0, passed.1);
                 // The jump back is inside the buffer: capture places what was played by it.
                 if let Some((at_ns, latency_ns)) = stamp {
                     let at_ns = at_ns + ((done + n) as f64 * 1e9 / self.plan.rate) as u64;

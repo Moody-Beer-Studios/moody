@@ -9,7 +9,9 @@ use crate::actions::{ActionDef, GLOBAL, TIMELINE, always, edit, has_tracks};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
 use moody_model::comp::{assign, join, keep_heard, overlay, spans, tidy, within};
-use moody_model::{Comp, CompId, CompSeg, Fade, FadeShape, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN, Op, Track, TrackId};
+use moody_model::{
+    Clip, Comp, CompId, CompSeg, Fade, FadeShape, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN, Op, Played, TempoMap, Track, TrackId,
+};
 
 /// A boundary given as a time is found within this of where it is.
 const TOUCH: f64 = 1e-6;
@@ -84,6 +86,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("comp.set_fade_in", "Set comp fade in", TIMELINE, COMP_FADE, always, |t, a| {
             let (len, kind, bend) = (a.num("seconds"), fade_shape(a.text("shape"))?, fade_bend(a));
+            no_midi_fades(t, a)?;
             shape_comp(t, a, |comp| {
                 let room = comp.len() - comp.fade_out.len;
                 comp.fade_in = fade_of(comp.fade_in, len.clamp(0.0, room.max(0.0)), kind, bend);
@@ -91,6 +94,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("comp.set_fade_out", "Set comp fade out", TIMELINE, COMP_FADE, always, |t, a| {
             let (len, kind, bend) = (a.num("seconds"), fade_shape(a.text("shape"))?, fade_bend(a));
+            no_midi_fades(t, a)?;
             shape_comp(t, a, |comp| {
                 let room = comp.len() - comp.fade_in.len;
                 comp.fade_out = fade_of(comp.fade_out, len.clamp(0.0, room.max(0.0)), kind, bend);
@@ -274,6 +278,22 @@ pub(crate) fn put_comp(t: &mut Txn, track: &Track, comp: Comp) -> Result<(), Err
         return Ok(());
     }
     t.apply(Op::SetComps { track: track.id, comps })
+}
+
+/// Whether every take of `comp` is MIDI: such a comp has a level, heard as velocity, and
+/// no fades, as a MIDI item has none.
+pub fn midi_comp(track: &Track, comp: &Comp) -> bool {
+    let mut takes = track.take_items().filter(|i| comp.items.contains(&i.id)).peekable();
+    takes.peek().is_some() && takes.all(Item::is_midi)
+}
+
+/// Refuses a fade on a comp of MIDI takes, in the words a MIDI item's fade is refused in.
+fn no_midi_fades(t: &Txn, args: &Args) -> Result<(), Error> {
+    let (track, comp) = comp_arg(t, args)?;
+    match midi_comp(&track, &comp) {
+        true => Err(Error::Refused(crate::midi::NO_COMP_FADES.into())),
+        false => Ok(()),
+    }
 }
 
 /// Changes the level or fades of the comp named by the `comp` argument: the top row of a
@@ -567,6 +587,9 @@ fn flatten(t: &mut Txn, _: &Args) -> Result<(), Error> {
         // The comps' levels and fades are worked into what this leaves once the takes
         // are gone, as for any track that loses its takes (`Txn::fit_comps`).
         let pieces = Track { comps: Vec::new(), ..track.clone() }.pieces(None);
+        // MIDI is written as it plays (`Track::played_midi`), not piece by piece.
+        let tempo = crate::midi::tempo_of(t.project(), track.id);
+        let played = track.played_midi(None, &tempo);
         t.apply(Op::SetComp { track: track.id, comp: Vec::new() })?;
         for lane in &track.lanes[1..] {
             t.apply(Op::RemoveLane(lane.id))?;
@@ -576,14 +599,18 @@ fn flatten(t: &mut Txn, _: &Args) -> Result<(), Error> {
         }
         let whole = |item: &Item| {
             let mut own = pieces.iter().filter(|p| p.item.id == item.id);
-            own.next().is_some_and(|p| p.item == *item) && own.next().is_none()
+            let untouched = own.next().is_some_and(|p| p.item == *item) && own.next().is_none();
+            untouched && (item.mute || !item.is_midi() || plays_as_alone(item, &played, &tempo))
         };
         let kept: Vec<ItemId> = main.items.iter().filter(|item| whole(item)).map(|item| item.id).collect();
         for item in main.items.iter().filter(|item| !kept.contains(&item.id)) {
             t.apply(Op::RemoveItem(item.id))?;
         }
-        for piece in pieces.into_iter().filter(|p| !kept.contains(&p.item.id)) {
+        for piece in pieces.into_iter().filter(|p| !kept.contains(&p.item.id) && (p.item.mute || !p.item.is_midi())) {
             let item = Item { id: ItemId::new(), ..piece.item };
+            t.apply(Op::InsertItem { lane: main.id, item })?;
+        }
+        for item in flat_midi(&track, &played, &kept, &tempo) {
             t.apply(Op::InsertItem { lane: main.id, item })?;
         }
         t.view.takes_shown.remove(&track.id);
@@ -592,6 +619,56 @@ fn flatten(t: &mut Txn, _: &Args) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// Whether `item`, of the main lane, plays in the comp exactly as it would alone on a
+/// track without takes: then flattening leaves it as it is.
+fn plays_as_alone(item: &Item, played: &Played, tempo: &TempoMap) -> bool {
+    let Some(midi) = item.midi() else { return true };
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-9;
+    let notes: Vec<_> = played.notes.iter().filter(|n| n.item == item.id).collect();
+    let controls: Vec<_> = played.controls.iter().filter(|c| c.item == item.id).collect();
+    let (own, own_controls) = (midi.heard(item.start, item.end(), tempo), midi.heard_controls(item.start, item.end(), tempo));
+    let alone = |n: &(f64, f64, moody_model::Note)| moody_model::played::velocity(n.2.vel, item.gain_db);
+    notes.len() == own.len()
+        && controls.len() == own_controls.len()
+        && notes.iter().all(|n| own.iter().any(|o| o.2 == n.note && near(o.0, n.on) && near(o.1, n.off) && alone(o) == n.vel))
+        && controls.iter().zip(&own_controls).all(|(c, o)| !c.chased && c.control == o.1 && near(c.at, o.0))
+}
+
+/// The MIDI a comp plays as items for the main lane: one for each run of pieces that
+/// follow straight on with the same gain in the same comp, holding what was heard: notes
+/// cut and picked up as the boundaries had them, and the controller events the chase
+/// sent. The notes keep the velocities they were written with: the gain stays on the
+/// item, and the comp's level is worked in with the audio's (`comp::bake`).
+fn flat_midi(track: &Track, played: &Played, kept: &[ItemId], tempo: &TempoMap) -> Vec<Item> {
+    let mut runs: Vec<Vec<usize>> = Vec::new();
+    for (n, piece) in played.pieces.iter().enumerate().filter(|(_, p)| !kept.contains(&p.item)) {
+        let joins = runs.last().and_then(|run| run.last()).map(|last| &played.pieces[*last]).is_some_and(|last| {
+            (last.end - piece.start).abs() <= 1e-9 && last.gain_db == piece.gain_db && last.comp == piece.comp
+        });
+        match runs.last_mut().filter(|_| joins) {
+            Some(run) => run.push(n),
+            None => runs.push(vec![n]),
+        }
+    }
+    let name_of = |id: ItemId| track.items().find(|i| i.id == id).and_then(|i| i.name.clone());
+    let mut out = Vec::new();
+    for run in runs {
+        let (first, last) = (&played.pieces[run[0]], &played.pieces[run[run.len() - 1]]);
+        let (start, end) = (first.start, last.end);
+        if end - start < MIN_ITEM_LEN {
+            continue;
+        }
+        let notes: Vec<_> = played.notes.iter().filter(|n| run.contains(&n.piece)).map(|n| (n.on, n.off, n.note)).collect();
+        let controls: Vec<_> = played.controls.iter().filter(|c| run.contains(&c.piece)).map(|c| (c.at, c.control)).collect();
+        let mut item = Item::new_midi(Clip::from_secs(&notes, &controls, start, tempo), start, end - start);
+        item.gain_db = first.gain_db;
+        // One take's name when the run is of one take; a comp of several has none.
+        item.name = name_of(first.item).filter(|_| run.iter().all(|n| played.pieces[*n].item == first.item));
+        out.push(item);
+    }
+    out
 }
 
 fn move_take(t: &mut Txn, args: &Args) -> Result<(), Error> {

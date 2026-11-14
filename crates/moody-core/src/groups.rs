@@ -407,9 +407,19 @@ pub(crate) fn run(
                 return f(t, args);
             }
             let before = Snapshot::of(t.project(), &groups);
+            // What MIDI has not got (a comp's fades) is passed over on the MIDI tracks of
+            // a group, as a fade is on the MIDI items of a selection; refused when none
+            // of the group's tracks has it.
+            let mut passed: Option<Error> = None;
             for raw in runs {
                 let args = Args::parse(def.params, &raw).map_err(|why| Error::Args { action: def.id, why })?;
-                f(t, &args)?;
+                match f(t, &args) {
+                    Err(Error::Refused(why)) if why == crate::midi::NO_COMP_FADES => passed = Some(Error::Refused(why)),
+                    other => other?,
+                }
+            }
+            if let Some(refusal) = passed.filter(|_| before.unchanged(t.project())) {
+                return Err(refusal);
             }
             before.check(t.project())?;
             before.say_hidden(t);
@@ -563,6 +573,17 @@ fn comp_shape(held: &Held) -> CompShape {
     (segs, comps, held.lanes.iter().map(|l| l.mute).collect())
 }
 
+/// Which of a track's comps are of MIDI takes only: they have no fades to compare
+/// (`takes::midi_comp`).
+fn midi_comps(held: &Held) -> Vec<bool> {
+    let takes = || held.lanes.iter().skip(1).flat_map(|l| &l.items);
+    let midi = |c: &Comp| {
+        let mut own = takes().filter(|i| c.items.contains(&i.id)).peekable();
+        own.peek().is_some() && own.all(Item::is_midi)
+    };
+    held.comps.iter().map(midi).collect()
+}
+
 fn same_shape(a: &Held, b: &Held) -> bool {
     let (sa, ca, ma) = comp_shape(a);
     let (sb, cb, mb) = comp_shape(b);
@@ -574,7 +595,10 @@ fn same_shape(a: &Held, b: &Held) -> bool {
             .iter()
             .zip(&sb)
             .all(|(x, y)| same(x.0, y.0) && same(x.1, y.1) && x.2 == y.2 && fades(&x.3, &y.3) && fades(&x.4, &y.4))
-        && ca.iter().zip(&cb).all(|(x, y)| same(x.0, y.0) && same(x.1, y.1) && fades(&x.2, &y.2) && fades(&x.3, &y.3))
+        && ca.iter().zip(&cb).zip(midi_comps(a).iter().zip(midi_comps(b))).all(|((x, y), (mx, my))| {
+            // A comp of MIDI takes has no fades: beside audio only its place is compared.
+            same(x.0, y.0) && same(x.1, y.1) && (*mx || my || (fades(&x.2, &y.2) && fades(&x.3, &y.3)))
+        })
 }
 
 impl Snapshot {
@@ -596,6 +620,13 @@ impl Snapshot {
             Some(note) if !note.is_empty() => format!("{note}; {said}"),
             _ => said,
         });
+    }
+
+    /// Whether nothing of the tracks it holds was changed.
+    fn unchanged(&self, project: &Project) -> bool {
+        self.tracks.iter().all(|(id, was)| {
+            project.track(*id).is_some_and(|t| t.lanes == was.lanes && t.comp == was.comp && t.comps == was.comps)
+        })
     }
 
     fn of(project: &Project, groups: &[Group]) -> Snapshot {
@@ -670,7 +701,14 @@ impl Snapshot {
                             && same(i.len, item.len)
                             && (!heard_alike || same_heard(i, item))
                     });
-                    if !lined {
+                    // Notes do not crossfade, so a flattened MIDI comp is one item where
+                    // the audio beside it is a piece for each take: it lines up by
+                    // reaching over them.
+                    let covered = !item.is_midi()
+                        && fresh.iter().any(|(o, l, i)| {
+                            o == other && l == lane && i.is_midi() && i.start <= item.start + NEAR && i.end() >= item.end() - NEAR
+                        });
+                    if !lined && !covered {
                         return refuse(*other);
                     }
                 }
@@ -695,6 +733,11 @@ impl Snapshot {
 
 fn same_heard(a: &Item, b: &Item) -> bool {
     let fade = |x: &Fade, y: &Fade| same(x.len, y.len) && x.shape == y.shape && same(x.bend, y.bend);
+    // A MIDI item has no fades, is never reversed and always musical: beside audio (a
+    // trigger track grouped with its mics) only what both have is compared.
+    if a.is_midi() != b.is_midi() {
+        return a.mute == b.mute;
+    }
     fade(&a.fade_in, &b.fade_in)
         && fade(&a.fade_out, &b.fade_out)
         && a.mute == b.mute

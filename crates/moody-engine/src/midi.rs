@@ -25,7 +25,7 @@
 
 use crate::plan::PlanFx;
 use moody_dsp::midi::{MidiEvent, Transport};
-use moody_model::{Content, ControlKind, LaneId, MidiIn, TempoMap, Track};
+use moody_model::{ControlKind, LaneId, MidiIn, TempoMap, Track};
 use std::sync::Arc;
 
 /// A message the plan plays at `secs` on the transport.
@@ -85,23 +85,20 @@ pub(crate) fn plan(
     let instrument = fx.iter().position(|f| f.notes && !f.bypass)?;
     let mut events = Vec::new();
     if heard {
-        let pieces = match mutes.iter().find(|m| m.track == track.id) {
-            Some(m) => track.pieces_silent(audition, m.from, m.until),
-            None => track.pieces(audition),
+        // What plays is the model's to say (`Track::played_midi`): the comp across takes,
+        // cut and chased at its boundaries, velocities scaled.
+        let played = match mutes.iter().find(|m| m.track == track.id) {
+            Some(m) => track.played_midi_silent(audition, m.from, m.until, tempo),
+            None => track.played_midi(audition, tempo),
         };
-        for piece in pieces.iter().filter(|p| !p.item.mute) {
-            let item = &piece.item;
-            let Content::Midi(midi) = &item.content else { continue };
-            let gain = moody_dsp::db_to_gain(item.gain_db);
-            for (on, off, n) in midi.heard(item.start, item.end(), tempo) {
-                let vel = ((n.vel as f32 * gain).round() as i32).clamp(1, 127) as u8;
-                events.push(PlanEvent { secs: on, bytes: [0x90 | (n.ch & 15), n.pitch, vel] });
-                events.push(PlanEvent { secs: off, bytes: [0x80 | (n.ch & 15), n.pitch, n.off_vel] });
-            }
-            for (at, c) in midi.heard_controls(item.start, item.end(), tempo) {
-                let (bytes, count) = control_bytes(&c);
-                events.extend(bytes[..count].iter().map(|b| PlanEvent { secs: at, bytes: *b }));
-            }
+        for n in &played.notes {
+            let (ch, pitch) = (n.note.ch & 15, n.note.pitch);
+            events.push(PlanEvent { secs: n.on, bytes: [0x90 | ch, pitch, n.vel] });
+            events.push(PlanEvent { secs: n.off, bytes: [0x80 | ch, pitch, n.note.off_vel] });
+        }
+        for c in &played.controls {
+            let (bytes, count) = control_bytes(&c.control);
+            events.extend(bytes[..count].iter().map(|b| PlanEvent { secs: c.at, bytes: *b }));
         }
     }
     events.sort_by(|a, b| a.secs.total_cmp(&b.secs).then(rank(a.bytes).cmp(&rank(b.bytes))));
@@ -163,6 +160,9 @@ pub struct Heard {
     pub bytes: [u8; 3],
 }
 
+/// Not a message of any port: the end of a pass of the loop, with where it ended (`Heard`).
+pub(crate) const PASS_END: [u8; 3] = [0xff, 0, 0];
+
 /// The notes an instrument has sounding: those the plan started and those played live.
 struct Sounding {
     /// `Arc::as_ptr` of the instance's cell.
@@ -215,6 +215,14 @@ impl MidiRt {
     pub(crate) fn jumped(&mut self) {
         self.jump = true;
         self.run += 1;
+    }
+
+    /// A loop went round at `end`, at `at_ns` on the device's clock: what the plan started
+    /// ends, and whoever records or captures is told where the pass ended, so that a note
+    /// held across the loop point ends with its pass (C-7).
+    pub(crate) fn looped(&mut self, end: f64, at_ns: u64) {
+        let _ = self.heard.push(Heard { at_ns, pos: end, playing: true, run: self.run, port: u16::MAX, bytes: PASS_END });
+        self.jumped();
     }
 
     /// Puts in another live input, handing back the one it had.

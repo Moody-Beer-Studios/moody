@@ -173,3 +173,39 @@ fn the_foot_of_the_track_list_names_the_set_and_counts_what_is_hidden() {
     // The set's name above, so that a long one cannot push the count out of sight.
     assert_eq!(rig.texts_in(foot), ["Drums + Gtr L · changed", "3 hidden · 1 armed", "Show all"]);
 }
+
+/// A MIDI track with three takes and a comp across them, a note of the first held over
+/// the first boundary, above an audio track comped the same way (C-7); once in each theme.
+#[test]
+fn a_midi_comp_draws_its_notes_as_they_play_beside_an_audio_comp() {
+    for (test, settings) in [("look-midi-comp", None), ("look-midi-comp-light", Some("theme = \"light\"\n"))] {
+        let paths = vec![wav(&format!("{test}-keys.wav")), wav(&format!("{test}-vocal.wav"))];
+        let mut rig = Rig::open_with_files(test, paths, None, settings);
+        crate::window::midi_takes::comp_midi(&mut rig, 0);
+        // The audio track: its item on three take lanes, comped at the same places.
+        let (track, item) = (rig.tracks()[1].id, rig.items(1)[0].id.to_string());
+        let s = rig.app.session_mut();
+        s.run("take.move_item", serde_json::json!({ "item": item, "lane": "new" })).unwrap();
+        for _ in 0..2 {
+            s.run("take.copy_item", serde_json::json!({ "item": item, "lane": "new" })).unwrap();
+        }
+        for (n, start, end) in [(2, 1.0, 2.0), (3, 2.0, 4.0)] {
+            let lane = s.project().track(track).unwrap().lanes[n].id.to_string();
+            s.run("comp.assign", serde_json::json!({ "lane": lane, "start": start, "end": end })).unwrap();
+        }
+        s.view_mut().takes_shown.insert(track);
+        s.view_mut().selection = Default::default();
+        rig.frame(vec![], Modifiers::NONE);
+        let l = rig.app.layout();
+        let both =
+            Rect::from_min_max(rig.row_rect(0).min, eframe::egui::pos2(rig.at(4.4, 0, 0.0).x, l.lanes.top() + l.rows_height));
+        rig.look_at("comps", both);
+        let texts = rig.texts_in(both);
+        for name in ["Main", "Take 2", "Take 3", "Take 4", "New take"] {
+            assert_eq!(texts.iter().filter(|t| *t == name).count(), 2, "{name} on both tracks: {texts:?}");
+        }
+        // The MIDI comp's own row, closer: the held note ends on the boundary at 1 s.
+        let comp = Rect::from_min_max(rig.at(0.0, 0, 0.0), rig.at(4.0, 0, 1.0)).expand(3.0);
+        rig.look_at("midi-comp-row", comp);
+    }
+}

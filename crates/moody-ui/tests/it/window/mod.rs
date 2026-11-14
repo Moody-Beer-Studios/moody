@@ -16,6 +16,7 @@ mod groups;
 mod items;
 mod lanes;
 mod menus;
+pub mod midi_takes;
 mod mixer;
 mod palette;
 mod project;

@@ -770,6 +770,9 @@ as a group of their own.
 
 **Known gaps**: no controller lanes, device maps, MIDI out to hardware (`midi_out` is in the
 document only), MIDI export, or MIDI-specific comping; notes are not drawn while they are
+**Known gaps**: no piano roll or drum grid yet (double-click and `⌘2` on a MIDI item do
+nothing); no controller lanes, device maps, MIDI out to hardware (`midi_out` is in the
+document only) or MIDI export (MIDI comping is done, below); notes are not drawn while they are
 recorded; live MIDI is played at the start of the next block (up to a buffer late) rather
 than at its time; a VST3 instrument gets controllers once a block and no program changes;
 poly aftertouch and sysex are dropped; the capture line of the status line counts MIDI only while an audio input is open; a stretch
@@ -814,6 +817,47 @@ trackpad and a mouse, wheel and pinch zoom in the editor (the timeline's ⌘-rel
 swallow is not copied), whether a 10-point row and the head's buttons suit real parts,
 editing while playing through a real instrument (heard at the next plan swap), and
 drum maps for real kits.
+**Done: comping MIDI (C-7)** (DESIGN §10 "Comping MIDI", as built). An audit of every take
+and comp action on MIDI takes, then the fixes. What a track plays of its MIDI is defined
+once (`moody_model::Track::played_midi`, with `Played::range` for a stretch of it) and read
+by the engine's plan, *Flatten comp*, the window and the export. At a comp boundary a
+held note ends on the boundary, the crossfade's length is the pickup window for a note
+played early in the incoming take, controllers, bend, pressure and program are chased
+into the incoming take's state (a pedal down on both sides is lifted and pressed again),
+a comp's level is velocity and its fades are refused in words, and *Flatten comp* leaves
+one item that renders to the same samples. Edit groups of MIDI and audio tracks are
+comped as one. Capture ends a note held across a loop point with its pass. Before this the
+foundation cut MIDI pieces as audio (half a crossfade past the boundary: notes of both
+takes overlapped for 10 ms, a note of the outgoing take could start after the boundary,
+nothing was chased), flattened a MIDI comp into overlapping pieces that did not sound the
+same, took a comp fade on MIDI takes that was never heard, refused an item fade in a
+group of MIDI and audio tracks, and handed captured loop passes out by position, not by
+when they were played. Tests: `moody-model`
+(the comp's stream, a range of it, audition, recorded over), `moody-core` (one per action
+on MIDI takes with its undo; the group of a trigger and a mic), `moody-engine` (renders
+through the test instrument: note-offs and onsets on the boundary's frame, the pickup
+window, the chase, the pedal, the program; flatten sample for sample, with takes off the
+grid and boundaries anywhere; three seeded runs of thirty random comp edits, each step
+flattened and compared to the sample with no note left sounding; the loop point),
+`moody-ui` (swipe, boundary drag, the take buttons, move and copy among rows, the comp's
+level and corners, the mixed group; the look in both themes).
+
+**Known gaps (comping MIDI)**: loop recording (R-6) is not built for audio, so not for
+MIDI: capture is the way to a take per pass. Notes are not chased at a boundary (a pad
+held from before the boundary in the incoming take is not sounded; the pickup window
+only reaches a crossfade's length back). The pickup window is not drawn as a handle
+(nor is the audio crossfade of a comp): it is set with *Set comp crossfade*. A track with
+takes plays its MIDI on the composition's ticks, up to half a tick from where a track
+without takes would. A comp that holds audio and MIDI takes at once keeps its fades for
+the audio; its MIDI ignores them. Poly aftertouch is not chased (it is dropped at input).
+What the main lane plays through a comp is cut at the comp's edges, as audio is.
+
+**Needs trying by ear (comping MIDI)**: whether 20 ms is the right default window for a
+real player's early notes, and whether a picked-up chord played from the boundary sounds
+right on a sampled piano; the pedal lifted and pressed again at a boundary on instruments
+with slow releases or half-pedalling; the resets (expression to 127, modulation to 0) on
+real synths and on the Helix; comping a played part by ear against audio takes in a
+group.
 
 **This completes the live-rig use case: click, stems and pedal automation from one project.**
 

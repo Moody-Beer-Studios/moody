@@ -457,6 +457,9 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   drawn faded.
 - Loop recording makes one take per pass. `T` shows or hides take lanes.
 - *Flatten comp* turns the comp into ordinary items on request, and only on request.
+- Comping works the same on MIDI takes (C-7): every gesture and action above does on
+  them what it does on audio. Where notes differ from sound (a boundary, the crossfade,
+  fades, flatten) is settled in §10, "Comping MIDI".
 
 ### Capture
 
@@ -1028,6 +1031,73 @@ All editing is non-destructive: items are windows onto immutable source files.
   pitch = 38
   name = "Snare"
   ```
+- **Comping MIDI (C-7), as built.** Takes and comps of MIDI are worked exactly as those of
+  audio: recording and capture into takes, the swipe, boundaries dragged, the comp's
+  level, trim and move, takes moved and copied among lanes, tracks and the "New take"
+  row, renamed, reordered, muted, removed, auditioned, and *Flatten comp*; an edit group
+  of MIDI and audio tracks (a trigger beside its mics) is comped as one. What a track
+  plays of its MIDI is defined once, in the model (`Track::played_midi`), and read by the
+  engine, by *Flatten comp*, by the window's comp row and by the export. Settled where
+  notes are not sound:
+  - **A boundary cuts on itself.** Audio runs half a crossfade past a boundary; a MIDI
+    piece ends on it. A note of the outgoing take that still sounds ends at the boundary
+    (note-off first, then the incoming take's controllers, then its notes), so nothing
+    hangs and nothing overlaps into the incoming take. A note of the incoming take that
+    began before the boundary is not sounded: notes are not chased, as on a seek.
+  - **The crossfade is the pickup window.** A boundary's crossfade length (20 ms unless
+    set, *Set comp crossfade*) is, for notes, how early a note of the incoming take may
+    start and still be played: it is played from the boundary, to where it was let go (a
+    note that had already ended keeps its length, the window's at most). A downbeat
+    played a few milliseconds early is thus not lost to a boundary on the grid, which is
+    the job the crossfade does for audio. Within the same window a note of the outgoing
+    take is not started when a take takes over there: it would be a blip before the same
+    downbeat. Only notes inside the take's item are picked up; what lies hidden behind
+    its edge stays hidden. A length of 0 is a hard cut. The shape means nothing for notes.
+    In the window the picked-up note is drawn from the boundary in the comp row and at
+    full strength in its take's row, where it starts left of the heard range; a note
+    that is not played stays dim.
+  - **Controllers are chased at a boundary** as at a seek, into the incoming take's own
+    state: wherever the lane that plays changes, what the incoming take last set before
+    that place (within its item) is sent there. What it never set goes back to rest when
+    it is one of those MIDI's "reset all controllers" resets (pitch bend to the centre,
+    pressure and modulation to 0, expression to 127, the pedals CC 64–69 up) and is left
+    alone otherwise (volume, pan, a filter, the program: nothing says what they should
+    be). So a pedal down in take A and up, or untouched, in take B is released at the
+    boundary, and a bend left bent goes to B's value.
+  - **A pedal down on both sides** (sustain, sostenuto) is lifted and pressed again at
+    the boundary: the outgoing take's notes end there rather than ring on under the
+    incoming take's pedal, and the incoming take's next notes are still held.
+  - **Level is velocity, fades are refused.** A comp's level is heard as velocity, with
+    the item's gain (scaled once, 1 to 127). A comp of MIDI takes has no fades, as a MIDI
+    item has none: *Set comp fade in / out* are refused in the same words, its corners in
+    the top row are part of its body and no fade handle is drawn. In an edit group with
+    audio the fade is set on the audio tracks and passes the MIDI ones over (as an item
+    fade passes MIDI items over), refused only when no track of the group has fades.
+  - **A track with takes plays on the composition's ticks.** Each event is played on the
+    nearest tick counted from beat 0 (at most half a tick, 0.26 ms at 120 bpm, from where
+    its own item has it; a track without takes plays its items' own ticks as before).
+    That is what lets a comp of takes that started in different places be written into
+    one item with nothing heard differently.
+  - ***Flatten comp* writes what was heard.** The MIDI of a comp becomes one item: the
+    notes cut and picked up as the boundaries had them, and the controller events the
+    chase sent written at the boundaries, so that the item alone sounds as the comp did,
+    to the sample. The notes keep the velocities they were written with: an item's gain
+    stays on the item and the comp's level is added to it, so takes with different gains
+    (or partly outside the comp) flatten to an item for each run of equal gain. A
+    main-lane item that played whole and unchanged is left as it is. Audio on the same
+    track flattens to its pieces as before; in an edit group the one MIDI item lines up
+    with the audio pieces it reaches over.
+  - **A track being recorded over** is silent there as audio is: a note sounding at the
+    punch-in ends on it, and what the controllers were set to meanwhile is sent at the
+    punch-out.
+  - **A loop's passes.** Loop recording (R-6) is not built for audio or MIDI; capture
+    makes a take of each pass of a loop. A note held across the loop point ends where its
+    pass ended (the audio thread says where) and is not played again at the start of the
+    next pass; the passes become takes in the order they were played, so the comp plays
+    the last.
+- Not yet: the piano roll and drum grid (so double-click and `⌘2` on a MIDI item do
+  nothing yet), controller lanes, device maps, MIDI out, export, notes drawn while they
+  are recorded. (MIDI comping: see "Comping MIDI" above.)
 
 ## 11. Mixer and built-in processing
 

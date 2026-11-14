@@ -13,6 +13,7 @@ mod freeze;
 mod groups;
 mod inplace;
 mod midi;
+mod midi_comps;
 mod midi_input;
 mod midifile;
 mod mix;

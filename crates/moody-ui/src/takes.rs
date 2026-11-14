@@ -455,6 +455,8 @@ impl App {
         colour: [u8; 3],
     ) {
         let regions = track.regions();
+        // What the comp plays of its MIDI: those notes are drawn at full strength (C-7).
+        let played = self.played_for_drawing(track);
         // With what the edit groups reach (D-7).
         let selected = self.session.group_selection();
         let audition = self.session.view().audition;
@@ -528,8 +530,19 @@ impl App {
                         3.0,
                         tint(colour, 0.24 * strength, self.theme.lane),
                     );
+                    // A MIDI take's played notes are drawn below, each as a whole.
+                    if played.is_some() && item.is_midi() && !lane.mute && !item.mute {
+                        continue;
+                    }
                     let span = (xa.max(span.0).floor(), xb.min(span.1));
                     self.draw_wave(mesh, item, None, r, span, self.theme.wave(tint(colour, strength, self.theme.lane)));
+                }
+                if let Some(played) = played.as_ref().filter(|_| item.is_midi() && !lane.mute && !item.mute) {
+                    // From where the take has the note to where it ends in the comp: one a
+                    // boundary picked up begins before the heard range, one it cut ends on
+                    // it, and one that is not played stays dim.
+                    let notes = played.notes.iter().filter(|n| n.item == item.id).map(|n| (n.from, n.off, n.note));
+                    self.draw_note_bars(mesh, item, r, span, self.theme.wave(tint(colour, strength, self.theme.lane)), notes);
                 }
                 self.draw_transients(mesh, item, r, span);
                 // After the heard parts, which would otherwise cover it.
