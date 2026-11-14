@@ -2,3 +2,4 @@
 
 mod fx;
 mod resample;
+mod stretch;

@@ -6,6 +6,7 @@ pub mod loudness;
 pub mod midi;
 pub mod resample;
 pub mod spectrum;
+pub mod stretch;
 
 /// Decibels to a linear factor. Minus infinity is silence.
 pub fn db_to_gain(db: f64) -> f32 {
