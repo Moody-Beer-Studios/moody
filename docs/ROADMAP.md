@@ -785,6 +785,67 @@ were played by ear; ports plugged in while running (listed again once a second).
 
 **This completes the live-rig use case: click, stems and pedal automation from one project.**
 
+**Done: warp markers and stretch (D-10)** (DESIGN §8 "Stretch", as built). Markers on audio
+items in their unwarped frame, saved only when set; the Stretch tool (`8`): edges stretch
+the whole item with its ratio shown, a click adds a marker (on a shown transient), a drag
+moves one or adds and moves one, `⌥`-click removes one; *Set stretch ratio*, *Clear warp*;
+markers drawn as accent lines with a foot, the waveform drawn through the map.
+*Decision:* the stretcher is Moody's own WSOLA in `moody-dsp` behind a `Stretcher` trait,
+not Signalsmith Stretch: the crate is not in the offline registry here, it would need a C++
+build and a new dependency (CLAUDE.md asks first), and a streaming stretcher gives
+different samples depending on where playback started. Grains are planned when the plan is
+compiled (about 4 ms per second of audio, release build), cached between compiles, and
+played statelessly (two grains per sample: about 0.03 % of a core per mono stream at
+48 kHz on equal rates), with no latency and no allocation on the audio thread; one setting
+for playback and renders. An unstretched map is not stretched: bit-identical. Tests:
+`moody-dsp` (unity to the bit, pitch kept within 0.2 % at ×0.5…×2 for 110 Hz–2 kHz with the
+level within 1 dB, attacks placed within 2 samples and played once, exact lengths, stereo
+sharing one plan, no seam where the ratio changes, the same grains for any part asked for),
+`moody-model` (map and inverse, split, trim, move, saved, refused when it does not rise),
+`moody-engine` (unwarped and slip-only maps null to the bit, pitch on 48 kHz and 44.1 kHz
+sources, split halves and a render from the middle equal the whole to the bit, reversed is
+the forward render backwards to the bit, grouped tracks in opposite polarity cancel to 0,
+a warped grouped track freezes to within 10⁻⁵ of live), `moody-core` (the actions, limits,
+undo, group), `moody-ui` (edge drag with the ratio text, click, marker drag, body drag,
+`⌥`-click, the waveform through the map, the menus).
+
+**Done: quantize transients (D-9)** (DESIGN §8 "Transients", as built). Warp markers at the
+hits, toward a grid of a note value or a reference track's hits, strength %, maximum
+shift (hits beyond it held); in an edit group decided once from the hits of all members
+and the same map put on all. Tests: synthetic hits with known offsets land within 0.5 ms of
+the grid at 100 %, halfway at 50 %, beyond the maximum stay; a reference track; a kit whose
+room mic hears each hit 3 ms late gets the same map and keeps its 3 ms; an engine render of
+a drum pattern has its onsets within 0.5 ms of the grid; two grouped tracks in opposite
+polarity still cancel to 0 after a quantize; the palette in the window.
+
+**Done: align timing to track (O-7)** (DESIGN §16, as built). The offset most hits agree on,
+to the sample on a copy of the same audio, then each hit pulled onto its partner with a
+marker (up to 20 ms, `local` on by default). Tests: a copy 1 234 samples late found within
+half a sample; wobbling hits pulled within 0.5 ms; a stray hit does not pull the offset; a
+group moves together; its own track and a track with nothing refused.
+
+**Known gaps (warp, quantize, align)**: WSOLA, not a phase vocoder: polyphonic material
+stretched far from 1 can warble, and a strong slow-down (toward ×2) can let a little of an
+attack sound early through the grain before a marker; a marker inside a held tone may make
+one small phase step there. A plan is made on the thread that compiles the plan: the first
+compile after a warp edit of a long item takes a moment (about a quarter second for a
+minute). Edit-group counterparts share a plan only when their files have the same rate.
+Trim limits use the map's extrapolation past its outer markers, so a warped item can be
+trimmed out to where it plays the source's ends at the outer speed. Snap to warp markers
+is not offered, and markers have no context menu of their own (the palette and `⌥`-click
+remove them). A render from a time between samples hears a grain weight a fraction of a
+sample off (under −60 dB). Align uses hits, not waveforms, so its accuracy is the transient
+detector's (within a sample on identical audio, within 0.25 ms on test material); it
+finds one offset per item, not drift. Freeze and render in place keys do not include the
+group's other tracks, whose maps change with the frozen one's anyway (group lock).
+
+**Needs trying by ear (warp, quantize, align)**: stretch quality is for ears only: real
+drums (multi-mic kits quantized with the group, bleed in the overheads and room), picked
+and strummed guitars, bass, and vocals, at small ratios (quantize, ±5 %) and large
+(×0.5, ×2); whether 24 ms grains are the right size; marker drags with a trackpad;
+whether quantize defaults (16ths, 100 %, 50 ms) and align defaults suit real takes; a DI
+lined up with its amp mic.
+
 ## M6 — Open it up
 
 *Make it shareable and hackable.*

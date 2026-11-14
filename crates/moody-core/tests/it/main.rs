@@ -1,6 +1,7 @@
 //! moody-core's integration tests, in one binary: each file a module.
 
 mod actions;
+mod align;
 mod automation;
 mod comps;
 mod crossfades;

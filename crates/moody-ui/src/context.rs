@@ -69,6 +69,7 @@ const ITEM: &[&str] = &[
     "-",
     "item.split_at_transients",
     "item.quantize_transients",
+    "item.align_to_track",
     "item.set_transient_sensitivity",
     "transients.toggle",
     "-",

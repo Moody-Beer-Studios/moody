@@ -576,8 +576,57 @@ All editing is non-destructive: items are windows onto immutable source files.
   *Quantize transients* moves them toward the grid with strength %, a maximum shift, and an
   optional reference track; in an edit group it analyses the group and warps all members
   identically to keep phase.
+
+  **As built (D-9).** *Quantize transients* (`item.quantize_transients`, Item menu, item
+  context menu, palette) works on the selected items with warp markers at the hits (§8
+  says it warps; nothing is sliced). Each hit goes toward the nearest line of a grid (a
+  note value, sixteenths by default, with the song's tempo and signatures) or, given a
+  reference track, the nearest of that track's hits, by the strength (100 % by default),
+  and stays where it is when its target is farther than the maximum shift (50 ms by
+  default): a marker holds it there, so the stretch around the hits that move does not move
+  it either. In an edit group the hits of all the lined-up items are taken together (a hit
+  within 10 ms of an earlier one is that hit: the closest mic decides) and the same map is
+  put on every member, each in its own frame; the group check refuses an edit after which
+  members that had the same map no longer do. A reversed item has no transients and is
+  left out. Transients are found through an item's warp, so they show where they are heard.
 - **Stretch.** Warp markers inside the item, edited in the timeline with the Stretch tool.
   Pitch editing of monophonic audio in the timeline is a later milestone.
+
+  **As built (D-10).** A warp marker is a pair: where in the item it is heard and which
+  second of the source plays there; between markers the source plays at a constant
+  speed, its pitch kept, and the item's edges act as markers (the first edit of the
+  markers pins them, so the audio at an edge stays). The markers are kept in the item's
+  *unwarped frame* (its offset plus the time from its start), so moving, trimming,
+  splitting, slipping, reversing, comps, takes and range operations keep the audio where
+  it was heard without knowing of warping; a split's halves play on into each other. Saved
+  only when set, so older projects are unchanged. A piece may play from a quarter to four
+  times the source's speed. Musical items still move with the tempo and do not stretch
+  (§9). With the Stretch tool (`8`): an edge dragged stretches the whole item (the ratio,
+  "×1.25", beside the pointer while dragging; *Stretch item to*, `item.stretch_to`); a click
+  in the item adds a marker there, on a transient when transients are shown and one is
+  within snap reach (*Add warp marker*); a marker dragged takes the audio under it along
+  while its neighbours stay, held where a piece would pass the speed limits, snapped to
+  the grid (*Move warp marker*); a drag in the body where there is none adds one and
+  drags it, as one step; `⌥`-click on a marker removes it (*Remove warp marker*). *Set
+  stretch ratio* (`item.set_stretch`, 1 = as recorded, 2 = twice as long) and *Clear warp*
+  (`item.clear_warp`, the start keeps playing what it played) are in the Item menu, the
+  item's context menu and the palette with the rest; no keys, as none are named here.
+  Markers are drawn with any tool as lines in the accent colour with a small square at
+  the foot (transients are thin, in the text colour, notched at the top); the waveform is
+  drawn through the map, so what is seen is what is heard; the item says "· ×1.25" after
+  its name when stretched as a whole, else "· warped". All of it is locked to edit groups.
+
+  The stretcher is Moody's own (`moody-dsp` `stretch.rs`, behind the `Stretcher` trait):
+  WSOLA, planned off the audio thread when the plan is compiled and cached between
+  compiles, then played statelessly, two grains of 24 ms overlapping at every output
+  sample, so what is heard anywhere depends on that place alone (seeks, block sizes,
+  renders, freeze and render in place hear the same samples; one setting for playback and
+  renders). Grains are held exactly to the map at its markers and at attacks it finds in
+  the source, which are played once, where the map puts them. An item whose map does not
+  stretch is not stretched at all: it plays as before, to the bit. Counterparts in an edit
+  group share one plan, made from the sum of their files, so every mic is read at the same
+  places and phase is kept; freeze and render in place take the group's other tracks
+  along, silent, to make the same plan.
 - **Range operations.** A range across all tracks can be cut, copied, deleted, duplicated or
   have silence inserted; tempo, signatures, sections, automation and notes ripple with it.
 
@@ -1246,6 +1295,16 @@ the project, run analyses and call actions. Two rules:
   audition, then accept or discard. Accepting is one undo step.
 - Anything useful that does not need a model is a normal action. *Align timing to track* is a
   deterministic transient match; the assistant just knows when to reach for it.
+
+  **As built (O-7).** *Align timing to track* (`item.align_to_track`, Item menu, item
+  context menu, palette) moves the selected items by the one offset that lines up the most
+  of their hits with the reference track's (within 3 ms, searched within 500 ms either
+  way, then refined to the median of what is left between the pairs: to the sample on a
+  copy of the same audio), then, unless `local` is off, pulls each hit still off its partner
+  by up to 20 ms onto it with a warp marker, as quantize does toward a reference track. One
+  undo step; an item is not aligned to its own track; in an edit group the members move and
+  warp together. It reads hits only, so a DI and a mic line up by their attacks, not by
+  cross-correlating the waveforms.
 
 ## 17. Look
 

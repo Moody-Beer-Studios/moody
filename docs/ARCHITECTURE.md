@@ -38,7 +38,7 @@ still to be confirmed by the M0 spikes.
 | Plugin hosting | CLAP first (directly on `clap-sys`), then VST3, then AU | CLAP is the simplest to host well; VST3 is required; AU for Mac-only plugins |
 | File decode / encode | `symphonia`, `hound`, FLAC/MP3/Opus encoders | Pure Rust where possible |
 | Resampling | own windowed-sinc, read by position | Per-source, real-time and offline qualities; no state, so seeks and rate changes cannot drift (sound spike) |
-| Time-stretch | Signalsmith Stretch (MIT) | Good quality, permissive licence |
+| Time-stretch | Moody's own WSOLA in `moody-dsp` (Signalsmith Stretch, MIT, was the plan) | Builds with no C++ and no new dependency; stateless playback gives the same samples wherever playback starts and keeps an edit group's mics in phase; swappable behind `Stretcher` |
 | UI | `wgpu` + immediate-mode toolkit (`egui`) with custom-painted timeline, mixer and editors | Fastest path to a custom canvas with pinch / smooth scroll; the UI is replaceable because it only speaks actions |
 | Scripting | Lua (`mlua`) in-process; JSON-RPC for everything else | Tiny, instant start; external tools use any language |
 | Text formats | JSON for the project, TOML for user-edited files | Diffable, hand-editable where it matters |

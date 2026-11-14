@@ -3,6 +3,7 @@
 //! the CLI and scripts are all frontends to this and have no other way in.
 
 mod actions;
+pub mod align;
 mod args;
 mod automation;
 mod crossfade;

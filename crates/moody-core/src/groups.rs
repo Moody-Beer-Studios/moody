@@ -101,6 +101,7 @@ const LOCKS: &[(&str, Lock)] = &[
     ("item.set_stretch", Sel),
     ("item.stretch_to", Ids(&["item"])),
     ("item.quantize_transients", Sel),
+    ("item.align_to_track", Sel),
 ];
 
 /// The other names of the group actions (see `ActionDef::also`).
