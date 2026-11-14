@@ -1099,6 +1099,109 @@ All editing is non-destructive: items are windows onto immutable source files.
   nothing yet), controller lanes, device maps, MIDI out, export, notes drawn while they
   are recorded. (MIDI comping: see "Comping MIDI" above.)
 
+**As built (I-4, I-5, I-6: hardware out, device maps, controller lanes).** Settled here:
+- **Where controller data lives.** A controller lane is an **automation lane of the track**
+  (§8, X-7) whose target is a MIDI message: a CC (`cc:69`), the pitch bend (`bend`), the
+  pressure (`pressure`) or the program (`program`, with its bank). I-6 says "program change
+  and CC *automation* drawn as lanes", and the live rig is the case it is for: a pedal's
+  preset and snapshot per song section, with no notes at all, should not need MIDI items
+  made to hold three program changes, and a section moved or cut should carry them, as the
+  range operations and section moves already carry automation. So lanes are added with
+  *Add automation lane*, edited with the Select, Draw, Erase and Range tools, written in
+  one undo step each, follow items, and ripple with the time. A track whose automation is
+  **off** sends none of them. The controller events a MIDI item holds (recorded, or from an
+  editor) stay the item's (they move, split, copy and comp with it, right for a part) and
+  play with its notes; they are not drawn in the lanes, which show the track's. A lane and
+  an item's events on the same controller both play; the later message wins.
+- **Hardware out.** A track's MIDI goes to its instrument or, once it is given one, to a
+  hardware port and channel (`midi_out`, *Set where the tracks' MIDI goes*,
+  `track.set_midi_output`): then every message (notes, the items' controller events, its
+  controller lanes) goes there **on that channel**, its instrument gets none, and it needs
+  no instrument. Live thru follows the instrument's rule: an armed track plays what it
+  hears to its port, on its channel, at once (not delayed with the mix: the player hears
+  the device itself). The engine stamps each message with the time the listener hears its
+  place in the song (the buffer's host time, the output's latency, the mix's latency and
+  its frame) and a thread of its own sends it then: `midir` sends at once and takes no
+  time ahead. So a pedal switches on the bar line as it is heard, not a buffer early.
+  Expected jitter: the thread's wake-up (well under a millisecond on an idle Mac) plus
+  CoreMIDI and the cable (a USB MIDI frame is 1 ms); only macOS shares the clock, elsewhere
+  a message leaves when it reaches the thread. Nothing hangs: the notes a track started on
+  its port are ended (note-offs) on a stop, a seek, a loop going round, a mute, a change of
+  what it plays, and when the track leaves the port or the plan; on a stop nothing else is
+  sent (no "all notes off": the design asks for none). On every start, seek and loop the
+  controllers, the bend, the pressure and the program are **chased**: their last values
+  before that place are sent first, the bank and program before the other controllers, so
+  that starting at the chorus puts the pedal on the chorus preset and then its snapshot. At
+  one time a bank and program also go before other controllers. Freezing or rendering in
+  place a track that plays to a port is refused in words ("“Pedal” plays to Helix ch 1: its
+  MIDI leaves Moody, so there is no audio to render…"); a mix or stem render hears nothing
+  of it. A port that is not there sends nothing, and the status line says so ("“Pedal”
+  plays to Helix, which is not there"); outputs are listed again once a second and opened
+  again when they change. MIDI clock, MMC and MTC are not in M5.
+- **Choosing.** The header's MIDI input menu lists, after the inputs, "→ Instrument" and
+  each output port ("→ Helix …"), which then offers its 16 channels in the same place, and
+  the device maps ("No device map", "Map: Example pedal"); what the track has is in the
+  accent colour. The mixer strip's output row says "→ ch 1 · Helix" for such a track, and
+  a click there offers the ports in the palette. *Set the tracks' device map*
+  (`track.set_device_map`) is also in the palette. A port chosen with no channel keeps the
+  track's, or starts on its map's.
+- **Device maps** are TOML files in `device-maps/` in the config folder, one per instrument
+  or pedal, the file's name (without `.toml`) its id, which a track keeps
+  (`device_map`). They are read again whenever one is saved, added or removed. A file with
+  mistakes is used as far as it goes: a controller or program that cannot be used is left
+  out and reported with its file and line where the keymap's and macros' problems are (the
+  status line); a file that is not TOML reports its line and gives no map. Tables the
+  reader does not know (a drum map's) are passed over. Maps are the user's, not the
+  project's; a project names its tracks' maps by id and shows numbers where a map is
+  missing. Moody has two of its own, which a file of the same id replaces: **General MIDI
+  controllers** (`general-midi`: CC 1 Modulation, 2 Breath, 4 Foot controller, 5
+  Portamento time, 7 Volume, 8 Balance, 10 Pan, 11 Expression, 64 Sustain, 65 Portamento,
+  66 Sostenuto, 67 Soft pedal as switches, 91 Reverb send, 93 Chorus send, the bend and the
+  pressure; no programs) and **Example pedal** (`example-pedal`), an example of how a map
+  is written with numbers of no real device. No Helix map is shipped: its numbers could not
+  be checked against Line 6's documentation here, and a wrong one would be worse than none.
+
+  ```toml
+  name = "Example pedal"     # as menus say it; the file's name when left out
+  channel = 1                # where the device listens, 1–16: a port chosen starts there
+
+  [[controller]]
+  cc = 69                    # or message = "bend" / "pressure"
+  name = "Snapshot"
+  kind = "stepped"           # "continuous" (the default), "stepped" or "toggle"
+  values = { 0 = "Clean", 1 = "Crunch", 2 = "Lead" }   # or ["Clean", "Crunch", "Lead"] from min
+  # min = 0                  # the range, when it is not the message's whole one
+  # max = 127
+
+  [[controller]]
+  cc = 11
+  name = "Expression"
+
+  [[program]]
+  number = 12                # 0–127, as sent
+  bank = 0                   # optional: bank select MSB × 128 + LSB, sent before it
+  name = "Big Lead"
+  ```
+- **Controller lanes.** *Add automation lane* on a track that takes or sends MIDI offers
+  first the controllers its map names, by name ("Snapshot", noted "CC 69 · Example
+  pedal"), then the program, the bend and the pressure, then the mix's lanes, then every CC
+  by number. A lane is named after the map ("CC 69 · Snapshot") or the message ("CC 69",
+  "Program", "Pitch bend") and scaled from it: a stepped controller holds whole values over
+  its labelled ones, a toggle its least and most ("Off", "On"), a continuous one moves
+  evenly over its range, a program lane steps through programs (a value holds the bank
+  too: the program alone below 128, else (bank + 1) × 128 + program). *Rename automation
+  lane* (`automation.rename`) overrides its name; an empty name names it after its map
+  again, and choosing another map renames the lanes still named after the old one. Stepped
+  lanes and the program are drawn as **blocks**, one from each change to the next, named
+  as the map names the value ("Clean", "Crunch", "Lead"; "12 · Big Lead", a program the
+  map does not name by its number), the name kept in sight at the left edge; continuous
+  lanes are curves. The header says the value at the playhead the same way. A lane is
+  sent on the first channel to an instrument, on the output's channel to a port. A
+  continuous lane is read every 5 ms between its points and at each point and sends only a
+  changed value: at most one message per controller every 5 ms between points, never the
+  same value twice; a stepped one sends its changes. Before its first point a lane holds
+  that point's value, sent from the start.
+
 ## 11. Mixer and built-in processing
 
 The mixer mirrors the track tree: children sit beside their folder strip inside a tinted

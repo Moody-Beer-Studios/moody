@@ -4,6 +4,7 @@
 pub mod automation;
 mod click;
 pub mod comp;
+pub mod devicemap;
 mod groups;
 mod id;
 pub mod midi;
@@ -24,6 +25,7 @@ pub use automation::{
 };
 pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
 pub use comp::{COMP_FADE, Comp, CompSeg, Crossfade, Envelope, OVERLAP_MIN, Piece, Region};
+pub use devicemap::{Controller, ControllerKind, DeviceMap, ProgramName};
 pub use groups::EditGroup;
 pub use id::{AutoId, CompId, CompositionId, FxId, GroupId, ItemId, LaneId, SectionId, SendId, SetId, SourceId, TrackId};
 pub use midi::{Clip, Control, ControlKind, Midi, MidiIn, MidiOut, Note, PPQ};

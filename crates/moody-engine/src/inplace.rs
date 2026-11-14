@@ -47,7 +47,8 @@ pub fn refusal(project: &Project, track: TrackId) -> Option<String> {
     } else if t.is_click() {
         Some(format!("“{name}” is a click track: its clicks are the song's, not rendered in place"))
     } else {
-        None
+        // A track that plays to a port has no audio of its own.
+        t.props.midi_out.as_ref().map(|out| crate::midi_out::no_audio(name, out))
     }
 }
 

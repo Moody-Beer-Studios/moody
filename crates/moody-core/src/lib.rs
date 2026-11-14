@@ -6,6 +6,7 @@ mod actions;
 pub mod align;
 mod args;
 mod automation;
+pub mod controllers;
 mod crossfade;
 mod frozen;
 mod groups;

@@ -235,7 +235,7 @@ fn all_owners(t: &Txn) -> Vec<AutoOwner> {
 }
 
 /// The lane `text` names: its owner, the owner's automation, and where the lane is in it.
-fn lane_arg(t: &Txn, text: &str) -> Result<(AutoOwner, Automation, usize), Error> {
+pub(crate) fn lane_arg(t: &Txn, text: &str) -> Result<(AutoOwner, Automation, usize), Error> {
     let id: AutoId = text.trim().parse().map_err(|_| Error::Refused(format!("not an automation lane's id: \"{text}\"")))?;
     for owner in all_owners(t) {
         let automation = automation_of(t, owner);
@@ -409,9 +409,13 @@ fn slot_of(t: &Txn, owner: AutoOwner, fx: moody_model::FxId) -> Option<FxSlot> {
 }
 
 /// A new lane of `target` on `owner`, named and scaled after what it moves.
-fn scale(t: &Txn, owner: AutoOwner, target: &AutoTarget) -> Result<AutoLane, Error> {
+pub(crate) fn scale(t: &Txn, owner: AutoOwner, target: &AutoTarget) -> Result<AutoLane, Error> {
     let master = matches!(owner, AutoOwner::Master(_));
     match target {
+        AutoTarget::Cc { .. } | AutoTarget::Bend | AutoTarget::Pressure | AutoTarget::Program => match owner {
+            AutoOwner::Master(_) => Err(Error::Refused("the master sends no MIDI: a controller lane goes on a track".into())),
+            AutoOwner::Track(track) => Ok(crate::controllers::lane(t, track, target)),
+        },
         AutoTarget::Gain => Ok(AutoLane::mix(target.clone(), "Gain")),
         AutoTarget::Pan | AutoTarget::Mute if master => Err(Error::Refused("the master has no pan or mute to automate".into())),
         AutoTarget::Pan => Ok(AutoLane::mix(target.clone(), "Pan")),

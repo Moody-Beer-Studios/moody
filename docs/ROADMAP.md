@@ -858,6 +858,47 @@ right on a sampled piano; the pedal lifted and pressed again at a boundary on in
 with slow releases or half-pedalling; the resets (expression to 127, modulation to 0) on
 real synths and on the Helix; comping a played part by ear against audio takes in a
 group.
+**Done: hardware MIDI out, device maps, controller lanes (I-4, I-5, I-6)** (DESIGN §10, as
+built). A track plays to a port and channel in place of its instrument (header menu, strip
+output row, `track.set_midi_output`), thru included; messages are stamped with the time the
+listener hears them (buffer time, output latency, mix latency) and sent from a thread of
+their own, since `midir` 0.11 sends only at once; note-offs on stop, seek, loop, mute,
+swap and when a track leaves its port; controllers, bend, pressure and the program chased
+on start, seek and loop, bank and program first. Device maps in `device-maps/*.toml`
+(controllers with kinds, ranges and value labels, programs with banks, a channel), read
+live, problems with their lines on the status line, unknown tables passed over; Moody's
+own "General MIDI controllers" and "Example pedal". Controller lanes are track automation
+lanes of a CC, the bend, the pressure or the program: named from the map, renamed, chosen
+by name, stepped ones and programs drawn as named blocks, continuous ones as curves thinned
+to at most a message per 5 ms with no repeats; ranges and section moves carry them. Tests:
+`moody-engine` (`midi_out`: exact bytes and times of notes, CC, bend, a program with its
+bank on the port's channel; output and mix latency; the chorus chased; a loop chased back;
+note-offs on stop, seek, mute, leaving the port and another channel; 148 messages for a
+sweep; automation off; an offline render silent; the simulated output's thru and song; a
+missing port; a CC lane on an instrument), `moody-core` (`controllers`: port, channel and
+map each one undo step and refused in words; lanes named and scaled from a map, held to
+labelled values, renamed; the map's labels and program values; a section moved and a
+range cut and pasted carry the pedal's changes; the document round trip), `moody-ui`
+(`controllers`: the header menu's port, channel and map; a lane chosen by name and drawn
+as named blocks with positions through the layout; a program lane; renaming; a curve's
+value while dragged; a map file with mistakes; the strip's row and the freeze refusal; a
+song's lanes under its sections; the parser's own maps).
+
+**Known gaps (MIDI out, maps, lanes)**: the controller events inside MIDI items are not
+drawn or edited in lanes (the editors' business); no per-lane channel (a lane plays on the
+output's channel, or the first for an instrument); toggles step through every value
+between off and on rather than snapping; device maps are the user's, none per project;
+no Helix map is shipped (its numbers could not be checked offline); the strip's output
+row cuts a long port name; outside macOS a message leaves when it reaches the sending
+thread, up to a buffer early; a ring of 8 192 messages from the audio thread drops what
+does not fit; MIDI clock, MMC and MTC are not built (not in M5).
+
+**Needs trying by hand (MIDI out)**: the Helix (or any pedal) on a real port: does it
+switch presets and snapshots on the beat as heard, at the buffer sizes used, and what
+jitter the thread and USB really give; hot-plugging the pedal while a song plays (listed
+again once a second, opened again, the status line while it is gone); whether the pedal
+wants the program before or after its snapshot CC when both fall on one beat (Moody sends
+the program first); a real synth on a port, notes and bends.
 
 **This completes the live-rig use case: click, stems and pedal automation from one project.**
 

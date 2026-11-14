@@ -357,6 +357,8 @@ impl App {
                     x += 8.0;
                 }
             }
+        } else if super::controllers::blocks(lane) {
+            self.draw_controller_blocks(d, row, lane, colour);
         } else {
             let mut line = Vec::new();
             let mut x = left;

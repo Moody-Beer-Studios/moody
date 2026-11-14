@@ -120,13 +120,18 @@ pub struct TrackProps {
     /// comes in through its instrument. Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midi_in: Option<crate::MidiIn>,
-    /// A hardware port its MIDI goes to as well (I-5). Written only when set.
+    /// A hardware port and channel its MIDI goes to, in place of its instrument (I-5).
+    /// Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midi_out: Option<crate::MidiOut>,
     /// The drum map its MIDI is edited with (I-2), by its name: the editor shows a drum
     /// grid with the map's rows rather than a piano roll. Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drum_map: Option<String>,
+    /// The device map that names its controllers and programs (I-4), by its id: the
+    /// map file's name without `.toml`. Written only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_map: Option<String>,
 }
 
 /// A frozen track: its items through its polarity and fx, rendered once to a file, which
@@ -599,6 +604,7 @@ impl Track {
                 midi_in: None,
                 midi_out: None,
                 drum_map: None,
+                device_map: None,
             },
             lanes: vec![Lane::new("Take 1")],
             comp: Vec::new(),

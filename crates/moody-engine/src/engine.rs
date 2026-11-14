@@ -198,6 +198,7 @@ impl Engine {
         let (processor, mut control) = Processor::new(Arc::new(Plan::empty(48_000.0)));
         let mut midi = crate::midi_io::MidiIo::new(sim.as_ref().map(|s| s.midi.clone()));
         midi.set_heard(control.heard.take());
+        midi.set_out(control.midi_out.take());
         Self {
             real,
             sim,
@@ -844,6 +845,14 @@ impl Engine {
     /// Makes this state of the project what plays. Call it after every change to the
     /// document; playback continues across the swap.
     pub fn set_project(&mut self, project: &Project, composition: CompositionId, media: &Media) {
+        // The hardware ports its tracks play to are opened before the plan plays to them.
+        let mut outputs: Vec<String> = Vec::new();
+        for track in project.composition(composition).map(|c| c.tracks_flat()).unwrap_or_default() {
+            if let Some(out) = track.0.props.midi_out.as_ref().filter(|o| !outputs.contains(&o.port)) {
+                outputs.push(out.port.clone());
+            }
+        }
+        self.midi.want_outputs(outputs);
         self.doc = Some(Doc { project: project.clone(), composition, media: media.clone() });
         self.recompile();
     }
@@ -1242,6 +1251,13 @@ impl Engine {
         if let Some(live) = self.midi.open() {
             self.control.send(Cmd::MidiIn(Some(live)));
         }
+    }
+
+    /// On the simulated devices: what reached the simulated MIDI output port since the
+    /// last call, each message with the time it was to leave, nanoseconds on the device's
+    /// clock (where frame `f` is `f × 10⁹ / sim::RATE`).
+    pub fn sent_midi(&mut self) -> Vec<crate::midi_out::SentMidi> {
+        self.midi.sent()
     }
 
     /// The MIDI ports there are, as last listed: none before `open_midi`.

@@ -143,6 +143,8 @@ pub struct Session {
     installed: Vec<InstalledPlugin>,
     /// The parameters of running plug-ins, by slot, as the frontend last read them.
     plugin_params: HashMap<FxId, Vec<PluginParam>>,
+    /// The device maps the frontend read (I-4), which name controller lanes.
+    device_maps: Vec<moody_model::DeviceMap>,
     /// Changed outside the document's edits since the last save: a plug-in's settings.
     touched: bool,
     /// The stretch of time `range.copy` or `range.cut` took, for `range.paste`. Not saved,
@@ -172,6 +174,8 @@ pub struct Txn<'a> {
     pub installed: &'a [InstalledPlugin],
     /// What the running plug-ins say of their parameters.
     pub plugin_params: &'a HashMap<FxId, Vec<PluginParam>>,
+    /// The device maps there are (I-4).
+    pub device_maps: &'a [moody_model::DeviceMap],
     /// The stretch of time copied, which the range operations read and write.
     pub clipboard: &'a mut Option<crate::ripple::RangeClip>,
     /// The sources analysed so far.
@@ -355,6 +359,7 @@ impl Session {
             held: None,
             installed: Vec::new(),
             plugin_params: HashMap::new(),
+            device_maps: Vec::new(),
             touched: false,
             clipboard: None,
             analysis: HashMap::new(),
@@ -457,6 +462,16 @@ impl Session {
     /// Tells `automation.add` what the plug-in in slot `fx` says of its parameters.
     pub fn set_plugin_params(&mut self, fx: FxId, params: Vec<PluginParam>) {
         self.plugin_params.insert(fx, params);
+    }
+
+    /// Tells the actions which device maps there are (I-4): they name controller lanes
+    /// and give a track its device's channel.
+    pub fn set_device_maps(&mut self, maps: Vec<moody_model::DeviceMap>) {
+        self.device_maps = maps;
+    }
+
+    pub fn device_maps(&self) -> &[moody_model::DeviceMap] {
+        &self.device_maps
     }
 
     /// Goes up by one every time the document changes, undo and redo included.
@@ -573,6 +588,7 @@ impl Session {
             view: &mut self.view,
             installed: &self.installed,
             plugin_params: &self.plugin_params,
+            device_maps: &self.device_maps,
             clipboard: &mut self.clipboard,
             analysis: &self.analysis,
             inverses: Vec::new(),

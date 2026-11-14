@@ -586,6 +586,7 @@ impl App {
                 Some(self.plugins.instruments().into_iter().map(|e| instrument_choice(e, "")).chain([none]).collect())
             }
             ("automation.add", "target") => Some(self.automation_choices()),
+            ("track.set_midi_output", "port") | ("track.set_device_map", "map") => Some(self.midi_out_palette(id)),
             ("track.set_format", "format") => Some(vec![
                 Choice { title: "Mono".into(), note: "one channel, placed by the pan".into(), value: "mono".into() },
                 Choice { title: "Stereo".into(), note: "left and right".into(), value: "stereo".into() },

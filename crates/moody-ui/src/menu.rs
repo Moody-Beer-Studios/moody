@@ -114,7 +114,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "track.set_drum_map",
                 "track.toggle_phase",
             ],
-            &["track.set_output", "track.set_format"],
+            &["track.set_output", "track.set_format", "track.set_midi_output", "track.set_device_map"],
             &["track.freeze", "track.unfreeze", "track.toggle_freeze", "freeze.cancel"],
             &["track.duplicate", "track.duplicate_empty"],
             &["track.move", "track.move_into", "track.move_out", "track.move_to", "track.toggle_folded"],
@@ -226,6 +226,7 @@ pub const IN_PLACE: &[&str] = &[
     // An automation lane, named by its id, and its points: reached from the lane itself,
     // its context menu and the palette.
     "automation.remove",
+    "automation.rename",
     "automation.add_point",
     "automation.set_point",
     "automation.move_points",

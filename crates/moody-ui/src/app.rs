@@ -160,6 +160,11 @@ pub(crate) struct InputMenu {
 pub(crate) enum InputChoice {
     Audio(Input),
     Midi(moody_model::MidiIn),
+    /// Where its MIDI goes (I-5): its instrument, or a port, whose channel is asked next.
+    Out(Option<String>),
+    Channel(String, u8),
+    /// The device map that names its controllers (I-4), or none.
+    Map(Option<String>),
 }
 
 /// The least and the most a track's own row can be high when it has a height of its own:
@@ -340,6 +345,7 @@ pub struct App {
     keymap_checked: f64,
     /// The macros of `macros.toml` (A-4).
     pub(crate) macros: crate::macros::MacroFile,
+    pub(crate) device_maps: crate::devicemaps::DeviceMapFiles,
     /// When the files were last looked at, for all that are watched.
     watch_checked: f64,
     pub(crate) palette: Option<Palette>,
@@ -526,6 +532,7 @@ impl App {
             keymap_seen: None,
             keymap_checked: 0.0,
             macros: Default::default(),
+            device_maps: Default::default(),
             watch_checked: 0.0,
             palette: None,
             context: None,
@@ -577,6 +584,7 @@ impl App {
         };
         app.load_settings();
         app.load_macros();
+        app.load_device_maps();
         app.load_keymap();
         app.engine.set_fx_factory(app.plugins.factory());
         // The devices this machine was set to, opened on the first frame; the monitor
@@ -890,10 +898,13 @@ impl App {
 
     /// Opens the menu of inputs for `track`, hanging from `at`.
     pub(crate) fn open_input_menu(&mut self, track: TrackId, at: egui::Pos2) {
-        let midi = self.session.project().track(track).is_some_and(Track::takes_midi);
+        let midi = self.session.project().track(track).filter(|t| t.takes_midi());
         let choices = match midi {
-            true => self.midi_choices().into_iter().map(InputChoice::Midi).collect(),
-            false => self.input_choices().into_iter().map(InputChoice::Audio).collect(),
+            Some(t) => {
+                let ins = self.midi_choices().into_iter().map(InputChoice::Midi);
+                ins.chain(self.midi_out_choices(t)).collect()
+            }
+            None => self.input_choices().into_iter().map(InputChoice::Audio).collect(),
         };
         self.input_menu = Some(InputMenu { track, at, choices });
     }
@@ -901,7 +912,8 @@ impl App {
     /// The rows of the open input menu, kept inside `within`.
     pub(crate) fn input_menu_rows(&self, within: egui::Rect) -> Vec<(egui::Rect, InputChoice)> {
         let Some(menu) = &self.input_menu else { return Vec::new() };
-        let size = egui::vec2(if menu.choices.iter().any(|c| matches!(c, InputChoice::Midi(_))) { 180.0 } else { 120.0 }, 20.0);
+        let audio = menu.choices.iter().all(|c| matches!(c, InputChoice::Audio(_)));
+        let size = egui::vec2(if audio { 120.0 } else { 210.0 }, 20.0);
         let top = menu.at.y.min(within.bottom() - size.y * menu.choices.len() as f32 - 4.0).max(within.top());
         let left = menu.at.x.min(within.right() - size.x - 4.0);
         let row = |n: usize| egui::Rect::from_min_size(egui::pos2(left, top + n as f32 * size.y), size);
@@ -920,6 +932,16 @@ impl App {
                 let channel = input.channel.map_or(0, |c| c + 1);
                 self.act("track.set_midi_input", json!({ "port": input.port.unwrap_or_default(), "channel": channel }))
             }
+            Some(InputChoice::Out(None)) => self.act("track.set_midi_output", json!({ "port": "" })),
+            // A port: its channel next, in the same place.
+            Some(InputChoice::Out(Some(port))) => {
+                let choices = self.midi_channel_choices(&port);
+                self.input_menu = Some(InputMenu { choices, ..menu });
+            }
+            Some(InputChoice::Channel(port, c)) => {
+                self.act("track.set_midi_output", json!({ "port": port, "channel": c as f64 + 1.0 }))
+            }
+            Some(InputChoice::Map(id)) => self.act("track.set_device_map", json!({ "map": id.unwrap_or_default() })),
             None => {}
         }
     }
@@ -1595,8 +1617,9 @@ impl App {
         let themes = self.theme_problems.iter().map(|p| format!("theme {}: {p}", self.settings.text("theme")));
         let macros = self.macros.problems.iter().map(|p| format!("macros.toml: {p}"));
         let drums = self.drum_map_problems().iter().cloned();
+        let maps = self.device_maps.problems.iter().cloned();
         let keymap = self.keymap.problems.iter().map(|p| format!("keymap.toml: {p}"));
-        keymap.chain(macros).chain(drums).chain(settings).chain(themes).collect()
+        keymap.chain(macros).chain(drums).chain(maps).chain(settings).chain(themes).collect()
     }
 
     /// Writes a setting to the settings file and applies it.
@@ -2056,6 +2079,7 @@ impl App {
         self.keep_view(now, false);
         self.watch_keymap(now);
         self.watch_macros(now);
+        self.watch_device_maps(now);
         self.watch_config(now);
         let drum_maps = self.drum_maps_dir();
         self.editor.maps.watch(&drum_maps, now);

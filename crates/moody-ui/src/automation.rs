@@ -95,6 +95,8 @@ impl App {
             AutoTarget::Pan => track.map(|t| t.props.pan),
             AutoTarget::Mute => track.map(|t| if t.props.mute { 1.0 } else { 0.0 }),
             AutoTarget::Send { send } => track?.props.sends.iter().find(|s| s.id == *send).map(|s| s.gain_db),
+            // A controller has no control of its own: what the device was left at.
+            AutoTarget::Cc { .. } | AutoTarget::Bend | AutoTarget::Pressure | AutoTarget::Program => None,
             AutoTarget::Param { fx, param } => {
                 let slot = chain.iter().find(|s| s.id == *fx)?;
                 match &slot.kind {
@@ -125,8 +127,16 @@ impl App {
         self.automated_value(owner, target).or_else(|| self.control_value(owner, target))
     }
 
-    /// A value of `lane` as its control says it: "−6.0 dB", "L30", a plug-in's own text.
+    /// A value of `lane` as its control says it: "−6.0 dB", "L30", a plug-in's own text; a
+    /// controller's as its track's device map names it ("Lead", "12 · Big Lead").
     pub(crate) fn auto_text(&self, lane: &AutoLane, v: f64) -> String {
+        if lane.target.control().is_some() {
+            let track = self.auto_lane(lane.id).and_then(|(owner, _)| match owner {
+                AutoOwner::Track(id) => Some(id),
+                AutoOwner::Master(_) => None,
+            });
+            return crate::controllers::value_text(track.and_then(|t| self.device_map_of(t)), lane, v);
+        }
         match &lane.target {
             AutoTarget::Gain | AutoTarget::Send { .. } => format!("{} dB", crate::mixer::db_text(v)),
             AutoTarget::Pan => crate::mixer::pan_text(v),
@@ -144,6 +154,7 @@ impl App {
                     }
                 }
             }
+            _ => format!("{v:.0}"),
         }
     }
 
@@ -341,6 +352,14 @@ impl App {
         let Some(track) = tracks.first().filter(|_| one) else { return out };
         let has = |target: &AutoTarget| track.automation.of(target).is_some();
         out.retain(|c| AutoTarget::parse(&c.value).is_none_or(|t| !has(&t)));
+        // A track that plays MIDI: its controllers first, by the names its map gives them.
+        let controllers = self.controller_choices(track);
+        if !controllers.is_empty() {
+            let mix = std::mem::take(&mut out);
+            out = controllers.into_iter().take_while(|c| !c.title.starts_with("CC ")).collect();
+            out.extend(mix);
+            out.extend(self.controller_choices(track).into_iter().filter(|c| c.title.starts_with("CC ")));
+        }
         for send in &track.props.sends {
             let to = project.track(send.to).map_or(String::new(), |t| t.props.name.clone());
             let target = AutoTarget::Send { send: send.id };

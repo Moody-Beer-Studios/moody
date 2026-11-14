@@ -74,6 +74,8 @@ pub fn refusal(project: &Project, track: TrackId) -> Option<String> {
         Some(format!("“{name}” is a folder: freeze the tracks in it"))
     } else if fed {
         Some(format!("“{name}” is fed by sends, which would be heard twice: it cannot be frozen"))
+    } else if let Some(out) = &t.props.midi_out {
+        Some(crate::midi_out::no_audio(name, out))
     } else if t.props.armed {
         Some(format!("“{name}” is armed: disarm it to freeze it"))
     } else if t.items().next().is_none() {

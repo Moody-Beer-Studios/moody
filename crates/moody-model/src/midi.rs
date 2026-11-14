@@ -387,8 +387,26 @@ impl MidiIn {
     }
 }
 
-/// Where a track's MIDI goes besides its instrument: a hardware port and channel (I-5).
-/// Kept in the document for that work; nothing plays to it yet.
+/// The value a program lane keeps for a program (0–127) and its bank: the program alone
+/// when no bank is selected, else `(bank + 1) × 128 + program`, so that one number holds
+/// both and a lane steps through them.
+pub fn program_value(bank: Option<u16>, program: u8) -> f64 {
+    match bank {
+        None => (program & 127) as f64,
+        Some(b) => ((b.min(16383) as u32 + 1) * 128 + (program & 127) as u32) as f64,
+    }
+}
+
+/// The bank (when selected) and program of a program lane's value.
+pub fn program_of(value: f64) -> (Option<u16>, u8) {
+    let v = value.round().max(0.0) as u32;
+    match v < 128 {
+        true => (None, v as u8),
+        false => (Some(((v / 128 - 1).min(16383)) as u16), (v % 128) as u8),
+    }
+}
+
+/// Where a track's MIDI goes in place of its instrument: a hardware port and channel (I-5).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MidiOut {
     pub port: String,

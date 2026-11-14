@@ -128,6 +128,7 @@ impl Rig {
         std::fs::create_dir_all(&dirs).unwrap();
         let _ = std::fs::remove_file(dirs.join("keymap.toml"));
         let _ = std::fs::remove_file(dirs.join("macros.toml"));
+        let _ = std::fs::remove_dir_all(dirs.join("device-maps"));
         let _ = std::fs::remove_file(dirs.join("settings.toml"));
         // What an earlier run chose for the machine (devices, monitor section) is not kept.
         let _ = std::fs::remove_file(dirs.join("settings.json"));

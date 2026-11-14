@@ -597,8 +597,10 @@ impl App {
                         format!("Inputs {}–{} (stereo)", input.first, input.first + input.count - 1)
                     }
                     crate::app::InputChoice::Midi(midi) => midi.label(),
+                    other => self.midi_menu_text(other),
                 };
-                let colour = if current.as_ref() == Some(input) { self.theme.accent } else { self.theme.text };
+                let now = current.as_ref() == Some(input) || track.is_some_and(|t| self.midi_menu_current(t, input));
+                let colour = if now { self.theme.accent } else { self.theme.text };
                 painter.text(
                     pos2(row.left() + 8.0, row.center().y),
                     Align2::LEFT_CENTER,

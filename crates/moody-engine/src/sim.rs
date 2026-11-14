@@ -149,6 +149,7 @@ impl Core {
         processor.stamp(at, OUTPUT_LATENCY_NS);
         processor.process(&mut self.out[..frames * self.outputs], self.outputs);
         self.stats.count(frames as u64, started.elapsed().as_nanos() as u64);
+        self.midi.take_out();
         if let Some(feed) = self.feed.as_mut().filter(|_| !self.input_gone.load(Relaxed)) {
             // The first frame was captured one input latency before it is handed over.
             let first = self.clock as i64 - INPUT_LATENCY_FRAMES;

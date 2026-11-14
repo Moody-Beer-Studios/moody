@@ -25,7 +25,7 @@ impl App {
         if !self.audio {
             return;
         }
-        let takes = self.session.project().all_tracks().iter().any(|t| t.takes_midi());
+        let takes = self.session.project().all_tracks().iter().any(|t| t.takes_midi() || t.props.midi_out.is_some());
         if takes && !self.midi_open {
             self.engine.open_midi();
             self.midi_open = true;
@@ -112,11 +112,23 @@ impl App {
         };
         let composition = self.session.project().composition(self.session.view().composition);
         let tracks = composition.map(|c| c.tracks_flat().into_iter().map(|(t, _)| t).collect::<Vec<_>>()).unwrap_or_default();
-        tracks
-            .into_iter()
-            .filter(|t| t.takes_midi() && t.props.freeze.is_none() && !t.props.fx.iter().any(plays))
+        let mut out: Vec<String> = tracks
+            .iter()
+            .filter(|t| t.takes_midi() && t.props.midi_out.is_none() && t.props.freeze.is_none() && !t.props.fx.iter().any(plays))
             .map(|t| format!("“{}” has no instrument: its MIDI is silent", t.props.name))
-            .collect()
+            .collect();
+        // A port unplugged: the track's MIDI goes nowhere until it is back.
+        for t in tracks.iter().filter(|_| self.midi_open) {
+            if let Some(o) = t.props.midi_out.as_ref().filter(|o| !self.midi_port_there(&o.port)) {
+                out.push(format!("“{}” plays to {}, which is not there", t.props.name, o.port));
+            }
+        }
+        out
+    }
+
+    /// Whether the MIDI output port `name` is there, as last listed.
+    pub(crate) fn midi_port_there(&self, name: &str) -> bool {
+        self.engine.midi_ports().outputs.iter().any(|p| p == name)
     }
 }
 

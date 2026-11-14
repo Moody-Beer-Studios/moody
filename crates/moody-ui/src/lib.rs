@@ -8,6 +8,8 @@ mod automation;
 mod clickedit;
 mod commands;
 mod context;
+mod controllers;
+mod devicemaps;
 mod drummap;
 mod editor;
 mod field;

@@ -587,6 +587,7 @@ pub fn standard() -> Vec<ActionDef> {
     actions.extend(crate::warp::actions());
     actions.extend(crate::quantize::actions());
     actions.extend(crate::align::actions());
+    actions.extend(crate::controllers::actions());
     for action in &mut actions {
         let also = ALSO
             .iter()
@@ -596,6 +597,7 @@ pub fn standard() -> Vec<ActionDef> {
             .chain(crate::warp::ALSO)
             .chain(crate::quantize::ALSO)
             .chain(crate::align::ALSO)
+            .chain(crate::controllers::ALSO)
             .find(|(id, _)| *id == action.id);
         action.also = also.map_or("", |(_, words)| words);
     }

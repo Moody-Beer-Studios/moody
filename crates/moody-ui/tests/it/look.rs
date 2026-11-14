@@ -40,6 +40,18 @@ fn take_lanes_draw_their_rows_and_the_comp() {
 }
 
 #[test]
+fn a_pedal_track_draws_its_program_and_snapshot_as_named_blocks_under_the_sections() {
+    let (mut rig, row, _, snapshot, expression) = crate::controllers::song("look-pedal");
+    rig.stand_at(9.0);
+    rig.look_at("pedal", crate::controllers::pedal_area(&rig, expression));
+    assert_eq!(rig.texts_in(rig.auto_row(snapshot).rect), ["Clean", "Crunch", "Lead"]);
+    // The header's menu: inputs, where the MIDI goes, the maps.
+    rig.click(rig.head(row).input.unwrap().center(), NONE);
+    let rows = rig.app.input_menu();
+    rig.look_at("menu", Rect::from_min_max(rows[0].min - vec2(10.0, 10.0), rows[rows.len() - 1].max + vec2(10.0, 10.0)));
+}
+
+#[test]
 fn the_light_theme_draws() {
     let paths = vec![wav("look-light-one.wav")];
     let mut rig = Rig::open_with_files("look-light", paths, None, Some("theme = \"light\"\n"));

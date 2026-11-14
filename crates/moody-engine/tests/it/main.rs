@@ -15,6 +15,7 @@ mod inplace;
 mod midi;
 mod midi_comps;
 mod midi_input;
+mod midi_out;
 mod midifile;
 mod mix;
 mod outputs;

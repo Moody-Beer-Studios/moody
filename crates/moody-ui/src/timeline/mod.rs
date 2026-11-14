@@ -10,6 +10,7 @@
 
 mod auto;
 mod camera;
+mod controllers;
 mod draw;
 mod fades;
 mod foot;

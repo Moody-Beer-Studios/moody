@@ -178,7 +178,12 @@ impl App {
             // A track in a folder plays through it: there is nothing to choose.
             let slot = track.and_then(|id| self.session.project().slot_of(id));
             let in_folder = slot.is_some_and(|s| matches!(s.parent, moody_model::Parent::Track(_)));
-            if !in_folder {
+            let to_port = track.and_then(|id| self.session.project().track(id)).is_some_and(|t| t.props.midi_out.is_some());
+            if let (false, true, Some(id)) = (in_folder, to_port, track) {
+                // Its MIDI goes to a port (I-5): the row chooses that port and channel.
+                self.select_only(id);
+                self.mixer.press = MixPress::Plus { action: "track.set_midi_output", given: json!({}), rect: strip.output };
+            } else if !in_folder {
                 let given = json!({ "track": chain_arg(track) });
                 self.mixer.press = MixPress::Plus { action: "track.set_output", given, rect: strip.output };
             }

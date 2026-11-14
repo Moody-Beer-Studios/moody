@@ -250,6 +250,7 @@ const AUTOMATION: &[&str] = &[
     "automation.add",
     "automation.toggle",
     "-",
+    "automation.rename",
     "automation.remove",
 ];
 

@@ -13,6 +13,7 @@
 //! output; tests play them with timed messages on the simulated device's clock.
 
 use crate::midi::{Heard, LiveIn, RawMidi};
+use crate::midi_out::{OutMsg, OutThread, SentMidi, port_key};
 use moody_model::{Control, ControlKind, MidiIn, Note, TrackId};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -45,9 +46,26 @@ pub(crate) struct SimMidi {
     ring: Mutex<Option<rtrb::Producer<RawMidi>>>,
     /// The device's clock, frames.
     clock: AtomicU64,
+    /// What the audio thread sends to the ports, and what reached the simulated output.
+    out: Mutex<Option<rtrb::Consumer<OutMsg>>>,
+    sent: Mutex<Vec<SentMidi>>,
 }
 
 impl SimMidi {
+    /// After a buffer: what the audio thread sent to the simulated output port is kept,
+    /// with its time; what went to a port that is not there is lost, as on a real system.
+    pub(crate) fn take_out(&self) {
+        let mut out = lock(&self.out);
+        let Some(out) = out.as_mut() else { return };
+        let ours = port_key(SIM_OUTPUT);
+        let mut sent = lock(&self.sent);
+        while let Ok(m) = out.pop() {
+            if m.port == ours {
+                sent.push(SentMidi { at_ns: m.at_ns, bytes: m.bytes });
+            }
+        }
+    }
+
     /// At the start of a buffer at `clock`: what came in before it goes to the ring.
     pub(crate) fn release(&self, clock: u64, ns: impl Fn(u64) -> u64) {
         self.clock.store(clock, Relaxed);
@@ -130,11 +148,22 @@ pub(crate) struct MidiIo {
     /// The run and playhead move of the last message, and where a standing stretch began.
     last: Option<(u64, u64)>,
     stand: Option<(u64, f64)>,
+    /// The ring of what goes to the ports, until the thread that sends it is started.
+    out_ring: Option<rtrb::Consumer<OutMsg>>,
+    out_thread: Option<OutThread>,
+    /// The output ports the project's tracks play to, and the outputs there were when they
+    /// were last opened.
+    outputs_wanted: Vec<String>,
+    outputs_seen: Vec<String>,
 }
 
 impl MidiIo {
     pub(crate) fn new(sim: Option<Arc<SimMidi>>) -> Self {
         Self {
+            out_ring: None,
+            out_thread: None,
+            outputs_wanted: Vec::new(),
+            outputs_seen: Vec::new(),
             sim,
             real: None,
             ports: MidiPorts::default(),
@@ -153,6 +182,47 @@ impl MidiIo {
 
     pub(crate) fn set_heard(&mut self, heard: Option<rtrb::Consumer<Heard>>) {
         self.heard = heard;
+    }
+
+    /// Where what the audio thread sends to the ports comes out: the simulated output
+    /// takes it at once; for real ports it waits for the thread that sends it.
+    pub(crate) fn set_out(&mut self, ring: Option<rtrb::Consumer<OutMsg>>) {
+        match &self.sim {
+            Some(sim) => *lock(&sim.out) = ring,
+            None => self.out_ring = ring,
+        }
+    }
+
+    /// The output ports the project's tracks play to (I-5): real ones are opened on the
+    /// thread that sends to them, started the first time one is wanted, and opened again
+    /// when the system's outputs change (one plugged in again is another endpoint).
+    pub(crate) fn want_outputs(&mut self, names: Vec<String>) {
+        if names == self.outputs_wanted {
+            return;
+        }
+        self.outputs_wanted = names;
+        self.open_outputs();
+    }
+
+    fn open_outputs(&mut self) {
+        if self.sim.is_some() || self.outputs_wanted.is_empty() && self.out_thread.is_none() {
+            return;
+        }
+        if self.out_thread.is_none() {
+            let Some(ring) = self.out_ring.take() else { return };
+            self.out_thread = OutThread::spawn(ring);
+        }
+        self.ports = self.list();
+        self.outputs_seen = self.ports.outputs.clone();
+        if let Some(thread) = &self.out_thread {
+            thread.open(self.outputs_wanted.clone());
+        }
+    }
+
+    /// What reached the simulated output port since the last call, with when it was to
+    /// leave on the simulated device's clock.
+    pub(crate) fn sent(&self) -> Vec<SentMidi> {
+        self.sim.as_ref().map(|s| std::mem::take(&mut *lock(&s.sent))).unwrap_or_default()
     }
 
     /// The ports there are now: the simulated ones, or the system's.
@@ -188,10 +258,17 @@ impl MidiIo {
     /// Lists the ports again (about once a second while MIDI is wanted, for real ones) and
     /// opens what came or went; what the audio thread should hear then.
     pub(crate) fn refresh(&mut self) -> Option<Box<LiveIn>> {
-        if !self.wanted || self.sim.is_some() {
+        if !self.wanted() || self.sim.is_some() {
             return None;
         }
         let now = self.list();
+        if !self.outputs_wanted.is_empty() && now.outputs != self.outputs_seen {
+            self.open_outputs();
+        }
+        if !self.wanted {
+            self.ports.outputs = now.outputs;
+            return None;
+        }
         if now.inputs == self.open {
             self.ports = now;
             return None;
@@ -200,8 +277,10 @@ impl MidiIo {
         self.open()
     }
 
+    /// Whether the ports are to be listed again now and then: an input is open, or an
+    /// output wanted.
     pub(crate) fn wanted(&self) -> bool {
-        self.wanted
+        self.wanted || !self.outputs_wanted.is_empty()
     }
 
     /// Plays `bytes` on the simulated input port `port`, `after` frames of the device's

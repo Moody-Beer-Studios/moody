@@ -334,6 +334,12 @@ impl App {
                 match (folder, track.props.output) {
                     (Some(folder), _) => (format!("→ {}", folder.props.name), false),
                     (None, Some(o)) => (format!("→ {}", o.label()), missing(o)),
+                    // Its MIDI leaves for a port (I-5): that is where it goes.
+                    (None, None) if track.props.midi_out.is_some() => {
+                        let gone =
+                            self.midi_open && track.props.midi_out.as_ref().is_some_and(|o| !self.midi_port_there(&o.port));
+                        (crate::controllers::output_label(track.props.midi_out.as_ref()), gone)
+                    }
                     (None, None) => ("→ Master".into(), false),
                 }
             }

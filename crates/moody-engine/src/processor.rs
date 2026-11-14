@@ -122,6 +122,8 @@ pub struct Control {
     pub syncs: Option<rtrb::Consumer<Sync>>,
     /// The live MIDI as it was heard, for recording and capture.
     pub heard: Option<rtrb::Consumer<crate::midi::Heard>>,
+    /// What goes to the hardware MIDI ports, each message with its time (`midi_out.rs`).
+    pub midi_out: Option<rtrb::Consumer<crate::midi_out::OutMsg>>,
 }
 
 impl Control {
@@ -228,7 +230,7 @@ impl Processor {
         let (sync_tx, sync_rx) = rtrb::RingBuffer::new(1024);
         let shared = Arc::new(Shared::default());
         let scratch = Box::new(Scratch::new(plan.buses().max(MIN_BUSES)));
-        let (midi, heard) = crate::midi::MidiRt::new();
+        let (midi, heard, midi_out) = crate::midi::MidiRt::new();
         let processor = Self {
             plan,
             anchor: 0.0,
@@ -254,7 +256,9 @@ impl Processor {
             ramps: Box::new(Ramps { gain: [[0.0; MAX_BLOCK]; 2], mute: [[0.0; MAX_BLOCK]; 1], send: [[0.0; MAX_BLOCK]; 1] }),
             midi,
         };
-        (processor, Control { cmds: cmd_tx, retired: ret_rx, shared, syncs: Some(sync_rx), heard: Some(heard) })
+        let control =
+            Control { cmds: cmd_tx, retired: ret_rx, shared, syncs: Some(sync_rx), heard: Some(heard), midi_out: Some(midi_out) };
+        (processor, control)
     }
 
     pub fn pos(&self) -> f64 {
@@ -448,6 +452,11 @@ impl Processor {
                     }
                 }
             }
+            // When the listener hears this block's first frame: the buffer's time, the
+            // output's latency, the frames before it and what the fx delay the mix by.
+            let rate = self.plan.rate;
+            let ahead = |frames: usize| (frames as f64 * 1e9 / rate).round() as u64;
+            self.midi.set_clock(stamp.map(|(at, latency)| (at, at + latency + ahead(done + self.plan.latency))));
             // The input is read whether or not a track hears it, so that it stays fresh.
             let live = match &mut self.monitor {
                 Some(monitor) if monitor.rate() as f64 == self.plan.rate => {
@@ -468,6 +477,8 @@ impl Processor {
                     // SAFETY: the processor's thread runs the plan, one cell at a time.
                     unsafe { fx.cell.get() }.idle();
                 }
+                // Nothing plays to the ports while the transport stands.
+                self.midi.end_ports(true);
                 false
             };
             if self.playing {
@@ -506,6 +517,7 @@ impl Processor {
             }
             done += n;
         }
+        self.midi.set_clock(None);
         self.shared.pos.store(self.pos().to_bits(), Relaxed);
         self.shared.playing.store(self.playing, Relaxed);
         for (slot, now) in self.shared.peak.iter().zip(peak) {
@@ -526,6 +538,7 @@ impl Processor {
         let looping = self.looping;
         let Self { plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, ramps, midi, .. } = self;
         let jumped = midi.begin_block();
+        midi.end_ports(false);
         let transport = crate::midi::transport(&plan.tempo, t0, playing, looping);
         for fx in plan.fx() {
             // SAFETY: the processor's thread runs the plan, one cell at a time.
@@ -548,9 +561,12 @@ impl Processor {
             let (l, r) = bus(here, index);
             let (l, r) = (&mut l[..n], &mut r[..n]);
             own(track, l, r, g, plan.rate, t0, n, items, until, playing, input);
+            if let Some((m, port)) = track.midi.as_ref().and_then(|m| Some((m, m.port?))) {
+                midi.feed_port(m, port, t0, n, plan.rate, items && playing, jumped);
+            }
             let notes = track.midi.as_ref().and_then(|m| {
                 let key = crate::midi::instrument_key(track, m)?;
-                Some((m.instrument, midi.feed(m, key, t0 - track.shift, n, plan.rate, items && playing, until, jumped)))
+                Some((m.instrument?, midi.feed(m, key, t0 - track.shift, n, plan.rate, items && playing, until, jumped)))
             });
             if track.mono {
                 // One channel through the fx, `r` their spare, then on both sides for the pan.

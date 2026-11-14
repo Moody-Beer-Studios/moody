@@ -23,6 +23,7 @@
 //! microphone does. Every event also goes out (`Heard`) with the transport position its
 //! player heard when playing it, for recording and capture.
 
+use crate::midi_out::OutMsg;
 use crate::plan::PlanFx;
 use moody_dsp::midi::{MidiEvent, Transport};
 use moody_model::{ControlKind, LaneId, MidiIn, TempoMap, Track};
@@ -35,10 +36,13 @@ pub(crate) struct PlanEvent {
     pub bytes: [u8; 3],
 }
 
-/// What a track's instrument gets from the plan.
+/// What a track's instrument, or the hardware port it plays to, gets from the plan.
 pub(crate) struct PlanMidi {
-    /// The instrument's place in the track's chain as the plan has it.
-    pub instrument: usize,
+    /// The instrument's place in the track's chain as the plan has it, when its MIDI goes
+    /// there.
+    pub instrument: Option<usize>,
+    /// The hardware port its MIDI goes to instead (I-5): every message on its channel.
+    pub port: Option<PlanPort>,
     pub events: Vec<PlanEvent>,
     /// Of `events`, so that a swap can tell whether what the track plays changed.
     pub hash: u64,
@@ -46,13 +50,29 @@ pub(crate) struct PlanMidi {
     pub thru: Option<MidiIn>,
 }
 
+/// A track's hardware output as the audio thread knows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PlanPort {
+    /// `midi_out::port_key` of its name.
+    pub port: u64,
+    /// What tells its sounding notes apart: the port and the track, with the top bit set,
+    /// which no instance's address has.
+    pub key: usize,
+    /// 0–15: what it plays thru goes there too.
+    pub channel: u8,
+}
+
 /// Messages at the same time: note-offs first, so that a note played again is played
-/// again; then controllers, so that a note hears the controller set with it; then notes.
+/// again; then a bank and its program, so that a pedal loads its preset before a
+/// controller picks its snapshot; then the other controllers, so that a note hears the
+/// controller set with it; then notes.
 fn rank(bytes: [u8; 3]) -> u8 {
-    match bytes[0] & 0xf0 {
-        0x80 => 0,
-        0x90 => 2,
-        _ => 1,
+    match (bytes[0] & 0xf0, bytes[1]) {
+        (0x80, _) => 0,
+        (0xb0, 0 | 32) => 1,
+        (0xc0, _) => 2,
+        (0x90, _) => 4,
+        _ => 3,
     }
 }
 
@@ -71,8 +91,9 @@ fn control_bytes(c: &moody_model::Control) -> ([[u8; 3]; 3], usize) {
     }
 }
 
-/// What `track` gives its instrument, if its chain has one: its MIDI pieces when `heard`
-/// (not muted away, not frozen), and the live input while armed.
+/// What `track` gives its instrument, if its chain has one, or the hardware port it plays
+/// to (whose instrument then hears none): its MIDI pieces and controller lanes when
+/// `heard` (not muted away, not frozen), and the live input while armed.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn plan(
     track: &Track,
@@ -82,7 +103,16 @@ pub(crate) fn plan(
     mutes: &[crate::plan::RecordMute],
     tempo: &TempoMap,
 ) -> Option<PlanMidi> {
-    let instrument = fx.iter().position(|f| f.notes && !f.bypass)?;
+    let out = track.props.midi_out.as_ref().filter(|_| track.props.freeze.is_none());
+    let port = out.map(|o| {
+        let port = crate::midi_out::port_key(&o.port);
+        let track = crate::midi_out::port_key(&track.id.to_string());
+        PlanPort { port, key: (port ^ track.rotate_left(17)) as usize | 1 << (usize::BITS - 1), channel: o.channel & 15 }
+    });
+    let instrument = match port {
+        Some(_) => None,
+        None => Some(fx.iter().position(|f| f.notes && !f.bypass)?),
+    };
     let mut events = Vec::new();
     if heard {
         // What plays is the model's to say (`Track::played_midi`): the comp across takes,
@@ -101,16 +131,26 @@ pub(crate) fn plan(
             events.extend(bytes[..count].iter().map(|b| PlanEvent { secs: c.at, bytes: *b }));
         }
     }
+    if heard {
+        crate::midi_lanes::events(&track.automation, &mut events);
+    }
+    if let Some(out) = out {
+        // A port and a channel: every message on that channel.
+        for e in &mut events {
+            e.bytes[0] = (e.bytes[0] & 0xf0) | (out.channel & 15);
+        }
+    }
     events.sort_by(|a, b| a.secs.total_cmp(&b.secs).then(rank(a.bytes).cmp(&rank(b.bytes))));
-    // FNV-1a over what plays.
+    // FNV-1a over the notes it plays: a change of controllers alone (a lane drawn while
+    // playing) leaves the notes that sound alone.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for e in &events {
+    for e in events.iter().filter(|e| matches!(e.bytes[0] & 0xf0, 0x80 | 0x90)) {
         for byte in e.secs.to_bits().to_le_bytes().into_iter().chain(e.bytes) {
             hash = (hash ^ byte as u64).wrapping_mul(0x100_0000_01b3);
         }
     }
     let thru = track.props.midi_in.clone().filter(|_| track.props.armed && track.props.freeze.is_none());
-    Some(PlanMidi { instrument, events, hash, thru })
+    Some(PlanMidi { instrument, port, events, hash, thru })
 }
 
 /// The transport as a plug-in is told it at `secs`.
@@ -163,14 +203,19 @@ pub struct Heard {
 /// Not a message of any port: the end of a pass of the loop, with where it ended (`Heard`).
 pub(crate) const PASS_END: [u8; 3] = [0xff, 0, 0];
 
-/// The notes an instrument has sounding: those the plan started and those played live.
+/// The notes an instrument, or a track's hardware port, has sounding: those the plan
+/// started and those played live.
 struct Sounding {
-    /// `Arc::as_ptr` of the instance's cell.
+    /// `Arc::as_ptr` of the instance's cell, or `PlanPort::key`.
     key: usize,
+    /// For a port: its `port_key`; else 0.
+    port: u64,
     played: [u128; 16],
     live: [u128; 16],
     flush_played: bool,
     flush_live: bool,
+    /// A port no longer in the plan: its notes are ended at the next block, then it goes.
+    gone: bool,
 }
 
 /// Instruments whose notes are followed; more are played but not followed.
@@ -193,11 +238,22 @@ pub(crate) struct MidiRt {
     /// A start, stop, seek or loop since the last block was mixed.
     jump: bool,
     run: u64,
+    /// To the hardware ports (`midi_out.rs`).
+    out: rtrb::Producer<OutMsg>,
+    /// For the block being mixed: now, and when its first frame is heard, on the device's
+    /// clock. None offline and before a device stamps a buffer: nothing goes to a port.
+    clock: Option<(u64, u64)>,
+}
+
+/// A port's message at the time it is to leave.
+fn send(out: &mut rtrb::Producer<OutMsg>, at_ns: u64, port: u64, bytes: [u8; 3]) {
+    let _ = out.push(OutMsg { at_ns, port, bytes });
 }
 
 impl MidiRt {
-    pub(crate) fn new() -> (Self, rtrb::Consumer<Heard>) {
-        let (heard, out) = rtrb::RingBuffer::new(8192);
+    pub(crate) fn new() -> (Self, rtrb::Consumer<Heard>, rtrb::Consumer<OutMsg>) {
+        let (heard, taken) = rtrb::RingBuffer::new(8192);
+        let (out, sent) = rtrb::RingBuffer::new(crate::midi_out::RING);
         let rt = Self {
             input: None,
             heard,
@@ -207,8 +263,35 @@ impl MidiRt {
             chase: Box::new([u16::MAX; 16 * CHASE]),
             jump: true,
             run: 0,
+            out,
+            clock: None,
         };
-        (rt, out)
+        (rt, taken, sent)
+    }
+
+    /// Where the block about to be mixed is heard: `now` is the device's time for this
+    /// buffer, `heard` when its first frame reaches the listener. None offline.
+    pub(crate) fn set_clock(&mut self, clock: Option<(u64, u64)>) {
+        self.clock = clock;
+    }
+
+    /// Ends the notes of ports no longer in the plan, and, when `all` (the transport stands
+    /// and nothing is mixed), every note a port has sounding. Never allocates.
+    pub(crate) fn end_ports(&mut self, all: bool) {
+        // When the listener hears the block: the sound before it still plays out.
+        let Some((_, heard)) = self.clock else { return };
+        let Self { sounding, buf, out, .. } = self;
+        for s in sounding.iter_mut().filter(|s| s.port != 0 && (s.gone || all)) {
+            buf.clear();
+            offs(buf, &mut s.played, 0);
+            offs(buf, &mut s.live, 0);
+            for e in buf.iter() {
+                send(out, heard, s.port, e.bytes);
+            }
+            s.flush_played = false;
+            s.flush_live = false;
+        }
+        sounding.retain(|s| !s.gone);
     }
 
     /// The transport jumped or started or stopped: what the plan started ends.
@@ -278,18 +361,25 @@ impl MidiRt {
         fn find(plan: &crate::plan::Plan, key: usize) -> Option<&PlanMidi> {
             plan.tracks.iter().find_map(|t| {
                 let midi = t.midi.as_ref()?;
-                (instrument_key(t, midi)? == key).then_some(midi)
+                (sounding_key(t, midi)? == key).then_some(midi)
             })
         }
         for s in &mut self.sounding {
             let (before, after) = (find(old, s.key), find(new, s.key));
             match (before, after) {
+                // A port is still there: what it has sounding is ended first.
+                (_, None) if s.port != 0 => s.gone = true,
                 (_, None) => s.key = 0,
                 (Some(b), Some(a)) => {
-                    s.flush_played |= a.hash != b.hash;
+                    s.flush_played |= a.hash != b.hash || s.gone;
                     s.flush_live |= a.thru.is_none();
+                    s.gone = false;
                 }
-                (None, Some(a)) => s.flush_live |= a.thru.is_none(),
+                (None, Some(a)) => {
+                    s.flush_played |= s.gone;
+                    s.flush_live |= a.thru.is_none();
+                    s.gone = false;
+                }
             }
         }
         self.sounding.retain(|s| s.key != 0);
@@ -310,10 +400,54 @@ impl MidiRt {
         until: f64,
         jumped: bool,
     ) -> &[MidiEvent] {
+        self.gather(midi, key, None, t0, n, rate, playing, until, jumped);
+        &self.buf
+    }
+
+    /// As `feed`, for a track whose MIDI goes to the hardware port `port`: each message
+    /// goes on the ring to the port at the time the listener hears its frame, thru at once.
+    /// Nothing offline.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn feed_port(
+        &mut self,
+        midi: &PlanMidi,
+        port: PlanPort,
+        t0: f64,
+        n: usize,
+        rate: f64,
+        playing: bool,
+        jumped: bool,
+    ) {
+        let Some((now, heard)) = self.clock else { return };
+        let thru = self.gather(midi, port.key, Some(port), t0, n, rate, playing, f64::INFINITY, jumped);
+        let Self { buf, out, .. } = self;
+        for (i, e) in buf.iter().enumerate() {
+            let at = if thru.contains(&i) { now } else { heard + (e.frame as f64 * 1e9 / rate).round() as u64 };
+            send(out, at, port.port, e.bytes);
+        }
+    }
+
+    /// Fills `buf` with what `key` (an instrument, or `port`) gets in the block; where the
+    /// live messages are in it.
+    #[allow(clippy::too_many_arguments)]
+    fn gather(
+        &mut self,
+        midi: &PlanMidi,
+        key: usize,
+        to: Option<PlanPort>,
+        t0: f64,
+        n: usize,
+        rate: f64,
+        playing: bool,
+        until: f64,
+        jumped: bool,
+    ) -> std::ops::Range<usize> {
         let Self { buf, live, input, chase, sounding, .. } = self;
         buf.clear();
         let ports = input.as_ref().map(|i| i.ports.as_slice()).unwrap_or(&[]);
-        let blank = || Sounding { key, played: [0; 16], live: [0; 16], flush_played: false, flush_live: false };
+        let port = to.map_or(0, |p| p.port);
+        let blank =
+            || Sounding { key, port, played: [0; 16], live: [0; 16], flush_played: false, flush_live: false, gone: false };
         if !sounding.iter().any(|s| s.key == key) && sounding.len() < MOST {
             sounding.push(blank());
         }
@@ -335,16 +469,20 @@ impl MidiRt {
         if jumped && playing {
             chase_into(buf, chase, &midi.events[..first]);
         }
+        let thru_from = buf.len();
         if let Some(thru) = &midi.thru {
             for (port, bytes) in live.iter() {
                 let name = ports.get(*port as usize).map_or("", String::as_str);
                 if thru.hears(name, bytes[0] & 15) && buf.len() < EVENTS {
-                    let e = MidiEvent { frame: 0, bytes: *bytes };
+                    // To a port: on its channel.
+                    let status = to.map_or(bytes[0], |p| (bytes[0] & 0xf0) | p.channel);
+                    let e = MidiEvent { frame: 0, bytes: [status, bytes[1], bytes[2]] };
                     mark(&mut s.live, e);
                     buf.push(e);
                 }
             }
         }
+        let thru = thru_from..buf.len();
         if playing {
             let end = v(until);
             for e in &midi.events[first..] {
@@ -363,13 +501,18 @@ impl MidiRt {
                 offs(buf, &mut s.played, end as u32);
             }
         }
-        buf
+        thru
     }
 }
 
 /// What tells an instrument's notes apart across plans: its instance.
 pub(crate) fn instrument_key(track: &crate::plan::PlanTrack, midi: &PlanMidi) -> Option<usize> {
-    track.fx.get(midi.instrument).map(|f| Arc::as_ptr(&f.cell) as *const () as usize)
+    track.fx.get(midi.instrument?).map(|f| Arc::as_ptr(&f.cell) as *const () as usize)
+}
+
+/// What tells the notes a track sounds apart across plans: its instrument, or its port.
+fn sounding_key(track: &crate::plan::PlanTrack, midi: &PlanMidi) -> Option<usize> {
+    midi.port.map(|p| p.key).or_else(|| instrument_key(track, midi))
 }
 
 /// Notes as sounding or not, by their messages.
@@ -395,8 +538,25 @@ fn offs(buf: &mut Vec<MidiEvent>, bits: &mut [u128; 16], frame: u32) {
     }
 }
 
+/// The order the chase sends a channel's slots in: the bank and the program first, so that
+/// a pedal is on its preset before its other controllers (a snapshot) are set; then the
+/// other controllers, the bend and the pressure.
+const CHASE_ORDER: [usize; CHASE] = {
+    let mut order = [0usize; CHASE];
+    (order[0], order[1], order[2]) = (0, 32, 130);
+    let (mut i, mut slot) = (3, 0);
+    while slot < 130 {
+        if slot != 0 && slot != 32 {
+            order[i] = slot;
+            i += 1;
+        }
+        slot += 1;
+    }
+    order
+};
+
 /// The last value of every controller, the bend, the pressure and the program in
-/// `before`, at frame 0: the controllers first, so that a bank comes before its program.
+/// `before`, at frame 0, in `CHASE_ORDER`.
 fn chase_into(buf: &mut Vec<MidiEvent>, chase: &mut [u16; 16 * CHASE], before: &[PlanEvent]) {
     chase.fill(u16::MAX);
     for e in before {
@@ -416,7 +576,7 @@ fn chase_into(buf: &mut Vec<MidiEvent>, chase: &mut [u16; 16 * CHASE], before: &
         chase[ch * CHASE + slot] = value;
     }
     for ch in 0..16u8 {
-        for slot in 0..CHASE {
+        for slot in CHASE_ORDER {
             let value = chase[ch as usize * CHASE + slot];
             if value == u16::MAX || buf.len() >= EVENTS {
                 continue;

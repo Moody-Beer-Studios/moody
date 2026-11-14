@@ -7,7 +7,7 @@
 //! way its control moves (a fader by its law, a frequency by octaves), and a stepped one
 //! holds until the next point.
 
-use crate::{AutoId, Error, FxId, SendId};
+use crate::{AutoId, ControlKind, Error, FxId, SendId};
 use serde::{Deserialize, Serialize};
 
 /// The level a fader at its foot sets: silence, shown as −∞. An action takes only finite
@@ -119,6 +119,15 @@ pub enum AutoTarget {
     /// A parameter of an fx in the chain: a built-in's by its name, a plug-in's by its id
     /// written as a number.
     Param { fx: FxId, param: String },
+    /// A MIDI controller of the track's output (I-4, I-6), 0–127: sent to its instrument,
+    /// or to its hardware port, on the output's channel.
+    Cc { number: u8 },
+    /// The pitch bend, 0–16383, 8192 the centre.
+    Bend,
+    /// Channel pressure, 0–127.
+    Pressure,
+    /// The program, with its bank when it says one (`midi::program_value`).
+    Program,
 }
 
 impl AutoTarget {
@@ -130,6 +139,10 @@ impl AutoTarget {
             AutoTarget::Mute => "mute".into(),
             AutoTarget::Send { send } => format!("send:{send}"),
             AutoTarget::Param { fx, param } => format!("fx:{fx}:{param}"),
+            AutoTarget::Cc { number } => format!("cc:{number}"),
+            AutoTarget::Bend => "bend".into(),
+            AutoTarget::Pressure => "pressure".into(),
+            AutoTarget::Program => "program".into(),
         }
     }
 
@@ -140,7 +153,13 @@ impl AutoTarget {
             "gain" | "volume" | "fader" => return Some(AutoTarget::Gain),
             "pan" => return Some(AutoTarget::Pan),
             "mute" => return Some(AutoTarget::Mute),
+            "bend" | "pitch bend" | "pitchbend" => return Some(AutoTarget::Bend),
+            "pressure" | "aftertouch" => return Some(AutoTarget::Pressure),
+            "program" => return Some(AutoTarget::Program),
             _ => {}
+        }
+        if let Some(n) = text.strip_prefix("cc:").or_else(|| text.strip_prefix("cc")) {
+            return n.trim().parse().ok().filter(|n| *n <= 127).map(|number| AutoTarget::Cc { number });
         }
         if let Some(send) = text.strip_prefix("send:") {
             return send.parse().ok().map(|send| AutoTarget::Send { send });
@@ -156,6 +175,39 @@ impl AutoTarget {
             AutoTarget::Param { fx, .. } => Some(*fx),
             _ => None,
         }
+    }
+
+    /// The MIDI message it sends, when it is a controller lane (I-4).
+    pub fn control(&self) -> Option<ControlKind> {
+        match self {
+            AutoTarget::Cc { number } => Some(ControlKind::Cc(*number)),
+            AutoTarget::Bend => Some(ControlKind::PitchBend),
+            AutoTarget::Pressure => Some(ControlKind::Pressure),
+            AutoTarget::Program => Some(ControlKind::Program { bank: None }),
+            _ => None,
+        }
+    }
+
+    /// The lane of a MIDI message's kind.
+    pub fn of_control(kind: ControlKind) -> AutoTarget {
+        match kind {
+            ControlKind::Cc(number) => AutoTarget::Cc { number },
+            ControlKind::PitchBend => AutoTarget::Bend,
+            ControlKind::Pressure => AutoTarget::Pressure,
+            ControlKind::Program { .. } => AutoTarget::Program,
+        }
+    }
+
+    /// As the lane's header names what it sends when nothing else names it: "CC 69",
+    /// "Pitch bend", "Pressure", "Program".
+    pub fn midi_name(&self) -> Option<String> {
+        Some(match self {
+            AutoTarget::Cc { number } => format!("CC {number}"),
+            AutoTarget::Bend => "Pitch bend".into(),
+            AutoTarget::Pressure => "Pressure".into(),
+            AutoTarget::Program => "Program".into(),
+            _ => return None,
+        })
     }
 }
 
@@ -255,6 +307,14 @@ impl AutoLane {
             AutoTarget::Mute => (Law::Step, 0.0, 1.0),
             _ => (Law::Fader, FADER_FLOOR_DB, FADER_TOP_DB),
         };
+        Self::new(target, name, law, min, max)
+    }
+
+    /// A controller lane (I-4) of `target`, named `name`, in whole values from `min` to
+    /// `max`: a stepped one (a switch, a choice, a program) holds each value until the
+    /// next point, a continuous one moves evenly between them.
+    pub fn controller(target: AutoTarget, name: impl Into<String>, stepped: bool, min: f64, max: f64) -> Self {
+        let law = if stepped { Law::Step } else { Law::Linear };
         Self::new(target, name, law, min, max)
     }
 
