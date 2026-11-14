@@ -286,3 +286,42 @@ fn a_reversed_take_cut_by_a_comp_plays_the_right_part() {
     assert!((piece.source_at(2.0).unwrap() - item.source_at(2.0).unwrap()).abs() < 1e-12);
     assert!((piece.source_at(3.0).unwrap() - item.source_at(3.0).unwrap()).abs() < 1e-12);
 }
+
+#[test]
+fn transients_follow_their_audio_through_range_operations() {
+    let (mut song, id) = drums();
+    song.s.run("range.set", json!({ "start": 2.0, "end": 2.25 })).unwrap();
+    song.s.run("range.delete_time", Value::Null).unwrap();
+    let all = |song: &Song| song.items(0).iter().flat_map(|i| song.s.transients(i).unwrap()).collect::<Vec<_>>();
+    near(&all(&song), &[1.5, 2.25, 3.25]);
+    song.s.run("range.set", json!({ "start": 0.0, "end": 1.0 })).unwrap();
+    song.s.run("range.insert_silence", Value::Null).unwrap();
+    near(&all(&song), &[2.5, 3.25, 4.25]);
+    // Copied and pasted, the copy has its hits where its audio is.
+    song.s.run("range.set", json!({ "start": 2.0, "end": 3.0 })).unwrap();
+    song.s.run("range.copy", Value::Null).unwrap();
+    song.s.view_mut().cursor = 10.0;
+    song.s.run("range.paste", Value::Null).unwrap();
+    near(&all(&song), &[2.5, 3.25, 4.25, 10.5]);
+    assert!(song.s.project().item(id).is_some(), "the piece before the edits keeps the id");
+}
+
+#[test]
+fn reversing_and_splitting_at_transients_leave_the_automation_where_it_is() {
+    let (mut song, id) = drums();
+    let track = song.tracks[0].0;
+    song.s.view_mut().selection.tracks = [track].into();
+    song.s.run("automation.add", json!({ "target": "gain" })).unwrap();
+    let lane = song.s.project().track(track).unwrap().automation.lanes[0].id;
+    for (t, v) in [(1.0, 0.0), (2.0, -12.0), (3.0, 0.0)] {
+        song.s.run("automation.add_point", json!({ "lane": lane.to_string(), "seconds": t, "value": v })).unwrap();
+    }
+    let before = song.s.project().track(track).unwrap().automation.clone();
+    song.select(&[id]);
+    song.s.run("item.split_at_transients", Value::Null).unwrap();
+    assert_eq!(song.items(0).len(), 4);
+    song.s.view_mut().selection.items = song.items(0).iter().map(|i| i.id).collect();
+    song.s.run("item.toggle_reverse", Value::Null).unwrap();
+    assert!(song.items(0).iter().all(|i| i.reversed));
+    assert_eq!(song.s.project().track(track).unwrap().automation, before);
+}

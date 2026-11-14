@@ -4,6 +4,7 @@ mod actions;
 mod automation;
 mod comps;
 mod crossfades;
+mod document;
 mod formats;
 mod freeze;
 mod items;

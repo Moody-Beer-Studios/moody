@@ -68,3 +68,82 @@ fn a_render_after_deleting_time_is_the_render_before_with_that_stretch_taken_out
     assert!(worst < 1e-6, "off by {worst}");
     assert!(before[cut..cut + margin].iter().any(|x| x.abs() > 0.1), "there is sound at the cut to compare");
 }
+
+/// The song with track A's item replaced by two reversed ones, one across each edge of
+/// 3..5 s, so a cut that forgets the direction is heard.
+fn reversed_song() -> (Session, Media) {
+    let (mut s, media) = song();
+    let source = s.project().sources[0].id;
+    let lane = s.project().compositions[0].tracks[0].lanes[0].id;
+    let old = s.project().compositions[0].tracks[0].lanes[0].items[0].id;
+    let mut first = Item::new(source, 1.0, 3.0, 0.5);
+    first.reversed = true;
+    let mut second = Item::new(source, 4.5, 3.5, 4.0);
+    second.reversed = true;
+    second.sensitivity = Some(0.3);
+    s.edit("Reverse", |t| {
+        t.apply(Op::RemoveItem(old))?;
+        t.apply(Op::InsertItem { lane, item: first })?;
+        t.apply(Op::InsertItem { lane, item: second })
+    })
+    .unwrap();
+    (s, media)
+}
+
+/// The largest difference between `after` and what `before` sounds like with `f` mapping
+/// each frame of `after` to one of `before` (None: not compared), stereo frames.
+fn worst(before: &[f32], after: &[f32], f: impl Fn(usize) -> Option<usize>) -> f32 {
+    (0..after.len() / 2)
+        .filter_map(|n| f(n).map(|m| (n, m)))
+        .flat_map(|(n, m)| [(after[2 * n] - before[2 * m]).abs(), (after[2 * n + 1] - before[2 * m + 1]).abs()])
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn reversed_items_across_the_edges_of_a_deleted_range_play_what_they_did_on_either_side() {
+    let (mut s, media) = reversed_song();
+    let before = rendered(&s, &media, 10.0);
+    s.run("range.set", json!({ "start": 3.0, "end": 5.0 })).unwrap();
+    s.run("range.delete_time", Value::Null).unwrap();
+    let after = rendered(&s, &media, 8.0);
+    let at = |secs: f64| (secs * RATE as f64).round() as usize;
+    let (cut, shift, margin) = (at(3.0), at(2.0), 256);
+    let off = worst(&before, &after, |n| match n {
+        n if n + margin < cut => Some(n),
+        n if n > cut + margin => Some(n + shift),
+        _ => None,
+    });
+    assert!(off < 1e-6, "off by {off}");
+    let items = &s.project().compositions[0].tracks[0].lanes[0].items;
+    assert!(items.iter().all(|i| i.reversed), "the pieces stay reversed");
+    assert!(items.iter().any(|i| i.sensitivity == Some(0.3)), "and keep their sensitivity");
+}
+
+#[test]
+fn reversed_items_cut_and_pasted_back_and_duplicated_sound_as_they_did() {
+    let (mut s, media) = reversed_song();
+    let before = rendered(&s, &media, 10.0);
+    let at = |secs: f64| (secs * RATE as f64).round() as usize;
+    let margin = 256;
+    let near = |n: usize, edges: &[usize]| edges.iter().any(|e| n + margin > *e && n < e + margin);
+
+    s.run("range.set", json!({ "start": 3.0, "end": 5.0 })).unwrap();
+    s.run("range.cut", Value::Null).unwrap();
+    s.view_mut().cursor = 3.0;
+    s.run("range.paste", Value::Null).unwrap();
+    let pasted = rendered(&s, &media, 10.0);
+    let off = worst(&before, &pasted, |n| (!near(n, &[at(3.0), at(5.0)])).then_some(n));
+    assert!(off < 1e-6, "cut and pasted back: off by {off}");
+
+    // The same signal again, in a source of its own.
+    let (mut s, media) = reversed_song();
+    s.run("range.set", json!({ "start": 3.0, "end": 5.0 })).unwrap();
+    s.run("range.duplicate", Value::Null).unwrap();
+    let doubled = rendered(&s, &media, 12.0);
+    let off = worst(&before, &doubled, |n| match n {
+        n if near(n, &[at(3.0), at(5.0), at(7.0)]) => None,
+        n if n < at(5.0) => Some(n),
+        n => Some(n - at(2.0)),
+    });
+    assert!(off < 1e-6, "duplicated: off by {off}");
+}

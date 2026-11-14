@@ -20,6 +20,7 @@ mod palette;
 mod project;
 mod ranges;
 mod reverse;
+mod seams;
 mod takes;
 mod tracks;
 mod transients;

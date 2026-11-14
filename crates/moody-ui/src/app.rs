@@ -1732,8 +1732,10 @@ impl App {
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
-        let typed =
-            |event: &&egui::Event| matches!(event, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Paste(_));
+        let typed = |event: &&egui::Event| {
+            use egui::Event::*;
+            matches!(event, Key { .. } | Text(_) | Paste(_) | Copy | Cut | PasteImage(_))
+        };
         let (events, modifiers, focused, dt) = ctx
             .input(|i| (i.events.iter().filter(typed).cloned().collect::<Vec<_>>(), i.modifiers, i.focused, i.stable_dt as f64));
         if self.lane.editing() {
@@ -1766,6 +1768,18 @@ impl App {
             self.context_input(&events);
         } else {
             let mut run = Vec::new();
+            // The window turns ⌘X, ⌘C and ⌘V into clipboard events (egui-winit), sending ⌘V
+            // only when the system clipboard holds something: here they are the keys again.
+            let key = |key| egui::Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers };
+            let events: Vec<egui::Event> = events
+                .into_iter()
+                .map(|event| match event {
+                    egui::Event::Copy => key(Key::C),
+                    egui::Event::Cut => key(Key::X),
+                    egui::Event::Paste(_) | egui::Event::PasteImage(_) => key(Key::V),
+                    event => event,
+                })
+                .collect();
             for event in &events {
                 let egui::Event::Key { key, physical_key, pressed, repeat, modifiers } = event else { continue };
                 // Keys are told apart by where they are, not by what they type: with ⇧ the
@@ -1815,7 +1829,10 @@ impl App {
                 }
             }
             for (id, args) in run {
-                self.run_command(&id, args);
+                match self.range_key_refused(&id) {
+                    Some(why) => self.message = why,
+                    None => self.run_command(&id, args),
+                }
             }
         }
 
@@ -2234,26 +2251,31 @@ impl App {
                 ui.label(egui::RichText::new(notice).color(self.theme.armed).strong().size(11.0));
                 ui.separator();
             }
-            // With the device said in a notice, nothing goes before the first separator.
-            let text = text.trim_start_matches(" · ");
-            ui.label(egui::RichText::new(text).color(self.theme.dim).monospace().size(11.0));
+            // What was just done, and what is wrong with the files, before the standing
+            // state: that is the longest, and gives way at the right edge when the line is
+            // full, so a message is never pushed out of the window.
+            let mut said = Vec::new();
+            if !self.message.is_empty() {
+                said.push(egui::RichText::new(&self.message).color(self.theme.text).size(11.0));
+            }
             let problems = self.config_problems();
             if let Some(first) = problems.first() {
                 let more = match problems.len() - 1 {
                     0 => String::new(),
                     n => format!(" (and {n} more)"),
                 };
-                ui.separator();
-                ui.label(egui::RichText::new(format!("{first}{more}")).color(self.theme.muted).size(11.0));
+                said.push(egui::RichText::new(format!("{first}{more}")).color(self.theme.muted).size(11.0));
             }
             if let Some(why) = self.read_only() {
-                ui.separator();
-                ui.label(egui::RichText::new(why).color(self.theme.text).size(11.0));
+                said.push(egui::RichText::new(why).color(self.theme.text).size(11.0));
             }
-            if !self.message.is_empty() {
+            for text in said {
+                ui.label(text);
                 ui.separator();
-                ui.label(egui::RichText::new(&self.message).color(self.theme.text).size(11.0));
             }
+            // With the device said in a notice, nothing goes before the first separator.
+            let text = text.trim_start_matches(" · ");
+            ui.add(egui::Label::new(egui::RichText::new(text).color(self.theme.dim).monospace().size(11.0)).truncate());
         });
     }
 }

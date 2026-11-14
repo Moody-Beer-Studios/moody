@@ -316,9 +316,19 @@ impl Processor {
     /// Clears the state of every fx and delay line, as a seek or a start does: what plays
     /// next owes nothing to what played before.
     fn reset_graph(&mut self) {
+        let t = self.pos();
         for fx in self.plan.fx() {
             // SAFETY: the processor's thread runs the plan, one cell at a time.
-            unsafe { fx.cell.get() }.reset();
+            let instance = unsafe { fx.cell.get() };
+            // An automated parameter starts where its lane is (the reset ends a built-in's
+            // glide), so a render from inside a curve is the song's render from there.
+            for auto in &fx.autos {
+                if let Some(v) = auto.curve.at(t) {
+                    auto.sent.store(v.to_bits(), Relaxed);
+                    instance.set_param(auto.id, v);
+                }
+            }
+            instance.reset();
         }
         for delay in self.plan.delays() {
             // SAFETY: as above.

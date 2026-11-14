@@ -536,3 +536,100 @@ fn points_on_the_edges_keep_what_arrives_at_the_start_and_what_leaves_the_end() 
         "the point at the start went with the range; the one at its end is at the join"
     );
 }
+
+#[test]
+fn hidden_tracks_ripple_too_and_the_note_says_how_many_changed() {
+    let mut song = song();
+    song.s.view_mut().hidden = [song.keys].into();
+    let over = song.item(song.over).unwrap();
+    song.s.run("range.delete_time", Value::Null).unwrap();
+    // Keys' item over the whole range is cut back to before it and after it, as on a shown track.
+    let keys = song.lane(song.keys);
+    assert_eq!(keys.len(), 2, "{keys:?}");
+    assert_eq!((keys[0].start, keys[0].end()), (over.start, A));
+    assert_eq!((keys[1].start, keys[1].end()), (A, over.end() - (B - A)));
+    assert_eq!(song.s.view().note.as_deref(), Some("1 hidden track changed too"));
+
+    // A hidden track the edit does not reach is not counted.
+    song.s.view_mut().note = None;
+    song.s.run("range.set", json!({ "start": 30.0, "end": 31.0 })).unwrap();
+    song.s.run("range.delete_time", Value::Null).unwrap();
+    assert!(!song.s.view().note.clone().unwrap_or_default().contains("hidden"), "{:?}", song.s.view().note);
+}
+
+#[test]
+fn a_hidden_frozen_track_the_edit_reaches_is_named_in_the_refusal() {
+    let mut song = song();
+    let props = TrackProps {
+        freeze: Some(Freeze { id: SourceId::new(), key: "k".into() }),
+        ..song.s.project().track(song.keys).unwrap().props.clone()
+    };
+    let keys = song.keys;
+    song.s.edit("Freeze", |t| t.apply(Op::SetTrack { id: keys, props })).unwrap();
+    song.s.view_mut().hidden = [song.keys].into();
+    match song.s.run("range.delete_time", Value::Null) {
+        Err(Error::Refused(why)) => assert!(why.starts_with("“Keys” is frozen"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_section_moved_past_a_hidden_track_says_so_once() {
+    let mut song = song();
+    song.s.view_mut().hidden = [song.keys].into();
+    let intro = song.section("Intro");
+    song.s.run("section.move_later", json!({ "id": intro.to_string() })).unwrap();
+    assert_eq!(song.s.view().note.as_deref(), Some("1 hidden track changed too"));
+}
+
+#[test]
+fn an_fx_parameters_lane_ripples_as_the_faders_do() {
+    let mut song = song();
+    song.s.view_mut().selection.tracks = [song.gtr].into();
+    song.s.run("fx.add", json!({ "kind": "utility" })).unwrap();
+    let fx = song.s.project().track(song.gtr).unwrap().props.fx[0].id;
+    song.s.run("automation.add", json!({ "target": format!("fx:{fx}:width") })).unwrap();
+    let lane = song.s.project().track(song.gtr).unwrap().automation.lanes[0].id;
+    for (t, v) in [(2.0, 0.0), (6.0, 1.0), (10.0, 2.0)] {
+        song.s.run("automation.add_point", json!({ "lane": lane.to_string(), "seconds": t, "value": v })).unwrap();
+    }
+    let before = song.s.project().track(song.gtr).unwrap().automation.lanes[0].clone();
+    song.s.run("range.delete_time", Value::Null).unwrap();
+    let after = song.s.project().track(song.gtr).unwrap().automation.lanes[0].clone();
+    for t in times(12.0, &[A]) {
+        let was = if t < A { t } else { t + (B - A) };
+        assert!((after.value_at(t).unwrap() - before.value_at(was).unwrap()).abs() < 1e-9, "at {t}: {:?}", after.points);
+    }
+}
+
+/// The song with a frozen track "Bus" holding a fader lane after the range, and `more`.
+fn with_frozen_bus(more: Option<AutoLane>) -> (Song, TrackId) {
+    let mut song = song();
+    let root = Parent::Composition(song.s.view().composition);
+    let mut bus = Track::new("Bus");
+    let mut gain = AutoLane::mix(AutoTarget::Gain, "Gain");
+    gain.points = vec![AutoPoint::new(9.0, -6.0), AutoPoint::new(12.0, 0.0)];
+    bus.automation.lanes.push(gain);
+    bus.automation.lanes.extend(more);
+    bus.props.freeze = Some(Freeze { id: SourceId::new(), key: "k".into() });
+    let id = bus.id;
+    song.s.edit("Bus", |t| t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 2 }, track: bus })).unwrap();
+    (song, id)
+}
+
+#[test]
+fn a_frozen_tracks_fader_lane_ripples_and_its_fx_lanes_refuse() {
+    // Its file holds the fx, not the fader: the fader's lane moves with the song.
+    let (mut song, id) = with_frozen_bus(None);
+    song.s.run("range.delete_time", Value::Null).unwrap();
+    let points: Vec<f64> = song.s.project().track(id).unwrap().automation.lanes[0].points.iter().map(|p| p.t).collect();
+    assert_eq!(points, [5.0, 8.0]);
+    // An fx's lane is in the frozen file: the edit is refused.
+    let mut width = AutoLane::mix(AutoTarget::Param { fx: FxId::new(), param: "width".into() }, "Utility · Width");
+    width.points = vec![AutoPoint::new(9.0, 1.0)];
+    let (mut song, _) = with_frozen_bus(Some(width));
+    match song.s.run("range.delete_time", Value::Null) {
+        Err(Error::Refused(why)) => assert!(why.starts_with("“Bus” is frozen"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+}

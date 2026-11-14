@@ -140,6 +140,12 @@ fn automation_lanes_draw_under_their_track_beside_take_lanes() {
     assert_eq!(rig.texts_in(rig.auto_row(pan).head), ["Pan", "L100"]);
     // The second track has no takes: its mode control has room on line 2.
     assert_eq!(rig.texts_in(rig.head(1).automation.unwrap()), ["read"]);
+    // The first has its takes control there too, and the mode takes the format's place.
+    let head = rig.head(0);
+    rig.look_at("line-2-with-takes", head.rect);
+    assert_eq!(head.format, None);
+    assert_eq!(rig.texts_in(head.automation.unwrap()), ["read"]);
+    assert!(head.automation.unwrap().right() + 4.0 <= head.takes.unwrap().left(), "{head:?}");
 }
 
 #[test]

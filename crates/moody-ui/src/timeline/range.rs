@@ -7,6 +7,20 @@ use eframe::egui::{self, Align2, FontId, Pos2, Rect, Shape, Stroke, pos2};
 use serde_json::json;
 
 impl App {
+    /// What a key for a range operation says when there is nothing for it to work on,
+    /// where the action alone would do nothing without a word: `⌘C` with items selected
+    /// and no range is the likely case. None when it can run.
+    pub(crate) fn range_key_refused(&self, id: &str) -> Option<String> {
+        const ON_RANGE: [&str; 5] = ["range.cut", "range.copy", "range.delete_time", "range.insert_silence", "range.duplicate"];
+        let title = self.session.action(id)?.title;
+        if ON_RANGE.contains(&id) && self.session.view().range.is_none() {
+            let tool = self.key_label("tool.range").map_or(String::new(), |key| format!(" ({key})"));
+            return Some(format!("{title} works on a time range across all tracks: draw one with the Range tool{tool}"));
+        }
+        (id == "range.paste" && self.session.clipboard().is_none())
+            .then(|| format!("{title}: no time has been copied; Copy time keeps the time range to paste"))
+    }
+
     /// Where the markers of the range's start and end are in the ruler: on their edge, in
     /// the lower half of the ruler.
     pub(crate) fn range_markers(&self, lanes: Rect) -> Option<(Pos2, Pos2)> {

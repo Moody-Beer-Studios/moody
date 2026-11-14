@@ -137,6 +137,11 @@ fn header_layout(
     layout.freeze = place(BUTTON.x);
     layout.format = place(FORMAT_W);
     layout.automation = place(AUTO_W).filter(|_| autos);
+    // Beside the takes control there is room for one of the two words: the mode, used while
+    // playing, takes the place of the format, which is set once (and is in the Track menu).
+    if autos && layout.automation.is_none() {
+        layout.automation = layout.format.take();
+    }
     layout
 }
 

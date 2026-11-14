@@ -416,7 +416,10 @@ impl App {
         let Some(lane) = self.autos.points.as_ref().map(|(lane, _)| *lane) else { return false };
         let points = self.auto_selected(lane);
         self.autos.points = None;
-        if points.is_empty() {
+        // Points of a lane out of sight (its track hidden or folded away, or the lanes not
+        // shown) are not deleted unseen.
+        let shown = self.track_rows().iter().any(|r| r.autos.contains(&lane));
+        if points.is_empty() || !shown {
             return false;
         }
         let list: Vec<String> = points.iter().map(|n| n.to_string()).collect();

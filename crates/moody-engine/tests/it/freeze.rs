@@ -279,3 +279,44 @@ fn a_reversed_item_freezes_as_it_plays_and_reversing_it_makes_the_file_stale() {
     let (diff, peak) = residue(&live, &frozen);
     assert!(peak > 0.1 && diff < 1e-5, "frozen and live differ by {diff} (peak {peak})");
 }
+
+/// The largest difference between the master with Bass live and with it frozen, and the
+/// peak: Bass with a limiter (latency) before a utility whose gain and width are automated,
+/// and with `fader` a lane on its fader too.
+fn automated_bass(fader: bool) -> (f32, f32) {
+    let mut song = Song::new();
+    let utility = fx("utility", &[]);
+    let (gain, width) =
+        (AutoTarget::Param { fx: utility.id, param: "gain".into() }, AutoTarget::Param { fx: utility.id, param: "width".into() });
+    let bass = song.track("Bass", 0.25, 1.0, 1, |p| p.fx = vec![fx("limiter", &[("input", 6.0)]), utility.clone()]);
+    let mut fx_gain = AutoLane::new(gain, "Utility · Gain", Law::Linear, -60.0, 24.0);
+    fx_gain.points = vec![AutoPoint::new(0.3, 0.0), AutoPoint::new(0.6, -18.0), AutoPoint::new(0.9, 3.0)];
+    let mut fx_width = AutoLane::new(width, "Utility · Width", Law::Linear, 0.0, 200.0);
+    fx_width.points = vec![AutoPoint::new(0.4, 100.0), AutoPoint::new(1.0, 0.0)];
+    let mut lanes = vec![fx_gain, fx_width];
+    if fader {
+        let mut lane = AutoLane::mix(AutoTarget::Gain, "Gain");
+        lane.points = vec![AutoPoint::new(0.5, -3.0), AutoPoint::new(1.1, -20.0)];
+        lanes.push(lane);
+    }
+    let automation = Automation { lanes, ..Automation::default() };
+    Op::SetAutomation { owner: AutoOwner::Track(bass), automation }.apply(&mut song.project).unwrap();
+    song.track("Drums", 0.0, 1.5, 7, |_| {});
+    let live = song.master(builtins());
+    let dir = tempfile::tempdir().unwrap();
+    song.freeze(bass, dir.path());
+    residue(&live, &song.master(builtins()))
+}
+
+#[test]
+fn a_frozen_track_with_automated_fx_and_fader_nulls_against_the_live_one() {
+    // The fx's lanes are in the file, read where the live chain reads them.
+    let (diff, peak) = automated_bass(false);
+    assert!(peak > 0.1, "something is heard: {peak}");
+    assert!(diff < 1e-5, "frozen and live differ by {diff} (peak {peak})");
+    // The fader's lane plays live on both. Its gain is ramped between values taken every
+    // 64 frames; live, it is read as late as the limiter's latency, so those frames fall
+    // elsewhere and a corner of the curve is cut a little differently: under −80 dB.
+    let (diff, peak) = automated_bass(true);
+    assert!(diff < 1e-4 * peak, "frozen and live differ by {diff} (peak {peak})");
+}

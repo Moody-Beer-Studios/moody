@@ -133,3 +133,18 @@ fn even_out_brings_the_selected_items_to_one_level() {
     let gains: Vec<f64> = (0..2).map(|row| rig.items(row)[0].gain_db).collect();
     assert!((gains[0] + 6.02).abs() < 0.1 && (gains[1] - 6.02).abs() < 0.1, "{gains:?}");
 }
+
+#[test]
+fn tab_steps_over_the_transients_of_hidden_tracks() {
+    let files = vec![hits_wav("transients-hidden-a.wav", 0.6, 0.25), hits_wav("transients-hidden-b.wav", 0.6, 0.4)];
+    let mut rig = Rig::open("transients-hidden", files);
+    rig.analysed();
+    rig.key(Key::Tab, NONE);
+    rig.key(Key::Tab, NONE);
+    assert!((cursor(&rig) - 0.55).abs() < 0.001, "both tracks' hits: {}", cursor(&rig));
+    rig.on_track(0, "track.hide", serde_json::json!({}));
+    rig.app.session_mut().view_mut().cursor = 0.0;
+    rig.key(Key::Tab, NONE);
+    rig.key(Key::Tab, NONE);
+    assert!((cursor(&rig) - 0.7).abs() < 0.001, "only the shown track's: {}", cursor(&rig));
+}

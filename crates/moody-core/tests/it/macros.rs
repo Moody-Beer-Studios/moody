@@ -197,3 +197,80 @@ fn a_macro_is_enabled_when_its_first_action_is() {
     s.view_mut().selection.items.clear();
     assert!(!m.enabled(&s, "macro.del"));
 }
+
+#[test]
+fn every_m4_edit_can_be_a_step() {
+    let s = session().0;
+    let ids = [
+        "range.cut",
+        "range.copy",
+        "range.paste",
+        "range.delete_time",
+        "range.insert_silence",
+        "range.duplicate",
+        "section.move_to",
+        "section.move_earlier",
+        "section.move_later",
+        "section.duplicate",
+        "section.delete_time",
+        "item.toggle_reverse",
+        "item.split_at_transients",
+        "item.set_transient_sensitivity",
+        "transients.toggle",
+        "cursor.next_transient",
+        "cursor.previous_transient",
+        "track.hide",
+        "track.show",
+        "track.show_only",
+        "track.show_all",
+        "set.save",
+        "set.recall",
+        "automation.add",
+        "automation.set_mode",
+        "automation.add_point",
+        "automation.clear_range",
+        "automation.toggle",
+    ];
+    for id in ids {
+        let def = s.action(id).unwrap_or_else(|| panic!("{id} is not an action"));
+        assert!(matches!(def.run, moody_core::Run::Edit(_)), "{id} cannot be a step");
+    }
+}
+
+#[test]
+fn copy_and_paste_time_in_a_macro_is_one_step_and_a_failure_takes_the_copy_back() {
+    let (mut s, _) = session();
+    let m = macros(&[
+        (
+            "macro.again",
+            "Play it again",
+            vec![
+                step("range.set", json!({ "start": 1.0, "end": 3.0 })),
+                step("range.copy", Value::Null),
+                step("cursor.set", json!({ "seconds": 5.0 })),
+                step("range.paste", Value::Null),
+            ],
+        ),
+        (
+            "macro.broken",
+            "Broken",
+            vec![
+                step("range.set", json!({ "start": 2.0, "end": 4.0 })),
+                step("range.cut", Value::Null),
+                step("select.none", Value::Null),
+                step("item.delete", Value::Null),
+            ],
+        ),
+    ]);
+    s.run_macro(&m, "macro.again").unwrap();
+    assert_eq!(s.undo_title(), Some("Play it again"));
+    let copied = s.clipboard().cloned().expect("the copy is kept");
+    assert_eq!(copied.len, 2.0);
+    let after = s.project().clone();
+    let e = s.run_macro(&m, "macro.broken").unwrap_err();
+    assert!(e.to_string().starts_with("Broken: step 4"), "{e}");
+    assert_eq!(s.project(), &after);
+    assert_eq!(s.clipboard(), Some(&copied), "what was copied before is kept, not the cut's");
+    assert!(s.undo());
+    assert_eq!(items(&s).len(), 1, "one undo takes the paste back");
+}

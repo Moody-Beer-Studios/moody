@@ -322,10 +322,9 @@ fn window(item: &Item, lo: f64, hi: f64) -> Option<Item> {
         return None;
     }
     let mut out = item.clone();
+    // As a split cuts it: a reversed item's stretch is cut from the other end.
+    out.cut_source(item, start, end);
     if start > item.start + NEAR {
-        if let Content::Audio { offset, .. } = &mut out.content {
-            *offset += start - item.start;
-        }
         out.fade_in.len = 0.0;
     }
     if end < item.end() - NEAR {
@@ -392,6 +391,9 @@ pub fn splice(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>) -> Resul
     let mut lane_ids: BTreeSet<LaneId> = t.project().all_tracks().iter().flat_map(|t| t.lanes.iter().map(|l| l.id)).collect();
     let mut changed = Vec::new();
     let mut frozen = Vec::new();
+    // Hidden tracks change too, out of sight, so they are counted to say so.
+    let hidden: BTreeSet<TrackId> = t.view.hidden_tracks(&composition).iter().map(|t| t.id).collect();
+    let mut hidden_changed = 0;
     for (track, _) in composition.tracks_flat() {
         let part = clip.and_then(|c| c.tracks.iter().find(|p| p.track == track.id));
         let new = splice_track(track, at, cut, len, part, clip.is_some(), &bars, &mut taken, &mut lane_ids);
@@ -407,6 +409,9 @@ pub fn splice(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>) -> Resul
             || !same_fx(&new.automation, &track.automation);
         if track.props.freeze.is_some() && content {
             frozen.push(track.props.name.clone());
+        }
+        if hidden.contains(&track.id) && (content || new.automation != track.automation) {
+            hidden_changed += 1;
         }
         changed.push((track.id, new));
     }
@@ -444,8 +449,20 @@ pub fn splice(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>) -> Resul
     for (track_id, new) in changed {
         write_track(t, track_id, new)?;
     }
-    if !notes.is_empty() {
-        t.view.note = Some(notes.join("; "));
+    match hidden_changed {
+        0 => {}
+        1 => notes.push("1 hidden track changed too".into()),
+        n => notes.push(format!("{n} hidden tracks changed too")),
+    }
+    // A section moved is two splices: what the first said stays, and is not said twice.
+    let mut said: Vec<String> = t.view.note.take().map(|n| n.split("; ").map(String::from).collect()).unwrap_or_default();
+    for note in notes {
+        if !said.contains(&note) {
+            said.push(note);
+        }
+    }
+    if !said.is_empty() {
+        t.view.note = Some(said.join("; "));
     }
     Ok(())
 }

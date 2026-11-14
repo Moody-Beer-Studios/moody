@@ -242,6 +242,10 @@ impl App {
             }
             if *title == "View" {
                 let sets = self.set_entries();
+                // Set apart from the actions on sets, as the macros are in theirs.
+                if !sets.is_empty() {
+                    items.push(MenuItem::Separator);
+                }
                 items.extend(sets.iter().map(|entry| self.menu_item(entry, &Value::Null)));
                 placed.extend(sets.iter().map(|entry| entry.id));
             }

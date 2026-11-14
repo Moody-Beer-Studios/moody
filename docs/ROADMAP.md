@@ -519,8 +519,8 @@ mode word reads well beside the format, and the dashed line of an empty lane.
 **Known gaps (automation)**: the master's lanes play and are written from its fader but have
 no row in the timeline; a hosted plug-in's own editor does not write automation (its
 gestures are reported, but not taken as a touch yet); the mixer strip has no mode row (the
-header and the context menu have it); a track with takes shown has no room for the mode on
-line 2. While a pass loops, what it wrote is not heard on the next lap: the lane changes
+header and the context menu have it); a track with takes shown has its mode on line 2 in
+place of the format word. While a pass loops, what it wrote is not heard on the next lap: the lane changes
 when the transport stops. Automation does not follow items moved to another track, comps,
 takes moved between lanes, trims or tempo changes (its points are in seconds); it does
 ripple with the range and section operations (D-5, D-6). A plug-in's own
@@ -634,6 +634,33 @@ the file, not through the track's fx; the reversed-reverb macro waits for render
 multi-mic drum takes (bleed in the overheads and room mics), on picked and strummed
 guitar and on bass; whether 60 % is the right default; Tab with a trackpad user's habits;
 reversed items heard across a split or a comp boundary; evening out scratch vocals by ear.
+
+**Done: the M4 features together.** Each pair that meets was read on both sides and has a
+test where it meets (`moody-ui` `tests/it/window/seams.rs`, `moody-core` `tests/it/document.rs`
+with a project written by the model before M4, and tests beside each feature's own). Fixed:
+range operations cut reversed items from the wrong end (heard after a delete, cut, paste
+or duplicate across one); a macro that failed after Copy or Cut time kept the new copy;
+`Tab` stepped to hidden tracks' transients; Backspace deleted picked automation points of a
+track hidden since; an automated fx parameter glided from the fx's own value at every start
+of playback and of a render (a section's render from inside a curve began off it); the
+real window's `⌘X`/`⌘C`/`⌘V` arrive as clipboard events, which the timeline dropped; the
+range keys said nothing with no range or nothing copied; the action's message was pushed
+off the right of a full status line; a track with takes had no mode control. The status
+line says how many hidden tracks a time edit changed. A test holds that no two built-in
+keys share a chord (`⌃1`…`⌃9` against `⌘1`/`⌘3` off macOS is the known exception) and
+the visibility sets have a group of their own in the View menu.
+
+**Known gaps (the M4 features together)**: `⌘V` sends nothing in the real window when the
+system clipboard holds neither text nor an image (egui turns it into a paste of what is
+there), so *Paste time* is then only in the Edit menu and the palette. On a full status line
+the standing state is cut with "…", which can hide the capture held and the undo title. A
+built-in's automated parameter follows a moving curve within its 20 ms glide, so a section
+rendered from inside a moving curve meets the song's render only after about 0.2 s. A
+frozen track's fader lanes are ramped on a grid the live chain shifts by its latency
+(differences under −80 dB at corners of a curve).
+
+**Needs trying by hand (the M4 features together)**: `⌘X`, `⌘C`, `⌘V` in the real window
+with text and with nothing on the system clipboard, and in a track name being typed.
 
 ## M5 — MIDI and time
 

@@ -68,6 +68,10 @@ One window, four zones. See the *Arrange* artboard.
   panel to this with realistic content at the default height and at the least
   (`tests/it/zone.rs`, `Rig::texts_cut_in_lower_zone`).
 - **Status line** — current context, device and rate, source-rate summary, CPU.
+  **As built (M4).** Notices in the record colour first, then what the last action said,
+  then problems with the config files, then the standing state (device, input, capture
+  held, undo, timings), which gives way with "…" at the right edge when the line is full,
+  so a message is never pushed out of the window.
 
 **A lost device** (E-7) pauses the transport where the audio stopped. A recording in
 progress ends and keeps what came in, as it does when the input alone goes (the performer
@@ -162,6 +166,8 @@ be seen, and *Select all items* leaves hidden tracks out; a drag of items counts
 rows shown, and snapping ignores what is hidden. New tracks are shown. The Render panel
 still lists every track: hidden tracks are in the mix and have stems. Arming a hidden track
 is allowed (it records, as it plays), and the foot says so.
+Hidden tracks are not stepped to by `Tab` and `⇧Tab` (transients), and points picked in an
+automation lane whose track is then hidden or folded away are not deleted by Backspace.
 
 The **foot** is a bar pinned under the headers at the bottom of the timeline, so it stays
 in sight however the list is scrolled: the background's colour under a line, no colour
@@ -558,6 +564,16 @@ All editing is non-destructive: items are windows onto immutable source files.
   - A frozen track that the edit reaches (anything of its own at or after the place) refuses
     the whole edit, naming every such track: "“Bass” and “Keys” are frozen: unfreeze them to
     change the time of the song". A frozen track with nothing after the place is not touched.
+  - Hidden tracks change with the rest, out of sight, so the status line adds how many did
+    ("2 hidden tracks changed too"). A reversed item across an edge is cut from the other
+    end of its stretch, as a split cuts it, so what remains plays as before.
+  - With no time range, `⌘X`, `⌘C`, `⇧⌫`, `⇧⌘E` and `⌥⌘D` say that they work on a range
+    and how to draw one, and `⌘V` with nothing copied says so, rather than nothing: there
+    is no clipboard of items (`⌘D` and `⌥`-drag copy items). The real window turns `⌘X`,
+    `⌘C` and `⌘V` into clipboard events; outside a text field they are the keys again (a
+    known gap: `⌘V` sends nothing when the system clipboard is empty, so the Edit menu's
+    *Paste time* is the way then). In a field being typed in they stay the field's.
+  - A macro that fails after Copy or Cut time gives back what was copied before.
 - **Even out levels.** Select several items → each item's gain moves toward their shared
   loudness by a strength %. Meant for scratch vocals.
 - **Render in place.** Render selected items through the track's FX (with tail) to a new take.
@@ -617,6 +633,15 @@ All editing is non-destructive: items are windows onto immutable source files.
   ("Write automation"), thinned to the points that shape it. An item moved or copied along
   its track takes the automation over it with it; the setting *Automation follows items*
   turns that off.
+
+  Beside a track's takes control line 2 has room for one more word: there the mode takes
+  the place of the format word (still in the Track menu). An fx parameter with a lane starts
+  at its lane's value wherever playback or a render starts, rather than gliding there from
+  the fx's own value, so a render of a section from inside a curve is the song's render
+  from there (a moving parameter of a built-in follows within its 20 ms glide, so the two
+  meet within 0.2 s). A frozen track's file holds its fx lanes exactly; its fader's lanes,
+  played live behind no latency, are ramped on a grid of nodes that falls elsewhere than
+  the live chain's, which cuts a corner of a curve under −80 dB differently.
 
 ## 9. Time: tempo, sections, click
 

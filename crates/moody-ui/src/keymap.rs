@@ -391,6 +391,23 @@ mod tests {
     }
 
     #[test]
+    fn no_two_built_in_bindings_share_a_key() {
+        let binds = builtin();
+        let mut clashes = Vec::new();
+        for (n, a) in binds.iter().enumerate() {
+            for b in &binds[n + 1..] {
+                if a.chord == b.chord && a.when == b.when {
+                    clashes.push(format!("{}: {} and {}", a.chord.spec(), a.action, b.action));
+                }
+            }
+        }
+        // Where Ctrl is the command key, ⌃1…9 are ⌘1…9, and the mixer and the Render panel
+        // keep ⌘1 and ⌘3 (a known gap until M6).
+        let known = |c: &String| !cfg!(target_os = "macos") && c.contains("set.recall");
+        assert!(clashes.iter().all(known), "{clashes:?}");
+    }
+
+    #[test]
     fn chords_are_read_and_written_the_same_way() {
         let chord = Chord::parse("Cmd+Shift+L").unwrap();
         assert_eq!(chord, Chord { cmd: true, ctrl: false, alt: false, shift: true, key: Key::L });

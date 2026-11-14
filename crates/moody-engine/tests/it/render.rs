@@ -869,3 +869,55 @@ fn a_project_preset_finds_a_renamed_track_and_section_by_id_and_any_other_projec
     // A name with a # in it that is no id stays a name.
     assert_eq!(SourceSpec::parse("track:Take #2").unwrap(), SourceSpec::track("Take #2"));
 }
+
+/// The largest difference between a render of `source` over a section from 0.3 s and the
+/// render of the song from there, from `after` frames into it on. Bass has an fx (100 frames
+/// of latency) and a utility, and lanes on its fader and pan; the master has a fader lane;
+/// the utility's gain follows `param`'s points.
+fn section_against_song(param: &[(f64, f64)], master: bool, after: usize) -> f32 {
+    let mut song = Song::new();
+    let src = song.source(RATE, vec![noise(1.0, 5), noise(1.0, 6)]);
+    let utility = fx("utility", &[]);
+    let target = AutoTarget::Param { fx: utility.id, param: "gain".into() };
+    let bass =
+        song.track("Bass", None, Some((src, 1.0)), |p| p.fx = vec![fx("test.late", &[("frames", 100.0)]), utility.clone()]);
+    let lane = |target: AutoTarget, points: &[(f64, f64)]| {
+        let mut lane = match &target {
+            AutoTarget::Param { .. } => AutoLane::new(target, "Utility · Gain", Law::Linear, -60.0, 24.0),
+            _ => AutoLane::mix(target, "Lane"),
+        };
+        lane.points = points.iter().map(|(t, v)| AutoPoint::new(*t, *v)).collect();
+        lane
+    };
+    let lanes = vec![
+        lane(AutoTarget::Gain, &[(0.1, 0.0), (0.9, -24.0)]),
+        lane(AutoTarget::Pan, &[(0.0, -1.0), (1.0, 1.0)]),
+        lane(target, param),
+    ];
+    Op::SetAutomation { owner: AutoOwner::Track(bass), automation: Automation { lanes, ..Automation::default() } }
+        .apply(&mut song.project)
+        .unwrap();
+    let curve = lane(AutoTarget::Gain, &[(0.0, -6.0), (1.0, 0.0)]);
+    song.master(|m| m.automation.lanes.push(curve));
+    let verse = song.section("Verse", 0.3, 0.4);
+    let skip = (0.3 * RATE as f64).round() as usize;
+    let source = if master { From::Master } else { From::Track(bass) };
+    let (whole, _) = song.file(&float(0.0), (source, Range::Song), None);
+    let (part, _) = song.file(&float(0.0), (source, Range::Section(verse)), None);
+    (after..part.len()).map(|n| (part[n] - whole[skip + n]).abs()).fold(0.0, f32::max)
+}
+
+#[test]
+fn a_section_starting_inside_automation_curves_is_the_songs_render_from_there() {
+    // The track's latency is filled from silence at a fresh start: compared after it.
+    for master in [false, true] {
+        // Faders and pan are ramped from the curve itself; a parameter held by its lane
+        // starts there and does not glide from the value the fx has in the document.
+        let worst = section_against_song(&[(0.0, -20.0)], master, 100);
+        assert!(worst < 1e-5, "master {master}: off by {worst}");
+        // A built-in follows a moving parameter with its 20 ms glide, a little behind the
+        // curve, which a fresh start is not yet: the same within 0.2 s.
+        let worst = section_against_song(&[(0.0, 6.0), (1.0, -30.0)], master, RATE as usize / 5);
+        assert!(worst < 1e-5, "master {master}: off by {worst}");
+    }
+}
