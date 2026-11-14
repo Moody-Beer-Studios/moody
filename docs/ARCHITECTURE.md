@@ -76,8 +76,9 @@ Project
 │   ├─ tempo map    points (step | ramp), signatures
 │   ├─ sections[]   name, colour, range
 │   ├─ sets[]       visibility sets: name, the tracks shown (by id)
+│   ├─ groups[]     edit groups: name, the tracks edited as one (by id)
 │   ├─ tracks[]     tree; each: name, colour, format, input, output, fx[], sends[],
-│   │   │           fader, pan, phase, frozen, edit-group flag
+│   │   │           fader, pan, phase, frozen
 │   │   ├─ lanes[]  takes
 │   │   │   └─ items[]   source ref | MIDI | click pattern | composition ref
 │   │   │                position, length, offset, gain, fades, warp markers, timebase

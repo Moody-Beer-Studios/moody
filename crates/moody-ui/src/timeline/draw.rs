@@ -27,6 +27,8 @@ pub(super) struct Paint<'a> {
     /// The times at the left and right edges of the lanes.
     t_left: f64,
     t_right: f64,
+    /// What is selected, with what the edit groups reach (D-7).
+    selected: moody_core::Selection,
 }
 
 impl Paint<'_> {
@@ -87,6 +89,7 @@ impl App {
             scroll_t: self.scroll_t,
             t_left: self.scroll_t,
             t_right: self.scroll_t + lanes.width() as f64 / self.pps,
+            selected: self.session.group_selection(),
         };
         self.draw_backdrop(&d);
         self.draw_row_backs(&d);
@@ -247,7 +250,7 @@ impl App {
     /// selected ones, which go over the items.
     fn draw_comps(&self, d: &Paint, t: &TrackRow, later: &mut Later) -> Vec<Rect> {
         let (track, place, hits) = (t.track, t.place, &d.f.hits);
-        let selection = &self.session.view().selection;
+        let selection = &d.selected;
         let mut outlines = Vec::new();
         for comp in if track.has_takes() { &track.comps[..] } else { &[] } {
             if comp.end <= d.t_left || comp.start >= d.t_right {
@@ -322,7 +325,7 @@ impl App {
         let quiet = props.mute || item.mute;
         let strength = if quiet { 0.4 } else { 1.0 };
         // A take is shown selected in its lane row; here only its comp is.
-        let selected = self.session.view().selection.items.contains(&item.id) && (loose || !track.has_takes());
+        let selected = d.selected.items.contains(&item.id) && (loose || !track.has_takes());
         let x0 = d.to_x(item.start);
         let x1 = d.to_x(item.end());
         let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(x1 - 1.0, y1 - 3.0));

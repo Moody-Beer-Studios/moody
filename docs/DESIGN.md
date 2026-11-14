@@ -510,6 +510,63 @@ All editing is non-destructive: items are windows onto immutable source files.
   (4) a plain split creates no crossfade, only an inaudible anti-click ramp.
 - **Edit groups.** Tracks in a group (typically the children of a Drums folder) receive
   every split, trim, move, stretch and fade together, sample-locked. `⌘G` on a folder toggles it.
+
+  **As built (D-7).** Settled here where the above leaves it open:
+  - A group is a named set of tracks kept with the composition by id (renames and moves
+    keep them; a deleted track drops out), saved, and changed only by undoable actions. A
+    track is in one group at most. `⌘G` (*Group or ungroup tracks for editing*,
+    `group.toggle`) works on the selected tracks, a folder standing for itself and all it
+    holds: none of them grouped makes a new group, named after the folder when one was
+    selected alone, else "Group 1"…; some in one group, the others join it; all in one
+    group, they leave it (a group of fewer than two goes); spread over two groups is
+    refused, naming them. *Take tracks out of their edit group* (`group.remove_tracks`) and
+    *Rename an edit group* (`group.rename`) are in the Track menu and the palette.
+  - Tracks recorded (or captured) together that are in no group yet become one, in the
+    Record step; the setting *Group tracks recorded together* (`group_recorded`, on)
+    turns it off. A track already grouped keeps its group and nothing is regrouped.
+  - A group is shown by a bar 3 points wide in its colour down the left edge of each of its
+    headers, before the indent, so it takes nothing from the name; on tracks next to each
+    other the bars run into one bracket. Not yet in the mixer.
+  - *Suspend or resume edit groups* (`group.toggle_suspended`, `⇧⌘G`) lets every group go
+    for a while, view state like the snap toggle: no undo step, not saved, so a project
+    always opens with its groups at work. Meanwhile the bars are hollow and the status line
+    says "edit groups suspended (⇧⌘G)" in the accent colour. No modifier does it: `⌘`, `⌥`,
+    `⇧` and `⌃` all have a meaning on a drag already.
+  - **Counterparts.** An item's counterparts are the items on the other tracks of its group,
+    on the lane in the same place (the main lane, take 1, take 2…), that start and end
+    within a microsecond of it (far under a sample at any rate). What they play of their
+    files, their gain and their names may differ. Where another track of the group has
+    nothing, it takes no part (a tom track silent through a verse). Where it has something
+    that does not line up, the edit is refused, naming the track: cutting it to fit would
+    split what was not split (P2), and leaving it would break phase. Suspend, line it up or
+    take the track out.
+  - **What is locked.** Everything that decides where and how an item is heard: selecting
+    (a click selects the item and shows its counterparts selected, and a drag on a
+    counterpart drags them all), move and nudge (in time only: a group's items stay on
+    their tracks, and a drag that crosses rows says so), trim of both edges, split (also the
+    Split tool, at the cursor and at transients: every track is cut where the transients of
+    the item that was selected are, never at its own), glue, delete and the Erase tool,
+    duplicate and `⌥`-drag copy, mute and the Mute tool, slip, fades and their shapes and
+    bends, crossfades, reverse, timebase, comp swipes, comp boundaries and their
+    crossfades, a comp's fades, trim and move, moving and copying takes among the lanes of
+    their track, take mute, order and removal, and *Flatten comp*. Not locked: item gain
+    and comp level (the mics are balanced by them), names, transient sensitivity, *Even out
+    item levels*, take names, auditioning, and everything of the track itself (fader, pan,
+    mute, solo, fx, sends, automation). Range operations work on all tracks already.
+  - **Sample-locked.** The window snaps once, on the item under the pointer, and hands the
+    action a distance or a place; every track gets the same numbers, so no track is ever
+    snapped on its own. An edit one track cannot follow is refused as a whole, naming it:
+    a trim stopped by the start of one track's file, a frozen track, a take moved to a track
+    outside the group. There are no partial edits. One undo step per edit, as ever.
+  - **How it is built** (`moody-core/src/groups.rs`). Each action is declared once, by how
+    it finds what it works on: from the selection (the selection's accessors then hand out
+    the counterparts as well), from the selected tracks (their groups' tracks join them for
+    the action), or from ids in its arguments (the action is run once per track, the ids
+    turned into the counterparts', all found before the first run); or free. A test fails
+    while an action of the registry is not declared, so a new action has to say. After a
+    locked edit, a check compares what it did on each track (places, lengths, the change of
+    offset, fades, mute, direction, timebase, pieces made, comps) and refuses the edit if
+    the tracks came apart.
 - **Transients.** Detected on demand per item and cached. `Tab` jumps between them.
   *Quantize transients* moves them toward the grid with strength %, a maximum shift, and an
   optional reference track; in an edit group it analyses the group and warps all members

@@ -661,6 +661,40 @@ frozen track's fader lanes are ramped on a grid the live chain shifts by its lat
 
 **Needs trying by hand (the M4 features together)**: `⌘X`, `⌘C`, `⌘V` in the real window
 with text and with nothing on the system clipboard, and in a track name being typed.
+**Done: edit groups (D-7)** (DESIGN §8 "Edit groups", as built). Groups of tracks by id in
+the composition, saved and undoable: `⌘G` on the selected tracks or a folder makes,
+extends or dissolves one; take out, rename; tracks recorded or captured together become
+one in the Record step (setting `group_recorded`, on). A bar down the left edge of the
+headers shows them, hollow while `⇧⌘G` suspends all groups (view state; the status line
+says so). Every action is declared locked by selection, by tracks or by its id arguments,
+or free (a test keeps the list complete); a locked edit reaches the counterparts (same
+lane place, same start and length within 1 µs) and is checked afterwards, so an edit one
+track cannot follow (a trim past its file, a frozen track, something that does not line
+up) is refused as a whole, naming the track. Gain and comp level stay per track. Proved
+by a seeded run of 900 edits on a kit with takes (move, trim, split, slip, fades, delete,
+duplicate, glue, mute, reverse, gain, comp swipes, take moves, with undo and redo) after
+which every track's items and comps are the same to the bit, and by an engine render of
+two grouped tracks of one noise file in opposite polarity that stays below 10⁻⁶ after 200
+edits while one sample of slip makes it loud. Window tests: drag, drag across rows, trim
+and fade handles, the Split tool, a comp swipe on one track's take, a click selecting the
+counterparts, suspended drag, the refusal said.
+
+**Known gaps (edit groups)**: the mixer shows no group; there is no "group of the selected
+item" selection of tracks; a group is not a folder's property, so moving tracks out of a
+folder keeps them grouped (by design: the group is the recording, not the routing);
+items stacked exactly on each other (a copy dropped on its original) on several tracks
+are paired by what they play and how, and an edit there may be refused where it would be
+safe; *Split items at transients* asks for the transients of every item reached, though
+it cuts by the selected one's; `crossfade.set` and the item context menu's actions work
+through the same locks, but the crossfade handles are tested in the core only; automation
+of the tracks follows their items as each track's setting has it, which can differ.
+
+**Needs trying by hand (edit groups)**: a real multi-mic drum take (kick in and out,
+snare top and bottom, hats, toms, overheads, room) tightened end to end: whether the
+refusals come where they make sense and read well, whether the bar reads as a group at
+a glance beside the tracks' colour bars, whether `⇧⌘G` is found and remembered; the
+reach of a click on a counterpart while other things are selected; by ear, a comp swipe
+and crossfades across the kit (the snare's bleed in the overheads stays in phase).
 
 ## M5 — MIDI and time
 

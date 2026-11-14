@@ -42,7 +42,8 @@ impl App {
     /// selected items and the takes of the selected comps are left out, since they are what
     /// is being dragged.
     pub(crate) fn snap_points(&self, moving: bool, cursor: bool) -> Vec<f64> {
-        let selection = &self.session.view().selection;
+        // What a drag moves, with what the edit groups reach (D-7).
+        let selection = &self.session.group_selection();
         // During a drag, the project as it was before it (`App::rest`).
         let project = self.rest.as_ref().filter(|_| self.session.previewing()).unwrap_or(self.session.project());
         let composition = project.composition(self.session.view().composition);

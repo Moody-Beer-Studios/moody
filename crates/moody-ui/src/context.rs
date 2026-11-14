@@ -137,6 +137,9 @@ const TRACK_HEADER: &[&str] = &[
     "track.show_only",
     "set.save",
     "-",
+    "group.toggle",
+    "group.toggle_suspended",
+    "-",
     "track.delete",
 ];
 const RULER: &[&str] = &[

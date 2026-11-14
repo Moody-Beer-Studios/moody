@@ -506,6 +506,7 @@ impl App {
             2.0,
             tint(t.colour, 1.0, self.theme.bg),
         );
+        self.draw_group_mark(head_clip, rect.left(), t);
         if !track.children.is_empty() {
             // Right when folded, down when open.
             let c = layout.triangle.center();
@@ -562,6 +563,24 @@ impl App {
             };
             head_clip.rect_stroke(mode, 3.0, Stroke::new(1.0, quiet), egui::StrokeKind::Inside);
             head_clip.text(mode.center(), Align2::CENTER_CENTER, now.name(), small.clone(), ink);
+        }
+    }
+
+    /// A track's edit group (D-7): a bar in the group's colour down the header's left edge,
+    /// in the room before the indent, which runs on into the bars of the rows next to it
+    /// that are in the group too, as a bracket. Hollow while groups are suspended.
+    fn draw_group_mark(&self, head_clip: &egui::Painter, left: f32, t: &TrackRow) {
+        let Some((group, n)) = self.session.group_of(t.track.id) else { return };
+        if group.tracks.len() < 2 {
+            return;
+        }
+        let palette = &self.theme.tracks;
+        let colour = tint(palette[(n * 3 + 1) % palette.len().max(1)], 1.0, self.theme.bg);
+        let bar = Rect::from_min_max(pos2(left + 2.0, t.y0), pos2(left + 5.0, t.y1));
+        if self.session.view().groups_suspended {
+            head_clip.rect_stroke(bar.shrink2(egui::vec2(0.0, 2.0)), 1.0, Stroke::new(1.0, colour), egui::StrokeKind::Inside);
+        } else {
+            head_clip.rect_filled(bar, 0.0, colour);
         }
     }
 

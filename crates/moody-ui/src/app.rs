@@ -19,8 +19,8 @@ use crate::viewfile::ViewState;
 use eframe::egui::{self, Key};
 use moody_analysis::{Peaks, content_hash, default_cache_dir};
 use moody_core::{
-    Context, Error, Held, Journal, Lock, Phase, Punch, Recorded, Session, Store, add_captures, add_recordings, new_idea_dir,
-    placement,
+    Context, Error, Held, Journal, Lock, Phase, Punch, Recorded, Session, Store, add_captures_grouped, add_recordings_grouped,
+    new_idea_dir, placement,
 };
 use moody_engine::{Audio, CaptureSpec, Drive, Engine, Event, Hear, Media, Monitor, RecordMute, TakeSpec};
 use moody_model::{Colour, Input, Item, LaneId, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
@@ -1075,7 +1075,7 @@ impl App {
         notes.dedup();
         self.message = notes.join(" · ");
         if !recorded.is_empty()
-            && let Err(e) = add_recordings(&mut self.session, recorded)
+            && let Err(e) = add_recordings_grouped(&mut self.session, recorded, self.settings.text("group_recorded") != "off")
         {
             self.message = e.to_string();
         }
@@ -1140,7 +1140,7 @@ impl App {
             let n = recorded.len();
             let total = secs.round() as u64;
             notes.insert(0, format!("captured {n} take{} ({}:{:02})", if n == 1 { "" } else { "s" }, total / 60, total % 60));
-            if let Err(e) = add_captures(&mut self.session, recorded) {
+            if let Err(e) = add_captures_grouped(&mut self.session, recorded, self.settings.text("group_recorded") != "off") {
                 notes = vec![e.to_string()];
             }
         }
@@ -2249,6 +2249,12 @@ impl App {
             }
             for notice in notices {
                 ui.label(egui::RichText::new(notice).color(self.theme.armed).strong().size(11.0));
+                ui.separator();
+            }
+            // Until they are back, an edit reaches one track of a group (D-7).
+            if self.session.view().groups_suspended {
+                let key = self.key_label("group.toggle_suspended").map(|k| format!(" ({k})")).unwrap_or_default();
+                ui.label(egui::RichText::new(format!("edit groups suspended{key}")).color(self.theme.accent).strong().size(11.0));
                 ui.separator();
             }
             // What was just done, and what is wrong with the files, before the standing

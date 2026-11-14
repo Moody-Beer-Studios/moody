@@ -250,7 +250,7 @@ fn name(project: &Project, track: TrackId) -> String {
 
 fn mismatch(project: &Project, member: TrackId, of: TrackId) -> Error {
     Error::Refused(format!(
-        "“{}” has something here that does not line up with “{}”, its edit group: {SUSPEND}",
+        "“{}” has an item here that does not line up with the one on “{}” (same edit group): {SUSPEND}",
         name(project, member),
         name(project, of)
     ))
@@ -704,12 +704,7 @@ fn toggle(t: &mut Txn, _: &Args) -> Result<(), Error> {
             let folder =
                 (selected.len() == 1).then(|| composition.tracks_flat().into_iter().find(|(tr, _)| selected.contains(&tr.id)));
             let folder = folder.flatten().filter(|(tr, _)| !tr.children.is_empty()).map(|(tr, _)| tr.props.name.clone());
-            let taken = |name: &str| groups.iter().any(|g| g.name.eq_ignore_ascii_case(name));
-            let name = match folder.filter(|n| !taken(n)) {
-                Some(name) => name,
-                None => (1..).map(|n| format!("Group {n}")).find(|n| !taken(n)).expect("a free name"),
-            };
-            let group = EditGroup::new(name, tracks);
+            let group = EditGroup::new(free_name(groups, folder), tracks);
             edit_groups(t, |groups| groups.push(group))
         }
         1 => {
@@ -729,6 +724,28 @@ fn toggle(t: &mut Txn, _: &Args) -> Result<(), Error> {
             )))
         }
     }
+}
+
+/// `wanted` when no group has it, else the first of "Group 1", "Group 2"… that is free.
+fn free_name(groups: &[EditGroup], wanted: Option<String>) -> String {
+    let taken = |name: &str| groups.iter().any(|g| g.name.eq_ignore_ascii_case(name));
+    match wanted.filter(|n| !taken(n)) {
+        Some(name) => name,
+        None => (1..).map(|n| format!("Group {n}")).find(|n| !taken(n)).expect("a free name"),
+    }
+}
+
+/// Makes the tracks of one recording an edit group (ROADMAP M4: tracks recorded together
+/// are grouped), when there are two or more and none of them is in a group already: a
+/// track that is keeps its group, and the others are left as they are, never regrouped
+/// behind the user's back.
+pub(crate) fn group_recorded(t: &mut Txn, tracks: Vec<TrackId>) -> Result<(), Error> {
+    let groups = &t.composition().props.groups;
+    if tracks.len() < 2 || tracks.iter().any(|id| groups.iter().any(|g| g.tracks.contains(id))) {
+        return Ok(());
+    }
+    let group = EditGroup::new(free_name(groups, None), tracks);
+    edit_groups(t, |groups| groups.push(group))
 }
 
 fn walk(track: &Track, out: &mut Vec<TrackId>) {

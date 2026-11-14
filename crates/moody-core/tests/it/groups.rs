@@ -493,3 +493,45 @@ fn after_a_long_random_run_of_edits_every_track_of_the_group_is_still_the_same_t
         assert!(done > 150, "most edits are made, not refused: {done} of 300");
     }
 }
+
+#[test]
+fn a_crossfade_moved_or_set_on_one_track_is_moved_or_set_on_all() {
+    let mut k = grouped();
+    // A second item on each, from 8.6 s, over the end of the first: a crossfade on each.
+    for id in [k.kick, k.snare, k.oh] {
+        let (lane, source) = (track(&k.s, id).lanes[0].id, items(&k.s, id)[0].source().unwrap());
+        let item = Item::new(source, 8.6, 3.0, 9.1);
+        k.s.edit("Overlap", |t| t.apply(Op::InsertItem { lane, item })).unwrap();
+    }
+    let earlier = items(&k.s, k.snare)[0].id;
+    k.s.run("crossfade.set", json!({ "earlier": earlier.to_string(), "start": 8.4, "end": 9.0 })).unwrap();
+    assert_locked(&k, "crossfade moved");
+    assert_eq!(items(&k.s, k.oh)[1].start, 8.4);
+    let both: std::collections::BTreeSet<ItemId> = items(&k.s, k.kick).iter().map(|i| i.id).collect();
+    k.s.view_mut().selection.items = both;
+    k.s.run("crossfade.set_shape", json!({ "shape": "linear" })).unwrap();
+    k.s.run("crossfade.set_length", json!({ "seconds": 0.3 })).unwrap();
+    assert_locked(&k, "crossfade set");
+    assert_eq!(items(&k.s, k.snare)[1].fade_in.shape, FadeShape::Linear);
+}
+
+#[test]
+fn tracks_recorded_together_become_a_group_in_the_same_step_unless_one_is_grouped() {
+    let mut k = kit();
+    let take =
+        |track: TrackId| Recorded { track, source: source(&format!("take {track}")), file_start: 0.0, from: 10.0, until: 12.0 };
+    moody_core::add_recordings_grouped(&mut k.s, vec![take(k.kick), take(k.snare)], true).unwrap();
+    assert_eq!(groups(&k.s).len(), 1);
+    assert_eq!(groups(&k.s)[0].tracks, vec![k.kick, k.snare]);
+    assert_eq!(k.s.undo_title(), Some("Record"));
+    k.s.undo();
+    assert!(groups(&k.s).is_empty(), "one step");
+    k.s.redo();
+    // Snare is grouped: recording it with OH leaves both as they are.
+    moody_core::add_recordings_grouped(&mut k.s, vec![take(k.snare), take(k.oh)], true).unwrap();
+    assert_eq!(groups(&k.s).len(), 1);
+    // The setting off, or one track alone: no group.
+    moody_core::add_recordings_grouped(&mut k.s, vec![take(k.oh), take(k.bass)], false).unwrap();
+    moody_core::add_recordings_grouped(&mut k.s, vec![take(k.bass)], true).unwrap();
+    assert_eq!(groups(&k.s).len(), 1);
+}

@@ -204,6 +204,8 @@ fn builtin() -> Vec<Bind> {
         ("ctrl+h", "track.hide", Value::Null),
         ("ctrl+0", "track.show_all", Value::Null),
         ("cmd+alt+v", "set.save", Value::Null),
+        ("cmd+g", "group.toggle", Value::Null),
+        ("cmd+shift+g", "group.toggle_suspended", Value::Null),
     ];
     binds.extend(fixed.into_iter().map(|(key, action, args)| (key.to_string(), action.to_string(), args)));
     // The visibility sets by their place (T-8).

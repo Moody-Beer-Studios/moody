@@ -80,6 +80,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["track.freeze", "track.unfreeze", "track.toggle_freeze", "freeze.cancel"],
             &["track.duplicate", "track.duplicate_empty"],
             &["track.move", "track.move_into", "track.move_out", "track.move_to", "track.toggle_folded"],
+            &["group.toggle", "group.remove_tracks", "group.rename", "group.toggle_suspended"],
             &["fx.add", "send.add", "master.set_gain", "plugins.rescan", "fx.close_editors"],
             &["track.delete"],
         ],

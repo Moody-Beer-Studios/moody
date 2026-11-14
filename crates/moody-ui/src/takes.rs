@@ -455,6 +455,8 @@ impl App {
         colour: [u8; 3],
     ) {
         let regions = track.regions();
+        // With what the edit groups reach (D-7).
+        let selected = self.session.group_selection();
         let audition = self.session.view().audition;
         let sub_h = row.sub;
         let to_x = |t: f64| self.x_of(c.lanes, t);
@@ -531,7 +533,7 @@ impl App {
                 }
                 self.draw_transients(mesh, item, r, span);
                 // After the heard parts, which would otherwise cover it.
-                if self.session.view().selection.items.contains(&item.id) {
+                if selected.items.contains(&item.id) {
                     c.lane_clip.rect_stroke(r, 3.0, Stroke::new(1.0, self.theme.accent), StrokeKind::Inside);
                 }
             }

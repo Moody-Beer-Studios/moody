@@ -104,19 +104,31 @@ pub fn placement(file_start: f64, secs: f64, from: f64, until: f64) -> Option<Pl
 /// holds outside that stays behind its edges and can be dragged out (R-4). Recorded over
 /// existing items, or on a track that has takes, it goes on a new take lane (R-5).
 pub fn add_recordings(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
-    add(session, "Record", takes)
+    add(session, "Record", takes, false)
+}
+
+/// As `add_recordings`; with `group`, tracks recorded together that are in no edit group
+/// become one, in the same undo step (D-7), as the setting `group_recorded` has it.
+pub fn add_recordings_grouped(session: &mut Session, takes: Vec<Recorded>, group: bool) -> Result<Vec<ItemId>, Error> {
+    add(session, "Record", takes, group)
 }
 
 /// Adds what a capture handed out (R-7) as `add_recordings` adds a recording, as one undo
 /// step named "Capture": in the order given, so that where stretches overlap on a track
 /// each later one is the next take and the comp plays the last one played.
 pub fn add_captures(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
-    add(session, "Capture", takes)
+    add(session, "Capture", takes, false)
 }
 
-fn add(session: &mut Session, title: &str, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
+/// As `add_captures`, grouping as `add_recordings_grouped` does.
+pub fn add_captures_grouped(session: &mut Session, takes: Vec<Recorded>, group: bool) -> Result<Vec<ItemId>, Error> {
+    add(session, "Capture", takes, group)
+}
+
+fn add(session: &mut Session, title: &str, takes: Vec<Recorded>, group: bool) -> Result<Vec<ItemId>, Error> {
     session.edit(title, |t| {
         let mut added = Vec::new();
+        let mut tracks: Vec<TrackId> = Vec::new();
         for take in takes {
             let Some(track) = t.project().track(take.track) else { continue };
             let Some(Placement { start, len, offset }) = placement(take.file_start, take.source.secs(), take.from, take.until)
@@ -129,6 +141,9 @@ fn add(session: &mut Session, title: &str, takes: Vec<Recorded>) -> Result<Vec<I
             let over = track.lanes[0].items.iter().any(|i| i.start < item.end() && i.end() > item.start);
             let (lane, as_take) = (track.lanes[0].id, over || track.has_takes());
             added.push(item.id);
+            if !tracks.contains(&take.track) {
+                tracks.push(take.track);
+            }
             t.apply(Op::AddSource(take.source))?;
             if as_take {
                 crate::takes::record_take(t, take.track, item)?;
@@ -140,6 +155,9 @@ fn add(session: &mut Session, title: &str, takes: Vec<Recorded>) -> Result<Vec<I
             return Err(Error::Refused("nothing was recorded".into()));
         }
         t.view.selection.items = added.iter().copied().collect();
+        if group {
+            crate::groups::group_recorded(t, tracks)?;
+        }
         Ok(added)
     })
 }

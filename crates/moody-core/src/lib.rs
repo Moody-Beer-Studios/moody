@@ -31,7 +31,9 @@ pub use journal::Journal;
 pub use levels::loudness;
 pub use lock::{Held, Lock, host_name};
 pub use macros::{MACRO_PREFIX, Macro, MacroStep, Macros, Planned};
-pub use record::{Phase, Placement, Punch, Recorded, add_captures, add_recordings, placement};
+pub use record::{
+    Phase, Placement, Punch, Recorded, add_captures, add_captures_grouped, add_recordings, add_recordings_grouped, placement,
+};
 pub use ripple::{RangeClip, TrackClip};
 pub use session::{Change, InstalledPlugin, Placed, PluginParam, Selection, Session, Txn, View};
 pub use store::{Copied, EXTENSION, Store, StoreError, new_idea_dir};

@@ -54,7 +54,8 @@ impl App {
     pub(super) fn press_item(&mut self, f: &Frame, p: Pos2) -> bool {
         let Some(hit) = &f.hits.item else { return false };
         let mods = f.mods;
-        let selected = self.session.view().selection.items.contains(&hit.item);
+        // A counterpart in an edit group is shown selected, and acts so (D-7).
+        let selected = self.session.group_selection().items.contains(&hit.item);
         let only = |app: &mut App| {
             let selection = &mut app.session.view_mut().selection;
             (selection.items, selection.comps) = ([hit.item].into(), BTreeSet::new());
