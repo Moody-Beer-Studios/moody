@@ -65,8 +65,9 @@ pub(crate) struct EditorPanel {
     pub item_click: DoubleClick<ItemId>,
     /// How strongly the head's Quantize moves notes, percent.
     strength: u32,
-    /// The playhead's place on screen last frame, to page when it crosses the line.
-    last_x: Option<f32>,
+    /// The playhead's place on screen and its time last frame, to page when it crosses the
+    /// line or jumps back out of sight.
+    last_x: Option<(f32, f64)>,
     /// What a drag says while it is held: the pitch and where, or a velocity.
     label: Option<String>,
     /// The key's chooser is open under its button.
@@ -574,15 +575,20 @@ impl App {
     }
 
     /// While playing, the view pages as the timeline's does: it jumps when the playhead
-    /// crosses the line near its right edge, and never glides.
+    /// crosses the line near its right edge, and never glides. A playhead that jumps back
+    /// out of sight, as at a loop's end, is paged to as well; one the user scrolled away
+    /// from is left alone, as its time went on.
     fn editor_follow(&mut self, zone: Rect) {
         let layout = self.editor_layout_in(zone);
-        let x = layout.x_of(self.cursor());
+        let (x, now) = (layout.x_of(self.cursor()), self.cursor());
         let line = layout.notes.left() + layout.notes.width() * 0.95;
-        if self.playing && self.editor.last_x.is_some_and(|last| last < line) && x >= line {
-            self.editor.scroll_t = (self.cursor() - 0.05 * layout.notes.width() as f64 / self.editor.pps).max(0.0);
+        let crossed = self.editor.last_x.is_some_and(|(last, _)| last < line) && x >= line;
+        let seen = |last: f32| last >= layout.notes.left() && last <= layout.notes.right();
+        let back = self.editor.last_x.is_some_and(|(last, then)| now < then && seen(last)) && x < layout.notes.left();
+        if self.playing && (crossed || back) {
+            self.editor.scroll_t = (now - 0.05 * layout.notes.width() as f64 / self.editor.pps).max(0.0);
         }
-        self.editor.last_x = Some(layout.x_of(self.cursor()));
+        self.editor.last_x = Some((layout.x_of(now), now));
     }
 
     /// `drum_maps.open_file`: opens the map the edited item's track names when it is a

@@ -344,6 +344,28 @@ fn the_drum_grid_names_its_rows_from_the_map_and_toggles_and_paints_hits() {
 }
 
 #[test]
+fn the_editor_pages_back_to_a_playhead_that_a_loop_took_out_of_sight() {
+    let (mut rig, _) = keys("editor-loop-follow", Clip::new(vec![Note::new(0, PPQ, 60, 100)], vec![]));
+    let shown = |rig: &Rig| {
+        let e = rig.editor();
+        let x = e.x_of(rig.cursor());
+        x >= e.notes.left() && x <= e.notes.right()
+    };
+    let from = rig.editor().time_at(rig.editor().notes.center().x);
+    rig.playhead_to(from);
+    rig.key(Key::Space, NONE);
+    // Past the right edge the view pages on, and the loop's start is out of sight.
+    let past = rig.editor().time_at(rig.editor().notes.right()) + 1.0;
+    rig.playhead_to(past);
+    rig.frame(vec![], NONE);
+    assert!(shown(&rig) && rig.editor().x_of(from) < rig.editor().notes.left());
+    // The loop takes the playhead back there: the view goes with it.
+    rig.playhead_to(from);
+    rig.frame(vec![], NONE);
+    assert!(shown(&rig), "the playhead is at {} of {:?}", rig.editor().x_of(rig.cursor()), rig.editor().notes);
+}
+
+#[test]
 fn a_hit_is_painted_at_the_start_of_an_item_that_begins_inside_a_grid_step() {
     let mut rig = Rig::with_tracks("editor-first-hit", &["audio"]);
     rig.app.session_mut().run("track.add_instrument", json!({ "kind": "", "name": "Drums" })).unwrap();
