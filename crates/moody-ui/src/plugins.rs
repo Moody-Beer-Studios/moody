@@ -11,9 +11,9 @@ use crate::commands::Entry;
 use crate::keymap::Chord;
 use eframe::egui;
 use moody_core::Context;
-use moody_model::{FxId, Project};
+use moody_model::{FxId, Project, TrackId};
 use moody_plugins::{Plugins, ScanConfig};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -154,6 +154,60 @@ impl App {
                 via: None,
             })
             .collect()
+    }
+
+    /// The slot of the instrument plug-in the track plays: the first of its chain.
+    pub(crate) fn instrument_of(&self, track: TrackId) -> Option<FxId> {
+        let installed = self.session.installed();
+        let slots = &self.session.project().track(track)?.props.fx;
+        let plays = |slot: &&moody_model::FxSlot| match &slot.kind {
+            moody_model::FxKind::Plugin { format, id, .. } => {
+                installed.iter().any(|p| p.format == *format && p.id == *id && p.instrument)
+            }
+            moody_model::FxKind::Builtin { .. } => false,
+        };
+        slots.iter().find(plays).map(|slot| slot.id)
+    }
+
+    /// `track.open_instrument`: the window of the instrument of the track named, or of the
+    /// first selected track that has one.
+    pub(crate) fn open_instrument(&mut self, args: &Value) {
+        let named = args.get("track").and_then(Value::as_str).filter(|t| !t.is_empty()).and_then(|t| t.parse().ok());
+        let fx = match named {
+            Some(track) => self.instrument_of(track),
+            None => {
+                let selected = &self.session.view().selection.tracks;
+                let project = self.session.project();
+                let flat = project.composition(self.session.view().composition).map(|c| c.tracks_flat()).unwrap_or_default();
+                flat.iter().filter(|(t, _)| selected.contains(&t.id)).find_map(|(t, _)| self.instrument_of(t.id))
+            }
+        };
+        match fx {
+            Some(fx) => self.open_editor_of(fx),
+            None => self.message = "select a track with an instrument plug-in".into(),
+        }
+    }
+
+    /// The header's button for its instrument's window: a few keys, lit while it is open.
+    pub(crate) fn draw_instrument_button(
+        &self,
+        painter: &egui::Painter,
+        button: egui::Rect,
+        track: TrackId,
+        quiet: egui::Color32,
+    ) {
+        let open = self.instrument_of(track).and_then(|fx| self.plugins.with_handle(fx, |h| h.editor_is_open())) == Some(true);
+        let ink = if open { self.theme.accent } else { self.theme.dim };
+        painter.rect_filled(button, 3.0, quiet);
+        let keys = egui::Rect::from_center_size(button.center(), egui::vec2(12.0, 9.0));
+        painter.rect_stroke(keys, 1.0, egui::Stroke::new(1.0, ink), egui::StrokeKind::Inside);
+        for k in 1..3 {
+            let x = keys.left() + k as f32 * 4.0;
+            painter.line_segment([egui::pos2(x, keys.top()), egui::pos2(x, keys.bottom())], egui::Stroke::new(1.0, ink));
+            // The black key over the line between two white ones.
+            let black = egui::Rect::from_min_max(egui::pos2(x - 1.0, keys.top()), egui::pos2(x + 1.0, keys.top() + 5.0));
+            painter.rect_filled(black, 0.0, ink);
+        }
     }
 
     /// Opens the plug-in's editor, or says why it did not open.

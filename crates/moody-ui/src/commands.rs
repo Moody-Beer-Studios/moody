@@ -170,6 +170,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         "monitor chain, monitor fx, off, on",
         MONITOR_FX_PARAMS,
     ),
+    with(
+        "track.open_instrument",
+        "Open the instrument's window",
+        "plug-in editor, instrument editor, synth, drums, sampler, vst, clap, gui",
+        TRACK_PARAMS,
+    ),
     with("track.freeze", "Freeze tracks", "freeze, render fx, unload plug-ins, cpu, bounce in place", TRACK_PARAMS),
     with("track.toggle_freeze", "Freeze or unfreeze tracks", "freeze, unfreeze, thaw, cpu", TRACK_PARAMS),
     with("freeze.cancel", "Cancel freezing", "stop, abort, freeze", TRACK_PARAMS),

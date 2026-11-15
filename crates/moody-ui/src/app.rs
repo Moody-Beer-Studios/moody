@@ -1689,6 +1689,7 @@ impl App {
                 Some(fx) => self.open_editor_of(fx),
                 None => self.message = format!("not an fx id: {}", args["fx"]),
             },
+            "track.open_instrument" => self.open_instrument(&args),
             "fx.close_editors" => self.plugins.close_editors(),
             "palette.open" => self.open_palette(),
             "keymap.open_file" => self.open_keymap_file(),

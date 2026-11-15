@@ -49,6 +49,8 @@ pub struct HeaderLayout {
     /// Line 2: the input the track records from, which opens the menu of inputs.
     pub input: Option<Rect>,
     pub freeze: Option<Rect>,
+    /// On a track with an instrument plug-in: opens the instrument's window.
+    pub instrument: Option<Rect>,
     /// The channel format as a word; a click switches it.
     pub format: Option<Rect>,
     /// How the track plays its automation (off, read, touch, latch), when it has lanes; a
@@ -71,7 +73,8 @@ const AUTO_W: f32 = 30.0;
 
 /// The layout of the header of a row spanning `y0..y0 + h` whose header ends at `right`,
 /// at `depth` in the tree. `takes` says whether the track has takes, `records` whether it
-/// can record (it is not a click track), `autos` whether it has automation lanes.
+/// can record (it is not a click track), `autos` whether it has automation lanes,
+/// `instrument` whether its chain has an instrument plug-in.
 #[allow(clippy::too_many_arguments)]
 fn header_layout(
     track: TrackId,
@@ -82,6 +85,7 @@ fn header_layout(
     takes: bool,
     records: bool,
     autos: bool,
+    instrument: bool,
 ) -> HeaderLayout {
     let left = right + 1.0 - HEADER_W;
     let y1 = y0 + h - 1.0;
@@ -110,6 +114,7 @@ fn header_layout(
         meter,
         input: None,
         freeze: None,
+        instrument: None,
         format: None,
         automation: None,
         takes: None,
@@ -135,6 +140,9 @@ fn header_layout(
     // A click track keeps the input's room empty, so that F and the format line up.
     layout.input = place(INPUT_W).filter(|_| records);
     layout.freeze = place(BUTTON.x);
+    if instrument {
+        layout.instrument = place(BUTTON.x);
+    }
     layout.format = place(FORMAT_W);
     layout.automation = place(AUTO_W).filter(|_| autos);
     // Beside the takes control there is room for one of the two words: the mode, used while
@@ -185,7 +193,8 @@ impl App {
         let track = self.session.project().track(row.track);
         let (takes, records) = track.map_or((false, true), |t| (t.has_takes(), !t.is_click()));
         let autos = track.is_some_and(|t| !t.automation.lanes.is_empty());
-        header_layout(row.track, lanes.left() - 1.0, y0, row.h, row.depth, takes, records, autos)
+        let instrument = self.instrument_of(row.track).is_some();
+        header_layout(row.track, lanes.left() - 1.0, y0, row.h, row.depth, takes, records, autos, instrument)
     }
 
     /// As `header_layout`, for the row at `row` in the track list.
@@ -424,6 +433,7 @@ impl App {
         let [mute, solo] = head.buttons.map_or([None; 2], |b| b.map(Some));
         let buttons = [
             (head.freeze, "track.toggle_freeze"),
+            (head.instrument, "track.open_instrument"),
             (mute, "track.toggle_mute"),
             (solo, "track.toggle_solo"),
             (head.arm, "track.toggle_arm"),
@@ -455,6 +465,10 @@ impl App {
         match button {
             // Freezing is a command: it renders before it acts.
             Some("track.toggle_freeze") if plain => self.run_command("track.toggle_freeze", Value::Null),
+            // Its own track's, whatever else is selected: one window opens.
+            Some("track.open_instrument") if plain => {
+                self.run_command("track.open_instrument", json!({ "track": track.to_string() }))
+            }
             Some("automation.set_mode") if plain => {
                 let mode = self.session.project().track(track).map_or(AutoMode::Read, |t| t.automation.mode.next());
                 self.act("automation.set_mode", json!({ "mode": mode.name() }));
@@ -566,6 +580,9 @@ impl App {
         }
         if let Some(button) = layout.freeze {
             self.draw_freeze_button(head_clip, button, track.id, quiet);
+        }
+        if let Some(button) = layout.instrument {
+            self.draw_instrument_button(head_clip, button, track.id, quiet);
         }
         // As on the mixer strip: mono in the text's colour; stereo, what most tracks are, quiet.
         if let Some(format) = layout.format {

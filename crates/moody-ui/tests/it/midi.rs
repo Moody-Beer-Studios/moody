@@ -18,6 +18,25 @@ fn instrument(test: &str) -> Rig {
 }
 
 #[test]
+fn an_instrument_track_opens_its_instruments_window_from_its_header() {
+    let mut rig = instrument("midi-open-instrument");
+    assert_eq!(rig.head(0).instrument, None, "an audio track has no instrument to open");
+    let button = rig.head(1).instrument.expect("the instrument track's button");
+    rig.look_at("button", rig.head(1).rect);
+    // The test synth has no window, so the status line names what was asked to open.
+    rig.click(rig.head(0).name.center(), NONE);
+    rig.click(button.center(), NONE);
+    assert_eq!(rig.app.message(), "“Test Synth” has no editor window to open");
+    // From the menu, on the selected track; an audio track has none.
+    rig.click(rig.head(0).name.center(), NONE);
+    rig.app.run_menu("track.open_instrument");
+    assert_eq!(rig.app.message(), "select a track with an instrument plug-in");
+    rig.click(rig.head(1).name.center(), NONE);
+    rig.app.run_menu("track.open_instrument");
+    assert_eq!(rig.app.message(), "“Test Synth” has no editor window to open");
+}
+
+#[test]
 fn the_palette_makes_an_instrument_track_whose_header_says_it_hears_midi() {
     let mut rig = Rig::with_plugins("midi-instrument-track", true, None);
     rig.key(Key::K, CMD);
