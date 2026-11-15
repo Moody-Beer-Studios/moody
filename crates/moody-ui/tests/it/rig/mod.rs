@@ -396,6 +396,28 @@ impl Rig {
         pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.sections.center().y)
     }
 
+    /// The rows the Sections lane has: one, and more where regions overlap.
+    pub fn section_rows(&self) -> usize {
+        moody_model::section_rows(&self.sections()).1
+    }
+
+    /// The point at `secs` in the middle of row `row` of the Sections lane.
+    pub fn in_section_row(&self, secs: f64, row: usize) -> Pos2 {
+        let l = self.app.layout();
+        let height = l.sections.height() / self.section_rows() as f32;
+        pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32, l.sections.top() + (row as f32 + 0.5) * height)
+    }
+
+    /// Where the region called `name` is drawn: its stretch of time in its row.
+    pub fn section_rect(&self, name: &str) -> egui::Rect {
+        let sections = self.sections();
+        let n = sections.iter().position(|s| s.name == name && !s.is_marker()).expect("no such region");
+        let (rows, count) = moody_model::section_rows(&sections);
+        let half = self.app.layout().sections.height() / count as f32 / 2.0;
+        let (from, to) = (self.in_section_row(sections[n].start, rows[n]), self.in_section_row(sections[n].end(), rows[n]));
+        egui::Rect::from_min_max(pos2(from.x, from.y - half), pos2(to.x, to.y + half))
+    }
+
     /// The point in the Signature lane `dx` points right of the start of the timeline.
     /// The point in the Key lane `dx` points right of the start of the timeline.
     pub fn in_keys(&self, dx: f32) -> Pos2 {

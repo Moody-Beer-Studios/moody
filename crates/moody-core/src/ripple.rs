@@ -117,25 +117,28 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("section.move_to", "Move section with its time", TIMELINE, MOVE_TO, has_regions, |t, a| {
             let section = region(t, a.text("id"))?;
-            move_section(t, &section, a.num("to"), a.flag("copy"))
+            // A region it is in that the time lands inside keeps it: it only moves about in
+            // there. On an edge it goes outside, or it could never be dragged out.
+            let to = a.num("to");
+            let hold: Vec<SectionId> =
+                holders(t, &section).iter().filter(|s| to > s.start + NEAR && to < s.end() - NEAR).map(|s| s.id).collect();
+            move_section(t, &section, to, a.flag("copy"), &hold)
         }),
         edit("section.move_earlier", "Move section before the one before it", TIMELINE, SECTION, has_regions, |t, a| {
             let section = region(t, a.text("id"))?;
-            let regions = regions(t);
-            let before = regions.iter().rev().find(|s| s.start < section.start - NEAR);
-            let to = before.ok_or_else(|| Error::Refused(format!("“{}” is the first section", section.name)))?.start;
-            move_section(t, &section, to, false)
+            let (before, hold) = neighbour(t, &section, false)?;
+            move_section(t, &section, before.start, false, &hold)
         }),
         edit("section.move_later", "Move section after the one after it", TIMELINE, SECTION, has_regions, |t, a| {
             let section = region(t, a.text("id"))?;
-            let regions = regions(t);
-            let after = regions.iter().find(|s| s.start > section.start + NEAR);
-            let to = after.ok_or_else(|| Error::Refused(format!("“{}” is the last section", section.name)))?.end();
-            move_section(t, &section, to, false)
+            let (after, hold) = neighbour(t, &section, true)?;
+            move_section(t, &section, after.end(), false, &hold)
         }),
         edit("section.duplicate", "Duplicate section with its time", TIMELINE, SECTION, has_regions, |t, a| {
             let section = region(t, a.text("id"))?;
-            move_section(t, &section, section.end(), true)
+            // The copy stays in the regions the section is in.
+            let hold: Vec<SectionId> = holders(t, &section).iter().map(|s| s.id).collect();
+            move_section(t, &section, section.end(), true, &hold)
         }),
         edit("section.delete_time", "Delete section with its time", TIMELINE, SECTION, has_regions, |t, a| {
             let section = region(t, a.text("id"))?;
@@ -185,12 +188,11 @@ fn regions(t: &Txn) -> Vec<Section> {
     t.composition().props.sections.iter().filter(|s| !s.is_marker()).cloned().collect()
 }
 
-/// The region with the given id, or under the cursor.
+/// The region with the given id, or under the cursor (the innermost of several).
 fn region(t: &Txn, id: &str) -> Result<Section, Error> {
     let sections = &t.composition().props.sections;
     let found = if id.is_empty() {
-        let at = t.view.cursor;
-        sections.iter().find(|s| !s.is_marker() && at >= s.start - NEAR && at < s.end())
+        moody_model::region_at(sections, t.view.cursor)
     } else {
         let id: SectionId = id.parse().map_err(|_| Error::Refused(format!("\"{id}\" is not a section id")))?;
         sections.iter().find(|s| s.id == id)
@@ -199,6 +201,53 @@ fn region(t: &Txn, id: &str) -> Result<Section, Error> {
         Some(s) if s.is_marker() => Err(Error::Refused("a marker has no time to move; drag it instead".into())),
         Some(s) => Ok(s.clone()),
         None => Err(Error::Refused("there is no section under the cursor".into())),
+    }
+}
+
+/// Whether `a` is all inside `b`.
+fn within(a: &Section, b: &Section) -> bool {
+    a.start >= b.start - NEAR && a.end() <= b.end() + NEAR
+}
+
+/// The regions `section` is inside: those that hold all of it and more.
+fn holders(t: &Txn, section: &Section) -> Vec<Section> {
+    regions(t).into_iter().filter(|s| s.id != section.id && within(section, s) && !within(s, section)).collect()
+}
+
+/// The region `section` changes places with when it moves earlier (or later), and the
+/// regions that hold both and go on holding them. Regions may overlap, so the neighbour is
+/// the nearest one beside it inside the same regions: a section changes places within what
+/// it is part of. Where it or the neighbour lies half over another region there is no
+/// order to swap in, and that is refused rather than guessed.
+fn neighbour(t: &Txn, section: &Section, later: bool) -> Result<(Section, Vec<SectionId>), Error> {
+    let regions = regions(t);
+    let apart = |a: &Section, b: &Section| a.end() <= b.start + NEAR || b.end() <= a.start + NEAR;
+    let astride = |a: &Section| regions.iter().find(|b| b.id != a.id && !apart(a, b) && !within(a, b) && !within(b, a));
+    let refuse = |a: &Section, b: &Section| {
+        Err(Error::Refused(format!("“{}” overlaps “{}”: drag it to where it should go instead", a.name, b.name)))
+    };
+    if let Some(other) = astride(section) {
+        return refuse(section, other);
+    }
+    let holders_of = holders(t, section);
+    let hold: Vec<SectionId> = holders_of.iter().map(|s| s.id).collect();
+    let beside = regions.iter().filter(|s| {
+        let side = if later { s.start >= section.end() - NEAR } else { s.end() <= section.start + NEAR };
+        s.id != section.id && side && holders(t, s).iter().map(|h| h.id).eq(hold.iter().copied())
+    });
+    // The nearest, and of those that end (or start) together the one that holds the others.
+    let found = match later {
+        true => beside.min_by(|a, b| a.start.total_cmp(&b.start).then(b.len.total_cmp(&a.len))),
+        false => beside.max_by(|a, b| a.end().total_cmp(&b.end()).then(a.len.total_cmp(&b.len))),
+    };
+    let place = if later { "last" } else { "first" };
+    match (found, holders_of.iter().min_by(|a, b| a.len.total_cmp(&b.len))) {
+        (Some(found), _) => match astride(found) {
+            Some(other) => refuse(found, other),
+            None => Ok((found.clone(), hold)),
+        },
+        (None, Some(inner)) => Err(Error::Refused(format!("“{}” is the {place} section in “{}”", section.name, inner.name))),
+        (None, None) => Err(Error::Refused(format!("“{}” is the {place} section", section.name))),
     }
 }
 
@@ -221,14 +270,15 @@ fn after_removal(t: &mut Txn, a: f64, b: f64) {
 
 /// Moves (or with `copy` copies) the time of `section` to `to`: cut there and pasted in at
 /// `to`, or where `to` is once the cut has closed up. Inside the section itself it stays.
-fn move_section(t: &mut Txn, section: &Section, to: f64, copy: bool) -> Result<(), Error> {
+/// The regions in `hold` take the time in rather than be pushed along or cut in two by it.
+fn move_section(t: &mut Txn, section: &Section, to: f64, copy: bool, hold: &[SectionId]) -> Result<(), Error> {
     let (start, end, len) = (section.start, section.end(), section.len);
     if !to.is_finite() || to < 0.0 {
         return Err(Error::Refused("a section goes to a time from 0".into()));
     }
     let clip = take(t, start, end);
     if copy {
-        splice(t, to, 0.0, Some(&clip))?;
+        splice_holding(t, to, 0.0, Some(&clip), hold)?;
         t.view.cursor = map_time(t.view.cursor, to, 0.0, len);
         return Ok(());
     }
@@ -238,7 +288,7 @@ fn move_section(t: &mut Txn, section: &Section, to: f64, copy: bool) -> Result<(
     let cursor = t.view.cursor;
     splice(t, start, len, None)?;
     let to = map_time(to, start, len, 0.0);
-    splice(t, to, 0.0, Some(&clip))?;
+    splice_holding(t, to, 0.0, Some(&clip), hold)?;
     // A playhead in the section goes with it; elsewhere it keeps to what it was over.
     t.view.cursor = match cursor >= start - NEAR && cursor < end {
         true => to + (cursor - start),
@@ -365,6 +415,11 @@ struct Bars {
 /// Takes out the `cut` seconds from `at` and puts in `clip` there, on every track of the
 /// composition being edited and in its tempo map, sections and master.
 pub fn splice(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>) -> Result<(), Error> {
+    splice_holding(t, at, cut, clip, &[])
+}
+
+/// `splice`, with the regions in `hold` growing by what is put in, also at their edges.
+fn splice_holding(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>, hold: &[SectionId]) -> Result<(), Error> {
     let at = at.max(0.0);
     let cut = cut.max(0.0);
     let len = clip.map_or(0.0, |c| c.len);
@@ -437,7 +492,7 @@ pub fn splice(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>) -> Resul
     // The composition: tempo, sections, the master's lanes.
     let mut props = composition.props.clone();
     props.tempo = spliced.tempo;
-    props.sections = splice_sections(&composition.props.sections, at, cut, len, clip);
+    props.sections = splice_sections(&composition.props.sections, at, cut, len, clip, hold);
     // A key change goes with its time: one in what is cut goes, later ones move along and
     // land on the bar line nearest where they come out.
     let mut keys: Vec<moody_model::KeyChange> = Vec::new();
@@ -713,8 +768,17 @@ fn join_clicks(items: Vec<Item>) -> Vec<Item> {
 
 /// The sections after the splice. Markers from the start of a cut up to its end go. A
 /// region the edit is inside grows by what is put in, or, when the clip brings regions of
-/// its own, is cut in two around them.
-fn splice_sections(sections: &[Section], at: f64, cut: f64, len: f64, clip: Option<&RangeClip>) -> Vec<Section> {
+/// its own, is cut in two around them. The regions in `hold` grow instead, also when the
+/// edit is at their start or end: they hold what is put in. Every region is spliced on its
+/// own, so it does not matter that they may overlap.
+fn splice_sections(
+    sections: &[Section],
+    at: f64,
+    cut: f64,
+    len: f64,
+    clip: Option<&RangeClip>,
+    hold: &[SectionId],
+) -> Vec<Section> {
     let end = at + cut;
     let by = len - cut;
     let brings_regions = clip.is_some_and(|c| c.sections.iter().any(|s| !s.is_marker()));
@@ -730,7 +794,9 @@ fn splice_sections(sections: &[Section], at: f64, cut: f64, len: f64, clip: Opti
             continue;
         }
         let (start, stop) = (s.start, s.end());
-        if stop <= at + NEAR {
+        if hold.contains(&s.id) && start <= at + NEAR && stop >= end - NEAR {
+            out.push(Section { len: s.len + by, ..s.clone() });
+        } else if stop <= at + NEAR {
             out.push(s.clone());
         } else if start >= end - NEAR {
             out.push(Section { start: start + by, ..s.clone() });

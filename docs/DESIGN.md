@@ -859,6 +859,18 @@ All editing is non-destructive: items are windows onto immutable source files.
   time* are in the Song menu, the section's context menu and the palette.
   Sections are the columns of the render matrix. A marker is drawn over the sections and
   picked by its flag and pole first, so one inside a section can be moved and renamed.
+
+  **Overlapping regions.** Regions may overlap and nest, as in Reaper (a "Solo" inside
+  "Verse 2", a "Part A" over several sections). The lane then grows rows: placed by start,
+  the longer first, a region that overlaps an earlier one drops to the first row free
+  there, so a region sits above what it holds; with no overlap the lane is one row. A
+  marker's flag is in the first row and its pole runs down all of them. Where one region
+  is meant at a time (the one under the cursor) it is the innermost: the latest to start,
+  then the shortest. A region moved with its time takes along the regions wholly inside
+  it; a region that holds it and holds where it lands keeps holding it, any other region
+  it lands in is cut in two around it. *Move section before the one before it* and *after
+  the one after it* change places with the nearest region beside it inside the same
+  regions, and refuse when it or that neighbour lies half over another region.
 - **Click track** is a real track with a generated source. Each click region carries a
   pattern: subdivision, accents, sounds, count-in. Zoomed out, a region draws fewer ticks:
   the beats, then the bar starts, then every 2nd, 4th... bar. Patterns can change per bar. Because it

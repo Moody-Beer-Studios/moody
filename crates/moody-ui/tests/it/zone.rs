@@ -135,7 +135,8 @@ fn the_render_panel_with_many_sections_a_long_pattern_and_loud_files_keeps_to_it
     {
         rig.app.session_mut().run("section.add", json!({ "name": name, "at_bar": n + 1, "bars": 1 })).unwrap();
     }
-    rig.app.session_mut().run("section.add", json!({ "name": "A marker", "at_bar": 3, "bars": 0 })).ok();
+    rig.app.session_mut().run("cursor.set", json!({ "seconds": 4.0 })).unwrap();
+    rig.app.session_mut().run("marker.add", json!({ "name": "A marker" })).unwrap();
     rig.app.session_mut().view_mut().range = Some((0.0, 0.1));
     rig.app.run_menu("render.panel");
     rig.frame(vec![], NONE);

@@ -195,7 +195,14 @@ fn hex(colour: [u8; 3]) -> String {
 impl App {
     /// The height of the four lanes together.
     pub(crate) fn global_h(&self) -> f32 {
-        3.0 * LANE_H + self.tempo_h
+        self.sections_h() + 2.0 * LANE_H + self.tempo_h
+    }
+
+    /// The height of the Sections lane: a row, and one more for every level of regions
+    /// that overlap.
+    fn sections_h(&self) -> f32 {
+        let composition = self.session.project().composition(self.session.view().composition);
+        composition.map_or(1, |c| moody_model::section_rows(&c.props.sections).1) as f32 * LANE_H
     }
 
     /// Where the ruler is, above the lanes, given where the track lanes are.
@@ -206,7 +213,7 @@ impl App {
 
     pub(crate) fn sections_rect(&self, lanes: Rect) -> Rect {
         let top = lanes.top() - self.global_h();
-        Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), top + LANE_H))
+        Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), top + self.sections_h()))
     }
 
     pub(crate) fn signatures_rect(&self, lanes: Rect) -> Rect {
@@ -275,19 +282,23 @@ impl App {
         section.colour.map_or(self.theme.tracks[index % self.theme.tracks.len()], |c| [c.0, c.1, c.2])
     }
 
-    /// Every section with the rectangle it is drawn in and picked by.
+    /// Every section with the rectangle it is drawn in and picked by. A region is in its
+    /// row (`section_rows`); a marker has its flag in the first row and its pole down all
+    /// of them, so that it is seen and reached whatever lies under it.
     fn section_blocks(&self, lane: Rect) -> Vec<(Section, Rect)> {
-        let block = |s: Section| {
+        let sections = self.sections();
+        let rows = moody_model::section_rows(&sections).0;
+        let block = |(s, row): (Section, usize)| {
             let x0 = self.x_of(lane, s.start);
-            let (top, bottom) = (lane.top() + 2.0, lane.bottom() - 2.0);
             let rect = if s.is_marker() {
-                Rect::from_min_size(pos2(x0, top), vec2(flag_width(&s.name), bottom - top))
+                Rect::from_min_size(pos2(x0, lane.top() + 2.0), vec2(flag_width(&s.name), lane.height() - 4.0))
             } else {
-                Rect::from_min_max(pos2(x0, top), pos2((self.x_of(lane, s.end()) - 1.0).max(x0 + 1.0), bottom))
+                let top = lane.top() + row as f32 * LANE_H + 2.0;
+                Rect::from_min_max(pos2(x0, top), pos2((self.x_of(lane, s.end()) - 1.0).max(x0 + 1.0), top + LANE_H - 4.0))
             };
             (s, rect)
         };
-        self.sections().into_iter().map(block).collect()
+        sections.into_iter().zip(rows).map(block).collect()
     }
 
     /// The y at which a tempo of `bpm` is drawn in `lane`, between its lowest point at the
@@ -417,7 +428,9 @@ impl App {
                 (mark.label_rect.expand2(vec2(0.0, 1.0)), 56.0)
             }
         };
-        Some(Rect::from_min_size(rect.min, vec2(rect.width().max(least), rect.height())))
+        // A marker's rect is as tall as its pole; its name is typed in a row.
+        let height = if matches!(pick, Pick::Section(_)) { rect.height().min(LANE_H - 4.0) } else { rect.height() };
+        Some(Rect::from_min_size(rect.min, vec2(rect.width().max(least), height)))
     }
 
     /// The text a pick starts out with when it is edited.
@@ -720,7 +733,10 @@ impl App {
         let t = self.time_of(lanes, p.x).max(0.0);
         let edges = regions.iter().flat_map(|s| [s.start, s.end()]);
         let nearest = edges.min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()));
-        let over_other = regions.iter().any(|s| s.id != orig.id && t > s.start && t < s.end());
+        // A region that holds this one is not another to land beside: inside it the time
+        // goes where the pointer is.
+        let holds = |s: &Section| s.start <= orig.start + 1e-9 && s.end() >= orig.end() - 1e-9;
+        let over_other = regions.iter().any(|s| s.id != orig.id && !holds(s) && t > s.start && t < s.end());
         let to = match nearest {
             Some(edge) if over_other || (self.x_of(lanes, edge) - p.x).abs() <= 16.0 => edge,
             _ => self.place(t, snap),
@@ -756,7 +772,7 @@ impl App {
         let name = if drag.copy { format!("+ {}", drag.orig.name) } else { drag.orig.name.clone() };
         // Left of the line where there is room, so that the name of the section it lands
         // before stays in sight.
-        let size = vec2(flag_width(&name) + 6.0, sections.height() - 6.0);
+        let size = vec2(flag_width(&name) + 6.0, LANE_H - 6.0);
         let left = x - 3.0 - size.x;
         let tag = Rect::from_min_size(pos2(if left >= lanes.left() { left } else { x + 3.0 }, sections.top() + 3.0), size);
         let tags = painter.with_clip_rect(sections);
@@ -1002,7 +1018,7 @@ impl App {
             let header = Rect::from_min_max(pos2(rect.left(), lane.top()), pos2(lanes.left() - 1.0, lane.bottom()));
             head.rect_filled(header, 0.0, theme.panel);
             // A tall lane has its name at the top, where the eye starts; the others in the middle.
-            let y = if lane.height() > 2.0 * LANE_H { lane.top() + LANE_H / 2.0 } else { lane.center().y };
+            let y = if lane.height() >= 2.0 * LANE_H { lane.top() + LANE_H / 2.0 } else { lane.center().y };
             head.text(pos2(rect.left() + 8.0, y), Align2::LEFT_CENTER, name, FontId::proportional(10.0), theme.dim);
             clip.rect_filled(lane, 0.0, theme.lane);
             clip.line_segment(

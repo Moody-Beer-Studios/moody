@@ -35,9 +35,16 @@ fn a_section_runs_from_the_cursors_bar_to_the_next_section_or_eight_bars() {
     assert_eq!((list[0].name.as_str(), list[0].start, list[0].len), ("Section 2", 0.0, 2.0));
     assert_eq!(list[1].name, "Verse", "kept in order of start");
 
-    // Not into one that exists, and a length asked for is held back at the next one.
-    assert!(matches!(s.run("section.add", json!({ "at_bar": 3 })), Err(Error::Refused(_))));
-    s.run("section.add", json!({ "name": "Coda", "at_bar": 2, "bars": 20, "colour": "#102030" })).unwrap_err();
+    // Inside one that exists it is nested: it runs to where that one ends. A length asked
+    // for is the length it gets, over whatever is there.
+    s.run("section.add", json!({ "name": "Solo", "at_bar": 3 })).unwrap();
+    let solo = sections(&s).into_iter().find(|m| m.name == "Solo").unwrap();
+    assert_eq!((solo.start, solo.len), (4.0, 14.0));
+    s.run("section.add", json!({ "name": "Part A", "at_bar": 1, "bars": 20 })).unwrap();
+    let part = sections(&s).into_iter().find(|m| m.name == "Part A").unwrap();
+    assert_eq!((part.start, part.len), (0.0, 40.0));
+    s.run("edit.undo", Value::Null).unwrap();
+    s.run("edit.undo", Value::Null).unwrap();
     s.run("section.add", json!({ "name": "Coda", "at_bar": 20, "bars": 2, "colour": "#102030" })).unwrap();
     let coda = sections(&s).pop().unwrap();
     assert_eq!((coda.colour, coda.len), (Some(Colour(0x10, 0x20, 0x30)), 4.0));
@@ -78,7 +85,7 @@ fn markers_and_sections_are_found_under_the_cursor() {
 }
 
 #[test]
-fn moving_and_resizing_a_section_stops_at_its_neighbours_and_touches_no_audio() {
+fn a_section_is_moved_and_resized_over_its_neighbours_and_touches_no_audio() {
     let mut s = Session::new(Project::new());
     let root = Parent::Composition(s.view().composition);
     let source =
@@ -101,15 +108,19 @@ fn moving_and_resizing_a_section_stops_at_its_neighbours_and_touches_no_audio() 
     s.run("section.move", json!({ "id": intro.to_string(), "start": 3.0 })).unwrap();
     assert_eq!((section(&s, intro).start, section(&s, intro).len), (3.0, 8.0));
     assert_eq!(s.undo_title(), Some("Move section"));
+    s.run("section.move", json!({ "id": intro.to_string(), "start": 10.0 })).unwrap();
+    assert_eq!((section(&s, intro).start, section(&s, intro).len), (10.0, 8.0), "over Verse: regions may overlap");
     s.run("section.move", json!({ "id": intro.to_string(), "start": 30.0 })).unwrap();
-    assert_eq!(section(&s, intro).start, 4.0, "it stops against Verse");
+    assert_eq!(section(&s, intro).start, 30.0, "and past it");
     s.run("section.move", json!({ "id": intro.to_string(), "start": -5.0 })).unwrap();
-    assert_eq!(section(&s, intro).start, 0.0);
+    assert_eq!(section(&s, intro).start, 0.0, "only the start of the song stops it");
 
     s.run("section.resize", json!({ "id": verse.to_string(), "start": 5.0, "len": 20.0 })).unwrap();
-    assert_eq!((section(&s, verse).start, section(&s, verse).len), (8.0, 17.0), "held back by Intro on the left");
+    assert_eq!((section(&s, verse).start, section(&s, verse).len), (5.0, 20.0), "over Intro on the left");
     s.run("section.resize", json!({ "id": intro.to_string(), "start": 0.0, "len": 50.0 })).unwrap();
-    assert_eq!(section(&s, intro).len, 8.0, "and by Verse on the right");
+    assert_eq!(section(&s, intro).len, 50.0, "and Intro over all of Verse");
+    s.run("section.resize", json!({ "id": verse.to_string(), "start": -4.0, "len": 10.0 })).unwrap();
+    assert_eq!((section(&s, verse).start, section(&s, verse).len), (0.0, 6.0), "the end is kept, the start is not before 0");
     s.run("section.resize", json!({ "id": intro.to_string(), "start": 7.0, "len": -3.0 })).unwrap();
     assert!(section(&s, intro).len > 0.0, "a region never turns into a marker");
 
@@ -122,22 +133,45 @@ fn moving_and_resizing_a_section_stops_at_its_neighbours_and_touches_no_audio() 
 }
 
 #[test]
-fn overlapping_regions_cannot_be_written() {
-    let (mut s, _, _) = two_sections();
+fn regions_may_overlap_and_the_one_under_the_cursor_is_the_innermost() {
+    let (mut s, intro, verse) = two_sections();
     let id = s.view().composition;
+    // Intro is 0 to 8 s, Verse 8 to 16 s. Verse from 6 s lies over the end of Intro.
     let mut props = s.project().compositions[0].props.clone();
     props.sections[1].start = 6.0;
-    let before = s.project().clone();
-    assert!(s.edit("Overlap", |t| t.apply(Op::SetComposition { id, props })).is_err());
-    assert_eq!(s.project(), &before);
+    props.sections.push(Section::new("Part A", 0.0, 20.0));
+    props.sections.push(Section::new("Solo", 10.0, 2.0));
+    s.edit("Overlap", |t| t.apply(Op::SetComposition { id, props })).unwrap();
+    assert_eq!(sections(&s).len(), 4);
+
+    // With several under the cursor, an action without an id is for the one that starts
+    // last, and of those the shortest.
+    let under = |s: &mut Session, at: f64| {
+        s.run("cursor.set", json!({ "seconds": at })).unwrap();
+        s.run("section.set_colour", json!({ "colour": "#010203" })).unwrap();
+        let found = sections(s).into_iter().find(|m| m.colour.is_some()).unwrap();
+        s.run("edit.undo", Value::Null).unwrap();
+        found.name
+    };
+    assert_eq!(under(&mut s, 1.0), "Intro", "it starts with Part A and is the shorter");
+    assert_eq!(under(&mut s, 7.0), "Verse");
+    assert_eq!(under(&mut s, 11.0), "Solo");
+    assert_eq!(under(&mut s, 13.0), "Verse");
+    assert_eq!(under(&mut s, 18.0), "Part A");
+    assert_eq!((section(&s, intro).len, section(&s, verse).start), (8.0, 6.0));
 
     // Out of order is put in order, and a marker may sit inside a region.
-    let mut props = before.compositions[0].props.clone();
+    let mut props = s.project().compositions[0].props.clone();
     props.sections.reverse();
     props.sections.push(Section::new("In", 3.0, 0.0));
     s.edit("Reorder", |t| t.apply(Op::SetComposition { id, props })).unwrap();
     let starts: Vec<f64> = sections(&s).iter().map(|m| m.start).collect();
-    assert_eq!(starts, [0.0, 3.0, 8.0]);
+    assert_eq!(starts, [0.0, 0.0, 3.0, 6.0, 10.0]);
+
+    // A time that is no time is still refused.
+    let mut props = s.project().compositions[0].props.clone();
+    props.sections[0].len = -1.0;
+    assert!(s.edit("Negative", |t| t.apply(Op::SetComposition { id, props })).is_err());
 }
 
 #[test]
@@ -221,13 +255,16 @@ fn a_section_added_with_a_range_set_covers_exactly_the_range() {
     assert_eq!((bridge.name.as_str(), bridge.start, bridge.len), ("Bridge", 17.3, 21.9 - 17.3));
     assert_eq!(s.undo_title(), Some("Add section"));
 
-    // Not over another section, even by a little; the range itself is left alone.
+    // Over another section and inside one too; the range itself is left alone.
     s.view_mut().range = Some((15.0, 18.0));
-    assert!(matches!(s.run("section.add", json!({})), Err(Error::Refused(_))));
+    s.run("section.add", json!({ "name": "Across" })).unwrap();
     s.view_mut().range = Some((2.0, 3.0));
-    assert!(matches!(s.run("section.add", json!({})), Err(Error::Refused(_))));
-    assert_eq!(sections(&s).len(), 3);
+    s.run("section.add", json!({ "name": "Inside" })).unwrap();
+    let spans: Vec<(String, f64, f64)> = sections(&s).into_iter().map(|m| (m.name, m.start, m.len)).collect();
+    assert!(spans.contains(&("Across".into(), 15.0, 3.0)) && spans.contains(&("Inside".into(), 2.0, 1.0)), "{spans:?}");
     assert_eq!(s.view().range, Some((2.0, 3.0)));
+    s.run("edit.undo", Value::Null).unwrap();
+    s.run("edit.undo", Value::Null).unwrap();
 
     // A bar or a length given wins over the range.
     s.run("section.add", json!({ "name": "Coda", "at_bar": 20, "bars": 2 })).unwrap();

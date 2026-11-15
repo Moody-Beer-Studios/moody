@@ -38,7 +38,7 @@ pub use project::{
     Colour, Composition, CompositionProps, Content, FORMAT, Fade, FadeShape, Freeze, Input, Item, ItemRef, LOG_RANGE_DB, Lane,
     MIN_ITEM_LEN, Parent, Project, Source, Timebase, Track, TrackProps, TrackSlot,
 };
-pub use section::Section;
+pub use section::{Section, region_at, section_rows};
 pub use tempo::{BPM_RANGE, Signature, TempoMap, TempoPoint};
 pub use visibility::VisibilitySet;
 pub use warp::{MARKER_GAP, STRETCH_RANGE, Warp, WarpMarker};

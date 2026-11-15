@@ -482,6 +482,141 @@ fn a_marker_inside_a_section_is_drawn_over_it_and_can_be_picked_dragged_and_rena
     assert_eq!(sections.iter().find(|s| s.is_marker()).map(|s| s.start), Some(7.0), "the marker in it goes with it");
 }
 
+/// "Section 1" from 4 s to 20 s and "Section 2" before it, from 0 s to 4 s, both made by
+/// double-clicking.
+fn two_sections(test: &str) -> Rig {
+    let mut rig = Rig::with_section(test);
+    rig.double_click(rig.in_sections(1.0));
+    let spans: Vec<(f64, f64)> = rig.sections().iter().map(|s| (s.start, s.len)).collect();
+    assert_eq!(spans, [(0.0, 4.0), (4.0, 16.0)], "the new one runs up to the one that follows");
+    rig.wait(1.0);
+    rig
+}
+
+fn span(rig: &Rig, name: &str) -> (f64, f64) {
+    let section = rig.sections().into_iter().find(|s| s.name == name).unwrap();
+    (section.start, section.len)
+}
+
+#[test]
+fn a_section_edge_dragged_over_its_neighbour_overlaps_it_and_the_lane_grows_a_row_that_the_tracks_follow() {
+    let mut rig = two_sections("section-overlap");
+    let before = rig.app.layout();
+    assert_eq!(rig.section_rows(), 1);
+    // The end of Section 2, from 4 s to 8 s: over the start of Section 1.
+    let end = rig.in_sections(4.0) - vec2(2.0, 0.0);
+    rig.drag(end, end + vec2(240.0, 0.0), NONE);
+    assert_eq!((span(&rig, "Section 2"), span(&rig, "Section 1")), ((0.0, 8.0), (4.0, 16.0)));
+    assert_eq!(rig.app.session().undo_title(), Some("Resize section"));
+    let l = rig.app.layout();
+    assert_eq!(rig.section_rows(), 2);
+    assert_eq!(l.sections.height(), 2.0 * before.sections.height());
+    assert_eq!((l.sections.top(), l.sections.bottom()), (before.sections.top(), l.signatures.top()));
+    assert_eq!(l.lanes.top(), before.lanes.top() + before.sections.height(), "all below moved down a row");
+    assert_eq!(rig.at(0.0, 0, 0.0).y, l.lanes.top());
+    // The one that starts first has the first row, the other the second; each name is in
+    // its own region and nowhere else.
+    let (upper, lower) = (rig.section_rect("Section 2"), rig.section_rect("Section 1"));
+    assert_eq!((upper.top(), upper.bottom(), lower.bottom()), (l.sections.top(), lower.top(), l.sections.bottom()));
+    assert_eq!(rig.texts_in(upper.shrink(1.0)), ["Section 2"]);
+    assert_eq!(rig.texts_in(lower.shrink(1.0)), ["Section 1"]);
+
+    // Where they overlap each is picked in its row: Backspace removes the one clicked.
+    rig.wait(1.0);
+    rig.click(rig.in_section_row(6.0, 1), NONE);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.sections().iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Section 2"]);
+    assert_eq!(rig.app.layout().lanes.top(), before.lanes.top(), "one row again");
+    rig.key(Key::Z, CMD);
+    rig.wait(1.0);
+    rig.click(rig.in_section_row(6.0, 0), NONE);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.sections().iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Section 1"]);
+    rig.key(Key::Z, CMD);
+
+    // An edge is dragged in its row too: the start of Section 1, back to 2 s.
+    rig.wait(1.0);
+    let start = rig.in_section_row(4.0, 1) + vec2(2.0, 0.0);
+    rig.drag(start, start - vec2(121.0, 0.0), NONE);
+    assert_eq!((span(&rig, "Section 2"), span(&rig, "Section 1")), ((0.0, 8.0), (2.0, 18.0)));
+    // The resize that made the overlap is one step back, and the lane is one row again.
+    rig.key(Key::Z, CMD);
+    rig.key(Key::Z, CMD);
+    assert_eq!((span(&rig, "Section 2"), rig.app.layout().lanes.top()), ((0.0, 4.0), before.lanes.top()));
+}
+
+#[test]
+fn a_section_is_added_inside_another_from_the_range_and_by_a_double_click_in_the_room_beside_it() {
+    let mut rig = Rig::with_section("section-nest");
+    // The range from 8 s to 12 s, inside Section 1 (4 s to 20 s): the menu adds one over it.
+    rig.app.session_mut().run("range.set", serde_json::json!({ "start": 8.0, "end": 12.0 })).unwrap();
+    rig.right_click(rig.in_sections(10.0), NONE);
+    rig.choose("Add section");
+    assert_eq!((span(&rig, "Section 1"), span(&rig, "Section 2")), ((4.0, 16.0), (8.0, 4.0)));
+    assert_eq!(rig.section_rows(), 2);
+    // The one that holds the other is the upper.
+    assert!(rig.section_rect("Section 1").bottom() <= rig.section_rect("Section 2").top());
+    assert_eq!(rig.texts_in(rig.section_rect("Section 2").shrink(1.0)), ["Section 2"]);
+
+    // The second row is empty after 12 s: a double click there adds one from the bar under
+    // it (14 s) to where the section it is in ends.
+    rig.wait(1.0);
+    rig.double_click(rig.in_section_row(15.0, 1));
+    assert_eq!(span(&rig, "Section 3"), (14.0, 6.0));
+    assert_eq!(rig.section_rows(), 2, "beside Section 2, in its row");
+    assert_eq!(rig.section_rect("Section 3").top(), rig.section_rect("Section 2").top());
+    // A double click on the one inside renames that one.
+    rig.wait(1.0);
+    rig.double_click(rig.in_section_row(10.0, 1));
+    assert_eq!(rig.app.lane_text(), Some("Section 2"));
+    rig.key(Key::Escape, NONE);
+    rig.wait(1.0);
+    rig.double_click(rig.in_section_row(10.0, 0));
+    assert_eq!(rig.app.lane_text(), Some("Section 1"));
+}
+
+#[test]
+fn a_marker_over_overlapping_sections_is_grabbed_by_its_flag_and_by_its_pole_in_every_row() {
+    let mut rig = two_sections("marker-rows");
+    let end = rig.in_sections(4.0) - vec2(2.0, 0.0);
+    rig.drag(end, end + vec2(240.0, 0.0), NONE);
+    rig.playhead_to(6.0);
+    rig.key(Key::M, ALT);
+    let marker = |rig: &Rig| rig.sections().into_iter().find(|s| s.is_marker()).unwrap();
+    let name = marker(&rig).name;
+    // Its name is drawn in the first row, over the section there.
+    let l = rig.app.layout();
+    let flag = rig.in_section_row(6.0, 0) + vec2(6.0, -4.0);
+    let texts = rig.texts_in(egui::Rect::from_center_size(flag, vec2(4.0, 4.0)));
+    assert!(texts.contains(&name), "{texts:?}");
+    assert_eq!(l.sections.height(), 40.0);
+    rig.wait(1.0);
+    rig.drag(flag, flag + vec2(60.0, 0.0), NONE);
+    assert_eq!(marker(&rig).start, 7.0);
+    // Its pole goes down through the second row, and there it is the marker that moves.
+    rig.wait(1.0);
+    let pole = rig.in_section_row(7.0, 1) + vec2(1.0, 0.0);
+    rig.drag(pole, pole + vec2(60.0, 0.0), NONE);
+    assert_eq!(marker(&rig).start, 8.0);
+    assert_eq!((span(&rig, "Section 2"), span(&rig, "Section 1")), ((0.0, 8.0), (4.0, 16.0)), "the sections stayed");
+}
+
+#[test]
+fn a_long_name_is_cut_off_at_the_end_of_its_section() {
+    let mut rig = two_sections("section-name-clip");
+    rig.double_click(rig.in_sections(1.0));
+    rig.key(Key::Backspace, CMD);
+    rig.text("A name much longer than the two bars it is given");
+    rig.key(Key::Enter, NONE);
+    let name = "A name much longer than the two bars it is given";
+    let short = rig.section_rect(name);
+    let drawn: Vec<egui::Rect> = rig.texts().into_iter().filter(|(_, text)| text == name).map(|(r, _)| r).collect();
+    assert_eq!(drawn.len(), 1);
+    assert!(drawn[0].right() <= short.right() && drawn[0].left() >= short.left(), "{:?} in {short:?}", drawn[0]);
+    // The next one's name starts clear of it.
+    assert_eq!(rig.texts_in(rig.section_rect("Section 1").shrink(1.0)), ["Section 1"]);
+}
+
 #[test]
 fn dragging_a_tempo_point_sideways_moves_it_to_a_bar_and_up_or_down_changes_its_tempo() {
     let mut rig = Rig::with_tempo_point("tempo-drag");

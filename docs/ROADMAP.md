@@ -141,7 +141,8 @@ rest of what is listed here has only been tested headless:
   changes, rather than stored as rational beats as ARCHITECTURE §5 says. Revisit with MIDI.
 - Sections (M-3): named, coloured regions and markers in a lane under the ruler. Drag to
   move or resize, double-click to rename or add; `⌥]` / `⌥[` jump between them, `⌥M` adds
-  a marker. Dragging a section's body moves the song with it since M4 (D-6).
+  a marker. Dragging a section's body moves the song with it since M4 (D-6). Regions may
+  overlap and nest: the lane grows a row for each level (DESIGN §9).
 - Click (M-4): an item's content is audio or a click pattern (subdivision, accents, one of
   three synthesised sounds), so the click is an ordinary track. `C` adds the click track
   or mutes it. No count-in of its own: the click plays during pre-roll like any track.

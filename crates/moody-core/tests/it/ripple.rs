@@ -493,6 +493,175 @@ fn a_section_is_duplicated_or_deleted_with_its_time() {
     ));
 }
 
+/// The song with regions over its sections: "Part A" over Intro and Verse (0 to 8), "Solo"
+/// in the Verse (5 to 7).
+fn nested() -> Song {
+    let mut song = song();
+    song.s
+        .edit("Nest", |t| {
+            let mut props = t.composition().props.clone();
+            props.sections.push(Section::new("Part A", 0.0, 8.0));
+            props.sections.push(Section::new("Solo", 5.0, 2.0));
+            t.apply(Op::SetComposition { id: t.view.composition, props })
+        })
+        .unwrap();
+    song
+}
+
+impl Song {
+    fn regions(&self) -> Vec<(String, f64, f64)> {
+        let mut out: Vec<_> = self.sections().into_iter().filter(|s| s.2 > 0.0).collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        out
+    }
+}
+
+fn span(name: &str, start: f64, len: f64) -> (String, f64, f64) {
+    (name.into(), start, len)
+}
+
+#[test]
+fn a_section_changes_places_with_its_neighbour_inside_the_regions_that_hold_both() {
+    let mut song = nested();
+    let gtr_before = song.lane(song.gtr);
+    // Verse before Intro: both are in Part A, which holds them as before. The Solo is in
+    // the Verse and goes with it.
+    song.s.run("section.move_earlier", json!({ "id": song.section("Verse").to_string() })).unwrap();
+    assert_eq!(
+        song.regions(),
+        [
+            span("Chorus", 8.0, 8.0),
+            span("Intro", 4.0, 4.0),
+            span("Part A", 0.0, 8.0),
+            span("Solo", 1.0, 2.0),
+            span("Verse", 0.0, 4.0)
+        ]
+    );
+    let gtr = song.lane(song.gtr);
+    for t in times(16.0, &[4.0, 8.0]) {
+        let was = match t {
+            t if t < 4.0 => t + 4.0,
+            t if t < 8.0 => t - 4.0,
+            t => t,
+        };
+        assert_eq!(heard(&gtr, t), heard(&gtr_before, was), "at {t}");
+    }
+    // And back, the other way round: Part A ends where the Verse lands and still holds it.
+    song.s.run("section.move_later", json!({ "id": song.section("Verse").to_string() })).unwrap();
+    assert_eq!(
+        song.regions(),
+        [
+            span("Chorus", 8.0, 8.0),
+            span("Intro", 0.0, 4.0),
+            span("Part A", 0.0, 8.0),
+            span("Solo", 5.0, 2.0),
+            span("Verse", 4.0, 4.0)
+        ]
+    );
+
+    // The Verse has nothing beside it inside Part A after that, nor the Solo in the Verse;
+    // Part A changes places with the Chorus and takes all it holds along.
+    let run = |song: &mut Song, action: &str, name: &str| song.s.run(action, json!({ "id": song.section(name).to_string() }));
+    let why = |result: Result<(), Error>| match result {
+        Err(Error::Refused(why)) => why,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(why(run(&mut song, "section.move_later", "Verse")), "“Verse” is the last section in “Part A”");
+    assert_eq!(why(run(&mut song, "section.move_earlier", "Solo")), "“Solo” is the first section in “Verse”");
+    run(&mut song, "section.move_earlier", "Chorus").unwrap();
+    assert_eq!(
+        song.regions(),
+        [
+            span("Chorus", 0.0, 8.0),
+            span("Intro", 8.0, 4.0),
+            span("Part A", 8.0, 8.0),
+            span("Solo", 13.0, 2.0),
+            span("Verse", 12.0, 4.0)
+        ]
+    );
+}
+
+#[test]
+fn a_section_half_over_another_is_not_swapped_and_says_why() {
+    let mut song = song();
+    song.s
+        .edit("Astride", |t| {
+            let mut props = t.composition().props.clone();
+            props.sections.push(Section::new("Build", 6.0, 4.0));
+            t.apply(Op::SetComposition { id: t.view.composition, props })
+        })
+        .unwrap();
+    let before = song.s.project().clone();
+    // Build lies over the end of the Verse and the start of the Chorus.
+    for (name, action) in [("Build", "section.move_earlier"), ("Verse", "section.move_later"), ("Intro", "section.move_later")] {
+        match song.s.run(action, json!({ "id": song.section(name).to_string() })) {
+            Err(Error::Refused(why)) => assert!(why.contains("overlaps") && why.contains("drag it"), "{name}: {why}"),
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+    assert_eq!(*song.s.project(), before);
+    // Dragging says where, so that is done: the Verse to the end, cut out of Build.
+    song.s.run("section.move_to", json!({ "id": song.section("Verse").to_string(), "to": 16.0 })).unwrap();
+    assert_eq!(
+        song.regions(),
+        [span("Build", 4.0, 2.0), span("Chorus", 4.0, 8.0), span("Intro", 0.0, 4.0), span("Verse", 12.0, 4.0)]
+    );
+}
+
+#[test]
+fn a_nested_section_is_moved_and_duplicated_inside_the_region_it_is_in() {
+    let mut song = nested();
+    let solo = song.section("Solo").to_string();
+    // Within the Verse the time only moves about in it: the Verse is not cut in two.
+    song.s.run("section.move_to", json!({ "id": solo, "to": 4.5 })).unwrap();
+    assert_eq!(
+        song.regions(),
+        [
+            span("Chorus", 8.0, 8.0),
+            span("Intro", 0.0, 4.0),
+            span("Part A", 0.0, 8.0),
+            span("Solo", 4.5, 2.0),
+            span("Verse", 4.0, 4.0)
+        ]
+    );
+    song.s.undo();
+    // A copy right after it stays in the Verse and in Part A, which grow by it.
+    song.s.run("section.duplicate", json!({ "id": solo })).unwrap();
+    assert_eq!(
+        song.regions(),
+        [
+            span("Chorus", 10.0, 8.0),
+            span("Intro", 0.0, 4.0),
+            span("Part A", 0.0, 10.0),
+            span("Solo", 5.0, 2.0),
+            span("Solo", 7.0, 2.0),
+            span("Verse", 4.0, 6.0)
+        ]
+    );
+    song.s.undo();
+    // Out of both, into the Chorus: that is cut in two around it, as it always was.
+    song.s.run("section.move_to", json!({ "id": solo, "to": 12.0 })).unwrap();
+    assert_eq!(
+        song.regions(),
+        [
+            span("Chorus", 6.0, 4.0),
+            span("Chorus", 12.0, 4.0),
+            span("Intro", 0.0, 4.0),
+            span("Part A", 0.0, 6.0),
+            span("Solo", 10.0, 2.0),
+            span("Verse", 4.0, 2.0)
+        ]
+    );
+    song.s.undo();
+    // With the cursor in the Solo, an action without an id is for the Solo, the innermost.
+    song.s.run("cursor.set", json!({ "seconds": 6.0 })).unwrap();
+    song.s.run("section.delete_time", Value::Null).unwrap();
+    assert_eq!(
+        song.regions(),
+        [span("Chorus", 6.0, 8.0), span("Intro", 0.0, 4.0), span("Part A", 0.0, 6.0), span("Verse", 4.0, 2.0)]
+    );
+}
+
 #[test]
 fn range_operations_need_a_range_and_paste_needs_a_copy() {
     let mut s = Session::new(Project::new());

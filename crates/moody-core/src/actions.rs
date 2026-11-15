@@ -165,7 +165,11 @@ pub fn standard() -> Vec<ActionDef> {
     const SECTION_ADD: &[Param] = &[
         Param::text("name", "Name; empty numbers the section", Some("")),
         Param::num("at_bar", CURSOR_BAR, Some(0.0)),
-        Param::num("bars", "Length in bars; 0 runs to the next section, or 8 bars, or over the range if one is set", Some(0.0)),
+        Param::num(
+            "bars",
+            "Length in bars; 0 runs to the next edge of a section, or 8 bars, or over the range if one is set",
+            Some(0.0),
+        ),
         Param::text("colour", "A colour as #rrggbb; empty is the automatic one", Some("")),
     ];
     const MARKER_ADD: &[Param] = &[Param::text("name", "Name; empty numbers the marker", Some(""))];
@@ -354,10 +358,8 @@ pub fn standard() -> Vec<ActionDef> {
         }),
         edit("section.move", "Move section", TIMELINE, SECTION_MOVE, always, |t, a| {
             let section = section_target(t, a.text("id"))?;
+            // Regions may overlap, so only the start of the song stops it.
             let start = a.num("start").max(0.0);
-            let (lo, hi) = room(&t.composition().props.sections, &section);
-            // A region stops at its neighbours; a marker may sit anywhere.
-            let start = if section.is_marker() { start } else { start.clamp(lo, (hi - section.len).max(lo)) };
             edit_sections(t, |list| list.iter_mut().filter(|s| s.id == section.id).for_each(|s| s.start = start))
         }),
         edit("section.resize", "Resize section", TIMELINE, SECTION_RESIZE, always, |t, a| {
@@ -365,9 +367,8 @@ pub fn standard() -> Vec<ActionDef> {
             if section.is_marker() {
                 return Err(Error::Refused("a marker has no length; move it instead".into()));
             }
-            let (lo, hi) = room(&t.composition().props.sections, &section);
-            let end = (a.num("start") + a.num("len").max(0.0)).min(hi);
-            let start = a.num("start").min(end - MIN_ITEM_LEN).max(lo);
+            let end = a.num("start") + a.num("len").max(0.0);
+            let start = a.num("start").min(end - MIN_ITEM_LEN).max(0.0);
             let len = (end - start).max(MIN_ITEM_LEN);
             edit_sections(t, |list| list.iter_mut().filter(|s| s.id == section.id).for_each(|s| (s.start, s.len) = (start, len)))
         }),
@@ -1165,7 +1166,7 @@ fn edit_sections(t: &mut Txn, change: impl FnOnce(&mut Vec<Section>)) -> Result<
 }
 
 /// The section with the given id, or, when `id` is empty, the one under the cursor: a
-/// marker standing on it, else the region it is inside.
+/// marker standing on it, else the region it is inside (the innermost of several).
 fn section_target(t: &Txn, id: &str) -> Result<Section, Error> {
     let sections = &t.composition().props.sections;
     if !id.is_empty() {
@@ -1174,17 +1175,10 @@ fn section_target(t: &Txn, id: &str) -> Result<Section, Error> {
     }
     let at = t.view.cursor;
     let marker = sections.iter().find(|s| s.is_marker() && (s.start - at).abs() < 1e-6);
-    let region = sections.iter().find(|s| !s.is_marker() && at >= s.start - NEAR && at < s.end());
-    marker.or(region).cloned().ok_or_else(|| Error::Refused("there is no section under the cursor".into()))
-}
-
-/// How far the region `section` may reach: from the end of the region before it to the
-/// start of the one after it.
-fn room(sections: &[Section], section: &Section) -> (f64, f64) {
-    let others = || sections.iter().filter(|s| !s.is_marker() && s.id != section.id);
-    let lo = others().filter(|s| s.end() <= section.start + NEAR).map(Section::end).fold(0.0, f64::max);
-    let hi = others().filter(|s| s.start >= section.end() - NEAR).map(|s| s.start).fold(f64::INFINITY, f64::min);
-    (lo, hi)
+    marker
+        .or(moody_model::region_at(sections, at))
+        .cloned()
+        .ok_or_else(|| Error::Refused("there is no section under the cursor".into()))
 }
 
 /// The start of the next section or marker after (or before) `from`.
@@ -1202,8 +1196,8 @@ fn section_stop(s: &Session, forward: bool) -> Option<f64> {
 }
 
 /// Adds a section over the time range when one is set and no bar or length is given, else
-/// from the start of a bar to the next section, or for a given number of bars (or 8), and
-/// never into the section that follows.
+/// from the start of a bar to the next edge of a section, or for a given number of bars (or
+/// 8). Sections may overlap: inside one, the new one is nested in it.
 fn add_section(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let by_range = if args.num("at_bar") == 0.0 && args.num("bars") == 0.0 { t.view.range } else { None };
     let (start, end) = match by_range {
@@ -1217,16 +1211,12 @@ fn add_section(t: &mut Txn, args: &Args) -> Result<(), Error> {
             let tempo = &t.composition().props.tempo;
             let sections = &t.composition().props.sections;
             let start = tempo.bar_start_secs(bar);
-            if let Some(inside) = sections.iter().find(|s| !s.is_marker() && start >= s.start - NEAR && start < s.end() - NEAR) {
-                return Err(Error::Refused(format!("that is inside the section \"{}\"", inside.name)));
-            }
-            let next = sections
-                .iter()
-                .filter(|s| !s.is_marker() && s.start > start + NEAR)
-                .map(|s| s.start)
-                .fold(f64::INFINITY, f64::min);
+            // With no length given it fills the room there is: up to where the next region
+            // starts or the one it is in ends.
+            let edges = sections.iter().filter(|s| !s.is_marker()).flat_map(|s| [s.start, s.end()]);
+            let next = edges.filter(|edge| *edge > start + NEAR).fold(f64::INFINITY, f64::min);
             let wanted = tempo.bar_start_secs(bar + if bars == 0.0 { 8 } else { bars as u32 });
-            (start, if bars == 0.0 && next.is_finite() { next } else { wanted.min(next) })
+            (start, if bars == 0.0 && next.is_finite() { next } else { wanted })
         }
     };
     let colour = match args.text("colour").trim() {
@@ -1234,13 +1224,8 @@ fn add_section(t: &mut Txn, args: &Args) -> Result<(), Error> {
         text => Some(parse_colour(text).ok_or_else(|| Error::Refused(format!("not a colour: \"{text}\"")))?),
     };
     let sections = &t.composition().props.sections;
-    if by_range.is_some() {
-        if start < 0.0 {
-            return Err(Error::Refused("a section cannot start before the beginning".into()));
-        }
-        if let Some(over) = sections.iter().find(|s| !s.is_marker() && start < s.end() - NEAR && end > s.start + NEAR) {
-            return Err(Error::Refused(format!("the range overlaps the section \"{}\"", over.name)));
-        }
+    if by_range.is_some() && start < 0.0 {
+        return Err(Error::Refused("a section cannot start before the beginning".into()));
     }
     let name = match args.text("name").trim() {
         "" => format!("Section {}", sections.iter().filter(|s| !s.is_marker()).count() + 1),
