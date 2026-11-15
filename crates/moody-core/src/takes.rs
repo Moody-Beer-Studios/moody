@@ -43,7 +43,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("seconds", "Fade length", None),
         Param::text(
             "shape",
-            "\"logarithmic\", \"equal_power\", \"linear\" or \"s_curve\"; empty keeps the one it has, or takes logarithmic for a fade that had no length",
+            "\"logarithmic\", \"equal_power\", \"linear\", \"s_curve\" or one of Reaper's (\"reaper_linear\", \"reaper_fast_start\", \"reaper_slow_start\", \"reaper_s_curve\", \"reaper_steep\", \"reaper_equal_power\"); empty keeps the one it has, or takes logarithmic for a fade that had no length",
             Some(""),
         ),
         Param::num(
@@ -241,7 +241,8 @@ pub(crate) fn fade_shape(name: &str) -> Result<Option<FadeShape>, Error> {
     match name {
         "" => Ok(None),
         other => FadeShape::from_name(other).map(Some).ok_or_else(|| {
-            Error::Refused(format!("a fade is \"logarithmic\", \"equal_power\", \"linear\" or \"s_curve\", not \"{other}\""))
+            let names: Vec<String> = FadeShape::ALL.iter().map(|s| format!("\"{}\"", s.name())).collect();
+            Error::Refused(format!("a fade is one of {}, not \"{other}\"", names.join(", ")))
         }),
     }
 }

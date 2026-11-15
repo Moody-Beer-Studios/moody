@@ -278,6 +278,9 @@ impl Fade {
             return 1.0;
         }
         let bend = self.bend.clamp(-1.0, 1.0);
+        if let Some(gain) = self.shape.reaper(x, bend) {
+            return gain;
+        }
         if self.shape == FadeShape::SCurve {
             return FadeShape::s_curve(x, 1.0 + 2.0 * (bend + 1.0));
         }
@@ -299,6 +302,25 @@ pub enum FadeShape {
     Logarithmic,
     /// Eases in and out: `x^p / (x^p + (1-x)^p)`, steeper in the middle the larger `p`.
     SCurve,
+    /// The six below are Reaper's fades, so that a fade brought from it sounds as it did:
+    /// its curves to the last bit of a 24-bit render (`tools/reaper_fades.py` measures
+    /// them). The bend is Reaper's curvature, turned to Moody's sense (positive rises
+    /// sooner): the negated curvature of a fade-in, the curvature as it is of a fade-out.
+    ///
+    /// Its linear (0) and its two steep shapes (3, 4), which are one curve: a line that
+    /// the bend blends into `x^4` or `1 - (1-x)^4`.
+    ReaperLinear,
+    /// Its fast start (1): `1 - (1-x)^2`, blended into `x^4` or `sqrt(1 - (1-x)^8)`.
+    ReaperFastStart,
+    /// Its slow start (2): a line blended into `x^2` or `1 - (1-x)^2`.
+    ReaperSlowStart,
+    /// Its S-curve (5): `3x^2 - 2x^3`, which the bend slides sooner or later.
+    ReaperSCurve,
+    /// Its steep S-curve (6): two quartics that meet in the middle, slid likewise.
+    ReaperSteep,
+    /// Its equal power (7): a quartic near `sin(x pi/2)`, blended into `x^4`; bent the
+    /// other way it is what keeps the power even against that.
+    ReaperEqualPower,
 }
 
 /// How far down a logarithmic fade starts (or ends), decibels.
@@ -317,16 +339,65 @@ impl FadeShape {
     /// the one of bend 0; `Fade::gain` is the one that bends.
     pub fn gain(self, x: f64) -> f64 {
         let x = x.clamp(0.0, 1.0);
+        if x <= 0.0 || x >= 1.0 {
+            return x;
+        }
+        if let Some(gain) = self.reaper(x, 0.0) {
+            return gain;
+        }
         match self {
             FadeShape::SCurve => FadeShape::s_curve(x, 3.0),
             FadeShape::Linear => x,
             FadeShape::EqualPower => (x * std::f64::consts::FRAC_PI_2).sin(),
-            FadeShape::Logarithmic if x >= 1.0 => 1.0,
             FadeShape::Logarithmic => {
                 let (floor, rate) = (10f64.powf(-LOG_RANGE_DB / 20.0), -LOG_RANGE_DB / 20.0);
                 ((10f64.powf(rate * (1.0 - x)) - floor) / (1.0 - floor)).max(0.0)
             }
+            // Reaper's: answered above.
+            _ => x,
         }
+    }
+
+    /// The gain of one of Reaper's shapes `x` of the way (0 to 1, ends excluded) with
+    /// `bend`; none for Moody's own shapes.
+    fn reaper(self, x: f64, bend: f64) -> Option<f64> {
+        use std::f64::consts::PI;
+        // Reaper's curvature, as a fade-in has it: positive is later.
+        let c = -bend;
+        let lerp = |a: f64, b: f64| a + (b - a) * c.abs();
+        let quartic = |x: f64| x.powi(4);
+        let equal = |x: f64| PI / 2.0 * x + (4.0 - 1.25 * PI) * x * x - (4.0 - PI) * x.powi(3) + (1.0 - PI / 4.0) * quartic(x);
+        // Time slid along a quadratic Bezier from (0,0) to (1,1) by way of (.5+k, .5-k).
+        let slid = |k: f64| {
+            if k.abs() < 1e-9 {
+                return x;
+            }
+            let b = 1.0 + 2.0 * k;
+            let s = (b - (b * b - 8.0 * k * x).max(0.0).sqrt()) / (4.0 * k);
+            s - 2.0 * k * s * (1.0 - s)
+        };
+        let late = c > 0.0;
+        Some(match self {
+            FadeShape::ReaperLinear => lerp(x, if late { quartic(x) } else { 1.0 - quartic(1.0 - x) }),
+            FadeShape::ReaperFastStart => {
+                lerp(1.0 - (1.0 - x) * (1.0 - x), if late { quartic(x) } else { (1.0 - (1.0 - x).powi(8)).sqrt() })
+            }
+            FadeShape::ReaperSlowStart => lerp(x, if late { x * x } else { 1.0 - (1.0 - x) * (1.0 - x) }),
+            FadeShape::ReaperSCurve => {
+                let u = slid(0.25 * c);
+                u * u * (3.0 - 2.0 * u)
+            }
+            FadeShape::ReaperSteep => {
+                let u = slid(0.3125 * c);
+                if u < 0.5 { 0.5 * quartic(2.0 * u) } else { 1.0 - 0.5 * quartic(2.0 * (1.0 - u)) }
+            }
+            FadeShape::ReaperEqualPower if c >= 0.0 => lerp(equal(x), quartic(x)),
+            FadeShape::ReaperEqualPower => {
+                let other = lerp(equal(1.0 - x), quartic(1.0 - x));
+                (1.0 - other * other).max(0.0).sqrt()
+            }
+            _ => return None,
+        })
     }
 
     /// `x^p / (x^p + (1-x)^p)`, exact at both ends.
@@ -341,14 +412,29 @@ impl FadeShape {
         }
     }
 
+    /// Moody's own shapes, in the order a double click goes through them, and Reaper's.
+    pub const ALL: [FadeShape; 10] = [
+        FadeShape::Logarithmic,
+        FadeShape::EqualPower,
+        FadeShape::Linear,
+        FadeShape::SCurve,
+        FadeShape::ReaperLinear,
+        FadeShape::ReaperFastStart,
+        FadeShape::ReaperSlowStart,
+        FadeShape::ReaperSCurve,
+        FadeShape::ReaperSteep,
+        FadeShape::ReaperEqualPower,
+    ];
+
     /// The next shape when a fade is double-clicked: logarithmic, equal-power, linear,
-    /// S-curve.
+    /// S-curve. Reaper's are not in the round (an action sets them): one of them goes to
+    /// the first.
     pub fn next(self) -> FadeShape {
         match self {
             FadeShape::Logarithmic => FadeShape::EqualPower,
             FadeShape::EqualPower => FadeShape::Linear,
             FadeShape::Linear => FadeShape::SCurve,
-            FadeShape::SCurve => FadeShape::Logarithmic,
+            _ => FadeShape::Logarithmic,
         }
     }
 
@@ -359,14 +445,18 @@ impl FadeShape {
             FadeShape::EqualPower => "equal_power",
             FadeShape::Logarithmic => "logarithmic",
             FadeShape::SCurve => "s_curve",
+            FadeShape::ReaperLinear => "reaper_linear",
+            FadeShape::ReaperFastStart => "reaper_fast_start",
+            FadeShape::ReaperSlowStart => "reaper_slow_start",
+            FadeShape::ReaperSCurve => "reaper_s_curve",
+            FadeShape::ReaperSteep => "reaper_steep",
+            FadeShape::ReaperEqualPower => "reaper_equal_power",
         }
     }
 
     /// The shape an action's name stands for.
     pub fn from_name(name: &str) -> Option<FadeShape> {
-        [FadeShape::Linear, FadeShape::EqualPower, FadeShape::Logarithmic, FadeShape::SCurve]
-            .into_iter()
-            .find(|s| s.name() == name)
+        FadeShape::ALL.into_iter().find(|s| s.name() == name)
     }
 }
 

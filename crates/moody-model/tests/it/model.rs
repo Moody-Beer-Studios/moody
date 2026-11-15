@@ -475,3 +475,65 @@ fn a_bend_is_written_only_when_there_is_one_and_a_file_without_it_reads_as_none(
     assert!(text.contains("\"bend\"") && text.contains("s_curve"), "{text}");
     assert_eq!(serde_json::from_str::<Fade>(&text).unwrap(), bent);
 }
+
+#[test]
+fn reapers_fades_are_the_curves_reaper_renders() {
+    // (shape, Reaper's curvature of a fade-in, x, gain), read from a 24-bit render of a
+    // steady signal by Reaper 7.85 (`tools/reaper_fades.py`).
+    let measured = [
+        (FadeShape::ReaperLinear, 0.0, 0.25, 0.25),
+        (FadeShape::ReaperLinear, 0.5, 0.5, 0.28125),
+        (FadeShape::ReaperLinear, -1.0, 0.1, 0.3439),
+        (FadeShape::ReaperFastStart, 0.0, 0.25, 0.4375),
+        (FadeShape::ReaperFastStart, -1.0, 0.05, 0.58015),
+        (FadeShape::ReaperFastStart, -0.5, 0.1, 0.47234),
+        (FadeShape::ReaperFastStart, 1.0, 0.5, 0.0625),
+        (FadeShape::ReaperSlowStart, 1.0, 0.25, 0.0625),
+        (FadeShape::ReaperSlowStart, -0.5, 0.5, 0.625),
+        (FadeShape::ReaperSCurve, 0.0, 0.25, 0.15625),
+        (FadeShape::ReaperSCurve, 1.0, 0.5, 0.17221),
+        (FadeShape::ReaperSCurve, 0.5, 0.25, 0.07471),
+        (FadeShape::ReaperSCurve, -1.0, 0.2, 0.37002),
+        (FadeShape::ReaperSteep, 0.0, 0.3, 0.0648),
+        (FadeShape::ReaperSteep, 1.0, 0.75, 0.32805),
+        (FadeShape::ReaperSteep, -1.0, 0.1, 0.0648),
+        (FadeShape::ReaperEqualPower, 0.0, 0.5, 0.70976),
+        (FadeShape::ReaperEqualPower, 0.5, 0.5, 0.38613),
+        (FadeShape::ReaperEqualPower, 1.0, 0.9, 0.6561),
+        (FadeShape::ReaperEqualPower, -0.5, 0.1, 0.56951),
+    ];
+    for (shape, curvature, x, gain) in measured {
+        // A fade-in's bend is the curvature negated: positive rises sooner here.
+        let fade = Fade { len: 1.0, shape, bend: -curvature };
+        assert!((fade.gain(x) - gain).abs() < 1e-5, "{shape:?} at curvature {curvature}, x {x}: {} is not {gain}", fade.gain(x));
+    }
+}
+
+#[test]
+fn reapers_fades_keep_their_ends_and_rise_whatever_the_bend() {
+    for shape in FadeShape::ALL.into_iter().filter(|s| s.name().starts_with("reaper_")) {
+        for bend in [-1.0, -0.6, -0.01, 0.0, 0.3, 1.0] {
+            let fade = Fade { len: 1.0, shape, bend };
+            assert_eq!((fade.gain(0.0), fade.gain(1.0)), (0.0, 1.0), "{shape:?} bent {bend}");
+            let gains: Vec<f64> = (0..=200).map(|i| fade.gain(i as f64 / 200.0)).collect();
+            assert!(gains.windows(2).all(|w| w[1] >= w[0] - 1e-12), "{shape:?} bent {bend} falls somewhere");
+            assert!(gains.iter().all(|g| (0.0..=1.0).contains(g)), "{shape:?} bent {bend} leaves 0 to 1");
+        }
+        assert_eq!(FadeShape::from_name(shape.name()), Some(shape));
+        assert_eq!(shape.next(), FadeShape::Logarithmic, "a double click brings it into Moody's round");
+    }
+}
+
+#[test]
+fn reapers_equal_power_fades_cross_at_even_power_when_bent() {
+    // Reaper's fade-out is its fade-in mirrored with the curvature negated: here the same bend.
+    for bend in [-1.0, -0.5, 0.5, 1.0] {
+        let fade = Fade { len: 1.0, shape: FadeShape::ReaperEqualPower, bend };
+        let other = Fade { bend: -bend, ..fade };
+        for i in 1..20 {
+            let x = i as f64 / 20.0;
+            let power = fade.gain(x).powi(2) + other.gain(1.0 - x).powi(2);
+            assert!((power - 1.0).abs() < 1e-9, "bent {bend} at {x}: {power}");
+        }
+    }
+}

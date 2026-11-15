@@ -287,6 +287,13 @@ split, release → back to Select).
   drag sets the amount of ease. A
   double-click on a handle (or on the corner of an item that has the fade) cycles that fade's
   shape: logarithmic, equal-power, linear, S-curve, keeping its bend
+  **Reaper's fades.** Six more shapes are Reaper's own curves with its curvature as the
+  bend (`reaper_linear`, `reaper_fast_start`, `reaper_slow_start`, `reaper_s_curve`,
+  `reaper_steep`, `reaper_equal_power`), so that a fade brought from Reaper sounds as it
+  did. Reaper does not publish them: `tools/reaper_fades.py` renders them with Reaper and
+  checks the formulas against the render, to the last bit of 24. The fade actions take
+  them by name; they are not in the double-click's round, which brings one back to
+  logarithmic.
 - top edge, centre → item gain
 - on a take lane → the same zones: items there are worked like any other (swiping is the
   Draw tool's)
