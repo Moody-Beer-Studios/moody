@@ -57,6 +57,12 @@ markers of a punch: with punch on, recording only happens between them.
 2. Change your mind about a word that was levelled and moved: choose another attempt
    for it. What happens to its level and its timing?
 
+**V6. A word from elsewhere.** The same word is sung in two places.
+1. In an attempt that is not the chosen one, split before and after a good word.
+2. Copy that word to the other place where it is sung, so that it is heard there.
+3. Turn the copy down a little. The level belongs to the piece: that is what "the word
+   at this place" means.
+
 **V5. Afterwards.**
 1. Move the whole comped verse half a bar later.
 2. Copy it to bars 17–24 as a second verse, and change one choice in the copy only.
