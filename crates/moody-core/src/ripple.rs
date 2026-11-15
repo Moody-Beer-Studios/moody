@@ -438,6 +438,22 @@ pub fn splice(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>) -> Resul
     let mut props = composition.props.clone();
     props.tempo = spliced.tempo;
     props.sections = splice_sections(&composition.props.sections, at, cut, len, clip);
+    // A key change goes with its time: one in what is cut goes, later ones move along and
+    // land on the bar line nearest where they come out.
+    let mut keys: Vec<moody_model::KeyChange> = Vec::new();
+    for change in &composition.props.keys {
+        let was = composition.props.tempo.bar_start_secs(change.bar);
+        let now = match () {
+            _ if was < at - NEAR => was,
+            _ if was >= at + cut - NEAR => was + len - cut,
+            _ => continue,
+        };
+        let bar = props.tempo.bar_at_secs(now.max(0.0)).round() as u32;
+        if keys.iter().all(|k| k.bar != bar) {
+            keys.push(moody_model::KeyChange { bar, key: change.key });
+        }
+    }
+    props.keys = keys;
     for lane in &mut props.master.automation.lanes {
         let part = clip.and_then(|c| c.master.iter().find(|(id, _)| *id == lane.id)).map(|(_, p)| p.as_slice());
         lane.points = lane.spliced(at, cut, len, part);

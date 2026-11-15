@@ -245,13 +245,18 @@ impl App {
             let key = layout.key;
             let scale = key.map_or(Scale::Major, |k| k.scale).name();
             let root = Key::root_name(key.map_or(0, |k| k.root));
+            // It changes the key in force at the playhead, from where that began; where
+            // there is none, it sets one from bar 1. A change further on is the Key lane's.
+            let tempo = self.tempo();
+            let here = tempo.bar_at_secs(self.cursor()).max(0.0) as u32;
+            let at_bar = moody_model::key_at_bar(&self.key_changes(), here).map_or(1, |c| c.bar + 1);
             if menu.none.contains(p) {
-                self.act("key.set", json!({ "root": "none" }));
+                self.act("key.set", json!({ "root": "none", "at_bar": here + 1 }));
             } else if let Some((n, _)) = menu.roots.iter().find(|(_, r)| r.contains(p)) {
-                self.act("key.set", json!({ "root": Key::root_name(*n), "scale": scale }));
+                self.act("key.set", json!({ "root": Key::root_name(*n), "scale": scale, "at_bar": at_bar }));
                 self.editor.key_menu = true;
             } else if let Some((s, _)) = menu.scales.iter().find(|(_, r)| r.contains(p)) {
-                self.act("key.set", json!({ "root": root, "scale": s.name() }));
+                self.act("key.set", json!({ "root": root, "scale": s.name(), "at_bar": at_bar }));
                 self.editor.key_menu = true;
             } else if menu.frame.contains(p) {
                 self.editor.key_menu = true;

@@ -595,13 +595,13 @@ fn a_value_in_a_lane_opens_selected_so_typing_replaces_it_and_an_arrow_keeps_it(
 }
 
 #[test]
-fn the_three_global_lanes_sit_under_the_ruler_in_order_and_the_tracks_start_below_them() {
+fn the_four_global_lanes_sit_under_the_ruler_in_order_and_the_tracks_start_below_them() {
     let rig = Rig::new("lanes-order");
     let l = rig.app.layout();
     assert_eq!((l.ruler.bottom(), l.sections.bottom()), (l.sections.top(), l.signatures.top()));
-    assert_eq!((l.signatures.bottom(), l.tempo.bottom()), (l.tempo.top(), l.lanes.top()));
-    assert_eq!((l.sections.height(), l.signatures.height(), l.tempo.height()), (20.0, 20.0, 44.0));
-    for name in ["Sections", "Signature", "Tempo"] {
+    assert_eq!((l.signatures.bottom(), l.keys.bottom(), l.tempo.bottom()), (l.keys.top(), l.tempo.top(), l.lanes.top()));
+    assert_eq!((l.sections.height(), l.signatures.height(), l.keys.height(), l.tempo.height()), (20.0, 20.0, 20.0, 44.0));
+    for name in ["Sections", "Signature", "Key", "Tempo"] {
         let found = rig.texts().into_iter().find(|(r, text)| text == name && r.right() < l.lanes.left());
         assert!(found.is_some(), "no {name:?} in the header column");
     }
@@ -759,4 +759,74 @@ fn a_right_click_on_the_empty_signature_lane_and_on_the_empty_tempo_lane_give_th
     let ids = rig.menu_ids();
     assert!(ids.contains(&"tempo.set") && !ids.contains(&"tempo.set_signature"), "{ids:?}");
     rig.key(Key::Escape, NONE);
+}
+
+/// The key changes as "bar name", bars counted from 1.
+fn keys(rig: &Rig) -> Vec<String> {
+    let project = rig.app.session().project();
+    project.compositions[0].props.keys.iter().map(|c| format!("{} {}", c.bar + 1, c.key.name())).collect()
+}
+
+#[test]
+fn a_double_click_in_the_key_lane_adds_or_edits_a_key_change_typed_as_root_and_scale() {
+    let mut rig = Rig::new("key-edit");
+    // Bars are 120 points wide: the third begins at 240.
+    rig.double_click(rig.in_keys(240.0 + 30.0));
+    assert_eq!(rig.app.lane_text(), Some("C Major"), "one to start from");
+    rig.key(Key::Backspace, CMD);
+    rig.text("a minor");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(keys(&rig), ["3 A Minor"]);
+    assert_eq!(rig.app.session().undo_title(), Some("Set the key"));
+    let labels = rig.texts_in(rig.app.layout().keys);
+    assert_eq!(labels, ["A Minor"], "drawn at its bar");
+    // A root alone keeps the scale in force; on the mark itself it changes that change.
+    rig.wait(1.0);
+    rig.double_click(rig.in_keys(600.0 + 30.0));
+    assert_eq!(rig.app.lane_text(), Some("A Minor"), "prefilled with the key in force");
+    rig.key(Key::Backspace, CMD);
+    rig.text("E");
+    rig.key(Key::Enter, NONE);
+    rig.wait(1.0);
+    rig.double_click(rig.in_keys(240.0 + 10.0));
+    rig.key(Key::Backspace, CMD);
+    rig.text("F# lydian");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(keys(&rig), ["3 F# Lydian", "6 E Minor"]);
+    // Nonsense is refused and says how a key is written.
+    rig.wait(1.0);
+    rig.double_click(rig.in_keys(840.0 + 30.0));
+    rig.key(Key::Backspace, CMD);
+    rig.text("loud");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(keys(&rig).len(), 2);
+    assert!(rig.app.message().contains("is not a key"), "{}", rig.app.message());
+    rig.look_at("lanes", {
+        let l = rig.app.layout();
+        eframe::egui::Rect::from_min_max(pos2(0.0, l.sections.top()), pos2(l.lanes.left() + 900.0, l.tempo.bottom()))
+    });
+}
+
+#[test]
+fn a_key_change_is_carried_to_another_bar_copied_with_alt_and_removed_with_backspace() {
+    let mut rig = Rig::new("key-carry");
+    for (root, bar) in [("A", 1), ("E", 4)] {
+        rig.app.session_mut().run("key.set", serde_json::json!({ "root": root, "scale": "minor", "at_bar": bar })).unwrap();
+    }
+    rig.frame(vec![], NONE);
+    // The fourth bar begins at 360: carried two bars on.
+    rig.drag(rig.in_keys(365.0), rig.in_keys(365.0 + 245.0), NONE);
+    assert_eq!(keys(&rig), ["1 A Minor", "6 E Minor"]);
+    assert_eq!(rig.app.session().undo_title(), Some("Move key change"));
+    // With ⌥ a copy goes and the change stays.
+    rig.wait(1.0);
+    rig.drag(rig.in_keys(5.0), rig.in_keys(5.0 + 240.0), ALT);
+    assert_eq!(keys(&rig), ["1 A Minor", "3 A Minor", "6 E Minor"]);
+    // Backspace removes the one carried last; a click picks another.
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(keys(&rig), ["1 A Minor", "6 E Minor"]);
+    rig.wait(1.0);
+    rig.click(rig.in_keys(605.0), NONE);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(keys(&rig), ["1 A Minor"]);
 }

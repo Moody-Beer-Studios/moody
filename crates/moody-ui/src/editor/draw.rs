@@ -191,21 +191,35 @@ impl App {
             true => (Color32::from_gray(250), Color32::from_gray(60)),
             false => (Color32::from_gray(205), Color32::from_gray(38)),
         };
-        for (n, row) in layout.rows.iter().enumerate() {
-            // With a key, the rows of its pitches are the light ones, whatever their keys.
-            let dark = layout.key.map_or(row.black, |key| !key.has(row.pitch));
-            let ground = match (layout.drums, dark) {
-                (false, true) => t.bg,
-                (true, _) if n % 2 == 1 => t.bg,
-                // Lighter than without a key, so that in and out are told apart at a glance.
-                (false, false) if layout.key.is_some() => tint([t.text.r(), t.text.g(), t.text.b()], 0.07, t.lane),
-                _ => t.lane,
-            };
-            lanes.rect_filled(row.lane.shrink2(vec2(0.0, 0.5)), 0.0, ground);
-            let root = layout.key.is_some_and(|key| key.is_root(row.pitch));
-            if root {
-                lanes.rect_filled(row.lane.shrink2(vec2(0.0, 0.5)), 0.0, t.accent.gamma_multiply(0.13));
+        // The stretches of the notes' width by the key in force: none before the first.
+        let mut spans: Vec<(f32, f32, Option<moody_model::Key>)> = vec![(notes.left(), notes.right(), None)];
+        for (from, key) in &layout.key_changes {
+            let x = layout.x_of(*from).clamp(notes.left(), notes.right());
+            if let Some(last) = spans.last_mut() {
+                last.1 = x;
             }
+            spans.push((x, notes.right(), Some(*key)));
+        }
+        spans.retain(|(x0, x1, _)| x1 > x0);
+        for (n, row) in layout.rows.iter().enumerate() {
+            // With a key, the rows of its pitches are the light ones, whatever their keys:
+            // each stretch of time by the key in force there.
+            for (x0, x1, key) in &spans {
+                let part = Rect::from_min_max(pos2(*x0, row.lane.top() + 0.5), pos2(*x1, row.lane.bottom() - 0.5));
+                let dark = key.map_or(row.black, |key| !key.has(row.pitch));
+                let ground = match (layout.drums, dark) {
+                    (false, true) => t.bg,
+                    (true, _) if n % 2 == 1 => t.bg,
+                    // Lighter than without a key, so that in and out are told apart at a glance.
+                    (false, false) if key.is_some() => tint([t.text.r(), t.text.g(), t.text.b()], 0.07, t.lane),
+                    _ => t.lane,
+                };
+                lanes.rect_filled(part, 0.0, ground);
+                if key.is_some_and(|key| key.is_root(row.pitch)) {
+                    lanes.rect_filled(part, 0.0, t.accent.gamma_multiply(0.13));
+                }
+            }
+            let root = layout.key.is_some_and(|key| key.is_root(row.pitch));
             if layout.drums {
                 keys.rect_filled(row.key.shrink2(vec2(0.0, 0.5)), 0.0, if n % 2 == 1 { t.bg } else { t.lane });
                 let galley = crate::scroll::fitted(painter, row.name.clone(), label.clone(), t.text, row.key.width() - 8.0);
@@ -302,7 +316,7 @@ impl App {
                 continue;
             }
             let selected = p.heard && selection.contains(&(item.id, p.index));
-            let in_key = layout.key.is_none_or(|key| key.has(p.note.pitch));
+            let in_key = layout.key_at(p.on).is_none_or(|key| key.has(p.note.pitch));
             let ink = if p.heard { note_ink(t, p.note.vel, in_key) } else { t.faint.gamma_multiply(0.5) };
             // Quiet, as a muted item is in the timeline.
             let ink = if item.mute { ink.gamma_multiply(0.35) } else { ink };

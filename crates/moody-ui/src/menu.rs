@@ -96,7 +96,6 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "editor.select_all",
                 "editor.nudge",
                 "editor.quantize",
-                "key.set",
             ],
             &["item.delete"],
         ],
@@ -155,6 +154,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         &[
             &["tempo.set", "tempo.move_point", "tempo.remove_point"],
             &["tempo.set_signature", "tempo.move_signature", "tempo.remove_signature"],
+            &["key.set", "key.move", "key.remove"],
             &[
                 "section.add",
                 "marker.add",

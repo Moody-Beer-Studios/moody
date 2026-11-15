@@ -11,8 +11,8 @@ use crate::actions::{ActionDef, GLOBAL, TIMELINE, edit, new_track_slot};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
 use moody_model::{
-    Clip, Content, FxKind, FxSlot, Item, ItemId, Key, MidiIn, Note, Op, PPQ, PluginFormat, Project, Scale, TempoMap, Track,
-    TrackId,
+    Clip, Content, FxKind, FxSlot, Item, ItemId, Key, KeyChange, MidiIn, Note, Op, PPQ, PluginFormat, Project, Scale, TempoMap,
+    Track, TrackId,
 };
 use std::collections::BTreeSet;
 
@@ -103,13 +103,20 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("track", "A track's id; empty is the selected tracks", Some("")),
     ];
     const KEY: &[Param] = &[
-        Param::text("root", "The root: \"A\", \"F#\", \"Bb\"; \"none\" for no key", None),
+        Param::text("root", "The root: \"A\", \"F#\", \"Bb\"; \"none\" takes away the key in force at the bar", None),
         Param::text(
             "scale",
             "Major, Minor, Dorian, Phrygian, Lydian, Mixolydian, Locrian, Harmonic minor, Melodic minor, Major pentatonic, \
-             Minor pentatonic or Blues; empty keeps the scale there is (Major when there is none)",
+             Minor pentatonic or Blues; empty keeps the scale in force (Major when there is none)",
             Some(""),
         ),
+        Param::num("at_bar", "The bar it holds from, counted from 1; 0 is the bar of the cursor", Some(0.0)),
+    ];
+    const KEY_AT: &[Param] =
+        &[Param::num("at_bar", "The bar of the key change, counted from 1; 0 is the bar of the cursor", Some(0.0))];
+    const KEY_MOVE: &[Param] = &[
+        Param::num("from_bar", "The bar the key change is at, counted from 1", None),
+        Param::num("to_bar", "The bar it goes to, counted from 1", None),
     ];
     vec![
         edit("track.add_instrument", "Add instrument track", GLOBAL, INSTRUMENT, always, add_instrument),
@@ -223,6 +230,35 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("note.add_many", "Add notes", TIMELINE, ADD_MANY, always, add_notes),
         edit("track.set_drum_map", "Set the drum map", GLOBAL, DRUM_MAP, crate::actions::has_tracks, set_drum_map),
         edit("key.set", "Set the key", GLOBAL, KEY, always, set_key),
+        edit("key.remove", "Remove key change", GLOBAL, KEY_AT, has_keys, |t, a| {
+            let bar = crate::actions::bar_arg(t, a)?;
+            edit_keys(t, |keys| match keys.iter().position(|c| c.bar == bar) {
+                Some(n) => {
+                    keys.remove(n);
+                    Ok(())
+                }
+                None => Err(Error::Refused(format!("no key starts at bar {}", bar + 1))),
+            })
+        }),
+        edit("key.move", "Move key change", GLOBAL, KEY_MOVE, has_keys, |t, a| {
+            let bar = |name: &str| match a.num(name) {
+                n if n >= 1.0 && n.fract() == 0.0 && n <= u32::MAX as f64 => Ok(n as u32 - 1),
+                _ => Err(Error::Refused("bars are counted in whole numbers from 1".into())),
+            };
+            let (from, to) = (bar("from_bar")?, bar("to_bar")?);
+            edit_keys(t, |keys| {
+                let Some(n) = keys.iter().position(|c| c.bar == from) else {
+                    return Err(Error::Refused(format!("no key starts at bar {}", from + 1)));
+                };
+                // One bar holds one change: moving onto another would swallow it.
+                if from != to && keys.iter().any(|c| c.bar == to) {
+                    return Err(Error::Refused(format!("there is already a key change at bar {}", to + 1)));
+                }
+                let key = keys.remove(n).key;
+                moody_model::set_key(keys, to, key);
+                Ok(())
+            })
+        }),
     ]
 }
 
@@ -243,7 +279,9 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("note.split", "cut notes, slice notes, midi"),
     ("note.add_many", "draw notes, paint hits, drum pattern, step, midi"),
     ("track.set_drum_map", "drum grid, drum editor, kit, piano roll, note names, gm drums, midi"),
-    ("key.set", "scale, mode, tonality, key signature, minor, major, lydian, dorian, in key, piano roll, midi"),
+    ("key.set", "scale, mode, tonality, key signature, key change, modulation, minor, major, lydian, dorian, piano roll, midi"),
+    ("key.remove", "delete key change, scale, modulation"),
+    ("key.move", "drag key change, scale, modulation, shift bar"),
 ];
 
 fn always(_: &Session) -> bool {
@@ -616,30 +654,46 @@ fn set_drum_map(t: &mut Txn, a: &Args) -> Result<(), Error> {
     Ok(())
 }
 
-/// Sets the key of the composition being edited, or none: the piano roll shows its pitches.
-fn set_key(t: &mut Txn, a: &Args) -> Result<(), Error> {
+fn has_keys(s: &Session) -> bool {
+    s.project().composition(s.view().composition).is_some_and(|c| !c.props.keys.is_empty())
+}
+
+/// Changes the key changes of the composition being edited.
+fn edit_keys(t: &mut Txn, change: impl FnOnce(&mut Vec<KeyChange>) -> Result<(), Error>) -> Result<(), Error> {
     let id = t.view.composition;
     let mut props = t.composition().props.clone();
-    let root = a.text("root").trim();
-    props.key = if root.is_empty() || root.eq_ignore_ascii_case("none") {
-        None
-    } else {
-        let Some(root) = Key::parse_root(root) else {
+    change(&mut props.keys)?;
+    if props == t.composition().props {
+        return Ok(());
+    }
+    t.apply(Op::SetComposition { id, props })
+}
+
+/// Sets the key from a bar on, until the next change; "none" takes away the change in
+/// force there.
+fn set_key(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let bar = crate::actions::bar_arg(t, a)?;
+    let root = a.text("root").trim().to_string();
+    let scale = a.text("scale").trim().to_string();
+    edit_keys(t, |keys| {
+        let was = moody_model::key_at_bar(keys, bar);
+        if root.is_empty() || root.eq_ignore_ascii_case("none") {
+            keys.retain(|c| Some(c.bar) != was.map(|w| w.bar));
+            return Ok(());
+        }
+        let Some(root) = Key::parse_root(&root) else {
             return Err(Error::Refused(format!("\"{root}\" is not a root: say one like A, F# or Bb, or none")));
         };
-        let scale = match a.text("scale").trim() {
-            "" => props.key.map_or(Scale::Major, |k| k.scale),
+        let scale = match scale.as_str() {
+            "" => was.map_or(Scale::Major, |c| c.key.scale),
             name => Scale::parse(name).ok_or_else(|| {
                 let all: Vec<&str> = Scale::ALL.iter().map(|s| s.name()).collect();
                 Error::Refused(format!("\"{name}\" is not a scale: there are {}", all.join(", ")))
             })?,
         };
-        Some(Key::new(root, scale))
-    };
-    if props == t.composition().props {
-        return Ok(());
-    }
-    t.apply(Op::SetComposition { id, props })
+        moody_model::set_key(keys, bar, Key::new(root, scale));
+        Ok(())
+    })
 }
 
 fn add_note(t: &mut Txn, a: &Args) -> Result<(), Error> {

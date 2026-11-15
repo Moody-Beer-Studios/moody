@@ -397,6 +397,12 @@ impl Rig {
     }
 
     /// The point in the Signature lane `dx` points right of the start of the timeline.
+    /// The point in the Key lane `dx` points right of the start of the timeline.
+    pub fn in_keys(&self, dx: f32) -> Pos2 {
+        let l = self.app.layout();
+        pos2(l.lanes.left() + dx, l.keys.center().y)
+    }
+
     pub fn in_signatures(&self, dx: f32) -> Pos2 {
         let l = self.app.layout();
         pos2(l.lanes.left() + dx, l.signatures.center().y)

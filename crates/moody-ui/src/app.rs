@@ -2411,6 +2411,7 @@ pub struct Layout {
     pub ruler: egui::Rect,
     pub sections: egui::Rect,
     pub signatures: egui::Rect,
+    pub keys: egui::Rect,
     pub tempo: egui::Rect,
     /// Points per second.
     pub pps: f64,
@@ -2477,6 +2478,7 @@ impl App {
             ruler: self.ruler_rect(self.lanes),
             sections: self.sections_rect(self.lanes),
             signatures: self.signatures_rect(self.lanes),
+            keys: self.keys_rect(self.lanes),
             tempo: self.tempo_rect(self.lanes),
             pps: self.pps,
             scroll_t: self.scroll_t,

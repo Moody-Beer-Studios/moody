@@ -93,23 +93,47 @@ fn a_drum_instrument_s_track_is_edited_in_the_drum_grid_from_the_start() {
 }
 
 #[test]
-fn the_key_of_a_composition_is_set_by_root_and_scale_and_undone() {
+fn keys_are_set_from_a_bar_on_moved_removed_and_undone() {
     let mut s = Session::new(Project::new());
-    let key = |s: &Session| s.project().compositions[0].props.key.map(|k| k.name());
-    assert_eq!(key(&s), None);
-    s.run("key.set", json!({ "root": "a", "scale": "minor" })).unwrap();
-    assert_eq!(key(&s).as_deref(), Some("A Minor"));
-    // A root alone keeps the scale; a scale is named however it is cased.
-    s.run("key.set", json!({ "root": "Bb" })).unwrap();
-    assert_eq!(key(&s).as_deref(), Some("A# Minor"));
-    s.run("key.set", json!({ "root": "A", "scale": "LYDIAN" })).unwrap();
-    assert_eq!(key(&s).as_deref(), Some("A Lydian"));
+    let keys = |s: &Session| {
+        s.project().compositions[0].props.keys.iter().map(|c| format!("{} {}", c.bar + 1, c.key.name())).collect::<Vec<_>>()
+    };
+    assert!(keys(&s).is_empty());
+    s.run("key.set", json!({ "root": "a", "scale": "minor", "at_bar": 1 })).unwrap();
+    // A root alone keeps the scale in force; a scale is named however it is cased.
+    s.run("key.set", json!({ "root": "Bb", "at_bar": 5 })).unwrap();
+    s.run("key.set", json!({ "root": "E", "scale": "LYDIAN", "at_bar": 3 })).unwrap();
+    assert_eq!(keys(&s), ["1 A Minor", "3 E Lydian", "5 A# Minor"]);
     assert!(s.run("key.set", json!({ "root": "H" })).is_err());
     assert!(s.run("key.set", json!({ "root": "A", "scale": "jazz" })).is_err());
-    s.run("key.set", json!({ "root": "none" })).unwrap();
-    assert_eq!(key(&s), None);
+    // The cursor's bar when none is given.
+    s.run("cursor.set", json!({ "seconds": 4.5 })).unwrap();
+    s.run("key.set", json!({ "root": "E", "scale": "major" })).unwrap();
+    assert_eq!(keys(&s), ["1 A Minor", "3 E Major", "5 A# Minor"]);
+    s.run("key.move", json!({ "from_bar": 3, "to_bar": 9 })).unwrap();
+    assert_eq!(keys(&s), ["1 A Minor", "5 A# Minor", "9 E Major"]);
+    assert!(s.run("key.move", json!({ "from_bar": 9, "to_bar": 5 })).is_err(), "one change a bar");
+    // "none" takes away the change in force at the bar, wherever in its stretch.
+    s.run("key.set", json!({ "root": "none", "at_bar": 7 })).unwrap();
+    assert_eq!(keys(&s), ["1 A Minor", "9 E Major"]);
+    s.run("key.remove", json!({ "at_bar": 9 })).unwrap();
+    assert!(s.run("key.remove", json!({ "at_bar": 4 })).is_err());
+    assert_eq!(keys(&s), ["1 A Minor"]);
     assert!(s.undo());
-    assert_eq!(key(&s).as_deref(), Some("A Lydian"));
+    assert_eq!(keys(&s), ["1 A Minor", "9 E Major"]);
+}
+
+#[test]
+fn deleting_time_takes_the_key_changes_in_it_and_moves_the_later_ones() {
+    let mut s = Session::new(Project::new());
+    for (root, bar) in [("A", 1), ("C", 3), ("E", 7)] {
+        s.run("key.set", json!({ "root": root, "at_bar": bar })).unwrap();
+    }
+    // Bars 3 and 4, at 120 bpm.
+    s.run("range.set", json!({ "start": 4.0, "end": 8.0 })).unwrap();
+    s.run("range.delete_time", json!({})).unwrap();
+    let keys: Vec<(u32, String)> = s.project().compositions[0].props.keys.iter().map(|c| (c.bar + 1, c.key.name())).collect();
+    assert_eq!(keys, [(1, "A Major".to_string()), (5, "E Major".to_string())]);
 }
 
 #[test]

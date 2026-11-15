@@ -1138,7 +1138,7 @@ fn duplicate(t: &mut Txn, args: &Args) -> Result<(), Error> {
 }
 
 /// The `at_bar` argument as a bar counted from 0: as given, or the cursor's bar.
-fn bar_arg(t: &Txn, args: &Args) -> Result<u32, Error> {
+pub(crate) fn bar_arg(t: &Txn, args: &Args) -> Result<u32, Error> {
     let bar = args.num("at_bar");
     if bar == 0.0 {
         Ok(t.composition().props.tempo.bar_at_secs(t.view.cursor).max(0.0) as u32)

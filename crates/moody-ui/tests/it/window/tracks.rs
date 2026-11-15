@@ -32,7 +32,10 @@ fn a_squeezed_row_shows_only_its_first_line_and_its_second_cannot_be_clicked() {
     assert_eq!(head.rect.height(), 39.0, "{head:?}");
     assert!(!head.two_lines && head.input.is_none() && head.freeze.is_none() && head.format.is_none());
     let header = rig.row_rect(0).with_max_x(rig.app.layout().lanes.left());
-    assert_eq!(rig.texts_in(header), ["header-squeezed-Kick", "M", "S", "R"]);
+    // In any order: the name and the buttons are a point apart in height, on one line.
+    let mut texts = rig.texts_in(header);
+    texts.sort();
+    assert_eq!(texts, ["M", "R", "S", "header-squeezed-Kick"]);
     // Where the second line was is now the next row, or nothing of this one.
     rig.click(was.format.unwrap().center(), NONE);
     rig.click(was.input.unwrap().center(), NONE);

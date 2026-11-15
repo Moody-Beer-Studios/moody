@@ -396,6 +396,25 @@ fn the_key_is_chosen_in_the_editor_s_head_and_marks_its_rows() {
     rig.click(rig.editor().key_menu.unwrap().none.center(), NONE);
     assert_eq!(rig.editor().key, None);
     assert!(rig.editor().key_menu.is_none() && head(&rig, "Key: none"));
+    // A change further on (the Key lane's): the keyboard and the button show the key at
+    // the playhead, the notes are marked by the key where they start.
+    choose_key(&mut rig, 9, Scale::Minor);
+    rig.click(rig.in_editor(7.0, 62), NONE);
+    rig.app.session_mut().run("key.set", json!({ "root": "E", "scale": "major", "at_bar": 3 })).unwrap();
+    rig.frame(vec![], NONE);
+    let e = rig.editor();
+    assert_eq!(e.key_at(1.0).map(|k| k.name()).as_deref(), Some("A Minor"));
+    assert_eq!(e.key_at(4.0).map(|k| k.name()).as_deref(), Some("E Major"));
+    assert!(head(&rig, "Key: A Minor"), "at the playhead, in bar 1");
+    rig.look_at("two-keys", rig.editor().zone);
+    rig.app.session_mut().run("cursor.set", json!({ "seconds": 5.0 })).unwrap();
+    rig.frame(vec![], NONE);
+    assert!(head(&rig, "Key: E Major") && head(&rig, "E4"), "{:?}", rig.texts_in(rig.editor().zone));
+    // The chooser changes the key in force at the playhead, from where it began.
+    choose_key(&mut rig, 4, Scale::Lydian);
+    let all: Vec<_> = rig.editor().key_changes.iter().map(|(at, k)| (*at, k.name())).collect();
+    assert_eq!(all, [(0.0, "A Minor".to_string()), (4.0, "E Lydian".to_string())]);
+    rig.click(rig.in_editor(7.0, 62), NONE);
     // The drum grid has no key.
     rig.click(rig.editor().grid.unwrap().center(), NONE);
     assert!(rig.editor().key_button.is_none());

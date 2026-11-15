@@ -1,5 +1,6 @@
-//! The key of a composition: a root and a scale. The piano roll shows which rows and
-//! notes are in it and which are not.
+//! The keys of a composition: a root and a scale from a bar on, until the next change
+//! (the Key lane). The piano roll shows which rows and notes are in the key and which are
+//! not.
 
 use serde::{Deserialize, Serialize};
 
@@ -111,6 +112,15 @@ impl Key {
         NAMES[(root % 12) as usize]
     }
 
+    /// The key `text` names: a root and then a scale, "A minor", "F# harmonic minor"; a
+    /// root alone has `scale`.
+    pub fn parse(text: &str, scale: Scale) -> Option<Key> {
+        let text = text.trim();
+        let (root, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+        let scale = if rest.trim().is_empty() { scale } else { Scale::parse(rest)? };
+        Some(Key::new(Key::parse_root(root)?, scale))
+    }
+
     /// "A Minor".
     pub fn name(&self) -> String {
         format!("{} {}", Key::root_name(self.root), self.scale.name())
@@ -125,6 +135,27 @@ impl Key {
     pub fn is_root(&self, pitch: u8) -> bool {
         pitch % 12 == self.root % 12
     }
+}
+
+/// A change of key: `key` from the start of `bar` (counted from 0) until the next change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyChange {
+    pub bar: u32,
+    #[serde(flatten)]
+    pub key: Key,
+}
+
+/// The key in force at `bar`: that of the last change at or before it. None before the
+/// first change. `changes` are by bar.
+pub fn key_at_bar(changes: &[KeyChange], bar: u32) -> Option<KeyChange> {
+    changes.iter().rev().find(|c| c.bar <= bar).copied()
+}
+
+/// Sets the key from `bar` on, in place of a change already there.
+pub fn set_key(changes: &mut Vec<KeyChange>, bar: u32, key: Key) {
+    changes.retain(|c| c.bar != bar);
+    changes.push(KeyChange { bar, key });
+    changes.sort_by_key(|c| c.bar);
 }
 
 #[cfg(test)]
@@ -149,5 +180,22 @@ mod tests {
         assert_eq!(Scale::parse("harmonic minor"), Some(Scale::HarmonicMinor));
         assert_eq!(Scale::parse("Aeolian"), Some(Scale::Minor));
         assert_eq!(Scale::parse("jazz"), None);
+        assert_eq!(Key::parse("f# harmonic minor", Scale::Major).map(|k| k.name()).as_deref(), Some("F# Harmonic minor"));
+        assert_eq!(Key::parse("Bb", Scale::Dorian).map(|k| k.name()).as_deref(), Some("A# Dorian"));
+        assert_eq!(Key::parse("A jazz", Scale::Major), None);
+    }
+
+    #[test]
+    fn a_key_holds_from_its_bar_until_the_next_change() {
+        let mut changes = Vec::new();
+        set_key(&mut changes, 4, Key::new(9, Scale::Lydian));
+        set_key(&mut changes, 0, Key::new(9, Scale::Minor));
+        set_key(&mut changes, 4, Key::new(4, Scale::Major));
+        let at = |bar| key_at_bar(&changes, bar).map(|c| c.key.name());
+        assert_eq!(
+            (at(0).as_deref(), at(3).as_deref(), at(4).as_deref(), at(90).as_deref()),
+            (Some("A Minor"), Some("A Minor"), Some("E Major"), Some("E Major"))
+        );
+        assert_eq!(key_at_bar(&changes[1..], 2), None, "none before the first");
     }
 }

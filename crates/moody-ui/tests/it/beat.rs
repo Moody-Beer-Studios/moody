@@ -205,32 +205,27 @@ fn beat_storyboard(s: &mut Show) {
     s.hold(2.0);
 }
 
-/// Presses and lets go at `at`, with `mods` held.
-fn tap(s: &mut Show, at: Pos2, mods: Modifiers) {
+/// Types a key into the Key lane at the bar that starts at `secs`: a double click opens
+/// the field there.
+fn type_key(s: &mut Show, secs: f64, text: &str) {
+    let l = s.rig.app.layout();
+    let at = pos2(l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32 + 12.0, l.keys.center().y);
     s.glide(at);
-    s.mods = mods;
-    s.button(true);
-    s.button(false);
-    s.mods = NONE;
-    s.hold(0.25);
+    for pressed in [true, false, true, false] {
+        s.button(pressed);
+    }
+    s.hold(0.5);
+    assert!(s.rig.app.lane_text().is_some(), "the key's field is open");
+    s.type_text(text);
+    s.hold(0.5);
+    s.key(Key::Enter, "↩");
+    s.hold(0.8);
 }
 
-/// Opens the key's chooser and chooses what is given; a press beside it closes it.
-fn choose_key(s: &mut Show, root: Option<u8>, scale: Option<moody_model::Scale>) {
-    tap(s, s.rig.editor().key_button.expect("the key's button").center(), NONE);
-    s.hold(0.5);
-    if let Some(root) = root {
-        tap(s, s.rig.editor().key_menu.unwrap().roots[root as usize].1.center(), NONE);
-        s.hold(0.5);
-    }
-    if let Some(scale) = scale {
-        let menu = s.rig.editor().key_menu.unwrap();
-        tap(s, menu.scales.iter().find(|(k, _)| *k == scale).unwrap().1.center(), NONE);
-        s.hold(0.7);
-    }
-    let e = s.rig.editor();
-    tap(s, pos2(e.notes.right() - 30.0, e.velocity.center().y), NONE);
-    assert!(s.rig.editor().key_menu.is_none());
+/// The key changes as "bar name", bars counted from 1.
+fn key_names(s: &Show) -> Vec<String> {
+    let project = s.rig.app.session().project();
+    project.compositions[0].props.keys.iter().map(|c| format!("{} {}", c.bar + 1, c.key.name())).collect()
 }
 
 /// Draws notes an eighth step each: (step, steps long, pitch).
@@ -246,10 +241,10 @@ fn draw_line(s: &mut Show, item: moody_model::ItemId, notes: &[(usize, usize, u8
     }
 }
 
-/// The key video: a melody drawn in A minor with a note off it, then on in A Lydian and E major.
+/// The key video: keys typed into the Key lane (A minor, then A Lydian and E major from
+/// later bars) and a melody drawn in the piano roll, which marks each bar by its key.
 fn key_storyboard(s: &mut Show) {
-    use moody_model::Scale;
-    s.scene("Key");
+    s.scene("Key lane");
     s.say("A synth track (Surge XT) with a four-bar MIDI item, open in the piano roll");
     let synth = add_instrument(s, "Surge");
     let track = s.rig.tracks()[synth].id.to_string();
@@ -260,42 +255,43 @@ fn key_storyboard(s: &mut Show) {
         s.button(pressed);
     }
     s.hold(0.8);
-    s.say("The Key button in the head: root A, scale Minor");
-    choose_key(s, Some(9), Some(Scale::Minor));
-    s.say("Rows of the key are light, the others dark; roots are tinted and named");
-    s.hold(2.0);
+    s.say("The Key lane, under Signature: a double click at bar 1, and the key is typed");
+    type_key(s, 0.0, "A minor");
+    assert_eq!(key_names(s), ["1 A Minor"]);
+    s.say("The piano roll shows it: rows of the key light, the others dark, roots tinted");
+    s.glide(s.rig.editor().notes.center());
+    s.hold(2.2);
 
     s.scene("In key");
     s.say("Draw (7): the light rows show where the key's notes are");
     s.key(Key::Num7, "7");
-    draw_line(s, line, &[(0, 2, 69), (2, 1, 72), (3, 1, 71), (4, 2, 69), (6, 2, 64)]);
+    draw_line(s, line, &[(0, 2, 69), (2, 1, 72), (3, 1, 71), (4, 2, 72), (6, 2, 64)]);
     draw_line(s, line, &[(8, 2, 65), (10, 1, 64), (11, 1, 62), (12, 2, 60)]);
     s.say("Nothing is forced: a G# on a dark row is drawn red, as a note outside the key");
     draw_line(s, line, &[(14, 2, 68)]);
-    s.hold(1.2);
-    s.say("A note dragged across the rows is red wherever it leaves the key");
     s.key(Key::Num1, "1");
-    let from = s.rig.in_editor(2.0 * BEAT + 0.2, 69);
-    let up = s.rig.in_editor(2.0 * BEAT + 0.2, 74);
-    let rest = s.rig.in_editor(2.0 * BEAT + 0.2, 72);
-    s.drag_path(from, &[up, rest], 2.6);
-    assert!(s.rig.notes_of(line).iter().any(|n| n.0 == 2 * moody_model::PPQ && n.2 == 72), "{:?}", s.rig.notes_of(line));
-    s.hold(0.6);
+    s.hold(1.2);
 
-    s.scene("Another key");
-    s.say("Halfway the part, another scale: A Lydian. Notes outside it turn red");
-    choose_key(s, None, Some(Scale::Lydian));
-    s.hold(1.6);
-    s.say("Bar 3 is drawn on A Lydian");
+    s.scene("Key changes");
+    s.say("The key changes with the song: A Lydian from bar 3");
+    type_key(s, 2.0 * BAR, "A lydian");
+    s.say("And E major from bar 4. A root alone would keep the scale");
+    type_key(s, 3.0 * BAR, "E major");
+    assert_eq!(key_names(s), ["1 A Minor", "3 A Lydian", "4 E Major"]);
+    s.say("Each bar of the piano roll is lit by the key in force there");
+    s.glide(s.rig.editor().notes.center());
+    s.hold(2.4);
     s.key(Key::Num7, "7");
     draw_line(s, line, &[(16, 2, 64), (18, 1, 66), (19, 1, 68), (20, 2, 69), (22, 2, 71)]);
-    s.say("And another root: E Major for bar 4");
-    s.key(Key::Num1, "1");
-    choose_key(s, Some(4), Some(Scale::Major));
-    s.hold(1.0);
-    s.key(Key::Num7, "7");
     draw_line(s, line, &[(24, 2, 71), (26, 1, 68), (27, 1, 66), (28, 4, 64)]);
     s.key(Key::Num1, "1");
+    s.say("A key change is dragged along the bars like a signature: E major out and back to bar 4");
+    let l = s.rig.app.layout();
+    let x = |secs: f64| l.lanes.left() + ((secs - l.scroll_t) * l.pps) as f32 + 12.0;
+    let y = l.keys.center().y;
+    s.drag_path(pos2(x(3.0 * BAR), y), &[pos2(x(4.0 * BAR), y), pos2(x(5.0 * BAR), y), pos2(x(3.0 * BAR), y)], 3.0);
+    assert_eq!(key_names(s), ["1 A Minor", "3 A Lydian", "4 E Major"]);
+    s.hold(0.6);
 
     s.scene("Playback");
     s.say("The Range tool (2) marks the four bars; L loops them; Space plays");
@@ -312,6 +308,6 @@ fn key_storyboard(s: &mut Show) {
         s.step(vec![]);
     }
     s.key(Key::Space, "Space");
-    s.say("Moody: a key for the piano roll, changed whenever the music does");
+    s.say("Moody: a Key lane for the song, and a piano roll that follows it");
     s.hold(2.0);
 }

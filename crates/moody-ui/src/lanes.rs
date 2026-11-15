@@ -1,4 +1,4 @@
-//! The Sections, Signature and Tempo lanes between the ruler and the tracks (DESIGN §3, §9):
+//! The Sections, Signature, Key and Tempo lanes between the ruler and the tracks (DESIGN §3, §9):
 //! drawing, hit-testing and the gestures on them. Like every gesture, each ends up as an
 //! action, and a drag is previewed through the session and is one undo step.
 
@@ -8,7 +8,7 @@ use crate::field::TextField;
 use crate::theme::tint;
 use crate::timeline::RULER_H;
 use eframe::egui::{self, Align2, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
-use moody_model::{BPM_RANGE, Section, SectionId, TempoMap};
+use moody_model::{BPM_RANGE, Key, KeyChange, Scale, Section, SectionId, TempoMap};
 use serde_json::json;
 
 pub(crate) const LANE_H: f32 = 20.0;
@@ -36,13 +36,16 @@ enum Pick {
     Tempo(f64),
     /// A signature, by its bar.
     Signature(u32),
+    /// A key change, by its bar.
+    Key(u32),
 }
 
-/// The three lanes, top to bottom.
+/// The four lanes, top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
     Sections,
     Signatures,
+    Keys,
     Tempo,
 }
 
@@ -89,6 +92,14 @@ struct Carry {
     moved: bool,
 }
 
+/// A key change being carried to another bar, or a copy of it with ⌥.
+struct KeyCarry {
+    change: KeyChange,
+    copy: bool,
+    at: Pos2,
+    moved: bool,
+}
+
 /// A tempo point being dragged: sideways to another bar, up and down to another tempo.
 struct TempoDrag {
     /// The bar it was at when the press began, and its tempo and ramp then.
@@ -130,6 +141,7 @@ pub(crate) struct Lanes {
     picked: Option<Pick>,
     drag: Option<Drag>,
     carry: Option<Carry>,
+    key_carry: Option<KeyCarry>,
     tempo_drag: Option<TempoDrag>,
     edit: Option<Edit>,
     last: Option<Click>,
@@ -181,9 +193,9 @@ fn hex(colour: [u8; 3]) -> String {
 }
 
 impl App {
-    /// The height of the three lanes together.
+    /// The height of the four lanes together.
     pub(crate) fn global_h(&self) -> f32 {
-        2.0 * LANE_H + self.tempo_h
+        3.0 * LANE_H + self.tempo_h
     }
 
     /// Where the ruler is, above the lanes, given where the track lanes are.
@@ -198,6 +210,11 @@ impl App {
     }
 
     pub(crate) fn signatures_rect(&self, lanes: Rect) -> Rect {
+        let top = lanes.top() - self.tempo_h - 2.0 * LANE_H;
+        Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), top + LANE_H))
+    }
+
+    pub(crate) fn keys_rect(&self, lanes: Rect) -> Rect {
         let top = lanes.top() - self.tempo_h - LANE_H;
         Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), top + LANE_H))
     }
@@ -314,6 +331,28 @@ impl App {
         tempo.signatures().iter().map(mark).collect()
     }
 
+    /// The key changes of the composition being edited, by bar.
+    pub(crate) fn key_changes(&self) -> Vec<KeyChange> {
+        let composition = self.session.project().composition(self.session.view().composition);
+        composition.map(|c| c.props.keys.clone()).unwrap_or_default()
+    }
+
+    fn key_marks(&self, lane: Rect) -> Vec<Mark> {
+        let tempo = self.tempo();
+        let mark = |c: &KeyChange| {
+            let x = self.x_of(lane, tempo.bar_start_secs(c.bar));
+            let label = c.key.name();
+            let size = vec2(flag_width(&label) + 4.0, lane.height() - 2.0);
+            let rect = Rect::from_min_size(pos2(x + 1.0, lane.top() + 1.0), size);
+            Mark { pick: Pick::Key(c.bar), rect, label_rect: rect, label, x }
+        };
+        self.key_changes().iter().map(mark).collect()
+    }
+
+    fn key_at(&self, lane: Rect, p: Pos2) -> Option<Pick> {
+        self.key_marks(lane).iter().rev().find(|m| m.rect.contains(p)).map(|m| m.pick)
+    }
+
     fn section_at(&self, lane: Rect, p: Pos2) -> Option<(Pick, Zone)> {
         let blocks = self.section_blocks(lane);
         // A marker is picked by its flag and its pole only, and before any section under
@@ -362,6 +401,17 @@ impl App {
                 };
                 (rect, 56.0)
             }
+            Pick::Key(bar) => {
+                let lane = self.keys_rect(lanes);
+                let rect = match self.key_marks(lane).into_iter().find(|m| m.pick == pick) {
+                    Some(mark) => mark.rect,
+                    None => {
+                        let x = self.x_of(lane, self.tempo().bar_start_secs(bar));
+                        Rect::from_min_size(pos2(x + 1.0, lane.top() + 1.0), vec2(0.0, lane.height() - 2.0))
+                    }
+                };
+                (rect, 130.0)
+            }
             Pick::Tempo(_) => {
                 let mark = self.tempo_marks(self.tempo_rect(lanes)).into_iter().find(|m| m.pick == pick)?;
                 (mark.label_rect.expand2(vec2(0.0, 1.0)), 56.0)
@@ -380,6 +430,10 @@ impl App {
             Pick::Signature(bar) => {
                 let s = tempo.signature_at_bar(bar);
                 Some(format!("{}/{}", s.beats_per_bar, s.beat_unit))
+            }
+            // The key in force; where there is none yet, one to start from.
+            Pick::Key(bar) => {
+                Some(moody_model::key_at_bar(&self.key_changes(), bar).map_or("C Major".to_string(), |c| c.key.name()))
             }
         }
     }
@@ -400,10 +454,12 @@ impl App {
         now: f64,
     ) {
         let (sections, signatures, tempo) = (self.sections_rect(lanes), self.signatures_rect(lanes), self.tempo_rect(lanes));
-        let inside = |p: Pos2| sections.contains(p) || signatures.contains(p) || tempo.contains(p);
+        let keys = self.keys_rect(lanes);
+        let inside = |p: Pos2| sections.contains(p) || signatures.contains(p) || keys.contains(p) || tempo.contains(p);
         let kind_at = |p: Pos2| match () {
             _ if sections.contains(p) => Kind::Sections,
             _ if signatures.contains(p) => Kind::Signatures,
+            _ if keys.contains(p) => Kind::Keys,
             _ => Kind::Tempo,
         };
         if pressed {
@@ -423,12 +479,14 @@ impl App {
         if let (true, Some(p)) = (down, over) {
             self.drag_section(lanes, p, snap);
             self.carry_signature(p);
+            self.carry_key(lanes, p);
             self.drag_tempo(p);
         }
         if released {
             // A single click places the playhead; a drag of a section does not.
             let dragged = self.lane.drag.as_ref().is_some_and(|d| d.moved)
                 || self.lane.carry.as_ref().is_some_and(|c| c.moved)
+                || self.lane.key_carry.as_ref().is_some_and(|c| c.moved)
                 || self.lane.tempo_drag.as_ref().is_some_and(|d| d.moved);
             if let Some(at) = self.lane.place.take().filter(|_| !dragged) {
                 self.act("cursor.set", json!({ "seconds": at }));
@@ -442,10 +500,11 @@ impl App {
             }
             self.lane.drag = None;
             self.lane.carry = None;
+            self.lane.key_carry = None;
             self.lane.tempo_drag = None;
         }
         let icon = match (&self.lane.drag, over) {
-            _ if self.lane.carry.is_some() || self.lane.tempo_drag.is_some() => Some(Zone::Body),
+            _ if self.lane.carry.is_some() || self.lane.key_carry.is_some() || self.lane.tempo_drag.is_some() => Some(Zone::Body),
             (Some(drag), _) => Some(drag.zone),
             (None, Some(p)) if sections.contains(p) => self.section_at(sections, p).map(|(_, zone)| zone),
             _ => None,
@@ -462,9 +521,11 @@ impl App {
     /// there.
     pub(crate) fn lane_target(&mut self, lanes: Rect, p: Pos2, snap: bool) -> Option<Target> {
         let (sections, signatures, tempo) = (self.sections_rect(lanes), self.signatures_rect(lanes), self.tempo_rect(lanes));
+        let keys = self.keys_rect(lanes);
         let found = match () {
             _ if sections.contains(p) => self.section_at(sections, p).map(|(pick, _)| pick),
             _ if signatures.contains(p) => self.signature_at(signatures, p),
+            _ if keys.contains(p) => self.key_at(keys, p),
             _ if tempo.contains(p) => self.tempo_at(tempo, p),
             _ => return None,
         };
@@ -475,12 +536,14 @@ impl App {
             Some(Pick::Section(id)) => Target::Section(id),
             Some(Pick::Tempo(beat)) => Target::Tempo(map.bar_at(beat).0 + 1),
             Some(Pick::Signature(bar)) => Target::Signature(bar + 1),
+            Some(Pick::Key(bar)) => Target::Key(bar + 1),
             None => {
                 let at = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
                 self.act("cursor.set", json!({ "seconds": at }));
                 match () {
                     _ if sections.contains(p) => Target::SectionsLane,
                     _ if signatures.contains(p) => Target::SignatureLane,
+                    _ if keys.contains(p) => Target::KeyLane,
                     _ => Target::TempoLane,
                 }
             }
@@ -491,6 +554,7 @@ impl App {
         let found = match kind {
             Kind::Sections => self.section_at(self.sections_rect(lanes), p),
             Kind::Signatures => self.signature_at(self.signatures_rect(lanes), p).map(|pick| (pick, Zone::Body)),
+            Kind::Keys => self.key_at(self.keys_rect(lanes), p).map(|pick| (pick, Zone::Body)),
             Kind::Tempo => self.tempo_at(self.tempo_rect(lanes), p).map(|pick| (pick, Zone::Body)),
         };
         // ⌥-click on a tempo point switches it between step and ramp.
@@ -551,6 +615,11 @@ impl App {
                     self.lane.carry = Some(Carry { bar, copy: alt, at: p, rest, start, moved: false });
                 }
             }
+            // A key change is carried along the bars, and with ⌥ a copy of it is.
+            (Some((Pick::Key(bar), _)), false) => {
+                let change = self.key_changes().into_iter().find(|c| c.bar == bar);
+                self.lane.key_carry = change.map(|change| KeyCarry { change, copy: alt, at: p, moved: false });
+            }
             // A tempo point is carried to another bar, and its value changed by moving up or down.
             (Some((Pick::Tempo(beat), _)), false) => {
                 let tempo = self.tempo();
@@ -564,10 +633,10 @@ impl App {
                 }
             }
             // A double click on nothing adds one: its value is typed in a field there.
-            (None, true) if kind == Kind::Signatures => {
+            (None, true) if kind == Kind::Signatures || kind == Kind::Keys => {
                 let tempo = self.tempo();
                 let bar = tempo.bar_at(tempo.beat_at(self.time_of(lanes, p.x).max(0.0))).0;
-                let pick = Pick::Signature(bar);
+                let pick = if kind == Kind::Keys { Pick::Key(bar) } else { Pick::Signature(bar) };
                 self.lane.edit = self.edit_text(pick).map(|text| Edit { pick, text: TextField::selected(text) });
             }
             (None, true) => self.add_at(lanes, p, kind),
@@ -725,6 +794,42 @@ impl App {
         self.lane.picked = Some(Pick::Signature(to));
     }
 
+    /// Previews the carried key change at the bar line nearest the pointer that has no
+    /// change of its own.
+    fn carry_key(&mut self, lanes: Rect, p: Pos2) {
+        let Some(carry) = &mut self.lane.key_carry else { return };
+        // A carry the user cancelled has taken its preview back; it does not start again.
+        if carry.moved && !self.session.previewing() {
+            self.lane.key_carry = None;
+            return;
+        }
+        if !carry.moved && (p - carry.at).length() < 3.0 {
+            return;
+        }
+        carry.moved = true;
+        let (change, copy, at) = (carry.change, carry.copy, carry.at);
+        let tempo = self.tempo();
+        let start = tempo.bar_start_secs(change.bar);
+        let wanted = tempo.bar_at_secs((start + (p.x - at.x) as f64 / self.pps).max(0.0));
+        let _ = lanes;
+        // As they were at the press: a preview is undone before the next is made.
+        let rest = self.rest.as_ref().filter(|_| self.session.previewing()).unwrap_or(self.session.project());
+        let composition = rest.composition(self.session.view().composition);
+        let taken: Vec<u32> =
+            composition.map_or(Vec::new(), |c| c.props.keys.iter().map(|k| k.bar).filter(|b| copy || *b != change.bar).collect());
+        let (near, reach) = (wanted.round() as u32, taken.len() as u32 + 1);
+        let free = (near.saturating_sub(reach)..=near.saturating_add(reach)).filter(|bar| !taken.contains(bar));
+        let Some(to) = free.min_by(|a, b| (*a as f64 - wanted).abs().total_cmp(&(*b as f64 - wanted).abs())) else { return };
+        match copy {
+            true => self.preview(
+                "key.set",
+                json!({ "root": Key::root_name(change.key.root), "scale": change.key.scale.name(), "at_bar": to + 1 }),
+            ),
+            false => self.preview("key.move", json!({ "from_bar": change.bar + 1, "to_bar": to + 1 })),
+        }
+        self.lane.picked = Some(Pick::Key(to));
+    }
+
     /// The tempo the lane's vertical scale gives at height `y`: its lowest point at the
     /// foot to its highest at the top, or the tempo in force when all points are alike.
     fn bpm_at_height(&self, lane: Rect, y: f32, secs: f64) -> f64 {
@@ -808,6 +913,12 @@ impl App {
                 }
                 self.act("tempo.remove_signature", json!({ "at_bar": bar + 1 }));
             }
+            Pick::Key(bar) => {
+                if !self.key_changes().iter().any(|c| c.bar == bar) {
+                    return false;
+                }
+                self.act("key.remove", json!({ "at_bar": bar + 1 }));
+            }
         }
         true
     }
@@ -866,17 +977,28 @@ impl App {
                     None => self.message = format!("\"{text}\" is not a signature: write it as 6/8"),
                 }
             }
+            Pick::Key(bar) => {
+                let scale = moody_model::key_at_bar(&self.key_changes(), bar).map_or(Scale::Major, |c| c.key.scale);
+                match Key::parse(text, scale) {
+                    Some(key) => self.act(
+                        "key.set",
+                        json!({ "root": Key::root_name(key.root), "scale": key.scale.name(), "at_bar": bar + 1 }),
+                    ),
+                    None => self.message = format!("\"{text}\" is not a key: write a root and a scale, as A minor or F# lydian"),
+                }
+            }
         }
     }
 
-    /// Draws the three lanes and their labels in the header column.
+    /// Draws the four lanes and their labels in the header column.
     pub(crate) fn draw_lanes(&self, painter: &Painter, rect: Rect, lanes: Rect) {
         let theme = &self.theme;
         let (sections, signatures, tempo_lane) = (self.sections_rect(lanes), self.signatures_rect(lanes), self.tempo_rect(lanes));
+        let keys = self.keys_rect(lanes);
         let both = Rect::from_min_max(sections.min, tempo_lane.max);
         let clip = painter.with_clip_rect(both);
         let head = painter.with_clip_rect(Rect::from_min_max(pos2(rect.left(), both.top()), pos2(lanes.left(), both.bottom())));
-        for (lane, name) in [(sections, "Sections"), (signatures, "Signature"), (tempo_lane, "Tempo")] {
+        for (lane, name) in [(sections, "Sections"), (signatures, "Signature"), (keys, "Key"), (tempo_lane, "Tempo")] {
             let header = Rect::from_min_max(pos2(rect.left(), lane.top()), pos2(lanes.left() - 1.0, lane.bottom()));
             head.rect_filled(header, 0.0, theme.panel);
             // A tall lane has its name at the top, where the eye starts; the others in the middle.
@@ -995,33 +1117,37 @@ impl App {
             }
         }
 
-        let clip = painter.with_clip_rect(signatures);
-        // A signature being added has no mark yet; its field is all there is.
-        let marks = self.signature_marks(signatures);
-        if let Some(e) = editing.filter(|e| matches!(e.pick, Pick::Signature(_)))
-            && !marks.iter().any(|m| m.pick == e.pick)
-            && let Some(wide) = self.edit_rect(lanes, e.pick)
-        {
-            field(&clip, wide, &e.text, FontId::monospace(10.0));
-        }
-        for mark in marks {
-            let selected = picked == Some(mark.pick);
-            let tick = Rect::from_min_max(pos2(mark.x, signatures.top() + 2.0), pos2(mark.x + 1.0, signatures.bottom() - 2.0));
-            clip.rect_filled(tick, 0.0, if selected { theme.accent } else { theme.dim });
-            match editing.filter(|e| e.pick == mark.pick) {
-                Some(e) => {
-                    let wide = self.edit_rect(lanes, mark.pick).unwrap_or(mark.rect);
-                    field(&clip, wide, &e.text, FontId::monospace(10.0));
-                }
-                None => {
-                    let at = pos2(mark.rect.left() + 3.0, mark.rect.center().y);
-                    clip.text(
-                        at,
-                        Align2::LEFT_CENTER,
-                        &mark.label,
-                        FontId::monospace(10.0),
-                        if selected { theme.accent } else { theme.dim },
-                    );
+        for (lane, marks, font) in [
+            (signatures, self.signature_marks(signatures), FontId::monospace(10.0)),
+            (keys, self.key_marks(keys), FontId::proportional(10.0)),
+        ] {
+            let clip = painter.with_clip_rect(lane);
+            // One being added has no mark yet; its field is all there is.
+            let of_lane = |pick: Pick| match pick {
+                Pick::Signature(_) => lane == signatures,
+                Pick::Key(_) => lane == keys,
+                _ => false,
+            };
+            if let Some(e) = editing.filter(|e| of_lane(e.pick))
+                && !marks.iter().any(|m| m.pick == e.pick)
+                && let Some(wide) = self.edit_rect(lanes, e.pick)
+            {
+                field(&clip, wide, &e.text, font.clone());
+            }
+            for mark in marks {
+                let selected = picked == Some(mark.pick);
+                let tick = Rect::from_min_max(pos2(mark.x, lane.top() + 2.0), pos2(mark.x + 1.0, lane.bottom() - 2.0));
+                clip.rect_filled(tick, 0.0, if selected { theme.accent } else { theme.dim });
+                match editing.filter(|e| e.pick == mark.pick) {
+                    Some(e) => {
+                        let wide = self.edit_rect(lanes, mark.pick).unwrap_or(mark.rect);
+                        field(&clip, wide, &e.text, font.clone());
+                    }
+                    None => {
+                        let at = pos2(mark.rect.left() + 3.0, mark.rect.center().y);
+                        let ink = if selected { theme.accent } else { theme.dim };
+                        clip.text(at, Align2::LEFT_CENTER, &mark.label, font.clone(), ink);
+                    }
                 }
             }
         }

@@ -137,9 +137,11 @@ pub struct EditorLayout {
     pub maps: Vec<(String, Rect)>,
     pub quantize: Option<Rect>,
     pub strengths: Vec<(u32, Rect)>,
-    /// The key the piano roll marks the rows of (a drum grid has none), its button in the
-    /// head, and its chooser while that is open.
+    /// The key in force at the playhead, which the keyboard shows and the chooser changes
+    /// (a drum grid has none); the changes of key by when they start, which the rows and
+    /// notes are marked by; the key's button in the head, and its chooser while it is open.
     pub key: Option<Key>,
+    pub key_changes: Vec<(f64, Key)>,
     pub key_button: Option<Rect>,
     pub key_menu: Option<KeyMenu>,
     pub ruler: Rect,
@@ -173,6 +175,11 @@ impl EditorLayout {
     /// The time at screen x `x`.
     pub fn time_at(&self, x: f32) -> f64 {
         self.scroll_t + (x - self.notes.left()) as f64 / self.pps
+    }
+
+    /// The key in force at `secs`: none before the first change.
+    pub fn key_at(&self, secs: f64) -> Option<Key> {
+        self.key_changes.iter().rev().find(|(from, _)| *from <= secs + 1e-9).map(|(_, key)| *key)
     }
 
     /// The row of `pitch`, when it is shown.
@@ -349,10 +356,11 @@ impl App {
         rows
     }
 
-    /// The key of the composition `item` is in, when it has one.
-    pub(crate) fn editor_key(&self, item: ItemId) -> Option<Key> {
+    /// The changes of key of the composition `item` is in, by when they start, seconds.
+    pub(crate) fn editor_keys(&self, item: ItemId) -> Vec<(f64, Key)> {
         let project = self.session.project();
-        project.item(item).and_then(|p| project.composition_of(p.track.id)).and_then(|c| c.props.key)
+        let Some(c) = project.item(item).and_then(|p| project.composition_of(p.track.id)) else { return Vec::new() };
+        c.props.keys.iter().map(|k| (c.props.tempo.bar_start_secs(k.bar), k.key)).collect()
     }
 
     fn editor_tempo(&self, item: ItemId) -> TempoMap {
@@ -443,6 +451,7 @@ impl App {
             quantize: None,
             strengths: Vec::new(),
             key: None,
+            key_changes: Vec::new(),
             key_button: None,
             key_menu: None,
             ruler,
@@ -472,7 +481,8 @@ impl App {
             }
         }
         if !drums {
-            out.key = self.editor_key(item.id);
+            out.key_changes = self.editor_keys(item.id);
+            out.key = out.key_at(self.cursor());
         }
         if let Some(button) = out.key_button.filter(|_| self.editor.key_menu) {
             out.key_menu = Some(key_menu(button, inner));

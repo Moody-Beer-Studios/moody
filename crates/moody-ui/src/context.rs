@@ -34,9 +34,12 @@ pub(crate) enum Target {
     /// A tempo point or a signature, by the bar it is at counted from 1.
     Tempo(u32),
     Signature(u32),
+    /// A key change, by the bar it is at counted from 1.
+    Key(u32),
     /// The part of the Sections, Signature or Tempo lane that holds nothing.
     SectionsLane,
     SignatureLane,
+    KeyLane,
     TempoLane,
     /// The part of a track lane that holds nothing.
     EmptyLane,
@@ -192,6 +195,8 @@ const SIGNATURE: &[&str] = &["tempo.set_signature", "tempo.move_signature", "tem
 const SECTIONS_LANE: &[&str] =
     &["section.add", "marker.add", "-", "cursor.previous_section", "cursor.next_section", "-", "range.from_selection"];
 const SIGNATURE_LANE: &[&str] = &["tempo.set_signature"];
+const KEY: &[&str] = &["key.set", "key.move", "key.remove"];
+const KEY_LANE: &[&str] = &["key.set"];
 const TEMPO_LANE: &[&str] = &["tempo.set", "-", "click.toggle", "click.add_region"];
 const EMPTY_LANE: &[&str] = &[
     "select.all_items",
@@ -273,6 +278,8 @@ pub(crate) const LISTS: &[&[&str]] = &[
     SIGNATURE,
     SECTIONS_LANE,
     SIGNATURE_LANE,
+    KEY,
+    KEY_LANE,
     TEMPO_LANE,
     EMPTY_LANE,
     STRIP,
@@ -301,6 +308,8 @@ impl Target {
             Target::Signature(_) => SIGNATURE,
             Target::SectionsLane => SECTIONS_LANE,
             Target::SignatureLane => SIGNATURE_LANE,
+            Target::Key(_) => KEY,
+            Target::KeyLane => KEY_LANE,
             Target::TempoLane => TEMPO_LANE,
             Target::EmptyLane => EMPTY_LANE,
             Target::Strip => STRIP,
@@ -320,7 +329,7 @@ impl Target {
             Target::Comp(id) => json!({ "comp": id.to_string() }),
             Target::TakeLane(id, _) => json!({ "lane": id.to_string() }),
             Target::Section(id) | Target::Marker(id) => json!({ "id": id.to_string() }),
-            Target::Tempo(bar) | Target::Signature(bar) => json!({ "at_bar": bar, "from_bar": bar }),
+            Target::Tempo(bar) | Target::Signature(bar) | Target::Key(bar) => json!({ "at_bar": bar, "from_bar": bar }),
             Target::Master => json!({ "track": "master" }),
             Target::Fx(id) | Target::Plugin(id) => json!({ "fx": id.to_string() }),
             Target::Send(id) => json!({ "send": id.to_string() }),
