@@ -1,0 +1,203 @@
+//! The beat video: a drum pattern and a synth line programmed in the window and played,
+//! with two of this machine's plug-ins, EZdrummer 3 (VST3) and Surge XT (CLAP). The one
+//! storyboard that loads third-party plug-ins, as its video was asked for. It is a module
+//! of the showcase, whose `Show` it drives, and is run by `tests/beat.rs` on the main
+//! thread: EZdrummer finishes loading its kit on the main run loop, which a test's thread
+//! does not have.
+
+use super::*;
+
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    static kCFRunLoopDefaultMode: *const std::ffi::c_void;
+    fn CFRunLoopRunInMode(mode: *const std::ffi::c_void, seconds: f64, return_after_source_handled: u8) -> i32;
+}
+
+/// Runs what waits on the main run loop, for at most `secs`.
+fn pump(secs: f64) {
+    // SAFETY: the main thread's run loop, in its default mode.
+    unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, secs, 0) };
+}
+
+/// The window on an empty project with the two plug-ins installed and no others: the scan
+/// sees a folder with links to them.
+fn open_beat(test: &str) -> Rig {
+    let home = scratch(&format!("{test}-home"));
+    let dir = home.join("Plugins");
+    std::fs::create_dir_all(&dir).unwrap();
+    let found = ["/Library/Audio/Plug-Ins/VST3/EZdrummer 3.vst3", "/Library/Audio/Plug-Ins/CLAP/Surge XT.clap"]
+        .into_iter()
+        .map(|installed| {
+            let installed = Path::new(installed);
+            assert!(installed.exists(), "{} is not installed", installed.display());
+            let link = dir.join(installed.file_name().unwrap());
+            std::os::unix::fs::symlink(installed, &link).unwrap();
+            let plugins = moody_plugins::describe_bundle(&link).unwrap();
+            (link, moody_plugins::Outcome::Plugins(plugins))
+        })
+        .collect();
+    moody_plugins::prime_cache(&home.join("Cache"), found).unwrap();
+    let options = Options {
+        paths: vec![],
+        started: Instant::now(),
+        audio: true,
+        simulated: Some(moody_engine::Drive::Stepped),
+        ideas_dir: home.join("Ideas"),
+        cache_dir: home.join("Cache"),
+        machine_path: home.join("settings.json"),
+        settings_path: home.join("settings.toml"),
+        themes_dir: home.join("themes"),
+        keymap_path: home.join("keymap.toml"),
+        plugin_dirs: vec![dir],
+        finder: false,
+    };
+    let mut rig = Rig::with_app(test, App::new(options));
+    rig.ctx.options_mut(|o| o.zoom_with_keyboard = false);
+    rig.wait(0.2);
+    rig
+}
+
+/// Lets the plug-ins finish loading (EZdrummer reads its kit's samples on threads of its
+/// own) without a frame of video passing.
+fn settle(s: &mut Show, secs: f64) {
+    s.rig.loaded();
+    let until = Instant::now() + std::time::Duration::from_secs_f64(secs);
+    while Instant::now() < until {
+        pump(0.02);
+        s.rig.app.hear_device(0.02);
+        s.rig.frame(vec![], NONE);
+    }
+}
+
+/// Writes the frames and the sound as the showcase does, for `tools/showcase/assemble.swift`.
+pub(crate) fn run() {
+    let every = std::env::var("SHOWCASE_EVERY").ok().and_then(|n| n.parse().ok()).unwrap_or(1);
+    let frames = out_dir().join("frames");
+    let _ = std::fs::remove_dir_all(&frames);
+    std::fs::create_dir_all(&frames).unwrap();
+    let mut show = Show {
+        overlay: Overlay { pointer: pos2(900.0, 500.0), down: false, rings: vec![] },
+        rig: open_beat("beat"),
+        clicks: vec![],
+        mods: NONE,
+        caption: (String::new(), 0),
+        badge: None,
+        frame: 0,
+        audio: vec![],
+        band: Band::new(),
+        saver: Saver::new(frames),
+        every,
+        scenes: vec![],
+    };
+    beat_storyboard(&mut show);
+    show.finish();
+}
+
+/// Adds an instrument track of the plug-in found by typing `name` in the palette.
+fn add_instrument(s: &mut Show, name: &str) -> usize {
+    s.cmd(Key::K, "⌘K");
+    s.type_text("Add instrument track");
+    s.hold(0.4);
+    s.key(Key::Enter, "↩");
+    s.hold(0.5);
+    s.type_text(name);
+    s.hold(0.6);
+    s.key(Key::Enter, "↩");
+    settle(s, 1.0);
+    s.hold(0.6);
+    s.rig.tracks().len() - 1
+}
+
+/// Draws a bar's empty MIDI item at the start of `row` and opens it in the Editor.
+fn draw_item(s: &mut Show, row: usize) -> moody_model::ItemId {
+    s.key(Key::Num7, "7");
+    s.click(s.rig.at(0.04, row, 0.5));
+    assert_eq!(s.rig.items(row)[0].start, 0.0, "the item starts on bar 1");
+    s.key(Key::Num1, "1");
+    s.glide(s.rig.at(1.0, row, 0.5));
+    for pressed in [true, false, true, false] {
+        s.button(pressed);
+    }
+    s.hold(0.6);
+    s.rig.items(row)[0].id
+}
+
+const STEP: f64 = BEAT / 4.0;
+
+fn beat_storyboard(s: &mut Show) {
+    s.scene("Drums");
+    s.say("A new idea. ⌘K adds an instrument track: EZdrummer 3");
+    s.hold(1.2);
+    let drums = add_instrument(s, "EZdrummer");
+    s.say("The Draw tool (7) makes a MIDI item; a double-click opens it in the Editor");
+    let beat = draw_item(s, drums);
+    s.say("A drum plug-in gets the drum grid: a click in a row is a hit");
+    s.hold(0.8);
+    s.key(Key::Num7, "7");
+    let hits: [(u8, &[usize]); 4] = [(36, &[0, 3, 6, 10]), (38, &[4, 12, 15]), (42, &[0, 2, 4, 6, 8, 10, 12]), (46, &[14])];
+    for (pitch, steps) in hits {
+        for step in steps {
+            let at = s.rig.in_editor(*step as f64 * STEP + 0.01, pitch);
+            s.glide(at);
+            s.button(true);
+            s.button(false);
+            s.hold(0.06);
+        }
+        s.hold(0.3);
+    }
+    assert_eq!(s.rig.notes_of(beat).len(), 15, "{:?}", s.rig.notes_of(beat));
+
+    s.scene("Synth");
+    s.say("A second instrument track: Surge XT");
+    let synth = add_instrument(s, "Surge");
+    let line = draw_item(s, synth);
+    let e = s.rig.editor();
+    eprintln!("roll drums={} rows={:?}", e.drums, e.rows.iter().map(|r| r.pitch).collect::<Vec<_>>());
+    s.say("A synth gets the piano roll; the wheel scrolls down to the bass");
+    s.glide(s.rig.editor().notes.center());
+    for _ in 0..60 {
+        if s.rig.editor().row(43).is_some() {
+            break;
+        }
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -12.0),
+            modifiers: NONE,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+        };
+        s.step(vec![wheel]);
+        s.step(vec![]);
+    }
+    s.hold(0.4);
+    s.say("Drag with the Draw tool for a note as long as the drag");
+    s.key(Key::Num7, "7");
+    let notes: [(usize, usize, u8); 7] = [(0, 3, 45), (3, 2, 45), (6, 2, 57), (8, 2, 45), (10, 2, 48), (12, 2, 50), (14, 2, 52)];
+    for (step, len, pitch) in notes {
+        let from = s.rig.in_editor(step as f64 * STEP + 0.01, pitch);
+        let to = s.rig.in_editor((step + len) as f64 * STEP, pitch);
+        s.drag(from, to, 0.3);
+    }
+    eprintln!("line: {:?}", s.rig.notes_of(line));
+    assert_eq!(s.rig.notes_of(line).len(), 7);
+
+    s.scene("Playback");
+    s.say("The Range tool (2) marks the bar; L loops it");
+    s.key(Key::Num2, "2");
+    s.drag(s.rig.at(0.02, drums, 0.5), s.rig.at(BAR, drums, 0.5), 0.7);
+    s.key(Key::L, "L");
+    s.key(Key::Num1, "1");
+    // The kit's samples are read by now, without a frame passing.
+    settle(s, 6.0);
+    s.say("Space plays: the drums and the bass line, round and round");
+    s.key(Key::Enter, "↩");
+    s.key(Key::Space, "Space");
+    s.glide(pos2(1100.0, 300.0));
+    for _ in 0..(8.2 * FPS) as usize {
+        pump(0.0);
+        s.step(vec![]);
+    }
+    s.key(Key::Space, "Space");
+    s.say("Moody: a beat and a bass line, programmed in under a minute");
+    s.hold(2.0);
+}

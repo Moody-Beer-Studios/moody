@@ -1297,3 +1297,10 @@ fn storyboard(s: &mut Show) {
     s.key(Key::Space, "Space");
     s.hold(1.0);
 }
+
+/// The beat video's storyboard, run by `tests/beat.rs`, a binary of its own: its plug-ins
+/// want the main thread. Here it is only compiled.
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "beat.rs"]
+pub(crate) mod beat;
