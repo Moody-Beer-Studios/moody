@@ -4,6 +4,9 @@
 //! stretched whole by its edges or to a ratio. Edits pin the item's edges first, so they
 //! act as markers: the audio at an edge stays at the edge.
 //!
+//! An item set to varispeed plays the same map as a tape would: the pitch follows the
+//! speed. It is a property of the item, kept when its markers go.
+//!
 //! Every action names its item by id (or works on the selection), so edit groups run it
 //! on each counterpart with the same times: their maps stay alike to the sample.
 
@@ -21,6 +24,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("item.clear_warp", "remove stretch, unwarp, reset warp, original timing"),
     ("item.set_stretch", "time stretch, stretch ratio, slow down, speed up, tempo, length, elastic audio"),
     ("item.stretch_to", "time stretch edge, stretch tool, elastic audio, fit"),
+    ("item.toggle_varispeed", "tape speed, pitch follows speed, repitch, resample, chipmunk, slow down, half speed"),
 ];
 
 pub(crate) fn actions() -> Vec<ActionDef> {
@@ -100,6 +104,17 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                 let factor = ratio / stretch_of(&item);
                 let end = item.start + item.len * factor;
                 t.apply(Op::SetItem(stretched(&item, item.start, end)?))?;
+            }
+            Ok(())
+        }),
+        edit("item.toggle_varispeed", "Varispeed", TIMELINE, &[], has_items, |t, _| {
+            let items: Vec<Item> = t.selected_items().into_iter().map(|p| p.item).filter(|i| i.source().is_some()).collect();
+            if items.is_empty() {
+                return Err(Error::Refused("only audio items play at a speed".into()));
+            }
+            let on = !items.iter().all(|i| i.varispeed);
+            for item in items.into_iter().filter(|i| i.varispeed != on) {
+                t.apply(Op::SetItem(Item { varispeed: on, ..item }))?;
             }
             Ok(())
         }),

@@ -199,3 +199,82 @@ fn two_grouped_tracks_through_one_map_in_opposite_polarity_cancel() {
     let (l, _) = song.render(0.0, 5.0);
     assert!(l.iter().fold(0.0f32, |m, v| m.max(v.abs())) > 0.01);
 }
+
+/// A 440 Hz tone, 6 s of it, as the song's source at `rate`.
+fn tone(song: &mut Song, rate: u32) {
+    let tone: Vec<f32> = (0..rate as usize * 6).map(|i| (0.5 * (TAU * 440.0 * i as f64 / rate as f64).sin()) as f32).collect();
+    song.media.insert(song.source, Audio { rate, channels: vec![tone] });
+}
+
+#[test]
+fn a_varispeed_item_plays_its_pitch_at_its_speed() {
+    for rate in [RATE, 44_100] {
+        let mut song = Song::new(rate, 1, 1);
+        tone(&mut song, rate);
+        // 2 s of source over 3 s, then 1 s of it over half a second: two thirds of the
+        // speed, then twice.
+        let mut item = Item::new(song.source, 1.0, 3.5, 0.5);
+        item.warp =
+            Warp(vec![WarpMarker { at: 0.5, src: 0.5 }, WarpMarker { at: 3.5, src: 2.5 }, WarpMarker { at: 4.0, src: 3.5 }]);
+        item.varispeed = true;
+        song.put(0, item);
+        let (l, _) = song.render(0.0, 5.0);
+        let at = |from: f64, to: f64| frequency(&l[(from * RATE as f64) as usize..(to * RATE as f64) as usize]);
+        assert!((at(1.2, 3.8) - 440.0 * 2.0 / 3.0).abs() < 0.05, "{rate}: slowed, {} Hz", at(1.2, 3.8));
+        assert!((at(4.05, 4.45) - 880.0).abs() < 0.2, "{rate}: sped up, {} Hz", at(4.05, 4.45));
+        // As loud as it was: a sine's peak.
+        let peak = l[(1.5 * RATE as f64) as usize..(3.5 * RATE as f64) as usize].iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!((peak - 0.5).abs() < 0.01, "{rate}: peak {peak}");
+        // And without a step where the speed changes: no sample jumps further than the
+        // faster tone's steepest slope.
+        let seam = (4.0 * RATE as f64) as usize;
+        let steepest = 0.5 * TAU * 880.0 / RATE as f64;
+        assert!(
+            l[seam - 50..seam + 50].windows(2).all(|w| (w[1] - w[0]).abs() < steepest as f32 * 1.1),
+            "{rate}: a step at the seam"
+        );
+    }
+}
+
+#[test]
+fn a_varispeed_item_played_faster_does_not_alias() {
+    let mut song = Song::new(RATE, 1, 1);
+    // 9 kHz played four times as fast would be 36 kHz: above what 48 kHz holds, so silence,
+    // not the 12 kHz it would fold to.
+    let high: Vec<f32> = (0..RATE as usize * 6).map(|i| (0.5 * (TAU * 9_000.0 * i as f64 / RATE as f64).sin()) as f32).collect();
+    song.media.insert(song.source, Audio { rate: RATE, channels: vec![high] });
+    let mut item = Item::new(song.source, 1.0, 1.0, 0.5);
+    item.warp = Warp(vec![WarpMarker { at: 0.5, src: 0.5 }, WarpMarker { at: 1.5, src: 4.5 }]);
+    item.varispeed = true;
+    song.put(0, item);
+    let (l, _) = song.render(1.2, 1.8);
+    let peak = l.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    assert!(peak < 0.001, "the folded tone is heard at {peak}");
+}
+
+#[test]
+fn a_reversed_varispeed_item_is_its_forward_render_backwards() {
+    let mut song = Song::new(RATE, 1, 1);
+    let mut item = warped(song.source);
+    item.varispeed = true;
+    song.put(0, item.clone());
+    let forward = song.render(1.0, 4.0).0;
+    song.set(Item { reversed: true, ..item });
+    let backward = song.render(1.0, 4.0).0;
+    // Away from the edges, where the ramps against clicks are.
+    let (n, edge) = (forward.len(), 96);
+    let error = (edge..n - edge).map(|i| (forward[i] - backward[n - 1 - i]).abs()).fold(0.0, f32::max);
+    assert!(error < 1e-4, "{error}");
+    assert!(forward.iter().any(|x| x.abs() > 0.1));
+}
+
+#[test]
+fn varispeed_without_a_stretch_is_the_item_as_it_was() {
+    let mut song = Song::new(RATE, 2, 1);
+    let mut item = Item::new(song.source, 1.0, 3.0, 0.5);
+    song.put(0, item.clone());
+    let before = song.render(0.0, 5.0);
+    item.varispeed = true;
+    song.set(item);
+    assert_eq!(song.render(0.0, 5.0), before);
+}

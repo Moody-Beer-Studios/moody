@@ -76,6 +76,7 @@ const LOCKS: &[(&str, Lock)] = &[
     ("item.set_fade_out", Sel),
     ("item.toggle_mute", Sel),
     ("item.toggle_reverse", Sel),
+    ("item.toggle_varispeed", Sel),
     ("item.set_timebase", Sel),
     ("item.crossfade", Sel),
     ("crossfade.set_length", Sel),
@@ -576,8 +577,8 @@ fn tuples<'a>(group: &Group, tracks: &'a HashMap<TrackId, Held>) -> Vec<Tuple<'a
 }
 
 /// What an item's counterparts must share, besides its place: what is heard of it.
-fn heard(item: &Item) -> (Fade, Fade, bool, bool, Timebase) {
-    (item.fade_in, item.fade_out, item.mute, item.reversed, item.timebase)
+fn heard(item: &Item) -> (Fade, Fade, bool, bool, bool, Timebase) {
+    (item.fade_in, item.fade_out, item.mute, item.reversed, item.varispeed, item.timebase)
 }
 
 /// A track's comps as they must match those of the rest of its group: by lane place.
@@ -760,6 +761,7 @@ fn same_heard(a: &Item, b: &Item) -> bool {
         && fade(&a.fade_out, &b.fade_out)
         && a.mute == b.mute
         && a.reversed == b.reversed
+        && a.varispeed == b.varispeed
         && a.timebase == b.timebase
 }
 

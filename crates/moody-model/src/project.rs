@@ -210,6 +210,10 @@ pub struct Item {
     /// markers.
     #[serde(default, skip_serializing_if = "Warp::is_empty")]
     pub warp: Warp,
+    /// Its warp plays as a tape would: the pitch follows the speed, where otherwise it is
+    /// kept. Nothing to hear without markers. Written only when set.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub varispeed: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -760,6 +764,7 @@ impl Item {
             reversed: false,
             sensitivity: None,
             rendered: false,
+            varispeed: false,
             warp: Warp::default(),
         }
     }
@@ -907,6 +912,7 @@ impl Item {
                 a == b
                     && self.reversed == next.reversed
                     && self.rendered == next.rendered
+                    && self.varispeed == next.varispeed
                     && self.warp == next.warp
                     && match self.reversed {
                         false => (bt - (at + self.len)).abs() < NEAR,

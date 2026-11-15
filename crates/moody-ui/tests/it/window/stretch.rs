@@ -154,3 +154,18 @@ fn quantize_from_the_palette_puts_the_hits_on_the_grid_where_they_are_drawn() {
     assert_eq!(markers(&item).len(), grid.len());
     assert!(rig.texts_in(rig.item_rect(0, 0)).iter().any(|t| t.ends_with("· warped")));
 }
+
+#[test]
+fn a_varispeed_item_says_so_beside_its_ratio() {
+    let mut rig = Rig::new("stretch-varispeed");
+    rig.click(rig.at(1.0, 0, 0.6), NONE);
+    rig.app.session_mut().run("item.set_stretch", serde_json::json!({ "ratio": 1.5 })).unwrap();
+    rig.palette("Varispeed", &[]);
+    assert!(rig.items(0)[0].varispeed);
+    assert_eq!(rig.undo_title().as_deref(), Some("Varispeed"));
+    let names = rig.texts_in(rig.item_rect(0, 0));
+    assert!(names.contains(&"stretch-varispeed-one · ×1.50 · varispeed".to_string()), "{names:?}");
+    rig.key(Key::Z, CMD);
+    assert!(!rig.items(0)[0].varispeed);
+    assert!(rig.texts_in(rig.item_rect(0, 0)).contains(&"stretch-varispeed-one · ×1.50".to_string()));
+}

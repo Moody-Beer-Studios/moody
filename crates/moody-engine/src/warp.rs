@@ -80,6 +80,7 @@ impl Partners {
                 let same = (i.start - item.start).abs() < NEAR
                     && (i.len - item.len).abs() < NEAR
                     && i.reversed == item.reversed
+                    && !i.varispeed
                     && !i.mute
                     && same_map(&item.warp.shifted(d), &i.warp);
                 if same {

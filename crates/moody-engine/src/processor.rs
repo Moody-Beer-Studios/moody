@@ -959,8 +959,10 @@ fn play(items: &[PlanItem], shift: f64, l: &mut [f32], r: &mut [f32], g: &mut [f
         } else {
             g[a..b].fill(item.gain);
         }
-        let (audio, kernel, offset, reversed, warp) = match &item.content {
-            PlanContent::Audio { audio, kernel, offset, reversed, warp } => (audio, kernel, *offset, *reversed, warp),
+        let (audio, kernel, offset, reversed, warp, speed) = match &item.content {
+            PlanContent::Audio { audio, kernel, offset, reversed, warp, speed } => {
+                (audio, kernel, *offset, *reversed, warp, speed)
+            }
             PlanContent::Click { clicks, sound } => {
                 // The first click still sounding at the block's start.
                 let tail = sound.secs();
@@ -1007,6 +1009,20 @@ fn play(items: &[PlanItem], shift: f64, l: &mut [f32], r: &mut [f32], g: &mut [f
                 l,
                 r,
             );
+            continue;
+        }
+        if let Some(speed) = speed {
+            // Varispeed: every frame reads the source where the map puts it, so the pitch
+            // goes with the speed.
+            let (step, mut hint) = (dir * src_rate / rate, 0);
+            for i in a..b {
+                let (s, kernel) = speed.at((base + i as f64 * step) / src_rate, &mut hint);
+                let p = s * src_rate;
+                let x = kernel.sample(left, p);
+                let y = right.map_or(x, |right| kernel.sample(right, p));
+                l[i] += g[i] * x;
+                r[i] += g[i] * y;
+            }
             continue;
         }
         match kernel {

@@ -77,6 +77,7 @@ const ITEM: &[&str] = &[
     "transients.toggle",
     "-",
     "item.set_stretch",
+    "item.toggle_varispeed",
     "item.clear_warp",
     "-",
     "item.rename",

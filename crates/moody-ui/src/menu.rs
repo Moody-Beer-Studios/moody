@@ -72,6 +72,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["item.toggle_mute", "item.toggle_reverse", "item.rename", "item.set_timebase"],
             &[
                 "item.set_stretch",
+                "item.toggle_varispeed",
                 "item.stretch_to",
                 "item.add_warp_marker",
                 "item.move_warp_marker",

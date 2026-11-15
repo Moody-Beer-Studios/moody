@@ -231,6 +231,8 @@ pub(crate) enum PlanContent {
         reversed: bool,
         /// Played through these grains, from its unwarped frame (D-10).
         warp: Option<PlanWarp>,
+        /// Played at the speed of its map instead, pitch and all; never with `warp`.
+        speed: Option<PlanSpeed>,
     },
     /// The clicks the item lets through, in order. A click that starts before the item is
     /// kept when its tail reaches into it, so that a split does not cut it short. Only
@@ -243,6 +245,53 @@ pub(crate) struct PlanClick {
     pub secs: f64,
     pub level: f32,
     pub accent: bool,
+}
+
+/// A varispeed item's map, each piece with the kernel that reads at its speed: one that
+/// plays faster than the engine's rate allows is filtered down, as a faster source is.
+pub(crate) struct PlanSpeed(Vec<SpeedPiece>);
+
+struct SpeedPiece {
+    /// Where it starts, in the unwarped frame and in the source, seconds.
+    at: f64,
+    src: f64,
+    /// Source seconds per second heard.
+    speed: f64,
+    kernel: Arc<Kernel>,
+}
+
+impl PlanSpeed {
+    fn new(warp: &moody_model::Warp, src_rate: u32, rate: f64, quality: Quality, kernels: &mut KernelCache) -> Self {
+        let m = warp.markers();
+        let pieces = (0..m.len().max(2) - 1).map(|i| {
+            let (at, src) = m.get(i).map_or((0.0, 0.0), |m| (m.at, m.src));
+            let speed = warp.speed_at(at + 1e-9);
+            // The rate the source seems to have at this speed, in steps of a quarter tone
+            // upwards from the engine's so that dragging a marker makes a few kernels, not
+            // one per pixel. At or below the engine's rate one kernel reads them all.
+            let steps = ((src_rate as f64 * speed / rate).log2() * 24.0).ceil().max(0.0);
+            let seeming = (rate * (steps / 24.0).exp2()).round() as u32;
+            SpeedPiece { at, src, speed, kernel: kernels.get(seeming, rate, quality) }
+        });
+        Self(pieces.collect())
+    }
+
+    /// The source second played at `x` of the unwarped frame and the kernel to read it
+    /// with. `hint` is the piece of the last call. Past the outer markers the outer pieces
+    /// carry on, as `Warp::source` does.
+    #[inline]
+    pub fn at(&self, x: f64, hint: &mut usize) -> (f64, &Kernel) {
+        let p = &self.0;
+        let mut i = (*hint).min(p.len() - 1);
+        while i + 1 < p.len() && p[i + 1].at <= x {
+            i += 1;
+        }
+        while i > 0 && p[i].at > x {
+            i -= 1;
+        }
+        *hint = i;
+        (p[i].src + (x - p[i].at) * p[i].speed, &p[i].kernel)
+    }
 }
 
 /// Resampling kernels are costly to build and depend only on the two rates, so they are
@@ -372,11 +421,15 @@ impl Compiler<'_> {
                 let (start, end) = if item.reversed { (last, first) } else { (first, last) };
                 file_edges = (start && item.rendered, end && item.rendered);
                 let kernel = (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality));
+                let sped = item.varispeed && item.warp.plain().is_none();
                 let warp = match self.track {
-                    Some(track) => crate::warp::plan(&mut self.kernels.1, self.media, &self.partners, track, item, &audio),
-                    None => None,
+                    Some(track) if !sped => {
+                        crate::warp::plan(&mut self.kernels.1, self.media, &self.partners, track, item, &audio)
+                    }
+                    _ => None,
                 };
-                PlanContent::Audio { audio, kernel, offset: *offset, reversed: item.reversed, warp }
+                let speed = sped.then(|| PlanSpeed::new(&item.warp, audio.rate, self.rate, self.quality, self.kernels));
+                PlanContent::Audio { audio, kernel, offset: *offset, reversed: item.reversed, warp, speed }
             }
             Content::Click(pattern) => {
                 let rate = self.rate;
@@ -413,7 +466,8 @@ impl Compiler<'_> {
         let Some(audio) = self.media.get(id).cloned() else { return Vec::new() };
         let kernel = (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality));
         let edge = Fade { len: 0.0, ..ANTI_CLICK };
-        let (end, content) = (audio.secs(), PlanContent::Audio { audio, kernel, offset: 0.0, reversed: false, warp: None });
+        let (end, content) =
+            (audio.secs(), PlanContent::Audio { audio, kernel, offset: 0.0, reversed: false, warp: None, speed: None });
         vec![PlanItem { start: 0.0, end, gain: 1.0, fade_in: edge, fade_out: edge, outer: None, content, frozen: true }]
     }
 }

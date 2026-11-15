@@ -633,6 +633,13 @@ All editing is non-destructive: items are windows onto immutable source files.
   the foot (transients are thin, in the text colour, notched at the top); the waveform is
   drawn through the map, so what is seen is what is heard; the item says "· ×1.25" after
   its name when stretched as a whole, else "· warped". All of it is locked to edit groups.
+  **Varispeed.** An item can play its map as a tape would instead (*Varispeed*,
+  `item.toggle_varispeed`, in the same menus): the pitch follows the speed. It is a flag
+  on the item, kept when its markers go; the engine reads the source where the map puts
+  each frame, through a resampling kernel per piece that is filtered down where the piece
+  plays faster than the engine's rate holds, and makes no grains for it. The item says
+  "· varispeed". The speed is constant between markers: a tape stop needs a curved piece,
+  which there is not yet.
   On a track with takes the tool works on the take under it in its own row (a click adds
   a marker, a drag moves one), as Split, Glue, Erase and Mute do there; in the comp's row
   it takes hold of nothing. In a group with a MIDI track (a trigger beside its mics) a

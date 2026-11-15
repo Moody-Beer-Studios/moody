@@ -441,6 +441,8 @@ impl App {
                 (false, ratio) if (ratio - 1.0).abs() > 0.005 => format!("{label} · ×{ratio:.2}"),
                 (false, _) => format!("{label} · warped"),
             };
+            // The pitch goes with the speed: said, as it cannot be seen.
+            let label = if item.varispeed { format!("{label} · varispeed") } else { label };
             let at = pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0);
             later.names.push((r, at, label, if quiet { self.theme.dim } else { self.theme.text }, body));
         }

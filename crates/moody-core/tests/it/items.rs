@@ -325,3 +325,26 @@ fn reversing_and_splitting_at_transients_leave_the_automation_where_it_is() {
     assert!(song.items(0).iter().all(|i| i.reversed));
     assert_eq!(song.s.project().track(track).unwrap().automation, before);
 }
+
+#[test]
+fn varispeed_is_a_flag_on_the_item_that_one_undo_takes_back() {
+    let (mut song, id) = drums();
+    let before = song.s.project().clone();
+    song.select(&[id]);
+    song.s.run("item.toggle_varispeed", Value::Null).unwrap();
+    assert!(song.get(id).varispeed);
+    assert_eq!(song.s.undo_title(), Some("Varispeed"));
+    // Written in the document only when set, and read back.
+    let text = serde_json::to_string(&song.get(id)).unwrap();
+    assert!(text.contains("\"varispeed\":true"));
+    assert_eq!(serde_json::from_str::<Item>(&text).unwrap(), song.get(id));
+    assert!(!serde_json::to_string(&before.item(id).unwrap().item).unwrap().contains("varispeed"));
+    // It stays when the item is stretched and when its markers go: a property of the item.
+    song.s.run("item.set_stretch", json!({ "ratio": 2.0 })).unwrap();
+    assert!(song.get(id).varispeed && !song.get(id).warp.is_empty());
+    song.s.run("item.clear_warp", Value::Null).unwrap();
+    assert!(song.get(id).varispeed && song.get(id).warp.is_empty());
+    assert!(song.s.undo() && song.s.undo());
+    song.s.run("item.toggle_varispeed", Value::Null).unwrap();
+    assert_eq!(song.s.project(), &before);
+}
