@@ -130,6 +130,13 @@ impl App {
         tempo.secs_at(tempo.beat_of_bar(bar) + ((within / step + 1e-9).floor() * step).min(len))
     }
 
+    /// `editor_cell`, for a note of `item`: an item that begins inside a step has that
+    /// step begin with it, so that its first note can be drawn.
+    fn editor_cell_in(&self, item: &Item, t: f64, snap: bool) -> f64 {
+        let cell = self.editor_cell(t, snap);
+        if t >= item.start { cell.max(item.start) } else { cell }
+    }
+
     /// Beats from `item`'s start to `secs`, as the note actions count.
     fn beats_in(&self, item: &Item, secs: f64) -> f64 {
         let tempo = self.tempo();
@@ -343,7 +350,7 @@ impl App {
 
     fn press_draw(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, snap: bool) {
         let Some(pitch) = layout.row_at(p.y).map(|r| r.pitch) else { return };
-        let start = self.editor_cell(layout.time_at(p.x), snap);
+        let start = self.editor_cell_in(item, layout.time_at(p.x), snap);
         if start < item.start - 1e-9 || start >= item.end() - 1e-9 {
             self.message = "notes are drawn inside the item: trim it to make room".into();
             return;
@@ -387,7 +394,7 @@ impl App {
         let (Some(id), EdPress::Paint { pitch, erase, beats, which }) = (layout.item, &self.editor.press) else { return };
         let (pitch, erase, mut beats, mut which) = (*pitch, *erase, beats.clone(), which.clone());
         let Some(item) = self.editor_rest_item(id) else { return };
-        let at = self.editor_cell(layout.time_at(p.x), snap);
+        let at = self.editor_cell_in(&item, layout.time_at(p.x), snap);
         let inside = at >= item.start - 1e-9 && at < item.end() - 1e-9;
         let first = beats.is_empty() && which.is_empty();
         let hits = self.hits_in_step(layout, &item, pitch, p.x, snap);

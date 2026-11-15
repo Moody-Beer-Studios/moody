@@ -55,11 +55,16 @@ impl App {
         if let Some((label, true)) = self.map_label(id) {
             what = format!("{what} · {label}");
         }
+        // A muted item plays none of its notes: said here, where they are drawn and edited.
+        let ink = if item.mute { t.text } else { t.dim };
+        if item.mute {
+            what = format!("{what} · muted: M unmutes");
+        }
         let first = [layout.piano, layout.grid].into_iter().flatten().next().map_or(inner.right(), |r| r.left() - 8.0);
         let room = first - (inner.left() + title_w + 10.0);
         if room > 20.0 {
-            let galley = crate::scroll::fitted(painter, what, body.clone(), t.dim, room);
-            painter.galley(pos2(inner.left() + title_w + 10.0, head_y - galley.size().y * 0.5), galley, t.dim);
+            let galley = crate::scroll::fitted(painter, what, body.clone(), ink, room);
+            painter.galley(pos2(inner.left() + title_w + 10.0, head_y - galley.size().y * 0.5), galley, ink);
         }
         let current = placed.track.props.drum_map.as_deref().map(|n| self.editor.maps.named(n).name.clone());
         if let Some(r) = layout.piano {
@@ -262,6 +267,8 @@ impl App {
             }
             let selected = p.heard && selection.contains(&(item.id, p.index));
             let ink = if p.heard { note_ink(t, p.note.vel) } else { t.faint.gamma_multiply(0.5) };
+            // Quiet, as a muted item is in the timeline.
+            let ink = if item.mute { ink.gamma_multiply(0.35) } else { ink };
             if layout.drums {
                 let c = pos2(r.left() + r.width() * 0.5, r.center().y);
                 let half = vec2(r.width() * 0.5, r.height() * 0.5 * (0.55 + 0.45 * p.note.vel as f32 / 127.0));

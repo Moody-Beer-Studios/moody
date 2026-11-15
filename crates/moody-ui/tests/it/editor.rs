@@ -339,6 +339,48 @@ fn the_drum_grid_names_its_rows_from_the_map_and_toggles_and_paints_hits() {
 }
 
 #[test]
+fn a_hit_is_painted_at_the_start_of_an_item_that_begins_inside_a_grid_step() {
+    let mut rig = Rig::with_tracks("editor-first-hit", &["audio"]);
+    rig.app.session_mut().run("track.add_instrument", json!({ "kind": "", "name": "Drums" })).unwrap();
+    let lane = rig.tracks()[1].lanes[0].id;
+    // It starts a little after the bar line, as one recorded or trimmed does.
+    let start = BAR + 0.03;
+    let item = Item::new_midi(Clip::new(vec![], vec![]), start, 2.0 * BAR);
+    let id = item.id;
+    rig.app.session_mut().edit("Add", |t| t.apply(Op::InsertItem { lane, item })).unwrap();
+    rig.app.session_mut().view_mut().selection.items = [id].into();
+    rig.frame(vec![], NONE);
+    rig.key(Key::Num2, CMD);
+    rig.frame(vec![], NONE);
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    rig.key(Key::Num7, NONE);
+    rig.click(rig.in_editor(start + 0.02, 36), NONE);
+    assert_eq!(rig.notes_of(id).iter().map(|n| (n.0, n.2)).collect::<Vec<_>>(), [(0, 36)], "at the item's start");
+    // The same step again takes it away, and the piano roll draws there too.
+    rig.click(rig.in_editor(start + 0.02, 36), NONE);
+    assert!(rig.notes_of(id).is_empty());
+    rig.click(rig.editor().piano.unwrap().center(), NONE);
+    rig.frame(vec![], NONE);
+    let pitch = rig.editor().rows[0].pitch;
+    rig.click(rig.in_editor(start + 0.02, pitch), NONE);
+    assert_eq!(rig.notes_of(id).iter().map(|n| (n.0, n.2)).collect::<Vec<_>>(), [(0, pitch)], "{}", rig.app.message());
+}
+
+#[test]
+fn the_editor_says_when_its_item_is_muted() {
+    let (mut rig, _) = keys("editor-muted", chords());
+    let head = |rig: &Rig| rig.texts().iter().any(|(_, t)| t.contains("muted: M unmutes"));
+    assert!(!head(&rig));
+    rig.app.run_menu("item.toggle_mute");
+    rig.frame(vec![], NONE);
+    assert!(head(&rig), "{:?}", rig.texts_in(rig.editor().zone));
+    rig.look_at("muted", rig.editor().zone);
+    rig.app.run_menu("item.toggle_mute");
+    rig.frame(vec![], NONE);
+    assert!(!head(&rig));
+}
+
+#[test]
 fn a_drum_map_file_names_the_rows_and_one_with_mistakes_is_reported() {
     let test = "editor-drum-map";
     let (mut rig, _) = keys(test, Clip::new(vec![Note::new(0, PPQ / 4, 36, 100)], vec![]));
