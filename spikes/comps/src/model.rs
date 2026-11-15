@@ -462,6 +462,20 @@ impl Comp {
         Some(i)
     }
 
+    /// Makes the fill points that were not there `before` stored transitions. The window
+    /// does this when an edit of a take's item ends, so that what the edit left is there
+    /// to be seen and grabbed as transitions. The price: the item put back where it was
+    /// does not take them away again.
+    pub fn realise_new(&mut self, before: &[f64]) {
+        let old = |at: f64| before.iter().any(|b| (b - at).abs() < EPS);
+        for _ in 0..256 {
+            let Some(at) = self.fills().into_iter().find(|at| !old(*at)) else { break };
+            if self.realise(at).is_none() {
+                break;
+            }
+        }
+    }
+
     /// Makes the comp play, within `window`, what `was` says played there, where it would
     /// not by itself: there the take that played is chosen outright. For the operations
     /// that take audio or choices away from where the fill rule looks (a split, a glue, a
@@ -1184,6 +1198,11 @@ impl Project {
     ///
     /// The new take plays over the stretch it was recorded on. Returns the item's id.
     pub fn record(&mut self, track: usize, start: f64, len: f64, source: usize) -> Option<Id> {
+        self.record_at(track, start, len, source, 0.0)
+    }
+
+    /// `record`, of the source from `offset` seconds in.
+    pub fn record_at(&mut self, track: usize, start: f64, len: f64, source: usize, offset: f64) -> Option<Id> {
         let end = start + len;
         let rec = self.id();
         let take_id = self.id();
@@ -1201,7 +1220,7 @@ impl Project {
             let it = &mut items[n];
             // Inside a stretched comp the recording is stretched the other way, so that
             // it plays as it was played.
-            let mut new = Item::audio(rec, "rec", source, it.to_content(start), len * it.rate, 0.0);
+            let mut new = Item::audio(rec, "rec", source, it.to_content(start), len * it.rate, offset);
             new.rate = 1.0 / it.rate;
             let (a, b) = (new.start, new.end());
             let (new_start, new_end) = (it.start.min(start).max(lo.min(it.start)), it.end().max(end).min(hi.max(it.end())));
@@ -1215,7 +1234,7 @@ impl Project {
             comp.swipe(take_id, a, b);
             return Some(id);
         }
-        let mut new = Item::audio(rec, "Take 2", source, start, len, 0.0);
+        let mut new = Item::audio(rec, "Take 2", source, start, len, offset);
         let old: Vec<Item> = items.iter().filter(|i| under(i)).cloned().collect();
         if old.is_empty() {
             new.name = "rec".into();

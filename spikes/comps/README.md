@@ -5,7 +5,10 @@ project?** No main take, no stored "pieces", no repair pass: a comp is moved, tr
 split, faded, crossfaded, stretched, slipped and muted by the same code as an audio item,
 and the takes inside it are rows of ordinary items edited by that same code again.
 
-This is the fourth round. What changed is listed under "Fourth round" below.
+This is the fifth round. What changed is listed under "Fifth round" below. The scenarios of
+`spikes/SCENARIOS.md`, played through this spike step by step, are in
+`SCENARIOS-RESULT.md`; `cargo test --test scenarios` plays them again and writes a picture
+per step to `target/tmp/scenarios/`.
 
     cargo run --release                     # synthetic takes
     cargo run --release -- ~/some/takes     # every WAV file of a folder becomes a take of the first comp
@@ -54,7 +57,7 @@ The status line at the bottom names what is under the pointer and what a drag th
 | Move a transition | drag its line, in the comp or in the take rows | the point moves; no audio moves |
 | Crossfade of a transition | alt-drag its line | drawn as a band around the line |
 | A gap | trim a chosen take's item back from either end, or delete part of it | the take it touches fills it: the one after for a gap at the end, the one before for a gap at the start. Where the take so changes, the comp shows a **fill point**: a line like a transition's, through the comp and the take rows |
-| A fill point | drag it, or alt-drag for a crossfade | it becomes a stored transition there, and an ordinary one from then on. A click changes nothing |
+| A fill point | drag it, or alt-drag for a crossfade | it becomes a stored transition there, and an ordinary one from then on. A click changes nothing. **The fill points that an edit of a take's item leaves (a drag of it, or its deletion) become transitions by themselves when the edit ends**; those a swipe or a moved transition leaves stay worked out |
 | Mute a take, or one item of it | tool 5: click the take's name tag, or the item | silent in place: nothing else plays instead |
 | Remove a take | delete its last item (`Del`), or shift-`Del` on any item of it | no empty rows: the take goes. **One take left: the comp becomes plain items** |
 
@@ -65,6 +68,15 @@ A take's item cannot be dragged or copied to another take's row or out of the co
 is no vertical drag in the spike at all. See the questions.
 
 ### Recording (simulated)
+
+| Try | How |
+|---|---|
+| Two bars from the playhead | `R` |
+| From the playhead to wherever | shift-`R`, put the playhead where it should stop, shift-`R` |
+| Locators | `[` and `]` put them at the playhead; a band in the ruler shows them |
+| Punch | `P`: with punch on, `R` records between the locators, wherever the playhead is |
+| Level of the selection (a comp, or a piece of a take) | `-` and `=`, 2 dB a press |
+
 
 Click a track to make it current, click the ruler or an item to put the playhead, press
 `R`: two bars are "recorded" there. On empty track: a plain item. Over a plain item: both
@@ -211,6 +223,27 @@ renders what `played` says.
 - **Crossfade between items on a row is derived from their overlap**, for comps and plain
   items alike.
 - **Nesting is forbidden** (invariant 4).
+
+## Fifth round: what changed
+
+Locators, punch, recording from the playhead, gain keys, sung material with words, a ruler
+that can count from a count-in: what the scenarios needed to be played at all. With the
+Comp and Split tools a transition line in the take rows is no longer a handle (the swipe
+or the cut wins; the transition is grabbed in the comp itself), and the Split tool cuts a
+comp on a transition.
+
+**Fill points left by an edit of a take's item are stored when the edit ends** (the owner's
+wish for the prototype): `Comp::realise_new` makes transitions of the fill points that
+were not there before the gesture. What it costs: there and back is no longer the
+identity. Trim a take's item in and a transition appears where it now starts; trim it back
+out and the transition stays, so the take before is still heard where the item is again.
+Only that edit's fills are stored; fills from a swipe over a hole or from a transition
+dragged past the audio stay worked out, so the two kinds live side by side.
+
+`Comp::keep` stays as it is. It is there because a split, a glue or a dropped take
+changes what the fill rule sees, and derived fills still exist (from swipes and moved
+transitions). If every gesture stored the fills it leaves, `keep` would only be needed for
+audio beyond a comp's edges, and could shrink to that.
 
 ## Fourth round: what changed
 

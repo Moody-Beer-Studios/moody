@@ -527,14 +527,18 @@ fn the_comp_tool_swipes_and_a_transition_drags() {
 }
 
 #[test]
-fn a_takes_item_takes_the_same_gestures_and_the_gap_it_leaves_is_filled_by_the_take_it_touches() {
+fn a_takes_item_takes_the_same_gestures_and_the_fills_it_leaves_become_transitions() {
     let mut rig = Rig::new();
     rig.open(0, 0);
     let before = rig.comp(0, 0).clone();
-    let (first, second, fourth) = (before.takes[0].id, before.takes[1].id, before.takes[3].id);
+    let (first, second, third, fourth) = (before.takes[0].id, before.takes[1].id, before.takes[2].id, before.takes[3].id);
+    let choice =
+        |rig: &Rig| rig.comp(0, 0).transitions.iter().map(|t| (rig.item(0, 0).from_content(t.at), t.take)).collect::<Vec<_>>();
+    assert_eq!(choice(&rig), [(6.0, second), (10.0, fourth), (13.0, third), (16.0, first)]);
     // Take 2 is chosen from 6 to 10 on the timeline, after Take 1 and before Take 4. Cut
     // its item at 8 and delete what follows: the gap is at the end of its stretch, so
-    // Take 4, chosen after it, reaches back.
+    // Take 4, chosen after it, reaches back; and with the edit done, that is a transition:
+    // Take 4 is chosen from 8, and the transition at 10 only repeated that.
     rig.click(rig.take(0, 1, 9.0));
     assert!(matches!(rig.app.sel, Sel::Inner { .. }));
     rig.playhead(8.0);
@@ -542,76 +546,79 @@ fn a_takes_item_takes_the_same_gestures_and_the_gap_it_leaves_is_filled_by_the_t
     assert_eq!(rig.comp(0, 0).takes[1].items.len(), 2);
     rig.click(rig.take(0, 1, 9.0));
     rig.key(Key::Delete, NONE);
-    let (it, c) = (rig.item(0, 0).clone(), rig.comp(0, 0).clone());
-    assert_eq!(c.transitions, before.transitions);
-    assert_eq!((c.playing_at(it.to_content(7.0)), c.playing_at(it.to_content(9.0))), (Some(second), Some(fourth)));
-    rig.frame(vec![], NONE);
-    let r = rig.rows(0, 1.5, 18.5);
-    rig.shot("gap-at-the-end-filled-by-the-take-after", Some(r));
-    // Move what is left of it a second later: the transitions stay. It is heard to 9 now,
-    // and the gap the move opens at the start (6 to ... no: it still covers 6) is none.
+    assert_eq!(choice(&rig), [(6.0, second), (8.0, fourth), (13.0, third), (16.0, first)]);
+    assert!(rig.comp(0, 0).fills().is_empty());
+    // Move what is left of it a second later. It still covers its stretch: nothing to fill,
+    // no transition moves, and what is heard from 6 to 8 is a second earlier in the take.
     rig.drag(rig.take(0, 1, 5.0), rig.take(0, 1, 6.0), NONE);
     assert!(rig.app.status.contains("transitions, which stay"), "{}", rig.app.status);
     rig.release(rig.take(0, 1, 6.0), NONE);
-    let (it, c) = (rig.item(0, 0).clone(), rig.comp(0, 0).clone());
-    assert!((c.takes[1].items[0].start - 1.0).abs() < 1e-6);
-    assert_eq!(c.transitions, before.transitions, "moving a take's item moves no transition");
-    assert_eq!((c.playing_at(it.to_content(8.5)), c.playing_at(it.to_content(9.5))), (Some(second), Some(fourth)));
-    // Trim its start in to 7: the gap is at the start of the stretch, and Take 1, chosen
-    // before it, carries on.
+    assert!((rig.comp(0, 0).takes[1].items[0].start - 1.0).abs() < 1e-6);
+    assert_eq!(choice(&rig), [(6.0, second), (8.0, fourth), (13.0, third), (16.0, first)]);
+    // Trim its start in to 7: a gap at the start of the stretch, which Take 1, chosen
+    // before it, fills; when the drag ends Take 2 is chosen from 7 instead of from 6.
     rig.drag_and_drop(rig.take(0, 1, 2.0) + vec2(3.0, 0.0), rig.take(0, 1, 7.0) + vec2(3.0, 0.0), NONE);
+    assert_eq!(choice(&rig), [(7.0, second), (8.0, fourth), (13.0, third), (16.0, first)]);
+    assert!(rig.comp(0, 0).fills().is_empty());
     let (it, c) = (rig.item(0, 0).clone(), rig.comp(0, 0).clone());
-    assert_eq!(c.transitions, before.transitions);
     assert_eq!(
         (c.playing_at(it.to_content(6.5)), c.playing_at(it.to_content(7.5)), c.playing_at(it.to_content(9.5))),
         (Some(first), Some(second), Some(fourth))
     );
+    rig.frame(vec![], NONE);
+    let r = rig.rows(0, 1.5, 18.5);
+    rig.shot("take-item-trimmed-at-both-ends-fills-are-transitions", Some(r));
+    // The price of storing them: trimmed back out to 6, the item is as it was, but the
+    // comp is not. Take 1 is still chosen to 7.
+    rig.drag_and_drop(rig.take(0, 1, 7.0) + vec2(3.0, 0.0), rig.take(0, 1, 6.0) + vec2(3.0, 0.0), NONE);
+    assert!((rig.comp(0, 0).takes[1].items[0].start - 5.0).abs() < 1e-6);
+    assert_eq!(choice(&rig), [(7.0, second), (8.0, fourth), (13.0, third), (16.0, first)]);
     // Slip it with ctrl: its edges stay.
     let x = rig.comp(0, 0).takes[1].items[0].clone();
-    rig.drag_and_drop(rig.take(0, 1, 8.0), rig.take(0, 1, 7.5), CTRL);
+    rig.drag_and_drop(rig.take(0, 1, 7.5), rig.take(0, 1, 7.0), CTRL);
     let y = rig.comp(0, 0).takes[1].items[0].clone();
     assert!((y.offset - (x.offset + 0.5)).abs() < 1e-6 && y.start == x.start && y.len == x.len);
-    assert_eq!(rig.comp(0, 0).transitions, before.transitions);
     assert_eq!(rig.app.proj.check(), Ok(()));
-    rig.frame(vec![], NONE);
-    let r = rig.rows(0, 1.5, 18.5);
-    rig.shot("gaps-at-both-ends-each-filled-by-its-neighbour", Some(r));
-    // Each fill has a point, at 7 and at 9, drawn like the transitions at 6 and 10 and
-    // found by the pointer in the comp and in the take rows. Nothing is stored for them.
+}
+
+#[test]
+fn a_fill_left_by_a_swipe_is_a_point_worked_out_until_it_is_dragged() {
     use moody_comps_spike::ui::Hit;
-    let id = rig.item(0, 0).id;
-    let (start, end) = (rig.item(0, 0).to_content(7.0), rig.item(0, 0).to_content(9.0));
-    assert_eq!(rig.comp(0, 0).fills(), [start, end]);
-    assert_eq!(rig.app.hit(rig.at(0, 7.0, 0.7)), Hit::Fill { track: 0, comp: id, at: start });
-    assert_eq!(rig.app.hit(rig.take(0, 3, 9.0)), Hit::Fill { track: 0, comp: id, at: end });
-    assert!(matches!(rig.app.hit(rig.at(0, 6.0, 0.7)), Hit::Transition { .. }));
-    rig.hover(rig.at(0, 9.0, 0.7), NONE);
+    let mut rig = Rig::new();
+    rig.open(0, 0);
+    let before = rig.comp(0, 0).clone();
+    let (first, third) = (before.takes[0].id, before.takes[2].id);
+    // Take 3 has a hole from 8 to 11 on the timeline. Swiped over 4 to 13, Take 1, chosen
+    // before it, fills the hole: a fill point at each side of it, worked out, not stored.
+    rig.key(Key::Num4, NONE);
+    rig.drag_and_drop(rig.take(0, 2, 4.0), rig.take(0, 2, 13.0), NONE);
+    rig.key(Key::Num1, NONE);
+    let (id, it) = (rig.item(0, 0).id, rig.item(0, 0).clone());
+    let swiped = rig.comp(0, 0).clone();
+    assert_eq!(swiped.fills(), [it.to_content(8.0), it.to_content(11.0)]);
+    assert_eq!(rig.app.hit(rig.at(0, 8.0, 0.7)), Hit::Fill { track: 0, comp: id, at: it.to_content(8.0) });
+    assert_eq!(rig.app.hit(rig.take(0, 3, 11.0)), Hit::Fill { track: 0, comp: id, at: it.to_content(11.0) });
+    assert!(matches!(rig.app.hit(rig.at(0, 4.0, 0.7)), Hit::Transition { .. }));
+    rig.hover(rig.at(0, 11.0, 0.7), NONE);
     assert!(rig.app.status.starts_with("Fill point"), "{}", rig.app.status);
-    assert_eq!(rig.comp(0, 0).transitions, before.transitions);
-    // A click on one changes nothing. A drag makes it a transition: the one at 9 to 8.5.
-    rig.click(rig.at(0, 9.0, 0.7));
-    assert_eq!(rig.comp(0, 0).transitions, before.transitions);
-    rig.drag_and_drop(rig.at(0, 9.0, 0.7), rig.at(0, 8.5, 0.7), NONE);
-    let (it, c) = (rig.item(0, 0).clone(), rig.comp(0, 0).clone());
-    let at = |c: &Comp| c.transitions.iter().map(|t| (it.from_content(t.at), t.take)).collect::<Vec<_>>();
-    assert_eq!(at(&c)[..2], [(6.0, second), (8.5, fourth)], "Take 4 is chosen from 8.5; the transition at 10 only repeated that");
-    assert_eq!(c.transitions.len(), 4);
-    assert_eq!(c.fills(), [start], "the other fill is still worked out");
-    assert_eq!(c.takes, rig.comp(0, 0).takes);
-    // Alt-drag on the one at 7 gives it a crossfade, and makes it real too: Take 2 is
-    // chosen from 7, and the transition at 6 that named it is gone.
-    rig.drag_and_drop(rig.at(0, 7.0, 0.7), rig.at(0, 7.25, 0.7), ALT);
-    let c = rig.comp(0, 0).clone();
-    assert_eq!(at(&c)[..2], [(7.0, second), (8.5, fourth)]);
-    assert!((c.transitions[0].fade - (CARRY_FADE + 0.5)).abs() < 1e-6 && c.fills().is_empty());
-    assert_eq!(
-        (c.playing_at(it.to_content(6.5)), c.playing_at(it.to_content(8.0)), c.playing_at(it.to_content(8.7))),
-        (Some(first), Some(second), Some(fourth))
-    );
-    assert_eq!(rig.app.proj.check(), Ok(()));
     rig.frame(vec![], NONE);
     let r = rig.rows(0, 1.5, 18.5);
-    rig.shot("fill-points-made-real", Some(r));
+    rig.shot("fill-points-at-a-hole", Some(r));
+    // A click on one changes nothing. A drag makes it a transition: the one at 11 to 11.5,
+    // and with it the other side of the hole, since Take 1 is now chosen over the hole.
+    rig.click(rig.at(0, 11.0, 0.7));
+    assert_eq!(rig.comp(0, 0).transitions, swiped.transitions);
+    rig.drag_and_drop(rig.at(0, 11.0, 0.7), rig.at(0, 11.5, 0.7), NONE);
+    let c = rig.comp(0, 0).clone();
+    let choice: Vec<(f64, Id)> = c.transitions.iter().map(|t| (it.from_content(t.at), t.take)).collect();
+    assert_eq!(choice[..3], [(4.0, third), (8.0, first), (11.5, third)]);
+    assert_eq!(
+        (c.playing_at(it.to_content(9.0)), c.playing_at(it.to_content(11.2)), c.playing_at(it.to_content(12.0))),
+        (Some(first), Some(first), Some(third))
+    );
+    assert!(c.fills().is_empty());
+    assert_eq!(c.takes, before.takes, "no audio moved");
+    assert_eq!(rig.app.proj.check(), Ok(()));
 }
 
 #[test]

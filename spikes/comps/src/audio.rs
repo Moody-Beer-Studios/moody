@@ -97,6 +97,13 @@ impl Bank {
         Self { sources: (0..8).map(|k| synth(k, secs)).collect() }
     }
 
+    /// Eight sung takes of one verse: every two bars a line of five words, a word being a
+    /// burst of tone with silence around it, so that words can be seen, cut between, moved
+    /// and levelled. The takes differ in pitch and a little in timing, word by word.
+    pub fn vocal(secs: f64) -> Self {
+        Self { sources: (0..8).map(|k| sung(k, secs)).collect() }
+    }
+
     /// Every WAV file of a folder, by name. Mixed to mono, kept at its own rate.
     pub fn from_folder(dir: &Path) -> Result<Self, String> {
         let mut paths: Vec<_> = std::fs::read_dir(dir)
@@ -178,6 +185,35 @@ fn synth(kind: usize, secs: f64) -> Source {
         })
         .collect();
     Source::new(&format!("synth {}", kind + 1), RATE, samples)
+}
+
+/// When word `n` of a line (of five) starts and how long it is, in seconds from the line.
+pub const WORDS: [(f64, f64); 5] = [(0.1, 0.5), (0.8, 0.45), (1.5, 0.6), (2.35, 0.4), (3.0, 0.7)];
+
+fn sung(kind: usize, secs: f64) -> Source {
+    const RATE: f64 = 48_000.0;
+    let pitch = [196.0, 220.0, 246.94, 261.63, 293.66, 329.63, 174.61, 207.65][kind % 8];
+    let n = (secs * RATE) as usize;
+    let line = 2.0 * BAR;
+    let samples = (0..n)
+        .map(|i| {
+            let t = i as f64 / RATE;
+            let (in_line, nth) = (t % line, (t / line) as usize);
+            let mut a = 0.0f64;
+            for (w, (at, len)) in WORDS.iter().enumerate() {
+                // A singer is never twice in the same place: up to 40 ms either way.
+                let late = (((kind * 7 + w * 3 + nth * 5) % 9) as f64 - 4.0) * 0.01;
+                let x = (in_line - at - late) / len;
+                if (0.0..1.0).contains(&x) {
+                    a = (x * 14.0).min(1.0) * ((1.0 - x) * 5.0).min(1.0) * (0.55 + 0.25 * ((w + kind) % 3) as f64);
+                }
+            }
+            let vibrato = 1.0 + 0.004 * (t * 5.5 * std::f64::consts::TAU).sin();
+            let w = (t * pitch * vibrato * std::f64::consts::TAU).sin() + 0.3 * (t * pitch * 2.0 * std::f64::consts::TAU).sin();
+            (a * w * 0.6) as f32
+        })
+        .collect();
+    Source::new(&format!("vocal {}", kind + 1), RATE, samples)
 }
 
 /// Adds what `spans` play from `t0` on into `out`, one value per frame at `rate`.

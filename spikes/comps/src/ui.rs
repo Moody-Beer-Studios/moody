@@ -306,6 +306,13 @@ pub struct App {
     pub mute: bool,
     /// Whether a recording over what is there opens the comp it makes. O toggles it.
     pub record_opens: bool,
+    /// The locators, seconds, and whether R records between them.
+    pub left: f64,
+    pub right: f64,
+    pub punch: bool,
+    /// Where bar 1 is, seconds: what is before it is the count-in.
+    pub origin: f64,
+    recording_from: Option<f64>,
     press: Option<Press>,
     undo: Vec<Project>,
     redo: Vec<Project>,
@@ -333,6 +340,11 @@ impl App {
             note: String::new(),
             mute: false,
             record_opens: true,
+            left: 0.0,
+            right: 0.0,
+            punch: false,
+            origin: 0.0,
+            recording_from: None,
             press: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -377,13 +389,39 @@ impl App {
     }
 
     /// R: a take is recorded on the current track, two bars from the playhead.
+    /// R: a take is recorded on the current track. With punch on, between the locators;
+    /// without, two bars from the playhead.
     pub fn record(&mut self) {
-        let (track, start) = (self.cur_track, self.playhead);
+        if self.punch && self.right > self.left {
+            self.record_range(self.left, self.right - self.left);
+        } else {
+            self.record_range(self.playhead, 2.0 * BAR);
+        }
+    }
+
+    /// Shift-R: the first starts a recording at the playhead, the second ends it where
+    /// the playhead is then. (Nothing is really recorded: the take is cut from a source.)
+    pub fn record_free(&mut self) {
+        match self.recording_from.take() {
+            None => {
+                self.recording_from = Some(self.playhead);
+                self.note = "Recording from the playhead: put the playhead where it should stop and press shift-R again.".into();
+            }
+            Some(from) if self.playhead > from + 0.05 => self.record_range(from, self.playhead - from),
+            Some(_) => self.note = "The recording was given up: it would have ended before it began.".into(),
+        }
+    }
+
+    fn record_range(&mut self, start: f64, len: f64) {
+        let track = self.cur_track;
         let source = (self.recorded + 3) % self.bank.sources.len();
         self.recorded += 1;
-        let len = (2.0 * BAR).min(self.bank.sources[source].len());
+        let whole = self.bank.sources[source].len();
+        let len = len.min(whole);
+        // The player played in time: the take is the source from where the song is.
+        let offset = if start >= 0.0 && start + len <= whole { start } else { 0.0 };
         let mut made = None;
-        self.edit(|p| made = p.record(track, start, len, source));
+        self.edit(|p| made = p.record_at(track, start, len, source, offset));
         if let Some(id) = made {
             let comp = self.proj.item(track, id).and_then(Item::comp).map(|c| c.takes.len());
             self.note = match comp {
@@ -399,6 +437,25 @@ impl App {
             };
             self.sel = Sel::Item { track, id };
         }
+    }
+
+    /// `-` and `=`: the selected item (a comp, or a piece of a take) down or up 2 dB.
+    pub fn nudge_gain(&mut self, db: f32) {
+        let (row, id) = match self.sel {
+            Sel::Item { track, id } => (RowRef::Track(track), id),
+            Sel::Inner { track, comp, take, id } => (RowRef::Take { track, comp, take }, id),
+            Sel::None => return,
+        };
+        let mut now = 1.0;
+        self.edit(|p| {
+            if let Some(items) = p.row_mut(row)
+                && let Some(gain) = items.iter().find(|i| i.id == id).map(|i| i.gain)
+            {
+                now = gain * 10f32.powf(db / 20.0);
+                set_gain(items, id, now);
+            }
+        });
+        self.note = format!("Gain {:+.1} dB.", 20.0 * now.log10());
     }
 
     pub fn flatten(&mut self) {
@@ -491,9 +548,16 @@ impl App {
                             Some(false) => "Removed the take. Where it was chosen, the choice before it carries on.",
                             None => "Nothing removed.",
                         };
-                    } else if let Some(row) = p.row_mut(RowRef::Take { track, comp, take }) {
-                        delete(row, id);
-                        said = "Deleted the take's item. The transitions stay and the takes beside it fill the gap. (A take's last item takes the take with it.)";
+                    } else {
+                        let before = p.item(track, comp).and_then(Item::comp).map(Comp::fills).unwrap_or_default();
+                        if let Some(row) = p.row_mut(RowRef::Take { track, comp, take }) {
+                            delete(row, id);
+                        }
+                        // As after a drag: what fills the gap is chosen there outright.
+                        if let Some(c) = p.comp_mut(track, comp) {
+                            c.realise_new(&before);
+                        }
+                        said = "Deleted the take's item. The takes beside it fill the gap, and where they take over is a transition now. (A take's last item takes the take with it.)";
                     }
                 });
                 self.note = said.into();
@@ -531,7 +595,29 @@ impl App {
                 Key::Space => self.toggle_play(),
                 Key::Z if mods.command && mods.shift => self.redo(),
                 Key::Z if mods.command => self.undo(),
+                Key::R if mods.shift => self.record_free(),
                 Key::R => self.record(),
+                Key::OpenBracket => {
+                    self.left = self.playhead;
+                    self.note = "Left locator at the playhead. P turns punch on: R then records between the locators.".into();
+                }
+                Key::CloseBracket => {
+                    self.right = self.playhead;
+                    self.note = "Right locator at the playhead.".into();
+                }
+                Key::P => {
+                    self.punch = !self.punch;
+                    self.note = format!(
+                        "Punch {}.",
+                        if self.punch {
+                            "on: R records between the locators"
+                        } else {
+                            "off: R records two bars from the playhead"
+                        }
+                    );
+                }
+                Key::Minus => self.nudge_gain(-2.0),
+                Key::Equals => self.nudge_gain(2.0),
                 Key::F => self.flatten(),
                 Key::G => self.glue(),
                 Key::D => self.duplicate(),
@@ -687,7 +773,8 @@ impl App {
                 let (x, y) = (p.x - r.left(), p.y - r.top());
                 let zone = zone_at(x, y, r.width());
                 // The comp's own edges and corners come before a transition that lies on them.
-                if let Some(c) = it.comp().filter(|_| zone == Zone::Body && y > TITLE_H + 2.0) {
+                // (And the Split tool cuts where it clicks, also on a transition.)
+                if let Some(c) = it.comp().filter(|_| zone == Zone::Body && y > TITLE_H + 2.0 && self.tool != Tool::Split) {
                     let (w0, w1) = it.window();
                     let near = |tr: &Transition| tr.at > w0 && tr.at < w1 && (l.x(it.from_content(tr.at)) - p.x).abs() < 4.0;
                     if let Some(index) = c.transitions.iter().position(near) {
@@ -721,12 +808,18 @@ impl App {
                         return Hit::TakeHead { track, comp: it.id, take: take.id };
                     }
                     let (w0, w1) = it.window();
-                    let near = |tr: &Transition| tr.at > w0 && tr.at < w1 && (l.x(it.from_content(tr.at)) - p.x).abs() < 3.0;
+                    // In the take rows the Comp tool swipes and the Split tool cuts, also from
+                    // a transition: with them a transition is grabbed in the comp itself.
+                    let grabs = !matches!(self.tool, Tool::Comp | Tool::Split);
+                    let near =
+                        |tr: &Transition| grabs && tr.at > w0 && tr.at < w1 && (l.x(it.from_content(tr.at)) - p.x).abs() < 3.0;
                     if let Some(index) = c.transitions.iter().position(near) {
                         return Hit::Transition { track, comp: it.id, index };
                     }
-                    if let Some(at) =
-                        c.fills().into_iter().find(|at| *at > w0 && *at < w1 && (l.x(it.from_content(*at)) - p.x).abs() < 3.0)
+                    if let Some(at) = c
+                        .fills()
+                        .into_iter()
+                        .find(|at| grabs && *at > w0 && *at < w1 && (l.x(it.from_content(*at)) - p.x).abs() < 3.0)
                     {
                         return Hit::Fill { track, comp: it.id, at };
                     }
@@ -1097,6 +1190,18 @@ impl App {
                     _ => self.sel,
                 };
             }
+            // A drag of a take's item that leaves a gap for another take to fill: the
+            // fill points are transitions from here on.
+            let edges = matches!(
+                press.drag,
+                Drag::Move | Drag::Copy | Drag::TrimL | Drag::TrimR | Drag::Slip | Drag::StretchL | Drag::StretchR
+            );
+            if let (Hit::TakeItem { track, comp, .. }, true) = (press.hit, edges)
+                && let Some(c) = self.proj.comp_mut(track, comp)
+            {
+                let before = press.orig.item(track, comp).and_then(Item::comp).map(Comp::fills).unwrap_or_default();
+                c.realise_new(&before);
+            }
             if self.proj != press.orig {
                 self.undo.push(press.orig);
                 self.redo.clear();
@@ -1250,7 +1355,7 @@ impl App {
             ruler_clip.text(
                 pos2(x + 4.0, rect.top() + 7.0),
                 egui::Align2::LEFT_TOP,
-                format!("{}", (t / BAR) as i64 + 1),
+                format!("{}", ((t - self.origin) / BAR).round() as i64 + 1),
                 FontId::monospace(10.0),
                 DIM,
             );
@@ -1268,6 +1373,17 @@ impl App {
         lane_clip.add(Shape::mesh(d.mesh));
         for (clip, shape) in d.over {
             painter.with_clip_rect(clip.intersect(lanes)).add(shape);
+        }
+
+        // The locators: a band in the ruler, lit when punch is on, and a line down each.
+        if self.right > self.left {
+            let (xa, xb) = (l.x(self.left).round(), l.x(self.right).round());
+            let color = if self.punch { Color32::from_rgb(0xe0, 0x5a, 0x5a) } else { DIM.gamma_multiply(0.6) };
+            ruler_clip.rect_filled(Rect::from_min_max(pos2(xa, lanes.top() - 6.0), pos2(xb, lanes.top())), 0.0, color);
+            for x in [xa, xb] {
+                lane_clip
+                    .line_segment([pos2(x, lanes.top()), pos2(x, lanes.bottom())], Stroke::new(1.0, color.gamma_multiply(0.5)));
+            }
         }
 
         // Playhead and chrome.
@@ -1556,7 +1672,8 @@ impl App {
                 }
                 ui.separator();
                 let opens = if self.record_opens { "opens" } else { "leaves closed" };
-                let keys = format!("Space play   R record (O: {opens} the comp)   T open/close   S split   D duplicate   G glue   F flatten   Del delete (shift: the take)   cmd-Z undo");
+                let punch = if self.punch { "on" } else { "off" };
+                let keys = format!("Space play   R record (O: {opens} the comp; shift-R: from/to the playhead)   [ ] locators   P punch {punch}   T open   S split   D duplicate   G glue   F flatten   - = gain   Del delete (shift: the take)");
                 ui.label(egui::RichText::new(keys).color(DIM).size(11.0));
             });
         });
