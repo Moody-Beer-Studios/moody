@@ -52,7 +52,7 @@ fn song() -> Song {
         let mut master = AutoLane::mix(AutoTarget::Gain, "Master");
         master.points = vec![AutoPoint::new(0.0, 0.0), AutoPoint::new(10.0, -6.0)];
         props.master.automation.lanes.push(master);
-        props.tempo.set_point(TempoPoint { beat: 32.0, bpm: 100.0, ramp: false }).unwrap();
+        props.tempo.set_point(TempoPoint::new(32.0, 100.0, false)).unwrap();
         props.tempo.set_signature(Signature { bar: 10, beats_per_bar: 3, beat_unit: 4 }).unwrap();
         props.sections = vec![
             Section::new("Intro", 0.0, 4.0),
@@ -168,7 +168,7 @@ fn deleting_time_closes_the_gap_on_every_track_and_in_the_song() {
     );
     // The tempo change at bar 9 and the signature at bar 11 are two bars earlier.
     let tempo = song.props().tempo;
-    assert_eq!(tempo.points()[1], TempoPoint { beat: 24.0, bpm: 100.0, ramp: false });
+    assert_eq!(tempo.points()[1], TempoPoint::new(24.0, 100.0, false));
     assert_eq!(tempo.signatures()[1].bar, 8);
     assert_eq!(song.s.view().cursor, 5.0, "the playhead stays over what it was over");
     assert_eq!(song.s.view().range, None);
@@ -681,8 +681,8 @@ fn points_on_the_edges_keep_what_arrives_at_the_start_and_what_leaves_the_end() 
     song.s
         .edit("Tempo", |t| {
             let mut props = t.composition().props.clone();
-            props.tempo.set_point(TempoPoint { beat: 8.0, bpm: 90.0, ramp: false }).unwrap();
-            props.tempo.set_point(TempoPoint { beat: 16.0, bpm: 110.0, ramp: false }).unwrap();
+            props.tempo.set_point(TempoPoint::new(8.0, 90.0, false)).unwrap();
+            props.tempo.set_point(TempoPoint::new(16.0, 110.0, false)).unwrap();
             t.apply(Op::SetComposition { id: t.view.composition, props })
         })
         .unwrap();

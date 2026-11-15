@@ -20,6 +20,18 @@ pub struct TempoPoint {
     /// Whether the tempo changes evenly, per beat, to that of the next point. Otherwise it
     /// holds until the next point. On the last point it has no effect.
     pub ramp: bool,
+    /// The ramp is even per second rather than per beat: a straight line against time, as
+    /// Reaper's is (measured: `tools/reaper_tempo.py`). No effect without `ramp`. Written
+    /// only when set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub per_second: bool,
+}
+
+impl TempoPoint {
+    /// A point whose ramp, if it has one, is even per beat.
+    pub fn new(beat: f64, bpm: f64, ramp: bool) -> Self {
+        Self { beat, bpm, ramp, per_second: false }
+    }
 }
 
 /// A signature from the start of `bar` on.
@@ -97,7 +109,7 @@ impl TempoMap {
 
     /// One tempo and one signature throughout.
     pub fn constant(bpm: f64, beats_per_bar: u32, beat_unit: u32) -> Result<Self, Error> {
-        Self::new(vec![TempoPoint { beat: 0.0, bpm, ramp: false }], vec![Signature { bar: 0, beats_per_bar, beat_unit }])
+        Self::new(vec![TempoPoint::new(0.0, bpm, false)], vec![Signature { bar: 0, beats_per_bar, beat_unit }])
     }
 
     pub fn points(&self) -> &[TempoPoint] {
@@ -159,20 +171,46 @@ impl TempoMap {
         (p, self.points.get(i + 1).map(|n| (n.beat, if p.ramp { n.bpm } else { p.bpm })))
     }
 
-    /// Change of tempo per beat within a segment.
+    /// How the tempo moves within a segment: by `k` bpm a beat, or, even per second, by
+    /// `k` bpm² a beat (there T² is what is linear in beats: T = T₀ + a·s gives
+    /// b = (T₀·s + a·s²/2) / 60, so T² = T₀² + 120·a·b).
     fn slope(p: TempoPoint, end: Option<(f64, f64)>) -> f64 {
-        end.map_or(0.0, |(beat, bpm)| (bpm - p.bpm) / (beat - p.beat))
+        end.map_or(0.0, |(beat, bpm)| match p.per_second {
+            true => (bpm * bpm - p.bpm * p.bpm) / (beat - p.beat),
+            false => (bpm - p.bpm) / (beat - p.beat),
+        })
     }
 
-    /// Seconds from the segment's start to `beats` beats into it. The tempo T = T₀ + k·b
-    /// is linear in beats, so the time is ∫ 60/T db = 60/k · ln(1 + k·b/T₀).
+    /// The tempo `beats` beats into a segment.
+    fn segment_bpm(p: TempoPoint, k: f64, beats: f64) -> f64 {
+        match p.per_second {
+            true => (p.bpm * p.bpm + k * beats).max(0.0).sqrt(),
+            false => p.bpm + k * beats,
+        }
+    }
+
+    /// Seconds from the segment's start to `beats` beats into it. Even per beat the tempo
+    /// T = T₀ + k·b, so the time is ∫ 60/T db = 60/k · ln(1 + k·b/T₀). Even per second it is
+    /// the root of the quadratic above, written so that it holds as the slope goes to 0.
     fn segment_secs(p: TempoPoint, k: f64, beats: f64) -> f64 {
-        if k == 0.0 { 60.0 * beats / p.bpm } else { 60.0 / k * (k * beats / p.bpm).ln_1p() }
+        if k == 0.0 {
+            60.0 * beats / p.bpm
+        } else if p.per_second {
+            120.0 * beats / (p.bpm + Self::segment_bpm(p, k, beats))
+        } else {
+            60.0 / k * (k * beats / p.bpm).ln_1p()
+        }
     }
 
-    /// The inverse of `segment_secs`: b = T₀/k · (e^(k·s/60) − 1).
+    /// The inverse of `segment_secs`: b = T₀/k · (e^(k·s/60) − 1), or the quadratic itself.
     fn segment_beats(p: TempoPoint, k: f64, secs: f64) -> f64 {
-        if k == 0.0 { secs * p.bpm / 60.0 } else { p.bpm / k * (k * secs / 60.0).exp_m1() }
+        if k == 0.0 {
+            secs * p.bpm / 60.0
+        } else if p.per_second {
+            (p.bpm * secs + k / 240.0 * secs * secs) / 60.0
+        } else {
+            p.bpm / k * (k * secs / 60.0).exp_m1()
+        }
     }
 
     /// The time at a beat, seconds. Before 0 the first tempo is carried backwards.
@@ -213,7 +251,7 @@ impl TempoMap {
     pub fn bpm_at(&self, beat: f64) -> f64 {
         let i = self.points.partition_point(|p| p.beat <= beat).saturating_sub(1);
         let (p, end) = self.segment(i);
-        p.bpm + Self::slope(p, end) * (beat - p.beat).max(0.0)
+        Self::segment_bpm(p, Self::slope(p, end), (beat - p.beat).max(0.0))
     }
 
     /// The signature in force in `bar`.

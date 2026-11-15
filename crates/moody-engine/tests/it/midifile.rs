@@ -169,7 +169,7 @@ fn a_file_across_a_comp_boundary_holds_the_pickup_and_the_chase_the_instrument_h
 fn range_project() -> (Project, SectionId) {
     let mut keys = Keys::new();
     let tempo = TempoMap::new(
-        vec![TempoPoint { beat: 0.0, bpm: 120.0, ramp: false }, TempoPoint { beat: 4.0, bpm: 90.0, ramp: false }],
+        vec![TempoPoint::new(0.0, 120.0, false), TempoPoint::new(4.0, 90.0, false)],
         vec![Signature { bar: 0, beats_per_bar: 4, beat_unit: 4 }, Signature { bar: 1, beats_per_bar: 3, beat_unit: 4 }],
     )
     .unwrap();
@@ -232,7 +232,7 @@ fn a_range_is_cut_and_rebased_with_its_controllers_chased_and_its_own_tempo_map(
 fn a_ramp_is_written_as_steps_that_keep_its_time() {
     let mut project = Project::new();
     let tempo = TempoMap::new(
-        vec![TempoPoint { beat: 0.0, bpm: 100.0, ramp: true }, TempoPoint { beat: 4.0, bpm: 140.0, ramp: false }],
+        vec![TempoPoint::new(0.0, 100.0, true), TempoPoint::new(4.0, 140.0, false)],
         vec![Signature { bar: 0, beats_per_bar: 4, beat_unit: 4 }],
     )
     .unwrap();

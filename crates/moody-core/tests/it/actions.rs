@@ -734,7 +734,7 @@ fn a_tempo_change_keeps_musical_items_on_their_beat_and_absolute_ones_at_their_t
     f.s.run("tempo.set", json!({ "bpm": 90.0, "at_bar": 1 })).unwrap();
     assert_eq!(f.s.undo_title(), Some("Set tempo"));
     let map = tempo(&f.s);
-    assert_eq!(map.points(), [TempoPoint { beat: 0.0, bpm: 90.0, ramp: false }]);
+    assert_eq!(map.points(), [TempoPoint::new(0.0, 90.0, false)]);
     // Bar 3 starts at beat 8, which at 90 bpm is 16/3 s.
     let moved = item(&f.s, musical);
     assert!((moved.start - 16.0 / 3.0).abs() < 1e-9);
@@ -757,7 +757,7 @@ fn a_tempo_change_later_on_moves_only_what_comes_after_it() {
     // Standing in bar 2, the change goes at its start: beat 4, 2 s.
     f.s.run("cursor.set", json!({ "seconds": 3.0 })).unwrap();
     f.s.run("tempo.set", json!({ "bpm": 60.0 })).unwrap();
-    assert_eq!(tempo(&f.s).points()[1], TempoPoint { beat: 4.0, bpm: 60.0, ramp: false });
+    assert_eq!(tempo(&f.s).points()[1], TempoPoint::new(4.0, 60.0, false));
     assert_eq!(item(&f.s, f.item).start, 1.0);
     assert_eq!(item(&f.s, musical).start, 6.0);
     assert_eq!(item(&f.s, absolute).start, 4.0);
@@ -1308,13 +1308,13 @@ fn a_tempo_point_moves_to_another_bar_and_takes_a_new_tempo_in_one_step() {
     assert_eq!(f.s.undo_title(), Some("Move tempo change"));
     let points = tempo(&f.s).points().to_vec();
     assert_eq!(points.len(), 2);
-    assert_eq!(points[1], TempoPoint { beat: 16.0, bpm: 100.0, ramp: true }, "it keeps its ramp");
+    assert_eq!(points[1], TempoPoint::new(16.0, 100.0, true), "it keeps its ramp");
     // The tempo alone, at the same bar.
     f.s.run("tempo.move_point", json!({ "from_bar": 5, "to_bar": 5, "bpm": 80.0 })).unwrap();
     assert_eq!(tempo(&f.s).points()[1].bpm, 80.0);
     // The first point stays at the start but takes a tempo.
     f.s.run("tempo.move_point", json!({ "from_bar": 1, "to_bar": 1, "bpm": 140.0 })).unwrap();
-    assert_eq!(tempo(&f.s).points()[0], TempoPoint { beat: 0.0, bpm: 140.0, ramp: false });
+    assert_eq!(tempo(&f.s).points()[0], TempoPoint::new(0.0, 140.0, false));
     assert!(f.s.run("tempo.move_point", json!({ "from_bar": 1, "to_bar": 2, "bpm": 140.0 })).is_err());
     // Not onto another point, not from where there is none, not to a tempo out of range.
     f.s.run("tempo.set", json!({ "bpm": 70.0, "at_bar": 2 })).unwrap();

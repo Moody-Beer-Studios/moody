@@ -125,6 +125,11 @@ pub fn standard() -> Vec<ActionDef> {
         Param::num("bpm", "Quarter notes per minute", None),
         Param::num("at_bar", CURSOR_BAR, Some(0.0)),
         Param::flag("ramp", "Change evenly from here to the next tempo, rather than at once", Some(false)),
+        Param::flag(
+            "per_second",
+            "With ramp: evenly per second (a straight line against time, as in Reaper), not per beat",
+            Some(false),
+        ),
     ];
     const SIGNATURE: &[Param] = &[
         Param::num("beats_per_bar", "Beats in a bar: the upper number", None),
@@ -266,7 +271,8 @@ pub fn standard() -> Vec<ActionDef> {
         }),
         edit("tempo.set", "Set tempo", TIMELINE, TEMPO, always, |t, a| {
             let (bpm, ramp, bar) = (a.num("bpm"), a.flag("ramp"), bar_arg(t, a)?);
-            retime(t, |map| map.set_point(TempoPoint { beat: map.beat_of_bar(bar), bpm, ramp }))
+            let per_second = ramp && a.flag("per_second");
+            retime(t, |map| map.set_point(TempoPoint { beat: map.beat_of_bar(bar), bpm, ramp, per_second }))
         }),
         edit("tempo.remove_point", "Remove tempo change", TIMELINE, AT_BAR, always, |t, a| {
             let bar = bar_arg(t, a)?;

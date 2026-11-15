@@ -454,7 +454,7 @@ fn the_click_follows_a_tempo_change() {
     let id = rig.project.compositions[0].id;
     let mut props = rig.project.compositions[0].props.clone();
     // 60 bpm from bar 3: four beats of 1 s each from 4 s.
-    props.tempo.set_point(TempoPoint { beat: 8.0, bpm: 60.0, ramp: false }).unwrap();
+    props.tempo.set_point(TempoPoint::new(8.0, 60.0, false)).unwrap();
     rig.apply(Op::SetComposition { id, props });
     click(&mut rig, ClickPattern::default(), 0.0, 10.0);
     let (l, _) = rig.render(48_000, 0.0, 8.5);

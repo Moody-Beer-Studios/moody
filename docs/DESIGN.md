@@ -846,12 +846,16 @@ All editing is non-destructive: items are windows onto immutable source files.
 
 ## 9. Time: tempo, sections, click
 
-- **Tempo track** holds tempo points (step or ramp) and nothing else. A step is drawn as
+- **Tempo track** holds tempo points (step or ramp) and nothing else. A ramp is even
+  per beat or, as a flag on the point (`per_second`), even per second: a straight line
+  against time, which is how Reaper's gradual tempo changes run (`tools/reaper_tempo.py`
+  renders a click across its ramps and checks that). The lane draws a ramp as it is
+  against time, so the one per beat bows and the one per second is straight. A step is drawn as
   a level that jumps at the next point, a ramp as a slope to it, each point with its value
   above it. A point drags sideways to another bar (not onto another point; the first stays
   at the start) and up or down for its tempo, half a bpm a point whatever the lane's
-  height, in one undo step; `⌥`-click switches it between step and ramp, a double-click
-  types its value, and the Draw tool adds one at the bar and the tempo under the pointer,
+  height, in one undo step; `⌥`-click takes it round step, ramp per second and ramp per
+  beat, a double-click types its value, and the Draw tool adds one at the bar and the tempo under the pointer,
   on the lane's scale (lowest point at the foot, highest at the top). The lane is
   resizable, from 20 to 240 points (44 to begin with): the lower edge of its header is a
   grip like a track header's, a double-click on it puts the height back and Escape during

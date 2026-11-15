@@ -81,7 +81,7 @@ fn choosing_a_menu_line_does_what_its_key_does() {
     menued.app.run_menu("tempo.set");
     menued.frame(vec![], NONE);
     assert!(menued.app.palette().is_some());
-    assert_eq!(menued.app.palette_rows().len(), 3, "the fields of Set tempo");
+    assert_eq!(menued.app.palette_rows().len(), 4, "the fields of Set tempo");
 }
 
 // ---- context menus (A-11) -------------------------------------------------------------

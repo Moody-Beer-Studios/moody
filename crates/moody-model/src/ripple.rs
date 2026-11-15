@@ -82,11 +82,12 @@ fn odd_signature(beats: f64, unit: u32) -> Option<(u32, u32)> {
 }
 
 impl TempoMap {
-    /// Whether the segment that holds at `beat` ramps.
-    fn ramps_at(&self, beat: f64) -> bool {
+    /// Whether the segment that holds at `beat` ramps, and whether per second.
+    fn ramps_at(&self, beat: f64) -> (bool, bool) {
         let points = self.points();
         let i = points.partition_point(|p| p.beat <= beat + EPS).saturating_sub(1);
-        points[i].ramp && i + 1 < points.len()
+        let ramp = points[i].ramp && i + 1 < points.len();
+        (ramp, ramp && points[i].per_second)
     }
 
     /// The parts of bars from `from` to `to`, beats.
@@ -121,7 +122,8 @@ impl TempoMap {
     /// The stretch from beat `a` to `b` as a slice: what `spliced` puts in.
     pub fn slice(&self, a: f64, b: f64) -> TempoSlice {
         let (a, b) = (tidy_beat(a), tidy_beat(b.max(a)));
-        let mut points = vec![TempoPoint { beat: 0.0, bpm: self.bpm_at(a), ramp: self.ramps_at(a) }];
+        let (ramp, per_second) = self.ramps_at(a);
+        let mut points = vec![TempoPoint { beat: 0.0, bpm: self.bpm_at(a), ramp, per_second }];
         points.extend(
             self.points()
                 .iter()
@@ -148,7 +150,8 @@ impl TempoMap {
         }
         let after: Vec<TempoPoint> = self.points().iter().filter(|p| p.beat >= end - EPS).copied().collect();
         if after.first().is_none_or(|p| p.beat > end + EPS) {
-            let resume = TempoPoint { beat: tidy_beat(at + put), bpm: self.bpm_at(end), ramp: self.ramps_at(end) };
+            let (ramp, per_second) = self.ramps_at(end);
+            let resume = TempoPoint { beat: tidy_beat(at + put), bpm: self.bpm_at(end), ramp, per_second };
             points.push((resume, true));
         }
         points.extend(after.into_iter().map(|p| (TempoPoint { beat: tidy_beat(p.beat - end + at + put), ..p }, false)));
@@ -342,7 +345,7 @@ mod tests {
     fn deleting_whole_bars_moves_later_signatures_by_as_many_bars() {
         let mut map = four_four();
         map.set_signature(Signature { bar: 6, beats_per_bar: 3, beat_unit: 4 }).unwrap();
-        map.set_point(TempoPoint { beat: 28.0, bpm: 90.0, ramp: false }).unwrap();
+        map.set_point(TempoPoint::new(28.0, 90.0, false)).unwrap();
         let out = map.spliced(8.0, 8.0, None).unwrap();
         assert_eq!(out.tempo.signatures()[1].bar, 4);
         assert_eq!(out.tempo.points()[1].beat, 20.0);
@@ -364,8 +367,8 @@ mod tests {
     fn putting_back_what_was_taken_gives_the_map_it_was() {
         let mut map = four_four();
         map.set_signature(Signature { bar: 3, beats_per_bar: 6, beat_unit: 8 }).unwrap();
-        map.set_point(TempoPoint { beat: 6.0, bpm: 100.0, ramp: true }).unwrap();
-        map.set_point(TempoPoint { beat: 20.0, bpm: 140.0, ramp: false }).unwrap();
+        map.set_point(TempoPoint::new(6.0, 100.0, true)).unwrap();
+        map.set_point(TempoPoint::new(20.0, 140.0, false)).unwrap();
         for (a, b) in [(4.0, 12.0), (5.0, 6.5), (13.0, 17.0)] {
             let slice = map.slice(a, b);
             let cut = map.spliced(a, b - a, None).unwrap().tempo;

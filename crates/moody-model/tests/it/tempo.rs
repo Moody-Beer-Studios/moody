@@ -1,7 +1,7 @@
 use moody_model::*;
 
 fn point(beat: f64, bpm: f64, ramp: bool) -> TempoPoint {
-    TempoPoint { beat, bpm, ramp }
+    TempoPoint::new(beat, bpm, ramp)
 }
 
 fn signature(bar: u32, beats_per_bar: u32, beat_unit: u32) -> Signature {
@@ -149,4 +149,61 @@ fn an_invalid_map_in_a_document_is_refused() {
     assert!(Project::from_json(&text).is_ok());
     text = text.replacen("\"bpm\": 120.0", "\"bpm\": 4000.0", 1);
     assert!(matches!(Project::from_json(&text), Err(Error::Format(why)) if why.contains("bpm")));
+}
+
+/// A point whose ramp is even per second.
+fn timed(beat: f64, bpm: f64) -> TempoPoint {
+    TempoPoint { per_second: true, ..point(beat, bpm, true) }
+}
+
+#[test]
+fn a_ramp_per_second_puts_its_beats_where_reaper_does() {
+    let four = vec![signature(0, 4, 4)];
+    // 60 to 180 over 8 s, which is 16 beats; then 180. The times are where Reaper 7.85
+    // renders the clicks of a click source over this ramp (`tools/reaper_tempo.py`).
+    let map = TempoMap::new(vec![timed(0.0, 60.0), point(16.0, 180.0, false)], four.clone()).unwrap();
+    let clicks = [0.0, 0.8990, 1.6569, 2.3246, 2.9282, 3.4834, 4.0, 4.4853, 4.9443, 5.3809, 5.7980, 6.1981, 6.5830, 6.9545];
+    for (beat, secs) in clicks.iter().enumerate() {
+        assert!((map.secs_at(beat as f64) - secs).abs() < 1e-4, "beat {beat}: {} is not {secs}", map.secs_at(beat as f64));
+    }
+    assert!((map.secs_at(16.0) - 8.0).abs() < 1e-12 && (map.secs_at(19.0) - 9.0).abs() < 1e-12);
+    // 120 down to 60 from 4 s to 10 s, after four beats at 60: nine beats.
+    let map = TempoMap::new(vec![point(0.0, 60.0, false), timed(4.0, 120.0), point(13.0, 60.0, false)], four).unwrap();
+    let clicks = [4.0, 4.5109, 5.0456, 5.6077, 6.2021, 6.8349, 7.5148, 8.2541, 9.0718, 10.0, 11.0];
+    for (n, secs) in clicks.iter().enumerate() {
+        let beat = 4.0 + n as f64;
+        assert!((map.secs_at(beat) - secs).abs() < 1e-4, "beat {beat}: {} is not {secs}", map.secs_at(beat));
+    }
+}
+
+#[test]
+fn a_ramp_per_second_is_a_straight_line_against_time_and_reads_both_ways() {
+    let four = vec![signature(0, 4, 4)];
+    let map = TempoMap::new(vec![point(0.0, 100.0, false), timed(8.0, 90.0), point(20.0, 150.0, false)], four.clone()).unwrap();
+    let (start, end) = (map.secs_at(8.0), map.secs_at(20.0));
+    for k in 0..=20 {
+        let secs = start + (end - start) * k as f64 / 20.0;
+        let beat = map.beat_at(secs);
+        assert!((map.secs_at(beat) - secs).abs() < 1e-9, "there and back at {secs}");
+        let even = 90.0 + 60.0 * k as f64 / 20.0;
+        assert!((map.bpm_at(beat) - even).abs() < 1e-9, "{} bpm at {secs}, not {even}", map.bpm_at(beat));
+    }
+    // The ramp that is even per beat reaches the same tempo at the same beat, later.
+    let per_beat =
+        TempoMap::new(vec![point(0.0, 100.0, false), point(8.0, 90.0, true), point(20.0, 150.0, false)], four).unwrap();
+    assert!(per_beat.secs_at(20.0) > end + 0.05);
+    // Written only when set, and read back.
+    let text = serde_json::to_string(&map).unwrap();
+    assert_eq!(text.matches("per_second").count(), 1, "{text}");
+    assert_eq!(serde_json::from_str::<TempoMap>(&text).unwrap(), map);
+}
+
+#[test]
+fn a_slice_of_a_ramp_per_second_is_one_too() {
+    let four = vec![signature(0, 4, 4)];
+    let map = TempoMap::new(vec![timed(0.0, 60.0), point(16.0, 180.0, false)], four).unwrap();
+    let slice = map.slice(4.0, 12.0);
+    let first = slice.points[0];
+    assert!(first.ramp && first.per_second);
+    assert!((first.bpm - map.bpm_at(4.0)).abs() < 1e-9);
 }

@@ -570,13 +570,19 @@ impl App {
             Kind::Keys => self.key_at(self.keys_rect(lanes), p).map(|pick| (pick, Zone::Body)),
             Kind::Tempo => self.tempo_at(self.tempo_rect(lanes), p).map(|pick| (pick, Zone::Body)),
         };
-        // ⌥-click on a tempo point switches it between step and ramp.
+        // ⌥-click on a tempo point takes it round: step, ramp per second, ramp per beat.
         if let (true, Kind::Tempo) = (alt, kind) {
             let tempo = self.tempo();
             if let Some((Pick::Tempo(beat), _)) = found
                 && let Some(point) = tempo.points().iter().find(|point| point.beat == beat)
             {
-                let args = json!({ "bpm": point.bpm, "at_bar": tempo.bar_at(beat).0 + 1, "ramp": !point.ramp });
+                let (ramp, per_second) = match (point.ramp, point.per_second) {
+                    (false, _) => (true, true),
+                    (true, true) => (true, false),
+                    (true, false) => (false, false),
+                };
+                let at_bar = tempo.bar_at(beat).0 + 1;
+                let args = json!({ "bpm": point.bpm, "at_bar": at_bar, "ramp": ramp, "per_second": per_second });
                 self.act("tempo.set", args);
                 self.lane.picked = Some(Pick::Tempo(beat));
                 self.lane.place = None;
@@ -971,9 +977,13 @@ impl App {
         match edit.pick {
             Pick::Section(id) => self.act("section.rename", json!({ "id": id.to_string(), "name": text })),
             Pick::Tempo(beat) => {
-                let ramp = tempo.points().iter().any(|p| p.beat == beat && p.ramp);
+                let was = tempo.points().iter().find(|p| p.beat == beat);
+                let (ramp, per_second) = was.map_or((false, false), |p| (p.ramp, p.per_second));
+                let at_bar = tempo.bar_at(beat).0 + 1;
                 match text.replace(',', ".").parse::<f64>() {
-                    Ok(bpm) => self.act("tempo.set", json!({ "bpm": bpm, "at_bar": tempo.bar_at(beat).0 + 1, "ramp": ramp })),
+                    Ok(bpm) => {
+                        self.act("tempo.set", json!({ "bpm": bpm, "at_bar": at_bar, "ramp": ramp, "per_second": per_second }))
+                    }
                     Err(_) => self.message = format!("\"{text}\" is not a tempo"),
                 }
             }
@@ -1107,7 +1117,17 @@ impl App {
                 Some(next) => {
                     let (x1, y1) = (self.x_of(lanes, tempo.secs_at(next.beat)), height(next.bpm));
                     if point.ramp {
-                        clip.line_segment([pos2(x0, y0), pos2(x1, y1)], Stroke::new(1.5, theme.faint));
+                        // Per second it is a straight line here; per beat it bows, so it is
+                        // drawn through the tempo at each step of the way.
+                        let steps = if point.per_second { 1 } else { (((x1 - x0) / 4.0).ceil() as usize).clamp(1, 256) };
+                        let (s0, s1) = (tempo.secs_at(point.beat), tempo.secs_at(next.beat));
+                        let line: Vec<_> = (0..=steps)
+                            .map(|k| {
+                                let secs = s0 + (s1 - s0) * k as f64 / steps as f64;
+                                pos2(self.x_of(lanes, secs), height(tempo.bpm_at(tempo.beat_at(secs))))
+                            })
+                            .collect();
+                        clip.add(eframe::egui::Shape::line(line, Stroke::new(1.5, theme.faint)));
                     } else {
                         clip.line_segment([pos2(x0, y0), pos2(x1, y0)], Stroke::new(1.0, theme.faint));
                         clip.line_segment([pos2(x1, y0), pos2(x1, y1)], Stroke::new(1.0, theme.faint));

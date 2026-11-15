@@ -290,7 +290,7 @@ fn click_project() -> (Project, LaneId, Item) {
     let mut p = Project::new();
     let root = Parent::Composition(p.compositions[0].id);
     let mut props = p.compositions[0].props.clone();
-    props.tempo.set_point(TempoPoint { beat: 8.0, bpm: 60.0, ramp: false }).unwrap();
+    props.tempo.set_point(TempoPoint::new(8.0, 60.0, false)).unwrap();
     let id = p.compositions[0].id;
     Op::SetComposition { id, props }.apply(&mut p).unwrap();
     let track = Track::new("Click");

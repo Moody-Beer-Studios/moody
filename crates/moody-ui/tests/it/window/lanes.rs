@@ -671,19 +671,26 @@ fn the_first_tempo_point_takes_a_new_tempo_from_a_drag_but_cannot_move_in_time()
 }
 
 #[test]
-fn alt_click_on_a_tempo_point_switches_it_between_step_and_ramp() {
+fn alt_click_on_a_tempo_point_takes_it_round_step_ramp_per_second_and_ramp_per_beat() {
     let mut rig = Rig::with_tempo_point("tempo-ramp-toggle");
     let on_point = rig.in_tempo(4.0 * 60.0 + 10.0);
+    let per_second = |rig: &Rig| rig.tempo().points()[1].per_second;
     rig.click(on_point, ALT);
     assert_eq!(rig.points(), [(1, 120.0, false), (3, 120.0, true)]);
+    assert!(per_second(&rig), "first the ramp that is even per second");
     assert_eq!(rig.app.session().undo_title(), Some("Set tempo"));
     assert_eq!(rig.app.session().view().cursor, 0.0, "it is not a click on the lane");
     rig.wait(1.0);
     rig.click(on_point, ALT);
+    assert_eq!(rig.points(), [(1, 120.0, false), (3, 120.0, true)]);
+    assert!(!per_second(&rig), "then the one that is even per beat");
+    rig.wait(1.0);
+    rig.click(on_point, ALT);
     assert_eq!(rig.points(), [(1, 120.0, false), (3, 120.0, false)]);
+    assert!(!per_second(&rig));
     // A signature is not a tempo point: ⌥ still means what it did there.
     assert_eq!(rig.tempo().signatures().len(), 1);
-    // Frames draw both kinds, steps and ramps.
+    // Frames draw every kind.
     rig.click(on_point, ALT);
     rig.wait(0.1);
 }
