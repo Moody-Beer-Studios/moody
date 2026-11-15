@@ -120,7 +120,9 @@ marked *(UI)*.
 | I-4 | Named controller lanes; names from device maps, overridable per lane | 5 |
 | I-5 | MIDI track output to plugin or to hardware port + channel | 5 |
 | I-6 | Program change and CC automation drawn as lanes with value labels | 5 |
-| I-7 | MIDI export per track and for the whole project | 5 |
+| I-7 | MIDI export per track and for the whole project; a `.mid` imports as MIDI items | 5 |
+| I-8 | Several selected notes stretch together: dragging the end of the selection scales their starts and lengths | 6 |
+| I-9 | Velocity tools on the selected notes, in the piano roll and the drum grid: raise or lower all, level them out, tilt them (more or less slope from first to last) | 6 |
 
 ## 9. Mixing
 
@@ -152,6 +154,10 @@ marked *(UI)*.
 | A-10 | Menu bar built from the action registry: every action is in a menu with its shortcut, greyed out when it does not apply | 2 |
 | A-11 | Context menus: a right click or `⌃`-click on an item, comp, take, track header, ruler, section, tempo point, marker or empty lane lists the actions that apply to it | 2 |
 | A-12 | A text field opened for editing has all of its text selected, so typing replaces it | 2 |
+| A-13 | A settings window over the settings and keymap files: search, change a setting, bind a key, with the files still the truth | 6 |
+| A-14 | On macOS, *Settings…* in the application menu at `⌘,`, and a Help menu with the system's menu search at `⌘?` | 6 |
+| A-15 | A display of the useful shortcuts for where the pointer is (timeline, editor, mixer), shown and hidden with one key | 6 |
+| A-16 | A manual as a website: every feature of the window described, and guides on deeper subjects (ducking, for one) | 6 |
 
 ## 11. Render
 

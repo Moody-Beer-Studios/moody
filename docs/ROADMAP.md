@@ -1129,6 +1129,16 @@ remaining built-ins, AU hosting, FX chain and track templates, Windows and Linux
 
 Requirements: X-4, X-6 (rest), X-9, A-8, A-9, O-1…O-3, O-5, O-6.
 
+### From hands-on use
+
+- A settings window (A-13) and its place in the macOS menus, with the Help menu's search
+  (A-14). Other systems' menus are decided when their menu bars are.
+- A display of useful shortcuts for the place the pointer is in (A-15).
+- The manual as a website (A-16). Needs a site generator: an install to agree on first.
+  The guide on ducking will show what Moody still lacks for it.
+- MIDI: stretching several selected notes (I-8) and velocity tools on a selection (I-9).
+  Import and export of `.mid` are done (I-7, M5): export from the menu, import by drop.
+
 ## M7 — Later
 
 Nested compositions in the UI (O-4), pitch editing (D-15), plugin sandboxing, parallel and
