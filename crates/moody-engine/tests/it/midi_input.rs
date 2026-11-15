@@ -63,8 +63,7 @@ fn an_armed_instrument_plays_what_comes_in_while_stopped_and_not_when_disarmed()
     armed(&mut song, false);
     engine.set_project(&song.project, song.project.compositions[0].id, &Media::new());
     let mut engine_after = engine;
-    // The graph runs no more once nothing is armed: play to have the instrument run.
-    engine_after.play();
+    // An instrument runs while the transport stands, armed or not: its window plays it.
     engine_after.advance(0.05);
     assert_eq!(song.heard.sounding.load(std::sync::atomic::Ordering::Relaxed), 0, "ended when disarmed");
     engine_after.sim_midi(SIM_INPUT, 0.0, [0x90, 72, 127]);

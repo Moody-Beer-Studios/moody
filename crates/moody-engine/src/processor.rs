@@ -465,8 +465,9 @@ impl Processor {
                 }
                 _ => false,
             };
-            // An armed instrument plays what comes in while the transport stands.
-            let mixed = if self.playing || live || self.plan.thru {
+            // An instrument plays while the transport stands: what comes in when armed, and
+            // what is clicked in its window.
+            let mixed = if self.playing || live || self.plan.thru || self.plan.instruments {
                 let mixed = self.mix(n, self.playing, live);
                 self.midi.live_given();
                 mixed

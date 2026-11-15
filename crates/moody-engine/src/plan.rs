@@ -55,6 +55,10 @@ pub struct Plan {
     /// Whether an armed track plays the live MIDI through its instrument, so that a
     /// stopped transport still mixes (`midi.rs`).
     pub(crate) thru: bool,
+    /// Whether a track has an instrument, so that a stopped transport still mixes: it is
+    /// played from its own window too, and some (EZdrummer) call an engine that does not
+    /// process them inactive.
+    pub(crate) instruments: bool,
 }
 
 /// Device channels: `count`, one or two, from `first`, counted from 0.
@@ -267,6 +271,7 @@ impl Plan {
             listen_fx: Vec::new(),
             tempo: TempoMap::default(),
             thru: false,
+            instruments: false,
         }
     }
 
@@ -856,6 +861,8 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
     let master = PlanMaster { fx: master_fx, gain, auto: master_gain, out: master_out };
     let latency = master_arrive + master_latency;
     let (tempo, thru) = (compiler.tempo.clone(), tracks.iter().any(|t| t.midi.as_ref().is_some_and(|m| m.thru.is_some())));
+    let instruments = tracks.iter().any(|t| t.midi.as_ref().is_some_and(|m| m.instrument.is_some()));
     let end = composition.end();
-    Plan { rate, end, latency, master_latency, tracks, master, hardware, monitoring, listen_fx: Vec::new(), tempo, thru }
+    let listen_fx = Vec::new();
+    Plan { rate, end, latency, master_latency, tracks, master, hardware, monitoring, listen_fx, tempo, thru, instruments }
 }
