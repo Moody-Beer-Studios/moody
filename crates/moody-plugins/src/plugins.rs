@@ -401,6 +401,7 @@ impl Plugins {
                 name: p.name.clone(),
                 vendor: p.vendor.clone(),
                 instrument: p.is_instrument(),
+                drums: p.is_drums(),
             })
             .collect()
     }

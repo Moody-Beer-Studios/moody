@@ -46,6 +46,12 @@ impl PluginInfo {
             || (self.note_inputs > 0 && !self.audio_inputs.iter().any(|p| p.main))
     }
 
+    /// Whether it says it plays drums: VST3's `Drum` sub-category, CLAP's `drum` and
+    /// `drum-machine` features. Its track's MIDI is then edited in the drum grid.
+    pub fn is_drums(&self) -> bool {
+        self.features.iter().any(|f| f.eq_ignore_ascii_case("drum") || f.eq_ignore_ascii_case("drum-machine"))
+    }
+
     pub(crate) fn judge(&mut self) {
         self.not_an_effect = self.audio_outputs.is_empty().then(|| "it has no audio output".into());
     }

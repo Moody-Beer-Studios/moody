@@ -93,6 +93,8 @@ pub struct InstalledPlugin {
     /// It plays notes: `track.add_instrument` offers it, and `fx.add` gives the track a
     /// MIDI input with it.
     pub instrument: bool,
+    /// It says it plays drums: its track's MIDI is edited in the drum grid from the start.
+    pub drums: bool,
 }
 
 /// A parameter of a running plug-in as the frontend reads it, so that `automation.add`

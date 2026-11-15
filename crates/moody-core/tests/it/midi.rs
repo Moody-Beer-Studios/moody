@@ -70,6 +70,29 @@ impl Song {
 }
 
 #[test]
+fn a_drum_instrument_s_track_is_edited_in_the_drum_grid_from_the_start() {
+    let mut s = Session::new(Project::new());
+    let plugin = |id: &str, drums| InstalledPlugin {
+        format: PluginFormat::Vst3,
+        id: id.into(),
+        name: id.into(),
+        vendor: "Moody".into(),
+        instrument: true,
+        drums,
+    };
+    s.set_installed(vec![plugin("kit", true), plugin("keys", false)]);
+    s.run("track.add_instrument", json!({ "kind": "vst3:kit" })).unwrap();
+    assert_eq!(s.project().compositions[0].tracks[0].props.drum_map.as_deref(), Some("General MIDI"));
+    s.run("track.add_instrument", json!({ "kind": "vst3:keys" })).unwrap();
+    assert_eq!(s.project().compositions[0].tracks[1].props.drum_map, None, "a synth keeps the piano roll");
+    // As an fx on an audio track, which it makes a MIDI track.
+    s.run("track.add", json!({})).unwrap();
+    let plain = *s.view().selection.tracks.iter().next().unwrap();
+    s.run("fx.add", json!({ "kind": "vst3:kit", "track": plain.to_string() })).unwrap();
+    assert_eq!(s.project().track(plain).unwrap().props.drum_map.as_deref(), Some("General MIDI"));
+}
+
+#[test]
 fn an_instrument_track_hears_every_midi_input_and_holds_its_instrument() {
     let mut s = Session::new(Project::new());
     s.set_installed(vec![InstalledPlugin {
@@ -78,6 +101,7 @@ fn an_instrument_track_hears_every_midi_input_and_holds_its_instrument() {
         name: "Test Synth".into(),
         vendor: "Moody".into(),
         instrument: true,
+        drums: false,
     }]);
     s.run("track.add_instrument", json!({ "kind": "clap:moody.test.synth" })).unwrap();
     let track = s.project().compositions[0].tracks[0].clone();

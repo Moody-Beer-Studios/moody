@@ -250,7 +250,13 @@ fn add_fx(t: &mut Txn, a: &Args) -> Result<(), Error> {
             Chain::Track(id) if instrument => {
                 let track = t.project().track(id).expect("the chain's track exists");
                 if track.props.midi_in.is_none() {
-                    let props = moody_model::TrackProps { midi_in: Some(moody_model::MidiIn::default()), ..track.props.clone() };
+                    // A drum instrument's notes are edited in the drum grid.
+                    let drum_map = match crate::midi::plays_drums(t, &kind) {
+                        true => Some(crate::midi::GENERAL_MIDI.to_string()),
+                        false => track.props.drum_map.clone(),
+                    };
+                    let midi_in = Some(moody_model::MidiIn::default());
+                    let props = moody_model::TrackProps { midi_in, drum_map, ..track.props.clone() };
                     t.apply(Op::SetTrack { id, props })?;
                 }
             }

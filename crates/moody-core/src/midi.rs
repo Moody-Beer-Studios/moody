@@ -342,10 +342,20 @@ fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
     };
     let mut track = Track::new(name);
     track.props.midi_in = Some(MidiIn::default());
+    track.props.drum_map = fx.as_ref().filter(|fx| plays_drums(t, fx)).map(|_| GENERAL_MIDI.to_string());
     track.props.fx = fx.into_iter().map(FxSlot::new).collect();
     let slot = new_track_slot(t);
     t.view.selection.tracks = [track.id].into();
     t.apply(Op::InsertTrack { slot, track })
+}
+
+/// The built-in drum map's name, as a track names it.
+pub(crate) const GENERAL_MIDI: &str = "General MIDI";
+
+/// Whether the plug-in says it plays drums (`InstalledPlugin::drums`).
+pub(crate) fn plays_drums(t: &Txn, kind: &FxKind) -> bool {
+    matches!(kind, FxKind::Plugin { format, id, .. }
+        if t.installed.iter().any(|p| p.format == *format && p.id == *id && p.drums))
 }
 
 /// The installed instrument `kind` names.
