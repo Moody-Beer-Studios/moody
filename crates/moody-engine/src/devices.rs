@@ -126,23 +126,39 @@ pub(crate) struct InputOpened {
 
 /// The engine's end of the device thread.
 pub(crate) struct DeviceThread {
-    jobs: mpsc::Sender<Job>,
+    /// None only while it is dropped.
+    jobs: Option<mpsc::Sender<Job>>,
     done: mpsc::Receiver<Done>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+/// The thread closes the streams and drops the processor, plug-ins and all, when the engine
+/// is gone, and the engine waits for that: quitting once ran the process's exit handlers
+/// under it, and a plug-in being dropped crashed on what its library had already torn down.
+impl Drop for DeviceThread {
+    fn drop(&mut self) {
+        self.jobs = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 impl DeviceThread {
     pub fn spawn() -> Result<Self, Error> {
         let (jobs, inbox) = mpsc::channel();
         let (outbox, done) = mpsc::channel();
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("moody-devices".into())
             .spawn(move || run(inbox, outbox))
             .map_err(|e| Error(format!("the device thread did not start: {e}")))?;
-        Ok(Self { jobs, done })
+        Ok(Self { jobs: Some(jobs), done, thread: Some(thread) })
     }
 
     pub fn send(&self, job: Job) {
-        let _ = self.jobs.send(job);
+        if let Some(jobs) = &self.jobs {
+            let _ = jobs.send(job);
+        }
     }
 
     pub fn take(&self) -> Option<Done> {
