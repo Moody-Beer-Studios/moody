@@ -93,6 +93,26 @@ fn a_drum_instrument_s_track_is_edited_in_the_drum_grid_from_the_start() {
 }
 
 #[test]
+fn the_key_of_a_composition_is_set_by_root_and_scale_and_undone() {
+    let mut s = Session::new(Project::new());
+    let key = |s: &Session| s.project().compositions[0].props.key.map(|k| k.name());
+    assert_eq!(key(&s), None);
+    s.run("key.set", json!({ "root": "a", "scale": "minor" })).unwrap();
+    assert_eq!(key(&s).as_deref(), Some("A Minor"));
+    // A root alone keeps the scale; a scale is named however it is cased.
+    s.run("key.set", json!({ "root": "Bb" })).unwrap();
+    assert_eq!(key(&s).as_deref(), Some("A# Minor"));
+    s.run("key.set", json!({ "root": "A", "scale": "LYDIAN" })).unwrap();
+    assert_eq!(key(&s).as_deref(), Some("A Lydian"));
+    assert!(s.run("key.set", json!({ "root": "H" })).is_err());
+    assert!(s.run("key.set", json!({ "root": "A", "scale": "jazz" })).is_err());
+    s.run("key.set", json!({ "root": "none" })).unwrap();
+    assert_eq!(key(&s), None);
+    assert!(s.undo());
+    assert_eq!(key(&s).as_deref(), Some("A Lydian"));
+}
+
+#[test]
 fn an_instrument_track_hears_every_midi_input_and_holds_its_instrument() {
     let mut s = Session::new(Project::new());
     s.set_installed(vec![InstalledPlugin {

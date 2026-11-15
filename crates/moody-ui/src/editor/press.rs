@@ -13,7 +13,7 @@
 use super::{EditorLayout, Placed, pitch_name};
 use crate::app::{App, DRAW, ERASE, MUTE, SPLIT};
 use eframe::egui::{self, CursorIcon, Modifiers, Pos2, Rect};
-use moody_model::{Item, ItemId};
+use moody_model::{Item, ItemId, Key, Scale};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -239,6 +239,29 @@ impl App {
         let Some(id) = layout.item else { return };
         let Some(item) = self.session.project().item(id).map(|p| p.item.clone()) else { return };
         let track = self.session.project().item(id).map(|p| p.track.id.to_string()).unwrap_or_default();
+        // The key's chooser takes the press while it is open; one beside it closes it.
+        if let Some(menu) = &layout.key_menu {
+            self.editor.key_menu = false;
+            let key = layout.key;
+            let scale = key.map_or(Scale::Major, |k| k.scale).name();
+            let root = Key::root_name(key.map_or(0, |k| k.root));
+            if menu.none.contains(p) {
+                self.act("key.set", json!({ "root": "none" }));
+            } else if let Some((n, _)) = menu.roots.iter().find(|(_, r)| r.contains(p)) {
+                self.act("key.set", json!({ "root": Key::root_name(*n), "scale": scale }));
+                self.editor.key_menu = true;
+            } else if let Some((s, _)) = menu.scales.iter().find(|(_, r)| r.contains(p)) {
+                self.act("key.set", json!({ "root": root, "scale": s.name() }));
+                self.editor.key_menu = true;
+            } else if menu.frame.contains(p) {
+                self.editor.key_menu = true;
+            }
+            return;
+        }
+        if layout.key_button.is_some_and(|r| r.contains(p)) {
+            self.editor.key_menu = true;
+            return;
+        }
         let snap = !mods.command;
         // The head.
         if layout.piano.is_some_and(|r| r.contains(p)) {

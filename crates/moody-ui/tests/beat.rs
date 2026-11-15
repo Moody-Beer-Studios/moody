@@ -7,6 +7,9 @@
 //! swift tools/showcase/assemble.swift
 //! ```
 //!
+//! `MOODY_BEAT=key` makes the key video instead: a melody drawn in the piano roll on a key
+//! that changes along the way, with Surge XT.
+//!
 //! It has no harness (`harness = false` in Cargo.toml) and runs on the main thread, whose
 //! run loop EZdrummer loads its kit on. No window, device or screen is used.
 

@@ -17,9 +17,10 @@ fn text_in(painter: &Painter, room: Rect, at: Pos2, align: Align2, text: &str, f
     }
 }
 
-/// The ink of a note played at `vel`: the accent, fainter the softer it is played.
-fn note_ink(t: &Theme, vel: u8) -> Color32 {
-    let a = t.accent;
+/// The ink of a note played at `vel`: the accent, fainter the softer it is played; one
+/// outside the key has the colour of a warning.
+fn note_ink(t: &Theme, vel: u8, in_key: bool) -> Color32 {
+    let a = if in_key { t.accent } else { t.armed };
     tint([a.r(), a.g(), a.b()], 0.3 + 0.7 * vel as f32 / 127.0, t.lane)
 }
 
@@ -76,6 +77,10 @@ impl App {
         for (map, r) in &layout.maps {
             panel::setting_button(painter, t, *r, map, current.as_deref() == Some(map.as_str()));
         }
+        if let Some(r) = layout.key_button {
+            let label = layout.key.map_or("Key: none".to_string(), |k| format!("Key: {}", k.name()));
+            panel::setting_button(painter, t, r, &label, layout.key.is_some());
+        }
         if let Some(r) = layout.quantize {
             panel::setting_button(painter, t, r, "Quantize", false);
         }
@@ -105,12 +110,29 @@ impl App {
             painter.rect_stroke(back, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
             painter.galley(back.min + vec2(4.0, 2.0), galley, t.text);
         }
+        self.draw_key_menu(painter, layout);
         if let EdPress::Band { at, moved: true, .. } = self.editor.press
             && let Some(p) = hover
         {
             let band = Rect::from_two_pos(at, p).intersect(layout.notes);
             painter.rect_filled(band, 0.0, t.accent.gamma_multiply(0.12));
             painter.rect_stroke(band, 0.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+        }
+    }
+
+    /// The key's chooser: what is set is lit.
+    fn draw_key_menu(&self, painter: &Painter, layout: &EditorLayout) {
+        let Some(menu) = &layout.key_menu else { return };
+        let t = &self.theme;
+        painter.rect_filled(menu.frame, 4.0, t.panel);
+        painter.rect_stroke(menu.frame, 4.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
+        panel::setting_button(painter, t, menu.none, "No key", layout.key.is_none());
+        for (root, r) in &menu.roots {
+            let on = layout.key.is_some_and(|k| k.root == *root);
+            panel::setting_button(painter, t, *r, moody_model::Key::root_name(*root), on);
+        }
+        for (scale, r) in &menu.scales {
+            panel::setting_button(painter, t, *r, scale.name(), layout.key.is_some_and(|k| k.scale == *scale));
         }
     }
 
@@ -170,12 +192,20 @@ impl App {
             false => (Color32::from_gray(205), Color32::from_gray(38)),
         };
         for (n, row) in layout.rows.iter().enumerate() {
-            let ground = match (layout.drums, row.black) {
+            // With a key, the rows of its pitches are the light ones, whatever their keys.
+            let dark = layout.key.map_or(row.black, |key| !key.has(row.pitch));
+            let ground = match (layout.drums, dark) {
                 (false, true) => t.bg,
                 (true, _) if n % 2 == 1 => t.bg,
+                // Lighter than without a key, so that in and out are told apart at a glance.
+                (false, false) if layout.key.is_some() => tint([t.text.r(), t.text.g(), t.text.b()], 0.07, t.lane),
                 _ => t.lane,
             };
             lanes.rect_filled(row.lane.shrink2(vec2(0.0, 0.5)), 0.0, ground);
+            let root = layout.key.is_some_and(|key| key.is_root(row.pitch));
+            if root {
+                lanes.rect_filled(row.lane.shrink2(vec2(0.0, 0.5)), 0.0, t.accent.gamma_multiply(0.13));
+            }
             if layout.drums {
                 keys.rect_filled(row.key.shrink2(vec2(0.0, 0.5)), 0.0, if n % 2 == 1 { t.bg } else { t.lane });
                 let galley = crate::scroll::fitted(painter, row.name.clone(), label.clone(), t.text, row.key.width() - 8.0);
@@ -204,10 +234,16 @@ impl App {
                     [pos2(notes.left(), row.lane.bottom()), pos2(notes.right(), row.lane.bottom())],
                     Stroke::new(1.0, t.bar_line),
                 );
-                if row.key.height() >= 7.0 {
-                    let at = pos2(row.key.right() - 3.0, row.key.center().y);
-                    text_in(&keys, layout.keys, at, Align2::RIGHT_CENTER, &row.name, label.clone(), Color32::from_gray(70));
-                }
+            }
+            // Each C is named, and with a key its roots; its other pitches have a dot.
+            let named = row.pitch % 12 == 0 || (root && !row.black);
+            if named && row.key.height() >= 7.0 {
+                let at = pos2(row.key.right() - 3.0, row.key.center().y);
+                let ink = Color32::from_gray(if root { 20 } else { 70 });
+                text_in(&keys, layout.keys, at, Align2::RIGHT_CENTER, &row.name, label.clone(), ink);
+            } else if layout.key.is_some_and(|key| key.has(row.pitch)) {
+                let r = (row.key.height() * 0.22).clamp(1.2, 2.5);
+                keys.circle_filled(pos2(row.key.right() - 6.0, row.key.center().y), r, t.accent);
             }
         }
         // The grid: bar lines, and the snap grid between them when it is fine enough.
@@ -266,7 +302,8 @@ impl App {
                 continue;
             }
             let selected = p.heard && selection.contains(&(item.id, p.index));
-            let ink = if p.heard { note_ink(t, p.note.vel) } else { t.faint.gamma_multiply(0.5) };
+            let in_key = layout.key.is_none_or(|key| key.has(p.note.pitch));
+            let ink = if p.heard { note_ink(t, p.note.vel, in_key) } else { t.faint.gamma_multiply(0.5) };
             // Quiet, as a muted item is in the timeline.
             let ink = if item.mute { ink.gamma_multiply(0.35) } else { ink };
             if layout.drums {
@@ -302,7 +339,7 @@ impl App {
         for (n, r) in &layout.bars {
             let selected = selection.contains(&(item.id, *n));
             let vel = item.midi().and_then(|m| m.clip.notes.get(*n)).map_or(100, |note| note.vel);
-            let ink = if selected { t.accent } else { note_ink(t, vel) };
+            let ink = if selected { t.accent } else { note_ink(t, vel, true) };
             clip.rect_filled(*r, 1.0, ink);
             clip.circle_filled(pos2(r.center().x, r.top()), 2.0, ink);
         }

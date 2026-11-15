@@ -366,6 +366,63 @@ fn a_hit_is_painted_at_the_start_of_an_item_that_begins_inside_a_grid_step() {
     assert_eq!(rig.notes_of(id).iter().map(|n| (n.0, n.2)).collect::<Vec<_>>(), [(0, pitch)], "{}", rig.app.message());
 }
 
+/// Sets the key through the chooser in the editor's head.
+fn choose_key(rig: &mut Rig, root: u8, scale: Scale) {
+    rig.click(rig.editor().key_button.expect("the key's button").center(), NONE);
+    let menu = rig.editor().key_menu.expect("the chooser is open");
+    rig.click(menu.roots[root as usize].1.center(), NONE);
+    let menu = rig.editor().key_menu.expect("it stays open for the scale");
+    rig.click(menu.scales.iter().find(|(s, _)| *s == scale).unwrap().1.center(), NONE);
+}
+
+#[test]
+fn the_key_is_chosen_in_the_editor_s_head_and_marks_its_rows() {
+    let (mut rig, _) = keys("editor-key", chords());
+    let head = |rig: &Rig, text: &str| rig.texts_in(rig.editor().zone).iter().any(|t| t == text);
+    assert!(head(&rig, "Key: none"), "{:?}", rig.texts_in(rig.editor().zone));
+    choose_key(&mut rig, 9, Scale::Minor);
+    assert_eq!(rig.editor().key, Some(moody_model::Key::new(9, Scale::Minor)));
+    assert!(head(&rig, "Key: A Minor"));
+    assert_eq!(rig.undo_title().as_deref(), Some("Set the key"));
+    rig.look_at("chooser", rig.editor().zone);
+    // A press beside the chooser closes it and does nothing else; its roots are named.
+    let beside = rig.in_editor(7.0, 62);
+    rig.click(beside, NONE);
+    assert!(rig.editor().key_menu.is_none());
+    assert!(head(&rig, "A3"), "{:?}", rig.texts_in(rig.editor().keys));
+    rig.look_at("a-minor", rig.editor().zone);
+    // No key again: the rows are the keyboard's.
+    rig.click(rig.editor().key_button.unwrap().center(), NONE);
+    rig.click(rig.editor().key_menu.unwrap().none.center(), NONE);
+    assert_eq!(rig.editor().key, None);
+    assert!(rig.editor().key_menu.is_none() && head(&rig, "Key: none"));
+    // The drum grid has no key.
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    assert!(rig.editor().key_button.is_none());
+}
+
+#[test]
+fn a_key_only_marks_notes_and_leaves_drawing_dragging_and_command_as_they_are() {
+    let (mut rig, id) = keys("editor-in-key", chords());
+    choose_key(&mut rig, 9, Scale::Minor);
+    rig.click(rig.in_editor(7.0, 62), NONE);
+    // Drawn on C#4's row it is a C#4, on the grid; ⌘ still only lets go of the grid.
+    rig.key(Key::Num7, NONE);
+    rig.click(rig.in_editor(5.0 + 0.01, 61), NONE);
+    assert!(rig.notes_of(id).iter().any(|n| n.0 == 10 * PPQ && n.2 == 61), "{:?}", rig.notes_of(id));
+    rig.key(Key::Z, CMD);
+    rig.click(rig.in_editor(5.0 + 0.01, 61), CMD);
+    assert!(rig.notes_of(id).iter().any(|n| n.0 != 10 * PPQ && n.2 == 61), "{:?}", rig.notes_of(id));
+    rig.key(Key::Z, CMD);
+    // Dragged to D#4's row, C4 is a D#4.
+    rig.key(Key::Num1, NONE);
+    rig.drag(rig.in_editor(0.25, 60), rig.in_editor(0.25, 63), NONE);
+    assert_eq!(rig.notes_of(id)[0].2, 63, "{:?}", rig.notes_of(id));
+    rig.click(rig.in_editor(7.0, 62), NONE);
+    let notes = rig.editor().notes;
+    rig.look_at("outside", egui::Rect::from_min_max(rig.editor().keys.min, egui::pos2(notes.left() + 420.0, notes.bottom())));
+}
+
 #[test]
 fn the_editor_says_when_its_item_is_muted() {
     let (mut rig, _) = keys("editor-muted", chords());

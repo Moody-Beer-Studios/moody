@@ -96,6 +96,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "editor.select_all",
                 "editor.nudge",
                 "editor.quantize",
+                "key.set",
             ],
             &["item.delete"],
         ],

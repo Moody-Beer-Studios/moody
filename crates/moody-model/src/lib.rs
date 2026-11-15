@@ -7,6 +7,7 @@ pub mod comp;
 pub mod devicemap;
 mod groups;
 mod id;
+mod key;
 pub mod midi;
 pub mod migrate;
 mod mix;
@@ -28,6 +29,7 @@ pub use comp::{COMP_FADE, Comp, CompSeg, Crossfade, Envelope, OVERLAP_MIN, Piece
 pub use devicemap::{Controller, ControllerKind, DeviceMap, ProgramName};
 pub use groups::EditGroup;
 pub use id::{AutoId, CompId, CompositionId, FxId, GroupId, ItemId, LaneId, SectionId, SendId, SetId, SourceId, TrackId};
+pub use key::{Key, Scale};
 pub use midi::{Clip, Control, ControlKind, Midi, MidiIn, MidiOut, Note, PPQ};
 pub use mix::{ChannelFormat, FxKind, FxSlot, Master, Output, PluginFormat, Send, base64, reaches};
 pub use op::Op;

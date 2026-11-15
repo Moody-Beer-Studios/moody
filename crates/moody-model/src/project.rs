@@ -62,6 +62,10 @@ pub struct CompositionProps {
     /// Edit groups (D-7). Documents from before them have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<crate::EditGroup>,
+    /// The key its MIDI is written in: the piano roll shows which rows are in it. Written
+    /// only when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<crate::Key>,
 }
 
 /// The one track type: it can hold items and child tracks (T-1).
@@ -432,6 +436,7 @@ impl Project {
                     master: Master::default(),
                     sets: Vec::new(),
                     groups: Vec::new(),
+                    key: None,
                 },
                 tracks: Vec::new(),
             }],

@@ -18,7 +18,7 @@ use crate::app::App;
 use crate::drummap::{DrumMap, DrumMaps, GENERAL_MIDI};
 use crate::panel::{self, DoubleClick, Lower};
 use eframe::egui::{self, Painter, Pos2, Rect, pos2, vec2};
-use moody_model::{Item, ItemId, Midi, Note, TempoMap};
+use moody_model::{Item, ItemId, Key, Midi, Note, Scale, TempoMap};
 use press::EdPress;
 use serde_json::json;
 
@@ -69,6 +69,8 @@ pub(crate) struct EditorPanel {
     last_x: Option<f32>,
     /// What a drag says while it is held: the pitch and where, or a velocity.
     label: Option<String>,
+    /// The key's chooser is open under its button.
+    key_menu: bool,
     pub maps: DrumMaps,
 }
 
@@ -90,6 +92,7 @@ impl Default for EditorPanel {
             strength: 100,
             last_x: None,
             label: None,
+            key_menu: false,
             maps: DrumMaps::default(),
         }
     }
@@ -109,6 +112,15 @@ pub struct EditorRow {
     pub lane: Rect,
 }
 
+/// The key's chooser, open under its button: no key, the twelve roots, the scales.
+#[derive(Clone, Debug)]
+pub struct KeyMenu {
+    pub frame: Rect,
+    pub none: Rect,
+    pub roots: Vec<(u8, Rect)>,
+    pub scales: Vec<(Scale, Rect)>,
+}
+
 /// Where the editor's parts are, for drawing, the pointer and tests.
 #[derive(Clone, Debug)]
 pub struct EditorLayout {
@@ -125,6 +137,11 @@ pub struct EditorLayout {
     pub maps: Vec<(String, Rect)>,
     pub quantize: Option<Rect>,
     pub strengths: Vec<(u32, Rect)>,
+    /// The key the piano roll marks the rows of (a drum grid has none), its button in the
+    /// head, and its chooser while that is open.
+    pub key: Option<Key>,
+    pub key_button: Option<Rect>,
+    pub key_menu: Option<KeyMenu>,
     pub ruler: Rect,
     /// The keyboard, or the drums' names.
     pub keys: Rect,
@@ -332,6 +349,12 @@ impl App {
         rows
     }
 
+    /// The key of the composition `item` is in, when it has one.
+    pub(crate) fn editor_key(&self, item: ItemId) -> Option<Key> {
+        let project = self.session.project();
+        project.item(item).and_then(|p| project.composition_of(p.track.id)).and_then(|c| c.props.key)
+    }
+
     fn editor_tempo(&self, item: ItemId) -> TempoMap {
         let project = self.session.project();
         project
@@ -370,6 +393,9 @@ impl App {
         let mut wanted: Vec<(String, f32)> = vec![("piano".into(), 70.0), ("grid".into(), 66.0)];
         if drums {
             wanted.extend(self.editor.maps.list.iter().map(|m| (format!("map:{}", m.name), 92.0)));
+        }
+        if !drums {
+            wanted.push(("key".into(), 118.0));
         }
         wanted.push(("quantize".into(), 62.0));
         wanted.extend(STRENGTHS.iter().map(|s| (format!("strength:{s}"), 36.0)));
@@ -416,6 +442,9 @@ impl App {
             maps: Vec::new(),
             quantize: None,
             strengths: Vec::new(),
+            key: None,
+            key_button: None,
+            key_menu: None,
             ruler,
             keys,
             notes,
@@ -437,9 +466,16 @@ impl App {
                 "piano" => out.piano = Some(r),
                 "grid" => out.grid = Some(r),
                 "quantize" => out.quantize = Some(r),
+                "key" => out.key_button = Some(r),
                 w if w.starts_with("map:") => out.maps.push((w[4..].to_string(), r)),
                 w => out.strengths.extend(w.strip_prefix("strength:").and_then(|s| s.parse().ok()).map(|s| (s, r))),
             }
+        }
+        if !drums {
+            out.key = self.editor_key(item.id);
+        }
+        if let Some(button) = out.key_button.filter(|_| self.editor.key_menu) {
+            out.key_menu = Some(key_menu(button, inner));
         }
         let defs = self.row_defs(&item, map);
         let shown = ((notes.height() / row_h).floor() as usize).max(1);
@@ -585,6 +621,9 @@ impl App {
     /// Escape, while a gesture of the editor's is held that previews nothing: let go of it.
     /// Whether there was one.
     pub(crate) fn editor_escape(&mut self) -> bool {
+        if std::mem::take(&mut self.editor.key_menu) {
+            return true;
+        }
         !matches!(std::mem::replace(&mut self.editor.press, EdPress::None), EdPress::None)
     }
 
@@ -596,6 +635,31 @@ impl App {
         let found = self.editor.maps.list.iter().any(|m| m.name == name);
         Some(if found { (name.to_string(), false) } else { (format!("“{name}” is missing: {GENERAL_MIDI}"), true) })
     }
+}
+
+/// The key's chooser under `button`, kept inside `inner`: a line for no key, a line of
+/// roots, the scales three abreast.
+fn key_menu(button: Rect, inner: Rect) -> KeyMenu {
+    const PAD: f32 = 6.0;
+    const H: f32 = 18.0;
+    const ROOT_W: f32 = 26.0;
+    let width = 12.0 * ROOT_W + 11.0 * 2.0;
+    let lines = Scale::ALL.len().div_ceil(3) as f32;
+    let size = vec2(width + 2.0 * PAD, 2.0 * PAD + (2.0 + lines) * H + (1.0 + lines) * 3.0 + 4.0);
+    let left = button.left().min(inner.right() - size.x).max(inner.left());
+    let top = (button.bottom() + 2.0).min(inner.bottom() - size.y).max(inner.top());
+    let frame = Rect::from_min_size(pos2(left, top), size);
+    let (x, mut y) = (frame.left() + PAD, frame.top() + PAD);
+    let none = Rect::from_min_size(pos2(x, y), vec2(70.0, H));
+    y += H + 3.0;
+    let roots = (0..12u8).map(|n| (n, Rect::from_min_size(pos2(x + n as f32 * (ROOT_W + 2.0), y), vec2(ROOT_W, H)))).collect();
+    y += H + 7.0;
+    let w = (width - 2.0 * 3.0) / 3.0;
+    let scales = Scale::ALL.into_iter().enumerate().map(|(n, scale)| {
+        let at = pos2(x + (n % 3) as f32 * (w + 3.0), y + (n / 3) as f32 * (H + 3.0));
+        (scale, Rect::from_min_size(at, vec2(w, H)))
+    });
+    KeyMenu { frame, none, roots, scales: scales.collect() }
 }
 
 /// Where note `p` is drawn: a bar along its row as long as it is heard, or in the drum grid

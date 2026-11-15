@@ -11,7 +11,8 @@ use crate::actions::{ActionDef, GLOBAL, TIMELINE, edit, new_track_slot};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
 use moody_model::{
-    Clip, Content, FxKind, FxSlot, Item, ItemId, MidiIn, Note, Op, PPQ, PluginFormat, Project, TempoMap, Track, TrackId,
+    Clip, Content, FxKind, FxSlot, Item, ItemId, Key, MidiIn, Note, Op, PPQ, PluginFormat, Project, Scale, TempoMap, Track,
+    TrackId,
 };
 use std::collections::BTreeSet;
 
@@ -100,6 +101,15 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             Some(""),
         ),
         Param::text("track", "A track's id; empty is the selected tracks", Some("")),
+    ];
+    const KEY: &[Param] = &[
+        Param::text("root", "The root: \"A\", \"F#\", \"Bb\"; \"none\" for no key", None),
+        Param::text(
+            "scale",
+            "Major, Minor, Dorian, Phrygian, Lydian, Mixolydian, Locrian, Harmonic minor, Melodic minor, Major pentatonic, \
+             Minor pentatonic or Blues; empty keeps the scale there is (Major when there is none)",
+            Some(""),
+        ),
     ];
     vec![
         edit("track.add_instrument", "Add instrument track", GLOBAL, INSTRUMENT, always, add_instrument),
@@ -212,6 +222,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("note.add_many", "Add notes", TIMELINE, ADD_MANY, always, add_notes),
         edit("track.set_drum_map", "Set the drum map", GLOBAL, DRUM_MAP, crate::actions::has_tracks, set_drum_map),
+        edit("key.set", "Set the key", GLOBAL, KEY, always, set_key),
     ]
 }
 
@@ -232,6 +243,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("note.split", "cut notes, slice notes, midi"),
     ("note.add_many", "draw notes, paint hits, drum pattern, step, midi"),
     ("track.set_drum_map", "drum grid, drum editor, kit, piano roll, note names, gm drums, midi"),
+    ("key.set", "scale, mode, tonality, key signature, minor, major, lydian, dorian, in key, piano roll, midi"),
 ];
 
 fn always(_: &Session) -> bool {
@@ -602,6 +614,32 @@ fn set_drum_map(t: &mut Txn, a: &Args) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// Sets the key of the composition being edited, or none: the piano roll shows its pitches.
+fn set_key(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let id = t.view.composition;
+    let mut props = t.composition().props.clone();
+    let root = a.text("root").trim();
+    props.key = if root.is_empty() || root.eq_ignore_ascii_case("none") {
+        None
+    } else {
+        let Some(root) = Key::parse_root(root) else {
+            return Err(Error::Refused(format!("\"{root}\" is not a root: say one like A, F# or Bb, or none")));
+        };
+        let scale = match a.text("scale").trim() {
+            "" => props.key.map_or(Scale::Major, |k| k.scale),
+            name => Scale::parse(name).ok_or_else(|| {
+                let all: Vec<&str> = Scale::ALL.iter().map(|s| s.name()).collect();
+                Error::Refused(format!("\"{name}\" is not a scale: there are {}", all.join(", ")))
+            })?,
+        };
+        Some(Key::new(root, scale))
+    };
+    if props == t.composition().props {
+        return Ok(());
+    }
+    t.apply(Op::SetComposition { id, props })
 }
 
 fn add_note(t: &mut Txn, a: &Args) -> Result<(), Error> {
