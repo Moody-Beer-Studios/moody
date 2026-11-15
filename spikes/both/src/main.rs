@@ -2,7 +2,8 @@
 //!
 //!   cargo run --release                the session after G1 and V1 of spikes/SCENARIOS.md
 //!   cargo run --release -- --empty     nothing recorded yet
-//!   cargo run --release -- --mute      never opens an audio device
+//!   cargo run --release -- --sim       recordings are cut from the built-in performances
+//!   cargo run --release -- --mute      never opens an audio device (and so: --sim)
 
 use eframe::egui;
 use moody_both_spike::{audio::Bank, demo, ui::App};
@@ -14,6 +15,7 @@ fn main() -> eframe::Result {
     let proj = if args.iter().any(|a| a == "--empty") { demo::empty(&bank) } else { demo::session(&bank) };
     let mut app = App::new(proj, Arc::new(bank));
     app.mute = args.iter().any(|a| a == "--mute");
+    app.live = !app.mute && !args.iter().any(|a| a == "--sim");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1440.0, 900.0]).with_title("Moody: both spike"),
         ..Default::default()

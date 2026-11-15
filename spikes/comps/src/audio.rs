@@ -11,7 +11,10 @@ use std::path::Path;
 const PEAK_RATE: f64 = 1000.0;
 pub const BEAT: f64 = 0.5;
 pub const BAR: f64 = 2.0;
+/// The rate of the synthetic takes, and of a real recording in the bank.
+pub const RATE: f64 = 48_000.0;
 
+#[derive(Clone)]
 pub struct Source {
     pub name: String,
     pub rate: f64,
@@ -82,6 +85,9 @@ impl Source {
     }
 }
 
+/// Cloned (samples and all) when a recording lands: the player keeps the old one until
+/// it is handed the new.
+#[derive(Clone)]
 pub struct Bank {
     pub sources: Vec<Source>,
 }
@@ -89,6 +95,11 @@ pub struct Bank {
 impl Bank {
     pub fn lens(&self) -> Vec<f64> {
         self.sources.iter().map(Source::len).collect()
+    }
+
+    pub fn add(&mut self, source: Source) -> usize {
+        self.sources.push(source);
+        self.sources.len() - 1
     }
 
     /// Eight synthetic takes of the same two-bar idea at 120 bpm, each with a rhythm, a
@@ -138,7 +149,6 @@ impl Bank {
 }
 
 fn synth(kind: usize, secs: f64) -> Source {
-    const RATE: f64 = 48_000.0;
     // A minor pentatonic, one note per take.
     let pitch = [220.0, 261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33][kind % 8];
     let n = (secs * RATE) as usize;
@@ -191,7 +201,6 @@ fn synth(kind: usize, secs: f64) -> Source {
 pub const WORDS: [(f64, f64); 5] = [(0.1, 0.5), (0.8, 0.45), (1.5, 0.6), (2.35, 0.4), (3.0, 0.7)];
 
 fn sung(kind: usize, secs: f64) -> Source {
-    const RATE: f64 = 48_000.0;
     let pitch = [196.0, 220.0, 246.94, 261.63, 293.66, 329.63, 174.61, 207.65][kind % 8];
     let n = (secs * RATE) as usize;
     let line = 2.0 * BAR;

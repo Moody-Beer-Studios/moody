@@ -8,7 +8,8 @@ simplification (see "Cubase").
 
     cargo run --release               # the session after G1 (steps 1-3) and V1 of ../SCENARIOS.md
     cargo run --release -- --empty    # nothing recorded yet
-    cargo run --release -- --mute     # never opens an audio device
+    cargo run --release -- --sim      # recordings cut from the built-in performances, as before
+    cargo run --release -- --mute     # never opens an audio device (and so records simulated)
     cargo test                        # the model, and the scenarios driven through the window
     cargo test --test scenarios       # ... which writes pictures to target/tmp/scenarios/
 
@@ -16,7 +17,8 @@ How the scenarios went is in `SCENARIOS-RESULT.md`.
 
 Three tracks: **Guitar** and **Vocal** to record on, and **Double**, the vocal's double
 to line up against. The ruler counts bars at 120 bpm; bar 1 is at two seconds so that a
-recording can start before it. Recording is simulated: every "performance" is a synthetic
+recording can start before it. Recording is real (see below); with `--sim` (and in the
+tests) it is simulated: every "performance" is a synthetic
 source as long as the song, and a recording shows the part of it at the time it was made,
 so takes line up as real ones do. The guitar performances differ in rhythm and pitch; the
 vocal ones are four lines of four words with silence between the words, each with its own
@@ -25,6 +27,32 @@ fourth stops short; the double has both right.
 
 Sound: Space opens the default *output* device on first use and plays what `played()`
 says, all tracks mixed to mono. Stretch is a resampler (pitch follows speed).
+
+## Recording for real
+
+Arm a track (the circle in its header, or `A` for the current track; one track at a time),
+put the playhead somewhere, `R`, play, `R` or Space. The default input device is open while
+a track is armed and only then. The first time, macOS asks whether the terminal that ran
+`cargo run` may use the microphone; if it was refused, a take comes back silent and the
+status line says where to allow it (System Settings, Privacy & Security, Microphone; then
+start the spike again).
+
+- **What is recorded**: the first channel of the input (input 1 of an interface), at the
+  project's rate of 24 kHz (linear resampling), into the bank as a source on the project's
+  timeline. It then lands by the same model call as a simulated recording: punch, comps,
+  everything else as before.
+- **Where it lands**: by the clocks cpal puts on each buffer (when the input captured it,
+  when the output will be heard), which on macOS include the buffer, the device latency and
+  its safety offset. If takes still land late or early, `EXTRA_LATENCY` in `src/rec.rs` is
+  the one place to correct it. Bluetooth headphones report less than they delay: use wired.
+- **The file**: every take is written while it records to
+  `recordings/<seconds>-<track>-<n>.wav` (32-bit float, mono, the device's own rate),
+  its header brought up to date as it goes, so that a crash does not lose it.
+- **The click**: `C` or "click" in the top bar. A tick on every beat, higher on the bar,
+  in the output only, never in what is recorded.
+- **The playhead**: `[` and `]` a bar earlier or later, as in the application; shift-`[`
+  and shift-`]` put the left and right locator at it. Stopping playback or a recording returns it to where it started, so
+  Space, Space is "listen and come back".
 
 ## The model (`src/model.rs`)
 
@@ -108,7 +136,8 @@ beneath (the triangle, a double-click on the header, or `L`).
 
 | Try | How | What happens |
 |---|---|---|
-| Record | click a track's header, click the ruler, `R`, wait, `R` (or Space) | an item on the first free lane, active where it lies; what played there is cut at its ends and goes dim |
+| Arm | the circle in a track's header, or `A` | the track R records on; the input opens |
+| Record | arm, click the ruler, `R`, play, `R` (or Space); with nothing armed nothing happens (`--sim`: the current track) | an item on the first free lane, active where it lies; what played there is cut at its ends and goes dim |
 | Punch | drag in the ruler: the locators. `P`: punch on. Playhead before them, `R` | only between the locators; stops by itself at the right one |
 | Hear a lane alone | `S` in the lane's header | the track's row shows that lane; click again for the comp |
 | Choose a piece | double-click it in its lane (tool 1), or click it with the Comp tool (4) | it plays over its own length; what played there is cut and goes dim |
@@ -128,7 +157,8 @@ beneath (the triangle, a double-click on the header, or `L`).
 | Clean up | `K` | Cubase's: what does not play on the track is deleted, what plays moves up to as few lanes as it fits on |
 | Undo | cmd-Z, shift-cmd-Z | |
 
-Also: two-finger scroll pans, pinch or cmd-scroll zooms, cmd suspends snap.
+Also: `[` `]` a bar back or on, shift-`[` `]` the locators at the playhead, `C` the click, two-finger scroll pans, pinch or
+cmd-scroll zooms, cmd suspends snap.
 
 ## Cubase
 

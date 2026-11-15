@@ -90,7 +90,7 @@ pub struct Bank {
 }
 
 /// The sample rate of the synthetic sources and of a flatten: enough to see and to place.
-pub const RATE: f64 = 24_000.0;
+pub const RATE: f64 = 48_000.0;
 /// Guitar performances, vocal performances, and the double of the vocal.
 pub const GUITARS: (usize, usize) = (0, 4);
 pub const VOCALS: (usize, usize) = (4, 10);

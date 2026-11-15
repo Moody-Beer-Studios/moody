@@ -9,9 +9,10 @@
 
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::{LazyRenderer, TestRenderer};
-use moody_lanes_spike::audio::{BAR, Bank, render};
+use moody_lanes_spike::audio::{BAR, Bank, RATE, render};
 use moody_lanes_spike::demo::{self, bar};
 use moody_lanes_spike::model::*;
+use moody_lanes_spike::rec::Take;
 use moody_lanes_spike::ui::App;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -260,6 +261,23 @@ impl Rig {
         );
         self.gestures = 0;
         path
+    }
+
+    /// A part of the window, at full resolution.
+    fn look_at(&mut self, what: &str, r: Rect) -> PathBuf {
+        self.frame(vec![], NONE);
+        let image = self.renderer.render(&self.ctx, &self.output).expect("the frame could not be rendered");
+        let (x, y, w, h) = ((r.left() * 2.0) as u32, (r.top() * 2.0) as u32, (r.width() * 2.0) as u32, (r.height() * 2.0) as u32);
+        let image = image::imageops::crop_imm(&image, x, y, w, h).to_image();
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("scenarios").join(self.scenario);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{what}.png"));
+        image.save(&path).unwrap();
+        path
+    }
+
+    fn arm(&self, track: usize) -> Pos2 {
+        self.app.layout.arm_rect(track).center()
     }
 
     fn texts(&self) -> Vec<String> {
@@ -941,4 +959,131 @@ fn the_gestures_the_scenarios_do_not_use_work_too() {
     rig.app.playhead = bar(20.0);
     rig.key(Key::Space, NONE);
     assert!(rig.plays(GUITAR).contains(&("Take 5".to_string(), 18.0, 20.0)), "{:?}", rig.plays(GUITAR));
+}
+
+// ---- recording for real, as far as it goes without a device -------------------------------
+
+#[test]
+fn with_nothing_armed_a_real_recording_does_not_start_and_says_so() {
+    let mut rig = Rig::new("nothing-armed", GUITAR);
+    rig.app.live = true;
+    rig.playhead(1.0);
+    rig.key(Key::R, NONE);
+    assert!(rig.app.rec.is_none() && !rig.app.playing);
+    assert!(rig.app.note.starts_with("Nothing armed"), "{}", rig.app.note);
+    assert!(rig.plays(GUITAR).is_empty());
+}
+
+#[test]
+fn the_armed_track_takes_the_recording_whichever_track_is_current() {
+    let mut rig = Rig::new("armed", GUITAR);
+    rig.click(rig.arm(VOCAL));
+    assert_eq!(rig.app.armed, Some(VOCAL));
+    rig.click(rig.header(GUITAR));
+    rig.record(1.0, 3.0);
+    assert!(rig.plays(GUITAR).is_empty());
+    assert_eq!(rig.plays(VOCAL), plays(&[("Take 1", 1.0, 3.0)]));
+    // One track at a time: arming another moves it, and A on the armed one disarms.
+    rig.click(rig.arm(GUITAR));
+    assert_eq!(rig.app.armed, Some(GUITAR));
+    rig.key(Key::A, NONE);
+    assert_eq!(rig.app.armed, None);
+    rig.key(Key::A, NONE);
+    assert_eq!(rig.app.armed, Some(GUITAR), "A arms the current track");
+}
+
+#[test]
+fn space_space_listens_and_comes_back_and_so_does_a_recording() {
+    let mut rig = Rig::new("come-back", GUITAR);
+    rig.playhead(3.0);
+    rig.key(Key::Space, NONE);
+    assert!(rig.app.playing);
+    rig.app.playhead = bar(5.5);
+    rig.key(Key::Space, NONE);
+    assert!(!rig.app.playing);
+    assert_eq!(rig.app.playhead, bar(3.0));
+    rig.record(1.0, 3.0);
+    assert_eq!(rig.app.playhead, bar(1.0));
+    // A punch stops by itself at the right locator, and comes back to where it started.
+    rig.locators(5.0, 7.0);
+    rig.key(Key::P, NONE);
+    rig.punch();
+    assert_eq!(rig.app.playhead, bar(4.0));
+    assert!(rig.plays(GUITAR).contains(&("Take 2".to_string(), 5.0, 7.0)), "{:?}", rig.plays(GUITAR));
+}
+
+#[test]
+fn brackets_move_the_playhead_a_bar_and_with_shift_set_the_locators() {
+    let mut rig = Rig::new("brackets", GUITAR);
+    rig.app.playhead = bar(3.5);
+    for (key, to) in [(Key::OpenBracket, 3.0), (Key::OpenBracket, 2.0), (Key::CloseBracket, 3.0), (Key::CloseBracket, 4.0)] {
+        rig.key(key, NONE);
+        assert_eq!(rig.app.playhead, bar(to), "{key:?}");
+    }
+    rig.key(Key::OpenCurlyBracket, SHIFT);
+    rig.key(Key::CloseBracket, NONE);
+    rig.key(Key::CloseBracket, SHIFT);
+    assert_eq!((rig.app.loc, rig.app.playhead), ((bar(4.0), bar(5.0)), bar(5.0)));
+    // Not while recording: the take is placed by where the playhead was when it began.
+    rig.key(Key::R, NONE);
+    rig.key(Key::OpenBracket, NONE);
+    assert!(rig.app.playhead > bar(5.0), "it runs on");
+    rig.app.playhead = bar(6.0);
+    rig.key(Key::R, NONE);
+    assert_eq!(rig.plays(GUITAR), plays(&[("Take 1", 5.0, 6.0)]));
+}
+
+#[test]
+fn c_turns_the_click_on_and_off_and_the_top_bar_says_which() {
+    let mut rig = Rig::new("click", GUITAR);
+    assert!(rig.texts().iter().any(|t| t == "click off"));
+    rig.key(Key::C, NONE);
+    assert!(rig.app.click);
+    assert!(rig.texts().iter().any(|t| t == "click on"));
+    rig.key(Key::C, NONE);
+    assert!(!rig.app.click);
+}
+
+#[test]
+fn a_real_take_lands_as_a_simulated_one_does_where_it_was_played() {
+    let mut rig = Rig::new("real-take", GUITAR);
+    rig.view(30.0, 0.0);
+    rig.click(rig.arm(VOCAL));
+    rig.key(Key::C, NONE);
+    // What R does with an input device, with the take handed over instead: two bars of a
+    // slow sine at 48 kHz, from bar 1.
+    rig.app.live = true;
+    rig.app.rec_track = VOCAL;
+    rig.app.rec = Some(bar(1.0));
+    let sine = |t: f64| (0.5 * (t * 3.0 * std::f64::consts::TAU).sin()) as f32;
+    let mut take = Take::new(48_000.0, RATE, None);
+    let input: Vec<f32> = (0..192_000).map(|i| sine(i as f64 / 48_000.0)).collect();
+    input.chunks(512).for_each(|c| take.feed(c));
+    rig.app.take = Some(take);
+    rig.app.playhead = bar(3.0);
+    rig.hover(rig.arm(VOCAL), NONE);
+    assert!(rig.texts().iter().any(|t| t.ends_with(", armed")), "{:?}", rig.texts());
+    assert!(!rig.texts().iter().any(|t| t == "simulated recording"));
+    rig.shot("a-real-take-that-runs", &[GUITAR, VOCAL]);
+    let bar_rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1440.0, 34.0));
+    rig.look_at("the-top-bar", bar_rect);
+
+    let sources = rig.app.bank.sources.len();
+    rig.key(Key::R, NONE);
+    assert_eq!(rig.app.bank.sources.len(), sources + 1);
+    assert_eq!(rig.plays(VOCAL), plays(&[("Take 1", 1.0, 3.0)]));
+    // A quarter of a period in: the top of the sine, where it was played.
+    let t = bar(1.0) + 1.0 / 12.0;
+    let heard = render(&rig.track(VOCAL).played(), &rig.app.bank, RATE, t, 1)[0];
+    assert!((heard - 0.5).abs() < 0.01, "{heard}");
+
+    // A second take over the first: a lane of its own, by the same model call.
+    rig.app.rec = Some(bar(1.5));
+    let mut take = Take::new(48_000.0, RATE, None);
+    take.feed(&input[..96_000]);
+    rig.app.take = Some(take);
+    rig.app.playhead = bar(2.5);
+    rig.key(Key::R, NONE);
+    assert_eq!(rig.plays(VOCAL), plays(&[("Take 1", 1.0, 1.5), ("Take 2", 1.5, 2.5), ("Take 1", 2.5, 3.0)]));
+    rig.shot("a-second-real-take-over-the-first", &[VOCAL]);
 }

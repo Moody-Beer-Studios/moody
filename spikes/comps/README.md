@@ -12,7 +12,8 @@ per step to `target/tmp/scenarios/`.
 
     cargo run --release                     # synthetic takes
     cargo run --release -- ~/some/takes     # every WAV file of a folder becomes a take of the first comp
-    cargo run --release -- --mute           # never opens an audio device
+    cargo run --release -- --sim            # recordings cut from the synthetic takes, as before
+    cargo run --release -- --mute           # never opens an audio device (and so records simulated)
     cargo test                              # the model, the mixer, and the window driven headless
     cargo test --test shots                 # ... which also writes pictures to target/tmp/shots/
 
@@ -24,6 +25,35 @@ own rhythm, shape and pitch, so the take that plays can be seen and heard.
 Sound: Space opens the default output device on first use and plays what `played()` says,
 all tracks mixed to mono. **Stretch here is a resampler (pitch follows speed, like tape); it
 says where things land, not how the application's stretch sounds.**
+
+## Recording for real
+
+Arm a track (the circle in its header, or `A` for the current track; one track at a time),
+put the playhead somewhere, `R`, play, `R` or Space (with punch on, it stops by itself at
+the right locator and keeps only what is between the locators). With a device, shift-`R`
+does the same as `R`; the simulated two-bar `R` and the shift-`R` from/to the playhead are
+there with `--sim`. The default input device is open while
+a track is armed and only then. The first time, macOS asks whether the terminal that ran
+`cargo run` may use the microphone; if it was refused, a take comes back silent and the
+status line says where to allow it (System Settings, Privacy & Security, Microphone; then
+start the spike again).
+
+- **What is recorded**: the first channel of the input (input 1 of an interface), at the
+  rate of the synthetic takes, 48 kHz (linear resampling), into the bank as a source on the project's
+  timeline. It then lands by the same model call as a simulated recording: punch, comps,
+  everything else as before.
+- **Where it lands**: by the clocks cpal puts on each buffer (when the input captured it,
+  when the output will be heard), which on macOS include the buffer, the device latency and
+  its safety offset. If takes still land late or early, `EXTRA_LATENCY` in `src/rec.rs` is
+  the one place to correct it. Bluetooth headphones report less than they delay: use wired.
+- **The file**: every take is written while it records to
+  `recordings/<seconds>-<track>-<n>.wav` (32-bit float, mono, the device's own rate),
+  its header brought up to date as it goes, so that a crash does not lose it.
+- **The click**: `C` or "click" in the top bar. A tick on every beat, higher on the bar,
+  in the output only, never in what is recorded.
+- **The playhead**: `[` and `]` a bar earlier or later, as in the application; shift-`[`
+  and shift-`]` put the left and right locator at it. Stopping playback or a recording returns it to where it started, so
+  Space, Space is "listen and come back".
 
 ## Try
 
@@ -71,9 +101,12 @@ is no vertical drag in the spike at all. See the questions.
 
 | Try | How |
 |---|---|
-| Two bars from the playhead | `R` |
-| From the playhead to wherever | shift-`R`, put the playhead where it should stop, shift-`R` |
-| Locators | `[` and `]` put them at the playhead; a band in the ruler shows them |
+| Two bars from the playhead (`--sim`) | `R` |
+| From the playhead to wherever (`--sim`) | shift-`R`, put the playhead where it should stop, shift-`R` |
+| For real | arm, `R`, play, `R` or Space |
+| Locators | shift-`[` and shift-`]` put them at the playhead; a band in the ruler shows them |
+| Playhead a bar back or on | `[` and `]` |
+| Arm, click | the circle in a track's header or `A`; `C` |
 | Punch | `P`: with punch on, `R` records between the locators, wherever the playhead is |
 | Level of the selection (a comp, or a piece of a take) | `-` and `=`, 2 dB a press |
 

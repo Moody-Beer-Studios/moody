@@ -2,9 +2,10 @@
 //! every gesture is one model operation applied to the project as it was at the press, so
 //! a drag is always a preview of exactly one operation.
 
-use crate::audio::{BAR, BEAT, Bank};
+use crate::audio::{BAR, BEAT, Bank, RATE, Source};
 use crate::model::*;
-use crate::play::Player;
+use crate::play::{Input, Player};
+use crate::rec::{self, Take};
 use eframe::egui::{self, Color32, CursorIcon, FontId, Key, Mesh, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -23,6 +24,7 @@ const LINE: Color32 = Color32::from_rgb(0x2d, 0x30, 0x3c);
 const TEXT: Color32 = Color32::from_rgb(0xe9, 0xea, 0xf1);
 const DIM: Color32 = Color32::from_rgb(0xa3, 0xa7, 0xb9);
 const ACCENT: Color32 = Color32::from_rgb(0xf4, 0xb6, 0x3f);
+const RED: Color32 = Color32::from_rgb(0xe8, 0x5a, 0x5a);
 const PALETTE: [[u8; 3]; 4] = [[0xe8, 0x89, 0xb6], [0x6a, 0xa9, 0xf2], [0x56, 0xc7, 0xb6], [0xe3, 0xbd, 0x55]];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -96,6 +98,10 @@ pub enum Hit {
         comp: Id,
         take: Id,
     },
+    /// The button in a track's header that arms it for recording.
+    Arm {
+        track: usize,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -160,6 +166,11 @@ impl Layout {
     pub fn take_y(&self, track: usize, k: usize) -> (f32, f32) {
         let top = self.rows.get(track).map_or(0.0, |r| r.0) + TRACK_H + k as f32 * TAKE_H;
         (top, top + TAKE_H - 2.0)
+    }
+
+    /// The button in a track's header that arms it.
+    pub fn arm_rect(&self, track: usize) -> Rect {
+        Rect::from_center_size(pos2(self.lanes.left() - 22.0, self.rows[track].0 + 16.0), vec2(18.0, 18.0))
     }
 
     pub fn item_rect(&self, track: usize, it: &Item) -> Rect {
@@ -313,6 +324,22 @@ pub struct App {
     /// Where bar 1 is, seconds: what is before it is the count-in.
     pub origin: f64,
     recording_from: Option<f64>,
+    /// Record from the input device; otherwise a recording is cut from the bank's
+    /// performances. Off unless main turns it on, so the tests never open a device.
+    pub live: bool,
+    /// The track R records on. With none armed, a simulated recording goes to the current track.
+    pub armed: Option<usize>,
+    /// The metronome, during playback and recording.
+    pub click: bool,
+    /// Where playback started: stopping returns there.
+    pub play_from: Option<f64>,
+    /// The track the recording that runs goes to.
+    pub rec_track: usize,
+    input: Option<Input>,
+    /// The real recording that runs, as it comes in.
+    pub take: Option<Take>,
+    /// Where the real recording that is running started.
+    pub rec: Option<f64>,
     press: Option<Press>,
     undo: Vec<Project>,
     redo: Vec<Project>,
@@ -345,6 +372,14 @@ impl App {
             punch: false,
             origin: 0.0,
             recording_from: None,
+            live: false,
+            armed: None,
+            click: false,
+            play_from: None,
+            rec_track: 0,
+            input: None,
+            take: None,
+            rec: None,
             press: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -413,7 +448,7 @@ impl App {
     }
 
     fn record_range(&mut self, start: f64, len: f64) {
-        let track = self.cur_track;
+        let track = self.armed.unwrap_or(self.cur_track);
         let source = (self.recorded + 3) % self.bank.sources.len();
         self.recorded += 1;
         let whole = self.bank.sources[source].len();
@@ -422,6 +457,11 @@ impl App {
         let offset = if start >= 0.0 && start + len <= whole { start } else { 0.0 };
         let mut made = None;
         self.edit(|p| made = p.record_at(track, start, len, source, offset));
+        self.landed(track, made);
+    }
+
+    /// What a recording made: a plain item, or a comp it went into.
+    fn landed(&mut self, track: usize, made: Option<Id>) {
         if let Some(id) = made {
             let comp = self.proj.item(track, id).and_then(Item::comp).map(|c| c.takes.len());
             self.note = match comp {
@@ -436,6 +476,179 @@ impl App {
                 None => "Recorded on empty track: a plain item. Record over it (R again) and it becomes a comp.".into(),
             };
             self.sel = Sel::Item { track, id };
+        }
+    }
+
+    /// R with an input device: starts a recording at the playhead on the armed track, or
+    /// stops the one that runs. With punch on it lands between the locators only and stops
+    /// by itself at the right one.
+    pub fn toggle_record(&mut self) {
+        if self.rec.is_some() {
+            self.finish_recording();
+            return;
+        }
+        let Some(track) = self.armed else {
+            self.note = "Nothing armed: arm a track first (the circle in its header, or A for the current track).".into();
+            return;
+        };
+        {
+            let Some(input) = &mut self.input else {
+                self.note = "The input is not open: arm the track again.".into();
+                return;
+            };
+            input.start();
+            self.recorded += 1;
+            let path = rec::wav_path(&recordings(), &self.proj.tracks[track].name, self.recorded);
+            self.take = Some(Take::new(input.rate, RATE, Some(path)));
+        }
+        self.rec_track = track;
+        self.rec = Some(self.playhead);
+        if !self.playing {
+            self.toggle_play();
+        }
+        self.note = if self.punch && self.right > self.left {
+            "Recording: only between the locators. It stops by itself at the right one.".into()
+        } else {
+            "Recording from the playhead. R or Space stops.".into()
+        };
+    }
+
+    /// The real recording becomes a take, by the same model call as a simulated one.
+    fn finish_recording(&mut self) {
+        let Some(start) = self.rec.take() else { return };
+        let (end, anchor) = (self.playhead, self.anchor());
+        if self.playing {
+            self.toggle_play();
+        }
+        let (mut a, mut b) = (start, end);
+        if self.punch && self.right > self.left {
+            a = a.max(self.left);
+            b = b.min(self.right);
+        }
+        let track = self.rec_track;
+        let Some((source, saved)) = self.land_take(track, start, anchor) else { return };
+        b = b.min(self.bank.sources[source].len());
+        if b - a < 0.05 {
+            self.note = format!("Nothing recorded: the playhead never came between the locators.{saved}");
+            return;
+        }
+        let mut made = None;
+        // The source lies on the timeline, so the take is the source from where it lies.
+        self.edit(|p| made = p.record_at(track, a, b - a, source, a));
+        self.landed(track, made);
+        self.note += &saved;
+    }
+
+    /// What the input gave, as a source in the bank, on the project's timeline where it
+    /// was played; and what to say about the file. None (and a note) if nothing came in.
+    fn land_take(&mut self, track: usize, start: f64, anchor: Option<(u128, f64)>) -> Option<(usize, String)> {
+        let Some(mut take) = self.take.take() else {
+            self.note = "Nothing recorded: the input was closed.".into();
+            return None;
+        };
+        // Without an input (a test hands the take over) the start stands in for the clock.
+        let first = self.input.as_mut().and_then(|input| {
+            let first = input.stop();
+            take.feed(input.take());
+            first
+        });
+        let (samples, path, error) = take.finish();
+        let file = match (&path, error) {
+            (_, Some(e)) => format!(" The WAV file could not be written: {e}."),
+            (Some(p), None) => format!(" Saved as recordings/{}.", p.file_name().unwrap_or_default().to_string_lossy()),
+            (None, None) => String::new(),
+        };
+        if samples.is_empty() {
+            self.note = format!("Nothing recorded: no audio came from the input.{file}");
+            return None;
+        }
+        let silent = if rec::is_silent(&samples) {
+            " The input was silent: on macOS, allow the terminal the microphone (System Settings, Privacy & Security, Microphone) and start it again."
+        } else {
+            ""
+        };
+        let first = rec::place(first, anchor, start);
+        let name = format!("{} {}", self.proj.tracks[track].name.to_lowercase(), self.recorded);
+        let mut bank = (*self.bank).clone();
+        let source = bank.add(Source::new(&name, RATE, rec::on_timeline(&samples, RATE, first)));
+        self.set_bank(bank);
+        self.proj.source_lens = self.bank.lens();
+        Some((source, format!("{silent}{file}")))
+    }
+
+    /// A: arms the track for recording, or disarms it. One track at a time; the input is
+    /// open while one is armed, and only then.
+    pub fn arm(&mut self, track: usize) {
+        if self.rec.is_some() {
+            self.note = "Stop the recording first.".into();
+            return;
+        }
+        if self.armed == Some(track) {
+            self.armed = None;
+            self.input = None;
+            self.note = format!("{} disarmed.", self.proj.tracks[track].name);
+            return;
+        }
+        let name = &self.proj.tracks[track].name;
+        if self.live && self.input.is_none() {
+            match Input::open() {
+                Ok(input) => {
+                    self.note = format!("{name} armed: R records from {} at {} Hz.", input.name, input.rate);
+                    self.input = Some(input);
+                }
+                Err(e) => {
+                    self.note = format!(
+                        "Cannot record: {e}. On macOS the terminal needs the microphone (System Settings, Privacy & Security, Microphone)."
+                    );
+                    return;
+                }
+            }
+        } else {
+            self.note = format!("{name} armed: R records here{}.", if self.live { "" } else { " (simulated)" });
+        }
+        self.armed = Some(track);
+    }
+
+    /// C: the metronome on or off.
+    pub fn toggle_click(&mut self) {
+        self.click = !self.click;
+        if let Some(p) = &self.player
+            && let Ok(mut s) = p.shared.lock()
+        {
+            s.click = self.click;
+        }
+        self.note = format!("Click {}.", if self.click { "on: a tick on every beat, higher on the bar" } else { "off" });
+    }
+
+    /// `[` and `]`: the playhead a bar earlier or later. Not while recording.
+    pub fn step_bars(&mut self, bars: i32) {
+        if self.rec.is_some() {
+            return;
+        }
+        let grace = if self.playing { rec::GRACE } else { 0.0 };
+        self.set_playhead(rec::step_bars(self.playhead, bars, BAR, self.origin, grace));
+    }
+
+    /// When the output will play what project time: None until the first buffer plays.
+    fn anchor(&self) -> Option<(u128, f64)> {
+        self.player.as_ref().and_then(|p| p.shared.lock().ok().and_then(|s| s.anchor))
+    }
+
+    /// A bank with a new source in it, for the window and the player.
+    fn set_bank(&mut self, bank: Bank) {
+        self.bank = Arc::new(bank);
+        if let Some(p) = &self.player
+            && let Ok(mut s) = p.shared.lock()
+        {
+            // The old bank is dropped here, not in the callback.
+            s.bank = self.bank.clone();
+        }
+    }
+
+    /// Every frame of a recording: what the input gave since the last.
+    fn capture(&mut self) {
+        if let (Some(input), Some(take)) = (self.input.as_mut(), self.take.as_mut()) {
+            take.feed(input.take());
         }
     }
 
@@ -592,19 +805,26 @@ impl App {
                 continue;
             }
             match key {
+                Key::Space if self.rec.is_some() => self.finish_recording(),
                 Key::Space => self.toggle_play(),
                 Key::Z if mods.command && mods.shift => self.redo(),
                 Key::Z if mods.command => self.undo(),
+                Key::R if self.live => self.toggle_record(),
                 Key::R if mods.shift => self.record_free(),
                 Key::R => self.record(),
-                Key::OpenBracket => {
+                Key::A if !mods.command => self.arm(self.cur_track),
+                Key::C => self.toggle_click(),
+                // Shift-[ and shift-] arrive as { and } on most layouts.
+                Key::OpenBracket | Key::OpenCurlyBracket if mods.shift => {
                     self.left = self.playhead;
-                    self.note = "Left locator at the playhead. P turns punch on: R then records between the locators.".into();
+                    self.note = "Left locator at the playhead (shift-]: the right one). P turns punch on: R then records between the locators.".into();
                 }
-                Key::CloseBracket => {
+                Key::CloseBracket | Key::CloseCurlyBracket if mods.shift => {
                     self.right = self.playhead;
                     self.note = "Right locator at the playhead.".into();
                 }
+                Key::OpenBracket => self.step_bars(-1),
+                Key::CloseBracket => self.step_bars(1),
                 Key::P => {
                     self.punch = !self.punch;
                     self.note = format!(
@@ -665,8 +885,12 @@ impl App {
         (0..self.proj.tracks.len()).flat_map(|t| self.proj.played(t)).collect()
     }
 
+    /// Space: plays from the playhead, or stops and returns to where it started.
     fn toggle_play(&mut self) {
         self.playing = !self.playing;
+        if self.playing {
+            self.play_from = Some(self.playhead);
+        }
         if self.playing && self.player.is_none() && !self.mute {
             match Player::start(self.bank.clone()) {
                 Ok(p) => {
@@ -684,6 +908,14 @@ impl App {
         {
             s.pos = self.playhead;
             s.playing = self.playing;
+            s.click = self.click;
+            s.origin = self.origin;
+            s.anchor = None;
+        }
+        if !self.playing
+            && let Some(t) = self.play_from.take()
+        {
+            self.set_playhead(t);
         }
     }
 
@@ -710,12 +942,17 @@ impl App {
         }
     }
 
+    /// Not while recording: the take is placed by where the output was when it began.
     fn set_playhead(&mut self, t: f64) {
+        if self.rec.is_some() {
+            return;
+        }
         self.playhead = t.max(0.0);
         if let Some(p) = &self.player
             && let Ok(mut s) = p.shared.lock()
         {
             s.pos = self.playhead;
+            s.anchor = None;
         }
     }
 
@@ -746,6 +983,9 @@ impl App {
 
     pub fn hit(&self, p: Pos2) -> Hit {
         let l = &self.layout;
+        if let Some(track) = (0..l.rows.len()).find(|n| l.arm_rect(*n).contains(p)) {
+            return Hit::Arm { track };
+        }
         if !l.lanes.contains(p) {
             return if p.x >= l.lanes.left() && p.y < l.lanes.top() && p.y > l.lanes.top() - RULER_H {
                 Hit::Ruler
@@ -893,6 +1133,10 @@ impl App {
         match hit {
             Hit::None => "Empty: click puts the playhead here and makes this the current track. R records a take there.".into(),
             Hit::Ruler => "Ruler: click puts the playhead.".into(),
+            Hit::Arm { track } if self.armed == Some(track) => "Armed: R records here. Click to disarm.".into(),
+            Hit::Arm { .. } => {
+                "Arm for recording (A: the current track). One track at a time; the input is open while one is armed.".into()
+            }
             Hit::Disclosure { .. } => "Disclosure: click opens or closes the comp's takes (T does it for the selection).".into(),
             Hit::Transition { .. } => {
                 if mods.alt {
@@ -1070,7 +1314,8 @@ impl App {
         | Hit::Fill { track, .. }
         | Hit::TakeItem { track, .. }
         | Hit::TakeRow { track, .. }
-        | Hit::TakeHead { track, .. } = hit
+        | Hit::TakeHead { track, .. }
+        | Hit::Arm { track } = hit
         {
             self.cur_track = track;
         }
@@ -1078,6 +1323,7 @@ impl App {
             return;
         }
         match hit {
+            Hit::Arm { track } => self.arm(track),
             Hit::Ruler => self.set_playhead(snapped),
             Hit::None => {
                 if l.lanes.contains(p) {
@@ -1333,14 +1579,25 @@ impl App {
                 FontId::proportional(13.0),
                 color,
             );
-            if n == self.cur_track {
+            let said = match (self.armed == Some(n), n == self.cur_track) {
+                (true, _) => Some("armed"),
+                (false, true) => Some("current track"),
+                _ => None,
+            };
+            if let Some(said) = said {
                 head_clip.text(
                     pos2(rect.left() + 20.0, top + 32.0),
                     egui::Align2::LEFT_TOP,
-                    "current track",
+                    said,
                     FontId::proportional(10.0),
                     DIM,
                 );
+            }
+            let arm = l.arm_rect(n);
+            if self.armed == Some(n) {
+                head_clip.circle_filled(arm.center(), 6.0, RED);
+            } else {
+                head_clip.circle_stroke(arm.center(), 5.5, Stroke::new(1.5, DIM));
             }
         }
         let mut step = BAR;
@@ -1383,6 +1640,20 @@ impl App {
             for x in [xa, xb] {
                 lane_clip
                     .line_segment([pos2(x, lanes.top()), pos2(x, lanes.bottom())], Stroke::new(1.0, color.gamma_multiply(0.5)));
+            }
+        }
+
+        // The real recording that runs.
+        if let Some(start) = self.rec {
+            let punch = self.punch && self.right > self.left;
+            let (a, b) = if punch { (start.max(self.left), self.playhead.min(self.right)) } else { (start, self.playhead) };
+            if b > a {
+                let (y0, y1) = l.track_y(self.rec_track);
+                let r = Rect::from_min_max(pos2(l.x(a), y0), pos2(l.x(b), y1));
+                lane_clip.rect_filled(r, 2.0, Color32::from_rgba_unmultiplied(0xe8, 0x5a, 0x5a, 110));
+                if let Some(take) = &self.take {
+                    live_wave(&lane_clip, &l, r, start, &take.peaks);
+                }
             }
         }
 
@@ -1658,6 +1929,11 @@ impl App {
         let dt = ctx.input(|i| i.stable_dt) as f64;
         self.keys(&ctx);
         self.sync_player(dt);
+        self.capture();
+        // With punch on, a real recording ends at the right locator.
+        if self.rec.is_some() && self.punch && self.right > self.left && self.playhead >= self.right {
+            self.finish_recording();
+        }
         if self.playing {
             ctx.request_repaint();
         }
@@ -1671,9 +1947,22 @@ impl App {
                     }
                 }
                 ui.separator();
+                let click = egui::RichText::new(if self.click { "click on" } else { "click off" });
+                let click = click.color(if self.click { ACCENT } else { DIM }).size(12.0);
+                if ui.add(egui::Label::new(click).sense(egui::Sense::click())).clicked() {
+                    self.toggle_click();
+                }
+                if !self.live {
+                    ui.label(egui::RichText::new("simulated recording").color(DIM).size(12.0));
+                }
+                if self.rec.is_some() {
+                    ui.label(egui::RichText::new("recording").color(RED).size(12.0));
+                }
+                ui.separator();
                 let opens = if self.record_opens { "opens" } else { "leaves closed" };
                 let punch = if self.punch { "on" } else { "off" };
-                let keys = format!("Space play   R record (O: {opens} the comp; shift-R: from/to the playhead)   [ ] locators   P punch {punch}   T open   S split   D duplicate   G glue   F flatten   - = gain   Del delete (shift: the take)");
+                let free = if self.live { "" } else { "; shift-R: from/to the playhead" };
+                let keys = format!("Space play   R record (O: {opens} the comp{free})   A arm   C click   [ ] bar   shift-[ ] locators   P punch {punch}   T open   S split   D duplicate   G glue   F flatten   - = gain   Del (shift: the take)");
                 ui.label(egui::RichText::new(keys).color(DIM).size(11.0));
             });
         });
@@ -1682,6 +1971,26 @@ impl App {
             ui.label(egui::RichText::new(&self.note).color(DIM).size(11.5));
         });
         egui::CentralPanel::default().frame(egui::Frame::new().fill(BG)).show(ui, |ui| self.timeline(ui));
+    }
+}
+
+/// Where recordings are written: `recordings/` beside Cargo.toml, whatever the working folder.
+pub fn recordings() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("recordings")
+}
+
+/// The recording that runs, as it comes in: its peaks from `start` on, inside `r`.
+fn live_wave(painter: &Painter, l: &Layout, r: Rect, start: f64, peaks: &[(f32, f32)]) {
+    let (cy, half) = (r.center().y, r.height() / 2.0 - 4.0);
+    let mut x = r.left().max(l.lanes.left()).floor();
+    while x < r.right().min(l.lanes.right()) {
+        let at = |x: f32| (((l.t(x) - start) * rec::LIVE_PEAKS).max(0.0) as usize).min(peaks.len());
+        let (lo, hi) = peaks[at(x)..at(x + 1.0)].iter().fold((0.0f32, 0.0f32), |(lo, hi), p| (lo.min(p.0), hi.max(p.1)));
+        if hi > lo {
+            let (top, bot) = ((hi * half).clamp(0.5, half), (-lo * half).clamp(0.5, half));
+            painter.line_segment([pos2(x, cy - top), pos2(x, cy + bot)], Stroke::new(1.0, TEXT));
+        }
+        x += 1.0;
     }
 }
 

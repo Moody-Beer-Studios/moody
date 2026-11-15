@@ -12,7 +12,8 @@ that each say whether they play.**
 
     cargo run --release               # the session after G1 (steps 1-3) and V1 of ../SCENARIOS.md
     cargo run --release -- --empty    # nothing recorded yet
-    cargo run --release -- --mute     # never opens an audio device
+    cargo run --release -- --sim      # recordings cut from the built-in performances, as before
+    cargo run --release -- --mute     # never opens an audio device (and so records simulated)
     cargo test                        # the model, and the scenarios driven through the window
     cargo test --test scenarios       # ... which writes pictures to target/tmp/scenarios/
 
@@ -21,11 +22,37 @@ How the scenarios went, and a table against the other two spikes, is in
 
 Three tracks: **Guitar** and **Vocal** to record on, and **Double**, the vocal's double
 to line up against. The ruler counts bars at 120 bpm; bar 1 is at two seconds. Recording
-is simulated as in `spikes/lanes`: every performance is a synthetic source as long as the
-song, so takes line up as real ones do. The vocal is four lines of four words with silence
+is real (see below); with `--sim` (and in the tests) it is simulated as in `spikes/lanes`:
+every performance is a synthetic source as long as the song, so takes line up as real ones do. The vocal is four lines of four words with silence
 between; in every take the third word of the line at bars 3-4 is early and the fourth stops
 short. Sound: Space opens the default *output* device and plays what `played()` says, mono;
 stretch is a resampler.
+
+## Recording for real
+
+Arm a track (the circle in its header, or `A` for the current track; one track at a time),
+put the playhead somewhere, `R`, play, `R` or Space. The default input device is open while
+a track is armed and only then. The first time, macOS asks whether the terminal that ran
+`cargo run` may use the microphone; if it was refused, a take comes back silent and the
+status line says where to allow it (System Settings, Privacy & Security, Microphone; then
+start the spike again).
+
+- **What is recorded**: the first channel of the input (input 1 of an interface), at the
+  project's rate of 24 kHz (linear resampling), into the bank as a source on the project's
+  timeline. It then lands by the same model call as a simulated recording: punch, comps,
+  everything else as before.
+- **Where it lands**: by the clocks cpal puts on each buffer (when the input captured it,
+  when the output will be heard), which on macOS include the buffer, the device latency and
+  its safety offset. If takes still land late or early, `EXTRA_LATENCY` in `src/rec.rs` is
+  the one place to correct it. Bluetooth headphones report less than they delay: use wired.
+- **The file**: every take is written while it records to
+  `recordings/<seconds>-<track>-<n>.wav` (32-bit float, mono, the device's own rate),
+  its header brought up to date as it goes, so that a crash does not lose it.
+- **The click**: `C` or "click" in the top bar. A tick on every beat, higher on the bar,
+  in the output only, never in what is recorded.
+- **The playhead**: `[` and `]` a bar earlier or later, as in the application; shift-`[`
+  and shift-`]` put the left and right locator at it. Stopping playback or a recording returns it to where it started, so
+  Space, Space is "listen and come back".
 
 ## The model (`src/model.rs`)
 
@@ -111,7 +138,8 @@ The status line names what is under the pointer and what a drag there does.
 
 | Try | How | What happens |
 |---|---|---|
-| Record | click a track's header, click the ruler, `R`, wait, `R` | on empty track a plain item; over an item, a comp of takes, opened |
+| Arm | the circle in a track's header, or `A` | the track R records on; the input opens |
+| Record | arm, click the ruler, `R`, play, `R` | on empty track a plain item; over an item, a comp of takes, opened. With nothing armed: nothing (`--sim`: the current track) |
 | Punch | drag in the ruler (locators), `P`, playhead before them, `R` | one more take, between the locators only |
 | Read it | look | the pieces that play, each named after its take and in its colour; the strip says how many takes |
 | Open, close | the triangle, a double-click on the comp, `L` | the takes beneath |
@@ -143,7 +171,8 @@ its level, its fades). Those are on the lanes.
 | Silence a piece | click it, `M` | silence; `M` again and it plays |
 | Remove | `Del` | a take with nothing left goes; one take left and the comp is plain items |
 
-Also: two-finger scroll pans, pinch or cmd-scroll zooms, cmd suspends snap, cmd-Z.
+Also: `[` `]` a bar back or on, shift-`[` `]` the locators at the playhead, `C` the click, two-finger scroll pans, pinch or
+cmd-scroll zooms, cmd suspends snap, cmd-Z.
 
 ## What feels wrong
 

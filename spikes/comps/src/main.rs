@@ -2,7 +2,8 @@
 //!
 //!   cargo run --release                      synthetic takes
 //!   cargo run --release -- ~/takes           every WAV file of a folder as a take
-//!   cargo run --release -- --mute            never opens an audio device
+//!   cargo run --release -- --sim             recordings are cut from the takes, as before
+//!   cargo run --release -- --mute            never opens an audio device (and so: --sim)
 
 use eframe::egui;
 use moody_comps_spike::{audio::Bank, demo, ui::App};
@@ -22,6 +23,7 @@ fn main() -> eframe::Result {
     };
     let mut app = App::new(demo::project(&bank, own), Arc::new(bank));
     app.mute = mute;
+    app.live = !mute && !args.iter().any(|a| a == "--sim");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1440.0, 900.0]).with_title("Moody: comps spike"),
         ..Default::default()
