@@ -158,8 +158,10 @@ pub struct EditorLayout {
     pub top: usize,
     pub row_h: f32,
     pub pps: f64,
-    /// The time at the notes' left edge.
+    /// The time at the notes' left edge, or `lead` right of it.
     pub scroll_t: f64,
+    /// Room left of `scroll_t` in the drum grid: a hit at the very start is whole in it.
+    pub lead: f32,
     /// The notes heard in the item that are in sight, by their place in its notes, with
     /// where each is drawn and its velocity's bar.
     pub notes_at: Vec<(usize, Rect)>,
@@ -169,12 +171,12 @@ pub struct EditorLayout {
 impl EditorLayout {
     /// The screen x of `secs`.
     pub fn x_of(&self, secs: f64) -> f32 {
-        self.notes.left() + ((secs - self.scroll_t) * self.pps) as f32
+        self.notes.left() + self.lead + ((secs - self.scroll_t) * self.pps) as f32
     }
 
     /// The time at screen x `x`.
     pub fn time_at(&self, x: f32) -> f64 {
-        self.scroll_t + (x - self.notes.left()) as f64 / self.pps
+        self.scroll_t + (x - self.notes.left() - self.lead) as f64 / self.pps
     }
 
     /// The key in force at `secs`: none before the first change.
@@ -465,6 +467,7 @@ impl App {
             row_h,
             pps: self.editor.pps,
             scroll_t: self.editor.scroll_t,
+            lead: if drums { hit_width(row_h) * 0.5 + 2.0 } else { 0.0 },
             notes_at: Vec::new(),
             bars: Vec::new(),
         };
@@ -672,14 +675,19 @@ fn key_menu(button: Rect, inner: Rect) -> KeyMenu {
     KeyMenu { frame, none, roots, scales: scales.collect() }
 }
 
+/// How wide a hit of the drum grid is in rows `row_h` high.
+fn hit_width(row_h: f32) -> f32 {
+    (row_h * 0.8).clamp(7.0, 14.0)
+}
+
 /// Where note `p` is drawn: a bar along its row as long as it is heard, or in the drum grid
-/// a hit of fixed width at its start. None when its row is not shown.
+/// a hit of fixed width centred on its start. None when its row is not shown.
 fn note_rect(layout: &EditorLayout, p: &Placed) -> Option<Rect> {
     let row = layout.row(p.note.pitch)?;
     let x0 = layout.x_of(p.on);
     if layout.drums {
-        let w = (layout.row_h * 0.8).clamp(7.0, 14.0);
-        return Some(Rect::from_min_max(pos2(x0, row.lane.top() + 1.0), pos2(x0 + w, row.lane.bottom() - 1.0)));
+        let w = hit_width(layout.row_h);
+        return Some(Rect::from_min_max(pos2(x0 - w * 0.5, row.lane.top() + 1.0), pos2(x0 + w * 0.5, row.lane.bottom() - 1.0)));
     }
     let x1 = layout.x_of(p.off).max(x0 + 3.0);
     Some(Rect::from_min_max(pos2(x0, row.lane.top() + 1.0), pos2(x1, row.lane.bottom() - 1.0)))

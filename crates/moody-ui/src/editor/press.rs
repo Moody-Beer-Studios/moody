@@ -137,6 +137,19 @@ impl App {
         if t >= item.start { cell.max(item.start) } else { cell }
     }
 
+    /// The grid line nearest `t`, where a hit of the drum grid goes: a hit is drawn centred
+    /// on its line, so the line under the pointer is the nearest one. An item that begins
+    /// between lines has a line where it begins, so that its first hit can be painted.
+    fn editor_line_in(&self, item: &Item, t: f64, snap: bool) -> f64 {
+        let before = self.editor_cell(t, snap);
+        if snap && t >= item.start && before < item.start {
+            let tempo = self.tempo();
+            let next = tempo.secs_at(tempo.beat_at(before) + self.editor_grid());
+            return if t - item.start <= next - t { item.start } else { next };
+        }
+        self.place_on(t, snap, self.editor_grid())
+    }
+
     /// Beats from `item`'s start to `secs`, as the note actions count.
     fn beats_in(&self, item: &Item, secs: f64) -> f64 {
         let tempo = self.tempo();
@@ -400,20 +413,26 @@ impl App {
         );
     }
 
-    /// The drum grid's Draw: a press on a step with a hit in it clears hits along the row,
+    /// The drum grid's Draw: a press on a line with a hit on it clears hits along the row,
     /// on one without paints them.
     fn press_paint(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, snap: bool) {
         let Some(pitch) = layout.row_at(p.y).map(|r| r.pitch) else { return };
-        let erase = !self.hits_in_step(layout, item, pitch, p.x, snap).is_empty();
+        let erase = !self.hits_at_line(layout, item, pitch, p.x, snap).is_empty();
         self.editor.press = EdPress::Paint { pitch, erase, beats: Vec::new(), which: Vec::new() };
         self.drag_paint(p, layout, snap);
     }
 
-    /// The heard notes of `pitch` (as before the drag) that start in the grid step at `x`.
-    fn hits_in_step(&self, layout: &EditorLayout, item: &Item, pitch: u8, x: f32, snap: bool) -> Vec<usize> {
-        let from = self.editor_cell(layout.time_at(x), snap);
-        let step = self.tempo().secs_at(self.tempo().beat_at(from) + self.editor_grid()) - from;
-        let to = if snap { from + step } else { from + 4.0 / layout.pps };
+    /// The heard notes of `pitch` (as before the drag) that start nearer the grid line at `x`
+    /// than any other line.
+    fn hits_at_line(&self, layout: &EditorLayout, item: &Item, pitch: u8, x: f32, snap: bool) -> Vec<usize> {
+        let line = self.editor_line_in(item, layout.time_at(x), snap);
+        let (from, to) = if snap {
+            let (tempo, half) = (self.tempo(), self.editor_grid() * 0.5);
+            let beat = tempo.beat_at(line);
+            (tempo.secs_at(beat - half), tempo.secs_at(beat + half))
+        } else {
+            (line - 4.0 / layout.pps, line + 4.0 / layout.pps)
+        };
         let row = self.placed_notes(item).into_iter().filter(|n| n.heard && n.note.pitch == pitch);
         row.filter(|n| n.on >= from - 1e-6 && n.on < to - 1e-6).map(|n| n.index).collect()
     }
@@ -422,10 +441,10 @@ impl App {
         let (Some(id), EdPress::Paint { pitch, erase, beats, which }) = (layout.item, &self.editor.press) else { return };
         let (pitch, erase, mut beats, mut which) = (*pitch, *erase, beats.clone(), which.clone());
         let Some(item) = self.editor_rest_item(id) else { return };
-        let at = self.editor_cell_in(&item, layout.time_at(p.x), snap);
+        let at = self.editor_line_in(&item, layout.time_at(p.x), snap);
         let inside = at >= item.start - 1e-9 && at < item.end() - 1e-9;
         let first = beats.is_empty() && which.is_empty();
-        let hits = self.hits_in_step(layout, &item, pitch, p.x, snap);
+        let hits = self.hits_at_line(layout, &item, pitch, p.x, snap);
         let changed = if erase {
             let new: Vec<usize> = hits.into_iter().filter(|n| !which.contains(n)).collect();
             which.extend(&new);
@@ -642,7 +661,7 @@ impl App {
     }
 
     fn zoom_editor_time(&mut self, layout: &EditorLayout, factor: f64, x: f32) -> bool {
-        let anchor = (x - layout.notes.left()) as f64;
+        let anchor = (x - layout.notes.left() - layout.lead) as f64;
         let t = self.editor.scroll_t + anchor / self.editor.pps;
         self.editor.pps = (self.editor.pps * factor).clamp(super::MIN_PPS, super::MAX_PPS);
         self.editor.scroll_t = (t - anchor / self.editor.pps).max(0.0);

@@ -315,6 +315,11 @@ fn the_drum_grid_names_its_rows_from_the_map_and_toggles_and_paints_hits() {
     assert_eq!(rig.undo_title().as_deref(), Some("Add notes"));
     rig.click(rig.in_editor(2.0 + 0.01, 42), NONE);
     assert!(!rig.notes_of(id).iter().any(|n| n.2 == 42));
+    // A hit goes to the nearest line, the one its diamond is centred on: from just before it too.
+    rig.click(rig.in_editor(2.0 - 0.02, 42), NONE);
+    assert!(rig.notes_of(id).iter().any(|n| n.0 == 4 * PPQ && n.2 == 42), "{:?}", rig.notes_of(id));
+    rig.click(rig.in_editor(2.0 + 0.02, 42), NONE);
+    assert!(!rig.notes_of(id).iter().any(|n| n.2 == 42), "either side of the line is the same hit");
     // A drag paints a hit on every step along the row, one step.
     let step = rig.app.layout().editor.unwrap();
     let _ = step;
@@ -354,10 +359,11 @@ fn a_hit_is_painted_at_the_start_of_an_item_that_begins_inside_a_grid_step() {
     rig.frame(vec![], NONE);
     rig.click(rig.editor().grid.unwrap().center(), NONE);
     rig.key(Key::Num7, NONE);
-    rig.click(rig.in_editor(start + 0.02, 36), NONE);
+    // Nearer the line before the item than the next one: the hit goes where the item starts.
+    rig.click(rig.in_editor(start + 0.005, 36), NONE);
     assert_eq!(rig.notes_of(id).iter().map(|n| (n.0, n.2)).collect::<Vec<_>>(), [(0, 36)], "at the item's start");
-    // The same step again takes it away, and the piano roll draws there too.
-    rig.click(rig.in_editor(start + 0.02, 36), NONE);
+    // The same place again takes it away, and the piano roll draws there too.
+    rig.click(rig.in_editor(start + 0.005, 36), NONE);
     assert!(rig.notes_of(id).is_empty());
     rig.click(rig.editor().piano.unwrap().center(), NONE);
     rig.frame(vec![], NONE);
