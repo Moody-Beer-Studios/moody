@@ -38,7 +38,7 @@ status line says where to allow it (System Settings, Privacy & Security, Microph
 start the spike again).
 
 - **What is recorded**: the first channel of the input (input 1 of an interface), at the
-  project's rate of 24 kHz (linear resampling), into the bank as a source on the project's
+  project's rate of 48 kHz (linear resampling), into the bank as a source on the project's
   timeline. It then lands by the same model call as a simulated recording: punch, comps,
   everything else as before.
 - **Where it lands**: by the clocks cpal puts on each buffer (when the input captured it,
