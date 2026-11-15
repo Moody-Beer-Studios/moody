@@ -1,5 +1,5 @@
 //! Actions on automation (X-7): lanes are added by choosing what they move, points are
-//! added, moved, written and deleted, a track's mode is set, and `A` shows the lanes. Every
+//! added, moved, bent, written and deleted, a track's mode is set, and `A` shows the lanes. Every
 //! edit replaces the owner's whole automation (`Op::SetAutomation`), as comps are replaced.
 
 use crate::Error;
@@ -34,6 +34,15 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("seconds", "Where it goes, seconds", None),
         Param::num("value", "Its value, in the parameter's unit; held to the lane's range", None),
     ];
+    const BEND: &[Param] = &[
+        Param::text("lane", "An automation lane's id", None),
+        Param::num("point", "The point the segment starts at, counted from 0 in time order", None),
+        Param::num(
+            "bend",
+            "How the lane goes from that point to the next, from -1 to 1: 0 evenly, above it most of the way early, below it late",
+            Some(0.0),
+        ),
+    ];
     const POINTS: &[Param] = &[
         Param::text("lane", "An automation lane's id", None),
         Param::text("points", "Which points, counted from 0 in time order, apart by commas: \"0,3,4\"", None),
@@ -48,7 +57,11 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("lane", "An automation lane's id", None),
         Param::num("start", "Where the stretch written starts, seconds", None),
         Param::num("end", "Where it ends, seconds", None),
-        Param::text("points", "The points in it as seconds:value, apart by spaces: \"1.5:-6 2:0\"", Some("")),
+        Param::text(
+            "points",
+            "The points in it as seconds:value, apart by spaces: \"1.5:-6 2:0\"; a third number bends the way to the next: \"1.5:-6:0.5\"",
+            Some(""),
+        ),
     ];
     const RANGE: &[Param] = &[
         Param::text("lane", "An automation lane's id; empty is every lane of the selected tracks", Some("")),
@@ -86,7 +99,9 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         edit("automation.add_point", "Add automation point", TIMELINE, POINT, always, |t, a| {
             let (owner, mut automation, at) = lane_arg(t, a.text("lane"))?;
             let lane = &mut automation.lanes[at];
-            let point = AutoPoint::new(time(a.num("seconds"))?, lane.clamp(a.num("value")));
+            let at = time(a.num("seconds"))?;
+            // On a bent segment it goes on bent, as the segment was.
+            let point = AutoPoint::new(at, lane.clamp(a.num("value"))).bent(lane.bend_from(at));
             // After the points already at that time, so that it is the value from there on.
             let place = lane.points.partition_point(|p| p.t <= point.t);
             lane.points.insert(place, point);
@@ -99,13 +114,32 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             if n < 0.0 || n as usize >= lane.points.len() {
                 return Err(Error::Refused(format!("the lane has no point {n}")));
             }
-            lane.points.remove(n as usize);
-            let point = AutoPoint::new(time(a.num("seconds"))?, lane.clamp(a.num("value")));
+            let was = lane.points.remove(n as usize);
+            let point = AutoPoint::new(time(a.num("seconds"))?, lane.clamp(a.num("value"))).bent(was.bend);
             let place = lane.points.partition_point(|p| p.t <= point.t);
             lane.points.insert(place, point);
             set(t, owner, automation)
         }),
         edit("automation.move_points", "Move automation points", TIMELINE, MOVE_POINTS, always, move_points),
+        edit("automation.set_bend", "Bend automation segment", TIMELINE, BEND, always, |t, a| {
+            let (owner, mut automation, at) = lane_arg(t, a.text("lane"))?;
+            let lane = &mut automation.lanes[at];
+            let (n, bend) = (a.num("point"), a.num("bend"));
+            if n < 0.0 || n as usize >= lane.points.len() {
+                return Err(Error::Refused(format!("the lane has no point {n}")));
+            }
+            if !bend.is_finite() {
+                return Err(Error::Refused("a bend is a number from -1 to 1".into()));
+            }
+            if lane.stepped() {
+                return Err(Error::Refused(format!("{} holds each value until the next: there is nothing to bend", lane.name)));
+            }
+            if n as usize + 1 == lane.points.len() {
+                return Err(Error::Refused("the last point has no segment after it to bend".into()));
+            }
+            lane.points[n as usize] = lane.points[n as usize].bent(bend);
+            set(t, owner, automation)
+        }),
         edit("automation.delete_points", "Delete automation points", TIMELINE, POINTS, always, |t, a| {
             let (owner, mut automation, at) = lane_arg(t, a.text("lane"))?;
             let lane = &mut automation.lanes[at];
@@ -268,13 +302,14 @@ fn indices(text: &str, len: usize) -> Result<Vec<usize>, Error> {
     Ok(out)
 }
 
-/// Points as `"1.5:-6 2:0"`.
+/// Points as `"1.5:-6 2:0"`, or with a bend as `"1.5:-6:0.5"`.
 fn parse_points(text: &str) -> Result<Vec<AutoPoint>, Error> {
     let mut out = Vec::new();
     for pair in text.split([' ', ',', ';']).filter(|p| !p.trim().is_empty()) {
-        let parsed = pair.split_once(':').and_then(|(t, v)| Some((t.trim().parse::<f64>().ok()?, v.trim().parse::<f64>().ok()?)));
+        let mut parts = pair.split(':').map(|n| n.trim().parse::<f64>().ok().filter(|n| n.is_finite()));
+        let parsed = (parts.next().flatten(), parts.next().flatten(), parts.next().unwrap_or(Some(0.0)), parts.next());
         match parsed {
-            Some((t, v)) if t.is_finite() && v.is_finite() => out.push(AutoPoint::new(t.max(0.0), v)),
+            (Some(t), Some(v), Some(bend), None) => out.push(AutoPoint::new(t.max(0.0), v).bent(bend)),
             _ => return Err(Error::Refused(format!("not a point as seconds:value: \"{pair}\""))),
         }
     }
@@ -322,9 +357,10 @@ pub(crate) fn carry(lane: &mut AutoLane, start: f64, end: f64, seconds: f64, cop
     if lane.points.is_empty() || seconds == 0.0 || end <= start {
         return;
     }
-    // The stretch as it plays, its edges included.
+    // The stretch as it plays, its edges included; a bent segment the start cuts goes on
+    // bent, and what the stretch lands before is `written`'s to bend.
     let mut moved: Vec<AutoPoint> = Vec::new();
-    moved.extend(lane.value_at(start).map(|v| AutoPoint::new(start, v)));
+    moved.extend(lane.point_at(start));
     moved.extend(lane.points.iter().copied().filter(|p| p.t > start && p.t < end));
     moved.extend(lane.value_at(end).map(|v| AutoPoint::new(end, v)));
     if !copy {
@@ -333,7 +369,7 @@ pub(crate) fn carry(lane: &mut AutoLane, start: f64, end: f64, seconds: f64, cop
         lane.points = kept.into_iter().filter(|p| p.t <= start || p.t >= end).collect();
     }
     let (to, to_end) = ((start + seconds).max(0.0), (end + seconds).max(0.0));
-    let shifted: Vec<AutoPoint> = moved.iter().map(|p| AutoPoint::new(p.t + seconds, p.v)).filter(|p| p.t >= 0.0).collect();
+    let shifted: Vec<AutoPoint> = moved.iter().map(|p| AutoPoint { t: p.t + seconds, ..*p }).filter(|p| p.t >= 0.0).collect();
     lane.points = lane.written(to, to_end, &shifted);
 }
 

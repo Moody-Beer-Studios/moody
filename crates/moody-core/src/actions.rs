@@ -719,6 +719,7 @@ const ALSO: &[(&str, &str)] = &[
     ("automation.add_point", "envelope point, breakpoint, node"),
     ("automation.set_point", "move envelope point, drag breakpoint"),
     ("automation.move_points", "move envelope points, shift breakpoints"),
+    ("automation.set_bend", "curve, envelope shape, tension, fast start, fast end, slow start, slow end, bezier, swell"),
     ("automation.delete_points", "remove envelope points, erase breakpoints"),
     ("automation.write", "draw automation, record automation, envelope"),
     ("automation.clear_range", "erase automation, delete envelope points in range"),

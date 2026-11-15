@@ -5,7 +5,7 @@
 //! are. Values are stored in the parameter's own unit (dB, pan from −1 to 1, a built-in's
 //! unit, a plug-in's own range); between two points a lane moves evenly along its law, the
 //! way its control moves (a fader by its law, a frequency by octaves), and a stepped one
-//! holds until the next point.
+//! holds until the next point. A point's `bend` curves the way to the next one (`bent`).
 
 use crate::{AutoId, ControlKind, Error, FxId, SendId};
 use serde::{Deserialize, Serialize};
@@ -239,12 +239,52 @@ pub enum Law {
 pub struct AutoPoint {
     pub t: f64,
     pub v: f64,
+    /// How the lane goes from here to the next point, −1 to 1 (`bent`): 0 is evenly, above
+    /// it most of the way is made early, below it late. The last point's says nothing, and
+    /// a stepped lane does not read it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bend: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl AutoPoint {
     pub fn new(t: f64, v: f64) -> Self {
-        Self { t, v }
+        Self { t, v, bend: 0.0 }
     }
+
+    /// The point with the way to the next one bent by `bend`, held to −1…1.
+    pub fn bent(self, bend: f64) -> Self {
+        Self { bend: if bend.is_finite() { bend.clamp(-1.0, 1.0) } else { 0.0 }, ..self }
+    }
+}
+
+/// How far a segment bent by `bend` has got when `x` of its time has passed, both 0 to 1:
+/// the curve of a fade's bend (`Fade::gain`), so 0 is `x` itself, 1 is nearly there after a
+/// quarter and −1 has hardly left after three. Always from 0 at 0 to 1 at 1, never back.
+pub fn bent(x: f64, bend: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    if bend == 0.0 { x } else { x.powf(4f64.powf(-bend.clamp(-1.0, 1.0))) }
+}
+
+/// The bend of what is left of a segment bent by `bend` from `x` of its time on. The part
+/// before `x` is the same curve again, with the same bend; the part after is not quite one
+/// of them, and this is the one that meets it at its ends and in its middle.
+pub fn bend_after(bend: f64, x: f64) -> f64 {
+    let x = x.clamp(0.0, 1.0);
+    let from = bent(x, bend);
+    if bend == 0.0 || x <= 0.0 || from >= 1.0 {
+        return if x <= 0.0 { bend } else { 0.0 };
+    }
+    let middle = (bent(x + (1.0 - x) * 0.5, bend) - from) / (1.0 - from);
+    if !(middle > 0.0 && middle < 1.0) {
+        return 0.0;
+    }
+    // middle = 0.5 ^ (4 ^ -bend)
+    let bend = -(middle.ln() / 0.5f64.ln()).ln() / 4f64.ln();
+    if bend.is_finite() { bend.clamp(-1.0, 1.0) } else { 0.0 }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -376,15 +416,47 @@ impl AutoLane {
         if self.stepped() || b.t <= a.t || t == a.t {
             return Some(a.v);
         }
-        let x = (t - a.t) / (b.t - a.t);
+        Some(self.between(a, *b, t))
+    }
+
+    /// The value at `t` on the way from point `a` to the later `b`: along the lane's law,
+    /// as `a` bends it. The one place a segment is worked out: playing, drawing and
+    /// cutting all ask here.
+    pub fn between(&self, a: AutoPoint, b: AutoPoint, t: f64) -> f64 {
+        if self.stepped() || b.t <= a.t || t <= a.t {
+            return a.v;
+        }
+        if t >= b.t {
+            return b.v;
+        }
+        let x = bent((t - a.t) / (b.t - a.t), a.bend);
         let (pa, pb) = (self.position(a.v), self.position(b.v));
-        Some(self.value(pa + (pb - pa) * x))
+        self.value(pa + (pb - pa) * x)
+    }
+
+    /// The bend a point put at `t` needs for the lane to go on from there as it does: its
+    /// own when there is a point there, else what is left of the segment `t` is in.
+    pub fn bend_from(&self, t: f64) -> f64 {
+        let next = self.points.partition_point(|p| p.t <= t);
+        let (Some(a), Some(b)) = (next.checked_sub(1).map(|n| self.points[n]), self.points.get(next)) else { return 0.0 };
+        if self.stepped() || b.t <= a.t {
+            return 0.0;
+        }
+        bend_after(a.bend, (t - a.t) / (b.t - a.t))
+    }
+
+    /// A point at `t` that changes nothing: the lane's value there, bent as the lane goes
+    /// on from there. None when it has no points.
+    pub fn point_at(&self, t: f64) -> Option<AutoPoint> {
+        Some(AutoPoint::new(t, self.value_at(t)?).bent(self.bend_from(t)))
     }
 
     /// The points from `start` to `end` replaced with `written` (its times held to that
     /// stretch), with the curve as it was kept on either side: what a pass of touch or latch,
     /// or a stroke of the Draw tool, leaves. A point is put at each end of the stretch at
-    /// the value the lane had there, so that what lies outside it does not move.
+    /// the value the lane had there, so that what lies outside it does not move: a bent
+    /// segment cut by `start` keeps its bend (its first part is the same bend again), and
+    /// one cut by `end` goes on as near as one bend says it (`bend_from`).
     pub fn written(&self, start: f64, end: f64, written: &[AutoPoint]) -> Vec<AutoPoint> {
         let (start, end) = (start.min(end), start.max(end));
         let before: Vec<AutoPoint> = self.points.iter().copied().filter(|p| p.t < start).collect();
@@ -394,9 +466,13 @@ impl AutoLane {
         if let Some(v) = had(start).filter(|_| !self.points.is_empty() && written.first().is_none_or(|p| p.t > start)) {
             out.push(AutoPoint::new(start, v));
         }
-        out.extend(written.iter().filter(|p| p.t >= start && p.t <= end).map(|p| AutoPoint::new(p.t, self.clamp(p.v))));
+        out.extend(written.iter().filter(|p| p.t >= start && p.t <= end).map(|p| AutoPoint { v: self.clamp(p.v), ..*p }));
         if let Some(v) = had(end).filter(|_| !after.is_empty() && written.last().is_none_or(|p| p.t < end)) {
             out.push(AutoPoint::new(end, v));
+        }
+        // What is left of a bent segment the stretch ends in goes on bent.
+        if let Some(last) = out.last_mut().filter(|p| p.t == end && !after.is_empty()) {
+            last.bend = self.bend_from(end);
         }
         out.extend(after);
         out
@@ -415,6 +491,9 @@ impl AutoLane {
         for (n, p) in self.points.iter().enumerate() {
             if !(p.t.is_finite() && p.t >= 0.0 && p.v.is_finite()) {
                 return Some(format!("a point of automation lane {} is not a time and a value", self.id));
+            }
+            if !(-1.0..=1.0).contains(&p.bend) {
+                return Some(format!("a point of automation lane {} bends further than −1 to 1", self.id));
             }
             if p.v < self.min - tolerance || p.v > self.max + tolerance {
                 return Some(format!("a point of automation lane {} is out of its range", self.id));
@@ -446,7 +525,8 @@ pub(crate) fn check_automation(automation: &Automation) -> Result<(), Error> {
 
 /// Thins a pass of written values: drops the points that a straight line (along the
 /// lane's law) between the ones kept would give back within `tolerance` of the control's
-/// travel (Ramer–Douglas–Peucker). The first and last always stay.
+/// travel (Ramer–Douglas–Peucker). The first and last always stay. A pass is straight
+/// between its points: bends are not looked at, and the points kept keep theirs.
 pub fn thin(lane: &AutoLane, points: &[AutoPoint], tolerance: f64) -> Vec<AutoPoint> {
     if points.len() <= 2 || lane.stepped() {
         // A switch only needs its changes.

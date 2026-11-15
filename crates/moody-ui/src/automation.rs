@@ -29,6 +29,9 @@ const EVERY: f64 = 1.0 / 120.0;
 pub(crate) struct Autos {
     /// The points selected, of one lane, by their places in it.
     pub points: Option<(AutoId, BTreeSet<usize>)>,
+    /// The last `⌥`-click on a segment (its lane, its point, when): a second one soon
+    /// after straightens it.
+    pub bend_click: Option<(AutoId, usize, f64)>,
     passes: Vec<Pass>,
 }
 

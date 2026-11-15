@@ -3,8 +3,10 @@
 //! the playhead. Where a row and its points are is `AutoRowLayout`, which drawing, pressing
 //! and the tests share. The Select tool picks points (`⇧` adds) and drags them, the Draw
 //! tool adds a point with a click and draws a stretch with a drag, the Erase tool deletes
-//! the point it is on, and the Range tool drags the automation inside the time range. Each
-//! gesture is an action, previewed while it lasts, and one undo step.
+//! the point it is on, and the Range tool drags the automation inside the time range. With
+//! the Select tool, `⌥`-dragging the curve between two points up or down bends it (as a
+//! fade's handle bends a fade: the curve follows the hand), and `⌥`-double-click
+//! straightens it. Each gesture is an action, previewed while it lasts, and one undo step.
 
 use super::draw::{Paint, TrackRow};
 use super::{Frame, Press, Release};
@@ -18,8 +20,14 @@ use serde_json::json;
 /// The actions an automation lane runs from a gesture rather than from a menu line: with
 /// `menu::IN_PLACE`, how it is known that nothing is out of reach.
 #[cfg(test)]
-pub(crate) const AUTO_GESTURES: &[&str] =
-    &["automation.add_point", "automation.set_point", "automation.move_points", "automation.delete_points", "automation.write"];
+pub(crate) const AUTO_GESTURES: &[&str] = &[
+    "automation.add_point",
+    "automation.set_point",
+    "automation.move_points",
+    "automation.set_bend",
+    "automation.delete_points",
+    "automation.write",
+];
 
 /// How near a point a press takes it, points.
 const GRAB: f32 = 6.0;
@@ -107,6 +115,28 @@ impl App {
         near.filter(|(_, d)| *d <= GRAB).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, _)| n)
     }
 
+    /// The segment of the lane in `row` whose curve is under `p`, by the point it starts
+    /// at, when it can be bent: not a jump, not level, not a stepped lane's.
+    pub(crate) fn auto_segment_at(&self, row: &AutoRowLayout, p: Pos2) -> Option<usize> {
+        let (_, lane) = self.auto_lane(row.lane)?;
+        if lane.stepped() || super::controllers::blocks(lane) {
+            return None;
+        }
+        let t = self.time_of(row.rect, p.x);
+        let n = lane.points.partition_point(|q| q.t <= t).checked_sub(1)?;
+        let (a, b) = (lane.points[n], *lane.points.get(n + 1)?);
+        if b.t <= a.t || a.v == b.v {
+            return None;
+        }
+        // The curve itself, not the height at the pointer: a bent one can be steep.
+        let near = (-GRAB as i32..=GRAB as i32).filter_map(|dx| {
+            let x = p.x + dx as f32;
+            let v = lane.value_at(self.time_of(row.rect, x))?;
+            Some((pos2(x, row.y_of(lane.position(v))) - p).length())
+        });
+        near.fold(f32::INFINITY, f32::min).le(&GRAB).then_some(n)
+    }
+
     /// A time and a value from where the pointer is in `row`: the time on the grid unless
     /// `snap` is off.
     fn auto_at(&self, row: &AutoRowLayout, lane: &AutoLane, p: Pos2, snap: bool) -> AutoPoint {
@@ -126,9 +156,14 @@ impl App {
         let Some((_, lane)) = self.auto_lane(row.lane).map(|(o, l)| (o, l.clone())) else { return true };
         let hit = self.auto_point_at(&row, p);
         match self.tool {
-            SELECT => match hit {
-                Some(n) => self.press_auto_point(row.lane, &lane, n, p, f.mods),
-                None => {
+            SELECT => match (hit, self.auto_segment_at(&row, p).filter(|_| f.mods.alt)) {
+                (Some(n), _) => self.press_auto_point(row.lane, &lane, n, p, f.mods),
+                (None, Some(n)) => {
+                    // Up raises the curve, whichever way the segment goes.
+                    let up = if lane.points[n + 1].v > lane.points[n].v { 1.0 } else { -1.0 };
+                    self.press = Press::AutoBend { lane: row.lane, point: n, at: p, orig: lane.points[n].bend, up, moved: false };
+                }
+                (None, None) => {
                     self.autos.points = None;
                     self.press = Press::AutoEmpty { at: p };
                 }
@@ -190,7 +225,10 @@ impl App {
     /// automation of the time range.
     pub(super) fn drag_automation(&mut self, p: Pos2, lanes: Rect, snap: bool, mods: egui::Modifiers) {
         let at = match &mut self.press {
-            Press::AutoPoints { at, moved, .. } | Press::AutoDraw { at, moved, .. } | Press::AutoRange { at, moved, .. } => {
+            Press::AutoPoints { at, moved, .. }
+            | Press::AutoDraw { at, moved, .. }
+            | Press::AutoRange { at, moved, .. }
+            | Press::AutoBend { at, moved, .. } => {
                 if !*moved && (p - *at).length() < 3.0 {
                     return;
                 }
@@ -200,7 +238,10 @@ impl App {
             _ => return,
         };
         let id = match &self.press {
-            Press::AutoPoints { lane, .. } | Press::AutoDraw { lane, .. } | Press::AutoRange { lane, .. } => *lane,
+            Press::AutoPoints { lane, .. }
+            | Press::AutoDraw { lane, .. }
+            | Press::AutoRange { lane, .. }
+            | Press::AutoBend { lane, .. } => *lane,
             _ => return,
         };
         let Some(row) = self.auto_rows(lanes).into_iter().find(|r| r.lane == id) else { return };
@@ -226,6 +267,12 @@ impl App {
                 };
                 let action = if which.len() == 1 { "automation.set_point" } else { "automation.move_points" };
                 self.preview(action, args);
+            }
+            Press::AutoBend { point, orig, up, .. } => {
+                let by = (at.y - p.y) as f64 / super::items::BEND_POINTS as f64 * fine;
+                let bend = (*orig + *up * by).clamp(-1.0, 1.0);
+                let args = json!({ "lane": id.to_string(), "point": *point, "bend": bend });
+                self.preview("automation.set_bend", args);
             }
             Press::AutoDraw { stroke, .. } => {
                 // Going back over the stroke draws it again from there.
@@ -284,6 +331,13 @@ impl App {
                     self.autos.points = Some((*lane, chosen));
                 }
             }
+            // A second `⌥`-click on a segment soon after the first straightens it.
+            Press::AutoBend { lane, point, moved: false, .. } => match self.autos.bend_click.take() {
+                Some((last, n, at)) if (last, n) == (*lane, *point) && f.now - at < 0.5 => {
+                    self.act("automation.set_bend", json!({ "lane": lane.to_string(), "point": point, "bend": 0.0 }));
+                }
+                _ => self.autos.bend_click = Some((*lane, *point, f.now)),
+            },
             Press::AutoDraw { lane, stroke, moved: false, .. } => {
                 if let Some(point) = stroke.first() {
                     let args = json!({ "lane": lane.to_string(), "seconds": point.t, "value": point.v });
@@ -360,13 +414,21 @@ impl App {
         } else if super::controllers::blocks(lane) {
             self.draw_controller_blocks(d, row, lane, colour);
         } else {
+            // The curve as it plays, and through each point exactly: a bent segment leaves
+            // its point steeply, and a sample beside it would cut the corner.
             let mut line = Vec::new();
+            let mut points = lane.points.iter().map(|p| self.auto_point_pos(row, lane, *p)).peekable();
             let mut x = left;
             while x <= right + 1.0 {
+                while let Some(at) = points.next_if(|at| at.x <= x) {
+                    if at.x >= left {
+                        line.push(at);
+                    }
+                }
                 if let Some(v) = lane.value_at(self.time_of(row.rect, x)) {
                     line.push(pos2(x, row.y_of(lane.position(v))));
                 }
-                x += 2.0;
+                x += 1.0;
             }
             clip.add(egui::Shape::line(line, Stroke::new(1.5, colour)));
         }

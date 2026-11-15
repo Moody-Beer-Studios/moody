@@ -125,6 +125,30 @@ fn a_gain_curve_shapes_the_output_as_it_is_drawn() {
 }
 
 #[test]
+fn a_bent_gain_segment_is_heard_as_the_curve_it_is_without_steps() {
+    for bend in [0.8, -0.8] {
+        let mut song = Song::new();
+        let mut curve = lane(AutoTarget::Gain, &[(0.2, -60.0), (1.6, 0.0)]);
+        curve.points[0] = curve.points[0].bent(bend);
+        let (expected, mut straight) = (curve.clone(), curve.clone());
+        straight.points[0].bend = 0.0;
+        song.track(|t| t.automation.lanes.push(curve));
+        let (l, _) = song.render();
+        for t in [0.2, 0.25, 0.4, 0.9, 1.3, 1.55, 1.6, 1.8] {
+            let want = gain(expected.value_at(t).unwrap());
+            let got = l[frame(t)];
+            assert!((got - want).abs() <= want * 0.01 + 1e-5, "bend {bend} at {t} s: {got} against {want}");
+        }
+        // It is the bend that is heard, not the line between the points.
+        let (bent, line) = (l[frame(0.9)], gain(straight.value_at(0.9).unwrap()));
+        assert!(if bend > 0.0 { bent > line * 1.5 } else { bent < line / 1.5 }, "bend {bend}: {bent} against {line}");
+        // Taken at every node, as a straight one is: no step bigger than a node's slope.
+        let jump = l[frame(0.1)..frame(1.9)].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+        assert!(jump < 0.001, "bend {bend}: a jump of {jump}");
+    }
+}
+
+#[test]
 fn a_lane_that_is_off_plays_the_fader_instead() {
     let mut song = Song::new();
     song.track(|t| {

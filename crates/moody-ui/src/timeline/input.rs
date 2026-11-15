@@ -186,11 +186,14 @@ impl App {
         // On an automation lane: a point to grab, or where the Draw tool draws.
         let auto = over.filter(|p| lanes.contains(*p) && matches!(self.press, Press::None)).and_then(|p| {
             let row = self.auto_row_at(lanes, p)?;
-            Some((self.tool, self.auto_point_at(&row, p).is_some()))
+            Some((self.tool, self.auto_point_at(&row, p).is_some(), f.mods.alt && self.auto_segment_at(&row, p).is_some()))
         });
         if matches!(self.press, Press::AutoPoints { moved: true, .. }) {
             ctx.set_cursor_icon(CursorIcon::Grabbing);
-        } else if let Some((tool, on_point)) = auto {
+        } else if matches!(self.press, Press::AutoBend { .. }) || matches!(auto, Some((SELECT, false, true))) {
+            // `⌥` on the curve between two points bends it.
+            ctx.set_cursor_icon(CursorIcon::ResizeVertical);
+        } else if let Some((tool, on_point, _)) = auto {
             match (tool, on_point) {
                 (SELECT, true) => ctx.set_cursor_icon(CursorIcon::Grab),
                 (DRAW, _) => ctx.set_cursor_icon(CursorIcon::Crosshair),

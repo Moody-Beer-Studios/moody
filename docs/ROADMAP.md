@@ -497,7 +497,7 @@ reaching for the last header.
   built-ins and hosted CLAP and VST3 plug-ins, and of the master's fader; saved in the
   project, documents without them read and written byte for byte as before; each edit an
   action with undo (`automation.add`, `remove`, `set_mode`, `add_point`, `set_point`,
-  `move_points`, `delete_points`, `write`, `clear_range`, `move_range`, `toggle`), in the
+  `move_points`, `set_bend`, `delete_points`, `write`, `clear_range`, `move_range`, `toggle`), in the
   Automation menu, the context menus of a lane and a header, and the palette.
 - Played on the audio thread without allocating or locking: values taken every 64 frames
   from where the transport was placed and gains ramped frame by frame between them, so a

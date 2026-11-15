@@ -247,21 +247,17 @@ impl AutoLane {
         if t == b.t {
             return Some(b.v);
         }
-        if self.stepped() || b.t <= a.t {
-            return Some(a.v);
-        }
-        let x = (t - a.t) / (b.t - a.t);
-        let (pa, pb) = (self.position(a.v), self.position(b.v));
-        Some(self.value(pa + (pb - pa) * x))
+        Some(self.between(a, *b, t))
     }
 
     /// The curve from `a` to `b` seconds, from 0: its points there, with one at each end at
     /// the value the lane has there, so that it plays the same wherever it is put. Empty
-    /// for a lane with no points.
+    /// for a lane with no points. A bent segment cut by `b` is the same bend again; one
+    /// cut by `a` goes on as near as one bend says it (`bend_from`).
     pub fn slice(&self, a: f64, b: f64) -> Vec<AutoPoint> {
-        let (Some(start), Some(end)) = (self.value_at(a), self.value_before(b)) else { return Vec::new() };
-        let mut out = vec![AutoPoint::new(0.0, start)];
-        out.extend(self.points.iter().filter(|p| p.t > a && p.t < b).map(|p| AutoPoint::new(p.t - a, p.v)));
+        let (Some(start), Some(end)) = (self.point_at(a), self.value_before(b)) else { return Vec::new() };
+        let mut out = vec![AutoPoint { t: 0.0, ..start }];
+        out.extend(self.points.iter().filter(|p| p.t > a && p.t < b).map(|p| AutoPoint { t: p.t - a, ..*p }));
         out.push(AutoPoint::new(b - a, end));
         out
     }
@@ -274,24 +270,25 @@ impl AutoLane {
         let slice = slice.filter(|s| !s.is_empty());
         if self.points.is_empty() {
             // Nothing to keep on either side: what is put in plays alone.
-            return slice.map_or_else(Vec::new, |s| s.iter().map(|p| AutoPoint::new(p.t + at, p.v)).collect());
+            return slice.map_or_else(Vec::new, |s| s.iter().map(|p| AutoPoint { t: p.t + at, ..*p }).collect());
         }
         let end = at + cut;
         let mut out: Vec<(AutoPoint, bool)> = self.points.iter().filter(|p| p.t < at).map(|p| (*p, false)).collect();
         let (left, right) = (self.value_before(at).expect("it has points"), self.value_at(end).expect("it has points"));
         out.push((AutoPoint::new(at, left), true));
         match slice {
-            Some(slice) => out.extend(slice.iter().map(|p| (AutoPoint::new(p.t.clamp(0.0, len) + at, p.v), true))),
+            Some(slice) => out.extend(slice.iter().map(|p| (AutoPoint { t: p.t.clamp(0.0, len) + at, ..*p }, true))),
             None => out.push((AutoPoint::new(at, right), true)),
         }
-        out.push((AutoPoint::new(at + len, right), true));
-        out.extend(self.points.iter().filter(|p| p.t > end).map(|p| (AutoPoint::new(p.t - cut + len, p.v), false)));
+        // What is left of a bent segment the cut ends in goes on bent.
+        out.push((AutoPoint::new(at + len, right).bent(self.bend_from(end)), true));
+        out.extend(self.points.iter().filter(|p| p.t > end).map(|p| (AutoPoint { t: p.t - cut + len, ..*p }, false)));
         self.pruned(out)
     }
 
     /// `points` without those of them marked as put in that change nothing heard: one
     /// that repeats its neighbour, stands before the first or after the last with its
-    /// value, or lies on the line between its neighbours.
+    /// value, or lies on the curve between its neighbours.
     fn pruned(&self, mut points: Vec<(AutoPoint, bool)>) -> Vec<AutoPoint> {
         let tolerance = (self.max - self.min).abs() * 1e-12;
         let same = |a: f64, b: f64| (a - b).abs() <= tolerance;
@@ -316,9 +313,9 @@ impl AutoLane {
                         if self.stepped() {
                             return same(q.v, p.v);
                         }
-                        let x = (p.t - q.t) / (r.t - q.t);
-                        let (pq, pr) = (self.position(q.v), self.position(r.v));
-                        same(self.value(pq + (pr - pq) * x), p.v)
+                        // On the curve, and bending on as it does: else taking it out moves it.
+                        let on = crate::automation::bend_after(q.bend, (p.t - q.t) / (r.t - q.t));
+                        same(self.between(q, r, p.t), p.v) && (on - p.bend).abs() <= 1e-9
                     }
                 }
             });

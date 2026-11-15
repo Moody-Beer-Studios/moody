@@ -231,6 +231,7 @@ pub const IN_PLACE: &[&str] = &[
     "automation.add_point",
     "automation.set_point",
     "automation.move_points",
+    "automation.set_bend",
     "automation.delete_points",
     "automation.write",
 ];

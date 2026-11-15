@@ -113,6 +113,55 @@ fn the_select_tool_moves_points_with_their_value_as_text_and_delete_removes_them
 }
 
 #[test]
+fn option_dragging_a_segment_bends_it_the_way_the_hand_goes_and_a_double_click_straightens_it() {
+    let mut rig = Rig::new("auto-bend");
+    let pan = rig.automate(0, "pan");
+    add_point(&mut rig, pan, 1.0, -1.0);
+    add_point(&mut rig, pan, 3.0, 1.0);
+    add_point(&mut rig, pan, 5.0, -1.0);
+    let bends = |rig: &Rig| rig.auto_lane(pan).points.iter().map(|p| p.bend).collect::<Vec<f64>>();
+    // On the rising segment, halfway: up bends it sooner.
+    let on = rig.on_auto(pan, 2.0, 0.5);
+    let up = on - egui::vec2(0.0, 40.0);
+    rig.press(on, ALT);
+    rig.move_to(on + (up - on) * 0.5, ALT);
+    rig.move_to(up, ALT);
+    assert!(bends(&rig)[0] > 0.0, "the bend shows while dragging");
+    rig.release(up, ALT);
+    assert!((bends(&rig)[0] - 0.5).abs() < 1e-6, "{:?}", bends(&rig));
+    assert_eq!(points_of(&rig, pan), [(1.0, -1.0), (3.0, 1.0), (5.0, -1.0)], "no point moved");
+    assert_eq!(rig.undo_title(), Some("Bend automation segment".into()));
+    // The segment is taken hold of where it now is, not where the line was.
+    let on_curve = |rig: &Rig| {
+        let lane = rig.auto_lane(pan);
+        rig.on_auto(pan, 2.0, lane.position(lane.value_at(2.0).unwrap()))
+    };
+    let curve = on_curve(&rig);
+    rig.drag(curve, curve - egui::vec2(0.0, 20.0), ALT);
+    assert!((bends(&rig)[0] - 0.75).abs() < 1e-6, "{:?}", bends(&rig));
+    let curve = on_curve(&rig);
+    assert!(on.y - curve.y > 8.0, "the curve left the line: {on:?} {curve:?}");
+    rig.drag(on, on + egui::vec2(0.0, 40.0), ALT);
+    assert!((bends(&rig)[0] - 0.75).abs() < 1e-6, "nothing is under the old line: {:?}", bends(&rig));
+    // On the falling one, up holds it high for longer: the curve follows the hand there too.
+    let on = rig.on_auto(pan, 4.0, 0.5);
+    rig.drag(on, on - egui::vec2(0.0, 40.0), ALT);
+    assert!((bends(&rig)[1] + 0.5).abs() < 1e-6, "{:?}", bends(&rig));
+    let lane = rig.auto_lane(pan);
+    assert!(lane.value_at(4.0).unwrap() > 0.0, "above the line it was");
+    // Without ⌥ a drag there bends nothing.
+    rig.drag(curve, curve + egui::vec2(0.0, 30.0), NONE);
+    assert!((bends(&rig)[0] - 0.75).abs() < 1e-6);
+    // Undo takes one bend back; ⌥-double-click on the curve straightens it.
+    rig.key(Key::Z, CMD);
+    assert_eq!(bends(&rig)[1], 0.0);
+    rig.click(curve, ALT);
+    rig.click(curve, ALT);
+    assert_eq!(bends(&rig), [0.0, 0.0, 0.0]);
+    assert_eq!(rig.undo_title(), Some("Bend automation segment".into()));
+}
+
+#[test]
 fn the_erase_tool_deletes_the_point_it_is_on() {
     let mut rig = Rig::new("auto-erase");
     let pan = rig.automate(0, "pan");

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 /// Points of vertical drag per unit of bend.
-const BEND_POINTS: f32 = 80.0;
+pub(super) const BEND_POINTS: f32 = 80.0;
 /// How far a fade handle must be pulled up or down before that bends the fade, so that
 /// a drag that means to set the length does not bend it by accident.
 const BEND_AFTER: f32 = 6.0;

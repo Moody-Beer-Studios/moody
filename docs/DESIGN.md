@@ -791,7 +791,14 @@ All editing is non-destructive: items are windows onto immutable source files.
   plug-in's by its own name), and named after it ("Utility · Width", "Send → Reverb"). A
   lane keeps its points in the parameter's own unit and moves between them evenly along its
   control: a level on the fader's law, a frequency by octaves, pan straight; a switch or a
-  choice holds until its next point. Two points at one time are a jump. A lane with no
+  choice holds until its next point. Two points at one time are a jump. A point can bend
+  the way to the next one, from −1 to 1, as a fade's bend does (`x ^ 4^−bend` of the way
+  after `x` of the time): above 0 most of the way is made early, below it late, 0 is even.
+  With the Select tool, `⌥`-dragging the curve between two points up or down bends it (the
+  curve follows the hand, `⇧` for fine), and `⌥`-double-click straightens it
+  (`automation.set_bend`). A point keeps its bend when it moves, and a bent segment that is
+  cut (a range moved, time rippled, a stretch written over) keeps its shape: exactly before
+  the cut, as near as one bend says it after. What a control writes is straight. A lane with no
   points leaves the control's own value playing, drawn as a quiet dashed line. Its row is as
   tall as a take's, under the take rows and the empty one, with a quieter header that names
   it and says its value at the playhead in the control's terms ("−6.0 dB", "L30", the

@@ -205,6 +205,17 @@ pub(crate) enum Press {
         moved: bool,
         from: (f64, f64),
     },
+    /// A `⌥`-press on the curve between two points of an automation lane with the Select
+    /// tool: up and down bend the segment after `point`, whose bend was `orig`; `up` is
+    /// which way the bend goes for the curve to follow the hand (1 or −1).
+    AutoBend {
+        lane: AutoId,
+        point: usize,
+        at: Pos2,
+        orig: f64,
+        up: f64,
+        moved: bool,
+    },
     /// A press on an automation lane where there is no point, with the Select tool.
     AutoEmpty {
         at: Pos2,

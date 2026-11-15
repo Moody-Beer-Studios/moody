@@ -130,6 +130,76 @@ fn points_are_added_moved_and_deleted_each_as_one_step_and_held_to_the_range() {
     assert!(automation(&s, a).lanes.is_empty());
 }
 
+fn bends(s: &Session, id: TrackId, n: usize) -> Vec<f64> {
+    lane(s, id, n).points.iter().map(|p| p.bend).collect()
+}
+
+#[test]
+fn a_segment_is_bent_in_one_step_and_its_point_keeps_the_bend_when_it_moves() {
+    let (mut s, a, ..) = session();
+    s.run("automation.add", json!({ "target": "pan" })).unwrap();
+    let id = lane(&s, a, 0).id.to_string();
+    s.run("automation.add_point", json!({ "lane": id, "seconds": 1.0, "value": -1.0 })).unwrap();
+    s.run("automation.add_point", json!({ "lane": id, "seconds": 3.0, "value": 1.0 })).unwrap();
+    step(&mut s, "automation.set_bend", json!({ "lane": id, "point": 0, "bend": 0.5 }));
+    assert_eq!(bends(&s, a, 0), [0.5, 0.0]);
+    // Held to −1…1; the same bend again changes nothing.
+    step(&mut s, "automation.set_bend", json!({ "lane": id, "point": 0, "bend": -7.0 }));
+    assert_eq!(bends(&s, a, 0), [-1.0, 0.0]);
+    let before = s.project().clone();
+    s.run("automation.set_bend", json!({ "lane": id, "point": 0, "bend": -1.0 })).unwrap();
+    assert_eq!(*s.project(), before);
+    assert!(refused(&mut s, "automation.set_bend", json!({ "lane": id, "point": 1, "bend": 0.5 })).contains("last point"));
+    assert!(refused(&mut s, "automation.set_bend", json!({ "lane": id, "point": 2, "bend": 0.5 })).contains("no point"));
+    // Moved, alone or with others, a point takes its bend along.
+    step(&mut s, "automation.set_point", json!({ "lane": id, "point": 0, "seconds": 0.5, "value": -0.5 }));
+    assert_eq!((points(&s, a, 0), bends(&s, a, 0)), (vec![(0.5, -0.5), (3.0, 1.0)], vec![-1.0, 0.0]));
+    step(&mut s, "automation.move_points", json!({ "lane": id, "points": "0,1", "seconds": 1.0 }));
+    assert_eq!(bends(&s, a, 0), [-1.0, 0.0]);
+    // A point added on the curve goes on bent, so the curve all but stays.
+    let before = lane(&s, a, 0);
+    let on = before.value_at(2.5).unwrap();
+    step(&mut s, "automation.add_point", json!({ "lane": id, "seconds": 2.5, "value": on }));
+    let after = lane(&s, a, 0);
+    assert_eq!(after.points[0].bend, -1.0);
+    assert!(after.points[1].bend < -0.5, "{:?}", after.points);
+    for t in [1.6, 2.0, 2.5, 3.0, 3.5, 3.9] {
+        let (was, is) = (before.value_at(t).unwrap(), after.value_at(t).unwrap());
+        assert!((was - is).abs() < 0.06, "at {t}: {was} became {is}");
+    }
+    // A switch has nothing to bend.
+    s.run("automation.add", json!({ "target": "mute" })).unwrap();
+    let mute = lane(&s, a, 1).id.to_string();
+    s.run("automation.add_point", json!({ "lane": mute, "seconds": 1.0, "value": 0.0 })).unwrap();
+    s.run("automation.add_point", json!({ "lane": mute, "seconds": 2.0, "value": 1.0 })).unwrap();
+    assert!(refused(&mut s, "automation.set_bend", json!({ "lane": mute, "point": 0, "bend": 0.5 })).contains("nothing to bend"));
+}
+
+#[test]
+fn written_points_may_say_a_bend_and_a_range_carries_its_curve_along() {
+    let (mut s, a, ..) = session();
+    s.run("automation.add", json!({ "target": "pan" })).unwrap();
+    let id = lane(&s, a, 0).id.to_string();
+    step(&mut s, "automation.write", json!({ "lane": id, "start": 1.0, "end": 3.0, "points": "1:-1:0.6 3:1" }));
+    assert_eq!((points(&s, a, 0), bends(&s, a, 0)), (vec![(1.0, -1.0), (3.0, 1.0)], vec![0.6, 0.0]));
+    assert!(
+        refused(&mut s, "automation.write", json!({ "lane": id, "start": 1.0, "end": 3.0, "points": "1:-1:x" }))
+            .contains("1:-1:x")
+    );
+    let before = lane(&s, a, 0);
+    s.view_mut().range = Some((1.5, 2.5));
+    step(&mut s, "automation.move_range", json!({ "lane": id, "seconds": 5.0 }));
+    let after = lane(&s, a, 0);
+    // The stretch plays five seconds later as it did, as near as one bend says a part of a curve.
+    for t in [1.5, 1.75, 2.0, 2.25, 2.499] {
+        let (was, is) = (before.value_at(t).unwrap(), after.value_at(t + 5.0).unwrap());
+        assert!((was - is).abs() < 0.06, "at {t}: {was} became {is}");
+    }
+    // Before where it was the curve is the same bend again.
+    assert_eq!(after.points[0].bend, 0.6);
+    assert_eq!(after.value_at(1.25), before.value_at(1.25));
+}
+
 #[test]
 fn a_lane_plays_its_points_along_its_law_and_holds_before_and_after_them() {
     let mut gain = AutoLane::mix(AutoTarget::Gain, "Gain");
