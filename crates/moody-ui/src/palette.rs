@@ -16,6 +16,8 @@ const WIDTH: f32 = 560.0;
 const QUERY_H: f32 = 38.0;
 const ROW_H: f32 = 26.0;
 const HINT_H: f32 = 24.0;
+/// The room kept for what is typed into an argument's field, before its explanation.
+const FIELD_W: f32 = 120.0;
 /// How many matches are shown at once.
 const ROWS: usize = 10;
 /// How many of the last used commands lead the list before anything is typed.
@@ -52,8 +54,9 @@ pub(crate) struct Palette {
     mode: Mode,
     /// What the palette has to say about the last thing done in it.
     note: String,
-    /// Where the lines were drawn last frame.
+    /// Where the lines were drawn last frame, and the whole palette.
     rows: Vec<Rect>,
+    frame: Rect,
 }
 
 enum Mode {
@@ -135,6 +138,7 @@ impl App {
             mode: Mode::Search,
             note: String::new(),
             rows: Vec::new(),
+            frame: Rect::NOTHING,
         });
     }
 
@@ -493,9 +497,43 @@ impl App {
         };
         let width = WIDTH.min(screen.width() - 16.0);
         let (left, top) = (screen.center().x - width * 0.5, screen.top() + (screen.height() * 0.14).max(48.0));
-        let frame = Rect::from_min_size(pos2(left, top), vec2(width, QUERY_H + lines as f32 * ROW_H + HINT_H));
-        palette.rows =
-            (0..lines).map(|n| Rect::from_min_size(pos2(left, top + QUERY_H + n as f32 * ROW_H), vec2(width, ROW_H))).collect();
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("palette")));
+        let (body, small) = (FontId::proportional(13.0), FontId::proportional(11.0));
+        // Where an argument's field starts, after its name.
+        let field_x =
+            |name: &str| left + 14.0 + painter.layout_no_wrap(name.to_string(), body.clone(), t.dim).size().x.max(76.0) + 10.0;
+        // What an argument is, laid out: right of its field when it fits beside what is
+        // typed, else wrapped on lines of its own under the field, so a long one can be
+        // read whole and covers nothing.
+        let abouts: Vec<(std::sync::Arc<egui::Galley>, bool)> = match &palette.mode {
+            Mode::Options { entry, .. } => (entry.params.iter())
+                .map(|param| {
+                    let about = format!("{} ({})", param.doc, default_of(param));
+                    let at = field_x(param.name);
+                    let line = painter.layout_no_wrap(about.clone(), small.clone(), t.faint);
+                    match line.size().x <= left + width - 14.0 - at - FIELD_W {
+                        true => (line, false),
+                        false => (painter.layout(about, small.clone(), t.faint, left + width - 14.0 - at), true),
+                    }
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let heights: Vec<f32> = (0..lines)
+            .map(|n| match abouts.get(n) {
+                Some((about, true)) => ROW_H + about.size().y + 6.0,
+                _ => ROW_H,
+            })
+            .collect();
+        let frame = Rect::from_min_size(pos2(left, top), vec2(width, QUERY_H + heights.iter().sum::<f32>() + HINT_H));
+        let mut y = top + QUERY_H;
+        palette.rows = (heights.iter())
+            .map(|h| {
+                y += h;
+                Rect::from_min_size(pos2(left, y - h), vec2(width, *h))
+            })
+            .collect();
+        palette.frame = frame;
 
         let (pressed, pointer) = ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.interact_pos()));
         if pressed && let Some(p) = pointer {
@@ -523,7 +561,6 @@ impl App {
             }
         }
 
-        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("palette")));
         painter.rect_filled(screen, 0.0, t.scrim);
         painter.rect_filled(frame, 8.0, t.panel);
         painter.rect_stroke(frame, 8.0, Stroke::new(1.0, t.line), egui::StrokeKind::Outside);
@@ -535,7 +572,6 @@ impl App {
         let caret = |x: f32, shown: Rect| {
             painter.line_segment([pos2(x, shown.top()), pos2(x, shown.bottom())], Stroke::new(1.0, t.accent))
         };
-        let (body, small) = (FontId::proportional(13.0), FontId::proportional(11.0));
         let head = pos2(left + 14.0, top + QUERY_H * 0.5);
         painter.line_segment([pos2(left, top + QUERY_H), pos2(left + width, top + QUERY_H)], Stroke::new(1.0, t.line));
 
@@ -581,15 +617,20 @@ impl App {
             }
             Mode::Options { entry, values, field } => {
                 text(head, Align2::LEFT_CENTER, entry.title, FontId::proportional(15.0), t.text);
-                for (n, ((row, param), value)) in palette.rows.iter().zip(entry.params).zip(values).enumerate() {
+                for (n, (((row, param), value), (about, below))) in
+                    palette.rows.iter().zip(entry.params).zip(values).zip(&abouts).enumerate()
+                {
                     if n == *field {
                         painter.rect_filled(row.shrink2(vec2(4.0, 1.0)), 4.0, t.line);
                     }
-                    let y = row.center().y;
-                    let name = text(pos2(left + 14.0, y), Align2::LEFT_CENTER, param.name, body.clone(), t.dim);
-                    let about = format!("{} ({})", param.doc, default_of(param));
-                    text(pos2(left + width - 14.0, y), Align2::RIGHT_CENTER, &about, small.clone(), t.faint);
-                    let at = pos2(name.right().max(left + 90.0) + 10.0, y);
+                    let y = row.top() + ROW_H * 0.5;
+                    text(pos2(left + 14.0, y), Align2::LEFT_CENTER, param.name, body.clone(), t.dim);
+                    let at = pos2(field_x(param.name), y);
+                    let shown = match below {
+                        true => pos2(at.x, row.top() + ROW_H - 3.0),
+                        false => pos2(left + width - 14.0 - about.size().x, y - about.size().y * 0.5),
+                    };
+                    painter.galley(shown, about.clone(), t.faint);
                     if let Some(r) = value.selection_rect(&painter, at, &body) {
                         painter.rect_filled(r.with_min_y(y - 9.0).with_max_y(y + 9.0), 2.0, t.selection());
                     }
@@ -677,6 +718,11 @@ impl App {
     /// action being given its arguments.
     pub fn palette_rows(&self) -> Vec<Rect> {
         self.palette.as_ref().map(|palette| palette.rows.clone()).unwrap_or_default()
+    }
+
+    /// Where the open palette was drawn.
+    pub fn palette_rect(&self) -> Option<Rect> {
+        self.palette.as_ref().map(|palette| palette.frame)
     }
 
     /// What is typed in the open palette's search, or in the argument field being filled

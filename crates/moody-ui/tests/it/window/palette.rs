@@ -157,6 +157,55 @@ fn the_palette_asks_for_arguments() {
     assert_eq!(rig.tracks().last().unwrap().props.gain_db, -6.0);
 }
 
+/// Every text the open palette draws: none covers another, and each is in the palette
+/// whole, not cut by its edge.
+fn assert_palette_legible(rig: &Rig, what: &str) {
+    let frame = rig.app.palette_rect().expect("the palette is open");
+    let texts: Vec<_> = rig.texts().into_iter().filter(|(r, _)| frame.intersects(*r)).collect();
+    for (n, (rect, text)) in texts.iter().enumerate() {
+        assert!(frame.shrink(4.0).contains_rect(*rect), "{what}: {text:?} at {rect:?} is cut by the palette at {frame:?}");
+        for (other, said) in &texts[n + 1..] {
+            assert!(!rect.shrink(0.5).intersects(other.shrink(0.5)), "{what}: {text:?} at {rect:?} covers {said:?} at {other:?}");
+        }
+    }
+}
+
+#[test]
+fn every_argument_row_can_be_read_whole() {
+    let mut rig = Rig::new("palette-legible");
+    rig.key(Key::K, CMD);
+    let ids: Vec<&str> = rig.app.palette().unwrap();
+    rig.key(Key::Escape, NONE);
+    let mut settings = 0;
+    for id in ids {
+        rig.key(Key::K, CMD);
+        rig.frame(vec![Event::Text(id.to_string())], NONE);
+        let place = rig.app.palette().unwrap().iter().position(|found| *found == id).expect(id);
+        for _ in 0..place {
+            rig.key(Key::ArrowDown, NONE);
+        }
+        // A setting asks for its value on Enter, anything else for its options on Tab.
+        let setting = id.starts_with("setting.");
+        rig.key(if setting { Key::Enter } else { Key::Tab }, NONE);
+        settings += setting as usize;
+        if !rig.app.palette_rows().is_empty() {
+            assert_palette_legible(&rig, id);
+        }
+        if setting {
+            // The value stays beside the name, on the first line of the row.
+            let (row, value) = (rig.app.palette_rows()[0], rig.app.setting(&id["setting.".len()..]).unwrap());
+            let texts = rig.texts();
+            let at = |said: &str| texts.iter().find(|(r, text)| text == said && row.contains_rect(*r)).map(|(r, _)| *r);
+            let (name, shown) = (at("value").expect(id), at(&value).expect(id));
+            assert!((name.center().y - shown.center().y).abs() < 2.0 && shown.left() > name.right(), "{id}: {name:?} {shown:?}");
+        }
+        rig.key(Key::Escape, NONE);
+        rig.key(Key::Escape, NONE);
+        assert_eq!(rig.app.palette(), None, "{id}");
+    }
+    assert!(settings >= 12, "only {settings} settings were looked at");
+}
+
 #[test]
 fn the_palette_binds_a_key_and_asks_before_taking_one() {
     let test = "palette-bind";
