@@ -445,9 +445,9 @@ fn notes_are_copied_and_cut_and_pasted_at_the_cursor_of_another_item() {
     g.s.undo();
     g.s.undo();
     assert!(notes_of(&g, b).is_empty(), "one step each");
-    // Outside the item the notes would be hidden: refused.
-    g.s.view_mut().cursor = 20.0 * BEAT;
-    assert!(g.refused("note.paste", json!({ "item": b.to_string() })).contains("inside the item"));
+    // Before the item the notes would be hidden: refused.
+    g.s.view_mut().cursor = 2.0 * BEAT;
+    assert!(g.refused("note.paste", json!({ "item": b.to_string() })).contains("inside the item or after it"));
 
     // A cut takes them out and keeps them.
     g.s.run("note.cut", json!({ "item": a.to_string(), "notes": "0" })).unwrap();
@@ -488,7 +488,55 @@ fn duplicate_puts_the_copies_right_after_the_selection_and_selects_them() {
     g.s.undo();
     g.s.run("note.duplicate", json!({ "notes": "all" })).unwrap();
     assert_eq!(notes_of(&g, id).len(), 8, "the item is full");
-    assert!(g.refused("note.duplicate", json!({ "notes": "all" })).contains("past the item's end"));
+    assert_eq!(g.get(id).len, 8.0 * BEAT);
+}
+
+#[test]
+fn a_duplicate_or_a_paste_past_the_item_s_end_lengthens_the_item_to_the_bar_in_the_same_step() {
+    let mut g = Song::new();
+    // Seven eighths of a bar-long item: the copies start on the eighth and run into the next bar.
+    let hats = Clip::new((0..7).map(|i| Note::new(i * PPQ / 2, PPQ / 2, 42, 100)).collect(), Vec::new());
+    let id = g.item(hats, 0.0, 4.0 * BEAT);
+    g.s.run("note.duplicate", json!({ "notes": "all" })).unwrap();
+    assert_eq!(g.get(id).len, 8.0 * BEAT, "to the end of the bar the last copy ends in");
+    assert_eq!(g.heard(id).len(), 14, "every copy is heard");
+    assert_eq!(selected(&g).len(), 7);
+    g.s.undo();
+    assert_eq!((g.get(id).len, notes_of(&g, id).len()), (4.0 * BEAT, 7), "one step");
+    // A paste at the cursor past the end, two beats into the next bar.
+    g.s.run("note.copy", json!({ "notes": "0,1" })).unwrap();
+    g.s.view_mut().cursor = 6.0 * BEAT;
+    g.s.run("note.paste", json!({ "item": id.to_string() })).unwrap();
+    assert_eq!(g.get(id).len, 8.0 * BEAT);
+    assert_eq!(notes_of(&g, id)[7..], [(6.0, 0.5, 42), (6.5, 0.5, 42)]);
+    g.s.undo();
+    assert_eq!(g.get(id).len, 4.0 * BEAT);
+}
+
+#[test]
+fn the_next_item_on_the_track_limits_how_far_a_duplicate_lengthens_and_refuses_what_would_not_fit() {
+    let mut g = Song::new();
+    let next = g.item(scale(1), 6.0 * BEAT, 4.0 * BEAT);
+    let id = g.item(scale(2), 0.0, 2.0 * BEAT);
+    // Two beats of notes: the copies fit before the next bar.
+    g.s.run("note.duplicate", json!({ "notes": "all" })).unwrap();
+    assert_eq!(g.get(id).len, 4.0 * BEAT);
+    // The copies' copies end at beat 6, in a bar that ends at 8: the item goes as far as the next one.
+    g.s.run("note.duplicate", json!({})).unwrap();
+    assert_eq!(g.get(id).len, 6.0 * BEAT, "up to the next item");
+    assert_eq!(g.heard(id).len(), 6);
+    g.s.undo();
+    g.s.undo();
+    // Four beats of notes copied at once start at beat 4 and 5, 6 and 7: two past the next item.
+    g.s.run("note.duplicate", json!({ "notes": "all" })).unwrap();
+    let why = g.refused("note.duplicate", json!({ "notes": "all" }));
+    assert!(why.contains("no room for the copies: the next item"), "{why}");
+    assert_eq!(g.get(next).start, 6.0 * BEAT);
+    // A paste at a cursor past the next item's start has no room either.
+    g.s.run("note.copy", json!({ "notes": "0" })).unwrap();
+    g.s.view_mut().cursor = 7.0 * BEAT;
+    let why = g.refused("note.paste", json!({ "item": id.to_string() }));
+    assert!(why.contains("no room for the pasted notes"), "{why}");
 }
 
 #[test]

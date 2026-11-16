@@ -1957,6 +1957,10 @@ impl App {
                     Some(why) => self.message = why,
                     None => self.run_command(&id, args),
                 }
+                // The copies may be past what the Editor shows, in an item just lengthened.
+                if context == Context::MidiEditor && matches!(id.as_str(), "note.duplicate" | "note.paste") {
+                    self.editor_reveal_selected();
+                }
             }
         }
 

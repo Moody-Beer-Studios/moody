@@ -696,6 +696,27 @@ impl App {
         Some(args)
     }
 
+    /// After a key that put notes somewhere (a duplicate, a paste): scrolls the selected
+    /// notes into sight when they are not, their end near the right edge so that what they
+    /// follow stays in view, or their start near the left when they are wider than that.
+    pub(crate) fn editor_reveal_selected(&mut self) {
+        let Some(layout) = self.editor_layout() else { return };
+        let Some(item) = layout.item.and_then(|id| self.session.project().item(id)).map(|p| p.item.clone()) else { return };
+        let selected = &self.session.view().selection.notes;
+        let placed = self.placed_notes(&item).into_iter().filter(|n| n.heard && selected.contains(&(item.id, n.index)));
+        let ends = |n: &Placed| if layout.drums { n.on } else { n.off };
+        let span = placed.fold(None, |span: Option<(f64, f64)>, n| {
+            Some(span.map_or((n.on, ends(&n)), |(a, b)| (a.min(n.on), b.max(ends(&n)))))
+        });
+        let Some((first, last)) = span else { return };
+        let width = (layout.notes.width() - layout.lead) as f64 / layout.pps;
+        let margin = 0.05 * width;
+        if first >= layout.scroll_t - 1e-9 && last <= layout.scroll_t + width - margin * 0.5 {
+            return;
+        }
+        self.editor.scroll_t = (last - width + margin).min(first - margin).max(0.0);
+    }
+
     /// Escape, while a gesture of the editor's is held that previews nothing: let go of it.
     /// Whether there was one.
     pub(crate) fn editor_escape(&mut self) -> bool {

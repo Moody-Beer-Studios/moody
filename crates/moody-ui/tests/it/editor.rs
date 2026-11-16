@@ -871,3 +871,36 @@ fn option_drag_in_the_velocity_lane_tilts_the_selected_notes() {
     assert_eq!([0, 1].map(|n| velocity(&rig, n)), [100, 95]);
     assert_eq!(rig.undo_title().as_deref(), Some("Set note velocity"));
 }
+
+/// A bar-long item in the drum grid with hi-hats on its first seven eighths, the row
+/// selected by its name.
+fn seven_hats(test: &str) -> (Rig, ItemId) {
+    let hats = (0..7).map(|n| Note::new(n * PPQ / 2, PPQ / 2, 42, 100)).collect();
+    let (mut rig, id) = keys_on(Rig::with_tracks(test, &["audio"]), Clip::new(hats, vec![]), BAR);
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    let name = rig.editor().row(42).unwrap().key.center();
+    rig.click(name, NONE);
+    (rig, id)
+}
+
+#[test]
+fn command_d_on_hits_that_fill_the_item_lengthens_it_and_shows_the_copies() {
+    let (mut rig, id) = seven_hats("editor-duplicate-grows");
+    let hits = 7;
+    assert_eq!(rig.selected_notes(id).len(), hits);
+    rig.key(Key::D, CMD);
+    assert_eq!(rig.app.message(), "");
+    assert_eq!(rig.notes_of(id).len(), 2 * hits);
+    assert_eq!(rig.items(1)[0].len, 2.0 * BAR, "the item holds the copies, to the end of their bar");
+    let e = rig.editor();
+    let seen = rig.selected_notes(id).iter().filter(|n| e.note(**n).is_some_and(|r| e.notes.contains_rect(r))).count();
+    assert_eq!(seen, hits, "every copy is drawn, in sight");
+    assert_eq!(rig.undo_title().as_deref(), Some("Duplicate notes"));
+    rig.key(Key::Z, CMD);
+    assert_eq!((rig.notes_of(id).len(), rig.items(1)[0].len), (hits, BAR), "one step takes both back");
+    // The Edit menu's line does the same.
+    rig.key(Key::A, CMD);
+    rig.app.run_menu("note.duplicate");
+    rig.frame(vec![], NONE);
+    assert_eq!((rig.notes_of(id).len(), rig.items(1)[0].len), (2 * hits, 2.0 * BAR));
+}

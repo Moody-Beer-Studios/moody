@@ -186,16 +186,11 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("note.paste", "Paste notes", TIMELINE, PASTE, has_note_clip, paste),
         edit("note.duplicate", "Duplicate notes", TIMELINE, WHICH, has_notes, |t, a| {
-            let (item, tempo) = item_of(t, a)?;
-            let window = item.midi().expect("the target is MIDI").window(item.start, item.end(), &tempo);
-            change(t, a, |_, clip, chosen| {
+            change_in(t, a, Some("copies"), |_, clip, chosen| {
                 let notes: Vec<Note> = chosen.iter().filter_map(|n| clip.notes.get(*n).copied()).collect();
                 let from = notes.iter().map(|n| n.at).min().unwrap_or(0);
                 // As items are duplicated: by the length of the selection, so the copies follow on.
                 let by = notes.iter().map(Note::end).max().unwrap_or(0) - from;
-                if !Midi::starts_in(from + by, window) {
-                    return Err(Error::Refused("the copies would start past the item's end: lengthen the item first".into()));
-                }
                 let copies: Vec<Note> = notes.iter().map(|n| Note { at: n.at + by, ..*n }).collect();
                 clip.notes.extend(copies.iter().copied());
                 Ok(copies)
@@ -724,14 +719,17 @@ fn paste(t: &mut Txn, a: &Args) -> Result<(), Error> {
         true => midi.tick_at(start, cursor, &tempo).round() as i64,
         false => midi.tick_at(start, start, &tempo).round() as i64 + ticks(beat),
     };
-    // Outside the item they would be hidden as soon as they were there.
-    if !Midi::starts_in(at, midi.window(start, end, &tempo)) {
-        return Err(Error::Refused("notes are pasted inside the item: put the cursor in it".into()));
+    // Before the item they would be hidden as soon as they were there; past its end it is
+    // lengthened to hold them.
+    if (at as f64) < midi.window(start, end, &tempo).0 - 1e-6 {
+        return Err(Error::Refused("notes are pasted inside the item or after it: put the cursor there".into()));
     }
     let added: Vec<Note> = notes.iter().map(|n| Note { at: at + n.at, ..*n }).collect();
     let clip = midi.clip_mut();
     clip.notes.extend(added.iter().copied());
     clip.sort();
+    make_room(t.project(), &mut item, &tempo, &added, "pasted notes")?;
+    let clip = &item.midi().expect("the target is MIDI").clip;
     let mut places = Vec::new();
     for note in &added {
         if let Some(at) = clip.notes.iter().enumerate().position(|(i, n)| n == note && !places.contains(&i)) {
@@ -757,6 +755,42 @@ fn change(
     a: &Args,
     edit: impl FnOnce(f64, &mut Clip, &BTreeSet<usize>) -> Result<Vec<Note>, Error>,
 ) -> Result<(), Error> {
+    change_in(t, a, None, edit)
+}
+
+/// Lengthens `item` to hold the notes `added` to it (`what` they are, for a refusal) when
+/// they reach past its end: to the bar line at or after the last one's end, as an item is
+/// made a bar long, or as far as the next item on its lane leaves room. Refused when one
+/// would start past that: it would be hidden as soon as it was there.
+fn make_room(project: &Project, item: &mut Item, tempo: &TempoMap, added: &[Note], what: &str) -> Result<(), Error> {
+    let midi = item.midi().expect("the target is MIDI");
+    let (last, end) = (added.iter().map(|n| n.at).max().unwrap_or(0), added.iter().map(Note::end).max().unwrap_or(0));
+    if end as f64 <= midi.window(item.start, item.end(), tempo).1 + 1e-6 {
+        return Ok(());
+    }
+    let wanted = tempo.bar_at_secs(midi.secs_of(item.start, end as f64, tempo));
+    let bar = tempo.bar_start_secs((wanted - 1e-6).ceil().max(0.0) as u32);
+    let lane = project.item(item.id).map(|p| p.lane.items.as_slice()).unwrap_or_default();
+    let next = lane.iter().filter(|o| o.id != item.id && o.start > item.start).map(|o| o.start).min_by(f64::total_cmp);
+    let room = next.map_or(bar, |next| bar.min(next)).max(item.end());
+    if !Midi::starts_in(last, midi.window(item.start, room, tempo)) {
+        return Err(Error::Refused(match next {
+            Some(_) => format!("there is no room for the {what}: the next item on the track starts before they do"),
+            None => format!("the {what} would start past the item's end"),
+        }));
+    }
+    *item = item.trimmed(0.0, item.start, room);
+    Ok(())
+}
+
+/// `change`; with `grow` (what the notes left are, for a refusal) the item is lengthened
+/// to hold them (`make_room`).
+fn change_in(
+    t: &mut Txn,
+    a: &Args,
+    grow: Option<&str>,
+    edit: impl FnOnce(f64, &mut Clip, &BTreeSet<usize>) -> Result<Vec<Note>, Error>,
+) -> Result<(), Error> {
     let (id, chosen) = target(t, a)?;
     if chosen.is_empty() {
         return Err(Error::Refused("no notes are selected".into()));
@@ -773,10 +807,13 @@ fn change(
     let leave = if changed.is_empty() { kept } else { changed };
     clip.sort();
     let mut places = Vec::new();
-    for note in leave {
-        if let Some(at) = clip.notes.iter().enumerate().position(|(i, n)| *n == note && !places.contains(&i)) {
+    for note in &leave {
+        if let Some(at) = clip.notes.iter().enumerate().position(|(i, n)| n == note && !places.contains(&i)) {
             places.push(at);
         }
+    }
+    if let Some(what) = grow {
+        make_room(t.project(), &mut item, &tempo, &leave, what)?;
     }
     let after = item.clone();
     if after != before {

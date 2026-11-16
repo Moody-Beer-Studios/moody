@@ -1111,9 +1111,14 @@ All editing is non-destructive: items are windows onto immutable source files.
   the reverse. Notes are pasted into the Editor's item with the first at the cursor (where
   the timeline pastes), pitches and distances kept, and become the selection; they are
   kept apart from any item, so they paste into another item's Editor; with the cursor
-  outside the item it is refused, since they would be hidden. `⌘D` is refused when the
-  copies would start past the item's end. In the drum grid `S` says that hits have no
-  length to split. Each is one undo step, and refused on a frozen track.
+  before the item it is refused, since they would be hidden. Copies or pasted notes that
+  reach past the item's end lengthen the item to hold them, in the same undo step: to
+  the bar line at or after the last one's end (as a new item is a bar long), or as far as
+  the next item on the track leaves room; only when one would start past that is it
+  refused, in words. (Before, the copies past the end were made and hidden, so `⌘D` on
+  hits that filled a bar seemed to do nothing.) After the key the Editor scrolls to the
+  copies when they are out of sight. In the drum grid `S` says that hits have no length
+  to split. Each is one undo step, and refused on a frozen track.
 - **Muted notes** (`mute` on a note, saved as the word `muted` on its line): not played,
   live, to a port, in a freeze or a render, nor written to a `.mid`; a comp does not pick
   them up, and the timeline's item does not draw them. In the Editor they are drawn
