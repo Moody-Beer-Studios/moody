@@ -309,6 +309,9 @@ pub struct App {
     pub pps: f64,
     pub scroll_t: f64,
     pub scroll_y: f32,
+    /// A ⌘-scroll zoom is under way: the rest of its gesture after ⌘ is let go is swallowed.
+    cmd_gesture: bool,
+    last_wheel: f64,
     pub tool: Tool,
     pub playhead: f64,
     pub playing: bool,
@@ -363,6 +366,8 @@ impl App {
             pps: 26.0,
             scroll_t: 0.0,
             scroll_y: 0.0,
+            cmd_gesture: false,
+            last_wheel: 0.0,
             tool: Tool::Select,
             playhead: BAR,
             playing: false,
@@ -1388,14 +1393,19 @@ impl App {
         }
     }
 
+    /// Zoom time around a screen x in the lanes, so the content under it does not move.
+    fn zoom_time(&mut self, factor: f64, anchor: f64) {
+        let t = self.scroll_t + anchor / self.pps;
+        self.pps = (self.pps * factor).clamp(8.0, 4000.0);
+        self.scroll_t = t - anchor / self.pps;
+    }
+
     fn timeline(&mut self, ui: &mut egui::Ui) {
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
         let rect = resp.rect;
         let lanes = Rect::from_min_max(pos2(rect.left() + HEADER_W, rect.top() + RULER_H), rect.max);
-        let (scroll, zoom, mods, hover, pressed, down, released, double) = ui.input(|i| {
+        let (mods, hover, pressed, down, released, double) = ui.input(|i| {
             (
-                i.smooth_scroll_delta,
-                i.zoom_delta(),
                 i.modifiers,
                 i.pointer.hover_pos(),
                 i.pointer.primary_pressed(),
@@ -1406,17 +1416,45 @@ impl App {
         });
         let over = hover.filter(|p| rect.contains(*p));
 
-        // Camera: two-finger scroll pans, pinch or cmd-scroll zooms around the pointer.
+        // Camera, as in the app: two-finger scroll pans, pinch or ⌘-scroll zooms around the
+        // pointer. Raw events, not egui's smoothed ones: a ⌘-scroll zoom stops dead when ⌘ is
+        // released, instead of its momentum tail turning into a pan.
+        let (events, now) = ui.input(|i| (i.events.clone(), i.time));
+        if now - self.last_wheel > 0.15 {
+            self.cmd_gesture = false;
+        }
         if let Some(p) = over {
-            if zoom != 1.0 {
-                let anchor = (p.x - lanes.left()).max(0.0) as f64;
-                let t = self.scroll_t + anchor / self.pps;
-                self.pps = (self.pps * zoom as f64).clamp(8.0, 4000.0);
-                self.scroll_t = t - anchor / self.pps;
+            let anchor = (p.x - lanes.left()).max(0.0) as f64;
+            for ev in &events {
+                match ev {
+                    egui::Event::Zoom(f) => self.zoom_time(*f as f64, anchor),
+                    egui::Event::MouseWheel { unit, delta, modifiers, phase, source } => {
+                        self.last_wheel = now;
+                        // The swallow covers only the rest of that gesture: fingers touching
+                        // down again, or a physical wheel, which has no tail, are new input.
+                        let fresh_touch = *phase == egui::TouchPhase::Start && *source != egui::MouseWheelSource::Momentum;
+                        if !modifiers.command && (fresh_touch || *source == egui::MouseWheelSource::Wheel) {
+                            self.cmd_gesture = false;
+                        }
+                        let d = match unit {
+                            egui::MouseWheelUnit::Point => *delta,
+                            egui::MouseWheelUnit::Line => *delta * 40.0,
+                            egui::MouseWheelUnit::Page => *delta * 400.0,
+                        };
+                        if modifiers.command {
+                            self.cmd_gesture = true;
+                            // Scroll up / away = zoom out.
+                            self.zoom_time((-(d.x + d.y) as f64 / 200.0).exp(), anchor);
+                        } else if !self.cmd_gesture {
+                            // A plain mouse wheel has no x axis: ⇧ turns it sideways.
+                            let d = if modifiers.shift && d.x == 0.0 { vec2(d.y, 0.0) } else { d };
+                            self.scroll_t -= d.x as f64 / self.pps;
+                            self.scroll_y -= d.y;
+                        }
+                    }
+                    _ => {}
+                }
             }
-            let scroll = if mods.shift && scroll.x == 0.0 { vec2(scroll.y, 0.0) } else { scroll };
-            self.scroll_t -= scroll.x as f64 / self.pps;
-            self.scroll_y -= scroll.y;
         }
         self.scroll_t = self.scroll_t.clamp(0.0, (self.proj.end() - 4.0).max(0.0));
         self.lay_out(lanes);
