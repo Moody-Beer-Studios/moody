@@ -205,6 +205,9 @@ struct Measuring {
     pair: String,
 }
 
+/// How long the window is on screen, in ms, before the plug-ins begin to load.
+const SHOWN_FIRST_MS: f32 = 200.0;
+
 /// How the window is started.
 pub struct Options {
     /// A project folder or document to open, and audio files to add as tracks.
@@ -464,6 +467,8 @@ pub struct App {
     startup_ms: Option<f32>,
     /// How far start-up had come, in ms since the process began, at each of its steps.
     marks: Vec<(&'static str, f32)>,
+    /// Whether the plug-ins' loads still wait for the window to be on screen.
+    loads_held: bool,
     cpu_ms: f32,
 }
 
@@ -606,6 +611,8 @@ impl App {
             started,
             startup_ms: None,
             marks: vec![("window", window_ms)],
+            // A device stepped by a test has no screen to wait for.
+            loads_held: audio && !matches!(simulated, Some(Drive::Stepped)),
             cpu_ms: 0.0,
         };
         app.load_settings();
@@ -618,6 +625,7 @@ impl App {
         let _ = app.engine.choose(app.machine.devices.clone());
         app.engine.set_listen(app.machine.monitor.listen());
         app.engine.set_monitor_fx(app.machine.monitor_fx.clone());
+        app.plugins.pause_loads(app.loads_held);
         app.mark("settings");
         app
     }
@@ -2039,6 +2047,14 @@ impl App {
     fn first_frames(&mut self) {
         if self.frames == 0 {
             self.mark("first frame");
+        }
+        // A plug-in's own start can hold this thread for seconds. Begun with the project it
+        // did so before the system had put the first frames on screen: the window stood blank.
+        if self.loads_held
+            && self.startup_ms.is_some_and(|shown| self.started.elapsed().as_secs_f32() * 1000.0 - shown >= SHOWN_FIRST_MS)
+        {
+            self.loads_held = false;
+            self.plugins.pause_loads(false);
         }
         // The frame after the one that did the work: that one has been shown by now.
         if self.frames == 2 {
