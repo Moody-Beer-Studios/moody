@@ -79,6 +79,8 @@ pub(crate) struct EditorPanel {
     owed: bool,
     /// What a drag says while it is held: the pitch and where, or a velocity.
     label: Option<String>,
+    /// While several notes are stretched: the time that stays in place, drawn as a line.
+    anchor: Option<f64>,
     /// The key's chooser is open under its button.
     key_menu: bool,
     pub maps: DrumMaps,
@@ -104,6 +106,7 @@ impl Default for EditorPanel {
             view: Default::default(),
             owed: false,
             label: None,
+            anchor: None,
             key_menu: false,
             maps: DrumMaps::default(),
         }
@@ -699,6 +702,7 @@ impl App {
         if std::mem::take(&mut self.editor.key_menu) {
             return true;
         }
+        self.editor.anchor = None;
         !matches!(std::mem::replace(&mut self.editor.press, EdPress::None), EdPress::None)
     }
 

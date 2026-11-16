@@ -547,3 +547,65 @@ fn split_without_a_beat_cuts_at_the_cursor() {
     assert_eq!(notes_of(&g, id), [(0.0, 0.5, 60), (0.5, 0.5, 60), (1.0, 1.0, 61)]);
     assert_eq!(selected(&g), [(id, 0), (id, 1)], "both pieces");
 }
+
+fn velocities(g: &Song, id: ItemId) -> Vec<u8> {
+    g.get(id).midi().unwrap().clip.notes.iter().map(|n| n.vel).collect()
+}
+
+#[test]
+fn several_notes_stretch_together_from_the_first_note_s_start_or_an_anchor() {
+    let mut g = Song::new();
+    let id = g.item(scale(4), 0.0, 16.0 * BEAT);
+    g.s.run("note.stretch", json!({ "notes": "1,2,3", "factor": 2.0 })).unwrap();
+    assert_eq!(
+        notes_of(&g, id),
+        [(0.0, 1.0, 60), (1.0, 2.0, 61), (3.0, 2.0, 62), (5.0, 2.0, 63)],
+        "starts and lengths doubled from the first selected note's start"
+    );
+    assert_eq!(selected(&g), [(id, 1), (id, 2), (id, 3)]);
+    assert_eq!(g.s.undo_title(), Some("Stretch notes"));
+    // Toward their end, which stays: the anchor is a beat of the item.
+    g.s.run("note.stretch", json!({ "factor": 0.5, "anchor": 7.0 })).unwrap();
+    assert_eq!(notes_of(&g, id)[1..], [(4.0, 1.0, 61), (5.0, 1.0, 62), (6.0, 1.0, 63)]);
+    g.s.undo();
+    g.s.undo();
+    assert_eq!(notes_of(&g, id), [(0.0, 1.0, 60), (1.0, 1.0, 61), (2.0, 1.0, 62), (3.0, 1.0, 63)], "one step each");
+    assert!(g.refused("note.stretch", json!({ "notes": "all", "factor": 0.0 })).contains("more than 0"));
+    // However small, a note keeps a length.
+    g.s.run("note.stretch", json!({ "notes": "all", "factor": 0.0001 })).unwrap();
+    assert!(g.get(id).midi().unwrap().clip.notes.iter().all(|n| n.len >= 1));
+}
+
+#[test]
+fn velocities_of_the_selected_notes_are_raised_levelled_and_tilted() {
+    let mut g = Song::new();
+    let mut clip = scale(4);
+    for (note, vel) in clip.notes.iter_mut().zip([40, 80, 120, 100]) {
+        note.vel = vel;
+    }
+    let id = g.item(clip, 0.0, 8.0 * BEAT);
+    g.s.run("note.adjust_velocity", json!({ "notes": "all", "by": 10 })).unwrap();
+    assert_eq!(velocities(&g, id), [50, 90, 127, 110], "raised, and held at 127");
+    assert_eq!(g.s.undo_title(), Some("Raise or lower note velocities"));
+    g.s.run("note.adjust_velocity", json!({ "by": -200 })).unwrap();
+    assert_eq!(velocities(&g, id), [1, 1, 1, 1], "a note is never lowered to nothing");
+    g.s.undo();
+    g.s.undo();
+    // Levelled: toward the mean of the three, all the way or part of it.
+    g.s.run("note.level_velocity", json!({ "notes": "0,1,2", "amount": 50 })).unwrap();
+    assert_eq!(velocities(&g, id), [60, 80, 100, 100]);
+    g.s.run("note.level_velocity", json!({})).unwrap();
+    assert_eq!(velocities(&g, id), [80, 80, 80, 100], "the fourth was not selected");
+    assert_eq!(g.s.undo_title(), Some("Level note velocities"));
+    // Tilted: the first down and the last up by as much, evenly between by time.
+    g.s.run("note.tilt_velocity", json!({ "notes": "all", "by": 30 })).unwrap();
+    assert_eq!(velocities(&g, id), [50, 70, 90, 127], "100 + 30 is held at 127");
+    assert_eq!(g.s.undo_title(), Some("Tilt note velocities"));
+    g.s.undo();
+    g.s.run("note.tilt_velocity", json!({ "notes": "0,1,2", "by": -20 })).unwrap();
+    assert_eq!(velocities(&g, id), [100, 80, 60, 100], "the other way: a slope down, about the middle note");
+    // Notes that start together have no slope to take.
+    let chord = g.item(Clip::new(vec![Note::new(0, PPQ, 60, 90), Note::new(0, PPQ, 64, 70)], Vec::new()), 8.0 * BEAT, 4.0 * BEAT);
+    let why = g.refused("note.tilt_velocity", json!({ "item": chord.to_string(), "notes": "all", "by": 10 }));
+    assert!(why.contains("start together"), "{why}");
+}

@@ -3,17 +3,18 @@
 //!
 //! Select: a click selects a note (`⇧` or `⌘` adds it or takes it out), a drag from empty
 //! space draws a rubber band, a drag on a note moves the selected notes in time and pitch
-//! (`⌥` copies them, `⌘` suspends snap), a drag on a note's end resizes them; `⇧`
-//! double-click selects every note of that pitch from there to the item's end (I-3).
+//! (`⌥` copies them, `⌘` suspends snap), a drag on a note's end resizes them, and with `⌥`
+//! or the Stretch tool stretches them together (I-8); `⇧` double-click selects every note
+//! of that pitch from there to the item's end (I-3).
 //! Draw: a press adds a note a grid step long, a drag sets its length; in the drum grid a
 //! press toggles a hit on the grid, a drag paints (or clears) the row. Erase deletes what it
 //! touches; Split cuts a note at the pointer. Tools that have nothing to do with notes work
 //! as Select does. Mute mutes the note it is pressed on, or unmutes it.
 
 use super::{EditorLayout, Placed, pitch_name};
-use crate::app::{App, DRAW, ERASE, MUTE, SPLIT};
+use crate::app::{App, DRAW, ERASE, MUTE, SPLIT, STRETCH};
 use eframe::egui::{self, CursorIcon, Modifiers, Pos2, Rect};
-use moody_model::{Item, ItemId, Key, Scale};
+use moody_model::{Item, ItemId, Key, Note, Scale};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -39,13 +40,15 @@ pub(super) enum Release {
 
 pub(super) enum EdPress {
     None,
-    /// Notes moved, copied or resized: `which` are their places as at the press, `grabbed`
-    /// the one pressed.
+    /// Notes moved, copied, resized or stretched: `which` are their places as at the press,
+    /// `grabbed` the one pressed. With `stretch` the edge taken is the selection's: its
+    /// other end stays and the notes scale between (I-8).
     Notes {
         at: Pos2,
         grabbed: Placed,
         which: Vec<usize>,
         edge: Edge,
+        stretch: bool,
         copy: bool,
         moved: bool,
         release: Release,
@@ -75,11 +78,12 @@ pub(super) enum EdPress {
         which: Vec<usize>,
     },
     /// A velocity bar dragged: `grabbed`'s velocity follows the pointer, the others of
-    /// `which` change by as much.
+    /// `which` change by as much; with `tilt` they tilt about the middle of their time (I-9).
     Velocity {
         grabbed: usize,
         base: u8,
         which: Vec<usize>,
+        tilt: bool,
     },
     /// The playhead dragged along the ruler.
     Ruler,
@@ -96,6 +100,16 @@ fn beats_csv(beats: &[f64]) -> String {
 /// The velocity a height in the lane sets.
 fn velocity_at(layout: &EditorLayout, y: f32) -> u8 {
     ((layout.velocity.bottom() - y) / layout.velocity.height() * 127.0).round().clamp(1.0, 127.0) as u8
+}
+
+/// Where note `n` is among the notes `which` of `item` by when they start: −1 the first,
+/// 1 the last, as `note.tilt_velocity` leans them. None when they all start together.
+fn lean_of(item: &Item, which: &[usize], n: usize) -> Option<f64> {
+    let notes = &item.midi()?.clip.notes;
+    let starts = || which.iter().filter_map(|n| notes.get(*n)).map(|n| n.at);
+    let (first, last) = (starts().min()?, starts().max()?);
+    let at = notes.get(n)?.at;
+    (first != last).then(|| 2.0 * (at - first) as f64 / (last - first) as f64 - 1.0)
 }
 
 impl App {
@@ -193,6 +207,7 @@ impl App {
             self.session.cancel_preview();
             self.editor.press = EdPress::None;
             self.editor.label = None;
+            self.editor.anchor = None;
         }
         self.settle(result, before);
     }
@@ -337,7 +352,7 @@ impl App {
             return self.select_notes(id, notes);
         }
         if layout.velocity.contains(p) {
-            return self.press_velocity(p, layout, &item);
+            return self.press_velocity(p, layout, &item, mods);
         }
         if !layout.notes.contains(p) {
             return;
@@ -410,7 +425,20 @@ impl App {
             Edge::Body
         };
         let which = self.selected_notes(id);
-        self.editor.press = EdPress::Notes { at: p, grabbed: n, which, edge, copy: mods.alt, moved: false, release };
+        // Several selected notes stretch together by an end (I-8): with the Stretch tool, as
+        // an item's edge does in the timeline, or with ⌥; a plain drag resizes each as before.
+        let several = which.len() > 1;
+        let (edge, stretch) = match (layout.drums, edge) {
+            // A hit has no ends to take: with the tool the first hit is the start, any other the end.
+            (true, _) if self.tool == STRETCH && several => {
+                let notes = self.session.project().item(id).and_then(|p| p.item.midi().map(|m| m.clip.clone()));
+                let first = notes.and_then(|c| which.iter().filter_map(|n| c.notes.get(*n)).map(|n| n.at).min());
+                (if first == Some(n.note.at) { Edge::Start } else { Edge::End }, true)
+            }
+            (false, Edge::Start | Edge::End) => (edge, several && (self.tool == STRETCH || mods.alt)),
+            _ => (edge, false),
+        };
+        self.editor.press = EdPress::Notes { at: p, grabbed: n, which, edge, stretch, copy: mods.alt, moved: false, release };
     }
 
     fn press_draw(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, snap: bool) {
@@ -499,7 +527,7 @@ impl App {
         }
     }
 
-    fn press_velocity(&mut self, p: Pos2, layout: &EditorLayout, item: &Item) {
+    fn press_velocity(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, mods: Modifiers) {
         let selected = self.selected_notes(item.id);
         // The bar nearest the pointer, a selected one first where two are as near.
         let near = layout.bars.iter().filter(|(_, r)| (r.center().x - p.x).abs() <= 4.0);
@@ -515,14 +543,25 @@ impl App {
             vec![n]
         };
         let base = item.midi().and_then(|m| m.clip.notes.get(n)).map_or(100, |note| note.vel);
-        self.editor.press = EdPress::Velocity { grabbed: n, base, which };
+        // ⌥ tilts several (I-9); notes that start together have nothing to tilt between.
+        let tilt = mods.alt && lean_of(item, &which, n).is_some();
+        self.editor.press = EdPress::Velocity { grabbed: n, base, which, tilt };
         self.drag_velocity(p, layout);
     }
 
     fn drag_velocity(&mut self, p: Pos2, layout: &EditorLayout) {
-        let (Some(id), EdPress::Velocity { grabbed, base, which }) = (layout.item, &self.editor.press) else { return };
+        let (Some(id), EdPress::Velocity { grabbed, base, which, tilt }) = (layout.item, &self.editor.press) else { return };
         let v = velocity_at(layout, p.y);
         let notes = csv(which);
+        let lean = self.editor_rest_item(id).and_then(|item| lean_of(&item, which, *grabbed)).filter(|_| *tilt);
+        if let Some(lean) = lean {
+            // The bar taken follows the pointer; one near the middle, which a tilt hardly
+            // moves, tilts as one a quarter of the way out would.
+            let lean = if lean.abs() < 0.25 { 0.25f64.copysign(lean) } else { lean };
+            let by = ((v as f64 - *base as f64) / lean).round().clamp(-126.0, 126.0);
+            self.editor.label = Some(format!("Tilt {by:+}"));
+            return self.editor_preview("note.tilt_velocity", json!({ "item": id.to_string(), "notes": notes, "by": by }));
+        }
         let args = match which.len() {
             1 => json!({ "item": id.to_string(), "notes": grabbed.to_string(), "velocity": v }),
             _ => json!({ "item": id.to_string(), "notes": notes, "by": v as i64 - *base as i64 }),
@@ -574,13 +613,16 @@ impl App {
     }
 
     fn drag_notes(&mut self, p: Pos2, layout: &EditorLayout, id: ItemId, snap: bool) {
-        let EdPress::Notes { at, grabbed, which, edge, copy, moved, .. } = &mut self.editor.press else { return };
+        let EdPress::Notes { at, grabbed, which, edge, stretch, copy, moved, .. } = &mut self.editor.press else { return };
         *moved |= (p - *at).length() > 3.0;
         if !*moved {
             return;
         }
-        let (at, grabbed, which, edge, copy) = (*at, *grabbed, which.clone(), *edge, *copy);
+        let (at, grabbed, which, edge, stretch, copy) = (*at, *grabbed, which.clone(), *edge, *stretch, *copy);
         let Some(item) = self.editor_rest_item(id) else { return };
+        if stretch {
+            return self.stretch_notes(p, layout, &item, (at, grabbed, edge), &which, snap);
+        }
         let dt = layout.time_at(p.x) - layout.time_at(at.x);
         let notes = csv(&which);
         let tempo = self.tempo();
@@ -610,6 +652,41 @@ impl App {
         }
     }
 
+    /// Several notes stretched together (I-8): the end taken (`at`, of the note `grabbed`)
+    /// follows the pointer on the grid, the other end of the selection stays where it is,
+    /// and the notes' starts and lengths scale between.
+    fn stretch_notes(
+        &mut self,
+        p: Pos2,
+        layout: &EditorLayout,
+        item: &Item,
+        (at, grabbed, edge): (Pos2, Placed, Edge),
+        which: &[usize],
+        snap: bool,
+    ) {
+        let Some(midi) = item.midi() else { return };
+        let tempo = self.editor_tempo(item.id);
+        let secs = |tick: i64| midi.secs_of(item.start, tick as f64, &tempo);
+        let notes = || which.iter().filter_map(|n| midi.clip.notes.get(*n));
+        // A hit's start stands for it: its length is not shown.
+        let end = |n: &Note| if layout.drums { n.at } else { n.end() };
+        let (anchor, taken) = match edge {
+            Edge::Start => (notes().map(end).max(), grabbed.note.at),
+            _ => (notes().map(|n| n.at).min(), end(&grabbed.note)),
+        };
+        let Some(anchor) = anchor.filter(|a| *a != taken) else { return };
+        let (anchor, taken) = (secs(anchor), secs(taken));
+        let to = self.place_on(taken + layout.time_at(p.x) - layout.time_at(at.x), snap, self.editor_grid());
+        let beats = |a: f64, b: f64| tempo.beat_at(b) - tempo.beat_at(a);
+        // Never through the anchor, nor to nothing.
+        let factor = (beats(anchor, to) / beats(anchor, taken)).clamp(1.0 / 64.0, 64.0);
+        self.editor.label = Some(format!("×{factor:.2} · {}", self.editor_position(to)));
+        self.editor.anchor = Some(anchor);
+        let anchor = self.beats_in(item, anchor);
+        let args = json!({ "item": item.id.to_string(), "notes": csv(which), "factor": factor, "anchor": anchor });
+        self.editor_preview("note.stretch", args);
+    }
+
     /// How many semitones a drag from `at` to `p` moves notes whose grabbed one is on
     /// `pitch`: rows in the piano roll, from one drum's row to another's in the drum grid;
     /// never so far that one of `which` would pass the highest or lowest pitch.
@@ -628,6 +705,7 @@ impl App {
     fn editor_release(&mut self, layout: &EditorLayout, mods: Modifiers) {
         let press = std::mem::replace(&mut self.editor.press, EdPress::None);
         self.editor.label = None;
+        self.editor.anchor = None;
         let Some(id) = layout.item else { return };
         match press {
             EdPress::Notes { moved: false, release, grabbed, .. } => match release {

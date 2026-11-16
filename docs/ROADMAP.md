@@ -1144,7 +1144,10 @@ Requirements: X-4, X-6 (rest), X-9, A-8, A-9, O-1…O-3, O-5, O-6.
 - A display of useful shortcuts for the place the pointer is in (A-15).
 - The manual as a website (A-16). Needs a site generator: an install to agree on first.
   The guide on ducking will show what Moody still lacks for it.
-- MIDI: stretching several selected notes (I-8) and velocity tools on a selection (I-9).
+- MIDI: stretching several selected notes (I-8) and velocity tools on a selection (I-9):
+  done (DESIGN §10). The Stretch tool or `⌥` on a selected note's end stretches the
+  selection; raise, lower, level and tilt are actions, `⌥↑`/`⌥↓`, and an `⌥`-drag in the
+  velocity lane. How the drags feel under a hand has not been tried.
   Import and export of `.mid` are done (I-7, M5): export from the menu, import by drop or *Import…*.
 
 ## M7 — Later

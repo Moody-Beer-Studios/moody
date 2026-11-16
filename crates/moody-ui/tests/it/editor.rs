@@ -741,3 +741,133 @@ fn the_drum_grid_s_keys_duplicate_and_mute_hits_and_s_says_hits_have_no_length()
     assert_eq!(rig.notes_of(id), before);
     assert_eq!(rig.items(1).len(), 1, "nor is the item split");
 }
+
+/// The right end of note `n`, where a press takes its end.
+fn end_of(rig: &Rig, n: usize) -> Pos2 {
+    let r = rig.editor().note(n).unwrap();
+    Pos2::new(r.right() - 2.0, r.center().y)
+}
+
+/// The C and A minor chords of `chords`, a bar each, all selected.
+fn two_chords(test: &str) -> (Rig, ItemId) {
+    let (mut rig, id) = keys(test, Clip::new(chords().notes[..6].to_vec(), Vec::new()));
+    rig.key(Key::A, CMD);
+    (rig, id)
+}
+
+#[test]
+fn the_stretch_tool_on_a_selected_note_s_end_stretches_the_selected_notes_together() {
+    let (mut rig, id) = two_chords("editor-stretch");
+    rig.key(Key::Num8, NONE);
+    // The end of an A minor note, at the end of bar 2, to the end of bar 3.
+    let from = end_of(&rig, 3);
+    let to = Pos2::new(rig.editor().x_of(3.0 * BAR) - 2.0, from.y);
+    rig.press(from, NONE);
+    rig.move_to(from + (to - from) * 0.5, NONE);
+    rig.move_to(to, NONE);
+    assert!(rig.shows("×1.50 · 4.1.1"), "the drag says the factor and where the end is: {:?}", rig.texts_in(rig.editor().notes));
+    rig.look_at("stretching", rig.editor().zone);
+    rig.release(to, NONE);
+    let notes: Vec<(i64, i64)> = rig.notes_of(id).iter().map(|n| (n.0, n.1)).collect();
+    assert_eq!(notes[0], (0, 6 * PPQ), "the first chord starts where it did, half as long again");
+    assert_eq!(notes[3], (6 * PPQ, 6 * PPQ), "the second starts where the first ends, and ends on bar 4");
+    assert_eq!(rig.selected_notes(id).len(), 6);
+    assert_eq!(rig.undo_title().as_deref(), Some("Stretch notes"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.notes_of(id)[3], (4 * PPQ, 4 * PPQ, 57, 95), "one step");
+}
+
+#[test]
+fn option_on_an_end_stretches_toward_the_other_end_and_a_plain_drag_still_resizes_each_note() {
+    let (mut rig, id) = two_chords("editor-stretch-alt");
+    // The start of the selection, with ⌥, a bar later: its end stays.
+    let r = rig.editor().note(0).unwrap();
+    let from = Pos2::new(r.left() + 2.0, r.center().y);
+    let to = Pos2::new(rig.editor().x_of(BAR) + 2.0, from.y);
+    rig.drag(from, to, ALT);
+    let notes: Vec<(i64, i64)> = rig.notes_of(id).iter().map(|n| (n.0, n.1)).collect();
+    assert_eq!((notes[0], notes[3]), ((4 * PPQ, 2 * PPQ), (6 * PPQ, 2 * PPQ)), "halved toward the end of bar 2");
+    assert_eq!(rig.undo_title().as_deref(), Some("Stretch notes"));
+    assert_eq!(rig.notes_of(id).len(), 6, "⌥ on an end copies nothing");
+    rig.key(Key::Z, CMD);
+    // Without ⌥ every selected note's end moves by as much, as before.
+    let from = end_of(&rig, 3);
+    let to = Pos2::new(rig.editor().x_of(1.5 * BAR) - 2.0, from.y);
+    rig.drag(from, to, NONE);
+    let notes: Vec<(i64, i64)> = rig.notes_of(id).iter().map(|n| (n.0, n.1)).collect();
+    assert_eq!((notes[0], notes[3]), ((0, 2 * PPQ), (4 * PPQ, 2 * PPQ)), "each two beats shorter, none moved");
+    assert_eq!(rig.undo_title().as_deref(), Some("Resize notes"));
+}
+
+#[test]
+fn the_stretch_tool_spreads_selected_hits_of_the_drum_grid() {
+    let hits = [0, PPQ, 2 * PPQ].map(|at| Note::new(at, PPQ / 4, 36, 100));
+    let (mut rig, id) = keys("editor-stretch-drums", Clip::new(hits.to_vec(), vec![]));
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    rig.key(Key::A, CMD);
+    rig.key(Key::Num8, NONE);
+    // The last hit, from beat 3 to beat 5: the first stays, the middle one lands between.
+    rig.drag(rig.on_note(2), rig.in_editor(2.0, 36), NONE);
+    let starts: Vec<i64> = rig.notes_of(id).iter().map(|n| n.0).collect();
+    assert_eq!(starts, [0, 2 * PPQ, 4 * PPQ], "{}", rig.app.message());
+    assert_eq!(rig.undo_title().as_deref(), Some("Stretch notes"));
+    // The first hit taken: the last stays.
+    rig.drag(rig.on_note(0), rig.in_editor(1.0, 36), NONE);
+    let starts: Vec<i64> = rig.notes_of(id).iter().map(|n| n.0).collect();
+    assert_eq!(starts, [2 * PPQ, 3 * PPQ, 4 * PPQ]);
+}
+
+#[test]
+fn option_arrows_raise_and_lower_velocities_and_the_palette_levels_and_tilts_them() {
+    let (mut rig, id) = keys("editor-velocity-tools", chords());
+    let velocity = |rig: &Rig, n: usize| rig.notes_of(id)[n].3;
+    // One note of each bar: 110, 95, 80, 65.
+    for (n, modifiers) in [(0, NONE), (3, SHIFT), (6, SHIFT), (9, SHIFT)] {
+        rig.click(rig.on_note(n), modifiers);
+    }
+    rig.key(Key::ArrowUp, ALT);
+    assert_eq!([0, 3, 6, 9].map(|n| velocity(&rig, n)), [111, 96, 81, 66]);
+    assert_eq!(rig.notes_of(id)[0].2, 60, "⌥↑ is not a semitone up");
+    assert_eq!(rig.undo_title().as_deref(), Some("Raise or lower note velocities"));
+    let down = Modifiers { alt: true, shift: true, ..NONE };
+    rig.key(Key::ArrowDown, down);
+    assert_eq!([0, 3, 6, 9].map(|n| velocity(&rig, n)), [101, 86, 71, 56], "⇧ is ten");
+    rig.palette("Tilt note velocities", &["15"]);
+    assert_eq!([0, 3, 6, 9].map(|n| velocity(&rig, n)), [86, 81, 76, 71], "{}", rig.app.message());
+    rig.palette("Level note velocities", &[]);
+    assert_eq!([0, 3, 6, 9].map(|n| velocity(&rig, n)), [79, 79, 79, 79], "{}", rig.app.message());
+    assert_eq!(velocity(&rig, 1), 105, "the others are as they were");
+}
+
+#[test]
+fn option_drag_in_the_velocity_lane_tilts_the_selected_notes() {
+    let (mut rig, id) = keys("editor-velocity-tilt", chords());
+    let velocity = |rig: &Rig, n: usize| rig.notes_of(id)[n].3;
+    // One note of each of the first three bars: 110, 95, 80.
+    for (n, modifiers) in [(0, NONE), (3, SHIFT), (6, SHIFT)] {
+        rig.click(rig.on_note(n), modifiers);
+    }
+    // The last one's bar, 20 up: the first comes down by as much, the middle one stays.
+    let e = rig.editor();
+    let x = e.bar(6).unwrap().center().x;
+    rig.press(Pos2::new(x, e.velocity_y(80)), ALT);
+    rig.move_to(Pos2::new(x, e.velocity_y(100)), ALT);
+    assert!(rig.shows("Tilt +20"), "the drag says the tilt: {:?}", rig.texts_in(rig.editor().zone));
+    rig.look_at("tilting", rig.editor().velocity.expand(24.0));
+    rig.release(Pos2::new(x, e.velocity_y(100)), ALT);
+    assert_eq!([0, 3, 6].map(|n| velocity(&rig, n)), [90, 95, 100]);
+    assert_eq!(rig.undo_title().as_deref(), Some("Tilt note velocities"));
+    // The first one's bar taken instead: it follows the pointer too, and the slope turns back.
+    let e = rig.editor();
+    let x = e.bar(0).unwrap().center().x;
+    rig.drag(Pos2::new(x, e.velocity_y(90)), Pos2::new(x, e.velocity_y(110)), ALT);
+    assert_eq!([0, 3, 6].map(|n| velocity(&rig, n)), [110, 95, 80]);
+    // Notes of one chord start together: ⌥ has nothing to tilt, and they move as without it.
+    rig.click(rig.on_note(0), NONE);
+    rig.click(rig.on_note(1), SHIFT);
+    let e = rig.editor();
+    let x = e.bar(0).unwrap().center().x;
+    rig.drag(Pos2::new(x, e.velocity_y(110)), Pos2::new(x, e.velocity_y(100)), ALT);
+    assert_eq!([0, 1].map(|n| velocity(&rig, n)), [100, 95]);
+    assert_eq!(rig.undo_title().as_deref(), Some("Set note velocity"));
+}

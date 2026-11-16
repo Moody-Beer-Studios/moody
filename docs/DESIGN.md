@@ -1066,8 +1066,9 @@ All editing is non-destructive: items are windows onto immutable source files.
   selects every note of that pitch from the clicked one to the item's end (I-3). Draw: a
   press adds a note a grid step long in the step under the pointer, a drag sets its
   length; inside the item only. Erase deletes what it touches; Split cuts a note at the
-  snapped pointer; Mute mutes the note it is pressed on, or unmutes it. Range, Glue,
-  Stretch and Listen work as Select. Each gesture is one undo step of a note action,
+  snapped pointer; Mute mutes the note it is pressed on, or unmutes it. Stretch stretches
+  several selected notes by an end (below) and is Select otherwise. Range, Glue and Listen
+  work as Select. Each gesture is one undo step of a note action,
   previewed while dragged so that it is heard while playing.
 - **The velocity lane** under the notes: a bar a note at its start. A drag on a bar sets
   that note's velocity to the height; with several selected notes and a selected bar
@@ -1076,8 +1077,29 @@ All editing is non-destructive: items are windows onto immutable source files.
   one is picked first.
 - **Keys**, while the last press was in the editor (the keymap's `when = "editor"`): Delete
   and Backspace delete the selected notes, ↑/↓ a semitone (`⇧` an octave), ←/→ a grid step
-  (`⇧` a bar), `⌘A` selects every note, `Q` quantizes the selected notes (or all) to the
+  (`⇧` a bar), `⌥↑`/`⌥↓` raise and lower velocities, `⌘A` selects every note, `Q` quantizes the selected notes (or all) to the
   editor's grid at the head's strength. A press elsewhere gives the keys back.
+- **Stretching several notes (I-8).** With several notes selected, a drag on a selected
+  note's end with the Stretch tool (`8`, as an item's edge is stretched in the timeline;
+  held, the key borrows the tool) or with `⌥` scales their starts and lengths together:
+  the end taken follows the pointer on the grid (`⌘` suspends snap), the other end of the
+  selection stays (the first note's start for a right end, the last note's end for a left
+  one) and is marked by a line while dragging; the label says the factor and where the
+  end is ("×1.50 · 4.1.1"). A plain drag on an end resizes each selected note by as much,
+  as before. In the drum grid, where hits have no ends, the Stretch tool on a selected hit
+  spreads the hits: the first hit taken, the last one's start stays; any other taken, the
+  first one's. *Stretch notes* (`note.stretch`, a factor, and the beat that stays) does it
+  from the palette.
+- **Velocity tools (I-9)**, on the selected notes in both views: *Raise or lower note
+  velocities* (`note.adjust_velocity`; `⌥↑`/`⌥↓` by 1, with `⇧` by 10), *Level note
+  velocities* (`note.level_velocity`: to their mean, or part of the way by a percentage)
+  and *Tilt note velocities* (`note.tilt_velocity`: the last note up by an amount and the
+  first down by as much, or the reverse, evenly between by when the notes start, so the
+  middle of their time stays). All are held at 1 to 127. In the velocity lane a drag on a
+  selected bar moves all selected by as much, and with `⌥` tilts them: the bar taken
+  follows the pointer, the label says the tilt ("Tilt +20"); a bar near the middle, which
+  a tilt hardly moves, tilts as one a quarter of the way out would. Notes that start
+  together have nothing to tilt between: `⌥` then moves them as without it.
 - **Keys the Editor shares with the timeline.** While notes of its item are selected,
   `⌘X` and `⌘C` cut and copy them (*Cut notes*, *Copy notes*), `⌘D` duplicates them right
   after themselves (by the selection's length, as `⌘D` does items; the copies are
@@ -1102,8 +1124,9 @@ All editing is non-destructive: items are windows onto immutable source files.
   the `⌥`-drag; `note.duplicate`, right after themselves), *Split notes* (`note.split`, at
   a beat, or at the cursor), *Cut*, *Copy* and *Paste notes* (`note.cut`, `note.copy`,
   `note.paste`), *Glue notes* (`note.glue`), *Mute or unmute notes* (`note.toggle_mute`),
-  *Add notes* (`note.add_many`, one pitch at several beats: a painted drum row), and *Set
-  the drum map* (`track.set_drum_map`).
+  *Stretch notes* (`note.stretch`), the velocity tools above, *Add notes* (`note.add_many`,
+  one pitch at several beats: a painted drum row), and *Set the drum map*
+  (`track.set_drum_map`).
 - **The drum grid** (I-2): a track that names a drum map (`drum_map` in its properties,
   saved, set with *Set the drum map* or the editor's head, undoable) shows a grid rather
   than a piano roll: rows named by the map in its order, then a row for each other pitch

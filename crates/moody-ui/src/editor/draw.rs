@@ -94,6 +94,10 @@ impl App {
         self.draw_editor_ruler(painter, layout);
         self.draw_editor_rows(painter, layout, &item);
         self.draw_editor_notes(painter, layout, &item);
+        // A stretch's anchor: the end of the selection that stays.
+        if let Some(x) = self.editor.anchor.map(|at| layout.x_of(at).round()).filter(|x| layout.notes.x_range().contains(*x)) {
+            painter.line_segment([pos2(x, layout.notes.top()), pos2(x, layout.notes.bottom())], Stroke::new(1.0, t.text));
+        }
         self.draw_editor_velocity(painter, layout, &item);
         // The playhead, through the ruler, the notes and the velocity lane.
         let x = layout.x_of(self.cursor()).round();

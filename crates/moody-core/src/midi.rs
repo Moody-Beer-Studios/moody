@@ -73,6 +73,29 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("velocity", "1 to 127; 0 keeps each note's own and only adds `by`", Some(0.0)),
         Param::num("by", "Added to each velocity", Some(0.0)),
     ];
+    // What the palette asks comes first: it starts in the first field.
+    const BY: &[Param] = &[Param::num("by", "Added to each velocity; negative lowers", None), ITEM, NOTES];
+    const LEVEL: &[Param] =
+        &[Param::num("amount", "How far toward their mean, percent: 100 makes them all alike", Some(100.0)), ITEM, NOTES];
+    const TILT: &[Param] = &[
+        Param::num(
+            "by",
+            "Added to the last note and taken from the first, evenly between by when they start; negative tilts down",
+            None,
+        ),
+        ITEM,
+        NOTES,
+    ];
+    const STRETCH: &[Param] = &[
+        Param::num("factor", "2 is twice as long, 0.5 half", None),
+        Param::num(
+            "anchor",
+            "The beat that stays in place, from the item's start; absent is the first note's start",
+            Some(f64::NAN),
+        ),
+        ITEM,
+        NOTES,
+    ];
     const QUANTIZE: &[Param] = &[
         ITEM,
         NOTES,
@@ -243,6 +266,59 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                 })
             })
         }),
+        edit("note.adjust_velocity", "Raise or lower note velocities", TIMELINE, BY, has_notes, |t, a| {
+            let by = whole(a.num("by"), "velocity")?;
+            change(t, a, |_, clip, chosen| {
+                edit_notes(clip, chosen, |n| Ok(Note { vel: velocity(n.vel as f64 + by as f64), ..n }))
+            })
+        }),
+        edit("note.level_velocity", "Level note velocities", TIMELINE, LEVEL, has_notes, |t, a| {
+            let amount = a.num("amount");
+            if !(0.0..=100.0).contains(&amount) {
+                return Err(Error::Refused("the amount is 0 to 100 percent".into()));
+            }
+            change(t, a, |_, clip, chosen| {
+                let all: Vec<f64> = chosen.iter().filter_map(|n| clip.notes.get(*n)).map(|n| n.vel as f64).collect();
+                let mean = all.iter().sum::<f64>() / all.len().max(1) as f64;
+                edit_notes(clip, chosen, |n| {
+                    Ok(Note { vel: velocity(n.vel as f64 + (mean - n.vel as f64) * amount / 100.0), ..n })
+                })
+            })
+        }),
+        edit("note.tilt_velocity", "Tilt note velocities", TIMELINE, TILT, has_notes, |t, a| {
+            let by = a.num("by");
+            if !(-126.0..=126.0).contains(&by) {
+                return Err(Error::Refused("a tilt is by at most 126 either way".into()));
+            }
+            change(t, a, |_, clip, chosen| {
+                let starts = || chosen.iter().filter_map(|n| clip.notes.get(*n)).map(|n| n.at);
+                let (first, last) = (starts().min().unwrap_or(0), starts().max().unwrap_or(0));
+                if first == last {
+                    return Err(Error::Refused(
+                        "the selected notes start together: there is no first and last to tilt between".into(),
+                    ));
+                }
+                // The middle of the time between them stays: −by at the first, +by at the last.
+                let lean = |at: i64| 2.0 * (at - first) as f64 / (last - first) as f64 - 1.0;
+                edit_notes(clip, chosen, |n| Ok(Note { vel: velocity(n.vel as f64 + by * lean(n.at)), ..n }))
+            })
+        }),
+        edit("note.stretch", "Stretch notes", TIMELINE, STRETCH, has_notes, |t, a| {
+            let (factor, anchor) = (a.num("factor"), a.num("anchor"));
+            if !(factor > 0.0 && factor <= 64.0) {
+                return Err(Error::Refused("a stretch is by more than 0 and at most 64: 2 is twice as long".into()));
+            }
+            change(t, a, |first, clip, chosen| {
+                let start = chosen.iter().filter_map(|n| clip.notes.get(*n)).map(|n| n.at).min().unwrap_or(0);
+                let anchor = if anchor.is_nan() { start } else { first.round() as i64 + ticks(anchor) };
+                // Starts and ends are scaled, so notes that touched still touch.
+                let scaled = |tick: i64| anchor + ((tick - anchor) as f64 * factor).round() as i64;
+                edit_notes(clip, chosen, |n| {
+                    let at = scaled(n.at);
+                    Ok(Note { at, len: (scaled(n.end()) - at).max(1), ..n })
+                })
+            })
+        }),
         edit("note.quantize", "Quantize notes", TIMELINE, QUANTIZE, has_notes, |t, a| {
             let (grid, strength, ends) = (a.num("grid"), a.num("strength"), a.flag("ends"));
             if !(grid > 0.0 && grid <= 16.0) {
@@ -344,6 +420,10 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("note.move", "drag notes, shift notes, nudge notes, midi"),
     ("note.resize", "note length, lengthen, shorten, legato, midi"),
     ("note.set_velocity", "dynamics, loudness, accent, midi"),
+    ("note.adjust_velocity", "louder, softer, quieter, dynamics, accent, midi"),
+    ("note.level_velocity", "even out, flatten, same velocity, compress dynamics, average, midi"),
+    ("note.tilt_velocity", "crescendo, diminuendo, ramp, slope, fade notes, dynamics, midi"),
+    ("note.stretch", "scale notes, double time, half time, lengthen, shorten, compress, expand, midi"),
     ("note.quantize", "snap notes, timing, fix timing, groove, grid, midi"),
     ("note.transpose", "pitch, octave, key, semitone, midi"),
     ("note.select", "pick notes, midi"),
@@ -381,6 +461,11 @@ fn selected_midi(project: &Project, items: &BTreeSet<ItemId>) -> Option<ItemId> 
         (Some(id), None) => Some(*id),
         _ => None,
     }
+}
+
+/// A velocity worked out as a number, as a note holds it: whole, 1 to 127.
+fn velocity(v: f64) -> u8 {
+    v.round().clamp(1.0, 127.0) as u8
 }
 
 /// Beats as whole ticks.
