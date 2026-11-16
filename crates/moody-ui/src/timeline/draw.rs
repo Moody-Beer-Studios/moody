@@ -447,13 +447,9 @@ impl App {
             let at = pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0);
             later.names.push((r, at, label, if quiet { self.theme.dim } else { self.theme.text }, body));
         }
-        if selected && loose {
-            // Outlined all round, so that it reads as an item of its own beside the comps.
+        if selected {
+            // Outlined all round, along its rounded corners.
             lane_clip.rect_stroke(r, 4.0, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);
-        } else if selected {
-            for y in [r.top(), r.bottom()] {
-                lane_clip.line_segment([pos2(r.left(), y), pos2(r.right(), y)], Stroke::new(1.0, self.theme.accent));
-            }
         }
     }
 
