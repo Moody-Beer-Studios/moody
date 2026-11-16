@@ -75,12 +75,13 @@ Project
 ├─ compositions[]
 │   ├─ tempo map    points (step | ramp), signatures
 │   ├─ sections[]   name, colour, range
+│   ├─ arrangements[]  name, the sections played in order (by id)   — to come, O-3
 │   ├─ sets[]       visibility sets: name, the tracks shown (by id)
 │   ├─ groups[]     edit groups: name, the tracks edited as one (by id)
 │   ├─ tracks[]     tree; each: name, colour, format, input, output, fx[], sends[],
 │   │   │           fader, pan, phase, frozen
 │   │   ├─ lanes[]  takes
-│   │   │   └─ items[]   source ref | MIDI (notes, events in ticks) | click pattern | composition ref
+│   │   │   └─ items[]   source ref | MIDI (notes, events in ticks) | click pattern
 │   │   │                position, length, offset, gain, fades, warp markers, timebase
 │   │   ├─ comp[]   (range → lane, the crossfades at its edges)
 │   │   ├─ comps[]  id, start, end, level, fade in and out, the take items in it (by id)
@@ -96,8 +97,10 @@ Decisions:
 - **Sources are immutable.** Editing never rewrites an audio file.
 - **Takes are lanes, comps are ranges.** There is no operation in the model that splits an
   item as a side effect, so P2 is enforced by construction.
-- **Compositions as item sources** make nesting a property of the model, not a feature
-  bolted on.
+- **One timeline a project.** Arrangements (DESIGN §15) are lists of its sections, not
+  timelines of their own: there is one set of tracks and one mix. The document still keeps
+  its timeline in a list of one, `compositions[]`, from the earlier plan of several; that
+  list is to go, its fields moving up into the project.
 
 ## 5. Time
 

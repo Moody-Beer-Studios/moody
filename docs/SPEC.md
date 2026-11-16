@@ -172,17 +172,19 @@ marked *(UI)*.
 | N-7 | Rendering runs in the background; the project stays editable | 4 |
 | N-8 | `moody render` produces bit-identical output to the GUI for the same preset | 4 |
 
-## 12. Notes, compositions, assistant
+## 12. Notes, arrangements, assistant
 
 | Id | Requirement | M |
 |---|---|---|
 | O-1 | Notes on time points, ranges, items and tracks; threaded; resolvable | 6 |
 | O-2 | Notes stored append-only so concurrent additions from two machines merge | 6 |
-| O-3 | Multiple compositions per project; switch between them | 6 |
-| O-4 | A composition placed as an item in another, staying live | 7 |
+| O-3 | Arrangements: a named, ordered list of the project's sections, a section as often as wanted; several per project, beside the timeline as it lies | 6 |
+| O-4 | An arrangement plays without being applied: playback jumps from the end of one entry to the start of the next | 6 |
 | O-5 | MCP server exposing describe, query, analyse, run action, propose, render | 6 |
 | O-6 | Proposals render as a ghost edit, can be auditioned, and apply as one undo step | 6 |
 | O-7 | `item.align_to_track` works with no model present | 5 |
+| O-8 | Applying an arrangement rebuilds the timeline in its order, as one undo step; what cannot be kept whole (an automation curve or an item across a section's edge) is done as well as can be and said | 6 |
+| O-9 | The render and the `.mid` export take an arrangement as what to render, beside the whole project, the sections and the selection | 6 |
 
 ## 13. Storage
 
@@ -292,7 +294,7 @@ count_in_bars = 2
 | Comments on items and ranges | O-1, O-2 |
 | Phase invert; mono switch not rendered | T-4, X-8 |
 | Render item with FX; reversed reverb | D-12, D-13 |
-| After-Effects-style comps | O-3, O-4 |
+| Arrangements of sections, for song structures and setlists | O-3, O-4, O-8, O-9 |
 | Level matching of split items | D-11 |
 | Themable, hackable | A-7, ARCHITECTURE §12 |
 | Trackpad friendly, clean, quick to start | B-1…B-3, §14 |

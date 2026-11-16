@@ -1745,16 +1745,46 @@ carry an author and timestamp, show as pins in the timeline and as a list in the
 and can be resolved. They are stored append-only next to the project so two band members
 adding notes through a synced folder do not conflict.
 
-## 15. Compositions
+## 15. Arrangements
 
-A project contains one or more **compositions** (timelines). A composition can be placed as
-an item inside another one and stays live. This gives:
+A project is one timeline: one set of tracks, one mix. An **arrangement** is a named,
+ordered list of that timeline's sections (§9), a section as often as wanted. A project
+keeps several beside the timeline as it lies, which is always there and needs no entry.
+This gives:
 
-- alternate arrangements of a song without copying the project,
-- a *set* composition that strings songs together for a show,
-- pre-mixed sub-sections (a vocal stack) collapsed to one item.
+- song structures tried against each other while a demo is being written (a second
+  chorus doubled, the bridge left out), without moving anything,
+- a setlist: each song a section, an arrangement the order of a show,
+- a choice in the render and in the `.mid` export: an arrangement is rendered as it would
+  play (O-9).
 
-The data model has compositions from day one; the UI for nesting arrives later.
+It replaces the earlier plan of several timelines in a project, one placed in another as
+an item: those need a mix of their own each, or a second way to share one, and what a
+timeline placed in another puts out (which part of it, through whose master) has no answer
+that is not a bounce. An arrangement has neither question.
+
+**Playing one** (O-4). With an arrangement chosen, playback runs through its entries in
+order and stops after the last. At the end of an entry the playhead jumps to the start of
+the next; to everything on a track that is a jump of the transport as any other:
+
+- what a plug-in still holds (a reverb's tail, a delay) rings on over the jump, as it does
+  when the transport is moved by hand: only what goes into the track jumps,
+- a note that is held at the jump is ended there; none is left hanging,
+- the tempo, the signature, automation and controllers take the values they have at the
+  place jumped to (controllers are chased as at any start),
+- two entries that follow each other on the timeline play through with no jump at all.
+
+**Applying one** (O-8) rebuilds the timeline in the arrangement's order with the range
+operations of §8, as one undo step: the sections are copied with their items, tempo,
+signatures, automation and notes, and what no entry names is left out. It is a tool for
+the time when a song's structure is still moving, so it does its best where a clean
+answer does not exist and says what it did: an automation curve cut at a section's edge
+keeps its value at the cut and loses its shape across it, an item that crosses an edge is
+split there. The arrangement applied becomes the timeline as it lies; the others still
+name their sections and stay usable.
+
+The arrangements are kept in the project, by the sections' ids: renaming or moving a
+section changes no arrangement, deleting one takes its entries out.
 
 ## 16. Assistant
 

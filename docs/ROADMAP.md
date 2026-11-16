@@ -1132,10 +1132,14 @@ Editor is switched for another panel.
 
 *Make it shareable and hackable.*
 
-Notes, multiple compositions, JSON-RPC API, Lua scripting, MCP server with proposals,
+Notes, arrangements of sections (played, applied and rendered), JSON-RPC API, Lua scripting, MCP server with proposals,
 remaining built-ins, AU hosting, FX chain and track templates, Windows and Linux polish.
 
-Requirements: X-4, X-6 (rest), X-9, A-8, A-9, O-1…O-3, O-5, O-6.
+Requirements: X-4, X-6 (rest), X-9, A-8, A-9, O-1…O-6, O-8, O-9.
+
+Before the arrangements: the document's list of compositions goes (a project is one
+timeline, DESIGN §15), its fields moving up into the project. It changes the file format,
+so it is done while no project has to be kept.
 
 ### From hands-on use
 
@@ -1157,8 +1161,8 @@ Requirements: X-4, X-6 (rest), X-9, A-8, A-9, O-1…O-3, O-5, O-6.
 
 ## M7 — Later
 
-Nested compositions in the UI (O-4), pitch editing (D-15), plugin sandboxing, parallel and
-anticipative processing, set / show mode built on compositions.
+Pitch editing (D-15), plugin sandboxing, parallel and anticipative processing, set / show
+mode built on arrangements.
 
 ---
 
