@@ -1073,8 +1073,11 @@ All editing is non-destructive: items are windows onto immutable source files.
 - **The velocity lane** under the notes: a bar a note at its start. A drag on a bar sets
   that note's velocity to the height; with several selected notes and a selected bar
   dragged, they all change by as much; a label says the value. Where notes start
-  together (a chord) their bars stand on one another; the tallest shows, and a selected
-  one is picked first.
+  together (a chord, several hits on a beat) their bars stand on one another. While any
+  note is selected, the bars of the selected notes are drawn last, over the others, in
+  full colour with a white cap at the top (the ink of a selected note's outline), and
+  the others are dimmed; a muted note's bar is dimmer still. A press takes a selected
+  bar first where bars stand together. With nothing selected the lane is as it was.
 - **Keys**, while the last press was in the editor (the keymap's `when = "editor"`): Delete
   and Backspace delete the selected notes, ↑/↓ a semitone (`⇧` an octave), ←/→ a grid step
   (`⇧` a bar), `⌥↑`/`⌥↓` raise and lower velocities, `⌘A` selects every note, `Q` quantizes the selected notes (or all) to the

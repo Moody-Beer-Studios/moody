@@ -178,7 +178,8 @@ pub struct EditorLayout {
     /// Room left of `scroll_t` in the drum grid: a hit at the very start is whole in it.
     pub lead: f32,
     /// The notes heard in the item that are in sight, by their place in its notes, with
-    /// where each is drawn and its velocity's bar.
+    /// where each is drawn and its velocity's bar. The bars are in the order they are
+    /// drawn: those of the selected notes last, over the others.
     pub notes_at: Vec<(usize, Rect)>,
     pub bars: Vec<(usize, Rect)>,
 }
@@ -533,6 +534,8 @@ impl App {
                 out.bars.push((p.index, Rect::from_min_max(pos2(x - 1.5, top), pos2(x + 2.5, velocity.bottom()))));
             }
         }
+        let selection = &self.session.view().selection.notes;
+        out.bars.sort_by_key(|(n, _)| selection.contains(&(item.id, *n)));
         out
     }
 

@@ -872,6 +872,34 @@ fn option_drag_in_the_velocity_lane_tilts_the_selected_notes() {
     assert_eq!(rig.undo_title().as_deref(), Some("Set note velocity"));
 }
 
+#[test]
+fn the_velocity_bars_of_selected_notes_are_drawn_over_the_others_and_taken_first() {
+    // A kick, a snare and a soft hat on beats 1 and 2, and a muted kick on beat 3.
+    let hit = |beat: i64, pitch: u8, vel: u8| Note::new(beat * PPQ, PPQ / 4, pitch, vel);
+    let mut notes: Vec<Note> = (0..2).flat_map(|beat| [hit(beat, 36, 110), hit(beat, 38, 125), hit(beat, 42, 50)]).collect();
+    notes.push(Note { mute: true, ..hit(2, 36, 110) });
+    notes.push(hit(2, 42, 50));
+    let (mut rig, id) = keys("editor-velocity-selected", Clip::new(notes, vec![]));
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    let hats: Vec<usize> = (0..8).filter(|n| rig.notes_of(id)[*n].2 == 42).collect();
+    let before: Vec<usize> = rig.editor().bars.iter().map(|(n, _)| *n).collect();
+    assert_eq!(before, (0..8).collect::<Vec<_>>(), "with nothing selected the bars are in the notes' order");
+    rig.look_at("none-selected", rig.editor().velocity.expand(6.0));
+    // The hats' row: their short bars stood behind the kick's and the snare's.
+    rig.click(rig.editor().row(42).unwrap().key.center(), NONE);
+    assert_eq!(rig.selected_notes(id), hats);
+    let drawn: Vec<usize> = rig.editor().bars.iter().map(|(n, _)| *n).collect();
+    assert_eq!(drawn[5..], hats[..], "the selected notes' bars are drawn last, over the others: {drawn:?}");
+    rig.look_at("hats-selected", rig.editor().velocity.expand(6.0));
+    // A press on the stack, above the hat's bar and inside the snare's, takes the hats.
+    let e = rig.editor();
+    let x = e.bar(hats[0]).unwrap().center().x;
+    rig.drag(Pos2::new(x, e.velocity_y(100)), Pos2::new(x, e.velocity_y(70)), NONE);
+    let velocities: Vec<u8> = rig.notes_of(id).iter().map(|n| n.3).collect();
+    assert_eq!(velocities, [110, 125, 70, 110, 125, 70, 110, 70], "the hats alone, all three");
+    assert_eq!(rig.selected_notes(id), hats, "and they stay selected");
+}
+
 /// A bar-long item in the drum grid with hi-hats on its first seven eighths, the row
 /// selected by its name.
 fn seven_hats(test: &str) -> (Rig, ItemId) {

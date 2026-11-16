@@ -26,6 +26,8 @@ fn note_ink(t: &Theme, vel: u8, in_key: bool) -> Color32 {
 
 /// How much of its ink a muted note keeps.
 const MUTED: f32 = 0.35;
+/// How much of its ink a velocity bar keeps while other notes are selected and its is not.
+const UNSELECTED: f32 = 0.45;
 
 impl App {
     pub(super) fn draw_editor(&self, painter: &Painter, layout: &EditorLayout, hover: Option<Pos2>) {
@@ -357,13 +359,26 @@ impl App {
         }
         let clip = painter.with_clip_rect(lane);
         let selection = &self.session.view().selection.notes;
+        let selected = |n: &usize| selection.contains(&(item.id, *n));
+        let any = layout.bars.iter().any(|(n, _)| selected(n));
+        // The layout has the selected bars last, so they are over those of the notes that
+        // start with them (a chord, several hits on a beat); the others step back while
+        // there is a selection.
         for (n, r) in &layout.bars {
-            let selected = selection.contains(&(item.id, *n));
+            let chosen = selected(n);
             let note = item.midi().and_then(|m| m.clip.notes.get(*n));
-            let ink = if selected { t.accent } else { note_ink(t, note.map_or(100, |note| note.vel), true) };
-            let ink = if note.is_some_and(|note| note.mute) { ink.gamma_multiply(MUTED) } else { ink };
+            let ink = if chosen { t.accent } else { note_ink(t, note.map_or(100, |note| note.vel), true) };
+            let ink = if any && !chosen { ink.gamma_multiply(UNSELECTED) } else { ink };
+            let muted = note.is_some_and(|note| note.mute);
+            let ink = if muted { ink.gamma_multiply(MUTED) } else { ink };
             clip.rect_filled(*r, 1.0, ink);
-            clip.circle_filled(pos2(r.center().x, r.top()), 2.0, ink);
+            if chosen {
+                // A cap in the ink of a selected note's outline.
+                let cap = Rect::from_center_size(pos2(r.center().x, r.top()), vec2(8.0, 3.0));
+                clip.rect_filled(cap, 1.0, if muted { t.text.gamma_multiply(0.6) } else { t.text });
+            } else {
+                clip.circle_filled(pos2(r.center().x, r.top()), 2.0, ink);
+            }
         }
     }
 }
