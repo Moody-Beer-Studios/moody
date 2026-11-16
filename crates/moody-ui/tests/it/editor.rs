@@ -985,6 +985,33 @@ fn seven_hats(test: &str) -> (Rig, ItemId) {
 }
 
 #[test]
+fn command_d_is_the_notes_however_hits_were_selected_until_a_press_outside_the_editor() {
+    let (mut rig, id) = seven_hats("editor-duplicate-focus");
+    // A rubber band over three hits of the drum grid.
+    let lane = rig.editor().row(42).unwrap().lane;
+    let (from, to) =
+        (Pos2::new(rig.editor().x_of(0.1), lane.top() - 3.0), Pos2::new(rig.editor().x_of(0.9), lane.bottom() + 3.0));
+    rig.drag(from, to, NONE);
+    assert_eq!(rig.selected_notes(id), [1, 2, 3]);
+    rig.key(Key::D, CMD);
+    assert_eq!((rig.notes_of(id).len(), rig.items(1).len()), (10, 1), "{}", rig.app.message());
+    rig.key(Key::Z, CMD);
+    // A bar taken in the velocity lane, of a hit that was not selected: the keys stay the Editor's.
+    let bar = rig.editor().bar(5).unwrap().center();
+    rig.click(bar, NONE);
+    assert_eq!(rig.selected_notes(id), [5]);
+    rig.key(Key::D, CMD);
+    assert_eq!((rig.notes_of(id).len(), rig.items(1).len()), (8, 1), "{}", rig.app.message());
+    rig.key(Key::Z, CMD);
+    // A press in the timeline's ruler gives the keys back: the notes stay selected, and
+    // ⌘D is the item's.
+    rig.click(rig.on_ruler(0.5, 0.5), NONE);
+    assert_eq!(rig.selected_notes(id), [5]);
+    rig.key(Key::D, CMD);
+    assert_eq!((rig.notes_of(id).len(), rig.items(1).len()), (7, 2), "{}", rig.app.message());
+}
+
+#[test]
 fn command_d_on_hits_that_fill_the_item_lengthens_it_and_shows_the_copies() {
     let (mut rig, id) = seven_hats("editor-duplicate-grows");
     let hits = 7;
