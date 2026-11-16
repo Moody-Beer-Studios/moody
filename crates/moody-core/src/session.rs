@@ -152,6 +152,9 @@ pub struct Session {
     /// The stretch of time `range.copy` or `range.cut` took, for `range.paste`. Not saved,
     /// not undone.
     clipboard: Option<crate::ripple::RangeClip>,
+    /// The notes `note.copy` or `note.cut` took, for `note.paste`, counted from the first
+    /// one's start. There is one clipboard: a copy of time empties this, and the reverse.
+    note_clip: Option<Vec<moody_model::Note>>,
     /// What the frontend has worked out about the sources so far (D-8, D-11).
     analysis: HashMap<SourceId, Arc<Analysis>>,
 }
@@ -180,6 +183,8 @@ pub struct Txn<'a> {
     pub device_maps: &'a [moody_model::DeviceMap],
     /// The stretch of time copied, which the range operations read and write.
     pub clipboard: &'a mut Option<crate::ripple::RangeClip>,
+    /// The notes copied, which the note actions read and write.
+    pub note_clip: &'a mut Option<Vec<moody_model::Note>>,
     /// The sources analysed so far.
     pub analysis: &'a HashMap<SourceId, Arc<Analysis>>,
     inverses: Vec<Op>,
@@ -364,6 +369,7 @@ impl Session {
             device_maps: Vec::new(),
             touched: false,
             clipboard: None,
+            note_clip: None,
             analysis: HashMap::new(),
         }
     }
@@ -459,6 +465,12 @@ impl Session {
     /// The stretch of time last copied or cut, which `range.paste` puts in.
     pub fn clipboard(&self) -> Option<&crate::ripple::RangeClip> {
         self.clipboard.as_ref()
+    }
+
+    /// The notes last copied or cut, which `note.paste` puts in; none when time was copied
+    /// since.
+    pub fn note_clip(&self) -> Option<&[moody_model::Note]> {
+        self.note_clip.as_deref()
     }
 
     /// Tells `automation.add` what the plug-in in slot `fx` says of its parameters.
@@ -592,6 +604,7 @@ impl Session {
             plugin_params: &self.plugin_params,
             device_maps: &self.device_maps,
             clipboard: &mut self.clipboard,
+            note_clip: &mut self.note_clip,
             analysis: &self.analysis,
             inverses: Vec::new(),
             forwards: Vec::new(),

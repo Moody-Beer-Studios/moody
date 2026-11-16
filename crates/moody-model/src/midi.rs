@@ -40,11 +40,13 @@ pub struct Note {
     pub ch: u8,
     /// The release velocity, 0–127.
     pub off_vel: u8,
+    /// Not played, and kept: drawn dimmed in the editors, where it is edited as any note.
+    pub mute: bool,
 }
 
 impl Note {
     pub fn new(at: i64, len: i64, pitch: u8, vel: u8) -> Self {
-        Self { at, len: len.max(1), pitch: pitch.min(127), vel: vel.clamp(1, 127), ch: 0, off_vel: OFF_VELOCITY }
+        Self { at, len: len.max(1), pitch: pitch.min(127), vel: vel.clamp(1, 127), ch: 0, off_vel: OFF_VELOCITY, mute: false }
     }
 
     pub fn end(&self) -> i64 {
@@ -52,8 +54,8 @@ impl Note {
     }
 
     /// The order notes are kept in: by start, then pitch, channel and length.
-    fn key(&self) -> (i64, u8, u8, i64, u8, u8) {
-        (self.at, self.pitch, self.ch, self.len, self.vel, self.off_vel)
+    fn key(&self) -> (i64, u8, u8, i64, u8, u8, bool) {
+        (self.at, self.pitch, self.ch, self.len, self.vel, self.off_vel, self.mute)
     }
 }
 
@@ -190,13 +192,14 @@ impl Midi {
     }
 
     /// The notes heard in an item from `start` to `end` seconds, with the times their
-    /// note-on and note-off are heard, seconds: those that start inside it, ended at its
-    /// end at the latest.
+    /// note-on and note-off are heard, seconds: those that start inside it and are not
+    /// muted, ended at its end at the latest.
     pub fn heard(&self, start: f64, end: f64, tempo: &TempoMap) -> Vec<(f64, f64, Note)> {
         let window = self.window(start, end, tempo);
         let origin = self.origin_beat(start, tempo);
         let at = |tick: i64| tempo.secs_at(origin + tick as f64 / PPQ as f64);
-        self.clip.notes.iter().filter(|n| Self::starts_in(n.at, window)).map(|n| (at(n.at), at(n.end()).min(end), *n)).collect()
+        let heard = self.clip.notes.iter().filter(|n| !n.mute && Self::starts_in(n.at, window));
+        heard.map(|n| (at(n.at), at(n.end()).min(end), *n)).collect()
     }
 
     /// The controller events heard in the item, with their times, seconds.
@@ -258,7 +261,7 @@ struct Stored {
     #[serde(default, skip_serializing_if = "is_zero")]
     offset: f64,
     /// `"<at> <len> <pitch> <velocity>"` in ticks, then ` ch<n>` (1–16) unless on the first
-    /// channel and ` off<v>` unless the release velocity is 64.
+    /// channel, ` off<v>` unless the release velocity is 64 and ` muted` when it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     notes: Vec<String>,
     /// `"<at> cc<n> <v>"`, `"<at> bend <v>"`, `"<at> pressure <v>"` or `"<at> program <v>"`
@@ -278,6 +281,9 @@ fn note_text(n: &Note) -> String {
     }
     if n.off_vel != OFF_VELOCITY {
         text.push_str(&format!(" off{}", n.off_vel));
+    }
+    if n.mute {
+        text.push_str(" muted");
     }
     text
 }
@@ -300,9 +306,10 @@ fn number<T: std::str::FromStr>(word: Option<&str>, what: &str, text: &str) -> R
     word.and_then(|w| w.parse().ok()).ok_or_else(|| format!("not a note or event: \"{text}\" ({what})"))
 }
 
-/// A trailing `ch<n>`, `off<v>`: the channel (0-based) and release velocity.
-fn tail<'a>(words: impl Iterator<Item = &'a str>, text: &str, notes: bool) -> Result<(u8, u8), String> {
-    let (mut ch, mut off) = (0u8, OFF_VELOCITY);
+/// A trailing `ch<n>`, `off<v>`, `muted`: the channel (0-based), the release velocity and
+/// whether it is muted.
+fn tail<'a>(words: impl Iterator<Item = &'a str>, text: &str, notes: bool) -> Result<(u8, u8, bool), String> {
+    let (mut ch, mut off, mut mute) = (0u8, OFF_VELOCITY, false);
     for word in words {
         if let Some(n) = word.strip_prefix("ch") {
             let n: u8 = number(Some(n), "channel", text)?;
@@ -312,11 +319,13 @@ fn tail<'a>(words: impl Iterator<Item = &'a str>, text: &str, notes: bool) -> Re
             ch = n - 1;
         } else if let Some(v) = word.strip_prefix("off").filter(|_| notes) {
             off = number::<u8>(Some(v), "release velocity", text)?.min(127);
+        } else if word == "muted" && notes {
+            mute = true;
         } else {
             return Err(format!("not a note or event: \"{text}\" (\"{word}\")"));
         }
     }
-    Ok((ch, off))
+    Ok((ch, off, mute))
 }
 
 fn parse_note(text: &str) -> Result<Note, String> {
@@ -328,8 +337,8 @@ fn parse_note(text: &str) -> Result<Note, String> {
     if len < 1 || pitch > 127 || !(1..=127).contains(&vel) {
         return Err(format!("not a note: \"{text}\""));
     }
-    let (ch, off_vel) = tail(words, text, true)?;
-    Ok(Note { at, len, pitch, vel, ch, off_vel })
+    let (ch, off_vel, mute) = tail(words, text, true)?;
+    Ok(Note { at, len, pitch, vel, ch, off_vel, mute })
 }
 
 fn parse_control(text: &str) -> Result<Control, String> {
@@ -353,7 +362,7 @@ fn parse_control(text: &str) -> Result<Control, String> {
     if value > Control::max(kind) {
         return Err(format!("not an event: \"{text}\" (the value is too large)"));
     }
-    let (ch, _) = tail(words, text, false)?;
+    let (ch, _, _) = tail(words, text, false)?;
     Ok(Control { at, ch, kind, value })
 }
 

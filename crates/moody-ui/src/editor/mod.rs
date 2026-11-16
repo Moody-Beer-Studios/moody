@@ -37,6 +37,10 @@ const MAX_ROW: f32 = 36.0;
 /// How far time zooms in and out, points per second.
 const MIN_PPS: f64 = 4.0;
 const MAX_PPS: f64 = 4000.0;
+/// The note actions whose keys are the timeline's while no note is selected.
+const ON_NOTES: [&str; 6] = ["note.cut", "note.copy", "note.duplicate", "note.split", "note.glue", "note.toggle_mute"];
+/// What splitting says in the drum grid.
+pub(crate) const NO_HIT_SPLIT: &str = "hits have no length to split: the drum grid shows where they start";
 /// The quantize strengths the head offers, percent; any other is the palette's.
 const STRENGTHS: [u32; 3] = [100, 75, 50];
 
@@ -656,6 +660,37 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Whether a key bound to `action` for the Editor is the notes' now. Cut, copy,
+    /// duplicate, split, glue and mute are while notes of its item are selected, and a
+    /// paste while notes were what was copied last; otherwise the key keeps the meaning it
+    /// has in the timeline. Every other key of the Editor is always its own.
+    pub(crate) fn editor_takes(&self, action: &str) -> bool {
+        let Some(item) = self.editor_item() else { return !ON_NOTES.contains(&action) && action != "note.paste" };
+        match action {
+            "note.paste" => self.session.note_clip().is_some(),
+            action if ON_NOTES.contains(&action) => self.session.view().selection.notes.iter().any(|(i, _)| *i == item),
+            _ => true,
+        }
+    }
+
+    /// The arguments a key's action runs with in the Editor: a note action is given the
+    /// Editor's item, so that it works on it whatever else is selected (a paste has no
+    /// selected note to find the item by). None when the key said why it does nothing.
+    pub(crate) fn editor_key_args(&mut self, id: &str, mut args: serde_json::Value) -> Option<serde_json::Value> {
+        let Some(item) = self.editor_item().filter(|_| id.starts_with("note.")) else { return Some(args) };
+        if id == "note.split" && self.drum_map_of(item).is_some() {
+            self.message = NO_HIT_SPLIT.into();
+            return None;
+        }
+        if args.get("item").is_none() {
+            if !args.is_object() {
+                args = json!({});
+            }
+            args["item"] = json!(item.to_string());
+        }
+        Some(args)
     }
 
     /// Escape, while a gesture of the editor's is held that previews nothing: let go of it.

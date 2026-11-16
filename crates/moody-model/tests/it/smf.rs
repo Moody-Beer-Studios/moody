@@ -13,7 +13,7 @@ fn vlq_of(n: u32) -> Vec<u8> {
 }
 
 fn note(at: i64, len: i64, pitch: u8, vel: u8, ch: u8, off_vel: u8) -> Note {
-    Note { at, len, pitch, vel, ch, off_vel }
+    Note { at, len, pitch, vel, ch, off_vel, mute: false }
 }
 
 fn control(at: i64, ch: u8, kind: ControlKind, value: u16) -> Control {

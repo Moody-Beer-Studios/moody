@@ -276,7 +276,7 @@ impl Track {
                 let origin = midi.origin_beat(item.start, tempo);
                 let global = |t: i64| ((origin * PPQ as f64) + t as f64).round() as i64;
                 let mut notes: Vec<RawNote> = Vec::new();
-                for note in midi.clip.notes.iter().filter(|n| crate::Midi::starts_in(n.at, window)) {
+                for note in midi.clip.notes.iter().filter(|n| !n.mute && crate::Midi::starts_in(n.at, window)) {
                     let (at, own_end) = (global(note.at), global(note.end()));
                     // Where the item itself begins there is no window: only rounding.
                     let at = if rs > is { at } else { at.max(start) };

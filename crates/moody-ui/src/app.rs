@@ -1928,7 +1928,14 @@ impl App {
                 {
                     continue;
                 }
-                let Some(bind) = self.keymap.lookup(Chord::of(*modifiers, key), context) else { continue };
+                let chord = Chord::of(*modifiers, key);
+                let Some(mut bind) = self.keymap.lookup(chord, context) else { continue };
+                // A key that is the notes' in the Editor stays the timeline's while there
+                // is no note for it to work on.
+                if context == Context::MidiEditor && !self.editor_takes(&bind.action) {
+                    let Some(timeline) = self.keymap.lookup(chord, Context::Timeline) else { continue };
+                    bind = timeline;
+                }
                 if bind.action == GLIDE {
                     if !self.held.contains(&key) {
                         self.held.push(key);
@@ -1944,6 +1951,8 @@ impl App {
                 }
             }
             for (id, args) in run {
+                let args = if context == Context::MidiEditor { self.editor_key_args(&id, args) } else { Some(args) };
+                let Some(args) = args else { continue };
                 match self.range_key_refused(&id) {
                     Some(why) => self.message = why,
                     None => self.run_command(&id, args),

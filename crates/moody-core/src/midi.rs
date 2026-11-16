@@ -2,6 +2,8 @@
 //! note edits the editors are built on. A note is named by its item and its place in the
 //! item's notes (`Clip::notes`, kept in order); each action selects the notes it leaves,
 //! by their new places, in `Selection::notes`, so that the next edit goes on from there.
+//! Copied and cut notes are kept by the session (`Txn::note_clip`), counted from the first
+//! one's start, so that they can be pasted into any item.
 //!
 //! Positions in the note actions are in beats from the item's start (the clip is counted
 //! from there, `fit`), rounded to whole ticks (`PPQ`).
@@ -11,10 +13,10 @@ use crate::actions::{ActionDef, GLOBAL, TIMELINE, edit, new_track_slot};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn};
 use moody_model::{
-    Clip, Content, FxKind, FxSlot, Item, ItemId, Key, KeyChange, MidiIn, Note, Op, PPQ, PluginFormat, Project, Scale, TempoMap,
-    Track, TrackId,
+    Clip, Content, FxKind, FxSlot, Item, ItemId, Key, KeyChange, Midi, MidiIn, Note, Op, PPQ, PluginFormat, Project, Scale,
+    TempoMap, Track, TrackId,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The shortest note a resize leaves, ticks: a 64th.
 const MIN_NOTE: i64 = PPQ / 16;
@@ -85,7 +87,12 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("beats", "How far from the notes, beats; negative is earlier", Some(0.0)),
         Param::num("pitch", "Semitones from the notes; negative is lower", Some(0.0)),
     ];
-    const SPLIT: &[Param] = &[ITEM, NOTES, Param::num("beat", "Where to cut, beats from the item's start", None)];
+    const SPLIT: &[Param] =
+        &[ITEM, NOTES, Param::num("beat", "Where to cut, beats from the item's start; absent is the cursor", Some(f64::NAN))];
+    const PASTE: &[Param] = &[
+        ITEM,
+        Param::num("beat", "Where the first note goes, beats from the item's start; absent is the cursor", Some(f64::NAN)),
+    ];
     const ADD_MANY: &[Param] = &[
         ITEM,
         Param::text("beats", "Where they start, beats from the item's start, by commas", None),
@@ -130,12 +137,76 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("note.delete", "Delete notes", TIMELINE, WHICH, has_notes, |t, a| {
             change(t, a, |_, clip, chosen| {
-                let mut at = 0;
-                clip.notes.retain(|_| {
-                    at += 1;
-                    !chosen.contains(&(at - 1))
-                });
+                remove(clip, chosen);
                 Ok(Vec::new())
+            })
+        }),
+        edit("note.cut", "Cut notes", TIMELINE, WHICH, has_notes, |t, a| {
+            let mut taken = Vec::new();
+            change(t, a, |_, clip, chosen| {
+                taken = chosen.iter().filter_map(|n| clip.notes.get(*n).copied()).collect();
+                remove(clip, chosen);
+                Ok(Vec::new())
+            })?;
+            keep(t, taken);
+            Ok(())
+        }),
+        edit("note.copy", "Copy notes", TIMELINE, WHICH, has_notes, |t, a| {
+            let (id, chosen) = target(t, a)?;
+            let midi = t.project().item(id).and_then(|p| p.item.midi().cloned()).expect("the target is MIDI");
+            let taken: Vec<Note> = chosen.iter().filter_map(|n| midi.clip.notes.get(*n).copied()).collect();
+            if taken.is_empty() {
+                return Err(Error::Refused("no notes are selected".into()));
+            }
+            keep(t, taken);
+            Ok(())
+        }),
+        edit("note.paste", "Paste notes", TIMELINE, PASTE, has_note_clip, paste),
+        edit("note.duplicate", "Duplicate notes", TIMELINE, WHICH, has_notes, |t, a| {
+            let (item, tempo) = item_of(t, a)?;
+            let window = item.midi().expect("the target is MIDI").window(item.start, item.end(), &tempo);
+            change(t, a, |_, clip, chosen| {
+                let notes: Vec<Note> = chosen.iter().filter_map(|n| clip.notes.get(*n).copied()).collect();
+                let from = notes.iter().map(|n| n.at).min().unwrap_or(0);
+                // As items are duplicated: by the length of the selection, so the copies follow on.
+                let by = notes.iter().map(Note::end).max().unwrap_or(0) - from;
+                if !Midi::starts_in(from + by, window) {
+                    return Err(Error::Refused("the copies would start past the item's end: lengthen the item first".into()));
+                }
+                let copies: Vec<Note> = notes.iter().map(|n| Note { at: n.at + by, ..*n }).collect();
+                clip.notes.extend(copies.iter().copied());
+                Ok(copies)
+            })
+        }),
+        edit("note.glue", "Glue notes", TIMELINE, WHICH, has_notes, |t, a| {
+            change(t, a, |_, clip, chosen| {
+                // The chosen notes of each pitch and channel, earliest first as the clip keeps them.
+                let mut keys: BTreeMap<(u8, u8), Vec<usize>> = BTreeMap::new();
+                for &n in chosen {
+                    if let Some(note) = clip.notes.get(n) {
+                        keys.entry((note.pitch, note.ch)).or_default().push(n);
+                    }
+                }
+                if keys.values().all(|places| places.len() < 2) {
+                    return Err(Error::Refused("select two or more notes of one pitch to glue".into()));
+                }
+                let (mut left, mut gone) = (Vec::new(), BTreeSet::new());
+                for places in keys.values() {
+                    let end = places.iter().map(|n| clip.notes[*n].end()).max().expect("it has a note");
+                    let first = &mut clip.notes[places[0]];
+                    first.len = end - first.at;
+                    left.push(*first);
+                    gone.extend(places[1..].iter().copied());
+                }
+                remove(clip, &gone);
+                Ok(left)
+            })
+        }),
+        edit("note.toggle_mute", "Mute or unmute notes", TIMELINE, WHICH, has_notes, |t, a| {
+            change(t, a, |_, clip, chosen| {
+                // As items: all muted unmutes, else all are muted.
+                let on = !chosen.iter().filter_map(|n| clip.notes.get(*n)).all(|n| n.mute);
+                edit_notes(clip, chosen, |n| Ok(Note { mute: on, ..n }))
             })
         }),
         edit("note.move", "Move notes", TIMELINE, MOVE, has_notes, |t, a| {
@@ -195,7 +266,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                 })
             })
         }),
-        edit("note.copy", "Copy notes", TIMELINE, COPY, has_notes, |t, a| {
+        edit("note.duplicate_to", "Duplicate notes", TIMELINE, COPY, has_notes, |t, a| {
             let (by, up) = (ticks(a.num("beats")), whole(a.num("pitch"), "pitch")?);
             change(t, a, |_, clip, chosen| {
                 let mut copies = Vec::new();
@@ -212,8 +283,9 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("note.split", "Split notes", TIMELINE, SPLIT, has_notes, |t, a| {
             let beat = a.num("beat");
+            let at_cursor = if beat.is_nan() { Some(cursor_tick(t, a)?) } else { None };
             change(t, a, |first, clip, chosen| {
-                let cut = first.round() as i64 + ticks(beat);
+                let cut = at_cursor.unwrap_or_else(|| first.round() as i64 + ticks(beat));
                 let mut pieces = Vec::new();
                 for &n in chosen {
                     let Some(note) = clip.notes.get(n).copied().filter(|n| n.at < cut && cut < n.end()) else { continue };
@@ -275,8 +347,14 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("note.quantize", "snap notes, timing, fix timing, groove, grid, midi"),
     ("note.transpose", "pitch, octave, key, semitone, midi"),
     ("note.select", "pick notes, midi"),
-    ("note.copy", "duplicate notes, clone notes, alt drag, midi"),
-    ("note.split", "cut notes, slice notes, midi"),
+    ("note.duplicate_to", "copy notes to, clone notes, alt drag, midi"),
+    ("note.split", "slice notes, cut notes in two, midi"),
+    ("note.cut", "clipboard, remove notes, midi"),
+    ("note.copy", "clipboard, midi"),
+    ("note.paste", "clipboard, insert notes, midi"),
+    ("note.duplicate", "repeat notes, clone notes, copy after, midi"),
+    ("note.glue", "join notes, merge notes, tie, legato, midi"),
+    ("note.toggle_mute", "silence notes, disable notes, ghost notes, midi"),
     ("note.add_many", "draw notes, paint hits, drum pattern, step, midi"),
     ("track.set_drum_map", "drum grid, drum editor, kit, piano roll, note names, gm drums, midi"),
     ("key.set", "scale, mode, tonality, key signature, key change, modulation, minor, major, lydian, dorian, piano roll, midi"),
@@ -290,6 +368,10 @@ fn always(_: &Session) -> bool {
 
 fn has_notes(s: &Session) -> bool {
     !s.view().selection.notes.is_empty() || selected_midi(s.project(), &s.view().selection.items).is_some()
+}
+
+fn has_note_clip(s: &Session) -> bool {
+    s.note_clip().is_some()
 }
 
 /// The one selected item that is MIDI, if there is exactly one.
@@ -512,6 +594,68 @@ fn target(t: &Txn, a: &Args) -> Result<(ItemId, BTreeSet<usize>), Error> {
         }
     };
     Ok((id, notes))
+}
+
+/// The item an action names, with the tempo map it is on.
+fn item_of(t: &Txn, a: &Args) -> Result<(Item, TempoMap), Error> {
+    let (id, _) = target(t, a)?;
+    let placed = t.project().item(id).expect("the target exists");
+    Ok((placed.item.clone(), tempo_of(t.project(), placed.track.id)))
+}
+
+/// The edit cursor as a tick of the item an action names.
+fn cursor_tick(t: &Txn, a: &Args) -> Result<i64, Error> {
+    let (item, tempo) = item_of(t, a)?;
+    Ok(item.midi().expect("the target is MIDI").tick_at(item.start, t.view.cursor, &tempo).round() as i64)
+}
+
+/// Takes the notes at `places` out of the clip.
+fn remove(clip: &mut Clip, places: &BTreeSet<usize>) {
+    let mut at = 0;
+    clip.notes.retain(|_| {
+        at += 1;
+        !places.contains(&(at - 1))
+    });
+}
+
+/// Puts `notes` on the clipboard, counted from the first one's start, in place of what was
+/// there: time that was copied too, so that a paste is of what was copied last.
+fn keep(t: &mut Txn, mut notes: Vec<Note>) {
+    let first = notes.iter().map(|n| n.at).min().unwrap_or(0);
+    notes.iter_mut().for_each(|n| n.at -= first);
+    *t.note_clip = Some(notes);
+    *t.clipboard = None;
+}
+
+/// Puts the notes copied into an item, the first at a beat or at the cursor (where the
+/// timeline pastes too), and selects them. Pitches, lengths and velocities are kept.
+fn paste(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let Some(notes) = t.note_clip.clone() else { return Err(Error::Refused("there are no notes copied to paste".into())) };
+    let (id, _) = target(t, a)?;
+    let (mut item, tempo) = item_of(t, a)?;
+    let (start, end, cursor, beat) = (item.start, item.end(), t.view.cursor, a.num("beat"));
+    let Content::Midi(midi) = &mut item.content else { unreachable!("the target is MIDI") };
+    let at = match beat.is_nan() {
+        true => midi.tick_at(start, cursor, &tempo).round() as i64,
+        false => midi.tick_at(start, start, &tempo).round() as i64 + ticks(beat),
+    };
+    // Outside the item they would be hidden as soon as they were there.
+    if !Midi::starts_in(at, midi.window(start, end, &tempo)) {
+        return Err(Error::Refused("notes are pasted inside the item: put the cursor in it".into()));
+    }
+    let added: Vec<Note> = notes.iter().map(|n| Note { at: at + n.at, ..*n }).collect();
+    let clip = midi.clip_mut();
+    clip.notes.extend(added.iter().copied());
+    clip.sort();
+    let mut places = Vec::new();
+    for note in &added {
+        if let Some(at) = clip.notes.iter().enumerate().position(|(i, n)| n == note && !places.contains(&i)) {
+            places.push(at);
+        }
+    }
+    t.apply(Op::SetItem(item))?;
+    select(t, id, places);
+    Ok(())
 }
 
 /// Selects `notes` of `id`, and nothing else among the notes.

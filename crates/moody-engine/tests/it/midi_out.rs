@@ -531,3 +531,16 @@ fn a_tempo_change_moves_what_the_port_is_sent_and_a_solo_elsewhere_silences_it()
     rig.run(2.5);
     assert_eq!(rig.sent(), []);
 }
+
+#[test]
+fn a_muted_note_is_not_sent_to_the_port() {
+    let mut rig = Rig::new();
+    let muted = Note { mute: true, ..Note::new(0, PPQ / 2, 60, 100) };
+    rig.item(Clip::new(vec![muted, Note::new(PPQ, PPQ / 2, 62, 100)], vec![]), 0.0, 4.0);
+    rig.swap();
+    rig.send(Cmd::Play);
+    let start = rig.now();
+    rig.run(1.5);
+    let at = |secs: f64| start + LATENCY + ns(secs);
+    assert_eq!(rig.sent(), [(at(0.5), [0x92, 62, 100]), (at(0.75), [0x82, 62, 64])]);
+}

@@ -24,6 +24,9 @@ fn note_ink(t: &Theme, vel: u8, in_key: bool) -> Color32 {
     tint([a.r(), a.g(), a.b()], 0.3 + 0.7 * vel as f32 / 127.0, t.lane)
 }
 
+/// How much of its ink a muted note keeps.
+const MUTED: f32 = 0.35;
+
 impl App {
     pub(super) fn draw_editor(&self, painter: &Painter, layout: &EditorLayout, hover: Option<Pos2>) {
         let t = &self.theme;
@@ -305,7 +308,7 @@ impl App {
     }
 
     /// The notes: bars along their rows, or the drum grid's hits; those the item does not
-    /// play (outside its window) faint, the selected ones outlined.
+    /// play (outside its window) faint, muted ones dimmed, the selected ones outlined.
     fn draw_editor_notes(&self, painter: &Painter, layout: &EditorLayout, item: &moody_model::Item) {
         let t = &self.theme;
         let clip = painter.with_clip_rect(layout.notes);
@@ -318,8 +321,8 @@ impl App {
             let selected = p.heard && selection.contains(&(item.id, p.index));
             let in_key = layout.key_at(p.on).is_none_or(|key| key.has(p.note.pitch));
             let ink = if p.heard { note_ink(t, p.note.vel, in_key) } else { t.faint.gamma_multiply(0.5) };
-            // Quiet, as a muted item is in the timeline.
-            let ink = if item.mute { ink.gamma_multiply(0.35) } else { ink };
+            // Quiet, as a muted item is in the timeline; a muted note in the same way.
+            let ink = if item.mute || p.note.mute { ink.gamma_multiply(MUTED) } else { ink };
             if layout.drums {
                 let c = pos2(r.left() + r.width() * 0.5, r.center().y);
                 let half = vec2(r.width() * 0.5, r.height() * 0.5 * (0.55 + 0.45 * p.note.vel as f32 / 127.0));
@@ -352,8 +355,9 @@ impl App {
         let selection = &self.session.view().selection.notes;
         for (n, r) in &layout.bars {
             let selected = selection.contains(&(item.id, *n));
-            let vel = item.midi().and_then(|m| m.clip.notes.get(*n)).map_or(100, |note| note.vel);
-            let ink = if selected { t.accent } else { note_ink(t, vel, true) };
+            let note = item.midi().and_then(|m| m.clip.notes.get(*n));
+            let ink = if selected { t.accent } else { note_ink(t, note.map_or(100, |note| note.vel), true) };
+            let ink = if note.is_some_and(|note| note.mute) { ink.gamma_multiply(MUTED) } else { ink };
             clip.rect_filled(*r, 1.0, ink);
             clip.circle_filled(pos2(r.center().x, r.top()), 2.0, ink);
         }

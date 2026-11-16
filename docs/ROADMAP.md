@@ -819,7 +819,7 @@ broken one reported, and the zone kept at its least height with 256 notes.
 
 **Known gaps (editors)**: one item at a time; no audio editor; clicking a key does not
 sound it (an audition to an unarmed track's instrument needs a new engine message, kept
-off the audio thread's allocations: left out); notes have no mute; velocity bars of notes
+off the audio thread's allocations: left out); notes had no mute (they have now, see M5's seams); velocity bars of notes
 that start together stand on one another (the tallest shows); the Editor's view is not
 linked to the timeline's and is not kept in the view file; its keys are not listed with
 the palette's shortcuts (which show the timeline's); no ghost notes of other items, no
@@ -1119,9 +1119,10 @@ captured together under an open Editor.
 **Known gaps (seams)**: with only the MIDI item of a group of a trigger and its mics
 selected, *Split at transients* is refused (notes have no transients; select a mic);
 warp, stretch, quantize and align on a mic of such a group are refused whole (the notes
-cannot be stretched with the audio): suspend the group. In the Editor `⌘X`, `⌘C`, `⌘V`,
-`⌘D`, `S`, `G` and `M` are still the timeline's (they work on the time range and the
-items, not on notes). Touch and latch write nothing to a controller lane (no control of
+cannot be stretched with the audio): suspend the group. (In the Editor `⌘X`, `⌘C`, `⌘V`,
+`⌘D`, `S`, `G` and `M` were the timeline's; they are the notes' now while notes are
+selected, and notes have a mute: DESIGN §10.) Flattening a comp leaves muted notes of its
+takes out. Touch and latch write nothing to a controller lane (no control of
 the window sends a controller); the modes are the track's and are not refused. Not
 covered by a test of its own: a tempo change under a warped item with a musical timebase,
 section moves of warped items (range operations are), the lower zone's grip while the

@@ -235,6 +235,15 @@ fn builtin() -> Vec<Bind> {
         ("shift+right", "editor.nudge", json!({ "bars": 1 })),
         ("cmd+a", "editor.select_all", Value::Null),
         ("q", "editor.quantize", Value::Null),
+        // These are the notes' while notes are selected (a paste: while notes were copied
+        // last), else the timeline's as everywhere: `App::editor_takes`.
+        ("cmd+x", "note.cut", Value::Null),
+        ("cmd+c", "note.copy", Value::Null),
+        ("cmd+v", "note.paste", Value::Null),
+        ("cmd+d", "note.duplicate", Value::Null),
+        ("s", "note.split", Value::Null),
+        ("g", "note.glue", Value::Null),
+        ("m", "note.toggle_mute", Value::Null),
     ];
     binds.extend(editor.into_iter().map(|(key, action, args)| Bind {
         chord: Chord::parse(key).expect("the built-in keys are well formed"),

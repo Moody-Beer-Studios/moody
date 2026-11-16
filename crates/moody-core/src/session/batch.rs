@@ -14,8 +14,8 @@ impl Session {
     pub fn run_plan(&mut self, title: &str, plan: &[Planned]) -> Result<(), Error> {
         self.commit_preview();
         let view = self.view.clone();
-        // Time kept by Copy or Cut time goes back too when a step fails.
-        let clipboard = self.clipboard.clone();
+        // Time and notes kept by Copy or Cut go back too when a step fails.
+        let (clipboard, note_clip) = (self.clipboard.clone(), self.note_clip.clone());
         let (depth, changes, revision) = (self.undo.len(), self.changes.len(), self.revision);
         // A step that changes the project clears the redo stack; it is put back if none does.
         let redo = std::mem::take(&mut self.redo);
@@ -34,7 +34,7 @@ impl Session {
                 self.changes.truncate(changes);
                 self.redo = redo;
                 self.view = view;
-                self.clipboard = clipboard;
+                (self.clipboard, self.note_clip) = (clipboard, note_clip);
                 self.revision = revision;
                 let name = edit.map_or(planned.action.as_str(), |(title, _)| title);
                 return Err(Error::Refused(format!("{title}: step {} ({name}): {e}", planned.step)));

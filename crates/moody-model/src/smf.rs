@@ -296,7 +296,8 @@ impl Song {
         let mut tracks = vec![conductor];
         for part in &self.tracks {
             let mut events: Vec<(u64, u8, Event)> = vec![(0, 0, text(meta::TRACK_NAME, &part.name))];
-            for n in &part.clip.notes {
+            // A muted note is not played, so it is not in the file.
+            for n in part.clip.notes.iter().filter(|n| !n.mute) {
                 let ch = n.ch & 15;
                 events.push((at(n.end()), 1, Event::Channel(vec![0x80 | ch, n.pitch & 127, n.off_vel & 127])));
                 events.push((at(n.at), 4, Event::Channel(vec![0x90 | ch, n.pitch & 127, n.vel.clamp(1, 127)])));
@@ -371,7 +372,7 @@ impl Song {
                                 if let Some(k) = held.iter().position(|h| h.0 == ch && h.1 == d1) {
                                     let (_, pitch, on, vel) = held.remove(k);
                                     let off_vel = if status == 0x80 { d2 } else { crate::midi::OFF_VELOCITY };
-                                    notes.push(Note { at: on, len: (t - on).max(1), pitch, vel, ch, off_vel });
+                                    notes.push(Note { at: on, len: (t - on).max(1), pitch, vel, ch, off_vel, mute: false });
                                 }
                             }
                             0xb0 => controls.push(Control { at: t, ch, kind: ControlKind::Cc(d1), value: d2 as u16 }),
@@ -399,7 +400,15 @@ impl Song {
                 }
             }
             for (ch, pitch, on, vel) in held {
-                notes.push(Note { at: on, len: (end - on).max(1), pitch, vel, ch, off_vel: crate::midi::OFF_VELOCITY });
+                notes.push(Note {
+                    at: on,
+                    len: (end - on).max(1),
+                    pitch,
+                    vel,
+                    ch,
+                    off_vel: crate::midi::OFF_VELOCITY,
+                    mute: false,
+                });
             }
             song.len = song.len.max(end);
             let first = n == 0;

@@ -77,3 +77,15 @@ fn an_auditioned_lane_plays_alone_and_whole_and_a_track_recorded_over_is_silent_
     let played = muted.played_midi(None, &tempo);
     assert_eq!((notes(&played), controls(&played).len()), (vec![(0.0, 1.0, 60)], 2));
 }
+
+#[test]
+fn a_muted_note_is_played_by_no_lane_and_by_no_comp() {
+    let mut track = track();
+    for lane in [1, 2] {
+        let Content::Midi(midi) = &mut track.lanes[lane].items[0].content else { unreachable!() };
+        midi.clip_mut().notes[0].mute = true;
+    }
+    let tempo = TempoMap::default();
+    assert_eq!(notes(&track.played_midi(None, &tempo)), [(2.5, 3.0, 69)], "the comp leaves both takes' muted notes out");
+    assert!(notes(&track.played_midi(Some(track.lanes[1].id), &tempo)).is_empty(), "and so does a take auditioned alone");
+}

@@ -375,10 +375,10 @@ fn recorded_midi_becomes_an_item_with_its_pre_roll_hidden_and_a_take_over_what_w
 fn copy_split_and_add_many_are_one_step_each_and_select_what_they_made() {
     let mut g = Song::new();
     let id = g.item(scale(2), 0.0, 8.0 * BEAT);
-    g.s.run("note.copy", json!({ "notes": "0", "beats": 2.0, "pitch": 12 })).unwrap();
+    g.s.run("note.duplicate_to", json!({ "notes": "0", "beats": 2.0, "pitch": 12 })).unwrap();
     assert_eq!(g.heard(id), [(0.0, 0.5, 60), (0.5, 1.0, 61), (1.0, 1.5, 72)], "the copy an octave up two beats on");
     assert_eq!(g.s.view().selection.notes.iter().collect::<Vec<_>>(), [&(id, 2)], "the copy is selected");
-    assert_eq!(g.s.undo_title(), Some("Copy notes"));
+    assert_eq!(g.s.undo_title(), Some("Duplicate notes"));
     g.s.undo();
     assert_eq!(g.heard(id).len(), 2);
 
@@ -411,4 +411,139 @@ fn a_track_s_drum_map_is_set_undone_and_saved() {
     g.s.undo();
     g.s.undo();
     assert_eq!(g.s.project().track(g.track).unwrap().props.drum_map, None);
+}
+
+/// (beat, beats, pitch) of every note of an item, by its clip.
+fn notes_of(g: &Song, id: ItemId) -> Vec<(f64, f64, u8)> {
+    let beats = |ticks: i64| ticks as f64 / PPQ as f64;
+    g.get(id).midi().unwrap().clip.notes.iter().map(|n| (beats(n.at), beats(n.len), n.pitch)).collect()
+}
+
+fn selected(g: &Song) -> Vec<(ItemId, usize)> {
+    g.s.view().selection.notes.iter().copied().collect()
+}
+
+#[test]
+fn notes_are_copied_and_cut_and_pasted_at_the_cursor_of_another_item() {
+    let mut g = Song::new();
+    let a = g.item(scale(4), 0.0, 8.0 * BEAT);
+    let b = g.item(Clip::default(), 8.0 * BEAT, 8.0 * BEAT);
+    // The second and fourth notes of the first item, a beat apart with a gap.
+    g.s.run("note.copy", json!({ "item": a.to_string(), "notes": "1,3" })).unwrap();
+    assert_eq!(g.s.undo_title(), Some("Add"), "a copy is no step");
+    assert_eq!(g.s.note_clip().map(|c| c.iter().map(|n| (n.at, n.pitch)).collect()), Some(vec![(0, 61), (2 * PPQ, 63)]));
+    // Into the other item, at the cursor: its second beat.
+    g.s.view_mut().cursor = 9.0 * BEAT;
+    g.s.run("note.paste", json!({ "item": b.to_string() })).unwrap();
+    assert_eq!(notes_of(&g, b), [(1.0, 1.0, 61), (3.0, 1.0, 63)], "pitches and distances kept, the first at the cursor");
+    assert_eq!(selected(&g), [(b, 0), (b, 1)], "what was pasted is selected");
+    assert_eq!(g.s.undo_title(), Some("Paste notes"));
+    // At a beat, for a macro; again, since a paste leaves the clipboard as it is.
+    g.s.run("note.paste", json!({ "item": b.to_string(), "beat": 0.0 })).unwrap();
+    assert_eq!(notes_of(&g, b).len(), 4);
+    assert_eq!(notes_of(&g, b)[0], (0.0, 1.0, 61));
+    g.s.undo();
+    g.s.undo();
+    assert!(notes_of(&g, b).is_empty(), "one step each");
+    // Outside the item the notes would be hidden: refused.
+    g.s.view_mut().cursor = 20.0 * BEAT;
+    assert!(g.refused("note.paste", json!({ "item": b.to_string() })).contains("inside the item"));
+
+    // A cut takes them out and keeps them.
+    g.s.run("note.cut", json!({ "item": a.to_string(), "notes": "0" })).unwrap();
+    assert_eq!(notes_of(&g, a).len(), 3);
+    assert_eq!(g.s.undo_title(), Some("Cut notes"));
+    assert!(selected(&g).is_empty());
+    g.s.view_mut().cursor = 2.5 * BEAT;
+    g.s.run("note.paste", json!({ "item": a.to_string() })).unwrap();
+    assert!(notes_of(&g, a).contains(&(2.5, 1.0, 60)));
+    assert!(g.refused("note.copy", json!({ "item": b.to_string() })).contains("no notes are selected"));
+}
+
+#[test]
+fn one_clipboard_holds_notes_or_time_whichever_was_copied_last() {
+    let mut g = Song::new();
+    let id = g.item(scale(2), 0.0, 8.0 * BEAT);
+    g.s.run("note.copy", json!({ "notes": "0" })).unwrap();
+    assert!(g.s.note_clip().is_some());
+    g.s.view_mut().range = Some((0.0, BEAT));
+    g.s.run("range.copy", json!({})).unwrap();
+    assert!(g.s.note_clip().is_none() && g.s.clipboard().is_some(), "time was copied last");
+    assert!(matches!(g.s.run("note.paste", json!({ "item": id.to_string() })), Err(moody_core::Error::Disabled(_))));
+    g.s.run("note.copy", json!({ "item": id.to_string(), "notes": "0" })).unwrap();
+    assert!(g.s.note_clip().is_some() && g.s.clipboard().is_none(), "notes were copied last");
+}
+
+#[test]
+fn duplicate_puts_the_copies_right_after_the_selection_and_selects_them() {
+    let mut g = Song::new();
+    let id = g.item(scale(2), 0.0, 8.0 * BEAT);
+    g.s.run("note.duplicate", json!({ "notes": "all" })).unwrap();
+    assert_eq!(notes_of(&g, id), [(0.0, 1.0, 60), (1.0, 1.0, 61), (2.0, 1.0, 60), (3.0, 1.0, 61)]);
+    assert_eq!(selected(&g), [(id, 2), (id, 3)], "the copies");
+    assert_eq!(g.s.undo_title(), Some("Duplicate notes"));
+    // Again, from the copies: it follows on.
+    g.s.run("note.duplicate", json!({})).unwrap();
+    assert_eq!(notes_of(&g, id)[4..], [(4.0, 1.0, 60), (5.0, 1.0, 61)]);
+    g.s.undo();
+    g.s.run("note.duplicate", json!({ "notes": "all" })).unwrap();
+    assert_eq!(notes_of(&g, id).len(), 8, "the item is full");
+    assert!(g.refused("note.duplicate", json!({ "notes": "all" })).contains("past the item's end"));
+}
+
+#[test]
+fn glue_joins_the_selected_notes_of_each_pitch_into_one() {
+    let mut g = Song::new();
+    // C: two that touch, then one after a gap; D over them, alone; a C on another channel.
+    let c = |at: i64, len: i64, vel: u8| Note::new(at, len, 60, vel);
+    let other = Note { ch: 1, ..Note::new(0, PPQ, 60, 50) };
+    let clip = Clip::new(vec![c(0, PPQ, 90), c(PPQ, PPQ, 40), c(3 * PPQ, PPQ, 70), Note::new(0, PPQ, 62, 80), other], Vec::new());
+    let id = g.item(clip, 0.0, 8.0 * BEAT);
+    assert!(g.refused("note.glue", json!({ "notes": "0,1" })).contains("two or more notes of one pitch"), "a C on each channel");
+    g.s.run("note.glue", json!({ "notes": "all" })).unwrap();
+    let notes = g.get(id).midi().unwrap().clip.notes.clone();
+    let seen: Vec<_> = notes.iter().map(|n| (n.at, n.len, n.pitch, n.vel, n.ch)).collect();
+    assert_eq!(seen, [(0, 4 * PPQ, 60, 90, 0), (0, PPQ, 60, 50, 1), (0, PPQ, 62, 80, 0)], "over the gap, the first's velocity");
+    assert_eq!(selected(&g).len(), 3, "what is left is selected");
+    assert_eq!(g.s.undo_title(), Some("Glue notes"));
+    g.s.undo();
+    assert_eq!(g.get(id).midi().unwrap().clip.notes.len(), 5);
+}
+
+#[test]
+fn a_muted_note_is_kept_and_saved_and_not_heard() {
+    let mut g = Song::new();
+    let id = g.item(scale(3), 0.0, 8.0 * BEAT);
+    g.s.run("note.toggle_mute", json!({ "notes": "1" })).unwrap();
+    assert_eq!(g.s.undo_title(), Some("Mute or unmute notes"));
+    assert_eq!(g.heard(id), [(0.0, 0.5, 60), (1.0, 1.5, 62)], "the item does not play it");
+    let track = g.s.project().track(g.track).unwrap();
+    assert_eq!(track.played_midi(None, &g.tempo()).notes.len(), 2, "nor the track");
+    assert_eq!(notes_of(&g, id).len(), 3, "it is still there");
+    assert_eq!(selected(&g), [(id, 1)], "and selected, to go on with");
+    // Saved as a word on its line.
+    let text = g.s.project().to_json();
+    assert!(text.contains("\"960 960 61 100 muted\""), "{text}");
+    let read = Project::from_json(&text).unwrap();
+    assert!(read.item(id).unwrap().item.midi().unwrap().clip.notes[1].mute);
+    // It is edited as any note, and stays muted.
+    g.s.run("note.move", json!({ "beats": 0.5, "pitch": 2 })).unwrap();
+    let note = g.get(id).midi().unwrap().clip.notes[1];
+    assert!((note.at, note.pitch, note.mute) == (PPQ + PPQ / 2, 63, true));
+    // Some muted and some not: all muted; all muted: all play.
+    g.s.run("note.toggle_mute", json!({ "notes": "all" })).unwrap();
+    assert!(g.heard(id).is_empty());
+    g.s.run("note.toggle_mute", json!({ "notes": "all" })).unwrap();
+    assert_eq!(g.heard(id).len(), 3);
+}
+
+#[test]
+fn split_without_a_beat_cuts_at_the_cursor() {
+    let mut g = Song::new();
+    // The item begins a beat in: the cursor is on the timeline, not in the item's count.
+    let id = g.item(scale(2), BEAT, 8.0 * BEAT);
+    g.s.view_mut().cursor = 1.5 * BEAT;
+    g.s.run("note.split", json!({ "notes": "all" })).unwrap();
+    assert_eq!(notes_of(&g, id), [(0.0, 0.5, 60), (0.5, 0.5, 60), (1.0, 1.0, 61)]);
+    assert_eq!(selected(&g), [(id, 0), (id, 1)], "both pieces");
 }

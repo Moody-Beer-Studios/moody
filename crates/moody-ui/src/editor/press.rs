@@ -8,7 +8,7 @@
 //! Draw: a press adds a note a grid step long, a drag sets its length; in the drum grid a
 //! press toggles a hit on the grid, a drag paints (or clears) the row. Erase deletes what it
 //! touches; Split cuts a note at the pointer. Tools that have nothing to do with notes work
-//! as Select does. The rest is the timeline's: Mute says notes have no mute of their own.
+//! as Select does. Mute mutes the note it is pressed on, or unmutes it.
 
 use super::{EditorLayout, Placed, pitch_name};
 use crate::app::{App, DRAW, ERASE, MUTE, SPLIT};
@@ -350,7 +350,7 @@ impl App {
                     self.editor_preview("note.delete", json!({ "item": id.to_string(), "notes": n.index.to_string() }));
                 }
             }
-            SPLIT if layout.drums => self.message = "hits have no length to split: the drum grid shows where they start".into(),
+            SPLIT if layout.drums => self.message = super::NO_HIT_SPLIT.into(),
             SPLIT => {
                 if let Some((n, _)) = hit {
                     let at = self.editor_place(layout, p.x, snap);
@@ -358,7 +358,11 @@ impl App {
                     self.act("note.split", json!({ "item": id.to_string(), "notes": n.index.to_string(), "beat": beat }));
                 }
             }
-            MUTE => self.message = "notes have no mute of their own: mute the item (M), or set a velocity".into(),
+            MUTE => {
+                if let Some((n, _)) = hit {
+                    self.act("note.toggle_mute", json!({ "item": id.to_string(), "notes": n.index.to_string() }));
+                }
+            }
             DRAW if layout.drums => self.press_paint(p, layout, &item, snap),
             DRAW if hit.is_none() => self.press_draw(p, layout, &item, snap),
             _ => match hit {
@@ -587,7 +591,7 @@ impl App {
                 let up = self.pitch_moved(layout, &item, &which, grabbed.note.pitch, at, p);
                 let pitch = (grabbed.note.pitch as i64 + up) as u8;
                 self.editor.label = Some(format!("{} · {}", self.row_name(layout, pitch), self.editor_position(on)));
-                let action = if copy { "note.copy" } else { "note.move" };
+                let action = if copy { "note.duplicate_to" } else { "note.move" };
                 let args = json!({ "item": id.to_string(), "notes": notes, "beats": beats(grabbed.on, on), "pitch": up });
                 self.editor_preview(action, args);
             }

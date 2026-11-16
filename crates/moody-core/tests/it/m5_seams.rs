@@ -246,6 +246,8 @@ fn the_notes_and_controller_lanes_of_a_frozen_instrument_track_cannot_be_changed
     let (mut s, track, item) = frozen_keys();
     let id = item.to_string();
     let lane = s.project().track(track).unwrap().automation.lanes[0].id.to_string();
+    // Copying changes nothing, so it is free: its paste is not.
+    s.run("note.copy", json!({ "item": id, "notes": "0" })).unwrap();
     for (action, args) in [
         ("note.add", json!({ "item": id, "beat": 0.25, "pitch": 64 })),
         ("note.delete", json!({ "item": id, "notes": "0" })),
@@ -253,9 +255,13 @@ fn the_notes_and_controller_lanes_of_a_frozen_instrument_track_cannot_be_changed
         ("note.transpose", json!({ "item": id, "notes": "0", "semitones": 2 })),
         ("note.set_velocity", json!({ "item": id, "notes": "0", "velocity": 20 })),
         ("note.resize", json!({ "item": id, "notes": "0", "end": 0.25 })),
-        ("note.copy", json!({ "item": id, "notes": "0", "beats": 0.5 })),
+        ("note.duplicate_to", json!({ "item": id, "notes": "0", "beats": 0.5 })),
         ("note.split", json!({ "item": id, "notes": "0", "beat": 0.25 })),
         ("note.add_many", json!({ "item": id, "beats": "0.25, 0.75", "pitch": 38 })),
+        ("note.cut", json!({ "item": id, "notes": "0" })),
+        ("note.paste", json!({ "item": id, "beat": 0.5 })),
+        ("note.duplicate", json!({ "item": id, "notes": "0" })),
+        ("note.toggle_mute", json!({ "item": id, "notes": "0" })),
         ("item.add_midi", json!({ "start": 4.0 })),
         // The bend is heard through the instrument: it is in the file.
         ("automation.add_point", json!({ "lane": lane, "seconds": 0.5, "value": 3000.0 })),

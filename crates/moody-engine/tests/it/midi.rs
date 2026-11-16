@@ -466,3 +466,37 @@ fn a_frozen_or_rendered_instrument_hears_the_controller_lanes_of_its_track() {
     lanes(&mut song.project, song.track, 9000.0);
     assert_ne!(moody_engine::freeze::key(&song.project, song.project.track(song.track).unwrap()), key);
 }
+
+#[test]
+fn a_muted_note_is_not_played_frozen_or_exported_and_muting_it_is_another_freeze() {
+    let mut song = Song::new();
+    // A4 on beat 1, muted; E5 on beat 3.
+    let muted = Note { mute: true, ..Note::new(0, PPQ, 69, 127) };
+    let id = song.item(Clip::new(vec![muted, Note::new(2 * PPQ, PPQ, 76, 100)], vec![]), 0.0, 2.0);
+    let x = song.render(2.5);
+    assert_eq!(onset(&x, 0), Some(frame(1.0)), "nothing sounds before the note that plays");
+    let pitches = |song: &Song| -> Vec<u8> { song.log().iter().map(|(_, b)| b[1]).collect() };
+    assert_eq!(pitches(&song), [76, 76], "the instrument is sent its on and off, and nothing of the muted note");
+    // A freeze is of what plays.
+    song.clear_log();
+    let dir = tempfile::tempdir().unwrap();
+    let job = moody_engine::freeze::job(&song.project, song.track, SourceId::new(), dir.path(), RATE, &Media::new()).unwrap();
+    let x = run_job(&job, song.heard.clone()).remove(0);
+    assert_eq!(onset(&x, 0), Some(frame(1.0)));
+    assert_eq!(pitches(&song), [76, 76]);
+    // And so is a `.mid`.
+    let track = song.project.track(song.track).unwrap();
+    let tempo = &song.project.compositions[0].props.tempo;
+    let part = moody_engine::render::midifile::played(track, tempo, 0.0, 2.0);
+    assert_eq!(part.notes.iter().map(|n| n.pitch).collect::<Vec<_>>(), [76]);
+    // Unmuted, the frozen file no longer fits.
+    let key = moody_engine::freeze::key(&song.project, track);
+    let mut item = song.project.item(id).unwrap().item.clone();
+    let Content::Midi(midi) = &mut item.content else { unreachable!() };
+    midi.clip_mut().notes[0].mute = false;
+    Op::SetItem(item).apply(&mut song.project).unwrap();
+    assert_ne!(moody_engine::freeze::key(&song.project, song.project.track(song.track).unwrap()), key);
+    song.clear_log();
+    song.render(2.5);
+    assert_eq!(pitches(&song), [69, 69, 76, 76]);
+}

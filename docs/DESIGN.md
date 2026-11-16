@@ -1066,7 +1066,7 @@ All editing is non-destructive: items are windows onto immutable source files.
   selects every note of that pitch from the clicked one to the item's end (I-3). Draw: a
   press adds a note a grid step long in the step under the pointer, a drag sets its
   length; inside the item only. Erase deletes what it touches; Split cuts a note at the
-  snapped pointer. Notes have no mute of their own: the Mute tool says so. Range, Glue,
+  snapped pointer; Mute mutes the note it is pressed on, or unmutes it. Range, Glue,
   Stretch and Listen work as Select. Each gesture is one undo step of a note action,
   previewed while dragged so that it is heard while playing.
 - **The velocity lane** under the notes: a bar a note at its start. A drag on a bar sets
@@ -1078,9 +1078,32 @@ All editing is non-destructive: items are windows onto immutable source files.
   and Backspace delete the selected notes, ↑/↓ a semitone (`⇧` an octave), ←/→ a grid step
   (`⇧` a bar), `⌘A` selects every note, `Q` quantizes the selected notes (or all) to the
   editor's grid at the head's strength. A press elsewhere gives the keys back.
-- **New note actions**: *Copy notes* (`note.copy`, beats and semitones away), *Split
-  notes* (`note.split`, at a beat), *Add notes* (`note.add_many`, one pitch at several
-  beats: a painted drum row), and *Set the drum map* (`track.set_drum_map`).
+- **Keys the Editor shares with the timeline.** While notes of its item are selected,
+  `⌘X` and `⌘C` cut and copy them (*Cut notes*, *Copy notes*), `⌘D` duplicates them right
+  after themselves (by the selection's length, as `⌘D` does items; the copies are
+  selected), `S` splits them at the cursor, `G` glues those of one pitch and channel into
+  one note from the first's start to the last's end, over any gap, with the first's
+  velocity, and `M` mutes or unmutes them. With no note selected each keeps its timeline
+  meaning. `⌘V` pastes notes when notes were what was copied last, also with none
+  selected, else time: there is one clipboard, and a copy of notes empties it of time and
+  the reverse. Notes are pasted into the Editor's item with the first at the cursor (where
+  the timeline pastes), pitches and distances kept, and become the selection; they are
+  kept apart from any item, so they paste into another item's Editor; with the cursor
+  outside the item it is refused, since they would be hidden. `⌘D` is refused when the
+  copies would start past the item's end. In the drum grid `S` says that hits have no
+  length to split. Each is one undo step, and refused on a frozen track.
+- **Muted notes** (`mute` on a note, saved as the word `muted` on its line): not played,
+  live, to a port, in a freeze or a render, nor written to a `.mid`; a comp does not pick
+  them up, and the timeline's item does not draw them. In the Editor they are drawn
+  dimmed, in the velocity lane too, and are edited as any note. Muting one changes a
+  frozen track's key, as any note edit would. Flattening a comp writes what it plays, so
+  muted notes of its takes are not in the flattened item.
+- **New note actions**: *Duplicate notes* (`note.duplicate_to`, beats and semitones away:
+  the `⌥`-drag; `note.duplicate`, right after themselves), *Split notes* (`note.split`, at
+  a beat, or at the cursor), *Cut*, *Copy* and *Paste notes* (`note.cut`, `note.copy`,
+  `note.paste`), *Glue notes* (`note.glue`), *Mute or unmute notes* (`note.toggle_mute`),
+  *Add notes* (`note.add_many`, one pitch at several beats: a painted drum row), and *Set
+  the drum map* (`track.set_drum_map`).
 - **The drum grid** (I-2): a track that names a drum map (`drum_map` in its properties,
   saved, set with *Set the drum map* or the editor's head, undoable) shows a grid rather
   than a piano roll: rows named by the map in its order, then a row for each other pitch
@@ -1181,7 +1204,8 @@ All editing is non-destructive: items are windows onto immutable source files.
   note edit is refused in the frozen track's words. A take is edited as any item, and the
   comp plays the edit. While the palette or a name is typed in, keys are the field's;
   while another panel has the lower zone, they are the timeline's. `⌘X`, `⌘C`, `⌘V`, `⌘D`,
-  `S`, `G` and `M` are the timeline's in the Editor too (notes have no clipboard yet).
+  `S`, `G` and `M` are the notes' while notes are selected and the timeline's otherwise
+  (see the keys above).
 
 **As built (I-4, I-5, I-6: hardware out, device maps, controller lanes).** Settled here:
 - **Where controller data lives.** A controller lane is an **automation lane of the track**

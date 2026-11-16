@@ -144,7 +144,7 @@ fn a_drag_moves_notes_in_time_and_pitch_on_the_grid_as_one_step_and_says_where()
     rig.drag(rig.in_editor(0.25, 60), rig.in_editor(0.25 + 3.0 * BAR, 72), ALT);
     assert_eq!(rig.notes_of(id).len(), 13);
     assert!(rig.notes_of(id).contains(&(12 * PPQ, 4 * PPQ, 72, 110)));
-    assert_eq!(rig.undo_title().as_deref(), Some("Copy notes"));
+    assert_eq!(rig.undo_title().as_deref(), Some("Duplicate notes"));
 }
 
 #[test]
@@ -174,7 +174,7 @@ fn the_draw_tool_adds_a_note_a_grid_step_long_or_as_long_as_dragged() {
 }
 
 #[test]
-fn erase_split_and_mute_tools_on_notes() {
+fn erase_and_split_tools_on_notes() {
     let (mut rig, id) = keys("editor-tools", chords());
     rig.key(Key::Num5, NONE);
     rig.click(rig.on_note(2), NONE);
@@ -184,11 +184,6 @@ fn erase_split_and_mute_tools_on_notes() {
     rig.click(rig.in_editor(1.0, 60), NONE);
     assert!(rig.notes_of(id).contains(&(0, 2 * PPQ, 60, 110)) && rig.notes_of(id).contains(&(2 * PPQ, 2 * PPQ, 60, 110)));
     assert_eq!(rig.undo_title().as_deref(), Some("Split notes"));
-    rig.key(Key::Num6, NONE);
-    let before = rig.notes_of(id);
-    rig.click(rig.on_note(0), NONE);
-    assert_eq!(rig.notes_of(id), before);
-    assert!(rig.app.message().contains("no mute of their own"), "{}", rig.app.message());
 }
 
 #[test]
@@ -597,4 +592,152 @@ fn look_at_the_drum_grid() {
     let (mut rig, _) = keys("editor-look-drums", Clip::new(notes, vec![]));
     rig.click(rig.editor().grid.unwrap().center(), NONE);
     rig.look_at("drum-grid", rig.editor().zone);
+}
+
+/// Which notes of `id` are muted, by their places.
+fn muted(rig: &Rig, id: ItemId) -> Vec<usize> {
+    let item = rig.app.session().project().item(id).unwrap().item.clone();
+    item.midi().unwrap().clip.notes.iter().enumerate().filter(|(_, n)| n.mute).map(|(n, _)| n).collect()
+}
+
+/// A click on the Editor's ruler: the playhead goes there and the notes stay selected.
+fn cursor_to(rig: &mut Rig, secs: f64) {
+    let e = rig.editor();
+    rig.click(Pos2::new(e.x_of(secs), e.ruler.center().y), NONE);
+    assert!((rig.cursor() - secs).abs() < 1e-6);
+}
+
+#[test]
+fn command_c_x_and_v_copy_cut_and_paste_notes_at_the_cursor_and_into_another_item() {
+    // The C chord alone, in an item of four bars.
+    let clip = Clip::new(chords().notes[..3].to_vec(), Vec::new());
+    let (mut rig, id) = keys("editor-clipboard", clip);
+    let lane = rig.tracks()[1].lanes[0].id;
+    let other = Item::new_midi(Clip::default(), 4.0 * BAR, 4.0 * BAR);
+    let other_id = other.id;
+    rig.app.session_mut().edit("Add", |t| t.apply(Op::InsertItem { lane, item: other })).unwrap();
+    rig.click(rig.on_note(0), NONE);
+    rig.click(rig.on_note(2), SHIFT);
+    // As the window sends ⌘C: a clipboard event.
+    rig.frame(vec![egui::Event::Copy], CMD);
+    assert_eq!(rig.notes_of(id).len(), 3, "a copy changes nothing");
+    assert_eq!(rig.undo_title().as_deref(), Some("Add"));
+    // A click on empty space lets go of the notes and puts the cursor on bar 3: the paste
+    // goes there with no note selected, since notes were copied last.
+    rig.click(rig.in_editor(2.0 * BAR, 72), NONE);
+    assert!(rig.selected_notes(id).is_empty());
+    rig.key(Key::V, CMD);
+    assert_eq!(rig.app.message(), "");
+    let notes = rig.notes_of(id);
+    assert_eq!(&notes[3..], [(8 * PPQ, 4 * PPQ, 60, 110), (8 * PPQ, 4 * PPQ, 67, 100)], "pitches kept, from the cursor");
+    assert_eq!(rig.selected_notes(id), [3, 4], "what was pasted is selected");
+    assert_eq!(rig.undo_title().as_deref(), Some("Paste notes"));
+    assert_eq!(rig.items(1).len(), 2, "no time was pasted");
+    // ⌘X takes them out again, one step.
+    rig.key(Key::X, CMD);
+    assert_eq!(rig.notes_of(id).len(), 3);
+    assert_eq!(rig.undo_title().as_deref(), Some("Cut notes"));
+    // Into the other item: selected in the timeline, the Editor shows it; a press in the
+    // Editor gives it the keys and places the cursor.
+    rig.click(rig.at(5.0 * BAR, 1, 0.5), NONE);
+    assert_eq!(rig.app.editor_item(), Some(other_id));
+    rig.click(rig.in_editor(5.0 * BAR, 72), NONE);
+    rig.key(Key::V, CMD);
+    assert_eq!(rig.notes_of(other_id), [(4 * PPQ, 4 * PPQ, 60, 110), (4 * PPQ, 4 * PPQ, 67, 100)], "{}", rig.app.message());
+    assert_eq!(rig.selected_notes(other_id), [0, 1]);
+    // Time copied afterwards is what ⌘V pastes, in the Editor too.
+    rig.app.session_mut().run("range.set", json!({ "start": 0.0, "end": BAR })).unwrap();
+    rig.app.session_mut().run("range.copy", json!({})).unwrap();
+    rig.click(rig.in_editor(6.0 * BAR, 72), NONE);
+    rig.key(Key::V, CMD);
+    assert_eq!(rig.undo_title().as_deref(), Some("Paste time"));
+}
+
+#[test]
+fn with_no_note_selected_the_editor_leaves_cut_copy_duplicate_s_g_and_m_to_the_timeline() {
+    let (mut rig, id) = keys("editor-keys-timeline", chords());
+    // A press in the Editor that selects no note: it has the keys.
+    rig.click(rig.in_editor(BAR, 72), NONE);
+    assert!(rig.selected_notes(id).is_empty());
+    rig.key(Key::M, NONE);
+    assert!(rig.items(1)[0].mute, "M mutes the item");
+    assert!(muted(&rig, id).is_empty());
+    rig.key(Key::M, NONE);
+    rig.key(Key::S, NONE);
+    assert_eq!(rig.items(1).len(), 2, "S splits the item at the cursor");
+    assert_eq!(rig.undo_title().as_deref(), Some("Split items at cursor"));
+    rig.key(Key::Z, CMD);
+    rig.key(Key::D, CMD);
+    assert_eq!(rig.items(1).len(), 2, "⌘D duplicates the item");
+    rig.key(Key::Z, CMD);
+    rig.key(Key::C, CMD);
+    assert!(rig.app.message().contains("works on a time range"), "⌘C is Copy time: {}", rig.app.message());
+    assert_eq!(rig.notes_of(id).len(), 12);
+}
+
+#[test]
+fn command_d_s_g_and_m_duplicate_split_glue_and_mute_the_selected_notes() {
+    let clip = Clip::new(chords().notes[..3].to_vec(), Vec::new());
+    let (mut rig, id) = keys("editor-keys-notes", clip);
+    rig.key(Key::A, CMD);
+    rig.key(Key::D, CMD);
+    assert_eq!(rig.notes_of(id).len(), 6);
+    assert_eq!(rig.notes_of(id)[3], (4 * PPQ, 4 * PPQ, 60, 110), "the copies follow on, a bar later");
+    assert_eq!(rig.selected_notes(id), [3, 4, 5], "and are selected");
+    assert_eq!(rig.undo_title().as_deref(), Some("Duplicate notes"));
+    assert_eq!(rig.items(1).len(), 1, "the item is not duplicated");
+    // S cuts the selected notes at the cursor, which the ruler places without letting go of them.
+    cursor_to(&mut rig, 1.5 * BAR);
+    rig.key(Key::S, NONE);
+    assert_eq!(rig.notes_of(id).len(), 9, "{}", rig.app.message());
+    assert_eq!(rig.selected_notes(id).len(), 6, "both pieces of each");
+    assert_eq!(rig.undo_title().as_deref(), Some("Split notes"));
+    assert_eq!(rig.items(1).len(), 1, "the item is not split");
+    // G makes them whole again.
+    rig.key(Key::G, NONE);
+    assert_eq!(rig.notes_of(id).len(), 6);
+    assert_eq!(rig.notes_of(id)[3], (4 * PPQ, 4 * PPQ, 60, 110));
+    assert_eq!(rig.undo_title().as_deref(), Some("Glue notes"));
+    // M mutes them, and M again unmutes; the item is left alone.
+    rig.key(Key::M, NONE);
+    assert_eq!(muted(&rig, id), [3, 4, 5]);
+    assert!(!rig.items(1)[0].mute);
+    assert_eq!(rig.undo_title().as_deref(), Some("Mute or unmute notes"));
+    let played = rig.tracks()[1].played_midi(None, &rig.tempo());
+    assert_eq!(played.notes.len(), 3, "the muted notes are not played");
+    rig.look_at("muted-notes", rig.editor().zone);
+    rig.key(Key::M, NONE);
+    assert!(muted(&rig, id).is_empty());
+    rig.key(Key::Z, CMD);
+    assert_eq!(muted(&rig, id), [3, 4, 5], "one step each");
+}
+
+#[test]
+fn the_mute_tool_mutes_the_note_it_is_pressed_on() {
+    let (mut rig, id) = keys("editor-mute-tool", chords());
+    rig.key(Key::Num6, NONE);
+    rig.click(rig.on_note(4), NONE);
+    assert_eq!(muted(&rig, id), [4]);
+    assert_eq!(rig.undo_title().as_deref(), Some("Mute or unmute notes"));
+    rig.click(rig.on_note(4), NONE);
+    assert!(muted(&rig, id).is_empty());
+}
+
+#[test]
+fn the_drum_grid_s_keys_duplicate_and_mute_hits_and_s_says_hits_have_no_length() {
+    let clip = Clip::new(vec![Note::new(0, PPQ / 4, 36, 100), Note::new(PPQ, PPQ / 4, 38, 100)], vec![]);
+    let (mut rig, id) = keys("editor-drum-keys", clip);
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    rig.key(Key::A, CMD);
+    rig.key(Key::D, CMD);
+    let hits: Vec<(i64, u8)> = rig.notes_of(id).iter().map(|n| (n.0, n.2)).collect();
+    assert_eq!(hits, [(0, 36), (PPQ, 38), (PPQ + PPQ / 4, 36), (2 * PPQ + PPQ / 4, 38)], "after the last hit's end");
+    rig.key(Key::M, NONE);
+    assert_eq!(muted(&rig, id), [2, 3]);
+    rig.look_at("muted-hits", rig.editor().zone);
+    let before = rig.notes_of(id);
+    rig.key(Key::S, NONE);
+    assert!(rig.app.message().contains("hits have no length to split"), "{}", rig.app.message());
+    assert_eq!(rig.notes_of(id), before);
+    assert_eq!(rig.items(1).len(), 1, "nor is the item split");
 }

@@ -17,8 +17,13 @@ impl App {
             let tool = self.key_label("tool.range").map_or(String::new(), |key| format!(" ({key})"));
             return Some(format!("{title} works on a time range across all tracks: draw one with the Range tool{tool}"));
         }
-        (id == "range.paste" && self.session.clipboard().is_none())
-            .then(|| format!("{title}: no time has been copied; Copy time keeps the time range to paste"))
+        if id == "range.paste" && self.session.clipboard().is_none() {
+            return Some(match self.session.note_clip() {
+                Some(_) => format!("{title}: notes were copied last, which are pasted in the Editor"),
+                None => format!("{title}: no time has been copied; Copy time keeps the time range to paste"),
+            });
+        }
+        None
     }
 
     /// Where the markers of the range's start and end are in the ruler: on their edge, in
