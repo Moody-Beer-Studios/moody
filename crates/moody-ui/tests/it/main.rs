@@ -13,6 +13,7 @@ mod controllers;
 mod editor;
 mod formats;
 mod freeze;
+mod import;
 mod inplace;
 mod look;
 mod m5_seams;

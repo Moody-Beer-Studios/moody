@@ -1021,7 +1021,8 @@ controllers chased. The render's *MIDI* setting (no, also, only; presets, `--mid
 track playing to hardware with no instrument writes its `.mid` and no audio; names,
 numbering and N-8 as for audio. *Export MIDI of the selected tracks…* and *…of the
 project…* with the system's chooser. A `.mid` dropped on the window imports as MIDI
-items. Tests: byte-exact files written out by hand (header, conductor, a note, the order at
+items; *Import…* in the File menu brings audio and `.mid` files in from the chooser at the
+playhead, as a drop does. Tests: byte-exact files written out by hand (header, conductor, a note, the order at
 a tick, bank before program, VLQ edges 0/127/128/16383/16384…), a song through a file and
 back, files of other programs (running status, velocity-0 offs, format 0, another PPQ),
 what a track exports against what the test instrument hears (windows, trims, mutes, gain,
@@ -1137,7 +1138,7 @@ Requirements: X-4, X-6 (rest), X-9, A-8, A-9, O-1…O-3, O-5, O-6.
 - The manual as a website (A-16). Needs a site generator: an install to agree on first.
   The guide on ducking will show what Moody still lacks for it.
 - MIDI: stretching several selected notes (I-8) and velocity tools on a selection (I-9).
-  Import and export of `.mid` are done (I-7, M5): export from the menu, import by drop.
+  Import and export of `.mid` are done (I-7, M5): export from the menu, import by drop or *Import…*.
 
 ## M7 — Later
 

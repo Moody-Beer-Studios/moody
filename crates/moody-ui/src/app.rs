@@ -406,6 +406,8 @@ pub struct App {
     pub(crate) editor: crate::editor::EditorPanel,
     /// The Media panel, with what is offline and the relink or collect running.
     pub(crate) files: crate::mediapanel::MediaPanel,
+    /// What "Import…" was given by the chooser.
+    pub(crate) imports: crate::import::Imports,
     /// Whether revealing a rendered file shows it in the Finder; the tests leave it off.
     pub(crate) finder: bool,
     /// Tracks of a height of their own: the factor of `track_h` each has. View state, not
@@ -511,6 +513,7 @@ impl App {
             click: Default::default(),
             editor: Default::default(),
             files: Default::default(),
+            imports: Default::default(),
             finder,
             crossfade_click: None,
             fade_click: None,
@@ -1517,8 +1520,9 @@ impl App {
         }
     }
 
-    /// Adds a WAV file as an item at `at` seconds, on `track` or on a new track. The
-    /// file stays where it is; its audio is decoded in the background.
+    /// Adds a WAV file as an item at `at` seconds, on `track` or on a new track: what a
+    /// drop and "Import…" do. The file stays where it is; its audio is decoded in the
+    /// background.
     pub(crate) fn import(&mut self, path: &Path, at: f64, track: Option<TrackId>) {
         if crate::midifile::is_midi_file(path) {
             return self.import_midi(path, at, track);
@@ -1539,7 +1543,7 @@ impl App {
         let item = Item::new(source.id, at.max(0.0), source.secs(), 0.0);
         self.loader.load(source.id, file, hash);
         let composition = self.session.view().composition;
-        // There is no import action yet; this is the one edit the window makes by hand.
+        // Not an action of the session: the file is probed and loaded here, in the window.
         let result = self.session.edit("Import audio", |t| {
             t.apply(Op::AddSource(source))?;
             let lane = match track.and_then(|id| t.project().track(id)) {
@@ -1680,6 +1684,7 @@ impl App {
             "transport.toggle_loop" => self.toggle_loop(),
             "project.save" => self.save(),
             "project.open_copy" => self.open_copy(),
+            "project.import" => self.import_command(&args),
             "audio.measure_latency" => self.measure_latency(),
             "sim.unplug" => self.engine.sim_unplug(),
             "sim.unplug_input" => self.engine.sim_unplug_input(),
@@ -2069,6 +2074,7 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
         self.tick_media(ctx);
+        self.tick_imports(ctx);
         if self.loader.waiting > 0 {
             ctx.request_repaint_after(Duration::from_millis(30));
         }

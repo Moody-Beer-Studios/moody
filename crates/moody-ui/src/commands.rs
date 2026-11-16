@@ -44,6 +44,9 @@ const SAVE_PRESET_PARAMS: &[Param] =
 /// folder without a window's chooser).
 const EXPORT_MIDI_PARAMS: &[Param] = &[Param::text("folder", "The folder the .mid files go into", Some(""))];
 
+/// "Import…": what to import, else the chooser asks.
+const IMPORT_PARAMS: &[Param] = &[Param::text("paths", "The audio and MIDI files to import, a path a line", Some(""))];
+
 /// Shows a rendered file in the Finder: from its line in the Render panel, which names it.
 const REVEAL_PARAMS: &[Param] = &[Param::text("path", "The rendered file", None)];
 
@@ -99,6 +102,13 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("transport.stop_and_return", "Stop and return to where playback started", "return, go back, stop"),
     command("transport.toggle_loop", "Loop the range", "repeat, cycle, loop playback"),
     command("project.save", "Save", "write, store"),
+    Command {
+        id: "project.import",
+        title: "Import…",
+        also: "add, open, audio file, wav, midi file, .mid, smf, at the playhead",
+        params: IMPORT_PARAMS,
+        listed: true,
+    },
     command(OPEN_COPY, "Open a copy", "locked, read-only, duplicate, save as, another moody"),
     command("view.toggle_mixer", "Show or hide the mixer", "mixer, console, faders, strips, channels, lower zone"),
     command("view.toggle_editor", "Show or hide the editor", "piano roll, drum grid, midi editor, notes, edit notes, lower zone"),

@@ -15,6 +15,7 @@ mod editor;
 mod field;
 mod freeze;
 mod fxview;
+mod import;
 mod inplace;
 mod keymap;
 mod lanes;

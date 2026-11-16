@@ -36,6 +36,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         "File",
         &[
             &["project.save", "project.open_copy"],
+            &["project.import"],
             &["render.panel", "render.master", "render.selected_stems", "render.preset", "render.start", "render.cancel"],
             &["render.load_preset", "render.save_preset"],
             &["render.midi_selected", "render.midi_project"],
