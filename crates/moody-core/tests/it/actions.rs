@@ -13,7 +13,7 @@ struct Fixture {
 /// Two tracks and one item from a 10 s source.
 fn fixture() -> Fixture {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let source = Source {
         id: SourceId::new(),
         path: "audio/take.wav".into(),
@@ -512,8 +512,8 @@ fn actions_can_be_found_under_other_names() {
 }
 
 fn names(s: &Session) -> Vec<String> {
-    let composition = s.project().composition(s.view().composition).unwrap();
-    composition.tracks_flat().iter().map(|(t, _)| t.props.name.clone()).collect()
+    let project = s.project();
+    project.tracks_flat().iter().map(|(t, _)| t.props.name.clone()).collect()
 }
 
 fn select_tracks(s: &mut Session, tracks: &[TrackId]) {
@@ -613,7 +613,7 @@ fn tracks_are_renamed_and_coloured_together() {
 fn tracks_move_among_their_siblings_and_stop_at_the_ends() {
     let mut f = fixture();
     let third = Track::new("Keys");
-    let root = Parent::Composition(f.s.view().composition);
+    let root = Parent::Root;
     f.s.edit("Third", |t| t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 2 }, track: third })).unwrap();
 
     // Two selected together move as a block.
@@ -705,7 +705,7 @@ fn a_duplicate_drag_is_previewed_and_ends_as_one_undo_step() {
 }
 
 fn tempo(s: &Session) -> TempoMap {
-    s.project().compositions[0].props.tempo.clone()
+    s.project().props.tempo.clone()
 }
 
 /// Two more items on the first track, both at the start of bar 3 (4 s at 120 bpm): one
@@ -832,7 +832,7 @@ fn items_can_be_made_absolute_and_musical_again() {
 }
 
 fn click_track(s: &Session) -> Option<&Track> {
-    s.project().compositions[0].tracks_flat().into_iter().map(|(t, _)| t).find(|t| t.is_click())
+    s.project().tracks_flat().into_iter().map(|(t, _)| t).find(|t| t.is_click())
 }
 
 #[test]
@@ -842,7 +842,7 @@ fn click_toggle_adds_a_click_track_at_the_top_and_then_mutes_it() {
     f.s.run("click.toggle", Value::Null).unwrap();
     assert_eq!(f.s.undo_title(), Some("Click on or off"));
     let track = click_track(&f.s).unwrap().clone();
-    assert_eq!(f.s.project().compositions[0].tracks[0].id, track.id);
+    assert_eq!(f.s.project().tracks[0].id, track.id);
     assert_eq!(track.props.name, "Click");
     let region = track.items().next().unwrap();
     // 64 bars at 120 bpm in 4/4 is 128 s, past the song's end at 5 s.
@@ -853,7 +853,7 @@ fn click_toggle_adds_a_click_track_at_the_top_and_then_mutes_it() {
     assert!(click_track(&f.s).unwrap().props.mute);
     f.s.run("click.toggle", Value::Null).unwrap();
     assert!(!click_track(&f.s).unwrap().props.mute);
-    assert_eq!(f.s.project().compositions[0].tracks.len(), 3, "it is still the one click track");
+    assert_eq!(f.s.project().tracks.len(), 3, "it is still the one click track");
 
     // A song longer than 64 bars gets a click to its end, rounded up to the bar.
     let mut long = fixture();
@@ -896,7 +896,7 @@ fn click_regions_are_added_at_the_cursor_bar_and_get_patterns() {
     f.s.view_mut().selection.tracks = [f.second].into();
     f.s.run("cursor.set", json!({ "seconds": 2.7 })).unwrap();
     f.s.run("click.add_region", Value::Null).unwrap();
-    let placed = f.s.project().compositions[0].tracks[1].items().next().unwrap().clone();
+    let placed = f.s.project().tracks[1].items().next().unwrap().clone();
     assert_eq!((placed.start, placed.len), (2.0, 16.0), "eight bars from bar 2");
     assert_eq!(f.s.view().selection.items, [placed.id].into());
     f.s.run("click.add_region", json!({ "bars": 2 })).unwrap();
@@ -932,7 +932,7 @@ fn click_regions_split_trim_slip_duplicate_and_glue() {
     f.s.run("cursor.set", json!({ "seconds": 3.0 })).unwrap();
     f.s.run("item.split_at_cursor", Value::Null).unwrap();
     assert_eq!(f.s.view().selection.items.len(), 1, "only the later piece stays selected");
-    let pieces = f.s.project().compositions[0].tracks[1].items().cloned().collect::<Vec<_>>();
+    let pieces = f.s.project().tracks[1].items().cloned().collect::<Vec<_>>();
     assert_eq!((pieces[1].start, &pieces[1].content), (3.0, &before.content));
     f.s.view_mut().selection.items = pieces.iter().map(|i| i.id).collect();
     f.s.run("item.glue", Value::Null).unwrap();
@@ -942,7 +942,7 @@ fn click_regions_split_trim_slip_duplicate_and_glue() {
     f.s.run("click.set_pattern", json!({ "subdivision": 3 })).unwrap();
     select(&mut f.s, &[id]);
     f.s.run("click.set_pattern", Value::Null).unwrap();
-    let all: Vec<ItemId> = f.s.project().compositions[0].tracks[1].items().map(|i| i.id).collect();
+    let all: Vec<ItemId> = f.s.project().tracks[1].items().map(|i| i.id).collect();
     select(&mut f.s, &all);
     assert!(matches!(f.s.run("item.glue", Value::Null), Err(Error::Refused(_))), "different patterns do not glue");
 
@@ -961,7 +961,7 @@ fn a_bar_of_a_click_region_gets_its_own_pattern_as_one_undo_step_and_gives_it_ba
     let id = *f.s.view().selection.items.iter().next().unwrap();
     f.s.run("click.set_bar", json!({ "at_bar": 2, "levels": "1, 0, 0.3, 0" })).unwrap();
     assert_eq!(f.s.undo_title(), Some("Set the click of a bar"));
-    let tempo = f.s.project().compositions[0].props.tempo.clone();
+    let tempo = f.s.project().props.tempo.clone();
     let pattern = item(&f.s, id).click_pattern().unwrap().clone();
     let bar = |from: f64| pattern.clicks(&tempo, from, from + 2.0).iter().map(|c| c.level).collect::<Vec<_>>();
     assert_eq!(bar(0.0), [1.0, 0.6, 0.6, 0.6], "the first bar plays the region's pattern");
@@ -1004,7 +1004,7 @@ fn a_bar_follows_a_signature_change_and_split_pieces_with_edited_bars_still_glue
     f.s.run("click.set_bar", json!({ "at_bar": 3, "levels": "1, 0, 0, 0.3" })).unwrap();
     // The bar becomes 3/4, then 5/4: it plays what it has room for, then the default.
     let levels = |s: &Session| {
-        let tempo = &s.project().compositions[0].props.tempo;
+        let tempo = &s.project().props.tempo;
         let pattern = item(s, id).click_pattern().unwrap().clone();
         let start = tempo.bar_start_secs(2);
         let end = tempo.bar_start_secs(3);
@@ -1018,7 +1018,7 @@ fn a_bar_follows_a_signature_change_and_split_pieces_with_edited_bars_still_glue
     // Split in the second bar, then a bar of each piece changed where it is heard.
     f.s.run("cursor.set", json!({ "seconds": 3.0 })).unwrap();
     f.s.run("item.split_at_cursor", Value::Null).unwrap();
-    let pieces: Vec<ItemId> = f.s.project().compositions[0].tracks[1].items().map(|i| i.id).collect();
+    let pieces: Vec<ItemId> = f.s.project().tracks[1].items().map(|i| i.id).collect();
     select(&mut f.s, &[pieces[0]]);
     f.s.run("click.set_bar", json!({ "at_bar": 1, "levels": "1, 1, 1, 1" })).unwrap();
     select(&mut f.s, &[pieces[1]]);
@@ -1134,7 +1134,7 @@ fn the_range_is_set_cleared_and_taken_from_the_selection_without_touching_the_do
 fn with_folder(f: &mut Fixture) -> (TrackId, TrackId, TrackId) {
     let (keys, pad, lead) = (Track::new("Keys"), Track::new("Pad"), Track::new("Lead"));
     let ids = (keys.id, pad.id, lead.id);
-    let root = Parent::Composition(f.s.view().composition);
+    let root = Parent::Root;
     f.s.edit("Folder", |t| {
         t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 2 }, track: keys })?;
         t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Track(ids.0), index: 0 }, track: pad })?;
@@ -1212,8 +1212,8 @@ fn folding_is_view_state_that_hides_the_children() {
     let mut f = fixture();
     let (keys, pad, _) = with_folder(&mut f);
     let shown = |f: &Fixture| {
-        let composition = f.s.project().composition(f.s.view().composition).unwrap();
-        f.s.view().visible_tracks(composition).iter().map(|(t, d)| format!("{}{}", t.props.name, d)).collect::<Vec<_>>()
+        let project = f.s.project();
+        f.s.view().visible_tracks(project).iter().map(|(t, d)| format!("{}{}", t.props.name, d)).collect::<Vec<_>>()
     };
     assert_eq!(shown(&f), ["Guitar0", "Bass0", "Keys0", "Pad1", "Lead1"]);
     let (revision, project) = (f.s.revision(), f.s.project().clone());
@@ -1366,7 +1366,7 @@ fn an_item_fade_takes_a_bend_clamped_keeps_it_when_resized_or_reshaped_and_undoe
 /// Tracks a (the item), b with c and d inside it, folded, and e: shown are a, b and e.
 fn folded_fixture() -> (Fixture, TrackId, [TrackId; 2], TrackId) {
     let mut f = fixture();
-    let root = Parent::Composition(f.s.view().composition);
+    let root = Parent::Root;
     let (c, d, e) = (Track::new("C"), Track::new("D"), Track::new("E"));
     let (c_id, d_id, e_id) = (c.id, d.id, e.id);
     let second = f.second;

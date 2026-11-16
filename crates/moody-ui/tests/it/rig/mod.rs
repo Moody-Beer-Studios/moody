@@ -475,11 +475,11 @@ impl Rig {
     }
 
     pub fn sections(&self) -> Vec<moody_model::Section> {
-        self.app.session().project().compositions[0].props.sections.clone()
+        self.app.session().project().props.sections.clone()
     }
 
     pub fn tempo(&self) -> moody_model::TempoMap {
-        self.app.session().project().compositions[0].props.tempo.clone()
+        self.app.session().project().props.tempo.clone()
     }
 
     /// A window with one section, from 4 s for 8 bars, made by double-clicking.

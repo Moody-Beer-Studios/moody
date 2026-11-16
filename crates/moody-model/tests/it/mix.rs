@@ -5,48 +5,42 @@ use moody_model::*;
 
 /// A document as Moody wrote it before the mix: no fx, sends, polarity or master.
 const BEFORE_THE_MIX: &str = r#"{
-  "format": 4,
+  "format": 5,
   "record_rate": null,
   "sources": [],
-  "compositions": [
+  "tempo": {
+    "points": [
+      {
+        "beat": 0.0,
+        "bpm": 120.0,
+        "ramp": false
+      }
+    ],
+    "signatures": [
+      {
+        "bar": 0,
+        "beats_per_bar": 4,
+        "beat_unit": 4
+      }
+    ]
+  },
+  "tracks": [
     {
-      "id": "01a1d498-f3c9-7144-8f37-88dc65d2d142",
-      "name": "Main",
-      "tempo": {
-        "points": [
-          {
-            "beat": 0.0,
-            "bpm": 120.0,
-            "ramp": false
-          }
-        ],
-        "signatures": [
-          {
-            "bar": 0,
-            "beats_per_bar": 4,
-            "beat_unit": 4
-          }
-        ]
-      },
-      "tracks": [
+      "id": "01a1d498-f3ca-733a-bdac-26b401ba63bf",
+      "name": "Bass",
+      "gain_db": 0.0,
+      "pan": 0.0,
+      "mute": false,
+      "solo": false,
+      "armed": false,
+      "lanes": [
         {
-          "id": "01a1d498-f3ca-733a-bdac-26b401ba63bf",
-          "name": "Bass",
-          "gain_db": 0.0,
-          "pan": 0.0,
-          "mute": false,
-          "solo": false,
-          "armed": false,
-          "lanes": [
-            {
-              "id": "01a1d498-f3ca-733a-bdac-26b5aabfb8df",
-              "name": "Take 1",
-              "items": []
-            }
-          ],
-          "children": []
+          "id": "01a1d498-f3ca-733a-bdac-26b5aabfb8df",
+          "name": "Take 1",
+          "items": []
         }
-      ]
+      ],
+      "children": []
     }
   ]
 }
@@ -56,12 +50,8 @@ const BEFORE_THE_MIX: &str = r#"{
 fn a_document_from_before_the_mix_reads_with_a_plain_master_and_writes_back_unchanged() {
     let (project, migrated) = Project::from_json_reporting(BEFORE_THE_MIX).unwrap();
     assert_eq!(migrated, None, "nothing to migrate");
-    let composition = &project.compositions[0];
-    assert_eq!(
-        composition.props.master,
-        Master { gain_db: 0.0, fx: Vec::new(), output: None, automation: Automation::default() }
-    );
-    let props = &composition.tracks[0].props;
+    assert_eq!(project.props.master, Master { gain_db: 0.0, fx: Vec::new(), output: None, automation: Automation::default() });
+    let props = &project.tracks[0].props;
     assert!(!props.phase && props.fx.is_empty() && props.sends.is_empty());
     assert_eq!(project.to_json(), BEFORE_THE_MIX);
 }
@@ -69,7 +59,7 @@ fn a_document_from_before_the_mix_reads_with_a_plain_master_and_writes_back_unch
 /// Two top-level tracks and a folder with a child, in a new project.
 fn tracks() -> (Project, [TrackId; 4]) {
     let mut p = Project::new();
-    let root = Parent::Composition(p.compositions[0].id);
+    let root = Parent::Root;
     let (a, b, folder, child) = (Track::new("A"), Track::new("B"), Track::new("Folder"), Track::new("Child"));
     let ids = [a.id, b.id, folder.id, child.id];
     for (index, track) in [a, b, folder].into_iter().enumerate() {
@@ -97,15 +87,14 @@ fn fx_sends_polarity_and_the_master_are_written_and_read_back() {
         props.sends = vec![Send { pre: true, mute: true, ..Send::new(b, -6.0) }];
     })
     .unwrap();
-    let id = p.compositions[0].id;
-    let mut props = p.compositions[0].props.clone();
+    let mut props = p.props.clone();
     props.master = Master {
         gain_db: -3.0,
         fx: vec![FxSlot::new(FxKind::builtin("utility"))],
         output: None,
         automation: Automation::default(),
     };
-    Op::SetComposition { id, props }.apply(&mut p).unwrap();
+    Op::SetProject { props }.apply(&mut p).unwrap();
     let text = p.to_json();
     assert!(text.contains(r#""builtin": {"#) && text.contains(r#""width": 50.0"#) && text.contains(r#""master": {"#));
     let back = Project::from_json(&text).unwrap();
@@ -163,9 +152,9 @@ fn a_track_a_document_already_loops_through_can_still_be_edited() {
     let (mut p, [a, b, ..]) = tracks();
     set(&mut p, a, |props| props.sends = vec![Send::new(b, 0.0)]).unwrap();
     // Written by hand, past the check.
-    p.compositions[0].tracks[1].props.sends.push(Send::new(a, 0.0));
+    p.tracks[1].props.sends.push(Send::new(a, 0.0));
     set(&mut p, b, |props| props.gain_db = -3.0).unwrap();
-    assert!(p.compositions[0].loops_through(b));
+    assert!(p.loops_through(b));
 }
 
 #[test]
@@ -184,17 +173,16 @@ fn chains_and_sends_must_be_well_formed() {
     assert!(invalid(set(&mut p, a, |props| props.sends = vec![send.clone(), send.clone()])));
     // A silent send is fine; so is a master at minus infinity, but not one that is no number.
     set(&mut p, a, |props| props.sends = vec![Send::new(b, f64::NEG_INFINITY)]).unwrap();
-    let id = p.compositions[0].id;
-    let mut props = p.compositions[0].props.clone();
+    let mut props = p.props.clone();
     props.master.gain_db = f64::NAN;
-    assert!(invalid(Op::SetComposition { id, props }.apply(&mut p)));
+    assert!(invalid(Op::SetProject { props }.apply(&mut p)));
 }
 
 #[test]
-fn routes_follow_folders_and_sends_within_the_composition() {
+fn routes_follow_folders_and_sends_within_the_project() {
     let (mut p, [a, b, folder, child]) = tracks();
     set(&mut p, child, |props| props.sends = vec![Send::new(b, 0.0)]).unwrap();
-    let c = &p.compositions[0];
+    let c = &p;
     assert!(c.reaches(child, folder) && c.reaches(child, b));
     assert!(!c.reaches(folder, child) && !c.reaches(a, b));
     assert!(!c.loops_through(child));

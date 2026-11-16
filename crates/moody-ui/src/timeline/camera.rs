@@ -146,7 +146,7 @@ impl App {
     /// What a press holds in points is then moved with the view, so that it stays on the
     /// same time and row.
     pub(super) fn camera(&mut self, ui: &egui::Ui, f: &Frame) {
-        let content_end = self.session.project().composition(self.session.view().composition).map_or(0.0, |c| c.end());
+        let content_end = self.session.project().end();
         let end = content_end.max(self.cursor()).max(MIN_EXTENT);
         let view_w = f.lanes.width() as f64;
         self.min_pps = (view_w * 0.7 / end).min(20_000.0);

@@ -169,7 +169,7 @@ fn monitor_fx_are_heard_on_the_monitors_alone_kept_for_the_machine_and_never_ren
     // The document knows nothing of it.
     assert_eq!(rig.undo_title(), undo);
     assert!(rig.tracks().iter().all(|t| t.props.fx.is_empty()));
-    assert!(rig.app.session().project().compositions[0].props.master.fx.is_empty());
+    assert!(rig.app.session().project().props.master.fx.is_empty());
     let kept = std::fs::read_to_string(Rig::home("audio-monitor-fx").join("settings.json")).unwrap();
     assert!(kept.contains("\"monitor_fx\"") && kept.contains("utility") && kept.contains("-6.02"), "{kept}");
     // A render of the master is the mix, without it.

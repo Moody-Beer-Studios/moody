@@ -1,4 +1,4 @@
-//! Moody's audio engine. A composition is compiled into an immutable plan for one sample
+//! Moody's audio engine. A project is compiled into an immutable plan for one sample
 //! rate; a processor plays the plan on the audio thread, or renders it offline. Positions
 //! are seconds until the last moment, so no rate is special (E-1, E-2).
 

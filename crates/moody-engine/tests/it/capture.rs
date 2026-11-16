@@ -23,7 +23,7 @@ const TRIP: i64 = ((INPUT_LATENCY_NS + OUTPUT_LATENCY_NS) * RATE as u64 / 1_000_
 fn engine(ring: f64, tracks: &[(TrackId, u16, u16)]) -> Engine {
     let project = Project::new();
     let mut engine = Engine::simulated(Drive::Stepped);
-    engine.set_project(&project, project.compositions[0].id, &Media::new());
+    engine.set_project(&project, &Media::new());
     engine.open().unwrap();
     engine.set_capture(ring, specs(tracks));
     engine.open_input().unwrap();

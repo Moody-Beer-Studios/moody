@@ -155,7 +155,7 @@ impl Studio {
         let messages = self.plugins.tick(&mut self.session, &mut self.engine);
         self.messages.extend(messages);
         if self.synced != Some(self.session.revision()) {
-            self.engine.set_project(self.session.project(), self.session.view().composition, &self.media);
+            self.engine.set_project(self.session.project(), &self.media);
             self.synced = Some(self.session.revision());
         }
     }
@@ -192,11 +192,10 @@ impl Studio {
         let mut track = Track::new("Track");
         change(&mut track.props);
         let (id, lane) = (track.id, track.lanes[0].id);
-        let composition = self.session.view().composition;
-        let index = self.session.project().compositions[0].tracks.len();
+        let index = self.session.project().tracks.len();
         self.session
             .edit("Add track", |t| {
-                t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Composition(composition), index }, track })?;
+                t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index }, track })?;
                 t.apply(Op::InsertItem { lane, item: Item::new(source, 0.0, 1.0, 0.0) })
             })
             .unwrap();
@@ -226,8 +225,7 @@ impl Studio {
 
     /// The left channel of an offline render of the first second.
     pub fn render(&self) -> Vec<f32> {
-        let composition = self.session.view().composition;
-        let out = self.plugins.render(self.session.project(), composition, &self.media, RATE as f64, 0.0, 1.0);
+        let out = self.plugins.render(self.session.project(), &self.media, RATE as f64, 0.0, 1.0);
         out.iter().step_by(2).copied().collect()
     }
 }

@@ -64,7 +64,7 @@ impl App {
             None => {
                 let selected = &self.session.view().selection.tracks;
                 let project = self.session.project();
-                let flat = project.composition(self.session.view().composition).map(|c| c.tracks_flat()).unwrap_or_default();
+                let flat = project.tracks_flat();
                 flat.iter().map(|(t, _)| t.id).filter(|t| selected.contains(t)).collect()
             }
         };

@@ -127,7 +127,7 @@ impl Song {
         track.props.midi_in = Some(MidiIn::default());
         track.props.fx = vec![synth_slot()];
         let (id, lane) = (track.id, track.lanes[0].id);
-        let slot = TrackSlot { parent: Parent::Composition(project.compositions[0].id), index: 0 };
+        let slot = TrackSlot { parent: Parent::Root, index: 0 };
         Op::InsertTrack { slot, track }.apply(&mut project).unwrap();
         let heard = Arc::new(Heard::default());
         heard.log.lock().unwrap().reserve(4096);
@@ -142,9 +142,8 @@ impl Song {
     }
 
     pub fn plan_in(&self, rack: &mut Rack) -> Arc<Plan> {
-        let composition = self.project.compositions[0].id;
         let mut kernels = KernelCache::default();
-        Arc::new(compile_in(&self.project, composition, &Media::new(), RATE as f64, Quality::Offline, &mut kernels, rack))
+        Arc::new(compile_in(&self.project, &Media::new(), RATE as f64, Quality::Offline, &mut kernels, rack))
     }
 
     pub fn render(&self, secs: f64) -> Vec<f32> {
@@ -224,10 +223,9 @@ fn a_note_past_the_item_end_is_cut_there_and_one_before_its_start_is_not_heard()
 fn a_tempo_change_moves_the_notes_and_item_gain_is_velocity() {
     let mut song = Song::new();
     let id = song.item(Clip::new(vec![Note::new(PPQ, PPQ, 69, 100)], vec![]), 0.0, 4.0);
-    let composition = song.project.compositions[0].id;
-    let mut props = song.project.compositions[0].props.clone();
+    let mut props = song.project.props.clone();
     props.tempo = TempoMap::constant(60.0, 4, 4).unwrap();
-    Op::SetComposition { id: composition, props }.apply(&mut song.project).unwrap();
+    Op::SetProject { props }.apply(&mut song.project).unwrap();
     let mut item = song.project.item(id).unwrap().item.clone();
     item.gain_db = -6.0;
     Op::SetItem(item).apply(&mut song.project).unwrap();
@@ -486,7 +484,7 @@ fn a_muted_note_is_not_played_frozen_or_exported_and_muting_it_is_another_freeze
     assert_eq!(pitches(&song), [76, 76]);
     // And so is a `.mid`.
     let track = song.project.track(song.track).unwrap();
-    let tempo = &song.project.compositions[0].props.tempo;
+    let tempo = &song.project.props.tempo;
     let part = moody_engine::render::midifile::played(track, tempo, 0.0, 2.0);
     assert_eq!(part.notes.iter().map(|n| n.pitch).collect::<Vec<_>>(), [76]);
     // Unmuted, the frozen file no longer fits.

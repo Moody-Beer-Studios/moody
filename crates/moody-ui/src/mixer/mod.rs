@@ -113,7 +113,7 @@ pub(crate) fn slot_title(slot: &FxSlot) -> String {
     }
 }
 
-/// The title of the fx of that id, wherever it is in the composition shown.
+/// The title of the fx of that id, wherever it is in the project.
 pub(crate) fn fx_title(app: &App, fx: FxId) -> Option<String> {
     app.find_fx(fx).map(|(_, slot)| slot_title(&slot))
 }
@@ -469,7 +469,7 @@ fn chain_of(app: &App, track: Option<TrackId>) -> &[FxSlot] {
     let project = app.session.project();
     match track {
         Some(id) => project.track(id).map_or(&[][..], |t| &t.props.fx),
-        None => project.composition(app.session.view().composition).map_or(&[][..], |c| &c.props.master.fx),
+        None => &project.props.master.fx,
     }
 }
 
@@ -563,8 +563,8 @@ impl App {
     /// The slot `fx` and the strip whose chain holds it (none for the master's, and for
     /// the monitor's, whose panel opens beside the master's too).
     pub(crate) fn find_fx(&self, fx: FxId) -> Option<(Option<TrackId>, FxSlot)> {
-        let composition = self.session.project().composition(self.session.view().composition)?;
-        let tracks = composition.tracks_flat().into_iter().map(|(t, _)| Some(t.id));
+        let project = self.session.project();
+        let tracks = project.tracks_flat().into_iter().map(|(t, _)| Some(t.id));
         let found =
             tracks.chain([None]).find_map(|track| chain_of(self, track).iter().find(|s| s.id == fx).map(|s| (track, s.clone())));
         found.or_else(|| self.monitor_slot(fx).map(|s| (None, s.clone())))
@@ -592,11 +592,11 @@ impl App {
                 Choice { title: "Stereo".into(), note: "left and right".into(), value: "stereo".into() },
             ]),
             ("send.add", "to") => {
-                let composition = self.session.project().composition(self.session.view().composition)?;
+                let project = self.session.project();
                 let from = &self.session.view().selection.tracks;
-                let tracks = composition.tracks_flat().into_iter().map(|(t, _)| t);
+                let tracks = project.tracks_flat().into_iter().map(|(t, _)| t);
                 // Not a track itself, nor one whose signal comes back to it.
-                let can = |to: TrackId| from.iter().all(|f| *f != to && !composition.reaches(to, *f));
+                let can = |to: TrackId| from.iter().all(|f| *f != to && !project.reaches(to, *f));
                 Some(tracks.filter(|t| can(t.id)).map(|t| Choice::new(t.props.name.clone(), t.id.to_string())).collect())
             }
             _ => None,
@@ -616,7 +616,7 @@ impl App {
     /// Sets the level of a strip, as one step; or writes it, or keeps it where its
     /// automation has it (X-7).
     fn set_level(&mut self, track: Option<TrackId>, db: f64, drag: bool) {
-        let owner = crate::automation::owner(self, track);
+        let owner = crate::automation::owner(track);
         let had =
             if drag { self.automate(owner, &AutoTarget::Gain, db) } else { self.automate_once(owner, &AutoTarget::Gain, db) };
         if had {
@@ -634,13 +634,13 @@ impl App {
 
     /// The level a strip shows: its automation's while that plays, else its fader's.
     fn level_of(&self, track: Option<TrackId>) -> f64 {
-        if let Some(db) = self.automated_value(crate::automation::owner(self, track), &AutoTarget::Gain) {
+        if let Some(db) = self.automated_value(crate::automation::owner(track), &AutoTarget::Gain) {
             return db;
         }
         let project = self.session.project();
         match track {
             Some(id) => project.track(id).map_or(0.0, |t| t.props.gain_db),
-            None => project.composition(self.session.view().composition).map_or(0.0, |c| c.props.master.gain_db),
+            None => project.props.master.gain_db,
         }
     }
 

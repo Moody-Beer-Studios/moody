@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 /// Two top-level tracks, "A" selected, and a folder with a child.
 fn session() -> (Session, [TrackId; 4]) {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let (a, b, folder, child) = (Track::new("A"), Track::new("B"), Track::new("Folder"), Track::new("Child"));
     let ids = [a.id, b.id, folder.id, child.id];
     s.edit("Set up", |t| {
@@ -26,7 +26,7 @@ fn props(s: &Session, id: TrackId) -> TrackProps {
 }
 
 fn master(s: &Session) -> Master {
-    s.project().compositions[0].props.master.clone()
+    s.project().props.master.clone()
 }
 
 /// Runs the action as one undo step, which undo takes back exactly and redo makes again.

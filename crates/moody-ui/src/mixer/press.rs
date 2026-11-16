@@ -253,15 +253,14 @@ impl App {
 
     /// The track whose send `send` is.
     fn send_owner(&self, send: SendId) -> AutoOwner {
-        let composition = self.session.project().composition(self.session.view().composition);
-        let track =
-            composition.and_then(|c| c.tracks_flat().into_iter().find(|(t, _)| t.props.sends.iter().any(|s| s.id == send)));
+        let tracks = self.session.project().tracks_flat();
+        let track = tracks.into_iter().find(|(t, _)| t.props.sends.iter().any(|s| s.id == send));
         AutoOwner::Track(track.map_or(TrackId::new(), |(t, _)| t.id))
     }
 
     fn find_send(&self, send: SendId) -> Option<moody_model::Send> {
-        let composition = self.session.project().composition(self.session.view().composition)?;
-        composition.tracks_flat().into_iter().find_map(|(t, _)| t.props.sends.iter().find(|s| s.id == send).cloned())
+        let project = self.session.project();
+        project.tracks_flat().into_iter().find_map(|(t, _)| t.props.sends.iter().find(|s| s.id == send).cloned())
     }
 
     fn mixer_drag(&mut self, p: Pos2, layout: &MixerLayout, mods: egui::Modifiers) {
@@ -389,7 +388,7 @@ impl App {
     fn mixer_release(&mut self, at: Option<Pos2>) {
         // A control let go: a lane it wrote in touch goes back to its curve.
         let held = match &self.mixer.press {
-            MixPress::Fader { track, .. } => Some((crate::automation::owner(self, *track), AutoTarget::Gain)),
+            MixPress::Fader { track, .. } => Some((crate::automation::owner(*track), AutoTarget::Gain)),
             MixPress::Pan { track, .. } => Some((AutoOwner::Track(*track), AutoTarget::Pan)),
             MixPress::Send { send, .. } => Some((self.send_owner(*send), AutoTarget::Send { send: *send })),
             MixPress::Param { fx, desc, .. } => {

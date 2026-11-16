@@ -194,7 +194,7 @@ fn the_plus_row_adds_utility_through_the_palette() {
     rig.click(rig.master().fx_add.center(), NONE);
     rig.text("util");
     rig.key(Key::Enter, NONE);
-    assert_eq!(rig.app.session().project().compositions[0].props.master.fx.len(), 1);
+    assert_eq!(rig.app.session().project().props.master.fx.len(), 1);
     rig.app.run_menu("fx.add");
     rig.frame(vec![], NONE);
     assert_eq!(rig.app.palette_choices(), Some(built_ins));
@@ -324,7 +324,7 @@ fn the_master_fader_sets_the_master_gain() {
     let master = rig.master();
     assert!(master.pan.is_none() && master.buttons.is_none() && master.send_add.is_none());
     drag_fader(&mut rig, &master, 0.0, -40.0, NONE);
-    let gain = rig.app.session().project().compositions[0].props.master.gain_db;
+    let gain = rig.app.session().project().props.master.gain_db;
     let want = moody_ui::fader_db(moody_ui::fader_pos(0.0) - 40.0 / travel(&master) as f64);
     assert!((gain - want).abs() < 0.01 && gain < -6.0, "{gain} {want}");
     assert_eq!(rig.undo_title(), Some("Set master gain".into()));

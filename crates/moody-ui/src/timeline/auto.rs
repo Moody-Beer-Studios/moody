@@ -299,10 +299,9 @@ impl App {
     /// The lane `id` as it was before the drag being previewed.
     fn rest_lane(&self, id: AutoId) -> Option<AutoLane> {
         let project = self.rest.as_ref().filter(|_| self.session.previewing()).unwrap_or(self.session.project());
-        let composition = project.composition(self.session.view().composition)?;
-        let tracks = composition.tracks_flat();
+        let tracks = project.tracks_flat();
         let found = tracks.iter().find_map(|(t, _)| t.automation.lane(id));
-        found.or_else(|| composition.props.master.automation.lane(id)).cloned()
+        found.or_else(|| project.props.master.automation.lane(id)).cloned()
     }
 
     /// Lets go of a press on an automation row.

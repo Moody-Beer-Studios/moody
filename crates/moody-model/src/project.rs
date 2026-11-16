@@ -3,13 +3,13 @@
 
 use crate::warp::Warp;
 use crate::{
-    Automation, ChannelFormat, ClickPattern, Comp, CompId, CompSeg, CompositionId, Error, FxSlot, ItemId, LaneId, Master, Output,
-    Section, Send, SourceId, TempoMap, TrackId,
+    Automation, ChannelFormat, ClickPattern, Comp, CompId, CompSeg, Error, FxSlot, ItemId, LaneId, Master, Output, Section, Send,
+    SourceId, TempoMap, TrackId,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The version of the file format this build reads and writes.
-pub const FORMAT: u32 = 4;
+pub const FORMAT: u32 = 5;
 
 /// The shortest an item may be, in seconds.
 pub const MIN_ITEM_LEN: f64 = 0.001;
@@ -21,7 +21,11 @@ pub struct Project {
     /// only sample rate a project stores (E-3).
     pub record_rate: Option<u32>,
     pub sources: Vec<Source>,
-    pub compositions: Vec<Composition>,
+    /// What the one timeline is set to, apart from its tracks: written beside them, at the
+    /// top of the document.
+    #[serde(flatten)]
+    pub props: ProjectProps,
+    pub tracks: Vec<Track>,
 }
 
 /// An audio file. Immutable: editing never rewrites it.
@@ -37,17 +41,9 @@ pub struct Source {
     pub frames: u64,
 }
 
+/// The settings of the project's timeline, replaced as a whole by `Op::SetProject`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Composition {
-    pub id: CompositionId,
-    #[serde(flatten)]
-    pub props: CompositionProps,
-    pub tracks: Vec<Track>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct CompositionProps {
-    pub name: String,
+pub struct ProjectProps {
     pub tempo: TempoMap,
     /// By start. Documents from before sections have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -220,8 +216,8 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-/// What an item plays. MIDI and nested compositions will be further kinds, so code that
-/// only makes sense for audio matches on this rather than assuming it.
+/// What an item plays. Code that only makes sense for audio matches on this rather than
+/// assuming it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Content {
@@ -231,7 +227,7 @@ pub enum Content {
         /// Where in the source the item starts, seconds.
         offset: f64,
     },
-    /// Clicks on the bars and beats of the composition. They sit at song positions, not
+    /// Clicks on the bars and beats of the project. They sit at song positions, not
     /// relative to the item, and have no end, so the item can grow as far as it likes.
     Click(ClickPattern),
     /// Notes and controller events (`midi.rs`), which follow the tempo.
@@ -486,11 +482,11 @@ impl<'de> Deserialize<'de> for Colour {
     }
 }
 
-/// Where a track sits: under a composition's root or under another track.
+/// Where a track sits: at the top of the project or under another track.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Parent {
-    Composition(CompositionId),
+    Root,
     Track(TrackId),
 }
 
@@ -515,25 +511,21 @@ impl Default for Project {
 }
 
 impl Project {
-    /// An empty project with one composition.
+    /// An empty project.
     pub fn new() -> Self {
         Self {
             format: FORMAT,
             record_rate: None,
             sources: Vec::new(),
-            compositions: vec![Composition {
-                id: CompositionId::new(),
-                props: CompositionProps {
-                    name: "Main".into(),
-                    tempo: TempoMap::default(),
-                    sections: Vec::new(),
-                    master: Master::default(),
-                    sets: Vec::new(),
-                    groups: Vec::new(),
-                    keys: Vec::new(),
-                },
-                tracks: Vec::new(),
-            }],
+            props: ProjectProps {
+                tempo: TempoMap::default(),
+                sections: Vec::new(),
+                master: Master::default(),
+                sets: Vec::new(),
+                groups: Vec::new(),
+                keys: Vec::new(),
+            },
+            tracks: Vec::new(),
         }
     }
 
@@ -541,17 +533,23 @@ impl Project {
         self.sources.iter().find(|s| s.id == id)
     }
 
-    pub fn composition(&self, id: CompositionId) -> Option<&Composition> {
-        self.compositions.iter().find(|c| c.id == id)
-    }
-
-    /// Every track of every composition, parents before children.
+    /// Every track, parents before children.
     pub fn all_tracks(&self) -> Vec<&Track> {
         let mut out = Vec::new();
-        for c in &self.compositions {
-            walk(&c.tracks, 0, &mut |t, _| out.push(t));
-        }
+        walk(&self.tracks, 0, &mut |t, _| out.push(t));
         out
+    }
+
+    /// Tracks in display order with their depth in the tree.
+    pub fn tracks_flat(&self) -> Vec<(&Track, usize)> {
+        let mut out = Vec::new();
+        walk(&self.tracks, 0, &mut |t, depth| out.push((t, depth)));
+        out
+    }
+
+    /// The end of the last item, seconds.
+    pub fn end(&self) -> f64 {
+        self.all_tracks().into_iter().flat_map(|t| t.items()).map(Item::end).fold(0.0, f64::max)
     }
 
     pub fn track(&self, id: TrackId) -> Option<&Track> {
@@ -573,11 +571,6 @@ impl Project {
         self.all_tracks().into_iter().find_map(|t| t.find_comp(id).map(|c| (t, c)))
     }
 
-    /// The composition a track is in.
-    pub fn composition_of(&self, id: TrackId) -> Option<&Composition> {
-        self.compositions.iter().find(|c| c.tracks_flat().iter().any(|(t, _)| t.id == id))
-    }
-
     /// Where a track sits among its siblings.
     pub fn slot_of(&self, id: TrackId) -> Option<TrackSlot> {
         fn search(tracks: &[Track], parent: Parent, id: TrackId) -> Option<TrackSlot> {
@@ -585,11 +578,7 @@ impl Project {
                 if t.id == id { Some(TrackSlot { parent, index }) } else { search(&t.children, Parent::Track(t.id), id) }
             })
         }
-        self.compositions.iter().find_map(|c| search(&c.tracks, Parent::Composition(c.id), id))
-    }
-
-    pub(crate) fn composition_mut(&mut self, id: CompositionId) -> Result<&mut Composition, Error> {
-        self.compositions.iter_mut().find(|c| c.id == id).ok_or(Error::missing("composition", id))
+        search(&self.tracks, Parent::Root, id)
     }
 
     pub(crate) fn track_mut(&mut self, id: TrackId) -> Result<&mut Track, Error> {
@@ -604,12 +593,12 @@ impl Project {
             }
             None
         }
-        self.compositions.iter_mut().find_map(|c| search(&mut c.tracks, id)).ok_or(Error::missing("track", id))
+        search(&mut self.tracks, id).ok_or(Error::missing("track", id))
     }
 
     pub(crate) fn siblings_mut(&mut self, parent: Parent) -> Result<&mut Vec<Track>, Error> {
         match parent {
-            Parent::Composition(id) => Ok(&mut self.composition_mut(id)?.tracks),
+            Parent::Root => Ok(&mut self.tracks),
             Parent::Track(id) => Ok(&mut self.track_mut(id)?.children),
         }
     }
@@ -626,7 +615,7 @@ impl Project {
             }
             None
         }
-        self.compositions.iter_mut().find_map(|c| search(&mut c.tracks, id)).ok_or(Error::missing("lane", id))
+        search(&mut self.tracks, id).ok_or(Error::missing("lane", id))
     }
 
     /// The document as text: pretty JSON with a stable key order (S-1).
@@ -636,7 +625,8 @@ impl Project {
         text
     }
 
-    /// Reads a document of this format, or of an older one, which is migrated (S-6).
+    /// Reads a document of this format, or of an older one that is still read, which is
+    /// migrated (S-6).
     pub fn from_json(text: &str) -> Result<Self, Error> {
         Self::from_json_reporting(text).map(|(project, _)| project)
     }
@@ -648,21 +638,6 @@ impl Project {
         let migrated = crate::migrate::migrate(&mut value)?;
         let project = serde_json::from_value(value).map_err(|e| Error::Format(e.to_string()))?;
         Ok((project, migrated))
-    }
-}
-
-impl Composition {
-    /// Tracks in display order with their depth in the tree.
-    pub fn tracks_flat(&self) -> Vec<(&Track, usize)> {
-        let mut out = Vec::new();
-        walk(&self.tracks, 0, &mut |t, depth| out.push((t, depth)));
-        out
-    }
-
-    /// The end of the last item, seconds.
-    pub fn end(&self) -> f64 {
-        let items = self.tracks_flat().into_iter().flat_map(|(t, _)| t.items());
-        items.map(Item::end).fold(0.0, f64::max)
     }
 }
 

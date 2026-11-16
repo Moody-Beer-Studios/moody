@@ -205,7 +205,7 @@ impl App {
         let (f, project) = (d.f, self.session.project());
         // A track's automatic colour goes by its place among all tracks, as in the mixer, so
         // that folding or hiding others does not change it.
-        let flat = project.composition(self.session.view().composition).map(|c| c.tracks_flat()).unwrap_or_default();
+        let flat = project.tracks_flat();
         let place_of = |id: TrackId| flat.iter().position(|(t, _)| t.id == id).unwrap_or(0);
         for ((track_id, depth), place) in f.rows.iter().zip(&d.geometry) {
             let Some(track) = project.track(*track_id) else { continue };

@@ -5,7 +5,7 @@ use serde_json::json;
 /// A session with one track holding an item from 0 to 10 s of a 20 s source.
 fn fixture() -> (Session, TrackId) {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let source =
         Source { id: SourceId::new(), path: "a.wav".into(), hash: "a".into(), rate: 48_000, channels: 1, frames: 960_000 };
     let track = Track::new("Vocal");
@@ -536,7 +536,7 @@ fn moving_a_take_item_to_new_makes_a_take_lane_for_it_in_one_undo_step() {
 
 /// A second track below `id`, "Guitar", with an item from 20 to 22 s on its main lane.
 fn guitar(s: &mut Session) -> TrackId {
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let source = s.project().sources[0].id;
     let track = Track::new("Guitar");
     let (id, lane) = (track.id, track.lanes[0].id);

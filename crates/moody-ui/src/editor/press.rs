@@ -744,7 +744,7 @@ impl App {
         snap: bool,
     ) {
         let Some(midi) = item.midi() else { return };
-        let tempo = self.editor_tempo(item.id);
+        let tempo = self.tempo();
         let secs = |tick: i64| midi.secs_of(item.start, tick as f64, &tempo);
         let notes = || which.iter().filter_map(|n| midi.clip.notes.get(*n));
         // A hit's start stands for it: its length is not shown.

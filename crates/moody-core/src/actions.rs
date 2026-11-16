@@ -253,7 +253,7 @@ pub fn standard() -> Vec<ActionDef> {
             Ok(())
         }),
         edit("cursor.move_by_bars", "Move cursor by bars", TIMELINE, BARS, always, |t, a| {
-            let tempo = &t.composition().props.tempo;
+            let tempo = &t.project().props.tempo;
             let (cursor, bars) = (t.view.cursor, a.num("bars"));
             // From inside a bar, one step back lands on its start and one forward on the
             // next. Within the grace time after a bar line, a step back treats the cursor
@@ -336,7 +336,7 @@ pub fn standard() -> Vec<ActionDef> {
         edit("section.add", "Add section", TIMELINE, SECTION_ADD, always, add_section),
         edit("marker.add", "Add marker", TIMELINE, MARKER_ADD, always, |t, a| {
             let name = match a.text("name").trim() {
-                "" => format!("Marker {}", t.composition().props.sections.iter().filter(|s| s.is_marker()).count() + 1),
+                "" => format!("Marker {}", t.project().props.sections.iter().filter(|s| s.is_marker()).count() + 1),
                 name => name.to_string(),
             };
             let marker = Section::new(name, t.view.cursor, 0.0);
@@ -386,7 +386,7 @@ pub fn standard() -> Vec<ActionDef> {
             params: &[],
             enabled: |s| section_stop(s, true).is_some(),
             run: Run::Edit(|t, _| {
-                t.view.cursor = section_stop_from(&t.composition().props.sections, t.view.cursor, true).unwrap_or(t.view.cursor);
+                t.view.cursor = section_stop_from(&t.project().props.sections, t.view.cursor, true).unwrap_or(t.view.cursor);
                 Ok(())
             }),
         },
@@ -398,7 +398,7 @@ pub fn standard() -> Vec<ActionDef> {
             params: &[],
             enabled: |s| section_stop(s, false).is_some(),
             run: Run::Edit(|t, _| {
-                t.view.cursor = section_stop_from(&t.composition().props.sections, t.view.cursor, false).unwrap_or(t.view.cursor);
+                t.view.cursor = section_stop_from(&t.project().props.sections, t.view.cursor, false).unwrap_or(t.view.cursor);
                 Ok(())
             }),
         },
@@ -512,7 +512,7 @@ pub fn standard() -> Vec<ActionDef> {
                 }
             }
             // A send to a track that is gone goes with it; undo brings both back.
-            let tracks: Vec<Track> = t.composition().tracks_flat().into_iter().map(|(track, _)| track.clone()).collect();
+            let tracks: Vec<Track> = t.project().tracks_flat().into_iter().map(|(track, _)| track.clone()).collect();
             for track in tracks {
                 let sends: Vec<_> = track.props.sends.iter().filter(|s| t.project().track(s.to).is_some()).cloned().collect();
                 if sends != track.props.sends {
@@ -777,9 +777,9 @@ pub(crate) fn has_tracks(s: &Session) -> bool {
 /// nothing is selected. Of each item cut, only the later piece ends up selected.
 fn can_split(s: &Session) -> bool {
     let (view, at) = (s.view(), s.view().cursor);
-    let Some(composition) = s.project().composition(view.composition) else { return false };
+    let project = s.project();
     let any_selected = !view.selection.items.is_empty() || !view.selection.comps.is_empty();
-    let tracks = composition.tracks_flat();
+    let tracks = project.tracks_flat();
     let in_comp = |id: &ItemId| {
         tracks.iter().flat_map(|(t, _)| &t.comps).any(|c| view.selection.comps.contains(&c.id) && c.items.contains(id))
     };
@@ -797,7 +797,7 @@ fn split(t: &mut Txn, at: f64) -> Result<(), Error> {
     let selected: Vec<Placed> = t.selected_items().into_iter().filter(|p| !in_comp(p.item.id)).collect();
     let from_selection = !selected.is_empty() || !comps.is_empty();
     // Without a selection, what is under the cursor on the main lanes: takes stay whole.
-    let mains: Vec<_> = t.composition().tracks_flat().iter().map(|(track, _)| track.lanes[0].id).collect();
+    let mains: Vec<_> = t.project().tracks_flat().iter().map(|(track, _)| track.lanes[0].id).collect();
     let targets = if from_selection { selected } else { t.items().into_iter().filter(|p| mains.contains(&p.lane)).collect() };
     for p in targets.into_iter().filter(|p| p.item.can_split_at(at)) {
         let (left, right) = p.item.split_at(at);
@@ -875,7 +875,7 @@ impl Shown {
             }
         }
         let mut shown = Shown { order: Vec::new(), row: Default::default() };
-        walk(&t.composition().tracks, t.view, None, &mut shown);
+        walk(&t.project().tracks, t.view, None, &mut shown);
         shown
     }
 
@@ -906,7 +906,7 @@ fn block_move(t: &Txn, items: &[Placed], args: &Args) -> (f64, i64, Shown) {
 /// folded folder's row is the folder's own track.
 fn lane_below(t: &Txn, shown: &Shown, from: TrackId, rows: i64) -> moody_model::LaneId {
     let target = shown.order[(shown.row(from) + rows) as usize];
-    t.project().track(target).expect("the track is in the composition").lanes[0].id
+    t.project().track(target).expect("the track is in the project").lanes[0].id
 }
 
 /// Moves the selection as one block: it stops when the first item reaches time zero or
@@ -1091,8 +1091,8 @@ fn glue(t: &mut Txn, _: &Args) -> Result<(), Error> {
                 && continues(whole, &item)
                 && joins(*last, item.id)
             {
-                join_bars(&t.composition().props.tempo, whole, &item);
-                crate::midi::join(&t.composition().props.tempo, whole, &item);
+                join_bars(&t.project().props.tempo, whole, &item);
+                crate::midi::join(&t.project().props.tempo, whole, &item);
                 whole.len += item.len;
                 // Reversed, the later piece plays the earlier part of the source.
                 if let (true, Content::Audio { offset, .. }, Some(from)) = (whole.reversed, &mut whole.content, item.offset()) {
@@ -1149,7 +1149,7 @@ fn duplicate(t: &mut Txn, args: &Args) -> Result<(), Error> {
 pub(crate) fn bar_arg(t: &Txn, args: &Args) -> Result<u32, Error> {
     let bar = args.num("at_bar");
     if bar == 0.0 {
-        Ok(t.composition().props.tempo.bar_at_secs(t.view.cursor).max(0.0) as u32)
+        Ok(t.project().props.tempo.bar_at_secs(t.view.cursor).max(0.0) as u32)
     } else if bar >= 1.0 && bar.fract() == 0.0 && bar <= u32::MAX as f64 {
         Ok(bar as u32 - 1)
     } else {
@@ -1160,22 +1160,21 @@ pub(crate) fn bar_arg(t: &Txn, args: &Args) -> Result<u32, Error> {
 /// Positions closer than this are the same place.
 const NEAR: f64 = 1e-9;
 
-/// Changes the sections of the composition being edited. Nothing happens when `change`
+/// Changes the sections of the project. Nothing happens when `change`
 /// leaves them as they were.
 fn edit_sections(t: &mut Txn, change: impl FnOnce(&mut Vec<Section>)) -> Result<(), Error> {
-    let id = t.view.composition;
-    let mut props = t.composition().props.clone();
+    let mut props = t.project().props.clone();
     change(&mut props.sections);
-    if props == t.composition().props {
+    if props == t.project().props {
         return Ok(());
     }
-    t.apply(Op::SetComposition { id, props })
+    t.apply(Op::SetProject { props })
 }
 
 /// The section with the given id, or, when `id` is empty, the one under the cursor: a
 /// marker standing on it, else the region it is inside (the innermost of several).
 fn section_target(t: &Txn, id: &str) -> Result<Section, Error> {
-    let sections = &t.composition().props.sections;
+    let sections = &t.project().props.sections;
     if !id.is_empty() {
         let id: SectionId = id.parse().map_err(|_| Error::Refused(format!("\"{id}\" is not a section id")))?;
         return sections.iter().find(|s| s.id == id).cloned().ok_or_else(|| Error::Refused(format!("there is no section {id}")));
@@ -1198,8 +1197,8 @@ fn section_stop_from(sections: &[Section], from: f64, forward: bool) -> Option<f
 }
 
 fn section_stop(s: &Session, forward: bool) -> Option<f64> {
-    let composition = s.project().composition(s.view().composition)?;
-    section_stop_from(&composition.props.sections, s.view().cursor, forward)
+    let project = s.project();
+    section_stop_from(&project.props.sections, s.view().cursor, forward)
 }
 
 /// Adds a section over the time range when one is set and no bar or length is given, else
@@ -1215,8 +1214,8 @@ fn add_section(t: &mut Txn, args: &Args) -> Result<(), Error> {
             if bars < 0.0 || bars.fract() != 0.0 || bars > 10_000.0 {
                 return Err(Error::Refused("a section is a whole number of bars long".into()));
             }
-            let tempo = &t.composition().props.tempo;
-            let sections = &t.composition().props.sections;
+            let tempo = &t.project().props.tempo;
+            let sections = &t.project().props.sections;
             let start = tempo.bar_start_secs(bar);
             // With no length given it fills the room there is: up to where the next region
             // starts or the one it is in ends.
@@ -1230,7 +1229,7 @@ fn add_section(t: &mut Txn, args: &Args) -> Result<(), Error> {
         "" => None,
         text => Some(parse_colour(text).ok_or_else(|| Error::Refused(format!("not a colour: \"{text}\"")))?),
     };
-    let sections = &t.composition().props.sections;
+    let sections = &t.project().props.sections;
     if by_range.is_some() && start < 0.0 {
         return Err(Error::Refused("a section cannot start before the beginning".into()));
     }
@@ -1244,12 +1243,11 @@ fn add_section(t: &mut Txn, args: &Args) -> Result<(), Error> {
 }
 
 /// Changes the tempo map and, in the same step, moves every musical item of the
-/// composition so that it starts on the beat it started on before, and every section so
+/// project so that it starts on the beat it started on before, and every section so
 /// that its start and end stay on theirs. Lengths and source offsets stay: the audio is
 /// not stretched.
 pub fn retime(t: &mut Txn, change: impl FnOnce(&mut TempoMap) -> Result<(), moody_model::Error>) -> Result<(), Error> {
-    let id = t.view.composition;
-    let mut props = t.composition().props.clone();
+    let mut props = t.project().props.clone();
     let old = props.tempo.clone();
     change(&mut props.tempo).map_err(|e| Error::Refused(e.to_string()))?;
     let new = props.tempo.clone();
@@ -1265,11 +1263,11 @@ pub fn retime(t: &mut Txn, change: impl FnOnce(&mut TempoMap) -> Result<(), mood
             (s.start, s.len) = (start, end - start);
         }
     }
-    t.apply(Op::SetComposition { id, props })?;
+    t.apply(Op::SetProject { props })?;
     // A comp is times too: it follows the beats, or the take it plays would move away
     // from it and the main lane would be heard there again.
     let comped: Vec<Track> =
-        t.composition().tracks_flat().into_iter().map(|(t, _)| t).filter(|t| !t.comp.is_empty()).cloned().collect();
+        t.project().tracks_flat().into_iter().map(|(t, _)| t).filter(|t| !t.comp.is_empty()).cloned().collect();
     for track in comped {
         let comp = retimed_comp(&track, on_beat);
         if comp != track.comp {
@@ -1404,17 +1402,17 @@ pub(crate) fn toggle_tracks(t: &mut Txn, field: fn(&mut TrackProps) -> &mut bool
 
 /// Where a new track goes: below the last selected one, or at the bottom.
 pub(crate) fn new_track_slot(t: &Txn) -> TrackSlot {
-    let flat = t.composition().tracks_flat();
+    let flat = t.project().tracks_flat();
     let below = flat.iter().rev().map(|(track, _)| track.id).find(|id| t.view.selection.tracks.contains(id));
     match below.and_then(|id| t.project().slot_of(id)) {
         Some(slot) => TrackSlot { index: slot.index + 1, ..slot },
-        None => TrackSlot { parent: Parent::Composition(t.view.composition), index: t.composition().tracks.len() },
+        None => TrackSlot { parent: Parent::Root, index: t.project().tracks.len() },
     }
 }
 
 /// Adds a track below the last selected one, or at the bottom, and selects it.
 fn add_track(t: &mut Txn, args: &Args) -> Result<(), Error> {
-    let flat = t.composition().tracks_flat();
+    let flat = t.project().tracks_flat();
     let name = match args.text("name").trim() {
         "" => format!("Track {}", flat.len() + 1),
         name => name.to_string(),
@@ -1428,21 +1426,21 @@ fn add_track(t: &mut Txn, args: &Args) -> Result<(), Error> {
 /// The fewest bars a new click track's region covers.
 const CLICK_MIN_BARS: u32 = 64;
 
-/// Adds a click track at the top when the composition has none, with one region from the
+/// Adds a click track at the top when the project has none, with one region from the
 /// start to past the end of the song; otherwise mutes or unmutes the first click track.
 fn toggle_click(t: &mut Txn, _: &Args) -> Result<(), Error> {
-    let existing = t.composition().tracks_flat().into_iter().map(|(track, _)| track).find(|track| track.is_click());
+    let existing = t.project().tracks_flat().into_iter().map(|(track, _)| track).find(|track| track.is_click());
     if let Some(track) = existing {
         let (id, mut props) = (track.id, track.props.clone());
         props.mute = !props.mute;
         return t.apply(Op::SetTrack { id, props });
     }
-    let tempo = &t.composition().props.tempo;
-    let song = tempo.bar_at_secs(t.composition().end()).ceil() as u32;
+    let tempo = &t.project().props.tempo;
+    let song = tempo.bar_at_secs(t.project().end()).ceil() as u32;
     let len = tempo.bar_start_secs(song.max(CLICK_MIN_BARS));
     let mut track = Track::new("Click");
     track.lanes[0].items.push(Item::click(ClickPattern::default(), 0.0, len));
-    let slot = TrackSlot { parent: Parent::Composition(t.view.composition), index: 0 };
+    let slot = TrackSlot { parent: Parent::Root, index: 0 };
     t.apply(Op::InsertTrack { slot, track })
 }
 
@@ -1452,12 +1450,12 @@ fn add_click_region(t: &mut Txn, args: &Args) -> Result<(), Error> {
     if bars < 1.0 || bars.fract() != 0.0 || bars > 10_000.0 {
         return Err(Error::Refused("a click region is a whole number of bars, at least 1".into()));
     }
-    let flat = t.composition().tracks_flat();
+    let flat = t.project().tracks_flat();
     let track = flat.iter().map(|(track, _)| *track).find(|track| t.view.selection.tracks.contains(&track.id));
     let Some(lane) = track.map(|track| track.lanes[0].id) else {
         return Err(Error::Refused("select the track to put the click on".into()));
     };
-    let tempo = &t.composition().props.tempo;
+    let tempo = &t.project().props.tempo;
     let bar = tempo.bar_at_secs(t.view.cursor).max(0.0) as u32;
     let start = tempo.bar_start_secs(bar);
     let item = Item::click(ClickPattern::default(), start, tempo.bar_start_secs(bar + bars as u32) - start);
@@ -1495,7 +1493,7 @@ fn set_click_pattern(t: &mut Txn, args: &Args) -> Result<(), Error> {
 /// Gives `bar` of the selected click regions that play it a pattern of its own, or back
 /// to theirs with None (M-5). Refused when none of them plays that bar.
 fn change_bar(t: &mut Txn, bar: u32, own: impl Fn(&ClickPattern) -> Result<Option<BarClick>, Error>) -> Result<(), Error> {
-    let tempo = t.composition().props.tempo.clone();
+    let tempo = t.project().props.tempo.clone();
     let plays = |item: &Item| {
         let (first, end) = (tempo.bar_at_secs(item.start).floor(), tempo.bar_at_secs(item.end()));
         (first..end).contains(&(bar as f64))
@@ -1527,7 +1525,7 @@ fn set_click_bar(t: &mut Txn, args: &Args) -> Result<(), Error> {
         .map(|a| a.parse::<f64>().ok().filter(|level| (0.0..=1.0).contains(level)))
         .collect::<Option<Vec<f64>>>()
         .ok_or_else(|| Error::Refused("levels are from 0 to 1, separated by commas".into()))?;
-    let beats = t.composition().props.tempo.signature_at_bar(bar).beats_per_bar;
+    let beats = t.project().props.tempo.signature_at_bar(bar).beats_per_bar;
     change_bar(t, bar, |pattern| {
         let (now, playing) = pattern.bar_levels(bar, beats);
         let sub = if subdivision == 0.0 { now } else { subdivision as u32 };
@@ -1565,7 +1563,7 @@ fn top_selected(t: &Txn) -> Vec<TrackId> {
         }
         false
     };
-    let order = t.composition().tracks_flat();
+    let order = t.project().tracks_flat();
     order.into_iter().map(|(track, _)| track.id).filter(|id| selected.contains(id) && !inside_selected(*id)).collect()
 }
 
@@ -1661,7 +1659,7 @@ fn move_tracks(t: &mut Txn, args: &Args) -> Result<(), Error> {
     for (parent, mut moving) in groups {
         moving.sort_by_key(|(index, _)| *index);
         let count = match parent {
-            Parent::Composition(_) => t.composition().tracks.len(),
+            Parent::Root => t.project().tracks.len(),
             Parent::Track(id) => t.project().track(id).map_or(0, |track| track.children.len()),
         } as i64;
         let first = moving[0].0 as i64;
@@ -1707,7 +1705,7 @@ fn within(t: &Txn, id: TrackId, of: TrackId) -> bool {
 fn move_to(t: &mut Txn, parent: &str, index: i64) -> Result<(), Error> {
     let moving = top_selected(t);
     let parent = match parent.trim() {
-        "" => Parent::Composition(t.view.composition),
+        "" => Parent::Root,
         text => {
             let id: TrackId = text.parse().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?;
             if t.project().track(id).is_none() {
@@ -1725,7 +1723,7 @@ fn move_to(t: &mut Txn, parent: &str, index: i64) -> Result<(), Error> {
         t.apply(Op::RemoveTrack(*id))?;
     }
     let count = match parent {
-        Parent::Composition(_) => t.composition().tracks.len(),
+        Parent::Root => t.project().tracks.len(),
         Parent::Track(id) => t.project().track(id).map_or(0, |track| track.children.len()),
     };
     let first = if index < 0 { count } else { (index as usize).min(count) };

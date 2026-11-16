@@ -153,7 +153,7 @@ fn targets_of(items: Vec<Placed>, selected: &BTreeSet<ItemId>, tracks: &[TrackId
 
 fn targets(t: &Txn) -> Vec<Item> {
     // Hidden tracks' items are not stepped to: nothing selected is hidden, so only these.
-    let mains: Vec<_> = t.view.shown_tracks(t.composition()).iter().map(|(track, _)| track.lanes[0].id).collect();
+    let mains: Vec<_> = t.view.shown_tracks(t.project()).iter().map(|(track, _)| track.lanes[0].id).collect();
     let tracks: Vec<TrackId> = t.view.selection.tracks.iter().copied().collect();
     targets_of(t.items(), &t.view.selection.items, &tracks, &mains)
 }
@@ -171,9 +171,9 @@ fn stop_in(analysis: &HashMap<SourceId, Arc<Analysis>>, items: &[Item], from: f6
 fn stop(s: &Session, forward: bool) -> Option<f64> {
     // As `targets`, read from the session.
     let view = s.view();
-    let composition = s.project().composition(view.composition)?;
-    let tracks_flat = composition.tracks_flat();
-    let mains: Vec<_> = view.shown_tracks(composition).iter().map(|(track, _)| track.lanes[0].id).collect();
+    let project = s.project();
+    let tracks_flat = project.tracks_flat();
+    let mains: Vec<_> = view.shown_tracks(project).iter().map(|(track, _)| track.lanes[0].id).collect();
     let items: Vec<Placed> = tracks_flat
         .iter()
         .flat_map(|(track, _)| track.lanes.iter().map(move |l| (track.id, l)))

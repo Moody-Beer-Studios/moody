@@ -168,7 +168,7 @@ fn add(
     session.edit(title, |t| {
         let mut added = Vec::new();
         let mut tracks: Vec<TrackId> = Vec::new();
-        let tempo = t.composition().props.tempo.clone();
+        let tempo = t.project().props.tempo.clone();
         // MIDI first as items of its own, then audio, each the same way.
         let midi = midi.into_iter().filter_map(|m| {
             let (start, end) = (m.from.max(0.0), m.until);

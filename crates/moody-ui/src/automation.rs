@@ -49,10 +49,10 @@ struct Pass {
 }
 
 /// A track's, or (`None`) the master's, as the mixer names its strips.
-pub(crate) fn owner(app: &App, track: Option<TrackId>) -> AutoOwner {
+pub(crate) fn owner(track: Option<TrackId>) -> AutoOwner {
     match track {
         Some(id) => AutoOwner::Track(id),
-        None => AutoOwner::Master(app.session.view().composition),
+        None => AutoOwner::Master,
     }
 }
 
@@ -62,16 +62,16 @@ impl App {
         let project = self.session.project();
         match owner {
             AutoOwner::Track(id) => project.track(id).map(|t| &t.automation),
-            AutoOwner::Master(id) => project.composition(id).map(|c| &c.props.master.automation),
+            AutoOwner::Master => Some(&project.props.master.automation),
         }
     }
 
     /// The lane `id`, with its owner.
     pub(crate) fn auto_lane(&self, id: AutoId) -> Option<(AutoOwner, &AutoLane)> {
-        let composition = self.session.project().composition(self.session.view().composition)?;
-        let tracks = composition.tracks_flat();
+        let project = self.session.project();
+        let tracks = project.tracks_flat();
         let on_track = tracks.iter().find_map(|(t, _)| t.automation.lane(id).map(|l| (AutoOwner::Track(t.id), l)));
-        on_track.or_else(|| composition.props.master.automation.lane(id).map(|l| (AutoOwner::Master(composition.id), l)))
+        on_track.or_else(|| project.props.master.automation.lane(id).map(|l| (AutoOwner::Master, l)))
     }
 
     /// The lane that moves `target` of `owner`, if there is one.
@@ -84,16 +84,16 @@ impl App {
         let project = self.session.project();
         let track = match owner {
             AutoOwner::Track(id) => project.track(id),
-            AutoOwner::Master(_) => None,
+            AutoOwner::Master => None,
         };
         let chain = match owner {
             AutoOwner::Track(_) => track.map(|t| t.props.fx.as_slice()).unwrap_or_default(),
-            AutoOwner::Master(id) => project.composition(id).map(|c| c.props.master.fx.as_slice()).unwrap_or_default(),
+            AutoOwner::Master => project.props.master.fx.as_slice(),
         };
         match target {
             AutoTarget::Gain => match owner {
                 AutoOwner::Track(_) => track.map(|t| t.props.gain_db),
-                AutoOwner::Master(id) => project.composition(id).map(|c| c.props.master.gain_db),
+                AutoOwner::Master => Some(project.props.master.gain_db),
             },
             AutoTarget::Pan => track.map(|t| t.props.pan),
             AutoTarget::Mute => track.map(|t| if t.props.mute { 1.0 } else { 0.0 }),
@@ -136,7 +136,7 @@ impl App {
         if lane.target.control().is_some() {
             let track = self.auto_lane(lane.id).and_then(|(owner, _)| match owner {
                 AutoOwner::Track(id) => Some(id),
-                AutoOwner::Master(_) => None,
+                AutoOwner::Master => None,
             });
             return crate::controllers::value_text(track.and_then(|t| self.device_map_of(t)), lane, v);
         }
@@ -213,7 +213,7 @@ impl App {
     /// Whose chain the fx `fx` is in.
     pub(crate) fn fx_owner(&self, fx: moody_model::FxId) -> AutoOwner {
         let track = self.find_fx(fx).and_then(|(track, _)| track);
-        owner(self, track)
+        owner(track)
     }
 
     /// What parameter `param` of the fx `fx` plays now, when it is automated.
@@ -343,8 +343,7 @@ impl App {
     pub(crate) fn automation_choices(&self) -> Vec<Choice> {
         let project = self.session.project();
         let selected = &self.session.view().selection.tracks;
-        let Some(composition) = project.composition(self.session.view().composition) else { return Vec::new() };
-        let tracks: Vec<_> = composition.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| selected.contains(&t.id)).collect();
+        let tracks: Vec<_> = project.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| selected.contains(&t.id)).collect();
         let one = tracks.len() == 1;
         let mut out = vec![
             Choice::new("Gain", "gain").noted("the fader"),
@@ -399,9 +398,9 @@ impl App {
     /// Tells the session what the running plug-ins say of their parameters, so that
     /// `automation.add` can name and scale a lane of one. Before such an action runs.
     pub(crate) fn describe_plugins(&mut self) {
-        let Some(composition) = self.session.project().composition(self.session.view().composition) else { return };
-        let mut slots: Vec<moody_model::FxId> = composition.props.master.fx.iter().map(|s| s.id).collect();
-        for (track, _) in composition.tracks_flat() {
+        let project = self.session.project();
+        let mut slots: Vec<moody_model::FxId> = project.props.master.fx.iter().map(|s| s.id).collect();
+        for (track, _) in project.tracks_flat() {
             slots.extend(track.props.fx.iter().filter(|s| matches!(s.kind, FxKind::Plugin { .. })).map(|s| s.id));
         }
         for fx in slots {

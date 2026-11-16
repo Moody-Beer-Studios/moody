@@ -18,7 +18,7 @@ use crate::rack::{FxFactory, Rack};
 use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
 use crate::sim::{self, Drive, SimDevice, SimSpec};
 use moody_dsp::resample::Quality;
-use moody_model::{CompositionId, FxId, FxSlot, LaneId, Project, TrackId};
+use moody_model::{FxId, FxSlot, LaneId, Project, TrackId};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -79,7 +79,6 @@ impl Real {
 
 struct Doc {
     project: Project,
-    composition: CompositionId,
     media: Media,
 }
 
@@ -242,7 +241,6 @@ impl Engine {
         Arc::new(match &self.doc {
             Some(doc) => compile_metered(
                 &doc.project,
-                doc.composition,
                 &doc.media,
                 rate,
                 Quality::Realtime,
@@ -844,16 +842,16 @@ impl Engine {
 
     /// Makes this state of the project what plays. Call it after every change to the
     /// document; playback continues across the swap.
-    pub fn set_project(&mut self, project: &Project, composition: CompositionId, media: &Media) {
+    pub fn set_project(&mut self, project: &Project, media: &Media) {
         // The hardware ports its tracks play to are opened before the plan plays to them.
         let mut outputs: Vec<String> = Vec::new();
-        for track in project.composition(composition).map(|c| c.tracks_flat()).unwrap_or_default() {
+        for track in project.tracks_flat() {
             if let Some(out) = track.0.props.midi_out.as_ref().filter(|o| !outputs.contains(&o.port)) {
                 outputs.push(out.port.clone());
             }
         }
         self.midi.want_outputs(outputs);
-        self.doc = Some(Doc { project: project.clone(), composition, media: media.clone() });
+        self.doc = Some(Doc { project: project.clone(), media: media.clone() });
         self.recompile();
     }
 
@@ -953,7 +951,7 @@ impl Engine {
     }
 
     /// Each track's left and right peak since the last call, after its fx, fader, pan and
-    /// mute, for every track of the composition in the order of the track tree. A folder
+    /// mute, for every track of the project in the order of the track tree. A folder
     /// is a bus: it gives the level of its sum. A track that plays nothing gives 0, as
     /// does everything while the transport is stopped, but for the input of a track that
     /// monitors it. The master's level is `take_peak`.

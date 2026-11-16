@@ -17,7 +17,7 @@ fn starts(rig: &Rig) -> Vec<f64> {
 }
 
 fn group_ids(rig: &Rig) -> Vec<TrackId> {
-    rig.app.session().project().compositions[0].props.groups.iter().flat_map(|g| g.tracks.clone()).collect()
+    rig.app.session().project().props.groups.iter().flat_map(|g| g.tracks.clone()).collect()
 }
 
 #[test]

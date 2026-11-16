@@ -85,8 +85,7 @@ fn the_life_of(g: Gain, format: PluginFormat) {
     behaved(&s, "playing");
 
     // An offline render with instances of its own.
-    let composition = s.session.view().composition;
-    let out = s.plugins.render(s.session.project(), composition, &s.media, RATE as f64, 0.0, 2.5);
+    let out = s.plugins.render(s.session.project(), &s.media, RATE as f64, 0.0, 2.5);
     assert!(out.iter().any(|x| x.abs() > 0.01), "the render has sound");
     behaved(&s, "an offline render");
 

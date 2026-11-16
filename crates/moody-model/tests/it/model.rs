@@ -14,7 +14,7 @@ fn source(secs: u64) -> Source {
 /// A project with one source, a folder track holding one child, and two items on the child.
 fn sample() -> (Project, Vec<Op>) {
     let mut p = Project::new();
-    let root = Parent::Composition(p.compositions[0].id);
+    let root = Parent::Root;
     let src = source(10);
     let folder = Track::new("Guitars");
     let mut child = Track::new("Left");
@@ -58,90 +58,49 @@ fn newer_formats_and_nonsense_are_refused() {
     assert!(matches!(Project::from_json("not json"), Err(Error::Format(_))));
 }
 
-/// A document as the first release wrote it: one tempo, no timebase on items.
-const FORMAT_1: &str = r##"{
-  "format": 1,
+/// A document as format 4 wrote it: the timeline in a list of compositions.
+const FORMAT_4: &str = r##"{
+  "format": 4,
   "record_rate": null,
-  "sources": [
-    {
-      "id": "019a7000-0000-7000-8000-000000000001",
-      "path": "audio/take.wav",
-      "hash": "h",
-      "rate": 48000,
-      "channels": 1,
-      "frames": 480000
-    }
-  ],
+  "sources": [],
   "compositions": [
     {
       "id": "019a7000-0000-7000-8000-000000000002",
       "name": "Main",
-      "tempo": { "bpm": 96.0, "beats_per_bar": 6, "beat_unit": 8 },
-      "tracks": [
-        {
-          "id": "019a7000-0000-7000-8000-000000000003",
-          "name": "Guitar",
-          "gain_db": 0.0,
-          "pan": 0.0,
-          "mute": false,
-          "solo": false,
-          "armed": false,
-          "lanes": [
-            {
-              "id": "019a7000-0000-7000-8000-000000000004",
-              "name": "Take 1",
-              "items": [
-                {
-                  "id": "019a7000-0000-7000-8000-000000000005",
-                  "source": "019a7000-0000-7000-8000-000000000001",
-                  "start": 1.5,
-                  "len": 2.0,
-                  "offset": 0.0,
-                  "gain_db": 0.0,
-                  "fade_in": { "len": 0.0, "shape": "linear" },
-                  "fade_out": { "len": 0.0, "shape": "equal_power" },
-                  "mute": false
-                }
-              ]
-            }
-          ],
-          "children": []
-        }
-      ]
+      "tempo": {
+        "points": [{ "beat": 0.0, "bpm": 96.0, "ramp": false }],
+        "signatures": [{ "bar": 0, "beats_per_bar": 6, "beat_unit": 8 }]
+      },
+      "tracks": []
     }
   ]
 }
 "##;
 
 #[test]
-fn a_format_1_document_is_migrated_to_a_tempo_map() {
-    let (p, from) = Project::from_json_reporting(FORMAT_1).unwrap();
-    assert_eq!(from, Some(1));
-    assert_eq!(p.format, FORMAT);
-    let tempo = &p.compositions[0].props.tempo;
-    assert_eq!(tempo, &TempoMap::constant(96.0, 6, 8).unwrap());
-    let item = p.compositions[0].tracks[0].items().next().unwrap();
-    assert_eq!((item.start, item.timebase), (1.5, Timebase::Musical));
-
-    // Written again it is the current format, and reads without migrating.
-    let text = p.to_json();
-    assert!(text.contains("\"timebase\": \"musical\""));
-    assert_eq!(Project::from_json_reporting(&text).unwrap(), (p.clone(), None));
-    assert_eq!(Project::from_json(FORMAT_1).unwrap(), p);
+fn a_document_from_before_one_timeline_is_refused_in_words() {
+    let Err(Error::Format(why)) = Project::from_json(FORMAT_4) else { panic!("it was read") };
+    assert_eq!(why, "it is in format 4, from before a project was one timeline; this Moody reads format 5 and later");
+    // Not by its shape alone: the format says so first, whatever is in it.
+    let flat = Project::new().to_json().replacen(&format!("\"format\": {FORMAT}"), "\"format\": 4", 1);
+    assert!(matches!(Project::from_json(&flat), Err(Error::Format(why)) if why.contains("format 4")));
+    // And the old shape under the new number is not opened as an empty project.
+    let relabelled = FORMAT_4.replacen("\"format\": 4", &format!("\"format\": {FORMAT}"), 1);
+    assert!(matches!(Project::from_json(&relabelled), Err(Error::Format(why)) if why.contains("missing field")));
+    assert_eq!(Project::from_json_reporting(&Project::new().to_json()).unwrap().1, None, "nothing to migrate");
 }
 
 #[test]
 fn inverses_restore_the_project_exactly() {
     let empty = Project::new();
     let (mut p, inverses) = sample();
-    // The composition id is random, so compare against the same project emptied again.
     let full = p.clone();
     let mut redo = Vec::new();
     for op in inverses.into_iter().rev() {
         redo.push(op.apply(&mut p).unwrap());
     }
     assert_eq!(p.sources, empty.sources);
-    assert!(p.compositions[0].tracks.is_empty());
+    assert!(p.tracks.is_empty());
     assert_eq!(p.record_rate, None);
     for op in redo.into_iter().rev() {
         op.apply(&mut p).unwrap();
@@ -153,13 +112,13 @@ fn inverses_restore_the_project_exactly() {
 fn items_stay_sorted_by_start() {
     let (mut p, _) = sample();
     let before = p.clone();
-    let child = &p.compositions[0].tracks[0].children[0];
+    let child = &p.tracks[0].children[0];
     let starts: Vec<f64> = child.items().map(|i| i.start).collect();
     assert_eq!(starts, [1.0, 5.0]);
     let mut first = child.lanes[0].items[0].clone();
     first.start = 8.0;
     let undo = Op::SetItem(first).apply(&mut p).unwrap();
-    let starts: Vec<f64> = p.compositions[0].tracks[0].children[0].items().map(|i| i.start).collect();
+    let starts: Vec<f64> = p.tracks[0].children[0].items().map(|i| i.start).collect();
     assert_eq!(starts, [5.0, 8.0]);
     undo.apply(&mut p).unwrap();
     assert_eq!(p, before);
@@ -169,8 +128,8 @@ fn items_stay_sorted_by_start() {
 fn removing_a_track_takes_its_children_and_comes_back_whole() {
     let (mut p, _) = sample();
     let before = p.clone();
-    let folder = p.compositions[0].tracks[0].id;
-    let item = p.compositions[0].tracks[0].children[0].lanes[0].items[0].id;
+    let folder = p.tracks[0].id;
+    let item = p.tracks[0].children[0].lanes[0].items[0].id;
     let undo = Op::RemoveTrack(folder).apply(&mut p).unwrap();
     assert!(p.all_tracks().is_empty());
     assert!(p.item(item).is_none());
@@ -182,9 +141,9 @@ fn removing_a_track_takes_its_children_and_comes_back_whole() {
 fn bad_edits_fail_and_change_nothing() {
     let (mut p, _) = sample();
     let before = p.clone();
-    let lane = p.compositions[0].tracks[0].children[0].lanes[0].id;
+    let lane = p.tracks[0].children[0].lanes[0].id;
     let src = p.sources[0].id;
-    let existing = p.compositions[0].tracks[0].children[0].lanes[0].items[0].clone();
+    let existing = p.tracks[0].children[0].lanes[0].items[0].clone();
 
     let unknown_source = Item::new(SourceId::new(), 0.0, 1.0, 0.0);
     let mut negative = Item::new(src, -1.0, 1.0, 0.0);
@@ -202,10 +161,7 @@ fn bad_edits_fail_and_change_nothing() {
         Op::RemoveSource(src),
         Op::SetRecordRate(Some(0)),
         Op::InsertTrack { slot: TrackSlot { parent: Parent::Track(TrackId::new()), index: 0 }, track: Track::new("x") },
-        Op::InsertTrack {
-            slot: TrackSlot { parent: Parent::Composition(p.compositions[0].id), index: 9 },
-            track: Track::new("x"),
-        },
+        Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 9 }, track: Track::new("x") },
     ];
     for op in bad {
         let shown = format!("{op:?}");
@@ -249,50 +205,13 @@ fn trim_stops_at_the_ends_of_the_source() {
     assert_eq!((early.start, early.offset().unwrap()), (0.0, 1.5));
 }
 
-/// The item of `FORMAT_1` as format 2 wrote it: source and offset beside the times.
-const FORMAT_2_ITEM: &str = r##"{
-  "id": "019a7000-0000-7000-8000-000000000005",
-  "source": "019a7000-0000-7000-8000-000000000001",
-  "start": 1.5,
-  "len": 2.0,
-  "offset": 0.25,
-  "gain_db": 0.0,
-  "fade_in": { "len": 0.0, "shape": "linear" },
-  "fade_out": { "len": 0.0, "shape": "equal_power" },
-  "mute": false,
-  "timebase": "absolute"
-}"##;
-
-#[test]
-fn a_format_2_document_is_migrated_to_item_content() {
-    let mut doc: serde_json::Value = serde_json::from_str(FORMAT_1).unwrap();
-    doc["format"] = 2.into();
-    doc["compositions"][0]["tempo"] = serde_json::to_value(TempoMap::default()).unwrap();
-    // On a child track, to show the step reaches into folders.
-    let mut child = doc["compositions"][0]["tracks"][0].clone();
-    child["id"] = "019a7000-0000-7000-8000-000000000006".into();
-    child["lanes"][0]["id"] = "019a7000-0000-7000-8000-000000000007".into();
-    child["lanes"][0]["items"][0] = serde_json::from_str(FORMAT_2_ITEM).unwrap();
-    doc["compositions"][0]["tracks"][0]["lanes"][0]["items"] = serde_json::json!([]);
-    doc["compositions"][0]["tracks"][0]["children"] = serde_json::json!([child]);
-    let (p, from) = Project::from_json_reporting(&doc.to_string()).unwrap();
-    assert_eq!(from, Some(2));
-    let child = &p.compositions[0].tracks[0].children[0];
-    let item = child.items().next().unwrap();
-    let source = p.sources[0].id;
-    assert_eq!(item.content, Content::Audio { source, offset: 0.25 });
-    assert_eq!((item.start, item.len, item.timebase), (1.5, 2.0, Timebase::Absolute));
-    assert!(p.to_json().contains("\"audio\": {"));
-}
-
 /// 120 bpm in 4/4 with a change to 60 bpm at bar 3, and a click region on it.
 fn click_project() -> (Project, LaneId, Item) {
     let mut p = Project::new();
-    let root = Parent::Composition(p.compositions[0].id);
-    let mut props = p.compositions[0].props.clone();
+    let root = Parent::Root;
+    let mut props = p.props.clone();
     props.tempo.set_point(TempoPoint::new(8.0, 60.0, false)).unwrap();
-    let id = p.compositions[0].id;
-    Op::SetComposition { id, props }.apply(&mut p).unwrap();
+    Op::SetProject { props }.apply(&mut p).unwrap();
     let track = Track::new("Click");
     let lane = track.lanes[0].id;
     Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track }.apply(&mut p).unwrap();
@@ -304,7 +223,7 @@ fn click_project() -> (Project, LaneId, Item) {
 #[test]
 fn clicks_fall_on_the_beats_of_the_tempo_map() {
     let (p, _, item) = click_project();
-    let tempo = &p.compositions[0].props.tempo;
+    let tempo = &p.props.tempo;
     let pattern = item.click_pattern().unwrap();
     let clicks = pattern.clicks(tempo, 0.0, 6.0);
     let times: Vec<f64> = clicks.iter().map(|c| c.secs).collect();

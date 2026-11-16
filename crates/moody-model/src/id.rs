@@ -42,7 +42,6 @@ macro_rules! id {
 }
 
 id!(SourceId);
-id!(CompositionId);
 id!(TrackId);
 id!(LaneId);
 id!(ItemId);

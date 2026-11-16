@@ -16,7 +16,7 @@ use moody_engine::render::{
     global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate, today,
 };
 use moody_engine::{Audio, FxFactory, Media, Rack, make_builtin};
-use moody_model::{CompositionId, FxId, FxKind, FxSlot, Project};
+use moody_model::{FxId, FxKind, FxSlot, Project};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -36,7 +36,7 @@ enum Stage {
     Restore(PluginHandle),
 }
 
-/// The instances a render makes of the plug-ins of a composition. Not `Send`: this thread
+/// The instances a render makes of the plug-ins of a project. Not `Send`: this thread
 /// becomes their main thread.
 pub struct RenderPlugins {
     loads: Vec<Load>,
@@ -49,18 +49,17 @@ pub struct RenderPlugins {
 }
 
 impl Plugins {
-    /// Starts making a render's own instance of every plug-in that `composition` runs (not
+    /// Starts making a render's own instance of every plug-in that `project` runs (not
     /// the bypassed ones), with the settings each has now.
-    pub fn render_plugins(&self, project: &Project, composition: CompositionId) -> RenderPlugins {
+    pub fn render_plugins(&self, project: &Project) -> RenderPlugins {
         let report = self.report();
         let states = self.render_states();
         let mut out =
             RenderPlugins { loads: Vec::new(), made: HashMap::new(), handles: Vec::new(), missing: Vec::new(), total: 0 };
-        let Some(composition) = project.composition(composition) else { return out };
-        let tracks = composition.tracks_flat();
+        let tracks = project.tracks_flat();
         // A frozen track plays its file: its plug-ins are not made.
         let tracks = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());
-        let chains = tracks.map(|(t, _)| &t.props.fx).chain([&composition.props.master.fx]);
+        let chains = tracks.map(|(t, _)| &t.props.fx).chain([&project.props.master.fx]);
         let mut seen = Vec::new();
         for slot in chains.flatten().filter(|s| !s.bypass) {
             let FxKind::Plugin { format, id, name, .. } = &slot.kind else { continue };
@@ -172,7 +171,7 @@ impl RenderPlugins {
 
 enum Task {
     /// Making the plug-ins' instances.
-    Preparing(Job, RenderPlugins),
+    Preparing(Box<Job>, RenderPlugins),
     /// The graph runs on its thread; the plug-ins' handles wait here.
     Running(Running, RenderPlugins),
     Done,
@@ -195,11 +194,11 @@ impl RenderTask {
         // A job of nothing but `.mid` files runs no graph: no plug-in is made for it.
         let made = match job.files.iter().all(|f| f.is_midi()) {
             true => RenderPlugins { loads: Vec::new(), made: HashMap::new(), handles: Vec::new(), missing: Vec::new(), total: 0 },
-            false => plugins.render_plugins(&job.project, job.composition),
+            false => plugins.render_plugins(&job.project),
         };
         let names = job.files.iter().map(|f| (f.name.clone(), f.path.clone())).collect();
         let results = vec![None; job.files.len()];
-        RenderTask { task: Task::Preparing(job, made), names, results, strict, missing: Vec::new() }
+        RenderTask { task: Task::Preparing(Box::new(job), made), names, results, strict, missing: Vec::new() }
     }
 
     /// Moves it on: a phase of a plug-in's load when `may_load` (the window gives it frames
@@ -224,7 +223,7 @@ impl RenderTask {
                 let mut rack = Rack::new(made.factory());
                 let plan = job.compile(&mut rack);
                 drop(rack);
-                self.task = Task::Running(Running::spawn(job, plan), made);
+                self.task = Task::Running(Running::spawn(*job, plan), made);
             }
             Task::Running(mut running, made) => {
                 for (n, result) in running.poll() {
@@ -371,7 +370,6 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
         Ok(n) => say(&format!("with {n} change{} from the journal, not saved yet", plural(n))),
         Err(e) => say(&format!("the journal cannot be read ({e}): rendering the saved document")),
     }
-    let composition = project.compositions.first().map(|c| c.id).ok_or("the project has no composition")?;
 
     // The preset, then what the command line says over it.
     let dirs = [(global_presets_dir(&ask.config_dir), Place::Global), (project_presets_dir(store.dir()), Place::Project)];
@@ -449,7 +447,7 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
 
     let name = store.name();
     let date = today();
-    let scope = Scope { project: &heard, composition, selection: None, name: &name, date: &date, rate: project_rate(&heard) };
+    let scope = Scope { project: &heard, selection: None, name: &name, date: &date, rate: project_rate(&heard) };
     let cells = preset.cells_in(&scope)?;
     let (job, refused) = prepare(&scope, preset.settings.clone(), &cells, &folder, heard.clone(), media);
     for file in job.files.iter().filter(|f| f.note.is_some()) {
@@ -467,15 +465,13 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
     // project uses.
     let plugin_dirs = if ask.plugin_dirs.is_empty() { crate::default_dirs() } else { ask.plugin_dirs.clone() };
     let mut plugins = Plugins::new(ScanConfig::new(plugin_dirs, ask.cache_dir.clone()));
-    let unknown = heard.compositions.iter().any(|c| {
-        // A frozen track plays its file: its plug-ins are not needed.
-        let tracks = c.tracks_flat();
-        let live = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());
-        let slots: Vec<FxSlot> = live.flat_map(|(t, _)| t.props.fx.clone()).chain(c.props.master.fx.clone()).collect();
-        slots.iter().filter(|slot| !slot.bypass).any(|slot| match &slot.kind {
-            FxKind::Plugin { .. } => plugins.why_missing(slot).is_some(),
-            FxKind::Builtin { .. } => false,
-        })
+    // A frozen track plays its file: its plug-ins are not needed.
+    let tracks = heard.tracks_flat();
+    let live = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());
+    let slots: Vec<FxSlot> = live.flat_map(|(t, _)| t.props.fx.clone()).chain(heard.props.master.fx.clone()).collect();
+    let unknown = slots.iter().filter(|slot| !slot.bypass).any(|slot| match &slot.kind {
+        FxKind::Plugin { .. } => plugins.why_missing(slot).is_some(),
+        FxKind::Builtin { .. } => false,
     });
     if unknown {
         say("scanning plug-ins…");

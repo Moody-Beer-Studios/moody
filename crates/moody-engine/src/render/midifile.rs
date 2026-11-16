@@ -10,7 +10,7 @@
 //!   is lifted and pressed again. Muted items are left out; overlapping items both play, as
 //!   they do (MIDI does not crossfade). An item's gain and its comp's level are heard as
 //!   velocity, scaled as playback scales them.
-//! - Every event is on the composition's tick nearest to where it plays: for a note of an
+//! - Every event is on the project's tick nearest to where it plays: for a note of an
 //!   item that is the tick its item has it on, counted from the item's origin.
 //! - A range is cut and counted from its start: a note starting before it is not heard (it
 //!   is not chased, as playback does not), one running past its end ends there. The
@@ -25,7 +25,7 @@
 //!   markers that begin in it, by name.
 
 use moody_model::smf::{Part, Song};
-use moody_model::{Clip, Composition, Control, ControlKind, Note, PPQ, TempoMap, Track};
+use moody_model::{Clip, Control, ControlKind, Note, PPQ, Project, TempoMap, Track};
 
 /// The ticks of a ramp's steps: a 32nd note.
 const RAMP_STEP: f64 = PPQ as f64 / 8.0;
@@ -152,10 +152,10 @@ fn steps(tempo: &TempoMap) -> Vec<(f64, f64)> {
     out
 }
 
-/// What a `.mid` of `tracks` of `composition` from `from` to `to` seconds holds, under the
+/// What a `.mid` of `tracks` of `project` from `from` to `to` seconds holds, under the
 /// title `title`.
-pub fn song(composition: &Composition, tracks: &[&Track], title: &str, from: f64, to: f64) -> Song {
-    let tempo = &composition.props.tempo;
+pub fn song(project: &Project, tracks: &[&Track], title: &str, from: f64, to: f64) -> Song {
+    let tempo = &project.props.tempo;
     let (b0, b1) = (tempo.beat_at(from), tempo.beat_at(to));
     let lo = (b0 * PPQ as f64).round() as i64;
     let tick = |beat: f64| (beat * PPQ as f64).round() as i64 - lo;
@@ -177,7 +177,7 @@ pub fn song(composition: &Composition, tracks: &[&Track], title: &str, from: f64
             out.signatures.push((tick(beat), sig.beats_per_bar, sig.beat_unit));
         }
     }
-    for s in composition.props.sections.iter().filter(|s| s.start >= from - near && s.start < to - near) {
+    for s in project.props.sections.iter().filter(|s| s.start >= from - near && s.start < to - near) {
         out.markers.push((tick(tempo.beat_at(s.start)).max(0), s.name.clone()));
     }
     let part = |t: &&Track| Part { name: t.props.name.clone(), clip: with_lanes(played(t, tempo, from, to), t, tempo, from, to) };
@@ -207,21 +207,21 @@ pub fn tracks_under(root: &[Track]) -> Vec<&Track> {
 /// built-in instrument, so it plays nowhere), and no audio, click, children or sends into
 /// it that could sound instead. Its cell writes a `.mid` and no audio, rather than a file
 /// of silence.
-pub fn no_audio(composition: &Composition, track: &Track) -> bool {
+pub fn no_audio(project: &Project, track: &Track) -> bool {
     let plugin = track.props.midi_out.is_none()
         && track.props.fx.iter().any(|s| !s.bypass && matches!(s.kind, moody_model::FxKind::Plugin { .. }));
     let sound = track.items().any(|i| !i.is_midi());
-    let fed = composition.tracks_flat().iter().any(|(t, _)| t.props.sends.iter().any(|s| s.to == track.id));
+    let fed = project.tracks_flat().iter().any(|(t, _)| t.props.sends.iter().any(|s| s.to == track.id));
     has_midi(track) && !plugin && !sound && track.children.is_empty() && !fed && track.props.freeze.is_none()
 }
 
 /// The tracks the `.mid` of `source` holds (`tracks_under`): every track with MIDI for the
 /// master, the track and those under it for a track.
-pub fn tracks_of(composition: &Composition, source: super::Source) -> Vec<&Track> {
+pub fn tracks_of(project: &Project, source: super::Source) -> Vec<&Track> {
     match source {
-        super::Source::Master => tracks_under(&composition.tracks),
+        super::Source::Master => tracks_under(&project.tracks),
         super::Source::Track(id) => {
-            let flat = composition.tracks_flat();
+            let flat = project.tracks_flat();
             flat.into_iter().find(|(t, _)| t.id == id).map_or_else(Vec::new, |(t, _)| tracks_under(std::slice::from_ref(t)))
         }
     }

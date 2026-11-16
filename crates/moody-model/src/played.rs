@@ -23,7 +23,7 @@
 //!   at the boundary, so that the outgoing take's notes end there rather than ring on
 //!   under the incoming take's pedal.
 //!
-//! With takes everything is played on the composition's ticks (`PPQ` to the quarter,
+//! With takes everything is played on the project's ticks (`PPQ` to the quarter,
 //! counted from beat 0), each event on the tick nearest to it: at most half a tick from
 //! where its own item has it (a quarter of a millisecond at 120 bpm). That is what lets
 //! *Flatten comp* write exactly what was heard into one item.
@@ -129,7 +129,7 @@ type State = BTreeMap<(u8, Slot), (ControlKind, u16)>;
 /// A tick far beyond any song, for a region that runs on for ever.
 const FAR: i64 = i64::MAX / 4;
 
-/// The composition's tick nearest to `secs`.
+/// The project's tick nearest to `secs`.
 fn tick_of(tempo: &TempoMap, secs: f64) -> i64 {
     if secs == f64::INFINITY {
         FAR
@@ -144,7 +144,7 @@ fn secs_of(tempo: &TempoMap, tick: i64) -> f64 {
     tempo.secs_at(tick as f64 / PPQ as f64)
 }
 
-/// A piece while it is worked out, in the composition's ticks.
+/// A piece while it is worked out, in the project's ticks.
 struct Raw {
     item: ItemId,
     lane: LaneId,

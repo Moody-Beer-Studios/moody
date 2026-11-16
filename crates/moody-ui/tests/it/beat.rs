@@ -225,7 +225,7 @@ fn type_key(s: &mut Show, secs: f64, text: &str) {
 /// The key changes as "bar name", bars counted from 1.
 fn key_names(s: &Show) -> Vec<String> {
     let project = s.rig.app.session().project();
-    project.compositions[0].props.keys.iter().map(|c| format!("{} {}", c.bar + 1, c.key.name())).collect()
+    project.props.keys.iter().map(|c| format!("{} {}", c.bar + 1, c.key.name())).collect()
 }
 
 /// Draws notes an eighth step each: (step, steps long, pitch).

@@ -38,7 +38,7 @@ impl Rig {
         let mut track = Track::new("Pedal");
         track.props.midi_out = Some(MidiOut { port: PORT.into(), channel: 2 });
         let (id, lane) = (track.id, track.lanes[0].id);
-        let slot = TrackSlot { parent: Parent::Composition(project.compositions[0].id), index: 0 };
+        let slot = TrackSlot { parent: Parent::Root, index: 0 };
         Op::InsertTrack { slot, track }.apply(&mut project).unwrap();
         let mut rack = Rack::default();
         let (processor, control) = Processor::new(plan(&project, &mut rack));
@@ -114,7 +114,7 @@ impl Rig {
 
 fn plan(project: &Project, rack: &mut Rack) -> Arc<Plan> {
     let mut kernels = KernelCache::default();
-    Arc::new(compile_in(project, project.compositions[0].id, &Media::new(), RATE, Quality::Offline, &mut kernels, rack))
+    Arc::new(compile_in(project, &Media::new(), RATE, Quality::Offline, &mut kernels, rack))
 }
 
 fn stepped(target: AutoTarget, name: &str, max: f64, points: &[(f64, f64)]) -> AutoLane {
@@ -157,9 +157,9 @@ fn what_is_sent_waits_for_the_output_latency_and_the_latency_of_the_mix() {
     let mut rig = Rig::new();
     rig.item(Clip::new(vec![Note::new(PPQ, PPQ, 64, 90)], vec![]), 0.0, 4.0);
     // A limiter on the master delays the whole mix: the pedal waits for it too.
-    let mut props = rig.project.compositions[0].props.clone();
+    let mut props = rig.project.props.clone();
     props.master.fx.push(FxSlot::new(FxKind::builtin("limiter")));
-    Op::SetComposition { id: rig.project.compositions[0].id, props }.apply(&mut rig.project).unwrap();
+    Op::SetProject { props }.apply(&mut rig.project).unwrap();
     let delay = plan(&rig.project, &mut Rack::default()).latency;
     assert!(delay > 0);
     rig.latency = 3_000_000;
@@ -334,12 +334,12 @@ fn the_simulated_output_port_keeps_what_an_armed_track_plays_thru_and_what_the_s
     track.props.midi_out = Some(MidiOut { port: SIM_OUTPUT.into(), channel: 0 });
     track.props.armed = true;
     let lane = track.lanes[0].id;
-    let slot = TrackSlot { parent: Parent::Composition(project.compositions[0].id), index: 0 };
+    let slot = TrackSlot { parent: Parent::Root, index: 0 };
     Op::InsertTrack { slot, track }.apply(&mut project).unwrap();
     let item = Item::new_midi(Clip::new(vec![Note::new(PPQ, PPQ, 72, 80)], vec![]), 0.0, 2.0);
     Op::InsertItem { lane, item }.apply(&mut project).unwrap();
     let mut engine = Engine::simulated(Drive::Stepped);
-    engine.set_project(&project, project.compositions[0].id, &Media::new());
+    engine.set_project(&project, &Media::new());
     engine.open().unwrap();
     engine.open_midi();
     engine.advance(0.1);
@@ -371,12 +371,12 @@ fn a_track_that_plays_to_a_port_that_is_not_there_sends_it_nothing() {
     let mut track = Track::new("Pedal");
     track.props.midi_out = Some(MidiOut { port: "Unplugged".into(), channel: 0 });
     let lane = track.lanes[0].id;
-    let slot = TrackSlot { parent: Parent::Composition(project.compositions[0].id), index: 0 };
+    let slot = TrackSlot { parent: Parent::Root, index: 0 };
     Op::InsertTrack { slot, track }.apply(&mut project).unwrap();
     let item = Item::new_midi(Clip::new(vec![Note::new(0, PPQ, 72, 80)], vec![]), 0.0, 2.0);
     Op::InsertItem { lane, item }.apply(&mut project).unwrap();
     let mut engine = Engine::simulated(Drive::Stepped);
-    engine.set_project(&project, project.compositions[0].id, &Media::new());
+    engine.set_project(&project, &Media::new());
     engine.open().unwrap();
     engine.play();
     engine.advance(1.0);
@@ -449,7 +449,7 @@ fn a_comp_of_takes_on_a_port_track_sends_what_the_comp_plays_with_its_chase_and_
     let first = s.project().track(track).unwrap().lanes[1].id.to_string();
     s.run("comp.assign", json!({ "lane": first, "start": 0.0, "end": 1.0 })).unwrap();
     let mut rig = Rig::of(s.project().clone(), track);
-    let tempo = rig.project.compositions[0].props.tempo.clone();
+    let tempo = rig.project.props.tempo.clone();
     let played = rig.project.track(track).unwrap().played_midi(None, &tempo);
     assert!(played.notes.iter().any(|n| n.cut) && played.controls.iter().any(|c| c.chased), "a boundary worth the name");
     rig.swap();
@@ -512,10 +512,9 @@ fn a_tempo_change_moves_what_the_port_is_sent_and_a_solo_elsewhere_silences_it()
     let mut rig = Rig::new();
     rig.item(Clip::new(vec![Note::new(PPQ, PPQ, 60, 100)], vec![]), 0.0, 8.0);
     // At 60 bpm the second beat is a second in.
-    let composition = rig.project.compositions[0].id;
-    let mut props = rig.project.compositions[0].props.clone();
+    let mut props = rig.project.props.clone();
     props.tempo = TempoMap::constant(60.0, 4, 4).unwrap();
-    Op::SetComposition { id: composition, props }.apply(&mut rig.project).unwrap();
+    Op::SetProject { props }.apply(&mut rig.project).unwrap();
     rig.swap();
     rig.send(Cmd::Play);
     let start = rig.now();
@@ -524,7 +523,7 @@ fn a_tempo_change_moves_what_the_port_is_sent_and_a_solo_elsewhere_silences_it()
     // Another track soloed: the pedal's track is not heard, so nothing is sent.
     let mut other = Track::new("Solo");
     other.props.solo = true;
-    let slot = TrackSlot { parent: Parent::Composition(composition), index: 1 };
+    let slot = TrackSlot { parent: Parent::Root, index: 1 };
     Op::InsertTrack { slot, track: other }.apply(&mut rig.project).unwrap();
     rig.swap();
     rig.send(Cmd::Seek(0.0));

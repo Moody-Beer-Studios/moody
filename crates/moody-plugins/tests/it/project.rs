@@ -100,7 +100,7 @@ fn duplicate(g: Gain) {
     s.plugins.set_param(fx, PARAM_GAIN, g.value(0.5));
     s.wait(0.01);
     s.act("track.duplicate", json!({}));
-    let tracks = &s.session.project().compositions[0].tracks;
+    let tracks = &s.session.project().tracks;
     assert_eq!(tracks.len(), 2);
     let copy = tracks[1].props.fx[0].id;
     assert_ne!(copy, fx);

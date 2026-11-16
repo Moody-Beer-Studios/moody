@@ -111,15 +111,14 @@ impl App {
     /// The click region the panel edits: the first selected one.
     fn click_region(&self) -> Option<Item> {
         let selection = &self.session.view().selection.items;
-        let composition = self.session.project().composition(self.session.view().composition)?;
-        let tracks = composition.tracks_flat();
+        let project = self.session.project();
+        let tracks = project.tracks_flat();
         let mut items = tracks.iter().flat_map(|(t, _)| t.items());
         items.find(|i| i.click_pattern().is_some() && selection.contains(&i.id)).cloned()
     }
 
     fn click_tempo(&self) -> TempoMap {
-        let view = self.session.view();
-        self.session.project().composition(view.composition).map(|c| c.props.tempo.clone()).unwrap_or_default()
+        self.session.project().props.tempo.clone()
     }
 
     /// `click.panel`: shows the Click panel, or closes the zone. With no click region
@@ -131,9 +130,8 @@ impl App {
             return;
         }
         let cursor = self.cursor();
-        let view = self.session.view();
-        let Some(composition) = self.session.project().composition(view.composition) else { return };
-        let tracks = composition.tracks_flat();
+        let project = self.session.project();
+        let tracks = project.tracks_flat();
         let Some((track, _)) = tracks.iter().find(|(t, _)| t.is_click()) else { return };
         let regions: Vec<&Item> = track.items().collect();
         let at = regions.iter().find(|i| i.start <= cursor && cursor < i.end()).or(regions.first());

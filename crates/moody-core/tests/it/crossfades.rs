@@ -12,7 +12,7 @@ struct Fixture {
 
 fn fixture() -> Fixture {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let source =
         Source { id: SourceId::new(), path: "a.wav".into(), hash: "a".into(), rate: 48_000, channels: 1, frames: 960_000 };
     let track = Track::new("Guitar");

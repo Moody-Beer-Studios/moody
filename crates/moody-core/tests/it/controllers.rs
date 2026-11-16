@@ -42,14 +42,14 @@ fn pedal_map() -> DeviceMap {
 fn session() -> (Session, TrackId) {
     let mut s = Session::new(Project::new());
     s.set_device_maps(vec![pedal_map()]);
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let track = Track::new("Rig");
     let id = track.id;
     s.edit("Set up", |t| {
         t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track })?;
-        let mut props = t.composition().props.clone();
+        let mut props = t.project().props.clone();
         props.sections = vec![Section::new("Verse", 0.0, 4.0), Section::new("Chorus", 4.0, 4.0), Section::new("Solo", 8.0, 4.0)];
-        t.apply(Op::SetComposition { id: t.view.composition, props })
+        t.apply(Op::SetProject { props })
     })
     .unwrap();
     s.view_mut().selection.tracks = [id].into();
@@ -177,7 +177,7 @@ fn snapshots(s: &mut Session, id: TrackId) -> AutoId {
 fn a_section_moved_with_its_time_carries_the_pedal_changes_in_it() {
     let (mut s, id) = session();
     snapshots(&mut s, id);
-    let solo = s.project().compositions[0].props.sections.iter().find(|x| x.name == "Solo").unwrap().id;
+    let solo = s.project().props.sections.iter().find(|x| x.name == "Solo").unwrap().id;
     s.run("section.move_to", json!({ "id": solo.to_string(), "to": 0.0 })).unwrap();
     let lane = &lanes(&s, id)[0];
     let at = |t: f64| lane.value_at(t).unwrap();
@@ -213,7 +213,7 @@ fn the_document_keeps_the_port_the_map_and_the_controller_lanes() {
     // A track without them writes neither.
     let plain = Project::new();
     let mut with_track = plain.clone();
-    let root = Parent::Composition(with_track.compositions[0].id);
+    let root = Parent::Root;
     Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track: Track::new("x") }.apply(&mut with_track).unwrap();
     let text = with_track.to_json();
     assert!(!text.contains("midi_out") && !text.contains("device_map"));

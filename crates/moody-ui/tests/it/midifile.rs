@@ -17,8 +17,7 @@ use serde_json::json;
 /// seconds; one that plays to the Helix, with no instrument, when `hardware`, else one with
 /// a synth (not installed here: its audio would render dry, as silence).
 pub(crate) fn midi_track(rig: &mut Rig, name: &str, clip: Clip, hardware: bool) -> Source {
-    let composition = rig.app.session().view().composition;
-    let index = rig.app.session().project().composition(composition).unwrap().tracks.len();
+    let index = rig.app.session().project().tracks.len();
     let mut track = Track::new(name);
     track.props.midi_in = Some(MidiIn::default());
     if hardware {
@@ -30,7 +29,7 @@ pub(crate) fn midi_track(rig: &mut Rig, name: &str, clip: Clip, hardware: bool) 
     }
     track.lanes[0].items.push(Item::new_midi(clip, 0.0, 2.0));
     let id = track.id;
-    let slot = TrackSlot { parent: Parent::Composition(composition), index };
+    let slot = TrackSlot { parent: Parent::Root, index };
     rig.app.session_mut().edit("Add a track", |t| t.apply(Op::InsertTrack { slot, track })).unwrap();
     rig.frame(vec![], NONE);
     Source::Track(id)
@@ -151,12 +150,11 @@ fn rendering_from_the_panel_writes_the_mid_files_with_what_plays() {
     rig.look_at("jobs", rig.panel().output);
 
     let project = rig.app.session().project();
-    let composition = &project.compositions[0];
-    let tracks: Vec<&Track> = composition.tracks.iter().filter(|t| moody_engine::render::has_midi(t)).collect();
+    let tracks: Vec<&Track> = project.tracks.iter().filter(|t| moody_engine::render::has_midi(t)).collect();
     let song = Song::from_bytes(&bytes(&results[1].path)).unwrap();
     assert_eq!(song.title, name);
     assert_eq!(song.tracks.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Keys", "Pedal"]);
-    assert_eq!(bytes(&results[1].path), song_of(composition, &tracks, &name, 0.0, composition.end()).to_bytes());
+    assert_eq!(bytes(&results[1].path), song_of(project, &tracks, &name, 0.0, project.end()).to_bytes());
     assert_eq!(song.tracks[0].clip, keys_clip());
     // The Verse: bar 1, two seconds; the pedal's patch is at its start.
     let verse = Song::from_bytes(&bytes(&results[2].path)).unwrap();

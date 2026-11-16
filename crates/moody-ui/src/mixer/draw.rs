@@ -9,8 +9,7 @@ impl App {
         crate::panel::draw_ground(painter, t, zone, self.zone.grip.held());
         let area = painter.with_clip_rect(layout.area.intersect(zone));
         let project = self.session.project();
-        let flat: Vec<(&Track, usize)> =
-            project.composition(self.session.view().composition).map(|c| c.tracks_flat()).unwrap_or_default();
+        let flat: Vec<(&Track, usize)> = project.tracks_flat();
         let colour_of = |n: usize, track: &Track| track.props.colour.map_or(t.tracks[n % t.tracks.len()], |c| [c.0, c.1, c.2]);
         for (folder, rect) in &layout.groups {
             let Some(n) = flat.iter().position(|(track, _)| track.id == *folder) else { continue };

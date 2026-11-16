@@ -11,7 +11,7 @@ use crate::plan::{KernelCache, Plan, compile_in};
 use crate::processor::{MAX_BLOCK, Processor, Tap};
 use crate::rack::Rack;
 use moody_dsp::resample::Quality;
-use moody_model::{CompositionId, Op, Project, TrackId};
+use moody_model::{Op, Project, TrackId};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
@@ -27,7 +27,6 @@ const _: () = assert!(BLOCK <= MAX_BLOCK);
 #[derive(Clone)]
 pub struct Job {
     pub project: Project,
-    pub composition: CompositionId,
     pub media: Media,
     pub settings: Settings,
     /// The rate the graph runs at and the files have.
@@ -42,7 +41,7 @@ impl Job {
     pub fn compile(&self, rack: &mut Rack) -> Plan {
         let mut kernels = KernelCache::default();
         let project = self.heard();
-        compile_in(&project, self.composition, &self.media, self.rate as f64, Quality::Offline, &mut kernels, rack)
+        compile_in(&project, &self.media, self.rate as f64, Quality::Offline, &mut kernels, rack)
     }
 
     /// The project as the job hears it. A job of nothing but click tracks (the "Click"
@@ -287,12 +286,12 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, mut report: impl Fn
 /// render's files are written, under a hidden name first.
 fn write_midi(job: &Job, file: &Planned, title: &str) -> FileResult {
     let failed = |why: String| FileResult::not_written(file.name.clone(), file.path.clone(), Outcome::Failed(why));
-    let Some(composition) = job.project.composition(job.composition) else { return failed("the composition is gone".into()) };
-    let tracks = super::midifile::tracks_of(composition, file.source);
+    let project = &job.project;
+    let tracks = super::midifile::tracks_of(project, file.source);
     if tracks.is_empty() {
         return failed("no MIDI to write".into());
     }
-    let bytes = super::midifile::song(composition, &tracks, title, file.from, file.to).to_bytes();
+    let bytes = super::midifile::song(project, &tracks, title, file.from, file.to).to_bytes();
     if let Some(folder) = file.path.parent()
         && let Err(e) = std::fs::create_dir_all(folder)
     {

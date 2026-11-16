@@ -33,7 +33,7 @@ struct Pair {
 /// file of noise, grouped.
 fn pair() -> Pair {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let audio = noise(RATE as usize * 20);
     let source = Source {
         id: SourceId::new(),
@@ -69,8 +69,7 @@ impl Pair {
     /// The loudest sample of an offline render of the mix from 0 to 20 s.
     fn loudest(&self) -> f32 {
         let project = self.s.project();
-        let plan =
-            compile(project, project.compositions[0].id, &self.media, RATE as f64, Quality::Offline, &mut KernelCache::default());
+        let plan = compile(project, &self.media, RATE as f64, Quality::Offline, &mut KernelCache::default());
         render(Arc::new(plan), 0.0, 20.0).into_iter().map(f32::abs).fold(0.0, f32::max)
     }
 

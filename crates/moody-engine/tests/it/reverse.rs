@@ -43,7 +43,7 @@ impl Song {
         media.insert(source, Audio { rate, channels: audio });
         let track = Track::new("Track");
         let lane = track.lanes[0].id;
-        let slot = TrackSlot { parent: Parent::Composition(project.compositions[0].id), index: 0 };
+        let slot = TrackSlot { parent: Parent::Root, index: 0 };
         Op::InsertTrack { slot, track }.apply(&mut project).unwrap();
         Self { project, media, source, lane }
     }
@@ -54,14 +54,7 @@ impl Song {
 
     /// Left and right of an offline render from `from` to `to` at 48 kHz.
     fn render(&self, from: f64, to: f64) -> (Vec<f32>, Vec<f32>) {
-        let plan = compile(
-            &self.project,
-            self.project.compositions[0].id,
-            &self.media,
-            RATE as f64,
-            Quality::Offline,
-            &mut KernelCache::default(),
-        );
+        let plan = compile(&self.project, &self.media, RATE as f64, Quality::Offline, &mut KernelCache::default());
         let out = render(Arc::new(plan), from, to);
         (out.iter().step_by(2).copied().collect(), out.iter().skip(1).step_by(2).copied().collect())
     }

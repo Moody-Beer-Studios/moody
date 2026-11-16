@@ -12,7 +12,7 @@
 
 use crate::media::{Audio, Media};
 use crate::render::{Channels, Depth, Format, Job, Planned, Range, Settings, Source, TAIL_CAP};
-use moody_model::{Composition, CompositionId, Content, FxKind, Master, Project, SourceId, Track, TrackId};
+use moody_model::{Content, FxKind, Master, Project, SourceId, Track, TrackId};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
@@ -37,7 +37,7 @@ pub fn key(project: &Project, track: &Track) -> String {
         track.items().filter_map(|i| i.source()).filter_map(|s| project.source(s)).map(|s| s.hash.as_str()).collect();
     // Clicks and notes sit on the tempo map: a tempo change makes another file.
     let clicks = track.items().any(|i| !matches!(i.content, Content::Audio { .. }));
-    let tempo = composition_of(project, track.id).filter(|_| clicks).map(|c| &c.props.tempo);
+    let tempo = clicks.then_some(&project.props.tempo);
     // The lanes of its fx and of what its instrument is sent are in the file (X-7, I-4); a
     // track without them keys as before.
     let fx_lanes: Vec<_> = track.automation.lanes.iter().filter(|l| l.target.in_chain()).collect();
@@ -58,10 +58,6 @@ pub fn key(project: &Project, track: &Track) -> String {
     // FNV-1a: stable across builds and machines, as the key is stored.
     let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
     format!("{hash:016x}")
-}
-
-fn composition_of(project: &Project, track: TrackId) -> Option<&Composition> {
-    project.compositions.iter().find(|c| c.tracks_flat().iter().any(|(t, _)| t.id == track))
 }
 
 /// Why `track` cannot be frozen, if it cannot: a folder (what its children bring would be
@@ -93,7 +89,6 @@ pub fn job(project: &Project, track: TrackId, id: SourceId, dir: &Path, rate: u3
     if let Some(why) = refusal(project, track) {
         return Err(why);
     }
-    let composition = composition_of(project, track).ok_or("the track is gone")?;
     let mut alone = project.track(track).ok_or("the track is gone")?.clone();
     let props = &mut alone.props;
     (props.gain_db, props.pan, props.mute, props.solo) = (0.0, 0.0, false, false);
@@ -102,13 +97,11 @@ pub fn job(project: &Project, track: TrackId, id: SourceId, dir: &Path, rate: u3
     // Its fader, pan, mute and sends play after the file, live: only the lanes of its fx
     // and of what its instrument is sent are in it.
     alone.automation.lanes.retain(|l| l.target.in_chain());
-    let mut props = composition.props.clone();
-    props.master = Master::default();
     let mut solo = project.clone();
+    solo.props.master = Master::default();
     // The tracks it shares warped items with in an edit group come along, silent (D-10).
-    let tracks = [vec![alone], crate::warp::guides(composition, track)].concat();
-    solo.compositions = vec![Composition { id: composition.id, props, tracks }];
-    let to = solo.compositions[0].end();
+    solo.tracks = [vec![alone], crate::warp::guides(project, track)].concat();
+    let to = solo.end();
     let file = path(dir, id);
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let base = file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -125,7 +118,7 @@ pub fn job(project: &Project, track: TrackId, id: SourceId, dir: &Path, rate: u3
         ..Settings::default()
     };
     let planned = Planned::audio(Source::Master, Range::Song, 0.0, to, name, base, file);
-    Ok(Job { project: solo, composition: composition.id, media: media.clone(), settings, rate, files: vec![planned] })
+    Ok(Job { project: solo, media: media.clone(), settings, rate, files: vec![planned] })
 }
 
 /// Below this a frozen file's end is silence, and is cut off when it is read (−140 dB).
@@ -156,9 +149,7 @@ pub fn heard<'a>(project: &'a Project, live: &[TrackId]) -> Cow<'a, Project> {
         return Cow::Borrowed(project);
     }
     let mut project = project.clone();
-    for composition in &mut project.compositions {
-        thaw(&mut composition.tracks, live);
-    }
+    thaw(&mut project.tracks, live);
     Cow::Owned(project)
 }
 
@@ -189,9 +180,4 @@ pub fn load(project: &Project, dir: &Path, media: &mut Media) -> Vec<(TrackId, S
         }
     }
     live
-}
-
-/// The composition of a project to freeze in, for callers that only have the track.
-pub fn composition(project: &Project, track: TrackId) -> Option<CompositionId> {
-    composition_of(project, track).map(|c| c.id)
 }

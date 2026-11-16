@@ -69,7 +69,7 @@ impl Song {
     }
 
     fn tempo(&self) -> TempoMap {
-        self.s.project().compositions[0].props.tempo.clone()
+        self.s.project().props.tempo.clone()
     }
 
     /// What the track plays: (on, off, pitch, velocity), milliseconds rounded.
@@ -396,7 +396,7 @@ impl Kit {
 #[test]
 fn a_midi_track_grouped_with_an_audio_track_is_comped_with_it_to_the_same_boundaries() {
     let mut k = kit();
-    assert_eq!(k.s.project().compositions[0].props.groups.len(), 1, "recorded together, they are a group");
+    assert_eq!(k.s.project().props.groups.len(), 1, "recorded together, they are a group");
     k.same("as recorded");
     // A swipe on the MIDI track's take comps the mic to the same take over the same range.
     k.s.run("comp.assign", json!({ "lane": k.lane(k.trigger, 1), "start": 0.0, "end": 1.0 })).unwrap();
@@ -460,7 +460,7 @@ fn flattening_one_track_of_a_mixed_group_flattens_both() {
     let mut k = kit();
     k.s.run("comp.assign", json!({ "lane": k.lane(k.trigger, 1), "start": 0.0, "end": 1.0 })).unwrap();
     k.s.run("comp.assign", json!({ "lane": k.lane(k.mic, 2), "start": 1.0, "end": 2.0 })).unwrap();
-    let tempo = k.s.project().compositions[0].props.tempo.clone();
+    let tempo = k.s.project().props.tempo.clone();
     let before = played(k.track(k.trigger), None, &tempo);
     k.s.view_mut().selection.tracks = [k.trigger].into();
     k.s.run("comp.flatten", Value::Null).unwrap();

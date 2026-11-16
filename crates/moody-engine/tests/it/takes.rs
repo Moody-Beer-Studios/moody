@@ -19,7 +19,7 @@ struct Rig {
 impl Rig {
     fn new() -> Self {
         let mut s = Session::new(Project::new());
-        let root = Parent::Composition(s.view().composition);
+        let root = Parent::Root;
         let track = Track::new("Vocal");
         let id = track.id;
         s.edit("Set up", |t| t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track })).unwrap();
@@ -77,8 +77,8 @@ impl Rig {
 
     /// The left channel of the first `secs` seconds.
     fn render(&self, secs: f64) -> Vec<f32> {
-        let (project, composition) = (self.s.project(), self.s.view().composition);
-        let plan = compile(project, composition, &self.media, RATE as f64, Quality::Offline, &mut KernelCache::default());
+        let project = self.s.project();
+        let plan = compile(project, &self.media, RATE as f64, Quality::Offline, &mut KernelCache::default());
         render(Arc::new(plan), 0.0, secs).iter().step_by(2).copied().collect()
     }
 }

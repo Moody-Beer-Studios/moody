@@ -21,7 +21,7 @@
 use crate::freeze;
 use crate::media::{Audio, Media};
 use crate::render::{Channels, Depth, Format, Job, Planned, Range, Settings, Source, TAIL_CAP};
-use moody_model::{Composition, Content, Master, Project, Track, TrackId};
+use moody_model::{Content, Master, Project, Track, TrackId};
 use std::path::PathBuf;
 
 /// Positions closer than this are the same place.
@@ -145,8 +145,6 @@ pub fn job(project: &Project, track: TrackId, runs: &[Run], paths: &[PathBuf], r
     if let Some(why) = refusal(project, track) {
         return Err(why);
     }
-    let composition =
-        project.compositions.iter().find(|c| c.tracks_flat().iter().any(|(t, _)| t.id == track)).ok_or("the track is gone")?;
     let mut alone = project.track(track).ok_or("the track is gone")?.clone();
     // A folder's own items go through its own fx; its children are not rendered with them.
     alone.children.clear();
@@ -161,12 +159,10 @@ pub fn job(project: &Project, track: TrackId, runs: &[Run], paths: &[PathBuf], r
     for lane in &mut alone.lanes {
         lane.items.retain(|i| !matches!(i.content, Content::Click(_)));
     }
-    let mut props = composition.props.clone();
-    props.master = Master::default();
     let mut solo = project.clone();
+    solo.props.master = Master::default();
     // The tracks it shares warped items with in an edit group come along, silent (D-10).
-    let tracks = [vec![alone], crate::warp::guides(composition, track)].concat();
-    solo.compositions = vec![Composition { id: composition.id, props, tracks }];
+    solo.tracks = [vec![alone], crate::warp::guides(project, track)].concat();
     let settings = Settings {
         format: Format::Wav,
         depth: Depth::Float32,
@@ -186,5 +182,5 @@ pub fn job(project: &Project, track: TrackId, runs: &[Run], paths: &[PathBuf], r
             Planned::audio(Source::Master, Range::Song, run.from, run.to, name, base, path.clone())
         })
         .collect();
-    Ok(Job { project: solo, composition: composition.id, media: media.clone(), settings, rate, files })
+    Ok(Job { project: solo, media: media.clone(), settings, rate, files })
 }

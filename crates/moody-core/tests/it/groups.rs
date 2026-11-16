@@ -30,7 +30,7 @@ fn source(name: &str) -> Source {
 /// Not grouped yet.
 fn kit() -> Kit {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let mut drums = Track::new("Drums");
     let (kick, snare, oh, bass) = (Track::new("Kick"), Track::new("Snare"), Track::new("OH"), Track::new("Bass"));
     let ids = (drums.id, kick.id, snare.id, oh.id, bass.id);
@@ -78,7 +78,7 @@ fn select(s: &mut Session, id: TrackId, n: usize) -> ItemId {
 }
 
 fn groups(s: &Session) -> Vec<EditGroup> {
-    s.project().compositions[0].props.groups.clone()
+    s.project().props.groups.clone()
 }
 
 /// What two items lined up in a group must share, to the sample: place, length, what of
@@ -147,7 +147,7 @@ fn command_g_on_a_folder_groups_its_tracks_and_again_ungroups_them() {
     k.s.view_mut().selection.tracks = [k.kick].into();
     k.s.run("track.rename", json!({ "name": "Kick In" })).unwrap();
     let read = Project::from_json(&k.s.project().to_json()).unwrap();
-    assert_eq!(read.compositions[0].props.groups, groups(&k.s));
+    assert_eq!(read.props.groups, groups(&k.s));
 
     k.s.view_mut().selection.tracks = [k.drums].into();
     k.s.run("group.toggle", Value::Null).unwrap();

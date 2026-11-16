@@ -25,7 +25,7 @@ pub use midifile::{has_midi, no_audio, song, tracks_of};
 pub use moody_model::smf;
 
 use crate::media::Media;
-use moody_model::{CompositionId, Project, SectionId, TrackId};
+use moody_model::{Project, SectionId, TrackId};
 use std::path::{Path, PathBuf};
 
 /// Where a project keeps its render presets: in its folder beside the document, where they
@@ -284,7 +284,6 @@ pub enum Range {
 /// What a job's sources and ranges are read against: the project and the window's state.
 pub struct Scope<'a> {
     pub project: &'a Project,
-    pub composition: CompositionId,
     /// The time selection, if there is one (none without a window).
     pub selection: Option<(f64, f64)>,
     /// `{project}` in a name.
@@ -299,14 +298,14 @@ impl Scope<'_> {
     /// The sources there are: the master, then every track in the order of the tree, with
     /// its depth.
     pub fn sources(&self) -> Vec<(Source, usize)> {
-        let tracks = self.project.composition(self.composition).map(|c| c.tracks_flat()).unwrap_or_default();
+        let tracks = self.project.tracks_flat();
         std::iter::once((Source::Master, 0)).chain(tracks.into_iter().map(|(t, depth)| (Source::Track(t.id), depth))).collect()
     }
 
     /// The ranges there are: the song, the selection, then each section (markers are no
     /// stretch).
     pub fn ranges(&self) -> Vec<Range> {
-        let sections = self.project.composition(self.composition).map(|c| &c.props.sections[..]).unwrap_or_default();
+        let sections = &self.project.props.sections[..];
         let sections = sections.iter().filter(|s| !s.is_marker()).map(|s| Range::Section(s.id));
         [Range::Song, Range::Selection].into_iter().chain(sections).collect()
     }
@@ -315,8 +314,7 @@ impl Scope<'_> {
         match source {
             Source::Master => Some("Master".into()),
             Source::Track(id) => {
-                let composition = self.project.composition(self.composition)?;
-                let tracks = composition.tracks_flat();
+                let tracks = self.project.tracks_flat();
                 tracks.iter().find(|(t, _)| t.id == id).map(|(t, _)| t.props.name.clone())
             }
         }
@@ -326,21 +324,17 @@ impl Scope<'_> {
         match range {
             Range::Song => Some("Song".into()),
             Range::Selection => Some("Selection".into()),
-            Range::Section(id) => {
-                let composition = self.project.composition(self.composition)?;
-                composition.props.sections.iter().find(|s| s.id == id).map(|s| s.name.clone())
-            }
+            Range::Section(id) => self.project.props.sections.iter().find(|s| s.id == id).map(|s| s.name.clone()),
         }
     }
 
     /// Where a range starts and ends, seconds, or why it cannot be rendered.
     pub fn span(&self, range: Range) -> Result<(f64, f64), String> {
-        let composition = self.project.composition(self.composition).ok_or("the composition is gone")?;
         let (from, to) = match range {
-            Range::Song => (0.0, composition.end()),
+            Range::Song => (0.0, self.project.end()),
             Range::Selection => self.selection.ok_or("there is no time selection")?,
             Range::Section(id) => {
-                let section = composition.props.sections.iter().find(|s| s.id == id).ok_or("the section is gone")?;
+                let section = self.project.props.sections.iter().find(|s| s.id == id).ok_or("the section is gone")?;
                 (section.start, section.end())
             }
         };
@@ -361,17 +355,16 @@ impl Scope<'_> {
     /// The tracks a source's `.mid` holds: every track with MIDI for the master, the track
     /// and those under it with MIDI for a track; none when there is none.
     pub fn midi_tracks(&self, source: Source) -> Vec<TrackId> {
-        let Some(composition) = self.project.composition(self.composition) else { return Vec::new() };
-        midifile::tracks_of(composition, source).iter().map(|t| t.id).collect()
+        midifile::tracks_of(self.project, source).iter().map(|t| t.id).collect()
     }
 
     /// Why a source has no audio to render, when it has none: a track with MIDI and nothing
     /// to play it (`midifile::no_audio`).
     pub fn no_audio(&self, source: Source) -> Option<String> {
         let Source::Track(id) = source else { return None };
-        let composition = self.project.composition(self.composition)?;
-        let track = composition.tracks_flat().into_iter().map(|(t, _)| t).find(|t| t.id == id)?;
-        midifile::no_audio(composition, track).then(|| match track.props.midi_out {
+        let project = self.project;
+        let track = project.tracks_flat().into_iter().map(|(t, _)| t).find(|t| t.id == id)?;
+        midifile::no_audio(project, track).then(|| match track.props.midi_out {
             Some(_) => "plays to hardware: no audio".to_string(),
             None => "no instrument: no audio".to_string(),
         })
@@ -462,5 +455,5 @@ pub fn prepare(
         }
     }
     let rate = scope.rate_of(&settings);
-    (Job { project, composition: scope.composition, media, settings, rate, files }, refused)
+    (Job { project, media, settings, rate, files }, refused)
 }

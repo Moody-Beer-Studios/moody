@@ -34,13 +34,11 @@ pub(crate) fn start(dirs: Vec<PathBuf>, cache_dir: &Path) -> Plugins {
 
 /// "Test Gain — Bass": the plug-in in slot `fx` and the track whose chain holds it.
 fn editor_title(project: &Project, fx: FxId) -> Option<String> {
-    project.compositions.iter().find_map(|composition| {
-        let master = composition.props.master.fx.iter().find(|s| s.id == fx).map(|s| (s, "Master"));
-        let tracks = composition.tracks_flat();
-        let mut on_track = tracks.iter().filter_map(|(t, _)| Some((t.props.fx.iter().find(|s| s.id == fx)?, &*t.props.name)));
-        let (slot, owner) = master.or_else(|| on_track.next())?;
-        Some(format!("{} — {owner}", slot.kind.name()))
-    })
+    let master = project.props.master.fx.iter().find(|s| s.id == fx).map(|s| (s, "Master"));
+    let tracks = project.tracks_flat();
+    let mut on_track = tracks.iter().filter_map(|(t, _)| Some((t.props.fx.iter().find(|s| s.id == fx)?, &*t.props.name)));
+    let (slot, owner) = master.or_else(|| on_track.next())?;
+    Some(format!("{} — {owner}", slot.kind.name()))
 }
 
 /// `text` for as long as the process runs, kept once: the palette's lines are `'static`,
@@ -178,7 +176,7 @@ impl App {
             None => {
                 let selected = &self.session.view().selection.tracks;
                 let project = self.session.project();
-                let flat = project.composition(self.session.view().composition).map(|c| c.tracks_flat()).unwrap_or_default();
+                let flat = project.tracks_flat();
                 flat.iter().filter(|(t, _)| selected.contains(&t.id)).find_map(|(t, _)| self.instrument_of(t.id))
             }
         };

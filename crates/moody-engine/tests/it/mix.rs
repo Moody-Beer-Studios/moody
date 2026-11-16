@@ -146,10 +146,10 @@ impl Mix {
         let mut track = Track::new("Track");
         change(&mut track.props);
         let (id, lane) = (track.id, track.lanes[0].id);
-        let composition = &self.project.compositions[0];
+        let project = &self.project;
         let (parent, index) = match parent {
             Some(p) => (Parent::Track(p), self.project.track(p).unwrap().children.len()),
-            None => (Parent::Composition(composition.id), composition.tracks.len()),
+            None => (Parent::Root, project.tracks.len()),
         };
         Op::InsertTrack { slot: TrackSlot { parent, index }, track }.apply(&mut self.project).unwrap();
         if let Some(source) = source {
@@ -172,9 +172,8 @@ impl Mix {
     }
 
     fn plan(&mut self) -> Arc<moody_engine::Plan> {
-        let composition = self.project.compositions[0].id;
         let mut rack = Rack::new(factory());
-        Arc::new(compile_in(&self.project, composition, &self.media, RATE as f64, Quality::Offline, &mut self.kernels, &mut rack))
+        Arc::new(compile_in(&self.project, &self.media, RATE as f64, Quality::Offline, &mut self.kernels, &mut rack))
     }
 
     /// The second rendered, split into left and right.
@@ -259,9 +258,9 @@ fn a_document_that_loops_anyway_plays_without_the_send_that_closes_the_loop() {
     let b = mix.track(None, None, |_| {});
     mix.send(a, b, 0.0, false);
     // Written by hand, past the check that would refuse it.
-    let composition = &mut mix.project.compositions[0];
+    let project = &mut mix.project;
     let back = Send::new(a, 0.0);
-    composition.tracks[1].props.sends.push(back);
+    project.tracks[1].props.sends.push(back);
     near(mix.level(), (2.0, 2.0));
 }
 
@@ -290,7 +289,7 @@ fn a_latent_fx_still_nulls_against_an_inverted_copy_and_the_render_starts_on_tim
     assert_eq!(mix.plan().latency, 100);
     assert_eq!(loudest(&mix.render()), 0.0);
     // Bypassed, it adds no latency and there is nothing to make up.
-    let late = mix.project.compositions[0].tracks[0].id;
+    let late = mix.project.tracks[0].id;
     mix.set(late, |p| p.fx[0].bypass = true);
     assert_eq!(mix.plan().latency, 0);
     assert_eq!(loudest(&mix.render()), 0.0);
@@ -333,15 +332,14 @@ fn the_master_fx_and_fader_apply_to_the_sum() {
     let mut mix = Mix::new();
     mix.track(None, Some(mix.dc), |_| {});
     mix.track(None, Some(mix.dc), |_| {});
-    let id = mix.project.compositions[0].id;
-    let mut props = mix.project.compositions[0].props.clone();
+    let mut props = mix.project.props.clone();
     props.master = Master {
         gain_db: -6.0,
         fx: vec![fx("test.clip", &[]), fx("test.late", &[("frames", 10.0)])],
         output: None,
         automation: Automation::default(),
     };
-    Op::SetComposition { id, props }.apply(&mut mix.project).unwrap();
+    Op::SetProject { props }.apply(&mut mix.project).unwrap();
     assert_eq!(mix.plan().latency, 10);
     // 1 and 1 make 2, held to 1, then 6 dB down.
     near(mix.level(), (db(-6.0), db(-6.0)));
@@ -377,8 +375,7 @@ fn an_fx_keeps_its_state_across_edits_and_hears_a_new_setting_without_a_reset() 
     let track = mix.track(None, None, |p| p.fx = vec![fx("test.counter", &[("scale", 1e-5)])]);
     let mut engine = Engine::simulated(Drive::Stepped);
     engine.set_fx_factory(factory());
-    let composition = mix.project.compositions[0].id;
-    engine.set_project(&mix.project, composition, &mix.media);
+    engine.set_project(&mix.project, &mix.media);
     engine.open().unwrap();
     engine.play();
     let frames = sim::RATE as usize / 10;
@@ -388,12 +385,12 @@ fn an_fx_keeps_its_state_across_edits_and_hears_a_new_setting_without_a_reset() 
     assert_eq!(at(&first, frames - 1), (frames - 1) as f32 * 1e-5f32);
     // An edit elsewhere swaps the plan; the instance carries on counting.
     mix.track(None, None, |_| {});
-    engine.set_project(&mix.project, composition, &mix.media);
+    engine.set_project(&mix.project, &mix.media);
     let second = engine.advance_heard(0.1);
     assert_eq!(at(&second, 0), frames as f32 * 1e-5f32, "not reset, not made again");
     // A new setting reaches the running instance.
     mix.set(track, |p| p.fx[0].kind = fx("test.counter", &[("scale", 2e-5)]).kind);
-    engine.set_project(&mix.project, composition, &mix.media);
+    engine.set_project(&mix.project, &mix.media);
     let third = engine.advance_heard(0.1);
     assert_eq!(at(&third, 0), (2 * frames) as f32 * 2e-5f32);
     // A seek starts it over.
@@ -434,9 +431,8 @@ fn a_built_ins_readout_and_state_last_across_an_edit_while_playing() {
     let meter = fx("loudness", &[]);
     let id = meter.id;
     let track = mix.track(None, Some(mix.noise), |p| p.fx = vec![fx("utility", &[]), meter]);
-    let composition = mix.project.compositions[0].id;
     let mut engine = Engine::simulated(Drive::Stepped);
-    engine.set_project(&mix.project, composition, &mix.media);
+    engine.set_project(&mix.project, &mix.media);
     engine.open().unwrap();
     let readout = engine.fx_readout(id).expect("the loudness meter has a readout");
     engine.play();
@@ -447,7 +443,7 @@ fn a_built_ins_readout_and_state_last_across_an_edit_while_playing() {
         let FxKind::Builtin { params, .. } = &mut p.fx[0].kind else { unreachable!() };
         params.insert("gain".into(), -3.0);
     });
-    engine.set_project(&mix.project, composition, &mix.media);
+    engine.set_project(&mix.project, &mix.media);
     assert!(Arc::ptr_eq(&readout, &engine.fx_readout(id).unwrap()));
     assert!(measured(readout.get(integrated)), "not started again");
     engine.advance(0.2);

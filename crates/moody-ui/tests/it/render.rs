@@ -43,7 +43,7 @@ impl Rig {
 
     pub(crate) fn id_of(&self, name: &str) -> Source {
         let project = self.app.session().project();
-        let tracks = project.compositions[0].tracks_flat();
+        let tracks = project.tracks_flat();
         Source::Track(tracks.iter().find(|(t, _)| t.props.name == name).unwrap_or_else(|| panic!("no track {name}")).0.id)
     }
 
@@ -452,10 +452,7 @@ fn edits_made_while_it_renders_do_not_change_the_render_and_saving_does_not_wait
     rig.frame(vec![], NONE);
     assert!(rig.app.rendering());
     let item =
-        rig.app.session().project().compositions[0].tracks_flat().iter().find(|(t, _)| t.props.name == "Bass").unwrap().0.lanes
-            [0]
-        .items[0]
-            .id;
+        rig.app.session().project().tracks_flat().iter().find(|(t, _)| t.props.name == "Bass").unwrap().0.lanes[0].items[0].id;
     rig.app.session_mut().view_mut().selection.items = [item].into();
     rig.app.session_mut().run("item.move_by", json!({ "seconds": 0.5 })).unwrap();
     on(&mut rig, "Kick", "track.set_gain", json!({ "db": -30.0 }));
@@ -473,7 +470,7 @@ fn edits_made_while_it_renders_do_not_change_the_render_and_saving_does_not_wait
     }
     // The edits are there, in the project.
     let project = rig.app.session().project();
-    let kick = project.compositions[0].tracks_flat().into_iter().find(|(t, _)| t.props.name == "Kick").unwrap().0;
+    let kick = project.tracks_flat().into_iter().find(|(t, _)| t.props.name == "Kick").unwrap().0;
     assert_eq!(kick.props.gain_db, -30.0);
 }
 

@@ -7,7 +7,7 @@ use serde_json::json;
 
 /// Written by the model as it was before M4 (commit 2784713): a folder with a track, an
 /// item with a fade and a name, a send, fx, a click region, sections, a marker, a tempo
-/// change and a signature.
+/// change and a signature. Since moved to format 5, its one composition up into the project.
 const PRE_M4: &str = include_str!("pre-m4.json");
 
 #[test]
@@ -27,8 +27,7 @@ fn a_project_written_before_m4_is_written_back_as_it_was() {
 #[test]
 fn a_project_using_every_m4_feature_round_trips() {
     let mut s = Session::new(Project::from_json(PRE_M4).unwrap());
-    let tracks: Vec<(TrackId, String)> =
-        s.project().compositions[0].tracks_flat().iter().map(|(t, _)| (t.id, t.props.name.clone())).collect();
+    let tracks: Vec<(TrackId, String)> = s.project().tracks_flat().iter().map(|(t, _)| (t.id, t.props.name.clone())).collect();
     let kick = tracks.iter().find(|(_, n)| n == "Kick").unwrap().0;
     let drums = tracks.iter().find(|(_, n)| n == "Drums").unwrap().0;
     // Automation of a track's fader and of an fx, a mode, and the master's fader.
@@ -41,11 +40,11 @@ fn a_project_using_every_m4_feature_round_trips() {
     let lane = s.project().track(drums).unwrap().automation.lanes[0].id;
     s.run("automation.add_point", json!({ "lane": lane.to_string(), "seconds": 1.0, "value": 3.0 })).unwrap();
     s.edit("Master lane", |t| {
-        let mut props = t.composition().props.clone();
+        let mut props = t.project().props.clone();
         let mut lane = AutoLane::mix(AutoTarget::Gain, "Master");
         lane.points = vec![AutoPoint::new(0.0, -6.0), AutoPoint::new(2.0, 0.0)];
         props.master.automation.lanes.push(lane);
-        t.apply(Op::SetComposition { id: t.view.composition, props })
+        t.apply(Op::SetProject { props })
     })
     .unwrap();
     // A reversed item with a sensitivity of its own.

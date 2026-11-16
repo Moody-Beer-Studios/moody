@@ -475,11 +475,6 @@ fn whole(n: f64, what: &str) -> Result<i64, Error> {
     Ok(n as i64)
 }
 
-/// The tempo map of the composition `track` is in.
-pub(crate) fn tempo_of(project: &Project, track: TrackId) -> TempoMap {
-    project.composition_of(track).map(|c| c.props.tempo.clone()).unwrap_or_default()
-}
-
 /// The edits that count every MIDI item `ops` changed from its own start again, so that a
 /// move afterwards keeps its notes on their beats (`Midi::rebased`). What is heard does
 /// not change.
@@ -496,7 +491,7 @@ pub(crate) fn rebase(project: &Project, ops: &[Op]) -> Vec<Op> {
         }
         let Some(placed) = project.item(id) else { continue };
         let Some(midi) = placed.item.midi() else { continue };
-        let tempo = tempo_of(project, placed.track.id);
+        let tempo = project.props.tempo.clone();
         if !midi.based(placed.item.start, &tempo) {
             let rebased = midi.rebased(placed.item.start, &tempo);
             out.push(Op::SetItem(Item { content: Content::Midi(rebased), ..placed.item.clone() }));
@@ -549,7 +544,7 @@ fn add_instrument(t: &mut Txn, a: &Args) -> Result<(), Error> {
     };
     let name = match (a.text("name").trim(), &fx) {
         ("", Some(fx)) => fx.name().to_string(),
-        ("", None) => format!("MIDI {}", t.composition().tracks_flat().len() + 1),
+        ("", None) => format!("MIDI {}", t.project().tracks_flat().len() + 1),
         (name, _) => name.to_string(),
     };
     let mut track = Track::new(name);
@@ -610,7 +605,7 @@ fn set_midi_input(t: &mut Txn, a: &Args) -> Result<(), Error> {
 fn add_item(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let track = match a.text("track").trim() {
         "" => t.view.selection.tracks.iter().copied().find(|id| t.project().track(*id).is_some()),
-        text => t.composition().tracks_flat().into_iter().map(|(track, _)| track.id).find(|id| id.to_string() == text),
+        text => t.project().tracks_flat().into_iter().map(|(track, _)| track.id).find(|id| id.to_string() == text),
     };
     let Some(track) = track.and_then(|id| t.project().track(id)) else {
         return Err(Error::Refused("select the track to put the MIDI item on".into()));
@@ -618,7 +613,7 @@ fn add_item(t: &mut Txn, a: &Args) -> Result<(), Error> {
     if track.is_click() {
         return Err(Error::Refused("a click track holds clicks, not notes".into()));
     }
-    let tempo = &t.composition().props.tempo;
+    let tempo = &t.project().props.tempo;
     let start = a.num("start").max(0.0);
     let len = match a.num("len") {
         len if len > 0.0 => len,
@@ -680,7 +675,7 @@ fn target(t: &Txn, a: &Args) -> Result<(ItemId, BTreeSet<usize>), Error> {
 fn item_of(t: &Txn, a: &Args) -> Result<(Item, TempoMap), Error> {
     let (id, _) = target(t, a)?;
     let placed = t.project().item(id).expect("the target exists");
-    Ok((placed.item.clone(), tempo_of(t.project(), placed.track.id)))
+    Ok((placed.item.clone(), t.project().props.tempo.clone()))
 }
 
 /// The edit cursor as a tick of the item an action names.
@@ -796,7 +791,7 @@ fn change_in(
         return Err(Error::Refused("no notes are selected".into()));
     }
     let placed = t.project().item(id).expect("the target exists");
-    let tempo = tempo_of(t.project(), placed.track.id);
+    let tempo = t.project().props.tempo.clone();
     let before = placed.item.clone();
     let mut item = before.clone();
     let Content::Midi(midi) = &mut item.content else { unreachable!("the target is MIDI") };
@@ -878,7 +873,7 @@ fn add_notes(t: &mut Txn, a: &Args) -> Result<(), Error> {
     }
     let (id, _) = target(t, a)?;
     let placed = t.project().item(id).expect("the target exists");
-    let tempo = tempo_of(t.project(), placed.track.id);
+    let tempo = t.project().props.tempo.clone();
     let mut item = placed.item.clone();
     let Content::Midi(midi) = &mut item.content else { unreachable!("the target is MIDI") };
     let first = midi.tick_at(item.start, item.start, &tempo).round() as i64;
@@ -921,18 +916,17 @@ fn set_drum_map(t: &mut Txn, a: &Args) -> Result<(), Error> {
 }
 
 fn has_keys(s: &Session) -> bool {
-    s.project().composition(s.view().composition).is_some_and(|c| !c.props.keys.is_empty())
+    !s.project().props.keys.is_empty()
 }
 
-/// Changes the key changes of the composition being edited.
+/// Changes the key changes of the project.
 fn edit_keys(t: &mut Txn, change: impl FnOnce(&mut Vec<KeyChange>) -> Result<(), Error>) -> Result<(), Error> {
-    let id = t.view.composition;
-    let mut props = t.composition().props.clone();
+    let mut props = t.project().props.clone();
     change(&mut props.keys)?;
-    if props == t.composition().props {
+    if props == t.project().props {
         return Ok(());
     }
-    t.apply(Op::SetComposition { id, props })
+    t.apply(Op::SetProject { props })
 }
 
 /// Sets the key from a bar on, until the next change; "none" takes away the change in
@@ -970,7 +964,7 @@ fn add_note(t: &mut Txn, a: &Args) -> Result<(), Error> {
     }
     let (id, _) = target(t, a)?;
     let placed = t.project().item(id).expect("the target exists");
-    let tempo = tempo_of(t.project(), placed.track.id);
+    let tempo = t.project().props.tempo.clone();
     let mut item = placed.item.clone();
     let Content::Midi(midi) = &mut item.content else { unreachable!("the target is MIDI") };
     let first = midi.tick_at(item.start, item.start, &tempo).round() as i64;

@@ -286,12 +286,12 @@ impl App {
     /// they play through the master, or on 1–2, and the window says so.
     pub fn outputs_not_there(&self) -> Vec<String> {
         let (Some(channels), Some(device)) = (self.engine.channels(), self.engine.device()) else { return Vec::new() };
-        let Some(composition) = self.session.project().composition(self.session.view().composition) else { return Vec::new() };
+        let project = self.session.project();
         let mut out = Vec::new();
-        if let Some(o) = composition.props.master.output.filter(|o| !has_output(*o, Some(channels))) {
+        if let Some(o) = project.props.master.output.filter(|o| !has_output(*o, Some(channels))) {
             out.push(not_there("Master", o, device, channels, false));
         }
-        for track in &composition.tracks {
+        for track in &project.tracks {
             if let Some(o) = track.props.output.filter(|o| !has_output(*o, Some(channels))) {
                 out.push(not_there(&track.props.name, o, device, channels, true));
             }
@@ -318,12 +318,11 @@ impl App {
     /// How a strip names where it goes: the master, its folder, or device outputs, and
     /// whether the device lacks them.
     pub(crate) fn output_label(&self, track: Option<&Track>) -> (String, bool) {
-        let composition = self.session.project().composition(self.session.view().composition);
         let channels = self.engine.channels();
         let missing = |o: Output| channels.is_some() && !has_output(o, channels);
         match track {
             None => {
-                let o = composition.and_then(|c| c.props.master.output).unwrap_or(Output::MAIN);
+                let o = self.session.project().props.master.output.unwrap_or(Output::MAIN);
                 (format!("→ {}", o.label()), missing(o))
             }
             Some(track) => {

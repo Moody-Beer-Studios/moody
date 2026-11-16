@@ -296,15 +296,14 @@ struct Pointed {
 
 impl App {
     pub(crate) fn tempo(&self) -> TempoMap {
-        self.session.project().composition(self.session.view().composition).map(|c| c.props.tempo.clone()).unwrap_or_default()
+        self.session.project().props.tempo.clone()
     }
 
     /// The tracks shown, in display order, with their depth in the tree: a folded folder
     /// hides what is inside it.
     pub(crate) fn rows(&self) -> Vec<(TrackId, usize)> {
-        let composition = self.session.project().composition(self.session.view().composition);
         let view = self.session.view();
-        composition.map(|c| view.visible_tracks(c).into_iter().map(|(t, depth)| (t.id, depth)).collect()).unwrap_or_default()
+        view.visible_tracks(self.session.project()).into_iter().map(|(t, depth)| (t.id, depth)).collect()
     }
 
     /// Where the row of the track list at `row` is on screen: its top and bottom.

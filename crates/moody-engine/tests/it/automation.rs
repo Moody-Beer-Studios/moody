@@ -69,18 +69,17 @@ impl Song {
         let mut track = Track::new("Track");
         change(&mut track);
         let (id, lane) = (track.id, track.lanes[0].id);
-        let composition = &self.project.compositions[0];
-        let slot = TrackSlot { parent: Parent::Composition(composition.id), index: composition.tracks.len() };
+        let project = &self.project;
+        let slot = TrackSlot { parent: Parent::Root, index: project.tracks.len() };
         Op::InsertTrack { slot, track }.apply(&mut self.project).unwrap();
         Op::InsertItem { lane, item: Item::new(self.one, 0.0, SECS, 0.0) }.apply(&mut self.project).unwrap();
         id
     }
 
     fn plan(&self) -> Arc<moody_engine::Plan> {
-        let composition = self.project.compositions[0].id;
         let mut rack = Rack::new(factory());
         let mut kernels = KernelCache::default();
-        Arc::new(compile_in(&self.project, composition, &self.media, RATE as f64, Quality::Offline, &mut kernels, &mut rack))
+        Arc::new(compile_in(&self.project, &self.media, RATE as f64, Quality::Offline, &mut kernels, &mut rack))
     }
 
     /// Left and right, rendered from 0.
@@ -253,10 +252,9 @@ fn a_point_moves_the_sound_it_is_drawn_over_though_an_fx_before_the_fader_is_lat
 fn the_master_fader_follows_its_lane() {
     let mut song = Song::new();
     song.track(|_| {});
-    let composition = song.project.compositions[0].id;
-    let mut props = song.project.compositions[0].props.clone();
+    let mut props = song.project.props.clone();
     props.master.automation.lanes.push(lane(AutoTarget::Gain, &[(0.5, 0.0), (0.5, -20.0)]));
-    Op::SetComposition { id: composition, props }.apply(&mut song.project).unwrap();
+    Op::SetProject { props }.apply(&mut song.project).unwrap();
     let (l, _) = song.render();
     assert_eq!(l[frame(0.25)], 1.0);
     assert!((l[frame(1.0)] - gain(-20.0)).abs() < 1e-5);
@@ -302,7 +300,7 @@ fn a_touched_lane_plays_the_value_held_at_once_and_its_points_again_when_let_go(
         t.automation.lanes.push(curve);
     });
     let mut engine = Engine::simulated(Drive::Stepped);
-    engine.set_project(&song.project, song.project.compositions[0].id, &song.media);
+    engine.set_project(&song.project, &song.media);
     engine.open().unwrap();
     engine.play();
     let heard = engine.advance_heard(0.1);
@@ -335,7 +333,7 @@ fn a_freeze_holds_the_lanes_of_its_fx_and_leaves_its_fader_lanes_to_play_live() 
     without_gain.automation.lanes.clear();
     assert_eq!(moody_engine::freeze::key(&song.project, &without_gain), plain);
     assert_ne!(moody_engine::freeze::key(&song.project, &with_fx), plain);
-    let slot = TrackSlot { parent: Parent::Composition(song.project.compositions[0].id), index: 0 };
+    let slot = TrackSlot { parent: Parent::Root, index: 0 };
     Op::RemoveTrack(track).apply(&mut song.project).unwrap();
     Op::InsertTrack { slot, track: with_fx }.apply(&mut song.project).unwrap();
     let dir = std::env::temp_dir();

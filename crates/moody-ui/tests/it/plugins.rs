@@ -74,7 +74,7 @@ fn a_plugin_added_in_the_window_is_heard_and_saved_with_its_settings() {
     let store = rig.app.store().unwrap().clone();
     let text = std::fs::read_to_string(store.document()).unwrap();
     let (_, project) = moody_core::Store::open(store.dir()).unwrap();
-    let kind = &project.compositions[0].tracks[0].props.fx[0].kind;
+    let kind = &project.tracks[0].props.fx[0].kind;
     let state = kind.plugin_state().unwrap().unwrap();
     // The test plug-in's state is a tag and its gain.
     assert_eq!(&state[4..], 0.5f64.to_le_bytes(), "{text}");

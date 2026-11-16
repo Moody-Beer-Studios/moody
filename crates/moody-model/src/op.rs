@@ -5,8 +5,8 @@
 use crate::automation::check_automation;
 use crate::mix::{check_chain, check_gain, check_output, check_sends};
 use crate::{
-    AutoOwner, Automation, Comp, CompSeg, CompositionId, CompositionProps, Content, Error, Item, ItemId, Lane, LaneId, Project,
-    Source, SourceId, Track, TrackId, TrackProps, TrackSlot,
+    AutoOwner, Automation, Comp, CompSeg, Content, Error, Item, ItemId, Lane, LaneId, Project, ProjectProps, Source, SourceId,
+    Track, TrackId, TrackProps, TrackSlot,
 };
 use serde::{Deserialize, Serialize};
 
@@ -20,9 +20,9 @@ pub enum Op {
     /// Replaces the source with the same id: where its file is, after a relink or a
     /// collect (S-7, S-8). Its items stay as they are.
     SetSource(Source),
-    SetComposition {
-        id: CompositionId,
-        props: CompositionProps,
+    /// Replaces the settings of the timeline: tempo, sections, master, sets, groups, keys.
+    SetProject {
+        props: ProjectProps,
     },
     /// Inserts a track with everything in it.
     InsertTrack {
@@ -119,7 +119,7 @@ impl Op {
                 let old = project.sources.iter_mut().find(|s| s.id == id).ok_or(Error::missing("source", id))?;
                 Ok(Op::SetSource(std::mem::replace(old, source)))
             }
-            Op::SetComposition { id, mut props } => {
+            Op::SetProject { mut props } => {
                 crate::section::tidy(&mut props.sections)?;
                 check_gain(props.master.gain_db, "master gain")?;
                 check_chain(&props.master.fx)?;
@@ -127,8 +127,7 @@ impl Op {
                 check_automation(&props.master.automation)?;
                 crate::visibility::check(&props.sets)?;
                 crate::groups::check(&props.groups)?;
-                let old = std::mem::replace(&mut project.composition_mut(id)?.props, props);
-                Ok(Op::SetComposition { id, props: old })
+                Ok(Op::SetProject { props: std::mem::replace(&mut project.props, props) })
             }
             Op::InsertTrack { slot, track } => {
                 if project.track(track.id).is_some() {
@@ -148,7 +147,7 @@ impl Op {
                 }
                 siblings.insert(slot.index, track);
                 // The tracks were not there before, so any loop through them is new.
-                let looped = project.composition_of(id).is_some_and(|c| ids.iter().any(|t| c.loops_through(*t)));
+                let looped = ids.iter().any(|t| project.loops_through(*t));
                 if looped {
                     Op::RemoveTrack(id).apply(project)?;
                     return Err(Error::Invalid(LOOP.into()));
@@ -170,16 +169,10 @@ impl Op {
                 check_chain(&props.fx)?;
                 check_sends(id, &props.sends)?;
                 check_output(props.output)?;
-                let composition = project.composition_of(id).ok_or(Error::missing("track", id))?;
-                let elsewhere =
-                    |to: TrackId| project.track(to).is_some() && composition.tracks_flat().iter().all(|(t, _)| t.id != to);
-                if props.sends.iter().any(|s| elsewhere(s.to)) {
-                    return Err(Error::Invalid("a send goes to a track of the same composition".into()));
-                }
                 // A document that already loops through the track can still be edited.
-                let looped = composition.loops_through(id);
+                let looped = project.loops_through(id);
                 let old = std::mem::replace(&mut project.track_mut(id)?.props, props);
-                if !looped && project.composition_of(id).is_some_and(|c| c.loops_through(id)) {
+                if !looped && project.loops_through(id) {
                     project.track_mut(id)?.props = old;
                     return Err(Error::Invalid(LOOP.into()));
                 }
@@ -273,7 +266,7 @@ impl Op {
                 check_automation(&automation)?;
                 let slot = match owner {
                     AutoOwner::Track(id) => &mut project.track_mut(id)?.automation,
-                    AutoOwner::Master(id) => &mut project.composition_mut(id)?.props.master.automation,
+                    AutoOwner::Master => &mut project.props.master.automation,
                 };
                 Ok(Op::SetAutomation { owner, automation: std::mem::replace(slot, automation) })
             }

@@ -1,4 +1,4 @@
-//! Compiling a composition into a plan: an immutable, flat description of what to play,
+//! Compiling a project into a plan: an immutable, flat description of what to play,
 //! prepared for one engine rate. Built off the audio thread and swapped in whole.
 
 use crate::auto::{Curve, ParamAuto, Touches, TrackAuto};
@@ -10,8 +10,8 @@ use crate::warp::{GrainCache, Partners, PlanWarp};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{
-    AutoLane, AutoTarget, Automation, ChannelFormat, ClickSound, Composition, CompositionId, Content, Envelope, Fade, FadeShape,
-    FxSlot, LaneId, Output, Piece, Project, TempoMap, Track, TrackId,
+    AutoLane, AutoTarget, Automation, ChannelFormat, ClickSound, Content, Envelope, Fade, FadeShape, FxSlot, LaneId, Output,
+    Piece, Project, TempoMap, Track, TrackId,
 };
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -50,7 +50,7 @@ pub struct Plan {
     pub(crate) monitoring: bool,
     /// The monitor fx (X-8), after the monitor section, on the master's outputs only.
     pub(crate) listen_fx: Vec<PlanFx>,
-    /// The composition's tempo, for what plug-ins are told of the transport.
+    /// The project's tempo, for what plug-ins are told of the transport.
     pub(crate) tempo: TempoMap,
     /// Whether an armed track plays the live MIDI through its instrument, so that a
     /// stopped transport still mixes (`midi.rs`).
@@ -176,7 +176,7 @@ impl Meter {
     }
 }
 
-/// The meters of every track of the composition, in the order of the track tree. Kept by
+/// The meters of every track of the project, in the order of the track tree. Kept by
 /// the engine across compiles and keyed by track, so that a plan swapped in on an edit
 /// writes to the same atomics as the one before and no metering is lost.
 #[derive(Default)]
@@ -523,7 +523,7 @@ fn lane_of<'a>(automation: &'a Automation, target: &AutoTarget) -> Option<&'a Au
 }
 
 /// The sends that are followed, as (from, send, to) in tree order: those to a track of
-/// the composition that do not close a loop. Actions refuse loops; a document that has
+/// the project that do not close a loop. Actions refuse loops; a document that has
 /// one anyway loses the sends that close it, the later ones in tree order.
 fn sends<'a>(nodes: &[Node<'a>]) -> Vec<(usize, &'a moody_model::Send, usize)> {
     let index: HashMap<TrackId, usize> = nodes.iter().enumerate().map(|(i, n)| (n.track.id, i)).collect();
@@ -589,38 +589,29 @@ fn continues_on(piece: &Piece, other: &Piece, before: bool) -> bool {
     (a.end() - b.start).abs() < NEAR && a.runs_into(b)
 }
 
-/// Compiles one composition for an engine running at `rate`. Items whose source has no
+/// Compiles the project for an engine running at `rate`. Items whose source has no
 /// audio in `media` are left out; fx are Moody's built-ins, made for this plan alone.
-pub fn compile(
-    project: &Project,
-    composition: CompositionId,
-    media: &Media,
-    rate: f64,
-    quality: Quality,
-    kernels: &mut KernelCache,
-) -> Plan {
-    compile_auditioning(project, composition, media, rate, quality, kernels, None)
+pub fn compile(project: &Project, media: &Media, rate: f64, quality: Quality, kernels: &mut KernelCache) -> Plan {
+    compile_auditioning(project, media, rate, quality, kernels, None)
 }
 
 /// As `compile`, with the track that has the lane `audition` playing that lane alone and
 /// whole, in place of its comp.
 pub fn compile_auditioning(
     project: &Project,
-    composition: CompositionId,
     media: &Media,
     rate: f64,
     quality: Quality,
     kernels: &mut KernelCache,
     audition: Option<LaneId>,
 ) -> Plan {
-    compile_with(project, composition, media, rate, quality, kernels, audition, &[])
+    compile_with(project, media, rate, quality, kernels, audition, &[])
 }
 
 /// As `compile_auditioning`, with the tracks of `mutes` silent where they are recorded over.
 #[allow(clippy::too_many_arguments)]
 pub fn compile_with(
     project: &Project,
-    composition: CompositionId,
     media: &Media,
     rate: f64,
     quality: Quality,
@@ -631,7 +622,6 @@ pub fn compile_with(
     let mut rack = Rack::default();
     compile_metered(
         project,
-        composition,
         media,
         rate,
         quality,
@@ -650,7 +640,6 @@ pub fn compile_with(
 /// an edit with the same rack carries on where the one before it was.
 pub fn compile_in(
     project: &Project,
-    composition: CompositionId,
     media: &Media,
     rate: f64,
     quality: Quality,
@@ -658,7 +647,7 @@ pub fn compile_in(
     rack: &mut Rack,
 ) -> Plan {
     let (meters, touches) = (&mut Meters::default(), &mut Touches::default());
-    compile_metered(project, composition, media, rate, quality, kernels, None, &[], &[], meters, touches, rack, None)
+    compile_metered(project, media, rate, quality, kernels, None, &[], &[], meters, touches, rack, None)
 }
 
 /// As `compile_with`, with the tracks of `monitors` hearing the input (never in a render),
@@ -669,7 +658,6 @@ pub fn compile_in(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn compile_metered(
     project: &Project,
-    composition: CompositionId,
     media: &Media,
     rate: f64,
     quality: Quality,
@@ -684,29 +672,12 @@ pub(crate) fn compile_metered(
 ) -> Plan {
     meters.order.clear();
     rack.begin(rate);
-    let mut plan = match project.composition(composition) {
-        Some(composition) => {
-            let tempo = &composition.props.tempo;
-            let partners = Partners::new(composition, audition);
-            let sounds = HashMap::new();
-            let compiler = Compiler {
-                media,
-                rate,
-                quality,
-                kernels,
-                audition,
-                mutes,
-                monitors,
-                tempo,
-                sounds,
-                channels,
-                partners,
-                track: None,
-            };
-            build(composition, compiler, meters, &mut Lanes { touches, rate }, rack)
-        }
-        None => Plan::empty(rate),
-    };
+    let tempo = &project.props.tempo;
+    let partners = Partners::new(project, audition);
+    let sounds = HashMap::new();
+    let compiler =
+        Compiler { media, rate, quality, kernels, audition, mutes, monitors, tempo, sounds, channels, partners, track: None };
+    let mut plan = build(project, compiler, meters, &mut Lanes { touches, rate }, rack);
     // The monitor fx (X-8): the rack's own, never a render's.
     plan.listen_fx = chain(rack, &rack.listen.clone(), 2, None).0;
     rack.end();
@@ -775,9 +746,9 @@ impl Lanes<'_> {
     }
 }
 
-fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters, lanes: &mut Lanes, rack: &mut Rack) -> Plan {
+fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: &mut Lanes, rack: &mut Rack) -> Plan {
     let rate = compiler.rate;
-    let nodes = nodes(&composition.tracks);
+    let nodes = nodes(&project.tracks);
     let any_solo = nodes.iter().any(|n| n.track.props.solo);
     let sends = sends(&nodes);
     let order = order(&nodes, &sends);
@@ -813,9 +784,8 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
         }
     }
     let master_arrive = nodes.iter().enumerate().filter(|(_, n)| n.parent.is_none()).map(|(i, _)| leave[i]).max().unwrap_or(0);
-    let master_auto = &composition.props.master.automation;
-    let (master_fx, master_latency) =
-        chain(rack, &composition.props.master.fx, 2, Some((master_auto, &mut *lanes, master_arrive)));
+    let master_auto = &project.props.master.automation;
+    let (master_fx, master_latency) = chain(rack, &project.props.master.fx, 2, Some((master_auto, &mut *lanes, master_arrive)));
     // Top-level tracks with outputs of their own that the device has, and those outputs:
     // a bus each, after the master's, reached as late as the master's output so that
     // every output plays in time.
@@ -909,14 +879,14 @@ fn build(composition: &Composition, mut compiler: Compiler, meters: &mut Meters,
         });
     }
     let monitoring = tracks.iter().any(|t| t.monitor.is_some());
-    let master_out = composition.props.master.output.filter(|o| has_output(*o, channels)).map_or(PlanOut::MAIN, PlanOut::of);
+    let master_out = project.props.master.output.filter(|o| has_output(*o, channels)).map_or(PlanOut::MAIN, PlanOut::of);
     let master_gain = lanes.of(master_auto, &AutoTarget::Gain, master_arrive + master_latency);
-    let gain = db_to_gain(composition.props.master.gain_db);
+    let gain = db_to_gain(project.props.master.gain_db);
     let master = PlanMaster { fx: master_fx, gain, auto: master_gain, out: master_out };
     let latency = master_arrive + master_latency;
     let (tempo, thru) = (compiler.tempo.clone(), tracks.iter().any(|t| t.midi.as_ref().is_some_and(|m| m.thru.is_some())));
     let instruments = tracks.iter().any(|t| t.midi.as_ref().is_some_and(|m| m.instrument.is_some()));
-    let end = composition.end();
+    let end = project.end();
     let listen_fx = Vec::new();
     Plan { rate, end, latency, master_latency, tracks, master, hardware, monitoring, listen_fx, tempo, thru, instruments }
 }

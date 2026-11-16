@@ -6,9 +6,7 @@ use crate::Error;
 use crate::actions::{self, ActionDef, Run};
 use crate::args::Args;
 use moody_analysis::Analysis;
-use moody_model::{
-    Comp, CompId, Composition, CompositionId, FxId, Item, ItemId, LaneId, Op, Project, SetId, SourceId, Track, TrackId,
-};
+use moody_model::{Comp, CompId, FxId, Item, ItemId, LaneId, Op, Project, SetId, SourceId, Track, TrackId};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -18,8 +16,6 @@ mod batch;
 /// and, apart from the selection, undo leaves it alone.
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
-    /// The composition being edited.
-    pub composition: CompositionId,
     /// The edit cursor, seconds.
     pub cursor: f64,
     /// The time range, seconds, start before end: what loop and punch recording work on.
@@ -53,10 +49,10 @@ pub struct View {
 }
 
 impl View {
-    /// The tracks of `composition` that are shown, in display order with their depth: a
+    /// The tracks of `project` that are shown, in display order with their depth: a
     /// folded folder hides everything inside it, and a hidden track is left out with
     /// everything inside it.
-    pub fn visible_tracks<'a>(&self, composition: &'a Composition) -> Vec<(&'a Track, usize)> {
+    pub fn visible_tracks<'a>(&self, project: &'a Project) -> Vec<(&'a Track, usize)> {
         fn walk<'a>(tracks: &'a [Track], depth: usize, view: &View, out: &mut Vec<(&'a Track, usize)>) {
             for t in tracks.iter().filter(|t| !view.hidden.contains(&t.id)) {
                 out.push((t, depth));
@@ -66,7 +62,7 @@ impl View {
             }
         }
         let mut out = Vec::new();
-        walk(&composition.tracks, 0, self, &mut out);
+        walk(&project.tracks, 0, self, &mut out);
         out
     }
 }
@@ -277,11 +273,6 @@ impl Txn<'_> {
         Ok(())
     }
 
-    /// The composition being edited.
-    pub fn composition(&self) -> &Composition {
-        self.project.composition(self.view.composition).expect("the view always shows an existing composition")
-    }
-
     /// The selected items with their track and lane, in track order, then by start. While
     /// an action locked to edit groups runs, their counterparts too.
     pub fn selected_items(&self) -> Vec<Placed> {
@@ -305,22 +296,22 @@ impl Txn<'_> {
     /// The selected items and the takes of the selected comps, each once, in track order,
     /// then by start: what the actions that move, copy, cut or remove things work on.
     pub fn selected_with_comps(&self) -> Vec<Placed> {
-        let tracks = self.composition().tracks_flat();
+        let tracks = self.project().tracks_flat();
         let comps = tracks.iter().flat_map(|(t, _)| t.comps.iter()).filter(|c| self.chosen_comp(c.id));
         let members: Vec<ItemId> = comps.flat_map(|c| c.items.iter().copied()).collect();
         self.items().into_iter().filter(|p| self.chosen(p.item.id) || members.contains(&p.item.id)).collect()
     }
 
-    /// The selected comps of the composition being edited, with their tracks, in order.
+    /// The selected comps, with their tracks, in order.
     pub fn selected_comps(&self) -> Vec<(TrackId, Comp)> {
-        let tracks = self.composition().tracks_flat();
+        let tracks = self.project().tracks_flat();
         let comps = tracks.iter().flat_map(|(t, _)| t.comps.iter().map(move |c| (t.id, c)));
         comps.filter(|(_, c)| self.chosen_comp(c.id)).map(|(t, c)| (t, c.clone())).collect()
     }
 
-    /// Every item of the composition being edited, in track order, then by start.
+    /// Every item, in track order, then by start.
     pub fn items(&self) -> Vec<Placed> {
-        let tracks = self.composition().tracks_flat();
+        let tracks = self.project().tracks_flat();
         let lanes = tracks.iter().flat_map(|(t, _)| t.lanes.iter().map(move |l| (t.id, l)));
         lanes.flat_map(|(track, l)| l.items.iter().map(move |i| Placed { track, lane: l.id, item: i.clone() })).collect()
     }
@@ -336,11 +327,9 @@ pub struct Placed {
 
 impl Session {
     pub fn new(project: Project) -> Self {
-        let composition = project.compositions.first().expect("a project has at least one composition").id;
         Self {
             project,
             view: View {
-                composition,
                 cursor: 0.0,
                 range: None,
                 range_off: None,
@@ -432,17 +421,15 @@ impl Session {
             (*stored != state).then(|| *stored = state.clone())
         };
         let mut op = None;
-        for composition in &self.project.compositions {
-            for (track, _) in composition.tracks_flat() {
-                let mut props = track.props.clone();
-                if set(&mut props.fx).is_some() {
-                    op = Some(Op::SetTrack { id: track.id, props });
-                }
+        for (track, _) in self.project.tracks_flat() {
+            let mut props = track.props.clone();
+            if set(&mut props.fx).is_some() {
+                op = Some(Op::SetTrack { id: track.id, props });
             }
-            let mut props = composition.props.clone();
-            if set(&mut props.master.fx).is_some() {
-                op = Some(Op::SetComposition { id: composition.id, props });
-            }
+        }
+        let mut props = self.project.props.clone();
+        if set(&mut props.master.fx).is_some() {
+            op = Some(Op::SetProject { props });
         }
         let Some(op) = op else { return false };
         if op.clone().apply(&mut self.project).is_err() {

@@ -246,7 +246,7 @@ fn grouped_kit(test: &str) -> Rig {
     rig.click(rig.header(0, 0.5), NONE);
     rig.click(rig.header(2, 0.5), SHIFT);
     rig.key(Key::G, CMD);
-    assert_eq!(rig.app.session().project().compositions[0].props.groups.len(), 1);
+    assert_eq!(rig.app.session().project().props.groups.len(), 1);
     rig
 }
 
@@ -281,13 +281,13 @@ fn render_in_place_on_a_track_of_a_working_edit_group_is_refused_in_words() {
 #[test]
 fn the_edit_group_keys_stay_in_a_track_name_being_typed() {
     let mut rig = grouped_kit("seam-group-keys");
-    let groups = rig.app.session().project().compositions[0].props.groups.clone();
+    let groups = rig.app.session().project().props.groups.clone();
     rig.click(rig.name_of(0), NONE);
     rig.click(rig.name_of(0), NONE);
     assert!(rig.app.renaming().is_some());
     rig.key(Key::G, CMD);
     rig.key(Key::G, CMD | SHIFT);
-    assert_eq!(rig.app.session().project().compositions[0].props.groups, groups, "⌘G ungrouped nothing");
+    assert_eq!(rig.app.session().project().props.groups, groups, "⌘G ungrouped nothing");
     assert!(!rig.app.session().view().groups_suspended, "⇧⌘G suspended nothing");
     rig.key(Key::Escape, NONE);
 }

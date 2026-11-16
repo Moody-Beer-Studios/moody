@@ -57,9 +57,8 @@ impl App {
         let selection = &self.session.group_selection();
         // During a drag, the project as it was before it (`App::rest`).
         let project = self.rest.as_ref().filter(|_| self.session.previewing()).unwrap_or(self.session.project());
-        let composition = project.composition(self.session.view().composition);
         // What cannot be seen is not snapped to.
-        let tracks = composition.map(|c| self.session.view().shown_tracks(c)).unwrap_or_default();
+        let tracks = self.session.view().shown_tracks(project);
         let comps = tracks.iter().flat_map(|(track, _)| &track.comps).filter(|c| selection.comps.contains(&c.id));
         let members: Vec<ItemId> = comps.flat_map(|c| c.items.iter().copied()).collect();
         let selected = |id: &ItemId| selection.items.contains(id) || members.contains(id);

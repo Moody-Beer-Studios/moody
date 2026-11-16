@@ -28,15 +28,15 @@ pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUB
 pub use comp::{COMP_FADE, Comp, CompSeg, Crossfade, Envelope, OVERLAP_MIN, Piece, Region};
 pub use devicemap::{Controller, ControllerKind, DeviceMap, ProgramName};
 pub use groups::EditGroup;
-pub use id::{AutoId, CompId, CompositionId, FxId, GroupId, ItemId, LaneId, SectionId, SendId, SetId, SourceId, TrackId};
+pub use id::{AutoId, CompId, FxId, GroupId, ItemId, LaneId, SectionId, SendId, SetId, SourceId, TrackId};
 pub use key::{Key, KeyChange, Scale, key_at_bar, set_key};
 pub use midi::{Clip, Control, ControlKind, Midi, MidiIn, MidiOut, Note, PPQ};
 pub use mix::{ChannelFormat, FxKind, FxSlot, Master, Output, PluginFormat, Send, base64, reaches};
 pub use op::Op;
 pub use played::{Played, PlayedControl, PlayedNote, PlayedPiece};
 pub use project::{
-    Colour, Composition, CompositionProps, Content, FORMAT, Fade, FadeShape, Freeze, Input, Item, ItemRef, LOG_RANGE_DB, Lane,
-    MIN_ITEM_LEN, Parent, Project, Source, Timebase, Track, TrackProps, TrackSlot,
+    Colour, Content, FORMAT, Fade, FadeShape, Freeze, Input, Item, ItemRef, LOG_RANGE_DB, Lane, MIN_ITEM_LEN, Parent, Project,
+    ProjectProps, Source, Timebase, Track, TrackProps, TrackSlot,
 };
 pub use section::{Section, region_at, section_rows};
 pub use tempo::{BPM_RANGE, Signature, TempoMap, TempoPoint};

@@ -45,7 +45,7 @@ fn beats() -> Clip {
 
 fn kit() -> Kit {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let (mic, mut trigger, reference) = (Track::new("Mic"), Track::new("Trigger"), Track::new("Ref"));
     trigger.props.midi_in = Some(MidiIn::default());
     let ids = (mic.id, trigger.id, reference.id);
@@ -212,7 +212,7 @@ fn splitting_at_transients_in_a_group_cuts_the_trigger_where_the_mic_is_cut() {
 
 fn frozen_keys() -> (Session, TrackId, ItemId) {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let mut keys = Track::new("Keys");
     keys.props.midi_in = Some(MidiIn::default());
     keys.props.fx.push(FxSlot::new(FxKind::builtin("test.synth")));
@@ -286,7 +286,7 @@ fn the_notes_and_controller_lanes_of_a_frozen_instrument_track_cannot_be_changed
 
 fn pedal() -> (Session, TrackId, String) {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let mut track = Track::new("Pedal");
     track.props.midi_out = Some(MidiOut { port: "Helix".into(), channel: 0 });
     track.props.device_map = Some("pedal".into());
@@ -337,7 +337,7 @@ fn a_program_with_its_bank_keeps_its_value_through_duplicate_time_cut_paste_and_
     // A copy of the track sends what it sends.
     s.view_mut().selection.tracks = [track].into();
     s.run("track.duplicate", Value::Null).unwrap();
-    let copy = s.project().compositions[0].tracks[1].clone();
+    let copy = s.project().tracks[1].clone();
     assert_eq!(copy.props.midi_out, s.project().track(track).unwrap().props.midi_out);
     assert_eq!(copy.automation.lanes[0].points.len(), after.len());
     assert_eq!(copy.automation.lanes[0].target, AutoTarget::Program);

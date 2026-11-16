@@ -19,7 +19,7 @@ fn armed(song: &mut Song, on: bool) {
 fn engine(song: &Song) -> Engine {
     let mut engine = Engine::simulated(Drive::Stepped);
     engine.set_fx_factory(factory(song.heard.clone()));
-    engine.set_project(&song.project, song.project.compositions[0].id, &Media::new());
+    engine.set_project(&song.project, &Media::new());
     engine.open().unwrap();
     engine.open_midi();
     engine
@@ -34,7 +34,7 @@ fn the_simulated_ports_are_listed_once_midi_is_opened() {
     let song = Song::new();
     let mut engine = Engine::simulated(Drive::Stepped);
     assert!(engine.midi_ports().inputs.is_empty(), "nothing before it is opened");
-    engine.set_project(&song.project, song.project.compositions[0].id, &Media::new());
+    engine.set_project(&song.project, &Media::new());
     engine.open_midi();
     assert_eq!(engine.midi_ports().inputs, [SIM_INPUT]);
     assert_eq!(engine.midi_ports().outputs, [moody_engine::SIM_OUTPUT]);
@@ -61,7 +61,7 @@ fn an_armed_instrument_plays_what_comes_in_while_stopped_and_not_when_disarmed()
     engine.advance(0.1);
     assert_eq!(song.heard.sounding.load(std::sync::atomic::Ordering::Relaxed), 1);
     armed(&mut song, false);
-    engine.set_project(&song.project, song.project.compositions[0].id, &Media::new());
+    engine.set_project(&song.project, &Media::new());
     let mut engine_after = engine;
     // An instrument runs while the transport stands, armed or not: its window plays it.
     engine_after.advance(0.05);

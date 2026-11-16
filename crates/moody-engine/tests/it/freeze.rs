@@ -41,10 +41,6 @@ impl Song {
         Song { project: Project::new(), media: Media::new() }
     }
 
-    fn composition(&self) -> CompositionId {
-        self.project.compositions[0].id
-    }
-
     /// A top-level track playing `secs` of noise from `at`, its props as `change` makes them.
     fn track(&mut self, name: &str, at: f64, secs: f64, seed: u32, change: impl FnOnce(&mut TrackProps)) -> TrackId {
         let source = SourceId::new();
@@ -57,8 +53,8 @@ impl Song {
         let mut track = Track::new(name);
         change(&mut track.props);
         let (id, lane) = (track.id, track.lanes[0].id);
-        let composition = &self.project.compositions[0];
-        let slot = TrackSlot { parent: Parent::Composition(composition.id), index: composition.tracks.len() };
+        let project = &self.project;
+        let slot = TrackSlot { parent: Parent::Root, index: project.tracks.len() };
         Op::InsertTrack { slot, track }.apply(&mut self.project).unwrap();
         Op::InsertItem { lane, item: Item::new(source, at, secs, 0.0) }.apply(&mut self.project).unwrap();
         id
@@ -74,23 +70,10 @@ impl Song {
     fn master(&self, factory: FxFactory) -> (Vec<f32>, Vec<f32>) {
         let dir = tempfile::tempdir().unwrap();
         let settings = Settings { depth: moody_engine::render::Depth::Float32, tail: Some(0.5), ..Settings::default() };
-        let scope = Scope {
-            project: &self.project,
-            composition: self.composition(),
-            selection: None,
-            name: "Freeze",
-            date: "2026-11-13",
-            rate: RATE,
-        };
+        let scope = Scope { project: &self.project, selection: None, name: "Freeze", date: "2026-11-13", rate: RATE };
         let files = file_names(&scope, &settings, &[(From::Master, Range::Song)], dir.path()).remove(0);
-        let job = Job {
-            project: self.project.clone(),
-            composition: self.composition(),
-            media: self.media.clone(),
-            settings,
-            rate: RATE,
-            files: vec![files.unwrap()],
-        };
+        let job =
+            Job { project: self.project.clone(), media: self.media.clone(), settings, rate: RATE, files: vec![files.unwrap()] };
         let path = render(&job, factory);
         read(&path)
     }
@@ -240,7 +223,7 @@ fn a_folder_a_track_fed_by_sends_an_armed_or_empty_track_is_not_frozen() {
     assert!(freeze::refusal(&song.project, a).unwrap().contains("armed"));
     let empty = Track::new("Empty");
     let id = empty.id;
-    let slot = TrackSlot { parent: Parent::Composition(song.composition()), index: 2 };
+    let slot = TrackSlot { parent: Parent::Root, index: 2 };
     Op::InsertTrack { slot, track: empty }.apply(&mut song.project).unwrap();
     assert!(freeze::refusal(&song.project, id).unwrap().contains("nothing to freeze"));
     let child = Track::new("Child");
@@ -255,7 +238,7 @@ fn a_frozen_track_plays_on_the_engine_without_allocating() {
     let dir = tempfile::tempdir().unwrap();
     song.freeze(bass, dir.path());
     let mut engine = Engine::simulated(moody_engine::Drive::Stepped);
-    engine.set_project(&song.project, song.composition(), &song.media);
+    engine.set_project(&song.project, &song.media);
     engine.open().unwrap();
     engine.play();
     let heard = engine.advance_heard(0.4);
@@ -328,7 +311,7 @@ fn a_warped_item_in_an_edit_group_freezes_as_it_plays() {
     let mut song = Song::new();
     let kick = song.track("Kick", 0.1, 1.5, 7, |p| p.fx = vec![fx("eq", &[("gain_2", 4.0)])]);
     let room = song.track("Room", 0.1, 1.5, 9, |_| {});
-    song.project.compositions[0].props.groups = vec![EditGroup::new("Kit", vec![kick, room])];
+    song.project.props.groups = vec![EditGroup::new("Kit", vec![kick, room])];
     for track in [kick, room] {
         let mut item = song.project.track(track).unwrap().lanes[0].items[0].clone();
         item.warp =

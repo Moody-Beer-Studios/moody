@@ -47,17 +47,13 @@ impl Song {
         Song { project: Project::new(), media: Media::new() }
     }
 
-    fn composition(&self) -> CompositionId {
-        self.project.compositions[0].id
-    }
-
     /// A top-level track as `change` makes it, with an item of noise for each `(at, secs)`.
     fn track(&mut self, name: &str, items: &[(f64, f64)], change: impl FnOnce(&mut Track)) -> (TrackId, Vec<ItemId>) {
         let mut track = Track::new(name);
         change(&mut track);
         let (id, lane) = (track.id, track.lanes[0].id);
-        let composition = &self.project.compositions[0];
-        let slot = TrackSlot { parent: Parent::Composition(composition.id), index: composition.tracks.len() };
+        let project = &self.project;
+        let slot = TrackSlot { parent: Parent::Root, index: project.tracks.len() };
         Op::InsertTrack { slot, track }.apply(&mut self.project).unwrap();
         let mut ids = Vec::new();
         for (n, &(at, secs)) in items.iter().enumerate() {
@@ -86,23 +82,10 @@ impl Song {
     fn out(&self, from: From, tail: f64) -> (Vec<f32>, Vec<f32>) {
         let dir = tempfile::tempdir().unwrap();
         let settings = Settings { depth: moody_engine::render::Depth::Float32, tail: Some(tail), ..Settings::default() };
-        let scope = Scope {
-            project: &self.project,
-            composition: self.composition(),
-            selection: None,
-            name: "Song",
-            date: "2026-11-14",
-            rate: RATE,
-        };
+        let scope = Scope { project: &self.project, selection: None, name: "Song", date: "2026-11-14", rate: RATE };
         let files = file_names(&scope, &settings, &[(from, Range::Song)], dir.path()).remove(0);
-        let job = Job {
-            project: self.project.clone(),
-            composition: self.composition(),
-            media: self.media.clone(),
-            settings,
-            rate: RATE,
-            files: vec![files.unwrap()],
-        };
+        let job =
+            Job { project: self.project.clone(), media: self.media.clone(), settings, rate: RATE, files: vec![files.unwrap()] };
         let paths = render(&job);
         let audio = Audio::load_wav(&paths[0]).unwrap();
         (audio.channels[0].clone(), audio.channels[1].clone())

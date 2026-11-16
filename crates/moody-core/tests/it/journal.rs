@@ -15,7 +15,7 @@ fn scratch(test: &str) -> PathBuf {
 /// A session with two tracks and an item, already saved, so the journal starts from it.
 fn session_with_item() -> (Session, ItemId) {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let source = Source {
         id: SourceId::new(),
         path: "audio/take.wav".into(),

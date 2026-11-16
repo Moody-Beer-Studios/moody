@@ -22,7 +22,7 @@ impl Rig {
     }
 
     fn root(&self) -> Parent {
-        Parent::Composition(self.project.compositions[0].id)
+        Parent::Root
     }
 
     fn source(&mut self, rate: u32, channels: Vec<Vec<f32>>) -> SourceId {
@@ -46,7 +46,7 @@ impl Rig {
         change(&mut track.props);
         let ids = (track.id, track.lanes[0].id);
         let index = match parent {
-            Parent::Composition(_) => self.project.compositions[0].tracks.len(),
+            Parent::Root => self.project.tracks.len(),
             Parent::Track(id) => self.project.track(id).unwrap().children.len(),
         };
         self.apply(Op::InsertTrack { slot: TrackSlot { parent, index }, track });
@@ -60,8 +60,7 @@ impl Rig {
     }
 
     fn plan(&mut self, rate: u32, quality: Quality) -> Arc<Plan> {
-        let composition = self.project.compositions[0].id;
-        Arc::new(compile(&self.project, composition, &self.media, rate as f64, quality, &mut self.kernels))
+        Arc::new(compile(&self.project, &self.media, rate as f64, quality, &mut self.kernels))
     }
 
     /// Offline render, split into left and right.
@@ -312,7 +311,7 @@ fn plans_swap_between_blocks_and_the_transport_runs_past_the_end() {
     assert!(approx(block[0], 0.99) && (control.shared.pos() - 1.0).abs() < 1e-9 && control.shared.playing());
 
     // Mute the track and hand over the new plan while playing.
-    let track = rig.project.compositions[0].tracks[0].clone();
+    let track = rig.project.tracks[0].clone();
     rig.apply(Op::SetTrack { id: track.id, props: TrackProps { mute: true, ..track.props } });
     control.send(Cmd::Plan(rig.plan(48_000, Quality::Realtime)));
     // A plan for another rate belongs to a device that is gone, and is dropped.
@@ -451,11 +450,10 @@ fn a_bar_with_its_own_pattern_plays_it_with_silent_beats_silent_and_without_allo
 #[test]
 fn the_click_follows_a_tempo_change() {
     let mut rig = Rig::new();
-    let id = rig.project.compositions[0].id;
-    let mut props = rig.project.compositions[0].props.clone();
+    let mut props = rig.project.props.clone();
     // 60 bpm from bar 3: four beats of 1 s each from 4 s.
     props.tempo.set_point(TempoPoint::new(8.0, 60.0, false)).unwrap();
-    rig.apply(Op::SetComposition { id, props });
+    rig.apply(Op::SetProject { props });
     click(&mut rig, ClickPattern::default(), 0.0, 10.0);
     let (l, _) = rig.render(48_000, 0.0, 8.5);
     clicks_at(&l, 48_000, &[3.5, 4.0, 5.0, 6.0, 7.0, 8.0], 0.45);
@@ -638,9 +636,7 @@ fn a_comp_over_a_gap_in_the_take_is_silent_there_and_an_audition_plays_the_take_
     let at = |secs: f64| (secs * 48_000.0) as usize;
     assert!(approx(left[at(2.2)], 0.0) && approx(left[at(3.0)], 0.5) && approx(left[at(3.8)], 0.0));
     assert!(approx(left[at(1.0)], 1.0) && approx(left[at(5.0)], 1.0));
-    let composition = rig.project.compositions[0].id;
-    let plan =
-        compile_auditioning(&rig.project, composition, &rig.media, 48_000.0, Quality::Offline, &mut rig.kernels, Some(take));
+    let plan = compile_auditioning(&rig.project, &rig.media, 48_000.0, Quality::Offline, &mut rig.kernels, Some(take));
     let out = render(Arc::new(plan), 0.0, 6.0);
     let left: Vec<f32> = out.iter().step_by(2).copied().collect();
     assert!(approx(left[at(1.0)], 0.0) && approx(left[at(3.0)], 0.5) && approx(left[at(5.0)], 0.0));
@@ -769,18 +765,8 @@ fn recorded_over(from: f64, until: Option<f64>) -> (Vec<f32>, Vec<f32>) {
     let (_, lane_b) = rig.track(rig.root(), |p| p.pan = 1.0);
     rig.item(lane_a, Item::new(loud, 0.0, 6.0, 0.0));
     rig.item(lane_b, Item::new(loud, 0.0, 6.0, 0.0));
-    let composition = rig.project.compositions[0].id;
     let mutes = [moody_engine::RecordMute { track: a, from, until }];
-    let plan = moody_engine::compile_with(
-        &rig.project,
-        composition,
-        &rig.media,
-        48_000.0,
-        Quality::Offline,
-        &mut rig.kernels,
-        None,
-        &mutes,
-    );
+    let plan = moody_engine::compile_with(&rig.project, &rig.media, 48_000.0, Quality::Offline, &mut rig.kernels, None, &mutes);
     let out = render(Arc::new(plan), 0.0, 6.0);
     (out.iter().step_by(2).copied().collect(), out.iter().skip(1).step_by(2).copied().collect())
 }

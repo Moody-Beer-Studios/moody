@@ -28,10 +28,7 @@ use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, edit, has_tracks};
 use crate::args::{Args, Param};
 use crate::session::{Selection, Session, Txn, View};
-use moody_model::{
-    Comp, CompId, CompSeg, Composition, CompositionId, EditGroup, Fade, Item, ItemId, Lane, LaneId, Op, Project, Timebase, Track,
-    TrackId,
-};
+use moody_model::{Comp, CompId, CompSeg, EditGroup, Fade, Item, ItemId, Lane, LaneId, Op, Project, Timebase, Track, TrackId};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 
@@ -157,22 +154,21 @@ const FREE: &[&str] = &[
 ];
 
 fn has_groups(s: &Session) -> bool {
-    s.project().composition(s.view().composition).is_some_and(|c| !c.props.groups.is_empty())
+    !s.project().props.groups.is_empty()
 }
 
 fn in_group(s: &Session) -> bool {
-    let Some(c) = s.project().composition(s.view().composition) else { return false };
-    s.view().selection.tracks.iter().any(|t| c.props.groups.iter().any(|g| g.tracks.contains(t)))
+    let groups = &s.project().props.groups;
+    s.view().selection.tracks.iter().any(|t| groups.iter().any(|g| g.tracks.contains(t)))
 }
 
-/// The tracks of `composition`'s groups as they are worked with: those that exist, in the
+/// The tracks of the project's groups as they are worked with: those that exist, in the
 /// order of the track list, in groups of two or more. None while groups are suspended.
 pub(crate) fn active(project: &Project, view: &View) -> Vec<Group> {
-    let Some(composition) = project.composition(view.composition) else { return Vec::new() };
     if view.groups_suspended {
         return Vec::new();
     }
-    of(composition)
+    of(project)
 }
 
 /// A group as it is worked with: its tracks that exist, in the order of the track list.
@@ -181,9 +177,9 @@ pub(crate) struct Group {
     pub(crate) tracks: Vec<TrackId>,
 }
 
-fn of(composition: &Composition) -> Vec<Group> {
-    let order: Vec<TrackId> = composition.tracks_flat().into_iter().map(|(t, _)| t.id).collect();
-    composition
+fn of(project: &Project) -> Vec<Group> {
+    let order: Vec<TrackId> = project.tracks_flat().into_iter().map(|(t, _)| t.id).collect();
+    project
         .props
         .groups
         .iter()
@@ -278,16 +274,9 @@ pub struct Reach {
 
 /// The counterparts of `selection` on the other tracks of its groups. With `strict`, a
 /// track where something does not line up refuses; otherwise it is passed over.
-fn reach(
-    project: &Project,
-    composition: CompositionId,
-    groups: &[Group],
-    selection: &Selection,
-    strict: bool,
-) -> Result<Reach, Error> {
+fn reach(project: &Project, groups: &[Group], selection: &Selection, strict: bool) -> Result<Reach, Error> {
     let mut reach = Reach::default();
-    let Some(composition) = project.composition(composition) else { return Ok(reach) };
-    let tracks = composition.tracks_flat();
+    let tracks = project.tracks_flat();
     let track = |id: TrackId| tracks.iter().find(|(t, _)| t.id == id).map(|(t, _)| *t);
     for (own, _) in &tracks {
         let Some(group) = group_of(groups, own.id) else { continue };
@@ -339,7 +328,7 @@ impl Session {
         if groups.is_empty() {
             return selection;
         }
-        if let Ok(reach) = reach(self.project(), self.view().composition, &groups, &selection, false) {
+        if let Ok(reach) = reach(self.project(), &groups, &selection, false) {
             selection.items.extend(reach.items);
             selection.comps.extend(reach.comps);
         }
@@ -348,9 +337,9 @@ impl Session {
 
     /// The edit group `track` is in, with the tracks of it that exist.
     pub fn group_of(&self, track: TrackId) -> Option<(&EditGroup, usize)> {
-        let composition = self.project().composition(self.view().composition)?;
-        let group = composition.props.groups.iter().find(|g| g.tracks.contains(&track))?;
-        Some((group, composition.props.groups.iter().position(|g| g.id == group.id).unwrap_or(0)))
+        let project = self.project();
+        let group = project.props.groups.iter().find(|g| g.tracks.contains(&track))?;
+        Some((group, project.props.groups.iter().position(|g| g.id == group.id).unwrap_or(0)))
     }
 }
 
@@ -370,7 +359,7 @@ pub(crate) fn run(
     match lock_of(def.id) {
         Free => f(t, args),
         Sel => {
-            let reach = reach(t.project(), t.view.composition, &groups, &t.view.selection, true)?;
+            let reach = reach(t.project(), &groups, &t.view.selection, true)?;
             if reach.items.is_empty() && reach.comps.is_empty() {
                 return f(t, args);
             }
@@ -624,8 +613,8 @@ impl Snapshot {
     /// Says how many hidden tracks the edit changed through their groups, as a time edit
     /// does: phase comes before sight, so they were edited, and the user should know.
     fn say_hidden(&self, t: &mut Txn) {
-        let Some(composition) = t.project().composition(t.view.composition) else { return };
-        let hidden = t.view.hidden_tracks(composition);
+        let project = t.project();
+        let hidden = t.view.hidden_tracks(project);
         let changed = hidden
             .iter()
             .filter(|track| self.tracks.get(&track.id).is_some_and(|was| was.lanes != track.lanes || was.comp != track.comp))
@@ -791,17 +780,17 @@ fn made_from(held: &Held, item: &Item) -> Option<ItemId> {
 /// when fewer than two are left). Some in one group: the rest join it. None in a group:
 /// they make a new one, named after the folder when one was selected alone.
 fn toggle(t: &mut Txn, _: &Args) -> Result<(), Error> {
-    let composition = t.composition();
+    let project = t.project();
     let selected = &t.view.selection.tracks;
     let mut tracks: Vec<TrackId> = Vec::new();
-    for (track, _) in composition.tracks_flat() {
+    for (track, _) in project.tracks_flat() {
         if selected.contains(&track.id) {
             let mut inside = Vec::new();
             walk(track, &mut inside);
             tracks.extend(inside.into_iter().filter(|id| !tracks.contains(id)).collect::<Vec<_>>());
         }
     }
-    let groups = &composition.props.groups;
+    let groups = &project.props.groups;
     let of = |id: &TrackId| groups.iter().position(|g| g.tracks.contains(id));
     let touched: BTreeSet<usize> = tracks.iter().filter_map(of).collect();
     match touched.len() {
@@ -810,7 +799,7 @@ fn toggle(t: &mut Txn, _: &Args) -> Result<(), Error> {
                 return Err(Error::Refused("an edit group needs two tracks or more: select them, or a folder".into()));
             }
             let folder =
-                (selected.len() == 1).then(|| composition.tracks_flat().into_iter().find(|(tr, _)| selected.contains(&tr.id)));
+                (selected.len() == 1).then(|| project.tracks_flat().into_iter().find(|(tr, _)| selected.contains(&tr.id)));
             let folder = folder.flatten().filter(|(tr, _)| !tr.children.is_empty()).map(|(tr, _)| tr.props.name.clone());
             let group = EditGroup::new(free_name(groups, folder), tracks);
             edit_groups(t, |groups| groups.push(group))
@@ -848,7 +837,7 @@ fn free_name(groups: &[EditGroup], wanted: Option<String>) -> String {
 /// track that is keeps its group, and the others are left as they are, never regrouped
 /// behind the user's back.
 pub(crate) fn group_recorded(t: &mut Txn, tracks: Vec<TrackId>) -> Result<(), Error> {
-    let groups = &t.composition().props.groups;
+    let groups = &t.project().props.groups;
     if tracks.len() < 2 || tracks.iter().any(|id| groups.iter().any(|g| g.tracks.contains(id))) {
         return Ok(());
     }
@@ -873,7 +862,7 @@ fn take_out(groups: &mut Vec<EditGroup>, tracks: &[TrackId]) {
 
 fn rename(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let (which, name) = (args.text("group").trim().to_string(), args.text("name").trim().to_string());
-    let groups = &t.composition().props.groups;
+    let groups = &t.project().props.groups;
     let n = groups
         .iter()
         .position(|g| g.name.eq_ignore_ascii_case(&which) || g.id.to_string() == which)
@@ -882,14 +871,13 @@ fn rename(t: &mut Txn, args: &Args) -> Result<(), Error> {
 }
 
 fn edit_groups(t: &mut Txn, change: impl FnOnce(&mut Vec<EditGroup>)) -> Result<(), Error> {
-    let composition = t.composition();
-    let mut props = composition.props.clone();
+    let project = t.project();
+    let mut props = project.props.clone();
     change(&mut props.groups);
-    if props == composition.props {
+    if props == project.props {
         return Ok(());
     }
-    let id = composition.id;
-    t.apply(Op::SetComposition { id, props })
+    t.apply(Op::SetProject { props })
 }
 
 #[cfg(test)]

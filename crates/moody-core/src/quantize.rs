@@ -138,7 +138,7 @@ fn waiting(n: usize) -> Error {
 
 /// The track `reference` names, by id or by name.
 pub(crate) fn named_track(t: &Txn, reference: &str) -> Result<TrackId, Error> {
-    let tracks = t.composition().tracks_flat();
+    let tracks = t.project().tracks_flat();
     let found = tracks
         .iter()
         .find(|(track, _)| track.id.to_string() == reference)
@@ -205,7 +205,7 @@ fn quantize(t: &mut Txn, a: &Args) -> Result<(), Error> {
         true => None,
         false => Some(track_hits(t, named_track(t, &reference)?)?),
     };
-    let tempo = t.composition().props.tempo.clone();
+    let tempo = t.project().props.tempo.clone();
     let target = match &reference_hits {
         Some(hits) => Target::Hits(hits),
         None => Target::Grid { tempo: &tempo, beats: 4.0 / grid },

@@ -30,8 +30,7 @@ impl App {
     pub(crate) fn draw_notes(&self, mesh: &mut Mesh, item: &Item, r: Rect, span: (f32, f32), ink: Color32) {
         let Some(midi) = item.midi() else { return };
         let project = self.session.project();
-        let Some(composition) = project.composition(self.session.view().composition) else { return };
-        let heard = midi.heard(item.start, item.end(), &composition.props.tempo);
+        let heard = midi.heard(item.start, item.end(), &project.props.tempo);
         self.draw_note_bars(mesh, item, r, span, ink, heard.into_iter());
     }
 
@@ -75,8 +74,8 @@ impl App {
         if !track.has_takes() || !track.items().any(Item::is_midi) {
             return None;
         }
-        let composition = self.session.project().composition(self.session.view().composition)?;
-        Some(track.played_midi(None, &composition.props.tempo))
+        let project = self.session.project();
+        Some(track.played_midi(None, &project.props.tempo))
     }
 }
 

@@ -525,7 +525,7 @@ impl App {
         if !self.plugins.is_running(fx) {
             let why = match self.engine.device() {
                 None => "Not running: no audio device is open, so the plug-in has not been started. Its settings are kept.",
-                Some(_) => "Not running yet: it starts when this composition plays.",
+                Some(_) => "Not running yet: it starts when the project plays.",
             };
             say(below, why, t.dim);
             return;

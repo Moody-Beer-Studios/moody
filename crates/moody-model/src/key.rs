@@ -1,4 +1,4 @@
-//! The keys of a composition: a root and a scale from a bar on, until the next change
+//! The keys of a project: a root and a scale from a bar on, until the next change
 //! (the Key lane). The piano roll shows which rows and notes are in the key and which are
 //! not.
 

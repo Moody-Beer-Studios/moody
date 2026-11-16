@@ -1137,9 +1137,8 @@ remaining built-ins, AU hosting, FX chain and track templates, Windows and Linux
 
 Requirements: X-4, X-6 (rest), X-9, A-8, A-9, O-1…O-6, O-8, O-9.
 
-Before the arrangements: the document's list of compositions goes (a project is one
-timeline, DESIGN §15), its fields moving up into the project. It changes the file format,
-so it is done while no project has to be kept.
+Done before the arrangements: a project is one timeline (DESIGN §15), its tempo, sections,
+master and tracks at the top of the document (format 5; older formats are not read).
 
 ### From hands-on use
 

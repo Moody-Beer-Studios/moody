@@ -8,7 +8,7 @@ use moody_model::*;
 /// A session with one track holding items from 1 to 3 s and from 10 to 12 s.
 fn fixture() -> (Session, TrackId, Vec<ItemId>) {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let source =
         Source { id: SourceId::new(), path: "a.wav".into(), hash: "a".into(), rate: 48_000, channels: 2, frames: 960_000 };
     let track = Track::new("Vox");

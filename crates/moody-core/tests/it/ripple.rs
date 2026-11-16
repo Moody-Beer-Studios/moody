@@ -24,7 +24,7 @@ struct Song {
 
 fn song() -> Song {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let source =
         Source { id: SourceId::new(), path: "a.wav".into(), hash: "a".into(), rate: 48_000, channels: 1, frames: 48_000 * 60 };
     let (gtr, mut keys) = (Track::new("Gtr"), Track::new("Keys"));
@@ -48,7 +48,7 @@ fn song() -> Song {
             t.apply(Op::InsertItem { lane: gl, item })?;
         }
         t.apply(Op::InsertItem { lane: kl, item: over })?;
-        let mut props = t.composition().props.clone();
+        let mut props = t.project().props.clone();
         let mut master = AutoLane::mix(AutoTarget::Gain, "Master");
         master.points = vec![AutoPoint::new(0.0, 0.0), AutoPoint::new(10.0, -6.0)];
         props.master.automation.lanes.push(master);
@@ -62,7 +62,7 @@ fn song() -> Song {
             Section::new("M2", 6.0, 0.0),
             Section::new("M3", 8.0, 0.0),
         ];
-        t.apply(Op::SetComposition { id: t.view.composition, props })
+        t.apply(Op::SetProject { props })
     })
     .unwrap();
     s.run("range.set", json!({ "start": A, "end": B })).unwrap();
@@ -82,8 +82,8 @@ impl Song {
         self.s.project().track(track).unwrap().lanes[0].items.clone()
     }
 
-    fn props(&self) -> CompositionProps {
-        self.s.project().compositions[0].props.clone()
+    fn props(&self) -> ProjectProps {
+        self.s.project().props.clone()
     }
 
     fn sections(&self) -> Vec<(String, f64, f64)> {
@@ -151,8 +151,7 @@ fn deleting_time_closes_the_gap_on_every_track_and_in_the_song() {
         let (now, then) = (lane.value_at(t).unwrap(), keys_lane_before.value_at(was).unwrap());
         assert!((now - then).abs() < 1e-9, "Keys gain at {t}: {now} against {then}");
     }
-    let (master, master_before) =
-        (&song.props().master.automation.lanes[0], &before.compositions[0].props.master.automation.lanes[0]);
+    let (master, master_before) = (&song.props().master.automation.lanes[0], &before.props.master.automation.lanes[0]);
     for t in times(12.0, &[A]) {
         let was = if t < A { t } else { t + (B - A) };
         assert!((master.value_at(t).unwrap() - master_before.value_at(was).unwrap()).abs() < 1e-9, "master at {t}");
@@ -199,8 +198,8 @@ fn insert_silence_opens_a_gap_as_long_as_the_range_and_delete_takes_it_out_again
 
     // And deleting it gives back the song: the same tempo map and sections, and the same sound.
     song.s.run("range.delete_time", Value::Null).unwrap();
-    assert_eq!(song.props().tempo, before.compositions[0].props.tempo);
-    assert_eq!(song.props().sections, before.compositions[0].props.sections);
+    assert_eq!(song.props().tempo, before.props.tempo);
+    assert_eq!(song.props().sections, before.props.sections);
     let gtr = song.lane(song.gtr);
     for t in times(12.0, &[A]) {
         assert_eq!(heard(&gtr, t), heard(&gtr_before, t), "at {t}");
@@ -222,8 +221,8 @@ fn cut_then_paste_at_the_same_place_gives_back_the_song() {
     assert_eq!(song.s.view().range, Some((A, B)), "the range is what was pasted");
 
     let props = song.props();
-    assert_eq!(props.tempo, before.compositions[0].props.tempo);
-    assert_eq!(props.sections, before.compositions[0].props.sections, "the verse and its marker come back with their ids");
+    assert_eq!(props.tempo, before.props.tempo);
+    assert_eq!(props.sections, before.props.sections, "the verse and its marker come back with their ids");
     let (gtr, keys) = (song.lane(song.gtr), song.lane(song.keys));
     for t in times(16.0, &[A, B]) {
         assert_eq!(heard(&gtr, t), heard(&gtr_before, t), "Gtr at {t}");
@@ -291,14 +290,14 @@ fn a_range_that_is_not_whole_bars_gives_the_bar_at_the_join_a_signature_of_its_o
     // What came after is on the same bar and beat as before.
     let e = song.item(song.id("E")).unwrap();
     assert_eq!(e.start, e_before.start - 1.0);
-    let (old, new) = (Project::new().compositions[0].props.tempo.clone(), tempo);
+    let (old, new) = (Project::new().props.tempo.clone(), tempo);
     assert_eq!(new.bar_at_secs(e.start), old.bar_at_secs(e_before.start), "bar 5 starts where E does");
 }
 
 #[test]
 fn bars_of_their_own_in_a_click_region_ripple_with_the_bars() {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let mut pattern = ClickPattern::default();
     for bar in [2, 5] {
         pattern.set_bar(bar, Some(BarClick { bar, subdivision: 2, levels: vec![1.0, 0.0] }));
@@ -367,7 +366,7 @@ fn pasting_leaves_out_the_part_of_a_track_that_is_gone_and_says_so() {
 /// One track with an item 0 to 10 s, recorded over from 3 to 7 s: two take lanes and a comp.
 fn takes() -> (Session, TrackId) {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let source =
         Source { id: SourceId::new(), path: "a.wav".into(), hash: "a".into(), rate: 48_000, channels: 1, frames: 960_000 };
     let track = Track::new("Vocal");
@@ -464,7 +463,7 @@ fn a_section_dragged_before_another_takes_its_time_and_everything_in_it_along() 
     let names: Vec<String> = song.sections().into_iter().filter(|s| s.2 > 0.0).map(|s| s.0).collect();
     assert_eq!(names, ["Intro", "Chorus", "Verse"]);
     song.s.run("section.move_earlier", json!({ "id": verse.to_string() })).unwrap();
-    assert_eq!(song.props().tempo, before.compositions[0].props.tempo);
+    assert_eq!(song.props().tempo, before.props.tempo);
     let gtr = song.lane(song.gtr);
     for t in times(16.0, &[4.0, 8.0, 12.0]) {
         assert_eq!(heard(&gtr, t), heard(&gtr_before, t), "back where it was, at {t}");
@@ -499,10 +498,10 @@ fn nested() -> Song {
     let mut song = song();
     song.s
         .edit("Nest", |t| {
-            let mut props = t.composition().props.clone();
+            let mut props = t.project().props.clone();
             props.sections.push(Section::new("Part A", 0.0, 8.0));
             props.sections.push(Section::new("Solo", 5.0, 2.0));
-            t.apply(Op::SetComposition { id: t.view.composition, props })
+            t.apply(Op::SetProject { props })
         })
         .unwrap();
     song
@@ -586,9 +585,9 @@ fn a_section_half_over_another_is_not_swapped_and_says_why() {
     let mut song = song();
     song.s
         .edit("Astride", |t| {
-            let mut props = t.composition().props.clone();
+            let mut props = t.project().props.clone();
             props.sections.push(Section::new("Build", 6.0, 4.0));
-            t.apply(Op::SetComposition { id: t.view.composition, props })
+            t.apply(Op::SetProject { props })
         })
         .unwrap();
     let before = song.s.project().clone();
@@ -680,10 +679,10 @@ fn points_on_the_edges_keep_what_arrives_at_the_start_and_what_leaves_the_end() 
     // Tempo points on the edges: the one at its start is the range's; the one at its end is the join's.
     song.s
         .edit("Tempo", |t| {
-            let mut props = t.composition().props.clone();
+            let mut props = t.project().props.clone();
             props.tempo.set_point(TempoPoint::new(8.0, 90.0, false)).unwrap();
             props.tempo.set_point(TempoPoint::new(16.0, 110.0, false)).unwrap();
-            t.apply(Op::SetComposition { id: t.view.composition, props })
+            t.apply(Op::SetProject { props })
         })
         .unwrap();
     let end = song.props().tempo.secs_at(16.0);
@@ -774,7 +773,7 @@ fn an_fx_parameters_lane_ripples_as_the_faders_do() {
 /// The song with a frozen track "Bus" holding a fader lane after the range, and `more`.
 fn with_frozen_bus(more: Option<AutoLane>) -> (Song, TrackId) {
     let mut song = song();
-    let root = Parent::Composition(song.s.view().composition);
+    let root = Parent::Root;
     let mut bus = Track::new("Bus");
     let mut gain = AutoLane::mix(AutoTarget::Gain, "Gain");
     gain.points = vec![AutoPoint::new(9.0, -6.0), AutoPoint::new(12.0, 0.0)];

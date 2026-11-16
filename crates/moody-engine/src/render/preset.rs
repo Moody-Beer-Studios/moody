@@ -73,11 +73,11 @@ impl SourceSpec {
 
     /// The sources it stands for in `scope`, in the order of the tree.
     pub fn resolve(&self, scope: &Scope) -> Result<Vec<Source>, String> {
-        let composition = scope.project.composition(scope.composition).ok_or("the composition is gone")?;
-        let tracks = composition.tracks_flat();
+        let project = scope.project;
+        let tracks = project.tracks_flat();
         let found: Vec<Source> = match self {
             SourceSpec::Master => return Ok(vec![Source::Master]),
-            SourceSpec::AllStems => composition.tracks.iter().map(|t| Source::Track(t.id)).collect(),
+            SourceSpec::AllStems => project.tracks.iter().map(|t| Source::Track(t.id)).collect(),
             SourceSpec::Click => tracks.iter().filter(|(t, _)| t.is_click()).map(|(t, _)| Source::Track(t.id)).collect(),
             SourceSpec::Track(_, Some(id)) if tracks.iter().any(|(t, _)| t.id == *id) => vec![Source::Track(*id)],
             SourceSpec::Track(name, _) => tracks
@@ -138,8 +138,7 @@ impl RangeSpec {
     }
 
     pub fn resolve(&self, scope: &Scope) -> Result<Vec<Range>, String> {
-        let composition = scope.project.composition(scope.composition).ok_or("the composition is gone")?;
-        let sections = composition.props.sections.iter().filter(|s| !s.is_marker());
+        let sections = scope.project.props.sections.iter().filter(|s| !s.is_marker());
         let found: Vec<Range> = match self {
             RangeSpec::Song => return Ok(vec![Range::Song]),
             RangeSpec::Selection => return Ok(vec![Range::Selection]),

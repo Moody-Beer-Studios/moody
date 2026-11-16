@@ -1,5 +1,5 @@
 //! Range operations (D-5) and rearranging sections (D-6). The time range always works across
-//! all tracks of the composition (DESIGN §8): cut, copy, paste-insert, delete time, insert
+//! all tracks of the project (DESIGN §8): cut, copy, paste-insert, delete time, insert
 //! silence and duplicate. Every one is a splice: at a place, a stretch of time is taken out
 //! and another put in, and everything after moves by the difference. Items on every lane,
 //! take lanes and comps, automation of the tracks and the master, sections and markers,
@@ -175,7 +175,7 @@ fn has_clip(s: &Session) -> bool {
 }
 
 fn has_regions(s: &Session) -> bool {
-    s.project().composition(s.view().composition).is_some_and(|c| c.props.sections.iter().any(|s| !s.is_marker()))
+    s.project().props.sections.iter().any(|s| !s.is_marker())
 }
 
 fn range(t: &Txn) -> Result<(f64, f64), Error> {
@@ -185,14 +185,14 @@ fn range(t: &Txn) -> Result<(f64, f64), Error> {
     }
 }
 
-/// The regions of the composition being edited, by start.
+/// The regions of the project, by start.
 fn regions(t: &Txn) -> Vec<Section> {
-    t.composition().props.sections.iter().filter(|s| !s.is_marker()).cloned().collect()
+    t.project().props.sections.iter().filter(|s| !s.is_marker()).cloned().collect()
 }
 
 /// The region with the given id, or under the cursor (the innermost of several).
 fn region(t: &Txn, id: &str) -> Result<Section, Error> {
-    let sections = &t.composition().props.sections;
+    let sections = &t.project().props.sections;
     let found = if id.is_empty() {
         moody_model::region_at(sections, t.view.cursor)
     } else {
@@ -305,17 +305,17 @@ fn move_section(t: &mut Txn, section: &Section, to: f64, copy: bool, hold: &[Sec
 
 /// What lies from `a` to `b`, as a clip.
 pub fn take(t: &Txn, a: f64, b: f64) -> RangeClip {
-    let composition = t.composition();
-    let tempo = &composition.props.tempo;
+    let project = t.project();
+    let tempo = &project.props.tempo;
     let slice = tempo.slice(tempo.beat_at(a), tempo.beat_at(b));
     let inside = |s: &Section| match s.is_marker() {
         true => s.start >= a - NEAR && s.start < b - NEAR,
         false => s.start >= a - NEAR && s.end() <= b + NEAR,
     };
     let sections =
-        composition.props.sections.iter().filter(|s| inside(s)).map(|s| Section { start: (s.start - a).max(0.0), ..s.clone() });
+        project.props.sections.iter().filter(|s| inside(s)).map(|s| Section { start: (s.start - a).max(0.0), ..s.clone() });
     let mut tracks = Vec::new();
-    for (track, _) in composition.tracks_flat() {
+    for (track, _) in project.tracks_flat() {
         let lanes: Vec<Lane> = track
             .lanes
             .iter()
@@ -355,7 +355,7 @@ pub fn take(t: &Txn, a: f64, b: f64) -> RangeClip {
         let automation = track.automation.lanes.iter().map(|l| (l.id, l.slice(a, b))).collect();
         tracks.push(TrackClip { track: track.id, name: track.props.name.clone(), lanes, comp, comps, automation });
     }
-    let master = composition.props.master.automation.lanes.iter().map(|l| (l.id, l.slice(a, b))).collect();
+    let master = project.props.master.automation.lanes.iter().map(|l| (l.id, l.slice(a, b))).collect();
     RangeClip { len: b - a, tempo: slice, sections: sections.collect(), tracks, master }
 }
 
@@ -415,7 +415,7 @@ struct Bars {
 }
 
 /// Takes out the `cut` seconds from `at` and puts in `clip` there, on every track of the
-/// composition being edited and in its tempo map, sections and master.
+/// project and in its tempo map, sections and master.
 pub fn splice(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>) -> Result<(), Error> {
     splice_holding(t, at, cut, clip, &[])
 }
@@ -449,9 +449,8 @@ fn splice_holding(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>, hold
     if cut <= NEAR && len <= NEAR {
         return Ok(());
     }
-    let composition = t.composition().clone();
-    let id = composition.id;
-    let tempo = &composition.props.tempo;
+    let project = t.project().clone();
+    let tempo = &project.props.tempo;
     let (beat_at, beat_end) = (tempo.beat_at(at), tempo.beat_at(at + cut));
     let spliced =
         tempo.spliced(beat_at, beat_end - beat_at, clip.map(|c| &c.tempo)).map_err(|e| Error::Refused(e.to_string()))?;
@@ -470,9 +469,9 @@ fn splice_holding(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>, hold
     let mut changed = Vec::new();
     let mut frozen = Vec::new();
     // Hidden tracks change too, out of sight, so they are counted to say so.
-    let hidden: BTreeSet<TrackId> = t.view.hidden_tracks(&composition).iter().map(|t| t.id).collect();
+    let hidden: BTreeSet<TrackId> = t.view.hidden_tracks(&project).iter().map(|t| t.id).collect();
     let mut hidden_changed = 0;
-    for (track, _) in composition.tracks_flat() {
+    for (track, _) in project.tracks_flat() {
         let part = clip.and_then(|c| c.tracks.iter().find(|p| p.track == track.id));
         let new = splice_track(track, at, cut, len, part, clip.is_some(), &bars, &mut taken, &mut lane_ids);
         let same_fx = |a: &moody_model::Automation, b: &moody_model::Automation| {
@@ -512,15 +511,15 @@ fn splice_holding(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>, hold
         }
     }
 
-    // The composition: tempo, sections, the master's lanes.
-    let mut props = composition.props.clone();
+    // The timeline's settings: tempo, sections, the master's lanes.
+    let mut props = project.props.clone();
     props.tempo = spliced.tempo;
-    props.sections = splice_sections(&composition.props.sections, at, cut, len, clip, hold);
+    props.sections = splice_sections(&project.props.sections, at, cut, len, clip, hold);
     // A key change goes with its time: one in what is cut goes, later ones move along and
     // land on the bar line nearest where they come out.
     let mut keys: Vec<moody_model::KeyChange> = Vec::new();
-    for change in &composition.props.keys {
-        let was = composition.props.tempo.bar_start_secs(change.bar);
+    for change in &project.props.keys {
+        let was = project.props.tempo.bar_start_secs(change.bar);
         let now = match () {
             _ if was < at - NEAR => was,
             _ if was >= at + cut - NEAR => was + len - cut,
@@ -536,8 +535,8 @@ fn splice_holding(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>, hold
         let part = clip.and_then(|c| c.master.iter().find(|(id, _)| *id == lane.id)).map(|(_, p)| p.as_slice());
         lane.points = lane.spliced(at, cut, len, part);
     }
-    if props != composition.props {
-        t.apply(Op::SetComposition { id, props })?;
+    if props != project.props {
+        t.apply(Op::SetProject { props })?;
     }
     for (track_id, new) in changed {
         write_track(t, track_id, new)?;

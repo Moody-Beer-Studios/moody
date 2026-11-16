@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 /// Track "A" with a utility and a send to "B", selected, and an item on A from 1 to 2 s.
 fn session() -> (Session, TrackId, TrackId, FxId, SendId) {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let (mut a, b) = (Track::new("A"), Track::new("B"));
     let fx = FxSlot::new(FxKind::builtin("utility"));
     let fx_id = fx.id;
@@ -91,7 +91,7 @@ fn a_lane_is_added_by_what_it_moves_named_and_scaled_as_its_control_and_shown() 
     assert!(refused(&mut s, "automation.add", json!({ "target": format!("fx:{fx}:nope") })).contains("not \"nope\""));
     assert!(refused(&mut s, "automation.add", json!({ "target": "pan", "track": "master" })).contains("master"));
     step(&mut s, "automation.add", json!({ "target": "gain", "track": "master" }));
-    assert_eq!(s.project().compositions[0].props.master.automation.lanes[0].name, "Gain");
+    assert_eq!(s.project().props.master.automation.lanes[0].name, "Gain");
 }
 
 #[test]
@@ -258,7 +258,7 @@ fn the_mode_is_set_on_the_selected_tracks_or_the_master() {
     step(&mut s, "automation.set_mode", json!({ "mode": "latch" }));
     assert_eq!(automation(&s, a).mode, AutoMode::Latch);
     step(&mut s, "automation.set_mode", json!({ "mode": "off", "track": "master" }));
-    assert_eq!(s.project().compositions[0].props.master.automation.mode, AutoMode::Off);
+    assert_eq!(s.project().props.master.automation.mode, AutoMode::Off);
     assert!(refused(&mut s, "automation.set_mode", json!({ "mode": "write" })).contains("not \"write\""));
 }
 

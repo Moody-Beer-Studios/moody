@@ -91,7 +91,7 @@ fn markers_are_saved_and_an_item_without_them_is_written_as_before() {
         .unwrap();
     let track = Track::new("Drums");
     let lane = track.lanes[0].id;
-    let slot = TrackSlot { parent: Parent::Composition(project.compositions[0].id), index: 0 };
+    let slot = TrackSlot { parent: Parent::Root, index: 0 };
     Op::InsertTrack { slot, track }.apply(&mut project).unwrap();
     let plain = Item::new(source, 0.0, 1.0, 0.0);
     Op::InsertItem { lane, item: plain }.apply(&mut project).unwrap();
@@ -99,7 +99,7 @@ fn markers_are_saved_and_an_item_without_them_is_written_as_before() {
     let item = Item { warp: warped().warp, ..Item::new(source, 4.0, 2.0, 0.5) };
     Op::InsertItem { lane, item: item.clone() }.apply(&mut project).unwrap();
     let back = Project::from_json(&project.to_json()).unwrap();
-    let found = back.compositions[0].tracks[0].lanes[0].items.iter().find(|i| i.id == item.id).unwrap();
+    let found = back.tracks[0].lanes[0].items.iter().find(|i| i.id == item.id).unwrap();
     assert_eq!(found.warp, item.warp);
     // One that does not rise is refused.
     let bad = Item { warp: Warp(vec![WarpMarker { at: 1.0, src: 1.0 }, WarpMarker { at: 0.5, src: 2.0 }]), ..item };

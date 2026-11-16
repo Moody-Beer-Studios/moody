@@ -18,7 +18,7 @@ use crate::app::App;
 use crate::drummap::{DrumMap, DrumMaps, GENERAL_MIDI};
 use crate::panel::{self, DoubleClick, Lower};
 use eframe::egui::{self, Painter, Pos2, Rect, pos2, vec2};
-use moody_model::{Item, ItemId, Key, Midi, Note, Scale, TempoMap};
+use moody_model::{Item, ItemId, Key, Midi, Note, Scale};
 use press::EdPress;
 use serde_json::json;
 
@@ -381,26 +381,16 @@ impl App {
         rows
     }
 
-    /// The changes of key of the composition `item` is in, by when they start, seconds.
-    pub(crate) fn editor_keys(&self, item: ItemId) -> Vec<(f64, Key)> {
-        let project = self.session.project();
-        let Some(c) = project.item(item).and_then(|p| project.composition_of(p.track.id)) else { return Vec::new() };
-        c.props.keys.iter().map(|k| (c.props.tempo.bar_start_secs(k.bar), k.key)).collect()
-    }
-
-    fn editor_tempo(&self, item: ItemId) -> TempoMap {
-        let project = self.session.project();
-        project
-            .item(item)
-            .and_then(|p| project.composition_of(p.track.id))
-            .map(|c| c.props.tempo.clone())
-            .unwrap_or_else(|| self.tempo())
+    /// The changes of key, by when they start, seconds.
+    pub(crate) fn editor_keys(&self) -> Vec<(f64, Key)> {
+        let props = &self.session.project().props;
+        props.keys.iter().map(|k| (props.tempo.bar_start_secs(k.bar), k.key)).collect()
     }
 
     /// The item's notes placed on the timeline: every one, heard or hidden.
     pub(crate) fn placed_notes(&self, item: &Item) -> Vec<Placed> {
         let Some(midi) = item.midi() else { return Vec::new() };
-        let tempo = self.editor_tempo(item.id);
+        let tempo = self.tempo();
         let window = midi.window(item.start, item.end(), &tempo);
         let at = |tick: i64| midi.secs_of(item.start, tick as f64, &tempo);
         midi.clip
@@ -508,7 +498,7 @@ impl App {
             }
         }
         if !drums {
-            out.key_changes = self.editor_keys(item.id);
+            out.key_changes = self.editor_keys();
             out.key = out.key_at(self.cursor());
         }
         if let Some(button) = out.key_button.filter(|_| self.editor.key_menu) {
@@ -687,7 +677,7 @@ impl App {
             "editor.nudge" => {
                 let steps = args.get("steps").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
                 let bars = args.get("bars").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-                let tempo = self.editor_tempo(item);
+                let tempo = self.tempo();
                 let at = self.session.project().item(item).map_or(0.0, |p| p.item.start);
                 let bar = tempo.signature_at_bar(tempo.bar_at(tempo.beat_at(at)).0).bar_beats();
                 let beats = steps * self.editor_grid() + bars * bar;

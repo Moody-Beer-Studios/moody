@@ -186,10 +186,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
 }
 
 fn has_lanes(s: &Session) -> bool {
-    let view = s.view();
-    let Some(composition) = s.project().composition(view.composition) else { return false };
-    !composition.props.master.automation.lanes.is_empty()
-        || composition.tracks_flat().iter().any(|(t, _)| !t.automation.lanes.is_empty())
+    let project = s.project();
+    !project.props.master.automation.lanes.is_empty() || project.tracks_flat().iter().any(|(t, _)| !t.automation.lanes.is_empty())
 }
 
 fn has_range(s: &Session) -> bool {
@@ -221,7 +219,7 @@ fn stretch(t: &Txn, a: &Args) -> Result<(f64, f64), Error> {
 pub(crate) fn automation_of(t: &Txn, owner: AutoOwner) -> Automation {
     match owner {
         AutoOwner::Track(id) => t.project().track(id).map(|track| track.automation.clone()).unwrap_or_default(),
-        AutoOwner::Master(id) => t.project().composition(id).map(|c| c.props.master.automation.clone()).unwrap_or_default(),
+        AutoOwner::Master => t.project().props.master.automation.clone(),
     }
 }
 
@@ -236,10 +234,10 @@ pub(crate) fn set(t: &mut Txn, owner: AutoOwner, automation: Automation) -> Resu
 /// The owners `text` names: a track, the master, or (empty) the selected tracks.
 fn owners(t: &Txn, text: &str) -> Result<Vec<AutoOwner>, Error> {
     match text.trim() {
-        "master" => Ok(vec![AutoOwner::Master(t.view.composition)]),
+        "master" => Ok(vec![AutoOwner::Master]),
         "" => {
             let selected = &t.view.selection.tracks;
-            let tracks = t.composition().tracks_flat();
+            let tracks = t.project().tracks_flat();
             let owners: Vec<AutoOwner> = tracks
                 .iter()
                 .filter(|(track, _)| selected.contains(&track.id))
@@ -252,7 +250,7 @@ fn owners(t: &Txn, text: &str) -> Result<Vec<AutoOwner>, Error> {
         }
         text => {
             let id: TrackId = text.parse().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?;
-            match t.composition().tracks_flat().iter().any(|(track, _)| track.id == id) {
+            match t.project().tracks_flat().iter().any(|(track, _)| track.id == id) {
                 true => Ok(vec![AutoOwner::Track(id)]),
                 false => Err(Error::Refused(format!("there is no track {id} here"))),
             }
@@ -260,11 +258,11 @@ fn owners(t: &Txn, text: &str) -> Result<Vec<AutoOwner>, Error> {
     }
 }
 
-/// Every owner of the composition being edited, the master last.
+/// Every owner of the project, the master last.
 fn all_owners(t: &Txn) -> Vec<AutoOwner> {
-    let tracks = t.composition().tracks_flat();
+    let tracks = t.project().tracks_flat();
     let mut out: Vec<AutoOwner> = tracks.iter().map(|(track, _)| AutoOwner::Track(track.id)).collect();
-    out.push(AutoOwner::Master(t.view.composition));
+    out.push(AutoOwner::Master);
     out
 }
 
@@ -401,7 +399,7 @@ fn add(t: &mut Txn, a: &Args) -> Result<(), Error> {
     // A send or an fx is on one track (or the master): the lane goes there.
     let owners = match &target {
         AutoTarget::Send { send } => {
-            let tracks = t.composition().tracks_flat();
+            let tracks = t.project().tracks_flat();
             let on = tracks.iter().find(|(track, _)| track.props.sends.iter().any(|s| s.id == *send));
             vec![AutoOwner::Track(on.ok_or_else(|| Error::Refused(format!("there is no send {send} here")))?.0.id)]
         }
@@ -426,12 +424,12 @@ fn add(t: &mut Txn, a: &Args) -> Result<(), Error> {
 
 /// The owner whose chain holds the fx.
 fn chain_owner(t: &Txn, fx: moody_model::FxId) -> Result<AutoOwner, Error> {
-    let tracks = t.composition().tracks_flat();
+    let tracks = t.project().tracks_flat();
     if let Some((track, _)) = tracks.iter().find(|(track, _)| track.props.fx.iter().any(|s| s.id == fx)) {
         return Ok(AutoOwner::Track(track.id));
     }
-    match t.composition().props.master.fx.iter().any(|s| s.id == fx) {
-        true => Ok(AutoOwner::Master(t.view.composition)),
+    match t.project().props.master.fx.iter().any(|s| s.id == fx) {
+        true => Ok(AutoOwner::Master),
         false => Err(Error::Refused(format!("there is no fx {fx} here"))),
     }
 }
@@ -439,17 +437,17 @@ fn chain_owner(t: &Txn, fx: moody_model::FxId) -> Result<AutoOwner, Error> {
 fn slot_of(t: &Txn, owner: AutoOwner, fx: moody_model::FxId) -> Option<FxSlot> {
     let chain = match owner {
         AutoOwner::Track(id) => t.project().track(id)?.props.fx.clone(),
-        AutoOwner::Master(_) => t.composition().props.master.fx.clone(),
+        AutoOwner::Master => t.project().props.master.fx.clone(),
     };
     chain.into_iter().find(|s| s.id == fx)
 }
 
 /// A new lane of `target` on `owner`, named and scaled after what it moves.
 pub(crate) fn scale(t: &Txn, owner: AutoOwner, target: &AutoTarget) -> Result<AutoLane, Error> {
-    let master = matches!(owner, AutoOwner::Master(_));
+    let master = matches!(owner, AutoOwner::Master);
     match target {
         AutoTarget::Cc { .. } | AutoTarget::Bend | AutoTarget::Pressure | AutoTarget::Program => match owner {
-            AutoOwner::Master(_) => Err(Error::Refused("the master sends no MIDI: a controller lane goes on a track".into())),
+            AutoOwner::Master => Err(Error::Refused("the master sends no MIDI: a controller lane goes on a track".into())),
             AutoOwner::Track(track) => Ok(crate::controllers::lane(t, track, target)),
         },
         AutoTarget::Gain => Ok(AutoLane::mix(target.clone(), "Gain")),
@@ -457,7 +455,7 @@ pub(crate) fn scale(t: &Txn, owner: AutoOwner, target: &AutoTarget) -> Result<Au
         AutoTarget::Pan => Ok(AutoLane::mix(target.clone(), "Pan")),
         AutoTarget::Mute => Ok(AutoLane::mix(target.clone(), "Mute")),
         AutoTarget::Send { send } => {
-            let to = t.composition().tracks_flat().iter().find_map(|(track, _)| {
+            let to = t.project().tracks_flat().iter().find_map(|(track, _)| {
                 let s = track.props.sends.iter().find(|s| s.id == *send)?;
                 Some(t.project().track(s.to).map_or(String::new(), |to| to.props.name.clone()))
             });

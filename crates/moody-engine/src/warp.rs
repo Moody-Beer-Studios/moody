@@ -9,7 +9,7 @@
 
 use crate::media::{Audio, Media};
 use moody_dsp::stretch::{Grains, Input, Stretcher, Wsola};
-use moody_model::{Composition, Item, LaneId, Piece, SourceId, TrackId, Warp};
+use moody_model::{Item, LaneId, Piece, Project, SourceId, TrackId, Warp};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -45,11 +45,11 @@ pub(crate) struct Partners {
 }
 
 impl Partners {
-    pub fn new(composition: &Composition, audition: Option<LaneId>) -> Self {
+    pub fn new(project: &Project, audition: Option<LaneId>) -> Self {
         let mut group = HashMap::new();
         let mut pieces = HashMap::new();
-        let tracks = composition.tracks_flat();
-        for (n, g) in composition.props.groups.iter().enumerate() {
+        let tracks = project.tracks_flat();
+        for (n, g) in project.props.groups.iter().enumerate() {
             for id in &g.tracks {
                 let Some((track, _)) = tracks.iter().find(|(t, _)| t.id == *id) else { continue };
                 // Only tracks that play something warped need their pieces.
@@ -156,9 +156,9 @@ pub(crate) fn plan(
 /// lanes, for a render of `track` alone (freeze, render in place): they make no sound, but
 /// the warped items they share a plan with are there to make it, so the render hears the
 /// grains playback does.
-pub(crate) fn guides(composition: &Composition, track: TrackId) -> Vec<moody_model::Track> {
-    let Some(group) = composition.props.groups.iter().find(|g| g.tracks.contains(&track)) else { return Vec::new() };
-    let flat = composition.tracks_flat();
+pub(crate) fn guides(project: &Project, track: TrackId) -> Vec<moody_model::Track> {
+    let Some(group) = project.props.groups.iter().find(|g| g.tracks.contains(&track)) else { return Vec::new() };
+    let flat = project.tracks_flat();
     let warped = |t: &moody_model::Track| t.lanes.iter().any(|l| l.items.iter().any(|i| !i.warp.is_empty()));
     flat.iter()
         .filter(|(t, _)| t.id != track && group.tracks.contains(&t.id) && warped(t))

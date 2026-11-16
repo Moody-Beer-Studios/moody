@@ -48,8 +48,9 @@ impl Store {
     }
 
     /// Opens the project at `path`: a project folder, or the document inside one. A
-    /// document in an older format is migrated, and the original is first copied to
-    /// `<name>.v<format>.moody.bak` beside it (S-6); the next save writes the new format.
+    /// document in an older format that is still read (`migrate::OLDEST`) is migrated, and
+    /// the original is first copied to `<name>.v<format>.moody.bak` beside it (S-6); the
+    /// next save writes the new format. One older than that is refused, and not touched.
     pub fn open(path: &Path) -> Result<(Store, Project), StoreError> {
         let dir = if path.is_dir() { path } else { path.parent().unwrap_or(Path::new(".")) };
         // Absolute, so that the paths of sources stay right whatever the working directory.

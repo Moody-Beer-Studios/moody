@@ -818,14 +818,10 @@ impl App {
     fn update_meters(&mut self, ctx: &egui::Context, now: f64) {
         let output = self.engine.take_track_peaks();
         let input = self.engine.take_input_peaks();
-        let composition = self.session.project().composition(self.session.view().composition);
-        let tracks: Vec<(TrackId, Option<Input>, usize)> = composition
-            .map(|c| {
-                let all = c.tracks_flat().into_iter();
-                let input = |t: &moody_model::Track| records(t).then(|| t.props.input.unwrap_or(DEFAULT_INPUT));
-                all.map(|(t, _)| (t.id, input(t), t.props.format.channels())).collect()
-            })
-            .unwrap_or_default();
+        let recorded = |t: &moody_model::Track| records(t).then(|| t.props.input.unwrap_or(DEFAULT_INPUT));
+        let all = self.session.project().tracks_flat().into_iter();
+        let tracks: Vec<(TrackId, Option<Input>, usize)> =
+            all.map(|(t, _)| (t.id, recorded(t), t.props.format.channels())).collect();
         self.meters.retain(|id, _| tracks.iter().any(|(t, ..)| t == id));
         for (id, armed, format) in tracks {
             let (is_input, channels, peaks) = match armed {
@@ -930,8 +926,7 @@ impl App {
 
     /// The tracks that record when `R` is pressed, and hear their input.
     fn armed(&self) -> Vec<&Track> {
-        let composition = self.session.project().composition(self.session.view().composition);
-        composition.map(|c| c.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| records(t)).collect()).unwrap_or_default()
+        self.session.project().tracks_flat().into_iter().map(|(t, _)| t).filter(|t| records(t)).collect()
     }
 
     /// The inputs a track can be given: every channel of the input device on its own,
@@ -1009,15 +1004,14 @@ impl App {
         }
         self.session.commit_preview();
         if self.armed().is_empty() && self.armed_midi().is_empty() {
-            let composition = self.session.view().composition;
             let result = self.session.edit("Add armed track", |t| {
-                let index = t.composition().tracks.len();
-                let mut track = Track::new(format!("Audio {}", t.composition().tracks_flat().len() + 1));
+                let index = t.project().tracks.len();
+                let mut track = Track::new(format!("Audio {}", t.project().tracks_flat().len() + 1));
                 let [r, g, b] = self.theme.tracks[index % self.theme.tracks.len()];
                 track.props.colour = Some(Colour(r, g, b));
                 track.props.armed = true;
                 t.view.selection.tracks = [track.id].into();
-                t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Composition(composition), index }, track })
+                t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index }, track })
             });
             if let Err(e) = result {
                 return self.message = e.to_string();
@@ -1287,7 +1281,7 @@ impl App {
         let input = selected.or_else(|| self.armed().first().copied()).and_then(|t| t.props.input).unwrap_or(DEFAULT_INPUT);
         let probe = moody_engine::probe(rate);
         let path = std::env::temp_dir().join(format!("moody-latency-{}.wav", std::process::id()));
-        self.engine.set_project(&probe.project, probe.composition, &probe.media);
+        self.engine.set_project(&probe.project, &probe.media);
         // Recorded with no compensation, so that all of the lag is there to be found.
         self.engine.set_round_trip(Some(0.0));
         self.engine.seek(0.0);
@@ -1607,19 +1601,18 @@ impl App {
         let landing = self.audio_landing(path, source.secs(), at, track);
         let item = Item::new(source.id, landing.start, landing.len, 0.0);
         self.loader.load(source.id, file, hash);
-        let composition = self.session.view().composition;
         // Not an action of the session: the file is probed and loaded here, in the window.
         let result = self.session.edit("Import audio", |t| {
             t.apply(Op::AddSource(source))?;
             let lane = match landing.onto {
                 Onto::Track(id) => t.project().track(id).map(|t| t.lanes[0].id).expect("checked by audio_landing"),
                 Onto::New { name, .. } => {
-                    let index = t.composition().tracks.len();
+                    let index = t.project().tracks.len();
                     let mut track = Track::new(name);
                     let [r, g, b] = self.theme.tracks[index % self.theme.tracks.len()];
                     track.props.colour = Some(Colour(r, g, b));
                     let lane = track.lanes[0].id;
-                    t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Composition(composition), index }, track })?;
+                    t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index }, track })?;
                     lane
                 }
             };
@@ -2228,10 +2221,9 @@ impl App {
             self.takes.audition_sent = audition;
         }
         if self.synced != Some(self.session.revision()) {
-            let composition = self.session.view().composition;
             match self.heard_project() {
-                Some(heard) => self.engine.set_project(&heard, composition, &self.media),
-                None => self.engine.set_project(self.session.project(), composition, &self.media),
+                Some(heard) => self.engine.set_project(&heard, &self.media),
+                None => self.engine.set_project(self.session.project(), &self.media),
             }
             self.synced = Some(self.session.revision());
             // The input is open while a track is armed, so that `R` records at once.

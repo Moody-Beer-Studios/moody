@@ -154,7 +154,7 @@ fn the_eq_thumbnail_opens_the_strips_first_eq_or_adds_one() {
     assert_eq!(rig.tracks()[0].props.fx.len(), 2, "it opens the EQ there is, and adds no other");
     // The master's too.
     rig.click(rig.master().eq.center(), NONE);
-    let master = &rig.app.session().project().compositions[0].props.master.fx;
+    let master = &rig.app.session().project().props.master.fx;
     assert_eq!(master[0].kind, FxKind::builtin("eq"));
 }
 

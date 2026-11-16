@@ -201,8 +201,7 @@ impl App {
     /// The height of the Sections lane: a row, and one more for every level of regions
     /// that overlap.
     fn sections_h(&self) -> f32 {
-        let composition = self.session.project().composition(self.session.view().composition);
-        composition.map_or(1, |c| moody_model::section_rows(&c.props.sections).1) as f32 * LANE_H
+        moody_model::section_rows(&self.session.project().props.sections).1 as f32 * LANE_H
     }
 
     /// Where the ruler is, above the lanes, given where the track lanes are.
@@ -273,8 +272,7 @@ impl App {
     }
 
     fn sections(&self) -> Vec<Section> {
-        let composition = self.session.project().composition(self.session.view().composition);
-        composition.map(|c| c.props.sections.clone()).unwrap_or_default()
+        self.session.project().props.sections.clone()
     }
 
     /// The colour a section is drawn in: its own, or the next of the track palette.
@@ -342,10 +340,9 @@ impl App {
         tempo.signatures().iter().map(mark).collect()
     }
 
-    /// The key changes of the composition being edited, by bar.
+    /// The key changes, by bar.
     pub(crate) fn key_changes(&self) -> Vec<KeyChange> {
-        let composition = self.session.project().composition(self.session.view().composition);
-        composition.map(|c| c.props.keys.clone()).unwrap_or_default()
+        self.session.project().props.keys.clone()
     }
 
     fn key_marks(&self, lane: Rect) -> Vec<Mark> {
@@ -863,9 +860,7 @@ impl App {
         let _ = lanes;
         // As they were at the press: a preview is undone before the next is made.
         let rest = self.rest.as_ref().filter(|_| self.session.previewing()).unwrap_or(self.session.project());
-        let composition = rest.composition(self.session.view().composition);
-        let taken: Vec<u32> =
-            composition.map_or(Vec::new(), |c| c.props.keys.iter().map(|k| k.bar).filter(|b| copy || *b != change.bar).collect());
+        let taken: Vec<u32> = rest.props.keys.iter().map(|k| k.bar).filter(|b| copy || *b != change.bar).collect();
         let (near, reach) = (wanted.round() as u32, taken.len() as u32 + 1);
         let free = (near.saturating_sub(reach)..=near.saturating_add(reach)).filter(|bar| !taken.contains(bar));
         let Some(to) = free.min_by(|a, b| (*a as f64 - wanted).abs().total_cmp(&(*b as f64 - wanted).abs())) else { return };

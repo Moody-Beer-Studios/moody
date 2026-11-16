@@ -906,7 +906,7 @@ fn a_right_click_on_the_empty_signature_lane_and_on_the_empty_tempo_lane_give_th
 /// The key changes as "bar name", bars counted from 1.
 fn keys(rig: &Rig) -> Vec<String> {
     let project = rig.app.session().project();
-    project.compositions[0].props.keys.iter().map(|c| format!("{} {}", c.bar + 1, c.key.name())).collect()
+    project.props.keys.iter().map(|c| format!("{} {}", c.bar + 1, c.key.name())).collect()
 }
 
 #[test]

@@ -38,7 +38,7 @@ struct Song {
 impl Song {
     fn new(tracks: usize) -> Self {
         let mut s = Session::new(Project::new());
-        let root = Parent::Composition(s.view().composition);
+        let root = Parent::Root;
         let made: Vec<Track> = (0..tracks).map(|n| Track::new(format!("T{n}"))).collect();
         let ids = made.iter().map(|t| (t.id, t.lanes[0].id)).collect();
         s.edit("Set up", |t| {

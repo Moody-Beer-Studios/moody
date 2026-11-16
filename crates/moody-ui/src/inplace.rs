@@ -158,9 +158,8 @@ impl App {
     fn selected_for_render(&self) -> Vec<Placed> {
         let selection = &self.session.view().selection;
         let project = self.session.project();
-        let Some(composition) = project.composition(self.session.view().composition) else { return Vec::new() };
         let mut out = Vec::new();
-        for (track, _) in composition.tracks_flat() {
+        for (track, _) in project.tracks_flat() {
             let members: Vec<ItemId> =
                 track.comps.iter().filter(|c| selection.comps.contains(&c.id)).flat_map(|c| c.items.iter().copied()).collect();
             for item in track.lanes.iter().flat_map(|l| &l.items) {

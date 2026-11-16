@@ -212,11 +212,11 @@ impl App {
     /// inserting time there would move: items, tempo changes, signatures, key changes,
     /// sections or markers. The click is not counted: it goes on for as long as the song.
     fn goes_on_from(&self, at: f64, bar: u32) -> bool {
-        let Some(composition) = self.session.project().composition(self.session.view().composition) else { return false };
-        let (props, tempo) = (&composition.props, &composition.props.tempo);
+        let project = self.session.project();
+        let (props, tempo) = (&project.props, &project.props.tempo);
         let beat = tempo.beat_of_bar(bar);
         let item = |i: &moody_model::Item| !matches!(i.content, Content::Click(_)) && i.end() > at + 1e-6;
-        composition.tracks_flat().iter().any(|(track, _)| track.items().any(item))
+        project.tracks_flat().iter().any(|(track, _)| track.items().any(item))
             || tempo.points().iter().any(|p| p.beat > 1e-6 && p.beat >= beat - 1e-6)
             || tempo.signatures().iter().any(|s| s.bar > 0 && s.bar >= bar)
             || props.keys.iter().any(|k| k.bar > 0 && k.bar >= bar)

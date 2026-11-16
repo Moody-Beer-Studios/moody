@@ -43,7 +43,7 @@ fn main() -> Res<()> {
     }
     let mut session = Session::new(Project::new());
     let mut media = Media::new();
-    let root = Parent::Composition(session.view().composition);
+    let root = Parent::Root;
     for (index, file) in files.iter().enumerate() {
         let path = Path::new(file);
         let audio = Audio::load_wav(path)?;
@@ -69,7 +69,7 @@ fn main() -> Res<()> {
     }
 
     let mut engine = Engine::new();
-    engine.set_project(session.project(), session.view().composition, &media);
+    engine.set_project(session.project(), &media);
     report(&engine.open()?);
     engine.play();
     println!("playing; Enter for status, q to quit");
@@ -102,7 +102,7 @@ fn main() -> Res<()> {
             ["seek", _] => number(1).map(|s| engine.seek(s)).ok_or("seek to how many seconds?".into()),
             ["loop"] => {
                 looping = !looping;
-                let end = session.project().composition(session.view().composition).map_or(0.0, |c| c.end());
+                let end = session.project().end();
                 engine.set_loop(looping.then_some((0.0, end)));
                 Ok(println!("{}", if looping { format!("repeating 0 to {end:.2} s") } else { "playing straight on".into() }))
             }
@@ -147,7 +147,7 @@ fn main() -> Res<()> {
         }
         if session.revision() != revision {
             // The document changed: hand the engine the new state. Playback carries on.
-            engine.set_project(session.project(), session.view().composition, &media);
+            engine.set_project(session.project(), &media);
             let items = session.project().all_tracks().iter().map(|t| t.items().count()).sum::<usize>();
             println!("ok ({items} items; undo would take back \"{}\")", session.undo_title().unwrap_or("nothing"));
         }
@@ -198,10 +198,8 @@ fn on_track(session: &mut Session, n: Option<f64>, action: &str, args: Value) ->
 }
 
 fn offline(session: &Session, media: &Media, rate: u32, path: &Path) -> Res<()> {
-    let composition = session.view().composition;
     let started = std::time::Instant::now();
-    let plan =
-        Arc::new(compile(session.project(), composition, media, rate as f64, Quality::Offline, &mut KernelCache::default()));
+    let plan = Arc::new(compile(session.project(), media, rate as f64, Quality::Offline, &mut KernelCache::default()));
     let end = plan.end;
     let out = render(plan, 0.0, end);
     save_wav(path, rate, &out)?;

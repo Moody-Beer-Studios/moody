@@ -3,12 +3,11 @@
 //! to be trusted (see the M0 sound spike).
 
 use crate::media::{Audio, Media};
-use moody_model::{CompositionId, Item, Op, Parent, Project, Source, SourceId, Track, TrackSlot};
+use moody_model::{Item, Op, Parent, Project, Source, SourceId, Track, TrackSlot};
 
 /// A project that plays the test signal, to hand to the engine while measuring.
 pub struct Probe {
     pub project: Project,
-    pub composition: CompositionId,
     pub media: Media,
     /// The signal: mono, at `rate`, starting at zero on the timeline.
     pub reference: Vec<f32>,
@@ -34,7 +33,6 @@ pub fn probe(rate: u32) -> Probe {
         }
     }
     let mut project = Project::new();
-    let composition = project.compositions[0].id;
     let source = Source {
         id: SourceId::new(),
         path: String::new(),
@@ -50,13 +48,13 @@ pub fn probe(rate: u32) -> Probe {
     media.insert(source.id, Audio { rate, channels: vec![reference.clone()] });
     let ops = [
         Op::AddSource(source),
-        Op::InsertTrack { slot: TrackSlot { parent: Parent::Composition(composition), index: 0 }, track },
+        Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 0 }, track },
         Op::InsertItem { lane, item },
     ];
     for op in ops {
         op.apply(&mut project).expect("the probe project is well formed");
     }
-    Probe { project, composition, media, reference, rate, secs }
+    Probe { project, media, reference, rate, secs }
 }
 
 /// How much later than played the reference shows up in `recorded`, in seconds, when the

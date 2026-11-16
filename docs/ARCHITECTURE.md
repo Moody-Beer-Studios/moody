@@ -72,21 +72,22 @@ null audio device.
 ```
 Project
 ├─ sources[]        id, path, content hash, sample rate, channels, length
-├─ compositions[]
-│   ├─ tempo map    points (step | ramp), signatures
-│   ├─ sections[]   name, colour, range
-│   ├─ arrangements[]  name, the sections played in order (by id)   — to come, O-3
-│   ├─ sets[]       visibility sets: name, the tracks shown (by id)
-│   ├─ groups[]     edit groups: name, the tracks edited as one (by id)
-│   ├─ tracks[]     tree; each: name, colour, format, input, output, fx[], sends[],
-│   │   │           fader, pan, phase, frozen
-│   │   ├─ lanes[]  takes
-│   │   │   └─ items[]   source ref | MIDI (notes, events in ticks) | click pattern
-│   │   │                position, length, offset, gain, fades, warp markers, timebase
-│   │   ├─ comp[]   (range → lane, the crossfades at its edges)
-│   │   ├─ comps[]  id, start, end, level, fade in and out, the take items in it (by id)
-│   │   └─ automation[]  target, name, points
-│   └─ notes → stored separately
+├─ tempo map        points (step | ramp), signatures
+├─ sections[]       name, colour, range
+├─ arrangements[]   name, the sections played in order (by id)   — to come, O-3
+├─ master           fader, fx[], output, automation[]
+├─ sets[]           visibility sets: name, the tracks shown (by id)
+├─ groups[]         edit groups: name, the tracks edited as one (by id)
+├─ keys[]           changes of key, by bar
+├─ tracks[]         tree; each: name, colour, format, input, output, fx[], sends[],
+│   │               fader, pan, phase, frozen
+│   ├─ lanes[]      takes
+│   │   └─ items[]  source ref | MIDI (notes, events in ticks) | click pattern
+│   │               position, length, offset, gain, fades, warp markers, timebase
+│   ├─ comp[]       (range → lane, the crossfades at its edges)
+│   ├─ comps[]      id, start, end, level, fade in and out, the take items in it (by id)
+│   └─ automation[] target, name, points
+├─ notes → stored separately
 ├─ render presets (refs), device maps (refs)
 └─ format version
 ```
@@ -98,9 +99,9 @@ Decisions:
 - **Takes are lanes, comps are ranges.** There is no operation in the model that splits an
   item as a side effect, so P2 is enforced by construction.
 - **One timeline a project.** Arrangements (DESIGN §15) are lists of its sections, not
-  timelines of their own: there is one set of tracks and one mix. The document still keeps
-  its timeline in a list of one, `compositions[]`, from the earlier plan of several; that
-  list is to go, its fields moving up into the project.
+  timelines of their own: there is one set of tracks and one mix. The timeline's fields
+  are the project's own, at the top of the document (format 5; the formats before it kept
+  them in a list of compositions and are not read).
 
 ## 5. Time
 
@@ -290,8 +291,8 @@ Decisions:
   Helix Native (warm): entry 1.1 s and factory 0.55 s on the worker; `createInstance` 0.06–
   0.2 s, `initialize` 1.8 s and state 0.05 s on the main thread, each a frame of its own;
   a second instance shares the module. A load whose slot leaves the project is given up; a
-  ready one the compile does not ask for (its composition is not played) goes, its state
-  kept. A save writes a loading slot's state only when it is newer than the document's; a
+  ready one the compile does not ask for (its track was frozen meanwhile, say) goes, its
+  state kept. A save writes a loading slot's state only when it is newer than the document's; a
   render waits for the loads (`wait_for_loads`); an editor of a loading slot says so.
 - In the document a plug-in is an fx kind of its own: format, id, name (so a missing one
   can be shown) and its state in base64. Moody never reads the state, so a plug-in that is

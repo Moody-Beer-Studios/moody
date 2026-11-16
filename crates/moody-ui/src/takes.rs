@@ -129,11 +129,11 @@ impl App {
     /// The tracks in display order, where they are and which lane rows they show.
     pub(crate) fn track_rows(&self) -> Vec<Row> {
         let view = self.session.view();
-        let Some(composition) = self.session.project().composition(view.composition) else { return Vec::new() };
+        let project = self.session.project();
         let mut top = 0.0;
         let mut out = Vec::new();
         // A folded folder hides what is inside it.
-        for (track, depth) in view.visible_tracks(composition) {
+        for (track, depth) in view.visible_tracks(project) {
             let shown = track.has_takes() && view.takes_shown.contains(&track.id);
             let lanes = if shown { track.lanes.iter().map(|l| l.id).collect() } else { Vec::new() };
             let autos = match view.automation_shown {

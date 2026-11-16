@@ -83,8 +83,8 @@ fn a_tracks_file_holds_what_its_instrument_hears() {
     // Overlapping it: both play, MIDI does not crossfade.
     keys.item(Clip::new(vec![note(0, PPQ, 76, 50)], vec![cc(PPQ / 4, 64, 127)]), 3.0, 1.0);
 
-    let composition = &keys.project.compositions[0];
-    let tempo = &composition.props.tempo;
+    let project = &keys.project;
+    let tempo = &project.props.tempo;
     let part = moody_engine::render::midifile::played(track_of(&keys), tempo, 0.0, 5.0);
     let pitches: Vec<(i64, i64, u8, u8)> = part.notes.iter().map(|n| (n.at, n.len, n.pitch, n.vel)).collect();
     assert_eq!(
@@ -108,14 +108,14 @@ fn a_comp_across_takes_exports_what_plays() {
     let beats = |pitch| Clip::new((0..8).map(|b| note(b * PPQ, PPQ / 4, pitch, 100)).collect(), vec![]);
     keys.item(beats(60), 0.0, 4.0);
     {
-        let track = keys.project.compositions[0].tracks.iter_mut().find(|t| t.id == keys.track).unwrap();
+        let track = keys.project.tracks.iter_mut().find(|t| t.id == keys.track).unwrap();
         let mut lane = Lane::new("Take 2");
         lane.items.push(Item::new_midi(beats(67), 0.0, 4.0));
         let id = lane.id;
         track.lanes.push(lane);
         track.comp = vec![CompSeg::new(id, 1.2, 2.2)];
     }
-    let tempo = keys.project.compositions[0].props.tempo.clone();
+    let tempo = keys.project.props.tempo.clone();
     let part = moody_engine::render::midifile::played(track_of(&keys), &tempo, 0.0, 4.0);
     let pitches: Vec<(i64, u8)> = part.notes.iter().map(|n| (n.at / PPQ, n.pitch)).collect();
     assert_eq!(pitches, vec![(0, 60), (1, 60), (2, 60), (3, 67), (4, 67), (5, 60), (6, 60), (7, 60)]);
@@ -124,7 +124,7 @@ fn a_comp_across_takes_exports_what_plays() {
 
     // A boundary on a note: it belongs to the lane that plays at its start, once, as in
     // playback.
-    let track = keys.project.compositions[0].tracks.iter_mut().find(|t| t.id == keys.track).unwrap();
+    let track = keys.project.tracks.iter_mut().find(|t| t.id == keys.track).unwrap();
     track.comp[0].start = 1.0;
     let part = moody_engine::render::midifile::played(track_of(&keys), &tempo, 0.0, 4.0);
     let at_two: Vec<u8> = part.notes.iter().filter(|n| n.at == 2 * PPQ).map(|n| n.pitch).collect();
@@ -143,7 +143,7 @@ fn a_file_across_a_comp_boundary_holds_the_pickup_and_the_chase_the_instrument_h
     let beats = Clip::new((0..8).map(|b| note(b * PPQ, PPQ / 4, 60, 100)).collect(), vec![cc(0, 64, 127)]);
     keys.item(beats, 0.0, 4.0);
     {
-        let track = keys.project.compositions[0].tracks.iter_mut().find(|t| t.id == keys.track).unwrap();
+        let track = keys.project.tracks.iter_mut().find(|t| t.id == keys.track).unwrap();
         let mut lane = Lane::new("Take 2");
         let early = Clip::new(vec![note(2 * PPQ - 20, PPQ, 67, 100)], vec![cc(0, 64, 127), cc(0, 7, 90)]);
         lane.items.push(Item::new_midi(early, 0.0, 4.0));
@@ -151,7 +151,7 @@ fn a_file_across_a_comp_boundary_holds_the_pickup_and_the_chase_the_instrument_h
         track.lanes.push(lane);
         track.comp = vec![CompSeg::new(id, 1.0, 2.2)];
     }
-    let tempo = keys.project.compositions[0].props.tempo.clone();
+    let tempo = keys.project.props.tempo.clone();
     let part = moody_engine::render::midifile::played(track_of(&keys), &tempo, 0.0, 4.0);
     let _ = keys.render(4.0);
     assert_eq!(messages(&part), heard(&keys), "the file holds what the instrument heard");
@@ -173,7 +173,7 @@ fn range_project() -> (Project, SectionId) {
         vec![Signature { bar: 0, beats_per_bar: 4, beat_unit: 4 }, Signature { bar: 1, beats_per_bar: 3, beat_unit: 4 }],
     )
     .unwrap();
-    keys.project.compositions[0].props.tempo = tempo.clone();
+    keys.project.props.tempo = tempo.clone();
     let clip = Clip::new(
         vec![
             note(PPQ + PPQ / 2, PPQ + PPQ / 2, 50, 100), // starts before the range: not heard
@@ -196,17 +196,16 @@ fn range_project() -> (Project, SectionId) {
     let (from, to) = (tempo.secs_at(2.0), tempo.secs_at(6.0));
     let verse = Section::new("Verse", from, to - from);
     let id = verse.id;
-    keys.project.compositions[0].props.sections = vec![verse, Section::new("Hit", tempo.secs_at(3.0), 0.0)];
+    keys.project.props.sections = vec![verse, Section::new("Hit", tempo.secs_at(3.0), 0.0)];
     (keys.project, id)
 }
 
 #[test]
 fn a_range_is_cut_and_rebased_with_its_controllers_chased_and_its_own_tempo_map() {
     let (project, verse) = range_project();
-    let composition = &project.compositions[0];
-    let track = &composition.tracks[0];
-    let section = composition.props.sections.iter().find(|s| s.id == verse).unwrap();
-    let song = song_of(composition, &[track], "Night Bus", section.start, section.end());
+    let track = &project.tracks[0];
+    let section = project.props.sections.iter().find(|s| s.id == verse).unwrap();
+    let song = song_of(&project, &[track], "Night Bus", section.start, section.end());
     assert_eq!(song.title, "Night Bus");
     assert_eq!(song.len, 4 * PPQ);
     assert_eq!(song.tempo, vec![(0, 120.0), (2 * PPQ, 90.0)], "the tempo at its start, then its change");
@@ -221,7 +220,7 @@ fn a_range_is_cut_and_rebased_with_its_controllers_chased_and_its_own_tempo_map(
     assert_eq!(part.clip.controls, Clip::new(vec![], vec![cc(0, 7, 80), cc(0, 10, 20), bend, program, cc(PPQ, 7, 127)]).controls);
 
     // From the start of the song nothing is chased, and the map is whole.
-    let whole = song_of(composition, &[track], "", 0.0, composition.end());
+    let whole = song_of(&project, &[track], "", 0.0, project.end());
     assert_eq!(whole.tempo, vec![(0, 120.0), (4 * PPQ, 90.0)]);
     assert_eq!(whole.signatures, vec![(0, 4, 4), (4 * PPQ, 3, 4)]);
     assert_eq!(whole.tracks[0].clip.controls.len(), 8);
@@ -236,8 +235,8 @@ fn a_ramp_is_written_as_steps_that_keep_its_time() {
         vec![Signature { bar: 0, beats_per_bar: 4, beat_unit: 4 }],
     )
     .unwrap();
-    project.compositions[0].props.tempo = tempo.clone();
-    let song = song_of(&project.compositions[0], &[], "", 0.0, tempo.secs_at(8.0));
+    project.props.tempo = tempo.clone();
+    let song = song_of(&project, &[], "", 0.0, tempo.secs_at(8.0));
     assert_eq!(song.tempo.len(), 4 * 8 + 1, "a step every 32nd note, then the point after it");
     // The steps add up to the ramp's time, within a microsecond a step (the file's unit).
     let secs: f64 = song.tempo.windows(2).map(|w| (w[1].0 - w[0].0) as f64 / PPQ as f64 * 60.0 / w[0].1).sum();
@@ -252,13 +251,12 @@ fn a_ramp_is_written_as_steps_that_keep_its_time() {
 #[test]
 fn a_project_through_a_file_and_back_is_the_same_notes_controllers_and_tempo() {
     let (project, _) = range_project();
-    let composition = &project.compositions[0];
-    let tracks: Vec<&Track> = composition.tracks.iter().collect();
-    let song = song_of(composition, &tracks, "Night Bus", 0.0, composition.end());
+    let tracks: Vec<&Track> = project.tracks.iter().collect();
+    let song = song_of(&project, &tracks, "Night Bus", 0.0, project.end());
     let back = Song::from_bytes(&song.to_bytes()).unwrap();
     assert_same(&back, &song);
     // And what was read is what the item holds, on the song's ticks.
-    let Content::Midi(midi) = &composition.tracks[0].lanes[0].items[0].content else { unreachable!() };
+    let Content::Midi(midi) = &project.tracks[0].lanes[0].items[0].content else { unreachable!() };
     assert_eq!(back.tracks[0].clip, *midi.clip);
     assert_eq!(back.tracks, vec![Part { name: "Keys".into(), clip: (*midi.clip).clone() }]);
 }
@@ -275,12 +273,12 @@ fn assert_same(a: &Song, b: &Song) {
 
 /// The scope of a project as a render reads it.
 fn scope<'a>(project: &'a Project, selection: Option<(f64, f64)>) -> Scope<'a> {
-    Scope { project, composition: project.compositions[0].id, selection, name: "Night Bus", date: "2026-11-14", rate: 48_000 }
+    Scope { project, selection, name: "Night Bus", date: "2026-11-14", rate: 48_000 }
 }
 
 fn add(project: &mut Project, track: Track) -> TrackId {
     let id = track.id;
-    let slot = TrackSlot { parent: Parent::Composition(project.compositions[0].id), index: project.compositions[0].tracks.len() };
+    let slot = TrackSlot { parent: Parent::Root, index: project.tracks.len() };
     Op::InsertTrack { slot, track }.apply(project).unwrap();
     id
 }
@@ -492,8 +490,7 @@ fn a_render_writes_the_mid_files_it_names_and_they_read_back_as_what_plays() {
     let cells = [(Source::Master, Range::Song), (Source::Master, Range::Section(verse))];
     let scope = scope(&project, None);
     let files: Vec<_> = file_names(&scope, &settings, &cells, dir.path()).into_iter().map(Result::unwrap).collect();
-    let job =
-        Job { project: project.clone(), composition: scope.composition, media: Media::new(), settings, rate: 48_000, files };
+    let job = Job { project: project.clone(), media: Media::new(), settings, rate: 48_000, files };
     let plan = Arc::new(job.compile(&mut Rack::new(crate::midi::factory(Default::default()))));
     let mut results = Vec::new();
     run(&job, &plan, &Progress::default(), |_, r| results.push(r));
@@ -504,18 +501,17 @@ fn a_render_writes_the_mid_files_it_names_and_they_read_back_as_what_plays() {
         std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into()).collect();
     assert!(left.iter().all(|n| !n.ends_with(".part")), "{left:?}");
 
-    for (result, (from, to)) in results.iter().zip([(0.0, project.compositions[0].end()), {
-        let s = project.compositions[0].props.sections.iter().find(|s| s.id == verse).unwrap();
+    for (result, (from, to)) in results.iter().zip([(0.0, project.end()), {
+        let s = project.props.sections.iter().find(|s| s.id == verse).unwrap();
         (s.start, s.end())
     }]) {
         let bytes = std::fs::read(&result.path).unwrap();
         let (ppq, names) = check_structure(&bytes);
         assert_eq!(ppq, 960);
         assert_eq!(names, ["Night Bus", "Keys", "Bass"]);
-        let composition = &project.compositions[0];
-        let tracks: Vec<&Track> = composition.tracks.iter().collect();
-        assert_same(&Song::from_bytes(&bytes).unwrap(), &song_of(composition, &tracks, "Night Bus", from, to));
-        assert_eq!(bytes, song_of(composition, &tracks, "Night Bus", from, to).to_bytes(), "the same bytes every time");
+        let tracks: Vec<&Track> = project.tracks.iter().collect();
+        assert_same(&Song::from_bytes(&bytes).unwrap(), &song_of(&project, &tracks, "Night Bus", from, to));
+        assert_eq!(bytes, song_of(&project, &tracks, "Night Bus", from, to).to_bytes(), "the same bytes every time");
     }
 }
 
@@ -572,7 +568,6 @@ fn a_pedal_track_of_controller_lanes_alone_writes_them_to_its_mid_on_its_port_s_
     // Beside tracks with items, as a song has: lanes alone give a song no length.
     let (mut project, _) = three_tracks();
     let id = add(&mut project, rig_track());
-    let composition = &project.compositions[0];
     let scope = scope(&project, None);
     assert_eq!(scope.midi_tracks(Source::Track(id)), vec![id], "lanes are MIDI to write");
     let dir = tempfile::tempdir().unwrap();
@@ -580,7 +575,7 @@ fn a_pedal_track_of_controller_lanes_alone_writes_them_to_its_mid_on_its_port_s_
     assert_eq!(names(&planned), ["Night Bus - Rig - Song.mid (plays to hardware: no audio)"]);
     // What the port is sent: at 120 bpm a second is 1920 ticks.
     let track = project.track(id).unwrap();
-    let song = song_of(composition, &[track], "Rig", 0.0, 8.0);
+    let song = song_of(&project, &[track], "Rig", 0.0, 8.0);
     // As the file has them, read back: the writer orders a tick as playback does.
     let back = Song::from_bytes(&song.to_bytes()).unwrap();
     assert_eq!(back.tracks[0].clip.controls.len(), song.tracks[0].clip.controls.len());
@@ -599,14 +594,14 @@ fn a_pedal_track_of_controller_lanes_alone_writes_them_to_its_mid_on_its_port_s_
         "the bank and its program before the snapshot, on channel 4"
     );
     // A range from the bridge on starts on the bridge's program and snapshot.
-    let song = song_of(composition, &[track], "Rig", 3.0, 8.0);
+    let song = song_of(&project, &[track], "Rig", 3.0, 8.0);
     let sent: Vec<(i64, u16)> = song.tracks[0].clip.controls.iter().map(|c| (c.at, c.value)).collect();
     assert_eq!(sent, [(0, 1), (0, 5), (1920, 2), (1920, 12)], "in the clip's order; the writer puts the program first");
     // With its automation off the track sends none of them, and has nothing to write.
     let mut off = project.clone();
     let automation = Automation { mode: AutoMode::Off, ..track.automation.clone() };
     Op::SetAutomation { owner: AutoOwner::Track(id), automation }.apply(&mut off).unwrap();
-    let silent = song_of(&off.compositions[0], &[off.track(id).unwrap()], "Rig", 0.0, 8.0);
+    let silent = song_of(&off, &[off.track(id).unwrap()], "Rig", 0.0, 8.0);
     assert!(silent.tracks[0].clip.controls.is_empty());
 }
 
@@ -635,7 +630,7 @@ fn an_item_s_events_go_out_on_the_port_s_channel_and_a_lane_s_wins_at_the_same_t
     let mut project = Project::new();
     let id = add(&mut project, rig);
     let track = project.track(id).unwrap();
-    let song = song_of(&project.compositions[0], &[track], "Rig", 0.0, 8.0);
+    let song = song_of(&project, &[track], "Rig", 0.0, 8.0);
     let clip = &song.tracks[0].clip;
     assert!(clip.notes.iter().all(|n| n.ch == 3) && clip.controls.iter().all(|c| c.ch == 3), "everything on channel 4");
     let at_two: Vec<u16> = clip.controls.iter().filter(|c| c.at == 3840).map(|c| c.value).collect();

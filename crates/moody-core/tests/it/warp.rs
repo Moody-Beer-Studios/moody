@@ -18,7 +18,7 @@ pub(crate) struct Two {
 /// grouped when `group`.
 pub(crate) fn two(group: bool) -> Two {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let (a, b) = (Track::new("A"), Track::new("B"));
     let ids = (a.id, b.id);
     let lanes = [a.lanes[0].id, b.lanes[0].id];

@@ -20,7 +20,7 @@ struct Tracks {
 /// Drums (a folder of Kick and Snare), Gtr L, Gtr R and Vox, with an item on Kick and Vox.
 fn band() -> Tracks {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let source =
         Source { id: SourceId::new(), path: "audio/a.wav".into(), hash: "h".into(), rate: 48_000, channels: 1, frames: 480_000 };
     let mut drums = Track::new("Drums");
@@ -44,13 +44,13 @@ fn band() -> Tracks {
 }
 
 fn shown(s: &Session) -> Vec<String> {
-    let composition = s.project().composition(s.view().composition).unwrap();
-    s.view().visible_tracks(composition).into_iter().map(|(t, _)| t.props.name.clone()).collect()
+    let project = s.project();
+    s.view().visible_tracks(project).into_iter().map(|(t, _)| t.props.name.clone()).collect()
 }
 
 fn hidden(s: &Session) -> usize {
-    let composition = s.project().composition(s.view().composition).unwrap();
-    s.view().hidden_tracks(composition).len()
+    let project = s.project();
+    s.view().hidden_tracks(project).len()
 }
 
 fn select(s: &mut Session, tracks: &[TrackId]) {
@@ -58,12 +58,12 @@ fn select(s: &mut Session, tracks: &[TrackId]) {
 }
 
 fn status(s: &Session) -> Option<(String, bool)> {
-    let composition = s.project().composition(s.view().composition).unwrap();
-    s.view().set_status(composition).map(|(set, same)| (set.name.clone(), same))
+    let project = s.project();
+    s.view().set_status(project).map(|(set, same)| (set.name.clone(), same))
 }
 
 fn sets(s: &Session) -> Vec<VisibilitySet> {
-    s.project().composition(s.view().composition).unwrap().props.sets.clone()
+    s.project().props.sets.clone()
 }
 
 #[test]

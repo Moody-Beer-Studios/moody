@@ -334,12 +334,12 @@ impl Automation {
     }
 }
 
-/// Where a lane's points are kept: a track, or the master of a composition.
+/// Where a lane's points are kept: a track, or the master.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AutoOwner {
     Track(crate::TrackId),
-    Master(crate::CompositionId),
+    Master,
 }
 
 impl AutoLane {

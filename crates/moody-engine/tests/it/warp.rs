@@ -52,7 +52,7 @@ impl Song {
         for n in 0..tracks {
             let track = Track::new(format!("T{n}"));
             ids.push((track.id, track.lanes[0].id));
-            let slot = TrackSlot { parent: Parent::Composition(project.compositions[0].id), index: n };
+            let slot = TrackSlot { parent: Parent::Root, index: n };
             Op::InsertTrack { slot, track }.apply(&mut project).unwrap();
         }
         Self { project, media, source, tracks: ids }
@@ -68,8 +68,7 @@ impl Song {
 
     /// Left and right of an offline render from `from` to `to` at 48 kHz.
     fn render(&self, from: f64, to: f64) -> (Vec<f32>, Vec<f32>) {
-        let id = self.project.compositions[0].id;
-        let plan = compile(&self.project, id, &self.media, RATE as f64, Quality::Offline, &mut KernelCache::default());
+        let plan = compile(&self.project, &self.media, RATE as f64, Quality::Offline, &mut KernelCache::default());
         let out = render(Arc::new(plan), from, to);
         (out.iter().step_by(2).copied().collect(), out.iter().skip(1).step_by(2).copied().collect())
     }
@@ -183,16 +182,16 @@ fn a_reversed_warped_item_is_its_forward_render_backwards() {
 fn two_grouped_tracks_through_one_map_in_opposite_polarity_cancel() {
     let mut song = Song::new(RATE, 1, 2);
     let (a, b) = (song.tracks[0].0, song.tracks[1].0);
-    song.project.compositions[0].props.groups = vec![EditGroup::new("Kit", vec![a, b])];
+    song.project.props.groups = vec![EditGroup::new("Kit", vec![a, b])];
     let item = warped(song.source);
     song.put(0, item.clone());
     song.put(1, Item { id: ItemId::new(), ..item });
-    song.project.compositions[0].tracks[1].props.phase = true;
+    song.project.tracks[1].props.phase = true;
     let (l, r) = song.render(0.0, 5.0);
     let loudest = l.iter().chain(&r).fold(0.0f32, |m, v| m.max(v.abs()));
     assert_eq!(loudest, 0.0);
     // While one sample of slip on one of them is loud.
-    let mut slipped = song.project.compositions[0].tracks[1].lanes[0].items[0].clone();
+    let mut slipped = song.project.tracks[1].lanes[0].items[0].clone();
     slipped.content = Content::Audio { source: song.source, offset: 0.5 + 1.0 / RATE as f64 };
     slipped.warp = slipped.warp.shifted(1.0 / RATE as f64);
     song.set(slipped);

@@ -24,9 +24,9 @@ struct Said {
 impl App {
     fn foot_said(&self) -> Option<Said> {
         let view = self.session.view();
-        let composition = self.session.project().composition(view.composition)?;
-        let hidden = view.hidden_tracks(composition);
-        let set = view.set_status(composition).map(|(set, same)| (set.name.clone(), same));
+        let project = self.session.project();
+        let hidden = view.hidden_tracks(project);
+        let set = view.set_status(project).map(|(set, same)| (set.name.clone(), same));
         if hidden.is_empty() && set.is_none() {
             return None;
         }

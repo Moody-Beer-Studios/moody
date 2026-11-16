@@ -1,6 +1,6 @@
 //! Edit groups (D-7): tracks whose items are edited as one, sample-locked, so that the mics
 //! of one performance (a drum kit's) never drift apart. The group is only a set of tracks
-//! kept with the composition; what "edited as one" means is moody-core's (`groups.rs`).
+//! kept with the project; what "edited as one" means is moody-core's (`groups.rs`).
 
 use crate::{Error, GroupId, TrackId};
 use serde::{Deserialize, Serialize};

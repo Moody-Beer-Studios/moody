@@ -227,7 +227,7 @@ fn moving_every_item_of_a_comp_moves_its_segments_unchanged_in_shape() {
 #[test]
 fn comps_are_written_only_when_there_are_some_and_their_edits_undo() {
     let mut p = Project::new();
-    let root = Parent::Composition(p.compositions[0].id);
+    let root = Parent::Root;
     let t = Track::new("Vocal");
     let id = t.id;
     Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track: t }.apply(&mut p).unwrap();
@@ -276,63 +276,6 @@ fn items_of_the_main_lane_are_in_no_comp_and_a_comp_leaves_their_pieces_outside_
     }
     // Moving the main item does not touch the comp.
     assert_eq!(moved(&t, 1.0, |i| i.start == 12.0).comps, t.comps);
-}
-
-/// A track as format 3 wrote it, with two take lanes: items from 0 to 4 s and 6 to 8 s on
-/// the first, 1 to 3 s on the second; the stack from 0 to 4 s has a level and fades.
-const FORMAT_3_TRACK: &str = r##"{
-  "id": "019a7000-0000-7000-8000-000000000010",
-  "name": "Vocal",
-  "gain_db": 0.0,
-  "pan": 0.0,
-  "mute": false,
-  "solo": false,
-  "armed": false,
-  "lanes": [
-    { "id": "019a7000-0000-7000-8000-000000000011", "name": "Take 1", "items": [] },
-    { "id": "019a7000-0000-7000-8000-000000000012", "name": "Take 2", "items": [@A, @C] },
-    { "id": "019a7000-0000-7000-8000-000000000013", "name": "Take 3", "items": [@B] }
-  ],
-  "stack_shapes": [
-    {
-      "start": 0.0,
-      "end": 4.0,
-      "gain_db": -3.0,
-      "fade_in": { "len": 0.5, "shape": "linear" },
-      "fade_out": { "len": 1.0, "shape": "equal_power" }
-    }
-  ],
-  "children": []
-}"##;
-
-#[test]
-fn a_format_3_document_gets_comps_from_its_overlapping_takes_with_their_old_level_and_fades() {
-    let item = |n: u32, start: f64, len: f64| {
-        format!(
-            r#"{{ "id": "019a7000-0000-7000-8000-00000000002{n}", "start": {start:?}, "len": {len:?},
-                "content": {{ "audio": {{ "source": "019a7000-0000-7000-8000-000000000001", "offset": 0.0 }} }},
-                "gain_db": 0.0, "fade_in": {{ "len": 0.0, "shape": "linear" }},
-                "fade_out": {{ "len": 0.0, "shape": "linear" }}, "mute": false, "timebase": "absolute" }}"#
-        )
-    };
-    let track =
-        FORMAT_3_TRACK.replace("@A", &item(1, 0.0, 4.0)).replace("@C", &item(3, 6.0, 2.0)).replace("@B", &item(2, 1.0, 2.0));
-    let text = format!(
-        r#"{{ "format": 3, "record_rate": null,
-            "sources": [{{ "id": "019a7000-0000-7000-8000-000000000001", "path": "a.wav", "hash": "h", "rate": 48000, "channels": 1, "frames": 480000 }}],
-            "compositions": [{{ "id": "019a7000-0000-7000-8000-000000000002", "name": "Main",
-                "tempo": {}, "tracks": [{track}] }}] }}"#,
-        serde_json::to_string(&TempoMap::default()).unwrap()
-    );
-    let (p, from) = Project::from_json_reporting(&text).unwrap();
-    assert_eq!(from, Some(3));
-    let t = &p.compositions[0].tracks[0];
-    assert_eq!(spans(t), [(0.0, 4.0, 2), (6.0, 8.0, 1)]);
-    let c = &t.comps[0];
-    assert_eq!((c.gain_db, c.fade_in, c.fade_out.len), (-3.0, fade(0.5), 1.0));
-    assert_eq!((t.comps[1].gain_db, t.comps[1].fade_in.len), (0.0, 0.0));
-    assert!(!p.to_json().contains("stack_shapes"));
-    assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
 }
 
 #[test]

@@ -64,8 +64,7 @@ fn tune() -> Clip {
 fn plays_its_notes(format: PluginFormat) {
     let (s, _, _) = studio(format, tune());
     // Offline, through the render's own instance.
-    let composition = s.session.view().composition;
-    let out = s.plugins.render(s.session.project(), composition, &s.media, RATE as f64, 0.0, 2.0);
+    let out = s.plugins.render(s.session.project(), &s.media, RATE as f64, 0.0, 2.0);
     let x = left(&out);
     let onset = x.iter().position(|v| v.abs() > 1e-6);
     assert_eq!(onset, Some(frame(0.25)), "on its frame");

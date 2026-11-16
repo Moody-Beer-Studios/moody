@@ -44,10 +44,10 @@ impl Doc {
         let mut track = Track::new("Track");
         change(&mut track.props);
         let (id, lane) = (track.id, track.lanes[0].id);
-        let composition = &self.project.compositions[0];
+        let project = &self.project;
         let (parent, index) = match parent {
             Some(p) => (Parent::Track(p), self.project.track(p).unwrap().children.len()),
-            None => (Parent::Composition(composition.id), composition.tracks.len()),
+            None => (Parent::Root, project.tracks.len()),
         };
         Op::InsertTrack { slot: TrackSlot { parent, index }, track }.apply(&mut self.project).unwrap();
         if item {
@@ -58,7 +58,7 @@ impl Doc {
 
     fn engine(&self) -> Engine {
         let mut engine = Engine::simulated(Drive::Stepped);
-        engine.set_project(&self.project, self.project.compositions[0].id, &self.media);
+        engine.set_project(&self.project, &self.media);
         let opened = engine.open().unwrap();
         assert_eq!(opened, Event::Opened { device: "Simulated".into(), rate: RATE, channels: 2 });
         engine
@@ -106,7 +106,7 @@ fn the_simulated_device_plays_exactly_what_was_stepped_and_meters_every_track() 
     let mut props = doc.project.track(plain).unwrap().props.clone();
     props.gain_db = -12.0;
     Op::SetTrack { id: plain, props }.apply(&mut doc.project).unwrap();
-    engine.set_project(&doc.project, doc.project.compositions[0].id, &doc.media);
+    engine.set_project(&doc.project, &doc.media);
     engine.advance(0.1);
     let quarter = 0.5 * 10f32.powf(-12.0 / 20.0);
     assert!(near(engine.take_track_peaks()[0].1[0], quarter));
@@ -444,7 +444,7 @@ fn the_monitoring_path_never_allocates_on_the_audio_thread() {
         let mut props = doc.project.track(track).unwrap().props.clone();
         props.gain_db = -(n as f64);
         Op::SetTrack { id: track, props }.apply(&mut doc.project).unwrap();
-        engine.set_project(&doc.project, doc.project.compositions[0].id, &doc.media);
+        engine.set_project(&doc.project, &doc.media);
         if n % 5 == 0 {
             engine.close_input();
             engine.open_input().unwrap();
@@ -530,11 +530,10 @@ fn the_mix_path_never_allocates_on_the_audio_thread() {
         Op::SetTrack { id, props }.apply(&mut doc.project).unwrap();
     };
     edit(&mut doc, a, &|p| p.sends = vec![Send { pre: true, ..Send::new(ret, -6.0) }]);
-    let composition = doc.project.compositions[0].id;
-    let mut props = doc.project.compositions[0].props.clone();
+    let mut props = doc.project.props.clone();
     props.master.fx = vec![late(8)];
-    Op::SetComposition { id: composition, props }.apply(&mut doc.project).unwrap();
-    engine.set_project(&doc.project, composition, &doc.media);
+    Op::SetProject { props }.apply(&mut doc.project).unwrap();
+    engine.set_project(&doc.project, &doc.media);
     engine.open().unwrap();
     engine.play();
     for n in 0..40 {
@@ -568,7 +567,7 @@ fn the_mix_path_never_allocates_on_the_audio_thread() {
             pattern.set_bar((n % 4) as u32, Some(BarClick { bar: 0, subdivision: 1 + (n % 4) as u32, levels }));
         }
         Op::SetItem(region.clone()).apply(&mut doc.project).unwrap();
-        engine.set_project(&doc.project, composition, &doc.media);
+        engine.set_project(&doc.project, &doc.media);
         if n % 7 == 0 {
             engine.seek(0.1);
         }

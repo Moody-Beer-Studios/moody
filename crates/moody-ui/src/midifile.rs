@@ -271,14 +271,13 @@ impl App {
             _ => (None, String::new()),
         };
         let landings = self.midi_landings(path, &song, at, onto, tempo.as_ref());
-        let composition = self.session.view().composition;
         // New tracks go under the one dropped on, or at the end.
         let under = landings.iter().find_map(|l| match l.onto {
             Onto::New { under, .. } => under,
             Onto::Track(_) => None,
         });
         let mut slot = under.and_then(|id| self.session.project().slot_of(id)).map(|s| TrackSlot { index: s.index + 1, ..s });
-        let count = self.session.project().composition(composition).map_or(0, |c| c.tracks.len());
+        let count = self.session.project().tracks.len();
         let colours = self.theme.tracks.clone();
         let parts = song.tracks.len();
         let result = self.session.edit("Import MIDI", |t| {
@@ -302,7 +301,7 @@ impl App {
                         track.props.colour = Some(Colour(r, g, b));
                         track.props.midi_in = Some(MidiIn::default());
                         let lane = track.lanes[0].id;
-                        let here = slot.unwrap_or(TrackSlot { parent: Parent::Composition(composition), index: count + n });
+                        let here = slot.unwrap_or(TrackSlot { parent: Parent::Root, index: count + n });
                         t.apply(Op::InsertTrack { slot: here, track })?;
                         slot = Some(TrackSlot { index: here.index + 1, ..here });
                         lane

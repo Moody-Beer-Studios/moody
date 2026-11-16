@@ -133,7 +133,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("takes.toggle_all", "Show or hide all take lanes", GLOBAL, &[], any_takes, |t, _| {
             let tracks: Vec<TrackId> =
-                t.composition().tracks_flat().iter().map(|(track, _)| track.id).filter(|id| with_takes(t, *id)).collect();
+                t.project().tracks_flat().iter().map(|(track, _)| track.id).filter(|id| with_takes(t, *id)).collect();
             show(t, &tracks);
             Ok(())
         }),
@@ -590,7 +590,7 @@ fn flatten(t: &mut Txn, _: &Args) -> Result<(), Error> {
         // are gone, as for any track that loses its takes (`Txn::fit_comps`).
         let pieces = Track { comps: Vec::new(), ..track.clone() }.pieces(None);
         // MIDI is written as it plays (`Track::played_midi`), not piece by piece.
-        let tempo = crate::midi::tempo_of(t.project(), track.id);
+        let tempo = t.project().props.tempo.clone();
         let played = track.played_midi(None, &tempo);
         t.apply(Op::SetComp { track: track.id, comp: Vec::new() })?;
         for lane in &track.lanes[1..] {
@@ -741,7 +741,7 @@ pub(crate) fn record_take(t: &mut Txn, track: TrackId, item: Item) -> Result<Lan
     Ok(id)
 }
 
-/// Whether the session has a track with take lanes in the composition being edited.
+/// Whether the session has a track with take lanes.
 fn any_takes(s: &Session) -> bool {
-    s.project().composition(s.view().composition).is_some_and(|c| c.tracks_flat().iter().any(|(t, _)| t.has_takes()))
+    s.project().tracks_flat().iter().any(|(t, _)| t.has_takes())
 }

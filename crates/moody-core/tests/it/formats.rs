@@ -8,7 +8,7 @@ use serde_json::json;
 /// Tracks "A" (with an fx, selected) and "B".
 fn session() -> (Session, [TrackId; 2]) {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let (mut a, b) = (Track::new("A"), Track::new("B"));
     a.props.fx.push(FxSlot::new(FxKind::builtin("eq")));
     let ids = [a.id, b.id];

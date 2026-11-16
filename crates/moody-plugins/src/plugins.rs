@@ -7,9 +7,8 @@
 //! and before every action (so that a duplicate or a copy carries it), and read when an
 //! instance is made. Undo never changes a plug-in's settings: a tweak is not an undo step,
 //! and a document an undo brings back with older state gets the running state again at the
-//! next `store_states`. A slot that leaves the plan (removed, or in a composition not being
-//! played) keeps the state its instance had when it went, so an undo or a switch back finds
-//! it as it was.
+//! next `store_states`. A slot that leaves the plan (removed) keeps the state its instance had
+//! when it went, so an undo finds it as it was.
 //!
 //! Plug-ins load in the background of the window. When the engine asks for a slot's instance
 //! and there is none, a load starts (`PluginLoad`: the library on a worker thread, then one
@@ -29,7 +28,7 @@ use crate::{LoadStep, ParamChange, ParamInfo, Place, PluginFx, PluginHandle, Plu
 use moody_core::{InstalledPlugin, Session};
 use moody_dsp::fx::{BUILTINS, Fx};
 use moody_engine::{Engine, FxFactory, KernelCache, Media, Quality, Rack, compile_in, make_builtin, render};
-use moody_model::{CompositionId, FxId, FxKind, FxSlot, PluginFormat, Project, base64};
+use moody_model::{FxId, FxKind, FxSlot, PluginFormat, Project, base64};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -309,13 +308,11 @@ impl Inner {
 /// Every plug-in slot of the project and the state it holds.
 fn stored_states(project: &Project) -> HashMap<FxId, Option<&String>> {
     let mut out = HashMap::new();
-    for composition in &project.compositions {
-        let tracks = composition.tracks_flat();
-        let chains = tracks.iter().map(|(t, _)| &t.props.fx).chain([&composition.props.master.fx]);
-        for slot in chains.flatten() {
-            if let FxKind::Plugin { state, .. } = &slot.kind {
-                out.insert(slot.id, state.as_ref());
-            }
+    let tracks = project.tracks_flat();
+    let chains = tracks.iter().map(|(t, _)| &t.props.fx).chain([&project.props.master.fx]);
+    for slot in chains.flatten() {
+        if let FxKind::Plugin { state, .. } = &slot.kind {
+            out.insert(slot.id, state.as_ref());
         }
     }
     out
@@ -495,22 +492,14 @@ impl Plugins {
         })
     }
 
-    /// Renders `composition` from `from` to `to` seconds offline, plug-ins included (see
+    /// Renders `project` from `from` to `to` seconds offline, plug-ins included (see
     /// `render_factory`): interleaved stereo at `rate`. Waits for the plug-ins that are being
     /// loaded first, so that none is left out: not for the window's thread while it draws.
-    pub fn render(
-        &self,
-        project: &Project,
-        composition: CompositionId,
-        media: &Media,
-        rate: f64,
-        from: f64,
-        to: f64,
-    ) -> Vec<f32> {
+    pub fn render(&self, project: &Project, media: &Media, rate: f64, from: f64, to: f64) -> Vec<f32> {
         self.wait_for_loads();
         let mut rack = Rack::new(self.render_factory());
         let mut kernels = KernelCache::default();
-        let plan = compile_in(project, composition, media, rate, Quality::Offline, &mut kernels, &mut rack);
+        let plan = compile_in(project, media, rate, Quality::Offline, &mut kernels, &mut rack);
         render(Arc::new(plan), from, to)
     }
 

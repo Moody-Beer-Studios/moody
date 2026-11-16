@@ -26,10 +26,9 @@ macro_rules! both {
 
 fn job(s: &Studio, cells: &[(From, Range)], folder: &Path) -> Job {
     let settings = Settings { depth: Depth::Float32, tail: Some(0.0), ..Settings::default() };
-    let composition = s.session.view().composition;
-    let scope = Scope { project: s.session.project(), composition, selection: None, name: "Song", date: "today", rate: RATE };
+    let scope = Scope { project: s.session.project(), selection: None, name: "Song", date: "today", rate: RATE };
     let files = file_names(&scope, &settings, cells, folder).into_iter().map(Result::unwrap).collect();
-    Job { project: s.session.project().clone(), composition, media: s.media.clone(), settings, rate: RATE, files }
+    Job { project: s.session.project().clone(), media: s.media.clone(), settings, rate: RATE, files }
 }
 
 /// How many instances of the test plug-in in `dir` were told to render offline.
@@ -104,7 +103,7 @@ fn a_plugin_that_is_not_installed_renders_dry_and_fails_a_strict_render() {
     let track = s.track(s.dc, |_| {});
     let fx = s.add_gain(track);
     let mut project = s.session.project().clone();
-    let slot = project.compositions[0].tracks[0].props.fx.iter_mut().find(|f| f.id == fx).unwrap();
+    let slot = project.tracks[0].props.fx.iter_mut().find(|f| f.id == fx).unwrap();
     slot.kind = FxKind::plugin(PluginFormat::Clap, "com.nowhere.gain", "Nowhere Gain");
     s.session = moody_core::Session::new(project);
     let dir = tempfile::tempdir().unwrap();

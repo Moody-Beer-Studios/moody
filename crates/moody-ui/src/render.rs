@@ -453,7 +453,7 @@ impl App {
         // The project's rate, never the device's: `moody render` has no device (N-8).
         let rate = project_rate(self.session.project());
         let view = self.session.view();
-        Scope { project: self.session.project(), composition: view.composition, selection: view.range, name, date, rate }
+        Scope { project: self.session.project(), selection: view.range, name, date, rate }
     }
 
     /// The project's name as `{project}` gives it: its folder's, or "Untitled" before it has one.
@@ -730,8 +730,7 @@ impl App {
             return;
         }
         let scope = self.render_scope("", "");
-        let composition = self.session.project().composition(scope.composition);
-        let top: Vec<Source> = composition.map(|c| c.tracks.iter().map(|t| Source::Track(t.id)).collect()).unwrap_or_default();
+        let top: Vec<Source> = self.session.project().tracks.iter().map(|t| Source::Track(t.id)).collect();
         let sections: Vec<Range> = scope.ranges().into_iter().filter(|r| matches!(r, Range::Section(_))).collect();
         // A project's preset finds its tracks and sections by id first, so that a rename
         // does not lose them; a global one serves other projects, by name.
@@ -1277,7 +1276,7 @@ impl App {
         let body = FontId::proportional(11.0);
         let scope = self.render_scope("", "");
         let project = self.session.project();
-        let flat = project.composition(scope.composition).map(|c| c.tracks_flat()).unwrap_or_default();
+        let flat = project.tracks_flat();
         let colour_of = |id: TrackId| {
             let n = flat.iter().position(|(tr, _)| tr.id == id).unwrap_or(0);
             flat.get(n).and_then(|(tr, _)| tr.props.colour).map_or(t.tracks[n % t.tracks.len()], |c| [c.0, c.1, c.2])
@@ -1298,7 +1297,7 @@ impl App {
             let usable = scope.span(*range).is_ok();
             if let Range::Section(id) = range {
                 // A section's colour as a band under its name, as in the Sections lane.
-                let sections = project.composition(scope.composition).map(|c| &c.props.sections[..]).unwrap_or_default();
+                let sections = &project.props.sections[..];
                 if let Some(n) = sections.iter().position(|s| s.id == *id) {
                     let [r, g, b] = self.section_colour(n, &sections[n]);
                     let band = Rect::from_min_max(

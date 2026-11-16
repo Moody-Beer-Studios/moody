@@ -145,7 +145,7 @@ fn sets_are_listed_in_the_palette_and_the_view_menu_by_name_with_their_keys() {
 
     // The actions that name a set offer them to choose from.
     rig.palette("Delete a visibility set", &["voc"]);
-    let sets = &rig.app.session().project().compositions[0].props.sets;
+    let sets = &rig.app.session().project().props.sets;
     assert_eq!(sets.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Rhythm"]);
 }
 
@@ -236,6 +236,6 @@ fn what_is_hidden_and_the_set_shown_are_kept_with_the_project() {
     let reopened = Rig::open(&format!("{test}-again"), vec![store.dir().to_path_buf()]);
     let view = reopened.app.session().view();
     assert_eq!(view.hidden, [ids[1], ids[2]].into());
-    assert_eq!(reopened.app.session().project().compositions[0].props.sets[0].name, "Pair");
+    assert_eq!(reopened.app.session().project().props.sets[0].name, "Pair");
     assert_eq!(said(&reopened), "Pair · changed / 2 hidden");
 }

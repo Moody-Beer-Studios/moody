@@ -32,30 +32,26 @@ impl Doc {
         let mut track = Track::new("Track");
         change(&mut track.props);
         let (id, lane) = (track.id, track.lanes[0].id);
-        let composition = &self.project.compositions[0];
-        let slot = TrackSlot { parent: Parent::Composition(composition.id), index: composition.tracks.len() };
+        let project = &self.project;
+        let slot = TrackSlot { parent: Parent::Root, index: project.tracks.len() };
         Op::InsertTrack { slot, track }.apply(&mut self.project).unwrap();
         Op::InsertItem { lane, item: Item::new(source, 0.0, 4.0, 0.0) }.apply(&mut self.project).unwrap();
         id
     }
 
     fn master(&mut self, change: impl FnOnce(&mut Master)) {
-        let mut props = self.project.compositions[0].props.clone();
+        let mut props = self.project.props.clone();
         change(&mut props.master);
-        Op::SetComposition { id: props_id(&self.project), props }.apply(&mut self.project).unwrap();
+        Op::SetProject { props }.apply(&mut self.project).unwrap();
     }
 
     fn engine(&self, output: &str) -> Engine {
         let mut engine = Engine::simulated_with(Drive::Stepped, devices());
-        engine.set_project(&self.project, self.project.compositions[0].id, &self.media);
+        engine.set_project(&self.project, &self.media);
         engine.choose(moody_engine::Choice { output: Some(output.into()), ..Default::default() }).unwrap();
         engine.open().unwrap();
         engine
     }
-}
-
-fn props_id(project: &Project) -> CompositionId {
-    project.compositions[0].id
 }
 
 /// The peak of each channel of an interleaved block, past the first 10 ms (the items'
@@ -177,16 +173,8 @@ fn the_monitor_fx_play_on_the_master_s_outputs_alone_and_never_in_a_render() {
     // A render's graph is compiled with a rack of its own, so it never has them.
     let mut rack = moody_engine::Rack::default();
     let mut kernels = moody_engine::KernelCache::default();
-    let composition = doc.project.compositions[0].id;
-    let plan = moody_engine::compile_in(
-        &doc.project,
-        composition,
-        &doc.media,
-        RATE as f64,
-        moody_engine::Quality::Offline,
-        &mut kernels,
-        &mut rack,
-    );
+    let plan =
+        moody_engine::compile_in(&doc.project, &doc.media, RATE as f64, moody_engine::Quality::Offline, &mut kernels, &mut rack);
     let rendered = moody_engine::render(std::sync::Arc::new(plan), 0.0, 0.5);
     assert!(near(rendered.iter().fold(0f32, |m, x| m.max(x.abs())), 0.5));
     engine.set_monitor_fx(Vec::new());

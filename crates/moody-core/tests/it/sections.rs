@@ -3,7 +3,7 @@ use moody_model::*;
 use serde_json::{Value, json};
 
 fn sections(s: &Session) -> Vec<Section> {
-    s.project().compositions[0].props.sections.clone()
+    s.project().props.sections.clone()
 }
 
 fn section(s: &Session, id: SectionId) -> Section {
@@ -87,7 +87,7 @@ fn markers_and_sections_are_found_under_the_cursor() {
 #[test]
 fn a_section_is_moved_and_resized_over_its_neighbours_and_touches_no_audio() {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let source =
         Source { id: SourceId::new(), path: "a.wav".into(), hash: "h".into(), rate: 48_000, channels: 1, frames: 480_000 };
     let track = Track::new("Guitar");
@@ -102,7 +102,7 @@ fn a_section_is_moved_and_resized_over_its_neighbours_and_touches_no_audio() {
     s.run("section.add", json!({ "name": "Intro", "bars": 4 })).unwrap();
     s.run("section.add", json!({ "name": "Verse", "at_bar": 7, "bars": 2 })).unwrap();
     let (intro, verse) = (sections(&s)[0].id, sections(&s)[1].id);
-    let tracks_before = s.project().compositions[0].tracks.clone();
+    let tracks_before = s.project().tracks.clone();
 
     // Intro is 0 to 8 s, Verse 12 to 16 s.
     s.run("section.move", json!({ "id": intro.to_string(), "start": 3.0 })).unwrap();
@@ -129,19 +129,18 @@ fn a_section_is_moved_and_resized_over_its_neighbours_and_touches_no_audio() {
     s.run("section.move", json!({ "id": marker, "start": 13.0 })).unwrap();
     let resize = json!({ "id": marker, "start": 1.0, "len": 1.0 });
     assert!(matches!(s.run("section.resize", resize), Err(Error::Refused(_))));
-    assert_eq!(s.project().compositions[0].tracks, tracks_before);
+    assert_eq!(s.project().tracks, tracks_before);
 }
 
 #[test]
 fn regions_may_overlap_and_the_one_under_the_cursor_is_the_innermost() {
     let (mut s, intro, verse) = two_sections();
-    let id = s.view().composition;
     // Intro is 0 to 8 s, Verse 8 to 16 s. Verse from 6 s lies over the end of Intro.
-    let mut props = s.project().compositions[0].props.clone();
+    let mut props = s.project().props.clone();
     props.sections[1].start = 6.0;
     props.sections.push(Section::new("Part A", 0.0, 20.0));
     props.sections.push(Section::new("Solo", 10.0, 2.0));
-    s.edit("Overlap", |t| t.apply(Op::SetComposition { id, props })).unwrap();
+    s.edit("Overlap", |t| t.apply(Op::SetProject { props })).unwrap();
     assert_eq!(sections(&s).len(), 4);
 
     // With several under the cursor, an action without an id is for the one that starts
@@ -161,17 +160,17 @@ fn regions_may_overlap_and_the_one_under_the_cursor_is_the_innermost() {
     assert_eq!((section(&s, intro).len, section(&s, verse).start), (8.0, 6.0));
 
     // Out of order is put in order, and a marker may sit inside a region.
-    let mut props = s.project().compositions[0].props.clone();
+    let mut props = s.project().props.clone();
     props.sections.reverse();
     props.sections.push(Section::new("In", 3.0, 0.0));
-    s.edit("Reorder", |t| t.apply(Op::SetComposition { id, props })).unwrap();
+    s.edit("Reorder", |t| t.apply(Op::SetProject { props })).unwrap();
     let starts: Vec<f64> = sections(&s).iter().map(|m| m.start).collect();
     assert_eq!(starts, [0.0, 0.0, 3.0, 6.0, 10.0]);
 
     // A time that is no time is still refused.
-    let mut props = s.project().compositions[0].props.clone();
+    let mut props = s.project().props.clone();
     props.sections[0].len = -1.0;
-    assert!(s.edit("Negative", |t| t.apply(Op::SetComposition { id, props })).is_err());
+    assert!(s.edit("Negative", |t| t.apply(Op::SetProject { props })).is_err());
 }
 
 #[test]
@@ -220,7 +219,7 @@ fn a_tempo_change_keeps_sections_on_their_beats() {
 fn old_documents_have_no_sections_and_empty_ones_are_not_written() {
     let text = Project::new().to_json();
     assert!(!text.contains("sections"));
-    assert!(Project::from_json(&text).unwrap().compositions[0].props.sections.is_empty());
+    assert!(Project::from_json(&text).unwrap().props.sections.is_empty());
     let (s, _, _) = two_sections();
     let text = s.project().to_json();
     assert!(text.contains("\"sections\""));

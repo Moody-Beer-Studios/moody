@@ -70,9 +70,9 @@ fn two_songs(test: &str) -> Rig {
     rig.app
         .session_mut()
         .edit("Section", |t| {
-            let mut props = t.composition().props.clone();
+            let mut props = t.project().props.clone();
             props.sections = vec![Section::new("Last", SECOND, len)];
-            t.apply(Op::SetComposition { id: t.view.composition, props })
+            t.apply(Op::SetProject { props })
         })
         .unwrap();
     rig.frame(vec![], NONE);

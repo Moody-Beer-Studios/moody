@@ -46,7 +46,6 @@ fn song() -> Song {
         id
     };
     let (low, high) = (source("low", 110.0), source("high", 880.0));
-    let composition = project.compositions[0].id;
     let mut add = |name: &str, parent: Parent, index: usize, source: Option<SourceId>| {
         let track = Track::new(name);
         let (id, lane) = (track.id, track.lanes[0].id);
@@ -56,10 +55,10 @@ fn song() -> Song {
         }
         id
     };
-    let band = add("Band", Parent::Composition(composition), 0, None);
+    let band = add("Band", Parent::Root, 0, None);
     add("Bass", Parent::Track(band), 0, Some(low));
-    add("Keys", Parent::Composition(composition), 1, Some(high));
-    let sections = &mut project.compositions[0].props.sections;
+    add("Keys", Parent::Root, 1, Some(high));
+    let sections = &mut project.props.sections;
     sections.push(Section::new("Verse", 0.0, 1.0));
     sections.push(Section::new("Chorus", 1.0, 1.0));
     store.save(&project).unwrap();
@@ -199,16 +198,14 @@ fn moody_render_runs_a_preset_of_the_project_and_writes_what_the_window_would() 
     let here = tempfile::tempdir().unwrap();
     let settings =
         moody_engine::render::Preset::load(&presets.join("Ann.toml"), moody_engine::render::Place::Project).unwrap().settings;
-    let composition = song.project.compositions[0].id;
-    let scope = Scope { project: &song.project, composition, selection: None, name: "Night Bus", date: "", rate: RATE };
-    let chorus = song.project.compositions[0].props.sections[1].id;
-    let tracks = &song.project.compositions[0].tracks;
+    let scope = Scope { project: &song.project, selection: None, name: "Night Bus", date: "", rate: RATE };
+    let chorus = song.project.props.sections[1].id;
+    let tracks = &song.project.tracks;
     let cells = [(From::Track(tracks[0].id), Range::Section(chorus)), (From::Track(tracks[1].id), Range::Section(chorus))];
     let mut media = Media::new();
     media.load(&song.project, song.store.dir());
     let files_here = file_names(&scope, &settings, &cells, here.path()).into_iter().map(Result::unwrap).collect();
-    let job =
-        Job { project: song.project.clone(), composition, media, settings: settings.clone(), rate: RATE, files: files_here };
+    let job = Job { project: song.project.clone(), media, settings: settings.clone(), rate: RATE, files: files_here };
     let plan = Arc::new(job.compile(&mut Rack::default()));
     let mut results = Vec::new();
     run(&job, &plan, &Progress::default(), |_, r| results.push(r));
@@ -242,7 +239,7 @@ fn moody_render_renders_a_missing_plugin_dry_unless_strict() {
     let song = song();
     let mut project = song.project.clone();
     let slot = FxSlot::new(FxKind::plugin(PluginFormat::Clap, "com.nowhere.verb", "Nowhere Verb"));
-    project.compositions[0].tracks[1].props.fx.push(slot);
+    project.tracks[1].props.fx.push(slot);
     song.store.save(&project).unwrap();
     let out = song.render(&[]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -257,7 +254,7 @@ fn moody_render_renders_a_missing_plugin_dry_unless_strict() {
 fn moody_render_plays_a_frozen_track_from_its_file_without_its_plugins_and_live_when_the_file_is_lost() {
     let song = song();
     let mut project = song.project.clone();
-    let keys = project.compositions[0].tracks[1].id;
+    let keys = project.tracks[1].id;
     let limiter = FxSlot::new(FxKind::Builtin { name: "limiter".into(), params: [("input".to_string(), 12.0)].into() });
     let missing = FxSlot::new(FxKind::plugin(PluginFormat::Clap, "com.nowhere.verb", "Nowhere Verb"));
     let mut props = project.track(keys).unwrap().props.clone();

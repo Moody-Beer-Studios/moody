@@ -97,13 +97,12 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("track.set_output", "Set the outputs tracks play to", GLOBAL, OUTPUT, always, set_output),
         edit("master.set_gain", "Set master gain", GLOBAL, DB, always, |t, a| {
-            let id = t.view.composition;
-            let mut props = t.composition().props.clone();
+            let mut props = t.project().props.clone();
             props.master.gain_db = a.num("db");
-            if props == t.composition().props {
+            if props == t.project().props {
                 return Ok(());
             }
-            t.apply(Op::SetComposition { id, props })
+            t.apply(Op::SetProject { props })
         }),
     ]
 }
@@ -130,7 +129,7 @@ fn unfreeze(t: &mut Txn, a: &Args) -> Result<(), Error> {
     }
 }
 
-/// An fx chain: a track's, or the master's of the composition being edited.
+/// An fx chain: a track's, or the master's.
 #[derive(Clone, Copy, PartialEq)]
 enum Chain {
     Track(TrackId),
@@ -143,7 +142,7 @@ fn chains(t: &Txn, text: &str) -> Result<Vec<Chain>, Error> {
         "master" => Ok(vec![Chain::Master]),
         "" => {
             let selected = &t.view.selection.tracks;
-            let tracks = t.composition().tracks_flat();
+            let tracks = t.project().tracks_flat();
             let chains: Vec<Chain> = tracks
                 .iter()
                 .filter(|(track, _)| selected.contains(&track.id))
@@ -160,7 +159,7 @@ fn chains(t: &Txn, text: &str) -> Result<Vec<Chain>, Error> {
 
 fn track_arg(t: &Txn, text: &str) -> Result<TrackId, Error> {
     let id: TrackId = text.trim().parse().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?;
-    match t.composition().tracks_flat().iter().any(|(track, _)| track.id == id) {
+    match t.project().tracks_flat().iter().any(|(track, _)| track.id == id) {
         true => Ok(id),
         false => Err(Error::Refused(format!("there is no track {id} here"))),
     }
@@ -169,7 +168,7 @@ fn track_arg(t: &Txn, text: &str) -> Result<TrackId, Error> {
 fn chain_of(t: &Txn, chain: Chain) -> Vec<FxSlot> {
     match chain {
         Chain::Track(id) => t.project().track(id).map(|track| track.props.fx.clone()).unwrap_or_default(),
-        Chain::Master => t.composition().props.master.fx.clone(),
+        Chain::Master => t.project().props.master.fx.clone(),
     }
 }
 
@@ -180,10 +179,9 @@ fn set_chain(t: &mut Txn, chain: Chain, fx: Vec<FxSlot>) -> Result<(), Error> {
     match chain {
         Chain::Track(id) => each_one(t, id, |props| props.fx = fx),
         Chain::Master => {
-            let id = t.view.composition;
-            let mut props = t.composition().props.clone();
+            let mut props = t.project().props.clone();
             props.master.fx = fx;
-            t.apply(Op::SetComposition { id, props })
+            t.apply(Op::SetProject { props })
         }
     }
 }
@@ -202,11 +200,11 @@ fn each_one(t: &mut Txn, id: TrackId, change: impl FnOnce(&mut moody_model::Trac
 /// The chain the fx is in, and where in it.
 fn find_fx(t: &Txn, text: &str) -> Result<(Chain, usize), Error> {
     let id: FxId = text.trim().parse().map_err(|_| Error::Refused(format!("not an fx id: \"{text}\"")))?;
-    let tracks = t.composition().tracks_flat();
+    let tracks = t.project().tracks_flat();
     let on_track = tracks
         .iter()
         .find_map(|(track, _)| track.props.fx.iter().position(|slot| slot.id == id).map(|at| (Chain::Track(track.id), at)));
-    let on_master = || t.composition().props.master.fx.iter().position(|slot| slot.id == id).map(|at| (Chain::Master, at));
+    let on_master = || t.project().props.master.fx.iter().position(|slot| slot.id == id).map(|at| (Chain::Master, at));
     on_track.or_else(on_master).ok_or_else(|| Error::Refused(format!("there is no fx {id} here")))
 }
 
@@ -289,13 +287,13 @@ fn move_fx(t: &mut Txn, a: &Args) -> Result<(), Error> {
     fx.insert(place(a.num("index"), fx.len()), slot);
     set_chain(t, to, fx)?;
     // Its lanes go with it.
-    crate::automation::move_fx_lanes(t, id, owner(t, from), owner(t, to))
+    crate::automation::move_fx_lanes(t, id, owner(from), owner(to))
 }
 
-fn owner(t: &Txn, chain: Chain) -> AutoOwner {
+fn owner(chain: Chain) -> AutoOwner {
     match chain {
         Chain::Track(id) => AutoOwner::Track(id),
-        Chain::Master => AutoOwner::Master(t.view.composition),
+        Chain::Master => AutoOwner::Master,
     }
 }
 
@@ -350,15 +348,14 @@ fn set_params(t: &mut Txn, fx_id: &str, values: &[(String, f64)]) -> Result<(), 
 fn add_send(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let to = track_arg(t, a.text("to"))?;
     let (db, pre) = (a.num("db"), a.flag("pre"));
-    let composition = t.composition();
-    let name = |id: TrackId| {
-        composition.tracks_flat().iter().find(|(t, _)| t.id == id).map_or(String::new(), |(t, _)| t.props.name.clone())
-    };
+    let project = t.project();
+    let name =
+        |id: TrackId| project.tracks_flat().iter().find(|(t, _)| t.id == id).map_or(String::new(), |(t, _)| t.props.name.clone());
     for from in t.view.selection.tracks.iter().copied() {
         if from == to {
             return Err(Error::Refused(format!("\"{}\" cannot send to itself", name(to))));
         }
-        if composition.reaches(to, from) {
+        if project.reaches(to, from) {
             return Err(Error::Refused(format!("\"{}\" already feeds \"{}\", so a send back would loop", name(to), name(from))));
         }
     }
@@ -369,7 +366,7 @@ fn add_send(t: &mut Txn, a: &Args) -> Result<(), Error> {
 fn edit_send(t: &mut Txn, a: &Args, change: impl FnOnce(&mut Vec<Send>, usize)) -> Result<(), Error> {
     let text = a.text("send");
     let id: SendId = text.trim().parse().map_err(|_| Error::Refused(format!("not a send id: \"{text}\"")))?;
-    let tracks = t.composition().tracks_flat();
+    let tracks = t.project().tracks_flat();
     let found = tracks.iter().find_map(|(track, _)| track.props.sends.iter().position(|s| s.id == id).map(|at| (track.id, at)));
     let Some((track, at)) = found else { return Err(Error::Refused(format!("there is no send {id} here"))) };
     each_one(t, track, |props| change(&mut props.sends, at))
@@ -401,11 +398,10 @@ fn set_output(t: &mut Txn, a: &Args) -> Result<(), Error> {
     for chain in chains(t, a.text("track"))? {
         match chain {
             Chain::Master => {
-                let id = t.view.composition;
-                let mut props = t.composition().props.clone();
+                let mut props = t.project().props.clone();
                 props.master.output = output.filter(|o| *o != Output::MAIN);
-                if props != t.composition().props {
-                    t.apply(Op::SetComposition { id, props })?;
+                if props != t.project().props {
+                    t.apply(Op::SetProject { props })?;
                 }
             }
             Chain::Track(id) => {
@@ -450,7 +446,7 @@ fn set_format(t: &mut Txn, a: &Args) -> Result<(), Error> {
         "" => {
             let selected = &t.view.selection.tracks;
             let ids: Vec<TrackId> =
-                t.composition().tracks_flat().iter().map(|(track, _)| track.id).filter(|id| selected.contains(id)).collect();
+                t.project().tracks_flat().iter().map(|(track, _)| track.id).filter(|id| selected.contains(id)).collect();
             if ids.is_empty() {
                 return Err(Error::Refused("select a track, or name one".into()));
             }

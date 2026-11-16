@@ -302,7 +302,7 @@ fn an_audio_and_an_instrument_track_recorded_together_are_one_group_whose_items_
     assert_eq!(rig.undo_title().as_deref(), Some("Record"));
     let audio = rig.items(0).into_iter().find(|i| i.start >= 4.9).expect("the audio take");
     let midi = rig.items(1).into_iter().find(|i| i.is_midi()).expect("the MIDI take");
-    let groups = rig.app.session().project().compositions[0].props.groups.clone();
+    let groups = rig.app.session().project().props.groups.clone();
     assert_eq!(groups.len(), 1, "recorded together, grouped (D-7)");
     assert!(groups[0].tracks.len() == 2);
     // They line up, so the group's edits reach both: a move of one moves the other.
@@ -315,7 +315,7 @@ fn an_audio_and_an_instrument_track_recorded_together_are_one_group_whose_items_
     rig.key(Key::Z, CMD);
     rig.key(Key::Z, CMD);
     assert!(rig.items(1).iter().all(|i| !i.is_midi()));
-    assert!(rig.app.session().project().compositions[0].props.groups.is_empty());
+    assert!(rig.app.session().project().props.groups.is_empty());
 }
 
 #[test]

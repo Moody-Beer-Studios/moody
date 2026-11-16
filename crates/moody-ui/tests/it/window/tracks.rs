@@ -173,22 +173,22 @@ fn dragging_a_header_onto_the_middle_of_another_makes_it_a_child() {
     rig.press(rig.header(0, 0.5), NONE);
     rig.move_to(rig.header(0, 0.9), NONE);
     rig.move_to(rig.header(1, 0.5), NONE);
-    assert!(matches!(rig.parent_of(ids[0]), Parent::Composition(_)));
+    assert!(matches!(rig.parent_of(ids[0]), Parent::Root));
     rig.release(rig.header(1, 0.5), NONE);
     assert_eq!(rig.parent_of(ids[0]), Parent::Track(ids[1]));
     assert_eq!(rig.app.session().undo_title(), Some("Move tracks to a place"));
     assert_eq!(rig.selected_track_ids(), [ids[0]]);
 
     rig.key(Key::Z, CMD);
-    assert!(matches!(rig.parent_of(ids[0]), Parent::Composition(_)));
+    assert!(matches!(rig.parent_of(ids[0]), Parent::Root));
     // Dropped back on itself, or let go after Escape, it stays where it was.
     rig.drag(rig.header(0, 0.5), rig.header(0, 0.4), NONE);
-    assert!(matches!(rig.parent_of(ids[0]), Parent::Composition(_)));
+    assert!(matches!(rig.parent_of(ids[0]), Parent::Root));
     rig.press(rig.header(0, 0.5), NONE);
     rig.move_to(rig.header(1, 0.5), NONE);
     rig.key(Key::Escape, NONE);
     rig.release(rig.header(1, 0.5), NONE);
-    assert!(matches!(rig.parent_of(ids[0]), Parent::Composition(_)));
+    assert!(matches!(rig.parent_of(ids[0]), Parent::Root));
 }
 
 #[test]
@@ -204,7 +204,7 @@ fn dragging_a_header_between_two_others_reorders_the_tracks() {
     assert_eq!(rig.track_ids(), [ids[1], ids[0], ids[2]]);
     rig.drag(rig.header(0, 0.5), rig.header(5, 0.5), NONE);
     assert_eq!(rig.track_ids(), [ids[0], ids[2], ids[1]]);
-    assert!(rig.track_ids().iter().all(|id| matches!(rig.parent_of(*id), Parent::Composition(_))));
+    assert!(rig.track_ids().iter().all(|id| matches!(rig.parent_of(*id), Parent::Root)));
 }
 
 #[test]

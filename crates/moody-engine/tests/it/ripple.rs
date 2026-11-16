@@ -21,7 +21,7 @@ fn song() -> (Session, Media) {
     let mut media = Media::new();
     media.insert(source.id, Audio { rate: RATE, channels: vec![signal] });
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let (a, mut b) = (Track::new("A"), Track::new("B"));
     let mut lane = AutoLane::mix(AutoTarget::Gain, "Gain");
     lane.points = vec![AutoPoint::new(0.0, -12.0), AutoPoint::new(10.0, 0.0)];
@@ -44,7 +44,7 @@ fn rendered(s: &Session, media: &Media, secs: f64) -> Vec<f32> {
     let project = s.project();
     let mut rack = Rack::new(builtins());
     let mut kernels = KernelCache::default();
-    let plan = compile_in(project, project.compositions[0].id, media, RATE as f64, Quality::Offline, &mut kernels, &mut rack);
+    let plan = compile_in(project, media, RATE as f64, Quality::Offline, &mut kernels, &mut rack);
     render(Arc::new(plan), 0.0, secs)
 }
 
@@ -74,8 +74,8 @@ fn a_render_after_deleting_time_is_the_render_before_with_that_stretch_taken_out
 fn reversed_song() -> (Session, Media) {
     let (mut s, media) = song();
     let source = s.project().sources[0].id;
-    let lane = s.project().compositions[0].tracks[0].lanes[0].id;
-    let old = s.project().compositions[0].tracks[0].lanes[0].items[0].id;
+    let lane = s.project().tracks[0].lanes[0].id;
+    let old = s.project().tracks[0].lanes[0].items[0].id;
     let mut first = Item::new(source, 1.0, 3.0, 0.5);
     first.reversed = true;
     let mut second = Item::new(source, 4.5, 3.5, 4.0);
@@ -114,7 +114,7 @@ fn reversed_items_across_the_edges_of_a_deleted_range_play_what_they_did_on_eith
         _ => None,
     });
     assert!(off < 1e-6, "off by {off}");
-    let items = &s.project().compositions[0].tracks[0].lanes[0].items;
+    let items = &s.project().tracks[0].lanes[0].items;
     assert!(items.iter().all(|i| i.reversed), "the pieces stay reversed");
     assert!(items.iter().any(|i| i.sensitivity == Some(0.3)), "and keep their sensitivity");
 }
@@ -153,8 +153,8 @@ fn reversed_items_cut_and_pasted_back_and_duplicated_sound_as_they_did() {
 fn warped_song() -> (Session, Media) {
     let (mut s, media) = song();
     let source = s.project().sources[0].id;
-    let lane = s.project().compositions[0].tracks[0].lanes[0].id;
-    let old = s.project().compositions[0].tracks[0].lanes[0].items[0].id;
+    let lane = s.project().tracks[0].lanes[0].id;
+    let old = s.project().tracks[0].lanes[0].items[0].id;
     let mut first = Item::new(source, 1.0, 3.0, 0.5);
     first.warp = Warp(vec![WarpMarker { at: 0.5, src: 0.5 }, WarpMarker { at: 1.7, src: 2.2 }, WarpMarker { at: 3.5, src: 3.5 }]);
     let mut second = Item::new(source, 4.5, 3.5, 4.0);
@@ -184,7 +184,7 @@ fn warped_items_across_the_edges_of_a_deleted_range_play_what_they_did_on_either
         _ => None,
     });
     assert!(off < 1e-6, "off by {off}");
-    let items = &s.project().compositions[0].tracks[0].lanes[0].items;
+    let items = &s.project().tracks[0].lanes[0].items;
     assert!(items.len() == 2 && items.iter().all(|i| !i.warp.is_empty()), "both pieces keep their maps");
     // Undone, it is the song it was.
     s.undo();
@@ -223,22 +223,22 @@ fn warped_items_cut_pasted_duplicated_and_copied_sound_as_they_did() {
     s.undo();
 
     // A copy of an item by itself, later on an empty stretch of the other track's time.
-    let first = s.project().compositions[0].tracks[0].lanes[0].items[0].id;
+    let first = s.project().tracks[0].lanes[0].items[0].id;
     s.view_mut().selection.items = [first].into();
     s.run("item.duplicate_to", json!({ "seconds": 9.0 })).unwrap();
     let alone = |project: &Project, keep: usize| -> Vec<f32> {
         let mut p = project.clone();
-        let track = &mut p.compositions[0].tracks;
+        let track = &mut p.tracks;
         track.truncate(1);
         let item = track[0].lanes[0].items[keep].clone();
         track[0].lanes[0].items = vec![item];
         let mut rack = Rack::new(builtins());
         let mut kernels = KernelCache::default();
-        let plan = compile_in(&p, p.compositions[0].id, &media, RATE as f64, Quality::Offline, &mut kernels, &mut rack);
+        let plan = compile_in(&p, &media, RATE as f64, Quality::Offline, &mut kernels, &mut rack);
         render(Arc::new(plan), 0.0, 14.0)
     };
     let project = s.project().clone();
-    let items = &project.compositions[0].tracks[0].lanes[0].items;
+    let items = &project.tracks[0].lanes[0].items;
     let copy = items.iter().position(|i| i.start >= 9.0).expect("the copy");
     let original = items.iter().position(|i| i.id == first).unwrap();
     let (x, y) = (alone(&project, original), alone(&project, copy));

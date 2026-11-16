@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 /// A track with one 4 s item at 1 s, selected.
 fn session() -> (Session, ItemId) {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let source = Source {
         id: SourceId::new(),
         path: "audio/take.wav".into(),

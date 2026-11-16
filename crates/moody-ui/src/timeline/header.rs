@@ -276,7 +276,6 @@ impl App {
     /// one of them, each with the tracks inside it, and only it otherwise. In display order.
     fn dragged_tracks(&self, track: TrackId) -> Vec<TrackId> {
         let project = self.session.project();
-        let Some(composition) = project.composition(self.session.view().composition) else { return vec![track] };
         let selected = &self.session.view().selection.tracks;
         if !selected.contains(&track) {
             return vec![track];
@@ -291,7 +290,7 @@ impl App {
             }
             false
         };
-        let found = composition.tracks_flat().into_iter().map(|(t, _)| t.id);
+        let found = project.tracks_flat().into_iter().map(|(t, _)| t.id);
         found.filter(|id| selected.contains(id) && !inside_selected(*id)).collect()
     }
 
@@ -300,7 +299,6 @@ impl App {
     /// not move, or would put a track inside itself.
     fn header_drop(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)], dragged: &[TrackId]) -> Option<HeaderDrop> {
         let project = self.session.project();
-        let composition = project.composition(self.session.view().composition)?;
         let within = |id: TrackId| {
             let mut at = Some(id);
             while let Some(id) = at {
@@ -315,7 +313,7 @@ impl App {
             false
         };
         let siblings = |parent: Parent| match parent {
-            Parent::Composition(_) => composition.tracks.as_slice(),
+            Parent::Root => project.tracks.as_slice(),
             Parent::Track(id) => project.track(id).map_or(&[][..], |t| t.children.as_slice()),
         };
         // The tracks go in at `at` among the siblings of `parent`, counted with them in.
@@ -330,16 +328,16 @@ impl App {
                 return None;
             }
             let parent = match parent {
-                Parent::Composition(_) => None,
+                Parent::Root => None,
                 Parent::Track(id) => Some(id),
             };
             Some(HeaderDrop { parent, index, shown })
         };
-        let root = Parent::Composition(composition.id);
+        let root = Parent::Root;
         let row = self.row_at_y(lanes, p.y);
         let Some(&(target, depth)) = rows.get(row) else {
             let last = rows.len().checked_sub(1)?;
-            return place(root, composition.tracks.len(), DropShown::Line { row: last, below: true, depth: 0 });
+            return place(root, project.tracks.len(), DropShown::Line { row: last, below: true, depth: 0 });
         };
         if within(target) {
             return None;

@@ -53,7 +53,7 @@ fn project(root: &Path) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     let store = Store::create(&dir).unwrap();
     let mut project = Project::new();
-    let composition = Parent::Composition(project.compositions[0].id);
+    let root = Parent::Root;
     let sources: Vec<SourceId> = files
         .iter()
         .enumerate()
@@ -74,7 +74,7 @@ fn project(root: &Path) -> PathBuf {
     for t in 0..TRACKS {
         let track = Track::new(format!("Track {}", t + 1));
         let lane = track.lanes[0].id;
-        Op::InsertTrack { slot: TrackSlot { parent: composition, index: t }, track }.apply(&mut project).unwrap();
+        Op::InsertTrack { slot: TrackSlot { parent: root, index: t }, track }.apply(&mut project).unwrap();
         for i in 0..ITEMS {
             let source = sources[(t + i) % FILES];
             let item = Item::new(source, i as f64 * 6.0, 5.0, ((t * 7 + i * 13) % 170) as f64);

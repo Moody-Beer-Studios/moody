@@ -1,6 +1,6 @@
 //! Which tracks are shown (T-8, T-10). `View::hidden` says which tracks are hidden now,
 //! view state like folding: no undo step, kept per user with the view. A visibility set is
-//! a named snapshot of it saved in the composition, so it travels with the project and its
+//! a named snapshot of it saved in the document, so it travels with the project and its
 //! edits are undo steps. Recalling a set replaces `hidden`; hiding or showing a track
 //! afterwards is a change on top of it, which `set_status` says. Hidden tracks keep
 //! playing: the engine compiles the document, which has no view in it.
@@ -9,7 +9,7 @@ use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, edit, has_tracks};
 use crate::args::{Args, Param};
 use crate::session::{Session, Txn, View};
-use moody_model::{Composition, Op, Project, SetId, Track, TrackId, VisibilitySet};
+use moody_model::{Op, Project, SetId, Track, TrackId, VisibilitySet};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn actions() -> Vec<ActionDef> {
@@ -28,8 +28,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("track.show", "Show a hidden track", GLOBAL, SHOW, any_hidden, show_track),
         edit("track.show_only", "Show only the selected tracks", GLOBAL, &[], has_tracks, |t, _| {
-            let shown = from_selection(t.composition(), &t.view.selection.tracks);
-            t.view.hidden = hidden_for(t.composition(), &shown);
+            let shown = from_selection(t.project(), &t.view.selection.tracks);
+            t.view.hidden = hidden_for(t.project(), &shown);
             t.view.set = None;
             Ok(())
         }),
@@ -46,8 +46,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("set.update", "Update a visibility set to the tracks shown", GLOBAL, SET, has_sets, |t, a| {
             let set = set_arg(t, a.text("set"))?;
-            let out = out_of_sight(t.composition(), &t.view.hidden);
-            let shown = t.composition().tracks_flat().into_iter().map(|(tr, _)| tr.id).filter(|id| !out.contains(id)).collect();
+            let out = out_of_sight(t.project(), &t.view.hidden);
+            let shown = t.project().tracks_flat().into_iter().map(|(tr, _)| tr.id).filter(|id| !out.contains(id)).collect();
             edit_sets(t, |sets| sets.iter_mut().filter(|s| s.id == set.id).for_each(|s| s.shown.clone_from(&shown)))?;
             t.view.set = Some(set.id);
             Ok(())
@@ -70,17 +70,17 @@ pub(crate) fn actions() -> Vec<ActionDef> {
 
 fn any_hidden(s: &Session) -> bool {
     let view = s.view();
-    s.project().composition(view.composition).is_some_and(|c| !out_of_sight(c, &view.hidden).is_empty())
+    !out_of_sight(s.project(), &view.hidden).is_empty()
 }
 
 fn has_sets(s: &Session) -> bool {
-    s.project().composition(s.view().composition).is_some_and(|c| !c.props.sets.is_empty())
+    !s.project().props.sets.is_empty()
 }
 
-/// The parent of every track of `composition` inside a folder.
-fn parents(composition: &Composition) -> BTreeMap<TrackId, TrackId> {
+/// The parent of every track of `project` inside a folder.
+fn parents(project: &Project) -> BTreeMap<TrackId, TrackId> {
     let mut out = BTreeMap::new();
-    for (track, _) in composition.tracks_flat() {
+    for (track, _) in project.tracks_flat() {
         out.extend(track.children.iter().map(|c| (c.id, track.id)));
     }
     out
@@ -91,9 +91,9 @@ fn ancestors(parents: &BTreeMap<TrackId, TrackId>, id: TrackId) -> Vec<TrackId> 
     std::iter::successors(parents.get(&id).copied(), |p| parents.get(p).copied()).collect()
 }
 
-/// Every track of `composition` out of sight with `hidden` hidden: those it names and
+/// Every track of `project` out of sight with `hidden` hidden: those it names and
 /// everything inside them.
-fn out_of_sight(composition: &Composition, hidden: &BTreeSet<TrackId>) -> BTreeSet<TrackId> {
+fn out_of_sight(project: &Project, hidden: &BTreeSet<TrackId>) -> BTreeSet<TrackId> {
     fn walk(tracks: &[Track], under: bool, hidden: &BTreeSet<TrackId>, out: &mut BTreeSet<TrackId>) {
         for t in tracks {
             let gone = under || hidden.contains(&t.id);
@@ -105,15 +105,15 @@ fn out_of_sight(composition: &Composition, hidden: &BTreeSet<TrackId>) -> BTreeS
     }
     let mut out = BTreeSet::new();
     if !hidden.is_empty() {
-        walk(&composition.tracks, false, hidden, &mut out);
+        walk(&project.tracks, false, hidden, &mut out);
     }
     out
 }
 
 /// What `hidden` must be to show `shown` and the folders above them, and nothing else:
 /// the outermost of the tracks that go.
-fn hidden_for(composition: &Composition, shown: &[TrackId]) -> BTreeSet<TrackId> {
-    let parents = parents(composition);
+fn hidden_for(project: &Project, shown: &[TrackId]) -> BTreeSet<TrackId> {
+    let parents = parents(project);
     let mut keep: BTreeSet<TrackId> = BTreeSet::new();
     for id in shown {
         keep.insert(*id);
@@ -130,22 +130,22 @@ fn hidden_for(composition: &Composition, shown: &[TrackId]) -> BTreeSet<TrackId>
         }
     }
     let mut out = BTreeSet::new();
-    walk(&composition.tracks, &keep, &mut out);
+    walk(&project.tracks, &keep, &mut out);
     out
 }
 
 /// The tracks a set made from `selected` shows, in display order: the selected tracks,
 /// what is inside them, and the folders above them.
-fn from_selection(composition: &Composition, selected: &BTreeSet<TrackId>) -> Vec<TrackId> {
-    let parents = parents(composition);
+fn from_selection(project: &Project, selected: &BTreeSet<TrackId>) -> Vec<TrackId> {
+    let parents = parents(project);
     let above: BTreeSet<TrackId> = selected.iter().flat_map(|id| ancestors(&parents, *id)).collect();
-    let flat = composition.tracks_flat().into_iter().map(|(t, _)| t.id);
+    let flat = project.tracks_flat().into_iter().map(|(t, _)| t.id);
     flat.filter(|id| selected.contains(id) || above.contains(id) || ancestors(&parents, *id).iter().any(|a| selected.contains(a)))
         .collect()
 }
 
 fn recall(t: &mut Txn, set: &VisibilitySet) {
-    t.view.hidden = hidden_for(t.composition(), &set.shown);
+    t.view.hidden = hidden_for(t.project(), &set.shown);
     t.view.set = Some(set.id);
 }
 
@@ -154,19 +154,19 @@ fn recall(t: &mut Txn, set: &VisibilitySet) {
 fn show_track(t: &mut Txn, args: &Args) -> Result<(), Error> {
     let text = args.text("track").trim();
     let id: TrackId = text.parse().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?;
-    let composition = t.composition();
-    let track = composition.tracks_flat().into_iter().map(|(tr, _)| tr).find(|tr| tr.id == id);
+    let project = t.project();
+    let track = project.tracks_flat().into_iter().map(|(tr, _)| tr).find(|tr| tr.id == id);
     let track = track.ok_or_else(|| Error::Refused(format!("there is no track {id}")))?;
-    if !out_of_sight(composition, &t.view.hidden).contains(&id) {
+    if !out_of_sight(project, &t.view.hidden).contains(&id) {
         return Err(Error::Refused(format!("“{}” is not hidden", track.props.name)));
     }
-    let parents = parents(composition);
+    let parents = parents(project);
     let mut path = ancestors(&parents, id);
     path.reverse();
     path.push(id);
     let folders: Vec<(TrackId, Vec<TrackId>)> = path
         .iter()
-        .filter_map(|p| composition.tracks_flat().into_iter().find(|(tr, _)| tr.id == *p))
+        .filter_map(|p| project.tracks_flat().into_iter().find(|(tr, _)| tr.id == *p))
         .map(|(tr, _)| (tr.id, tr.children.iter().map(|c| c.id).collect()))
         .collect();
     for (n, (folder, children)) in folders.iter().enumerate() {
@@ -181,7 +181,7 @@ fn show_track(t: &mut Txn, args: &Args) -> Result<(), Error> {
 /// The set an argument names: by id, by name, or by its place counted from 1.
 fn set_arg(t: &Txn, text: &str) -> Result<VisibilitySet, Error> {
     let text = text.trim();
-    let sets = &t.composition().props.sets;
+    let sets = &t.project().props.sets;
     let by_id = text.parse::<SetId>().ok().and_then(|id| sets.iter().find(|s| s.id == id));
     let by_name = || sets.iter().find(|s| s.name.eq_ignore_ascii_case(text));
     let by_place = || text.parse::<usize>().ok().and_then(|n| n.checked_sub(1)).and_then(|n| sets.get(n));
@@ -190,12 +190,11 @@ fn set_arg(t: &Txn, text: &str) -> Result<VisibilitySet, Error> {
 }
 
 fn edit_sets(t: &mut Txn, change: impl FnOnce(&mut Vec<VisibilitySet>)) -> Result<(), Error> {
-    let composition = t.composition();
-    let mut props = composition.props.clone();
+    let project = t.project();
+    let mut props = project.props.clone();
     change(&mut props.sets);
-    if props != composition.props {
-        let id = composition.id;
-        t.apply(Op::SetComposition { id, props })?;
+    if props != project.props {
+        t.apply(Op::SetProject { props })?;
     }
     Ok(())
 }
@@ -203,14 +202,14 @@ fn edit_sets(t: &mut Txn, change: impl FnOnce(&mut Vec<VisibilitySet>)) -> Resul
 /// Saves the selected tracks, what is in them and the folders above them as a set, and
 /// shows it.
 fn save_set(t: &mut Txn, args: &Args) -> Result<(), Error> {
-    let composition = t.composition();
+    let project = t.project();
     let selected = &t.view.selection.tracks;
-    let shown = from_selection(composition, selected);
+    let shown = from_selection(project, selected);
     let name = match args.text("name").trim() {
         "" => {
             // After the selected tracks that are not inside another selected one.
-            let parents = parents(composition);
-            let flat = composition.tracks_flat();
+            let parents = parents(project);
+            let flat = project.tracks_flat();
             let tops: Vec<&str> = flat
                 .iter()
                 .filter(|(tr, _)| selected.contains(&tr.id) && !ancestors(&parents, tr.id).iter().any(|a| selected.contains(a)))
@@ -220,7 +219,7 @@ fn save_set(t: &mut Txn, args: &Args) -> Result<(), Error> {
                 0..=3 => tops.join(" + "),
                 n => format!("{} + {} + {} more", tops[0], tops[1], n - 2),
             };
-            let taken = |name: &str| composition.props.sets.iter().any(|s| s.name.eq_ignore_ascii_case(name));
+            let taken = |name: &str| project.props.sets.iter().any(|s| s.name.eq_ignore_ascii_case(name));
             (1..).map(|n| if n == 1 { base.clone() } else { format!("{base} {n}") }).find(|name| !taken(name)).unwrap_or(base)
         }
         name => name.to_string(),
@@ -236,11 +235,11 @@ fn save_set(t: &mut Txn, args: &Args) -> Result<(), Error> {
 pub(crate) fn forget_gone(t: &mut Txn) -> Result<(), Error> {
     let project = t.project();
     let exists = |id: &TrackId| project.track(*id).is_some();
-    let stale = t.composition().props.sets.iter().any(|s| !s.shown.iter().all(exists));
+    let stale = t.project().props.sets.iter().any(|s| !s.shown.iter().all(exists));
     if !stale {
         return Ok(());
     }
-    let keep: BTreeSet<TrackId> = t.composition().tracks_flat().into_iter().map(|(tr, _)| tr.id).collect();
+    let keep: BTreeSet<TrackId> = t.project().tracks_flat().into_iter().map(|(tr, _)| tr.id).collect();
     edit_sets(t, |sets| sets.iter_mut().for_each(|s| s.shown.retain(|id| keep.contains(id))))
 }
 
@@ -250,14 +249,13 @@ pub(crate) fn deselect_hidden(project: &Project, view: &mut View) {
     if view.hidden.is_empty() {
         return;
     }
-    let Some(composition) = project.composition(view.composition) else { return };
-    let out = out_of_sight(composition, &view.hidden);
+    let out = out_of_sight(project, &view.hidden);
     if out.is_empty() {
         return;
     }
     let selection = &mut view.selection;
     selection.tracks.retain(|id| !out.contains(id));
-    let gone = composition.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| out.contains(&t.id));
+    let gone = project.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| out.contains(&t.id));
     for track in gone {
         for item in track.items() {
             selection.items.remove(&item.id);
@@ -271,25 +269,25 @@ pub(crate) fn deselect_hidden(project: &Project, view: &mut View) {
 }
 
 impl View {
-    /// The tracks of `composition` out of sight because they, or a folder above them, are
+    /// The tracks of `project` out of sight because they, or a folder above them, are
     /// hidden, in display order: what the foot of the track list counts. Folding is not hiding.
-    pub fn hidden_tracks<'a>(&self, composition: &'a Composition) -> Vec<&'a Track> {
-        let out = out_of_sight(composition, &self.hidden);
-        composition.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| out.contains(&t.id)).collect()
+    pub fn hidden_tracks<'a>(&self, project: &'a Project) -> Vec<&'a Track> {
+        let out = out_of_sight(project, &self.hidden);
+        project.tracks_flat().into_iter().map(|(t, _)| t).filter(|t| out.contains(&t.id)).collect()
     }
 
     /// The tracks the mixer shows, with their depth: all but the hidden ones. A folded
     /// folder's tracks stay, since the mix still needs their faders.
-    pub fn shown_tracks<'a>(&self, composition: &'a Composition) -> Vec<(&'a Track, usize)> {
-        let out = out_of_sight(composition, &self.hidden);
-        composition.tracks_flat().into_iter().filter(|(t, _)| !out.contains(&t.id)).collect()
+    pub fn shown_tracks<'a>(&self, project: &'a Project) -> Vec<(&'a Track, usize)> {
+        let out = out_of_sight(project, &self.hidden);
+        project.tracks_flat().into_iter().filter(|(t, _)| !out.contains(&t.id)).collect()
     }
 
     /// The set last recalled, while it is there, and whether what is shown is still what it
     /// shows: false once a track has been hidden or shown on top of it, or one added.
-    pub fn set_status<'a>(&self, composition: &'a Composition) -> Option<(&'a VisibilitySet, bool)> {
-        let set = composition.props.sets.iter().find(|s| Some(s.id) == self.set)?;
-        let same = out_of_sight(composition, &self.hidden) == out_of_sight(composition, &hidden_for(composition, &set.shown));
+    pub fn set_status<'a>(&self, project: &'a Project) -> Option<(&'a VisibilitySet, bool)> {
+        let set = project.props.sets.iter().find(|s| Some(s.id) == self.set)?;
+        let same = out_of_sight(project, &self.hidden) == out_of_sight(project, &hidden_for(project, &set.shown));
         Some((set, same))
     }
 }

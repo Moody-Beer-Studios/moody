@@ -42,7 +42,7 @@ impl Song {
     }
 
     fn tempo(&self) -> TempoMap {
-        self.s.project().compositions[0].props.tempo.clone()
+        self.s.project().props.tempo.clone()
     }
 
     /// (on, off, pitch) of what an item plays, seconds rounded to the microsecond.
@@ -82,9 +82,9 @@ fn a_drum_instrument_s_track_is_edited_in_the_drum_grid_from_the_start() {
     };
     s.set_installed(vec![plugin("kit", true), plugin("keys", false)]);
     s.run("track.add_instrument", json!({ "kind": "vst3:kit" })).unwrap();
-    assert_eq!(s.project().compositions[0].tracks[0].props.drum_map.as_deref(), Some("General MIDI"));
+    assert_eq!(s.project().tracks[0].props.drum_map.as_deref(), Some("General MIDI"));
     s.run("track.add_instrument", json!({ "kind": "vst3:keys" })).unwrap();
-    assert_eq!(s.project().compositions[0].tracks[1].props.drum_map, None, "a synth keeps the piano roll");
+    assert_eq!(s.project().tracks[1].props.drum_map, None, "a synth keeps the piano roll");
     // As an fx on an audio track, which it makes a MIDI track.
     s.run("track.add", json!({})).unwrap();
     let plain = *s.view().selection.tracks.iter().next().unwrap();
@@ -95,9 +95,7 @@ fn a_drum_instrument_s_track_is_edited_in_the_drum_grid_from_the_start() {
 #[test]
 fn keys_are_set_from_a_bar_on_moved_removed_and_undone() {
     let mut s = Session::new(Project::new());
-    let keys = |s: &Session| {
-        s.project().compositions[0].props.keys.iter().map(|c| format!("{} {}", c.bar + 1, c.key.name())).collect::<Vec<_>>()
-    };
+    let keys = |s: &Session| s.project().props.keys.iter().map(|c| format!("{} {}", c.bar + 1, c.key.name())).collect::<Vec<_>>();
     assert!(keys(&s).is_empty());
     s.run("key.set", json!({ "root": "a", "scale": "minor", "at_bar": 1 })).unwrap();
     // A root alone keeps the scale in force; a scale is named however it is cased.
@@ -132,7 +130,7 @@ fn deleting_time_takes_the_key_changes_in_it_and_moves_the_later_ones() {
     // Bars 3 and 4, at 120 bpm.
     s.run("range.set", json!({ "start": 4.0, "end": 8.0 })).unwrap();
     s.run("range.delete_time", json!({})).unwrap();
-    let keys: Vec<(u32, String)> = s.project().compositions[0].props.keys.iter().map(|c| (c.bar + 1, c.key.name())).collect();
+    let keys: Vec<(u32, String)> = s.project().props.keys.iter().map(|c| (c.bar + 1, c.key.name())).collect();
     assert_eq!(keys, [(1, "A Major".to_string()), (5, "E Major".to_string())]);
 }
 
@@ -148,7 +146,7 @@ fn an_instrument_track_hears_every_midi_input_and_holds_its_instrument() {
         drums: false,
     }]);
     s.run("track.add_instrument", json!({ "kind": "clap:moody.test.synth" })).unwrap();
-    let track = s.project().compositions[0].tracks[0].clone();
+    let track = s.project().tracks[0].clone();
     assert_eq!(track.props.name, "Test Synth");
     assert_eq!(track.props.midi_in, Some(MidiIn::default()));
     assert!(track.takes_midi());

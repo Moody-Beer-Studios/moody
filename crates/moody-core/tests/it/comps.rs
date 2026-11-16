@@ -11,7 +11,7 @@ use serde_json::json;
 /// and the two are one comp.
 fn fixture() -> (Session, TrackId) {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let source =
         Source { id: SourceId::new(), path: "a.wav".into(), hash: "a".into(), rate: 48_000, channels: 1, frames: 960_000 };
     let track = Track::new("Vocal");
@@ -223,7 +223,7 @@ fn a_half_of_a_split_comp_that_is_moved_takes_its_part_of_the_comp_and_no_more()
     for (at, by) in [(4.0, 2.0), (6.0, 2.0), (6.0, -1.0)] {
         // Two takes from 2 to 12 s, the second played whole.
         let mut s = Session::new(Project::new());
-        let root = Parent::Composition(s.view().composition);
+        let root = Parent::Root;
         let vocal = Track::new("Vocal");
         let id = vocal.id;
         s.edit("Set up", |t| t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track: vocal })).unwrap();

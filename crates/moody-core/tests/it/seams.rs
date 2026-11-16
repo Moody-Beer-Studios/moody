@@ -30,7 +30,7 @@ fn source(name: &str) -> Source {
 /// drum with an item from 1 to 9 s of its own 20 s file, Bass with one from 2 s.
 fn kit() -> Kit {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let mut drums = Track::new("Drums");
     let (kick, snare, oh, bass) = (Track::new("Kick"), Track::new("Snare"), Track::new("OH"), Track::new("Bass"));
     let ids = (drums.id, kick.id, snare.id, oh.id, bass.id);
@@ -206,14 +206,14 @@ fn a_grouped_move_carries_the_automation_of_each_track_under_its_own_items() {
 #[test]
 fn a_click_track_in_a_group_refuses_what_it_cannot_follow_naming_it() {
     let mut k = kit();
-    let root = Parent::Composition(k.s.view().composition);
+    let root = Parent::Root;
     let mut click = Track::new("Click");
     click.lanes[0].items.push(Item::click(ClickPattern::default(), 1.0, 8.0));
     let id = click.id;
     k.s.edit("Click", |t| t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 2 }, track: click })).unwrap();
     k.s.view_mut().selection.tracks = [k.kick, id].into();
     k.s.run("group.toggle", Value::Null).unwrap();
-    assert!(k.s.project().compositions[0].props.groups[0].tracks.contains(&id), "it joined the drums");
+    assert!(k.s.project().props.groups[0].tracks.contains(&id), "it joined the drums");
     // Its click item lines up with Kick's: a move and a split reach it.
     select(&mut k.s, k.kick, 0);
     k.s.run("item.move_by", json!({ "seconds": 0.5 })).unwrap();

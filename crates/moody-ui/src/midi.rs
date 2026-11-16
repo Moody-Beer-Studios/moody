@@ -4,7 +4,7 @@
 use crate::app::App;
 use moody_core::RecordedMidi;
 use moody_engine::MidiTake;
-use moody_model::{MidiIn, Track, TrackId};
+use moody_model::{MidiIn, TrackId};
 
 /// How far past its last message a stretch of captured MIDI reaches, seconds, so that its
 /// last note-off is inside the item.
@@ -13,9 +13,8 @@ const CAPTURE_TAIL: f64 = 0.05;
 impl App {
     /// The armed tracks that take MIDI, with what they hear.
     pub(crate) fn armed_midi(&self) -> Vec<(TrackId, MidiIn)> {
-        let composition = self.session.project().composition(self.session.view().composition);
-        let tracks = composition.map(|c| c.tracks_flat().into_iter().map(|(t, _)| t).collect::<Vec<&Track>>());
-        let armed = tracks.unwrap_or_default().into_iter().filter(|t| t.props.armed && !t.is_click());
+        let tracks = self.session.project().all_tracks();
+        let armed = tracks.into_iter().filter(|t| t.props.armed && !t.is_click());
         armed.filter_map(|t| Some((t.id, t.props.midi_in.clone()?))).collect()
     }
 
@@ -110,8 +109,7 @@ impl App {
             }
             moody_model::FxKind::Builtin { .. } => false,
         };
-        let composition = self.session.project().composition(self.session.view().composition);
-        let tracks = composition.map(|c| c.tracks_flat().into_iter().map(|(t, _)| t).collect::<Vec<_>>()).unwrap_or_default();
+        let tracks = self.session.project().all_tracks();
         let silent: Vec<&str> = tracks
             .iter()
             .filter(|t| t.takes_midi() && t.props.midi_out.is_none() && t.props.freeze.is_none() && !t.props.fx.iter().any(plays))

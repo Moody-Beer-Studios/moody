@@ -18,7 +18,7 @@ struct Rig {
 impl Rig {
     fn new() -> Self {
         let mut session = Session::new(Project::new());
-        let root = Parent::Composition(session.view().composition);
+        let root = Parent::Root;
         let track = Track::new("Vocal");
         let id = track.id;
         session.edit("Set up", |t| t.apply(Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track })).unwrap();
@@ -43,8 +43,7 @@ impl Rig {
     /// The level heard at each of `secs`.
     fn heard(&self, secs: &[f64]) -> Vec<f32> {
         let project = self.session.project();
-        let composition = self.session.view().composition;
-        let plan = compile(project, composition, &self.media, RATE as f64, Quality::Offline, &mut KernelCache::default());
+        let plan = compile(project, &self.media, RATE as f64, Quality::Offline, &mut KernelCache::default());
         let out = render(Arc::new(plan), 0.0, 20.0);
         secs.iter().map(|s| out[(s * RATE as f64) as usize * 2]).collect()
     }

@@ -40,7 +40,7 @@ struct Kit {
 /// `n` tracks each playing `audio` from 0, the second polarity-inverted when `invert`.
 fn kit(n: usize, audio: &[f32], invert: bool) -> Kit {
     let mut s = Session::new(Project::new());
-    let root = Parent::Composition(s.view().composition);
+    let root = Parent::Root;
     let id = SourceId::new();
     let frames = audio.len() as u64;
     let source = Source { id, path: String::new(), hash: String::new(), rate: RATE, channels: 1, frames };
@@ -68,8 +68,7 @@ fn kit(n: usize, audio: &[f32], invert: bool) -> Kit {
 impl Kit {
     fn render(&self) -> Vec<f32> {
         let project = self.s.project();
-        let plan =
-            compile(project, project.compositions[0].id, &self.media, RATE as f64, Quality::Offline, &mut KernelCache::default());
+        let plan = compile(project, &self.media, RATE as f64, Quality::Offline, &mut KernelCache::default());
         render(Arc::new(plan), 0.0, 3.5).into_iter().step_by(2).collect()
     }
 }

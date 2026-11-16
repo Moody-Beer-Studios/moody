@@ -1,4 +1,4 @@
-//! Visibility sets (T-8): named "which tracks are shown" states, kept with the composition
+//! Visibility sets (T-8): named "which tracks are shown" states, kept with the project
 //! so that a band shares them ("Show rig"). Which tracks are hidden right now is the
 //! window's (moody-core's `View`); a set is what it is recalled from.
 

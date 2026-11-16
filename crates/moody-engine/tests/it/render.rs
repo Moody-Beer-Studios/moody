@@ -125,10 +125,6 @@ impl Song {
         Song { project: Project::new(), media: Media::new() }
     }
 
-    fn composition(&self) -> CompositionId {
-        self.project.compositions[0].id
-    }
-
     fn source(&mut self, rate: u32, channels: Vec<Vec<f32>>) -> SourceId {
         let id = SourceId::new();
         let (frames, count) = (channels[0].len() as u64, channels.len() as u16);
@@ -149,10 +145,10 @@ impl Song {
         let mut track = Track::new(name);
         change(&mut track.props);
         let (id, lane) = (track.id, track.lanes[0].id);
-        let composition = &self.project.compositions[0];
+        let project = &self.project;
         let (parent, index) = match parent {
             Some(p) => (Parent::Track(p), self.project.track(p).unwrap().children.len()),
-            None => (Parent::Composition(composition.id), composition.tracks.len()),
+            None => (Parent::Root, project.tracks.len()),
         };
         Op::InsertTrack { slot: TrackSlot { parent, index }, track }.apply(&mut self.project).unwrap();
         if let Some((source, len)) = source {
@@ -173,25 +169,18 @@ impl Song {
     }
 
     fn master(&mut self, change: impl FnOnce(&mut Master)) {
-        change(&mut self.project.compositions[0].props.master);
+        change(&mut self.project.props.master);
     }
 
     fn section(&mut self, name: &str, start: f64, len: f64) -> SectionId {
         let section = Section::new(name, start, len);
         let id = section.id;
-        self.project.compositions[0].props.sections.push(section);
+        self.project.props.sections.push(section);
         id
     }
 
     fn scope<'a>(&'a self, selection: Option<(f64, f64)>) -> Scope<'a> {
-        Scope {
-            project: &self.project,
-            composition: self.composition(),
-            selection,
-            name: "Night Bus",
-            date: "2026-11-13",
-            rate: RATE,
-        }
+        Scope { project: &self.project, selection, name: "Night Bus", date: "2026-11-13", rate: RATE }
     }
 
     /// A job of `cells` with `settings`, into `folder`.
@@ -200,7 +189,6 @@ impl Song {
         let files = file_names(&scope, settings, cells, folder).into_iter().map(|f| f.unwrap()).collect();
         Job {
             project: self.project.clone(),
-            composition: self.composition(),
             media: self.media.clone(),
             settings: settings.clone(),
             rate: scope.rate_of(settings),
@@ -295,7 +283,6 @@ fn a_render_of_the_master_is_the_offline_render_of_the_same_range() {
     let (l, r) = song.file(&float(0.0), (From::Master, Range::Selection), Some((0.2, 0.9)));
     let plan = compile_in(
         &song.project,
-        song.composition(),
         &song.media,
         RATE as f64,
         Quality::Offline,
@@ -633,7 +620,7 @@ fn a_preset_names_its_files_by_what_they_are_in_any_project() {
     let lane = song.project.track(click).unwrap().lanes[0].id;
     Op::InsertItem { lane, item: Item::click(ClickPattern::default(), 0.0, 1.0) }.apply(&mut song.project).unwrap();
     let (intro, verse) = (song.section("Intro", 0.0, 0.25), song.section("Verse", 0.25, 0.5));
-    song.project.compositions[0].props.sections.push(Section::new("Marker", 0.6, 0.0));
+    song.project.props.sections.push(Section::new("Marker", 0.6, 0.0));
     let mut stems = Preset::builtins().remove(1);
     let scope = song.scope(None);
     assert_eq!(
@@ -772,7 +759,7 @@ fn rendering_while_the_engine_plays_leaves_what_it_plays_unchanged() {
         let mut engine = Engine::simulated(Drive::Stepped);
         engine.set_fx_factory(factory());
         engine.open().unwrap();
-        engine.set_project(&song.project, song.composition(), &song.media);
+        engine.set_project(&song.project, &song.media);
         engine.tick();
         engine.play();
         let mut heard = engine.advance_heard(0.3);
@@ -859,7 +846,7 @@ fn a_project_preset_finds_a_renamed_track_and_section_by_id_and_any_other_projec
     assert_eq!(preset.cells[0], (SourceSpec::Track("Bass".into(), Some(bass)), RangeSpec::Section("Verse".into(), Some(verse))));
     assert!(preset.to_toml().contains(text.trim_end()), "{}", preset.to_toml());
     song.set(bass, |p| p.name = "Low end".into());
-    song.project.compositions[0].props.sections[0].name = "Intro".into();
+    song.project.props.sections[0].name = "Intro".into();
     assert_eq!(preset.cells_in(&song.scope(None)).unwrap(), vec![(From::Track(bass), Range::Section(verse))]);
     // In another project, the names.
     let mut other = Song::new();

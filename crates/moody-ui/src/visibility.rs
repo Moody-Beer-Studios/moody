@@ -13,10 +13,10 @@ use serde_json::json;
 pub(crate) const SET_LINE: &str = "set:";
 
 impl App {
-    /// A line per set of the composition, in their order: "Show set “Vocals”".
+    /// A line per set of the project, in their order: "Show set “Vocals”".
     pub(crate) fn set_entries(&self) -> Vec<Entry> {
-        let Some(composition) = self.session.project().composition(self.session.view().composition) else { return Vec::new() };
-        let sets = composition.props.sets.iter();
+        let project = self.session.project();
+        let sets = project.props.sets.iter();
         sets.map(|set| Entry {
             id: keep(format!("{SET_LINE}{}", set.id)),
             title: keep(format!("Show set “{}”", set.name)),
@@ -38,8 +38,8 @@ impl App {
     /// The key of a line of `set_entries`: the one bound to recalling the set by its place.
     pub(crate) fn set_key(&self, id: &str) -> Option<String> {
         let set = id.strip_prefix(SET_LINE)?;
-        let composition = self.session.project().composition(self.session.view().composition)?;
-        let place = composition.props.sets.iter().position(|s| s.id.to_string() == set)? + 1;
+        let project = self.session.project();
+        let place = project.props.sets.iter().position(|s| s.id.to_string() == set)? + 1;
         let chord = self.keymap.key_with("set.recall", &json!({ "set": place.to_string() }), moody_core::Context::Timeline)?;
         Some(chord.to_string())
     }
@@ -47,10 +47,10 @@ impl App {
     /// What the palette offers for the set an action names, and the hidden track to show.
     pub(crate) fn visibility_choices(&self, id: &str, param: &str) -> Option<Vec<Choice>> {
         let view = self.session.view();
-        let composition = self.session.project().composition(view.composition)?;
+        let project = self.session.project();
         match (id, param) {
             ("set.recall" | "set.update" | "set.delete" | "set.rename", "set") => {
-                let sets = composition.props.sets.iter().enumerate();
+                let sets = project.props.sets.iter().enumerate();
                 let line = |(n, set): (usize, &moody_model::VisibilitySet)| {
                     let shows = format!("{} track{}", set.shown.len(), if set.shown.len() == 1 { "" } else { "s" });
                     let key =
@@ -61,9 +61,9 @@ impl App {
                 Some(sets.map(line).collect())
             }
             ("track.show", "track") => {
-                let hidden = view.hidden_tracks(composition);
+                let hidden = view.hidden_tracks(project);
                 // A track inside a hidden folder says which: it comes back with the folder.
-                let parent_of = |id| composition.tracks_flat().into_iter().find(|(t, _)| t.children.iter().any(|c| c.id == id));
+                let parent_of = |id| project.tracks_flat().into_iter().find(|(t, _)| t.children.iter().any(|c| c.id == id));
                 let line = |t: &&moody_model::Track| {
                     let note = parent_of(t.id).map_or(String::new(), |(p, _)| format!("in {}", p.props.name));
                     Choice::new(t.props.name.clone(), t.id.to_string()).noted(&note)

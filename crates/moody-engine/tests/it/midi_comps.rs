@@ -86,9 +86,8 @@ impl Takes {
     pub fn render_of(&self, project: &Project, secs: f64) -> (Vec<f32>, Vec<(u64, [u8; 3])>) {
         self.heard.log.lock().unwrap().clear();
         let mut rack = Rack::new(factory(self.heard.clone()));
-        let composition = project.compositions[0].id;
         let mut kernels = KernelCache::default();
-        let plan = compile_in(project, composition, &Media::new(), RATE as f64, Quality::Offline, &mut kernels, &mut rack);
+        let plan = compile_in(project, &Media::new(), RATE as f64, Quality::Offline, &mut kernels, &mut rack);
         let out = render(Arc::new(plan), 0.0, secs);
         let log = self.heard.log.lock().unwrap().clone();
         assert_eq!(self.heard.sounding.load(Relaxed), 0, "no note is left sounding");
@@ -418,7 +417,7 @@ fn a_note_held_across_the_loop_point_ends_with_its_pass_and_is_not_played_again_
     Op::SetTrack { id: song.track, props }.apply(&mut song.project).unwrap();
     let mut engine = Engine::simulated(Drive::Stepped);
     engine.set_fx_factory(factory(song.heard.clone()));
-    engine.set_project(&song.project, song.project.compositions[0].id, &Media::new());
+    engine.set_project(&song.project, &Media::new());
     engine.open().unwrap();
     engine.open_midi();
     engine.set_midi_capture(300.0, vec![(song.track, MidiIn::default())]);

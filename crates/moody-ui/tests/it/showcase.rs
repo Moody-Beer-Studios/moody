@@ -445,7 +445,7 @@ fn open_song(test: &str) -> Rig {
 
 fn id_of(rig: &Rig, name: &str) -> moody_model::TrackId {
     let project = rig.app.session().project();
-    let tracks = project.compositions[0].tracks_flat();
+    let tracks = project.tracks_flat();
     tracks.iter().find(|(t, _)| t.props.name == name).unwrap_or_else(|| panic!("no track {name}")).0.id
 }
 
@@ -873,8 +873,8 @@ impl Show {
     fn row(&self, name: &str) -> usize {
         let id = self.id(name);
         let view = self.rig.app.session().view();
-        let composition = &self.rig.app.session().project().compositions[0];
-        view.visible_tracks(composition).iter().position(|(t, _)| t.id == id).unwrap_or_else(|| panic!("{name} is not shown"))
+        let project = &self.rig.app.session().project();
+        view.visible_tracks(project).iter().position(|(t, _)| t.id == id).unwrap_or_else(|| panic!("{name} is not shown"))
     }
 
     fn at(&self, secs: f64, name: &str, part: f32) -> Pos2 {
@@ -916,7 +916,7 @@ impl Show {
         let project = self.rig.app.session().project();
         let chain = match name {
             Some(name) => &project.track(self.id(name)).unwrap().props.fx,
-            None => &project.compositions[0].props.master.fx,
+            None => &project.props.master.fx,
         };
         chain.iter().map(|f| f.id).collect()
     }

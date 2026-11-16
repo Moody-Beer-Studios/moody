@@ -188,7 +188,7 @@ bound to `⌃1…9`. Hidden tracks keep playing. The mixer follows the same set.
 
 **As built (T-8).** One piece of view state says which tracks are hidden; a set is a named
 snapshot of it, the tracks it shows by id (so a rename keeps them), saved in the
-composition with the project, because a band shares its *Show rig*: saving, updating,
+document with the project, because a band shares its *Show rig*: saving, updating,
 renaming and deleting a set are undo steps and travel with the document; recalling one is
 not, any more than hiding is. *Save a visibility set of the selected tracks* (`set.save`,
 `⌥⌘V`) makes one of the selected tracks, everything inside a selected folder, and the
@@ -531,7 +531,7 @@ All editing is non-destructive: items are windows onto immutable source files.
   every split, trim, move, stretch and fade together, sample-locked. `⌘G` on a folder toggles it.
 
   **As built (D-7).** Settled here where the above leaves it open:
-  - A group is a named set of tracks kept with the composition by id (renames and moves
+  - A group is a named set of tracks kept with the project by id (renames and moves
     keep them; a deleted track drops out), saved, and changed only by undoable actions. A
     track is in one group at most. `⌘G` (*Group or ungroup tracks for editing*,
     `group.toggle`) works on the selected tracks, a folder standing for itself and all it
@@ -1223,7 +1223,7 @@ All editing is non-destructive: items are windows onto immutable source files.
     the top row are part of its body and no fade handle is drawn. In an edit group with
     audio the fade is set on the audio tracks and passes the MIDI ones over (as an item
     fade passes MIDI items over), refused only when no track of the group has fades.
-  - **A track with takes plays on the composition's ticks.** Each event is played on the
+  - **A track with takes plays on the project's ticks.** Each event is played on the
     nearest tick counted from beat 0 (at most half a tick, 0.26 ms at 120 bpm, from where
     its own item has it; a track without takes plays its items' own ticks as before).
     That is what lets a comp of takes that started in different places be written into

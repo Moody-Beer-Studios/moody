@@ -2,7 +2,7 @@
 //! is the engine's business (ARCHITECTURE §7); this is only what the document stores and
 //! the rule that routing never loops.
 
-use crate::{Composition, Error, FxId, SendId, Track, TrackId};
+use crate::{Error, FxId, Project, SendId, Track, TrackId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -282,9 +282,9 @@ pub(crate) fn check_sends(track: TrackId, sends: &[Send]) -> Result<(), Error> {
     Ok(())
 }
 
-impl Composition {
+impl Project {
     /// Where each track's signal goes: its parent (or nowhere, for the master) and the
-    /// targets of its sends that are in this composition.
+    /// targets of its sends.
     pub fn routes(&self) -> BTreeMap<TrackId, Vec<TrackId>> {
         fn walk(tracks: &[Track], parent: Option<TrackId>, out: &mut BTreeMap<TrackId, Vec<TrackId>>) {
             for t in tracks {

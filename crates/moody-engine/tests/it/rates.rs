@@ -21,10 +21,10 @@ fn engine(devices: Vec<SimSpec>) -> (Engine, TrackId) {
     let mut project = Project::new();
     let track = Track::new("Track");
     let id = track.id;
-    let slot = TrackSlot { parent: Parent::Composition(project.compositions[0].id), index: 0 };
+    let slot = TrackSlot { parent: Parent::Root, index: 0 };
     Op::InsertTrack { slot, track }.apply(&mut project).unwrap();
     let mut engine = Engine::simulated_with(Drive::Stepped, devices);
-    engine.set_project(&project, project.compositions[0].id, &Media::new());
+    engine.set_project(&project, &Media::new());
     engine.open().unwrap();
     (engine, id)
 }

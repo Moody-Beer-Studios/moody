@@ -5,7 +5,7 @@ use moody_model::*;
 /// from 2 to 8 s, both showing a 20 s source from its start.
 fn takes() -> (Project, TrackId, LaneId, LaneId) {
     let mut p = Project::new();
-    let root = Parent::Composition(p.compositions[0].id);
+    let root = Parent::Root;
     let source =
         Source { id: SourceId::new(), path: "a.wav".into(), hash: "h".into(), rate: 48_000, channels: 1, frames: 960_000 };
     let track = Track::new("Vocal");
@@ -95,7 +95,7 @@ fn a_comp_must_be_in_order_on_take_lanes_of_its_own_track() {
     // A track that comes in with a comp naming someone else's lane is refused too.
     let mut stray = Track::new("x");
     stray.comp = vec![CompSeg::new(lane, 0.0, 1.0)];
-    let root = Parent::Composition(p.compositions[0].id);
+    let root = Parent::Root;
     assert!(Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track: stray }.apply(&mut p).is_err());
 }
 
@@ -165,7 +165,7 @@ fn documents_from_before_takes_read_and_write_as_they_were() {
     Op::RemoveLane(lane).apply(&mut p).unwrap();
     let text = p.to_json();
     let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let written = &doc["compositions"][0]["tracks"][0];
+    let written = &doc["tracks"][0];
     assert!(written.get("comp").is_none() && written["lanes"][0].get("mute").is_none(), "nothing new is written: {written}");
     assert_eq!(Project::from_json(&text).unwrap(), p);
     assert_eq!(track(&p, id).comp, []);

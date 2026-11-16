@@ -13,7 +13,7 @@ fn scratch(test: &str) -> PathBuf {
 
 fn sample(store: &Store) -> Project {
     let mut project = Project::new();
-    let root = Parent::Composition(project.compositions[0].id);
+    let root = Parent::Root;
     let recording = store.audio_dir().join("Guitar 1.wav");
     let sources = [store.source_path(&recording), store.source_path(Path::new("/Volumes/Samples/kick.wav"))];
     let track = Track::new("Guitar");
@@ -81,54 +81,27 @@ fn opening_reports_what_is_wrong() {
     assert!(Store::open(&dir.join("missing.moody")).is_err());
 }
 
-/// `project` as the first format wrote it: one tempo, no timebase on items, and the
-/// source and offset of an item beside its times.
-fn format_1(project: &Project) -> String {
-    let mut doc: serde_json::Value = serde_json::from_str(&project.to_json()).unwrap();
-    doc["format"] = 1.into();
-    for composition in doc["compositions"].as_array_mut().unwrap() {
-        composition["tempo"] = serde_json::json!({ "bpm": 120.0, "beats_per_bar": 4, "beat_unit": 4 });
-        let tracks = composition["tracks"].as_array_mut().unwrap();
-        for lane in tracks.iter_mut().flat_map(|t| t["lanes"].as_array_mut().unwrap()) {
-            for item in lane["items"].as_array_mut().unwrap() {
-                let fields = item.as_object_mut().unwrap();
-                fields.remove("timebase");
-                let content = fields.remove("content").unwrap();
-                fields.insert("source".into(), content["audio"]["source"].clone());
-                fields.insert("offset".into(), content["audio"]["offset"].clone());
-            }
-        }
-    }
-    serde_json::to_string_pretty(&doc).unwrap()
-}
-
 #[test]
-fn an_older_document_is_backed_up_once_and_migrated_by_the_next_save() {
-    let dir = scratch("migrate").join("Night Bus");
+fn a_document_from_before_one_timeline_is_refused_and_left_as_it_is() {
+    let dir = scratch("too-old").join("Night Bus");
     let store = Store::create(&dir).unwrap();
     let project = sample(&store);
-    let old = format_1(&project);
-    assert!(old.contains("\"format\": 1") && !old.contains("timebase"));
+    // As format 4 had it: the timeline in a list of compositions.
+    let mut doc: serde_json::Value = serde_json::from_str(&project.to_json()).unwrap();
+    let mut composition = serde_json::json!({ "id": "019a7000-0000-7000-8000-000000000002", "name": "Main" });
+    for key in ["tempo", "tracks"] {
+        composition[key] = doc.as_object_mut().unwrap().remove(key).unwrap();
+    }
+    doc["compositions"] = serde_json::json!([composition]);
+    doc["format"] = 4.into();
+    let old = serde_json::to_string_pretty(&doc).unwrap();
     fs::write(store.document(), &old).unwrap();
-    let backup = dir.join("Night Bus.v1.moody.bak");
 
-    let (_, read) = Store::open(&dir).unwrap();
-    assert_eq!(read, project);
-    assert_eq!(fs::read_to_string(&backup).unwrap(), old);
-    assert_eq!(fs::read_to_string(store.document()).unwrap(), old, "opening alone does not rewrite the document");
-    assert!(!Store::is_project(&backup), "the backup is not taken for a second document");
-    assert!(Store::open(&dir).is_ok());
-
-    // A backup that is already there is never overwritten.
-    fs::write(&backup, "the first original").unwrap();
-    Store::open(&store.document()).unwrap();
-    assert_eq!(fs::read_to_string(&backup).unwrap(), "the first original");
-
-    store.save(&read).unwrap();
-    fs::remove_file(&backup).unwrap();
-    let (_, again) = Store::open(&dir).unwrap();
-    assert_eq!(again, project);
-    assert!(!backup.exists(), "a current document needs no backup");
+    let why = Store::open(&dir).unwrap_err().to_string();
+    assert!(why.contains("Night Bus.moody") && why.contains("format 4, from before a project was one timeline"), "{why}");
+    assert_eq!(fs::read_to_string(store.document()).unwrap(), old, "the document is not touched");
+    let names: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+    assert!(!names.iter().any(|n| n.ends_with(".bak")), "nothing was migrated, so nothing is backed up: {names:?}");
 }
 
 #[test]
@@ -230,7 +203,7 @@ fn a_copy_keeps_frozen_tracks_frozen_with_their_files_linked() {
     let store = Store::create(&root).unwrap();
     let mut project = sample(&store);
     let id = SourceId::new();
-    let guitar = project.compositions[0].tracks[0].id;
+    let guitar = project.tracks[0].id;
     let props = TrackProps { freeze: Some(Freeze { id, key: "k".into() }), ..project.track(guitar).unwrap().props.clone() };
     Op::SetTrack { id: guitar, props }.apply(&mut project).unwrap();
     fs::create_dir_all(store.freeze_dir()).unwrap();
