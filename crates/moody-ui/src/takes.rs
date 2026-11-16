@@ -453,7 +453,8 @@ impl App {
         row: &Row,
         y0: f32,
         colour: [u8; 3],
-    ) {
+    ) -> Vec<(Rect, f32)> {
+        let mut outlines = Vec::new();
         let regions = track.regions();
         // What the comp plays of its MIDI: those notes are drawn at full strength (C-7).
         let played = self.played_for_drawing(track);
@@ -545,13 +546,14 @@ impl App {
                     self.draw_note_bars(mesh, item, r, span, self.theme.wave(tint(colour, strength, self.theme.lane)), notes);
                 }
                 self.draw_transients(mesh, item, r, span);
-                // After the heard parts, which would otherwise cover it.
+                // For the caller to draw after the waveforms, which would otherwise cover it.
                 if selected.items.contains(&item.id) {
-                    c.lane_clip.rect_stroke(r, 3.0, Stroke::new(1.0, self.theme.accent), StrokeKind::Inside);
+                    outlines.push((r, 3.0));
                 }
             }
         }
         self.draw_drop_row(c, row, y0);
+        outlines
     }
 }
 

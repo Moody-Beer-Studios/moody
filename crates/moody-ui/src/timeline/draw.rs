@@ -68,8 +68,9 @@ struct Later {
     /// the item's rect to clip to, where the text starts, the text, its colour and the
     /// item's own colour to put behind it.
     names: Vec<(Rect, Pos2, String, Color32, Color32)>,
-    /// The selected items and comps, outlined over the waveforms.
-    outlines: Vec<Rect>,
+    /// The selected items, comps and takes, outlined over the waveforms: the rect and
+    /// the rounding of its corners.
+    outlines: Vec<(Rect, f32)>,
 }
 
 impl App {
@@ -99,8 +100,8 @@ impl App {
         let mut later = Later::default();
         self.draw_tracks(&d, &mut later);
         d.lane_clip.add(Shape::mesh(later.mesh));
-        for r in later.outlines {
-            d.lane_clip.rect_stroke(r, 4.0, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);
+        for (r, round) in later.outlines {
+            d.lane_clip.rect_stroke(r, round, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);
         }
         self.draw_names(&d, later.names);
         self.draw_item_fades(&d, later.fades, later.take_fades);
@@ -228,7 +229,7 @@ impl App {
         let outlines = self.draw_comps(d, t, later);
         self.draw_items(d, t, later);
         // Comps after the items in them.
-        later.outlines.extend(outlines);
+        later.outlines.extend(outlines.into_iter().map(|r| (r, 4.0)));
         if !t.track.has_takes() {
             for x in t.track.main_lane().crossfades() {
                 self.draw_crossfade(
@@ -248,7 +249,8 @@ impl App {
             self.draw_boundaries(&d.canvas(), t.track, t.y0, d.f.hover);
         }
         let zoned = d.z.lane_zone.map(|(id, _)| id);
-        self.draw_take_rows(&d.canvas(), &mut later.mesh, &mut later.hot, zoned, t.track, t.place, t.y0, t.colour);
+        let takes = self.draw_take_rows(&d.canvas(), &mut later.mesh, &mut later.hot, zoned, t.track, t.place, t.y0, t.colour);
+        later.outlines.extend(takes);
         self.draw_auto_rows(d, t);
     }
 
@@ -453,7 +455,7 @@ impl App {
         }
         if selected {
             // Outlined all round, along its rounded corners, over its waveform.
-            later.outlines.push(r);
+            later.outlines.push((r, 4.0));
         }
     }
 
