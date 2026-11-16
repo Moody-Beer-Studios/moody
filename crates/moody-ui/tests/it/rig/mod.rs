@@ -189,6 +189,15 @@ impl Rig {
         self.frame(vec![], NONE);
     }
 
+    /// Holds the pointer and the buttons as they are for `secs` of window time, a frame
+    /// every sixtieth of a second, as the window repaints while something moves.
+    pub fn hold(&mut self, secs: f64, modifiers: Modifiers) {
+        for _ in 0..(secs * 60.0).round() as usize {
+            self.app.advance_device(1.0 / 60.0);
+            self.frame(vec![], modifiers);
+        }
+    }
+
     /// As `wait`, and returns what the simulated output played meanwhile: interleaved
     /// stereo at 48 kHz.
     pub fn listen(&mut self, secs: f64) -> Vec<f32> {
@@ -242,11 +251,12 @@ impl Rig {
     }
 
     /// How far down the lanes track `row` is, `part` of its own row further: the rows are
-    /// not all as high as each other once a track has a height of its own.
+    /// not all as high as each other once a track has a height of its own. As they are
+    /// scrolled.
     pub fn down(&self, row: usize, part: f32) -> f32 {
         let l = self.app.layout();
         let (top, h) = l.rows.get(row).copied().unwrap_or((row as f32 * l.track_h, l.track_h));
-        top + part * h
+        top + part * h - l.scroll_y
     }
 
     /// A point in the header of the track on `row` at its lower edge, where its height is

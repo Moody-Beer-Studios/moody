@@ -282,7 +282,9 @@ impl App {
             return;
         }
         *moved = true;
-        let (band, base) = (Rect::from_two_pos(*at, p).intersect(lanes), base.clone());
+        // The anchor keeps its place in time and row when the view scrolls, also out of sight;
+        // the pointer's end is where it is in the lanes.
+        let (band, base) = (Rect::from_two_pos(*at, p.clamp(lanes.min, lanes.max)), base.clone());
         let (mut items, mut comps) = self.touched(band, lanes);
         if add {
             items.extend(base.0);

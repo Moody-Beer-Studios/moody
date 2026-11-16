@@ -29,6 +29,7 @@ mod zones;
 #[cfg(test)]
 pub(crate) use auto::AUTO_GESTURES;
 pub use auto::AutoRowLayout;
+pub(crate) use camera::{DragView, PAGE_AFTER_DRAG};
 pub use header::HeaderLayout;
 pub(crate) use meter::{draw_meter_on, part as meter_part};
 pub(crate) use zones::{CompHit, XZone, Zone, zone_at, zone_rect};

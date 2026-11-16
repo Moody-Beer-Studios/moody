@@ -755,6 +755,33 @@ impl App {
         self.lane.drag.as_ref().filter(|d| d.moved && d.rearranges()).and_then(|d| d.to)
     }
 
+    /// Whether a section, signature, key change or tempo point is held, and whether it has
+    /// been dragged.
+    pub(crate) fn lane_held(&self) -> (bool, bool) {
+        let l = &self.lane;
+        let held = [
+            l.drag.as_ref().map(|d| d.moved),
+            l.carry.as_ref().map(|c| c.moved),
+            l.key_carry.as_ref().map(|c| c.moved),
+            l.tempo_drag.as_ref().map(|d| d.moved),
+        ];
+        (held.iter().any(Option::is_some), held.contains(&Some(true)))
+    }
+
+    /// Puts where a lane drag was pressed at `x` of where it was: the view moved under it.
+    pub(crate) fn remap_lane_drags(&mut self, x: impl Fn(f32) -> f32) {
+        let l = &mut self.lane;
+        let ats = [
+            l.drag.as_mut().map(|d| &mut d.at),
+            l.carry.as_mut().map(|c| &mut c.at),
+            l.key_carry.as_mut().map(|c| &mut c.at),
+            l.tempo_drag.as_mut().map(|d| &mut d.at),
+        ];
+        for at in ats.into_iter().flatten() {
+            at.x = x(at.x);
+        }
+    }
+
     /// Escape: a region being dragged by its body stays where it is. Whether one was.
     pub(crate) fn cancel_section_drag(&mut self) -> bool {
         let dragging = self.lane.drag.as_ref().is_some_and(|d| d.moved && d.rearranges());

@@ -1,9 +1,9 @@
 //! The camera: zoom in time and in track height, scrolling, the middle-button pan and
 //! following the playhead.
 
-use super::Frame;
-use crate::app::App;
-use eframe::egui::{self, CursorIcon};
+use super::{Frame, Press, Zone};
+use crate::app::{App, SELECT};
+use eframe::egui::{self, CursorIcon, Pos2, Rect, Vec2, pos2, vec2};
 
 /// The timeline never ends before this, so there is room to record into.
 const MIN_EXTENT: f64 = 30.0;
@@ -11,6 +11,79 @@ const MIN_EXTENT: f64 = 30.0;
 /// How long the first notch of a wheel burst waits for a possible middle press, and how
 /// long after a middle release wheel notches are ignored. Seconds.
 const WHEEL_GUARD: f64 = 0.06;
+
+/// How long paging still waits once a press is let go, seconds: the eye sees where the
+/// thing let go landed before the view moves on to the playhead.
+pub(crate) const PAGE_AFTER_DRAG: f64 = 0.5;
+
+/// How far inside an edge of the lanes a drag begins to scroll the view, points.
+const EDGE_MARGIN: f32 = 24.0;
+/// How fast it scrolls for each point the pointer is into the margin or past the edge,
+/// points per second: 480 at the edge itself.
+const EDGE_SPEED: f32 = 20.0;
+/// The fastest it scrolls, points per second, reached 36 points past the edge.
+const EDGE_MAX: f32 = 1200.0;
+/// The longest step of time one frame scrolls for, seconds: a stalled frame does not jump.
+const EDGE_STEP: f64 = 1.0 / 20.0;
+
+/// The view under a press: held still against paging while the press lasts, and scrolled
+/// by a drag at the edges.
+#[derive(Default)]
+pub(crate) struct DragView {
+    /// Whether a press was held at the last frame.
+    pub(crate) held: bool,
+    /// Window time until which paging still waits after a press was let go.
+    pub(crate) until: f64,
+    pub(crate) edge: EdgeScroll,
+}
+
+/// A drag scrolling the view at the edges of a rect, smoothly: by time elapsed, faster the
+/// further the pointer is into the margin or past the edge.
+#[derive(Default)]
+pub(crate) struct EdgeScroll {
+    /// Where the pointer was pressed. The depth into a margin is counted from here when
+    /// that is nearer, so that a drag begun inside the margin scrolls only once it has
+    /// moved towards the edge, and gently at first.
+    origin: Option<Pos2>,
+    /// When it last scrolled, window time.
+    last: Option<f64>,
+}
+
+impl EdgeScroll {
+    /// For a press held at `p` in `rect`, whose drag may scroll `along` x and `across` y:
+    /// the speed, points per second (to the right and down are positive) after `open` has
+    /// kept what can still go that way, and the seconds since the last step. None while it
+    /// does not scroll. The first `p` of a press is where it was pressed; a `p` of None
+    /// ends the press.
+    pub(crate) fn step(
+        &mut self,
+        rect: Rect,
+        p: Option<Pos2>,
+        now: f64,
+        along: bool,
+        across: bool,
+        open: impl Fn(Vec2) -> Vec2,
+    ) -> Option<(Vec2, f32)> {
+        let Some(p) = p else {
+            *self = Self::default();
+            return None;
+        };
+        let o = *self.origin.get_or_insert(p);
+        let speed = |into: f32, moved: f32| (into.min(moved).max(0.0) * EDGE_SPEED).min(EDGE_MAX);
+        let axis = |on: bool, p: f32, o: f32, lo: f32, hi: f32| match on {
+            true => speed(p - (hi - EDGE_MARGIN), p - o) - speed(lo + EDGE_MARGIN - p, o - p),
+            false => 0.0,
+        };
+        let v = open(vec2(axis(along, p.x, o.x, rect.left(), rect.right()), axis(across, p.y, o.y, rect.top(), rect.bottom())));
+        if v == Vec2::ZERO {
+            self.last = None;
+            return None;
+        }
+        let dt = self.last.map_or(0.0, |last| (now - last).clamp(0.0, EDGE_STEP));
+        self.last = Some(now);
+        Some((v, dt as f32))
+    }
+}
 
 impl App {
     /// Zoom time around a fixed screen x so the content under it does not move.
@@ -68,16 +141,113 @@ impl App {
         true
     }
 
-    /// Moves the view by the frame's pinches, wheels and middle-button drag, then keeps it
-    /// on the content and, when it follows, on the playhead.
+    /// Moves the view by the frame's pinches, wheels, middle-button drag and a drag at the
+    /// lanes' edges, then keeps it on the content and, when it follows, on the playhead.
+    /// What a press holds in points is then moved with the view, so that it stays on the
+    /// same time and row.
     pub(super) fn camera(&mut self, ui: &egui::Ui, f: &Frame) {
         let content_end = self.session.project().composition(self.session.view().composition).map_or(0.0, |c| c.end());
         let end = content_end.max(self.cursor()).max(MIN_EXTENT);
         let view_w = f.lanes.width() as f64;
         self.min_pps = (view_w * 0.7 / end).min(20_000.0);
         self.pps = self.pps.max(self.min_pps);
-        let user_moved = self.steer(ui, f);
-        self.keep_in_view(f, end, user_moved);
+        let before = (self.scroll_t, self.scroll_y, self.pps);
+        // A press holds the view still against paging, and for a moment after it is let go.
+        let held = !matches!(self.press, Press::None) || self.lane_held().0;
+        if self.drag_view.held && !held {
+            self.drag_view.until = f.now + PAGE_AFTER_DRAG;
+        }
+        self.drag_view.held = held;
+        let paused = held || f.now < self.drag_view.until;
+        let mut user_moved = self.steer(ui, f);
+        user_moved |= self.scroll_at_edges(ui, f);
+        // Held, the playhead may be out of sight only because paging waits: a move that
+        // leaves time alone does not turn following off for that.
+        if paused && (self.scroll_t, self.pps) == (before.0, before.2) {
+            user_moved = false;
+        }
+        self.keep_in_view(f, end, user_moved, paused);
+        if held {
+            self.remap_press(f.lanes, before);
+        }
+    }
+
+    /// Which ways the press held scrolls the view at the lanes' edges once it is a drag:
+    /// along time, and across the rows.
+    fn edge_axes(&self) -> (bool, bool) {
+        match &self.press {
+            Press::Item { zone, moved: true, .. } | Press::Comp { zone, moved: true, .. } => {
+                (*zone != Zone::Gain, *zone == Zone::Body)
+            }
+            Press::Empty { moved: true, .. } => (self.tool == SELECT, self.tool == SELECT),
+            Press::TakeMove { moved: true, .. } => (true, true),
+            Press::Crossfade { moved: true, .. }
+            | Press::Range { moved: true, .. }
+            | Press::Swipe { moved: true, .. }
+            | Press::Boundary { moved: true, .. }
+            | Press::AutoPoints { moved: true, .. }
+            | Press::AutoDraw { moved: true, .. }
+            | Press::AutoRange { moved: true, .. }
+            | Press::Warp { moved: true, .. } => (true, false),
+            Press::None => (self.lane_held().1, false),
+            _ => (false, false),
+        }
+    }
+
+    /// A drag near or past the lanes' edges scrolls the view that way. Whether it did.
+    fn scroll_at_edges(&mut self, ui: &egui::Ui, f: &Frame) -> bool {
+        let (along, across) = self.edge_axes();
+        // From the press on, which is where the drag is measured from; it is taken later
+        // this frame.
+        let pressing = f.pressed || self.drag_view.held;
+        let pointer = f.hover.filter(|_| (f.down || f.pressed) && pressing && !self.mid_pan);
+        // Not before time zero, nor past the first or the last row.
+        let rows_end = (self.rows_height() - f.lanes.height()).max(0.0);
+        let (t, y) = (self.scroll_t, self.scroll_y);
+        let open = |v: Vec2| {
+            let (x_open, y_open) = (v.x > 0.0 || t > 0.0, if v.y < 0.0 { y > 0.0 } else { y < rows_end });
+            vec2(if x_open { v.x } else { 0.0 }, if y_open { v.y } else { 0.0 })
+        };
+        let Some((v, dt)) = self.drag_view.edge.step(f.lanes, pointer, f.now, along, across, open) else { return false };
+        // It goes on while the pointer rests in the margin, with no events to wake it.
+        ui.ctx().request_repaint();
+        self.scroll_t = (self.scroll_t + (v.x * dt) as f64 / self.pps).max(0.0);
+        self.scroll_y = (self.scroll_y + v.y * dt).clamp(0.0, rows_end.max(self.scroll_y));
+        true
+    }
+
+    /// Puts the points a press holds where the same time and row are now that the view has
+    /// moved from `before` (scroll in time, down the rows, zoom): the drags measure the
+    /// pointer from them, so the thing dragged stays under it.
+    fn remap_press(&mut self, lanes: Rect, before: (f64, f32, f64)) {
+        let (t0, y0, pps0) = before;
+        let (t1, y1, pps1) = (self.scroll_t, self.scroll_y, self.pps);
+        if (t0, y0, pps0) == (t1, y1, pps1) {
+            return;
+        }
+        let x = |x: f32| lanes.left() + ((t0 - t1 + (x - lanes.left()) as f64 / pps0) * pps1) as f32;
+        let y = |y: f32| y + y0 - y1;
+        let both = |p: &mut Pos2| *p = pos2(x(p.x), y(p.y));
+        match &mut self.press {
+            Press::Item { at, .. }
+            | Press::Comp { at, .. }
+            | Press::Crossfade { at, .. }
+            | Press::Empty { at, .. }
+            | Press::TakeMove { at, .. }
+            | Press::Swipe { at, .. }
+            | Press::Boundary { grab: at, .. }
+            | Press::AutoPoints { at, .. }
+            | Press::AutoDraw { at, .. }
+            | Press::AutoRange { at, .. }
+            | Press::AutoBend { at, .. }
+            | Press::AutoEmpty { at }
+            | Press::Warp { at, .. } => both(at),
+            // In the ruler, which does not scroll down.
+            Press::Range { at, .. } => at.x = x(at.x),
+            // Of the headers and the grips, which do not move with time.
+            Press::None | Press::Header { .. } | Press::Grip { .. } | Press::TempoGrip { .. } => {}
+        }
+        self.remap_lane_drags(x);
     }
 
     /// The user's own moves of the view this frame; whether there were any.
@@ -167,8 +337,9 @@ impl App {
         user_moved
     }
 
-    /// Keeps the view on the content, which ends at `end`, and pages to the playhead.
-    fn keep_in_view(&mut self, f: &Frame, end: f64, user_moved: bool) {
+    /// Keeps the view on the content, which ends at `end`, and pages to the playhead unless
+    /// `paused` by a press.
+    fn keep_in_view(&mut self, f: &Frame, end: f64, user_moved: bool, paused: bool) {
         let view_w = f.lanes.width() as f64;
         self.view_h = f.lanes.height();
         let total_h = self.rows_height();
@@ -190,7 +361,10 @@ impl App {
         if self.reveal {
             self.follow = true;
         }
-        if (self.playing || self.reveal) && self.follow && !self.mid_pan && (playhead_x > view_w * 0.95 || playhead_x < 0.0) {
+        // A press holds the view still: a page under a drag would move what is dragged, or
+        // the place it is dragged to, away from the hand. A reveal is asked for, and goes.
+        let paging = (self.playing && !paused) || self.reveal;
+        if paging && self.follow && !self.mid_pan && (playhead_x > view_w * 0.95 || playhead_x < 0.0) {
             // Leaving to the right the playhead comes in near the left edge; leaving to the
             // left, near the right one, and never before time zero.
             self.scroll_t = match playhead_x < 0.0 {

@@ -212,6 +212,10 @@ impl App {
             }
         }
         self.follow_zone_grip(pointer);
+        // From the press on: the press is taken above.
+        let held = !matches!(self.editor.press, EdPress::None);
+        self.editor_edge_scroll(ui, &layout, pointer.hover.filter(|_| pointer.down && held), pointer.now);
+        let layout = self.editor_layout_in(zone);
         if let (true, Some(p)) = (pointer.down, pointer.hover) {
             self.editor_drag(p, &layout, mods);
         }
@@ -233,6 +237,22 @@ impl App {
         };
         if let Some(icon) = icon {
             ui.ctx().set_cursor_icon(icon);
+        }
+    }
+
+    /// A drag of notes near or past the sides of the roll scrolls it that way, as a drag
+    /// does in the timeline; where it was pressed moves with the view, so the notes stay
+    /// under the pointer.
+    fn editor_edge_scroll(&mut self, ui: &egui::Ui, layout: &EditorLayout, p: Option<Pos2>, now: f64) {
+        let along = matches!(self.editor.press, EdPress::Notes { moved: true, .. });
+        let t = self.editor.scroll_t;
+        let open = |v: egui::Vec2| egui::vec2(if v.x < 0.0 && t <= 0.0 { 0.0 } else { v.x }, 0.0);
+        let Some((v, dt)) = self.editor.view.edge.step(layout.notes, p, now, along, false, open) else { return };
+        ui.ctx().request_repaint();
+        self.editor.scroll_t = (t + (v.x * dt) as f64 / self.editor.pps).max(0.0);
+        let dx = ((self.editor.scroll_t - t) * self.editor.pps) as f32;
+        if let EdPress::Notes { at, .. } = &mut self.editor.press {
+            at.x -= dx;
         }
     }
 

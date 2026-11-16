@@ -68,6 +68,11 @@ pub(crate) struct EditorPanel {
     /// The playhead's place on screen and its time last frame, to page when it crosses the
     /// line or jumps back out of sight.
     last_x: Option<(f32, f64)>,
+    /// The view under a press: held against paging, scrolled at the sides by a drag of notes.
+    view: crate::timeline::DragView,
+    /// The playhead crossed the paging line, or jumped back out of sight, while a press held
+    /// the view: it is paged to once the press is let go.
+    owed: bool,
     /// What a drag says while it is held: the pitch and where, or a velocity.
     label: Option<String>,
     /// The key's chooser is open under its button.
@@ -92,6 +97,8 @@ impl Default for EditorPanel {
             item_click: DoubleClick::default(),
             strength: 100,
             last_x: None,
+            view: Default::default(),
+            owed: false,
             label: None,
             key_menu: false,
             maps: DrumMaps::default(),
@@ -569,7 +576,7 @@ impl App {
             }
         }
         self.editor_pointer(ui, zone);
-        self.editor_follow(zone);
+        self.editor_follow(zone, ui.input(|i| i.time));
         let layout = self.editor_layout_in(zone);
         self.draw_editor(painter, &layout, ui.input(|i| i.pointer.hover_pos()));
     }
@@ -578,14 +585,28 @@ impl App {
     /// crosses the line near its right edge, and never glides. A playhead that jumps back
     /// out of sight, as at a loop's end, is paged to as well; one the user scrolled away
     /// from is left alone, as its time went on.
-    fn editor_follow(&mut self, zone: Rect) {
+    ///
+    /// A press holds the view still, as the timeline's, and for a moment after it is let
+    /// go; a page it held back is made then, if the playhead is still out of sight.
+    fn editor_follow(&mut self, zone: Rect, time: f64) {
+        let held = !matches!(self.editor.press, EdPress::None);
+        let view = &mut self.editor.view;
+        if view.held && !held {
+            view.until = time + crate::timeline::PAGE_AFTER_DRAG;
+        }
+        view.held = held;
+        let paused = held || time < view.until;
         let layout = self.editor_layout_in(zone);
         let (x, now) = (layout.x_of(self.cursor()), self.cursor());
         let line = layout.notes.left() + layout.notes.width() * 0.95;
         let crossed = self.editor.last_x.is_some_and(|(last, _)| last < line) && x >= line;
         let seen = |last: f32| last >= layout.notes.left() && last <= layout.notes.right();
         let back = self.editor.last_x.is_some_and(|(last, then)| now < then && seen(last)) && x < layout.notes.left();
-        if self.playing && (crossed || back) {
+        let out = x >= line || x < layout.notes.left();
+        let owed = std::mem::take(&mut self.editor.owed) && out && self.playing;
+        if paused {
+            self.editor.owed = owed || (self.playing && (crossed || back));
+        } else if self.playing && (crossed || back || owed) {
             self.editor.scroll_t = (now - 0.05 * layout.notes.width() as f64 / self.editor.pps).max(0.0);
         }
         self.editor.last_x = Some((layout.x_of(now), now));

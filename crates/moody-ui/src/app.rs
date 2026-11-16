@@ -451,6 +451,8 @@ pub struct App {
     pub(crate) view_dur: f64,
     pub(crate) view_h: f32,
     pub(crate) mid_pan: bool,
+    /// The view under a press: held against paging, scrolled at the edges by a drag.
+    pub(crate) drag_view: crate::timeline::DragView,
     pub(crate) wheel_pending: Option<(f64, egui::Vec2, egui::Modifiers, f32, f32)>,
     pub(crate) last_phys_wheel: f64,
     pub(crate) mid_released_at: f64,
@@ -590,6 +592,7 @@ impl App {
             view_dur: 100.0,
             view_h: 600.0,
             mid_pan: false,
+            drag_view: Default::default(),
             wheel_pending: None,
             last_phys_wheel: -1.0,
             mid_released_at: -1.0,
@@ -2450,6 +2453,8 @@ pub struct Layout {
     pub pps: f64,
     /// The time at the left edge of the lanes.
     pub scroll_t: f64,
+    /// How far down the rows the lanes are scrolled, points.
+    pub scroll_y: f32,
     pub track_h: f32,
     /// Where each shown track's own row is, from the top of the lanes before scrolling:
     /// its top and its height, which is `track_h` unless the track has one of its own.
@@ -2515,6 +2520,7 @@ impl App {
             tempo: self.tempo_rect(self.lanes),
             pps: self.pps,
             scroll_t: self.scroll_t,
+            scroll_y: self.scroll_y,
             track_h: self.track_h,
             rows: self.track_rows().iter().map(|r| (r.top, r.h)).collect(),
             sub_h: self.sub_h(),

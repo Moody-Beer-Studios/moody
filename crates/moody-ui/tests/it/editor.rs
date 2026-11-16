@@ -25,10 +25,14 @@ fn chords() -> Clip {
 /// A window with an audio track and an instrument track "Keys" holding a MIDI item of
 /// `clip` from 0 for four bars, selected, with the Editor open on it.
 fn keys(test: &str, clip: Clip) -> (Rig, ItemId) {
-    let mut rig = Rig::with_tracks(test, &["audio"]);
+    keys_on(Rig::with_tracks(test, &["audio"]), clip, 4.0 * BAR)
+}
+
+/// As `keys`, in `rig`, with an item `len` seconds long.
+fn keys_on(mut rig: Rig, clip: Clip, len: f64) -> (Rig, ItemId) {
     rig.app.session_mut().run("track.add_instrument", json!({ "kind": "", "name": "Keys" })).unwrap();
     let lane = rig.tracks()[1].lanes[0].id;
-    let item = Item::new_midi(clip, 0.0, 4.0 * BAR);
+    let item = Item::new_midi(clip, 0.0, len);
     let id = item.id;
     rig.app.session_mut().edit("Add", |t| t.apply(Op::InsertItem { lane, item })).unwrap();
     rig.app.session_mut().view_mut().selection.items = [id].into();
@@ -363,6 +367,51 @@ fn the_editor_pages_back_to_a_playhead_that_a_loop_took_out_of_sight() {
     rig.playhead_to(from);
     rig.frame(vec![], NONE);
     assert!(shown(&rig), "the playhead is at {} of {:?}", rig.editor().x_of(rig.cursor()), rig.editor().notes);
+}
+
+#[test]
+fn a_held_note_holds_the_roll_still_while_playing_until_it_is_let_go() {
+    let test = "editor-hold";
+    let (mut rig, _) = keys_on(Rig::simulated(test, vec![wav(&format!("{test}-audio.wav"))]), chords(), 4.0 * BAR);
+    let first = |rig: &Rig| rig.editor().time_at(rig.editor().notes.left());
+    let start = first(&rig);
+    let e = rig.editor();
+    let line = e.time_at(e.notes.left() + 0.95 * e.notes.width());
+    rig.playhead_to(line - 0.2);
+    rig.key(Key::Space, NONE);
+    let from = rig.on_note(0);
+    rig.press(from, NONE);
+    rig.move_to(from + vec2(0.0, -30.0), NONE);
+    while rig.cursor() < line + 0.5 {
+        rig.wait(0.1);
+        assert_eq!(first(&rig), start, "the roll holds still under the press at {}", rig.cursor());
+    }
+    rig.release(from + vec2(0.0, -30.0), NONE);
+    rig.wait(0.1);
+    assert_eq!(first(&rig), start, "a moment to see where it landed");
+    rig.wait(0.5);
+    assert!(first(&rig) > start && first(&rig) < rig.cursor(), "then it pages to the playhead");
+}
+
+#[test]
+fn a_note_dragged_to_the_side_of_the_roll_scrolls_it_and_lands_under_the_pointer() {
+    let (mut rig, id) = keys_on(Rig::with_tracks("editor-edge", &["audio"]), chords(), 16.0 * BAR);
+    let first = |rig: &Rig| rig.editor().time_at(rig.editor().notes.left());
+    let start = first(&rig);
+    let from = rig.in_editor(1.0, 60);
+    let edge = Pos2::new(rig.editor().notes.right() - 4.0, from.y);
+    rig.press(from, NONE);
+    rig.move_to(from + vec2(100.0, 0.0), NONE);
+    rig.move_to(edge, NONE);
+    rig.hold(1.0, NONE);
+    assert!(first(&rig) > start + 2.0, "the roll scrolled from {start} to {}", first(&rig));
+    rig.release(edge, NONE);
+    // Pressed a second into the note, on the grid near the pointer less that second.
+    let want = rig.editor().time_at(edge.x) - 1.0;
+    let moved = rig.notes_of(id).into_iter().find(|n| (n.2, n.3) == (60, 110)).unwrap();
+    let got = moved.0 as f64 / PPQ as f64 * 0.5;
+    assert!((got - want).abs() < 0.13, "at {got} for {want}");
+    assert_eq!(rig.undo_title().as_deref(), Some("Move notes"));
 }
 
 #[test]

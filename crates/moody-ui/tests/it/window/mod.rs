@@ -28,6 +28,7 @@ mod takes;
 mod tracks;
 mod transients;
 mod transport;
+mod view;
 mod visibility;
 
 fn shortcut_of_undo_is_a_key(rig: &Rig) -> bool {
