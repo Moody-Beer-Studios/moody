@@ -61,14 +61,14 @@ fn a_swipe_there_and_back_leaves_the_pieces_as_they_were_where_no_other_lane_cha
     let (tr, next) = p.tr(GUITAR);
     let (one, three) = (lane(tr, 0), lane(tr, 2));
     // The long take over the second punch, and the second punch again.
-    tr.activate(one, bar(5.0), bar(7.0), true, next);
+    tr.activate(one, bar(5.0), bar(7.0), true, true, next);
     assert_eq!(tr.lanes[0].items.len(), 3, "the long take is whole from bar 1 to 11 again");
-    tr.activate(three, bar(5.0), bar(7.0), true, next);
+    tr.activate(three, bar(5.0), bar(7.0), true, true, next);
     assert_eq!(shape(tr), shape(&before));
     // Half of the punch and back: the cut in the middle goes again.
-    tr.activate(one, bar(5.0), bar(6.0), true, next);
+    tr.activate(one, bar(5.0), bar(6.0), true, true, next);
     assert_eq!(tr.items().count(), before.items().count() + 2, "both punches are cut at bar 6; the long take ends there");
-    tr.activate(three, bar(5.0), bar(6.0), true, next);
+    tr.activate(three, bar(5.0), bar(6.0), true, true, next);
     assert_eq!(shape(tr), shape(&before));
 }
 
@@ -78,9 +78,9 @@ fn a_swipe_there_and_back_leaves_a_cut_on_the_lanes_that_were_whole_where_anothe
     let before = p.tracks[VOCAL].clone();
     let (tr, next) = p.tr(VOCAL);
     let (one, two) = (lane(tr, 0), lane(tr, 1));
-    tr.activate(one, bar(1.0), bar(3.0), true, next);
+    tr.activate(one, bar(1.0), bar(3.0), true, true, next);
     assert_eq!(heard(tr, bar(2.0))[0].0, 4, "take 1 plays over the first line");
-    tr.activate(two, bar(1.0), bar(3.0), true, next);
+    tr.activate(two, bar(1.0), bar(3.0), true, true, next);
     for n in 0..200 {
         let t = 1.03 + n as f64 * 0.1;
         assert_eq!(heard(tr, t), heard(&before, t), "what is heard is what was heard");
@@ -98,7 +98,7 @@ fn a_choice_changes_nothing_that_is_heard_outside_its_range() {
     let before = p.tracks[VOCAL].clone();
     let (tr, next) = p.tr(VOCAL);
     let one = lane(tr, 0);
-    tr.activate(one, bar(3.5), bar(4.0), true, next);
+    tr.activate(one, bar(3.5), bar(4.0), true, true, next);
     for n in 0..220 {
         let t = bar(0.5) + n as f64 * 0.1 + 0.033;
         if t < bar(3.5) || t > bar(4.0) {
@@ -119,7 +119,7 @@ fn a_crossfade_at_a_cut_survives_another_choice_for_the_piece_beside_it() {
     // The first punch instead of the second: it takes over the reach of the one it replaces.
     let first = tr.lanes[1].items[0].clone();
     let two = lane(tr, 1);
-    tr.activate(two, first.start, first.end(), false, next);
+    tr.activate(two, first.start, first.end(), false, true, next);
     let cuts = tr.cuts();
     assert_eq!(cuts.len(), 4);
     assert!((cuts[0].at - bar(5.0)).abs() < NEAR && (cuts[0].fade - 0.1).abs() < NEAR, "{cuts:?}");
@@ -200,7 +200,7 @@ fn no_sequence_of_operations_breaks_an_invariant_or_makes_a_choice_reach_outside
                 0 => {
                     let lane = tr.lanes[rng.below(tr.lanes.len())].id;
                     let grid = rng.below(2) == 0;
-                    tr.activate(lane, a, b, grid, next);
+                    tr.activate(lane, a, b, grid, grid || rng.below(2) == 0, next);
                     // Outside the range, and the reach of a crossfade around it, nothing changed.
                     for n in 0..160 {
                         let t = n as f64 * 0.25 + 0.06;
@@ -246,7 +246,6 @@ fn no_sequence_of_operations_breaks_an_invariant_or_makes_a_choice_reach_outside
                 9 => {
                     if tr.items().count() < 60 {
                         let some: Vec<Id> = ids.iter().copied().filter(|_| rng.below(3) == 0).collect();
-                        tr.group(&some, next);
                         tr.copy(&some, 4.0, next);
                     }
                 }
@@ -266,6 +265,103 @@ fn no_sequence_of_operations_breaks_an_invariant_or_makes_a_choice_reach_outside
                 }
             }
             assert_eq!(p.check(), Ok(()), "seed {seed} step {step} op {op}");
+        }
+    }
+}
+
+#[test]
+fn the_row_marks_where_lanes_overlap_but_not_a_crossfade_and_shows_what_does_not_play_where_nothing_does() {
+    let mut p = demo::empty(&bank());
+    let (tr, next) = p.tr(VOCAL);
+    let one = tr.record(bar(1.0), bar(5.0), 4, 52.0, next);
+    let two = tr.record(bar(2.0), bar(3.0), 5, 52.0, next);
+    assert_eq!(tr.stacked(OVERHANG), vec![(bar(2.0), bar(3.0))], "take 2 over take 1");
+    assert!(tr.ghosts().is_empty(), "something plays everywhere");
+    // A take beside take 1, and a crossfade between them: an overlap, not something to choose.
+    tr.record(bar(5.0), bar(7.0), 6, 52.0, next);
+    let cut = *tr.cuts().iter().find(|c| (c.at - bar(5.0)).abs() < 1e-6).unwrap();
+    tr.set_cut_fade(cut.left, cut.right, 0.2);
+    assert!(tr.cuts().iter().any(|c| c.fade > 0.19));
+    assert_eq!(tr.stacked(OVERHANG), vec![(bar(2.0), bar(3.0))]);
+    // Take 2 silenced: what lies beneath it shows on the row in its place.
+    tr.item_mut(two).unwrap().active = false;
+    let ghosts: Vec<(Id, f64, f64)> = tr.ghosts().iter().map(|(i, a, b)| (i.id, *a, *b)).collect();
+    assert_eq!(ghosts.len(), 1);
+    assert_ne!(ghosts[0].0, two, "the first lane's piece is shown, not take 2");
+    let _ = one;
+}
+
+/// Where active pieces pile up: one longer than a few milliseconds inside another, or three
+/// over one moment.
+fn piled(tr: &Track) -> Option<String> {
+    let act: Vec<&Item> = tr.items().filter(|i| i.active).collect();
+    for x in &act {
+        for y in &act {
+            if x.id != y.id && x.start >= y.start - NEAR && x.end() <= y.end() + NEAR && x.len > 0.03 {
+                return Some(format!("{} {}..{} inside {} {}..{}", x.name, x.start, x.end(), y.name, y.start, y.end()));
+            }
+        }
+        let at = x.start + 1e-5;
+        let n = act.iter().filter(|y| y.start <= at && y.end() > at).count();
+        if n >= 3 {
+            return Some(format!("{n} play at {at}"));
+        }
+    }
+    None
+}
+
+/// The first round of observations: a double-click beside a crossfade left a sliver of the
+/// neighbour playing inside the chosen piece (`OBSERVATIONS.md`, the picture).
+#[test]
+fn a_choice_beside_a_crossfade_leaves_no_piece_playing_inside_another() {
+    let mut p = demo::empty(&bank());
+    let (tr, next) = p.tr(VOCAL);
+    tr.record(bar(1.0), bar(9.0), 4, 52.0, next);
+    let two = tr.record(bar(5.0), bar(7.0), 5, 52.0, next);
+    let cut = *tr.cuts().iter().find(|c| c.left == two).unwrap();
+    tr.set_cut_fade(cut.left, cut.right, 0.2);
+    // The long take's piece beneath take 2 overlaps its own next piece by the crossfade.
+    let under = tr.items().find(|i| !i.active).unwrap().id;
+    tr.choose(under, next);
+    assert_eq!(piled(tr), None);
+    tr.choose(two, next);
+    assert_eq!(piled(tr), None);
+
+    // And at random, between every other kind of choice and edit.
+    let bank = bank();
+    for seed in 1..=200u64 {
+        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut p = demo::session(&bank);
+        for step in 0..60 {
+            let (tr, next) = p.tr(rng.below(2));
+            let ids: Vec<Id> = tr.items().map(|i| i.id).collect();
+            let id = ids[rng.below(ids.len())];
+            let (a, b) = {
+                let (a, b) = (rng.below(4000) as f64 / 100.0, rng.below(4000) as f64 / 100.0);
+                (a.min(b), a.max(b) + 0.25)
+            };
+            match rng.below(5) {
+                0 => {
+                    let lane = tr.lanes[rng.below(tr.lanes.len())].id;
+                    tr.activate(lane, a, b, true, true, next);
+                }
+                1 => {
+                    let source = tr.next_source();
+                    tr.record(a, b.min(a + 6.0), source, 52.0, next);
+                }
+                2 => {
+                    if let Some(c) = tr.cuts().get(rng.below(4)).copied() {
+                        tr.set_cut_fade(c.left, c.right, rng.below(25) as f64 * 0.01);
+                    }
+                }
+                3 => tr.item_mut(id).unwrap().active = false,
+                _ => {
+                    if piled(tr).is_none() {
+                        tr.choose(id, next);
+                        assert_eq!(piled(tr), None, "seed {seed} step {step}: a choice of {id}");
+                    }
+                }
+            }
         }
     }
 }

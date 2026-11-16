@@ -32,16 +32,11 @@ const PALETTE: [[u8; 3]; 6] =
 pub enum Tool {
     Select,
     Split,
-    Range,
     Comp,
 }
 
-const TOOLS: [(Tool, &str, Key); 4] = [
-    (Tool::Select, "Select", Key::Num1),
-    (Tool::Split, "Split", Key::Num2),
-    (Tool::Range, "Range", Key::Num3),
-    (Tool::Comp, "Comp", Key::Num4),
-];
+const TOOLS: [(Tool, &str, Key); 3] =
+    [(Tool::Select, "Select", Key::Num1), (Tool::Split, "Split", Key::Num2), (Tool::Comp, "Comp", Key::Num3)];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Zone {
@@ -84,11 +79,6 @@ pub enum Hit {
         left: Id,
         right: Id,
     },
-    /// The strip of a group, above the track's row.
-    Strip {
-        track: usize,
-        group: Id,
-    },
     Lane {
         track: usize,
         lane: Id,
@@ -116,7 +106,6 @@ enum Drag {
     Swipe {
         lane: Id,
     },
-    Range,
     Locators,
     /// A rubber band from empty space: selects what it touches on the pressed track.
     Band,
@@ -161,7 +150,7 @@ impl Layout {
         self.scroll_t + (x - self.lanes.left()) as f64 / self.pps
     }
 
-    /// The strip above a track's row, where its groups are.
+    /// The strip above a track's row: what lies beneath it on the lanes is marked there.
     pub fn strip_y(&self, track: usize) -> (f32, f32) {
         let top = self.rows[track].0;
         (top + 2.0, top + 2.0 + STRIP_H)
@@ -308,8 +297,6 @@ pub struct App {
     pub cur_track: usize,
     /// Per track, whether its lanes are shown.
     pub open: Vec<bool>,
-    /// A stretch of one track, made with the Range tool: G makes a group of it.
-    pub range: Option<(usize, f64, f64)>,
     /// The left and right locator, and whether recording only happens between them.
     pub loc: (f64, f64),
     pub punch: bool,
@@ -347,7 +334,7 @@ pub struct App {
 
 impl App {
     pub fn new(proj: Project, bank: Arc<Bank>) -> Self {
-        let open = vec![true; proj.tracks.len()];
+        let open = proj.tracks.iter().map(|t| t.lanes.len() > 1).collect();
         Self {
             proj,
             bank,
@@ -363,7 +350,6 @@ impl App {
             band: None,
             cur_track: 0,
             open,
-            range: None,
             loc: (5.0 * BAR, 7.0 * BAR),
             punch: false,
             rec: None,
@@ -506,18 +492,28 @@ impl App {
             return;
         }
         let mut made = 0;
+        let lanes = self.proj.tracks[track].lanes.len();
         self.edit(|p| {
             let len = p.source_lens[source];
             let (tr, next) = p.tr(track);
             made = tr.record(a, b, source, len, next);
         });
-        self.open[track] = true;
+        self.show_new_lanes(track, lanes);
         self.sel = Sel { track, ids: vec![made] };
         let lane = self.proj.tracks[track].lane_of(made).map_or(0, |k| k + 1);
         self.note = format!(
             "Recorded on lane {lane}: it plays where it lies, and what played there was cut at its ends and made inactive."
         );
         self.note += &saved;
+    }
+
+    /// The lanes of a track show when it gained one and has more than one: a first take is
+    /// only what plays, and needs no lanes.
+    fn show_new_lanes(&mut self, track: usize, before: usize) {
+        let lanes = self.proj.tracks[track].lanes.len();
+        if lanes > before && lanes > 1 {
+            self.open[track] = true;
+        }
     }
 
     /// What the input gave, as a source in the bank, on the project's timeline where it
@@ -650,39 +646,6 @@ impl App {
         });
     }
 
-    /// G: a group of the range (every lane, cut at its ends) or of the selection.
-    pub fn group(&mut self) {
-        if let Some((track, a, b)) = self.range.take() {
-            let mut made = None;
-            self.edit(|p| {
-                let (tr, next) = p.tr(track);
-                made = tr.group_range(a, b, next);
-            });
-            if let Some(g) = made {
-                self.sel = Sel { track, ids: self.proj.tracks[track].members(g) };
-                self.note =
-                    "A group of everything in the range, on every lane: its strip above the track moves it (alt: copies it)."
-                        .into();
-            }
-        } else if !self.sel.ids.is_empty() {
-            let Sel { track, ids } = self.sel.clone();
-            self.edit(|p| {
-                let (tr, next) = p.tr(track);
-                tr.group(&ids, next);
-            });
-            self.note = "A group of the selected items: its strip above the track moves it (alt: copies it).".into();
-        }
-    }
-
-    pub fn ungroup(&mut self) {
-        let Sel { track, ids } = self.sel.clone();
-        self.edit(|p| {
-            let tr = &mut p.tracks[track];
-            let groups: Vec<Id> = ids.iter().filter_map(|id| tr.item(*id).and_then(|i| i.group)).collect();
-            groups.into_iter().for_each(|g| tr.ungroup(g));
-        });
-    }
-
     /// M: the selected pieces play or do not. Making one play displaces what played there;
     /// making one silent leaves silence, nothing else comes up.
     pub fn toggle_active(&mut self) {
@@ -691,14 +654,10 @@ impl App {
             let (tr, next) = p.tr(track);
             let all_active = ids.iter().all(|id| tr.item(*id).is_some_and(|i| i.active));
             for id in ids {
-                let Some((lane, start, end)) = tr.lane_of(id).zip(tr.item(id)).map(|(k, i)| (tr.lanes[k].id, i.start, i.end()))
-                else {
-                    continue;
-                };
                 if all_active {
                     tr.item_mut(id).unwrap().active = false;
                 } else {
-                    tr.activate(lane, start, end, false, next);
+                    tr.choose(id, next);
                 }
             }
         });
@@ -719,7 +678,7 @@ impl App {
         let tr = &self.proj.tracks[track];
         let sounding: Vec<&Item> = tr.items().filter(|i| ids.contains(&i.id) && i.active).collect();
         if sounding.is_empty() {
-            self.note = "Nothing to flatten: select the pieces first (a group's strip, or cmd-A).".into();
+            self.note = "Nothing to flatten: select the pieces first (a rubber band, or cmd-A).".into();
             return;
         }
         let a = sounding.iter().map(|i| i.start).fold(f64::MAX, f64::min);
@@ -749,7 +708,6 @@ impl App {
                 fade_in: 0.0,
                 fade_out: 0.0,
                 active: true,
-                group: None,
                 lo: 0.0,
                 hi: b - a,
             };
@@ -808,16 +766,11 @@ impl App {
                 }
                 Key::L => self.open[self.cur_track] = !self.open[self.cur_track],
                 Key::S => self.split_at_playhead(),
-                Key::G => self.group(),
-                Key::U => self.ungroup(),
                 Key::M => self.toggle_active(),
                 Key::K => self.clean_up(),
                 Key::F => self.flatten(),
                 Key::Delete | Key::Backspace => self.delete(),
-                Key::Escape => {
-                    self.range = None;
-                    self.sel.ids.clear();
-                }
+                Key::Escape => self.sel.ids.clear(),
                 _ => {}
             }
         }
@@ -946,15 +899,18 @@ impl App {
         }
         let (s0, s1) = l.strip_y(track);
         if p.y >= s0 && p.y <= s1 + 1.0 {
-            let t = l.t(p.x);
-            let group = tr.groups.iter().find(|g| tr.group_extent(g.id).is_some_and(|(a, b)| t >= a && t <= b));
-            return group.map_or(Hit::Track { track }, |g| Hit::Strip { track, group: g.id });
+            return Hit::Track { track };
         }
         if let Some(cut) = tr.cuts().iter().find(|c| (l.x(c.at) - p.x).abs() <= 5.0) {
             return Hit::Cut { track, left: cut.left, right: cut.right };
         }
-        match tr.sounding().iter().rev().find(|it| l.row_rect(track, it).contains(p)) {
-            Some(it) => Hit::Item { track, id: it.id, zone: zone_at(l.row_rect(track, it), p), row: true },
+        if let Some(it) = tr.sounding().iter().rev().find(|it| l.row_rect(track, it).contains(p)) {
+            return Hit::Item { track, id: it.id, zone: zone_at(l.row_rect(track, it), p), row: true };
+        }
+        // A piece that does not play, shown where nothing does: its edges there may not be
+        // its own, so only its body is taken.
+        match tr.ghosts().into_iter().find(|(_, a, b)| l.rect(*a, *b, l.track_y(track)).contains(p)) {
+            Some((it, ..)) => Hit::Item { track, id: it.id, zone: Zone::Body, row: true },
             None => Hit::Track { track },
         }
     }
@@ -969,13 +925,6 @@ impl App {
                     Drag::Cut
                 }
             }
-            (Tool::Select, Hit::Strip { .. }) => {
-                if mods.alt {
-                    Drag::Copy
-                } else {
-                    Drag::Move
-                }
-            }
             (Tool::Select, Hit::Item { zone, .. }) => match zone {
                 Zone::Body if mods.alt => Drag::Copy,
                 Zone::Body if mods.ctrl => Drag::Slip,
@@ -988,9 +937,6 @@ impl App {
                 Zone::FadeOut => Drag::FadeOut,
                 Zone::Gain => Drag::Gain,
             },
-            (Tool::Range, Hit::Item { .. } | Hit::Cut { .. } | Hit::Strip { .. } | Hit::Lane { .. } | Hit::Track { .. }) => {
-                Drag::Range
-            }
             (Tool::Comp, Hit::Item { track, id, row: false, .. }) => {
                 let tr = &self.proj.tracks[track];
                 tr.lane_of(id).map_or(Drag::None, |k| Drag::Swipe { lane: tr.lanes[k].id })
@@ -1018,19 +964,20 @@ impl App {
             (Hit::Cut { .. }, _) => {
                 "A cut: drag moves it (both pieces, and the inactive pieces cut there). Alt-drag: crossfade.".into()
             }
-            (Hit::Strip { .. }, _) => "A group: click selects its pieces, drag moves them all, alt-drag copies them all.".into(),
             (Hit::Item { track, id, row, .. }, _) => {
                 let tr = &self.proj.tracks[track];
                 let Some(it) = tr.item(id) else { return String::new() };
                 let lane = tr.lane_of(id).map_or(0, |k| k + 1);
                 let what = match (self.tool, drag) {
                     (Tool::Split, _) => "click cuts this piece here (alt: every lane)".to_string(),
-                    (Tool::Range, _) => "drag a range over the track; G makes a group of it".to_string(),
                     (Tool::Comp, _) if row => "what plays; choose in the lanes beneath".to_string(),
                     (Tool::Comp, _) => {
                         "click: this piece plays; drag along the lane: this lane plays over the stretch".to_string()
                     }
-                    (_, Drag::Move) => "drag moves (alt: copy, ctrl: slip); double-click in a lane: this piece plays".to_string(),
+                    (_, Drag::Move) if row => {
+                        "drag moves (alt: copy, ctrl: slip), also onto another track; double-click: the lanes".to_string()
+                    }
+                    (_, Drag::Move) => "drag moves (alt: copy, ctrl: slip), also onto another track; double-click: it plays, and again: glued to its neighbours".to_string(),
                     (_, d) => format!("{d:?}").to_lowercase(),
                 };
                 format!("{} on lane {lane}, {}: {what}", it.name, if it.active { "plays" } else { "inactive" })
@@ -1057,7 +1004,7 @@ impl App {
         let t = self.layout.t(p.x);
         let dt = t - press.t;
         let track = press.track;
-        if !matches!(press.drag, Drag::Range | Drag::Locators | Drag::None) {
+        if !matches!(press.drag, Drag::Locators | Drag::None) {
             self.proj = press.before.clone();
         }
         let grabbed = match press.hit {
@@ -1072,10 +1019,28 @@ impl App {
             Drag::None => {}
             Drag::Move | Drag::Copy => {
                 let d = self.snapped(press.anchor + dt, snap) - press.anchor;
+                let to = self.track_at(p.y).unwrap_or(track);
                 let (tr, next) = self.proj.tr(track);
                 let first = tr.items().filter(|i| press.ids.contains(&i.id)).map(|i| i.start).fold(f64::MAX, f64::min);
                 let d = d.max(-first);
+                if to != track {
+                    // Onto another track: there they land as a recording would, on the first
+                    // lane free where they lie.
+                    let mut items = if press.drag == Drag::Move {
+                        tr.take_out(&press.ids)
+                    } else {
+                        let mut copies: Vec<Item> = tr.items().filter(|i| press.ids.contains(&i.id)).cloned().collect();
+                        copies.iter_mut().for_each(|c| c.id = fresh(next));
+                        copies
+                    };
+                    items.iter_mut().for_each(|i| i.move_to(i.start + d));
+                    let (other, next) = self.proj.tr(to);
+                    let made = other.receive(items, next);
+                    self.sel = Sel { track: to, ids: made };
+                    return;
+                }
                 if press.drag == Drag::Move {
+                    self.sel = Sel { track, ids: press.ids.clone() };
                     for id in &press.ids {
                         if let Some(it) = tr.item_mut(*id) {
                             it.move_to(it.start + d);
@@ -1086,7 +1051,6 @@ impl App {
                     self.sel = Sel { track, ids: made };
                 }
             }
-            Drag::Range => self.range = (b - a > MIN_LEN).then_some((track, a, b)),
             Drag::Locators => {
                 if b - a > MIN_LEN {
                     self.loc = (a, b);
@@ -1095,7 +1059,7 @@ impl App {
             Drag::Swipe { lane } => {
                 if b - a > MIN_LEN {
                     let (tr, next) = self.proj.tr(track);
-                    tr.activate(lane, a, b, true, next);
+                    tr.activate(lane, a, b, true, true, next);
                 }
             }
             Drag::Cut | Drag::CutFade => {
@@ -1113,6 +1077,16 @@ impl App {
                     tr.set_cut_fade(left, right, 2.0 * dt.abs());
                 }
             }
+            Drag::Gain => {
+                // Every selected piece, by as many decibels.
+                let factor = 10f32.powf((press.at.y - p.y) * 0.25 / 20.0);
+                let tr = &mut self.proj.tracks[track];
+                for id in &press.ids {
+                    if let Some(it) = tr.item_mut(*id) {
+                        it.set_gain(it.gain * factor);
+                    }
+                }
+            }
             _ => {
                 let to = self.snapped(t, snap);
                 let Some(it) = grabbed.and_then(|id| self.proj.tracks[track].item_mut(id)) else { return };
@@ -1126,10 +1100,6 @@ impl App {
                     Drag::StretchR => it.stretch_end(to),
                     Drag::FadeIn => it.set_fade_in(t - it.start),
                     Drag::FadeOut => it.set_fade_out(it.end() - t),
-                    Drag::Gain => {
-                        let db = (press.at.y - p.y) * 0.25;
-                        it.set_gain(it.gain * 10f32.powf(db / 20.0));
-                    }
                     _ => {}
                 }
             }
@@ -1145,7 +1115,6 @@ impl App {
             | Hit::Solo { track, .. }
             | Hit::Item { track, .. }
             | Hit::Cut { track, .. }
-            | Hit::Strip { track, .. }
             | Hit::Lane { track, .. }
             | Hit::Track { track } => {
                 self.cur_track = track;
@@ -1162,12 +1131,6 @@ impl App {
             Hit::Solo { track, lane } => {
                 let tr = &mut self.proj.tracks[track];
                 tr.solo = if tr.solo == Some(lane) { None } else { Some(lane) };
-            }
-            Hit::Strip { track, group } => {
-                let tr = &self.proj.tracks[track];
-                self.sel = Sel { track, ids: tr.members(group) };
-                ids = self.sel.ids.clone();
-                anchor = tr.group_extent(group).map_or(t, |e| e.0);
             }
             Hit::Item { track, id, .. } if self.tool == Tool::Split => {
                 let at = self.snapped(t, !mods.command);
@@ -1208,10 +1171,16 @@ impl App {
             }
             _ => {}
         }
-        if drag == Drag::Range {
-            self.range = None;
-        }
         self.press = Some(Press { at: p, t, hit, drag, before: self.proj.clone(), moved: false, track, ids, anchor });
+    }
+
+    /// The track whose row or lanes are at `y`.
+    fn track_at(&self, y: f32) -> Option<usize> {
+        let l = &self.layout;
+        (0..l.rows.len()).find(|n| {
+            let b = l.block(*n);
+            y >= b.top() && y <= b.bottom()
+        })
     }
 
     /// Follows a rubber band from the press to `p`: what it touches on the pressed track,
@@ -1238,11 +1207,7 @@ impl App {
     pub fn choose(&mut self, track: usize, id: Id) {
         self.edit(|p| {
             let (tr, next) = p.tr(track);
-            let Some((lane, start, end)) = tr.lane_of(id).zip(tr.item(id)).map(|(k, i)| (tr.lanes[k].id, i.start, i.end()))
-            else {
-                return;
-            };
-            tr.activate(lane, start, end, false, next);
+            tr.choose(id, next);
         });
     }
 
@@ -1257,6 +1222,13 @@ impl App {
             }
             return;
         }
+        // Pieces taken to another track: it is the current one now, and shows its lanes if
+        // they took a new one.
+        if matches!(press.drag, Drag::Move | Drag::Copy) && self.sel.track != press.track {
+            let to = self.sel.track;
+            self.cur_track = to;
+            self.show_new_lanes(to, press.before.tracks[to].lanes.len());
+        }
         if self.proj != press.before {
             self.undo.push(press.before);
             self.redo.clear();
@@ -1265,12 +1237,33 @@ impl App {
         debug_assert_eq!(self.proj.check(), Ok(()));
     }
 
+    /// On a lane: a piece that does not play plays, as itself; one that plays is glued to the
+    /// neighbours that carry on from it. On the track's row or its header: the lanes show or
+    /// hide.
     fn double_click(&mut self, p: Pos2) {
         match self.hit(p) {
-            Hit::Item { track, id, row: false, .. } if self.tool == Tool::Select => self.choose(track, id),
-            Hit::Header { track } => self.open[track] = !self.open[track],
+            Hit::Item { track, id, row: false, .. } if self.tool == Tool::Select => {
+                if self.proj.tracks[track].item(id).is_some_and(|i| i.active) {
+                    self.glue(track, id);
+                } else {
+                    self.choose(track, id);
+                }
+            }
+            Hit::Item { track, row: true, .. } | Hit::Header { track } => self.open[track] = !self.open[track],
             _ => {}
         }
+    }
+
+    /// A piece that plays, glued to the pieces beside it on its lane that play and carry on
+    /// from it.
+    fn glue(&mut self, track: usize, id: Id) {
+        let mut glued = false;
+        self.edit(|p| glued = p.tracks[track].glue_around(id));
+        self.note = if glued {
+            "Glued to the pieces beside it that play and carry on from it.".into()
+        } else {
+            "It plays already, and nothing beside it carries on from it to glue to.".into()
+        };
     }
 
     /// Zoom time around a screen x in the lanes, so the content under it does not move.
@@ -1509,12 +1502,7 @@ impl App {
             lane_clip.rect_filled(band, 0.0, ACCENT.gamma_multiply(0.12));
             lane_clip.rect_stroke(band, 0.0, Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
         }
-        // The range, the recording that runs, the playhead.
-        if let Some((track, a, b)) = self.range {
-            let r = l.block(track).with_min_x(l.x(a)).with_max_x(l.x(b));
-            lane_clip.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(0xf4, 0xb6, 0x3f, 34));
-            lane_clip.rect_stroke(r, 0.0, Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
-        }
+        // The recording that runs, the playhead.
         if let Some(start) = self.rec {
             let (a, b) = if self.punch { (start.max(self.loc.0), self.playhead.min(self.loc.1)) } else { (start, self.playhead) };
             if b > a {
@@ -1602,6 +1590,23 @@ impl App {
             self.draw_item(d, painter, l.row_rect(track, it), it, span, color_of(it.id), true, hit);
         }
         let (y0, y1) = l.track_y(track);
+        // Where nothing plays, what lies beneath and could: dim, as on its lane.
+        for (it, a, b) in tr.ghosts() {
+            let span = Span { out_start: a, out_end: b, src_start: it.src_at(a), envs: Vec::new(), ..it.span() };
+            self.draw_item(d, painter, l.rect(a, b, (y0, y1)), it, &span, color_of(it.id), false, hit);
+        }
+        // Where the lanes hold more than one piece, slanted lines in the strip above the row,
+        // as Cubase marks a track whose lanes overlap. A crossfade's overlap is not counted.
+        let (s0, s1) = l.strip_y(track);
+        for (a, b) in tr.stacked(OVERHANG) {
+            let r = Rect::from_min_max(pos2(l.x(a), s0 + 1.0), pos2(l.x(b), s1 - 1.0));
+            let h = r.height();
+            let mut x = (r.left() / 6.0).floor() * 6.0 - h;
+            while x < r.right() {
+                d.line(r, pos2(x, r.bottom()), pos2(x + h, r.top()), 1.0, Color32::from_white_alpha(70));
+                x += 6.0;
+            }
+        }
         let bottom = l.block(track).bottom();
         for cut in tr.cuts() {
             let x = l.x(cut.at).round();
@@ -1616,16 +1621,6 @@ impl App {
             }
             d.line(lanes, pos2(x, y0 - 2.0), pos2(x, y1 + 2.0), if hot { 2.0 } else { 1.0 }, if hot { ACCENT } else { TEXT });
             d.line(lanes, pos2(x, y1 + 2.0), pos2(x, bottom), 1.0, Color32::from_white_alpha(if hot { 90 } else { 28 }));
-        }
-
-        // The groups: a strip each, above the row.
-        for g in &tr.groups {
-            let Some((a, b)) = tr.group_extent(g.id) else { continue };
-            let r = l.rect(a, b, l.strip_y(track));
-            let hot = matches!(hit, Hit::Strip { group, .. } if group == g.id);
-            let whole = tr.members(g.id).iter().all(|id| self.sel.ids.contains(id));
-            d.ground.push((lanes, Shape::rect_filled(r, 3.0, ACCENT.gamma_multiply(if hot || whole { 0.75 } else { 0.4 }))));
-            d.text(painter, r, r.left_top() + vec2(5.0, 0.5), &g.name, 9.5, TEXT);
         }
 
         // The lanes: everything there is, lit where it plays.
@@ -1695,7 +1690,7 @@ impl App {
                     ui.label(egui::RichText::new("recording").color(RED).size(12.0));
                 }
                 ui.separator();
-                let keys = "Space play   R record   A arm   P punch   C click   [ ] bar   shift-[ ] locators   L lanes   S split   G group   U ungroup   M play/silence   K clean up   F flatten   Del   cmd-A   cmd-Z";
+                let keys = "Space play   R record   A arm   P punch   C click   [ ] bar   shift-[ ] locators   L lanes   S split   M play/silence   K clean up   F flatten   Del   cmd-A   cmd-Z";
                 ui.label(egui::RichText::new(keys).color(DIM).size(11.0));
             });
         });

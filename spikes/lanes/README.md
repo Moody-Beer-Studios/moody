@@ -57,13 +57,11 @@ start the spike again).
 ## The model (`src/model.rs`)
 
 ```
-Track  { lanes: Vec<Lane>, solo: Option<lane>, groups: Vec<Group> }
+Track  { lanes: Vec<Lane>, solo: Option<lane> }
 Lane   { name, items: Vec<Item> }             belongs to the track, runs its whole length
 Item   { start, len, offset, rate, gain, fade_in, fade_out,
          active: bool,                        whether it plays: the only thing that decides
-         group: Option<Id>,                   the "comp" it belongs to, if any
          lo, hi }                             what was recorded, in source time
-Group  { id, name }                           a name over items; a handle, nothing more
 Cut    { at, left, right, fade }              derived: where two active pieces meet
 ```
 
@@ -75,7 +73,9 @@ Cut    { at, left, right, fade }              derived: where two active pieces m
   range become active; what was active there on other lanes is cut at the range's ends
   and made inactive (`displace`). A swipe with the Comp tool also cuts every other lane at
   the ends, so that afterwards a click on any lane's piece switches that same stretch. A
-  click (or a double-click with Select) activates one piece over its own length.
+  click (or a double-click with Select) activates one piece over its own length
+  (`Track::choose`), and cuts nothing on its own lane; a double-click on a piece that
+  plays already glues it to the pieces beside it that carry on (`Track::glue_around`).
 - **A recording, a copy and a flatten land the same way** (`Track::land`): on the first
   lane that is free there (a new one at the bottom if none is), active where they lie.
   A recording cuts only what played; inactive pieces beneath it stay whole.
@@ -86,12 +86,13 @@ Cut    { at, left, right, fade }              derived: where two active pieces m
   both pieces reaching half its length past the cut: an overlap, like any other.
 - **Healing** (`Track::heal`): after a choice between `a` and `b`, a cut inside the range
   goes where the two pieces of a lane carry on and differ in nothing (same state, gain,
-  rate, group); a cut at `a` or `b` goes only when that holds on every lane cut there. This
+  rate); a cut at `a` or `b` goes only when that holds on every lane cut there. This
   is what keeps a session of choosing from leaving a cut for every click.
 - **The overhang rule**: an active piece that reaches less than a quarter of a second past
   the end of a range being chosen is taken for a crossfade's overhang. It is trimmed to
   the end instead of cut, and the newly chosen piece takes that reach over; a neighbour
-  that only reaches that little *into* the range is left alone. Without it, changing the
+  that only reaches that little *into* the range (and does not cover it) is left alone,
+  also by a choice on its own lane and by a swipe's cuts of the other lanes. Without it, changing the
   choice beside a crossfade leaves a sliver of the old piece playing.
 - **Everything else is the item's own**: move, trim, slip, stretch, split, fades, gain,
   copy, delete. None of them looks at lanes or at what is active elsewhere.
@@ -99,40 +100,26 @@ Cut    { at, left, right, fade }              derived: where two active pieces m
 
 Invariants (`Project::check`, after every frame in the scenario tests and after 30 x 80
 random operations): lengths and rates positive, fades fit, an item's window inside what
-was recorded, ids unique, groups exist. **That active pieces do not pile up is not an
+was recorded, ids unique. **That active pieces do not pile up is not an
 invariant**: a move can put one over another, and then they crossfade or both sound.
 
 ## What a "comp" is here
 
-Three candidates, cheapest first:
-
-1. **Nothing.** Select the pieces and move them. Built: cmd-A selects everything on the
-   track, shift-click adds, a drag moves the selection. Enough for "move the whole guitar
-   part" (G3.1: two gestures). Not enough for a stretch of a track that holds more than
-   that stretch: there is no quick way to select "this verse, every lane", and with the
-   lanes closed the inactive pieces cannot be reached at all.
-2. **A group over the active pieces of a stretch.** Not built: V5.2 wants one choice
-   changed *in the copy*, so the copy must carry the attempts that are not heard. A group
-   of only what plays copies a flattened comp.
-3. **A group over every piece of a stretch, on every lane, heard or not.** Built, and the
-   one I judge best. It is the application's edit group turned ninety degrees: across the
-   lanes of one track instead of across tracks. The Range tool drags a stretch over the
-   track, `G` cuts every lane at its ends and groups what is inside. The group shows as a
-   strip above the track's row, also with the lanes closed. Click it: its pieces are
-   selected. Drag it: they all move. Alt-drag: they are all copied, as a group of their
-   own, and the copy can be chosen in on its own. `F` flattens the selection.
-
-The group does nothing to what plays and has no level, fades or edges of its own. Its
-rules are few: a piece cut from a member is a member; a piece chosen or recorded where a
-member played becomes one; a copy of a group is a new group. **It is a handle, not a
-comp**: nothing stops a member from being dragged out from under the strip, and a strip
-cannot be trimmed, split or faded.
+Nothing. Select the pieces and move, copy or flatten them: cmd-A selects everything on the
+track, a rubber band from empty space (above the row, or on the lanes) what it touches on
+the row and on every lane it crosses, shift-click adds. `S` with nothing selected cuts every
+lane at the playhead, so a band can take an exact stretch. Groups (a strip over a range of
+every lane, `G` and `U`) were built in the first round and taken out after it: they added
+nothing to Flatten and Clean up.
 
 ## Try
 
 The status line at the bottom names what is under the pointer and what a drag there does.
-A track's own row shows what plays, each piece in the colour of its lane; the lanes are
-beneath (the triangle, a double-click on the header, or `L`).
+A track's own row shows what plays, each piece in the colour of its lane; where nothing
+plays, what lies beneath and could is drawn dim there. Slanted lines in the strip above the
+row mark where the lanes hold more than one piece. The lanes are beneath (the triangle, a
+double-click on the row or the header, or `L`); a recording opens them when it adds a
+second lane, not before.
 
 | Try | How | What happens |
 |---|---|---|
@@ -140,20 +127,20 @@ beneath (the triangle, a double-click on the header, or `L`).
 | Record | arm, click the ruler, `R`, play, `R` (or Space); with nothing armed nothing happens (`--sim`: the current track) | an item on the first free lane, active where it lies; what played there is cut at its ends and goes dim |
 | Punch | drag in the ruler: the locators. `P`: punch on. Playhead before them, `R`, play, `R` (or Space) | only between the locators; plays and records on past the right one until stopped |
 | Hear a lane alone | `S` in the lane's header | the track's row shows that lane; click again for the comp |
-| Choose a piece | double-click it in its lane (tool 1), or click it with the Comp tool (4) | it plays over its own length; what played there is cut and goes dim |
-| Choose a stretch | Comp tool (4), drag along a lane | that lane plays over the stretch; **every lane is cut at its ends** |
+| Choose a piece | double-click it in its lane (tool 1), or click it with the Comp tool (3) | it plays over its own length; what played there is cut and goes dim |
+| Glue | double-click a piece that plays | it and the pieces beside it on its lane that play and carry on become one |
+| Choose a stretch | Comp tool (3), drag along a lane | that lane plays over the stretch; **every lane is cut at its ends** |
 | There and back | choose something else, then the first again | the cuts that say nothing any more are gone (see what feels wrong for when not) |
 | Move a cut | drag the bright line between two pieces on the track's row | both pieces, and the dim pieces cut there; stops where a recording ends (a punch has half a second each side) |
 | Crossfade | alt-drag a cut away from itself | both pieces reach over; the X is the overlap |
 | Move, copy, slip | drag a piece's body; alt-drag; ctrl-drag | its own. A move leaves silence behind it and crossfades into what it lands on |
+| To another track | drag a piece (or the selection) onto another track's row or lanes; alt: a copy | it lands there as a recording does: on the first free lane, playing where it played |
 | Trim, stretch | drag an edge; alt-drag an edge | its own. On the track's row an edge between two pieces is a cut: trim one piece alone in its lane |
-| Fade, gain | top corners; top centre, up and down | its own; the level is named on the piece |
+| Fade, gain | top corners; top centre, up and down | its own; a level drag changes every selected piece by as much; the level is named on the piece |
 | Split | Split tool (2), click; alt-click cuts every lane. `S`: at the playhead (the selection, or every lane) | |
-| Silence a piece | select it, `M` | it goes dim and nothing comes up instead. `M` again: it plays, and displaces |
-| Select | click; shift-click adds; cmd-A: everything on the track; Esc | a drag of one moves all |
-| A comp | Range tool (3), drag over the track, `G` | a group of everything in the range on every lane, with a strip above the row. `U` ungroups |
-| Move or copy a comp | drag its strip; alt-drag it | all its pieces. A copy lands like a recording: it plays, what was there goes dim, and lanes are added where its own are taken |
-| Flatten | click a strip (or select), `F` | one item of what the selection played, in a file of its own; the pieces and the attempts under them are gone |
+| Silence a piece | select it, `M` | it goes dim, also on the row, and nothing comes up instead. `M` again (it can be selected on the row): it plays, and displaces |
+| Select | click; shift-click adds; drag from empty space: a rubber band; cmd-A: everything on the track; Esc | a drag of one moves all |
+| Flatten | select (a band over the stretch, or cmd-A), `F` | one item of what the selection played, in a file of its own; the pieces and the attempts under them are gone |
 | Clean up | `K` | Cubase's: what does not play on the track is deleted, what plays moves up to as few lanes as it fits on |
 | Undo | cmd-Z, shift-cmd-Z | |
 
@@ -194,7 +181,8 @@ the details as second-hand.
   has crossfade objects and auto-fades. This costs the overhang rule.
 - **Healing also at the ends of a range**, when no lane changes there. Cubase merges only
   within the range, as far as I can tell.
-- **The group and its strip** are not Cubase's (its group editing is across tracks).
+- **A double-click does not glue.** It makes a piece play as itself; a second one glues it
+  to what carries on beside it. Cubase merges within a swipe's range at once.
 - **Half a second of pre- and post-roll** is kept with every recording (Cubase: "audio
   pre-record seconds"), so that punches have something to crossfade, move a cut into and
   slip over.
@@ -223,10 +211,11 @@ the details as second-hand.
 - **One active piece inside another** is not defined: the outer one stops for good where
   the inner one starts.
 - **Nothing can be chosen with the lanes closed.**
-- **The group is a handle.** No level or fade for the comp as a whole, no trimming of its
-  edges, and members can leave without it knowing. A recording joins only when it replaces
-  a member.
-- **A range that becomes a group leaves its cuts** in every lane it crossed.
+- **No comp as a whole.** No level or fade for a comped stretch; a selection is all there
+  is to move, copy or flatten it with.
+- **One active piece inside another** still happens after a split, a moved cut or a
+  crossfade longer than a quarter of a second, and then the outer one stops for good where
+  the inner one ends (see `OBSERVATIONS.md`).
 - **Colour is the lane, not the take**: two recordings that share a lane look alike on the
   row, and after a clean-up everything is one colour.
 - **The row's edge is a cut**, the lane's edge is a trim. The same line does two things
@@ -236,9 +225,8 @@ the details as second-hand.
 
 ## Not built
 
-Dragging between lanes or tracks, lane reordering and renaming, auto-fades, a range that
-moves or copies without becoming a group, trimming or splitting a group, loop recording,
-MIDI, tempo, persistence, real time-stretch, more than one selection across tracks.
+Dragging between lanes of one track, lane reordering and renaming, auto-fades, loop
+recording, MIDI, tempo, persistence, real time-stretch, a selection across tracks.
 
 ## Questions for the owner
 
@@ -256,8 +244,8 @@ MIDI, tempo, persistence, real time-stretch, more than one selection across trac
 4. Turn a word down, then choose another take for it: the level is gone. Should a choice
    carry level and timing over from the piece it replaces? If so the "piece" is becoming a
    slot with properties, which is a comp segment by another name.
-5. Range, `G`, then drag the strip. Is a group you make yourself enough of a comp, or do
-   you expect the verse to be one thing without being told (then the comp object is back)?
+5. ~~Is a group you make yourself enough of a comp?~~ Answered in the first round: groups
+   add nothing to Flatten and Clean up, and are gone.
 6. With the lanes closed the track shows what plays, by lane colour and name. Readable
    enough? Would you want to choose without opening (the other spike cannot either)?
 7. `K` after a comp is done. Is "delete what does not play" something you would ever

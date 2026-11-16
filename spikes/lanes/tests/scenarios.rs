@@ -13,7 +13,7 @@ use moody_lanes_spike::audio::{BAR, Bank, RATE, render};
 use moody_lanes_spike::demo::{self, bar};
 use moody_lanes_spike::model::*;
 use moody_lanes_spike::rec::Take;
-use moody_lanes_spike::ui::App;
+use moody_lanes_spike::ui::{App, Hit};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
@@ -440,14 +440,28 @@ fn g2(rig: &mut Rig, shots: bool) {
         rig.shot("reach-the-first-punch", &[GUITAR]);
         rig.key(Key::Z, CMD);
         assert_eq!(rig.app.proj, before);
-        // The long take itself: its silent piece under the punches.
+        // The long take itself: its silent piece under the punches. It plays as the piece it
+        // is; a second double-click glues it to the pieces of it on either side.
+        rig.double_click(rig.lane(GUITAR, 0, 6.0));
+        assert_eq!(
+            rig.plays(GUITAR),
+            plays(&[
+                ("Take 1", 1.0, 4.5),
+                ("Take 1", 4.5, 8.0),
+                ("Take 1", 8.0, 11.0),
+                ("Take 4", 11.0, 13.0),
+                ("Take 1", 13.0, 17.0)
+            ]),
+            "the long take plays again, still in three pieces"
+        );
         rig.double_click(rig.lane(GUITAR, 0, 6.0));
         assert_eq!(
             rig.plays(GUITAR),
             plays(&[("Take 1", 1.0, 11.0), ("Take 4", 11.0, 13.0), ("Take 1", 13.0, 17.0)]),
-            "the long take plays again, in one piece: its cuts at 4.5 and 8 said nothing any more"
+            "glued: its cuts at 4.5 and 8 said nothing any more"
         );
         rig.shot("reach-the-long-take", &[GUITAR]);
+        rig.key(Key::Z, CMD);
         rig.key(Key::Z, CMD);
         assert_eq!(rig.app.proj, before);
         rig.gestures = 0;
@@ -481,7 +495,7 @@ fn g2_new_locators_cut_the_older_attempts_and_each_is_still_one_click_away() {
 }
 
 #[test]
-fn g3_the_part_moves_as_a_selection_and_a_stretch_is_copied_as_a_group() {
+fn g3_the_part_moves_as_a_selection_and_a_stretch_is_copied_with_a_rubber_band() {
     let mut rig = Rig::new("g3", GUITAR);
     g1(&mut rig, false);
     g2(&mut rig, false);
@@ -499,14 +513,17 @@ fn g3_the_part_moves_as_a_selection_and_a_stretch_is_copied_as_a_group() {
     }
     rig.shot("the-part-one-bar-later", &[GUITAR]);
 
-    // Step 2: bars 5-8 as they sound, to bars 13-16. A range, a group, an alt-drag.
+    // Step 2: bars 5-8 as they sound, to bars 13-16. Every lane cut at bars 5 and 9 (S at
+    // the playhead), a rubber band from above the row down over every lane, an alt-drag.
     rig.key(Key::Escape, NONE);
-    rig.key(Key::Num3, NONE);
-    rig.drag(rig.row(GUITAR, 5.0), rig.row(GUITAR, 9.0), NONE);
-    rig.shot("a-range-over-bars-5-to-8", &[GUITAR]);
-    rig.key(Key::G, NONE);
-    rig.key(Key::Num1, NONE);
-    rig.drag(rig.strip(GUITAR, 6.0), rig.strip(GUITAR, 14.0), ALT);
+    for b in [5.0, 9.0] {
+        rig.playhead(b);
+        rig.key(Key::S, NONE);
+    }
+    let last = rig.app.layout.rows[GUITAR].1 - 1;
+    rig.drag(rig.strip(GUITAR, 5.05), rig.lane(GUITAR, last, 8.95), NONE);
+    rig.shot("bars-5-to-8-on-every-lane-selected", &[GUITAR]);
+    rig.drag(rig.row(GUITAR, 6.5), rig.row(GUITAR, 14.5), ALT);
     let sound = |rig: &Rig, from: f64, to: f64| -> Vec<(usize, f64, f64, f64)> {
         let (a, b) = (bar(from), bar(to));
         let round = |t: f64| (t * 1000.0).round() / 1000.0;
@@ -522,8 +539,6 @@ fn g3_the_part_moves_as_a_selection_and_a_stretch_is_copied_as_a_group() {
     };
     assert_eq!(sound(&rig, 13.0, 17.0), sound(&rig, 5.0, 9.0), "bars 13-16 sound as bars 5-8 do");
     assert_eq!(sound(&rig, 13.0, 17.0).len(), 4, "four pieces of three takes");
-    let texts = rig.texts();
-    assert!(texts.iter().any(|t| t == "Comp 1") && texts.iter().any(|t| t == "Comp 1 copy"), "{texts:?}");
     rig.shot("copied-to-bars-13-to-16", &[GUITAR]);
 
     // Step 3: a punch slipped a few milliseconds. Zoomed in: ctrl-drag its body.
@@ -608,7 +623,7 @@ fn v2(rig: &mut Rig, shots: bool) {
     }
 
     // Step 2: a choice for each line. Take 1, take 2, take 4, take 1.
-    rig.key(Key::Num4, NONE);
+    rig.key(Key::Num3, NONE);
     rig.drag(rig.lane(VOCAL, 0, 1.0), rig.lane(VOCAL, 0, 3.0), NONE);
     rig.drag(rig.lane(VOCAL, 1, 3.0), rig.lane(VOCAL, 1, 5.0), NONE);
     rig.click(rig.lane(VOCAL, 3, 6.0));
@@ -755,7 +770,7 @@ fn v4_a_level_and_a_move_belong_to_the_piece_and_stay_behind_when_another_is_cho
     assert!((rig.track(VOCAL).item(down.id).unwrap().start - (bar(5.5) + 0.1)).abs() < 1e-6);
     rig.shot("the-quiet-word-moved", &[VOCAL]);
     // ... and then another attempt is chosen for it: a swipe on take 5's lane.
-    rig.key(Key::Num4, NONE);
+    rig.key(Key::Num3, NONE);
     rig.drag(rig.lane(VOCAL, 4, 5.5), rig.lane(VOCAL, 4, 6.0), NONE);
     let new = rig.piece(VOCAL, "Take 5", 5.75).clone();
     assert!(new.active && new.gain == 1.0, "the new choice has its own level: the -6 dB stayed with the old piece");
@@ -788,7 +803,7 @@ fn v4_a_level_and_a_move_belong_to_the_piece_and_stay_behind_when_another_is_cho
 }
 
 #[test]
-fn v5_the_comped_verse_moves_and_copies_as_a_group_and_flattens_to_one_item() {
+fn v5_the_comped_verse_moves_and_copies_as_a_selection_and_flattens_to_one_item() {
     let mut rig = Rig::new("v5", VOCAL);
     v1(&mut rig, false);
     v2(&mut rig, false);
@@ -797,37 +812,36 @@ fn v5_the_comped_verse_moves_and_copies_as_a_group_and_flattens_to_one_item() {
     let was = rig.plays(VOCAL);
     let count = rig.pieces(VOCAL);
 
-    // Step 1: the verse with everything under it, half a bar later. A range over it, a
-    // group, and a drag of the group's strip.
-    rig.key(Key::Num3, NONE);
-    rig.drag(rig.row(VOCAL, 0.5), rig.row(VOCAL, 11.0), NONE);
-    rig.key(Key::G, NONE);
+    // Step 1: the verse with everything under it, half a bar later. Cmd-A, and a drag of
+    // what plays.
     rig.key(Key::Num1, NONE);
-    rig.drag(rig.strip(VOCAL, 2.0), rig.strip(VOCAL, 2.5), NONE);
+    rig.key(Key::A, CMD);
+    rig.drag(rig.row(VOCAL, 2.0), rig.row(VOCAL, 2.5), NONE);
     let later: Plays = was.iter().map(|(n, a, b)| (n.clone(), a + 0.5, b + 0.5)).collect();
     assert_eq!(rig.plays(VOCAL), later);
     assert!(rig.track(VOCAL).items().all(|i| i.start >= bar(1.0) - NEAR), "the attempts that are not heard moved along");
-    assert_eq!(rig.pieces(VOCAL), count, "a range over everything cuts nothing");
+    assert_eq!(rig.pieces(VOCAL), count, "selecting everything cuts nothing");
     rig.shot("the-verse-half-a-bar-later", &[VOCAL]);
 
     // Step 2: a copy for the second verse, sixteen bars on, and one other choice in it.
-    rig.drag(rig.strip(VOCAL, 2.5), rig.strip(VOCAL, 18.5), ALT);
+    rig.drag(rig.row(VOCAL, 2.5), rig.row(VOCAL, 18.5), ALT);
     let copy: Plays = later.iter().map(|(n, a, b)| (n.clone(), a + 16.0, b + 16.0)).collect();
     assert_eq!(rig.plays(VOCAL), [later.clone(), copy.clone()].concat());
     assert_eq!(rig.pieces(VOCAL), 2 * count);
     rig.shot("copied-as-a-second-verse", &[VOCAL]);
-    rig.key(Key::Num4, NONE);
+    rig.key(Key::Num3, NONE);
     rig.click(rig.lane(VOCAL, 4, 22.5));
     let heard = rig.plays(VOCAL);
     assert_eq!(heard[..later.len()], later, "the first verse is as it was");
     assert!(heard.contains(&("Take 5".to_string(), 21.5, 23.5)) && !heard.contains(&("Take 4".to_string(), 21.5, 23.5)));
     rig.shot("another-choice-in-the-copy", &[VOCAL]);
 
-    // Step 3: the first verse as one plain item. Its strip, then F.
+    // Step 3: the first verse as one plain item. A rubber band over it on every lane, then F.
     let sound = |rig: &Rig| render(&rig.track(VOCAL).played(), &rig.app.bank, 8000.0, bar(1.0), (bar(10.5) * 8000.0) as usize);
     let before = sound(&rig);
     rig.key(Key::Num1, NONE);
-    rig.click(rig.strip(VOCAL, 2.5));
+    let last = rig.app.layout.rows[VOCAL].1 - 1;
+    rig.drag(rig.strip(VOCAL, 12.5), rig.lane(VOCAL, last, 0.9), NONE);
     rig.key(Key::F, NONE);
     let worst = before.iter().zip(sound(&rig)).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
     assert!(before.iter().any(|s| s.abs() > 0.2) && worst < 0.02, "the flat item sounds as the pieces did: {worst}");
@@ -872,7 +886,7 @@ fn the_session_the_spike_opens_with_is_g1_and_v1() {
     rig.hover(rig.row(GUITAR, 5.0), NONE);
     assert!(rig.app.status.starts_with("A cut: drag moves it"), "{}", rig.app.status);
     let texts = rig.texts();
-    assert!(texts.iter().any(|t| t == "4 Comp") && texts.iter().any(|t| t == "punch off"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "3 Comp") && texts.iter().any(|t| t == "punch off"), "{texts:?}");
     let image = rig.renderer.render(&rig.ctx, &rig.output).unwrap();
     let image = image::imageops::resize(&image, 1440, 900, image::imageops::FilterType::Triangle);
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("scenarios/session/02-the-whole-window.png");
@@ -906,7 +920,7 @@ fn the_gestures_the_scenarios_do_not_use_work_too() {
     rig.key(Key::M, NONE);
     assert_eq!(rig.plays(GUITAR), was);
 
-    // Shift-click adds to the selection, G groups it, U ungroups.
+    // Shift-click adds to the selection.
     rig.frame(vec![Event::PointerMoved(rig.lane(GUITAR, 1, 12.0))], SHIFT);
     let at = rig.lane(GUITAR, 1, 12.0);
     rig.button(at, true, SHIFT);
@@ -914,11 +928,6 @@ fn the_gestures_the_scenarios_do_not_use_work_too() {
     rig.time += 1.0;
     rig.frame(vec![], NONE);
     assert_eq!(rig.app.sel.ids.len(), 2);
-    rig.key(Key::G, NONE);
-    assert_eq!(rig.track(GUITAR).groups.len(), 1);
-    assert!(rig.texts().iter().any(|t| t == "Comp 1"));
-    rig.key(Key::U, NONE);
-    assert!(rig.track(GUITAR).groups.is_empty());
 
     // Alt-drag of a piece: a copy, on the same lane where that is free, playing there.
     rig.key(Key::Escape, NONE);
@@ -1133,4 +1142,85 @@ fn a_rubber_band_on_the_lanes_selects_the_items_it_touches_there() {
     rig.drag(rig.lane(GUITAR, 2, 3.0), rig.lane(GUITAR, 1, 12.0), NONE);
     assert_eq!(selected(&rig), plays(&[("Take 2", 5.0, 7.0), ("Take 3", 5.0, 7.0), ("Take 4", 11.0, 13.0)]));
     assert!(rig.app.proj == before, "a band changes nothing in the project");
+}
+
+// ---- the first round of observations ------------------------------------------------------
+
+#[test]
+fn a_first_take_shows_no_lanes_and_one_that_adds_a_lane_opens_them() {
+    let mut rig = Rig::new("lanes-open", VOCAL);
+    rig.app.open = vec![false; 3];
+    rig.view(30.0, 0.0);
+    rig.click(rig.header(VOCAL));
+    rig.record(1.0, 5.0);
+    assert!(!rig.app.open[VOCAL], "one take, one lane: nothing to show beneath the row");
+    rig.record(6.0, 8.0);
+    assert!(!rig.app.open[VOCAL], "a take beside it shares its lane");
+    rig.record(2.0, 3.0);
+    assert!(rig.app.open[VOCAL], "a take over it took a second lane");
+    // A double-click on the row hides the lanes, and another shows them.
+    rig.double_click(rig.row(VOCAL, 4.0));
+    assert!(!rig.app.open[VOCAL]);
+    rig.double_click(rig.row(VOCAL, 4.0));
+    assert!(rig.app.open[VOCAL]);
+}
+
+#[test]
+fn a_silenced_take_shows_dim_on_the_row_and_can_be_brought_back_there() {
+    let mut rig = Rig::new("ghost", VOCAL);
+    rig.app.open = vec![false; 3];
+    rig.view(30.0, 0.0);
+    rig.click(rig.header(VOCAL));
+    rig.record(1.0, 5.0);
+    rig.click(rig.row(VOCAL, 3.0));
+    rig.key(Key::M, NONE);
+    assert!(rig.plays(VOCAL).is_empty());
+    let Hit::Item { id, row: true, .. } = rig.app.hit(rig.row(VOCAL, 3.0)) else { panic!("nothing on the row") };
+    assert!(!rig.track(VOCAL).item(id).unwrap().active);
+    assert!(rig.texts().iter().any(|t| t == "Take 1"), "{:?}", rig.texts());
+    rig.shot("silenced", &[VOCAL]);
+    rig.click(rig.row(VOCAL, 3.0));
+    rig.key(Key::M, NONE);
+    assert_eq!(rig.plays(VOCAL), plays(&[("Take 1", 1.0, 5.0)]));
+}
+
+#[test]
+fn a_level_drag_changes_every_selected_piece_by_as_much() {
+    let mut rig = Rig::new("level", VOCAL);
+    rig.view(30.0, 0.0);
+    rig.click(rig.header(VOCAL));
+    rig.record(1.0, 3.0);
+    rig.record(4.0, 6.0);
+    rig.key(Key::A, CMD);
+    let r = rig.app.layout.row_rect(VOCAL, rig.piece(VOCAL, "Take 1", 2.0));
+    let top = pos2(r.center().x, r.top() + 4.0);
+    rig.drag(top, top - vec2(0.0, 24.0), NONE);
+    for (name, b) in [("Take 1", 2.0), ("Take 2", 5.0)] {
+        let db = 20.0 * rig.piece(VOCAL, name, b).gain.log10();
+        assert!((db - 6.0).abs() < 0.01, "{name} is {db} dB");
+    }
+}
+
+#[test]
+fn a_take_dragged_onto_another_track_lands_there_and_alt_copies_it() {
+    let mut rig = Rig::new("other-track", GUITAR);
+    rig.view(30.0, 0.0);
+    rig.click(rig.header(GUITAR));
+    rig.record(1.0, 5.0);
+    rig.record(2.0, 3.0);
+    let guitar = rig.plays(GUITAR);
+    assert!(rig.app.open[GUITAR] && rig.track(VOCAL).lanes.is_empty());
+
+    rig.drag(rig.lane(GUITAR, 1, 2.5), rig.row(VOCAL, 2.5), NONE);
+    assert_eq!(rig.plays(VOCAL), plays(&[("Take 2", 2.0, 3.0)]));
+    assert_eq!(rig.plays(GUITAR), plays(&[("Take 1", 1.0, 2.0), ("Take 1", 3.0, 5.0)]), "silence where it was");
+    assert_eq!((rig.app.sel.track, rig.app.cur_track), (VOCAL, VOCAL));
+    rig.shot("moved-to-the-vocal", &[GUITAR, VOCAL]);
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.plays(GUITAR), guitar);
+    assert!(rig.track(VOCAL).lanes.is_empty(), "one step of undo");
+
+    rig.drag(rig.lane(GUITAR, 1, 2.5), rig.row(VOCAL, 2.5), ALT);
+    assert_eq!(rig.plays(VOCAL), plays(&[("Take 2", 2.0, 3.0)]));
+    assert_eq!(rig.plays(GUITAR), guitar, "a copy leaves the guitar as it was");
 }

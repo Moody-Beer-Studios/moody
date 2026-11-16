@@ -15,9 +15,9 @@
 //! trims both pieces, and the inactive pieces that were cut at the same place follow.
 //!
 //! Invariants (`Project::check`): an item has `len > 0`, `rate > 0`, fades that fit and a
-//! window inside what was recorded (`lo..hi`); ids are unique in the project; a group id on
-//! an item names a group of its track. That active pieces do not pile up is *not* an
-//! invariant: any move can make them overlap, and then they crossfade or both sound.
+//! window inside what was recorded (`lo..hi`); ids are unique in the project. That active
+//! pieces do not pile up is *not* an invariant: any move can make them overlap, and then
+//! they crossfade or both sound.
 
 use std::f64::consts::FRAC_PI_2;
 
@@ -53,8 +53,6 @@ pub struct Item {
     pub fade_out: f64,
     /// Whether it plays. The one thing that decides what is heard where lanes overlap.
     pub active: bool,
-    /// The comp it belongs to, if any: see `Group`.
-    pub group: Option<Id>,
     /// What was recorded, in source time: trim and slip stay inside.
     pub lo: f64,
     pub hi: f64,
@@ -67,22 +65,12 @@ pub struct Lane {
     pub items: Vec<Item>,
 }
 
-/// A comp, as far as the spike has one: a name over items of one track, active or not, on
-/// any lanes. It does nothing to what plays. It is a handle: its strip on the track moves
-/// and copies its members together.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Group {
-    pub id: Id,
-    pub name: String,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Track {
     pub name: String,
     pub lanes: Vec<Lane>,
     /// A lane heard on its own, instead of the active pieces: for auditioning.
     pub solo: Option<Id>,
-    pub groups: Vec<Group>,
     /// The sources a simulated recording on this track draws from, and how many were made.
     pub pool: (usize, usize),
     pub takes: usize,
@@ -142,13 +130,11 @@ pub struct Cut {
     pub fade: f64,
 }
 
-/// What `displace` found hanging over the ends of the range, and the group of what it
-/// made inactive.
+/// What `displace` found hanging over the ends of the range.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Displaced {
     pub lo: f64,
     pub hi: f64,
-    pub group: Option<Id>,
 }
 
 impl Item {
@@ -162,6 +148,14 @@ impl Item {
 
     fn overlaps(&self, a: f64, b: f64) -> bool {
         self.start < b - NEAR && self.end() > a + NEAR
+    }
+
+    /// Whether it lies beside `a..b` and reaches only a crossfade's length into it: it ends
+    /// inside the range, or starts inside it, and does not cover it.
+    fn reaches_into(&self, a: f64, b: f64) -> bool {
+        let ends_inside = self.start < a - NEAR && self.end() < b - NEAR && self.end() - a <= OVERHANG;
+        let starts_inside = self.end() > b + NEAR && self.start > a + NEAR && b - self.start <= OVERHANG;
+        ends_inside || starts_inside
     }
 
     fn clamp_fades(&mut self) {
@@ -252,7 +246,6 @@ impl Item {
     fn seamless(&self, next: &Item) -> bool {
         self.source == next.source
             && self.active == next.active
-            && self.group == next.group
             && self.gain == next.gain
             && (self.rate - next.rate).abs() < NEAR
             && (self.end() - next.start).abs() < NEAR
@@ -282,9 +275,27 @@ impl Item {
     }
 }
 
-fn fresh(next: &mut Id) -> Id {
+/// A new id from the counter.
+pub fn fresh(next: &mut Id) -> Id {
     *next += 1;
     *next - 1
+}
+
+/// The stretches of `a..b` that none of `covered` lies over.
+fn uncovered(a: f64, b: f64, covered: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut over: Vec<(f64, f64)> = covered.iter().copied().filter(|(c, d)| *c < b && *d > a).collect();
+    over.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let (mut out, mut at) = (Vec::new(), a);
+    for (c, d) in over {
+        if c > at + MIN_LEN {
+            out.push((at, c));
+        }
+        at = at.max(d);
+    }
+    if b > at + MIN_LEN {
+        out.push((at, b));
+    }
+    out
 }
 
 /// What items play as if they lay on one row: each as it is, and where two overlap in part
@@ -314,7 +325,7 @@ pub fn spans(items: &[&Item]) -> Vec<Span> {
 
 impl Track {
     pub fn new(name: &str, pool: (usize, usize)) -> Self {
-        Self { name: name.to_string(), lanes: Vec::new(), solo: None, groups: Vec::new(), pool, takes: 0 }
+        Self { name: name.to_string(), lanes: Vec::new(), solo: None, pool, takes: 0 }
     }
 
     /// The performance the next simulated recording on this track is of.
@@ -358,6 +369,44 @@ impl Track {
         spans(&self.sounding())
     }
 
+    /// What does not play where nothing plays, as (piece, from, to): the stretches of
+    /// inactive pieces that the track's row would otherwise show empty, the first lane's
+    /// first. None while a lane is soloed.
+    pub fn ghosts(&self) -> Vec<(&Item, f64, f64)> {
+        if self.solo.is_some() {
+            return Vec::new();
+        }
+        let mut covered: Vec<(f64, f64)> = self.sounding().iter().map(|i| (i.start, i.end())).collect();
+        let mut out = Vec::new();
+        for lane in &self.lanes {
+            let mut items: Vec<&Item> = lane.items.iter().filter(|i| !i.active).collect();
+            items.sort_by(|a, b| a.start.total_cmp(&b.start));
+            for it in items {
+                out.extend(uncovered(it.start, it.end(), &covered).into_iter().map(|(a, b)| (it, a, b)));
+                covered.push((it.start, it.end()));
+            }
+        }
+        out
+    }
+
+    /// Where more than one piece lies, over all lanes and for at least `min` seconds: where
+    /// there is something else to choose than what plays.
+    pub fn stacked(&self, min: f64) -> Vec<(f64, f64)> {
+        let mut edges: Vec<(f64, i32)> = self.items().flat_map(|i| [(i.start, 1), (i.end(), -1)]).collect();
+        edges.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let (mut out, mut depth, mut from) = (Vec::new(), 0, 0.0);
+        for (t, step) in edges {
+            let was = depth;
+            depth += step;
+            if was < 2 && depth >= 2 {
+                from = t;
+            } else if was >= 2 && depth < 2 && t - from >= min {
+                out.push((from, t));
+            }
+        }
+        out
+    }
+
     /// Where neighbouring pieces of what is heard meet.
     pub fn cuts(&self) -> Vec<Cut> {
         let order = self.sounding();
@@ -373,17 +422,6 @@ impl Track {
 
     pub fn end(&self) -> f64 {
         self.items().map(Item::end).fold(0.0, f64::max)
-    }
-
-    /// From where to where the items of a group lie.
-    pub fn group_extent(&self, group: Id) -> Option<(f64, f64)> {
-        let mut members = self.items().filter(|i| i.group == Some(group)).peekable();
-        members.peek()?;
-        Some(members.fold((f64::MAX, f64::MIN), |(a, b), i| (a.min(i.start), b.max(i.end()))))
-    }
-
-    pub fn members(&self, group: Id) -> Vec<Id> {
-        self.items().filter(|i| i.group == Some(group)).map(|i| i.id).collect()
     }
 
     /// The first lane with nothing between `a` and `b`, or a new one at the bottom.
@@ -425,12 +463,12 @@ impl Track {
     /// the range that only reaches a little into it (its neighbour's side of a crossfade)
     /// is left alone.
     pub fn displace(&mut self, c: f64, d: f64, keep: &[Id], next: &mut Id) -> Displaced {
-        let mut found = Displaced { lo: c, hi: d, group: None };
-        let reaches_in =
-            |i: &Item| (i.start < c - NEAR && i.end() - c <= OVERHANG) || (i.end() > d + NEAR && d - i.start <= OVERHANG);
+        let mut found = Displaced { lo: c, hi: d };
         let ids: Vec<Id> = self
             .items()
-            .filter(|i| i.active && !keep.contains(&i.id) && i.start < d - MIN_LEN && i.end() > c + MIN_LEN && !reaches_in(i))
+            .filter(|i| {
+                i.active && !keep.contains(&i.id) && i.start < d - MIN_LEN && i.end() > c + MIN_LEN && !i.reaches_into(c, d)
+            })
             .map(|i| i.id)
             .collect();
         for mut id in ids {
@@ -455,9 +493,7 @@ impl Track {
                     continue;
                 }
             }
-            let it = self.item_mut(id).unwrap();
-            it.active = false;
-            found.group = found.group.or(it.group);
+            self.item_mut(id).unwrap().active = false;
         }
         found
     }
@@ -466,12 +502,22 @@ impl Track {
     /// at the ends of each stretch it has material in, those pieces are made active, and
     /// what was active there on other lanes is displaced. With `grid`, every other lane is
     /// cut at the ends too (the comp tool's swipe), so that a click on any lane's piece
-    /// then switches the same stretch. Returns the pieces made active.
-    pub fn activate(&mut self, lane: Id, a: f64, b: f64, grid: bool, next: &mut Id) -> Vec<Id> {
+    /// then switches the same stretch. With `glue`, the cuts the choice left without a
+    /// meaning go (`heal`); without, a piece made to play stays a piece of its own.
+    /// Returns the pieces made active.
+    pub fn activate(&mut self, lane: Id, a: f64, b: f64, grid: bool, glue: bool, next: &mut Id) -> Vec<Id> {
         let Some(li) = self.lanes.iter().position(|l| l.id == lane) else { return Vec::new() };
+        // A piece of the lane that only reaches a crossfade's length into the range is the
+        // neighbour's side of that crossfade, as in `displace`: cut there, its sliver would
+        // play inside the chosen piece.
+        let reaches_in = |i: &Item| i.reaches_into(a, b);
         // Only where the lane has something: a choice never makes silence.
-        let mut stretches: Vec<(f64, f64)> =
-            self.lanes[li].items.iter().filter(|i| i.overlaps(a, b)).map(|i| (i.start.max(a), i.end().min(b))).collect();
+        let mut stretches: Vec<(f64, f64)> = self.lanes[li]
+            .items
+            .iter()
+            .filter(|i| i.overlaps(a, b) && !reaches_in(i))
+            .map(|i| (i.start.max(a), i.end().min(b)))
+            .collect();
         stretches.sort_by(|x, y| x.0.total_cmp(&y.0));
         let mut merged: Vec<(f64, f64)> = Vec::new();
         for s in stretches {
@@ -486,7 +532,7 @@ impl Track {
                 continue;
             }
             for t in [c, d] {
-                let across: Vec<Id> = self.lanes[li].items.iter().map(|i| i.id).collect();
+                let across: Vec<Id> = self.lanes[li].items.iter().filter(|i| !reaches_in(i)).map(|i| i.id).collect();
                 for id in across {
                     self.split(id, t, next);
                 }
@@ -496,7 +542,6 @@ impl Track {
             let found = self.displace(c, d, &ids, next);
             for it in self.lanes[li].items.iter_mut().filter(|i| ids.contains(&i.id)) {
                 it.active = true;
-                it.group = it.group.or(found.group);
                 // The crossfades of what played here before are taken over.
                 if found.lo < c && (it.start - c).abs() < NEAR {
                     it.trim_start(found.lo);
@@ -506,13 +551,37 @@ impl Track {
                 }
             }
             if grid {
-                self.split_all(c, &ids, next);
-                self.split_all(d, &ids, next);
+                // Every other lane is cut at the ends, but for the sides of crossfades there.
+                for t in [c, d] {
+                    let across: Vec<Id> =
+                        self.items().filter(|i| !ids.contains(&i.id) && !i.reaches_into(c, d)).map(|i| i.id).collect();
+                    for id in across {
+                        self.split(id, t, next);
+                    }
+                }
             }
-            self.heal(c, d);
+            if glue {
+                self.heal(c, d);
+            }
             made.extend(self.lanes[li].items.iter().filter(|i| i.active && i.overlaps(c, d)).map(|i| i.id));
         }
         made
+    }
+
+    /// The piece plays, as itself: what played where it lies is displaced and a crossfade
+    /// there taken over, as for a recording. Nothing on its own lane is cut, so a neighbour
+    /// that overlaps it (its side of a crossfade) keeps playing as it did.
+    pub fn choose(&mut self, id: Id, next: &mut Id) {
+        let Some((start, end)) = self.item(id).map(|i| (i.start, i.end())) else { return };
+        let found = self.displace(start, end, &[id], next);
+        let it = self.item_mut(id).unwrap();
+        it.active = true;
+        if found.lo < start {
+            it.trim_start(found.lo);
+        }
+        if found.hi > end {
+            it.trim_end(found.hi);
+        }
     }
 
     /// Takes out the cuts that a choice between `a` and `b` left without a meaning. Inside
@@ -572,7 +641,6 @@ impl Track {
             fade_in: 0.0,
             fade_out: 0.0,
             active: true,
-            group: None,
             lo: (start - HANDLE).max(0.0),
             hi: (end + HANDLE).min(source_len),
         };
@@ -586,7 +654,6 @@ impl Track {
         self.lanes[lane].items.push(item);
         let found = self.displace(start, end, &[id], next);
         let it = self.item_mut(id).unwrap();
-        it.group = it.group.or(found.group);
         if found.lo < start {
             it.trim_start(found.lo);
         }
@@ -633,11 +700,10 @@ impl Track {
     }
 
     /// Copies of the items, `delta` seconds later. Each lane's copies go to the same lane if
-    /// it is free where they land, else to a new lane; a group among them becomes a group of
-    /// its own; and the active ones become what plays where they land.
+    /// it is free where they land, else to a new lane, and the active ones become what plays
+    /// where they land.
     pub fn copy(&mut self, ids: &[Id], delta: f64, next: &mut Id) -> Vec<Id> {
         let mut made = Vec::new();
-        let mut groups: Vec<(Id, Id)> = Vec::new();
         for li in 0..self.lanes.len() {
             let mut copies: Vec<Item> = self.lanes[li].items.iter().filter(|i| ids.contains(&i.id)).cloned().collect();
             if copies.is_empty() {
@@ -646,27 +712,31 @@ impl Track {
             for c in &mut copies {
                 c.id = fresh(next);
                 c.start += delta;
-                if let Some(g) = c.group {
-                    let to = match groups.iter().find(|(from, _)| *from == g) {
-                        Some((_, to)) => *to,
-                        None => {
-                            let name =
-                                self.groups.iter().find(|x| x.id == g).map_or("Comp".into(), |x| format!("{} copy", x.name));
-                            let to = fresh(next);
-                            self.groups.push(Group { id: to, name });
-                            groups.push((g, to));
-                            to
-                        }
-                    };
-                    c.group = Some(to);
-                }
             }
             let free = copies.iter().all(|c| !self.lanes[li].items.iter().any(|i| i.overlaps(c.start, c.end())));
             let to = if free { li } else { self.add_lane(next) };
             made.extend(copies.iter().map(|c| c.id));
             self.lanes[to].items.extend(copies);
         }
-        // Where the copies play, as stretches: displaced once each, not once per piece.
+        self.play_where_landed(&made, next);
+        made
+    }
+
+    /// Items from another track, as they are: each on the first lane free where it lies,
+    /// and the active ones become what plays there. Returns their ids.
+    pub fn receive(&mut self, items: Vec<Item>, next: &mut Id) -> Vec<Id> {
+        let made: Vec<Id> = items.iter().map(|i| i.id).collect();
+        for it in items {
+            let lane = self.free_lane(it.start, it.end(), next);
+            self.lanes[lane].items.push(it);
+        }
+        self.play_where_landed(&made, next);
+        made
+    }
+
+    /// Where the active ones of `made` lie, what played before is displaced: once per
+    /// stretch, not once per piece.
+    fn play_where_landed(&mut self, made: &[Id], next: &mut Id) {
         let mut landed: Vec<(f64, f64)> =
             self.items().filter(|i| made.contains(&i.id) && i.active).map(|i| (i.start, i.end())).collect();
         landed.sort_by(|x, y| x.0.total_cmp(&y.0));
@@ -678,42 +748,46 @@ impl Track {
             }
         }
         for (a, b) in stretches {
-            self.displace(a, b, &made, next);
+            self.displace(a, b, made, next);
         }
-        made
     }
 
-    pub fn group(&mut self, ids: &[Id], next: &mut Id) -> Id {
-        let id = fresh(next);
-        let n = self.groups.iter().filter(|g| !g.name.ends_with("copy")).count() + 1;
-        self.groups.push(Group { id, name: format!("Comp {n}") });
-        self.items_mut().filter(|i| ids.contains(&i.id)).for_each(|i| i.group = Some(id));
-        self.drop_empty_groups();
-        id
+    /// The items leave the track, as they are, for another: what they played is silence.
+    pub fn take_out(&mut self, ids: &[Id]) -> Vec<Item> {
+        let mut out = Vec::new();
+        for lane in &mut self.lanes {
+            let (gone, kept): (Vec<Item>, Vec<Item>) = lane.items.drain(..).partition(|i| ids.contains(&i.id));
+            lane.items = kept;
+            out.extend(gone);
+        }
+        out
     }
 
-    /// Everything between `a` and `b` on every lane becomes a group; what lies across an
-    /// end is cut there.
-    pub fn group_range(&mut self, a: f64, b: f64, next: &mut Id) -> Option<Id> {
-        self.split_all(a, &[], next);
-        self.split_all(b, &[], next);
-        let ids: Vec<Id> = self.items().filter(|i| i.start >= a - MIN_LEN && i.end() <= b + MIN_LEN).map(|i| i.id).collect();
-        (!ids.is_empty()).then(|| self.group(&ids, next))
-    }
-
-    pub fn ungroup(&mut self, group: Id) {
-        self.items_mut().filter(|i| i.group == Some(group)).for_each(|i| i.group = None);
-        self.drop_empty_groups();
-    }
-
-    fn drop_empty_groups(&mut self) {
-        let used: Vec<Id> = self.items().filter_map(|i| i.group).collect();
-        self.groups.retain(|g| used.contains(&g.id));
+    /// A piece that plays is glued to its neighbours on its lane that play too and carry on
+    /// from it with nothing to tell them apart. Returns whether anything was glued.
+    pub fn glue_around(&mut self, id: Id) -> bool {
+        let Some(lane) = self.lane_of(id) else { return false };
+        let mut glued = false;
+        let mut id = id;
+        loop {
+            let items = &self.lanes[lane].items;
+            let Some(it) = items.iter().find(|i| i.id == id) else { return glued };
+            let left = items.iter().find(|l| l.active && it.active && l.seamless(it)).map(|l| l.id);
+            let right = items.iter().find(|r| r.active && it.active && it.seamless(r)).map(|r| r.id);
+            match (left, right) {
+                (Some(l), _) => {
+                    self.glue(l, id);
+                    id = l;
+                }
+                (None, Some(r)) => self.glue(id, r),
+                (None, None) => return glued,
+            }
+            glued = true;
+        }
     }
 
     pub fn delete(&mut self, ids: &[Id]) {
         self.lanes.iter_mut().for_each(|l| l.items.retain(|i| !ids.contains(&i.id)));
-        self.drop_empty_groups();
     }
 
     /// Cubase's "clean up lanes", and its "delete overlaps" with it: what does not play is
@@ -727,7 +801,6 @@ impl Track {
             self.lanes[lane].items.push(it);
         }
         self.solo = None;
-        self.drop_empty_groups();
     }
 
     /// The items go, `item` comes in their place, and lanes left empty go too: a flatten.
@@ -780,9 +853,6 @@ impl Project {
                 }
                 if it.offset < it.lo - NEAR || it.src_at(it.end()) > it.hi + NEAR {
                     return Err(format!("{name}: shows {}..{} of {}..{}", it.offset, it.src_at(it.end()), it.lo, it.hi));
-                }
-                if it.group.is_some_and(|g| !tr.groups.iter().any(|x| x.id == g)) {
-                    return Err(format!("{name}: its group is not one of the track's"));
                 }
             }
         }
