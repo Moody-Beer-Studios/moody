@@ -71,6 +71,9 @@ pub struct Track {
     pub lanes: Vec<Lane>,
     /// A lane heard on its own, instead of the active pieces: for auditioning.
     pub solo: Option<Id>,
+    /// The track's own colour (red drums, blue vocals): what plays shows in it while the
+    /// lanes are folded; open, each lane has a colour of its own.
+    pub colour: [u8; 3],
     /// The sources a simulated recording on this track draws from, and how many were made.
     pub pool: (usize, usize),
     pub takes: usize,
@@ -324,8 +327,8 @@ pub fn spans(items: &[&Item]) -> Vec<Span> {
 }
 
 impl Track {
-    pub fn new(name: &str, pool: (usize, usize)) -> Self {
-        Self { name: name.to_string(), lanes: Vec::new(), solo: None, pool, takes: 0 }
+    pub fn new(name: &str, colour: [u8; 3], pool: (usize, usize)) -> Self {
+        Self { name: name.to_string(), lanes: Vec::new(), solo: None, colour, pool, takes: 0 }
     }
 
     /// The performance the next simulated recording on this track is of.
@@ -806,11 +809,19 @@ impl Track {
     /// The items go, `item` comes in their place, and lanes left empty go too: a flatten.
     pub fn replace(&mut self, ids: &[Id], item: Item, next: &mut Id) -> Id {
         self.delete(ids);
+        self.drop_empty_lanes();
+        self.land(item, next)
+    }
+
+    /// Lanes with nothing on them go, and the others are numbered again.
+    pub fn drop_empty_lanes(&mut self) {
         self.lanes.retain(|l| !l.items.is_empty());
         for (n, l) in self.lanes.iter_mut().enumerate() {
             l.name = format!("Lane {}", n + 1);
         }
-        self.land(item, next)
+        if self.solo.is_some_and(|id| !self.lanes.iter().any(|l| l.id == id)) {
+            self.solo = None;
+        }
     }
 }
 

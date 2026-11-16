@@ -9,11 +9,21 @@ pub fn bar(b: f64) -> f64 {
     b * BAR
 }
 
+/// Track colours as the owner uses them: yellow guitars, blue vocals (the double a shade
+/// off the vocal).
+const YELLOW: [u8; 3] = [0xe3, 0xbd, 0x55];
+const BLUE: [u8; 3] = [0x6a, 0xa9, 0xf2];
+const VIOLET: [u8; 3] = [0x8f, 0x96, 0xf0];
+
 /// Three tracks: a guitar and a vocal with nothing on them, and the double of the vocal.
 pub fn empty(bank: &Bank) -> Project {
     let lens = bank.lens();
     let mut p = Project {
-        tracks: vec![Track::new("Guitar", GUITARS), Track::new("Vocal", VOCALS), Track::new("Double", (DOUBLE, DOUBLE + 1))],
+        tracks: vec![
+            Track::new("Guitar", YELLOW, GUITARS),
+            Track::new("Vocal", BLUE, VOCALS),
+            Track::new("Double", VIOLET, (DOUBLE, DOUBLE + 1)),
+        ],
         source_lens: lens.clone(),
         next_id: 1,
     };

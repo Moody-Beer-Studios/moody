@@ -13,7 +13,6 @@ const HEADER_W: f32 = 150.0;
 const RULER_H: f32 = 26.0;
 pub const TRACK_H: f32 = 84.0;
 pub const LANE_H: f32 = 46.0;
-const STRIP_H: f32 = 13.0;
 
 const BG: Color32 = Color32::from_rgb(0x13, 0x14, 0x1a);
 const PANEL: Color32 = Color32::from_rgb(0x1b, 0x1d, 0x25);
@@ -150,16 +149,10 @@ impl Layout {
         self.scroll_t + (x - self.lanes.left()) as f64 / self.pps
     }
 
-    /// The strip above a track's row: what lies beneath it on the lanes is marked there.
-    pub fn strip_y(&self, track: usize) -> (f32, f32) {
-        let top = self.rows[track].0;
-        (top + 2.0, top + 2.0 + STRIP_H)
-    }
-
-    /// The track's own row: what it plays.
+    /// The track's own row: what it plays, over the track's whole height.
     pub fn track_y(&self, track: usize) -> (f32, f32) {
         let top = self.rows[track].0;
-        (top + STRIP_H + 4.0, top + TRACK_H - 3.0)
+        (top + 3.0, top + TRACK_H - 3.0)
     }
 
     pub fn lane_y(&self, track: usize, k: usize) -> (f32, f32) {
@@ -721,7 +714,19 @@ impl App {
 
     pub fn delete(&mut self) {
         let Sel { track, ids } = self.sel.clone();
-        self.edit(|p| p.tracks[track].delete(&ids));
+        self.edit(|p| {
+            let tr = &mut p.tracks[track];
+            tr.delete(&ids);
+            tr.drop_empty_lanes();
+        });
+        self.fold_if_single(track);
+    }
+
+    /// A track left with one lane, or none, has nothing to show beneath its row.
+    fn fold_if_single(&mut self, track: usize) {
+        if self.proj.tracks[track].lanes.len() <= 1 {
+            self.open[track] = false;
+        }
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
@@ -896,10 +901,6 @@ impl App {
                 Some(it) => Hit::Item { track, id: it.id, zone: zone_at(l.lane_rect(track, k, it), p), row: false },
                 None => Hit::Lane { track, lane: tr.lanes[k].id },
             };
-        }
-        let (s0, s1) = l.strip_y(track);
-        if p.y >= s0 && p.y <= s1 + 1.0 {
-            return Hit::Track { track };
         }
         if let Some(cut) = tr.cuts().iter().find(|c| (l.x(c.at) - p.x).abs() <= 5.0) {
             return Hit::Cut { track, left: cut.left, right: cut.right };
@@ -1228,6 +1229,10 @@ impl App {
             let to = self.sel.track;
             self.cur_track = to;
             self.show_new_lanes(to, press.before.tracks[to].lanes.len());
+            // What a move left empty behind goes, here and not while dragging, so that the
+            // rows do not shift under the pointer.
+            self.proj.tracks[press.track].drop_empty_lanes();
+            self.fold_if_single(press.track);
         }
         if self.proj != press.before {
             self.undo.push(press.before);
@@ -1398,6 +1403,10 @@ impl App {
                 LANE,
             );
             head_clip.rect_filled(l.block(n).with_max_x(lanes.left() - 1.0), 0.0, PANEL);
+            // The track's colour, down the header's edge.
+            let edge =
+                Rect::from_min_max(pos2(lanes.left() - HEADER_W, top), pos2(lanes.left() - HEADER_W + 4.0, top + TRACK_H - 1.0));
+            head_clip.rect_filled(edge, 0.0, tint(tr.colour, 1.0, BG));
             let color = if n == self.cur_track { TEXT } else { DIM };
             let d = l.disclosure(n);
             let tri = if shown > 0 {
@@ -1581,9 +1590,12 @@ impl App {
         let l = &self.layout;
         let lanes = l.lanes;
         let tr = &self.proj.tracks[track];
-        let color_of = |id: Id| PALETTE[tr.lane_of(id).unwrap_or(0) % PALETTE.len()];
+        // With the lanes open each piece has its lane's colour, to tell the takes apart; folded,
+        // the track's own.
+        let color_of =
+            |id: Id| if l.rows[track].1 > 0 { PALETTE[tr.lane_of(id).unwrap_or(0) % PALETTE.len()] } else { tr.colour };
 
-        // The row: what plays, each piece in the colour of its lane.
+        // The row: what plays.
         let sounding = tr.sounding();
         let played = spans(&sounding);
         for (it, span) in sounding.iter().zip(&played) {
@@ -1595,16 +1607,19 @@ impl App {
             let span = Span { out_start: a, out_end: b, src_start: it.src_at(a), envs: Vec::new(), ..it.span() };
             self.draw_item(d, painter, l.rect(a, b, (y0, y1)), it, &span, color_of(it.id), false, hit);
         }
-        // Where the lanes hold more than one piece, slanted lines in the strip above the row,
-        // as Cubase marks a track whose lanes overlap. A crossfade's overlap is not counted.
-        let (s0, s1) = l.strip_y(track);
+        // Where the lanes hold more than one piece, slanted lines behind the waveform on the
+        // row, as Cubase marks a track whose lanes overlap. A crossfade's overlap is not counted.
         for (a, b) in tr.stacked(OVERHANG) {
-            let r = Rect::from_min_max(pos2(l.x(a), s0 + 1.0), pos2(l.x(b), s1 - 1.0));
+            let r = l.rect(a, b, (y0, y1)).shrink2(vec2(0.0, 1.0));
             let h = r.height();
-            let mut x = (r.left() / 6.0).floor() * 6.0 - h;
+            let mut x = (r.left() / 9.0).floor() * 9.0 - h;
             while x < r.right() {
-                d.line(r, pos2(x, r.bottom()), pos2(x + h, r.top()), 1.0, Color32::from_white_alpha(70));
-                x += 6.0;
+                let line = Shape::line_segment(
+                    [pos2(x, r.bottom()), pos2(x + h, r.top())],
+                    Stroke::new(1.0, Color32::from_white_alpha(22)),
+                );
+                d.ground.push((r, line));
+                x += 9.0;
             }
         }
         let bottom = l.block(track).bottom();

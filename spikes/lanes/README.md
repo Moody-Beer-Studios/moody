@@ -106,7 +106,7 @@ invariant**: a move can put one over another, and then they crossfade or both so
 ## What a "comp" is here
 
 Nothing. Select the pieces and move, copy or flatten them: cmd-A selects everything on the
-track, a rubber band from empty space (above the row, or on the lanes) what it touches on
+track, a rubber band from empty space (on the row, or on the lanes) what it touches on
 the row and on every lane it crosses, shift-click adds. `S` with nothing selected cuts every
 lane at the playhead, so a band can take an exact stretch. Groups (a strip over a range of
 every lane, `G` and `U`) were built in the first round and taken out after it: they added
@@ -115,9 +115,10 @@ nothing to Flatten and Clean up.
 ## Try
 
 The status line at the bottom names what is under the pointer and what a drag there does.
-A track's own row shows what plays, each piece in the colour of its lane; where nothing
-plays, what lies beneath and could is drawn dim there. Slanted lines in the strip above the
-row mark where the lanes hold more than one piece. The lanes are beneath (the triangle, a
+A track's own row shows what plays, over the track's whole height: in the track's colour
+while the lanes are folded, in each piece's lane colour while they are open. Where nothing
+plays, what lies beneath and could is drawn dim there. Slanted lines behind the waveform
+mark where the lanes hold more than one piece. The lanes are beneath (the triangle, a
 double-click on the row or the header, or `L`); a recording opens them when it adds a
 second lane, not before.
 
@@ -216,8 +217,9 @@ the details as second-hand.
 - **One active piece inside another** still happens after a split, a moved cut or a
   crossfade longer than a quarter of a second, and then the outer one stops for good where
   the inner one ends (see `OBSERVATIONS.md`).
-- **Colour is the lane, not the take**: two recordings that share a lane look alike on the
-  row, and after a clean-up everything is one colour.
+- **Colour is the lane, not the take**, with the lanes open: two recordings that share a
+  lane look alike on the row, and after a clean-up everything is one colour. Folded, it is
+  the track's.
 - **The row's edge is a cut**, the lane's edge is a trim. The same line does two things
   depending on where it is grabbed (Cubase does the same with the upper and lower half of
   an event).
@@ -246,7 +248,7 @@ recording, MIDI, tempo, persistence, real time-stretch, a selection across track
    slot with properties, which is a comp segment by another name.
 5. ~~Is a group you make yourself enough of a comp?~~ Answered in the first round: groups
    add nothing to Flatten and Clean up, and are gone.
-6. With the lanes closed the track shows what plays, by lane colour and name. Readable
+6. With the lanes closed the track shows what plays, by name, in the track's colour. Readable
    enough? Would you want to choose without opening (the other spike cannot either)?
 7. `K` after a comp is done. Is "delete what does not play" something you would ever
    press, or is `F` (one item, one file) the only tidy-up that matters?

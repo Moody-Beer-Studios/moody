@@ -74,3 +74,38 @@ I'm also not sure that when I double click a take, that if that take has adjacen
   beside it on its lane that play and carry on from it. G2 step 3 now takes two
   double-clicks to bring the long take back in one piece. A swipe with the Comp tool
   still glues what it leaves without meaning, as before.
+
+
+---
+
+Starting to look really promising!
+
+One thing that I'm considering, while I asked you to start working on this, is how colors are defined here. In the current app, colors are defined per track. In this spike, the colors are defined per lane. And chosen automatically when a take lane is added.
+
+I have to think about this a bit. I am really used to having the colors per track (for instance, red for drums, orange for bass, yellow for guitars, blue for vocals, purple for synths), but I liked having the colors per lane, because that gives an extra way for your brain to have an idea of which take is which. 
+Maybe we could have both: when the take lanes are expanded, then it is colored with the take lanes, and when folded, colored with the track color.
+
+One thing I noticed: when dragging an item to another track: if the lane is empty, then it should 'autocollapse'.
+
+You've chosen to use the bar above the audio display to show the slanted stripes, but I'd rather not use that space for it, but paint behind the audio item, behind the wave form itself. Then the media items can take up the full height of a track.
+
+---
+
+## How these were addressed (Claude, 2026-11-16, second round)
+
+- **Colours per track or per lane: both.** A track has a colour of its own (`Track.colour`):
+  yellow for the guitar, blue for the vocal, a violet-blue for its double. It shows down
+  the edge of the track's header. While the lanes are folded, what plays on the row is in
+  the track's colour, and so is what lies dim where nothing plays. While they are open, the
+  row and the lanes take each lane's colour, as before, to tell the takes apart. The
+  colours are fixed in `demo.rs`; there is no way to change them in the window.
+- **A lane left empty collapses.** When pieces are dragged to another track, the lanes they
+  leave empty go and the others are numbered again. A track left with one lane folds. This
+  happens when the drag is let go, not during it, so that the rows do not shift under the
+  pointer. A delete does the same. Undo brings the lane back but leaves the track folded:
+  being folded is not part of the project.
+- **The slanted lines behind the waveform, and items at the track's full height.** The
+  strip above the row is gone (with the groups, it had nothing else to show). Items on the
+  row now fill the track's height, and the slanted lines are drawn on the piece's
+  background, behind the waveform, fainter than before. A rubber band over every lane now
+  starts on empty space on a lane or on the row; G3 and V5 start it on the last lane.

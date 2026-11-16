@@ -167,10 +167,12 @@ impl Rig {
         pos2(l.x(bar(b)), (y0 + y1) / 2.0)
     }
 
-    fn strip(&self, track: usize, b: f64) -> Pos2 {
-        let l = &self.app.layout;
-        let (y0, y1) = l.strip_y(track);
-        pos2(l.x(bar(b)), (y0 + y1) / 2.0)
+    /// On the track's last lane, where it has nothing: where a rubber band over every lane
+    /// can start.
+    fn bottom(&self, track: usize, b: f64) -> Pos2 {
+        let at = self.lane(track, self.app.layout.rows[track].1 - 1, b);
+        assert!(matches!(self.app.hit(at), Hit::Lane { .. }), "the last lane has something at bar {b}");
+        at
     }
 
     fn header(&self, track: usize) -> Pos2 {
@@ -514,14 +516,14 @@ fn g3_the_part_moves_as_a_selection_and_a_stretch_is_copied_with_a_rubber_band()
     rig.shot("the-part-one-bar-later", &[GUITAR]);
 
     // Step 2: bars 5-8 as they sound, to bars 13-16. Every lane cut at bars 5 and 9 (S at
-    // the playhead), a rubber band from above the row down over every lane, an alt-drag.
+    // the playhead), a rubber band from the last lane up over every lane and the row, an
+    // alt-drag.
     rig.key(Key::Escape, NONE);
     for b in [5.0, 9.0] {
         rig.playhead(b);
         rig.key(Key::S, NONE);
     }
-    let last = rig.app.layout.rows[GUITAR].1 - 1;
-    rig.drag(rig.strip(GUITAR, 5.05), rig.lane(GUITAR, last, 8.95), NONE);
+    rig.drag(rig.bottom(GUITAR, 8.95), rig.row(GUITAR, 5.05), NONE);
     rig.shot("bars-5-to-8-on-every-lane-selected", &[GUITAR]);
     rig.drag(rig.row(GUITAR, 6.5), rig.row(GUITAR, 14.5), ALT);
     let sound = |rig: &Rig, from: f64, to: f64| -> Vec<(usize, f64, f64, f64)> {
@@ -840,8 +842,7 @@ fn v5_the_comped_verse_moves_and_copies_as_a_selection_and_flattens_to_one_item(
     let sound = |rig: &Rig| render(&rig.track(VOCAL).played(), &rig.app.bank, 8000.0, bar(1.0), (bar(10.5) * 8000.0) as usize);
     let before = sound(&rig);
     rig.key(Key::Num1, NONE);
-    let last = rig.app.layout.rows[VOCAL].1 - 1;
-    rig.drag(rig.strip(VOCAL, 12.5), rig.lane(VOCAL, last, 0.9), NONE);
+    rig.drag(rig.bottom(VOCAL, 12.5), rig.row(VOCAL, 0.9), NONE);
     rig.key(Key::F, NONE);
     let worst = before.iter().zip(sound(&rig)).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
     assert!(before.iter().any(|s| s.abs() > 0.2) && worst < 0.02, "the flat item sounds as the pieces did: {worst}");
@@ -1215,10 +1216,13 @@ fn a_take_dragged_onto_another_track_lands_there_and_alt_copies_it() {
     assert_eq!(rig.plays(VOCAL), plays(&[("Take 2", 2.0, 3.0)]));
     assert_eq!(rig.plays(GUITAR), plays(&[("Take 1", 1.0, 2.0), ("Take 1", 3.0, 5.0)]), "silence where it was");
     assert_eq!((rig.app.sel.track, rig.app.cur_track), (VOCAL, VOCAL));
+    assert_eq!(rig.track(GUITAR).lanes.len(), 1, "the lane it left empty is gone");
+    assert!(!rig.app.open[GUITAR], "and with one lane left the guitar folds");
     rig.shot("moved-to-the-vocal", &[GUITAR, VOCAL]);
     rig.key(Key::Z, CMD);
     assert_eq!(rig.plays(GUITAR), guitar);
-    assert!(rig.track(VOCAL).lanes.is_empty(), "one step of undo");
+    assert!(rig.track(VOCAL).lanes.is_empty() && rig.track(GUITAR).lanes.len() == 2, "one step of undo");
+    rig.double_click(rig.header(GUITAR));
 
     rig.drag(rig.lane(GUITAR, 1, 2.5), rig.row(VOCAL, 2.5), ALT);
     assert_eq!(rig.plays(VOCAL), plays(&[("Take 2", 2.0, 3.0)]));
