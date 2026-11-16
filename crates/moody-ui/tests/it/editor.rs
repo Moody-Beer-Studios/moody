@@ -349,23 +349,32 @@ fn the_drum_grid_names_its_rows_from_the_map_and_toggles_and_paints_hits() {
 
 #[test]
 fn the_editor_pages_back_to_a_playhead_that_a_loop_took_out_of_sight() {
-    let (mut rig, _) = keys("editor-loop-follow", Clip::new(vec![Note::new(0, PPQ, 60, 100)], vec![]));
+    // On the stepped device, so that no frame that comes late (a loaded machine) changes
+    // where the playhead is: without a device it fell back to the engine's 0 after 80 ms.
+    let test = "editor-loop-follow";
+    let rig = Rig::simulated(test, vec![wav(&format!("{test}-audio.wav"))]);
+    let (mut rig, _) = keys_on(rig, Clip::new(vec![Note::new(0, PPQ, 60, 100)], vec![]), 4.0 * BAR);
     let shown = |rig: &Rig| {
         let e = rig.editor();
         let x = e.x_of(rig.cursor());
         x >= e.notes.left() && x <= e.notes.right()
     };
+    // The transport takes a seek with the device's next buffer.
+    let jump = |rig: &mut Rig, to: f64| {
+        rig.click(rig.on_ruler(to, 0.15), CMD);
+        rig.wait(0.02);
+        assert!((rig.cursor() - to).abs() < 0.1, "{} is not {to}", rig.cursor());
+    };
     let from = rig.editor().time_at(rig.editor().notes.center().x);
     rig.playhead_to(from);
     rig.key(Key::Space, NONE);
+    rig.wait(0.02);
     // Past the right edge the view pages on, and the loop's start is out of sight.
     let past = rig.editor().time_at(rig.editor().notes.right()) + 1.0;
-    rig.playhead_to(past);
-    rig.frame(vec![], NONE);
+    jump(&mut rig, past);
     assert!(shown(&rig) && rig.editor().x_of(from) < rig.editor().notes.left());
     // The loop takes the playhead back there: the view goes with it.
-    rig.playhead_to(from);
-    rig.frame(vec![], NONE);
+    jump(&mut rig, from);
     assert!(shown(&rig), "the playhead is at {} of {:?}", rig.editor().x_of(rig.cursor()), rig.editor().notes);
 }
 
