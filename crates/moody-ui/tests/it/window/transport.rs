@@ -560,3 +560,17 @@ fn the_monitoring_setting_takes_only_its_three_modes() {
     let rig = Rig::open_with_files("monitor-setting", vec![wav("monitor-setting.wav")], None, Some("monitoring = \"loud\"\n"));
     assert_eq!(rig.app.settings_problems(), ["monitoring: it must be one of off, tape, always; off is used"]);
 }
+
+/// The start is counted to the first frame shown after the project and the audio output
+/// were opened, not to the first frame's beginning: the status line once said 2 ms for a
+/// window that stayed blank far longer.
+#[test]
+fn the_start_is_measured_to_the_first_frame_shown_after_opening() {
+    let rig = Rig::new("startup-steps");
+    let steps: Vec<&str> = rig.app.startup().iter().map(|s| s.0).collect();
+    assert_eq!(steps, ["window", "settings", "first frame", "project", "audio", "shown"]);
+    let times: Vec<f32> = rig.app.startup().iter().map(|s| s.1).collect();
+    assert!(times.windows(2).all(|w| w[0] <= w[1]), "{times:?}");
+    let shown = format!("start {:.0} ms", times[5]);
+    assert!(rig.texts().iter().any(|t| t.1.contains(&shown)), "the status line says {shown}");
+}

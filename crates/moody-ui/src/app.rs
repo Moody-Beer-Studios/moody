@@ -462,11 +462,15 @@ pub struct App {
 
     started: Instant,
     startup_ms: Option<f32>,
+    /// How far start-up had come, in ms since the process began, at each of its steps.
+    marks: Vec<(&'static str, f32)>,
     cpu_ms: f32,
 }
 
 impl App {
     pub fn new(options: Options) -> Self {
+        // The window and its GPU device exist by now: their making is the first step.
+        let window_ms = options.started.elapsed().as_secs_f32() * 1000.0;
         let Options {
             paths,
             started,
@@ -601,6 +605,7 @@ impl App {
             last_wheel: -1.0,
             started,
             startup_ms: None,
+            marks: vec![("window", window_ms)],
             cpu_ms: 0.0,
         };
         app.load_settings();
@@ -613,7 +618,19 @@ impl App {
         let _ = app.engine.choose(app.machine.devices.clone());
         app.engine.set_listen(app.machine.monitor.listen());
         app.engine.set_monitor_fx(app.machine.monitor_fx.clone());
+        app.mark("settings");
         app
+    }
+
+    fn mark(&mut self, step: &'static str) {
+        self.marks.push((step, self.started.elapsed().as_secs_f32() * 1000.0));
+    }
+
+    /// The steps of start-up and when each was done, in ms since the process began. The
+    /// last, "shown", is the first frame drawn after the project and the audio output
+    /// were opened: what the status line calls the start.
+    pub fn startup(&self) -> &[(&'static str, f32)] {
+        &self.marks
     }
 
     /// The folder of the user's settings, keys, themes and render presets.
@@ -2020,6 +2037,18 @@ impl App {
 
     /// Start-up work that should not delay the first frame.
     fn first_frames(&mut self) {
+        if self.frames == 0 {
+            self.mark("first frame");
+        }
+        // The frame after the one that did the work: that one has been shown by now.
+        if self.frames == 2 {
+            self.mark("shown");
+            self.startup_ms = self.marks.last().map(|m| m.1);
+            if std::env::var_os("MOODY_STARTUP").is_some() {
+                let steps: Vec<String> = self.marks.iter().map(|(step, ms)| format!("{step} {ms:.0}")).collect();
+                eprintln!("start-up, ms: {}", steps.join(" · "));
+            }
+        }
         if self.frames == 1 {
             let paths = std::mem::take(&mut self.pending);
             if let Some(project) = paths.iter().find(|p| Store::is_project(p)) {
@@ -2028,12 +2057,14 @@ impl App {
             for path in paths.iter().filter(|p| !Store::is_project(p)) {
                 self.import(path, 0.0, None);
             }
+            self.mark("project");
             if self.audio {
                 match self.engine.open() {
                     Ok(event) => self.note(&event),
                     Err(e) => self.message = format!("no audio output: {e}"),
                 }
             }
+            self.mark("audio");
         }
         self.frames += 1;
     }
@@ -2606,9 +2637,6 @@ impl App {
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = &ui.ctx().clone();
         let frame_start = Instant::now();
-        if self.startup_ms.is_none() {
-            self.startup_ms = Some(self.started.elapsed().as_secs_f32() * 1000.0);
-        }
         if std::mem::take(&mut self.visuals_stale) {
             ctx.set_visuals(self.theme.visuals());
         }
