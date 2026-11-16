@@ -415,6 +415,13 @@ impl App {
             return;
         }
         let hit = self.editor_hit(layout, &item, p);
+        // A ghost is empty space to every tool; the second press of a double click on one
+        // edits its item.
+        match layout.ghosts.iter().rev().find(|(_, r, _)| r.contains(p)).filter(|_| hit.is_none()) {
+            Some((ghost, ..)) if self.editor.ghost_click.second(*ghost, now) => return self.editor_switch_to(*ghost),
+            Some(_) => {}
+            None => self.editor.ghost_click.forget(),
+        }
         match self.tool {
             ERASE => {
                 if let Some((n, _)) = hit {

@@ -1148,6 +1148,11 @@ Requirements: X-4, X-6 (rest), X-9, A-8, A-9, O-1…O-3, O-5, O-6.
   done (DESIGN §10). The Stretch tool or `⌥` on a selected note's end stretches the
   selection; raise, lower, level and tilt are actions, `⌥↑`/`⌥↓`, and an `⌥`-drag in the
   velocity lane. How the drags feel under a hand has not been tried.
+- The Editor, from trying it: a duplicate or a paste past the item's end lengthens the
+  item; selected notes' velocity bars are drawn over the others; the item's ends are
+  dragged in the Editor; the neighbouring items' notes are shown as ghosts (DESIGN §10).
+  `⌘D` with notes selected still duplicates the item when the last press was outside
+  the Editor: whether that should be so is open.
   Import and export of `.mid` are done (I-7, M5): export from the menu, import by drop or *Import…*.
 
 ## M7 — Later

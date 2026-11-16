@@ -24,10 +24,19 @@ fn note_ink(t: &Theme, vel: u8, in_key: bool) -> Color32 {
     tint([a.r(), a.g(), a.b()], 0.3 + 0.7 * vel as f32 / 127.0, t.lane)
 }
 
+/// The diamond of a hit of the drum grid in `r`: taller the harder it is played.
+fn hit_points(r: Rect, vel: u8) -> Vec<Pos2> {
+    let c = pos2(r.left() + r.width() * 0.5, r.center().y);
+    let half = vec2(r.width() * 0.5, r.height() * 0.5 * (0.55 + 0.45 * vel as f32 / 127.0));
+    vec![pos2(c.x, c.y - half.y), pos2(c.x + half.x, c.y), pos2(c.x, c.y + half.y), pos2(c.x - half.x, c.y)]
+}
+
 /// How much of its ink a muted note keeps.
 const MUTED: f32 = 0.35;
 /// How much of its ink a velocity bar keeps while other notes are selected and its is not.
 const UNSELECTED: f32 = 0.45;
+/// How much of its ink a ghost keeps, a note of a neighbouring item: less than a muted note.
+const GHOST: f32 = 0.2;
 
 impl App {
     pub(super) fn draw_editor(&self, painter: &Painter, layout: &EditorLayout, hover: Option<Pos2>) {
@@ -341,6 +350,14 @@ impl App {
         let t = &self.theme;
         let clip = painter.with_clip_rect(layout.notes);
         let selection = &self.session.view().selection.notes;
+        // The neighbours' notes first, under the item's own: no outline, nothing to take.
+        for (_, r, vel) in &layout.ghosts {
+            let ink = note_ink(t, *vel, true).gamma_multiply(GHOST);
+            match layout.drums {
+                true => _ = clip.add(Shape::convex_polygon(hit_points(*r, *vel), ink, Stroke::NONE)),
+                false => _ = clip.rect_filled(*r, 2.0, ink),
+            }
+        }
         for p in self.placed_notes(item) {
             let Some(r) = super::note_rect(layout, &p) else { continue };
             if !r.intersects(layout.notes) {
@@ -352,12 +369,8 @@ impl App {
             // Quiet, as a muted item is in the timeline; a muted note in the same way.
             let ink = if item.mute || p.note.mute { ink.gamma_multiply(MUTED) } else { ink };
             if layout.drums {
-                let c = pos2(r.left() + r.width() * 0.5, r.center().y);
-                let half = vec2(r.width() * 0.5, r.height() * 0.5 * (0.55 + 0.45 * p.note.vel as f32 / 127.0));
-                let points =
-                    vec![pos2(c.x, c.y - half.y), pos2(c.x + half.x, c.y), pos2(c.x, c.y + half.y), pos2(c.x - half.x, c.y)];
                 let stroke = if selected { Stroke::new(1.5, t.text) } else { Stroke::NONE };
-                clip.add(Shape::convex_polygon(points, ink, stroke));
+                clip.add(Shape::convex_polygon(hit_points(r, p.note.vel), ink, stroke));
                 continue;
             }
             clip.rect_filled(r, 2.0, ink);

@@ -1089,6 +1089,14 @@ All editing is non-destructive: items are windows onto immutable source files.
   the notes only where no note is under the pointer and the tool would draw a rubber
   band: a note that starts on the item's start keeps its own handles, and Draw, Erase,
   Split and Mute never take an end there. The pointer shows a resize cursor over an end.
+- **Ghosts.** The notes the other MIDI items on the same row play (the item's lane: a
+  take's neighbours are the items of that take, never another take's) are shown beside
+  the item, in the piano roll and the drum grid: dimmer than a muted note, without an
+  outline, over the shade of what is outside the item. They are only shown: no tool,
+  rubber band, key or *select all* touches them, a press on one is a press on empty
+  space, and the velocity lane has none. A double click on a ghost edits its item (it
+  becomes the selected item, as a click on it in the timeline) with the view left where
+  it is. In the drum grid a ghost on a pitch that has no row is not shown.
 - **Keys**, while the last press was in the editor (the keymap's `when = "editor"`): Delete
   and Backspace delete the selected notes, ↑/↓ a semitone (`⇧` an octave), ←/→ a grid step
   (`⇧` a bar), `⌥↑`/`⌥↓` raise and lower velocities, `⌘A` selects every note, `Q` quantizes the selected notes (or all) to the

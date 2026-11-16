@@ -65,6 +65,8 @@ pub(crate) struct EditorPanel {
     press: EdPress,
     /// The note last pressed, for `⇧` double-click (I-3).
     note_click: DoubleClick<(ItemId, usize)>,
+    /// The neighbouring item whose ghost was last pressed, for a double click that edits it.
+    ghost_click: DoubleClick<ItemId>,
     /// The item last clicked in the timeline, for a double click that opens it here.
     pub item_click: DoubleClick<ItemId>,
     /// How strongly the head's Quantize moves notes, percent.
@@ -100,6 +102,7 @@ impl Default for EditorPanel {
             focused: false,
             press: EdPress::None,
             note_click: DoubleClick::default(),
+            ghost_click: DoubleClick::default(),
             item_click: DoubleClick::default(),
             strength: 100,
             last_x: None,
@@ -182,6 +185,10 @@ pub struct EditorLayout {
     /// drawn: those of the selected notes last, over the others.
     pub notes_at: Vec<(usize, Rect)>,
     pub bars: Vec<(usize, Rect)>,
+    /// The ghosts: the heard notes, in sight, of the other MIDI items on the edited item's
+    /// lane, each with its item, where it is drawn and its velocity. Shown only: no tool,
+    /// band or key works on them; a double click edits their item.
+    pub ghosts: Vec<(ItemId, Rect, u8)>,
 }
 
 impl EditorLayout {
@@ -486,6 +493,7 @@ impl App {
             lead: if drums { hit_width(row_h) * 0.5 + 2.0 } else { 0.0 },
             notes_at: Vec::new(),
             bars: Vec::new(),
+            ghosts: Vec::new(),
         };
         let Some(item) = target else { return out };
         // The head: its title and the item's name take the left, the buttons what is left.
@@ -536,7 +544,33 @@ impl App {
         }
         let selection = &self.session.view().selection.notes;
         out.bars.sort_by_key(|(n, _)| selection.contains(&(item.id, *n)));
+        let (from, to) = (out.time_at(notes.left()), out.time_at(notes.right()));
+        for other in self.editor_neighbours(item.id).into_iter().filter(|o| o.start < to && o.end() > from) {
+            for p in self.placed_notes(&other).into_iter().filter(|p| p.heard) {
+                if let Some(rect) = note_rect(&out, &p).filter(|r| r.intersects(notes)) {
+                    out.ghosts.push((other.id, rect, p.note.vel));
+                }
+            }
+        }
         out
+    }
+
+    /// The other MIDI items on the lane of `item`: the same row of the timeline, so the
+    /// takes of a track are not mixed.
+    fn editor_neighbours(&self, item: ItemId) -> Vec<Item> {
+        let Some(placed) = self.session.project().item(item) else { return Vec::new() };
+        placed.lane.items.iter().filter(|o| o.id != item && o.is_midi()).cloned().collect()
+    }
+
+    /// Edits `id` in place of the item the Editor is on, a neighbour whose ghost was double
+    /// clicked: selected alone, as a click on it in the timeline, with the view left where it is.
+    pub(super) fn editor_switch_to(&mut self, id: ItemId) {
+        let selection = &mut self.session.view_mut().selection;
+        (selection.items, selection.comps) = ([id].into(), Default::default());
+        selection.notes.clear();
+        self.editor.item = Some(id);
+        self.editor.fitted = Some(id);
+        self.editor.press = EdPress::None;
     }
 
     /// Fits the view to `item`: its length across, its notes' pitches in the middle (a

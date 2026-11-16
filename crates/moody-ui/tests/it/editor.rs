@@ -973,6 +973,92 @@ fn a_note_on_the_item_s_start_keeps_its_handles_and_the_line_beside_it_takes_the
     assert_eq!(rig.undo_title().as_deref(), Some("Add a note"));
 }
 
+/// Adds a MIDI item of `clip` after the edited one on its lane, from `start` for `len`
+/// seconds, and zooms the Editor out to twice the time, so that both are in sight.
+fn neighbour(rig: &mut Rig, clip: Clip, start: f64, len: f64) -> ItemId {
+    let lane = rig.tracks()[1].lanes[0].id;
+    let item = Item::new_midi(clip, start, len);
+    let id = item.id;
+    rig.app.session_mut().edit("Add", |t| t.apply(Op::InsertItem { lane, item })).unwrap();
+    let e = rig.editor();
+    wheel(rig, e.notes.left_top() + vec2(1.0, 20.0), vec2(0.0, 200.0 * 2f32.ln()), CMD);
+    id
+}
+
+#[test]
+fn the_notes_of_the_next_item_on_the_track_are_ghosts_that_nothing_takes_and_a_double_click_edits() {
+    let (mut rig, id) =
+        keys_on(Rig::with_tracks("editor-ghosts", &["audio"]), Clip::new(chords().notes[..6].to_vec(), vec![]), 2.0 * BAR);
+    let next = Clip::new(vec![Note::new(0, 4 * PPQ, 62, 100), Note::new(4 * PPQ, 2 * PPQ, 65, 60)], vec![]);
+    let other = neighbour(&mut rig, next, 2.0 * BAR, 2.0 * BAR);
+    let e = rig.editor();
+    assert_eq!(e.ghosts.iter().map(|(item, ..)| *item).collect::<Vec<_>>(), [other, other], "its two notes, beside the item");
+    assert!(e.ghosts.iter().all(|(_, r, _)| r.left() >= e.x_of(2.0 * BAR) - 0.5 && e.notes.contains_rect(*r)));
+    assert_eq!(e.bars.len(), 6, "no ghosts in the velocity lane");
+    rig.look_at("ghosts", e.zone);
+    let ghost = e.ghosts[0].1.center();
+    // Select all, a rubber band over everything and a click leave them alone.
+    rig.key(Key::A, CMD);
+    assert_eq!(rig.selected_notes(id).len(), 6);
+    rig.drag(e.notes.left_top() + vec2(4.0, 4.0), e.notes.right_bottom() - vec2(10.0, 4.0), NONE);
+    assert_eq!(rig.app.session().view().selection.notes.len(), 6, "the band takes the item's own notes only");
+    rig.click(ghost, NONE);
+    assert!(rig.app.session().view().selection.notes.is_empty(), "a ghost is empty space");
+    assert_eq!(rig.app.editor_item(), Some(id));
+    // Nor do the tools: Erase, Mute and Split on a ghost change nothing.
+    let before = (rig.notes_of(id), rig.notes_of(other), rig.undo_title());
+    for tool in [Key::Num3, Key::Num5, Key::Num6] {
+        rig.key(tool, NONE);
+        rig.wait(1.0);
+        rig.click(ghost, NONE);
+    }
+    assert_eq!((rig.notes_of(id), rig.notes_of(other), rig.undo_title()), before);
+    rig.key(Key::Num1, NONE);
+    // A double click edits that item, where the view is.
+    rig.wait(1.0);
+    rig.double_click(ghost);
+    assert_eq!(rig.app.editor_item(), Some(other));
+    assert_eq!(rig.selected_items(), [other].into());
+    let now = rig.editor();
+    assert_eq!((now.pps, now.scroll_t, now.top), (e.pps, e.scroll_t, e.top), "the view stays");
+    assert_eq!(now.notes_at.len(), 2);
+    assert_eq!(now.ghosts.len(), 6, "and the first item's notes are the ghosts now");
+    rig.click(rig.on_note(0), NONE);
+    assert_eq!(rig.selected_notes(other), [0], "its notes are taken as any");
+}
+
+#[test]
+fn the_drum_grid_shows_the_next_item_s_hits_as_ghosts() {
+    let (mut rig, id) = seven_hats("editor-ghosts-drums");
+    let kicks = (0..4).map(|n| Note::new(n * PPQ, PPQ / 4, 36, 110)).chain([Note::new(PPQ, PPQ / 4, 38, 90)]).collect();
+    let other = neighbour(&mut rig, Clip::new(kicks, vec![]), BAR, BAR);
+    let e = rig.editor();
+    assert_eq!(e.ghosts.len(), 5);
+    assert!(e.ghosts.iter().all(|(item, r, _)| *item == other && r.center().x >= e.x_of(BAR) - 0.5));
+    rig.look_at("ghosts", e.zone);
+    rig.key(Key::A, CMD);
+    assert_eq!(rig.selected_notes(id).len(), 7);
+    // Draw on a ghost paints nothing there: it is outside the item.
+    rig.key(Key::Num7, NONE);
+    rig.click(e.ghosts[0].1.center(), NONE);
+    assert_eq!((rig.notes_of(id).len(), rig.notes_of(other).len()), (7, 5));
+}
+
+#[test]
+fn takes_of_a_track_are_not_each_other_s_ghosts() {
+    let mut rig = Rig::with_tracks("editor-ghosts-takes", &["keys", "kick"]);
+    crate::window::midi_takes::comp_midi(&mut rig, 0);
+    // A take's item: the other takes hold notes over the same four seconds.
+    let take = rig.tracks()[0].lanes[1].items[0].id;
+    rig.app.session_mut().view_mut().selection.items = [take].into();
+    rig.frame(vec![], NONE);
+    rig.key(Key::Num2, CMD);
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.editor_item(), Some(take));
+    assert!(!rig.editor().notes_at.is_empty());
+    assert!(rig.editor().ghosts.is_empty(), "only items on the same row are ghosts");
+}
+
 /// A bar-long item in the drum grid with hi-hats on its first seven eighths, the row
 /// selected by its name.
 fn seven_hats(test: &str) -> (Rig, ItemId) {
