@@ -113,9 +113,13 @@ enum Drag {
     Gain,
     Cut,
     CutFade,
-    Swipe { lane: Id },
+    Swipe {
+        lane: Id,
+    },
     Range,
     Locators,
+    /// A rubber band from empty space: selects what it touches on the pressed track.
+    Band,
 }
 
 #[derive(Clone)]
@@ -299,6 +303,8 @@ pub struct App {
     pub playhead: f64,
     pub playing: bool,
     pub sel: Sel,
+    /// The rubber band being dragged, in the window.
+    band: Option<Rect>,
     pub cur_track: usize,
     /// Per track, whether its lanes are shown.
     pub open: Vec<bool>,
@@ -354,6 +360,7 @@ impl App {
             playhead: BAR,
             playing: false,
             sel: Sel::default(),
+            band: None,
             cur_track: 0,
             open,
             range: None,
@@ -989,6 +996,7 @@ impl App {
                 tr.lane_of(id).map_or(Drag::None, |k| Drag::Swipe { lane: tr.lanes[k].id })
             }
             (Tool::Comp, Hit::Lane { lane, .. }) => Drag::Swipe { lane },
+            (Tool::Select, Hit::Lane { .. } | Hit::Track { .. }) => Drag::Band,
             _ => Drag::None,
         }
     }
@@ -1028,6 +1036,9 @@ impl App {
                 format!("{} on lane {lane}, {}: {what}", it.name, if it.active { "plays" } else { "inactive" })
             }
             (Hit::Lane { .. }, Drag::Swipe { .. }) => "Drag along the lane: this lane plays over the stretch.".into(),
+            (_, Drag::Band) => {
+                "Drag: a rubber band selects what it touches on this track (shift or cmd: adds to the selection).".into()
+            }
             _ => String::new(),
         }
     }
@@ -1039,6 +1050,10 @@ impl App {
         }
         press.moved = true;
         let press = press.clone();
+        if press.drag == Drag::Band {
+            self.drag_band(&press, p);
+            return;
+        }
         let t = self.layout.t(p.x);
         let dt = t - press.t;
         let track = press.track;
@@ -1184,13 +1199,39 @@ impl App {
                 ids = self.sel.ids.clone();
                 anchor = self.proj.tracks[track].item(id).map_or(t, |i| i.start);
             }
-            Hit::Lane { .. } | Hit::Track { .. } if self.tool == Tool::Select && !mods.shift => self.sel.ids.clear(),
+            Hit::Lane { .. } | Hit::Track { .. } if self.tool == Tool::Select => {
+                // A band adds to what was selected, with shift or cmd, when that is of the same track.
+                if !(mods.shift || mods.command) || self.sel.track != track {
+                    self.sel = Sel { track, ids: Vec::new() };
+                }
+                ids = self.sel.ids.clone();
+            }
             _ => {}
         }
         if drag == Drag::Range {
             self.range = None;
         }
         self.press = Some(Press { at: p, t, hit, drag, before: self.proj.clone(), moved: false, track, ids, anchor });
+    }
+
+    /// Follows a rubber band from the press to `p`: what it touches on the pressed track,
+    /// on its row and on the lanes shown beneath it, is selected, after what was selected
+    /// at the press.
+    fn drag_band(&mut self, press: &Press, p: Pos2) {
+        let (l, track) = (&self.layout, press.track);
+        let band = Rect::from_two_pos(press.at, p).intersect(l.lanes);
+        let tr = &self.proj.tracks[track];
+        let row = tr.sounding().into_iter().filter(|it| l.row_rect(track, it).intersects(band));
+        let lanes = tr.lanes.iter().enumerate().take(l.rows[track].1);
+        let lanes = lanes.flat_map(|(k, lane)| lane.items.iter().filter(move |it| l.lane_rect(track, k, it).intersects(band)));
+        let mut ids = press.ids.clone();
+        for it in row.chain(lanes) {
+            if !ids.contains(&it.id) {
+                ids.push(it.id);
+            }
+        }
+        self.band = Some(band);
+        self.sel = Sel { track, ids };
     }
 
     /// The piece plays: what a click with the Comp tool or a double-click does.
@@ -1206,6 +1247,7 @@ impl App {
     }
 
     fn release(&mut self, snap: bool) {
+        self.band = None;
         let Some(press) = self.press.take() else { return };
         if !press.moved {
             match (press.drag, press.hit) {
@@ -1462,6 +1504,11 @@ impl App {
             painter.with_clip_rect(clip.intersect(lanes)).add(shape);
         }
 
+        // The rubber band, in the accent with a faint fill, as in the app.
+        if let Some(band) = self.band {
+            lane_clip.rect_filled(band, 0.0, ACCENT.gamma_multiply(0.12));
+            lane_clip.rect_stroke(band, 0.0, Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
+        }
         // The range, the recording that runs, the playhead.
         if let Some((track, a, b)) = self.range {
             let r = l.block(track).with_min_x(l.x(a)).with_max_x(l.x(b));

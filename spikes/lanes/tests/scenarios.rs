@@ -1089,3 +1089,48 @@ fn a_real_take_lands_as_a_simulated_one_does_where_it_was_played() {
     assert_eq!(rig.plays(VOCAL), plays(&[("Take 1", 1.0, 1.5), ("Take 2", 1.5, 2.5), ("Take 1", 2.5, 3.0)]));
     rig.shot("a-second-real-take-over-the-first", &[VOCAL]);
 }
+
+// ---- the rubber band ----------------------------------------------------------------------
+
+/// What is selected, by name and the bars it lies over, in order of time.
+fn selected(rig: &Rig) -> Plays {
+    let round = |t: f64| (t / BAR * 1000.0).round() / 1000.0;
+    let tr = rig.track(rig.app.sel.track);
+    let found = rig.app.sel.ids.iter().filter_map(|id| tr.items().find(|i| i.id == *id));
+    let mut out: Plays = found.map(|i| (i.name.clone(), round(i.start), round(i.end()))).collect();
+    out.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+    out
+}
+
+#[test]
+fn a_rubber_band_from_empty_space_selects_the_items_it_touches_and_with_shift_adds_to_them() {
+    let mut rig = Rig::new("band-items", VOCAL);
+    rig.view(30.0, 0.0);
+    rig.click(rig.header(VOCAL));
+    for (a, b) in [(1.0, 3.0), (4.0, 6.0), (7.0, 9.0)] {
+        rig.record(a, b);
+    }
+    let before = rig.app.proj.clone();
+    let down = vec2(0.0, 6.0);
+    rig.drag(rig.row(VOCAL, 3.5), rig.row(VOCAL, 8.0) + down, NONE);
+    assert_eq!(selected(&rig), plays(&[("Take 2", 4.0, 6.0), ("Take 3", 7.0, 9.0)]));
+    assert_eq!(rig.app.sel.track, VOCAL);
+    rig.drag(rig.row(VOCAL, 3.5), rig.row(VOCAL, 2.0) + down, SHIFT);
+    assert_eq!(selected(&rig).len(), 3, "shift adds what the band touches");
+    rig.drag(rig.row(VOCAL, 6.5), rig.row(VOCAL, 8.0) + down, NONE);
+    assert_eq!(selected(&rig), plays(&[("Take 3", 7.0, 9.0)]), "without shift it starts over");
+    rig.click(rig.row(VOCAL, 3.5));
+    assert!(rig.app.sel.ids.is_empty(), "a click on empty space still selects nothing");
+    assert!(rig.app.proj == before, "a band changes nothing in the project");
+}
+
+#[test]
+fn a_rubber_band_on_the_lanes_selects_the_items_it_touches_there() {
+    let mut rig = Rig::new("band-lanes", GUITAR);
+    g1(&mut rig, false);
+    let before = rig.app.proj.clone();
+    // From where the third lane has nothing, up to the second and across bars 3 to 12.
+    rig.drag(rig.lane(GUITAR, 2, 3.0), rig.lane(GUITAR, 1, 12.0), NONE);
+    assert_eq!(selected(&rig), plays(&[("Take 2", 5.0, 7.0), ("Take 3", 5.0, 7.0), ("Take 4", 11.0, 13.0)]));
+    assert!(rig.app.proj == before, "a band changes nothing in the project");
+}
