@@ -248,9 +248,8 @@ impl App {
             None => Some(self.master_meter()),
         };
         if let Some(reading) = reading {
-            // Read off the fader's scale; the bottom is empty, not the start of the law.
-            let part = |db: f32| if db <= crate::meter::FLOOR { 0.0 } else { fader_pos(db as f64) as f32 };
-            draw_meter_on(painter, strip.meter, &reading, t, &part);
+            // Read off the fader's scale beside it.
+            draw_meter_on(painter, strip.meter, &reading, t, &crate::timeline::meter_part);
         }
 
         // The level, or the field it is typed into.

@@ -3,10 +3,17 @@
 use crate::meter::{self, MeterReading};
 use eframe::egui::{self, Rect, pos2};
 
+/// How far up a meter a level is, from 0 to 1: the fader's scale, in the headers as in
+/// the mixer, so that a level reads the same in both (a header linear in dB once showed
+/// -36 dB two thirds up). The bottom is empty, not the start of the law.
+pub(crate) fn part(db: f32) -> f32 {
+    if db <= meter::FLOOR { 0.0 } else { crate::mixer::fader_pos(db as f64) as f32 }
+}
+
 /// A meter in `strip`: a faint scale, the bar of each channel from the foot up (hot from
 /// -6 dB), the peak-hold line, and the clip mark in the top three points.
 pub(crate) fn draw_meter(painter: &egui::Painter, strip: Rect, reading: &MeterReading, theme: &crate::theme::Theme) {
-    draw_meter_on(painter, strip, reading, theme, &|db| ((db - meter::FLOOR) / -meter::FLOOR).clamp(0.0, 1.0));
+    draw_meter_on(painter, strip, reading, theme, &part);
 }
 
 /// As `draw_meter`, with `part` saying how far up its scale a level is, from 0 to 1: the
