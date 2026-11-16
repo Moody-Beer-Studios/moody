@@ -465,7 +465,7 @@ impl App {
             self.toggle_play();
         }
         self.note = if self.punch {
-            "Recording: only between the locators. It stops by itself at the right one.".into()
+            "Recording: it lands between the locators only, and runs on past them until R or Space stops it.".into()
         } else {
             "Recording from the playhead. R or Space stops.".into()
         };
@@ -1621,10 +1621,6 @@ impl App {
         self.keys(&ctx);
         self.sync_player(dt);
         self.capture();
-        // With punch on, a recording ends at the right locator.
-        if self.rec.is_some() && self.punch && self.playhead >= self.loc.1 {
-            self.finish_recording();
-        }
         if self.playing {
             ctx.request_repaint();
         }

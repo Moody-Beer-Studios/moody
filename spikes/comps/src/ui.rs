@@ -485,8 +485,8 @@ impl App {
     }
 
     /// R with an input device: starts a recording at the playhead on the armed track, or
-    /// stops the one that runs. With punch on it lands between the locators only and stops
-    /// by itself at the right one.
+    /// stops the one that runs. With punch on it lands between the locators only, but plays
+    /// and records on past the right one until it is stopped.
     pub fn toggle_record(&mut self) {
         if self.rec.is_some() {
             self.finish_recording();
@@ -512,7 +512,7 @@ impl App {
             self.toggle_play();
         }
         self.note = if self.punch && self.right > self.left {
-            "Recording: only between the locators. It stops by itself at the right one.".into()
+            "Recording: it lands between the locators only, and runs on past them until R or Space stops it.".into()
         } else {
             "Recording from the playhead. R or Space stops.".into()
         };
@@ -1968,10 +1968,6 @@ impl App {
         self.keys(&ctx);
         self.sync_player(dt);
         self.capture();
-        // With punch on, a real recording ends at the right locator.
-        if self.rec.is_some() && self.punch && self.right > self.left && self.playhead >= self.right {
-            self.finish_recording();
-        }
         if self.playing {
             ctx.request_repaint();
         }

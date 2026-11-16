@@ -769,6 +769,32 @@ fn c_turns_the_click_on_and_off_and_the_top_bar_says_which() {
 }
 
 #[test]
+fn a_real_punch_plays_and_records_on_past_the_right_locator_until_it_is_stopped() {
+    let mut rig = two_tracks("real-punch");
+    rig.click(rig.arm(1), "arm the vocal");
+    locators(&mut rig, 2.0, 3.0);
+    rig.key(Key::P, NONE, "P (punch on)");
+    // What R does with an input device, with the take handed over instead: from bar 1 to
+    // a bar past the right locator. Playing is set by hand, so that no device opens.
+    rig.app.live = true;
+    rig.app.playing = true;
+    rig.app.rec_track = 1;
+    rig.app.rec = Some(bar(1.0));
+    let mut take = Take::new(44_100.0, RATE, None);
+    take.feed(&vec![0.25; 3 * 88_200]);
+    rig.app.take = Some(take);
+    rig.app.playhead = bar(4.0);
+    rig.frame(vec![], NONE);
+    assert!(rig.app.rec.is_some() && rig.app.playing, "the right locator stops neither");
+
+    let sources = rig.app.bank.sources.len();
+    rig.key(Key::R, NONE, "R (stop)");
+    assert!(rig.app.rec.is_none() && !rig.app.playing);
+    assert_eq!(rig.plays(1), "rec 2-3", "it lands between the locators only");
+    assert!(rig.app.bank.sources[sources].len() > bar(4.0) - 0.01, "the source keeps all that was played");
+}
+
+#[test]
 fn a_real_take_lands_as_a_simulated_one_does_where_it_was_played() {
     let mut rig = two_tracks("real-take");
     rig.click(rig.arm(1), "arm the vocal");

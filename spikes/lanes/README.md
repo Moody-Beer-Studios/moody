@@ -138,7 +138,7 @@ beneath (the triangle, a double-click on the header, or `L`).
 |---|---|---|
 | Arm | the circle in a track's header, or `A` | the track R records on; the input opens |
 | Record | arm, click the ruler, `R`, play, `R` (or Space); with nothing armed nothing happens (`--sim`: the current track) | an item on the first free lane, active where it lies; what played there is cut at its ends and goes dim |
-| Punch | drag in the ruler: the locators. `P`: punch on. Playhead before them, `R` | only between the locators; stops by itself at the right one |
+| Punch | drag in the ruler: the locators. `P`: punch on. Playhead before them, `R`, play, `R` (or Space) | only between the locators; plays and records on past the right one until stopped |
 | Hear a lane alone | `S` in the lane's header | the track's row shows that lane; click again for the comp |
 | Choose a piece | double-click it in its lane (tool 1), or click it with the Comp tool (4) | it plays over its own length; what played there is cut and goes dim |
 | Choose a stretch | Comp tool (4), drag along a lane | that lane plays over the stretch; **every lane is cut at its ends** |

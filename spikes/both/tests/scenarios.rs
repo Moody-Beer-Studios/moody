@@ -214,15 +214,17 @@ impl Rig {
         assert!(self.app.rec.is_none());
     }
 
-    /// With punch: the playhead before the left locator, R, and the time passes until the
-    /// right locator stops the recording. Two gestures.
+    /// With punch: the playhead before the left locator, R, the time passes the right locator,
+    /// which does not stop the recording, and Space. Three gestures.
     fn punch(&mut self) {
         let before = self.app.loc.0 / BAR - 1.0;
         self.playhead(before);
         self.key(Key::R, NONE);
         self.app.playhead = self.app.loc.1 + 0.2;
         self.frame(vec![], NONE);
-        assert!(self.app.rec.is_none(), "the right locator stops the recording");
+        assert!(self.app.rec.is_some() && self.app.playing, "it plays and records on past the right locator");
+        self.key(Key::Space, NONE);
+        assert!(self.app.rec.is_none() && !self.app.playing);
     }
 
     // ---- what there is -----------------------------------------------------------------
@@ -1194,7 +1196,7 @@ fn space_space_listens_and_comes_back_and_so_does_a_recording() {
     assert_eq!(rig.app.playhead, bar(3.0));
     rig.record(1.0, 3.0);
     assert_eq!(rig.app.playhead, bar(1.0));
-    // A punch stops by itself at the right locator, and comes back to where it started.
+    // A punch runs on past the right locator until Space, and comes back to where it started.
     rig.locators(5.0, 7.0);
     rig.key(Key::P, NONE);
     rig.punch();

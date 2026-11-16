@@ -29,8 +29,8 @@ says where things land, not how the application's stretch sounds.**
 ## Recording for real
 
 Arm a track (the circle in its header, or `A` for the current track; one track at a time),
-put the playhead somewhere, `R`, play, `R` or Space (with punch on, it stops by itself at
-the right locator and keeps only what is between the locators). With a device, shift-`R`
+put the playhead somewhere, `R`, play, `R` or Space (with punch on, it plays and records on
+past the right locator until stopped, and keeps only what is between the locators). With a device, shift-`R`
 does the same as `R`; the simulated two-bar `R` and the shift-`R` from/to the playhead are
 there with `--sim`. The default input device is open while
 a track is armed and only then. The first time, macOS asks whether the terminal that ran
