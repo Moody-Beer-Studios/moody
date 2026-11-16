@@ -27,6 +27,10 @@ pub(crate) struct ViewState {
     pub hidden: BTreeSet<TrackId>,
     pub folded: BTreeSet<TrackId>,
     pub set: Option<SetId>,
+    /// The time range, the one turned off, and whether the range is looped.
+    pub range: Option<(f64, f64)>,
+    pub range_off: Option<(f64, f64)>,
+    pub looping: bool,
 }
 
 impl ViewState {
@@ -70,6 +74,10 @@ impl ViewState {
             hidden: ids(&value, "hidden"),
             folded: ids(&value, "folded"),
             set: value.get("set").and_then(Value::as_str).and_then(|id| id.parse().ok()),
+            // Missing in files from before the range was kept: none, and no loop.
+            range: span(&value, "range"),
+            range_off: span(&value, "range_off"),
+            looping: value.get("looping").and_then(Value::as_bool).unwrap_or(false),
         };
         view.in_range().then_some(view)
     }
@@ -84,6 +92,8 @@ impl ViewState {
             "hidden": self.hidden.iter().map(TrackId::to_string).collect::<Vec<_>>(),
             "folded": self.folded.iter().map(TrackId::to_string).collect::<Vec<_>>(),
             "set": self.set.map(|id| id.to_string()),
+            "range": self.range.map(|(a, b)| [a, b]), "range_off": self.range_off.map(|(a, b)| [a, b]),
+            "looping": self.looping,
         });
         if let Some(dir) = file.parent() {
             let _ = fs::create_dir_all(dir);
@@ -96,6 +106,13 @@ impl ViewState {
 fn ids(value: &Value, key: &str) -> BTreeSet<TrackId> {
     let list = value.get(key).and_then(Value::as_array);
     list.map(|list| list.iter().filter_map(|id| id.as_str()?.parse().ok()).collect()).unwrap_or_default()
+}
+
+/// The range under `key`: two times, the start before the end; anything else is none.
+fn span(value: &Value, key: &str) -> Option<(f64, f64)> {
+    let ends = value.get(key)?.as_array()?;
+    let (a, b) = (ends.first()?.as_f64()?, ends.get(1)?.as_f64()?);
+    (ends.len() == 2 && a >= 0.0 && a < b && b <= 1e7).then_some((a, b))
 }
 
 #[cfg(test)]
@@ -121,6 +138,9 @@ mod tests {
             hidden: [TrackId::new(), TrackId::new()].into(),
             folded: [TrackId::new()].into(),
             set: Some(SetId::new()),
+            range: Some((1.0, 5.0)),
+            range_off: Some((2.0, 3.0)),
+            looping: true,
         };
         view.write(&file);
         assert_eq!(ViewState::read(&file), Some(view.clone()));

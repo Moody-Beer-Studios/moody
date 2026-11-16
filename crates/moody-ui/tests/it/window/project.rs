@@ -158,6 +158,20 @@ fn zoom_and_scroll_are_kept_with_the_project_and_deleting_moody_loses_only_them(
 
 #[cfg(unix)]
 #[test]
+fn the_range_and_the_loop_are_kept_with_the_project() {
+    let mut rig = Rig::new("view-range");
+    rig.wait(1.5);
+    let store = rig.app.store().unwrap().clone();
+    rig.app.session_mut().view_mut().range = Some((1.0, 3.0));
+    rig.key(Key::L, NONE);
+    assert!(rig.app.looping(), "{}", rig.app.message());
+    rig.wait(1.5);
+    let reopened = Rig::open("view-range", vec![store.dir().to_path_buf()]);
+    assert_eq!(range(&reopened), Some((1.0, 3.0)));
+    assert!(reopened.app.looping());
+}
+
+#[test]
 fn a_project_open_in_another_process_is_read_only() {
     let mut first = Rig::new("read-only");
     first.wait(1.5);

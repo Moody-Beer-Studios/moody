@@ -23,7 +23,7 @@ pub struct View {
     /// The edit cursor, seconds.
     pub cursor: f64,
     /// The time range, seconds, start before end: what loop and punch recording work on.
-    /// Neither saved nor undoable, like the cursor.
+    /// Not undoable, like the cursor; the window keeps it with the view.
     pub range: Option<(f64, f64)>,
     /// A range that was turned off, kept so that it can be turned on again.
     pub range_off: Option<(f64, f64)>,

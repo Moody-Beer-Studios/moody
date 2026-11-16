@@ -1430,6 +1430,8 @@ impl App {
             let (hidden, folded) = (known(&view.hidden), known(&view.folded));
             let shown = self.session.view_mut();
             (shown.hidden, shown.folded, shown.set) = (hidden, folded, view.set);
+            (shown.range, shown.range_off) = (view.range, view.range_off);
+            self.looping = view.looping && view.range.is_some();
         }
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
@@ -1458,6 +1460,9 @@ impl App {
             hidden: self.session.view().hidden.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
             folded: self.session.view().folded.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
             set: self.session.view().set,
+            range: self.session.view().range,
+            range_off: self.session.view().range_off,
+            looping: self.looping,
         }
     }
 
