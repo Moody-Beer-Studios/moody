@@ -802,3 +802,74 @@ fn a_frozen_tracks_fader_lane_ripples_and_its_fx_lanes_refuse() {
         other => panic!("{other:?}"),
     }
 }
+
+// ---- new time with a tempo map of its own (a MIDI file inserted) -------------------------
+
+/// A file's map: 3/4 at 90 bpm, 60 from its second bar.
+fn waltz_map() -> TempoMap {
+    let points = vec![TempoPoint::new(0.0, 90.0, false), TempoPoint::new(3.0, 60.0, false)];
+    TempoMap::new(points, vec![Signature { bar: 0, beats_per_bar: 3, beat_unit: 4 }]).unwrap()
+}
+
+fn signatures(song: &Song) -> Vec<(u32, u32, u32)> {
+    song.props().tempo.signatures().iter().map(|s| (s.bar, s.beats_per_bar, s.beat_unit)).collect()
+}
+
+#[test]
+fn new_time_with_a_map_of_its_own_moves_what_follows_and_the_songs_tempo_resumes_after_it() {
+    let mut song = song();
+    let before = song.s.project().clone();
+    // A change of the song's on the place itself: it is what resumes after the new time.
+    song.s.edit("Set up", |t| moody_core::retime(t, |map| map.set_point(TempoPoint::new(8.0, 110.0, false)))).unwrap();
+    let with_change = song.s.project().clone();
+    let (gtr_before, sections_before) = (song.lane(song.gtr), song.sections());
+    let start_of = |sections: &[(String, f64, f64)], name: &str| sections.iter().find(|s| s.0 == name).unwrap().1;
+    song.s.run("cursor.set", json!({ "seconds": 6.0 })).unwrap();
+    // Two bars of the waltz at bar 3 (4 s): 3 beats at 90 and 3 at 60 are 5 s.
+    let len = song.s.edit("Insert", |t| moody_core::insert_time(t, A, &waltz_map(), 6.0)).unwrap();
+    assert!((len - 5.0).abs() < 1e-12, "{len}");
+    let tempo = song.props().tempo;
+    let points: Vec<(f64, f64)> = tempo.points().iter().map(|p| (p.beat, p.bpm)).collect();
+    assert_eq!(points, [(0.0, 120.0), (8.0, 90.0), (11.0, 60.0), (14.0, 110.0), (38.0, 100.0)]);
+    assert_eq!(signatures(&song), [(0, 4, 4), (2, 3, 4), (4, 4, 4), (12, 3, 4)]);
+    assert!((tempo.bar_start_secs(4) - 9.0).abs() < 1e-9, "what follows starts on a bar line");
+    // Before the place nothing moved; an item across it is cut, as silence cuts it; what
+    // lies after is 5 s later.
+    let gtr = song.lane(song.gtr);
+    let was = |name: &str| gtr_before.iter().find(|i| i.id == song.id(name)).cloned().unwrap();
+    assert_eq!(song.item(song.id("A")), Some(was("A")));
+    let b = song.item(song.id("B")).unwrap();
+    assert_eq!((b.start, b.len), (3.0, 1.0));
+    assert!(gtr.iter().all(|i| i.end() <= A + 1e-9 || i.start >= A + 5.0 - 1e-9), "nothing lies in the new time");
+    assert_eq!(gtr.len(), gtr_before.len() + 1, "B is in two");
+    for name in ["C", "D", "E"] {
+        assert!((song.item(song.id(name)).unwrap().start - (was(name).start + 5.0)).abs() < 1e-9, "{name}");
+    }
+    let sections = song.sections();
+    assert_eq!(start_of(&sections, "Intro"), 0.0);
+    for name in ["Verse", "M1", "Chorus", "M3"] {
+        assert!((start_of(&sections, name) - (start_of(&sections_before, name) + 5.0)).abs() < 1e-9, "{name}: {sections:?}");
+    }
+    assert_eq!(song.s.view().cursor, 11.0, "the playhead stays over what it was over");
+    assert_eq!(song.s.view().note, None, "whole bars: nothing to say");
+
+    song.s.undo();
+    assert_eq!(*song.s.project(), with_change, "undo puts back everything, bit for bit");
+    song.s.undo();
+    assert_eq!(*song.s.project(), before);
+}
+
+#[test]
+fn new_time_that_is_not_whole_bars_ends_in_a_bar_of_its_own_length_and_the_bars_after_keep_their_beats() {
+    let mut song = song();
+    // Seven beats of the waltz: two bars and a beat.
+    let len = song.s.edit("Insert", |t| moody_core::insert_time(t, A, &waltz_map(), 7.0)).unwrap();
+    assert!((len - 6.0).abs() < 1e-12, "{len}");
+    assert_eq!(signatures(&song), [(0, 4, 4), (2, 3, 4), (4, 1, 4), (5, 4, 4), (13, 3, 4)]);
+    let tempo = song.props().tempo;
+    let points: Vec<(f64, f64)> = tempo.points().iter().map(|p| (p.beat, p.bpm)).collect();
+    assert_eq!(points, [(0.0, 120.0), (8.0, 90.0), (11.0, 60.0), (15.0, 120.0), (39.0, 100.0)]);
+    assert!((tempo.bar_start_secs(5) - 10.0).abs() < 1e-9, "what follows starts on a bar line of the song");
+    assert_eq!(song.s.view().note.as_deref(), Some("bar 5 is 1/4 now, so that the bars after it keep their beats"));
+    assert_eq!(song.item(song.id("C")).unwrap().start, 11.0);
+}

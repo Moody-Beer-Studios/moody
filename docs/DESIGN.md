@@ -1011,9 +1011,25 @@ All editing is non-destructive: items are windows onto immutable source files.
   signature of the project from the bar of the import on and puts the file's in their
   place (from the start, the whole map), in the same undo step, and what is already there follows its beats as
   for any change of tempo. Only onto a bar line, where the file's first bar can start:
-  elsewhere it is not asked and the status line says the map is left out. The action takes
-  the answer as `tempo` ("file" or "project"); one import asks once at most, the answer
-  going for every MIDI file after it. Format 0 and 1 are read,
+  elsewhere it is not asked and the status line says the map is left out. Where the
+  project goes on at or after the place (items, tempo changes, signatures, key changes,
+  sections, markers; the click does not count), the question also offers to insert the
+  file as new time, the setlist case of a song put in between two others: *Insert the file
+  as new time, rounded up to whole bars* (of the file's own signature, so that what
+  follows starts on a bar line) and *…at its exact length*, one answer when the file is
+  whole bars as it is. Everything from the place on moves later by that length, as under
+  *Insert silence* (the same splice, D-5; an item across the place is cut), the file's
+  tempo changes and signatures hold in the new time only (a file with none takes the
+  tempo and signature of the place), and after it the project's go on as they were,
+  later changes moving along; in the import's undo step. An exact length that is not
+  whole bars ends in a bar of its own length (half a bar of 6/8 is a bar of 3/8), which
+  the status line says, and what follows starts the bar after it. Where the tempo does
+  not differ but the project goes on, the question is *Import over what is there* or the
+  insert answers. Keeping what is there is first in every form, so Enter moves nothing;
+  Esc imports nothing. The action takes the answer as `tempo` ("project", "file",
+  "insert" or "insert-exact"); one import asks once at most, the answer going for every
+  MIDI file after it, and files inserted go in one after the other, each after the time
+  of the one before, an undo step each. Format 0 and 1 are read,
   running status and note-ons of velocity 0 too; poly aftertouch and system exclusive are
   left out, as the model has no place for them.
 

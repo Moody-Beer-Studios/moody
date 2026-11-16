@@ -24,6 +24,7 @@ mod midi;
 mod midifile;
 mod plugins;
 mod render;
+mod setlist;
 mod showcase;
 mod window;
 mod zone;

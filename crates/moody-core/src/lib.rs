@@ -44,7 +44,7 @@ pub use record::{
     Phase, Placement, Punch, Recorded, RecordedMidi, add_captures, add_captures_grouped, add_captures_with_midi, add_recordings,
     add_recordings_grouped, add_recordings_with_midi, placement,
 };
-pub use ripple::{RangeClip, TrackClip};
+pub use ripple::{RangeClip, TrackClip, insert_time};
 pub use session::{Change, InstalledPlugin, Placed, PluginParam, Selection, Session, Txn, View};
 pub use store::{Copied, EXTENSION, Store, StoreError, new_idea_dir};
 pub use takes::midi_comp;

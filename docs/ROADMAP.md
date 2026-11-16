@@ -1026,7 +1026,10 @@ playhead, as a drop does. While files are dragged over the timeline, a ghost of 
 and of each new track's row, shows where they would land; the pointer is asked of the
 system then, as winit reports no pointer moves during a drag from the Finder. A file with
 a tempo map of its own is asked about, onto a bar line: its map overwriting the project's
-from there on, in the import's undo step, or the project's kept. Tests: byte-exact files written out by hand (header, conductor, a note, the order at
+from there on, in the import's undo step, or the project's kept; and where the project goes
+on after the place, it can be inserted as new time instead (whole bars or its exact
+length; D-5's splice with the file's tempo slice), several files one after the other: a
+setlist built from exported songs. Tests: byte-exact files written out by hand (header, conductor, a note, the order at
 a tick, bank before program, VLQ edges 0/127/128/16383/16384…), a song through a file and
 back, files of other programs (running status, velocity-0 offs, format 0, another PPQ),
 what a track exports against what the test instrument hears (windows, trims, mutes, gain,

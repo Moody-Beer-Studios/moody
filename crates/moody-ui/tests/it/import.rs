@@ -22,7 +22,8 @@ fn write_mid(path: &Path) -> Song {
 
 fn import(rig: &mut Rig, paths: &[&Path]) {
     let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    rig.app.run_menu_with("project.import", json!({ "paths": paths.join("\n") }));
+    // Answered beforehand: over what is there, where the project goes on (see `setlist`).
+    rig.app.run_menu_with("project.import", json!({ "paths": paths.join("\n"), "tempo": "project" }));
     rig.frame(vec![], NONE);
 }
 
@@ -238,7 +239,8 @@ fn the_files_tempo_overwrites_the_projects_changes_after_the_import_and_undo_bri
 
 #[test]
 fn a_mid_with_a_tempo_of_its_own_is_asked_about_in_the_palette_and_one_without_is_not() {
-    let mut rig = Rig::new("tempo-question");
+    // An empty project: where it goes on after the place, more is asked (see `setlist`).
+    let mut rig = Rig::open("tempo-question", vec![]);
     let file = waltz("tempo-question-file");
     let before = rig.tracks().len();
 
@@ -267,15 +269,15 @@ fn a_mid_with_a_tempo_of_its_own_is_asked_about_in_the_palette_and_one_without_i
     assert!(rig.app.palette().is_none());
     assert_eq!(rig.tracks().len(), before + 1);
     assert_eq!(rig.tempo().signatures()[0].beats_per_bar, 3);
-    // Its map is the project's now: nothing to ask.
-    import_at(&mut rig, &file, 0.0, None);
+    // Its map is the project's now: after it, nothing to ask.
+    import_at(&mut rig, &file, 4.0, None);
     assert!(rig.app.palette().is_none());
     assert_eq!(rig.tracks().len(), before + 2);
 
     // A file with no tempo map of its own goes straight in.
     let plain = scratch("tempo-question-plain").join("Plain.mid");
     write_mid(&plain);
-    import_at(&mut rig, &plain, 0.0, None);
+    import_at(&mut rig, &plain, 8.0, None);
     assert!(rig.app.palette().is_none());
     assert_eq!(rig.tracks().len(), before + 3);
 }

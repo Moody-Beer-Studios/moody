@@ -50,7 +50,12 @@ const IMPORT_PARAMS: &[Param] = &[
     Param::text("paths", "The audio and MIDI files to import, a path a line", Some("")),
     Param::num("at", "Where, in seconds: else the playhead", Some(f64::NAN)),
     Param::text("track", "The track's id, or \"none\" for new tracks: else the selected track", Some("")),
-    Param::text("tempo", "A MIDI file's own tempo map: \"file\" or \"project\"; else it is asked", Some("")),
+    Param::text(
+        "tempo",
+        "How a MIDI file goes in: \"project\" (on the project's tempo, over what is there), \"file\" (its tempo map \
+         overwrites the project's), \"insert\" (as new time, whole bars) or \"insert-exact\"; else it is asked",
+        Some(""),
+    ),
 ];
 
 /// Shows a rendered file in the Finder: from its line in the Render panel, which names it.
@@ -111,7 +116,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     Command {
         id: "project.import",
         title: "Import…",
-        also: "add, open, audio file, wav, midi file, .mid, smf, at the playhead",
+        also: "add, open, audio file, wav, midi file, .mid, smf, at the playhead, insert time, insert song, setlist",
         params: IMPORT_PARAMS,
         listed: true,
     },

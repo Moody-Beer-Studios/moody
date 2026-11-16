@@ -13,6 +13,12 @@
 //! gone), in the same undo step, and what is already there follows its
 //! beats as for any change of tempo (`moody_core::retime`). Only onto a bar line: a file's
 //! bars start on one.
+//!
+//! Where the project goes on after the place, the file can also be inserted as new time
+//! (the setlist case: a song put in between two others): everything from there on moves
+//! later by the file's length, as under `range.insert_silence`, and the file's tempo and
+//! signatures hold in the stretch only (`moody_core::insert_time`), in the same undo step.
+//! The stretch is the file's length rounded up to a whole bar of its own, or exact.
 
 use crate::app::App;
 use crate::import::{Landing, Onto};
@@ -39,6 +45,101 @@ pub(crate) fn read_song(path: &Path) -> Result<Song, String> {
     }
 }
 
+/// How a MIDI file goes in, as the question about it is answered.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Tempo {
+    /// On the project's tempo and signatures, over what is there.
+    Project,
+    /// Its own overwriting the project's from the bar of the import on.
+    File,
+    /// As new time with its own tempo and signatures: rounded up to whole bars, or `exact`.
+    Insert { exact: bool },
+}
+
+impl Tempo {
+    /// As the action's `tempo` names it.
+    pub(crate) fn parse(name: &str) -> Option<Tempo> {
+        match name {
+            "project" => Some(Tempo::Project),
+            "file" => Some(Tempo::File),
+            "insert" => Some(Tempo::Insert { exact: false }),
+            "insert-exact" => Some(Tempo::Insert { exact: true }),
+            _ => None,
+        }
+    }
+}
+
+/// The new time a file takes when it is inserted.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Stretch {
+    /// The file's own map from its start; the project's tempo and signature at the place
+    /// for a file that has none.
+    pub map: TempoMap,
+    /// The file's length in beats, and rounded up to a whole bar of `map`.
+    pub exact: f64,
+    pub whole: f64,
+    /// How many bars `whole` is.
+    pub bars: u32,
+}
+
+impl Stretch {
+    pub(crate) fn beats(&self, exact: bool) -> f64 {
+        if exact { self.exact } else { self.whole }
+    }
+
+    /// Whether the file is whole bars long as it is.
+    pub(crate) fn is_whole(&self) -> bool {
+        (self.whole - self.exact).abs() < 1e-6
+    }
+
+    /// How long it is, as the question and the status line say it.
+    pub(crate) fn says(&self, exact: bool) -> String {
+        if !exact || self.is_whole() {
+            return format!("{} bar{}", self.bars, if self.bars == 1 { "" } else { "s" });
+        }
+        let beats = format!("{:.2}", self.exact);
+        let beats = beats.trim_end_matches('0').trim_end_matches('.');
+        format!("{beats} beat{}", if beats == "1" { "" } else { "s" })
+    }
+}
+
+/// The bar (from 0) that starts at `at` seconds; none off a bar line.
+pub(crate) fn bar_line(project: &TempoMap, at: f64) -> Option<u32> {
+    let (bar, within) = project.bar_at(project.beat_at(at));
+    if (within - project.signature_at_bar(bar).bar_beats()).abs() < 1e-6 {
+        Some(bar + 1)
+    } else {
+        (within.abs() <= 1e-6).then_some(bar)
+    }
+}
+
+/// How far a part of `song` reaches, ticks: to the file's end, or at least a beat.
+fn part_ticks(song: &Song, part: &moody_model::smf::Part) -> i64 {
+    let clip = &part.clip;
+    let last = clip.notes.iter().map(|n| n.end()).chain(clip.controls.iter().map(|c| c.at + 1)).max().unwrap_or(0);
+    last.max(song.len).max(PPQ)
+}
+
+/// The new time `song` takes inserted at `at` seconds, or why it cannot be inserted there.
+pub(crate) fn stretch(song: &Song, project: &TempoMap, at: f64) -> Result<Stretch, String> {
+    let Some(bar) = bar_line(project, at) else { return Err("it is not imported onto a bar line".into()) };
+    let map = if song.tempo.is_empty() && song.signatures.is_empty() {
+        let s = project.signature_at_bar(bar);
+        TempoMap::constant(project.bpm_at(project.beat_of_bar(bar)), s.beats_per_bar, s.beat_unit).map_err(|e| e.to_string())?
+    } else {
+        match file_tempo(song, &TempoMap::default(), 0.0) {
+            FileTempo::Differs { map, .. } => map,
+            FileTempo::Nothing => TempoMap::default(),
+            FileTempo::Refused(why) => return Err(why),
+        }
+    };
+    let ticks = song.tracks.iter().map(|part| part_ticks(song, part)).max().unwrap_or(PPQ);
+    let exact = ticks as f64 / PPQ as f64;
+    let (last, within) = map.bar_at(exact);
+    let bars = if within > 1e-6 { last + 1 } else { last };
+    Ok(Stretch { whole: map.beat_of_bar(bars), map, exact, bars })
+}
+
 /// What a file's tempo map would do to the project's, imported at a time.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum FileTempo {
@@ -57,12 +158,7 @@ pub(crate) fn file_tempo(song: &Song, project: &TempoMap, at: f64) -> FileTempo 
     if song.tempo.is_empty() && song.signatures.is_empty() {
         return FileTempo::Nothing;
     }
-    let (mut bar, within) = project.bar_at(project.beat_at(at));
-    if (within - project.signature_at_bar(bar).bar_beats()).abs() < 1e-6 {
-        bar += 1;
-    } else if within.abs() > 1e-6 {
-        return FileTempo::Refused("it is not imported onto a bar line".into());
-    }
+    let Some(bar) = bar_line(project, at) else { return FileTempo::Refused("it is not imported onto a bar line".into()) };
     let start = project.beat_of_bar(bar);
     let mut points: Vec<TempoPoint> = project.points().iter().copied().filter(|p| p.beat < start - 1e-9).collect();
     // Until its first tempo, a file goes at 120 bpm.
@@ -88,6 +184,19 @@ pub(crate) fn file_tempo(song: &Song, project: &TempoMap, at: f64) -> FileTempo 
         signatures.push(Signature { bar: bar + at_bar, beats_per_bar, beat_unit });
         (tick, ticks_per_bar) = (at_tick, beats_per_bar as i64 * 4 * PPQ / beat_unit as i64);
     }
+    // What only repeats the tempo or the signature that holds there already changes nothing.
+    let mut steady: Option<f64> = None;
+    points.retain(|p| {
+        let repeats = p.beat >= start - 1e-9 && !p.ramp && steady == Some(p.bpm);
+        steady = (!p.ramp).then_some(p.bpm);
+        !repeats
+    });
+    let mut held = None;
+    signatures.retain(|s| {
+        let repeats = s.bar >= bar && held == Some((s.beats_per_bar, s.beat_unit));
+        held = Some((s.beats_per_bar, s.beat_unit));
+        !repeats
+    });
     let map = match TempoMap::new(points, signatures) {
         Ok(map) => map,
         Err(e) => return FileTempo::Refused(e.to_string()),
@@ -116,17 +225,45 @@ pub(crate) fn tempo_summary(map: &TempoMap, bar: u32) -> String {
 }
 
 impl App {
-    /// Imports the MIDI file at `path`, with its tempo map when `use_file` and there is one
-    /// to use, else on the project's.
-    pub(crate) fn import_midi(&mut self, path: &Path, at: f64, onto: Option<TrackId>, use_file: bool) {
+    /// Imports the MIDI file at `path` as `how` says: on the project's tempo, with its own
+    /// map when there is one to use, or as new time. Inserted, says where its time ends:
+    /// where a file inserted after it goes.
+    pub(crate) fn import_midi(&mut self, path: &Path, at: f64, onto: Option<TrackId>, how: Tempo) -> Option<f64> {
         let file = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         let song = match read_song(path) {
             Ok(song) => song,
-            Err(why) => return self.message = why,
+            Err(why) => {
+                self.message = why;
+                return None;
+            }
         };
         let at = at.max(0.0);
-        let (tempo, said) = match (use_file, file_tempo(&song, &self.tempo(), at)) {
-            (true, FileTempo::Differs { map, bar }) => {
+        let project = self.tempo();
+        // New time: the map as the splice will leave it, which the items' lengths go by.
+        let mut inserted = None;
+        if let Tempo::Insert { exact } = how {
+            let beat = project.beat_at(at);
+            let found = stretch(&song, &project, at).and_then(|stretch| {
+                let beats = stretch.beats(exact);
+                let spliced = project.spliced(beat, 0.0, Some(&stretch.map.slice(0.0, beats))).map_err(|e| e.to_string())?;
+                Ok((stretch, beats, spliced.tempo))
+            });
+            match found {
+                Ok(found) => inserted = Some(found),
+                // Never over what is there instead: that is not what was asked for.
+                Err(why) => {
+                    self.message = format!("“{file}” is not inserted: {why}");
+                    return None;
+                }
+            }
+        }
+        let (tempo, said) = match (how, file_tempo(&song, &project, at)) {
+            (Tempo::Insert { exact }, _) => {
+                let (stretch, _, map) = inserted.as_ref().expect("found above");
+                let bar = bar_line(&project, at).unwrap_or(0);
+                (Some(map.clone()), format!(", inserted as {} of new time at bar {}", stretch.says(exact), bar + 1))
+            }
+            (Tempo::File, FileTempo::Differs { map, bar }) => {
                 let said = format!(", its tempo and signatures overwriting the project's from bar {}", bar + 1);
                 (Some(map), said)
             }
@@ -145,8 +282,10 @@ impl App {
         let colours = self.theme.tracks.clone();
         let parts = song.tracks.len();
         let result = self.session.edit("Import MIDI", |t| {
-            // First, so that what is there moves with its beats and the new items do not.
-            if let Some(map) = tempo {
+            // First, so that what is there moves and the new items do not.
+            if let Some((stretch, beats, _)) = &inserted {
+                moody_core::insert_time(t, at, &stretch.map, *beats)?;
+            } else if let Some(map) = tempo {
                 moody_core::retime(t, |old| {
                     *old = map;
                     Ok(())
@@ -176,9 +315,17 @@ impl App {
         match result {
             Ok(()) => {
                 let s = if parts == 1 { "" } else { "s" };
-                self.message = format!("imported “{file}”: {parts} MIDI item{s}{said}");
+                // What the splice had to say (a bar of another length at the join) too.
+                let note = self.session.view_mut().note.take().map_or_else(String::new, |note| format!("; {note}"));
+                self.message = format!("imported “{file}”: {parts} MIDI item{s}{said}{note}");
+                let (_, beats, _) = inserted?;
+                let tempo = self.tempo();
+                Some(tempo.secs_at(moody_model::ripple::tidy_beat(tempo.beat_at(at) + beats)))
             }
-            Err(e) => self.message = e.to_string(),
+            Err(e) => {
+                self.message = e.to_string();
+                None
+            }
         }
     }
 
@@ -200,10 +347,7 @@ impl App {
         let onto = onto.filter(|id| self.session.project().track(*id).is_some_and(Track::takes_midi));
         let parts = song.tracks.len();
         let landing = |(n, part): (usize, &moody_model::smf::Part)| {
-            let clip = &part.clip;
-            let last = clip.notes.iter().map(|n| n.end()).chain(clip.controls.iter().map(|c| c.at + 1)).max().unwrap_or(0);
-            // To the file's end, or at least a beat.
-            let ticks = last.max(song.len).max(PPQ);
+            let ticks = part_ticks(song, part);
             let len = tempo.secs_at(beat + ticks as f64 / PPQ as f64) - at;
             let onto = match (n, onto) {
                 (0, Some(id)) => Onto::Track(id),

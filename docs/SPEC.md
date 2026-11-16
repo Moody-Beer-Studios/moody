@@ -120,7 +120,7 @@ marked *(UI)*.
 | I-4 | Named controller lanes; names from device maps, overridable per lane | 5 |
 | I-5 | MIDI track output to plugin or to hardware port + channel | 5 |
 | I-6 | Program change and CC automation drawn as lanes with value labels | 5 |
-| I-7 | MIDI export per track and for the whole project; a `.mid` imports as MIDI items | 5 |
+| I-7 | MIDI export per track and for the whole project; a `.mid` imports as MIDI items, over what is there or inserted as new time with its own tempo | 5 |
 | I-8 | Several selected notes stretch together: dragging the end of the selection scales their starts and lengths | 6 |
 | I-9 | Velocity tools on the selected notes, in the piano roll and the drum grid: raise or lower all, level them out, tilt them (more or less slope from first to last) | 6 |
 

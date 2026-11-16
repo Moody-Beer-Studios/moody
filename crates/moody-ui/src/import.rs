@@ -6,12 +6,12 @@
 //! the timeline draws while files are dragged over it, so that the two cannot disagree.
 
 use crate::app::App;
-use crate::midifile::{FileTempo, file_tempo, tempo_summary};
+use crate::midifile::{FileTempo, Stretch, Tempo, bar_line, file_tempo, stretch, tempo_summary};
 use crate::palette::Choice;
 use eframe::egui;
 use moody_engine::Audio;
 use moody_model::smf::Song;
-use moody_model::{TempoMap, TrackId};
+use moody_model::{Content, TrackId};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -83,8 +83,10 @@ pub struct Ghost {
 impl App {
     /// `paths` holds a path a line; empty, the chooser asks for them. They go at `at`
     /// seconds, else the playhead; onto the track `track` names, or new tracks for "none",
-    /// else the selected track. `tempo` answers the question a MIDI file's own tempo map
-    /// asks: "file" or "project"; without it, it is asked.
+    /// else the selected track. `tempo` answers the question a MIDI file asks: "project"
+    /// (over what is there, on the project's tempo), "file" (its tempo map overwriting the
+    /// project's), "insert" (as new time, whole bars) or "insert-exact"; without it, it is
+    /// asked.
     pub(crate) fn import_command(&mut self, args: &Value) {
         let paths: Vec<PathBuf> = args["paths"]
             .as_str()
@@ -96,9 +98,13 @@ impl App {
             .collect();
         let tempo = match args["tempo"].as_str().unwrap_or_default() {
             "" => None,
-            "file" => Some(true),
-            "project" => Some(false),
-            other => return self.message = format!("tempo is \"file\" or \"project\", not \"{other}\""),
+            name => match Tempo::parse(name) {
+                Some(tempo) => Some(tempo),
+                None => {
+                    let are = "\"project\", \"file\", \"insert\" or \"insert-exact\"";
+                    return self.message = format!("tempo is {are}, not \"{name}\"");
+                }
+            },
         };
         let at = args["at"].as_f64().filter(|at| at.is_finite()).unwrap_or_else(|| self.cursor());
         let track = match args["track"].as_str().unwrap_or_default() {
@@ -136,40 +142,85 @@ impl App {
     }
 
     /// Each file at `at` on `track`, as a drop there puts it: an undo step each. A MIDI file
-    /// with a tempo map of its own is asked about first, unless `tempo` answers it: whether
-    /// to use the file's (`true`) or keep the project's. The question stops the import
-    /// until it is answered, and the answer goes for that file and every MIDI file after it,
-    /// so that one import asks once at most.
-    pub(crate) fn import_files(&mut self, paths: Vec<PathBuf>, at: f64, track: Option<TrackId>, tempo: Option<bool>) {
+    /// with a tempo map of its own, or one that lands where the project goes on, is asked
+    /// about first, unless `tempo` answers it. The question stops the import until it is
+    /// answered, and the answer goes for that file and every MIDI file after it, so that
+    /// one import asks once at most. A file inserted as new time moves the place to the end
+    /// of its time: the files after it follow it, in the order given.
+    pub(crate) fn import_files(&mut self, paths: Vec<PathBuf>, at: f64, track: Option<TrackId>, tempo: Option<Tempo>) {
+        let mut at = at;
         for (n, path) in paths.iter().enumerate() {
             if tempo.is_none()
                 && crate::midifile::is_midi_file(path)
                 && let Ok(song) = crate::midifile::read_song(path)
-                && let FileTempo::Differs { map, bar } = file_tempo(&song, &self.tempo(), at.max(0.0))
+                && let Some((choices, question)) = self.tempo_question(path, &song, at.max(0.0))
             {
-                return self.ask_tempo(&paths[n..], at, track, &map, bar);
+                let given = json!({
+                    "paths": paths[n..].iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\n"),
+                    "at": at,
+                    "track": track.map_or_else(|| "none".to_string(), |id| id.to_string()),
+                });
+                return self.ask_choice("project.import", given, "tempo", choices, question);
             }
-            self.import_with(path, at, track, tempo.unwrap_or(false));
+            let how = tempo.unwrap_or(Tempo::Project);
+            match self.import_with(path, at, track, how) {
+                Some(end) => at = end,
+                // One that could not be inserted would leave the rest out of order.
+                None if matches!(how, Tempo::Insert { .. }) && crate::midifile::is_midi_file(path) => return,
+                None => {}
+            }
         }
     }
 
-    /// Asks whether the file `paths[0]` overwrites the project's tempo and signatures with
-    /// its own from `bar` on, which makes `map`, or goes in on the project's.
-    fn ask_tempo(&mut self, paths: &[PathBuf], at: f64, track: Option<TrackId>, map: &TempoMap, bar: u32) {
-        let file = paths[0].file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        let given = json!({
-            "paths": paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\n"),
-            "at": at,
-            "track": track.map_or_else(|| "none".to_string(), |id| id.to_string()),
-        });
-        let mut choices = vec![
-            Choice::new("Keep the project's tempo and signatures", "project"),
-            Choice::new("Overwrite the project's with the file's tempo and signatures", "file"),
-        ];
-        choices[1].note = format!("{} from bar {}", tempo_summary(map, bar), bar + 1);
-        choices[0].note = tempo_summary(&self.tempo(), bar);
-        let question = format!("“{file}” has a tempo map of its own · Enter chooses · Esc imports nothing");
-        self.ask_choice("project.import", given, "tempo", choices, question);
+    /// What to ask about the file `song` from `path` before it goes in at `at`, when there
+    /// is something to ask: whether its tempo and signatures overwrite the project's (where
+    /// they differ), and whether it is inserted as new time (where the project goes on
+    /// after `at`). Only on a bar line, where a file's first bar can start. Keeping what
+    /// is there is always first.
+    fn tempo_question(&self, path: &Path, song: &Song, at: f64) -> Option<(Vec<Choice>, String)> {
+        let file = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let project = self.tempo();
+        let bar = bar_line(&project, at)?;
+        let differs = match file_tempo(song, &project, at) {
+            FileTempo::Differs { map, .. } => Some(map),
+            FileTempo::Nothing => None,
+            FileTempo::Refused(_) => return None,
+        };
+        let insert = stretch(song, &project, at).ok().filter(|_| self.goes_on_from(at, bar));
+        let mut choices = Vec::new();
+        let question = match &differs {
+            Some(map) => {
+                choices
+                    .push(Choice::new("Keep the project's tempo and signatures", "project").noted(&tempo_summary(&project, bar)));
+                let note = format!("{} from bar {}", tempo_summary(map, bar), bar + 1);
+                choices.push(Choice::new("Overwrite the project's with the file's tempo and signatures", "file").noted(&note));
+                format!("“{file}” has a tempo map of its own · Enter chooses · Esc imports nothing")
+            }
+            None => {
+                insert.as_ref()?;
+                choices.push(Choice::new("Import over what is there", "project"));
+                format!("The project goes on where “{file}” lands · Enter chooses · Esc imports nothing")
+            }
+        };
+        if let Some(stretch) = insert {
+            choices.extend(insert_choices(&stretch));
+        }
+        Some((choices, question))
+    }
+
+    /// Whether the project has something at or after `at` seconds, where `bar` starts, that
+    /// inserting time there would move: items, tempo changes, signatures, key changes,
+    /// sections or markers. The click is not counted: it goes on for as long as the song.
+    fn goes_on_from(&self, at: f64, bar: u32) -> bool {
+        let Some(composition) = self.session.project().composition(self.session.view().composition) else { return false };
+        let (props, tempo) = (&composition.props, &composition.props.tempo);
+        let beat = tempo.beat_of_bar(bar);
+        let item = |i: &moody_model::Item| !matches!(i.content, Content::Click(_)) && i.end() > at + 1e-6;
+        composition.tracks_flat().iter().any(|(track, _)| track.items().any(item))
+            || tempo.points().iter().any(|p| p.beat > 1e-6 && p.beat >= beat - 1e-6)
+            || tempo.signatures().iter().any(|s| s.bar > 0 && s.bar >= bar)
+            || props.keys.iter().any(|k| k.bar > 0 && k.bar >= bar)
+            || props.sections.iter().any(|s| if s.is_marker() { s.start >= at - 1e-6 } else { s.end() > at + 1e-6 })
     }
 
     /// Where an audio file of `secs` lands at `at`: on `track`, else on a new track at the end.
@@ -231,6 +282,20 @@ impl App {
     pub fn hovered_read(&self) -> bool {
         !self.imports.probes.values().any(|p| matches!(p, Probe::Reading))
     }
+}
+
+/// The answers that insert a file as new time: rounded up to whole bars first, then its
+/// exact length; one answer when the file is whole bars long as it is.
+fn insert_choices(stretch: &Stretch) -> Vec<Choice> {
+    let tempo = tempo_summary(&stretch.map, 0);
+    let note = |exact: bool| format!("{} · {tempo}", stretch.says(exact));
+    if stretch.is_whole() {
+        return vec![Choice::new("Insert the file as new time: what follows moves later", "insert").noted(&note(false))];
+    }
+    vec![
+        Choice::new("Insert the file as new time, rounded up to whole bars", "insert").noted(&note(false)),
+        Choice::new("Insert the file as new time, at its exact length", "insert-exact").noted(&note(true)),
+    ]
 }
 
 /// A refusal is said once, in the status line, as the import would say it.

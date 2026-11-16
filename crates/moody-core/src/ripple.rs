@@ -418,6 +418,27 @@ pub fn splice(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>) -> Resul
     splice_holding(t, at, cut, clip, &[])
 }
 
+/// Puts new time in at `at`: the first `beats` of `tempo`, a map of its own counted from its
+/// start, with its tempo changes and bars and nothing in them. Everything from `at` on moves
+/// later as under `range.insert_silence`; after the stretch the song's own tempo goes on.
+/// A stretch that is not whole bars ends in a bar of its own length, as any splice leaves
+/// it. Says how long the stretch is, seconds.
+pub fn insert_time(t: &mut Txn, at: f64, tempo: &moody_model::TempoMap, beats: f64) -> Result<f64, Error> {
+    let at = at.max(0.0);
+    let clip = RangeClip {
+        len: tempo.secs_at(beats),
+        tempo: tempo.slice(0.0, beats),
+        sections: Vec::new(),
+        tracks: Vec::new(),
+        master: Vec::new(),
+    };
+    splice(t, at, 0.0, Some(&clip))?;
+    // The playhead on the place stays there: at the start of what was put in.
+    t.view.cursor = map_time(t.view.cursor, at, 0.0, clip.len);
+    t.view.range = t.view.range.map(|(a, b)| (map_time(a, at, 0.0, clip.len), map_time(b, at, 0.0, clip.len)));
+    Ok(clip.len)
+}
+
 /// `splice`, with the regions in `hold` growing by what is put in, also at their edges.
 fn splice_holding(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>, hold: &[SectionId]) -> Result<(), Error> {
     let at = at.max(0.0);
