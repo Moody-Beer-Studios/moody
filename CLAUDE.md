@@ -87,9 +87,11 @@ has fails the test instead of drawing a box.
 
 - Never open a real audio device: tests use the simulated one (`Rig::simulated`,
   `moody_engine::sim`).
-- Never run the `moody` binary as a window.
-- Never load third-party plug-ins or open their editors. The workspace's test plug-ins
-  (`moody-test-clap`, `moody-test-vst3`) are fine.
+- The `moody` binary may be run as a window to measure or check something the rig cannot
+  show, on the simulated device (`MOODY_DEVICE=sim`) and on a copy of a project, never on
+  the user's own project folder. Quit it when done.
+- Third-party plug-ins may be loaded. They run in the app's process: one that crashes takes
+  the run with it.
 - No new dependencies or installs without asking.
 - Do not edit `docs/OBSERVATIONS.md`.
 - Commit messages end with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`.

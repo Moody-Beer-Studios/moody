@@ -2694,6 +2694,11 @@ impl App {
         self.sync(ctx);
         self.journal_changes();
 
+        // The frame that opened the project is built; what follows until "shown" is its
+        // painting and the wait for the screen.
+        if self.frames == 2 && self.startup_ms.is_none() {
+            self.mark("built");
+        }
         let cpu_ms = frame_start.elapsed().as_secs_f32() * 1000.0;
         self.cpu_ms = self.cpu_ms * 0.9 + cpu_ms * 0.1;
     }
