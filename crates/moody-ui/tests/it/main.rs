@@ -23,6 +23,7 @@ mod media;
 mod midi;
 mod midifile;
 mod plugins;
+mod rates;
 mod render;
 mod setlist;
 mod showcase;

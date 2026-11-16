@@ -878,14 +878,6 @@ impl Engine {
         self.recompile();
     }
 
-    /// Why monitoring cannot be heard though the devices are open: the input and output
-    /// run at different rates, and the monitor path does not convert rates yet.
-    pub fn monitor_problem(&self) -> Option<String> {
-        let (_, input, _) = self.input()?;
-        let output = self.rate()?;
-        (input != output).then(|| format!("monitoring is off: the input runs at {input} Hz, the output at {output} Hz"))
-    }
-
     /// Silences each track from `from` to `until` (to the end when `None`) while it is
     /// recorded over; an empty list ends it. Only the plan changes, never the document.
     pub fn set_record_mute(&mut self, mutes: Vec<RecordMute>) {
@@ -1033,7 +1025,7 @@ impl Engine {
             };
             self.refused_input = avoid;
             self.input_fallback = why;
-            let (feed, monitor) = make(sim::RATE, spec.inputs);
+            let (feed, monitor) = make(spec.input_rate, spec.inputs);
             sim.set_feed(Some(feed), Some(spec));
             self.control.send(Cmd::Monitor(Some(monitor)));
             return Ok(());
@@ -1089,7 +1081,7 @@ impl Engine {
     pub fn input(&self) -> Option<(&str, u32, u16)> {
         if let Some(sim) = &self.sim {
             let spec = sim.input_on.as_ref().filter(|_| sim.input_open)?;
-            return Some((spec.name.as_str(), sim::RATE, spec.inputs));
+            return Some((spec.name.as_str(), spec.input_rate, spec.inputs));
         }
         self.input.as_ref().map(|(name, rate, channels)| (name.as_str(), *rate, *channels))
     }

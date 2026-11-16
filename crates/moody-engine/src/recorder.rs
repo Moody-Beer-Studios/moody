@@ -179,6 +179,8 @@ pub struct Take {
     pub round_trip: f64,
     /// Frames replaced by silence because the disk could not keep up.
     pub lost: u64,
+    /// The highest level in the file, linear: what the input gave, as the meter showed it.
+    pub peak: f32,
 }
 
 enum Msg {
@@ -220,12 +222,14 @@ struct Writing {
     /// Whether the input has the channels asked for.
     fits: bool,
     writer: Result<hound::WavWriter<BufWriter<File>>, Error>,
+    peak: f32,
 }
 
 impl Writing {
     fn write(&mut self, samples: impl Iterator<Item = f32>) {
         let Ok(writer) = &mut self.writer else { return };
         for s in samples {
+            self.peak = self.peak.max(s.abs());
             if let Err(e) = writer.write_sample(s) {
                 self.writer = Err(Error(format!("{}: {e}", self.spec.path.display())));
                 return;
@@ -269,7 +273,7 @@ impl Job {
                     };
                     hound::WavWriter::create(&spec.path, wav).map_err(|e| Error(format!("{}: {e}", spec.path.display())))
                 };
-                Writing { fits: writer.is_ok(), spec, writer }
+                Writing { fits: writer.is_ok(), spec, writer, peak: 0.0 }
             })
             .collect();
         let width = |t: &Writing| if t.fits { t.spec.count as usize } else { 0 };
@@ -391,9 +395,9 @@ impl Job {
         drop(live);
         let (rate, frames, lost, round_trip) = (self.rate, self.frames, self.lost, self.used_round_trip);
         let done = |take: Writing| {
-            let Writing { spec, writer, .. } = take;
+            let Writing { spec, writer, peak, .. } = take;
             writer?.finalize().map_err(|e| Error(format!("{}: {e}", spec.path.display())))?;
-            Ok(Take { path: spec.path, rate, channels: spec.count, frames, start, round_trip, lost })
+            Ok(Take { path: spec.path, rate, channels: spec.count, frames, start, round_trip, lost, peak })
         };
         self.takes.into_iter().map(done).collect()
     }

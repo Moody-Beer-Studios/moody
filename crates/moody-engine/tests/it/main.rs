@@ -20,6 +20,7 @@ mod midifile;
 mod mix;
 mod outputs;
 mod quantize;
+mod rates;
 mod recorder;
 mod recording_over;
 mod render;

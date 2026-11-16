@@ -393,8 +393,9 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   recording, from the punch-in to the punch-out point, exactly where the track's existing
   audio is silenced; during pre-roll, post-roll and plain playback you hear the existing
   take. *Always* hears the input whenever the track is armed. Monitoring is never rendered
-  and never recorded: the take is the dry input. It needs the input and output at the same
-  rate; when they differ the status line says monitoring is off and why.
+  and never recorded: the take is the dry input. When the input runs at another rate
+  than the output (a USB interface at 44.1 kHz beside speakers at 48 kHz), the monitor
+  path converts it by linear interpolation; the take keeps the input's own rate.
 
 ### Takes
 

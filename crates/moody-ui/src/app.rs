@@ -122,6 +122,20 @@ fn record_mutes(recording: Option<&Recording>) -> Vec<RecordMute> {
     r.tracks.iter().chain(&r.midi).map(|track| RecordMute { track: *track, from: r.punch.from, until: r.punch.to }).collect()
 }
 
+/// What the status line says of a take's level: a take that looks empty in the window
+/// is told apart from one that is only quiet, and from an input that gave nothing.
+fn take_level(peak: f32) -> String {
+    let db = 20.0 * peak.max(1e-6).log10();
+    match peak {
+        p if p <= 0.0 => "the input gave only silence".to_string(),
+        p if p < QUIET_TAKE => format!("a quiet take: peak {db:.0} dB (turn the input's gain up)"),
+        _ => format!("peak {db:.1} dB"),
+    }
+}
+
+/// A take whose peak is below this (−30 dB) is said to be quiet: its waveform is all but flat.
+const QUIET_TAKE: f32 = 0.0316;
+
 /// Whether `track` records: it is armed and is not a click track, which a file may still
 /// have armed from before arming one was refused.
 fn records(track: &Track) -> bool {
@@ -1124,6 +1138,7 @@ impl App {
                 frames: take.frames,
             };
             self.loader.load(source.id, take.path.clone(), hash);
+            notes.push(take_level(take.peak));
             notes.push(format!("round trip {:.1} ms", take.round_trip * 1e3));
             if let Some(wave) = waves.iter_mut().find(|w| w.track == *track) {
                 wave.ended = Some((source.id, recording.punch.from, until));
@@ -2345,11 +2360,6 @@ impl App {
                     _ => format!("{left} plug-ins still loading — their slots play dry"),
                 });
             }
-            if self.settings.text("monitoring") != "off"
-                && let Some(why) = self.engine.monitor_problem()
-            {
-                notices.push(why);
-            }
             for notice in notices {
                 ui.label(egui::RichText::new(notice).color(self.theme.armed).strong().size(11.0));
                 ui.separator();
@@ -2648,5 +2658,12 @@ mod record_mute_tests {
         recording.tail = Some((Instant::now(), 9.0));
         assert!(record_mutes(Some(&recording)).is_empty(), "the post-roll is heard");
         assert!(record_mutes(None).is_empty());
+    }
+
+    #[test]
+    fn a_take_that_looks_empty_is_said_to_be_quiet_or_silent() {
+        assert_eq!(take_level(0.5), "peak -6.0 dB");
+        assert_eq!(take_level(0.016), "a quiet take: peak -36 dB (turn the input's gain up)");
+        assert_eq!(take_level(0.0), "the input gave only silence");
     }
 }

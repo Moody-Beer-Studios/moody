@@ -9,7 +9,9 @@
 //!
 //! It can stand for several devices (`SimSpec`): one of each number of outputs, one that
 //! fails to open, one that is unplugged while in use, so that choosing a device can be
-//! tried without hardware. They all run at `RATE` on the one clock.
+//! tried without hardware. Their outputs all run at `RATE` on the one clock; an input may
+//! run at a rate of its own (`SimSpec::input_at`), as a USB interface beside the built-in
+//! speakers does.
 
 use crate::device::Stats;
 use crate::processor::Processor;
@@ -49,11 +51,18 @@ pub struct SimSpec {
     pub outputs: u16,
     pub inputs: u16,
     pub opens: bool,
+    /// The rate its input runs at: `RATE` unless `input_at` says otherwise.
+    pub input_rate: u32,
 }
 
 impl SimSpec {
     pub fn new(name: &str, outputs: u16, inputs: u16) -> Self {
-        Self { name: name.into(), outputs, inputs, opens: true }
+        Self { name: name.into(), outputs, inputs, opens: true, input_rate: RATE }
+    }
+
+    /// With its input at `rate`, while the output stays at `RATE`.
+    pub fn input_at(self, rate: u32) -> Self {
+        Self { input_rate: rate.max(1), ..self }
     }
 
     /// A device that is listed but fails whenever it is opened.
@@ -66,8 +75,8 @@ impl SimSpec {
         crate::devices::DeviceInfo {
             name: self.name.clone(),
             channels: if outputs { self.outputs } else { self.inputs },
-            rates: vec![RATE],
-            rate: RATE,
+            rates: vec![if outputs { RATE } else { self.input_rate }],
+            rate: if outputs { RATE } else { self.input_rate },
             buffers: Some((16, 4096)),
             default,
         }
@@ -86,11 +95,16 @@ pub enum Drive {
 /// What input `channel` captured at frame `frame` of the virtual clock (frame 0 is when
 /// the clock started; before that there is silence).
 pub fn signal(channel: usize, frame: i64) -> f32 {
+    signal_at(channel, frame as f64)
+}
+
+/// As `signal`, between frames: what an input at another rate samples.
+pub fn signal_at(channel: usize, frame: f64) -> f32 {
     let Some(level) = LEVELS.get(channel) else { return 0.0 };
-    if frame < 0 {
+    if frame < 0.0 {
         return 0.0;
     }
-    let t = (frame as f64 / RATE as f64) % PLUCK_EVERY;
+    let t = (frame / RATE as f64) % PLUCK_EVERY;
     if t >= PLUCK_LEN {
         return 0.0;
     }
@@ -115,6 +129,8 @@ struct Core {
     /// The channels of the output and of the input open now.
     outputs: usize,
     inputs: usize,
+    /// The rate of the input open now; the output's is `RATE`.
+    input_rate: u32,
     stats: Arc<Stats>,
     /// Unplugged: no more callbacks until the device is started again.
     gone: Arc<AtomicBool>,
@@ -128,8 +144,21 @@ impl Core {
     fn new(stats: Arc<Stats>, gone: Arc<AtomicBool>, input_gone: Arc<AtomicBool>, midi: Arc<crate::midi_io::SimMidi>) -> Self {
         let (out, input) = (Vec::new(), Vec::new());
         let (outputs, inputs) = (OUTPUTS as usize, INPUTS as usize);
-        let mut core =
-            Self { processor: None, feed: None, clock: 0, buffer: 0, out, input, outputs, inputs, stats, gone, input_gone, midi };
+        let mut core = Self {
+            processor: None,
+            feed: None,
+            clock: 0,
+            buffer: 0,
+            out,
+            input,
+            outputs,
+            inputs,
+            input_rate: RATE,
+            stats,
+            gone,
+            input_gone,
+            midi,
+        };
         core.resize(BUFFER);
         core
     }
@@ -151,14 +180,19 @@ impl Core {
         self.stats.count(frames as u64, started.elapsed().as_nanos() as u64);
         self.midi.take_out();
         if let Some(feed) = self.feed.as_mut().filter(|_| !self.input_gone.load(Relaxed)) {
-            // The first frame was captured one input latency before it is handed over.
-            let first = self.clock as i64 - INPUT_LATENCY_FRAMES;
-            let input = &mut self.input[..frames * self.inputs];
+            // The input's own frames that fall in this buffer, counted at its rate since
+            // the clock started; the first was captured one input latency before it is
+            // handed over.
+            let rate = self.input_rate as u64;
+            let own = |clock: u64| (clock as u128 * rate as u128 / RATE as u128) as u64;
+            let (first, end) = (own(self.clock), own(self.clock + frames as u64));
+            let input = &mut self.input[..(end - first) as usize * self.inputs];
             let inputs = self.inputs;
             assert_no_alloc(|| {
                 for (i, frame) in input.chunks_exact_mut(inputs).enumerate() {
+                    let at = (first + i as u64) as f64 * RATE as f64 / rate as f64 - INPUT_LATENCY_FRAMES as f64;
                     for (c, s) in frame.iter_mut().enumerate() {
-                        *s = signal(c, first + i as i64);
+                        *s = signal_at(c, at);
                     }
                 }
                 feed.push(input, at, INPUT_LATENCY_NS);
@@ -169,15 +203,26 @@ impl Core {
         true
     }
 
+    fn set_feed(&mut self, feed: Option<Feed>, inputs: usize, rate: u32) {
+        if (inputs, rate) != (self.inputs, self.input_rate) {
+            self.inputs = inputs;
+            self.input_rate = rate;
+            self.resize(self.buffer);
+        }
+        self.feed = feed;
+    }
+
     fn resize(&mut self, buffer: usize) {
         self.buffer = buffer.max(1);
         self.out = vec![0.0; self.buffer * self.outputs];
-        self.input = vec![0.0; self.buffer * self.inputs];
+        let most = self.buffer * self.input_rate as usize / RATE as usize + 2;
+        self.input = vec![0.0; most * self.inputs];
     }
 }
 
 enum ToThread {
-    Feed(Option<Feed>, usize),
+    /// The feed, with the channels and the rate of its input.
+    Feed(Option<Feed>, usize, u32),
     Stop,
 }
 
@@ -199,14 +244,8 @@ fn run(mut core: Box<Core>, inbox: mpsc::Receiver<ToThread>) -> Box<Core> {
     loop {
         loop {
             match inbox.try_recv() {
-                Ok(ToThread::Feed(feed, inputs)) => {
-                    // Made off the audio thread, as a real device's buffers are.
-                    if inputs != core.inputs {
-                        core.inputs = inputs;
-                        core.resize(core.buffer);
-                    }
-                    core.feed = feed;
-                }
+                // Made off the audio thread, as a real device's buffers are.
+                Ok(ToThread::Feed(feed, inputs, rate)) => core.set_feed(feed, inputs, rate),
                 Ok(ToThread::Stop) | Err(mpsc::TryRecvError::Disconnected) => return core,
                 Err(mpsc::TryRecvError::Empty) => break,
             }
@@ -363,17 +402,12 @@ impl SimDevice {
             self.input_gone.store(false, Relaxed);
         }
         let inputs = spec.as_ref().map_or(INPUTS, |s| s.inputs.max(1)) as usize;
+        let rate = spec.as_ref().map_or(RATE, |s| s.input_rate);
         self.input_on = spec;
         match &mut self.state {
-            State::Here(core) => {
-                if inputs != core.inputs {
-                    core.inputs = inputs;
-                    core.resize(core.buffer);
-                }
-                core.feed = feed;
-            }
+            State::Here(core) => core.set_feed(feed, inputs, rate),
             State::Away { tx, .. } => {
-                let _ = tx.send(ToThread::Feed(feed, inputs));
+                let _ = tx.send(ToThread::Feed(feed, inputs, rate));
             }
             State::Moving => {}
         }

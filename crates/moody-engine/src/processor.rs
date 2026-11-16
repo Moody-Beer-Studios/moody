@@ -459,11 +459,11 @@ impl Processor {
             self.midi.set_clock(stamp.map(|(at, latency)| (at, at + latency + ahead(done + self.plan.latency))));
             // The input is read whether or not a track hears it, so that it stays fresh.
             let live = match &mut self.monitor {
-                Some(monitor) if monitor.rate() as f64 == self.plan.rate => {
-                    monitor.read(n);
+                Some(monitor) => {
+                    monitor.read(n, self.plan.rate);
                     self.plan.monitoring
                 }
-                _ => false,
+                None => false,
             };
             // An instrument plays while the transport stands: what comes in when armed, and
             // what is clicked in its window.
