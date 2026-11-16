@@ -1,5 +1,5 @@
 //! The pointer in the timeline: which zone a press goes to, following drags, letting go,
-//! the cursor, and files dropped on it.
+//! and the cursor. Files dropped on it are `ghost.rs`'s.
 
 use super::{FadeTarget, Frame, Pointed, Press, Release, XZone, Zone};
 use crate::app::{App, DRAW, RANGE, SELECT, SPLIT};
@@ -234,21 +234,6 @@ impl App {
             let on_edge = over.is_some_and(|p| self.range_anchor(p, lanes, f.snap).1);
             let grabbing = matches!(self.press, Press::Range { click_clears: false, .. });
             ctx.set_cursor_icon(if on_edge || grabbing { CursorIcon::ResizeHorizontal } else { CursorIcon::Crosshair });
-        }
-    }
-
-    /// Files dropped on the timeline: in the lanes, at the time and on the track under the
-    /// pointer; elsewhere, at the playhead.
-    pub(super) fn import_dropped(&mut self, ui: &egui::Ui, f: &Frame) {
-        for file in ui.input(|i| i.raw.dropped_files.clone()) {
-            let path = file.path().to_path_buf();
-            let (at, track) = match f.over.filter(|p| f.lanes.contains(*p)) {
-                Some(p) => {
-                    (self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(false, true)), f.track_at(self, p))
-                }
-                None => (self.cursor(), None),
-            };
-            self.import(&path, at, track);
         }
     }
 }

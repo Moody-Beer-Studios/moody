@@ -103,6 +103,7 @@ impl App {
         // markers that point inward, each with its position when there is room.
         self.draw_range(painter, &d.lane_clip, rect, lanes);
         self.draw_drop_hint(&d);
+        self.draw_import_ghosts(painter, f);
         self.draw_hot_zone(&d, later.hot.as_ref());
         self.draw_band(&d);
         self.draw_stretch_ratio(&d);

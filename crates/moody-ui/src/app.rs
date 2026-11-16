@@ -3,6 +3,7 @@
 
 use crate::commands::{GLIDE, repeats, tool_index};
 use crate::field::TextField;
+use crate::import::Onto;
 use crate::keymap::{Chord, HEADER, Keymap, base};
 use crate::lanes::Lanes;
 use crate::loader::Loader;
@@ -1534,21 +1535,21 @@ impl App {
             (Ok(probed), Ok(hash)) => (probed, hash),
             (Err(e), _) | (_, Err(e)) => return self.message = e,
         };
-        let name = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         let source_path = match &self.store {
             Some(store) => store.source_path(&file),
             None => file.to_string_lossy().to_string(),
         };
         let source = Source { id: SourceId::new(), path: source_path, hash: hash.clone(), rate, channels, frames };
-        let item = Item::new(source.id, at.max(0.0), source.secs(), 0.0);
+        let landing = self.audio_landing(path, source.secs(), at, track);
+        let item = Item::new(source.id, landing.start, landing.len, 0.0);
         self.loader.load(source.id, file, hash);
         let composition = self.session.view().composition;
         // Not an action of the session: the file is probed and loaded here, in the window.
         let result = self.session.edit("Import audio", |t| {
             t.apply(Op::AddSource(source))?;
-            let lane = match track.and_then(|id| t.project().track(id)) {
-                Some(track) => track.lanes[0].id,
-                None => {
+            let lane = match landing.onto {
+                Onto::Track(id) => t.project().track(id).map(|t| t.lanes[0].id).expect("checked by audio_landing"),
+                Onto::New { name, .. } => {
                     let index = t.composition().tracks.len();
                     let mut track = Track::new(name);
                     let [r, g, b] = self.theme.tracks[index % self.theme.tracks.len()];

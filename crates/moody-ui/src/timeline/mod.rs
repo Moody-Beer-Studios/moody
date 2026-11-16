@@ -14,6 +14,7 @@ mod controllers;
 mod draw;
 mod fades;
 mod foot;
+mod ghost;
 mod header;
 mod input;
 mod items;
@@ -325,6 +326,7 @@ impl App {
         let mut f = self.begin_frame(ui, resp.rect);
         self.camera(ui, &f);
         self.import_dropped(ui, &f);
+        self.hover_imports(ui, &f);
         f.pressed = self.press_rename(&f);
         f.hits = self.hits(&f);
         if let (true, Some(p)) = (f.pressed, f.over) {

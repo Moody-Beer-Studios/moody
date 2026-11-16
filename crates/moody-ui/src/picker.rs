@@ -5,7 +5,7 @@
 use eframe::egui;
 use objc2::MainThreadMarker;
 use objc2::rc::Weak;
-use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel};
+use objc2_app_kit::{NSApplication, NSEvent, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSWindow};
 use objc2_foundation::{NSArray, NSString, NSURL};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -88,4 +88,24 @@ fn begin(ctx: &egui::Context, panel: objc2::rc::Retained<NSOpenPanel>, chosen: i
     });
     panel.beginWithCompletionHandler(&handler);
     true
+}
+
+/// Where the pointer is over the window, in egui's points, while files are dragged from
+/// the Finder: winit sends no pointer moves during such a drag (it has no
+/// `draggingUpdated:`), so egui's pointer stays where it was before. Nothing when the
+/// pointer is over another window, of Moody's or not.
+pub(crate) fn pointer_in_window(ctx: &egui::Context) -> Option<egui::Pos2> {
+    let mtm = MainThreadMarker::new()?;
+    let at = NSEvent::mouseLocation();
+    let number = NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(at, 0, mtm);
+    let window = NSApplication::sharedApplication(mtm).windowWithWindowNumber(number)?;
+    let size = window.contentView()?.frame().size;
+    // A window's own points run up from its bottom left; egui's down from its top left.
+    let p = window.convertPointFromScreen(at);
+    let zoom = ctx.zoom_factor();
+    // Only the window egui draws in, not a plug-in's editor: the one of egui's size.
+    let screen = ctx.viewport_rect();
+    let ours =
+        (screen.width() - size.width as f32 / zoom).abs() < 2.0 && (screen.height() - size.height as f32 / zoom).abs() < 2.0;
+    ours.then(|| egui::pos2(p.x as f32 / zoom, (size.height - p.y) as f32 / zoom))
 }

@@ -1022,7 +1022,9 @@ track playing to hardware with no instrument writes its `.mid` and no audio; nam
 numbering and N-8 as for audio. *Export MIDI of the selected tracks…* and *…of the
 project…* with the system's chooser. A `.mid` dropped on the window imports as MIDI
 items; *Import…* in the File menu brings audio and `.mid` files in from the chooser at the
-playhead, as a drop does. Tests: byte-exact files written out by hand (header, conductor, a note, the order at
+playhead, as a drop does. While files are dragged over the timeline, a ghost of each item,
+and of each new track's row, shows where they would land; the pointer is asked of the
+system then, as winit reports no pointer moves during a drag from the Finder. Tests: byte-exact files written out by hand (header, conductor, a note, the order at
 a tick, bank before program, VLQ edges 0/127/128/16383/16384…), a song through a file and
 back, files of other programs (running status, velocity-0 offs, format 0, another PPQ),
 what a track exports against what the test instrument hears (windows, trims, mutes, gain,

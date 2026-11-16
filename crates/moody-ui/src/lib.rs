@@ -52,6 +52,7 @@ pub use clickedit::{BarView, ClickLayout};
 pub use editor::{EditorLayout, EditorRow};
 pub use freeze::FreezeState;
 pub use fxview::loudness_reset;
+pub use import::Ghost;
 pub use mediapanel::{MediaLayout, MediaRow, State as MediaState};
 pub use menu::{IN_PLACE, Menu, MenuItem};
 pub use meter::MeterReading;

@@ -769,6 +769,38 @@ impl Rig {
         self.frame(vec![], NONE);
     }
 
+    /// A frame with `paths` dragged over the window from the Finder, the pointer at `at`
+    /// (the real window learns it from the system; see `picker::pointer_in_window`).
+    pub fn hover_files(&mut self, paths: &[&Path], at: Pos2) {
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))),
+            time: Some(self.time),
+            events: vec![Event::PointerMoved(at)],
+            focused: true,
+            ..Default::default()
+        };
+        input.hovered_files =
+            paths.iter().map(|p| egui::HoveredFile { path: Some(p.to_path_buf()), ..Default::default() }).collect();
+        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(PIXELS_PER_POINT);
+        self.time += 1.0 / 60.0;
+        let app = &mut self.app;
+        let mut output = self.ctx.run_ui(input, |ui| app.frame(ui));
+        self.renderer.handle_delta(&mut output.textures_delta);
+        self.output = output;
+    }
+
+    /// Hovers `paths` at `at` until every one of them has been read, or a second has passed.
+    pub fn hover_read(&mut self, paths: &[&Path], at: Pos2) {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        loop {
+            self.hover_files(paths, at);
+            if self.app.hovered_read() || std::time::Instant::now() > until {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     /// Opens the project at `path` in a new window and waits for its audio, whatever the
     /// status line then says: for projects with files missing.
     pub fn reopen(test: &str, path: &Path) -> Self {
