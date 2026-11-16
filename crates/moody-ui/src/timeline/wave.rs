@@ -101,8 +101,11 @@ impl App {
                 }
                 let top = (hi * amp * fade).clamp(0.5, limit);
                 let bottom = (-lo * amp * fade).clamp(0.5, limit);
-                mesh.colored_vertex(pos2(x, cy - top), wave);
-                mesh.colored_vertex(pos2(x, cy + bottom), wave);
+                // Columns are on whole points, so that they do not shimmer when the view
+                // scrolls; the first is drawn at the item's own edge, not left of it.
+                let at = x.max(r.left());
+                mesh.colored_vertex(pos2(at, cy - top), wave);
+                mesh.colored_vertex(pos2(at, cy + bottom), wave);
                 if n > 0 {
                     let i = base + n * 2;
                     mesh.add_triangle(i - 2, i - 1, i);
