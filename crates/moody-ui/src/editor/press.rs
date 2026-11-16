@@ -87,7 +87,20 @@ pub(super) enum EdPress {
     },
     /// The playhead dragged along the ruler.
     Ruler,
+    /// An end of the item dragged (`right`: its end), from where its edges were: the
+    /// timeline's trim. A press that never moves in the ruler places the playhead.
+    ItemEnd {
+        at: Pos2,
+        right: bool,
+        edges: (f64, f64),
+        moved: bool,
+    },
 }
+
+/// How near an end of the item's line a press takes it, points: in the ruler, and in the
+/// notes, where it has to leave the notes beside it alone.
+const END_REACH_RULER: f32 = 5.0;
+const END_REACH_NOTES: f32 = 3.0;
 
 fn csv(notes: &[usize]) -> String {
     notes.iter().map(usize::to_string).collect::<Vec<_>>().join(",")
@@ -125,6 +138,37 @@ impl App {
         let placed = self.placed_notes(item).into_iter().filter(|n| n.heard);
         let hits = placed.filter_map(|n| super::note_rect(layout, &n).map(|r| (n, r)));
         hits.filter(|(_, r)| r.contains(p) && layout.notes.contains(p)).collect::<Vec<_>>().pop()
+    }
+
+    /// Which end of the item a press at `p` takes (true: its end): in the ruler near its
+    /// line, where there is no doubt, and on the line in the notes where no note is under
+    /// the pointer and the tool would only draw a rubber band, so a note that starts on the
+    /// item's start keeps its own handles and Draw still paints a hit on the first line.
+    pub(super) fn item_end_at(&self, layout: &EditorLayout, item: &Item, p: Pos2) -> Option<bool> {
+        let reach = if layout.ruler.contains(p) {
+            END_REACH_RULER
+        } else if layout.notes.contains(p) && !matches!(self.tool, DRAW | ERASE | SPLIT | MUTE) {
+            if self.editor_hit(layout, item, p).is_some() {
+                return None;
+            }
+            END_REACH_NOTES
+        } else {
+            return None;
+        };
+        let (start, end) = ((p.x - layout.x_of(item.start)).abs(), (p.x - layout.x_of(item.end())).abs());
+        (start.min(end) <= reach).then_some(end <= start)
+    }
+
+    /// Where a dragged end of the item lands: on an edge of another item or the playhead
+    /// when one is within reach, as in the timeline, else on the editor's grid; exactly with `⌘`.
+    fn editor_place_end(&self, layout: &EditorLayout, t: f64, snap: bool) -> f64 {
+        let reach = self.settings.num("snap_distance");
+        let points = self.snap_points(true, true);
+        let near = points.into_iter().filter(|q| (q - t).abs() * layout.pps <= reach);
+        match near.min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs())).filter(|_| snap) {
+            Some(point) => point,
+            None => self.place_on(t, snap, self.editor_grid()),
+        }
     }
 
     /// The time where a press or drag at `x` lands: on the editor's grid, or exactly with `⌘`.
@@ -244,7 +288,9 @@ impl App {
             Some(CursorIcon::ResizeVertical)
         } else {
             match &self.editor.press {
-                EdPress::Notes { edge: Edge::Start | Edge::End, .. } => Some(CursorIcon::ResizeHorizontal),
+                EdPress::Notes { edge: Edge::Start | Edge::End, .. } | EdPress::ItemEnd { .. } => {
+                    Some(CursorIcon::ResizeHorizontal)
+                }
                 EdPress::Velocity { .. } => Some(CursorIcon::ResizeVertical),
                 EdPress::Notes { moved: true, .. } => Some(CursorIcon::Grabbing),
                 _ => pointer.over.and_then(|p| self.editor_hover_icon(&layout, p)),
@@ -273,6 +319,9 @@ impl App {
 
     fn editor_hover_icon(&self, layout: &EditorLayout, p: Pos2) -> Option<CursorIcon> {
         let item = self.session.project().item(layout.item?)?.item.clone();
+        if self.item_end_at(layout, &item, p).is_some() {
+            return Some(CursorIcon::ResizeHorizontal);
+        }
         let (_, r) = self.editor_hit(layout, &item, p)?;
         match self.tool {
             ERASE | SPLIT | MUTE => None,
@@ -335,6 +384,14 @@ impl App {
         }
         if let Some((strength, _)) = layout.strengths.iter().find(|(_, r)| r.contains(p)) {
             self.editor.strength = *strength;
+            return;
+        }
+        if let Some(right) = self.item_end_at(layout, &item, p) {
+            // As a press on an item's edge in the timeline: it is the one selected.
+            if self.session.view().selection.items.iter().ne([&id]) {
+                self.session.view_mut().selection.items = [id].into();
+            }
+            self.editor.press = EdPress::ItemEnd { at: p, right, edges: (item.start, item.end()), moved: false };
             return;
         }
         if layout.ruler.contains(p) {
@@ -609,6 +666,21 @@ impl App {
                 }
             }
             EdPress::Velocity { .. } => self.drag_velocity(p, layout),
+            EdPress::ItemEnd { at, right, edges, moved } => {
+                *moved |= (p.x - at.x).abs() > 3.0;
+                if !*moved {
+                    return;
+                }
+                let (right, (start, end)) = (*right, *edges);
+                let dt = layout.time_at(p.x) - layout.time_at(at.x);
+                let to = self.editor_place_end(layout, if right { end } else { start } + dt, snap);
+                // Within the item's own limits, so that the label says where the edge is.
+                let least = moody_model::MIN_ITEM_LEN;
+                let to = if right { to.max(start + least) } else { to.min(end - least) };
+                self.editor.label = Some(format!("{} · {}", if right { "End" } else { "Start" }, self.editor_position(to)));
+                let args = if right { json!({ "end": to - end }) } else { json!({ "start": to - start }) };
+                self.editor_preview("item.trim_by", args);
+            }
         }
     }
 
@@ -716,6 +788,10 @@ impl App {
             // A click on empty space lets go of the notes and places the playhead there.
             EdPress::Band { moved: false, at, .. } => {
                 self.session.view_mut().selection.notes.retain(|(i, _)| *i != id);
+                self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, !mods.command) }));
+            }
+            // A click on an end in the ruler is still a click on the ruler.
+            EdPress::ItemEnd { moved: false, at, .. } if layout.ruler.contains(at) => {
                 self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, !mods.command) }));
             }
             _ => {}

@@ -94,6 +94,7 @@ impl App {
         }
 
         self.draw_editor_ruler(painter, layout);
+        self.draw_item_ends(painter, layout, &item, hover);
         self.draw_editor_rows(painter, layout, &item);
         self.draw_editor_notes(painter, layout, &item);
         // A stretch's anchor: the end of the selection that stays.
@@ -184,6 +185,27 @@ impl App {
                 clip.line_segment([pos2(x, ruler.bottom() - 4.0), pos2(x, ruler.bottom())], Stroke::new(1.0, t.faint));
                 b += 1.0;
             }
+        }
+    }
+
+    /// The item's ends in the ruler, where they are taken to trim it: a line with a tab
+    /// that points into the item, lit while the pointer is on it or it is dragged.
+    fn draw_item_ends(&self, painter: &Painter, layout: &EditorLayout, item: &moody_model::Item, hover: Option<Pos2>) {
+        let t = &self.theme;
+        let ruler = layout.ruler;
+        let clip = painter.with_clip_rect(ruler);
+        let held = match self.editor.press {
+            EdPress::ItemEnd { right, .. } => Some(right),
+            EdPress::None => hover.and_then(|p| self.item_end_at(layout, item, p)),
+            _ => None,
+        };
+        for (right, at) in [(false, item.start), (true, item.end())] {
+            let x = layout.x_of(at).round();
+            let ink = if held == Some(right) { t.text } else { t.dim };
+            clip.line_segment([pos2(x, ruler.top()), pos2(x, ruler.bottom())], Stroke::new(1.0, ink));
+            let into = if right { -5.0 } else { 5.0 };
+            let tab = vec![pos2(x, ruler.top()), pos2(x + into, ruler.top()), pos2(x, ruler.top() + 7.0)];
+            clip.add(Shape::convex_polygon(tab, ink, Stroke::NONE));
         }
     }
 

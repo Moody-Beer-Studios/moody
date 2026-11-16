@@ -1078,6 +1078,17 @@ All editing is non-destructive: items are windows onto immutable source files.
   full colour with a white cap at the top (the ink of a selected note's outline), and
   the others are dimmed; a muted note's bar is dimmer still. A press takes a selected
   bar first where bars stand together. With nothing selected the lane is as it was.
+- **The item's ends** are lines through the ruler and the notes, with a tab in the ruler
+  that points into the item. Dragging one trims or lengthens the item as dragging its
+  edge in the timeline does (*Trim items*, `item.trim_by`, one undo step; the notes keep
+  their place in time, those outside are hidden, not gone; the item becomes the one
+  selected): the end is drawn to the edges of other items and the standing playhead
+  when one is near, else to the Editor's grid, and `⌘` suspends snap; a label says
+  "Start" or "End" and where. An end is taken in the ruler within a few points of its
+  line (a click there that does not move still places the playhead), and on the line in
+  the notes only where no note is under the pointer and the tool would draw a rubber
+  band: a note that starts on the item's start keeps its own handles, and Draw, Erase,
+  Split and Mute never take an end there. The pointer shows a resize cursor over an end.
 - **Keys**, while the last press was in the editor (the keymap's `when = "editor"`): Delete
   and Backspace delete the selected notes, ↑/↓ a semitone (`⇧` an octave), ←/→ a grid step
   (`⇧` a bar), `⌥↑`/`⌥↓` raise and lower velocities, `⌘A` selects every note, `Q` quantizes the selected notes (or all) to the

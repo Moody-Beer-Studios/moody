@@ -900,6 +900,79 @@ fn the_velocity_bars_of_selected_notes_are_drawn_over_the_others_and_taken_first
     assert_eq!(rig.selected_notes(id), hats, "and they stay selected");
 }
 
+/// The point in the Editor's ruler at `secs`.
+fn in_ruler(rig: &Rig, secs: f64) -> Pos2 {
+    let e = rig.editor();
+    Pos2::new(e.x_of(secs), e.ruler.center().y)
+}
+
+#[test]
+fn the_item_s_ends_are_dragged_in_the_editor_s_ruler_to_trim_it_as_in_the_timeline() {
+    let (mut rig, id) = keys("editor-item-ends", chords());
+    let lane = rig.tracks()[1].lanes[0].id;
+    // Another item further on, off the grid: an end is drawn to its edge.
+    let next = 5.0 * BAR + 0.013;
+    let other = Item::new_midi(Clip::default(), next, BAR);
+    rig.app.session_mut().edit("Add", |t| t.apply(Op::InsertItem { lane, item: other })).unwrap();
+    rig.click(rig.on_note(0), NONE);
+    let notes = rig.notes_of(id);
+    // The end, from bar 5 back to bar 4: the last chord is hidden, not gone.
+    let (from, to) = (in_ruler(&rig, 4.0 * BAR), in_ruler(&rig, 3.0 * BAR + 0.02));
+    rig.press(from, NONE);
+    rig.move_to(from + (to - from) * 0.5, NONE);
+    rig.move_to(to, NONE);
+    assert!(rig.shows("End · 4.1.1"), "the drag says where the end is: {:?}", rig.texts_in(rig.editor().zone));
+    rig.look_at("end-dragged", rig.editor().zone);
+    rig.release(to, NONE);
+    let item = rig.items(1)[0].clone();
+    assert_eq!((item.start, item.len), (0.0, 3.0 * BAR));
+    assert_eq!(rig.notes_of(id), notes, "the notes are kept, where they were");
+    assert_eq!(rig.editor().notes_at.len(), 9, "those past the end are not drawn as heard");
+    assert_eq!(rig.undo_title().as_deref(), Some("Trim items"));
+    assert_eq!(rig.selected_notes(id), [0], "the selected note stays selected");
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.items(1)[0].len, 4.0 * BAR, "one step");
+    // Longer, toward the next item: its start draws the end to it.
+    rig.drag(in_ruler(&rig, 4.0 * BAR), in_ruler(&rig, next - 0.02), NONE);
+    assert!((rig.items(1)[0].end() - next).abs() < 1e-9, "{}", rig.items(1)[0].end());
+    rig.key(Key::Z, CMD);
+    // The start, a bar later: the notes stay on their bars.
+    rig.drag(in_ruler(&rig, 0.0), in_ruler(&rig, BAR + 0.02), NONE);
+    let item = rig.items(1)[0].clone();
+    assert_eq!((item.start, item.len), (BAR, 3.0 * BAR));
+    let e = rig.editor();
+    assert_eq!(e.notes_at.len(), 9);
+    assert!((e.note(3).unwrap().left() - e.x_of(BAR)).abs() < 0.5, "the A minor chord is still on bar 2");
+    rig.key(Key::Z, CMD);
+    // A click on an end in the ruler is a click on the ruler: the playhead goes there.
+    rig.click(in_ruler(&rig, 4.0 * BAR) + vec2(2.0, 0.0), NONE);
+    assert!((rig.cursor() - 4.0 * BAR).abs() < 0.02, "{}", rig.cursor());
+    assert_eq!(rig.items(1)[0].len, 4.0 * BAR);
+}
+
+#[test]
+fn a_note_on_the_item_s_start_keeps_its_handles_and_the_line_beside_it_takes_the_item() {
+    let (mut rig, id) = keys("editor-item-ends-notes", chords());
+    // Inside the first note, at its start: the note is resized, not the item.
+    let r = rig.editor().note(0).unwrap();
+    let from = Pos2::new(r.left() + 2.0, r.center().y);
+    rig.drag(from, Pos2::new(rig.editor().x_of(0.5), from.y), NONE);
+    assert_eq!(rig.undo_title().as_deref(), Some("Resize notes"));
+    assert_eq!(rig.items(1)[0].start, 0.0);
+    rig.key(Key::Z, CMD);
+    // On the line in a row with no note there: the item's start, half a bar later.
+    let from = Pos2::new(rig.editor().x_of(0.0) + 1.0, rig.in_editor(0.0, 70).y);
+    rig.drag(from, Pos2::new(rig.editor().x_of(0.5 * BAR) + 1.0, from.y), NONE);
+    assert_eq!(rig.undo_title().as_deref(), Some("Trim items"));
+    assert_eq!(rig.items(1)[0].start, 0.5 * BAR);
+    assert_eq!(rig.notes_of(id).len(), 12);
+    rig.key(Key::Z, CMD);
+    // With Draw the line is not taken: a press there draws.
+    rig.key(Key::Num7, NONE);
+    rig.click(Pos2::new(rig.editor().x_of(0.0) + 1.0, rig.in_editor(0.0, 70).y), NONE);
+    assert_eq!(rig.undo_title().as_deref(), Some("Add a note"));
+}
+
 /// A bar-long item in the drum grid with hi-hats on its first seven eighths, the row
 /// selected by its name.
 fn seven_hats(test: &str) -> (Rig, ItemId) {
