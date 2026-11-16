@@ -68,6 +68,8 @@ struct Later {
     /// the item's rect to clip to, where the text starts, the text, its colour and the
     /// item's own colour to put behind it.
     names: Vec<(Rect, Pos2, String, Color32, Color32)>,
+    /// The selected items and comps, outlined over the waveforms.
+    outlines: Vec<Rect>,
 }
 
 impl App {
@@ -97,6 +99,9 @@ impl App {
         let mut later = Later::default();
         self.draw_tracks(&d, &mut later);
         d.lane_clip.add(Shape::mesh(later.mesh));
+        for r in later.outlines {
+            d.lane_clip.rect_stroke(r, 4.0, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);
+        }
         self.draw_names(&d, later.names);
         self.draw_item_fades(&d, later.fades, later.take_fades);
         // The range: a quiet band over the lanes, and in the ruler a band between two
@@ -222,9 +227,8 @@ impl App {
     fn draw_track_rows(&self, d: &Paint, t: &TrackRow, later: &mut Later) {
         let outlines = self.draw_comps(d, t, later);
         self.draw_items(d, t, later);
-        for r in outlines {
-            d.lane_clip.rect_stroke(r, 4.0, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);
-        }
+        // Comps after the items in them.
+        later.outlines.extend(outlines);
         if !t.track.has_takes() {
             for x in t.track.main_lane().crossfades() {
                 self.draw_crossfade(
@@ -448,8 +452,8 @@ impl App {
             later.names.push((r, at, label, if quiet { self.theme.dim } else { self.theme.text }, body));
         }
         if selected {
-            // Outlined all round, along its rounded corners.
-            lane_clip.rect_stroke(r, 4.0, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);
+            // Outlined all round, along its rounded corners, over its waveform.
+            later.outlines.push(r);
         }
     }
 
