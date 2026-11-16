@@ -5,7 +5,7 @@ use crate::midifile::midi_track;
 use crate::rig::*;
 use eframe::egui::Key;
 use moody_engine::render::smf::{Part, Song};
-use moody_model::{Clip, Note};
+use moody_model::{Clip, Note, PPQ, Signature, TempoMap, TempoPoint};
 use serde_json::json;
 use std::path::Path;
 
@@ -123,4 +123,159 @@ fn import_is_in_the_file_menu_and_the_palette_and_without_files_opens_no_chooser
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.app.message(), "name the files to import, or drop them on the window");
     assert_eq!(rig.tracks().len(), 2);
+}
+
+// ---- a MIDI file's own tempo and signatures --------------------------------------------
+
+/// Two bars of 3/4 at 90 bpm, with a note on the second beat.
+fn waltz(test: &str) -> std::path::PathBuf {
+    let file = scratch(test).join("Waltz.mid");
+    let song = Song {
+        tempo: vec![(0, 90.0)],
+        signatures: vec![(0, 3, 4)],
+        tracks: vec![Part { name: "".into(), clip: Clip::new(vec![Note::new(PPQ, PPQ / 2, 67, 100)], vec![]) }],
+        len: 6 * PPQ,
+        ..Song::default()
+    };
+    std::fs::write(&file, song.to_bytes()).unwrap();
+    file
+}
+
+/// The last track's item, and when its note is heard, in seconds.
+fn imported(rig: &Rig) -> (moody_model::Item, f64) {
+    let item = rig.tracks().last().unwrap().lanes[0].items[0].clone();
+    let note = item.midi().unwrap().clip.notes[0].at;
+    let tempo = rig.tempo();
+    let secs = tempo.secs_at(tempo.beat_at(item.start) + note as f64 / PPQ as f64);
+    (item, secs)
+}
+
+fn import_at(rig: &mut Rig, file: &Path, at: f64, tempo: Option<&str>) {
+    let mut args = json!({ "paths": file.to_string_lossy(), "at": at, "track": "none" });
+    if let Some(tempo) = tempo {
+        args["tempo"] = json!(tempo);
+    }
+    rig.app.run_menu_with("project.import", args);
+    rig.frame(vec![], NONE);
+}
+
+#[test]
+fn a_mid_in_three_four_goes_in_on_its_own_tempo_or_the_projects_as_answered_and_one_undo_takes_both_back() {
+    let mut rig = Rig::new("tempo-answer");
+    let file = waltz("tempo-answer-file");
+    let before = rig.tracks().len();
+
+    // The file's: its map from bar 1, and its note on its second beat, 60/90 s in.
+    import_at(&mut rig, &file, 0.0, Some("file"));
+    let tempo = rig.tempo();
+    assert_eq!(tempo.points(), [TempoPoint::new(0.0, 90.0, false)]);
+    assert_eq!(tempo.signatures(), [Signature { bar: 0, beats_per_bar: 3, beat_unit: 4 }]);
+    let (item, note) = imported(&rig);
+    assert!((item.len - 4.0).abs() < 1e-9, "six beats at 90: {}", item.len);
+    assert!((note - 60.0 / 90.0).abs() < 1e-9, "{note}");
+    assert_eq!(
+        rig.app.message(),
+        "imported “Waltz.mid”: 1 MIDI item, its tempo and signatures overwriting the project's from bar 1"
+    );
+    assert_eq!(rig.undo_title().as_deref(), Some("Import MIDI"));
+    rig.app.session_mut().run("edit.undo", json!({})).unwrap();
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.tempo(), TempoMap::default());
+    assert_eq!(rig.tracks().len(), before);
+
+    // The project's: 120 bpm in 4/4 stays, and the note is on the project's second beat.
+    import_at(&mut rig, &file, 0.0, Some("project"));
+    assert_eq!(rig.tempo(), TempoMap::default());
+    let (item, note) = imported(&rig);
+    assert!((item.len - 3.0).abs() < 1e-9, "six beats at 120: {}", item.len);
+    assert!((note - 0.5).abs() < 1e-9, "{note}");
+    rig.app.session_mut().run("edit.undo", json!({})).unwrap();
+
+    // At bar 2: the project's map up to it, the file's from it on.
+    import_at(&mut rig, &file, 2.0, Some("file"));
+    let tempo = rig.tempo();
+    assert_eq!(tempo.points(), [TempoPoint::new(0.0, 120.0, false), TempoPoint::new(4.0, 90.0, false)]);
+    assert_eq!(
+        tempo.signatures(),
+        [Signature { bar: 0, beats_per_bar: 4, beat_unit: 4 }, Signature { bar: 1, beats_per_bar: 3, beat_unit: 4 }]
+    );
+    let (item, note) = imported(&rig);
+    assert!((item.start - 2.0).abs() < 1e-9 && (note - (2.0 + 60.0 / 90.0)).abs() < 1e-9, "{} {note}", item.start);
+}
+
+#[test]
+fn the_files_tempo_overwrites_the_projects_changes_after_the_import_and_undo_brings_them_back() {
+    let mut rig = Rig::new("tempo-overwrite");
+    let file = waltz("tempo-overwrite-file");
+    let session = rig.app.session_mut();
+    session.run("tempo.set", json!({ "bpm": 140, "at_bar": 4 })).unwrap();
+    session.run("tempo.set_signature", json!({ "beats_per_bar": 7, "beat_unit": 8, "at_bar": 5 })).unwrap();
+    session.run("tempo.set", json!({ "bpm": 100, "at_bar": 1 })).unwrap();
+    let before = rig.tempo();
+    assert_eq!((before.points().len(), before.signatures().len()), (2, 2));
+
+    // At bar 2: what the project had from there on is gone, what was before stays.
+    let at = before.bar_start_secs(1);
+    import_at(&mut rig, &file, at, Some("file"));
+    let tempo = rig.tempo();
+    assert_eq!(tempo.points(), [TempoPoint::new(0.0, 100.0, false), TempoPoint::new(4.0, 90.0, false)]);
+    assert_eq!(
+        tempo.signatures(),
+        [Signature { bar: 0, beats_per_bar: 4, beat_unit: 4 }, Signature { bar: 1, beats_per_bar: 3, beat_unit: 4 }]
+    );
+    let (item, _) = imported(&rig);
+    assert!((item.start - at).abs() < 1e-9);
+    rig.app.session_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(rig.tempo(), before);
+
+    // From the start, the whole map is the file's.
+    import_at(&mut rig, &file, 0.0, Some("file"));
+    assert_eq!(rig.tempo().points(), [TempoPoint::new(0.0, 90.0, false)]);
+    assert_eq!(rig.tempo().signatures(), [Signature { bar: 0, beats_per_bar: 3, beat_unit: 4 }]);
+    rig.app.session_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(rig.tempo(), before);
+}
+
+#[test]
+fn a_mid_with_a_tempo_of_its_own_is_asked_about_in_the_palette_and_one_without_is_not() {
+    let mut rig = Rig::new("tempo-question");
+    let file = waltz("tempo-question-file");
+    let before = rig.tracks().len();
+
+    import_at(&mut rig, &file, 0.0, None);
+    assert!(rig.app.palette().is_some(), "the question is asked");
+    assert_eq!(rig.tracks().len(), before, "nothing is imported before the answer");
+    let texts: Vec<String> = rig.texts().into_iter().map(|(_, t)| t).collect();
+    for shown in [
+        "“Waltz.mid” has a tempo map of its own · Enter chooses · Esc imports nothing",
+        "Keep the project's tempo and signatures",
+        "120 bpm · 4/4",
+        "Overwrite the project's with the file's tempo and signatures",
+        "90 bpm · 3/4 from bar 1",
+    ] {
+        assert!(texts.iter().any(|t| t == shown), "{shown:?} not in {texts:?}");
+    }
+    // Escape: nothing.
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.palette().is_none());
+    assert_eq!(rig.tracks().len(), before);
+
+    // Asked again, and answered with the file's.
+    import_at(&mut rig, &file, 0.0, None);
+    rig.key(Key::ArrowDown, NONE);
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.palette().is_none());
+    assert_eq!(rig.tracks().len(), before + 1);
+    assert_eq!(rig.tempo().signatures()[0].beats_per_bar, 3);
+    // Its map is the project's now: nothing to ask.
+    import_at(&mut rig, &file, 0.0, None);
+    assert!(rig.app.palette().is_none());
+    assert_eq!(rig.tracks().len(), before + 2);
+
+    // A file with no tempo map of its own goes straight in.
+    let plain = scratch("tempo-question-plain").join("Plain.mid");
+    write_mid(&plain);
+    import_at(&mut rig, &plain, 0.0, None);
+    assert!(rig.app.palette().is_none());
+    assert_eq!(rig.tracks().len(), before + 3);
 }

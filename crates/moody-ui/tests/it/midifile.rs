@@ -242,7 +242,12 @@ fn a_dropped_mid_becomes_a_midi_item_per_track_at_its_place_in_one_undo_step() {
     assert_eq!(new.props.name, "Groove 2");
     assert!(new.takes_midi());
     assert_eq!(new.lanes[0].items[0].midi().unwrap().clip.notes, song.tracks[1].clip.notes);
-    assert_eq!(rig.app.message(), "imported “Groove.mid”: 2 MIDI items");
+    // Off a bar line, its own tempo is not asked about: it could not be used there.
+    assert_eq!(
+        rig.app.message(),
+        "imported “Groove.mid”: 2 MIDI items; its tempo and signatures are left out: it is not imported onto a bar line"
+    );
+    assert!(rig.app.palette().is_none());
     rig.app.session_mut().run("edit.undo", json!({})).unwrap();
     rig.frame(vec![], NONE);
     assert_eq!(rig.tracks().len(), before);

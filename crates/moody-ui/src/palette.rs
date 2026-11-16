@@ -138,6 +138,17 @@ impl App {
         });
     }
 
+    /// Asks a question in the palette: `question` over `choices`, the one chosen running
+    /// `id` with `given` and it as `param`. Escape answers nothing, and nothing runs.
+    pub(crate) fn ask_choice(&mut self, id: &str, given: Value, param: &'static str, choices: Vec<Choice>, question: String) {
+        let Some(entry) = self.entry_of(id) else { return };
+        self.open_palette();
+        if let Some(palette) = &mut self.palette {
+            palette.mode = Mode::Choose { entry, given, param, choices, query: TextField::default(), scanning: false };
+            palette.note = question;
+        }
+    }
+
     /// How the palette asks for what `entry` still needs besides `given`: a list to choose
     /// from when that is one argument whose values are known, else the fields of all of
     /// them, with those in `given` filled in.

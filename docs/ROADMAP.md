@@ -1024,7 +1024,9 @@ project…* with the system's chooser. A `.mid` dropped on the window imports as
 items; *Import…* in the File menu brings audio and `.mid` files in from the chooser at the
 playhead, as a drop does. While files are dragged over the timeline, a ghost of each item,
 and of each new track's row, shows where they would land; the pointer is asked of the
-system then, as winit reports no pointer moves during a drag from the Finder. Tests: byte-exact files written out by hand (header, conductor, a note, the order at
+system then, as winit reports no pointer moves during a drag from the Finder. A file with
+a tempo map of its own is asked about, onto a bar line: its map overwriting the project's
+from there on, in the import's undo step, or the project's kept. Tests: byte-exact files written out by hand (header, conductor, a note, the order at
 a tick, bank before program, VLQ edges 0/127/128/16383/16384…), a song through a file and
 back, files of other programs (running status, velocity-0 offs, format 0, another PPQ),
 what a track exports against what the test instrument hears (windows, trims, mutes, gain,
@@ -1044,8 +1046,7 @@ it as empty (a range or a section works); a continuous controller lane is writte
 playback sends it, a message every 5 ms where it moves; where an item's controller event
 and a lane set the same controller on the same tick the file has the lane's alone (on the
 port the item's is sent first and the lane's wins); the jobs list shows a `.mid` as
-written, the reason it has no audio is said only in the names before the render;
-importing does not offer the file's tempo map.
+written, the reason it has no audio is said only in the names before the render.
 
 **Needs trying by hand (MIDI files)**: open exported files in another DAW and in a
 notation program (Logic, Reaper, MuseScore, Dorico): tempo changes and ramps, signatures,

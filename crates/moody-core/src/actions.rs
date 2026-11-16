@@ -1247,7 +1247,7 @@ fn add_section(t: &mut Txn, args: &Args) -> Result<(), Error> {
 /// composition so that it starts on the beat it started on before, and every section so
 /// that its start and end stay on theirs. Lengths and source offsets stay: the audio is
 /// not stretched.
-fn retime(t: &mut Txn, change: impl FnOnce(&mut TempoMap) -> Result<(), moody_model::Error>) -> Result<(), Error> {
+pub fn retime(t: &mut Txn, change: impl FnOnce(&mut TempoMap) -> Result<(), moody_model::Error>) -> Result<(), Error> {
     let id = t.view.composition;
     let mut props = t.composition().props.clone();
     let old = props.tempo.clone();

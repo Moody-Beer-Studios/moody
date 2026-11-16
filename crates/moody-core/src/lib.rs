@@ -28,7 +28,7 @@ pub mod transients;
 mod visibility;
 pub mod warp;
 
-pub use actions::{ActionDef, Context, Run};
+pub use actions::{ActionDef, Context, Run, retime};
 pub use args::{Args, Kind, Lit, Param};
 pub use automation::write as write_automation;
 pub use crossfade::CROSSFADE_MAX;

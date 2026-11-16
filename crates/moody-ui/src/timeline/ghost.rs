@@ -31,7 +31,8 @@ impl App {
         }
     }
 
-    /// Files dropped on the timeline, each where `drop_place` says; an undo step each.
+    /// Files dropped on the timeline, each where `drop_place` says; an undo step each, and
+    /// a question first for a MIDI file with a tempo map of its own.
     pub(super) fn import_dropped(&mut self, ui: &egui::Ui, f: &Frame) {
         let dropped = ui.input(|i| i.raw.dropped_files.clone());
         if dropped.is_empty() {
@@ -39,9 +40,7 @@ impl App {
         }
         let pointer = self.drag_pointer(ui.ctx(), f).filter(|p| f.rect.contains(*p));
         let (at, track) = self.drop_place(f, pointer);
-        for file in dropped {
-            self.import(file.path(), at, track);
-        }
+        self.import_files(dropped.iter().map(|file| file.path().to_path_buf()).collect(), at, track, None);
     }
 
     /// While files hover over the window: their ghosts, where they would land now. A file
@@ -66,7 +65,7 @@ impl App {
             let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             let found = match self.imports.probes.get(path) {
                 Some(Probe::Audio(secs)) => vec![self.audio_landing(path, *secs, at, track)],
-                Some(Probe::Midi(song)) => self.midi_landings(path, song, at, track),
+                Some(Probe::Midi(song)) => self.midi_landings(path, song, at, track, None),
                 Some(Probe::Reading) => vec![self.unread_landing(path, at, track)],
                 Some(Probe::Refused) | None => Vec::new(),
             };

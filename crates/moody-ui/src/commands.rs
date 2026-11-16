@@ -44,8 +44,14 @@ const SAVE_PRESET_PARAMS: &[Param] =
 /// folder without a window's chooser).
 const EXPORT_MIDI_PARAMS: &[Param] = &[Param::text("folder", "The folder the .mid files go into", Some(""))];
 
-/// "Import…": what to import, else the chooser asks.
-const IMPORT_PARAMS: &[Param] = &[Param::text("paths", "The audio and MIDI files to import, a path a line", Some(""))];
+/// "Import…": what to import, else the chooser asks; where; and the answer to a MIDI
+/// file's own tempo map, which is asked otherwise.
+const IMPORT_PARAMS: &[Param] = &[
+    Param::text("paths", "The audio and MIDI files to import, a path a line", Some("")),
+    Param::num("at", "Where, in seconds: else the playhead", Some(f64::NAN)),
+    Param::text("track", "The track's id, or \"none\" for new tracks: else the selected track", Some("")),
+    Param::text("tempo", "A MIDI file's own tempo map: \"file\" or \"project\"; else it is asked", Some("")),
+];
 
 /// Shows a rendered file in the Finder: from its line in the Render panel, which names it.
 const REVEAL_PARAMS: &[Param] = &[Param::text("path", "The rendered file", None)];

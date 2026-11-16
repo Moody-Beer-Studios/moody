@@ -1003,8 +1003,17 @@ All editing is non-destructive: items are windows onto immutable source files.
   has notes or controllers, from where it is dropped (the playhead when not over a lane):
   the first onto the track it is dropped on when that track takes MIDI, the others onto new
   tracks hearing every port, named after the file's tracks, under it; one undo step
-  ("Import MIDI"). Its ticks are rescaled to 960; its notes go on the song's beats: the
-  file's tempo and signatures are not applied to the project. Format 0 and 1 are read,
+  ("Import MIDI"). *Import…* in the File menu does the same at the playhead, onto the
+  selected track. Its ticks are rescaled to 960. A file whose tempo or signatures differ
+  from the project's there is asked about in the palette, before anything is imported:
+  *Keep the project's tempo and signatures* puts its notes on the song's beats; *Overwrite
+  the project's with the file's tempo and signatures* removes every tempo change and
+  signature of the project from the bar of the import on and puts the file's in their
+  place (from the start, the whole map), in the same undo step, and what is already there follows its beats as
+  for any change of tempo. Only onto a bar line, where the file's first bar can start:
+  elsewhere it is not asked and the status line says the map is left out. The action takes
+  the answer as `tempo` ("file" or "project"); one import asks once at most, the answer
+  going for every MIDI file after it. Format 0 and 1 are read,
   running status and note-ons of velocity 0 too; poly aftertouch and system exclusive are
   left out, as the model has no place for them.
 
