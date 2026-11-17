@@ -417,28 +417,30 @@ fn a_signature_half_a_bar_on_goes_to_the_next_bar_line() {
 }
 
 #[test]
-fn a_tempo_change_stays_on_its_tick_when_its_signature_goes_to_the_bar_line() {
+fn a_tempo_change_on_a_signature_goes_to_the_bar_line_with_it_and_one_on_its_own_keeps_its_time() {
     let mut rig = Rig::open("reaper-horizon", vec![]);
     let file = scratch("reaper-horizon-file").join("Horizon.mid");
-    let meta = [(0, 4, 4), (0, 0, 110), (4800, 6, 4), (4800, 0, 165), (16320, 4, 4), (16320, 0, 110)];
+    // A beat of pickup, as 03 of the owner's files has: every signature a beat late, each
+    // with its tempo, and a tempo on its own (the 100 at beat 9) between two of them.
+    let meta = [(0, 4, 4), (0, 0, 110), (4800, 6, 4), (4800, 0, 165), (8640, 0, 100), (16320, 4, 4), (16320, 0, 110)];
     format_0(&file, 960, &meta, 20000);
 
     import_at(&mut rig, &file, 0.0, None);
     let tempo = rig.tempo();
     // The bars are Reaper's: 6/4 at bar 2, 4/4 at bar 4.
     assert_eq!(tempo.signatures(), [sig(0, 4, 4), sig(1, 6, 4), sig(3, 4, 4)]);
-    // The tempo is not. Reaper moves a tempo with its signature (165 from bar 2, a beat
-    // early, so that its bar 4 starts at 6.545452 s) and what the file plays in between is
-    // 0.18 s early. Here every event of the file keeps its time: 165 from the beat the
-    // file has it on, and bar 4 that much later.
+    // So is the tempo. 165 goes to bar 2 with its signature, a beat early, and 110 to bar 4.
+    // The 100 between them stays at the file's time, 5 beats of 110 and 4 of 165 in: here
+    // that is half a beat later than its tick, at beat 9.5, since 165 began a beat early.
+    let points = tempo.points();
     assert_eq!(
-        tempo.points(),
-        [TempoPoint::new(0.0, 110.0, false), TempoPoint::new(5.0, 165.0, false), TempoPoint::new(17.0, 110.0, false)]
+        (points[0], points[1], points[3]),
+        (TempoPoint::new(0.0, 110.0, false), TempoPoint::new(4.0, 165.0, false), TempoPoint::new(16.0, 110.0, false))
     );
-    assert_bars(&tempo, &[(2, 2.181820), (4, 6.727273)]);
-    let item = rig.tracks().last().unwrap().lanes[0].items[0].clone();
-    let secs = 5.0 * 60.0 / 110.0 + 12.0 * 60.0 / 165.0 + (20001.0 / 960.0 - 17.0) * 60.0 / 110.0;
-    assert!((item.len - secs).abs() < 1e-6, "{} is not the file's {secs}", item.len);
+    assert!((points[2].beat - 9.5).abs() < 1e-9 && points[2].bpm == 100.0, "{:?}", points[2]);
+    let lone = 5.0 * 60.0 / 110.0 + 4.0 * 60.0 / 165.0;
+    assert!((tempo.secs_at(points[2].beat) - lone).abs() < 1e-9);
+    assert_bars(&tempo, &[(2, 2.181818)]);
     assert_eq!(round_trip(&rig, "reaper-horizon-back"), tempo);
 }
 

@@ -1151,9 +1151,13 @@ All editing is non-destructive: items are windows onto immutable source files.
   status line says how many did: what Reaper does with such a file, measured
   (`tools/reaper_midi_tempo.py`; the bar numbers and signatures are Reaper's for the
   owner's seven files). No bar is cut short, so the bars are not those of the program
-  that wrote the file: they are off by its pickup. The tempo changes stay on their own
-  ticks, so every event of the file keeps its time; Reaper moves a tempo with its
-  signature, and is up to a quarter of a second off the file in between. Where the
+  that wrote the file: they are off by its pickup. The tempo changes are placed as
+  Reaper places them too: one that stands on a signature goes to the bar line with it;
+  one on its own keeps its time in seconds as the file's own map has it, and so stands
+  on another beat after a signature that moved. Bar starts are then Reaper's to a fifth
+  of a millisecond for all seven files (the rest is the tempo rounded to three
+  decimals), and an event of the file between a moved tempo and the next can be up to
+  a quarter of a second off the time the file's own map gives it, as in Reaper. Where the
   project goes on at or after the place (items, tempo changes, signatures, key changes,
   sections, markers; the click does not count), the question also offers to insert the
   file as new time, the setlist case of a song put in between two others: *Insert the file

@@ -166,13 +166,6 @@ pub(crate) fn file_tempo(song: &Song, project: &TempoMap, at: f64) -> FileTempo 
     let Some(bar) = bar_line(project, at) else { return FileTempo::Refused("it is not imported onto a bar line".into()) };
     let start = project.beat_of_bar(bar);
     let mut points: Vec<TempoPoint> = project.points().iter().copied().filter(|p| p.beat < start - 1e-9).collect();
-    // Until its first tempo, a file goes at 120 bpm.
-    if song.tempo.first().is_none_or(|t| t.0 > 0) {
-        points.push(TempoPoint::new(start, 120.0, false));
-    }
-    // A file holds microseconds a beat: 90 bpm comes back as 89.99995.
-    let bpm = |bpm: f64| (bpm * 1000.0).round() / 1000.0;
-    points.extend(song.tempo.iter().map(|&(tick, b)| TempoPoint::new(start + tick as f64 / PPQ as f64, bpm(b), false)));
     let mut signatures: Vec<Signature> = project.signatures().iter().copied().filter(|s| s.bar < bar).collect();
     // Each of the file's signatures at its bar, counted in the bars before it; until the
     // first, a file is in 4/4.
@@ -189,8 +182,10 @@ pub(crate) fn file_tempo(song: &Song, project: &TempoMap, at: f64) -> FileTempo 
     // A signature starts a bar, and a file may hold one inside a bar (a program whose first
     // bar is a pickup writes them all so). It goes to the nearest bar line of the file's
     // bars so far, half a bar going on, as Reaper takes it (`tools/reaper_midi_tempo.py`):
-    // no bar is cut short. The tempo changes stay on their own ticks.
+    // no bar is cut short.
     let (mut tick, mut at_bar, mut ticks_per_bar, mut moved) = (0, 0, 4 * PPQ, 0);
+    // Where each signature of the file went: its own tick, and the bar line's.
+    let mut lines: Vec<(i64, i64)> = Vec::new();
     for &(at_tick, beats_per_bar, beat_unit) in &song.signatures {
         if beat_unit == 0 || beats_per_bar == 0 {
             return FileTempo::Refused("a signature of the file has no beats".into());
@@ -201,7 +196,35 @@ pub(crate) fn file_tempo(song: &Song, project: &TempoMap, at: f64) -> FileTempo 
         at_bar += bars as u32;
         push(&mut signatures, Signature { bar: bar + at_bar, beats_per_bar, beat_unit });
         tick += bars * ticks_per_bar;
+        lines.push((at_tick, tick));
         ticks_per_bar = (beats_per_bar as i64 * 4 * PPQ / beat_unit as i64).max(1);
+    }
+    // The tempo changes, as Reaper takes them too: one that stands on a signature goes
+    // with it to the bar line; one on its own keeps its time in seconds, as the file's own
+    // map has it, so after a signature that moved it is on another beat. Until its first
+    // tempo, a file goes at 120 bpm. A file holds microseconds a beat: 90 bpm comes back
+    // as 89.99995.
+    let bpm = |bpm: f64| (bpm * 1000.0).round() / 1000.0;
+    // The last change: its tick and seconds in the file, its beat and seconds here, its tempo.
+    let (mut file, mut here, mut pace) = ((0, 0.0), (0.0, 0.0), 120.0);
+    if song.tempo.first().is_none_or(|t| t.0 > 0) {
+        points.push(TempoPoint::new(start, pace, false));
+    }
+    for &(at_tick, b) in &song.tempo {
+        let secs = file.1 + (at_tick - file.0) as f64 / PPQ as f64 * 60.0 / pace;
+        let beat = match lines.iter().find(|line| line.0 == at_tick) {
+            Some(line) => line.1 as f64 / PPQ as f64,
+            None => here.0 + (secs - here.1) * pace / 60.0,
+        };
+        // A signature that went back past changes before it takes their place.
+        while points.last().is_some_and(|last| last.beat >= start + beat - 1e-9) {
+            points.pop();
+        }
+        let beat = beat.max(0.0);
+        here = (beat, here.1 + (beat - here.0) * 60.0 / pace);
+        file = (at_tick, secs);
+        pace = bpm(b);
+        points.push(TempoPoint::new(start + beat, pace, false));
     }
     // What only repeats the tempo or the signature that holds there already changes nothing.
     let mut steady: Option<f64> = None;
