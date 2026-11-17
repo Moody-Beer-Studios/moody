@@ -238,7 +238,8 @@ shown.
 | Move by section | — | — | `⌥[` / `⌥]` |
 | Glide the playhead | — | — | hold `⌘[` / `⌘]`; add `⇧` for fast |
 | Previous / next transient | — | — | `⇧Tab` / `Tab` |
-| Play / stop | — | — | `Space` |
+| Play / stop and return | — | — | `Space` |
+| Stop in place | — | — | `Enter` |
 | Record | — | — | `R` |
 
 Rules that make it feel right:
@@ -399,9 +400,16 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 ### Pre-roll and punch
 
 - **Punch = selection.** With a range selected, `R` plays from *pre-roll* before the range,
-  drops into record at its start and out at its end. With the loop on (`L`) it does not
+  drops into record at its start and out at its end. Nothing stops at the end: the
+  transport plays on, the track's own audio is heard again, and the input goes on being
+  kept behind the take's right edge until the recording is stopped by hand, so a note
+  held past the range trims back out however long it rang. With the loop on (`L`) it does not
   drop out: it goes round the range, a take a pass, until it is stopped ("Loop
   recording" under Takes).
+- **Stopping** (`Space`) puts the playhead back where playback or the recording started,
+  ready for the next attempt; `Enter` stops where the playhead is. The setting *Stop
+  returns the playhead* (`stop_returns`, on) turns the two round. A recording ends the
+  same way with either.
 - **Pre-roll** defaults to 2 bars and applies to every recording, punched or not.
 - Input is captured from the moment the transport starts, not from the punch point. The
   pre-roll audio sits hidden behind the new item's left edge: drag the edge left to reveal a

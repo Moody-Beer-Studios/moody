@@ -110,7 +110,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("transport.toggle_play", "Play or stop", "start, pause, playback"),
     command("transport.toggle_record", "Record or stop recording", "rec, capture, take"),
     command("transport.capture", "Capture what was played", "capture, retrieve, wasn't recording, last minutes, buffer, take"),
-    command("transport.stop_and_return", "Stop and return to where playback started", "return, go back, stop"),
+    command("transport.stop_and_return", "Stop the other way from Space", "return, go back, stop, stay"),
     command("transport.toggle_loop", "Loop the range", "repeat, cycle, loop playback"),
     command("project.save", "Save", "write, store"),
     Command {

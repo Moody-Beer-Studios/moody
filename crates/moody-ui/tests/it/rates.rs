@@ -143,3 +143,38 @@ fn monitoring_set_to_always_after_a_take_hears_an_input_at_another_rate() {
     assert!((loudest(&again) / 0.5012 - 1.0).abs() < 0.03, "after a take: {}", loudest(&again));
     assert!((pitch(&again) - 220.0).abs() < 1.0);
 }
+
+#[test]
+fn a_punch_plays_and_keeps_the_input_past_its_end_until_space_which_puts_the_playhead_back() {
+    let mut rig = rig("punch-plays-on");
+    rig.arm(0, 1);
+    rig.wait(0.5);
+    // A punch from 5 to 6 s, asked for with the playhead at 4.5 s.
+    rig.app.session_mut().view_mut().range = Some((5.0, 6.0));
+    rig.app.session_mut().view_mut().cursor = 4.5;
+    rig.frame(vec![], NONE);
+    let before = rig.items(0).len();
+    rig.key(Key::R, NONE);
+    assert!(rig.app.recording(), "{}", rig.app.message());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while rig.cursor() < 7.5 && Instant::now() < deadline {
+        rig.wait(0.25);
+    }
+    // Well past the punch-out and its post-roll: nothing has stopped.
+    assert!(rig.cursor() >= 7.5 && rig.app.playing() && rig.app.recording(), "at {}", rig.cursor());
+    rig.key(Key::Space, NONE);
+    while (rig.app.recording() || rig.app.loading() > 0) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+        rig.wait(0.02);
+    }
+    rig.frame(vec![], NONE);
+    assert!(!rig.app.playing() && !rig.app.recording());
+    // The take is the punch; what came in after it is behind its right edge.
+    let take = rig.items(0).last().unwrap().clone();
+    assert_eq!(rig.items(0).len(), before + 1);
+    assert!((take.start - 5.0).abs() < 1e-6 && (take.end() - 6.0).abs() < 1e-6, "{} to {}", take.start, take.end());
+    let source = rig.app.session().project().source(take.source().unwrap()).unwrap().clone();
+    let held = source.frames as f64 / source.rate as f64 - take.offset().unwrap() - take.len;
+    assert!(held > 1.0, "{held} s of input are kept past the punch-out");
+    assert_eq!(rig.cursor(), 4.5, "Space puts the playhead back where it was");
+}

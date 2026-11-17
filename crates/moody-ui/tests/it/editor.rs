@@ -289,7 +289,8 @@ fn the_playhead_moves_in_the_editor_while_playing() {
     let x0 = rig.editor().x_of(rig.cursor());
     rig.key(Key::Space, NONE);
     rig.wait(0.5);
-    rig.key(Key::Space, NONE);
+    // Enter stops in place; Space would take the playhead back.
+    rig.key(Key::Enter, NONE);
     assert!(rig.editor().x_of(rig.cursor()) > x0, "it moved on");
 }
 

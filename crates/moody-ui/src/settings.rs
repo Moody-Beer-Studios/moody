@@ -30,7 +30,7 @@ pub(crate) enum Shape {
 
 /// The sections the settings window lists the settings under, in its order. The file is
 /// flat and knows nothing of them.
-pub(crate) const SECTIONS: &[&str] = &["Appearance", "Timeline", "Recording", "Files"];
+pub(crate) const SECTIONS: &[&str] = &["Appearance", "Timeline", "Playback", "Recording", "Files"];
 
 pub(crate) struct SettingDef {
     /// One of `SECTIONS`.
@@ -104,7 +104,14 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         number 0.1 to 600.0, 1.0
     ),
     setting!(
-        "Timeline",
+        "Playback",
+        "stop_returns",
+        "Stop returns the playhead",
+        "Whether Space, on stopping playback or a recording, puts the playhead back where it started; Enter stops the other way",
+        one of &["on", "off"], "on"
+    ),
+    setting!(
+        "Playback",
         "glide_grace",
         "Bar move grace",
         "Seconds past a bar line that still count as on it when stepping back by bars while playing",

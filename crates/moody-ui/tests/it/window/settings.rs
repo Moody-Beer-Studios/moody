@@ -99,8 +99,10 @@ fn command_comma_opens_the_settings_window_on_every_setting_and_escape_closes_it
         line(&rig, "snap_distance"),
         sorted(&["Snap distance", "snap_distance", "default: 8", "Reset", "12", explanation])
     );
-    assert!(row(&rig, "snap_distance").changed && !row(&rig, "glide_grace").changed);
-    assert!(["Bar move grace", "glide_grace", "0.5"].iter().all(|text| line(&rig, "glide_grace").contains(&text.to_string())));
+    assert!(row(&rig, "snap_distance").changed && !row(&rig, "crossfade_max").changed);
+    assert!(
+        ["Crossfade maximum", "crossfade_max", "0.05"].iter().all(|text| line(&rig, "crossfade_max").contains(&text.to_string()))
+    );
     // The search has the focus: what is typed is searched for and runs nothing.
     assert_eq!(rig.app.settings_field(), Some(("", false)));
     rig.text("sm");
@@ -246,20 +248,20 @@ fn a_setting_is_changed_in_place_written_to_the_file_and_applied_at_once() {
 #[test]
 fn a_changed_setting_is_put_back_to_its_default() {
     let test = "settings-window-reset";
-    let mut rig = Rig::open_with_files(test, vec![], None, Some("snap_distance = 12 # wide\nglide_grace = 2\n"));
+    let mut rig = Rig::open_with_files(test, vec![], None, Some("snap_distance = 12 # wide\ncrossfade_max = 0.2\n"));
     rig.key(Key::Comma, CMD);
     show(&mut rig, "Timeline");
     let snap = row(&rig, "snap_distance");
-    assert!(snap.changed && row(&rig, "crossfade_max").reset.is_none());
+    assert!(snap.changed && row(&rig, "automation_follows_items").reset.is_none());
     rig.click(snap.reset.expect("a changed setting can be put back").center(), NONE);
     assert_eq!(rig.app.setting("snap_distance").as_deref(), Some("8"));
     let snap = row(&rig, "snap_distance");
     assert!(!snap.changed && snap.reset.is_none() && snap.value == "8");
-    assert_eq!(file(test, "settings.toml"), "snap_distance = 8 # wide\nglide_grace = 2\n");
+    assert_eq!(file(test, "settings.toml"), "snap_distance = 8 # wide\ncrossfade_max = 0.2\n");
     // From the keyboard: the highlighted line, with ⌘R.
     rig.key(Key::ArrowDown, NONE);
     rig.key(Key::R, CMD);
-    assert_eq!(rig.app.setting("glide_grace").as_deref(), Some("0.5"));
+    assert_eq!(rig.app.setting("crossfade_max").as_deref(), Some("0.05"));
     assert_eq!(rig.app.settings_field(), Some(("", false)), "⌘R is not typed into the search");
 }
 
@@ -415,7 +417,7 @@ fn the_places_are_listed_at_the_left_and_a_click_or_tab_shows_one_under_its_head
     rig.key(Key::Comma, CMD);
     let layout = rig.app.settings_layout().unwrap().clone();
     let names: Vec<&str> = layout.places.iter().map(|tab| tab.place.name()).collect();
-    assert_eq!(names, ["Appearance", "Timeline", "Recording", "Files", "Audio", "Keys", "Project"]);
+    assert_eq!(names, ["Appearance", "Timeline", "Playback", "Recording", "Files", "Audio", "Keys", "Project"]);
     // Each is drawn where it is clicked, one under the other, left of the list.
     for (tab, name) in layout.places.iter().zip(&names) {
         assert!(rig.texts_in(tab.rect).contains(&name.to_string()), "{name}");
@@ -464,8 +466,8 @@ fn a_search_shows_what_it_finds_in_every_place_under_their_headings() {
     assert!(layout.rows.iter().filter(|row| row.place.name() == "Keys").all(|row| row.rect.top() >= keys.bottom()));
     // The column says where the matches are, and how many.
     let counts: Vec<(&str, usize)> = layout.places.iter().map(|tab| (tab.place.name(), tab.found.unwrap())).collect();
-    assert_eq!(counts[..5], [("Appearance", 0), ("Timeline", 0), ("Recording", 0), ("Files", 0), ("Audio", 1)]);
-    assert_eq!(counts[6], ("Project", 1));
+    assert_eq!(counts[..6], [("Appearance", 0), ("Timeline", 0), ("Playback", 0), ("Recording", 0), ("Files", 0), ("Audio", 1)]);
+    assert_eq!(counts[7], ("Project", 1));
     assert_eq!(rig.texts_in(layout.place_rect("Audio").unwrap()), ["Audio", "1"]);
     assert_eq!(rig.texts_in(layout.place_rect("Files").unwrap()), ["Files"]);
     // A click on a place, or Tab, moves the highlight to what was found there; the

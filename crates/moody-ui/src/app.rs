@@ -774,11 +774,8 @@ impl App {
         if self.measuring.is_some() {
             return;
         }
-        if self.recording.is_some() {
-            self.stop_recording();
-        } else if self.playing {
-            self.engine.stop();
-            self.playing = false;
+        if self.recording.is_some() || self.playing {
+            self.stop(self.settings.text("stop_returns") != "off");
         } else if self.output_missing() {
             self.message = WAITING.into();
         } else {
@@ -790,12 +787,17 @@ impl App {
         }
     }
 
-    /// Enter: stops, and puts the playhead back where playback or recording started. A
-    /// recording ends as it does with Space. Does nothing while stopped.
+    /// Enter: stops the way Space does not (the setting `stop_returns`): in place when
+    /// Space returns, back where it started when Space stays. Does nothing while stopped.
     fn stop_and_return(&mut self) {
-        if self.measuring.is_some() || !(self.playing || self.recording.is_some()) {
-            return;
+        if self.measuring.is_none() && (self.playing || self.recording.is_some()) {
+            self.stop(self.settings.text("stop_returns") == "off");
         }
+    }
+
+    /// Stops playback or a recording, which ends as it does either way, and with `back`
+    /// puts the playhead where playback or the recording started.
+    fn stop(&mut self, back: bool) {
         if self.recording.is_some() {
             self.stop_recording();
         }
@@ -803,9 +805,10 @@ impl App {
             self.engine.stop();
             self.playing = false;
         }
-        if let Some(origin) = self.play_origin.take() {
+        // The engine is not sought: it is when playback starts, and a seek would clear what
+        // the meters measured, which is read once the music has stopped.
+        if let Some(origin) = self.play_origin.take().filter(|_| back) {
             self.act("cursor.set", json!({ "seconds": origin }));
-            self.seek(origin);
         }
     }
 
@@ -1127,7 +1130,8 @@ impl App {
     fn stop_recording(&mut self) {
         let Some(recording) = &self.recording else { return };
         let until = recording.punch.end_at(self.cursor());
-        let post = self.settings.num("post_roll");
+        // Past a punch-out the input went on being kept: that much of the post-roll is had.
+        let post = self.settings.num("post_roll") - (self.cursor() - until).max(0.0);
         if recording.tail.is_some() || post <= 0.0 || until <= recording.punch.from {
             return self.finish_recording();
         }
@@ -1143,7 +1147,7 @@ impl App {
         }
     }
 
-    /// At the punch-out point, and when the post-roll is over.
+    /// When the post-roll is over.
     fn follow_recording(&mut self, ctx: &egui::Context) {
         let pos = self.cursor();
         if let Some(recording) = self.recording.as_mut().filter(|r| r.tail.is_none()) {
@@ -1154,12 +1158,9 @@ impl App {
         match recording.tail {
             Some((deadline, _)) if Instant::now() >= deadline => self.finish_recording(),
             Some(_) => ctx.request_repaint_after(Duration::from_millis(20)),
-            // The transport runs on through the post-roll and stops with the capture.
-            None => {
-                if let Some(to) = recording.punch.to.filter(|_| recording.punch.phase(self.cursor()) == Phase::PunchedOut) {
-                    self.begin_tail(to, self.settings.num("post_roll"));
-                }
-            }
+            // Past the punch-out the transport plays on and the input is kept, behind the
+            // take's right edge, until it is stopped by hand.
+            None => {}
         }
     }
 

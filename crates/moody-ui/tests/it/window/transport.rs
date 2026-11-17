@@ -201,28 +201,49 @@ fn r_punches_in_at_the_playhead_or_the_range_with_the_pre_roll_before_it() {
 }
 
 #[test]
-fn enter_stops_and_puts_the_playhead_back_where_playback_started() {
+fn space_stops_and_puts_the_playhead_back_where_playback_started_and_enter_stops_in_place() {
     let mut rig = Rig::new("stop-return");
     assert_eq!(rig.app.shortcut("transport.stop_and_return").as_deref().map(str::is_empty), Some(false));
     rig.playhead_to(1.0);
     rig.key(Key::Space, NONE);
     assert!(rig.app.playing());
     rig.playhead_to(3.0);
-    rig.key(Key::Enter, NONE);
+    rig.key(Key::Space, NONE);
     assert!(!rig.app.playing());
     assert_eq!(rig.cursor(), 1.0);
-    // Stopped, it does nothing: the playhead stays where it was put.
+    // Enter stops the other way: where the playhead is.
+    rig.key(Key::Space, NONE);
+    rig.playhead_to(3.0);
+    rig.key(Key::Enter, NONE);
+    assert!(!rig.app.playing());
+    assert!((rig.cursor() - 3.0).abs() < 0.06, "{}", rig.cursor());
+    // Stopped, Enter does nothing: the playhead stays where it was put.
     rig.playhead_to(2.0);
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.cursor(), 2.0);
     // Starting again remembers the new place.
-    rig.key(Key::Space, NONE);
-    rig.key(Key::Space, NONE);
     rig.playhead_to(0.5);
     rig.key(Key::Space, NONE);
     rig.playhead_to(3.5);
-    rig.key(Key::Enter, NONE);
+    rig.key(Key::Space, NONE);
     assert_eq!(rig.cursor(), 0.5);
+}
+
+#[test]
+fn with_the_setting_off_space_stops_in_place_and_enter_returns() {
+    let test = "stop-stays";
+    let mut rig = Rig::open_with_files(test, vec![wav(&format!("{test}.wav"))], None, Some("stop_returns = \"off\"\n"));
+    rig.playhead_to(1.0);
+    rig.key(Key::Space, NONE);
+    rig.playhead_to(3.0);
+    rig.key(Key::Space, NONE);
+    assert!(!rig.app.playing() && (rig.cursor() - 3.0).abs() < 0.06, "{}", rig.cursor());
+    rig.playhead_to(1.0);
+    rig.key(Key::Space, NONE);
+    rig.playhead_to(3.0);
+    rig.key(Key::Enter, NONE);
+    assert!(!rig.app.playing());
+    assert_eq!(rig.cursor(), 1.0);
 }
 
 #[test]
