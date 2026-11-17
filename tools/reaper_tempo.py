@@ -20,7 +20,11 @@ import sys
 import tempfile
 import wave
 
-REAPER = sys.argv[1] if len(sys.argv) > 1 else "/Applications/REAPER.app/Contents/MacOS/REAPER"
+REAPER = (
+    sys.argv[1]
+    if len(sys.argv) > 1
+    else "/Applications/REAPER.app/Contents/MacOS/REAPER"
+)
 RATE = 48000
 # (seconds, bpm, ramps to the next), and how long to render.
 CASES = [
@@ -34,7 +38,9 @@ def beat_times(points, secs):
     """Where the beats fall, the tempo being a straight line against time on a ramp."""
     out, beats, n = [], 0.0, 0
     for i, (t0, bpm, ramp) in enumerate(points):
-        t1, end = (points[i + 1][0], points[i + 1][1]) if i + 1 < len(points) else (secs, bpm)
+        t1, end = (
+            (points[i + 1][0], points[i + 1][1]) if i + 1 < len(points) else (secs, bpm)
+        )
         a = (end - bpm) / (t1 - t0) if ramp else 0.0
         span = (bpm * (t1 - t0) + a * (t1 - t0) ** 2 / 2) / 60
         while n < beats + span - 1e-9:
@@ -87,12 +93,18 @@ def render(folder, points, secs):
 >
 """
         )
-    subprocess.run([REAPER, "-nosplash", "-newinst", "-renderproject", f"{folder}/tempo.rpp"], capture_output=True, check=True)
+    subprocess.run(
+        [REAPER, "-nosplash", "-newinst", "-renderproject", f"{folder}/tempo.rpp"],
+        capture_output=True,
+        check=True,
+    )
     with wave.open(f"{folder}/out.wav") as w:
         width, raw = w.getsampwidth(), w.readframes(w.getnframes())
     clicks, quiet = [], RATE
     for i in range(len(raw) // width):
-        if abs(int.from_bytes(raw[i * width : (i + 1) * width], "little", signed=True)) > 0.01 * 2 ** (8 * width - 1):
+        if abs(
+            int.from_bytes(raw[i * width : (i + 1) * width], "little", signed=True)
+        ) > 0.01 * 2 ** (8 * width - 1):
             if quiet > RATE // 50:
                 clicks.append(i / RATE)
             quiet = 0
@@ -110,10 +122,14 @@ def main():
             clicks = render(folder, points, secs)
         want = [t for t in beat_times(points, secs) if t < secs - 0.05]
         if len(clicks) != len(want):
-            sys.exit(f"{points}: {len(clicks)} clicks rendered, {len(want)} beats expected")
+            sys.exit(
+                f"{points}: {len(clicks)} clicks rendered, {len(want)} beats expected"
+            )
         off = max(abs(a - b) for a, b in zip(clicks, want))
         worst = max(worst, off)
-        print(f"{points}: {len(clicks)} beats, the furthest {off * 1000:.3f} ms from where a ramp per second puts it")
+        print(
+            f"{points}: {len(clicks)} beats, the furthest {off * 1000:.3f} ms from where a ramp per second puts it"
+        )
     # A click is found to the sample or two.
     sys.exit(0 if worst < 0.0005 else "Reaper's ramps no longer run evenly per second")
 

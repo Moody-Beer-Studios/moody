@@ -21,7 +21,11 @@ import sys
 import tempfile
 import wave
 
-REAPER = sys.argv[1] if len(sys.argv) > 1 else "/Applications/REAPER.app/Contents/MacOS/REAPER"
+REAPER = (
+    sys.argv[1]
+    if len(sys.argv) > 1
+    else "/Applications/REAPER.app/Contents/MacOS/REAPER"
+)
 RATE = 48000
 SHAPES = range(8)
 CURVES = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1]
@@ -52,7 +56,9 @@ def fade_in(shape, c, x):
     if shape in (0, 3, 4):
         return lerp(x, quartic if c > 0 else 1 - (1 - x) ** 4, abs(c))
     if shape == 1:
-        return lerp(1 - (1 - x) ** 2, quartic if c > 0 else math.sqrt(1 - (1 - x) ** 8), abs(c))
+        return lerp(
+            1 - (1 - x) ** 2, quartic if c > 0 else math.sqrt(1 - (1 - x) ** 8), abs(c)
+        )
     if shape == 2:
         return lerp(x, x * x if c > 0 else 1 - (1 - x) ** 2, abs(c))
     if shape == 5:
@@ -75,7 +81,9 @@ def project(folder):
         w.setnchannels(1)
         w.setsampwidth(3)
         w.setframerate(RATE)
-        w.writeframes(int(0.5 * (2**23 - 1)).to_bytes(3, "little", signed=True) * (RATE * 3))
+        w.writeframes(
+            int(0.5 * (2**23 - 1)).to_bytes(3, "little", signed=True) * (RATE * 3)
+        )
     items = []
     for n, (shape, c) in enumerate((s, c) for s in SHAPES for c in CURVES):
         items.append(
@@ -122,17 +130,25 @@ def main():
         sys.exit(f"there is no Reaper at {REAPER}")
     with tempfile.TemporaryDirectory() as folder:
         project(folder)
-        subprocess.run([REAPER, "-nosplash", "-newinst", "-renderproject", f"{folder}/fades.rpp"], capture_output=True, check=True)
+        subprocess.run(
+            [REAPER, "-nosplash", "-newinst", "-renderproject", f"{folder}/fades.rpp"],
+            capture_output=True,
+            check=True,
+        )
         with wave.open(f"{folder}/out.wav") as w:
             width, raw = w.getsampwidth(), w.readframes(w.getnframes())
 
     def at(seconds):
         i = round(seconds * RATE) * width
-        return int.from_bytes(raw[i : i + width], "little", signed=True) / 2 ** (8 * width - 1)
+        return int.from_bytes(raw[i : i + width], "little", signed=True) / 2 ** (
+            8 * width - 1
+        )
 
     xs = [i / 200 for i in range(1, 200)]
     worst = 0.0
-    print("the largest difference between the formula and the render, by shape and curvature")
+    print(
+        "the largest difference between the formula and the render, by shape and curvature"
+    )
     print("     " + " ".join(f"{c:7}" for c in CURVES))
     for shape in SHAPES:
         row = []
@@ -140,7 +156,9 @@ def main():
             start = SPACING * (shape * len(CURVES) + CURVES.index(c))
             held = at(start + HELD)
             rise = max(abs(fade_in(shape, c, x) - at(start + x) / held) for x in xs)
-            fall = max(abs(fade_out(shape, c, x) - at(start + OUT + x) / held) for x in xs)
+            fall = max(
+                abs(fade_out(shape, c, x) - at(start + OUT + x) / held) for x in xs
+            )
             row.append(max(rise, fall))
         worst = max(worst, *row)
         print(f"{shape:3}  " + " ".join(f"{e:7.1e}" for e in row))
