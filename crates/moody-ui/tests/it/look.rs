@@ -309,3 +309,36 @@ fn a_cut_lights_up_under_the_pointer_and_a_take_dragged_to_another_track_moves_n
     assert_eq!(names.iter().filter(|t| t.starts_with("Take ")).count(), 2, "{names:?}");
     assert_eq!(rig.tracks().iter().map(|t| t.lanes.len()).collect::<Vec<_>>(), [1, 2]);
 }
+
+/// A lane heard alone (`S` in its header) is what the track's row shows, all of it, in
+/// place of what plays (DESIGN §7).
+#[test]
+fn the_tracks_row_shows_the_lane_that_is_heard_alone() {
+    let mut rig = Rig::new("look-alone");
+    // A take from 1 to 3 s over the first item: it plays there, and take 1 is muted under it.
+    rig.record(0, 1.0, 3.0);
+    let pixel = |rig: &mut Rig, at: eframe::egui::Pos2| {
+        let image = rig.render();
+        *image.get_pixel((at.x * PIXELS_PER_POINT) as u32, (at.y * PIXELS_PER_POINT) as u32)
+    };
+    // In the row at 2 s, a quarter down: the middle of the waveform's upper channel.
+    let (row, lane) = (rig.at(2.0, 0, 0.25), rig.on_lane(0.5, 0, 0.25));
+    let wave = pixel(&mut rig, lane);
+    let plays = pixel(&mut rig, row);
+    assert_ne!(plays, wave, "take 2, which has no waveform to speak of, plays there");
+    rig.key(Key::T, NONE);
+    let folded = pixel(&mut rig, row);
+    rig.key(Key::T, NONE);
+    rig.click(rig.in_take_head(0, "S"), NONE);
+    rig.move_to(rig.at(8.0, 1, 0.5), NONE);
+    rig.look_at("take-1-alone", lanes_rect(&rig, 4.5));
+    assert_eq!(pixel(&mut rig, row), wave, "take 1's waveform, as in its lane where it plays");
+    // With the lanes hidden it is in the track's colour; switched off, the row shows what
+    // plays again.
+    rig.key(Key::T, NONE);
+    assert_ne!(pixel(&mut rig, row), folded, "take 1's waveform there, not take 2's bare body");
+    rig.key(Key::T, NONE);
+    rig.click(rig.in_take_head(0, "S"), NONE);
+    rig.move_to(rig.at(8.0, 1, 0.5), NONE);
+    assert_eq!(pixel(&mut rig, row), plays);
+}

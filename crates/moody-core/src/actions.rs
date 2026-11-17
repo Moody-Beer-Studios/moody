@@ -452,7 +452,7 @@ pub fn standard() -> Vec<ActionDef> {
         }),
         edit("item.adjust_gain", "Adjust item gain", TIMELINE, DB, has_items, |t, a| {
             let db = a.num("db");
-            each_item(t, |item, _| item.gain_db += db)
+            each_item(t, |item, _| item.gain_db = adjusted_gain(item.gain_db, db))
         }),
         edit("item.set_fade_in", "Set fade in", TIMELINE, FADE, has_items, |t, a| {
             let (len, shape, bend) = (a.num("seconds"), fade_shape(a.text("shape"))?, fade_bend(a));
@@ -796,6 +796,20 @@ fn can_split(s: &Session) -> bool {
     let tracks = s.project().tracks_flat();
     let mut items = tracks.iter().flat_map(|(t, _)| t.items());
     items.any(|i| i.can_split_at(at) && (!any_selected || view.selection.items.contains(&i.id)))
+}
+
+/// The range a level that is dragged stays in, decibels (DESIGN §7).
+pub const ITEM_GAIN_DB: (f64, f64) = (-60.0, 24.0);
+
+/// `gain` changed by `db`, each piece of a selection for itself: no further than the
+/// range a single piece is dragged in. One that was set outside it by number is not
+/// pulled in by a change away from it.
+fn adjusted_gain(gain: f64, db: f64) -> f64 {
+    let (low, high) = ITEM_GAIN_DB;
+    match db >= 0.0 {
+        true => (gain + db).min(high.max(gain)),
+        false => (gain + db).max(low.min(gain)),
+    }
 }
 
 fn split(t: &mut Txn, at: f64) -> Result<(), Error> {

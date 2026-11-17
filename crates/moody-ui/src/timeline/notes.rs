@@ -71,12 +71,22 @@ impl App {
     /// What a track plays of its MIDI, for drawing, where that may differ from what each
     /// item holds (takes, or pieces that may carry on from each other); `None` when its
     /// items are drawn as they are.
-    pub(crate) fn played_for_drawing(&self, track: &moody_model::Track) -> Option<moody_model::Played> {
+    /// With `alone` a lane of the track that is heard alone: what that lane plays.
+    pub(crate) fn played_for_drawing(
+        &self,
+        track: &moody_model::Track,
+        alone: Option<moody_model::LaneId>,
+    ) -> Option<moody_model::Played> {
         if !track.has_takes() && track.items().filter(|i| i.is_midi()).count() < 2 {
             return None;
         }
         let project = self.session.project();
-        Some(track.played_midi(None, &project.props.tempo)).filter(|p| !p.pieces.is_empty())
+        Some(track.played_midi(alone, &project.props.tempo)).filter(|p| !p.pieces.is_empty())
+    }
+
+    /// The lane of `track` that is heard alone (`S` in its header), if one of its lanes is.
+    pub(crate) fn alone_on(&self, track: &moody_model::Track) -> Option<moody_model::LaneId> {
+        self.session.view().audition.filter(|lane| track.lane(*lane).is_some())
     }
 }
 

@@ -259,17 +259,19 @@ impl App {
         let open = !t.place.lanes.is_empty();
         let colour_of = |lane| if open { self.lane_colour(track, t.colour, lane) } else { t.colour };
         // Each with its colour, and whether it is one of the dim ones.
+        // A lane of the track that is heard alone is what the row shows: all of it (C-6).
+        let alone = self.alone_on(track);
         let shown: Vec<(Item, [u8; 3], bool)> = match track.has_takes() {
             true => {
-                let plays = track.played(None).into_iter().map(|piece| (piece.item, colour_of(piece.lane), false));
-                plays.chain(track.beneath(None).into_iter().map(|piece| (piece.item, colour_of(piece.lane), true))).collect()
+                let plays = track.played(alone).into_iter().map(|piece| (piece.item, colour_of(piece.lane), false));
+                plays.chain(track.beneath(alone).into_iter().map(|piece| (piece.item, colour_of(piece.lane), true))).collect()
             }
             // A drag that has left it one lane leaves its rows shown, and their colours, until it is let go.
             false => track.items().map(|item| (item.clone(), colour_of(track.lanes[0].id), false)).collect(),
         };
         let frozen = track.props.freeze.is_some() && !self.freezes.live.contains_key(&track.id);
         // MIDI among takes is drawn as it plays: a note a cut ended is drawn cut (C-7).
-        let played = self.played_for_drawing(track);
+        let played = self.played_for_drawing(track, alone);
         for (item, colour, dim) in &shown {
             if item.end() <= d.t_left || item.start >= d.t_right {
                 continue;
@@ -312,7 +314,9 @@ impl App {
         let lit = d.z.cut;
         let fades_of = |id| t.track.items().find(|i| i.id == id).map(|i| (i.fade_in, i.fade_out));
         let same = |a: &Cut, b: &Cut| a.left == b.left && a.right == b.right;
-        for cut in t.track.cuts() {
+        // The cuts are of what plays, which a lane heard alone has taken the place of.
+        let cuts = if self.alone_on(t.track).is_some() { Vec::new() } else { t.track.cuts() };
+        for cut in cuts {
             let hot = lit.is_some_and(|l| same(&l, &cut));
             if cut.fade > 0.0 {
                 let (Some((_, out)), Some((into, _))) = (fades_of(cut.left), fades_of(cut.right)) else { continue };

@@ -8,7 +8,7 @@ use crate::actions::{ActionDef, TIMELINE, always, edit};
 use crate::args::Param;
 use crate::session::{Placed, Session, Txn};
 use moody_analysis::{Analysis, DEFAULT_SENSITIVITY, threshold};
-use moody_model::{Item, ItemId, Op, SourceId, TrackId};
+use moody_model::{Item, ItemId, LaneId, Op, SourceId, TrackId};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -112,12 +112,15 @@ fn split_at_transients(t: &mut Txn, _: &crate::Args) -> Result<(), Error> {
         return Err(Error::Refused(format!("the transients of {waiting} of the items are still being found")));
     }
     let mut cut = false;
+    // The items that play, with where each was cut.
+    let mut cuts: Vec<(TrackId, Item, Vec<f64>)> = Vec::new();
     for p in &items {
         // A counterpart in an edit group is cut where the item it stands beside is, so the
         // mics stay together (D-7).
         let leader = t.leader(p.item.id);
         let by = items.iter().find(|q| q.item.id == leader).map_or(&p.item, |q| &q.item);
         let mut rest = p.item.clone();
+        let mut at_times = Vec::new();
         for at in find(t.analysis, by) {
             if !rest.can_split_at(at) {
                 continue;
@@ -128,6 +131,31 @@ fn split_at_transients(t: &mut Txn, _: &crate::Args) -> Result<(), Error> {
             t.apply(Op::InsertItem { lane: p.lane, item: right.clone() })?;
             rest = right;
             cut = true;
+            at_times.push(at);
+        }
+        if !p.item.mute {
+            cuts.push((p.track, p.item.clone(), at_times));
+        }
+    }
+    // A piece lying wholly inside an item that plays is heard instead of it (C-5): cut
+    // where the item was, it goes on playing, as after a split (`actions::split`).
+    // Otherwise the item's later pieces, starting inside it, would be heard instead.
+    const NEAR: f64 = 1e-6;
+    for (track, outer, at_times) in cuts {
+        for at in at_times {
+            let Some(found) = t.project().track(track) else { continue };
+            let inside = |i: &Item| !i.mute && i.start > outer.start + NEAR && i.end() < outer.end() - NEAR;
+            let over = |i: &Item| inside(i) && i.source().is_some() && i.can_split_at(at);
+            let pieces: Vec<(LaneId, Item)> =
+                found.lanes.iter().flat_map(|l| l.items.iter().filter(|i| over(i)).map(|i| (l.id, i.clone()))).collect();
+            for (lane, piece) in pieces {
+                let (left, right) = piece.split_at(at);
+                if t.view.selection.items.contains(&left.id) {
+                    t.view.selection.items.insert(right.id);
+                }
+                t.apply(Op::SetItem(left))?;
+                t.apply(Op::InsertItem { lane, item: right })?;
+            }
         }
     }
     match cut {

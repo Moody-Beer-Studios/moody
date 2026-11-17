@@ -162,6 +162,58 @@ fn split_at_transients_cuts_each_selected_item_at_its_hits_as_one_step() {
 }
 
 #[test]
+fn a_split_at_transients_cuts_a_piece_lying_inside_the_item_too_so_the_same_is_heard() {
+    let (mut song, id) = drums();
+    // Another take from 2 to 3 s, inside the item: heard there in its place.
+    let other = song.source(vec![0.0; 5 * RATE as usize]);
+    let inner = song.item(0, Item::new(other, 2.0, 1.0, 2.0));
+    // What plays, as stretches of one source: pieces that carry on are one stretch.
+    let heard = |song: &Song| {
+        let mut out: Vec<(i64, i64, Option<SourceId>)> = Vec::new();
+        for piece in song.s.project().track(song.tracks[0].0).unwrap().played(None) {
+            let ms = |t: f64| (t * 1e3).round() as i64;
+            let (a, b, source) = (ms(piece.item.start), ms(piece.item.end()), piece.item.source());
+            match out.last_mut().filter(|l| l.1 == a && l.2 == source) {
+                Some(last) => last.1 = b,
+                None => out.push((a, b, source)),
+            }
+        }
+        out
+    };
+    let before = heard(&song);
+    assert_eq!(before.iter().map(|h| (h.0, h.1)).collect::<Vec<_>>(), [(1000, 2000), (2000, 3000), (3000, 4000)]);
+    song.select(&[id]);
+    song.s.run("item.split_at_transients", Value::Null).unwrap();
+    assert_eq!(heard(&song), before, "the piece inside goes on playing over the cut at 2.5 s");
+    let pieces: Vec<(f64, f64)> =
+        song.items(0).iter().filter(|i| i.source() == Some(other)).map(|i| (i.start, i.end())).collect();
+    assert_eq!(pieces, [(2.0, 2.5), (2.5, 3.0)], "cut where the item around it was");
+    assert!(!song.s.view().selection.items.contains(&inner), "and no more selected than it was");
+    assert_eq!(song.s.view().selection.items.len(), 4);
+    song.s.undo();
+    assert_eq!(heard(&song), before);
+}
+
+#[test]
+fn a_level_change_of_a_selection_keeps_every_piece_in_the_range_one_piece_has() {
+    let (mut song, id) = drums();
+    let other = song.source(vec![0.0; 5 * RATE as usize]);
+    let loud = song.item(1, Item { gain_db: 20.0, ..Item::new(other, 0.0, 1.0, 0.0) });
+    let set = song.item(1, Item { gain_db: 30.0, ..Item::new(other, 2.0, 1.0, 0.0) });
+    song.select(&[id, loud, set]);
+    song.s.run("item.adjust_gain", json!({ "db": 10.0 })).unwrap();
+    let gains = |song: &Song| [id, loud, set].map(|i| song.get(i).gain_db);
+    assert_eq!(gains(&song), [10.0, 24.0, 30.0], "up to +24 dB; one set higher by number stays");
+    song.s.run("item.adjust_gain", json!({ "db": -100.0 })).unwrap();
+    assert_eq!(gains(&song), [-60.0, -60.0, -60.0], "and down to -60 dB");
+    song.s.run("item.set_gain", json!({ "db": -80.0 })).unwrap();
+    song.s.run("item.adjust_gain", json!({ "db": -1.0 })).unwrap();
+    assert_eq!(gains(&song), [-80.0; 3], "one set lower by number is not pulled up by going down");
+    song.s.run("item.adjust_gain", json!({ "db": 3.0 })).unwrap();
+    assert_eq!(gains(&song), [-77.0; 3]);
+}
+
+#[test]
 fn tab_steps_the_cursor_through_the_transients() {
     let (mut song, id) = drums();
     // With nothing selected, every item's.

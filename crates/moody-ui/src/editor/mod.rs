@@ -401,7 +401,7 @@ impl App {
         // is changing): the one definition of where a note ends (`Track::played_midi`).
         let project = self.session.project();
         let placed = project.item(item.id).filter(|p| p.item == item && !item.mute);
-        let played = placed.and_then(|p| self.played_for_drawing(p.track));
+        let played = placed.and_then(|p| self.played_for_drawing(p.track, None));
         let sounds = |n: &Note| played.as_ref().and_then(|p| p.notes.iter().find(|x| x.item == item.id && x.note == *n));
         midi.clip
             .notes

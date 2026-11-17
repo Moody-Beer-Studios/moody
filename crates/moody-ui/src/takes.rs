@@ -444,7 +444,7 @@ impl App {
     ) -> Vec<(Rect, f32)> {
         let mut outlines = Vec::new();
         // What the track plays of its MIDI: those notes are drawn at full strength (C-7).
-        let played = self.played_for_drawing(track);
+        let played = self.played_for_drawing(track, None);
         // With what the edit groups reach (D-7).
         let selected = self.session.group_selection();
         let audition = self.session.view().audition;
