@@ -1264,6 +1264,14 @@ master and tracks at the top of the document (format 5; older formats are not re
 
 - A settings window (A-13) and its place in the macOS menus, with the Help menu's search
   (A-14). Other systems' menus are decided when their menu bars are.
+- Projects from within the app (S-9…S-12). *New project* in the File menu. A setting for
+  what a start without a project gives: the project or projects of last time, a new idea,
+  or a window with the recent projects and a filter like the palette's (type, Enter, it
+  opens). A new project still starts in the Ideas folder and autosaves there; its first
+  *Save* asks where to keep it and moves it there, since an idea worth saving is wanted
+  somewhere else. To settle when it is built: what *Save* does on an idea that already
+  autosaves (the question only once, or *Save as…* for it), and whether "the projects of
+  last time" means several windows.
 - A display of useful shortcuts for the place the pointer is in (A-15).
 - The manual as a website (A-16). Needs a site generator: an install to agree on first.
   The guide on ducking will show what Moody still lacks for it.
