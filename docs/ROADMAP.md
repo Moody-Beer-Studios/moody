@@ -1312,8 +1312,14 @@ master and tracks at the top of the document (format 5; older formats are not re
   recorded together* and the grouping on record and capture are gone (DESIGN §8). Left:
   the mixer shows no group; arming together was not tried with a real device (the Helix's
   dry and processed inputs), nor whether the switch is found and read at a glance.
-- Pan on the track itself: a pan control in the track's header, so that a guitar is put
-  left and its double right without opening the mixer.
+- Done: pan on the track itself, a small pan in the track's header that is the mixer
+  strip's (DESIGN §3). Not tried by hand: how the drag feels.
+- Done: an `⌥`-drag of an fx in the mixer copies it with its settings to another strip or
+  place in a chain (`fx.copy`, DESIGN §11). Not tried with third-party plug-ins.
+- Done: a punch plays on past its end and keeps the input behind the take's right edge
+  until it is stopped; `Space` stops and puts the playhead back, `Enter` stops in place
+  (the setting `stop_returns` turns them round). Mono takes flatten to a mono file. The
+  Editor follows a playhead that is moved or plays out of sight.
 - A double-click in the empty space under the last track adds a track.
 - A place for the project's own settings is in the settings window (*Project*); it holds
   little yet. Thought of, not decided: a folder for recordings relative to the project;
