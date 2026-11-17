@@ -119,7 +119,8 @@ with all of its text selected, so typing replaces it and an arrow key keeps it.
 
 A header has two lines. The first is the colour bar, a folder's triangle, the name, which
 has all the room up to `M · S · R`, and the buttons; the meter stands at the right edge over
-the whole row. The second, under the name, is the input, the freeze button (a first-class
+the whole row. A folder has one button more, left of `M`: the switch that has its tracks
+edited as one (§8), two items with a cut through both, lit in the colour of the group's bar. The second, under the name, is the input, the freeze button (a first-class
 button, not a menu item, drawn in every state) and the channel format as a word, `mono` or
 `stereo`, which a click switches as on the mixer strip; a track with takes has the control
 that shows them under the buttons. A row too low for two lines (under 46 points) keeps the
@@ -654,10 +655,27 @@ All editing is non-destructive: items are windows onto immutable source files.
   item over another; (3) a crossfade is a visible object with its own handles;
   (4) a plain split creates no crossfade, only an inaudible anti-click ramp.
 - **Edit groups.** Tracks in a group (typically the children of a Drums folder) receive
-  every split, trim, move, stretch and fade together, sample-locked. `⌘G` on a folder toggles it.
+  every split, trim, move, stretch and fade together, sample-locked. A switch on the folder
+  makes its tracks one; `⌘G` groups any tracks by hand.
 
   **As built (D-7).** Settled here where the above leaves it open:
-  - A group is a named set of tracks kept with the project by id (renames and moves
+  - **A folder edited as one.** A folder's switch (*Edit a folder's tracks as one or each
+    alone*, `track.toggle_edit_as_one`: the button left of `M` on its header, the header's
+    menu, the Track menu, the palette; an undo step, saved on the folder, offered only on a
+    track with tracks inside) makes the tracks inside it one group, named after the folder:
+    the mics of a kit, or the dry input beside what the pedal made of it. Every track
+    under the folder is in, at any depth; the folder itself, their bus, is not. A folder
+    inside it with its own switch on is a group of its own (itself still in the outer
+    one), so a track is in the group of the nearest such folder above it, and in one group
+    at most. A track moved into the folder is in the group, one moved out is out of it,
+    with no further step; fewer than two tracks inside are no group. Nothing groups tracks
+    for having been recorded together: the folder says it, where the tracks are.
+  - **Armed as one.** Arming a track of such a folder arms all of them and disarming
+    disarms all, in the one *Arm or disarm tracks* step; monitoring follows as for any
+    armed track. A folder among them (a bus) and a click track stay as they are, and the
+    folder itself is armed alone. Groups made by hand are not armed together. While
+    groups are suspended each track is armed alone.
+  - **By hand.** A group is a named set of tracks kept with the project by id (renames and moves
     keep them; a deleted track drops out), saved, and changed only by undoable actions. A
     track is in one group at most. `⌘G` (*Group or ungroup tracks for editing*,
     `group.toggle`) works on the selected tracks, a folder standing for itself and all it
@@ -666,17 +684,22 @@ All editing is non-destructive: items are windows onto immutable source files.
     group, they leave it (a group of fewer than two goes); spread over two groups is
     refused, naming them. *Take tracks out of their edit group* (`group.remove_tracks`) and
     *Rename an edit group* (`group.rename`) are in the Track menu and the palette.
-  - Tracks recorded (or captured) together that are in no group yet become one, in the
-    Record step; the setting *Group tracks recorded together* (`group_recorded`, on)
-    turns it off. A track already grouped keeps its group and nothing is regrouped.
+  - **Where the two meet, the folder comes first.** A track inside a folder edited as one
+    is in the folder's group only. A group made by hand lets it go in the step that
+    brought the two together (the switch turned on, the track moved into the folder), and
+    the status line says so, naming both: "“Snare” left the edit group “Rhythm”: it is
+    edited as one with the tracks of its folder “Drums”"; undo brings it back. `⌘G` on a
+    track of a folder's group is refused, naming the folder: its group ends at its switch.
+    Everything below is the same for either kind.
   - A group is shown by a bar 3 points wide in its colour down the left edge of each of its
     headers, before the indent, so it takes nothing from the name; on tracks next to each
-    other the bars run into one bracket. Not yet in the mixer.
+    other the bars run into one bracket. A folder's switch is lit in the same colour, above
+    the bar of its tracks. Not yet in the mixer.
   - *Suspend or resume edit groups* (`group.toggle_suspended`, `⇧⌘G`) lets every group go
     for a while, view state like the snap toggle: no undo step, not saved, so a project
-    always opens with its groups at work. Meanwhile the bars are hollow and the status line
-    says "edit groups suspended (⇧⌘G)" in the accent colour. No modifier does it: `⌘`, `⌥`,
-    `⇧` and `⌃` all have a meaning on a drag already.
+    always opens with its groups at work. Meanwhile the bars and the folders' switches are
+    hollow and the status line says "edit groups suspended (⇧⌘G)" in the accent colour. No
+    modifier does it: `⌘`, `⌥`, `⇧` and `⌃` all have a meaning on a drag already.
   - **Counterparts.** An item's counterparts are the items on the other tracks of its group,
     on the lane in the same place (the main lane, take 1, take 2…), that start and end
     within a microsecond of it (far under a sample at any rate). What they play of their

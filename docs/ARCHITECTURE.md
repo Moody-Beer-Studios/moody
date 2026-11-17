@@ -77,7 +77,8 @@ Project
 ├─ arrangements[]   name, the sections played in order (by id)   — to come, O-3
 ├─ master           fader, fx[], output, automation[]
 ├─ sets[]           visibility sets: name, the tracks shown (by id)
-├─ groups[]         edit groups: name, the tracks edited as one (by id)
+├─ groups[]         edit groups made by hand: name, the tracks edited as one (by id);
+│                   a folder's tracks are one by a switch on the folder
 ├─ keys[]           changes of key, by bar
 ├─ tracks[]         tree; each: name, colour, format, input, output, fx[], sends[],
 │   │               fader, pan, phase, frozen

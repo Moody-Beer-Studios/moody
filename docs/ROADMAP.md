@@ -374,7 +374,7 @@ dragged out at a cut).
   them and brings them back (DESIGN §3).
 
 - M4, with edit groups (D-7): tracks recorded together are grouped, so an edit to one
-  applies to all; a setting, on by default.
+  applies to all; a setting, on by default. (Since M6 a switch on their folder instead.)
 - M4, with macros (A-4): mouse gestures and scrolling go through the keymap, modifiers
   and directions included (`⌘`-scroll to zoom, either way round). A window listing every
   action with its key, where keys are set; the palette's `⌘B` is the only way now.
@@ -790,8 +790,9 @@ frozen track's fader lanes are ramped on a grid the live chain shifts by its lat
 with text and with nothing on the system clipboard, and in a track name being typed.
 **Done: edit groups (D-7)** (DESIGN §8 "Edit groups", as built). Groups of tracks by id in
 the composition, saved and undoable: `⌘G` on the selected tracks or a folder makes,
-extends or dissolves one; take out, rename; tracks recorded or captured together become
-one in the Record step (setting `group_recorded`, on). A bar down the left edge of the
+extends or dissolves one; take out, rename; tracks recorded or captured together became
+one in the Record step (setting `group_recorded`; gone since M6, where a folder's switch
+says it). A bar down the left edge of the
 headers shows them, hollow while `⇧⌘G` suspends all groups (view state; the status line
 says so). Every action is declared locked by selection, by tracks or by its id arguments,
 or free (a test keeps the list complete); a locked edit reaches the counterparts (same
@@ -807,8 +808,8 @@ and fade handles, the Split tool, a comp swipe on one track's take, a click sele
 counterparts, suspended drag, the refusal said.
 
 **Known gaps (edit groups)**: the mixer shows no group; there is no "group of the selected
-item" selection of tracks; a group is not a folder's property, so moving tracks out of a
-folder keeps them grouped (by design: the group is the recording, not the routing);
+item" selection of tracks; a group made by hand is not a folder's property, so moving
+tracks out of a folder keeps them grouped (a folder edited as one, M6, is the other way);
 items stacked exactly on each other (a copy dropped on its original) on several tracks
 are paired by what they play and how, and an edit there may be refused where it would be
 safe; *Split items at transients* asks for the transients of every item reached, though
@@ -1302,6 +1303,15 @@ master and tracks at the top of the document (format 5; older formats are not re
 - Track presets: a track's set-up (its fx with their settings, such as an amp plug-in, its
   routing, input, colour and name) saved under a name and put on a new or an existing
   track. This is M6's "FX chain and track templates", asked for by hand.
+- Done: a folder's tracks edited as one (D-7): a switch on the folder's header (also in its
+  menu, the Track menu and the palette; an undo step, saved on the folder) makes the
+  tracks inside it an edit group through the same code as a group made by hand, and
+  arming one of them arms all, for a kit or for the dry input beside the pedal's output.
+  A track is in the group of the nearest such folder above it; the folder comes before a
+  group made by hand, which lets the track go and says so. The setting *Group tracks
+  recorded together* and the grouping on record and capture are gone (DESIGN §8). Left:
+  the mixer shows no group; arming together was not tried with a real device (the Helix's
+  dry and processed inputs), nor whether the switch is found and read at a glance.
 - Pan on the track itself: a pan control in the track's header, so that a guitar is put
   left and its double right without opening the mixer.
 - A double-click in the empty space under the last track adds a track.
