@@ -1,6 +1,9 @@
-//! The settings window (A-13): the settings and the keys, over the files that hold them.
+//! The settings window (A-13): the settings in their sections, the audio devices, the keys
+//! and the project's own settings, over the files, the engine and the document that hold
+//! them.
 
 use super::*;
+use moody_engine::SimSpec;
 use moody_ui::SettingsRow;
 
 /// The line of the open settings window for a setting or an action, which must be in sight.
@@ -9,8 +12,44 @@ fn row(rig: &Rig, id: &str) -> SettingsRow {
     layout.rows.iter().find(|row| row.id == id).unwrap_or_else(|| panic!("{id} is not in sight: {:?}", layout.found)).clone()
 }
 
+/// Everything the window lists, in its order.
 fn found(rig: &Rig) -> Vec<&'static str> {
-    rig.app.settings_layout().expect("the settings window is open").found.clone()
+    rig.app.settings_layout().expect("the settings window is open").found.iter().map(|(_, id)| *id).collect()
+}
+
+/// What the window lists of the place called `place`.
+fn found_in(rig: &Rig, place: &str) -> Vec<&'static str> {
+    let found = &rig.app.settings_layout().expect("the settings window is open").found;
+    found.iter().filter(|(at, _)| at.name() == place).map(|(_, id)| *id).collect()
+}
+
+/// The place the window shows, or the highlight is in.
+fn place(rig: &Rig) -> &'static str {
+    rig.app.settings_layout().expect("the settings window is open").place.name()
+}
+
+/// A click on a place in the column at the left.
+fn show(rig: &mut Rig, place: &str) {
+    let rect = rig.app.settings_layout().unwrap().place_rect(place).unwrap_or_else(|| panic!("there is no place {place}"));
+    rig.click(rect.center(), NONE);
+}
+
+/// The headings in sight, as their places are called.
+fn heads(rig: &Rig) -> Vec<&'static str> {
+    rig.app.settings_layout().unwrap().heads.iter().map(|(place, _)| place.name()).collect()
+}
+
+/// Opens the list of a line and clicks the choice that reads `title`.
+fn choose(rig: &mut Rig, id: &str, title: &str) {
+    rig.click(row(rig, id).control.center(), NONE);
+    let menu = rig.app.settings_layout().unwrap().menu.clone();
+    let choice = menu.iter().find(|(_, said)| said == title).unwrap_or_else(|| panic!("{title} is not offered: {menu:?}"));
+    rig.click(choice.0.center(), NONE);
+}
+
+/// The titles of the open list of choices.
+fn offered(rig: &Rig) -> Vec<String> {
+    rig.app.settings_layout().unwrap().menu.iter().map(|(_, said)| said.clone()).collect()
 }
 
 /// What the window draws inside its frame.
@@ -49,17 +88,24 @@ fn command_comma_opens_the_settings_window_on_every_setting_and_escape_closes_it
     let mut rig = Rig::open_with_files(test, vec![wav("settings-window-open.wav")], None, Some("snap_distance = 12\n"));
     assert_eq!(rig.app.shortcut("settings.open").as_deref(), Some("⌘,"));
     rig.key(Key::Comma, CMD);
-    let listed = found(&rig);
+    // Every setting is in one of the sections, which a walk through them with Tab shows.
+    assert_eq!((place(&rig), found(&rig)), ("Appearance", vec!["theme", "track_height"]));
+    let mut listed = Vec::new();
+    while matches!(rig.app.settings_layout().unwrap().place, moody_ui::Place::Section(_)) {
+        listed.extend(found(&rig));
+        rig.key(Key::Tab, NONE);
+    }
     assert!(listed.len() >= 12 && listed.iter().all(|key| rig.app.setting(key).is_some()), "{listed:?}");
-    assert_eq!(listed[..2], ["theme", "snap_distance"]);
+    assert_eq!(place(&rig), "Audio");
+    show(&mut rig, "Timeline");
     // Its name, its key, its explanation, its value and what the default would be.
     let explanation = "How near in points an item edge or the playhead must be to pull a drag onto it";
     assert_eq!(
         line(&rig, "snap_distance"),
         sorted(&["Snap distance", "snap_distance", "default: 8", "Reset", "12", explanation])
     );
-    assert!(row(&rig, "snap_distance").changed && !row(&rig, "theme").changed);
-    assert!(["Theme", "theme", "dark"].iter().all(|text| line(&rig, "theme").contains(&text.to_string())));
+    assert!(row(&rig, "snap_distance").changed && !row(&rig, "glide_grace").changed);
+    assert!(["Bar move grace", "glide_grace", "0.5"].iter().all(|text| line(&rig, "glide_grace").contains(&text.to_string())));
     // The search has the focus: what is typed is searched for and runs nothing.
     assert_eq!(rig.app.settings_field(), Some(("", false)));
     rig.text("sm");
@@ -86,9 +132,10 @@ fn a_search_finds_settings_by_name_and_by_their_explanation() {
     let mut rig = Rig::open_with_files("settings-window-search", vec![], None, None);
     rig.key(Key::Comma, CMD);
     rig.text("roll");
-    assert_eq!(found(&rig), ["pre_roll_bars", "post_roll"]);
-    assert_eq!(rig.app.settings_layout().unwrap().rows.len(), 2);
-    assert!(drawn(&rig).contains(&"2 found".to_string()), "{:?}", drawn(&rig));
+    assert_eq!(found_in(&rig, "Recording"), ["pre_roll_bars", "post_roll"]);
+    assert_eq!(found(&rig)[..2], ["pre_roll_bars", "post_roll"]);
+    let count = format!("{} found", found(&rig).len());
+    assert!(drawn(&rig).contains(&count), "{:?}", drawn(&rig));
     rig.key(Key::Backspace, CMD);
     rig.text("colours of the window");
     assert_eq!(found(&rig), ["theme"]);
@@ -98,10 +145,10 @@ fn a_search_finds_settings_by_name_and_by_their_explanation() {
     assert!(drawn(&rig).contains(&"Nothing matches".to_string()));
     // The same search, of the actions and their keys.
     rig.key(Key::Backspace, CMD);
-    rig.key(Key::Tab, NONE);
-    assert!(rig.app.settings_layout().unwrap().keys && found(&rig).len() > 100);
+    show(&mut rig, "Keys");
+    assert!(place(&rig) == "Keys" && found(&rig).len() > 100);
     rig.text("cmd+s");
-    assert_eq!(found(&rig).first(), Some(&"project.save"));
+    assert_eq!(found_in(&rig, "Keys").first(), Some(&"project.save"));
 }
 
 #[test]
@@ -144,6 +191,7 @@ fn a_setting_is_changed_in_place_written_to_the_file_and_applied_at_once() {
     rig.key(Key::Enter, NONE);
     assert_eq!((rig.app.theme_name(), rig.app.theme_token("bg").as_deref()), ("light", Some("#e9e8e4")));
     // Escape leaves a field without keeping what was typed, and only then closes.
+    show(&mut rig, "Files");
     rig.click(row(&rig, "autosave_delay").control.center(), NONE);
     rig.text("30");
     rig.key(Key::Escape, NONE);
@@ -155,19 +203,20 @@ fn a_setting_is_changed_in_place_written_to_the_file_and_applied_at_once() {
 #[test]
 fn a_changed_setting_is_put_back_to_its_default() {
     let test = "settings-window-reset";
-    let mut rig = Rig::open_with_files(test, vec![], None, Some("snap_distance = 12 # wide\nautosave_delay = 30\n"));
+    let mut rig = Rig::open_with_files(test, vec![], None, Some("snap_distance = 12 # wide\nglide_grace = 2\n"));
     rig.key(Key::Comma, CMD);
+    show(&mut rig, "Timeline");
     let snap = row(&rig, "snap_distance");
-    assert!(snap.changed && row(&rig, "theme").reset.is_none());
+    assert!(snap.changed && row(&rig, "crossfade_max").reset.is_none());
     rig.click(snap.reset.expect("a changed setting can be put back").center(), NONE);
     assert_eq!(rig.app.setting("snap_distance").as_deref(), Some("8"));
     let snap = row(&rig, "snap_distance");
     assert!(!snap.changed && snap.reset.is_none() && snap.value == "8");
-    assert_eq!(file(test, "settings.toml"), "snap_distance = 8 # wide\nautosave_delay = 30\n");
+    assert_eq!(file(test, "settings.toml"), "snap_distance = 8 # wide\nglide_grace = 2\n");
     // From the keyboard: the highlighted line, with ⌘R.
     rig.key(Key::ArrowDown, NONE);
     rig.key(Key::R, CMD);
-    assert_eq!(rig.app.setting("autosave_delay").as_deref(), Some("1"));
+    assert_eq!(rig.app.setting("glide_grace").as_deref(), Some("0.5"));
     assert_eq!(rig.app.settings_field(), Some(("", false)), "⌘R is not typed into the search");
 }
 
@@ -176,9 +225,9 @@ fn a_key_is_bound_in_the_settings_window_and_one_in_use_is_only_taken_when_press
     let test = "settings-window-bind";
     let mut rig = Rig::new(test);
     rig.key(Key::Comma, CMD);
-    rig.click(rig.app.settings_layout().unwrap().tabs[1].center(), NONE);
+    show(&mut rig, "Keys");
     rig.text("glue tool");
-    assert_eq!(found(&rig).first(), Some(&"tool.glue"));
+    assert_eq!(found_in(&rig, "Keys").first(), Some(&"tool.glue"));
     assert_eq!(row(&rig, "tool.glue").value, "4");
     rig.key(Key::Enter, NONE);
     assert!(drawn(&rig).contains(&"press a key".to_string()), "{:?}", drawn(&rig));
@@ -224,7 +273,7 @@ fn a_key_is_taken_away_and_put_back_from_the_settings_window() {
     let keymap = &format!("{kept}\n[[bind]]\nkey = \"x\" # handy\naction = \"item.glue\"\n");
     let mut rig = Rig::open_with_keymap(test, vec![], Some(keymap));
     rig.key(Key::Comma, CMD);
-    rig.key(Key::Tab, NONE);
+    show(&mut rig, "Keys");
     rig.text("split items at cursor");
     let split = row(&rig, "item.split_at_cursor");
     assert!(split.value == "S" && !split.changed && split.reset.is_none());
@@ -249,7 +298,7 @@ fn a_key_is_taken_away_and_put_back_from_the_settings_window() {
     // A key of the file goes with its line, and the built-in one is the action's again.
     rig.key(Key::Backspace, CMD);
     rig.text("glue items");
-    assert_eq!((found(&rig).first(), row(&rig, "item.glue").value.as_str()), (Some(&"item.glue"), "X"));
+    assert_eq!((found_in(&rig, "Keys").first(), row(&rig, "item.glue").value.as_str()), (Some(&"item.glue"), "X"));
     rig.key(Key::U, CMD);
     assert_eq!(rig.app.settings_note(), "X no longer runs Glue items; G still does");
     assert_eq!(file(test, "keymap.toml"), kept);
@@ -261,6 +310,7 @@ fn a_change_made_in_the_files_shows_in_the_open_settings_window() {
     let test = "settings-window-files";
     let mut rig = Rig::open_with_files(test, vec![], None, None);
     rig.key(Key::Comma, CMD);
+    show(&mut rig, "Timeline");
     assert!(!row(&rig, "snap_distance").changed && rig.app.settings_layout().unwrap().problems.is_empty());
     rig.write_config(test, "settings.toml", "snap_distance = 20\nglow = 1\n");
     let snap = row(&rig, "snap_distance");
@@ -270,7 +320,7 @@ fn a_change_made_in_the_files_shows_in_the_open_settings_window() {
     assert_eq!(rig.app.settings_layout().unwrap().problems, [problem]);
     assert!(drawn(&rig).contains(&problem.to_string()), "{:?}", drawn(&rig));
 
-    rig.key(Key::Tab, NONE);
+    show(&mut rig, "Keys");
     rig.text("mute items");
     assert_eq!(row(&rig, "item.toggle_mute").value, "M");
     rig.write_config(test, "keymap.toml", "[[bind]]\nkey = \"shift+u\"\naction = \"item.toggle_mute\"\n\n[[bind]]\nkey = 3\n");
@@ -284,7 +334,7 @@ fn a_change_made_in_the_files_shows_in_the_open_settings_window() {
 fn a_list_longer_than_the_settings_window_scrolls_by_whole_lines_and_keeps_the_highlight_in_sight() {
     let mut rig = Rig::new("settings-window-scroll");
     rig.key(Key::Comma, CMD);
-    rig.key(Key::Tab, NONE);
+    show(&mut rig, "Keys");
     let whole = |rig: &Rig| {
         let layout = rig.app.settings_layout().unwrap();
         assert!(layout.rows.len() < layout.found.len());
@@ -297,7 +347,9 @@ fn a_list_longer_than_the_settings_window_scrolls_by_whole_lines_and_keeps_the_h
     for _ in 0..=last {
         rig.key(Key::ArrowDown, NONE);
     }
-    assert_eq!(whole(&rig), (1, last + 1));
+    let (first, foot) = whole(&rig);
+    assert!(first <= last + 1 && foot > last, "{first} to {foot}");
+    assert!(heads(&rig).is_empty(), "the heading scrolls away with the lines");
     // The wheel moves it on, and what is scrolled away cannot be clicked.
     let frame = rig.app.settings_layout().unwrap().frame;
     let event = Event::MouseWheel {
@@ -312,4 +364,196 @@ fn a_list_longer_than_the_settings_window_scrolls_by_whole_lines_and_keeps_the_h
     assert!(first > 5, "{first}");
     let scroll_y = rig.app.layout().scroll_y;
     assert_eq!(scroll_y, 0.0, "the timeline under the window does not scroll");
+}
+
+#[test]
+fn the_places_are_listed_at_the_left_and_a_click_or_tab_shows_one_under_its_heading() {
+    let mut rig = Rig::new("settings-window-places");
+    rig.key(Key::Comma, CMD);
+    let layout = rig.app.settings_layout().unwrap().clone();
+    let names: Vec<&str> = layout.places.iter().map(|tab| tab.place.name()).collect();
+    assert_eq!(names, ["Appearance", "Timeline", "Recording", "Files", "Audio", "Keys", "Project"]);
+    // Each is drawn where it is clicked, one under the other, left of the list.
+    for (tab, name) in layout.places.iter().zip(&names) {
+        assert!(rig.texts_in(tab.rect).contains(&name.to_string()), "{name}");
+        assert!(layout.frame.contains_rect(tab.rect) && tab.rect.right() < layout.rows[0].rect.left());
+    }
+    assert!(layout.places.windows(2).all(|pair| pair[0].rect.bottom() <= pair[1].rect.top()));
+    // The first shows, under its heading, which says where it is kept.
+    assert_eq!((place(&rig), heads(&rig)), ("Appearance", vec!["Appearance"]));
+    let heading = rig.texts_in(layout.heads[0].1);
+    assert!(
+        ["Appearance", "Yours, in every project: kept in settings.toml"].iter().all(|said| heading.contains(&said.to_string()))
+    );
+    assert!(layout.heads[0].1.bottom() <= layout.rows[0].rect.top());
+
+    show(&mut rig, "Recording");
+    assert_eq!((place(&rig), heads(&rig)), ("Recording", vec!["Recording"]));
+    assert_eq!(found(&rig), ["pre_roll_bars", "post_roll", "monitoring", "group_recorded", "capture_minutes"]);
+    show(&mut rig, "Keys");
+    assert!(found(&rig).contains(&"item.split_at_cursor") && rig.app.setting(found(&rig)[0]).is_none());
+    // Tab goes on to the next place and round to the first, shift+Tab back.
+    rig.key(Key::Tab, NONE);
+    assert_eq!((place(&rig), found(&rig)[..2].to_vec()), ("Project", vec!["project.name", "project.folder"]));
+    rig.key(Key::Tab, NONE);
+    assert_eq!(place(&rig), "Appearance");
+    rig.key(Key::Tab, SHIFT);
+    rig.key(Key::Tab, SHIFT);
+    assert_eq!(place(&rig), "Keys");
+    assert_eq!(rig.app.settings_field(), Some(("", false)), "Tab is not typed into the search");
+}
+
+#[test]
+fn a_search_shows_what_it_finds_in_every_place_under_their_headings() {
+    let mut rig = Rig::with_devices("settings-window-across", vec![], vec![SimSpec::new("Speakers", 2, 2)]);
+    rig.key(Key::Comma, CMD);
+    rig.text("sample rate");
+    // A sample rate is the machine's and the project's, and an action with a key.
+    assert_eq!(found_in(&rig, "Audio"), ["audio.rate"]);
+    assert_eq!(found_in(&rig, "Project"), ["project.rate"]);
+    assert!(found_in(&rig, "Keys").contains(&"audio.set_rate"), "{:?}", found_in(&rig, "Keys"));
+    assert_eq!(heads(&rig)[..2], ["Audio", "Keys"]);
+    // Each heading stands over the lines of its place.
+    let layout = rig.app.settings_layout().unwrap().clone();
+    let (audio, keys) = (layout.heads[0].1, layout.heads[1].1);
+    let line = row(&rig, "audio.rate").rect;
+    assert!(audio.bottom() <= line.top() && line.bottom() <= keys.top());
+    assert!(layout.rows.iter().filter(|row| row.place.name() == "Keys").all(|row| row.rect.top() >= keys.bottom()));
+    // The column says where the matches are, and how many.
+    let counts: Vec<(&str, usize)> = layout.places.iter().map(|tab| (tab.place.name(), tab.found.unwrap())).collect();
+    assert_eq!(counts[..5], [("Appearance", 0), ("Timeline", 0), ("Recording", 0), ("Files", 0), ("Audio", 1)]);
+    assert_eq!(counts[6], ("Project", 1));
+    assert_eq!(rig.texts_in(layout.place_rect("Audio").unwrap()), ["Audio", "1"]);
+    assert_eq!(rig.texts_in(layout.place_rect("Files").unwrap()), ["Files"]);
+    // A click on a place, or Tab, moves the highlight to what was found there; the
+    // search stays.
+    assert_eq!(place(&rig), "Audio");
+    show(&mut rig, "Project");
+    assert_eq!((place(&rig), rig.app.settings_field()), ("Project", Some(("sample rate", false))));
+    assert!(heads(&rig).contains(&"Project") && row(&rig, "project.rate").value == "As the audio files");
+    rig.key(Key::Tab, NONE);
+    assert_eq!(place(&rig), "Audio");
+    show(&mut rig, "Files");
+    assert_eq!((place(&rig), rig.app.settings_note()), ("Audio", "Nothing in Files matches"));
+    // The name of a place finds all of it.
+    rig.key(Key::Backspace, CMD);
+    rig.text("audio");
+    assert_eq!(found_in(&rig, "Audio").len(), 7);
+    // Without the search the place that was shown is shown again.
+    rig.key(Key::Backspace, CMD);
+    assert_eq!((place(&rig), heads(&rig)), ("Appearance", vec!["Appearance"]));
+}
+
+#[test]
+fn the_audio_place_chooses_the_devices_as_the_commands_do_and_this_machine_remembers_them() {
+    let test = "settings-window-audio";
+    let devices = vec![SimSpec::new("Speakers", 2, 2), SimSpec::new("Quad", 4, 2), SimSpec::new("Helix", 8, 8)];
+    let mut rig = Rig::with_devices(test, vec![], devices);
+    rig.key(Key::Comma, CMD);
+    show(&mut rig, "Audio");
+    assert_eq!(
+        found(&rig),
+        ["audio.output", "audio.input", "audio.rate", "audio.buffer", "audio.latency", "audio.midi_inputs", "audio.midi_outputs"]
+    );
+    // The heading says whose these are.
+    let heading = rig.texts_in(rig.app.settings_layout().unwrap().heads[0].1);
+    assert_eq!(heading, ["Audio", "This machine's, in every project: kept in settings.json, apart from your settings"]);
+    let output = row(&rig, "audio.output");
+    assert!(output.value == "System default" && !output.changed);
+    assert!(line(&rig, "audio.output").iter().any(|said| said.starts_with("Playing on Speakers · 48000 Hz · 2 outputs")));
+
+    // The list is the palette's for the command, and a click on a device takes it.
+    rig.click(output.control.center(), NONE);
+    assert_eq!(offered(&rig), ["System default", "Speakers", "Quad", "Helix"]);
+    rig.key(Key::Escape, NONE);
+    assert!(offered(&rig).is_empty() && rig.app.settings_layout().is_some(), "Escape closes the list, not the window");
+    choose(&mut rig, "audio.output", "Helix");
+    assert_eq!(rig.app.output_device_in_use(), Some(("Helix".into(), 8)));
+    let output = row(&rig, "audio.output");
+    assert!(output.value == "Helix" && output.changed && output.reset.is_some());
+    assert!(line(&rig, "audio.output").iter().any(|said| said.starts_with("Playing on Helix · 48000 Hz · 8 outputs")));
+    choose(&mut rig, "audio.input", "Quad");
+    choose(&mut rig, "audio.rate", "48 kHz");
+    // From the keyboard: Enter opens the list of the highlighted line, the arrows move in
+    // it and Enter takes one; what is typed meanwhile is not searched for.
+    rig.click(row(&rig, "audio.buffer").rect.left_center() + vec2(40.0, 0.0), NONE);
+    rig.key(Key::Enter, NONE);
+    assert_eq!(offered(&rig)[..3], ["The device's own", "32 frames", "64 frames"]);
+    for _ in 0..5 {
+        rig.key(Key::ArrowDown, NONE);
+    }
+    rig.text("x");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.settings_field(), Some(("", false)));
+    let chosen = rig.app.devices_chosen();
+    assert_eq!(
+        (chosen.output.as_deref(), chosen.input.as_deref(), chosen.rate, chosen.buffer),
+        (Some("Helix"), Some("Quad"), Some(48_000), Some(512))
+    );
+    assert_eq!((row(&rig, "audio.rate").value.as_str(), row(&rig, "audio.buffer").value.as_str()), ("48 kHz", "512 frames"));
+
+    // It is in this machine's file, as the command leaves it, and not in the settings.
+    let kept: serde_json::Value = serde_json::from_str(&file(test, "settings.json")).unwrap();
+    assert_eq!(kept["devices"], serde_json::json!({ "output": "Helix", "input": "Quad", "rate": 48000, "buffer": 512 }));
+    assert_eq!(kept["per_device"]["Helix"], serde_json::json!({ "rate": 48000, "buffer": 512 }));
+    assert!(!Rig::home(test).join("settings.toml").exists());
+
+    // Reset puts the system's default back, which comes with its own rate and buffer.
+    rig.click(row(&rig, "audio.output").reset.unwrap().center(), NONE);
+    assert_eq!(rig.app.output_device_in_use(), Some(("Speakers".into(), 2)));
+    assert_eq!((rig.app.devices_chosen().output, rig.app.devices_chosen().buffer), (None, None));
+    assert!(row(&rig, "audio.output").reset.is_none() && row(&rig, "audio.buffer").value == "Device's own");
+    // The latency is said, with the button that measures it.
+    assert!(
+        ["Measure", "Round-trip latency", "input not open"]
+            .iter()
+            .all(|said| line(&rig, "audio.latency").contains(&said.to_string()))
+    );
+    assert_eq!(row(&rig, "audio.latency").value, "input not open");
+}
+
+#[test]
+fn a_project_setting_changed_in_the_window_is_one_undo_step_and_is_saved_with_the_project() {
+    let mut rig = Rig::new("settings-window-project");
+    rig.wait(1.5);
+    let store = rig.app.store().expect("the idea is saved").clone();
+    rig.key(Key::Comma, CMD);
+    show(&mut rig, "Project");
+    assert_eq!(found(&rig), ["project.name", "project.folder", "project.rate", "project.master"]);
+    let heading = rig.texts_in(rig.app.settings_layout().unwrap().heads[0].1);
+    assert_eq!(heading, ["Project", "The open project's: saved with it, and every change is an undo step"]);
+    // Its name and folder are told, and the folder is shown in the Finder.
+    assert_eq!(row(&rig, "project.name").value, store.name());
+    assert!(line(&rig, "project.folder").contains(&store.dir().display().to_string()));
+    rig.click(row(&rig, "project.folder").control.center(), NONE);
+    assert_eq!(rig.app.revealed(), [store.dir().to_path_buf()]);
+
+    let before = rig.undo_title();
+    let rate = row(&rig, "project.rate");
+    assert!(rate.value == "As the audio files" && !rate.changed);
+    rig.click(rate.control.center(), NONE);
+    assert_eq!(offered(&rig)[..3], ["As the audio files", "44.1 kHz", "48 kHz"]);
+    rig.key(Key::Escape, NONE);
+    choose(&mut rig, "project.rate", "96 kHz");
+    assert_eq!(rig.app.session().project().record_rate, Some(96_000));
+    assert_eq!(rig.undo_title().as_deref(), Some("Set the project's sample rate"));
+    let rate = row(&rig, "project.rate");
+    assert!(rate.value == "96 kHz" && rate.changed && rate.reset.is_some());
+    // Saved with the project, while the window is open; the settings file is not touched.
+    rig.wait(1.5);
+    let saved = moody_core::Store::open(store.dir()).unwrap().1;
+    assert_eq!(saved.record_rate, Some(96_000));
+    assert!(!Rig::home("settings-window-project").join("settings.toml").exists());
+
+    // The master's outputs, the same way: the action the mixer runs.
+    choose(&mut rig, "project.master", "Outputs 3–4");
+    assert_eq!(rig.app.session().project().props.master.output, Some(moody_model::Output::pair(3)));
+    assert_eq!(row(&rig, "project.master").value, "3–4");
+    // Each was one step: two undos leave the project as it was.
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::Z, CMD);
+    let project = rig.app.session().project();
+    assert_eq!((project.record_rate, project.props.master.output), (Some(96_000), None));
+    rig.key(Key::Z, CMD);
+    assert_eq!((rig.app.session().project().record_rate, rig.undo_title()), (None, before));
 }

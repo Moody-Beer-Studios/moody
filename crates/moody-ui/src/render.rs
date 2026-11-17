@@ -931,8 +931,9 @@ impl App {
         }
     }
 
-    /// Shows a rendered file in the Finder; in tests it is only noted.
-    fn reveal(&mut self, path: PathBuf) {
+    /// Shows a rendered file, or the project's folder, in the Finder; in tests it is only
+    /// noted.
+    pub(crate) fn reveal(&mut self, path: PathBuf) {
         if self.finder {
             #[cfg(target_os = "macos")]
             let _ = std::process::Command::new("open").arg("-R").arg(&path).spawn();

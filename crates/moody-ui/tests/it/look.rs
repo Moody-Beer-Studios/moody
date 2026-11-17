@@ -344,14 +344,23 @@ fn the_tracks_row_shows_the_lane_that_is_heard_alone() {
 }
 
 #[test]
-fn the_settings_window_draws_its_settings_and_its_keys_over_the_dimmed_window() {
+fn the_settings_window_draws_its_places_and_what_is_in_them_over_the_dimmed_window() {
     let settings = "snap_distance = 12\nmonitoring = \"tape\"\nglow = 1\n";
-    let mut rig = Rig::open_with_files("look-settings", vec![wav("look-settings-one.wav")], None, Some(settings));
+    let devices = vec![moody_engine::SimSpec::new("Speakers", 2, 2), moody_engine::SimSpec::new("Studio Interface", 8, 8)];
+    let mut rig = Rig::with_devices("look-settings", vec![wav("look-settings-one.wav")], devices);
+    rig.write_config("look-settings", "settings.toml", settings);
+    rig.wait(1.5);
     rig.key(Key::Comma, CMD);
-    rig.look("settings");
+    let show = |rig: &mut Rig, place: &str| {
+        let rect = rig.app.settings_layout().unwrap().place_rect(place).unwrap();
+        rig.click(rect.center(), NONE);
+    };
+    show(&mut rig, "Timeline");
+    rig.look("section");
     let frame = rig.app.settings_layout().unwrap().frame;
     let drawn = rig.texts_in(frame);
     for text in [
+        "Timeline",
         "Snap distance",
         "default: 8",
         "Reset",
@@ -359,11 +368,26 @@ fn the_settings_window_draws_its_settings_and_its_keys_over_the_dimmed_window() 
     ] {
         assert!(drawn.contains(&text.to_string()), "{text} is not drawn: {drawn:?}");
     }
-    rig.key(Key::Tab, NONE);
+    show(&mut rig, "Audio");
+    let output = rig.app.settings_layout().unwrap().rows[0].control;
+    rig.click(output.center(), NONE);
+    rig.look("audio");
+    rig.key(Key::Escape, NONE);
+    show(&mut rig, "Project");
+    rig.look("project");
+    rig.text("rate");
+    rig.look("search");
+    rig.key(Key::Backspace, CMD);
+    show(&mut rig, "Keys");
     rig.text("split");
     rig.key(Key::Enter, NONE);
     rig.key(Key::M, NONE);
     rig.look("keys");
     let drawn = rig.texts_in(frame);
     assert!(drawn.iter().any(|text| text.starts_with("M is Mute or unmute items and, in the editor,")), "{drawn:?}");
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::Backspace, CMD);
+    rig.write_config("look-settings", "settings.toml", "theme = \"light\"\nsnap_distance = 12\n");
+    show(&mut rig, "Recording");
+    rig.look("light");
 }

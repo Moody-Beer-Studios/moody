@@ -1,25 +1,36 @@
-//! The settings window (A-13): the settings and the keys, searched and changed in place.
-//! It lies over the window as the palette does and holds no values of its own: every
-//! frame it shows what the settings and keymap files gave, and a change is written to the
-//! file and read back from it. The files stay the truth.
+//! The settings window (A-13): the settings in their sections, the audio devices, the keys
+//! and the open project's own settings, searched and changed in place. It lies over the
+//! window as the palette does and holds no values of its own: every frame it shows what
+//! the files, the engine and the project give, and a change is written where the palette
+//! and the commands write it and read back from there. The files stay the truth.
 
 use crate::app::App;
-use crate::commands::{Entry, fuzzy, words};
+use crate::audio::rate_text;
+use crate::commands::{COMMANDS, Entry, fuzzy, words};
 use crate::field::TextField;
 use crate::keymap::{self, Chord, is_modifier};
+use crate::palette::Choice;
 use crate::scroll::{self, Spans};
-use crate::settings::{self, SETTINGS, SettingDef, Shape};
+use crate::settings::{self, SECTIONS, SETTINGS, SettingDef, Shape};
 use crate::timeline::Press;
 use crate::visibility::SET_LINE;
 use eframe::egui::{self, Align2, FontId, Key, Modifiers, Rect, Stroke, pos2, vec2};
 use moody_core::Context;
+use moody_model::Output;
 use serde_json::{Value, json};
 
-const WIDTH: f32 = 780.0;
+const WIDTH: f32 = 920.0;
 const HEIGHT: f32 = 620.0;
 const HEAD_H: f32 = 46.0;
+/// The column of places at the left.
+const SIDE_W: f32 = 172.0;
+const PLACE_H: f32 = 28.0;
+/// A place's heading: its name and where it is kept.
+const HEADING_H: f32 = 56.0;
 /// A line of the keys; a setting's is as tall as its explanation needs.
 const ROW_H: f32 = 28.0;
+/// A line of an open list of choices.
+const CHOICE_H: f32 = 24.0;
 const FOOT_H: f32 = 26.0;
 const PROBLEM_H: f32 = 18.0;
 /// How many problems of the files are shown before "and n more".
@@ -28,32 +39,92 @@ const PAD: f32 = 16.0;
 /// The room at the right of a line for its value and what puts it back.
 const CONTROLS_W: f32 = 250.0;
 
+/// A place of the settings window, as its left column lists them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// A section of the settings, by its name.
+    Section(&'static str),
+    Audio,
+    Keys,
+    Project,
+}
+
+impl Place {
+    /// All of them, in the order of the column.
+    pub fn all() -> Vec<Place> {
+        SECTIONS.iter().map(|section| Place::Section(section)).chain([Place::Audio, Place::Keys, Place::Project]).collect()
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Place::Section(name) => name,
+            Place::Audio => "Audio",
+            Place::Keys => "Keys",
+            Place::Project => "Project",
+        }
+    }
+
+    /// Whose it is and where it is kept: said under its heading.
+    fn kept(self) -> &'static str {
+        match self {
+            Place::Section(_) => "Yours, in every project: kept in settings.toml",
+            Place::Audio => "This machine's, in every project: kept in settings.json, apart from your settings",
+            Place::Keys => "Yours, in every project: kept in keymap.toml",
+            Place::Project => "The open project's: saved with it, and every change is an undo step",
+        }
+    }
+}
+
 /// Where the settings window was drawn last frame, and what it listed.
 #[derive(Clone, Debug)]
 pub struct SettingsLayout {
     pub frame: Rect,
-    /// The tabs: the settings, then the keys.
-    pub tabs: [Rect; 2],
-    /// Whether the keys are shown rather than the settings.
-    pub keys: bool,
-    /// Everything the search finds, best first: the keys of settings, or the ids of actions.
-    pub found: Vec<&'static str>,
+    /// The column of places.
+    pub places: Vec<PlaceTab>,
+    /// The place shown; during a search, the one the highlight is in.
+    pub place: Place,
+    /// The headings in sight.
+    pub heads: Vec<(Place, Rect)>,
+    /// Everything listed, in its order: the keys of settings, the ids of actions, and the
+    /// window's own names for the lines of Audio and Project (`audio.output`).
+    pub found: Vec<(Place, &'static str)>,
     /// The lines in sight.
     pub rows: Vec<SettingsRow>,
+    /// The open list of choices of a line: what each says, where.
+    pub menu: Vec<(Rect, String)>,
     /// The problems of the files, as shown.
     pub problems: Vec<String>,
 }
 
-/// A line of the settings window: a setting, or an action with its key.
+/// A place in the column at the left.
+#[derive(Clone, Debug)]
+pub struct PlaceTab {
+    pub place: Place,
+    pub rect: Rect,
+    /// During a search: how many of its lines match.
+    pub found: Option<usize>,
+}
+
+impl SettingsLayout {
+    /// Where the column has the place called `name`.
+    pub fn place_rect(&self, name: &str) -> Option<Rect> {
+        self.places.iter().find(|tab| tab.place.name() == name).map(|tab| tab.rect)
+    }
+}
+
+/// A line of the settings window: a setting, an action with its key, or a line of Audio
+/// or Project.
 #[derive(Clone, Debug)]
 pub struct SettingsRow {
+    pub place: Place,
     pub id: &'static str,
     /// Its place in what was found.
     pub index: usize,
     pub rect: Rect,
-    /// A setting's value, or an action's key ("" when it has none), as shown.
+    /// Its value, or an action's key ("" when it has none), as shown.
     pub value: String,
-    /// Where the value is: a field to type in, or the key, pressed to give another.
+    /// Where the value is changed: a field to type in, the key, pressed to give another,
+    /// a list to open or a button. Nothing for a line that only tells.
     pub control: Rect,
     /// What a setting of a few values can be, each to click.
     pub choices: Vec<(Rect, &'static str)>,
@@ -66,7 +137,7 @@ pub struct SettingsRow {
 }
 
 pub(crate) struct SettingsWindow {
-    keys: bool,
+    place: Place,
     query: TextField,
     /// The highlighted line, as its place in what is found.
     selected: usize,
@@ -76,6 +147,14 @@ pub(crate) struct SettingsWindow {
     mode: Mode,
     /// What the window has to say about the last thing done in it.
     note: String,
+    /// The status line as last seen, and whether what it says next answers something
+    /// done here (a device that would not open, a latency measured): it is said here too.
+    heard: String,
+    listen: bool,
+    /// When the devices were last asked for while Audio shows.
+    asked: f64,
+    /// The open list of choices as drawn: each with its place in the list.
+    menu: Vec<(Rect, usize)>,
     layout: SettingsLayout,
 }
 
@@ -92,14 +171,61 @@ enum Mode {
         entry: Entry,
         taken: Option<Chord>,
     },
+    /// The list of what a line can be is open under it.
+    Pick {
+        id: &'static str,
+        kind: Kind,
+        choices: Vec<Choice>,
+        /// The one highlighted, and the one in force.
+        at: usize,
+        current: Option<usize>,
+        scroll: f32,
+        /// The highlight moved: the list scrolls to show it.
+        reveal: bool,
+    },
 }
 
-/// A line as it is drawn, whichever tab it is of.
+/// What a line is, and so what Enter or a click on its value does.
+#[derive(Clone, Copy)]
+enum Kind {
+    Setting,
+    Key,
+    /// One of a list the app gives: chosen by running `command` with it as `param` (and
+    /// `with`, an argument that is always the same); `reset` is the value that puts the
+    /// default back.
+    Pick {
+        command: &'static str,
+        param: &'static str,
+        reset: &'static str,
+        with: Option<(&'static str, &'static str)>,
+    },
+    /// A button that runs a command; `hint` is what the foot says Enter does.
+    Run {
+        command: &'static str,
+        label: &'static str,
+        hint: &'static str,
+    },
+    /// A button that shows the project's folder in the Finder.
+    Reveal,
+    /// It only tells.
+    Told,
+}
+
+/// A line as it is drawn, whichever place it is of.
+#[derive(Clone)]
 struct Line {
+    place: Place,
     id: &'static str,
+    /// Written small beside the name: a setting's key in the file, the id of the action,
+    /// or of the command that does the same from the palette.
+    tag: &'static str,
     title: &'static str,
-    doc: &'static str,
+    doc: String,
+    /// Other words a search finds it under.
+    also: &'static str,
     value: String,
+    /// The value as the command takes it, for a line that opens a list.
+    raw: String,
     default: String,
     changed: bool,
     choices: &'static [&'static str],
@@ -107,13 +233,50 @@ struct Line {
     wide: bool,
     /// The key only works in the editor.
     editor: bool,
+    kind: Kind,
+}
+
+impl Line {
+    /// A line of Audio or Project, without a default to differ from.
+    fn of(
+        place: Place,
+        id: &'static str,
+        tag: &'static str,
+        title: &'static str,
+        doc: String,
+        value: String,
+        kind: Kind,
+    ) -> Self {
+        let also = COMMANDS.iter().find(|command| command.id == tag).map_or("", |command| command.also);
+        Line {
+            place,
+            id,
+            tag,
+            title,
+            doc,
+            also,
+            value,
+            raw: String::new(),
+            default: String::new(),
+            changed: false,
+            choices: &[],
+            wide: true,
+            editor: false,
+            kind,
+        }
+    }
+
+    /// With the value its command takes, and the one that is the default.
+    fn picked(self, raw: impl Into<String>, default: &str, changed: bool) -> Self {
+        Line { raw: raw.into(), default: default.to_string(), changed, ..self }
+    }
 }
 
 impl SettingsWindow {
-    /// Shows the settings or the keys, from the top.
-    fn show(&mut self, keys: bool) {
-        if self.keys != keys {
-            (self.keys, self.selected, self.scroll) = (keys, 0, 0.0);
+    /// Shows a place, from its top.
+    fn show(&mut self, place: Place) {
+        if self.place != place {
+            (self.place, self.selected, self.scroll) = (place, 0, 0.0);
             self.note.clear();
         }
     }
@@ -129,59 +292,49 @@ impl App {
         self.input_menu = None;
         self.context = None;
         self.palette = None;
+        self.engine.refresh_devices();
+        let place = Place::all()[0];
         self.settings_window = Some(SettingsWindow {
-            keys: false,
+            place,
             query: TextField::default(),
             selected: 0,
             scroll: 0.0,
             reveal: false,
             mode: Mode::Browse,
             note: String::new(),
+            heard: self.message.clone(),
+            listen: false,
+            asked: f64::NEG_INFINITY,
+            menu: Vec::new(),
             layout: SettingsLayout {
                 frame: Rect::NOTHING,
-                tabs: [Rect::NOTHING; 2],
-                keys: false,
+                places: Vec::new(),
+                place,
+                heads: Vec::new(),
                 found: Vec::new(),
                 rows: Vec::new(),
+                menu: Vec::new(),
                 problems: Vec::new(),
             },
         });
     }
 
-    /// The settings `query` finds by name, key or a word of their explanation, best
-    /// first; all of them in the order of the registry when nothing is typed.
-    fn settings_found(&self, query: &str) -> Vec<&'static SettingDef> {
-        let query = query.trim().to_lowercase();
-        if query.is_empty() {
-            return SETTINGS.iter().collect();
-        }
-        let score = |def: &SettingDef| {
-            let named = fuzzy(&query, def.title()).max(fuzzy(&query, def.key).map(|score| score - 5));
-            named.max(words(&query, def.doc).map(|score| score - 3))
-        };
-        let mut found: Vec<(i32, usize, &SettingDef)> =
-            SETTINGS.iter().enumerate().filter_map(|(n, def)| Some((score(def)?, n, def))).collect();
-        found.sort_by_key(|(score, n, _)| (-score, *n));
-        found.into_iter().map(|(_, _, def)| def).collect()
-    }
-
     /// The actions, commands and macros `query` finds by title, id, another name or their
     /// key ("cmd+s"), best first.
     fn keys_found(&self, query: &str) -> Vec<Entry> {
-        let query = query.trim().to_lowercase();
         let listed = self.entries().into_iter().filter(|e| settings::by_id(e.id).is_none() && !e.id.starts_with(SET_LINE));
         let entries: Vec<Entry> = listed.chain(self.entry_of("palette.open")).collect();
         if query.is_empty() {
             return entries;
         }
         let score = |entry: &Entry| {
-            let named = fuzzy(&query, entry.title).max(fuzzy(&query, entry.id).map(|score| score - 5));
+            let named = fuzzy(query, entry.title).max(fuzzy(query, entry.id).map(|score| score - 5));
             let others = entry.also.split(',').map(str::trim).filter(|other| !other.is_empty());
-            let other = others.filter_map(|other| Some(fuzzy(&query, other)? - 3)).max();
+            let other = others.filter_map(|other| Some(fuzzy(query, other)? - 3)).max();
             let key = self.keymap.shown(entry.id).map(|(chord, _)| chord.spec());
             let keyed = key.and_then(|key| match key == query {
                 true => Some(200),
-                false => (query.len() >= 3 && key.contains(&query)).then_some(60),
+                false => (query.len() >= 3 && key.contains(query)).then_some(60),
             });
             named.max(other).max(keyed)
         };
@@ -191,36 +344,21 @@ impl App {
         found.into_iter().map(|(_, _, entry)| entry).collect()
     }
 
-    /// What the window lists now.
-    fn settings_lines(&self, window: &SettingsWindow) -> Vec<Line> {
-        if window.keys {
-            let defaults = self.keymap.defaults();
-            let shown = |key: Option<(Chord, Option<Context>)>| key.map(|(chord, _)| chord.to_string());
-            let line = |entry: Entry| {
-                let (now, default) = (self.keymap.shown(entry.id), defaults.shown(entry.id));
-                Line {
-                    id: entry.id,
-                    title: entry.title,
-                    doc: "",
-                    value: shown(now).unwrap_or_default(),
-                    default: shown(default).unwrap_or_else(|| "no key".into()),
-                    changed: now != default,
-                    choices: &[],
-                    wide: false,
-                    editor: now.is_some_and(|(_, context)| context == Some(Context::MidiEditor)),
-                }
-            };
-            return self.keys_found(window.query.text()).into_iter().map(line).collect();
-        }
+    /// The settings of `section`, in the order of the registry.
+    fn section_lines(&self, section: &'static str) -> Vec<Line> {
         let line = |def: &'static SettingDef| {
             let value = self.settings.get(def.key).map_or_else(String::new, |value| value.show());
             let default = settings::Value::of(def.default).show();
             Line {
+                place: Place::Section(section),
                 id: def.key,
+                tag: def.key,
                 title: def.title(),
-                doc: def.doc,
+                doc: def.doc.to_string(),
+                also: "",
                 changed: value != default,
                 value,
+                raw: String::new(),
                 default,
                 choices: match def.shape {
                     Shape::Choice(choices) => choices,
@@ -228,16 +366,206 @@ impl App {
                 },
                 wide: matches!(def.shape, Shape::Text),
                 editor: false,
+                kind: Kind::Setting,
             }
         };
-        self.settings_found(window.query.text()).into_iter().map(line).collect()
+        SETTINGS.iter().filter(|def| def.section == section).map(line).collect()
     }
 
-    /// The ids of what the window lists now.
-    fn settings_ids(&self, window: &SettingsWindow) -> Vec<&'static str> {
-        match window.keys {
-            true => self.keys_found(window.query.text()).iter().map(|entry| entry.id).collect(),
-            false => self.settings_found(window.query.text()).iter().map(|def| def.key).collect(),
+    /// The actions and their keys that `query` finds.
+    fn key_lines(&self, query: &str) -> Vec<Line> {
+        let defaults = self.keymap.defaults();
+        let shown = |key: Option<(Chord, Option<Context>)>| key.map(|(chord, _)| chord.to_string());
+        let line = |entry: Entry| {
+            let (now, default) = (self.keymap.shown(entry.id), defaults.shown(entry.id));
+            Line {
+                place: Place::Keys,
+                id: entry.id,
+                tag: entry.id,
+                title: entry.title,
+                doc: String::new(),
+                also: "",
+                value: shown(now).unwrap_or_default(),
+                raw: String::new(),
+                default: shown(default).unwrap_or_else(|| "no key".into()),
+                changed: now != default,
+                choices: &[],
+                wide: false,
+                editor: now.is_some_and(|(_, context)| context == Some(Context::MidiEditor)),
+                kind: Kind::Key,
+            }
+        };
+        self.keys_found(query).into_iter().map(line).collect()
+    }
+
+    /// The audio devices as the Audio panel and the `audio.` commands have them: each
+    /// line is changed by running its command.
+    fn audio_lines(&self) -> Vec<Line> {
+        let choice = self.engine.choice().clone();
+        let status = self.audio_status();
+        let said = |n: usize| status.get(n).map_or_else(String::new, |(line, _)| line.clone());
+        let pick = |command, param, reset| Kind::Pick { command, param, reset, with: None };
+        let line = |id, tag, title, doc: String, value: String, kind| Line::of(Place::Audio, id, tag, title, doc, value, kind);
+        let device = |name: &Option<String>| name.clone().unwrap_or_else(|| "System default".into());
+        let own = |value: Option<String>| value.unwrap_or_else(|| "Device's own".into());
+        let raw = |value: Option<String>, none: &str| value.unwrap_or_else(|| none.to_string());
+
+        let playing = [said(0)].into_iter().chain(self.audio_notices()).collect::<Vec<_>>().join("\n");
+        let output = line(
+            "audio.output",
+            "audio.choose_output",
+            "Output device",
+            playing,
+            device(&choice.output),
+            pick("audio.choose_output", "device", "default"),
+        );
+        let input = line(
+            "audio.input",
+            "audio.choose_input",
+            "Input device",
+            said(1),
+            device(&choice.input),
+            pick("audio.choose_input", "device", "default"),
+        );
+        let rate = line(
+            "audio.rate",
+            "audio.set_rate",
+            "Sample rate",
+            "What the output device runs at; its own is what the system has it set to. Remembered for each output device".into(),
+            own(choice.rate.map(|rate| format!("{} kHz", rate_text(rate)))),
+            pick("audio.set_rate", "rate", "own"),
+        );
+        let buffer = line(
+            "audio.buffer",
+            "audio.set_buffer",
+            "Buffer size",
+            "Frames the device asks for at a time: fewer is less delay between playing and hearing, more is safer against \
+             dropouts. Remembered for each output device"
+                .into(),
+            own(choice.buffer.map(|frames| format!("{frames} frames"))),
+            pick("audio.set_buffer", "frames", "own"),
+        );
+        let (round_trip, measuring) = self.round_trip_now();
+        let measured = match (measuring, round_trip) {
+            (true, _) => "measuring…".to_string(),
+            (false, Some(secs)) => format!("{:.2} ms", secs * 1e3),
+            (false, None) if self.engine.input().is_some() => "not measured".to_string(),
+            (false, None) => "input not open".to_string(),
+        };
+        let latency = line(
+            "audio.latency",
+            "audio.measure_latency",
+            "Round-trip latency",
+            "How late the input hears the output, on this pair of devices at this rate: recordings are placed with it. \
+             Measuring plays bursts of noise and needs a cable from an output to the input, or a microphone near the speakers"
+                .into(),
+            measured,
+            Kind::Run { command: "audio.measure_latency", label: "Measure", hint: "Enter measures" },
+        );
+        // Listed, not chosen: a track takes every port, or the one its input menu names.
+        let ports = self.engine.midi_ports();
+        let names = |ports: &[String]| match (ports.is_empty(), self.midi_open) {
+            (false, _) => ports.join(" · "),
+            (true, true) => "None found".to_string(),
+            (true, false) => "Opened when a track takes MIDI".to_string(),
+        };
+        let midi_in = line("audio.midi_inputs", "", "MIDI inputs", names(&ports.inputs), String::new(), Kind::Told);
+        let midi_out = line("audio.midi_outputs", "", "MIDI outputs", names(&ports.outputs), String::new(), Kind::Told);
+        vec![
+            output.picked(raw(choice.output.clone(), "default"), "System default", choice.output.is_some()),
+            input.picked(raw(choice.input.clone(), "default"), "System default", choice.input.is_some()),
+            rate.picked(raw(choice.rate.map(|rate| rate.to_string()), "own"), "Device's own", choice.rate.is_some()),
+            buffer.picked(raw(choice.buffer.map(|frames| frames.to_string()), "own"), "Device's own", choice.buffer.is_some()),
+            latency,
+            midi_in,
+            midi_out,
+        ]
+    }
+
+    /// What the document holds as settings of the project, not as its content.
+    fn project_lines(&self) -> Vec<Line> {
+        let project = self.session.project();
+        let line = |id, tag, title, doc: String, value: String, kind| Line::of(Place::Project, id, tag, title, doc, value, kind);
+        let place = self.project_place();
+        let name = place.as_ref().map_or_else(|| "Not saved yet".to_string(), |(name, _)| name.clone());
+        let name = line("project.name", "", "Name", "The name of its folder".into(), name, Kind::Told);
+        let folder = match &place {
+            Some((_, dir)) => line("project.folder", "", "Folder", dir.display().to_string(), String::new(), Kind::Reveal),
+            None => {
+                let told = "It gets a folder among the ideas when it is first saved or recorded into";
+                line("project.folder", "", "Folder", told.into(), String::new(), Kind::Told)
+            }
+        };
+        let now = rate_text(moody_engine::render::project_rate(project));
+        let rate = line(
+            "project.rate",
+            "project.set_rate",
+            "Sample rate",
+            format!(
+                "The rate the project is rendered at when a render names no other. Left to the audio files it is the rate \
+                 most of them have, or 48 kHz: {now} kHz now"
+            ),
+            project.record_rate.map_or_else(|| "As the audio files".to_string(), |rate| format!("{} kHz", rate_text(rate))),
+            Kind::Pick { command: "project.set_rate", param: "rate", reset: "files", with: None },
+        );
+        let output = project.props.master.output;
+        let missing = self.outputs_not_there().into_iter().find(|said| said.starts_with("Master:"));
+        let told = "The device outputs the master plays on. A track is given outputs of its own in the mixer";
+        let master = line(
+            "project.master",
+            "track.set_output",
+            "Master outputs",
+            [told.to_string()].into_iter().chain(missing).collect::<Vec<_>>().join("\n"),
+            output.unwrap_or(Output::MAIN).label(),
+            Kind::Pick { command: "track.set_output", param: "to", reset: "master", with: Some(("track", "master")) },
+        );
+        vec![
+            name,
+            folder,
+            rate.picked(
+                project.record_rate.map_or_else(|| "files".to_string(), |rate| rate.to_string()),
+                "As the audio files",
+                project.record_rate.is_some(),
+            ),
+            master.picked(output.map_or_else(|| "master".to_string(), Output::label), &Output::MAIN.label(), output.is_some()),
+        ]
+    }
+
+    /// The lines of `place` that `query` finds by name, by what is written beside it, by
+    /// a word of their explanation or by the name of the place, best first; all of them
+    /// in their own order when nothing is typed.
+    fn place_lines(&self, place: Place, query: &str) -> Vec<Line> {
+        let lines = match place {
+            Place::Keys => return self.key_lines(query),
+            Place::Section(section) => self.section_lines(section),
+            Place::Audio => self.audio_lines(),
+            Place::Project => self.project_lines(),
+        };
+        if query.is_empty() {
+            return lines;
+        }
+        let score = |line: &Line| {
+            let named = fuzzy(query, line.title).max(fuzzy(query, line.tag).map(|score| score - 5));
+            let others = line.also.split(',').map(str::trim).filter(|other| !other.is_empty());
+            let other = others.filter_map(|other| Some(fuzzy(query, other)? - 3)).max();
+            let told = words(query, &line.doc).map(|score| score - 3);
+            // "audio" finds all of Audio.
+            let placed = (query.len() >= 3 && place.name().to_lowercase().starts_with(query)).then_some(10);
+            named.max(other).max(told).max(placed)
+        };
+        let mut found: Vec<(i32, usize, Line)> =
+            lines.into_iter().enumerate().filter_map(|(n, line)| Some((score(&line)?, n, line))).collect();
+        found.sort_by_key(|(score, n, _)| (-score, *n));
+        found.into_iter().map(|(_, _, line)| line).collect()
+    }
+
+    /// What the window lists now: a place, or what the search finds in all of them, place
+    /// by place.
+    fn settings_lines(&self, window: &SettingsWindow) -> Vec<Line> {
+        let query = window.query.text().trim().to_lowercase();
+        match query.is_empty() {
+            true => self.place_lines(window.place, ""),
+            false => Place::all().into_iter().flat_map(|place| self.place_lines(place, &query)).collect(),
         }
     }
 
@@ -247,30 +575,57 @@ impl App {
     }
 
     /// Enter or a click on a line's value: a setting of a few values takes the next, any
-    /// other opens its field, and an action waits for its key.
-    fn settings_change(&mut self, window: &mut SettingsWindow, id: &'static str) {
-        if window.keys {
-            let Some(entry) = self.entry_of(id) else { return };
-            match entry.params.iter().any(|p| p.default.is_none()) {
-                true => window.note = format!("{} needs arguments: bind it in the keymap file", self.title_of(id)),
-                false => {
-                    window.note.clear();
-                    window.mode = Mode::Bind { entry, taken: None };
+    /// other opens its field, an action waits for its key, a line of Audio or Project
+    /// opens its list or runs its command.
+    fn settings_change(&mut self, window: &mut SettingsWindow, line: &Line) {
+        match line.kind {
+            Kind::Key => {
+                let Some(entry) = self.entry_of(line.id) else { return };
+                match entry.params.iter().any(|p| p.default.is_none()) {
+                    true => window.note = format!("{} needs arguments: bind it in the keymap file", self.title_of(line.id)),
+                    false => {
+                        window.note.clear();
+                        window.mode = Mode::Bind { entry, taken: None };
+                    }
                 }
             }
-            return;
-        }
-        let Some(def) = settings::def(id) else { return };
-        let current = self.settings.get(def.key).map_or_else(String::new, |value| value.show());
-        match def.shape {
-            Shape::Choice(choices) => {
-                let next = choices.iter().position(|choice| *choice == current).map_or(0, |at| (at + 1) % choices.len());
-                self.settings_set(window, def.key, &json!(choices[next]));
+            Kind::Setting => {
+                let Some(def) = settings::def(line.id) else { return };
+                let current = self.settings.get(def.key).map_or_else(String::new, |value| value.show());
+                match def.shape {
+                    Shape::Choice(choices) => {
+                        let next = choices.iter().position(|choice| *choice == current).map_or(0, |at| (at + 1) % choices.len());
+                        self.settings_set(window, def.key, &json!(choices[next]));
+                    }
+                    _ => {
+                        window.note.clear();
+                        window.mode = Mode::Edit { key: def.key, field: TextField::selected(current) };
+                    }
+                }
             }
-            _ => {
+            Kind::Pick { command, param, .. } => {
+                // The list the palette gives for the same command.
+                let choices = self.audio_choices(command, param).unwrap_or_default();
+                let current = choices.iter().position(|choice| choice.value == line.raw);
                 window.note.clear();
-                window.mode = Mode::Edit { key: def.key, field: TextField::selected(current) };
+                window.mode = Mode::Pick {
+                    id: line.id,
+                    kind: line.kind,
+                    choices,
+                    at: current.unwrap_or(0),
+                    current,
+                    scroll: 0.0,
+                    reveal: true,
+                };
             }
+            Kind::Run { command, .. } => self.settings_run(window, command, json!({})),
+            Kind::Reveal => {
+                if let Some((_, dir)) = self.project_place() {
+                    window.note = dir.display().to_string();
+                    self.reveal(dir);
+                }
+            }
+            Kind::Told => {}
         }
     }
 
@@ -284,23 +639,55 @@ impl App {
         ok
     }
 
-    /// Puts a line back to its default: a setting's value, or an action's key.
-    fn settings_reset(&mut self, window: &mut SettingsWindow, id: &'static str) {
-        if !window.keys {
-            self.settings_set(window, id, &Value::Null);
-            return;
+    /// Runs a command for a line of Audio or Project, as the palette would. What the
+    /// status line says of it is said here too, now and when the answer comes later (a
+    /// device that would not open, a latency measured).
+    fn settings_run(&mut self, window: &mut SettingsWindow, command: &str, args: Value) {
+        let before = std::mem::take(&mut self.message);
+        self.run_command(command, args);
+        window.note = self.message.clone();
+        if self.message.is_empty() {
+            self.message = before;
         }
-        let keys = self.keymap.default_keys(id);
-        window.note = match keymap::reset_binds(&self.keymap_path, id, &keys) {
-            Ok(()) => {
-                self.load_keymap();
-                match self.keymap.shown(id) {
-                    Some((chord, _)) => format!("{} is {chord} again", self.title_of(id)),
-                    None => format!("{} has no key again", self.title_of(id)),
-                }
+        window.heard = self.message.clone();
+        window.listen = true;
+    }
+
+    /// Takes a choice of the open list.
+    fn settings_pick(&mut self, window: &mut SettingsWindow, index: usize) {
+        let Mode::Pick { kind, choices, .. } = std::mem::replace(&mut window.mode, Mode::Browse) else { return };
+        if let (Kind::Pick { command, param, with, .. }, Some(choice)) = (kind, choices.get(index)) {
+            self.settings_run(window, command, pick_args(param, &choice.value, with));
+        }
+    }
+
+    /// Puts a line back to its default: a setting's value, an action's key, or what a
+    /// line of Audio or Project is when nothing is chosen.
+    fn settings_reset(&mut self, window: &mut SettingsWindow, line: &Line) {
+        let id = line.id;
+        match line.kind {
+            Kind::Setting => {
+                self.settings_set(window, id, &Value::Null);
             }
-            Err(why) => why,
-        };
+            Kind::Key => {
+                let keys = self.keymap.default_keys(id);
+                window.note = match keymap::reset_binds(&self.keymap_path, id, &keys) {
+                    Ok(()) => {
+                        self.load_keymap();
+                        match self.keymap.shown(id) {
+                            Some((chord, _)) => format!("{} is {chord} again", self.title_of(id)),
+                            None => format!("{} has no key again", self.title_of(id)),
+                        }
+                    }
+                    Err(why) => why,
+                };
+            }
+            // Only when it differs: choosing a device again would open it again.
+            Kind::Pick { command, param, reset, with } if line.changed => {
+                self.settings_run(window, command, pick_args(param, reset, with))
+            }
+            _ => {}
+        }
     }
 
     /// Takes the key an action shows away from it.
@@ -323,14 +710,47 @@ impl App {
         };
     }
 
+    /// Goes to a place: shows it, or during a search moves the highlight to the first of
+    /// what was found in it.
+    fn settings_go(&mut self, window: &mut SettingsWindow, place: Place) {
+        if window.query.text().trim().is_empty() {
+            return window.show(place);
+        }
+        match self.settings_lines(window).iter().position(|line| line.place == place) {
+            Some(at) => {
+                (window.selected, window.reveal) = (at, true);
+                window.note.clear();
+            }
+            None => window.note = format!("Nothing in {} matches", place.name()),
+        }
+    }
+
+    /// Tab: the next place, or the one before; during a search, of those with something
+    /// found in them.
+    fn settings_step(&mut self, window: &mut SettingsWindow, back: bool) {
+        let (places, current) = match window.query.text().trim().is_empty() {
+            true => (Place::all(), Some(window.place)),
+            false => {
+                let lines = self.settings_lines(window);
+                let mut places: Vec<Place> = lines.iter().map(|line| line.place).collect();
+                places.dedup();
+                (places, lines.get(window.selected).map(|line| line.place))
+            }
+        };
+        let Some(at) = current.and_then(|current| places.iter().position(|place| *place == current)) else { return };
+        let next = places[(at + if back { places.len() - 1 } else { 1 }) % places.len()];
+        self.settings_go(window, next);
+    }
+
     /// While the settings window is open, all typing goes to it.
     pub(crate) fn settings_input(&mut self, events: &[egui::Event]) {
         let Some(mut window) = self.settings_window.take() else { return };
-        // A key pressed to be bound also arrives as the letter it types: not for the search.
-        let binding = matches!(window.mode, Mode::Bind { .. });
+        // A key pressed to be bound, or in an open list, also arrives as the letter it
+        // types: not for the search.
+        let taken = matches!(window.mode, Mode::Bind { .. } | Mode::Pick { .. });
         for event in events {
             let open = match event {
-                egui::Event::Text(_) if binding => true,
+                egui::Event::Text(_) if taken => true,
                 egui::Event::Text(text) | egui::Event::Paste(text) => {
                     let text = text.replace(['\n', '\r'], " ");
                     match &mut window.mode {
@@ -339,9 +759,10 @@ impl App {
                             (window.selected, window.scroll) = (0, 0.0);
                         }
                         Mode::Edit { field, .. } => field.insert(&text),
-                        Mode::Bind { .. } => {}
+                        Mode::Bind { .. } | Mode::Pick { .. } => {}
                     }
                     window.note.clear();
+                    window.listen = false;
                     true
                 }
                 egui::Event::Key { key, physical_key, pressed: true, repeat, modifiers } => {
@@ -360,11 +781,13 @@ impl App {
     fn settings_key(&mut self, window: &mut SettingsWindow, key: Key, modifiers: Modifiers, repeat: bool) -> bool {
         match &mut window.mode {
             Mode::Browse => {
-                let found = self.settings_ids(window);
-                let id = found.get(window.selected).copied();
-                match (key, id) {
-                    (Key::R, Some(id)) if modifiers.command => self.settings_reset(window, id),
-                    (Key::U, Some(id)) if modifiers.command && window.keys => self.settings_unbind(window, id),
+                let lines = self.settings_lines(window);
+                let line = lines.get(window.selected);
+                match (key, line) {
+                    (Key::R, Some(line)) if modifiers.command => self.settings_reset(window, line),
+                    (Key::U, Some(line)) if modifiers.command && matches!(line.kind, Kind::Key) => {
+                        self.settings_unbind(window, line.id)
+                    }
                     _ => {
                         let typed = window.query.text().len();
                         if window.query.key(key, modifiers) {
@@ -373,18 +796,18 @@ impl App {
                             }
                             return true;
                         }
-                        match (key, id) {
+                        match (key, line) {
                             (Key::Escape, _) => return false,
                             (Key::ArrowDown, _) => {
-                                window.selected = (window.selected + 1).min(found.len().saturating_sub(1));
+                                window.selected = (window.selected + 1).min(lines.len().saturating_sub(1));
                                 window.reveal = true;
                             }
                             (Key::ArrowUp, _) => {
                                 window.selected = window.selected.saturating_sub(1);
                                 window.reveal = true;
                             }
-                            (Key::Tab, _) => window.show(!window.keys),
-                            (Key::Enter, Some(id)) => self.settings_change(window, id),
+                            (Key::Tab, _) => self.settings_step(window, modifiers.shift),
+                            (Key::Enter, Some(line)) => self.settings_change(window, line),
                             _ => {}
                         }
                     }
@@ -405,6 +828,16 @@ impl App {
                     _ => {}
                 }
             }
+            Mode::Pick { choices, at, reveal, .. } => match key {
+                Key::Escape => window.mode = Mode::Browse,
+                Key::ArrowDown => (*at, *reveal) = ((*at + 1).min(choices.len().saturating_sub(1)), true),
+                Key::ArrowUp => (*at, *reveal) = (at.saturating_sub(1), true),
+                Key::Enter => {
+                    let at = *at;
+                    self.settings_pick(window, at);
+                }
+                _ => {}
+            },
             Mode::Bind { entry, taken } => {
                 if key == Key::Escape {
                     window.note.clear();
@@ -456,6 +889,15 @@ impl App {
 
     /// A press in the window, on what the last frame drew.
     fn settings_press(&mut self, window: &mut SettingsWindow, p: egui::Pos2) {
+        window.listen = false;
+        // A click on a choice of the open list takes it; one anywhere else only closes it.
+        if matches!(window.mode, Mode::Pick { .. }) {
+            match window.menu.iter().find(|(rect, _)| rect.contains(p)).map(|(_, index)| *index) {
+                Some(index) => self.settings_pick(window, index),
+                None => window.mode = Mode::Browse,
+            }
+            return;
+        }
         // What was being typed is kept, as far as it can be, by a press elsewhere; a key
         // being waited for is not waited for any longer.
         match std::mem::replace(&mut window.mode, Mode::Browse) {
@@ -467,22 +909,23 @@ impl App {
                 self.settings_set(window, key, &json!(field.text()));
             }
             Mode::Bind { .. } => window.note.clear(),
-            Mode::Browse => {}
+            Mode::Browse | Mode::Pick { .. } => {}
         }
-        if let Some(tab) = window.layout.tabs.iter().position(|tab| tab.contains(p)) {
-            window.show(tab == 1);
-            return;
+        if let Some(place) = window.layout.places.iter().find(|tab| tab.rect.contains(p)).map(|tab| tab.place) {
+            return self.settings_go(window, place);
         }
         let Some(row) = window.layout.rows.iter().find(|row| row.rect.contains(p)).cloned() else { return };
         window.selected = row.index;
+        let lines = self.settings_lines(window);
+        let Some(line) = lines.get(row.index).filter(|line| line.id == row.id) else { return };
         if row.reset.is_some_and(|reset| reset.contains(p)) {
-            self.settings_reset(window, row.id);
+            self.settings_reset(window, line);
         } else if row.remove.is_some_and(|remove| remove.contains(p)) {
             self.settings_unbind(window, row.id);
         } else if let Some((_, choice)) = row.choices.iter().find(|(rect, _)| rect.contains(p)) {
             self.settings_set(window, row.id, &json!(choice));
         } else if row.control.contains(p) {
-            self.settings_change(window, row.id);
+            self.settings_change(window, line);
         }
     }
 
@@ -490,8 +933,8 @@ impl App {
     /// anywhere else closes it.
     pub(crate) fn settings_ui(&mut self, ctx: &egui::Context) {
         let Some(mut window) = self.settings_window.take() else { return };
-        let (pressed, pointer, wheel) =
-            ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.interact_pos(), scroll::wheel(&i.events)));
+        let (pressed, pointer, wheel, now) =
+            ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.interact_pos(), scroll::wheel(&i.events), i.time));
         if pressed
             && let Some(p) = pointer
             && window.layout.frame.is_positive()
@@ -500,6 +943,12 @@ impl App {
                 return;
             }
             self.settings_press(&mut window, p);
+        }
+        if self.message != window.heard {
+            window.heard = self.message.clone();
+            if window.listen {
+                window.note = window.heard.clone();
+            }
         }
 
         let t = self.theme.clone();
@@ -513,32 +962,20 @@ impl App {
         let painter = painter.with_clip_rect(frame);
         let (body, small, mono) = (FontId::proportional(13.0), FontId::proportional(11.0), FontId::monospace(10.0));
         let width_of = |text: &str, font: &FontId| painter.layout_no_wrap(text.to_string(), font.clone(), t.text).size().x;
-        let (left, right) = (frame.left() + PAD, frame.right() - PAD);
+        // The column of places, then the list: its text starts at `left`.
+        let side = frame.left() + SIDE_W;
+        let (left, right) = (side + PAD, frame.right() - PAD);
 
-        // The head: the tabs, then the search.
+        // The head: the window's name over the places, then the search.
         let head_y = frame.top() + HEAD_H * 0.5;
-        let mut x = left;
-        let mut tabs = [Rect::NOTHING; 2];
-        for (n, name) in ["Settings", "Keys"].into_iter().enumerate() {
-            let rect = Rect::from_min_size(pos2(x, frame.top()), vec2(width_of(name, &body) + 20.0, HEAD_H));
-            let current = (n == 1) == window.keys;
-            painter.text(rect.center(), Align2::CENTER_CENTER, name, body.clone(), if current { t.text } else { t.dim });
-            if current {
-                let under =
-                    Rect::from_min_max(pos2(rect.left() + 6.0, rect.bottom() - 2.0), pos2(rect.right() - 6.0, rect.bottom()));
-                painter.rect_filled(under, 1.0, t.accent);
-            }
-            tabs[n] = rect;
-            x = rect.right();
-        }
-        let search = Rect::from_min_max(pos2(x + 12.0, head_y - 13.0), pos2(right, head_y + 13.0));
+        painter.text(pos2(frame.left() + 18.0, head_y), Align2::LEFT_CENTER, "Settings", body.clone(), t.text);
+        let search = Rect::from_min_max(pos2(left, head_y - 13.0), pos2(right, head_y + 13.0));
         painter.rect_filled(search, 5.0, t.bg);
         painter.rect_stroke(search, 5.0, Stroke::new(1.0, t.line), egui::StrokeKind::Inside);
         let at = pos2(search.left() + 10.0, head_y);
         let browsing = matches!(window.mode, Mode::Browse);
         if window.query.is_empty() {
-            let ask = if window.keys { "Search actions and keys" } else { "Search settings" };
-            painter.text(at, Align2::LEFT_CENTER, ask, body.clone(), t.faint);
+            painter.text(at, Align2::LEFT_CENTER, "Search every setting, device and key", body.clone(), t.faint);
             if browsing {
                 painter
                     .line_segment([pos2(at.x - 2.0, head_y - 8.0), pos2(at.x - 2.0, head_y + 8.0)], Stroke::new(1.0, t.accent));
@@ -553,7 +990,7 @@ impl App {
             Stroke::new(1.0, t.line),
         );
 
-        // The problems of the files stand above the foot, whichever tab is shown.
+        // The problems of the files stand above the foot, whichever place is shown.
         let mut problems = self.config_problems();
         if problems.len() > PROBLEMS {
             let more = problems.len() - (PROBLEMS - 1);
@@ -562,23 +999,59 @@ impl App {
         }
         let band_h = if problems.is_empty() { 0.0 } else { problems.len() as f32 * PROBLEM_H + 8.0 };
         let foot = frame.bottom() - FOOT_H;
-        let list = Rect::from_min_max(pos2(frame.left(), frame.top() + HEAD_H + 1.0), pos2(frame.right(), foot - band_h));
+        let list = Rect::from_min_max(pos2(side + 1.0, frame.top() + HEAD_H + 1.0), pos2(frame.right(), foot - band_h));
+        painter.line_segment([pos2(side, list.top()), pos2(side, list.bottom())], Stroke::new(1.0, t.line));
 
-        // The lines, each as tall as it needs, scrolled a whole line at a time.
         let lines = self.settings_lines(&window);
+        let searching = !window.query.text().trim().is_empty();
         window.selected = window.selected.min(lines.len().saturating_sub(1));
-        let text_w = frame.width() - 2.0 * PAD - CONTROLS_W - 12.0;
+        // The devices stay fresh while they are looked at: one plugged in shows up.
+        if lines.iter().any(|line| line.place == Place::Audio) {
+            if now - window.asked >= 1.0 {
+                window.asked = now;
+                self.engine.refresh_devices();
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        }
+
+        // A heading over each place's lines, each as tall as it needs, scrolled a whole
+        // line at a time.
+        let mut blocks = Vec::new();
+        if !searching {
+            blocks.push(Block::Head(window.place));
+        }
+        for (n, line) in lines.iter().enumerate() {
+            if searching && (n == 0 || lines[n - 1].place != line.place) {
+                blocks.push(Block::Head(line.place));
+            }
+            blocks.push(Block::Line(n));
+        }
+        let text_w = list.width() - 2.0 * PAD - CONTROLS_W - 12.0;
         let docs: Vec<Option<std::sync::Arc<egui::Galley>>> = lines
             .iter()
-            .map(|line| (!line.doc.is_empty()).then(|| painter.layout(line.doc.to_string(), small.clone(), t.dim, text_w)))
+            .map(|line| (!line.doc.is_empty()).then(|| painter.layout(line.doc.clone(), small.clone(), t.dim, text_w)))
             .collect();
-        let heights = docs.iter().map(|doc| doc.as_ref().map_or(ROW_H, |doc| 10.0 + 18.0 + doc.size().y + 10.0));
+        let heights = blocks.iter().map(|block| match block {
+            Block::Head(_) => HEADING_H,
+            Block::Line(n) => docs[*n].as_ref().map_or(ROW_H, |doc| 10.0 + 18.0 + doc.size().y + 10.0),
+        });
         let spans = Spans::stacked(heights, 0.0, 0.0);
         let room = list.height();
-        window.scroll = (window.scroll - wheel.y).clamp(0.0, spans.most(room));
+        // The wheel is the open list's while there is one.
+        let picking = match &window.mode {
+            Mode::Pick { id, .. } => Some(*id),
+            _ => None,
+        };
+        let turned = if picking.is_some() { 0.0 } else { wheel.y };
+        window.scroll = (window.scroll - turned).clamp(0.0, spans.most(room));
         if std::mem::take(&mut window.reveal)
-            && let Some((start, end)) = spans.spans.get(window.selected).copied()
+            && let Some(at) = blocks.iter().position(|block| matches!(block, Block::Line(n) if *n == window.selected))
         {
+            let (mut start, end) = spans.spans[at];
+            // The heading over a place's first line comes into sight with it.
+            if at > 0 && matches!(blocks[at - 1], Block::Head(_)) {
+                start = spans.spans[at - 1].0;
+            }
             let offset = spans.offset(room, window.scroll);
             if start < offset {
                 window.scroll = start;
@@ -591,12 +1064,30 @@ impl App {
             Mode::Bind { entry, .. } => Some(entry.id),
             _ => None,
         };
-        let mut rows = Vec::new();
-        for (n, place) in spans.place(room, window.scroll).into_iter().enumerate() {
+        let (mut rows, mut heads) = (Vec::new(), Vec::new());
+        for (b, place) in spans.place(room, window.scroll).into_iter().enumerate() {
             let Some(y) = place else { continue };
-            let line = &lines[n];
             let rect =
-                Rect::from_min_size(pos2(frame.left(), list.top() + y), vec2(frame.width(), spans.spans[n].1 - spans.spans[n].0));
+                Rect::from_min_size(pos2(list.left(), list.top() + y), vec2(list.width(), spans.spans[b].1 - spans.spans[b].0));
+            let n = match blocks[b] {
+                Block::Head(place) => {
+                    if b > 0 {
+                        painter.line_segment([rect.left_top(), rect.right_top()], Stroke::new(1.0, t.line));
+                    }
+                    painter.text(
+                        pos2(left + 6.0, rect.top() + 24.0),
+                        Align2::LEFT_CENTER,
+                        place.name(),
+                        FontId::proportional(17.0),
+                        t.text,
+                    );
+                    painter.text(pos2(left + 6.0, rect.top() + 43.0), Align2::LEFT_CENTER, place.kept(), small.clone(), t.dim);
+                    heads.push((place, rect));
+                    continue;
+                }
+                Block::Line(n) => n,
+            };
+            let line = &lines[n];
             if n == window.selected {
                 painter.rect_filled(rect.shrink2(vec2(6.0, 1.0)), 5.0, t.line);
             }
@@ -635,48 +1126,86 @@ impl App {
                     x += width;
                 }
                 control
-            } else if window.keys {
-                let waiting = binding == Some(line.id);
-                let (label, ink) = match (waiting, line.value.is_empty()) {
-                    (true, _) => ("press a key", t.text),
-                    (false, true) => ("no key", t.faint),
-                    (false, false) => (line.value.as_str(), t.text),
-                };
-                let control = Rect::from_min_max(
-                    pos2(edge - (width_of(label, &small) + 18.0).max(40.0), mid - 11.0),
-                    pos2(edge, mid + 11.0),
-                );
-                boxed(control, waiting);
-                painter.text(control.center(), Align2::CENTER_CENTER, label, small.clone(), ink);
-                control
             } else {
-                let control =
-                    Rect::from_min_max(pos2(edge - if line.wide { 170.0 } else { 110.0 }, mid - 12.0), pos2(edge, mid + 12.0));
-                let at = pos2(control.left() + 9.0, mid);
-                match &window.mode {
-                    Mode::Edit { key, field } if *key == line.id => {
-                        boxed(control, true);
-                        field.paint(
-                            &painter.with_clip_rect(control.shrink(2.0)),
-                            at,
-                            body.clone(),
-                            t.text,
-                            t.accent,
-                            t.selection(),
+                match line.kind {
+                    Kind::Key => {
+                        let waiting = binding == Some(line.id);
+                        let (label, ink) = match (waiting, line.value.is_empty()) {
+                            (true, _) => ("press a key", t.text),
+                            (false, true) => ("no key", t.faint),
+                            (false, false) => (line.value.as_str(), t.text),
+                        };
+                        let control = Rect::from_min_max(
+                            pos2(edge - (width_of(label, &small) + 18.0).max(40.0), mid - 11.0),
+                            pos2(edge, mid + 11.0),
                         );
+                        boxed(control, waiting);
+                        painter.text(control.center(), Align2::CENTER_CENTER, label, small.clone(), ink);
+                        control
                     }
-                    _ => {
-                        boxed(control, false);
-                        painter.galley(
-                            at - vec2(0.0, 8.0),
-                            scroll::fitted(&painter, &line.value, body.clone(), t.text, control.width() - 18.0),
-                            t.text,
+                    Kind::Setting => {
+                        let control = Rect::from_min_max(
+                            pos2(edge - if line.wide { 170.0 } else { 110.0 }, mid - 12.0),
+                            pos2(edge, mid + 12.0),
                         );
+                        let at = pos2(control.left() + 9.0, mid);
+                        match &window.mode {
+                            Mode::Edit { key, field } if *key == line.id => {
+                                boxed(control, true);
+                                field.paint(
+                                    &painter.with_clip_rect(control.shrink(2.0)),
+                                    at,
+                                    body.clone(),
+                                    t.text,
+                                    t.accent,
+                                    t.selection(),
+                                );
+                            }
+                            _ => {
+                                boxed(control, false);
+                                painter.galley(
+                                    at - vec2(0.0, 8.0),
+                                    scroll::fitted(&painter, &line.value, body.clone(), t.text, control.width() - 18.0),
+                                    t.text,
+                                );
+                            }
+                        }
+                        control
                     }
+                    Kind::Pick { .. } => {
+                        let control = Rect::from_min_max(pos2(edge - 190.0, mid - 12.0), pos2(edge, mid + 12.0));
+                        boxed(control, picking == Some(line.id));
+                        let value = scroll::fitted(&painter, &line.value, body.clone(), t.text, control.width() - 34.0);
+                        painter.galley(pos2(control.left() + 9.0, mid - 8.0), value, t.text);
+                        // The mark of a list, drawn: not every font has one.
+                        let tip = pos2(control.right() - 14.0, mid + 3.0);
+                        let mark = vec![tip + vec2(-4.0, -5.0), tip + vec2(4.0, -5.0), tip];
+                        painter.add(egui::Shape::convex_polygon(mark, t.dim, Stroke::NONE));
+                        control
+                    }
+                    Kind::Run { .. } | Kind::Reveal => {
+                        let label = match line.kind {
+                            Kind::Run { label, .. } => label,
+                            _ => "Reveal",
+                        };
+                        let control =
+                            Rect::from_min_max(pos2(edge - width_of(label, &small) - 24.0, mid - 11.0), pos2(edge, mid + 11.0));
+                        painter.rect_filled(control, 5.0, t.line);
+                        painter.rect_stroke(control, 5.0, Stroke::new(1.0, t.faint), egui::StrokeKind::Inside);
+                        painter.text(control.center(), Align2::CENTER_CENTER, label, small.clone(), t.text);
+                        control
+                    }
+                    Kind::Told => Rect::NOTHING,
                 }
-                control
             };
-            let mut x = control.left() - 8.0;
+            let mut x = if control.is_positive() { control.left() - 8.0 } else { edge };
+            // What a line only tells, or tells beside its button.
+            if matches!(line.kind, Kind::Run { .. } | Kind::Told) && !line.value.is_empty() {
+                let value = scroll::fitted(&painter, &line.value, body.clone(), t.text, CONTROLS_W - 80.0);
+                let at = pos2(x - 2.0 - value.size().x, mid - value.size().y * 0.5);
+                painter.galley(at, value, t.text);
+                x = at.x - 8.0;
+            }
             // A small button left of the value: what it says, where it is.
             let mut button = |label: &str| {
                 let rect = Rect::from_min_max(pos2(x - width_of(label, &small) - 14.0, mid - 10.0), pos2(x, mid + 10.0));
@@ -686,29 +1215,34 @@ impl App {
                 x = rect.left() - 6.0;
                 rect
             };
-            let remove = (window.keys && !line.value.is_empty()).then(|| button("Remove"));
+            let remove = (matches!(line.kind, Kind::Key) && !line.value.is_empty()).then(|| button("Remove"));
             let reset = line.changed.then(|| button("Reset"));
             if line.editor {
                 let said = painter.text(pos2(x - 2.0, mid), Align2::RIGHT_CENTER, "in the editor", small.clone(), t.faint);
                 x = said.left() - 6.0;
             }
 
-            // The name, its id and its explanation, never under what is at the right.
+            // The name, what is written beside it and its explanation, never under what
+            // is at the right.
             let names = painter.with_clip_rect(Rect::from_min_max(rect.min, pos2(x - 4.0, rect.bottom())).intersect(frame));
             let at = pos2(left + 6.0, mid);
             if line.changed {
                 painter.circle_filled(pos2(left - 3.0, mid), 2.5, t.accent);
             }
             let title = names.text(at, Align2::LEFT_CENTER, line.title, body.clone(), t.text);
-            let id = names.text(pos2(title.right() + 10.0, mid + 1.0), Align2::LEFT_CENTER, line.id, mono.clone(), t.faint);
+            let mut after = title.right();
+            if !line.tag.is_empty() {
+                after = names.text(pos2(after + 10.0, mid + 1.0), Align2::LEFT_CENTER, line.tag, mono.clone(), t.faint).right();
+            }
             if line.changed {
                 let default = format!("default: {}", line.default);
-                names.text(pos2(id.right() + 10.0, mid), Align2::LEFT_CENTER, default, small.clone(), t.dim);
+                names.text(pos2(after + 10.0, mid), Align2::LEFT_CENTER, default, small.clone(), t.dim);
             }
             if let Some(doc) = &docs[n] {
                 painter.galley(pos2(at.x, rect.top() + 31.0), doc.clone(), t.dim);
             }
             rows.push(SettingsRow {
+                place: line.place,
                 id: line.id,
                 index: n,
                 rect,
@@ -720,19 +1254,120 @@ impl App {
                 remove,
             });
         }
-        if lines.is_empty() {
+        if lines.is_empty() && searching {
             painter.text(list.center(), Align2::CENTER_CENTER, "Nothing matches", body.clone(), t.faint);
         }
         let track =
             Rect::from_min_max(pos2(frame.right() - 6.0, list.top() + 3.0), pos2(frame.right() - 3.0, list.bottom() - 3.0));
         scroll::draw_bar(&painter, &t, track, room, spans.total, spans.offset(room, window.scroll));
 
+        // The places: the one shown is lit; during a search each says how many of its
+        // lines were found, and the one the highlight is in is lit.
+        let current = match searching {
+            true => lines.get(window.selected).map(|line| line.place),
+            false => Some(window.place),
+        };
+        let mut places = Vec::new();
+        let mut y = list.top() + 10.0;
+        for place in Place::all() {
+            // The settings' sections stand apart from what follows them.
+            if place == Place::Audio {
+                y += 10.0;
+            }
+            let rect = Rect::from_min_max(pos2(frame.left() + 8.0, y), pos2(side - 8.0, y + PLACE_H));
+            let found = searching.then(|| lines.iter().filter(|line| line.place == place).count());
+            let lit = current == Some(place);
+            if lit {
+                painter.rect_filled(rect, 5.0, t.line);
+            }
+            let ink = match (lit, found) {
+                (true, _) | (false, Some(1..)) => t.text,
+                (false, Some(0)) => t.faint,
+                (false, None) => t.dim,
+            };
+            painter.text(pos2(rect.left() + 10.0, rect.center().y), Align2::LEFT_CENTER, place.name(), body.clone(), ink);
+            if let Some(found @ 1..) = found {
+                let at = pos2(rect.right() - 10.0, rect.center().y);
+                painter.text(at, Align2::RIGHT_CENTER, found.to_string(), small.clone(), t.dim);
+            }
+            places.push(PlaceTab { place, rect, found });
+            y += PLACE_H + 2.0;
+        }
+
+        // The open list of choices, over the lines, under the value it is of; it scrolls
+        // by whole lines when it is longer than the window has room for.
+        let mut menu = Vec::new();
+        window.menu.clear();
+        let mut gone = false;
+        if let Mode::Pick { id, choices, at, current, scroll, reveal, .. } = &mut window.mode {
+            match rows.iter().find(|row| row.id == *id) {
+                None => gone = true,
+                Some(row) => {
+                    let wide = |choice: &Choice| {
+                        let note = if choice.note.is_empty() { 0.0 } else { width_of(&choice.note, &small) + 16.0 };
+                        width_of(&choice.title, &body) + note
+                    };
+                    let width =
+                        choices.iter().map(wide).fold(row.control.width() - 34.0, f32::max).min(list.width() - 80.0) + 34.0;
+                    let spans = Spans::stacked(std::iter::repeat_n(CHOICE_H, choices.len()), 0.0, 0.0);
+                    let most = ((list.height() - 20.0) / CHOICE_H).floor().max(1.0);
+                    let room = CHOICE_H * (choices.len() as f32).min(most);
+                    *scroll = (*scroll - wheel.y).clamp(0.0, spans.most(room));
+                    if std::mem::take(reveal)
+                        && let Some((start, end)) = spans.spans.get(*at).copied()
+                    {
+                        let offset = spans.offset(room, *scroll);
+                        if start < offset {
+                            *scroll = start;
+                        } else if end > offset + room {
+                            *scroll = end - room;
+                        }
+                    }
+                    let top = (row.control.bottom() + 3.0).min(list.bottom() - room - 14.0).max(list.top() + 4.0);
+                    let ground = Rect::from_min_size(pos2(row.control.right() - width, top), vec2(width, room + 8.0));
+                    painter.rect_filled(ground, 6.0, t.bg);
+                    painter.rect_stroke(ground, 6.0, Stroke::new(1.0, t.faint), egui::StrokeKind::Outside);
+                    for (n, place) in spans.place(room, *scroll).into_iter().enumerate() {
+                        let Some(y) = place else { continue };
+                        let rect =
+                            Rect::from_min_size(pos2(ground.left() + 4.0, ground.top() + 4.0 + y), vec2(width - 8.0, CHOICE_H));
+                        if n == *at {
+                            painter.rect_filled(rect, 4.0, t.line);
+                        }
+                        // A dot before the one in force.
+                        if *current == Some(n) {
+                            painter.circle_filled(pos2(rect.left() + 9.0, rect.center().y), 2.5, t.accent);
+                        }
+                        let choice = &choices[n];
+                        let note = painter.text(
+                            pos2(rect.right() - 8.0, rect.center().y),
+                            Align2::RIGHT_CENTER,
+                            &choice.note,
+                            small.clone(),
+                            t.faint,
+                        );
+                        let title =
+                            scroll::fitted(&painter, &choice.title, body.clone(), t.text, note.left() - 8.0 - rect.left() - 18.0);
+                        painter.galley(pos2(rect.left() + 18.0, rect.center().y - title.size().y * 0.5), title, t.text);
+                        menu.push((rect, choice.title.clone()));
+                        window.menu.push((rect, n));
+                    }
+                    let track = Rect::from_min_max(pos2(ground.right() - 4.0, ground.top() + 4.0), ground.max - vec2(2.0, 4.0));
+                    scroll::draw_bar(&painter, &t, track, room, spans.total, spans.offset(room, *scroll));
+                }
+            }
+        }
+        // The line it was of is out of sight (the file changed under it): it closes.
+        if gone {
+            window.mode = Mode::Browse;
+        }
+
         if !problems.is_empty() {
             let top = foot - band_h;
             painter.line_segment([pos2(frame.left(), top), pos2(frame.right(), top)], Stroke::new(1.0, t.line));
             for (n, problem) in problems.iter().enumerate() {
                 let line = scroll::fitted(&painter, problem, small.clone(), t.muted, frame.width() - 2.0 * PAD);
-                painter.galley(pos2(left, top + 5.0 + n as f32 * PROBLEM_H), line, t.muted);
+                painter.galley(pos2(frame.left() + PAD, top + 5.0 + n as f32 * PROBLEM_H), line, t.muted);
             }
         }
 
@@ -740,13 +1375,25 @@ impl App {
         painter.line_segment([pos2(frame.left(), foot), pos2(frame.right(), foot)], Stroke::new(1.0, t.line));
         let cmd = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
         let hint = match &window.mode {
-            Mode::Browse if window.keys => {
-                format!(
-                    "Enter binds a key · {cmd}U takes it away · {cmd}R puts back the default · Tab shows the settings · Esc closes"
-                )
+            Mode::Browse => {
+                let kind = lines.get(window.selected).map(|line| line.kind);
+                let enter = match kind {
+                    Some(Kind::Setting) => "Enter changes",
+                    Some(Kind::Key) => "Enter binds a key",
+                    Some(Kind::Pick { .. }) => "Enter opens the list",
+                    Some(Kind::Run { hint, .. }) => hint,
+                    Some(Kind::Reveal) => "Enter shows the folder",
+                    Some(Kind::Told) | None => "",
+                };
+                let remove = matches!(kind, Some(Kind::Key)).then(|| format!("{cmd}U takes it away"));
+                let reset = matches!(kind, Some(Kind::Setting | Kind::Key | Kind::Pick { .. }))
+                    .then(|| format!("{cmd}R puts back the default"));
+                let enter = (!enter.is_empty()).then(|| enter.to_string());
+                let rest = ["Tab goes to the next place".to_string(), "Esc closes".to_string()];
+                enter.into_iter().chain(remove).chain(reset).chain(rest).collect::<Vec<_>>().join(" · ")
             }
-            Mode::Browse => format!("Enter changes · {cmd}R puts back the default · Tab shows the keys · Esc closes"),
             Mode::Edit { .. } => "Enter keeps · Esc goes back".to_string(),
+            Mode::Pick { .. } => "↑ ↓ and Enter choose · Esc goes back".to_string(),
             Mode::Bind { entry, .. } => format!("Press the key for {} · Esc goes back", self.title_of(entry.id)),
         };
         let (said, ink) = match window.note.is_empty() {
@@ -754,16 +1401,25 @@ impl App {
             false if binding.is_some() => (format!("{} · Esc goes back", window.note), t.text),
             false => (window.note.clone(), t.text),
         };
-        let count = match window.query.is_empty() {
-            true => String::new(),
-            false => format!("{} found", lines.len()),
+        let count = match searching {
+            false => String::new(),
+            true => format!("{} found", lines.len()),
         };
         let count = painter.text(pos2(right, foot + FOOT_H * 0.5), Align2::RIGHT_CENTER, count, small.clone(), t.faint);
-        let said = scroll::fitted(&painter, said, small.clone(), ink, count.left() - 12.0 - left);
-        painter.galley(pos2(left, foot + FOOT_H * 0.5 - said.size().y * 0.5), said, ink);
+        let from = frame.left() + PAD;
+        let said = scroll::fitted(&painter, said, small.clone(), ink, count.left() - 12.0 - from);
+        painter.galley(pos2(from, foot + FOOT_H * 0.5 - said.size().y * 0.5), said, ink);
 
-        window.layout =
-            SettingsLayout { frame, tabs, keys: window.keys, found: lines.iter().map(|line| line.id).collect(), rows, problems };
+        window.layout = SettingsLayout {
+            frame,
+            places,
+            place: current.unwrap_or(window.place),
+            heads,
+            found: lines.iter().map(|line| (line.place, line.id)).collect(),
+            rows,
+            menu,
+            problems,
+        };
         self.settings_window = Some(window);
     }
 
@@ -787,4 +1443,19 @@ impl App {
         };
         Some((field.text(), field.is_selected()))
     }
+}
+
+/// A heading or a line of the list.
+enum Block {
+    Head(Place),
+    Line(usize),
+}
+
+/// The arguments a line's command is run with for `value`.
+fn pick_args(param: &str, value: &str, with: Option<(&str, &str)>) -> Value {
+    let mut args = json!({ param: value });
+    if let Some((name, always)) = with {
+        args[name] = json!(always);
+    }
+    args
 }

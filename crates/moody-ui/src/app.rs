@@ -1324,6 +1324,16 @@ impl App {
         Some(pair(self.engine.device()?, self.engine.rate()?, input, in_rate))
     }
 
+    /// The measured round trip of the devices in use, and whether one is being measured.
+    pub(crate) fn round_trip_now(&self) -> (Option<f64>, bool) {
+        (self.latency_pair.as_ref().and_then(|pair| self.machine.round_trip(pair)), self.measuring.is_some())
+    }
+
+    /// The open project's name and its folder; an idea that was never saved has neither.
+    pub(crate) fn project_place(&self) -> Option<(String, PathBuf)> {
+        self.store.as_ref().map(|store| (store.name(), store.dir().to_path_buf()))
+    }
+
     /// `⇧⌘L`: plays bursts of noise, records them, and from how late they come back
     /// works out the round trip of this pair of devices. Recordings are placed with it
     /// from then on (B-7). Needs the input to hear the output: a cable, or a microphone

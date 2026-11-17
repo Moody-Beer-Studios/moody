@@ -28,7 +28,13 @@ pub(crate) enum Shape {
     },
 }
 
+/// The sections the settings window lists the settings under, in its order. The file is
+/// flat and knows nothing of them.
+pub(crate) const SECTIONS: &[&str] = &["Appearance", "Timeline", "Recording", "Files"];
+
 pub(crate) struct SettingDef {
+    /// One of `SECTIONS`.
+    pub section: &'static str,
     pub key: &'static str,
     /// The palette's id for it: `setting.<key>`.
     pub id: &'static str,
@@ -43,8 +49,9 @@ pub(crate) struct SettingDef {
 }
 
 macro_rules! setting {
-    ($key:literal, $title:literal, $doc:literal, text $default:literal) => {
+    ($section:literal, $key:literal, $title:literal, $doc:literal, text $default:literal) => {
         SettingDef {
+            section: $section,
             key: $key,
             id: concat!("setting.", $key),
             label: concat!("Setting: ", $title),
@@ -54,8 +61,9 @@ macro_rules! setting {
             params: &[Param::text("value", $doc, Some($default))],
         }
     };
-    ($key:literal, $title:literal, $doc:literal, one of $choices:expr, $default:literal) => {
+    ($section:literal, $key:literal, $title:literal, $doc:literal, one of $choices:expr, $default:literal) => {
         SettingDef {
+            section: $section,
             key: $key,
             id: concat!("setting.", $key),
             label: concat!("Setting: ", $title),
@@ -65,8 +73,9 @@ macro_rules! setting {
             params: &[Param::text("value", $doc, Some($default))],
         }
     };
-    ($key:literal, $title:literal, $doc:literal, number $min:literal to $max:literal, $default:literal) => {
+    ($section:literal, $key:literal, $title:literal, $doc:literal, number $min:literal to $max:literal, $default:literal) => {
         SettingDef {
+            section: $section,
             key: $key,
             id: concat!("setting.", $key),
             label: concat!("Setting: ", $title),
@@ -79,68 +88,79 @@ macro_rules! setting {
 }
 
 pub(crate) const SETTINGS: &[SettingDef] = &[
-    setting!("theme", "Theme", "The colours of the window: dark, light, or the name of a file in the themes folder", text "dark"),
+    setting!("Appearance", "theme", "Theme", "The colours of the window: dark, light, or the name of a file in the themes folder", text "dark"),
     setting!(
+        "Timeline",
         "snap_distance",
         "Snap distance",
         "How near in points an item edge or the playhead must be to pull a drag onto it",
         number 0.0 to 64.0, 8.0
     ),
     setting!(
+        "Files",
         "autosave_delay",
         "Autosave delay",
         "Seconds after the last change before the project is saved",
         number 0.1 to 600.0, 1.0
     ),
     setting!(
+        "Timeline",
         "glide_grace",
         "Bar move grace",
         "Seconds past a bar line that still count as on it when stepping back by bars while playing",
         number 0.0 to 5.0, 0.5
     ),
     setting!(
+        "Appearance",
         "track_height",
         "Track height",
         "How tall tracks are in a project that has not been zoomed yet, in points",
         number 16.0 to 260.0, 72.0
     ),
     setting!(
+        "Recording",
         "pre_roll_bars",
         "Pre-roll bars",
         "Bars the transport runs in before the take when recording from a standstill; 0 turns pre-roll off",
         number 0.0 to 16.0, 2.0
     ),
     setting!(
+        "Timeline",
         "crossfade_max",
         "Crossfade maximum",
         "Seconds: the longest overlap that is a crossfade. An item moved further over one that plays cuts and mutes what it covers; a trim cuts the item underneath back to it",
         number 0.0 to 2.0, 0.05
     ),
     setting!(
+        "Timeline",
         "automation_follows_items",
         "Automation follows items",
         "Whether moving or copying items along a track takes its automation with them",
         one of &["on", "off"], "on"
     ),
     setting!(
+        "Recording",
         "post_roll",
         "Post-roll",
         "Seconds the input is kept after a take ends, hidden behind its right edge",
         number 0.0 to 10.0, 0.5
     ),
     setting!(
+        "Recording",
         "monitoring",
         "Input monitoring",
         "Whether an armed track plays its input: off (the default; many listen to their interface's direct output), tape (while stopped and once punched in) or always",
         one of &["off", "tape", "always"], "off"
     ),
     setting!(
+        "Recording",
         "group_recorded",
         "Group tracks recorded together",
         "Whether tracks recorded at once, that are in no edit group yet, become one, so that an edit to one is made to all of them",
         one of &["on", "off"], "on"
     ),
     setting!(
+        "Recording",
         "capture_minutes",
         "Capture length",
         "Minutes of each armed track's input kept for Capture (shift+R): a mono track takes 11.5 MB a minute at 48 kHz",
@@ -350,6 +370,9 @@ mod tests {
         keys.sort();
         keys.dedup();
         assert_eq!(keys.len(), SETTINGS.len());
+        // Every setting is in a section the window lists, and no section is empty.
+        assert!(SETTINGS.iter().all(|def| SECTIONS.contains(&def.section)));
+        assert!(SECTIONS.iter().all(|section| SETTINGS.iter().any(|def| def.section == *section)));
         for def in SETTINGS {
             assert_eq!(def.id, format!("setting.{}", def.key));
             assert!(def.label.starts_with("Setting: ") && !def.doc.is_empty() && def.params.len() == 1);
