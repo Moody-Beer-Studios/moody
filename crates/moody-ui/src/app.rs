@@ -1,6 +1,7 @@
 //! The window: owns the session, the engine and the view, and turns keys and pointer
 //! gestures into actions. Nothing here changes the document except through the session.
 
+use crate::audio::rate_text;
 use crate::commands::{GLIDE, repeats, tool_index};
 use crate::field::TextField;
 use crate::import::Onto;
@@ -434,7 +435,6 @@ pub struct App {
     pub(crate) inplace: crate::inplace::InPlaces,
     /// The flatten under way (C-5), while its files are rendered and read.
     pub(crate) flatten: Option<crate::flatten::Flattening>,
-    pub(crate) devices_panel: crate::audio::AudioPanel,
     pub(crate) click: crate::clickedit::ClickPanel,
     /// The MIDI editor: the item it edits, its view, its gesture and the drum maps (`editor/`).
     pub(crate) editor: crate::editor::EditorPanel,
@@ -481,6 +481,9 @@ pub struct App {
 
     started: Instant,
     startup_ms: Option<f32>,
+    /// Where the status line was drawn, and its pieces about the output and the input.
+    status: egui::Rect,
+    status_audio: [Option<egui::Rect>; 2],
     /// How far start-up had come, in ms since the process began, at each of its steps.
     marks: Vec<(&'static str, f32)>,
     /// Whether the plug-ins' loads still wait for the window to be on screen.
@@ -552,7 +555,6 @@ impl App {
             freezes: Default::default(),
             inplace: Default::default(),
             flatten: None,
-            devices_panel: Default::default(),
             click: Default::default(),
             editor: Default::default(),
             files: Default::default(),
@@ -631,6 +633,8 @@ impl App {
             last_wheel: -1.0,
             started,
             startup_ms: None,
+            status: egui::Rect::NOTHING,
+            status_audio: [None; 2],
             marks: vec![("window", window_ms)],
             // A device stepped by a test has no screen to wait for.
             loads_held: audio && !matches!(simulated, Some(Drive::Stepped)),
@@ -657,7 +661,7 @@ impl App {
 
     /// The steps of start-up and when each was done, in ms since the process began. The
     /// last, "shown", is the first frame drawn after the project and the audio output
-    /// were opened: what the status line calls the start.
+    /// were opened: what the settings window calls the start.
     pub fn startup(&self) -> &[(&'static str, f32)] {
         &self.marks
     }
@@ -2491,52 +2495,13 @@ impl App {
         (bars as u64, within)
     }
 
+    /// The status line: what stands in the way and what was just done, then the standing
+    /// state, short. What runs in full is a click away, in the settings window's Audio.
     fn status_line(&mut self, ui: &mut egui::Ui) {
+        self.status_audio = [None; 2];
+        let mut open_audio = false;
         ui.horizontal(|ui| {
-            let load = self.engine.load();
-            let device = match (self.engine.device(), self.engine.rate()) {
-                (Some(name), Some(rate)) => {
-                    format!("{name} · {rate} Hz · load {:.0}% · {} xruns", load.average * 100.0, load.xruns)
-                }
-                // Said below, where it cannot be missed.
-                _ if self.output_missing() => String::new(),
-                _ => "no audio output".into(),
-            };
-            let input = match self.engine.input() {
-                Some((name, rate, channels)) => {
-                    let db = 20.0 * self.input_peak.max(1e-5).log10();
-                    let latency = match self.latency_pair.as_ref().and_then(|p| self.machine.round_trip(p)) {
-                        Some(secs) => format!("round trip {:.1} ms", secs * 1e3),
-                        None => match self.key_label("audio.measure_latency") {
-                            Some(key) => format!("latency not measured ({key})"),
-                            None => "latency not measured".into(),
-                        },
-                    };
-                    // How much a capture would bring back, while it would bring back any.
-                    let held = self.engine.capture_held().max(self.engine.midi_capture_held()).round() as u64;
-                    let capture = match self.key_label("transport.capture") {
-                        Some(key) if held > 0 => format!(" · capture {}:{:02} ({key})", held / 60, held % 60),
-                        _ if held > 0 => format!(" · capture {}:{:02}", held / 60, held % 60),
-                        _ => String::new(),
-                    };
-                    format!(" · in: {name} · {rate} Hz · {channels} ch · {db:.0} dB · {latency}{capture}")
-                }
-                None => String::new(),
-            };
-            let undo = self.session.undo_title().map(|t| format!(" · undo: {t}")).unwrap_or_default();
-            let mut loading = match self.loader.waiting {
-                0 => String::new(),
-                n => format!("loading {n} audio file{} · ", if n == 1 { "" } else { "s" }),
-            };
             let plugins = self.plugins.loading();
-            if let Some((n, of)) = plugins {
-                loading = format!("Loading plug-ins: {n} of {of} · {loading}");
-            }
-            let text = format!(
-                "{loading}{device}{input}{undo} · ui {:.1} ms · start {:.0} ms",
-                self.cpu_ms,
-                self.startup_ms.unwrap_or(0.0)
-            );
             // What stands in the way of hearing and recording, in the record colour, first.
             let mut notices = Vec::new();
             if self.output_missing() {
@@ -2567,8 +2532,8 @@ impl App {
                 ui.separator();
             }
             // What was just done, and what is wrong with the files, before the standing
-            // state: that is the longest, and gives way at the right edge when the line is
-            // full, so a message is never pushed out of the window.
+            // state: that gives way at the right edge when the line is full, its last
+            // piece first, so a message is never pushed out of the window.
             let mut said = Vec::new();
             if !self.message.is_empty() {
                 said.push(egui::RichText::new(&self.message).color(self.theme.text).size(11.0));
@@ -2588,10 +2553,95 @@ impl App {
                 ui.label(text);
                 ui.separator();
             }
-            // With the device said in a notice, nothing goes before the first separator.
-            let text = text.trim_start_matches(" · ");
-            ui.add(egui::Label::new(egui::RichText::new(text).color(self.theme.dim).monospace().size(11.0)).truncate());
+
+            // The standing state, a piece each; those of the devices open Audio.
+            let (font, dim) = (egui::FontId::monospace(11.0), self.theme.dim);
+            let plain = |text: String| egui::text::LayoutJob::simple_singleline(text, font.clone(), dim);
+            let mut pieces: Vec<(egui::text::LayoutJob, Option<usize>)> = Vec::new();
+            let files = match self.loader.waiting {
+                0 => None,
+                n => Some(format!("loading {n} audio file{}", if n == 1 { "" } else { "s" })),
+            };
+            let loading = plugins.map(|(n, of)| format!("Loading plug-ins: {n} of {of}")).into_iter().chain(files);
+            pieces.extend(loading.map(|text| (plain(text), None)));
+            let load = self.engine.load();
+            match (self.engine.device(), self.engine.rate()) {
+                (Some(name), Some(rate)) => {
+                    let mut job = plain(format!("{name} {} kHz · {:.0}%", rate_text(rate), load.average * 100.0));
+                    // Only when there are any: then they are what to look at.
+                    if load.xruns > 0 {
+                        let xruns = format!("{} xrun{}", load.xruns, if load.xruns == 1 { "" } else { "s" });
+                        job.append(" · ", 0.0, egui::TextFormat::simple(font.clone(), dim));
+                        job.append(&xruns, 0.0, egui::TextFormat::simple(font.clone(), self.theme.armed));
+                    }
+                    pieces.push((job, Some(0)));
+                }
+                // Said above, where it cannot be missed.
+                _ if self.output_missing() => {}
+                _ => pieces.push((plain("no audio output".into()), Some(0))),
+            }
+            if let Some((name, rate, _)) = self.engine.input() {
+                // Its rate only when it is not the output's: then it is converted.
+                let own = match Some(rate) == self.engine.rate() {
+                    true => String::new(),
+                    false => format!(" {} kHz", rate_text(rate)),
+                };
+                // The latency only while it is not measured: that is a thing to do.
+                let latency = match (self.round_trip_now().0, self.key_label("audio.measure_latency")) {
+                    (Some(_), _) => String::new(),
+                    (None, Some(key)) => format!(" · latency not measured ({key})"),
+                    (None, None) => " · latency not measured".into(),
+                };
+                pieces.push((plain(format!("in: {name}{own} {:.0} dB{latency}", self.input_db())), Some(1)));
+                // How much a capture would bring back, while it would bring back any.
+                let held = self.engine.capture_held().max(self.engine.midi_capture_held()).round() as u64;
+                if held > 0 {
+                    let key = self.key_label("transport.capture").map(|key| format!(" ({key})")).unwrap_or_default();
+                    pieces.push((plain(format!("capture {}:{:02}{key}", held / 60, held % 60)), None));
+                }
+            }
+            if let Some(title) = self.session.undo_title() {
+                pieces.push((plain(format!("undo: {title}")), None));
+            }
+            let pressed = ui.input(|i| i.pointer.primary_pressed());
+            for (n, (job, audio)) in pieces.into_iter().enumerate() {
+                // No room for more than a stump of it: it and what follows give way.
+                if ui.available_width() < 48.0 {
+                    break;
+                }
+                if n > 0 {
+                    ui.add(egui::Label::new(egui::RichText::new("·").color(dim).monospace().size(11.0)).selectable(false));
+                }
+                let label = egui::Label::new(job).truncate().selectable(false);
+                match audio {
+                    None => {
+                        ui.add(label);
+                    }
+                    Some(which) => {
+                        let piece = ui.add(label.sense(egui::Sense::click()));
+                        let piece = piece
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text("Audio devices, and what runs now");
+                        self.status_audio[which] = Some(piece.rect);
+                        open_audio |= pressed && piece.contains_pointer();
+                    }
+                }
+            }
         });
+        // Not under the palette, a menu or the settings window: a press there closes them.
+        if open_audio && self.palette.is_none() && self.context.is_none() && self.settings_window.is_none() {
+            self.open_settings_at(crate::settingswindow::Place::Audio);
+        }
+    }
+
+    /// The input's level as the status line and the settings window say it, in dB.
+    pub(crate) fn input_db(&self) -> f32 {
+        20.0 * self.input_peak.max(1e-5).log10()
+    }
+
+    /// What a frame costs and how long the start took, in ms: said in the settings window.
+    pub(crate) fn diagnostics(&self) -> (f32, f32) {
+        (self.cpu_ms, self.startup_ms.unwrap_or(0.0))
     }
 }
 
@@ -2668,6 +2718,11 @@ pub struct Layout {
     pub foot: Option<egui::Rect>,
     /// Where the Editor's parts are, while the lower zone shows it.
     pub editor: Option<crate::editor::EditorLayout>,
+    /// The status line at the foot of the window, and where it says what plays and what
+    /// is recorded from: a click on either opens the settings window on Audio.
+    pub status: egui::Rect,
+    pub status_output: Option<egui::Rect>,
+    pub status_input: Option<egui::Rect>,
 }
 
 impl App {
@@ -2723,6 +2778,9 @@ impl App {
             automation: self.auto_rows(self.lanes),
             foot: self.foot_rect(),
             editor: self.editor_layout(),
+            status: self.status,
+            status_output: self.status_audio[0],
+            status_input: self.status_audio[1],
         }
     }
 
@@ -2807,9 +2865,10 @@ impl App {
         egui::Panel::top("bar")
             .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(8.0))
             .show(ui, |ui| self.top_bar(ui));
-        egui::Panel::bottom("status")
+        let status = egui::Panel::bottom("status")
             .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(6.0))
             .show(ui, |ui| self.status_line(ui));
+        self.status = status.response.rect;
         // Only the panel shown has a place this frame.
         self.zone.clear();
         if let Some(lower) = self.lower {

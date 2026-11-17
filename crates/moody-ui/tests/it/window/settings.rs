@@ -8,8 +8,7 @@ use moody_ui::SettingsRow;
 
 /// The line of the open settings window for a setting or an action, which must be in sight.
 fn row(rig: &Rig, id: &str) -> SettingsRow {
-    let layout = rig.app.settings_layout().expect("the settings window is open");
-    layout.rows.iter().find(|row| row.id == id).unwrap_or_else(|| panic!("{id} is not in sight: {:?}", layout.found)).clone()
+    rig.settings_row(id)
 }
 
 /// Everything the window lists, in its order.
@@ -30,8 +29,7 @@ fn place(rig: &Rig) -> &'static str {
 
 /// A click on a place in the column at the left.
 fn show(rig: &mut Rig, place: &str) {
-    let rect = rig.app.settings_layout().unwrap().place_rect(place).unwrap_or_else(|| panic!("there is no place {place}"));
-    rig.click(rect.center(), NONE);
+    rig.settings_show(place);
 }
 
 /// The headings in sight, as their places are called.
@@ -41,10 +39,7 @@ fn heads(rig: &Rig) -> Vec<&'static str> {
 
 /// Opens the list of a line and clicks the choice that reads `title`.
 fn choose(rig: &mut Rig, id: &str, title: &str) {
-    rig.click(row(rig, id).control.center(), NONE);
-    let menu = rig.app.settings_layout().unwrap().menu.clone();
-    let choice = menu.iter().find(|(_, said)| said == title).unwrap_or_else(|| panic!("{title} is not offered: {menu:?}"));
-    rig.click(choice.0.center(), NONE);
+    rig.settings_choose(id, title);
 }
 
 /// The titles of the open list of choices.
@@ -149,6 +144,54 @@ fn a_search_finds_settings_by_name_and_by_their_explanation() {
     assert!(place(&rig) == "Keys" && found(&rig).len() > 100);
     rig.text("cmd+s");
     assert_eq!(found_in(&rig, "Keys").first(), Some(&"project.save"));
+}
+
+#[test]
+fn the_search_of_the_settings_window_wants_every_word_as_it_is_typed_and_ranks_names_first() {
+    let mut rig = Rig::with_devices("settings-window-strict", vec![], vec![SimSpec::new("Speakers", 2, 2)]);
+    rig.key(Key::Comma, CMD);
+    rig.text("rate");
+    // The letters in a row, not scattered: "Group tracks recorded together" has them
+    // only apart, "Move tempo change" not at all.
+    assert_eq!(found_in(&rig, "Recording"), [""; 0]);
+    assert_eq!(found_in(&rig, "Audio"), ["audio.rate", "audio.latency"], "its name, then its explanation: \"at this rate\"");
+    // A name before another name of an action ("sample rate", of Audio devices…).
+    assert_eq!(found_in(&rig, "Keys"), ["audio.set_rate", "project.set_rate", "audio.panel"]);
+    assert_eq!(found_in(&rig, "Project"), ["project.rate"]);
+    assert_eq!(found(&rig).len(), 6);
+    // Inside a word of an explanation it is not found: "calibrate" is not a rate.
+    assert!(!found(&rig).contains(&"audio.measure_latency") && !found(&rig).contains(&"tempo.move"));
+
+    // Two words: both, in any order, each where it stands.
+    rig.key(Key::Backspace, CMD);
+    rig.text("rate sample");
+    assert_eq!(found(&rig), ["audio.rate", "audio.set_rate", "project.set_rate", "audio.panel", "project.rate"]);
+    rig.key(Key::Backspace, CMD);
+    rig.text("buffer size");
+    assert_eq!(found(&rig), ["audio.buffer", "audio.set_buffer", "audio.panel"]);
+    rig.key(Key::Backspace, CMD);
+    rig.text("rate qqq");
+    assert_eq!(found(&rig), [""; 0]);
+
+    // The start of a word of the name, then elsewhere in it, then the id, then the rest.
+    rig.key(Key::Backspace, CMD);
+    rig.text("roll");
+    let keys = found_in(&rig, "Keys");
+    assert_eq!(keys.first(), Some(&"view.toggle_editor"), "the piano roll, by another name: {keys:?}");
+    assert_eq!(found_in(&rig, "Recording"), ["pre_roll_bars", "post_roll"]);
+    rig.key(Key::Backspace, CMD);
+    rig.text("mute");
+    let keys = found_in(&rig, "Keys");
+    let at = |id: &str| keys.iter().position(|key| *key == id).unwrap_or_else(|| panic!("{id} is not found: {keys:?}"));
+    assert!(at("item.toggle_mute") < at("lanes.clean_up"), "a name before another name: {keys:?}");
+    // The palette still finds by letters in their order.
+    rig.key(Key::Backspace, CMD);
+    rig.text("sic");
+    assert!(!found(&rig).contains(&"item.split_at_cursor"));
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::K, CMD);
+    rig.text("sic");
+    assert!(rig.app.palette().unwrap().contains(&"item.split_at_cursor"));
 }
 
 #[test]
@@ -438,7 +481,7 @@ fn a_search_shows_what_it_finds_in_every_place_under_their_headings() {
     // The name of a place finds all of it.
     rig.key(Key::Backspace, CMD);
     rig.text("audio");
-    assert_eq!(found_in(&rig, "Audio").len(), 7);
+    assert_eq!(found_in(&rig, "Audio").len(), 11);
     // Without the search the place that was shown is shown again.
     rig.key(Key::Backspace, CMD);
     assert_eq!((place(&rig), heads(&rig)), ("Appearance", vec!["Appearance"]));
@@ -451,16 +494,16 @@ fn the_audio_place_chooses_the_devices_as_the_commands_do_and_this_machine_remem
     let mut rig = Rig::with_devices(test, vec![], devices);
     rig.key(Key::Comma, CMD);
     show(&mut rig, "Audio");
-    assert_eq!(
-        found(&rig),
-        ["audio.output", "audio.input", "audio.rate", "audio.buffer", "audio.latency", "audio.midi_inputs", "audio.midi_outputs"]
-    );
+    let devices =
+        ["audio.output", "audio.input", "audio.rate", "audio.buffer", "audio.latency", "audio.midi_inputs", "audio.midi_outputs"];
+    assert_eq!(found(&rig)[..4], ["audio.now.output", "audio.now.load", "audio.now.input", "audio.now.window"]);
+    assert_eq!(found(&rig)[4..], devices);
     // The heading says whose these are.
     let heading = rig.texts_in(rig.app.settings_layout().unwrap().heads[0].1);
     assert_eq!(heading, ["Audio", "This machine's, in every project: kept in settings.json, apart from your settings"]);
     let output = row(&rig, "audio.output");
     assert!(output.value == "System default" && !output.changed);
-    assert!(line(&rig, "audio.output").iter().any(|said| said.starts_with("Playing on Speakers · 48000 Hz · 2 outputs")));
+    assert!(row(&rig, "audio.now.output").value.starts_with("Speakers · 48 kHz · 2 outputs"));
 
     // The list is the palette's for the command, and a click on a device takes it.
     rig.click(output.control.center(), NONE);
@@ -471,12 +514,13 @@ fn the_audio_place_chooses_the_devices_as_the_commands_do_and_this_machine_remem
     assert_eq!(rig.app.output_device_in_use(), Some(("Helix".into(), 8)));
     let output = row(&rig, "audio.output");
     assert!(output.value == "Helix" && output.changed && output.reset.is_some());
-    assert!(line(&rig, "audio.output").iter().any(|said| said.starts_with("Playing on Helix · 48000 Hz · 8 outputs")));
+    assert!(row(&rig, "audio.now.output").value.starts_with("Helix · 48 kHz · 8 outputs"));
     choose(&mut rig, "audio.input", "Quad");
     choose(&mut rig, "audio.rate", "48 kHz");
     // From the keyboard: Enter opens the list of the highlighted line, the arrows move in
     // it and Enter takes one; what is typed meanwhile is not searched for.
-    rig.click(row(&rig, "audio.buffer").rect.left_center() + vec2(40.0, 0.0), NONE);
+    let buffer = row(&rig, "audio.buffer");
+    rig.click(pos2(buffer.rect.left() + 40.0, buffer.control.center().y), NONE);
     rig.key(Key::Enter, NONE);
     assert_eq!(offered(&rig)[..3], ["The device's own", "32 frames", "64 frames"]);
     for _ in 0..5 {

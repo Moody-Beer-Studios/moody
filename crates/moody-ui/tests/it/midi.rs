@@ -214,11 +214,14 @@ fn a_recorded_midi_item_is_drawn_as_notes_with_its_name() {
 }
 
 #[test]
-fn the_audio_panel_lists_the_midi_ports() {
+fn the_settings_window_s_audio_lists_the_midi_ports() {
     let mut rig = instrument("midi-audio-panel");
     rig.app.run_menu("audio.panel");
     rig.frame(vec![], NONE);
-    let panel = rig.app.audio_layout().expect("the Audio panel shows");
-    let texts = rig.texts_in(panel.midi_panel);
-    assert_eq!(texts, ["MIDI ports", KEYS, "in", moody_engine::SIM_OUTPUT, "out"]);
+    // They are under the devices: the last lines of the place.
+    for _ in 0..12 {
+        rig.key(Key::ArrowDown, NONE);
+    }
+    assert_eq!(rig.texts_in(rig.settings_row("audio.midi_inputs").rect), ["MIDI inputs", KEYS]);
+    assert_eq!(rig.texts_in(rig.settings_row("audio.midi_outputs").rect), ["MIDI outputs", moody_engine::SIM_OUTPUT]);
 }

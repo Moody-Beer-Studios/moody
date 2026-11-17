@@ -492,6 +492,14 @@ impl Engine {
         self.sim.as_mut().is_some_and(|sim| sim.remove(name))
     }
 
+    /// Counts a dropout on the simulated device, which has none of its own: for what the
+    /// window says of them.
+    pub fn sim_xrun(&mut self) {
+        if self.sim.is_some() {
+            self.stats.xrun();
+        }
+    }
+
     /// Makes the simulated devices these, the first the system's default.
     pub fn sim_set_devices(&mut self, devices: Vec<SimSpec>) {
         if let Some(sim) = &mut self.sim {

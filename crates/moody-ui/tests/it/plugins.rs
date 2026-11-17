@@ -395,7 +395,7 @@ fn a_plugin_that_is_loading_says_so_on_its_strip_its_panel_and_the_status_line()
     assert!(params.editor.is_none() && params.plugin_rows.is_empty(), "no controls while it loads");
     assert_eq!(rig.texts_in(params.rect)[2..], ["Loading Test Gain…", "Its slot passes the sound through until then."]);
     let status = |rig: &Rig| rig.texts().into_iter().map(|(_, t)| t).filter(|t| t.contains("plug-in")).collect::<Vec<_>>();
-    assert!(status(&rig)[0].starts_with("Loading plug-ins: 1 of 1 · "), "{:?}", status(&rig));
+    assert_eq!(status(&rig)[0], "Loading plug-ins: 1 of 1", "{:?}", status(&rig));
     // Played meanwhile, the status line says that it is not heard.
     rig.key(Key::Space, NONE);
     assert!(status(&rig).contains(&"1 plug-in still loading — its slot plays dry".to_string()), "{:?}", status(&rig));

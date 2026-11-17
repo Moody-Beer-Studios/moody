@@ -56,6 +56,11 @@ impl Stats {
         self.lost.store(true, Relaxed);
     }
 
+    /// Counts a dropout the device reported.
+    pub(crate) fn xrun(&self) {
+        self.xruns.fetch_add(1, Relaxed);
+    }
+
     /// Counts one callback of `frames` that took `ns`.
     pub(crate) fn count(&self, frames: u64, ns: u64) {
         self.calls.fetch_add(1, Relaxed);
@@ -133,7 +138,7 @@ impl Output {
         };
         let on_error = move |e: cpal::Error| {
             if e.kind() == cpal::ErrorKind::Xrun {
-                stats.xruns.fetch_add(1, Relaxed);
+                stats.xrun();
             } else {
                 // Anything else means the stream is gone or about to be.
                 stats.lose();

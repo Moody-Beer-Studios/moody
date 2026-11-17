@@ -19,8 +19,6 @@ pub(crate) enum Lower {
     Mixer,
     /// The Render panel (`render.rs`).
     Render,
-    /// The devices (`audio.rs`).
-    Audio,
     /// The Click panel (`clickedit.rs`).
     Click,
     /// The Media panel (`mediapanel.rs`).
@@ -30,14 +28,13 @@ pub(crate) enum Lower {
 }
 
 impl Lower {
-    pub const ALL: [Lower; 6] = [Lower::Mixer, Lower::Render, Lower::Audio, Lower::Click, Lower::Media, Lower::Editor];
+    pub const ALL: [Lower; 5] = [Lower::Mixer, Lower::Render, Lower::Click, Lower::Media, Lower::Editor];
 
     /// As the view file keeps it.
     pub fn name(self) -> &'static str {
         match self {
             Lower::Mixer => "mixer",
             Lower::Render => "render",
-            Lower::Audio => "audio",
             Lower::Click => "click",
             Lower::Media => "media",
             Lower::Editor => "editor",
@@ -289,7 +286,6 @@ impl App {
         match lower {
             Lower::Mixer => self.mixer(ui, &painter, zone),
             Lower::Render => self.render_panel(ui, &painter, zone),
-            Lower::Audio => self.audio_panel(ui, &painter, zone),
             Lower::Click => self.click_panel(ui, &painter, zone),
             Lower::Media => self.media_panel(ui, &painter, zone),
             Lower::Editor => self.editor_panel(ui, &painter, zone),

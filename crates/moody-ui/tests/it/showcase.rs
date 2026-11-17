@@ -1217,14 +1217,19 @@ fn storyboard(s: &mut Show) {
 
     // ---- devices, outputs and the monitor section
     s.scene("Devices, outputs, monitoring");
-    s.say("The Audio panel: choose the interface, with eight outputs");
+    s.say("Audio, in the settings window: choose the interface, with eight outputs");
     s.cmd(Key::K, "⌘K");
     s.type_text("audio devices");
     s.key(Key::Enter, "Return");
     s.hold(0.6);
-    let interface = s.rig.app.audio_layout().expect("the Audio panel is shown").output(Some("Studio Interface")).unwrap();
+    let output = s.rig.settings_row("audio.output").control;
+    s.click(output.center());
+    s.hold(0.5);
+    let menu = s.rig.app.settings_layout().expect("the settings window is shown").menu.clone();
+    let interface = menu.iter().find(|(_, title)| title == "Studio Interface").expect("the interface is offered").0;
     s.click(interface.center());
     s.hold(1.4);
+    s.key(Key::Escape, "Esc");
     s.say("The click goes to outputs 3–4, for the drummer's headphones");
     s.cmd(Key::Num1, "⌘1");
     let click = s.rig.tracks().iter().find(|t| t.is_click()).expect("a click track").props.name.clone();

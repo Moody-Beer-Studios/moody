@@ -229,7 +229,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     command(
         "audio.panel",
         "Audio devices…",
-        "audio settings, interface, output device, input device, sample rate, buffer size, preferences, lower zone",
+        "audio settings, interface, output device, input device, sample rate, buffer size, preferences, load, xruns",
     ),
     with(
         "audio.choose_output",

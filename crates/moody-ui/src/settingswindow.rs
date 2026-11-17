@@ -6,7 +6,7 @@
 
 use crate::app::App;
 use crate::audio::rate_text;
-use crate::commands::{COMMANDS, Entry, fuzzy, words};
+use crate::commands::{COMMANDS, Entry};
 use crate::field::TextField;
 use crate::keymap::{self, Chord, is_modifier};
 use crate::palette::Choice;
@@ -31,6 +31,8 @@ const HEADING_H: f32 = 56.0;
 const ROW_H: f32 = 28.0;
 /// A line of an open list of choices.
 const CHOICE_H: f32 = 24.0;
+/// The name of a group of a place's lines.
+const GROUP_H: f32 = 26.0;
 const FOOT_H: f32 = 26.0;
 const PROBLEM_H: f32 = 18.0;
 /// How many problems of the files are shown before "and n more".
@@ -38,6 +40,8 @@ const PROBLEMS: usize = 3;
 const PAD: f32 = 16.0;
 /// The room at the right of a line for its value and what puts it back.
 const CONTROLS_W: f32 = 250.0;
+/// The room a line that only tells keeps for its name.
+const TOLD_NAME_W: f32 = 150.0;
 
 /// A place of the settings window, as its left column lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,6 +227,8 @@ struct Line {
     doc: String,
     /// Other words a search finds it under.
     also: &'static str,
+    /// The group of its place it is of, named over the group's first line; "" for none.
+    group: &'static str,
     value: String,
     /// The value as the command takes it, for a line that opens a list.
     raw: String,
@@ -255,6 +261,7 @@ impl Line {
             title,
             doc,
             also,
+            group: "",
             value,
             raw: String::new(),
             default: String::new(),
@@ -283,6 +290,15 @@ impl SettingsWindow {
 }
 
 impl App {
+    /// Opens the settings window on `place`, or shows it there when it is open.
+    pub(crate) fn open_settings_at(&mut self, place: Place) {
+        self.open_settings();
+        if let Some(window) = &mut self.settings_window {
+            window.query = TextField::default();
+            window.show(place);
+        }
+    }
+
     pub(crate) fn open_settings(&mut self) {
         if self.settings_window.is_some() {
             return;
@@ -320,7 +336,7 @@ impl App {
     }
 
     /// The actions, commands and macros `query` finds by title, id, another name or their
-    /// key ("cmd+s"), best first.
+    /// key ("cmd+s"), best first: as `strict` reads it, not the palette's looser way.
     fn keys_found(&self, query: &str) -> Vec<Entry> {
         let listed = self.entries().into_iter().filter(|e| settings::by_id(e.id).is_none() && !e.id.starts_with(SET_LINE));
         let entries: Vec<Entry> = listed.chain(self.entry_of("palette.open")).collect();
@@ -328,15 +344,14 @@ impl App {
             return entries;
         }
         let score = |entry: &Entry| {
-            let named = fuzzy(query, entry.title).max(fuzzy(query, entry.id).map(|score| score - 5));
-            let others = entry.also.split(',').map(str::trim).filter(|other| !other.is_empty());
-            let other = others.filter_map(|other| Some(fuzzy(query, other)? - 3)).max();
             let key = self.keymap.shown(entry.id).map(|(chord, _)| chord.spec());
-            let keyed = key.and_then(|key| match key == query {
-                true => Some(200),
-                false => (query.len() >= 3 && key.contains(query)).then_some(60),
-            });
-            named.max(other).max(keyed)
+            // The key itself, typed whole, is what was meant.
+            if key.as_deref() == Some(query) {
+                return Some(EXACT);
+            }
+            // Part of a key only from three letters on: "s" is in most of them.
+            let key = key.filter(|_| query.len() >= 3).unwrap_or_default();
+            strict(query, entry.title, entry.id, &[entry.also, &key])
         };
         let mut found: Vec<(i32, usize, Entry)> =
             entries.into_iter().enumerate().filter_map(|(n, entry)| Some((score(&entry)?, n, entry))).collect();
@@ -356,6 +371,7 @@ impl App {
                 title: def.title(),
                 doc: def.doc.to_string(),
                 also: "",
+                group: "",
                 changed: value != default,
                 value,
                 raw: String::new(),
@@ -385,6 +401,7 @@ impl App {
                 title: entry.title,
                 doc: String::new(),
                 also: "",
+                group: "",
                 value: shown(now).unwrap_or_default(),
                 raw: String::new(),
                 default: shown(default).unwrap_or_else(|| "no key".into()),
@@ -398,32 +415,76 @@ impl App {
         self.keys_found(query).into_iter().map(line).collect()
     }
 
-    /// The audio devices as the Audio panel and the `audio.` commands have them: each
-    /// line is changed by running its command.
+    /// What runs now: the device that plays and what it costs, the input, and what the
+    /// window itself costs. Only told; it is read again every frame the place shows.
+    fn now_lines(&self) -> Vec<Line> {
+        let told = |id, title, value: String| Line {
+            group: "Now",
+            ..Line::of(Place::Audio, id, "", title, String::new(), value, Kind::Told)
+        };
+        let khz = |rate: u32| format!("{} kHz", rate_text(rate));
+        let count = |n: u16, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+        let load = self.engine.load();
+        let output = match (self.engine.device(), self.engine.rate(), self.engine.channels()) {
+            (Some(name), Some(rate), Some(channels)) => {
+                let buffer = if load.buffer > 0 { format!(" · buffer {} frames", load.buffer) } else { String::new() };
+                format!("{name} · {} · {}{buffer}", khz(rate), count(channels, "output"))
+            }
+            _ if self.engine.opening() => "Opening…".into(),
+            _ if self.engine.output_missing() => "None: waiting for a device".into(),
+            _ => "None".into(),
+        };
+        let xruns = match load.xruns {
+            0 => "no xruns".to_string(),
+            1 => "1 xrun".to_string(),
+            n => format!("{n} xruns"),
+        };
+        let input = match self.engine.input() {
+            Some((name, rate, channels)) => {
+                let round_trip = self.round_trip_now().0.map(|secs| format!(" · round trip {:.1} ms", secs * 1e3));
+                let level = format!("{:.0} dB", self.input_db());
+                format!("{name} · {} · {} · {level}{}", khz(rate), count(channels, "input"), round_trip.unwrap_or_default())
+            }
+            None if self.engine.input_missing() => "Not connected: waiting for it".into(),
+            None => "Opens when a track is armed".into(),
+        };
+        let (ui, start) = self.diagnostics();
+        vec![
+            told("audio.now.output", "Playing on", output),
+            told("audio.now.load", "Load", format!("{:.0}% · {xruns}", load.average * 100.0)),
+            told("audio.now.input", "Recording from", input),
+            told("audio.now.window", "Window", format!("ui {ui:.1} ms · start {start:.0} ms")),
+        ]
+    }
+
+    /// The audio devices as the `audio.` commands have them: each line is changed by
+    /// running its command. Before them, what runs now.
     fn audio_lines(&self) -> Vec<Line> {
         let choice = self.engine.choice().clone();
-        let status = self.audio_status();
-        let said = |n: usize| status.get(n).map_or_else(String::new, |(line, _)| line.clone());
         let pick = |command, param, reset| Kind::Pick { command, param, reset, with: None };
-        let line = |id, tag, title, doc: String, value: String, kind| Line::of(Place::Audio, id, tag, title, doc, value, kind);
+        let line = |id, tag, title, doc: String, value: String, kind| Line {
+            group: "Devices",
+            ..Line::of(Place::Audio, id, tag, title, doc, value, kind)
+        };
         let device = |name: &Option<String>| name.clone().unwrap_or_else(|| "System default".into());
         let own = |value: Option<String>| value.unwrap_or_else(|| "Device's own".into());
         let raw = |value: Option<String>, none: &str| value.unwrap_or_else(|| none.to_string());
 
-        let playing = [said(0)].into_iter().chain(self.audio_notices()).collect::<Vec<_>>().join("\n");
+        // Why what plays is not what was chosen, under the choice.
         let output = line(
             "audio.output",
             "audio.choose_output",
             "Output device",
-            playing,
+            self.audio_notices().join("\n"),
             device(&choice.output),
             pick("audio.choose_output", "device", "default"),
         );
+        let gone = if self.engine.input_missing() { "Not connected: Moody waits for it" } else { "" };
         let input = line(
             "audio.input",
             "audio.choose_input",
             "Input device",
-            said(1),
+            gone.into(),
             device(&choice.input),
             pick("audio.choose_input", "device", "default"),
         );
@@ -471,7 +532,7 @@ impl App {
         };
         let midi_in = line("audio.midi_inputs", "", "MIDI inputs", names(&ports.inputs), String::new(), Kind::Told);
         let midi_out = line("audio.midi_outputs", "", "MIDI outputs", names(&ports.outputs), String::new(), Kind::Told);
-        vec![
+        let devices = vec![
             output.picked(raw(choice.output.clone(), "default"), "System default", choice.output.is_some()),
             input.picked(raw(choice.input.clone(), "default"), "System default", choice.input.is_some()),
             rate.picked(raw(choice.rate.map(|rate| rate.to_string()), "own"), "Device's own", choice.rate.is_some()),
@@ -479,7 +540,8 @@ impl App {
             latency,
             midi_in,
             midi_out,
-        ]
+        ];
+        self.now_lines().into_iter().chain(devices).collect()
     }
 
     /// What the document holds as settings of the project, not as its content.
@@ -531,8 +593,8 @@ impl App {
         ]
     }
 
-    /// The lines of `place` that `query` finds by name, by what is written beside it, by
-    /// a word of their explanation or by the name of the place, best first; all of them
+    /// The lines of `place` that `query` finds by name, by what is written beside it, in
+    /// their explanation or by the name of the place, best first (`strict`); all of them
     /// in their own order when nothing is typed.
     fn place_lines(&self, place: Place, query: &str) -> Vec<Line> {
         let lines = match place {
@@ -544,15 +606,9 @@ impl App {
         if query.is_empty() {
             return lines;
         }
-        let score = |line: &Line| {
-            let named = fuzzy(query, line.title).max(fuzzy(query, line.tag).map(|score| score - 5));
-            let others = line.also.split(',').map(str::trim).filter(|other| !other.is_empty());
-            let other = others.filter_map(|other| Some(fuzzy(query, other)? - 3)).max();
-            let told = words(query, &line.doc).map(|score| score - 3);
-            // "audio" finds all of Audio.
-            let placed = (query.len() >= 3 && place.name().to_lowercase().starts_with(query)).then_some(10);
-            named.max(other).max(told).max(placed)
-        };
+        // "audio" finds all of Audio.
+        let placed = if query.len() >= 3 { place.name() } else { "" };
+        let score = |line: &Line| strict(query, line.title, line.tag, &[line.also, &line.doc, placed]);
         let mut found: Vec<(i32, usize, Line)> =
             lines.into_iter().enumerate().filter_map(|(n, line)| Some((score(&line)?, n, line))).collect();
         found.sort_by_key(|(score, n, _)| (-score, *n));
@@ -1024,6 +1080,10 @@ impl App {
             if searching && (n == 0 || lines[n - 1].place != line.place) {
                 blocks.push(Block::Head(line.place));
             }
+            // A place's groups are named while it shows whole, not among what was found.
+            if !searching && !line.group.is_empty() && (n == 0 || lines[n - 1].group != line.group) {
+                blocks.push(Block::Group(line.group));
+            }
             blocks.push(Block::Line(n));
         }
         let text_w = list.width() - 2.0 * PAD - CONTROLS_W - 12.0;
@@ -1033,6 +1093,7 @@ impl App {
             .collect();
         let heights = blocks.iter().map(|block| match block {
             Block::Head(_) => HEADING_H,
+            Block::Group(_) => GROUP_H,
             Block::Line(n) => docs[*n].as_ref().map_or(ROW_H, |doc| 10.0 + 18.0 + doc.size().y + 10.0),
         });
         let spans = Spans::stacked(heights, 0.0, 0.0);
@@ -1083,6 +1144,12 @@ impl App {
                     );
                     painter.text(pos2(left + 6.0, rect.top() + 43.0), Align2::LEFT_CENTER, place.kept(), small.clone(), t.dim);
                     heads.push((place, rect));
+                    continue;
+                }
+                Block::Group(name) => {
+                    let at = pos2(left + 6.0, rect.bottom() - 9.0);
+                    let name = painter.text(at, Align2::LEFT_CENTER, name, small.clone(), t.faint);
+                    painter.line_segment([pos2(name.right() + 8.0, at.y), pos2(right - 6.0, at.y)], Stroke::new(1.0, t.line));
                     continue;
                 }
                 Block::Line(n) => n,
@@ -1201,7 +1268,9 @@ impl App {
             let mut x = if control.is_positive() { control.left() - 8.0 } else { edge };
             // What a line only tells, or tells beside its button.
             if matches!(line.kind, Kind::Run { .. } | Kind::Told) && !line.value.is_empty() {
-                let value = scroll::fitted(&painter, &line.value, body.clone(), t.text, CONTROLS_W - 80.0);
+                // What is only told has the line to itself, but for its name.
+                let room = if matches!(line.kind, Kind::Told) { right - left - TOLD_NAME_W } else { CONTROLS_W - 80.0 };
+                let value = scroll::fitted(&painter, &line.value, body.clone(), t.text, room);
                 let at = pos2(x - 2.0 - value.size().x, mid - value.size().y * 0.5);
                 painter.galley(at, value, t.text);
                 x = at.x - 8.0;
@@ -1445,9 +1514,40 @@ impl App {
     }
 }
 
-/// A heading or a line of the list.
+/// What a key typed whole scores: above any name.
+const EXACT: i32 = 1000;
+
+/// How well `query` (lower case) finds a line. Every word of it must stand somewhere as
+/// it is typed, letter after letter: at the start of a word of the name is best, then
+/// elsewhere in the name, then in the id, then at the start of a word of `others` (other
+/// names, the explanation). The palette's letters-in-order found "rate" in "Group tracks
+/// recorded together"; inside a word of an explanation it is still in "calibrate".
+fn strict(query: &str, name: &str, id: &str, others: &[&str]) -> Option<i32> {
+    let (name, id) = (name.to_lowercase(), id.to_lowercase());
+    let others: Vec<String> = others.iter().map(|other| other.to_lowercase()).collect();
+    let starts = |text: &str, word: &str| {
+        text.match_indices(word).any(|(at, _)| text[..at].chars().next_back().is_none_or(|before| !before.is_alphanumeric()))
+    };
+    let word = |word: &str| {
+        if starts(&name, word) {
+            Some(4)
+        } else if name.contains(word) {
+            Some(3)
+        } else if id.contains(word) {
+            Some(2)
+        } else {
+            others.iter().any(|other| starts(other, word)).then_some(1)
+        }
+    };
+    let mut words = query.split_whitespace().peekable();
+    words.peek()?;
+    words.map(word).sum()
+}
+
+/// A heading, the name of a group or a line of the list.
 enum Block {
     Head(Place),
+    Group(&'static str),
     Line(usize),
 }
 

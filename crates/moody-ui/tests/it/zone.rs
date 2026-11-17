@@ -5,7 +5,6 @@
 
 use crate::rig::*;
 use eframe::egui::{Key, vec2};
-use moody_engine::SimSpec;
 use moody_engine::render::{Range, Source};
 use serde_json::json;
 
@@ -116,13 +115,6 @@ fn every_panel_of_the_lower_zone_keeps_its_text_inside_the_zone_at_any_height() 
     rig.app.run_menu("media.panel");
     assert!(rig.app.media_shown());
     keeps_to_its_room(&mut rig, "the Media panel");
-
-    // Devices, enough of them that the lists scroll.
-    let mut devices = vec![SimSpec::new("Speakers", 2, 2), SimSpec::new("Helix", 8, 8)];
-    devices.extend((1..10).map(|n| SimSpec::new(&format!("Interface number {n} with a long name"), 2, 2)));
-    let mut rig = Rig::with_devices("zone-audio", vec![wav("zone-audio.wav")], devices);
-    rig.app.run_menu("audio.panel");
-    keeps_to_its_room(&mut rig, "the Audio panel");
 }
 
 #[test]
@@ -260,7 +252,6 @@ fn escape_puts_back_the_height_of_whichever_panel_is_being_resized() {
     for (what, command) in [
         ("the mixer", "view.toggle_mixer"),
         ("the Render panel", "render.panel"),
-        ("the Audio panel", "audio.panel"),
         ("the Click panel", "click.panel"),
         ("the Media panel", "media.panel"),
     ] {
@@ -288,7 +279,7 @@ fn escape_puts_back_the_height_of_whichever_panel_is_being_resized() {
 #[test]
 fn a_panel_hidden_or_switched_while_its_edge_is_held_lets_go_of_it() {
     let mut rig = Rig::new("zone-hide-grip");
-    let panels = ["view.toggle_mixer", "render.panel", "audio.panel", "click.panel", "media.panel"];
+    let panels = ["view.toggle_mixer", "render.panel", "click.panel", "media.panel"];
     for (n, command) in panels.into_iter().enumerate() {
         // Hidden, then shown again with the button still down.
         rig.app.run_menu(command);

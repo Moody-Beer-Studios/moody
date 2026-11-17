@@ -198,31 +198,137 @@ fn monitor_fx_are_heard_on_the_monitors_alone_kept_for_the_machine_and_never_ren
 }
 
 #[test]
-fn the_audio_panel_lists_the_devices_and_a_click_chooses_one() {
+fn audio_devices_opens_the_settings_window_on_audio_which_lists_the_devices_and_a_click_chooses_one() {
     let mut rig = rig("audio-panel");
     rig.app.run_menu("audio.panel");
     rig.frame(vec![], NONE);
-    let panel = rig.app.audio_layout().expect("the Audio panel shows");
-    let names = rig.texts_in(panel.outputs_panel);
-    for name in ["Output device", "System default", "Speakers", "2 out", "Quad", "4 out", "Helix", "8 out", "Broken"] {
-        assert!(names.contains(&name.to_string()), "{name}: {names:?}");
-    }
-    assert_eq!(rig.texts_in(panel.rate(None).unwrap()), ["Own"]);
-    assert_eq!(rig.texts_in(panel.rate(Some(48_000)).unwrap()), ["48"]);
-    rig.click(panel.output(Some("Helix")).unwrap().center(), NONE);
+    let layout = rig.app.settings_layout().expect("the settings window shows");
+    assert_eq!(layout.place.name(), "Audio");
+    assert!(rig.app.lower_zone().is_none(), "the devices are not a panel of the lower zone");
+    // The list of a line says what each device has.
+    rig.click(rig.settings_row("audio.output").control.center(), NONE);
+    let menu = rig.app.settings_layout().unwrap().menu.clone();
+    let offered: Vec<&str> = menu.iter().map(|(_, title)| title.as_str()).collect();
+    assert_eq!(offered, ["System default", "Speakers", "Quad", "Helix", "Broken"]);
+    let helix = rig.texts_in(menu[3].0);
+    assert!(helix.contains(&"Helix".to_string()) && helix.contains(&"8 outputs".to_string()), "{helix:?}");
+    rig.key(Key::Escape, NONE);
+    rig.click(rig.settings_row("audio.rate").control.center(), NONE);
+    let rates: Vec<String> = rig.app.settings_layout().unwrap().menu.iter().map(|(_, title)| title.clone()).collect();
+    assert!(rates[0] == "The device's own" && rates.contains(&"48 kHz".to_string()), "{rates:?}");
+    rig.key(Key::Escape, NONE);
+    rig.settings_choose("audio.output", "Helix");
     assert_eq!(rig.app.output_device_in_use(), Some(("Helix".into(), 8)));
-    let panel = rig.app.audio_layout().unwrap();
-    assert!(rig.texts_in(panel.status).iter().any(|t| t.starts_with("Playing on Helix · 48000 Hz · 8 outputs")));
+    assert!(rig.settings_row("audio.now.output").value.starts_with("Helix · 48 kHz · 8 outputs"));
     // A buffer size, kept with the device it was chosen on.
-    rig.click(panel.buffer(Some(512)).unwrap().center(), NONE);
+    rig.settings_choose("audio.buffer", "512 frames");
     assert_eq!(rig.app.devices_chosen().buffer, Some(512));
-    rig.click(rig.app.audio_layout().unwrap().input(Some("Quad")).unwrap().center(), NONE);
+    rig.settings_choose("audio.input", "Quad");
     assert_eq!(rig.app.devices_chosen().input.as_deref(), Some("Quad"));
-    rig.click(rig.app.audio_layout().unwrap().output(None).unwrap().center(), NONE);
+    rig.settings_choose("audio.output", "System default");
     assert_eq!(rig.app.output_device_in_use(), Some(("Speakers".into(), 2)));
     assert_eq!(rig.app.devices_chosen().buffer, None, "the default comes with its own settings");
-    rig.click(rig.app.audio_layout().unwrap().output(Some("Helix")).unwrap().center(), NONE);
+    rig.settings_choose("audio.output", "Helix");
     assert_eq!(rig.app.devices_chosen().buffer, Some(512), "Helix comes back with its buffer");
+    // Run again while the window shows another place, it shows Audio.
+    rig.settings_show("Keys");
+    rig.app.run_menu("audio.panel");
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.settings_layout().unwrap().place.name(), "Audio");
+}
+
+/// A piece of the status line, or a line of the settings window, with the numbers that
+/// move (the load, the level) as `#`.
+fn steady(piece: &str) -> String {
+    let mut out = String::new();
+    for part in piece.split_inclusive(['%', 'd']) {
+        let moving = part.ends_with('%') || (part.ends_with(" d") && piece[out.len() + part.len()..].starts_with('B'));
+        let digits = part.trim_end_matches(['%', 'd', ' ']).chars().rev().take_while(|c| c.is_ascii_digit() || *c == '-').count();
+        match moving && digits > 0 {
+            true => {
+                let end = part.trim_end_matches(['%', 'd', ' ']).len();
+                out.push_str(&part[..end - digits]);
+                out.push('#');
+                out.push_str(&part[end..]);
+            }
+            false => out.push_str(part),
+        }
+    }
+    out
+}
+
+/// The standing state of the status line: its pieces from the output's on, steadied.
+fn standing(rig: &Rig) -> Vec<String> {
+    let output = rig.app.layout().status_output.expect("the status line says what plays");
+    let pieces: Vec<String> = rig.status().iter().map(|piece| steady(piece)).collect();
+    let said = steady(&rig.texts_in(output)[0]);
+    let from = pieces.iter().position(|piece| *piece == said).expect("the output's piece is on the line");
+    pieces[from..].to_vec()
+}
+
+#[test]
+fn the_status_line_says_what_plays_and_what_is_recorded_from_in_short() {
+    let mut rig = rig("audio-status");
+    assert_eq!(steady("in: Mic 2 -43 dB · load 12% · 48 kHz"), "in: Mic 2 # dB · load #% · 48 kHz");
+    // Only the output: its name, its rate and the load, and what the last action was.
+    assert_eq!(standing(&rig), ["Speakers 48 kHz · #%", "undo: Import audio"]);
+    assert!(rig.app.layout().status_input.is_none());
+
+    // With an input: its name and level; that the latency is not measured is a thing to do.
+    rig.arm(0, 1);
+    rig.wait(0.5);
+    let key = rig.app.shortcut("audio.measure_latency").map(|key| format!(" ({key})")).unwrap_or_default();
+    let status = standing(&rig);
+    // Nothing of its rate or channels: it runs at the output's.
+    assert_eq!(status[..2], ["Speakers 48 kHz · #%".to_string(), format!("in: Speakers # dB · latency not measured{key}")]);
+    assert!(status[2..].iter().all(|piece| piece.starts_with("capture ") || piece.starts_with("undo: ")), "{status:?}");
+    assert_eq!(steady(&rig.texts_in(rig.app.layout().status_input.unwrap())[0]), status[1]);
+    // What a frame costs and how long the start took are not on the line any more.
+    assert!(!status.iter().any(|piece| piece.contains(" ms") || piece.contains("xrun")), "{status:?}");
+
+    // Dropouts are said once there are any.
+    rig.app.simulate_xrun();
+    rig.frame(vec![], NONE);
+    assert_eq!(standing(&rig)[0], "Speakers 48 kHz · #% · 1 xrun");
+    rig.app.simulate_xrun();
+    rig.frame(vec![], NONE);
+    assert_eq!(standing(&rig)[0], "Speakers 48 kHz · #% · 2 xruns");
+    // All of it inside the window.
+    let status = rig.app.layout().status;
+    assert!(rig.texts().iter().all(|(rect, _)| rect.right() <= status.right()));
+}
+
+#[test]
+fn a_click_on_what_the_status_line_says_of_the_devices_opens_the_settings_window_on_audio() {
+    let mut rig = rig("audio-status-click");
+    rig.arm(0, 1);
+    rig.wait(0.5);
+    for piece in [rig.app.layout().status_output, rig.app.layout().status_input] {
+        assert!(rig.app.settings_layout().is_none());
+        rig.click(piece.expect("the piece is drawn").center(), NONE);
+        let layout = rig.app.settings_layout().expect("the settings window opens");
+        assert_eq!(layout.place.name(), "Audio");
+        // What left the line is told there: what runs, what it costs, and the window's own cost.
+        let now = |id: &str| rig.settings_row(id).value;
+        assert!(now("audio.now.output").starts_with("Speakers · 48 kHz · 2 outputs"), "{}", now("audio.now.output"));
+        assert_eq!(steady(&now("audio.now.load")), "#% · no xruns");
+        assert!(now("audio.now.input").starts_with("Speakers · 48 kHz · 2 inputs · "), "{}", now("audio.now.input"));
+        let window = now("audio.now.window");
+        assert!(window.starts_with("ui ") && window.contains(" ms · start ") && window.ends_with(" ms"), "{window}");
+        rig.key(Key::Escape, NONE);
+    }
+    // It is told as it is, while the window is open.
+    rig.click(rig.app.layout().status_output.unwrap().center(), NONE);
+    rig.app.simulate_xrun();
+    rig.frame(vec![], NONE);
+    let load = rig.settings_row("audio.now.load");
+    assert_eq!(steady(&load.value), "#% · 1 xrun");
+    assert_eq!(rig.texts_in(load.rect), ["Load".to_string(), load.value.clone()]);
+    // A click anywhere else on the line opens nothing.
+    rig.key(Key::Escape, NONE);
+    let status = rig.app.layout().status;
+    rig.click(status.right_center() - eframe::egui::vec2(4.0, 0.0), NONE);
+    assert!(rig.app.settings_layout().is_none());
 }
 
 #[test]
@@ -230,11 +336,14 @@ fn a_device_that_fails_to_open_gives_way_to_the_default_and_the_window_says_so()
     let mut rig = rig("audio-broken");
     rig.app.run_menu("audio.panel");
     rig.frame(vec![], NONE);
-    rig.click(rig.app.audio_layout().unwrap().output(Some("Broken")).unwrap().center(), NONE);
+    rig.settings_choose("audio.output", "Broken");
     assert_eq!(rig.app.output_device_in_use(), Some(("Speakers".into(), 2)));
     let says = "Broken could not be opened; using Speakers";
-    assert!(status(&rig).iter().any(|t| t.contains(says)), "{:?}", status(&rig));
-    assert!(rig.texts_in(rig.app.audio_layout().unwrap().status).iter().any(|t| t == says));
+    assert!(rig.status().iter().any(|t| t == says), "{:?}", rig.status());
+    // Under the choice, and what plays instead.
+    assert!(rig.texts_in(rig.settings_row("audio.output").rect).iter().any(|t| t == says));
+    assert!(rig.settings_row("audio.now.output").value.starts_with("Speakers · 48 kHz"));
+    rig.key(Key::Escape, NONE);
     // It is not tried again and again: the window stays as it is.
     for _ in 0..3 {
         rig.wait(1.0);

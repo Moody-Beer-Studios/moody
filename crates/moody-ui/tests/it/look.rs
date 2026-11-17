@@ -369,9 +369,9 @@ fn the_settings_window_draws_its_places_and_what_is_in_them_over_the_dimmed_wind
         assert!(drawn.contains(&text.to_string()), "{text} is not drawn: {drawn:?}");
     }
     show(&mut rig, "Audio");
-    let output = rig.app.settings_layout().unwrap().rows[0].control;
-    rig.click(output.center(), NONE);
     rig.look("audio");
+    rig.click(rig.settings_row("audio.output").control.center(), NONE);
+    rig.look("audio-list");
     rig.key(Key::Escape, NONE);
     show(&mut rig, "Project");
     rig.look("project");

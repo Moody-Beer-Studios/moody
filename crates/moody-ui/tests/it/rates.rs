@@ -71,10 +71,14 @@ fn a_take_after_the_input_changed_to_another_rate_is_as_loud_as_its_meter_and_pl
     // The input becomes the interface: one channel, 44.1 kHz.
     rig.app.run_menu("audio.panel");
     rig.frame(vec![], NONE);
-    rig.click(rig.app.audio_layout().unwrap().input(Some("Jam")).unwrap().center(), NONE);
+    rig.settings_choose("audio.input", "Jam");
     assert_eq!(rig.app.devices_chosen().input.as_deref(), Some("Jam"));
-    let status = rig.texts_in(rig.app.audio_layout().unwrap().status);
-    assert!(status.iter().any(|t| t == "Recording from Jam · 44100 Hz · 1 inputs"), "{status:?}");
+    let from = rig.settings_row("audio.now.input").value;
+    assert!(from.starts_with("Jam · 44.1 kHz · 1 input · "), "{from}");
+    rig.key(Key::Escape, NONE);
+    // The status line says the input's rate, as it is not the output's.
+    let status = rig.status();
+    assert!(status.iter().any(|t| t.starts_with("in: Jam 44.1 kHz ")), "{status:?}");
     // A pluck begins every half second: the meter is read just after one has.
     for _ in 0..3 {
         rig.wait(0.25);
@@ -112,7 +116,8 @@ fn monitoring_set_to_always_after_a_take_hears_an_input_at_another_rate() {
     record(&mut rig, 5.0);
     rig.app.run_menu("audio.panel");
     rig.frame(vec![], NONE);
-    rig.click(rig.app.audio_layout().unwrap().input(Some("Jam")).unwrap().center(), NONE);
+    rig.settings_choose("audio.input", "Jam");
+    rig.key(Key::Escape, NONE);
     rig.wait(0.5);
     assert_eq!(loudest(&rig.listen(1.0)), 0.0, "monitoring is off");
 

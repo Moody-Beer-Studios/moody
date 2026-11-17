@@ -1,99 +1,26 @@
-//! Choosing the audio devices, from the lower zone's Audio panel and from the palette, and
-//! the monitor section beside the master (X-8). Both are this machine's settings
+//! Choosing the audio devices, from the settings window's Audio place and from the palette,
+//! and the monitor section beside the master (X-8). Both are this machine's settings
 //! (`machine.rs`): never the document, never an undo step, never in a render. Where a
 //! track's outputs go (T-5) is the document's, set with `track.set_output`; what the
 //! device has of them is said here.
 //!
 //! Real devices are opened on the engine's device thread, so choosing one never stalls
-//! the window: the panel says "Opening…" until the engine says how it went.
+//! the window: the window says "Opening…" until the engine says how it went.
 
 use crate::app::App;
 use crate::machine::MonitorSection;
 use crate::mixer::{FLOOR_DB, db_text, fader_pos};
 use crate::palette::Choice;
-use crate::panel::{self, Lower, SETTING_H};
-use crate::scroll::Spans;
-use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, Stroke, pos2, vec2};
 use moody_engine::{BUFFERS, Choice as Devices, DeviceInfo, has_output, pick};
 use moody_model::{Output, Track};
 use serde_json::Value;
 
-const GAP: f32 = 6.0;
-const HEAD_H: f32 = 24.0;
-const ROW_H: f32 = 22.0;
-const LIST_W: f32 = 280.0;
-const SETTINGS_W: f32 = 440.0;
 /// The height of the monitor strip's buttons, and of its fx rows.
 const BUTTON_H: f32 = 18.0;
-const BUTTON_W: f32 = 40.0;
-const LINE_H: f32 = 17.0;
 
 /// The monitor strip's width, right of the master's.
 pub(crate) const MONITOR_W: f32 = 72.0;
-
-/// The Audio panel's own state: view state for the session.
-pub(crate) struct AudioPanel {
-    /// When the devices were last asked for while the panel shows.
-    asked: f64,
-    /// How far the outputs, the inputs and the MIDI ports are scrolled.
-    scroll: [f32; 3],
-}
-
-impl Default for AudioPanel {
-    fn default() -> Self {
-        Self { asked: f64::NEG_INFINITY, scroll: [0.0; 3] }
-    }
-}
-
-/// Where a panel's devices are listed, under its head.
-fn device_list(panel: Rect) -> Rect {
-    Rect::from_min_max(pos2(panel.left() + 4.0, panel.top() + HEAD_H), pos2(panel.right() - 4.0, panel.bottom() - 4.0))
-}
-
-/// Where everything in the Audio panel is.
-#[derive(Clone, Debug)]
-pub struct AudioLayout {
-    pub zone: Rect,
-    pub grip: Rect,
-    pub outputs_panel: Rect,
-    pub inputs_panel: Rect,
-    pub settings_panel: Rect,
-    /// The MIDI ports (I-1): a row each, the inputs then the outputs, by name, with
-    /// whether it is an input. They are listed, not chosen: a track takes every port, or
-    /// one it is given in its input menu.
-    pub midi_panel: Rect,
-    pub midi: Vec<(String, bool, Rect)>,
-    /// A row per output device by name, the system's default first (`None`); a device
-    /// chosen that is not there has one too.
-    pub outputs: Vec<(Option<String>, Rect)>,
-    pub inputs: Vec<(Option<String>, Rect)>,
-    /// How tall the outputs' and the inputs' rows are all together: those that do not fit
-    /// their panel scroll, and have no row here while out of sight.
-    pub lists_h: [f32; 3],
-    /// The rates and buffer sizes offered; `None` is the device's own.
-    pub rates: Vec<(Option<u32>, Rect)>,
-    pub buffers: Vec<(Option<u32>, Rect)>,
-    /// Where the lines saying what runs are written.
-    pub status: Rect,
-}
-
-impl AudioLayout {
-    pub fn output(&self, name: Option<&str>) -> Option<Rect> {
-        self.outputs.iter().find(|(n, _)| n.as_deref() == name).map(|(_, r)| *r)
-    }
-
-    pub fn input(&self, name: Option<&str>) -> Option<Rect> {
-        self.inputs.iter().find(|(n, _)| n.as_deref() == name).map(|(_, r)| *r)
-    }
-
-    pub fn rate(&self, rate: Option<u32>) -> Option<Rect> {
-        self.rates.iter().find(|(r, _)| *r == rate).map(|(_, r)| *r)
-    }
-
-    pub fn buffer(&self, frames: Option<u32>) -> Option<Rect> {
-        self.buffers.iter().find(|(b, _)| *b == frames).map(|(_, r)| *r)
-    }
-}
 
 /// The monitor strip, right of the master's (X-8).
 #[derive(Clone, Debug)]
@@ -188,11 +115,6 @@ fn not_there(name: &str, output: Output, device: &str, channels: u16, track: boo
 }
 
 impl App {
-    /// Where the Audio panel is, while it shows.
-    pub fn audio_layout(&self) -> Option<AudioLayout> {
-        self.shown_zone(Lower::Audio).map(|zone| self.audio_layout_in(zone))
-    }
-
     /// On the simulated devices, makes them stand for these (the first the system's
     /// default): to try choosing a device without hardware. Before the first frame.
     pub fn simulate_devices(&mut self, devices: Vec<moody_engine::SimSpec>) {
@@ -207,6 +129,11 @@ impl App {
     /// On the simulated devices: plugs one in, or brings one back.
     pub fn simulate_adding(&mut self, device: moody_engine::SimSpec) {
         self.engine.sim_add(device);
+    }
+
+    /// On the simulated devices: a dropout, as a device reports one.
+    pub fn simulate_xrun(&mut self) {
+        self.engine.sim_xrun();
     }
 
     /// Runs the simulated device (`Drive::Stepped`) on for `secs` and returns what every
@@ -416,10 +343,8 @@ impl App {
         let text = |name: &str| args[name].as_str().unwrap_or("").trim().to_string();
         let device = |name: String| (!name.is_empty() && name != "default").then_some(name);
         match id {
-            "audio.panel" => {
-                self.toggle_lower(Lower::Audio);
-                self.engine.refresh_devices();
-            }
+            // The devices are a place of the settings window.
+            "audio.panel" => self.open_settings_at(crate::settingswindow::Place::Audio),
             "audio.choose_output" => {
                 let name = device(text("device"));
                 self.choose_devices(|c| c.output = name);
@@ -453,303 +378,6 @@ impl App {
                 None => self.message = "the monitor level is a number of dB".into(),
             },
             _ => {}
-        }
-    }
-
-    fn audio_layout_in(&self, zone: Rect) -> AudioLayout {
-        let grip = panel::grip_rect(zone);
-        let inner = panel::inner(zone);
-        let column = |x: f32, w: f32| Rect::from_min_max(pos2(x, inner.top()), pos2((x + w).min(inner.right()), inner.bottom()));
-        let outputs_panel = column(inner.left(), LIST_W);
-        let inputs_panel = column(outputs_panel.right() + GAP, LIST_W);
-        let settings_panel = column(inputs_panel.right() + GAP, SETTINGS_W);
-        let midi_panel = column(settings_panel.right() + GAP, LIST_W);
-        let list = self.engine.devices().unwrap_or_default();
-        let choice = self.engine.choice();
-        // A row per device, those in sight: the list scrolls a whole row at a time.
-        let rows = |panel: Rect, devices: &[DeviceInfo], chosen: &Option<String>, scroll: f32| {
-            let mut names: Vec<Option<String>> = vec![None];
-            names.extend(devices.iter().map(|d| Some(d.name.clone())));
-            if chosen.as_ref().is_some_and(|c| devices.iter().all(|d| &d.name != c)) {
-                names.push(chosen.clone());
-            }
-            let spans = Spans::stacked(std::iter::repeat_n(ROW_H, names.len()), 0.0, 0.0);
-            let list = device_list(panel);
-            let places = spans.place(list.height(), scroll);
-            let rows = names.into_iter().zip(places).filter_map(|(name, at)| {
-                at.map(|at| (name, Rect::from_min_size(pos2(list.left(), list.top() + at), vec2(list.width(), ROW_H))))
-            });
-            (rows.collect::<Vec<_>>(), spans.total)
-        };
-        let (outputs, outputs_h) = rows(outputs_panel, &list.outputs, &choice.output, self.devices_panel.scroll[0]);
-        let (inputs, inputs_h) = rows(inputs_panel, &list.inputs, &choice.input, self.devices_panel.scroll[1]);
-        let line = |y: f32| panel::setting_row(settings_panel, y);
-        let buttons = |r: Rect, values: Vec<Option<u32>>| {
-            // As wide as a number needs, not as wide as the panel.
-            let rects = panel::setting_buttons(r, values.len(), BUTTON_W);
-            values.into_iter().zip(rects).collect::<Vec<_>>()
-        };
-        let top = settings_panel.top() + HEAD_H;
-        let device_rates = self.output_device().map(|d| d.rates).unwrap_or_default();
-        let rates = buttons(line(top), [None].into_iter().chain(device_rates.into_iter().map(Some)).collect());
-        let buffers =
-            buttons(line(top + SETTING_H + 6.0), [None].into_iter().chain(self.buffers().into_iter().map(Some)).collect());
-        let status = Rect::from_min_max(
-            pos2(settings_panel.left() + 8.0, top + 2.0 * (SETTING_H + 6.0) + 4.0),
-            settings_panel.max - vec2(8.0, 4.0),
-        );
-        let ports = self.engine.midi_ports();
-        let names = ports.inputs.iter().map(|p| (p.clone(), true)).chain(ports.outputs.iter().map(|p| (p.clone(), false)));
-        let names: Vec<(String, bool)> = names.collect();
-        let spans = Spans::stacked(std::iter::repeat_n(ROW_H, names.len()), 0.0, 0.0);
-        let list = device_list(midi_panel);
-        let places = spans.place(list.height(), self.devices_panel.scroll[2]);
-        let midi = names
-            .into_iter()
-            .zip(places)
-            .filter_map(|((name, input), at)| {
-                at.map(|at| (name, input, Rect::from_min_size(pos2(list.left(), list.top() + at), vec2(list.width(), ROW_H))))
-            })
-            .collect();
-        let lists_h = [outputs_h, inputs_h, spans.total];
-        AudioLayout {
-            zone,
-            grip,
-            outputs_panel,
-            inputs_panel,
-            settings_panel,
-            midi_panel,
-            midi,
-            outputs,
-            inputs,
-            lists_h,
-            rates,
-            buffers,
-            status,
-        }
-    }
-
-    /// The lower zone, when it shows the Audio panel: takes the pointer, then draws.
-    pub(crate) fn audio_panel(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
-        // The list stays fresh while it is looked at: a device plugged in shows up.
-        let now = ui.input(|i| i.time);
-        if now - self.devices_panel.asked >= 1.0 {
-            self.devices_panel.asked = now;
-            self.engine.refresh_devices();
-        }
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
-        self.audio_pointer(ui, zone);
-        let layout = self.audio_layout_in(zone);
-        self.draw_audio(painter, &layout);
-    }
-
-    fn audio_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let pointer = self.pointer_in(ui, zone);
-        let over = pointer.over;
-        let layout = self.audio_layout_in(zone);
-        if let Some(p) = pointer.press()
-            && !self.press_zone_grip(layout.grip, p, pointer.now)
-        {
-            self.audio_press(p, &layout);
-        }
-        self.follow_zone_grip(pointer);
-        // The wheel scrolls the list of devices under it.
-        let panels = [layout.outputs_panel, layout.inputs_panel, layout.midi_panel];
-        for (n, panel) in panels.into_iter().enumerate() {
-            let scroll = &mut self.devices_panel.scroll[n];
-            if over.is_some_and(|p| panel.contains(p)) {
-                *scroll -= ui.input(|i| crate::scroll::wheel(&i.events)).y;
-            }
-            *scroll = scroll.clamp(0.0, (layout.lists_h[n] - device_list(panel).height()).max(0.0));
-        }
-        let clickable = |p: Pos2| {
-            let rows = layout.outputs.iter().chain(&layout.inputs).map(|(_, r)| r);
-            let buttons = layout.rates.iter().chain(&layout.buffers).map(|(_, r)| r);
-            rows.chain(buttons).any(|r| r.contains(p))
-        };
-        if self.zone.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
-        } else if over.is_some_and(clickable) {
-            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-        }
-    }
-
-    fn audio_press(&mut self, p: Pos2, layout: &AudioLayout) {
-        if let Some((name, _)) = layout.outputs.iter().find(|(_, r)| r.contains(p)) {
-            let name = name.clone();
-            self.choose_devices(|c| c.output = name);
-        } else if let Some((name, _)) = layout.inputs.iter().find(|(_, r)| r.contains(p)) {
-            let name = name.clone();
-            self.choose_devices(|c| c.input = name);
-        } else if let Some((rate, _)) = layout.rates.iter().find(|(_, r)| r.contains(p)) {
-            let rate = *rate;
-            self.choose_devices(|c| c.rate = rate);
-        } else if let Some((frames, _)) = layout.buffers.iter().find(|(_, r)| r.contains(p)) {
-            let frames = *frames;
-            self.choose_devices(|c| c.buffer = frames);
-        }
-    }
-
-    /// The lines under the settings: what runs, what the input is, why either is not
-    /// what was chosen.
-    pub fn audio_status(&self) -> Vec<(String, bool)> {
-        let mut lines = Vec::new();
-        let load = self.engine.load();
-        let output = match (self.engine.device(), self.engine.rate(), self.engine.channels()) {
-            (Some(name), Some(rate), Some(channels)) => {
-                let buffer = if load.buffer > 0 { format!(" · buffer {}", load.buffer) } else { String::new() };
-                (format!("Playing on {name} · {rate} Hz · {channels} outputs{buffer}"), false)
-            }
-            _ if self.engine.opening() => ("Opening the output…".into(), false),
-            _ if self.engine.output_missing() => ("No audio output — waiting for a device".into(), true),
-            _ => ("No audio output".into(), false),
-        };
-        lines.push(output);
-        lines.push(match self.engine.input() {
-            Some((name, rate, channels)) => (format!("Recording from {name} · {rate} Hz · {channels} inputs"), false),
-            None => ("The input opens when a track is armed".into(), false),
-        });
-        lines.extend(self.audio_notices().into_iter().map(|n| (n, true)));
-        let monitoring = match self.settings.text("monitoring") {
-            "off" => "Input monitoring is off: listen to the interface's own direct output".to_string(),
-            mode => format!("Input monitoring: {mode}"),
-        };
-        lines.push((monitoring, false));
-        lines
-    }
-
-    fn draw_audio(&self, painter: &Painter, layout: &AudioLayout) {
-        let t = &self.theme;
-        let zone = layout.zone;
-        panel::draw_ground(painter, t, zone, self.zone.grip.held());
-        for panel in [layout.outputs_panel, layout.inputs_panel, layout.settings_panel, layout.midi_panel] {
-            if panel.width() > 0.0 {
-                painter.rect_filled(panel, 4.0, t.strip);
-            }
-        }
-        let small = FontId::proportional(10.0);
-        let body = FontId::proportional(11.0);
-        let head = |panel: Rect, text: &str| {
-            painter.text(pos2(panel.left() + 8.0, panel.top() + HEAD_H * 0.5), Align2::LEFT_CENTER, text, body.clone(), t.dim);
-        };
-        head(layout.outputs_panel, "Output device");
-        head(layout.inputs_panel, "Input device");
-        head(layout.settings_panel, "Sample rate and buffer");
-        self.draw_midi_ports(painter, layout);
-        let list = self.engine.devices().unwrap_or_default();
-        let choice = self.engine.choice();
-        let in_use_in = self.engine.input().map(|i| i.0.to_string());
-        let lists = [
-            (
-                layout.outputs_panel,
-                &layout.outputs,
-                &list.outputs,
-                &choice.output,
-                self.engine.device().map(str::to_string),
-                "out",
-            ),
-            (layout.inputs_panel, &layout.inputs, &list.inputs, &choice.input, in_use_in, "in"),
-        ];
-        for (n, (panel, rows, devices, chosen, in_use, what)) in lists.into_iter().enumerate() {
-            let clip = painter.with_clip_rect(panel);
-            let list = device_list(panel);
-            let track = Rect::from_min_max(pos2(panel.right() - 4.0, list.top()), pos2(panel.right() - 2.0, list.bottom()));
-            crate::scroll::draw_bar(painter, t, track, list.height(), layout.lists_h[n], self.devices_panel.scroll[n]);
-            let default = devices.iter().find(|d| d.default).map(|d| d.name.clone());
-            for (name, row) in rows.iter() {
-                let picked = name == chosen;
-                let info = name.as_ref().and_then(|n| devices.iter().find(|d| &d.name == n));
-                if picked {
-                    clip.rect_filled(*row, 3.0, t.line);
-                }
-                // A filled dot: the device that plays (or records) now.
-                let running = name.as_deref().is_some_and(|n| in_use.as_deref() == Some(n));
-                let dot = pos2(row.left() + 8.0, row.center().y);
-                match running {
-                    true => clip.circle_filled(dot, 3.0, t.meter),
-                    false => clip.circle_stroke(dot, 2.5, Stroke::new(1.0, t.faint)),
-                };
-                let (title, note, ink) = match (name, info) {
-                    (None, _) => ("System default".to_string(), default.clone().unwrap_or_default(), t.text),
-                    (Some(n), Some(d)) => (n.clone(), format!("{} {what}", d.channels), t.text),
-                    (Some(n), None) => (n.clone(), "not connected".to_string(), t.dim),
-                };
-                let ink = if picked { t.accent } else { ink };
-                let note_ink = if info.is_none() && name.is_some() { t.armed } else { t.faint };
-                let note_w = clip.layout_no_wrap(note.clone(), small.clone(), note_ink).size().x;
-                let room = (row.width() - 20.0 - note_w - 10.0).max(10.0);
-                let galley = crate::scroll::fitted(&clip, title, body.clone(), ink, room);
-                clip.galley(pos2(row.left() + 18.0, row.center().y - galley.size().y * 0.5), galley, ink);
-                clip.text(pos2(row.right() - 6.0, row.center().y), Align2::RIGHT_CENTER, note, small.clone(), note_ink);
-            }
-            if devices.is_empty() {
-                let at = pos2(panel.left() + 8.0, panel.top() + HEAD_H + ROW_H * 1.5);
-                let text = if self.engine.devices().is_none() { "Listing the devices…" } else { "None found" };
-                clip.text(at, Align2::LEFT_CENTER, text, small.clone(), t.faint);
-            }
-        }
-        // The rate and the buffer, as rows of buttons like the Render panel's.
-        let s = &layout.settings_panel;
-        let painter = &painter.with_clip_rect(*s);
-        let button = |r: Rect, text: &str, on: bool| panel::setting_button(painter, t, r, text, on);
-        let label = |r: Option<&(Option<u32>, Rect)>, text: &str| {
-            if let Some((_, r)) = r {
-                panel::setting_label(painter, t, *s, r.center().y, text);
-            }
-        };
-        label(layout.rates.first(), "Rate kHz");
-        for (rate, r) in &layout.rates {
-            button(*r, &rate.map_or("Own".into(), rate_text), *rate == choice.rate);
-        }
-        label(layout.buffers.first(), "Buffer");
-        for (frames, r) in &layout.buffers {
-            button(*r, &frames.map_or("Own".into(), |f| f.to_string()), *frames == choice.buffer);
-        }
-        // The lines that fit, whole: the first say what runs, which matters most.
-        let mut y = layout.status.top() + LINE_H * 0.5;
-        for (line, notice) in self.audio_status() {
-            let ink = if notice { t.armed } else { t.dim };
-            let mut job = egui::text::LayoutJob::simple(line, small.clone(), ink, layout.status.width());
-            job.wrap.max_rows = 2;
-            let galley = painter.layout_job(job);
-            let h = galley.size().y;
-            let top = y - LINE_H * 0.5 + 2.0;
-            if top + h > layout.status.bottom() {
-                break;
-            }
-            painter.galley(pos2(layout.status.left(), top), galley, ink);
-            y += h.max(LINE_H - 4.0) + 4.0;
-        }
-    }
-
-    /// The MIDI ports: a filled dot on an input the tracks hear, `in` or `out` beside each.
-    fn draw_midi_ports(&self, painter: &Painter, layout: &AudioLayout) {
-        let (t, panel) = (&self.theme, layout.midi_panel);
-        if panel.width() <= 0.0 {
-            return;
-        }
-        let (small, body) = (FontId::proportional(10.0), FontId::proportional(11.0));
-        let clip = painter.with_clip_rect(panel);
-        clip.text(pos2(panel.left() + 8.0, panel.top() + HEAD_H * 0.5), Align2::LEFT_CENTER, "MIDI ports", body.clone(), t.dim);
-        let list = device_list(panel);
-        let track = Rect::from_min_max(pos2(panel.right() - 4.0, list.top()), pos2(panel.right() - 2.0, list.bottom()));
-        crate::scroll::draw_bar(painter, t, track, list.height(), layout.lists_h[2], self.devices_panel.scroll[2]);
-        for (name, input, row) in &layout.midi {
-            let dot = pos2(row.left() + 8.0, row.center().y);
-            match *input && self.midi_open {
-                true => clip.circle_filled(dot, 3.0, t.meter),
-                false => clip.circle_stroke(dot, 2.5, Stroke::new(1.0, t.faint)),
-            };
-            let note = if *input { "in" } else { "out" };
-            let galley = crate::scroll::fitted(&clip, name.clone(), body.clone(), t.text, row.width() - 50.0);
-            clip.galley(pos2(row.left() + 18.0, row.center().y - galley.size().y * 0.5), galley, t.text);
-            clip.text(pos2(row.right() - 6.0, row.center().y), Align2::RIGHT_CENTER, note, small.clone(), t.faint);
-        }
-        if layout.midi.is_empty() && layout.lists_h[2] == 0.0 {
-            let at = pos2(panel.left() + 8.0, panel.top() + HEAD_H + ROW_H * 0.5);
-            let text = if self.midi_open { "None found" } else { "Opened when a track takes MIDI" };
-            let galley = crate::scroll::fitted(&clip, text, small.clone(), t.faint, panel.width() - 16.0);
-            clip.galley(pos2(at.x, at.y - galley.size().y * 0.5), galley, t.faint);
         }
     }
 

@@ -332,6 +332,37 @@ impl Rig {
         }
     }
 
+    /// The line of the open settings window called `id`, which must be in sight.
+    pub fn settings_row(&self, id: &str) -> moody_ui::SettingsRow {
+        let layout = self.app.settings_layout().expect("the settings window is open");
+        layout.rows.iter().find(|row| row.id == id).unwrap_or_else(|| panic!("{id} is not in sight: {:?}", layout.found)).clone()
+    }
+
+    /// In the open settings window: a click on a place in the column at the left.
+    pub fn settings_show(&mut self, place: &str) {
+        let layout = self.app.settings_layout().expect("the settings window is open");
+        let rect = layout.place_rect(place).unwrap_or_else(|| panic!("there is no place {place}"));
+        self.click(rect.center(), NONE);
+    }
+
+    /// In the open settings window: opens the list of a line and clicks the choice that
+    /// reads `title`.
+    pub fn settings_choose(&mut self, id: &str, title: &str) {
+        self.click(self.settings_row(id).control.center(), NONE);
+        let menu = self.app.settings_layout().unwrap().menu.clone();
+        let choice = menu.iter().find(|(_, said)| said == title).unwrap_or_else(|| panic!("{title} is not offered: {menu:?}"));
+        self.click(choice.0.center(), NONE);
+    }
+
+    /// What the status line at the foot of the window says, piece by piece from the left,
+    /// without the dots between them.
+    pub fn status(&self) -> Vec<String> {
+        let line = self.app.layout().status;
+        let mut pieces: Vec<(egui::Rect, String)> = self.texts().into_iter().filter(|(rect, _)| line.intersects(*rect)).collect();
+        pieces.sort_by(|a, b| a.0.left().total_cmp(&b.0.left()));
+        pieces.into_iter().map(|(_, text)| text).filter(|text| text != "·").collect()
+    }
+
     pub fn home(test: &str) -> PathBuf {
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-home"))
     }

@@ -49,7 +49,7 @@ mod viewfile;
 mod visibility;
 
 pub use app::{App, Layout, Options, config_dir};
-pub use audio::{AudioLayout, MonitorLayout};
+pub use audio::MonitorLayout;
 pub use clickedit::{BarView, ClickLayout};
 pub use editor::{EditorLayout, EditorRow};
 pub use freeze::FreezeState;
