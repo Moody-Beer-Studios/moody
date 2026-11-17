@@ -1295,6 +1295,21 @@ master and tracks at the top of the document (format 5; older formats are not re
   somewhere else. To settle when it is built: what *Save* does on an idea that already
   autosaves (the question only once, or *Save as…* for it), and whether "the projects of
   last time" means several windows.
+- Project templates: *Save as template* keeps a project's set-up (tracks, routing, fx,
+  tempo, sections; with or without its items, to settle) to start other songs from, and a
+  new project can be started from one, in the File menu and in the start window of the
+  entry above.
+- Track presets: a track's set-up (its fx with their settings, such as an amp plug-in, its
+  routing, input, colour and name) saved under a name and put on a new or an existing
+  track. This is M6's "FX chain and track templates", asked for by hand.
+- Pan on the track itself: a pan control in the track's header, so that a guitar is put
+  left and its double right without opening the mixer.
+- A double-click in the empty space under the last track adds a track.
+- A place for the project's own settings is in the settings window (*Project*); it holds
+  little yet. Thought of, not decided: a folder for recordings relative to the project;
+  bringing imports to a project's default format (but a project forces none today).
+  Decided against for now: per-project overrides of the user's settings, and a panel of
+  quick toggles (snap, click, ripple) as Reaper has: first see how far it gets without.
 - A display of useful shortcuts for the place the pointer is in (A-15).
 - The manual as a website (A-16). Needs a site generator: an install to agree on first.
   The guide on ducking will show what Moody still lacks for it.
