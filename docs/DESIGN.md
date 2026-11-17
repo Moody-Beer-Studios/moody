@@ -1587,8 +1587,17 @@ A strip, top to bottom:
 
 - **Fx list**, a row per slot. The dot at its left bypasses it (green when on, hollow when
   bypassed, and the name is dimmed). A click on the name opens its parameters; a drag moves
-  it in the chain, or into another strip's. A right click offers bypass and remove. The `+`
-  row after the slots chooses a kind in the palette and adds it there (`fx.add`): Moody's
+  it in the chain, or into another strip's (a track's, a folder's, the master's): a line in
+  the accent colour marks the place between the rows, and let go elsewhere on a strip it
+  goes last. `⌥` held as it is let go leaves it where it was and puts a copy there
+  (`fx.copy`, *Copy fx*, one undo step), beside itself too: the same parameters, bypass
+  and, for a plug-in, the state it holds at that moment, in an instance of its own (one
+  still loading is copied with the state it loads with). The copy is not automated: the
+  source's lanes stay the source's. While `⌥` is held a tag by the pointer says "+" and
+  the fx's name; Escape cancels either drag. The monitor's fx are this machine's, not the
+  project's: an fx let go there stays, and the status line says why. A right click offers
+  bypass and remove. The `+` row after the slots chooses a kind in the palette and adds it
+  there (`fx.add`): Moody's
   own first, then every scanned plug-in effect by name with its vendor dimmed beside it,
   found by either as letters are typed; the wheel scrolls the list, and while a scan still
   runs its foot says so (what it finds joins the open list). When a chain has more slots
