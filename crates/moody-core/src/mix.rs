@@ -27,6 +27,11 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::num("index", "Place in the chain, from 0; negative is last", None),
         Param::text("track", "A track's id or \"master\" to move it to; empty keeps it in its chain", Some("")),
     ];
+    const COPY: &[Param] = &[
+        Param::text("fx", "An fx's id", None),
+        Param::num("index", "Place of the copy in the chain, from 0; negative is last", Some(-1.0)),
+        Param::text("track", "A track's id or \"master\" to copy it to; empty is its own chain", Some("")),
+    ];
     const PARAM: &[Param] = &[
         Param::text("fx", "An fx's id", None),
         Param::text("param", "The parameter's name, such as \"gain\"", None),
@@ -71,6 +76,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             crate::automation::drop_targets(t, |target| target.fx() == Some(gone))
         }),
         edit("fx.move", "Move fx", GLOBAL, MOVE, always, move_fx),
+        edit("fx.copy", "Copy fx", GLOBAL, COPY, always, copy_fx),
         edit("fx.toggle_bypass", "Bypass fx or turn it back on", GLOBAL, FX, always, |t, a| {
             let (chain, at) = find_fx(t, a.text("fx"))?;
             let mut fx = chain_of(t, chain);
@@ -236,32 +242,56 @@ fn fx_kind(t: &Txn, kind: &str) -> Result<FxKind, Error> {
 /// Adds a built-in or a plug-in to each chain named.
 fn add_fx(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let kind = fx_kind(t, a.text("kind").trim())?;
-    let instrument = matches!(&kind, FxKind::Plugin { format, id, .. }
-        if t.installed.iter().any(|p| p.format == *format && p.id == *id && p.instrument));
     for chain in chains(t, a.text("track"))? {
-        let mut fx = chain_of(t, chain);
-        fx.insert(place(a.num("index"), fx.len()), FxSlot::new(kind.clone()));
-        set_chain(t, chain, fx)?;
-        // An instrument plays what the track hears of MIDI: give it every port.
-        match chain {
-            Chain::Master if instrument => return Err(Error::Refused("an instrument goes on a track, not on the master".into())),
-            Chain::Track(id) if instrument => {
-                let track = t.project().track(id).expect("the chain's track exists");
-                if track.props.midi_in.is_none() {
-                    // A drum instrument's notes are edited in the drum grid.
-                    let drum_map = match crate::midi::plays_drums(t, &kind) {
-                        true => Some(crate::midi::GENERAL_MIDI.to_string()),
-                        false => track.props.drum_map.clone(),
-                    };
-                    let midi_in = Some(moody_model::MidiIn::default());
-                    let props = moody_model::TrackProps { midi_in, drum_map, ..track.props.clone() };
-                    t.apply(Op::SetTrack { id, props })?;
-                }
-            }
-            _ => {}
-        }
+        insert_fx(t, chain, a.num("index"), FxSlot::new(kind.clone()))?;
     }
     Ok(())
+}
+
+/// Puts a new slot into a chain, at `index` as `place` reads it.
+fn insert_fx(t: &mut Txn, chain: Chain, index: f64, slot: FxSlot) -> Result<(), Error> {
+    let instrument = matches!(&slot.kind, FxKind::Plugin { format, id, .. }
+        if t.installed.iter().any(|p| p.format == *format && p.id == *id && p.instrument));
+    let kind = slot.kind.clone();
+    let mut fx = chain_of(t, chain);
+    fx.insert(place(index, fx.len()), slot);
+    set_chain(t, chain, fx)?;
+    // An instrument plays what the track hears of MIDI: give it every port.
+    match chain {
+        Chain::Master if instrument => return Err(Error::Refused("an instrument goes on a track, not on the master".into())),
+        Chain::Track(id) if instrument => {
+            let track = t.project().track(id).expect("the chain's track exists");
+            if track.props.midi_in.is_none() {
+                // A drum instrument's notes are edited in the drum grid.
+                let drum_map = match crate::midi::plays_drums(t, &kind) {
+                    true => Some(crate::midi::GENERAL_MIDI.to_string()),
+                    false => track.props.drum_map.clone(),
+                };
+                let midi_in = Some(moody_model::MidiIn::default());
+                let props = moody_model::TrackProps { midi_in, drum_map, ..track.props.clone() };
+                t.apply(Op::SetTrack { id, props })?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Copies an fx as it stands (its kind, its parameters or its plug-in's state, bypass) into
+/// its chain or another, as a slot of its own and so an instance of its own. The source's
+/// automation lanes stay the source's.
+fn copy_fx(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (from, at) = find_fx(t, a.text("fx"))?;
+    let to = match a.text("track").trim() {
+        "" => from,
+        text => match chains(t, text)?.as_slice() {
+            [one] => *one,
+            _ => unreachable!("a named chain is one chain"),
+        },
+    };
+    let mut slot = chain_of(t, from).remove(at);
+    slot.id = FxId::new();
+    insert_fx(t, to, a.num("index"), slot)
 }
 
 /// Moves an fx within its chain, or to another chain, keeping its id and so its instance.

@@ -73,7 +73,7 @@ pub use moody_model::{fader_db, fader_pos};
 /// The actions the mixer runs from a gesture rather than from a menu line: with
 /// `menu::IN_PLACE`, how it is known that nothing is out of reach.
 #[cfg(test)]
-pub(crate) const GESTURES: &[&str] = &["fx.move", "fx.set_param", "fx.set_params", "send.set_level"];
+pub(crate) const GESTURES: &[&str] = &["fx.move", "fx.copy", "fx.set_param", "fx.set_params", "send.set_level"];
 
 /// A level as the strips show it.
 pub(crate) fn db_text(db: f64) -> String {
@@ -389,12 +389,17 @@ pub(crate) enum MixPress {
         given: Value,
         rect: Rect,
     },
-    /// An fx row: let go where it was it opens the parameters; dragged it goes to `drop`.
+    /// An fx row: let go where it was it opens the parameters; dragged it goes to `drop`,
+    /// or with ⌥ held a copy of it does. `now` is where the pointer is; `refused` is set
+    /// over a place that takes no fx this way (the monitor).
     Fx {
         fx: FxId,
         at: Pos2,
+        now: Pos2,
         moved: bool,
+        copy: bool,
         drop: Option<FxDrop>,
+        refused: bool,
     },
 }
 

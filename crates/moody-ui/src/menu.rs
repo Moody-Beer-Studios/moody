@@ -230,6 +230,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
 pub const IN_PLACE: &[&str] = &[
     "fx.remove",
     "fx.move",
+    "fx.copy",
     "fx.toggle_bypass",
     "fx.set_param",
     "fx.set_params",

@@ -221,6 +221,151 @@ fn a_click_on_its_switch_bypasses_an_fx_and_a_drag_reorders_the_chain() {
     assert_eq!((chain(&rig, 0), chain(&rig, 1)), (vec![(b, false)], vec![(a, false)]));
 }
 
+/// The kinds of a chain with their bypass, by the built-ins' names.
+fn kinds(fx: &[moody_model::FxSlot]) -> Vec<(&str, bool)> {
+    fx.iter().map(|slot| (slot.kind.name(), slot.bypass)).collect()
+}
+
+#[test]
+fn an_option_drag_copies_an_fx_with_its_settings_to_another_strip_as_one_undo_step() {
+    let (mut rig, a, b) = two_utilities("mixer-fx-copy");
+    rig.app.run_menu_with("fx.set_param", serde_json::json!({ "fx": a.to_string(), "param": "gain", "value": -6.0 }));
+    rig.app.run_menu_with("fx.toggle_bypass", serde_json::json!({ "fx": a.to_string() }));
+    rig.wait(0.0);
+    let source = rig.tracks()[0].props.fx[0].clone();
+    assert_eq!(param(&rig, "gain"), Some(-6.0));
+    let steps = rig.app.session().revision();
+    let row = rig.strip(0).fx[0].1;
+    rig.drag(row.center(), rig.strip(1).fx_add.center() - vec2(0.0, 6.0), ALT);
+    assert_eq!(chain(&rig, 0), [(a, true), (b, false)], "the source stays");
+    let copy = rig.tracks()[1].props.fx[0].clone();
+    assert_eq!((&copy.kind, copy.bypass), (&source.kind, true), "its parameters and its bypass");
+    assert!(copy.id != a, "a slot of its own");
+    assert_eq!(rig.tracks()[0].props.fx[0], source);
+    assert_eq!((rig.undo_title(), rig.app.session().revision()), (Some("Copy fx".into()), steps + 1));
+    assert!(rig.app.message().is_empty(), "{}", rig.app.message());
+    // The copy's row is drawn on the other strip.
+    assert_eq!(rig.texts_in(rig.strip(1).fx[0].1), ["Utility"]);
+    rig.key(Key::Z, CMD);
+    assert!(rig.tracks()[1].props.fx.is_empty(), "undo removes the copy");
+    assert_eq!(rig.tracks()[0].props.fx[0], source);
+}
+
+#[test]
+fn an_option_drag_puts_the_copy_where_the_marker_is_or_last_when_let_go_elsewhere_on_the_strip() {
+    let (mut rig, ..) = two_utilities("mixer-fx-copy-place");
+    rig.on_track(1, "fx.add", serde_json::json!({ "kind": "compressor" }));
+    rig.on_track(1, "fx.add", serde_json::json!({ "kind": "eq" }));
+    let from = rig.strip(0).fx[0].1.center();
+    let rows = rig.strip(1).fx;
+    // Between the two: the line between their rows.
+    rig.drag(from, pos2(rows[1].1.center().x, rows[1].1.top()), ALT);
+    assert_eq!(kinds(&rig.tracks()[1].props.fx), [("compressor", false), ("utility", false), ("eq", false)]);
+    // Before the first.
+    rig.drag(from, pos2(rows[0].1.center().x, rows[0].1.top() + 2.0), ALT);
+    assert_eq!(kinds(&rig.tracks()[1].props.fx)[..2], [("utility", false), ("compressor", false)]);
+    // Over the strip but not over its fx (its fader): last.
+    rig.drag(from, rig.strip(1).fader.center(), ALT);
+    assert_eq!(rig.tracks()[1].props.fx.len(), 5);
+    assert_eq!(kinds(&rig.tracks()[1].props.fx)[4], ("utility", false));
+    assert_eq!(rig.tracks()[0].props.fx.len(), 2, "the source's chain is as it was");
+}
+
+#[test]
+fn an_option_drag_within_a_strip_duplicates_the_fx_also_right_beside_itself() {
+    let (mut rig, a, b) = two_utilities("mixer-fx-copy-same");
+    let steps = rig.app.session().revision();
+    let rows = rig.strip(0).fx;
+    // Where a plain drag changes nothing: the fx's own lower edge.
+    let beside = pos2(rows[0].1.center().x, rows[0].1.bottom());
+    rig.drag(rows[0].1.center(), beside, NONE);
+    assert_eq!((chain(&rig, 0), rig.app.session().revision()), (vec![(a, false), (b, false)], steps), "no move there");
+    rig.drag(rows[0].1.center(), beside, ALT);
+    let now = chain(&rig, 0);
+    assert_eq!((now.len(), now[0], now[2]), (3, (a, false), (b, false)));
+    assert_eq!(rig.undo_title(), Some("Copy fx".into()));
+    // And at the end of its chain.
+    rig.drag(rows[0].1.center(), rig.strip(0).fx_add.center(), ALT);
+    let now = chain(&rig, 0);
+    assert_eq!((now.len(), now[0], now[2]), (4, (a, false), (b, false)));
+    rig.key(Key::Z, CMD);
+    rig.key(Key::Z, CMD);
+    assert_eq!(chain(&rig, 0), [(a, false), (b, false)]);
+}
+
+#[test]
+fn an_option_drag_copies_an_fx_onto_the_master_and_onto_a_folder() {
+    let mut rig = Rig::with_tracks("mixer-fx-copy-master", &["a", "b", "c"]);
+    let ids = rig.track_ids();
+    rig.app.session_mut().view_mut().selection.tracks = [ids[1]].into();
+    rig.app.session_mut().run("track.move_into", serde_json::json!({ "parent": ids[0].to_string() })).unwrap();
+    rig.on_track(2, "fx.add", serde_json::json!({ "kind": "compressor" }));
+    rig.open_mixer();
+    let from = rig.strip(2).fx[0].1.center();
+    rig.drag(from, rig.master().fx_add.center() - vec2(0.0, 6.0), ALT);
+    assert_eq!(kinds(&rig.app.session().project().props.master.fx), [("compressor", false)]);
+    assert_eq!(rig.undo_title(), Some("Copy fx".into()));
+    assert_eq!(rig.texts_in(rig.master().fx[0].1), ["Compressor"]);
+    rig.drag(from, rig.strip(0).fx_add.center() - vec2(0.0, 6.0), ALT);
+    assert_eq!(kinds(&rig.tracks()[0].props.fx), [("compressor", false)], "the folder's own chain");
+    assert_eq!(rig.tracks()[2].props.fx.len(), 1);
+    rig.key(Key::Z, CMD);
+    rig.key(Key::Z, CMD);
+    assert!(rig.app.session().project().props.master.fx.is_empty() && rig.tracks()[0].props.fx.is_empty());
+}
+
+#[test]
+fn escape_cancels_the_copy_of_an_fx_and_the_option_key_counts_as_it_is_let_go() {
+    let (mut rig, a, b) = two_utilities("mixer-fx-copy-escape");
+    let steps = rig.app.session().revision();
+    let from = rig.strip(0).fx[0].1.center();
+    let to = rig.strip(1).fx_add.center() - vec2(0.0, 6.0);
+    rig.press(from, ALT);
+    rig.move_to(to, ALT);
+    // While it is carried, a tag by the pointer says it is a copy.
+    let tag = egui::Rect::from_min_size(to, vec2(90.0, 30.0));
+    let tagged = |rig: &Rig| rig.texts_in(tag).contains(&"+ Utility".to_string());
+    assert!(tagged(&rig), "{:?}", rig.texts_in(tag));
+    rig.key(Key::Escape, NONE);
+    rig.release(to, ALT);
+    assert_eq!((chain(&rig, 0), chain(&rig, 1)), (vec![(a, false), (b, false)], vec![]));
+    assert_eq!(rig.app.session().revision(), steps);
+    assert!(!tagged(&rig), "the tag goes with the drag");
+    // ⌥ let go before the fx is: a move, as a plain drag.
+    rig.press(from, ALT);
+    rig.move_to(to, ALT);
+    rig.move_to(to, NONE);
+    assert!(!tagged(&rig), "a move has no tag");
+    rig.release(to, NONE);
+    assert_eq!((chain(&rig, 0), chain(&rig, 1)), (vec![(b, false)], vec![(a, false)]));
+    assert_eq!(rig.undo_title(), Some("Move fx".into()));
+    // ⌥ pressed on the way: a copy.
+    let from = rig.strip(0).fx[0].1.center();
+    rig.press(from, NONE);
+    rig.move_to(to, NONE);
+    rig.move_to(to, ALT);
+    rig.release(to, ALT);
+    assert_eq!((chain(&rig, 0), rig.tracks()[1].props.fx.len()), (vec![(b, false)], 2));
+    assert_eq!(rig.undo_title(), Some("Copy fx".into()));
+}
+
+#[test]
+fn the_monitor_takes_no_fx_dragged_from_a_strip_and_the_status_line_says_why() {
+    let (mut rig, a, b) = two_utilities("mixer-fx-copy-monitor");
+    let steps = rig.app.session().revision();
+    let from = rig.strip(0).fx[0].1.center();
+    let monitor = rig.mixer().monitor;
+    for (mods, what) in [(ALT, "copied"), (NONE, "moved")] {
+        rig.drag(from, monitor.fx_add.center(), mods);
+        let why = format!("the monitor's fx are this machine's, not the project's: none is {what} there, its + adds one");
+        assert_eq!(rig.app.message(), why);
+        rig.wait(0.0);
+        assert!(rig.shows(&why), "it is on the status line: {:?}", rig.status());
+        assert!(rig.app.monitor_fx().is_empty());
+        assert_eq!((chain(&rig, 0), rig.app.session().revision()), (vec![(a, false), (b, false)], steps));
+    }
+}
+
 #[test]
 fn an_fx_is_removed_and_bypassed_from_its_context_menu() {
     let (mut rig, a, b) = two_utilities("mixer-fx-menu");

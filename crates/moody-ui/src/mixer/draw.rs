@@ -44,10 +44,23 @@ impl App {
         if let MixPress::Fx { moved: true, drop: Some(drop), .. } = &self.mixer.press
             && let Some(strip) = layout.strip(drop.chain)
         {
-            let y = strip.fx_area.top() + drop.place.saturating_sub(strip.fx_first) as f32 * ROW_H;
+            // The end of a chain with more than fit is marked under the last row in sight.
+            let y = strip.fx_area.top() + drop.place.saturating_sub(strip.fx_first).min(strip.fx.len()) as f32 * ROW_H;
             let line = [pos2(strip.fx_area.left(), y), pos2(strip.fx_area.right(), y)];
             let target = if strip.track.is_some() { &area } else { painter };
             target.line_segment(line, Stroke::new(2.0, t.accent));
+        }
+        // A copy says so by the pointer: "+" and the name, as a section's copy does.
+        if let MixPress::Fx { fx, moved: true, copy: true, now, .. } = &self.mixer.press
+            && let Some(name) = fx_title(self, *fx)
+        {
+            let galley = painter.layout_no_wrap(format!("+ {name}"), FontId::proportional(10.0), t.bg);
+            let size = vec2(galley.size().x + 10.0, 16.0);
+            // Below and right of the pointer, clear of the marker; left of it at the zone's edge.
+            let left = if now.x + 12.0 + size.x <= zone.right() { now.x + 12.0 } else { now.x - 12.0 - size.x };
+            let tag = Rect::from_min_size(pos2(left, (now.y + 8.0).min(zone.bottom() - size.y)), size);
+            painter.rect_filled(tag, 3.0, t.accent);
+            painter.galley(pos2(tag.left() + 5.0, tag.center().y - galley.size().y * 0.5), galley, t.bg);
         }
         // How far along the strips are, when they do not all fit.
         let bar = Rect::from_min_max(

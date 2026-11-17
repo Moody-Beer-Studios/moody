@@ -735,6 +735,7 @@ const ALSO: &[(&str, &str)] = &[
     ("fx.add", "effect, plugin, insert, processor, utility, gain, width, mono"),
     ("fx.remove", "delete effect, delete plugin, remove insert"),
     ("fx.move", "reorder effects, drag plugin, effect order, move insert"),
+    ("fx.copy", "duplicate effect, duplicate plugin, copy insert, same settings on another track"),
     ("fx.toggle_bypass", "disable effect, enable effect, bypass plugin, off"),
     ("fx.set_param", "parameter, knob, effect setting, plugin setting, automate"),
     ("send.add", "aux, bus, effect return, reverb send, route"),

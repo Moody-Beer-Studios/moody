@@ -94,6 +94,36 @@ fn fx_are_added_set_bypassed_moved_and_removed_by_id() {
 }
 
 #[test]
+fn an_fx_is_copied_as_it_stands_into_its_chain_or_another_and_its_lanes_stay_with_the_source() {
+    let (mut s, [a, b, ..]) = session();
+    step(&mut s, "fx.add", json!({ "kind": "utility" }));
+    step(&mut s, "fx.add", json!({ "kind": "eq" }));
+    let source = props(&s, a).fx[0].clone();
+    let fx = source.id.to_string();
+    step(&mut s, "fx.set_param", json!({ "fx": fx, "param": "gain", "value": -6.0 }));
+    step(&mut s, "fx.toggle_bypass", json!({ "fx": fx }));
+    s.run("automation.add", json!({ "target": format!("fx:{fx}:gain") })).unwrap();
+    let source = props(&s, a).fx[0].clone();
+
+    // Beside itself, in its own chain.
+    step(&mut s, "fx.copy", json!({ "fx": fx, "index": 1 }));
+    assert_eq!(s.undo_title(), Some("Copy fx"));
+    let chain = props(&s, a).fx;
+    assert_eq!(chain.len(), 3);
+    assert_eq!((&chain[0], &chain[1].kind, chain[1].bypass), (&source, &source.kind, true), "the source is as it was");
+    assert_ne!(chain[1].id, source.id, "a slot of its own, so an instance of its own");
+    // To another track, and last on the master.
+    step(&mut s, "fx.copy", json!({ "fx": fx, "index": 0, "track": b.to_string() }));
+    step(&mut s, "fx.copy", json!({ "fx": fx, "track": "master" }));
+    assert_eq!((&props(&s, b).fx[0].kind, &master(&s).fx[0].kind), (&source.kind, &source.kind));
+    let lanes = |s: &Session, id| s.project().track(id).unwrap().automation.lanes.len();
+    assert_eq!((lanes(&s, a), lanes(&s, b)), (1, 0), "the copy is not automated");
+    assert_eq!(s.project().track(a).unwrap().automation.lanes[0].target.fx(), Some(source.id));
+    let why = refused(&mut s, "fx.copy", json!({ "fx": moody_model::FxId::new().to_string() }));
+    assert!(why.contains("no fx"), "{why}");
+}
+
+#[test]
 fn several_parameters_of_an_fx_are_set_in_one_step() {
     let (mut s, [a, ..]) = session();
     step(&mut s, "fx.add", json!({ "kind": "eq" }));

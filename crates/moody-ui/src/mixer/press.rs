@@ -82,6 +82,7 @@ impl App {
             MixPress::Pan { .. } | MixPress::Send { .. } | MixPress::Param { .. } | MixPress::PluginParam { .. } => {
                 Some(CursorIcon::ResizeHorizontal)
             }
+            MixPress::Fx { moved: true, copy: true, .. } => Some(CursorIcon::Copy),
             MixPress::Fx { moved: true, .. } | MixPress::EqBand { .. } => Some(CursorIcon::Grabbing),
             _ => over.and_then(|p| {
                 let strip = layout.strip_at(p);
@@ -160,7 +161,7 @@ impl App {
                 self.open_params(Some(fx));
                 self.open_editor_of(fx);
             } else {
-                self.mixer.press = MixPress::Fx { fx: *fx, at: p, moved: false, drop: None };
+                self.mixer.press = MixPress::Fx { fx: *fx, at: p, now: p, moved: false, copy: false, drop: None, refused: false };
             }
         } else if strip.fx_add.contains(p) {
             self.mixer.press =
@@ -367,19 +368,27 @@ impl App {
                 if !moved && (p - at).length() < 4.0 {
                     return;
                 }
-                let drop = self.fx_drop(fx, p, layout);
-                self.mixer.press = MixPress::Fx { fx, at, moved: true, drop };
+                // ⌥ is read as it is held now: what counts is how the fx is let go.
+                let copy = mods.alt;
+                let drop = self.fx_drop(fx, p, layout, copy);
+                let refused = layout.monitor.rect.contains(p);
+                self.mixer.press = MixPress::Fx { fx, at, now: p, moved: true, copy, drop, refused };
             }
         }
     }
 
     /// Where a dragged fx would go if let go at `p`: into the fx list of the strip under it.
-    /// None where it would stay as it is.
-    fn fx_drop(&self, fx: FxId, p: Pos2, layout: &MixerLayout) -> Option<FxDrop> {
-        let strip = layout.strip_at(p).filter(|s| s.fx_area.expand2(vec2(0.0, 6.0)).contains(p))?;
-        let place = (((p.y - strip.fx_area.top()) / ROW_H).round().max(0.0) as usize).min(strip.fx.len()) + strip.fx_first;
-        let from = chain_of(self, strip.track).iter().position(|s| s.id == fx);
-        if from.is_some_and(|from| place == from || place == from + 1) {
+    /// None where it would stay as it is; a copy can go anywhere, beside its source too.
+    fn fx_drop(&self, fx: FxId, p: Pos2, layout: &MixerLayout, copy: bool) -> Option<FxDrop> {
+        let strip = layout.strip_at(p)?;
+        let chain = chain_of(self, strip.track);
+        let place = match strip.fx_area.expand2(vec2(0.0, 6.0)).contains(p) {
+            true => (((p.y - strip.fx_area.top()) / ROW_H).round().max(0.0) as usize).min(strip.fx.len()) + strip.fx_first,
+            // Anywhere else on the strip: after its last fx.
+            false => chain.len(),
+        };
+        let from = chain.iter().position(|s| s.id == fx);
+        if !copy && from.is_some_and(|from| place == from || place == from + 1) {
             return None;
         }
         Some(FxDrop { chain: strip.track, place })
@@ -411,6 +420,16 @@ impl App {
             MixPress::Fx { fx, moved: false, .. } => {
                 // A click on the name opens its parameters, or closes them.
                 self.open_params(if self.mixer.open_fx == Some(fx) { None } else { Some(fx) });
+            }
+            // The monitor's chain is this machine's, with no undo: nothing is dragged into it.
+            MixPress::Fx { moved: true, refused: true, copy, .. } => {
+                let what = if copy { "copied" } else { "moved" };
+                self.message =
+                    format!("the monitor's fx are this machine's, not the project's: none is {what} there, its + adds one");
+            }
+            MixPress::Fx { fx, drop: Some(drop), copy: true, .. } => {
+                // The place is counted in the chain as it is: nothing leaves it.
+                self.act("fx.copy", json!({ "fx": fx.to_string(), "index": drop.place, "track": chain_arg(drop.chain) }));
             }
             MixPress::Fx { fx, drop: Some(drop), .. } => {
                 let same = chain_of(self, drop.chain).iter().position(|s| s.id == fx);

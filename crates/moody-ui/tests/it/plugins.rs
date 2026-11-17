@@ -182,6 +182,96 @@ fn a_plugins_parameters_are_dragged_on_the_plugin_without_an_undo_step() {
     assert_eq!(value(&rig, fx, "Peak"), 0.0);
 }
 
+/// Drags the open plug-in's Gain a quarter of its range up, then ⌥-drags its row to `to`,
+/// and waits for the copy to load. The row is found again, as the open panel moves strips.
+fn set_gain_and_copy(rig: &mut Rig, fx: FxId, to: impl Fn(&Rig) -> egui::Pos2) {
+    let gain = param_row(rig, "Gain");
+    rig.drag(gain.center(), gain.center() + vec2(gain.width() * 0.25, 0.0), NONE);
+    rig.wait(0.05);
+    let row = rig.strip(0).fx.iter().find(|(id, _)| *id == fx).unwrap().1;
+    let to = to(rig);
+    rig.drag(row.center(), to, ALT);
+    rig.wait(0.05);
+    rig.loaded();
+    rig.wait(0.05);
+}
+
+#[test]
+fn an_option_drag_copies_a_plugin_with_the_settings_it_has_now_as_an_instance_of_its_own() {
+    let mut rig = window("mixer-plugin-copy");
+    rig.open_mixer();
+    let fx = add_from_strip(&mut rig, "test gain");
+    // Saved with its first settings: the copy must have what the plug-in holds now, not that.
+    rig.app.save();
+    let instances = rig.clap_instances();
+    set_gain_and_copy(&mut rig, fx, |rig| rig.master().fx_add.center() - vec2(0.0, 6.0));
+    let source = rig.tracks()[0].props.fx[0].clone();
+    let copy = rig.app.session().project().props.master.fx[0].clone();
+    assert_eq!((rig.tracks()[0].props.fx.len(), source.id), (1, fx), "the source stays");
+    assert!(copy.id != fx && copy.kind == source.kind, "the same plug-in with the same state: {copy:?}");
+    assert_eq!(rig.undo_title(), Some("Copy fx".into()));
+    assert!(rig.app.plugins().is_running(copy.id) && rig.app.plugins().is_running(fx));
+    assert_eq!(rig.clap_instances(), instances + 1);
+    let gain = value(&rig, fx, "Gain");
+    assert!((gain - 2.0).abs() < 0.02, "{gain}");
+    assert_eq!(value(&rig, copy.id, "Gain"), gain, "the copy has the changed value");
+    // Each its own: the copy set further leaves the source alone.
+    rig.app.plugins_mut().set_param(copy.id, 0, 3.0);
+    rig.wait(0.05);
+    assert_eq!((value(&rig, copy.id, "Gain"), value(&rig, fx, "Gain")), (3.0, gain));
+    assert_eq!(rig.texts_in(rig.master().fx[0].1), ["Test Gain"]);
+    // Undo takes the copy and its instance away, and not the source's settings.
+    rig.key(Key::Z, CMD);
+    rig.wait(0.05);
+    assert!(rig.app.session().project().props.master.fx.is_empty());
+    assert!(!rig.app.plugins().is_running(copy.id) && rig.app.plugins().is_running(fx));
+    assert_eq!(value(&rig, fx, "Gain"), gain);
+    assert_eq!(rig.plugin_misbehaviour(), "");
+}
+
+#[test]
+fn an_option_drag_copies_a_vst3_plugin_with_its_settings_into_its_own_chain() {
+    let mut rig = Rig::with_vst3_plugins("mixer-plugin-copy-vst3");
+    rig.open_mixer();
+    let fx = add_from_strip(&mut rig, "vst3");
+    set_gain_and_copy(&mut rig, fx, |rig| rig.strip(0).fx_add.center());
+    let chain = rig.tracks()[0].props.fx.clone();
+    assert_eq!((chain.len(), chain[0].id), (2, fx));
+    assert!(matches!(&chain[1].kind, FxKind::Plugin { format: PluginFormat::Vst3, .. }) && chain[1].kind == chain[0].kind);
+    assert!(rig.app.plugins().is_running(chain[1].id));
+    let gain = value(&rig, fx, "Gain");
+    assert!((gain - 0.5).abs() < 0.01, "{gain}");
+    assert_eq!(value(&rig, chain[1].id, "Gain"), gain);
+    rig.key(Key::Z, CMD);
+    rig.wait(0.05);
+    assert_eq!(rig.tracks()[0].props.fx.len(), 1);
+    assert_eq!(value(&rig, fx, "Gain"), gain);
+    assert_eq!(rig.plugin_misbehaviour(), "");
+}
+
+#[test]
+fn a_plugin_copied_while_it_loads_is_a_slot_that_loads_as_any_other() {
+    let mut rig = Rig::with_slow_plugins("mixer-plugin-copy-loading", None);
+    rig.open_mixer();
+    rig.click(rig.strip(0).fx_add.center(), NONE);
+    rig.text("test gain");
+    rig.app.plugins().pause_loads(true);
+    rig.key(Key::Enter, NONE);
+    rig.wait(0.05);
+    let fx = rig.tracks()[0].props.fx[0].id;
+    assert!(rig.app.plugins().is_loading(fx));
+    let row = rig.strip(0).fx[0].1;
+    rig.drag(row.center(), rig.master().fx_add.center() - vec2(0.0, 6.0), ALT);
+    rig.wait(0.05);
+    let copy = rig.app.session().project().props.master.fx[0].clone();
+    assert_eq!(copy.kind, rig.tracks()[0].props.fx[0].kind);
+    assert!(rig.app.plugins().is_loading(copy.id) && rig.app.plugins().is_loading(fx));
+    rig.app.plugins().pause_loads(false);
+    rig.loaded();
+    rig.wait(0.05);
+    assert!(rig.app.plugins().is_running(copy.id) && rig.app.plugins().is_running(fx));
+}
+
 #[test]
 fn values_the_plugin_changes_itself_show_without_a_click() {
     let mut rig = window("mixer-plugin-live");
