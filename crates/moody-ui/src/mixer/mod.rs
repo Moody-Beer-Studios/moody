@@ -36,8 +36,8 @@ const GAP: f32 = 4.0;
 const PAD: f32 = 4.0;
 const ROW_H: f32 = 18.0;
 const PAN_H: f32 = 14.0;
-/// The channel format at the right of the output row: room for "stereo".
-const FORMAT_W: f32 = 32.0;
+/// The channel format at the right of the output row: room for its sign.
+const FORMAT_W: f32 = 16.0;
 const BUTTON_H: f32 = 16.0;
 const LEVEL_H: f32 = 16.0;
 const NAME_H: f32 = 22.0;

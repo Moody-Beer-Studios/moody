@@ -123,7 +123,7 @@ the whole row. A folder has one button more, left of `M`: the switch that has it
 edited as one (§8), two items with a cut through both, lit in the colour of the group's bar. The second, under the name, is the input, the freeze button (a first-class
 button, not a menu item, drawn in every state), the pan and the channel format as a sign, one
 circle for mono (in the text's colour) and two through each other for stereo (quiet), which a
-click switches as the word on the mixer strip does; a track with takes has the
+click switches, as the same sign on the mixer strip does; a track with takes has the
 control that shows them under the buttons. A row too low for two lines (under 46 points)
 keeps the first line, centred, and the second is neither drawn nor clicked: its controls are
 in the context menu and the palette. What does not fit on the second line before the meter,
@@ -357,8 +357,8 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   `audio-ports-config`, VST3 `setBusArrangements`) runs mono, else as the built-ins.
   Switching keeps the chain and every setting: a plug-in is laid out again as the same
   instance (held out of the plan for a frame or two, deactivated and activated with the
-  new buses), never made again. The strip says "mono" in the text colour, or a quiet
-  "stereo", at the right of its output row; a click switches it (on all the selected
+  new buses), never made again. The strip shows one circle in the text colour for mono, or two quiet
+  ones through each other for stereo, at the right of its output row; a click switches it (on all the selected
   tracks when its track is one), and *Set track channel format* (`track.set_format`) is in
   the Track menu, the strip's context menu and the palette. A mono track's meter is one
   bar. Formats wider than stereo are refused in words: not there yet. Renders: a stem is

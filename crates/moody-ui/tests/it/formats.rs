@@ -10,20 +10,19 @@ use crate::rig::*;
 const NONE: Modifiers = Modifiers::NONE;
 
 #[test]
-fn the_format_word_on_a_strip_switches_its_track_and_the_mono_meter_has_one_bar() {
+fn the_format_sign_on_a_strip_switches_its_track_and_the_mono_meter_has_one_bar() {
     let paths = vec![flat("formats-strip-one.wav", 0.5), flat("formats-strip-two.wav", 0.5)];
     let mut rig = Rig::simulated("formats-strip", paths);
     rig.open_mixer();
-    let (a, b) = (rig.strip(0), rig.strip(1));
-    assert_eq!(rig.texts_in(a.format.unwrap()), ["stereo"]);
+    let a = rig.strip(0);
+    // A sign, not a word: one circle for mono, two for stereo.
+    assert!(rig.texts_in(a.format.unwrap()).is_empty());
     rig.click(a.format.unwrap().center(), NONE);
     assert_eq!(rig.tracks()[0].props.format, ChannelFormat::Mono);
     assert_eq!(rig.tracks()[1].props.format, ChannelFormat::Stereo);
     assert_eq!(rig.undo_title(), Some("Set track channel format".into()));
-    // The word says it, and the output beside it is still there to read.
-    assert_eq!(rig.texts_in(a.format.unwrap()), ["mono"]);
+    // The output beside the sign is still there to read.
     assert_eq!(rig.texts_in(a.output), ["→ Master"]);
-    assert_eq!(rig.texts_in(b.format.unwrap()), ["stereo"]);
 
     rig.key(Key::Space, NONE);
     rig.wait(0.3);

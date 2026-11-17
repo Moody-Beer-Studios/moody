@@ -220,11 +220,14 @@ impl App {
             t.dim
         };
         text_in(strip.output, strip.output.left() + 2.0, &to, &small, ink, Align2::LEFT_CENTER);
-        // Mono is said in the text's colour; stereo, what most tracks are, stays quiet.
+        // Mono is drawn in the text's colour; stereo, what most tracks are, stays quiet.
         if let (Some(format), Some(track)) = (strip.format, track) {
             let mono = track.props.format == ChannelFormat::Mono;
-            let (word, ink) = if mono { ("mono", t.text) } else { ("stereo", t.faint) };
-            painter.text(pos2(format.right() - 1.0, format.center().y), Align2::RIGHT_CENTER, word, small.clone(), ink);
+            // As on a header: one circle, or two through each other.
+            let (apart, ink) = if mono { (0.0, t.text) } else { (2.5, t.faint) };
+            for side in [-apart, apart] {
+                painter.circle_stroke(format.center() + egui::vec2(side, 0.0), 4.0, Stroke::new(1.0, ink));
+            }
         }
 
         if let (Some(pan), Some(track)) = (strip.pan, track) {
