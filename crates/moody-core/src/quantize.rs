@@ -120,11 +120,13 @@ pub fn warped(item: &Item, moves: &[(f64, f64)]) -> Warp {
     warp
 }
 
-/// The transients of the main-lane items of `track`, at their sensitivities.
+/// The transients of what `track` plays (C-5), at the items' sensitivities: the pieces of
+/// all its lanes that are heard, not the takes muted under them.
 pub(crate) fn track_hits(t: &Txn, track: TrackId) -> Result<Vec<f64>, Error> {
     let track = t.project().track(track).ok_or_else(|| Error::Refused("the reference track is gone".into()))?;
     let mut hits = Vec::new();
-    for item in &track.lanes[0].items {
+    for piece in track.played(None) {
+        let item = &piece.item;
         let Some(source) = item.source() else { continue };
         let analysis = t.analysis.get(&source).ok_or_else(|| waiting(1))?;
         hits.extend(transients::of_item(analysis, item));

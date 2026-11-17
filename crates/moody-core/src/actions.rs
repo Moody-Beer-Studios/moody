@@ -795,10 +795,13 @@ fn can_split(s: &Session) -> bool {
 fn split(t: &mut Txn, at: f64) -> Result<(), Error> {
     let selected: Vec<Placed> = t.selected_items();
     let from_selection = !selected.is_empty();
-    let targets = if from_selection { selected } else { t.items() };
-    for p in targets.into_iter().filter(|p| p.item.can_split_at(at)) {
+    let mut targets = if from_selection { selected } else { t.items() };
+    targets.retain(|p| p.item.can_split_at(at));
+    let chosen = targets.len();
+    over_the_cut(t, &mut targets, at);
+    for (n, p) in targets.into_iter().enumerate() {
         let (left, right) = p.item.split_at(at);
-        if from_selection {
+        if from_selection && n < chosen {
             // Only the later piece stays selected, so the next edit goes on from there.
             t.view.selection.items.remove(&left.id);
             t.view.selection.items.insert(right.id);
@@ -807,6 +810,35 @@ fn split(t: &mut Txn, at: f64) -> Result<(), Error> {
         t.apply(Op::InsertItem { lane: p.lane, item: right })?;
     }
     Ok(())
+}
+
+/// Adds to `targets`, items about to be cut at `at`, the pieces that play there in their
+/// place: a piece that lies wholly inside an item that plays is heard instead of it (C-5),
+/// and the later half of that item, starting inside the piece, would be heard instead of
+/// the piece from the cut on. Cut there as well, the piece goes on playing: a split
+/// changes nothing that is heard.
+fn over_the_cut(t: &Txn, targets: &mut Vec<Placed>, at: f64) {
+    const NEAR: f64 = 1e-6;
+    let audio = |i: &Item| matches!(i.content, Content::Audio { .. });
+    let plays = |i: &Item| !i.mute && (audio(i) || i.is_midi());
+    let mut n = 0;
+    while n < targets.len() {
+        let under = targets[n].clone();
+        n += 1;
+        if !plays(&under.item) {
+            continue;
+        }
+        let Some(track) = t.project().track(under.track) else { continue };
+        for lane in &track.lanes {
+            for item in &lane.items {
+                let inside = item.start > under.item.start + NEAR && item.end() < under.item.end() - NEAR;
+                let same_kind = audio(item) == audio(&under.item);
+                if plays(item) && same_kind && inside && item.can_split_at(at) && targets.iter().all(|p| p.item.id != item.id) {
+                    targets.push(Placed { track: under.track, lane: lane.id, item: item.clone() });
+                }
+            }
+        }
+    }
 }
 
 /// The rows of the track list as the window shows them: a folded folder hides what is in it,

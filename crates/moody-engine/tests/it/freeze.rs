@@ -370,3 +370,27 @@ fn a_choice_across_warped_takes_one_of_them_reversed_freezes_and_renders_in_plac
     let (diff, peak) = residue(&live, &frozen);
     assert!(peak > 0.1 && diff < 1e-5, "frozen and live differ by {diff} (peak {peak})");
 }
+
+#[test]
+fn a_choice_of_take_on_any_lane_makes_the_frozen_file_stale() {
+    let mut song = Song::new();
+    let bass = song.track("Bass", 0.1, 0.8, 5, |_| {});
+    // A second take on a lane of its own, muted under the first.
+    let first = song.project.track(bass).unwrap().lanes[0].items[0].clone();
+    let lane = Lane::new("Take 2");
+    let id = lane.id;
+    let take = Item { id: ItemId::new(), mute: true, ..first.clone() };
+    Op::InsertLane { track: bass, index: 1, lane }.apply(&mut song.project).unwrap();
+    Op::InsertItem { lane: id, item: take.clone() }.apply(&mut song.project).unwrap();
+    let key = |song: &Song| freeze::key(&song.project, song.project.track(bass).unwrap());
+    let before = key(&song);
+    assert_eq!(key(&song), before, "the same track keys the same");
+    // The other take plays instead: the first lane is as it was but for a mute.
+    Op::SetItem(Item { mute: true, ..first }).apply(&mut song.project).unwrap();
+    Op::SetItem(Item { mute: false, ..take.clone() }).apply(&mut song.project).unwrap();
+    let chosen = key(&song);
+    assert_ne!(chosen, before, "what plays changed on the second lane");
+    // The lanes change places: nothing else is heard, and the key says so all the same.
+    Op::MoveLane { id, index: 0 }.apply(&mut song.project).unwrap();
+    assert_ne!(key(&song), chosen);
+}

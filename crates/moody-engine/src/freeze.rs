@@ -22,7 +22,9 @@ pub fn path(dir: &Path, id: SourceId) -> PathBuf {
     dir.join(format!("{id}.wav"))
 }
 
-/// What a frozen file depends on, as a short text: the track's lanes, comps, polarity,
+/// What a frozen file depends on, as a short text: the track's lanes with every item on
+/// them, playing or muted (a choice of take changes it; so does an edit to a take that is
+/// not heard, which only costs a freeze), polarity,
 /// fx and the automation of its fx (plug-ins' settings left out: they cannot change while it is frozen, and a plug-in
 /// may write the same settings in other bytes), the files its items play by content, and
 /// the tempo when it has clicks or notes. Two keys alike mean the file still fits.

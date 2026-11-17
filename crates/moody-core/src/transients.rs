@@ -8,7 +8,7 @@ use crate::actions::{ActionDef, TIMELINE, always, edit};
 use crate::args::Param;
 use crate::session::{Placed, Session, Txn};
 use moody_analysis::{Analysis, DEFAULT_SENSITIVITY, threshold};
-use moody_model::{Item, ItemId, LaneId, Op, SourceId, TrackId};
+use moody_model::{Item, ItemId, Op, SourceId, TrackId};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -137,13 +137,14 @@ fn split_at_transients(t: &mut Txn, _: &crate::Args) -> Result<(), Error> {
 }
 
 /// What the cursor steps through: the selected items, or else the items of the selected
-/// tracks, or else every item, on the tracks' own lanes (takes only when selected).
-fn targets_of(items: Vec<Placed>, selected: &BTreeSet<ItemId>, tracks: &[TrackId], mains: &[LaneId]) -> Vec<Item> {
+/// tracks, or else every item, of the tracks shown; of those only the ones that play (C-5:
+/// a take that is not heard only when selected).
+fn targets_of(items: Vec<Placed>, selected: &BTreeSet<ItemId>, tracks: &[TrackId], shown: &[TrackId]) -> Vec<Item> {
     let chosen: Vec<&Placed> = items.iter().filter(|p| selected.contains(&p.item.id)).collect();
     if !chosen.is_empty() {
         return chosen.into_iter().map(|p| p.item.clone()).collect();
     }
-    let on_main = items.iter().filter(|p| mains.contains(&p.lane));
+    let on_main = items.iter().filter(|p| shown.contains(&p.track) && !p.item.mute);
     let of_tracks: Vec<Item> = on_main.clone().filter(|p| tracks.contains(&p.track)).map(|p| p.item.clone()).collect();
     if !of_tracks.is_empty() {
         return of_tracks;
@@ -153,7 +154,7 @@ fn targets_of(items: Vec<Placed>, selected: &BTreeSet<ItemId>, tracks: &[TrackId
 
 fn targets(t: &Txn) -> Vec<Item> {
     // Hidden tracks' items are not stepped to: nothing selected is hidden, so only these.
-    let mains: Vec<_> = t.view.shown_tracks(t.project()).iter().map(|(track, _)| track.lanes[0].id).collect();
+    let mains: Vec<_> = t.view.shown_tracks(t.project()).iter().map(|(track, _)| track.id).collect();
     let tracks: Vec<TrackId> = t.view.selection.tracks.iter().copied().collect();
     targets_of(t.items(), &t.view.selection.items, &tracks, &mains)
 }
@@ -173,7 +174,7 @@ fn stop(s: &Session, forward: bool) -> Option<f64> {
     let view = s.view();
     let project = s.project();
     let tracks_flat = project.tracks_flat();
-    let mains: Vec<_> = view.shown_tracks(project).iter().map(|(track, _)| track.lanes[0].id).collect();
+    let mains: Vec<_> = view.shown_tracks(project).iter().map(|(track, _)| track.id).collect();
     let items: Vec<Placed> = tracks_flat
         .iter()
         .flat_map(|(track, _)| track.lanes.iter().map(move |l| (track.id, l)))

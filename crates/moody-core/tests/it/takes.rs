@@ -8,7 +8,7 @@ use moody_model::*;
 use serde_json::{Value, json};
 
 /// A session with one track holding an item from 0 to 10 s of a 20 s source.
-fn fixture() -> (Session, TrackId) {
+pub(crate) fn fixture() -> (Session, TrackId) {
     let mut s = Session::new(Project::new());
     let root = Parent::Root;
     let source =
@@ -28,7 +28,7 @@ fn fixture() -> (Session, TrackId) {
 
 /// A recording on `track` of what was played from `from` to `until`, with a second of
 /// pre-roll in its file and what is left of 20 s after it.
-fn record(s: &mut Session, track: TrackId, from: f64, until: f64) -> ItemId {
+pub(crate) fn record(s: &mut Session, track: TrackId, from: f64, until: f64) -> ItemId {
     let source =
         Source { id: SourceId::new(), path: "b.wav".into(), hash: "b".into(), rate: 48_000, channels: 1, frames: 960_000 };
     add_recordings(s, vec![Recorded { track, source, file_start: from - 1.0, from, until }]).unwrap()[0]
@@ -36,37 +36,37 @@ fn record(s: &mut Session, track: TrackId, from: f64, until: f64) -> ItemId {
 
 /// The fixture with a recording from 3 to 5 s over its item: the item is cut there and
 /// the piece under the recording muted. The pieces of the item and the recording.
-fn punched() -> (Session, TrackId, [ItemId; 3], ItemId) {
+pub(crate) fn punched() -> (Session, TrackId, [ItemId; 3], ItemId) {
     let (mut s, id) = fixture();
     let take = record(&mut s, id, 3.0, 5.0);
     let pieces: Vec<ItemId> = track(&s, id).lanes[0].items.iter().map(|i| i.id).collect();
     (s, id, [pieces[0], pieces[1], pieces[2]], take)
 }
 
-fn track(s: &Session, id: TrackId) -> &Track {
+pub(crate) fn track(s: &Session, id: TrackId) -> &Track {
     s.project().track(id).unwrap()
 }
 
 /// Each lane's items as (start, end, plays), to the microsecond.
-fn shape(s: &Session, id: TrackId) -> Vec<Vec<(f64, f64, bool)>> {
+pub(crate) fn shape(s: &Session, id: TrackId) -> Vec<Vec<(f64, f64, bool)>> {
     let us = |t: f64| (t * 1e6).round() / 1e6;
     track(s, id).lanes.iter().map(|l| l.items.iter().map(|i| (us(i.start), us(i.end()), !i.mute)).collect()).collect()
 }
 
 /// What the track plays as (start, end, the lane's place).
-fn heard(s: &Session, id: TrackId) -> Vec<(f64, f64, usize)> {
+pub(crate) fn heard(s: &Session, id: TrackId) -> Vec<(f64, f64, usize)> {
     let t = track(s, id);
     let place = |lane: LaneId| t.lanes.iter().position(|l| l.id == lane).unwrap();
     t.played(None).iter().map(|p| (p.item.start, p.item.end(), place(p.lane))).collect()
 }
 
-fn lane(s: &Session, id: TrackId, n: usize) -> String {
+pub(crate) fn lane(s: &Session, id: TrackId, n: usize) -> String {
     track(s, id).lanes[n].id.to_string()
 }
 
 /// Runs `action`, which is one undo step: undo brings the document back exactly, redo
 /// makes it what the action made it, and the edits the journal gets replay to the same.
-fn step(s: &mut Session, action: &str, args: Value) {
+pub(crate) fn step(s: &mut Session, action: &str, args: Value) {
     let before = s.project().clone();
     s.take_changes();
     s.run(action, args).unwrap_or_else(|e| panic!("{action}: {e}"));
@@ -84,7 +84,7 @@ fn step(s: &mut Session, action: &str, args: Value) {
     s.take_changes();
 }
 
-fn refused(s: &mut Session, action: &str, args: Value) -> String {
+pub(crate) fn refused(s: &mut Session, action: &str, args: Value) -> String {
     let before = s.project().clone();
     let e = s.run(action, args).unwrap_err().to_string();
     assert_eq!(*s.project(), before, "{action} changed nothing");
