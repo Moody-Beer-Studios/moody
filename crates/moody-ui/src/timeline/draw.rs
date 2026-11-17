@@ -439,6 +439,7 @@ impl App {
                         n.item == item.id && mid >= item.start && mid < item.end()
                     };
                     let notes = played.notes.iter().filter(here).map(|n| (n.on, n.off, n.note));
+                    let notes = notes.chain(super::notes::held_into(played, item));
                     self.draw_note_bars(&mut later.mesh, item, r, span, wave, notes);
                 }
                 None => self.draw_wave(&mut later.mesh, item, r, span, wave),

@@ -84,6 +84,7 @@ fn a_note_held_across_a_cut_between_midi_takes_ends_there_and_a_click_brings_its
     rig.key(Key::Num1, NONE);
     assert_eq!(rig.app.session().undo_title(), Some("Play this take"));
     assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 2.0, 0), (2.0, 4.0, 2)]);
+    assert_eq!(held(&rig), (500, 2000, 49), "its two pieces carry on: the note is whole again, cut or not");
     rig.key(Key::Z, CMD);
     assert_eq!(held(&rig), (500, 1000, 49));
 }

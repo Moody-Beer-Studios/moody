@@ -19,7 +19,7 @@ mod header;
 mod input;
 mod items;
 mod meter;
-mod notes;
+pub(crate) mod notes;
 mod range;
 mod snap;
 mod stretch;

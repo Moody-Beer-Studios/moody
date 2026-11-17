@@ -89,22 +89,28 @@ fn is_click(item: &Item) -> bool {
     matches!(item.content, Content::Click(_))
 }
 
-/// Whether `next` carries on where `item` stops, with nothing to tell them apart: then the
-/// cut between them says nothing and can go.
-pub fn seamless(item: &Item, next: &Item, tempo: &TempoMap) -> bool {
-    let carries_on = match (&item.content, &next.content) {
+/// Whether `next` holds what `item` holds, carried on from where it stops: the two halves
+/// of a split, audio or MIDI.
+pub fn carries_on(item: &Item, next: &Item, tempo: &TempoMap) -> bool {
+    let content = match (&item.content, &next.content) {
         (Content::Audio { .. }, Content::Audio { .. }) => item.runs_into(next),
         (Content::Midi(a), Content::Midi(b)) => {
             // The same notes counted from the same place, to well within a tick.
             let ticks = (b.origin_beat(next.start, tempo) - a.origin_beat(item.start, tempo)) * PPQ as f64;
             // Two copies of one clip, each counted from its own start, repeat: they do not carry on.
             let apart = ticks.round() as i64;
-            (ticks - ticks.round()).abs() < 1e-3 && if apart == 0 { a.clip == b.clip } else { *a.clip == b.clip.shifted(apart) }
+            let same = || std::sync::Arc::ptr_eq(&a.clip, &b.clip) || a.clip == b.clip;
+            (ticks - ticks.round()).abs() < 1e-3 && if apart == 0 { same() } else { *a.clip == b.clip.shifted(apart) }
         }
         _ => false,
     };
-    carries_on
-        && (item.end() - next.start).abs() < NEAR
+    content && (item.end() - next.start).abs() < NEAR
+}
+
+/// Whether `next` carries on where `item` stops, with nothing to tell them apart: then the
+/// cut between them says nothing and can go.
+pub fn seamless(item: &Item, next: &Item, tempo: &TempoMap) -> bool {
+    carries_on(item, next, tempo)
         && item.mute == next.mute
         && item.gain_db == next.gain_db
         && item.name == next.name

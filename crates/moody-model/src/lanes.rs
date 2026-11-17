@@ -35,6 +35,9 @@ pub(crate) struct Rowed {
     pub pick: Option<f64>,
     /// MIDI, where the piece after it takes over: its notes from here on are not started.
     pub drop: Option<f64>,
+    /// MIDI: it carries on from the piece before it, so nothing is cut between them
+    /// (`Track::played_midi` says so).
+    pub carried: bool,
     fixed_in: bool,
     fixed_out: bool,
 }
@@ -103,6 +106,7 @@ pub(crate) fn row(items: Vec<(LaneId, &Item)>) -> Vec<Rowed> {
         item: Item { mute: false, ..item.clone() },
         pick: None,
         drop: None,
+        carried: false,
         fixed_in: false,
         fixed_out: false,
     };
@@ -143,7 +147,9 @@ pub(crate) fn row(items: Vec<(LaneId, &Item)>) -> Vec<Rowed> {
                     if at < b_end - OVERLAP_MIN {
                         (runs[n - 1].end, runs[n].start) = (at, at);
                     }
-                    joins[n] = Some((0.0, b_start));
+                    // Between takes a short overlap leaves the window a hard cut has.
+                    let from = if a_lane != b_lane { b_start.min(runs[n].start - PICKUP) } else { b_start };
+                    joins[n] = Some((0.0, from));
                 }
                 (true, false) if a_lane != b_lane => joins[n] = Some((0.0, b_start - PICKUP)),
                 _ => {}

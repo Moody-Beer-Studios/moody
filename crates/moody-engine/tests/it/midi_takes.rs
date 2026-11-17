@@ -146,6 +146,28 @@ fn a_note_held_into_a_cut_ends_there_and_the_incoming_take_plays_from_it() {
 }
 
 #[test]
+fn a_note_held_across_a_cut_between_pieces_that_carry_on_is_played_once_and_whole() {
+    // C held for three beats under the pedal; the take is cut on beat 1 and on beat 2.
+    let a = Clip::new(vec![note(0, 3 * PPQ, 60), note(PPQ, PPQ, 64)], vec![cc(0, 64, 127)]);
+    let mut t = Takes::new();
+    let id = t.record(&a, 0.0, 4.0);
+    let (_, whole) = t.render(3.0);
+    t.s.view_mut().selection.items = [id].into();
+    t.run("item.split_at", json!({ "seconds": 0.5 }));
+    t.run("item.split_at", json!({ "seconds": 1.0 }));
+    assert_eq!(t.track().items().count(), 3);
+    let (_, log) = t.render(3.0);
+    assert_eq!(log, whole, "the cuts are not heard: no note-off, no pedal lifted, nothing chased");
+    assert_eq!(log.iter().filter(|(_, b)| b[0] == 0x90 && b[1] == 60).count(), 1);
+    // Another take chosen for the middle and the first again: the cuts stay out of what is heard.
+    t.record(&Clip::new(vec![note(0, PPQ, 72)], vec![]), 0.5, 0.5);
+    assert!(t.render(3.0).1 != whole);
+    let middle = t.track().lanes[0].items.iter().find(|i| i.mute).unwrap().id;
+    t.run("lanes.choose", json!({ "item": middle.to_string() }));
+    assert_eq!(t.render(3.0).1, whole);
+}
+
+#[test]
 fn a_note_played_just_before_a_cut_is_picked_up_and_one_of_the_outgoing_take_there_is_not_played() {
     // 19 ticks are just under 10 ms, 58 ticks 30 ms.
     let a = Clip::new(vec![note(0, PPQ, 60), note(2 * PPQ - 10, PPQ, 62)], vec![]);

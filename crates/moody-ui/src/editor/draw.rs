@@ -365,7 +365,7 @@ impl App {
             }
             let selected = p.heard && selection.contains(&(item.id, p.index));
             let in_key = layout.key_at(p.on).is_none_or(|key| key.has(p.note.pitch));
-            let ink = if p.heard { note_ink(t, p.note.vel, in_key) } else { t.faint.gamma_multiply(0.5) };
+            let ink = if p.heard || p.picked { note_ink(t, p.note.vel, in_key) } else { t.faint.gamma_multiply(0.5) };
             // Quiet, as a muted item is in the timeline; a muted note in the same way.
             let ink = if item.mute || p.note.mute { ink.gamma_multiply(MUTED) } else { ink };
             if layout.drums {

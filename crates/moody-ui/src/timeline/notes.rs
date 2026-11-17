@@ -68,15 +68,24 @@ impl App {
         }
     }
 
-    /// What a track with takes plays of its MIDI, for drawing; `None` when it has no takes
-    /// or no MIDI, and its items are drawn as they are.
+    /// What a track plays of its MIDI, for drawing, where that may differ from what each
+    /// item holds (takes, or pieces that may carry on from each other); `None` when its
+    /// items are drawn as they are.
     pub(crate) fn played_for_drawing(&self, track: &moody_model::Track) -> Option<moody_model::Played> {
-        if !track.has_takes() || !track.items().any(Item::is_midi) {
+        if !track.has_takes() && track.items().filter(|i| i.is_midi()).count() < 2 {
             return None;
         }
         let project = self.session.project();
-        Some(track.played_midi(None, &project.props.tempo))
+        Some(track.played_midi(None, &project.props.tempo)).filter(|p| !p.pieces.is_empty())
     }
+}
+
+/// The notes of `played` that sound on into `item`, a piece that plays, from a piece it
+/// carries on from: drawn in it too, so that a note held across such a cut is whole.
+pub(crate) fn held_into<'a>(played: &'a moody_model::Played, item: &'a Item) -> impl Iterator<Item = (f64, f64, Note)> + 'a {
+    const NEAR: f64 = 1e-6;
+    let held = move |n: &&moody_model::PlayedNote| n.item != item.id && n.on < item.start - NEAR && n.off > item.start + NEAR;
+    played.notes.iter().filter(held).map(|n| (n.on, n.off, n.note))
 }
 
 impl App {

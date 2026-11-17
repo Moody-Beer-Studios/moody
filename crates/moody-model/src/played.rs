@@ -6,16 +6,23 @@
 //! plays as it stands alone: a note belongs to the item it starts in and is cut at its end
 //! (`Midi::heard`).
 //!
-//! A cut is where one playing piece ends and another begins, and it is where notes differ
-//! from audio, which crossfades there:
+//! Two pieces that carry on from each other (the halves of a split: they touch, hold the
+//! same notes counted from the same place, at one level) are one for what is heard,
+//! whatever lanes they are on: a note held from one into the other sounds on, and nothing
+//! is picked up, dropped or chased between them. Audio there is bit-exact; so is this.
+//!
+//! A cut is where one playing piece ends and another, that does not carry on, begins. It
+//! is where notes differ from audio, which crossfades there:
 //! - a note of the outgoing piece that still sounds ends at the cut;
-//! - a cut has a **pickup window**: 20 ms before a hard cut between lanes, and the overlap
-//!   before the cut where the two items overlap (the cut is in the middle of the overlap).
-//!   A note of the incoming take that starts within it is played, from the cut (a downbeat
-//!   played a little early is not lost to a cut on the grid), and a note of the outgoing
-//!   piece that starts within it is not played (it would be a blip before the same
-//!   downbeat). The incoming take is read behind its piece's edge for this: the cut made
-//!   that edge;
+//! - where the two items overlap, the cut is in the middle of the overlap;
+//! - a cut has a **pickup window** before it: from where the incoming item starts, when
+//!   the two overlap, and 20 ms at least between lanes. A note of the incoming take that
+//!   starts within it is played, from the cut (a downbeat played a little early is not
+//!   lost to a cut on the grid), and a note of the outgoing piece that starts within it
+//!   is not played (it would be a blip before the same downbeat). For those 20 ms the
+//!   incoming take is read behind its item's edge: a choice or a recording made that
+//!   edge, on the grid, and what was played is still in the clip. Further back, and
+//!   between two items of one lane, what an item hides stays hidden;
 //! - controllers, pitch bend, pressure and the program are chased into the incoming
 //!   take's own state wherever the lane that plays changes: what the incoming take last
 //!   set before the cut is sent there; what it never set goes back to rest when it is one
@@ -158,11 +165,15 @@ struct Raw {
     before: State,
     /// It begins at a cut: the controllers are chased into it, whatever lane it is on.
     cut_in: bool,
+    /// It carries on from the piece before it: nothing is cut or chased there.
+    carried: bool,
 }
 
 struct RawNote {
     on: i64,
     off: i64,
+    /// Where it ends in its own item, were nothing cut.
+    end: i64,
     note: Note,
     from: f64,
     cut: bool,
@@ -174,9 +185,17 @@ impl Track {
     /// its lanes as if on one row; with `audition` one of its lanes, all of that lane
     /// instead. See the module for what happens at a cut.
     pub fn played_midi(&self, audition: Option<LaneId>, tempo: &TempoMap) -> Played {
-        let pieces: Vec<Rowed> = row(self.sounding(audition)).into_iter().filter(|r| r.item.is_midi()).collect();
+        let mut pieces: Vec<Rowed> = row(self.sounding(audition)).into_iter().filter(|r| r.item.is_midi()).collect();
+        // Two pieces that carry on are one for what is heard: no pickup, no chase, and a
+        // note held from one into the other is not ended.
+        for n in 1..pieces.len() {
+            let (a, b) = (&pieces[n - 1].item, &pieces[n].item);
+            if a.gain_db == b.gain_db && crate::takes::carries_on(a, b, tempo) {
+                (pieces[n - 1].drop, pieces[n].pick, pieces[n].carried) = (None, None, true);
+            }
+        }
         let whole = |r: &Rowed| self.items().any(|i| i.id == r.item.id && i.start == r.item.start && i.len == r.item.len);
-        match pieces.iter().all(|r| r.pick.is_none() && r.drop.is_none() && whole(r)) {
+        match pieces.iter().all(|r| r.pick.is_none() && r.drop.is_none() && !r.carried && whole(r)) {
             true => alone(&pieces, tempo),
             false => self.cut(&pieces, tempo),
         }
@@ -247,7 +266,7 @@ impl Track {
                 }
                 if off > on {
                     let from = tempo.secs_at(origin + note.at as f64 / PPQ as f64);
-                    notes.push(RawNote { on, off, note: *note, from, cut: own_end > end, picked });
+                    notes.push(RawNote { on, off, end: own_end, note: *note, from, cut: own_end > end, picked });
                 }
             }
             tidy_picked(&mut notes);
@@ -275,9 +294,27 @@ impl Track {
                 controls,
                 before,
                 cut_in,
+                carried: piece.carried,
             });
         }
         raws.sort_by_key(|r| r.start);
+        // A note held into a piece that carries on is heard on, to its own end or the
+        // end of the last piece that carries on.
+        let mut first = 0;
+        if let Some(raw) = raws.first_mut() {
+            raw.carried = false;
+        }
+        for n in 1..raws.len() {
+            raws[n].carried &= raws[n - 1].end == raws[n].start;
+            if !raws[n].carried {
+                first = n;
+                continue;
+            }
+            let (start, end) = (raws[n].start, raws[n].end);
+            for note in raws[first..n].iter_mut().flat_map(|r| r.notes.iter_mut()).filter(|x| x.off == start && x.end > start) {
+                (note.off, note.cut) = (note.end.min(end), note.end > end);
+            }
+        }
         self.chase(&mut raws);
         let mut out = Played::default();
         for (piece, raw) in raws.into_iter().enumerate() {
@@ -332,7 +369,7 @@ impl Track {
             for (_, c) in pending.drain(..due) {
                 state.insert((c.ch, slot(c.kind)), (c.kind, c.value));
             }
-            if lane != Some(raw.lane) || raw.cut_in {
+            if (lane != Some(raw.lane) || raw.cut_in) && !raw.carried {
                 let own = |key: &(u8, Slot)| raw.controls.iter().any(|(at, c)| *at == raw.start && (c.ch, slot(c.kind)) == *key);
                 let mut sent: Vec<Control> = Vec::new();
                 let mut send = |key: (u8, Slot), (kind, value): (ControlKind, u16)| {

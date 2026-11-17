@@ -519,6 +519,7 @@ impl App {
                     // a cut picked up begins before the piece, one it cut ends on it, and
                     // one that is not played stays dim.
                     let notes = played.notes.iter().filter(|n| n.item == item.id).map(|n| (n.from, n.off, n.note));
+                    let notes = notes.chain(crate::timeline::notes::held_into(played, item));
                     self.draw_note_bars(mesh, item, r, span, self.theme.wave(tint(colour, 1.0, self.theme.lane)), notes);
                 }
                 self.draw_transients(mesh, item, r, span);

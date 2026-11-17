@@ -254,8 +254,12 @@ pub(crate) struct Placed {
     pub index: usize,
     pub note: Note,
     pub on: f64,
+    /// Where it ends as the track plays it: at a cut that ends it, or past the item's end
+    /// where the next piece carries on.
     pub off: f64,
     pub heard: bool,
+    /// Outside the item's window, yet played: a cut picked it up (DESIGN §10).
+    pub picked: bool,
 }
 
 /// `pitch` as a key is named: middle C (60) is C4.
@@ -393,14 +397,24 @@ impl App {
         let tempo = self.tempo();
         let window = midi.window(item.start, item.end(), &tempo);
         let at = |tick: i64| midi.secs_of(item.start, tick as f64, &tempo);
+        // What the track plays of the item as it stands in the project (not one a drag
+        // is changing): the one definition of where a note ends (`Track::played_midi`).
+        let project = self.session.project();
+        let placed = project.item(item.id).filter(|p| p.item == item && !item.mute);
+        let played = placed.and_then(|p| self.played_for_drawing(p.track));
+        let sounds = |n: &Note| played.as_ref().and_then(|p| p.notes.iter().find(|x| x.item == item.id && x.note == *n));
         midi.clip
             .notes
             .iter()
             .enumerate()
             .map(|(index, n)| {
                 let heard = Midi::starts_in(n.at, window);
-                let off = if heard { at(n.end()).min(item.end()) } else { at(n.end()) };
-                Placed { index, note: *n, on: at(n.at), off, heard }
+                let off = match (sounds(n), heard) {
+                    (Some(played), _) => played.off,
+                    (None, true) => at(n.end()).min(item.end()),
+                    (None, false) => at(n.end()),
+                };
+                Placed { index, note: *n, on: at(n.at), off, heard, picked: !heard && sounds(n).is_some() }
             })
             .collect()
     }
