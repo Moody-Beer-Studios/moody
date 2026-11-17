@@ -27,7 +27,7 @@ fn select_track(rig: &mut Rig, row: usize) {
 }
 
 /// Frames until the flatten is done, in window time and real time.
-fn until_flattened(rig: &mut Rig) {
+pub(super) fn until_flattened(rig: &mut Rig) {
     let deadline = Instant::now() + HUNG;
     while rig.app.flattening() {
         assert!(Instant::now() < deadline, "never flattened: {}", rig.app.message());

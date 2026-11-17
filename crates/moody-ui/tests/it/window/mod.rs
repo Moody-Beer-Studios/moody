@@ -23,6 +23,7 @@ mod palette;
 mod project;
 mod ranges;
 mod reverse;
+mod scenarios;
 mod seams;
 mod stretch;
 mod takes;
