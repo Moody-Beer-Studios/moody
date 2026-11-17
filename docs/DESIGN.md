@@ -1228,7 +1228,9 @@ All editing is non-destructive: items are windows onto immutable source files.
   (`⇧` wheel sideways, `⌘` wheel or pinch zooms time at the pointer, `⌥⌘` wheel or `⌥`
   pinch the rows' height). Rows scroll a whole row at a time, with a thin bar on the right.
   The ruler places the playhead; the playhead is drawn through the notes and velocities
-  and pages the view while playing, as the timeline does. Outside the item's window the
+  and pages the view as the timeline does: while playing, and stopped when the playhead
+  is moved out of sight. Scrolling the playhead out of sight leaves the view where it was
+  put, until the playhead is moved, play starts or it is scrolled back in. Outside the item's window the
   ground is shaded and its edges are lines; notes there (hidden by a trim) are drawn faint
   and cannot be picked.
 - **The piano roll**: a keyboard down the left, each C named (middle C, 60, is C4); black

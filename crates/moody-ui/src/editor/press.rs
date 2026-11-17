@@ -833,6 +833,7 @@ impl App {
                         let d = if modifiers.shift && d.x == 0.0 { egui::vec2(d.y, 0.0) } else { d };
                         self.editor.scroll_t = (self.editor.scroll_t - d.x as f64 / self.editor.pps).max(0.0);
                         self.editor.top -= d.y / layout.row_h;
+                        self.editor.scrolled |= d.x != 0.0;
                         changed = true;
                     }
                 }
@@ -850,6 +851,7 @@ impl App {
         let t = self.editor.scroll_t + anchor / self.editor.pps;
         self.editor.pps = (self.editor.pps * factor).clamp(super::MIN_PPS, super::MAX_PPS);
         self.editor.scroll_t = (t - anchor / self.editor.pps).max(0.0);
+        self.editor.scrolled = true;
         true
     }
 

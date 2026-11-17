@@ -374,6 +374,55 @@ fn the_editor_pages_back_to_a_playhead_that_a_loop_took_out_of_sight() {
 }
 
 #[test]
+fn the_editor_pages_to_a_playhead_that_is_moved_out_of_sight_while_stopped() {
+    let test = "editor-follow-stopped";
+    let rig = Rig::simulated(test, vec![wav(&format!("{test}-audio.wav"))]);
+    let (mut rig, _) = keys_on(rig, Clip::new(vec![Note::new(0, PPQ, 60, 100)], vec![]), 4.0 * BAR);
+    let shown = |rig: &Rig| {
+        let e = rig.editor();
+        let x = e.x_of(rig.cursor());
+        x >= e.notes.left() && x <= e.notes.right()
+    };
+    let start = rig.editor().time_at(rig.editor().notes.center().x);
+    let past = rig.editor().time_at(rig.editor().notes.right()) + 1.0;
+    rig.playhead_to(past);
+    rig.frame(vec![], NONE);
+    assert!(shown(&rig), "to the right: the playhead is at {} of {:?}", rig.editor().x_of(rig.cursor()), rig.editor().notes);
+    rig.playhead_to(start);
+    rig.frame(vec![], NONE);
+    assert!(shown(&rig), "to the left: the playhead is at {} of {:?}", rig.editor().x_of(rig.cursor()), rig.editor().notes);
+}
+
+#[test]
+fn the_editor_follows_a_playing_playhead_until_it_is_scrolled_out_of_sight_and_again_once_it_is_moved() {
+    let test = "editor-follow-scrolled";
+    let rig = Rig::simulated(test, vec![wav(&format!("{test}-audio.wav"))]);
+    let (mut rig, _) = keys_on(rig, Clip::new(vec![Note::new(0, PPQ, 60, 100)], vec![]), 4.0 * BAR);
+    let shown = |rig: &Rig| {
+        let e = rig.editor();
+        let x = e.x_of(rig.cursor());
+        x >= e.notes.left() && x <= e.notes.right()
+    };
+    // Out of sight to the right when play starts: starting to play is where to look.
+    let past = rig.editor().time_at(rig.editor().notes.right()) + 1.0;
+    rig.playhead_to(past);
+    let at = rig.editor().notes.center();
+    wheel(&mut rig, at, vec2(4000.0, 0.0), NONE);
+    assert!(!shown(&rig), "scrolled back to the start, the playhead is out of sight");
+    rig.key(Key::Space, NONE);
+    rig.wait(0.05);
+    assert!(shown(&rig), "playing from out of sight pages to the playhead");
+    // Scrolled away while it plays, the view is left where it was put.
+    wheel(&mut rig, at, vec2(4000.0, 0.0), NONE);
+    rig.wait(0.2);
+    assert!(!shown(&rig), "the view stays on what was scrolled to");
+    // A playhead put somewhere else is looked at again.
+    rig.click(rig.on_ruler(past + 1.0, 0.15), CMD);
+    rig.wait(0.05);
+    assert!(shown(&rig), "the playhead is at {} of {:?}", rig.editor().x_of(rig.cursor()), rig.editor().notes);
+}
+
+#[test]
 fn a_held_note_holds_the_roll_still_while_playing_until_it_is_let_go() {
     let test = "editor-hold";
     let (mut rig, _) = keys_on(Rig::simulated(test, vec![wav(&format!("{test}-audio.wav"))]), chords(), 4.0 * BAR);

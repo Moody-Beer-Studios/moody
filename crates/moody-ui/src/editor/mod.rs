@@ -71,13 +71,16 @@ pub(crate) struct EditorPanel {
     pub item_click: DoubleClick<ItemId>,
     /// How strongly the head's Quantize moves notes, percent.
     strength: u32,
-    /// The playhead's place on screen and its time last frame, to page when it crosses the
-    /// line or jumps back out of sight.
-    last_x: Option<(f32, f64)>,
+    /// The playhead's time, whether it played and `App::sought` last frame: what tells a
+    /// playhead the user moved from one that plays on.
+    last: Option<(f64, bool, u64)>,
+    /// Whether the view pages to the playhead; off once it is scrolled out of sight.
+    follow: bool,
+    /// The user scrolled or zoomed along the time this frame.
+    pub(super) scrolled: bool,
     /// The view under a press: held against paging, scrolled at the sides by a drag of notes.
     view: crate::timeline::DragView,
-    /// The playhead crossed the paging line, or jumped back out of sight, while a press held
-    /// the view: it is paged to once the press is let go.
+    /// A page that a press held back: made once the press is let go.
     owed: bool,
     /// What a drag says while it is held: the pitch and where, or a velocity.
     label: Option<String>,
@@ -105,7 +108,9 @@ impl Default for EditorPanel {
             ghost_click: DoubleClick::default(),
             item_click: DoubleClick::default(),
             strength: 100,
-            last_x: None,
+            last: None,
+            follow: true,
+            scrolled: false,
             view: Default::default(),
             owed: false,
             label: None,
@@ -629,10 +634,12 @@ impl App {
         self.draw_editor(painter, &layout, ui.input(|i| i.pointer.hover_pos()));
     }
 
-    /// While playing, the view pages as the timeline's does: it jumps when the playhead
-    /// crosses the line near its right edge, and never glides. A playhead that jumps back
-    /// out of sight, as at a loop's end, is paged to as well; one the user scrolled away
-    /// from is left alone, as its time went on.
+    /// The view pages to the playhead as the timeline's does, and never glides: while
+    /// playing when the playhead leaves it or passes the line near its right edge, and
+    /// stopped when the playhead is moved out of sight. Scrolling or zooming the playhead
+    /// out of sight switches that off, so that earlier notes can be looked at while the
+    /// song goes on; moving the playhead, starting to play or scrolling it back into sight
+    /// switches it on again.
     ///
     /// A press holds the view still, as the timeline's, and for a moment after it is let
     /// go; a page it held back is made then, if the playhead is still out of sight.
@@ -646,18 +653,28 @@ impl App {
         let paused = held || time < view.until;
         let layout = self.editor_layout_in(zone);
         let (x, now) = (layout.x_of(self.cursor()), self.cursor());
-        let line = layout.notes.left() + layout.notes.width() * 0.95;
-        let crossed = self.editor.last_x.is_some_and(|(last, _)| last < line) && x >= line;
-        let seen = |last: f32| last >= layout.notes.left() && last <= layout.notes.right();
-        let back = self.editor.last_x.is_some_and(|(last, then)| now < then && seen(last)) && x < layout.notes.left();
+        let width = layout.notes.width();
+        let line = layout.notes.left() + width * 0.95;
         let out = x >= line || x < layout.notes.left();
-        let owed = std::mem::take(&mut self.editor.owed) && out && self.playing;
-        if paused {
-            self.editor.owed = owed || (self.playing && (crossed || back));
-        } else if self.playing && (crossed || back || owed) {
-            self.editor.scroll_t = (now - 0.05 * layout.notes.width() as f64 / self.editor.pps).max(0.0);
+        if std::mem::take(&mut self.editor.scrolled) {
+            self.editor.follow = !out;
         }
-        self.editor.last_x = Some((layout.x_of(now), now));
+        // The user put the playhead somewhere, or set it going: that is where to look.
+        let moved = self.editor.last.is_some_and(|(then, playing, sought)| {
+            sought != self.sought || (!playing && self.playing) || (!playing && then != now)
+        });
+        if moved {
+            self.editor.follow = true;
+        }
+        let wanted = self.editor.follow && out && (self.playing || moved || self.editor.owed);
+        self.editor.owed = wanted && paused;
+        if wanted && !paused {
+            // Leaving to the right the playhead comes in near the left edge; leaving to the
+            // left, near the right one, and never before time zero.
+            let part = if x < layout.notes.left() && !self.playing { 0.9 } else { 0.05 };
+            self.editor.scroll_t = (now - part * width as f64 / self.editor.pps).max(0.0);
+        }
+        self.editor.last = Some((now, self.playing, self.sought));
     }
 
     /// `drum_maps.open_file`: opens the map the edited item's track names when it is a

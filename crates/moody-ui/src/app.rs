@@ -461,6 +461,8 @@ pub struct App {
     /// item cut back under the dragged one), and the drag flips between two places.
     pub(crate) rest: Option<moody_model::Project>,
     pub(crate) follow: bool,
+    /// Counts the times an action moved the playhead: the Editor pages to it then.
+    pub(crate) sought: u64,
     pub(crate) reveal: bool,
     shuttle: f64,
     /// The keys held down that glide the playhead.
@@ -617,6 +619,7 @@ impl App {
             autos: Default::default(),
             rest: None,
             follow: true,
+            sought: 0,
             reveal: false,
             shuttle: 0.0,
             held: Vec::new(),
@@ -749,6 +752,7 @@ impl App {
         let cursor = self.cursor();
         if cursor != cursor_before {
             self.reveal = true;
+            self.sought += 1;
             // A recording is placed by where the transport is, so it is left alone.
             if self.playing && !self.gliding && self.recording.is_none() {
                 self.seek(cursor);
