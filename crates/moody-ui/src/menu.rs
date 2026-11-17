@@ -155,7 +155,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "Song",
         &[
-            &["tempo.set", "tempo.move_point", "tempo.remove_point"],
+            &["tempo.set", "tempo.tap", "tempo.move_point", "tempo.remove_point"],
             &["tempo.set_signature", "tempo.move_signature", "tempo.remove_signature"],
             &["key.set", "key.move", "key.remove"],
             &[

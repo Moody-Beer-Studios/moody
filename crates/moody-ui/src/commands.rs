@@ -205,6 +205,7 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Render items in place",
         "bounce in place, print fx, render fx, reverb tail, to a take, glue fx",
     ),
+    command("tempo.tap", "Tap tempo", "tap, bpm, beat, tempo by hand, count in"),
     command("inplace.cancel", "Cancel rendering in place", "stop, abort, render in place, bounce, flatten"),
     command(
         "item.flatten",

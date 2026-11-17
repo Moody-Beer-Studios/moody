@@ -983,6 +983,12 @@ All editing is non-destructive: items are windows onto immutable source files.
   the drag restores it. Along the lane itself the foot belongs to the points, so only the
   header has the grip. The height is view state, kept in `.moody/view.json`, not an undo
   step.
+- **Tap tempo** (`tempo.tap`). A press on the tempo in the top bar is a tap; from the
+  second tap of a run on, the tempo point that holds at the playhead is set to the taps'
+  pace, in whole beats a minute, over the last eight taps. A run ends after two seconds
+  without a tap and is one undo step. With a tempo point picked in the Tempo lane the
+  taps set that one; and a press on the field in which a point's value is typed is a tap
+  for it too: the field says what was tapped and stays where it is while tapped on.
 - **Signature track** is a lane of its own under Sections, as in Cubase, with a height of
   one line that does not change. It holds the time signatures: a click picks one, a drag
   carries it to another bar (`⌥` drag a copy), a double-click types its value or, on

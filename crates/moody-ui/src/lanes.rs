@@ -123,6 +123,9 @@ const BPM_PER_POINT: f64 = 0.5;
 struct Edit {
     pick: Pick,
     text: TextField,
+    /// Where the field stays while it is tapped on: a tempo's own place follows its
+    /// value, and would move from under the finger.
+    held: Option<Rect>,
 }
 
 /// The last press in a lane, to tell a double click.
@@ -152,6 +155,22 @@ pub(crate) struct Lanes {
 impl Lanes {
     pub(crate) fn editing(&self) -> bool {
         self.edit.is_some()
+    }
+
+    /// The beat of the tempo point a tap is for: the one whose value is being typed, or
+    /// that is picked.
+    pub(crate) fn tapped(&self) -> Option<f64> {
+        match self.edit.as_ref().map(|e| e.pick).or(self.picked) {
+            Some(Pick::Tempo(beat)) => Some(beat),
+            _ => None,
+        }
+    }
+
+    /// The field of a tempo that is being typed says what was tapped.
+    pub(crate) fn show_tapped(&mut self, bpm: f64) {
+        if let Some(edit) = self.edit.as_mut().filter(|e| matches!(e.pick, Pick::Tempo(_))) {
+            edit.text = TextField::selected(bpm_text(bpm));
+        }
     }
 
     /// Lets go of the click that would have placed the playhead on release.
@@ -393,6 +412,9 @@ impl App {
 
     /// Where the value of `pick` is typed: its own place, made wide enough to type in.
     fn edit_rect(&self, lanes: Rect, pick: Pick) -> Option<Rect> {
+        if let Some(held) = self.lane.edit.as_ref().filter(|e| e.pick == pick).and_then(|e| e.held) {
+            return Some(held);
+        }
         let (rect, least) = match pick {
             Pick::Section(id) => {
                 (self.section_blocks(self.sections_rect(lanes)).into_iter().find(|(s, _)| s.id == id).map(|(_, r)| r)?, 110.0)
@@ -475,8 +497,14 @@ impl App {
         if pressed {
             let typing = self.lane.edit.as_ref().and_then(|e| self.edit_rect(lanes, e.pick));
             match (over, typing) {
-                // A press in the text belongs to the text.
-                (Some(p), Some(field)) if field.contains(p) => {}
+                // A press in the text belongs to the text; in a tempo's it is a tap, and the
+                // text follows the taps' pace.
+                (Some(p), Some(field)) if field.contains(p) => {
+                    if let Some(edit) = self.lane.edit.as_mut().filter(|e| matches!(e.pick, Pick::Tempo(_))) {
+                        edit.held = Some(field);
+                        self.tap_tempo(now);
+                    }
+                }
                 _ => {
                     self.finish_lane_edit(true);
                     match over.filter(|p| inside(*p)) {
@@ -615,7 +643,7 @@ impl App {
         match (found, double) {
             (Some((pick, _)), true) => {
                 if let Some(text) = self.edit_text(pick) {
-                    self.lane.edit = Some(Edit { pick, text: TextField::selected(text) });
+                    self.lane.edit = Some(Edit { pick, text: TextField::selected(text), held: None });
                 }
             }
             (Some((Pick::Section(id), zone)), false) => {
@@ -653,7 +681,7 @@ impl App {
                 let tempo = self.tempo();
                 let bar = tempo.bar_at(tempo.beat_at(self.time_of(lanes, p.x).max(0.0))).0;
                 let pick = if kind == Kind::Keys { Pick::Key(bar) } else { Pick::Signature(bar) };
-                self.lane.edit = self.edit_text(pick).map(|text| Edit { pick, text: TextField::selected(text) });
+                self.lane.edit = self.edit_text(pick).map(|text| Edit { pick, text: TextField::selected(text), held: None });
             }
             (None, true) => self.add_at(lanes, p, kind),
             (None, false) => {}

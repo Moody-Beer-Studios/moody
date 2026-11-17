@@ -340,6 +340,12 @@ pub struct App {
     /// The crossfade last clicked (by its earlier item) and when: a second click soon
     /// after cycles its shape.
     pub(crate) crossfade_click: Option<(moody_model::ItemId, f64)>,
+    /// When the tempo in the top bar was tapped, in window time: the last eight of a run.
+    taps: Vec<f64>,
+    /// The run of taps has set a tempo, so the next tap replaces that step.
+    tap_set: bool,
+    /// The window's time at the last frame, for commands that have no frame of their own.
+    window_time: f64,
     /// The fade last clicked (of an item, and whether the one in) and when: a
     /// second click soon after cycles its shape.
     pub(crate) fade_click: Option<(moody_model::ItemId, bool, f64)>,
@@ -550,6 +556,9 @@ impl App {
             imports: Default::default(),
             finder,
             crossfade_click: None,
+            taps: Vec::new(),
+            tap_set: false,
+            window_time: 0.0,
             fade_click: None,
             track_anchor: None,
             machine: Machine::load(&machine_path),
@@ -1835,6 +1844,7 @@ impl App {
             "track.freeze" | "track.toggle_freeze" | "freeze.cancel" => self.freeze_command(id, &args),
             "item.render_in_place" | "inplace.cancel" => self.in_place_command(id, &[]),
             "item.flatten" => self.start_flatten(),
+            "tempo.tap" => self.tap_tempo(self.window_time),
             "click.panel" => self.toggle_click_panel(),
             "view.zoom_in" => self.zoom_step(1.25, false),
             "view.zoom_out" => self.zoom_step(0.8, false),
@@ -2375,14 +2385,52 @@ impl App {
             let (bar, whole) = (signature.bar_beats(), 4.0);
             let snap = if grid < bar { format!("1/{:.0}", whole / grid) } else { format!("{:.0} bar", grid / bar) };
             let looped = if self.looping { " · loop" } else { "" };
-            let info = format!(
-                "{:.0} bpm · {}/{} · snap {snap}{looped}",
-                tempo.bpm_at(beat),
-                signature.beats_per_bar,
-                signature.beat_unit
-            );
+            // The tempo is tapped on: a press is a tap, as the beat is where the finger lands.
+            self.window_time = ui.input(|i| i.time);
+            let bpm = egui::RichText::new(format!("{:.0} bpm", tempo.bpm_at(beat))).color(self.theme.dim).monospace().size(11.0);
+            let tap = ui.add(egui::Label::new(bpm).selectable(false).sense(egui::Sense::click()));
+            let tap = tap.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Tap to set the tempo");
+            if tap.contains_pointer() && ui.input(|i| i.pointer.primary_pressed()) {
+                self.tap_tempo(self.window_time);
+            }
+            let info = format!("· {}/{} · snap {snap}{looped}", signature.beats_per_bar, signature.beat_unit);
             ui.label(egui::RichText::new(info).color(self.theme.dim).monospace().size(11.0));
         });
+    }
+
+    /// A tap on the tempo (`tempo.tap`): from the second of a run on, the tempo point that
+    /// is picked in the tempo lane, or else holds at the playhead, is set to the taps' pace, in
+    /// whole beats a minute. A run ends after two seconds without a tap, and is one undo step however many taps it had.
+    pub(crate) fn tap_tempo(&mut self, now: f64) {
+        const RUN: f64 = 2.0;
+        if self.taps.last().is_some_and(|last| now - last > RUN) {
+            self.taps.clear();
+            self.tap_set = false;
+        }
+        self.taps.push(now);
+        if self.taps.len() > 8 {
+            self.taps.remove(0);
+        }
+        let (Some(first), n) = (self.taps.first().copied(), self.taps.len()) else { return };
+        if n < 2 || now <= first {
+            return;
+        }
+        let range = moody_model::BPM_RANGE;
+        let bpm = (60.0 * (n - 1) as f64 / (now - first)).round().clamp(*range.start(), *range.end());
+        let tempo = self.tempo();
+        // The point whose value is being typed or that is picked in the tempo lane; else
+        // the one that holds at the playhead.
+        let picked = self.lane.tapped().and_then(|beat| tempo.points().iter().find(|p| p.beat == beat).copied());
+        let beat = tempo.beat_at(self.cursor());
+        let held = || tempo.points().iter().rfind(|p| p.beat <= beat + 1e-9).or(tempo.points().first()).copied();
+        let Some(point) = picked.or_else(held) else { return };
+        if self.tap_set && self.session.undo_title() == Some("Set tempo") {
+            self.act("edit.undo", Value::Null);
+        }
+        let at_bar = tempo.bar_at(point.beat).0 + 1;
+        self.act("tempo.set", json!({ "bpm": bpm, "at_bar": at_bar, "ramp": point.ramp, "per_second": point.per_second }));
+        self.tap_set = true;
+        self.lane.show_tapped(bpm);
     }
 
     /// `t` as the top bar shows the playhead: bar.beat, then minutes:seconds.
