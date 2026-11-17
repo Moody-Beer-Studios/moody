@@ -105,6 +105,14 @@ pub fn job(project: &Project, track: TrackId, flat: &Flat, path: &Path, rate: u3
     // Warped pieces are planned with their counterparts in the track's edit group (D-10),
     // on whichever of its layers they are; those tracks come along, silent.
     crate::warp::set_alone(&mut solo, project, track, tracks);
+    // Mono takes stay mono: their file is one channel, as the recordings were. A centred
+    // mono piece on the unity track comes out of the mono mix as it went in.
+    let mono = |i: &Item| i.source().and_then(|id| project.source(id)).is_some_and(|s| s.channels == 1);
+    let audio = |i: &&Item| matches!(i.content, Content::Audio { .. });
+    let channels = match flat.pieces.iter().filter(audio).all(mono) {
+        true => Channels::Mono,
+        false => Channels::Stereo,
+    };
     let settings = Settings {
         format: Format::Wav,
         depth: Depth::Float32,
@@ -112,7 +120,7 @@ pub fn job(project: &Project, track: TrackId, flat: &Flat, path: &Path, rate: u3
         dither: Some(false),
         tail: Some(0.0),
         through_master: false,
-        channels: Channels::Stereo,
+        channels,
         ..Settings::default()
     };
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

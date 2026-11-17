@@ -22,6 +22,8 @@ struct Rig {
     s: Session,
     media: Media,
     track: TrackId,
+    /// Whether the next recordings are mono.
+    mono: bool,
 }
 
 /// Noise that never repeats, so that anything a frame out of line shows.
@@ -44,7 +46,7 @@ impl Rig {
         let track = Track::new("Vocal");
         let id = track.id;
         s.edit("Set up", |t| t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 0 }, track })).unwrap();
-        Self { s, media: Media::new(), track: id }
+        Self { s, media: Media::new(), track: id, mono: false }
     }
 
     /// A recording of stereo noise from `from` to `until`, its file beginning two seconds
@@ -53,10 +55,11 @@ impl Rig {
         let id = SourceId::new();
         let seed = self.s.project().sources.len() as u32 * 2 + 1;
         let secs = until - from + 4.0;
-        let channels = vec![noise(secs, seed), noise(secs, seed + 1)];
-        let frames = channels[0].len() as u64;
+        let mut channels = vec![noise(secs, seed), noise(secs, seed + 1)];
+        channels.truncate(if self.mono { 1 } else { 2 });
+        let (frames, count) = (channels[0].len() as u64, channels.len() as u16);
         self.media.insert(id, Audio { rate: RATE, channels });
-        let source = Source { id, path: String::new(), hash: format!("n{seed}"), rate: RATE, channels: 2, frames };
+        let source = Source { id, path: String::new(), hash: format!("n{seed}"), rate: RATE, channels: count, frames };
         let take = Recorded { track: self.track, source, file_start: from - 2.0, from, until };
         add_recordings(&mut self.s, vec![take]).unwrap()[0]
     }
@@ -112,7 +115,8 @@ impl Rig {
             let audio = Audio::load_wav(&out[0].path).unwrap();
             let id = SourceId::new();
             let frames = audio.frames() as u64;
-            let source = Source { id, path: String::new(), hash: format!("f{id}"), rate: RATE, channels: 2, frames };
+            let channels = audio.channels.len() as u16;
+            let source = Source { id, path: String::new(), hash: format!("f{id}"), rate: RATE, channels, frames };
             self.media.insert(id, audio);
             let offset = f.flat.start - moody_engine::flatten::span(&f.flat, RATE).0;
             files.push(Flattened { flatten: f.clone(), source, offset });
@@ -184,6 +188,28 @@ fn a_comp_flattened_is_one_item_on_one_lane_that_sounds_as_the_comp_did() {
     assert!((item.fade_out.len - 0.5).abs() < 1e-9 && item.fade_out.shape == FadeShape::SCurve, "{:?}", item.fade_out);
     assert_eq!(rig.s.view().selection.items, made.iter().copied().collect());
     assert_eq!(rig.s.undo_title(), Some("Flatten items"));
+}
+
+#[test]
+fn mono_takes_flatten_to_a_mono_file_that_sounds_as_they_did_on_a_panned_track() {
+    let mut rig = Rig::new();
+    rig.mono = true;
+    rig.record(0.0, 4.0);
+    rig.record(1.0, 3.0);
+    rig.swipe(0, 1.5, 2.5);
+    rig.s.view_mut().selection.tracks = [rig.track].into_iter().collect();
+    rig.run("track.set_pan", json!({ "pan": 1.0 }));
+    rig.select_all();
+    let made = rig.same_after(4.5);
+    let source = rig.s.project().item(made[0]).unwrap().item.source().unwrap();
+    assert_eq!(rig.s.project().source(source).unwrap().channels, 1, "the file is mono, as the takes were");
+    // One stereo take among them, and the file is stereo.
+    rig.mono = false;
+    rig.record(1.0, 3.0);
+    rig.select_all();
+    let made = rig.same_after(4.5);
+    let source = rig.s.project().item(made[0]).unwrap().item.source().unwrap();
+    assert_eq!(rig.s.project().source(source).unwrap().channels, 2);
 }
 
 #[test]
