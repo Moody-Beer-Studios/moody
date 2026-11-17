@@ -246,7 +246,7 @@ by hand afterwards.
 
 **Comps and fades, second round** (M2): done (C-8 take boundaries stay put, D-16 fades bend and the S-curve).
 
-**Takes as lanes, no comps** (M2): steps 1 and 2 done. Replaces
+**Takes as lanes, no comps** (M2): steps 1 to 3 done. Replaces
 "Takes and comping" above with the model of DESIGN §7 (R-5, C-1…C-9), agreed after the
 four spikes in `spikes/`. In steps, each leaving the check clean:
 
@@ -283,7 +283,30 @@ longer count as carrying on. Tests guard time cut, put in and duplicated, a sect
 duplicated, a tempo change, glue, reverse, stretch, clean up across an edit group and the
 frozen key on tracks with several lanes and muted pieces, and the scenarios of
 `spikes/SCENARIOS.md` run through the actions (`moody-core/tests/it/scenarios.rs`: G1–G3,
-V1–V6). Still to come: all of step 3, and with it the scenarios as window tests.
+V1–V6).
+
+*Step 3, as built.* The track's row draws what plays over its whole height: in the
+track's colour while the lanes are hidden, in each piece's lane colour while they are
+shown. A lane keeps a place in the palette of lane colours (`Lane::colour`, written with
+the lane; format 6 still, since a file without it reads as before and takes the lane's
+place among the lanes). Where nothing plays, what lies muted beneath is drawn dim on the
+row with its name (`Track::beneath`) and is clicked, banded and unmuted there; faint
+slanted lines behind the waveform mark where the lanes hold more than one piece
+(`Track::stacked`), also while they are hidden. The line between two playing pieces in
+the row is the cut's handle, with the Select and the Draw tool: a drag is
+`lanes.move_cut`, `⌥`-drag `lanes.set_cut_fade`, a double-click on the crossfade
+cycles its shape; it lights up under the pointer, down through the lanes. `⌥`-double-click
+on a piece chooses it. A rubber band takes the row and every lane it crosses, `⌘A` what
+is on the selected tracks, a level drag changes every selected piece by as much, and a
+drag of one selected piece takes the others along as one block, to other lanes and to
+another track, where a drop on the track's own row lands as a recording does
+(`lane.move_item` with the lane `"free"`). During a drag no row moves: a lane it empties
+goes, and lanes it adds show, when it is let go. The scenarios run through the window's
+gestures (`moody-ui/tests/it/window/scenarios.rs`: G1–G3, V1–V6), and `look.rs` keeps two
+looks of it. What was settled on the way is in DESIGN §7, "Settled while building the
+window". Not built of what the spike had: the row does not show a lane that is heard
+alone, and a selection dragged between lanes on a track of an edit group takes only the
+dragged piece's counterparts along. Still to come: step 4.
 
 1. *The model.* `Track::played` (audio and MIDI) is the unmuted items of all lanes, with
    the crossfade of an overlap and the rule for one piece inside another. `comp[]`,

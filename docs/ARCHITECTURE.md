@@ -81,7 +81,8 @@ Project
 ├─ keys[]           changes of key, by bar
 ├─ tracks[]         tree; each: name, colour, format, input, output, fx[], sends[],
 │   │               fader, pan, phase, frozen
-│   ├─ lanes[]      id, name; at least one, in an order that means nothing for the sound
+│   ├─ lanes[]      id, name, colour (a place in the palette); at least one, in an order
+│   │               that means nothing for the sound
 │   │   └─ items[]  source ref | MIDI (notes, events in ticks) | click pattern
 │   │               position, length, offset, gain, fades, mute (whether it plays),
 │   │               warp markers, timebase

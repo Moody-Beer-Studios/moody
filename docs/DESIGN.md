@@ -398,11 +398,9 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 
 ### Takes
 
-**Built in part.** The model, the actions, flatten and everything that lands are in the
-application; the window still draws the track's row plainly (see the roadmap for what is
-built). This section is the model agreed after four spikes
-(`spikes/`, of which `spikes/lanes` is this one), and what the application is being
-brought to.
+**Built but for step 4** (MIDI at a cut in full and loop recording; see the roadmap).
+This section is the model agreed after four spikes (`spikes/`, of which `spikes/lanes`
+is this one).
 
 **There is no comp.** A track has lanes, every recording is an ordinary item on a lane,
 and every item says for itself whether it plays. The track's own row shows the result.
@@ -532,6 +530,38 @@ between two pieces that carry on is taken back by the Glue tool.
   half would start inside the piece and be heard from the cut on.
 - *What a track plays* is what other tracks go by: align and quantize to a reference
   track, and `Tab`, use the transients of the pieces heard, not of the first lane.
+
+**Settled while building the window:**
+
+- *A lane's colour* is a place in a palette, kept with the lane: the first that no
+  other lane of the track has when the lane is added, so that neighbours differ and a
+  take keeps its colour when lanes move or go. The palette is the track colours of the
+  theme without the one nearest the track's own. A track's first lane has the first.
+- *The cut's handle* is the line, five points either side, and the whole of a crossfade
+  there. It comes before the edges and fade corners of the two pieces, which are still
+  reached in their lanes. A drag moves the cut, and the crossfade with it; `⌥`-drag
+  makes the crossfade twice as long as the pointer is from the cut, so back at the cut
+  takes it out; a double-click cycles its shape (§8). A crossfade's two edges are not
+  dragged apart in the track's row: that is a trim of one piece, in its lane. Both the
+  Select and the Draw tool take a cut.
+- *Lanes neither open nor go during a drag.* While a drag changes the project, the rows
+  are those of before it: a lane it has emptied keeps its row, bare, and a lane it has
+  added takes the place of the empty row. Let go, the empty lane goes, a track left with
+  one lane folds and a track that got its second lane shows them.
+- *A drop on another track.* On one of its lane rows a piece goes to that lane; on its
+  empty row, to a lane of its own; on the track's own row it lands as a recording does,
+  on the first lane free there. A muted piece stays muted and goes to a lane that is free
+  where it lies, so that it comes to lie under what plays, not over it.
+- *The selection goes as one block.* Dragged by one of its pieces in a lane row, the
+  other selected pieces of the track go as far in time and each as many lanes from the
+  dragged one as it was, on new lanes where there are too few; so a comp dropped on
+  another track is that comp. Dragged in the track's own row it moves in time, or to
+  another track's row. An edge or a fade dragged in a lane row is that piece's alone,
+  also when more are selected; a level drag changes every selected piece by as much.
+- *`⌘A`* takes everything on the selected tracks; with none selected, or nothing on
+  them, everything there is.
+- *A dim piece on the row* is taken by its body only: its edges there may not be its
+  own. While a lane is heard alone the row still shows what the track plays without it.
 
 ### Capture
 
