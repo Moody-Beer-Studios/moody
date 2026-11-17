@@ -539,3 +539,37 @@ fn a_projects_tempo_map_exported_to_a_mid_and_imported_with_its_tempo_is_the_sam
     import_at(&mut back, &file, 0.0, Some("file"));
     assert_eq!(back.tempo(), map);
 }
+
+#[test]
+fn a_files_tempo_is_taken_to_the_precision_the_file_has_and_a_round_one_comes_back_round() {
+    let mut rig = Rig::open("file-bpm", vec![]);
+    let file = scratch("file-bpm-file").join("Exact.mid");
+    // 90 is 666 667 microseconds a beat in a file, which reads back as 89.99995; 109.7544
+    // is 546 675, which reads back as 109.75442… Neither is rounded to fewer decimals than
+    // tell it from its neighbours: what is taken writes the same microseconds again.
+    let us = |bpm: f64| (60_000_000.0 / bpm).round();
+    {
+        use moody_engine::render::smf::{Event, Smf, meta as kind};
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let tempo = |us: f64| Event::Meta(kind::TEMPO, (us as u32).to_be_bytes()[1..].to_vec());
+        let track = vec![
+            (0, Event::Meta(kind::TIME_SIGNATURE, vec![4, 2, 24, 8])),
+            (0, tempo(us(90.0))),
+            (0, Event::Channel(vec![0xc0, 14])),
+            (3840, tempo(us(109.7544))),
+            (7680, tempo(500_001.0)),
+            (12000, Event::Channel(vec![0xb0, 69, 1])),
+        ];
+        std::fs::write(&file, Smf { format: 0, ppq: 960, tracks: vec![track] }.write()).unwrap();
+    }
+
+    import_at(&mut rig, &file, 0.0, None);
+    let bpms: Vec<f64> = rig.tempo().points().iter().map(|p| p.bpm).collect();
+    assert_eq!(bpms[0], 90.0);
+    assert_eq!(bpms[1], 109.7544);
+    // 500 001 microseconds is 119.99976…: four decimals are enough to say that and no other.
+    assert_eq!(bpms[2], 119.9998);
+    for bpm in bpms {
+        assert!([us(90.0), us(109.7544), 500_001.0].contains(&us(bpm)), "{bpm} is not what the file holds");
+    }
+}

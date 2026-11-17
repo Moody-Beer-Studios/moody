@@ -1155,9 +1155,13 @@ All editing is non-destructive: items are windows onto immutable source files.
   Reaper places them too: one that stands on a signature goes to the bar line with it;
   one on its own keeps its time in seconds as the file's own map has it, and so stands
   on another beat after a signature that moved. Bar starts are then Reaper's to a fifth
-  of a millisecond for all seven files (the rest is the tempo rounded to three
-  decimals), and an event of the file between a moved tempo and the next can be up to
-  a quarter of a second off the time the file's own map gives it, as in Reaper. Where the
+  of a millisecond for all seven files, and an event of the file between a moved tempo and the next can be up to
+  a quarter of a second off the time the file's own map gives it, as in Reaper. A tempo
+  is taken at the precision the file has: a file holds whole microseconds a beat (90 bpm
+  reads back as 89.99995), and of the tempos the file would write the same way the one
+  with the fewest decimals is taken, which is the one the program that wrote it had and
+  that audio exported beside it runs at. Reaper takes the microseconds literally
+  (109.9999 for 110), which is the fifth of a millisecond between the two. Where the
   project goes on at or after the place (items, tempo changes, signatures, key changes,
   sections, markers; the click does not count), the question also offers to insert the
   file as new time, the setlist case of a song put in between two others: *Insert the file

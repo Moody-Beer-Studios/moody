@@ -156,6 +156,21 @@ pub(crate) enum FileTempo {
     Refused(String),
 }
 
+/// The tempo a file means by one of its own. A file holds whole microseconds a beat, so
+/// 90 bpm comes back as 89.99995: of the tempos that the file would write the same way,
+/// the one with the fewest decimals is taken, which is the one the program that wrote it
+/// had (and that audio exported beside it runs at). Nothing the file can tell apart is
+/// lost: the tempo taken writes back to the same microseconds.
+pub(crate) fn file_bpm(bpm: f64) -> f64 {
+    let us = |bpm: f64| (60_000_000.0 / bpm).round();
+    let stored = us(bpm);
+    (0..=6)
+        .map(|decimals| 10f64.powi(decimals))
+        .map(|scale| (bpm * scale).round() / scale)
+        .find(|&round| us(round) == stored)
+        .unwrap_or(bpm)
+}
+
 /// The project's map `project` overwritten by the file's from the bar at `at` seconds on:
 /// every tempo change and signature of the project from there is gone, and the file's take
 /// their place (what a file leaves out is its default, 120 bpm in 4/4).
@@ -202,9 +217,8 @@ pub(crate) fn file_tempo(song: &Song, project: &TempoMap, at: f64) -> FileTempo 
     // The tempo changes, as Reaper takes them too: one that stands on a signature goes
     // with it to the bar line; one on its own keeps its time in seconds, as the file's own
     // map has it, so after a signature that moved it is on another beat. Until its first
-    // tempo, a file goes at 120 bpm. A file holds microseconds a beat: 90 bpm comes back
-    // as 89.99995.
-    let bpm = |bpm: f64| (bpm * 1000.0).round() / 1000.0;
+    // tempo, a file goes at 120 bpm.
+    let bpm = file_bpm;
     // The last change: its tick and seconds in the file, its beat and seconds here, its tempo.
     let (mut file, mut here, mut pace) = ((0, 0.0), (0.0, 0.0), 120.0);
     if song.tempo.first().is_none_or(|t| t.0 > 0) {
