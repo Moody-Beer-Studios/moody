@@ -20,8 +20,8 @@ use crate::viewfile::ViewState;
 use eframe::egui::{self, Key};
 use moody_analysis::{Peaks, content_hash, default_cache_dir};
 use moody_core::{
-    Context, Error, Held, Journal, Lock, Phase, Punch, Recorded, Session, Store, add_captures_with_midi,
-    add_recordings_with_midi, new_idea_dir, placement,
+    Context, CutShort, Error, Held, Journal, Lock, Pass, Phase, Punch, Recorded, Session, Store, add_captures_with_midi,
+    add_loop_recordings, new_idea_dir, passes, placement,
 };
 use moody_engine::{Audio, CaptureSpec, Drive, Engine, Event, Hear, Media, Monitor, RecordMute, TakeSpec};
 use moody_model::{Colour, Input, Item, LaneId, Op, Parent, Project, Source, SourceId, Track, TrackId, TrackSlot};
@@ -111,6 +111,11 @@ struct Recording {
     /// Once stopped, and while capture goes on for the post-roll: when to finish, and
     /// where the take ends on the timeline.
     tail: Option<(Instant, f64)>,
+    /// The loop it runs round, a take a pass (R-6): the range as it was when it began.
+    looped: Option<(f64, f64)>,
+    /// Whether the loop has gone round, and where the transport was a frame ago.
+    wrapped: bool,
+    last_pos: f64,
 }
 
 /// What is silent because it is being recorded over (DESIGN §7, tape-style): the tracks
@@ -784,7 +789,9 @@ impl App {
     /// running: from the punch-in point, growing with the playhead up to the punch-out.
     pub fn recording_span(&self, track: TrackId) -> Option<(f64, f64)> {
         let r = self.recording.as_ref().filter(|r| r.tracks.contains(&track))?;
-        Some((r.punch.from, r.tail.map_or_else(|| r.punch.end_at(self.cursor()), |(_, until)| until)))
+        // Round a loop: the pass that is being played.
+        let from = r.looped.filter(|_| r.wrapped).map_or(r.punch.from, |(start, _)| start);
+        Some((from, r.tail.map_or_else(|| r.punch.end_at(self.cursor()), |(_, until)| until)))
     }
 
     /// Fetches the bins the recording has written since the last frame.
@@ -813,7 +820,9 @@ impl App {
             }
         }
         for (wave, take) in self.live.iter_mut().zip(takes) {
-            wave.start = take.start;
+            // Round a loop the bins are placed as the pass being played has them.
+            let pass = take.passes.last().map(|(frame, pos)| pos - *frame as f64 / take.rate.max(1) as f64);
+            wave.start = pass.or(take.start);
             wave.channels.resize(take.channels.len(), Vec::new());
             for (mine, new) in wave.channels.iter_mut().zip(take.channels) {
                 // Only whole runs of bins are added; if the engine's do not follow ours, start over.
@@ -927,7 +936,8 @@ impl App {
         Punch::plan(&self.tempo(), view.cursor, view.range, bars, self.playing)
     }
 
-    /// `L`: loops playback over the range, or stops looping. Not while recording.
+    /// `L`: loops playback over the range, or stops looping. Not while recording: a
+    /// recording begun with the loop on goes round it until it is stopped (R-6).
     fn toggle_loop(&mut self) {
         if self.recording.is_some() {
             return;
@@ -1068,8 +1078,13 @@ impl App {
         }
         let midi = self.start_midi_recording();
         self.live.clear();
-        let punch = self.record_plan();
-        self.recording = Some(Recording { punch, tracks, midi, tail: None });
+        let mut punch = self.record_plan();
+        // Round a loop there is no punch-out: every pass is a take, until it is stopped.
+        let looped = self.session.view().range.filter(|(_, end)| self.looping && punch.from < *end);
+        if looped.is_some() {
+            punch.to = None;
+        }
+        self.recording = Some(Recording { punch, tracks, midi, tail: None, looped, wrapped: false, last_pos: punch.start });
         self.message.clear();
         if !self.playing {
             // Capture begins with the transport, bars before the take if there is pre-roll.
@@ -1106,6 +1121,11 @@ impl App {
 
     /// At the punch-out point, and when the post-roll is over.
     fn follow_recording(&mut self, ctx: &egui::Context) {
+        let pos = self.cursor();
+        if let Some(recording) = self.recording.as_mut().filter(|r| r.tail.is_none()) {
+            recording.wrapped |= recording.looped.is_some() && pos < recording.last_pos - 1e-3;
+            recording.last_pos = pos;
+        }
         let Some(recording) = &self.recording else { return };
         match recording.tail {
             Some((deadline, _)) if Instant::now() >= deadline => self.finish_recording(),
@@ -1129,11 +1149,14 @@ impl App {
         let Some(recording) = self.recording.take() else { return };
         let done = self.engine.finish();
         let mut notes = Vec::new();
-        let midi = self.finish_midi_recording(recording.punch.start, recording.punch.from, until, &mut notes);
+        let (midi, short_midi) =
+            self.finish_midi_recording(recording.punch.start, recording.punch.from, until, recording.looped, &mut notes);
         self.engine.stop();
         self.playing = false;
         let Some(store) = self.store.clone() else { return };
         let mut recorded = Vec::new();
+        let mut short = CutShort { takes: Vec::new(), midi: short_midi };
+        let loop_end = recording.looped.map_or(f64::INFINITY, |(_, end)| end);
         for (track, take) in recording.tracks.iter().zip(done) {
             let take = match take {
                 Ok(take) => take,
@@ -1156,12 +1179,17 @@ impl App {
             };
             let file_start = take.start.unwrap_or(recording.punch.start);
             let secs = take.frames as f64 / take.rate as f64;
+            // Round a loop the file holds every pass, one after the other (R-6).
+            let passes: Vec<Pass> = passes(file_start, take.rate, &take.passes, recording.punch.from, until, loop_end)
+                .into_iter()
+                .filter(|p| placement(p.file_start, secs, p.from, p.until).is_some())
+                .collect();
             // Stopped before the punch-in point: all there is is pre-roll, so it is dropped.
-            if placement(file_start, secs, recording.punch.from, until).is_none() {
+            let Some(heard) = passes.iter().rfind(|p| p.complete).or(passes.last()).copied() else {
                 let _ = std::fs::remove_file(&take.path);
                 notes.push("stopped before the take began".to_string());
                 continue;
-            }
+            };
             if take.lost > 0 {
                 notes.push(format!("{} frames were lost", take.lost));
             }
@@ -1177,9 +1205,23 @@ impl App {
             notes.push(take_level(take.peak));
             notes.push(format!("round trip {:.1} ms", take.round_trip * 1e3));
             if let Some(wave) = waves.iter_mut().find(|w| w.track == *track) {
-                wave.ended = Some((source.id, recording.punch.from, until));
+                wave.start = Some(heard.file_start);
+                wave.ended = Some((source.id, heard.from, heard.until));
             }
-            recorded.push(Recorded { track: *track, source, file_start, from: recording.punch.from, until });
+            for pass in passes {
+                let take = Recorded {
+                    track: *track,
+                    source: source.clone(),
+                    file_start: pass.file_start,
+                    from: pass.from,
+                    until: pass.until,
+                };
+                // The pass that was stopped is kept, under the last one played to the end.
+                match pass.complete || !heard.complete {
+                    true => recorded.push(take),
+                    false => short.takes.push(take),
+                }
+            }
         }
         // Kept until the item's own peaks are loaded, so that its waveform does not blink.
         waves.retain(|w| w.ended.is_some());
@@ -1188,7 +1230,7 @@ impl App {
         self.message = notes.join(" · ");
         let group = self.settings.text("group_recorded") != "off";
         if (!recorded.is_empty() || !midi.is_empty())
-            && let Err(e) = add_recordings_with_midi(&mut self.session, recorded, midi, group)
+            && let Err(e) = add_loop_recordings(&mut self.session, recorded, midi, short, group)
         {
             self.message = e.to_string();
         }
@@ -2224,10 +2266,13 @@ impl App {
         // What is played while stopped is captured at the playhead, which the stopped
         // transport does not follow.
         self.engine.set_playhead(self.cursor());
-        // The loop is the range, and is not heard while recording.
+        // The loop is the range; a recording keeps the one it began with, or none.
         let range = self.session.view().range;
         self.looping &= range.is_some();
-        let wanted = range.filter(|_| self.looping && self.recording.is_none());
+        let wanted = match &self.recording {
+            Some(recording) => recording.looped,
+            None => range.filter(|_| self.looping),
+        };
         if wanted != self.loop_sent {
             self.engine.set_loop(wanted);
             self.loop_sent = wanted;
@@ -2733,7 +2778,15 @@ mod record_mute_tests {
     fn tracks_being_recorded_are_silent_from_the_punch_in_until_the_recording_is_stopped() {
         let tracks = vec![TrackId::new(), TrackId::new()];
         let punch = Punch { start: 2.0, from: 4.0, to: Some(8.0) };
-        let mut recording = Recording { punch, tracks: tracks.clone(), midi: Vec::new(), tail: None };
+        let mut recording = Recording {
+            punch,
+            tracks: tracks.clone(),
+            midi: Vec::new(),
+            tail: None,
+            looped: None,
+            wrapped: false,
+            last_pos: 0.0,
+        };
         let want = |until| tracks.iter().map(|t| RecordMute { track: *t, from: 4.0, until }).collect::<Vec<_>>();
         assert_eq!(record_mutes(Some(&recording)), want(Some(8.0)));
         recording.punch.to = None;

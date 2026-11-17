@@ -432,7 +432,7 @@ impl Processor {
         self.drain_commands();
         let stamp = self.stamp.take();
         if let Some((at_ns, latency_ns)) = stamp {
-            let _ = self.syncs.push(Sync { at_ns, latency_ns, pos: self.pos(), playing: self.playing });
+            let _ = self.syncs.push(Sync { at_ns, latency_ns, pos: self.pos(), playing: self.playing, looped: None });
         }
         self.midi.take_input(stamp, self.pos(), self.playing);
         let total = out.len() / channels;
@@ -494,7 +494,7 @@ impl Processor {
                 // The jump back is inside the buffer: capture places what was played by it.
                 if let Some((at_ns, latency_ns)) = stamp {
                     let at_ns = at_ns + ((done + n) as f64 * 1e9 / self.plan.rate) as u64;
-                    let _ = self.syncs.push(Sync { at_ns, latency_ns, pos: start, playing: true });
+                    let _ = self.syncs.push(Sync { at_ns, latency_ns, pos: start, playing: true, looped: Some(passed.0) });
                 }
             }
             // The master's meter reads the mix before the monitor section, as a render has it.

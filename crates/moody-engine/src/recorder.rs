@@ -27,6 +27,8 @@ pub struct Sync {
     pub latency_ns: u64,
     pub pos: f64,
     pub playing: bool,
+    /// The loop went round to `pos` here: where the transport had got to.
+    pub looped: Option<f64>,
 }
 
 /// One input buffer, as the worker hears of it.
@@ -103,6 +105,8 @@ pub struct LiveTake {
     pub recording: u64,
     /// The transport position of the first frame, once it is known.
     pub start: Option<f64>,
+    /// Where the loop went round so far, as `Take::passes`.
+    pub passes: Vec<(u64, f64)>,
     pub rate: u32,
     /// Frames written so far.
     pub frames: u64,
@@ -119,6 +123,7 @@ pub struct LiveTake {
 struct Live {
     recording: u64,
     start: Option<f64>,
+    passes: Vec<(u64, f64)>,
     rate: u32,
     frames: u64,
     /// Per take, per channel, every whole bin.
@@ -175,6 +180,9 @@ pub struct Take {
     pub frames: u64,
     /// The transport position of the first frame, when the transport ran while recording.
     pub start: Option<f64>,
+    /// Where a loop went round while recording (R-6): from this frame of the file on, the
+    /// transport was at this position again. Each begins a pass; empty without a loop.
+    pub passes: Vec<(u64, f64)>,
     /// The round trip that was compensated for, seconds.
     pub round_trip: f64,
     /// Frames replaced by silence because the disk could not keep up.
@@ -250,6 +258,13 @@ struct Job {
     used_round_trip: f64,
     /// What each of the first buffers says the position of frame 0 is.
     estimates: Vec<f64>,
+    /// When the first buffer was taken, on the device's clock.
+    began_ns: Option<u64>,
+    /// The loop's wraps whose place in the file is not yet reached, and those that are.
+    wraps: VecDeque<Sync>,
+    passes: Vec<(u64, f64)>,
+    /// When the first wrap left the output: no buffer after it says where frame 0 is.
+    wrapped_ns: Option<u64>,
     bins: Binner,
     live: Arc<Mutex<Live>>,
 }
@@ -282,6 +297,7 @@ impl Job {
             *live = Live {
                 recording: live.recording + 1,
                 start: None,
+                passes: Vec::new(),
                 rate,
                 frames: 0,
                 takes: takes.iter().map(|t| vec![Vec::new(); width(t)]).collect(),
@@ -298,8 +314,43 @@ impl Job {
             round_trip,
             used_round_trip: round_trip.unwrap_or(0.0),
             estimates: Vec::new(),
+            began_ns: None,
+            wraps: VecDeque::new(),
+            passes: Vec::new(),
+            wrapped_ns: None,
             bins,
             live,
+        }
+    }
+
+    /// The loop went round: kept until the input that heard it comes in.
+    fn looped(&mut self, sync: Sync) {
+        self.wrapped_ns.get_or_insert(sync.at_ns);
+        self.wraps.push_back(sync);
+    }
+
+    /// Places the wraps that were heard up to the end of `chunk`. A pass is as many
+    /// frames as the output played of it, so every pass after the first is placed to the
+    /// frame; the first by where frame 0 is taken to be.
+    fn place_wraps(&mut self, chunk: &Chunk) {
+        let began = *self.began_ns.get_or_insert(chunk.at_ns) as f64;
+        let rate = self.rate as f64;
+        let end = chunk.at_ns as f64 + chunk.frames as f64 * 1e9 / rate;
+        while let Some(wrap) = self.wraps.front().copied() {
+            let heard = wrap.at_ns as f64 + self.round_trip.unwrap_or((wrap.latency_ns + chunk.latency_ns) as f64 / 1e9) * 1e9;
+            if heard >= end {
+                break;
+            }
+            self.wraps.pop_front();
+            // One that was played before the recording began is none of its passes.
+            let Some(reached) = wrap.looped.filter(|_| heard >= began) else { continue };
+            let by_clock = self.frames as f64 + (heard - chunk.at_ns as f64) * rate / 1e9;
+            let frame = match (self.passes.last(), self.start()) {
+                (Some((frame, pos)), _) => *frame as f64 + (reached - pos) * rate,
+                (None, Some(start)) => (reached - start) * rate,
+                (None, None) => by_clock,
+            };
+            self.passes.push((frame.round().max(0.0) as u64, wrap.pos));
         }
     }
 
@@ -331,6 +382,9 @@ impl Job {
         if let Some(start) = start {
             live.start = start;
         }
+        if live.passes.len() != self.passes.len() {
+            live.passes.clone_from(&self.passes);
+        }
         live.frames = self.frames;
         let width = self.bins.open.len();
         if width > 0 {
@@ -355,12 +409,14 @@ impl Job {
             self.frames += chunk.lost as u64;
             self.lost += chunk.lost as u64;
         }
+        self.place_wraps(chunk);
         let estimates = self.estimates.len();
-        if self.estimates.len() < 512 {
+        if self.estimates.len() < 512 && self.passes.is_empty() {
             let at = chunk.at_ns as f64;
             let target = |s: &Sync| at - self.round_trip.unwrap_or((s.latency_ns + chunk.latency_ns) as f64 / 1e9) * 1e9;
             let far = |s: &Sync| (s.at_ns as f64 - target(s)).abs();
-            let nearest = syncs.iter().filter(|s| s.playing).min_by(|a, b| far(a).total_cmp(&far(b)));
+            let before_wrap = |s: &&Sync| self.wrapped_ns.is_none_or(|w| s.at_ns < w);
+            let nearest = syncs.iter().filter(|s| s.playing).filter(before_wrap).min_by(|a, b| far(a).total_cmp(&far(b)));
             if let Some(s) = nearest.filter(|s| far(s) < 1e8) {
                 self.used_round_trip = (at - target(s)) / 1e9;
                 self.estimates.push(s.pos + (target(s) - s.at_ns as f64) / 1e9 - self.frames as f64 / self.rate as f64);
@@ -373,7 +429,7 @@ impl Job {
         }
         self.bin(chunk.frames as u64, Some(samples));
         self.frames += chunk.frames as u64;
-        self.publish(self.estimates.len() != estimates);
+        self.publish(self.estimates.len() != estimates || !self.passes.is_empty());
         self.unflushed += chunk.frames as u64;
         // Bring the headers up to date about once a second, so a crash loses no more.
         if self.unflushed >= self.rate as u64 {
@@ -394,10 +450,21 @@ impl Job {
         *live = Live { recording: live.recording, ..Live::default() };
         drop(live);
         let (rate, frames, lost, round_trip) = (self.rate, self.frames, self.lost, self.used_round_trip);
+        let passes = self.passes;
         let done = |take: Writing| {
             let Writing { spec, writer, peak, .. } = take;
             writer?.finalize().map_err(|e| Error(format!("{}: {e}", spec.path.display())))?;
-            Ok(Take { path: spec.path, rate, channels: spec.count, frames, start, round_trip, lost, peak })
+            Ok(Take {
+                path: spec.path,
+                rate,
+                channels: spec.count,
+                frames,
+                start,
+                passes: passes.clone(),
+                round_trip,
+                lost,
+                peak,
+            })
         };
         self.takes.into_iter().map(done).collect()
     }
@@ -422,6 +489,9 @@ impl Worker {
     /// Moves everything that has arrived out of the rings.
     fn pump(&mut self) {
         while let Ok(sync) = self.syncs.pop() {
+            if let Some(job) = self.job.as_mut().filter(|_| sync.looped.is_some()) {
+                job.looped(sync);
+            }
             if self.recent.len() == 512 {
                 self.recent.pop_front();
             }
@@ -611,6 +681,7 @@ impl Recorder {
         let take = |channels: &Vec<Vec<(f32, f32)>>| LiveTake {
             recording: live.recording,
             start: live.start,
+            passes: live.passes.clone(),
             rate: live.rate,
             frames: live.frames,
             first: from,

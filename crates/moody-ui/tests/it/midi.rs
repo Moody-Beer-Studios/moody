@@ -129,6 +129,54 @@ fn a_recording_from_the_keyboard_lands_the_notes_and_is_one_undo_step() {
 }
 
 #[test]
+fn a_recording_round_a_loop_from_the_keyboard_keeps_a_take_for_each_pass_played() {
+    let mut rig = instrument("midi-loop-record");
+    rig.app.session_mut().view_mut().selection.tracks = [rig.tracks()[1].id].into();
+    rig.palette("Arm or disarm tracks", &[]);
+    rig.app.session_mut().view_mut().range = Some((5.0, 6.0));
+    rig.frame(vec![], NONE);
+    rig.key(Key::L, NONE);
+    rig.key(Key::R, NONE);
+    // Four seconds of pre-roll, then the loop: a note in the first pass, one in the
+    // second, and one in the third, which is stopped half way.
+    for (after, bytes) in [
+        (4.25, [0x90, 60, 100]),
+        (4.5, [0x80, 60, 0]),
+        (5.25, [0x90, 64, 100]),
+        (5.5, [0x80, 64, 0]),
+        (6.2, [0x90, 67, 100]),
+        (6.3, [0x80, 67, 0]),
+    ] {
+        assert!(rig.app.simulate_midi(KEYS, after, bytes));
+    }
+    for _ in 0..65 {
+        rig.wait(0.1);
+    }
+    assert!(rig.app.recording() && (rig.cursor() - 5.5).abs() < 0.02, "{}", rig.cursor());
+    rig.key(Key::R, NONE);
+    rig.wait(0.1);
+    rig.key(Key::R, NONE);
+    assert!(!rig.app.recording());
+    assert_eq!(rig.undo_title().as_deref(), Some("Record"));
+    let tempo = rig.tempo();
+    let track = rig.tracks()[1];
+    let lanes: Vec<(f64, f64, bool, Vec<u8>)> = track
+        .lanes
+        .iter()
+        .map(|l| {
+            let i = &l.items[0];
+            let pitches = i.midi().unwrap().heard(i.start, i.end(), &tempo).iter().map(|n| n.2.pitch).collect();
+            (i.start, (i.end() * 10.0).round() / 10.0, i.mute, pitches)
+        })
+        .collect();
+    assert_eq!(lanes, [(5.0, 6.0, true, vec![60]), (5.0, 6.0, false, vec![64]), (5.0, 5.5, true, vec![67])]);
+    let played: Vec<u8> = track.played_midi(None, &tempo).notes.iter().map(|n| n.note.pitch).collect();
+    assert_eq!(played, [64], "the last pass played to the end is heard");
+    rig.key(Key::Z, CMD);
+    assert!(rig.items(1).is_empty(), "undone in one step");
+}
+
+#[test]
 fn a_midi_item_is_split_trimmed_and_moved_like_any_item() {
     let mut rig = instrument("midi-edit");
     let item = record(&mut rig);

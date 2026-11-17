@@ -13,6 +13,7 @@ mod formats;
 mod freeze;
 mod groups;
 mod inplace;
+mod loop_record;
 mod midi;
 mod midi_input;
 mod midi_out;

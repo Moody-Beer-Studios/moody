@@ -47,27 +47,46 @@ impl App {
     }
 
     /// Ends the MIDI recording: a take per track from `from` to `until`, what was played
-    /// in the pre-roll behind its left edge. Tracks that heard nothing are said.
+    /// in the pre-roll behind its left edge. Tracks that heard nothing are said. Round a
+    /// loop (`looped`, R-6) a take per pass in which something was played, and second the
+    /// takes of the pass that was stopped where an earlier one was played to its end:
+    /// those are kept but do not play.
     pub(crate) fn finish_midi_recording(
         &mut self,
         start: f64,
         from: f64,
         until: f64,
+        looped: Option<(f64, f64)>,
         notes: &mut Vec<String>,
-    ) -> Vec<RecordedMidi> {
+    ) -> (Vec<RecordedMidi>, Vec<RecordedMidi>) {
         if !self.engine.recording_midi() {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         let takes = self.engine.finish_midi(start, until);
-        let mut out = Vec::new();
-        for take in takes {
-            if take.notes.is_empty() && take.controls.is_empty() {
-                notes.push(format!("no MIDI came in on “{}”", self.track_name_of(take.track)));
-                continue;
+        let (mut out, mut short) = (Vec::new(), Vec::new());
+        let mut tracks: Vec<TrackId> = Vec::new();
+        for take in &takes {
+            if !tracks.contains(&take.track) {
+                tracks.push(take.track);
             }
-            out.push(recorded(take, from, until));
         }
-        out
+        for track in tracks {
+            let played = |t: &&MidiTake| t.track == track && !(t.notes.is_empty() && t.controls.is_empty());
+            let passes: Vec<&MidiTake> = takes.iter().filter(played).collect();
+            if passes.is_empty() {
+                notes.push(format!("no MIDI came in on “{}”", self.track_name_of(track)));
+            }
+            let complete = passes.iter().any(|t| t.ended.is_some());
+            for take in passes {
+                let begins = looped.filter(|_| take.pass > 0).map_or(from, |(start, _)| start);
+                let ends = take.ended.map_or(until, |at| looped.map_or(at, |(_, end)| end));
+                match take.ended.is_some() || !complete {
+                    true => out.push(recorded(take.clone(), begins, ends)),
+                    false => short.push(recorded(take.clone(), begins, ends)),
+                }
+            }
+        }
+        (out, short)
     }
 
     /// What capture held of MIDI, as takes: each stretch from its first message to just

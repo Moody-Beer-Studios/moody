@@ -128,6 +128,11 @@ pub struct MidiTake {
     pub from: f64,
     pub until: f64,
     pub playing: bool,
+    /// For a recording round a loop (R-6): which pass of it this is, from 0, and where the
+    /// transport had got to when the loop went round and ended it; `None` for the pass
+    /// that was stopped, and without a loop.
+    pub pass: usize,
+    pub ended: Option<f64>,
 }
 
 pub(crate) struct MidiIo {
@@ -302,11 +307,12 @@ impl MidiIo {
     pub(crate) fn pump(&mut self) {
         let Some(heard) = &mut self.heard else { return };
         while let Ok(e) = heard.pop() {
-            // The end of a pass of the loop: kept by every track that played in the pass,
-            // as where it ended.
+            // The end of a pass of the loop, as where it ended: kept by every track that
+            // is recorded, whose passes are counted by it, and for capture by every track
+            // that played in the pass.
             if e.bytes == crate::midi::PASS_END {
                 let in_pass = |last: Option<&Heard>| last.is_some_and(|l| l.run == e.run && l.playing);
-                for take in self.recording.iter_mut().flatten().filter(|t| in_pass(t.events.last())) {
+                for take in self.recording.iter_mut().flatten() {
                     take.events.push(e);
                 }
                 for held in self.held.iter_mut().filter(|h| in_pass(h.events.back())) {
@@ -405,11 +411,22 @@ impl MidiIo {
     }
 
     /// Ends the recording: each track's notes and events, the notes still held ended at
-    /// `until`, between `from` and `until`.
+    /// `until`, between `from` and `until`. Round a loop (R-6) a track has a take for each
+    /// pass, in order: a note held across the loop point ends with its pass.
     pub(crate) fn finish(&mut self, from: f64, until: f64) -> Vec<MidiTake> {
         self.pump();
         let takes = self.recording.take().unwrap_or_default();
-        takes.into_iter().map(|t| take(t.track, &t.events, from, until, true)).collect()
+        let mut out = Vec::new();
+        for t in takes {
+            let passes: Vec<&[Heard]> = t.events.split(|e| e.bytes == crate::midi::PASS_END).collect();
+            let ends: Vec<f64> = t.events.iter().filter(|e| e.bytes == crate::midi::PASS_END).map(|e| e.pos).collect();
+            for (pass, events) in passes.into_iter().enumerate() {
+                let ended = ends.get(pass).copied();
+                let made = take(t.track, events, from, ended.unwrap_or(until), true);
+                out.push(MidiTake { pass, ended, ..made });
+            }
+        }
+        out
     }
 }
 
@@ -453,7 +470,7 @@ fn take(track: TrackId, events: &[Heard], from: f64, until: f64, playing: bool) 
         notes.push((on, end.max(on), Note { ch, ..Note::new(0, 1, pitch, vel) }));
     }
     notes.sort_by(|a, b| a.0.total_cmp(&b.0));
-    MidiTake { track, notes, controls, from, until, playing }
+    MidiTake { track, notes, controls, from, until, playing, pass: 0, ended: None }
 }
 
 /// Connects every input port named, each message pushed on the ring with the time it came.

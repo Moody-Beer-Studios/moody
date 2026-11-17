@@ -111,13 +111,66 @@ pub fn placement(file_start: f64, secs: f64, from: f64, until: f64) -> Option<Pl
     (end - start >= MIN_ITEM_LEN).then_some(Placement { start, len: end - start, offset: start - file_start })
 }
 
+/// A pass of a recording round a loop (R-6), as a stretch of the recording's one file.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pass {
+    /// Where on the timeline the first frame of the file would be, were the whole file
+    /// played as this pass is: what `Recorded::file_start` wants.
+    pub file_start: f64,
+    /// Where the pass begins and ends on the timeline.
+    pub from: f64,
+    pub until: f64,
+    /// The loop went round at its end; the pass that was stopped is not complete.
+    pub complete: bool,
+}
+
+/// The passes of a recording that ran round a loop. Its file runs on through every pass:
+/// frame 0 belongs at `file_start`, and from each frame of `wraps` on the transport was
+/// at that position again (`Take::passes` of the engine). The take began at `from` and
+/// was stopped at `until`; the loop ends at `loop_end`, which the transport passes by
+/// less than a frame before it goes round. Without wraps it is one pass, complete.
+pub fn passes(file_start: f64, rate: u32, wraps: &[(u64, f64)], from: f64, until: f64, loop_end: f64) -> Vec<Pass> {
+    let secs = |frame: u64| frame as f64 / rate.max(1) as f64;
+    let mut out = Vec::with_capacity(wraps.len() + 1);
+    let (mut start, mut begins) = (file_start, from);
+    for (frame, pos) in wraps {
+        // As far as the transport got before it went round.
+        out.push(Pass { file_start: start, from: begins, until: (start + secs(*frame)).min(loop_end), complete: true });
+        (start, begins) = (pos - secs(*frame), *pos);
+    }
+    out.push(Pass { file_start: start, from: begins, until, complete: wraps.is_empty() });
+    out
+}
+
 /// Adds the takes of one recording as sources and items, as one undo step, and selects
 /// the new items. An item runs from the punch-in to the punch-out or stop; what the file
 /// holds outside that stays behind its edges and can be dragged out (R-4). Each lands on
 /// the first lane of its track that is free there and plays; what played there is cut at
 /// its ends and muted (R-5, `Track::land`).
 pub fn add_recordings(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
-    add(session, "Record", takes, Vec::new(), false)
+    add(session, "Record", takes, Vec::new(), false, None)
+}
+
+/// What a recording round a loop left of the pass that was stopped (R-6): takes that are
+/// kept, each on a lane free where it lies, but do not play: the last complete pass does.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CutShort {
+    pub takes: Vec<Recorded>,
+    pub midi: Vec<RecordedMidi>,
+}
+
+/// Adds a recording round a loop (R-6) as one undo step: the complete passes in the order
+/// played, each landing as a recording does, so that each gets a lane and the last one
+/// plays; then the pass that was cut short by stopping, muted. Passes of one file share
+/// its source.
+pub fn add_loop_recordings(
+    session: &mut Session,
+    takes: Vec<Recorded>,
+    midi: Vec<RecordedMidi>,
+    short: CutShort,
+    group: bool,
+) -> Result<Vec<ItemId>, Error> {
+    add(session, "Record", takes, midi, group, Some(short))
 }
 
 /// As `add_recordings_grouped`, with the MIDI recorded on tracks that take MIDI: items of
@@ -128,7 +181,7 @@ pub fn add_recordings_with_midi(
     midi: Vec<RecordedMidi>,
     group: bool,
 ) -> Result<Vec<ItemId>, Error> {
-    add(session, "Record", takes, midi, group)
+    add(session, "Record", takes, midi, group, None)
 }
 
 /// As `add_captures_grouped`, with the MIDI capture handed out.
@@ -138,25 +191,25 @@ pub fn add_captures_with_midi(
     midi: Vec<RecordedMidi>,
     group: bool,
 ) -> Result<Vec<ItemId>, Error> {
-    add(session, "Capture", takes, midi, group)
+    add(session, "Capture", takes, midi, group, None)
 }
 
 /// As `add_recordings`; with `group`, tracks recorded together that are in no edit group
 /// become one, in the same undo step (D-7), as the setting `group_recorded` has it.
 pub fn add_recordings_grouped(session: &mut Session, takes: Vec<Recorded>, group: bool) -> Result<Vec<ItemId>, Error> {
-    add(session, "Record", takes, Vec::new(), group)
+    add(session, "Record", takes, Vec::new(), group, None)
 }
 
 /// Adds what a capture handed out (R-7) as `add_recordings` adds a recording, as one undo
 /// step named "Capture": in the order given, so that where stretches overlap on a track
 /// each later one lands over the one before and the last one played is what plays.
 pub fn add_captures(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
-    add(session, "Capture", takes, Vec::new(), false)
+    add(session, "Capture", takes, Vec::new(), false, None)
 }
 
 /// As `add_captures`, grouping as `add_recordings_grouped` does.
 pub fn add_captures_grouped(session: &mut Session, takes: Vec<Recorded>, group: bool) -> Result<Vec<ItemId>, Error> {
-    add(session, "Capture", takes, Vec::new(), group)
+    add(session, "Capture", takes, Vec::new(), group, None)
 }
 
 fn add(
@@ -165,25 +218,29 @@ fn add(
     takes: Vec<Recorded>,
     midi: Vec<RecordedMidi>,
     group: bool,
+    short: Option<CutShort>,
 ) -> Result<Vec<ItemId>, Error> {
     session.edit(title, |t| {
         let mut added = Vec::new();
         let mut tracks: Vec<TrackId> = Vec::new();
         let tempo = t.project().props.tempo.clone();
         // MIDI first as items of its own, then audio, each the same way.
-        let midi = midi.into_iter().filter_map(|m| {
+        let midi_item = |m: RecordedMidi| {
             let (start, end) = (m.from.max(0.0), m.until);
             (end - start >= MIN_ITEM_LEN).then(|| {
                 let clip = Clip::from_secs(&m.notes, &m.controls, start, &tempo);
                 (m.track, None, Item::new_midi(clip, start, end - start))
             })
-        });
-        let audio = takes.into_iter().filter_map(|take| {
+        };
+        let audio_item = |take: Recorded| {
             let Placement { start, len, offset } = placement(take.file_start, take.source.secs(), take.from, take.until)?;
             Some((take.track, Some(take.source.clone()), Item::new(take.source.id, start, len, offset)))
-        });
-        let all: Vec<_> = midi.chain(audio).collect();
-        for (track_id, source, item) in all {
+        };
+        let plays = midi.into_iter().filter_map(midi_item).chain(takes.into_iter().filter_map(audio_item)).map(|i| (i, true));
+        let short = short.unwrap_or_default();
+        let beneath = short.midi.into_iter().filter_map(midi_item).chain(short.takes.into_iter().filter_map(audio_item));
+        let all: Vec<_> = plays.chain(beneath.map(|i| (i, false))).collect();
+        for ((track_id, source, item), plays) in all {
             if t.project().track(track_id).is_none() {
                 continue;
             }
@@ -191,10 +248,17 @@ fn add(
             if !tracks.contains(&track_id) {
                 tracks.push(track_id);
             }
-            if let Some(source) = source {
+            // The passes of a loop are stretches of one file.
+            if let Some(source) = source.filter(|s| t.project().source(s.id).is_none()) {
                 t.apply(Op::AddSource(source))?;
             }
-            crate::takes::land(t, track_id, item)?;
+            if plays {
+                crate::takes::land(t, track_id, item)?;
+            } else {
+                // Kept, under what plays: nothing is cut for it.
+                let lane = crate::takes::free_lane(t, track_id, item.start, item.end())?;
+                t.apply(Op::InsertItem { lane, item: Item { mute: true, ..item } })?;
+            }
         }
         if added.is_empty() {
             return Err(Error::Refused("nothing was recorded".into()));

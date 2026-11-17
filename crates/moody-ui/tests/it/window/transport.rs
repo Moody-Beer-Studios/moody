@@ -352,6 +352,73 @@ fn the_waveform_of_a_recording_grows_and_gives_way_to_the_item() {
     assert_eq!(rig.app.live_bins(track), 0, "the live bins are gone");
 }
 
+/// Steps the device `secs` on, a frame of the window every tenth of a second.
+fn run(rig: &mut Rig, secs: f64) {
+    for _ in 0..(secs * 10.0).round() as usize {
+        rig.wait(0.1);
+    }
+}
+
+#[test]
+fn recording_round_a_loop_makes_a_take_of_every_pass_and_the_last_whole_one_plays() {
+    let drive = Some(moody_engine::Drive::Stepped);
+    let paths = vec![flat("loop-rec.wav", 0.1)];
+    let mut rig = Rig::open_on("loop-record", paths, None, Some("pre_roll_bars = 1\npost_roll = 0\n"), drive);
+    rig.arm(0, 1);
+    let track = rig.tracks()[0].id;
+    rig.app.session_mut().view_mut().range = Some((2.0, 3.0));
+    rig.frame(vec![], NONE);
+    rig.key(Key::L, NONE);
+    assert!(rig.app.looping());
+    rig.key(Key::R, NONE);
+    assert!(rig.app.recording() && rig.app.pre_rolling(), "a bar of pre-roll before the first pass");
+    assert!(rig.cursor() < 0.1, "from two seconds before the loop: {}", rig.cursor());
+    // The pre-roll and half the first pass.
+    run(&mut rig, 2.5);
+    assert!(rig.app.recording_span(track).is_some_and(|(from, until)| from == 2.0 && (until - 2.5).abs() < 0.02));
+    // Round twice, and 0.4 s into the third pass: no pre-roll again, and no punch-out.
+    run(&mut rig, 1.9);
+    assert!(rig.app.recording() && rig.app.looping());
+    assert!((rig.cursor() - 2.4).abs() < 0.02, "{}", rig.cursor());
+    let (from, until) = rig.app.recording_span(track).unwrap();
+    assert!(from == 2.0 && (until - 2.4).abs() < 0.02, "the pass being played: {from} {until}");
+    // The waveform so far is that of this pass: its file's first frame lies two passes back.
+    let start = rig.app.live_start(track).unwrap();
+    assert!((start - (0.0 - 2.0)).abs() < 0.05, "{start}");
+    rig.key(Key::L, NONE);
+    assert!(rig.app.looping(), "the loop stays as it is while recording");
+
+    rig.key(Key::R, NONE);
+    rig.settle();
+    assert!(!rig.app.recording() && !rig.app.playing());
+    assert_eq!(rig.undo_title().as_deref(), Some("Record"));
+    // What was there (three seconds) is cut at the loop's start and muted from there; a
+    // lane a pass under it, the second pass playing, the stopped one kept. Each is
+    // (start, end, plays).
+    let near = |a: f64, b: f64| (a - b).abs() < 0.02;
+    let shape = rig.shape(0);
+    assert_eq!(shape.len(), 4, "{shape:?}");
+    assert_eq!(shape[0].iter().map(|p| p.2).collect::<Vec<_>>(), [true, false], "{shape:?}");
+    for (lane, (end, plays)) in shape[1..].iter().zip([(3.0, false), (3.0, true), (2.4, false)]) {
+        assert_eq!(lane.len(), 1, "{shape:?}");
+        assert!(lane[0].0 == 2.0 && near(lane[0].1, end) && lane[0].2 == plays, "{shape:?}");
+    }
+    assert_eq!(rig.heard(0).iter().map(|p| p.2).collect::<Vec<_>>(), [0, 2]);
+    // One file: each pass a loop's length further into it, to the frame.
+    let items: Vec<Item> = rig.tracks()[0].lanes[1..].iter().map(|l| l.items[0].clone()).collect();
+    let frame = |i: &Item| (i.offset().unwrap() * 48_000.0).round() as i64;
+    assert!(items.iter().all(|i| i.source() == items[0].source()));
+    assert_eq!((frame(&items[1]) - frame(&items[0]), frame(&items[2]) - frame(&items[1])), (48_000, 48_000));
+    assert!(rig.app.session().view().takes_shown.contains(&track), "the lanes show");
+    for name in ["Take 2", "Take 3", "Take 4"] {
+        assert!(rig.shows(name), "{name}");
+    }
+    // One undo step for the whole recording.
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.tracks()[0].lanes.len(), 1);
+    assert_eq!(rig.items(0).len(), 1);
+}
+
 #[test]
 fn meters_leave_a_quiet_window_to_sleep() {
     let mut rig = Rig::simulated("meter-quiet", vec![flat("meter-quiet.wav", 0.25)]);
