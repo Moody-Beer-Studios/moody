@@ -541,7 +541,11 @@ between two pieces that carry on is taken back by the Glue tool.
   there. It comes before the edges and fade corners of the two pieces, which are still
   reached in their lanes. A drag moves the cut, and the crossfade with it; `⌥`-drag
   makes the crossfade twice as long as the pointer is from the cut, so back at the cut
-  takes it out; a double-click cycles its shape (§8). A crossfade's two edges are not
+  takes it out, as an `⌥`-double-click on it does (on any crossfade: between two items
+  of one lane the overlap goes); a double-click cycles its shape (§8). On a track with
+  more than one lane no piece is named over its waveform, on the row or in the lanes:
+  the lane says which take it is. What was done to a piece ("reversed", "×1.25") is
+  still said. A crossfade's two edges are not
   dragged apart in the track's row: that is a trim of one piece, in its lane. Both the
   Select and the Draw tool take a cut.
 - *Lanes neither open nor go during a drag.* While a drag changes the project, the rows

@@ -446,6 +446,22 @@ fn an_alt_drag_away_from_a_cut_makes_a_crossfade_whose_shape_a_double_click_cycl
     rig.move_to(cut, ALT);
     rig.release(cut, ALT);
     assert_eq!(rig.tracks()[0].cuts()[0].fade, 0.0);
+    // So does an `⌥`-double-click on the crossfade.
+    rig.wait(1.0);
+    rig.drag(cut, cut + vec2(6.0, 0.0), ALT);
+    assert!(rig.tracks()[0].cuts()[0].fade > 0.0);
+    rig.wait(1.0);
+    rig.click(cut, ALT);
+    rig.click(cut, ALT);
+    let found = rig.tracks()[0].cuts()[0];
+    assert!((found.at - 1.5).abs() < 1e-9 && found.fade == 0.0, "{found:?}");
+}
+
+#[test]
+fn pieces_on_a_track_with_takes_are_not_named_over_their_waveform() {
+    let rig = punched("takes-no-names");
+    let row = rig.row_rect(0).with_min_x(rig.app.layout().lanes.left());
+    assert_eq!(rig.texts_in(row), Vec::<String>::new());
 }
 
 #[test]
@@ -477,9 +493,8 @@ fn where_nothing_plays_the_muted_piece_beneath_shows_dim_on_the_row_and_is_selec
     rig.click(rig.on_lane(2.0, 1, 0.6), NONE);
     rig.key(Key::M, NONE);
     assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (3.0, 4.0, 0)], "nothing comes up to fill the gap");
-    // The row shows the first lane's piece there, by name; the take under it is not shown twice.
-    let gap = egui::Rect::from_min_max(rig.at(1.05, 0, 0.0), rig.at(2.95, 0, 1.0));
-    assert_eq!(rig.texts_in(gap).len(), 1, "{:?}", rig.texts_in(gap));
+    // The row shows the first lane's piece there (unnamed, as every piece of a track with
+    // takes is): a click on it finds that one.
     rig.wait(1.0);
     rig.click(rig.at(2.0, 0, 0.5), NONE);
     assert_eq!(rig.selected_items(), [under].into());

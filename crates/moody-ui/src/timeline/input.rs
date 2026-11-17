@@ -102,9 +102,11 @@ impl App {
                 None => self.act("cursor.set", json!({ "seconds": from })),
             },
             // A second click on a crossfade soon after the first cycles its shape.
-            Press::Crossfade { x, moved: false, .. } => self.click_crossfade(x.earlier, now),
+            Press::Crossfade { x, moved: false, .. } => self.click_crossfade(x.earlier, None, f.mods.alt, now),
             // As on the crossfade at a cut; a cut without one has no shape.
-            Press::Cut { cut, moved: false, .. } if cut.fade > 0.0 => self.click_crossfade(cut.left, now),
+            Press::Cut { cut, moved: false, .. } if cut.fade > 0.0 => {
+                self.click_crossfade(cut.left, Some(cut.right), f.mods.alt, now)
+            }
             // A plain click on one of several selected items selects just that one.
             Press::Item { id, moved: false, release, .. } | Press::TakeMove { id, moved: false, release, .. } => {
                 // `⌥`-double-click chooses a piece (C-2): it plays over its own length, or,
@@ -138,8 +140,17 @@ impl App {
 
     /// A click on the crossfade after the item `earlier`: a second one soon after the
     /// first cycles its shape. Both items are selected, which is what the action works on.
-    fn click_crossfade(&mut self, earlier: ItemId, now: f64) {
+    /// With `⌥` the second click takes the crossfade away instead: at a cut (`right`) the
+    /// pieces meet on it again, between two items of a lane the overlap goes.
+    fn click_crossfade(&mut self, earlier: ItemId, right: Option<ItemId>, alt: bool, now: f64) {
         match self.crossfade_click.take() {
+            Some((last, at)) if alt && last == earlier && now - at < 0.5 => match right {
+                Some(right) => self.act(
+                    "lanes.set_cut_fade",
+                    json!({ "left": earlier.to_string(), "right": right.to_string(), "seconds": 0.0 }),
+                ),
+                None => self.act("crossfade.set_length", json!({ "seconds": 0.0 })),
+            },
             Some((last, at)) if last == earlier && now - at < 0.5 => {
                 let shape = self.session.project().item(earlier).map(|found| found.item.fade_out.shape);
                 // Two shapes for a crossfade; one that came from an item's fade goes to equal-power.

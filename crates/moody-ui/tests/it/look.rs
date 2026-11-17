@@ -259,7 +259,7 @@ fn lanes_rect(rig: &Rig, until: f64) -> Rect {
 
 /// Takes as lanes (DESIGN §7): shown, the row and the lanes are in each lane's colour;
 /// hidden, the row is in the track's, with slanted lines where there is a choice; where
-/// nothing plays, what lies muted beneath is dim on the row, with its name. Once in each
+/// nothing plays, what lies muted beneath is dim on the row. No piece is named. Once in each
 /// theme.
 #[test]
 fn a_track_with_takes_draws_what_plays_in_lane_colours_shown_and_in_its_own_hidden() {
@@ -267,8 +267,7 @@ fn a_track_with_takes_draws_what_plays_in_lane_colours_shown_and_in_its_own_hidd
         let mut rig = three_takes(test, settings);
         rig.look_at("shown", lanes_rect(&rig, 6.5));
         let row = Rect::from_min_max(rig.at(0.0, 0, 0.0), rig.at(6.5, 0, 1.0));
-        let names = rig.texts_in(row);
-        assert_eq!(names.len(), 6, "three pieces that play and three dim ones where nothing does: {names:?}");
+        assert_eq!(rig.texts_in(row), Vec::<String>::new(), "pieces of a track with takes are not named");
         assert_eq!(rig.tracks()[0].stacked(), [(1.0, 5.0)]);
         rig.key(Key::T, NONE);
         rig.look_at("hidden", lanes_rect(&rig, 6.5));

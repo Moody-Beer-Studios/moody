@@ -314,6 +314,18 @@ fn double_clicking_a_crossfade_cycles_its_shape_for_both_sides() {
 }
 
 #[test]
+fn an_alt_double_click_on_a_crossfade_takes_it_away() {
+    let (mut rig, a, b) = overlapped("crossfade-remove");
+    let at = rig.at(3.25, 0, 0.6);
+    assert!(item_of(&rig, a).end() > item_of(&rig, b).start);
+    rig.click(at, ALT);
+    rig.click(at, ALT);
+    assert!((item_of(&rig, a).end() - item_of(&rig, b).start).abs() < 1e-9, "the two meet with no overlap");
+    assert_eq!(rig.app.session().undo_title(), Some("Set crossfade length"));
+    assert_eq!(rig.tracks()[0].lanes[0].items.len(), 2, "no copy was made by the ⌥ press");
+}
+
+#[test]
 fn moving_an_item_far_over_another_lands_it_and_within_the_setting_crossfades() {
     let mut rig = Rig::new("crossfade-drop");
     let first = rig.items(0)[0].id;

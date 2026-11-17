@@ -454,7 +454,10 @@ impl App {
                     .and_then(|s| Path::new(&s.path).file_stem().map(|n| n.to_string_lossy().to_string()))
             };
             let midi = item.is_midi().then(|| "MIDI".to_string());
-            let label = item.name.clone().or_else(stem).or(midi).unwrap_or_default();
+            // On a track with takes the name is left out: every piece would say its file's,
+            // over the waveform that tells the takes apart. What was done to it is still said.
+            let takes = t.track.lanes.len() > 1;
+            let label = if takes { String::new() } else { item.name.clone().or_else(stem).or(midi).unwrap_or_default() };
             let label = if offline { format!("{label} · offline") } else { label };
             let label = if frozen { format!("{label} · frozen") } else { label };
             // Reversed (D-13): said in words, as offline and frozen are.
@@ -468,8 +471,11 @@ impl App {
             };
             // The pitch goes with the speed: said, as it cannot be seen.
             let label = if item.varispeed { format!("{label} · varispeed") } else { label };
+            let label = label.trim_start_matches(" · ").to_string();
             let at = pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0);
-            later.names.push((r, at, label, if quiet { self.theme.dim } else { self.theme.text }, body));
+            if !label.is_empty() {
+                later.names.push((r, at, label, if quiet { self.theme.dim } else { self.theme.text }, body));
+            }
         }
         if selected {
             // Outlined all round, along its rounded corners, over its waveform.
