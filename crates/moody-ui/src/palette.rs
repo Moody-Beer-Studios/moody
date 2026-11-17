@@ -661,7 +661,15 @@ impl App {
                     let y = row.center().y;
                     let title = text(pos2(left + 14.0, y), Align2::LEFT_CENTER, &choice.title, body.clone(), t.text);
                     if !choice.note.is_empty() {
-                        text(pos2(title.right() + 8.0, y), Align2::LEFT_CENTER, &choice.note, small.clone(), t.faint);
+                        // A note longer than the row ends in "…" instead of at the palette's edge.
+                        let room = left + width - 14.0 - (title.right() + 8.0);
+                        let fits = |s: &str| painter.layout_no_wrap(s.to_string(), small.clone(), t.faint).size().x <= room;
+                        let mut note = choice.note.clone();
+                        while !fits(&note) && note.chars().count() > 1 {
+                            let kept = note.chars().count() - 2;
+                            note = note.chars().take(kept).collect::<String>().trim_end().to_string() + "…";
+                        }
+                        text(pos2(title.right() + 8.0, y), Align2::LEFT_CENTER, &note, small.clone(), t.faint);
                     }
                 }
                 // How far down a list longer than the palette is.

@@ -1144,7 +1144,9 @@ playhead, as a drop does. While files are dragged over the timeline, a ghost of 
 and of each new track's row, shows where they would land; the pointer is asked of the
 system then, as winit reports no pointer moves during a drag from the Finder. A file with
 a tempo map of its own is asked about, onto a bar line: its map overwriting the project's
-from there on, in the import's undo step, or the project's kept; and where the project goes
+from there on, in the import's undo step, or the project's kept (a project still on the
+tempo map it was made with, with nothing after the place, takes the file's unasked; a
+signature inside a bar goes to the nearest bar line, as in Reaper); and where the project goes
 on after the place, it can be inserted as new time instead (whole bars or its exact
 length; D-5's splice with the file's tempo slice), several files one after the other: a
 setlist built from exported songs. Tests: byte-exact files written out by hand (header, conductor, a note, the order at

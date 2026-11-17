@@ -100,7 +100,7 @@ fn a_song_inserted_between_two_moves_the_second_with_its_tempo_and_section_and_u
         rig.app.palette_choices().unwrap(),
         [
             "Keep the project's tempo and signatures",
-            "Overwrite the project's with the file's tempo and signatures",
+            "Overwrite with the file's tempo and signatures",
             "Insert the file as new time, rounded up to whole bars",
             "Insert the file as new time, at its exact length",
         ]
@@ -231,7 +231,7 @@ fn insert_is_offered_only_where_the_project_goes_on_and_enter_keeps_what_is_ther
     import(&mut rig, &[&file], end, None);
     assert_eq!(
         rig.app.palette_choices().unwrap(),
-        ["Keep the project's tempo and signatures", "Overwrite the project's with the file's tempo and signatures"]
+        ["Keep the project's tempo and signatures", "Overwrite with the file's tempo and signatures"]
     );
     rig.key(Key::Escape, NONE);
 

@@ -263,6 +263,8 @@ fn a_mid_with_a_tempo_of_its_own_is_asked_about_in_the_palette_and_one_without_i
     let mut rig = Rig::open("tempo-question", vec![]);
     let file = waltz("tempo-question-file");
     let before = rig.tracks().len();
+    // A tempo of the project's own to keep: one never set is not asked about (below).
+    rig.app.session_mut().run("tempo.set", json!({ "bpm": 100 })).unwrap();
 
     import_at(&mut rig, &file, 0.0, None);
     assert!(rig.app.palette().is_some(), "the question is asked");
@@ -271,8 +273,8 @@ fn a_mid_with_a_tempo_of_its_own_is_asked_about_in_the_palette_and_one_without_i
     for shown in [
         "“Waltz.mid” has a tempo map of its own · Enter chooses · Esc imports nothing",
         "Keep the project's tempo and signatures",
-        "120 bpm · 4/4",
-        "Overwrite the project's with the file's tempo and signatures",
+        "100 bpm · 4/4",
+        "Overwrite with the file's tempo and signatures",
         "90 bpm · 3/4 from bar 1",
     ] {
         assert!(texts.iter().any(|t| t == shown), "{shown:?} not in {texts:?}");
@@ -322,50 +324,185 @@ fn format_0(path: &Path, ppq: u16, meta: &[(u64, u32, u32)], cc_at: u64) {
     std::fs::write(path, Smf { format: 0, ppq, tracks: vec![track] }.write()).unwrap();
 }
 
+/// The project of `rig` as a `.mid` of its MIDI tracks, imported with its tempo into a
+/// project of its own: the map that comes back.
+fn round_trip(rig: &Rig, test: &str) -> TempoMap {
+    let project = rig.app.session().project();
+    let tracks: Vec<_> = project.tracks.iter().filter(|t| t.takes_midi()).collect();
+    let end = project.tracks_flat().iter().flat_map(|(t, _)| t.items()).map(|i| i.end()).fold(0.0, f64::max);
+    let song = moody_engine::render::song(project, &tracks, "Round", 0.0, end);
+    let file = scratch(&format!("{test}-file")).join("Round.mid");
+    std::fs::write(&file, song.to_bytes()).unwrap();
+    let mut back = Rig::open(test, vec![]);
+    import_at(&mut back, &file, 0.0, Some("file"));
+    back.tempo()
+}
+
+fn sig(bar: u32, beats_per_bar: u32, beat_unit: u32) -> Signature {
+    Signature { bar, beats_per_bar, beat_unit }
+}
+
+/// Where the bars `bars` (from 1, as Reaper counts them) start, in seconds.
+#[track_caller]
+fn assert_bars(tempo: &TempoMap, bars: &[(u32, f64)]) {
+    for &(bar, secs) in bars {
+        let at = tempo.bar_start_secs(bar - 1);
+        assert!((at - secs).abs() < 1e-4, "bar {bar} starts at {at}, not {secs}");
+    }
+}
+
+// The four tests below hold what Reaper 7 made of the same files: each was written by its
+// test, the folder given to `tools/reaper_midi_tempo.py` (which inserts each file into an
+// empty project with "Import MIDI tempo map" ticked and asks `TimeMap_GetMeasureInfo` for
+// every bar), and the bar numbers and their starts in seconds copied here.
+
 #[test]
-fn a_signature_inside_a_bar_of_the_file_makes_that_bar_short_as_the_program_that_wrote_it_meant() {
-    let mut rig = Rig::open("tempo-short-bars", vec![]);
-    let file = scratch("tempo-short-bars-file").join("Horizon.mid");
-    // At 480 to the quarter: a beat of 8/8 before bars of 4/4, two of them, then a bar and
-    // a half of 6/4 at 165 bpm, then 4/4 again: the half bar is short, the 4/4 starts a bar.
-    let meta = [(0, 8, 8), (0, 0, 110), (480, 4, 4), (4320, 6, 4), (4320, 0, 165), (8160, 4, 4)];
-    format_0(&file, 480, &meta, 8160);
+fn a_signature_after_a_pickup_goes_back_to_the_bar_line_and_no_bar_is_short() {
+    let mut rig = Rig::open("reaper-pickup", vec![]);
+    let file = scratch("reaper-pickup-file").join("Pickup.mid");
+    // A beat at 93 bpm, then 70: the program that wrote it had a first bar of one beat, so
+    // its signatures all stand a beat after a bar line of the file's own 4/4.
+    let meta = [(0, 4, 4), (0, 0, 93), (960, 0, 70), (8640, 8, 8), (8640, 0, 70), (24000, 2, 8), (24960, 8, 8)];
+    format_0(&file, 960, &meta, 30000);
 
     import_at(&mut rig, &file, 0.0, None);
-    let texts: Vec<String> = rig.texts().into_iter().map(|(_, t)| t).collect();
-    assert!(texts.iter().any(|t| t == "110 bpm · 2/8 · 5 changes after from bar 1"), "asked: {texts:?}");
-    rig.key(Key::Escape, NONE);
-
-    import_at(&mut rig, &file, 0.0, Some("file"));
     let tempo = rig.tempo();
-    assert_eq!(tempo.points(), [TempoPoint::new(0.0, 110.0, false), TempoPoint::new(9.0, 165.0, false)]);
-    let sig = |bar, beats_per_bar, beat_unit| Signature { bar, beats_per_bar, beat_unit };
-    assert_eq!(tempo.signatures(), [sig(0, 2, 8), sig(1, 4, 4), sig(3, 6, 4), sig(4, 2, 4), sig(5, 4, 4)]);
+    assert_eq!(tempo.points(), [TempoPoint::new(0.0, 93.0, false), TempoPoint::new(1.0, 70.0, false)]);
+    // Reaper: 8/8 at bar 3, 2/8 at bar 7 (the file's one bar of it is two here: the 8/8
+    // after it stands a whole 2/8 bar further), 8/8 at bar 9.
+    assert_eq!(tempo.signatures(), [sig(0, 4, 4), sig(2, 8, 8), sig(6, 2, 8), sig(8, 8, 8)]);
+    assert_bars(&tempo, &[(3, 6.645162), (7, 20.359450), (9, 22.073736)]);
     assert_eq!(
         rig.app.message(),
-        "imported “Horizon.mid”: 1 MIDI item, its tempo and signatures overwriting the project's from bar 1"
+        "imported “Pickup.mid”: 1 MIDI item, with its tempo and signatures: 93 bpm · 4/4 · 4 changes after; \
+         2 signatures inside a bar went to the nearest bar line"
     );
-    // The controller where the file's 4/4 starts is on the line of that bar.
-    let item = rig.tracks().last().unwrap().lanes[0].items[0].clone();
-    let at = item.midi().unwrap().clip.controls.last().unwrap().at;
-    assert_eq!(at as f64 / PPQ as f64, tempo.beat_of_bar(5));
+    assert_eq!(round_trip(&rig, "reaper-pickup-back"), tempo);
 }
 
 #[test]
-fn a_short_bar_no_signature_writes_leaves_the_files_tempo_out_and_says_which() {
-    let mut rig = Rig::open("tempo-short-odd", vec![]);
-    let file = scratch("tempo-short-odd-file").join("Odd.mid");
-    // Two bars of 4/4 and 450 ticks of 960: 15 128th notes, finer than a signature goes.
-    format_0(&file, 960, &[(0, 4, 4), (0, 0, 74), (8130, 9, 8)], 8130);
+fn a_file_whose_first_signature_is_15_128ths_into_a_bar_alternates_eight_and_nine_eighths_from_bar_three() {
+    let mut rig = Rig::open("reaper-odd", vec![]);
+    let file = scratch("reaper-odd-file").join("Odd.mid");
+    // The tempo restated 450 ticks in starts no bar; the signatures are all 450 ticks late.
+    let meta = [(0, 4, 4), (0, 0, 74), (450, 0, 74), (8130, 8, 8), (8130, 0, 74), (11970, 9, 8), (16290, 8, 8), (20130, 9, 8)];
+    format_0(&file, 960, &meta, 24450);
 
     import_at(&mut rig, &file, 0.0, None);
-    assert!(rig.app.palette().is_none(), "nothing to ask");
-    assert_eq!(rig.tempo(), TempoMap::default());
+    let tempo = rig.tempo();
+    assert_eq!(tempo.points(), [TempoPoint::new(0.0, 74.0, false)]);
+    assert_eq!(tempo.signatures(), [sig(0, 4, 4), sig(2, 8, 8), sig(3, 9, 8), sig(4, 8, 8), sig(5, 9, 8)]);
+    assert_bars(&tempo, &[(3, 6.486488), (4, 9.729732), (5, 13.378381), (6, 16.621626)]);
+    assert!(rig.app.message().ends_with("4 signatures inside a bar went to the nearest bar line"), "{}", rig.app.message());
+    // The controller the file has where its last 9/8 ends: 15 128ths into Moody's bar 7.
+    let item = rig.tracks().last().unwrap().lanes[0].items[0].clone();
+    let at = item.midi().unwrap().clip.controls.last().unwrap().at as f64 / PPQ as f64;
+    assert_eq!(tempo.bar_at(at), (6, 450.0 / 960.0));
+    assert_eq!(round_trip(&rig, "reaper-odd-back"), tempo);
+}
+
+#[test]
+fn a_signature_half_a_bar_on_goes_to_the_next_bar_line() {
+    let mut rig = Rig::open("reaper-half", vec![]);
+    let file = scratch("reaper-half-file").join("Half.mid");
+    // Two beats after a line of 7/4, then 17 and a half bars of the 4/4 that made.
+    format_0(&file, 960, &[(0, 7, 4), (0, 0, 93), (1920, 0, 93), (116160, 4, 4), (181440, 7, 4)], 190000);
+
+    import_at(&mut rig, &file, 0.0, None);
+    let tempo = rig.tempo();
+    assert_eq!(tempo.points(), [TempoPoint::new(0.0, 93.0, false)]);
+    assert_eq!(tempo.signatures(), [sig(0, 7, 4), sig(17, 4, 4), sig(35, 7, 4)]);
+    assert_bars(&tempo, &[(18, 76.774159), (36, 123.225751)]);
+    assert_eq!(round_trip(&rig, "reaper-half-back"), tempo);
+}
+
+#[test]
+fn a_tempo_change_stays_on_its_tick_when_its_signature_goes_to_the_bar_line() {
+    let mut rig = Rig::open("reaper-horizon", vec![]);
+    let file = scratch("reaper-horizon-file").join("Horizon.mid");
+    let meta = [(0, 4, 4), (0, 0, 110), (4800, 6, 4), (4800, 0, 165), (16320, 4, 4), (16320, 0, 110)];
+    format_0(&file, 960, &meta, 20000);
+
+    import_at(&mut rig, &file, 0.0, None);
+    let tempo = rig.tempo();
+    // The bars are Reaper's: 6/4 at bar 2, 4/4 at bar 4.
+    assert_eq!(tempo.signatures(), [sig(0, 4, 4), sig(1, 6, 4), sig(3, 4, 4)]);
+    // The tempo is not. Reaper moves a tempo with its signature (165 from bar 2, a beat
+    // early, so that its bar 4 starts at 6.545452 s) and what the file plays in between is
+    // 0.18 s early. Here every event of the file keeps its time: 165 from the beat the
+    // file has it on, and bar 4 that much later.
     assert_eq!(
-        rig.app.message(),
-        "imported “Odd.mid”: 1 MIDI item; its tempo and signatures are left out: \
-         bar 3 of the file is 0.469 beats long, which no signature writes"
+        tempo.points(),
+        [TempoPoint::new(0.0, 110.0, false), TempoPoint::new(5.0, 165.0, false), TempoPoint::new(17.0, 110.0, false)]
     );
+    assert_bars(&tempo, &[(2, 2.181820), (4, 6.727273)]);
+    let item = rig.tracks().last().unwrap().lanes[0].items[0].clone();
+    let secs = 5.0 * 60.0 / 110.0 + 12.0 * 60.0 / 165.0 + (20001.0 / 960.0 - 17.0) * 60.0 / 110.0;
+    assert!((item.len - secs).abs() < 1e-6, "{} is not the file's {secs}", item.len);
+    assert_eq!(round_trip(&rig, "reaper-horizon-back"), tempo);
+}
+
+#[test]
+fn a_project_with_no_tempo_of_its_own_and_nothing_after_the_place_takes_the_files_without_asking() {
+    let mut rig = Rig::open("tempo-unasked", vec![]);
+    let file = waltz("tempo-unasked-file");
+    let before = rig.tracks().len();
+
+    import_at(&mut rig, &file, 0.0, None);
+    assert!(rig.app.palette().is_none(), "nothing is asked");
+    assert_eq!(rig.tempo().points(), [TempoPoint::new(0.0, 90.0, false)]);
+    assert_eq!(rig.tempo().signatures(), [sig(0, 3, 4)]);
+    assert_eq!(rig.app.message(), "imported “Waltz.mid”: 1 MIDI item, with its tempo and signatures: 90 bpm · 3/4");
+    assert!(rig.texts().iter().any(|(_, t)| t == rig.app.message()), "the status line says so");
+    // One step: the item and the tempo go back together.
+    assert_eq!(rig.undo_title().as_deref(), Some("Import MIDI"));
+    rig.app.session_mut().run("edit.undo", json!({})).unwrap();
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.tempo(), TempoMap::default());
+    assert_eq!(rig.tracks().len(), before);
+
+    // Later in the empty project too: from that bar on.
+    import_at(&mut rig, &file, 4.0, None);
+    assert!(rig.app.palette().is_none());
+    assert_eq!(rig.tempo().signatures(), [sig(0, 4, 4), sig(2, 3, 4)]);
+    rig.app.session_mut().run("edit.undo", json!({})).unwrap();
+
+    // Something after the place: there is a project to keep, so it is asked.
+    let plain = scratch("tempo-unasked-plain").join("Plain.mid");
+    write_mid(&plain);
+    import_at(&mut rig, &plain, 8.0, None);
+    assert_eq!(rig.tracks().len(), before + 1);
+    import_at(&mut rig, &file, 0.0, None);
+    assert!(rig.app.palette().is_some(), "asked: an item is after the place");
+    rig.key(Key::Escape, NONE);
+    // After everything it is not.
+    import_at(&mut rig, &file, 12.0, None);
+    assert!(rig.app.palette().is_none());
+    assert_eq!(rig.tempo().signatures(), [sig(0, 4, 4), sig(6, 3, 4)]);
+}
+
+#[test]
+fn a_long_note_beside_an_answer_ends_in_an_ellipsis_inside_the_palette() {
+    let mut rig = Rig::open("tempo-long-note", vec![]);
+    let file = scratch("tempo-long-note-file").join("Long.mid");
+    let song = Song {
+        tempo: (0..1500).map(|n| (n * PPQ, 123.45 + (n % 2) as f64)).collect(),
+        signatures: vec![(0, 12, 16)],
+        tracks: vec![Part { name: "".into(), clip: Clip::new(vec![Note::new(0, PPQ, 60, 100)], vec![]) }],
+        len: 1500 * PPQ,
+        ..Song::default()
+    };
+    std::fs::write(&file, song.to_bytes()).unwrap();
+    rig.app.session_mut().run("tempo.set", json!({ "bpm": 100 })).unwrap();
+
+    // The longest a note gets: a tempo with decimals, many changes, a late bar.
+    let at = rig.tempo().bar_start_secs(999);
+    import_at(&mut rig, &file, at, None);
+    let palette = rig.app.palette_rect().expect("the question is asked");
+    assert_eq!(rig.app.palette_notes().unwrap()[1], "123.45 bpm · 12/16 · 1499 changes after from bar 1000");
+    let (rect, shown) = rig.texts().into_iter().find(|(_, t)| t.starts_with("123.45 bpm")).expect("the note");
+    assert!(shown.ends_with('…') && shown.starts_with("123.45 bpm · 12/16 · 1499 changes"), "{shown}");
+    assert!(rect.right() <= palette.right() - 13.0, "{rect:?} in {palette:?}");
 }
 
 #[test]

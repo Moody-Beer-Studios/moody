@@ -13,6 +13,8 @@
 //! gone), in the same undo step, and what is already there follows its
 //! beats as for any change of tempo (`moody_core::retime`). Only onto a bar line: a file's
 //! bars start on one.
+//! A project still on the tempo map it was made with, with nothing at or after the place,
+//! is not asked: the file's map is taken, and the status line says so.
 //!
 //! Where the project goes on after the place, the file can also be inserted as new time
 //! (the setlist case: a song put in between two others): everything from there on moves
@@ -52,6 +54,8 @@ pub(crate) enum Tempo {
     Project,
     /// Its own overwriting the project's from the bar of the import on.
     File,
+    /// As `File`, unasked: the project had no tempo of its own and nothing after the place.
+    Own,
     /// As new time with its own tempo and signatures: rounded up to whole bars, or `exact`.
     Insert { exact: bool },
 }
@@ -145,8 +149,9 @@ pub(crate) fn stretch(song: &Song, project: &TempoMap, at: f64) -> Result<Stretc
 pub(crate) enum FileTempo {
     /// The file has no tempo and no signature, or they are the project's there already.
     Nothing,
-    /// The project's map with the file's from `bar` on (counted from 0).
-    Differs { map: TempoMap, bar: u32 },
+    /// The project's map with the file's from `bar` on (counted from 0); `moved` of the
+    /// file's signatures stood inside a bar and went to the nearest bar line.
+    Differs { map: TempoMap, bar: u32, moved: usize },
     /// It cannot be used there, and why.
     Refused(String),
 }
@@ -174,39 +179,29 @@ pub(crate) fn file_tempo(song: &Song, project: &TempoMap, at: f64) -> FileTempo 
     if song.signatures.first().is_none_or(|s| s.0 > 0) {
         signatures.push(Signature { bar, beats_per_bar: 4, beat_unit: 4 });
     }
-    // A bar's signature replaces one already at that bar: the short bar a pickup makes of
-    // the bar a signature at the file's start began.
+    // A bar's signature replaces one already at that bar.
     let push = |signatures: &mut Vec<Signature>, s: Signature| {
         if signatures.last().is_some_and(|last| last.bar == s.bar) {
             signatures.pop();
         }
         signatures.push(s);
     };
-    let (mut tick, mut at_bar, mut ticks_per_bar, mut unit) = (0, 0, 4 * PPQ, 4);
+    // A signature starts a bar, and a file may hold one inside a bar (a program whose first
+    // bar is a pickup writes them all so). It goes to the nearest bar line of the file's
+    // bars so far, half a bar going on, as Reaper takes it (`tools/reaper_midi_tempo.py`):
+    // no bar is cut short. The tempo changes stay on their own ticks.
+    let (mut tick, mut at_bar, mut ticks_per_bar, mut moved) = (0, 0, 4 * PPQ, 0);
     for &(at_tick, beats_per_bar, beat_unit) in &song.signatures {
-        if beat_unit == 0 {
-            return FileTempo::Refused("a signature of the file has no beat unit".into());
+        if beat_unit == 0 || beats_per_bar == 0 {
+            return FileTempo::Refused("a signature of the file has no beats".into());
         }
         let gone = at_tick - tick;
-        at_bar += (gone / ticks_per_bar) as u32;
-        // A signature starts a bar where it stands, as other programs write it: one inside a
-        // bar makes that bar short, a bar of its own length (a pickup of 2/8 before 4/4).
-        let short = gone % ticks_per_bar;
-        if short != 0 {
-            let beats = short as f64 / PPQ as f64;
-            let Some((n, u)) = moody_model::ripple::odd_signature(beats, unit) else {
-                let beats = format!("{beats:.3}");
-                let beats = beats.trim_end_matches('0').trim_end_matches('.');
-                return FileTempo::Refused(format!(
-                    "bar {} of the file is {beats} beats long, which no signature writes",
-                    at_bar + 1
-                ));
-            };
-            push(&mut signatures, Signature { bar: bar + at_bar, beats_per_bar: n, beat_unit: u });
-            at_bar += 1;
-        }
+        let bars = (2 * gone + ticks_per_bar) / (2 * ticks_per_bar);
+        moved += usize::from(gone % ticks_per_bar != 0);
+        at_bar += bars as u32;
         push(&mut signatures, Signature { bar: bar + at_bar, beats_per_bar, beat_unit });
-        (tick, ticks_per_bar, unit) = (at_tick, beats_per_bar as i64 * 4 * PPQ / beat_unit as i64, beat_unit);
+        tick += bars * ticks_per_bar;
+        ticks_per_bar = (beats_per_bar as i64 * 4 * PPQ / beat_unit as i64).max(1);
     }
     // What only repeats the tempo or the signature that holds there already changes nothing.
     let mut steady: Option<f64> = None;
@@ -231,7 +226,7 @@ pub(crate) fn file_tempo(song: &Song, project: &TempoMap, at: f64) -> FileTempo 
     }
     match map == *project {
         true => FileTempo::Nothing,
-        false => FileTempo::Differs { map, bar },
+        false => FileTempo::Differs { map, bar, moved },
     }
 }
 
@@ -287,9 +282,18 @@ impl App {
                 let bar = bar_line(&project, at).unwrap_or(0);
                 (Some(map.clone()), format!(", inserted as {} of new time at bar {}", stretch.says(exact), bar + 1))
             }
-            (Tempo::File, FileTempo::Differs { map, bar }) => {
-                let said = format!(", its tempo and signatures overwriting the project's from bar {}", bar + 1);
-                (Some(map), said)
+            (Tempo::File | Tempo::Own, FileTempo::Differs { map, bar, moved }) => {
+                let said = match how {
+                    Tempo::Own => format!(", with its tempo and signatures: {}", tempo_summary(&map, bar)),
+                    _ => format!(", its tempo and signatures overwriting the project's from bar {}", bar + 1),
+                };
+                // Said, since the file's bars are not quite the program's that wrote it.
+                let moved = match moved {
+                    0 => String::new(),
+                    1 => "; a signature inside a bar went to the nearest bar line".into(),
+                    n => format!("; {n} signatures inside a bar went to the nearest bar line"),
+                };
+                (Some(map), said + &moved)
             }
             (_, FileTempo::Refused(why)) => (None, format!("; its tempo and signatures are left out: {why}")),
             _ => (None, String::new()),

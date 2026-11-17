@@ -143,7 +143,8 @@ impl App {
 
     /// Each file at `at` on `track`, as a drop there puts it: an undo step each. A MIDI file
     /// with a tempo map of its own, or one that lands where the project goes on, is asked
-    /// about first, unless `tempo` answers it. The question stops the import until it is
+    /// about first, unless `tempo` answers it or the project has nothing to keep
+    /// (`takes_tempo_unasked`). The question stops the import until it is
     /// answered, and the answer goes for that file and every MIDI file after it, so that
     /// one import asks once at most. A file inserted as new time moves the place to the end
     /// of its time: the files after it follow it, in the order given.
@@ -152,6 +153,7 @@ impl App {
         for (n, path) in paths.iter().enumerate() {
             if tempo.is_none()
                 && crate::midifile::is_midi_file(path)
+                && !self.takes_tempo_unasked(path, at.max(0.0))
                 && let Ok(song) = crate::midifile::read_song(path)
                 && let Some((choices, question)) = self.tempo_question(path, &song, at.max(0.0))
             {
@@ -162,7 +164,10 @@ impl App {
                 });
                 return self.ask_choice("project.import", given, "tempo", choices, question);
             }
-            let how = tempo.unwrap_or(Tempo::Project);
+            let how = tempo.unwrap_or_else(|| match self.takes_tempo_unasked(path, at.max(0.0)) {
+                true => Tempo::Own,
+                false => Tempo::Project,
+            });
             match self.import_with(path, at, track, how) {
                 Some(end) => at = end,
                 // One that could not be inserted would leave the rest out of order.
@@ -193,7 +198,7 @@ impl App {
                 choices
                     .push(Choice::new("Keep the project's tempo and signatures", "project").noted(&tempo_summary(&project, bar)));
                 let note = format!("{} from bar {}", tempo_summary(map, bar), bar + 1);
-                choices.push(Choice::new("Overwrite the project's with the file's tempo and signatures", "file").noted(&note));
+                choices.push(Choice::new("Overwrite with the file's tempo and signatures", "file").noted(&note));
                 format!("“{file}” has a tempo map of its own · Enter chooses · Esc imports nothing")
             }
             None => {
@@ -206,6 +211,18 @@ impl App {
             choices.extend(insert_choices(&stretch));
         }
         Some((choices, question))
+    }
+
+    /// Whether the MIDI file at `path` brings its tempo and signatures without being asked
+    /// about: the project's map is still the one it was made with and nothing is at or
+    /// after `at`, so there is nothing of the project's to keep.
+    fn takes_tempo_unasked(&self, path: &Path, at: f64) -> bool {
+        let project = self.tempo();
+        project == moody_model::TempoMap::default()
+            && crate::midifile::is_midi_file(path)
+            && bar_line(&project, at).is_some_and(|bar| !self.goes_on_from(at, bar))
+            && crate::midifile::read_song(path)
+                .is_ok_and(|song| matches!(file_tempo(&song, &project, at), FileTempo::Differs { .. }))
     }
 
     /// Whether the project has something at or after `at` seconds, where `bar` starts, that

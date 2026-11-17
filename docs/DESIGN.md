@@ -1137,15 +1137,23 @@ All editing is non-destructive: items are windows onto immutable source files.
   selected track. Its ticks are rescaled to 960. A file whose tempo or signatures differ
   from the project's there is asked about in the palette, before anything is imported:
   *Keep the project's tempo and signatures* puts its notes on the song's beats; *Overwrite
-  the project's with the file's tempo and signatures* removes every tempo change and
-  signature of the project from the bar of the import on and puts the file's in their
-  place (from the start, the whole map), in the same undo step, and what is already there follows its beats as
-  for any change of tempo. Only onto a bar line, where the file's first bar can start:
-  elsewhere it is not asked and the status line says the map is left out. A signature
-  inside a bar of the one before it starts a bar where it stands, as the programs that
-  write them mean it: the bar before it is short, a bar of its own length (a beat of 8/8
-  before 4/4 is a bar of 2/8); one no signature writes (finer than a 64th) leaves the map
-  out, and the status line says which bar. Where the
+  with the file's tempo and signatures* removes every tempo change and signature of the
+  project from the bar of the import on and puts the file's in their place (from the
+  start, the whole map), in the same undo step, and what is already there follows its
+  beats as for any change of tempo. A project with nothing of its own to keep is not
+  asked: while its tempo map is still the one it was made with (120 bpm in 4/4) and
+  nothing is at or after the place, the file's tempo and signatures are taken with the
+  import, in its one undo step, and the status line says so. Only onto a bar line, where
+  the file's first bar can start: elsewhere it is not asked and the status line says the
+  map is left out. A signature starts a bar. One that stands inside a bar of the file
+  (a program whose first bar is a pickup writes all its signatures so) goes to the
+  nearest bar line of the file's bars so far, half a bar going on to the next, and the
+  status line says how many did: what Reaper does with such a file, measured
+  (`tools/reaper_midi_tempo.py`; the bar numbers and signatures are Reaper's for the
+  owner's seven files). No bar is cut short, so the bars are not those of the program
+  that wrote the file: they are off by its pickup. The tempo changes stay on their own
+  ticks, so every event of the file keeps its time; Reaper moves a tempo with its
+  signature, and is up to a quarter of a second off the file in between. Where the
   project goes on at or after the place (items, tempo changes, signatures, key changes,
   sections, markers; the click does not count), the question also offers to insert the
   file as new time, the setlist case of a song put in between two others: *Insert the file
