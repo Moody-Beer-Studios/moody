@@ -580,3 +580,24 @@ fn items_of_a_taller_track_are_hit_where_they_are_drawn() {
     // It lands on the item there, which is cut where it begins.
     assert_eq!((rig.items(0).len(), rig.items(1).len()), (0, 3), "{:?}", rig.app.layout().rows);
 }
+
+#[test]
+fn a_double_click_on_the_level_handle_puts_every_selected_item_back_to_zero() {
+    let mut rig = Rig::new("level-reset");
+    rig.key(Key::A, CMD);
+    let top = rig.at(2.0, 0, 0.0) + vec2(0.0, 6.0);
+    rig.drag(top, top + vec2(0.0, 30.0), NONE);
+    assert!((rig.items(0)[0].gain_db + 3.0).abs() < 1e-6 && (rig.items(1)[0].gain_db + 3.0).abs() < 1e-6);
+    rig.wait(1.0);
+    rig.double_click(top);
+    assert_eq!((rig.items(0)[0].gain_db, rig.items(1)[0].gain_db), (0.0, 0.0));
+    assert_eq!(rig.app.session().undo_title(), Some("Set item gain"));
+    assert_eq!(rig.selected_items().len(), 2, "the selection stays");
+    // On an item that is not selected it is that one alone.
+    rig.key(Key::Z, CMD);
+    rig.key(Key::Escape, NONE);
+    rig.wait(1.0);
+    rig.double_click(top);
+    assert_eq!(rig.items(0)[0].gain_db, 0.0);
+    assert!((rig.items(1)[0].gain_db + 3.0).abs() < 1e-6);
+}

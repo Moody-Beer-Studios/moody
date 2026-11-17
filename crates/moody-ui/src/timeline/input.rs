@@ -108,6 +108,17 @@ impl App {
                 self.click_crossfade(cut.left, Some(cut.right), f.mods.alt, now)
             }
             // A plain click on one of several selected items selects just that one.
+            // A double click on the level handle puts the level back to 0 dB, for every
+            // selected item as a drag there changes them all; the selection stays.
+            Press::Item { id, zone: Zone::Gain, moved: false, .. } if !f.mods.alt => {
+                if self.editor.item_click.second(id, now) {
+                    if !self.session.view().selection.items.contains(&id) {
+                        self.session.view_mut().selection.items = [id].into();
+                    }
+                    self.act("item.set_gain", json!({ "db": 0.0 }));
+                }
+                self.editor.focused = false;
+            }
             Press::Item { id, moved: false, release, .. } | Press::TakeMove { id, moved: false, release, .. } => {
                 // `⌥`-double-click chooses a piece (C-2): it plays over its own length, or,
                 // playing already, is glued to the pieces beside it that carry on. A plain

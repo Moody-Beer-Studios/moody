@@ -293,7 +293,8 @@ split, release → back to Select).
   checks the formulas against the render, to the last bit of 24. The fade actions take
   them by name; they are not in the double-click's round, which brings one back to
   logarithmic.
-- top edge, centre → item gain
+- top edge, centre → item gain; a double-click there puts it back to 0 dB, for every
+  selected item
 - on a take lane → the same zones: items there are worked like any other (swiping is the
   Draw tool's)
 
