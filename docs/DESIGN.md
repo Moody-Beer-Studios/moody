@@ -1751,20 +1751,53 @@ the panel says how it is set.
 - **Keymap** is a text file of `key → action` with an optional `when` context.
 - **Settings** are searchable, each has a one-line explanation, and the whole set is one
   text file that can be diffed and shared.
-- **The settings window** (`⌘,`, `settings.open`, *Settings…*) is a window onto those two
-  files and nothing more. **As built (A-13):** it lies over the main window as the palette
-  does, dimming it; Escape or a click beside it closes it. Two tabs, *Settings* and *Keys*
-  (Tab, or a click), share one search field, which has the focus when the window opens:
-  typing narrows the list, `↑` `↓` move the highlight, and a list longer than the window
-  scrolls by whole lines as the lower zone's lists do (§3).
-  - *Settings* lists every setting of the registry: its name, its key as written in the
-    file, its explanation in full, and its value in a control that fits it. A setting of a
-    few values shows them all side by side, the current one lit, and takes a click (Enter
-    takes the next); a number or a text is a field that a click or Enter opens with its
-    text selected, Enter keeps and Escape leaves. A value the setting cannot have is refused
-    with the reason and the field stays open. A setting that differs from its default has a
-    dot before its name, says what the default is, and has a *Reset* beside it (`⌘R`).
-    A search finds a setting by its name, its key or the words of its explanation.
+- **The settings window** (`⌘,`, `settings.open`, *Settings…*) is a window onto what is
+  kept elsewhere and nothing more: your settings and keys in their two files, this
+  machine's audio devices, and the open project's own settings. **As built (A-13):** it
+  lies over the main window as the palette does, dimming it; Escape or a click beside it
+  closes it. A column at the left lists its **places**: the sections of the settings
+  (*Appearance*, *Timeline*, *Recording*, *Files*), then *Audio*, *Keys* and *Project*. A
+  click shows one, Tab goes to the next and `⇧Tab` to the one before, round and round. The
+  list at the right starts with the place's heading, which says whose it is and where it is
+  kept. `↑` `↓` move the highlight, and a list longer than the window scrolls by whole
+  lines as the lower zone's lists do (§3).
+  - **The search** field has the focus when the window opens and goes across every place:
+    with text in it the list shows what was found in each place under that place's
+    heading, in the order of the column, and the column says beside each place how many
+    of its lines were found (a place with none is greyed). A click on a place, or Tab,
+    then moves the highlight to the first line found there; the search stays. A setting
+    is found by its name, its key or the words of its explanation, a line of Audio or
+    Project also by the other names of its command, and all of a place by its name
+    ("audio").
+  - *The sections* list every setting of the registry, each in one: its name, its key as
+    written in the file, its explanation in full, and its value in a control that fits it.
+    A setting of a few values shows them all side by side, the current one lit, and takes
+    a click (Enter takes the next); a number or a text is a field that a click or Enter
+    opens with its text selected, Enter keeps and Escape leaves. A value the setting
+    cannot have is refused with the reason and the field stays open. A setting that
+    differs from its default has a dot before its name, says what the default is, and has
+    a *Reset* beside it (`⌘R`). The sections are the window's alone: `settings.toml` stays
+    flat, in the order it was written in.
+  - *Audio* is this machine's (`settings.json`, never `settings.toml` or the project): the
+    output device, the input device, the sample rate, the buffer size, the measured
+    round-trip latency with *Measure*, and the MIDI inputs and outputs, which are listed
+    and not chosen (a track takes every port, or the one its input menu names). The
+    device lines say what plays and records now, with what the status line says of a
+    device that is not the one chosen. A click or Enter on a value opens a list under it
+    (`↑` `↓`, Enter, a click; Escape closes it), which is the list the palette gives for
+    the line's command, written small beside its name (`audio.choose_output`,
+    `audio.choose_input`, `audio.set_rate`, `audio.set_buffer`, `audio.measure_latency`),
+    and choosing runs that command: there is one way of opening a device. *Reset* puts
+    back the system's default or the device's own. What the status line says of it (a
+    device that would not open, the latency measured) is said at the window's foot too.
+    The lower zone's Audio panel stays as it was and shows the same.
+  - *Project* is what the document holds as settings of the project rather than as its
+    content: its name and folder (told, with *Reveal*), its sample rate
+    (`project.set_rate`: the rate it is rendered at when a render names no other; left to
+    the audio files it is the rate most of them have) and the master's outputs
+    (`track.set_output`). They are changed through their actions, so each change is an
+    undo step and is saved with the project as any edit is. There are no per-project
+    overrides of your settings.
   - *Keys* lists every action, window command and macro with the key that runs it (a key
     that only works in the editor says so), found by title, id, other names or the key as
     the file writes it ("cmd+s"). Enter or a click on the key waits for the next key
@@ -1775,10 +1808,12 @@ the panel says how it is set.
     key is not the built-in one, takes out of the file the action's own bindings and
     whatever the file put on its built-in keys. Bindings with arguments (`[`, `]`, the
     sets) and actions that need arguments are the file's alone.
-  - Every change is written to `settings.toml` or `keymap.toml` the way the palette writes
-    it, comments and order kept, and read back from it; the window keeps no value of its
-    own, so a file saved in an editor while it is open shows in it within half a second.
-    What cannot be used in the files is listed above the window's foot, up to three lines.
+  - Every change of a setting or a key is written to `settings.toml` or `keymap.toml` the
+    way the palette writes it, comments and order kept, and read back from it; the window
+    keeps no value of its own, so a file saved in an editor while it is open, a device
+    chosen from the palette or an edit undone shows in it at once (a file within half a
+    second). What cannot be used in the files is listed above the window's foot, up to
+    three lines.
 - **On macOS (A-14)** *Settings…* is in the application's own menu under *About*, at `⌘,`,
   and the bar ends with a **Help** menu, registered as the application's help menu, so the
   system puts its search of every menu's items at its top and opens it with `⌘?`. Help

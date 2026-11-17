@@ -1267,6 +1267,14 @@ master and tracks at the top of the document (format 5; older formats are not re
   in place, each change written to `settings.toml` or `keymap.toml` and read back from it
   (DESIGN §12). Left: bindings with arguments and a `when` are still made in the file only;
   the window is not a window of the system's own, so it cannot be moved beside the project.
+- Done: the settings window has places to go to by looking, in a column at its left: the
+  settings in sections (*Appearance*, *Timeline*, *Recording*, *Files*), *Audio* (the
+  devices, rate, buffer and measured latency of this machine, through the `audio.`
+  commands), *Keys*, and *Project* (name, folder, sample rate with the new
+  `project.set_rate`, master outputs: undo steps, saved with the project). The search goes
+  across all of them (DESIGN §12). Left: per-project overrides of user settings are not
+  decided; the lower zone's Audio panel shows the same as *Audio* and may go; measuring
+  latency from the window was not tried with real devices.
 - Done on macOS: *Settings…* in the application menu and a Help menu registered with the
   system for its menu search (A-14). The menus as built were read back from the running
   app; the search field and `⌘?` themselves are the system's and were not tried by hand
