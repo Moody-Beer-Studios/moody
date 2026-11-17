@@ -246,9 +246,24 @@ by hand afterwards.
 
 **Comps and fades, second round** (M2): done (C-8 take boundaries stay put, D-16 fades bend and the S-curve).
 
-**Takes as lanes, no comps** (M2): not started. Replaces "Takes and comping" above with
-the model of DESIGN §7 (R-5, C-1…C-9), agreed after the four spikes in `spikes/`. In
-steps, each leaving the check clean:
+**Takes as lanes, no comps** (M2): step 1 done, with the model half of step 2. Replaces
+"Takes and comping" above with the model of DESIGN §7 (R-5, C-1…C-9), agreed after the
+four spikes in `spikes/`. In steps, each leaving the check clean:
+
+*As built so far.* The document is format 6: lanes of items, no `comp[]`, no `comps[]`,
+no lane mute, no main lane. `Track::played` and `Track::played_midi` are the unmuted items
+of all lanes on one row. The spike's operations are in `moody_model::takes` with its tests
+and random sessions, and are the actions `lanes.activate` (swipe), `lanes.choose` (click,
+or glue on a piece that plays), `lanes.move_cut`, `lanes.set_cut_fade`, `lanes.clean_up`,
+`lane.move_item`, `lane.copy_item`, `lane.rename`, `lane.move`, `lane.audition`,
+`lanes.toggle` and `lanes.toggle_all`, across an edit group lane for lane. A recording, a
+capture and a render in place land (`Track::land`); an item moved, copied or unmuted over
+something that plays crossfades up to `crossfade_max` and lands beyond it. `comp.*` and
+`take.*` are gone. In the window the lanes show with `T` (and by themselves when a
+recording adds a second one), their items are worked as any item, the Draw tool swipes and
+clicks, a lane's header has `S` to hear it alone, and the track's row draws what plays.
+Still to come: `item.flatten` (a render of the selection to one file), a paste and a file
+dropped landing rather than going on the first lane, and all of step 3.
 
 1. *The model.* `Track::played` (audio and MIDI) is the unmuted items of all lanes, with
    the crossfade of an overlap and the rule for one piece inside another. `comp[]`,

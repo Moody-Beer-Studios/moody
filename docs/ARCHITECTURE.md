@@ -81,11 +81,10 @@ Project
 ├─ keys[]           changes of key, by bar
 ├─ tracks[]         tree; each: name, colour, format, input, output, fx[], sends[],
 │   │               fader, pan, phase, frozen
-│   ├─ lanes[]      takes
+│   ├─ lanes[]      id, name; at least one, in an order that means nothing for the sound
 │   │   └─ items[]  source ref | MIDI (notes, events in ticks) | click pattern
-│   │               position, length, offset, gain, fades, warp markers, timebase
-│   ├─ comp[]       (range → lane, the crossfades at its edges)
-│   ├─ comps[]      id, start, end, level, fade in and out, the take items in it (by id)
+│   │               position, length, offset, gain, fades, mute (whether it plays),
+│   │               warp markers, timebase
 │   └─ automation[] target, name, points
 ├─ notes → stored separately
 ├─ render presets (refs), device maps (refs)
@@ -96,17 +95,24 @@ Decisions:
 
 - **Stable ids everywhere** (UUIDv7). Actions refer to ids, never to indices.
 - **Sources are immutable.** Editing never rewrites an audio file.
-- **Takes are lanes, comps are ranges.** There is no operation in the model that splits an
-  item as a side effect, so P2 is enforced by construction.
-  **To be replaced** (DESIGN §7, "Takes"): `comp[]` and `comps[]` go, and so do a lane's
-  mute and the main lane. What a track plays becomes the unmuted items of all its lanes
-  (`Track::played`, still the one place that says it, read by the engine, the render,
-  the window and the export). A recording and a choice of take then cut items at their
-  ends: the one exception to P2, and never a loss of audio.
+- **Takes are lanes, and there is no comp** (DESIGN §7, "Takes"). A track plays the
+  unmuted items of all its lanes as if they lay on one row: `Track::played` (and
+  `Track::played_midi`) is the one place that says it, read by the engine, the render,
+  freeze, the window and the export. On that row the item that started last is heard: a
+  partial overlap crossfades over the overlap, a piece wholly inside another is heard
+  for its length and the outer one comes back after it, and nothing fills a gap. A lane
+  has a name and nothing else; there is no main lane, and an item's mute is the one flag
+  for "does not play". A recording and a choice of take cut items at their ends and mute
+  what played (`moody_model::takes`: `land`, `activate`, `choose`, `heal`, `move_cut`,
+  `set_cut_fade`, `clean_up`): the one exception to P2, and never a loss of audio, since
+  every piece trims back out over what was recorded. Those operations work on a copy of
+  the track; the core turns the difference into the primitive edits (`Txn::set_lanes`),
+  so they undo, journal and replay like any other.
 - **One timeline a project.** Arrangements (DESIGN §15) are lists of its sections, not
   timelines of their own: there is one set of tracks and one mix. The timeline's fields
   are the project's own, at the top of the document (format 5; the formats before it kept
-  them in a list of compositions and are not read).
+  them in a list of compositions and are not read). Format 6 took the comp out of the
+  track; nothing was released before it, so format 5 is refused in words too.
 
 ## 5. Time
 
@@ -222,7 +228,7 @@ Decisions:
   32-bit float, ten seconds of tail cut back to the last sample above −140 dB when read:
   the render drops the track's latency, so the file is aligned with the timeline and the
   rest of the mix is compensated as for a track without latency (frozen and live null).
-  The key is a hash (FNV-1a) of its lanes, comps, polarity, fx without plug-in state, its
+  The key is a hash (FNV-1a) of its lanes, polarity, fx without plug-in state, its
   files' content hashes and, for click items, the tempo. `freeze::stale` and a file that
   cannot be read leave a track live: `freeze::heard` is the project without their freeze,
   which the window hands the engine and renders, and `moody render` builds with
@@ -243,7 +249,7 @@ Decisions:
   drive.
 - MIDI (`midi.rs`, `midi_io.rs`): a track's instrument is the first fx whose instance
   takes notes (`Fx::takes_notes`, asked by the rack when it makes it). The compile puts
-  each track's notes and controller events as heard (its comp's pieces) into the plan in
+  each track's notes and controller events as heard (the pieces that play) into the plan in
   seconds, sorted; the processor hands each block's share to the instrument with its
   frame (`Fx::notes`, frames counted from a sub-block's start where automation cuts the
   block) and every fx the transport (`Fx::transport`). It keeps which notes it started on

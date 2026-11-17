@@ -279,9 +279,8 @@ split, release → back to Select).
 - top corners → fade in / out handle; once a fade has a length, its handle is at the top
   where the fade ends and takes hold there too. To keep the lanes quiet, a thin curve of the
   fade's shape is drawn only while the pointer is over the stretch the fade covers, and the
-  handle only while the pointer is on it. A crossfade and the lines at a comp's boundaries
-  stay visible but faint until the pointer is on the crossfade or on the comp; the boundary
-  pointed at or dragged is lit. A drag on a fade handle sideways sets its length; a drag up
+  handle only while the pointer is on it. A crossfade stays visible but faint until the
+  pointer is on it. A drag on a fade handle sideways sets its length; a drag up
   or down bends its curve, continuously, from the shape it has; a fade stores its bend
   besides its shape. There is a fourth shape, the S-curve (ease in and out), and there the
   drag sets the amount of ease. A
@@ -399,10 +398,11 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 
 ### Takes
 
-**Not built yet.** The application still has the model before this one (a comp as an
-object over ranges that name a lane); see the roadmap. This section is the model agreed
-after four spikes (`spikes/`, of which `spikes/lanes` is this one), and what the
-application is to be brought to.
+**Built in part.** The model, the actions and a recording that lands are in the
+application; the window still draws the track's row plainly, and flatten is to come (see
+the roadmap for what is built). This section is the model agreed after four spikes
+(`spikes/`, of which `spikes/lanes` is this one), and what the application is being
+brought to.
 
 **There is no comp.** A track has lanes, every recording is an ordinary item on a lane,
 and every item says for itself whether it plays. The track's own row shows the result.
@@ -587,11 +587,11 @@ All editing is non-destructive: items are windows onto immutable source files.
     Split tool, at the cursor and at transients: every track is cut where the transients of
     the item that was selected are, never at its own), glue, delete and the Erase tool,
     duplicate and `⌥`-drag copy, mute and the Mute tool, slip, fades and their shapes and
-    bends, crossfades, reverse, timebase, comp swipes, comp boundaries and their
-    crossfades, a comp's fades, trim and move, moving and copying takes among the lanes of
-    their track, take mute, order and removal, and *Flatten comp*. Not locked: item gain
-    and comp level (the mics are balanced by them), names, transient sensitivity, *Even out
-    item levels*, take names, auditioning, and everything of the track itself (fader, pan,
+    bends, crossfades, reverse, timebase, a swipe and a click on a lane, a cut moved and
+    its crossfade, moving and copying takes among the lanes of their track, the order of
+    the lanes, and *Clean up lanes*. Not locked: item gain (the mics are balanced by it),
+    names, transient sensitivity, *Even out
+    item levels*, lane names, hearing a lane alone, and everything of the track itself (fader, pan,
     mute, solo, fx, sends, automation). Range operations work on all tracks already.
   - **Sample-locked.** The window snaps once, on the item under the pointer, and hands the
     action a distance or a place; every track gets the same numbers, so no track is ever
