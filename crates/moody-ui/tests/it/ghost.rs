@@ -23,6 +23,12 @@ fn below_the_tracks(rig: &Rig, secs: f64) -> Pos2 {
     rig.at(secs, rig.tracks().len() - 1, 1.0) + vec2(0.0, 30.0)
 }
 
+/// Hides the lanes a drop over an item showed, so that the rows are where they were.
+fn fold(rig: &mut Rig) {
+    rig.app.session_mut().view_mut().takes_shown.clear();
+    rig.frame(vec![], NONE);
+}
+
 /// A file with two tracks, "Lead" and "Bass", a bar long.
 fn groove(test: &str) -> std::path::PathBuf {
     let file = scratch(test).join("Groove.mid");
@@ -50,7 +56,10 @@ fn a_hovered_audio_file_shows_a_ghost_where_the_drop_then_puts_it_on_a_track_and
     assert!(rig.texts_in(ghosts[0].item).contains(&"ghost-audio-take.wav".to_string()), "{:?}", rig.texts_in(ghosts[0].item));
     rig.drop_file(&file, at);
     assert!(rig.app.import_ghosts().is_empty());
-    let n = rig.items(1).iter().position(|i| i.start > 0.5).expect("the dropped item");
+    // It landed over the item that was there (R-5): on a lane of its own, which shows.
+    assert_eq!(rig.shape(1), [vec![(0.0, 1.0, true), (1.0, 4.0, false)], vec![(1.0, 5.0, true)]]);
+    fold(&mut rig);
+    let n = rig.items(1).iter().position(|i| i.start > 0.5 && !i.mute).expect("the dropped item");
     assert!(same(ghosts[0].item, span(&rig, 1, n)), "{:?} against {:?}", ghosts[0].item, span(&rig, 1, n));
 
     // Below the last track: a new track's row, where that track then is.
@@ -93,7 +102,8 @@ fn a_hovered_mid_shows_its_tracks_where_the_drop_puts_them_on_a_midi_track_and_b
     assert_eq!(name, "Bass");
     rig.drop_file(&file, at);
     assert!(rig.app.import_ghosts().is_empty());
-    let n = rig.items(keys).iter().position(|i| i.start > 0.5).unwrap();
+    fold(&mut rig);
+    let n = rig.items(keys).iter().position(|i| i.start > 0.5 && !i.mute).unwrap();
     assert!(same(ghosts[0].item, span(&rig, keys, n)), "{:?} against {:?}", ghosts[0].item, span(&rig, keys, n));
     assert_eq!(rig.tracks()[keys + 1].props.name, "Bass");
     assert!(same(ghosts[1].item, span(&rig, keys + 1, 0)));

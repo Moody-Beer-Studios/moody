@@ -47,7 +47,7 @@ fn import_puts_a_mid_on_the_selected_midi_track_at_the_playhead_and_on_a_new_tra
     import(&mut rig, &[&file]);
     assert_eq!(rig.tracks().len(), before, "{:?}", rig.track_names());
     let items = rig.items(keys);
-    assert_eq!(items.len(), 2);
+    assert_eq!(items.len(), 2, "{:?}", rig.shape(keys));
     let imported = items.iter().find(|i| i.start > 1.0).expect("an item at the playhead");
     assert!((imported.start - at).abs() < 1e-9, "{}", imported.start);
     assert_eq!(imported.midi().unwrap().clip.notes, song.tracks[0].clip.notes);
@@ -76,15 +76,17 @@ fn import_puts_audio_at_the_playhead_on_the_selected_track_several_files_an_undo
     import(&mut rig, &[&a, &b]);
     rig.loaded();
     assert_eq!(rig.tracks().len(), before);
-    let items = rig.items(1);
-    assert_eq!(items.len(), 3);
-    assert_eq!(items.iter().filter(|i| (i.start - at).abs() < 1e-9).count(), 2, "{items:?}");
+    // Each lands as a recording does (R-5): over the item that was there, which is cut at
+    // the playhead and muted from there, and the second over the first.
+    assert!((at - 1.0).abs() < 1e-9, "{at}");
+    let (cut, first, second) = (vec![(0.0, 1.0, true), (1.0, 4.0, false)], vec![(1.0, 5.0, false)], vec![(1.0, 5.0, true)]);
+    assert_eq!(rig.shape(1), [cut.clone(), first, second]);
     assert_eq!(rig.undo_title().as_deref(), Some("Import audio"));
     // As a drop of several files: a step per file.
     rig.app.session_mut().run("edit.undo", json!({})).unwrap();
-    assert_eq!(rig.items(1).len(), 2);
+    assert_eq!(rig.shape(1), [cut, vec![(1.0, 5.0, true)]]);
     rig.app.session_mut().run("edit.undo", json!({})).unwrap();
-    assert_eq!(rig.items(1).len(), 1);
+    assert_eq!(rig.shape(1), [vec![(0.0, 4.0, true)]]);
 
     // Nothing selected: a new track, as a drop off the lanes makes.
     rig.app.session_mut().view_mut().selection.tracks.clear();
@@ -95,6 +97,24 @@ fn import_puts_audio_at_the_playhead_on_the_selected_track_several_files_an_undo
     // What cannot be read says so.
     import(&mut rig, &[&scratch("import-audio-none").join("Gone.wav")]);
     assert!(rig.app.message().contains("Gone.wav"), "{}", rig.app.message());
+}
+
+#[test]
+fn a_file_that_overlaps_an_item_a_little_crossfades_with_it_and_one_beside_it_shares_its_lane() {
+    let mut rig = Rig::new("import-edge");
+    let file = wav("import-edge-a.wav");
+    select(&mut rig, 1);
+    let paths = file.to_string_lossy().into_owned();
+    // 40 ms over the end of the item that is there: within `crossfade_max`, a crossfade.
+    rig.app.run_menu_with("project.import", json!({ "paths": paths, "at": 3.96 }));
+    rig.loaded();
+    assert_eq!(rig.shape(1), [vec![(0.0, 4.0, true)], vec![(3.96, 7.96, true)]]);
+    let cuts = rig.tracks()[1].cuts();
+    assert!(cuts.len() == 1 && (cuts[0].fade - 0.04).abs() < 1e-9, "{cuts:?}");
+    // After everything: nothing to land on, so it shares the first lane.
+    rig.app.run_menu_with("project.import", json!({ "paths": paths, "at": 9.0 }));
+    rig.loaded();
+    assert_eq!(rig.shape(1), [vec![(0.0, 4.0, true), (9.0, 13.0, true)], vec![(3.96, 7.96, true)]]);
 }
 
 #[test]

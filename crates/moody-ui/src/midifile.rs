@@ -293,7 +293,11 @@ impl App {
             for (n, (part, landing)) in song.tracks.into_iter().zip(landings).enumerate() {
                 let item = Item::new_midi(part.clip, landing.start, landing.len);
                 let lane = match landing.onto {
-                    Onto::Track(id) => t.project().track(id).map(|t| t.lanes[0].id).expect("checked by midi_landings"),
+                    // On a track that is there it lands as a recording does (R-5).
+                    Onto::Track(id) => {
+                        moody_core::land(t, id, item)?;
+                        continue;
+                    }
                     Onto::New { name, .. } => {
                         let mut track = Track::new(name);
                         let index = slot.map_or(count + n, |s| s.index);

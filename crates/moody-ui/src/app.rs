@@ -1619,7 +1619,8 @@ impl App {
         let result = self.session.edit("Import audio", |t| {
             t.apply(Op::AddSource(source))?;
             let lane = match landing.onto {
-                Onto::Track(id) => t.project().track(id).map(|t| t.lanes[0].id).expect("checked by audio_landing"),
+                // On a track that is there it lands as a recording does (R-5).
+                Onto::Track(id) => return moody_core::land(t, id, item),
                 Onto::New { name, .. } => {
                     let index = t.project().tracks.len();
                     let mut track = Track::new(name);

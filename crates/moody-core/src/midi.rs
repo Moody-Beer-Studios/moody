@@ -600,7 +600,9 @@ fn set_midi_input(t: &mut Txn, a: &Args) -> Result<(), Error> {
     Ok(())
 }
 
-/// An empty MIDI item on a track's first lane, selected alone: what the Draw tool makes.
+/// An empty MIDI item on a track, selected alone: what the Draw tool makes. It lands as a
+/// recording does (R-5): beside what is there on the first lane, over it on the first lane
+/// free there, and what played under it is cut and muted.
 fn add_item(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let track = match a.text("track").trim() {
         "" => t.view.selection.tracks.iter().copied().find(|id| t.project().track(*id).is_some()),
@@ -622,10 +624,10 @@ fn add_item(t: &mut Txn, a: &Args) -> Result<(), Error> {
         }
     };
     let item = Item::new_midi(Clip::default(), start, len.max(moody_model::MIN_ITEM_LEN));
-    let lane = track.lanes[0].id;
+    let track = track.id;
     t.view.selection.items = [item.id].into();
     t.view.selection.notes.clear();
-    t.apply(Op::InsertItem { lane, item })
+    crate::takes::land(t, track, item)
 }
 
 /// The item an action names and the places of the notes it works on.

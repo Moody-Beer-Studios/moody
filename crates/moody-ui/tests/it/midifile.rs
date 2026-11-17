@@ -229,8 +229,12 @@ fn a_dropped_mid_becomes_a_midi_item_per_track_at_its_place_in_one_undo_step() {
     let tracks = rig.tracks();
     assert_eq!(tracks.len(), before + 1, "{:?}", rig.track_names());
     let keys = rig.items(row);
-    assert_eq!(keys.len(), 2);
-    let dropped = keys.iter().find(|i| i.start > 0.5).expect("an item where it was dropped");
+    // It landed over the end of the item that was there (R-5), which is cut and muted there.
+    let us = |t: f64| (t * 1e6).round() / 1e6;
+    let lanes: Vec<Vec<(f64, bool)>> =
+        rig.tracks()[row].lanes.iter().map(|l| l.items.iter().map(|i| (us(i.start), !i.mute)).collect()).collect();
+    assert_eq!(lanes, [vec![(0.0, true), (us(keys[2].start), false)], vec![(us(keys[2].start), true)]]);
+    let dropped = keys.iter().find(|i| i.start > 0.5 && !i.mute).expect("an item where it was dropped");
     assert!((dropped.start - 1.0).abs() < 0.02, "{}", dropped.start);
     let midi = dropped.midi().unwrap();
     assert_eq!(midi.clip.notes, song.tracks[0].clip.notes);
