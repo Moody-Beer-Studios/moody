@@ -45,6 +45,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["render.panel", "render.master", "render.selected_stems", "render.preset", "render.start", "render.cancel"],
             &["render.load_preset", "render.save_preset"],
             &["render.midi_selected", "render.midi_project"],
+            &["project.set_rate"],
             &["media.panel", "media.choose", "media.relink", "media.collect", "media.cancel"],
             &["drum_maps.open_file"],
         ],

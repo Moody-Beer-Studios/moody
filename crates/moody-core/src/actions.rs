@@ -166,6 +166,8 @@ pub fn standard() -> Vec<ActionDef> {
         Param::text("id", "A section's id; empty is the one under the cursor", Some("")),
         Param::text("colour", "A colour as #rrggbb, or none for the automatic one", None),
     ];
+    const PROJECT_RATE: &[Param] =
+        &[Param::text("rate", "Hz or kHz: 48000, 44.1; \"files\" is the rate most of the project's audio files have", None)];
     const SECTION_ADD: &[Param] = &[
         Param::text("name", "Name; empty numbers the section", Some("")),
         Param::num("at_bar", CURSOR_BAR, Some(0.0)),
@@ -336,6 +338,13 @@ pub fn standard() -> Vec<ActionDef> {
                 let signature = map.remove_signature(from)?;
                 map.set_signature(Signature { bar: to, ..signature })
             })
+        }),
+        edit("project.set_rate", "Set the project's sample rate", GLOBAL, PROJECT_RATE, always, |t, a| {
+            let rate = project_rate_arg(a.text("rate"))?;
+            if rate == t.project().record_rate {
+                return Ok(());
+            }
+            t.apply(Op::SetRecordRate(rate))
         }),
         edit("section.add", "Add section", TIMELINE, SECTION_ADD, always, add_section),
         edit("marker.add", "Add marker", TIMELINE, MARKER_ADD, always, |t, a| {
@@ -673,6 +682,7 @@ const ALSO: &[(&str, &str)] = &[
     ("item.toggle_mute", "silence, disable, enable"),
     ("item.rename", "name, label, title"),
     ("item.set_timebase", "musical, absolute, follow tempo, lock to time"),
+    ("project.set_rate", "sample rate, khz, 44.1, 48, 96, project settings, render rate"),
     ("tempo.set", "bpm, speed, tempo change, ramp, accelerando, ritardando"),
     ("tempo.remove_point", "delete tempo change, bpm"),
     ("tempo.move_point", "drag tempo change, shift tempo change, bpm"),
@@ -1146,6 +1156,21 @@ pub(crate) fn bar_arg(t: &Txn, args: &Args) -> Result<u32, Error> {
 
 /// Positions closer than this are the same place.
 const NEAR: f64 = 1e-9;
+
+/// What `project.set_rate` was given: a rate in Hz or kHz ("48000", "44.1", "96k"), or
+/// none of its own ("files", or nothing).
+fn project_rate_arg(text: &str) -> Result<Option<u32>, Error> {
+    let typed = text.trim().to_lowercase();
+    if typed.is_empty() || ["files", "own", "none"].contains(&typed.as_str()) {
+        return Ok(None);
+    }
+    let number = typed.trim_end_matches("hz").trim_end_matches('k').trim().replace(',', ".");
+    let hz = number.parse::<f64>().ok().map(|n| if n < 1000.0 { n * 1000.0 } else { n });
+    match hz.filter(|hz| (8_000.0..=768_000.0).contains(hz)) {
+        Some(hz) => Ok(Some(hz.round() as u32)),
+        None => Err(Error::Refused(format!("not a sample rate: \"{text}\""))),
+    }
+}
 
 /// Changes the sections of the project. Nothing happens when `change`
 /// leaves them as they were.

@@ -167,7 +167,7 @@ impl MonitorLayout {
 }
 
 /// How a rate is written on a button.
-fn rate_text(rate: u32) -> String {
+pub(crate) fn rate_text(rate: u32) -> String {
     let k = rate as f64 / 1000.0;
     if k.fract() == 0.0 { format!("{k:.0}") } else { format!("{k:.1}") }
 }
@@ -345,8 +345,8 @@ impl App {
         }
     }
 
-    /// What the palette offers for an argument of the audio commands and of
-    /// `track.set_output`.
+    /// What the palette and the settings window offer for an argument of the audio
+    /// commands, of `track.set_output` and of `project.set_rate`.
     pub(crate) fn audio_choices(&self, id: &str, param: &str) -> Option<Vec<Choice>> {
         let list = self.engine.devices();
         let in_use = |name: &str, current: Option<&str>| if current == Some(name) { " · in use" } else { "" };
@@ -379,6 +379,13 @@ impl App {
                     note: format!("{:.1} ms", b as f64 / rate * 1000.0),
                     value: b.to_string(),
                 }));
+                Some(choices)
+            }
+            ("project.set_rate", "rate") => {
+                let own = rate_text(moody_engine::render::project_rate(self.session.project()));
+                let mut choices = vec![Choice::new("As the audio files", "files").noted(&format!("{own} kHz"))];
+                let rates = [44_100u32, 48_000, 88_200, 96_000, 176_400, 192_000];
+                choices.extend(rates.iter().map(|r| Choice::new(format!("{} kHz", rate_text(*r)), r.to_string())));
                 Some(choices)
             }
             ("track.set_output", "to") => {

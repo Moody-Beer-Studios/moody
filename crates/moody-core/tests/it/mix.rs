@@ -230,3 +230,19 @@ fn an_output_for_a_track_in_a_folder_or_out_of_range_is_refused_in_words() {
     s.view_mut().selection.tracks.clear();
     assert!(refused(&mut s, "track.set_output", json!({ "to": "3-4" })).contains("select a track"));
 }
+
+#[test]
+fn the_project_s_sample_rate_is_set_and_left_to_the_files_again() {
+    let (mut s, _) = session();
+    step(&mut s, "project.set_rate", json!({ "rate": "96000" }));
+    assert_eq!(s.project().record_rate, Some(96_000));
+    step(&mut s, "project.set_rate", json!({ "rate": "44.1" }));
+    assert_eq!(s.project().record_rate, Some(44_100));
+    // The same again is no step.
+    let steps = s.undo_title().map(str::to_string);
+    s.run("project.set_rate", json!({ "rate": "44.1 kHz" })).unwrap();
+    assert_eq!(s.undo_title().map(str::to_string), steps);
+    assert!(refused(&mut s, "project.set_rate", json!({ "rate": "fast" })).contains("not a sample rate"));
+    step(&mut s, "project.set_rate", json!({ "rate": "files" }));
+    assert_eq!(s.project().record_rate, None);
+}

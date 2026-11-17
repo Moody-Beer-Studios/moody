@@ -782,7 +782,18 @@ mod tests {
             ["cursor.", "range.", "select.", "tempo.", "section.", "marker.", "track.", "click.", "automation.", "set.", "fx."]
                 .iter()
                 // Notes are an item's content, each item its own (a layered synth's parts differ).
-                .chain(&["send.", "master.", "transients.", "group.", "edit.", "transport.", "view.", "note.", "key."])
+                .chain(&[
+                    "send.",
+                    "master.",
+                    "transients.",
+                    "group.",
+                    "edit.",
+                    "transport.",
+                    "view.",
+                    "note.",
+                    "key.",
+                    "project.",
+                ])
                 .any(|prefix| id.starts_with(prefix))
         };
         let undeclared: Vec<&str> = crate::actions::standard()
