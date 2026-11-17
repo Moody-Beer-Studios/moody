@@ -21,6 +21,7 @@ mod midi_takes;
 mod mix;
 mod quantize;
 mod ripple;
+mod scenarios;
 mod seams;
 mod sections;
 mod store;
