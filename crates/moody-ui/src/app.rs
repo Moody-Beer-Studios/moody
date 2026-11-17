@@ -337,6 +337,8 @@ pub struct App {
     /// The track whose header's lower edge was pressed last, and when: a second press soon
     /// after puts its height back.
     pub(crate) grip_click: Option<(TrackId, f64)>,
+    /// The header's pan last pressed, for the double click that centres it.
+    pub(crate) pan_click: crate::panel::DoubleClick<TrackId>,
     /// When the grip of the Tempo lane was last pressed, to tell a double click.
     pub(crate) tempo_grip_click: Option<f64>,
     /// The crossfade last clicked (by its earlier item) and when: a second click soon
@@ -547,6 +549,7 @@ impl App {
             takes: Takes::default(),
             header_click: None,
             grip_click: None,
+            pan_click: Default::default(),
             tempo_grip_click: None,
             tempo_h: crate::lanes::TEMPO_H,
             lower: None,
@@ -1944,7 +1947,7 @@ impl App {
             self.mixer.press = crate::mixer::MixPress::None;
             self.editor_escape();
         } else if self.zone_grip_escape() || self.mixer_escape() || self.editor_escape() {
-        } else if matches!(self.press, Press::Header { .. }) {
+        } else if matches!(self.press, Press::Header { .. } | Press::Pan { .. }) {
             self.press = Press::None;
         } else if let Press::Grip { before, .. } = &self.press {
             // The heights the drag started from.

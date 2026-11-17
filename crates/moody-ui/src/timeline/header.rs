@@ -7,10 +7,11 @@ use super::meter::draw_meter;
 use super::{Frame, GRIP, HEADER_W, Press};
 use crate::app::{App, DEFAULT_INPUT, MAX_TRACK_H, MIN_TRACK_H, Rename};
 use crate::field::TextField;
+use crate::mixer::pan_text;
 use crate::takes::Row;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Shape, Stroke, pos2};
-use moody_model::{AutoMode, ChannelFormat, Input, Parent, TrackId, TrackSlot};
+use moody_model::{AutoMode, AutoOwner, AutoTarget, ChannelFormat, Input, Parent, TrackId, TrackSlot};
 use serde_json::{Value, json};
 
 /// What the meter at the right edge of a header takes: two bars of 3 points, a point
@@ -27,8 +28,8 @@ fn meter_strip(right: f32, y0: f32, y1: f32) -> Rect {
 /// folder the switch that has its tracks edited as one, the mute, solo and record-arm
 /// buttons and, at the right edge over the whole row, the meter.
 /// In a row of `TWO_LINES` or more a second line under the name holds the input, the freeze
-/// button and the channel format, laid left to right, and the takes control under the
-/// buttons; what does not fit before the meter is left out. A click track records nothing,
+/// button, the pan and the channel format, laid left to right, and the takes control under
+/// the buttons; what does not fit before the meter is left out. A click track records nothing,
 /// so it has no record-arm button and no input; the rest stay where they are on any track.
 /// Drawing, pressing and the tests all go by this, so they cannot drift apart.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,6 +55,8 @@ pub struct HeaderLayout {
     pub freeze: Option<Rect>,
     /// On a track with an instrument plug-in: opens the instrument's window.
     pub instrument: Option<Rect>,
+    /// The pan, as on the mixer strip in small: dragged sideways, a double click centres it.
+    pub pan: Option<Rect>,
     /// The channel format as a word; a click switches it.
     pub format: Option<Rect>,
     /// How the track plays its automation (off, read, touch, latch), when it has lanes; a
@@ -68,6 +71,11 @@ pub struct HeaderLayout {
 pub(crate) const TWO_LINES: f32 = 46.0;
 const BUTTON: egui::Vec2 = egui::vec2(18.0, 16.0);
 const INPUT_W: f32 = 44.0;
+/// The pan's bar: as wide as leaves the format and the automation mode their room after it.
+const PAN_W: f32 = 20.0;
+/// How far the pointer goes from hard left to hard right: the length of the groove on a
+/// mixer strip, so that the pan moves under the hand as it does there.
+const PAN_TRAVEL: f32 = 52.0;
 /// Room for "stereo", in the 10-point type it is drawn in.
 const FORMAT_W: f32 = 30.0;
 const TAKES_W: f32 = 30.0;
@@ -122,6 +130,7 @@ fn header_layout(
         input: None,
         freeze: None,
         instrument: None,
+        pan: None,
         format: None,
         automation: None,
         takes: None,
@@ -138,25 +147,29 @@ fn header_layout(
         end = r.left() - 4.0;
     }
     // Left to right under the name; more controls go in this list.
-    let mut x = name_left;
-    let mut place = |w: f32| {
-        let r = Rect::from_min_max(pos2(x, cy - BUTTON.y * 0.5), pos2(x + w, cy + BUTTON.y * 0.5));
-        x = r.right() + 4.0;
+    let x = std::cell::Cell::new(name_left);
+    let place = |w: f32| {
+        let r = Rect::from_min_max(pos2(x.get(), cy - BUTTON.y * 0.5), pos2(x.get() + w, cy + BUTTON.y * 0.5));
+        x.set(r.right() + 4.0);
         (r.right() <= end).then_some(r)
     };
-    // A click track keeps the input's room empty, so that F and the format line up.
+    // A click track keeps the input's room empty, so that F and the pan line up.
     layout.input = place(INPUT_W).filter(|_| records);
     layout.freeze = place(BUTTON.x);
     if instrument {
         layout.instrument = place(BUTTON.x);
     }
-    layout.format = place(FORMAT_W);
-    layout.automation = place(AUTO_W).filter(|_| autos);
-    // Beside the takes control there is room for one of the two words: the mode, used while
-    // playing, takes the place of the format, which is set once (and is in the Track menu).
-    if autos && layout.automation.is_none() {
-        layout.automation = layout.format.take();
-    }
+    // Then the pan, the format and the automation mode. Where they do not all fit, the
+    // format, which is set once (and is in the Track menu), goes first; then the pan, which
+    // the mixer has too; the mode, used while playing, stays longest.
+    let fits = |widths: &[f32]| x.get() + widths.iter().map(|w| w + 4.0).sum::<f32>() - 4.0 <= end;
+    let (pan, format) = match autos {
+        true => (fits(&[PAN_W, AUTO_W]), fits(&[PAN_W, FORMAT_W, AUTO_W])),
+        false => (true, fits(&[PAN_W, FORMAT_W])),
+    };
+    layout.pan = pan.then(|| place(PAN_W)).flatten();
+    layout.format = format.then(|| place(FORMAT_W)).flatten();
+    layout.automation = autos.then(|| place(AUTO_W)).flatten();
     layout
 }
 
@@ -435,6 +448,10 @@ impl App {
         let row = f.track_at(self, p).and_then(|track| rows.iter().position(|r| r.0 == track));
         let Some((row, head)) = row.and_then(|row| Some((row, self.header_at(lanes, row)?))) else { return };
         let track = head.track;
+        // The pan is its own whatever is held: ⇧ makes its drag finer, as on the strip.
+        if head.pan.is_some_and(|r| r.contains(p)) {
+            return self.press_pan(track, p, f.now);
+        }
         // The buttons, by the action each runs.
         let [mute, solo] = head.buttons.map_or([None; 2], |b| b.map(Some));
         let buttons = [
@@ -495,6 +512,85 @@ impl App {
             let name = plain && button.is_none() && head.name.contains(p);
             self.press = Press::Header { track, at: p, moved: false, drop: None, name };
         }
+    }
+
+    /// The track whose header's pan is under `p`.
+    pub(super) fn pan_at(&self, f: &Frame, p: Pos2) -> Option<TrackId> {
+        if p.x >= f.lanes.left() || p.y < f.lanes.top() {
+            return None;
+        }
+        let row = f.track_at(self, p).and_then(|track| f.rows.iter().position(|r| r.0 == track))?;
+        self.header_at(f.lanes, row).filter(|h| h.pan.is_some_and(|r| r.contains(p))).map(|h| h.track)
+    }
+
+    /// The pan works on `track` alone, as the mixer's does: several tracks dragged to one
+    /// place would undo what they were panned apart for.
+    fn pan_only(&mut self, track: TrackId) {
+        self.session.view_mut().selection.tracks = [track].into();
+        self.track_anchor = Some(track);
+    }
+
+    /// A press on a header's pan: a second one soon after the first centres it, as on the
+    /// mixer strip; else a drag begins from where it stands, or where its automation has it.
+    fn press_pan(&mut self, track: TrackId, p: Pos2, now: f64) {
+        let (owner, target) = (AutoOwner::Track(track), AutoTarget::Pan);
+        if self.pan_click.second(track, now) {
+            self.pan_only(track);
+            if !self.automate_once(owner, &target, 0.0) {
+                self.act("track.set_pan", json!({ "pan": 0.0 }));
+            }
+        } else {
+            let orig = self.shown_value(owner, &target).unwrap_or(0.0);
+            self.press = Press::Pan { track, at: p.x, orig };
+        }
+    }
+
+    /// Follows a drag of a header's pan: one undo step, finer with ⇧, written to its lane
+    /// in a pass or kept where its automation has it (X-7).
+    pub(super) fn drag_pan(&mut self, p: Pos2, fine: bool) {
+        let Press::Pan { track, at, orig } = self.press else { return };
+        if (p.x - at).abs() > 2.0 {
+            // A press that has become a drag is not the first of a double click.
+            self.pan_click.forget();
+        }
+        // Back where it was pressed is no edit: a click leaves no undo step.
+        if p.x == at && !self.session.previewing() {
+            return;
+        }
+        let scale = if fine { 0.1 } else { 1.0 };
+        let pan = (orig + ((p.x - at) / PAN_TRAVEL * 2.0 * scale) as f64).clamp(-1.0, 1.0);
+        self.pan_only(track);
+        if !self.automate(AutoOwner::Track(track), &AutoTarget::Pan, pan) {
+            self.preview("track.set_pan", json!({ "pan": pan }));
+        }
+    }
+
+    /// The pan's bar: a groove lit from the middle to where the track stands, or where its
+    /// automation has it, as on the mixer strip. Under the pointer and while it is dragged
+    /// it says the position instead, in the strip's words.
+    fn draw_pan(&self, d: &Paint, pan: Rect, track: &moody_model::Track) {
+        let (painter, t) = (&d.head_clip, &self.theme);
+        let held = matches!(self.press, Press::Pan { track: id, .. } if id == track.id);
+        let pointed = matches!(self.press, Press::None) && d.f.over.is_some_and(|p| pan.contains(p));
+        let at = self.shown_value(AutoOwner::Track(track.id), &AutoTarget::Pan).unwrap_or(track.props.pan);
+        let groove = pan.shrink2(egui::vec2(0.0, 3.0));
+        // The light theme's groove is the selected header's own colour.
+        let selected = self.session.view().selection.tracks.contains(&track.id);
+        let ground = if selected { t.bg } else { t.groove };
+        if held || pointed {
+            // "L100" wants the gaps beside the bar too.
+            painter.rect_filled(groove.expand2(egui::vec2(2.0, 1.0)), 2.0, ground);
+            let ink = if at == 0.0 { t.dim } else { t.text };
+            painter.text(groove.center(), Align2::CENTER_CENTER, pan_text(at), FontId::proportional(9.0), ink);
+            return;
+        }
+        painter.rect_filled(groove, 2.0, ground);
+        let mid = groove.center().x;
+        let x = mid + (groove.width() * 0.5 - 1.0) * at as f32;
+        let lit = Rect::from_min_max(pos2(mid.min(x), groove.top() + 2.0), pos2(mid.max(x), groove.bottom() - 2.0));
+        painter.rect_filled(lit, 0.0, t.dim);
+        painter.line_segment([pos2(mid, groove.top() + 1.0), pos2(mid, groove.bottom() - 1.0)], Stroke::new(1.0, t.line));
+        painter.line_segment([pos2(x, groove.top()), pos2(x, groove.bottom())], Stroke::new(2.0, t.text));
     }
 
     /// A click on a header, let go without a drag: it selects just that track, and a
@@ -593,6 +689,9 @@ impl App {
         }
         if let Some(button) = layout.instrument {
             self.draw_instrument_button(head_clip, button, track.id, quiet);
+        }
+        if let Some(pan) = layout.pan {
+            self.draw_pan(d, pan, track);
         }
         // As on the mixer strip: mono in the text's colour; stereo, what most tracks are, quiet.
         if let Some(format) = layout.format {

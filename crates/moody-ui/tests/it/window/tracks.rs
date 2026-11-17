@@ -41,7 +41,150 @@ fn a_squeezed_row_shows_only_its_first_line_and_its_second_cannot_be_clicked() {
     rig.click(was.input.unwrap().center(), NONE);
     assert!(rig.app.input_menu().is_empty());
     assert!(rig.tracks().iter().all(|t| t.props.format == moody_model::ChannelFormat::Stereo));
+    // The pan is of the second line too.
+    assert!(head.pan.is_none());
+    let pan = was.pan.unwrap().center();
+    rig.drag(pan, pan - vec2(13.0, 0.0), NONE);
+    assert!(rig.tracks().iter().all(|t| t.props.pan == 0.0));
     assert!(rig.head(1).two_lines, "the other track keeps its height");
+}
+
+fn pan_of(rig: &Rig, row: usize) -> f64 {
+    rig.tracks()[row].props.pan
+}
+
+#[test]
+fn dragging_the_pan_of_a_header_pans_its_track_as_one_undo_step_and_the_strip_says_the_same() {
+    let mut rig = Rig::with_tracks("header-pan", &["a", "b"]);
+    let pan = rig.head(0).pan.unwrap();
+    // Away from the pointer it is a bar, with no text.
+    assert!(rig.texts_in(pan).is_empty());
+    // As far as on the mixer strip: 13 points are half the way to hard left.
+    rig.press(pan.center(), NONE);
+    rig.move_to(pan.center() - vec2(6.0, 0.0), NONE);
+    rig.move_to(pan.center() - vec2(13.0, 0.0), NONE);
+    assert_eq!(rig.texts_in(pan), ["L50"], "it says where it is while it is dragged");
+    rig.release(pan.center() - vec2(13.0, 0.0), NONE);
+    assert!((pan_of(&rig, 0) + 0.5).abs() < 0.01, "{}", pan_of(&rig, 0));
+    assert_eq!(pan_of(&rig, 1), 0.0);
+    assert_eq!(rig.undo_title(), Some("Set track pan".into()));
+    // Under the pointer it says it too, in the strip's words; and the strip says the same.
+    rig.move_to(pan.center(), NONE);
+    assert_eq!(rig.texts_in(pan), ["L50"]);
+    rig.open_mixer();
+    assert!(rig.texts_in(rig.strip(0).pan.unwrap()).contains(&"L50".to_string()));
+    rig.key(Key::Z, CMD);
+    assert_eq!(pan_of(&rig, 0), 0.0, "the drag was one step");
+    assert_ne!(rig.undo_title(), Some("Set track pan".into()));
+}
+
+#[test]
+fn shift_makes_the_drag_of_a_headers_pan_ten_times_finer() {
+    let mut rig = Rig::with_tracks("header-pan-fine", &["a"]);
+    let pan = rig.head(0).pan.unwrap().center();
+    rig.drag(pan, pan + vec2(13.0, 0.0), SHIFT);
+    assert!((pan_of(&rig, 0) - 0.05).abs() < 0.001, "{}", pan_of(&rig, 0));
+    assert_eq!(rig.selected_tracks(), 1, "⇧ on the pan selects no range of tracks");
+}
+
+#[test]
+fn a_double_click_on_a_headers_pan_centres_it_and_a_single_click_changes_nothing() {
+    let mut rig = Rig::with_tracks("header-pan-centre", &["a"]);
+    rig.on_track(0, "track.set_pan", serde_json::json!({ "pan": 0.7 }));
+    let pan = rig.head(0).pan.unwrap().center();
+    rig.click(pan, NONE);
+    assert_eq!(pan_of(&rig, 0), 0.7);
+    rig.wait(1.0);
+    rig.double_click(pan);
+    assert_eq!(pan_of(&rig, 0), 0.0);
+    rig.key(Key::Z, CMD);
+    assert_eq!(pan_of(&rig, 0), 0.7);
+    // The click left no step of its own: the next one back is the 0.7 itself.
+    rig.key(Key::Z, CMD);
+    assert_eq!(pan_of(&rig, 0), 0.0);
+}
+
+#[test]
+fn the_pan_of_a_header_works_on_its_own_track_alone_among_several_selected() {
+    let mut rig = Rig::with_tracks("header-pan-alone", &["left", "right"]);
+    let ids = rig.track_ids();
+    rig.on_track(1, "track.set_pan", serde_json::json!({ "pan": 1.0 }));
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.click(rig.header(1, 0.5), SHIFT);
+    assert_eq!(rig.selected_tracks(), 2);
+    // Two guitars, one each side: the one dragged goes, the other stays where it was put.
+    let pan = rig.head(0).pan.unwrap().center();
+    rig.drag(pan, pan - vec2(26.0, 0.0), NONE);
+    assert_eq!((pan_of(&rig, 0), pan_of(&rig, 1)), (-1.0, 1.0));
+    assert_eq!(rig.selected_track_ids(), [ids[0]], "as the strip's pan, it selects its track");
+    // The double click too.
+    rig.click(rig.header(1, 0.5), SHIFT);
+    rig.wait(1.0);
+    rig.double_click(pan);
+    assert_eq!((pan_of(&rig, 0), pan_of(&rig, 1)), (0.0, 1.0));
+}
+
+#[test]
+fn escape_during_a_drag_of_a_headers_pan_puts_it_back() {
+    let mut rig = Rig::with_tracks("header-pan-escape", &["a"]);
+    let pan = rig.head(0).pan.unwrap().center();
+    rig.press(pan, NONE);
+    rig.move_to(pan + vec2(20.0, 0.0), NONE);
+    assert!(pan_of(&rig, 0) > 0.5);
+    rig.key(Key::Escape, NONE);
+    rig.release(pan + vec2(20.0, 0.0), NONE);
+    assert_eq!(pan_of(&rig, 0), 0.0);
+    assert_ne!(rig.undo_title(), Some("Set track pan".into()));
+}
+
+#[test]
+fn a_folder_and_a_track_with_takes_and_automation_keep_the_pan_on_their_second_line() {
+    let mut rig = Rig::with_tracks("header-pan-room", &["a", "b"]);
+    // Beside the takes control and the automation mode the format makes way, not the pan.
+    rig.record(0, 1.0, 3.0);
+    rig.automate(0, "gain");
+    let head = rig.head(0);
+    assert!(head.takes.is_some() && head.automation.is_some() && head.format.is_none(), "{head:?}");
+    let (pan, mode) = (head.pan.expect("the pan has room"), head.automation.unwrap());
+    assert!(head.freeze.unwrap().right() < pan.left() && pan.right() < mode.left());
+    assert!(mode.right() < head.takes.unwrap().left());
+    // A plain track has all of it, the pan before the format.
+    let plain = rig.head(1);
+    assert!(plain.pan.unwrap().right() < plain.format.unwrap().left());
+    // A folder pans what plays through it. Inside it there is a step less room: beside the
+    // takes control the mode, which says when a lane is written, stays and the pan goes.
+    let ids = rig.track_ids();
+    rig.press(rig.header(0, 0.5), NONE);
+    rig.move_to(rig.header(0, 0.9), NONE);
+    rig.move_to(rig.header(1, 0.5), NONE);
+    rig.release(rig.header(1, 0.5), NONE);
+    assert_eq!(rig.parent_of(ids[0]), Parent::Track(ids[1]));
+    let (folder, inside) = (rig.head(0), rig.head(1));
+    assert_eq!((folder.track, inside.track), (ids[1], ids[0]));
+    assert!(folder.as_one.is_some() && folder.pan.is_some());
+    assert!(inside.pan.is_none() && inside.automation.is_some(), "{inside:?}");
+    let pan = folder.pan.unwrap().center();
+    rig.drag(pan, pan + vec2(26.0, 0.0), NONE);
+    let folder = rig.app.session().project().track(ids[1]).unwrap().props.pan;
+    assert_eq!(folder, 1.0);
+}
+
+#[test]
+fn the_pan_of_a_header_shows_where_its_automation_has_it_and_stays_there_when_dragged() {
+    let mut rig = Rig::with_tracks("header-pan-automated", &["a"]);
+    let lane = rig.automate(0, "pan");
+    let point = serde_json::json!({ "lane": lane.to_string(), "seconds": 0.0, "value": -0.3 });
+    rig.app.session_mut().run("automation.add_point", point).unwrap();
+    rig.frame(vec![], NONE);
+    let pan = rig.head(0).pan.unwrap();
+    rig.move_to(pan.center(), NONE);
+    assert_eq!(rig.texts_in(pan), ["L30"]);
+    // Not playing, the lane has the say, as on the strip: the drag changes nothing.
+    rig.drag(pan.center(), pan.center() + vec2(13.0, 0.0), NONE);
+    rig.move_to(pan.center(), NONE);
+    assert_eq!(pan_of(&rig, 0), 0.0);
+    assert_eq!(rig.texts_in(pan), ["L30"]);
+    assert!(rig.app.message().contains("follows its automation"), "{}", rig.app.message());
 }
 
 #[test]

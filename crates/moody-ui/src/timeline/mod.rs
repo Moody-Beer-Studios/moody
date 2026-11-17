@@ -116,6 +116,12 @@ pub(crate) enum Press {
         tracks: Vec<TrackId>,
         before: BTreeMap<TrackId, f32>,
     },
+    /// A drag of a header's pan: `at` is where the press was and `orig` where the pan stood.
+    Pan {
+        track: TrackId,
+        at: f32,
+        orig: f64,
+    },
     /// A drag of the lower edge of the Tempo lane's header: `at` is where the press was
     /// and `base` how tall the lane was then, which Escape puts back.
     TempoGrip {

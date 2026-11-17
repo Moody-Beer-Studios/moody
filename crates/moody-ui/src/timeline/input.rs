@@ -4,7 +4,7 @@
 use super::{Frame, Pointed, Press, Release, XZone, Zone};
 use crate::app::{App, DRAW, RANGE, SELECT, SPLIT};
 use eframe::egui::{self, CursorIcon, Pos2};
-use moody_model::{FadeShape, ItemId};
+use moody_model::{AutoOwner, AutoTarget, FadeShape, ItemId};
 use serde_json::{Value, json};
 
 /// Something a press may land on: whether it took the press.
@@ -65,6 +65,7 @@ impl App {
         self.drag_range(p, lanes, snap);
         self.drag_header(p, lanes, &f.rows);
         self.drag_grip(p);
+        self.drag_pan(p, mods.shift);
         self.drag_tempo_grip(p);
         self.drag_takes(p, lanes, snap);
         self.drag_band(p, lanes, mods.shift || mods.command);
@@ -95,6 +96,8 @@ impl App {
             Press::Header { track, moved: false, name, .. } => self.click_header(track, name, now),
             Press::Header { moved: true, drop: None, .. } => self.header_click = None,
             Press::Header { drop: Some(drop), .. } => self.drop_headers(drop),
+            // A lane the pan wrote in touch goes back to its curve.
+            Press::Pan { track, .. } => self.let_go(AutoOwner::Track(track), &AutoTarget::Pan),
             // A click with the Draw tool on a piece makes it play over its own length (C-2);
             // beside one it places the playhead, as on empty space.
             Press::Swipe { moved: false, from, at, .. } => match self.lane_hit(at, f.lanes) {
@@ -204,6 +207,8 @@ impl App {
         let grip = matches!(self.press, Press::Grip { .. } | Press::TempoGrip { .. })
             || (matches!(self.press, Press::None)
                 && over.is_some_and(|p| self.grip_at(lanes, p).is_some() || self.tempo_grip_at(lanes, p)));
+        let pan = matches!(self.press, Press::Pan { .. })
+            || (matches!(self.press, Press::None) && over.is_some_and(|p| self.pan_at(f, p).is_some()));
         // On an automation lane: a point to grab, or where the Draw tool draws.
         let auto = over.filter(|p| lanes.contains(*p) && matches!(self.press, Press::None)).and_then(|p| {
             let row = self.auto_row_at(lanes, p)?;
@@ -223,6 +228,8 @@ impl App {
             }
         } else if grip {
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
+        } else if pan {
+            ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if let Some(zone) = z.x_zone {
             ctx.set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
         } else if z.cut.is_some() {

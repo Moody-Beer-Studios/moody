@@ -121,12 +121,23 @@ A header has two lines. The first is the colour bar, a folder's triangle, the na
 has all the room up to `M · S · R`, and the buttons; the meter stands at the right edge over
 the whole row. A folder has one button more, left of `M`: the switch that has its tracks
 edited as one (§8), two items with a cut through both, lit in the colour of the group's bar. The second, under the name, is the input, the freeze button (a first-class
-button, not a menu item, drawn in every state) and the channel format as a word, `mono` or
-`stereo`, which a click switches as on the mixer strip; a track with takes has the control
-that shows them under the buttons. A row too low for two lines (under 46 points) keeps the
-first line, centred, and the second is neither drawn nor clicked: its controls are in the
-context menu and the palette. What does not fit on the second line before the meter, deep in
-a tree, is left out the same way. A click track records nothing: it has no `R` and no input,
+button, not a menu item, drawn in every state), the pan and the channel format as a word,
+`mono` or `stereo`, which a click switches as on the mixer strip; a track with takes has the
+control that shows them under the buttons. A row too low for two lines (under 46 points)
+keeps the first line, centred, and the second is neither drawn nor clicked: its controls are
+in the context menu and the palette. What does not fit on the second line before the meter,
+deep in a tree, is left out the same way: the format first, then the pan, the automation
+mode last.
+
+The **pan** of a header is the mixer strip's in small, on every track, folders too: a short
+bar lit from its middle to where the track stands, hard left and hard right filling a half.
+It is the same value, set by the same action. Dragged sideways it moves as far under the
+hand as on the strip (finer with `⇧`), as one undo step that Escape takes back; a double
+click centres it. Under the pointer and while it is dragged the bar says the position
+instead, in the strip's words (`C`, `L30`, `R100`). As on the strip, and unlike `M · S · R`,
+it selects its track and works on it alone: a pan sets a place, and two guitars panned
+apart and selected together must not land on one side by a drag on one of them. A pan
+with a lane shows where the lane has it and follows the track's automation mode (§8). A click track records nothing: it has no `R` and no input,
 with their places left empty so that the rest lines up, and arming it is refused in words
 (passed over when other tracks are armed with it; a file that has it armed records nothing
 on it). Sub-lanes (takes, automation, CC) are indented under their
@@ -985,8 +996,8 @@ All editing is non-destructive: items are windows onto immutable source files.
   its track takes the automation over it with it; the setting *Automation follows items*
   turns that off.
 
-  Beside a track's takes control line 2 has room for one more word: there the mode takes
-  the place of the format word (still in the Track menu). An fx parameter with a lane starts
+  Beside a track's takes control line 2 has room for one more word after the pan: there
+  the mode takes the place of the format word (still in the Track menu). An fx parameter with a lane starts
   at its lane's value wherever playback or a render starts, rather than gliding there from
   the fx's own value, so a render of a section from inside a curve is the song's render
   from there (a moving parameter of a built-in follows within its 20 ms glide, so the two
@@ -1603,8 +1614,9 @@ A strip, top to bottom:
   on the strip that is not a control, selects the track as its header does (`⌘` adds); a
   selected track's strip has an outline in the accent. A right click is the track's menu.
 
-The fader, pan and level select their track and work on it alone. The track headers have
-no fader or pan of their own yet; when they get one it is the same value.
+The fader, pan and level select their track and work on it alone. A track's header has the
+pan too, in small (§3): the same value, the same gestures. The headers have no fader of
+their own yet; when they get one it is the same value.
 
 **A short zone.** Every strip has the same sections at the same heights, so they line up;
 when the zone is too short for all of them, room is given up in a fixed order, the same in
