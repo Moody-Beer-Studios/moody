@@ -2,7 +2,7 @@
 //! chosen item is handed to `App::run_menu` on the next frame, and the keys shown beside
 //! the items stay the keymap's to handle, so a field being typed in still gets `⌘A`.
 
-use crate::menu::{Menu, MenuItem};
+use crate::menu::{APP, HELP, Menu, MenuItem};
 use block2::RcBlock;
 use eframe::egui;
 use objc2::rc::Retained;
@@ -47,6 +47,8 @@ pub(crate) struct Bar {
     shown: Vec<Menu>,
     /// Our menus in the bar, after the application's own.
     tops: Vec<Retained<NSMenuItem>>,
+    /// Our lines in the application's own menu, and the separator after them.
+    own: Vec<Retained<NSMenuItem>>,
     /// Every item that runs something and its id; its place here is its tag.
     lines: Vec<(Retained<NSMenuItem>, &'static str)>,
 }
@@ -59,7 +61,15 @@ impl Bar {
         let target = Target::alloc(mtm).set_ivars(());
         // SAFETY: NSObject's `init` is all there is to initialise.
         let target: Retained<Target> = unsafe { msg_send![super(target), init] };
-        Some(Self { mtm, target, _keys: watch_keys(mtm), shown: Vec::new(), tops: Vec::new(), lines: Vec::new() })
+        Some(Self {
+            mtm,
+            target,
+            _keys: watch_keys(mtm),
+            shown: Vec::new(),
+            tops: Vec::new(),
+            own: Vec::new(),
+            lines: Vec::new(),
+        })
     }
 
     /// The ids of the items chosen since the last call.
@@ -89,9 +99,15 @@ impl Bar {
     }
 
     fn build(&mut self, menus: &[Menu]) {
-        let Some(bar) = NSApplication::sharedApplication(self.mtm).mainMenu() else { return };
+        let app = NSApplication::sharedApplication(self.mtm);
+        let Some(bar) = app.mainMenu() else { return };
         for top in self.tops.drain(..) {
             bar.removeItem(&top);
+        }
+        // The application's own menu is the system's: only our lines in it are ours.
+        let own = bar.itemAtIndex(0).and_then(|first| first.submenu());
+        for line in self.own.drain(..) {
+            own.iter().for_each(|own| own.removeItem(&line));
         }
         self.lines.clear();
         let none = NSString::new();
@@ -100,36 +116,61 @@ impl Bar {
             let sub = NSMenu::initWithTitle(self.mtm.alloc(), &title);
             sub.setAutoenablesItems(false);
             for item in &menu.items {
-                let MenuItem::Action { id, title, shortcut, enabled } = item else {
-                    sub.addItem(&NSMenuItem::separatorItem(self.mtm));
-                    continue;
-                };
-                let (key, held) =
-                    shortcut.as_deref().and_then(key_equivalent).unwrap_or((String::new(), NSEventModifierFlags::empty()));
-                // SAFETY: `chosen:` is a method of the target, which the item is given below.
-                let line = unsafe {
-                    let title = NSString::from_str(title);
-                    let line = NSMenuItem::initWithTitle_action_keyEquivalent(
-                        self.mtm.alloc(),
-                        &title,
-                        Some(sel!(chosen:)),
-                        &NSString::from_str(&key),
-                    );
-                    line.setTarget(Some(&self.target));
-                    line
-                };
-                line.setKeyEquivalentModifierMask(held);
-                line.setTag(self.lines.len() as isize);
-                line.setEnabled(*enabled);
-                sub.addItem(&line);
-                self.lines.push((line, id));
+                match item {
+                    MenuItem::Action { id, title, shortcut, enabled } => {
+                        let line = self.line(id, title, shortcut.as_deref(), *enabled);
+                        sub.addItem(&line);
+                    }
+                    MenuItem::Separator => sub.addItem(&NSMenuItem::separatorItem(self.mtm)),
+                }
+            }
+            // Settings… and what else is the application's go under About, where the
+            // system has them (A-14).
+            if let (APP, Some(own)) = (menu.title, &own) {
+                let about = (0..own.numberOfItems()).find(|n| own.itemAtIndex(*n).is_some_and(|item| item.isSeparatorItem()));
+                // An item can be in one menu only: out of the one just made, into the system's.
+                let lines: Vec<Retained<NSMenuItem>> = sub.itemArray().iter().collect();
+                sub.removeAllItems();
+                let lines = lines.into_iter().chain([NSMenuItem::separatorItem(self.mtm)]);
+                for (at, line) in (about.map_or(0, |n| n + 1)..).zip(lines) {
+                    own.insertItem_atIndex(&line, at);
+                    self.own.push(line);
+                }
+                continue;
             }
             // SAFETY: an item without an action, which only opens its menu.
             let top = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(self.mtm.alloc(), &title, None, &none) };
             bar.addItem(&top);
             bar.setSubmenu_forItem(Some(&sub), &top);
+            // The system puts its search of every menu's items at the top of the Help menu.
+            if menu.title == HELP {
+                app.setHelpMenu(Some(&sub));
+            }
             self.tops.push(top);
         }
+    }
+
+    /// A line that reports `id` when it is chosen. It shows `shortcut` and no more: see
+    /// `watch_keys`.
+    fn line(&mut self, id: &'static str, title: &str, shortcut: Option<&str>, enabled: bool) -> Retained<NSMenuItem> {
+        let (key, held) = shortcut.and_then(key_equivalent).unwrap_or((String::new(), NSEventModifierFlags::empty()));
+        // SAFETY: `chosen:` is a method of the target, which the item is given below.
+        let line = unsafe {
+            let title = NSString::from_str(title);
+            let line = NSMenuItem::initWithTitle_action_keyEquivalent(
+                self.mtm.alloc(),
+                &title,
+                Some(sel!(chosen:)),
+                &NSString::from_str(&key),
+            );
+            line.setTarget(Some(&self.target));
+            line
+        };
+        line.setKeyEquivalentModifierMask(held);
+        line.setTag(self.lines.len() as isize);
+        line.setEnabled(enabled);
+        self.lines.push((line.clone(), id));
+        line
     }
 }
 
@@ -149,6 +190,14 @@ fn watch_keys(mtm: MainThreadMarker) -> Option<Retained<AnyObject>> {
         let held = key.modifierFlags().intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Control);
         let (true, Some(window)) = (held, app.keyWindow()) else { return event.as_ptr() };
         if app.mainWindow().is_none_or(|main| main != window) {
+            return event.as_ptr();
+        }
+        // ⌘? is the system's, for the search in the Help menu (A-14): it goes the way AppKit
+        // sends it.
+        let only_cmd_shift = NSEventModifierFlags::Command | NSEventModifierFlags::Shift;
+        let held = key.modifierFlags() & NSEventModifierFlags::DeviceIndependentFlagsMask;
+        let typed = key.charactersIgnoringModifiers().map(|typed| typed.to_string());
+        if held.difference(NSEventModifierFlags::CapsLock) == only_cmd_shift && typed.as_deref() == Some("?") {
             return event.as_ptr();
         }
         let own = app.mainMenu().and_then(|bar| bar.itemAtIndex(0)).and_then(|first| first.submenu());
