@@ -77,7 +77,8 @@ root):
 
 Recording work still open: there is no input monitoring and no live waveform while
 recording. A take recorded over existing items is laid on top of them and both play, until
-take lanes arrive in M2. The transport cannot loop or be moved while recording.
+take lanes arrive in M2. The transport cannot be moved while recording (it can loop:
+loop recording, R-6, came with takes as lanes).
 
 Engine work still open: reading audio from disk while playing (sources are decoded into
 memory, WAV only), devices that are not 32-bit float, and the audio workgroup.
@@ -201,8 +202,7 @@ rest of what is listed here has only been tested headless:
   build (0.3 s in debug); peaks follow. A test guards it.
 - Text fields (palette, names, lane values) have a caret with word and line moves.
 
-M2 is built except loop recording (R-6), which is put off until it is missed: it is
-rarely used here. What M2 still needs is trying on real devices (the Helix, a
+M2 is built, loop recording (R-6) with takes as lanes below. What M2 still needs is trying on real devices (the Helix, a
 microphone): a device unplugged for real, how monitoring sounds and drifts, the feel of
 the meters, and the recording path that so far ran only on the simulated device.
 
@@ -246,7 +246,7 @@ by hand afterwards.
 
 **Comps and fades, second round** (M2): done (C-8 take boundaries stay put, D-16 fades bend and the S-curve).
 
-**Takes as lanes, no comps** (M2): steps 1 to 3 done. Replaces
+**Takes as lanes, no comps** (M2): done, all four steps. Replaces
 "Takes and comping" above with the model of DESIGN §7 (R-5, C-1…C-9), agreed after the
 four spikes in `spikes/`. In steps, each leaving the check clean:
 
@@ -306,7 +306,46 @@ gestures (`moody-ui/tests/it/window/scenarios.rs`: G1–G3, V1–V6), and `look.
 looks of it. What was settled on the way is in DESIGN §7, "Settled while building the
 window". Not built of what the spike had: the row does not show a lane that is heard
 alone, and a selection dragged between lanes on a track of an edit group takes only the
-dragged piece's counterparts along. Still to come: step 4.
+dragged piece's counterparts along.
+
+*Step 4, as built.* **MIDI at a cut** (DESIGN §10, "Comping MIDI", rewritten as one
+account). Two playing pieces that carry on from each other (they touch, hold the same
+notes counted from the same place, at one level) are one for what is heard, on whatever
+lanes: a note held across is one note, heard whole, and nothing is picked up, dropped
+or chased between them (`takes::carries_on`, used by `Track::played_midi`); that holds
+for a plain split too, which until now ended the note. Two overlapping MIDI pieces are
+cut in the middle of the overlap, and the pickup window is from the incoming item's
+start to that cut, 20 ms at least between lanes; for those 20 ms the incoming take is
+read behind its item's edge, since a choice or a recording made that edge. The row, the
+lanes and the Editor draw a note as it is played (the Editor did not read
+`played_midi` before); the engine, flatten and the `.mid` export read it as they did.
+**Loop recording** (R-6): with the loop on, `R` records round the range until stopped.
+The engine writes one file through all passes and says to the frame where each pass
+begins in it (`Take::passes`; ARCHITECTURE §7); MIDI comes back as a take per pass. The
+window lands the passes in order as one undo step (`moody_core::passes`,
+`add_loop_recordings`): each on a lane, the last complete one playing, the stopped one
+kept muted under it (playing if it is the only one). Pre-roll comes before the first
+pass only. Checked on the simulated device: the passes are a loop's length of frames
+apart, also for a loop that is not a whole number of frames long, and the offline
+render of the track is the last complete pass to the sample
+(`moody-engine/tests/it/loop_record.rs`; through the window in
+`window/transport.rs` and `midi.rs`). **Small gaps closed**: `item.split_at_transients`
+cuts a piece lying wholly inside the item too, as `split` does; `item.adjust_gain`
+keeps every piece within −60 to +24 dB; the track's row shows a lane that is heard
+alone.
+
+*What is left.* While a lane is heard alone, a press on the track's row still goes by
+what the track plays without it (two lines in `timeline/zones.rs` and `items.rs`, left
+alone while that code was being changed elsewhere). During a loop recording the earlier
+passes are not shown, nor heard, until it is stopped. A selection dragged between lanes
+on a track of an edit group still takes only the dragged piece's counterparts along. To
+try by hand, since the rig does not play and has no devices: loop recording on the
+real interface (that the passes line up with what was played, with the measured round
+trip; how stopping feels with the post-roll; a loop of a bar at an odd tempo), tape
+monitoring round a loop, loop recording MIDI from a real keyboard (a chord held over
+the loop point, a pass listened to without playing), and comping a MIDI part by ear
+(a cut under a held note or a held pedal, an early downbeat at a cut, a crossfade
+dragged out at a cut).
 
 1. *The model.* `Track::played` (audio and MIDI) is the unmuted items of all lanes, with
    the crossfade of an overlap and the rule for one piece inside another. `comp[]`,
@@ -323,7 +362,7 @@ dragged piece's counterparts along. Still to come: step 4.
    and click, the cut's handle, the rubber band over lanes, drops on lanes, the empty row
    and other tracks. The comp's row, level and fades go. The scenarios of
    `spikes/SCENARIOS.md` become window tests.
-4. *MIDI at a cut* (§10) and loop recording, checked against the new model.
+4. *MIDI at a cut* (§10) and loop recording, checked against the new model. Done.
 
 **Later milestones**:
 
@@ -842,7 +881,7 @@ ports and device, the workspace's own test plug-ins and offline renders; each fe
 lists what needs hands and ears. Not shipped: a device map for the Helix (its numbers
 could not be checked here; "Example pedal" shows the format); Signalsmith Stretch (the
 stretcher is Moody's own WSOLA behind a `Stretcher` trait, see the decision under warp
-markers); loop recording (R-6: capture gives a take per pass); MIDI clock, MMC and MTC;
+markers); MIDI clock, MMC and MTC;
 an audio editor; controller data of items drawn or edited anywhere.
 
 ### The MIDI foundation (I-1 without its editor)
@@ -938,8 +977,8 @@ flattened and compared to the sample with no note left sounding; the loop point)
 `moody-ui` (swipe, boundary drag, the take buttons, move and copy among rows, the comp's
 level and corners, the mixed group; the look in both themes).
 
-**Known gaps (comping MIDI)**: loop recording (R-6) is not built for audio, so not for
-MIDI: capture is the way to a take per pass. Notes are not chased at a boundary (a pad
+**Known gaps (comping MIDI)**: (loop recording, R-6, is built since: see "Takes as
+lanes, no comps".) Notes are not chased at a boundary (a pad
 held from before the boundary in the incoming take is not sounded; the pickup window
 only reaches a crossfade's length back). The pickup window is not drawn as a handle
 (nor is the audio crossfade of a comp): it is set with *Set comp crossfade*. A track with

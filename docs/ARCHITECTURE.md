@@ -194,6 +194,15 @@ Decisions:
   track is armed, and notes per buffer, from the output's syncs, where the transport was
   (playing, standing, recording); `Engine::capture` hands the stretches out as files. In
   memory, not spilled to a temp file as first planned: a few tracks' five minutes fit.
+- Loop recording (R-6): the transport goes round the loop inside a buffer, to the frame,
+  and the audio thread says so in a sync that carries where it had got to. The recorder's
+  worker writes on in the one file and notes, for each time round, the frame from which
+  the transport was at the loop's start again (`Take::passes`): the first by where frame
+  0 is taken to be, every later one as many frames further as the output played of the
+  pass, so the passes are a loop's length apart to the frame whatever the clock stamps
+  say. A recording MIDI track gets the pass's end among its events and is handed back as
+  a take per pass. The window cuts the file into passes (`moody_core::passes`) and lands
+  them as one step (`add_loop_recordings`): items of one source.
 - Offline render is the same graph driven faster than real time with the best resampler;
   the monitor section is simply not part of that graph. A render to files
   (`moody_engine::render`) compiles a plan of its own from a snapshot of the project (a copy

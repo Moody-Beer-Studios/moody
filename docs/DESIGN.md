@@ -381,7 +381,9 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 ### Pre-roll and punch
 
 - **Punch = selection.** With a range selected, `R` plays from *pre-roll* before the range,
-  drops into record at its start and out at its end.
+  drops into record at its start and out at its end. With the loop on (`L`) it does not
+  drop out: it goes round the range, a take a pass, until it is stopped ("Loop
+  recording" under Takes).
 - **Pre-roll** defaults to 2 bars and applies to every recording, punched or not.
 - Input is captured from the moment the transport starts, not from the punch point. The
   pre-roll audio sits hidden behind the new item's left edge: drag the edge left to reveal a
@@ -399,9 +401,8 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 
 ### Takes
 
-**Built but for step 4** (MIDI at a cut in full and loop recording; see the roadmap).
-This section is the model agreed after four spikes (`spikes/`, of which `spikes/lanes`
-is this one).
+**Built** (see the roadmap). This section is the model agreed after four spikes
+(`spikes/`, of which `spikes/lanes` is this one).
 
 **There is no comp.** A track has lanes, every recording is an ordinary item on a lane,
 and every item says for itself whether it plays. The track's own row shows the result.
@@ -453,8 +454,10 @@ and every item says for itself whether it plays. The track's own row shows the r
   take for a word that was turned down does not turn the new one down.
 - **Pre-roll and post-roll** (above) are behind the edges of every recording, so a punch
   has something to crossfade with, to move a cut into and to slip over.
-- **Loop recording** makes one take per pass: each pass overlaps the one before, so each
-  gets a lane, and the last complete pass plays.
+- **Loop recording** (R-6) makes one take per pass: with the loop on (`L`), `R` records
+  round the range until it is stopped. Each pass overlaps the one before, so each gets a
+  lane, and the last complete pass plays. The pass that was cut short by stopping is
+  kept as a take on a lane of its own, muted; if it is the only pass, it plays.
 - **Hearing one lane** (`S` in the lane's header) plays all of that lane instead of what
   plays, until it is switched off. It is not saved.
 - **In the window.** `T` shows or hides the lanes of the selected tracks; a recording
@@ -566,7 +569,32 @@ between two pieces that carry on is taken back by the Glue tool.
 - *`⌘A`* takes everything on the selected tracks; with none selected, or nothing on
   them, everything there is.
 - *A dim piece on the row* is taken by its body only: its edges there may not be its
-  own. While a lane is heard alone the row still shows what the track plays without it.
+  own.
+
+**Settled in the last step:**
+
+- *Loop recording.* The loop is the range as it was when `R` was pressed, and `L` does
+  nothing until the recording is over. There is no punch-out: the first pass begins at
+  the range's start (or where recording dropped in, when the transport was running),
+  after the pre-roll, which no later pass has; every later pass is the whole range. The
+  input is written to one file that runs on through the passes, and the takes are
+  stretches of it, each a loop's length of frames further in (the audio thread says
+  where it went round): so a take can be trimmed out into the pass before and after
+  it, as into a pre-roll. While it records, the track's row shows the pass being
+  played; the takes appear when it is stopped, as one undo step. The stopped pass is
+  put under what plays without cutting anything. What is heard meanwhile is as for any
+  recording (tape-style: the track is silent, or its input is heard, over the loop):
+  an earlier pass is not played back during a later one. A MIDI pass in which nothing
+  was played leaves no take (§10).
+- *A lane heard alone is on the row.* While `S` in a lane's header is on, the track's
+  row draws that lane, all of it, in place of what plays, with no cuts and nothing
+  dim: the row shows what is heard. A press there still goes by what the track plays
+  without it.
+- *A level drag stops where one piece would.* `item.adjust_gain` over a selection
+  keeps every piece between −60 and +24 dB, the range a drag of one piece has; a piece
+  that was set outside it by number is not pulled in by a move away from it.
+- *A split at transients keeps what is heard*, as a split does: a piece lying wholly
+  inside an item that is cut at its transients is cut at those places too.
 
 ### Capture
 
@@ -1050,10 +1078,13 @@ All editing is non-destructive: items are windows onto immutable source files.
 - **The content belongs to the item.** A copy shares it until either is changed (copy on
   write); nothing is pooled.
 - **A note belongs to the item it starts in.** One starting before an item's start is not
-  heard, and one running past its end is cut there. So a split cuts a held note (the left
-  piece ends it, the right does not sound it again), a trim hides notes rather than
-  deleting them (trimming out brings them back), and gluing the pieces gives it back
-  whole. Range operations cut MIDI items as a split does. Notes are not chased: starting
+  heard, and one running past its end is cut there, unless the item that follows
+  carries on from it. So a split by itself is not heard, as with audio: a note held
+  across it sounds on while the two pieces stay together, and ends at the left piece's
+  end once the right one is moved, muted, deleted or given another level ("Comping
+  MIDI" below); the right piece never sounds it again. A trim hides notes rather than
+  deleting them (trimming out brings them back). Range operations cut MIDI items as a
+  split does. Notes are not chased: starting
   in the middle of a note does not sound it; controllers, pitch bend, pressure and the
   program (with its bank) are: their last values before the start are sent first.
 - **Item actions on MIDI items.** Move, nudge, trim, split, glue (any two MIDI items that
@@ -1273,75 +1304,76 @@ All editing is non-destructive: items are windows onto immutable source files.
   pitch = 38
   name = "Snare"
   ```
-- **Comping MIDI, once takes are lanes (§7).** What is settled below for a comp's
-  boundary holds for a cut, where one playing piece ends and another begins: the
-  outgoing piece's notes end there, the incoming one's controllers are chased, and the
-  pickup window is 20 ms at a hard cut and the overlap where the pieces crossfade.
-  Flatten merges the notes heard into one item.
-- **Comping MIDI (C-7), as built.** Takes and comps of MIDI are worked exactly as those of
-  audio: recording and capture into takes, the swipe, boundaries dragged, the comp's
-  level, trim and move, takes moved and copied among lanes, tracks and the "New take"
-  row, renamed, reordered, muted, removed, auditioned, and *Flatten comp*; an edit group
-  of MIDI and audio tracks (a trigger beside its mics) is comped as one. What a track
-  plays of its MIDI is defined once, in the model (`Track::played_midi`), and read by the
-  engine, by *Flatten comp*, by the window's comp row and by the export. Settled where
-  notes are not sound:
-  - **A boundary cuts on itself.** Audio runs half a crossfade past a boundary; a MIDI
-    piece ends on it. A note of the outgoing take that still sounds ends at the boundary
-    (note-off first, then the incoming take's controllers, then its notes), so nothing
-    hangs and nothing overlaps into the incoming take. A note of the incoming take that
-    began before the boundary is not sounded: notes are not chased, as on a seek.
-  - **The crossfade is the pickup window.** A boundary's crossfade length (20 ms unless
-    set, *Set comp crossfade*) is, for notes, how early a note of the incoming take may
-    start and still be played: it is played from the boundary, to where it was let go (a
-    note that had already ended keeps its length, the window's at most). A downbeat
-    played a few milliseconds early is thus not lost to a boundary on the grid, which is
-    the job the crossfade does for audio. Within the same window a note of the outgoing
-    take is not started when a take takes over there: it would be a blip before the same
-    downbeat. Only notes inside the take's item are picked up; what lies hidden behind
-    its edge stays hidden. A length of 0 is a hard cut. The shape means nothing for notes.
-    In the window the picked-up note is drawn from the boundary in the comp row and at
-    full strength in its take's row, where it starts left of the heard range; a note
-    that is not played stays dim.
-  - **Controllers are chased at a boundary** as at a seek, into the incoming take's own
-    state: wherever the lane that plays changes, what the incoming take last set before
-    that place (within its item) is sent there. What it never set goes back to rest when
-    it is one of those MIDI's "reset all controllers" resets (pitch bend to the centre,
-    pressure and modulation to 0, expression to 127, the pedals CC 64–69 up) and is left
-    alone otherwise (volume, pan, a filter, the program: nothing says what they should
-    be). So a pedal down in take A and up, or untouched, in take B is released at the
-    boundary, and a bend left bent goes to B's value.
+- **Comping MIDI (C-7).** MIDI is comped as audio is (§7): lanes, recordings that land,
+  the swipe and the click, cuts moved, a lane heard alone, flatten and clean up, also
+  across an edit group of MIDI and audio tracks (a trigger beside its mics). What a
+  track plays of its MIDI is defined once, in the model (`Track::played_midi`), and read
+  by the engine, by flatten, by the window's rows, by the Editor (for where a note ends)
+  and by the `.mid` export. Settled where notes are not sound:
+  - **Pieces that carry on are one.** Two playing pieces that touch, hold the same notes
+    counted from the same place and have one level (the halves of a split, or what a
+    choice or a recording on another lane left on either side) are one for what is
+    heard, on whatever lanes they lie: a note held from one into the other sounds on, to
+    its own end or the end of the last such piece, and nothing is ended, picked up or
+    chased between them. Audio there is bit-exact, and so is this. The cut is heard once
+    it says something: one piece is moved, slipped, muted or given another level.
+  - **A cut** is where a playing piece ends and one that does not carry on begins. A
+    note of the outgoing piece that still sounds ends on it (note-off first, then the
+    incoming piece's controllers, then its notes), so nothing hangs and nothing overlaps
+    into the incoming piece. A note of the incoming piece that began before the cut is
+    not sounded: notes are not chased, as on a seek. Where the two pieces overlap (for
+    audio a crossfade) the cut is in the middle of the overlap.
+  - **The pickup window.** Before a cut lies a window: from where the incoming item
+    starts, where the two overlap, and 20 ms at least between lanes. A note of the
+    incoming piece that starts in it is played, from the cut to where it was let go (one
+    that had already ended keeps its length, the window's at most): a downbeat played a
+    few milliseconds early is not lost to a cut on the grid, which is the job a
+    crossfade does for audio. A note of the outgoing piece that starts in the window is
+    not started: it would be a blip before the same downbeat. For those 20 ms the
+    incoming take is read behind its item's edge: a choice or a recording made that
+    edge, on the grid, and what was played is still in the item. Further back, and
+    between two items of one lane, what an item hides stays hidden. So with a crossfade
+    dragged out at a cut (`lanes.set_cut_fade`) the window is half the crossfade, and
+    20 ms at least. The shape means nothing for notes.
+  - **Controllers are chased at a cut** between lanes as at a seek, into the incoming
+    take's own state: what it last set before the cut (behind its edge too) is sent
+    there. What it never set goes back to rest when it is one of those MIDI's "reset all
+    controllers" resets (pitch bend to the centre, pressure and modulation to 0,
+    expression to 127, the pedals CC 64–69 up) and is left alone otherwise (volume, pan,
+    a filter, the program: nothing says what they should be). So a pedal down in take A
+    and up, or untouched, in take B is released at the cut, and a bend left bent goes to
+    B's value.
   - **A pedal down on both sides** (sustain, sostenuto) is lifted and pressed again at
-    the boundary: the outgoing take's notes end there rather than ring on under the
-    incoming take's pedal, and the incoming take's next notes are still held.
-  - **Level is velocity, fades are refused.** A comp's level is heard as velocity, with
-    the item's gain (scaled once, 1 to 127). A comp of MIDI takes has no fades, as a MIDI
-    item has none: *Set comp fade in / out* are refused in the same words, its corners in
-    the top row are part of its body and no fade handle is drawn. In an edit group with
-    audio the fade is set on the audio tracks and passes the MIDI ones over (as an item
-    fade passes MIDI items over), refused only when no track of the group has fades.
-  - **A track with takes plays on the project's ticks.** Each event is played on the
+    the cut: the outgoing take's notes end there rather than ring on under the incoming
+    take's pedal, and the incoming take's next notes are still held.
+  - **Level is velocity, and there are no fades.** A piece's gain is heard as velocity
+    (scaled once, 1 to 127), so two pieces of one take at different levels do not carry
+    on. A MIDI item has no fades; an overlap at a cut is only the pickup window.
+  - **A track with cuts plays on the project's ticks.** Each event is played on the
     nearest tick counted from beat 0 (at most half a tick, 0.26 ms at 120 bpm, from where
-    its own item has it; a track without takes plays its items' own ticks as before).
-    That is what lets a comp of takes that started in different places be written into
+    its own item has it; a track whose items each play whole plays their own ticks).
+    That is what lets pieces of takes that started in different places be written into
     one item with nothing heard differently.
-  - ***Flatten comp* writes what was heard.** The MIDI of a comp becomes one item: the
-    notes cut and picked up as the boundaries had them, and the controller events the
-    chase sent written at the boundaries, so that the item alone sounds as the comp did,
-    to the sample. The notes keep the velocities they were written with: an item's gain
-    stays on the item and the comp's level is added to it, so takes with different gains
-    (or partly outside the comp) flatten to an item for each run of equal gain. A
-    main-lane item that played whole and unchanged is left as it is. Audio on the same
-    track flattens to its pieces as before; in an edit group the one MIDI item lines up
-    with the audio pieces it reaches over.
+  - **Flatten writes what was heard** (§7): one item of the notes, cut and picked up as
+    the cuts had them, with the controller events the chase sent written at the cuts, at
+    the velocities they were played with, so that the item alone sounds as the pieces
+    did. A selection that ends at a cut between pieces that carry on ends a held note
+    there: the new item does not carry on into what was left out.
   - **A track being recorded over** is silent there as audio is: a note sounding at the
     punch-in ends on it, and what the controllers were set to meanwhile is sent at the
     punch-out.
-  - **A loop's passes.** Loop recording (R-6) is not built for audio or MIDI; capture
-    makes a take of each pass of a loop. A note held across the loop point ends where its
-    pass ended (the audio thread says where) and is not played again at the start of the
-    next pass; the passes become takes in the order they were played, so the comp plays
-    the last.
+  - **A loop's passes.** Recording round a loop (R-6, §7) and capture make a take of each
+    pass in which something was played; a pass with no notes and no controller events
+    leaves none, so listening to a pass does not silence the one before. A note held
+    across the loop point ends where its pass ended (the audio thread says where) and is
+    not played again at the start of the next pass.
+  - **In the window** a note is drawn as it is played. On the track's row: cut where a
+    cut ended it, from the cut where it was picked up, and whole through the pieces it
+    is held across. In its lane: from where its take has it, at full strength, so one
+    that was picked up starts left of its piece; a note that is not played stays dim.
+    The Editor draws a note to where it ends as played (past the item's end where the
+    next piece carries on) and a picked-up note, outside the item, at full strength;
+    what an item holds where another piece is heard instead is not marked there.
 - **Where the Editor meets the rest (the seams pass).** It follows its item by the
   selection, so an item deleted, cut away with its time or undone out of existence leaves
   it saying what it wants, and its keys then change nothing; a split or a glue leaves it on
