@@ -243,7 +243,7 @@ pub(crate) fn forget_gone(t: &mut Txn) -> Result<(), Error> {
     edit_sets(t, |sets| sets.iter_mut().for_each(|s| s.shown.retain(|id| keep.contains(id))))
 }
 
-/// Takes what is out of sight out of the selection: tracks, and the items, notes and comps
+/// Takes what is out of sight out of the selection: tracks, and the items and notes
 /// on them. An action on the selection never works on what cannot be seen.
 pub(crate) fn deselect_hidden(project: &Project, view: &mut View) {
     if view.hidden.is_empty() {
@@ -261,9 +261,6 @@ pub(crate) fn deselect_hidden(project: &Project, view: &mut View) {
             selection.items.remove(&item.id);
             // Its notes too: the Editor would go on editing an item of a hidden track.
             selection.notes.retain(|(id, _)| *id != item.id);
-        }
-        for comp in &track.comps {
-            selection.comps.remove(&comp.id);
         }
     }
 }

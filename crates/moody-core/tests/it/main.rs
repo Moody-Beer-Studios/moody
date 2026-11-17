@@ -3,7 +3,6 @@
 mod actions;
 mod align;
 mod automation;
-mod comps;
 mod controllers;
 mod crossfades;
 mod document;
@@ -17,7 +16,7 @@ mod lock;
 mod m5_seams;
 mod macros;
 mod midi;
-mod midi_comps;
+mod midi_takes;
 mod mix;
 mod quantize;
 mod ripple;

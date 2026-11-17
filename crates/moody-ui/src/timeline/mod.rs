@@ -32,12 +32,12 @@ pub use auto::AutoRowLayout;
 pub(crate) use camera::{DragView, PAGE_AFTER_DRAG};
 pub use header::HeaderLayout;
 pub(crate) use meter::{draw_meter_on, part as meter_part};
-pub(crate) use zones::{CompHit, XZone, Zone, zone_at, zone_rect};
+pub(crate) use zones::{XZone, Zone, zone_at, zone_rect};
 
 use crate::app::App;
 use crate::takes::Row;
 use eframe::egui::{self, Pos2, Rect, pos2};
-use moody_model::{AutoId, AutoPoint, CompId, Crossfade, Item, ItemId, LaneId, TempoMap, TrackId};
+use moody_model::{AutoId, AutoPoint, Crossfade, Item, ItemId, LaneId, TempoMap, TrackId};
 use std::collections::{BTreeMap, BTreeSet};
 use zones::Hit;
 
@@ -45,13 +45,6 @@ pub(crate) const HEADER_W: f32 = 200.0;
 /// How far up from the foot of a track's header its grip for the height reaches.
 const GRIP: f32 = 4.0;
 pub(crate) const RULER_H: f32 = 28.0;
-
-/// What a fade belongs to: an item, or a comp in the top row of a track.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum FadeTarget {
-    Item(ItemId),
-    Comp(CompId),
-}
 
 /// What letting go of a press that never became a drag does to the selection.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -87,28 +80,13 @@ pub(crate) enum Press {
         bent: bool,
         release: Release,
     },
-    /// A press on a comp, in the top row of a track with takes, with the Select tool.
-    /// `orig` is the comp as it was, as an item (`comp_item`).
-    Comp {
-        comp: CompId,
-        zone: Zone,
-        at: Pos2,
-        orig: Box<Item>,
-        /// The tracks' rows at the press, which a move to another track leaves as they were
-        /// for measuring the pointer: its takes leave their lanes and arrive in others.
-        rows: Vec<Row>,
-        moved: bool,
-        /// As for `Item`.
-        bent: bool,
-        release: Release,
-    },
     /// A press on empty lane space: a click places the playhead; a drag with the Select
     /// tool is a rubber band that selects what it touches. `base` is what was selected
     /// at the press, which `⇧` and `⌘` add to.
     Empty {
         at: Pos2,
         moved: bool,
-        base: (BTreeSet<ItemId>, BTreeSet<CompId>),
+        base: BTreeSet<ItemId>,
     },
     /// A press on a track header: a drag from it moves the track, `drop` being where it
     /// would land if let go now. `name` is whether the press was on the track's name, where
@@ -167,18 +145,12 @@ pub(crate) enum Press {
         copy: bool,
         release: Release,
     },
-    /// A swipe along a take's row with the Select tool, from the time `from`.
+    /// A swipe along a lane's row with the Draw tool, from the time `from`: the lane plays
+    /// over the stretch swept. A click chooses the piece under it.
     Swipe {
         lane: LaneId,
         from: f64,
         at: Pos2,
-        moved: bool,
-    },
-    /// Dragging the comp boundary that was at `at` on `track`.
-    Boundary {
-        track: TrackId,
-        at: f64,
-        grab: Pos2,
         moved: bool,
     },
     /// A press on points of an automation lane with the Select tool: `which` are the
@@ -275,10 +247,6 @@ struct Hits {
     crossfade: Option<(Crossfade, XZone)>,
     /// The item of a track's own row; with a tool other than Select, also one in a lane row.
     item: Option<Hit>,
-    /// The comp, with the Select tool and off a comp boundary.
-    comp: Option<CompHit>,
-    /// The comp under a tool that works on it as a whole, where there is no item.
-    comp_tooled: Option<CompHit>,
 }
 
 /// What the pointer is on once the input has been handled, for the cursor and the zone that
@@ -286,7 +254,7 @@ struct Hits {
 struct Pointed {
     /// The zone of the crossfade held or under the pointer.
     x_zone: Option<XZone>,
-    /// The zone of the item or comp being held.
+    /// The zone of the item being held.
     dragged_zone: Option<Zone>,
     /// The item of a lane row under the pointer, and its zone.
     lane_zone: Option<(ItemId, Zone)>,

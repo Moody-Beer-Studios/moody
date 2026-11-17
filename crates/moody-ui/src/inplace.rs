@@ -18,7 +18,7 @@ use moody_core::{Rendered, add_rendered, in_place_refusal};
 use moody_engine::Audio;
 use moody_engine::inplace::{self, Run};
 use moody_engine::render::Outcome;
-use moody_model::{Content, ItemId, Source, SourceId, TrackId};
+use moody_model::{Content, Source, SourceId, TrackId};
 use moody_plugins::RenderTask;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -75,7 +75,7 @@ impl App {
         Some(job.task.as_ref().map_or(1.0, |t| t.fraction() as f32))
     }
 
-    /// Starts rendering the selected items (and the takes of selected comps) in place, a
+    /// Starts rendering the selected items in place, a
     /// job per track, from the project as it is now.
     fn start_in_place(&mut self) {
         let placed = self.selected_for_render();
@@ -154,16 +154,14 @@ impl App {
         self.message = notes.join(" · ");
     }
 
-    /// The selected items and the takes of the selected comps, with their tracks.
+    /// The selected items, with their tracks.
     fn selected_for_render(&self) -> Vec<Placed> {
         let selection = &self.session.view().selection;
         let project = self.session.project();
         let mut out = Vec::new();
         for (track, _) in project.tracks_flat() {
-            let members: Vec<ItemId> =
-                track.comps.iter().filter(|c| selection.comps.contains(&c.id)).flat_map(|c| c.items.iter().copied()).collect();
             for item in track.lanes.iter().flat_map(|l| &l.items) {
-                if selection.items.contains(&item.id) || members.contains(&item.id) {
+                if selection.items.contains(&item.id) {
                     out.push(Placed { track: track.id, item: item.clone() });
                 }
             }

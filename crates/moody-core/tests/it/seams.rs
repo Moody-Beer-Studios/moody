@@ -67,7 +67,7 @@ fn items(s: &Session, id: TrackId) -> Vec<Item> {
 fn select(s: &mut Session, id: TrackId, n: usize) -> ItemId {
     let item = items(s, id)[n].id;
     let selection = &mut s.view_mut().selection;
-    (selection.items, selection.comps, selection.tracks) = ([item].into(), Default::default(), Default::default());
+    (selection.items, selection.tracks) = ([item].into(), Default::default());
     item
 }
 
@@ -134,7 +134,7 @@ fn a_visibility_set_showing_some_of_a_group_leaves_the_rest_locked_to_it() {
 }
 
 #[test]
-fn flattening_a_track_of_a_group_flattens_its_hidden_tracks_too() {
+fn cleaning_up_a_track_of_a_group_cleans_up_its_hidden_tracks_too() {
     let mut k = kit();
     let recorded = [k.kick, k.snare, k.oh].map(|track| Recorded {
         track,
@@ -147,9 +147,9 @@ fn flattening_a_track_of_a_group_flattens_its_hidden_tracks_too() {
     k.s.view_mut().selection.tracks = [k.oh].into();
     k.s.run("track.hide", Value::Null).unwrap();
     k.s.view_mut().selection.tracks = [k.kick].into();
-    k.s.run("comp.flatten", Value::Null).unwrap();
+    k.s.run("lanes.clean_up", Value::Null).unwrap();
     for id in [k.kick, k.snare, k.oh] {
-        assert_eq!(track(&k.s, id).lanes.len(), 1, "{} is flattened", track(&k.s, id).props.name);
+        assert_eq!(track(&k.s, id).lanes.len(), 1, "{} is cleaned up", track(&k.s, id).props.name);
     }
     assert_eq!(k.s.view().note.as_deref(), Some("1 hidden track changed too"));
 }
@@ -300,7 +300,7 @@ fn rendering_a_track_of_a_working_group_in_place_is_refused_and_its_lanes_stay_l
     let refused = add_rendered(&mut k.s, "Render", vec![rendered(k.kick, 1.0, 9.0)]).unwrap_err().to_string();
     assert!(refused.contains("“Drums”"), "{refused}");
     assert_eq!(k.s.project(), &before);
-    // So a comp swipe on any of them still reaches all: their lanes are alike.
+    // So a swipe on any of them still reaches all: their lanes are alike.
     let recorded = [k.kick, k.snare, k.oh].map(|track| Recorded {
         track,
         source: source(&format!("take {track}")),
@@ -309,13 +309,14 @@ fn rendering_a_track_of_a_working_group_in_place_is_refused_and_its_lanes_stay_l
         until: 7.0,
     });
     add_captures(&mut k.s, recorded.to_vec()).unwrap();
-    let take = track(&k.s, k.snare).lanes[1].id.to_string();
-    k.s.run("comp.assign", json!({ "lane": take, "start": 4.0, "end": 5.0 })).unwrap();
+    let first = track(&k.s, k.snare).lanes[0].id.to_string();
+    k.s.run("lanes.activate", json!({ "lane": first, "start": 4.0, "end": 5.0 })).unwrap();
     let place = |s: &Session, id: TrackId| {
-        let t = track(s, id);
-        t.comp.iter().map(|c| (c.start, c.end, t.lanes.iter().position(|l| l.id == c.lane))).collect::<Vec<_>>()
+        let lanes = track(s, id).lanes.iter();
+        lanes.map(|l| l.items.iter().map(|i| (i.start, i.end(), i.mute)).collect::<Vec<_>>()).collect::<Vec<_>>()
     };
     assert_eq!(place(&k.s, k.kick), place(&k.s, k.snare));
+    assert!(track(&k.s, k.kick).lanes[0].items.iter().any(|i| !i.mute && (i.start, i.end()) == (4.0, 5.0)));
     // Suspended, one track is rendered alone, as any edit then is.
     k.s.run("group.toggle_suspended", Value::Null).unwrap();
     assert_eq!(in_place_refusal(&k.s, k.kick), None);
@@ -324,7 +325,8 @@ fn rendering_a_track_of_a_working_group_in_place_is_refused_and_its_lanes_stay_l
 
 // Render in place and everything that copies, cuts or moves an item.
 
-/// Bass rendered in place: its item from 2 to 10 s is a rendered take, the one heard.
+/// Bass rendered in place: its item from 2 to 10 s is muted under the render, which is on
+/// a second lane and is the one heard.
 fn rendered_bass() -> (Kit, ItemId) {
     let mut k = kit();
     let added = add_rendered(&mut k.s, "Render", vec![rendered(k.bass, 2.0, 8.0)]).unwrap();
@@ -344,20 +346,20 @@ fn a_rendered_item_stays_rendered_split_copied_moved_reversed_and_cut_with_time(
     let (mut k, item) = rendered_bass();
     let select_only = |s: &mut Session, id: ItemId| {
         let sel = &mut s.view_mut().selection;
-        (sel.items, sel.comps, sel.tracks) = ([id].into(), Default::default(), Default::default());
+        (sel.items, sel.tracks) = ([id].into(), Default::default());
     };
     select_only(&mut k.s, item);
     k.s.run("item.split_at", json!({ "seconds": 5.0 })).unwrap();
     assert!(all_items(&k.s, k.bass).iter().filter(|i| i.source() == find(&k.s, item).source()).all(|i| i.rendered));
-    assert_eq!(track(&k.s, k.bass).lanes[2].items.len(), 2);
+    assert_eq!(track(&k.s, k.bass).lanes[1].items.len(), 2);
     // Glued back, still one rendered item; glued with what is not rendered, refused.
-    k.s.view_mut().selection.items = track(&k.s, k.bass).lanes[2].items.iter().map(|i| i.id).collect();
+    k.s.view_mut().selection.items = track(&k.s, k.bass).lanes[1].items.iter().map(|i| i.id).collect();
     k.s.run("item.glue", Value::Null).unwrap();
-    assert_eq!(track(&k.s, k.bass).lanes[2].items.len(), 1);
+    assert_eq!(track(&k.s, k.bass).lanes[1].items.len(), 1);
     assert!(find(&k.s, item).rendered);
     for (action, args) in [
         ("item.duplicate", Value::Null),
-        ("item.duplicate_to", json!({ "seconds": 12.0 })),
+        ("item.duplicate_to", json!({ "seconds": 20.0 })),
         ("item.toggle_reverse", Value::Null),
         ("item.set_timebase", json!({ "timebase": "musical" })),
     ] {
@@ -370,9 +372,9 @@ fn a_rendered_item_stays_rendered_split_copied_moved_reversed_and_cut_with_time(
     assert_eq!(copies, 3);
     // To another lane of its track, and to another track: still played after the fx.
     select_only(&mut k.s, item);
-    k.s.run("take.copy_item", json!({ "item": item.to_string(), "lane": "new" })).unwrap();
+    k.s.run("lane.copy_item", json!({ "item": item.to_string(), "lane": "new" })).unwrap();
     let main = track(&k.s, k.bass).lanes[0].id.to_string();
-    k.s.run("take.move_item", json!({ "item": item.to_string(), "lane": main })).unwrap();
+    k.s.run("lane.move_item", json!({ "item": item.to_string(), "lane": main })).unwrap();
     assert!(track(&k.s, k.bass).lanes[0].items.iter().any(|i| i.id == item && i.rendered));
     k.s.run("group.toggle_suspended", Value::Null).unwrap();
     select_only(&mut k.s, item);
@@ -407,24 +409,27 @@ fn time_cut_through_a_rendered_item_keeps_the_flag_on_both_pieces_and_in_what_is
 #[test]
 fn a_rendered_item_and_one_that_is_not_are_not_glued() {
     let (mut k, item) = rendered_bass();
-    // The original, on its take beside the render: copied to the Rendered lane right after.
-    let rendered_lane = track(&k.s, k.bass).lanes[2].id.to_string();
-    let original = track(&k.s, k.bass).lanes[1].items[0].clone();
-    k.s.run("take.copy_item", json!({ "item": original.id.to_string(), "lane": rendered_lane, "seconds": 8.0 })).unwrap();
-    k.s.view_mut().selection.items = track(&k.s, k.bass).lanes[2].items.iter().map(|i| i.id).collect();
+    // The original, muted under the render: copied to the render's lane right after it, and
+    // made to play there.
+    let rendered_lane = track(&k.s, k.bass).lanes[1].id.to_string();
+    let original = track(&k.s, k.bass).lanes[0].items[0].clone();
+    k.s.run("lane.copy_item", json!({ "item": original.id.to_string(), "lane": rendered_lane, "seconds": 8.0 })).unwrap();
+    k.s.run("item.toggle_mute", Value::Null).unwrap();
+    k.s.view_mut().selection.items = track(&k.s, k.bass).lanes[1].items.iter().map(|i| i.id).collect();
     assert!(k.s.run("item.glue", Value::Null).is_err(), "a render and what it was made from stay apart");
     assert!(find(&k.s, item).rendered);
 }
 
 #[test]
-fn a_capture_over_a_rendered_take_is_the_next_take_and_the_rendered_one_stays() {
+fn a_capture_over_a_rendered_item_lands_on_a_lane_of_its_own_and_the_render_stays() {
     let (mut k, item) = rendered_bass();
     let take = Recorded { track: k.bass, source: source("bass again"), file_start: 3.0, from: 3.0, until: 6.0 };
     let added = add_captures(&mut k.s, vec![take]).unwrap();
     let t = track(&k.s, k.bass);
-    assert_eq!(t.lanes.len(), 4, "{:?}", t.lanes.iter().map(|l| &l.name).collect::<Vec<_>>());
-    assert_eq!(t.lanes[2].name, "Rendered");
-    assert!(t.lanes[2].items.iter().any(|i| i.id == item && i.rendered));
-    let heard: Vec<(ItemId, bool)> = t.pieces(None).into_iter().map(|p| (p.item.id, p.item.rendered)).collect();
-    assert_eq!(heard, vec![(item, true), (added[0], false), (item, true)], "the capture is heard over the render");
+    assert_eq!(t.lanes.len(), 3, "{:?}", t.lanes.iter().map(|l| &l.name).collect::<Vec<_>>());
+    assert!(t.lanes[1].items.iter().any(|i| i.id == item && i.rendered));
+    assert!(t.lanes[1].items.iter().all(|i| i.rendered), "the pieces of the render are rendered still");
+    let heard: Vec<(f64, f64, bool)> = t.played(None).iter().map(|p| (p.item.start, p.item.end(), p.item.rendered)).collect();
+    assert_eq!(heard, [(2.0, 3.0, true), (3.0, 6.0, false), (6.0, 10.0, true)], "the capture is heard over the render");
+    assert_eq!(t.played(None)[1].item.id, added[0]);
 }

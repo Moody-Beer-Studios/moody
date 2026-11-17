@@ -1,6 +1,6 @@
 //! Rendering items in place from the window (D-12): in the background with the test
 //! plug-in's own render instance, its progress in the track's `F` button; then a new take
-//! the comp plays, with the reverb's tail, sounding as before; one undo step back. A
+//! plays, with the reverb's tail, sounding as before; one undo step back. A
 //! cancel or an edit meanwhile leaves the project as it was and no file behind.
 
 use eframe::egui::Key;
@@ -61,7 +61,7 @@ fn track(rig: &Rig) -> TrackId {
 }
 
 #[test]
-fn render_in_place_makes_a_new_take_with_the_tail_that_the_comp_plays_and_undo_takes_it_back() {
+fn render_in_place_makes_an_item_with_the_tail_that_plays_in_place_of_the_original_and_undo_takes_it_back() {
     let mut rig = Rig::with_plugins("inplace-take", true, None);
     with_chain(&mut rig, 0.5);
     let before = listen(&mut rig);
@@ -72,14 +72,13 @@ fn render_in_place_makes_a_new_take_with_the_tail_that_the_comp_plays_and_undo_t
     until_rendered(&mut rig);
     assert_eq!(rig.undo_title(), Some(format!("Render “{}” in place", rig.tracks()[0].props.name)));
     let t = rig.tracks()[0].clone();
-    assert_eq!(t.lanes.len(), 3, "the original's take and the render's");
-    assert_eq!(t.lanes[1].items, original, "the original is kept as it was");
-    assert_eq!(t.lanes[2].name, "Rendered");
-    let rendered = &t.lanes[2].items[0];
+    assert_eq!(t.lanes.len(), 2, "the original's lane and the render's");
+    assert_eq!(t.lanes[0].items, [moody_model::Item { mute: true, ..original[0].clone() }], "the original is kept, muted");
+    let rendered = &t.lanes[1].items[0];
     assert!(rendered.rendered);
     assert!(rendered.len > original[0].len + 0.3, "the reverb's tail is in it: {} s", rendered.len);
-    let heard: Vec<_> = t.pieces(None).into_iter().map(|p| p.item.id).collect();
-    assert_eq!(heard, vec![rendered.id], "the comp plays the render");
+    let heard: Vec<_> = t.played(None).into_iter().map(|p| p.item.id).collect();
+    assert_eq!(heard, vec![rendered.id], "the render is what plays");
     assert!(rig.app.session().view().selection.items.contains(&rendered.id), "the new item is selected");
     // The file is the project's, in `audio/`, named after the track.
     let files = audio_files(&rig);

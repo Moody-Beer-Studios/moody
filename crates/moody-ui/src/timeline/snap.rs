@@ -50,8 +50,7 @@ impl App {
     /// What a drag or a click is drawn to besides the grid: the edges of items, their
     /// transients while they are shown (D-8), and the playhead when `cursor` says so and it
     /// is standing still. With `moving`, the
-    /// selected items and the takes of the selected comps are left out, since they are what
-    /// is being dragged.
+    /// selected items are left out, since they are what is being dragged.
     pub(crate) fn snap_points(&self, moving: bool, cursor: bool) -> Vec<f64> {
         // What a drag moves, with what the edit groups reach (D-7).
         let selection = &self.session.group_selection();
@@ -59,9 +58,7 @@ impl App {
         let project = self.rest.as_ref().filter(|_| self.session.previewing()).unwrap_or(self.session.project());
         // What cannot be seen is not snapped to.
         let tracks = self.session.view().shown_tracks(project);
-        let comps = tracks.iter().flat_map(|(track, _)| &track.comps).filter(|c| selection.comps.contains(&c.id));
-        let members: Vec<ItemId> = comps.flat_map(|c| c.items.iter().copied()).collect();
-        let selected = |id: &ItemId| selection.items.contains(id) || members.contains(id);
+        let selected = |id: &ItemId| selection.items.contains(id);
         let items: Vec<&Item> =
             tracks.iter().flat_map(|(track, _)| track.items()).filter(|item| !(moving && selected(&item.id))).collect();
         let mut points: Vec<f64> = items.iter().flat_map(|item| [item.start, item.end()]).collect();

@@ -361,8 +361,9 @@ fn recorded_midi_becomes_an_item_with_its_pre_roll_hidden_and_a_take_over_what_w
     assert_eq!(midi.clip.notes[0].at, -PPQ, "a beat before the start");
     assert_eq!(midi.clip.controls[0].at, 0);
     let track = g.s.project().track(g.track).unwrap();
-    assert!(track.has_takes(), "recorded over an item, it is a take");
-    assert!(track.lanes[1..].iter().any(|l| l.items.iter().any(|i| i.id == old)), "what was there is a take of its own");
+    assert!(track.has_takes(), "recorded over an item, it lands on a lane of its own");
+    let under = track.lanes[0].items.iter().find(|i| i.id == old).expect("what was there is where it was");
+    assert!(under.mute, "and does not play any more");
     // Trimmed outward, the pre-roll's note is there.
     g.s.view_mut().selection.items = [added[0]].into();
     g.s.run("item.trim_by", json!({ "start": -0.5 })).unwrap();

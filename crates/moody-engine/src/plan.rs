@@ -10,8 +10,8 @@ use crate::warp::{GrainCache, Partners, PlanWarp};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{
-    AutoLane, AutoTarget, Automation, ChannelFormat, ClickSound, Content, Envelope, Fade, FadeShape, FxSlot, LaneId, Output,
-    Piece, Project, TempoMap, Track, TrackId,
+    AutoLane, AutoTarget, Automation, ChannelFormat, ClickSound, Content, Fade, FadeShape, FxSlot, LaneId, Output, Piece,
+    Project, TempoMap, Track, TrackId,
 };
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -213,8 +213,6 @@ pub(crate) struct PlanItem {
     pub gain: f32,
     pub fade_in: Fade,
     pub fade_out: Fade,
-    /// The fades of the comp the item is in, laid over its own (DESIGN §7, Takes).
-    pub outer: Option<Envelope>,
     pub content: PlanContent,
     /// Frozen or rendered audio, whose fx tails are in it: once begun, it plays on past
     /// the end of a render's range.
@@ -386,10 +384,10 @@ impl Compiler<'_> {
     /// What the track plays itself: its items and its monitored input.
     /// Items rendered in place (D-12) come apart from the rest: they play after the fx.
     fn own(&mut self, track: &Track) -> (Vec<PlanItem>, Vec<PlanItem>, Option<PlanMonitor>) {
-        // What the comp picks, cut at its boundaries and crossfaded there (C-2 to C-4).
+        // The unmuted items of all its lanes, as one row (`Track::played`, C-5).
         let pieces = match self.mutes.iter().find(|m| m.track == track.id) {
-            Some(m) => track.pieces_silent(self.audition, m.from, m.until),
-            None => track.pieces(self.audition),
+            Some(m) => track.played_silent(self.audition, m.from, m.until),
+            None => track.played(self.audition),
         };
         let (mut items, mut post) = (Vec::new(), Vec::new());
         self.track = Some(track.id);
@@ -454,7 +452,6 @@ impl Compiler<'_> {
             gain: db_to_gain(item.gain_db),
             fade_in: ramp(item.fade_in, joined(true) || file_edges.0),
             fade_out: ramp(item.fade_out, joined(false) || file_edges.1),
-            outer: piece.outer,
             content,
             frozen: item.rendered,
         })
@@ -468,7 +465,7 @@ impl Compiler<'_> {
         let edge = Fade { len: 0.0, ..ANTI_CLICK };
         let (end, content) =
             (audio.secs(), PlanContent::Audio { audio, kernel, offset: 0.0, reversed: false, warp: None, speed: None });
-        vec![PlanItem { start: 0.0, end, gain: 1.0, fade_in: edge, fade_out: edge, outer: None, content, frozen: true }]
+        vec![PlanItem { start: 0.0, end, gain: 1.0, fade_in: edge, fade_out: edge, content, frozen: true }]
     }
 }
 
@@ -578,12 +575,12 @@ fn order(nodes: &[Node], sends: &[(usize, &moody_model::Send, usize)]) -> Vec<us
     out
 }
 
-/// Whether `other`, heard on the same lane, runs into `piece` (`before`) or on from it
-/// without a gap and without a jump in the source.
+/// Whether `other`, another piece that plays, runs into `piece` (`before`) or on from it
+/// without a gap and without a jump in the source: a cut that says nothing is not heard.
 fn continues_on(piece: &Piece, other: &Piece, before: bool) -> bool {
     const NEAR: f64 = 1e-6;
     let (a, b) = if before { (&other.item, &piece.item) } else { (&piece.item, &other.item) };
-    if other.lane != piece.lane || other.item.id == piece.item.id || other.item.mute {
+    if other.item.id == piece.item.id {
         return false;
     }
     (a.end() - b.start).abs() < NEAR && a.runs_into(b)
@@ -595,8 +592,8 @@ pub fn compile(project: &Project, media: &Media, rate: f64, quality: Quality, ke
     compile_auditioning(project, media, rate, quality, kernels, None)
 }
 
-/// As `compile`, with the track that has the lane `audition` playing that lane alone and
-/// whole, in place of its comp.
+/// As `compile`, with the track that has the lane `audition` playing all of that lane
+/// alone, in place of what plays.
 pub fn compile_auditioning(
     project: &Project,
     media: &Media,

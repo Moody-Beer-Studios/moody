@@ -113,14 +113,15 @@ pub fn placement(file_start: f64, secs: f64, from: f64, until: f64) -> Option<Pl
 
 /// Adds the takes of one recording as sources and items, as one undo step, and selects
 /// the new items. An item runs from the punch-in to the punch-out or stop; what the file
-/// holds outside that stays behind its edges and can be dragged out (R-4). Recorded over
-/// existing items, or on a track that has takes, it goes on a new take lane (R-5).
+/// holds outside that stays behind its edges and can be dragged out (R-4). Each lands on
+/// the first lane of its track that is free there and plays; what played there is cut at
+/// its ends and muted (R-5, `Track::land`).
 pub fn add_recordings(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
     add(session, "Record", takes, Vec::new(), false)
 }
 
 /// As `add_recordings_grouped`, with the MIDI recorded on tracks that take MIDI: items of
-/// it as of the audio, in the same step, takes over what is there as audio becomes.
+/// it as of the audio, in the same step, landing as the audio does.
 pub fn add_recordings_with_midi(
     session: &mut Session,
     takes: Vec<Recorded>,
@@ -148,7 +149,7 @@ pub fn add_recordings_grouped(session: &mut Session, takes: Vec<Recorded>, group
 
 /// Adds what a capture handed out (R-7) as `add_recordings` adds a recording, as one undo
 /// step named "Capture": in the order given, so that where stretches overlap on a track
-/// each later one is the next take and the comp plays the last one played.
+/// each later one lands over the one before and the last one played is what plays.
 pub fn add_captures(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
     add(session, "Capture", takes, Vec::new(), false)
 }
@@ -183,11 +184,9 @@ fn add(
         });
         let all: Vec<_> = midi.chain(audio).collect();
         for (track_id, source, item) in all {
-            let Some(track) = t.project().track(track_id) else { continue };
-            // Over what is there already, a recording becomes a take and the comp plays
-            // it; what was there becomes a take too, heard as it was (R-5, `record_take`).
-            let over = track.lanes[0].items.iter().any(|i| i.start < item.end() && i.end() > item.start);
-            let (lane, as_take) = (track.lanes[0].id, over || track.has_takes());
+            if t.project().track(track_id).is_none() {
+                continue;
+            }
             added.push(item.id);
             if !tracks.contains(&track_id) {
                 tracks.push(track_id);
@@ -195,11 +194,7 @@ fn add(
             if let Some(source) = source {
                 t.apply(Op::AddSource(source))?;
             }
-            if as_take {
-                crate::takes::record_take(t, track_id, item)?;
-            } else {
-                t.apply(Op::InsertItem { lane, item })?;
-            }
+            crate::takes::land(t, track_id, item)?;
         }
         if added.is_empty() {
             return Err(Error::Refused("nothing was recorded".into()));

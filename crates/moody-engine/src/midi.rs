@@ -3,7 +3,7 @@
 //!
 //! A track's instrument is the first fx of its chain that takes notes (`Fx::takes_notes`),
 //! not bypassed. The plan holds the track's notes and controller events as heard (each
-//! MIDI piece of its comp, cut by the piece, its velocities scaled by the item's gain), in
+//! MIDI piece that plays, cut by the piece, its velocities scaled by the item's gain), in
 //! seconds and in order; the processor hands each block's share to the instrument with
 //! the frame it falls on, sample-accurately, as the chain runs (`Fx::notes`).
 //!
@@ -115,8 +115,8 @@ pub(crate) fn plan(
     };
     let mut events = Vec::new();
     if heard {
-        // What plays is the model's to say (`Track::played_midi`): the comp across takes,
-        // cut and chased at its boundaries, velocities scaled.
+        // What plays is the model's to say (`Track::played_midi`): the pieces across the
+        // lanes, cut and chased where they meet, velocities scaled.
         let played = match mutes.iter().find(|m| m.track == track.id) {
             Some(m) => track.played_midi_silent(audition, m.from, m.until, tempo),
             None => track.played_midi(audition, tempo),

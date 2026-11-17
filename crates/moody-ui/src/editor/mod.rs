@@ -556,7 +556,7 @@ impl App {
     /// clicked: selected alone, as a click on it in the timeline, with the view left where it is.
     pub(super) fn editor_switch_to(&mut self, id: ItemId) {
         let selection = &mut self.session.view_mut().selection;
-        (selection.items, selection.comps) = ([id].into(), Default::default());
+        selection.items = [id].into();
         selection.notes.clear();
         self.editor.item = Some(id);
         self.editor.fitted = Some(id);

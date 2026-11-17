@@ -1,19 +1,18 @@
 //! The pointer in the timeline: which zone a press goes to, following drags, letting go,
 //! and the cursor. Files dropped on it are `ghost.rs`'s.
 
-use super::{FadeTarget, Frame, Pointed, Press, Release, XZone, Zone};
+use super::{Frame, Pointed, Press, Release, XZone, Zone};
 use crate::app::{App, DRAW, RANGE, SELECT, SPLIT};
 use eframe::egui::{self, CursorIcon, Pos2};
-use moody_model::FadeShape;
+use moody_model::{FadeShape, ItemId};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 
 /// Something a press may land on: whether it took the press.
 type PressZone = fn(&mut App, &Frame, Pos2) -> bool;
 
 /// Where a press goes: to the first of these that takes it, so that where zones overlap
 /// the earlier one wins. A new kind of press goes in here, in its place.
-const PRESS_ORDER: [PressZone; 15] = [
+const PRESS_ORDER: [PressZone; 13] = [
     // The foot of the track list, over the headers it is drawn over.
     App::press_foot,
     // The ruler: the range's markers and band, the playhead.
@@ -27,12 +26,10 @@ const PRESS_ORDER: [PressZone; 15] = [
     // A take row's header, else a track's.
     App::press_headers,
     App::press_range_tool,
-    // Take rows and comp boundaries (`takes.rs`).
+    // Lane rows (`takes.rs`).
     App::press_take_zone,
     App::press_crossfade,
     App::press_item,
-    App::press_comp_tooled,
-    App::press_comp,
     // The Draw tool's empty MIDI item (`notes.rs`).
     App::press_draw_midi,
     App::press_empty,
@@ -61,7 +58,6 @@ impl App {
     pub(super) fn drag(&mut self, f: &Frame, p: Pos2) {
         let (lanes, snap, mods) = (f.lanes, f.snap, f.mods);
         self.apply_drag(p, snap, mods.ctrl);
-        self.drag_comp(p, snap);
         self.drag_crossfade(p, snap);
         self.drag_range(p, lanes, snap);
         self.drag_header(p, lanes, &f.rows);
@@ -96,8 +92,12 @@ impl App {
             Press::Header { track, moved: false, name, .. } => self.click_header(track, name, now),
             Press::Header { moved: true, drop: None, .. } => self.header_click = None,
             Press::Header { drop: Some(drop), .. } => self.drop_headers(drop),
-            // A click on a take's row places the playhead, as on empty space.
-            Press::Swipe { moved: false, from, .. } => self.act("cursor.set", json!({ "seconds": from })),
+            // A click with the Draw tool on a piece makes it play over its own length (C-2);
+            // beside one it places the playhead, as on empty space.
+            Press::Swipe { moved: false, from, at, .. } => match self.lane_hit(at, f.lanes) {
+                Some((item, _)) => self.act("lanes.choose", json!({ "item": item.to_string() })),
+                None => self.act("cursor.set", json!({ "seconds": from })),
+            },
             // A second click on a crossfade soon after the first cycles its shape.
             Press::Crossfade { x, moved: false, .. } => match self.crossfade_click.take() {
                 Some((last, at)) if last == x.earlier && now - at < 0.5 => {
@@ -115,34 +115,18 @@ impl App {
                 self.editor.focused = false;
                 let selection = &mut self.session.view_mut().selection;
                 match release {
-                    Release::Only => (selection.items, selection.comps) = ([id].into(), BTreeSet::new()),
+                    Release::Only => selection.items = [id].into(),
                     Release::Remove => _ = selection.items.remove(&id),
-                    Release::Keep => {}
-                }
-            }
-            // And on a comp among other selected things, just that comp.
-            Press::Comp { comp, moved: false, release, .. } => {
-                let selection = &mut self.session.view_mut().selection;
-                match release {
-                    Release::Only => (selection.comps, selection.items) = ([comp].into(), BTreeSet::new()),
-                    Release::Remove => _ = selection.comps.remove(&comp),
                     Release::Keep => {}
                 }
             }
             _ => {}
         }
-        if let Some((target, inward, fade)) = cycle {
+        if let Some((id, inward, fade)) = cycle {
             let (len, shape) = (fade.len, fade.shape.next().name());
             let which = if inward { "set_fade_in" } else { "set_fade_out" };
-            match target {
-                FadeTarget::Item(id) => {
-                    self.session.view_mut().selection.items = [id].into();
-                    self.act(&format!("item.{which}"), json!({ "seconds": len, "shape": shape }));
-                }
-                FadeTarget::Comp(comp) => {
-                    self.act(&format!("comp.{which}"), json!({ "comp": comp.to_string(), "seconds": len, "shape": shape }));
-                }
-            }
+            self.session.view_mut().selection.items = [id].into();
+            self.act(&format!("item.{which}"), json!({ "seconds": len, "shape": shape }));
         }
         self.session.commit_preview();
     }
@@ -150,15 +134,11 @@ impl App {
     /// A second click soon after the first on a fade's handle, or on the corner of
     /// something that has a fade there, cycles the shape of that fade: the fade to cycle,
     /// when this release is that second click.
-    fn fade_cycle(&mut self, now: f64) -> Option<(FadeTarget, bool, moody_model::Fade)> {
+    fn fade_cycle(&mut self, now: f64) -> Option<(ItemId, bool, moody_model::Fade)> {
         let fade_click = match &self.press {
             Press::Item { id, zone: zone @ (Zone::FadeIn | Zone::FadeOut), moved: false, orig, .. } => {
                 let inward = *zone == Zone::FadeIn;
-                Some((FadeTarget::Item(*id), inward, if inward { orig.fade_in } else { orig.fade_out }))
-            }
-            Press::Comp { comp, zone: zone @ (Zone::FadeIn | Zone::FadeOut), moved: false, orig, .. } => {
-                let inward = *zone == Zone::FadeIn;
-                Some((FadeTarget::Comp(*comp), inward, if inward { orig.fade_in } else { orig.fade_out }))
+                Some((*id, inward, if inward { orig.fade_in } else { orig.fade_out }))
             }
             _ => None,
         };
@@ -218,11 +198,8 @@ impl App {
                 Zone::FadeIn | Zone::FadeOut => CursorIcon::Crosshair,
                 Zone::Gain => CursorIcon::ResizeVertical,
             });
-        } else if matches!(self.press, Press::Boundary { .. })
-            || ((self.tool == SELECT || self.tool == DRAW) && over.is_some_and(|p| self.boundary_at(p, lanes).is_some()))
+        } else if over.is_some_and(|p| self.stretch_grip(f, p)) {
             // An edge or a warp marker the Stretch tool would take hold of.
-            || over.is_some_and(|p| self.stretch_grip(f, p))
-        {
             ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if f.hits.item.is_some() && self.tool == SPLIT {
             ctx.set_cursor_icon(CursorIcon::VerticalText);

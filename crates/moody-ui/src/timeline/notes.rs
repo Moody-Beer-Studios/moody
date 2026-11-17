@@ -36,7 +36,7 @@ impl App {
 
     /// `notes` (on, off, the note) drawn as bars in `r`, the rect of `item`, whose notes
     /// say how the height is shared. A track with takes gives the notes it plays
-    /// (`Track::played_midi`): cut where a comp boundary cut them, and from the boundary
+    /// (`Track::played_midi`): cut where a cut between takes ended them, and from the cut
     /// where it picked them up.
     pub(crate) fn draw_note_bars(
         &self,
@@ -49,7 +49,7 @@ impl App {
     ) {
         let Some(midi) = item.midi() else { return };
         // Fitted to all the item's notes, hidden ones too, so that a note keeps its height
-        // in every piece of a comp and through a trim.
+        // in every piece of it and through a trim.
         let inner = r.shrink2(eframe::egui::vec2(0.0, 2.0));
         let Some((low, row)) = rows(&midi.clip.notes, inner.height()) else { return };
         let rows_used = (inner.height() / row).max(1.0);

@@ -11,7 +11,7 @@ pub(super) fn curve(fade: &Fade, x: f64) -> f32 {
 }
 
 impl App {
-    /// The fades of an item or comp drawn in `r`, each only while the pointer (`hover`) is
+    /// The fades of an item drawn in `r`, each only while the pointer (`hover`) is
     /// over the stretch it covers, to keep the lanes quiet: a thin curve of the shape over
     /// the fade's length. Where `lit` says the pointer is on the handle of the fade in or of
     /// the fade out, or holds it, that handle too: at the top where the fade ends, which is
@@ -102,7 +102,7 @@ impl App {
         rows: &[(TrackId, usize)],
     ) {
         let x1 = x1.max(x0 + 2.0);
-        let shapes = |id| track.main_lane().items.iter().find(|i| i.id == id).map(|i| (i.fade_in, i.fade_out));
+        let shapes = |id| track.lanes[0].items.iter().find(|i| i.id == id).map(|i| (i.fade_in, i.fade_out));
         let (Some((_, out)), Some((into, _))) = (shapes(x.earlier), shapes(x.later)) else { return };
         let held = matches!(&self.press, Press::Crossfade { x: pressed, .. } if pressed.earlier == x.earlier);
         let over = hover.and_then(|p| self.crossfade_at(lanes, p, rows)).filter(|(c, _)| c.earlier == x.earlier);

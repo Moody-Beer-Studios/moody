@@ -48,10 +48,11 @@ impl Rig {
         secs.iter().map(|s| out[(s * RATE as f64) as usize * 2]).collect()
     }
 
-    /// Whether the comp has one segment that plays a take over all of `from..to`.
-    fn comp_covers(&self, from: f64, to: f64) -> bool {
-        let t = self.track();
-        t.comp.iter().any(|seg| seg.start <= from + 1e-9 && seg.end >= to - 1e-9 && t.lane(seg.lane).is_some())
+    /// Whether one item plays over all of `from..to`, and nothing else plays there.
+    fn one_plays(&self, from: f64, to: f64) -> bool {
+        let over = |i: &&Item| !i.mute && i.start < to - 1e-9 && i.end() > from + 1e-9;
+        let playing: Vec<&Item> = self.track().items().filter(over).collect();
+        playing.len() == 1 && playing[0].start <= from + 1e-9 && playing[0].end() >= to - 1e-9
     }
 }
 
@@ -64,10 +65,10 @@ fn a_second_recording_from_the_same_start_silences_the_first_where_they_overlap(
     let mut rig = Rig::new();
     rig.record(0.1, 0.0, 2.0, 6.0);
     rig.record(0.2, 2.0, 2.0, 6.0);
-    // The first became a take of its own, the second the next: the main lane is empty.
-    assert_eq!(rig.track().lanes.len(), 3);
-    assert!(rig.track().lanes[0].items.is_empty());
-    assert!(rig.comp_covers(2.0, 6.0));
+    // The second landed on a lane of its own; the first is where it was, muted.
+    assert_eq!(rig.track().lanes.len(), 2);
+    assert!(rig.track().lanes[0].items.iter().all(|i| i.mute));
+    assert!(rig.one_plays(2.0, 6.0));
     same(&rig.heard(&[1.0, 3.0, 5.0, 7.0]), &[0.0, 0.2, 0.2, 0.0]);
 }
 
@@ -77,7 +78,7 @@ fn a_recording_with_pre_roll_in_its_file_is_heard_alone_from_where_its_item_begi
     rig.record(0.1, 0.0, 4.0, 8.0);
     // The file begins 2 s before the item, as with the default pre-roll.
     rig.record(0.2, 2.0, 4.0, 8.0);
-    assert!(rig.comp_covers(4.0, 8.0));
+    assert!(rig.one_plays(4.0, 8.0));
     same(&rig.heard(&[3.0, 5.0, 7.0]), &[0.0, 0.2, 0.2]);
 }
 
@@ -86,7 +87,7 @@ fn a_punch_over_a_time_range_replaces_only_that_range() {
     let mut rig = Rig::new();
     rig.record(0.1, 0.0, 1.0, 9.0);
     rig.record(0.4, 0.0, 3.0, 5.0);
-    assert!(rig.comp_covers(3.0, 5.0));
+    assert!(rig.one_plays(3.0, 5.0));
     same(&rig.heard(&[2.0, 4.0, 6.0]), &[0.1, 0.4, 0.1]);
 }
 
@@ -96,7 +97,7 @@ fn a_third_take_over_two_is_the_only_one_heard() {
     rig.record(0.1, 0.0, 1.0, 5.0);
     rig.record(0.2, 0.0, 4.0, 8.0);
     rig.record(0.4, 0.0, 2.0, 7.0);
-    assert!(rig.comp_covers(2.0, 7.0));
+    assert!(rig.one_plays(2.0, 7.0));
     same(&rig.heard(&[1.5, 3.0, 4.5, 6.0, 7.5]), &[0.1, 0.4, 0.4, 0.4, 0.2]);
 }
 
@@ -105,7 +106,7 @@ fn a_take_that_overlaps_only_the_end_of_the_earlier_item_leaves_the_rest_of_it_p
     let mut rig = Rig::new();
     rig.record(0.1, 0.0, 1.0, 5.0);
     rig.record(0.2, 0.0, 4.0, 9.0);
-    assert!(rig.comp_covers(4.0, 9.0));
+    assert!(rig.one_plays(4.0, 9.0));
     same(&rig.heard(&[2.0, 4.5, 6.0, 8.5]), &[0.1, 0.2, 0.2, 0.2]);
 }
 
@@ -115,17 +116,17 @@ fn latency_compensation_that_shifts_a_take_by_a_few_milliseconds_still_covers_it
     rig.record(0.1, 0.0, 2.0, 6.0);
     // The file begins 23 ms early, and the item a little off the punch points.
     rig.record(0.2, 1.977, 2.0123, 6.0071);
-    assert!(rig.comp_covers(2.0123, 6.0071));
+    assert!(rig.one_plays(2.0123, 6.0071));
     same(&rig.heard(&[1.9, 2.1, 4.0, 5.9, 6.1]), &[0.0, 0.2, 0.2, 0.2, 0.0]);
 }
 
 #[test]
-fn a_recording_after_an_earlier_one_that_went_to_the_main_lane_without_a_comp_still_wins() {
+fn a_recording_over_two_that_share_a_lane_is_heard_over_both() {
     let mut rig = Rig::new();
     rig.record(0.1, 0.0, 0.0, 4.0);
     rig.record(0.2, 0.0, 6.0, 9.0);
-    assert!(rig.track().comp.is_empty() && rig.track().lanes.len() == 1, "the second was clear of the first");
+    assert!(rig.track().lanes.len() == 1, "the second was clear of the first");
     rig.record(0.4, 0.0, 3.0, 7.0);
-    assert!(rig.comp_covers(3.0, 7.0));
+    assert!(rig.one_plays(3.0, 7.0));
     same(&rig.heard(&[2.0, 3.5, 5.0, 6.5, 8.0]), &[0.1, 0.4, 0.4, 0.4, 0.2]);
 }

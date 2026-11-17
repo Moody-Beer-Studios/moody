@@ -387,7 +387,7 @@ fn takes() -> (Session, TrackId) {
 /// What a track with takes plays at `t`, piece by piece.
 fn pieces_at(track: &Track, t: f64) -> Vec<(SourceId, i64)> {
     let mut out: Vec<_> = track
-        .pieces(None)
+        .played(None)
         .into_iter()
         .filter(|p| p.item.start <= t && t < p.item.end())
         .map(|p| (p.item.source().unwrap(), ((p.item.offset().unwrap() + t - p.item.start) * 1e6).round() as i64))
@@ -397,11 +397,11 @@ fn pieces_at(track: &Track, t: f64) -> Vec<(SourceId, i64)> {
 }
 
 #[test]
-fn take_lanes_and_comps_ripple_and_are_heard_as_they_were_around_the_cut() {
+fn the_lanes_of_a_track_ripple_and_are_heard_as_they_were_around_the_cut() {
     let (mut s, id) = takes();
     let before = s.project().track(id).unwrap().clone();
     let project = s.project().clone();
-    assert!(before.has_takes() && !before.comp.is_empty() && !before.comps.is_empty());
+    assert!(before.has_takes() && before.items().any(|i| i.mute));
     s.run("range.set", json!({ "start": 4.0, "end": 6.0 })).unwrap();
     s.run("range.delete_time", Value::Null).unwrap();
     let after = s.project().track(id).unwrap().clone();
@@ -409,16 +409,12 @@ fn take_lanes_and_comps_ripple_and_are_heard_as_they_were_around_the_cut() {
         let was = if t < 4.0 { t } else { t + 2.0 };
         assert_eq!(pieces_at(&after, t), pieces_at(&before, was), "at {t}");
     }
-    assert_eq!(after.comps.len(), 1, "one comp still");
-    assert_eq!((after.comps[0].start, after.comps[0].end), (0.0, 8.0));
-    for seg in &after.comp {
-        let span = after.span_of(seg).expect("every segment is over its take's audio");
-        assert!(span.0 <= seg.start + 1e-9 && seg.end <= span.1 + 1e-9);
-    }
+    assert_eq!(after.lanes.len(), before.lanes.len());
+    assert!(after.items().any(|i| i.mute), "what did not play still does not");
     s.undo();
     assert_eq!(*s.project(), project);
 
-    // Duplicated, the comp's part is copied with its takes and plays again after itself.
+    // Duplicated, the stretch is copied with all its lanes and plays again after itself.
     s.run("range.set", json!({ "start": 2.0, "end": 6.0 })).unwrap();
     s.run("range.duplicate", Value::Null).unwrap();
     let after = s.project().track(id).unwrap().clone();
@@ -430,7 +426,6 @@ fn take_lanes_and_comps_ripple_and_are_heard_as_they_were_around_the_cut() {
         };
         assert_eq!(pieces_at(&after, t), pieces_at(&before, was), "at {t}");
     }
-    moody_model::comp::check_comps(&after.comps).unwrap();
 }
 
 #[test]

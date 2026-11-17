@@ -138,19 +138,10 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "Takes",
         &[
-            &["takes.toggle", "takes.toggle_all"],
-            &["take.rename", "take.move", "take.move_item", "take.copy_item", "take.toggle_mute", "take.audition", "take.remove"],
-            &[
-                "comp.assign",
-                "comp.move_boundary",
-                "comp.set_fade",
-                "comp.set_gain",
-                "comp.set_fade_in",
-                "comp.set_fade_out",
-                "comp.trim",
-                "comp.move",
-            ],
-            &["comp.flatten"],
+            &["lanes.toggle", "lanes.toggle_all"],
+            &["lane.rename", "lane.move", "lane.move_item", "lane.copy_item", "lane.audition"],
+            &["lanes.activate", "lanes.choose", "lanes.move_cut", "lanes.set_cut_fade"],
+            &["lanes.clean_up"],
         ],
     ),
     (

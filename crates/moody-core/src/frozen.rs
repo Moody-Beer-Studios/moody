@@ -46,9 +46,7 @@ impl Frozen {
             }
             Op::RemoveItem(item) => self.items.get(item).copied(),
             Op::SetItem(item) => self.items.get(&item.id).copied(),
-            Op::InsertLane { track, .. } | Op::SetComp { track, .. } | Op::SetComps { track, .. } => {
-                self.tracks.contains_key(track).then_some(*track)
-            }
+            Op::InsertLane { track, .. } => self.tracks.contains_key(track).then_some(*track),
             // The lanes of its fx and its controller lanes are in the file; those of its
             // fader, pan, mute and sends play after it and stay free.
             Op::SetAutomation { owner: AutoOwner::Track(id), automation } => {

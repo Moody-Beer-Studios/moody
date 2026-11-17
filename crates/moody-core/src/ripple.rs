@@ -2,7 +2,7 @@
 //! all tracks of the project (DESIGN §8): cut, copy, paste-insert, delete time, insert
 //! silence and duplicate. Every one is a splice: at a place, a stretch of time is taken out
 //! and another put in, and everything after moves by the difference. Items on every lane,
-//! take lanes and comps, automation of the tracks and the master, sections and markers,
+//! lanes, automation of the tracks and the master, sections and markers,
 //! tempo points, signatures and the bars of click regions all ripple together, in one undo
 //! step. Moving a section is a cut of its time and a paste-insert of it elsewhere.
 //!
@@ -16,8 +16,7 @@ use crate::args::Param;
 use crate::session::{Session, Txn};
 use moody_model::ripple::TempoSlice;
 use moody_model::{
-    AutoId, AutoOwner, AutoPoint, COMP_FADE, Comp, CompId, CompSeg, Content, Fade, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN,
-    OVERLAP_MIN, Op, Section, SectionId, Track, TrackId,
+    AutoId, AutoOwner, AutoPoint, Content, Item, ItemId, Lane, LaneId, MIN_ITEM_LEN, Op, Section, SectionId, Track, TrackId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -47,10 +46,8 @@ pub struct TrackClip {
     pub track: TrackId,
     /// What it was called, to say so when it is gone.
     pub name: String,
-    /// Its lanes, the main lane first, each with the items over the stretch.
+    /// Its lanes, each with the items over the stretch.
     pub lanes: Vec<Lane>,
-    pub comp: Vec<CompSeg>,
-    pub comps: Vec<Comp>,
     /// The curves of its automation lanes over the stretch.
     pub automation: Vec<(AutoId, Vec<AutoPoint>)>,
 }
@@ -321,39 +318,8 @@ pub fn take(t: &Txn, a: f64, b: f64) -> RangeClip {
             .iter()
             .map(|lane| Lane { items: lane.items.iter().filter_map(|i| piece(i, a, b)).collect(), ..lane.clone() })
             .collect();
-        let held: BTreeSet<ItemId> = lanes.iter().flat_map(|l| l.items.iter().map(|i| i.id)).collect();
-        let comp = track
-            .comp
-            .iter()
-            .filter(|seg| seg.end > a + NEAR && seg.start < b - NEAR)
-            .map(|seg| CompSeg {
-                start: seg.start.max(a) - a,
-                end: seg.end.min(b) - a,
-                fade: if seg.start < a - NEAR { COMP_FADE } else { seg.fade },
-                end_fade: if seg.end > b + NEAR { COMP_FADE } else { seg.end_fade },
-                ..*seg
-            })
-            .collect();
-        let comps = track
-            .comps
-            .iter()
-            .filter_map(|comp| {
-                let items: Vec<ItemId> = comp.items.iter().copied().filter(|id| held.contains(id)).collect();
-                let pieces = lanes.iter().flat_map(|l| &l.items).filter(|i| items.contains(&i.id));
-                let (start, end) = pieces.fold((f64::INFINITY, f64::NEG_INFINITY), |(s, e), i| (s.min(i.start), e.max(i.end())));
-                let mut out = Comp { start, end, items, ..comp.clone() };
-                if comp.start < a - NEAR {
-                    out.fade_in.len = 0.0;
-                }
-                if comp.end > b + NEAR {
-                    out.fade_out.len = 0.0;
-                }
-                out.fit_fades();
-                (!out.items.is_empty()).then_some(out)
-            })
-            .collect();
         let automation = track.automation.lanes.iter().map(|l| (l.id, l.slice(a, b))).collect();
-        tracks.push(TrackClip { track: track.id, name: track.props.name.clone(), lanes, comp, comps, automation });
+        tracks.push(TrackClip { track: track.id, name: track.props.name.clone(), lanes, automation });
     }
     let master = project.props.master.automation.lanes.iter().map(|l| (l.id, l.slice(a, b))).collect();
     RangeClip { len: b - a, tempo: slice, sections: sections.collect(), tracks, master }
@@ -403,8 +369,6 @@ struct Spliced {
     lanes: Vec<Lane>,
     /// Lanes of the clip that the track no longer has: put in at the bottom.
     new_lanes: Vec<Lane>,
-    comp: Vec<CompSeg>,
-    comps: Vec<Comp>,
     automation: moody_model::Automation,
 }
 
@@ -478,11 +442,7 @@ fn splice_holding(t: &mut Txn, at: f64, cut: f64, clip: Option<&RangeClip>, hold
             let fx = |x: &moody_model::Automation| x.lanes.iter().filter(|l| l.target.in_chain()).cloned().collect::<Vec<_>>();
             fx(a) == fx(b)
         };
-        let content = new.lanes != track.lanes
-            || !new.new_lanes.is_empty()
-            || new.comp != track.comp
-            || new.comps != track.comps
-            || !same_fx(&new.automation, &track.automation);
+        let content = new.lanes != track.lanes || !new.new_lanes.is_empty() || !same_fx(&new.automation, &track.automation);
         if track.props.freeze.is_some() && content {
             frozen.push(track.props.name.clone());
         }
@@ -573,25 +533,20 @@ fn splice_track(
     taken: &mut BTreeSet<ItemId>,
     lane_ids: &mut BTreeSet<LaneId>,
 ) -> Spliced {
-    let end = at + cut;
-    let by = len - cut;
-    // Which pieces each old item became, and which item of the clip became which.
-    let mut became: BTreeMap<ItemId, Vec<ItemId>> = BTreeMap::new();
-    let mut pasted: BTreeMap<ItemId, ItemId> = BTreeMap::new();
-    let mut lane_map: BTreeMap<LaneId, LaneId> = BTreeMap::new();
+    // The lanes of the clip that the track still has.
+    let mut kept: BTreeSet<LaneId> = BTreeSet::new();
     let fresh = |id: ItemId, taken: &mut BTreeSet<ItemId>| {
         let id = if taken.contains(&id) { ItemId::new() } else { id };
         taken.insert(id);
         id
     };
-    let put_items = |lane: Option<&Lane>, taken: &mut BTreeSet<ItemId>, pasted: &mut BTreeMap<ItemId, ItemId>| -> Vec<Item> {
+    let put_items = |lane: Option<&Lane>, taken: &mut BTreeSet<ItemId>| -> Vec<Item> {
         let Some(lane) = lane else { return Vec::new() };
         lane.items
             .iter()
             .map(|i| {
                 let mut item = i.clone();
                 item.id = fresh(i.id, taken);
-                pasted.insert(i.id, item.id);
                 item.start += at;
                 renumber(&mut item, &bars.clip);
                 item
@@ -599,131 +554,42 @@ fn splice_track(
             .collect()
     };
     let mut lanes = Vec::with_capacity(track.lanes.len());
-    for (n, lane) in track.lanes.iter().enumerate() {
-        let from_clip =
-            part.and_then(|p| if n == 0 { p.lanes.first() } else { p.lanes.iter().skip(1).find(|l| l.id == lane.id) });
+    for lane in &track.lanes {
+        let from_clip = part.and_then(|p| p.lanes.iter().find(|l| l.id == lane.id));
         if let Some(c) = from_clip {
-            lane_map.insert(c.id, lane.id);
+            kept.insert(c.id);
         }
         // A click region over the place stretches over a gap that nothing is put in.
         let stretch = cut <= NEAR && from_clip.is_none_or(|l| l.items.is_empty());
         let mut items = Vec::with_capacity(lane.items.len());
         for item in &lane.items {
-            let pieces = cut_item(item, at, cut, len, stretch, bars, taken);
-            became.insert(item.id, pieces.iter().map(|i| i.id).collect());
-            items.extend(pieces);
+            items.extend(cut_item(item, at, cut, len, stretch, bars, taken));
         }
         if pasting {
-            items.extend(put_items(from_clip, taken, &mut pasted));
+            items.extend(put_items(from_clip, taken));
         }
         items.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
         lanes.push(Lane { items: join_clicks(items), ..lane.clone() });
     }
-    // Take lanes of the clip that the track no longer has come back at the bottom.
+    // Lanes of the clip that the track no longer has come back at the bottom.
     let mut new_lanes = Vec::new();
-    for c in part.map_or(&[][..], |p| &p.lanes[1.min(p.lanes.len())..]) {
-        if lane_map.contains_key(&c.id) || c.items.is_empty() {
+    for c in part.map_or(&[][..], |p| &p.lanes[..]) {
+        if kept.contains(&c.id) || c.items.is_empty() {
             continue;
         }
         let id = if lane_ids.contains(&c.id) { LaneId::new() } else { c.id };
         lane_ids.insert(id);
-        lane_map.insert(c.id, id);
-        let mut items = put_items(Some(c), taken, &mut pasted);
+        let mut items = put_items(Some(c), taken);
         items.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
         new_lanes.push(Lane { id, items, ..c.clone() });
     }
-
-    // The comp: what it says over the edit goes, the rest moves; the clip's goes in.
-    let mut comp: Vec<CompSeg> = Vec::new();
-    for seg in &track.comp {
-        if seg.end <= at + NEAR {
-            comp.push(*seg);
-        } else if seg.start >= end - NEAR {
-            comp.push(CompSeg { start: seg.start + by, end: seg.end + by, ..*seg });
-        } else if seg.start < at - NEAR && seg.end > end + NEAR && len <= NEAR {
-            // The cut is inside it: it closes up around it.
-            comp.push(CompSeg { end: seg.end + by, ..*seg });
-        } else {
-            if seg.start < at - NEAR {
-                comp.push(CompSeg { end: at, end_fade: COMP_FADE, ..*seg });
-            }
-            if seg.end > end + NEAR {
-                comp.push(CompSeg { start: at + len, end: seg.end + by, fade: COMP_FADE, ..*seg });
-            }
-        }
-    }
-    if let Some(p) = part {
-        for seg in &p.comp {
-            if let Some(lane) = lane_map.get(&seg.lane) {
-                comp.push(CompSeg { start: seg.start + at, end: seg.end + at, lane: *lane, ..*seg });
-            }
-        }
-    }
-    comp.sort_by(|a, b| a.start.total_cmp(&b.start));
-    moody_model::comp::tidy(&mut comp);
-
-    // Comps: their members are the pieces of their items; one the gap opens is cut in two.
-    let all: Vec<&Item> = lanes.iter().chain(&new_lanes).flat_map(|l| &l.items).collect();
-    let span = |items: &[ItemId]| {
-        let found = all.iter().filter(|i| items.contains(&i.id));
-        found.fold((f64::INFINITY, f64::NEG_INFINITY), |(s, e), i| (s.min(i.start), e.max(i.end())))
-    };
-    let mut comps = Vec::new();
-    for comp in &track.comps {
-        let members: Vec<ItemId> = comp.items.iter().flat_map(|id| became.get(id).cloned().unwrap_or_default()).collect();
-        let (left, right): (Vec<ItemId>, Vec<ItemId>) =
-            members.iter().partition(|id| all.iter().find(|i| i.id == **id).is_some_and(|i| i.start < at + len * 0.5 - NEAR));
-        let open = len > NEAR && !left.is_empty() && !right.is_empty();
-        let cut_in = |edge: f64| edge > at + NEAR && edge < end - NEAR;
-        let parts: Vec<(Vec<ItemId>, bool, bool)> = match open {
-            true => vec![(left, true, false), (right, false, true)],
-            false => vec![(members, true, true)],
-        };
-        for (n, (items, keeps_in, keeps_out)) in parts.into_iter().enumerate() {
-            if items.is_empty() {
-                continue;
-            }
-            let (start, end) = span(&items);
-            let mut out = Comp { id: if n == 0 { comp.id } else { CompId::new() }, start, end, items, ..comp.clone() };
-            if !keeps_in || cut_in(comp.start) {
-                out.fade_in = Fade { len: 0.0, ..comp.fade_in };
-            }
-            if !keeps_out || cut_in(comp.end) {
-                out.fade_out = Fade { len: 0.0, ..comp.fade_out };
-            }
-            out.fit_fades();
-            comps.push(out);
-        }
-    }
-    if let Some(p) = part {
-        for comp in &p.comps {
-            let items: Vec<ItemId> = comp.items.iter().filter_map(|id| pasted.get(id).copied()).collect();
-            if items.is_empty() {
-                continue;
-            }
-            let (start, end) = span(&items);
-            let id = if track.comps.iter().any(|c| c.id == comp.id) { CompId::new() } else { comp.id };
-            comps.push(Comp { id, start, end, items, ..comp.clone() });
-        }
-    }
-    comps.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
-    // Comps that would overlap are left to `comp::settle` to join; here they only touch.
-    comps.dedup_by(|b, a| {
-        if b.start < a.end - OVERLAP_MIN {
-            a.items.append(&mut b.items);
-            a.end = a.end.max(b.end);
-            true
-        } else {
-            false
-        }
-    });
 
     let mut automation = track.automation.clone();
     for lane in &mut automation.lanes {
         let curve = part.and_then(|p| p.automation.iter().find(|(id, _)| *id == lane.id)).map(|(_, c)| c.as_slice());
         lane.points = lane.spliced(at, cut, len, curve);
     }
-    Spliced { lanes, new_lanes, comp, comps, automation }
+    Spliced { lanes, new_lanes, automation }
 }
 
 /// What becomes of `item` when the `cut` seconds from `at` are replaced by `len`: as it was,
@@ -848,7 +714,7 @@ fn splice_sections(
     out
 }
 
-/// Writes a spliced track as edits: items, new lanes, comp, comps, automation.
+/// Writes a spliced track as edits: items, new lanes, automation.
 fn write_track(t: &mut Txn, id: TrackId, new: Spliced) -> Result<(), Error> {
     let track = t.project().track(id).expect("the track was just spliced").clone();
     let mut sets = Vec::new();
@@ -874,12 +740,6 @@ fn write_track(t: &mut Txn, id: TrackId, new: Spliced) -> Result<(), Error> {
     for lane in new.new_lanes {
         let index = t.project().track(id).map_or(1, |t| t.lanes.len());
         t.apply(Op::InsertLane { track: id, index, lane })?;
-    }
-    if new.comp != track.comp {
-        t.apply(Op::SetComp { track: id, comp: new.comp })?;
-    }
-    if new.comps != track.comps {
-        t.apply(Op::SetComps { track: id, comps: new.comps })?;
     }
     if new.automation != track.automation {
         t.apply(Op::SetAutomation { owner: AutoOwner::Track(id), automation: new.automation })?;

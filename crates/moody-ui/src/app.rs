@@ -40,7 +40,7 @@ pub(crate) const SPLIT: usize = 2;
 pub(crate) const GLUE: usize = 3;
 pub(crate) const ERASE: usize = 4;
 pub(crate) const MUTE: usize = 5;
-/// Draws what the comp plays, with swipes over take lanes. Nothing else can be drawn yet.
+/// Chooses what plays, with swipes and clicks on lanes; draws empty MIDI items.
 pub(crate) const DRAW: usize = 6;
 /// Stretches items by their edges and warp markers (D-10).
 pub(crate) const STRETCH: usize = 7;
@@ -335,9 +335,9 @@ pub struct App {
     /// The crossfade last clicked (by its earlier item) and when: a second click soon
     /// after cycles its shape.
     pub(crate) crossfade_click: Option<(moody_model::ItemId, f64)>,
-    /// The fade last clicked (of an item or a comp, and whether the one in) and when: a
+    /// The fade last clicked (of an item, and whether the one in) and when: a
     /// second click soon after cycles its shape.
-    pub(crate) fade_click: Option<(crate::timeline::FadeTarget, bool, f64)>,
+    pub(crate) fade_click: Option<(moody_model::ItemId, bool, f64)>,
     /// Where ⇧-click on a header extends the selection from.
     pub(crate) track_anchor: Option<TrackId>,
     pub(crate) machine: Machine,
@@ -656,6 +656,7 @@ impl App {
         if self.monitor_fx_action(id, &args) {
             return;
         }
+        self.share_settings();
         let args = self.with_settings(id, args);
         self.store_plugin_states();
         if id == "automation.add" {
@@ -663,6 +664,15 @@ impl App {
         }
         let result = self.session.run(id, args);
         self.settle(result, before);
+    }
+
+    /// Tells the session the settings it reads itself: how long an overlap is still a
+    /// crossfade where something lands (a recording, a choice of take).
+    pub(crate) fn share_settings(&mut self) {
+        let max = self.settings.num("crossfade_max");
+        if self.session.view().crossfade_max != max {
+            self.session.view_mut().crossfade_max = max;
+        }
     }
 
     /// `args` with the settings an action takes as arguments filled in: how long a
@@ -693,6 +703,7 @@ impl App {
             return;
         }
         let before = self.cursor();
+        self.share_settings();
         let args = self.with_settings(id, args);
         if !self.session.previewing() {
             self.rest = Some(self.session.project().clone());
@@ -1805,7 +1816,7 @@ impl App {
         if let Some(lane) = rename.lane {
             let current = self.session.project().lane(lane).map(|(_, l)| l.name.clone());
             if keep && !name.is_empty() && current.is_some_and(|current| current != name) {
-                self.act("take.rename", json!({ "lane": lane.to_string(), "name": name }));
+                self.act("lane.rename", json!({ "lane": lane.to_string(), "name": name }));
             }
             return;
         }
@@ -1862,7 +1873,7 @@ impl App {
             self.press = Press::None;
         } else {
             let selection = &self.session.view().selection;
-            let selected = !selection.items.is_empty() || !selection.comps.is_empty() || !selection.tracks.is_empty();
+            let selected = !selection.items.is_empty() || !selection.tracks.is_empty();
             self.act(if selected || self.session.view().range.is_none() { "select.none" } else { "range.clear" }, Value::Null);
         }
     }
@@ -2654,6 +2665,7 @@ impl App {
             ctx.set_visuals(self.theme.visuals());
         }
         self.first_frames();
+        self.share_settings();
         self.sync(ctx);
         // Nothing here is worked by keyboard focus, and Tab must not hand it to a label
         // of the tool bar, where Space and Enter would then press it.

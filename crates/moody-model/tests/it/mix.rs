@@ -5,7 +5,7 @@ use moody_model::*;
 
 /// A document as Moody wrote it before the mix: no fx, sends, polarity or master.
 const BEFORE_THE_MIX: &str = r#"{
-  "format": 5,
+  "format": 6,
   "record_rate": null,
   "sources": [],
   "tempo": {

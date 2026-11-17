@@ -80,7 +80,7 @@ const FORMAT_4: &str = r##"{
 #[test]
 fn a_document_from_before_one_timeline_is_refused_in_words() {
     let Err(Error::Format(why)) = Project::from_json(FORMAT_4) else { panic!("it was read") };
-    assert_eq!(why, "it is in format 4, from before a project was one timeline; this Moody reads format 5 and later");
+    assert_eq!(why, "it is in format 4, from before takes were lanes without a comp; this Moody reads format 6 and later");
     // Not by its shape alone: the format says so first, whatever is in it.
     let flat = Project::new().to_json().replacen(&format!("\"format\": {FORMAT}"), "\"format\": 4", 1);
     assert!(matches!(Project::from_json(&flat), Err(Error::Format(why)) if why.contains("format 4")));

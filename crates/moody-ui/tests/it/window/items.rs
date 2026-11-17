@@ -41,8 +41,9 @@ fn a_drag_snaps_to_the_grid_and_can_change_track() {
     assert!(rig.items(0).is_empty());
     let moved: Vec<f64> = rig.items(1).iter().map(|i| i.start).collect();
     // 120 bpm at 60 points per second: the grid is an eighth note, 0.25 s, so a drag of
-    // 1.15 s lands on 1.25 s.
-    assert_eq!(moved, [0.0, 1.25]);
+    // 1.15 s lands on 1.25 s. What it covers of the item there is cut and muted.
+    assert_eq!(moved, [0.0, 1.25, 1.25]);
+    assert_eq!(rig.heard(1), [(0.0, 1.25, 0), (1.25, 5.25, 1)]);
 }
 
 #[test]
@@ -223,7 +224,8 @@ fn g_and_the_glue_tool_undo_a_split() {
 fn an_alt_drag_places_a_copy_and_leaves_the_item() {
     let mut rig = Rig::new("alt-drag");
     let original = rig.items(0)[0].clone();
-    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 0, 0.6) + vec2(120.0, 0.0));
+    // Five seconds on, clear of the original: over it, a copy would land on it.
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 0, 0.6) + vec2(300.0, 0.0));
     rig.press(from, ALT);
     rig.move_to(from + vec2(60.0, 0.0), ALT);
     rig.move_to(to, ALT);
@@ -234,7 +236,7 @@ fn an_alt_drag_places_a_copy_and_leaves_the_item() {
     assert_eq!(items.len(), 2);
     assert!(items.contains(&original), "the original stays where it was");
     let copy = items.iter().find(|i| i.id != original.id).unwrap();
-    assert_eq!((copy.start, copy.len, copy.offset().unwrap(), copy.source()), (2.0, 4.0, 0.0, original.source()));
+    assert_eq!((copy.start, copy.len, copy.offset().unwrap(), copy.source()), (5.0, 4.0, 0.0, original.source()));
     assert_eq!(rig.app.session().view().selection.items, [copy.id].into());
     assert_eq!(rig.app.session().undo_title(), Some("Duplicate items"));
     rig.key(Key::Z, CMD);
@@ -258,7 +260,9 @@ fn the_alt_key_is_read_when_the_drag_starts() {
     rig.press(from, ALT);
     rig.move_to(to, NONE);
     rig.release(to, NONE);
-    assert_eq!((rig.items(0).len(), rig.items(1).len()), (1, 2));
+    // The copy lands on the second track's item, which is cut where the copy begins.
+    assert_eq!((rig.items(0).len(), rig.items(1).len()), (1, 3));
+    assert_eq!(rig.heard(1), [(0.0, 2.0, 0), (2.0, 6.0, 1)]);
 }
 
 #[test]
@@ -310,16 +314,24 @@ fn double_clicking_a_crossfade_cycles_its_shape_for_both_sides() {
 }
 
 #[test]
-fn moving_an_item_over_another_leaves_a_crossfade_of_the_setting() {
+fn moving_an_item_far_over_another_lands_it_and_within_the_setting_crossfades() {
     let mut rig = Rig::new("crossfade-drop");
     let first = rig.items(0)[0].id;
-    // Item two dragged up onto the first, with ⌘ so that nothing snaps.
+    // Item two dragged up onto the first, with ⌘ so that nothing snaps: what it covers is
+    // cut and muted, not trimmed away, and it lies on a lane of its own, which shows.
     let from = rig.at(2.0, 1, 0.6);
     rig.drag(from, rig.at(4.0, 0, 0.6), CMD);
-    let moved = rig.items(0).into_iter().find(|i| i.id != first).unwrap();
-    let under = item_of(&rig, first);
-    assert!((under.end() - (moved.start + 0.05)).abs() < 1e-6, "the item underneath is cut back to the 50 ms of the setting");
+    assert_eq!(rig.shape(0), [vec![(0.0, 2.0, true), (2.0, 4.0, false)], vec![(2.0, 6.0, true)]]);
+    assert_eq!(item_of(&rig, first).end(), 2.0);
     assert_eq!(rig.app.session().undo_title(), Some("Move items"));
+    assert!(rig.app.session().view().takes_shown.contains(&rig.tracks()[0].id));
+    rig.key(Key::Z, CMD);
+    // Up to the 50 ms of the setting it is a crossfade, on the lane it is on.
+    let pps = rig.app.layout().pps as f32;
+    let from = rig.at(2.0, 1, 0.6);
+    rig.drag(from, rig.at(2.0, 0, 0.6) + vec2(3.97 * pps, 0.0), CMD);
+    assert_eq!(rig.tracks()[0].lanes.len(), 1);
+    assert_eq!(rig.tracks()[0].lanes[0].crossfades().len(), 1);
 }
 
 #[test]
@@ -553,5 +565,6 @@ fn items_of_a_taller_track_are_hit_where_they_are_drawn() {
     rig.wait(1.0);
     rig.key(Key::Escape, NONE);
     rig.drag(rig.at(2.0, 0, 0.9), rig.at(2.0, 1, 0.5), CMD);
-    assert_eq!((rig.items(0).len(), rig.items(1).len()), (0, 2), "{:?}", rig.app.layout().rows);
+    // It lands on the item there, which is cut where it begins.
+    assert_eq!((rig.items(0).len(), rig.items(1).len()), (0, 3), "{:?}", rig.app.layout().rows);
 }

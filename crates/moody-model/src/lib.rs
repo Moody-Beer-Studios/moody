@@ -3,11 +3,11 @@
 
 pub mod automation;
 mod click;
-pub mod comp;
 pub mod devicemap;
 mod groups;
 mod id;
 mod key;
+pub mod lanes;
 pub mod midi;
 pub mod migrate;
 mod mix;
@@ -17,6 +17,7 @@ mod project;
 pub mod ripple;
 mod section;
 pub mod smf;
+pub mod takes;
 mod tempo;
 mod visibility;
 pub mod warp;
@@ -25,11 +26,11 @@ pub use automation::{
     AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, Automation, FADER_FLOOR_DB, FADER_TOP_DB, Law, fader_db, fader_pos,
 };
 pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
-pub use comp::{COMP_FADE, Comp, CompSeg, Crossfade, Envelope, OVERLAP_MIN, Piece, Region};
 pub use devicemap::{Controller, ControllerKind, DeviceMap, ProgramName};
 pub use groups::EditGroup;
-pub use id::{AutoId, CompId, FxId, GroupId, ItemId, LaneId, SectionId, SendId, SetId, SourceId, TrackId};
+pub use id::{AutoId, FxId, GroupId, ItemId, LaneId, SectionId, SendId, SetId, SourceId, TrackId};
 pub use key::{Key, KeyChange, Scale, key_at_bar, set_key};
+pub use lanes::{Crossfade, OVERLAP_MIN, PUNCH_FADE, Piece};
 pub use midi::{Clip, Control, ControlKind, Midi, MidiIn, MidiOut, Note, PPQ};
 pub use mix::{ChannelFormat, FxKind, FxSlot, Master, Output, PluginFormat, Send, base64, reaches};
 pub use op::Op;
@@ -39,6 +40,7 @@ pub use project::{
     ProjectProps, Source, Timebase, Track, TrackProps, TrackSlot,
 };
 pub use section::{Section, region_at, section_rows};
+pub use takes::{Cut, Reach};
 pub use tempo::{BPM_RANGE, Signature, TempoMap, TempoPoint};
 pub use visibility::VisibilitySet;
 pub use warp::{MARKER_GAP, STRETCH_RANGE, Warp, WarpMarker};

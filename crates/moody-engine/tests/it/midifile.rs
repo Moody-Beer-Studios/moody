@@ -80,7 +80,8 @@ fn a_tracks_file_holds_what_its_instrument_hears() {
     let Content::Midi(midi) = &mut item.content else { unreachable!() };
     midi.offset = 0.5;
     Op::SetItem(item).apply(&mut keys.project).unwrap();
-    // Overlapping it: both play, MIDI does not crossfade.
+    // Overlapping it by half a second: MIDI does not crossfade, so the cut is in the middle
+    // of the overlap, and the note on the later item's start is picked up there.
     keys.item(Clip::new(vec![note(0, PPQ, 76, 50)], vec![cc(PPQ / 4, 64, 127)]), 3.0, 1.0);
 
     let project = &keys.project;
@@ -93,28 +94,34 @@ fn a_tracks_file_holds_what_its_instrument_hears() {
             (576, 960, 60, 50),                // 100 at −6 dB
             (576 + 1440, 1920 - 1440, 62, 45), // cut at the item's end (beat 2.6)
             (4800, 480, 74, 100),              // the trimmed item's second note
-            (5760, 960, 76, 50),               // the item over it
+            (6240, 480, 76, 50),               // the item over it, from the cut
         ]
     );
     let _ = keys.render(5.0);
     assert_eq!(heard(&keys), messages(&part), "the file holds what the instrument heard");
 }
 
+/// Puts a second take, of `clip` from 0 to 4 s, on a lane of its own under the track's
+/// first, and has it play from `from` to `to`, as a swipe does.
+fn second_take(keys: &mut Keys, clip: Clip, from: f64, to: f64) {
+    let tempo = keys.project.props.tempo.clone();
+    let track = keys.project.tracks.iter_mut().find(|t| t.id == keys.track).unwrap();
+    let mut lane = Lane::new("Take 2");
+    lane.items.push(Item { mute: true, ..Item::new_midi(clip, 0.0, 4.0) });
+    let id = lane.id;
+    track.lanes.push(lane);
+    let reach = Reach { secs: &|_| 0.0, tempo: &tempo, overhang: 0.0 };
+    track.activate(id, from, to, true, true, &reach);
+}
+
 #[test]
-fn a_comp_across_takes_exports_what_plays() {
+fn a_choice_across_takes_exports_what_plays() {
     let mut keys = Keys::new();
-    // The main lane plays C on every beat for 4 s, the take plays G; the comp takes the take
+    // The first lane plays C on every beat for 4 s, the take plays G; the take is chosen
     // from 1.2 s to 2.2 s (beats 2.4 to 4.4, between the notes).
     let beats = |pitch| Clip::new((0..8).map(|b| note(b * PPQ, PPQ / 4, pitch, 100)).collect(), vec![]);
     keys.item(beats(60), 0.0, 4.0);
-    {
-        let track = keys.project.tracks.iter_mut().find(|t| t.id == keys.track).unwrap();
-        let mut lane = Lane::new("Take 2");
-        lane.items.push(Item::new_midi(beats(67), 0.0, 4.0));
-        let id = lane.id;
-        track.lanes.push(lane);
-        track.comp = vec![CompSeg::new(id, 1.2, 2.2)];
-    }
+    second_take(&mut keys, beats(67), 1.2, 2.2);
     let tempo = keys.project.props.tempo.clone();
     let part = moody_engine::render::midifile::played(track_of(&keys), &tempo, 0.0, 4.0);
     let pitches: Vec<(i64, u8)> = part.notes.iter().map(|n| (n.at / PPQ, n.pitch)).collect();
@@ -122,10 +129,11 @@ fn a_comp_across_takes_exports_what_plays() {
     let _ = keys.render(4.0);
     assert_eq!(heard(&keys), messages(&part), "as the instrument heard it");
 
-    // A boundary on a note: it belongs to the lane that plays at its start, once, as in
+    // A cut on a note: it belongs to the piece that plays at its start, once, as in
     // playback.
     let track = keys.project.tracks.iter_mut().find(|t| t.id == keys.track).unwrap();
-    track.comp[0].start = 1.0;
+    let cut = *track.cuts().iter().find(|c| (c.at - 1.2).abs() < 1e-9).unwrap();
+    track.move_cut(cut.left, cut.right, 1.0, &Reach { secs: &|_| 0.0, tempo: &tempo, overhang: 0.0 });
     let part = moody_engine::render::midifile::played(track_of(&keys), &tempo, 0.0, 4.0);
     let at_two: Vec<u8> = part.notes.iter().filter(|n| n.at == 2 * PPQ).map(|n| n.pitch).collect();
     assert_eq!(at_two, vec![67]);
@@ -135,28 +143,21 @@ fn a_comp_across_takes_exports_what_plays() {
 }
 
 #[test]
-fn a_file_across_a_comp_boundary_holds_the_pickup_and_the_chase_the_instrument_hears() {
+fn a_file_across_a_cut_between_takes_holds_the_pickup_and_the_chase_the_instrument_hears() {
     let mut keys = Keys::new();
-    // Both takes hold the sustain pedal. The main lane plays C on every beat; the take plays
-    // G a little before beat 2 (1 s), inside the boundary's 20 ms pickup window, and sets
-    // the volume at its start, which the boundary chases.
+    // Both takes hold the sustain pedal. The first lane plays C on every beat; the take plays
+    // G a little before beat 2 (1 s), inside the cut's 20 ms pickup window, and sets
+    // the volume at its start, which the cut chases.
     let beats = Clip::new((0..8).map(|b| note(b * PPQ, PPQ / 4, 60, 100)).collect(), vec![cc(0, 64, 127)]);
     keys.item(beats, 0.0, 4.0);
-    {
-        let track = keys.project.tracks.iter_mut().find(|t| t.id == keys.track).unwrap();
-        let mut lane = Lane::new("Take 2");
-        let early = Clip::new(vec![note(2 * PPQ - 20, PPQ, 67, 100)], vec![cc(0, 64, 127), cc(0, 7, 90)]);
-        lane.items.push(Item::new_midi(early, 0.0, 4.0));
-        let id = lane.id;
-        track.lanes.push(lane);
-        track.comp = vec![CompSeg::new(id, 1.0, 2.2)];
-    }
+    let early = Clip::new(vec![note(2 * PPQ - 20, PPQ, 67, 100)], vec![cc(0, 64, 127), cc(0, 7, 90)]);
+    second_take(&mut keys, early, 1.0, 2.2);
     let tempo = keys.project.props.tempo.clone();
     let part = moody_engine::render::midifile::played(track_of(&keys), &tempo, 0.0, 4.0);
     let _ = keys.render(4.0);
     assert_eq!(messages(&part), heard(&keys), "the file holds what the instrument heard");
     let at_boundary: Vec<(u8, u8)> = part.notes.iter().filter(|n| n.at == 2 * PPQ).map(|n| (n.pitch, n.vel)).collect();
-    assert_eq!(at_boundary, vec![(67, 100)], "the early note is picked up on the boundary");
+    assert_eq!(at_boundary, vec![(67, 100)], "the early note is picked up on the cut");
     let pedal: Vec<u16> =
         part.controls.iter().filter(|c| c.at == 2 * PPQ && c.kind == ControlKind::Cc(64)).map(|c| c.value).collect();
     assert_eq!(pedal, vec![0, 127], "the pedal is lifted and pressed again");

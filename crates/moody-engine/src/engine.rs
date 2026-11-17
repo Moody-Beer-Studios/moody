@@ -97,7 +97,7 @@ pub struct Engine {
     channels: Option<u16>,
     stats: Arc<Stats>,
     doc: Option<Doc>,
-    /// The take lane being auditioned, if one is.
+    /// The lane that is heard alone, if one is.
     audition: Option<LaneId>,
     /// Tracks being recorded over, silent there; never part of the document.
     record_mute: Vec<RecordMute>,

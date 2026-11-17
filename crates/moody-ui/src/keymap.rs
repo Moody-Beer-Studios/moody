@@ -174,7 +174,7 @@ fn builtin() -> Vec<Bind> {
         ("cmd+1", "view.toggle_mixer", Value::Null),
         ("cmd+2", "view.toggle_editor", Value::Null),
         ("cmd+3", "render.panel", Value::Null),
-        ("t", "takes.toggle_all", Value::Null),
+        ("t", "lanes.toggle_all", Value::Null),
         ("a", "automation.toggle", Value::Null),
         ("s", "item.split_at_cursor", Value::Null),
         ("g", "item.glue", Value::Null),

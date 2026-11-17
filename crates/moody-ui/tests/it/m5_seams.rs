@@ -4,7 +4,7 @@
 //! and MIDI together; the Stretch tool on take rows; the status line full of M5's notices.
 
 use crate::rig::*;
-use crate::window::midi_takes::comp_midi;
+use crate::window::midi_takes::midi_takes;
 use eframe::egui::{Key, vec2};
 use moody_model::*;
 use serde_json::json;
@@ -164,16 +164,16 @@ fn hiding_the_track_of_the_edited_item_closes_it_and_a_frozen_track_s_notes_are_
 }
 
 #[test]
-fn the_editor_edits_the_notes_of_a_take_and_the_comp_plays_the_edit() {
+fn the_editor_edits_the_notes_of_a_take_and_the_track_plays_the_edit() {
     let mut rig = Rig::with_tracks("m5-editor-take", &["keys", "kick"]);
-    comp_midi(&mut rig, 0);
-    // Take 2 (from C4), which the comp plays from 1 to 2 s.
-    let take = rig.tracks()[0].lanes[2].items[0].id;
+    midi_takes(&mut rig, 0);
+    // Take 2's piece (from C4) that plays from 1 to 2 s.
+    let take = rig.tracks()[0].lanes[1].items[1].id;
     select(&mut rig, &[take]);
     rig.key(Key::Num2, CMD);
     rig.frame(vec![], NONE);
     assert_eq!(rig.app.editor_item(), Some(take));
-    assert_eq!(rig.editor().notes_at.len(), 8, "the take's own notes, not only those the comp plays");
+    assert_eq!(rig.editor().notes_at.len(), 2, "the notes in the piece");
     let tempo = rig.tempo();
     let heard = |rig: &Rig| -> Vec<u8> {
         let played = rig.tracks()[0].played_midi(None, &tempo);
@@ -183,8 +183,8 @@ fn the_editor_edits_the_notes_of_a_take_and_the_comp_plays_the_edit() {
     rig.key(Key::A, CMD);
     rig.key(Key::ArrowUp, SHIFT);
     assert_eq!(rig.undo_title().as_deref(), Some("Move notes"));
-    assert_eq!(heard(&rig), [74, 75], "an octave up, as the comp plays them");
-    assert_eq!(rig.tracks()[0].lanes[1].items[0].midi().unwrap().clip.notes[0].pitch, 48, "the other takes are as they were");
+    assert_eq!(heard(&rig), [74, 75], "an octave up, as the track plays them");
+    assert_eq!(rig.tracks()[0].lanes[0].items[0].midi().unwrap().clip.notes[0].pitch, 48, "the other takes are as they were");
 }
 
 #[test]
@@ -246,26 +246,23 @@ fn the_panels_of_the_lower_zone_take_turns_and_the_editor_has_the_keys_only_whil
 fn the_stretch_tool_works_on_a_take_in_its_row_as_on_any_item() {
     let mut rig = Rig::new("m5-stretch-take");
     rig.record(0, 1.0, 3.0);
-    let track = rig.tracks()[0].id;
-    rig.app.session_mut().view_mut().takes_shown.insert(track);
     rig.frame(vec![], NONE);
     rig.key(Key::Num8, NONE);
-    let take = rig.tracks()[0].lanes[2].items[0].clone();
+    let take = rig.tracks()[0].lanes[1].items[0].clone();
     // A click in the take's row adds a marker to the take; a drag on it moves it.
-    rig.click(rig.on_lane(2.0, 2, 0.5), NONE);
+    rig.click(rig.on_lane(2.0, 1, 0.5), NONE);
     assert_eq!(rig.undo_title().as_deref(), Some("Add warp marker"));
-    let markers = moody_core::warp::markers(&rig.tracks()[0].lanes[2].items[0]);
+    let markers = moody_core::warp::markers(&rig.tracks()[0].lanes[1].items[0]);
     assert_eq!(markers.len(), 1, "on the take under the pointer");
     let t = markers[0].0;
-    rig.drag(rig.on_lane(t, 2, 0.5), rig.on_lane(t + 0.25, 2, 0.5), CMD);
+    rig.drag(rig.on_lane(t, 1, 0.5), rig.on_lane(t + 0.25, 1, 0.5), CMD);
     assert_eq!(rig.undo_title().as_deref(), Some("Move warp marker"));
-    let now = rig.tracks()[0].lanes[2].items[0].clone();
+    let now = rig.tracks()[0].lanes[1].items[0].clone();
     assert!((now.source_at(t + 0.25).unwrap() - take.source_at(t).unwrap()).abs() < 0.02);
-    assert!(rig.tracks()[0].lanes[1].items[0].warp.is_empty(), "the other take is as it was");
-    // In the comp's row the tool takes hold of nothing: a take is warped in its own row.
-    let before = rig.app.session().project().clone();
+    assert!(rig.tracks()[0].lanes[0].items.iter().all(|i| i.warp.is_empty()), "the other take is as it was");
+    // In the track's own row the tool works on the piece that plays there: the same take.
     rig.click(rig.at(2.5, 0, 0.3), NONE);
-    assert!(*rig.app.session().project() == before);
+    assert_eq!(moody_core::warp::markers(&rig.tracks()[0].lanes[1].items[0]).len(), 2);
 }
 
 /// The test plug-ins' window with an instrument track of the test synth under the audio

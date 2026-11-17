@@ -428,7 +428,7 @@ fn nothing_hangs(sent: &[(u64, [u8; 3])]) {
 }
 
 #[test]
-fn a_comp_of_takes_on_a_port_track_sends_what_the_comp_plays_with_its_chase_and_no_note_left() {
+fn a_choice_of_takes_on_a_port_track_sends_what_plays_with_its_chase_and_no_note_left() {
     use moody_core::{RecordedMidi, Session, add_recordings_with_midi};
     use serde_json::json;
     // Take 1 holds a pedal and a note across 1 s; take 2 plays another note early of it.
@@ -445,20 +445,20 @@ fn a_comp_of_takes_on_a_port_track_sends_what_the_comp_plays_with_its_chase_and_
     let pedal = Control { at: PPQ / 2, ch: 0, kind: ControlKind::Cc(64), value: 127 };
     record(&mut s, Clip::new(vec![Note::new(PPQ, 2 * PPQ, 60, 100)], vec![pedal]));
     record(&mut s, Clip::new(vec![Note::new(2 * PPQ - 10, PPQ, 67, 90), Note::new(3 * PPQ, PPQ / 2, 72, 80)], vec![]));
-    // The comp plays take 1 up to 1 s, take 2 from there.
-    let first = s.project().track(track).unwrap().lanes[1].id.to_string();
-    s.run("comp.assign", json!({ "lane": first, "start": 0.0, "end": 1.0 })).unwrap();
+    // Take 1 plays up to 1 s, take 2 from there.
+    let first = s.project().track(track).unwrap().lanes[0].id.to_string();
+    s.run("lanes.activate", json!({ "lane": first, "start": 0.0, "end": 1.0 })).unwrap();
     let mut rig = Rig::of(s.project().clone(), track);
     let tempo = rig.project.props.tempo.clone();
     let played = rig.project.track(track).unwrap().played_midi(None, &tempo);
-    assert!(played.notes.iter().any(|n| n.cut) && played.controls.iter().any(|c| c.chased), "a boundary worth the name");
+    assert!(played.notes.iter().any(|n| n.cut) && played.controls.iter().any(|c| c.chased), "a cut worth the name");
     rig.swap();
     rig.send(Cmd::Play);
     let start = rig.now();
     rig.run(2.5);
     let sent = rig.sent();
     nothing_hangs(&sent);
-    // Every message the comp plays, on the port's channel, when it is heard (to the frame).
+    // Every message the track plays, on the port's channel, when it is heard (to the frame).
     let mut want: Vec<(f64, [u8; 3])> = Vec::new();
     for n in &played.notes {
         want.push((n.on, [0x92, n.note.pitch, n.vel]));

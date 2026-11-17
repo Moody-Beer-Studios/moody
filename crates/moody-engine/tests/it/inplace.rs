@@ -171,14 +171,13 @@ fn a_reverb_rings_on_in_the_rendered_take_and_the_song_sounds_as_before() {
     assert!((r.start - 0.5).abs() < 1e-9);
     assert!(r.len > 1.0 + 0.5, "the tail is in the take: {} s", r.len);
     assert!(r.len <= 1.0 + 10.0 + 1e-6, "at most ten seconds of tail");
-    // A take of the original, a take of the render, and the comp plays the render.
+    // The original where it was, muted; the render on a lane of its own, playing.
     let t = song.project.track(vox).unwrap();
-    assert_eq!(t.lanes.len(), 3);
-    assert!(t.lanes[0].items.is_empty(), "the main lane gave its item up");
-    assert_eq!(t.lanes[1].items[0].id, items[0], "the original is kept");
-    assert_eq!(t.lanes[2].name, "Rendered");
-    let heard: Vec<_> = t.pieces(None).into_iter().map(|p| p.item.id).collect();
-    assert_eq!(heard, vec![r.id], "the comp plays the rendered take alone");
+    assert_eq!(t.lanes.len(), 2);
+    assert!(t.lanes[0].items[0].id == items[0] && t.lanes[0].items[0].mute, "the original is kept");
+    assert_eq!(t.lanes[1].items[0].id, r.id);
+    let heard: Vec<_> = t.played(None).into_iter().map(|p| p.item.id).collect();
+    assert_eq!(heard, vec![r.id], "the rendered item plays alone");
 }
 
 #[test]
@@ -195,9 +194,9 @@ fn a_compressor_and_a_second_item_later_play_as_before() {
     });
     let rendered = same_after(&mut song, bass, &items[..1], 2.0);
     assert_eq!(rendered.len(), 1);
-    // The second item stays on the main lane, through the fx.
+    // The second item still plays where it was, through the fx.
     let t = song.project.track(bass).unwrap();
-    assert_eq!(t.lanes[0].items.iter().map(|i| i.id).collect::<Vec<_>>(), vec![items[1]]);
+    assert_eq!(t.lanes[0].items.iter().filter(|i| !i.mute).map(|i| i.id).collect::<Vec<_>>(), vec![items[1]]);
 }
 
 #[test]
@@ -250,7 +249,8 @@ fn a_tail_that_rings_over_the_next_item_takes_it_in() {
     let (diff, _) = residue(&before, &song.master(3.0));
     assert!(diff < 2e-6, "before and after differ by {diff}");
     let t = song.project.track(vox).unwrap();
-    assert_eq!(t.lanes[0].items.iter().map(|i| i.id).collect::<Vec<_>>(), vec![items[2]], "the far one stays");
+    let playing: Vec<_> = t.lanes[0].items.iter().filter(|i| !i.mute).map(|i| i.id).collect();
+    assert_eq!(playing, vec![items[2]], "the far one stays");
 }
 
 #[test]

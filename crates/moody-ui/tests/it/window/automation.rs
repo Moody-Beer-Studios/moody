@@ -210,20 +210,20 @@ fn the_header_steps_through_the_modes_and_says_which() {
 fn automation_rows_sit_under_take_lanes_and_neither_takes_the_others_presses() {
     let mut rig = Rig::new("auto-takes");
     rig.record(0, 1.0, 3.0);
-    rig.key(Key::T, NONE);
     let pan = rig.automate(0, "pan");
     let row = rig.auto_row(pan);
     // Under the take rows and the empty one for a new take.
     let takes = rig.tracks()[0].lanes.len();
     assert!(row.rect.top() >= rig.on_lane(0.0, takes, 1.0).y - 1.0, "{row:?}");
-    // A swipe on a take row still assigns the comp; a click on the automation row adds a
-    // point there and nothing to the comp.
+    // A swipe on a lane row still chooses; a click on the automation row adds a point
+    // there and changes nothing of what plays.
     rig.key(Key::Num7, NONE);
-    rig.swipe(rig.on_lane(1.2, 1, 0.5), rig.on_lane(2.0, 1, 0.5));
-    let comp = rig.comp(0);
+    rig.swipe(rig.on_lane(1.2, 0, 0.5), rig.on_lane(2.0, 0, 0.5));
+    let shape = rig.shape(0);
+    assert_eq!(rig.heard(0)[2], (1.25, 2.0, 0));
     rig.key(Key::Num7, NONE);
     rig.click(rig.on_auto(pan, 1.5, 0.5), NONE);
-    assert_eq!(rig.comp(0), comp);
+    assert_eq!(rig.shape(0), shape);
     assert_eq!(points_of(&rig, pan).len(), 1);
     let names = rig.texts_in(row.head);
     assert_eq!(names[0], "Pan");

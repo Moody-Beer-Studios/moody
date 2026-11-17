@@ -1,7 +1,7 @@
 //! Rendering items in place (D-12): what a track plays over the selected items, through
 //! its polarity and its own fx chain (as a freeze takes it: after the fx, before the fader,
 //! pan and sends, with the automation of its fx), with the tail that rings on after them,
-//! to a file that comes back as a new take. The rendered item is marked `rendered` and
+//! to a file that comes back as an item that lands where the items were. The rendered item is marked `rendered` and
 //! plays after the track's fx, not through them again, so the track sounds as it did and
 //! goes on doing so whatever is done to the fx later.
 //!
@@ -52,10 +52,9 @@ pub fn refusal(project: &Project, track: TrackId) -> Option<String> {
     }
 }
 
-/// What the track plays, as stretches of time, in order: its comp's pieces that are heard.
+/// What the track plays, as stretches of time, in order.
 fn heard(track: &Track) -> Vec<(f64, f64)> {
-    let mut out: Vec<(f64, f64)> =
-        track.pieces(None).into_iter().filter(|p| !p.item.mute).map(|p| (p.item.start, p.item.end())).collect();
+    let mut out: Vec<(f64, f64)> = track.played(None).into_iter().map(|p| (p.item.start, p.item.end())).collect();
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
 }
@@ -124,7 +123,7 @@ pub fn grow(track: &Track, runs: &[Run], lens: &[f64]) -> Option<Vec<Run>> {
 }
 
 /// What a rendered file depends on, as a short text: what a frozen file depends on (the
-/// track's lanes, comps, polarity, fx and their automation, the files it plays), and its
+/// track's lanes, polarity, fx and their automation, the files it plays), and its
 /// channel format. Two alike mean a render still fits the track.
 pub fn key(project: &Project, track: &Track) -> String {
     format!("{}/{:?}", freeze::key(project, track), track.props.format)
@@ -132,9 +131,8 @@ pub fn key(project: &Project, track: &Track) -> String {
 
 /// Whether a run holds only items rendered already, which a render would only copy.
 pub fn rendered_already(track: &Track, run: Run) -> bool {
-    let pieces = track.pieces(None);
-    let inside: Vec<_> =
-        pieces.iter().filter(|p| !p.item.mute && p.item.start < run.to - NEAR && p.item.end() > run.from + NEAR).collect();
+    let pieces = track.played(None);
+    let inside: Vec<_> = pieces.iter().filter(|p| p.item.start < run.to - NEAR && p.item.end() > run.from + NEAR).collect();
     !inside.is_empty() && inside.iter().all(|p| p.item.rendered)
 }
 

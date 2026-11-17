@@ -110,7 +110,7 @@ fn two_grouped_tracks_in_opposite_polarity_stay_silent_through_a_long_run_of_edi
         }
         let item = items[dice.below(items.len())].clone();
         let selection = &mut p.s.view_mut().selection;
-        (selection.items, selection.comps) = ([item.id].into(), Default::default());
+        selection.items = [item.id].into();
         let (action, args) = match dice.below(10) {
             0 | 1 => ("item.move_by", json!({ "seconds": dice.between(-0.5, 0.5) })),
             2 => ("item.trim_by", json!({ "start": dice.between(-0.2, 0.4), "end": dice.between(-0.4, 0.2) })),

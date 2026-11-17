@@ -1,6 +1,6 @@
-//! Takes and comps of audio through the actions the window runs, checked in the offline
-//! render: an edit that should change nothing that is heard renders to the same samples,
-//! and one that moves what is heard moves the samples.
+//! Takes of audio through the actions the window runs, checked in the offline render: what
+//! is chosen is what is heard, an edit that should change nothing that is heard renders to
+//! the same samples, and a cut that says nothing is not heard.
 
 use moody_core::{Recorded, Session, add_recordings};
 use moody_engine::{Audio, KernelCache, Media, Quality, compile, render};
@@ -36,43 +36,40 @@ impl Rig {
         Source { id, path: String::new(), hash: String::new(), rate: RATE, channels: 1, frames: frames as u64 }
     }
 
-    /// A recording from `from` to `until`, its file beginning at `from`.
+    /// A recording from `from` to `until`, its file beginning at the start of the song.
     fn record(&mut self, level: f32, from: f64, until: f64) -> ItemId {
         let source = self.source(level);
-        let take = Recorded { track: self.track, source, file_start: from, from, until };
+        let take = Recorded { track: self.track, source, file_start: 0.0, from, until };
         add_recordings(&mut self.s, vec![take]).unwrap()[0]
     }
 
-    /// An item on the main lane from `start`, `len` long, from the start of its source.
-    fn main_item(&mut self, level: f32, start: f64, len: f64) -> ItemId {
-        let source = self.source(level);
-        let item = Item::new(source.id, start, len, 0.0);
-        let (id, lane) = (item.id, self.track().lanes[0].id);
-        self.s
-            .edit("Add", |t| {
-                t.apply(Op::AddSource(source))?;
-                t.apply(Op::InsertItem { lane, item })
-            })
-            .unwrap();
-        id
+    /// Two takes from 0 to 10 s, at 0.1 and at 0.2, each on its lane: the second plays.
+    fn two_takes() -> Self {
+        let mut rig = Self::new();
+        rig.record(0.1, 0.0, 10.0);
+        rig.record(0.2, 0.0, 10.0);
+        rig
     }
 
     fn track(&self) -> &Track {
         self.s.project().track(self.track).unwrap()
     }
 
+    fn lane(&self, n: usize) -> String {
+        self.track().lanes[n].id.to_string()
+    }
+
     fn run(&mut self, action: &str, args: Value) {
         self.s.run(action, args).unwrap_or_else(|e| panic!("{action}: {e}"));
     }
 
-    fn select_comp(&mut self, n: usize) {
-        let comp = self.track().comps[n].id;
-        let selection = &mut self.s.view_mut().selection;
-        (selection.comps, selection.items) = ([comp].into(), Default::default());
+    fn swipe(&mut self, lane: usize, start: f64, end: f64) {
+        self.run("lanes.activate", json!({ "lane": self.lane(lane), "start": start, "end": end }));
     }
 
-    fn segs(&self) -> Vec<(f64, f64)> {
-        self.track().comp.iter().map(|seg| (seg.start, seg.end)).collect()
+    /// Each lane's items as (start, end, plays).
+    fn shape(&self) -> Vec<Vec<(f64, f64, bool)>> {
+        self.track().lanes.iter().map(|l| l.items.iter().map(|i| (i.start, i.end(), !i.mute)).collect()).collect()
     }
 
     /// The left channel of the first `secs` seconds.
@@ -87,6 +84,11 @@ fn frame(secs: f64) -> usize {
     (secs * RATE as f64).round() as usize
 }
 
+/// What a take at `level` holds at `secs` of the song.
+fn sample(level: f32, secs: f64) -> f32 {
+    level + frame(secs) as f32 / RATE as f32 * 0.01
+}
+
 /// The first frame at which `a` and `b` differ by more than `tolerance`, in seconds.
 fn differs(a: &[f32], b: &[f32], tolerance: f32) -> Option<f64> {
     assert_eq!(a.len(), b.len());
@@ -94,120 +96,113 @@ fn differs(a: &[f32], b: &[f32], tolerance: f32) -> Option<f64> {
 }
 
 #[test]
-fn a_split_comp_sounds_as_before_and_a_half_moved_takes_all_it_played_along() {
-    for at in [4.0, 6.0] {
-        let mut rig = Rig::new();
-        // Two takes, the second played whole.
-        rig.record(0.1, 0.0, 10.0);
-        rig.record(0.2, 0.0, 10.0);
-        assert_eq!(rig.segs(), [(0.0, 10.0)]);
-        let whole = rig.render(13.0);
-        rig.select_comp(0);
-        rig.run("item.split_at", json!({ "seconds": at }));
-        assert_eq!(rig.track().comps.len(), 2);
-        assert_eq!(differs(&whole, &rig.render(13.0), 0.0), None, "the split alone changes nothing that is heard");
-        rig.select_comp(1);
-        rig.run("item.move_by", json!({ "seconds": 2.0 }));
-        assert_eq!(rig.segs(), [(0.0, at), (at + 2.0, 12.0)], "each half plays all of its take");
-        let moved = rig.render(13.0);
-        // The edges of the halves ramp for a moment where the audio ran on before.
-        let ramp = frame(0.01);
-        let (cut, end) = (frame(at), frame(10.0));
-        assert_eq!(differs(&whole[..cut - ramp], &moved[..cut - ramp], 0.0), None, "the left half plays where it was");
-        assert!(moved[cut + ramp..frame(at + 2.0)].iter().all(|v| *v == 0.0), "nothing plays in the gap");
-        let (was, now) = (&whole[cut + ramp..end - ramp], &moved[frame(at + 2.0) + ramp..frame(12.0) - ramp]);
-        assert_eq!(differs(was, now, 0.0), None, "the right half plays 2 s later, all of it");
+fn a_stretch_chosen_on_the_other_lane_is_what_is_heard_there_and_nothing_else_changes() {
+    let mut rig = Rig::two_takes();
+    let last = rig.render(11.0);
+    assert!((last[frame(5.0)] - sample(0.2, 5.0)).abs() < 1e-6, "the last recording plays");
+    rig.swipe(0, 4.0, 6.0);
+    let chosen = rig.render(11.0);
+    for secs in [4.01, 5.0, 5.99] {
+        assert!((chosen[frame(secs)] - sample(0.1, secs)).abs() < 1e-6, "take 1 at {secs} s: {}", chosen[frame(secs)]);
     }
+    // Outside the stretch, but for the ramps at its ends, every sample is as it was.
+    let ramp = frame(0.002);
+    assert_eq!(differs(&last[..frame(4.0) - ramp], &chosen[..frame(4.0) - ramp], 0.0), None);
+    assert_eq!(differs(&last[frame(6.0) + ramp..], &chosen[frame(6.0) + ramp..], 0.0), None);
+    // Chosen back, the cuts heal and the render is the same to the sample (C-8).
+    rig.swipe(1, 4.0, 6.0);
+    assert_eq!(rig.shape(), [[(0.0, 10.0, false)], [(0.0, 10.0, true)]]);
+    assert_eq!(differs(&last, &rig.render(11.0), 0.0), None);
 }
 
-/// Two takes from 0 to 10 s in one comp, the second played from `from` to `to` and the
-/// main lane elsewhere, where it has one item from `start` to `end`.
-fn comp_with_a_main_item(from: f64, to: f64, start: f64, end: f64) -> Rig {
+#[test]
+fn a_cut_with_no_crossfade_is_sample_continuous_where_the_audio_carries_on() {
+    let mut rig = Rig::two_takes();
+    let whole = rig.render(11.0);
+    // The swipe cuts both lanes at 4 and 6 s; a click on the second take's piece between
+    // them makes it play again, and its lane stays in three pieces.
+    rig.swipe(0, 4.0, 6.0);
+    let under = rig.track().lanes[1].items[1].id;
+    rig.run("lanes.choose", json!({ "item": under.to_string() }));
+    assert_eq!(rig.shape()[1], [(0.0, 4.0, true), (4.0, 6.0, true), (6.0, 10.0, true)]);
+    assert_eq!(differs(&whole, &rig.render(11.0), 0.0), None, "the cuts at 4 and 6 s are not heard");
+    // A cut between two takes is a hard cut: a short ramp each side and nothing more.
+    rig.swipe(0, 4.0, 6.0);
+    let cut = rig.render(11.0);
+    let ramp = frame(0.002);
+    assert!((cut[frame(4.0) - ramp] - sample(0.2, 4.0 - 0.002)).abs() < 1e-6);
+    assert!((cut[frame(4.0) + ramp] - sample(0.1, 4.0 + 0.002)).abs() < 1e-6);
+    let dip = cut[frame(4.0) - ramp..frame(4.0) + ramp].iter().copied().fold(f32::INFINITY, f32::min);
+    assert!(dip < 0.05, "the two ramps meet near silence: {dip}");
+}
+
+#[test]
+fn a_crossfade_at_a_cut_is_both_pieces_over_the_overlap_and_a_cut_moved_moves_no_audio() {
+    let mut rig = Rig::two_takes();
+    rig.swipe(0, 4.0, 6.0);
+    let cut = *rig.track().cuts().iter().find(|c| (c.at - 4.0).abs() < 1e-9).unwrap();
+    let ends = json!({ "left": cut.left.to_string(), "right": cut.right.to_string() });
+    let mut fade = ends.clone();
+    fade["seconds"] = json!(0.2);
+    rig.run("lanes.set_cut_fade", fade);
+    let out = rig.render(11.0);
+    // Equal power: at the cut both are at the root of a half.
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let both = half * sample(0.2, 4.0) + half * sample(0.1, 4.0);
+    assert!((out[frame(4.0)] - both).abs() < 1e-4, "{} against {both}", out[frame(4.0)]);
+    assert!((out[frame(3.89)] - sample(0.2, 3.89)).abs() < 1e-6 && (out[frame(4.11)] - sample(0.1, 4.11)).abs() < 1e-6);
+    let step = out[frame(3.85)..frame(4.15)].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+    assert!(step < 1e-3, "no jump through the crossfade: {step}");
+    // Moved half a second later, with its crossfade: each take still plays its own time.
+    let mut moved = ends;
+    moved["to"] = json!(4.5);
+    rig.run("lanes.move_cut", moved);
+    let out = rig.render(11.0);
+    assert!((out[frame(4.2)] - sample(0.2, 4.2)).abs() < 1e-6, "the second take plays on to the cut");
+    assert!((out[frame(4.8)] - sample(0.1, 4.8)).abs() < 1e-6, "and the first from it, where it always was");
+}
+
+#[test]
+fn nothing_fills_where_a_piece_is_muted_and_unmuting_it_brings_it_back() {
+    let mut rig = Rig::two_takes();
+    rig.swipe(0, 4.0, 6.0);
+    let chosen = rig.render(11.0);
+    let piece = rig.track().lanes[0].items[1].id;
+    rig.s.view_mut().selection.items = [piece].into();
+    rig.run("item.toggle_mute", Value::Null);
+    let muted = rig.render(11.0);
+    let ramp = frame(0.002);
+    assert!(muted[frame(4.0) + ramp..frame(6.0) - ramp].iter().all(|v| *v == 0.0), "silence, whatever lies muted beneath");
+    assert!((muted[frame(3.0)] - sample(0.2, 3.0)).abs() < 1e-6 && (muted[frame(7.0)] - sample(0.2, 7.0)).abs() < 1e-6);
+    rig.run("item.toggle_mute", Value::Null);
+    assert_eq!(differs(&chosen, &rig.render(11.0), 0.0), None);
+}
+
+#[test]
+fn a_recording_over_a_crossfade_takes_its_reach_over() {
     let mut rig = Rig::new();
     rig.record(0.1, 0.0, 10.0);
-    rig.record(0.2, 0.0, 10.0);
-    let main = rig.track().lanes[0].id.to_string();
-    for (a, b) in [(0.0, from), (to, 10.0)] {
-        if b > a {
-            rig.run("comp.assign", json!({ "lane": main, "start": a, "end": b }));
-        }
-    }
-    assert_eq!(rig.segs(), [(from, to)]);
-    rig.main_item(0.5, start, end - start);
-    rig
-}
-
-/// Flattens the track's comp and says where the render then differs by more than
-/// `tolerance`, if it does.
-fn flatten_differs(rig: &mut Rig, tolerance: f32) -> Option<f64> {
-    let before = rig.render(11.0);
-    rig.s.view_mut().selection.tracks = [rig.track].into();
-    rig.run("comp.flatten", Value::Null);
-    assert!(!rig.track().has_takes());
-    differs(&before, &rig.render(11.0), tolerance)
-}
-
-#[test]
-fn flattening_keeps_the_comps_level_on_a_main_lane_item_that_played_whole_inside_it() {
-    let mut rig = comp_with_a_main_item(0.0, 4.0, 6.0, 8.0);
-    let comp = rig.track().comps[0].id.to_string();
-    rig.run("comp.set_gain", json!({ "comp": comp, "db": -6.0 }));
-    assert_eq!(flatten_differs(&mut rig, 1e-6), None, "the flattened comp sounds as the comp did");
-    let levels: Vec<f64> = rig.track().items().map(|i| i.gain_db).collect();
-    assert_eq!(levels, [-6.0, -6.0], "the take's piece and the main lane's item");
-}
-
-#[test]
-fn flattening_keeps_the_comps_fades_on_a_main_lane_item_that_played_whole_at_its_edge() {
-    // The comp's fade out lies on the main lane's item, which ends with the comp.
-    let mut rig = comp_with_a_main_item(0.0, 4.0, 6.0, 10.0);
-    let comp = rig.track().comps[0].id.to_string();
-    rig.run("comp.set_gain", json!({ "comp": comp, "db": -3.0 }));
-    rig.run("comp.set_fade_out", json!({ "comp": comp, "seconds": 2.0, "shape": "linear" }));
-    // A fade on an item replaces the 1.5 ms ramp at its edge, which the comp's fade was laid
-    // over: within that ramp, where the fade is all but silent, the two differ a little.
-    let ramp = 1e-3;
-    assert_eq!(flatten_differs(&mut rig, ramp), None, "the fade out is the item's now");
-    let fades: Vec<f64> = rig.track().items().map(|i| i.fade_out.len).collect();
-    assert!(fades[0] < 0.1 && fades[1] == 2.0, "on the last item that played in the comp, not on the take's: {fades:?}");
-    // And its fade in on one that begins with it.
-    let mut rig = comp_with_a_main_item(6.0, 10.0, 0.0, 4.0);
-    let comp = rig.track().comps[0].id.to_string();
-    rig.run("comp.set_fade_in", json!({ "comp": comp, "seconds": 1.5, "shape": "linear" }));
-    assert_eq!(flatten_differs(&mut rig, ramp), None, "the fade in is the item's now");
+    // A punch that ends 30 ms before the first take's piece begins again would leave a
+    // sliver; its end is within the crossfade's reach, and is taken for it.
+    rig.record(0.2, 4.0, 6.0);
+    rig.record(0.4, 3.98, 5.97);
+    let heard = rig.track().played(None);
+    assert!(heard.iter().all(|p| p.item.len > 0.1), "no sliver plays: {:?}", rig.shape());
+    let out = rig.render(11.0);
+    assert!((out[frame(5.0)] - sample(0.4, 5.0)).abs() < 1e-6);
+    assert!((out[frame(3.9)] - sample(0.1, 3.9)).abs() < 1e-6 && (out[frame(6.1)] - sample(0.1, 6.1)).abs() < 1e-6);
 }
 
 #[test]
 fn a_tempo_change_leaves_what_is_heard_of_takes_that_keep_their_time() {
     for bpm in [60.0, 200.0] {
-        let mut rig = Rig::new();
-        rig.record(0.1, 0.0, 10.0);
-        rig.record(0.2, 0.0, 10.0);
-        let first = rig.track().lanes[1].id.to_string();
-        rig.run("comp.assign", json!({ "lane": first, "start": 0.0, "end": 5.0 }));
-        rig.s.view_mut().selection.items = rig.track().take_items().map(|i| i.id).collect();
+        let mut rig = Rig::two_takes();
+        rig.swipe(0, 0.0, 5.0);
+        rig.s.view_mut().selection.items = rig.track().items().map(|i| i.id).collect();
         rig.run("item.set_timebase", json!({ "timebase": "absolute" }));
-        assert_eq!(rig.segs(), [(0.0, 5.0), (5.0, 10.0)]);
-        let before = rig.render(11.0);
+        let (before, shape) = (rig.render(11.0), rig.shape());
         rig.run("tempo.set", json!({ "bpm": bpm }));
-        assert_eq!(rig.segs(), [(0.0, 5.0), (5.0, 10.0)], "the boundary stays with the audio under it");
+        assert_eq!(rig.shape(), shape, "every piece stays where its audio is");
         assert_eq!(differs(&before, &rig.render(11.0), 0.0), None, "at {bpm} bpm the same is heard");
     }
-}
-
-#[test]
-fn a_boundary_between_a_take_that_keeps_its_time_and_a_musical_one_stays_with_the_first() {
-    let mut rig = Rig::new();
-    rig.record(0.1, 0.0, 10.0);
-    rig.record(0.2, 0.0, 10.0);
-    let first = rig.track().lanes[1].id.to_string();
-    rig.run("comp.assign", json!({ "lane": first, "start": 0.0, "end": 5.0 }));
-    rig.s.view_mut().selection.items = [rig.track().lanes[1].items[0].id].into();
-    rig.run("item.set_timebase", json!({ "timebase": "absolute" }));
-    let before = rig.render(11.0);
-    // The musical take starts on beat 0 and so stays where it is too; its end of the comp
-    // follows its beats and is cut back to its audio.
-    rig.run("tempo.set", json!({ "bpm": 60.0 }));
-    assert_eq!(rig.segs(), [(0.0, 5.0), (5.0, 10.0)]);
-    assert_eq!(differs(&before, &rig.render(11.0), 0.0), None);
 }

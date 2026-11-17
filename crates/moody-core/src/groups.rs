@@ -12,15 +12,15 @@
 //!   registry is not declared, so a new one has to say.
 //! - Afterwards `Snapshot::check` compares what the edit did on each track of the group:
 //!   items that lined up still line up, with the same fades, mute, direction, timebase and
-//!   the same change of offset; a piece made from one has its counterparts; comps that were
-//!   the same are the same. Anything else refuses the whole edit, naming the track, so an
+//!   the same change of offset; a piece made from one has its counterparts. Anything
+//!   else refuses the whole edit, naming the track, so an
 //!   edit is never made on some tracks of a group and not on others (a trim stopped by the
 //!   end of one track's file, say).
 //! - Snapping is the window's, done once on the item under the pointer; actions get a
 //!   distance or a place and give all the same.
 //!
 //! A counterpart is an item on another track of the group, on the lane at the same place
-//! (the main lane, take 1, …), that starts and ends within `NEAR` of it. A track with nothing
+//! (the first lane, the second, …), that starts and ends within `NEAR` of it. A track with nothing
 //! there takes no part. A track with something there that does not line up refuses the edit:
 //! cutting it to fit would split what was not split (P2), and leaving it would break phase.
 
@@ -28,7 +28,7 @@ use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, edit, has_tracks};
 use crate::args::{Args, Param};
 use crate::session::{Selection, Session, Txn, View};
-use moody_model::{Comp, CompId, CompSeg, EditGroup, Fade, Item, ItemId, Lane, LaneId, Op, Project, Timebase, Track, TrackId};
+use moody_model::{EditGroup, Fade, Item, ItemId, Lane, LaneId, Op, Project, Timebase, Track, TrackId};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 
@@ -43,19 +43,19 @@ const SUSPEND: &str = "suspend edit groups (⇧⌘G) to edit one track alone";
 pub(crate) enum Lock {
     /// Not an edit of items, or one each item keeps to itself (its gain, name, colour).
     Free,
-    /// Works on the selected items and comps; their counterparts are worked on too.
+    /// Works on the selected items; their counterparts are worked on too.
     Selection,
     /// Works on the selected tracks; the tracks of their groups are worked on too.
     Tracks,
-    /// Names what it works on in these arguments (ids of items, comps, lanes, tracks).
+    /// Names what it works on in these arguments (ids of items, lanes, tracks).
     Args(&'static [&'static str]),
 }
 
 use Lock::{Args as Ids, Free, Selection as Sel, Tracks};
 
 /// Every action and how it is locked. Free unless an item's place, length, content, fades
-/// or take structure could come apart from its counterparts'. Gain, comp level, names and
-/// transient sensitivity are each item's own: mics are balanced by their levels.
+/// or take structure could come apart from its counterparts'. Gain, names and transient
+/// sensitivity are each item's own: mics are balanced by their levels.
 const LOCKS: &[(&str, Lock)] = &[
     ("item.split_at_cursor", Sel),
     ("item.split_at", Sel),
@@ -79,19 +79,14 @@ const LOCKS: &[(&str, Lock)] = &[
     ("crossfade.set_length", Sel),
     ("crossfade.set_shape", Sel),
     ("crossfade.set", Ids(&["earlier"])),
-    ("comp.assign", Ids(&["lane"])),
-    ("comp.move_boundary", Ids(&["track"])),
-    ("comp.set_fade", Ids(&["track"])),
-    ("comp.flatten", Tracks),
-    ("comp.set_fade_in", Ids(&["comp"])),
-    ("comp.set_fade_out", Ids(&["comp"])),
-    ("comp.trim", Ids(&["comp"])),
-    ("comp.move", Ids(&["comp"])),
-    ("take.move_item", Ids(&["item", "lane", "track"])),
-    ("take.copy_item", Ids(&["item", "lane", "track"])),
-    ("take.move", Ids(&["lane"])),
-    ("take.toggle_mute", Ids(&["lane"])),
-    ("take.remove", Ids(&["lane"])),
+    ("lanes.activate", Ids(&["lane"])),
+    ("lanes.choose", Ids(&["item"])),
+    ("lanes.move_cut", Ids(&["left", "right"])),
+    ("lanes.set_cut_fade", Ids(&["left", "right"])),
+    ("lanes.clean_up", Tracks),
+    ("lane.move_item", Ids(&["item", "lane", "track"])),
+    ("lane.copy_item", Ids(&["item", "lane", "track"])),
+    ("lane.move", Ids(&["lane"])),
     ("item.add_warp_marker", Ids(&["item"])),
     ("item.move_warp_marker", Ids(&["item"])),
     ("item.remove_warp_marker", Ids(&["item"])),
@@ -148,9 +143,11 @@ const FREE: &[&str] = &[
     "item.even_out_levels",
     "item.rename",
     "item.set_transient_sensitivity",
-    "comp.set_gain",
-    "take.rename",
-    "take.audition",
+    "lane.rename",
+    "lane.audition",
+    // Showing and hiding lanes changes nothing in the document.
+    "lanes.toggle",
+    "lanes.toggle_all",
 ];
 
 fn has_groups(s: &Session) -> bool {
@@ -206,8 +203,7 @@ fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= NEAR
 }
 
-/// The item on `track`'s lane at `lane` (counted with the main lane as 0) lined up with
-/// `item`.
+/// The item on `track`'s lane at `lane` (counted from 0) lined up with `item`.
 fn counterpart<'a>(track: &'a Track, lane: usize, item: &Item) -> Found<&'a Item> {
     let Some(lane) = track.lanes.get(lane) else {
         return if track.items().any(|i| overlaps(i.start, i.end(), item.start, item.end())) && lane > 0 {
@@ -236,17 +232,6 @@ fn overlaps(a0: f64, a1: f64, b0: f64, b1: f64) -> bool {
     a1.min(b1) - a0.max(b0) > NEAR
 }
 
-/// The comp on `track` lined up with `comp`.
-fn counterpart_comp<'a>(track: &'a Track, comp: &Comp) -> Found<&'a Comp> {
-    if let Some(found) = track.comps.iter().find(|c| same(c.start, comp.start) && same(c.end, comp.end)) {
-        return Found::Same(found);
-    }
-    match track.items().any(|i| overlaps(i.start, i.end(), comp.start, comp.end)) {
-        true => Found::Mismatch,
-        false => Found::Nothing,
-    }
-}
-
 fn place_of(track: &Track, lane: LaneId) -> usize {
     track.lanes.iter().position(|l| l.id == lane).unwrap_or(0)
 }
@@ -263,12 +248,11 @@ fn mismatch(project: &Project, member: TrackId, of: TrackId) -> Error {
     ))
 }
 
-/// What a selection reaches through the groups: the counterparts of its items and comps,
-/// and for each counterpart item the selected one it stands beside.
+/// What a selection reaches through the groups: the counterparts of its items, and for
+/// each counterpart item the selected one it stands beside.
 #[derive(Clone, Debug, Default)]
 pub struct Reach {
     pub(crate) items: BTreeSet<ItemId>,
-    pub(crate) comps: BTreeSet<CompId>,
     pub(crate) leader: HashMap<ItemId, ItemId>,
 }
 
@@ -288,8 +272,7 @@ fn reach(project: &Project, groups: &[Group], selection: &Selection, strict: boo
             .flat_map(|(n, l)| l.items.iter().map(move |i| (n, i)))
             .filter(|(_, i)| selection.items.contains(&i.id))
             .collect();
-        let comps: Vec<&Comp> = own.comps.iter().filter(|c| selection.comps.contains(&c.id)).collect();
-        if items.is_empty() && comps.is_empty() {
+        if items.is_empty() {
             continue;
         }
         for other in others {
@@ -306,14 +289,6 @@ fn reach(project: &Project, groups: &[Group], selection: &Selection, strict: boo
                     Found::Mismatch => {}
                 }
             }
-            for comp in &comps {
-                match counterpart_comp(other, comp) {
-                    Found::Same(found) => _ = reach.comps.insert(found.id),
-                    Found::Nothing => {}
-                    Found::Mismatch if strict => return Err(mismatch(project, other.id, own.id)),
-                    Found::Mismatch => {}
-                }
-            }
         }
     }
     Ok(reach)
@@ -321,7 +296,7 @@ fn reach(project: &Project, groups: &[Group], selection: &Selection, strict: boo
 
 impl Session {
     /// The selection as the window shows it: with the counterparts of the selected items
-    /// and comps on the other tracks of their edit groups, which a locked edit works on too.
+    /// on the other tracks of their edit groups, which a locked edit works on too.
     pub fn group_selection(&self) -> Selection {
         let mut selection = self.view().selection.clone();
         let groups = active(self.project(), self.view());
@@ -330,7 +305,6 @@ impl Session {
         }
         if let Ok(reach) = reach(self.project(), &groups, &selection, false) {
             selection.items.extend(reach.items);
-            selection.comps.extend(reach.comps);
         }
         selection
     }
@@ -360,7 +334,7 @@ pub(crate) fn run(
         Free => f(t, args),
         Sel => {
             let reach = reach(t.project(), &groups, &t.view.selection, true)?;
-            if reach.items.is_empty() && reach.comps.is_empty() {
+            if reach.items.is_empty() {
                 return f(t, args);
             }
             let before = Snapshot::of(t.project(), &groups);
@@ -397,14 +371,9 @@ pub(crate) fn run(
                 return f(t, args);
             }
             let before = Snapshot::of(t.project(), &groups);
-            // What MIDI has not got (a comp's fades) is passed over on the MIDI tracks of
-            // a group, as a fade is on the MIDI items of a selection; refused when none
-            // of the group's tracks has it.
-            let mut passed: Option<Error> = None;
             for (n, raw) in runs.into_iter().enumerate() {
                 let args = Args::parse(def.params, &raw).map_err(|why| Error::Args { action: def.id, why })?;
                 match f(t, &args) {
-                    Err(Error::Refused(why)) if why == crate::midi::NO_COMP_FADES => passed = Some(Error::Refused(why)),
                     // Refused on a counterpart (a warp marker on the notes of a trigger
                     // beside its mics): say which track, since it is not the one edited.
                     Err(Error::Refused(why)) if n > 0 => {
@@ -414,9 +383,6 @@ pub(crate) fn run(
                     other => other?,
                 }
             }
-            if let Some(refusal) = passed.filter(|_| before.unchanged(t.project())) {
-                return Err(refusal);
-            }
             before.check(t.project())?;
             before.say_hidden(t);
             Ok(())
@@ -424,15 +390,14 @@ pub(crate) fn run(
     }
 }
 
-/// The track of the first thing `raw` names in `names` (an item, a comp, a lane, a track).
+/// The track of the first thing `raw` names in `names` (an item, a lane, a track).
 fn home_of(project: &Project, raw: &Value, names: &[&str]) -> Option<TrackId> {
     names.iter().find_map(|name| {
         let id = raw.get(name).and_then(Value::as_str)?;
         let item = id.parse::<ItemId>().ok().and_then(|id| project.item(id)).map(|f| f.track.id);
-        let comp = || id.parse::<CompId>().ok().and_then(|id| project.comp(id)).map(|(t, _)| t.id);
         let lane = || id.parse::<LaneId>().ok().and_then(|id| project.lane(id)).map(|(t, _)| t.id);
         let track = || id.parse::<TrackId>().ok().filter(|id| project.track(*id).is_some());
-        item.or_else(comp).or_else(lane).or_else(track)
+        item.or_else(lane).or_else(track)
     })
 }
 
@@ -445,7 +410,6 @@ fn mapped(project: &Project, groups: &[Group], raw: &Value, names: &[&str]) -> R
     // What is named, and on which track.
     enum Named<'a> {
         Item(usize, &'a Item),
-        Comp(&'a Comp),
         Lane(usize),
         Track,
     }
@@ -456,10 +420,6 @@ fn mapped(project: &Project, groups: &[Group], raw: &Value, names: &[&str]) -> R
             && let Some(found) = project.item(id)
         {
             named.push((name, found.track.id, Named::Item(place_of(found.track, found.lane.id), found.item)));
-        } else if let Ok(id) = id.parse::<CompId>()
-            && let Some((track, comp)) = project.comp(id)
-        {
-            named.push((name, track.id, Named::Comp(comp)));
         } else if let Ok(id) = id.parse::<LaneId>()
             && let Some((track, lane)) = project.lane(id)
         {
@@ -490,11 +450,6 @@ fn mapped(project: &Project, groups: &[Group], raw: &Value, names: &[&str]) -> R
                     Found::Nothing => continue 'members,
                     Found::Mismatch => return Err(mismatch(project, *member, home)),
                 },
-                Named::Comp(comp) => match counterpart_comp(track, comp) {
-                    Found::Same(found) => found.id.to_string(),
-                    Found::Nothing => continue 'members,
-                    Found::Mismatch => return Err(mismatch(project, *member, home)),
-                },
                 Named::Lane(lane) => match track.lanes.get(*lane) {
                     Some(found) => found.id.to_string(),
                     // A track with no takes takes no part in what is done to takes.
@@ -507,7 +462,7 @@ fn mapped(project: &Project, groups: &[Group], raw: &Value, names: &[&str]) -> R
                         )));
                     }
                 },
-                // A track named is named for its takes and comps (`comp.move_boundary`).
+                // A track named is named for its takes.
                 Named::Track if track.lanes.len() == 1 => continue 'members,
                 Named::Track => member.to_string(),
             };
@@ -528,13 +483,11 @@ struct Snapshot {
 struct Held {
     name: String,
     lanes: Vec<Lane>,
-    comp: Vec<CompSeg>,
-    comps: Vec<Comp>,
 }
 
 impl Held {
     fn of(track: &Track) -> Held {
-        Held { name: track.props.name.clone(), lanes: track.lanes.clone(), comp: track.comp.clone(), comps: track.comps.clone() }
+        Held { name: track.props.name.clone(), lanes: track.lanes.clone() }
     }
 }
 
@@ -570,55 +523,14 @@ fn heard(item: &Item) -> (Fade, Fade, bool, bool, bool, Timebase) {
     (item.fade_in, item.fade_out, item.mute, item.reversed, item.varispeed, item.timebase)
 }
 
-/// A track's comps as they must match those of the rest of its group: by lane place.
-/// A track's comp ranges (by lane place), its comps and its lanes' mutes.
-type CompShape = (Vec<(f64, f64, usize, Fade, Fade)>, Vec<(f64, f64, Fade, Fade)>, Vec<bool>);
-
-fn comp_shape(held: &Held) -> CompShape {
-    let place = |lane: LaneId| held.lanes.iter().position(|l| l.id == lane).unwrap_or(usize::MAX);
-    let segs = held.comp.iter().map(|s| (s.start, s.end, place(s.lane), s.fade, s.end_fade)).collect();
-    let comps = held.comps.iter().map(|c| (c.start, c.end, c.fade_in, c.fade_out)).collect();
-    (segs, comps, held.lanes.iter().map(|l| l.mute).collect())
-}
-
-/// Which of a track's comps are of MIDI takes only: they have no fades to compare
-/// (`takes::midi_comp`).
-fn midi_comps(held: &Held) -> Vec<bool> {
-    let takes = || held.lanes.iter().skip(1).flat_map(|l| &l.items);
-    let midi = |c: &Comp| {
-        let mut own = takes().filter(|i| c.items.contains(&i.id)).peekable();
-        own.peek().is_some() && own.all(Item::is_midi)
-    };
-    held.comps.iter().map(midi).collect()
-}
-
-fn same_shape(a: &Held, b: &Held) -> bool {
-    let (sa, ca, ma) = comp_shape(a);
-    let (sb, cb, mb) = comp_shape(b);
-    let fades = |x: &Fade, y: &Fade| same(x.len, y.len) && x.shape == y.shape && same(x.bend, y.bend);
-    sa.len() == sb.len()
-        && ca.len() == cb.len()
-        && ma == mb
-        && sa
-            .iter()
-            .zip(&sb)
-            .all(|(x, y)| same(x.0, y.0) && same(x.1, y.1) && x.2 == y.2 && fades(&x.3, &y.3) && fades(&x.4, &y.4))
-        && ca.iter().zip(&cb).zip(midi_comps(a).iter().zip(midi_comps(b))).all(|((x, y), (mx, my))| {
-            // A comp of MIDI takes has no fades: beside audio only its place is compared.
-            same(x.0, y.0) && same(x.1, y.1) && (*mx || my || (fades(&x.2, &y.2) && fades(&x.3, &y.3)))
-        })
-}
-
 impl Snapshot {
     /// Says how many hidden tracks the edit changed through their groups, as a time edit
     /// does: phase comes before sight, so they were edited, and the user should know.
     fn say_hidden(&self, t: &mut Txn) {
         let project = t.project();
         let hidden = t.view.hidden_tracks(project);
-        let changed = hidden
-            .iter()
-            .filter(|track| self.tracks.get(&track.id).is_some_and(|was| was.lanes != track.lanes || was.comp != track.comp))
-            .count();
+        let changed =
+            hidden.iter().filter(|track| self.tracks.get(&track.id).is_some_and(|was| was.lanes != track.lanes)).count();
         let said = match changed {
             0 => return,
             1 => "1 hidden track changed too".to_string(),
@@ -628,13 +540,6 @@ impl Snapshot {
             Some(note) if !note.is_empty() => format!("{note}; {said}"),
             _ => said,
         });
-    }
-
-    /// Whether nothing of the tracks it holds was changed.
-    fn unchanged(&self, project: &Project) -> bool {
-        self.tracks.iter().all(|(id, was)| {
-            project.track(*id).is_some_and(|t| t.lanes == was.lanes && t.comp == was.comp && t.comps == was.comps)
-        })
     }
 
     fn of(project: &Project, groups: &[Group]) -> Snapshot {
@@ -709,28 +614,15 @@ impl Snapshot {
                             && same(i.len, item.len)
                             && (!heard_alike || same_heard(i, item))
                     });
-                    // Notes do not crossfade, so a flattened MIDI comp is one item where
-                    // the audio beside it is a piece for each take: it lines up by
-                    // reaching over them.
+                    // Notes do not crossfade, so a MIDI item may be one where the audio
+                    // beside it is a piece for each take: it lines up by reaching over
+                    // them.
                     let covered = !item.is_midi()
                         && fresh.iter().any(|(o, l, i)| {
                             o == other && l == lane && i.is_midi() && i.start <= item.start + NEAR && i.end() >= item.end() - NEAR
                         });
                     if !lined && !covered {
                         return refuse(*other);
-                    }
-                }
-            }
-            // Comps that were the same stay the same.
-            for (n, a) in group.tracks.iter().enumerate() {
-                for b in &group.tracks[n + 1..] {
-                    let (Some(wa), Some(wb), Some(na), Some(nb)) =
-                        (self.tracks.get(a), self.tracks.get(b), now.get(a), now.get(b))
-                    else {
-                        continue;
-                    };
-                    if wa.lanes.len() > 1 && same_shape(wa, wb) && !same_shape(na, nb) {
-                        return refuse(*b);
                     }
                 }
             }
@@ -890,7 +782,7 @@ mod tests {
             ["cursor.", "range.", "select.", "tempo.", "section.", "marker.", "track.", "click.", "automation.", "set.", "fx."]
                 .iter()
                 // Notes are an item's content, each item its own (a layered synth's parts differ).
-                .chain(&["send.", "master.", "transients.", "takes.", "group.", "edit.", "transport.", "view.", "note.", "key."])
+                .chain(&["send.", "master.", "transients.", "group.", "edit.", "transport.", "view.", "note.", "key."])
                 .any(|prefix| id.starts_with(prefix))
         };
         let undeclared: Vec<&str> = crate::actions::standard()

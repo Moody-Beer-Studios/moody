@@ -9,8 +9,7 @@ use moody_model::{Item, Op};
 
 pub(crate) fn actions() -> Vec<ActionDef> {
     vec![edit("item.toggle_reverse", "Reverse items", TIMELINE, &[], has_selection, |t, _| {
-        // A selected comp stands for its takes.
-        let items: Vec<Item> = t.selected_with_comps().into_iter().map(|p| p.item).filter(|i| i.source().is_some()).collect();
+        let items: Vec<Item> = t.selected_items().into_iter().map(|p| p.item).filter(|i| i.source().is_some()).collect();
         if items.is_empty() {
             return Err(Error::Refused("only audio items can be reversed".into()));
         }
@@ -23,5 +22,5 @@ pub(crate) fn actions() -> Vec<ActionDef> {
 }
 
 fn has_selection(s: &Session) -> bool {
-    !s.view().selection.items.is_empty() || !s.view().selection.comps.is_empty()
+    !s.view().selection.items.is_empty()
 }

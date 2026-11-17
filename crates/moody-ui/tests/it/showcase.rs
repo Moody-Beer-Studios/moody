@@ -1042,7 +1042,7 @@ fn storyboard(s: &mut Show) {
     s.say("Fold a folder; two more takes of the lead were recorded over the chorus");
     s.click(s.rig.triangle(0));
     s.hold(0.6);
-    s.say("T shows the take lanes; the Draw tool swipes the best parts into the comp");
+    s.say("T shows the lanes; the Draw tool swipes over the best parts, and they play");
     s.glide(s.at(20.0, "Lead", 0.5));
     s.key(Key::T, "T");
     s.hold(0.6);
@@ -1052,10 +1052,10 @@ fn storyboard(s: &mut Show) {
         pos2(s.rig.at(secs, 0, 0.0).x, l.lanes.top() + top + h + (lane as f32 + 0.5) * l.sub_h)
     };
     s.key(Key::Num7, "7");
-    s.drag(lane(s, 2, 16.1), lane(s, 2, 19.9), 0.9);
-    s.drag(lane(s, 1, 20.1), lane(s, 1, 23.9), 0.9);
+    s.drag(lane(s, 1, 16.1), lane(s, 1, 19.9), 0.9);
+    s.drag(lane(s, 0, 20.1), lane(s, 0, 23.9), 0.9);
     s.key(Key::Num1, "1");
-    s.say("The comp plays the chosen parts, crossfaded at each boundary");
+    s.say("The track plays what was chosen; every piece is an item like any other");
     s.click(s.ruler(16.0));
     s.key(Key::Space, "Space");
     s.hold(2.2);

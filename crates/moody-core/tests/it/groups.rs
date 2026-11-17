@@ -69,11 +69,10 @@ fn items(s: &Session, id: TrackId) -> Vec<Item> {
     track(s, id).lanes[0].items.clone()
 }
 
-/// Selects the `n`th item of the main lane of `id`, and only it.
+/// Selects the `n`th item of the first lane of `id`, and only it.
 fn select(s: &mut Session, id: TrackId, n: usize) -> ItemId {
     let item = items(s, id)[n].id;
-    let selection = &mut s.view_mut().selection;
-    (selection.items, selection.comps) = ([item].into(), Default::default());
+    s.view_mut().selection.items = [item].into();
     item
 }
 
@@ -89,27 +88,19 @@ fn shape(i: &Item) -> Shape {
     (i.start, i.len, i.offset(), i.fade_in, i.fade_out, i.mute, i.reversed, i.timebase)
 }
 
-/// The tracks' items, lane by lane, and their comps, as they must be alike across a group:
-/// lanes by place, comp ranges by the place of the lane they play.
-fn layout(s: &Session, id: TrackId) -> (Vec<Vec<Shape>>, Vec<String>) {
+/// The tracks' items, lane by lane, as they must be alike across a group: lanes by place.
+fn layout(s: &Session, id: TrackId) -> Vec<Vec<Shape>> {
     let t = track(s, id);
     // Items that start together are in the order of their ids, which differ from track to
     // track: in order of what they are, they compare.
-    let lanes = t
-        .lanes
+    t.lanes
         .iter()
         .map(|l| {
             let mut items: Vec<_> = l.items.iter().map(shape).collect();
             items.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
             items
         })
-        .collect();
-    let place = |lane: LaneId| t.lanes.iter().position(|l| l.id == lane).unwrap();
-    let mut comp: Vec<String> =
-        t.comp.iter().map(|c| format!("{:?} {:?} {} {:?} {:?}", c.start, c.end, place(c.lane), c.fade, c.end_fade)).collect();
-    comp.extend(t.comps.iter().map(|c| format!("comp {:?} {:?} {:?} {:?}", c.start, c.end, c.fade_in, c.fade_out)));
-    comp.extend(t.lanes.iter().map(|l| format!("mute {}", l.mute)));
-    (lanes, comp)
+        .collect()
 }
 
 fn assert_locked(k: &Kit, why: &str) {
@@ -120,7 +111,7 @@ fn assert_locked(k: &Kit, why: &str) {
             continue;
         }
         let name = &track(&k.s, other).props.name;
-        for (n, (a, b)) in kick.0.iter().zip(&theirs.0).enumerate() {
+        for (n, (a, b)) in kick.iter().zip(&theirs).enumerate() {
             let first = a.iter().zip(b).position(|(x, y)| x != y);
             assert!(
                 a.len() == b.len() && first.is_none(),
@@ -334,8 +325,8 @@ fn a_split_at_transients_cuts_every_track_where_the_selected_one_has_its_hits() 
     assert_eq!(starts, [1.0, 2.5, 3.5], "Kick's hits, at 2 and 3 s of its file, where the item plays them");
 }
 
-/// Kick, Snare and OH recorded over again from 3 to 7 s, all at once: each has its item as
-/// take 1, the recording as take 2, and one comp.
+/// Kick, Snare and OH recorded over again from 3 to 7 s, all at once: each has its item on
+/// its first lane, cut and muted under the recording, which is on a second.
 fn with_takes() -> Kit {
     let mut k = grouped();
     let recorded = [k.kick, k.snare, k.oh].map(|track| Recorded {
@@ -355,53 +346,56 @@ fn lane(s: &Session, id: TrackId, n: usize) -> LaneId {
 }
 
 #[test]
-fn a_swipe_on_one_tracks_take_comps_every_track_to_that_take() {
+fn a_choice_on_one_track_is_made_on_every_track_of_the_group_lane_for_lane() {
     let mut k = with_takes();
-    k.s.run("comp.assign", json!({ "lane": lane(&k.s, k.snare, 1).to_string(), "start": 4.0, "end": 5.0 })).unwrap();
+    k.s.run("lanes.activate", json!({ "lane": lane(&k.s, k.snare, 0).to_string(), "start": 4.0, "end": 5.0 })).unwrap();
     assert_locked(&k, "swipe");
-    let on_take_1 =
-        |s: &Session, id| track(s, id).comp.iter().any(|c| c.lane == lane(s, id, 1) && c.start == 4.0 && c.end == 5.0);
-    assert!(on_take_1(&k.s, k.kick) && on_take_1(&k.s, k.oh));
-    assert_eq!(k.s.undo_title(), Some("Comp range to take"));
+    let plays = |s: &Session, id| track(s, id).lanes[0].items.iter().any(|i| !i.mute && i.start == 4.0 && i.end() == 5.0);
+    assert!(plays(&k.s, k.kick) && plays(&k.s, k.oh));
+    assert_eq!(k.s.undo_title(), Some("Play lane over a stretch"));
     k.s.undo();
-    assert!(!on_take_1(&k.s, k.kick));
+    assert!(!plays(&k.s, k.kick));
+    k.s.redo();
 
-    let at = track(&k.s, k.kick).comp[0].end;
-    k.s.run("comp.move_boundary", json!({ "track": k.oh.to_string(), "at": at, "to": at + 0.25 })).unwrap();
-    assert_locked(&k, "boundary");
-    let comp = track(&k.s, k.kick).comps[0].id;
-    k.s.run("comp.trim", json!({ "comp": comp.to_string(), "edge": "end", "to": 6.0 })).unwrap();
-    assert_locked(&k, "comp trim");
-    k.s.run("comp.move", json!({ "comp": comp.to_string(), "seconds": 0.3 })).unwrap();
-    assert_locked(&k, "comp move");
-    k.s.run("take.toggle_mute", json!({ "lane": lane(&k.s, k.kick, 2).to_string() })).unwrap();
-    assert_locked(&k, "take mute");
-    let take = track(&k.s, k.snare).lanes[2].items[0].id;
-    k.s.run("take.move_item", json!({ "item": take.to_string(), "lane": "new", "seconds": 0.1 })).unwrap();
+    let cut = *track(&k.s, k.oh).cuts().iter().find(|c| c.at == 5.0).unwrap();
+    let args = json!({ "left": cut.left.to_string(), "right": cut.right.to_string(), "to": 5.25 });
+    k.s.run("lanes.move_cut", args).unwrap();
+    assert_locked(&k, "cut moved");
+    assert!(track(&k.s, k.kick).cuts().iter().any(|c| c.at == 5.25));
+    let cut = *track(&k.s, k.kick).cuts().iter().find(|c| c.at == 5.25).unwrap();
+    let args = json!({ "left": cut.left.to_string(), "right": cut.right.to_string(), "seconds": 0.1 });
+    k.s.run("lanes.set_cut_fade", args).unwrap();
+    assert_locked(&k, "crossfade at a cut");
+    let under = track(&k.s, k.snare).lanes[0].items.iter().find(|i| i.mute).unwrap().id;
+    k.s.run("lanes.choose", json!({ "item": under.to_string() })).unwrap();
+    assert_locked(&k, "click");
+    let take = track(&k.s, k.snare).lanes[1].items[0].id;
+    k.s.run("lane.move_item", json!({ "item": take.to_string(), "lane": "new", "seconds": 0.1 })).unwrap();
     assert_locked(&k, "take to a new lane");
     assert_eq!(track(&k.s, k.oh).lanes.len(), track(&k.s, k.snare).lanes.len());
-    // The comp level is each track's own, as item gain is.
-    let comp = track(&k.s, k.kick).comps[0].id;
-    k.s.run("comp.set_gain", json!({ "comp": comp.to_string(), "db": -3.0 })).unwrap();
-    assert_eq!(track(&k.s, k.snare).comps[0].gain_db, 0.0);
+    // The level is each track's own, as ever.
+    k.s.view_mut().selection.items = [take].into();
+    k.s.run("item.set_gain", json!({ "db": -3.0 })).unwrap();
+    assert!(track(&k.s, k.kick).items().all(|i| i.gain_db == 0.0));
 }
 
 #[test]
 fn a_take_of_a_group_does_not_go_to_another_track() {
     let mut k = with_takes();
-    let take = track(&k.s, k.kick).lanes[2].items[0].id;
+    let take = track(&k.s, k.kick).lanes[1].items[0].id;
     let to = lane(&k.s, k.bass, 0).to_string();
-    let refused = k.s.run("take.move_item", json!({ "item": take.to_string(), "lane": to })).unwrap_err().to_string();
+    let refused = k.s.run("lane.move_item", json!({ "item": take.to_string(), "lane": to })).unwrap_err().to_string();
     assert!(refused.contains("stays on its track"), "{refused}");
 }
 
 #[test]
-fn flattening_one_track_of_a_group_flattens_them_all() {
+fn cleaning_up_one_track_of_a_group_cleans_them_all_up() {
     let mut k = with_takes();
     k.s.view_mut().selection.tracks = [k.snare].into();
-    k.s.run("comp.flatten", Value::Null).unwrap();
-    assert_locked(&k, "flatten");
+    k.s.run("lanes.clean_up", Value::Null).unwrap();
+    assert_locked(&k, "clean up");
     assert_eq!(track(&k.s, k.kick).lanes.len(), 1);
+    assert!(track(&k.s, k.kick).items().all(|i| !i.mute));
     assert_eq!(k.s.view().selection.tracks.len(), 1, "the selected tracks stay as they were");
 }
 
@@ -438,10 +432,9 @@ fn random_edit(s: &mut Session, tracks: &[TrackId], dice: &mut Dice) -> String {
         return "nothing".into();
     }
     let (place, item) = all[dice.below(all.len())].clone();
-    let selection = &mut s.view_mut().selection;
-    (selection.items, selection.comps) = ([item.id].into(), Default::default());
+    s.view_mut().selection.items = [item.id].into();
     let inside = dice.between(item.start, item.end());
-    let (action, args) = match dice.below(17) {
+    let (action, args) = match dice.below(18) {
         0 | 1 => ("item.move_by", json!({ "seconds": dice.between(-0.7, 0.7) })),
         2 => ("item.trim_by", json!({ "start": dice.between(-0.3, 0.5) })),
         3 => ("item.trim_by", json!({ "end": dice.between(-0.5, 0.3) })),
@@ -456,12 +449,13 @@ fn random_edit(s: &mut Session, tracks: &[TrackId], dice: &mut Dice) -> String {
         13 => ("item.set_gain", json!({ "db": dice.between(-12.0, 6.0) })),
         14 if track.lanes.len() > 1 => {
             let (a, b) = (dice.between(item.start, item.end()), dice.between(item.start, item.end()));
-            let lane = track.lanes[if place == 0 { 1 } else { place }].id;
-            ("comp.assign", json!({ "lane": lane.to_string(), "start": a.min(b), "end": a.max(b) + 0.01 }))
+            let lane = track.lanes[place].id;
+            ("lanes.activate", json!({ "lane": lane.to_string(), "start": a.min(b), "end": a.max(b) + 0.01 }))
         }
         15 => ("item.toggle_reverse", Value::Null),
+        17 => ("lanes.choose", json!({ "item": item.id.to_string() })),
         16 if place > 0 => (
-            "take.move_item",
+            "lane.move_item",
             json!({ "item": item.id.to_string(), "lane": track.lanes[place].id.to_string(), "seconds": dice.between(-0.3, 0.3) }),
         ),
         _ => ("item.move_by", json!({ "seconds": dice.between(-0.1, 0.1) })),

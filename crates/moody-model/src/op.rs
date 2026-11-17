@@ -5,8 +5,8 @@
 use crate::automation::check_automation;
 use crate::mix::{check_chain, check_gain, check_output, check_sends};
 use crate::{
-    AutoOwner, Automation, Comp, CompSeg, Content, Error, Item, ItemId, Lane, LaneId, Project, ProjectProps, Source, SourceId,
-    Track, TrackId, TrackProps, TrackSlot,
+    AutoOwner, Automation, Content, Error, Item, ItemId, Lane, LaneId, Project, ProjectProps, Source, SourceId, Track, TrackId,
+    TrackProps, TrackSlot,
 };
 use serde::{Deserialize, Serialize};
 
@@ -42,34 +42,22 @@ pub enum Op {
     RemoveItem(ItemId),
     /// Replaces the item with the same id, in place.
     SetItem(Item),
-    /// Inserts a take lane with its items; `index` is counted with the main lane as 0.
+    /// Inserts a lane with its items at `index` among the lanes of its track.
     InsertLane {
         track: TrackId,
         index: usize,
         lane: Lane,
     },
-    /// Removes a take lane with its items. Fails for the main lane and while the comp
-    /// still plays the lane.
+    /// Removes a lane with its items. Fails for the last lane of a track.
     RemoveLane(LaneId),
     SetLane {
         id: LaneId,
         name: String,
-        mute: bool,
     },
-    /// Moves a take lane among the take lanes of its track.
+    /// Moves a lane among the lanes of its track.
     MoveLane {
         id: LaneId,
         index: usize,
-    },
-    /// Replaces a track's comp.
-    SetComp {
-        track: TrackId,
-        comp: Vec<CompSeg>,
-    },
-    /// Replaces a track's comps (`Comp`).
-    SetComps {
-        track: TrackId,
-        comps: Vec<Comp>,
     },
     /// Replaces the automation of a track or of the master: its mode and lanes (X-7).
     SetAutomation {
@@ -136,7 +124,6 @@ impl Op {
                 if track.lanes.is_empty() {
                     return Err(Error::Invalid("a track needs at least one lane".into()));
                 }
-                check_comps(&track)?;
                 check_mix(&track)?;
                 let id = track.id;
                 let mut ids = Vec::new();
@@ -215,8 +202,8 @@ impl Op {
                     }
                 }
                 let lanes = &mut project.track_mut(track)?.lanes;
-                if index == 0 || index > lanes.len() {
-                    return Err(Error::Invalid(format!("a take lane goes at a position from 1 to {}", lanes.len())));
+                if index > lanes.len() {
+                    return Err(Error::Invalid(format!("a lane goes at a position from 0 to {}", lanes.len())));
                 }
                 let id = lane.id;
                 sort(&mut lane.items);
@@ -227,40 +214,25 @@ impl Op {
                 let track = project.lane(id).ok_or(Error::missing("lane", id))?.0;
                 let (track, index) = (track.id, track.lanes.iter().position(|l| l.id == id).expect("the lane was just found"));
                 let found = project.track_mut(track)?;
-                if index == 0 {
-                    return Err(Error::Invalid("the main lane of a track cannot be removed".into()));
-                }
-                if found.comp.iter().any(|seg| seg.lane == id) {
-                    return Err(Error::Invalid(format!("lane {id} is still in the comp")));
+                if found.lanes.len() == 1 {
+                    return Err(Error::Invalid("a track needs at least one lane".into()));
                 }
                 Ok(Op::InsertLane { track, index, lane: found.lanes.remove(index) })
             }
-            Op::SetLane { id, name, mute } => {
+            Op::SetLane { id, name } => {
                 let lane = project.lane_mut(id)?;
-                let old = Op::SetLane { id, name: std::mem::replace(&mut lane.name, name), mute: lane.mute };
-                lane.mute = mute;
-                Ok(old)
+                Ok(Op::SetLane { id, name: std::mem::replace(&mut lane.name, name) })
             }
             Op::MoveLane { id, index } => {
                 let track = project.lane(id).ok_or(Error::missing("lane", id))?.0.id;
                 let lanes = &mut project.track_mut(track)?.lanes;
                 let from = lanes.iter().position(|l| l.id == id).expect("the lane was just found");
-                if from == 0 || index == 0 || index >= lanes.len() {
-                    return Err(Error::Invalid("only take lanes move, and only among the take lanes".into()));
+                if index >= lanes.len() {
+                    return Err(Error::Invalid(format!("a lane moves to a position from 0 to {}", lanes.len() - 1)));
                 }
                 let lane = lanes.remove(from);
                 lanes.insert(index, lane);
                 Ok(Op::MoveLane { id, index: from })
-            }
-            Op::SetComp { track, comp } => {
-                let found = project.track_mut(track)?;
-                crate::comp::check(found, &comp)?;
-                Ok(Op::SetComp { track, comp: std::mem::replace(&mut found.comp, comp) })
-            }
-            Op::SetComps { track, comps } => {
-                crate::comp::check_comps(&comps)?;
-                let found = project.track_mut(track)?;
-                Ok(Op::SetComps { track, comps: std::mem::replace(&mut found.comps, comps) })
             }
             Op::SetAutomation { owner, automation } => {
                 check_automation(&automation)?;
@@ -290,13 +262,6 @@ fn check_mix(track: &Track) -> Result<(), Error> {
 fn collect_ids(track: &Track, out: &mut Vec<TrackId>) {
     out.push(track.id);
     track.children.iter().for_each(|child| collect_ids(child, out));
-}
-
-/// The comps of a track and of its children name their own take lanes.
-fn check_comps(track: &Track) -> Result<(), Error> {
-    crate::comp::check(track, &track.comp)?;
-    crate::comp::check_comps(&track.comps)?;
-    track.children.iter().try_for_each(check_comps)
 }
 
 fn sort(items: &mut [Item]) {

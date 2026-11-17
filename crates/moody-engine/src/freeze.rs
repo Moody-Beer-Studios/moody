@@ -42,17 +42,8 @@ pub fn key(project: &Project, track: &Track) -> String {
     // track without them keys as before.
     let fx_lanes: Vec<_> = track.automation.lanes.iter().filter(|l| l.target.in_chain()).collect();
     let text = match fx_lanes.is_empty() {
-        true => serde_json::to_string(&(&track.lanes, &track.comp, &track.comps, track.props.phase, &fx, files, tempo)),
-        false => serde_json::to_string(&(
-            &track.lanes,
-            &track.comp,
-            &track.comps,
-            track.props.phase,
-            &fx,
-            files,
-            tempo,
-            (track.automation.mode, fx_lanes),
-        )),
+        true => serde_json::to_string(&(&track.lanes, track.props.phase, &fx, files, tempo)),
+        false => serde_json::to_string(&(&track.lanes, track.props.phase, &fx, files, tempo, (track.automation.mode, fx_lanes))),
     }
     .unwrap_or_default();
     // FNV-1a: stable across builds and machines, as the key is stored.

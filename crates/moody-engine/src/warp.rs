@@ -55,7 +55,7 @@ impl Partners {
                 // Only tracks that play something warped need their pieces.
                 if track.lanes.iter().any(|l| l.items.iter().any(|i| !i.warp.is_empty())) {
                     group.insert(*id, n);
-                    pieces.insert(*id, track.pieces(audition));
+                    pieces.insert(*id, track.played(audition));
                 }
             }
         }

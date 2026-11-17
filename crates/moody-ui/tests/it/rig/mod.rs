@@ -3,7 +3,7 @@
 //! window; each uses what it needs.
 
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
-use moody_model::{CompId, Item, ItemId, Parent, Track, TrackId};
+use moody_model::{Item, ItemId, Parent, Track, TrackId};
 use moody_ui::{App, Options};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -540,39 +540,26 @@ impl Rig {
         self.frame(vec![], NONE);
     }
 
-    /// As `record`, with the item recorded over put back on the main lane as an ordinary
-    /// item and the take it had become removed: the one take is the recording, lying over
-    /// an item of the main lane.
-    pub fn record_over_main(&mut self, row: usize, from: f64, until: f64) {
-        self.record(row, from, until);
-        let track = self.tracks()[row];
-        let (main, old) = (track.lanes[0].id, track.lanes[1].clone());
-        let session = self.app.session_mut();
-        for item in &old.items {
-            let args = serde_json::json!({ "item": item.id.to_string(), "lane": main.to_string() });
-            session.run("take.move_item", args).unwrap();
-        }
-        // The lane they left went with its last item.
-        self.frame(vec![], NONE);
+    /// The lanes of track `row`, each as its items' (start, end, plays), to the microsecond.
+    pub fn shape(&self, row: usize) -> Vec<Vec<(f64, f64, bool)>> {
+        let us = |t: f64| (t * 1e6).round() / 1e6;
+        let lanes = self.tracks()[row].lanes.iter();
+        lanes.map(|l| l.items.iter().map(|i| (us(i.start), us(i.end()), !i.mute)).collect()).collect()
     }
 
-    /// The comp of track `row` as (start, end, index of the lane).
-    pub fn comp(&self, row: usize) -> Vec<(f64, f64, usize)> {
+    /// What track `row` plays, as (start, end, index of the lane), to the microsecond.
+    pub fn heard(&self, row: usize) -> Vec<(f64, f64, usize)> {
+        let us = |t: f64| (t * 1e6).round() / 1e6;
         let track = self.tracks()[row];
         let lane = |id| track.lanes.iter().position(|l| l.id == id).unwrap();
-        track.comp.iter().map(|seg| (seg.start, seg.end, lane(seg.lane))).collect()
+        track.played(None).iter().map(|p| (us(p.item.start), us(p.item.end()), lane(p.lane))).collect()
     }
 
     /// The point at `secs`, `part` of the way down lane row `lane` of the first track,
-    /// whose take lanes are shown (lane 0 is the main lane).
+    /// whose lanes are shown.
     pub fn on_lane(&self, secs: f64, lane: usize, part: f32) -> Pos2 {
         let l = self.app.layout();
         pos2(self.at(secs, 0, 0.0).x, l.lanes.top() + self.down(0, 1.0) + (lane as f32 + part) * l.sub_h)
-    }
-
-    /// Every item of the project as the document writes it.
-    pub fn written(&self) -> Vec<String> {
-        self.tracks().iter().flat_map(|t| t.items()).map(|i| serde_json::to_string(i).unwrap()).collect()
     }
 }
 
@@ -590,7 +577,7 @@ impl Rig {
     }
 
     /// Where the text `label` is drawn in the header of lane row `lane` of the first track:
-    /// its name, or "M" and "A" on its mute and audition buttons.
+    /// its name, or "S" on its button for hearing it alone.
     pub fn in_take_head(&self, lane: usize, label: &str) -> Pos2 {
         let head = self.take_head(lane);
         let found = self.texts().into_iter().find(|(r, text)| text == label && head.contains(r.center()));
@@ -645,7 +632,7 @@ impl Rig {
         self.app.session().view().cursor
     }
 
-    /// The item of lane `lane` of track 0, which has one item in each take.
+    /// The first item of lane `lane` of track 0.
     pub fn lane_item(&self, lane: usize) -> Item {
         self.tracks()[0].lanes[lane].items[0].clone()
     }
@@ -653,12 +640,6 @@ impl Rig {
     /// A point just inside the left (or right) end of an item that is at `secs`.
     pub fn edge(&self, secs: f64, right: bool, lane: usize) -> Pos2 {
         self.on_lane(secs, lane, 0.5) + vec2(if right { -2.0 } else { 2.0 }, 0.0)
-    }
-}
-
-impl Rig {
-    pub fn comps(&self) -> std::collections::BTreeSet<CompId> {
-        self.app.session().view().selection.comps.clone()
     }
 }
 

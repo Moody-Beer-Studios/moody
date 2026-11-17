@@ -3,13 +3,13 @@
 
 use crate::warp::Warp;
 use crate::{
-    Automation, ChannelFormat, ClickPattern, Comp, CompId, CompSeg, Error, FxSlot, ItemId, LaneId, Master, Output, Section, Send,
-    SourceId, TempoMap, TrackId,
+    Automation, ChannelFormat, ClickPattern, Error, FxSlot, ItemId, LaneId, Master, Output, Section, Send, SourceId, TempoMap,
+    TrackId,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// The version of the file format this build reads and writes.
-pub const FORMAT: u32 = 5;
+pub const FORMAT: u32 = 6;
 
 /// The shortest an item may be, in seconds.
 pub const MIN_ITEM_LEN: f64 = 0.001;
@@ -70,15 +70,9 @@ pub struct Track {
     pub id: TrackId,
     #[serde(flatten)]
     pub props: TrackProps,
-    /// The first is the main lane; the others are takes. A track always has one.
+    /// A track always has one. Their order means nothing for what is heard: the track
+    /// plays the unmuted items of all of them (`Track::played`).
     pub lanes: Vec<Lane>,
-    /// Which take lane plays instead of the main lane, by time. Documents from before
-    /// takes have none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub comp: Vec<CompSeg>,
-    /// The comps its take items are in, by time. Only a track with takes has any.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub comps: Vec<Comp>,
     /// Its automation lanes and how it plays them (X-7).
     #[serde(default, skip_serializing_if = "Automation::is_empty")]
     pub automation: Automation,
@@ -159,14 +153,11 @@ pub struct Lane {
     pub name: String,
     /// Kept sorted by start, then id, so the file order is stable.
     pub items: Vec<Item>,
-    /// A muted lane is not heard, whatever the comp says.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub mute: bool,
 }
 
 impl Lane {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { id: LaneId::new(), name: name.into(), items: Vec::new(), mute: false }
+        Self { id: LaneId::new(), name: name.into(), items: Vec::new() }
     }
 }
 
@@ -181,6 +172,8 @@ pub struct Item {
     pub gain_db: f64,
     pub fade_in: Fade,
     pub fade_out: Fade,
+    /// Whether it does not play: the one flag that decides what a track with takes plays
+    /// (a take that was not chosen and an item that was muted are the same thing).
     pub mute: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -327,7 +320,7 @@ pub enum FadeShape {
 pub const LOG_RANGE_DB: f64 = 60.0;
 
 impl FadeShape {
-    /// The shape a fade of an item or a comp takes when it is first given a length.
+    /// The shape a fade of an item takes when it is first given a length.
     /// Crossfades are equal-power instead.
     pub const ITEM: FadeShape = FadeShape::Logarithmic;
 
@@ -566,11 +559,6 @@ impl Project {
         })
     }
 
-    /// A comp with the track it is on.
-    pub fn comp(&self, id: CompId) -> Option<(&Track, &Comp)> {
-        self.all_tracks().into_iter().find_map(|t| t.find_comp(id).map(|c| (t, c)))
-    }
-
     /// Where a track sits among its siblings.
     pub fn slot_of(&self, id: TrackId) -> Option<TrackSlot> {
         fn search(tracks: &[Track], parent: Parent, id: TrackId) -> Option<TrackSlot> {
@@ -681,8 +669,6 @@ impl Track {
                 device_map: None,
             },
             lanes: vec![Lane::new("Take 1")],
-            comp: Vec::new(),
-            comps: Vec::new(),
             automation: Automation::default(),
             children: Vec::new(),
         }

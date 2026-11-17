@@ -465,6 +465,7 @@ fn an_item_dragged_across_a_folded_folder_lands_on_the_track_below_it() {
     let (mut rig, ids) = folded_middle("drag-over-fold");
     let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 2, 0.6));
     rig.drag(from, to, CMD);
+    // It lands on the item there, which is muted under it.
     assert_eq!([0, 4].map(|n| items_of(&rig, ids[n])), [0, 2]);
     assert_eq!([1, 2, 3].map(|n| items_of(&rig, ids[n])), [1, 1, 1], "the folder and the hidden children are as they were");
     assert_eq!(rig.app.session().undo_title(), Some("Move items"));

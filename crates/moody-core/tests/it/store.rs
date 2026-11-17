@@ -98,7 +98,7 @@ fn a_document_from_before_one_timeline_is_refused_and_left_as_it_is() {
     fs::write(store.document(), &old).unwrap();
 
     let why = Store::open(&dir).unwrap_err().to_string();
-    assert!(why.contains("Night Bus.moody") && why.contains("format 4, from before a project was one timeline"), "{why}");
+    assert!(why.contains("Night Bus.moody") && why.contains("format 4, from before takes were lanes without a comp"), "{why}");
     assert_eq!(fs::read_to_string(store.document()).unwrap(), old, "the document is not touched");
     let names: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
     assert!(!names.iter().any(|n| n.ends_with(".bak")), "nothing was migrated, so nothing is backed up: {names:?}");

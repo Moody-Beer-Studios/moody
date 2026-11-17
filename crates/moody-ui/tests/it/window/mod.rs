@@ -5,7 +5,7 @@
 //! One module per subject, with the helpers they share here.
 
 use eframe::egui::{self, Event, Key, Modifiers, pos2, vec2};
-use moody_model::{FadeShape, Item, Parent, TrackId};
+use moody_model::{FadeShape, Item, ItemId, Parent, TrackId};
 use moody_ui::{App, Options};
 use std::time::Instant;
 
@@ -106,7 +106,7 @@ fn in_file_menu(rig: &Rig) -> bool {
     file.items.iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "project.open_copy", .. }))
 }
 
-/// The point `secs` along lane row `lane` (0 is the main lane) of the track on `row`, `part` of
+/// The point `secs` along lane row `lane` of the track on `row`, `part` of
 /// the way down, when that track's takes are shown.
 fn in_lane_of(rig: &Rig, secs: f64, row: usize, lane: usize, part: f32) -> egui::Pos2 {
     let l = rig.app.layout();
@@ -119,7 +119,7 @@ fn two_with_takes(test: &str) -> Rig {
     let mut rig = Rig::new(test);
     rig.record(0, 1.0, 3.0);
     rig.record(1, 1.0, 3.0);
-    rig.key(Key::T, NONE);
+    // A recording that adds a second lane shows the lanes.
     assert_eq!(rig.app.session().view().takes_shown.len(), 2);
     rig.wait(1.0);
     rig

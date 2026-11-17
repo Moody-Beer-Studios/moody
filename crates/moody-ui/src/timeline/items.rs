@@ -1,11 +1,10 @@
-//! Gestures on what is in a track's own row: items, comps, crossfades, and the empty lane
-//! space a rubber band is drawn in.
+//! Gestures on what is in a track's own row: items, crossfades, and the empty lane space
+//! a rubber band is drawn in.
 
-use super::zones::comp_item;
 use super::{Frame, Press, Release, XZone, Zone};
 use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT, STRETCH};
 use eframe::egui::{Pos2, Rect};
-use moody_model::{CompId, Item, ItemId};
+use moody_model::{Item, ItemId};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -26,11 +25,8 @@ fn fade_bend(bent: &mut bool, dy: f32, orig: f64) -> Option<f64> {
 }
 
 /// The arguments of a fade action: its length and, once there is one, the bend.
-fn fade_args(comp: Option<&str>, seconds: f64, bend: Option<f64>) -> Value {
+fn fade_args(seconds: f64, bend: Option<f64>) -> Value {
     let mut args = json!({ "seconds": seconds });
-    if let Some(comp) = comp {
-        args["comp"] = json!(comp);
-    }
     if let Some(bend) = bend {
         args["bend"] = json!(bend);
     }
@@ -44,7 +40,6 @@ impl App {
         // Both items are selected, which keeps them out of the snap points and
         // is what the crossfade actions work on.
         self.session.view_mut().selection.items = [x.earlier, x.later].into();
-        self.session.view_mut().selection.comps.clear();
         self.press = Press::Crossfade { x, zone, at: p, moved: false };
         true
     }
@@ -56,10 +51,7 @@ impl App {
         let mods = f.mods;
         // A counterpart in an edit group is shown selected, and acts so (D-7).
         let selected = self.session.group_selection().items.contains(&hit.item);
-        let only = |app: &mut App| {
-            let selection = &mut app.session.view_mut().selection;
-            (selection.items, selection.comps) = ([hit.item].into(), BTreeSet::new());
-        };
+        let only = |app: &mut App| app.session.view_mut().selection.items = [hit.item].into();
         match self.tool {
             SELECT if mods.shift => {
                 let items = &mut self.session.view_mut().selection.items;
@@ -117,62 +109,12 @@ impl App {
         true
     }
 
-    /// A press on a comp with a tool that works on it as a whole.
-    pub(super) fn press_comp_tooled(&mut self, f: &Frame, p: Pos2) -> bool {
-        let Some(hit) = &f.hits.comp_tooled else { return false };
-        let selection = &mut self.session.view_mut().selection;
-        (selection.comps, selection.items) = ([hit.comp.id].into(), BTreeSet::new());
-        match self.tool {
-            SPLIT => {
-                let at = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(true, true));
-                self.act("item.split_at", json!({ "seconds": at }));
-            }
-            GLUE => self.act("item.glue", Value::Null),
-            ERASE => self.act("item.delete", Value::Null),
-            _ => self.act("item.toggle_mute", Value::Null),
-        }
-        true
-    }
-
-    /// A press on a comp with the Select tool, as on an item.
-    pub(super) fn press_comp(&mut self, f: &Frame, p: Pos2) -> bool {
-        let Some(hit) = &f.hits.comp else { return false };
-        let (comp, zone) = (&hit.comp, hit.zone);
-        // A comp is selected as itself, not as its takes.
-        let selection = &mut self.session.view_mut().selection;
-        if f.mods.shift {
-            if !selection.comps.remove(&comp.id) {
-                selection.comps.insert(comp.id);
-            }
-        } else {
-            let selected = selection.comps.contains(&comp.id);
-            let release = match (f.mods.command, selected) {
-                (true, true) => Release::Remove,
-                (true, false) => {
-                    selection.comps.insert(comp.id);
-                    Release::Keep
-                }
-                (false, selected) => {
-                    if !selected {
-                        (selection.comps, selection.items) = ([comp.id].into(), BTreeSet::new());
-                    }
-                    Release::Only
-                }
-            };
-            let orig = Box::new(comp_item(comp));
-            let rows = self.track_rows();
-            self.press = Press::Comp { comp: comp.id, zone, at: p, orig, rows, moved: false, bent: false, release };
-        }
-        true
-    }
-
     /// A press on empty lane space: a click, or the start of a rubber band.
     pub(super) fn press_empty(&mut self, f: &Frame, p: Pos2) -> bool {
         if !f.lanes.contains(p) {
             return false;
         }
-        let selection = &self.session.view().selection;
-        let base = (selection.items.clone(), selection.comps.clone());
+        let base = self.session.view().selection.items.clone();
         self.press = Press::Empty { at: p, moved: false, base };
         true
     }
@@ -232,35 +174,28 @@ impl App {
                 let end = self.place_near(orig.end() + dt, snap, &points);
                 self.preview("item.trim_by", json!({ "end": end - orig.end() }));
             }
-            Zone::FadeIn => self.preview("item.set_fade_in", fade_args(None, (orig.fade_in.len + dt).max(0.0), bend)),
-            Zone::FadeOut => self.preview("item.set_fade_out", fade_args(None, (orig.fade_out.len - dt).max(0.0), bend)),
+            Zone::FadeIn => self.preview("item.set_fade_in", fade_args((orig.fade_in.len + dt).max(0.0), bend)),
+            Zone::FadeOut => self.preview("item.set_fade_out", fade_args((orig.fade_out.len - dt).max(0.0), bend)),
             // A tenth of a decibel per point.
             Zone::Gain => self.preview("item.set_gain", json!({ "db": (orig.gain_db - dy as f64 * 0.1).clamp(-60.0, 24.0) })),
         }
     }
 
-    /// What the rubber band `band` touches, in lanes at `lanes`: items of tracks' own rows,
-    /// the comps of those with takes, and the items of the lane rows shown under them.
-    fn touched(&self, band: Rect, lanes: Rect) -> (BTreeSet<ItemId>, BTreeSet<CompId>) {
+    /// What the rubber band `band` touches, in lanes at `lanes`: the items of tracks' own
+    /// rows (with takes, those that play there) and of the lane rows shown under them.
+    fn touched(&self, band: Rect, lanes: Rect) -> BTreeSet<ItemId> {
         let time = |x: f32| self.time_of(lanes, x);
         let (t0, t1) = (time(band.left()), time(band.right()));
         let (y0, y1) = (band.top() - lanes.top() + self.scroll_y, band.bottom() - lanes.top() + self.scroll_y);
         let over = |a: f32, len: f32| a < y1 && a + len > y0;
         let across = |i: &Item| i.start < t1 && i.end() > t0;
-        let (mut items, mut comps) = (BTreeSet::new(), BTreeSet::new());
+        let mut items = BTreeSet::new();
         for row in self.track_rows() {
             let Some(track) = self.session.project().track(row.track) else { continue };
             if over(row.top, row.h) {
-                if track.has_takes() {
-                    comps.extend(track.comps.iter().filter(|c| c.start < t1 && c.end > t0).map(|c| c.id));
-                    // What the main lane plays outside the comps is an item of its own.
-                    let loose = |i: &&Item| {
-                        let (a, b) = (i.start.max(t0), i.end().min(t1));
-                        !track.comps.iter().any(|c| c.start <= a && c.end >= b)
-                    };
-                    items.extend(track.lanes[0].items.iter().filter(|i| across(i)).filter(loose).map(|i| i.id));
-                } else {
-                    items.extend(track.lanes[0].items.iter().filter(|i| across(i)).map(|i| i.id));
+                match track.has_takes() {
+                    true => items.extend(track.played(None).iter().filter(|p| across(&p.item)).map(|p| p.item.id)),
+                    false => items.extend(track.lanes[0].items.iter().filter(|i| across(i)).map(|i| i.id)),
                 }
             }
             for (n, id) in row.lanes.iter().enumerate() {
@@ -270,7 +205,7 @@ impl App {
                 }
             }
         }
-        (items, comps)
+        items
     }
 
     /// Follows a drag from empty space with the Select tool: the band grows with the
@@ -285,57 +220,10 @@ impl App {
         // The anchor keeps its place in time and row when the view scrolls, also out of sight;
         // the pointer's end is where it is in the lanes.
         let (band, base) = (Rect::from_two_pos(*at, p.clamp(lanes.min, lanes.max)), base.clone());
-        let (mut items, mut comps) = self.touched(band, lanes);
+        let mut items = self.touched(band, lanes);
         if add {
-            items.extend(base.0);
-            comps.extend(base.1);
+            items.extend(base);
         }
-        let selection = &mut self.session.view_mut().selection;
-        (selection.items, selection.comps) = (items, comps);
-    }
-
-    /// A drag on a comp, as a preview: its body moves its takes in time (the segments ride
-    /// along), its edges trim it, its corners set its fades and its top middle its level,
-    /// as on an item.
-    pub(super) fn drag_comp(&mut self, p: Pos2, snap: bool) {
-        let pps = self.pps;
-        let Press::Comp { comp, zone, at, orig, rows, moved, bent, .. } = &mut self.press else { return };
-        if !*moved && (p - *at).length() < 3.0 {
-            return;
-        }
-        *moved = true;
-        let (comp, zone, orig, dt, dy) = (comp.to_string(), *zone, orig.clone(), (p.x - at.x) as f64 / pps, p.y - at.y);
-        // The tracks it goes down, in the rows of the press.
-        let row_at = |y: f32| {
-            let y = (y - self.lanes.top() + self.scroll_y).max(0.0);
-            rows.iter().position(|r| y < r.top + r.total()).unwrap_or(rows.len()) as f32
-        };
-        let tracks = row_at(p.y) - row_at(at.y);
-        let bend = fade_bend(bent, dy, if zone == Zone::FadeIn { orig.fade_in.bend } else { orig.fade_out.bend });
-        match zone {
-            Zone::FadeIn => {
-                let seconds = (orig.fade_in.len + dt).max(0.0);
-                self.preview("comp.set_fade_in", fade_args(Some(&comp), seconds, bend));
-            }
-            Zone::FadeOut => {
-                let seconds = (orig.fade_out.len - dt).max(0.0);
-                self.preview("comp.set_fade_out", fade_args(Some(&comp), seconds, bend));
-            }
-            Zone::Gain => {
-                let db = (orig.gain_db - dy as f64 * 0.1).clamp(-60.0, 24.0);
-                self.preview("comp.set_gain", json!({ "comp": comp, "db": db }));
-            }
-            Zone::TrimL | Zone::TrimR => {
-                let points = self.snap_points(true, true);
-                let (edge, from) = if zone == Zone::TrimL { ("start", orig.start) } else { ("end", orig.end()) };
-                let to = self.place_near(from + dt, snap, &points);
-                self.preview("comp.trim", json!({ "comp": comp, "edge": edge, "to": to }));
-            }
-            // To the track of the row it is let go in, with its takes.
-            Zone::Body => {
-                let start = self.moved_start(&orig, dt, snap);
-                self.preview("item.move_by", json!({ "seconds": start - orig.start, "tracks": tracks }));
-            }
-        }
+        self.session.view_mut().selection.items = items;
     }
 }

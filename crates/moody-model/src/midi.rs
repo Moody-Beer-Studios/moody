@@ -4,7 +4,7 @@
 //! An item stays a window in seconds onto its content, as an audio item is onto its file.
 //! `Midi::offset` is in seconds too, measured back from the item's start to the clip's
 //! *origin*, the place of its tick 0: so every cut that keeps an audio item's sound where
-//! it was (a split, a trim, a comp's pieces, a range operation) keeps the notes where they
+//! it was (a split, a trim, a choice of take, a range operation) keeps the notes where they
 //! were without knowing the tempo. Under a changing tempo the clip's ticks are counted
 //! from the beat of the origin. The core rebases a MIDI item after each edit so that its
 //! origin is its start again (`Midi::rebased`), and the tempo actions move origin and end

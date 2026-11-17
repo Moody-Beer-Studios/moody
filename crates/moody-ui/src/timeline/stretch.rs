@@ -48,7 +48,7 @@ impl App {
             return;
         }
         let selection = &mut self.session.view_mut().selection;
-        (selection.items, selection.comps) = ([id].into(), Default::default());
+        selection.items = [id].into();
         let grab = match (self.marker_near(f.lanes, &item, p.x), zone) {
             (Some(t), _) if f.mods.alt => {
                 self.act("item.remove_warp_marker", json!({ "item": id.to_string(), "at": t }));

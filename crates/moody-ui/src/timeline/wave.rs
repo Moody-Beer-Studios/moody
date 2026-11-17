@@ -4,7 +4,7 @@ use super::fades::curve;
 use crate::app::{App, LiveWave};
 use eframe::egui::{Color32, Mesh, Rect, pos2};
 use moody_dsp::db_to_gain;
-use moody_model::{Content, Envelope, Item};
+use moody_model::{Content, Item};
 
 /// Below this height a band of a multi-channel waveform is not readable.
 const MIN_BAND_H: f32 = 12.0;
@@ -49,16 +49,7 @@ impl App {
     /// The waveform of an audio item drawn in `r`, between the screen columns `span`: one
     /// min/max column per point, emitted as a triangle strip into the frame's one mesh.
     /// A source with several channels gets a band of its own for each, one above the other.
-    /// `outer` is the fades of the comp the item is in, when it shows a piece of one.
-    pub(crate) fn draw_wave(
-        &self,
-        mesh: &mut Mesh,
-        item: &Item,
-        outer: Option<&Envelope>,
-        r: Rect,
-        span: (f32, f32),
-        wave: Color32,
-    ) {
+    pub(crate) fn draw_wave(&self, mesh: &mut Mesh, item: &Item, r: Rect, span: (f32, f32), wave: Color32) {
         if item.is_midi() {
             return self.draw_notes(mesh, item, r, span, wave);
         }
@@ -95,9 +86,6 @@ impl App {
                 }
                 if item.len - local < item.fade_out.len {
                     fade *= curve(&item.fade_out, (item.len - local) / item.fade_out.len);
-                }
-                if let Some(outer) = outer {
-                    fade *= outer.level(item.start + local) as f32;
                 }
                 let top = (hi * amp * fade).clamp(0.5, limit);
                 let bottom = (-lo * amp * fade).clamp(0.5, limit);

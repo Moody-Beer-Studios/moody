@@ -1,172 +1,535 @@
-use moody_model::comp::{assign, boundaries};
+//! What choosing among takes promises (`takes.rs`; R-5, C-2 to C-8): a recording lands and
+//! cuts only what played, choosing there and back, what a choice leaves alone, and that no
+//! sequence of operations breaks an invariant. Ported from `spikes/lanes`.
+
+use moody_model::takes::{MIN_PIECE, NEAR};
 use moody_model::*;
+use std::collections::HashMap;
 
-/// A track with an item from 0 to 10 s on its main lane and a take lane holding an item
-/// from 2 to 8 s, both showing a 20 s source from its start.
-fn takes() -> (Project, TrackId, LaneId, LaneId) {
-    let mut p = Project::new();
-    let root = Parent::Root;
-    let source =
-        Source { id: SourceId::new(), path: "a.wav".into(), hash: "h".into(), rate: 48_000, channels: 1, frames: 960_000 };
-    let track = Track::new("Vocal");
-    let (id, main) = (track.id, track.lanes[0].id);
-    let mut take = Lane::new("Take 2");
-    take.items.push(Item::new(source.id, 2.0, 6.0, 0.0));
-    let lane = take.id;
-    for op in [
-        Op::AddSource(source.clone()),
-        Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track },
-        Op::InsertItem { lane: main, item: Item::new(source.id, 0.0, 10.0, 0.0) },
-        Op::InsertLane { track: id, index: 1, lane: take },
-    ] {
-        op.apply(&mut p).unwrap();
+/// A bar at 120 bpm: bar 1 is at two seconds, so that a recording can start before it.
+const BAR: f64 = 2.0;
+/// What a recording keeps beyond the place it was punched in and out.
+const HANDLE: f64 = 0.5;
+/// The `crossfade_max` these tests run with.
+const OVERHANG: f64 = 0.25;
+
+fn bar(b: f64) -> f64 {
+    b * BAR
+}
+
+/// A track that is recorded on, with how long each recording's file is and the order the
+/// recordings were made in.
+#[derive(Clone)]
+struct Session {
+    track: Track,
+    secs: HashMap<SourceId, f64>,
+    takes: Vec<SourceId>,
+}
+
+impl Session {
+    fn new() -> Self {
+        Self { track: Track::new("Vocal"), secs: HashMap::new(), takes: Vec::new() }
     }
-    (p, id, main, lane)
-}
 
-fn track(p: &Project, id: TrackId) -> &Track {
-    p.track(id).unwrap()
-}
-
-#[test]
-fn lane_and_comp_edits_undo_exactly() {
-    let (mut p, id, _, lane) = takes();
-    let start = p.clone();
-    let mut third = Lane::new("Take 3");
-    third.items.push(Item::new(p.sources[0].id, 1.0, 1.0, 0.0));
-    let third_id = third.id;
-    let ops = [
-        Op::InsertLane { track: id, index: 2, lane: third },
-        Op::SetLane { id: lane, name: "Best".into(), mute: true },
-        Op::MoveLane { id: third_id, index: 1 },
-        Op::SetComp { track: id, comp: vec![CompSeg::new(lane, 3.0, 4.0), CompSeg::new(third_id, 4.0, 5.0)] },
-    ];
-    let mut inverses = Vec::new();
-    for op in ops {
-        inverses.push(op.apply(&mut p).unwrap());
+    /// Runs an operation on the track with what it needs to know.
+    fn with<R>(&mut self, f: impl FnOnce(&mut Track, &Reach) -> R) -> R {
+        let (secs, tempo) = (&self.secs, TempoMap::default());
+        let look = |item: &Item| item.source().and_then(|s| secs.get(&s)).copied().unwrap_or(f64::INFINITY);
+        f(&mut self.track, &Reach { secs: &look, tempo: &tempo, overhang: OVERHANG })
     }
-    let t = track(&p, id);
-    assert_eq!(t.lanes.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Take 1", "Take 3", "Best"]);
-    assert!(t.lanes[2].mute);
-    // The JSON keeps all of it.
-    assert_eq!(Project::from_json(&p.to_json()).unwrap(), p);
-    for inverse in inverses.into_iter().rev() {
-        inverse.apply(&mut p).unwrap();
+
+    /// A recording between `start` and `end`, seconds, with a handle behind each edge.
+    fn record(&mut self, start: f64, end: f64) -> ItemId {
+        let source = SourceId::new();
+        let before = HANDLE.min(start);
+        self.secs.insert(source, before + end - start + HANDLE);
+        self.takes.push(source);
+        let item = Item::new(source, start, end - start, before);
+        self.with(|track, reach| track.land(item, reach))
     }
-    assert_eq!(p, start);
-}
 
-#[test]
-fn a_lane_the_comp_plays_and_the_main_lane_cannot_be_removed() {
-    let (mut p, id, main, lane) = takes();
-    Op::SetComp { track: id, comp: vec![CompSeg::new(lane, 3.0, 4.0)] }.apply(&mut p).unwrap();
-    let before = p.clone();
-    assert!(Op::RemoveLane(lane).apply(&mut p).is_err());
-    assert!(Op::RemoveLane(main).apply(&mut p).is_err());
-    assert!(Op::MoveLane { id: main, index: 1 }.apply(&mut p).is_err());
-    assert!(Op::InsertLane { track: id, index: 0, lane: Lane::new("x") }.apply(&mut p).is_err());
-    assert_eq!(p, before);
-    Op::SetComp { track: id, comp: vec![] }.apply(&mut p).unwrap();
-    let back = Op::RemoveLane(lane).apply(&mut p).unwrap();
-    assert_eq!(track(&p, id).lanes.len(), 1);
-    back.apply(&mut p).unwrap();
-    assert_eq!(track(&p, id).lanes[1].items.len(), 1);
-}
-
-#[test]
-fn a_comp_must_be_in_order_on_take_lanes_of_its_own_track() {
-    let (mut p, id, main, lane) = takes();
-    let before = p.clone();
-    let bad = [
-        vec![CompSeg::new(main, 1.0, 2.0)],
-        vec![CompSeg::new(LaneId::new(), 1.0, 2.0)],
-        vec![CompSeg::new(lane, 2.0, 1.0)],
-        vec![CompSeg::new(lane, 1.0, 3.0), CompSeg::new(lane, 2.0, 4.0)],
-        vec![CompSeg {
-            fade: Fade { len: -1.0, shape: FadeShape::Linear, ..Default::default() },
-            ..CompSeg::new(lane, 1.0, 2.0)
-        }],
-    ];
-    for comp in bad {
-        let shown = format!("{comp:?}");
-        assert!(Op::SetComp { track: id, comp }.apply(&mut p).is_err(), "{shown} should be refused");
+    fn activate(&mut self, lane: usize, a: f64, b: f64, grid: bool, glue: bool) -> Vec<ItemId> {
+        let lane = self.track.lanes[lane].id;
+        self.with(|track, reach| track.activate(lane, a, b, grid, glue, reach))
     }
-    assert_eq!(p, before);
-    // A track that comes in with a comp naming someone else's lane is refused too.
-    let mut stray = Track::new("x");
-    stray.comp = vec![CompSeg::new(lane, 0.0, 1.0)];
-    let root = Parent::Root;
-    assert!(Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track: stray }.apply(&mut p).is_err());
-}
 
-#[test]
-fn without_a_comp_a_track_plays_its_main_lane_unchanged() {
-    let (p, id, main, _) = takes();
-    let pieces = track(&p, id).pieces(None);
-    assert_eq!(pieces.len(), 1);
-    assert_eq!(pieces[0].lane, main);
-    assert_eq!(&pieces[0].item, &track(&p, id).lanes[0].items[0]);
-}
-
-#[test]
-fn a_comp_segment_cuts_the_pieces_with_a_crossfade_centred_on_each_boundary() {
-    let (mut p, id, main, lane) = takes();
-    Op::SetComp { track: id, comp: vec![CompSeg::new(lane, 4.0, 6.0)] }.apply(&mut p).unwrap();
-    let pieces = track(&p, id).pieces(None);
-    let shown: Vec<(LaneId, f64, f64, f64, f64, f64)> = pieces
-        .iter()
-        .map(|piece| {
-            let i = &piece.item;
-            (piece.lane, i.start, i.end(), i.offset().unwrap(), i.fade_in.len, i.fade_out.len)
-        })
-        .collect();
-    let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
-    let want = [(main, 0.0, 4.01, 0.0, 0.0, 0.02), (lane, 3.99, 6.01, 1.99, 0.02, 0.02), (main, 5.99, 10.0, 5.99, 0.02, 0.0)];
-    assert_eq!(shown.len(), 3, "{shown:?}");
-    for (got, want) in shown.iter().zip(want) {
-        assert_eq!(got.0, want.0);
-        assert!(near(got.1, want.1) && near(got.2, want.2) && near(got.3, want.3), "{got:?} is not {want:?}");
-        assert!(near(got.4, want.4) && near(got.5, want.5), "{got:?} is not {want:?}");
+    fn item(&self, id: ItemId) -> &Item {
+        self.track.items().find(|i| i.id == id).unwrap()
     }
-    // The pieces are the items, cut: the same ids.
-    assert_eq!(pieces[0].item.id, pieces[2].item.id);
-    // The items themselves are untouched.
-    assert_eq!(track(&p, id).lanes[0].items[0].len, 10.0);
+
+    /// Which recording an item is of, counted from 1.
+    fn take(&self, item: &Item) -> usize {
+        self.takes.iter().position(|s| Some(*s) == item.source()).unwrap() + 1
+    }
+
+    /// The takes that play at `t` with where in their files, for comparing.
+    fn heard(&self, t: f64) -> Vec<(usize, i64)> {
+        let plays = |i: &&Item| !i.mute && i.start <= t && i.end() > t;
+        let mut found: Vec<(usize, i64)> =
+            self.track.items().filter(plays).map(|i| (self.take(i), (i.source_at(t).unwrap() * 1e6).round() as i64)).collect();
+        found.sort();
+        found
+    }
+
+    /// The one take the row plays at `t`.
+    fn row(&self, t: f64) -> Option<usize> {
+        let pieces = self.track.played(None);
+        let mut at = pieces.iter().filter(|p| p.item.start <= t && p.item.end() > t);
+        let found = at.next().map(|p| self.take(&p.item));
+        assert!(at.next().is_none(), "one piece plays at {t}");
+        found
+    }
+
+    /// Each lane's items as (start, end, plays).
+    fn shape(&self) -> Vec<Vec<(f64, f64, bool)>> {
+        self.track.lanes.iter().map(|l| l.items.iter().map(|i| (i.start, i.end(), !i.mute)).collect()).collect()
+    }
+
+    /// Why the track is not one the operations may leave, if it is not.
+    fn check(&self) -> Result<(), String> {
+        let mut seen = std::collections::HashSet::new();
+        for lane in &self.track.lanes {
+            if !lane.items.windows(2).all(|w| w[0].start <= w[1].start) {
+                return Err(format!("the items of {} are out of order", lane.name));
+            }
+            for it in &lane.items {
+                let name = format!("take {} {}..{}", self.take(it), it.start, it.end());
+                if !seen.insert(it.id) {
+                    return Err(format!("{name}: id twice"));
+                }
+                if it.len <= 0.0 || it.start < -NEAR {
+                    return Err(format!("{name}: len {} start {}", it.len, it.start));
+                }
+                if it.fade_in.len < 0.0 || it.fade_out.len < 0.0 || it.fade_in.len + it.fade_out.len > it.len + NEAR {
+                    return Err(format!("{name}: fades {} + {} in {}", it.fade_in.len, it.fade_out.len, it.len));
+                }
+                let (offset, secs) = (it.offset().unwrap(), self.secs[&it.source().unwrap()]);
+                if offset < -NEAR || offset + it.len > secs + NEAR {
+                    return Err(format!("{name}: shows {}..{} of {secs}", offset, offset + it.len));
+                }
+            }
+        }
+        if self.track.lanes.is_empty() {
+            return Err("a track has a lane".into());
+        }
+        Ok(())
+    }
+}
+
+/// A guitar part and two punches over it, twice in the same place and once later.
+fn guitar() -> Session {
+    let mut s = Session::new();
+    for (from, to) in [(1.0, 17.0), (5.0, 7.0), (5.0, 7.0), (11.0, 13.0)] {
+        s.record(bar(from), bar(to));
+    }
+    s
+}
+
+/// A verse sung a few times.
+fn vocal() -> Session {
+    let mut s = Session::new();
+    for (from, to) in [(1.0, 9.0), (0.5, 9.0), (3.0, 11.0), (5.0, 7.0), (5.0, 7.0)] {
+        s.record(bar(from), bar(to));
+    }
+    s
 }
 
 #[test]
-fn muted_lanes_are_not_heard_and_an_audition_plays_one_lane_whole() {
-    let (mut p, id, main, lane) = takes();
-    Op::SetComp { track: id, comp: vec![CompSeg::new(lane, 4.0, 6.0)] }.apply(&mut p).unwrap();
-    Op::SetLane { id: lane, name: "Take 2".into(), mute: true }.apply(&mut p).unwrap();
-    assert!(track(&p, id).pieces(None).iter().all(|piece| piece.lane == main));
-    let heard = track(&p, id).pieces(Some(lane));
-    assert_eq!(heard.len(), 1);
-    assert_eq!(&heard[0].item, &track(&p, id).lanes[1].items[0]);
+fn a_recording_plays_where_it_lies_and_cuts_only_what_played() {
+    let s = vocal();
+    assert_eq!(s.track.lanes.len(), 5);
+    assert_eq!(s.track.lanes[0].items.len(), 1, "take 1 never played after take 2: it is whole");
+    assert!(s.track.lanes[0].items[0].mute);
+    for (b, take) in [(0.7, 2), (2.0, 2), (4.0, 3), (6.0, 5), (8.0, 3), (10.5, 3)] {
+        assert_eq!(s.row(bar(b)), Some(take), "at bar {b}");
+        assert_eq!(s.heard(bar(b)).len(), 1, "at bar {b}");
+    }
+    assert_eq!(s.row(bar(11.5)), None, "nothing fills where nothing plays");
+    assert_eq!(s.check(), Ok(()));
 }
 
 #[test]
-fn assigning_cuts_back_what_was_there_and_joins_neighbours_on_the_same_lane() {
-    let (main, a, b) = (LaneId::new(), LaneId::new(), LaneId::new());
-    let spans = |comp: &[CompSeg]| comp.iter().map(|s| (s.start, s.end, s.lane)).collect::<Vec<_>>();
-    let comp = assign(&[], main, a, 2.0, 6.0);
-    let comp = assign(&comp, main, b, 3.0, 4.0);
-    assert_eq!(spans(&comp), [(2.0, 3.0, a), (3.0, 4.0, b), (4.0, 6.0, a)]);
-    let comp = assign(&comp, main, a, 3.0, 4.0);
-    assert_eq!(spans(&comp), [(2.0, 6.0, a)]);
-    let comp = assign(&comp, main, main, 1.0, 3.0);
-    assert_eq!(spans(&comp), [(3.0, 6.0, a)]);
-    assert_eq!(boundaries(&assign(&comp, main, b, 6.0, 7.0)), [3.0, 6.0, 7.0]);
+fn a_recording_that_overlaps_nothing_shares_a_lane_with_what_is_there() {
+    let mut s = Session::new();
+    s.record(bar(1.0), bar(3.0));
+    s.record(bar(3.0), bar(5.0));
+    s.record(bar(8.0), bar(9.0));
+    assert_eq!(s.shape(), [[(bar(1.0), bar(3.0), true), (bar(3.0), bar(5.0), true), (bar(8.0), bar(9.0), true)]]);
+    // The second punch of the guitar goes under the first, the third beside the first.
+    let g = guitar();
+    assert_eq!(g.track.lanes.len(), 3);
+    assert_eq!(g.shape()[1], [(bar(5.0), bar(7.0), false), (bar(11.0), bar(13.0), true)]);
+    let long = [(1.0, 5.0, true), (5.0, 7.0, false), (7.0, 11.0, true), (11.0, 13.0, false), (13.0, 17.0, true)];
+    assert_eq!(g.shape()[0], long.map(|(from, to, plays)| (bar(from), bar(to), plays)));
+    assert_eq!(g.shape()[2], [(bar(5.0), bar(7.0), true)]);
 }
 
 #[test]
-fn documents_from_before_takes_read_and_write_as_they_were() {
-    let (mut p, id, _, lane) = takes();
-    Op::RemoveLane(lane).apply(&mut p).unwrap();
-    let text = p.to_json();
-    let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let written = &doc["tracks"][0];
-    assert!(written.get("comp").is_none() && written["lanes"][0].get("mute").is_none(), "nothing new is written: {written}");
-    assert_eq!(Project::from_json(&text).unwrap(), p);
-    assert_eq!(track(&p, id).comp, []);
+fn what_a_recording_cut_trims_back_out_so_no_audio_is_lost() {
+    let s = guitar();
+    for piece in &s.track.lanes[0].items {
+        let whole = piece.trimmed(s.secs[&piece.source().unwrap()], 0.0, 1e9);
+        assert_eq!((whole.start, whole.end()), (bar(1.0) - HANDLE, bar(17.0) + HANDLE));
+    }
+}
+
+#[test]
+fn a_swipe_there_and_back_leaves_the_pieces_as_they_were_where_no_other_lane_changes_at_its_ends() {
+    let mut s = guitar();
+    let before = s.shape();
+    // The long take over the second punch, and the second punch again.
+    s.activate(0, bar(5.0), bar(7.0), true, true);
+    assert_eq!(s.track.lanes[0].items.len(), 3, "the long take is whole from bar 1 to 11 again");
+    assert_eq!(s.row(bar(6.0)), Some(1));
+    s.activate(2, bar(5.0), bar(7.0), true, true);
+    assert_eq!(s.shape(), before);
+    // Half of the punch and back: the cut in the middle goes again.
+    let count = s.track.items().count();
+    s.activate(0, bar(5.0), bar(6.0), true, true);
+    assert_eq!(s.track.items().count(), count + 2, "both punches are cut at bar 6; the long take ends there");
+    s.activate(2, bar(5.0), bar(6.0), true, true);
+    assert_eq!(s.shape(), before);
+    assert_eq!(s.check(), Ok(()));
+}
+
+#[test]
+fn a_swipe_there_and_back_leaves_a_cut_on_the_lanes_that_were_whole_where_another_lane_changes() {
+    let mut s = vocal();
+    let before = s.clone();
+    s.activate(0, bar(1.0), bar(3.0), true, true);
+    assert_eq!(s.row(bar(2.0)), Some(1), "take 1 plays over the first line");
+    s.activate(1, bar(1.0), bar(3.0), true, true);
+    for n in 0..200 {
+        let t = 1.03 + n as f64 * 0.1;
+        assert_eq!(s.heard(t), before.heard(t), "what is heard is what was heard");
+    }
+    // Take 2 stops playing at bar 3, so a swipe that ends there cuts every lane there, and
+    // the cut stays. The recording that made take 2 stop there had not cut take 1.
+    let mut want = before.shape();
+    want[0] = vec![(bar(1.0), bar(3.0), false), (bar(3.0), bar(9.0), false)];
+    assert_eq!(s.shape(), want);
+}
+
+#[test]
+fn a_choice_changes_nothing_that_is_heard_outside_its_range_and_never_makes_silence() {
+    let mut s = vocal();
+    let before = s.clone();
+    s.activate(0, bar(3.5), bar(4.0), true, true);
+    for n in 0..220 {
+        let t = bar(0.5) + n as f64 * 0.1 + 0.033;
+        if t < bar(3.5) || t > bar(4.0) {
+            assert_eq!(s.heard(t), before.heard(t), "at {t}");
+        } else {
+            assert_eq!(s.row(t), Some(1));
+        }
+    }
+    // Take 1 has nothing after bar 9: a swipe there on its lane chooses nothing.
+    let was = s.shape();
+    assert!(s.activate(0, bar(9.5), bar(10.5), true, true).is_empty());
+    assert_eq!(s.shape(), was);
+}
+
+#[test]
+fn a_click_on_a_piece_plays_it_over_its_own_length_and_cuts_nothing_on_its_lane() {
+    let mut s = guitar();
+    let under = s.track.lanes[1].items[0].id;
+    let lane = s.shape()[1].clone();
+    s.with(|track, reach| track.choose(under, reach));
+    assert_eq!(s.row(bar(6.0)), Some(2));
+    assert_eq!(s.shape()[1], [(lane[0].0, lane[0].1, true), lane[1]]);
+    assert_eq!(s.shape()[2], [(bar(5.0), bar(7.0), false)], "what played there is muted");
+    assert_eq!(s.check(), Ok(()));
+}
+
+#[test]
+fn a_crossfade_at_a_cut_survives_another_choice_for_the_piece_beside_it() {
+    let mut s = guitar();
+    let cut = *s.track.cuts().iter().find(|c| (c.at - bar(5.0)).abs() < NEAR).unwrap();
+    s.with(|track, reach| track.set_cut_fade(cut.left, cut.right, 0.1, reach));
+    assert!((s.track.cuts()[0].fade - 0.1).abs() < NEAR);
+    let played = s.track.played(None);
+    let fade = |id: ItemId| played.iter().find(|p| p.item.id == id).map(|p| (p.item.fade_in, p.item.fade_out)).unwrap();
+    assert!((fade(cut.left).1.len - 0.1).abs() < NEAR && (fade(cut.right).0.len - 0.1).abs() < NEAR);
+    assert_eq!((fade(cut.left).1.shape, fade(cut.right).0.shape), (FadeShape::EqualPower, FadeShape::EqualPower));
+    // The first punch instead of the second: it takes over the reach of the one it replaces.
+    let first = s.track.lanes[1].items[0].clone();
+    s.activate(1, first.start, first.end(), false, true);
+    let cuts = s.track.cuts();
+    assert_eq!(cuts.len(), 4);
+    assert!((cuts[0].at - bar(5.0)).abs() < NEAR && (cuts[0].fade - 0.1).abs() < NEAR, "{cuts:?}");
+    assert_eq!(s.track.items().filter(|i| i.len < 0.2).count(), 0, "and no sliver is left of the old one");
+    assert_eq!(s.check(), Ok(()));
+}
+
+#[test]
+fn moving_a_cut_takes_the_muted_pieces_cut_there_along_and_stops_at_the_recording() {
+    let mut s = guitar();
+    let cut = *s.track.cuts().iter().find(|c| (c.at - bar(7.0)).abs() < NEAR).unwrap();
+    s.with(|track, reach| track.move_cut(cut.left, cut.right, bar(7.0) + 0.3, reach));
+    for it in s.track.items().filter(|i| i.start < bar(8.0) && i.end() > bar(6.0)) {
+        let edge = if it.start > bar(6.0) { it.start } else { it.end() };
+        assert!((edge - (bar(7.0) + 0.3)).abs() < NEAR, "take {} has its edge at {edge}", s.take(it));
+    }
+    // The punch has half a second beyond where it was punched out, and no more.
+    s.with(|track, reach| track.move_cut(cut.left, cut.right, bar(8.0), reach));
+    assert!((s.track.cuts().iter().find(|c| c.left == cut.left).unwrap().at - (bar(7.0) + HANDLE)).abs() < NEAR);
+    assert_eq!(s.check(), Ok(()));
+}
+
+#[test]
+fn glue_joins_a_playing_piece_to_the_pieces_beside_it_that_play_and_carry_on() {
+    let mut s = Session::new();
+    let id = s.record(bar(1.0), bar(9.0));
+    let right = s.track.split(id, bar(3.0)).unwrap();
+    let last = s.track.split(right, bar(5.0)).unwrap();
+    assert_eq!(s.track.items().count(), 3);
+    // A piece that differs in level does not carry on.
+    s.track.lanes[0].items[2].gain_db = -3.0;
+    assert!(s.with(|track, reach| track.glue_around(right, reach)));
+    assert_eq!(s.shape(), [[(bar(1.0), bar(5.0), true), (bar(5.0), bar(9.0), true)]]);
+    assert!(!s.with(|track, reach| track.glue_around(last, reach)));
+    assert_eq!(s.item(last).gain_db, -3.0);
+    assert_eq!(s.check(), Ok(()));
+}
+
+#[test]
+fn clean_up_deletes_what_does_not_play_and_moves_what_plays_up() {
+    let mut s = vocal();
+    let before = s.clone();
+    s.track.clean_up();
+    assert!(s.track.items().all(|i| !i.mute));
+    assert_eq!(s.track.lanes.len(), 1, "what plays never overlaps here");
+    assert_eq!(s.track.lanes[0].id, before.track.lanes[0].id, "the first lane stays");
+    for n in 0..240 {
+        let t = n as f64 * 0.1 + 0.033;
+        assert_eq!(s.heard(t), before.heard(t), "clean up is heard at {t}");
+    }
+}
+
+#[test]
+fn midi_takes_are_chosen_and_healed_as_audio_is() {
+    let mut s = Session::new();
+    let tempo = TempoMap::default();
+    let clip = Clip::new(vec![Note::new(0, 8 * PPQ, 60, 100)], Vec::new());
+    for _ in 0..2 {
+        let item = Item::new_midi(clip.clone(), 0.0, 8.0);
+        s.with(|track, reach| track.land(item, reach));
+    }
+    assert_eq!(s.shape(), [[(0.0, 8.0, false)], [(0.0, 8.0, true)]]);
+    s.activate(0, 2.0, 4.0, true, true);
+    assert_eq!(s.shape()[0], [(0.0, 2.0, false), (2.0, 4.0, true), (4.0, 8.0, false)]);
+    assert_eq!(s.shape()[1], [(0.0, 2.0, true), (2.0, 4.0, false), (4.0, 8.0, true)]);
+    let lanes: Vec<usize> = s.track.played_midi(None, &tempo).pieces.iter().map(|p| s.track.lane_of(p.item).unwrap()).collect();
+    assert_eq!(lanes, [1, 0, 1]);
+    s.activate(1, 2.0, 4.0, true, true);
+    assert_eq!(s.shape(), [[(0.0, 8.0, false)], [(0.0, 8.0, true)]], "the cuts that say nothing healed");
+}
+
+/// A small generator, so that a failure can be played again.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n.max(1) as u64) as usize
+    }
+
+    /// A time on a grid of an eighth of a second, up to 40 seconds.
+    fn time(&mut self) -> f64 {
+        self.below(320) as f64 / 8.0
+    }
+}
+
+#[test]
+fn no_sequence_of_operations_breaks_an_invariant_or_makes_a_choice_reach_outside_its_range() {
+    for seed in 1..=30u64 {
+        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut sessions = [guitar(), vocal()];
+        for step in 0..80 {
+            let s = &mut sessions[rng.below(2)];
+            let before = s.clone();
+            let ids: Vec<ItemId> = s.track.items().map(|i| i.id).collect();
+            let id = ids[rng.below(ids.len())];
+            let (a, b) = {
+                let (a, b) = (rng.time(), rng.time());
+                (a.min(b), a.max(b) + 0.25)
+            };
+            let secs = |s: &Session, id: ItemId| s.secs[&s.item(id).source().unwrap()];
+            let op = rng.below(11);
+            match op {
+                0 => {
+                    let lane = rng.below(s.track.lanes.len());
+                    let grid = rng.below(2) == 0;
+                    s.activate(lane, a, b, grid, grid || rng.below(2) == 0);
+                    // Outside the range, and the reach of a crossfade around it, nothing changed.
+                    for n in 0..160 {
+                        let t = n as f64 * 0.25 + 0.06;
+                        if t < a - OVERHANG || t > b + OVERHANG {
+                            assert_eq!(
+                                s.heard(t),
+                                before.heard(t),
+                                "seed {seed} step {step}: a choice of {a}..{b} is heard at {t}"
+                            );
+                        }
+                    }
+                }
+                1 => {
+                    if s.track.items().count() < 60 {
+                        s.record(a, b.min(a + 6.0));
+                    }
+                }
+                2 => {
+                    s.track.split(id, a);
+                }
+                3 => {
+                    if let Some(c) = s.track.cuts().get(rng.below(4)).copied() {
+                        let to = c.at + rng.below(9) as f64 * 0.1 - 0.4;
+                        s.with(|track, reach| track.move_cut(c.left, c.right, to, reach));
+                    }
+                }
+                4 => {
+                    if let Some(c) = s.track.cuts().get(rng.below(4)).copied() {
+                        let fade = rng.below(4) as f64 * 0.05;
+                        s.with(|track, reach| track.set_cut_fade(c.left, c.right, fade, reach));
+                    }
+                }
+                5 | 6 => {
+                    let (len, item) = (secs(s, id), s.item(id).clone());
+                    let new = if op == 5 { item.trimmed(len, a, item.end()) } else { item.trimmed(len, item.start, b) };
+                    put(&mut s.track, new);
+                }
+                7 => {
+                    let item = s.item(id).clone();
+                    let start = (item.start + rng.below(9) as f64 * 0.125 - 0.5).max(0.0);
+                    put(&mut s.track, Item { start, ..item });
+                    s.with(|track, reach| track.land_again(id, &[], reach));
+                }
+                8 => {
+                    // A slip, as far as the file reaches.
+                    let (len, mut item) = (secs(s, id), s.item(id).clone());
+                    if let Content::Audio { offset, .. } = &mut item.content {
+                        *offset = (*offset - 0.05).clamp(0.0, (len - item.len).max(0.0));
+                    }
+                    put(&mut s.track, item);
+                }
+                9 => {
+                    if s.track.items().count() < 60 {
+                        let copy = Item { id: ItemId::new(), start: s.item(id).start + 4.0, ..s.item(id).clone() };
+                        s.with(|track, reach| track.land(copy, reach));
+                    }
+                }
+                _ => {
+                    if rng.below(8) == 0 {
+                        s.track.clean_up();
+                        for n in 0..160 {
+                            let t = n as f64 * 0.25 + 0.06;
+                            assert_eq!(s.heard(t), before.heard(t), "seed {seed} step {step}: clean up is heard at {t}");
+                        }
+                    } else {
+                        s.track.lanes.iter_mut().for_each(|l| l.items.retain(|i| i.id != id));
+                        if s.track.items().count() == 0 {
+                            *s = before.clone();
+                        }
+                    }
+                }
+            }
+            assert_eq!(s.check(), Ok(()), "seed {seed} step {step} op {op}");
+            // The row is always worked out, whatever piles up.
+            let pieces = s.track.played(None);
+            assert!(pieces.iter().all(|p| p.item.len > 0.0 && p.item.fade_in.len + p.item.fade_out.len <= p.item.len + NEAR));
+        }
+    }
+}
+
+/// Replaces the item with the same id, as `Op::SetItem` does.
+fn put(track: &mut Track, item: Item) {
+    for lane in &mut track.lanes {
+        if let Some(slot) = lane.items.iter_mut().find(|i| i.id == item.id) {
+            *slot = item.clone();
+        }
+        lane.items.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.id.cmp(&b.id)));
+    }
+}
+
+/// Where playing pieces pile up: one longer than a few milliseconds inside another, or
+/// three over one moment.
+fn piled(s: &Session) -> Option<String> {
+    let act: Vec<&Item> = s.track.items().filter(|i| !i.mute).collect();
+    for x in &act {
+        for y in &act {
+            if x.id != y.id && x.start >= y.start - NEAR && x.end() <= y.end() + NEAR && x.len > 0.03 {
+                return Some(format!("{}..{} inside {}..{}", x.start, x.end(), y.start, y.end()));
+            }
+        }
+        let at = x.start + 1e-5;
+        let n = act.iter().filter(|y| y.start <= at && y.end() > at).count();
+        if n >= 3 {
+            return Some(format!("{n} play at {at}"));
+        }
+    }
+    None
+}
+
+/// The spike's first round of observations: a choice beside a crossfade left a sliver of
+/// the neighbour playing inside the chosen piece.
+#[test]
+fn a_choice_beside_a_crossfade_leaves_no_piece_playing_inside_another() {
+    let mut s = Session::new();
+    s.record(bar(1.0), bar(9.0));
+    let two = s.record(bar(5.0), bar(7.0));
+    let cut = *s.track.cuts().iter().find(|c| c.left == two).unwrap();
+    s.with(|track, reach| track.set_cut_fade(cut.left, cut.right, 0.2, reach));
+    // The long take's piece beneath take 2 overlaps its own next piece by the crossfade.
+    let under = s.track.items().find(|i| i.mute).unwrap().id;
+    s.with(|track, reach| track.choose(under, reach));
+    assert_eq!(piled(&s), None);
+    s.with(|track, reach| track.choose(two, reach));
+    assert_eq!(piled(&s), None);
+
+    // And at random, between every other kind of choice and edit.
+    for seed in 1..=200u64 {
+        let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut sessions = [guitar(), vocal()];
+        for step in 0..60 {
+            let s = &mut sessions[rng.below(2)];
+            let ids: Vec<ItemId> = s.track.items().map(|i| i.id).collect();
+            let id = ids[rng.below(ids.len())];
+            let (a, b) = {
+                let (a, b) = (rng.below(4000) as f64 / 100.0, rng.below(4000) as f64 / 100.0);
+                (a.min(b), a.max(b) + 0.25)
+            };
+            match rng.below(5) {
+                0 => {
+                    let lane = rng.below(s.track.lanes.len());
+                    s.activate(lane, a, b, true, true);
+                }
+                1 => {
+                    s.record(a, b.min(a + 6.0));
+                }
+                2 => {
+                    if let Some(c) = s.track.cuts().get(rng.below(4)).copied() {
+                        let fade = rng.below(25) as f64 * 0.01;
+                        s.with(|track, reach| track.set_cut_fade(c.left, c.right, fade, reach));
+                    }
+                }
+                3 => {
+                    let muted = Item { mute: true, ..s.item(id).clone() };
+                    put(&mut s.track, muted);
+                }
+                _ => {
+                    if piled(s).is_none() {
+                        s.with(|track, reach| track.choose(id, reach));
+                        assert_eq!(piled(s), None, "seed {seed} step {step}: a choice of {id}");
+                    }
+                }
+            }
+            assert!(s.track.items().all(|i| i.len >= MIN_PIECE * 0.1));
+        }
+    }
 }

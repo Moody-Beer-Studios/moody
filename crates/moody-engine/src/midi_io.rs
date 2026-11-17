@@ -390,7 +390,7 @@ impl MidiIo {
             }
         }
         // By when they were played, not where: of a loop's passes the last one played is
-        // the last take, which the comp plays.
+        // the last take, which lands last and so plays.
         out.sort_by_key(|(at_ns, _)| *at_ns);
         out.into_iter().map(|(_, take)| take).collect()
     }

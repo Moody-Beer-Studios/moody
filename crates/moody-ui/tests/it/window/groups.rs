@@ -100,13 +100,12 @@ fn a_swipe_on_one_tracks_take_comps_every_track_of_the_group() {
     });
     moody_core::add_recordings(rig.app.session_mut(), takes.collect()).unwrap();
     rig.frame(vec![], NONE);
-    rig.key(Key::T, NONE);
-    // Back to the first take in the middle of the recording, on Kick's lane row.
-    rig.swipe(rig.on_lane(1.6, 1, 0.5), rig.on_lane(2.4, 1, 0.5));
+    // Back to the first take in the middle of the recording, on Kick's first lane row.
+    rig.swipe(rig.on_lane(1.6, 0, 0.5), rig.on_lane(2.4, 0, 0.5));
     for row in 0..3 {
-        assert_eq!(rig.comp(row), [(0.0, 1.0, 1), (1.0, 1.5, 2), (1.5, 2.5, 1), (2.5, 3.0, 2), (3.0, 4.0, 1)], "row {row}");
+        assert_eq!(rig.heard(row), [(0.0, 1.0, 0), (1.0, 1.5, 1), (1.5, 2.5, 0), (2.5, 3.0, 1), (3.0, 4.0, 0)], "row {row}");
     }
-    assert_eq!(rig.app.session().undo_title(), Some("Comp range to take"));
+    assert_eq!(rig.app.session().undo_title(), Some("Play lane over a stretch"));
 }
 
 #[test]

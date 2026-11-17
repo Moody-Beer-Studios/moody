@@ -531,7 +531,6 @@ pub(crate) fn refuse_all_midi<'a>(items: impl IntoIterator<Item = &'a Item>, why
 }
 
 pub(crate) const NO_FADES: &str = "MIDI items have no fades: their notes' velocities say how loud they play";
-pub(crate) const NO_COMP_FADES: &str = "a comp of MIDI takes has no fades: its notes' velocities say how loud they play";
 pub(crate) const ALWAYS_MUSICAL: &str = "MIDI items always follow the tempo";
 
 /// Adds a track that plays MIDI through an instrument: the plug-in in its chain, hearing
@@ -601,7 +600,7 @@ fn set_midi_input(t: &mut Txn, a: &Args) -> Result<(), Error> {
     Ok(())
 }
 
-/// An empty MIDI item on a track's main lane, selected alone: what the Draw tool makes.
+/// An empty MIDI item on a track's first lane, selected alone: what the Draw tool makes.
 fn add_item(t: &mut Txn, a: &Args) -> Result<(), Error> {
     let track = match a.text("track").trim() {
         "" => t.view.selection.tracks.iter().copied().find(|id| t.project().track(*id).is_some()),

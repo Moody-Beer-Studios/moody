@@ -9,10 +9,11 @@ use serde_json::{Value, json};
 /// Takes a document one format on, or says why it cannot.
 type Step = fn(&mut Value) -> Result<(), String>;
 
-/// The oldest format this build reads. Format 5 made a project one timeline: its tempo,
-/// sections, master and tracks moved up from a list of compositions. Nothing was released
-/// before it, so the formats before it have no way in.
-pub const OLDEST: u32 = 5;
+/// The oldest format this build reads. Format 6 made takes lanes of ordinary items, with
+/// no comp (format 5 kept a comp as ranges that name a lane; the formats before it kept
+/// the timeline in a list of compositions). Nothing was released before it, so the formats
+/// before it have no way in.
+pub const OLDEST: u32 = 6;
 
 /// The step from format `n` to `n + 1` is `STEPS[n - OLDEST]`.
 const STEPS: &[Step] = &[];
@@ -28,7 +29,7 @@ pub fn migrate(doc: &mut Value) -> Result<Option<u32>, Error> {
     }
     if format < OLDEST as u64 {
         return Err(Error::Format(format!(
-            "it is in format {format}, from before a project was one timeline; this Moody reads format {OLDEST} and later"
+            "it is in format {format}, from before takes were lanes without a comp; this Moody reads format {OLDEST} and later"
         )));
     }
     let from = format as u32;

@@ -85,9 +85,15 @@ fn an_armed_hidden_track_captures_over_its_reversed_item_and_the_foot_says_it_is
     rig.key(Key::R, SHIFT);
     assert!(rig.app.message().starts_with("captured 1 take"), "{}", rig.app.message());
     let track = rig.tracks()[1];
-    assert!(track.lanes.len() >= 2, "over the reversed item it is a take: {} lanes", track.lanes.len());
+    assert!(track.lanes.len() >= 2, "over the reversed item it lands on a lane of its own: {} lanes", track.lanes.len());
     let items: Vec<_> = track.items().collect();
-    assert_eq!(items.iter().filter(|i| i.reversed).count(), 1, "the item stays reversed, the take is not: {items:?}");
+    let pieces = track.lanes[0].items.len();
+    assert_eq!(
+        items.iter().filter(|i| i.reversed).count(),
+        pieces,
+        "the item's pieces stay reversed, the take is not: {items:?}"
+    );
+    assert_eq!(items.len(), pieces + 1);
     assert!(
         rig.tracks()[0].items().all(|i| !i.reversed) && rig.tracks()[0].lanes.len() == 1,
         "the shown track, not armed, has nothing"

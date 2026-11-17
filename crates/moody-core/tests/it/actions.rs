@@ -694,7 +694,9 @@ fn a_duplicate_drag_is_previewed_and_ends_as_one_undo_step() {
     let before = f.s.project().clone();
     for seconds in [1.0, 2.0, 3.0] {
         f.s.preview("item.duplicate_to", json!({ "seconds": seconds })).unwrap();
-        assert_eq!(items(&f.s).len(), 2, "one copy at a time");
+        // The copy lands over the item it was made from, which is cut there and muted.
+        let copies = items(&f.s).iter().filter(|i| i.len == 4.0 && !i.mute).count();
+        assert_eq!((copies, items(&f.s).len()), (1, 3), "one copy at a time");
     }
     f.s.commit_preview();
     assert_eq!(f.s.undo_title(), Some("Duplicate items"));

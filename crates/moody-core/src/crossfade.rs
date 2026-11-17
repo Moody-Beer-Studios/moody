@@ -1,8 +1,8 @@
 //! Crossfades (SPEC D-3). A crossfade is not an object in the document: it is the overlap
-//! of two items on one lane, in which the engine fades the earlier item out and the later
-//! one in (`moody_model::comp::with_crossfades`). These actions edit overlaps, and
-//! `settle` is the one place that keeps an overlap made by a move or a trim to a length
-//! worth having.
+//! of two items that play, in which the engine fades the earlier item out and the later
+//! one in (`Track::played`). These actions edit overlaps on a lane; `settle` keeps an
+//! overlap made by a trim to a length worth having, and `settle_move` lands an item that
+//! was moved over something that plays.
 
 use crate::Error;
 use crate::actions::{ActionDef, TIMELINE, always, edit, source_secs};
@@ -189,10 +189,55 @@ pub(crate) fn equal_power(t: &mut Txn, earlier: ItemId, later: ItemId) -> Result
     Ok(())
 }
 
-/// After a move or a trim: where the items in `moved` now overlap a neighbour on their
+/// After a move or a copy: an item of `moved` that plays and now lies over something else
+/// that plays, by more than it did before (`before` is where the item was on its track,
+/// or none), lands there as a recording does (DESIGN §7): up to `max` the overlap is a
+/// crossfade, equal-power; beyond it the item goes to the first lane free there when its
+/// own is not, and what it covers is cut at its ends and muted, not trimmed away. The
+/// items moved together leave each other alone. A negative `max` leaves everything as it
+/// is. All inside the caller's transaction, so that it is one undo step.
+pub(crate) fn settle_move(t: &mut Txn, moved: &[(ItemId, Option<(f64, f64)>)], max: f64) -> Result<(), Error> {
+    if max < 0.0 {
+        return Ok(());
+    }
+    let ids: Vec<ItemId> = moved.iter().map(|(id, _)| *id).collect();
+    let plays = |i: &Item| !i.mute && !matches!(i.content, Content::Click(_));
+    for (id, before) in moved {
+        let Some(found) = t.project().item(*id) else { continue };
+        let (track, item) = (found.track.id, found.item.clone());
+        if !plays(&item) {
+            continue;
+        }
+        let grew = |other: &Item| {
+            let over = item.end().min(other.end()) - item.start.max(other.start);
+            let was = before.map_or(0.0, |(s, e)| (e.min(other.end()) - s.max(other.start)).max(0.0));
+            over > OVERLAP_MIN && over > was + OVERLAP_MIN
+        };
+        let met: Vec<ItemId> =
+            found.track.items().filter(|o| !ids.contains(&o.id) && plays(o) && grew(o)).map(|o| o.id).collect();
+        if met.is_empty() {
+            continue;
+        }
+        crate::takes::on_track(t, track, max, |track, reach| track.land_again(*id, &ids, reach))?;
+        // What it still overlaps of those is a crossfade this edit made.
+        let Some(now) = t.project().item(*id).map(|found| found.item.clone()) else { continue };
+        for other in met {
+            let Some(other) = t.project().item(other).map(|found| found.item.clone()) else { continue };
+            let both_audio = now.source().is_some() && other.source().is_some();
+            if !plays(&other) || !both_audio || now.end().min(other.end()) - now.start.max(other.start) <= OVERLAP_MIN {
+                continue;
+            }
+            let (first, second) = if now.start > other.start { (other.id, now.id) } else { (now.id, other.id) };
+            equal_power(t, first, second)?;
+        }
+    }
+    Ok(())
+}
+
+/// After a trim: where the items in `moved` now overlap a neighbour on their
 /// lane by more than `max`, and by more than they did before (`before` is where the item
 /// was on the same lane, or none), the neighbour is cut back so that the overlap is `max`.
-/// The item that moved wins, which is rule 2 of DESIGN §8: a drop over the edge of
+/// The item that was trimmed wins, which is rule 2 of DESIGN §8: an edge dragged over
 /// another item is a crossfade of a usable length, not of the whole overlap. An item
 /// lying wholly over or under another is left as it is, with nothing cut: the overlap is
 /// not an edge. All inside the caller's transaction, so that it is one undo step.

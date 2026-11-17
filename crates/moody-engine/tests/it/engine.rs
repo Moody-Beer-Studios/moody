@@ -562,114 +562,108 @@ fn a_folders_gain_pan_and_mute_apply_to_the_sum_of_its_children() {
     assert!(approx(l[24_000], 0.0) && approx(r[24_000], 0.0), "a muted folder silences its children");
 }
 
-/// A track whose main lane holds 1.0 from 0 to 6 s and whose take lane holds 0.5 from
-/// `take_from` to `take_to`, with the take comped in from 2 to 4 s. Returns the track
-/// and its two lanes.
-fn comped(rig: &mut Rig, take_from: f64, take_to: f64) -> (TrackId, LaneId, LaneId) {
+/// A track whose first lane holds 1.0 from 0 to 6 s, cut at 2 and 4 s with the piece
+/// between them muted, and whose second lane holds 0.5 from `take_from` to `take_to`,
+/// playing: what a choice of the second lane over 2 to 4 s leaves. Returns the two lanes.
+fn chosen(rig: &mut Rig, take_from: f64, take_to: f64) -> (LaneId, LaneId) {
     let loud = rig.source(48_000, vec![dc(48_000, 6.0)]);
     let quiet = rig.source(48_000, vec![dc(48_000, 6.0).iter().map(|v| v * 0.5).collect()]);
-    let (track, main) = rig.track(rig.root(), |_| {});
-    rig.item(main, Item::new(loud, 0.0, 6.0, 0.0));
+    let (track, first) = rig.track(rig.root(), |_| {});
+    let (left, rest) = Item::new(loud, 0.0, 6.0, 0.0).split_at(2.0);
+    let (mut middle, right) = rest.split_at(4.0);
+    middle.mute = true;
+    for piece in [left, middle, right] {
+        rig.item(first, piece);
+    }
     let mut take = Lane::new("Take 2");
     take.items.push(Item::new(quiet, take_from, take_to - take_from, take_from));
     let lane = take.id;
     rig.apply(Op::InsertLane { track, index: 1, lane: take });
-    rig.apply(Op::SetComp { track, comp: vec![CompSeg::new(lane, 2.0, 4.0)] });
-    (track, main, lane)
-}
-
-fn set_lane_mute(rig: &mut Rig, lane: LaneId, mute: bool) {
-    let name = rig.project.lane(lane).unwrap().1.name.clone();
-    rig.apply(Op::SetLane { id: lane, name, mute });
+    (first, lane)
 }
 
 #[test]
-fn a_comp_plays_the_main_lane_then_the_take_then_the_main_lane_with_equal_power_crossfades() {
+fn a_track_plays_the_unmuted_items_of_all_its_lanes_with_hard_cuts_where_they_meet() {
     let mut rig = Rig::new();
-    let (_, main, take) = comped(&mut rig, 0.0, 6.0);
+    chosen(&mut rig, 2.0, 4.0);
     let rate = 48_000.0;
     let (both, _) = rig.render(48_000, 0.0, 6.0);
-    // Half the 20 ms crossfade on each side of a boundary, in frames.
-    let half = (0.01 * rate) as usize;
     let at = |secs: f64| (secs * rate) as usize;
-    for (secs, level) in [(1.0, 1.0), (1.985, 1.0), (2.015, 0.5), (3.0, 0.5), (3.985, 0.5), (4.015, 1.0), (5.0, 1.0)] {
+    for (secs, level) in [(1.0, 1.0), (1.995, 1.0), (2.005, 0.5), (3.0, 0.5), (3.995, 0.5), (4.005, 1.0), (5.0, 1.0)] {
         assert!(approx(both[at(secs)], level), "at {secs} s the level is {}, not {level}", both[at(secs)]);
     }
-    // Inside the crossfade the level moves from one take to the other without a jump.
-    for boundary in [2.0, 4.0] {
-        let zone = &both[at(boundary) - half - 2..at(boundary) + half + 2];
-        let step = zone.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
-        assert!(step < 0.01, "a jump of {step} at {boundary} s");
+    // No crossfade is made unasked: a cut between two takes is a hard cut, with only the
+    // short ramp every item edge has, a few milliseconds around it.
+    for cut in [2.0, 4.0] {
+        let ramp = (0.002 * rate) as usize;
+        let before = &both[at(cut) - 480..at(cut) - ramp];
+        let after = &both[at(cut) + ramp..at(cut) + 480];
+        let flat = |zone: &[f32]| zone.windows(2).all(|w| w[0] == w[1]);
+        assert!(flat(before) && flat(after), "the levels are steady right up to the ramps at {cut} s");
     }
-    // Each side alone: their gains square to one all through the crossfade.
-    set_lane_mute(&mut rig, take, true);
-    let (a, _) = rig.render(48_000, 0.0, 6.0);
-    set_lane_mute(&mut rig, take, false);
-    set_lane_mute(&mut rig, main, true);
-    let (b, _) = rig.render(48_000, 0.0, 6.0);
-    for frame in at(2.0) - half..at(2.0) + half {
-        let power = a[frame].powi(2) + (b[frame] / 0.5).powi(2);
-        assert!((power - 1.0).abs() < 1e-3, "power {power} at frame {frame}");
-    }
-    assert!(approx(a[at(3.0)], 0.0) && approx(b[at(1.0)], 0.0), "a lane is heard only where the comp has it");
 }
 
 #[test]
-fn moving_a_comp_boundary_moves_the_switch_and_no_item() {
+fn nothing_fills_where_nothing_plays_and_a_lane_heard_alone_plays_all_of_it() {
     let mut rig = Rig::new();
-    let (track, _, take) = comped(&mut rig, 0.0, 6.0);
-    let lanes = rig.project.track(track).unwrap().lanes.clone();
-    let (before, _) = rig.render(48_000, 0.0, 6.0);
-    rig.apply(Op::SetComp { track, comp: vec![CompSeg::new(take, 2.5, 4.0)] });
-    let (after, _) = rig.render(48_000, 0.0, 6.0);
-    let at = |secs: f64| (secs * 48_000.0) as usize;
-    assert!(approx(before[at(2.3)], 0.5) && approx(after[at(2.3)], 1.0) && approx(after[at(2.7)], 0.5));
-    assert_eq!(rig.project.track(track).unwrap().lanes, lanes);
-}
-
-#[test]
-fn a_comp_over_a_gap_in_the_take_is_silent_there_and_an_audition_plays_the_take_alone() {
-    let mut rig = Rig::new();
-    // The take only has audio from 2.5 to 3.5 s.
-    let (_, _, take) = comped(&mut rig, 2.5, 3.5);
+    // The second lane only has audio from 2.5 to 3.5 s.
+    let (first, take) = chosen(&mut rig, 2.5, 3.5);
     let (left, _) = rig.render(48_000, 0.0, 6.0);
     let at = |secs: f64| (secs * 48_000.0) as usize;
-    assert!(approx(left[at(2.2)], 0.0) && approx(left[at(3.0)], 0.5) && approx(left[at(3.8)], 0.0));
+    assert!(
+        approx(left[at(2.2)], 0.0) && approx(left[at(3.0)], 0.5) && approx(left[at(3.8)], 0.0),
+        "the muted piece stays silent"
+    );
     assert!(approx(left[at(1.0)], 1.0) && approx(left[at(5.0)], 1.0));
-    let plan = compile_auditioning(&rig.project, &rig.media, 48_000.0, Quality::Offline, &mut rig.kernels, Some(take));
-    let out = render(Arc::new(plan), 0.0, 6.0);
-    let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+    let mut alone = |lane: LaneId| -> Vec<f32> {
+        let plan = compile_auditioning(&rig.project, &rig.media, 48_000.0, Quality::Offline, &mut rig.kernels, Some(lane));
+        render(Arc::new(plan), 0.0, 6.0).iter().step_by(2).copied().collect()
+    };
+    let left = alone(take);
     assert!(approx(left[at(1.0)], 0.0) && approx(left[at(3.0)], 0.5) && approx(left[at(5.0)], 0.0));
+    // All of the first lane, the muted piece too: and since its audio carries on across
+    // both cuts, they are not heard at all.
+    let left = alone(first);
+    assert!(left[at(0.1)..at(5.9)].iter().all(|v| *v == 1.0), "sample-continuous across the cuts");
 }
 
 #[test]
-fn a_comp_fade_runs_across_a_comp_boundary_and_its_level_is_heard_on_every_lane() {
+fn a_piece_inside_another_is_heard_for_its_length_and_the_outer_one_comes_back_after_it() {
     let mut rig = Rig::new();
-    let (track, main, take) = comped(&mut rig, 0.0, 6.0);
-    // Comps are of takes: the main item becomes the first take, played around the other.
-    let item = rig.project.lane(main).unwrap().1.items[0].clone();
-    rig.apply(Op::RemoveItem(item.id));
-    let mut first = Lane::new("Take 1");
-    first.items.push(item);
-    let first_id = first.id;
-    rig.apply(Op::InsertLane { track, index: 1, lane: first });
-    let comp = vec![CompSeg::new(first_id, 0.0, 2.0), CompSeg::new(take, 2.0, 4.0), CompSeg::new(first_id, 4.0, 6.0)];
-    rig.apply(Op::SetComp { track, comp });
-    let linear = |len: f64| Fade { len, shape: FadeShape::Linear, ..Default::default() };
-    let items = rig.project.track(track).unwrap().take_items().map(|i| i.id).collect();
-    let comp = Comp { gain_db: -6.0, fade_in: linear(1.0), fade_out: linear(4.0), ..Comp::new(items, 0.0, 6.0) };
-    rig.apply(Op::SetComps { track, comps: vec![comp] });
+    let loud = rig.source(48_000, vec![dc(48_000, 6.0)]);
+    let quiet = rig.source(48_000, vec![dc(48_000, 6.0).iter().map(|v| v * 0.5).collect()]);
+    let (track, first) = rig.track(rig.root(), |_| {});
+    rig.item(first, Item::new(loud, 0.0, 6.0, 0.0));
+    let mut take = Lane::new("Take 2");
+    take.items.push(Item::new(quiet, 2.0, 2.0, 2.0));
+    rig.apply(Op::InsertLane { track, index: 1, lane: take });
     let (left, _) = rig.render(48_000, 0.0, 6.0);
     let at = |secs: f64| (secs * 48_000.0) as usize;
-    let g = 10f32.powf(-6.0 / 20.0);
-    // In: halfway up at 0.5 s. Out: from 2 s to 6 s, over the second take and back onto the first.
-    for (secs, level) in [(0.5, 0.5 * g), (1.5, g), (3.0, 0.5 * g * 0.75), (5.0, g * 0.25)] {
+    for (secs, level) in [(1.0, 1.0), (1.99, 1.0), (2.01, 0.5), (3.0, 0.5), (3.99, 0.5), (4.01, 1.0), (5.0, 1.0)] {
         assert!(approx(left[at(secs)], level), "at {secs} s the level is {}, not {level}", left[at(secs)]);
     }
-    // The comp's own crossfade at 4 s is still the only change there: no step in the fade.
-    let zone = &left[at(3.9)..at(4.1)];
-    let step = zone.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
-    assert!(step < 0.01, "a jump of {step} at the boundary");
+}
+
+/// Two items, 0 to 1 s and 0.9 to 2 s, overlapping 100 ms, each on a lane of its own.
+/// Returns the render of 0 to 2 s at 48 kHz.
+fn overlapped_across_lanes(level_a: f32, level_b: f32) -> Vec<f32> {
+    let mut rig = Rig::new();
+    let a = rig.source(48_000, vec![vec![level_a; 48_000]]);
+    let b = rig.source(48_000, vec![vec![level_b; 48_000 * 2]]);
+    let (track, lane) = rig.track(rig.root(), |_| {});
+    rig.item(lane, Item::new(a, 0.0, 1.0, 0.0));
+    let mut take = Lane::new("Take 2");
+    take.items.push(Item::new(b, 0.9, 1.1, 0.0));
+    rig.apply(Op::InsertLane { track, index: 1, lane: take });
+    rig.render(48_000, 0.0, 2.0).0
+}
+
+#[test]
+fn two_pieces_that_overlap_in_part_crossfade_whatever_lanes_they_are_on() {
+    for (a, b) in [(1.0, 0.0), (0.0, 1.0), (0.7, 0.3)] {
+        let (one_lane, two_lanes) = (overlapped(a, b, FadeShape::EqualPower), overlapped_across_lanes(a, b));
+        assert_eq!(one_lane, two_lanes, "the same crossfade to the sample");
+    }
 }
 
 /// Two items on one lane, 0 to 1 s and 0.9 to 2 s, overlapping 100 ms, with a constant

@@ -6,7 +6,7 @@ use crate::Error;
 use crate::actions::{self, ActionDef, Run};
 use crate::args::Args;
 use moody_analysis::Analysis;
-use moody_model::{Comp, CompId, FxId, Item, ItemId, LaneId, Op, Project, SetId, SourceId, Track, TrackId};
+use moody_model::{FxId, Item, ItemId, Lane, LaneId, Op, Project, SetId, SourceId, Track, TrackId};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -27,10 +27,13 @@ pub struct View {
     /// it with the view.
     pub folded: BTreeSet<TrackId>,
     pub selection: Selection,
-    /// The tracks whose take lanes are shown under them (C-1).
+    /// The tracks whose lanes are shown under them (C-1).
     pub takes_shown: BTreeSet<TrackId>,
-    /// The lane that plays alone on its track in place of the comp, until switched off (C-6).
+    /// The lane that plays alone on its track in place of what plays, until switched off (C-6).
     pub audition: Option<LaneId>,
+    /// The longest overlap that is a crossfade's and not a piece, seconds: the setting
+    /// `crossfade_max`, which the window keeps here for what lands (a recording, a choice).
+    pub crossfade_max: f64,
     /// Whether automation lanes are shown under the tracks that have them (`A`, X-7).
     pub automation_shown: bool,
     /// What the last action wants said besides what it did: a bar a range operation gave a
@@ -70,8 +73,6 @@ impl View {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Selection {
     pub items: BTreeSet<ItemId>,
-    /// Comps, selected as themselves: selecting one selects none of its takes.
-    pub comps: BTreeSet<CompId>,
     pub tracks: BTreeSet<TrackId>,
     /// Notes by their item and their place among its notes (`midi.rs`): what the note
     /// actions work on when they are not named.
@@ -137,6 +138,9 @@ pub struct Session {
     /// While a drag is previewed, where `transact` leaves its change instead of `changes`.
     holding: bool,
     held: Option<Change>,
+    /// The tracks whose lanes the previewed step would show: shown when the drag is kept,
+    /// not while it lasts, so that no row grows under the pointer.
+    held_shown: BTreeSet<TrackId>,
     /// The plug-ins the frontend found, which `fx.add` offers.
     installed: Vec<InstalledPlugin>,
     /// The parameters of running plug-ins, by slot, as the frontend last read them.
@@ -164,6 +168,8 @@ struct Preview {
     redo: Vec<Step>,
     /// What the step did, which only counts once the drag is committed.
     change: Option<Change>,
+    /// The tracks that got a second lane, whose lanes show once the drag is committed.
+    shown: BTreeSet<TrackId>,
 }
 
 /// A change in progress. Edits applied through it are recorded so that the whole
@@ -212,62 +218,85 @@ impl Txn<'_> {
         Ok(())
     }
 
-    /// Keeps every comp to the audio of its takes: a segment never extends past the take it
-    /// plays. Done here, once, for every action, so that no action has to remember and the
-    /// fix is in the same undo step as the edit that called for it. Only tracks whose
-    /// comp or take items this transaction changed are looked at, so a document that
-    /// breaks the rule opens as it is and is put right when that track is next edited.
-    /// `before` is the tracks with takes as they were when the transaction began.
-    /// The comps (`Comp`) are kept to their rules the same way (`comp::settle`), and worked
-    /// into the items when the track has no takes left.
-    fn fit_comps(&mut self, before: &[Track]) -> Result<(), Error> {
+    /// Keeps the lanes to their rules after every action, in the same undo step, so that
+    /// no action has to remember: a lane that lost its last item goes (a track keeps one),
+    /// and a track that got its second lane shows its lanes (DESIGN §7). `before` is the tracks with more than one lane as they were when the
+    /// transaction began.
+    fn fit_lanes(&mut self, before: &[Track]) -> Result<(), Error> {
         let mut ids: Vec<TrackId> = before.iter().map(|t| t.id).collect();
         let now: Vec<TrackId> = self.project.all_tracks().into_iter().filter(|t| t.has_takes()).map(|t| t.id).collect();
         ids.extend(now.into_iter().filter(|id| before.iter().all(|t| t.id != *id)));
         for id in ids {
             let was = before.iter().find(|t| t.id == id);
             let Some(now) = self.project.track(id) else { continue };
-            let items = |t: &Track| t.lanes.iter().map(|l| (l.id, l.items.clone())).collect::<Vec<_>>();
-            if was.is_some_and(|was| now.comp == was.comp && now.comps == was.comps && items(now) == items(was)) {
+            if was.is_some_and(|was| now.lanes == was.lanes) {
                 continue;
             }
-            // A take lane that lost its last item goes: nothing is left on it to choose.
+            // Nothing is left on it to choose.
             let had = |lane: LaneId| was.and_then(|w| w.lane(lane)).is_some_and(|l| !l.items.is_empty());
-            let emptied: Vec<LaneId> = now.lanes[1..].iter().filter(|l| l.items.is_empty() && had(l.id)).map(|l| l.id).collect();
-            if !emptied.is_empty() {
-                let comp: Vec<_> = now.comp.iter().copied().filter(|seg| !emptied.contains(&seg.lane)).collect();
-                if comp != now.comp {
-                    self.apply(Op::SetComp { track: id, comp })?;
-                }
-                for lane in emptied {
-                    self.apply(Op::RemoveLane(lane))?;
-                    if self.view.audition == Some(lane) {
-                        self.view.audition = None;
-                    }
+            let mut emptied: Vec<LaneId> = now.lanes.iter().filter(|l| l.items.is_empty() && had(l.id)).map(|l| l.id).collect();
+            if emptied.len() == now.lanes.len() {
+                emptied.remove(0);
+            }
+            for lane in emptied {
+                self.apply(Op::RemoveLane(lane))?;
+                if self.view.audition == Some(lane) {
+                    self.view.audition = None;
                 }
             }
             let now = self.project.track(id).expect("the track was just found");
-            if let Some(was) = was {
-                let comp = moody_model::comp::fit(now, Some(was));
-                if comp != now.comp {
-                    self.apply(Op::SetComp { track: id, comp })?;
-                }
+            // A track with one lane has none to show, so it folds by itself.
+            if was.is_none() && now.has_takes() {
+                self.view.takes_shown.insert(id);
             }
-            let now = self.project.track(id).expect("the track was just found");
-            if !now.has_takes() {
-                // No hidden level: what the comps had goes into the items.
-                let baked = was.map(|was| moody_model::comp::bake(now, was, &now.comps)).unwrap_or_default();
-                if !now.comps.is_empty() {
-                    self.apply(Op::SetComps { track: id, comps: Vec::new() })?;
-                }
-                for item in baked {
-                    self.apply(Op::SetItem(item))?;
-                }
-                continue;
+        }
+        Ok(())
+    }
+
+    /// Makes `lanes` the lanes of `track`, as the primitive edits that take them from what
+    /// they are to that: items removed, changed, added and moved between lanes; lanes
+    /// added, removed, reordered and renamed. Nothing when they are the same already.
+    pub(crate) fn set_lanes(&mut self, track: TrackId, lanes: Vec<Lane>) -> Result<(), Error> {
+        let old = self.project.track(track).ok_or_else(|| Error::Refused(format!("there is no track {track}")))?.lanes.clone();
+        if old == lanes {
+            return Ok(());
+        }
+        if lanes.is_empty() {
+            return Err(Error::Refused("a track needs at least one lane".into()));
+        }
+        let now_on = |item: ItemId| lanes.iter().find(|l| l.items.iter().any(|i| i.id == item)).map(|l| l.id);
+        // What left its lane, for good or for another one.
+        for lane in &old {
+            for item in lane.items.iter().filter(|i| now_on(i.id) != Some(lane.id)) {
+                self.apply(Op::RemoveItem(item.id))?;
             }
-            let comps = moody_model::comp::settle(now, was);
-            if comps != now.comps {
-                self.apply(Op::SetComps { track: id, comps })?;
+        }
+        // New lanes first, so that the track always has one.
+        for (index, lane) in lanes.iter().enumerate().filter(|(_, l)| old.iter().all(|o| o.id != l.id)) {
+            let count = self.project.track(track).expect("the track was just found").lanes.len();
+            let empty = Lane { items: Vec::new(), ..lane.clone() };
+            self.apply(Op::InsertLane { track, index: index.min(count), lane: empty })?;
+        }
+        for lane in old.iter().filter(|o| lanes.iter().all(|l| l.id != o.id)) {
+            self.apply(Op::RemoveLane(lane.id))?;
+        }
+        for (index, lane) in lanes.iter().enumerate() {
+            let at = &self.project.track(track).expect("the track was just found").lanes[index];
+            if at.id != lane.id {
+                self.apply(Op::MoveLane { id: lane.id, index })?;
+            }
+        }
+        for lane in &lanes {
+            let was = old.iter().find(|o| o.id == lane.id);
+            if was.is_some_and(|was| was.name != lane.name) {
+                self.apply(Op::SetLane { id: lane.id, name: lane.name.clone() })?;
+            }
+            for item in &lane.items {
+                match was.and_then(|was| was.items.iter().find(|i| i.id == item.id)) {
+                    Some(same) if same == item => {}
+                    Some(_) => self.apply(Op::SetItem(item.clone()))?,
+                    None => self.apply(Op::InsertItem { lane: lane.id, item: item.clone() })?,
+                }
             }
         }
         Ok(())
@@ -283,30 +312,10 @@ impl Txn<'_> {
         self.view.selection.items.contains(&id) || self.reach.as_ref().is_some_and(|r| r.items.contains(&id))
     }
 
-    fn chosen_comp(&self, id: CompId) -> bool {
-        self.view.selection.comps.contains(&id) || self.reach.as_ref().is_some_and(|r| r.comps.contains(&id))
-    }
-
     /// The selected item a counterpart stands beside, while an action locked to edit
     /// groups runs: what a cut at its transients goes by.
     pub(crate) fn leader(&self, id: ItemId) -> ItemId {
         self.reach.as_ref().and_then(|r| r.leader.get(&id)).copied().unwrap_or(id)
-    }
-
-    /// The selected items and the takes of the selected comps, each once, in track order,
-    /// then by start: what the actions that move, copy, cut or remove things work on.
-    pub fn selected_with_comps(&self) -> Vec<Placed> {
-        let tracks = self.project().tracks_flat();
-        let comps = tracks.iter().flat_map(|(t, _)| t.comps.iter()).filter(|c| self.chosen_comp(c.id));
-        let members: Vec<ItemId> = comps.flat_map(|c| c.items.iter().copied()).collect();
-        self.items().into_iter().filter(|p| self.chosen(p.item.id) || members.contains(&p.item.id)).collect()
-    }
-
-    /// The selected comps, with their tracks, in order.
-    pub fn selected_comps(&self) -> Vec<(TrackId, Comp)> {
-        let tracks = self.project().tracks_flat();
-        let comps = tracks.iter().flat_map(|(t, _)| t.comps.iter().map(move |c| (t.id, c)));
-        comps.filter(|(_, c)| self.chosen_comp(c.id)).map(|(t, c)| (t, c.clone())).collect()
     }
 
     /// Every item, in track order, then by start.
@@ -337,6 +346,7 @@ impl Session {
                 selection: Selection::default(),
                 takes_shown: BTreeSet::new(),
                 audition: None,
+                crossfade_max: crate::crossfade::CROSSFADE_MAX,
                 automation_shown: false,
                 note: None,
                 hidden: BTreeSet::new(),
@@ -353,6 +363,7 @@ impl Session {
             changes: Vec::new(),
             holding: false,
             held: None,
+            held_shown: BTreeSet::new(),
             installed: Vec::new(),
             plugin_params: HashMap::new(),
             device_maps: Vec::new(),
@@ -535,8 +546,8 @@ impl Session {
         self.holding = true;
         let result = self.run_now(id, args);
         self.holding = false;
-        let change = self.held.take();
-        self.preview = Some(Preview { has_step: self.undo.len() > depth, redo, change });
+        let (change, shown) = (self.held.take(), std::mem::take(&mut self.held_shown));
+        self.preview = Some(Preview { has_step: self.undo.len() > depth, redo, change, shown });
         result
     }
 
@@ -545,6 +556,9 @@ impl Session {
         if let Some(preview) = self.preview.take() {
             if preview.has_step {
                 self.changes.extend(preview.change);
+                let project = &self.project;
+                let with_lanes = preview.shown.into_iter().filter(|id| project.track(*id).is_some_and(Track::has_takes));
+                self.view.takes_shown.extend(with_lanes);
             } else {
                 self.redo = preview.redo;
             }
@@ -597,7 +611,7 @@ impl Session {
             forwards: Vec::new(),
             reach: None,
         };
-        let result = f(&mut txn).and_then(|value| txn.fit_comps(&takes).map(|()| value));
+        let result = f(&mut txn).and_then(|value| txn.fit_lanes(&takes).map(|()| value));
         let result = result.and_then(|value| txn.fit_midi().map(|()| value));
         let result = result.and_then(|value| frozen.as_ref().map_or(Ok(()), |f| f.check(&txn.forwards)).map(|()| value));
         let (mut inverses, forwards) = (txn.inverses, txn.forwards);
@@ -608,6 +622,9 @@ impl Session {
                     let change = Change { title: title.into(), ops: forwards };
                     if self.holding {
                         self.held = Some(change);
+                        // The lanes a preview would show wait for the drag to be kept.
+                        let shown = std::mem::replace(&mut self.view.takes_shown, before.takes_shown.clone());
+                        self.held_shown = shown.difference(&before.takes_shown).copied().collect();
                     } else {
                         self.changes.push(change);
                     }
@@ -683,9 +700,6 @@ impl Session {
         if !selection.notes.is_empty() {
             let count = |id: &ItemId| project.item(*id).and_then(|p| p.item.midi().map(|m| m.clip.notes.len())).unwrap_or(0);
             selection.notes.retain(|(id, n)| *n < count(id));
-        }
-        if !selection.comps.is_empty() {
-            selection.comps.retain(|id| project.comp(*id).is_some());
         }
         // Nothing out of sight stays selected, so that no action works on what cannot be seen.
         crate::visibility::deselect_hidden(&self.project, &mut self.view);

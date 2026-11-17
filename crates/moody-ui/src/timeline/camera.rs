@@ -176,15 +176,12 @@ impl App {
     /// along time, and across the rows.
     fn edge_axes(&self) -> (bool, bool) {
         match &self.press {
-            Press::Item { zone, moved: true, .. } | Press::Comp { zone, moved: true, .. } => {
-                (*zone != Zone::Gain, *zone == Zone::Body)
-            }
+            Press::Item { zone, moved: true, .. } => (*zone != Zone::Gain, *zone == Zone::Body),
             Press::Empty { moved: true, .. } => (self.tool == SELECT, self.tool == SELECT),
             Press::TakeMove { moved: true, .. } => (true, true),
             Press::Crossfade { moved: true, .. }
             | Press::Range { moved: true, .. }
             | Press::Swipe { moved: true, .. }
-            | Press::Boundary { moved: true, .. }
             | Press::AutoPoints { moved: true, .. }
             | Press::AutoDraw { moved: true, .. }
             | Press::AutoRange { moved: true, .. }
@@ -230,12 +227,10 @@ impl App {
         let both = |p: &mut Pos2| *p = pos2(x(p.x), y(p.y));
         match &mut self.press {
             Press::Item { at, .. }
-            | Press::Comp { at, .. }
             | Press::Crossfade { at, .. }
             | Press::Empty { at, .. }
             | Press::TakeMove { at, .. }
             | Press::Swipe { at, .. }
-            | Press::Boundary { grab: at, .. }
             | Press::AutoPoints { at, .. }
             | Press::AutoDraw { at, .. }
             | Press::AutoRange { at, .. }

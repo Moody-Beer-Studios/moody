@@ -207,35 +207,32 @@ fn every_kind_of_thing_has_a_menu_of_its_own() {
 }
 
 #[test]
-fn a_right_click_on_a_comp_selects_the_comp_and_opens_its_menu() {
-    let mut rig = Rig::new("context-comp");
+fn a_right_click_on_a_take_or_a_lanes_header_opens_its_menu() {
+    let mut rig = Rig::new("context-take");
     rig.record(0, 1.0, 3.0);
-    let comp = rig.tracks()[0].comps[0].id;
+    let take = rig.tracks()[0].lanes[1].items[0].id;
+    rig.click(rig.at(8.0, 0, 0.5), NONE);
+    // In the track's own row: the piece that plays there, as an item.
     rig.right_click(rig.at(2.0, 0, 0.6), NONE);
-    assert_eq!((rig.comps(), rig.selected()), ([comp].into(), 0));
-    let ids = rig.menu_ids();
-    assert!(ids.contains(&"comp.flatten") && ids.contains(&"comp.set_gain"), "{ids:?}");
-    // The comp is known to its lines: only the level is asked for.
-    let titles = rig.texts_in(rig.app.context_menu_rect().unwrap());
-    assert!(titles.contains(&"Set comp level…".to_string()));
+    assert_eq!(rig.selected_items(), [take].into());
+    assert!(rig.menu_ids().contains(&"item.toggle_mute"));
     rig.key(Key::Escape, NONE);
 
-    // A take lane's header and an item in a lane row have their own.
-    rig.key(Key::T, NONE);
+    // An item in a lane row and a lane's header have their own.
     rig.wait(1.0);
-    rig.right_click(rig.on_lane(2.0, 1, 0.5) + vec2(0.0, 0.0), NONE);
+    rig.right_click(rig.on_lane(2.0, 0, 0.5), NONE);
     assert_eq!(rig.menu_ids()[..2], ["item.split_at_cursor", "item.toggle_mute"]);
+    assert_eq!(rig.selected_items(), [rig.tracks()[0].lanes[0].items[1].id].into(), "the muted piece under the take");
     rig.key(Key::Escape, NONE);
     let header = rig.take_head(1).center();
     rig.wait(1.0);
     rig.right_click(header, NONE);
     let ids = rig.menu_ids();
-    assert!(ids.contains(&"take.audition") && ids.contains(&"take.remove"), "{ids:?}");
-    // Choosing "Remove take" runs at once: the lane is known.
-    let before = rig.tracks()[0].lanes.len();
+    assert!(ids.contains(&"lane.audition") && ids.contains(&"lane.rename") && ids.contains(&"lanes.clean_up"), "{ids:?}");
+    // Choosing "Hear lane alone" runs at once: the lane is known.
     rig.wait(1.0);
-    rig.choose("Remove take");
-    assert_eq!(rig.tracks()[0].lanes.len(), before - 1);
+    rig.choose("Hear lane alone");
+    assert_eq!(rig.app.session().view().audition, Some(rig.tracks()[0].lanes[1].id));
     assert!(rig.app.palette().is_none());
 }
 

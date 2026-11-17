@@ -6,9 +6,8 @@
 use crate::app::App;
 use crate::menu::MenuItem;
 use eframe::egui::{self, Align2, Color32, FontId, Key, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
-use moody_model::{AutoId, CompId, FxId, ItemId, LaneId, SectionId, SendId};
+use moody_model::{AutoId, FxId, ItemId, LaneId, SectionId, SendId};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 
 const ROW_H: f32 = 24.0;
 const SEPARATOR_H: f32 = 9.0;
@@ -22,11 +21,10 @@ const MARGIN: f32 = 4.0;
 pub(crate) enum Target {
     Item,
     Crossfade,
-    Comp(CompId),
     /// An item in a lane row of a track with takes.
     TakeItem,
-    /// The header of a take lane; whether it is the main lane.
-    TakeLane(LaneId, bool),
+    /// The header of a lane row.
+    TakeLane(LaneId),
     TrackHeader,
     Ruler,
     Section(SectionId),
@@ -86,21 +84,6 @@ const ITEM: &[&str] = &[
 ];
 const CROSSFADE: &[&str] =
     &["crossfade.set_length", "crossfade.set_shape", "-", "item.split_at_cursor", "item.toggle_mute", "-", "item.delete"];
-const COMP: &[&str] = &[
-    "item.split_at_cursor",
-    "comp.flatten",
-    "-",
-    "comp.set_gain",
-    "comp.set_fade_in",
-    "comp.set_fade_out",
-    "-",
-    "item.toggle_mute",
-    "item.toggle_reverse",
-    "item.render_in_place",
-    "takes.toggle",
-    "-",
-    "item.delete",
-];
 const TAKE_ITEM: &[&str] = &[
     "item.split_at_cursor",
     "item.toggle_mute",
@@ -113,19 +96,8 @@ const TAKE_ITEM: &[&str] = &[
     "-",
     "item.delete",
 ];
-const TAKE_LANE: &[&str] = &[
-    "take.audition",
-    "take.toggle_mute",
-    "take.rename",
-    "take.move",
-    "-",
-    "take.remove",
-    "-",
-    "takes.toggle",
-    "takes.toggle_all",
-];
-/// The main lane cannot be renamed, moved or removed.
-const MAIN_LANE: &[&str] = &["take.audition", "take.toggle_mute", "-", "takes.toggle", "takes.toggle_all"];
+const TAKE_LANE: &[&str] =
+    &["lane.audition", "lane.rename", "lane.move", "-", "lanes.clean_up", "-", "lanes.toggle", "lanes.toggle_all"];
 const TRACK_HEADER: &[&str] = &[
     "track.rename",
     "track.set_colour",
@@ -142,7 +114,8 @@ const TRACK_HEADER: &[&str] = &[
     "track.duplicate",
     "track.duplicate_empty",
     "-",
-    "takes.toggle",
+    "lanes.toggle",
+    "lanes.clean_up",
     "automation.add",
     "automation.set_mode",
     "-",
@@ -215,7 +188,7 @@ const EMPTY_LANE: &[&str] = &[
     "section.add",
     "-",
     "track.add",
-    "takes.toggle_all",
+    "lanes.toggle_all",
     "track.show_all",
     "-",
     "view.zoom_in",
@@ -267,10 +240,8 @@ const AUTOMATION: &[&str] = &[
 pub(crate) const LISTS: &[&[&str]] = &[
     ITEM,
     CROSSFADE,
-    COMP,
     TAKE_ITEM,
     TAKE_LANE,
-    MAIN_LANE,
     TRACK_HEADER,
     RULER,
     SECTION,
@@ -297,10 +268,8 @@ impl Target {
         match self {
             Target::Item => ITEM,
             Target::Crossfade => CROSSFADE,
-            Target::Comp(_) => COMP,
             Target::TakeItem => TAKE_ITEM,
-            Target::TakeLane(_, false) => TAKE_LANE,
-            Target::TakeLane(_, true) => MAIN_LANE,
+            Target::TakeLane(_) => TAKE_LANE,
             Target::TrackHeader => TRACK_HEADER,
             Target::Ruler => RULER,
             Target::Section(_) => SECTION,
@@ -327,8 +296,7 @@ impl Target {
     /// of these arguments that it has, and then needs no asking for them.
     fn given(self) -> Value {
         match self {
-            Target::Comp(id) => json!({ "comp": id.to_string() }),
-            Target::TakeLane(id, _) => json!({ "lane": id.to_string() }),
+            Target::TakeLane(id) => json!({ "lane": id.to_string() }),
             Target::Section(id) | Target::Marker(id) => json!({ "id": id.to_string() }),
             Target::Tempo(bar) | Target::Signature(bar) | Target::Key(bar) => json!({ "at_bar": bar, "from_bar": bar }),
             Target::Master => json!({ "track": "master" }),
@@ -398,7 +366,7 @@ impl App {
     }
 
     /// Opens the menu at `p`, after making what is there the target as a click would:
-    /// an unselected item, comp, take or header becomes the selection, one that is
+    /// an unselected item, take or header becomes the selection, one that is
     /// selected keeps it with all that goes with it, and on empty space the playhead goes
     /// there and the selection ends.
     pub(crate) fn open_context_menu(&mut self, p: Pos2, snap: bool) {
@@ -451,7 +419,7 @@ impl App {
             let spot = self.spot(p.y - lanes.top() + self.scroll_y)?;
             let row = self.track_rows().into_iter().nth(spot.row)?;
             if let Some(&lane) = spot.lane.and_then(|n| row.lanes.get(n)) {
-                return Some(Target::TakeLane(lane, row.lanes.first() == Some(&lane)));
+                return Some(Target::TakeLane(lane));
             }
             if !self.session.view().selection.tracks.contains(&row.track) {
                 self.session.view_mut().selection.tracks = [row.track].into();
@@ -466,8 +434,7 @@ impl App {
         let selected = |app: &App, id: ItemId| app.session.view().selection.items.contains(&id);
         if let Some((x, _)) = self.crossfade_at(lanes, p, &rows) {
             if !selected(self, x.earlier) && !selected(self, x.later) {
-                let selection = &mut self.session.view_mut().selection;
-                (selection.items, selection.comps) = ([x.earlier, x.later].into(), BTreeSet::new());
+                self.session.view_mut().selection.items = [x.earlier, x.later].into();
             }
             return Some(Target::Crossfade);
         }
@@ -475,18 +442,9 @@ impl App {
         let item = item.or_else(|| self.lane_hit(p, lanes).map(|(id, _)| (id, Target::TakeItem)));
         if let Some((id, target)) = item {
             if !selected(self, id) {
-                let selection = &mut self.session.view_mut().selection;
-                (selection.items, selection.comps) = ([id].into(), BTreeSet::new());
+                self.session.view_mut().selection.items = [id].into();
             }
             return Some(target);
-        }
-        if let Some(hit) = self.comp_hit(lanes, p, &rows) {
-            let id = hit.comp.id;
-            if !self.session.view().selection.comps.contains(&id) {
-                let selection = &mut self.session.view_mut().selection;
-                (selection.comps, selection.items) = ([id].into(), BTreeSet::new());
-            }
-            return Some(Target::Comp(id));
         }
         self.act("select.none", Value::Null);
         place(self);

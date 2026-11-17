@@ -3,13 +3,13 @@
 //!
 //! - A track plays what `Track::played_midi` says it plays, which is what the engine's plan
 //!   reads too: without takes each item's notes that start in it, each ended at its end at
-//!   the latest; with takes what the comp picks, lanes muted left out, and at a boundary
-//!   what playback does there (`moody_model::played`): a held note ends on it, a note the
-//!   incoming take played early within the crossfade's length is picked up on it, the
-//!   controllers are chased into the incoming take's state, and a pedal down on both sides
-//!   is lifted and pressed again. Muted items are left out; overlapping items both play, as
-//!   they do (MIDI does not crossfade). An item's gain and its comp's level are heard as
-//!   velocity, scaled as playback scales them.
+//!   the latest; where pieces of takes meet, what playback does at the cut
+//!   (`moody_model::played`): a held note ends on it, a note the incoming take played
+//!   early within the pickup window is picked up on it, the controllers are chased into
+//!   the incoming take's state, and a pedal down on both sides is lifted and pressed
+//!   again. Muted items are left out; items that overlap are cut in the middle of the
+//!   overlap (MIDI does not crossfade). An item's gain is heard as velocity, scaled as
+//!   playback scales it.
 //! - Every event is on the project's tick nearest to where it plays: for a note of an
 //!   item that is the tick its item has it on, counted from the item's origin.
 //! - A range is cut and counted from its start: a note starting before it is not heard (it

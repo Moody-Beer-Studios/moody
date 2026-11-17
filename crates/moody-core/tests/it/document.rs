@@ -7,7 +7,8 @@ use serde_json::json;
 
 /// Written by the model as it was before M4 (commit 2784713): a folder with a track, an
 /// item with a fade and a name, a send, fx, a click region, sections, a marker, a tempo
-/// change and a signature. Since moved to format 5, its one composition up into the project.
+/// change and a signature. Since moved to format 5, its one composition up into the project,
+/// and called format 6, which changed nothing it holds.
 const PRE_M4: &str = include_str!("pre-m4.json");
 
 #[test]

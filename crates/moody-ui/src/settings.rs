@@ -112,7 +112,7 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
     setting!(
         "crossfade_max",
         "Crossfade maximum",
-        "Seconds: the longest crossfade that dragging or trimming one item over another leaves; the item underneath is cut back to it",
+        "Seconds: the longest overlap that is a crossfade. An item moved further over one that plays cuts and mutes what it covers; a trim cuts the item underneath back to it",
         number 0.0 to 2.0, 0.05
     ),
     setting!(

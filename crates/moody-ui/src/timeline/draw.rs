@@ -2,13 +2,12 @@
 //! Nothing here changes any state.
 
 use super::wave::thin_clicks;
-use super::zones::comp_item;
 use super::{Frame, Pointed, Press, Zone, zone_rect};
 use crate::app::{App, DEFAULT_INPUT, SELECT};
 use crate::takes::{Canvas, Row};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
-use moody_model::{Content, Envelope, Fade, Item, TempoMap, Track, TrackId};
+use moody_model::{Content, Fade, Item, TempoMap, Track, TrackId};
 use std::path::Path;
 
 /// What the layers of a frame draw with.
@@ -57,18 +56,15 @@ pub(super) struct TrackRow<'a> {
 struct Later {
     /// The frame's one mesh of waveforms.
     mesh: Mesh,
-    /// The item or comp under the pointer or being dragged, whose zone lights up.
+    /// The item under the pointer or being dragged, whose zone lights up.
     hot: Option<(Rect, Item)>,
     /// The fades to draw over the waveforms: where, what, and which handle is lit.
     fades: Vec<(Rect, [Fade; 2], [bool; 2])>,
-    /// The comps' fades as they show over their takes' rows, faintly: where the one in
-    /// the top row shows. The rectangle is of a take row, the flags those shown there.
-    take_fades: Vec<(Rect, [Fade; 2], [bool; 2])>,
     /// The names of items, drawn after the waveforms so that no waveform covers them:
     /// the item's rect to clip to, where the text starts, the text, its colour and the
     /// item's own colour to put behind it.
     names: Vec<(Rect, Pos2, String, Color32, Color32)>,
-    /// The selected items, comps and takes, outlined over the waveforms: the rect and
+    /// The selected items and takes, outlined over the waveforms: the rect and
     /// the rounding of its corners.
     outlines: Vec<(Rect, f32)>,
 }
@@ -104,7 +100,7 @@ impl App {
             d.lane_clip.rect_stroke(r, round, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);
         }
         self.draw_names(&d, later.names);
-        self.draw_item_fades(&d, later.fades, later.take_fades);
+        self.draw_item_fades(&d, later.fades);
         // The range: a quiet band over the lanes, and in the ruler a band between two
         // markers that point inward, each with its position when there is room.
         self.draw_range(painter, &d.lane_clip, rect, lanes);
@@ -226,12 +222,9 @@ impl App {
 
     /// What is in a track's own row, over it, and in its take rows.
     fn draw_track_rows(&self, d: &Paint, t: &TrackRow, later: &mut Later) {
-        let outlines = self.draw_comps(d, t, later);
         self.draw_items(d, t, later);
-        // Comps after the items in them.
-        later.outlines.extend(outlines.into_iter().map(|r| (r, 4.0)));
         if !t.track.has_takes() {
-            for x in t.track.main_lane().crossfades() {
+            for x in t.track.lanes[0].crossfades() {
                 self.draw_crossfade(
                     &d.lane_clip,
                     t.track,
@@ -245,91 +238,39 @@ impl App {
             }
         }
         self.draw_recording(d, t, &mut later.mesh);
-        if t.track.has_takes() {
-            self.draw_boundaries(&d.canvas(), t.track, t.y0, d.f.hover);
-        }
         let zoned = d.z.lane_zone.map(|(id, _)| id);
         let takes = self.draw_take_rows(&d.canvas(), &mut later.mesh, &mut later.hot, zoned, t.track, t.place, t.y0, t.colour);
         later.outlines.extend(takes);
         self.draw_auto_rows(d, t);
     }
 
-    /// The comps of a track with takes, in its own row; returns the outlines of the
-    /// selected ones, which go over the items.
-    fn draw_comps(&self, d: &Paint, t: &TrackRow, later: &mut Later) -> Vec<Rect> {
-        let (track, place, hits) = (t.track, t.place, &d.f.hits);
-        let selection = &d.selected;
-        let mut outlines = Vec::new();
-        for comp in if track.has_takes() { &track.comps[..] } else { &[] } {
-            if comp.end <= d.t_left || comp.start >= d.t_right {
-                continue;
-            }
-            let r = Rect::from_min_max(pos2(d.to_x(comp.start), t.y0 + 2.0), pos2(d.to_x(comp.end) - 1.0, t.y1 - 3.0));
-            let selected = selection.comps.contains(&comp.id);
-            let strength = if track.props.mute { 0.4 } else { 1.0 };
-            d.lane_clip.rect_filled(r, 4.0, tint(t.colour, if selected { 0.30 } else { 0.12 } * strength, self.theme.lane));
-            if selected {
-                outlines.push(r);
-            }
-            let pointed = hits.comp.as_ref().is_some_and(|h| h.comp.id == comp.id);
-            let held = matches!(&self.press, Press::Comp { comp: held, .. } if *held == comp.id);
-            if pointed || held {
-                later.hot = Some((r, comp_item(comp)));
-            }
-            let zone = match &self.press {
-                Press::Comp { zone, .. } if held => Some(*zone),
-                _ => hits.comp.as_ref().filter(|_| pointed).map(|h| h.zone),
-            };
-            // A comp of MIDI takes has no fades (C-7): no handles, in its row or its takes'.
-            if moody_core::midi_comp(track, comp) {
-                continue;
-            }
-            let lit = [zone == Some(Zone::FadeIn), zone == Some(Zone::FadeOut)];
-            let pair = [comp.fade_in, comp.fade_out];
-            later.fades.push((r, pair, lit));
-            let shown = self.fades_shown(r, pair, lit, d.f.hover);
-            if shown.iter().any(|s| *s) {
-                for n in 1..place.lanes.len() {
-                    let top = t.y0 + place.h + n as f32 * place.sub;
-                    let row = Rect::from_min_max(pos2(r.left(), top + 2.0), pos2(r.right(), top + place.sub - 3.0));
-                    later.take_fades.push((row, pair, shown));
-                }
-            }
-        }
-        outlines
-    }
-
-    /// The items of a track's own row. With takes, the row shows what plays: the pieces
-    /// the engine plays, over the comps they are cut from, each drawn as one item.
+    /// The items of a track's own row. With takes, the row shows what plays
+    /// (`Track::played`): the pieces the engine plays, each drawn as one item.
     fn draw_items(&self, d: &Paint, t: &TrackRow, later: &mut Later) {
         let track = t.track;
-        let main = track.lanes[0].id;
-        let shown: Vec<(Item, Option<Envelope>, bool)> = match track.has_takes() {
-            true => track.pieces(None).into_iter().map(|piece| (piece.item, piece.outer, piece.lane == main)).collect(),
-            false => track.items().map(|item| (item.clone(), None, false)).collect(),
+        let shown: Vec<Item> = match track.has_takes() {
+            true => track.played(None).into_iter().map(|piece| piece.item).collect(),
+            false => track.items().cloned().collect(),
         };
         let frozen = track.props.freeze.is_some() && !self.freezes.live.contains_key(&track.id);
-        // MIDI in a comp is drawn as it plays: a note a boundary cut is drawn cut (C-7).
+        // MIDI among takes is drawn as it plays: a note a cut ended is drawn cut (C-7).
         let played = self.played_for_drawing(track);
-        for (item, outer, loose) in &shown {
+        for item in &shown {
             if item.end() <= d.t_left || item.start >= d.t_right {
                 continue;
             }
-            self.draw_item(d, t, item, outer.as_ref(), *loose, frozen, played.as_ref().filter(|_| !item.mute), later);
+            self.draw_item(d, t, item, frozen, played.as_ref().filter(|_| !item.mute), later);
         }
     }
 
     /// One item in a track's own row: its body, marks for offline and frozen, its
-    /// waveform or clicks, its name and its selection. `loose` is an item of the main lane
-    /// shown among takes.
-    #[allow(clippy::too_many_arguments)]
+    /// waveform or clicks, its name and its selection. With takes it is a piece of what
+    /// plays, which may be less than the item it is of.
     fn draw_item(
         &self,
         d: &Paint,
         t: &TrackRow,
         item: &Item,
-        outer: Option<&Envelope>,
-        loose: bool,
         frozen: bool,
         played: Option<&moody_model::Played>,
         later: &mut Later,
@@ -339,8 +280,7 @@ impl App {
         let hit = &d.f.hits.item;
         let quiet = props.mute || item.mute;
         let strength = if quiet { 0.4 } else { 1.0 };
-        // A take is shown selected in its lane row; here only its comp is.
-        let selected = d.selected.items.contains(&item.id) && (loose || !track.has_takes());
+        let selected = d.selected.items.contains(&item.id);
         let x0 = d.to_x(item.start);
         let x1 = d.to_x(item.end());
         let r = Rect::from_min_max(pos2(x0, y0 + 2.0), pos2(x1 - 1.0, y1 - 3.0));
@@ -359,9 +299,9 @@ impl App {
             lane_clip.rect_stroke(r, 4.0, Stroke::new(1.5, frost), egui::StrokeKind::Inside);
         }
         if hit.as_ref().is_some_and(|h| h.item == item.id) || matches!(&self.press, Press::Item { id, .. } if *id == item.id) {
-            // An item of the main lane among takes is shown where it is heard, but
-            // its handles are those of the whole item.
-            let whole = track.lanes[0].items.iter().find(|i| i.id == item.id).filter(|_| loose);
+            // Among takes a piece is shown where it is heard, but its handles are those of
+            // the whole item.
+            let whole = track.items().find(|i| i.id == item.id).filter(|_| track.has_takes());
             later.hot = Some(match whole {
                 Some(whole) => (
                     Rect::from_min_max(pos2(d.to_x(whole.start), r.top()), pos2(d.to_x(whole.end()) - 1.0, r.bottom())),
@@ -370,9 +310,9 @@ impl App {
                 None => (r, item.clone()),
             });
         }
-        if !track.has_takes() || loose {
-            // Fades are the whole item's, also where a comp's takes cover part of it.
-            let whole = track.lanes[0].items.iter().find(|i| i.id == item.id).unwrap_or(item);
+        {
+            // Fades are the whole item's, also where another piece covers part of it.
+            let whole = track.items().find(|i| i.id == item.id).unwrap_or(item);
             let wr = Rect::from_min_max(pos2(d.to_x(whole.start), r.top()), pos2(d.to_x(whole.end()) - 1.0, r.bottom()));
             let zone = match &self.press {
                 Press::Item { id, zone, .. } if *id == item.id => Some(*zone),
@@ -423,7 +363,7 @@ impl App {
                     let notes = played.notes.iter().filter(here).map(|n| (n.on, n.off, n.note));
                     self.draw_note_bars(&mut later.mesh, item, r, span, wave, notes);
                 }
-                None => self.draw_wave(&mut later.mesh, item, outer, r, span, wave),
+                None => self.draw_wave(&mut later.mesh, item, r, span, wave),
             }
             self.draw_transients(&mut later.mesh, item, r, span);
             self.draw_warp_markers(&mut later.mesh, item, r, span, self.theme.accent.gamma_multiply(strength));
@@ -495,21 +435,11 @@ impl App {
         }
     }
 
-    /// The fades of items and comps, then the comps' over their take rows.
-    #[allow(clippy::type_complexity)]
-    fn draw_item_fades(
-        &self,
-        d: &Paint,
-        fades: Vec<(Rect, [Fade; 2], [bool; 2])>,
-        take_fades: Vec<(Rect, [Fade; 2], [bool; 2])>,
-    ) {
+    /// The fades of items.
+    fn draw_item_fades(&self, d: &Paint, fades: Vec<(Rect, [Fade; 2], [bool; 2])>) {
         let lanes = d.f.lanes;
         for (r, pair, lit) in fades {
             self.draw_fades(&d.lane_clip, r, pair, lit, d.f.hover, (lanes.left(), lanes.right()));
-        }
-        // Over the take rows the curves are fainter and have no handle: they are the comp's.
-        for (r, pair, shown) in take_fades {
-            self.draw_fade_curves(&d.lane_clip, r, pair, shown, [false; 2], (lanes.left(), lanes.right()), 0.4);
         }
     }
 

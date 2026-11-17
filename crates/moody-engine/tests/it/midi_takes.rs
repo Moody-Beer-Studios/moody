@@ -1,7 +1,7 @@
-//! Comping MIDI as it is heard (C-7): a comp across MIDI takes rendered through the test
-//! instrument. A note held into a boundary ends there, the incoming take's early note is
-//! picked up, controllers are chased into the incoming take's state, no note is left
-//! sounding, and *Flatten comp* leaves an item that renders to the same samples.
+//! Takes of MIDI as they are heard (C-7): a choice across MIDI takes rendered through the
+//! test instrument. A note held into a cut ends there, the incoming take's early note is
+//! picked up, controllers are chased into the incoming take's state, and no note is left
+//! sounding, whatever is chosen, moved and muted.
 
 use crate::midi::{Heard, RATE, factory, frequency, hz, onset, synth_slot};
 use moody_core::{RecordedMidi, Session, add_recordings_with_midi};
@@ -47,7 +47,7 @@ impl Takes {
     }
 
     /// Records `clip`, its ticks counted from `start`, as an item from `start`, `len`
-    /// seconds long: the first on the main lane, each later one a take over it.
+    /// seconds long: each lands on a lane free there and plays.
     pub fn record(&mut self, clip: &Clip, start: f64, len: f64) -> ItemId {
         let secs = |tick: i64| start + tick as f64 * TICK;
         let notes = clip.notes.iter().map(|n| (secs(n.at), secs(n.end()), *n)).collect();
@@ -56,7 +56,7 @@ impl Takes {
         add_recordings_with_midi(&mut self.s, vec![], vec![take], false).unwrap()[0]
     }
 
-    /// Three takes from 0 to 4 s, the comp playing the last.
+    /// Three takes from 0 to 4 s, each on its lane, the last one playing.
     pub fn of(clips: [&Clip; 3]) -> Self {
         let mut takes = Self::new();
         for clip in clips {
@@ -69,9 +69,9 @@ impl Takes {
         self.s.project().track(self.track).unwrap()
     }
 
-    /// Take lane `n`, from 1.
+    /// The lane of take `n`, from 1.
     pub fn lane(&self, n: usize) -> LaneId {
-        self.track().lanes[n].id
+        self.track().lanes[n - 1].id
     }
 
     pub fn run(&mut self, action: &str, args: Value) {
@@ -79,7 +79,7 @@ impl Takes {
     }
 
     pub fn swipe(&mut self, take: usize, start: f64, end: f64) {
-        self.run("comp.assign", json!({ "lane": self.lane(take).to_string(), "start": start, "end": end }));
+        self.run("lanes.activate", json!({ "lane": self.lane(take).to_string(), "start": start, "end": end }));
     }
 
     /// The left channel of `secs` of `project` from 0, and every message the instrument got.
@@ -97,14 +97,6 @@ impl Takes {
 
     pub fn render(&self, secs: f64) -> (Vec<f32>, Vec<(u64, [u8; 3])>) {
         self.render_of(self.s.project(), secs)
-    }
-
-    /// The project with the track's comp flattened.
-    pub fn flattened(&self) -> Project {
-        let mut s = Session::new(self.s.project().clone());
-        s.view_mut().selection.tracks = [self.track].into();
-        s.run("comp.flatten", Value::Null).unwrap();
-        s.project().clone()
     }
 }
 
@@ -137,7 +129,7 @@ fn note(at: i64, len: i64, pitch: u8) -> Note {
 }
 
 #[test]
-fn a_note_held_into_a_boundary_ends_there_and_the_incoming_take_plays_from_it() {
+fn a_note_held_into_a_cut_ends_there_and_the_incoming_take_plays_from_it() {
     // Take 1 holds C for 3 beats; take 2 plays G on beat 2 and held E from beat 0.
     let a = Clip::new(vec![note(0, 3 * PPQ, 60)], vec![]);
     let b = Clip::new(vec![note(0, 4 * PPQ, 64), note(2 * PPQ, 2 * PPQ, 67)], vec![]);
@@ -146,15 +138,15 @@ fn a_note_held_into_a_boundary_ends_there_and_the_incoming_take_plays_from_it() 
     t.swipe(2, 1.0, 2.0);
     let (x, log) = t.render(3.0);
     assert_eq!(onset(&x, 0), Some(0));
-    assert!((frequency(&x, frame(0.1), frame(0.9)) - hz(60)).abs() < 0.5, "take 1's C up to the boundary");
+    assert!((frequency(&x, frame(0.1), frame(0.9)) - hz(60)).abs() < 0.5, "take 1's C up to the cut");
     assert!((frequency(&x, frame(1.1), frame(1.9)) - hz(67)).abs() < 0.5, "then take 2's G alone: its held E began before");
-    assert_eq!(at(&log, frame(1.0)), [[0x80, 60, 64], [0x90, 67, 100]], "the C ends on the boundary, before the G begins");
+    assert_eq!(at(&log, frame(1.0)), [[0x80, 60, 64], [0x90, 67, 100]], "the C ends on the cut, before the G begins");
     assert!(x[frame(2.0)..].iter().all(|s| *s == 0.0), "take 3, empty, from 2 s");
     assert_eq!(log.len(), 4, "{log:?}");
 }
 
 #[test]
-fn a_note_played_just_before_a_boundary_is_picked_up_and_one_of_the_outgoing_take_there_is_not_played() {
+fn a_note_played_just_before_a_cut_is_picked_up_and_one_of_the_outgoing_take_there_is_not_played() {
     // 19 ticks are just under 10 ms, 58 ticks 30 ms.
     let a = Clip::new(vec![note(0, PPQ, 60), note(2 * PPQ - 10, PPQ, 62)], vec![]);
     let b = Clip::new(vec![note(2 * PPQ - 58, 40, 65), note(2 * PPQ - 19, PPQ, 67)], vec![]);
@@ -163,21 +155,19 @@ fn a_note_played_just_before_a_boundary_is_picked_up_and_one_of_the_outgoing_tak
     t.swipe(2, 1.0, 2.0);
     let (x, log) = t.render(3.0);
     let ons: Vec<(u64, u8)> = log.iter().filter(|(_, b)| b[0] == 0x90).map(|(f, b)| (*f, b[1])).collect();
-    assert_eq!(ons, [(0, 60), (frame(1.0) as u64, 67)], "the G, 10 ms early, from the boundary; the D, 5 ms before it, not");
+    assert_eq!(
+        ons,
+        [(0, 60), (frame(1.0) as u64, 67)],
+        "the G, 10 ms early, from the cut; the D, 5 ms before it, not; the F, 30 ms early, neither"
+    );
     assert!((frequency(&x, frame(1.05), frame(1.45)) - hz(67)).abs() < 0.5);
     let off = log.iter().find(|(_, b)| *b == [0x80, 67, 64]).unwrap().0;
     assert_eq!(off, frame(1.0 + (PPQ - 19) as f64 * TICK) as u64, "it ends where it was let go");
 
-    // The crossfade's length is the window: none picks nothing up, 50 ms the F too, for
-    // as long as it was held.
-    let boundary = json!({ "track": t.track.to_string(), "at": 1.0 });
-    t.run("comp.set_fade", json!({ "track": t.track.to_string(), "at": 1.0, "len": 0.0 }));
-    let (_, log) = t.render(3.0);
-    let ons: Vec<(u64, u8)> = log.iter().filter(|(_, b)| b[0] == 0x90).map(|(f, b)| (*f, b[1])).collect();
-    assert_eq!(ons, [(0, 60), (frame(1.0 - 10.0 * TICK) as u64, 62)], "no window: the outgoing D sounds to the boundary");
-    let mut wide = boundary.clone();
-    wide["len"] = json!(0.05);
-    t.run("comp.set_fade", wide);
+    // Where the two pieces overlap, the overlap before the cut is the window: the cut
+    // made a crossfade of 100 ms picks the F up too, for as long as it was held.
+    let cut = *t.track().cuts().iter().find(|c| (c.at - 1.0).abs() < 1e-9).unwrap();
+    t.run("lanes.set_cut_fade", json!({ "left": cut.left.to_string(), "right": cut.right.to_string(), "seconds": 0.1 }));
     let (_, log) = t.render(3.0);
     let b: Vec<(u64, [u8; 3])> = log.into_iter().filter(|(f, _)| *f >= frame(1.0) as u64).collect();
     assert_eq!(b[..2], [(frame(1.0) as u64, [0x90, 65, 100]), (frame(1.0) as u64, [0x90, 67, 100])]);
@@ -185,10 +175,10 @@ fn a_note_played_just_before_a_boundary_is_picked_up_and_one_of_the_outgoing_tak
 }
 
 #[test]
-fn controllers_are_chased_into_the_incoming_take_at_a_boundary() {
+fn controllers_are_chased_into_the_incoming_take_at_a_cut() {
     // Take 1 presses the pedal, bends up, turns the filter and the modulation wheel.
     let a = Clip::new(vec![note(0, 3 * PPQ, 60)], vec![cc(PPQ, 64, 127), bend(PPQ, 12000), cc(PPQ, 74, 50), cc(PPQ, 1, 90)]);
-    // Take 2 set its own bend before the boundary and nothing else.
+    // Take 2 set its own bend before the cut and nothing else.
     let b = Clip::new(vec![note(2 * PPQ, PPQ, 67)], vec![bend(0, 9000)]);
     let mut t = Takes::of([&a, &b, &Clip::default()]);
     t.swipe(1, 0.0, 1.0);
@@ -224,83 +214,29 @@ fn a_program_with_its_bank_is_chased_into_the_incoming_take() {
     t.swipe(2, 1.0, 2.0);
     let (_, log) = t.render(3.0);
     assert_eq!(at(&log, 0), [[0xb0, 0, 0], [0xb0, 32, 1], [0xc0, 5, 0]]);
-    assert_eq!(at(&log, frame(1.0)), [[0xb0, 0, 1], [0xb0, 32, 2], [0xc0, 9, 0]], "take 2's program, set before the boundary");
+    assert_eq!(at(&log, frame(1.0)), [[0xb0, 0, 1], [0xb0, 32, 2], [0xc0, 9, 0]], "take 2's program, set before the cut");
     assert_eq!(at(&log, frame(2.0)), [] as [[u8; 3]; 0], "take 3 has none: the program is left");
 }
 
 #[test]
-fn a_comp_level_and_an_item_gain_are_heard_as_velocity_and_a_muted_take_is_silent() {
+fn an_item_gain_is_heard_as_velocity_and_a_muted_piece_is_silent() {
     let a = Clip::new(vec![note(0, PPQ, 60)], vec![]);
     let b = Clip::new(vec![note(2 * PPQ, PPQ, 67)], vec![]);
     let mut t = Takes::of([&a, &b, &Clip::default()]);
     t.swipe(1, 0.0, 1.0);
     t.swipe(2, 1.0, 2.0);
-    let comp = t.track().comps[0].id;
-    t.run("comp.set_gain", json!({ "comp": comp.to_string(), "db": -6.0 }));
+    t.s.view_mut().selection.items = t.track().items().filter(|i| !i.mute).map(|i| i.id).collect();
+    t.run("item.set_gain", json!({ "db": -6.0 }));
     let (_, log) = t.render(3.0);
     let vel = (100.0 * moody_dsp::db_to_gain(-6.0)).round() as u8;
     assert_eq!(at(&log, 0), [[0x90, 60, vel]]);
     assert_eq!(at(&log, frame(1.0)), [[0x90, 67, vel]]);
-    t.run("take.toggle_mute", json!({ "lane": t.lane(2).to_string() }));
+    let second = t.track().lanes[1].items.iter().find(|i| !i.mute).unwrap().id;
+    t.s.view_mut().selection.items = [second].into();
+    t.run("item.toggle_mute", Value::Null);
     let (x, log) = t.render(3.0);
     assert_eq!(log.len(), 2, "take 1's note alone: {log:?}");
     assert!(x[frame(1.0)..].iter().all(|s| *s == 0.0));
-}
-
-/// The comp and what flattening it leaves render to the same samples, and the same
-/// messages reach the instrument on the same frames.
-fn flattens_to_the_same(t: &Takes, secs: f64, why: &str) {
-    let (before, log) = t.render(secs);
-    let flat = t.flattened();
-    let (after, flat_log) = t.render_of(&flat, secs);
-    assert_eq!(log, flat_log, "{why}: the instrument gets the same messages");
-    assert!(before == after, "{why}: the same samples");
-    assert!(!flat.track(t.track).unwrap().has_takes());
-}
-
-#[test]
-fn a_flattened_comp_is_one_item_that_renders_sample_for_sample_as_the_comp_did() {
-    // Takes that start off the grid and off each other's ticks, boundaries anywhere.
-    let a = Clip::new(vec![note(0, 3 * PPQ, 60), note(3 * PPQ, PPQ, 62)], vec![cc(PPQ, 64, 127), bend(PPQ, 12000)]);
-    let b = Clip::new(vec![note(10, PPQ, 64), note(2 * PPQ - 15, 2 * PPQ, 67)], vec![bend(0, 9000), cc(3 * PPQ, 64, 100)]);
-    let c = Clip::new((0..16).map(|i| note(i * PPQ / 2, PPQ / 2, 72 + (i % 5) as u8)).collect(), vec![cc(5, 1, 40)]);
-    let mut t = Takes::new();
-    t.record(&a, 0.0, 4.0);
-    t.record(&b, 0.01237, 3.9);
-    t.record(&c, 0.3001, 3.5);
-    t.swipe(1, 0.0, 0.98765);
-    t.swipe(2, 0.98765, 2.2222);
-    let (x, _) = t.render(5.0);
-    assert!(x.iter().any(|s| *s != 0.0));
-    flattens_to_the_same(&t, 5.0, "three takes");
-    let flat = t.flattened();
-    let items = &flat.track(t.track).unwrap().lanes[0].items;
-    assert_eq!(items.len(), 1, "one item");
-    assert!((items[0].start - 0.0).abs() < 1e-9 && (items[0].end() - 4.0).abs() < TICK);
-    // The note the first boundary cut is cut in the clip, and the chase is written at it.
-    let clip = &items[0].midi().unwrap().clip;
-    let cut = clip.notes.iter().find(|n| n.pitch == 60).unwrap();
-    assert_eq!((cut.at, cut.len), (0, (0.98765 / TICK).round() as i64));
-    assert!(clip.controls.iter().any(|c| c.at == cut.len && c.kind == ControlKind::Cc(64) && c.value == 0), "{clip:?}");
-}
-
-#[test]
-fn takes_with_gains_of_their_own_flatten_to_an_item_each_and_still_render_the_same() {
-    let a = Clip::new(vec![note(0, 3 * PPQ, 60)], vec![]);
-    let b = Clip::new(vec![note(2 * PPQ - 5, PPQ, 67)], vec![]);
-    let mut t = Takes::of([&a, &b, &Clip::new(vec![note(4 * PPQ, PPQ, 72)], vec![])]);
-    t.swipe(1, 0.0, 1.0);
-    t.swipe(2, 1.0, 2.0);
-    let first = t.track().lanes[1].items[0].id;
-    t.s.view_mut().selection.items = [first].into();
-    t.run("item.set_gain", json!({ "db": -9.0 }));
-    let comp = t.track().comps[0].id;
-    t.run("comp.set_gain", json!({ "comp": comp.to_string(), "db": 3.0 }));
-    flattens_to_the_same(&t, 5.0, "a take 9 dB down in a comp 3 dB up");
-    let flat = t.flattened();
-    let items = &flat.track(t.track).unwrap().lanes[0].items;
-    let gains: Vec<f64> = items.iter().map(|i| i.gain_db).collect();
-    assert_eq!(gains, [-6.0, 3.0], "the gain stays on the items, the comp's level worked in");
 }
 
 /// A small generator, so that the run is the same every time.
@@ -352,56 +288,65 @@ fn random_take(rng: &mut Rng, n: usize) -> Clip {
     Clip::new(notes, controls)
 }
 
+/// The instrument got a note-on for every note the model says the track plays, and no
+/// other (`Track::played_midi`); `render` itself checks that none is left sounding and
+/// that no key is played again while it sounds.
+fn plays_what_the_model_says(t: &Takes, why: &str) {
+    let (_, log) = t.render(5.0);
+    let ons = log.iter().filter(|(_, b)| b[0] & 0xf0 == 0x90 && b[2] > 0).count();
+    let played = t.track().played_midi(None, &t.s.project().props.tempo);
+    let heard = played.notes.iter().filter(|n| n.on < 5.0).count();
+    assert_eq!(ons, heard, "{why}");
+}
+
 #[test]
-fn after_any_run_of_comp_edits_the_flattened_comp_renders_as_the_comp_does() {
+fn after_any_run_of_choices_and_edits_no_note_hangs_and_the_instrument_gets_what_plays() {
     for seed in [0x9e37_79b9_7f4a_7c15u64, 0x1234_5678_9abc_def1, 0x0bad_cafe_f00d_d00d] {
         let mut rng = Rng(seed);
         let mut t = Takes::new();
         t.record(&random_take(&mut rng, 30), 0.0, 4.0);
         t.record(&random_take(&mut rng, 30), 0.0171, 3.9);
         t.record(&random_take(&mut rng, 30), 0.25, 3.7);
-        flattens_to_the_same(&t, 5.0, "as recorded");
+        plays_what_the_model_says(&t, "as recorded");
         let mut made = 0;
         for step in 0..30 {
             let track = t.track().clone();
-            let lanes = track.lanes.len();
-            let take = 1 + rng.below(lanes as u64 - 1) as usize;
-            let lane = track.lanes[take].id.to_string();
+            let place = rng.below(track.lanes.len() as u64) as usize;
+            let lane = track.lanes[place].id.to_string();
             let (a, b) = (rng.unit() * 4.0, rng.unit() * 4.0);
-            let comp = track.comps.first().map(|c| c.id.to_string()).unwrap_or_default();
-            let boundaries = moody_model::comp::boundaries(&track.comp);
-            let boundary = boundaries.get(rng.below(boundaries.len().max(1) as u64) as usize).copied().unwrap_or(0.0);
-            let item = track.lanes[take].items.first().map(|i| i.id);
-            let (action, args) = match rng.below(10) {
-                0..=2 => ("comp.assign", json!({ "lane": lane, "start": a.min(b), "end": a.max(b) + 0.05 })),
-                3 => ("comp.assign", json!({ "lane": track.lanes[0].id.to_string(), "start": a.min(b), "end": a.max(b) + 0.05 })),
-                4 => ("comp.move_boundary", json!({ "track": track.id.to_string(), "at": boundary, "to": a })),
-                5 => ("comp.set_fade", json!({ "track": track.id.to_string(), "at": boundary, "len": rng.unit() * 0.08 })),
-                6 => ("take.toggle_mute", json!({ "lane": lane })),
-                7 => ("comp.set_gain", json!({ "comp": comp, "db": -12.0 + rng.unit() * 18.0 })),
-                8 => match rng.below(3) {
-                    0 => ("comp.move", json!({ "comp": comp, "seconds": rng.unit() * 0.4 - 0.2 })),
-                    1 => ("comp.trim", json!({ "comp": comp, "edge": "start", "to": rng.unit() * 0.5 })),
-                    _ => ("comp.trim", json!({ "comp": comp, "edge": "end", "to": 3.5 + rng.unit() * 0.5 })),
-                },
-                _ => match item {
-                    // Now and then to the main lane, an ordinary item beside the comp.
-                    Some(id) if rng.below(4) == 0 => {
-                        let main = track.lanes[0].id.to_string();
-                        ("take.move_item", json!({ "item": id.to_string(), "lane": main, "seconds": rng.unit() * 0.3 - 0.1 }))
+            let cuts = track.cuts();
+            let cut = cuts.get(rng.below(cuts.len().max(1) as u64) as usize).copied();
+            let ends = |cut: Cut| json!({ "left": cut.left.to_string(), "right": cut.right.to_string() });
+            let items = &track.lanes[place].items;
+            let item = items.get(rng.below(items.len().max(1) as u64) as usize).map(|i| i.id);
+            let (action, mut args) = match (rng.below(10), cut, item) {
+                (0..=3, _, _) => ("lanes.activate", json!({ "lane": lane, "start": a.min(b), "end": a.max(b) + 0.05 })),
+                (4, Some(cut), _) => ("lanes.move_cut", ends(cut)),
+                (5, Some(cut), _) => ("lanes.set_cut_fade", ends(cut)),
+                (6, _, Some(id)) => ("lanes.choose", json!({ "item": id.to_string() })),
+                (7 | 8, _, Some(id)) => {
+                    t.s.view_mut().selection.items = [id].into();
+                    match rng.below(3) {
+                        0 => ("item.toggle_mute", Value::Null),
+                        1 => ("item.set_gain", json!({ "db": -12.0 + rng.unit() * 18.0 })),
+                        _ => ("item.move_by", json!({ "seconds": rng.unit() * 0.4 - 0.2 })),
                     }
-                    Some(id) => {
-                        ("take.move_item", json!({ "item": id.to_string(), "lane": lane, "seconds": rng.unit() * 0.3 - 0.1 }))
-                    }
-                    None => continue,
-                },
+                }
+                (_, _, Some(id)) => {
+                    let to = track.lanes[rng.below(track.lanes.len() as u64) as usize].id.to_string();
+                    ("lane.move_item", json!({ "item": id.to_string(), "lane": to, "seconds": rng.unit() * 0.3 - 0.1 }))
+                }
+                _ => continue,
             };
-            // Some of them are refused (no boundary there, no comp): then nothing changed.
+            match action {
+                "lanes.move_cut" => args["to"] = json!(a),
+                "lanes.set_cut_fade" => args["seconds"] = json!(rng.unit() * 0.08),
+                _ => {}
+            }
+            // Some of them are refused (a cut that is gone by now): then nothing changed.
             let done = t.s.run(action, args.clone()).is_ok();
             made += done as usize;
-            if t.track().has_takes() {
-                flattens_to_the_same(&t, 5.0, &format!("seed {seed:x} step {step}: {action} {args} (done: {done})"));
-            }
+            plays_what_the_model_says(&t, &format!("seed {seed:x} step {step}: {action} {args} (done: {done})"));
         }
         eprintln!("seed {seed:x}: {made} of 30 edits made, {} lanes left", t.track().lanes.len());
         assert!(made >= 15, "most of the edits are made: {made}");

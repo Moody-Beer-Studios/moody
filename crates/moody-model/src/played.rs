@@ -1,35 +1,37 @@
 //! What a track plays of its MIDI (C-7): the one definition of it, which the engine's
-//! plan, *Flatten comp*, the window's comp row and the export all read
-//! (`Track::played_midi`).
+//! plan, the window's track row and the export all read (`Track::played_midi`).
 //!
-//! Without takes, or while a lane is auditioned, every item plays as it stands alone: a
-//! note belongs to the item it starts in and is cut at its end (`Midi::heard`).
+//! The pieces are those of `Track::played`: the unmuted MIDI items of all lanes as if on
+//! one row. Where none of them is cut and no two from different lanes meet, every item
+//! plays as it stands alone: a note belongs to the item it starts in and is cut at its end
+//! (`Midi::heard`).
 //!
-//! With takes the comp decides, and a boundary is where it differs from audio, which
-//! crossfades there:
-//! - a note of the outgoing take that still sounds ends at the boundary;
-//! - the boundary's crossfade length is its **pickup window**: a note of the incoming take
-//!   that starts within it before the boundary is played, from the boundary (a downbeat
-//!   played a little early is not lost to a boundary on the grid), and a note of the
-//!   outgoing take that starts within it is not played when a take takes over there (it
-//!   would be a blip before the same downbeat);
+//! A cut is where one playing piece ends and another begins, and it is where notes differ
+//! from audio, which crossfades there:
+//! - a note of the outgoing piece that still sounds ends at the cut;
+//! - a cut has a **pickup window**: 20 ms before a hard cut between lanes, and the overlap
+//!   before the cut where the two items overlap (the cut is in the middle of the overlap).
+//!   A note of the incoming take that starts within it is played, from the cut (a downbeat
+//!   played a little early is not lost to a cut on the grid), and a note of the outgoing
+//!   piece that starts within it is not played (it would be a blip before the same
+//!   downbeat). The incoming take is read behind its piece's edge for this: the cut made
+//!   that edge;
 //! - controllers, pitch bend, pressure and the program are chased into the incoming
 //!   take's own state wherever the lane that plays changes: what the incoming take last
-//!   set before the boundary is sent there; what it never set goes back to rest when it
-//!   is one of those MIDI's "reset all controllers" resets (bend, pressure, modulation,
+//!   set before the cut is sent there; what it never set goes back to rest when it is one
+//!   of those MIDI's "reset all controllers" resets (bend, pressure, modulation,
 //!   expression, the pedals), and is left alone otherwise (volume, pan, a filter, the
 //!   program: nothing says what they should be);
 //! - a sustain or sostenuto pedal that is down on both sides is lifted and pressed again
-//!   at the boundary, so that the outgoing take's notes end there rather than ring on
-//!   under the incoming take's pedal.
+//!   at the cut, so that the outgoing take's notes end there rather than ring on under the
+//!   incoming take's pedal.
 //!
-//! With takes everything is played on the project's ticks (`PPQ` to the quarter,
+//! Where there are cuts everything is played on the project's ticks (`PPQ` to the quarter,
 //! counted from beat 0), each event on the tick nearest to it: at most half a tick from
-//! where its own item has it (a quarter of a millisecond at 120 bpm). That is what lets
-//! *Flatten comp* write exactly what was heard into one item.
+//! where its own item has it (a quarter of a millisecond at 120 bpm).
 
-use crate::comp::Region;
-use crate::{CompId, Control, ControlKind, ItemId, LaneId, Note, PPQ, TempoMap, Track};
+use crate::lanes::{Rowed, row};
+use crate::{Control, ControlKind, ItemId, LaneId, Note, PPQ, TempoMap, Track};
 use std::collections::BTreeMap;
 
 /// A note as it is played.
@@ -40,15 +42,15 @@ pub struct PlayedNote {
     pub off: f64,
     /// As its item has it: `vel` is what was written, `at` and `len` are in the item's ticks.
     pub note: Note,
-    /// The velocity it is played with: the item's gain and its comp's level worked in.
+    /// The velocity it is played with: the item's gain worked in.
     pub vel: u8,
     pub item: ItemId,
     pub lane: LaneId,
     /// Its place among `Played::pieces`.
     pub piece: usize,
-    /// Where it starts in its take, seconds: before `on` when a boundary picked it up.
+    /// Where it starts in its take, seconds: before `on` when a cut picked it up.
     pub from: f64,
-    /// Whether a boundary or the end of its item ended it before its own end.
+    /// Whether a cut or the end of its item ended it before its own end.
     pub cut: bool,
 }
 
@@ -59,7 +61,7 @@ pub struct PlayedControl {
     pub control: Control,
     pub item: ItemId,
     pub piece: usize,
-    /// Sent by the chase at a boundary (or at the start of a range), not by the item.
+    /// Sent by the chase at a cut (or at the start of a range), not by the item.
     pub chased: bool,
 }
 
@@ -70,9 +72,8 @@ pub struct PlayedPiece {
     pub lane: LaneId,
     pub start: f64,
     pub end: f64,
-    /// The item's own gain, and the comp whose level is laid over it.
+    /// The item's own gain.
     pub gain_db: f64,
-    pub comp: Option<CompId>,
 }
 
 /// What a track plays of its MIDI: notes by start, controller events by time.
@@ -126,7 +127,7 @@ fn holds(slot: Slot) -> bool {
 
 type State = BTreeMap<(u8, Slot), (ControlKind, u16)>;
 
-/// A tick far beyond any song, for a region that runs on for ever.
+/// A tick far beyond any song, for a time that is infinite.
 const FAR: i64 = i64::MAX / 4;
 
 /// The project's tick nearest to `secs`.
@@ -151,11 +152,12 @@ struct Raw {
     start: i64,
     end: i64,
     gain_db: f64,
-    comp: Option<CompId>,
     notes: Vec<RawNote>,
     controls: Vec<(i64, Control)>,
     /// What the item set last before the piece begins.
     before: State,
+    /// It begins at a cut: the controllers are chased into it, whatever lane it is on.
+    cut_in: bool,
 }
 
 struct RawNote {
@@ -168,17 +170,15 @@ struct RawNote {
 }
 
 impl Track {
-    /// What the track plays of its MIDI, as the engine plays it: what the comp picks,
-    /// leaving out muted lanes and muted items; with `audition` one of its lanes, that
-    /// lane alone and whole. See the module for what happens at comp boundaries.
+    /// What the track plays of its MIDI, as the engine plays it: the unmuted items of all
+    /// its lanes as if on one row; with `audition` one of its lanes, all of that lane
+    /// instead. See the module for what happens at a cut.
     pub fn played_midi(&self, audition: Option<LaneId>, tempo: &TempoMap) -> Played {
-        match audition.and_then(|a| self.lane(a)) {
-            Some(lane) => self.whole(lane.id, tempo),
-            None if !self.has_takes() => match self.lanes[0].mute {
-                true => Played::default(),
-                false => self.whole(self.lanes[0].id, tempo),
-            },
-            None => self.comped(tempo),
+        let pieces: Vec<Rowed> = row(self.sounding(audition)).into_iter().filter(|r| r.item.is_midi()).collect();
+        let whole = |r: &Rowed| self.items().any(|i| i.id == r.item.id && i.start == r.item.start && i.len == r.item.len);
+        match pieces.iter().all(|r| r.pick.is_none() && r.drop.is_none() && whole(r)) {
+            true => alone(&pieces, tempo),
+            false => self.cut(&pieces, tempo),
         }
     }
 
@@ -208,125 +208,79 @@ impl Track {
         played
     }
 
-    /// One lane, each of its items as it plays alone.
-    fn whole(&self, lane: LaneId, tempo: &TempoMap) -> Played {
-        let mut out = Played::default();
-        let Some(found) = self.lane(lane) else { return out };
-        for item in found.items.iter().filter(|i| !i.mute) {
-            let Some(midi) = item.midi() else { continue };
-            let comp = self.comp_with(item.id);
-            let gain = item.gain_db + comp.map_or(0.0, |c| c.gain_db);
-            let piece = out.pieces.len();
-            out.pieces.push(PlayedPiece {
-                item: item.id,
-                lane,
-                start: item.start,
-                end: item.end(),
-                gain_db: item.gain_db,
-                comp: comp.map(|c| c.id),
-            });
-            for (on, off, note) in midi.heard(item.start, item.end(), tempo) {
-                let cut = (note.end() as f64) > midi.tick_at(item.start, item.end(), tempo) + 1e-6;
-                let vel = velocity(note.vel, gain);
-                out.notes.push(PlayedNote { on, off, note, vel, item: item.id, lane, piece, from: on, cut });
-            }
-            for (at, control) in midi.heard_controls(item.start, item.end(), tempo) {
-                out.controls.push(PlayedControl { at, control, item: item.id, piece, chased: false });
-            }
-        }
-        out.notes.sort_by(|a, b| a.on.total_cmp(&b.on));
-        out.controls.sort_by(|a, b| a.at.total_cmp(&b.at));
-        out
-    }
-
-    /// What the comp plays (see the module).
-    fn comped(&self, tempo: &TempoMap) -> Played {
-        let plays = |lane: LaneId| self.lane(lane).is_some_and(|l| !l.mute);
-        let regions: Vec<Region> = self.regions().into_iter().flat_map(|r| self.within_comps(r)).collect();
+    /// What the pieces play where some are cut (see the module).
+    fn cut(&self, pieces: &[Rowed], tempo: &TempoMap) -> Played {
         let tick = |secs: f64| tick_of(tempo, secs);
         let mut raws: Vec<Raw> = Vec::new();
-        for (n, region) in regions.iter().enumerate().filter(|(_, r)| plays(r.lane)) {
-            let lane = self.lane(region.lane).expect("it plays");
-            let (rs, re) = (tick(region.start), tick(region.end));
-            // Whether a take takes over where this region ends: another lane that plays
-            // and has an item there.
-            let next = regions.get(n + 1).filter(|next| next.lane != region.lane && plays(next.lane));
-            let taken_over = next.is_some_and(|next| {
-                let items = &self.lane(next.lane).expect("it plays").items;
-                items.iter().any(|i| !i.mute && i.is_midi() && tick(i.start) <= re && tick(i.end()) > re)
-            });
-            for item in lane.items.iter().filter(|i| !i.mute) {
-                let Some(midi) = item.midi() else { continue };
-                let (is, ie) = (tick(item.start), tick(item.end()));
-                let (start, end) = (is.max(rs), ie.min(re));
-                if end <= start {
+        for piece in pieces {
+            // The piece has the item's clip and offset; the item says where it begins.
+            let Some(item) = self.items().find(|i| i.id == piece.item.id) else { continue };
+            let Some(midi) = item.midi() else { continue };
+            let is = tick(item.start);
+            let (start, end) = (tick(piece.item.start), tick(piece.item.end()));
+            if end <= start {
+                continue;
+            }
+            let pick_from = piece.pick.map_or(start, |from| tick(from).min(start));
+            let drop_from = piece.drop.map_or(end, |from| tick(from).clamp(start, end));
+            let window_ticks = (start - pick_from).max(1);
+            // A cut made the piece's edge: the take is read behind it.
+            let (from, to) = midi.window(item.start, item.end(), tempo);
+            let window = (from - (is - pick_from).max(0) as f64, to);
+            let cut_in = piece.pick.is_some() || start > is;
+            let origin = midi.origin_beat(item.start, tempo);
+            let global = |t: i64| ((origin * PPQ as f64) + t as f64).round() as i64;
+            let mut notes: Vec<RawNote> = Vec::new();
+            for note in midi.clip.notes.iter().filter(|n| !n.mute && crate::Midi::starts_in(n.at, window)) {
+                let (at, own_end) = (global(note.at), global(note.end()));
+                // Where the item itself begins there is no window: only rounding.
+                let at = if cut_in { at } else { at.max(start) };
+                if at >= drop_from || at < pick_from {
                     continue;
                 }
-                // The boundary cuts into the item: its window reaches back from there.
-                let pick_from = match region.fade_in.filter(|_| rs > is) {
-                    Some(fade) => tick(region.start - fade.len.max(0.0)).max(is),
-                    None => start,
-                };
-                let drop_from = match region.fade_out.filter(|_| re < ie && taken_over) {
-                    Some(fade) => tick(region.end - fade.len.max(0.0)).max(start),
-                    None => end,
-                };
-                let window_ticks = (start - pick_from).max(1);
-                let window = midi.window(item.start, item.end(), tempo);
-                let origin = midi.origin_beat(item.start, tempo);
-                let global = |t: i64| ((origin * PPQ as f64) + t as f64).round() as i64;
-                let mut notes: Vec<RawNote> = Vec::new();
-                for note in midi.clip.notes.iter().filter(|n| !n.mute && crate::Midi::starts_in(n.at, window)) {
-                    let (at, own_end) = (global(note.at), global(note.end()));
-                    // Where the item itself begins there is no window: only rounding.
-                    let at = if rs > is { at } else { at.max(start) };
-                    if at >= drop_from || at < pick_from {
-                        continue;
-                    }
-                    let picked = at < start;
-                    let on = at.max(start);
-                    let mut off = own_end.min(end);
-                    if off <= on {
-                        // Picked up after it ended: it keeps its length, the window's at most.
-                        off = (on + note.len.min(window_ticks).max(1)).min(end);
-                    }
-                    if off > on {
-                        let from = tempo.secs_at(origin + note.at as f64 / PPQ as f64);
-                        notes.push(RawNote { on, off, note: *note, from, cut: own_end > end, picked });
-                    }
+                let picked = at < start;
+                let on = at.max(start);
+                let mut off = own_end.min(end);
+                if off <= on {
+                    // Picked up after it ended: it keeps its length, the window's at most.
+                    off = (on + note.len.min(window_ticks).max(1)).min(end);
                 }
-                tidy_picked(&mut notes);
-                let mut before = State::new();
-                let mut controls = Vec::new();
-                for c in midi.clip.controls.iter().filter(|c| crate::Midi::starts_in(c.at, window)) {
-                    let at = global(c.at);
-                    let at = if rs > is { at } else { at.max(start) };
-                    if at < start {
-                        before.insert((c.ch, slot(c.kind)), (c.kind, c.value));
-                    } else if at < end {
-                        controls.push((at, *c));
-                    }
+                if off > on {
+                    let from = tempo.secs_at(origin + note.at as f64 / PPQ as f64);
+                    notes.push(RawNote { on, off, note: *note, from, cut: own_end > end, picked });
                 }
-                // What the main lane plays inside a comp goes through the comp, as its takes do.
-                let comp = self.comp_with(item.id).or(self.through(region));
-                raws.push(Raw {
-                    item: item.id,
-                    lane: lane.id,
-                    start,
-                    end,
-                    gain_db: item.gain_db,
-                    comp: comp.map(|c| c.id),
-                    notes,
-                    controls,
-                    before,
-                });
             }
+            tidy_picked(&mut notes);
+            let mut before = State::new();
+            let mut controls = Vec::new();
+            // What the take set before a cut from another lane counts, however long before.
+            let chased = |at: i64| piece.pick.is_some() || crate::Midi::starts_in(at, window);
+            for c in midi.clip.controls.iter().filter(|c| (c.at as f64) < to - 1e-6 && chased(c.at)) {
+                let at = global(c.at);
+                let at = if cut_in { at } else { at.max(start) };
+                if at < start {
+                    before.insert((c.ch, slot(c.kind)), (c.kind, c.value));
+                } else if at < end {
+                    controls.push((at, *c));
+                }
+            }
+            let cut_in = piece.pick.is_some();
+            raws.push(Raw {
+                item: item.id,
+                lane: piece.lane,
+                start,
+                end,
+                gain_db: item.gain_db,
+                notes,
+                controls,
+                before,
+                cut_in,
+            });
         }
         raws.sort_by_key(|r| r.start);
         self.chase(&mut raws);
         let mut out = Played::default();
         for (piece, raw) in raws.into_iter().enumerate() {
-            let level = raw.comp.and_then(|id| self.find_comp(id)).map_or(0.0, |c| c.gain_db);
             let (item, lane) = (raw.item, raw.lane);
             out.pieces.push(PlayedPiece {
                 item,
@@ -334,13 +288,12 @@ impl Track {
                 start: secs_of(tempo, raw.start),
                 end: secs_of(tempo, raw.end),
                 gain_db: raw.gain_db,
-                comp: raw.comp,
             });
             out.notes.extend(raw.notes.into_iter().map(|n| PlayedNote {
                 on: secs_of(tempo, n.on),
                 off: secs_of(tempo, n.off),
                 note: n.note,
-                vel: velocity(n.note.vel, raw.gain_db + level),
+                vel: velocity(n.note.vel, raw.gain_db),
                 item,
                 lane,
                 piece,
@@ -365,8 +318,8 @@ impl Track {
         out
     }
 
-    /// Chases the controllers into each piece that begins on another lane than the one
-    /// before it played (see the module): the events are put among the piece's own, at
+    /// Chases the controllers into each piece that begins at a cut or on another lane than
+    /// the one before it played (see the module): the events are put among the piece's own, at
     /// its start, marked by `CHASED` as their tick.
     fn chase(&self, raws: &mut [Raw]) {
         let mut state = State::new();
@@ -379,7 +332,7 @@ impl Track {
             for (_, c) in pending.drain(..due) {
                 state.insert((c.ch, slot(c.kind)), (c.kind, c.value));
             }
-            if lane != Some(raw.lane) {
+            if lane != Some(raw.lane) || raw.cut_in {
                 let own = |key: &(u8, Slot)| raw.controls.iter().any(|(at, c)| *at == raw.start && (c.ch, slot(c.kind)) == *key);
                 let mut sent: Vec<Control> = Vec::new();
                 let mut send = |key: (u8, Slot), (kind, value): (ControlKind, u16)| {
@@ -414,10 +367,32 @@ impl Track {
     }
 }
 
+/// The pieces, each a whole item, as each plays alone.
+fn alone(pieces: &[Rowed], tempo: &TempoMap) -> Played {
+    let mut out = Played::default();
+    for row in pieces {
+        let (item, lane) = (&row.item, row.lane);
+        let Some(midi) = item.midi() else { continue };
+        let piece = out.pieces.len();
+        out.pieces.push(PlayedPiece { item: item.id, lane, start: item.start, end: item.end(), gain_db: item.gain_db });
+        for (on, off, note) in midi.heard(item.start, item.end(), tempo) {
+            let cut = (note.end() as f64) > midi.tick_at(item.start, item.end(), tempo) + 1e-6;
+            let vel = velocity(note.vel, item.gain_db);
+            out.notes.push(PlayedNote { on, off, note, vel, item: item.id, lane, piece, from: on, cut });
+        }
+        for (at, control) in midi.heard_controls(item.start, item.end(), tempo) {
+            out.controls.push(PlayedControl { at, control, item: item.id, piece, chased: false });
+        }
+    }
+    out.notes.sort_by(|a, b| a.on.total_cmp(&b.on));
+    out.controls.sort_by(|a, b| a.at.total_cmp(&b.at));
+    out
+}
+
 /// The tick of an event the chase made, which no item has.
 const CHASED: i64 = i64::MIN;
 
-/// Notes a boundary picked up all start on it: of those on one key the last one played
+/// Notes a cut picked up all start on it: of those on one key the last one played
 /// is kept, and it ends where the next note on its key starts.
 fn tidy_picked(notes: &mut Vec<RawNote>) {
     if !notes.iter().any(|n| n.picked) {

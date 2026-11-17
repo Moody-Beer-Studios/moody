@@ -1047,16 +1047,18 @@ fn the_drum_grid_shows_the_next_item_s_hits_as_ghosts() {
 #[test]
 fn takes_of_a_track_are_not_each_other_s_ghosts() {
     let mut rig = Rig::with_tracks("editor-ghosts-takes", &["keys", "kick"]);
-    crate::window::midi_takes::comp_midi(&mut rig, 0);
-    // A take's item: the other takes hold notes over the same four seconds.
-    let take = rig.tracks()[0].lanes[1].items[0].id;
+    crate::window::midi_takes::midi_takes(&mut rig, 0);
+    // A piece of a take: the other takes hold notes over the same seconds.
+    let take = rig.tracks()[0].lanes[1].items[1].id;
     rig.app.session_mut().view_mut().selection.items = [take].into();
     rig.frame(vec![], NONE);
     rig.key(Key::Num2, CMD);
     rig.frame(vec![], NONE);
     assert_eq!(rig.app.editor_item(), Some(take));
     assert!(!rig.editor().notes_at.is_empty());
-    assert!(rig.editor().ghosts.is_empty(), "only items on the same row are ghosts");
+    let same_lane: Vec<ItemId> = rig.tracks()[0].lanes[1].items.iter().map(|i| i.id).collect();
+    let ghosts = rig.editor().ghosts;
+    assert!(ghosts.iter().all(|(id, ..)| same_lane.contains(id)), "only items on the same lane are ghosts");
 }
 
 /// A bar-long item in the drum grid with hi-hats on its first seven eighths, the row
