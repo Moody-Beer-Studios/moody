@@ -174,15 +174,39 @@ pub(crate) fn file_tempo(song: &Song, project: &TempoMap, at: f64) -> FileTempo 
     if song.signatures.first().is_none_or(|s| s.0 > 0) {
         signatures.push(Signature { bar, beats_per_bar: 4, beat_unit: 4 });
     }
-    let (mut tick, mut at_bar, mut ticks_per_bar) = (0, 0, 4 * PPQ);
-    for &(at_tick, beats_per_bar, beat_unit) in &song.signatures {
-        let gone = at_tick - tick;
-        if beat_unit == 0 || gone % ticks_per_bar != 0 {
-            return FileTempo::Refused("a signature of the file is not on a bar line of its own".into());
+    // A bar's signature replaces one already at that bar: the short bar a pickup makes of
+    // the bar a signature at the file's start began.
+    let push = |signatures: &mut Vec<Signature>, s: Signature| {
+        if signatures.last().is_some_and(|last| last.bar == s.bar) {
+            signatures.pop();
         }
+        signatures.push(s);
+    };
+    let (mut tick, mut at_bar, mut ticks_per_bar, mut unit) = (0, 0, 4 * PPQ, 4);
+    for &(at_tick, beats_per_bar, beat_unit) in &song.signatures {
+        if beat_unit == 0 {
+            return FileTempo::Refused("a signature of the file has no beat unit".into());
+        }
+        let gone = at_tick - tick;
         at_bar += (gone / ticks_per_bar) as u32;
-        signatures.push(Signature { bar: bar + at_bar, beats_per_bar, beat_unit });
-        (tick, ticks_per_bar) = (at_tick, beats_per_bar as i64 * 4 * PPQ / beat_unit as i64);
+        // A signature starts a bar where it stands, as other programs write it: one inside a
+        // bar makes that bar short, a bar of its own length (a pickup of 2/8 before 4/4).
+        let short = gone % ticks_per_bar;
+        if short != 0 {
+            let beats = short as f64 / PPQ as f64;
+            let Some((n, u)) = moody_model::ripple::odd_signature(beats, unit) else {
+                let beats = format!("{beats:.3}");
+                let beats = beats.trim_end_matches('0').trim_end_matches('.');
+                return FileTempo::Refused(format!(
+                    "bar {} of the file is {beats} beats long, which no signature writes",
+                    at_bar + 1
+                ));
+            };
+            push(&mut signatures, Signature { bar: bar + at_bar, beats_per_bar: n, beat_unit: u });
+            at_bar += 1;
+        }
+        push(&mut signatures, Signature { bar: bar + at_bar, beats_per_bar, beat_unit });
+        (tick, ticks_per_bar, unit) = (at_tick, beats_per_bar as i64 * 4 * PPQ / beat_unit as i64, beat_unit);
     }
     // What only repeats the tempo or the signature that holds there already changes nothing.
     let mut steady: Option<f64> = None;

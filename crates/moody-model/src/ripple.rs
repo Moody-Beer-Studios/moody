@@ -69,7 +69,7 @@ pub fn tidy_beat(beat: f64) -> f64 {
 
 /// The signature of a bar `beats` long, in the unit given when it can be, else the
 /// coarsest that writes it; none when no signature (up to 64 of a 64th) does.
-fn odd_signature(beats: f64, unit: u32) -> Option<(u32, u32)> {
+pub fn odd_signature(beats: f64, unit: u32) -> Option<(u32, u32)> {
     let units = std::iter::once(unit).chain([1, 2, 4, 8, 16, 32, 64].into_iter().filter(|u| *u != unit));
     for u in units {
         let n = beats * u as f64 / 4.0;

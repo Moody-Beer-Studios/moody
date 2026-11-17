@@ -1141,7 +1141,11 @@ All editing is non-destructive: items are windows onto immutable source files.
   signature of the project from the bar of the import on and puts the file's in their
   place (from the start, the whole map), in the same undo step, and what is already there follows its beats as
   for any change of tempo. Only onto a bar line, where the file's first bar can start:
-  elsewhere it is not asked and the status line says the map is left out. Where the
+  elsewhere it is not asked and the status line says the map is left out. A signature
+  inside a bar of the one before it starts a bar where it stands, as the programs that
+  write them mean it: the bar before it is short, a bar of its own length (a beat of 8/8
+  before 4/4 is a bar of 2/8); one no signature writes (finer than a 64th) leaves the map
+  out, and the status line says which bar. Where the
   project goes on at or after the place (items, tempo changes, signatures, key changes,
   sections, markers; the click does not count), the question also offers to insert the
   file as new time, the setlist case of a song put in between two others: *Insert the file

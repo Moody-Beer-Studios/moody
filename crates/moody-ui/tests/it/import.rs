@@ -301,3 +301,102 @@ fn a_mid_with_a_tempo_of_its_own_is_asked_about_in_the_palette_and_one_without_i
     assert!(rig.app.palette().is_none());
     assert_eq!(rig.tracks().len(), before + 3);
 }
+
+/// A file as another program writes one: format 0, one chunk of the conductor's meta
+/// events and a controller, at `ppq` ticks to the quarter. `meta` is tick, signature
+/// (beats, unit) or tempo (bpm, as 0 beats).
+fn format_0(path: &Path, ppq: u16, meta: &[(u64, u32, u32)], cc_at: u64) {
+    use moody_engine::render::smf::{Event, Smf, meta as kind};
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut track = vec![(0, Event::Meta(kind::TRACK_NAME, b"Pedal".to_vec()))];
+    for &(tick, a, b) in meta {
+        let event = match a {
+            0 => Event::Meta(kind::TEMPO, ((60_000_000.0 / b as f64).round() as u32).to_be_bytes()[1..].to_vec()),
+            _ => Event::Meta(kind::TIME_SIGNATURE, vec![a as u8, b.trailing_zeros() as u8, 24, 8]),
+        };
+        track.push((tick, event));
+    }
+    track.push((0, Event::Channel(vec![0xc0, 14])));
+    track.push((cc_at, Event::Channel(vec![0xb0, 69, 1])));
+    track.sort_by_key(|e| e.0);
+    std::fs::write(path, Smf { format: 0, ppq, tracks: vec![track] }.write()).unwrap();
+}
+
+#[test]
+fn a_signature_inside_a_bar_of_the_file_makes_that_bar_short_as_the_program_that_wrote_it_meant() {
+    let mut rig = Rig::open("tempo-short-bars", vec![]);
+    let file = scratch("tempo-short-bars-file").join("Horizon.mid");
+    // At 480 to the quarter: a beat of 8/8 before bars of 4/4, two of them, then a bar and
+    // a half of 6/4 at 165 bpm, then 4/4 again: the half bar is short, the 4/4 starts a bar.
+    let meta = [(0, 8, 8), (0, 0, 110), (480, 4, 4), (4320, 6, 4), (4320, 0, 165), (8160, 4, 4)];
+    format_0(&file, 480, &meta, 8160);
+
+    import_at(&mut rig, &file, 0.0, None);
+    let texts: Vec<String> = rig.texts().into_iter().map(|(_, t)| t).collect();
+    assert!(texts.iter().any(|t| t == "110 bpm · 2/8 · 5 changes after from bar 1"), "asked: {texts:?}");
+    rig.key(Key::Escape, NONE);
+
+    import_at(&mut rig, &file, 0.0, Some("file"));
+    let tempo = rig.tempo();
+    assert_eq!(tempo.points(), [TempoPoint::new(0.0, 110.0, false), TempoPoint::new(9.0, 165.0, false)]);
+    let sig = |bar, beats_per_bar, beat_unit| Signature { bar, beats_per_bar, beat_unit };
+    assert_eq!(tempo.signatures(), [sig(0, 2, 8), sig(1, 4, 4), sig(3, 6, 4), sig(4, 2, 4), sig(5, 4, 4)]);
+    assert_eq!(
+        rig.app.message(),
+        "imported “Horizon.mid”: 1 MIDI item, its tempo and signatures overwriting the project's from bar 1"
+    );
+    // The controller where the file's 4/4 starts is on the line of that bar.
+    let item = rig.tracks().last().unwrap().lanes[0].items[0].clone();
+    let at = item.midi().unwrap().clip.controls.last().unwrap().at;
+    assert_eq!(at as f64 / PPQ as f64, tempo.beat_of_bar(5));
+}
+
+#[test]
+fn a_short_bar_no_signature_writes_leaves_the_files_tempo_out_and_says_which() {
+    let mut rig = Rig::open("tempo-short-odd", vec![]);
+    let file = scratch("tempo-short-odd-file").join("Odd.mid");
+    // Two bars of 4/4 and 450 ticks of 960: 15 128th notes, finer than a signature goes.
+    format_0(&file, 960, &[(0, 4, 4), (0, 0, 74), (8130, 9, 8)], 8130);
+
+    import_at(&mut rig, &file, 0.0, None);
+    assert!(rig.app.palette().is_none(), "nothing to ask");
+    assert_eq!(rig.tempo(), TempoMap::default());
+    assert_eq!(
+        rig.app.message(),
+        "imported “Odd.mid”: 1 MIDI item; its tempo and signatures are left out: \
+         bar 3 of the file is 0.469 beats long, which no signature writes"
+    );
+}
+
+#[test]
+fn a_projects_tempo_map_exported_to_a_mid_and_imported_with_its_tempo_is_the_same_map() {
+    let mut rig = Rig::open("tempo-round-trip", vec![]);
+    midi_track(&mut rig, "Pedal", crate::midifile::pedal_clip(), true);
+    let sig = |bar, beats_per_bar, beat_unit| Signature { bar, beats_per_bar, beat_unit };
+    // Steps only: a ramp goes into a file as steps.
+    let map = TempoMap::new(
+        vec![TempoPoint::new(0.0, 96.0, false), TempoPoint::new(8.0, 140.0, false), TempoPoint::new(13.5, 72.5, false)],
+        vec![sig(0, 4, 4), sig(2, 7, 8), sig(4, 2, 4), sig(5, 4, 4)],
+    )
+    .unwrap();
+    let set = map.clone();
+    rig.app
+        .session_mut()
+        .edit("Tempo", |t| {
+            moody_core::retime(t, |old| {
+                *old = set;
+                Ok(())
+            })
+        })
+        .unwrap();
+    let project = rig.app.session().project();
+    let tracks: Vec<_> = project.tracks.iter().filter(|t| t.takes_midi()).collect();
+    let song = moody_engine::render::song(project, &tracks, "Round", 0.0, map.bar_start_secs(7));
+    let file = scratch("tempo-round-trip-file").join("Round.mid");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, song.to_bytes()).unwrap();
+
+    let mut back = Rig::open("tempo-round-trip-back", vec![]);
+    import_at(&mut back, &file, 0.0, Some("file"));
+    assert_eq!(back.tempo(), map);
+}
