@@ -398,9 +398,9 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 
 ### Takes
 
-**Built in part.** The model, the actions and a recording that lands are in the
-application; the window still draws the track's row plainly, and flatten is to come (see
-the roadmap for what is built). This section is the model agreed after four spikes
+**Built in part.** The model, the actions, flatten and everything that lands are in the
+application; the window still draws the track's row plainly (see the roadmap for what is
+built). This section is the model agreed after four spikes
 (`spikes/`, of which `spikes/lanes` is this one), and what the application is being
 brought to.
 
@@ -470,8 +470,12 @@ and every item says for itself whether it plays. The track's own row shows the r
   touches on the row and on every lane it crosses; `⌘A` in a track takes everything on
   it; `S` with nothing selected cuts every lane at the playhead, for an exact edge. The
   selection moves, copies, goes to another track and changes level as one.
-- **Flatten** (`item.flatten`) makes one item of what the selection played, in a file of
-  its own; the pieces and the muted pieces under them go. **Clean up**
+- **Flatten** (`item.flatten`, `⇧F`) makes one item of what the selection played, in a
+  file of its own; the pieces and the muted pieces under them go. The file holds the
+  pieces as they are heard (levels, fades, crossfades, direction, stretch), not the
+  track's fx or fader, so the track sounds as it did; MIDI becomes one item of the notes
+  and controller events heard, at the velocities they were played with. Each track is
+  flattened on its own, the tracks of an edit group alike. **Clean up**
   (`lanes.clean_up`) deletes what does not play on the selected tracks and moves what
   plays up to as few lanes as it fits on. Both are one undo step, and nothing else
   deletes a take.
@@ -496,6 +500,38 @@ between two pieces that carry on is taken back by the Glue tool.
   to the pieces beside it that carry on.
 - *The first free lane*, not a lane per recording: lanes run the song's whole length, so
   fewer rows is worth more than a lane being one take.
+
+**Settled while building:**
+
+- *A flatten lands on nothing.* It is one item from the start of the first selected
+  piece that is heard to the end of the last, with silence where the selection had gaps.
+  If something else plays in between (a piece left out of the selection, in a gap or
+  inside a selected piece), that would be silenced or would cut the new item in two: the
+  flatten is refused, saying to select it too. A piece that only crossfades with the
+  first or last selected piece from outside is no obstacle: the new item takes that
+  crossfade over.
+- *What goes* is the selected pieces that play and every muted piece that lies wholly
+  under the new item, selected or not. A muted piece that reaches outside it stays
+  whole: a flatten cuts nothing.
+- *The edges stay the item's.* The fade in of the first piece and the fade out of the
+  last become the new item's fades and are left out of the file, so they are heard once
+  and can still be changed. Only a selected piece that carried straight on from one left
+  out (a split) gets the short ramp of an edge it did not have.
+- *A flatten in the window* renders in the background, as render in place does, and is
+  one undo step when its files are read; until then nothing changes, and a track
+  changed meanwhile refuses the step and leaves no file. `inplace.cancel` stops it. An
+  undone flatten leaves its file in `audio/`, as an undone recording does.
+- *A file dropped, an import and a new MIDI item land* as a recording does. Time copied,
+  pasted or duplicated (`range.*`, sections) does not: it opens time on every lane, and
+  each lane's pieces go back on their own lane, muted ones too, so a comp copied is a
+  comp.
+- *A new item is never made one with what was there*, whatever it holds: healing after a
+  landing leaves the item that landed alone.
+- *A split keeps what is heard.* Splitting an item that plays, at a place where a piece
+  lying wholly inside it is heard instead, cuts that piece there too; otherwise the later
+  half would start inside the piece and be heard from the cut on.
+- *What a track plays* is what other tracks go by: align and quantize to a reference
+  track, and `Tab`, use the transients of the pieces heard, not of the first lane.
 
 ### Capture
 

@@ -246,7 +246,7 @@ by hand afterwards.
 
 **Comps and fades, second round** (M2): done (C-8 take boundaries stay put, D-16 fades bend and the S-curve).
 
-**Takes as lanes, no comps** (M2): step 1 done, with the model half of step 2. Replaces
+**Takes as lanes, no comps** (M2): steps 1 and 2 done. Replaces
 "Takes and comping" above with the model of DESIGN §7 (R-5, C-1…C-9), agreed after the
 four spikes in `spikes/`. In steps, each leaving the check clean:
 
@@ -262,8 +262,28 @@ something that plays crossfades up to `crossfade_max` and lands beyond it. `comp
 `take.*` are gone. In the window the lanes show with `T` (and by themselves when a
 recording adds a second one), their items are worked as any item, the Draw tool swipes and
 clicks, a lane's header has `S` to hear it alone, and the track's row draws what plays.
-Still to come: `item.flatten` (a render of the selection to one file), a paste and a file
-dropped landing rather than going on the first lane, and all of step 3.
+
+*Step 2, as built.* `item.flatten` (`⇧F`, the palette, the Takes menu, the menus of an
+item and of a take) makes one item of what the selected pieces of each track played: audio
+rendered in the background to a file in `audio/` (`moody_engine::flatten`), MIDI merged at
+once, all tracks one undo step, an edit group's tracks alike, a frozen track refused. The
+track sounds the same before and after to 2e-6 of full scale in the offline render
+(`moody-engine/tests/it/flatten.rs`): the pieces' levels, fades, crossfades, direction and
+stretch are in the file, the outer fades stay the new item's own, and the track's fx,
+fader and pan go on acting on it. Where something else plays among the selected pieces it
+is refused rather than silenced (DESIGN §7, "Settled while building"). A file dropped or
+imported on a track (audio and `.mid`) and a new MIDI item land as a recording does, with
+an overlap of up to `crossfade_max` left as a crossfade; time copied, pasted and
+duplicated needs no landing, since it opens time on every lane and puts each lane's
+pieces, muted ones too, back on their own lane. Swept for what still took the first lane
+for the track: a split of an item that plays under another piece cuts that piece too, so
+that the same is heard; align and quantize to a track, and `Tab`, go by what the track
+plays; a new item is never glued to what was there, and two copies of one MIDI clip no
+longer count as carrying on. Tests guard time cut, put in and duplicated, a section
+duplicated, a tempo change, glue, reverse, stretch, clean up across an edit group and the
+frozen key on tracks with several lanes and muted pieces, and the scenarios of
+`spikes/SCENARIOS.md` run through the actions (`moody-core/tests/it/scenarios.rs`: G1–G3,
+V1–V6). Still to come: all of step 3, and with it the scenarios as window tests.
 
 1. *The model.* `Track::played` (audio and MIDI) is the unmuted items of all lanes, with
    the crossfade of an overlap and the rule for one piece inside another. `comp[]`,

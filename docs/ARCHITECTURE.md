@@ -108,6 +108,16 @@ Decisions:
   every piece trims back out over what was recorded. Those operations work on a copy of
   the track; the core turns the difference into the primitive edits (`Txn::set_lanes`),
   so they undo, journal and replay like any other.
+- **A flatten is exact by construction** (`Track::flat`, `Track::put_flat`,
+  `moody_engine::flatten`, `moody_core::flatten`). The model says what the selected
+  items play (the pieces of `played`, cut and crossfaded) and puts the new item in
+  their place only if `played` then gives the same for everything else and the item
+  whole. The engine renders those pieces as they are, each layer of pieces that do not
+  lie over one another on a track of its own (put on one row again they would not always
+  be heard the same), with no ramp or fade at the two outer edges: those are the new
+  item's, applied when it plays. The file begins and ends on a frame of the timeline and
+  the item starts that part of a frame into it, so every piece is read at the same frames
+  of its source as in playback.
 - **One timeline a project.** Arrangements (DESIGN §15) are lists of its sections, not
   timelines of their own: there is one set of tracks and one mix. The timeline's fields
   are the project's own, at the top of the document (format 5; the formats before it kept
