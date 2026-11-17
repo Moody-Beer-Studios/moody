@@ -1262,8 +1262,15 @@ master and tracks at the top of the document (format 5; older formats are not re
 
 ### From hands-on use
 
-- A settings window (A-13) and its place in the macOS menus, with the Help menu's search
-  (A-14). Other systems' menus are decided when their menu bars are.
+- Done: a settings window (A-13) at `⌘,`, over the main window as the palette is: the
+  settings and the keys, searched, changed, bound, removed and put back to their defaults
+  in place, each change written to `settings.toml` or `keymap.toml` and read back from it
+  (DESIGN §12). Left: bindings with arguments and a `when` are still made in the file only;
+  the window is not a window of the system's own, so it cannot be moved beside the project.
+- Done on macOS: *Settings…* in the application menu and a Help menu registered with the
+  system for its menu search (A-14). The menus as built were read back from the running
+  app; the search field and `⌘?` themselves are the system's and were not tried by hand
+  yet. Other systems' menus are decided when their menu bars are.
 - Projects from within the app (S-9…S-12). *New project* in the File menu. A setting for
   what a start without a project gives: the project or projects of last time, a new idea,
   or a window with the recent projects and a filter like the palette's (type, Enter, it

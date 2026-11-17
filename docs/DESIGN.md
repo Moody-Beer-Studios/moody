@@ -1751,6 +1751,41 @@ the panel says how it is set.
 - **Keymap** is a text file of `key → action` with an optional `when` context.
 - **Settings** are searchable, each has a one-line explanation, and the whole set is one
   text file that can be diffed and shared.
+- **The settings window** (`⌘,`, `settings.open`, *Settings…*) is a window onto those two
+  files and nothing more. **As built (A-13):** it lies over the main window as the palette
+  does, dimming it; Escape or a click beside it closes it. Two tabs, *Settings* and *Keys*
+  (Tab, or a click), share one search field, which has the focus when the window opens:
+  typing narrows the list, `↑` `↓` move the highlight, and a list longer than the window
+  scrolls by whole lines as the lower zone's lists do (§3).
+  - *Settings* lists every setting of the registry: its name, its key as written in the
+    file, its explanation in full, and its value in a control that fits it. A setting of a
+    few values shows them all side by side, the current one lit, and takes a click (Enter
+    takes the next); a number or a text is a field that a click or Enter opens with its
+    text selected, Enter keeps and Escape leaves. A value the setting cannot have is refused
+    with the reason and the field stays open. A setting that differs from its default has a
+    dot before its name, says what the default is, and has a *Reset* beside it (`⌘R`).
+    A search finds a setting by its name, its key or the words of its explanation.
+  - *Keys* lists every action, window command and macro with the key that runs it (a key
+    that only works in the editor says so), found by title, id, other names or the key as
+    the file writes it ("cmd+s"). Enter or a click on the key waits for the next key
+    pressed and binds it. A key that already does something is not taken: the window says
+    what it does, in the timeline and in the editor, and only pressing it again moves it
+    (A-3). *Remove* (`⌘U`) takes the key away: a binding of the file goes with its line, a
+    built-in one is turned off there (`action = "none"`). *Reset* (`⌘R`), there when the
+    key is not the built-in one, takes out of the file the action's own bindings and
+    whatever the file put on its built-in keys. Bindings with arguments (`[`, `]`, the
+    sets) and actions that need arguments are the file's alone.
+  - Every change is written to `settings.toml` or `keymap.toml` the way the palette writes
+    it, comments and order kept, and read back from it; the window keeps no value of its
+    own, so a file saved in an editor while it is open shows in it within half a second.
+    What cannot be used in the files is listed above the window's foot, up to three lines.
+- **On macOS (A-14)** *Settings…* is in the application's own menu under *About*, at `⌘,`,
+  and the bar ends with a **Help** menu, registered as the application's help menu, so the
+  system puts its search of every menu's items at its top and opens it with `⌘?`. Help
+  holds *Command palette*, *Edit settings* and *Edit key bindings*: the three ways to find
+  or change what a menu does not show. `⌘?` is the one key with `⌘` that the window does
+  not take before the menus see it (§3, the menu bar). The menu model has both as menus of
+  their own, "Moody" and "Help", for a menu bar of another system to place as it sees fit.
 
 ## 13. Render
 
