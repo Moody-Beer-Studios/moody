@@ -44,6 +44,41 @@ impl App {
         true
     }
 
+    /// A press on a cut: the two pieces are selected, which keeps them out of the snap
+    /// points and is what the crossfade's shape is set on.
+    pub(super) fn press_cut(&mut self, f: &Frame, p: Pos2) -> bool {
+        let Some(cut) = f.hits.cut else { return false };
+        self.session.view_mut().selection.items = [cut.left, cut.right].into();
+        self.press = Press::Cut { cut, at: p, moved: false, fade: f.mods.alt };
+        true
+    }
+
+    /// A drag on a cut as the action it stands for: the cut moves with the pointer, both
+    /// pieces trimmed and no audio moved; with `⌥` both reach over it instead, as far as
+    /// the pointer has gone from it, which is a crossfade.
+    pub(super) fn drag_cut(&mut self, p: Pos2, snap: bool) {
+        let pps = self.pps;
+        let Press::Cut { cut, at, moved, fade } = &mut self.press else { return };
+        // A drag the user cancelled has taken its preview back; it does not start again.
+        if *moved && !self.session.previewing() {
+            self.press = Press::None;
+            return;
+        }
+        if !*moved && (p - *at).length() < 3.0 {
+            return;
+        }
+        *moved = true;
+        let (cut, fade, dt) = (*cut, *fade, (p.x - at.x) as f64 / pps);
+        let (left, right) = (cut.left.to_string(), cut.right.to_string());
+        if fade {
+            let seconds = (2.0 * dt.abs()).min(10.0);
+            self.preview("lanes.set_cut_fade", json!({ "left": left, "right": right, "seconds": seconds }));
+        } else {
+            let to = self.place_near(cut.at + dt, snap, &self.snap_points(true, true)).max(0.0);
+            self.preview("lanes.move_cut", json!({ "left": left, "right": right, "to": to }));
+        }
+    }
+
     /// A press on an item: with the Select tool it selects it and may become a drag; the
     /// other tools act on it at once.
     pub(super) fn press_item(&mut self, f: &Frame, p: Pos2) -> bool {
@@ -176,8 +211,11 @@ impl App {
             }
             Zone::FadeIn => self.preview("item.set_fade_in", fade_args((orig.fade_in.len + dt).max(0.0), bend)),
             Zone::FadeOut => self.preview("item.set_fade_out", fade_args((orig.fade_out.len - dt).max(0.0), bend)),
-            // A tenth of a decibel per point.
-            Zone::Gain => self.preview("item.set_gain", json!({ "db": (orig.gain_db - dy as f64 * 0.1).clamp(-60.0, 24.0) })),
+            // A tenth of a decibel per point, and every selected piece by as much (DESIGN §7).
+            Zone::Gain => {
+                let db = (orig.gain_db - dy as f64 * 0.1).clamp(-60.0, 24.0) - orig.gain_db;
+                self.preview("item.adjust_gain", json!({ "db": db }));
+            }
         }
     }
 
@@ -194,7 +232,11 @@ impl App {
             let Some(track) = self.session.project().track(row.track) else { continue };
             if over(row.top, row.h) {
                 match track.has_takes() {
-                    true => items.extend(track.played(None).iter().filter(|p| across(&p.item)).map(|p| p.item.id)),
+                    // What plays, and what shows dim where nothing does.
+                    true => {
+                        let shown = track.played(None).into_iter().chain(track.beneath(None));
+                        items.extend(shown.filter(|p| across(&p.item)).map(|p| p.item.id));
+                    }
                     false => items.extend(track.lanes[0].items.iter().filter(|i| across(i)).map(|i| i.id)),
                 }
             }

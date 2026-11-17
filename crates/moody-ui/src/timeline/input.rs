@@ -12,7 +12,7 @@ type PressZone = fn(&mut App, &Frame, Pos2) -> bool;
 
 /// Where a press goes: to the first of these that takes it, so that where zones overlap
 /// the earlier one wins. A new kind of press goes in here, in its place.
-const PRESS_ORDER: [PressZone; 13] = [
+const PRESS_ORDER: [PressZone; 14] = [
     // The foot of the track list, over the headers it is drawn over.
     App::press_foot,
     // The ruler: the range's markers and band, the playhead.
@@ -28,6 +28,8 @@ const PRESS_ORDER: [PressZone; 13] = [
     App::press_range_tool,
     // Lane rows (`takes.rs`).
     App::press_take_zone,
+    // The cut between two pieces in the row of a track with takes, before their edges.
+    App::press_cut,
     App::press_crossfade,
     App::press_item,
     // The Draw tool's empty MIDI item (`notes.rs`).
@@ -59,6 +61,7 @@ impl App {
         let (lanes, snap, mods) = (f.lanes, f.snap, f.mods);
         self.apply_drag(p, snap, mods.ctrl);
         self.drag_crossfade(p, snap);
+        self.drag_cut(p, snap);
         self.drag_range(p, lanes, snap);
         self.drag_header(p, lanes, &f.rows);
         self.drag_grip(p);
@@ -99,19 +102,21 @@ impl App {
                 None => self.act("cursor.set", json!({ "seconds": from })),
             },
             // A second click on a crossfade soon after the first cycles its shape.
-            Press::Crossfade { x, moved: false, .. } => match self.crossfade_click.take() {
-                Some((last, at)) if last == x.earlier && now - at < 0.5 => {
-                    let shape = self.session.project().item(x.earlier).map(|found| found.item.fade_out.shape);
-                    // Two shapes for a crossfade; one that came from an item's fade goes to equal-power.
-                    let next = if shape == Some(FadeShape::EqualPower) { "linear" } else { "equal_power" };
-                    self.act("crossfade.set_shape", json!({ "shape": next }));
-                }
-                _ => self.crossfade_click = Some((x.earlier, now)),
-            },
+            Press::Crossfade { x, moved: false, .. } => self.click_crossfade(x.earlier, now),
+            // As on the crossfade at a cut; a cut without one has no shape.
+            Press::Cut { cut, moved: false, .. } if cut.fade > 0.0 => self.click_crossfade(cut.left, now),
             // A plain click on one of several selected items selects just that one.
             Press::Item { id, moved: false, release, .. } | Press::TakeMove { id, moved: false, release, .. } => {
-                // A double click on a MIDI item opens the Editor on it.
-                self.clicked_item(id, now);
+                // `⌥`-double-click chooses a piece (C-2): it plays over its own length, or,
+                // playing already, is glued to the pieces beside it that carry on. A plain
+                // double click on a MIDI item opens the Editor on it.
+                if f.mods.alt {
+                    if self.editor.item_click.second(id, now) {
+                        self.act("lanes.choose", json!({ "item": id.to_string() }));
+                    }
+                } else {
+                    self.clicked_item(id, now);
+                }
                 self.editor.focused = false;
                 let selection = &mut self.session.view_mut().selection;
                 match release {
@@ -129,6 +134,20 @@ impl App {
             self.act(&format!("item.{which}"), json!({ "seconds": len, "shape": shape }));
         }
         self.session.commit_preview();
+    }
+
+    /// A click on the crossfade after the item `earlier`: a second one soon after the
+    /// first cycles its shape. Both items are selected, which is what the action works on.
+    fn click_crossfade(&mut self, earlier: ItemId, now: f64) {
+        match self.crossfade_click.take() {
+            Some((last, at)) if last == earlier && now - at < 0.5 => {
+                let shape = self.session.project().item(earlier).map(|found| found.item.fade_out.shape);
+                // Two shapes for a crossfade; one that came from an item's fade goes to equal-power.
+                let next = if shape == Some(FadeShape::EqualPower) { "linear" } else { "equal_power" };
+                self.act("crossfade.set_shape", json!({ "shape": next }));
+            }
+            _ => self.crossfade_click = Some((earlier, now)),
+        }
     }
 
     /// A second click soon after the first on a fade's handle, or on the corner of
@@ -184,6 +203,9 @@ impl App {
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
         } else if let Some(zone) = z.x_zone {
             ctx.set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
+        } else if z.cut.is_some() {
+            // A cut is moved sideways, as an edge is.
+            ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if take_grab {
             ctx.set_cursor_icon(CursorIcon::Grab);
         } else if matches!(self.press, Press::Swipe { .. })

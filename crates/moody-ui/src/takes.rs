@@ -30,7 +30,13 @@ pub(crate) struct Row {
     pub h: f32,
     pub sub: f32,
     /// The lanes drawn as rows under the track's own row; none while they are hidden.
+    /// During a drag they are the lanes of before it, with those it added after them: a
+    /// lane the drag leaves empty keeps its row until the drag is let go, so that no row
+    /// moves under the pointer (DESIGN §7).
     pub lanes: Vec<LaneId>,
+    /// Whether the empty row is drawn under them: not while a drag has put a lane in its
+    /// place.
+    pub spare: bool,
     /// The automation lanes drawn as rows under those, while automation is shown (X-7).
     pub autos: Vec<AutoId>,
 }
@@ -54,12 +60,12 @@ impl Row {
     /// How many rows are drawn under the track's own: one per lane and, below them, an
     /// empty one to drop a take on for a lane of its own. Not a lane in the model.
     pub fn sub_rows(&self) -> usize {
-        if self.lanes.is_empty() { 0 } else { self.lanes.len() + 1 }
+        if self.lanes.is_empty() { 0 } else { self.lanes.len() + self.spare as usize }
     }
 
     /// Whether the lane row `n` is that empty one.
     pub fn is_drop_row(&self, n: usize) -> bool {
-        !self.lanes.is_empty() && n == self.lanes.len()
+        self.spare && !self.lanes.is_empty() && n == self.lanes.len()
     }
 }
 
@@ -128,18 +134,26 @@ impl App {
     pub(crate) fn track_rows(&self) -> Vec<Row> {
         let view = self.session.view();
         let project = self.session.project();
+        // The tracks as they were before the drag in progress, if one changes the project.
+        let rest = self.rest.as_ref().filter(|_| self.session.previewing());
         let mut top = 0.0;
         let mut out = Vec::new();
         // A folded folder hides what is inside it.
         for (track, depth) in view.visible_tracks(project) {
-            let shown = track.has_takes() && view.takes_shown.contains(&track.id);
-            let lanes = if shown { track.lanes.iter().map(|l| l.id).collect() } else { Vec::new() };
+            let was = rest.and_then(|rest| rest.track(track.id)).unwrap_or(track);
+            let shown = was.has_takes() && view.takes_shown.contains(&track.id);
+            let mut lanes: Vec<LaneId> = if shown { was.lanes.iter().map(|l| l.id).collect() } else { Vec::new() };
+            let before = lanes.len();
+            if shown {
+                lanes.extend(track.lanes.iter().map(|l| l.id).filter(|id| was.lane(*id).is_none()));
+            }
+            let spare = lanes.len() == before;
             let autos = match view.automation_shown {
                 true => track.automation.lanes.iter().map(|l| l.id).collect(),
                 false => Vec::new(),
             };
             let h = self.height_of(track.id);
-            let row = Row { track: track.id, depth, top, h, sub: Self::sub_of(h), lanes, autos };
+            let row = Row { track: track.id, depth, top, h, sub: Self::sub_of(h), lanes, spare, autos };
             top += row.total();
             out.push(row);
         }
@@ -159,6 +173,25 @@ impl App {
     /// What is at `y`, measured from the top of the first track. Above it is the first.
     pub(crate) fn spot(&self, y: f32) -> Option<Spot> {
         spot_in(&self.track_rows(), y)
+    }
+
+    /// The colours the lanes of a track of `colour` are told apart by: the track colours
+    /// but the one nearest its own, so that no lane is taken for the track.
+    fn lane_palette(&self, colour: [u8; 3]) -> Vec<[u8; 3]> {
+        let far = |c: &[u8; 3]| (0..3).map(|n| (c[n] as i32 - colour[n] as i32).pow(2)).sum::<i32>();
+        let mut palette = self.theme.tracks.clone();
+        if palette.len() > 1 {
+            let nearest = (0..palette.len()).min_by_key(|n| far(&palette[*n])).expect("it is not empty");
+            palette.remove(nearest);
+        }
+        palette
+    }
+
+    /// The colour of the lane `id` of `track`, whose own colour is `colour` (`Lane::colour`).
+    pub(crate) fn lane_colour(&self, track: &Track, colour: [u8; 3], id: LaneId) -> [u8; 3] {
+        let palette = self.lane_palette(colour);
+        let index = track.lanes.iter().position(|l| l.id == id).unwrap_or(0);
+        palette[track.lane_colour(index) % palette.len()]
     }
 
     /// The name of a lane row whose top is at `top`, and its button for hearing the lane
@@ -283,6 +316,9 @@ impl App {
                 selection.items.insert(id);
                 Release::Keep
             }
+            // One of several selected: a drag of it takes them all and a level drag changes
+            // them all, a click selects it alone. An edge or a fade is its own (DESIGN §7).
+            (false, true) if matches!(zone, None | Some((_, Zone::Gain))) => Release::Only,
             (false, _) => {
                 selection.items = [id].into();
                 Release::Only
@@ -342,7 +378,8 @@ impl App {
     /// A drag of an item in a lane row: to the lane row the pointer is level with, the empty
     /// one under them making a lane of its own, and in time only once it has gone `FREE`
     /// points sideways, so that a change of lane keeps the take in time. Over another track
-    /// it goes there: to a lane row of its takes, or to its first lane from its own row. With
+    /// it goes there: to a lane row of its takes, or from its own row to the first lane that
+    /// is free where it lands. With
     /// `⌥` it is copied instead and the original stays. The rows are those of the press: a
     /// preview adds and takes away lanes, which must not move what the pointer is over.
     fn drag_take_item(&mut self, p: Pos2, lanes: Rect, from_x: f32, snap: bool) {
@@ -356,9 +393,9 @@ impl App {
         let row = over.unwrap_or(own);
         let below = y - row.top - row.h;
         let n = (below / row.sub).floor().max(0.0) as usize;
-        let main = self.session.project().track(row.track).map(|t| t.lanes[0].id);
         let lane = match (row.lanes.get(n), below < 0.0 || row.lanes.is_empty()) {
-            (_, true) if over.is_some() => main.map_or("new".to_string(), |m| m.to_string()),
+            // On another track's own row it lands as a recording does (R-5).
+            (_, true) if over.is_some() => "free".to_string(),
             (Some(l), _) => l.to_string(),
             _ => "new".to_string(),
         };
@@ -415,7 +452,6 @@ impl App {
         let to_x = |t: f64| self.x_of(c.lanes, t);
         let (t_left, t_right) = (self.scroll_t, self.scroll_t + c.lanes.width() as f64 / self.pps);
         for (n, id) in row.lanes.iter().enumerate() {
-            let Some(lane) = track.lane(*id) else { continue };
             let top = y0 + row.h + n as f32 * sub_h;
             let bottom = top + sub_h;
             if bottom < c.lanes.top() || top > c.lanes.bottom() {
@@ -426,6 +462,9 @@ impl App {
             let head = Rect::from_min_max(pos2(left - HEADER_W, top), pos2(left - 1.0, bottom - 1.0));
             c.head_clip.rect_filled(head, 0.0, self.theme.panel);
             c.head_clip.line_segment([pos2(head.left(), top), pos2(head.right(), top)], Stroke::new(1.0, self.theme.line));
+            // A lane the drag in progress has emptied keeps its row, bare, until it is let go.
+            let Some(lane) = track.lane(*id) else { continue };
+            let colour = self.lane_colour(track, colour, lane.id);
             let (name_rect, button) = self.take_header(c.lanes, top, row);
             match self.rename.as_ref().filter(|r| r.lane == Some(lane.id)) {
                 Some(rename) => {
@@ -498,7 +537,7 @@ impl App {
     /// The empty row under a track's lanes, where a take dropped gets a lane of its own:
     /// the background only, fainter than a lane, with a quiet hint in its header.
     fn draw_drop_row(&self, c: &Canvas, row: &Row, y0: f32) {
-        if row.lanes.is_empty() {
+        if row.lanes.is_empty() || !row.spare {
             return;
         }
         let top = y0 + row.h + row.lanes.len() as f32 * row.sub;

@@ -1,10 +1,10 @@
 //! Drawing fades and crossfades over what they belong to.
 
+use super::XZone;
 use super::zones::{FADES_MIN_H, HANDLE_R};
-use super::{Press, XZone};
 use crate::app::App;
 use eframe::egui::{self, Pos2, Rect, Shape, Stroke, pos2};
-use moody_model::{Crossfade, Fade, TrackId};
+use moody_model::Fade;
 
 pub(super) fn curve(fade: &Fade, x: f64) -> f32 {
     fade.gain(x) as f32
@@ -88,25 +88,19 @@ impl App {
     }
 
     /// A crossfade drawn on top of both items: a tinted region over the overlap, with
-    /// the two fade curves crossing in it, and handles at its edges.
-    #[allow(clippy::too_many_arguments)]
+    /// the two fade curves crossing in it (`out` of the earlier item, `into` of the later),
+    /// and handles at its edges. `hot` while the pointer is on it or holds it, `zone` being
+    /// the edge it is on.
     pub(super) fn draw_crossfade(
         &self,
         clip: &egui::Painter,
-        track: &moody_model::Track,
-        x: &Crossfade,
+        [out, into]: [Fade; 2],
         (x0, x1): (f32, f32),
         (y0, y1): (f32, f32),
-        hover: Option<Pos2>,
-        lanes: Rect,
-        rows: &[(TrackId, usize)],
+        hot: bool,
+        zone: Option<XZone>,
     ) {
         let x1 = x1.max(x0 + 2.0);
-        let shapes = |id| track.lanes[0].items.iter().find(|i| i.id == id).map(|i| (i.fade_in, i.fade_out));
-        let (Some((_, out)), Some((into, _))) = (shapes(x.earlier), shapes(x.later)) else { return };
-        let held = matches!(&self.press, Press::Crossfade { x: pressed, .. } if pressed.earlier == x.earlier);
-        let over = hover.and_then(|p| self.crossfade_at(lanes, p, rows)).filter(|(c, _)| c.earlier == x.earlier);
-        let hot = held || over.is_some();
         // Faint until the pointer is on it, like the fades of items.
         let ink = self.theme.crossfade.gamma_multiply(if hot { 1.0 } else { 0.45 });
         let fill = self.theme.crossfade.gamma_multiply(if hot { 0.34 } else { 0.10 });
@@ -126,10 +120,6 @@ impl App {
                 clip.add(Shape::line(points, Stroke::new(if hot { 1.5 } else { 1.0 }, ink)));
             }
         }
-        let zone = over.map(|(_, zone)| zone).or(match &self.press {
-            Press::Crossfade { zone, x: pressed, .. } if pressed.earlier == x.earlier => Some(*zone),
-            _ => None,
-        });
         for (edge, lit) in [(x0, zone == Some(XZone::EdgeL)), (x1, zone == Some(XZone::EdgeR))] {
             let stroke = Stroke::new(if lit { 2.5 } else { 1.0 }, if lit { self.theme.accent } else { ink });
             clip.line_segment([pos2(edge, y0), pos2(edge, y1)], stroke);

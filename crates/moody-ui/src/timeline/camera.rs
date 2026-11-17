@@ -180,6 +180,7 @@ impl App {
             Press::Empty { moved: true, .. } => (self.tool == SELECT, self.tool == SELECT),
             Press::TakeMove { moved: true, .. } => (true, true),
             Press::Crossfade { moved: true, .. }
+            | Press::Cut { moved: true, .. }
             | Press::Range { moved: true, .. }
             | Press::Swipe { moved: true, .. }
             | Press::AutoPoints { moved: true, .. }
@@ -228,6 +229,7 @@ impl App {
         match &mut self.press {
             Press::Item { at, .. }
             | Press::Crossfade { at, .. }
+            | Press::Cut { at, .. }
             | Press::Empty { at, .. }
             | Press::TakeMove { at, .. }
             | Press::Swipe { at, .. }

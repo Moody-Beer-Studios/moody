@@ -219,3 +219,94 @@ fn midi_takes_draw_their_notes_as_they_play_beside_audio_takes() {
         rig.look_at("midi-comp-row", comp);
     }
 }
+
+/// A file of four sung "words" with silence between them, a second each: so that what
+/// lies behind a waveform can be seen between its words.
+pub fn words(name: &str, pitch: f32) -> std::path::PathBuf {
+    let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let sample = |i: usize| {
+        let t = (i % 48_000) as f32 / 48_000.0;
+        let shape = if t < 0.7 { (t / 0.7 * std::f32::consts::PI).sin().powf(0.6) } else { 0.0 };
+        (i as f32 * pitch).sin() * shape * 0.8
+    };
+    let samples: Vec<f32> = (0..48_000 * 4).flat_map(|i| [sample(i); 2]).collect();
+    moody_engine::save_wav(&path, 48_000, &samples).unwrap();
+    path
+}
+
+/// A track sung three times, the takes a little apart, with a stretch of the first take
+/// chosen back and the end of the last take muted: three lanes, a choice, and a place
+/// where nothing plays. The lanes are shown.
+pub fn three_takes(test: &str, settings: Option<&str>) -> Rig {
+    let mut rig = Rig::open_with_files(test, vec![words(&format!("{test}-one.wav"), 0.05)], None, settings);
+    for (n, at) in [(2, 1.0), (3, 2.0)] {
+        rig.drop_file(&words(&format!("{test}-{n}.wav"), 0.03 * n as f32), rig.at(at, 0, 0.5));
+    }
+    rig.settle();
+    rig.swipe(rig.on_lane(2.0, 0, 0.5), rig.on_lane(3.0, 0, 0.5));
+    let last = rig.tracks()[0].lanes[2].items.last().unwrap().clone();
+    rig.click(rig.on_lane(last.start + 0.5, 2, 0.6), NONE);
+    rig.key(Key::M, NONE);
+    rig.key(Key::Escape, NONE);
+    rig
+}
+
+/// Where a track with lanes is drawn: its own row and the rows under it, headers too.
+fn lanes_rect(rig: &Rig, until: f64) -> Rect {
+    let l = rig.app.layout();
+    Rect::from_min_max(rig.row_rect(0).min, eframe::egui::pos2(rig.at(until, 0, 0.0).x, l.lanes.top() + l.rows_height))
+}
+
+/// Takes as lanes (DESIGN §7): shown, the row and the lanes are in each lane's colour;
+/// hidden, the row is in the track's, with slanted lines where there is a choice; where
+/// nothing plays, what lies muted beneath is dim on the row, with its name. Once in each
+/// theme.
+#[test]
+fn a_track_with_takes_draws_what_plays_in_lane_colours_shown_and_in_its_own_hidden() {
+    for (test, settings) in [("look-lanes", None), ("look-lanes-light", Some("theme = \"light\"\n"))] {
+        let mut rig = three_takes(test, settings);
+        rig.look_at("shown", lanes_rect(&rig, 6.5));
+        let row = Rect::from_min_max(rig.at(0.0, 0, 0.0), rig.at(6.5, 0, 1.0));
+        let names = rig.texts_in(row);
+        assert_eq!(names.len(), 6, "three pieces that play and three dim ones where nothing does: {names:?}");
+        assert_eq!(rig.tracks()[0].stacked(), [(1.0, 5.0)]);
+        rig.key(Key::T, NONE);
+        rig.look_at("hidden", lanes_rect(&rig, 6.5));
+        assert_eq!(rig.texts_in(rig.head(0).takes.unwrap()), ["3"], "the count of lanes on the folded track");
+    }
+}
+
+/// A cut in the row of a track with takes lights up under the pointer, down through its
+/// lanes; a crossfade at it is drawn as crossfades are; and a take dragged to another
+/// track leaves the rows where they are until it is let go.
+#[test]
+fn a_cut_lights_up_under_the_pointer_and_a_take_dragged_to_another_track_moves_no_row_until_it_is_let_go() {
+    let test = "look-cut";
+    let paths = vec![words(&format!("{test}-a.wav"), 0.05), words(&format!("{test}-b.wav"), 0.04)];
+    let mut rig = Rig::open_with_files(test, paths, None, None);
+    rig.drop_file(&words(&format!("{test}-c.wav"), 0.07), rig.at(1.0, 0, 0.5));
+    rig.settle();
+    let around = |rig: &Rig| Rect::from_min_max(rig.at(0.3, 0, 0.0), rig.on_lane(2.0, 2, 0.0));
+    let cut = rig.at(1.0, 0, 0.5);
+    rig.move_to(cut + vec2(2.0, 0.0), NONE);
+    rig.look_at("cut-lit", around(&rig));
+    rig.drag(cut, cut + vec2(15.0, 0.0), ALT);
+    rig.move_to(rig.at(5.5, 1, 0.5), NONE);
+    rig.look_at("crossfade", around(&rig));
+    assert!(rig.tracks()[0].cuts()[0].fade > 0.2);
+    rig.key(Key::Escape, NONE);
+    rig.wait(1.0);
+    let (height, to) = (rig.app.layout().rows_height, rig.at(3.0, 1, 0.5));
+    rig.press(rig.on_lane(2.0, 1, 0.6), NONE);
+    rig.move_to(to, NONE);
+    rig.look_at("to-track-mid", lanes_rect(&rig, 6.5));
+    assert_eq!(rig.app.layout().rows_height, height);
+    assert!(rig.texts_in(lanes_rect(&rig, 6.5)).contains(&"New take".to_string()));
+    rig.release(to, NONE);
+    rig.move_to(rig.at(5.5, 1, 0.9), NONE);
+    rig.look_at("to-track-after", lanes_rect(&rig, 6.5));
+    // The track it left has one lane and folds; the one it landed on shows its two.
+    let names = rig.texts_in(lanes_rect(&rig, 6.5));
+    assert_eq!(names.iter().filter(|t| t.starts_with("Take ")).count(), 2, "{names:?}");
+    assert_eq!(rig.tracks().iter().map(|t| t.lanes.len()).collect::<Vec<_>>(), [1, 2]);
+}

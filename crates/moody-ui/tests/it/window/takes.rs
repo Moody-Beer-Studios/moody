@@ -179,7 +179,7 @@ fn items_in_lane_rows_have_fade_and_gain_handles() {
     let top = rig.on_lane(2.0, 1, 0.0) + vec2(0.0, 5.0);
     rig.drag(top, top - vec2(0.0, 30.0), NONE);
     assert!((rig.lane_item(1).gain_db - take.gain_db - 3.0).abs() < 1e-6, "{}", rig.lane_item(1).gain_db);
-    assert_eq!(rig.app.session().undo_title(), Some("Set item gain"));
+    assert_eq!(rig.app.session().undo_title(), Some("Adjust item gain"));
     rig.key(Key::Z, CMD);
     assert_eq!((rig.lane_item(1), rig.app.session().undo_title().map(str::to_string)), (take, title));
 }
@@ -368,10 +368,230 @@ fn a_take_dragged_to_another_tracks_lanes_or_own_row_moves_there_and_plays() {
     assert_eq!(rig.tracks()[1].lanes[rows].items[0].id, take.id);
     rig.key(Key::Z, CMD);
 
-    // Onto the second track's own row: its first lane.
+    // Onto the second track's own row: it lands as a recording does, on the first lane
+    // free there, which is a new one, and what played there is muted.
     rig.wait(1.0);
     rig.drag(rig.on_lane(2.0, 1, 0.6), rig.at(2.0, 1, 0.5) + vec2(5.0, 0.0), NONE);
     let t = rig.tracks();
-    assert!(t[1].lanes[0].items.iter().any(|i| i.id == take.id));
+    assert_eq!(t[1].lanes[2].items.iter().map(|i| (i.id, i.mute)).collect::<Vec<_>>(), [(take.id, false)]);
+    assert_eq!(rig.heard(1), [(0.0, 1.0, 0), (1.0, 3.0, 2), (3.0, 4.0, 0)]);
     assert_eq!(t[0].lanes.len(), 1);
+}
+
+#[test]
+fn the_line_between_two_pieces_in_the_tracks_row_moves_the_cut_as_one_step_and_escape_cancels() {
+    let mut rig = punched("takes-cut");
+    let before = rig.app.session().project().clone();
+    let cut = rig.at(1.0, 0, 0.5);
+    // Both pieces are trimmed, and the muted piece cut at the same place follows.
+    rig.drag(cut, rig.at(1.5, 0, 0.5), NONE);
+    assert_eq!(rig.shape(0), [vec![(0.0, 1.5, true), (1.5, 3.0, false), (3.0, 4.0, true)], vec![(1.5, 3.0, true)]]);
+    assert_eq!(rig.app.session().undo_title(), Some("Move cut"));
+    assert_eq!(rig.lane_item(1).offset(), Some(1.5), "no audio moves");
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.app.session().project(), &before, "one undo step");
+    // From a point or two beside the line too, and off the grid with ⌘.
+    rig.wait(1.0);
+    let pps = rig.app.layout().pps;
+    rig.drag(cut + vec2(3.0, 0.0), cut + vec2(3.0 - 20.0, 0.0), CMD);
+    assert!((rig.lane_item(1).start - (1.0 - 20.0 / pps)).abs() < 1e-9, "{}", rig.lane_item(1).start);
+    rig.key(Key::Z, CMD);
+    // Escape in the middle of the drag puts the cut back, and the drag does not start again.
+    rig.wait(1.0);
+    rig.press(cut, NONE);
+    rig.move_to(rig.at(1.5, 0, 0.5), NONE);
+    assert_eq!(rig.lane_item(1).start, 1.5, "the drag is seen while it goes");
+    rig.key(Key::Escape, NONE);
+    rig.move_to(rig.at(1.6, 0, 0.5), NONE);
+    rig.release(rig.at(1.6, 0, 0.5), NONE);
+    assert_eq!(rig.app.session().project(), &before);
+    // In a lane's own row the same edge trims that piece alone.
+    rig.wait(1.0);
+    rig.drag(rig.edge(1.0, false, 1), rig.edge(1.0, false, 1) + vec2(30.0, 0.0), NONE);
+    assert_eq!(rig.shape(0), [vec![(0.0, 1.0, true), (1.0, 3.0, false), (3.0, 4.0, true)], vec![(1.5, 3.0, true)]]);
+}
+
+#[test]
+fn an_alt_drag_away_from_a_cut_makes_a_crossfade_whose_shape_a_double_click_cycles() {
+    let mut rig = punched("takes-cut-fade");
+    let cut = rig.at(1.0, 0, 0.5);
+    let pps = rig.app.layout().pps;
+    rig.drag(cut, cut + vec2(6.0, 0.0), ALT);
+    let found = rig.tracks()[0].cuts()[0];
+    assert!((found.at - 1.0).abs() < 1e-9 && (found.fade - 12.0 / pps).abs() < 1e-9, "{found:?}");
+    assert_eq!(rig.app.session().undo_title(), Some("Set crossfade at cut"));
+    // Both pieces reach half of it past the cut; the muted piece beneath is left as it was.
+    let half = 6.0 / pps;
+    assert_eq!(rig.shape(0)[0][1], (1.0, 3.0, false));
+    assert!((rig.lane_item(1).start - (1.0 - half)).abs() < 1e-9);
+    assert_eq!(rig.lane_item(1).fade_in.shape, FadeShape::EqualPower);
+    // A double click anywhere on it takes its shape round, as on any crossfade (D-3).
+    rig.wait(1.0);
+    rig.double_click(cut + vec2(2.0, 0.0));
+    assert_eq!(rig.app.session().undo_title(), Some("Set crossfade shape"));
+    assert_eq!(
+        (rig.lane_item(1).fade_in.shape, rig.tracks()[0].lanes[0].items[0].fade_out.shape),
+        (FadeShape::Linear, FadeShape::Linear)
+    );
+    // A plain drag on the crossfade moves the cut, and the crossfade with it.
+    rig.wait(1.0);
+    rig.drag(cut, rig.at(1.5, 0, 0.5), NONE);
+    let found = rig.tracks()[0].cuts()[0];
+    assert!((found.at - 1.5).abs() < 1e-9 && (found.fade - 12.0 / pps).abs() < 1e-9, "{found:?}");
+    // `⌥`-drag back to the cut takes the crossfade out again.
+    rig.wait(1.0);
+    let cut = rig.at(1.5, 0, 0.5);
+    rig.press(cut, ALT);
+    rig.move_to(cut + vec2(10.0, 0.0), ALT);
+    rig.move_to(cut, ALT);
+    rig.release(cut, ALT);
+    assert_eq!(rig.tracks()[0].cuts()[0].fade, 0.0);
+}
+
+#[test]
+fn alt_double_click_on_a_piece_in_a_lane_row_chooses_it_and_on_one_that_plays_glues_it() {
+    let mut rig = punched("takes-alt-double");
+    let alt_double = |rig: &mut Rig| {
+        let pos = rig.on_lane(2.0, 0, 0.6);
+        rig.wait(1.0);
+        rig.click(pos, ALT);
+        rig.click(pos, ALT);
+    };
+    // A plain double click chooses nothing.
+    rig.double_click(rig.on_lane(2.0, 0, 0.6));
+    assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 3.0, 1), (3.0, 4.0, 0)]);
+    // The muted piece of the first lane: it plays over its own length.
+    alt_double(&mut rig);
+    assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 3.0, 0), (3.0, 4.0, 0)]);
+    assert_eq!(rig.app.session().undo_title(), Some("Play this take"));
+    assert_eq!(rig.tracks()[0].lanes[0].items.len(), 3, "and is not glued by that");
+    // Again, now that it plays: it is glued to its neighbours that carry on.
+    alt_double(&mut rig);
+    assert_eq!(rig.shape(0), [vec![(0.0, 4.0, true)], vec![(1.0, 3.0, false)]]);
+}
+
+#[test]
+fn where_nothing_plays_the_muted_piece_beneath_shows_dim_on_the_row_and_is_selected_and_unmuted_there() {
+    let mut rig = punched("takes-dim");
+    let (take, under) = (rig.lane_item(1).id, rig.tracks()[0].lanes[0].items[1].id);
+    rig.click(rig.on_lane(2.0, 1, 0.6), NONE);
+    rig.key(Key::M, NONE);
+    assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (3.0, 4.0, 0)], "nothing comes up to fill the gap");
+    // The row shows the first lane's piece there, by name; the take under it is not shown twice.
+    let gap = egui::Rect::from_min_max(rig.at(1.05, 0, 0.0), rig.at(2.95, 0, 1.0));
+    assert_eq!(rig.texts_in(gap).len(), 1, "{:?}", rig.texts_in(gap));
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.5), NONE);
+    assert_eq!(rig.selected_items(), [under].into());
+    // A rubber band over the row takes it too.
+    rig.wait(1.0);
+    rig.drag(rig.at(8.0, 0, 0.2), rig.at(1.5, 0, 0.8), NONE);
+    assert!(rig.selected_items().contains(&under) && !rig.selected_items().contains(&take));
+    // `M` makes it play.
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.5), NONE);
+    rig.key(Key::M, NONE);
+    assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 3.0, 0), (3.0, 4.0, 0)]);
+    // With the lanes hidden it is the same row.
+    rig.key(Key::Z, CMD);
+    rig.key(Key::T, NONE);
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.5), NONE);
+    assert_eq!(rig.selected_items(), [under].into());
+}
+
+#[test]
+fn cmd_a_takes_everything_on_the_selected_track_and_a_level_drag_changes_every_selected_piece_by_as_much() {
+    let mut rig = two_with_takes("takes-select-all");
+    rig.click(rig.head(0).rect.left_top() + vec2(40.0, 12.0), NONE);
+    assert_eq!(rig.selected_track_ids(), [rig.tracks()[0].id]);
+    rig.key(Key::A, CMD);
+    let all: std::collections::BTreeSet<ItemId> = rig.tracks()[0].items().map(|i| i.id).collect();
+    assert_eq!(rig.selected_items(), all, "every lane's pieces, muted ones too, and none of the other track");
+    // One of them turned down in its lane row, three decibels: all of them are.
+    let set = |rig: &mut Rig, n: usize, db: f64| {
+        let mut item = rig.tracks()[0].lanes[0].items[n].clone();
+        item.gain_db = db;
+        rig.app.session_mut().edit("test", |t| t.apply(moody_model::Op::SetItem(item))).unwrap();
+    };
+    set(&mut rig, 0, -6.0);
+    rig.frame(vec![], NONE);
+    let top = rig.on_lane(2.0, 1, 0.0) + vec2(0.0, 5.0);
+    rig.drag(top, top + vec2(0.0, 30.0), NONE);
+    let levels: Vec<f64> = rig.tracks()[0].items().map(|i| i.gain_db).collect();
+    assert!(levels.iter().zip([-9.0, -3.0, -3.0, -3.0]).all(|(got, want)| (got - want).abs() < 1e-9), "{levels:?}");
+    assert_eq!(rig.app.session().undo_title(), Some("Adjust item gain"));
+    assert_eq!(rig.selected_items(), all, "the drag leaves them selected");
+    // With no track selected, everything there is.
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::Escape, NONE);
+    assert!(rig.selected_track_ids().is_empty(), "{:?}", rig.selected_track_ids());
+    rig.key(Key::A, CMD);
+    assert_eq!(rig.selected(), rig.tracks().iter().map(|t| t.items().count()).sum::<usize>());
+}
+
+#[test]
+fn a_drag_of_one_selected_piece_in_a_lane_row_moves_all_and_lanes_left_empty_go_when_it_is_let_go() {
+    let mut rig = two_with_takes("takes-move-all");
+    let before = rig.app.session().project().clone();
+    let height = rig.app.layout().rows_height;
+    // The take and the muted piece under it, by a rubber band over both lanes.
+    rig.drag(rig.on_lane(2.5, 2, 0.5), rig.on_lane(1.5, 0, 0.5), NONE);
+    let (take, under) = (rig.lane_item(1).id, rig.tracks()[0].lanes[0].items[1].id);
+    assert_eq!(rig.selected_items(), [take, under].into());
+    // Sideways in its own row: both go, each on its lane, and what plays is cut for the take.
+    rig.wait(1.0);
+    rig.drag(rig.on_lane(2.0, 1, 0.6), rig.on_lane(2.5, 1, 0.6), NONE);
+    let lanes = [vec![(0.0, 1.0, true), (1.5, 3.5, false), (3.0, 3.5, false), (3.5, 4.0, true)], vec![(1.5, 3.5, true)]];
+    assert_eq!(rig.shape(0), lanes);
+    assert_eq!(rig.selected_items(), [take, under].into());
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.app.session().project(), &before, "one undo step");
+    // Onto the other track's second lane row: the take lands there and the piece from the
+    // lane above it on the lane above. While the drag goes, no row moves: the lane it has
+    // emptied keeps its place until it is let go.
+    rig.wait(1.0);
+    let to = in_lane_of(&rig, 2.0, 1, 1, 0.6) + vec2(5.0, 0.0);
+    rig.press(rig.on_lane(2.0, 1, 0.6), NONE);
+    rig.move_to(to, NONE);
+    assert_eq!(rig.tracks()[0].lanes.len(), 1, "the take's lane is empty and gone from the track");
+    assert_eq!(rig.app.layout().rows_height, height, "and still has its row");
+    rig.release(to, NONE);
+    assert!(rig.app.layout().rows_height < height, "let go, the track that is left with one lane folds");
+    let t = rig.tracks();
+    assert_eq!(t[0].lanes.len(), 1);
+    assert!(t[1].lanes[1].items.iter().any(|i| i.id == take && !i.mute));
+    assert!(t[1].lanes[0].items.iter().any(|i| i.id == under && i.mute));
+    assert_eq!(rig.heard(1).iter().filter(|h| h.2 == 1).count(), 1, "only the take plays of the two lanes' pieces there");
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.app.session().project(), &before, "one undo step");
+    // With `⌥` they are copied there, and the copies are selected.
+    assert_eq!(rig.app.layout().rows_height, height, "the lanes that came back are shown again");
+    rig.wait(1.0);
+    rig.drag(rig.on_lane(2.0, 1, 0.6), to, ALT);
+    assert_eq!(rig.tracks()[0], &before.all_tracks()[0].clone(), "the originals stay");
+    assert_eq!(rig.selected(), 2);
+    assert!(rig.selected_items().is_disjoint(&[take, under].into()));
+}
+
+#[test]
+fn an_item_dragged_over_one_that_plays_opens_the_lanes_when_it_is_let_go_and_not_while_it_is_dragged() {
+    let mut rig = Rig::new("takes-open-on-drop");
+    // The first track showed its lanes once, and is back to one.
+    rig.record(0, 1.0, 3.0);
+    rig.key(Key::Z, CMD);
+    assert!(rig.app.session().view().takes_shown.contains(&rig.tracks()[0].id));
+    let height = rig.app.layout().rows_height;
+    assert_eq!(height, 2.0 * rig.app.layout().track_h);
+    // The second track's item, up and two seconds later: it lands on a lane of its own.
+    rig.wait(1.0);
+    let (from, to) = (rig.at(1.0, 1, 0.6), rig.at(3.0, 0, 0.6));
+    rig.press(from, NONE);
+    rig.move_to(from + (to - from) * 0.5, NONE);
+    rig.move_to(to, NONE);
+    assert_eq!(rig.tracks()[0].lanes.len(), 2, "the drag is seen as it will land");
+    assert_eq!(rig.app.layout().rows_height, height, "and no row moves under the pointer");
+    rig.release(to, NONE);
+    assert_eq!(rig.app.layout().rows_height, height + 3.0 * rig.app.layout().sub_h, "let go, the lanes show");
+    assert_eq!(rig.heard(0), [(0.0, 2.0, 0), (2.0, 6.0, 1)]);
 }

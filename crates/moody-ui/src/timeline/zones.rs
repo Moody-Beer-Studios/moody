@@ -3,9 +3,13 @@
 //! input.
 
 use super::{Frame, Hits, Pointed, Press};
-use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT, STRETCH};
+use crate::app::{App, DRAW, ERASE, GLUE, MUTE, SELECT, SPLIT, STRETCH};
 use eframe::egui::{Pos2, Rect, pos2};
-use moody_model::{Crossfade, ItemId, TrackId};
+use moody_model::{Crossfade, Cut, ItemId, Track, TrackId};
+
+/// How far from a cut a press still takes hold of it, points: less than an edge's trim
+/// zone, which begins beside it in a lane's own row.
+pub(super) const CUT_R: f32 = 5.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Zone {
@@ -94,6 +98,13 @@ pub(crate) enum XZone {
     Body,
 }
 
+/// The crossfades of a track with one lane that are heard, which are the ones shown and
+/// worked: an overlap with a muted item is no crossfade.
+pub(super) fn shown_crossfades(track: &Track) -> Vec<Crossfade> {
+    let muted = |id: ItemId| track.lanes[0].items.iter().any(|i| i.id == id && i.mute);
+    track.lanes[0].crossfades().into_iter().filter(|x| !muted(x.earlier) && !muted(x.later)).collect()
+}
+
 pub(super) struct Hit {
     pub(super) item: ItemId,
     pub(super) zone: Zone,
@@ -118,7 +129,13 @@ impl App {
         let t = self.time_of(lanes, p.x);
         let item = match track.has_takes() {
             true => {
-                let piece = track.played(None).into_iter().rfind(|p| t >= p.item.start && t < p.item.end())?;
+                let piece = track.played(None).into_iter().rfind(|p| t >= p.item.start && t < p.item.end());
+                let Some(piece) = piece else {
+                    // A muted piece shown dim where nothing plays: its edges there may not
+                    // be its own, so only its body is taken.
+                    let dim = track.beneath(None).into_iter().find(|p| t >= p.item.start && t < p.item.end())?;
+                    return Some(Hit { item: dim.item.id, zone: Zone::Body });
+                };
                 track.items().find(|it| it.id == piece.item.id)?
             }
             // The last one drawn is on top.
@@ -139,7 +156,7 @@ impl App {
         let row = self.spot(p.y - lanes.top() + self.scroll_y).filter(|spot| spot.lane.is_none())?.row;
         let track = self.session.project().track(rows.get(row)?.0).filter(|track| !track.has_takes())?;
         let x = |t: f64| self.x_of(lanes, t);
-        track.lanes[0].crossfades().into_iter().find_map(|c| {
+        shown_crossfades(track).into_iter().find_map(|c| {
             let (x0, x1) = (x(c.start), x(c.end).max(x(c.start) + 2.0));
             if p.x < x0 - 3.0 || p.x > x1 + 3.0 {
                 return None;
@@ -154,12 +171,31 @@ impl App {
         })
     }
 
+    /// The cut under `p` in the own row of a track with takes (DESIGN §7): the line where
+    /// two pieces that play meet, or anywhere on their crossfade.
+    pub(crate) fn cut_at(&self, lanes: Rect, p: Pos2, rows: &[(TrackId, usize)]) -> Option<Cut> {
+        if !lanes.contains(p) {
+            return None;
+        }
+        let row = self.spot(p.y - lanes.top() + self.scroll_y).filter(|spot| spot.lane.is_none())?.row;
+        let track = self.session.project().track(rows.get(row)?.0).filter(|track| track.has_takes())?;
+        let off = |c: &Cut| {
+            let (x, half) = (self.x_of(lanes, c.at), (c.fade * 0.5 * self.pps) as f32);
+            ((p.x - x).abs() - half).max(0.0)
+        };
+        let cuts = track.cuts();
+        let nearest = cuts.iter().min_by(|a, b| off(a).total_cmp(&off(b)))?;
+        (off(nearest) <= CUT_R).then_some(*nearest)
+    }
+
     /// What is under the pointer before the press, which the press, the cursor and the
-    /// drawing all read. A crossfade already wins over the item here.
+    /// drawing all read. A crossfade and a cut already win over the item here.
     pub(super) fn hits(&self, f: &Frame) -> Hits {
         let (lanes, rows, over) = (f.lanes, &f.rows, f.over);
         let xhit = over.and_then(|p| self.crossfade_at(lanes, p, rows));
+        let cut = over.filter(|_| self.tool == SELECT || self.tool == DRAW).and_then(|p| self.cut_at(lanes, p, rows));
         let hit = over.and_then(|p| self.hit(lanes, p, rows)).filter(|_| xhit.is_none() || self.tool != SELECT);
+        let hit = hit.filter(|_| cut.is_none());
         // The other tools work on what is under them in a lane row as on any item.
         let tooled = [SPLIT, GLUE, ERASE, MUTE].contains(&self.tool);
         // The Stretch tool too, on the take under it: a take is warped in its own row.
@@ -167,7 +203,7 @@ impl App {
             let (item, _) = over.filter(|_| tooled || self.tool == STRETCH).and_then(|p| self.lane_hit(p, lanes))?;
             Some(Hit { item, zone: Zone::Body })
         });
-        Hits { crossfade: xhit, item: hit }
+        Hits { crossfade: xhit, cut, item: hit }
     }
 
     /// What the pointer is on once the input has been handled.
@@ -180,9 +216,14 @@ impl App {
             Press::Item { zone, .. } => Some(*zone),
             _ => None,
         };
+        let cut = match &self.press {
+            Press::Cut { cut, .. } => Some(*cut),
+            Press::None => f.hits.cut,
+            _ => None,
+        };
         let lane_zone = f.over.filter(|_| self.tool == SELECT).and_then(|p| self.lane_zone_at(p, f.lanes));
         let lane_edge = lane_zone.map(|(_, zone)| zone);
         let active_zone = dragged_zone.or(f.hits.item.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone)).or(lane_edge);
-        Pointed { x_zone, dragged_zone, lane_zone, active_zone }
+        Pointed { x_zone, cut, dragged_zone, lane_zone, active_zone }
     }
 }

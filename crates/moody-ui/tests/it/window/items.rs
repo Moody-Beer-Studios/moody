@@ -81,7 +81,7 @@ fn edges_trim_and_corners_fade() {
     let top = rig.at(1.75, 0, 0.0) + vec2(0.0, 6.0);
     rig.drag(top, top + vec2(0.0, 30.0), NONE);
     assert!((rig.items(0)[0].gain_db + 3.0).abs() < 1e-6);
-    let titles = ["Set item gain", "Set fade in", "Trim items", "Trim items", "Import audio"];
+    let titles = ["Adjust item gain", "Set fade in", "Trim items", "Trim items", "Import audio"];
     for title in titles {
         assert_eq!(rig.app.session().undo_title(), Some(title));
         rig.key(Key::Z, CMD);

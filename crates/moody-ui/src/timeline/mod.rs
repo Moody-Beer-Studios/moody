@@ -37,7 +37,7 @@ pub(crate) use zones::{XZone, Zone, zone_at, zone_rect};
 use crate::app::App;
 use crate::takes::Row;
 use eframe::egui::{self, Pos2, Rect, pos2};
-use moody_model::{AutoId, AutoPoint, Crossfade, Item, ItemId, LaneId, TempoMap, TrackId};
+use moody_model::{AutoId, AutoPoint, Crossfade, Cut, Item, ItemId, LaneId, TempoMap, TrackId};
 use std::collections::{BTreeMap, BTreeSet};
 use zones::Hit;
 
@@ -66,6 +66,15 @@ pub(crate) enum Press {
         zone: XZone,
         at: Pos2,
         moved: bool,
+    },
+    /// A press on a cut in the own row of a track with takes (DESIGN §7): `cut` is the
+    /// cut as it was. A drag moves it, and with `fade` (⌥ at the press) makes a crossfade
+    /// of it, as long as twice the way the pointer has gone from it.
+    Cut {
+        cut: Cut,
+        at: Pos2,
+        moved: bool,
+        fade: bool,
     },
     /// A press on an item with the Select tool. `orig` is the item as it was.
     Item {
@@ -245,6 +254,8 @@ impl Frame {
 struct Hits {
     /// The crossfade, and where on it.
     crossfade: Option<(Crossfade, XZone)>,
+    /// The cut in the own row of a track with takes, with the Select and Draw tools.
+    cut: Option<Cut>,
     /// The item of a track's own row; with a tool other than Select, also one in a lane row.
     item: Option<Hit>,
 }
@@ -254,6 +265,8 @@ struct Hits {
 struct Pointed {
     /// The zone of the crossfade held or under the pointer.
     x_zone: Option<XZone>,
+    /// The cut held or under the pointer, which lights up.
+    cut: Option<Cut>,
     /// The zone of the item being held.
     dragged_zone: Option<Zone>,
     /// The item of a lane row under the pointer, and its zone.
