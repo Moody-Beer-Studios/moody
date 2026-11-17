@@ -266,7 +266,7 @@ impl App {
 
     /// Whether something lies over the window and takes the pointer from the zone.
     fn lower_blocked(&self) -> bool {
-        self.palette.is_some() || self.context.is_some() || self.input_menu.is_some()
+        self.covered() || self.context.is_some() || self.input_menu.is_some()
     }
 
     /// The pointer in `zone` this frame.

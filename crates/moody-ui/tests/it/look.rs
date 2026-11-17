@@ -342,3 +342,28 @@ fn the_tracks_row_shows_the_lane_that_is_heard_alone() {
     rig.move_to(rig.at(8.0, 1, 0.5), NONE);
     assert_eq!(pixel(&mut rig, row), plays);
 }
+
+#[test]
+fn the_settings_window_draws_its_settings_and_its_keys_over_the_dimmed_window() {
+    let settings = "snap_distance = 12\nmonitoring = \"tape\"\nglow = 1\n";
+    let mut rig = Rig::open_with_files("look-settings", vec![wav("look-settings-one.wav")], None, Some(settings));
+    rig.key(Key::Comma, CMD);
+    rig.look("settings");
+    let frame = rig.app.settings_layout().unwrap().frame;
+    let drawn = rig.texts_in(frame);
+    for text in [
+        "Snap distance",
+        "default: 8",
+        "Reset",
+        "settings.toml: \"glow\" is not a setting (the palette lists them all under Setting)",
+    ] {
+        assert!(drawn.contains(&text.to_string()), "{text} is not drawn: {drawn:?}");
+    }
+    rig.key(Key::Tab, NONE);
+    rig.text("split");
+    rig.key(Key::Enter, NONE);
+    rig.key(Key::M, NONE);
+    rig.look("keys");
+    let drawn = rig.texts_in(frame);
+    assert!(drawn.iter().any(|text| text.starts_with("M is Mute or unmute items and, in the editor,")), "{drawn:?}");
+}

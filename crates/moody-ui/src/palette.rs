@@ -130,6 +130,7 @@ impl App {
         self.press = Press::None;
         self.input_menu = None;
         self.context = None;
+        self.settings_window = None;
         self.palette = Some(Palette {
             query: TextField::default(),
             selected: 0,

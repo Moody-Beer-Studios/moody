@@ -84,6 +84,32 @@ fn choosing_a_menu_line_does_what_its_key_does() {
     assert_eq!(menued.app.palette_rows().len(), 4, "the fields of Set tempo");
 }
 
+#[test]
+fn settings_is_in_the_application_s_own_menu_and_help_comes_last_with_the_palette() {
+    let mut rig = Rig::new("menus-settings-help");
+    let menus = rig.app.menus();
+    let lines = |title: &str| -> Vec<(&str, Option<String>)> {
+        let menu = menus.iter().find(|menu| menu.title == title).unwrap_or_else(|| panic!("there is no {title} menu"));
+        let lines = menu.items.iter().filter_map(|item| match item {
+            moody_ui::MenuItem::Action { id, shortcut, .. } => Some((*id, shortcut.clone())),
+            moody_ui::MenuItem::Separator => None,
+        });
+        lines.collect()
+    };
+    // On macOS these lines go under About in the menu named after the application (A-14).
+    assert_eq!(lines(moody_ui::APP), [("settings.open", Some("⌘,".to_string()))]);
+    assert_eq!(menus.last().map(|menu| menu.title), Some(moody_ui::HELP));
+    let help: Vec<&str> = lines(moody_ui::HELP).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(help, ["palette.open", "settings.open_file", "keymap.open_file"]);
+    // Chosen there, it opens the window; chosen again, the window stays as it is.
+    rig.app.run_menu("settings.open");
+    rig.frame(vec![], NONE);
+    rig.text("snap");
+    rig.app.run_menu("settings.open");
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.app.settings_field(), Some(("snap", false)));
+}
+
 // ---- context menus (A-11) -------------------------------------------------------------
 
 #[test]

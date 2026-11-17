@@ -353,8 +353,8 @@ impl App {
         // next click there would be taken for its end.
         let ctrl_press = if released { self.ctrl_press.take() } else { None };
         // The palette lies over the timeline and takes the pointer while it is open.
-        let (hover, pressed, released) = match (&self.palette, &self.context) {
-            (None, None) => (hover, pressed, released),
+        let (hover, pressed, released) = match (self.covered(), &self.context) {
+            (false, None) => (hover, pressed, released),
             _ => (None, false, false),
         };
         // A right click opens the context menu. A `⌃`-click does, once let go without

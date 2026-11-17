@@ -158,6 +158,7 @@ fn builtin() -> Vec<Bind> {
         ("l", "transport.toggle_loop", Value::Null),
         ("cmd+s", "project.save", Value::Null),
         ("cmd+k", "palette.open", Value::Null),
+        ("cmd+,", "settings.open", Value::Null),
         ("cmd+shift+l", "audio.measure_latency", Value::Null),
         ("cmd+z", "edit.undo", Value::Null),
         ("cmd+shift+z", "edit.redo", Value::Null),
@@ -371,17 +372,58 @@ impl Keymap {
         binds.find(|b| self.lookup(b.chord, context).is_some_and(|found| std::ptr::eq(found, *b))).map(|b| b.chord)
     }
 
+    /// The binding that runs `action` with no arguments in `context`, if one does.
+    fn bind_for(&self, action: &str, context: Context) -> Option<&Bind> {
+        let mut binds = self.user.iter().chain(&self.builtin).filter(|b| b.action == action && plain(&b.args));
+        binds.find(|b| self.lookup(b.chord, context).is_some_and(|found| std::ptr::eq(found, *b)))
+    }
+
     /// The key that runs `action` with no arguments, if one does.
     pub fn key_for(&self, action: &str, context: Context) -> Option<Chord> {
-        let plain = |b: &&Bind| b.action == action && b.args.as_object().is_none_or(|args| args.is_empty());
-        let mut binds = self.user.iter().chain(&self.builtin).filter(plain);
-        binds.find(|b| self.lookup(b.chord, context).is_some_and(|found| std::ptr::eq(found, *b))).map(|b| b.chord)
+        self.bind_for(action, context).map(|b| b.chord)
+    }
+
+    /// The key to show for `action`: the timeline's, else the one it has only in the
+    /// editor, with the context it is limited to.
+    pub fn shown(&self, action: &str) -> Option<(Chord, Option<Context>)> {
+        let bind = self.bind_for(action, Context::Timeline).or_else(|| self.bind_for(action, Context::MidiEditor))?;
+        Some((bind.chord, bind.when))
+    }
+
+    /// This keymap without the file: what "default" means for a key.
+    pub fn defaults(&self) -> Keymap {
+        Keymap { user: Vec::new(), builtin: self.builtin.clone(), problems: Vec::new() }
+    }
+
+    /// The keys `action` has without the file, with no arguments.
+    pub fn default_keys(&self, action: &str) -> Vec<(Chord, Option<Context>)> {
+        self.builtin.iter().filter(|b| b.action == action && plain(&b.args)).map(|b| (b.chord, b.when)).collect()
+    }
+
+    /// Whether the file binds `chord` in `when`.
+    pub fn in_file(&self, chord: Chord, when: Option<Context>) -> bool {
+        self.user.iter().any(|b| b.chord == chord && b.when == when)
     }
 }
 
-/// Binds `chord` to `action` in the file at `path`, in place of what the file had on
-/// that key. The rest of the file, comments included, is kept.
-pub(crate) fn write_bind(path: &Path, chord: Chord, action: &str) -> Result<(), String> {
+/// Whether a binding gives its action no arguments.
+fn plain(args: &Value) -> bool {
+    args.as_object().is_none_or(|args| args.is_empty())
+}
+
+/// The key and context of a `[[bind]]` of the file, when they can be read.
+fn place(table: &Table) -> Option<(Chord, Option<Context>)> {
+    let chord = Chord::parse(table.get("key").and_then(Item::as_str)?).ok()?;
+    let context = match table.get("when").and_then(Item::as_str) {
+        Some(name) => when(name).ok()?,
+        None => None,
+    };
+    Some((chord, context))
+}
+
+/// Takes the bindings that `drop` names out of the file at `path` and adds `add` at its
+/// end. The rest of the file, comments included, is kept.
+fn rewrite(path: &Path, drop: &dyn Fn(&Table) -> bool, add: Option<String>) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("{}: {e}", path.display());
     let mut text = match std::fs::read_to_string(path) {
         Ok(text) => text,
@@ -390,25 +432,53 @@ pub(crate) fn write_bind(path: &Path, chord: Chord, action: &str) -> Result<(), 
     };
     let mut doc =
         text.parse::<DocumentMut>().map_err(|e| format!("the keymap file has an error to fix first: {}", e.message()))?;
-    let same = |table: &Table| {
-        let key = table.get("key").and_then(Item::as_str).and_then(|key| Chord::parse(key).ok());
-        let everywhere = table.get("when").and_then(Item::as_str).is_none_or(|when| when == "global");
-        key == Some(chord) && everywhere
-    };
     if let Some(tables) = doc.get_mut("bind").and_then(Item::as_array_of_tables_mut)
-        && tables.iter().any(same)
+        && tables.iter().any(drop)
     {
-        tables.retain(|table| !same(table));
+        tables.retain(|table| !drop(table));
         text = doc.to_string();
     }
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
+    if let Some(add) = add {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text += &add;
     }
-    text += &format!("\n[[bind]]\nkey = {:?}\naction = {action:?}\n", chord.spec());
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(fail)?;
     }
     std::fs::write(path, text).map_err(fail)
+}
+
+/// Binds `chord` to `action` in the file at `path`, in place of what the file had on
+/// that key. The rest of the file, comments included, is kept.
+pub(crate) fn write_bind(path: &Path, chord: Chord, action: &str) -> Result<(), String> {
+    let same = |table: &Table| place(table) == Some((chord, None));
+    rewrite(path, &same, Some(format!("\n[[bind]]\nkey = {:?}\naction = {action:?}\n", chord.spec())))
+}
+
+/// Takes `chord` in `context` out of the file at `path`. With `off`, a built-in binding
+/// is left on the key, and a line that turns it off is written in its place.
+pub(crate) fn remove_bind(path: &Path, chord: Chord, context: Option<Context>, off: bool) -> Result<(), String> {
+    let same = |table: &Table| place(table) == Some((chord, context));
+    let limit = match context {
+        Some(Context::MidiEditor) => "when = \"editor\"\n",
+        Some(_) => "when = \"timeline\"\n",
+        None => "",
+    };
+    let none = format!("\n[[bind]]\nkey = {:?}\n{limit}action = {NONE:?}\n", chord.spec());
+    rewrite(path, &same, off.then_some(none))
+}
+
+/// Takes out of the file at `path` what keeps `action` from its built-in `keys`: its own
+/// bindings without arguments, and whatever the file has on those keys.
+pub(crate) fn reset_binds(path: &Path, action: &str, keys: &[(Chord, Option<Context>)]) -> Result<(), String> {
+    let drop = |table: &Table| {
+        let bare = table.get("args").and_then(Item::as_table_like).is_none_or(|args| args.is_empty());
+        let own = table.get("action").and_then(Item::as_str) == Some(action) && bare;
+        own || place(table).is_some_and(|place| keys.contains(&place))
+    };
+    rewrite(path, &drop, None)
 }
 
 #[cfg(test)]

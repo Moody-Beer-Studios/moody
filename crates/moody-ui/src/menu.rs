@@ -28,6 +28,11 @@ pub enum MenuItem {
     Separator,
 }
 
+/// The menu whose lines belong to the application itself.
+pub const APP: &str = "Moody";
+/// The menu that helps to find things.
+pub const HELP: &str = "Help";
+
 /// The menus, and in each the groups of ids between separators, in the order they read.
 /// Everything the palette lists but a setting must be here once (a test checks it); what
 /// is not ends up in a menu of its own at the end, so it is never out of reach.
@@ -41,7 +46,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["render.load_preset", "render.save_preset"],
             &["render.midi_selected", "render.midi_project"],
             &["media.panel", "media.choose", "media.relink", "media.collect", "media.cancel"],
-            &["settings.open_file", "keymap.open_file", "drum_maps.open_file"],
+            &["drum_maps.open_file"],
         ],
     ),
     (
@@ -203,7 +208,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "tool.stretch",
                 "tool.listen",
             ],
-            &["theme.toggle", "palette.open"],
+            &["theme.toggle"],
             // Which tracks are shown (T-10, T-8); the sets follow, each by name.
             &["track.hide", "track.show", "track.show_only", "track.show_all"],
             &["set.save", "set.recall", "set.update", "set.rename", "set.delete"],
@@ -211,6 +216,10 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     ),
     // The macros of the user's file follow the line that opens it.
     ("Macros", &[&["macros.open_file"]]),
+    // On macOS its lines go into the application's own menu, where Settings… belongs (A-14).
+    (APP, &[&["settings.open"]]),
+    // The system puts its search of all menus at the top of this one (A-14).
+    (HELP, &[&["palette.open"], &["settings.open_file", "keymap.open_file"]]),
 ];
 
 /// Actions that work on one fx or send, named by its id: they are reached from the thing

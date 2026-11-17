@@ -14,7 +14,8 @@ use toml_edit::{DocumentMut, Item};
 /// What a new settings file starts with.
 pub(crate) const HEADER: &str = "\
 # Moody settings. Every setting has a default; a line here replaces it. The file is read
-# again whenever it changes, and the palette (cmd+K, \"Setting\") changes them too.
+# again whenever it changes; the settings window (cmd+,) and the palette (cmd+K, \"Setting\")
+# change them here too.
 ";
 
 pub(crate) enum Shape {
@@ -181,6 +182,11 @@ impl Value {
 }
 
 impl SettingDef {
+    /// Its name, as the settings window lists it.
+    pub fn title(&self) -> &'static str {
+        self.label.trim_start_matches("Setting: ")
+    }
+
     /// `value` if it is one this setting can have.
     fn accept(&self, value: Value) -> Result<Value, String> {
         match (&self.shape, value) {

@@ -13,6 +13,7 @@ use crate::mixer::Mixer;
 use crate::palette::Palette;
 use crate::panel::{LOWER_H, Lower};
 use crate::settings::{self, Settings};
+use crate::settingswindow::SettingsWindow;
 use crate::takes::Takes;
 use crate::theme::{self, Theme};
 use crate::timeline::Press;
@@ -378,6 +379,8 @@ pub struct App {
     /// When the files were last looked at, for all that are watched.
     watch_checked: f64,
     pub(crate) palette: Option<Palette>,
+    /// The settings window, while it is open (A-13).
+    pub(crate) settings_window: Option<SettingsWindow>,
     /// The context menu, while one is open.
     pub(crate) context: Option<crate::context::ContextMenu>,
     /// Where a `⌃`-press began: let go without moving it opens the context menu.
@@ -581,6 +584,7 @@ impl App {
             device_maps: Default::default(),
             watch_checked: 0.0,
             palette: None,
+            settings_window: None,
             context: None,
             ctrl_press: None,
             recent: Vec::new(),
@@ -1750,9 +1754,20 @@ impl App {
         keymap.chain(macros).chain(drums).chain(maps).chain(settings).chain(themes).collect()
     }
 
-    /// Writes a setting to the settings file and applies it.
+    /// Writes a setting to the settings file and applies it, and says so in the status line.
     pub(crate) fn change_setting(&mut self, key: &str, typed: &Value) {
-        let Some(def) = settings::def(key) else { return };
+        let (Ok(said) | Err(said)) = self.set_setting(key, typed);
+        self.message = said;
+    }
+
+    /// Whether the palette or the settings window lies over the window and takes the pointer.
+    pub(crate) fn covered(&self) -> bool {
+        self.palette.is_some() || self.settings_window.is_some()
+    }
+
+    /// Writes a setting to the settings file and applies it: what it then is, or why not.
+    pub(crate) fn set_setting(&mut self, key: &str, typed: &Value) -> Result<String, String> {
+        let def = settings::def(key).ok_or_else(|| format!("there is no setting \"{key}\""))?;
         let value = match typed {
             Value::Null => Ok(settings::Value::of(def.default)),
             Value::Number(n) => def.parse(&n.to_string()),
@@ -1761,13 +1776,9 @@ impl App {
         match value.and_then(|value| settings::write(&self.settings_path, def, &value)) {
             Ok(()) => {
                 self.load_settings();
-                self.message = format!(
-                    "{}: {}",
-                    def.label.trim_start_matches("Setting: "),
-                    self.settings.get(key).map_or_else(String::new, |v| v.show())
-                );
+                Ok(format!("{}: {}", def.title(), self.settings.get(key).map_or_else(String::new, |v| v.show())))
             }
-            Err(why) => self.message = format!("{}: {why}", def.key),
+            Err(why) => Err(format!("{}: {why}", def.key)),
         }
     }
 
@@ -1821,6 +1832,7 @@ impl App {
             "track.open_instrument" => self.open_instrument(&args),
             "fx.close_editors" => self.plugins.close_editors(),
             "palette.open" => self.open_palette(),
+            "settings.open" => self.open_settings(),
             "keymap.open_file" => self.open_keymap_file(),
             "macros.open_file" => self.open_macros_file(),
             "drum_maps.open_file" => self.open_drum_map_file(),
@@ -1966,6 +1978,10 @@ impl App {
             self.held.clear();
             self.tool_down = None;
             self.palette_input(&events);
+        } else if self.settings_window.is_some() {
+            self.held.clear();
+            self.tool_down = None;
+            self.settings_input(&events);
         } else if self.context.is_some() {
             self.held.clear();
             self.tool_down = None;
@@ -2355,7 +2371,7 @@ impl App {
                 };
                 let label = egui::RichText::new(format!("{} {}", n + 1, name)).color(colour).size(12.0);
                 if ui.add(egui::Label::new(label).sense(egui::Sense::click())).clicked()
-                    && self.palette.is_none()
+                    && !self.covered()
                     && self.context.is_none()
                 {
                     self.tool = n;
@@ -2797,6 +2813,7 @@ impl App {
         }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
         self.palette_ui(ctx);
+        self.settings_ui(ctx);
         self.context_ui(ctx);
         // An edit made this frame should be heard without waiting for the next one.
         self.sync(ctx);

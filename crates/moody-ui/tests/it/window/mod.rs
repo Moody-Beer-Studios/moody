@@ -25,6 +25,7 @@ mod ranges;
 mod reverse;
 mod scenarios;
 mod seams;
+mod settings;
 mod stretch;
 mod takes;
 mod tracks;
