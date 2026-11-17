@@ -59,7 +59,8 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         ITEM,
         NOTES,
         Param::num("beats", "How far, beats; negative is earlier", Some(0.0)),
-        Param::num("pitch", "Semitones; negative is lower", Some(0.0)),
+        Param::num("pitch", "Semitones; negative is lower. With rows: how many rows up", Some(0.0)),
+        Param::text("rows", "The rows of a drum grid, as pitches by commas from the top one down; empty is semitones", Some("")),
     ];
     const RESIZE: &[Param] = &[
         ITEM,
@@ -229,9 +230,20 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         }),
         edit("note.move", "Move notes", TIMELINE, MOVE, has_notes, |t, a| {
             let (by, up) = (ticks(a.num("beats")), whole(a.num("pitch"), "pitch")?);
+            // A drum grid's rows are in the order of its map, not of their pitches.
+            let rows: Vec<i64> = a.text("rows").split(',').filter_map(|p| p.trim().parse().ok()).collect();
             change(t, a, |_, clip, chosen| {
                 edit_notes(clip, chosen, |n| {
-                    let pitch = n.pitch as i64 + up;
+                    let pitch = match rows.iter().position(|p| *p == n.pitch as i64) {
+                        Some(row) => {
+                            let to = usize::try_from(row as i64 - up).ok().and_then(|to| rows.get(to));
+                            *to.ok_or_else(|| Error::Refused("that would take a hit past the top or bottom row".into()))?
+                        }
+                        None if !rows.is_empty() && up != 0 => {
+                            return Err(Error::Refused(format!("pitch {} has no row to move from", n.pitch)));
+                        }
+                        None => n.pitch as i64 + up,
+                    };
                     if !(0..=127).contains(&pitch) {
                         return Err(Error::Refused("that would take a note past the highest or lowest pitch".into()));
                     }

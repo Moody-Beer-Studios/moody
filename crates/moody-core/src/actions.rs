@@ -114,6 +114,7 @@ pub fn standard() -> Vec<ActionDef> {
         MAX_PARAM,
     ];
     const CROSSFADE: &[Param] = &[MAX_PARAM];
+    const ARM: &[Param] = &[Param::text("track", "A track's id; empty is the selected tracks", Some(""))];
     const INPUT: &[Param] = &[
         Param::num("first", "The first device input to record, counted from 1", None),
         Param::num("count", "How many inputs: 1 is mono, 2 is stereo", Some(1.0)),
@@ -258,6 +259,8 @@ pub fn standard() -> Vec<ActionDef> {
             t.view.selection.tracks.clear();
             Ok(())
         }),
+        edit("track.select_next", "Select the next track", GLOBAL, &[], always, |t, _| step_track(t, true)),
+        edit("track.select_previous", "Select the previous track", GLOBAL, &[], always, |t, _| step_track(t, false)),
         edit("cursor.move_by_bars", "Move cursor by bars", TIMELINE, BARS, always, |t, a| {
             let tempo = &t.project().props.tempo;
             let (cursor, bars) = (t.view.cursor, a.num("bars"));
@@ -594,8 +597,24 @@ pub fn standard() -> Vec<ActionDef> {
             let tracks = recording_tracks(t)?;
             each_of(t, &tracks, |props| props.input = Some(input))
         }),
-        edit("track.toggle_arm", "Arm or disarm tracks", GLOBAL, &[], has_tracks, |t, _| {
-            let tracks = recording_tracks(t)?;
+        edit("track.toggle_arm", "Arm or disarm tracks", GLOBAL, ARM, always, |t, a| {
+            // A named track alone, selected or not: its button does not select it.
+            let tracks = match a.text("track") {
+                "" => recording_tracks(t)?,
+                text => {
+                    let id = text.parse::<TrackId>().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?;
+                    match t.project().track(id) {
+                        Some(track) if track.is_click() => {
+                            return Err(Error::Refused(format!(
+                                "“{}” is a click track: it has nothing to record",
+                                track.props.name
+                            )));
+                        }
+                        Some(_) => vec![id],
+                        None => return Err(Error::Refused(format!("there is no track {id} here"))),
+                    }
+                }
+            };
             let all_on = tracks.iter().filter_map(|id| t.project().track(*id)).all(|track| track.props.armed);
             let tracks = crate::groups::armed_with(t, tracks);
             each_of(t, &tracks, |props| props.armed = !all_on)
@@ -656,6 +675,8 @@ const ALSO: &[(&str, &str)] = &[
     ("range.from_selection", "time selection, loop items, punch items"),
     ("select.all_items", "everything"),
     ("select.none", "deselect, clear selection, unselect"),
+    ("track.select_next", "track below, down, move selection"),
+    ("track.select_previous", "track above, up, move selection"),
     ("section.add", "verse, chorus, intro, part, region, arrangement, structure"),
     ("marker.add", "locator, flag, cue, bookmark, memo"),
     ("section.rename", "name, label, title, verse, chorus"),
@@ -1337,6 +1358,20 @@ pub(crate) fn each_track(t: &mut Txn, change: impl Fn(&mut TrackProps)) -> Resul
 
 /// The selected tracks that can record. A click track has nothing to record: it is passed
 /// over, and refused when it is all there is.
+/// Selects the track under the lowest selected one, or over the highest: of the tracks
+/// shown, and it stops at the last and the first. With none selected, the first or the last.
+fn step_track(t: &mut Txn, down: bool) -> Result<(), Error> {
+    let shown: Vec<TrackId> = t.view.visible_tracks(t.project()).iter().map(|(track, _)| track.id).collect();
+    let Some(last) = shown.len().checked_sub(1) else { return Ok(()) };
+    let mut selected = shown.iter().enumerate().filter(|(_, id)| t.view.selection.tracks.contains(id)).map(|(n, _)| n);
+    let to = match down {
+        true => selected.next_back().map_or(0, |n| (n + 1).min(last)),
+        false => selected.next().map_or(last, |n| n.saturating_sub(1)),
+    };
+    t.view.selection.tracks = [shown[to]].into();
+    Ok(())
+}
+
 fn recording_tracks(t: &Txn) -> Result<Vec<TrackId>, Error> {
     let selected: Vec<&Track> = t.view.selection.tracks.iter().filter_map(|id| t.project().track(*id)).collect();
     let tracks: Vec<TrackId> = selected.iter().filter(|track| !track.is_click()).map(|track| track.id).collect();

@@ -753,8 +753,11 @@ fn edit_as_one(t: &mut Txn, _: &Args) -> Result<(), Error> {
 /// Not a folder among them, which is their bus, nor a click track: neither has anything of
 /// its own to record there. Each alone while groups are suspended.
 pub(crate) fn armed_with(t: &Txn, tracks: Vec<TrackId>) -> Vec<TrackId> {
-    let project = t.project();
-    let groups = active(project, t.view);
+    armed_in(t.project(), t.view, tracks)
+}
+
+pub(crate) fn armed_in(project: &Project, view: &View, tracks: Vec<TrackId>) -> Vec<TrackId> {
+    let groups = active(project, view);
     let mut all = tracks.clone();
     for group in groups.iter().filter(|g| g.folder.is_some() && g.tracks.iter().any(|id| tracks.contains(id))) {
         let records = |id: &&TrackId| project.track(**id).is_some_and(|t| t.children.is_empty() && !t.is_click());

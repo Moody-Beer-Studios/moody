@@ -56,13 +56,13 @@ fn a_track_hidden_from_its_header_is_counted_at_the_foot_and_a_click_there_bring
 fn keys_hide_the_selected_tracks_and_show_them_all() {
     let mut rig = Rig::with_tracks("hide-keys", &["a", "b", "c"]);
     let ids = rig.track_ids();
-    let revision = rig.app.session().revision();
     select_rows(&mut rig, &[0, 2]);
+    let undo = rig.undo_title();
     rig.key(Key::H, CTRL);
     assert_eq!(rows(&rig), 1);
     assert_eq!(rig.app.layout().headers[0].track, ids[1]);
     assert_eq!(said(&rig), "2 hidden");
-    assert_eq!(rig.app.session().revision(), revision, "hiding is no edit of the project");
+    assert_eq!(rig.undo_title(), undo, "hiding is no edit of the project");
     rig.key(Key::Num0, CTRL);
     assert_eq!(rows(&rig), 3);
 }
@@ -70,7 +70,7 @@ fn keys_hide_the_selected_tracks_and_show_them_all() {
 #[test]
 fn a_hidden_armed_track_is_said_at_the_foot() {
     let mut rig = Rig::with_tracks("hide-armed", &["a", "b"]);
-    rig.on_track(1, "track.toggle_arm", serde_json::json!({}));
+    rig.toggle_arm(1);
     rig.on_track(1, "track.hide", serde_json::json!({}));
     assert_eq!(said(&rig), "1 hidden · 1 armed");
     assert!(rig.tracks()[1].props.armed, "it stays armed, and records");

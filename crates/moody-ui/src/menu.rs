@@ -122,6 +122,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         "Track",
         &[
             &["track.add", "track.add_instrument"],
+            &["track.select_previous", "track.select_next"],
             &["track.rename", "track.set_colour", "track.set_gain", "track.set_pan"],
             &[
                 "track.toggle_mute",

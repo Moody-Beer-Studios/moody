@@ -172,6 +172,8 @@ fn builtin() -> Vec<Bind> {
         ("cmd+shift+d", "track.duplicate_empty", Value::Null),
         ("cmd+a", "select.all_items", Value::Null),
         ("cmd+t", "track.add", Value::Null),
+        ("alt+up", "track.select_previous", Value::Null),
+        ("alt+down", "track.select_next", Value::Null),
         ("cmd+1", "view.toggle_mixer", Value::Null),
         ("cmd+2", "view.toggle_editor", Value::Null),
         ("cmd+3", "render.panel", Value::Null),

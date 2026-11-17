@@ -121,8 +121,9 @@ A header has two lines. The first is the colour bar, a folder's triangle, the na
 has all the room up to `M · S · R`, and the buttons; the meter stands at the right edge over
 the whole row. A folder has one button more, left of `M`: the switch that has its tracks
 edited as one (§8), two items with a cut through both, lit in the colour of the group's bar. The second, under the name, is the input, the freeze button (a first-class
-button, not a menu item, drawn in every state), the pan and the channel format as a word,
-`mono` or `stereo`, which a click switches as on the mixer strip; a track with takes has the
+button, not a menu item, drawn in every state), the pan and the channel format as a sign, one
+circle for mono (in the text's colour) and two through each other for stereo (quiet), which a
+click switches as the word on the mixer strip does; a track with takes has the
 control that shows them under the buttons. A row too low for two lines (under 46 points)
 keeps the first line, centred, and the second is neither drawn nor clicked: its controls are
 in the context menu and the palette. What does not fit on the second line before the meter,
@@ -137,7 +138,15 @@ click centres it. Under the pointer and while it is dragged the bar says the pos
 instead, in the strip's words (`C`, `L30`, `R100`). As on the strip, and unlike `M · S · R`,
 it selects its track and works on it alone: a pan sets a place, and two guitars panned
 apart and selected together must not land on one side by a drag on one of them. A pan
-with a lane shows where the lane has it and follows the track's automation mode (§8). A click track records nothing: it has no `R` and no input,
+with a lane shows where the lane has it and follows the track's automation mode (§8). **The selected tracks are armed** (setting `arm_selected`, on by default): selecting a
+track arms it, with the tracks of a folder edited as one (§8), and it is disarmed again
+once it is selected no longer. That is no undo step and leaves the project as saved as it
+was. `R`, on a header and on a strip, is its own track's alone and selects nothing: it arms
+a track that is not selected, which then stays armed wherever the selection goes, and
+disarms the selected one until it is selected again. Not while a take is being made, and
+never a frozen track; freezing a track armed only by being selected disarms it first.
+`⌥↑` / `⌥↓` select the track above the highest selected one or below the lowest, of the
+tracks shown, and stop at the first and the last. A click track records nothing: it has no `R` and no input,
 with their places left empty so that the rest lines up, and arming it is refused in words
 (passed over when other tracks are armed with it; a file that has it armed records nothing
 on it). Sub-lanes (takes, automation, CC) are indented under their
@@ -241,6 +250,7 @@ shown.
 | Play / stop and return | — | — | `Space` |
 | Stop in place | — | — | `Enter` |
 | Record | — | — | `R` |
+| Select the track above / below | — | — | `⌥↑` / `⌥↓` |
 
 Rules that make it feel right:
 
@@ -1297,7 +1307,7 @@ All editing is non-destructive: items are windows onto immutable source files.
   becomes the selected item, as a click on it in the timeline) with the view left where
   it is. In the drum grid a ghost on a pitch that has no row is not shown.
 - **Keys**, while the last press was in the editor (the keymap's `when = "editor"`): Delete
-  and Backspace delete the selected notes, ↑/↓ a semitone (`⇧` an octave), ←/→ a grid step
+  and Backspace delete the selected notes, ↑/↓ a semitone (`⇧` an octave; in the drum grid a row of the map, and twelve, since its rows are not in order of pitch: `note.move` with `rows`), ←/→ a grid step
   (`⇧` a bar), `⌥↑`/`⌥↓` raise and lower velocities, `⌘A` selects every note, `Q` quantizes the selected notes (or all) to the
   editor's grid at the head's strength. A press elsewhere gives the keys back.
 - **Stretching several notes (I-8).** With several notes selected, a drag on a selected
@@ -1620,7 +1630,8 @@ A strip, top to bottom:
 - **Pan**: a groove lit from the middle, and the position as text beside it (`C`, `L30`,
   `R100`). Dragged sideways; a double click centres it.
 - **ø M S R**: polarity, mute, solo and arm. As on a header, a button of a selected track
-  works on all the selected tracks.
+  works on all the selected tracks, but `R`, which is its own track's alone and selects
+  nothing (§3).
 - **Fader** with its dB scale and the meter beside it, drawn on the fader's scale so a level
   is read off the same numbers. The law gives most of its travel to −24…+6 dB, runs to +12
   at the top and to silence (−∞) at the foot. Dragged up and down (finer with `⇧`), a double

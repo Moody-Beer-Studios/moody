@@ -738,9 +738,27 @@ impl Rig {
     }
 
     /// Arms track `row`, recording from input channel `first` (1-based).
+    /// Lets go of the tracks, so that none is armed by being selected.
+    pub fn select_no_tracks(&mut self) {
+        self.app.session_mut().view_mut().selection.tracks.clear();
+        self.frame(vec![], NONE);
+    }
+
+    /// By hand, as its R does: the selection is left as it was, so the track stays armed
+    /// wherever the selection goes.
     pub fn arm(&mut self, row: usize, first: u16) {
-        self.on_track(row, "track.set_input", serde_json::json!({ "first": first, "count": 1 }));
-        self.on_track(row, "track.toggle_arm", serde_json::json!({}));
+        let id = self.tracks()[row].id;
+        let was = std::mem::replace(&mut self.app.session_mut().view_mut().selection.tracks, [id].into());
+        self.app.session_mut().run("track.set_input", serde_json::json!({ "first": first, "count": 1 })).unwrap();
+        self.app.session_mut().view_mut().selection.tracks = was;
+        self.toggle_arm(row);
+    }
+
+    /// Arms or disarms track `row` as its R does, selecting nothing.
+    pub fn toggle_arm(&mut self, row: usize) {
+        let id = self.tracks()[row].id;
+        self.app.session_mut().run("track.toggle_arm", serde_json::json!({ "track": id.to_string() })).unwrap();
+        self.frame(vec![], NONE);
     }
 
     /// The level meter of track `row`.

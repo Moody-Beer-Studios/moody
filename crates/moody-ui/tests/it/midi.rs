@@ -90,8 +90,8 @@ fn the_draw_tool_makes_an_empty_midi_item_on_an_instrument_track_and_not_on_an_a
 
 /// Records two notes from the simulated keyboard on the instrument track, from 5 s.
 fn record(rig: &mut Rig) -> Item {
+    // Selected, it is armed.
     rig.app.session_mut().view_mut().selection.tracks = [rig.tracks()[1].id].into();
-    rig.palette("Arm or disarm tracks", &[]);
     rig.app.session_mut().view_mut().cursor = 5.0;
     rig.frame(vec![], NONE);
     rig.key(Key::R, NONE);
@@ -132,7 +132,6 @@ fn a_recording_from_the_keyboard_lands_the_notes_and_is_one_undo_step() {
 fn a_recording_round_a_loop_from_the_keyboard_keeps_a_take_for_each_pass_played() {
     let mut rig = instrument("midi-loop-record");
     rig.app.session_mut().view_mut().selection.tracks = [rig.tracks()[1].id].into();
-    rig.palette("Arm or disarm tracks", &[]);
     rig.app.session_mut().view_mut().range = Some((5.0, 6.0));
     rig.frame(vec![], NONE);
     rig.key(Key::L, NONE);

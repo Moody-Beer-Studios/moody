@@ -97,7 +97,7 @@ fn a_take_after_the_input_changed_to_another_rate_is_as_loud_as_its_meter_and_pl
     }
 
     // Played back through the 48 kHz output it is as long, as loud and as high as it was.
-    rig.on_track(0, "track.toggle_arm", serde_json::json!({}));
+    rig.toggle_arm(0);
     rig.app.session_mut().view_mut().cursor = 10.0;
     rig.frame(vec![], NONE);
     rig.key(Key::Space, NONE);

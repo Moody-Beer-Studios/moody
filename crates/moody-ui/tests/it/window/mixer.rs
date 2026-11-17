@@ -164,11 +164,17 @@ fn polarity_mute_solo_and_arm_are_switched_from_the_strip() {
     let mut rig = Rig::new("mixer-buttons");
     rig.open_mixer();
     let buttons = rig.strip(1).buttons.unwrap();
-    for button in buttons {
+    for button in &buttons[..3] {
         rig.click(button.center(), NONE);
     }
     let props = &rig.tracks()[1].props;
-    assert!(props.phase && props.mute && props.solo && props.armed);
+    assert!(props.phase && props.mute && props.solo && props.armed, "armed as the track the buttons selected");
+    // R is its track's alone: it disarms the selected one, and arms another without selecting it.
+    rig.click(buttons[3].center(), NONE);
+    assert!(!rig.tracks()[1].props.armed);
+    rig.click(rig.strip(0).buttons.unwrap()[3].center(), NONE);
+    assert!(rig.tracks()[0].props.armed);
+    assert_eq!(rig.app.session().view().selection.tracks.iter().copied().collect::<Vec<_>>(), [rig.tracks()[1].id]);
     assert!(!rig.tracks()[0].props.mute);
     rig.click(buttons[0].center(), NONE);
     assert!(!rig.tracks()[1].props.phase);
@@ -483,6 +489,7 @@ fn meters_in_the_mixer_show_tracks_a_folder_and_the_master_on_the_simulated_devi
     let mut rig = Rig::simulated("mixer-meters", paths);
     let ids = rig.track_ids();
     rig.on_track(1, "track.move_into", serde_json::json!({ "parent": ids[0].to_string() }));
+    rig.select_no_tracks();
     rig.open_mixer();
     assert!(!rig.app.master_meter().lit());
     rig.key(Key::Space, NONE);

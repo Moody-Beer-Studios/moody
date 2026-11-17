@@ -355,6 +355,10 @@ pub struct App {
     pub(crate) fade_click: Option<(moody_model::ItemId, bool, f64)>,
     /// Where ⇧-click on a header extends the selection from.
     pub(crate) track_anchor: Option<TrackId>,
+    /// The track selection the arming last followed, and the tracks it armed: those are
+    /// disarmed again once they are no longer selected, the ones armed by hand are not.
+    arm_seen: Option<std::collections::BTreeSet<TrackId>>,
+    arm_selected: std::collections::BTreeSet<TrackId>,
     pub(crate) machine: Machine,
     pub(crate) settings: Settings,
     settings_path: PathBuf,
@@ -571,6 +575,8 @@ impl App {
             window_time: 0.0,
             fade_click: None,
             track_anchor: None,
+            arm_seen: None,
+            arm_selected: Default::default(),
             machine: Machine::load(&machine_path),
             settings: Settings::defaults(),
             settings_path,
@@ -2377,6 +2383,48 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
         self.follow_recording(ctx);
+        self.arm_the_selected();
+    }
+
+    /// Disarms `track` when it is armed only by being selected.
+    pub(crate) fn disarm_selected(&mut self, track: TrackId) {
+        if self.arm_selected.remove(&track) {
+            self.session.set_armed(&[(track, false)]);
+        }
+    }
+
+    /// The selected tracks are armed (setting `arm_selected`), with the tracks of a folder
+    /// edited as one, and the ones this armed are disarmed once they are selected no
+    /// longer. A track armed or disarmed by hand stays as it was put. Not while a take is
+    /// being made, nor on a frozen track, which arming would have to thaw.
+    fn arm_the_selected(&mut self) {
+        if self.settings.text("arm_selected") == "off" {
+            (self.arm_seen, self.arm_selected) = (None, Default::default());
+            return;
+        }
+        if self.recording.is_some() || self.other.is_some() || self.session.previewing() {
+            return;
+        }
+        let project = self.session.project();
+        let armed = |id: &TrackId| project.track(*id).is_some_and(|t| t.props.armed);
+        self.arm_selected.retain(|id| armed(id));
+        let selected = self.session.view().selection.tracks.clone();
+        if self.arm_seen.as_ref() == Some(&selected) {
+            return;
+        }
+        let takes =
+            |id: &TrackId| project.track(*id).is_some_and(|t| t.children.is_empty() && !t.is_click() && t.props.freeze.is_none());
+        let want: Vec<TrackId> = self.session.armed_with(selected.iter().copied().collect()).into_iter().filter(takes).collect();
+        let mut changes: Vec<(TrackId, bool)> =
+            self.arm_selected.iter().filter(|id| !want.contains(id)).map(|id| (*id, false)).collect();
+        changes.extend(want.iter().filter(|id| !armed(id)).map(|id| (*id, true)));
+        self.arm_selected.retain(|id| want.contains(id));
+        self.arm_selected.extend(changes.iter().filter(|c| c.1).map(|c| c.0));
+        self.session.set_armed(&changes);
+        if selected.len() == 1 {
+            self.track_anchor = selected.first().copied();
+        }
+        self.arm_seen = Some(selected);
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {

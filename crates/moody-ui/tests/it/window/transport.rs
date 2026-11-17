@@ -102,8 +102,8 @@ fn a_click_track_header_has_no_record_arm_or_input_and_its_place_does_nothing() 
     assert!(rig.tracks()[0].is_click() && click.two_lines);
     assert!(click.arm.is_none() && click.input.is_none());
     let header = |rig: &Rig, row| rig.row_rect(row).with_max_x(rig.app.layout().lanes.left());
-    assert_eq!(rig.texts_in(header(&rig, 0)), ["Click", "M", "S", "F", "stereo"]);
-    assert_eq!(rig.texts_in(header(&rig, 1)), ["click-header-one", "M", "S", "R", "in 1", "F", "stereo"]);
+    assert_eq!(rig.texts_in(header(&rig, 0)), ["Click", "M", "S", "F"]);
+    assert_eq!(rig.texts_in(header(&rig, 1)), ["click-header-one", "M", "S", "R", "in 1", "F"]);
     // What it keeps lines up with the other tracks.
     let xs = |r: Option<egui::Rect>| r.map(|r| (r.left(), r.right()));
     for n in 0..2 {
@@ -284,6 +284,7 @@ fn a_playing_track_shows_its_output_level_and_a_muted_one_none() {
     let paths = vec![flat("meter-loud.wav", 0.25), flat("meter-muted.wav", 0.5)];
     let mut rig = Rig::simulated("meter-play", paths);
     rig.on_track(1, "track.toggle_mute", serde_json::json!({}));
+    rig.select_no_tracks();
     assert!(!rig.meter(0).lit(), "nothing is shown before anything plays");
     rig.key(Key::Space, NONE);
     rig.wait(0.5);
@@ -478,7 +479,8 @@ fn unplugging_the_device_while_playing_pauses_where_the_audio_stopped_and_waits_
 
     rig.app.run_menu("sim.plug");
     rig.wait(0.1);
-    assert!(rig.app.message().starts_with("output: Simulated"), "{}", rig.app.message());
+    // The input too, which the selected track, armed, had open: it is said last.
+    assert!(rig.app.message().starts_with("input: Simulated"), "{}", rig.app.message());
     rig.wait(0.5);
     assert!(!rig.shows(WAITING));
     assert!(!rig.app.playing(), "a device that is back does not start playing by itself");
@@ -611,7 +613,7 @@ fn always_monitoring_hears_an_armed_track_stopped_and_playing() {
     assert!(within(loudest(&rig.listen(1.0)), 0.5, 0.02));
     rig.key(Key::Space, NONE);
     assert!(loudest(&rig.listen(1.0)) > 0.55, "the input and the item");
-    rig.on_track(0, "track.toggle_arm", serde_json::json!({}));
+    rig.toggle_arm(0);
     rig.key(Key::Space, NONE);
     rig.wait(0.1);
     assert_eq!(loudest(&rig.listen(1.0)), 0.0, "a track that is not armed hears nothing");

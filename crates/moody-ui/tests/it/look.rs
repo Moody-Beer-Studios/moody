@@ -174,7 +174,8 @@ fn the_foot_of_the_track_list_names_the_set_and_counts_what_is_hidden() {
         rig.app.session_mut().run(action, args).unwrap();
     };
     run(&mut rig, &[1, 2], "track.move_into");
-    run(&mut rig, &[5], "track.toggle_arm");
+    rig.select_no_tracks();
+    rig.toggle_arm(5);
     run(&mut rig, &[0, 3], "set.save");
     run(&mut rig, &[2], "track.hide");
     rig.frame(vec![], Modifiers::NONE);

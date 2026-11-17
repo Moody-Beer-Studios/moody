@@ -56,16 +56,15 @@ fn the_palette_offers_mono_and_stereo_for_the_selected_tracks() {
 }
 
 #[test]
-fn the_format_word_in_a_header_switches_its_track_as_one_undo_step() {
+fn the_format_sign_in_a_header_switches_its_track_as_one_undo_step() {
     let mut rig = Rig::with_tracks("formats-header", &["Kick", "Bass"]);
     let format = rig.head(0).format.expect("a header of the default height has its second line");
-    assert_eq!(rig.texts_in(format), ["stereo"]);
+    // A sign, not a word: one circle for mono, two for stereo.
+    assert!(rig.texts_in(format).is_empty());
     rig.click(format.center(), NONE);
     assert_eq!(rig.tracks()[0].props.format, ChannelFormat::Mono);
     assert_eq!(rig.tracks()[1].props.format, ChannelFormat::Stereo, "only the track clicked");
     assert_eq!(rig.undo_title(), Some("Set track channel format".into()));
-    assert_eq!(rig.texts_in(format), ["mono"]);
     rig.key(Key::Z, Modifiers::COMMAND);
     assert_eq!(rig.tracks()[0].props.format, ChannelFormat::Stereo, "one undo step puts it back");
-    assert_eq!(rig.texts_in(rig.head(0).format.unwrap()), ["stereo"]);
 }

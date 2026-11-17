@@ -127,6 +127,8 @@ impl App {
             self.message = "audio files are still loading: freeze when they are in".into();
             return;
         }
+        // Armed only by being selected, as the track to freeze is: that is not in the way.
+        self.disarm_selected(track);
         if let Some(why) = freeze::refusal(self.session.project(), track) {
             self.message = why;
             return;

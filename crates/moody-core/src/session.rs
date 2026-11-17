@@ -421,6 +421,34 @@ impl Session {
         self.touched = true;
     }
 
+    /// Arms or disarms tracks as the selection moves over them. Not an undo step, and it
+    /// leaves the project as saved as it was: nothing was edited. Returns whether any changed.
+    pub fn set_armed(&mut self, tracks: &[(TrackId, bool)]) -> bool {
+        let mut ops = Vec::new();
+        for &(id, armed) in tracks {
+            let Some(track) = self.project.track(id).filter(|t| t.props.armed != armed) else { continue };
+            let op = Op::SetTrack { id, props: moody_model::TrackProps { armed, ..track.props.clone() } };
+            if op.clone().apply(&mut self.project).is_ok() {
+                ops.push(op);
+            }
+        }
+        if ops.is_empty() {
+            return false;
+        }
+        let clean = !self.dirty();
+        self.changes.push(Change { title: "Arm with the selection".into(), ops });
+        self.revision += 1;
+        if clean {
+            self.saved = self.revision;
+        }
+        true
+    }
+
+    /// The tracks that are armed or disarmed with `tracks`: see `groups::armed_with`.
+    pub fn armed_with(&self, tracks: Vec<TrackId>) -> Vec<TrackId> {
+        crate::groups::armed_in(&self.project, &self.view, tracks)
+    }
+
     /// Writes a plug-in's state into its slot, wherever the slot is. Not an undo step:
     /// undo never changes a plug-in's settings, and the state written here is what the
     /// running plug-in holds anyway. The crash journal gets it as a change of its own.

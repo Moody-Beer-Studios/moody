@@ -751,6 +751,15 @@ impl App {
             }
             args["item"] = json!(item.to_string());
         }
+        // The arrows move hits along the rows of a drum grid, which are not in order of pitch.
+        if id == "note.move"
+            && args.get("rows").is_none()
+            && let Some(map) = self.drum_map_of(item)
+            && let Some(placed) = self.session.project().item(item)
+        {
+            let rows: Vec<String> = self.row_defs(placed.item, Some(map)).iter().map(|r| r.0.to_string()).collect();
+            args["rows"] = json!(rows.join(","));
+        }
         Some(args)
     }
 

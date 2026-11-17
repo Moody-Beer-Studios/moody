@@ -295,6 +295,31 @@ fn the_playhead_moves_in_the_editor_while_playing() {
 }
 
 #[test]
+fn the_arrows_move_a_hit_along_the_rows_of_the_drum_grid_and_not_by_semitones() {
+    let clip = Clip::new(vec![Note::new(0, PPQ / 4, 38, 100), Note::new(PPQ, PPQ / 4, 42, 100)], vec![]);
+    let (mut rig, id) = keys("editor-drum-arrows", clip);
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    let rows: Vec<u8> = rig.editor().rows.iter().map(|r| r.pitch).collect();
+    let at = |rig: &Rig| rows.iter().position(|p| *p == rig.notes_of(id)[0].2).expect("the hit is on a row shown");
+    let snare = at(&rig);
+    assert!(rows[snare + 1] != 37 && rows[snare - 1] != 39, "the rows about the snare are not its semitones: {rows:?}");
+    rig.click(rig.on_note(0), NONE);
+    rig.key(Key::ArrowDown, NONE);
+    assert_eq!(at(&rig), snare + 1, "one row down");
+    assert_eq!(rig.undo_title().as_deref(), Some("Move notes"));
+    rig.key(Key::ArrowUp, NONE);
+    rig.key(Key::ArrowUp, NONE);
+    assert_eq!(at(&rig), snare - 1, "and up, to the row above where it was");
+    assert_eq!(rig.notes_of(id)[1].2, 42, "the hit not selected stays");
+    // At the top row there is nowhere to go, and it says so.
+    for _ in 0..snare {
+        rig.key(Key::ArrowUp, NONE);
+    }
+    assert_eq!(at(&rig), 0);
+    assert!(rig.app.message().contains("top or bottom row"), "{}", rig.app.message());
+}
+
+#[test]
 fn the_drum_grid_names_its_rows_from_the_map_and_toggles_and_paints_hits() {
     let clip =
         Clip::new(vec![Note::new(0, PPQ / 4, 36, 100), Note::new(PPQ, PPQ / 4, 38, 100), Note::new(0, PPQ / 4, 99, 80)], vec![]);

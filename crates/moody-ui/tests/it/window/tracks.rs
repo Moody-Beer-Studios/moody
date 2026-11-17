@@ -19,7 +19,7 @@ fn a_long_track_name_is_drawn_in_full_at_the_default_height() {
     assert!(name.visual_bounding_rect().right() <= head.buttons.unwrap()[0].left());
     // Under it, the second line: the input, the freeze button and the channel format.
     let line = egui::Rect::from_min_max(head.input.unwrap().min, head.format.unwrap().max);
-    assert_eq!(rig.texts_in(line), ["in 1", "F", "stereo"]);
+    assert_eq!(rig.texts_in(line), ["in 1", "F"]);
     assert!(line.top() > name.visual_bounding_rect().bottom());
 }
 
@@ -198,7 +198,8 @@ fn header_buttons_and_track_keys() {
     rig.click(button(&rig, 1, 0), NONE);
     rig.click(button(&rig, 2, 0), NONE);
     let state: Vec<(bool, bool, bool)> = rig.tracks().iter().map(|t| (t.props.mute, t.props.solo, t.props.armed)).collect();
-    assert_eq!(state, [(false, true, true), (true, false, false)]);
+    // Solo selected its track, which armed it; its R then disarmed it.
+    assert_eq!(state, [(false, true, false), (true, false, false)]);
 
     // ⌘T adds a track below the selected one.
     rig.click(rig.header(0, 0.5), NONE);
@@ -642,4 +643,48 @@ fn an_item_dropped_on_a_folded_folders_row_goes_on_the_folder_track_itself() {
     let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 1, 0.6));
     rig.drag(from, to, CMD);
     assert_eq!([0, 1, 2, 3, 4].map(|n| items_of(&rig, ids[n])), [0, 2, 1, 1, 1]);
+}
+
+fn armed(rig: &Rig) -> Vec<bool> {
+    rig.tracks().iter().map(|t| t.props.armed).collect()
+}
+
+#[test]
+fn option_arrows_move_the_track_selection_and_the_selected_track_is_the_armed_one() {
+    let mut rig = Rig::with_tracks("select-arms", &["a", "b", "c"]);
+    let ids = rig.track_ids();
+    let selected = |rig: &Rig| rig.app.session().view().selection.tracks.iter().copied().collect::<Vec<_>>();
+    let (undo, dirty) = (rig.undo_title(), rig.app.session().dirty());
+    rig.click(rig.header(0, 0.5), NONE);
+    assert_eq!(armed(&rig), [true, false, false]);
+    assert_eq!((rig.undo_title(), rig.app.session().dirty()), (undo, dirty), "no edit, and nothing to undo or save");
+    rig.key(Key::ArrowDown, Modifiers::ALT);
+    assert_eq!(selected(&rig), [ids[1]]);
+    assert_eq!(armed(&rig), [false, true, false], "the arming goes with the selection");
+    rig.key(Key::ArrowDown, Modifiers::ALT);
+    rig.key(Key::ArrowDown, Modifiers::ALT);
+    assert_eq!(selected(&rig), [ids[2]], "it stops at the last track");
+    rig.key(Key::ArrowUp, Modifiers::ALT);
+    assert_eq!(selected(&rig), [ids[1]]);
+    // R on another track arms it and selects nothing; it stays armed as the selection moves.
+    rig.click(rig.head(0).arm.unwrap().center(), NONE);
+    assert_eq!(selected(&rig), [ids[1]]);
+    assert_eq!(armed(&rig), [true, true, false]);
+    rig.key(Key::ArrowDown, Modifiers::ALT);
+    assert_eq!(armed(&rig), [true, false, true]);
+    // R on the selected track disarms it, and it stays so until it is selected again.
+    rig.click(rig.head(2).arm.unwrap().center(), NONE);
+    assert_eq!(armed(&rig), [true, false, false]);
+    rig.frame(vec![], NONE);
+    assert_eq!(armed(&rig), [true, false, false]);
+}
+
+#[test]
+fn with_the_setting_off_selecting_a_track_arms_nothing() {
+    let test = "select-arms-off";
+    let mut rig = Rig::open_with_files(test, vec![wav(&format!("{test}.wav"))], None, Some("arm_selected = \"off\"\n"));
+    rig.click(rig.header(0, 0.5), NONE);
+    assert_eq!(armed(&rig), [false]);
+    rig.click(rig.head(0).arm.unwrap().center(), NONE);
+    assert_eq!(armed(&rig), [true]);
 }

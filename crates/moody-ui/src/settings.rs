@@ -126,6 +126,13 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
     ),
     setting!(
         "Recording",
+        "arm_selected",
+        "Arm the selected tracks",
+        "Whether selecting a track arms it, and disarms the one selected before; a track armed with its own R stays armed",
+        one of &["on", "off"], "on"
+    ),
+    setting!(
+        "Recording",
         "pre_roll_bars",
         "Pre-roll bars",
         "Bars the transport runs in before the take when recording from a standstill; 0 turns pre-roll off",

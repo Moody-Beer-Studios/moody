@@ -57,7 +57,7 @@ pub struct HeaderLayout {
     pub instrument: Option<Rect>,
     /// The pan, as on the mixer strip in small: dragged sideways, a double click centres it.
     pub pan: Option<Rect>,
-    /// The channel format as a word; a click switches it.
+    /// The channel format as a sign, one circle or two; a click switches it.
     pub format: Option<Rect>,
     /// How the track plays its automation (off, read, touch, latch), when it has lanes; a
     /// click steps on to the next (X-7).
@@ -76,8 +76,8 @@ const PAN_W: f32 = 20.0;
 /// How far the pointer goes from hard left to hard right: the length of the groove on a
 /// mixer strip, so that the pan moves under the hand as it does there.
 const PAN_TRAVEL: f32 = 52.0;
-/// Room for "stereo", in the 10-point type it is drawn in.
-const FORMAT_W: f32 = 30.0;
+/// Room for the format's sign: one circle for mono, two through each other for stereo.
+const FORMAT_W: f32 = 16.0;
 const TAKES_W: f32 = 30.0;
 /// Room for "touch" and "latch", in the 10-point type they are drawn in.
 const AUTO_W: f32 = 30.0;
@@ -452,6 +452,11 @@ impl App {
         if head.pan.is_some_and(|r| r.contains(p)) {
             return self.press_pan(track, p, f.now);
         }
+        // Arming is its track's alone and leaves the selection be: the selected tracks arm
+        // as they are selected, and this is for the others.
+        if head.arm.is_some_and(|r| r.contains(p)) && !mods.command && !mods.shift {
+            return self.act("track.toggle_arm", json!({ "track": track.to_string() }));
+        }
         // The buttons, by the action each runs.
         let [mute, solo] = head.buttons.map_or([None; 2], |b| b.map(Some));
         let buttons = [
@@ -696,8 +701,10 @@ impl App {
         // As on the mixer strip: mono in the text's colour; stereo, what most tracks are, quiet.
         if let Some(format) = layout.format {
             let mono = props.format == ChannelFormat::Mono;
-            let (word, ink) = if mono { ("mono", self.theme.text) } else { ("stereo", self.theme.faint) };
-            head_clip.text(pos2(format.left() + 1.0, format.center().y), Align2::LEFT_CENTER, word, small.clone(), ink);
+            let (apart, ink) = if mono { (0.0, self.theme.text) } else { (2.5, self.theme.faint) };
+            for side in [-apart, apart] {
+                head_clip.circle_stroke(format.center() + egui::vec2(side, 0.0), 4.0, Stroke::new(1.0, ink));
+            }
         }
         // How it plays its automation: quiet while it reads, lit while it may write.
         if let Some(mode) = layout.automation {

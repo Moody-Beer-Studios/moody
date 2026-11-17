@@ -434,7 +434,7 @@ fn the_places_are_listed_at_the_left_and_a_click_or_tab_shows_one_under_its_head
 
     show(&mut rig, "Recording");
     assert_eq!((place(&rig), heads(&rig)), ("Recording", vec!["Recording"]));
-    assert_eq!(found(&rig), ["pre_roll_bars", "post_roll", "monitoring", "capture_minutes"]);
+    assert_eq!(found(&rig), ["arm_selected", "pre_roll_bars", "post_roll", "monitoring", "capture_minutes"]);
     show(&mut rig, "Keys");
     assert!(found(&rig).contains(&"item.split_at_cursor") && rig.app.setting(found(&rig)[0]).is_none());
     // Tab goes on to the next place and round to the first, shift+Tab back.

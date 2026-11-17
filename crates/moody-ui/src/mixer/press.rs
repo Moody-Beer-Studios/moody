@@ -219,7 +219,11 @@ impl App {
             // A click track has no arm button, as on its header.
             && !(n == 3 && self.session.project().track(id).is_some_and(|t| t.is_click()))
         {
-            // As on a header: a button works on all the selected tracks when its track is one.
+            // As on a header: arming is its track's alone and selects nothing.
+            if n == 3 {
+                return self.act("track.toggle_arm", json!({ "track": id.to_string() }));
+            }
+            // A button works on all the selected tracks when its track is one.
             if !self.session.view().selection.tracks.contains(&id) {
                 self.select_only(id);
             }

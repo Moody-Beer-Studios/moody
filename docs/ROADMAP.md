@@ -1320,6 +1320,10 @@ master and tracks at the top of the document (format 5; older formats are not re
   until it is stopped; `Space` stops and puts the playhead back, `Enter` stops in place
   (the setting `stop_returns` turns them round). Mono takes flatten to a mono file. The
   Editor follows a playhead that is moved or plays out of sight.
+- Done: `⌥↑` / `⌥↓` move the track selection, and the selected tracks are armed (the
+  setting `arm_selected`); `R` is its own track's alone and selects nothing (DESIGN §3).
+  The arrows move hits along the rows of the drum grid. The header shows the channel
+  format as one circle or two. Not tried by hand, nor on a real input.
 - A double-click in the empty space under the last track adds a track.
 - A place for the project's own settings is in the settings window (*Project*); it holds
   little yet. Thought of, not decided: a folder for recordings relative to the project;

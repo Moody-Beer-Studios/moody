@@ -272,7 +272,8 @@ fn band(test: &str, settings: Option<&str>) -> Rig {
     rig.palette("Add instrument track", &["Test Synth"]);
     rig.loaded();
     rig.arm(0, 1);
-    rig.on_track(1, "track.toggle_arm", json!({}));
+    rig.select_no_tracks();
+    rig.toggle_arm(1);
     rig
 }
 
