@@ -440,7 +440,7 @@ fn a_choice_of_takes_on_a_port_track_sends_what_plays_with_its_chase_and_no_note
         let notes = clip.notes.iter().map(|n| (n.at as f64 * tick, n.end() as f64 * tick, *n)).collect();
         let controls = clip.controls.iter().map(|c| (c.at as f64 * tick, *c)).collect();
         let take = RecordedMidi { track, notes, controls, from: 0.0, until: 2.0 };
-        add_recordings_with_midi(s, vec![], vec![take], false).unwrap();
+        add_recordings_with_midi(s, vec![], vec![take]).unwrap();
     };
     let pedal = Control { at: PPQ / 2, ch: 0, kind: ControlKind::Cc(64), value: 127 };
     record(&mut s, Clip::new(vec![Note::new(PPQ, 2 * PPQ, 60, 100)], vec![pedal]));

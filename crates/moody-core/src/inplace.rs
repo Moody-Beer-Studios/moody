@@ -36,7 +36,7 @@ fn refusal(project: &Project, view: &View, track: TrackId) -> Option<String> {
     let groups = crate::groups::active(project, view);
     groups.iter().find(|g| g.tracks.contains(&track))?;
     let name = |id: TrackId| project.track(id).map_or_else(String::new, |t| t.props.name.clone());
-    let group = project.props.groups.iter().find(|g| g.tracks.contains(&track))?;
+    let (_, group) = project.edit_group_of(track)?;
     Some(format!(
         "“{}” is in the edit group “{}”, whose takes would come apart: suspend edit groups (⇧⌘G) to render it in place alone",
         name(track),

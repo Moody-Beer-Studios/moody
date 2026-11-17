@@ -23,8 +23,9 @@ fn meter_strip(right: f32, y0: f32, y1: f32) -> Rect {
     Rect::from_min_max(pos2(right - 10.0, y0 + 4.0), pos2(right - 3.0, y1 - GRIP - 3.0))
 }
 
-/// Where the parts of a track's header are. Line 1 holds the fold triangle, the name, the
-/// mute, solo and record-arm buttons and, at the right edge over the whole row, the meter.
+/// Where the parts of a track's header are. Line 1 holds the fold triangle, the name, on a
+/// folder the switch that has its tracks edited as one, the mute, solo and record-arm
+/// buttons and, at the right edge over the whole row, the meter.
 /// In a row of `TWO_LINES` or more a second line under the name holds the input, the freeze
 /// button and the channel format, laid left to right, and the takes control under the
 /// buttons; what does not fit before the meter is left out. A click track records nothing,
@@ -41,6 +42,8 @@ pub struct HeaderLayout {
     pub triangle: Rect,
     /// Where the name is drawn, edited, and clicked to edit.
     pub name: Rect,
+    /// On a folder, left of mute: whether the tracks inside it are edited as one (D-7).
+    pub as_one: Option<Rect>,
     /// Mute and solo, when the row is tall enough for buttons.
     pub buttons: Option<[Rect; 2]>,
     /// Record-arm, right of solo, on a track that can record.
@@ -72,9 +75,10 @@ const TAKES_W: f32 = 30.0;
 const AUTO_W: f32 = 30.0;
 
 /// The layout of the header of a row spanning `y0..y0 + h` whose header ends at `right`,
-/// at `depth` in the tree. `takes` says whether the track has takes, `records` whether it
-/// can record (it is not a click track), `autos` whether it has automation lanes,
-/// `instrument` whether its chain has an instrument plug-in.
+/// at `depth` in the tree. `folder` says whether it has tracks inside, `takes` whether the
+/// track has takes, `records` whether it can record (it is not a click track), `autos`
+/// whether it has automation lanes, `instrument` whether its chain has an instrument
+/// plug-in.
 #[allow(clippy::too_many_arguments)]
 fn header_layout(
     track: TrackId,
@@ -82,6 +86,7 @@ fn header_layout(
     y0: f32,
     h: f32,
     depth: usize,
+    folder: bool,
     takes: bool,
     records: bool,
     autos: bool,
@@ -98,8 +103,9 @@ fn header_layout(
     let at = |x: f32, cy: f32| Rect::from_center_size(pos2(right - METER_ROOM - 18.0 - x, cy), BUTTON);
     let buttons = (h >= 20.0).then(|| [at(44.0, cy), at(22.0, cy)]);
     let arm = buttons.filter(|_| records).map(|_| at(0.0, cy));
+    let as_one = buttons.filter(|_| folder).map(|_| at(66.0, cy));
     let name_left = indent + 18.0;
-    let name_right = buttons.map_or(right - 7.0, |b| b[0].left() - 4.0);
+    let name_right = as_one.or(buttons.map(|b| b[0])).map_or(right - 7.0, |b| b.left() - 4.0);
     let (top, bottom) = if two_lines { (cy - 11.0, cy + 11.0) } else { (y0, y1) };
     let name = Rect::from_min_max(pos2(name_left, top), pos2(name_right.max(name_left), bottom));
     let meter = meter_strip(right, y0, y1);
@@ -109,6 +115,7 @@ fn header_layout(
         two_lines,
         triangle,
         name,
+        as_one,
         buttons,
         arm,
         meter,
@@ -192,9 +199,10 @@ impl App {
         let y0 = lanes.top() + row.top - self.scroll_y;
         let track = self.session.project().track(row.track);
         let (takes, records) = track.map_or((false, true), |t| (t.has_takes(), !t.is_click()));
+        let folder = track.is_some_and(|t| !t.children.is_empty());
         let autos = track.is_some_and(|t| !t.automation.lanes.is_empty());
         let instrument = self.instrument_of(row.track).is_some();
-        header_layout(row.track, lanes.left() - 1.0, y0, row.h, row.depth, takes, records, autos, instrument)
+        header_layout(row.track, lanes.left() - 1.0, y0, row.h, row.depth, folder, takes, records, autos, instrument)
     }
 
     /// As `header_layout`, for the row at `row` in the track list.
@@ -432,6 +440,7 @@ impl App {
         let buttons = [
             (head.freeze, "track.toggle_freeze"),
             (head.instrument, "track.open_instrument"),
+            (head.as_one, "track.toggle_edit_as_one"),
             (mute, "track.toggle_mute"),
             (solo, "track.toggle_solo"),
             (head.arm, "track.toggle_arm"),
@@ -548,6 +557,9 @@ impl App {
                 let ink = if on { self.theme.bg } else { self.theme.dim };
                 head_clip.text(button.center(), Align2::CENTER_CENTER, label, small.clone(), ink);
             }
+            if let Some(button) = layout.as_one {
+                self.draw_as_one(head_clip, button, track, quiet);
+            }
             if let (Some(reading), true) = (self.meter(track.id), layout.meter.height() > 14.0) {
                 draw_meter(head_clip, layout.meter, &reading, &self.theme);
             }
@@ -605,18 +617,59 @@ impl App {
     /// in the room before the indent, which runs on into the bars of the rows next to it
     /// that are in the group too, as a bracket. Hollow while groups are suspended.
     fn draw_group_mark(&self, head_clip: &egui::Painter, left: f32, t: &TrackRow) {
-        let Some((group, n)) = self.session.group_of(t.track.id) else { return };
-        if group.tracks.len() < 2 {
-            return;
-        }
-        let palette = &self.theme.tracks;
-        let colour = tint(palette[(n * 3 + 1) % palette.len().max(1)], 1.0, self.theme.bg);
+        let Some((_, n)) = self.session.group_of(t.track.id) else { return };
+        let colour = self.group_colour(n);
         let bar = Rect::from_min_max(pos2(left + 2.0, t.y0), pos2(left + 5.0, t.y1));
         if self.session.view().groups_suspended {
             head_clip.rect_stroke(bar.shrink2(egui::vec2(0.0, 2.0)), 1.0, Stroke::new(1.0, colour), egui::StrokeKind::Inside);
         } else {
             head_clip.rect_filled(bar, 0.0, colour);
         }
+    }
+
+    /// The colour of the `n`th edit group: of its bar, and of its folder's switch.
+    fn group_colour(&self, n: usize) -> egui::Color32 {
+        let palette = &self.theme.tracks;
+        tint(palette[(n * 3 + 1) % palette.len().max(1)], 1.0, self.theme.bg)
+    }
+
+    /// A folder's switch for editing its tracks as one: two items, one above the other,
+    /// and a cut through both. Lit in the colour of the bar that runs down its tracks, so
+    /// the two are seen to belong together; hollow, as the bar is, while groups are
+    /// suspended; quiet when off.
+    fn draw_as_one(&self, head_clip: &egui::Painter, button: Rect, folder: &moody_model::Track, quiet: egui::Color32) {
+        let on = folder.props.edit_as_one;
+        let suspended = self.session.view().groups_suspended;
+        // The group of the first track inside is the folder's own, when it has one.
+        let group =
+            folder.children.first().and_then(|t| self.session.group_of(t.id)).filter(|(g, _)| g.folder == Some(folder.id));
+        let lit = group.map_or(self.theme.accent, |(_, n)| self.group_colour(n));
+        let ink = match (on, suspended) {
+            (true, false) => {
+                head_clip.rect_filled(button, 3.0, lit);
+                self.theme.bg
+            }
+            (true, true) => {
+                head_clip.rect_stroke(button, 3.0, Stroke::new(1.0, lit), egui::StrokeKind::Inside);
+                lit
+            }
+            (false, _) => {
+                head_clip.rect_filled(button, 3.0, quiet);
+                self.theme.dim
+            }
+        };
+        let c = button.center();
+        for y in [c.y - 3.0, c.y + 3.0] {
+            let item = Rect::from_center_size(pos2(c.x, y), egui::vec2(12.0, 3.0));
+            // The cut is a gap, so that it shows on either fill.
+            for half in [
+                Rect::from_min_max(item.min, pos2(c.x - 1.5, item.bottom())),
+                Rect::from_min_max(pos2(c.x + 1.5, item.top()), item.max),
+            ] {
+                head_clip.rect_filled(half, 0.5, ink);
+            }
+        }
+        head_clip.line_segment([pos2(c.x, button.top() + 2.5), pos2(c.x, button.bottom() - 2.5)], Stroke::new(1.0, ink));
     }
 
     /// The track's name in `name`, or the field it is being edited in.

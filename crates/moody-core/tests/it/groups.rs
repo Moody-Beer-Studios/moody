@@ -509,23 +509,265 @@ fn a_crossfade_moved_or_set_on_one_track_is_moved_or_set_on_all() {
     assert_eq!(items(&k.s, k.snare)[1].fade_in.shape, FadeShape::Linear);
 }
 
+/// The kit with Drums edited as one: the toggle on the folder, no group made by hand.
+fn as_one() -> Kit {
+    let mut k = kit();
+    edit_as_one(&mut k.s, k.drums);
+    k
+}
+
+fn edit_as_one(s: &mut Session, folder: TrackId) {
+    s.view_mut().selection.tracks = [folder].into();
+    s.run("track.toggle_edit_as_one", Value::Null).unwrap();
+}
+
+/// The tracks of each edit group, a folder's or made by hand.
+fn grouped_tracks(s: &Session) -> Vec<Vec<TrackId>> {
+    s.project().edit_groups().into_iter().map(|g| g.tracks).collect()
+}
+
+fn move_into(s: &mut Session, track: TrackId, folder: Option<TrackId>) {
+    s.view_mut().selection.tracks = [track].into();
+    match folder {
+        Some(folder) => s.run("track.move_into", json!({ "parent": folder.to_string() })).unwrap(),
+        None => s.run("track.move_out", Value::Null).unwrap(),
+    };
+}
+
 #[test]
-fn tracks_recorded_together_become_a_group_in_the_same_step_unless_one_is_grouped() {
+fn a_folder_edited_as_one_makes_the_tracks_inside_it_a_group_and_is_saved_with_the_project() {
+    let mut k = kit();
+    assert!(!k.s.project().to_json().contains("edit_as_one"), "written only when on");
+    edit_as_one(&mut k.s, k.drums);
+    assert_eq!(k.s.undo_title(), Some("Edit a folder's tracks as one or each alone"));
+    assert!(groups(&k.s).is_empty(), "no group is made by hand");
+    assert_eq!(grouped_tracks(&k.s), [[k.kick, k.snare, k.oh]], "the tracks inside, not the folder");
+    let (group, n) = k.s.group_of(k.snare).unwrap();
+    assert_eq!((group.name.as_str(), group.folder, n), ("Drums", Some(k.drums), 0));
+    assert!(k.s.group_of(k.drums).is_none() && k.s.group_of(k.bass).is_none());
+    let read = Project::from_json(&k.s.project().to_json()).unwrap();
+    assert!(read.track(k.drums).unwrap().props.edit_as_one);
+    assert_eq!(read.edit_groups(), k.s.project().edit_groups());
+    // One undo step, and off again with the same action.
+    k.s.undo();
+    assert!(grouped_tracks(&k.s).is_empty());
+    k.s.redo();
+    edit_as_one(&mut k.s, k.drums);
+    assert!(grouped_tracks(&k.s).is_empty());
+}
+
+#[test]
+fn only_a_folder_is_edited_as_one() {
+    let mut k = kit();
+    k.s.view_mut().selection.tracks = [k.bass].into();
+    assert!(!k.s.enabled("track.toggle_edit_as_one"), "not offered on a track with nothing inside");
+    assert!(k.s.run("track.toggle_edit_as_one", Value::Null).is_err());
+    // With a folder among the selected, the folder is switched and the rest passed over.
+    k.s.view_mut().selection.tracks = [k.drums, k.bass].into();
+    assert!(k.s.enabled("track.toggle_edit_as_one"));
+    k.s.run("track.toggle_edit_as_one", Value::Null).unwrap();
+    assert!(track(&k.s, k.drums).props.edit_as_one && !track(&k.s, k.bass).props.edit_as_one);
+}
+
+#[test]
+fn an_edit_on_one_track_of_a_folder_edited_as_one_is_made_on_all_of_them() {
+    let mut k = as_one();
+    select(&mut k.s, k.snare, 0);
+    assert_eq!(k.s.group_selection().items.len(), 3);
+    k.s.view_mut().cursor = 4.0;
+    k.s.run("item.split_at_cursor", Value::Null).unwrap();
+    assert_eq!(items(&k.s, k.kick).len(), 2, "the Helix case: split one, all are split");
+    assert_locked(&k, "split");
+    k.s.undo();
+    assert_eq!(items(&k.s, k.oh).len(), 1, "one step");
+    select(&mut k.s, k.kick, 0);
+    k.s.run("item.move_by", json!({ "seconds": 0.5 })).unwrap();
+    k.s.run("item.trim_by", json!({ "start": 0.25, "end": -0.25 })).unwrap();
+    k.s.run("item.set_fade_in", json!({ "seconds": 0.1 })).unwrap();
+    assert_locked(&k, "moved, trimmed and faded");
+    assert_eq!(items(&k.s, k.bass)[0].start, 2.0, "Bass is outside the folder");
+    // What one track cannot follow is refused on all, by the same check.
+    let mut oh = items(&k.s, k.oh)[0].clone();
+    k.s.edit("Nudge OH", |t| {
+        oh.start += 0.01;
+        t.apply(Op::SetItem(oh))
+    })
+    .unwrap();
+    select(&mut k.s, k.kick, 0);
+    let refused = k.s.run("item.move_by", json!({ "seconds": 1.0 })).unwrap_err().to_string();
+    assert!(refused.contains("“OH”") && refused.contains("⇧⌘G"), "{refused}");
+}
+
+#[test]
+fn takes_of_a_folder_edited_as_one_are_chosen_lane_for_lane() {
+    let mut k = as_one();
+    let recorded = [k.kick, k.snare, k.oh].map(|track| Recorded {
+        track,
+        source: source(&format!("take {track}")),
+        file_start: 2.0,
+        from: 3.0,
+        until: 7.0,
+    });
+    add_recordings(&mut k.s, recorded.to_vec()).unwrap();
+    assert_locked(&k, "recorded together");
+    let first = lane(&k.s, k.snare, 0).to_string();
+    k.s.run("lanes.activate", json!({ "lane": first, "start": 4.0, "end": 5.0 })).unwrap();
+    assert_locked(&k, "a stretch of the first take chosen on Snare");
+    assert!(track(&k.s, k.kick).lanes[0].items.iter().any(|i| !i.mute && i.start == 4.0), "Kick plays it too");
+}
+
+#[test]
+fn a_track_moved_into_the_folder_joins_its_group_and_one_moved_out_leaves_it() {
+    let mut k = as_one();
+    move_into(&mut k.s, k.bass, Some(k.drums));
+    assert_eq!(grouped_tracks(&k.s), [[k.kick, k.snare, k.oh, k.bass]]);
+    move_into(&mut k.s, k.snare, None);
+    assert_eq!(grouped_tracks(&k.s), [[k.kick, k.oh, k.bass]]);
+    // Bass is in at once: its item, a second later than Kick's, refuses an edit of Kick.
+    select(&mut k.s, k.kick, 0);
+    let refused = k.s.run("item.move_by", json!({ "seconds": 1.0 })).unwrap_err().to_string();
+    assert!(refused.contains("“Bass”") && refused.contains("“Kick”"), "{refused}");
+    move_into(&mut k.s, k.bass, None);
+    select(&mut k.s, k.kick, 0);
+    k.s.run("item.move_by", json!({ "seconds": 1.0 })).unwrap();
+    assert_eq!(items(&k.s, k.oh)[0].start, 2.0);
+    assert_eq!(items(&k.s, k.snare)[0].start, 1.0, "Snare left the folder and its group with it");
+    assert_eq!(items(&k.s, k.bass)[0].start, 2.0);
+    // A folder left with one track inside has no group to show; the switch stays on.
+    move_into(&mut k.s, k.oh, None);
+    assert!(grouped_tracks(&k.s).is_empty());
+    assert!(track(&k.s, k.drums).props.edit_as_one);
+}
+
+#[test]
+fn a_folder_edited_as_one_inside_another_is_a_group_of_its_own() {
+    let mut k = as_one();
+    // Bass becomes a folder inside Drums, with two tracks of its own.
+    move_into(&mut k.s, k.bass, Some(k.drums));
+    k.s.view_mut().selection.tracks = [k.bass].into();
+    let mut inner = Vec::new();
+    for name in ["DI", "Amp"] {
+        k.s.run("track.add", json!({ "name": name })).unwrap();
+        let id = *k.s.view().selection.tracks.iter().next().unwrap();
+        move_into(&mut k.s, id, Some(k.bass));
+        inner.push(id);
+    }
+    // Not edited as one itself, the inner folder and its tracks are in the outer group.
+    assert_eq!(grouped_tracks(&k.s), [[k.kick, k.snare, k.oh, k.bass, inner[0], inner[1]]]);
+    // Edited as one, its tracks are its own group; the folder itself stays in the outer one.
+    edit_as_one(&mut k.s, k.bass);
+    assert_eq!(grouped_tracks(&k.s), [vec![k.kick, k.snare, k.oh, k.bass], inner.clone()]);
+    assert_eq!(k.s.group_of(inner[0]).unwrap().0.name, "Bass");
+    assert_eq!(k.s.group_of(k.bass).unwrap().0.name, "Drums");
+    // The outer one off: the inner group is as it was.
+    edit_as_one(&mut k.s, k.drums);
+    assert_eq!(grouped_tracks(&k.s), [inner]);
+}
+
+#[test]
+fn a_group_made_by_hand_lets_go_of_a_track_inside_a_folder_edited_as_one_and_says_so() {
+    let mut k = kit();
+    k.s.view_mut().selection.tracks = [k.snare, k.bass].into();
+    k.s.run("group.toggle", Value::Null).unwrap();
+    k.s.run("group.rename", json!({ "group": "Group 1", "name": "Rhythm" })).unwrap();
+    // The folder turned on: Snare is the folder's, and the group by hand, left with one, goes.
+    edit_as_one(&mut k.s, k.drums);
+    let said = k.s.view().note.clone().unwrap_or_default();
+    assert!(said.contains("“Snare” left the edit group “Rhythm”") && said.contains("its folder “Drums”"), "{said}");
+    assert!(groups(&k.s).is_empty());
+    assert_eq!(grouped_tracks(&k.s), [[k.kick, k.snare, k.oh]]);
+    k.s.undo();
+    assert_eq!(groups(&k.s)[0].tracks.len(), 2, "one step: undo brings the group by hand back");
+    assert!(grouped_tracks(&k.s).iter().all(|g| g.len() == 2));
+    k.s.redo();
+    // A track of a group by hand moved into the folder leaves that group the same way.
+    k.s.run("track.add", json!({ "name": "Room" })).unwrap();
+    let room = *k.s.view().selection.tracks.iter().next().unwrap();
+    k.s.view_mut().selection.tracks = [room, k.bass].into();
+    k.s.run("group.toggle", Value::Null).unwrap();
+    move_into(&mut k.s, room, Some(k.drums));
+    let said = k.s.view().note.clone().unwrap_or_default();
+    assert!(said.contains("“Room” left the edit group “Group 1”"), "{said}");
+    assert!(groups(&k.s).is_empty());
+    assert_eq!(grouped_tracks(&k.s), [[k.kick, k.snare, k.oh, room]]);
+    // By hand, a track of the folder's group is refused, naming both.
+    k.s.view_mut().selection.tracks = [k.kick, k.bass].into();
+    let refused = k.s.run("group.toggle", Value::Null).unwrap_err().to_string();
+    assert!(refused.contains("“Kick”") && refused.contains("its folder “Drums”"), "{refused}");
+    assert!(groups(&k.s).is_empty());
+}
+
+#[test]
+fn a_track_listed_by_hand_and_inside_such_a_folder_is_in_the_folders_group_only() {
+    // A document can say both (written by hand, or by a later version): the folder comes first.
+    let k = as_one();
+    let mut project = k.s.project().clone();
+    project.props.groups = vec![EditGroup::new("Rhythm", vec![k.snare, k.bass, k.drums])];
+    let project = Project::from_json(&project.to_json()).unwrap();
+    let found: Vec<(String, Vec<TrackId>)> = project.edit_groups().into_iter().map(|g| (g.name, g.tracks)).collect();
+    assert_eq!(found, [("Rhythm".to_string(), vec![k.drums, k.bass]), ("Drums".to_string(), vec![k.kick, k.snare, k.oh])]);
+}
+
+#[test]
+fn suspended_a_folder_edited_as_one_lets_one_track_be_edited_and_armed_alone() {
+    let mut k = as_one();
+    assert!(k.s.enabled("group.toggle_suspended"), "a folder's group can be suspended with none made by hand");
+    k.s.run("group.toggle_suspended", Value::Null).unwrap();
+    select(&mut k.s, k.snare, 0);
+    assert_eq!(k.s.group_selection().items.len(), 1);
+    k.s.run("item.move_by", json!({ "seconds": 0.002 })).unwrap();
+    assert_eq!((items(&k.s, k.snare)[0].start, items(&k.s, k.kick)[0].start), (1.002, 1.0));
+    k.s.view_mut().selection.tracks = [k.snare].into();
+    k.s.run("track.toggle_arm", Value::Null).unwrap();
+    let armed = |s: &Session, id| track(s, id).props.armed;
+    assert!(armed(&k.s, k.snare) && !armed(&k.s, k.kick));
+    k.s.run("track.toggle_arm", Value::Null).unwrap();
+    k.s.run("group.toggle_suspended", Value::Null).unwrap();
+    select(&mut k.s, k.kick, 0);
+    let refused = k.s.run("item.move_by", json!({ "seconds": 1.0 })).unwrap_err().to_string();
+    assert!(refused.contains("“Snare”"), "{refused}");
+}
+
+#[test]
+fn arming_one_track_of_a_folder_edited_as_one_arms_them_all_in_one_step() {
+    let mut k = as_one();
+    // A folder inside and a click track: neither records there.
+    move_into(&mut k.s, k.bass, Some(k.drums));
+    k.s.run("track.add", json!({ "name": "DI" })).unwrap();
+    let di = *k.s.view().selection.tracks.iter().next().unwrap();
+    move_into(&mut k.s, di, Some(k.bass));
+    let armed =
+        |s: &Session| -> Vec<TrackId> { s.project().all_tracks().iter().filter(|t| t.props.armed).map(|t| t.id).collect() };
+    k.s.view_mut().selection.tracks = [k.snare].into();
+    k.s.run("track.toggle_arm", Value::Null).unwrap();
+    assert_eq!(armed(&k.s), [k.kick, k.snare, k.oh, di], "all that record; not Drums, nor Bass, a folder inside");
+    k.s.undo();
+    assert!(armed(&k.s).is_empty(), "one step");
+    k.s.redo();
+    // Disarming any one disarms all.
+    k.s.view_mut().selection.tracks = [k.oh].into();
+    k.s.run("track.toggle_arm", Value::Null).unwrap();
+    assert!(armed(&k.s).is_empty());
+    // One armed before the folder was turned on: arming another brings the rest along.
+    k.s.run("track.toggle_arm", Value::Null).unwrap();
+    assert_eq!(armed(&k.s).len(), 4);
+    // The folder itself is armed alone, as any track.
+    k.s.run("track.toggle_arm", Value::Null).unwrap();
+    k.s.view_mut().selection.tracks = [k.drums].into();
+    k.s.run("track.toggle_arm", Value::Null).unwrap();
+    assert_eq!(armed(&k.s), [k.drums]);
+}
+
+#[test]
+fn tracks_recorded_together_are_a_group_only_inside_a_folder_edited_as_one() {
     let mut k = kit();
     let take =
         |track: TrackId| Recorded { track, source: source(&format!("take {track}")), file_start: 0.0, from: 10.0, until: 12.0 };
-    moody_core::add_recordings_grouped(&mut k.s, vec![take(k.kick), take(k.snare)], true).unwrap();
-    assert_eq!(groups(&k.s).len(), 1);
-    assert_eq!(groups(&k.s)[0].tracks, vec![k.kick, k.snare]);
-    assert_eq!(k.s.undo_title(), Some("Record"));
-    k.s.undo();
-    assert!(groups(&k.s).is_empty(), "one step");
-    k.s.redo();
-    // Snare is grouped: recording it with OH leaves both as they are.
-    moody_core::add_recordings_grouped(&mut k.s, vec![take(k.snare), take(k.oh)], true).unwrap();
-    assert_eq!(groups(&k.s).len(), 1);
-    // The setting off, or one track alone: no group.
-    moody_core::add_recordings_grouped(&mut k.s, vec![take(k.oh), take(k.bass)], false).unwrap();
-    moody_core::add_recordings_grouped(&mut k.s, vec![take(k.bass)], true).unwrap();
-    assert_eq!(groups(&k.s).len(), 1);
+    add_recordings(&mut k.s, vec![take(k.kick), take(k.snare), take(k.bass)]).unwrap();
+    assert!(k.s.project().edit_groups().is_empty(), "recording groups nothing");
+    edit_as_one(&mut k.s, k.drums);
+    select(&mut k.s, k.kick, 1);
+    k.s.run("item.move_by", json!({ "seconds": 1.0 })).unwrap();
+    assert_eq!(items(&k.s, k.snare)[1].start, 11.0);
+    assert_eq!(items(&k.s, k.bass)[1].start, 10.0);
 }

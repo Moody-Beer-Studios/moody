@@ -597,6 +597,7 @@ pub fn standard() -> Vec<ActionDef> {
         edit("track.toggle_arm", "Arm or disarm tracks", GLOBAL, &[], has_tracks, |t, _| {
             let tracks = recording_tracks(t)?;
             let all_on = tracks.iter().filter_map(|id| t.project().track(*id)).all(|track| track.props.armed);
+            let tracks = crate::groups::armed_with(t, tracks);
             each_of(t, &tracks, |props| props.armed = !all_on)
         }),
         edit("click.toggle", "Click on or off", GLOBAL, &[], always, toggle_click),

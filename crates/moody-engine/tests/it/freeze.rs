@@ -306,12 +306,32 @@ fn a_frozen_track_with_automated_fx_and_fader_nulls_against_the_live_one() {
 
 #[test]
 fn a_warped_item_in_an_edit_group_freezes_as_it_plays() {
-    // Two mics of a kit, warped alike: their plan is made from both (D-10), so the frozen
-    // track's render has to hear the other one too, silently.
+    warped_pair_freezes_as_it_plays(false);
+}
+
+#[test]
+fn a_warped_item_in_a_folder_edited_as_one_freezes_as_it_plays() {
+    warped_pair_freezes_as_it_plays(true);
+}
+
+/// Two mics of a kit, warped alike: their plan is made from both (D-10), so the frozen
+/// track's render has to hear the other one too, silently. Grouped by hand, or as the
+/// tracks of a folder edited as one, which the render of one track alone leaves behind.
+fn warped_pair_freezes_as_it_plays(folder: bool) {
     let mut song = Song::new();
     let kick = song.track("Kick", 0.1, 1.5, 7, |p| p.fx = vec![fx("eq", &[("gain_2", 4.0)])]);
     let room = song.track("Room", 0.1, 1.5, 9, |_| {});
-    song.project.props.groups = vec![EditGroup::new("Kit", vec![kick, room])];
+    if folder {
+        let mut kit = Track::new("Kit");
+        kit.props.edit_as_one = true;
+        let at = song.project.tracks.iter().position(|t| t.id == kick).unwrap();
+        kit.children = song.project.tracks.drain(at..).collect();
+        assert_eq!(kit.children.len(), 2);
+        song.project.tracks.push(kit);
+    } else {
+        song.project.props.groups = vec![EditGroup::new("Kit", vec![kick, room])];
+    }
+    assert_eq!(song.project.edit_groups()[0].tracks, [kick, room]);
     for track in [kick, room] {
         let mut item = song.project.track(track).unwrap().lanes[0].items[0].clone();
         item.warp =

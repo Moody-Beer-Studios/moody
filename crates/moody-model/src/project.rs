@@ -126,6 +126,10 @@ pub struct TrackProps {
     /// map file's name without `.toml`. Written only when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_map: Option<String>,
+    /// On a folder: the tracks inside it are one edit group (D-7, `Project::edit_groups`).
+    /// Means nothing on a track with no tracks inside. Written only when on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edit_as_one: bool,
 }
 
 /// A frozen track: its items through its polarity and fx, rendered once to a file, which
@@ -672,6 +676,7 @@ impl Track {
                 midi_out: None,
                 drum_map: None,
                 device_map: None,
+                edit_as_one: false,
             },
             lanes: vec![Lane::new("Take 1")],
             automation: Automation::default(),

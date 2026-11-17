@@ -35,7 +35,7 @@ pub fn midi_takes(rig: &mut Rig, row: usize) {
         let clip = phrase(pitch, n == 0);
         let notes = clip.notes.iter().map(|n| (n.at as f64 * TICK, n.end() as f64 * TICK, *n)).collect();
         let take = RecordedMidi { track: track.id, notes, controls: Vec::new(), from: 0.0, until: 4.0 };
-        add_recordings_with_midi(s, vec![], vec![take], false).unwrap();
+        add_recordings_with_midi(s, vec![], vec![take]).unwrap();
     }
     let lane = |s: &moody_core::Session, n: usize| s.project().track(track.id).unwrap().lanes[n].id.to_string();
     for (n, start, end) in [(0, 0.0, 1.0), (1, 1.0, 2.0)] {
@@ -146,7 +146,9 @@ fn a_swipe_on_a_midi_lane_chooses_on_the_audio_track_of_its_edit_group_too() {
         t.apply(Op::SetTrack { id: trigger.id, props })
     })
     .unwrap();
-    // Recorded together three times: a group, each track with three takes.
+    s.view_mut().selection.tracks = [trigger.id, kick].into();
+    s.run("group.toggle", serde_json::Value::Null).unwrap();
+    // Recorded together three times: each track of the group with three takes.
     for n in 0..3 {
         let clip = phrase(36 + n, false);
         let notes = clip.notes.iter().map(|n| (n.at as f64 * TICK, n.end() as f64 * TICK, *n)).collect();
@@ -160,7 +162,7 @@ fn a_swipe_on_a_midi_lane_chooses_on_the_audio_track_of_its_edit_group_too() {
             frames: 48_000 * 10,
         };
         let audio = moody_core::Recorded { track: kick, source, file_start: 0.0, from: 0.0, until: 4.0 };
-        add_recordings_with_midi(s, vec![audio], vec![midi], true).unwrap();
+        add_recordings_with_midi(s, vec![audio], vec![midi]).unwrap();
     }
     rig.frame(vec![], NONE);
     assert_eq!(rig.heard(0), [(0.0, 4.0, 2)]);

@@ -148,7 +148,7 @@ pub fn passes(file_start: f64, rate: u32, wraps: &[(u64, f64)], from: f64, until
 /// the first lane of its track that is free there and plays; what played there is cut at
 /// its ends and muted (R-5, `Track::land`).
 pub fn add_recordings(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
-    add(session, "Record", takes, Vec::new(), false, None)
+    add(session, "Record", takes, Vec::new(), None)
 }
 
 /// What a recording round a loop left of the pass that was stopped (R-6): takes that are
@@ -168,48 +168,34 @@ pub fn add_loop_recordings(
     takes: Vec<Recorded>,
     midi: Vec<RecordedMidi>,
     short: CutShort,
-    group: bool,
 ) -> Result<Vec<ItemId>, Error> {
-    add(session, "Record", takes, midi, group, Some(short))
+    add(session, "Record", takes, midi, Some(short))
 }
 
-/// As `add_recordings_grouped`, with the MIDI recorded on tracks that take MIDI: items of
+/// As `add_recordings`, with the MIDI recorded on tracks that take MIDI: items of
 /// it as of the audio, in the same step, landing as the audio does.
 pub fn add_recordings_with_midi(
     session: &mut Session,
     takes: Vec<Recorded>,
     midi: Vec<RecordedMidi>,
-    group: bool,
 ) -> Result<Vec<ItemId>, Error> {
-    add(session, "Record", takes, midi, group, None)
+    add(session, "Record", takes, midi, None)
 }
 
-/// As `add_captures_grouped`, with the MIDI capture handed out.
+/// As `add_captures`, with the MIDI capture handed out.
 pub fn add_captures_with_midi(
     session: &mut Session,
     takes: Vec<Recorded>,
     midi: Vec<RecordedMidi>,
-    group: bool,
 ) -> Result<Vec<ItemId>, Error> {
-    add(session, "Capture", takes, midi, group, None)
-}
-
-/// As `add_recordings`; with `group`, tracks recorded together that are in no edit group
-/// become one, in the same undo step (D-7), as the setting `group_recorded` has it.
-pub fn add_recordings_grouped(session: &mut Session, takes: Vec<Recorded>, group: bool) -> Result<Vec<ItemId>, Error> {
-    add(session, "Record", takes, Vec::new(), group, None)
+    add(session, "Capture", takes, midi, None)
 }
 
 /// Adds what a capture handed out (R-7) as `add_recordings` adds a recording, as one undo
 /// step named "Capture": in the order given, so that where stretches overlap on a track
 /// each later one lands over the one before and the last one played is what plays.
 pub fn add_captures(session: &mut Session, takes: Vec<Recorded>) -> Result<Vec<ItemId>, Error> {
-    add(session, "Capture", takes, Vec::new(), false, None)
-}
-
-/// As `add_captures`, grouping as `add_recordings_grouped` does.
-pub fn add_captures_grouped(session: &mut Session, takes: Vec<Recorded>, group: bool) -> Result<Vec<ItemId>, Error> {
-    add(session, "Capture", takes, Vec::new(), group, None)
+    add(session, "Capture", takes, Vec::new(), None)
 }
 
 fn add(
@@ -217,12 +203,10 @@ fn add(
     title: &str,
     takes: Vec<Recorded>,
     midi: Vec<RecordedMidi>,
-    group: bool,
     short: Option<CutShort>,
 ) -> Result<Vec<ItemId>, Error> {
     session.edit(title, |t| {
         let mut added = Vec::new();
-        let mut tracks: Vec<TrackId> = Vec::new();
         let tempo = t.project().props.tempo.clone();
         // MIDI first as items of its own, then audio, each the same way.
         let midi_item = |m: RecordedMidi| {
@@ -245,9 +229,6 @@ fn add(
                 continue;
             }
             added.push(item.id);
-            if !tracks.contains(&track_id) {
-                tracks.push(track_id);
-            }
             // The passes of a loop are stretches of one file.
             if let Some(source) = source.filter(|s| t.project().source(s.id).is_none()) {
                 t.apply(Op::AddSource(source))?;
@@ -264,9 +245,6 @@ fn add(
             return Err(Error::Refused("nothing was recorded".into()));
         }
         t.view.selection.items = added.iter().copied().collect();
-        if group {
-            crate::groups::group_recorded(t, tracks)?;
-        }
         Ok(added)
     })
 }

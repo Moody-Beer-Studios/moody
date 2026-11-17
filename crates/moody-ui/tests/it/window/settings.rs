@@ -90,7 +90,7 @@ fn command_comma_opens_the_settings_window_on_every_setting_and_escape_closes_it
         listed.extend(found(&rig));
         rig.key(Key::Tab, NONE);
     }
-    assert!(listed.len() >= 12 && listed.iter().all(|key| rig.app.setting(key).is_some()), "{listed:?}");
+    assert!(listed.len() >= 11 && listed.iter().all(|key| rig.app.setting(key).is_some()), "{listed:?}");
     assert_eq!(place(&rig), "Audio");
     show(&mut rig, "Timeline");
     // Its name, its key, its explanation, its value and what the default would be.
@@ -432,7 +432,7 @@ fn the_places_are_listed_at_the_left_and_a_click_or_tab_shows_one_under_its_head
 
     show(&mut rig, "Recording");
     assert_eq!((place(&rig), heads(&rig)), ("Recording", vec!["Recording"]));
-    assert_eq!(found(&rig), ["pre_roll_bars", "post_roll", "monitoring", "group_recorded", "capture_minutes"]);
+    assert_eq!(found(&rig), ["pre_roll_bars", "post_roll", "monitoring", "capture_minutes"]);
     show(&mut rig, "Keys");
     assert!(found(&rig).contains(&"item.split_at_cursor") && rig.app.setting(found(&rig)[0]).is_none());
     // Tab goes on to the next place and round to the first, shift+Tab back.

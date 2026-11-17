@@ -111,7 +111,7 @@ impl Song {
         let whole = all.iter().any(|p| p.complete);
         let plays: Vec<Recorded> = all.iter().filter(|p| p.complete || !whole).map(recorded).collect();
         let short = CutShort { takes: all.iter().filter(|p| !p.complete && whole).map(recorded).collect(), midi: Vec::new() };
-        add_loop_recordings(&mut self.s, plays, Vec::new(), short, false).unwrap();
+        add_loop_recordings(&mut self.s, plays, Vec::new(), short).unwrap();
         all
     }
 
@@ -224,7 +224,7 @@ fn midi_recorded_round_a_loop_is_a_take_for_each_pass_and_a_held_note_ends_with_
         |t: &MidiTake, from: f64, until: f64| RecordedMidi { track, notes: t.notes.clone(), controls: vec![], from, until };
     let plays = vec![recorded(&takes[0], 1.0, 2.0), recorded(&takes[2], 1.0, 2.0)];
     let short = CutShort { takes: Vec::new(), midi: vec![recorded(&takes[3], 1.0, until)] };
-    add_loop_recordings(&mut song.s, Vec::new(), plays, short, false).unwrap();
+    add_loop_recordings(&mut song.s, Vec::new(), plays, short).unwrap();
     let tempo = song.s.project().props.tempo.clone();
     let lanes: Vec<bool> = song.track().lanes.iter().map(|l| l.items[0].mute).collect();
     assert_eq!(lanes, [true, false, true]);

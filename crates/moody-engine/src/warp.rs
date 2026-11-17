@@ -49,7 +49,7 @@ impl Partners {
         let mut group = HashMap::new();
         let mut pieces = HashMap::new();
         let tracks = project.tracks_flat();
-        for (n, g) in project.props.groups.iter().enumerate() {
+        for (n, g) in project.edit_groups().iter().enumerate() {
             for id in &g.tracks {
                 let Some((track, _)) = tracks.iter().find(|(t, _)| t.id == *id) else { continue };
                 // Only tracks that play something warped need their pieces.
@@ -152,12 +152,27 @@ pub(crate) fn plan(
     Some(PlanWarp { grains, ahead: lead })
 }
 
+/// Makes `solo` the render of `track` of `project` alone: `own` (the track, or the layers
+/// that stand for it) and its guides. Their edit group is kept as one made by hand, since
+/// a folder's goes with the folder; the other groups go with their tracks.
+pub(crate) fn set_alone(solo: &mut Project, project: &Project, track: TrackId, own: Vec<moody_model::Track>) {
+    solo.props.groups = match project.edit_group_of(track) {
+        Some((_, group)) => {
+            let layers = own.iter().map(|t| t.id).filter(|id| !group.tracks.contains(id));
+            let tracks = group.tracks.iter().copied().chain(layers).collect();
+            vec![moody_model::EditGroup::new(group.name, tracks)]
+        }
+        None => Vec::new(),
+    };
+    solo.tracks = [own, guides(project, track)].concat();
+}
+
 /// The other tracks of `track`'s edit group, muted and with nothing of their own but their
 /// lanes, for a render of `track` alone (freeze, render in place): they make no sound, but
 /// the warped items they share a plan with are there to make it, so the render hears the
 /// grains playback does.
-pub(crate) fn guides(project: &Project, track: TrackId) -> Vec<moody_model::Track> {
-    let Some(group) = project.props.groups.iter().find(|g| g.tracks.contains(&track)) else { return Vec::new() };
+fn guides(project: &Project, track: TrackId) -> Vec<moody_model::Track> {
+    let Some((_, group)) = project.edit_group_of(track) else { return Vec::new() };
     let flat = project.tracks_flat();
     let warped = |t: &moody_model::Track| t.lanes.iter().any(|l| l.items.iter().any(|i| !i.warp.is_empty()));
     flat.iter()

@@ -104,10 +104,7 @@ pub fn job(project: &Project, track: TrackId, flat: &Flat, path: &Path, rate: u3
     solo.props.master = Master::default();
     // Warped pieces are planned with their counterparts in the track's edit group (D-10),
     // on whichever of its layers they are; those tracks come along, silent.
-    if let Some(group) = solo.props.groups.iter_mut().find(|g| g.tracks.contains(&track)) {
-        group.tracks.extend(tracks.iter().skip(1).map(|t| t.id));
-    }
-    solo.tracks = [tracks, crate::warp::guides(project, track)].concat();
+    crate::warp::set_alone(&mut solo, project, track, tracks);
     let settings = Settings {
         format: Format::Wav,
         depth: Depth::Float32,

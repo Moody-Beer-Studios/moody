@@ -125,6 +125,7 @@ const TRACK_HEADER: &[&str] = &[
     "track.show_only",
     "set.save",
     "-",
+    "track.toggle_edit_as_one",
     "group.toggle",
     "group.toggle_suspended",
     "-",

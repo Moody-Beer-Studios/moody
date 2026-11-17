@@ -613,6 +613,7 @@ impl Session {
         };
         let result = f(&mut txn).and_then(|value| txn.fit_lanes(&takes).map(|()| value));
         let result = result.and_then(|value| txn.fit_midi().map(|()| value));
+        let result = result.and_then(|value| crate::groups::let_go(&mut txn).map(|()| value));
         let result = result.and_then(|value| frozen.as_ref().map_or(Ok(()), |f| f.check(&txn.forwards)).map(|()| value));
         let (mut inverses, forwards) = (txn.inverses, txn.forwards);
         inverses.reverse();

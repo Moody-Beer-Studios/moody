@@ -93,7 +93,7 @@ pub fn job(project: &Project, track: TrackId, id: SourceId, dir: &Path, rate: u3
     let mut solo = project.clone();
     solo.props.master = Master::default();
     // The tracks it shares warped items with in an edit group come along, silent (D-10).
-    solo.tracks = [vec![alone], crate::warp::guides(project, track)].concat();
+    crate::warp::set_alone(&mut solo, project, track, vec![alone]);
     let to = solo.end();
     let file = path(dir, id);
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

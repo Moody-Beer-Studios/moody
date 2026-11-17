@@ -2,6 +2,10 @@
 //! sample, on the items lined up with it on the other tracks of the group, so the mics of a
 //! drum kit keep their phase.
 //!
+//! A group is the tracks inside a folder that is edited as one (`track.toggle_edit_as_one`)
+//! or one made by hand (`group.toggle`); `Project::edit_groups` answers for both, so all
+//! here is the same for either. The tracks of a folder's group are also armed together.
+//!
 //! How it is done, once for every action rather than in each one:
 //!
 //! - Every action is declared here (`LOCKS`) as free, or locked by how it finds what it
@@ -103,6 +107,10 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("group.remove_tracks", "ungroup, unlink, leave group, edit group"),
     ("group.rename", "name edit group, label group"),
     ("group.toggle_suspended", "suspend group, resume group, edit alone, unlink for now, bypass group, groups off"),
+    (
+        "track.toggle_edit_as_one",
+        "edit group, folder group, link tracks, group recorded tracks, drums, multitrack, phase lock, arm together, dry and wet",
+    ),
 ];
 
 /// The rows a move of the selection may go: none while it reaches into an edit group,
@@ -124,11 +132,12 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             let selected: Vec<TrackId> = t.view.selection.tracks.iter().copied().collect();
             edit_groups(t, |groups| take_out(groups, &selected))
         }),
-        edit("group.rename", "Rename an edit group", GLOBAL, RENAME, has_groups, rename),
+        edit("group.rename", "Rename an edit group", GLOBAL, RENAME, has_groups_by_hand, rename),
         edit("group.toggle_suspended", "Suspend or resume edit groups", GLOBAL, &[], has_groups, |t, _| {
             t.view.groups_suspended = !t.view.groups_suspended;
             Ok(())
         }),
+        edit("track.toggle_edit_as_one", "Edit a folder's tracks as one or each alone", GLOBAL, &[], has_folder, edit_as_one),
     ]
 }
 
@@ -151,7 +160,15 @@ const FREE: &[&str] = &[
 ];
 
 fn has_groups(s: &Session) -> bool {
+    has_groups_by_hand(s) || s.project().all_tracks().iter().any(|t| t.props.edit_as_one && !t.children.is_empty())
+}
+
+fn has_groups_by_hand(s: &Session) -> bool {
     !s.project().props.groups.is_empty()
+}
+
+fn has_folder(s: &Session) -> bool {
+    s.view().selection.tracks.iter().any(|id| s.project().track(*id).is_some_and(|t| !t.children.is_empty()))
 }
 
 fn in_group(s: &Session) -> bool {
@@ -159,31 +176,16 @@ fn in_group(s: &Session) -> bool {
     s.view().selection.tracks.iter().any(|t| groups.iter().any(|g| g.tracks.contains(t)))
 }
 
-/// The tracks of the project's groups as they are worked with: those that exist, in the
-/// order of the track list, in groups of two or more. None while groups are suspended.
+/// The project's groups as they are worked with (`Project::edit_groups`). None while groups
+/// are suspended.
 pub(crate) fn active(project: &Project, view: &View) -> Vec<Group> {
     if view.groups_suspended {
         return Vec::new();
     }
-    of(project)
+    project.edit_groups()
 }
 
-/// A group as it is worked with: its tracks that exist, in the order of the track list.
-#[derive(Clone, Debug)]
-pub(crate) struct Group {
-    pub(crate) tracks: Vec<TrackId>,
-}
-
-fn of(project: &Project) -> Vec<Group> {
-    let order: Vec<TrackId> = project.tracks_flat().into_iter().map(|(t, _)| t.id).collect();
-    project
-        .props
-        .groups
-        .iter()
-        .map(|g| Group { tracks: order.iter().copied().filter(|id| g.tracks.contains(id)).collect() })
-        .filter(|g| g.tracks.len() >= 2)
-        .collect()
-}
+pub(crate) use moody_model::Grouped as Group;
 
 fn group_of(groups: &[Group], track: TrackId) -> Option<&Group> {
     groups.iter().find(|g| g.tracks.contains(&track))
@@ -309,11 +311,10 @@ impl Session {
         selection
     }
 
-    /// The edit group `track` is in, with the tracks of it that exist.
-    pub fn group_of(&self, track: TrackId) -> Option<(&EditGroup, usize)> {
-        let project = self.project();
-        let group = project.props.groups.iter().find(|g| g.tracks.contains(&track))?;
-        Some((group, project.props.groups.iter().position(|g| g.id == group.id).unwrap_or(0)))
+    /// The edit group `track` is in, a folder's or one made by hand, and which of the
+    /// project's it is.
+    pub fn group_of(&self, track: TrackId) -> Option<(Group, usize)> {
+        self.project().edit_group_of(track).map(|(n, group)| (group, n))
     }
 }
 
@@ -682,6 +683,14 @@ fn toggle(t: &mut Txn, _: &Args) -> Result<(), Error> {
             tracks.extend(inside.into_iter().filter(|id| !tracks.contains(id)).collect::<Vec<_>>());
         }
     }
+    // A folder's group is the folder's to end: by hand it would be taken apart unseen.
+    if let Some((id, folder)) = tracks.iter().find_map(|id| Some((*id, project.edited_as_one_in(*id)?))) {
+        return Err(Error::Refused(format!(
+            "“{}” is edited as one with the tracks of its folder “{}”: turn that off on the folder to group it by hand",
+            name(project, id),
+            folder.props.name
+        )));
+    }
     let groups = &project.props.groups;
     let of = |id: &TrackId| groups.iter().position(|g| g.tracks.contains(id));
     let touched: BTreeSet<usize> = tracks.iter().filter_map(of).collect();
@@ -724,17 +733,68 @@ fn free_name(groups: &[EditGroup], wanted: Option<String>) -> String {
     }
 }
 
-/// Makes the tracks of one recording an edit group (ROADMAP M4: tracks recorded together
-/// are grouped), when there are two or more and none of them is in a group already: a
-/// track that is keeps its group, and the others are left as they are, never regrouped
-/// behind the user's back.
-pub(crate) fn group_recorded(t: &mut Txn, tracks: Vec<TrackId>) -> Result<(), Error> {
-    let groups = &t.project().props.groups;
-    if tracks.len() < 2 || tracks.iter().any(|id| groups.iter().any(|g| g.tracks.contains(id))) {
+/// Turns editing as one on or off for the selected folders: on for all unless all are on
+/// already. A selected track with nothing inside is passed over.
+fn edit_as_one(t: &mut Txn, _: &Args) -> Result<(), Error> {
+    let project = t.project();
+    let selected = t.view.selection.tracks.iter().filter_map(|id| project.track(*id));
+    let folders: Vec<&Track> = selected.filter(|t| !t.children.is_empty()).collect();
+    let on = !folders.iter().all(|f| f.props.edit_as_one);
+    let changes: Vec<Op> = folders
+        .iter()
+        .filter(|f| f.props.edit_as_one != on)
+        .map(|f| Op::SetTrack { id: f.id, props: moody_model::TrackProps { edit_as_one: on, ..f.props.clone() } })
+        .collect();
+    changes.into_iter().try_for_each(|op| t.apply(op))
+}
+
+/// The tracks armed or disarmed with `tracks`: the tracks of their folders' groups too, so
+/// that what is edited as one is recorded as one (the dry input beside the processed one).
+/// Not a folder among them, which is their bus, nor a click track: neither has anything of
+/// its own to record there. Each alone while groups are suspended.
+pub(crate) fn armed_with(t: &Txn, tracks: Vec<TrackId>) -> Vec<TrackId> {
+    let project = t.project();
+    let groups = active(project, t.view);
+    let mut all = tracks.clone();
+    for group in groups.iter().filter(|g| g.folder.is_some() && g.tracks.iter().any(|id| tracks.contains(id))) {
+        let records = |id: &&TrackId| project.track(**id).is_some_and(|t| t.children.is_empty() && !t.is_click());
+        all.extend(group.tracks.iter().filter(records).filter(|id| !tracks.contains(id)));
+    }
+    all
+}
+
+/// A track inside a folder edited as one is in the folder's group alone: a group made by
+/// hand lets it go, in the same step as what brought the two together (the folder turned
+/// on, a track moved into it), and the line says so, naming both.
+pub(crate) fn let_go(t: &mut Txn) -> Result<(), Error> {
+    let project = t.project();
+    if project.props.groups.is_empty() {
         return Ok(());
     }
-    let group = EditGroup::new(free_name(groups, None), tracks);
-    edit_groups(t, |groups| groups.push(group))
+    let mut said: Vec<String> = Vec::new();
+    let mut gone: Vec<TrackId> = Vec::new();
+    for group in &project.props.groups {
+        for id in &group.tracks {
+            let Some(folder) = project.edited_as_one_in(*id) else { continue };
+            gone.push(*id);
+            said.push(format!(
+                "“{}” left the edit group “{}”: it is edited as one with the tracks of its folder “{}”",
+                name(project, *id),
+                group.name,
+                folder.props.name
+            ));
+        }
+    }
+    if gone.is_empty() {
+        return Ok(());
+    }
+    edit_groups(t, |groups| take_out(groups, &gone))?;
+    let said = said.join("; ");
+    t.view.note = Some(match t.view.note.take() {
+        Some(note) if !note.is_empty() => format!("{note}; {said}"),
+        _ => said,
+    });
+    Ok(())
 }
 
 fn walk(track: &Track, out: &mut Vec<TrackId>) {

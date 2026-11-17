@@ -48,7 +48,7 @@ impl Song {
     }
 
     fn record(&mut self, clip: &Clip, start: f64, len: f64) -> ItemId {
-        add_recordings_with_midi(&mut self.s, vec![], vec![midi_take(self.track, clip, start, len)], false).unwrap()[0]
+        add_recordings_with_midi(&mut self.s, vec![], vec![midi_take(self.track, clip, start, len)]).unwrap()[0]
     }
 
     fn track(&self) -> &Track {
@@ -130,7 +130,7 @@ fn captured_passes_of_midi_land_in_the_order_played_and_the_last_plays() {
     let held = Clip::new(vec![Note::new(0, PPQ, 48, 100), Note::new(3 * PPQ, PPQ, 50, 100)], vec![]);
     let passes =
         vec![midi_take(track, &held, 0.0, 2.0), midi_take(track, &phrase(60), 0.0, 2.0), midi_take(track, &phrase(72), 0.0, 2.0)];
-    add_captures_with_midi(&mut song.s, vec![], passes, false).unwrap();
+    add_captures_with_midi(&mut song.s, vec![], passes).unwrap();
     assert_eq!(song.s.undo_title(), Some("Capture"));
     assert_eq!(song.shape(), [[(0.0, 2.0, false)], [(0.0, 2.0, false)], [(0.0, 2.0, true)]], "a lane each");
     assert_eq!(song.played(), quarters(72, 0..4));
@@ -230,6 +230,8 @@ fn kit() -> Kit {
     s.run("track.add", json!({ "name": "Kick" })).unwrap();
     let mic = *s.view().selection.tracks.iter().next().unwrap();
     assert_ne!(trigger, mic);
+    s.view_mut().selection.tracks = [trigger, mic].into();
+    s.run("group.toggle", Value::Null).unwrap();
     for (n, pitch) in [36u8, 38, 40].into_iter().enumerate() {
         let source = Source {
             id: SourceId::new(),
@@ -240,7 +242,7 @@ fn kit() -> Kit {
             frames: 480_000,
         };
         let audio = Recorded { track: mic, source, file_start: -1.0, from: 0.0, until: 4.0 };
-        add_recordings_with_midi(&mut s, vec![audio], vec![midi_take(trigger, &phrase(pitch), 0.0, 4.0)], true).unwrap();
+        add_recordings_with_midi(&mut s, vec![audio], vec![midi_take(trigger, &phrase(pitch), 0.0, 4.0)]).unwrap();
     }
     Kit { s, trigger, mic }
 }
@@ -274,7 +276,7 @@ impl Kit {
 #[test]
 fn a_midi_track_grouped_with_an_audio_track_is_comped_with_it_lane_for_lane() {
     let mut k = kit();
-    assert_eq!(k.s.project().props.groups.len(), 1, "recorded together, they are a group");
+    assert_eq!(k.s.project().props.groups.len(), 1);
     k.same("as recorded");
     assert_eq!(k.shape(k.mic), [[(0.0, 4.0, false)], [(0.0, 4.0, false)], [(0.0, 4.0, true)]]);
     // A swipe on the MIDI track's lane makes the mic's lane play over the same stretch.

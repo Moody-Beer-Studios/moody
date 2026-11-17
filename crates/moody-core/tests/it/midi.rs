@@ -354,7 +354,7 @@ fn recorded_midi_becomes_an_item_with_its_pre_roll_hidden_and_a_take_over_what_w
     let notes = vec![(0.5, 0.75, Note::new(0, 1, 50, 90)), (1.25, 1.5, Note::new(0, 1, 52, 80))];
     let controls = vec![(1.0, Control { at: 0, ch: 0, kind: ControlKind::Cc(64), value: 127 })];
     let take = RecordedMidi { track: g.track, notes, controls, from: 1.0, until: 2.0 };
-    let added = add_recordings_with_midi(&mut g.s, vec![], vec![take], false).unwrap();
+    let added = add_recordings_with_midi(&mut g.s, vec![], vec![take]).unwrap();
     assert_eq!(g.s.undo_title(), Some("Record"));
     assert_eq!(g.heard(added[0]), [(1.25, 1.5, 52)], "the pre-roll's note is behind the left edge");
     let midi = g.get(added[0]).midi().unwrap().clone();

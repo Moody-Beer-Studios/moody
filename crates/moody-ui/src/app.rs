@@ -1245,9 +1245,8 @@ impl App {
         self.live = waves;
         notes.dedup();
         self.message = notes.join(" · ");
-        let group = self.settings.text("group_recorded") != "off";
         if (!recorded.is_empty() || !midi.is_empty())
-            && let Err(e) = add_loop_recordings(&mut self.session, recorded, midi, short, group)
+            && let Err(e) = add_loop_recordings(&mut self.session, recorded, midi, short)
         {
             self.message = e.to_string();
         }
@@ -1314,8 +1313,7 @@ impl App {
             let n = recorded.len() + midi.len();
             let total = secs.round() as u64;
             notes.insert(0, format!("captured {n} take{} ({}:{:02})", if n == 1 { "" } else { "s" }, total / 60, total % 60));
-            let group = self.settings.text("group_recorded") != "off";
-            if let Err(e) = add_captures_with_midi(&mut self.session, recorded, midi, group) {
+            if let Err(e) = add_captures_with_midi(&mut self.session, recorded, midi) {
                 notes = vec![e.to_string()];
             }
         }

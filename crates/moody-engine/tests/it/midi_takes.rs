@@ -53,7 +53,7 @@ impl Takes {
         let notes = clip.notes.iter().map(|n| (secs(n.at), secs(n.end()), *n)).collect();
         let controls = clip.controls.iter().map(|c| (secs(c.at), *c)).collect();
         let take = RecordedMidi { track: self.track, notes, controls, from: start, until: start + len };
-        add_recordings_with_midi(&mut self.s, vec![], vec![take], false).unwrap()[0]
+        add_recordings_with_midi(&mut self.s, vec![], vec![take]).unwrap()[0]
     }
 
     /// Three takes from 0 to 4 s, each on its lane, the last one playing.

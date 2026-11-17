@@ -154,13 +154,6 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
     ),
     setting!(
         "Recording",
-        "group_recorded",
-        "Group tracks recorded together",
-        "Whether tracks recorded at once, that are in no edit group yet, become one, so that an edit to one is made to all of them",
-        one of &["on", "off"], "on"
-    ),
-    setting!(
-        "Recording",
         "capture_minutes",
         "Capture length",
         "Minutes of each armed track's input kept for Capture (shift+R): a mono track takes 11.5 MB a minute at 48 kHz",

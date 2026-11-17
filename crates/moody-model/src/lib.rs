@@ -27,7 +27,7 @@ pub use automation::{
 };
 pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
 pub use devicemap::{Controller, ControllerKind, DeviceMap, ProgramName};
-pub use groups::EditGroup;
+pub use groups::{EditGroup, Grouped};
 pub use id::{AutoId, FxId, GroupId, ItemId, LaneId, SectionId, SendId, SetId, SourceId, TrackId};
 pub use key::{Key, KeyChange, Scale, key_at_bar, set_key};
 pub use lanes::{Crossfade, OVERLAP_MIN, PUNCH_FADE, Piece};

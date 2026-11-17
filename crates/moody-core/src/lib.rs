@@ -43,8 +43,8 @@ pub use macros::{MACRO_PREFIX, Macro, MacroStep, Macros, Planned};
 /// What `Session::set_analysis` takes, for those that analyse a file themselves (tests).
 pub use moody_analysis::Analysis;
 pub use record::{
-    CutShort, Pass, Phase, Placement, Punch, Recorded, RecordedMidi, add_captures, add_captures_grouped, add_captures_with_midi,
-    add_loop_recordings, add_recordings, add_recordings_grouped, add_recordings_with_midi, passes, placement,
+    CutShort, Pass, Phase, Placement, Punch, Recorded, RecordedMidi, add_captures, add_captures_with_midi, add_loop_recordings,
+    add_recordings, add_recordings_with_midi, passes, placement,
 };
 pub use ripple::{RangeClip, TrackClip, insert_time};
 pub use session::{Change, InstalledPlugin, Placed, PluginParam, Selection, Session, Txn, View};

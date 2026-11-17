@@ -283,8 +283,17 @@ fn play_two_notes(rig: &mut Rig) {
 }
 
 #[test]
-fn an_audio_and_an_instrument_track_recorded_together_are_one_group_whose_items_line_up() {
+fn an_audio_and_an_instrument_track_recorded_in_a_folder_edited_as_one_line_up_and_are_edited_as_one() {
     let mut rig = band("m5-record-both", None);
+    // Both go into a folder edited as one, under it on rows 1 and 2; armed as they were.
+    let inside = rig.track_ids();
+    run(&mut rig, "track.add", json!({ "name": "Band" }));
+    let folder = rig.selected_track_ids()[0];
+    rig.app.session_mut().view_mut().selection.tracks = inside.iter().copied().collect();
+    run(&mut rig, "track.move_into", json!({ "parent": folder.to_string() }));
+    rig.app.session_mut().view_mut().selection.tracks = [folder].into();
+    run(&mut rig, "track.toggle_edit_as_one", json!({}));
+    assert_eq!(rig.track_ids(), [folder, inside[0], inside[1]]);
     rig.app.session_mut().view_mut().cursor = 5.0;
     rig.frame(vec![], NONE);
     rig.key(Key::R, NONE);
@@ -297,22 +306,23 @@ fn an_audio_and_an_instrument_track_recorded_together_are_one_group_whose_items_
     rig.key(Key::R, NONE);
     rig.settle();
     assert_eq!(rig.undo_title().as_deref(), Some("Record"));
-    let audio = rig.items(0).into_iter().find(|i| i.start >= 4.9).expect("the audio take");
-    let midi = rig.items(1).into_iter().find(|i| i.is_midi()).expect("the MIDI take");
-    let groups = rig.app.session().project().props.groups.clone();
-    assert_eq!(groups.len(), 1, "recorded together, grouped (D-7)");
-    assert!(groups[0].tracks.len() == 2);
+    let audio = rig.items(1).into_iter().find(|i| i.start >= 4.9).expect("the audio take");
+    let midi = rig.items(2).into_iter().find(|i| i.is_midi()).expect("the MIDI take");
+    let groups = rig.app.session().project().edit_groups();
+    assert_eq!(groups.len(), 1, "the folder's tracks (D-7)");
+    assert_eq!((groups[0].folder, &groups[0].tracks), (Some(folder), &inside));
+    assert!(rig.app.session().project().props.groups.is_empty(), "recording makes no group by hand");
     // They line up, so the group's edits reach both: a move of one moves the other.
     assert!((audio.start - midi.start).abs() < 1e-6 && (audio.len - midi.len).abs() < 1e-6, "{audio:?}\n{midi:?}");
     select(&mut rig, &[audio.id]);
     run(&mut rig, "item.move_by", json!({ "seconds": 1.0 }));
-    let moved = rig.items(1).into_iter().find(|i| i.id == midi.id).unwrap();
+    let moved = rig.items(2).into_iter().find(|i| i.id == midi.id).unwrap();
     assert!((moved.start - midi.start - 1.0).abs() < 1e-9);
-    // One undo step for the move, one for the recording of both and their group.
+    // One undo step for the move, one for the recording of both.
     rig.key(Key::Z, CMD);
     rig.key(Key::Z, CMD);
-    assert!(rig.items(1).iter().all(|i| !i.is_midi()));
-    assert!(rig.app.session().project().props.groups.is_empty());
+    assert!(rig.items(2).iter().all(|i| !i.is_midi()));
+    assert_eq!(rig.undo_title().as_deref(), Some("Edit a folder's tracks as one or each alone"));
 }
 
 #[test]

@@ -203,7 +203,7 @@ fn every_argument_row_can_be_read_whole() {
         rig.key(Key::Escape, NONE);
         assert_eq!(rig.app.palette(), None, "{id}");
     }
-    assert!(settings >= 12, "only {settings} settings were looked at");
+    assert!(settings >= 11, "only {settings} settings were looked at");
 }
 
 #[test]
