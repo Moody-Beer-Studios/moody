@@ -53,6 +53,8 @@ impl App {
     pub(crate) fn in_place_command(&mut self, id: &str, tracks: &[TrackId]) {
         match id {
             "item.render_in_place" => self.start_in_place(),
+            // A flatten is rendered in the background too, and is stopped the same way.
+            _ if tracks.is_empty() && self.cancel_flatten() => {}
             _ => {
                 let running: Vec<TrackId> = self.inplace.jobs.iter().map(|j| j.track).collect();
                 let tracks: Vec<TrackId> = running.into_iter().filter(|t| tracks.is_empty() || tracks.contains(t)).collect();

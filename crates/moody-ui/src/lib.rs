@@ -13,6 +13,7 @@ mod devicemaps;
 mod drummap;
 mod editor;
 mod field;
+mod flatten;
 mod freeze;
 mod fxview;
 mod import;

@@ -418,6 +418,8 @@ pub struct App {
     pub(crate) freezes: crate::freeze::Freezes,
     /// Items being rendered in place (D-12).
     pub(crate) inplace: crate::inplace::InPlaces,
+    /// The flatten under way (C-5), while its files are rendered and read.
+    pub(crate) flatten: Option<crate::flatten::Flattening>,
     pub(crate) devices_panel: crate::audio::AudioPanel,
     pub(crate) click: crate::clickedit::ClickPanel,
     /// The MIDI editor: the item it edits, its view, its gesture and the drum maps (`editor/`).
@@ -535,6 +537,7 @@ impl App {
             render: Default::default(),
             freezes: Default::default(),
             inplace: Default::default(),
+            flatten: None,
             devices_panel: Default::default(),
             click: Default::default(),
             editor: Default::default(),
@@ -1788,6 +1791,7 @@ impl App {
             id if id.starts_with("media.") => self.media_command(id, &args),
             "track.freeze" | "track.toggle_freeze" | "freeze.cancel" => self.freeze_command(id, &args),
             "item.render_in_place" | "inplace.cancel" => self.in_place_command(id, &[]),
+            "item.flatten" => self.start_flatten(),
             "click.panel" => self.toggle_click_panel(),
             "view.zoom_in" => self.zoom_step(1.25, false),
             "view.zoom_out" => self.zoom_step(0.8, false),
@@ -2167,7 +2171,8 @@ impl App {
         self.tick_plugins(ctx);
         for loaded in self.loader.take() {
             let Err(loaded) = self.take_frozen(loaded) else { continue };
-            if let Err(loaded) = self.take_rendered(loaded) {
+            let Err(loaded) = self.take_rendered(loaded) else { continue };
+            if let Err(loaded) = self.take_flattened(loaded) {
                 self.take_loaded(loaded);
             }
         }

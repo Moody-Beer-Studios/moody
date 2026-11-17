@@ -12,6 +12,7 @@ use std::time::Instant;
 use crate::rig::*;
 
 mod automation;
+mod flatten;
 mod groups;
 mod items;
 mod lanes;

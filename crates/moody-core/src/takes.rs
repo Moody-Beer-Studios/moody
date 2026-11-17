@@ -134,8 +134,10 @@ pub(crate) fn on_track<R>(t: &mut Txn, track: TrackId, max: f64, f: impl FnOnce(
 }
 
 /// Puts a new item on `track` as a recording lands (R-5): on the first lane free where it
-/// lies, playing; what played there is cut at its ends and muted.
-pub(crate) fn land(t: &mut Txn, track: TrackId, item: Item) -> Result<(), Error> {
+/// lies, playing; what played there is cut at its ends and muted. An overlap of at most
+/// `crossfade_max` with a neighbour is left: a crossfade. For what is not an action of the
+/// session's own (a file dropped on a track), inside the caller's transaction.
+pub fn land(t: &mut Txn, track: TrackId, item: Item) -> Result<(), Error> {
     let max = t.view.crossfade_max;
     on_track(t, track, max, |track, reach| _ = track.land(item, reach))
 }

@@ -104,6 +104,7 @@ impl App {
         self.tick_renders(ctx);
         self.tick_freezes(ctx);
         self.tick_in_place(ctx);
+        self.tick_flatten(ctx);
     }
 
     /// Opens the editor of the plug-in in slot `fx` in a window of its own, titled with the

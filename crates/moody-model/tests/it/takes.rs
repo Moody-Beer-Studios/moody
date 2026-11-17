@@ -443,8 +443,28 @@ fn no_sequence_of_operations_breaks_an_invariant_or_makes_a_choice_reach_outside
             // The row is always worked out, whatever piles up.
             let pieces = s.track.played(None);
             assert!(pieces.iter().all(|p| p.item.len > 0.0 && p.item.fade_in.len + p.item.fade_out.len <= p.item.len + NEAR));
+            // And all of it flattens to one item, whatever piles up: nothing else is there
+            // to play among the pieces.
+            let all: Vec<ItemId> = s.track.items().map(|i| i.id).collect();
+            if let Some(flat) = s.track.flat(&all, false) {
+                let mut copy = s.track.clone();
+                assert!(copy.put_flat(&flat, Item::new(SourceId::new(), 0.0, 1.0, 0.0)), "seed {seed} step {step} op {op}");
+                assert_eq!(copy.items().filter(|i| !i.mute).count(), 1);
+            }
         }
     }
+}
+
+/// What is heard of an item, without its id.
+type Plain = (f64, f64, Content, f64, Fade, Fade);
+
+fn plain_items(items: &[Item]) -> Vec<Plain> {
+    items.iter().map(|i| (i.start, i.len, i.content.clone(), i.gain_db, i.fade_in, i.fade_out)).collect()
+}
+
+/// The pieces without their ids: an item heard on both sides of another is two with one id.
+fn plain(pieces: &[Piece]) -> Vec<Plain> {
+    pieces.iter().map(|p| plain_items(std::slice::from_ref(&p.item)).remove(0)).collect()
 }
 
 /// Replaces the item with the same id, as `Op::SetItem` does.
@@ -532,4 +552,117 @@ fn a_choice_beside_a_crossfade_leaves_no_piece_playing_inside_another() {
             assert!(s.track.items().all(|i| i.len >= MIN_PIECE * 0.1));
         }
     }
+}
+
+/// The long take from bar 1 to 9 with a punch at bars 5 to 7, of which the long take plays
+/// bar 6 to 6.5 again.
+fn guitar_comp() -> Session {
+    let mut s = Session::new();
+    s.record(bar(1.0), bar(9.0));
+    s.record(bar(5.0), bar(7.0));
+    s.activate(0, bar(6.0), bar(6.5), true, true);
+    s
+}
+
+#[test]
+fn a_flatten_takes_the_pieces_that_play_and_the_muted_ones_under_them_and_puts_one_item_in_their_place() {
+    let mut s = guitar_comp();
+    let before = s.clone();
+    let all: Vec<ItemId> = s.track.items().map(|i| i.id).collect();
+    let flat = s.track.flat(&all, false).unwrap();
+    assert_eq!(plain_items(&flat.pieces), plain(&s.track.played(None)), "what plays, as it plays");
+    assert_eq!((flat.start, flat.end), (bar(1.0), bar(9.0)));
+    assert_eq!(flat.gone.len(), all.len(), "every piece, playing or muted, lies under it");
+    let item = Item::new(SourceId::new(), flat.start, flat.end - flat.start, 0.0);
+    let id = item.id;
+    assert!(s.track.put_flat(&flat, item));
+    assert_eq!(s.shape(), [[(bar(1.0), bar(9.0), true)]], "one item on the one lane left");
+    assert_eq!(s.track.lanes[0].items[0].id, id);
+    assert_eq!(s.track.lanes[0].id, before.track.lanes[0].id);
+    assert_eq!(s.track.flat(&[], false), None, "nothing chosen is nothing to flatten");
+}
+
+#[test]
+fn a_flatten_of_part_leaves_the_rest_as_it_was_and_keeps_a_muted_piece_that_reaches_outside_it() {
+    let mut s = guitar_comp();
+    // The punch's two ends and the stretch of the long take between them.
+    let inside = |i: &&Item| !i.mute && i.start >= bar(5.0) - NEAR && i.end() <= bar(7.0) + NEAR;
+    let chosen: Vec<ItemId> = s.track.items().filter(inside).map(|i| i.id).collect();
+    assert_eq!(chosen.len(), 3);
+    let rest: Vec<Item> = s.track.items().filter(|i| !i.mute && !chosen.contains(&i.id)).cloned().collect();
+    // A muted piece made to reach outside the stretch is not under the new item.
+    let muted = s.track.items().find(|i| i.mute && i.end() >= bar(7.0) - NEAR).unwrap().clone();
+    put(&mut s.track, Item { len: bar(7.5) - muted.start, ..muted.clone() });
+    let flat = s.track.flat(&chosen, false).unwrap();
+    assert_eq!((flat.start, flat.end), (bar(5.0), bar(7.0)));
+    assert!(!flat.gone.contains(&muted.id) && chosen.iter().all(|id| flat.gone.contains(id)));
+    let item = Item::new(SourceId::new(), 0.0, 1.0, 0.0);
+    let id = item.id;
+    assert!(s.track.put_flat(&flat, item));
+    let now: Vec<Item> = s.track.items().filter(|i| !i.mute && i.id != id).cloned().collect();
+    assert_eq!(now, rest, "the pieces beside it are untouched");
+    assert!(s.track.items().any(|i| i.id == muted.id), "the muted piece that reaches outside stays");
+    assert_eq!(s.track.items().filter(|i| i.mute).count(), 1, "the others under it went");
+}
+
+#[test]
+fn a_flatten_is_refused_where_something_else_plays_among_the_pieces() {
+    let mut s = guitar_comp();
+    let before = s.track.clone();
+    let playing: Vec<ItemId> = s.track.played(None).iter().map(|p| p.item.id).collect();
+    // The first and the last piece, with all the others playing between them.
+    let ends = [playing[0], playing[playing.len() - 1]];
+    let flat = s.track.flat(&ends, false).unwrap();
+    assert_eq!((flat.start, flat.end), (bar(1.0), bar(9.0)));
+    assert!(!s.track.put_flat(&flat, Item::new(SourceId::new(), 0.0, 1.0, 0.0)));
+    assert_eq!(s.track, before, "the track is left alone");
+    // A piece that plays inside another: the outer one alone is cut by it.
+    let mut s = Session::new();
+    let outer = s.record(bar(1.0), bar(9.0));
+    s.record(bar(5.0), bar(7.0));
+    let source = s.item(outer).source();
+    let pieces: Vec<Item> = s.track.items().filter(|i| i.source() == source).cloned().collect();
+    for piece in pieces {
+        put(&mut s.track, Item { mute: false, ..piece });
+    }
+    let long: Vec<ItemId> = s.track.lanes[0].items.iter().map(|i| i.id).collect();
+    let flat = s.track.flat(&long, false).unwrap();
+    assert!(!s.track.clone().put_flat(&flat, Item::new(SourceId::new(), 0.0, 1.0, 0.0)), "the punch plays in the middle");
+}
+
+#[test]
+fn a_flatten_at_a_crossfade_with_a_piece_left_out_keeps_the_crossfade_on_the_new_item() {
+    let mut s = Session::new();
+    s.record(bar(1.0), bar(9.0));
+    let two = s.record(bar(5.0), bar(7.0));
+    let cut = *s.track.cuts().iter().find(|c| c.right == two).unwrap();
+    s.with(|track, reach| track.set_cut_fade(cut.left, cut.right, 0.2, reach));
+    let before = s.track.played(None);
+    // From the punch on: the piece before it, which fades into it, is left out.
+    let chosen: Vec<ItemId> = before.iter().filter(|p| p.item.id != cut.left).map(|p| p.item.id).collect();
+    let flat = s.track.flat(&chosen, false).unwrap();
+    assert!((flat.fade_in.len - 0.2).abs() < NEAR, "the crossfade is the new item's fade in: {:?}", flat.fade_in);
+    let item = Item::new(SourceId::new(), 0.0, 1.0, 0.0);
+    let id = item.id;
+    assert!(s.track.put_flat(&flat, item));
+    let after = s.track.played(None);
+    assert_eq!(after[0].item, before[0].item, "the piece before it fades out as it did");
+    assert!(s.track.cuts().iter().any(|c| c.left == cut.left && c.right == id && (c.fade - 0.2).abs() < NEAR));
+}
+
+#[test]
+fn two_copies_of_one_clip_one_after_the_other_do_not_carry_on_and_a_new_item_is_never_glued_to_what_was_there() {
+    let tempo = TempoMap::default();
+    let clip = Clip::new(vec![Note::new(0, PPQ, 60, 100)], Vec::new());
+    let (a, b) = (Item::new_midi(clip.clone(), 0.0, 2.0), Item::new_midi(clip.clone(), 2.0, 2.0));
+    assert!(!takes::seamless(&a, &b, &tempo), "the second repeats the first");
+    let (left, right) = a.split_at(1.0);
+    assert!(takes::seamless(&left, &right, &tempo), "the halves of a split carry on");
+    // Empty items carry on from each other in every way, and still stay two when one lands.
+    let mut s = Session::new();
+    let empty = |start: f64| Item::new_midi(Clip::default(), start, 2.0);
+    let first = s.with(|track, reach| track.land(empty(0.0), reach));
+    let second = s.with(|track, reach| track.land(empty(2.0), reach));
+    assert_eq!(s.shape(), [[(0.0, 2.0, true), (2.0, 4.0, true)]]);
+    assert!(s.track.items().any(|i| i.id == first) && s.track.items().any(|i| i.id == second));
 }

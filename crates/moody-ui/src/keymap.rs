@@ -178,6 +178,7 @@ fn builtin() -> Vec<Bind> {
         ("a", "automation.toggle", Value::Null),
         ("s", "item.split_at_cursor", Value::Null),
         ("g", "item.glue", Value::Null),
+        ("shift+f", "item.flatten", Value::Null),
         ("m", "item.toggle_mute", Value::Null),
         ("c", "click.toggle", Value::Null),
         ("backspace", "item.delete", Value::Null),

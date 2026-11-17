@@ -12,12 +12,13 @@
 //! - `move_cut`, `set_cut_fade`: the place where two playing pieces meet (`cuts`) is moved,
 //!   or made a crossfade.
 //! - `glue_around`, `clean_up`.
+//! - `flat`, `put_flat`: what a flatten makes one item of, and that item in their place.
 //!
 //! A piece that plays and reaches less than `Reach::overhang` past the end of a stretch
 //! being chosen is a crossfade's overhang: it is trimmed to the end instead of cut, and the
 //! newly chosen piece takes that reach over.
 
-use crate::{Content, FadeShape, Item, ItemId, Lane, LaneId, PPQ, TempoMap, Track};
+use crate::{Content, Fade, FadeShape, Item, ItemId, Lane, LaneId, PPQ, TempoMap, Track};
 
 /// The shortest piece a choice leaves, and the nearest to an edge it cuts.
 pub const MIN_PIECE: f64 = 0.01;
@@ -51,6 +52,23 @@ pub struct Displaced {
     pub hi: f64,
 }
 
+/// What a flatten makes one item of (C-5): what the chosen items play of the track's audio,
+/// or of its MIDI.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Flat {
+    /// What they play, by start, as `Track::played` has it: cut where another piece is
+    /// heard, with their crossfades as fades.
+    pub pieces: Vec<Item>,
+    pub start: f64,
+    pub end: f64,
+    /// The edges of it: the fade in of the first piece and the fade out of the last, which
+    /// the new item takes over, so that they are not in its file and on it as well.
+    pub fade_in: Fade,
+    pub fade_out: Fade,
+    /// What goes: the chosen items that play, and every muted one wholly under the new item.
+    pub gone: Vec<ItemId>,
+}
+
 fn overlaps(item: &Item, a: f64, b: f64) -> bool {
     item.start < b - NEAR && item.end() > a + NEAR
 }
@@ -75,7 +93,9 @@ pub fn seamless(item: &Item, next: &Item, tempo: &TempoMap) -> bool {
         (Content::Midi(a), Content::Midi(b)) => {
             // The same notes counted from the same place, to well within a tick.
             let ticks = (b.origin_beat(next.start, tempo) - a.origin_beat(item.start, tempo)) * PPQ as f64;
-            (ticks - ticks.round()).abs() < 1e-3 && (a.clip == b.clip || *a.clip == b.clip.shifted(ticks.round() as i64))
+            // Two copies of one clip, each counted from its own start, repeat: they do not carry on.
+            let apart = ticks.round() as i64;
+            (ticks - ticks.round()).abs() < 1e-3 && if apart == 0 { a.clip == b.clip } else { *a.clip == b.clip.shifted(apart) }
         }
         _ => false,
     };
@@ -309,12 +329,18 @@ impl Track {
     /// the range's ends: only when that holds on every lane cut there, so that the ends of
     /// a swipe stay cut on all lanes for as long as one lane changes at them.
     pub fn heal(&mut self, a: f64, b: f64, reach: &Reach) {
+        self.heal_but(a, b, None, reach);
+    }
+
+    /// As `heal`, leaving the item `new` as it is: an item that has just come is never
+    /// made one with what was there, whatever it holds.
+    fn heal_but(&mut self, a: f64, b: f64, new: Option<ItemId>, reach: &Reach) {
         let joins = |lane: &Lane| -> Vec<(ItemId, ItemId, f64, bool)> {
             let mut order: Vec<&Item> = lane.items.iter().collect();
             order.sort_by(|x, y| x.start.total_cmp(&y.start));
             order
                 .windows(2)
-                .filter(|w| (w[0].end() - w[1].start).abs() < NEAR)
+                .filter(|w| (w[0].end() - w[1].start).abs() < NEAR && Some(w[0].id) != new && Some(w[1].id) != new)
                 .map(|w| (w[0].id, w[1].id, w[1].start, seamless(w[0], w[1], reach.tempo)))
                 .collect()
         };
@@ -356,7 +382,7 @@ impl Track {
         let (id, start, end) = (item.id, item.start, item.end());
         let lane = self.free_lane(start, end);
         self.lanes[lane].items.push(Item { mute: false, ..item });
-        self.play_here(id, &[], reach);
+        self.settle_here(id, &[], true, reach);
         id
     }
 
@@ -385,6 +411,11 @@ impl Track {
     /// for it, but the items of `keep`; a crossfade there is taken over, and the cuts that
     /// left without a meaning go.
     pub fn play_here(&mut self, id: ItemId, keep: &[ItemId], reach: &Reach) {
+        self.settle_here(id, keep, false, reach);
+    }
+
+    /// `play_here`; with `new`, for an item that was not on the track before.
+    fn settle_here(&mut self, id: ItemId, keep: &[ItemId], new: bool, reach: &Reach) {
         let Some((start, end)) = self.find(id).map(|i| (i.start, i.end())) else { return };
         let keep: Vec<ItemId> = keep.iter().copied().chain([id]).collect();
         let found = self.displace(start, end, &keep, reach);
@@ -395,7 +426,7 @@ impl Track {
         if found.hi > end {
             self.trim(id, None, Some(found.hi), reach);
         }
-        self.heal(start, end, reach);
+        self.heal_but(start, end, new.then_some(id), reach);
         self.tidy();
     }
 
@@ -473,5 +504,54 @@ impl Track {
         }
         let first = self.lanes[0].id;
         self.lanes.retain(|l| l.id == first || !l.items.is_empty());
+    }
+
+    /// What the items `ids` play of the track's audio, or with `midi` of its MIDI, for a
+    /// flatten; none when nothing of them is heard.
+    pub fn flat(&self, ids: &[ItemId], midi: bool) -> Option<Flat> {
+        let kind = |i: &Item| if midi { i.is_midi() } else { matches!(i.content, Content::Audio { .. }) };
+        let pieces: Vec<Item> =
+            self.played(None).into_iter().map(|p| p.item).filter(|i| kind(i) && ids.contains(&i.id)).collect();
+        let first = pieces.first()?;
+        let last = pieces.iter().max_by(|a, b| a.end().total_cmp(&b.end()))?;
+        let (start, end) = (first.start, last.end());
+        let (fade_in, fade_out) = (first.fade_in, last.fade_out);
+        let under = |i: &Item| i.mute && i.start >= start - NEAR && i.end() <= end + NEAR;
+        let gone = self.items().filter(|i| kind(i) && ((!i.mute && ids.contains(&i.id)) || under(i))).map(|i| i.id).collect();
+        Some(Flat { pieces, start, end, fade_in, fade_out, gone })
+    }
+
+    /// Puts `item`, which holds what `flat` played, in its place: what `flat` says goes,
+    /// goes, with the lanes that leaves empty, and the item lies over the same stretch on
+    /// the first lane free there, with the edges the pieces had. It lands on nothing:
+    /// when something else plays among the pieces, so that the item would not be heard as
+    /// they were, or the rest not as it was, the track is left alone and this is false.
+    pub fn put_flat(&mut self, flat: &Flat, item: Item) -> bool {
+        let mut after = self.clone();
+        for lane in &mut after.lanes {
+            lane.items.retain(|i| !flat.gone.contains(&i.id));
+        }
+        let mut item = Item { start: flat.start, len: flat.end - flat.start, mute: false, ..item };
+        if !item.is_midi() {
+            (item.fade_in, item.fade_out) = (flat.fade_in, flat.fade_out);
+        }
+        let id = item.id;
+        let lane = after.free_lane(flat.start, flat.end);
+        after.lanes[lane].items.push(item);
+        after.lanes.retain(|l| !l.items.is_empty());
+        after.tidy();
+        let rest = |track: &Track, but: &dyn Fn(ItemId) -> bool| -> Vec<Item> {
+            track.played(None).into_iter().map(|p| p.item).filter(|i| !but(i.id)).collect()
+        };
+        let same = |a: Fade, b: Fade| (a.len - b.len).abs() < NEAR && (a.len < NEAR || (a.shape == b.shape && a.bend == b.bend));
+        let heard: Vec<Item> = after.played(None).into_iter().map(|p| p.item).filter(|i| i.id == id).collect();
+        let whole = |i: &Item| (i.start - flat.start).abs() < NEAR && (i.end() - flat.end).abs() < NEAR;
+        let as_it_was = |i: &Item| i.is_midi() || (same(i.fade_in, flat.fade_in) && same(i.fade_out, flat.fade_out));
+        let fits = matches!(&heard[..], [one] if whole(one) && as_it_was(one))
+            && rest(self, &|i| flat.gone.contains(&i)) == rest(&after, &|i| i == id);
+        if fits {
+            *self = after;
+        }
+        fits
     }
 }

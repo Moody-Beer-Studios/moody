@@ -8,6 +8,7 @@ mod args;
 mod automation;
 pub mod controllers;
 mod crossfade;
+mod flatten;
 mod frozen;
 mod groups;
 mod inplace;
@@ -32,6 +33,7 @@ pub use actions::{ActionDef, Context, Run, retime};
 pub use args::{Args, Kind, Lit, Param};
 pub use automation::write as write_automation;
 pub use crossfade::CROSSFADE_MAX;
+pub use flatten::{Flatten, FlattenPlan, Flattened, flatten, flatten_plan};
 pub use groups::NEAR as GROUP_NEAR;
 pub use inplace::{Rendered, add_rendered, in_place_refusal};
 pub use journal::Journal;
@@ -47,6 +49,7 @@ pub use record::{
 pub use ripple::{RangeClip, TrackClip, insert_time};
 pub use session::{Change, InstalledPlugin, Placed, PluginParam, Selection, Session, Txn, View};
 pub use store::{Copied, EXTENSION, Store, StoreError, new_idea_dir};
+pub use takes::land;
 
 use std::fmt;
 

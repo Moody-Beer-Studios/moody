@@ -8,6 +8,7 @@ mod click;
 mod device;
 mod devices;
 mod engine;
+pub mod flatten;
 pub mod freeze;
 pub mod inplace;
 mod latency;
