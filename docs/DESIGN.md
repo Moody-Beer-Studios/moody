@@ -32,7 +32,7 @@ These are the tie-breakers for every later decision.
 | # | Principle | What it means in practice |
 |---|---|---|
 | P1 | **Open before the idea is gone** | Window usable in under a second. Launch → `R` records into a dated idea project. No splash, no project dialog, no blocking plugin scan. |
-| P2 | **Never surprise** | Moody never splits an item you did not split, never fades a gap, never changes pitch because a device changed, never puts files next to your audio. |
+| P2 | **Never surprise** | Moody never splits an item you did not split (but for a recording and a choice of take, which cut what played at their ends, §7), never fades a gap, never changes pitch because a device changed, never puts files next to your audio. |
 | P3 | **One kind of track** | No bus, group, aux or folder *types*. A track holds audio, MIDI and child tracks. A track with children is their bus. |
 | P4 | **Everything is an action** | Mouse, keys, palette, macros, scripts, the CLI and the assistant all go through the same named, undoable actions. |
 | P5 | **Hands stay on the trackpad** | Two fingers pan, pinch zooms at the pointer, everything else is one modifier away. A mouse is supported, not required. |
@@ -268,7 +268,7 @@ split, release → back to Select).
 | 4 | Glue | Join adjacent items into one (non-destructive) |
 | 5 | Erase | Delete item or note |
 | 6 | Mute | Mute item or note |
-| 7 | Draw | Comps (swipe over take lanes), notes, automation points, empty items |
+| 7 | Draw | Takes (swipe or click on a lane to choose), notes, automation points, empty items |
 | 8 | Stretch | Drag item edges or warp markers to time-stretch |
 | 9 | Listen | Scrub / audition under pointer |
 
@@ -399,82 +399,102 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
 
 ### Takes
 
-- Recording over existing material never cuts it. The new recording becomes a new **take
-  lane** under the track, and what it was recorded over on the main lane first becomes a
-  take of its own, played where it was heard, so that nothing else sounds different. Main-lane
-  material the recording does not reach stays where it is.
-- The track's top lane is the **comp**: an ordered list of *(time range → take)*. Swiping on
-  a take lane with the Draw tool assigns that range to that take. Takes themselves stay whole.
-- Comp boundaries get a short crossfade that can be dragged; moving a boundary never moves
-  audio.
-- A comp range never extends past the audio of its take: swipes and boundaries stop at the
-  take's items, and trimming or moving a take's item takes the comp along (a boundary on
-  an edge follows it outwards, into free time only).
-- Moving a take's item leaves the comp boundaries where they are: the comp says which
-  take is heard when, so the same ranges play and the take's audio moves under them. Where
-  the moved take no longer has audio under one of its ranges, that range ends where the
-  audio does, and the take heard on the other side of that boundary carries on up to it,
-  so that the move opens no hole. A comp moved as a whole takes its boundaries with it:
-  what of the comp's ranges lay within it, also where the audio of a take runs on into the
-  comp beside it (the halves of a split comp).
-- A change of tempo moves a comp range with the take it plays: over a musical take it
-  stays on its beats, over an absolute one it stays at its time, so that the same audio is
-  heard. Where the two meet, the boundary stays with the absolute take.
-- In the top row, each **comp** is one object with an id of its own, like a bus its takes
-  play through. A take belongs to a comp because it was recorded or put there, not because
-  it overlaps: a take with no comp joins the one it lands on, or starts its own. A take that
-  goes to the main lane leaves its comp, and a comp with no takes left goes. Everything
-  heard inside a comp goes through its level and fades, also where the main lane is heard
-  there; outside the comp the main lane is as it is.
-- Comps on a track never overlap: when an edit makes two meet over each other they become
-  one, which keeps the id and level of the one that was edited and the outer fades of both.
-- A click on a comp selects the comp, not its takes; a click on a take in its lane row
-  selects that take alone. A drag on a comp moves its takes in time with the comp riding
-  along, its edges trim the takes there (inwards each take is cut back, outwards those on
-  the edge grow as far as their audio goes), and Delete, duplicate, split and mute work on
-  all of its takes, as one step. A split makes two comps. A comp boundary on the edge of a
-  comp has no handle of its own: trimming the comp moves it.
-- Items on the main lane of a track with takes are ordinary items, in no comp: where the
-  comp leaves the main lane heard they are selected, moved (to other tracks too), copied,
-  trimmed, faded and deleted like any other.
-- With the Select tool a drag on a take's item in its lane row moves it: to another lane row
-  (the main row makes it an ordinary item, and an ordinary item dragged to a take lane
-  becomes a take), and in time once the pointer has gone a little way sideways. The comp goes
-  with it. `⌘` suspends snap, as everywhere.
-- Under the last take lane sits one empty row, not a lane. Dropping a take on it makes a new
-  take lane for it, in the same undo step; swiping there does nothing.
-- A take lane that loses its last item is removed.
-- In the top row a comp is one thing over its whole length: a click selects the comp, also
-  where the main lane is heard through it, and the Split, Glue, Erase and Mute tools work on
-  the comp with all its takes. In a lane row those tools work on the take under them.
-- A comp has its own level and fade-in and fade-out, laid over its takes' own, so a fade can
-  run across comp boundaries; main-lane items keep their own. They stay with the comp when
-  its takes are moved or trimmed, and are worked into the items when the track loses its
-  takes or is flattened: into the main lane's items that played whole inside the comp too,
-  since they were heard through it.
-- With `⌥` held at the press, the same drag of a take copies it: the original stays, the
-  copy goes where it is dropped (a lane, the empty row, another track), and the comp's
-  ranges are not changed, so nothing sounds different until the copy is swiped in. One undo
-  step, the copy selected.
-- A take dragged over another track goes there: onto a lane row of its takes, onto the empty
-  row under them (a lane of its own) or onto its own row (an ordinary item of its main lane).
-  Where the take was heard it is heard in the same way on the new track; the track it left
-  loses that part of its comp, and a lane it leaves empty goes.
-- A comp dragged in the top row to another track (or moved by tracks with *Move items*) goes
-  there with all its takes, one new lane at the bottom of the target for each lane its takes
-  were on, with the lane's name and mute. It keeps its id, level and fades, and its ranges
-  go with it. It lands as a swipe or a recording does: its ranges win over those of the
-  target where they overlap, the main lane under it stays as it is, a comp of the target it
-  comes over becomes one with it, and the target's takes are shown. The track it left keeps
-  the lanes other comps still use and loses the rest.
-- The comp's fades show faintly over its take rows as well, at its edges, whenever its fade
-  in the top row is shown; they have no handles there, and the takes' own waveforms are not
-  drawn faded.
-- Loop recording makes one take per pass. `T` shows or hides take lanes.
-- *Flatten comp* turns the comp into ordinary items on request, and only on request.
-- Comping works the same on MIDI takes (C-7): every gesture and action above does on
-  them what it does on audio. Where notes differ from sound (a boundary, the crossfade,
-  fades, flatten) is settled in §10, "Comping MIDI".
+**Not built yet.** The application still has the model before this one (a comp as an
+object over ranges that name a lane); see the roadmap. This section is the model agreed
+after four spikes (`spikes/`, of which `spikes/lanes` is this one), and what the
+application is to be brought to.
+
+**There is no comp.** A track has lanes, every recording is an ordinary item on a lane,
+and every item says for itself whether it plays. The track's own row shows the result.
+
+- **Lanes belong to the track** and run its whole length. A track always has at least
+  one. A lane has a name and a colour of its own and nothing else: its order means
+  nothing for what is heard, and there is no main lane. A lane that loses its last item
+  goes, and a track left with one lane folds.
+- **One flag.** An item plays or it does not: that is the item's mute, the same one the
+  Mute tool and `M` set on a track without takes. A take that was not chosen and an item
+  that was muted are the same thing.
+- **What plays** is the items of all lanes that play, as if they lay on one row. Where
+  two overlap in part they crossfade over the overlap, as two items on one lane do
+  (§8). Where one lies wholly inside another, the inner one is heard for its length and
+  the outer one comes back after it. Where nothing plays there is silence, whatever lies
+  muted beneath: nothing comes up to fill a gap.
+- **A recording lands on the first lane that is free there**, a new one at the bottom if
+  none is, and plays where it lies. What played there is cut at the recording's ends and
+  muted; muted pieces beneath it stay whole. A recording that overlaps nothing shares a
+  lane with what is there, so a track recorded once from start to end has one lane. A
+  copy, a paste, a drop from another track and a flatten land the same way.
+- **Choosing is cutting and unmuting.** With the Draw tool, a swipe along a lane makes
+  that lane play over the stretch: what played there on other lanes is cut at the
+  stretch's ends and muted, and every other lane is cut there too, so that afterwards
+  one click on any lane's piece switches that same stretch. A click with the Draw tool on
+  a piece (or `M` on a selected one) makes it play over its own length and cuts nothing
+  on its own lane. A choice only happens where the lane has something, so choosing never
+  makes silence.
+- **Cuts that say nothing heal.** After a choice, a cut inside the stretch goes where the
+  two pieces of a lane carry on from each other and differ in nothing (mute, level,
+  rate); a cut at the stretch's ends goes only when that holds on every lane cut there.
+  Choosing one take and then the first again leaves the lanes as they were. The Glue
+  tool on a piece that plays joins it to the pieces beside it on its lane that play and
+  carry on.
+- **A cut** is where two playing pieces touch or overlap. In the track's row the line
+  between them is one handle: a drag trims both, as far as both recordings reach, and the
+  muted pieces that were cut at the same place follow, so that a later click on one of
+  them still fits. `⌥`-drag away from the cut makes a crossfade: both pieces reach half
+  its length past the cut, an overlap like any other, with the shapes of §8. In a lane's
+  own row the same edge trims that piece alone.
+- **No crossfade is made unasked.** A cut is a hard cut, with the short ramp every item
+  edge has (§8). A playing piece that reaches less than `crossfade_max` past the end of a
+  stretch being chosen is taken for a crossfade's overhang: it is trimmed to the end
+  instead of cut, and the newly chosen piece takes that reach over.
+- **Everything else is the item's own**: move, trim, slip, stretch, split, fades, level,
+  copy, delete, to another lane or another track. None of them looks at the lanes or at
+  what plays elsewhere, except that an item that is moved or unmuted onto something that
+  plays lands as a recording does. Level and timing belong to the piece: choosing another
+  take for a word that was turned down does not turn the new one down.
+- **Pre-roll and post-roll** (above) are behind the edges of every recording, so a punch
+  has something to crossfade with, to move a cut into and to slip over.
+- **Loop recording** makes one take per pass: each pass overlaps the one before, so each
+  gets a lane, and the last complete pass plays.
+- **Hearing one lane** (`S` in the lane's header) plays all of that lane instead of what
+  plays, until it is switched off. It is not saved.
+- **In the window.** `T` shows or hides the lanes of the selected tracks; a recording
+  shows them when it adds a second lane, not before. The track's row shows what plays
+  over the track's whole height: in the track's colour while the lanes are hidden, in
+  each piece's lane colour while they are shown. Where nothing plays, what lies beneath
+  and could is drawn dim there, and can be selected and unmuted there. Slanted lines
+  behind the waveform mark where the lanes hold more than one piece, also while they are
+  hidden. Under the last lane sits one empty row: a piece dropped there gets a lane of
+  its own.
+- **A comp as a whole is a selection.** A rubber band from empty space takes what it
+  touches on the row and on every lane it crosses; `⌘A` in a track takes everything on
+  it; `S` with nothing selected cuts every lane at the playhead, for an exact edge. The
+  selection moves, copies, goes to another track and changes level as one.
+- **Flatten** (`item.flatten`) makes one item of what the selection played, in a file of
+  its own; the pieces and the muted pieces under them go. **Clean up**
+  (`lanes.clean_up`) deletes what does not play on the selected tracks and moves what
+  plays up to as few lanes as it fits on. Both are one undo step, and nothing else
+  deletes a take.
+- **Edit groups** (§8): a choice, a cut moved and a clean-up on one track of a group
+  happen on all of them, lane for lane, so a drum kit is comped as one.
+- **MIDI** is comped the same way (C-7); what differs for notes at a cut is in §10,
+  "Comping MIDI".
+
+**What this gives up**, knowingly: pieces multiply (a swipe cuts every lane twice, and
+healing only takes back cuts that say nothing); there is no level or fade for a comped
+stretch as a whole; and a recording and a choice cut items, which P2 otherwise forbids.
+The cuts are never a loss: every piece trims back out over what was recorded, and a cut
+between two pieces that carry on is taken back by the Glue tool.
+
+**Open**, to settle before or while it is built:
+
+1. *A move over what plays.* The spike crossfades over the whole overlap, however long.
+   Proposed here: up to `crossfade_max` it is a crossfade, beyond it the moved piece
+   lands as a recording does (what it covers is cut and muted, not trimmed away).
+2. *A double-click.* In the spike it chooses a piece (Select tool). In the application it
+   is the editor's, so choosing is the Draw tool's click and `M`.
+3. *A lane per recording* instead of the first free lane: more rows, but a lane is then
+   one take. Proposed: the first free lane, as in the spike.
 
 ### Capture
 
@@ -1181,6 +1201,11 @@ All editing is non-destructive: items are windows onto immutable source files.
   pitch = 38
   name = "Snare"
   ```
+- **Comping MIDI, once takes are lanes (§7).** What is settled below for a comp's
+  boundary holds for a cut, where one playing piece ends and another begins: the
+  outgoing piece's notes end there, the incoming one's controllers are chased, and the
+  pickup window is 20 ms at a hard cut and the overlap where the pieces crossfade.
+  Flatten merges the notes heard into one item.
 - **Comping MIDI (C-7), as built.** Takes and comps of MIDI are worked exactly as those of
   audio: recording and capture into takes, the swipe, boundaries dragged, the comp's
   level, trim and move, takes moved and copied among lanes, tracks and the "New take"

@@ -246,6 +246,27 @@ by hand afterwards.
 
 **Comps and fades, second round** (M2): done (C-8 take boundaries stay put, D-16 fades bend and the S-curve).
 
+**Takes as lanes, no comps** (M2): not started. Replaces "Takes and comping" above with
+the model of DESIGN §7 (R-5, C-1…C-9), agreed after the four spikes in `spikes/`. In
+steps, each leaving the check clean:
+
+1. *The model.* `Track::played` (audio and MIDI) is the unmuted items of all lanes, with
+   the crossfade of an overlap and the rule for one piece inside another. `comp[]`,
+   `comps[]`, a lane's mute and the main lane go, with their ops; the engine, the render,
+   freeze and the export read the new `played`. A new format; no migration (the projects
+   in the Ideas folder are converted by a script, once).
+2. *Landing and choosing.* A recording, a paste and a drop land on the first free lane and
+   cut and mute what played; swipe, click, heal, the overhang rule, a cut moved, a
+   crossfade at a cut, hearing one lane, flatten and clean up as actions, also across an
+   edit group. `comp.*` and `take.*` go. The spike's model tests and its random sessions
+   come over with `spikes/lanes/src/model.rs`.
+3. *The window.* The track's row draws what plays (track colour folded, lane colours
+   open), the dim pieces where nothing plays and the slanted lines; the Draw tool's swipe
+   and click, the cut's handle, the rubber band over lanes, drops on lanes, the empty row
+   and other tracks. The comp's row, level and fades go. The scenarios of
+   `spikes/SCENARIOS.md` become window tests.
+4. *MIDI at a cut* (§10) and loop recording, checked against the new model.
+
 **Later milestones**:
 
 - Done in M3, with the outputs and the monitor section: choosing the input and output

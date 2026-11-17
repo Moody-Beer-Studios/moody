@@ -98,6 +98,11 @@ Decisions:
 - **Sources are immutable.** Editing never rewrites an audio file.
 - **Takes are lanes, comps are ranges.** There is no operation in the model that splits an
   item as a side effect, so P2 is enforced by construction.
+  **To be replaced** (DESIGN §7, "Takes"): `comp[]` and `comps[]` go, and so do a lane's
+  mute and the main lane. What a track plays becomes the unmuted items of all its lanes
+  (`Track::played`, still the one place that says it, read by the engine, the render,
+  the window and the export). A recording and a choice of take then cut items at their
+  ends: the one exception to P2, and never a loss of audio.
 - **One timeline a project.** Arrangements (DESIGN §15) are lists of its sections, not
   timelines of their own: there is one set of tracks and one mix. The timeline's fields
   are the project's own, at the top of the document (format 5; the formats before it kept

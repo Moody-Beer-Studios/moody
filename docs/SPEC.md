@@ -58,7 +58,7 @@ marked *(UI)*.
 | R-2 | Pre-roll of N bars or seconds for all recording, default 2 bars | 2 |
 | R-3 | Punch in/out from the current range selection | 2 |
 | R-4 | Audio during pre-roll and a short post-roll is captured and recoverable by trimming the item outward | 2 |
-| R-5 | Recording over existing items creates a new take lane and leaves every existing item byte-identical in the document | 2 |
+| R-5 | Recording over existing items lands on a lane that is free there; what played is cut at the recording's ends and muted, and loses no audio: every piece trims back out | 2 |
 | R-6 | Loop recording creates one take per pass | 2 |
 | R-7 | Capture: retrieve the last ≥ 5 minutes of armed input, audio and MIDI | 4 |
 | R-8 | Input monitoring modes: off (default), tape-style, always | 2 |
@@ -69,13 +69,14 @@ marked *(UI)*.
 | Id | Requirement | M |
 |---|---|---|
 | C-1 | Take lanes shown / hidden per track and globally | 2 |
-| C-2 | Swipe on a take lane assigns that range of the comp to that take | 2 |
-| C-3 | Comp boundaries are draggable; dragging never moves audio | 2 |
-| C-4 | Boundary crossfade length and shape editable; default 20 ms equal-power | 2 |
-| C-5 | No action other than `comp.flatten` converts a comp into separate items | 2 |
-| C-6 | Takes can be renamed, reordered, muted, deleted, auditioned solo | 2 |
+| C-2 | A swipe on a lane makes that lane play over the stretch: what played there is cut and muted, and every lane is cut at the stretch's ends, so one click switches it afterwards | 2 |
+| C-3 | The cut between two playing pieces is draggable in the track's row; it trims both and the muted pieces cut there, and never moves audio | 2 |
+| C-4 | A crossfade at a cut is the overlap of the two pieces, its length and shape editable; none is made unasked | 2 |
+| C-5 | There is no comp object: what plays is the unmuted items of all lanes. Only `item.flatten` and `lanes.clean_up` delete takes | 2 |
+| C-6 | Lanes can be renamed and heard alone; a take is an item and is muted, moved (to another lane or track), copied and deleted as one | 2 |
 | C-7 | Comping works identically for MIDI | 5 |
-| C-8 | Moving a take's item leaves the comp boundaries where they are: the same ranges play, with the take's audio moved under them | 2 |
+| C-8 | Cuts that say nothing heal: choosing a take and then the first again leaves the lanes as they were | 2 |
+| C-9 | The track's row shows what plays, what lies muted where nothing plays, and where the lanes hold more than one piece | 2 |
 
 ## 6. Editing
 
