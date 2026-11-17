@@ -40,7 +40,7 @@ pub use project::{
     ProjectProps, Source, Timebase, Track, TrackProps, TrackSlot,
 };
 pub use section::{Section, region_at, section_rows};
-pub use takes::{Cut, Flat, Reach};
+pub use takes::{Cut, Flat, LANE_COLOURS, Reach};
 pub use tempo::{BPM_RANGE, Signature, TempoMap, TempoPoint};
 pub use visibility::VisibilitySet;
 pub use warp::{MARKER_GAP, STRETCH_RANGE, Warp, WarpMarker};

@@ -23,6 +23,10 @@ use crate::{Content, Fade, FadeShape, Item, ItemId, Lane, LaneId, PPQ, TempoMap,
 /// The shortest piece a choice leaves, and the nearest to an edge it cuts.
 pub const MIN_PIECE: f64 = 0.01;
 
+/// How many colours lanes are told apart by (`Lane::colour`): one fewer than the window's
+/// palette of track colours, which leaves out the one nearest the track's own.
+pub const LANE_COLOURS: usize = 5;
+
 /// Within this two edges are the same.
 pub const NEAR: f64 = 1e-6;
 
@@ -161,8 +165,48 @@ impl Track {
         while self.lanes.iter().any(|l| l.name == format!("Take {n}")) {
             n += 1;
         }
-        self.lanes.push(Lane::new(format!("Take {n}")));
+        self.lanes.push(Lane { colour: Some(self.free_colour()), ..Lane::new(format!("Take {n}")) });
         self.lanes.len() - 1
+    }
+
+    /// The colour lane `index` is drawn in, as a place in the palette of lane colours.
+    pub fn lane_colour(&self, index: usize) -> usize {
+        self.lanes.get(index).and_then(|l| l.colour).map_or(index % LANE_COLOURS, usize::from)
+    }
+
+    /// A colour for a new lane: the first that no lane of the track has, or the one after
+    /// the last lane's when all are taken, so that neighbours differ.
+    pub fn free_colour(&self) -> u8 {
+        let taken: Vec<usize> = (0..self.lanes.len()).map(|n| self.lane_colour(n)).collect();
+        let free = (0..LANE_COLOURS).find(|c| !taken.contains(c));
+        free.unwrap_or_else(|| (taken.last().copied().unwrap_or(0) + 1) % LANE_COLOURS) as u8
+    }
+
+    /// Where the lanes hold more than one piece, by start: there is something else to
+    /// choose there than what plays. The overlap of two playing pieces that crossfade does
+    /// not count, nor do clicks.
+    pub fn stacked(&self) -> Vec<(f64, f64)> {
+        let cuts = self.cuts();
+        let fades: Vec<(f64, f64)> =
+            cuts.iter().filter(|c| c.fade > NEAR).map(|c| (c.at - c.fade / 2.0, c.at + c.fade / 2.0)).collect();
+        let mut edges: Vec<(f64, i32)> =
+            self.items().filter(|i| !is_click(i)).flat_map(|i| [(i.start, 1), (i.end(), -1)]).collect();
+        edges.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut out: Vec<(f64, f64)> = Vec::new();
+        let (mut depth, mut from) = (0, 0.0);
+        for (t, step) in edges {
+            // Two deep inside a crossfade are the two pieces of it.
+            let crossfade = depth == 2 && fades.iter().any(|(a, b)| from >= a - NEAR && t <= b + NEAR);
+            if depth >= 2 && t - from > NEAR && !crossfade {
+                match out.last_mut().filter(|last| from - last.1 <= NEAR) {
+                    Some(last) => last.1 = t,
+                    None => out.push((from, t)),
+                }
+            }
+            depth += step;
+            from = t;
+        }
+        out
     }
 
     /// Cuts one item at `t`, when `t` is far enough inside it; the right half's id.

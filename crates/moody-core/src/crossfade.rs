@@ -105,6 +105,19 @@ fn selected_pairs(t: &Txn) -> Vec<Crossfade> {
         let Some((_, lane)) = t.project().lane(lane) else { continue };
         out.extend(lane.crossfades().into_iter().filter(|x| chosen.contains(&x.earlier) && chosen.contains(&x.later)));
     }
+    // And where two selected pieces that play on different lanes of a track overlap: the
+    // crossfade at a cut (DESIGN §7).
+    let mut tracks: Vec<moody_model::TrackId> = selected.iter().map(|p| p.track).collect();
+    tracks.dedup();
+    for track in tracks.iter().filter_map(|id| t.project().track(*id)) {
+        let both = |c: &moody_model::Cut| c.fade > OVERLAP_MIN && chosen.contains(&c.left) && chosen.contains(&c.right);
+        for cut in track.cuts().into_iter().filter(both) {
+            if !out.iter().any(|x| x.earlier == cut.left && x.later == cut.right) {
+                let (start, end) = (cut.at - cut.fade / 2.0, cut.at + cut.fade / 2.0);
+                out.push(Crossfade { earlier: cut.left, later: cut.right, start, end });
+            }
+        }
+    }
     out
 }
 

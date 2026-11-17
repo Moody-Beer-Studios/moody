@@ -241,8 +241,14 @@ pub fn standard() -> Vec<ActionDef> {
             t.view.range = Some((start, end));
             Ok(())
         }),
+        // With tracks selected, everything on them, on every lane: a comp as a whole
+        // (DESIGN §7). Where they hold nothing, or none is selected, everything there is.
         edit("select.all_items", "Select all items", TIMELINE, &[], always, |t, _| {
-            t.view.selection.items = t.items().into_iter().map(|p| p.item.id).collect();
+            let tracks = &t.view.selection.tracks;
+            let all = t.items();
+            let on: std::collections::BTreeSet<ItemId> =
+                all.iter().filter(|p| tracks.contains(&p.track)).map(|p| p.item.id).collect();
+            t.view.selection.items = if on.is_empty() { all.into_iter().map(|p| p.item.id).collect() } else { on };
             Ok(())
         }),
         edit("select.none", "Select nothing", TIMELINE, &[], always, |t, _| {
@@ -891,23 +897,31 @@ fn block_move(t: &Txn, items: &[Placed], args: &Args) -> (f64, i64, Shown) {
     (seconds, rows, shown)
 }
 
-/// The first lane of the track `rows` below the one `from` is on, in the rows shown. A
-/// folded folder's row is the folder's own track.
-fn lane_below(t: &Txn, shown: &Shown, from: TrackId, rows: i64) -> moody_model::LaneId {
+/// The lane `item` goes to on the track `rows` below the one `from` is on, in the rows
+/// shown: its first lane for a piece that plays, which then lands (`settle_move`), and
+/// for a muted one the first lane free where it lies, a new one if none is, so that it
+/// comes to lie under what plays and not over it. A folded folder's row is the folder's
+/// own track.
+fn lane_below(t: &mut Txn, shown: &Shown, from: TrackId, rows: i64, item: &Item) -> Result<LaneId, Error> {
     let target = shown.order[(shown.row(from) + rows) as usize];
-    t.project().track(target).expect("the track is in the project").lanes[0].id
+    match item.mute {
+        true => crate::takes::free_lane(t, target, item.start, item.end()),
+        false => Ok(t.project().track(target).expect("the track is in the project").lanes[0].id),
+    }
 }
 
 /// Moves the selection as one block: it stops when the first item reaches time zero or
 /// the outermost item reaches the first or last row. An item that comes to lie over
 /// something that plays lands there as a recording does (`crossfade::settle_move`).
 fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
-    let items = t.selected_items();
+    let mut items = t.selected_items();
     let placed = items.clone();
     let (seconds, rows, shown) = block_move(t, &items, args);
     if seconds == 0.0 && rows == 0 {
         return Ok(());
     }
+    // What plays first: the muted pieces find their lanes under it (`lane_below`).
+    items.sort_by_key(|p| p.item.mute);
     let mut moved = Vec::new();
     for p in items {
         let mut item = p.item;
@@ -916,7 +930,7 @@ fn move_by(t: &mut Txn, args: &Args) -> Result<(), Error> {
         if rows == 0 {
             t.apply(Op::SetItem(item))?;
         } else {
-            let lane = lane_below(t, &shown, p.track, rows);
+            let lane = lane_below(t, &shown, p.track, rows, &item)?;
             t.apply(Op::RemoveItem(item.id))?;
             t.apply(Op::InsertItem { lane, item })?;
         }
@@ -963,22 +977,33 @@ fn duplicate_to(t: &mut Txn, args: &Args) -> Result<(), Error> {
     if rows == 0 && args.flag("automation") {
         follow_items(t, &items, seconds, true)?;
     }
-    copy_selection(t, items, seconds, |t, p| if rows == 0 { p.lane } else { lane_below(t, &shown, p.track, rows) })
+    copy_selection(t, items, seconds, |t, p, copy| match rows {
+        0 => Ok(p.lane),
+        _ => lane_below(t, &shown, p.track, rows, copy),
+    })
 }
 
 /// Copies `items` (the selection) `seconds` later, each onto the lane `lane` gives, and
 /// selects the copies. A copy that plays lands as a recording does where it comes to lie
 /// over something that plays.
-fn copy_selection(t: &mut Txn, items: Vec<Placed>, seconds: f64, lane: impl Fn(&Txn, &Placed) -> LaneId) -> Result<(), Error> {
+fn copy_selection(
+    t: &mut Txn,
+    items: Vec<Placed>,
+    seconds: f64,
+    lane: impl Fn(&mut Txn, &Placed, &Item) -> Result<LaneId, Error>,
+) -> Result<(), Error> {
     t.view.selection.items.clear();
     let mut copies = Vec::new();
+    // What plays first: on another track the muted pieces find their lanes under it.
+    let mut items = items;
+    items.sort_by_key(|p| p.item.mute);
     for p in items {
         let mut copy = p.item.clone();
         copy.id = ItemId::new();
         copy.start += seconds;
         copies.push((copy.id, None));
         t.view.selection.items.insert(copy.id);
-        let lane = lane(t, &p);
+        let lane = lane(t, &p, &copy)?;
         t.apply(Op::InsertItem { lane, item: copy })?;
     }
     let max = t.view.crossfade_max;
@@ -1090,7 +1115,7 @@ fn duplicate(t: &mut Txn, args: &Args) -> Result<(), Error> {
     if args.flag("automation") {
         follow_items(t, &items, end - start, true)?;
     }
-    copy_selection(t, items, end - start, |_, p| p.lane)
+    copy_selection(t, items, end - start, |_, p, _| Ok(p.lane))
 }
 
 /// The `at_bar` argument as a bar counted from 0: as given, or the cursor's bar.

@@ -325,6 +325,54 @@ fn midi_takes_are_chosen_and_healed_as_audio_is() {
     assert_eq!(s.shape(), [[(0.0, 8.0, false)], [(0.0, 8.0, true)]], "the cuts that say nothing healed");
 }
 
+#[test]
+fn what_lies_muted_where_nothing_plays_is_what_the_row_shows_dim() {
+    let mut s = guitar();
+    assert_eq!(s.track.beneath(None), [], "something plays everywhere");
+    // The fix at bars 11-12 is muted: nothing plays there, and the long take beneath could.
+    let fix = s.track.lanes[1].items.iter().find(|i| i.start >= bar(11.0)).unwrap().id;
+    s.track.lanes.iter_mut().flat_map(|l| l.items.iter_mut()).find(|i| i.id == fix).unwrap().mute = true;
+    let dim: Vec<(usize, f64, f64)> =
+        s.track.beneath(None).iter().map(|p| (s.track.lane_of(p.item.id).unwrap(), p.item.start, p.item.end())).collect();
+    assert_eq!(dim, [(0, bar(11.0), bar(13.0))], "the first lane's piece, and not the fix under it again");
+    assert!(s.track.beneath(None).iter().all(|p| p.item.mute));
+    let lane = s.track.lanes[1].id;
+    assert_eq!(s.track.beneath(Some(lane)), [], "a lane heard alone is all the row shows");
+}
+
+#[test]
+fn the_lanes_are_stacked_where_they_hold_more_than_one_piece_but_for_a_crossfade() {
+    let mut s = guitar();
+    assert_eq!(s.track.stacked(), [(bar(5.0), bar(7.0)), (bar(11.0), bar(13.0))]);
+    // A crossfade at a cut is two pieces deep, and no choice.
+    let mut one = Session::new();
+    one.record(bar(1.0), bar(3.0));
+    one.record(bar(3.0), bar(5.0));
+    let cut = one.track.cuts()[0];
+    one.with(|track, reach| track.set_cut_fade(cut.left, cut.right, 0.1, reach));
+    assert_eq!(one.track.stacked(), []);
+    // Beside a stack, the half of it that reaches out from the stack adds nothing to it.
+    let cut = *s.track.cuts().iter().find(|c| (c.at - bar(5.0)).abs() < NEAR).unwrap();
+    s.with(|track, reach| track.set_cut_fade(cut.left, cut.right, 0.1, reach));
+    assert_eq!(s.track.stacked(), [(bar(5.0), bar(7.0)), (bar(11.0), bar(13.0))]);
+}
+
+#[test]
+fn a_new_lane_takes_a_colour_no_other_lane_of_the_track_has_and_keeps_it() {
+    let mut s = vocal();
+    let colours = |t: &Track| (0..t.lanes.len()).map(|n| t.lane_colour(n)).collect::<Vec<_>>();
+    assert_eq!(colours(&s.track), [0, 1, 2, 3, 4]);
+    // A lane that goes takes its colour with it; the others keep theirs, and the next
+    // lane takes the one that came free.
+    s.track.lanes.remove(1);
+    assert_eq!(colours(&s.track), [0, 2, 3, 4]);
+    s.track.add_lane();
+    assert_eq!(colours(&s.track), [0, 2, 3, 4, 1]);
+    // With all taken, the one after its neighbour's.
+    s.track.add_lane();
+    assert_eq!(colours(&s.track), [0, 2, 3, 4, 1, 2]);
+}
+
 /// A small generator, so that a failure can be played again.
 struct Rng(u64);
 

@@ -151,13 +151,18 @@ pub struct Input {
 pub struct Lane {
     pub id: LaneId,
     pub name: String,
+    /// Its place in the window's palette of lane colours, given when the lane is added so
+    /// that it differs from the track's other lanes, and kept when lanes move or go. None
+    /// on the lane a track starts with: its place among the lanes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<u8>,
     /// Kept sorted by start, then id, so the file order is stable.
     pub items: Vec<Item>,
 }
 
 impl Lane {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { id: LaneId::new(), name: name.into(), items: Vec::new() }
+        Self { id: LaneId::new(), name: name.into(), colour: None, items: Vec::new() }
     }
 }
 

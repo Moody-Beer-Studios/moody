@@ -226,6 +226,32 @@ impl Track {
         row(self.sounding(audition)).into_iter().map(|r| Piece { lane: r.lane, item: r.item }).collect()
     }
 
+    /// What lies muted where nothing plays, and could play there (DESIGN §7): the parts of
+    /// muted items that no playing piece and no muted piece of an earlier lane covers, each
+    /// as the item cut to that part and still muted, by start. Nothing while `audition`
+    /// has one of the track's lanes heard alone, and no clicks.
+    pub fn beneath(&self, audition: Option<LaneId>) -> Vec<Piece> {
+        if audition.is_some_and(|a| self.lane(a).is_some()) {
+            return Vec::new();
+        }
+        let click = |i: &Item| matches!(i.content, Content::Click(_));
+        let mut covered: Vec<(f64, f64)> = self.items().filter(|i| !i.mute && !click(i)).map(|i| (i.start, i.end())).collect();
+        let mut out = Vec::new();
+        for lane in &self.lanes {
+            for item in lane.items.iter().filter(|i| i.mute && !click(i)) {
+                let mut free = vec![(item.start, item.end())];
+                for (a, b) in &covered {
+                    let parts = free.into_iter().flat_map(|(s, e)| [(s, e.min(*a)), (s.max(*b), e)]);
+                    free = parts.filter(|(s, e)| e - s > OVERLAP_MIN).collect();
+                }
+                out.extend(free.into_iter().map(|(s, e)| Piece { lane: lane.id, item: clipped(item, s, e) }));
+                covered.push((item.start, item.end()));
+            }
+        }
+        out.sort_by(|a, b| a.item.start.total_cmp(&b.item.start).then(a.item.id.cmp(&b.item.id)));
+        out
+    }
+
     /// As `played`, with nothing heard from `from` to `until` (to the end when `None`): the
     /// track is being recorded over. A piece cut there runs half a short fade past the cut.
     pub fn played_silent(&self, audition: Option<LaneId>, from: f64, until: Option<f64>) -> Vec<Piece> {

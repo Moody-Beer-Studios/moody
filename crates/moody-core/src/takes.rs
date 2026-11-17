@@ -7,7 +7,7 @@
 use crate::Error;
 use crate::actions::{ActionDef, GLOBAL, TIMELINE, always, edit, has_tracks};
 use crate::args::{Args, Param};
-use crate::session::{Session, Txn};
+use crate::session::{Placed, Session, Txn};
 use moody_model::takes::Reach;
 use moody_model::{Fade, FadeShape, Item, ItemId, Lane, LaneId, Op, SourceId, Track, TrackId};
 use std::collections::HashMap;
@@ -35,9 +35,13 @@ pub(crate) fn actions() -> Vec<ActionDef> {
     ];
     const MOVE_ITEM: &[Param] = &[
         Param::text("item", "An item's id", None),
-        Param::text("lane", "The lane it goes to, of any track; \"new\" a new lane at the bottom", None),
+        Param::text(
+            "lane",
+            "The lane it goes to, of any track; \"new\" a new lane at the bottom, \"free\" the first lane free where it lands",
+            None,
+        ),
         Param::num("seconds", "Distance in seconds; negative is earlier", Some(0.0)),
-        Param::text("track", "With \"new\": the track that gets the lane; empty is the item's own", Some("")),
+        Param::text("track", "With \"new\" or \"free\": the track that has the lane; empty is the item's own", Some("")),
     ];
     const RENAME: &[Param] = &[Param::text("lane", "A lane's id", None), Param::text("name", "The new name", None)];
     const MOVE: &[Param] = &[Param::text("lane", "A lane's id", None), Param::num("by", "Places to move; negative is up", None)];
@@ -247,15 +251,16 @@ pub(crate) fn fade_of(fade: Fade, len: f64, shape: Option<FadeShape>, bend: Opti
 
 /// The lane an item goes to by the `lane` argument, and the track that has it. `"new"`
 /// makes a lane at the bottom of the `track` argument's track, or of `own` when there is
-/// none.
-fn target_lane(t: &mut Txn, args: &Args, own: TrackId) -> Result<(TrackId, LaneId), Error> {
+/// none; `"free"` is the first lane of that track with nothing between `start` and `end`,
+/// where the item will lie, and a new one if none is: where a recording lands (R-5).
+fn target_lane(t: &mut Txn, args: &Args, own: TrackId, (start, end): (f64, f64)) -> Result<(TrackId, LaneId), Error> {
     let lane = args.text("lane");
-    if lane == "new" {
+    if lane == "new" || lane == "free" {
         let track = match args.text("track") {
             "" => own,
             _ => track_arg(t, args)?.id,
         };
-        return Ok((track, new_lane(t, track)?));
+        return Ok((track, if lane == "new" { new_lane(t, track)? } else { free_lane(t, track, start, end)? }));
     }
     let to: LaneId = lane.parse().map_err(|_| Error::Refused(format!("\"{lane}\" is not a lane id")))?;
     let (track, _) = t.project().lane(to).ok_or_else(|| Error::Refused(format!("there is no lane {to}")))?;
@@ -263,36 +268,86 @@ fn target_lane(t: &mut Txn, args: &Args, own: TrackId) -> Result<(TrackId, LaneI
 }
 
 /// Moves one item to another lane, of its track or another, and by `seconds` in time; or,
-/// with `copy`, puts a copy of it there, which is selected alone. It stays what it was: a
+/// with `copy`, puts a copy of it there, which is selected. It stays what it was: a
 /// piece that plays, plays where it lands, and what played there is cut at its ends and
 /// muted, as under a recording; a muted piece changes nothing that is heard. A lane it
 /// leaves empty goes. `"new"` as the lane puts it on a lane of its own, added below the
 /// others.
+///
+/// When the item is one of several selected, those of its track go with it as one block
+/// (DESIGN §7): as far in time, and each as many lanes below or above the lane it goes to
+/// as it was below or above its own, on new lanes where the track has too few below, and
+/// on the first lane free where it lies when there are too few above.
 fn move_item(t: &mut Txn, args: &Args, copy: bool) -> Result<(), Error> {
     let (track, item) = item_arg(t, args, "item")?;
     let from = t.project().item(item.id).expect("it was just found").lane.id;
-    let by = args.num("seconds").max(-item.start);
+    let chosen = &t.view.selection.items;
+    let along = |p: &Placed| p.track == track && p.item.id != item.id && chosen.contains(&p.item.id);
+    let with: Vec<Placed> = match chosen.contains(&item.id) {
+        true => t.items().into_iter().filter(along).collect(),
+        false => Vec::new(),
+    };
+    let earliest = with.iter().map(|p| p.item.start).fold(item.start, f64::min);
+    let by = args.num("seconds").max(-earliest);
     if !by.is_finite() {
         return Err(Error::Refused("a move is a number of seconds".into()));
     }
-    let (target, to) = target_lane(t, args, track)?;
-    let mut moved = Item { start: item.start + by, ..item.clone() };
-    if copy {
-        moved.id = ItemId::new();
-        t.view.selection.items = [moved.id].into();
-        t.apply(Op::InsertItem { lane: to, item: moved.clone() })?;
-    } else if to == from {
-        if by == 0.0 {
-            return Ok(());
-        }
-        t.apply(Op::SetItem(moved.clone()))?;
-    } else {
-        t.apply(Op::RemoveItem(item.id))?;
-        t.apply(Op::InsertItem { lane: to, item: moved.clone() })?;
+    let (target, to) = target_lane(t, args, track, (item.start + by, item.end() + by))?;
+    if !copy && to == from && by == 0.0 {
+        return Ok(());
     }
-    if !moved.mute {
-        let max = t.view.crossfade_max;
-        on_track(t, target, max, |track, reach| track.play_here(moved.id, &[], reach))?;
+    // Where each goes: the item first, so that the lanes the others need come under its own.
+    let index = |t: &Txn, track: TrackId, lane: LaneId| {
+        t.project().track(track).and_then(|found| found.lanes.iter().position(|l| l.id == lane)).unwrap_or(0) as i64
+    };
+    let (own, base) = (index(t, track, from), index(t, target, to));
+    let mut going = vec![(item.clone(), from, Some(to))];
+    for p in with {
+        let place = base + index(t, track, p.lane) - own;
+        while t.project().track(target).is_some_and(|found| found.lanes.len() as i64 <= place) {
+            new_lane(t, target)?;
+        }
+        let lanes = &t.project().track(target).expect("its lanes were just counted").lanes;
+        going.push((p.item, p.lane, (place >= 0).then(|| lanes[place as usize].id)));
+    }
+    // Those with no lane above to go to find room once the others lie where they go.
+    going.sort_by_key(|(_, _, to)| to.is_none());
+    if copy {
+        t.view.selection.items.clear();
+    }
+    let mut landed = Vec::new();
+    for (item, from, to) in going {
+        let mut moved = Item { start: item.start + by, ..item.clone() };
+        let to = match to {
+            Some(lane) => lane,
+            None => {
+                if !copy {
+                    t.apply(Op::RemoveItem(item.id))?;
+                }
+                let lane = free_lane(t, target, moved.start, moved.end())?;
+                if !copy {
+                    t.apply(Op::InsertItem { lane: from, item: item.clone() })?;
+                }
+                lane
+            }
+        };
+        if copy {
+            moved.id = ItemId::new();
+            t.view.selection.items.insert(moved.id);
+            t.apply(Op::InsertItem { lane: to, item: moved.clone() })?;
+        } else if to == from {
+            t.apply(Op::SetItem(moved.clone()))?;
+        } else {
+            t.apply(Op::RemoveItem(item.id))?;
+            t.apply(Op::InsertItem { lane: to, item: moved.clone() })?;
+        }
+        landed.push((moved.id, moved.mute));
+    }
+    // What went together leaves each other alone.
+    let ids: Vec<ItemId> = landed.iter().map(|(id, _)| *id).collect();
+    let max = t.view.crossfade_max;
+    for (id, _) in landed.iter().filter(|(_, mute)| !mute) {
+        on_track(t, target, max, |track, reach| track.play_here(*id, &ids, reach))?;
     }
     Ok(())
 }
@@ -307,6 +362,17 @@ fn move_lane(t: &mut Txn, args: &Args) -> Result<(), Error> {
     t.apply(Op::MoveLane { id: lane.id, index: to })
 }
 
+/// The first lane of `track` with nothing between `a` and `b`, or a new one at the bottom.
+pub(crate) fn free_lane(t: &mut Txn, track: TrackId, a: f64, b: f64) -> Result<LaneId, Error> {
+    const NEAR: f64 = 1e-6;
+    let found = t.project().track(track).ok_or_else(|| Error::Refused(format!("there is no track {track}")))?;
+    let free = |l: &&Lane| !l.items.iter().any(|i| i.start < b - NEAR && i.end() > a + NEAR);
+    match found.lanes.iter().find(free) {
+        Some(lane) => Ok(lane.id),
+        None => new_lane(t, track),
+    }
+}
+
 /// A new, empty lane at the bottom of `track`, named after its place.
 fn new_lane(t: &mut Txn, track: TrackId) -> Result<LaneId, Error> {
     let found = t.project().track(track).ok_or_else(|| Error::Refused(format!("there is no track {track}")))?;
@@ -314,7 +380,7 @@ fn new_lane(t: &mut Txn, track: TrackId) -> Result<LaneId, Error> {
     while found.lanes.iter().any(|l| l.name == format!("Take {n}")) {
         n += 1;
     }
-    let lane = Lane::new(format!("Take {n}"));
+    let lane = Lane { colour: Some(found.free_colour()), ..Lane::new(format!("Take {n}")) };
     let id = lane.id;
     t.apply(Op::InsertLane { track, index: found.lanes.len(), lane })?;
     Ok(id)

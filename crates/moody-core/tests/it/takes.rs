@@ -346,6 +346,100 @@ fn a_split_with_nothing_selected_cuts_every_lane_and_a_duplicated_track_has_lane
     assert!(ids(copy).iter().all(|l| !ids(id).contains(l)));
 }
 
+/// A second track under the first, empty.
+fn second_track(s: &mut Session) -> TrackId {
+    let track = Track::new("Double");
+    let id = track.id;
+    s.edit("Add", |t| t.apply(Op::InsertTrack { slot: TrackSlot { parent: Parent::Root, index: 1 }, track })).unwrap();
+    s.take_changes();
+    id
+}
+
+#[test]
+fn the_selected_pieces_go_with_the_one_that_is_moved_to_a_lane_each_as_far_from_it_as_it_was() {
+    let (mut s, id, [_, under, _], take) = punched();
+    let other = second_track(&mut s);
+    s.view_mut().selection.items = [under, take].into();
+    // In time on its own lane: both go, and the take cuts what it comes to lie over.
+    let args = json!({ "item": take.to_string(), "lane": lane(&s, id, 1), "seconds": 1.0 });
+    step(&mut s, "lane.move_item", args);
+    assert_eq!(shape(&s, id)[0], [(0.0, 3.0, true), (4.0, 6.0, false), (5.0, 6.0, false), (6.0, 10.0, true)]);
+    assert_eq!(shape(&s, id)[1], [(4.0, 6.0, true)]);
+    assert!(s.undo());
+    // To the first lane free on another track: the piece of the lane above the take's
+    // goes to the lane above, which is the first, and the take to one made under it.
+    let args = json!({ "item": under.to_string(), "lane": "free", "track": other.to_string() });
+    step(&mut s, "lane.move_item", args);
+    assert_eq!(shape(&s, other), [vec![(3.0, 5.0, false)], vec![(3.0, 5.0, true)]]);
+    assert_eq!(shape(&s, id), [vec![(0.0, 3.0, true), (5.0, 10.0, true)]], "the lane they left empty went");
+    assert_eq!(s.view().selection.items, [under, take].into());
+    assert!(s.undo());
+    // Copies of both, which are what is selected then.
+    let args = json!({ "item": take.to_string(), "lane": "free", "track": other.to_string() });
+    step(&mut s, "lane.copy_item", args);
+    let lanes = [vec![(3.0, 5.0, true)], vec![(3.0, 5.0, false)]];
+    assert_eq!(shape(&s, other), lanes, "there is no lane above the first: the piece from above finds room under it");
+    assert_eq!(s.view().selection.items.len(), 2);
+    assert!(!s.view().selection.items.contains(&take));
+    // One that is not selected goes alone.
+    s.view_mut().selection.items = [under].into();
+    s.run("lane.move_item", json!({ "item": take.to_string(), "lane": "new" })).unwrap();
+    assert_eq!(shape(&s, id)[0][1], (3.0, 5.0, false));
+}
+
+#[test]
+fn a_muted_piece_moved_to_another_track_with_the_selection_lies_under_what_plays_there() {
+    let (mut s, id, [_, under, _], take) = punched();
+    let other = second_track(&mut s);
+    s.view_mut().selection.items = [under, take].into();
+    step(&mut s, "item.move_by", json!({ "seconds": 0.0, "tracks": 1 }));
+    assert_eq!(shape(&s, other), [vec![(3.0, 5.0, true)], vec![(3.0, 5.0, false)]]);
+    assert_eq!(heard(&s, other), [(3.0, 5.0, 0)]);
+    assert_eq!(track(&s, id).lanes.len(), 1);
+    // And a copy of both back.
+    step(&mut s, "item.duplicate_to", json!({ "seconds": 0.0, "tracks": -1 }));
+    assert_eq!(shape(&s, id), [vec![(0.0, 3.0, true), (3.0, 5.0, true), (5.0, 10.0, true)], vec![(3.0, 5.0, false)]]);
+}
+
+#[test]
+fn select_all_takes_what_is_on_the_selected_tracks_and_a_crossfade_at_a_cut_takes_a_shape() {
+    let (mut s, id, [first, ..], take) = punched();
+    let other = second_track(&mut s);
+    let extra = Item::new(track(&s, id).lanes[0].items[0].source().unwrap(), 0.0, 1.0, 0.0);
+    let to = track(&s, other).lanes[0].id;
+    s.edit("Add", |t| t.apply(Op::InsertItem { lane: to, item: extra.clone() })).unwrap();
+    s.view_mut().selection.tracks = [id].into();
+    s.run("select.all_items", Value::Null).unwrap();
+    assert_eq!(s.view().selection.items.len(), 4, "every lane's pieces, muted too, and not the other track's");
+    s.view_mut().selection.tracks = [other].into();
+    s.run("select.all_items", Value::Null).unwrap();
+    assert_eq!(s.view().selection.items, [extra.id].into());
+    s.view_mut().selection.tracks.clear();
+    s.run("select.all_items", Value::Null).unwrap();
+    assert_eq!(s.view().selection.items.len(), 5, "with no track selected, everything");
+    // The crossfade of two pieces on different lanes is one, to the crossfade actions.
+    s.run("lanes.set_cut_fade", json!({ "left": first.to_string(), "right": take.to_string(), "seconds": 0.2 })).unwrap();
+    s.view_mut().selection.items = [first, take].into();
+    step(&mut s, "crossfade.set_shape", json!({ "shape": "linear" }));
+    let played = track(&s, id).played(None);
+    assert_eq!((played[0].item.fade_out.shape, played[1].item.fade_in.shape), (FadeShape::Linear, FadeShape::Linear));
+    step(&mut s, "crossfade.set_length", json!({ "seconds": 0.1 }));
+    assert!((track(&s, id).cuts()[0].fade - 0.1).abs() < 1e-9);
+}
+
+#[test]
+fn a_new_lane_has_a_colour_of_its_own_which_is_kept_with_the_project() {
+    let (mut s, id, ..) = punched();
+    record(&mut s, id, 3.0, 5.0);
+    let colours = |s: &Session| track(s, id).lanes.iter().map(|l| l.colour).collect::<Vec<_>>();
+    assert_eq!(colours(&s), [None, Some(1), Some(2)]);
+    let take = track(&s, id).lanes[1].items[0].id;
+    s.run("lane.move_item", json!({ "item": take.to_string(), "lane": "new" })).unwrap();
+    assert_eq!(colours(&s), [None, Some(2), Some(3)], "the lane that went took its colour with it, and the others keep theirs");
+    let text = s.project().to_json();
+    assert_eq!(Project::from_json(&text).unwrap(), *s.project());
+}
+
 #[test]
 fn a_frozen_track_refuses_a_recording_and_a_choice() {
     let (mut s, id, [_, under, _], _) = punched();
