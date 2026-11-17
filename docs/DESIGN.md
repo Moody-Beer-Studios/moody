@@ -428,7 +428,7 @@ and every item says for itself whether it plays. The track's own row shows the r
   that lane play over the stretch: what played there on other lanes is cut at the
   stretch's ends and muted, and every other lane is cut there too, so that afterwards
   one click on any lane's piece switches that same stretch. A click with the Draw tool on
-  a piece (or `M` on a selected one) makes it play over its own length and cuts nothing
+  a piece (or `⌥`-double-click with the Select tool, or `M` on a selected one) makes it play over its own length and cuts nothing
   on its own lane. A choice only happens where the lane has something, so choosing never
   makes silence.
 - **Cuts that say nothing heal.** After a choice, a cut inside the stretch goes where the
@@ -486,15 +486,16 @@ stretch as a whole; and a recording and a choice cut items, which P2 otherwise f
 The cuts are never a loss: every piece trims back out over what was recorded, and a cut
 between two pieces that carry on is taken back by the Glue tool.
 
-**Open**, to settle before or while it is built:
+**Settled after the spikes:**
 
-1. *A move over what plays.* The spike crossfades over the whole overlap, however long.
-   Proposed here: up to `crossfade_max` it is a crossfade, beyond it the moved piece
-   lands as a recording does (what it covers is cut and muted, not trimmed away).
-2. *A double-click.* In the spike it chooses a piece (Select tool). In the application it
-   is the editor's, so choosing is the Draw tool's click and `M`.
-3. *A lane per recording* instead of the first free lane: more rows, but a lane is then
-   one take. Proposed: the first free lane, as in the spike.
+- *A move over what plays.* Up to `crossfade_max` the overlap is a crossfade; beyond it
+  the moved piece lands as a recording does: what it covers is cut and muted, not
+  trimmed away. (The spike crossfaded over the whole overlap.)
+- *A double-click* is the editor's. `⌥`-double-click with the Select tool chooses a
+  piece, as the Draw tool's click and `M` do; on a piece that plays already it glues it
+  to the pieces beside it that carry on.
+- *The first free lane*, not a lane per recording: lanes run the song's whole length, so
+  fewer rows is worth more than a lane being one take.
 
 ### Capture
 
