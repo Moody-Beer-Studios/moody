@@ -60,7 +60,7 @@ One window, four zones. See the *Arrange* artboard.
   **Every panel keeps to the zone's room.** It lays out inside the rect it is given, at
   any height down to the least (273 points: what the shortest mixer strip needs, §11), and
   a list that does not fit — the mixer's strips and fx panels, Render's matrix, settings,
-  names and jobs, the Audio panel's devices, the Click panel's bars, the Media panel's
+  names and jobs, the Click panel's bars, the Media panel's
   files — scrolls under the wheel or a trackpad, with a thin bar that says where it is.
   All of them scroll the same way (`scroll.rs`): a whole line, strip or bar at a time. The
   scroll stops at the start of the line nearest, or as far as it goes so that the last is
@@ -70,8 +70,14 @@ One window, four zones. See the *Arrange* artboard.
   (`tests/it/zone.rs`, `Rig::texts_cut_in_lower_zone`).
 - **Status line** — current context, device and rate, source-rate summary, CPU.
   **As built (M4).** Notices in the record colour first, then what the last action said,
-  then problems with the config files, then the standing state (device, input, capture
-  held, undo, timings), which gives way with "…" at the right edge when the line is full,
+  then problems with the config files, then the standing state in short pieces: the
+  output ("Speakers 48 kHz · 3%": name, rate, load; xruns only when there are any, in the
+  record colour), the input once it is open ("in: Mic -43 dB": name and level; its rate
+  only when it is not the output's; "latency not measured" until it is), the capture
+  held, the last undo step. A click on the output's or the input's piece opens the
+  settings window on *Audio* (§12), where the rest is told: channels, buffer, the round
+  trip, what a frame costs. The standing state gives way at the right edge when the line
+  is full, its last piece first and with "…",
   so a message is never pushed out of the window.
 
 **A lost device** (E-7) pauses the transport where the audio stopped. A recording in
@@ -1124,8 +1130,8 @@ All editing is non-destructive: items are windows onto immutable source files.
   MIDI need no audio input. **Capture** (`⇧R`) keeps the last `capture_minutes` of what the
   armed MIDI tracks hear, each stretch (a run of the transport, or a stand at the
   playhead) from its first message to just past its last.
-- The **Audio panel** lists the MIDI ports, inputs then outputs, a filled dot on the
-  inputs heard; they are opened (all of them) once a track takes MIDI.
+- The settings window's **Audio** lists the MIDI ports, inputs then outputs; they are
+  opened (all of them) once a track takes MIDI.
 - Not yet: notes drawn while they are recorded. (The editors, comping, hardware out,
   device maps, controller lanes and export are the sections below.)
 - **As built (I-7).** MIDI export is in the Render panel and the File menu (§13, "MIDI
@@ -1696,20 +1702,21 @@ section, on the master's outputs only, and light the strip's name band while one
 This machine's (`settings.json`), never the document's, no undo step, never rendered.
 Hosted plug-ins are not offered there (their state would have to be kept per machine).
 
-**Audio devices** (`audio.panel`, *Audio devices…* in the Transport menu, a panel of the
-lower zone): the output devices and the input devices as lists ("System default" first,
-then each with its channel count, a filled dot on the one in use, the chosen one lit), the
-sample rate and the buffer size as rows of buttons ("Own" is the device's), and lines
-saying what plays, what records, and why either is not the one chosen. Also from the
+**Audio devices** (`audio.panel`, *Audio devices…* in the Transport menu) opens the
+settings window on *Audio* (§12): the output and the input device, the sample rate and the
+buffer size, each a list ("System default" or the device's own first, then each device
+with its channel count and "in use"), over lines saying what plays and what records now;
+why either is not the one chosen is said under the choice. It was a panel of the lower
+zone until the window had the same. Also from the
 palette (`audio.choose_output`, `audio.choose_input`, `audio.set_rate`, `audio.set_buffer`).
 The choice is this machine's and is remembered, and so are the rate and buffer each output
 device was last used at, which come back with it. A real device is opened off the window's
-thread: the panel says "Opening the output…" meanwhile. A device chosen that fails to open
+thread: the window says "Opening…" meanwhile. A device chosen that fails to open
 gives way to the system's default and is not tried again until it is chosen again or goes
 and comes back; one that is not connected does the same, and Moody goes back to it, paused,
 when it is plugged in again. Changing the device while playing plays on, on the new device;
-while recording it is refused. Input monitoring stays a setting and stays off by default;
-the panel says how it is set.
+while recording it is refused. Input monitoring stays a setting (*Recording*) and stays
+off by default.
 
 ## 12. Actions, palette, keys, settings
 
@@ -1768,7 +1775,12 @@ the panel says how it is set.
     then moves the highlight to the first line found there; the search stays. A setting
     is found by its name, its key or the words of its explanation, a line of Audio or
     Project also by the other names of its command, and all of a place by its name
-    ("audio").
+    ("audio"). The search is stricter than the palette's: every word typed must stand
+    somewhere as typed, letter after letter (the palette takes letters in their order,
+    which found "rate" in "Group tracks recorded together"). Best first: a word that
+    starts a word of the name, then one elsewhere in the name, then in the id, then one
+    that starts a word of another name or of the explanation ("rate" is not found in
+    "calibrate").
   - *The sections* list every setting of the registry, each in one: its name, its key as
     written in the file, its explanation in full, and its value in a control that fits it.
     A setting of a few values shows them all side by side, the current one lit, and takes
@@ -1778,19 +1790,25 @@ the panel says how it is set.
     differs from its default has a dot before its name, says what the default is, and has
     a *Reset* beside it (`⌘R`). The sections are the window's alone: `settings.toml` stays
     flat, in the order it was written in.
-  - *Audio* is this machine's (`settings.json`, never `settings.toml` or the project): the
+  - *Audio* is this machine's (`settings.json`, never `settings.toml` or the project).
+    First **Now**, which only tells and is read again while the place shows: what plays
+    (device, rate, outputs, buffer), the load and the xruns, what is recorded from (device,
+    rate, inputs, level, the round trip once measured) and the window's own cost
+    (`ui … ms` a frame, `start … ms`). The status line has the short of it, and a click
+    there comes here (§3). Then **Devices**: the
     output device, the input device, the sample rate, the buffer size, the measured
     round-trip latency with *Measure*, and the MIDI inputs and outputs, which are listed
-    and not chosen (a track takes every port, or the one its input menu names). The
-    device lines say what plays and records now, with what the status line says of a
-    device that is not the one chosen. A click or Enter on a value opens a list under it
+    and not chosen (a track takes every port, or the one its input menu names). Under
+    the output device is what the status line says of a device that is not the one
+    chosen; under the input device, that it is not connected. A click or Enter on a value opens a list under it
     (`↑` `↓`, Enter, a click; Escape closes it), which is the list the palette gives for
     the line's command, written small beside its name (`audio.choose_output`,
     `audio.choose_input`, `audio.set_rate`, `audio.set_buffer`, `audio.measure_latency`),
     and choosing runs that command: there is one way of opening a device. *Reset* puts
     back the system's default or the device's own. What the status line says of it (a
     device that would not open, the latency measured) is said at the window's foot too.
-    The lower zone's Audio panel stays as it was and shows the same.
+    `audio.panel` (*Audio devices…*) opens the window here; the lower zone has no Audio
+    panel any more.
   - *Project* is what the document holds as settings of the project rather than as its
     content: its name and folder (told, with *Reveal*), its sample rate
     (`project.set_rate`: the rate it is rendered at when a render names no other; left to

@@ -424,7 +424,8 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
 - The monitor section (X-8, first part): Dim, Mono, Swap, Mute and a monitor level on a
   strip beside the master, machine settings, never rendered.
 - Choosing the output and input device, the rate and the buffer in the app (the Audio
-  panel, `audio.panel`, and the palette), remembered per machine with each device's rate
+  panel, `audio.panel`, since moved into the settings window, and the palette), remembered
+  per machine with each device's rate
   and buffer; real devices opened off the window's thread; a device that fails or goes
   falls back to the default and says so.
 - Click patterns per bar (M-5): accents, levels, silent clicks and a split per bar, kept by
@@ -1273,8 +1274,15 @@ master and tracks at the top of the document (format 5; older formats are not re
   commands), *Keys*, and *Project* (name, folder, sample rate with the new
   `project.set_rate`, master outputs: undo steps, saved with the project). The search goes
   across all of them (DESIGN §12). Left: per-project overrides of user settings are not
-  decided; the lower zone's Audio panel shows the same as *Audio* and may go; measuring
-  latency from the window was not tried with real devices.
+  decided; measuring latency from the window was not tried with real devices.
+- Done: the settings window's search is strict (every word as typed, names before ids
+  before explanations): "rate" finds 6 lines, not 67 keys. The status line is short: the
+  output and the input a piece each, xruns only when there are any, `ui … ms` and
+  `start … ms` gone from it; a click on either piece opens the settings window on *Audio*,
+  whose new **Now** group tells the rest. The lower zone's Audio panel is gone and
+  `audio.panel` opens the window on *Audio* (DESIGN §3, §12). Left: xruns were only seen
+  from the simulated device; the pieces' hover and the level's movement want real hands
+  and a real input.
 - Done on macOS: *Settings…* in the application menu and a Help menu registered with the
   system for its menu search (A-14). The menus as built were read back from the running
   app; the search field and `⌘?` themselves are the system's and were not tried by hand
