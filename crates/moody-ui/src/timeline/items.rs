@@ -234,7 +234,8 @@ impl App {
                 match track.has_takes() {
                     // What plays, and what shows dim where nothing does.
                     true => {
-                        let shown = track.played(None).into_iter().chain(track.beneath(None));
+                        let alone = self.alone_on(track);
+                        let shown = track.played(alone).into_iter().chain(track.beneath(alone));
                         items.extend(shown.filter(|p| across(&p.item)).map(|p| p.item.id));
                     }
                     false => items.extend(track.lanes[0].items.iter().filter(|i| across(i)).map(|i| i.id)),

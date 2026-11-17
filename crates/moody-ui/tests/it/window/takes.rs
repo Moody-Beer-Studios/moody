@@ -610,3 +610,21 @@ fn an_item_dragged_over_one_that_plays_opens_the_lanes_when_it_is_let_go_and_not
     assert_eq!(rig.app.layout().rows_height, height + 3.0 * rig.app.layout().sub_h, "let go, the lanes show");
     assert_eq!(rig.heard(0), [(0.0, 2.0, 0), (2.0, 6.0, 1)]);
 }
+
+#[test]
+fn a_press_on_the_row_finds_the_piece_of_the_lane_that_is_heard_alone() {
+    let mut rig = punched("takes-alone-press");
+    let (under, take) = (rig.tracks()[0].lanes[0].items[1].id, rig.lane_item(1).id);
+    rig.click(rig.at(2.0, 0, 0.5), NONE);
+    assert_eq!(rig.selected_items(), [take].into(), "what plays");
+    // Take 1 alone: the row draws all of it, so its muted middle is what is under the pointer.
+    rig.click(rig.in_take_head(0, "S"), NONE);
+    rig.wait(1.0);
+    rig.click(rig.at(2.0, 0, 0.5), NONE);
+    assert_eq!(rig.selected_items(), [under].into());
+    // No cut is drawn there, so a drag on where one was moves nothing of the cut.
+    let before = rig.shape(0);
+    rig.wait(1.0);
+    rig.drag(rig.at(1.0, 0, 0.5), rig.at(1.0, 0, 0.5) + vec2(0.0, 2.0), NONE);
+    assert_eq!(rig.shape(0), before);
+}

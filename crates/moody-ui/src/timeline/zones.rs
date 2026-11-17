@@ -127,13 +127,15 @@ impl App {
         let track = self.session.project().track(rows.get(row)?.0)?;
         let (top, h) = self.track_rows().get(row).map(|r| (r.top, r.h))?;
         let t = self.time_of(lanes, p.x);
+        // What the row draws is what a press finds: a lane heard alone, all of it.
+        let alone = self.alone_on(track);
         let item = match track.has_takes() {
             true => {
-                let piece = track.played(None).into_iter().rfind(|p| t >= p.item.start && t < p.item.end());
+                let piece = track.played(alone).into_iter().rfind(|p| t >= p.item.start && t < p.item.end());
                 let Some(piece) = piece else {
                     // A muted piece shown dim where nothing plays: its edges there may not
                     // be its own, so only its body is taken.
-                    let dim = track.beneath(None).into_iter().find(|p| t >= p.item.start && t < p.item.end())?;
+                    let dim = track.beneath(alone).into_iter().find(|p| t >= p.item.start && t < p.item.end())?;
                     return Some(Hit { item: dim.item.id, zone: Zone::Body });
                 };
                 track.items().find(|it| it.id == piece.item.id)?
@@ -183,6 +185,10 @@ impl App {
             let (x, half) = (self.x_of(lanes, c.at), (c.fade * 0.5 * self.pps) as f32);
             ((p.x - x).abs() - half).max(0.0)
         };
+        // A lane heard alone draws no cuts, so none is taken.
+        if self.alone_on(track).is_some() {
+            return None;
+        }
         let cuts = track.cuts();
         let nearest = cuts.iter().min_by(|a, b| off(a).total_cmp(&off(b)))?;
         (off(nearest) <= CUT_R).then_some(*nearest)
