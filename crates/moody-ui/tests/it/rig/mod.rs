@@ -505,6 +505,12 @@ impl Rig {
         self.click(pos, NONE);
     }
 
+    /// `⌥`-double-click: what names a section in place.
+    pub fn name_click(&mut self, pos: Pos2) {
+        self.click(pos, ALT);
+        self.click(pos, ALT);
+    }
+
     pub fn sections(&self) -> Vec<moody_model::Section> {
         self.app.session().project().props.sections.clone()
     }

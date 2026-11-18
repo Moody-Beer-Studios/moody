@@ -138,3 +138,30 @@ fn capture_keeps_what_armed_tracks_heard_where_it_was_played_and_not_twice() {
     engine.set_midi_capture(300.0, vec![]);
     assert!(engine.capture_midi().is_empty());
 }
+
+#[test]
+fn a_note_sounded_from_the_window_plays_for_its_length_and_is_not_recorded() {
+    // Not armed: the Editor's notes are heard whatever the track listens to.
+    let song = Song::new();
+    let mut engine = engine(&song);
+    engine.advance(0.05);
+    engine.record_midi(vec![(song.track, MidiIn::default())]);
+    engine.try_note(song.track, 0, 69, 100, 0.1);
+    let x = left(&engine.advance_heard(0.3));
+    let at = onset(&x, 0).expect("heard");
+    assert!(at < 512, "at the next buffer: {at}");
+    let f = crate::midi::frequency(&x, at + 100, at + 4000);
+    assert!((f - hz(69)).abs() < 0.1, "{f}");
+    assert!(x[RATE as usize / 5..].iter().all(|s| *s == 0.0), "it ends after its length");
+    assert_eq!(song.heard.sounding.load(std::sync::atomic::Ordering::Relaxed), 0);
+    // Another on the same track ends the one before it as it begins.
+    engine.try_note(song.track, 0, 60, 100, 5.0);
+    engine.advance(0.05);
+    engine.try_note(song.track, 0, 62, 100, 5.0);
+    let x = left(&engine.advance_heard(0.1));
+    assert_eq!(song.heard.sounding.load(std::sync::atomic::Ordering::Relaxed), 1);
+    let f = crate::midi::frequency(&x, 2000, 4400);
+    assert!((f - hz(62)).abs() < 0.5, "{f}");
+    let takes = engine.finish_midi(0.0, 1.0);
+    assert!(takes.iter().all(|t| t.notes.is_empty()), "nothing of it is recorded");
+}

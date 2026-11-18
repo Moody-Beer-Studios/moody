@@ -237,7 +237,7 @@ impl App {
             | Press::AutoDraw { at, .. }
             | Press::AutoRange { at, .. }
             | Press::AutoBend { at, .. }
-            | Press::AutoEmpty { at }
+            | Press::AutoEmpty { at, .. }
             | Press::Warp { at, .. } => both(at),
             // In the ruler, which does not scroll down.
             Press::Range { at, .. } => at.x = x(at.x),

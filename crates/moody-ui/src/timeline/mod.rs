@@ -179,11 +179,13 @@ pub(crate) enum Press {
         moved: bool,
         release: Release,
     },
-    /// A press on an automation lane with the Draw tool: the stroke drawn so far.
+    /// A press on an automation lane with the Draw tool, or with `⌥` and the Select tool:
+    /// the stroke drawn so far as the hand went, in order of time, and where it last was.
     AutoDraw {
         lane: AutoId,
         at: Pos2,
         stroke: Vec<AutoPoint>,
+        last: f64,
         moved: bool,
     },
     /// A press inside the time range on an automation lane with the Range tool: its
@@ -205,9 +207,15 @@ pub(crate) enum Press {
         up: f64,
         moved: bool,
     },
-    /// A press on an automation lane where there is no point, with the Select tool.
+    /// A press on an automation lane where there is no point, with the Select tool: a
+    /// click, or a rubber band over the lane's points; `base` is what was selected at the
+    /// press, which it adds to with `add`.
     AutoEmpty {
+        lane: AutoId,
         at: Pos2,
+        base: std::collections::BTreeSet<usize>,
+        add: bool,
+        moved: bool,
     },
     /// A press on an item with the Stretch tool (D-10): `orig` is the item as it was.
     Warp {

@@ -1258,6 +1258,15 @@ impl Engine {
         self.midi.sent()
     }
 
+    /// Sounds a note on `track`'s instrument (or the port it plays to) for `secs`, as one
+    /// clicked in the Editor is heard: it is not recorded, and the note sounded there
+    /// before it ends as this one begins. Nothing without a device.
+    pub fn try_note(&mut self, track: TrackId, ch: u8, pitch: u8, vel: u8, secs: f64) {
+        let Some(rate) = self.rate() else { return };
+        let frames = (secs.clamp(0.02, 10.0) * rate as f64) as u32;
+        self.control.send(Cmd::Try { track: crate::midi::track_key(track), bytes: [0x90 | (ch & 15), pitch & 127, vel], frames });
+    }
+
     /// The MIDI ports there are, as last listed: none before `open_midi`.
     pub fn midi_ports(&self) -> &crate::midi_io::MidiPorts {
         &self.midi.ports

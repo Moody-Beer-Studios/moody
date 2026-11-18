@@ -125,6 +125,13 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         number 16.0 to 260.0, 72.0
     ),
     setting!(
+        "Playback",
+        "hear_edits",
+        "Hear notes as they are edited",
+        "Whether a note sounds when it is clicked, drawn or moved to another pitch in the Editor",
+        one of &["on", "off"], "on"
+    ),
+    setting!(
         "Recording",
         "arm_selected",
         "Arm the selected tracks",

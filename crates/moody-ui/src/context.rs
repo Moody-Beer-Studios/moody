@@ -156,6 +156,8 @@ const SECTION: &[&str] = &[
     "section.rename",
     "section.set_colour",
     "-",
+    "range.from_section",
+    "-",
     "section.move_earlier",
     "section.move_later",
     "section.duplicate",

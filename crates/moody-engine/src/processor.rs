@@ -40,6 +40,12 @@ pub enum Cmd {
     Listen(Listen),
     /// The live MIDI input, or `None` once its ports are closed (`midi.rs`).
     MidiIn(Option<Box<crate::midi::LiveIn>>),
+    /// A note sounded from the window on a track (`midi::track_key`), for so many frames.
+    Try {
+        track: u64,
+        bytes: [u8; 3],
+        frames: u32,
+    },
 }
 
 /// The monitor section as the audio thread applies it to the master's outputs, and to
@@ -424,6 +430,7 @@ impl Processor {
                         let _ = self.retired.push(Garbage::MidiIn(old));
                     }
                 }
+                Cmd::Try { track, bytes, frames } => self.midi.try_note(track, bytes, frames),
             }
         }
     }

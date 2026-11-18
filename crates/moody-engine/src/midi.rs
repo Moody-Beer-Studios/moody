@@ -48,6 +48,13 @@ pub(crate) struct PlanMidi {
     pub hash: u64,
     /// What it hears of the live input, while armed.
     pub thru: Option<MidiIn>,
+    /// `track_key` of its track: whom a note sounded from the window is for.
+    pub track: u64,
+}
+
+/// What tells a track apart on the audio thread.
+pub(crate) fn track_key(track: moody_model::TrackId) -> u64 {
+    crate::midi_out::port_key(&track.to_string())
 }
 
 /// A track's hardware output as the audio thread knows it.
@@ -150,7 +157,7 @@ pub(crate) fn plan(
         }
     }
     let thru = track.props.midi_in.clone().filter(|_| track.props.armed && track.props.freeze.is_none());
-    Some(PlanMidi { instrument, port, events, hash, thru })
+    Some(PlanMidi { instrument, port, events, hash, thru, track: track_key(track.id) })
 }
 
 /// The transport as a plug-in is told it at `secs`.
@@ -218,6 +225,19 @@ struct Sounding {
     gone: bool,
 }
 
+/// A note sounded from the window (one clicked or moved in the Editor): on at the next
+/// block its track is mixed, off `left` frames on. It is neither recorded nor captured.
+struct Tried {
+    track: u64,
+    ch: u8,
+    pitch: u8,
+    vel: u8,
+    left: u32,
+    on: bool,
+}
+
+/// Notes sounded from the window at a time, at most.
+const TRIED: usize = 16;
 /// Instruments whose notes are followed; more are played but not followed.
 const MOST: usize = 128;
 /// Messages to an instrument in one block, at most.
@@ -233,6 +253,7 @@ pub(crate) struct MidiRt {
     heard: rtrb::Producer<Heard>,
     live: Vec<(u16, [u8; 3])>,
     sounding: Vec<Sounding>,
+    tried: Vec<Tried>,
     buf: Vec<MidiEvent>,
     chase: Box<[u16; 16 * CHASE]>,
     /// A start, stop, seek or loop since the last block was mixed.
@@ -259,6 +280,7 @@ impl MidiRt {
             heard,
             live: Vec::with_capacity(LIVE),
             sounding: Vec::with_capacity(MOST),
+            tried: Vec::with_capacity(TRIED),
             buf: Vec::with_capacity(EVENTS),
             chase: Box::new([u16::MAX; 16 * CHASE]),
             jump: true,
@@ -292,6 +314,24 @@ impl MidiRt {
             s.flush_live = false;
         }
         sounding.retain(|s| !s.gone);
+    }
+
+    /// Sounds a note on `track`'s instrument for `frames`, from the next block; the note
+    /// the window sounded there before ends then, so that a run of them never piles up.
+    pub(crate) fn try_note(&mut self, track: u64, bytes: [u8; 3], frames: u32) {
+        for t in self.tried.iter_mut().filter(|t| t.track == track) {
+            t.left = 0;
+        }
+        if self.tried.len() < TRIED {
+            self.tried.push(Tried {
+                track,
+                ch: bytes[0] & 15,
+                pitch: bytes[1] & 127,
+                vel: bytes[2].clamp(1, 127),
+                left: frames,
+                on: false,
+            });
+        }
     }
 
     /// The transport jumped or started or stopped: what the plan started ends.
@@ -383,6 +423,8 @@ impl MidiRt {
             }
         }
         self.sounding.retain(|s| s.key != 0);
+        // A track that is gone, or has nothing to play through, takes its notes with it.
+        self.tried.retain(|t| new.tracks.iter().any(|track| track.midi.as_ref().is_some_and(|m| m.track == t.track)));
     }
 
     /// The messages for `midi`'s instrument (the instance `key`) in a block of `n` frames
@@ -442,7 +484,7 @@ impl MidiRt {
         until: f64,
         jumped: bool,
     ) -> std::ops::Range<usize> {
-        let Self { buf, live, input, chase, sounding, .. } = self;
+        let Self { buf, live, input, chase, sounding, tried, .. } = self;
         buf.clear();
         let ports = input.as_ref().map(|i| i.ports.as_slice()).unwrap_or(&[]);
         let port = to.map_or(0, |p| p.port);
@@ -483,6 +525,19 @@ impl MidiRt {
             }
         }
         let thru = thru_from..buf.len();
+        // What the window sounds, at the block's start: the ends first, so that a pitch
+        // sounded again is played again.
+        for t in tried.iter().filter(|t| t.track == midi.track && t.on && t.left == 0) {
+            buf.push(MidiEvent::note_off(0, to.map_or(t.ch, |p| p.channel), t.pitch, 0));
+        }
+        tried.retain(|t| t.track != midi.track || t.left > 0);
+        for t in tried.iter_mut().filter(|t| t.track == midi.track) {
+            if !t.on && buf.len() < EVENTS {
+                buf.push(MidiEvent { frame: 0, bytes: [0x90 | to.map_or(t.ch, |p| p.channel), t.pitch, t.vel] });
+                t.on = true;
+            }
+            t.left = t.left.saturating_sub(n as u32);
+        }
         if playing {
             let end = v(until);
             for e in &midi.events[first..] {

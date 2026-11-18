@@ -2086,6 +2086,7 @@ impl App {
             for (id, args) in run {
                 let args = if context == Context::MidiEditor { self.editor_key_args(&id, args) } else { Some(args) };
                 let Some(args) = args else { continue };
+                let pitched = args.get("pitch").and_then(Value::as_f64).is_some_and(|by| by != 0.0);
                 match self.range_key_refused(&id) {
                     Some(why) => self.message = why,
                     None => self.run_command(&id, args),
@@ -2093,6 +2094,13 @@ impl App {
                 // The copies may be past what the Editor shows, in an item just lengthened.
                 if context == Context::MidiEditor && matches!(id.as_str(), "note.duplicate" | "note.paste") {
                     self.editor_reveal_selected();
+                }
+                // A key that moved notes to another pitch: the first of them is heard there.
+                if context == Context::MidiEditor && id == "note.move" && pitched {
+                    let first = self.session.view().selection.notes.iter().next().copied();
+                    if let Some((item, n)) = first {
+                        self.hear_note_of(item, n);
+                    }
                 }
             }
         }

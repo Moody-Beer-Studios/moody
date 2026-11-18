@@ -159,11 +159,11 @@ fn dragging_a_section_edge_resizes_it_as_one_undo_step_and_its_body_within_itsel
 }
 
 #[test]
-fn double_clicking_a_section_renames_it_in_place() {
+fn option_double_clicking_a_section_renames_it_in_place() {
     let mut rig = Rig::with_section("section-rename");
-    rig.click(rig.in_sections(10.0), NONE);
+    rig.click(rig.in_sections(10.0), ALT);
     assert_eq!(rig.app.lane_text(), None, "one click only picks it");
-    rig.click(rig.in_sections(10.0), NONE);
+    rig.click(rig.in_sections(10.0), ALT);
     assert_eq!(rig.app.lane_text(), Some("Section 1"));
 
     // Typing goes to the name: M would otherwise mute the items.
@@ -180,10 +180,30 @@ fn double_clicking_a_section_renames_it_in_place() {
     assert_eq!(rig.sections()[0].name, "Section 1");
 
     rig.wait(1.0);
-    rig.double_click(rig.in_sections(10.0));
+    rig.click(rig.in_sections(10.0), ALT);
+    rig.click(rig.in_sections(10.0), ALT);
     rig.text("X");
     rig.key(Key::Escape, NONE);
     assert_eq!((rig.app.lane_text(), rig.sections()[0].name.as_str()), (None, "Section 1"));
+}
+
+#[test]
+fn a_click_on_a_section_leaves_the_playhead_and_a_double_click_sets_the_range_to_it() {
+    let mut rig = Rig::with_section("section-range");
+    let section = rig.sections()[0].clone();
+    rig.playhead_to(1.0);
+    rig.wait(1.0);
+    rig.click(rig.in_sections(10.0), NONE);
+    assert_eq!(rig.cursor(), 1.0, "the playhead stays");
+    assert_eq!(rig.app.session().view().range, None);
+    rig.wait(1.0);
+    rig.double_click(rig.in_sections(10.0));
+    assert_eq!(rig.app.session().view().range, Some((section.start, section.end())));
+    assert_eq!((rig.cursor(), rig.app.lane_text()), (1.0, None), "nothing else: no name to type, the playhead where it was");
+    // The action, for the section it is given, and from the section's menu.
+    rig.app.session_mut().run("range.clear", serde_json::Value::Null).unwrap();
+    rig.app.session_mut().run("range.from_section", serde_json::json!({ "id": section.id.to_string() })).unwrap();
+    assert_eq!(rig.app.session().view().range, Some((section.start, section.end())));
 }
 
 #[test]
@@ -297,10 +317,10 @@ fn alt_brackets_jump_between_sections_and_markers() {
 fn a_single_click_in_the_sections_and_tempo_lanes_moves_the_playhead_and_a_double_click_does_not() {
     let mut rig = Rig::with_section("lane-click");
     rig.playhead_to(1.0);
-    // On the section (4 s for 8 bars): it is picked as before, and the playhead goes there.
+    // On the section (4 s for 8 bars): it is picked, and the playhead stays.
     rig.wait(1.0);
     rig.click(rig.in_sections(6.0), NONE);
-    assert_eq!(rig.cursor(), 6.0);
+    assert_eq!(rig.cursor(), 1.0);
     rig.key(Key::Backspace, NONE);
     assert_eq!(rig.sections().len(), 0, "the section under the click was still the one picked");
     let l = rig.app.layout();
@@ -565,13 +585,13 @@ fn a_section_is_added_inside_another_from_the_range_and_by_a_double_click_in_the
     assert_eq!(span(&rig, "Section 3"), (14.0, 6.0));
     assert_eq!(rig.section_rows(), 2, "beside Section 2, in its row");
     assert_eq!(rig.section_rect("Section 3").top(), rig.section_rect("Section 2").top());
-    // A double click on the one inside renames that one.
+    // An ⌥-double-click on the one inside renames that one.
     rig.wait(1.0);
-    rig.double_click(rig.in_section_row(10.0, 1));
+    rig.name_click(rig.in_section_row(10.0, 1));
     assert_eq!(rig.app.lane_text(), Some("Section 2"));
     rig.key(Key::Escape, NONE);
     rig.wait(1.0);
-    rig.double_click(rig.in_section_row(10.0, 0));
+    rig.name_click(rig.in_section_row(10.0, 0));
     assert_eq!(rig.app.lane_text(), Some("Section 1"));
 }
 
@@ -604,7 +624,7 @@ fn a_marker_over_overlapping_sections_is_grabbed_by_its_flag_and_by_its_pole_in_
 #[test]
 fn a_long_name_is_cut_off_at_the_end_of_its_section() {
     let mut rig = two_sections("section-name-clip");
-    rig.double_click(rig.in_sections(1.0));
+    rig.name_click(rig.in_sections(1.0));
     rig.key(Key::Backspace, CMD);
     rig.text("A name much longer than the two bars it is given");
     rig.key(Key::Enter, NONE);
@@ -725,12 +745,12 @@ fn the_draw_tool_adds_a_tempo_point_at_the_bar_and_the_tempo_under_the_pointer()
 #[test]
 fn a_value_in_a_lane_opens_selected_so_typing_replaces_it_and_an_arrow_keeps_it() {
     let mut rig = Rig::with_section("lane-selected");
-    rig.double_click(rig.in_sections(10.0));
+    rig.name_click(rig.in_sections(10.0));
     rig.text("Verse");
     assert_eq!(rig.app.lane_text(), Some("Verse"));
     rig.key(Key::Escape, NONE);
     rig.wait(1.0);
-    rig.double_click(rig.in_sections(10.0));
+    rig.name_click(rig.in_sections(10.0));
     rig.key(Key::ArrowRight, NONE);
     rig.text("!");
     assert_eq!(rig.app.lane_text(), Some("Section 1!"));

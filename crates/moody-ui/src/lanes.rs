@@ -624,6 +624,7 @@ impl App {
             return;
         }
         let pick = found.map(|(pick, _)| pick);
+        let region = matches!(pick, Some(Pick::Section(id)) if self.sections().iter().any(|s| s.id == id && !s.is_marker()));
         let double = self.lane.last.as_ref().is_some_and(|last| {
             last.kind == kind && last.pick == pick && (last.at - p).length() < 6.0 && now - last.time < DOUBLE_CLICK
         });
@@ -634,6 +635,8 @@ impl App {
         self.lane.place = None;
         match before {
             Some(cursor) => self.act("cursor.set", json!({ "seconds": cursor })),
+            // A click on a region picks it and leaves the playhead where it is.
+            None if region => {}
             None => {
                 let at = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
                 self.lane.place = Some(at);
@@ -641,6 +644,10 @@ impl App {
         }
         self.lane.picked = pick;
         match (found, double) {
+            // A double click on a region sets the range to it; with ⌥ it names it.
+            (Some((Pick::Section(id), _)), true) if region && !alt => {
+                self.act("range.from_section", json!({ "id": id.to_string() }));
+            }
             (Some((pick, _)), true) => {
                 if let Some(text) = self.edit_text(pick) {
                     self.lane.edit = Some(Edit { pick, text: TextField::selected(text), held: None });

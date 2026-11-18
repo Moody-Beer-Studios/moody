@@ -422,6 +422,11 @@ impl App {
         }
     }
 
+    /// The points of lane `id` that are selected, in order.
+    pub fn auto_points_selected(&self, id: AutoId) -> Vec<usize> {
+        self.auto_selected(id).into_iter().collect()
+    }
+
     /// The points selected in lane `id`.
     pub(crate) fn auto_selected(&self, id: AutoId) -> BTreeSet<usize> {
         // An undo may have taken points away since they were picked.

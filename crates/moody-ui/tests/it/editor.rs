@@ -1195,3 +1195,63 @@ fn command_d_on_hits_that_fill_the_item_lengthens_it_and_shows_the_copies() {
     rig.frame(vec![], NONE);
     assert_eq!((rig.notes_of(id).len(), rig.items(1)[0].len), (2 * hits, 2.0 * BAR));
 }
+
+#[test]
+fn a_note_is_heard_when_it_is_clicked_and_at_each_pitch_a_drag_or_an_arrow_takes_it_to() {
+    let (mut rig, id) = keys("editor-hear", chords());
+    rig.click(rig.on_note(0), NONE);
+    assert_eq!(rig.app.sounded(), [60], "the note clicked");
+    // A drag sounds each pitch it comes to, once; along the time it is silent.
+    let from = rig.in_editor(0.25, 60);
+    rig.press(from, NONE);
+    rig.move_to(rig.in_editor(0.75, 60), NONE);
+    rig.move_to(rig.in_editor(0.75, 61), NONE);
+    rig.move_to(rig.in_editor(0.80, 61), NONE);
+    rig.move_to(rig.in_editor(0.80, 62), NONE);
+    rig.release(rig.in_editor(0.80, 62), NONE);
+    assert_eq!(rig.app.sounded(), [60, 60, 61, 62]);
+    // The arrows too, and not a nudge along the time.
+    rig.key(Key::ArrowUp, NONE);
+    rig.key(Key::ArrowDown, SHIFT);
+    rig.key(Key::ArrowRight, NONE);
+    assert_eq!(rig.app.sounded()[4..], [63, 51]);
+    assert!(rig.notes_of(id).iter().any(|n| n.2 == 51), "{:?}", rig.notes_of(id));
+    // A note drawn is heard, and a key of the keyboard pressed.
+    rig.key(Key::Num7, NONE);
+    rig.click(rig.in_editor(3.0 * BAR + 0.01, 72), NONE);
+    assert_eq!(rig.app.sounded().last(), Some(&72));
+    let key = rig.editor().row(65).unwrap().key.center();
+    rig.click(key, NONE);
+    assert_eq!(rig.app.sounded().last(), Some(&65));
+}
+
+#[test]
+fn option_on_empty_space_draws_a_note_with_the_select_tool_and_still_copies_on_a_note() {
+    let (mut rig, id) = keys("editor-option-draw", chords());
+    rig.click(rig.in_editor(3.0 * BAR + 0.01, 72), ALT);
+    assert_eq!(rig.notes_of(id).len(), 13);
+    assert!(rig.notes_of(id).iter().any(|n| n.0 == 12 * PPQ && n.2 == 72), "{:?}", rig.notes_of(id));
+    assert_eq!(rig.undo_title().as_deref(), Some("Add a note"));
+    // A drag sets its length, as with the Draw tool.
+    rig.drag(rig.in_editor(2.0 + 0.01, 70), rig.in_editor(4.0, 70), ALT);
+    assert!(rig.notes_of(id).contains(&(4 * PPQ, 4 * PPQ, 70, 100)), "{:?}", rig.notes_of(id));
+    // On a note ⌥ copies it, as before.
+    rig.click(rig.on_note(0), NONE);
+    rig.drag(rig.in_editor(0.25, 60), rig.in_editor(0.25 + 3.0 * BAR, 69), ALT);
+    assert_eq!(rig.undo_title().as_deref(), Some("Duplicate notes"));
+    // Without ⌥ a click on empty space draws nothing.
+    let before = rig.notes_of(id).len();
+    rig.click(rig.in_editor(3.0 * BAR + 0.01, 66), NONE);
+    assert_eq!(rig.notes_of(id).len(), before);
+}
+
+#[test]
+fn option_paints_a_hit_in_the_drum_grid_with_the_select_tool() {
+    let clip = Clip::new(vec![Note::new(0, PPQ / 4, 36, 100)], vec![]);
+    let (mut rig, id) = keys("editor-option-paint", clip);
+    rig.click(rig.editor().grid.unwrap().center(), NONE);
+    rig.click(rig.in_editor(2.0 + 0.01, 42), ALT);
+    assert!(rig.notes_of(id).iter().any(|n| n.0 == 4 * PPQ && n.2 == 42), "{:?}", rig.notes_of(id));
+    assert_eq!(rig.app.sounded().last(), Some(&42), "and it is heard");
+    assert_eq!(rig.undo_title().as_deref(), Some("Add notes"));
+}

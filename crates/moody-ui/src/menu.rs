@@ -55,7 +55,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         &[
             &["edit.undo", "edit.redo"],
             &["select.all_items", "select.none"],
-            &["range.set", "range.clear", "range.toggle", "range.from_selection"],
+            &["range.set", "range.clear", "range.toggle", "range.from_selection", "range.from_section"],
             &["range.cut", "range.copy", "range.paste", "range.delete_time", "range.insert_silence", "range.duplicate"],
         ],
     ),

@@ -1019,8 +1019,14 @@ All editing is non-destructive: items are windows onto immutable source files.
   tall as a take's, under the take rows and the empty one, with a quieter header that names
   it and says its value at the playhead in the control's terms ("−6.0 dB", "L30", the
   plug-in's own text). With the Select tool a click picks a point (`⇧` adds, `⌘` after the
-  press), a drag moves the points picked in time and value, and Backspace deletes them; the
-  Draw tool adds a point with a click and draws a stretch with a drag; the Erase tool deletes
+  press), a drag moves the points picked in time and value, a drag from empty space is a
+  rubber band over the lane's points (`⇧`/`⌘` adds), and Backspace deletes them; the
+  Draw tool adds a point with a click and draws a stretch with a drag, either way along
+  the time: the stretch gets a point on each grid line the hand passed (`⌘`: wherever it
+  went), less those a straight line between the others gives back within a point and a
+  half on screen, so a ramp is its two ends and a curve a handful of points. `⌥` with the
+  Select tool draws as the Draw tool does, except on the curve between two points, where
+  it bends. The Erase tool deletes
   the point it is on; the Range tool drags the automation inside the time range, the range
   with it. While a point is dragged or a stretch drawn its value is written beside it. Each
   of these is one undo step.
@@ -1077,6 +1083,9 @@ All editing is non-destructive: items are windows onto immutable source files.
   a point holding both, as in Reaper, was weighed and not chosen.
 - **Sections track** holds named, coloured regions (Intro, Verse…) and plain markers.
   Dragging a section moves that part of the song on every track; `⌥` drag duplicates it.
+  A click on a region picks it and leaves the playhead where it is; a double click sets
+  the time range to it (*Set range to section*, `range.from_section`, also in its menu),
+  and `⌥`-double-click names it in place. A marker is still named by a double click.
 
   **As built (D-6).** A region dragged by its body takes its time with everything in it
   (Range operations, §8). While it is dragged, a line in the accent colour down through the
@@ -1288,8 +1297,13 @@ All editing is non-destructive: items are windows onto immutable source files.
 - **The piano roll**: a keyboard down the left, each C named (middle C, 60, is C4); black
   keys' rows darker, an octave line at each C; notes as bars, the accent stronger the
   harder they are played, the selected ones outlined. A click on a key selects the notes
-  of its pitch (`⇧` adds). Clicking a key does not sound it: an audition path to an
-  unarmed track's instrument would need a new engine message, left for later.
+  of its pitch (`⇧` adds) and sounds it.
+- **Notes are heard as they are edited** (setting `hear_edits`, on): a note sounds through
+  its track's instrument, armed or not, when it is clicked, when it is drawn, and at each
+  pitch a drag or the arrows take it to (the note taken hold of, or the first of those
+  selected); a move along the time is silent. It lasts as long as the note, a little
+  under a second at most, the one before it ends as it begins, and none of it is recorded
+  or captured.
 - **Tools** apply as in the timeline. Select: a click selects (`⇧`/`⌘` adds or takes
   out), a drag from empty space is a rubber band, a click there lets go of the notes and
   places the playhead; a drag on a note moves the selected notes in time (snapped) and
@@ -1297,7 +1311,9 @@ All editing is non-destructive: items are windows onto immutable source files.
   the pointer says the pitch (or drum) and where (bar.beat.sixteenth). `⇧` double-click
   selects every note of that pitch from the clicked one to the item's end (I-3). Draw: a
   press adds a note a grid step long in the step under the pointer, a drag sets its
-  length; inside the item only. Erase deletes what it touches; Split cuts a note at the
+  length; inside the item only. `⌥` on empty space draws with any tool that would only
+  select there (in the drum grid it paints hits), for a quick note without changing
+  tools; on a note `⌥` copies and stretches as before. Erase deletes what it touches; Split cuts a note at the
   snapped pointer; Mute mutes the note it is pressed on, or unmutes it. Stretch stretches
   several selected notes by an end (below) and is Select otherwise. Range, Glue and Listen
   work as Select. Each gesture is one undo step of a note action,

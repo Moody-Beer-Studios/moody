@@ -88,6 +88,10 @@ pub(crate) struct EditorPanel {
     anchor: Option<f64>,
     /// The key's chooser is open under its button.
     key_menu: bool,
+    /// The pitch a drag of notes last sounded: another one is heard when it gets there.
+    heard: Option<u8>,
+    /// The pitches sounded of late, the latest last: what `hear_note` gave the engine.
+    sounded: Vec<u8>,
     pub maps: DrumMaps,
 }
 
@@ -116,6 +120,8 @@ impl Default for EditorPanel {
             label: None,
             anchor: None,
             key_menu: false,
+            heard: None,
+            sounded: Vec::new(),
             maps: DrumMaps::default(),
         }
     }
@@ -365,6 +371,39 @@ impl App {
             return true;
         }
         false
+    }
+
+    /// Sounds `pitch` on the track of `item` for `secs` (setting `hear_edits`): a note
+    /// clicked, drawn or moved to another pitch is heard through the track's instrument.
+    pub(crate) fn hear_note(&mut self, item: ItemId, pitch: u8, vel: u8, ch: u8, secs: f64) {
+        if self.settings.text("hear_edits") == "off" {
+            return;
+        }
+        let Some(track) = self.session.project().item(item).map(|p| p.track.id) else { return };
+        self.engine.try_note(track, ch, pitch, vel, secs.clamp(HEAR_LEAST, HEAR_MOST));
+        if self.editor.sounded.len() >= 32 {
+            self.editor.sounded.remove(0);
+        }
+        self.editor.sounded.push(pitch);
+    }
+
+    /// The pitches the Editor sounded of late, the latest last.
+    pub fn sounded(&self) -> &[u8] {
+        &self.editor.sounded
+    }
+
+    /// Sounds note `n` of `item` as it is now.
+    pub(crate) fn hear_note_of(&mut self, item: ItemId, n: usize) {
+        let Some(placed) = self.session.project().item(item) else { return };
+        let Some(note) = self.placed_notes(placed.item).into_iter().find(|p| p.index == n) else { return };
+        self.hear_placed(item, &note, note.note.pitch);
+    }
+
+    /// Sounds `note` of `item` at `pitch`: where a drag has taken it.
+    pub(crate) fn hear_placed(&mut self, item: ItemId, note: &Placed, pitch: u8) {
+        // A hit's length is not shown, and a drum rings on by itself.
+        let secs = if self.drum_map_of(item).is_some() { HEAR_LEAST } else { note.off - note.on };
+        self.hear_note(item, pitch, note.note.vel, note.note.ch, secs);
     }
 
     /// The drum map the track of `item` names, when it names one: its grid has rows of drums.
@@ -830,6 +869,10 @@ fn key_menu(button: Rect, inner: Rect) -> KeyMenu {
 }
 
 /// How wide a hit of the drum grid is in rows `row_h` high.
+/// How long a note sounded from the Editor lasts, seconds: at least, and at most.
+const HEAR_LEAST: f64 = 0.12;
+const HEAR_MOST: f64 = 0.8;
+
 fn hit_width(row_h: f32) -> f32 {
     (row_h * 0.8).clamp(7.0, 14.0)
 }

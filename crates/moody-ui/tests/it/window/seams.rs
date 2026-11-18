@@ -133,8 +133,7 @@ fn clipboard_keys_go_to_the_field_being_typed_in_not_to_the_range() {
     assert!(rig.app.renaming().is_some());
     clipboard_keys_stay_in_the_field(&mut rig, "a track's name");
     // A section's name.
-    rig.click(rig.in_sections(10.0), NONE);
-    rig.click(rig.in_sections(10.0), NONE);
+    rig.name_click(rig.in_sections(10.0));
     assert!(rig.app.lane_text().is_some());
     clipboard_keys_stay_in_the_field(&mut rig, "a section's name");
     // The palette, and Tab there, which elsewhere steps to the next transient.

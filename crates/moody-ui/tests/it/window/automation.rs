@@ -86,6 +86,93 @@ fn the_draw_tool_adds_a_point_with_a_click_and_draws_a_stretch_with_a_drag() {
 }
 
 #[test]
+fn a_stroke_puts_a_point_on_each_grid_line_it_bends_at_and_a_straight_one_is_two_points() {
+    let mut rig = Rig::new("auto-stroke");
+    let pan = rig.automate(0, "pan");
+    rig.key(Key::Num7, NONE);
+    // A ramp over two seconds, drawn in forty moves of the hand: its two ends.
+    let (from, to) = (rig.on_auto(pan, 2.0, 0.1), rig.on_auto(pan, 4.0, 0.9));
+    rig.press(from, NONE);
+    for n in 1..=40 {
+        rig.move_to(from + (to - from) * (n as f32 / 40.0), NONE);
+    }
+    rig.release(to, NONE);
+    let points = points_of(&rig, pan);
+    assert_eq!(points.iter().map(|p| p.0).collect::<Vec<_>>(), [2.0, 4.0], "{points:?}");
+    rig.key(Key::Z, CMD);
+    // Up and down again: the ends and the turn, each on the grid.
+    let top = rig.on_auto(pan, 3.0, 0.9);
+    let back = rig.on_auto(pan, 4.0, 0.1);
+    rig.press(from, NONE);
+    for n in 1..=20 {
+        rig.move_to(from + (top - from) * (n as f32 / 20.0), NONE);
+    }
+    for n in 1..=20 {
+        rig.move_to(top + (back - top) * (n as f32 / 20.0), NONE);
+    }
+    rig.release(back, NONE);
+    let points = points_of(&rig, pan);
+    assert_eq!(points.iter().map(|p| p.0).collect::<Vec<_>>(), [2.0, 3.0, 4.0], "{points:?}");
+    assert_eq!(rig.undo_title(), Some("Write automation".into()));
+    rig.key(Key::Z, CMD);
+    // From right to left it is the same stroke.
+    rig.press(to, NONE);
+    for n in 1..=40 {
+        rig.move_to(to + (from - to) * (n as f32 / 40.0), NONE);
+    }
+    rig.release(from, NONE);
+    let points = points_of(&rig, pan);
+    assert_eq!(points.iter().map(|p| p.0).collect::<Vec<_>>(), [2.0, 4.0], "{points:?}");
+    assert!(points[0].1 < points[1].1, "{points:?}");
+    rig.key(Key::Z, CMD);
+    // ⌘ leaves the grid: a wavy hand is still a handful of points, not one a move.
+    rig.press(from, CMD);
+    for n in 1..=200 {
+        let x = n as f32 / 200.0;
+        let wave = egui::vec2(0.0, 6.0 * (x * 12.0).sin());
+        rig.move_to(from + (to - from) * x + wave, CMD);
+    }
+    rig.release(to, CMD);
+    let count = points_of(&rig, pan).len();
+    assert!((4..=30).contains(&count), "{count} points for 200 moves");
+}
+
+#[test]
+fn a_rubber_band_selects_the_points_of_a_lane_and_option_draws_with_the_select_tool() {
+    let mut rig = Rig::new("auto-band");
+    let pan = rig.automate(0, "pan");
+    for (t, v) in [(1.0, -1.0), (2.0, 1.0), (3.0, -1.0), (4.0, 1.0)] {
+        add_point(&mut rig, pan, t, v);
+    }
+    // From empty space over the two in the middle, the lane's whole height.
+    let (from, to) = (rig.on_auto(pan, 1.5, 0.5), rig.on_auto(pan, 3.4, 0.5));
+    let row = rig.auto_row(pan).rect;
+    rig.press(pos2(from.x, row.top() + 1.0), NONE);
+    rig.move_to(pos2((from.x + to.x) * 0.5, row.center().y), NONE);
+    rig.move_to(pos2(to.x, row.bottom() - 1.0), NONE);
+    rig.look_at("band", row);
+    rig.release(pos2(to.x, row.bottom() - 1.0), NONE);
+    assert_eq!(rig.app.auto_points_selected(pan), [1, 2]);
+    let before = rig.cursor();
+    // ⇧ adds to them; the playhead has stayed where it was.
+    rig.drag(pos2(rig.on_auto(pan, 3.6, 0.5).x, row.top() + 1.0), pos2(rig.on_auto(pan, 4.4, 0.5).x, row.bottom() - 1.0), SHIFT);
+    assert_eq!(rig.app.auto_points_selected(pan), [1, 2, 3]);
+    assert_eq!(rig.cursor(), before);
+    rig.key(Key::Delete, NONE);
+    assert_eq!(points_of(&rig, pan), [(1.0, -1.0)]);
+    // ⌥ with the Select tool: a click adds a point, a drag draws.
+    rig.click(rig.on_auto(pan, 2.0, 0.75), ALT);
+    assert_eq!(points_of(&rig, pan).len(), 2);
+    assert_eq!(rig.undo_title(), Some("Add automation point".into()));
+    rig.drag(rig.on_auto(pan, 5.0, 0.2), rig.on_auto(pan, 6.0, 0.8), ALT);
+    assert_eq!(rig.undo_title(), Some("Write automation".into()));
+    assert_eq!(points_of(&rig, pan).len(), 4);
+    // A plain click on empty space lets go of the points and places the playhead.
+    rig.click(rig.on_auto(pan, 7.0, 0.5), NONE);
+    assert_eq!((rig.app.auto_points_selected(pan), rig.cursor()), (vec![], 7.0));
+}
+
+#[test]
 fn the_select_tool_moves_points_with_their_value_as_text_and_delete_removes_them() {
     let mut rig = Rig::new("auto-select");
     let gain = rig.automate(0, "gain");
@@ -141,8 +228,10 @@ fn option_dragging_a_segment_bends_it_the_way_the_hand_goes_and_a_double_click_s
     assert!((bends(&rig)[0] - 0.75).abs() < 1e-6, "{:?}", bends(&rig));
     let curve = on_curve(&rig);
     assert!(on.y - curve.y > 8.0, "the curve left the line: {on:?} {curve:?}");
+    // Nothing is under the old line: there ⌥ draws, as on any empty part of the lane.
     rig.drag(on, on + egui::vec2(0.0, 40.0), ALT);
-    assert!((bends(&rig)[0] - 0.75).abs() < 1e-6, "nothing is under the old line: {:?}", bends(&rig));
+    assert_eq!((bends(&rig)[0], points_of(&rig, pan).len()), (0.75, 4), "{:?}", rig.auto_lane(pan).points);
+    rig.key(Key::Z, CMD);
     // On the falling one, up holds it high for longer: the curve follows the hand there too.
     let on = rig.on_auto(pan, 4.0, 0.5);
     rig.drag(on, on - egui::vec2(0.0, 40.0), ALT);

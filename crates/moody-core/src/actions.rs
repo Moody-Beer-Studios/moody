@@ -244,6 +244,14 @@ pub fn standard() -> Vec<ActionDef> {
             t.view.range = Some((start, end));
             Ok(())
         }),
+        edit("range.from_section", "Set range to section", TIMELINE, SECTION, always, |t, a| {
+            let section = section_target(t, a.text("id"))?;
+            if section.is_marker() {
+                return Err(Error::Refused("a marker has no length to set the range to".into()));
+            }
+            t.view.range = Some((section.start, section.end()));
+            Ok(())
+        }),
         // With tracks selected, everything on them, on every lane: a comp as a whole
         // (DESIGN §7). Where they hold nothing, or none is selected, everything there is.
         edit("select.all_items", "Select all items", TIMELINE, &[], always, |t, _| {
@@ -673,6 +681,7 @@ const ALSO: &[(&str, &str)] = &[
     ("range.clear", "remove range, deselect range, no range"),
     ("range.toggle", "disable range, deactivate, bypass, hide range"),
     ("range.from_selection", "time selection, loop items, punch items"),
+    ("range.from_section", "region, selected region, loop section, loop region, time selection"),
     ("select.all_items", "everything"),
     ("select.none", "deselect, clear selection, unselect"),
     ("track.select_next", "track below, down, move selection"),

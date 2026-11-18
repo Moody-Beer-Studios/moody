@@ -406,6 +406,7 @@ impl App {
             let mut notes: BTreeSet<usize> =
                 if mods.shift || mods.command { self.selected_notes(id).into_iter().collect() } else { BTreeSet::new() };
             notes.extend(row);
+            self.hear_note(id, pitch, 100, 0, 0.3);
             return self.select_notes(id, notes);
         }
         if layout.velocity.contains(p) {
@@ -444,6 +445,10 @@ impl App {
             }
             DRAW if layout.drums => self.press_paint(p, layout, &item, snap),
             DRAW if hit.is_none() => self.press_draw(p, layout, &item, snap),
+            // `⌥` on empty space draws with any other tool, for a quick note without the
+            // Draw tool; on a note it copies or stretches, as it does.
+            _ if mods.alt && hit.is_none() && layout.drums => self.press_paint(p, layout, &item, snap),
+            _ if mods.alt && hit.is_none() => self.press_draw(p, layout, &item, snap),
             _ => match hit {
                 Some((n, r)) => self.press_note(p, layout, id, n, r, mods, now),
                 None => {
@@ -488,6 +493,8 @@ impl App {
         } else {
             Edge::Body
         };
+        self.hear_placed(id, &n, n.note.pitch);
+        self.editor.heard = Some(n.note.pitch);
         let which = self.selected_notes(id);
         // Several selected notes stretch together by an end (I-8): with the Stretch tool, as
         // an item's edge does in the timeline, or with ⌥; a plain drag resizes each as before.
@@ -513,6 +520,7 @@ impl App {
             return;
         }
         self.editor.press = EdPress::Draw { pitch, start };
+        self.hear_note(item.id, pitch, 100, 0, 0.3);
         self.drag_draw(p, layout, item, snap);
     }
 
@@ -535,6 +543,9 @@ impl App {
         let Some(pitch) = layout.row_at(p.y).map(|r| r.pitch) else { return };
         let erase = !self.hits_at_line(layout, item, pitch, p.x, snap).is_empty();
         self.editor.press = EdPress::Paint { pitch, erase, beats: Vec::new(), which: Vec::new() };
+        if !erase {
+            self.hear_note(item.id, pitch, 100, 0, 0.0);
+        }
         self.drag_paint(p, layout, snap);
     }
 
@@ -711,6 +722,10 @@ impl App {
                 let on = self.place_on(grabbed.on + dt, snap, self.editor_grid());
                 let up = self.pitch_moved(layout, &item, &which, grabbed.note.pitch, at, p);
                 let pitch = (grabbed.note.pitch as i64 + up) as u8;
+                if self.editor.heard != Some(pitch) {
+                    self.editor.heard = Some(pitch);
+                    self.hear_placed(id, &grabbed, pitch);
+                }
                 self.editor.label = Some(format!("{} · {}", self.row_name(layout, pitch), self.editor_position(on)));
                 let action = if copy { "note.duplicate_to" } else { "note.move" };
                 let args = json!({ "item": id.to_string(), "notes": notes, "beats": beats(grabbed.on, on), "pitch": up });
