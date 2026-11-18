@@ -759,3 +759,46 @@ fn a_block_of_a_folder_selects_moves_copies_and_deletes_the_items_under_it() {
     rig.key(Key::Backspace, NONE);
     assert_eq!((starts(&rig, 1), starts(&rig, 2), starts(&rig, 3)), (vec![0.0], vec![0.0], vec![0.0]));
 }
+
+#[test]
+fn a_selected_block_has_an_items_handles_and_the_tools_work_through_it() {
+    let mut rig = Rig::with_tracks("folder-handles", &["bus", "a", "b"]);
+    let ids = rig.track_ids();
+    rig.app.session_mut().view_mut().selection.tracks = [ids[1], ids[2]].into();
+    rig.app.session_mut().run("track.move_into", serde_json::json!({ "parent": ids[0].to_string() })).unwrap();
+    rig.frame(vec![], NONE);
+    rig.click(rig.at(1.0, 0, 0.6), NONE);
+    rig.key(Key::Backspace, NONE);
+    // "b" ends a second before "a": the block's right edge is "a"'s alone.
+    rig.drag(rig.at(3.98, 2, 0.6), rig.at(3.0, 2, 0.6), NONE);
+    let spans = |rig: &Rig, row: usize| rig.items(row).iter().map(|i| (i.start, i.end())).collect::<Vec<_>>();
+    assert_eq!((spans(&rig, 1), spans(&rig, 2)), (vec![(0.0, 4.0)], vec![(0.0, 3.0)]));
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    // The left edge trims both, which start on it; the right edge only the one that ends there.
+    rig.drag(rig.at(0.02, 0, 0.6), rig.at(1.0, 0, 0.6), NONE);
+    assert_eq!((spans(&rig, 1), spans(&rig, 2)), (vec![(1.0, 4.0)], vec![(1.0, 3.0)]));
+    assert_eq!(rig.undo_title(), Some("Trim items".into()));
+    rig.drag(rig.at(3.98, 0, 0.6), rig.at(3.5, 0, 0.6), NONE);
+    assert_eq!((spans(&rig, 1), spans(&rig, 2)), (vec![(1.0, 3.5)], vec![(1.0, 3.0)]));
+    assert_eq!(rig.selected(), 2, "the block stays what is selected");
+    // The top corner fades those that start there.
+    rig.drag(rig.at(1.02, 0, 0.06), rig.at(1.5, 0, 0.06), NONE);
+    let fades: Vec<f64> = [1, 2].iter().map(|row| rig.items(*row)[0].fade_in.len).collect();
+    assert!(fades.iter().all(|len| (*len - 0.48).abs() < 0.05), "{fades:?}");
+    // The Split tool cuts every track inside where it clicks; two clicks soon after each
+    // other with the Select tool fold the folder.
+    rig.key(Key::Num3, NONE);
+    rig.click(rig.at(2.0, 0, 0.6), NONE);
+    assert_eq!((rig.items(1).len(), rig.items(2).len()), (2, 2));
+    assert_eq!(rig.app.folder_overview(ids[0]), [(1.0, 2.0), (2.0, 3.5)]);
+    rig.key(Key::Num1, NONE);
+    let rows = rig.app.layout().headers.len();
+    rig.click(rig.at(2.5, 0, 0.6), NONE);
+    rig.click(rig.at(2.5, 0, 0.6), NONE);
+    assert_eq!(rig.app.layout().headers.len(), rows - 2, "folded");
+    // The Range tool on the folder's row: the range, over all the tracks inside.
+    rig.key(Key::Num2, NONE);
+    rig.drag(rig.at(1.0, 0, 0.6), rig.at(2.0, 0, 0.6), NONE);
+    assert_eq!(rig.app.session().view().range, Some((1.0, 2.0)));
+    assert_eq!(rig.selected_track_ids().len(), 3);
+}

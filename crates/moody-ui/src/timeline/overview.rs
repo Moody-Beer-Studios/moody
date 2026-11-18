@@ -2,12 +2,12 @@
 //! it has an item, and in the block a thin line for each of those tracks.
 
 use super::draw::{Later, Paint, TrackRow};
-use super::{Frame, Press, Release};
-use crate::app::{App, SELECT};
+use super::{Frame, Press, Release, Zone, zone_rect, zones::zone_at};
+use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT};
 use crate::theme::tint;
 use eframe::egui::{Pos2, Rect, pos2};
 use moody_model::{ItemId, Track, TrackId};
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// The most room a track's line takes in a block, points: its line and the gap under it.
 const PITCH: f32 = 5.0;
@@ -70,22 +70,76 @@ impl App {
         ids
     }
 
-    /// The block of a folder's overview under `p`: the folder and the block's span.
-    pub(super) fn block_at(&self, lanes: Rect, p: Pos2) -> Option<(TrackId, (f64, f64))> {
+    /// The block of a folder's overview under `p`: the folder, the block's span, and the
+    /// handle of it there, which a block has while all under it is selected.
+    pub(super) fn block_at(&self, lanes: Rect, p: Pos2) -> Option<(TrackId, (f64, f64), Zone)> {
         if !lanes.contains(p) {
             return None;
         }
-        let row = self.spot(p.y - lanes.top() + self.scroll_y).filter(|spot| spot.lane.is_none())?.row;
-        let id = self.track_rows().get(row)?.track;
-        let t = self.time_of(lanes, p.x);
-        self.folder_overview(id).into_iter().find(|(start, end)| t >= *start && t < *end).map(|span| (id, span))
+        let y = p.y - lanes.top() + self.scroll_y;
+        let row = self.spot(y).filter(|spot| spot.lane.is_none())?.row;
+        let rows = self.track_rows();
+        let place = rows.get(row)?;
+        let (id, t) = (place.track, self.time_of(lanes, p.x));
+        let span = self.folder_overview(id).into_iter().find(|(start, end)| t >= *start && t < *end)?;
+        let chosen = &self.session.group_selection().items;
+        let zone = match self.block_items(id, span).iter().all(|item| chosen.contains(item)) {
+            true => {
+                let (x, w) = (((t - span.0) * self.pps) as f32, ((span.1 - span.0) * self.pps) as f32);
+                zone_at(x, y - place.top - 2.0, w, place.h - 5.0)
+            }
+            false => Zone::Body,
+        };
+        Some((id, span, zone))
+    }
+
+    /// The Range tool pressed on a folder's row: the range is over all the tracks inside,
+    /// which are selected with it.
+    pub(super) fn range_on_folder(&mut self, lanes: Rect, p: Pos2) {
+        let row = self.spot(p.y - lanes.top() + self.scroll_y).filter(|spot| spot.lane.is_none()).map(|spot| spot.row);
+        let Some(id) = row.and_then(|row| self.track_rows().get(row).map(|r| r.track)) else { return };
+        let Some(folder) = self.session.project().track(id).filter(|t| !t.children.is_empty()) else { return };
+        let tracks = std::iter::once(id).chain(inside(folder).into_iter().map(|t| t.id)).collect();
+        self.session.view_mut().selection.tracks = tracks;
+    }
+
+    /// After a drag on a block: its items are what is selected, and the status line says
+    /// when some of them are on tracks that are not shown.
+    pub(super) fn end_block_drag(&mut self, items: Vec<ItemId>, copy: bool) {
+        let hidden = &self.session.view().hidden;
+        let project = self.session.project();
+        let unseen = items.iter().filter(|id| project.item(**id).is_some_and(|p| hidden.contains(&p.track.id))).count();
+        if unseen > 0 {
+            self.message = format!("{unseen} of the items changed are on hidden tracks");
+        }
+        // A copy leaves the copies selected, as a copy of items does.
+        if !copy {
+            self.session.view_mut().selection.items = items.into_iter().collect();
+        }
     }
 
     /// A press on a block with the Select tool: it selects the items under it, with `⇧`
     /// and `⌘` as on an item, and may become a drag.
     pub(super) fn press_block(&mut self, f: &Frame, p: Pos2) -> bool {
-        let Some((folder, span)) = self.block_at(f.lanes, p).filter(|_| self.tool == SELECT) else { return false };
+        let Some((folder, span, zone)) = self.block_at(f.lanes, p) else { return false };
         let items = self.block_items(folder, span);
+        // The other tools work on all under the block at once.
+        let tooled = match self.tool {
+            SELECT => None,
+            SPLIT => {
+                let at = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(true, true));
+                Some(("item.split_at", json!({ "seconds": at })))
+            }
+            GLUE => Some(("item.glue", Value::Null)),
+            ERASE => Some(("item.delete", Value::Null)),
+            MUTE => Some(("item.toggle_mute", Value::Null)),
+            _ => return false,
+        };
+        if let Some((action, args)) = tooled {
+            self.session.view_mut().selection.items = items.into_iter().collect();
+            self.act(action, args);
+            return true;
+        }
         let all = items.iter().all(|id| self.session.group_selection().items.contains(id));
         let selection = &mut self.session.view_mut().selection.items;
         if f.mods.shift {
@@ -108,14 +162,30 @@ impl App {
                 Release::Only
             }
         };
-        self.press = Press::Block { span, items, at: p, moved: false, copy: f.mods.alt, release };
+        // A handle is for the items that start or end on its side of the block.
+        let project = self.session.project();
+        let at_edge = |id: &&ItemId| {
+            project.item(**id).is_some_and(|found| match zone {
+                Zone::TrimL | Zone::FadeIn => (found.item.start - span.0).abs() < 1e-6,
+                Zone::TrimR | Zone::FadeOut => (found.item.end() - span.1).abs() < 1e-6,
+                Zone::Body | Zone::Gain => true,
+            })
+        };
+        let edge: Vec<ItemId> = items.iter().filter(at_edge).copied().collect();
+        let lens = edge.iter().filter_map(|id| project.item(*id)).map(|found| match zone {
+            Zone::FadeIn => found.item.fade_in.len,
+            _ => found.item.fade_out.len,
+        });
+        let fade = lens.fold(0.0, f64::max);
+        let copy = f.mods.alt && zone == Zone::Body;
+        self.press = Press::Block { folder, span, zone, items, edge, fade, at: p, moved: false, copy, release };
         true
     }
 
     /// A drag on a block: what is selected goes along the time with it, or copies of it do.
     pub(super) fn drag_block(&mut self, p: Pos2, snap: bool) {
         let pps = self.pps;
-        let Press::Block { span, at, moved, copy, .. } = &mut self.press else { return };
+        let Press::Block { span, zone, edge, fade, at, moved, copy, .. } = &mut self.press else { return };
         // A drag the user cancelled has taken its preview back; it does not start again.
         if *moved && !self.session.previewing() {
             self.press = Press::None;
@@ -125,10 +195,29 @@ impl App {
             return;
         }
         *moved = true;
-        let (span, copy, dt) = (*span, *copy, (p.x - at.x) as f64 / pps);
-        let start = self.moved_span(span.0, span.1 - span.0, dt, snap);
-        let id = if copy { "item.duplicate_to" } else { "item.move_by" };
-        self.preview(id, json!({ "seconds": start - span.0, "tracks": 0 }));
+        let (span, zone, copy, fade, dt, dy) = (*span, *zone, *copy, *fade, (p.x - at.x) as f64 / pps, p.y - at.y);
+        if zone != Zone::Body {
+            self.session.view_mut().selection.items = edge.iter().copied().collect();
+        }
+        match zone {
+            Zone::Body => {
+                let start = self.moved_span(span.0, span.1 - span.0, dt, snap);
+                let id = if copy { "item.duplicate_to" } else { "item.move_by" };
+                self.preview(id, json!({ "seconds": start - span.0, "tracks": 0 }));
+            }
+            Zone::TrimL => {
+                let start = self.place_near(span.0 + dt, snap, &self.snap_points(true, true));
+                self.preview("item.trim_by", json!({ "start": start - span.0 }));
+            }
+            Zone::TrimR => {
+                let end = self.place_near(span.1 + dt, snap, &self.snap_points(true, true));
+                self.preview("item.trim_by", json!({ "end": end - span.1 }));
+            }
+            Zone::FadeIn => self.preview("item.set_fade_in", json!({ "seconds": (fade + dt).max(0.0) })),
+            Zone::FadeOut => self.preview("item.set_fade_out", json!({ "seconds": (fade - dt).max(0.0) })),
+            // A tenth of a decibel per point, as on an item.
+            Zone::Gain => self.preview("item.adjust_gain", json!({ "db": (-dy as f64 * 0.1).clamp(-60.0, 24.0) })),
+        }
     }
 
     /// The blocks of the overview on the row of folder `id`, each from its start to its end.
@@ -169,6 +258,11 @@ impl App {
             d.lane_clip.rect_filled(r, 4.0, tint(t.colour, lit * strength, self.theme.lane));
             if chosen > 0 && chosen == under.len() {
                 later.outlines.push((r, 4.0));
+                // Its handle under the pointer lights up, as an item's does.
+                let over = d.f.over.filter(|p| r.contains(*p) && d.f.hits.item.is_none() && self.tool == SELECT);
+                if let Some(lit) = over.and(d.z.active_zone).and_then(|zone| zone_rect(zone, r)) {
+                    d.lane_clip.rect_filled(lit, 2.0, self.theme.lit);
+                }
             }
             // A line for each track inside, each at its own height in every block.
             // With items of the folder's own on the row they keep to the strip above them.

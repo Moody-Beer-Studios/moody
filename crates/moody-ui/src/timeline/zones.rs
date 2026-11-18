@@ -228,6 +228,14 @@ impl App {
             Press::Item { zone, .. } => Some(*zone),
             _ => None,
         };
+        // A selected block of a folder's overview has an item's handles.
+        let block_zone = match &self.press {
+            Press::Block { zone, .. } => Some(*zone),
+            Press::None if self.tool == SELECT && f.hits.item.is_none() && f.hits.crossfade.is_none() => {
+                f.over.and_then(|p| self.block_at(f.lanes, p)).map(|(.., zone)| zone)
+            }
+            _ => None,
+        };
         let cut = match &self.press {
             Press::Cut { cut, .. } => Some(*cut),
             Press::None => f.hits.cut,
@@ -235,7 +243,8 @@ impl App {
         };
         let lane_zone = f.over.filter(|_| self.tool == SELECT).and_then(|p| self.lane_zone_at(p, f.lanes));
         let lane_edge = lane_zone.map(|(_, zone)| zone);
-        let active_zone = dragged_zone.or(f.hits.item.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone)).or(lane_edge);
+        let active_zone =
+            dragged_zone.or(f.hits.item.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone)).or(lane_edge).or(block_zone);
         Pointed { x_zone, cut, dragged_zone, lane_zone, active_zone }
     }
 }

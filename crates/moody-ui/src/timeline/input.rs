@@ -93,14 +93,25 @@ impl App {
                 self.act("cursor.set", json!({ "seconds": at }));
             }
             // A click on a block of several selected leaves just its items selected.
-            Press::Block { items, moved: false, release, .. } => {
+            Press::Block { folder, items, moved: false, release, .. } => {
                 let selection = &mut self.session.view_mut().selection;
+                let plain = matches!(release, Release::Only) && !f.mods.alt;
                 match release {
                     Release::Only => selection.items = items.into_iter().collect(),
                     Release::Remove => selection.items.retain(|id| !items.contains(id)),
                     Release::Keep => {}
                 }
+                // A second plain click soon after the first folds or unfolds the folder.
+                match self.block_click.take().filter(|_| plain) {
+                    _ if !plain => {}
+                    Some((last, at)) if last == folder && now - at < 0.5 => {
+                        self.act("track.toggle_folded", json!({ "track": folder.to_string() }))
+                    }
+                    _ => self.block_click = Some((folder, now)),
+                }
             }
+            // A handle worked on the items at its edge; the block stays what is selected.
+            Press::Block { items, copy, moved: true, .. } => self.end_block_drag(items, copy),
             Press::Range { moved: false, click_clears: true, .. } => self.act("range.clear", Value::Null),
             Press::Range { moved: false, click_toggles: true, .. } => self.act("range.toggle", Value::Null),
             // A click on one of several selected headers selects just that one; a drag

@@ -188,6 +188,7 @@ impl App {
         }
         let (anchor, edge) = self.range_anchor(p, f.lanes, f.snap);
         let before = self.session.view().range;
+        self.range_on_folder(f.lanes, p);
         self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: !edge, click_toggles: false };
         true
     }

@@ -404,7 +404,7 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   plays live (its plug-ins load), its button edged in the record colour, and the status
   line says so; the button then freezes it again. Frozen tracks stay frozen through a save,
   an open and *Open a copy* (their files linked across).
-- **Folder overview** (built as far as selecting, moving, copying and deleting through a block; the handles, the split, the range drag and the double click are to come). A folder's row shows what is inside it: a
+- **Folder overview** (built; the fades a block's corner sets are not drawn on the block, and a rubber band does not take blocks). A folder's row shows what is inside it: a
   block wherever a track under it, at any depth, has an item. A block is in the folder's
   colour, dimmer than an item and without a name, and in it each track inside is one thin
   line in its own colour where it has content, so a folded folder still tells who plays
@@ -417,8 +417,10 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
     `⌥`-drag, copy, duplicate, delete, split. A selected block has the handles of an item
     with the tool in hand (§5): its edges trim every item that ends on them, its top
     corners fade those that start or end there, and so on for the other tools. A range
-    drag on the row is a time selection over all the tracks inside; a double-click folds
-    or unfolds the folder.
+    drag on the row is a time selection over all the tracks inside, which it selects; a
+    double-click folds or unfolds the folder. The Split, Glue, Erase and Mute tools work
+    on all under the block they click. A handle works on the items that start or end on
+    its side of the block; a fade handle starts from the longest fade they have there.
   - **It works on all the tracks inside**, whether the folder is edited as one or not
     (§8): that switch says what an edit of one track does, the overview is the folder
     itself. Hidden tracks inside are changed too and the status line says so.

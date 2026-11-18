@@ -13,7 +13,7 @@ use std::path::Path;
 /// What the layers of a frame draw with.
 pub(super) struct Paint<'a> {
     pub(super) f: &'a Frame,
-    z: &'a Pointed,
+    pub(super) z: &'a Pointed,
     painter: &'a egui::Painter,
     pub(super) lane_clip: egui::Painter,
     ruler_clip: egui::Painter,

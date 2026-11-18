@@ -1309,7 +1309,7 @@ master and tracks at the top of the document (format 5; older formats are not re
   item's handles for the tool in hand (trim, fade and the rest), working on all the tracks
   inside. A folder's own items lie on top, a little lower, so the block behind stays in
   reach. In three steps: drawing only (done); select, move, copy and delete (done); the handles, split
-  and the range selection.
+  and the range selection (done).
 - Done: a folder's tracks edited as one (D-7): a switch on the folder's header (also in its
   menu, the Track menu and the palette; an undo step, saved on the folder) makes the
   tracks inside it an edit group through the same code as a group made by hand, and

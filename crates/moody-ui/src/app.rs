@@ -344,6 +344,9 @@ pub struct App {
     /// The crossfade last clicked (by its earlier item) and when: a second click soon
     /// after cycles its shape.
     pub(crate) crossfade_click: Option<(moody_model::ItemId, f64)>,
+    /// The last click on a block of a folder's overview (the folder, when): a second one
+    /// soon after folds or unfolds it.
+    pub(crate) block_click: Option<(moody_model::TrackId, f64)>,
     /// When the tempo in the top bar was tapped, in window time: the last eight of a run.
     taps: Vec<f64>,
     /// The run of taps has set a tempo, so the next tap replaces that step.
@@ -570,6 +573,7 @@ impl App {
             imports: Default::default(),
             finder,
             crossfade_click: None,
+            block_click: None,
             taps: Vec::new(),
             tap_set: false,
             window_time: 0.0,
