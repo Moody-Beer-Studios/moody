@@ -98,9 +98,14 @@ impl App {
     /// Where an item that starts at `orig.start` goes when dragged by `dt`: either end of
     /// it may be drawn to a point, the nearer one winning, else the start to the grid.
     pub(crate) fn moved_start(&self, orig: &Item, dt: f64, snap: bool) -> f64 {
+        self.moved_span(orig.start, orig.len, dt, snap)
+    }
+
+    /// As `moved_start`, for anything that starts at `start` and is `len` long.
+    pub(crate) fn moved_span(&self, start: f64, len: f64, dt: f64, snap: bool) -> f64 {
         let points = self.snap_points(true, true);
-        let raw = orig.start + dt;
-        let pulls = [raw, raw + orig.len].map(|edge| self.magnet(edge, &points).map(|point| point - edge));
+        let raw = start + dt;
+        let pulls = [raw, raw + len].map(|edge| self.magnet(edge, &points).map(|point| point - edge));
         let pull = pulls.into_iter().flatten().min_by(|a, b| a.abs().total_cmp(&b.abs())).filter(|_| snap);
         pull.map_or_else(|| self.place(raw, snap), |pull| (raw + pull).max(0.0))
     }

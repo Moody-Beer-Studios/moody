@@ -180,6 +180,7 @@ impl App {
             Press::Empty { moved: true, .. } => (self.tool == SELECT, self.tool == SELECT),
             Press::TakeMove { moved: true, .. } => (true, true),
             Press::Crossfade { moved: true, .. }
+            | Press::Block { moved: true, .. }
             | Press::Cut { moved: true, .. }
             | Press::Range { moved: true, .. }
             | Press::Swipe { moved: true, .. }
@@ -228,6 +229,7 @@ impl App {
         let both = |p: &mut Pos2| *p = pos2(x(p.x), y(p.y));
         match &mut self.press {
             Press::Item { at, .. }
+            | Press::Block { at, .. }
             | Press::Crossfade { at, .. }
             | Press::Cut { at, .. }
             | Press::Empty { at, .. }

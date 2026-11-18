@@ -12,7 +12,7 @@ type PressZone = fn(&mut App, &Frame, Pos2) -> bool;
 
 /// Where a press goes: to the first of these that takes it, so that where zones overlap
 /// the earlier one wins. A new kind of press goes in here, in its place.
-const PRESS_ORDER: [PressZone; 14] = [
+const PRESS_ORDER: [PressZone; 15] = [
     // The foot of the track list, over the headers it is drawn over.
     App::press_foot,
     // The ruler: the range's markers and band, the playhead.
@@ -32,6 +32,8 @@ const PRESS_ORDER: [PressZone; 14] = [
     App::press_cut,
     App::press_crossfade,
     App::press_item,
+    // A block of a folder's overview, where no item of the folder's own is (`overview.rs`).
+    App::press_block,
     // The Draw tool's empty MIDI item (`notes.rs`).
     App::press_draw_midi,
     App::press_empty,
@@ -60,6 +62,7 @@ impl App {
     pub(super) fn drag(&mut self, f: &Frame, p: Pos2) {
         let (lanes, snap, mods) = (f.lanes, f.snap, f.mods);
         self.apply_drag(p, snap, mods.ctrl);
+        self.drag_block(p, snap);
         self.drag_crossfade(p, snap);
         self.drag_cut(p, snap);
         self.drag_range(p, lanes, snap);
@@ -88,6 +91,15 @@ impl App {
                 let at = self.place_near(self.time_of(f.lanes, at.x), f.snap, &self.snap_points(false, false));
                 self.act("select.none", Value::Null);
                 self.act("cursor.set", json!({ "seconds": at }));
+            }
+            // A click on a block of several selected leaves just its items selected.
+            Press::Block { items, moved: false, release, .. } => {
+                let selection = &mut self.session.view_mut().selection;
+                match release {
+                    Release::Only => selection.items = items.into_iter().collect(),
+                    Release::Remove => selection.items.retain(|id| !items.contains(id)),
+                    Release::Keep => {}
+                }
             }
             Press::Range { moved: false, click_clears: true, .. } => self.act("range.clear", Value::Null),
             Press::Range { moved: false, click_toggles: true, .. } => self.act("range.toggle", Value::Null),

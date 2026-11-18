@@ -1,11 +1,13 @@
 //! The overview of a folder (DESIGN §6): on its own row, a block wherever a track inside
 //! it has an item, and in the block a thin line for each of those tracks.
 
-use super::draw::{Paint, TrackRow};
-use crate::app::App;
+use super::draw::{Later, Paint, TrackRow};
+use super::{Frame, Press, Release};
+use crate::app::{App, SELECT};
 use crate::theme::tint;
-use eframe::egui::{Rect, pos2};
-use moody_model::{Track, TrackId};
+use eframe::egui::{Pos2, Rect, pos2};
+use moody_model::{ItemId, Track, TrackId};
+use serde_json::json;
 
 /// The most room a track's line takes in a block, points: its line and the gap under it.
 const PITCH: f32 = 5.0;
@@ -46,10 +48,87 @@ fn blocks(mut spans: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
 impl App {
     /// Where `track` has content on its own row: its items, or with takes what plays.
     fn content_of(&self, track: &Track) -> Vec<(f64, f64)> {
+        self.items_of(track).into_iter().map(|(_, start, end)| (start, end)).collect()
+    }
+
+    /// The items `track` shows on its own row, each with its start and end.
+    fn items_of(&self, track: &Track) -> Vec<(ItemId, f64, f64)> {
         match track.has_takes() {
-            true => track.played(self.alone_on(track)).iter().map(|p| (p.item.start, p.item.end())).collect(),
-            false => track.items().map(|i| (i.start, i.end())).collect(),
+            true => track.played(self.alone_on(track)).iter().map(|p| (p.item.id, p.item.start, p.item.end())).collect(),
+            false => track.items().map(|i| (i.id, i.start, i.end())).collect(),
         }
+    }
+
+    /// The items under the block from `span.0` to `span.1` of folder `id`: those of every
+    /// track inside it.
+    pub fn block_items(&self, id: TrackId, span: (f64, f64)) -> Vec<ItemId> {
+        let Some(folder) = self.session.project().track(id) else { return Vec::new() };
+        let within = |(_, start, end): &(ItemId, f64, f64)| *start < span.1 && *end > span.0;
+        let mut ids: Vec<ItemId> =
+            inside(folder).into_iter().flat_map(|t| self.items_of(t)).filter(within).map(|(id, ..)| id).collect();
+        ids.dedup();
+        ids
+    }
+
+    /// The block of a folder's overview under `p`: the folder and the block's span.
+    pub(super) fn block_at(&self, lanes: Rect, p: Pos2) -> Option<(TrackId, (f64, f64))> {
+        if !lanes.contains(p) {
+            return None;
+        }
+        let row = self.spot(p.y - lanes.top() + self.scroll_y).filter(|spot| spot.lane.is_none())?.row;
+        let id = self.track_rows().get(row)?.track;
+        let t = self.time_of(lanes, p.x);
+        self.folder_overview(id).into_iter().find(|(start, end)| t >= *start && t < *end).map(|span| (id, span))
+    }
+
+    /// A press on a block with the Select tool: it selects the items under it, with `⇧`
+    /// and `⌘` as on an item, and may become a drag.
+    pub(super) fn press_block(&mut self, f: &Frame, p: Pos2) -> bool {
+        let Some((folder, span)) = self.block_at(f.lanes, p).filter(|_| self.tool == SELECT) else { return false };
+        let items = self.block_items(folder, span);
+        let all = items.iter().all(|id| self.session.group_selection().items.contains(id));
+        let selection = &mut self.session.view_mut().selection.items;
+        if f.mods.shift {
+            match all {
+                true => selection.retain(|id| !items.contains(id)),
+                false => selection.extend(items.iter().copied()),
+            }
+            return true;
+        }
+        let release = match (f.mods.command, all) {
+            (true, true) => Release::Remove,
+            (true, false) => {
+                selection.extend(items.iter().copied());
+                Release::Keep
+            }
+            (false, all) => {
+                if !all {
+                    *selection = items.iter().copied().collect();
+                }
+                Release::Only
+            }
+        };
+        self.press = Press::Block { span, items, at: p, moved: false, copy: f.mods.alt, release };
+        true
+    }
+
+    /// A drag on a block: what is selected goes along the time with it, or copies of it do.
+    pub(super) fn drag_block(&mut self, p: Pos2, snap: bool) {
+        let pps = self.pps;
+        let Press::Block { span, at, moved, copy, .. } = &mut self.press else { return };
+        // A drag the user cancelled has taken its preview back; it does not start again.
+        if *moved && !self.session.previewing() {
+            self.press = Press::None;
+            return;
+        }
+        if !*moved && (p - *at).length() < 3.0 {
+            return;
+        }
+        *moved = true;
+        let (span, copy, dt) = (*span, *copy, (p.x - at.x) as f64 / pps);
+        let start = self.moved_span(span.0, span.1 - span.0, dt, snap);
+        let id = if copy { "item.duplicate_to" } else { "item.move_by" };
+        self.preview(id, json!({ "seconds": start - span.0, "tracks": 0 }));
     }
 
     /// The blocks of the overview on the row of folder `id`, each from its start to its end.
@@ -59,7 +138,7 @@ impl App {
     }
 
     /// Draws the overview of the folder on row `t`, under whatever the folder itself holds.
-    pub(super) fn draw_overview(&self, d: &Paint, t: &TrackRow) {
+    pub(super) fn draw_overview(&self, d: &Paint, t: &TrackRow, later: &mut Later) {
         let tracks = inside(t.track);
         if tracks.is_empty() {
             return;
@@ -79,7 +158,18 @@ impl App {
                 continue;
             }
             let r = Rect::from_min_max(pos2(d.to_x(start), top), pos2(d.to_x(end) - 1.0, foot));
-            d.lane_clip.rect_filled(r, 4.0, tint(t.colour, 0.12 * strength, self.theme.lane));
+            // Lit with all the items under it selected, half lit with some.
+            let under = self.block_items(t.track.id, (start, end));
+            let chosen = under.iter().filter(|id| d.selected().items.contains(id)).count();
+            let lit = match chosen {
+                0 => 0.12,
+                n if n == under.len() => 0.34,
+                _ => 0.22,
+            };
+            d.lane_clip.rect_filled(r, 4.0, tint(t.colour, lit * strength, self.theme.lane));
+            if chosen > 0 && chosen == under.len() {
+                later.outlines.push((r, 4.0));
+            }
             // A line for each track inside, each at its own height in every block.
             // With items of the folder's own on the row they keep to the strip above them.
             let room = match t.track.items().next() {

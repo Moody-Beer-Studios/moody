@@ -36,6 +36,10 @@ impl Paint<'_> {
         (self.t_left, self.t_right)
     }
 
+    pub(super) fn selected(&self) -> &moody_core::Selection {
+        &self.selected
+    }
+
     /// The screen x of the time `t`.
     pub(super) fn to_x(&self, t: f64) -> f32 {
         self.f.lanes.left() + ((t - self.scroll_t) * self.pps) as f32
@@ -59,7 +63,7 @@ pub(super) struct TrackRow<'a> {
 
 /// What the rows leave to be drawn over all of them.
 #[derive(Default)]
-struct Later {
+pub(super) struct Later {
     /// The frame's one mesh of waveforms.
     mesh: Mesh,
     /// The item under the pointer or being dragged, whose zone lights up.
@@ -72,7 +76,7 @@ struct Later {
     names: Vec<(Rect, Pos2, String, Color32, Color32)>,
     /// The selected items and takes, outlined over the waveforms: the rect and
     /// the rounding of its corners.
-    outlines: Vec<(Rect, f32)>,
+    pub(super) outlines: Vec<(Rect, f32)>,
     /// The cut under the pointer or held, lit over the waveforms: its x, the top and
     /// bottom of the track's own row, and how far down its lane rows reach.
     cut: Option<(f32, f32, f32, f32)>,
@@ -232,7 +236,7 @@ impl App {
 
     /// What is in a track's own row, over it, and in its take rows.
     fn draw_track_rows(&self, d: &Paint, t: &TrackRow, later: &mut Later) {
-        self.draw_overview(d, t);
+        self.draw_overview(d, t, later);
         // A folder's own items lie on the overview, a little lower.
         let whole = t;
         let t = &TrackRow { y0: t.y0 + super::overview::own_drop(t.track), ..*t };

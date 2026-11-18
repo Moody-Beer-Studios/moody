@@ -707,12 +707,55 @@ fn a_folders_row_shows_a_block_wherever_a_track_inside_it_has_an_item() {
     // Where they overlap it is one, folded or not.
     rig.drag(rig.at(7.0, 2, 0.6), rig.at(3.0, 2, 0.6), NONE);
     assert_eq!(rig.app.folder_overview(ids[0]), [(0.0, 6.0)]);
-    // The folder's own item lies lower: the strip above it is the overview's, not the item's.
+    // The folder's own item lies lower: the strip above it is the block's, which selects
+    // the items of the tracks inside and not the folder's own.
     rig.click(rig.at(1.0, 0, 0.04), NONE);
-    assert_eq!(rig.selected(), 0);
+    let own = rig.items(0)[0].id;
+    assert!(rig.selected() == 2 && !rig.app.session().view().selection.items.contains(&own));
     rig.click(rig.at(1.0, 0, 0.6), NONE);
     assert_eq!(rig.selected(), 1);
     rig.key(Key::Backspace, NONE);
     assert!(rig.items(0).is_empty());
     assert_eq!(rig.app.folder_overview(ids[0]), [(0.0, 6.0)]);
+}
+
+#[test]
+fn a_block_of_a_folder_selects_moves_copies_and_deletes_the_items_under_it() {
+    let mut rig = Rig::with_tracks("folder-block", &["bus", "a", "b", "out"]);
+    let ids = rig.track_ids();
+    rig.app.session_mut().view_mut().selection.tracks = [ids[1], ids[2]].into();
+    rig.app.session_mut().run("track.move_into", serde_json::json!({ "parent": ids[0].to_string() })).unwrap();
+    rig.frame(vec![], NONE);
+    rig.click(rig.at(1.0, 0, 0.6), NONE);
+    rig.key(Key::Backspace, NONE);
+    let starts = |rig: &Rig, row: usize| rig.items(row).iter().map(|i| i.start).collect::<Vec<_>>();
+    let chosen = |rig: &Rig| rig.app.session().view().selection.items.clone();
+    let under: std::collections::BTreeSet<_> = [rig.items(1)[0].id, rig.items(2)[0].id].into();
+    // A click on the block selects what is under it, in every track inside and no other.
+    rig.click(rig.at(1.0, 0, 0.5), NONE);
+    assert_eq!(chosen(&rig), under);
+    // ⌘ takes them out again and puts them back; ⇧ too.
+    rig.click(rig.at(1.0, 0, 0.5), CMD);
+    assert!(chosen(&rig).is_empty());
+    rig.click(rig.at(1.0, 3, 0.5), NONE);
+    rig.click(rig.at(1.0, 0, 0.5), SHIFT);
+    assert_eq!(chosen(&rig).len(), 3);
+    // Some of them selected: half lit. A plain click leaves just the block's.
+    rig.click(rig.at(1.0, 1, 0.5), NONE);
+    rig.click(rig.at(1.0, 0, 0.5), NONE);
+    assert_eq!(chosen(&rig), under);
+    // A drag takes them along the time, as one step, and not to another row.
+    rig.drag(rig.at(1.0, 0, 0.5), rig.at(3.0, 2, 0.5), NONE);
+    assert_eq!((starts(&rig, 1), starts(&rig, 2), starts(&rig, 3)), (vec![2.0], vec![2.0], vec![0.0]));
+    assert_eq!(rig.app.folder_overview(ids[0]), [(2.0, 6.0)]);
+    rig.key(Key::Z, CMD);
+    assert_eq!((starts(&rig, 1), starts(&rig, 2)), (vec![0.0], vec![0.0]));
+    // ⌥ leaves them and places copies.
+    rig.drag(rig.at(1.0, 0, 0.5), rig.at(7.0, 0, 0.5), ALT);
+    assert_eq!((starts(&rig, 1), starts(&rig, 2)), (vec![0.0, 6.0], vec![0.0, 6.0]));
+    assert_eq!(rig.app.folder_overview(ids[0]), [(0.0, 4.0), (6.0, 10.0)]);
+    // Backspace deletes what a block selected.
+    rig.click(rig.at(7.0, 0, 0.5), NONE);
+    rig.key(Key::Backspace, NONE);
+    assert_eq!((starts(&rig, 1), starts(&rig, 2), starts(&rig, 3)), (vec![0.0], vec![0.0], vec![0.0]));
 }

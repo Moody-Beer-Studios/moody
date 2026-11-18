@@ -90,6 +90,16 @@ pub(crate) enum Press {
         bent: bool,
         release: Release,
     },
+    /// A press on a block of a folder's overview with the Select tool: `items` are the
+    /// items under it, which a drag moves along the time (`copy`: copies).
+    Block {
+        span: (f64, f64),
+        items: Vec<ItemId>,
+        at: Pos2,
+        moved: bool,
+        copy: bool,
+        release: Release,
+    },
     /// A press on empty lane space: a click places the playhead; a drag with the Select
     /// tool is a rubber band that selects what it touches. `base` is what was selected
     /// at the press, which `⇧` and `⌘` add to.
