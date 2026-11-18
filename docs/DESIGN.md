@@ -404,7 +404,7 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   plays live (its plug-ins load), its button edged in the record colour, and the status
   line says so; the button then freezes it again. Frozen tracks stay frozen through a save,
   an open and *Open a copy* (their files linked across).
-- **Folder overview** (planned, not built). A folder's row shows what is inside it: a
+- **Folder overview** (drawn; its blocks do nothing yet: selecting, moving and the handles are to come). A folder's row shows what is inside it: a
   block wherever a track under it, at any depth, has an item. A block is in the folder's
   colour, dimmer than an item and without a name, and in it each track inside is one thin
   line in its own colour where it has content, so a folded folder still tells who plays
@@ -424,6 +424,7 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
     itself. Hidden tracks inside are changed too and the status line says so.
   - **A folder's own items lie on top of the blocks**, a little lower than the top of the
     row on any folder with tracks inside, so that a strip of each block shows above them.
+    The lines of the tracks inside keep to that strip while the folder has items of its own.
     A click or drag on the item is the item's; on the strip it is the block's. A selected
     block keeps its outline around its whole shape, also behind an item. An item dropped
     on the folder's row still goes on the folder itself.

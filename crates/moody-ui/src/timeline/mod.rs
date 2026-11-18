@@ -20,6 +20,7 @@ mod input;
 mod items;
 mod meter;
 pub(crate) mod notes;
+mod overview;
 mod range;
 mod snap;
 mod stretch;

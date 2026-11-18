@@ -31,8 +31,13 @@ pub(super) struct Paint<'a> {
 }
 
 impl Paint<'_> {
+    /// The times at the left and right edges of the lanes.
+    pub(super) fn times(&self) -> (f64, f64) {
+        (self.t_left, self.t_right)
+    }
+
     /// The screen x of the time `t`.
-    fn to_x(&self, t: f64) -> f32 {
+    pub(super) fn to_x(&self, t: f64) -> f32 {
         self.f.lanes.left() + ((t - self.scroll_t) * self.pps) as f32
     }
 
@@ -42,6 +47,7 @@ impl Paint<'_> {
 }
 
 /// A track's row as it is drawn: `y0..y1` is its own row on screen, take rows left out.
+#[derive(Clone, Copy)]
 pub(super) struct TrackRow<'a> {
     pub(super) track: &'a Track,
     pub(super) place: &'a Row,
@@ -226,6 +232,10 @@ impl App {
 
     /// What is in a track's own row, over it, and in its take rows.
     fn draw_track_rows(&self, d: &Paint, t: &TrackRow, later: &mut Later) {
+        self.draw_overview(d, t);
+        // A folder's own items lie on the overview, a little lower.
+        let whole = t;
+        let t = &TrackRow { y0: t.y0 + super::overview::own_drop(t.track), ..*t };
         self.draw_items(d, t, later);
         let fades_of = |id| t.track.items().find(|i| i.id == id).map(|i| (i.fade_in, i.fade_out));
         if !t.track.has_takes() {
@@ -245,6 +255,7 @@ impl App {
         }
         self.draw_recording(d, t, &mut later.mesh);
         let zoned = d.z.lane_zone.map(|(id, _)| id);
+        let t = whole;
         let takes = self.draw_take_rows(&d.canvas(), &mut later.mesh, &mut later.hot, zoned, t.track, t.place, t.y0, t.colour);
         later.outlines.extend(takes);
         self.draw_auto_rows(d, t);
@@ -324,7 +335,7 @@ impl App {
                 self.draw_crossfade(&d.lane_clip, [out, into], span, (t.y0 + 2.0, t.y1 - 3.0), hot, None);
             }
             if hot {
-                let foot = t.y0 + t.place.h + t.place.lanes.len() as f32 * t.place.sub;
+                let foot = t.y1 + t.place.lanes.len() as f32 * t.place.sub;
                 later.cut = Some((d.to_x(cut.at).round(), t.y0 + 1.0, t.y1 - 2.0, foot));
             }
         }

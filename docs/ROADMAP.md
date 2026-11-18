@@ -1308,7 +1308,7 @@ master and tracks at the top of the document (format 5; older formats are not re
   a handle for the items under it: a click selects them, and a selected block has an
   item's handles for the tool in hand (trim, fade and the rest), working on all the tracks
   inside. A folder's own items lie on top, a little lower, so the block behind stays in
-  reach. In three steps: drawing only; select, move, copy and delete; the handles, split
+  reach. In three steps: drawing only (done); select, move, copy and delete; the handles, split
   and the range selection.
 - Done: a folder's tracks edited as one (D-7): a switch on the folder's header (also in its
   menu, the Track menu and the palette; an undo step, saved on the folder) makes the

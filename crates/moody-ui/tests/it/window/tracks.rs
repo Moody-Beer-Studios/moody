@@ -688,3 +688,31 @@ fn with_the_setting_off_selecting_a_track_arms_nothing() {
     rig.click(rig.head(0).arm.unwrap().center(), NONE);
     assert_eq!(armed(&rig), [true]);
 }
+
+#[test]
+fn a_folders_row_shows_a_block_wherever_a_track_inside_it_has_an_item() {
+    let mut rig = Rig::with_tracks("folder-overview", &["bus", "a", "b"]);
+    let ids = rig.track_ids();
+    rig.app.session_mut().view_mut().selection.tracks = [ids[1], ids[2]].into();
+    rig.app.session_mut().run("track.move_into", serde_json::json!({ "parent": ids[0].to_string() })).unwrap();
+    rig.frame(vec![], NONE);
+    assert_eq!(rig.parent_of(ids[2]), Parent::Track(ids[0]));
+    // Both inside play from 0 to 4 s: one block. A plain track has none.
+    assert_eq!((rig.app.folder_overview(ids[0]), rig.app.folder_overview(ids[1])), (vec![(0.0, 4.0)], vec![]));
+    // Items that only touch end a block, as a cut through all of them would; a gap does too.
+    rig.drag(rig.at(1.0, 2, 0.6), rig.at(5.0, 2, 0.6), NONE);
+    assert_eq!(rig.app.folder_overview(ids[0]), [(0.0, 4.0), (4.0, 8.0)]);
+    rig.drag(rig.at(5.0, 2, 0.6), rig.at(7.0, 2, 0.6), NONE);
+    assert_eq!(rig.app.folder_overview(ids[0]), [(0.0, 4.0), (6.0, 10.0)]);
+    // Where they overlap it is one, folded or not.
+    rig.drag(rig.at(7.0, 2, 0.6), rig.at(3.0, 2, 0.6), NONE);
+    assert_eq!(rig.app.folder_overview(ids[0]), [(0.0, 6.0)]);
+    // The folder's own item lies lower: the strip above it is the overview's, not the item's.
+    rig.click(rig.at(1.0, 0, 0.04), NONE);
+    assert_eq!(rig.selected(), 0);
+    rig.click(rig.at(1.0, 0, 0.6), NONE);
+    assert_eq!(rig.selected(), 1);
+    rig.key(Key::Backspace, NONE);
+    assert!(rig.items(0).is_empty());
+    assert_eq!(rig.app.folder_overview(ids[0]), [(0.0, 6.0)]);
+}

@@ -126,6 +126,12 @@ impl App {
         let row = self.spot(y).filter(|spot| spot.lane.is_none())?.row;
         let track = self.session.project().track(rows.get(row)?.0)?;
         let (top, h) = self.track_rows().get(row).map(|r| (r.top, r.h))?;
+        // A folder's own items begin under the strip of its overview.
+        let drop = super::overview::own_drop(track);
+        let (top, h) = (top + drop, h - drop);
+        if y < top {
+            return None;
+        }
         let t = self.time_of(lanes, p.x);
         // What the row draws is what a press finds: a lane heard alone, all of it.
         let alone = self.alone_on(track);
