@@ -31,8 +31,8 @@ keys, navigation, palette, keymap file, idea projects.
 
 Requirements: B-1…B-3, B-5, B-7, E-1…E-4, T-1, R-1, R-9, D-1, D-2, D-4, D-14, M-7, A-1…A-3, A-6, S-1…S-3.
 
-Status: in progress. Built so far, headless and tested (`cargo test` at the repository
-root):
+Status: **done**, in seven steps; what it left open is below each. Built headless and
+tested (`cargo test` at the repository root):
 
 - `moody-model`: document types, ids, the primitive edits with their inverses, and the
   JSON format.
@@ -75,10 +75,9 @@ root):
   from then on (B-7). Until a pair has been measured, the latency the devices report is
   used, which the sound spike showed to be off by milliseconds.
 
-Recording work still open: there is no input monitoring and no live waveform while
-recording. A take recorded over existing items is laid on top of them and both play, until
-take lanes arrive in M2. The transport cannot be moved while recording (it can loop:
-loop recording, R-6, came with takes as lanes).
+Recording work still open: the transport cannot be moved while recording (it can loop:
+loop recording, R-6, came with takes as lanes). Input monitoring, the waveform while
+recording and take lanes came in M2.
 
 Engine work still open: reading audio from disk while playing (sources are decoded into
 memory, WAV only), devices that are not 32-bit float, and the audio workgroup.
@@ -103,17 +102,18 @@ memory, WAV only), devices that are not 32-bit float, and the audio workgroup.
   binds the highlighted entry to the next key pressed, writing it to `keymap.toml`; a key
   that already does something is only taken when pressed a second time (A-2).
 
-Window work still open: gluing items that are not pieces of one (it needs a render) and
-the Draw, Stretch and Listen tools. Keys and palette: bindings to mouse gestures, binding an action
-together with arguments from the palette (the file can), and the palette's text field
-has no cursor movement or selection. The transport, tools and view are commands of the
-window, not actions of the core, so scripts will not reach them until they move.
+Window work still open: the Listen tool (`9`) is listed but does nothing. `G` joins only
+pieces of one item; other items are made one by `item.flatten` (`⇧F`, M2), which renders.
+Keys and palette: bindings to mouse gestures, and binding an action together with
+arguments from the palette (the file can). The transport, tools and view are commands of
+the window, not actions of the core, so scripts will not reach them until they move.
 
 Storage choices made here: imported files are referenced where they are, not copied (the
 "collect" action of M3 copies them in); only recordings will live in `audio/`. Undo history
 is not kept across sessions.
 
-M1 is complete in its seven steps; what each left open is listed above.
+M1 is complete in its seven steps; what each left open is listed above. Draw and Stretch
+came in M2 and M5.
 
 ## M2 — Record a song
 
@@ -124,9 +124,9 @@ comping, crossfade rules, folders, journal and crash recovery, settings, themes.
 
 Requirements: B-4, B-6, E-7, T-2, T-6, T-9, R-2…R-6, R-8, C-1…C-6, C-8, D-3, D-16, M-1…M-4, A-5, A-7, A-10…A-12, S-4…S-6.
 
-Status: in progress. Built so far, with headless tests. Tried by hand and found working:
-pre-roll, punch, post-roll, signatures in the tempo lane, take lanes and their handles. The
-rest of what is listed here has only been tested headless:
+Status: **built**; what it still needs is at the end of the list. Tried by hand and found
+working: pre-roll, punch, post-roll, signatures in the tempo lane, take lanes and their
+handles. The rest of what is listed here has only been tested headless:
 
 - Tempo (M-1, M-2): a composition has a tempo map — tempo points that step or ramp, and
   time signatures per bar — instead of one tempo. The grid, ruler and snapping follow it.
@@ -162,8 +162,9 @@ rest of what is listed here has only been tested headless:
   is opened after a crash. *Decision:* the journal records edits, not action ids as
   ARCHITECTURE §9 says, because actions depend on the selection and cursor. A journal
   written by an older build with another item shape is not replayed.
-- Format (S-6): the document is at format 4. Older documents are migrated on open and
-  the original is kept beside it as `<name>.v<n>.moody.bak`.
+- Format (S-6): the document was at format 4 here, migrated on open with the original
+  kept as `<name>.v<n>.moody.bak`. It is at format 6 now, and older formats are not read
+  while Moody is unreleased (M6).
 - Settings (A-5): `settings.toml` next to the keymap, read again when it changes. Each
   setting has a one-line explanation, is listed in the palette as "Setting: …" and can be
   changed from there. So far: `theme`, `snap_distance`, `autosave_delay`, `glide_grace`,
@@ -171,7 +172,8 @@ rest of what is listed here has only been tested headless:
 - Themes (A-7): dark and light are built in; `themes/<name>.toml` overrides tokens and is
   applied when it changes. The light theme has not been looked at on a screen.
 - Zoom, scroll and playhead are kept per project in `.moody/view.json`.
-- Takes and comping (R-5, C-1…C-6): a track's first lane is its main lane and further
+- Takes and comping (R-5, C-1…C-6), *replaced by "Takes as lanes, no comps" below: there
+  are no comps or main lane now*: a track's first lane is its main lane and further
   lanes are takes. A recording over existing items moves them to a take lane of their own
   and becomes the next take. The takes that belong together are a **comp**: a stored object
   with its own level and fades over those of its takes, selected, moved, split, glued and
@@ -183,8 +185,7 @@ rest of what is listed here has only been tested headless:
   ordinary items. Takes can be renamed, muted and auditioned from their row; reordering
   and the boundary fade are palette actions only. `⌥`-drag copies a take; a take or a
   whole comp drags to another track, a comp merging with one it lands on; the comp's
-  fades are drawn faintly over its take rows. Not built: `⌥`-drag of a comp to another
-  track.
+  fades are drawn faintly over its take rows.
 - Crossfades (D-3): where two items overlap on a lane, the earlier fades out and the
   later fades in over the overlap; that overlap is the crossfade, drawn as an object whose
   edges and body drag and whose shape cycles on a double-click. A move or trim that
@@ -193,7 +194,7 @@ rest of what is listed here has only been tested headless:
   drawn as a curve with a handle at their end; new ones are logarithmic, and a double-click
   on the handle cycles the shape. A split makes no crossfade; any item edge without a fade gets a 1.5 ms
   ramp unless the audio simply continues. An item wholly inside another still sums with
-  it. Crossfade handles are only on tracks without takes.
+  it.
 - Folders (T-2): drag a track header onto another to make it a child, between two to
   reorder; a parent's fader, pan and mute apply to the sum of its children, and it folds.
 - Lock (ARCHITECTURE §9): a project that another Moody on this machine has open opens
@@ -227,8 +228,8 @@ by hand afterwards.
   starts playing by itself when the device is back. The simulated device can be
   unplugged from the palette.
 - Done: input monitoring (R-8): off (the default), tape and always. Not ramped where it
-  switches at the punch-in point; no rate conversion, so input and output must share a
-  rate.
+  switches at the punch-in point. An input at another rate than the output is now
+  converted.
 - Done: a stereo item is drawn as two waveforms, one per channel.
 - Done: items dragged across a folded folder land on the track under the pointer.
 
@@ -238,8 +239,8 @@ by hand afterwards.
   keys beside the items are only shown: the keymap still handles them, so a text field
   keeps `⌘A`. Windows and Linux have no menu bar yet (M6).
 - Done: context menus on a right click or `⌃`-click (A-11). `⌃`-drag still slips an item's
-  content, so a `⌃`-click opens the menu at its release when it did not move. There is no
-  copy and paste yet, so the menus have none; renaming from a menu goes through the palette.
+  content, so a `⌃`-click opens the menu at its release when it did not move. Renaming from
+  a menu goes through the palette.
 - Done: text fields open with all of their text selected (A-12).
 - Done: a height per track, by dragging the lower edge of its header (T-9); a double-click
   there puts it back. Kept per project in `.moody/view.json`, not an undo step.
@@ -304,9 +305,9 @@ another track, where a drop on the track's own row lands as a recording does
 goes, and lanes it adds show, when it is let go. The scenarios run through the window's
 gestures (`moody-ui/tests/it/window/scenarios.rs`: G1–G3, V1–V6), and `look.rs` keeps two
 looks of it. What was settled on the way is in DESIGN §7, "Settled while building the
-window". Not built of what the spike had: the row does not show a lane that is heard
-alone, and a selection dragged between lanes on a track of an edit group takes only the
-dragged piece's counterparts along.
+window". Not built of what the spike had: a selection dragged between lanes on a track
+of an edit group takes only the dragged piece's counterparts along. (The row shows a lane
+heard alone since step 4.)
 
 *Step 4, as built.* **MIDI at a cut** (DESIGN §10, "Comping MIDI", rewritten as one
 account). Two playing pieces that carry on from each other (they touch, hold the same
@@ -334,17 +335,14 @@ cuts a piece lying wholly inside the item too, as `split` does; `item.adjust_gai
 keeps every piece within −60 to +24 dB; the track's row shows a lane that is heard
 alone.
 
-*What is left.* While a lane is heard alone, a press on the track's row still goes by
-what the track plays without it (two lines in `timeline/zones.rs` and `items.rs`, left
-alone while that code was being changed elsewhere). During a loop recording the earlier
-passes are not shown, nor heard, until it is stopped. A selection dragged between lanes
-on a track of an edit group still takes only the dragged piece's counterparts along. To
-try by hand, since the rig does not play and has no devices: loop recording on the
-real interface (that the passes line up with what was played, with the measured round
-trip; how stopping feels with the post-roll; a loop of a bar at an odd tempo), tape
-monitoring round a loop, loop recording MIDI from a real keyboard (a chord held over
-the loop point, a pass listened to without playing), and comping a MIDI part by ear
-(a cut under a held note or a held pedal, an early downbeat at a cut, a crossfade
+*What is left.* During a loop recording the earlier passes are not shown, nor heard, until
+it is stopped. A selection dragged between lanes on a track of an edit group still takes
+only the dragged piece's counterparts along. To try by hand, since the rig does not play and
+has no devices: loop recording on the real interface (that the passes line up with what was
+played, with the measured round trip; how stopping feels with the post-roll; a loop of a bar
+at an odd tempo), tape monitoring round a loop, loop recording MIDI from a real keyboard (a
+chord held over the loop point, a pass listened to without playing), and comping a MIDI part
+by ear (a cut under a held note or a held pedal, an early downbeat at a cut, a crossfade
 dragged out at a cut).
 
 1. *The model.* `Track::played` (audio and MIDI) is the unmuted items of all lanes, with
@@ -485,9 +483,8 @@ M4); a paint drag stays in one bar; offline items in take lanes are not hatched;
 renders do not warn about offline files; after undoing a relink the offline mark only
 returns on the next open.
 
-**Known gaps (channel formats)**: no tracks wider than stereo; the track header does not
-show the format; a plug-in passes its input through for a frame or two while it is laid
-out again.
+**Known gaps (channel formats)**: no tracks wider than stereo; a plug-in passes its input
+through for a frame or two while it is laid out again.
 
 **Known gaps (freeze)**: folders, tracks fed by sends and armed tracks are not frozen; a
 frozen file is rendered from 0 and holds up to ten seconds of tail, cut back to where it
@@ -502,7 +499,7 @@ latency is not compensated and there is no A/B of chains. No meter on the monito
 metering per output. Outputs are pairs and singles, no more channels at once (E-8 will
 need it). Devices are known by name: two of one name are one. The simulated devices run
 only at 48 kHz. The list is polled once a second while a device is wanted rather than
-told by the system. Input monitoring still needs input and output at one rate.
+told by the system.
 
 **Put off until it hurts**: a heavy plug-in still stalls the window while it loads (Helix
 Native: about 0.6 s when added, cause not found, and 1.9 s in its own `initialize`, which
@@ -599,11 +596,10 @@ in a long session, and at depth three where the format word gives way.
   changes them.
 
 **Known gaps (which tracks are shown)**: the mixer does not say that strips are hidden (the
-foot of the track list does); there is no keyboard track navigation yet to skip hidden
-rows; on Windows and Linux `⌃1…9` and `⌃H` are the command key's and lose to `⌘1`/`⌘3`
-where those are bound (M6); a set's place, not the set, has the key, so deleting the first
-set moves the keys of the others; in the shortest timeline a two-line foot can cover part
-of the last row's header when scrolled to the end.
+foot of the track list does); on Windows and Linux `⌃1…9` and `⌃H` are the command key's and
+lose to `⌘1`/`⌘3` where those are bound (M6); a set's place, not the set, has the key, so
+deleting the first set moves the keys of the others; in the shortest timeline a two-line
+foot can cover part of the last row's header when scrolled to the end.
 
 **Needs trying by hand (which tracks are shown)**: `⌃1…9` with macOS's Mission Control
 shortcuts for desktops turned on (they take `⌃1…9` first); whether "changed" reads well
@@ -647,15 +643,14 @@ mode word reads well beside the format, and the dashed line of an empty lane.
 no row in the timeline; a hosted plug-in's own editor does not write automation (its
 gestures are reported, but not taken as a touch yet); the mixer strip has no mode row (the
 header and the context menu have it); a track with takes shown has its mode on line 2 in
-place of the format word. While a pass loops, what it wrote is not heard on the next lap: the lane changes
-when the transport stops. Automation does not follow items moved to another track, comps,
-takes moved between lanes, trims or tempo changes (its points are in seconds); it does
-ripple with the range and section operations (D-5, D-6). A plug-in's own
-processing latency is not added to when its parameter changes. No curve shapes between
-points, no copy and paste of points, no rubber band over points. A muted folder whose mute
-is automated does not pass a soloed child as a muted folder does. A built-in's picture (the
-EQ's curve, the strip's thumbnail) and the `M` buttons show the document's values, not the
-lanes'.
+place of the format word. While a pass loops, what it wrote is not heard on the next lap:
+the lane changes when the transport stops. Automation does not follow items moved to another
+track or between lanes, trims or tempo changes (its points are in seconds); it does ripple
+with the range and section operations (D-5, D-6). A plug-in's own processing latency is not
+added to when its parameter changes. No copy and paste of points (a range operation carries
+them). A muted folder whose mute is automated does not pass a soloed child as a muted folder
+does. A built-in's picture (the EQ's curve, the strip's thumbnail) and the `M` buttons show
+the document's values, not the lanes'.
 
 **Done: macros (A-4).** `macros.toml` in the config folder, read again when saved: named
 lists of actions with arguments, or of other macros, run in order as one undo step and
@@ -691,11 +686,10 @@ ruler's and the section's menus, a section drag with its indicator, Escape and �
 **Known gaps (range and section operations)**: where a tempo ramp runs into the place of an
 edit and the tempo on the other side differs, the ramp now ends at that tempo, so its bars
 before the place shift a little (steps and ramps elsewhere are kept exactly). No range over
-some tracks only: DESIGN has the range across all tracks. MIDI notes do not exist yet; items
-are cut by their kind of content (`window` and `cut_item` in `ripple.rs`), where notes will
-be cut too. The clipboard is not shared between projects or kept when the window closes. A
-section drag does not scroll the view: it lands on what is on screen. The drop indicator at
-the very start of the song puts the name over the first section's.
+some tracks only: DESIGN has the range across all tracks. The clipboard is not shared
+between projects or kept when the window closes. A section drag does not scroll the view:
+it lands on what is on screen. The drop indicator at the very start of the song puts the
+name over the first section's.
 
 **Needs trying by hand (range and section operations)**: dragging sections about with a
 trackpad and a mouse (do the 16 points of pull to an edge feel right); `⌘X`, `⌘C` and `⌘V`
@@ -704,8 +698,8 @@ paste on real material, and a bar of 2/4 left by half a bar deleted against the 
 
 **Known gaps (macros)**: only edits of the project can be steps, not the window's commands
 (transport, panels, tools, settings); a macro takes no arguments of its own; macros are
-global, not per project; the reversed-reverb swell waits for *Reverse* and *Render in
-place*; the file is parsed in `moody-ui`, so the CLI and scripts do not read it yet.
+global, not per project; the reversed-reverb swell is not shipped (see render in place
+below); the file is parsed in `moody-ui`, so the CLI and scripts do not read it yet.
 **Done: capture (R-7), audio only**, on the simulated device (DESIGN §7 "Capture" as
 built). `transport.capture` (`⇧R`, the Transport menu, the palette) puts what the armed
 tracks played in the last `capture_minutes` (default 5) on them as takes, one undo step.
@@ -723,12 +717,12 @@ on the audio thread, and `⇧R` in the window. *Decision:* in memory rather than
 a temp file as ARCHITECTURE §7 says: five minutes of a few tracks fits, and nothing is
 written until asked for.
 
-**Known gaps (capture)**: no MIDI (M5). A change of the input's rate or channel count, or
-of `capture_minutes`, drops what was held; so does disarming. Stretches are not trimmed of
-silence, so a long wait with the transport stopped comes back as a long take. The files
-are written on the window's thread when asked for (five minutes of stereo is about 115 MB,
-a short stall). Not compensated for plug-in latency, as recordings are not. Capturing is
-refused while recording.
+**Known gaps (capture)**: (MIDI is captured since M5.) A change of the input's rate or
+channel count, or of `capture_minutes`, drops what was held; so does disarming. Stretches
+are not trimmed of silence, so a long wait with the transport stopped comes back as a long
+take. The files are written on the window's thread when asked for (five minutes of stereo is
+about 115 MB, a short stall). Not compensated for plug-in latency, as recordings are not.
+Capturing is refused while recording.
 
 **Needs trying by hand (capture)**: on a real device (the Helix, a microphone): that a
 captured take lines up with what was heard as a recording does, with the measured round
@@ -754,8 +748,8 @@ file is analysed on load whether or not transients are wanted, at normal priorit
 markers' "too dense" rule is an average, so a close flam can draw two lines a few points
 apart; the markers are not drawn while the analysis is pending and nothing says it is;
 the sensitivity has no control on the item, only the action; loudness is measured from
-the file, not through the track's fx; the reversed-reverb macro waits for render in place
-(D-12).
+the file, not through the track's fx; the reversed-reverb macro is not shipped (see
+render in place).
 
 **Needs trying by ear and by hand (transients, levels, reverse)**: the detector on real
 multi-mic drum takes (bleed in the overheads and room mics), on picked and strummed
@@ -937,14 +931,12 @@ notes*, *Add notes*, *Set the drum map*. Tests: the actions and the track's map 
 both views, the undo steps, opening by `⌘2` and double click, map rows from a file and a
 broken one reported, and the zone kept at its least height with 256 notes.
 
-**Known gaps (editors)**: one item at a time; no audio editor; clicking a key does not
-sound it (an audition to an unarmed track's instrument needs a new engine message, kept
-off the audio thread's allocations: left out); notes had no mute (they have now, see M5's seams); velocity bars of notes
-that start together stand on one another (the tallest shows); the Editor's view is not
-linked to the timeline's and is not kept in the view file; its keys are not listed with
-the palette's shortcuts (which show the timeline's); no ghost notes of other items, no
-step input, no controller lanes in the editor; a drag that would put a note past the
-item's start keeps it there hidden rather than refusing.
+**Known gaps (editors)**: one item at a time; no audio editor; velocity bars of notes that
+start together stand on one another (the tallest shows, the selected ones over the rest);
+the Editor's view is not linked to the timeline's and is not kept in the view file; its keys
+are not listed with the palette's shortcuts (which show the timeline's); no step input, no
+controller lanes in the editor; a drag that would put a note past the item's start keeps it
+there hidden rather than refusing.
 
 **Needs trying by hand (editors)**: the feel of dragging and drawing notes with a
 trackpad and a mouse, wheel and pinch zoom in the editor (the timeline's ⌘-release
@@ -979,15 +971,13 @@ flattened and compared to the sample with no note left sounding; the loop point)
 `moody-ui` (swipe, boundary drag, the take buttons, move and copy among rows, the comp's
 level and corners, the mixed group; the look in both themes).
 
-**Known gaps (comping MIDI)**: (loop recording, R-6, is built since: see "Takes as
-lanes, no comps".) Notes are not chased at a boundary (a pad
-held from before the boundary in the incoming take is not sounded; the pickup window
-only reaches a crossfade's length back). The pickup window is not drawn as a handle
-(nor is the audio crossfade of a comp): it is set with *Set comp crossfade*. A track with
-takes plays its MIDI on the composition's ticks, up to half a tick from where a track
-without takes would. A comp that holds audio and MIDI takes at once keeps its fades for
-the audio; its MIDI ignores them. Poly aftertouch is not chased (it is dropped at input).
-What the main lane plays through a comp is cut at the comp's edges, as audio is.
+**Known gaps (comping MIDI)**: comps are gone since "Takes as lanes, no comps" (M2), and
+with them the gaps of a comp's handles, fades and main lane; what is left holds at a cut
+between lanes (DESIGN §10). Notes are not chased at a cut (a pad held from before the cut
+in the incoming take is not sounded; the pickup window reaches back only to the incoming
+item's start, or 20 ms). Where there are cuts, MIDI plays on the project's ticks, up to
+half a tick from where its item has it. Poly aftertouch is not chased (it is dropped at
+input).
 
 **Done: four fixes to takes and comps, from a review by reading** (each with a test that
 failed first):
@@ -1006,13 +996,10 @@ failed first):
 - The main lane plays through a comp whose edge is a rounding error from a comp boundary
   (the test for it had no tolerance where the cut at the edge has one).
 
-**Known gaps (takes and comps, from the same review)**: a tempo change still moves a
-boundary in the middle of a *musical* audio take by its beat while the audio under it
-is not stretched, so the takes are heard over other stretches than before (the default
-timebase of a recording); a comp's fade that reaches a main-lane item which does not end
-with the comp is baked as a fade to that item's end, as it is for a take; a comp range
-that plays an item whole gives it no fade at its edges, one that cuts it at one end fades
-the other by half a crossfade (`comp::clip`).
+**Known gaps (takes and comps, from the same review)**: the fades of a comp are gone with
+the comps (`comp::clip` and the main lane no longer exist). Not checked again with lanes:
+whether a tempo change moves a cut in a *musical* audio take by its beat while the audio
+under it is not stretched, so that another stretch of the take is heard.
 
 **Needs trying by ear (comping MIDI)**: whether 20 ms is the right default window for a
 real player's early notes, and whether a picked-up chord played from the boundary sounds
@@ -1239,16 +1226,16 @@ audio and an instrument track recorded together (grouped, lined up, one undo ste
 captured together under an open Editor.
 
 **Known gaps (seams)**: with only the MIDI item of a group of a trigger and its mics
-selected, *Split at transients* is refused (notes have no transients; select a mic);
-warp, stretch, quantize and align on a mic of such a group are refused whole (the notes
-cannot be stretched with the audio): suspend the group. (In the Editor `⌘X`, `⌘C`, `⌘V`,
-`⌘D`, `S`, `G` and `M` were the timeline's; they are the notes' now while notes are
-selected, and notes have a mute: DESIGN §10.) Flattening a comp leaves muted notes of its
-takes out. Touch and latch write nothing to a controller lane (no control of
-the window sends a controller); the modes are the track's and are not refused. Not
-covered by a test of its own: a tempo change under a warped item with a musical timebase,
-section moves of warped items (range operations are), the lower zone's grip while the
-Editor is switched for another panel.
+selected, *Split at transients* is refused (notes have no transients; select a mic); warp,
+stretch, quantize and align on a mic of such a group are refused whole (the notes cannot be
+stretched with the audio): suspend the group. (In the Editor `⌘X`, `⌘C`, `⌘V`, `⌘D`, `S`,
+`G` and `M` were the timeline's; they are the notes' now while notes are selected, and notes
+have a mute: DESIGN §10.) Flattening (`item.flatten`) leaves muted notes out: it keeps what
+is heard. Touch and latch write nothing to a controller lane (no control of the window sends
+a controller); the modes are the track's and are not refused. Not covered by a test of its
+own: a tempo change under a warped item with a musical timebase, section moves of warped
+items (range operations are), the lower zone's grip while the Editor is switched for another
+panel.
 
 ## M6 — Open it up
 
