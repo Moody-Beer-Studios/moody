@@ -169,13 +169,16 @@ pub(crate) enum Press {
         moved: bool,
     },
     /// A press on points of an automation lane with the Select tool: `which` are the
-    /// points the drag moves, `grabbed` the one pressed, `orig` the lane's points as they were.
+    /// points the drag moves, `grabbed` the one pressed, `orig` the lane's points as they
+    /// were. `others` are the points selected in other lanes, which move with them, and
+    /// those lanes' points as they were.
     AutoPoints {
         lane: AutoId,
         at: Pos2,
         orig: Vec<AutoPoint>,
         grabbed: usize,
         which: Vec<usize>,
+        others: Vec<(AutoId, Vec<usize>, Vec<AutoPoint>)>,
         moved: bool,
         release: Release,
     },
@@ -208,12 +211,11 @@ pub(crate) enum Press {
         moved: bool,
     },
     /// A press on an automation lane where there is no point, with the Select tool: a
-    /// click, or a rubber band over the lane's points; `base` is what was selected at the
-    /// press, which it adds to with `add`.
+    /// click, or a rubber band over the points of the lanes it crosses; `base` is what was
+    /// selected at the press, which it adds to with `add`.
     AutoEmpty {
-        lane: AutoId,
         at: Pos2,
-        base: std::collections::BTreeSet<usize>,
+        base: crate::automation::Picked,
         add: bool,
         moved: bool,
     },

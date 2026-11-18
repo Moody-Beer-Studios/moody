@@ -44,12 +44,14 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         ),
     ];
     const POINTS: &[Param] = &[
-        Param::text("lane", "An automation lane's id", None),
-        Param::text("points", "Which points, counted from 0 in time order, apart by commas: \"0,3,4\"", None),
+        Param::text("lane", "An automation lane's id", Some("")),
+        Param::text("points", "Which points, counted from 0 in time order, apart by commas: \"0,3,4\"", Some("")),
+        Param::text("picks", "Points of several lanes at once, in place of lane and points: \"<lane>:0,3;<lane>:1\"", Some("")),
     ];
     const MOVE_POINTS: &[Param] = &[
-        Param::text("lane", "An automation lane's id", None),
-        Param::text("points", "Which points, counted from 0 in time order, apart by commas: \"0,3,4\"", None),
+        Param::text("lane", "An automation lane's id", Some("")),
+        Param::text("points", "Which points, counted from 0 in time order, apart by commas: \"0,3,4\"", Some("")),
+        Param::text("picks", "Points of several lanes at once, in place of lane and points: \"<lane>:0,3;<lane>:1\"", Some("")),
         Param::num("seconds", "How far later; negative is earlier", Some(0.0)),
         Param::num("by", "How far up along the control, as a part of its travel from -1 to 1", Some(0.0)),
     ];
@@ -141,15 +143,18 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             set(t, owner, automation)
         }),
         edit("automation.delete_points", "Delete automation points", TIMELINE, POINTS, always, |t, a| {
-            let (owner, mut automation, at) = lane_arg(t, a.text("lane"))?;
-            let lane = &mut automation.lanes[at];
-            let which = indices(a.text("points"), lane.points.len())?;
-            let mut n = 0;
-            lane.points.retain(|_| {
-                n += 1;
-                !which.contains(&(n - 1))
-            });
-            set(t, owner, automation)
+            for (lane, points) in picked(a) {
+                let (owner, mut automation, at) = lane_arg(t, &lane)?;
+                let lane = &mut automation.lanes[at];
+                let which = indices(&points, lane.points.len())?;
+                let mut n = 0;
+                lane.points.retain(|_| {
+                    n += 1;
+                    !which.contains(&(n - 1))
+                });
+                set(t, owner, automation)?;
+            }
+            Ok(())
         }),
         edit("automation.write", "Write automation", TIMELINE, WRITE, always, |t, a| {
             let points = parse_points(a.text("points"))?;
@@ -328,23 +333,47 @@ pub fn write(t: &mut Txn, lane: &str, start: f64, end: f64, points: &[AutoPoint]
     set(t, owner, automation)
 }
 
-/// Moves points of a lane in time and along the control.
-fn move_points(t: &mut Txn, a: &Args) -> Result<(), Error> {
-    let (owner, mut automation, at) = lane_arg(t, a.text("lane"))?;
-    let lane = &mut automation.lanes[at];
-    let which = indices(a.text("points"), lane.points.len())?;
-    let (seconds, by) = (a.num("seconds"), a.num("by"));
-    // Not before time zero: the earliest of them stops there.
-    let earliest = which.iter().map(|n| lane.points[*n].t).fold(f64::INFINITY, f64::min);
-    let seconds = seconds.max(-earliest);
-    let scale = lane.clone();
-    for n in &which {
-        let p = &mut lane.points[*n];
-        p.t += seconds;
-        p.v = scale.value(scale.position(p.v) + by);
+/// The points an action works on, by lane: those of `lane`, or of the lanes in `picks`.
+fn picked(a: &Args) -> Vec<(String, String)> {
+    let picks = a.text("picks");
+    if picks.trim().is_empty() {
+        return vec![(a.text("lane").to_string(), a.text("points").to_string())];
     }
-    lane.points.sort_by(|a, b| a.t.total_cmp(&b.t));
-    set(t, owner, automation)
+    let parts = picks.split(';').filter(|p| !p.trim().is_empty());
+    parts.map(|p| p.rsplit_once(':').unwrap_or((p, ""))).map(|(lane, points)| (lane.to_string(), points.to_string())).collect()
+}
+
+/// Moves points in time and along their controls: of one lane, or of several by the same
+/// time and the same part of each one's travel.
+fn move_points(t: &mut Txn, a: &Args) -> Result<(), Error> {
+    let (picks, seconds, by) = (picked(a), a.num("seconds"), a.num("by"));
+    // Not before time zero: the earliest of them all stops there, and the rest keep their
+    // distance to it.
+    let mut earliest = f64::INFINITY;
+    for (lane, points) in &picks {
+        let (_, automation, at) = lane_arg(t, lane)?;
+        let lane = &automation.lanes[at];
+        let which = indices(points, lane.points.len())?;
+        earliest = which.iter().map(|n| lane.points[*n].t).fold(earliest, f64::min);
+    }
+    let seconds = seconds.max(-earliest);
+    for (lane, points) in &picks {
+        let (owner, mut automation, at) = lane_arg(t, lane)?;
+        let lane = &mut automation.lanes[at];
+        let which = indices(points, lane.points.len())?;
+        let scale = lane.clone();
+        for n in &which {
+            let p = &mut lane.points[*n];
+            p.t += seconds;
+            // A move in time alone leaves the value as it is, to the last digit.
+            if by != 0.0 {
+                p.v = scale.value(scale.position(p.v) + by);
+            }
+        }
+        lane.points.sort_by(|a, b| a.t.total_cmp(&b.t));
+        set(t, owner, automation)?;
+    }
+    Ok(())
 }
 
 /// Moves (or copies, with `copy`) the points of `lane` from `start` to `end` by `seconds`,

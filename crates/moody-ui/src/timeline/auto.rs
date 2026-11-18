@@ -176,17 +176,17 @@ impl App {
                 (None, None) if f.mods.alt => self.press_auto_draw(&row, &lane, p, f.snap),
                 (None, None) => {
                     let add = f.mods.shift || f.mods.command;
-                    let base = if add { self.auto_selected(row.lane) } else { Default::default() };
                     if !add {
-                        self.autos.points = None;
+                        self.autos.points.clear();
                     }
-                    self.press = Press::AutoEmpty { lane: row.lane, at: p, base, add, moved: false };
+                    let base = self.autos.points.clone();
+                    self.press = Press::AutoEmpty { at: p, base, add, moved: false };
                 }
             },
             DRAW => self.press_auto_draw(&row, &lane, p, f.snap),
             ERASE => {
                 if let Some(n) = hit {
-                    self.autos.points = None;
+                    self.autos.points.clear();
                     self.act("automation.delete_points", json!({ "lane": row.lane.to_string(), "points": n.to_string() }));
                 }
             }
@@ -255,7 +255,7 @@ impl App {
             if !chosen.remove(&n) {
                 chosen.insert(n);
             }
-            self.autos.points = Some((id, chosen));
+            self.autos.points.insert(id, chosen);
             return;
         }
         let release = match (mods.command, chosen.contains(&n)) {
@@ -265,14 +265,24 @@ impl App {
                 Release::Keep
             }
             (false, true) => Release::Only,
+            // A point that was not selected is the selection, in every lane.
             (false, false) => {
+                self.autos.points.clear();
                 chosen = [n].into();
                 Release::Only
             }
         };
-        self.autos.points = Some((id, chosen.clone()));
+        self.autos.points.insert(id, chosen.clone());
         let which = chosen.into_iter().collect();
-        self.press = Press::AutoPoints { lane: id, at: p, orig: lane.points.clone(), grabbed: n, which, moved: false, release };
+        let lanes: Vec<AutoId> = self.autos.points.keys().copied().filter(|other| *other != id).collect();
+        let others = lanes.into_iter().filter_map(|other| {
+            let points: Vec<usize> = self.auto_selected(other).into_iter().collect();
+            let orig = self.auto_lane(other)?.1.points.clone();
+            (!points.is_empty()).then_some((other, points, orig))
+        });
+        let others = others.collect();
+        self.press =
+            Press::AutoPoints { lane: id, at: p, orig: lane.points.clone(), grabbed: n, which, others, moved: false, release };
     }
 
     /// Follows a drag on an automation row: points, a stroke of the Draw tool, or the
@@ -307,12 +317,18 @@ impl App {
         let fine = if mods.shift { 0.1 } else { 1.0 };
         let drawn = AutoPoint::new(self.time_of(row.rect, p.x).max(0.0), lane.value(row.pos_at(p.y)));
         match &mut self.press {
-            Press::AutoPoints { orig, grabbed, which, .. } => {
-                let (orig, grabbed, which) = (orig.clone(), *grabbed, which.clone());
+            Press::AutoPoints { orig, grabbed, which, others, .. } => {
+                let (orig, grabbed, which, others) = (orig.clone(), *grabbed, which.clone(), others.clone());
                 let by = (at.y - p.y) as f64 / row.plot.height().max(1.0) as f64 * fine;
                 let grabbed_at = orig[grabbed];
                 let t = self.place_near(grabbed_at.t + (p.x - at.x) as f64 / self.pps, snap, &self.snap_points(false, false));
                 let args = match which.as_slice() {
+                    // With points of other lanes: all by the same time and part of their travel.
+                    _ if !others.is_empty() => {
+                        let all = std::iter::once((id, which.clone()))
+                            .chain(others.iter().map(|(lane, points, _)| (*lane, points.clone())));
+                        json!({ "picks": App::picks_arg(all), "seconds": t - grabbed_at.t, "by": by })
+                    }
                     [one] => {
                         let value = lane.value(lane.position(orig[*one].v) + by);
                         json!({ "lane": id.to_string(), "point": one, "seconds": t.max(0.0), "value": value })
@@ -322,7 +338,8 @@ impl App {
                         json!({ "lane": id.to_string(), "points": list.join(","), "seconds": t - grabbed_at.t, "by": by })
                     }
                 };
-                let action = if which.len() == 1 { "automation.set_point" } else { "automation.move_points" };
+                let action =
+                    if which.len() == 1 && others.is_empty() { "automation.set_point" } else { "automation.move_points" };
                 self.preview(action, args);
             }
             Press::AutoBend { point, orig, up, .. } => {
@@ -361,22 +378,19 @@ impl App {
         }
     }
 
-    /// A rubber band from a press on empty lane space: the points of that lane it holds
-    /// are the ones selected, with those selected before when it adds.
+    /// A rubber band from a press on empty lane space: the points it holds, of every lane
+    /// it crosses, are the ones selected, with those selected before when it adds.
     fn drag_auto_band(&mut self, p: Pos2, lanes: Rect) {
-        let Press::AutoEmpty { lane, at, base, add, moved } = &mut self.press else { return };
+        let Press::AutoEmpty { at, base, add, moved } = &mut self.press else { return };
         if !*moved && (p - *at).length() < 3.0 {
             return;
         }
         *moved = true;
-        let (id, at, mut chosen) = (*lane, *at, if *add { base.clone() } else { Default::default() });
-        let Some(row) = self.auto_rows(lanes).into_iter().find(|r| r.lane == id) else { return };
-        let band = Rect::from_two_pos(at, p.clamp(row.rect.min, row.rect.max));
-        if let Some((_, lane)) = self.auto_lane(id) {
-            let inside = lane.points.iter().enumerate().filter(|(_, q)| band.contains(self.auto_point_pos(&row, lane, **q)));
-            chosen.extend(inside.map(|(n, _)| n));
+        let (at, mut chosen) = (*at, if *add { base.clone() } else { Default::default() });
+        for (lane, points) in self.auto_points_in(Rect::from_two_pos(at, p.clamp(lanes.min, lanes.max)), lanes) {
+            chosen.entry(lane).or_default().extend(points);
         }
-        self.autos.points = (!chosen.is_empty()).then_some((id, chosen));
+        self.autos.points = chosen;
     }
 
     /// The lane `id` as it was before the drag being previewed.
@@ -397,20 +411,26 @@ impl App {
             Press::AutoPoints { lane, grabbed, moved: false, release, .. } => {
                 let mut chosen = self.auto_selected(*lane);
                 match release {
-                    Release::Only => chosen = [*grabbed].into(),
+                    Release::Only => {
+                        self.autos.points.clear();
+                        chosen = [*grabbed].into();
+                    }
                     Release::Remove => _ = chosen.remove(grabbed),
                     Release::Keep => {}
                 }
-                self.autos.points = Some((*lane, chosen));
+                self.autos.points.insert(*lane, chosen);
             }
             // A drag of points leaves them selected where they went: they are the ones
             // that were not there before.
-            Press::AutoPoints { lane, moved: true, orig, .. } => {
-                let now = self.auto_lane(*lane).map(|(_, l)| l.points.clone()).unwrap_or_default();
-                let chosen: std::collections::BTreeSet<usize> =
-                    now.iter().enumerate().filter(|(_, p)| !orig.contains(p)).map(|(n, _)| n).collect();
-                if !chosen.is_empty() {
-                    self.autos.points = Some((*lane, chosen));
+            Press::AutoPoints { lane, moved: true, orig, others, .. } => {
+                let lanes = std::iter::once((*lane, orig)).chain(others.iter().map(|(lane, _, orig)| (*lane, orig)));
+                for (lane, orig) in lanes {
+                    let now = self.auto_lane(lane).map(|(_, l)| l.points.clone()).unwrap_or_default();
+                    let chosen: std::collections::BTreeSet<usize> =
+                        now.iter().enumerate().filter(|(_, p)| !orig.contains(p)).map(|(n, _)| n).collect();
+                    if !chosen.is_empty() {
+                        self.autos.points.insert(lane, chosen);
+                    }
                 }
             }
             // A second `⌥`-click on a segment soon after the first straightens it.
@@ -539,14 +559,6 @@ impl App {
             let r = if hover == Some(n) { 4.0 } else { 3.0 };
             clip.circle_filled(at, r, if lit { self.theme.accent } else { self.theme.lane });
             clip.circle_stroke(at, r, Stroke::new(1.5, if lit { self.theme.accent } else { colour }));
-        }
-        // The rubber band over the points.
-        if let (Press::AutoEmpty { lane: id, at, moved: true, .. }, Some(p)) = (&self.press, d.f.hover)
-            && *id == lane.id
-        {
-            let band = Rect::from_two_pos(*at, p.clamp(row.rect.min, row.rect.max));
-            clip.rect_filled(band, 0.0, self.theme.accent.gamma_multiply(0.12));
-            clip.rect_stroke(band, 0.0, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);
         }
         // The value as text while a point is dragged or a stroke drawn.
         let shown = match &self.press {

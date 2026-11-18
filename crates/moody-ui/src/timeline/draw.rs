@@ -567,7 +567,12 @@ impl App {
 
     /// The rubber band, in the accent with a faint fill.
     fn draw_band(&self, d: &Paint) {
-        if let (Press::Empty { at, moved: true, .. }, Some(p), true) = (&self.press, d.f.hover, self.tool == SELECT) {
+        // From a track's row or from an automation lane: the same band.
+        let from = match &self.press {
+            Press::Empty { at, moved: true, .. } | Press::AutoEmpty { at, moved: true, .. } => Some(*at),
+            _ => None,
+        };
+        if let (Some(at), Some(p), true) = (from.as_ref(), d.f.hover, self.tool == SELECT) {
             let band = Rect::from_two_pos(*at, p).intersect(d.f.lanes);
             d.lane_clip.rect_filled(band, 0.0, self.theme.accent.gamma_multiply(0.12));
             d.lane_clip.rect_stroke(band, 0.0, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);

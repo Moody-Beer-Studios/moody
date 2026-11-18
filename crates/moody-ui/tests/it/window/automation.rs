@@ -463,3 +463,39 @@ fn a_band_from_a_track_row_with_no_item_in_it_selects_the_points_it_holds() {
     rig.drag(rig.at(4.5, 0, 0.3), pos2(rig.on_auto(pan, 2.5, 0.5).x, row.bottom() - 1.0), NONE);
     assert_eq!((rig.selected(), rig.app.auto_points_selected(pan)), (1, vec![]));
 }
+
+#[test]
+fn a_band_takes_the_points_of_every_lane_it_crosses_and_they_move_and_go_together() {
+    let mut rig = Rig::new("auto-band-lanes");
+    let (one, two) = (rig.automate(0, "pan"), rig.automate(1, "pan"));
+    for (lane, t) in [(one, 5.0), (one, 6.0), (one, 8.0), (two, 5.0), (two, 7.0)] {
+        add_point(&mut rig, lane, t, 0.0);
+    }
+    let (top, foot) = (rig.auto_row(one).rect, rig.auto_row(two).rect);
+    let to = pos2(rig.on_auto(two, 7.5, 0.5).x, foot.bottom() - 1.0);
+    rig.press(pos2(rig.on_auto(one, 4.5, 0.5).x, top.top() + 1.0), NONE);
+    rig.move_to(pos2(to.x - 20.0, top.bottom()), NONE);
+    rig.move_to(to, NONE);
+    rig.release(to, NONE);
+    assert_eq!((rig.app.auto_points_selected(one), rig.app.auto_points_selected(two)), (vec![0, 1], vec![0, 1]));
+    assert_eq!(rig.selected(), 0, "a band from an automation lane leaves the items");
+    // A drag of one of them takes them all: a second later, a quarter of the travel up.
+    rig.drag(rig.on_auto(one, 5.0, 0.5), rig.on_auto(one, 6.0, 0.75), NONE);
+    let near = |points: Vec<(f64, f64)>, want: &[(f64, f64)]| {
+        assert_eq!(points.len(), want.len(), "{points:?}");
+        for (p, w) in points.iter().zip(want) {
+            assert!((p.0 - w.0).abs() < 1e-6 && (p.1 - w.1).abs() < 0.02, "{points:?} is not {want:?}");
+        }
+    };
+    near(points_of(&rig, one), &[(6.0, 0.5), (7.0, 0.5), (8.0, 0.0)]);
+    near(points_of(&rig, two), &[(6.0, 0.5), (8.0, 0.5)]);
+    assert_eq!(rig.undo_title(), Some("Move automation points".into()));
+    // They stay selected where they went, one undo takes them all back, and Delete all away.
+    assert_eq!((rig.app.auto_points_selected(one), rig.app.auto_points_selected(two)), (vec![0, 1], vec![0, 1]));
+    rig.key(Key::Z, CMD);
+    near(points_of(&rig, two), &[(5.0, 0.0), (7.0, 0.0)]);
+    near(points_of(&rig, one), &[(5.0, 0.0), (6.0, 0.0), (8.0, 0.0)]);
+    rig.key(Key::Delete, NONE);
+    assert_eq!((points_of(&rig, one), points_of(&rig, two)), (vec![(8.0, 0.0)], vec![]));
+    assert_eq!(rig.undo_title(), Some("Delete automation points".into()));
+}

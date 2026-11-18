@@ -1020,9 +1020,10 @@ All editing is non-destructive: items are windows onto immutable source files.
   it and says its value at the playhead in the control's terms ("−6.0 dB", "L30", the
   plug-in's own text). With the Select tool a click picks a point (`⇧` adds, `⌘` after the
   press), a drag moves the points picked in time and value, a drag from empty space is a
-  rubber band over the lane's points (`⇧`/`⌘` adds; a band begun in a track's row with
-  no item in it takes the points it holds, of the topmost lane that has any), and
-  Backspace deletes them; the
+  rubber band over the points of every lane it crosses (`⇧`/`⌘` adds; a band begun in a
+  track's row takes the points it holds when no item is in it), points selected in
+  several lanes move together, by the same time and the same part of each lane's travel
+  (`automation.move_points` with `picks`), and Backspace deletes them all in one step; the
   Draw tool adds a point with a click and draws a stretch with a drag, either way along
   the time: the stretch gets a point on each grid line the hand passed (`⌘`: wherever it
   went), less those a straight line between the others gives back within a point and a

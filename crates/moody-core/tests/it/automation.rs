@@ -350,3 +350,20 @@ fn automation_goes_through_the_file_and_a_document_without_it_reads_and_writes_a
     assert_eq!(back, *s.project());
     assert_eq!(back.track(a).unwrap().automation.mode, AutoMode::Touch);
 }
+
+#[test]
+fn points_of_several_lanes_move_and_are_deleted_in_one_step_and_stop_together_at_zero() {
+    let (mut s, a, ..) = session();
+    s.run("automation.add", json!({ "target": "pan" })).unwrap();
+    s.run("automation.add", json!({ "target": "gain" })).unwrap();
+    let (pan, gain) = (lane(&s, a, 0).id.to_string(), lane(&s, a, 1).id.to_string());
+    step(&mut s, "automation.add_point", json!({ "lane": pan, "seconds": 1.0, "value": 0.0 }));
+    step(&mut s, "automation.add_point", json!({ "lane": gain, "seconds": 2.0, "value": 0.0 }));
+    step(&mut s, "automation.add_point", json!({ "lane": gain, "seconds": 3.0, "value": 0.0 }));
+    // The earliest of them all stops at zero, and the others keep their distance to it.
+    let picks = format!("{pan}:0;{gain}:0");
+    step(&mut s, "automation.move_points", json!({ "picks": picks, "seconds": -5.0 }));
+    assert_eq!((points(&s, a, 0), points(&s, a, 1)), (vec![(0.0, 0.0)], vec![(1.0, 0.0), (3.0, 0.0)]));
+    step(&mut s, "automation.delete_points", json!({ "picks": picks }));
+    assert_eq!((points(&s, a, 0), points(&s, a, 1)), (vec![], vec![(3.0, 0.0)]));
+}

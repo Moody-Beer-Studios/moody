@@ -14,7 +14,10 @@ use crate::app::App;
 use crate::palette::Choice;
 use moody_dsp::fx::builtin;
 use moody_model::{AutoId, AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, FxKind, TrackId, automation::thin};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Points of automation lanes, by lane and their places in it.
+pub(crate) type Picked = BTreeMap<AutoId, BTreeSet<usize>>;
 
 /// How long a lane takes to go back to its curve when a control in touch is let go, or
 /// when the transport stops in latch.
@@ -27,8 +30,8 @@ const EVERY: f64 = 1.0 / 120.0;
 /// What the window keeps of automation besides the document.
 #[derive(Default)]
 pub(crate) struct Autos {
-    /// The points selected, of one lane, by their places in it.
-    pub points: Option<(AutoId, BTreeSet<usize>)>,
+    /// The points selected, by lane and their places in it.
+    pub points: Picked,
     /// The last `⌥`-click on a segment (its lane, its point, when): a second one soon
     /// after straightens it.
     pub bend_click: Option<(AutoId, usize, f64)>,
@@ -431,25 +434,49 @@ impl App {
     pub(crate) fn auto_selected(&self, id: AutoId) -> BTreeSet<usize> {
         // An undo may have taken points away since they were picked.
         let len = self.auto_lane(id).map_or(0, |(_, l)| l.points.len());
-        match &self.autos.points {
-            Some((lane, points)) if *lane == id => points.iter().copied().filter(|n| *n < len).collect(),
-            _ => BTreeSet::new(),
+        self.autos.points.get(&id).map(|points| points.iter().copied().filter(|n| *n < len).collect()).unwrap_or_default()
+    }
+
+    /// The points in `band` of the automation rows in the lanes at `lanes`, by lane.
+    pub(crate) fn auto_points_in(&self, band: eframe::egui::Rect, lanes: eframe::egui::Rect) -> Picked {
+        let mut found = Picked::new();
+        for row in self.auto_rows(lanes) {
+            let Some((_, lane)) = self.auto_lane(row.lane) else { continue };
+            let inside = lane.points.iter().enumerate().filter(|(_, q)| band.contains(self.auto_point_pos(&row, lane, **q)));
+            let chosen: BTreeSet<usize> = inside.map(|(n, _)| n).collect();
+            if !chosen.is_empty() {
+                found.insert(row.lane, chosen);
+            }
         }
+        found
+    }
+
+    /// `picked` as the automation actions take the points of several lanes.
+    pub(crate) fn picks_arg(picked: impl IntoIterator<Item = (AutoId, Vec<usize>)>) -> String {
+        let lanes = picked.into_iter().map(|(lane, points)| {
+            let list: Vec<String> = points.iter().map(|n| n.to_string()).collect();
+            format!("{lane}:{}", list.join(","))
+        });
+        lanes.collect::<Vec<_>>().join(";")
     }
 
     /// Backspace or Delete with points selected deletes them. Whether it did.
     pub(crate) fn delete_auto_points(&mut self) -> bool {
-        let Some(lane) = self.autos.points.as_ref().map(|(lane, _)| *lane) else { return false };
-        let points = self.auto_selected(lane);
-        self.autos.points = None;
+        let taken = std::mem::take(&mut self.autos.points);
         // Points of a lane out of sight (its track hidden or folded away, or the lanes not
         // shown) are not deleted unseen.
-        let shown = self.track_rows().iter().any(|r| r.autos.contains(&lane));
-        if points.is_empty() || !shown {
+        let rows = self.track_rows();
+        let shown = taken.keys().copied().filter(|lane| rows.iter().any(|r| r.autos.contains(lane)));
+        // An undo may have taken points away since they were picked.
+        let len = |lane: AutoId| self.auto_lane(lane).map_or(0, |(_, l)| l.points.len());
+        let picked: Vec<(AutoId, Vec<usize>)> = shown
+            .map(|lane| (lane, taken.get(&lane).into_iter().flatten().copied().filter(|n| *n < len(lane)).collect()))
+            .filter(|(_, points): &(_, Vec<usize>)| !points.is_empty())
+            .collect();
+        if picked.is_empty() {
             return false;
         }
-        let list: Vec<String> = points.iter().map(|n| n.to_string()).collect();
-        self.act("automation.delete_points", serde_json::json!({ "lane": lane.to_string(), "points": list.join(",") }));
+        self.act("automation.delete_points", serde_json::json!({ "picks": Self::picks_arg(picked) }));
         true
     }
 
