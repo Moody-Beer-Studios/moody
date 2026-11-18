@@ -1255,3 +1255,33 @@ fn option_paints_a_hit_in_the_drum_grid_with_the_select_tool() {
     assert_eq!(rig.app.sounded().last(), Some(&42), "and it is heard");
     assert_eq!(rig.undo_title().as_deref(), Some("Add notes"));
 }
+
+#[test]
+fn option_arrows_step_through_the_notes_and_cmd_arrows_nudge_them_finely() {
+    let (mut rig, id) = keys("editor-step", chords());
+    let notes = rig.notes_of(id);
+    let before = rig.undo_title();
+    let mut order: Vec<usize> = (0..notes.len()).collect();
+    order.sort_by_key(|n| (notes[*n].0, notes[*n].2));
+    // With none selected ⌥→ takes the first, and each is heard as it is reached.
+    rig.key(Key::ArrowRight, ALT);
+    assert_eq!(rig.selected_notes(id), [order[0]]);
+    assert_eq!(rig.app.sounded().last().copied(), Some(notes[order[0]].2));
+    rig.key(Key::ArrowRight, ALT);
+    rig.key(Key::ArrowRight, ALT);
+    assert_eq!(rig.selected_notes(id), [order[2]]);
+    rig.key(Key::ArrowLeft, ALT);
+    assert_eq!(rig.selected_notes(id), [order[1]]);
+    assert_eq!(rig.app.sounded().last().copied(), Some(notes[order[1]].2));
+    assert_eq!(rig.undo_title(), before, "selecting is not an edit");
+    // At the first it stays.
+    rig.key(Key::ArrowLeft, ALT);
+    rig.key(Key::ArrowLeft, ALT);
+    assert_eq!(rig.selected_notes(id), [order[0]]);
+    // ⌘→ is a 128th note later, off the grid.
+    let at = notes[order[0]].0;
+    rig.key(Key::ArrowRight, CMD);
+    assert_eq!(rig.notes_of(id)[rig.selected_notes(id)[0]].0, at + PPQ / 32);
+    rig.key(Key::ArrowLeft, CMD);
+    assert_eq!(rig.notes_of(id)[rig.selected_notes(id)[0]].0, at);
+}

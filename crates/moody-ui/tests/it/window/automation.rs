@@ -438,3 +438,28 @@ fn a_control_whose_lane_reads_stays_with_its_lane_and_says_why() {
     assert_eq!(rig.auto_points(gain), [(0.0, -6.0)]);
     assert!(rig.app.message().contains("follows its automation"), "{}", rig.app.message());
 }
+
+#[test]
+fn a_band_from_a_track_row_with_no_item_in_it_selects_the_points_it_holds() {
+    let mut rig = Rig::new("auto-band-from-row");
+    let pan = rig.automate(0, "pan");
+    for (t, v) in [(3.0, 0.0), (5.0, -0.5), (6.0, 0.5)] {
+        add_point(&mut rig, pan, t, v);
+    }
+    // From the track's own row, past its item's end, down over the lane under it.
+    let row = rig.auto_row(pan).rect;
+    let to = pos2(rig.on_auto(pan, 6.5, 0.5).x, row.bottom() - 1.0);
+    rig.press(rig.at(4.5, 0, 0.3), NONE);
+    rig.move_to(pos2(to.x - 20.0, row.center().y), NONE);
+    rig.move_to(to, NONE);
+    rig.release(to, NONE);
+    assert_eq!((rig.selected(), rig.app.auto_points_selected(pan)), (0, vec![1, 2]));
+    rig.key(Key::Delete, NONE);
+    assert_eq!(points_of(&rig, pan), [(3.0, 0.0)]);
+    rig.key(Key::Z, CMD);
+    // With an item in the band it is the item's, and the points are let go of.
+    rig.drag(rig.at(4.5, 0, 0.3), to, NONE);
+    assert_eq!(rig.app.auto_points_selected(pan), [1, 2]);
+    rig.drag(rig.at(4.5, 0, 0.3), pos2(rig.on_auto(pan, 2.5, 0.5).x, row.bottom() - 1.0), NONE);
+    assert_eq!((rig.selected(), rig.app.auto_points_selected(pan)), (1, vec![]));
+}

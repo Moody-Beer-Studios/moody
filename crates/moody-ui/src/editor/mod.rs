@@ -750,8 +750,31 @@ impl App {
                 let tempo = self.tempo();
                 let at = self.session.project().item(item).map_or(0.0, |p| p.item.start);
                 let bar = tempo.signature_at_bar(tempo.bar_at(tempo.beat_at(at)).0).bar_beats();
-                let beats = steps * self.editor_grid() + bars * bar;
+                let fine = args.get("fine").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                let beats = steps * self.editor_grid() + bars * bar + fine * FINE_NUDGE;
                 self.act("note.move", json!({ "item": item_arg, "beats": beats }));
+            }
+            "editor.select_next" | "editor.select_previous" => {
+                let Some(placed) = self.session.project().item(item) else { return };
+                // In the order they are read: by time, the lower of a chord first.
+                let mut order: Vec<(f64, u8, usize)> =
+                    self.placed_notes(placed.item).iter().map(|p| (p.on, p.note.pitch, p.index)).collect();
+                order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+                let chosen = &self.session.view().selection.notes;
+                let mut held = order.iter().enumerate().filter(|(_, n)| chosen.contains(&(item, n.2))).map(|(at, _)| at);
+                let forward = id == "editor.select_next";
+                // From the last of a selection onwards, from its first backwards; with
+                // none, the first note or the last. At either end it stays.
+                let to = match (forward, held.next()) {
+                    (true, Some(first)) => held.next_back().unwrap_or(first) + 1,
+                    (true, None) => 0,
+                    (false, Some(first)) => first.checked_sub(1).unwrap_or(usize::MAX),
+                    (false, None) => order.len().wrapping_sub(1),
+                };
+                let Some(&(_, _, n)) = order.get(to) else { return };
+                self.act("note.select", json!({ "item": item_arg, "notes": n.to_string() }));
+                self.hear_note_of(item, n);
+                self.editor_reveal_selected();
             }
             "editor.quantize" => {
                 let notes = if selected { "" } else { "all" };
@@ -871,6 +894,8 @@ fn key_menu(button: Rect, inner: Rect) -> KeyMenu {
 /// How wide a hit of the drum grid is in rows `row_h` high.
 /// How long a note sounded from the Editor lasts, seconds: at least, and at most.
 const HEAR_LEAST: f64 = 0.12;
+/// What a fine nudge moves notes by, beats: a 128th note, a few milliseconds.
+const FINE_NUDGE: f64 = 1.0 / 32.0;
 const HEAR_MOST: f64 = 0.8;
 
 fn hit_width(row_h: f32) -> f32 {

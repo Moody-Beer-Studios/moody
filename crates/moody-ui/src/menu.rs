@@ -112,6 +112,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "note.glue",
                 "note.toggle_mute",
                 "editor.select_all",
+                "editor.select_next",
+                "editor.select_previous",
                 "editor.nudge",
                 "editor.quantize",
             ],

@@ -1020,7 +1020,9 @@ All editing is non-destructive: items are windows onto immutable source files.
   it and says its value at the playhead in the control's terms ("−6.0 dB", "L30", the
   plug-in's own text). With the Select tool a click picks a point (`⇧` adds, `⌘` after the
   press), a drag moves the points picked in time and value, a drag from empty space is a
-  rubber band over the lane's points (`⇧`/`⌘` adds), and Backspace deletes them; the
+  rubber band over the lane's points (`⇧`/`⌘` adds; a band begun in a track's row with
+  no item in it takes the points it holds, of the topmost lane that has any), and
+  Backspace deletes them; the
   Draw tool adds a point with a click and draws a stretch with a drag, either way along
   the time: the stretch gets a point on each grid line the hand passed (`⌘`: wherever it
   went), less those a straight line between the others gives back within a point and a
@@ -1347,7 +1349,8 @@ All editing is non-destructive: items are windows onto immutable source files.
   it is. In the drum grid a ghost on a pitch that has no row is not shown.
 - **Keys**, while the last press was in the editor (the keymap's `when = "editor"`): Delete
   and Backspace delete the selected notes, ↑/↓ a semitone (`⇧` an octave; in the drum grid a row of the map, and twelve, since its rows are not in order of pitch: `note.move` with `rows`), ←/→ a grid step
-  (`⇧` a bar), `⌥↑`/`⌥↓` raise and lower velocities, `⌘A` selects every note, `Q` quantizes the selected notes (or all) to the
+  (`⇧` a bar; `⌘` a 128th note, off the grid), `⌥←`/`⌥→` select the previous and the next note by time (the lower of a
+  chord first; it is heard, and stays at either end), `⌥↑`/`⌥↓` raise and lower velocities, `⌘A` selects every note, `Q` quantizes the selected notes (or all) to the
   editor's grid at the head's strength. A press elsewhere gives the keys back.
 - **Stretching several notes (I-8).** With several notes selected, a drag on a selected
   note's end with the Stretch tool (`8`, as an item's edge is stretched in the timeline;

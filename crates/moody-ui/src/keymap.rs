@@ -241,6 +241,10 @@ fn builtin() -> Vec<Bind> {
         ("right", "editor.nudge", json!({ "steps": 1 })),
         ("shift+left", "editor.nudge", json!({ "bars": -1 })),
         ("shift+right", "editor.nudge", json!({ "bars": 1 })),
+        ("cmd+left", "editor.nudge", json!({ "fine": -1 })),
+        ("cmd+right", "editor.nudge", json!({ "fine": 1 })),
+        ("alt+left", "editor.select_previous", Value::Null),
+        ("alt+right", "editor.select_next", Value::Null),
         ("cmd+a", "editor.select_all", Value::Null),
         ("q", "editor.quantize", Value::Null),
         // These are the notes' while notes are selected (a paste: while notes were copied

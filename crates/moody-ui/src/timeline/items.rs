@@ -264,6 +264,17 @@ impl App {
         // the pointer's end is where it is in the lanes.
         let (band, base) = (Rect::from_two_pos(*at, p.clamp(lanes.min, lanes.max)), base.clone());
         let mut items = self.touched(band, lanes);
+        // A band with no item in it takes the automation points it holds instead, those
+        // of the topmost lane that has any: points are selected in one lane at a time.
+        self.autos.points = match items.is_empty() {
+            true => self.auto_rows(lanes).into_iter().find_map(|row| {
+                let (_, lane) = self.auto_lane(row.lane)?;
+                let inside = lane.points.iter().enumerate().filter(|(_, q)| band.contains(self.auto_point_pos(&row, lane, **q)));
+                let chosen: BTreeSet<usize> = inside.map(|(n, _)| n).collect();
+                (!chosen.is_empty()).then_some((row.lane, chosen))
+            }),
+            false => None,
+        };
         if add {
             items.extend(base);
         }

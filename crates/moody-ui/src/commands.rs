@@ -85,6 +85,7 @@ const MONITOR_FX_PARAMS: &[Param] = &[Param::text("fx", "A monitor fx's id", Non
 const NUDGE_PARAMS: &[Param] = &[
     Param::num("steps", "Steps of the editor's grid; negative is earlier", Some(0.0)),
     Param::num("bars", "Bars; negative is earlier", Some(0.0)),
+    Param::num("fine", "Fine steps, a 128th note each; negative is earlier", Some(0.0)),
 ];
 
 /// The track a freeze command works on (T-7).
@@ -124,6 +125,8 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("view.toggle_mixer", "Show or hide the mixer", "mixer, console, faders, strips, channels, lower zone"),
     command("view.toggle_editor", "Show or hide the editor", "piano roll, drum grid, midi editor, notes, edit notes, lower zone"),
     command("editor.select_all", "Select every note in the editor", "all notes, select all, midi"),
+    command("editor.select_next", "Select the next note", "following note, step through notes, midi"),
+    command("editor.select_previous", "Select the previous note", "note before, step through notes, midi"),
     with("editor.nudge", "Nudge notes by the editor's grid", "move notes, arrow keys, shift notes, midi", NUDGE_PARAMS),
     command("editor.quantize", "Quantize to the editor's grid", "snap notes, timing, quantise, midi"),
     command("render.panel", "Render…", "export, bounce, mixdown, stems, files, render panel, lower zone"),
