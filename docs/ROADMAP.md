@@ -1306,7 +1306,7 @@ master and tracks at the top of the document (format 5; older formats are not re
 - Folder overview (DESIGN §6; not hurried): a folder's row shows blocks for the items of
   the tracks inside it, folded and open, each track a thin line in its colour. A block is
   a handle for the items under it: a click selects them, and a selected block has an
-  item's handles for the tool in hand (trim, fade and the rest), working on all the tracks
+  item's handles for the tool in hand (trim, level and the rest, not fades), working on all the tracks
   inside. A folder's own items lie on top, a little lower, so the block behind stays in
   reach. In three steps: drawing only (done); select, move, copy and delete (done); the handles, split
   and the range selection (done).

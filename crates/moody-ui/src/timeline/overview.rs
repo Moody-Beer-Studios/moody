@@ -86,7 +86,12 @@ impl App {
         let zone = match self.block_items(id, span).iter().all(|item| chosen.contains(item)) {
             true => {
                 let (x, w) = (((t - span.0) * self.pps) as f32, ((span.1 - span.0) * self.pps) as f32);
-                zone_at(x, y - place.top - 2.0, w, place.h - 5.0)
+                // No fades: the items under a block start and end where they will, and one
+                // handle for all their fades would not say which it sets.
+                match zone_at(x, y - place.top - 2.0, w, place.h - 5.0) {
+                    Zone::FadeIn | Zone::FadeOut => zone_at(x, place.h, w, place.h - 5.0),
+                    zone => zone,
+                }
             }
             false => Zone::Body,
         };
@@ -166,26 +171,21 @@ impl App {
         let project = self.session.project();
         let at_edge = |id: &&ItemId| {
             project.item(**id).is_some_and(|found| match zone {
-                Zone::TrimL | Zone::FadeIn => (found.item.start - span.0).abs() < 1e-6,
-                Zone::TrimR | Zone::FadeOut => (found.item.end() - span.1).abs() < 1e-6,
-                Zone::Body | Zone::Gain => true,
+                Zone::TrimL => (found.item.start - span.0).abs() < 1e-6,
+                Zone::TrimR => (found.item.end() - span.1).abs() < 1e-6,
+                _ => true,
             })
         };
         let edge: Vec<ItemId> = items.iter().filter(at_edge).copied().collect();
-        let lens = edge.iter().filter_map(|id| project.item(*id)).map(|found| match zone {
-            Zone::FadeIn => found.item.fade_in.len,
-            _ => found.item.fade_out.len,
-        });
-        let fade = lens.fold(0.0, f64::max);
         let copy = f.mods.alt && zone == Zone::Body;
-        self.press = Press::Block { folder, span, zone, items, edge, fade, at: p, moved: false, copy, release };
+        self.press = Press::Block { folder, span, zone, items, edge, at: p, moved: false, copy, release };
         true
     }
 
     /// A drag on a block: what is selected goes along the time with it, or copies of it do.
     pub(super) fn drag_block(&mut self, p: Pos2, snap: bool) {
         let pps = self.pps;
-        let Press::Block { span, zone, edge, fade, at, moved, copy, .. } = &mut self.press else { return };
+        let Press::Block { span, zone, edge, at, moved, copy, .. } = &mut self.press else { return };
         // A drag the user cancelled has taken its preview back; it does not start again.
         if *moved && !self.session.previewing() {
             self.press = Press::None;
@@ -195,7 +195,7 @@ impl App {
             return;
         }
         *moved = true;
-        let (span, zone, copy, fade, dt, dy) = (*span, *zone, *copy, *fade, (p.x - at.x) as f64 / pps, p.y - at.y);
+        let (span, zone, copy, dt, dy) = (*span, *zone, *copy, (p.x - at.x) as f64 / pps, p.y - at.y);
         if zone != Zone::Body {
             self.session.view_mut().selection.items = edge.iter().copied().collect();
         }
@@ -213,8 +213,8 @@ impl App {
                 let end = self.place_near(span.1 + dt, snap, &self.snap_points(true, true));
                 self.preview("item.trim_by", json!({ "end": end - span.1 }));
             }
-            Zone::FadeIn => self.preview("item.set_fade_in", json!({ "seconds": (fade + dt).max(0.0) })),
-            Zone::FadeOut => self.preview("item.set_fade_out", json!({ "seconds": (fade - dt).max(0.0) })),
+            // A block has no fade handles.
+            Zone::FadeIn | Zone::FadeOut => {}
             // A tenth of a decibel per point, as on an item.
             Zone::Gain => self.preview("item.adjust_gain", json!({ "db": (-dy as f64 * 0.1).clamp(-60.0, 24.0) })),
         }

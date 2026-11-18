@@ -781,10 +781,21 @@ fn a_selected_block_has_an_items_handles_and_the_tools_work_through_it() {
     rig.drag(rig.at(3.98, 0, 0.6), rig.at(3.5, 0, 0.6), NONE);
     assert_eq!((spans(&rig, 1), spans(&rig, 2)), (vec![(1.0, 3.5)], vec![(1.0, 3.0)]));
     assert_eq!(rig.selected(), 2, "the block stays what is selected");
-    // The top corner fades those that start there.
+    // A block has no fade handles: its top corner trims, as the rest of the edge does.
     rig.drag(rig.at(1.02, 0, 0.06), rig.at(1.5, 0, 0.06), NONE);
-    let fades: Vec<f64> = [1, 2].iter().map(|row| rig.items(*row)[0].fade_in.len).collect();
-    assert!(fades.iter().all(|len| (*len - 0.48).abs() < 0.05), "{fades:?}");
+    assert!([1, 2].iter().all(|row| rig.items(*row)[0].fade_in.len == 0.0));
+    assert_eq!((spans(&rig, 1), spans(&rig, 2)), (vec![(1.5, 3.5)], vec![(1.5, 3.0)]));
+    rig.key(Key::Z, CMD);
+    // The top middle is the level of all under it; two clicks there put it back to 0 dB
+    // and leave the folder open.
+    let level = rig.at(2.25, 0, 0.06);
+    rig.drag(level, pos2(level.x, level.y + 30.0), NONE);
+    let gains = |rig: &Rig| [1, 2].map(|row| rig.items(row)[0].gain_db);
+    assert!(gains(&rig).iter().all(|db| (*db + 3.0).abs() < 1e-6), "{:?}", gains(&rig));
+    let rows = rig.app.layout().headers.len();
+    rig.click(level, NONE);
+    rig.click(level, NONE);
+    assert_eq!((gains(&rig), rig.app.layout().headers.len()), ([0.0, 0.0], rows));
     // The Split tool cuts every track inside where it clicks; two clicks soon after each
     // other with the Select tool fold the folder.
     rig.key(Key::Num3, NONE);

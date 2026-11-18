@@ -93,17 +93,22 @@ impl App {
                 self.act("cursor.set", json!({ "seconds": at }));
             }
             // A click on a block of several selected leaves just its items selected.
-            Press::Block { folder, items, moved: false, release, .. } => {
+            Press::Block { folder, zone, items, moved: false, release, .. } => {
                 let selection = &mut self.session.view_mut().selection;
                 let plain = matches!(release, Release::Only) && !f.mods.alt;
+                let level = zone == Zone::Gain;
                 match release {
                     Release::Only => selection.items = items.into_iter().collect(),
                     Release::Remove => selection.items.retain(|id| !items.contains(id)),
                     Release::Keep => {}
                 }
-                // A second plain click soon after the first folds or unfolds the folder.
+                // A second plain click soon after the first folds or unfolds the folder; on
+                // the level handle it puts the levels back to 0 dB, as on an item.
                 match self.block_click.take().filter(|_| plain) {
                     _ if !plain => {}
+                    Some((last, at)) if last == folder && now - at < 0.5 && level => {
+                        self.act("item.set_gain", json!({ "db": 0.0 }))
+                    }
                     Some((last, at)) if last == folder && now - at < 0.5 => {
                         self.act("track.toggle_folded", json!({ "track": folder.to_string() }))
                     }

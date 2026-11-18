@@ -92,16 +92,14 @@ pub(crate) enum Press {
     },
     /// A press on a block of a folder's overview with the Select tool: `items` are the
     /// items under it, which a drag moves along the time (`copy`: copies). On a handle of
-    /// a selected block (`zone`) the drag works on `edge`, the items that start or end
-    /// on that side of it.
+    /// a selected block (`zone`) the drag works on `edge`: for a trim the items that start
+    /// or end on that side of it, for the level all of them.
     Block {
         folder: TrackId,
         span: (f64, f64),
         zone: Zone,
         items: Vec<ItemId>,
         edge: Vec<ItemId>,
-        /// The longest fade the items at a fade handle have there, seconds.
-        fade: f64,
         at: Pos2,
         moved: bool,
         copy: bool,
