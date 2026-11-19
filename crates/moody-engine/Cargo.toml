@@ -32,3 +32,6 @@ serde_json.workspace = true
 # Reads the FLAC files a render writes back, to check them: Apache-2.0, pure Rust.
 claxon = "0.4"
 tempfile = "3.27.0"
+# The pictures of what a test hears (`tests/it/hear.rs`). In the build already, for the
+# window's tests.
+image = { version = "0.25", default-features = false, features = ["png"] }

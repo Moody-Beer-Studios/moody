@@ -1,0 +1,234 @@
+//! The listening pack: short stretches of what the engine plays in cases that ears should
+//! judge, each written as a WAV with its picture (`hear.rs`) into
+//! `target/tmp/listen/<test>/`, and each made of a sound whose outcome can be told
+//! beforehand, so that the test asserts it too. A steady sine has nothing far above its
+//! pitch: what a mute, a fader or a bypass puts there is a click.
+//!
+//! To listen: `cargo test -p moody-engine --test it listen::` and open the folders.
+
+use crate::hear::{hear, mono, rms_db, splatter_db};
+use crate::simulated::Doc;
+use moody_engine::Engine;
+use moody_engine::sim::RATE;
+use moody_model::*;
+
+const HZ: f64 = 220.0;
+/// Above this a 220 Hz sine has nothing: what is there is a click's.
+const ABOVE: f64 = 2000.0;
+/// The most a glide of 10 ms leaves up there, and the least a hard cut does, dB.
+const CLEAN: f64 = -70.0;
+const CLICK: f64 = -55.0;
+
+fn sine(secs: f64) -> Vec<f32> {
+    (0..(secs * RATE as f64) as usize).map(|i| 0.5 * (std::f64::consts::TAU * HZ * i as f64 / RATE as f64).sin() as f32).collect()
+}
+
+/// A note every half second: a sine that dies away in a tenth of one.
+fn plucks(secs: f64) -> Vec<f32> {
+    let every = RATE as usize / 2;
+    sine(secs).into_iter().enumerate().map(|(i, s)| s * (-((i % every) as f32) / (0.1 * RATE as f32)).exp()).collect()
+}
+
+fn fx(name: &str, params: &[(&str, f64)]) -> FxSlot {
+    let params = params.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+    FxSlot::new(FxKind::Builtin { name: name.into(), params })
+}
+
+/// Changes a track's properties as an edit by hand does, while the engine runs.
+fn set(doc: &mut Doc, engine: &mut Engine, track: TrackId, change: impl FnOnce(&mut TrackProps)) {
+    let mut props = doc.project.track(track).unwrap().props.clone();
+    change(&mut props);
+    Op::SetTrack { id: track, props }.apply(&mut doc.project).unwrap();
+    engine.set_project(&doc.project, &doc.media);
+}
+
+/// An edit made by hand while it plays.
+type Step = Box<dyn FnOnce(&mut Doc, &mut Engine)>;
+
+/// Half a second of playing after each of `steps`, and before the first.
+fn play(doc: &mut Doc, engine: &mut Engine, steps: Vec<Step>) -> Vec<f32> {
+    engine.play();
+    let mut heard = engine.advance_heard(0.5);
+    for step in steps {
+        step(doc, engine);
+        heard.extend(engine.advance_heard(0.5));
+    }
+    heard
+}
+
+#[test]
+fn a_mute_by_hand_fades_out_and_in_where_a_hard_cut_clicks() {
+    let mut doc = Doc::of(sine(3.0));
+    let track = doc.track(None, true, |_| {});
+    let mut engine = doc.engine();
+    let heard = play(
+        &mut doc,
+        &mut engine,
+        vec![
+            Box::new(move |d, e| set(d, e, track, |p| p.mute = true)),
+            Box::new(move |d, e| set(d, e, track, |p| p.mute = false)),
+        ],
+    );
+    hear("listen-mute", "mute", &heard, RATE);
+    let x = mono(&heard);
+    assert!(splatter_db(&x, RATE, ABOVE) < CLEAN, "the mute clicks: {:.1} dB", splatter_db(&x, RATE, ABOVE));
+    assert!(x[RATE as usize * 9 / 10..RATE as usize].iter().all(|s| *s == 0.0), "muted, it is silent");
+
+    // The same with the level switched at once, to hear and to see what was avoided, and
+    // to know that the measure tells the two apart.
+    let hard: Vec<f32> =
+        sine(1.5).iter().enumerate().flat_map(|(i, s)| [if (24_100..48_100).contains(&i) { 0.0 } else { *s }; 2]).collect();
+    hear("listen-mute", "mute-as-a-hard-cut", &hard, RATE);
+    assert!(splatter_db(&mono(&hard), RATE, ABOVE) > CLICK, "{:.1} dB", splatter_db(&mono(&hard), RATE, ABOVE));
+}
+
+#[test]
+fn a_solo_by_hand_fades_the_other_tracks_out_and_in() {
+    let mut doc = Doc::of(sine(3.0));
+    let _left = doc.track(None, true, |p| p.pan = -1.0);
+    let right = doc.track(None, true, |p| p.pan = 1.0);
+    let mut engine = doc.engine();
+    let heard = play(
+        &mut doc,
+        &mut engine,
+        vec![
+            Box::new(move |d, e| set(d, e, right, |p| p.solo = true)),
+            Box::new(move |d, e| set(d, e, right, |p| p.solo = false)),
+        ],
+    );
+    hear("listen-solo", "solo-of-the-right-track", &heard, RATE);
+    let left: Vec<f32> = heard.iter().step_by(2).copied().collect();
+    assert!(splatter_db(&left, RATE, ABOVE) < CLEAN, "the solo clicks: {:.1} dB", splatter_db(&left, RATE, ABOVE));
+    assert!(left[RATE as usize * 9 / 10..RATE as usize].iter().all(|s| *s == 0.0), "the other track is silent under the solo");
+}
+
+#[test]
+fn a_fader_a_pan_and_the_master_moved_by_hand_do_not_click() {
+    let mut doc = Doc::of(sine(4.0));
+    let track = doc.track(None, true, |_| {});
+    let mut engine = doc.engine();
+    let heard = play(
+        &mut doc,
+        &mut engine,
+        vec![
+            Box::new(move |d, e| set(d, e, track, |p| p.gain_db = -12.0)),
+            Box::new(move |d, e| set(d, e, track, |p| p.pan = -1.0)),
+            Box::new(move |d, e| set(d, e, track, |p| (p.gain_db, p.pan) = (0.0, 0.0))),
+            Box::new(|d, e| {
+                d.project.props.master.gain_db = -12.0;
+                e.set_project(&d.project, &d.media);
+            }),
+        ],
+    );
+    hear("listen-fader", "fader-pan-and-master", &heard, RATE);
+    for (side, x) in [
+        ("left", heard.iter().step_by(2).copied().collect::<Vec<f32>>()),
+        ("right", heard.iter().skip(1).step_by(2).copied().collect()),
+    ] {
+        assert!(splatter_db(&x, RATE, ABOVE) < CLEAN, "{side} clicks: {:.1} dB", splatter_db(&x, RATE, ABOVE));
+    }
+}
+
+#[test]
+fn an_fx_bypassed_by_hand_is_crossfaded() {
+    for (name, slot) in [("utility-at-minus-12", fx("utility", &[("gain", -12.0)])), ("reverb", fx("reverb", &[("mix", 60.0)]))] {
+        let mut doc = Doc::of(sine(3.0));
+        let track = doc.track(None, true, |p| p.fx = vec![slot]);
+        let mut engine = doc.engine();
+        let heard = play(
+            &mut doc,
+            &mut engine,
+            vec![
+                Box::new(move |d, e| set(d, e, track, |p| p.fx[0].bypass = true)),
+                Box::new(move |d, e| set(d, e, track, |p| p.fx[0].bypass = false)),
+            ],
+        );
+        hear("listen-bypass", &format!("bypass-{name}"), &heard, RATE);
+        let x = mono(&heard);
+        assert!(splatter_db(&x, RATE, ABOVE) < CLEAN, "bypassing the {name} clicks: {:.1} dB", splatter_db(&x, RATE, ABOVE));
+    }
+}
+
+#[test]
+fn a_reverb_rings_out_after_a_stop() {
+    let mut doc = Doc::of(plucks(3.0));
+    doc.track(None, true, |p| p.fx = vec![fx("reverb", &[("decay", 2.0), ("mix", 40.0)])]);
+    let mut engine = doc.engine();
+    engine.play();
+    let mut heard = engine.advance_heard(1.2);
+    engine.stop();
+    let stopped = heard.len() / 2;
+    heard.extend(engine.advance_heard(3.0));
+    hear("listen-tail", "reverb-after-a-stop", &heard, RATE);
+    let x = mono(&heard);
+    // The tail: every quarter second quieter than the one before, from well above silence.
+    let levels: Vec<f64> = x[stopped + 2400..].as_chunks::<{ RATE as usize / 4 }>().0.iter().map(|c| rms_db(c)).collect();
+    assert!(levels[0] > -60.0, "the tail is heard: {levels:.1?}");
+    assert!(levels.windows(2).all(|w| w[1] < w[0]), "the tail dies away: {levels:.1?}");
+    // The items end at the stop: nothing of the dry notes comes after it.
+    println!("around the stop: {:.1} dB above {ABOVE} Hz", splatter_db(&x[stopped - 2400..stopped + 4800], RATE, ABOVE));
+}
+
+/// The transport itself: a start in the middle of a sound fades the items in over 5 ms and
+/// a stop fades them out over 10 ms, where a cut would click.
+#[test]
+fn a_start_and_a_stop_in_the_middle_of_a_sound_do_not_click() {
+    let mut doc = Doc::of(sine(3.0));
+    doc.track(None, true, |_| {});
+    let mut engine = doc.engine();
+    // Not on a zero crossing of the sine.
+    engine.seek(0.3011);
+    let mut heard = engine.advance_heard(0.25);
+    engine.play();
+    heard.extend(engine.advance_heard(0.5));
+    // Stopped and put back at once, as Space may: the stop still fades out.
+    engine.stop();
+    engine.seek(0.1);
+    heard.extend(engine.advance_heard(0.25));
+    assert_eq!(engine.pos(), 0.1, "the transport stands where it was put");
+    hear("listen-transport", "start-and-stop-mid-sound", &heard, RATE);
+    let x = mono(&heard);
+    let (start, stop) = (splatter_db(&x[..RATE as usize / 2], RATE, ABOVE), splatter_db(&x[RATE as usize / 2..], RATE, ABOVE));
+    assert!(start < CLEAN && stop < CLEAN, "start {start:.1} dB, stop {stop:.1} dB");
+    assert!(x[x.len() - 4800..].iter().all(|s| *s == 0.0), "stopped, nothing plays on");
+    println!("start {start:.1} dB, stop {stop:.1} dB above {ABOVE} Hz");
+}
+
+/// The same with a latent fx on one of two tracks: the other is read later to wait for it,
+/// and both come in from the place of the start and go out at the place of the stop.
+#[test]
+fn a_start_and_a_stop_do_not_click_beside_a_latent_fx() {
+    let mut doc = Doc::of(sine(3.0));
+    doc.track(None, true, |p| p.gain_db = -6.0);
+    doc.track(None, true, |p| (p.gain_db, p.fx) = (-6.0, vec![fx("limiter", &[])]));
+    let mut engine = doc.engine();
+    engine.seek(0.3011);
+    let mut heard = engine.advance_heard(0.25);
+    engine.play();
+    heard.extend(engine.advance_heard(0.5));
+    engine.stop();
+    heard.extend(engine.advance_heard(0.25));
+    hear("listen-transport-latent", "start-and-stop-beside-a-limiter", &heard, RATE);
+    let x = mono(&heard);
+    let (start, stop) = (splatter_db(&x[..RATE as usize / 2], RATE, ABOVE), splatter_db(&x[RATE as usize / 2..], RATE, ABOVE));
+    assert!(start < CLEAN && stop < CLEAN, "start {start:.1} dB, stop {stop:.1} dB");
+    assert!(x[x.len() - 4800..].iter().all(|s| *s == 0.0), "stopped, nothing plays on");
+    // Both tracks are at their level together: the sum is twice one of them.
+    let level = rms_db(&x[RATE as usize / 2 - 4800..RATE as usize / 2]);
+    assert!((level - (-12.0 - 3.0 + 6.0)).abs() < 0.2, "{level:.2} dB");
+}
+
+/// A start on the first frame of an item does not fade it in: the item begins there, with
+/// the edge it has, and a note played from the playhead keeps its attack.
+#[test]
+fn a_start_where_an_item_begins_keeps_its_attack() {
+    let mut doc = Doc::new();
+    doc.track(None, true, |_| {});
+    let mut engine = doc.engine();
+    engine.play();
+    let x = mono(&engine.advance_heard(0.05));
+    let first = x.iter().position(|s| *s != 0.0).expect("it plays");
+    // The item's own ramp against a click, 1.5 ms, and nothing of the start's 5 ms.
+    let own = (0.0015 * RATE as f64) as usize;
+    assert!(x[first + own..].iter().all(|s| (*s - 0.5).abs() < 1e-4), "at its level after its own edge: {}", x[first + own]);
+}

@@ -75,9 +75,29 @@ before committing. A look that shows something worth guarding becomes an asserti
 The rig uses the system's fonts as the real window does, and a character that no font
 has fails the test instead of drawing a box.
 
+## Listen to what you change in the engine
+
+Nothing plays in a test, but what would be played can be written down, measured and
+looked at. `crates/moody-engine/tests/it/hear.rs` does that for any stretch of sound a
+test has (an offline render, or `engine.advance_heard` on the simulated device):
+
+1. **A measure** (free): `splatter_db(x, rate, above_hz)` is the most that sounds above a
+   pitch. Feed the engine a sound whose outcome can be told beforehand (a steady sine has
+   nothing far above its pitch) and assert it: a click reads tens of dB over a clean glide.
+   `rms_db` for levels and tails.
+2. **A picture** (about 400 tokens): `hear(test, name, interleaved, rate)` writes
+   `target/tmp/listen/<test>/<name>.png`, the waveform over its spectrogram. A click is a
+   line from top to bottom, a tail a smear fading to the right. Open it with the Read tool.
+3. **The sound itself**, for the user: the same call writes `<name>.wav` beside it.
+
+`tests/it/listen.rs` is the listening pack: the cases ears should judge, each asserted
+too. A change to what the engine plays adds its case there, and the report says which
+files to listen to. `cargo test -p moody-engine --test it listen::` writes them all.
+
 ## What the rig cannot tell you
 
-- Sound: nothing plays. Check audio with an offline render in `moody-engine`.
+- Sound: nothing plays, and a measure is not an ear: whether it sounds *good* (a reverb, a
+  stretch, a fade's length) is the user's to say, from the listening pack.
 - Feel: timing, glide, trackpad and wheel behaviour, and real devices (the Helix, the
   microphone) need the running app and the user's hands. Say so instead of claiming it.
 - The running app can be checked with computer use, but it fails while the display is
