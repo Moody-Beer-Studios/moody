@@ -225,6 +225,8 @@ struct Helper {
     poll_due: Instant,
     restart_told: bool,
     misbehaviour: u32,
+    /// Asked to render offline: its audio thread then works at no deadline.
+    offline: bool,
     /// Whether the editor is open and where, as Moody was last told.
     editor_told: (bool, Option<Place>),
     /// Whether this is the active app, as Moody was last told, and as a test has it pretend.
@@ -247,6 +249,7 @@ impl Helper {
             poll_due: Instant::now(),
             restart_told: false,
             misbehaviour: 0,
+            offline: false,
             editor_told: (false, None),
             active_told: false,
             pretend_active: None,
@@ -383,7 +386,9 @@ impl Helper {
                     (fx.is_active(), fx.latency(), fx.tail(), fx.takes_notes())
                 })?;
                 if let Some(audio) = &self.audio {
-                    audio.period.store((max_block as f64 / rate.0).to_bits(), SeqCst);
+                    // Offline there is no deadline: the thread works as a render's does.
+                    let period = if self.offline { f64::INFINITY } else { max_block as f64 / rate.0 };
+                    audio.period.store(period.to_bits(), SeqCst);
                 }
                 // A restart it asks for from here on is news again.
                 self.restart_told = false;
@@ -411,7 +416,10 @@ impl Helper {
                 self.poll(true);
                 Ok(Reply::Done)
             }
-            Ask::SetOffline => Ok(Reply::Flag(self.handle()?.set_offline())),
+            Ask::SetOffline => {
+                self.offline = true;
+                Ok(Reply::Flag(self.handle()?.set_offline()))
+            }
             Ask::DropFx => {
                 // Dropped here, on the plug-in's main thread, which deactivates it.
                 let fx = self.audio.as_ref().and_then(|a| a.fx.lock().unwrap_or_else(|e| e.into_inner()).take());
@@ -614,7 +622,10 @@ fn play(region: &Region, futex: Futex, fx: &Mutex<Option<PluginFx>>, period: &At
         let wanted = period.load(SeqCst);
         if wanted != policy {
             policy = wanted;
-            super::shm::realtime(f64::from_bits(wanted));
+            match f64::from_bits(wanted) {
+                secs if secs.is_finite() => _ = super::shm::realtime(secs),
+                _ => super::shm::background(),
+            }
         }
         let seen_at = now();
         // SAFETY: Moody leaves the body alone from asking until it is told it is done.

@@ -110,7 +110,7 @@ impl Rig {
             let job = moody_engine::flatten::job(self.s.project(), f.track, &f.flat, &path, RATE, &self.media)?;
             let compiled = Arc::new(job.compile(&mut Rack::new(moody_engine::builtins())));
             let mut out = Vec::new();
-            run(&job, &compiled, &Progress::default(), |_, r| out.push(r));
+            run(&job, &compiled, &Progress::default(), &[], |_, r| out.push(r));
             assert_eq!(out[0].outcome, Outcome::Wrote, "{:?}", out[0]);
             let audio = Audio::load_wav(&out[0].path).unwrap();
             let id = SourceId::new();

@@ -4,7 +4,7 @@
 
 use moody_engine::render::{
     Channels, Depth, FileResult, Format, Job, MidiFiles, Outcome, Place, Preset, Progress, Range, RangeSpec, Running, Scope,
-    Settings, Source as From, SourceSpec, file_names, presets_in, run,
+    Settings, Source as From, SourceSpec, Watch, file_names, presets_in, run,
 };
 use moody_engine::{Audio, Drive, Engine, Fx, FxFactory, KernelCache, Media, Quality, Rack, builtin, compile_in, render};
 use moody_model::*;
@@ -200,7 +200,7 @@ impl Song {
     fn render(&self, job: &Job) -> Vec<FileResult> {
         let plan = Arc::new(job.compile(&mut Rack::new(factory())));
         let mut out = Vec::new();
-        run(job, &plan, &Progress::default(), |_, r| out.push(r));
+        run(job, &plan, &Progress::default(), &[], |_, r| out.push(r));
         out
     }
 
@@ -701,7 +701,7 @@ fn a_cancelled_render_leaves_no_partial_file_and_says_which_files_it_did_not_wri
     let settings = Settings { format: Format::Flac, ..float(0.0) };
     let job = song.job(&settings, &[(From::Master, Range::Song), (From::Master, Range::Song)], dir.path(), None);
     let plan = job.compile(&mut Rack::new(factory()));
-    let mut running = Running::spawn(job, plan);
+    let mut running = Running::spawn(job, plan, Vec::new());
     // Somewhere in the first file: ten minutes of eight tracks take a while.
     while running.progress().fraction() == 0.0 {
         std::thread::sleep(std::time::Duration::from_millis(1));
@@ -726,9 +726,44 @@ fn a_cancelled_render_leaves_no_partial_file_and_says_which_files_it_did_not_wri
     progress.cancel();
     let plan = Arc::new(job.compile(&mut Rack::new(factory())));
     let mut outcomes = Vec::new();
-    run(&job, &plan, &progress, |_, r| outcomes.push(r.outcome));
+    run(&job, &plan, &progress, &[], |_, r| outcomes.push(r.outcome));
     assert_eq!(outcomes, vec![Outcome::Cancelled]);
     assert!(!job.files[0].path.exists());
+}
+
+#[test]
+fn a_file_whose_sound_the_watch_finds_wrong_partway_fails_and_so_do_those_after_it() {
+    // As a plug-in in a helper that gave a block nothing back: a gap is never written.
+    let song = long_song(4.0);
+    let dir = tempfile::tempdir().unwrap();
+    let cells = [(From::Master, Range::Song), (From::Master, Range::Song), (From::Track(song.project.tracks[0].id), Range::Song)];
+    let job = song.job(&float(0.0), &cells, dir.path(), None);
+    let plan = Arc::new(job.compile(&mut Rack::new(factory())));
+    // Wrong from the 200th block on: some way into the first file, which is 375 blocks.
+    let blocks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let watch: Watch = Arc::new({
+        let blocks = blocks.clone();
+        move || (blocks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 200).then(|| "“Verb” stopped".to_owned())
+    });
+    let mut results = Vec::new();
+    run(&job, &plan, &Progress::default(), &[watch], |_, r| results.push(r));
+    assert_eq!(results.len(), 3);
+    for result in &results {
+        assert_eq!(result.outcome, Outcome::Failed("“Verb” stopped".into()), "{result:?}");
+        assert!(!result.path.exists());
+    }
+    assert!(blocks.load(std::sync::atomic::Ordering::Relaxed) > 200, "the first file got some way");
+    let left: Vec<PathBuf> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().path()).collect();
+    assert!(left.is_empty(), "{left:?}");
+    // A cancel that comes with a gap is a cancel.
+    let progress = Progress::default();
+    let mut outcomes = Vec::new();
+    run(&job, &plan, &progress, &[Arc::new(|| None), Arc::new(|| Some("gone".into()))], |_, r| {
+        outcomes.push(r.outcome);
+        progress.cancel();
+    });
+    assert_eq!(outcomes[0], Outcome::Failed("gone".into()), "found before a block was written");
+    assert!(outcomes[1..].iter().all(|o| *o == Outcome::Cancelled), "{outcomes:?}");
 }
 
 #[test]
@@ -767,7 +802,7 @@ fn rendering_while_the_engine_plays_leaves_what_it_plays_unchanged() {
         let running = during.map(|s| {
             let job = s.job(&float(1.0), &[(From::Master, Range::Song)], dir.path(), None);
             let plan = job.compile(&mut Rack::new(factory()));
-            Running::spawn(job, plan)
+            Running::spawn(job, plan, Vec::new())
         });
         heard.extend(engine.advance_heard(0.4));
         if let Some(mut running) = running {

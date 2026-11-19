@@ -39,7 +39,10 @@
 //! engine reads that workgroup, `Plugins` hands it to every helper and again when the device
 //! changes, and the helper's audio thread joins it between blocks (`ports.rs`).
 //!
-//! Renders and freezes make their own instances in process.
+//! A render, a freeze or a flatten makes its own instances in helpers of their own, which
+//! it waits for at every block (`HelperConfig::RENDER`) and whose audio threads work at no
+//! deadline; a block one does not give back fails the file instead of leaving a gap in it
+//! (`Backend::watch`, `moody_engine::render::Watch`).
 
 #[cfg(target_os = "macos")]
 pub(crate) mod client;
@@ -70,9 +73,10 @@ pub const SERVE_HOST: &str = "--moody-host";
 pub const HOST_ENV: &str = "MOODY_PLUGIN_HOST";
 
 /// Where the plug-ins of a project are hosted.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub enum Hosting {
-    /// In Moody's own process.
+    /// In Moody's own process: where a `Plugins` that is not told hosts, as in the tests.
+    #[default]
     InProcess,
     /// Each in a helper process of its own, where the system can; else in process.
     Helper(HelperConfig),
@@ -120,6 +124,9 @@ impl HelperConfig {
     pub const STALL: Duration = Duration::from_secs(5);
     /// Three minutes: longer than any plug-in was seen to load, shorter than giving up hope.
     pub const LOAD_STALL: Duration = Duration::from_secs(180);
+    /// How long a render waits for a block from a helper: offline a plug-in may take its
+    /// time, but a block it is a minute at is one it will not give.
+    pub const RENDER: Duration = Duration::from_secs(60);
 
     /// `moody-host` beside the running binary, with the patience the engine's device asks
     /// for: for tests and tools, which cannot be their own helpers.

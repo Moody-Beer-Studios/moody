@@ -37,6 +37,7 @@ use crate::host::Waker;
 use crate::plugin::{ParamChange, Tick};
 use crate::{ParamInfo, PluginError, PluginInfo};
 use moody_engine::Workgroup;
+use moody_engine::render::Watch;
 
 /// How long a call that must have its answer waits for it (setting the plug-in up, its
 /// state): as long as a plug-in may honestly take, and no longer, so that a helper that
@@ -89,6 +90,9 @@ struct Shared {
     work_most: AtomicU64,
     hop: AtomicU64,
     hop_most: AtomicU64,
+    /// Blocks with audio that the helper did not give back, since it started: it was late,
+    /// or gone. A render with one has a gap (`Backend::watch`).
+    missed: AtomicU64,
 }
 
 impl Shared {
@@ -526,6 +530,7 @@ impl RemoteLoad {
             work_most: AtomicU64::new(0),
             hop: AtomicU64::new(0),
             hop_most: AtomicU64::new(0),
+            missed: AtomicU64::new(0),
         });
         let (tx, rx) = mpsc::channel();
         let (program, args) = (helper.program.clone(), helper.args.clone());
@@ -978,6 +983,25 @@ impl Backend for RemoteBackend {
         Some(self.shared.pid.load(SeqCst)).filter(|pid| *pid != 0)
     }
 
+    fn watch(&self) -> Option<Watch> {
+        let (shared, name) = (self.shared.clone(), self.info.name.clone());
+        Some(Arc::new(move || {
+            if shared.missed.load(Relaxed) == 0 {
+                return None;
+            }
+            let ended = shared.ended.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            Some(match ended {
+                Some(why) => format!("“{name}” stopped while it rendered: {why}"),
+                None if shared.gone() => format!("“{name}” stopped while it rendered"),
+                None => format!("“{name}” gave no sound for {} s while it rendered", shared.patience.get().as_secs()),
+            })
+        }))
+    }
+
+    fn kill_helper(&self) {
+        self.shared.kill();
+    }
+
     fn said(&self, library: &Path, symbol: &str) -> Option<String> {
         match self.remote().call(Ask::Said { library: library.to_owned(), symbol: symbol.to_owned() }, CALL) {
             Ok(Reply::Said(said)) => Some(said),
@@ -1027,6 +1051,7 @@ impl RemoteFx {
             // Gone, or still at a block it was too late with: not asked.
             let room = self.late.capacity() - self.late.len();
             self.late.extend(mine.take(room).map(|e| MidiEvent { frame: 0, bytes: e.bytes }));
+            self.missed(kind);
             return false;
         }
         // SAFETY: the helper has done all it was asked: the body is Moody's until it asks.
@@ -1070,6 +1095,7 @@ impl RemoteFx {
         while block.done.load(SeqCst) == before {
             let t = now();
             if t >= deadline || self.shared.gone() {
+                self.missed(kind);
                 return false;
             }
             self.futex.sleep(&block.done, before, &block.host_parked, (deadline - t).min(SLICE_NS));
@@ -1101,6 +1127,12 @@ impl RemoteFx {
     fn played(&mut self) {
         self.pending.clear();
         self.notes_given = false;
+    }
+
+    fn missed(&self, kind: u32) {
+        if kind != IDLE {
+            self.shared.missed.fetch_add(1, Relaxed);
+        }
     }
 }
 

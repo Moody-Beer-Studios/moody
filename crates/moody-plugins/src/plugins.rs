@@ -20,7 +20,8 @@
 //!
 //! Where plug-ins are hosted is set once (`set_hosting`): in this process, or each in a
 //! helper process of its own (`remote/`). A helper's load restores the settings itself. A
-//! render's instances are made in this process either way.
+//! render's instances are made where the project's are, each in a helper of its own when
+//! those are (`render.rs`).
 //!
 //! A helper can die without Moody dying, and then its plug-in is loaded again by itself: the
 //! user is told once, the slot is silent (the dead instance stays in the plan) and shows as
@@ -54,7 +55,8 @@
 
 use crate::scan::{Scan, ScanConfig, ScanReport, load_cache};
 use crate::{
-    Hosting, LoadStep, ParamChange, ParamInfo, Patience, Place, PluginFx, PluginHandle, PluginInfo, PluginLoad, Progress, Waker,
+    HelperConfig, Hosting, LoadStep, ParamChange, ParamInfo, Patience, Place, PluginFx, PluginHandle, PluginInfo, PluginLoad,
+    Progress, Waker,
 };
 use moody_core::{InstalledPlugin, Session};
 use moody_dsp::fx::{BUILTINS, Fx};
@@ -691,6 +693,15 @@ impl Plugins {
             states.extend(base64::decode(state).ok().map(|s| (*id, s)));
         }
         states
+    }
+
+    /// Where a render makes its instances: in helpers, as the project's plug-ins are, but
+    /// waited for at every block (`HelperConfig::RENDER`); none for this process.
+    pub(crate) fn render_helper(&self) -> Option<HelperConfig> {
+        match &self.inner.borrow().hosting {
+            Hosting::Helper(helper) => Some(HelperConfig { patience: Patience::fixed(HelperConfig::RENDER), ..helper.clone() }),
+            Hosting::InProcess => None,
+        }
     }
 
     /// What the last scan found, for a render to make its instances from.

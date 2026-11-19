@@ -102,7 +102,7 @@ fn builtins() -> FxFactory {
 fn render(job: &Job, factory: FxFactory) -> std::path::PathBuf {
     let plan = Arc::new(job.compile(&mut Rack::new(factory)));
     let mut out = Vec::new();
-    run(job, &plan, &Progress::default(), |_, r| out.push(r));
+    run(job, &plan, &Progress::default(), &[], |_, r| out.push(r));
     assert_eq!(out[0].outcome, Outcome::Wrote, "{:?}", out[0]);
     out.remove(0).path
 }

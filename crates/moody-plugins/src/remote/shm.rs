@@ -347,6 +347,15 @@ impl Futex {
     }
 }
 
+/// Gives this thread the class a render's thread has (`moody_engine::render`): for a plug-in
+/// that renders offline, at no deadline and behind the audio and the window.
+pub fn background() {
+    // SAFETY: sets the class of the calling thread only.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
+    }
+}
+
 /// Makes this thread a real-time one, as an audio device's thread is: it works every
 /// `period_secs` and must be done within that.
 pub fn realtime(period_secs: f64) -> bool {

@@ -1379,7 +1379,7 @@ What each stage says of the switch is how it was built:
   project opened again, with the settings last stored); the helper's audio thread is not
   in the audio device's workgroup, so on a real device a plug-in in a helper runs slower
   than in process until that lands; a helper that hangs is silent but not reported;
-  renders and freezes still host in process; macOS 14.4 and later only. Tried once
+  renders and freezes hosted in process (since done, below); macOS 14.4 and later only. Tried once
   outside the tests (2026-11-19): Helix Native (VST3), Surge XT Effects and Surge XT (CLAP)
   each loaded in a helper without a step of the load taking over 0.3 ms, with the
   parameters and the size of state they have in process; the two effects gave over 400
@@ -1451,9 +1451,18 @@ What each stage says of the switch is how it was built:
 - On by default: done (2026-11-19), after the trial above. The app runs itself as the
   helper (`moody --moody-host`), not a `moody-host` beside it, which an earlier build may
   have left there older than the app.
+- Renders in helpers: done (2026-11-19). A render to files, a freeze, a flatten and a
+  render in place make their instances in helpers when the project's are, and so does
+  `moody render` (as `MOODY_PLUGIN_HOST` says); the render waits for every block, a helper
+  that gives one nothing back fails the file instead of leaving a gap, and a cancel ends
+  the helpers. Tried on a copy of a song of 2 min 6 s with EZdrummer 3 and two Helix
+  Native (`moody render`, the master and four stems): 140.6 s in helpers against 137.5 s
+  in process. In process the EZdrummer stem came out silent, twice; in helpers it has
+  drums from the first second, none missing at the start (listened to, 2026-11-19). The guitar stem through Helix Native
+  is not the same twice even in process (−60 dB RMS apart), and the helper's is as near
+  (−102 dB). Not tried: a real plug-in that crashes mid-render.
 - Later: asking every helper of a block before waiting for any (four Helix at once took
-  half the time of four in a row in the spike); renders and freezes in helpers; the
-  platforms other than macOS.
+  half the time of four in a row in the spike); the platforms other than macOS.
 
 ---
 

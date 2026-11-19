@@ -403,7 +403,7 @@ fn run_job(job: &moody_engine::render::Job, heard: Arc<Heard>) -> Vec<Vec<f32>> 
     use moody_engine::render::{Outcome, Progress, run};
     let plan = Arc::new(job.compile(&mut Rack::new(factory(heard))));
     let mut out = Vec::new();
-    run(job, &plan, &Progress::default(), |_, r| out.push(r));
+    run(job, &plan, &Progress::default(), &[], |_, r| out.push(r));
     out.into_iter()
         .map(|r| {
             assert_eq!(r.outcome, Outcome::Wrote, "{r:?}");

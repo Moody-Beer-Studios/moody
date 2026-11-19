@@ -413,7 +413,7 @@ fn stem(mix: &Mix, track: TrackId, channels: Channels) -> Vec<Vec<f32>> {
     };
     let plan = Arc::new(job.compile(&mut Rack::new(factory(Rc::default()))));
     let mut results = Vec::new();
-    run(&job, &plan, &Progress::default(), |_, r| results.push(r));
+    run(&job, &plan, &Progress::default(), &[], |_, r| results.push(r));
     assert_eq!(results[0].outcome, Outcome::Wrote);
     let mut reader = hound::WavReader::open(&results[0].path).unwrap();
     let count = reader.spec().channels as usize;

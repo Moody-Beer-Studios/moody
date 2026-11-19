@@ -1,0 +1,152 @@
+//! A render, a freeze or a flatten of a project whose plug-ins are in helpers: its own
+//! instances in helpers of their own, told they render offline, waited for at every block;
+//! one whose helper dies fails the file instead of leaving a gap in it, and a cancel ends
+//! the helpers at once. For the CLAP and the VST3 test gains.
+
+use crate::common::studio::*;
+use crate::common::*;
+use crate::helper::{helper_of, runs, signal, studio_in_helpers, until};
+use moody_core::Session;
+use moody_engine::Audio;
+use moody_engine::render::{Channels, Depth, Job, Outcome, Range, Scope, Settings, Source as From, file_names};
+use moody_model::*;
+use moody_plugins::RenderTask;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+macro_rules! both {
+    ($clap:ident, $vst3:ident, $body:ident) => {
+        #[test]
+        fn $clap() {
+            $body(CLAP)
+        }
+
+        #[test]
+        fn $vst3() {
+            $body(VST3)
+        }
+    };
+}
+
+fn job(s: &Studio, settings: Settings, cells: &[(From, Range)], folder: &Path) -> Job {
+    let scope = Scope { project: s.session.project(), selection: None, name: "Song", date: "today", rate: RATE };
+    let files = file_names(&scope, &settings, cells, folder).into_iter().map(Result::unwrap).collect();
+    Job { project: s.session.project().clone(), media: s.media.clone(), settings, rate: RATE, files }
+}
+
+fn float() -> Settings {
+    Settings { depth: Depth::Float32, tail: Some(0.0), ..Settings::default() }
+}
+
+/// A studio in helpers with a track of DC through the gain, set to a half.
+fn studio(g: Gain) -> (Studio, TrackId, FxId) {
+    let mut s = studio_in_helpers(both(), Session::new(Project::new()));
+    let track = s.track(s.dc, |_| {});
+    let fx = s.add(track, g);
+    s.plugins.set_param(fx, PARAM_GAIN, g.value(0.5));
+    s.wait(0.01);
+    assert!(helper_of(&s, fx).is_some(), "the running one is in a helper");
+    (s, track, fx)
+}
+
+/// Ticks `task` until its plug-ins are made, while the engine plays on.
+fn made(s: &mut Studio, task: &mut RenderTask) {
+    let hung = Instant::now() + Duration::from_secs(60);
+    while task.helper_pids().is_empty() || task.preparing().is_some_and(|(made, of)| made < of) {
+        task.tick(true);
+        s.wait(0.005);
+        assert!(Instant::now() < hung, "its plug-ins were never made");
+    }
+}
+
+both!(
+    a_render_in_helpers_has_its_own_offline_instance_in_a_helper_of_its_own,
+    a_render_in_helpers_has_its_own_offline_vst3_instance_in_a_helper_of_its_own,
+    own_helper
+);
+
+fn own_helper(g: Gain) {
+    let (mut s, track, fx) = studio(g);
+    let live = helper_of(&s, fx).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let job = job(&s, float(), &[(From::Master, Range::Song), (From::Track(track), Range::Song)], dir.path());
+    s.engine.play();
+    let mut task = RenderTask::start(&s.plugins, job, false);
+    made(&mut s, &mut task);
+    let ours = task.helper_pids();
+    assert_eq!(ours.len(), 1);
+    assert_ne!(ours[0], live, "a helper of its own");
+    let hung = Instant::now() + Duration::from_secs(60);
+    while !task.is_done() {
+        task.tick(true);
+        s.wait(0.005);
+        assert!(Instant::now() < hung, "the render never ended");
+    }
+    assert!(task.missing().is_empty(), "{:?}", task.missing());
+    for result in task.results() {
+        let result = result.as_ref().unwrap();
+        assert_eq!(result.outcome, Outcome::Wrote, "{result:?}");
+        let audio = Audio::load_wav(&result.path).unwrap();
+        // The item is a second of DC: all of it at the running instance's settings.
+        let inside = &audio.channels[0][100..RATE as usize - 100];
+        assert!(inside.iter().all(|x| (x - 0.5).abs() < 1e-5), "the running instance's settings, every block");
+    }
+    // Its helper ends with it; the running one plays on as it was.
+    until("the render's helper ended", || !runs(ours[0]));
+    assert_eq!(helper_of(&s, fx), Some(live));
+    assert_eq!(s.value(fx, PARAM_GAIN), Some(g.value(0.5)));
+    assert_eq!(s.value(fx, PARAM_ACTIVATIONS), Some(1.0), "the render made its own instance");
+}
+
+both!(
+    a_render_whose_helper_dies_fails_the_file_and_writes_nothing,
+    a_render_whose_vst3_helper_dies_fails_the_file_and_writes_nothing,
+    died
+);
+
+fn died(g: Gain) {
+    let (mut s, track, fx) = studio(g);
+    let dir = tempfile::tempdir().unwrap();
+    let cells = [(From::Track(track), Range::Song), (From::Master, Range::Song)];
+    let mut task = RenderTask::start(&s.plugins, job(&s, float(), &cells, dir.path()), false);
+    made(&mut s, &mut task);
+    // Made, and its graph not compiled yet: it dies before its first block.
+    let pid = task.helper_pids()[0];
+    signal(pid, libc::SIGKILL);
+    task.wait();
+    for result in task.results() {
+        let result = result.as_ref().unwrap();
+        let Outcome::Failed(why) = &result.outcome else { panic!("{result:?}") };
+        assert!(why.contains("“Test Gain”") && why.contains("stopped while it rendered"), "{why}");
+        assert!(!result.path.exists());
+    }
+    let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().path()).collect();
+    assert!(left.is_empty(), "no file, and no part of one: {left:?}");
+    // The running one did not notice.
+    assert_eq!(s.plugins.with_handle(fx, |h| h.failure()), Some(None));
+}
+
+#[test]
+fn a_render_cancelled_while_a_helper_hangs_ends_at_once_and_ends_the_helper() {
+    let (mut s, track, _) = studio(CLAP);
+    let dir = tempfile::tempdir().unwrap();
+    // Long enough not to be over before its helper is stopped: two minutes of 16-bit mono.
+    let settings = Settings { depth: Depth::Int16, channels: Channels::Mono, tail: Some(120.0), ..Settings::default() };
+    let mut task = RenderTask::start(&s.plugins, job(&s, settings, &[(From::Track(track), Range::Song)], dir.path()), false);
+    made(&mut s, &mut task);
+    while task.preparing().is_some() {
+        task.tick(true);
+    }
+    let pid = task.helper_pids()[0];
+    signal(pid, libc::SIGSTOP);
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!task.is_done());
+    let cancelled = Instant::now();
+    task.cancel();
+    task.wait();
+    assert!(cancelled.elapsed() < Duration::from_secs(2), "it waited {:?} for the helper", cancelled.elapsed());
+    assert_eq!(task.results()[0].as_ref().unwrap().outcome, Outcome::Cancelled);
+    until("the stopped helper ended", || !runs(pid));
+    let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().path()).collect();
+    assert!(left.is_empty(), "{left:?}");
+}

@@ -8,11 +8,18 @@
 //! render offline, and activated on this thread when the graph is compiled. Then the graph
 //! runs on the render's thread; when it is done the instances go here, on the thread that
 //! made them, as both formats ask.
+//!
+//! Where the project's plug-ins are hosted in helpers, so are a render's: each instance in
+//! a helper of its own, which the render waits for at every block however long it takes
+//! (up to `HelperConfig::RENDER`), its audio thread working at no deadline. One that gives
+//! a block nothing back, late or gone, fails the file being written and those after it
+//! (`Watch`): a render never has a gap. A cancel ends the helpers at once, so that one that
+//! hangs does not hold it up.
 
 use crate::{LoadStep, PluginFx, PluginHandle, PluginLoad, Plugins, ScanConfig};
 use moody_core::{Journal, Store};
 use moody_engine::render::{
-    Channels, Depth, FileResult, Format, Job, MidiFiles, Outcome, Place, Preset, RangeSpec, Running, Scope, SourceSpec,
+    Channels, Depth, FileResult, Format, Job, MidiFiles, Outcome, Place, Preset, RangeSpec, Running, Scope, SourceSpec, Watch,
     global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate, today,
 };
 use moody_engine::{Audio, FxFactory, Media, Rack, make_builtin};
@@ -46,6 +53,8 @@ pub struct RenderPlugins {
     /// Plug-ins that are not in the render, with why: their slots pass the sound.
     missing: Vec<String>,
     total: usize,
+    /// Of the instances in helpers: what tells the render that one left a gap.
+    watches: Vec<Watch>,
 }
 
 impl Plugins {
@@ -54,8 +63,8 @@ impl Plugins {
     pub fn render_plugins(&self, project: &Project) -> RenderPlugins {
         let report = self.report();
         let states = self.render_states();
-        let mut out =
-            RenderPlugins { loads: Vec::new(), made: HashMap::new(), handles: Vec::new(), missing: Vec::new(), total: 0 };
+        let helper = self.render_helper();
+        let mut out = RenderPlugins::none();
         let tracks = project.tracks_flat();
         // A frozen track plays its file: its plug-ins are not made.
         let tracks = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());
@@ -70,7 +79,12 @@ impl Plugins {
             match report.get(*format, id) {
                 Some(info) if info.is_effect() => {
                     let state = states.get(&slot.id).cloned().or_else(|| slot.kind.plugin_state().and_then(Result::ok));
-                    let load = PluginLoad::start(info, None);
+                    let load = match &helper {
+                        Some(helper) => PluginLoad::start_hosted(info, None, helper, state.as_deref()),
+                        None => PluginLoad::start(info, None),
+                    };
+                    // A helper restores the settings as it loads.
+                    let state = state.filter(|_| !load.restores_state());
                     out.loads.push(Load { id: slot.id, name: name.clone(), state, stage: Stage::Loading(load) });
                 }
                 Some(_) => out.missing.push(format!("“{name}” cannot be used as an effect; rendered dry")),
@@ -83,6 +97,18 @@ impl Plugins {
 }
 
 impl RenderPlugins {
+    /// For a render that makes no plug-in.
+    fn none() -> RenderPlugins {
+        RenderPlugins {
+            loads: Vec::new(),
+            made: HashMap::new(),
+            handles: Vec::new(),
+            missing: Vec::new(),
+            total: 0,
+            watches: Vec::new(),
+        }
+    }
+
     /// Whether every instance is made (or has failed).
     pub fn is_ready(&self) -> bool {
         self.loads.is_empty()
@@ -145,8 +171,31 @@ impl RenderPlugins {
         if let Some(fx) = handle.take_fx() {
             self.made.insert(load.id, fx);
         }
+        self.watches.extend(handle.watch());
         self.handles.push(handle);
         true
+    }
+
+    /// What the render's thread checks its blocks with.
+    pub fn watches(&self) -> Vec<Watch> {
+        self.watches.clone()
+    }
+
+    /// The helper processes of the instances made so far, for tests.
+    pub fn helper_pids(&self) -> Vec<u32> {
+        self.handles.iter().filter_map(PluginHandle::helper_pid).collect()
+    }
+
+    /// Takes in what the helpers told while the graph runs, so that it does not pile up.
+    fn tick(&mut self) {
+        for handle in self.handles.iter_mut().filter(|h| h.helper_pid().is_some()) {
+            handle.tick();
+        }
+    }
+
+    /// Ends the helpers at once: a render that is cancelled does not wait for one that hangs.
+    fn kill_helpers(&self) {
+        self.handles.iter().for_each(PluginHandle::kill_helper);
     }
 
     /// Makes every instance, waiting for the workers: for the command line and tests.
@@ -193,7 +242,7 @@ impl RenderTask {
     pub fn start(plugins: &Plugins, job: Job, strict: bool) -> RenderTask {
         // A job of nothing but `.mid` files runs no graph: no plug-in is made for it.
         let made = match job.files.iter().all(|f| f.is_midi()) {
-            true => RenderPlugins { loads: Vec::new(), made: HashMap::new(), handles: Vec::new(), missing: Vec::new(), total: 0 },
+            true => RenderPlugins::none(),
             false => plugins.render_plugins(&job.project),
         };
         let names = job.files.iter().map(|f| (f.name.clone(), f.path.clone())).collect();
@@ -223,9 +272,11 @@ impl RenderTask {
                 let mut rack = Rack::new(made.factory());
                 let plan = job.compile(&mut rack);
                 drop(rack);
-                self.task = Task::Running(Running::spawn(*job, plan), made);
+                let watches = made.watches();
+                self.task = Task::Running(Running::spawn(*job, plan, watches), made);
             }
-            Task::Running(mut running, made) => {
+            Task::Running(mut running, mut made) => {
+                made.tick();
                 for (n, result) in running.poll() {
                     self.results[n] = Some(result);
                 }
@@ -267,8 +318,19 @@ impl RenderTask {
     pub fn cancel(&mut self) {
         match &self.task {
             Task::Preparing(..) => self.end_all(Outcome::Cancelled),
-            Task::Running(running, _) => running.cancel(),
+            Task::Running(running, made) => {
+                running.cancel();
+                made.kill_helpers();
+            }
             Task::Done => {}
+        }
+    }
+
+    /// The helper processes of its plug-ins' instances, once made: for tests.
+    pub fn helper_pids(&self) -> Vec<u32> {
+        match &self.task {
+            Task::Preparing(_, made) | Task::Running(_, made) => made.helper_pids(),
+            Task::Done => Vec::new(),
         }
     }
 
@@ -354,6 +416,9 @@ pub struct Headless {
     pub cache_dir: PathBuf,
     /// Moody's config folder, where the global presets are.
     pub config_dir: PathBuf,
+    /// Where the plug-ins are made: `moody render` makes them as the app does
+    /// (`Hosting::from_env`).
+    pub hosting: crate::Hosting,
 }
 
 /// Renders as `moody render` does, with no window and no audio device: the project as the
@@ -465,6 +530,7 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
     // project uses.
     let plugin_dirs = if ask.plugin_dirs.is_empty() { crate::default_dirs() } else { ask.plugin_dirs.clone() };
     let mut plugins = Plugins::new(ScanConfig::new(plugin_dirs, ask.cache_dir.clone()));
+    plugins.set_hosting(ask.hosting.clone());
     // A frozen track plays its file: its plug-ins are not needed.
     let tracks = heard.tracks_flat();
     let live = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());

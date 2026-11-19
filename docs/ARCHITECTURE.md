@@ -382,6 +382,8 @@ Decisions:
   offline (CLAP's `clap.render`, VST3's `kOffline` in `setupProcessing` and `process`),
   activates them on the main thread as the plan is compiled, and runs them on the render's
   thread; the plan comes back to the main thread to be dropped, and the handles after it.
+  Where the project's plug-ins are in helpers, so are a render's, each in a helper of its
+  own (below).
   `Plugins::render` (tests, tools) makes them at once on the calling thread, offline too.
 - Editors (`clap.gui` and VST3's `IPlugView`, macOS only so far): Moody embeds the plug-in's
   view (Cocoa, an `NSView` parent) in an `NSPanel` of its own, made by moody-plugins (`window/mac.rs`) on
@@ -536,8 +538,17 @@ hangs, and the device's workgroup.
   helper's audio thread is in the device's workgroup and the mean and the worst of its
   work and its hop since the last line. The callback's line is printed in process too
   (`MOODY_PLUGIN_HOST=process`), which is what a helper run is measured against.
+- **Renders** (to files, freezes, flattens, renders in place, `moody render`) make their
+  instances where the project's are: in helpers, each in one of its own. The render's
+  thread waits for every block however long it takes, up to `HelperConfig::RENDER` (a
+  minute), and the helper, told it renders offline, runs its audio thread at the render
+  thread's class (utility), not in real time. Every block the helper does not give back,
+  late or gone, is counted, and the render's thread asks after every block of the graph
+  (`moody_engine::render::Watch`, from `Backend::watch`): the file being written fails with
+  why, and so do those after it, so a render never has a gap. A cancel kills the render's
+  helpers, so that one that hangs does not hold it up.
 - Not there yet: asking every helper of a block before waiting for any, so that plug-ins
-  in helpers run side by side. Renders and freezes make their instances in process. Of
+  in helpers run side by side. Of
   the editor: a plug-in's own floating window (a CLAP editor that cannot be embedded) is
   not hidden with the others, and editors of plug-ins hosted in Moody's own process still
   hide by themselves when a helper becomes the active app. The tests join workgroups made

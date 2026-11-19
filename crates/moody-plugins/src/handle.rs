@@ -54,6 +54,13 @@ pub(crate) trait Backend {
     fn helper_pid(&self) -> Option<u32> {
         None
     }
+    /// For a render: what says, after every block, whether its audio half left a gap. None
+    /// for one in this process, which cannot.
+    fn watch(&self) -> Option<moody_engine::render::Watch> {
+        None
+    }
+    /// Ends the helper process that hosts it at once, when one does.
+    fn kill_helper(&self) {}
     /// What a function of `library` writes when called in the helper that hosts it.
     fn said(&self, _library: &Path, _symbol: &str) -> Option<String> {
         None
@@ -359,6 +366,19 @@ impl PluginHandle {
     /// The helper process that hosts it; none for one hosted in this process.
     pub fn helper_pid(&self) -> Option<u32> {
         self.backend.helper_pid()
+    }
+
+    /// For a render's instance: what tells the render, after every block, that the plug-in
+    /// gave none back (its helper was late or gone), so that the file fails instead of
+    /// having a gap. None for one in this process.
+    pub fn watch(&self) -> Option<moody_engine::render::Watch> {
+        self.backend.watch()
+    }
+
+    /// Ends the helper process that hosts it at once, without asking it to quit: for a
+    /// render that is cancelled while it waits for one that hangs.
+    pub fn kill_helper(&self) {
+        self.backend.kill_helper()
     }
 
     /// For tests of the helper: what a function of `library` (`fn(buf, len) -> len`) writes

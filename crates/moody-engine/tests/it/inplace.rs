@@ -130,7 +130,7 @@ impl Song {
 fn render(job: &Job) -> Vec<std::path::PathBuf> {
     let plan = Arc::new(job.compile(&mut Rack::new(moody_engine::builtins())));
     let mut out = Vec::new();
-    run(job, &plan, &Progress::default(), |_, r| out.push(r));
+    run(job, &plan, &Progress::default(), &[], |_, r| out.push(r));
     out.into_iter()
         .map(|r| {
             assert_eq!(r.outcome, Outcome::Wrote, "{r:?}");

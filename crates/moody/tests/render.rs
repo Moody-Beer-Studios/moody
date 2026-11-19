@@ -208,7 +208,7 @@ fn moody_render_runs_a_preset_of_the_project_and_writes_what_the_window_would() 
     let job = Job { project: song.project.clone(), media, settings: settings.clone(), rate: RATE, files: files_here };
     let plan = Arc::new(job.compile(&mut Rack::default()));
     let mut results = Vec::new();
-    run(&job, &plan, &Progress::default(), |_, r| results.push(r));
+    run(&job, &plan, &Progress::default(), &[], |_, r| results.push(r));
     for (cli, mine) in files.iter().zip(&results) {
         assert_eq!(mine.outcome, Outcome::Wrote);
         assert_eq!(std::fs::read(cli).unwrap(), std::fs::read(&mine.path).unwrap(), "{}", cli.display());
@@ -267,7 +267,7 @@ fn moody_render_plays_a_frozen_track_from_its_file_without_its_plugins_and_live_
     let job = moody_engine::freeze::job(&project, keys, id, &song.store.freeze_dir(), RATE, &media).unwrap();
     let plan = Arc::new(job.compile(&mut Rack::default()));
     let mut results = Vec::new();
-    run(&job, &plan, &Progress::default(), |_, r| results.push(r));
+    run(&job, &plan, &Progress::default(), &[], |_, r| results.push(r));
     assert_eq!(results[0].outcome, Outcome::Wrote);
     let key = moody_engine::freeze::key(&project, project.track(keys).unwrap());
     props.freeze = Some(Freeze { id, key });

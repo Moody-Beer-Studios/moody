@@ -170,6 +170,7 @@ fn render(args: Args) -> Result<i32, String> {
         plugin_dirs: args.plugin_dirs,
         cache_dir: args.cache_dir.unwrap_or_else(moody_analysis::default_cache_dir),
         config_dir: moody_ui::config_dir(),
+        hosting: moody_plugins::Hosting::from_env(),
     };
     let results = moody_plugins::headless(&ask, &mut |line| eprintln!("{line}"))?;
     let mut failed = 0;

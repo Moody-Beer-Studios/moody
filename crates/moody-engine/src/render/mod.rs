@@ -19,7 +19,7 @@ mod run;
 
 pub use names::{TOKENS, expand, file_names, today, unknown_tokens};
 pub use preset::{Place, Preset, RangeSpec, SourceSpec, presets_in};
-pub use run::{FileResult, Job, Outcome, Progress, Reading, Running, run};
+pub use run::{FileResult, Job, Outcome, Progress, Reading, Running, Watch, run};
 // The model's own, so that a caller needs no other crate to read what a .mid holds.
 pub use midifile::{has_midi, no_audio, song, tracks_of};
 pub use moody_model::smf;

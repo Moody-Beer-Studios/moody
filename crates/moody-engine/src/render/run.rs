@@ -3,6 +3,8 @@
 //! (the job holds its own copy of the project and the audio), so edits made meanwhile do
 //! not change it, and it never touches the engine that plays. A file is written under a
 //! hidden name and given its own only when it is whole; cancelled or failed, it is removed.
+//! What the graph plays is checked after every block (`Watch`): a file with a gap in its
+//! sound fails instead of being written.
 
 use super::encode::{self, Spec};
 use super::{FileKind, Planned, Settings, Source, TAIL_CAP};
@@ -22,6 +24,12 @@ use std::thread::JoinHandle;
 /// the master is then the same, sample for sample.
 const BLOCK: usize = 512;
 const _: () = assert!(BLOCK <= MAX_BLOCK);
+
+/// Asked on the render's thread after every block the graph played: why what it played is
+/// not what it should have been, when it is not. A plug-in in a helper that gave no block
+/// back has left a gap (`moody-plugins`); the file being written fails with the reason, and
+/// those after it too, since the gap is in the instance's state from then on.
+pub type Watch = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
 /// What a render works from and what it writes.
 #[derive(Clone)]
@@ -191,8 +199,9 @@ fn settle(from: &Path, to: &Path, base: &str) -> std::io::Result<PathBuf> {
 
 /// Renders every file of `job` from `plan` (which `Job::compile` made and nothing else
 /// runs), in order, telling `report` how each ended. Stops at a cancel; the files after it
-/// end as cancelled.
-pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, mut report: impl FnMut(usize, FileResult)) {
+/// end as cancelled. A file fails from the block that `watch` finds wrong on.
+pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, watch: &[Watch], mut report: impl FnMut(usize, FileResult)) {
+    let spoiled = || watch.iter().find_map(|w| w());
     let rate = job.rate as f64;
     let tail = job.settings.tail.unwrap_or_else(|| fx_tail(plan)).max(0.0);
     let lengths: Vec<usize> = job.files.iter().map(|f| ((f.to - f.from + tail) * rate).round().max(0.0) as usize).collect();
@@ -212,6 +221,10 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, mut report: impl Fn
         spec.seed = file.seed();
         if progress.cancelled() {
             report(n, result(Outcome::Cancelled));
+            continue;
+        }
+        if let Some(why) = spoiled().filter(|_| !matches!(file.kind, FileKind::Midi { .. })) {
+            report(n, result(Outcome::Failed(why)));
             continue;
         }
         if let FileKind::Midi { title } = &file.kind {
@@ -242,6 +255,7 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, mut report: impl Fn
         let (mut skip, mut left) = (latency, lengths[n]);
         let (mut bl, mut br) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
         let (mut at, mut have) = (0, 0);
+        let fault = std::cell::RefCell::new(None);
         let mut feed = |l: &mut [f32], r: &mut [f32]| -> Option<usize> {
             if progress.cancelled() {
                 return None;
@@ -251,6 +265,10 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, mut report: impl Fn
             while done < want {
                 if at == have {
                     processor.render_block(&mut bl, &mut br);
+                    if let Some(why) = spoiled() {
+                        *fault.borrow_mut() = Some(why);
+                        return None;
+                    }
                     (at, have) = (skip.min(BLOCK), BLOCK);
                     skip -= at;
                     continue;
@@ -274,7 +292,8 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, mut report: impl Fn
                 }
                 Err(e) => Outcome::Failed(format!("{}: {e}", file.path.display())),
             },
-            Ok(None) => Outcome::Cancelled,
+            // A cancel wins: what it cut short may have left a gap too.
+            Ok(None) => fault.take().filter(|_| !progress.cancelled()).map_or(Outcome::Cancelled, Outcome::Failed),
             Err(why) => Outcome::Failed(why),
         };
         let _ = std::fs::remove_file(&part);
@@ -322,8 +341,9 @@ pub struct Running {
 }
 
 impl Running {
-    /// Starts rendering `job` from `plan` on a thread of its own.
-    pub fn spawn(job: Job, plan: Plan) -> Running {
+    /// Starts rendering `job` from `plan` on a thread of its own, its blocks checked with
+    /// `watch` (see `Watch`).
+    pub fn spawn(job: Job, plan: Plan, watch: Vec<Watch>) -> Running {
         let plan = Arc::new(plan);
         let progress = Arc::new(Progress::default());
         let (tx, results) = channel();
@@ -331,7 +351,7 @@ impl Running {
             let (plan, progress) = (plan.clone(), progress.clone());
             std::thread::Builder::new().name("moody-render".into()).spawn(move || {
                 lower_priority();
-                run(&job, &plan, &progress, |n, result| {
+                run(&job, &plan, &progress, &watch, |n, result| {
                     let _ = tx.send((n, result));
                 });
             })

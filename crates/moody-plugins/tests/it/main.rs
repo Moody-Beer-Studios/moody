@@ -19,6 +19,8 @@ mod helper_editor;
 #[cfg(target_os = "macos")]
 mod helper_reload;
 #[cfg(target_os = "macos")]
+mod helper_render;
+#[cfg(target_os = "macos")]
 mod helper_workgroup;
 mod host;
 mod inplace;

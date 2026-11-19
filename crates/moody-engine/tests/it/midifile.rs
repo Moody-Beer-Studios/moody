@@ -494,7 +494,7 @@ fn a_render_writes_the_mid_files_it_names_and_they_read_back_as_what_plays() {
     let job = Job { project: project.clone(), media: Media::new(), settings, rate: 48_000, files };
     let plan = Arc::new(job.compile(&mut Rack::new(crate::midi::factory(Default::default()))));
     let mut results = Vec::new();
-    run(&job, &plan, &Progress::default(), |_, r| results.push(r));
+    run(&job, &plan, &Progress::default(), &[], |_, r| results.push(r));
     assert!(results.iter().all(|r| r.outcome == Outcome::Wrote), "{results:?}");
     assert_eq!(results[0].name, "Night Bus - Master - Song.mid");
     assert_eq!(results[1].name, "Night Bus - Master - Verse.mid");
