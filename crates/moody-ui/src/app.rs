@@ -298,6 +298,9 @@ pub struct App {
     dirty_since: Option<f64>,
     /// A window title waiting to be set.
     title: Option<String>,
+    /// Full screen was asked to be entered or left: done in the next frame, which has the
+    /// window to ask.
+    full_screen_asked: bool,
     pub(crate) engine: Engine,
     pub(crate) plugins: moody_plugins::Plugins,
     /// The frame the plug-ins were last ticked in: a frame syncs twice, but a load must move
@@ -533,6 +536,7 @@ impl App {
             view_kept: None,
             dirty_since: None,
             title: None,
+            full_screen_asked: false,
             audio,
             midi_open: false,
             window: egui::Rect::NOTHING,
@@ -1878,6 +1882,7 @@ impl App {
             }
             "view.toggle_mixer" => self.toggle_lower(Lower::Mixer),
             "view.toggle_editor" => self.toggle_editor(),
+            "view.toggle_full_screen" => self.full_screen_asked = true,
             id if id.starts_with("editor.") => self.editor_command(id, &args),
             id if id.starts_with("render.") => self.render_command(id, &args),
             "monitor.add_fx" | "monitor.remove_fx" | "monitor.toggle_fx_bypass" => self.monitor_fx_command(id, &args),
@@ -2296,6 +2301,11 @@ impl App {
         }
         if let Some(title) = self.title.take() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{title} — Moody")));
+        }
+        if std::mem::take(&mut self.full_screen_asked) {
+            // The window's own word on where it is: the green button changes it too.
+            let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
         }
         let now = ctx.input(|i| i.time);
         self.autosave(now);

@@ -124,6 +124,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     command(OPEN_COPY, "Open a copy", "locked, read-only, duplicate, save as, another moody"),
     command("view.toggle_mixer", "Show or hide the mixer", "mixer, console, faders, strips, channels, lower zone"),
     command("view.toggle_editor", "Show or hide the editor", "piano roll, drum grid, midi editor, notes, edit notes, lower zone"),
+    command("view.toggle_full_screen", "Enter or leave full screen", "fullscreen, whole screen, maximise, green button, window"),
     command("editor.select_all", "Select every note in the editor", "all notes, select all, midi"),
     command("editor.select_next", "Select the next note", "following note, step through notes, midi"),
     command("editor.select_previous", "Select the previous note", "note before, step through notes, midi"),

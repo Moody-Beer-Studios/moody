@@ -85,6 +85,27 @@ fn choosing_a_menu_line_does_what_its_key_does() {
 }
 
 #[test]
+fn full_screen_is_in_the_view_menu_with_the_system_s_key_and_asks_the_window_to_enter_and_leave() {
+    let mut rig = Rig::new("menus-full-screen");
+    let view = rig.app.menus().into_iter().find(|m| m.title == "View").unwrap();
+    assert!(view.items.iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "view.toggle_full_screen", .. })));
+    assert_eq!(rig.app.shortcut("view.toggle_full_screen"), Some(if cfg!(target_os = "macos") { "⌃⌘F" } else { "F11" }.into()));
+    let asked = |rig: &Rig| -> Vec<bool> {
+        let commands = rig.output.viewport_output.values().flat_map(|v| v.commands.iter());
+        commands.filter_map(|c| if let egui::ViewportCommand::Fullscreen(to) = c { Some(*to) } else { None }).collect()
+    };
+    rig.frame(vec![], NONE);
+    assert!(asked(&rig).is_empty(), "nothing is asked of the window unasked");
+    // The rig's window is not in full screen, so the line enters it; once only.
+    rig.app.run_menu("view.toggle_full_screen");
+    rig.frame(vec![], NONE);
+    assert_eq!(asked(&rig), [true]);
+    rig.frame(vec![], NONE);
+    assert!(asked(&rig).is_empty());
+    assert_eq!(rig.undo_title(), Some("Import audio".into()), "it is no edit of the project");
+}
+
+#[test]
 fn settings_is_in_the_application_s_own_menu_and_help_comes_last_with_the_palette() {
     let mut rig = Rig::new("menus-settings-help");
     let menus = rig.app.menus();

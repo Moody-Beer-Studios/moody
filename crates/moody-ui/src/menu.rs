@@ -213,6 +213,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "tool.listen",
             ],
             &["theme.toggle"],
+            &["view.toggle_full_screen"],
             // Which tracks are shown (T-10, T-8); the sets follow, each by name.
             &["track.hide", "track.show", "track.show_only", "track.show_all"],
             &["set.save", "set.recall", "set.update", "set.rename", "set.delete"],
