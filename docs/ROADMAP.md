@@ -170,7 +170,8 @@ handles. The rest of what is listed here has only been tested headless:
   changed from there. So far: `theme`, `snap_distance`, `autosave_delay`, `glide_grace`,
   `track_height`, `pre_roll_bars`, `post_roll`. Measured latencies stay in `settings.json`.
 - Themes (A-7): dark and light are built in; `themes/<name>.toml` overrides tokens and is
-  applied when it changes. The light theme has not been looked at on a screen.
+  applied when it changes. Tried by hand (2026-11-18): switching themes works, and the
+  light theme looks decent.
 - Zoom, scroll and playhead are kept per project in `.moody/view.json`.
 - Takes and comping (R-5, C-1…C-6), *replaced by "Takes as lanes, no comps" below: there
   are no comps or main lane now*: a track's first lane is its main lane and further
@@ -203,9 +204,11 @@ handles. The rest of what is listed here has only been tested headless:
   build (0.3 s in debug); peaks follow. A test guards it.
 - Text fields (palette, names, lane values) have a caret with word and line moves.
 
-M2 is built, loop recording (R-6) with takes as lanes below. What M2 still needs is trying on real devices (the Helix, a
-microphone): a device unplugged for real, how monitoring sounds and drifts, the feel of
-the meters, and the recording path that so far ran only on the simulated device.
+M2 is built, loop recording (R-6) with takes as lanes below. Tried by hand (2026-11-18):
+recording on a real device, several tracks armed at once from different inputs, works.
+What M2 still needs on real devices (the Helix, a microphone): a device unplugged for
+real, how monitoring sounds and drifts, the feel of the meters, and loop recording (see
+"What is left" below).
 
 ### From hands-on use
 
@@ -449,30 +452,41 @@ Requirements: E-5, E-6, E-8, T-3…T-5, T-7, X-1…X-3, X-5, X-6 (first set), X-
 - Monitor FX (X-8), first version: Moody's built-ins in a chain on the monitor strip,
   after the monitor section, this machine's, edited in the mixer's panels, never rendered.
 
-**Needs trying by hand**: real plug-ins and their editors (drawing, resizing, typing in
-their fields, Space from an editor), CLAP and VST3, the feel of faders and scrolling in the
-mixer; listening to renders (dither, rate conversion, a stem through the master) and a
-render of a heavy session while playing; how each built-in sounds, and the feel of the EQ
-handles, ⌥- and wheel-Q and the rows' drag laws; the click's accents and silent beats by
-ear and dragging levels in the Click panel; the file chooser and Finder drops for relink.
-Freezing a heavy real plug-in (time it takes, a real plug-in's offline mode, its editor
-closing as it unloads, its settings back on unfreeze); whether the `F` button reads well
-beside `M S R`; a monitor EQ by ear on headphones.
+**Tried by hand (2026-11-18)**: real plug-ins and their editors work, a CLAP one and a VST3
+one: Helix Native and EZdrummer 3 were used effectively, and resizing an editor works.
+
+**Needs trying by hand**: typing in a real plug-in editor's fields, and Space from an
+editor; the feel of faders and scrolling in the mixer; listening to renders
+(dither, rate conversion, a stem through the master) and a render of a heavy session while
+playing; how each built-in sounds, and the feel of the EQ handles, ⌥- and wheel-Q and the
+rows' drag laws; the click's accents and silent beats by ear and dragging levels in the
+Click panel; the file chooser and Finder drops for relink. Freezing a heavy real plug-in
+(time it takes, a real plug-in's offline mode, its editor closing as it unloads, its
+settings back on unfreeze); whether the `F` button reads well beside `M S R`; a monitor EQ
+by ear on headphones.
 
 **Next**: tracks wider than stereo (the rest of E-8: buses of any width, outputs beyond
 pairs, multi-channel plug-in layouts); hosted plug-ins on the monitor chain; MP3 renders, once there is an encoder to trust; the rest of
 X-6 (gate, delay, saturator, tuner, presets, true peak in the limiter, a loudness reading
 for renders).
 
-**Known gaps in what is done**: the playhead and recordings are not compensated for
-plug-in latency; a plug-in's tweaks are not undo steps; fx tails are cut when the
-transport stops; bypass and track fader changes switch hard; editor window places are
-not saved; copy and paste in a plug-in's text fields probably does not work. VST3: no
-transport (playing, tempo) in its process context, no note events, sidechain buses get
-silence. Renders: the render thread is lowered in priority on macOS only (the rest is in M4).
+**Known gaps in what is done**: a plug-in's tweaks are not undo steps; editor window places
+are not saved; copy and paste in a plug-in's text fields probably does not work. VST3:
+sidechain buses get silence (transport and notes came with M5). Closed since: the playhead,
+takes, captures and recorded notes go by what is heard through latent fx; a stopped
+transport lets the fx ring out; a fader, pan, mute, solo or bypass changed by hand glides
+over 10 ms (ARCHITECTURE §7). Left of those: a send's level and mute, a mute under fader
+automation, and a muted folder's own items still switch hard; a latent fx switched in or out
+moves its track in time for the 10 ms; a note played within the fx's latency after the loop
+point lands just before the next pass's start; a seek while it plays and the loop's
+return still cut what was playing (what comes after a seek fades in). A start and a stop
+in the middle of a sound are faded since (5 ms in, 10 ms out). Not heard by ear yet: the
+listening pack (`moody-engine/tests/it/listen.rs`) is there to be listened to.
+Renders: the render thread is lowered in priority on macOS only (the rest is in M4).
 
-**Needs trying by hand (devices)**: everything on a real device: the device thread has
-only been compiled and reasoned about, never run here. Choosing the Helix and the built-in
+**Needs trying by hand (devices)**: a real device plays and records (tried by hand,
+2026-11-18: several tracks armed from different inputs); the rest of the device thread's
+paths have only been compiled and reasoned about. Choosing the Helix and the built-in
 speakers, back and forth while playing; a click to 3–4 on the Helix; unplugging the Helix
 while playing and plugging it back; a rate the Helix does not offer; buffer sizes; how long
 an open takes; Dim, Mono, Swap and the monitor level by ear (does a gain change click).
@@ -517,7 +531,8 @@ background and CLI render, capture.
 Requirements: T-8, T-10, R-7, D-5…D-8, D-11…D-13, X-7, A-4, N-3…N-5, N-7, N-8.
 
 **Status**: every requirement of M4 is built and merged, on the simulated device and test
-plug-ins only; nothing has been tried on a real device, with real plug-ins or by ear. What
+plug-ins only; nothing of M4 itself has been tried on a real device, with real plug-ins or
+by ear (playing, recording and real plug-ins as such have been since: see M2 and M3). What
 each part leaves open is under its own "Known gaps" below, and what needs hands and ears
 under "Needs trying by hand". Not shipped: the reversed-reverb swell macro (a macro cannot
 wait for a background render), a mode control on the mixer strip, a timeline row for the
@@ -721,7 +736,7 @@ written until asked for.
 channel count, or of `capture_minutes`, drops what was held; so does disarming. Stretches
 are not trimmed of silence, so a long wait with the transport stopped comes back as a long
 take. The files are written on the window's thread when asked for (five minutes of stereo is
-about 115 MB, a short stall). Not compensated for plug-in latency, as recordings are not.
+about 115 MB, a short stall).
 Capturing is refused while recording.
 
 **Needs trying by hand (capture)**: on a real device (the Helix, a microphone): that a
@@ -865,19 +880,20 @@ MIDI export, warp markers and stretch, transient quantize, align to track.
 
 Requirements: C-7, D-9, D-10, I-1…I-7, N-6, O-7.
 
-**Status.** Everything M5 names is built and tested without a device: MIDI items,
-instrument tracks and instruments hosted in CLAP and VST3, MIDI input, thru, recording and
-capture; the Editor (piano roll, drum grid, drum maps); comping MIDI; MIDI to hardware
-ports, device maps and controller lanes; warp markers, the Stretch tool, quantize
-transients and align to track; MIDI files out of the Render panel, `moody render` and the
-export actions, and in by drop. A pass over where these six pieces meet each other and M4
-is below ("The seams of M5"). **Nothing of it has been tried on a real device, with a real
-instrument or keyboard, on the Helix, or by ear**: every claim rests on the simulated
-ports and device, the workspace's own test plug-ins and offline renders; each feature
-lists what needs hands and ears. Not shipped: a device map for the Helix (its numbers
-could not be checked here; "Example pedal" shows the format); Signalsmith Stretch (the
-stretcher is Moody's own WSOLA behind a `Stretcher` trait, see the decision under warp
-markers); MIDI clock, MMC and MTC;
+**Status.** Everything M5 names is built and tested without a device: MIDI items, instrument
+tracks and instruments hosted in CLAP and VST3, MIDI input, thru, recording and capture; the
+Editor (piano roll, drum grid, drum maps); comping MIDI; MIDI to hardware ports, device maps
+and controller lanes; warp markers, the Stretch tool, quantize transients and align to
+track; MIDI files out of the Render panel, `moody render` and the export actions, and in by
+drop. A pass over where these six pieces meet each other and M4 is below ("The seams of
+M5"). **Little of it has been tried on a real device, with a real keyboard, on the Helix, or
+by ear**: nearly every claim rests on the simulated ports and device, the workspace's own
+test plug-ins and offline renders; each feature lists what needs hands and ears. Tried by
+hand since (2026-11-18): EZdrummer 3 as an instrument, the drags in the Editor, and stretch
+quality by ear (decent enough for now). Not tried: loop recording, real keyboards and MIDI
+out. Not shipped: a device map for the Helix (its numbers could not be checked here;
+"Example pedal" shows the format); Signalsmith Stretch (the stretcher is Moody's own WSOLA
+behind a `Stretcher` trait, see the decision under warp markers); MIDI clock, MMC and MTC;
 an audio editor; controller data of items drawn or edited anywhere.
 
 ### The MIDI foundation (I-1 without its editor)
@@ -908,8 +924,9 @@ which this piece left open, are the entries below.)
 
 **Needs trying by hand**: real keyboards and controllers through CoreMIDI (that `midir`'s
 timestamps share the host clock with the audio device's, which placement relies on; a
-time over a second off is taken as "now"); real instruments (CLAP and VST3 synths and
-samplers: dialects, VST3 event buses, `IMidiMapping`, program changes); the feel of
+time over a second off is taken as "now"); more real instruments than EZdrummer 3, which
+works (tried by hand, 2026-11-18): CLAP and VST3 synths and samplers, their dialects, VST3
+event buses, `IMidiMapping`, program changes; the feel of
 playing through thru at the buffer sizes used, and whether recorded notes land where they
 were played by ear; ports plugged in while running (listed again once a second).
 
@@ -1110,7 +1127,8 @@ detector's (within a sample on identical audio, within 0.25 ms on test material)
 finds one offset per item, not drift. Freeze and render in place keys do not include the
 group's other tracks, whose maps change with the frozen one's anyway (group lock).
 
-**Needs trying by ear (warp, quantize, align)**: stretch quality is for ears only: real
+**Needs trying by ear (warp, quantize, align)**: stretch quality was found decent enough
+for now (by ear, 2026-11-18) and is to come back to later. Not gone through one by one: real
 drums (multi-mic kits quantized with the group, bleed in the overheads and room), picked
 and strummed guitars, bass, and vocals, at small ratios (quantize, ±5 %) and large
 (×0.5, ×2); whether 24 ms grains are the right size; marker drags with a trackpad;
@@ -1273,8 +1291,8 @@ master and tracks at the top of the document (format 5; older formats are not re
   and a real input.
 - Done on macOS: *Settings…* in the application menu and a Help menu registered with the
   system for its menu search (A-14). The menus as built were read back from the running
-  app; the search field and `⌘?` themselves are the system's and were not tried by hand
-  yet. Other systems' menus are decided when their menu bars are.
+  app. Tried by hand (2026-11-18): the Help menu and its search work. Other systems'
+  menus are decided when their menu bars are.
 - Projects from within the app (S-9…S-12). *New project* in the File menu. A setting for
   what a start without a project gives: the project or projects of last time, a new idea,
   or a window with the recent projects and a filter like the palette's (type, Enter, it
@@ -1307,7 +1325,7 @@ master and tracks at the top of the document (format 5; older formats are not re
   the mixer shows no group; arming together was not tried with a real device (the Helix's
   dry and processed inputs), nor whether the switch is found and read at a glance.
 - Done: pan on the track itself, a small pan in the track's header that is the mixer
-  strip's (DESIGN §3). Not tried by hand: how the drag feels.
+  strip's (DESIGN §3). Tried by hand (2026-11-18): the drag feels fine.
 - Done: an `⌥`-drag of an fx in the mixer copies it with its settings to another strip or
   place in a chain (`fx.copy`, DESIGN §11). Not tried with third-party plug-ins.
 - Done: a punch plays on past its end and keeps the input behind the take's right edge
@@ -1317,7 +1335,8 @@ master and tracks at the top of the document (format 5; older formats are not re
 - Done: `⌥↑` / `⌥↓` move the track selection, and the selected tracks are armed (the
   setting `arm_selected`); `R` is its own track's alone and selects nothing (DESIGN §3).
   The arrows move hits along the rows of the drum grid. The header shows the channel
-  format as one circle or two. Not tried by hand, nor on a real input.
+  format as one circle or two. Tried by hand (2026-11-18): `⌥↑` / `⌥↓` with the selected
+  tracks armed work fine.
 - A double-click in the empty space under the last track adds a track.
 - A place for the project's own settings is in the settings window (*Project*); it holds
   little yet. Thought of, not decided: a folder for recordings relative to the project;
@@ -1330,7 +1349,7 @@ master and tracks at the top of the document (format 5; older formats are not re
 - MIDI: stretching several selected notes (I-8) and velocity tools on a selection (I-9):
   done (DESIGN §10). The Stretch tool or `⌥` on a selected note's end stretches the
   selection; raise, lower, level and tilt are actions, `⌥↑`/`⌥↓`, and an `⌥`-drag in the
-  velocity lane. How the drags feel under a hand has not been tried.
+  velocity lane. Tried by hand (2026-11-18): the drags feel fine.
 - The Editor, from trying it: a duplicate or a paste past the item's end lengthens the
   item; selected notes' velocity bars are drawn over the others; the item's ends are
   dragged in the Editor; the neighbouring items' notes are shown as ghosts (DESIGN §10).
