@@ -1461,6 +1461,10 @@ What each stage says of the switch is how it was built:
   drums from the first second, none missing at the start (listened to, 2026-11-19). The guitar stem through Helix Native
   is not the same twice even in process (−60 dB RMS apart), and the helper's is as near
   (−102 dB). Not tried: a real plug-in that crashes mid-render.
+- A render's files of a range in one pass: done (2026-11-19). The master and the stems
+  that do not go through the master share one pass of the graph (ARCHITECTURE §7); the
+  same song as above took 33 s instead of 140.6 s, its click stem byte for byte as before.
+  EZdrummer 3 is not the same twice either (a stem of it alone rendered twice differs).
 - Later: asking every helper of a block before waiting for any (four Helix at once took
   half the time of four in a row in the spike); the platforms other than macOS.
 

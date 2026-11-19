@@ -168,6 +168,12 @@ fn bus(buses: &mut [f32], index: usize) -> (&mut [f32], &mut [f32]) {
     buses[index * 2 * MAX_BLOCK..(index + 1) * 2 * MAX_BLOCK].split_at_mut(MAX_BLOCK)
 }
 
+/// The `kept`th stem's `n` frames, with the master's bus, which its sends to go to it.
+fn stem_of(stems: &mut [f32], kept: Option<usize>, n: usize, master: usize) -> Option<(&mut [f32], &mut [f32], usize)> {
+    let (l, r) = bus(stems, kept?);
+    Some((&mut l[..n], &mut r[..n], master))
+}
+
 /// The fewest buses a processor starts with, so that small edits never wait for more.
 const MIN_BUSES: usize = 16;
 
@@ -268,6 +274,11 @@ pub struct Processor {
     /// are silent, so that a render of a stretch ends where it says and only fx ring on.
     tap: Tap,
     items_until: f64,
+    /// Offline only: tracks (by their place in the plan) whose own output is kept besides,
+    /// each as a stem render of it alone would hear it, and where (`stem`): so that the
+    /// master and every stem of a range come from one pass.
+    stems: Vec<usize>,
+    stem_buf: Vec<f32>,
     listen: Listen,
     /// The monitor gain reached at the end of the last block, which the next glides on from.
     listen_gain: f32,
@@ -357,6 +368,8 @@ impl Processor {
             scratch,
             tap: Tap::MASTER,
             items_until: f64::INFINITY,
+            stems: Vec::new(),
+            stem_buf: Vec::new(),
             listen: Listen::default(),
             listen_gain: 1.0,
             master_gain: f32::NAN,
@@ -477,8 +490,25 @@ impl Processor {
         self.looping = None;
         self.tap = tap;
         self.items_until = until;
+        self.stems.clear();
         self.midi.jumped();
         self.reset_graph();
+    }
+
+    /// Offline: as `start_render` with `tap`, keeping besides the own output of each track
+    /// of `stems` (by its place in the plan): what it gives its bus after its fader, and
+    /// what it sends straight to the master, which is what a stem of it alone hears without
+    /// the master. The mix is not changed by it. Read with `stem` after each block.
+    pub(crate) fn start_render_stems(&mut self, from: f64, until: f64, tap: Tap, stems: &[usize]) {
+        self.start_render(from, until, tap);
+        self.stems = stems.to_vec();
+        self.stem_buf = vec![0.0; stems.len() * 2 * MAX_BLOCK];
+    }
+
+    /// The `n` frames of the last block of the `k`th of the stems kept.
+    pub(crate) fn stem(&self, k: usize, n: usize) -> (&[f32], &[f32]) {
+        let (l, r) = self.stem_buf[k * 2 * MAX_BLOCK..(k + 1) * 2 * MAX_BLOCK].split_at(MAX_BLOCK);
+        (&l[..n], &r[..n])
     }
 
     /// Offline: the next `l.len()` frames (at most `MAX_BLOCK`) of a render.
@@ -767,7 +797,7 @@ impl Processor {
         let clock = Clock { anchor: self.anchor, frames: self.frames, rate: self.plan.rate };
         let looping = self.looping;
         let ringing = self.ringing;
-        let Self { plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, ramps, midi, master_gain, .. } = self;
+        let Self { plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, ramps, midi, master_gain, stems, stem_buf, .. } = self;
         let step = SLEW / plan.rate as f32;
         let jumped = midi.begin_block();
         midi.end_ports(false);
@@ -788,7 +818,12 @@ impl Processor {
             chunk[..n].fill(0.0);
         }
         let input = monitor.as_deref().filter(|_| live);
+        let stem_buf = &mut stem_buf[..];
+        for chunk in stem_buf.as_chunks_mut::<MAX_BLOCK>().0 {
+            chunk[..n].fill(0.0);
+        }
         for (index, track) in plan.tracks.iter().enumerate() {
+            let kept = stems.iter().position(|s| *s == index);
             let (here, later) = buses.split_at_mut((index + 1) * 2 * MAX_BLOCK);
             let (l, r) = bus(here, index);
             let (l, r) = (&mut l[..n], &mut r[..n]);
@@ -836,7 +871,8 @@ impl Processor {
             }
             match &track.auto {
                 None => {
-                    send(track, true, l, r, tl, tr, later, index, (clock, &mut ramps.send, None));
+                    let stem = stem_of(stem_buf, kept, n, count);
+                    send(track, true, l, r, tl, tr, later, index, (clock, &mut ramps.send, None), stem);
                     let [gain_l, gain_r] = track.gain;
                     let from = track.meter.gain.get();
                     if from == track.gain || from[0].is_nan() {
@@ -865,7 +901,8 @@ impl Processor {
                         }
                         false => None,
                     };
-                    send(track, true, l, r, tl, tr, later, index, (clock, &mut ramps.send, gate));
+                    let stem = stem_of(stem_buf, kept, n, count);
+                    send(track, true, l, r, tl, tr, later, index, (clock, &mut ramps.send, gate), stem);
                     clock.ramp(&mut ramps.gain, n, |t| auto.gains(t));
                     let [gl, gr] = &ramps.gain;
                     l.iter_mut().zip(&gl[..n]).for_each(|(x, g)| *x *= g);
@@ -875,12 +912,16 @@ impl Processor {
                     }
                 }
             }
-            send(track, false, l, r, tl, tr, later, index, (clock, &mut ramps.send, None));
+            send(track, false, l, r, tl, tr, later, index, (clock, &mut ramps.send, None), stem_of(stem_buf, kept, n, count));
             let peak = l.iter().zip(r.iter()).fold([0.0f32; 2], |[a, b], (x, y)| [a.max(x.abs()), b.max(y.abs())]);
             track.meter.raise(peak);
             if let Some((delay, frames)) = &track.out_delay {
                 // SAFETY: the processor's thread runs the plan, one cell at a time.
                 unsafe { delay.get() }.run(l, r, *frames);
+            }
+            if let Some((stem_l, stem_r, _)) = stem_of(stem_buf, kept, n, count) {
+                add(stem_l, l, 1.0);
+                add(stem_r, r, 1.0);
             }
             // A stem: the tapped track alone reaches the master bus, whatever it feeds.
             let out = match tap.track {
@@ -1133,6 +1174,7 @@ fn send(
     later: &mut [f32],
     index: usize,
     (clock, ramp, gate): (Clock, &mut [[f32; MAX_BLOCK]; 1], Option<&[f32]>),
+    mut stem: Option<(&mut [f32], &mut [f32], usize)>,
 ) {
     let n = l.len();
     for send in track.sends.iter().filter(|s| s.pre == pre) {
@@ -1165,14 +1207,24 @@ fn send(
             }
             None => (l, r),
         };
+        // A stem kept holds what goes straight to the master, added as the master's bus has it.
+        let stem = stem.as_mut().filter(|(.., master)| send.to == *master);
         match gains {
             Some(gains) => {
                 add_ramped(&mut to_l[..n], from_l, gains);
                 add_ramped(&mut to_r[..n], from_r, gains);
+                if let Some((stem_l, stem_r, _)) = stem {
+                    add_ramped(stem_l, from_l, gains);
+                    add_ramped(stem_r, from_r, gains);
+                }
             }
             None => {
                 add(&mut to_l[..n], from_l, send.gain);
                 add(&mut to_r[..n], from_r, send.gain);
+                if let Some((stem_l, stem_r, _)) = stem {
+                    add(stem_l, from_l, send.gain);
+                    add(stem_r, from_r, send.gain);
+                }
             }
         }
     }

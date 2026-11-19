@@ -1,5 +1,6 @@
-//! Running a job: a thread of its own goes through the files one by one with a processor
-//! of its own, at a lower priority than the audio and the window. It works from a snapshot
+//! Running a job: a thread of its own goes through the files with a processor of its own,
+//! at a lower priority than the audio and the window, a pass of the graph for the master
+//! and the stems of a range together (see `run`), each file written on a thread of its own. It works from a snapshot
 //! (the job holds its own copy of the project and the audio), so edits made meanwhile do
 //! not change it, and it never touches the engine that plays. A file is written under a
 //! hidden name and given its own only when it is whole; cancelled or failed, it is removed.
@@ -198,8 +199,11 @@ fn settle(from: &Path, to: &Path, base: &str) -> std::io::Result<PathBuf> {
 }
 
 /// Renders every file of `job` from `plan` (which `Job::compile` made and nothing else
-/// runs), in order, telling `report` how each ended. Stops at a cancel; the files after it
-/// end as cancelled. A file fails from the block that `watch` finds wrong on.
+/// runs), telling `report` how each ended. The master and the stems that do not go through
+/// the master are rendered together, a pass of the graph for each range; a stem through the
+/// master has a pass of its own, as the master's fx hear it alone. Stops at a cancel; the
+/// files after it end as cancelled. A pass fails from the block that `watch` finds wrong
+/// on, and the files after it too.
 pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, watch: &[Watch], mut report: impl FnMut(usize, FileResult)) {
     let spoiled = || watch.iter().find_map(|w| w());
     let rate = job.rate as f64;
@@ -207,7 +211,7 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, watch: &[Watch], mu
     let lengths: Vec<usize> = job.files.iter().map(|f| ((f.to - f.from + tail) * rate).round().max(0.0) as usize).collect();
     progress.total.store(lengths.iter().sum::<usize>() as u64, Relaxed);
     let (mut processor, _control) = Processor::new(plan.clone());
-    let mut spec = Spec {
+    let spec = Spec {
         format: job.settings.format,
         depth: job.settings.depth_for_format(),
         channels: job.settings.channels,
@@ -215,10 +219,14 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, watch: &[Watch], mu
         dither: job.settings.dithers(),
         seed: 0,
     };
+    let through = job.settings.through_master;
+    let mut done = vec![false; job.files.len()];
     for (n, file) in job.files.iter().enumerate() {
+        if std::mem::replace(&mut done[n], true) {
+            continue;
+        }
         progress.file.store(n, Relaxed);
         let result = |outcome| FileResult::not_written(file.name.clone(), file.path.clone(), outcome);
-        spec.seed = file.seed();
         if progress.cancelled() {
             report(n, result(Outcome::Cancelled));
             continue;
@@ -231,76 +239,224 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, watch: &[Watch], mu
             report(n, write_midi(job, file, title));
             continue;
         }
-        let (tap, latency) = match file.source {
-            Source::Master => (Tap::MASTER, plan.latency),
-            Source::Track(id) => match plan.tracks.iter().position(|t| t.id == id) {
-                Some(index) => {
-                    let master = job.settings.through_master;
-                    let latency = plan.tracks[index].out_latency + if master { plan.master_latency } else { 0 };
-                    (Tap { track: Some(index), master }, latency)
-                }
-                None => {
-                    report(n, result(Outcome::Failed("the track is gone".into())));
-                    continue;
-                }
-            },
-        };
-        if let Some(folder) = file.path.parent()
-            && let Err(e) = std::fs::create_dir_all(folder)
-        {
-            report(n, result(Outcome::Failed(format!("{}: {e}", folder.display()))));
+        let Some(out) = output(plan, file.source) else {
+            report(n, result(Outcome::Failed("the track is gone".into())));
             continue;
-        }
-        processor.start_render(file.from, file.to, tap);
-        let (mut skip, mut left) = (latency, lengths[n]);
-        let (mut bl, mut br) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
-        let (mut at, mut have) = (0, 0);
-        let fault = std::cell::RefCell::new(None);
-        let mut feed = |l: &mut [f32], r: &mut [f32]| -> Option<usize> {
-            if progress.cancelled() {
-                return None;
+        };
+        // What shares this pass: the files after it of the same range that hear the mix.
+        let mut pass = Pass { from: file.from, to: file.to, tap: Tap::MASTER, stems: Vec::new(), files: Vec::new() };
+        match out {
+            Some(track) if through => {
+                pass.tap = Tap { track: Some(track), master: true };
+                pass.files.push(n);
             }
-            let want = l.len().min(left);
-            let mut done = 0;
-            while done < want {
-                if at == have {
-                    processor.render_block(&mut bl, &mut br);
-                    if let Some(why) = spoiled() {
-                        *fault.borrow_mut() = Some(why);
-                        return None;
+            _ => {
+                let joins = |f: &Planned| {
+                    let range = f.from.to_bits() == file.from.to_bits() && f.to.to_bits() == file.to.to_bits();
+                    let mix = match output(plan, f.source) {
+                        Some(None) => true,
+                        Some(Some(_)) => !through,
+                        None => false,
+                    };
+                    range && mix && !matches!(f.kind, FileKind::Midi { .. })
+                };
+                let shared: Vec<usize> = (n + 1..job.files.len()).filter(|&m| !done[m] && joins(&job.files[m])).collect();
+                // The master's fx run only for a pass that writes the master.
+                pass.tap.master = false;
+                for m in std::iter::once(n).chain(shared) {
+                    done[m] = true;
+                    match output(plan, job.files[m].source).flatten() {
+                        None => pass.tap.master = true,
+                        Some(track) if !pass.stems.contains(&track) => pass.stems.push(track),
+                        Some(_) => {}
                     }
-                    (at, have) = (skip.min(BLOCK), BLOCK);
-                    skip -= at;
-                    continue;
+                    pass.files.push(m);
                 }
-                let n = (have - at).min(want - done);
-                l[done..done + n].copy_from_slice(&bl[at..at + n]);
-                r[done..done + n].copy_from_slice(&br[at..at + n]);
-                (at, done) = (at + n, done + n);
             }
-            left -= done;
-            progress.frames.fetch_add(done as u64, Relaxed);
-            Some(done)
-        };
-        let part = partial(&file.path);
-        let outcome = match encode::write(&part, spec, &mut feed) {
-            Ok(Some(reading)) => match settle(&part, &file.path, &file.base) {
-                Ok(path) => {
-                    let name = path.file_name().map_or_else(|| file.name.clone(), |n| n.to_string_lossy().into_owned());
-                    report(n, FileResult { name, path, outcome: Outcome::Wrote, reading: Some(reading) });
-                    continue;
+        }
+        // Each file's own: where its sound is, and how much of the pass comes before it.
+        let mut members = Vec::new();
+        for &m in &pass.files {
+            let file = &job.files[m];
+            if let Some(folder) = file.path.parent()
+                && let Err(e) = std::fs::create_dir_all(folder)
+            {
+                let outcome = Outcome::Failed(format!("{}: {e}", folder.display()));
+                report(m, FileResult::not_written(file.name.clone(), file.path.clone(), outcome));
+                continue;
+            }
+            let (sound, latency) = match output(plan, file.source).flatten() {
+                Some(track) if through => (Sound::Mix, plan.tracks[track].out_latency + plan.master_latency),
+                Some(track) => {
+                    (Sound::Stem(pass.stems.iter().position(|s| *s == track).unwrap_or(0)), plan.tracks[track].out_latency)
                 }
-                Err(e) => Outcome::Failed(format!("{}: {e}", file.path.display())),
-            },
-            // A cancel wins: what it cut short may have left a gap too.
-            Ok(None) => fault.take().filter(|_| !progress.cancelled()).map_or(Outcome::Cancelled, Outcome::Failed),
-            Err(why) => Outcome::Failed(why),
-        };
-        let _ = std::fs::remove_file(&part);
-        report(n, result(outcome));
+                None => (Sound::Mix, plan.latency),
+            };
+            members.push(Member {
+                n: m,
+                sound,
+                skip: latency,
+                part: partial(&file.path),
+                spec: Spec { seed: file.seed(), ..spec },
+            });
+        }
+        let len = lengths[n];
+        processor.start_render_stems(pass.from, pass.to, pass.tap, &pass.stems);
+        for (m, outcome) in render_pass(&mut processor, &members, len, progress, &spoiled) {
+            let file = &job.files[m];
+            let part = partial(&file.path);
+            let outcome = match outcome {
+                Ok(reading) => match settle(&part, &file.path, &file.base) {
+                    Ok(path) => {
+                        let name = path.file_name().map_or_else(|| file.name.clone(), |n| n.to_string_lossy().into_owned());
+                        report(m, FileResult { name, path, outcome: Outcome::Wrote, reading: Some(reading) });
+                        continue;
+                    }
+                    Err(e) => Outcome::Failed(format!("{}: {e}", file.path.display())),
+                },
+                Err(outcome) => outcome,
+            };
+            let _ = std::fs::remove_file(&part);
+            report(m, FileResult::not_written(file.name.clone(), file.path.clone(), outcome));
+        }
     }
 }
 
+/// Where a file's sound comes from in the plan: `Some(None)` the mix, `Some(Some(index))` a
+/// track by its place; none when the track is gone.
+fn output(plan: &Plan, source: Source) -> Option<Option<usize>> {
+    match source {
+        Source::Master => Some(None),
+        Source::Track(id) => plan.tracks.iter().position(|t| t.id == id).map(Some),
+    }
+}
+
+/// One pass of the graph over a range, and the files it writes.
+struct Pass {
+    from: f64,
+    to: f64,
+    tap: Tap,
+    /// The tracks whose stems are kept beside the mix.
+    stems: Vec<usize>,
+    files: Vec<usize>,
+}
+
+/// What a file of a pass is written from.
+#[derive(Clone, Copy)]
+enum Sound {
+    /// What the processor gives: the master, or the tapped track through the master.
+    Mix,
+    /// The stem kept at this place.
+    Stem(usize),
+}
+
+struct Member {
+    n: usize,
+    sound: Sound,
+    /// Frames of the pass before the file starts: the latency of its way out.
+    skip: usize,
+    /// Where it is written until it is whole.
+    part: PathBuf,
+    spec: Spec,
+}
+
+/// What goes to a file's writer: frames, or the end.
+enum Piece {
+    Frames(Vec<f32>, Vec<f32>),
+    End,
+}
+
+/// Runs the graph over `len` frames past the latest of the files' starts, each file written
+/// on a thread of its own as it comes. How each ended: how loud it is, or why it was not
+/// written; the file is under its hidden name.
+fn render_pass(
+    processor: &mut Processor,
+    members: &[Member],
+    len: usize,
+    progress: &Progress,
+    spoiled: &dyn Fn() -> Option<String>,
+) -> Vec<(usize, Result<Reading, Outcome>)> {
+    let total = members.iter().map(|m| m.skip).max().unwrap_or(0) + len;
+    std::thread::scope(|scope| {
+        let mut writers = Vec::new();
+        for member in members {
+            // A few blocks ahead at most: an encoder that falls behind holds the pass up.
+            let (tx, rx) = std::sync::mpsc::sync_channel::<Piece>(16);
+            let writer = scope.spawn(move || {
+                let (mut have, mut at, mut ended) = ((Vec::new(), Vec::new()), 0, false);
+                let mut feed = |l: &mut [f32], r: &mut [f32]| -> Option<usize> {
+                    let mut done = 0;
+                    while done < l.len() && !ended {
+                        if at == have.0.len() {
+                            match rx.recv() {
+                                Ok(Piece::Frames(a, b)) => (have, at) = ((a, b), 0),
+                                Ok(Piece::End) => ended = true,
+                                Err(_) => return None,
+                            }
+                            continue;
+                        }
+                        let k = (have.0.len() - at).min(l.len() - done);
+                        l[done..done + k].copy_from_slice(&have.0[at..at + k]);
+                        r[done..done + k].copy_from_slice(&have.1[at..at + k]);
+                        (at, done) = (at + k, done + k);
+                    }
+                    Some(done)
+                };
+                encode::write(&member.part, member.spec, &mut feed)
+            });
+            writers.push((tx, writer));
+        }
+        let (mut bl, mut br) = ([0.0f32; BLOCK], [0.0f32; BLOCK]);
+        let mut stopped = None;
+        let mut at = 0;
+        while at < total {
+            if progress.cancelled() {
+                stopped = Some(Outcome::Cancelled);
+                break;
+            }
+            processor.render_block(&mut bl, &mut br);
+            if let Some(why) = spoiled() {
+                // A cancel wins: it ends the helpers, which leaves a gap too.
+                stopped = Some(if progress.cancelled() { Outcome::Cancelled } else { Outcome::Failed(why) });
+                break;
+            }
+            for (member, (tx, _)) in members.iter().zip(&writers) {
+                // The part of this block that is the file's.
+                let (from, to) = (at.max(member.skip), (at + BLOCK).min(member.skip + len));
+                if from >= to {
+                    continue;
+                }
+                let (l, r) = match member.sound {
+                    Sound::Mix => (&bl[..], &br[..]),
+                    Sound::Stem(k) => processor.stem(k, BLOCK),
+                };
+                let (l, r) = (l[from - at..to - at].to_vec(), r[from - at..to - at].to_vec());
+                // A writer that stopped has said why; the others go on.
+                if tx.send(Piece::Frames(l, r)).is_ok() {
+                    progress.frames.fetch_add((to - from) as u64, Relaxed);
+                }
+            }
+            at += BLOCK;
+        }
+        let mut ended = Vec::new();
+        for (member, (tx, writer)) in members.iter().zip(writers) {
+            if stopped.is_none() {
+                let _ = tx.send(Piece::End);
+            }
+            drop(tx);
+            let written = writer.join().unwrap_or_else(|_| Err("its writer failed".into()));
+            // A cancel or a gap wins over what the writer made of being cut short.
+            let outcome = match (written, &stopped) {
+                (_, Some(outcome)) => Err(outcome.clone()),
+                (Ok(Some(reading)), None) => Ok(reading),
+                (Ok(None), None) => Err(Outcome::Cancelled),
+                (Err(why), None) => Err(Outcome::Failed(why)),
+            };
+            ended.push((member.n, outcome));
+        }
+        ended
+    })
+}
 /// Writes a `.mid` of `file` (N-6): what its source's MIDI tracks play over its range, as a
 /// render's files are written, under a hidden name first.
 fn write_midi(job: &Job, file: &Planned, title: &str) -> FileResult {

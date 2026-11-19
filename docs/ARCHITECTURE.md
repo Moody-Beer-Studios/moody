@@ -237,13 +237,20 @@ Decisions:
   (`moody_engine::render`) compiles a plan of its own from a snapshot of the project (a copy
   of the document, the decoded audio shared) at the file's rate with `Quality::Offline`,
   and runs it on a thread of its own at a lower priority (on macOS, QoS utility) with a
-  processor of its own: playback is never touched and never waits. A stem is a *tap* on
-  that processor: one track's output goes straight to the master bus, every other way to
-  it is shut, and the master's fx and fader are run or not; the render drops that track's
-  own latency from its start. Items fall silent at the end of the range, so only fx ring
-  through the tail. Files are written as they are rendered (hound for WAV, flacenc a frame
-  at a time for FLAC), under a hidden name, and given their own (a hard link, so never over
-  another file) only when whole; a cancel or an error removes them.
+  processor of its own: playback is never touched and never waits. The master and every
+  stem of a range that does not go through the master come from one pass of the graph:
+  the processor keeps, beside the mix, each stem track's own output (what it gives its bus
+  after its fader, and what it sends straight to the master), which is what that track
+  alone on the master bus would be; each file drops its own latency from its start. The
+  master's fx run in a pass only when it writes the master. A stem through the master is
+  a *tap* with a pass of its own: that track's output goes straight to the master bus,
+  every other way to it is shut, and the master's fx and fader run on it alone. Items
+  fall silent at the end of the range, so only fx ring through the tail. Each file of a
+  pass is written on a thread of its own as the blocks come (hound for WAV, flacenc a
+  frame at a time for FLAC), under a hidden name, and given its own (a hard link, so
+  never over another file) only when whole; a cancel or an error removes them. On a song
+  of 2 min 6 s with three third-party plug-ins in helpers, the master and four stems took
+  33 s in one pass, 140.6 s a pass each.
 - Device outputs (T-5): a top-level track with an output of its own goes to a bus of its
   own after the master's (one per distinct output, `Plan::hardware`), reached as late as
   the master's output, so every output plays in time. The compile is told the device's

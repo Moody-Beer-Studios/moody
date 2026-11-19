@@ -764,6 +764,20 @@ fn a_file_whose_sound_the_watch_finds_wrong_partway_fails_and_so_do_those_after_
     });
     assert_eq!(outcomes[0], Outcome::Failed("gone".into()), "found before a block was written");
     assert!(outcomes[1..].iter().all(|o| *o == Outcome::Cancelled), "{outcomes:?}");
+    // Nor is a gap that a cancel made (it ends the helpers) a failure.
+    let progress = Arc::new(Progress::default());
+    let watch: Watch = Arc::new({
+        let (progress, blocks) = (progress.clone(), std::sync::atomic::AtomicUsize::new(0));
+        move || {
+            (blocks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 100).then(|| {
+                progress.cancel();
+                "killed".to_owned()
+            })
+        }
+    });
+    let mut outcomes = Vec::new();
+    run(&job, &plan, &progress, &[watch], |_, r| outcomes.push(r.outcome));
+    assert!(outcomes.iter().all(|o| *o == Outcome::Cancelled), "{outcomes:?}");
 }
 
 #[test]
@@ -942,5 +956,25 @@ fn a_section_starting_inside_automation_curves_is_the_songs_render_from_there() 
         // curve, which a fresh start is not yet: the same within 0.2 s.
         let worst = section_against_song(&[(0.0, 6.0), (1.0, -30.0)], master, RATE as usize / 5);
         assert!(worst < 1e-5, "master {master}: off by {worst}");
+    }
+}
+
+#[test]
+fn the_master_and_every_stem_of_a_range_from_one_pass_are_what_each_is_rendered_alone() {
+    // One pass of the graph for all of them: each stem kept beside the mix as it was heard,
+    // with its latency taken off on its own.
+    let (song, _) = mixed();
+    let mut cells = vec![(From::Master, Range::Song)];
+    cells.extend(song.project.tracks_flat().iter().map(|(t, _)| (From::Track(t.id), Range::Song)));
+    for settings in [float(0.5), Settings { format: Format::Flac, depth: Depth::Int16, ..float(0.0) }] {
+        let (together, alone) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let results = song.render(&song.job(&settings, &cells, together.path(), None));
+        assert_eq!(results.len(), cells.len());
+        for (cell, result) in cells.iter().zip(&results) {
+            assert_eq!(result.outcome, Outcome::Wrote, "{result:?}");
+            let own = song.render(&song.job(&settings, &[*cell], alone.path(), None)).remove(0);
+            let (x, y) = (std::fs::read(&result.path).unwrap(), std::fs::read(&own.path).unwrap());
+            assert!(x.len() > 1000 && x == y, "{} with {settings:?}", result.name);
+        }
     }
 }
