@@ -48,6 +48,10 @@ impl Fx for Analyser {
         self.readout.push(l.iter().zip(r.iter()).map(|(a, b)| 0.5 * (a + b)));
     }
 
+    fn only_measures(&self) -> bool {
+        true
+    }
+
     fn reset(&mut self) {}
 
     fn set_param(&mut self, _id: u32, _value: f64) {}

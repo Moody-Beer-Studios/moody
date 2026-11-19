@@ -13,6 +13,81 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 pub const MAX_BLOCK: usize = 1024;
 
+/// A stopped transport lets the fx ring out (a reverb's tail, a delay's echoes, what the
+/// graph still held): the graph runs on until it has given nothing above `QUIET` for
+/// `QUIET_SECS`, long enough for the gap between two echoes, or for `RING_SECS` at most.
+const QUIET: f32 = 1e-5;
+const QUIET_SECS: f64 = 2.0;
+const RING_SECS: f64 = 60.0;
+
+/// How fast a gain changed by hand moves, in gain a second: a fader, a pan, a mute or a
+/// solo goes from unity to silence in 10 ms, and an fx is switched in or out in as long,
+/// so that neither clicks. Lanes are ramped by their own grid (`auto.rs`).
+const SLEW: f32 = 100.0;
+
+/// What a processor that a device plays through does at a start and a stop, so that
+/// neither clicks in the middle of a sound: the items (not what is heard live, nor the fx)
+/// fade in over the first, and play on fading out over the second while the transport is
+/// already told as standing. A render does neither: its first and last frames are exact.
+const START_SECS: f64 = 0.005;
+const STOP_SECS: f64 = 0.010;
+
+/// The fades of a start and a stop, by the place in the song an item is read at and not
+/// by when: a track is read as much later as the fx elsewhere make it wait, so every track
+/// (and a track rendered in place as the same track live) comes in from the place the
+/// transport started at and goes out at the place it stopped at, together at the output.
+///
+/// Only what the start cuts into fades in: an item, or a click, that begins at the start
+/// or after it has its own beginning, and a note played from the playhead keeps its attack.
+#[derive(Clone, Copy)]
+struct Edge {
+    /// Where the transport started: nothing before it sounds, and it fades in from there.
+    rise: Option<f64>,
+    /// Where the transport was stopped: it fades out from there.
+    fall: Option<f64>,
+}
+
+impl Edge {
+    /// The start's fade for something that begins at `begins`, if the start cut into it.
+    fn cuts(&self, begins: f64) -> Option<f64> {
+        self.rise.filter(|from| begins < from - 1e-9)
+    }
+
+    fn rise(from: f64, at: f64) -> f32 {
+        ((at - from) / START_SECS).clamp(0.0, 1.0) as f32
+    }
+
+    fn fall(&self, at: f64) -> f32 {
+        self.fall.map_or(1.0, |from| (1.0 - (at - from) / STOP_SECS).clamp(0.0, 1.0)) as f32
+    }
+}
+
+/// Moves a gain from `from` toward `to` over the frames of `out`, by `step` a frame at
+/// most. Returns where it got to.
+fn glide(out: &mut [f32], from: f32, to: f32, step: f32) -> f32 {
+    let mut g = from;
+    for x in out {
+        g = toward(g, to, step);
+        *x = g;
+    }
+    g
+}
+
+/// `g` a step nearer `to`, landing on it exactly.
+fn toward(g: f32, to: f32, step: f32) -> f32 {
+    if (to - g).abs() <= step { to } else { g + step.copysign(to - g) }
+}
+
+/// What running a chain needs besides the chain: room for the signal before an fx while
+/// the fx is switched in or out, how far the switch moves in a frame, and whether the
+/// graph runs only to let a stopped transport ring out, when what only measures rests.
+struct Dry<'a> {
+    l: &'a mut [f32],
+    r: &'a mut [f32],
+    step: f32,
+    ringing: bool,
+}
+
 /// The first frame at or after a point `secs` ahead. A frame that lands within a millionth
 /// of a frame of the point counts as on it, so rounding in the seconds arithmetic can
 /// never open a one-frame gap or overlap between items that meet.
@@ -105,6 +180,7 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// Where the song was heard to be at the last callback (`Processor::heard`).
     pub fn pos(&self) -> f64 {
         f64::from_bits(self.pos.load(Relaxed))
     }
@@ -155,6 +231,22 @@ pub struct Processor {
     anchor: f64,
     frames: u64,
     playing: bool,
+    /// Where the transport last began to run on: at a start, a seek or the loop's start.
+    /// Nothing before it has been heard, however late the fx make the mix.
+    started: f64,
+    /// Stopped and ringing out: frames since the stop, and since the output went quiet.
+    ring: Option<(u64, u64)>,
+    /// The block being mixed runs for the ringing alone: nothing plays, nothing is heard
+    /// live and no instrument waits to be played.
+    ringing: bool,
+    /// Whether starts and stops are faded (`START_SECS`): for a device, not for a render.
+    soft: bool,
+    /// Where the transport started, while a track may still read the fade in after it.
+    rising: Option<f64>,
+    /// A stop that is fading the items out: the frames still to come (what the fx hold,
+    /// and the fade), where the transport stands once they are played, and where it was
+    /// stopped. Until then it reads on.
+    stopping: Option<(u32, f64, f64)>,
     looping: Option<(f64, f64)>,
     l: Vec<f32>,
     r: Vec<f32>,
@@ -179,6 +271,8 @@ pub struct Processor {
     listen: Listen,
     /// The monitor gain reached at the end of the last block, which the next glides on from.
     listen_gain: f32,
+    /// Where the master's fader has got to, as a track's `Meter::gain`; unset as it is.
+    master_gain: f32,
     /// Per-frame gains of automation (X-7), made once.
     ramps: Box<Ramps>,
     /// What the instruments get, and which notes they have sounding (`midi.rs`).
@@ -242,6 +336,12 @@ impl Processor {
             anchor: 0.0,
             frames: 0,
             playing: false,
+            started: 0.0,
+            ring: None,
+            ringing: false,
+            soft: false,
+            rising: None,
+            stopping: None,
             looping: None,
             l: vec![0.0; MAX_BLOCK],
             r: vec![0.0; MAX_BLOCK],
@@ -259,6 +359,7 @@ impl Processor {
             items_until: f64::INFINITY,
             listen: Listen::default(),
             listen_gain: 1.0,
+            master_gain: f32::NAN,
             ramps: Box::new(Ramps { gain: [[0.0; MAX_BLOCK]; 2], mute: [[0.0; MAX_BLOCK]; 1], send: [[0.0; MAX_BLOCK]; 1] }),
             midi,
         };
@@ -269,6 +370,71 @@ impl Processor {
 
     pub fn pos(&self) -> f64 {
         self.anchor + self.frames as f64 / self.plan.rate
+    }
+
+    /// Seconds the fx delay the mix by: the transport is that far ahead of what leaves
+    /// the graph.
+    fn late(&self) -> f64 {
+        self.plan.latency as f64 / self.plan.rate
+    }
+
+    /// Where the song is for whoever listens: the transport while it stands, and what
+    /// leaves the graph while it plays, which the fx's latency keeps behind the transport.
+    /// The playhead, a recording and what is written of automation all go by this.
+    pub fn heard(&self) -> f64 {
+        match self.playing {
+            true => (self.pos() - self.late()).max(self.started.min(self.pos())),
+            false => self.standing(),
+        }
+    }
+
+    /// Where a stopped transport stands, also while its stop still fades out.
+    fn standing(&self) -> f64 {
+        self.stopping.map_or_else(|| self.pos(), |(_, at, _)| at)
+    }
+
+    /// Fades starts and stops from now on: for the processor a device plays through.
+    pub fn soften(&mut self) {
+        self.soft = true;
+    }
+
+    /// Stops the transport where it was heard, so that the playhead stays where the
+    /// listener was when it stopped. The items end there, faded out when it is `soft`; the
+    /// fx ring out.
+    fn stand(&mut self) {
+        if self.playing {
+            let at = self.heard();
+            self.ring = Some((0, 0));
+            match self.soft {
+                true => {
+                    let frames = ((self.late() + STOP_SECS) * self.plan.rate).ceil() as u32;
+                    self.stopping = Some((frames.max(1), at, self.pos()));
+                }
+                false => (self.anchor, self.frames) = (at, 0),
+            }
+        }
+        self.playing = false;
+    }
+
+    /// Ends a stop that still fades out: the transport is where it stands.
+    fn settle(&mut self) {
+        if let Some((_, at, _)) = self.stopping.take() {
+            (self.anchor, self.frames, self.rising) = (at, 0, None);
+        }
+    }
+
+    /// The fades the items are read through now, if a start or a stop is still fading.
+    fn edge(&self) -> Option<Edge> {
+        let fall = self.stopping.map(|(.., from)| from);
+        (self.rising.is_some() || fall.is_some()).then_some(Edge { rise: self.rising, fall })
+    }
+
+    /// Counts a block of `n` frames that peaked at `peak` towards the end of the ringing.
+    fn rung(&mut self, n: usize, peak: f32) {
+        let Some((run, quiet)) = self.ring else { return };
+        let (run, quiet) = (run + n as u64, if peak < QUIET { quiet + n as u64 } else { 0 });
+        let rate = self.plan.rate;
+        self.ring = (quiet as f64 <= QUIET_SECS * rate && run as f64 <= RING_SECS * rate).then_some((run, quiet));
     }
 
     pub fn rate(&self) -> f64 {
@@ -287,6 +453,7 @@ impl Processor {
 
     /// As `reconfigure`, handing back the plan it held, for whoever must drop it.
     pub(crate) fn replace_plan(&mut self, plan: Arc<Plan>) -> Arc<Plan> {
+        self.settle();
         self.anchor = self.pos();
         self.frames = 0;
         if plan.buses() > self.scratch.buses() {
@@ -305,6 +472,7 @@ impl Processor {
     pub(crate) fn start_render(&mut self, from: f64, until: f64, tap: Tap) {
         self.anchor = from;
         self.frames = 0;
+        self.started = from;
         self.playing = true;
         self.looping = None;
         self.tap = tap;
@@ -316,7 +484,7 @@ impl Processor {
     /// Offline: the next `l.len()` frames (at most `MAX_BLOCK`) of a render.
     pub(crate) fn render_block(&mut self, l: &mut [f32], r: &mut [f32]) {
         let n = l.len().min(MAX_BLOCK);
-        let _ = self.mix(n, true, false);
+        let _ = self.mix(n, true, false, None);
         l[..n].copy_from_slice(&self.l[..n]);
         r[..n].copy_from_slice(&self.r[..n]);
         self.frames += n as u64;
@@ -331,7 +499,7 @@ impl Processor {
     /// away, so the first real callback does not pay for cold memory, then forgets what
     /// the fx heard.
     pub fn prime(&mut self) {
-        let _ = self.mix(MAX_BLOCK, true, false);
+        let _ = self.mix(MAX_BLOCK, true, false, None);
         self.reset_graph();
     }
 
@@ -351,11 +519,17 @@ impl Processor {
                 }
             }
             instance.reset();
+            fx.wet.forget();
         }
         for delay in self.plan.delays() {
             // SAFETY: as above.
             unsafe { delay.get() }.clear();
         }
+        // What plays next starts at the levels asked for: nothing glides in from before.
+        for track in &self.plan.tracks {
+            track.meter.gain.forget();
+        }
+        self.master_gain = f32::NAN;
     }
 
     /// Main thread, engine stopped because the device went away (E-7): takes in what was
@@ -363,7 +537,8 @@ impl Processor {
     /// when a device is back.
     pub fn halt(&mut self) {
         self.drain_commands();
-        self.playing = false;
+        self.stand();
+        self.settle();
         self.shared.playing.store(false, Relaxed);
         self.shared.pos.store(self.pos().to_bits(), Relaxed);
     }
@@ -385,9 +560,13 @@ impl Processor {
             let Ok(cmd) = self.cmds.pop() else { break };
             match cmd {
                 Cmd::Play => {
+                    self.settle();
                     if !self.playing {
                         self.reset_graph();
                         self.midi.jumped();
+                        self.started = self.pos();
+                        self.ring = None;
+                        self.rising = self.soft.then(|| self.pos());
                     }
                     self.playing = true;
                 }
@@ -395,13 +574,28 @@ impl Processor {
                     if self.playing {
                         self.midi.jumped();
                     }
-                    self.playing = false
+                    self.stand();
                 }
                 Cmd::Seek(t) => {
-                    self.anchor = if t.is_finite() { t.max(0.0) } else { 0.0 };
+                    let t = if t.is_finite() { t.max(0.0) } else { 0.0 };
+                    // A stop that still fades out goes on fading: the transport stands
+                    // at the new place once it has.
+                    if let Some((left, _, from)) = self.stopping {
+                        self.stopping = Some((left, t, from));
+                        self.started = t;
+                        self.midi.jumped();
+                        continue;
+                    }
+                    self.anchor = t;
                     self.frames = 0;
+                    self.started = self.anchor;
                     self.midi.jumped();
-                    self.reset_graph();
+                    // A stopped transport that is moved leaves the fx ringing (Space puts
+                    // the playhead back): they start afresh when it plays.
+                    if self.playing {
+                        self.reset_graph();
+                        self.rising = self.soft.then_some(self.anchor);
+                    }
                 }
                 Cmd::Loop(range) => self.looping = range.filter(|(a, b)| *a >= 0.0 && b - a >= 0.001),
                 Cmd::Plan(plan) => {
@@ -438,10 +632,16 @@ impl Processor {
     fn process_inner(&mut self, out: &mut [f32], channels: usize) {
         self.drain_commands();
         let stamp = self.stamp.take();
+        // What the fx delay the mix by comes on top of the output's latency: a recording is
+        // placed by when its player heard the song, so the transport is told as reaching
+        // the device that much later, and a note as played that much earlier in the song.
+        let late = self.late();
+        let late_ns = (late * 1e9).round() as u64;
         if let Some((at_ns, latency_ns)) = stamp {
-            let _ = self.syncs.push(Sync { at_ns, latency_ns, pos: self.pos(), playing: self.playing, looped: None });
+            let at_ns = at_ns + late_ns;
+            let _ = self.syncs.push(Sync { at_ns, latency_ns, pos: self.standing(), playing: self.playing, looped: None });
         }
-        self.midi.take_input(stamp, self.pos(), self.playing);
+        self.midi.take_input(stamp, self.standing() - if self.playing { late } else { 0.0 }, self.playing);
         let total = out.len() / channels;
         let mut done = 0;
         let mut peak = [0.0f32; 2];
@@ -474,8 +674,11 @@ impl Processor {
             };
             // An instrument plays while the transport stands: what comes in when armed, and
             // what is clicked in its window.
-            let mixed = if self.playing || live || self.plan.thru || self.plan.instruments {
-                let mixed = self.mix(n, self.playing, live);
+            self.ringing = !(self.playing || live || self.plan.thru || self.plan.instruments);
+            // A stop that fades out plays its items on for those frames.
+            let reading = self.playing || self.stopping.is_some();
+            let mixed = if !self.ringing || self.ring.is_some() {
+                let mixed = self.mix(n, reading, live, self.edge());
                 self.midi.live_given();
                 mixed
             } else {
@@ -489,28 +692,42 @@ impl Processor {
                 self.midi.end_ports(true);
                 false
             };
-            if self.playing {
+            if reading {
                 self.frames += n as u64;
             }
+            if let Some((left, at, from)) = self.stopping {
+                self.stopping = Some((left.saturating_sub(n as u32), at, from));
+                if left as usize <= n {
+                    self.settle();
+                }
+            }
+            // Past the fade in on every track, the latest read `late` behind the transport.
+            self.rising = self.rising.filter(|from| self.pos() - self.late() < from + START_SECS);
             if let Some(start) = wrap_to {
                 let passed =
                     (self.pos(), stamp.map_or(0, |(at_ns, _)| at_ns + ((done + n) as f64 * 1e9 / self.plan.rate) as u64));
                 self.anchor = start;
                 self.frames = 0;
+                self.started = start;
                 self.midi.looped(passed.0, passed.1);
                 // The jump back is inside the buffer: capture places what was played by it.
                 if let Some((at_ns, latency_ns)) = stamp {
-                    let at_ns = at_ns + ((done + n) as f64 * 1e9 / self.plan.rate) as u64;
+                    let at_ns = at_ns + late_ns + ((done + n) as f64 * 1e9 / self.plan.rate) as u64;
                     let _ = self.syncs.push(Sync { at_ns, latency_ns, pos: start, playing: true, looped: Some(passed.0) });
                 }
             }
             // The master's meter reads the mix before the monitor section, as a render has it.
+            let mut here = [0.0f32; 2];
             for (l, r) in self.l[..n].iter().zip(&self.r[..n]) {
-                peak = [peak[0].max(l.abs()), peak[1].max(r.abs())];
+                here = [here[0].max(l.abs()), here[1].max(r.abs())];
             }
+            peak = [peak[0].max(here[0]), peak[1].max(here[1])];
+            let mut loudest = here[0].max(here[1]);
             self.listen_gain = listen(self.listen, self.listen_gain, &mut self.l[..n], &mut self.r[..n]);
             if mixed {
-                run_chain(&self.plan.listen_fx, &mut self.l[..n], &mut self.r[..n], None);
+                let step = SLEW / self.plan.rate as f32;
+                let dry = &mut Dry { l: &mut self.tl, r: &mut self.tr, step, ringing: self.ringing };
+                run_chain(&self.plan.listen_fx, &mut self.l[..n], &mut self.r[..n], None, dry);
             }
             let block = &mut out[done * channels..(done + n) * channels];
             block.fill(0.0);
@@ -521,12 +738,16 @@ impl Processor {
                 for (k, to) in self.plan.hardware.iter().enumerate() {
                     let (l, r) = bus(&mut self.scratch.0, first + k);
                     put(block, channels, *to, &l[..n], &r[..n]);
+                    loudest = l[..n].iter().chain(&r[..n]).fold(loudest, |a, x| a.max(x.abs()));
                 }
+            }
+            if !self.playing {
+                self.rung(n, loudest);
             }
             done += n;
         }
         self.midi.set_clock(None);
-        self.shared.pos.store(self.pos().to_bits(), Relaxed);
+        self.shared.pos.store(self.heard().to_bits(), Relaxed);
         self.shared.playing.store(self.playing, Relaxed);
         for (slot, now) in self.shared.peak.iter().zip(peak) {
             let old = f32::from_bits(slot.load(Relaxed));
@@ -538,13 +759,16 @@ impl Processor {
     /// `items`, and the monitored input when `live`. Each track in turn is summed in its
     /// bus, processed and added to the buses it feeds, which come later; the master last.
     /// Whether the buses hold this block, the device outputs' among them.
-    fn mix(&mut self, n: usize, items: bool, live: bool) -> bool {
+    /// The items are read through `edge`, the fades of a start or a stop.
+    fn mix(&mut self, n: usize, items: bool, live: bool, edge: Option<Edge>) -> bool {
         let t0 = self.pos();
         let playing = self.playing;
         let (tap, until) = (self.tap, self.items_until);
         let clock = Clock { anchor: self.anchor, frames: self.frames, rate: self.plan.rate };
         let looping = self.looping;
-        let Self { plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, ramps, midi, .. } = self;
+        let ringing = self.ringing;
+        let Self { plan, l: out_l, r: out_r, g, tl, tr, monitor, scratch, ramps, midi, master_gain, .. } = self;
+        let step = SLEW / plan.rate as f32;
         let jumped = midi.begin_block();
         midi.end_ports(false);
         let transport = crate::midi::transport(&plan.tempo, t0, playing, looping);
@@ -568,7 +792,14 @@ impl Processor {
             let (here, later) = buses.split_at_mut((index + 1) * 2 * MAX_BLOCK);
             let (l, r) = bus(here, index);
             let (l, r) = (&mut l[..n], &mut r[..n]);
-            own(track, l, r, g, plan.rate, t0, n, items, until, playing, input);
+            // A track silenced by hand since it last played (a mute, another's solo) plays
+            // on until its gain has glided down.
+            let fading = || {
+                let reached = track.meter.gain.get();
+                track.auto.is_none() && track.gain == [0.0; 2] && !reached[0].is_nan() && reached != [0.0; 2]
+            };
+            let own_items = items && (track.own || fading());
+            own(track, l, r, g, plan.rate, t0, n, own_items, until, playing, input, edge);
             if let Some((m, port)) = track.midi.as_ref().and_then(|m| Some((m, m.port?))) {
                 midi.feed_port(m, port, t0, n, plan.rate, items && playing, jumped);
             }
@@ -584,18 +815,18 @@ impl Processor {
                 if track.phase {
                     l.iter_mut().for_each(|x| *x = -*x);
                 }
-                run_chain_mono_at(&track.fx, l, r, clock, notes);
+                run_chain_mono_at(&track.fx, l, r, clock, notes, &mut Dry { l: tl, r: tr, step, ringing });
                 r.copy_from_slice(l);
             } else {
                 if track.phase {
                     l.iter_mut().chain(r.iter_mut()).for_each(|x| *x = -*x);
                 }
-                run_chain_at(&track.fx, l, r, clock, notes);
+                run_chain_at(&track.fx, l, r, clock, notes, &mut Dry { l: tl, r: tr, step, ringing });
             }
-            if items && !track.post.is_empty() {
+            if own_items && !track.post.is_empty() {
                 // Rendered through the fx already (D-12): after them, still one channel on
                 // a mono track (`l` and `r` are alike here, so their mean is that channel).
-                play(&track.post, track.post_shift, l, r, g, plan.rate, t0, n, until);
+                play(&track.post, track.post_shift, l, r, g, plan.rate, t0, n, until, edge);
                 if track.mono {
                     for (a, b) in l.iter_mut().zip(r.iter_mut()) {
                         *a = 0.5 * (*a + *b);
@@ -607,9 +838,22 @@ impl Processor {
                 None => {
                     send(track, true, l, r, tl, tr, later, index, (clock, &mut ramps.send, None));
                     let [gain_l, gain_r] = track.gain;
-                    if track.gain != [1.0, 1.0] {
-                        l.iter_mut().for_each(|x| *x *= gain_l);
-                        r.iter_mut().for_each(|x| *x *= gain_r);
+                    let from = track.meter.gain.get();
+                    if from == track.gain || from[0].is_nan() {
+                        if track.gain != [1.0, 1.0] {
+                            l.iter_mut().for_each(|x| *x *= gain_l);
+                            r.iter_mut().for_each(|x| *x *= gain_r);
+                        }
+                        if from[0].is_nan() {
+                            track.meter.gain.set(track.gain);
+                        }
+                    } else {
+                        // Changed by hand since the last block: it glides there.
+                        let [gl, gr] = &mut ramps.gain;
+                        let end = [glide(&mut gl[..n], from[0], gain_l, step), glide(&mut gr[..n], from[1], gain_r, step)];
+                        l.iter_mut().zip(&gl[..n]).for_each(|(x, g)| *x *= g);
+                        r.iter_mut().zip(&gr[..n]).for_each(|(x, g)| *x *= g);
+                        track.meter.gain.set(end);
                     }
                 }
                 Some(auto) => {
@@ -626,6 +870,9 @@ impl Processor {
                     let [gl, gr] = &ramps.gain;
                     l.iter_mut().zip(&gl[..n]).for_each(|(x, g)| *x *= g);
                     r.iter_mut().zip(&gr[..n]).for_each(|(x, g)| *x *= g);
+                    if n > 0 {
+                        track.meter.gain.set([gl[n - 1], gr[n - 1]]);
+                    }
                 }
             }
             send(track, false, l, r, tl, tr, later, index, (clock, &mut ramps.send, None));
@@ -652,21 +899,29 @@ impl Processor {
             out_r[..n].copy_from_slice(r);
             return true;
         }
-        run_chain_at(&plan.master.fx, l, r, clock, None);
+        run_chain_at(&plan.master.fx, l, r, clock, None, &mut Dry { l: tl, r: tr, step, ringing });
         let gain = plan.master.gain;
         match &plan.master.auto {
-            None => {
+            None if *master_gain == gain || master_gain.is_nan() => {
                 for i in 0..n {
                     out_l[i] = gain * l[i];
                     out_r[i] = gain * r[i];
                 }
+                *master_gain = gain;
             }
-            Some(curve) => {
-                clock.ramp(&mut ramps.send, n, |t| [level(curve, t, gain)]);
+            auto => {
+                match auto {
+                    Some(curve) => clock.ramp(&mut ramps.send, n, |t| [level(curve, t, gain)]),
+                    // Changed by hand since the last block: it glides there.
+                    None => _ = glide(&mut ramps.send[0][..n], *master_gain, gain, step),
+                }
                 for i in 0..n {
                     let g = ramps.send[0][i];
                     out_l[i] = g * l[i];
                     out_r[i] = g * r[i];
+                }
+                if n > 0 {
+                    *master_gain = ramps.send[0][n - 1];
                 }
             }
         }
@@ -736,23 +991,23 @@ fn level(curve: &Curve, t: f64, otherwise: f32) -> f32 {
 /// The instrument of a chain (its place) and its MIDI for the block, frames from its start.
 type Notes<'a> = Option<(usize, &'a [MidiEvent])>;
 
-fn run_chain_at(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], clock: Clock, notes: Notes) {
+fn run_chain_at(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], clock: Clock, notes: Notes, dry: &mut Dry) {
     if chain.iter().all(|fx| fx.autos.is_empty()) {
-        return run_chain(chain, l, r, notes.map(|(i, e)| (i, e, 0)));
+        return run_chain(chain, l, r, notes.map(|(i, e)| (i, e, 0)), dry);
     }
     for (a, b) in crate::auto::cuts(l.len(), clock.frames) {
         set_autos(chain, clock.at(a));
-        run_chain(chain, &mut l[a..b], &mut r[a..b], notes.map(|(i, e)| (i, e, a as u32)));
+        run_chain(chain, &mut l[a..b], &mut r[a..b], notes.map(|(i, e)| (i, e, a as u32)), dry);
     }
 }
 
-fn run_chain_mono_at(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], clock: Clock, notes: Notes) {
+fn run_chain_mono_at(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], clock: Clock, notes: Notes, dry: &mut Dry) {
     if chain.iter().all(|fx| fx.autos.is_empty()) {
-        return run_chain_mono(chain, x, spare, notes.map(|(i, e)| (i, e, 0)));
+        return run_chain_mono(chain, x, spare, notes.map(|(i, e)| (i, e, 0)), dry);
     }
     for (a, b) in crate::auto::cuts(x.len(), clock.frames) {
         set_autos(chain, clock.at(a));
-        run_chain_mono(chain, &mut x[a..b], &mut spare[a..b], notes.map(|(i, e)| (i, e, a as u32)));
+        run_chain_mono(chain, &mut x[a..b], &mut spare[a..b], notes.map(|(i, e)| (i, e, a as u32)), dry);
     }
 }
 
@@ -778,21 +1033,88 @@ fn set_autos(chain: &[PlanFx], t: f64) {
     }
 }
 
-fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], notes: Option<(usize, &[MidiEvent], u32)>) {
-    for (place, fx) in chain.iter().enumerate().filter(|(_, fx)| !fx.bypass) {
-        // SAFETY: the processor's thread runs the plan, one cell at a time.
-        let instance = unsafe { fx.cell.get() };
-        give_notes(instance.as_mut(), place, notes);
-        instance.process(l, r);
+/// How much of `fx` is heard as the block begins and where that is going: 1 for one that
+/// runs, 0 for one bypassed. One whose bypass was switched since its last block is on its
+/// way from one to the other.
+fn switching(fx: &PlanFx) -> (f32, f32) {
+    let to = if fx.bypass { 0.0 } else { 1.0 };
+    let [wet] = fx.wet.get();
+    if wet.is_nan() {
+        fx.wet.set([to]);
+        return (to, to);
+    }
+    (wet, to)
+}
+
+/// Crossfades `x`, which an fx has run over, with `dry`, what went into it: frame by frame
+/// from `wet` of the fx toward `to`. Returns where it got to.
+fn crossfade(x: &mut [f32], dry: &[f32], wet: f32, to: f32, step: f32) -> f32 {
+    let mut m = wet;
+    for (x, dry) in x.iter_mut().zip(dry) {
+        m = toward(m, to, step);
+        *x = dry + m * (*x - dry);
+    }
+    m
+}
+
+/// Ends a block in which `fx` was switched in or out at `wet`. One that is out now starts
+/// afresh when it comes back: what it rang with then is long past.
+fn switched(fx: &PlanFx, instance: &mut dyn moody_dsp::fx::Fx, wet: f32) {
+    fx.wet.set([wet]);
+    if wet == 0.0 {
+        instance.reset();
     }
 }
 
-fn run_chain_mono(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], notes: Option<(usize, &[MidiEvent], u32)>) {
-    for (place, fx) in chain.iter().enumerate().filter(|(_, fx)| !fx.bypass) {
+fn run_chain(chain: &[PlanFx], l: &mut [f32], r: &mut [f32], notes: Option<(usize, &[MidiEvent], u32)>, dry: &mut Dry) {
+    let n = l.len();
+    for (place, fx) in chain.iter().enumerate() {
+        let (wet, to) = switching(fx);
+        if wet == to && fx.bypass {
+            continue;
+        }
         // SAFETY: the processor's thread runs the plan, one cell at a time.
         let instance = unsafe { fx.cell.get() };
+        if fx.meter && dry.ringing {
+            instance.idle();
+            continue;
+        }
         give_notes(instance.as_mut(), place, notes);
+        if wet == to {
+            instance.process(l, r);
+            continue;
+        }
+        dry.l[..n].copy_from_slice(l);
+        dry.r[..n].copy_from_slice(r);
+        instance.process(l, r);
+        crossfade(l, &dry.l[..n], wet, to, dry.step);
+        let wet = crossfade(r, &dry.r[..n], wet, to, dry.step);
+        switched(fx, instance.as_mut(), wet);
+    }
+}
+
+fn run_chain_mono(chain: &[PlanFx], x: &mut [f32], spare: &mut [f32], notes: Option<(usize, &[MidiEvent], u32)>, dry: &mut Dry) {
+    let n = x.len();
+    for (place, fx) in chain.iter().enumerate() {
+        let (wet, to) = switching(fx);
+        if wet == to && fx.bypass {
+            continue;
+        }
+        // SAFETY: the processor's thread runs the plan, one cell at a time.
+        let instance = unsafe { fx.cell.get() };
+        if fx.meter && dry.ringing {
+            instance.idle();
+            continue;
+        }
+        give_notes(instance.as_mut(), place, notes);
+        if wet == to {
+            instance.process_mono(x, spare);
+            continue;
+        }
+        dry.l[..n].copy_from_slice(x);
         instance.process_mono(x, spare);
+        let wet = crossfade(x, &dry.l[..n], wet, to, dry.step);
+        switched(fx, instance.as_mut(), wet);
     }
 }
 
@@ -894,6 +1216,7 @@ fn own(
     until: f64,
     playing: bool,
     input: Option<&MonitorIn>,
+    edge: Option<Edge>,
 ) {
     if let (Some(m), Some(input)) = (track.monitor, input) {
         let t0 = now;
@@ -919,15 +1242,27 @@ fn own(
         }
     }
     if items {
-        play(&track.items, track.shift, l, r, g, rate, now, n, until);
+        play(&track.items, track.shift, l, r, g, rate, now, n, until, edge);
     }
 }
 
 /// Adds `items`, read `shift` late, into `l` and `r`; `g` is room for their gains. A
 /// render's range ends at `until`: items are cut there, but frozen and rendered audio
-/// that has begun plays on with the fx tails in it.
+/// that has begun plays on with the fx tails in it. They are read through `edge` while
+/// the transport fades a start or a stop.
 #[allow(clippy::too_many_arguments)]
-fn play(items: &[PlanItem], shift: f64, l: &mut [f32], r: &mut [f32], g: &mut [f32], rate: f64, now: f64, n: usize, until: f64) {
+fn play(
+    items: &[PlanItem],
+    shift: f64,
+    l: &mut [f32],
+    r: &mut [f32],
+    g: &mut [f32],
+    rate: f64,
+    now: f64,
+    n: usize,
+    until: f64,
+    edge: Option<Edge>,
+) {
     let t0 = now - shift;
     let t1 = t0 + n as f64 / rate;
     for item in items {
@@ -954,6 +1289,15 @@ fn play(items: &[PlanItem], shift: f64, l: &mut [f32], r: &mut [f32], g: &mut [f
         } else {
             g[a..b].fill(item.gain);
         }
+        // A click track's item is cut into by nearly every start: its clicks are what begin.
+        let click_track = matches!(item.content, PlanContent::Click { .. });
+        if let Some(edge) = edge {
+            let rise = edge.cuts(item.start).filter(|_| !click_track);
+            for (i, gain) in g.iter_mut().enumerate().take(b).skip(a) {
+                let at = t0 + i as f64 / rate;
+                *gain *= edge.fall(at) * rise.map_or(1.0, |from| Edge::rise(from, at));
+            }
+        }
         let (audio, kernel, offset, reversed, warp, speed) = match &item.content {
             PlanContent::Audio { audio, kernel, offset, reversed, warp, speed } => {
                 (audio, kernel, *offset, *reversed, warp, speed)
@@ -964,13 +1308,15 @@ fn play(items: &[PlanItem], shift: f64, l: &mut [f32], r: &mut [f32], g: &mut [f
                 let first = clicks.partition_point(|c| c.secs + tail <= t0);
                 for click in clicks[first..].iter().take_while(|c| c.secs < t1) {
                     let samples = if click.accent { &sound.accent } else { &sound.plain };
+                    let rise = edge.and_then(|e| e.cuts(click.secs));
                     // Sample of the click at block frame 0, counted from the
                     // transport so that block sizes do not move it.
                     let base = ((t0 - click.secs) * rate).round() as isize;
                     for i in a..b {
                         let p = base + i as isize;
                         if p >= 0 && (p as usize) < samples.len() {
-                            let x = g[i] * click.level * samples[p as usize];
+                            let rise = rise.map_or(1.0, |from| Edge::rise(from, t0 + i as f64 / rate));
+                            let x = rise * g[i] * click.level * samples[p as usize];
                             l[i] += x;
                             r[i] += x;
                         }

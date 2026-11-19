@@ -165,12 +165,40 @@ Decisions:
   it is restarted; every input of a bus is delayed up to the latest one (delay lines on a
   track's way out and on sends; a track's own items are simply read later). A render drops
   the total latency from its start.
-  Playback is late by it, and the position shown does not account for that yet.
+  Playback is late by it, so the engine tells the rest where the song is *heard*
+  (`Processor::heard`: the transport less the latency, never before where it started): the
+  playhead and what automation writes go by that, a stop leaves the transport there, the
+  recorder is told of each buffer as reaching the device that much later (so takes,
+  loop passes and captures land where their player heard the song), and a recorded note
+  is placed that much earlier.
+- A stopped transport rings out: items end, and the graph runs on until its outputs have
+  been under −100 dB for two seconds (the gap between two echoes), a minute at most. A
+  seek while stopped resets nothing (Space puts the playhead back), a start resets all.
+  Fx that only measure (`Fx::only_measures`: the analyser, the loudness meter) sit the
+  ringing out, so that they go on showing what played.
+- A gain changed by hand glides: a track's fader, pan, mute and solo (and the master's
+  fader) move by at most unity in 10 ms, from where the audio thread had got to, which
+  it keeps per track across plans (`Meter::gain`); an fx switched in or out is crossfaded
+  with its input over as long (`PlanFx::wet`) and starts afresh once it is out. A muted
+  track's items stay in the plan (`PlanTrack::own`) and play on for that glide only. A
+  start takes every level at once.
+- The transport of a device's processor is soft (`Processor::soften`): a start, and a
+  seek while playing, fade the items in over 5 ms; a stop is told as standing at once
+  (`standing`) while the items read on, fading out over 10 ms, and the transport is put
+  back when they are done. The fades go by the place in the song an item is read at
+  (`Edge`), not by when: a track read later to wait for latent fx comes in from the place
+  of the start (nothing before it sounds) and goes out at the place of the stop, so all
+  tracks do so together at the output, and a track rendered in place as the same track
+  live. A stop therefore reads on for the graph's latency and the fade, also when the
+  transport is moved meanwhile. Only items fade, not what is heard live nor the fx, and
+  only what the start cuts into fades in: an item or a click that begins at the start or
+  after it keeps its attack. A render's processor is not soft, so a render's
+  first and last frames are exact.
 - Fx instances and delay lines belong to their ids (`Rack`) and survive plan swaps, so an
   edit while playing resets nothing; parameter changes reach the running instance through
   `set_param` as the plan is swapped in. They are made and dropped off the audio thread.
-  While stopped and not monitoring the graph does not run; a seek or a start resets every
-  fx and delay line, which keeps renders deterministic.
+  While stopped, not monitoring and not ringing out the graph does not run; a start, or
+  a seek while it plays, resets every fx and delay line, which keeps renders deterministic.
 - What an fx measures for the window (a gain reduction, a spectrum, a loudness) goes out
   through a `Readout` (moody-dsp): a few `f32` values and a ring of the latest samples,
   all atomics, made off the audio thread with the instance and handed out once by

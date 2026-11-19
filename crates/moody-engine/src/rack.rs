@@ -7,6 +7,7 @@
 //! factory: a plug-in must be made, activated and destroyed on the thread it calls its
 //! main thread.
 
+use crate::plan::Reached;
 use crate::processor::MAX_BLOCK;
 use moody_dsp::fx::{Fx, Readout, builtin};
 use moody_model::{FxId, FxKind, FxSlot, SendId, TrackId};
@@ -109,11 +110,15 @@ pub(crate) enum Edge {
 struct Instance {
     kind: FxKind,
     cell: FxCell,
+    /// How far it is switched in (`PlanFx::wet`).
+    wet: Arc<Reached<1>>,
     latency: usize,
     /// What it shows the window, taken when it was made.
     readout: Option<Arc<Readout>>,
     /// It plays notes (`Fx::takes_notes`), asked when it was made.
     notes: bool,
+    /// It only measures (`Fx::only_measures`), asked when it was made.
+    meter: bool,
     /// The channels it runs with, and which it can (E-8): `[mono, stereo]`.
     channels: usize,
     can: [bool; 2],
@@ -135,9 +140,11 @@ fn layout(channels: usize, can: [bool; 2]) -> usize {
 /// A running instance as a plan uses it.
 pub(crate) struct Made {
     pub cell: FxCell,
+    pub wet: Arc<Reached<1>>,
     pub latency: usize,
     pub params: Vec<(u32, f64)>,
     pub notes: bool,
+    pub meter: bool,
 }
 
 pub struct Rack {
@@ -273,7 +280,9 @@ impl Rack {
                 return None;
             }
             instance.relayout = None;
-            return Some(Made { cell: instance.cell.clone(), latency: instance.latency, params, notes: instance.notes });
+            let (cell, wet) = (instance.cell.clone(), instance.wet.clone());
+            let (latency, notes, meter) = (instance.latency, instance.notes, instance.meter);
+            return Some(Made { cell, wet, latency, params, notes, meter });
         }
         let mut fx = (self.factory)(slot)?;
         let can = [fx.set_channels(1), fx.set_channels(2)];
@@ -288,14 +297,14 @@ impl Rack {
         fx.reset();
         let latency = fx.latency();
         let readout = fx.readout();
-        let notes = fx.takes_notes();
-        let cell = Arc::new(Rt::new(fx));
+        let (notes, meter) = (fx.takes_notes(), fx.only_measures());
+        let (cell, wet) = (Arc::new(Rt::new(fx)), Arc::new(Reached::default()));
         if !twice {
-            let (kind, cell) = (slot.kind.clone(), cell.clone());
-            let instance = Instance { kind, cell, latency, readout, notes, channels: runs, can, relayout: None };
+            let (kind, cell, wet) = (slot.kind.clone(), cell.clone(), wet.clone());
+            let instance = Instance { kind, cell, wet, latency, readout, notes, meter, channels: runs, can, relayout: None };
             self.fx.insert(slot.id, instance);
         }
-        Some(Made { cell, latency, params, notes })
+        Some(Made { cell, wet, latency, params, notes, meter })
     }
 
     /// The delay line on `edge`, long enough for `frames`; none when nothing is delayed.

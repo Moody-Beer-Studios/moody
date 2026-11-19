@@ -13,18 +13,25 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-struct Doc {
-    project: Project,
-    media: Media,
-    source: SourceId,
+pub(crate) struct Doc {
+    pub project: Project,
+    pub media: Media,
+    pub source: SourceId,
+    /// How long the source is, seconds.
+    secs: f64,
 }
 
 impl Doc {
     /// A project with one source: two seconds of a constant 0.5.
-    fn new() -> Self {
+    pub fn new() -> Self {
+        Self::of(vec![0.5f32; 2 * RATE as usize])
+    }
+
+    /// A project with one source: `samples`, mono, at the simulated rate.
+    pub fn of(samples: Vec<f32>) -> Self {
         let mut project = Project::new();
         let source = SourceId::new();
-        let samples = vec![0.5f32; 2 * RATE as usize];
+        let secs = samples.len() as f64 / RATE as f64;
         let op = Op::AddSource(Source {
             id: source,
             path: String::new(),
@@ -36,11 +43,11 @@ impl Doc {
         op.apply(&mut project).unwrap();
         let mut media = Media::new();
         media.insert(source, Audio { rate: RATE, channels: vec![samples] });
-        Self { project, media, source }
+        Self { project, media, source, secs }
     }
 
     /// Adds a track, under `parent` or at the top, with the source on it when `item`.
-    fn track(&mut self, parent: Option<TrackId>, item: bool, change: impl FnOnce(&mut TrackProps)) -> TrackId {
+    pub fn track(&mut self, parent: Option<TrackId>, item: bool, change: impl FnOnce(&mut TrackProps)) -> TrackId {
         let mut track = Track::new("Track");
         change(&mut track.props);
         let (id, lane) = (track.id, track.lanes[0].id);
@@ -51,12 +58,12 @@ impl Doc {
         };
         Op::InsertTrack { slot: TrackSlot { parent, index }, track }.apply(&mut self.project).unwrap();
         if item {
-            Op::InsertItem { lane, item: Item::new(self.source, 0.0, 2.0, 0.0) }.apply(&mut self.project).unwrap();
+            Op::InsertItem { lane, item: Item::new(self.source, 0.0, self.secs, 0.0) }.apply(&mut self.project).unwrap();
         }
         id
     }
 
-    fn engine(&self) -> Engine {
+    pub fn engine(&self) -> Engine {
         let mut engine = Engine::simulated(Drive::Stepped);
         engine.set_project(&self.project, &self.media);
         let opened = engine.open().unwrap();
@@ -107,12 +114,18 @@ fn the_simulated_device_plays_exactly_what_was_stepped_and_meters_every_track() 
     props.gain_db = -12.0;
     Op::SetTrack { id: plain, props }.apply(&mut doc.project).unwrap();
     engine.set_project(&doc.project, &doc.media);
-    engine.advance(0.1);
+    // The fader glides there, which the meter sees too: read once it has arrived.
+    engine.advance(0.05);
+    let _ = engine.take_track_peaks();
+    engine.advance(0.05);
     let quarter = 0.5 * 10f32.powf(-12.0 / 20.0);
     assert!(near(engine.take_track_peaks()[0].1[0], quarter));
 
     engine.stop();
-    engine.advance(0.2);
+    // The stop fades the items out over 10 ms, which the meters see.
+    engine.advance(0.05);
+    let _ = engine.take_track_peaks();
+    engine.advance(0.15);
     assert_eq!(engine.pos(), 0.85, "stopped, the transport stays");
     assert!(engine.take_track_peaks().iter().all(|(_, p)| *p == [0.0, 0.0]), "stopped, every meter is 0");
     assert!(engine.load().callbacks > 0);
@@ -211,6 +224,204 @@ fn a_recording_on_the_simulated_device_has_its_signal_and_lands_where_the_transp
     assert_eq!(have[0][1], bins(&audio.channels[1], n));
     assert_eq!(have[1][0], bins(&second.channels[0], n));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What a limiter delays the mix by, seconds: its look-ahead in whole frames.
+fn limiter_late() -> f64 {
+    (moody_dsp::fx::limiter::LOOKAHEAD_SECS * RATE as f64).round() / RATE as f64
+}
+
+#[test]
+fn the_playhead_and_a_recording_go_by_what_is_heard_through_latent_fx() {
+    let dir = scratch("latent");
+    let mut doc = Doc::new();
+    doc.track(None, true, |p| p.fx = vec![FxSlot::new(FxKind::builtin("limiter"))]);
+    let late = limiter_late();
+    assert!(late > 0.001, "the limiter is latent");
+    let close = |a: f64, b: f64| (a - b).abs() < 0.1 / RATE as f64;
+    let mut engine = doc.engine();
+    engine.seek(10.0);
+    engine.play();
+    engine.open_input().unwrap();
+    engine.advance(0.001);
+    assert_eq!(engine.pos(), 10.0, "nothing before the start has been heard yet");
+    engine.advance(0.299);
+    let began = engine.pos();
+    assert!(close(began, 10.3 - late), "the playhead is where the song is heard: {began}");
+
+    // A take lands where its player heard the song: the fx's latency off, with the devices'.
+    engine.record(vec![TakeSpec { path: dir.join("take.wav"), first: 0, count: 1 }]).unwrap();
+    engine.advance(0.5);
+    let done = engine.finish();
+    let start = done[0].as_ref().unwrap().start.unwrap();
+    let expected = began - (OUTPUT_LATENCY_NS + INPUT_LATENCY_NS) as f64 / 1e9;
+    assert!(close(start, expected), "placed at {start}, expected {expected}");
+
+    // Stopped, the playhead stays where the listener was, and playing on carries on from there.
+    let heard = engine.pos();
+    engine.stop();
+    engine.advance(0.1);
+    assert_eq!(engine.pos(), heard, "the transport stands where it was heard");
+    engine.play();
+    engine.advance(0.2);
+    assert!(close(engine.pos(), heard + 0.2 - late), "{}", engine.pos());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A project whose one track plays two seconds of noise through a short reverb.
+fn reverberant() -> Doc {
+    let mut doc = Doc::new();
+    let mut x = 0x2545_f491_u32;
+    let noise = (0..2 * RATE).map(|_| {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        0.5 * (x as f32 / u32::MAX as f32 - 0.5)
+    });
+    doc.media.insert(doc.source, Audio { rate: RATE, channels: vec![noise.collect()] });
+    let params = [("decay".to_string(), 0.5)].into_iter().collect();
+    doc.track(None, true, |p| p.fx = vec![FxSlot::new(FxKind::Builtin { name: "reverb".into(), params })]);
+    doc
+}
+
+fn loudest(heard: &[f32]) -> f32 {
+    heard.iter().fold(0.0, |a, x| a.max(x.abs()))
+}
+
+#[test]
+fn stopped_the_fx_ring_out_and_then_the_graph_rests() {
+    let mut engine = reverberant().engine();
+    engine.play();
+    let playing = loudest(&engine.advance_heard(0.5));
+    engine.stop();
+    // The stop is taken in at the next buffer; from the one after, only the tail is left.
+    engine.advance(0.03);
+    let tail = engine.advance_heard(0.1);
+    assert!(loudest(&tail) > 0.001, "the reverb rings on: {}", loudest(&tail));
+    assert!(loudest(&tail) < 0.5 * playing, "the items stopped: {} against {playing}", loudest(&tail));
+    assert_eq!(engine.pos(), 0.5, "the transport stands while it rings");
+    // Long after, the tail is under the floor and the graph rests: nothing at all.
+    engine.advance(8.0);
+    assert!(engine.advance_heard(0.1).iter().all(|x| *x == 0.0), "the graph rests once the tail is gone");
+}
+
+#[test]
+fn a_stopped_transport_put_back_still_rings_out_and_playing_starts_afresh() {
+    let mut engine = reverberant().engine();
+    engine.play();
+    engine.advance(0.5);
+    // Space: stop, and the playhead back where it started.
+    engine.stop();
+    engine.seek(0.0);
+    engine.advance(0.03);
+    assert!(loudest(&engine.advance_heard(0.1)) > 0.001, "the seek does not cut the tail");
+    // Playing from past the item's end: what rang is gone.
+    engine.seek(4.0);
+    engine.play();
+    assert!(engine.advance_heard(0.1).iter().all(|x| *x == 0.0), "a start owes nothing to what rang before");
+}
+
+/// The left channel of what was heard.
+fn left(heard: &[f32]) -> Vec<f32> {
+    heard.iter().step_by(2).copied().collect()
+}
+
+/// The largest step between two frames of `x`.
+fn steepest(x: &[f32]) -> f32 {
+    x.windows(2).fold(0.0, |a, w| a.max((w[1] - w[0]).abs()))
+}
+
+/// The most a gain moves in a frame when it is changed by hand: unity to silence in 10 ms.
+const STEP: f32 = 100.0 / RATE as f32;
+
+#[test]
+fn a_mute_and_a_fader_moved_by_hand_glide_and_a_start_takes_them_at_once() {
+    let mut doc = Doc::new();
+    let track = doc.track(None, true, |_| {});
+    let mut engine = doc.engine();
+    let set = |doc: &mut Doc, engine: &mut Engine, change: &dyn Fn(&mut TrackProps)| {
+        let mut props = doc.project.track(track).unwrap().props.clone();
+        change(&mut props);
+        Op::SetTrack { id: track, props }.apply(&mut doc.project).unwrap();
+        engine.set_project(&doc.project, &doc.media);
+    };
+    engine.seek(0.5);
+    engine.play();
+    engine.advance(0.1);
+    // Muted while it plays: down to nothing over about 10 ms, with no step to hear.
+    set(&mut doc, &mut engine, &|p| p.mute = true);
+    let x = left(&engine.advance_heard(0.05));
+    assert!(x[0] > 0.49 && *x.last().unwrap() == 0.0, "from {} to {}", x[0], x.last().unwrap());
+    assert!(steepest(&x) <= 0.5 * STEP * 1.01, "no step: {}", steepest(&x));
+    let fading = x.iter().filter(|s| **s != 0.0 && !near(**s, 0.5)).count();
+    assert!((400..=520).contains(&fading), "about 10 ms: {fading} frames");
+    // The fader and the pan too: unmuted at -6 dB, hard left.
+    set(&mut doc, &mut engine, &|p| (p.mute, p.gain_db, p.pan) = (false, -6.0, -1.0));
+    let heard = engine.advance_heard(0.05);
+    let (x, right) = (left(&heard), heard.iter().skip(1).step_by(2).copied().collect::<Vec<f32>>());
+    assert!(steepest(&x) <= 0.5 * STEP * 1.01 && steepest(&right) == 0.0, "{} {}", steepest(&x), steepest(&right));
+    assert!(near(*x.last().unwrap(), 0.5 * 10f32.powf(-6.0 / 20.0)), "{}", x.last().unwrap());
+
+    // Changed while stopped, a start plays at the new level from its first frame: nothing
+    // is on it but the transport's own fade in, 5 ms from nothing.
+    engine.stop();
+    engine.advance(0.05);
+    set(&mut doc, &mut engine, &|p| (p.gain_db, p.pan) = (0.0, 0.0));
+    engine.seek(0.5);
+    engine.play();
+    let x = left(&engine.advance_heard(0.05));
+    let first = x.iter().position(|s| *s != 0.0).expect("it plays");
+    let fade = (0.005 * RATE as f64) as usize;
+    for (i, s) in x[first..].iter().enumerate() {
+        let want = 0.5 * ((i + 1) as f32 / fade as f32).min(1.0);
+        assert!(near(*s, want), "frame {i} after the start: {s}, expected {want}");
+    }
+}
+
+#[test]
+fn the_master_fader_moved_by_hand_glides() {
+    let mut doc = Doc::new();
+    doc.track(None, true, |_| {});
+    let mut engine = doc.engine();
+    engine.seek(0.5);
+    engine.play();
+    engine.advance(0.1);
+    doc.project.props.master.gain_db = -12.0;
+    engine.set_project(&doc.project, &doc.media);
+    let x = left(&engine.advance_heard(0.05));
+    assert!(x[0] > 0.49 && near(*x.last().unwrap(), 0.5 * 10f32.powf(-12.0 / 20.0)), "{} {}", x[0], x.last().unwrap());
+    assert!(steepest(&x) <= 0.5 * STEP * 1.01 && steepest(&x) > 0.0, "no step: {}", steepest(&x));
+}
+
+#[test]
+fn an_fx_bypassed_by_hand_is_faded_out_and_in() {
+    for mono in [false, true] {
+        let mut doc = Doc::new();
+        let params = [("gain".to_string(), -12.0)].into_iter().collect();
+        let utility = FxSlot::new(FxKind::Builtin { name: "utility".into(), params });
+        let track = doc.track(None, true, |p| {
+            p.fx = vec![utility];
+            p.format = if mono { ChannelFormat::Mono } else { ChannelFormat::Stereo };
+        });
+        let mut engine = doc.engine();
+        let quiet = 0.5 * 10f32.powf(-12.0 / 20.0);
+        let bypass = |doc: &mut Doc, engine: &mut Engine, on: bool| {
+            let mut props = doc.project.track(track).unwrap().props.clone();
+            props.fx[0].bypass = on;
+            Op::SetTrack { id: track, props }.apply(&mut doc.project).unwrap();
+            engine.set_project(&doc.project, &doc.media);
+        };
+        engine.seek(0.5);
+        engine.play();
+        let x = left(&engine.advance_heard(0.1));
+        assert!(near(*x.last().unwrap(), quiet), "through the fx: {}", x.last().unwrap());
+        for (on, to) in [(true, 0.5), (false, quiet), (true, 0.5)] {
+            bypass(&mut doc, &mut engine, on);
+            let x = left(&engine.advance_heard(0.05));
+            assert!(near(*x.last().unwrap(), to), "mono {mono}, bypass {on}: {}", x.last().unwrap());
+            assert!(steepest(&x) <= 0.5 * STEP * 1.01 && steepest(&x) > 0.0, "mono {mono}, bypass {on}: {}", steepest(&x));
+        }
+    }
 }
 
 fn opened() -> Event {

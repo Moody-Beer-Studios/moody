@@ -66,6 +66,12 @@ pub trait Fx: Send {
     fn takes_notes(&self) -> bool {
         false
     }
+    /// Whether it only measures: what it gives is what it got. Such a one sits out while
+    /// a stopped transport rings out (`idle` in place of `process`), so that it goes on
+    /// showing what played. Asked off the audio thread, once it is made.
+    fn only_measures(&self) -> bool {
+        false
+    }
     /// The MIDI for the next `process`, in order, frames counted from `from` (the place
     /// of the next block in the one the events were placed in). Never allocates.
     fn notes(&mut self, _events: &[crate::midi::MidiEvent], _from: u32) {}

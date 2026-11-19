@@ -502,6 +502,8 @@ fn meters_in_the_mixer_show_tracks_a_folder_and_the_master_on_the_simulated_devi
     assert!((master.db[0] - bus.db[0]).abs() < 0.5, "{master:?} {bus:?}");
     assert!(rig.app.meters_lit());
     rig.key(Key::Space, NONE);
+    // The stop fades out over 10 ms, which the meters read at their next frame.
+    rig.wait(0.05);
     rig.wait(1.0);
     rig.wait(1.0);
     rig.wait(1.0);

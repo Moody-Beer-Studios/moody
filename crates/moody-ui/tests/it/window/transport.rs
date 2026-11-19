@@ -334,7 +334,9 @@ fn a_sample_at_full_scale_lights_the_clip_mark_for_two_seconds() {
     rig.wait(0.5);
     assert!(rig.meter(0).clip, "{:?}", rig.meter(0));
     rig.key(Key::Space, NONE);
-    rig.wait(1.0);
+    // The stop fades out over 10 ms, which the meter reads at its next frame.
+    rig.wait(0.05);
+    rig.wait(0.95);
     assert!(rig.meter(0).clip, "still lit a second on");
     rig.wait(1.5);
     assert!(!rig.meter(0).clip, "gone after two seconds");

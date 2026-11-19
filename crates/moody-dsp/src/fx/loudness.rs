@@ -75,6 +75,10 @@ impl Fx for LoudnessMeter {
         self.reset_if_asked();
     }
 
+    fn only_measures(&self) -> bool {
+        true
+    }
+
     fn reset(&mut self) {
         self.meter.clear();
         self.show();

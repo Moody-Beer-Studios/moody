@@ -220,7 +220,8 @@ fn what_built_ins_measure_moves_while_the_simulated_device_plays_and_stands_stil
     let first = reduction(&rig);
     assert!(first < -10.0, "{first}");
     rig.key(Key::Space, NONE);
-    rig.wait(0.1);
+    // Stopped, the chain rings out: the compressor lets go as it does of any silence.
+    rig.wait(1.0);
     assert_eq!(reduction(&rig), 0.0, "nothing is reduced while nothing plays");
     rig.wait(0.5);
     assert_eq!(reduction(&rig), 0.0);

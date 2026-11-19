@@ -105,6 +105,32 @@ fn a_recording_keeps_each_note_where_its_player_heard_the_song() {
 }
 
 #[test]
+fn a_note_recorded_through_latent_fx_lands_where_its_player_heard_the_song() {
+    let mut song = Song::new();
+    armed(&mut song, true);
+    // A limiter after the instrument: the mix leaves the graph its look-ahead late.
+    let mut props = song.project.track(song.track).unwrap().props.clone();
+    props.fx.push(FxSlot::new(FxKind::builtin("limiter")));
+    Op::SetTrack { id: song.track, props }.apply(&mut song.project).unwrap();
+    let late = (moody_dsp::fx::limiter::LOOKAHEAD_SECS * RATE as f64).round() / RATE as f64;
+    let mut engine = engine(&song);
+    engine.seek(1.0);
+    engine.play();
+    engine.advance(0.25);
+    let close = |a: f64, b: f64| (a - b).abs() < 1.0 / RATE as f64;
+    let now = engine.pos();
+    assert!(close(now, 1.25 - late), "the playhead is where the song is heard: {now}");
+    engine.record_midi(vec![(song.track, MidiIn::default())]);
+    engine.sim_midi(SIM_INPUT, 0.1, [0x90, 60, 90]);
+    engine.sim_midi(SIM_INPUT, 0.35, [0x80, 60, 30]);
+    engine.advance(1.0);
+    let takes = engine.finish_midi(now, engine.pos());
+    let (on, off, _) = takes[0].notes[0];
+    assert!(close(on, now + 0.1 - LATENCY), "{on} against {}", now + 0.1 - LATENCY);
+    assert!(close(off, now + 0.35 - LATENCY), "{off}");
+}
+
+#[test]
 fn capture_keeps_what_armed_tracks_heard_where_it_was_played_and_not_twice() {
     let mut song = Song::new();
     armed(&mut song, true);

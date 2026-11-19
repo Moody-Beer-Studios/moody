@@ -95,6 +95,10 @@ pub(crate) struct PlanTrack {
     /// How much later its own content is read than the transport, seconds, so that it
     /// lines up with the latent signals that reach the same bus.
     pub shift: f64,
+    /// Whether it plays its items at all: not when it is muted or left out by a solo. They
+    /// are in the plan all the same, so that a track silenced by hand while it plays can
+    /// go on playing them for as long as its gain takes to glide down.
+    pub own: bool,
     pub items: Vec<PlanItem>,
     /// Items rendered through its fx already (D-12): added after them, read `post_shift`
     /// late, as late as what leaves the chain, so that they line up with it.
@@ -128,12 +132,17 @@ pub(crate) struct PlanTrack {
 pub(crate) struct PlanFx {
     pub cell: FxCell,
     pub bypass: bool,
+    /// How much of it is heard, from 0 (bypassed) to 1: where the audio thread has got to
+    /// in switching it in or out, the instance's own across plans.
+    pub wet: Arc<Reached<1>>,
     /// The parameters set in the document, but for those automated.
     pub params: Vec<(u32, f64)>,
     /// Its automated parameters (X-7).
     pub autos: Vec<ParamAuto>,
     /// It plays notes: an instrument.
     pub notes: bool,
+    /// It only measures (`Fx::only_measures`).
+    pub meter: bool,
 }
 
 pub(crate) struct PlanSend {
@@ -156,14 +165,46 @@ pub(crate) struct PlanMaster {
     pub out: PlanOut,
 }
 
-/// A track's left and right peak since it was last read: f32 bits, raised by the audio
-/// thread and swapped to 0 by the reader.
+/// Gains as the audio thread last applied them, kept across plans so that one changed by
+/// hand (a fader, a pan, a mute, a solo, a bypass) glides from where it was instead of
+/// jumping: f32 bits. Unset (not a number) until a block has run and after every start,
+/// when the gain asked for is taken at once.
+pub(crate) struct Reached<const N: usize>([AtomicU32; N]);
+
+impl<const N: usize> Default for Reached<N> {
+    fn default() -> Self {
+        Self(std::array::from_fn(|_| AtomicU32::new(f32::NAN.to_bits())))
+    }
+}
+
+impl<const N: usize> Reached<N> {
+    pub fn get(&self) -> [f32; N] {
+        std::array::from_fn(|i| f32::from_bits(self.0[i].load(Relaxed)))
+    }
+
+    pub fn set(&self, to: [f32; N]) {
+        for (slot, to) in self.0.iter().zip(to) {
+            slot.store(to.to_bits(), Relaxed);
+        }
+    }
+
+    pub fn forget(&self) {
+        self.set([f32::NAN; N]);
+    }
+}
+
+/// What the audio thread keeps of a track from plan to plan. `peak` is its left and right
+/// peak since it was last read: f32 bits, raised by the audio thread and swapped to 0 by
+/// the reader. `gain` is where its fader, pan and mute have got to.
 #[derive(Default)]
-pub(crate) struct Meter([AtomicU32; 2]);
+pub(crate) struct Meter {
+    peak: [AtomicU32; 2],
+    pub gain: Reached<2>,
+}
 
 impl Meter {
     pub fn raise(&self, peak: [f32; 2]) {
-        for (slot, now) in self.0.iter().zip(peak) {
+        for (slot, now) in self.peak.iter().zip(peak) {
             let old = f32::from_bits(slot.load(Relaxed));
             if now > old {
                 slot.store(now.to_bits(), Relaxed);
@@ -172,7 +213,7 @@ impl Meter {
     }
 
     pub fn take(&self) -> [f32; 2] {
-        [f32::from_bits(self.0[0].swap(0, Relaxed)), f32::from_bits(self.0[1].swap(0, Relaxed))]
+        [f32::from_bits(self.peak[0].swap(0, Relaxed)), f32::from_bits(self.peak[1].swap(0, Relaxed))]
     }
 }
 
@@ -711,7 +752,8 @@ fn chain(
         }
         // An automated parameter is the lane's: the document's value would fight it.
         let params = made.params.into_iter().filter(|(id, _)| autos.iter().all(|a| a.id != *id)).collect();
-        out.push(PlanFx { cell: made.cell, bypass: slot.bypass, params, autos, notes: made.notes });
+        let (cell, wet, notes, meter) = (made.cell, made.wet, made.notes, made.meter);
+        out.push(PlanFx { cell, bypass: slot.bypass, wet, params, autos, notes, meter });
     }
     (out, latency)
 }
@@ -804,11 +846,11 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
     for &i in &order {
         let node = &nodes[i];
         let props = &node.track.props;
-        let (items, post, monitor) = match (own_on[i], &props.freeze) {
-            (false, _) => (Vec::new(), Vec::new(), None),
-            (true, Some(freeze)) => (compiler.frozen(freeze.id), Vec::new(), None),
-            (true, None) => compiler.own(node.track),
+        let (items, post, monitor) = match &props.freeze {
+            Some(freeze) => (compiler.frozen(freeze.id), Vec::new(), None),
+            None => compiler.own(node.track),
         };
+        let monitor = monitor.filter(|_| own_on[i]);
         let (fx, _) = chains[i].take().expect("every track has its chain");
         let heard = own_on[i] && props.freeze.is_none();
         let midi = crate::midi::plan(node.track, &fx, heard, compiler.audition, compiler.mutes, compiler.tempo);
@@ -859,6 +901,7 @@ fn build(project: &Project, mut compiler: Compiler, meters: &mut Meters, lanes: 
             id: node.track.id,
             out_latency: target_arrive,
             shift: arrive[i] as f64 / rate,
+            own: own_on[i],
             items,
             post,
             post_shift: leave[i] as f64 / rate,

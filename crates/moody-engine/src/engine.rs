@@ -194,7 +194,9 @@ impl Engine {
     }
 
     fn with(real: Option<Real>, sim: Option<SimDevice>) -> Self {
-        let (processor, mut control) = Processor::new(Arc::new(Plan::empty(48_000.0)));
+        let (mut processor, mut control) = Processor::new(Arc::new(Plan::empty(48_000.0)));
+        // What a device plays starts and stops without a click; a render stays exact.
+        processor.soften();
         let mut midi = crate::midi_io::MidiIo::new(sim.as_ref().map(|s| s.midi.clone()));
         midi.set_heard(control.heard.take());
         midi.set_out(control.midi_out.take());
@@ -932,7 +934,8 @@ impl Engine {
         self.control.send(Cmd::Loop(range));
     }
 
-    /// The transport position as of the last audio callback, seconds.
+    /// Where the song was heard to be at the last audio callback, seconds: the transport,
+    /// less what the fx delay the mix by while it plays (`Processor::heard`).
     pub fn pos(&self) -> f64 {
         self.control.shared.pos()
     }
