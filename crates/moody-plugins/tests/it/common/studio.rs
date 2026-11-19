@@ -5,7 +5,7 @@ use super::*;
 use moody_core::Session;
 use moody_engine::{Audio, Drive, Engine, Media, sim};
 use moody_model::*;
-use moody_plugins::{Plugins, ScanConfig};
+use moody_plugins::{Hosting, Plugins, ScanConfig};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -109,8 +109,14 @@ impl Studio {
 
     /// As `with`, after the first frame, while the project's plug-ins load.
     pub fn opening(plugin_dir: Bundles, session: Session) -> Studio {
+        Studio::opening_in(plugin_dir, session, Hosting::InProcess)
+    }
+
+    /// As `opening`, with the plug-ins hosted as `hosting` says from the first on.
+    pub fn opening_in(plugin_dir: Bundles, session: Session, hosting: Hosting) -> Studio {
         let cache = tempfile::tempdir().unwrap();
         let mut plugins = Plugins::new(config(plugin_dir.path().into(), cache.path().into()));
+        plugins.set_hosting(hosting);
         plugins.wait_for_scan();
         let mut engine = Engine::simulated(Drive::Stepped);
         engine.set_fx_factory(plugins.factory());

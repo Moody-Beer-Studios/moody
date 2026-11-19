@@ -3,7 +3,9 @@
 //! hosted as an [`Fx`] with a main-thread [`PluginHandle`] beside it, whatever its format
 //! (`handle.rs`). [`Plugins`] is what the app holds: the scan, the handles of the plug-ins in
 //! the project, and the factory the engine makes them with. A plug-in's editor opens in a
-//! window of Moody's (macOS only).
+//! window of Moody's (macOS only). Where it is hosted is a switch (`Hosting`): in this
+//! process, as the tests have it, or in a helper process of its own, as the app has it
+//! (`remote/`; the helper is the app run again, or `moody-host`).
 
 mod bundle;
 mod editor;
@@ -13,6 +15,7 @@ mod info;
 mod load;
 mod plugin;
 mod plugins;
+mod remote;
 mod render;
 mod scan;
 mod vst3;
@@ -24,15 +27,20 @@ pub use host::Waker;
 pub use info::{ParamInfo, PluginInfo, PortInfo};
 pub use load::{LoadStep, PluginLoad};
 pub use moody_dsp::fx::Fx;
+pub use moody_engine::Workgroup;
 pub use moody_model::PluginFormat;
 pub use plugin::{ParamChange, Tick};
-pub use plugins::{Effect, Plugins};
+pub use plugins::{Effect, HOST_LOG_ENV, Plugins};
+pub use remote::{
+    BlockCosts, EditorLook, EditorTry, HOST_ENV, HelperConfig, Hosting, Patience, SERVE_HOST, default_host_helper,
+    helpers_crashed, host_and_exit, serve_host_if_asked,
+};
 pub use render::{Headless, RenderPlugins, RenderTask, headless};
 pub use scan::{
     BundleScan, Outcome, Progress, SERVE_SCAN, Scan, ScanConfig, ScanReport, default_dirs, default_helper, find_bundles,
     load_cache, prime_cache, scan_and_exit, serve_scan_if_asked,
 };
-pub use window::keep_editors_off_screen;
+pub use window::{app_is_active, keep_editors_off_screen};
 
 /// Why a plug-in could not be loaded or did not do what was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]

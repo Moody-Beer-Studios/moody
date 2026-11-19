@@ -22,6 +22,9 @@
 //!
 //! A module that is loaded already (another instance of the same bundle) is shared, so the
 //! worker finds it at once.
+//!
+//! A plug-in hosted in a helper process (`start_hosted`) is loaded there, all of it: here
+//! the load only waits, without holding anything up, for the helper to say it is made.
 
 use std::marker::PhantomData;
 use std::path::Path;
@@ -35,7 +38,7 @@ use crate::handle::Backend;
 use crate::host::Waker;
 use crate::plugin::ClapBuild;
 use crate::vst3::{Module, Vst3Build};
-use crate::{PluginError, PluginHandle, PluginInfo};
+use crate::{HelperConfig, PluginError, PluginHandle, PluginInfo};
 
 /// A plug-in library, opened: its entry run and its factory found.
 pub(crate) enum Library {
@@ -96,6 +99,9 @@ enum Stage {
     Building(Build),
     /// The worker could not open it.
     Failed(PluginError),
+    /// A helper process makes it: no phase of it runs on this thread.
+    #[cfg(target_os = "macos")]
+    Hosted(Box<crate::remote::client::RemoteLoad>),
     /// It failed, or is done.
     Over,
 }
@@ -135,8 +141,45 @@ impl PluginLoad {
         PluginLoad { id: info.id.clone(), stage, _main_thread: PhantomData }
     }
 
+    /// Starts loading the plug-in in a helper process of its own (`remote/`), which also
+    /// gives it `state` to start with: the helper calls `waker` when it has answered, and
+    /// nothing of the load runs on this thread or holds it up. Where plug-ins cannot be
+    /// hosted in helpers (see `Hosting`) this is `start`, and `state` is left to the caller:
+    /// `restores_state` says which.
+    pub fn start_hosted(info: &PluginInfo, waker: Option<Waker>, helper: &HelperConfig, state: Option<&[u8]>) -> PluginLoad {
+        #[cfg(target_os = "macos")]
+        if let Some(load) = crate::remote::client::RemoteLoad::start(info, waker.clone(), helper, state) {
+            return PluginLoad { id: info.id.clone(), stage: Stage::Hosted(Box::new(load)), _main_thread: PhantomData };
+        }
+        let _ = (helper, state);
+        Self::start(info, waker)
+    }
+
+    /// Whether the load gives the plug-in the state it was started with: one in a helper.
+    pub fn restores_state(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if matches!(self.stage, Stage::Hosted(_)) {
+            return true;
+        }
+        false
+    }
+
+    /// How long a helper has been loading it; none for a load in this process, which cannot
+    /// be at it without the caller being so too.
+    pub fn waited(&self) -> Option<std::time::Duration> {
+        #[cfg(target_os = "macos")]
+        if let Stage::Hosted(load) = &self.stage {
+            return Some(load.waited());
+        }
+        None
+    }
+
     /// Whether the worker is done, so that `step` has work for this thread.
     pub fn due(&mut self) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Stage::Hosted(load) = &mut self.stage {
+            return load.due();
+        }
         if let Stage::Opening(rx) = &self.stage {
             match rx.try_recv() {
                 Ok(Ok(library)) => self.stage = Stage::Opened(library),
@@ -165,6 +208,9 @@ impl PluginLoad {
             Stage::Opened(library) => self.stage.insert_build(Build::new(library, &self.id)),
             Stage::Building(build) => self.stage.insert_build(build),
             Stage::Failed(e) => return Err(e),
+            // The helper has answered: the plug-in is there, or it is not.
+            #[cfg(target_os = "macos")]
+            Stage::Hosted(mut load) => return load.finish().map(|backend| LoadStep::Done(PluginHandle::from_backend(backend))),
             Stage::Opening(_) | Stage::Over => return Err(PluginError("its load is over".into())),
         };
         match build.step() {

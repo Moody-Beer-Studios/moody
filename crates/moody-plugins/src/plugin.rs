@@ -84,6 +84,10 @@ pub struct Tick {
     pub editor_closed: bool,
     /// Presses of Space in its editor window that the plug-in did not use: the transport's.
     pub space: u32,
+    /// Keys pressed with ⌘ in its editor window that the plug-in did not use, as the keymap
+    /// writes them (`cmd+s`): Moody's own. Only from an editor in a helper process; in this
+    /// one they go on to the menu bar by themselves.
+    pub keys: Vec<String>,
 }
 
 /// The extensions of a plug-in, read once after `init`.
@@ -674,6 +678,7 @@ impl ClapHandle {
             param_changes: Vec::new(),
             editor_closed: false,
             space: 0,
+            keys: Vec::new(),
         };
         while let Ok(change) = self.flush_changes.pop().or_else(|_| self.changes.pop()) {
             tick.param_changes.push(change);

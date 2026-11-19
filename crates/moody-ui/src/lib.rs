@@ -75,7 +75,12 @@ pub fn run(options: Options) -> Result<(), String> {
     let create = move |cc: &eframe::CreationContext<'_>| {
         // ⌘= / ⌘- belong to the timeline, not to egui's whole-interface zoom.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        Ok(Box::new(App::new(options)) as Box<dyn eframe::App>)
+        let mut app = App::new(options);
+        // Each plug-in in a helper process of its own, which is this binary run again, unless
+        // the environment asks for this process (`MOODY_PLUGIN_HOST=process`). Set here and
+        // not in `App::new`, which the tests use: theirs host in process.
+        app.plugins.set_hosting(moody_plugins::Hosting::from_env());
+        Ok(Box::new(app) as Box<dyn eframe::App>)
     };
     eframe::run_native("moody", native, Box::new(create)).map_err(|e| e.to_string())
 }

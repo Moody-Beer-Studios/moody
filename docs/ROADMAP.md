@@ -1362,6 +1362,99 @@ master and tracks at the top of the document (format 5; older formats are not re
 Pitch editing (D-15), plugin sandboxing, parallel and anticipative processing, set / show
 mode built on arrangements.
 
+### Plug-ins in helper processes
+
+A plug-in hosted in a process of its own, so that loading it, its editor and its crashes
+stay out of Moody's window (the spike in `spikes/host` measured it; ARCHITECTURE §8). Built
+in stages behind a switch, and since 2026-11-19 what the app does: each plug-in in a helper,
+which is the app run again; `MOODY_PLUGIN_HOST=process` hosts in Moody's process as before.
+What each stage says of the switch is how it was built:
+
+- Stage 1, audio and loading: done. A CLAP or VST3 plug-in loads, plays
+  (stereo and mono, bit for bit as in process), takes parameters, notes and the transport,
+  restarts, and saves and restores its state through a `moody-host` of its own; Moody's
+  process never loads its library, and a load holds no frame up. A helper that dies gives
+  silence at once and is reported. Known gaps: no editor (stage 2, below);
+  no reload after a crash (the slot is silent until it is removed and put back, or the
+  project opened again, with the settings last stored); the helper's audio thread is not
+  in the audio device's workgroup, so on a real device a plug-in in a helper runs slower
+  than in process until that lands; a helper that hangs is silent but not reported;
+  renders and freezes still host in process; macOS 14.4 and later only. Tried once
+  outside the tests (2026-11-19): Helix Native (VST3), Surge XT Effects and Surge XT (CLAP)
+  each loaded in a helper without a step of the load taking over 0.3 ms, with the
+  parameters and the size of state they have in process; the two effects gave over 400
+  blocks of noise the frames they give in process, bit for bit (the instrument was given
+  no notes). Not tried: a real device (only the simulated one and tests), the app itself
+  with the switch on, and whether three quarters of a block is the right patience.
+- Stage 2, the editor: done. The editor opens in a window of the
+  helper's, which clicking makes the active app (the spike's `app` mode, tried by hand on
+  2026-11-19: typing in the editor's fields, Space passed on to the transport and hiding
+  with Moody all worked there; a panel that takes keys without activating left both apps
+  active at once and at times hid the editor on a click, and is not built). `Plugins` opens,
+  places, remembers and closes it as it does one of its own; Space and the keys with ⌘ the
+  plug-in does not use come back to Moody, which runs them through its keymap; the editors
+  go off the screen once neither Moody nor a helper has been the active app for 150 ms.
+  Helix Native's editor opened this way, off the screen, drew all of itself into a picture.
+  Known gaps: a plug-in's own floating window is not hidden with the others; in-process
+  editors still hide when a helper becomes active; the window's shortcuts run from an
+  editor as if the timeline had the keys (a key that is the MIDI editor's alone does not).
+  Tried by hand (2026-11-19) in the running app on a real device: the editor opens in
+  front with the keyboard, typing goes to its fields, Space and the ⌘-shortcuts reach
+  Moody, the editor hides with Moody and returns with it, two editors, full screen and the
+  remembered place all work, and plug-ins sound as soon as each has loaded. Not tried:
+  Moody's window fully covered by the other app when the editors are to go (the hide needs
+  a frame of the window), and another Space.
+- Stage 3, a helper that died or hangs: done. A plug-in whose
+  helper dies is silent from the next block, the user is told once, and it is loaded again
+  by itself in a new helper with the last settings Moody has of it, its slot showing as
+  loading meanwhile and its editor opening again where it was. Moody keeps a copy of the
+  state of every plug-in in a helper, asked for 0.3 s after its settings last changed (at
+  the latest 2 s after they first did) and never waited for; a save while a helper is
+  down writes that copy. A plug-in whose helper dies three times within a minute stays
+  stopped until its slot is made again. A helper that lives but gives no block it was
+  asked for, or whose main run loop does not turn, for 5 s is reported once as not
+  responding, shown so on its slot and not killed; the report is taken back when it answers
+  again (a helper answers while its plug-in sits in a dialog of its own). A load a helper
+  has been at for 3 minutes is reported likewise and waited for: while it loads a helper
+  cannot be told from one that hangs, and big sample instruments load for minutes. Known
+  gaps: what changed in the 0.3 to 2 s before a death is lost (and all of a change that
+  the plug-in never reports); a helper is asked whether it still answers only while the
+  window draws, so a hang is noticed when the window next comes round, five seconds on; a
+  plug-in that does not respond can only be got rid of by removing its slot. Not tried: a
+  real plug-in crashing (the tests kill and stop the helpers of the test plug-ins), and how
+  the messages read in the status line in the middle of work.
+- Stage 4, the device's workgroup: done. While a real device
+  plays, the audio thread of every helper is in that device's IO workgroup, follows when
+  another device plays or the stream is opened again, and leaves when nothing plays; one
+  loaded again after a death joins too. Moody's audio thread looks for a helper's answer
+  for up to 200 µs before it sleeps. `MOODY_HOST_LOG=1` prints, about once a second, how
+  hard the audio callback works and for each plug-in in a helper whether its thread is in
+  the workgroup and what its blocks cost (the plug-in's work, the hop; mean and worst).
+  Tried once by hand, without opening the device (2026-11-19): the default output
+  device's workgroup was read, handed to a helper, joined by its audio thread and left
+  again. Tried by hand on a real device (2026-11-19, the MacBook's speakers, 512 frames
+  at 48 kHz): EZdrummer 3 and two Helix Native each in a helper, every helper's audio
+  thread in the device's workgroup from its first line of the log; the hop 13 to 21 µs a
+  block on average and never over 63 µs (a block is 10 667 µs), against work of about
+  500 µs for EZdrummer and 1 000 to 1 500 µs for each Helix Native; no dropouts. Changing
+  to Bluetooth headphones stopped playback, and Space played on. Against the same project
+  in process (`MOODY_PLUGIN_HOST=process`), with the callback's mean taken a second at a
+  time over the same two stretches of the song: 2 458 to 2 525 µs a block in process and
+  2 568 to 2 620 in helpers in the first, about 3 710 and 3 760 in the second (34.8% and
+  35.2% of the time). So three plug-ins in helpers cost 50 to 110 µs a block more, which is
+  their three hops and half a percent of the block; the plug-ins work no slower there. No
+  dropouts either way. Seen once in the helper run: a hop of 2 450 µs (a helper's thread
+  woken late), which made the worst callback 5 475 µs against 4 207 in process; at 512
+  frames nothing was heard of it, at 64 it would be a silent block. Not measured: a buffer
+  of 64 frames (the spike: 87 µs in a helper against 86 in process for Helix Native, the hop
+  about 10 µs), and how often a helper wakes that late.
+- On by default: done (2026-11-19), after the trial above. The app runs itself as the
+  helper (`moody --moody-host`), not a `moody-host` beside it, which an earlier build may
+  have left there older than the app.
+- Later: asking every helper of a block before waiting for any (four Helix at once took
+  half the time of four in a row in the spike); renders and freezes in helpers; the
+  platforms other than macOS.
+
 ---
 
 ## Open decisions

@@ -176,6 +176,7 @@ impl Vst3Handle {
             return;
         }
         tick.space += editor.window.take_space();
+        tick.keys.extend(editor.window.take_keys());
         if let Some(size) = asks.resize {
             editor.window.resize(size);
             let mut r = rect(size);

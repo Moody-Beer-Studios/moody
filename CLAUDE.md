@@ -110,8 +110,9 @@ files to listen to. `cargo test -p moody-engine --test it listen::` writes them 
 - The `moody` binary may be run as a window to measure or check something the rig cannot
   show, on the simulated device (`MOODY_DEVICE=sim`) and on a copy of a project, never on
   the user's own project folder. Quit it when done.
-- Third-party plug-ins may be loaded. They run in the app's process: one that crashes takes
-  the run with it.
+- Third-party plug-ins may be loaded. In the tests (the rig, `Studio::new`) they run in the
+  test's process: one that crashes takes the run with it. The app hosts each in a helper
+  process of its own (`MOODY_PLUGIN_HOST=process` for its own process).
 - No new dependencies or installs without asking.
 - Do not edit `docs/OBSERVATIONS.md`.
 - Commit messages end with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`.

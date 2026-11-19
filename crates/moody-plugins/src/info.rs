@@ -82,7 +82,9 @@ pub struct PortInfo {
 /// the plug-in sees them, so that a control can drag across the range evenly and step by 1
 /// when stepped: CLAP's plain values; for VST3 the normalised value, times the step count
 /// when it has steps. What a value means is the plug-in's to say (`param_text`).
-#[derive(Debug, Clone, PartialEq)]
+///
+/// It crosses from a helper that hosts the plug-in as JSON, its numbers bit for bit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParamInfo {
     pub id: u32,
     pub name: String,
@@ -90,8 +92,11 @@ pub struct ParamInfo {
     pub units: String,
     /// A path like `Oscillators/Osc 1` that groups parameters; empty when flat.
     pub module: String,
+    #[serde(with = "bits")]
     pub min: f64,
+    #[serde(with = "bits")]
     pub max: f64,
+    #[serde(with = "bits")]
     pub default: f64,
     pub stepped: bool,
     pub hidden: bool,
@@ -99,4 +104,18 @@ pub struct ParamInfo {
     pub bypass: bool,
     pub automatable: bool,
     pub is_enum: bool,
+}
+
+/// A number as its bits, for serde: what a plug-in gives may be infinite, which JSON has
+/// no number for, and comes back as it was whatever it is.
+pub(crate) mod bits {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u64(value.to_bits())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+        u64::deserialize(deserializer).map(f64::from_bits)
+    }
 }

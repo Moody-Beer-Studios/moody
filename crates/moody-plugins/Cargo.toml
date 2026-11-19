@@ -9,6 +9,10 @@ license.workspace = true
 name = "moody-scan"
 path = "src/bin/moody-scan.rs"
 
+[[bin]]
+name = "moody-host"
+path = "src/bin/moody-host.rs"
+
 [dependencies]
 moody-core = { path = "../moody-core" }
 moody-dsp.workspace = true
@@ -21,8 +25,10 @@ vst3 = "0.3.0"
 serde.workspace = true
 serde_json.workspace = true
 
-# Editor windows. All three are in the build already, through winit.
+# Editor windows, and the run loop of a helper that hosts a plug-in. All three are in the build
+# already, through winit; libc (in the build too) is for the helper's shared memory.
 [target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std",
@@ -37,10 +43,21 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSImageRep",
     "NSPanel",
     "NSResponder",
+    "NSRunningApplication",
     "NSView",
     "NSWindow",
 ] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSGeometry", "NSNotification", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSData",
+    "NSDate",
+    "NSDictionary",
+    "NSGeometry",
+    "NSNotification",
+    "NSRunLoop",
+    "NSString",
+] }
 
 # AppKit runs on the main thread only, which libtest does not run tests on.
 [[test]]

@@ -143,7 +143,13 @@ pub fn default_dirs() -> Vec<PathBuf> {
 /// one folder up from a test binary in `deps`. Where there is none, `ScanConfig::new` has
 /// the running binary scan, as one that calls `serve_scan_if_asked` can.
 pub fn default_helper() -> PathBuf {
-    let name = format!("moody-scan{}", std::env::consts::EXE_SUFFIX);
+    beside("moody-scan")
+}
+
+/// The helper program `name` beside the running binary, or one folder up from a test binary
+/// in `deps`; where there is neither, the path beside it all the same.
+pub(crate) fn beside(name: &str) -> PathBuf {
+    let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let exe = std::env::current_exe().ok();
     let dir = exe.as_deref().and_then(Path::parent);
     let beside = dir.map(|d| d.join(&name));

@@ -18,6 +18,10 @@ pub(crate) fn main_view() -> Option<*mut c_void> {
     None
 }
 
+pub(crate) fn app_active() -> Option<bool> {
+    None
+}
+
 pub(crate) struct EditorWindow;
 
 impl EditorWindow {
@@ -54,6 +58,10 @@ impl EditorWindow {
 
     pub fn take_space(&self) -> u32 {
         0
+    }
+
+    pub fn take_keys(&self) -> Vec<String> {
+        Vec::new()
     }
 
     pub fn detach(&self) {}

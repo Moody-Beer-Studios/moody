@@ -215,6 +215,15 @@ impl Rack {
         true
     }
 
+    /// Lets go of the instance of `id`: the next compile asks the factory for a new one, as
+    /// for a slot that is new. For a hosted plug-in that is no longer what it was (the
+    /// process that hosted it died, and another has been started). The plans that hold the
+    /// old instance play it until they are retired; it is dropped with the last of them.
+    pub fn forget(&mut self, id: FxId) {
+        self.fx.remove(&id);
+        self.held.remove(&id);
+    }
+
     /// What the instance of `id` measures for the window, while there is one.
     pub fn readout(&self, id: FxId) -> Option<Arc<Readout>> {
         self.fx.get(&id).and_then(|i| i.readout.clone())

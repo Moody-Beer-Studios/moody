@@ -7,8 +7,15 @@
 //! to its view's key equivalents and then to the menu bar. A plain Space that the plug-in
 //! does not use travels up the responder chain to the panel's content view, which takes it
 //! for the transport (`take_space`). Plug-ins that swallow every key keep Space too.
+//!
+//! In a helper process (`be_a_helper`) the panel is dressed for an app that is hardly ever
+//! the active one: it does not hide when its app deactivates (Moody says when it goes and
+//! comes back, `set_away`), comes to the front regardless, may show over a full-screen window
+//! and comes along to the Space in use. A key equivalent the plug-in does not use has no menu
+//! bar to go on to there: ⌘W closes the panel, as the menu would, and the rest are kept for
+//! Moody (`take_keys`).
 
-use super::off_screen;
+use super::{away, in_helper, off_screen};
 use crate::PluginError;
 use crate::editor::{Place, View};
 use crate::host::Waker;
@@ -16,8 +23,8 @@ use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSEvent, NSEventModifierFlags, NSPanel, NSResponder, NSView, NSWindow, NSWindowDelegate,
-    NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSEvent, NSEventModifierFlags, NSPanel, NSResponder, NSView, NSWindow,
+    NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use std::cell::{Cell, RefCell};
@@ -31,6 +38,10 @@ pub(crate) fn available_here() -> bool {
 /// AppKit makes windows on its main thread only.
 pub(crate) fn available() -> bool {
     MainThreadMarker::new().is_some()
+}
+
+pub(crate) fn app_active() -> Option<bool> {
+    Some(NSApplication::sharedApplication(MainThreadMarker::new()?).isActive())
 }
 
 /// The content view of Moody's own window, which a floating editor is kept above.
@@ -51,6 +62,8 @@ struct Shared {
     ours: Cell<bool>,
     close_asked: Cell<bool>,
     space: Cell<u32>,
+    /// In a helper: key equivalents the plug-in did not use, as Moody's keymap writes them.
+    keys: RefCell<Vec<String>>,
     waker: Option<Waker>,
 }
 
@@ -109,8 +122,73 @@ define_class!(
             // up the chain.
             unsafe { msg_send![super(self), keyDown: event] }
         }
+
+        /// The plug-in's views first, as AppKit has it. In Moody's own process what they do
+        /// not use goes on to the menu bar; a helper has none, so it is kept for Moody.
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            // SAFETY: NSView's own performKeyEquivalent: with the event it was given, which
+            // asks the views inside this one.
+            let used: bool = unsafe { msg_send![super(self), performKeyEquivalent: event] };
+            used || (in_helper() && self.keep_key(event))
+        }
     }
 );
+
+impl ContentView {
+    /// In a helper, a key equivalent nothing in the window used: ⌘W closes the window, as
+    /// the menu bar's item would, and the rest are Moody's. Whether it was one.
+    fn keep_key(&self, event: &NSEvent) -> bool {
+        let Some(chord) = chord(event) else { return false };
+        if event.isARepeat() {
+            return true;
+        }
+        if chord == "cmd+w" {
+            if let Some(window) = self.window() {
+                window.performClose(None);
+            }
+            return true;
+        }
+        let shared = self.ivars();
+        shared.keys.borrow_mut().push(chord);
+        shared.wake();
+        true
+    }
+}
+
+/// A key pressed with ⌘ as Moody's keymap writes it (`cmd+shift+s`); none for one without ⌘
+/// or with a key the keymap has no name for.
+fn chord(event: &NSEvent) -> Option<String> {
+    let held = event.modifierFlags();
+    if !held.contains(NSEventModifierFlags::Command) {
+        return None;
+    }
+    let typed = event.charactersIgnoringModifiers()?.to_string();
+    let mut chars = typed.chars();
+    let (c, None) = (chars.next()?, chars.next()) else { return None };
+    let key = match c {
+        ' ' => "space".to_owned(),
+        '\r' | '\u{3}' => "enter".to_owned(),
+        '\t' => "tab".to_owned(),
+        '\u{7f}' | '\u{8}' => "backspace".to_owned(),
+        '\u{f728}' => "delete".to_owned(),
+        '\u{f700}' => "arrowup".to_owned(),
+        '\u{f701}' => "arrowdown".to_owned(),
+        '\u{f702}' => "arrowleft".to_owned(),
+        '\u{f703}' => "arrowright".to_owned(),
+        // The keymap splits a chord at `+`, and writes that key as the `=` it is on.
+        '+' => "=".to_owned(),
+        c if c.is_ascii_graphic() => c.to_ascii_lowercase().to_string(),
+        _ => return None,
+    };
+    let names = [
+        (NSEventModifierFlags::Command, "cmd+"),
+        (NSEventModifierFlags::Control, "ctrl+"),
+        (NSEventModifierFlags::Option, "alt+"),
+        (NSEventModifierFlags::Shift, "shift+"),
+    ];
+    Some(names.iter().filter(|(flag, _)| held.contains(*flag)).map(|(_, name)| *name).collect::<String>() + &key)
+}
 
 impl ContentView {
     fn new(mtm: MainThreadMarker, shared: Rc<Shared>, frame: NSRect) -> Retained<Self> {
@@ -195,6 +273,7 @@ impl EditorWindow {
             ours: Cell::new(false),
             close_asked: Cell::new(false),
             space: Cell::new(0),
+            keys: RefCell::new(Vec::new()),
             waker,
         });
         let rect = NSRect::new(NSPoint::ZERO, size(content));
@@ -206,7 +285,15 @@ impl EditorWindow {
         // `close` as well.
         unsafe { panel.setReleasedWhenClosed(false) };
         panel.setFloatingPanel(true);
-        panel.setHidesOnDeactivate(true);
+        // A helper is hardly ever the active app: its panel goes and comes when Moody says.
+        panel.setHidesOnDeactivate(!in_helper());
+        if in_helper() {
+            // Over a full-screen window too, and on the Space in use when it is shown, as
+            // AppKit documents these; nobody has seen either yet.
+            panel.setCollectionBehavior(
+                NSWindowCollectionBehavior::FullScreenAuxiliary | NSWindowCollectionBehavior::MoveToActiveSpace,
+            );
+        }
         panel.setTitle(&NSString::from_str(title));
         let view = ContentView::new(mtm, shared.clone(), rect);
         panel.setContentView(Some(&view));
@@ -229,10 +316,19 @@ impl EditorWindow {
         self.panel.setTitle(&NSString::from_str(title));
     }
 
-    /// In front of the other editors, and the key window.
+    /// In front of the other editors, and the key window. In a helper: in front whichever
+    /// app is active, and its app active too where the system lets it be (Moody yields to it
+    /// when it asks for an editor); not while Moody and its helpers are all in the background.
     pub fn show(&self) {
-        if !off_screen() {
+        if off_screen() {
+            return;
+        }
+        if !in_helper() {
             self.panel.makeKeyAndOrderFront(None);
+        } else if !away() {
+            self.panel.orderFrontRegardless();
+            self.panel.makeKeyWindow();
+            NSApplication::sharedApplication(self.panel.mtm()).activate();
         }
     }
 
@@ -278,6 +374,10 @@ impl EditorWindow {
 
     pub fn take_space(&self) -> u32 {
         self.shared.space.replace(0)
+    }
+
+    pub fn take_keys(&self) -> Vec<String> {
+        self.shared.keys.take()
     }
 
     /// From now on the window does not call the plug-in: its editor is going.

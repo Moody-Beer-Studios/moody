@@ -25,6 +25,7 @@ mod recorder;
 pub mod render;
 pub mod sim;
 mod warp;
+mod workgroup;
 
 pub use capture::{CAPTURE_SECS, CaptureSpec, Captured, MIN_PIECE_SECS, capture_bytes};
 pub use device::Load;
@@ -43,6 +44,7 @@ pub use processor::{Cmd, Control, Listen, MAX_BLOCK, Processor, Scratch, Shared,
 pub use rack::{FxFactory, Rack, builtins, make_builtin};
 pub use recorder::{Feed, LIVE_BINS_PER_SECOND, LiveTake, Recorder, Sync, Take, TakeSpec};
 pub use sim::{Drive, SimSpec};
+pub use workgroup::Workgroup;
 
 use std::fmt;
 

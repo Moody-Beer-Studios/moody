@@ -37,14 +37,15 @@
 //! contains `crash` or `hang`, makes the module's entry kill the process or never return. One
 //! whose name contains `no-instances` kills it when asked for an instance: a scan must make
 //! none. One whose name contains `slow` takes `SLOW_MS` over its entry and over making each
-//! instance, as big plug-ins take long to load.
+//! instance, as big plug-ins take long to load; one whose name contains `heavy` takes as long
+//! over saving its state.
 
 #![allow(non_snake_case)]
 
 use std::cell::RefCell;
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::thread::ThreadId;
 
 use vst3::Steinberg::Vst::*;
@@ -130,6 +131,10 @@ fn dawdle() {
     }
 }
 
+/// A bundle whose name has `heavy` in it takes `SLOW_MS` over saving its component's state,
+/// as plug-ins with much to save do.
+static HEAVY: AtomicBool = AtomicBool::new(false);
+
 fn offered() -> &'static [ClassDesc] {
     if EDITORS.load(Ordering::Relaxed) { &CLASSES } else { &CLASSES[..5] }
 }
@@ -194,6 +199,7 @@ fn enter() -> bool {
     EDITORS.store(name.contains("editor"), Ordering::Relaxed);
     NO_INSTANCES.store(name.contains("no-instances"), Ordering::Relaxed);
     SLOW.store(name.contains("slow"), Ordering::Relaxed);
+    HEAVY.store(name.contains("heavy"), Ordering::Relaxed);
     dawdle();
     true
 }
@@ -481,6 +487,16 @@ struct Ctrl {
     view: RefCell<Option<ComWrapper<gui::View>>>,
 }
 
+thread_local! {
+    /// Its address tells threads apart, and is never 0.
+    static TAG: u8 = const { 0 };
+}
+
+/// Which thread this is.
+fn thread_tag() -> usize {
+    TAG.with(|t| t as *const u8 as usize)
+}
+
 pub(crate) struct Plugin<const ROLE: u8> {
     kind: Kind,
     /// A stereo gain arranged for mono buses.
@@ -488,7 +504,8 @@ pub(crate) struct Plugin<const ROLE: u8> {
     pub(crate) gui: GuiKind,
     /// The thread that made it: the UI thread.
     main: ThreadId,
-    in_process: AtomicBool,
+    /// The thread that is inside `process` (`thread_tag`), 0 while none is.
+    in_process: AtomicUsize,
     /// Between `setActive(true)` and `setActive(false)`, and `setProcessing` likewise.
     active: AtomicBool,
     processing: AtomicBool,
@@ -558,7 +575,7 @@ impl<const ROLE: u8> Plugin<ROLE> {
             mono: AtomicBool::new(false),
             gui,
             main: std::thread::current().id(),
-            in_process: AtomicBool::new(false),
+            in_process: AtomicUsize::new(0),
             active: AtomicBool::new(false),
             processing: AtomicBool::new(false),
             max_block: AtomicU32::new(u32::MAX),
@@ -587,9 +604,10 @@ impl<const ROLE: u8> Plugin<ROLE> {
         }
     }
 
-    /// A call VST3 makes on the UI thread, never while processing.
+    /// A call VST3 makes on the UI thread, never from inside `process`. While another thread
+    /// processes it is as it should be: a host's window reads values as its audio plays.
     fn main_only(&self) {
-        if std::thread::current().id() != self.main || self.in_process.load(Ordering::Relaxed) {
+        if std::thread::current().id() != self.main || self.in_process.load(Ordering::Relaxed) == thread_tag() {
             self.thread_errors.fetch_add(1, Ordering::Relaxed);
             must(false, Bad::Thread);
         }
@@ -980,6 +998,9 @@ impl<const ROLE: u8> IComponentTrait for Plugin<ROLE> {
 
     unsafe fn getState(&self, state: *mut IBStream) -> tresult {
         self.main_only();
+        if HEAVY.load(Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(SLOW_MS));
+        }
         let mut bytes = COMPONENT_MAGIC.to_vec();
         bytes.extend_from_slice(&load(&self.proc.gain).to_le_bytes());
         bytes.extend_from_slice(&self.proc.next_latency.load(Ordering::Relaxed).to_le_bytes());
@@ -1063,14 +1084,14 @@ impl<const ROLE: u8> IAudioProcessorTrait for Plugin<ROLE> {
     }
 
     unsafe fn process(&self, data: *mut ProcessData) -> tresult {
-        if self.in_process.swap(true, Ordering::Relaxed) {
+        if self.in_process.swap(thread_tag(), Ordering::Relaxed) != 0 {
             self.thread_errors.fetch_add(1, Ordering::Relaxed);
             must(false, Bad::Thread);
         }
         must(self.active.load(Ordering::Relaxed) && self.processing.load(Ordering::Relaxed), Bad::State);
         // SAFETY: the host's process data is valid for the call.
         self.run(unsafe { &*data });
-        self.in_process.store(false, Ordering::Relaxed);
+        self.in_process.store(0, Ordering::Relaxed);
         kResultOk
     }
 

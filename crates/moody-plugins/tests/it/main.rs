@@ -11,6 +11,15 @@ mod common;
 mod automation;
 mod engine_no_alloc;
 mod formats;
+// Plug-ins are hosted in helper processes on macOS only so far.
+#[cfg(target_os = "macos")]
+mod helper;
+#[cfg(target_os = "macos")]
+mod helper_editor;
+#[cfg(target_os = "macos")]
+mod helper_reload;
+#[cfg(target_os = "macos")]
+mod helper_workgroup;
 mod host;
 mod inplace;
 mod instruments;

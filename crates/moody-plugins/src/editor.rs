@@ -299,6 +299,7 @@ impl ClapHandle {
         }
         if let Some(window) = &editor.window {
             tick.space += window.take_space();
+            tick.keys.extend(window.take_keys());
             if asks.hints_changed {
                 let resizable = gui.can_resize();
                 window.set_resizable(resizable, gui.aspect().filter(|_| resizable));

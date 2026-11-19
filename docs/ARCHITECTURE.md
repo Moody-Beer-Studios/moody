@@ -399,8 +399,151 @@ Decisions:
   `clap.posix-fd-support`, which Linux editors also need, is not hosted.
 - AppKit runs on the main thread only, so the editor tests are binaries without libtest's
   harness that run on it, with the windows made but kept off the screen.
-- Optional per-plugin sandboxing (run in the helper process) is a later milestone; the
-  hosting interface is written so the host can be local or remote.
+- A plug-in can be hosted in a helper process instead; see below.
+
+### Plug-ins in a helper process
+
+The app hosts each plug-in of a project in a helper process of its own, so that loading it,
+and its crash, stay out of Moody's process, which never loads its library.
+`MOODY_PLUGIN_HOST=process` as the app starts hosts in Moody's process instead, to measure
+against or to have a plug-in under a debugger; a `Plugins` that is not told
+(`Plugins::set_hosting`) hosts in process too, which is what the tests do unless helpers are
+what they test. It is a third backend behind `Backend` and `AudioHalf`
+(`moody-plugins/src/remote/`), so `Plugins`, the engine and the window do not know. macOS 14.4
+and later only so far; elsewhere plug-ins are hosted in process. Stages 1 to 4 of the
+roadmap's plan: audio and loading, the editor, what is done about a helper that dies or
+hangs, and the device's workgroup.
+
+- The helper is the app run again (`moody --moody-host`, `HelperConfig::itself`), so that it
+  is never older than the app that asks it, as a `moody-host` left beside it by an earlier
+  build could be. `moody-host` is the same helper as a binary of its own, for the tests,
+  which cannot run themselves as one. It hosts the plug-in with moody-plugins' own
+  in-process hosting: `PluginHandle` on its main thread, which runs AppKit's run loop and takes up Moody's asks
+  from it as they arrive, and `PluginFx` on an audio thread of its own. It ends when told to
+  quit or when its stdin closes, which is when Moody is gone, however it went.
+- **The control channel** is lines of JSON, asks down the helper's stdin and answers and
+  news up (a copy of) its stdout; what the plug-in prints goes to stderr. It carries the
+  load (with the slot's state, restored in the helper), `prepare` and `set_channels` of the
+  audio half (on the helper's main thread, as the formats want; Moody's main thread waits
+  for the answer, up to 30 s, then gives the helper up), a parameter set from the window,
+  texts, state, and as news what the helper's `tick` reports: restart, latency, rescans,
+  dirty state, the plug-in's own parameter changes. Numbers cross as their bits.
+- What the window reads every frame never waits: the parameters, their values, the latency
+  and the channels are kept on Moody's side. The helper tells the values that changed (it
+  reads them all about 30 times a second, and before it answers a `prepare` or a restored
+  state); a value set from the window is held as set until the helper tells what the
+  plug-in made of it, and news older than a set is dropped, so a control never jumps back.
+  A value's text is asked for once and kept until the plug-in rescans; the first ask waits
+  for the helper, 100 ms at most, and a helper that was that slow is not waited for again
+  until it answers.
+- **The block** is shared memory (`shm_open`, about 150 KB, locked in memory) holding one
+  call of the audio half at a time: the audio in place (stereo, or one channel), and the
+  calls made since the last one in their order: parameter values and resets, the notes of
+  the block with their frames, the transport. Two words in it are futexes
+  (`os_sync_wait_on_address`): Moody's audio thread counts one up and wakes the helper's,
+  which plays the block and sets the other. `idle` is a call across with no audio. Neither
+  side allocates or locks in this.
+- **The deadline.** `Fx::process` is given none, so the audio thread waits as long as its
+  patience (`Patience`), which `Plugins::tick` keeps at what the engine's device asks:
+  three quarters of the device's block on a real device (a helper that took the whole block
+  has missed it anyway, and the rest lets the block that goes without it still be in time),
+  and ten seconds on the simulated one, which keeps no time and is stepped by tests. A
+  block the helper was not done with in time is silent, and until the helper has caught up
+  it is not asked again: those blocks are silent at once. The notes of blocks not asked for
+  go with the next that is, so a note's end is not lost; values and resets wait likewise.
+- **A helper that dies** is seen at once (the audio thread looks every 2 ms of a wait, and
+  a thread waits for the process): its slot plays silence, not the dry sound, and the user
+  is told once why. `Plugins` then loads the plug-in again in a new helper, through the
+  path every load takes (`PluginLoad`, a job, the slot shown as loading) with the last
+  settings Moody has of it. The dead instance stays in the plan, silent, until the new one
+  is ready; then the engine is told to let go of it (`Engine::forget_fx`) and the compile
+  that follows asks the factory for the slot's instance as for a new slot. An editor that
+  was open opens again where it was. A plug-in whose helper dies three times within a
+  minute is not loaded again: it stays silent and shows as missing with the reason, until
+  its slot is made again (removed and put back, or the project opened again).
+- **The copy of the state.** So that a death loses little, Moody holds the state of every
+  plug-in in a helper: asked for 0.3 s after its settings last changed (what the plug-in
+  reports as dirty, a parameter it changed, one set from the window), and at the latest 2 s
+  after they first changed while they keep changing. The ask is not waited for: the answer
+  is taken in a later `tick`. The copy is what `store_states` writes when the helper is
+  down or does not respond, what a reload starts with, and what a render takes then.
+- **A helper that lives and gives nothing** is not killed, as its plug-in may be busy. Two
+  things tell: its audio thread has not done the block it was asked for, and its main run
+  loop does not answer a ping, which the helper answers from the loop itself, also while a
+  plug-in runs the loop inside a call (a dialog of its own). After 5 s of either
+  (`HelperConfig::stall`) the plug-in is reported once as not responding and its slot shows
+  it; the report is taken back when it answers again. Meanwhile nothing waits for its
+  state or its editor, and no read of a state is waited for longer than those 5 s. Pings go out only while the window draws. A load cannot answer pings, so one that
+  a helper has been at for 3 minutes (`load_stall`; sample instruments load for long) is
+  reported likewise and still waited for.
+- A load holds nothing up: the process is started and asked from a thread of its own, and
+  `PluginLoad::step` only looks whether it has answered.
+- **The editor** is a window of the helper's, made by the same code as one of Moody's own
+  (`PluginHandle::open_editor` in the helper, `window/mac.rs`) and dressed there for an
+  app that is hardly ever the active one: the panel floats, does not hide when its app
+  deactivates, comes to the front regardless of it, and has the collection behaviour to
+  show over a full-screen window and to come to the Space in use. The helper is an
+  accessory app (no Dock icon, no menu bar); a click in its editor makes it the active
+  app, so what is typed goes to the editor's fields. Opening is waited for as in process;
+  before it asks, Moody yields being the active app to the helper
+  (`yieldActivationToApplication`), which then activates itself, as macOS wants of a
+  background app that is to take the keyboard.
+- Moody's side keeps what the window asks every frame (whether there is an editor, whether
+  it is open, where its window is, its title) and is told what changes: the user moved or
+  closed the window, the plug-in hid or showed its editor, Space it did not use
+  (`Tick::space`), and the keys with ⌘ it did not use (`Tick::keys`, written as the keymap
+  writes them), which have no menu bar to go on to in a helper: the window runs them
+  through its keymap as its own. ⌘W closes the editor's window. An editor whose helper
+  dies is reported closed.
+- **In front or not.** The panel floats above every app's windows, so it must go when the
+  user is in neither Moody nor an editor. Each helper tells Moody when it becomes or stops
+  being the active app; the window tells `Plugins` each frame whether Moody is
+  (`set_app_active`); once neither has been for 150 ms (a hand-over from one to another
+  passes through neither) `Plugins` tells every helper to take its editor off the screen,
+  and to put it back, without taking the keyboard, when one is again. That news wakes the
+  window, which may not be drawing in the background, and `editor_wake` has it come round
+  when the 150 ms are over.
+- Tests cannot reach a window of another process, so the helper answers two asks for them:
+  what the window is like and holds, with a picture of its content (`editor_look`, which
+  also serves to look at a third-party editor), and what hands would do to it
+  (`editor_try`). A helper keeps its editors off the screen when its host does
+  (`keep_editors_off_screen`).
+- **The workgroup.** macOS runs a real-time thread fast only when it knows the thread works
+  toward an audio deadline: a device's IO thread is in the device's workgroup, and a
+  helper's audio thread outside it ran two and a half times slower in the spike
+  (`spikes/host/README.md`). So the engine reads the workgroup of the device it plays
+  through when the stream starts (`kAudioDevicePropertyIOThreadOSWorkgroup`; cpal keeps
+  the device's CoreAudio id to itself but gives its UID, which CoreAudio translates back),
+  on the device thread, and `Engine::workgroup` has it while a real device plays.
+  `Plugins::tick` hands it to every helper when it is another than before (another device,
+  the stream opened again, none while nothing plays) and to each helper that arrives, one
+  loaded again after a death among them. It crosses as a mach port: every helper checks a
+  name in with the bootstrap server as it starts (`moody.host.<pid>`), Moody looks it up
+  and sends the workgroup's port there, without waiting, and says so on the control
+  channel; the helper makes its own handle of the workgroup from the port and its audio
+  thread joins it between blocks, having left the one it was in, and leaves before it
+  ends. A word in the block says which workgroup that thread is in. CoreAudio marks the
+  device's intervals itself; Moody only hands the workgroup on. On the simulated device
+  and elsewhere nothing happens.
+- Moody's audio thread looks for the helper's answer without sleeping for up to 200 µs
+  (never more than a quarter of its patience) before it sleeps on the futex: a quick helper
+  has answered by then, and waking from a sleep cost the spike 5 to 10 µs.
+- **What it costs** is counted for every block: the helper's audio thread stamps when it
+  had the ask and when it was done, and Moody's audio thread adds up the plug-in's work
+  and the hop (the rest of what it waited), a few stores a block. With `MOODY_HOST_LOG`
+  set, Moody prints about once a second how hard the audio callback worked since the last
+  line (share of the time, mean of a block) and, for each plug-in in a helper, whether its
+  helper's audio thread is in the device's workgroup and the mean and the worst of its
+  work and its hop since the last line. The callback's line is printed in process too
+  (`MOODY_PLUGIN_HOST=process`), which is what a helper run is measured against.
+- Not there yet: asking every helper of a block before waiting for any, so that plug-ins
+  in helpers run side by side. Renders and freezes make their instances in process. Of
+  the editor: a plug-in's own floating window (a CLAP editor that cannot be embedded) is
+  not hidden with the others, and editors of plug-ins hosted in Moody's own process still
+  hide by themselves when a helper becomes the active app. The tests join workgroups made
+  without a device; that a real device's is read, handed over and joined was seen by hand
+  (2026-11-19, ROADMAP M7). Not measured yet: what the same plug-in costs in process on
+  that device, at a buffer of 64 frames.
 
 ## 9. Storage
 

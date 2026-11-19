@@ -78,6 +78,11 @@ impl App {
             let ctx = ctx.clone();
             self.plugins.set_waker(Arc::new(move || ctx.request_repaint()));
         }
+        // The editors of plug-ins in helper processes float above every app's windows, so the
+        // host takes them off the screen while Moody (and every helper) is in the background.
+        // The app's own word where there is one: the window is not focused under a dialog.
+        let active = moody_plugins::app_is_active().unwrap_or_else(|| ctx.input(|i| i.focused));
+        self.plugins.set_app_active(active);
         let messages = self.plugins.tick(&mut self.session, &mut self.engine);
         if let Some(last) = messages.into_iter().last() {
             self.message = last;
@@ -86,6 +91,15 @@ impl App {
         for _ in 0..self.plugins.take_editor_space() {
             let space = Chord::of(egui::Modifiers::NONE, egui::Key::Space);
             if let Some(bind) = self.keymap.lookup(space, Context::Timeline).cloned() {
+                self.run_command(&bind.action, bind.args);
+            }
+        }
+        // And a key with ⌘ that an editor in a helper did not use does what it does here: a
+        // helper has no menu bar or keymap for it to reach.
+        for key in self.plugins.take_editor_keys() {
+            if let Ok(chord) = Chord::parse(&key)
+                && let Some(bind) = self.keymap.lookup(chord, Context::Timeline).cloned()
+            {
                 self.run_command(&bind.action, bind.args);
             }
         }

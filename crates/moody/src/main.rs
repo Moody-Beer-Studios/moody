@@ -20,6 +20,8 @@ static ALLOC: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 fn main() {
     // Started as the plug-in scan's helper when there is no `moody-scan` beside it.
     moody_plugins::serve_scan_if_asked();
+    // Or as the helper that hosts one plug-in: the app is its own.
+    moody_plugins::serve_host_if_asked();
     let started = Instant::now();
     if std::env::args_os().nth(1).is_some_and(|a| a == "render") {
         let args: Vec<String> = std::env::args_os().skip(2).map(|a| a.to_string_lossy().into_owned()).collect();

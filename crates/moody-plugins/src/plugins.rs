@@ -18,16 +18,47 @@
 //! and its latency compensated. The settings a slot loads with stay the document's until
 //! then: a save while it loads writes nothing over them.
 //!
+//! Where plug-ins are hosted is set once (`set_hosting`): in this process, or each in a
+//! helper process of its own (`remote/`). A helper's load restores the settings itself. A
+//! render's instances are made in this process either way.
+//!
+//! A helper can die without Moody dying, and then its plug-in is loaded again by itself: the
+//! user is told once, the slot is silent (the dead instance stays in the plan) and shows as
+//! loading while a new helper loads the plug-in with the last settings Moody has, and when it
+//! has, the engine is made to let go of the dead instance and takes the new one as it takes
+//! any loaded one; an editor that was open opens again where it was. So that a death loses
+//! little, the state of a plug-in in a helper is copied here whenever its settings changed
+//! (`written`), a moment after the last change and without waiting for the answer. One that
+//! dies `DEATHS` times within `DEATH_WINDOW` stays stopped, silent and shown as missing,
+//! until its slot is made again. A helper that lives but gives nothing is not killed: its
+//! plug-in is reported as not responding, and the report taken back when it answers again; a
+//! load that takes longer than `HelperConfig::load_stall` is reported likewise.
+//!
+//! The audio thread of a helper works for the block of the device that plays, and is to be in
+//! that device's workgroup, or macOS runs it slower than the device's own thread. Each `tick`
+//! asks the engine which workgroup that is (none on the simulated device, and while nothing
+//! plays) and hands it to every helper when it is another than before, and to each helper
+//! that arrives. With `MOODY_HOST_LOG` set, what the blocks cost through each helper is
+//! printed about once a second (`host_log`).
+//!
 //! Editors open from here too (`open_editor`), on this thread, with their timers fired from
 //! `tick`. An editor closes before its instance goes, whatever the reason; one whose slot
 //! gets a new instance opens again on it. Where each slot's editor window was is kept for
 //! the session.
+//!
+//! The editor of a plug-in in a helper is a window of the helper's, which floats above every
+//! app's and does not hide by itself. It is in front while "ours is in front": Moody is the
+//! active app (the window says so each frame, `set_app_active`) or a helper is (the user is
+//! in its editor). Once neither has been for a moment (`Front`), every helper is told to take
+//! its editor off the screen, and to put it back when one is again.
 
 use crate::scan::{Scan, ScanConfig, ScanReport, load_cache};
-use crate::{LoadStep, ParamChange, ParamInfo, Place, PluginFx, PluginHandle, PluginInfo, PluginLoad, Progress, Waker};
+use crate::{
+    Hosting, LoadStep, ParamChange, ParamInfo, Patience, Place, PluginFx, PluginHandle, PluginInfo, PluginLoad, Progress, Waker,
+};
 use moody_core::{InstalledPlugin, Session};
 use moody_dsp::fx::{BUILTINS, Fx};
-use moody_engine::{Engine, FxFactory, KernelCache, Media, Quality, Rack, compile_in, make_builtin, render};
+use moody_engine::{Engine, FxFactory, KernelCache, Media, Quality, Rack, Workgroup, compile_in, make_builtin, render};
 use moody_model::{FxId, FxKind, FxSlot, PluginFormat, Project, base64};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -38,6 +69,64 @@ use std::time::{Duration, Instant};
 /// The shortest wait between frames that editors' timers ask for: a frame of the whole
 /// window is not free, and on macOS editors keep their own animations going themselves.
 const EDITOR_FRAME: Duration = Duration::from_millis(30);
+
+/// How long neither Moody nor a helper may be the active app before the helpers' editors go
+/// off the screen: a hand-over from one of them to another passes through neither.
+const AWAY_GRACE: Duration = Duration::from_millis(150);
+
+/// Whether Moody or one of its helpers is the active app, and whether the helpers' editors
+/// have been sent off the screen for neither being it.
+#[derive(Debug)]
+struct Front {
+    /// As the window last said. Until it says, Moody is taken to be: tests and tools have
+    /// no window to say so.
+    moody_active: bool,
+    /// Since when neither is active.
+    since: Option<Instant>,
+    /// The editors are off the screen.
+    away: bool,
+}
+
+impl Front {
+    fn new() -> Front {
+        Front { moody_active: true, since: None, away: false }
+    }
+
+    /// Takes in whether one of ours is the active app at `now`. What the helpers are to be
+    /// told, when it changed: true for off the screen.
+    fn step(&mut self, now: Instant, ours: bool) -> Option<bool> {
+        if ours {
+            self.since = None;
+            return std::mem::take(&mut self.away).then_some(false);
+        }
+        let since = *self.since.get_or_insert(now);
+        (!self.away && now.duration_since(since) >= AWAY_GRACE).then(|| {
+            self.away = true;
+            true
+        })
+    }
+
+    /// How long until the editors are due to go, while that is still to come.
+    fn due(&self, now: Instant) -> Option<Duration> {
+        let since = self.since.filter(|_| !self.away)?;
+        Some((since + AWAY_GRACE).saturating_duration_since(now))
+    }
+}
+
+/// How long the settings of a plug-in in a helper must have been left alone before Moody asks
+/// for a copy of its state, and how long it waits at most while they keep changing: a knob
+/// being turned asks once it rests, an automated one every couple of seconds.
+const COPY_QUIET: Duration = Duration::from_millis(300);
+const COPY_AT_MOST: Duration = Duration::from_secs(2);
+
+/// How often a plug-in's helper may die within `DEATH_WINDOW` before it is no longer loaded
+/// again by itself: twice it is, the third time it stays stopped.
+const DEATHS: usize = 3;
+const DEATH_WINDOW: Duration = Duration::from_secs(60);
+
+/// With this set in the environment, Moody prints what the blocks through each helper cost,
+/// about once a second (`Plugins::host_log`).
+pub const HOST_LOG_ENV: &str = "MOODY_HOST_LOG";
 
 /// Something that can go in a chain: one of Moody's own, or a scanned plug-in.
 #[derive(Clone, Debug, PartialEq)]
@@ -65,6 +154,12 @@ pub struct Plugins {
     told: HashSet<FxId>,
     /// Presses of Space that editors did not use, since `take_editor_space`.
     space: u32,
+    /// Keys with ⌘ that editors in helpers did not use, since `take_editor_keys`.
+    keys: Vec<String>,
+    /// When what the helpers' blocks cost was last printed, while that is asked for.
+    logged: Option<Instant>,
+    /// The callback's load as `host_log` last read it, to tell what was added since.
+    load_logged: moody_engine::Load,
 }
 
 struct Inner {
@@ -92,6 +187,19 @@ struct Inner {
     ticks: u64,
     /// Loads stand still (`pause_loads`).
     paused: bool,
+    /// Where the plug-ins made from now on are hosted.
+    hosting: Hosting,
+    /// Whether the editors of plug-ins in helpers are in front.
+    front: Front,
+    /// When the helper of each slot's plug-in died, lately.
+    deaths: HashMap<FxId, Vec<Instant>>,
+    /// The workgroup the helpers' audio threads were last given, and the number it was given
+    /// under: one more for every other workgroup, and never 0.
+    workgroup: Option<Workgroup>,
+    workgroup_serial: u32,
+    /// The workgroup to give them instead of the engine's device's: for tests, which have no
+    /// device with one.
+    workgroup_instead: Option<Option<Workgroup>>,
 }
 
 /// A plug-in being loaded for a slot.
@@ -102,6 +210,12 @@ struct Job {
     name: String,
     /// The settings it starts with (base64): what the document holds for it meanwhile.
     state: Option<String>,
+    /// Its load restores them itself (one in a helper).
+    restores: bool,
+    /// It takes the place of an instance whose helper died, which the engine still holds.
+    reload: bool,
+    /// The user has been told that its helper takes long and does not answer.
+    told_stalled: bool,
     stage: Stage,
 }
 
@@ -155,6 +269,17 @@ struct Live {
     restarting: bool,
     /// Set from here (`set_param`) since the last `tick`.
     set: bool,
+    /// The user has been told that it stopped (`PluginHandle::failure`).
+    told_failed: bool,
+    /// The user has been told that it does not respond (`PluginHandle::stalled`).
+    stalled: bool,
+    /// Its state is copied here as its settings change: one in a helper.
+    copied: bool,
+    /// Its settings changed since a copy of its state was last asked for: when first, and
+    /// when last.
+    copy_due: Option<(Instant, Instant)>,
+    /// The title its editor was open with at the last `tick`.
+    editor: Option<String>,
 }
 
 fn settable(handle: &PluginHandle) -> HashSet<u32> {
@@ -206,10 +331,41 @@ impl Inner {
             }
             None => self.kept.remove(&slot.id).or_else(|| stored.clone()),
         };
-        let load = PluginLoad::start(&info, self.waker.clone());
-        self.jobs.push(Job { id: slot.id, kind: slot.kind.clone(), name: name.clone(), state, stage: Stage::Loading(load) });
-        self.asked += 1;
+        self.start(slot, &info, state, false);
         None
+    }
+
+    /// Starts loading the plug-in of `slot` with `state`, where plug-ins are hosted now.
+    fn start(&mut self, slot: &FxSlot, info: &PluginInfo, state: Option<String>, reload: bool) {
+        let load = match &self.hosting {
+            Hosting::InProcess => PluginLoad::start(info, self.waker.clone()),
+            Hosting::Helper(helper) => {
+                // A state that is not base64 is kept in the document as it is, as in process.
+                let bytes = state.as_deref().and_then(|s| base64::decode(s).ok());
+                PluginLoad::start_hosted(info, self.waker.clone(), helper, bytes.as_deref())
+            }
+        };
+        if !reload {
+            // Made again, its slot starts with a clean record.
+            self.deaths.remove(&slot.id);
+        }
+        let restores = load.restores_state();
+        let (id, kind, name) = (slot.id, slot.kind.clone(), slot.kind.name().to_owned());
+        self.jobs.push(Job { id, kind, name, state, restores, reload, told_stalled: false, stage: Stage::Loading(load) });
+        self.asked += 1;
+    }
+
+    /// Loads the plug-in of `slot` again after its helper died, with the last settings Moody
+    /// has of it. The dead instance stays where it is, silent, until the new one is ready;
+    /// its editor opens again on the new one.
+    fn reload(&mut self, slot: &FxSlot, info: &PluginInfo) {
+        let Some(old) = self.live.remove(&slot.id) else { return };
+        self.reopen.extend(old.editor.map(|title| (slot.id, title)));
+        self.dying.push(old.handle);
+        // What is loaded with may be newer than the document's: the next `store_states`
+        // writes it.
+        self.stored_at = None;
+        self.start(slot, info, old.written, true);
     }
 
     /// The instance of a load that is ready, running from now on.
@@ -219,8 +375,26 @@ impl Inner {
         let Stage::Ready(mut handle, _) = job.stage else { unreachable!("taken when ready") };
         let fx = handle.take_fx()?;
         handle.set_waker(self.waker.clone());
+        // One that arrives while Moody is in the background keeps its editor off the screen.
+        handle.editors_away(self.front.away);
+        // And its audio thread joins the workgroup of the device that plays.
+        if let Some(group) = &self.workgroup {
+            handle.join_workgroup(Some(group), self.workgroup_serial);
+        }
         let settable = settable(&handle);
-        let live = Live { handle, settable, dirty: false, written: job.state, restarting: false, set: false };
+        let live = Live {
+            copied: handle.helper_pid().is_some(),
+            handle,
+            settable,
+            dirty: false,
+            written: job.state,
+            restarting: false,
+            set: false,
+            told_failed: false,
+            stalled: false,
+            copy_due: None,
+            editor: None,
+        };
         self.live.insert(job.id, live);
         Some(fx.boxed())
     }
@@ -236,7 +410,7 @@ impl Inner {
                 // say it is no effect after all.
                 Ok(LoadStep::Done(handle)) => match handle.info().not_an_effect.clone() {
                     Some(why) => return self.fail(job.id, job.state, format!("“{name}” cannot be used as an effect: {why}")),
-                    None if job.state.is_some() => Stage::Restore(handle),
+                    None if job.state.is_some() && !job.restores => Stage::Restore(handle),
                     None => self.made_ready(handle),
                 },
                 Err(e) => return self.fail(job.id, job.state, format!("“{name}” could not be loaded: {e}")),
@@ -305,6 +479,42 @@ impl Inner {
     }
 }
 
+/// What the user is told of a plug-in whose helper process is gone and that is not loaded
+/// again.
+fn stopped(name: &str, why: &str) -> String {
+    format!("“{name}” stopped: {why}; its slot is silent until it is added again")
+}
+
+/// What the user is told of a plug-in whose helper lives and gives nothing.
+fn not_responding(name: &str, why: &str) -> String {
+    format!("“{name}” is not responding: {why}")
+}
+
+/// What the user is told of a plug-in that a helper has been loading for very long.
+fn slow_to_load(name: &str) -> String {
+    format!("“{name}” is taking very long to load and its helper does not answer; still waiting for it")
+}
+
+/// The slot `id` of the project, on a track or on the master.
+fn slot_of(project: &Project, id: FxId) -> Option<&FxSlot> {
+    let tracks = project.tracks_flat();
+    let chains = tracks.iter().map(|(t, _)| &t.props.fx).chain([&project.props.master.fx]);
+    chains.flatten().find(|slot| slot.id == id)
+}
+
+/// How long the audio thread waits for a helper's block on the engine's device: most of a
+/// block's time on a real one (the largest block it has asked for), and on the simulated one,
+/// which keeps no time, as long as it takes.
+fn device_patience(engine: &Engine) -> Duration {
+    if engine.simulating() {
+        return Patience::SIMULATED;
+    }
+    match (engine.rate(), engine.load().buffer) {
+        (Some(rate), frames) if frames > 0 => Duration::from_secs_f64(Patience::OF_A_BLOCK * frames as f64 / rate as f64),
+        _ => Patience::UNKNOWN,
+    }
+}
+
 /// Every plug-in slot of the project and the state it holds.
 fn stored_states(project: &Project) -> HashMap<FxId, Option<&String>> {
     let mut out = HashMap::new();
@@ -338,6 +548,12 @@ impl Plugins {
             loaded: 0,
             ticks: 0,
             paused: false,
+            hosting: Hosting::InProcess,
+            front: Front::new(),
+            deaths: HashMap::new(),
+            workgroup: None,
+            workgroup_serial: 0,
+            workgroup_instead: None,
         };
         let mut plugins = Plugins {
             inner: Rc::new(RefCell::new(inner)),
@@ -347,9 +563,20 @@ impl Plugins {
             installed: Vec::new(),
             told: HashSet::new(),
             space: 0,
+            keys: Vec::new(),
+            logged: std::env::var_os(HOST_LOG_ENV).map(|_| Instant::now()),
+            load_logged: moody_engine::Load::default(),
         };
         plugins.installed = plugins.list_installed();
         plugins
+    }
+
+    /// Where the plug-ins made from now on are hosted: in this process (as it is until this
+    /// is called, and stays in tests) or each in a helper process of its own. Those that run
+    /// stay where they are. The app sets it once, as it starts, from `Hosting::from_env`,
+    /// which says helpers.
+    pub fn set_hosting(&mut self, hosting: Hosting) {
+        self.inner.borrow_mut().hosting = hosting;
     }
 
     /// Scans again, opening the bundles that failed last time too.
@@ -455,7 +682,9 @@ impl Plugins {
         let inner = self.inner.borrow();
         let mut states: HashMap<FxId, Vec<u8>> = HashMap::new();
         for (id, live) in &inner.live {
-            states.extend(live.handle.save_state().ok().map(|s| (*id, s)));
+            // Of one whose helper is gone or gives nothing, the copy kept here.
+            let kept = || live.written.as_deref().and_then(|s| base64::decode(s).ok());
+            states.extend(live.handle.save_state().ok().or_else(kept).map(|s| (*id, s)));
         }
         let loading = inner.jobs.iter().filter_map(|j| Some((&j.id, j.state.as_ref()?)));
         for (id, state) in inner.kept.iter().chain(loading) {
@@ -534,8 +763,55 @@ impl Plugins {
         let mut touched = false;
         {
             let inner = &mut *self.inner.borrow_mut();
+            // The audio thread waits for a helper as long as the device that plays allows.
+            if let Hosting::Helper(helper) = &inner.hosting
+                && helper.patience.follows_device()
+            {
+                helper.patience.set(device_patience(engine));
+            }
+            // And its audio thread is in the workgroup of the device that plays, whichever
+            // that is now.
+            if matches!(inner.hosting, Hosting::Helper(_)) {
+                let group = match &inner.workgroup_instead {
+                    Some(instead) => instead.clone(),
+                    None => engine.workgroup().cloned(),
+                };
+                let same = match (&group, &inner.workgroup) {
+                    (Some(a), Some(b)) => a.same(b),
+                    (a, b) => a.is_none() && b.is_none(),
+                };
+                if !same {
+                    inner.workgroup_serial = inner.workgroup_serial.wrapping_add(1).max(1);
+                    inner.workgroup = group;
+                    for live in inner.live.values_mut() {
+                        live.handle.join_workgroup(inner.workgroup.as_ref(), inner.workgroup_serial);
+                    }
+                }
+            }
+            let now = Instant::now();
+            let mut died = Vec::new();
             for (id, live) in inner.live.iter_mut() {
                 let tick = live.handle.tick();
+                self.keys.extend(tick.keys);
+                if !live.told_failed
+                    && let Some(why) = live.handle.failure()
+                {
+                    live.told_failed = true;
+                    died.push((*id, why));
+                } else if live.editor.as_deref() != live.handle.editor_title() {
+                    // Kept for a helper that dies: its editor is then opened again.
+                    live.editor = live.handle.editor_title().map(str::to_owned);
+                }
+                // Alive and giving nothing: said once, and taken back once it answers.
+                let stalled = live.handle.stalled();
+                if stalled.is_some() != live.stalled {
+                    live.stalled = stalled.is_some();
+                    let name = &live.handle.info().name;
+                    messages.push(match stalled {
+                        Some(why) => not_responding(name, &why),
+                        None => format!("“{name}” is responding again"),
+                    });
+                }
                 self.space += tick.space;
                 if let Some(place) = live.handle.editor_place() {
                     inner.places.insert(*id, place);
@@ -552,12 +828,73 @@ impl Plugins {
                 if tick.state_dirty || set || std::mem::take(&mut live.set) {
                     live.dirty = true;
                     touched = true;
+                    if live.copied {
+                        live.copy_due = Some((live.copy_due.map_or(now, |due| due.0), now));
+                    }
+                }
+                // The copy of its state that a death would leave Moody with: asked for a
+                // moment after its settings were last changed, and taken when it has come.
+                if let Some(state) = live.handle.fetched_state() {
+                    live.written = Some(base64::encode(&state));
+                    inner.stored_at = None;
+                }
+                if let Some((first, last)) = live.copy_due
+                    && (now.duration_since(last) >= COPY_QUIET || now.duration_since(first) >= COPY_AT_MOST)
+                    && live.handle.fetch_state()
+                {
+                    live.copy_due = None;
+                }
+            }
+            // A plug-in whose helper died is loaded again in a new one, unless it keeps dying.
+            for (id, why) in died {
+                let name = inner.live.get(&id).map(|l| l.handle.info().name.clone()).unwrap_or_default();
+                let deaths = inner.deaths.entry(id).or_default();
+                deaths.retain(|at| now.duration_since(*at) < DEATH_WINDOW);
+                deaths.push(now);
+                let often = deaths.len() >= DEATHS;
+                let slot = slot_of(session.project(), id).filter(|_| !often && matches!(inner.hosting, Hosting::Helper(_)));
+                let info = slot.and_then(|slot| match &slot.kind {
+                    FxKind::Plugin { format, id, .. } => inner.report.get(*format, id).cloned(),
+                    FxKind::Builtin { .. } => None,
+                });
+                match (slot, info) {
+                    (Some(slot), Some(info)) => {
+                        messages.push(format!("“{name}” stopped: {why}; it is being loaded again"));
+                        inner.reload(slot, &info);
+                    }
+                    _ if often => messages.push(format!(
+                        "“{name}” stopped {DEATHS} times within a minute and is not loaded again: {why}; its slot is silent until \
+                         it is added again"
+                    )),
+                    _ => messages.push(stopped(&name, &why)),
+                }
+            }
+            // A load that a helper has been at for very long is said to be, and waited for.
+            if let Hosting::Helper(helper) = &inner.hosting {
+                let limit = helper.load_stall;
+                for job in inner.jobs.iter_mut().filter(|job| !job.told_stalled) {
+                    if let Stage::Loading(load) = &job.stage
+                        && load.waited().is_some_and(|waited| waited >= limit)
+                    {
+                        job.told_stalled = true;
+                        messages.push(slow_to_load(&job.name));
+                    }
+                }
+            }
+            // The editors of plug-ins in helpers go off the screen once neither Moody nor a
+            // helper has been the active app for a moment, and come back with either.
+            let ours = inner.front.moody_active || inner.live.values().any(|l| l.handle.helper_active());
+            if let Some(away) = inner.front.step(Instant::now(), ours) {
+                for live in inner.live.values_mut() {
+                    live.handle.editors_away(away);
                 }
             }
             // An instance whose audio half is gone has left every plan: its slot is gone,
             // or not played. What it held is kept for when it comes back.
             let gone: Vec<FxId> = inner.live.iter().filter(|(_, l)| !l.handle.audio_alive()).map(|(id, _)| *id).collect();
             for id in gone {
+                // Made again, its slot starts with a clean record.
+                inner.deaths.remove(&id);
                 let live = inner.live.remove(&id).expect("just found");
                 if let Some(state) = live.handle.save_state().ok().map(|b| base64::encode(&b)).or(live.written) {
                     inner.kept.insert(id, state);
@@ -595,7 +932,73 @@ impl Plugins {
             engine.rebuild();
         }
         self.load(session, engine);
+        if self.logged.is_some_and(|at| at.elapsed() >= Duration::from_secs(1)) {
+            self.logged = Some(Instant::now());
+            for line in self.host_log(engine) {
+                eprintln!("{line}");
+            }
+        }
         messages
+    }
+
+    /// What `MOODY_HOST_LOG` prints about once a second, a line each: how hard the audio
+    /// callback worked since the last call (its worst is since the stream started), and for
+    /// every plug-in in a helper whether its helper's audio thread is in the device's
+    /// workgroup and what its blocks cost since the last call: the plug-in's own work as the
+    /// helper timed it, and the hop. The callback's line is the same wherever plug-ins are
+    /// hosted, so two runs over the same stretch can be set side by side.
+    pub fn host_log(&mut self, engine: &Engine) -> Vec<String> {
+        let us = |d: Duration| d.as_secs_f64() * 1e6;
+        let load = engine.load();
+        // A stream opened again counts from nothing.
+        let before = std::mem::replace(&mut self.load_logged, load);
+        let before = if before.callbacks <= load.callbacks { before } else { moody_engine::Load::default() };
+        let (blocks, busy, played) = (load.callbacks - before.callbacks, load.busy - before.busy, load.played - before.played);
+        let device = engine.device().map_or("no device".to_owned(), |name| format!("“{name}”"));
+        let mut lines = vec![format!(
+            "moody-host: callback on {device}: {blocks} blocks, {:.1}% of the time and {:.0} µs a block, worst {:.0} µs since the \
+             stream started, blocks of {} frames at {} Hz, {} dropouts",
+            if played > 0.0 { busy / played * 100.0 } else { 0.0 },
+            if blocks > 0 { busy / blocks as f64 * 1e6 } else { 0.0 },
+            load.worst * 1e6,
+            load.buffer,
+            engine.rate().unwrap_or(0),
+            load.xruns
+        )];
+        let inner = self.inner.borrow();
+        let mut helpers: Vec<String> = inner
+            .live
+            .values()
+            .filter_map(|live| {
+                let (pid, costs) = (live.handle.helper_pid()?, live.handle.block_costs()?);
+                let group = if live.handle.in_workgroup() { "in the device's workgroup" } else { "in no workgroup" };
+                Some(format!(
+                    "moody-host: “{}” (helper {pid}, {group}): {} blocks, work {:.0} µs mean and {:.0} µs worst, hop {:.0} µs mean and \
+                     {:.0} µs worst",
+                    live.handle.info().name,
+                    costs.blocks,
+                    us(costs.work),
+                    us(costs.work_worst),
+                    us(costs.hop),
+                    us(costs.hop_worst)
+                ))
+            })
+            .collect();
+        helpers.sort();
+        lines.extend(helpers);
+        lines
+    }
+
+    /// Gives the helpers' audio threads this workgroup (or none) instead of the one of the
+    /// engine's device, from the next `tick` on: for tests, whose simulated device has none.
+    pub fn use_workgroup(&mut self, group: Option<Workgroup>) {
+        self.inner.borrow_mut().workgroup_instead = Some(group);
+    }
+
+    /// Whether the audio thread of the helper that hosts the plug-in in slot `fx` is in the
+    /// workgroup the helpers were last given: it joins a moment after it was told.
+    pub fn in_workgroup(&self, fx: FxId) -> bool {
+        self.with_handle(fx, |h| h.in_workgroup()).unwrap_or(false)
     }
 
     /// One frame's worth of loading: loads whose slot left the project are given up; a
@@ -618,6 +1021,11 @@ impl Plugins {
             inner.ticks
         };
         let waiting = self.inner.borrow().jobs.iter().any(|j| j.ready_before(now));
+        // One that takes the place of an instance whose helper died: the engine lets go of
+        // the dead one, so that this compile asks for its slot's instance anew.
+        for job in self.inner.borrow().jobs.iter().filter(|j| j.reload && j.ready_before(now)) {
+            engine.forget_fx(job.id);
+        }
         if waiting && engine.rebuild() {
             let inner = &mut *self.inner.borrow_mut();
             while let Some(n) = inner.jobs.iter().position(|j| j.ready_before(now)) {
@@ -714,7 +1122,9 @@ impl Plugins {
     }
 
     /// Why the plug-in of `slot` does not run, if it cannot: not installed, not an effect,
-    /// failed to load. `None` for one that runs or can, and for a built-in Moody has.
+    /// failed to load, the helper process it ran in is gone for good, or its helper lives and
+    /// does not respond (which may pass). `None` for one that runs or can, for one that is
+    /// loading (also again, after its helper died), and for a built-in Moody has.
     pub fn why_missing(&self, slot: &FxSlot) -> Option<String> {
         let (format, id, name) = match &slot.kind {
             FxKind::Builtin { name, .. } => {
@@ -723,8 +1133,14 @@ impl Plugins {
             FxKind::Plugin { format, id, name, .. } => (*format, id, name),
         };
         let inner = self.inner.borrow();
-        if inner.live.contains_key(&slot.id) || inner.jobs.iter().any(|j| j.id == slot.id) {
-            return None;
+        if let Some(live) = inner.live.get(&slot.id) {
+            // One whose helper is gone for good is there, and silent; one whose helper gives
+            // nothing may yet answer.
+            let stopped = live.handle.failure().map(|why| stopped(name, &why));
+            return stopped.or_else(|| live.handle.stalled().map(|why| not_responding(name, &why)));
+        }
+        if let Some(job) = inner.jobs.iter().find(|j| j.id == slot.id) {
+            return job.told_stalled.then(|| slow_to_load(name));
         }
         if let Some(why) = inner.missing.get(&slot.id) {
             return Some(why.clone());
@@ -807,12 +1223,20 @@ impl Plugins {
         }
     }
 
+    /// Closes the editor of the plug-in in slot `fx`; where its window was is where it opens
+    /// next, also when it was moved since the last `tick`.
     pub fn close_editor(&mut self, fx: FxId) {
-        self.with_handle(fx, PluginHandle::close_editor);
+        let inner = &mut *self.inner.borrow_mut();
+        if let Some(live) = inner.live.get_mut(&fx) {
+            inner.places.extend(live.handle.editor_place().map(|place| (fx, place)));
+            live.handle.close_editor();
+        }
     }
 
     pub fn close_editors(&mut self) {
-        for live in self.inner.borrow_mut().live.values_mut() {
+        let inner = &mut *self.inner.borrow_mut();
+        for (id, live) in inner.live.iter_mut() {
+            inner.places.extend(live.handle.editor_place().map(|place| (*id, place)));
             live.handle.close_editor();
         }
     }
@@ -825,13 +1249,59 @@ impl Plugins {
         self.inner.borrow().live.values().filter(|l| l.handle.editor_is_open()).count()
     }
 
-    /// How soon the window should run `tick` again for the timers of open editors, none
-    /// while no editor is open. What editors ask for wakes the window by itself.
+    /// How soon the window should run `tick` again by itself: for the timers of open editors,
+    /// to send the editors of helpers off the screen once Moody has been in the background
+    /// for a moment, to ask a helper for a copy of its plug-in's state once its settings
+    /// have rested, and to see that a helper has left something unanswered for too long.
+    /// None while nothing of the kind is due. What plug-ins and editors ask for wakes the
+    /// window by itself.
     pub fn editor_wake(&self) -> Option<Duration> {
         let inner = self.inner.borrow();
-        let open = inner.live.values().filter(|l| l.handle.editor_is_open());
-        let due = open.filter_map(|l| l.handle.next_timer()).min()?;
-        Some(due.saturating_duration_since(Instant::now()).max(EDITOR_FRAME))
+        let now = Instant::now();
+        let open = || inner.live.values().filter(|l| l.handle.editor_is_open());
+        // Only a helper's editor is sent away: one of this process hides by itself.
+        let away = inner.front.due(now).filter(|_| open().any(|l| l.handle.helper_pid().is_some()));
+        let timers = open().filter_map(|l| l.handle.next_timer()).min();
+        let timers = timers.map(|due| due.saturating_duration_since(now).max(EDITOR_FRAME));
+        // A copy of a state that is due once its plug-in's settings have rested, and a helper
+        // that has left something unanswered and would count as not responding.
+        let copies = inner.live.values().filter_map(|l| {
+            let (first, last) = l.copy_due?;
+            Some((last + COPY_QUIET).min(first + COPY_AT_MOST).saturating_duration_since(now))
+        });
+        let stalls = inner.live.values().filter_map(|l| l.handle.stall_due());
+        [timers, away].into_iter().flatten().chain(copies).chain(stalls).min()
+    }
+
+    /// The settings Moody holds of the plug-in in slot `fx` now (base64), without asking it:
+    /// what a save would write and a reload would start with, should its helper be gone. Of
+    /// one in a helper, the copy taken a moment after its settings last changed; of one that
+    /// is loading, what it loads with.
+    pub fn state_kept(&self, fx: FxId) -> Option<String> {
+        let inner = self.inner.borrow();
+        let live = inner.live.get(&fx).and_then(|l| l.written.clone());
+        let loading = || inner.jobs.iter().find(|j| j.id == fx).and_then(|j| j.state.clone());
+        live.or_else(loading).or_else(|| inner.kept.get(&fx).cloned())
+    }
+
+    /// Whether Moody is the active app, which the window says each frame, before `tick`.
+    /// While it is not, and no helper is either, the editors of plug-ins in helpers are taken
+    /// off the screen after a moment; in-process editors hide by themselves.
+    pub fn set_app_active(&mut self, active: bool) {
+        self.inner.borrow_mut().front.moody_active = active;
+    }
+
+    /// Whether the editors of plug-ins in helpers have been sent off the screen, as neither
+    /// Moody nor a helper is the active app.
+    pub fn editors_away(&self) -> bool {
+        self.inner.borrow().front.away
+    }
+
+    /// Keys pressed with ⌘ in the editors of plug-ins in helpers that the plug-ins did not
+    /// use, since the last call, as the keymap writes them (`cmd+s`): they are Moody's, which
+    /// has the menu bar and the shortcuts a helper has not.
+    pub fn take_editor_keys(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.keys)
     }
 
     /// Presses of Space in editor windows that the plug-ins did not use, since the last call:
@@ -844,5 +1314,35 @@ impl Plugins {
     /// compile the engine: the factory needs what is lent here.
     pub fn with_handle<R>(&self, fx: FxId, f: impl FnOnce(&mut PluginHandle) -> R) -> Option<R> {
         self.inner.borrow_mut().live.get_mut(&fx).map(|live| f(&mut live.handle))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editors_go_once_neither_moody_nor_a_helper_has_been_active_for_a_moment_and_come_back_with_either() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut front = Front::new();
+        assert_eq!(front.step(at(0), true), None);
+        assert_eq!(front.due(at(0)), None);
+        // Another app comes to the front: not at once.
+        assert_eq!(front.step(at(10), false), None);
+        assert_eq!(front.due(at(60)), Some(Duration::from_millis(100)), "the window is to come round then");
+        assert_eq!(front.step(at(100), false), None);
+        assert_eq!(front.step(at(160), false), Some(true), "after the grace");
+        assert_eq!(front.due(at(170)), None);
+        assert_eq!(front.step(at(5000), false), None, "told once");
+        // Back in Moody, or in a helper's editor.
+        assert_eq!(front.step(at(5010), true), Some(false));
+        assert_eq!(front.step(at(5020), true), None);
+        // A hand-over from Moody to a helper passes through neither, briefly.
+        assert_eq!(front.step(at(6000), false), None);
+        assert_eq!(front.step(at(6100), true), None);
+        assert_eq!(front.step(at(6200), false), None, "the grace starts anew");
+        assert_eq!(front.step(at(6349), false), None);
+        assert_eq!(front.step(at(6350), false), Some(true));
     }
 }

@@ -2,6 +2,7 @@
 //! [`PluginFx`] its audio half. Each format is a backend behind the [`Backend`] and
 //! [`AudioHalf`] traits (CLAP in `plugin.rs`, VST3 in `vst3/`), so what holds plug-ins
 //! (`Plugins`, the engine, the window) never asks which format one is. AU would be a third.
+//! One hosted in a helper process is a backend too (`remote/`), whatever its format.
 
 use std::marker::PhantomData;
 use std::path::Path;
@@ -12,8 +13,9 @@ use moody_model::PluginFormat;
 use crate::editor::Place;
 use crate::host::Waker;
 use crate::plugin::Tick;
-use crate::{ParamInfo, PluginError, PluginInfo};
+use crate::{BlockCosts, EditorLook, EditorTry, ParamInfo, PluginError, PluginInfo};
 use moody_dsp::fx::Fx;
+use moody_engine::Workgroup;
 
 /// The main-thread calls of a hosted plug-in, as each format makes them.
 pub(crate) trait Backend {
@@ -43,6 +45,64 @@ pub(crate) trait Backend {
     fn editor_title(&self) -> Option<&str>;
     #[cfg(target_os = "macos")]
     fn editor_window(&self) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>>;
+    /// Why it no longer runs, when what hosts it is gone: only one in a helper can go
+    /// without Moody going with it.
+    fn failure(&self) -> Option<String> {
+        None
+    }
+    /// The helper process that hosts it, when one does.
+    fn helper_pid(&self) -> Option<u32> {
+        None
+    }
+    /// What a function of `library` writes when called in the helper that hosts it.
+    fn said(&self, _library: &Path, _symbol: &str) -> Option<String> {
+        None
+    }
+    /// Whether the helper that hosts it is the active app: the user is in its editor.
+    fn helper_active(&self) -> bool {
+        false
+    }
+    /// Why it does not respond, when the helper that hosts it lives but gives nothing.
+    fn stalled(&self) -> Option<String> {
+        None
+    }
+    /// Has the audio thread of the helper that hosts it join `group`, or leave the one it
+    /// is in.
+    fn join_workgroup(&mut self, _group: Option<&Workgroup>, _serial: u32) {}
+    /// Whether that thread is in the workgroup it was last given.
+    fn in_workgroup(&self) -> bool {
+        false
+    }
+    /// The number of the workgroup that thread says it is in; 0 for none.
+    fn workgroup_joined(&self) -> u32 {
+        0
+    }
+    /// What its blocks cost through a helper since this was last asked.
+    fn block_costs(&self) -> Option<BlockCosts> {
+        None
+    }
+    /// How long until it would count as not responding, while it has something unanswered.
+    fn stall_due(&self) -> Option<std::time::Duration> {
+        None
+    }
+    /// Asks the helper that hosts it for its state, without waiting. Whether it was asked.
+    fn fetch_state(&mut self) -> bool {
+        false
+    }
+    /// The state `fetch_state` asked for, once, when it has come.
+    fn fetched_state(&mut self) -> Option<Vec<u8>> {
+        None
+    }
+    /// Has the helper that hosts it take its editor off the screen, or put it back.
+    fn editors_away(&mut self, _away: bool) {}
+    /// What its editor's window is like, when that is a helper's.
+    fn editor_look(&self, _picture: bool, _colour: Option<(f64, f64, f64)>) -> Option<EditorLook> {
+        None
+    }
+    /// Does to its editor's window, when that is a helper's, what hands would.
+    fn editor_try(&self, _what: EditorTry) -> Option<(f64, f64)> {
+        None
+    }
 }
 
 /// The audio half of a hosted plug-in, as each format makes it.
@@ -200,10 +260,113 @@ impl PluginHandle {
         self.backend.editor_title()
     }
 
-    /// The window around its editor, for tests to look into.
+    /// The window around its editor, for tests to look into. None for a plug-in in a helper
+    /// process, whose window is that process's: `editor_look` is for that one.
     #[cfg(target_os = "macos")]
     pub fn editor_window(&self) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
         self.backend.editor_window()
+    }
+
+    /// Whether the helper process that hosts it is the active app, which it is while the
+    /// user is in its editor: Moody's editors are then in front as much as when Moody is.
+    pub fn helper_active(&self) -> bool {
+        self.backend.helper_active()
+    }
+
+    /// Has the audio thread of the helper that hosts the plug-in join `group` (the workgroup
+    /// of the audio device that plays), leaving the one it is in, or leave it for none.
+    /// `serial` tells this hand-over from the others, and is never 0. Nothing for a plug-in
+    /// in this process, whose audio thread is the device's own.
+    pub fn join_workgroup(&mut self, group: Option<&Workgroup>, serial: u32) {
+        self.backend.join_workgroup(group, serial)
+    }
+
+    /// Whether the helper's audio thread is in the workgroup it was last given: it joins
+    /// between blocks, a moment after it was told.
+    pub fn in_workgroup(&self) -> bool {
+        self.backend.in_workgroup()
+    }
+
+    /// The `serial` of the workgroup the helper's audio thread says it is in now; 0 while it
+    /// is in none.
+    pub fn workgroup_joined(&self) -> u32 {
+        self.backend.workgroup_joined()
+    }
+
+    /// What the blocks of a plug-in in a helper cost since this was last asked; none for one
+    /// in this process.
+    pub fn block_costs(&self) -> Option<BlockCosts> {
+        self.backend.block_costs()
+    }
+
+    /// Why the plug-in does not respond, while the helper process that hosts it lives but
+    /// gives nothing: its audio thread has not played the block it was asked for, or its
+    /// main thread's run loop has not turned, for as long as `HelperConfig::stall`. It may be
+    /// busy; it is not killed, and this is none again once it answers. None for one hosted
+    /// in this process, which could not be asked.
+    pub fn stalled(&self) -> Option<String> {
+        self.backend.stalled()
+    }
+
+    /// How long until `stalled` would say so, while the helper has left something unanswered:
+    /// for a window that sleeps to come round then.
+    pub fn stall_due(&self) -> Option<std::time::Duration> {
+        self.backend.stall_due()
+    }
+
+    /// Asks the helper that hosts the plug-in for its state without waiting for it, as
+    /// `save_state` does: `fetched_state` gives it when it has come. Whether it was asked: not
+    /// while an earlier ask is unanswered, and never of a plug-in in this process, whose
+    /// state is at hand.
+    pub fn fetch_state(&mut self) -> bool {
+        self.backend.fetch_state()
+    }
+
+    /// The state `fetch_state` asked for, once, when the helper has answered.
+    pub fn fetched_state(&mut self) -> Option<Vec<u8>> {
+        self.backend.fetched_state()
+    }
+
+    /// Has the helper that hosts it keep its editor's window off the screen (it floats above
+    /// every app's, so it must go when neither Moody nor a helper is the active app), or put
+    /// it back. Nothing for one hosted in this process, whose window hides by itself.
+    pub fn editors_away(&mut self, away: bool) {
+        self.backend.editors_away(away)
+    }
+
+    /// What the editor's window of a plug-in in a helper is like and holds, for tests and
+    /// for looking at it: with its picture as a PNG when `picture`, and with `colour` (sRGB)
+    /// as the picture's colour space has it, to compare its pixels with. None while it has no
+    /// window, and for one hosted in this process (see `editor_window`).
+    pub fn editor_look(&self, picture: bool, colour: Option<(f64, f64, f64)>) -> Option<EditorLook> {
+        self.backend.editor_look(picture, colour)
+    }
+
+    /// For tests: does to the editor's window of a plug-in in a helper what a user's hands
+    /// would. What `EditorTry::WouldResize` asks is the answer.
+    #[doc(hidden)]
+    pub fn editor_try(&self, what: EditorTry) -> Option<(f64, f64)> {
+        self.backend.editor_try(what)
+    }
+
+    /// Why the plug-in no longer runs, when the helper process that hosted it is gone (it
+    /// crashed, was killed, or stopped answering while being set up). Its audio half plays
+    /// silence from then on. None for one that runs, and always for one hosted in process.
+    pub fn failure(&self) -> Option<String> {
+        self.backend.failure()
+    }
+
+    /// The helper process that hosts it; none for one hosted in this process.
+    pub fn helper_pid(&self) -> Option<u32> {
+        self.backend.helper_pid()
+    }
+
+    /// For tests of the helper: what a function of `library` (`fn(buf, len) -> len`) writes
+    /// when it is called in the helper that hosts the plug-in, which is where the test
+    /// plug-ins count what their host did wrong. None for one hosted in this process.
+    #[doc(hidden)]
+    pub fn said_in_helper(&self, library: &Path, symbol: &str) -> Option<String> {
+        self.backend.said(library, symbol)
     }
 }
 

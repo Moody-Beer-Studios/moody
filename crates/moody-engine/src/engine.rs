@@ -93,6 +93,8 @@ pub struct Engine {
     parked: Option<Processor>,
     /// The output that runs: its device, rate and channels.
     out: Option<(String, u32, u16)>,
+    /// The workgroup the running output's IO thread is in, where the system has them.
+    workgroup: Option<crate::Workgroup>,
     /// The channels the plans are compiled for: the output's that runs, or ran last.
     channels: Option<u16>,
     stats: Arc<Stats>,
@@ -206,6 +208,7 @@ impl Engine {
             control,
             parked: Some(processor),
             out: None,
+            workgroup: None,
             channels: None,
             stats: Arc::new(Stats::default()),
             doc: None,
@@ -286,6 +289,15 @@ impl Engine {
     /// compiled, which it does while a stream runs: then every fx of the plan was asked for.
     pub fn rebuild(&mut self) -> bool {
         self.recompile()
+    }
+
+    /// Lets go of the instance of `id`, so that the next compile (`rebuild`) asks the factory
+    /// for a new one, as it does for a slot that is new: for a plug-in whose instance is no
+    /// longer what it was (the helper process that hosted it died, and another has it
+    /// loaded). The old instance plays on in the plan that holds it until the new plan is
+    /// in, and is dropped off the audio thread like any other.
+    pub fn forget_fx(&mut self, id: FxId) {
+        self.rack.forget(id);
     }
 
     /// Prepares the instance of `id` again, for a plug-in that asked to be restarted or
@@ -545,6 +557,7 @@ impl Engine {
     /// Stops the output; with `halt` the transport too, where the audio stopped (E-7).
     fn shut(&mut self, halt: bool) {
         self.out = None;
+        self.workgroup = None;
         if let Some(sim) = self.sim.as_mut().filter(|s| s.running()) {
             self.parked = sim.stop();
         }
@@ -699,10 +712,11 @@ impl Engine {
                     }
                 }
                 Done::Started(start, _) if start != real.start => {}
-                Done::Started(_, Ok((device, rate, channels))) => {
+                Done::Started(_, Ok((device, rate, channels, workgroup))) => {
                     real.starting = None;
                     real.changed = false;
                     self.out = Some((device.clone(), rate, channels));
+                    self.workgroup = workgroup;
                     self.retry_at = None;
                     if self.channels != Some(channels) {
                         // The plan was made for the channels listed; these are the stream's.
@@ -984,6 +998,15 @@ impl Engine {
 
     pub fn device(&self) -> Option<&str> {
         self.out.as_ref().filter(|_| self.running()).map(|o| o.0.as_str())
+    }
+
+    /// The workgroup of the device that plays, while a real one does (macOS): the one its
+    /// IO thread, which runs the audio callback, is in. A thread of another process that
+    /// works for the same block (a helper that hosts a plug-in) is to join it. None on the
+    /// simulated device, and while nothing plays; another once another device plays or the
+    /// stream was opened again.
+    pub fn workgroup(&self) -> Option<&crate::Workgroup> {
+        self.workgroup.as_ref().filter(|_| self.sim.is_none() && self.running())
     }
 
     /// How hard the audio callback is working, since the stream started.

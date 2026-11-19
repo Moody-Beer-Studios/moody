@@ -6,12 +6,12 @@
 //! The simulated devices (`sim`) list themselves through the same types, so the choice can
 //! be tried and tested without hardware.
 
-use crate::Error;
 use crate::device::{Input, Output, Stats};
 use crate::monitor::MonitorIn;
 use crate::plan::Plan;
 use crate::processor::Processor;
 use crate::recorder::Feed;
+use crate::{Error, Workgroup};
 use cpal::traits::{DeviceTrait, HostTrait};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -108,8 +108,8 @@ pub(crate) type MakeFeed = Box<dyn FnOnce(u32, u16) -> (Feed, Box<MonitorIn>) + 
 /// What the device thread answers.
 pub(crate) enum Done {
     List(DeviceList),
-    /// An output runs: its name, rate and channels.
-    Started(u64, Result<(String, u32, u16), Error>),
+    /// An output runs: its name, rate and channels, and the workgroup its IO thread is in.
+    Started(u64, Result<(String, u32, u16, Option<Workgroup>), Error>),
     Input(u64, Result<InputOpened, Error>),
     /// A plan the processor let go of, to be dropped on the main thread with the plug-ins
     /// it may hold the last of.
@@ -198,7 +198,9 @@ fn run(inbox: mpsc::Receiver<Job>, outbox: mpsc::Sender<Done>) {
                             stats.reset();
                             match Output::start(&device, config, processor, stats) {
                                 Ok(running) => {
-                                    let opened = (running.name.clone(), running.rate, running.channels);
+                                    // Read here, where a device may take its time.
+                                    let workgroup = io_workgroup(&device);
+                                    let opened = (running.name.clone(), running.rate, running.channels, workgroup);
                                     output = Some(running);
                                     Ok(opened)
                                 }
@@ -255,6 +257,18 @@ fn run(inbox: mpsc::Receiver<Job>, outbox: mpsc::Sender<Done>) {
         parked = running.close().or(parked);
     }
     drop(parked);
+}
+
+/// The workgroup the device's IO thread is in (macOS): cpal keeps the device's CoreAudio id
+/// to itself but gives its UID, which CoreAudio translates back.
+fn io_workgroup(device: &cpal::Device) -> Option<Workgroup> {
+    #[cfg(target_os = "macos")]
+    return Workgroup::of_device(device.id().ok()?.id());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = device;
+        None
+    }
 }
 
 fn name_of(device: &cpal::Device) -> String {

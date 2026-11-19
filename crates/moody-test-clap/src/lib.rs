@@ -33,7 +33,8 @@
 //! contains `crash` or `hang`, makes loading the bundle kill the process or never return. The
 //! bundle name is what tests use, as it needs no change to the environment. One whose name
 //! contains `slow` takes `SLOW_MS` over its entry's `init` and over creating each plug-in, as
-//! big plug-ins take long to load.
+//! big plug-ins take long to load; one whose name contains `heavy` takes as long over saving
+//! its state.
 
 #![allow(non_upper_case_globals)]
 
@@ -214,6 +215,10 @@ fn dawdle() {
     }
 }
 
+/// A bundle whose name has `heavy` in it takes `SLOW_MS` over saving its state, as plug-ins
+/// with much to save do.
+static HEAVY: AtomicBool = AtomicBool::new(false);
+
 /// How many of `DESCRIPTORS` a bundle without editors offers: all but the last three.
 const WITHOUT_EDITORS: usize = 4;
 
@@ -292,6 +297,7 @@ unsafe extern "C" fn entry_init(path: *const c_char) -> bool {
     }
     EDITORS.store(name.contains("editor"), Ordering::Relaxed);
     SLOW.store(name.contains("slow"), Ordering::Relaxed);
+    HEAVY.store(name.contains("heavy"), Ordering::Relaxed);
     dawdle();
     true
 }
@@ -1162,6 +1168,9 @@ unsafe extern "C" fn state_save(p: *const clap_plugin, stream: *const clap_ostre
     unsafe {
         let plugin = this(p);
         plugin.check(true);
+        if HEAVY.load(Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(SLOW_MS));
+        }
         let mut bytes = STATE_MAGIC.to_vec();
         bytes.extend_from_slice(&plugin.gain().to_le_bytes());
         let mut done = 0;

@@ -32,6 +32,10 @@ pub struct Load {
     pub buffer: u32,
     /// Share of real time spent in the callback, 0 to 1.
     pub average: f64,
+    /// Seconds spent in the callback, and seconds of sound it was asked for: two readings
+    /// give the share of the time between them.
+    pub busy: f64,
+    pub played: f64,
     /// The slowest callback, seconds.
     pub worst: f64,
     pub xruns: u32,
@@ -76,6 +80,8 @@ impl Stats {
             callbacks: self.calls.load(Relaxed),
             buffer: self.max_frames.load(Relaxed),
             average: self.busy_ns.load(Relaxed) as f64 / audio_ns.max(1.0),
+            busy: self.busy_ns.load(Relaxed) as f64 / 1e9,
+            played: audio_ns / 1e9,
             worst: self.max_ns.load(Relaxed) as f64 / 1e9,
             xruns: self.xruns.load(Relaxed),
         }

@@ -1,0 +1,207 @@
+//! An audio workgroup: how macOS is told that threads work toward the deadline of an audio
+//! device's block, so that it keeps fast cores awake and fast for them. A device's IO thread
+//! is in the device's own workgroup; a thread elsewhere that works for the same block (the
+//! audio thread of a helper process that hosts a plug-in) runs markedly slower until it has
+//! joined it too. The engine reads the workgroup of the device it plays through and hands
+//! it on; who joins is not its business.
+//!
+//! macOS only (workgroups came with macOS 11). Elsewhere there is the type and never a
+//! value of it.
+
+use std::ffi::c_void;
+
+/// A workgroup, held (retained) for as long as this lives. Cloning it holds it once more.
+pub struct Workgroup(*mut c_void);
+
+// SAFETY: a workgroup object is made to be shared between the threads that join it, and
+// retaining and releasing one is thread-safe.
+unsafe impl Send for Workgroup {}
+unsafe impl Sync for Workgroup {}
+
+impl Workgroup {
+    /// The system's object (`os_workgroup_t`), for its own calls.
+    pub fn as_ptr(&self) -> *mut c_void {
+        self.0
+    }
+
+    /// Takes over a workgroup object that the caller holds a reference of.
+    ///
+    /// # Safety
+    /// `object` is an `os_workgroup_t` with a reference that is the caller's to give.
+    pub unsafe fn from_retained(object: *mut c_void) -> Option<Workgroup> {
+        (!object.is_null()).then_some(Workgroup(object))
+    }
+
+    /// Whether this is the same workgroup as `other`, not only one like it.
+    pub fn same(&self, other: &Workgroup) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl std::fmt::Debug for Workgroup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Workgroup({:p})", self.0)
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::Workgroup;
+    use std::ffi::{CString, c_char, c_void};
+
+    #[repr(C)]
+    struct Address {
+        selector: u32,
+        scope: u32,
+        element: u32,
+    }
+
+    const fn four(code: &[u8; 4]) -> u32 {
+        u32::from_be_bytes(*code)
+    }
+
+    const SYSTEM_OBJECT: u32 = 1;
+    const GLOBAL: u32 = four(b"glob");
+    const MAIN: u32 = 0;
+    /// `kAudioHardwarePropertyTranslateUIDToDevice`.
+    const UID_TO_DEVICE: u32 = four(b"uidd");
+    /// `kAudioDevicePropertyIOThreadOSWorkgroup`.
+    const IO_WORKGROUP: u32 = four(b"oswg");
+    const UTF8: u32 = 0x0800_0100;
+
+    #[link(name = "CoreAudio", kind = "framework")]
+    unsafe extern "C" {
+        fn AudioObjectGetPropertyData(
+            object: u32,
+            address: *const Address,
+            qualifier_size: u32,
+            qualifier: *const c_void,
+            size: *mut u32,
+            data: *mut c_void,
+        ) -> i32;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFStringCreateWithBytes(
+            allocator: *const c_void,
+            bytes: *const u8,
+            len: isize,
+            encoding: u32,
+            external: u8,
+        ) -> *const c_void;
+        fn CFRelease(object: *const c_void);
+    }
+
+    unsafe extern "C" {
+        fn os_retain(object: *mut c_void) -> *mut c_void;
+        fn os_release(object: *mut c_void);
+    }
+
+    /// `AudioWorkIntervalCreate`, where the system has it (macOS 11): looked up rather than
+    /// linked, so that Moody starts on a system without.
+    type Create = unsafe extern "C" fn(*const c_char, u32, *const c_void) -> *mut c_void;
+
+    impl Workgroup {
+        /// The IO workgroup of the audio device with this CoreAudio UID: the one its IO
+        /// thread is in while it runs. Asks CoreAudio; opens nothing.
+        pub(crate) fn of_device(uid: &str) -> Option<Workgroup> {
+            // SAFETY: CoreAudio's property calls with the sizes of what they are given; the
+            // string made here is released here.
+            unsafe {
+                let name = CFStringCreateWithBytes(std::ptr::null(), uid.as_ptr(), uid.len() as isize, UTF8, 0);
+                if name.is_null() {
+                    return None;
+                }
+                let address = Address { selector: UID_TO_DEVICE, scope: GLOBAL, element: MAIN };
+                let (mut device, mut size) = (0u32, size_of::<u32>() as u32);
+                let qualifier = &name as *const *const c_void as *const c_void;
+                let status = AudioObjectGetPropertyData(
+                    SYSTEM_OBJECT,
+                    &address,
+                    size_of::<*const c_void>() as u32,
+                    qualifier,
+                    &mut size,
+                    &mut device as *mut u32 as *mut c_void,
+                );
+                CFRelease(name);
+                if status != 0 || device == 0 {
+                    return None;
+                }
+                Workgroup::of_device_id(device)
+            }
+        }
+
+        /// The IO workgroup of a CoreAudio device.
+        pub(crate) fn of_device_id(device: u32) -> Option<Workgroup> {
+            let address = Address { selector: IO_WORKGROUP, scope: GLOBAL, element: MAIN };
+            let (mut group, mut size) = (std::ptr::null_mut::<c_void>(), size_of::<*mut c_void>() as u32);
+            // SAFETY: the property gives one object pointer, with a reference that is the
+            // caller's.
+            unsafe {
+                let status = AudioObjectGetPropertyData(
+                    device,
+                    &address,
+                    0,
+                    std::ptr::null(),
+                    &mut size,
+                    &mut group as *mut _ as *mut c_void,
+                );
+                if status != 0 {
+                    return None;
+                }
+                Workgroup::from_retained(group)
+            }
+        }
+
+        /// A workgroup that belongs to no device, as an app makes one for audio threads of
+        /// its own: for tests, which open no device. None on a system without workgroups.
+        pub fn without_device(name: &str) -> Option<Workgroup> {
+            /// `OS_CLOCK_MACH_ABSOLUTE_TIME`.
+            const MACH_ABSOLUTE_TIME: u32 = 32;
+            let name = CString::new(name).ok()?;
+            // SAFETY: a function of the system's looked up by its name, with the signature it
+            // has where it is there; the name lives for the call.
+            unsafe {
+                let create = libc::dlsym(libc::RTLD_DEFAULT, c"AudioWorkIntervalCreate".as_ptr());
+                if create.is_null() {
+                    return None;
+                }
+                let create = std::mem::transmute::<*mut c_void, Create>(create);
+                Workgroup::from_retained(create(name.as_ptr(), MACH_ABSOLUTE_TIME, std::ptr::null()))
+            }
+        }
+    }
+
+    impl Clone for Workgroup {
+        fn clone(&self) -> Workgroup {
+            // SAFETY: a live object, retained once more for the clone.
+            Workgroup(unsafe { os_retain(self.0) })
+        }
+    }
+
+    impl Drop for Workgroup {
+        fn drop(&mut self) {
+            // SAFETY: the reference this held.
+            unsafe { os_release(self.0) };
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod other {
+    use super::Workgroup;
+
+    impl Workgroup {
+        /// No workgroups on this system.
+        pub fn without_device(_: &str) -> Option<Workgroup> {
+            None
+        }
+    }
+
+    impl Clone for Workgroup {
+        fn clone(&self) -> Workgroup {
+            Workgroup(self.0)
+        }
+    }
+}
