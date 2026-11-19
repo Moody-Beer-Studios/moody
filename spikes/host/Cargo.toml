@@ -1,0 +1,36 @@
+[package]
+name = "moody-host-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Nothing here is new to the machine: every crate is one the workspace builds already.
+[dependencies]
+moody-plugins = { path = "../../crates/moody-plugins" }
+moody-dsp = { path = "../../crates/moody-dsp" }
+libc = "0.2"
+serde_json = "1"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
+    "NSApplication",
+    "NSAttributedString",
+    "NSBezierPath",
+    "NSBitmapImageRep",
+    "NSColor",
+    "NSFont",
+    "NSEvent",
+    "NSGraphics",
+    "NSImageRep",
+    "NSPanel",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSStringDrawing",
+    "NSView",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSAttributedString", "NSData", "NSDate", "NSDictionary", "NSGeometry", "NSRunLoop", "NSString"] }
+
+[profile.release]
+debug = 1
