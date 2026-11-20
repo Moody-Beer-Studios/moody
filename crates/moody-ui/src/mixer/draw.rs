@@ -7,7 +7,7 @@ impl App {
         let t = &self.theme;
         let zone = layout.zone;
         crate::panel::draw_ground(painter, t, zone, self.zone.grip.held());
-        let area = painter.with_clip_rect(layout.area.intersect(zone));
+        let area = crate::scroll::view(painter, layout.area.intersect(zone), crate::scroll::Axis::Across);
         let project = self.session.project();
         let flat: Vec<(&Track, usize)> = project.tracks_flat();
         let colour_of = |n: usize, track: &Track| track.props.colour.map_or(t.tracks[n % t.tracks.len()], |c| [c.0, c.1, c.2]);
@@ -19,7 +19,7 @@ impl App {
         }
         for strip in &layout.strips {
             match strip.track {
-                // A strip partly out of sight is left out, not cut.
+                // A strip at an edge is cut by it.
                 Some(_) if !strip.shown => {}
                 Some(id) => {
                     let Some(n) = flat.iter().position(|(track, _)| track.id == id) else { continue };

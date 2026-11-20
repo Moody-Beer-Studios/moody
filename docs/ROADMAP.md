@@ -543,8 +543,8 @@ track header has two lines (name, `M S R` and meter; then input, `F`, format and
 control, in rows of 46 points and up), and later controls are placed on line 2. A mixer
 strip gives up room in a fixed order (sends fold to a line, the EQ thumbnail goes, the fx
 list shrinks to two rows) and the fader keeps its least height, which makes the lower zone
-273 points at its least. Every lower-zone panel stays inside its room and scrolls by whole
-rows, guarded by `tests/it/zone.rs`; fx, EQ and monitor fx open in one column left of the
+273 points at its least. Every lower-zone panel stays inside its room and scrolls (by
+points, cutting what is at its edges), guarded by `tests/it/zone.rs`; fx, EQ and monitor fx open in one column left of the
 master. A click track has no arm button or input and is never recorded onto.
 
 **Done (render, N-3…N-5, N-7, N-8)**, on the simulated device and test plug-ins only:
@@ -590,9 +590,9 @@ Quit may end the process without the window being asked, leaving only a hidden `
 rendering to an exFAT stick; listening to dither, and the loudness readings against a
 meter one trusts; typing a long pattern.
 
-**Needs trying by hand (layout)**: scrolling that stops on whole strips and rows with a
-trackpad; the gap of up to a strip's width it leaves at the column; the two-line header
-in a long session, and at depth three where the format word gives way.
+**Needs trying by hand (layout)**: scrolling by points with a trackpad, in the lists of the
+lower zone, the settings window, the palette and the editor's rows; the two-line header in
+a long session, and at depth three where the format word gives way.
 
 **Done (which tracks are shown, T-8, T-10)**:
 

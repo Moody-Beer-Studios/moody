@@ -49,7 +49,8 @@ impl App {
         let reach_out =
             |pick: &dyn Fn(&(usize, usize, f32)) -> bool| groups.iter().filter(|g| pick(g)).map(|g| g.2).fold(0.0, f32::max);
         // Where each strip is along what scrolls, from the area's left edge: a strip's span
-        // starts where the one before it ends, so that scrolled to it, it is the first whole.
+        // starts where the one before it ends, so that revealed at the left, its group's
+        // edge comes with it.
         let mut lefts = Vec::new();
         let mut spans = Vec::new();
         let mut x = GAP;
@@ -73,7 +74,8 @@ impl App {
         for ((track, _), left) in flat.iter().zip(&lefts) {
             let x = area.left() + left - offset;
             let rect = Rect::from_min_max(pos2(x, top), pos2(x + STRIP_W, bottom));
-            let shown = rect.left() >= area.left() - 0.01 && rect.right() <= area.right() + 0.01;
+            // In sight, though an edge may cut it.
+            let shown = rect.right() > area.left() + 0.01 && rect.left() < area.right() - 0.01;
             strips.push(self.strip_layout(rect, Some(track), budget, shown));
         }
         let groups = groups
@@ -185,18 +187,8 @@ impl App {
         let Some((Some(track), _)) = self.mixer.open_fx.and_then(|fx| self.find_fx(fx)) else { return };
         let layout = self.mixer_layout_in(zone);
         let Some(n) = layout.strips.iter().position(|s| s.track == Some(track)) else { return };
-        if layout.strips[n].shown {
-            return;
-        }
         let spans = crate::scroll::Spans { spans: layout.spans.clone(), total: layout.content_w };
-        let room = layout.area.width();
         let (start, end) = layout.spans[n];
-        // Each place a scroll stops at, nearest first, until one shows the strip whole.
-        let mut stops: Vec<f32> = layout.spans.iter().map(|s| s.0).chain([0.0, spans.most(room)]).collect();
-        let now = spans.offset(room, self.mixer.scroll_x);
-        stops.sort_by(|a, b| (a - now).abs().total_cmp(&(b - now).abs()));
-        if let Some(stop) = stops.into_iter().find(|s| *s <= start + 0.01 && s + room >= end - 0.01 && *s <= spans.most(room)) {
-            self.mixer.scroll_x = stop;
-        }
+        self.mixer.scroll_x = spans.reveal(layout.area.width(), self.mixer.scroll_x, start, end);
     }
 }

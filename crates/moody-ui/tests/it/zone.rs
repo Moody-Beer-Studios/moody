@@ -119,7 +119,7 @@ fn every_panel_of_the_lower_zone_keeps_its_text_inside_the_zone_at_any_height() 
 }
 
 #[test]
-fn the_render_panel_with_many_sections_a_long_pattern_and_loud_files_keeps_to_its_room_and_scrolls_whole_columns() {
+fn the_render_panel_with_many_sections_a_long_pattern_and_loud_files_keeps_to_its_room_and_scrolls_across() {
     let mut rig = Rig::with_tracks("zone-render", &["one", "two"]);
     for (n, name) in ["Intro", "Verse one", "Pre-chorus", "Chorus that goes on and on", "Verse two", "Bridge", "Solo", "Outro"]
         .into_iter()
@@ -156,7 +156,7 @@ fn the_render_panel_with_many_sections_a_long_pattern_and_loud_files_keeps_to_it
     let panel = rig.app.render_layout().unwrap();
     let heads: Vec<String> = panel.columns.iter().flat_map(|(_, r)| rig.texts_in(*r)).collect();
     assert!(!heads.iter().any(|h| h.contains("marker")), "{heads:?}");
-    // Scrolled across, a column at a time: every head in sight is whole, none cut by an edge.
+    // Scrolled across by points: the heads at the edges are cut, and keep to the matrix.
     let first = panel.columns[0].0;
     let at = panel.cell(Source::Master, first).unwrap().center();
     for _ in 0..3 {
@@ -174,7 +174,7 @@ fn the_render_panel_with_many_sections_a_long_pattern_and_loud_files_keeps_to_it
     let panel = rig.app.render_layout().unwrap();
     assert_ne!(panel.columns[0].0, first, "it scrolled");
     for (_, head) in &panel.columns {
-        assert!(head.left() >= panel.matrix.left() && head.right() <= panel.matrix.right(), "{head:?} in {:?}", panel.matrix);
+        assert!(head.right() > panel.matrix.left() && head.left() < panel.matrix.right(), "{head:?} in {:?}", panel.matrix);
     }
     keeps_to_its_room(&mut rig, "the Render panel scrolled across");
     // While the pattern is typed, the tokens are listed over the names.

@@ -14,7 +14,7 @@ use crate::app::App;
 use crate::field::TextField;
 use crate::palette::Choice;
 use crate::panel::{self, Lower, SETTING_H};
-use crate::scroll::Spans;
+use crate::scroll::{self, Spans};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_engine::render::{
@@ -1018,7 +1018,7 @@ impl App {
         // The matrix: column heads along the top, row names down the left.
         let scope = self.render_scope("", "");
         let body_top = matrix.top() + HEAD_H;
-        // Whole rows and columns only: one an edge would cut is left out.
+        // The rows and columns in sight, those at an edge cut by it.
         let (sx, sy) = (self.render.scroll.x, self.render.scroll.y);
         let ranges = scope.ranges();
         let across = Spans::stacked(std::iter::repeat_n(COLUMN_W, ranges.len()), 0.0, 0.0);
@@ -1041,7 +1041,7 @@ impl App {
 
         // The settings: a row each, the buttons sharing its width; they scroll when the
         // zone is too short for them all.
-        let list = settings.shrink2(vec2(0.0, 4.0));
+        let list = settings_list(settings);
         let rows = setting_rows(&self.render.settings);
         let lines = Spans::stacked(std::iter::repeat_n(SETTING_H, rows.len() + 3), 0.0, 6.0);
         let places = lines.place(list.height(), self.render.settings_scroll);
@@ -1066,8 +1066,7 @@ impl App {
         }
         out.settings_h = lines.total;
 
-        // The output: the button, the names to be written, then the jobs; each list scrolls,
-        // a whole line at a time.
+        // The output: the button, the names to be written, then the jobs; each list scrolls.
         let o = output.shrink2(vec2(8.0, 6.0));
         out.render = Rect::from_min_size(o.min, vec2(o.width(), 24.0));
         let jobs = self.render.jobs.len();
@@ -1206,9 +1205,11 @@ impl App {
 
     fn render_press(&mut self, p: Pos2, layout: &RenderLayout) {
         let in_matrix = layout.matrix.contains(p);
+        // A row or column an edge cuts is clicked only where it is in sight.
+        let past_names = p.x > layout.matrix.left() + NAME_W;
         if in_matrix && p.y > layout.matrix.top() + HEAD_H {
             // A tick, or a row's name: the whole row.
-            if let Some((cell, _)) = layout.cells.iter().find(|(_, r)| r.expand(4.0).contains(p)) {
+            if let Some((cell, _)) = layout.cells.iter().find(|(_, r)| past_names && r.expand(4.0).contains(p)) {
                 if !self.render.ticks.remove(cell) {
                     self.render.ticks.insert(*cell);
                 }
@@ -1222,13 +1223,17 @@ impl App {
             }
             return;
         }
-        if in_matrix && let Some((range, _)) = layout.columns.iter().find(|(_, r)| r.contains(p)) {
+        if in_matrix
+            && past_names
+            && let Some((range, _)) = layout.columns.iter().find(|(_, r)| r.contains(p))
+        {
             let sources = self.render_scope("", "").sources();
             let cells: Vec<(Source, Range)> = sources.into_iter().map(|(source, _)| (source, *range)).collect();
             self.toggle_all(&cells);
             return;
         }
-        if let Some((control, _)) = layout.buttons.iter().find(|(_, r)| r.contains(p)) {
+        let in_settings = settings_list(layout.settings).contains(p);
+        if let Some((control, _)) = layout.buttons.iter().find(|(_, r)| in_settings && r.contains(p)) {
             let s = &mut self.render.settings;
             match *control {
                 Control::Format(f) => {
@@ -1246,7 +1251,7 @@ impl App {
             }
             return;
         }
-        if let Some((field, _)) = layout.fields.iter().find(|(_, r)| r.contains(p)) {
+        if let Some((field, _)) = layout.fields.iter().find(|(_, r)| in_settings && r.contains(p)) {
             if self.render.editing.as_ref().is_some_and(|(f, _)| f == field) {
                 return;
             }
@@ -1257,13 +1262,13 @@ impl App {
             self.render.editing = Some((*field, TextField::selected(text)));
             return;
         }
-        if layout.load.contains(p) {
+        if in_settings && layout.load.contains(p) {
             self.render.asking = Some(("render.load_preset", layout.load));
-        } else if layout.save.contains(p) {
+        } else if in_settings && layout.save.contains(p) {
             self.render.asking = Some(("render.save_preset", layout.save));
         } else if layout.render.contains(p) {
             self.run_command("render.start", Value::Null);
-        } else if !layout.jobs_area.contains(p) {
+        } else if !layout.jobs_list.contains(p) {
         } else if let Some((path, _)) = layout.files.iter().find(|(_, r)| r.contains(p)) {
             self.run_command("render.reveal", json!({ "path": path.to_string_lossy() }));
         } else if let Some(n) = layout.jobs.iter().position(|(_, c)| c.is_some_and(|c| c.contains(p))) {
@@ -1308,10 +1313,16 @@ impl App {
             let n = flat.iter().position(|(tr, _)| tr.id == id).unwrap_or(0);
             flat.get(n).and_then(|(tr, _)| tr.props.colour).map_or(t.tracks[n % t.tracks.len()], |c| [c.0, c.1, c.2])
         };
-        let heads =
-            painter.with_clip_rect(Rect::from_min_max(pos2(m.left() + NAME_W, m.top()), pos2(m.right(), m.top() + HEAD_H)));
-        let names =
-            painter.with_clip_rect(Rect::from_min_max(pos2(m.left(), m.top() + HEAD_H), pos2(m.left() + NAME_W, m.bottom())));
+        let heads = scroll::view(
+            painter,
+            Rect::from_min_max(pos2(m.left() + NAME_W, m.top()), pos2(m.right(), m.top() + HEAD_H)),
+            scroll::Axis::Across,
+        );
+        let names = scroll::view(
+            painter,
+            Rect::from_min_max(pos2(m.left(), m.top() + HEAD_H), pos2(m.left() + NAME_W, m.bottom())),
+            scroll::Axis::Down,
+        );
         let cells = painter.with_clip_rect(Rect::from_min_max(pos2(m.left() + NAME_W, m.top() + HEAD_H), m.max));
         let corner = Rect::from_min_size(m.min, vec2(NAME_W, HEAD_H));
         painter.text(pos2(corner.left() + 8.0, corner.center().y), Align2::LEFT_CENTER, "Source", small.clone(), t.faint);
@@ -1421,7 +1432,7 @@ impl App {
 
     fn draw_settings(&self, painter: &Painter, layout: &RenderLayout) {
         let t = &self.theme;
-        let painter = &painter.with_clip_rect(layout.settings);
+        let painter = &scroll::view(painter, settings_list(layout.settings), scroll::Axis::Down);
         let s = &self.render.settings;
         let label = |y: f32, text: &str| panel::setting_label(painter, t, layout.settings, y, text);
         let button = |r: Rect, text: &str, on: bool| panel::setting_button(painter, t, r, text, on);
@@ -1522,6 +1533,8 @@ impl App {
         };
         let into = crate::scroll::fitted(painter, head, small.clone(), ink, p.width());
         painter.galley(pos2(p.left(), p.top() + 6.0 - into.size().y * 0.5), into, ink);
+        let outer = painter;
+        let painter = &scroll::view(outer, layout.names_area, scroll::Axis::Down);
         for (n, r) in &layout.names {
             let (text, note, ink, font) = match preview.get(*n) {
                 Some(Ok(named)) => (named.name.clone(), named.note.clone(), t.text, &body),
@@ -1546,12 +1559,13 @@ impl App {
         }
         let a = layout.names_area;
         let track = Rect::from_min_max(pos2(a.right() + 3.0, a.top()), pos2(a.right() + 5.0, a.bottom()));
-        crate::scroll::draw_bar(painter, t, track, a.height(), layout.names_h, self.render.preview_scroll);
+        scroll::draw_bar(outer, t, track, a.height(), layout.names_h, self.render.preview_scroll);
 
         // The jobs, newest first: a bar each, and their files.
         let l = layout.jobs_list;
         let track = Rect::from_min_max(pos2(l.right() + 3.0, l.top()), pos2(l.right() + 5.0, l.bottom()));
-        crate::scroll::draw_bar(painter, t, track, l.height(), layout.jobs_h, self.render.jobs_scroll);
+        scroll::draw_bar(outer, t, track, l.height(), layout.jobs_h, self.render.jobs_scroll);
+        let painter = &scroll::view(outer, l, scroll::Axis::Down);
         let mut files = layout.files.iter();
         for (job_n, result_n, line) in &layout.job_lines {
             let job = &self.render.jobs[*job_n];
@@ -1631,4 +1645,9 @@ impl App {
             }
         }
     }
+}
+
+/// Where the settings' rows scroll within the settings' column.
+fn settings_list(settings: Rect) -> Rect {
+    settings.shrink2(vec2(0.0, 4.0))
 }

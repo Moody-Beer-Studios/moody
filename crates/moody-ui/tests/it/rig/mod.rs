@@ -1141,9 +1141,10 @@ impl Rig {
     /// is drawn in cuts. Empty when every panel kept to its room.
     pub fn texts_cut_in_lower_zone(&self) -> Vec<String> {
         let zone = self.app.lower_zone().expect("the lower zone is not shown");
+        let views = moody_ui::scrolled_views(&self.ctx);
         let mut cut = Vec::new();
         for clipped in &self.output.shapes {
-            cut_texts(&clipped.shape, clipped.clip_rect, zone, &mut cut);
+            cut_texts(&clipped.shape, clipped.clip_rect, zone, &views, &mut cut);
         }
         cut
     }
@@ -1157,14 +1158,57 @@ impl Rig {
     }
 }
 
-fn cut_texts(shape: &egui::Shape, clip: egui::Rect, zone: egui::Rect, cut: &mut Vec<String>) {
+/// Whether `rect`, drawn clipped to `clip`, is cut only where a list scrolls: at an edge
+/// of a scrolled view along the way it scrolls, which `clip` shares.
+fn cut_by_scrolling(rect: egui::Rect, clip: egui::Rect, views: &[(egui::Rect, moody_ui::Axis)]) -> bool {
+    views.iter().any(|(view, axis)| {
+        if !view.expand(1.0).contains_rect(clip) {
+            return false;
+        }
+        // The clip, open past each edge it shares with the view along the way it scrolls.
+        let mut open = clip;
+        let near = |a: f32, b: f32| (a - b).abs() <= 1.0;
+        match axis {
+            moody_ui::Axis::Down => {
+                if near(clip.top(), view.top()) {
+                    open.min.y = f32::NEG_INFINITY;
+                }
+                if near(clip.bottom(), view.bottom()) {
+                    open.max.y = f32::INFINITY;
+                }
+            }
+            moody_ui::Axis::Across => {
+                if near(clip.left(), view.left()) {
+                    open.min.x = f32::NEG_INFINITY;
+                }
+                if near(clip.right(), view.right()) {
+                    open.max.x = f32::INFINITY;
+                }
+            }
+        }
+        open.expand(1.0).contains_rect(rect)
+    })
+}
+
+fn cut_texts(
+    shape: &egui::Shape,
+    clip: egui::Rect,
+    zone: egui::Rect,
+    views: &[(egui::Rect, moody_ui::Axis)],
+    cut: &mut Vec<String>,
+) {
     match shape {
-        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| cut_texts(shape, clip, zone, cut)),
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| cut_texts(shape, clip, zone, views, cut)),
         egui::Shape::Text(text) => {
             let rect = text.visual_bounding_rect();
             let words = text.galley.text();
-            // Wholly clipped away is not drawn; a point of slack for antialiasing.
-            if words.trim().is_empty() || !rect.intersects(clip) || !zone.contains(rect.min) {
+            // Wholly clipped away is not drawn; a point of slack for antialiasing. A line a
+            // scrolled list cuts at its edge is as it should be.
+            if words.trim().is_empty()
+                || !rect.intersects(clip)
+                || !zone.contains(rect.intersect(clip).min)
+                || (!clip.expand(1.0).contains_rect(rect) && cut_by_scrolling(rect, clip, views))
+            {
                 return;
             }
             if !zone.expand(1.0).contains_rect(rect) {

@@ -61,6 +61,7 @@ pub use meter::MeterReading;
 pub use mixer::{MixerLayout, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos, value_rect};
 pub use relink::How;
 pub use render::{Control, Field, Named, RenderLayout};
+pub use scroll::{Axis, scrolled_views};
 pub use settingswindow::{Place, PlaceTab, SettingsLayout, SettingsRow};
 pub use timeline::{AutoRowLayout, HeaderLayout};
 

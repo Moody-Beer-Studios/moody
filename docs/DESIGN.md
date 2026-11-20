@@ -62,9 +62,11 @@ One window, four zones. See the *Arrange* artboard.
   a list that does not fit — the mixer's strips and fx panels, Render's matrix, settings,
   names and jobs, the Click panel's bars, the Media panel's
   files — scrolls under the wheel or a trackpad, with a thin bar that says where it is.
-  All of them scroll the same way (`scroll.rs`): a whole line, strip or bar at a time. The
-  scroll stops at the start of the line nearest, or as far as it goes so that the last is
-  whole; one that an edge would cut is left out, neither drawn nor clickable. Text too long
+  All of them scroll the same way (`scroll.rs`): by points, as far as the wheel or the
+  fingers move them, which on a trackpad is smooth and shows where one is along the way.
+  A line, strip or bar at an edge is cut by it, and only the part of it in sight can be
+  clicked; the scroll ends with the last whole at the far edge. (The fx slots inside a
+  strip are the exception: a few rows that step a row at a time beside their "N more".) Text too long
   for its room ends in "…" rather than being cut mid-glyph. The window tests hold every
   panel to this with realistic content at the default height and at the least
   (`tests/it/zone.rs`, `Rig::texts_cut_in_lower_zone`).
@@ -1295,7 +1297,8 @@ All editing is non-destructive: items are windows onto immutable source files.
   its snap grid following the editor's own zoom, `⌘` suspending snap) with a zoom and
   scroll of its own, not linked to the timeline's; the wheel and pinch work as there
   (`⇧` wheel sideways, `⌘` wheel or pinch zooms time at the pointer, `⌥⌘` wheel or `⌥`
-  pinch the rows' height). Rows scroll a whole row at a time, with a thin bar on the right.
+  pinch the rows' height). Rows scroll by points as the lists of §3 do, with a thin bar on
+  the right.
   The ruler places the playhead; the playhead is drawn through the notes and velocities
   and pages the view as the timeline does: while playing, and stopped when the playhead
   is moved out of sight. Scrolling the playhead out of sight leaves the view where it was
@@ -1714,7 +1717,7 @@ and scroll: no panel is ever drawn over a strip. The strip whose fx was opened i
 scrolled into sight beside it, and the column's head names the fx and whose it is (the
 track, the master or the monitor), as it no longer stands beside its strip. It is as wide
 as a parameter list (196 points), wider for a built-in whose picture wants the room (an
-EQ or analyser 360). Its rows scroll, a whole row at a time; in a short zone a built-in's
+EQ or analyser 360). Its rows scroll by points; in a short zone a built-in's
 picture gets shorter before its rows go out of sight.
 
 **Inline parameters.** A click on an fx's name opens its panel in the detail column: a row
@@ -1879,8 +1882,9 @@ off by default.
   (*Appearance*, *Timeline*, *Recording*, *Files*), then *Audio*, *Keys* and *Project*. A
   click shows one, Tab goes to the next and `⇧Tab` to the one before, round and round. The
   list at the right starts with the place's heading, which says whose it is and where it is
-  kept. `↑` `↓` move the highlight, and a list longer than the window scrolls by whole
-  lines as the lower zone's lists do (§3).
+  kept. `↑` `↓` move the highlight, and a list longer than the window scrolls by points as
+  the lower zone's lists do (§3), the least way that shows the highlight whole. The
+  palette's list scrolls the same way.
   - **The search** field has the focus when the window opens and goes across every place:
     with text in it the list shows what was found in each place under that place's
     heading, in the order of the column, and the column says beside each place how many

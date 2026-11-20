@@ -1,10 +1,42 @@
-//! Scrolling in the lower zone (DESIGN §3). Every panel lays out inside the rect it is
-//! given, and a list that does not fit scrolls under the wheel or a trackpad, a whole line
-//! (or strip, or bar) at a time: what is shown is never cut in half at an edge, and what is
-//! not shown cannot be clicked. One way for every panel, so that they all feel the same.
+//! Scrolling in the lower zone and the windows over it (DESIGN §3). Every panel lays out
+//! inside the rect it is given, and a list that does not fit scrolls under the wheel or a
+//! trackpad by points, as far as the fingers move it: a line at an edge is cut by it, and
+//! what is out of sight cannot be clicked. One way for every panel, so that they all feel
+//! the same.
 
 use crate::theme::Theme;
 use eframe::egui::{self, Painter, Rect, Vec2, pos2};
+
+/// Which way a view scrolls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axis {
+    Across,
+    Down,
+}
+
+fn views_id() -> egui::Id {
+    egui::Id::unique("moody-scrolled-views")
+}
+
+/// Forgets the views of the frame before, at the start of a frame.
+pub(crate) fn new_frame(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp::<Vec<(Rect, Axis)>>(views_id(), Vec::new()));
+}
+
+/// `painter` clipped to `rect`, a view that scrolls along `axis`. The views of the frame
+/// are kept, so that a test can tell a line cut by scrolling from one cut by a panel too
+/// small for it.
+pub(crate) fn view(painter: &Painter, rect: Rect, axis: Axis) -> Painter {
+    let clipped = painter.with_clip_rect(rect);
+    let clip = clipped.clip_rect();
+    painter.ctx().data_mut(|d| d.get_temp_mut_or_default::<Vec<(Rect, Axis)>>(views_id()).push((clip, axis)));
+    clipped
+}
+
+/// The views that scrolled lists were drawn in during the last frame, clipped as drawn.
+pub fn scrolled_views(ctx: &egui::Context) -> Vec<(Rect, Axis)> {
+    ctx.data(|d| d.get_temp::<Vec<(Rect, Axis)>>(views_id())).unwrap_or_default()
+}
 
 /// What the wheel and the trackpad moved in `events`, in points, as egui gives it: positive
 /// is towards the top or the left of what scrolls.
@@ -48,29 +80,28 @@ impl Spans {
         (self.total - room).max(0.0)
     }
 
-    /// Where it is drawn from when scrolled by `scroll` in a view `room` long: at the start
-    /// of the line nearest, so that the first line is whole, or as far as it goes, so that
-    /// the last is.
+    /// Where it is drawn from when scrolled by `scroll` in a view `room` long: no further
+    /// than the last line's end at the view's end.
     pub fn offset(&self, room: f32, scroll: f32) -> f32 {
-        let most = self.most(room);
-        let scroll = scroll.clamp(0.0, most);
-        let mut best = most;
-        for start in self.spans.iter().map(|s| s.0).chain([0.0]).filter(|s| *s <= most) {
-            if (start - scroll).abs() < (best - scroll).abs() {
-                best = start;
-            }
-        }
-        best
+        scroll.clamp(0.0, self.most(room))
     }
 
     /// Where each line is in a view `room` long scrolled by `scroll`, counted from the
-    /// view's start; None for one that is not wholly in sight.
+    /// view's start; None for one wholly out of sight. One at an edge is cut by it.
     pub fn place(&self, room: f32, scroll: f32) -> Vec<Option<f32>> {
         let offset = self.offset(room, scroll);
         self.spans
             .iter()
-            .map(|(start, end)| (*start >= offset - 0.01 && *end <= offset + room + 0.01).then_some(start - offset))
+            .map(|(start, end)| (*end > offset + 0.01 && *start < offset + room - 0.01).then_some(start - offset))
             .collect()
+    }
+
+    /// The scroll nearest to `scroll` at which the stretch from `start` to `end` is wholly
+    /// in sight, or starts the view when it is longer than `room`.
+    pub fn reveal(&self, room: f32, scroll: f32, start: f32, end: f32) -> f32 {
+        let scroll = self.offset(room, scroll);
+        let scroll = if end > scroll + room { end - room } else { scroll };
+        self.offset(room, scroll.min(start))
     }
 }
 
@@ -112,18 +143,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_scrolled_list_shows_whole_lines_and_its_last_at_the_end() {
+    fn a_scrolled_list_moves_by_points_and_cuts_the_lines_at_its_edges() {
         let lines = Spans::stacked([20.0; 10], 0.0, 0.0);
         assert_eq!(lines.most(50.0), 150.0);
-        // Two whole lines fit in 50; the third would be cut and is left out.
-        let shown: Vec<bool> = lines.place(50.0, 0.0).iter().map(Option::is_some).collect();
-        assert_eq!(shown.iter().filter(|s| **s).count(), 2);
-        // Scrolled 25, the list starts at the nearest line, the second.
-        assert_eq!(lines.offset(50.0, 25.0), 20.0);
-        assert_eq!(lines.place(50.0, 25.0)[1], Some(0.0));
+        // Two whole lines and half of the third fit in 50.
+        let shown: Vec<Option<f32>> = lines.place(50.0, 0.0);
+        assert_eq!(shown[..4], [Some(0.0), Some(20.0), Some(40.0), None]);
+        // Scrolled 25, the second line is cut at the top, the fourth at the foot.
+        let shown = lines.place(50.0, 25.0);
+        assert_eq!(shown[..5], [None, Some(-5.0), Some(15.0), Some(35.0), None]);
         // As far as it goes, the last line is whole at the foot.
         let end = lines.place(50.0, 1000.0);
         assert_eq!(end[9], Some(30.0));
-        assert_eq!(end[7], None, "cut at the top");
+        assert_eq!(end[7], Some(-10.0), "cut at the top");
+        assert_eq!(end[6], None);
+        // Revealing a line moves the least: down to show it at the foot, up at the top.
+        assert_eq!(lines.reveal(50.0, 0.0, 80.0, 100.0), 50.0);
+        assert_eq!(lines.reveal(50.0, 60.0, 20.0, 40.0), 20.0);
+        assert_eq!(lines.reveal(50.0, 25.0, 40.0, 60.0), 25.0, "already in sight");
     }
 }

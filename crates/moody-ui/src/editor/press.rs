@@ -856,8 +856,7 @@ impl App {
             }
         }
         if changed {
-            let most = layout.total_rows.saturating_sub(layout.rows.len().max(1)) as f32;
-            self.editor.top = self.editor.top.clamp(0.0, most);
+            self.editor.top = self.editor.top.clamp(0.0, layout.most_top());
         }
     }
 
@@ -873,7 +872,7 @@ impl App {
     /// Zooms the rows' height, keeping the row under `y` where it is.
     fn zoom_rows(&mut self, layout: &EditorLayout, factor: f32, y: f32) -> bool {
         let down = (y - layout.notes.top()).max(0.0);
-        let row = self.editor.top.floor() + down / layout.row_h;
+        let row = layout.top + down / layout.row_h;
         let h = (layout.row_h * factor).clamp(super::MIN_ROW, super::MAX_ROW);
         if layout.drums {
             self.editor.drum_row = h;

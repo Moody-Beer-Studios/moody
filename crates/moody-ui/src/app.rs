@@ -2930,6 +2930,7 @@ impl App {
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = &ui.ctx().clone();
         let frame_start = Instant::now();
+        crate::scroll::new_frame(ctx);
         if std::mem::take(&mut self.visuals_stale) {
             ctx.set_visuals(self.theme.visuals());
         }

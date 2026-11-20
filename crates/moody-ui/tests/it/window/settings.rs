@@ -376,37 +376,43 @@ fn a_change_made_in_the_files_shows_in_the_open_settings_window() {
 }
 
 #[test]
-fn a_list_longer_than_the_settings_window_scrolls_by_whole_lines_and_keeps_the_highlight_in_sight() {
+fn a_list_longer_than_the_settings_window_scrolls_by_points_and_keeps_the_highlight_in_sight() {
     let mut rig = Rig::new("settings-window-scroll");
     rig.key(Key::Comma, CMD);
     show(&mut rig, "Keys");
-    let whole = |rig: &Rig| {
+    // The lines in sight, each only as much of it as is in sight: all that can be clicked.
+    let rows = |rig: &Rig| {
         let layout = rig.app.settings_layout().unwrap();
         assert!(layout.rows.len() < layout.found.len());
-        assert!(layout.rows.iter().all(|row| layout.frame.contains_rect(row.rect)), "a line is cut");
-        (layout.rows[0].index, layout.rows[layout.rows.len() - 1].index)
+        assert!(layout.rows.iter().all(|row| layout.frame.contains_rect(row.rect)), "a line is clickable out of sight");
+        layout.rows.clone()
     };
-    let (first, last) = whole(&rig);
-    assert_eq!(first, 0);
-    // The highlight walks out of sight: the list follows it.
+    let shown = rows(&rig);
+    assert_eq!(shown[0].index, 0);
+    let line_h = shown[0].rect.height();
+    let last = shown.iter().rev().find(|row| row.rect.height() > line_h - 0.5).unwrap().index;
+    // The highlight walks out of sight: the list follows it, as little as shows it whole at
+    // the foot.
     for _ in 0..=last {
         rig.key(Key::ArrowDown, NONE);
     }
-    let (first, foot) = whole(&rig);
-    assert!(first <= last + 1 && foot > last, "{first} to {foot}");
-    assert!(heads(&rig).is_empty(), "the heading scrolls away with the lines");
-    // The wheel moves it on, and what is scrolled away cannot be clicked.
+    let shown = rows(&rig);
+    let foot = shown.last().unwrap();
+    assert_eq!(foot.index, last + 1, "the highlighted line is the last in sight");
+    assert!((foot.rect.height() - line_h).abs() < 0.5, "and whole: {:?}", foot.rect);
+    // The wheel moves it on by as much as it turned: a line at the top is cut.
     let frame = rig.app.settings_layout().unwrap().frame;
     let event = Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
-        delta: vec2(0.0, -300.0),
+        delta: vec2(0.0, -310.0),
         modifiers: NONE,
         phase: egui::TouchPhase::Move,
         source: egui::MouseWheelSource::Wheel,
     };
     rig.frame(vec![Event::PointerMoved(frame.center()), event], NONE);
-    let (first, _) = whole(&rig);
-    assert!(first > 5, "{first}");
+    let shown = rows(&rig);
+    assert!(shown[0].index > 5, "{}", shown[0].index);
+    assert!(shown.iter().any(|row| row.rect.height() < line_h - 0.5), "no line is cut by an edge");
     let scroll_y = rig.app.layout().scroll_y;
     assert_eq!(scroll_y, 0.0, "the timeline under the window does not scroll");
 }

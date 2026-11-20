@@ -1070,8 +1070,7 @@ impl App {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
 
-        // A heading over each place's lines, each as tall as it needs, scrolled a whole
-        // line at a time.
+        // A heading over each place's lines, each as tall as it needs, scrolled by points.
         let mut blocks = Vec::new();
         if !searching {
             blocks.push(Block::Head(window.place));
@@ -1113,19 +1112,16 @@ impl App {
             if at > 0 && matches!(blocks[at - 1], Block::Head(_)) {
                 start = spans.spans[at - 1].0;
             }
-            let offset = spans.offset(room, window.scroll);
-            if start < offset {
-                window.scroll = start;
-            } else if end > offset + room {
-                // The first line from which the highlighted one is whole at the foot.
-                window.scroll = spans.spans.iter().map(|span| span.0).find(|from| end - from <= room).unwrap_or(start);
-            }
+            window.scroll = spans.reveal(room, window.scroll, start, end);
         }
         let binding = match &window.mode {
             Mode::Bind { entry, .. } => Some(entry.id),
             _ => None,
         };
         let (mut rows, mut heads) = (Vec::new(), Vec::new());
+        // The lines are cut by the list's edges, and only what is in sight of one is clicked.
+        let outer = painter.clone();
+        let painter = scroll::view(&outer, list, scroll::Axis::Down);
         for (b, place) in spans.place(room, window.scroll).into_iter().enumerate() {
             let Some(y) = place else { continue };
             let rect =
@@ -1143,7 +1139,7 @@ impl App {
                         t.text,
                     );
                     painter.text(pos2(left + 6.0, rect.top() + 43.0), Align2::LEFT_CENTER, place.kept(), small.clone(), t.dim);
-                    heads.push((place, rect));
+                    heads.push((place, rect.intersect(list)));
                     continue;
                 }
                 Block::Group(name) => {
@@ -1314,7 +1310,7 @@ impl App {
                 place: line.place,
                 id: line.id,
                 index: n,
-                rect,
+                rect: rect.intersect(list),
                 value: line.value.clone(),
                 control,
                 choices,
@@ -1323,6 +1319,7 @@ impl App {
                 remove,
             });
         }
+        let painter = outer;
         if lines.is_empty() && searching {
             painter.text(list.center(), Align2::CENTER_CENTER, "Nothing matches", body.clone(), t.faint);
         }
@@ -1364,7 +1361,7 @@ impl App {
         }
 
         // The open list of choices, over the lines, under the value it is of; it scrolls
-        // by whole lines when it is longer than the window has room for.
+        // when it is longer than the window has room for.
         let mut menu = Vec::new();
         window.menu.clear();
         let mut gone = false;
@@ -1385,17 +1382,14 @@ impl App {
                     if std::mem::take(reveal)
                         && let Some((start, end)) = spans.spans.get(*at).copied()
                     {
-                        let offset = spans.offset(room, *scroll);
-                        if start < offset {
-                            *scroll = start;
-                        } else if end > offset + room {
-                            *scroll = end - room;
-                        }
+                        *scroll = spans.reveal(room, *scroll, start, end);
                     }
                     let top = (row.control.bottom() + 3.0).min(list.bottom() - room - 14.0).max(list.top() + 4.0);
                     let ground = Rect::from_min_size(pos2(row.control.right() - width, top), vec2(width, room + 8.0));
                     painter.rect_filled(ground, 6.0, t.bg);
                     painter.rect_stroke(ground, 6.0, Stroke::new(1.0, t.faint), egui::StrokeKind::Outside);
+                    let view = Rect::from_min_size(ground.min + vec2(0.0, 4.0), vec2(width, room));
+                    let painter = scroll::view(&painter, view, scroll::Axis::Down);
                     for (n, place) in spans.place(room, *scroll).into_iter().enumerate() {
                         let Some(y) = place else { continue };
                         let rect =
@@ -1418,8 +1412,8 @@ impl App {
                         let title =
                             scroll::fitted(&painter, &choice.title, body.clone(), t.text, note.left() - 8.0 - rect.left() - 18.0);
                         painter.galley(pos2(rect.left() + 18.0, rect.center().y - title.size().y * 0.5), title, t.text);
-                        menu.push((rect, choice.title.clone()));
-                        window.menu.push((rect, n));
+                        menu.push((rect.intersect(view), choice.title.clone()));
+                        window.menu.push((rect.intersect(view), n));
                     }
                     let track = Rect::from_min_max(pos2(ground.right() - 4.0, ground.top() + 4.0), ground.max - vec2(2.0, 4.0));
                     scroll::draw_bar(&painter, &t, track, room, spans.total, spans.offset(room, *scroll));

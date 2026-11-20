@@ -172,7 +172,7 @@ impl App {
         let first = tempo.bar_at_secs(region.start).floor().max(0.0) as u32;
         let end = tempo.bar_at_secs(region.end()).ceil().max(first as f64 + 1.0) as u32;
         let strip = out.strip;
-        // Whole bars only: one an edge would cut is left out, and the scroll stops at bars.
+        // The bars in sight, those at an edge cut by it.
         let widths = self.click_bar_widths();
         let spans = Spans::stacked(widths.iter().copied(), 0.0, BAR_GAP);
         let places = spans.place(strip.width(), self.click.scroll);
@@ -258,7 +258,7 @@ impl App {
         let icon = if self.zone.grip.held() || over.is_some_and(|p| layout.grip.contains(p)) {
             Some(CursorIcon::ResizeVertical)
         } else if self.click.paint.is_some()
-            || over.is_some_and(|p| layout.bars.iter().any(|b| b.cells.iter().any(|c| c.contains(p))))
+            || over.is_some_and(|p| layout.strip.contains(p) && layout.bars.iter().any(|b| b.cells.iter().any(|c| c.contains(p))))
         {
             Some(CursorIcon::PointingHand)
         } else {
@@ -298,7 +298,7 @@ impl App {
             let changed = ClickPattern { subdivision: *split, accents, ..pattern.clone() };
             return self.act("click.set_pattern", region_args(&changed));
         }
-        let Some(bar) = layout.bars.iter().find(|b| b.rect.contains(p)) else { return };
+        let Some(bar) = layout.bars.iter().find(|b| b.rect.intersect(layout.strip).contains(p)) else { return };
         let at_bar = bar.bar + 1;
         if bar.head.contains(p) {
             if self.click.head_click.second(bar.bar, now) {
@@ -402,7 +402,7 @@ impl App {
         let bar = Rect::from_min_max(pos2(s.left() + 4.0, s.bottom() + 3.0), pos2(s.right() - 4.0, s.bottom() + 5.0));
         crate::scroll::draw_bar(painter, t, bar, s.width(), spans.total, self.click.scroll);
 
-        let strip = painter.with_clip_rect(layout.strip);
+        let strip = crate::scroll::view(painter, layout.strip, crate::scroll::Axis::Across);
         let cursor_bar = tempo.bar_at_secs(self.cursor()).floor().max(0.0) as u32;
         for bar in &layout.bars {
             let here = bar.bar == cursor_bar;

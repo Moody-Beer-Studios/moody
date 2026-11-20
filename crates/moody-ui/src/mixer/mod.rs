@@ -224,8 +224,8 @@ pub struct StripLayout {
     pub meter: Rect,
     pub level: Rect,
     pub name: Rect,
-    /// Whether it is wholly in sight: a track's strip partly scrolled out of the area is
-    /// neither drawn nor pressed.
+    /// Whether any of it is in sight: a track's strip scrolled out of the area is neither
+    /// drawn nor pressed, and one at the area's edge is cut by it.
     pub shown: bool,
 }
 
@@ -300,9 +300,9 @@ impl MixerLayout {
         self.strips.iter().find(|s| s.track == track)
     }
 
-    /// The strip under `p`: the master's, or a track's that is in sight.
+    /// The strip under `p`: the master's, or the part of a track's that is in sight.
     fn strip_at(&self, p: Pos2) -> Option<&StripLayout> {
-        self.strips.iter().find(|s| s.rect.contains(p) && s.shown)
+        self.strips.iter().find(|s| s.rect.contains(p) && s.shown && (s.track.is_none() || self.area.contains(p)))
     }
 
     /// The top edge of the zone, which is dragged to resize it.

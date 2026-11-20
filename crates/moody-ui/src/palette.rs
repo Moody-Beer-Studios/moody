@@ -46,11 +46,9 @@ impl Choice {
 
 pub(crate) struct Palette {
     query: TextField,
-    /// The highlighted match, and the first one shown.
+    /// The highlighted match, and how far the list is scrolled, in points.
     selected: usize,
-    top: usize,
-    /// What the wheel has turned that is not yet a whole line.
-    wheel: f32,
+    scroll: f32,
     mode: Mode,
     /// What the palette has to say about the last thing done in it.
     note: String,
@@ -134,8 +132,7 @@ impl App {
         self.palette = Some(Palette {
             query: TextField::default(),
             selected: 0,
-            top: 0,
-            wheel: 0.0,
+            scroll: 0.0,
             mode: Mode::Search,
             note: String::new(),
             rows: Vec::new(),
@@ -470,9 +467,10 @@ impl App {
             Mode::Choose { .. } => chosen.len(),
             _ => 0,
         };
-        // The wheel scrolls a long list a line at a time; the highlight stays in sight.
-        palette.wheel -= ctx.input(|i| {
-            let lines = i.events.iter().filter_map(|event| match event {
+        // The wheel scrolls a long list by points; the highlight stays among the lines
+        // wholly in sight.
+        let turned = ctx.input(|i| {
+            let points = i.events.iter().filter_map(|event| match event {
                 egui::Event::MouseWheel { unit, delta, .. } => Some(match unit {
                     egui::MouseWheelUnit::Point => delta.y,
                     egui::MouseWheelUnit::Line => delta.y * ROW_H,
@@ -480,22 +478,28 @@ impl App {
                 }),
                 _ => None,
             });
-            lines.sum::<f32>()
+            points.sum::<f32>()
         });
-        let turned = (palette.wheel / ROW_H).trunc();
-        palette.wheel -= turned * ROW_H;
+        let room = ROW_H * ROWS as f32;
+        let most = ROW_H * count.saturating_sub(ROWS) as f32;
         if turned != 0.0 {
-            let last = count.saturating_sub(ROWS) as f32;
-            palette.top = (palette.top as f32 + turned).clamp(0.0, last) as usize;
-            palette.selected = palette.selected.clamp(palette.top, palette.top + ROWS - 1).min(count.saturating_sub(1));
+            palette.scroll = (palette.scroll - turned).clamp(0.0, most);
+            let first = (palette.scroll / ROW_H - 0.01).ceil().max(0.0) as usize;
+            let last = ((palette.scroll + room) / ROW_H + 0.01).floor() as usize;
+            palette.selected = palette.selected.clamp(first, last.saturating_sub(1).max(first)).min(count.saturating_sub(1));
         }
-        palette.top = palette.top.min(palette.selected).max((palette.selected + 1).saturating_sub(ROWS));
+        let at = palette.selected as f32 * ROW_H;
+        palette.scroll = palette.scroll.min(at).max(at + ROW_H - room).clamp(0.0, most);
+        // The first match in sight, and how much of it the top of the list cuts.
+        let top_n = (palette.scroll / ROW_H).floor() as usize;
+        let cut = palette.scroll - top_n as f32 * ROW_H;
         let lines = match &palette.mode {
-            Mode::Search => found.len().saturating_sub(palette.top).min(ROWS),
-            Mode::Choose { .. } => chosen.len().saturating_sub(palette.top).min(ROWS),
+            Mode::Search => found.len().saturating_sub(top_n).min(ROWS + 1),
+            Mode::Choose { .. } => chosen.len().saturating_sub(top_n).min(ROWS + 1),
             Mode::Options { entry, .. } => entry.params.len(),
             Mode::Bind { .. } => 0,
         };
+        let scrolled = matches!(palette.mode, Mode::Search | Mode::Choose { .. });
         let width = WIDTH.min(screen.width() - 16.0);
         let (left, top) = (screen.center().x - width * 0.5, screen.top() + (screen.height() * 0.14).max(48.0));
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("palette")));
@@ -526,13 +530,20 @@ impl App {
                 _ => ROW_H,
             })
             .collect();
-        let frame = Rect::from_min_size(pos2(left, top), vec2(width, QUERY_H + heights.iter().sum::<f32>() + HINT_H));
-        let mut y = top + QUERY_H;
+        // A scrolled list is as tall as the lines it shows whole, those at its edges cut.
+        let list_h = match scrolled {
+            true => ROW_H * count.min(ROWS) as f32,
+            false => heights.iter().sum::<f32>(),
+        };
+        let frame = Rect::from_min_size(pos2(left, top), vec2(width, QUERY_H + list_h + HINT_H));
+        let list = Rect::from_min_size(pos2(left, top + QUERY_H), vec2(width, list_h));
+        let mut y = list.top() - if scrolled { cut } else { 0.0 };
         palette.rows = (heights.iter())
             .map(|h| {
                 y += h;
                 Rect::from_min_size(pos2(left, y - h), vec2(width, *h))
             })
+            .filter(|row| row.intersects(list))
             .collect();
         palette.frame = frame;
 
@@ -541,11 +552,11 @@ impl App {
             if !frame.contains(p) {
                 return;
             }
-            let row = palette.rows.iter().position(|row| row.contains(p));
+            let row = palette.rows.iter().position(|row| row.intersect(list).contains(p));
             match (&mut palette.mode, row) {
                 (Mode::Options { field, .. }, Some(row)) => *field = row,
                 (Mode::Search, Some(row)) => {
-                    palette.selected = palette.top + row;
+                    palette.selected = top_n + row;
                     let entry = found[palette.selected];
                     if !self.choose(&mut palette, entry) {
                         return;
@@ -553,7 +564,7 @@ impl App {
                 }
                 (Mode::Choose { entry, given, param, choices, .. }, Some(row)) => {
                     let mut args = given.clone();
-                    args[*param] = json!(choices[chosen[palette.top + row]].value);
+                    args[*param] = json!(choices[chosen[top_n + row]].value);
                     let entry = *entry;
                     self.run_from_palette(entry, args);
                     return;
@@ -566,6 +577,10 @@ impl App {
         painter.rect_filled(frame, 8.0, t.panel);
         painter.rect_stroke(frame, 8.0, Stroke::new(1.0, t.line), egui::StrokeKind::Outside);
         let painter = painter.with_clip_rect(frame);
+        // The lines of a scrolled list are cut by its edges.
+        let rows = crate::scroll::view(&painter, list, crate::scroll::Axis::Down);
+        let row_text =
+            |at: egui::Pos2, align: Align2, text: &str, font: FontId, colour: Color32| rows.text(at, align, text, font, colour);
         let text = |at: egui::Pos2, align: Align2, text: &str, font: FontId, colour: Color32| {
             painter.text(at, align, text, font, colour)
         };
@@ -586,7 +601,8 @@ impl App {
                     let typed = text(head, Align2::LEFT_CENTER, palette.query.text(), font.clone(), t.text);
                     caret(typed.left() + palette.query.caret_offset(&painter, &font) + 1.0, typed);
                 }
-                for (row, entry) in palette.rows.iter().zip(&found[palette.top..]) {
+                for (row, entry) in palette.rows.iter().zip(&found[top_n..]) {
+                    let (painter, text) = (&rows, &row_text);
                     if found.get(palette.selected).is_some_and(|selected| selected.id == entry.id) {
                         painter.rect_filled(row.shrink2(vec2(4.0, 1.0)), 4.0, t.line);
                     }
@@ -654,8 +670,9 @@ impl App {
                     let typed = text(at, Align2::LEFT_CENTER, query.text(), font.clone(), t.text);
                     caret(typed.left() + query.caret_offset(&painter, &font) + 1.0, typed);
                 }
-                for (n, (row, choice)) in palette.rows.iter().zip(&chosen[palette.top..]).enumerate() {
-                    if palette.top + n == palette.selected {
+                for (n, (row, choice)) in palette.rows.iter().zip(&chosen[top_n..]).enumerate() {
+                    let (painter, text) = (&rows, &row_text);
+                    if top_n + n == palette.selected {
                         painter.rect_filled(row.shrink2(vec2(4.0, 1.0)), 4.0, t.line);
                     }
                     let choice = &choices[*choice];
@@ -674,12 +691,13 @@ impl App {
                     }
                 }
                 // How far down a list longer than the palette is.
-                if chosen.len() > ROWS && !palette.rows.is_empty() {
+                if chosen.len() > ROWS {
                     let track = Rect::from_min_max(
-                        pos2(left + width - 5.0, palette.rows[0].top() + 2.0),
-                        pos2(left + width - 3.0, palette.rows[palette.rows.len() - 1].bottom() - 2.0),
+                        pos2(left + width - 5.0, list.top() + 2.0),
+                        pos2(left + width - 3.0, list.bottom() - 2.0),
                     );
-                    let (part, from) = (ROWS as f32 / chosen.len() as f32, palette.top as f32 / chosen.len() as f32);
+                    let total = ROW_H * chosen.len() as f32;
+                    let (part, from) = (list_h / total, palette.scroll / total);
                     let thumb = Rect::from_min_max(
                         pos2(track.left(), track.top() + track.height() * from),
                         pos2(track.right(), track.top() + track.height() * (from + part)),
@@ -758,9 +776,10 @@ impl App {
         Some(Self::chosen(query.text(), choices).into_iter().map(|n| choices[n].note.clone()).collect())
     }
 
-    /// The first match the open palette shows, counted from the top of its list.
+    /// The first match the open palette shows, counted from the top of its list: the one
+    /// the top edge cuts, when it cuts one.
     pub fn palette_top(&self) -> Option<usize> {
-        self.palette.as_ref().map(|palette| palette.top)
+        self.palette.as_ref().map(|palette| (palette.scroll / ROW_H).floor() as usize)
     }
 
     /// What the open palette last had to say.

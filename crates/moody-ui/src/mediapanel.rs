@@ -107,8 +107,8 @@ pub struct MediaLayout {
     /// The job's line with its bar, and its cancel while it runs.
     pub job: Option<(Rect, Option<Rect>)>,
     pub list: Rect,
-    /// A row per file in sight, within `rows_area`, where they scroll; `rows_h` is how
-    /// tall they are all together.
+    /// A row per file in sight, within `rows_area`, where they scroll and which cuts the
+    /// ones at its edges; `rows_h` is how tall they are all together.
     pub rows: Vec<(SourceId, Rect)>,
     pub rows_area: Rect,
     pub rows_h: f32,
@@ -512,7 +512,7 @@ impl App {
             return self.run_command("media.cancel", Value::Null);
         }
         if layout.list.contains(p)
-            && let Some((id, _)) = layout.rows.iter().find(|(_, r)| r.contains(p))
+            && let Some((id, _)) = layout.rows.iter().find(|(_, r)| r.intersect(layout.rows_area).contains(p))
         {
             // An offline line is chosen: a file chosen next is for it.
             let offline = self.files.offline.contains_key(id);
@@ -593,6 +593,8 @@ impl App {
         let a = layout.rows_area;
         let track = Rect::from_min_max(pos2(a.right() - 4.0, a.top() + 4.0), pos2(a.right() - 2.0, a.bottom() - 2.0));
         crate::scroll::draw_bar(painter, t, track, a.height(), layout.rows_h, self.files.scroll);
+        let hint_clip = clip;
+        let clip = crate::scroll::view(&hint_clip, a.intersect(list.shrink(1.0)), crate::scroll::Axis::Down);
         for (id, r) in &layout.rows {
             let Some(row) = rows.iter().find(|row| row.source.id == *id) else { continue };
             if self.files.chosen == Some(row.source.id) {
@@ -633,7 +635,7 @@ impl App {
             };
             let hint = crate::scroll::fitted(painter, hint, small, t.faint, list.width() - 24.0);
             let y = layout.rows_area.bottom() + HINT_H * 0.5;
-            clip.galley(pos2(list.left() + 12.0, y - hint.size().y * 0.5), hint, t.faint);
+            hint_clip.galley(pos2(list.left() + 12.0, y - hint.size().y * 0.5), hint, t.faint);
         }
     }
 }

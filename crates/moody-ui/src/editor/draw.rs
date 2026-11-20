@@ -224,8 +224,9 @@ impl App {
         let t = &self.theme;
         let notes = layout.notes;
         let label = FontId::proportional(if layout.drums { 10.0 } else { 9.0 });
-        let keys = painter.with_clip_rect(layout.keys);
-        let lanes = painter.with_clip_rect(notes);
+        // Both scroll down with the rows, and cut those at their edges.
+        let keys = crate::scroll::view(painter, layout.keys, crate::scroll::Axis::Down);
+        let lanes = crate::scroll::view(painter, notes, crate::scroll::Axis::Down);
         lanes.rect_filled(notes, 0.0, t.bg);
         let (white, black) = match t.is_light() {
             true => (Color32::from_gray(250), Color32::from_gray(60)),
@@ -305,7 +306,7 @@ impl App {
         let (from, to) = (layout.time_at(notes.left()).max(0.0), layout.time_at(notes.right()));
         let grid = self.editor_grid();
         let mut bar = tempo.bar_at_secs(from).floor().max(0.0) as u32;
-        let bottom = layout.rows.last().map_or(notes.bottom(), |r| r.lane.bottom());
+        let bottom = layout.rows.last().map_or(notes.bottom(), |r| r.lane.bottom()).min(notes.bottom());
         while tempo.bar_start_secs(bar) < to {
             let (start, len) = (tempo.beat_of_bar(bar), tempo.signature_at_bar(bar).bar_beats());
             let mut k = 0.0;
@@ -334,14 +335,7 @@ impl App {
         // How far down the rows are, when they do not all fit.
         let bar = Rect::from_min_max(pos2(notes.right() - 3.0, notes.top()), pos2(notes.right() - 1.0, bottom));
         let total = layout.total_rows as f32 * layout.row_h;
-        crate::scroll::draw_bar(
-            painter,
-            t,
-            bar,
-            layout.rows.len() as f32 * layout.row_h,
-            total,
-            layout.top as f32 * layout.row_h,
-        );
+        crate::scroll::draw_bar(painter, t, bar, notes.height(), total, layout.top * layout.row_h);
     }
 
     /// The notes: bars along their rows, or the drum grid's hits; those the item does not

@@ -266,15 +266,16 @@ fn a_click_on_a_key_selects_the_notes_of_its_pitch() {
 }
 
 #[test]
-fn the_wheel_scrolls_rows_whole_and_command_wheel_zooms_time_at_the_pointer() {
+fn the_wheel_scrolls_rows_by_points_and_command_wheel_zooms_time_at_the_pointer() {
     let (mut rig, _) = keys("editor-view", chords());
     let e = rig.editor();
     let (top, pps) = (e.top, e.pps);
     let at = e.notes.center();
     wheel(&mut rig, at, vec2(0.0, -3.5 * e.row_h), NONE);
     let e = rig.editor();
-    assert_eq!(e.top, top + 3, "three whole rows down");
-    assert!(e.rows.iter().all(|r| r.lane.bottom() <= e.notes.bottom() + 0.01), "every row shown is whole");
+    assert!((e.top - (top + 3.5)).abs() < 0.01, "three and a half rows down: {} from {top}", e.top);
+    let first = e.rows[0].lane;
+    assert!((first.top() - (e.notes.top() - 0.5 * e.row_h)).abs() < 0.01, "the top cuts the first row in half: {first:?}");
     let t = e.time_at(at.x);
     wheel(&mut rig, at, vec2(0.0, -60.0), CMD);
     let e = rig.editor();

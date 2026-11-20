@@ -408,7 +408,7 @@ impl App {
             MixPress::Param { desc, .. } => Some(desc.name),
             _ => None,
         };
-        let list = painter.with_clip_rect(params.list.intersect(painter.clip_rect()));
+        let list = crate::scroll::view(painter, params.list, crate::scroll::Axis::Down);
         let small = FontId::proportional(10.0);
         for (heading, row) in &params.headings {
             let y = row.bottom() - 6.0;
@@ -553,7 +553,7 @@ impl App {
                 );
             }
         }
-        let list = painter.with_clip_rect(params.list.intersect(painter.clip_rect()));
+        let list = crate::scroll::view(painter, params.list, crate::scroll::Axis::Down);
         for (module, row) in &params.headings {
             let y = row.bottom() - 6.0;
             let title = module.replace('/', " / ");

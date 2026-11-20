@@ -4,7 +4,7 @@
 //! It edits the selected MIDI item; with several selected, the one it was opened on or
 //! clicked last, else the earliest. Time runs as in the timeline (seconds on screen, the
 //! project's bars, beats and snap grid, `⌘` suspending snap) with a zoom and scroll of its
-//! own; pitches (or drums) are rows, scrolled a whole row at a time. Every gesture is one
+//! own; pitches (or drums) are rows, scrolled by points. Every gesture is one
 //! of the core's note actions, previewed while it is dragged so that it is seen and heard,
 //! and one undo step when let go.
 //!
@@ -57,8 +57,7 @@ pub(crate) struct EditorPanel {
     /// Row heights of the piano roll and of the drum grid, each zoomed on its own.
     piano_row: f32,
     drum_row: f32,
-    /// The first row shown, counted from the top; fractions gather wheel steps until they
-    /// make a whole row.
+    /// How many rows are scrolled above the top of the notes, a fraction for one cut by it.
     top: f32,
     /// The last press was in the editor: keys go to it (`Context::MidiEditor`).
     pub focused: bool,
@@ -180,11 +179,12 @@ pub struct EditorLayout {
     /// Its name, left of the velocity lane, and the lane.
     pub velocity_label: Rect,
     pub velocity: Rect,
-    /// The rows shown, top to bottom: whole rows only.
+    /// The rows in sight, top to bottom, those at the edges cut by them.
     pub rows: Vec<EditorRow>,
-    /// How many rows there are in all, and how many are above those shown.
+    /// How many rows there are in all, and how many are scrolled above the top: a fraction
+    /// for the one the top cuts.
     pub total_rows: usize,
-    pub top: usize,
+    pub top: f32,
     pub row_h: f32,
     pub pps: f64,
     /// The time at the notes' left edge, or `lead` right of it.
@@ -219,6 +219,16 @@ impl EditorLayout {
     }
 
     /// The row of `pitch`, when it is shown.
+    /// How many rows the notes have room for, a fraction for one cut at the foot.
+    pub fn rows_in_sight(&self) -> f32 {
+        self.notes.height() / self.row_h
+    }
+
+    /// The most rows that can be scrolled above the top: the last whole at the foot.
+    pub fn most_top(&self) -> f32 {
+        (self.total_rows as f32 - self.rows_in_sight()).max(0.0)
+    }
+
     pub fn row(&self, pitch: u8) -> Option<&EditorRow> {
         self.rows.iter().find(|r| r.pitch == pitch)
     }
@@ -534,7 +544,7 @@ impl App {
             velocity,
             rows: Vec::new(),
             total_rows: 0,
-            top: 0,
+            top: 0.0,
             row_h,
             pps: self.editor.pps,
             scroll_t: self.editor.scroll_t,
@@ -563,12 +573,11 @@ impl App {
             out.key_menu = Some(key_menu(button, inner));
         }
         let defs = self.row_defs(&item, map);
-        let shown = ((notes.height() / row_h).floor() as usize).max(1);
         out.total_rows = defs.len();
-        out.top = (self.editor.top.max(0.0).floor() as usize).min(defs.len().saturating_sub(shown));
-        for (n, (pitch, name, black)) in defs.into_iter().enumerate().skip(out.top).take(shown) {
-            let y = notes.top() + (n - out.top) as f32 * row_h;
-            if y + row_h > notes.bottom() + 0.01 {
+        out.top = self.editor.top.clamp(0.0, out.most_top());
+        for (n, (pitch, name, black)) in defs.into_iter().enumerate().skip(out.top.floor() as usize) {
+            let y = notes.top() + (n as f32 - out.top) * row_h;
+            if y >= notes.bottom() - 0.01 {
                 break;
             }
             out.rows.push(EditorRow {
@@ -637,7 +646,7 @@ impl App {
     /// row: on opening, and when the view changes from one to the other, since a row means
     /// something else then.
     fn fit_editor_rows(&mut self, layout: &EditorLayout, item: &Item) {
-        let shown = layout.rows.len().max(1) as f32;
+        let shown = layout.rows_in_sight().floor().max(1.0);
         self.editor.top = 0.0;
         self.editor.fitted_drums = layout.drums;
         if !layout.drums {
