@@ -115,7 +115,9 @@ files to listen to. `cargo test -p moody-engine --test it listen::` writes them 
   process of its own (`MOODY_PLUGIN_HOST=process` for its own process).
 - No new dependencies or installs without asking.
 - Do not edit `docs/OBSERVATIONS.md`.
-- Commit messages end with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`.
+- Commit messages end with a `Co-Authored-By:` line for the model that wrote the change. A
+  subagent working under a Fable orchestrator uses `Co-Authored-By: Claude Fable 5.2
+  <noreply@anthropic.com>`; an agent working on its own uses its own model's line.
 - rustfmt's `max_width` is 130. Comments are terse and say why. British spelling. Test
   names are sentences.
 
