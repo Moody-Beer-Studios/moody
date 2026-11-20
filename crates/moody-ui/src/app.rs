@@ -1514,6 +1514,7 @@ impl App {
         }
         self.title = Some(store.name());
         self.session = Session::new(project);
+        self.share_keys();
         // Without the save the old journal still holds what was recovered: keep it.
         self.journal = None;
         if kept {
@@ -1741,6 +1742,14 @@ impl App {
     pub(crate) fn load_keymap(&mut self) {
         self.keymap_seen = std::fs::metadata(&self.keymap_path).and_then(|file| file.modified()).ok();
         self.keymap = Keymap::load(&self.keymap_path, &|id, args| self.check(id, args));
+        self.share_keys();
+    }
+
+    /// Tells the session the key each action has, as the window shows it, for the messages
+    /// it writes that name one.
+    fn share_keys(&mut self) {
+        let keys = self.session.actions().iter().filter_map(|def| Some((def.id.to_string(), self.key_label(def.id)?))).collect();
+        self.session.set_keys(keys);
     }
 
     /// The keymap file is applied as soon as it is saved.

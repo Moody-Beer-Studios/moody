@@ -49,7 +49,27 @@ fn dragging_one_item_of_a_group_moves_all_of_them_as_one_step() {
     let from = rig.at(2.0, 0, 0.6);
     rig.drag(from, rig.at(2.5, 1, 0.6), CMD);
     assert_eq!(starts(&rig), [0.5, 0.5, 0.5]);
-    assert!(rig.shows("an edit group moves in time only, on its own tracks: suspend edit groups (⇧⌘G) to edit one track alone"));
+    let said = format!(
+        "an edit group moves in time only, on its own tracks: suspend edit groups ({}) to edit one track alone",
+        keys("⇧⌘G")
+    );
+    assert!(rig.shows(&said), "{:?}", rig.texts());
+}
+
+#[test]
+fn the_messages_name_the_key_suspending_groups_is_bound_to_in_the_keymap() {
+    let test = "groups-rebound";
+    let mut rig = kit(test);
+    rig.write_config(test, "keymap.toml", "[[bind]]\nkey = \"alt+shift+e\"\naction = \"group.toggle_suspended\"\n");
+    let from = rig.at(2.0, 0, 0.6);
+    rig.drag(from, rig.at(2.5, 1, 0.6), CMD);
+    let key = keys("⌥⇧E");
+    let said =
+        format!("an edit group moves in time only, on its own tracks: suspend edit groups ({key}) to edit one track alone");
+    assert!(rig.shows(&said), "{:?}", rig.texts());
+    rig.key(Key::E, Modifiers { alt: true, shift: true, ..NONE });
+    assert!(rig.app.session().view().groups_suspended);
+    assert!(rig.shows(&format!("edit groups suspended ({key})")), "{:?}", rig.texts());
 }
 
 #[test]

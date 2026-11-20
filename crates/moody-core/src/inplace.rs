@@ -26,19 +26,21 @@ pub struct Rendered {
 /// they cannot. A render is one track's: through its own fx, with a tail as long as they
 /// ring. Its items on that track alone would set the group's lanes apart, so that every
 /// later choice of take there is refused; rendering every track of the group would
-/// not line up either, each tail being its own length. Suspended (`⇧⌘G`), one track is
+/// not line up either, each tail being its own length. Suspended (`group.toggle_suspended`), one track is
 /// edited alone, as any edit then is.
 pub fn in_place_refusal(session: &Session, track: TrackId) -> Option<String> {
-    refusal(session.project(), session.view(), track)
+    refusal(session.project(), session.view(), session.key("group.toggle_suspended"), track)
 }
 
-fn refusal(project: &Project, view: &View, track: TrackId) -> Option<String> {
+/// `key` suspends edit groups, as the user sees it.
+fn refusal(project: &Project, view: &View, key: Option<&str>, track: TrackId) -> Option<String> {
     let groups = crate::groups::active(project, view);
     groups.iter().find(|g| g.tracks.contains(&track))?;
     let name = |id: TrackId| project.track(id).map_or_else(String::new, |t| t.props.name.clone());
     let (_, group) = project.edit_group_of(track)?;
+    let key = key.map(|key| format!(" ({key})")).unwrap_or_default();
     Some(format!(
-        "“{}” is in the edit group “{}”, whose takes would come apart: suspend edit groups (⇧⌘G) to render it in place alone",
+        "“{}” is in the edit group “{}”, whose takes would come apart: suspend edit groups{key} to render it in place alone",
         name(track),
         group.name
     ))
@@ -52,7 +54,8 @@ pub fn add_rendered(session: &mut Session, title: &str, rendered: Vec<Rendered>)
         let mut tracks: Vec<TrackId> = Vec::new();
         for r in &rendered {
             if !tracks.contains(&r.track) && t.project().track(r.track).is_some() {
-                if let Some(why) = refusal(t.project(), t.view, r.track) {
+                if let Some(why) = refusal(t.project(), t.view, t.keys.get("group.toggle_suspended").map(String::as_str), r.track)
+                {
                     return Err(Error::Refused(why));
                 }
                 tracks.push(r.track);

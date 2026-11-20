@@ -293,7 +293,9 @@ fn a_macro_of_locked_steps_is_one_undo_step_and_is_taken_back_whole_when_a_step_
 fn rendering_a_track_of_a_working_group_in_place_is_refused_and_its_lanes_stay_lined_up() {
     let mut k = kit();
     let why = in_place_refusal(&k.s, k.kick).expect("refused");
-    assert!(why.contains("“Kick”") && why.contains("“Drums”") && why.contains("⇧⌘G"), "{why}");
+    assert!(why.contains("“Kick”") && why.contains("“Drums”") && why.contains("suspend edit groups to render"), "{why}");
+    k.s.set_keys([("group.toggle_suspended".to_string(), "⇧⌘G".to_string())].into());
+    assert!(in_place_refusal(&k.s, k.kick).unwrap().contains("suspend edit groups (⇧⌘G) to render"));
     assert_eq!(in_place_refusal(&k.s, k.bass), None, "a track in no group renders");
     // Also where the render ends: groups may have been resumed while it ran.
     let before = k.s.project().clone();

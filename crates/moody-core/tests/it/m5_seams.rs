@@ -180,7 +180,7 @@ fn a_warp_of_the_mic_in_a_group_with_a_trigger_is_refused_whole_and_says_how_to_
         ("item.align_to_track", json!({ "reference": "Ref" })),
     ] {
         let why = k.refused(action, args);
-        assert!(why.contains("Trigger") && why.contains("⇧⌘G"), "{action}: {why}");
+        assert!(why.contains("Trigger") && why.contains("suspend edit groups"), "{action}: {why}");
     }
     // Suspended, the mic is timed alone.
     k.s.run("group.toggle_suspended", Value::Null).unwrap();
