@@ -38,11 +38,9 @@ jobs:
           - os: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos) && 'none' || 'macos-15' }}
         include:
           - { os: ubuntu-24.04, name: Linux }
-          # Not yet seen to pass: kept from failing the run until it has.
-          - { os: windows-latest, name: Windows, experimental: true }
+          - { os: windows-latest, name: Windows }
           # None for macOS: an include runs after the exclude and would bring it back.
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.experimental == true }}
     timeout-minutes: 90
     defaults:
       run:
@@ -77,7 +75,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v5
         with:
-          name: check-${{ matrix.name }}
+          name: check-${{ matrix.name || 'macOS' }}
           path: |
             target/check/
             target/tmp/look/
