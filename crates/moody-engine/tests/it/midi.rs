@@ -32,13 +32,23 @@ pub struct Synth {
     rate: f64,
     pending: Vec<MidiEvent>,
     from: u32,
+    /// Frames played: those of a stopped transport (a render's warm-up) are not counted.
     frames: u64,
+    playing: bool,
     heard: Arc<Heard>,
 }
 
 impl Synth {
     pub fn new(heard: Arc<Heard>) -> Self {
-        Self { voices: Vec::with_capacity(128), rate: RATE as f64, pending: Vec::with_capacity(8192), from: 0, frames: 0, heard }
+        Self {
+            voices: Vec::with_capacity(128),
+            rate: RATE as f64,
+            pending: Vec::with_capacity(8192),
+            from: 0,
+            frames: 0,
+            playing: true,
+            heard,
+        }
     }
 }
 
@@ -59,6 +69,7 @@ impl Fx for Synth {
         self.from = from;
     }
     fn transport(&mut self, t: &Transport) {
+        self.playing = t.playing;
         self.heard.bpm.store(t.bpm.to_bits(), Relaxed);
         self.heard.beat.store(t.beat.to_bits(), Relaxed);
     }
@@ -91,7 +102,9 @@ impl Fx for Synth {
             r[i] = x;
         }
         self.pending.clear();
-        self.frames += n as u64;
+        if self.playing {
+            self.frames += n as u64;
+        }
         self.heard.sounding.store(self.voices.len(), Relaxed);
     }
     fn reset(&mut self) {}

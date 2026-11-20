@@ -589,6 +589,11 @@ hangs, and the device's workgroup.
   tells less clearly (half a core while it read from disk). Its memory before `setState` returns does pause (half
   a second at 1.1 GB), which is why the reading starts after. An instance in Moody's own
   process is not waited for: the process's memory is everyone's.
+- **Each render pass warms its fx** (`Processor::warm`, after `start_render`): four silent
+  blocks with the transport stopped where it starts, so that its first block is not the
+  first an instance processes. A fresh EZdrummer 3 plays the notes of its first process
+  calls late: a hit at a render's first frame came 1024 frames late (after one warm block,
+  501), and on time after four. A playing instance had long been warm.
 - Not there yet: asking every helper of a block before waiting for any, so that plug-ins
   in helpers run side by side. Of
   the editor: a plug-in's own floating window (a CLAP editor that cannot be embedded) is

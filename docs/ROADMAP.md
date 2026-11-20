@@ -1497,8 +1497,14 @@ What each stage says of the switch is how it was built:
   0.25 s (the setting
   *Settle before rendering*, `--settle` for `moody render`), a minute at most (DESIGN §13,
   ARCHITECTURE §8). `moody render` of that song: with no wait the first hit was silent once
-  and 1 dB off the next time; with the wait two renders agree to −137 dB. Not measured:
-  EZdrummer 3 with the wait, and a cold load (`sudo purge` first), which only grows slower.
+  and 1 dB off the next time; with the wait two renders agree to −137 dB. EZdrummer 3 with
+  no wait lost its first hit once in two renders; with it, never. Not measured: a cold load
+  (`sudo purge` first), which only grows slower.
+- A render's fx hear a few silent blocks before its first: done (2026-11-20). With the
+  wait, a fresh EZdrummer 3's hit on the song's first frame still came 1024 frames late
+  (two blocks of 512), and on time with the drums 1 s later. Warmed with one silent block
+  it came 501 frames late; with four, on time (to 5 frames of the one 1 s later), its
+  first 100 ms 10 dB louder. Two blocks were not tried.
 - Later: asking every helper of a block before waiting for any (four Helix at once took
   half the time of four in a row in the spike); the platforms other than macOS; whether
   freeze, flatten and render in place should reuse the playing instances too.

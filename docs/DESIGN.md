@@ -2066,6 +2066,10 @@ background while you keep working.
   starts at once), and for no longer than a minute. The job says "loading plug-ins"
   meanwhile; `moody render` reads the setting too, and `--settle SECONDS` overrides it.
   Reused instances have long been loaded and do not wait.
+- **Warming**: before the first block of a render, freeze, flatten or render in place,
+  every plug-in hears a few silent blocks with the transport stopped, as one that plays
+  has heard before it is lent: a fresh EZdrummer 3 plays the notes of its first blocks
+  late, and a hit on the render's first frame came 21 ms late.
 - **Commands**, in the File menu and the palette: *Render…* (the panel), *Render master*,
   *Render stems of selected tracks*, *Render with preset…*, *Render the ticked files*,
   *Cancel the render*, *Load render preset…*, *Save render preset as…*.

@@ -78,10 +78,30 @@ impl Fx for Echo {
     fn set_param(&mut self, _: u32, _: f64) {}
 }
 
+/// Silent for its first `cold` blocks, whatever it hears, as a hosted instrument just made
+/// drops (EZdrummer 3); then passes what it hears. A reset does not make it cold again.
+struct Cold {
+    cold: usize,
+}
+
+impl Fx for Cold {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
+        if self.cold > 0 {
+            self.cold -= 1;
+            l.fill(0.0);
+            r.fill(0.0);
+        }
+    }
+    fn reset(&mut self) {}
+    fn set_param(&mut self, _: u32, _: f64) {}
+}
+
 fn factory() -> FxFactory {
     Rc::new(|slot: &FxSlot| {
         let FxKind::Builtin { name, params } = &slot.kind else { return None };
         let fx: Box<dyn Fx> = match name.as_str() {
+            "test.cold" => Box::new(Cold { cold: params["blocks"] as usize }),
             "test.late" => Box::new(Late { line: vec![[0.0; 2]; params["frames"] as usize], at: 0 }),
             "test.clip" => Box::new(Clip),
             "test.echo" => Box::new(Echo { line: vec![[0.0; 2]; ECHO], at: 0 }),
@@ -977,5 +997,24 @@ fn the_master_and_every_stem_of_a_range_from_one_pass_are_what_each_is_rendered_
             let (x, y) = (std::fs::read(&result.path).unwrap(), std::fs::read(&own.path).unwrap());
             assert!(x.len() > 1000 && x == y, "{} with {settings:?}", result.name);
         }
+    }
+}
+
+#[test]
+fn a_plug_in_that_drops_its_first_blocks_is_heard_from_a_renders_first_frame() {
+    // Each pass runs a few silent blocks through its fx before it starts, as a playing
+    // instance has had: one that is deaf at first is warm by the first frame of the file.
+    let mut song = Song::new();
+    let hit = song.source(RATE, vec![noise(1.0, 5)]);
+    let cold = |p: &mut TrackProps| p.fx = vec![fx("test.cold", &[("blocks", 2.0)])];
+    let stereo = song.track("Stereo", None, Some((hit, 1.0)), cold);
+    let mono = song.track("Mono", None, Some((hit, 1.0)), |p| {
+        cold(p);
+        p.format = ChannelFormat::Mono;
+    });
+    for track in [stereo, mono] {
+        let (l, _) = song.file(&float(0.0), (From::Track(track), Range::Song), None);
+        let peak = l[..64].iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(peak > 0.1, "{:?} is heard from its first frames: {peak}", song.project.track(track).unwrap().props.name);
     }
 }

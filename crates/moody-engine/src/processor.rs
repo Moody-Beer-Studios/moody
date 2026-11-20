@@ -520,6 +520,35 @@ impl Processor {
         self.frames += n as u64;
     }
 
+    /// Offline, after `start_render`: runs `blocks` silent blocks of `n` frames through every
+    /// fx that runs, with the transport stopped where the render starts, so that its first
+    /// block is not the first it processes. A hosted instrument just activated plays the
+    /// notes of its first blocks late (EZdrummer 3: a hit on the render's first frame came
+    /// 1024 frames late; one that had been playing was on time). The position does not move.
+    pub(crate) fn warm(&mut self, blocks: usize, n: usize) {
+        let n = n.min(MAX_BLOCK);
+        let transport = crate::midi::transport(&self.plan.tempo, self.pos(), false, None);
+        let (l, r) = (&mut self.l[..n], &mut self.r[..n]);
+        for _ in 0..blocks {
+            let tracks = self.plan.tracks.iter().map(|t| (&t.fx, t.mono));
+            for (chain, mono) in tracks.chain([(&self.plan.master.fx, false)]) {
+                for fx in chain.iter().filter(|fx| !fx.bypass) {
+                    // SAFETY: the processor's thread runs the plan, one cell at a time.
+                    let instance = unsafe { fx.cell.get() };
+                    instance.transport(&transport);
+                    l.fill(0.0);
+                    r.fill(0.0);
+                    match mono {
+                        true => instance.process_mono(l, r),
+                        false => instance.process(l, r),
+                    }
+                }
+            }
+        }
+        l.fill(0.0);
+        r.fill(0.0);
+    }
+
     /// How many buses the processor has buffers for.
     pub(crate) fn buses(&self) -> usize {
         self.scratch.buses()

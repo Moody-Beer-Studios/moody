@@ -26,6 +26,10 @@ use std::thread::JoinHandle;
 const BLOCK: usize = 512;
 const _: () = assert!(BLOCK <= MAX_BLOCK);
 
+/// Silent blocks each pass runs through its fx before its first (`Processor::warm`).
+/// A fresh EZdrummer 3 was a block late after 1 and on time after 4.
+const WARM: usize = 4;
+
 /// Asked on the render's thread after every block the graph played: why what it played is
 /// not what it should have been, when it is not. A plug-in in a helper that gave no block
 /// back has left a gap (`moody-plugins`); the file being written fails with the reason, and
@@ -302,6 +306,7 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, watch: &[Watch], mu
         }
         let len = lengths[n];
         processor.start_render_stems(pass.from, pass.to, pass.tap, &pass.stems);
+        processor.warm(WARM, BLOCK);
         for (m, outcome) in render_pass(&mut processor, &members, len, progress, &spoiled) {
             let file = &job.files[m];
             let part = partial(&file.path);
