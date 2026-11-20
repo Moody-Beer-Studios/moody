@@ -33,8 +33,7 @@ impl Fft {
 
     pub fn run(&self, data: &mut [Complex]) {
         assert_eq!(data.len(), self.len);
-        for i in 0..self.len {
-            let j = self.reversed[i];
+        for (i, &j) in self.reversed.iter().enumerate() {
             if i < j {
                 data.swap(i, j);
             }
