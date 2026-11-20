@@ -157,6 +157,34 @@ fn the_palette_asks_for_arguments() {
     assert_eq!(rig.tracks().last().unwrap().props.gain_db, -6.0);
 }
 
+#[test]
+fn the_palette_sends_the_cursor_to_a_bar_or_a_beat_of_one() {
+    let mut rig = Rig::new("palette-goto");
+    rig.key(Key::K, CMD);
+    rig.text("goto");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"cursor.to_bar"));
+    rig.key(Key::Enter, NONE);
+    rig.text("5.3");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None);
+    // 120 bpm in 4/4: bar 5 starts at 8 s, its third beat a second later.
+    assert_eq!(rig.app.session().view().cursor, 9.0);
+
+    // A beat the bar does not have is said, and the cursor stays.
+    rig.key(Key::K, CMD);
+    rig.text("go to bar");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"cursor.to_bar"));
+    rig.key(Key::Enter, NONE);
+    rig.text("5.9");
+    rig.key(Key::Enter, NONE);
+    assert!(rig.app.message().contains("bar 5 has 4 beats"), "{}", rig.app.message());
+    assert_eq!(rig.app.session().view().cursor, 9.0);
+    // "Move cursor to time" is still found by what it takes.
+    rig.key(Key::K, CMD);
+    rig.text("go to time");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&"cursor.set"));
+}
+
 /// Every text the open palette draws: none covers another, and each is in the palette
 /// whole, not cut by its edge.
 fn assert_palette_legible(rig: &Rig, what: &str) {
