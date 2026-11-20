@@ -1879,7 +1879,8 @@ off by default.
   machine's audio devices, and the open project's own settings. **As built (A-13):** it
   lies over the main window as the palette does, dimming it; Escape or a click beside it
   closes it. A column at the left lists its **places**: the sections of the settings
-  (*Appearance*, *Timeline*, *Recording*, *Files*), then *Audio*, *Keys* and *Project*. A
+  (*Appearance*, *Timeline*, *Playback*, *Recording*, *Plug-ins*, *Files*), then *Audio*,
+  *Keys* and *Project*. A
   click shows one, Tab goes to the next and `⇧Tab` to the one before, round and round. The
   list at the right starts with the place's heading, which says whose it is and where it is
   kept. `↑` `↓` move the highlight, and a list longer than the window scrolls by points as
@@ -2057,6 +2058,14 @@ background while you keep working.
   (they run while playback goes on); `moody render` has none playing and makes its own.
   Measured on that song (two Helix Native and an EZdrummer 3 in helpers), reusing them kept
   Moody at 3.3 GB while it rendered; own copies took it to 6.4 GB.
+- **Settling**: a sampler made for a render goes on loading its samples after it says it is
+  loaded, and drops the hits it renders before then (Kontakt 8 with a drum kit; a fresh
+  EZdrummer 3's lost hit at 0). Neither format tells when it is done, so a render's own
+  instance waits until its helper's memory has held still for a moment, the setting
+  *Settle before rendering* (`plugin_settle`, section *Plug-ins*: 0.25 s by default, 0
+  starts at once), and for no longer than a minute. The job says "loading plug-ins"
+  meanwhile; `moody render` reads the setting too, and `--settle SECONDS` overrides it.
+  Reused instances have long been loaded and do not wait.
 - **Commands**, in the File menu and the palette: *Render…* (the panel), *Render master*,
   *Render stems of selected tracks*, *Render with preset…*, *Render the ticked files*,
   *Cancel the render*, *Load render preset…*, *Save render preset as…*.

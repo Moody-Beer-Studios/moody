@@ -30,7 +30,7 @@ pub(crate) enum Shape {
 
 /// The sections the settings window lists the settings under, in its order. The file is
 /// flat and knows nothing of them.
-pub(crate) const SECTIONS: &[&str] = &["Appearance", "Timeline", "Playback", "Recording", "Files"];
+pub(crate) const SECTIONS: &[&str] = &["Appearance", "Timeline", "Playback", "Recording", "Plug-ins", "Files"];
 
 pub(crate) struct SettingDef {
     /// One of `SECTIONS`.
@@ -180,7 +180,20 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
         "Minutes of each armed track's input kept for Capture (shift+R): a mono track takes 11.5 MB a minute at 48 kHz",
         number 0.5 to 60.0, 5.0
     ),
+    setting!(
+        "Plug-ins",
+        "plugin_settle",
+        "Settle before rendering",
+        "Seconds a plug-in loaded for a render or a freeze must hold its memory still before the render starts, so that a sampler has its samples in; 0 starts at once",
+        number 0.0 to 10.0, 0.25
+    ),
 ];
+
+/// How long a render's own plug-in holds its memory still before the render starts, as the
+/// settings in `config_dir` say: for `moody render`, which renders as the window would.
+pub fn render_settle(config_dir: &Path) -> std::time::Duration {
+    std::time::Duration::from_secs_f64(Settings::load(&config_dir.join("settings.toml")).num("plugin_settle"))
+}
 
 pub(crate) fn def(key: &str) -> Option<&'static SettingDef> {
     SETTINGS.iter().find(|s| s.key == key)
@@ -376,6 +389,15 @@ mod tests {
             std::fs::write(&path, text).unwrap();
         }
         path
+    }
+
+    #[test]
+    fn the_settle_before_rendering_is_the_plugins_own_until_the_file_says_otherwise() {
+        let path = file("settle", None);
+        let dir = path.parent().unwrap();
+        assert_eq!(render_settle(dir), moody_plugins::RenderPlugins::SETTLE);
+        std::fs::write(&path, "plugin_settle = 1.5\n").unwrap();
+        assert_eq!(render_settle(dir), std::time::Duration::from_millis(1500));
     }
 
     #[test]

@@ -98,6 +98,45 @@ fn own_helper(g: Gain) {
     assert_eq!(s.value(fx, PARAM_ACTIVATIONS), Some(1.0), "the render made its own instance");
 }
 
+/// A render of the VST3 test gain as a sampler (it fills memory for `SAMPLES_MS` once its
+/// state is set, silent until then), its own instance settling for `settle`: the first
+/// block it rendered, and the whole of it.
+fn sampler_render(settle: Duration) -> (f32, Vec<f32>) {
+    let dir = Bundles::new();
+    vst3_bundle(dir.path(), "moody-sampler");
+    let mut s = studio_in_helpers(dir, Session::new(Project::new()));
+    let track = s.track(s.dc, |_| {});
+    let fx = s.add(track, VST3);
+    s.plugins.set_param(fx, PARAM_GAIN, VST3.value(0.5));
+    s.wait(0.01);
+    s.plugins.set_render_settle(settle);
+    let out = tempfile::tempdir().unwrap();
+    let mut task = RenderTask::start(&s.plugins, job(&s, float(), &[(From::Track(track), Range::Song)], out.path()), false);
+    let hung = Instant::now() + Duration::from_secs(60);
+    while !task.is_done() {
+        task.tick(true);
+        s.wait(0.005);
+        assert!(Instant::now() < hung, "the render never ended");
+    }
+    let result = task.results()[0].as_ref().unwrap();
+    assert_eq!(result.outcome, Outcome::Wrote, "{result:?}");
+    let audio = Audio::load_wav(&result.path).unwrap().channels[0].clone();
+    (audio[..512].iter().fold(0.0, |p, x| p.max(x.abs())), audio)
+}
+
+#[test]
+fn a_render_waits_for_its_own_instance_to_load_its_samples_and_hears_it_from_the_first_frame() {
+    let (first, audio) = sampler_render(moody_plugins::RenderPlugins::SETTLE);
+    let inside = &audio[100..RATE as usize - 100];
+    assert!(inside.iter().all(|x| (x - 0.5).abs() < 1e-5), "the gain from the start, first block peaking at {first}");
+}
+
+#[test]
+fn a_render_that_does_not_wait_for_a_sampler_starts_before_its_samples_are_in() {
+    let (first, _) = sampler_render(Duration::ZERO);
+    assert_eq!(first, 0.0, "what the wait is for");
+}
+
 both!(
     a_render_whose_helper_dies_fails_the_file_and_writes_nothing,
     a_render_whose_vst3_helper_dies_fails_the_file_and_writes_nothing,

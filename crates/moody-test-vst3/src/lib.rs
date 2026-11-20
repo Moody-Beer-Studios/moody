@@ -38,7 +38,9 @@
 //! whose name contains `no-instances` kills it when asked for an instance: a scan must make
 //! none. One whose name contains `slow` takes `SLOW_MS` over its entry and over making each
 //! instance, as big plug-ins take long to load; one whose name contains `heavy` takes as long
-//! over saving its state.
+//! over saving its state. One whose name contains `sampler` loads its "samples" after its
+//! state is set, as Kontakt does: `SAMPLES_MB` of memory filled on a thread over about
+//! `SAMPLES_MS`, its gains silent until then.
 
 #![allow(non_snake_case)]
 
@@ -135,6 +137,49 @@ fn dawdle() {
 /// as plug-ins with much to save do.
 static HEAVY: AtomicBool = AtomicBool::new(false);
 
+/// What a `sampler` bundle loads after its state is set, and over how long.
+pub const SAMPLES_MB: usize = 96;
+pub const SAMPLES_MS: u64 = 400;
+static SAMPLER: AtomicBool = AtomicBool::new(false);
+
+/// An instance's "samples": filled in the background, a megabyte at a time, so that its
+/// process's memory grows as a sampler's does.
+#[derive(Default)]
+struct Samples {
+    loaded: AtomicBool,
+    /// Which load is the one that counts: a state set again starts another.
+    load: AtomicU32,
+    memory: Mutex<Vec<Vec<u8>>>,
+}
+
+impl Samples {
+    /// Loads them (again) in the background, on initialising and on each state set.
+    fn load(samples: &std::sync::Arc<Samples>) {
+        if !SAMPLER.load(Ordering::Relaxed) {
+            return;
+        }
+        let this = samples.load.fetch_add(1, Ordering::AcqRel) + 1;
+        samples.loaded.store(false, Ordering::Release);
+        let samples = samples.clone();
+        std::thread::spawn(move || {
+            samples.memory.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            let step = std::time::Duration::from_millis(SAMPLES_MS / SAMPLES_MB as u64);
+            for _ in 0..SAMPLES_MB {
+                if samples.load.load(Ordering::Acquire) != this {
+                    return;
+                }
+                // Written to, so that the pages count as the process's.
+                let mb = vec![1u8; 1 << 20];
+                samples.memory.lock().unwrap_or_else(|e| e.into_inner()).push(mb);
+                std::thread::sleep(step);
+            }
+            if samples.load.load(Ordering::Acquire) == this {
+                samples.loaded.store(true, Ordering::Release);
+            }
+        });
+    }
+}
+
 fn offered() -> &'static [ClassDesc] {
     if EDITORS.load(Ordering::Relaxed) { &CLASSES } else { &CLASSES[..5] }
 }
@@ -200,6 +245,7 @@ fn enter() -> bool {
     NO_INSTANCES.store(name.contains("no-instances"), Ordering::Relaxed);
     SLOW.store(name.contains("slow"), Ordering::Relaxed);
     HEAVY.store(name.contains("heavy"), Ordering::Relaxed);
+    SAMPLER.store(name.contains("sampler"), Ordering::Relaxed);
     dawdle();
     true
 }
@@ -475,6 +521,8 @@ struct Proc {
     delay: Mutex<(Vec<Vec<f32>>, usize)>,
     /// What was last reported of the counters, for a controller of its own.
     told: Mutex<(u32, u32)>,
+    /// A `sampler`'s; silent until they are loaded.
+    samples: std::sync::Arc<Samples>,
 }
 
 /// The controller's side.
@@ -591,6 +639,7 @@ impl<const ROLE: u8> Plugin<ROLE> {
                 activations: AtomicU32::new(0),
                 delay: Mutex::new((Vec::new(), 0)),
                 told: Mutex::new((0, 0)),
+                samples: Default::default(),
             },
             ctrl: Ctrl {
                 values,
@@ -818,7 +867,8 @@ impl<const ROLE: u8> Plugin<ROLE> {
             let input = &*data.inputs;
             let ins = std::slice::from_raw_parts(input.__field0.channelBuffers32, input.numChannels.max(0) as usize);
             let channels = self.channels();
-            let gain = load(&self.proc.gain) as f32;
+            let loading = SAMPLER.load(Ordering::Relaxed) && !self.proc.samples.loaded.load(Ordering::Acquire);
+            let gain = if loading { 0.0 } else { load(&self.proc.gain) as f32 };
             let mut peak = 0f32;
             let mut delay = self.proc.delay.lock().unwrap_or_else(|e| e.into_inner());
             let (lines, pos) = &mut *delay;
@@ -902,6 +952,7 @@ impl<const ROLE: u8> IPluginBaseTrait for Plugin<ROLE> {
         if let Some(context) = unsafe { ComRef::from_raw(context) } {
             *self.host.borrow_mut() = context.cast::<IHostApplication>();
         }
+        Samples::load(&self.proc.samples);
         kResultOk
     }
 
@@ -990,6 +1041,7 @@ impl<const ROLE: u8> IComponentTrait for Plugin<ROLE> {
                 if ROLE == SINGLE {
                     self.take_component_state(&bytes);
                 }
+                Samples::load(&self.proc.samples);
                 kResultOk
             }
             _ => kResultFalse,

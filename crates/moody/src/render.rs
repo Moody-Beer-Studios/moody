@@ -28,6 +28,9 @@ every range, each a file. Without a preset or sources, the master over the whole
   --pattern PATTERN      the files' names: {project} {source} {range} {date} {rate} {bits} {format} {n}
   --out FOLDER           where the files go (default: Renders in the project's folder)
   --strict               a missing plug-in fails the render instead of leaving its slot dry
+  --settle SECONDS       how long each plug-in's memory must hold still once it is loaded
+                         before the render starts, so that a sampler has its samples in
+                         (default: the plugin_settle setting, 0.25 unless changed)
   --plugin-dir DIR       look for plug-ins here instead of the usual folders; again for more
   --cache-dir DIR        the plug-in scan's cache (default: Moody's cache folder)
 ";
@@ -50,6 +53,7 @@ struct Args {
     pattern: Option<String>,
     out: Option<PathBuf>,
     strict: bool,
+    settle: Option<f64>,
     plugin_dirs: Vec<PathBuf>,
     cache_dir: Option<PathBuf>,
 }
@@ -109,6 +113,11 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--pattern" => out.pattern = Some(value()?),
             "--out" => out.out = Some(PathBuf::from(value()?)),
             "--strict" => out.strict = true,
+            "--settle" => {
+                let v = value()?;
+                let ok = |s: &f64| s.is_finite() && (0.0..=600.0).contains(s);
+                out.settle = Some(v.parse().ok().filter(ok).ok_or(format!("not a number of seconds: {v}"))?);
+            }
             "--plugin-dir" => out.plugin_dirs.push(PathBuf::from(value()?)),
             "--cache-dir" => out.cache_dir = Some(PathBuf::from(value()?)),
             "-h" | "--help" => return Err(String::new()),
@@ -151,6 +160,8 @@ fn render(args: Args) -> Result<i32, String> {
         Some(out) => Some(std::env::current_dir().map_err(|e| e.to_string())?.join(out)),
         None => None,
     };
+    let config_dir = moody_ui::config_dir();
+    let settle = args.settle.map(std::time::Duration::from_secs_f64).unwrap_or_else(|| moody_ui::render_settle(&config_dir));
     let ask = Headless {
         project: args.project.expect("parse asks for it"),
         preset: args.preset,
@@ -169,8 +180,9 @@ fn render(args: Args) -> Result<i32, String> {
         strict: args.strict,
         plugin_dirs: args.plugin_dirs,
         cache_dir: args.cache_dir.unwrap_or_else(moody_analysis::default_cache_dir),
-        config_dir: moody_ui::config_dir(),
+        config_dir,
         hosting: moody_plugins::Hosting::from_env(),
+        settle: Some(settle),
     };
     let results = moody_plugins::headless(&ask, &mut |line| eprintln!("{line}"))?;
     let mut failed = 0;

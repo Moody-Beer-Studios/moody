@@ -423,7 +423,7 @@ fn the_places_are_listed_at_the_left_and_a_click_or_tab_shows_one_under_its_head
     rig.key(Key::Comma, CMD);
     let layout = rig.app.settings_layout().unwrap().clone();
     let names: Vec<&str> = layout.places.iter().map(|tab| tab.place.name()).collect();
-    assert_eq!(names, ["Appearance", "Timeline", "Playback", "Recording", "Files", "Audio", "Keys", "Project"]);
+    assert_eq!(names, ["Appearance", "Timeline", "Playback", "Recording", "Plug-ins", "Files", "Audio", "Keys", "Project"]);
     // Each is drawn where it is clicked, one under the other, left of the list.
     for (tab, name) in layout.places.iter().zip(&names) {
         assert!(rig.texts_in(tab.rect).contains(&name.to_string()), "{name}");
@@ -472,8 +472,10 @@ fn a_search_shows_what_it_finds_in_every_place_under_their_headings() {
     assert!(layout.rows.iter().filter(|row| row.place.name() == "Keys").all(|row| row.rect.top() >= keys.bottom()));
     // The column says where the matches are, and how many.
     let counts: Vec<(&str, usize)> = layout.places.iter().map(|tab| (tab.place.name(), tab.found.unwrap())).collect();
-    assert_eq!(counts[..6], [("Appearance", 0), ("Timeline", 0), ("Playback", 0), ("Recording", 0), ("Files", 0), ("Audio", 1)]);
-    assert_eq!(counts[7], ("Project", 1));
+    let none = |name| (name, 0);
+    let before = ["Appearance", "Timeline", "Playback", "Recording", "Plug-ins", "Files"].map(none);
+    assert_eq!(counts[..7], [&before[..], &[("Audio", 1)]].concat());
+    assert_eq!(counts[8], ("Project", 1));
     assert_eq!(rig.texts_in(layout.place_rect("Audio").unwrap()), ["Audio", "1"]);
     assert_eq!(rig.texts_in(layout.place_rect("Files").unwrap()), ["Files"]);
     // A click on a place, or Tab, moves the highlight to what was found there; the

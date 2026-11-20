@@ -62,6 +62,7 @@ pub use mixer::{MixerLayout, ParamsLayout, StripLayout, bypass_switch, fader_db,
 pub use relink::How;
 pub use render::{Control, Field, Named, RenderLayout};
 pub use scroll::{Axis, scrolled_views};
+pub use settings::render_settle;
 pub use settingswindow::{Place, PlaceTab, SettingsLayout, SettingsRow};
 pub use timeline::{AutoRowLayout, HeaderLayout};
 

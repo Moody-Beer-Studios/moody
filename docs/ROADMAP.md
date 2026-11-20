@@ -1483,6 +1483,22 @@ What each stage says of the switch is how it was built:
   master and the own copies' agree to −51 dB past the first second (Helix in time with
   playback both ways), and the reused one has the kick and hi-hat at 0 that a freshly
   made EZdrummer 3 drops (in the own copies' render, and in `moody render`'s).
+- A render waits for its own plug-ins to load their samples: done (2026-11-20). Neither
+  EZdrummer 3 nor Helix Native uses VST3's `IProgress` (tried: neither calls it, nor asks
+  what the host supports). Measured on a song of Kontakt 8 with a drum kit, the helper's
+  memory every 50 ms beside a 2-second clip rendered from fresh instances started at
+  different moments: its memory jumps to 1.1 GB while its state is set, then grows to
+  1.97 GB in 0.45 s (2.2 s the first time, from disk) and holds still. Begun before that,
+  the render had wrong hits (silence at once; from the third sixteenth on at 0.4 s); after
+  it, it was the same as one begun 6 s later to −137 dB. Told it renders offline, Kontakt
+  waits for part of the load, not all: begun at 0.15 s, the first hit was 6 dB down. Disk
+  reads told nothing once the files were cached, and its CPU less clearly than its memory.
+  So a render's own instance now waits until its helper's memory has held still for
+  0.25 s (the setting
+  *Settle before rendering*, `--settle` for `moody render`), a minute at most (DESIGN §13,
+  ARCHITECTURE §8). `moody render` of that song: with no wait the first hit was silent once
+  and 1 dB off the next time; with the wait two renders agree to −137 dB. Not measured:
+  EZdrummer 3 with the wait, and a cold load (`sudo purge` first), which only grows slower.
 - Later: asking every helper of a block before waiting for any (four Helix at once took
   half the time of four in a row in the spike); the platforms other than macOS; whether
   freeze, flatten and render in place should reuse the playing instances too.

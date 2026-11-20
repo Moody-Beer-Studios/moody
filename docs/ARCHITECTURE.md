@@ -577,6 +577,18 @@ hangs, and the device's workgroup.
   song as above (two Helix Native and an EZdrummer 3), a render's own helpers took 3.2 GB
   at their peak beside the playing ones: EZdrummer 2.0 GB, each Helix 650 MB, the render
   itself 50 MB.
+- **A render's own instance settles** before its graph is compiled (`RenderPlugins`,
+  `Settle`): once loaded, its helper's footprint (`proc_pid_rusage`, as Activity Monitor
+  counts it) is read every 25 ms until it has changed by less than 2 MB for the settle
+  time (`Plugins::set_render_settle`, the setting `plugin_settle`), or for a minute at
+  most. A sampler loads its samples on a thread of its own after `setState` returns, and
+  its memory grows until they are in: Kontakt 8's helper went from 1.1 to 1.97 GB in
+  0.45 s (2.2 s from a cold disk), growing at every reading, and a render begun before
+  that had wrong hits. VST3's `IProgress` would say so, but neither Kontakt nor EZdrummer
+  uses it; disk reads do not tell (a load from the file cache reads nothing), and its CPU
+  tells less clearly (half a core while it read from disk). Its memory before `setState` returns does pause (half
+  a second at 1.1 GB), which is why the reading starts after. An instance in Moody's own
+  process is not waited for: the process's memory is everyone's.
 - Not there yet: asking every helper of a block before waiting for any, so that plug-ins
   in helpers run side by side. Of
   the editor: a plug-in's own floating window (a CLAP editor that cannot be embedded) is

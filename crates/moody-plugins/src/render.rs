@@ -10,7 +10,9 @@
 //! Or it makes its own instance of every plug-in it needs (`Instances::Own`), with the
 //! settings the running one has when it starts, so that playback and the instances it runs
 //! are never touched. They are made as the engine's are (`PluginLoad`: the library on a
-//! worker, then one phase on this thread a step) and told they render offline.
+//! worker, then one phase on this thread a step) and told they render offline. One in a
+//! helper is waited for until its helper's memory holds still (`Settle`): a sampler goes on
+//! loading its samples after its state is set, and drops the hits it renders before then.
 //!
 //! Either way they are activated on this thread when the graph is compiled. Then the graph
 //! runs on the render's thread; when it is done the instances come back here, on the thread
@@ -37,7 +39,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A plug-in being made for a render.
 struct Load {
@@ -52,6 +54,65 @@ enum Stage {
     Lending(Box<PluginInfo>, Option<HelperConfig>),
     Loading(PluginLoad),
     Restore(PluginHandle),
+    /// Made, and waited for until it has done loading in the background.
+    Settling(PluginHandle, Settle),
+}
+
+/// When a plug-in made for a render has done loading. A sampler goes on loading its samples
+/// in the background once its state is set (Kontakt 8, EZdrummer 3), and drops hits it
+/// renders before then. Neither format says when it is done (VST3's `IProgress` is not used
+/// by either), but its helper's memory does: it grows while samples come in and holds still
+/// once they are in. With Kontakt, a render begun before its helper's memory held still had
+/// wrong hits; one begun after was the same to −137 dB as one begun seconds later.
+struct Settle {
+    pid: u32,
+    /// How long the memory must hold still.
+    quiet: Duration,
+    /// The footprint it holds at, and since when.
+    at: u64,
+    since: Instant,
+    began: Instant,
+    next: Instant,
+}
+
+#[derive(Debug, PartialEq)]
+enum Settled {
+    No,
+    Yes,
+    /// Still loading after `Settle::LIMIT`: rendered all the same.
+    Late,
+}
+
+impl Settle {
+    /// A change under this is drift, not loading.
+    const STILL: u64 = 2 << 20;
+    /// How often the memory is read.
+    const EVERY: Duration = Duration::from_millis(25);
+    /// Longer than any plug-in was seen to load its samples; a render does not wait for ever.
+    const LIMIT: Duration = Duration::from_secs(60);
+
+    fn new(pid: u32, quiet: Duration, now: Instant) -> Settle {
+        Settle { pid, quiet, at: 0, since: now, began: now, next: now }
+    }
+
+    fn due(&self, now: Instant) -> bool {
+        now >= self.next
+    }
+
+    /// Takes in what its memory is `now`: whether it has done loading. A helper whose memory
+    /// cannot be read is gone, and waited for no more (its watch fails the file).
+    fn heard(&mut self, footprint: Option<u64>, now: Instant) -> Settled {
+        let Some(footprint) = footprint else { return Settled::Yes };
+        self.next = now + Self::EVERY;
+        if footprint.abs_diff(self.at) >= Self::STILL {
+            (self.at, self.since) = (footprint, now);
+        }
+        match now - self.since >= self.quiet {
+            true => Settled::Yes,
+            false if now - self.began >= Self::LIMIT => Settled::Late,
+            false => Settled::No,
+        }
+    }
 }
 
 /// The instances of the plug-ins of a project that a render runs: lent, or made for it. Not
@@ -74,6 +135,8 @@ pub struct RenderPlugins {
     total: usize,
     /// Of the instances in helpers: what tells the render that one left a gap.
     watches: Vec<Watch>,
+    /// How long a made one's helper must hold its memory still (`Settle`).
+    settle: Duration,
 }
 
 impl Plugins {
@@ -85,6 +148,7 @@ impl Plugins {
         let states = self.render_states();
         let helper = self.render_helper();
         let mut out = RenderPlugins::none();
+        out.settle = self.render_settle();
         let tracks = project.tracks_flat();
         // A frozen track plays its file: its plug-ins are not made.
         let tracks = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());
@@ -138,6 +202,11 @@ impl Load {
 }
 
 impl RenderPlugins {
+    /// How long a render's own instance in a helper holds its memory still before the render
+    /// starts, unless `Plugins::set_render_settle` says otherwise. Kontakt 8's grew at every
+    /// reading, 50 ms apart, from its state being set until its kit was in.
+    pub const SETTLE: Duration = Duration::from_millis(250);
+
     /// For a render that makes no plug-in.
     fn none() -> RenderPlugins {
         RenderPlugins {
@@ -150,6 +219,7 @@ impl RenderPlugins {
             missing: Vec::new(),
             total: 0,
             watches: Vec::new(),
+            settle: Duration::ZERO,
         }
     }
 
@@ -189,13 +259,16 @@ impl RenderPlugins {
     }
 
     /// Runs one phase of one load on this thread, if one has a phase to run; nothing while
-    /// the libraries open on their workers. Whether it ran one. Takes what has been lent.
+    /// the libraries open on their workers or their helpers settle. Whether it ran one. Takes
+    /// what has been lent.
     pub fn step(&mut self) -> bool {
         self.take_lent();
+        let now = Instant::now();
         let Some(n) = self.loads.iter_mut().position(|l| match &mut l.stage {
             Stage::Lending(..) => false,
             Stage::Loading(load) => load.due(),
             Stage::Restore(_) => true,
+            Stage::Settling(_, settle) => settle.due(now),
         }) else {
             return false;
         };
@@ -232,11 +305,35 @@ impl RenderPlugins {
                 }
                 handle
             }
+            Stage::Settling(mut handle, mut settle) => {
+                handle.tick();
+                match settle.heard(crate::remote::footprint(settle.pid), now) {
+                    Settled::No => {
+                        load.stage = Stage::Settling(handle, settle);
+                        self.loads.insert(n, load);
+                        return false;
+                    }
+                    Settled::Late => eprintln!("“{name}” was still loading after {:?}: it renders all the same", Settle::LIMIT),
+                    Settled::Yes => {}
+                }
+                return self.ready(load.id, handle);
+            }
         };
-        let mut handle = handle;
+        match handle.helper_pid() {
+            Some(pid) if !self.settle.is_zero() => {
+                load.stage = Stage::Settling(handle, Settle::new(pid, self.settle, now));
+                self.loads.insert(n, load);
+                true
+            }
+            _ => self.ready(load.id, handle),
+        }
+    }
+
+    /// Takes in an instance that is ready to render.
+    fn ready(&mut self, id: FxId, mut handle: PluginHandle) -> bool {
         handle.set_offline();
         if let Some(fx) = handle.take_fx() {
-            self.made.borrow_mut().insert(load.id, fx.boxed());
+            self.made.borrow_mut().insert(id, fx.boxed());
         }
         self.watches.extend(handle.watch());
         self.handles.push(handle);
@@ -549,6 +646,9 @@ pub struct Headless {
     /// Where the plug-ins are made: `moody render` makes them as the app does
     /// (`Hosting::from_env`).
     pub hosting: crate::Hosting,
+    /// How long each plug-in holds its memory still before the render starts; none is
+    /// `RenderPlugins::SETTLE`.
+    pub settle: Option<Duration>,
 }
 
 /// Renders as `moody render` does, with no window and no audio device: the project as the
@@ -661,6 +761,9 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
     let plugin_dirs = if ask.plugin_dirs.is_empty() { crate::default_dirs() } else { ask.plugin_dirs.clone() };
     let mut plugins = Plugins::new(ScanConfig::new(plugin_dirs, ask.cache_dir.clone()));
     plugins.set_hosting(ask.hosting.clone());
+    if let Some(settle) = ask.settle {
+        plugins.set_render_settle(settle);
+    }
     // A frozen track plays its file: its plug-ins are not needed.
     let tracks = heard.tracks_flat();
     let live = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());
@@ -709,4 +812,41 @@ pub fn headless(ask: &Headless, say: &mut dyn FnMut(&str)) -> Result<Vec<FileRes
 
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_helper_has_settled_once_its_memory_has_held_still_for_the_quiet_time_and_not_while_it_grows() {
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut settle = Settle::new(1, Duration::from_millis(250), t0);
+        // Loading: 20 MB every 25 ms for half a second.
+        for (n, ms) in (0..=500).step_by(25).enumerate() {
+            assert_eq!(settle.heard(Some((100 + n as u64 * 20) << 20), at(ms)), Settled::No, "at {ms} ms");
+        }
+        // Done at 500 ms; a drift of a megabyte is no loading.
+        let held = (100 + 20 * 20) << 20;
+        assert_eq!(settle.heard(Some(held + (1 << 20)), at(700)), Settled::No);
+        assert_eq!(settle.heard(Some(held), at(749)), Settled::No);
+        assert_eq!(settle.heard(Some(held), at(750)), Settled::Yes);
+        assert!(!settle.due(at(760)) && settle.due(at(775)), "read every 25 ms");
+    }
+
+    #[test]
+    fn a_helper_that_goes_on_growing_is_waited_for_no_longer_than_the_limit_and_one_that_is_gone_not_at_all() {
+        let t0 = Instant::now();
+        let mut settle = Settle::new(1, Duration::from_millis(250), t0);
+        let mut footprint = 0u64;
+        let mut now = t0;
+        while now - t0 < Settle::LIMIT {
+            footprint += 4 << 20;
+            assert_eq!(settle.heard(Some(footprint), now), Settled::No);
+            now += Duration::from_millis(100);
+        }
+        assert_eq!(settle.heard(Some(footprint + (4 << 20)), now), Settled::Late);
+        assert_eq!(Settle::new(1, Duration::from_secs(1), t0).heard(None, t0), Settled::Yes);
+    }
 }

@@ -149,6 +149,26 @@ impl HelperConfig {
     }
 }
 
+/// What process `pid` takes of the machine's memory, in bytes, as Activity Monitor counts it
+/// (its footprint: the pages it wrote, compressed or not; not the files it maps). None when
+/// it cannot be read: the process is gone, or this is not macOS.
+pub(crate) fn footprint(pid: u32) -> Option<u64> {
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: plain data, which the call fills.
+        let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
+        let buffer = &mut info as *mut libc::rusage_info_v4 as *mut libc::rusage_info_t;
+        // SAFETY: a buffer of the flavour asked for.
+        let ok = unsafe { libc::proc_pid_rusage(pid as i32, libc::RUSAGE_INFO_V4, buffer) } == 0;
+        ok.then_some(info.ri_phys_footprint)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 impl Default for HelperConfig {
     fn default() -> Self {
         Self::new()

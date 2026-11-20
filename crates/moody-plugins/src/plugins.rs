@@ -216,6 +216,9 @@ struct Inner {
     workgroup_instead: Option<Option<Workgroup>>,
     /// Renders' loans of the instances that play, the one served first.
     loans: Vec<Rc<RefCell<Loan>>>,
+    /// How long a render's own instance in a helper must hold its memory still before it
+    /// renders (`RenderPlugins::SETTLE`).
+    settle: Duration,
 }
 
 /// The instances that play, lent to a render (see the module's comment): between `Plugins`,
@@ -671,6 +674,7 @@ impl Plugins {
             workgroup_serial: 0,
             workgroup_instead: None,
             loans: Vec::new(),
+            settle: crate::RenderPlugins::SETTLE,
         };
         let mut plugins = Plugins {
             inner: Rc::new(RefCell::new(inner)),
@@ -694,6 +698,16 @@ impl Plugins {
     /// which says helpers.
     pub fn set_hosting(&mut self, hosting: Hosting) {
         self.inner.borrow_mut().hosting = hosting;
+    }
+
+    /// How long a render's own instance in a helper must hold its memory still, once loaded,
+    /// before the render starts: for renders started from now on. Zero starts at once.
+    pub fn set_render_settle(&mut self, settle: Duration) {
+        self.inner.borrow_mut().settle = settle;
+    }
+
+    pub(crate) fn render_settle(&self) -> Duration {
+        self.inner.borrow().settle
     }
 
     /// Scans again, opening the bundles that failed last time too.
