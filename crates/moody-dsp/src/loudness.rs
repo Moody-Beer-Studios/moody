@@ -112,11 +112,11 @@ impl Histogram {
     fn percentile(&self, gate: f64, n: u64, part: f64) -> f64 {
         let want = (part * (n - 1) as f64).round() as u64;
         let mut seen = 0u64;
-        for bin in 0..BINS {
-            if self.count[bin] == 0 || Self::centre(bin) <= gate {
+        for (bin, &count) in self.count.iter().enumerate() {
+            if count == 0 || Self::centre(bin) <= gate {
                 continue;
             }
-            seen += self.count[bin] as u64;
+            seen += count as u64;
             if seen > want {
                 return Self::centre(bin);
             }
