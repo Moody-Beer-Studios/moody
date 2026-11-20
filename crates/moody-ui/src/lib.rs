@@ -32,6 +32,7 @@ mod midi;
 mod midifile;
 mod mixer;
 mod monitorfx;
+mod names;
 mod palette;
 mod panel;
 #[cfg(target_os = "macos")]

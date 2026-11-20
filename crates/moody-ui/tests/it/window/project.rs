@@ -356,6 +356,12 @@ fn saving_an_idea_moves_it_with_its_recordings_to_the_place_it_is_given_and_keep
     // With no chooser to ask with, Save says what it needs and the idea stays an idea.
     rig.key(Key::S, CMD);
     assert!(rig.app.message().contains("until it is given a place"), "{}", rig.app.message());
+    // With a name suggested, as worktrees get them, beside the last project with a place.
+    let suggested = PathBuf::from(rig.app.message().rsplit(", ").next().unwrap());
+    let name = suggested.file_name().unwrap().to_string_lossy().to_string();
+    let (adjective, who) = name.split_once('-').expect("an adjective and a name");
+    assert!(adjective.chars().chain(who.chars()).all(|c| c.is_ascii_lowercase()), "{name}");
+    assert!(!suggested.exists());
     assert_eq!(rig.app.store(), Some(&idea));
     assert!(!rig.app.session().dirty(), "saved among the ideas all the same");
 

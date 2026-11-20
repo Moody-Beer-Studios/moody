@@ -737,7 +737,9 @@ a collect.
   such. Type, Enter, open. The list is kept per machine (`settings.json` in the config
   folder), not in a project; a project that is no longer there drops out of it.
 - *Save* (`⌘S`) on an idea, a project in the Ideas folder, writes it and asks where it is to
-  be kept, in the system's save panel, which starts beside the last project with a place.
+  be kept, in the system's save panel, which starts beside the last project with a place,
+  with a name suggested as worktrees get them: an adjective and someone who made sound or
+  signals what they are (`affectionate-shannon`, `mellow-moog`), never one taken there.
   The folder moves there whole (recordings, presets, notes, `.moody/`), and is renamed
   after the name given, its document too; its undo steps, the view and what plays stay as
   they were. Cancel keeps it an idea, autosaving among the ideas, and the next *Save* asks

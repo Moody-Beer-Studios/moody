@@ -1298,7 +1298,8 @@ master and tracks at the top of the document (format 5; older formats are not re
   Enter, open) in the File menu, each in place of the project open, which is saved first.
   The setting *A start without a project*: a new idea (the default), the project of last
   time, or the recent projects over a new idea. *Save* on an idea asks where to keep it and
-  moves its folder there, undo steps and all; Cancel keeps it an idea, and every *Save*
+  moves its folder there, undo steps and all, a name such as `affectionate-shannon`
+  suggested; Cancel keeps it an idea, and every *Save*
   asks again until it has a place. Settled: "the projects of last time" is the one
   project, as a window holds one (several: M7). Left: the choosers (open and save panels)
   were not tried by hand, only their paths through `path` in the tests; nor a move across

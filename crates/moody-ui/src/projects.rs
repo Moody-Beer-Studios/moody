@@ -161,7 +161,8 @@ impl App {
         if !self.is_idea() || self.read_only().is_some() {
             return;
         }
-        let name = self.store().map(Store::name).unwrap_or_default();
+        let start = self.place_to_start();
+        let name = crate::names::suggest(&start);
         #[cfg(target_os = "macos")]
         if self.finder
             && let Some(ctx) = self.projects.ctx.clone()
@@ -170,14 +171,14 @@ impl App {
                 "Where is this idea to be kept? Its folder and its recordings move there",
                 "Save",
                 &name,
-                &self.place_to_start(),
+                &start,
                 self.projects.place.clone(),
             )
         {
             return;
         }
-        let _ = name;
-        self.message = "an idea stays among the ideas until it is given a place: name its folder".into();
+        self.message =
+            format!("an idea stays among the ideas until it is given a place: name its folder, {}", start.join(name).display());
     }
 
     /// Where the chooser for an idea's place starts: beside the last project that has one,
