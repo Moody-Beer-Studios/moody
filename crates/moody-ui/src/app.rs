@@ -1513,8 +1513,13 @@ impl App {
             self.loader.load(source.id, store.resolve(&source.path), source.hash.clone());
         }
         self.title = Some(store.name());
+        // A new session knows nothing the window told the old one. The plug-ins' parameters
+        // are of the old project's slots and are told again before `automation.add`.
+        let installed = self.session.installed().to_vec();
         self.session = Session::new(project);
         self.share_keys();
+        self.session.set_device_maps(self.device_maps.list.clone());
+        self.session.set_installed(installed);
         // Without the save the old journal still holds what was recovered: keep it.
         self.journal = None;
         if kept {

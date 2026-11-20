@@ -1,7 +1,8 @@
 //! Controller lanes, device maps and MIDI out in the window (I-4, I-5, I-6): a pedal
 //! track's port, channel and map on its header's menu; a lane added by its name in the
 //! map; stepped values drawn as labelled blocks; a program lane; a lane renamed; a map
-//! file with a mistake; the strip's output row; and looks at all of it.
+//! file with a mistake; the maps after a project is opened again; the strip's output row;
+//! and looks at all of it.
 
 use crate::rig::*;
 use eframe::egui::{Key, Rect};
@@ -189,6 +190,26 @@ fn a_map_file_with_a_mistake_is_used_as_far_as_it_goes_and_says_where() {
         rig.app.device_map_problems()
     );
     assert!(rig.app.device_maps().iter().any(|m| m.id == "example-pedal"));
+}
+
+#[test]
+fn a_project_opened_from_its_folder_still_names_its_lanes_by_the_device_maps() {
+    let test = "ctl-reopen";
+    let (mut rig, row) = mapped(test);
+    // A map of the user's own as well as Moody's.
+    rig.write_config(test, "device-maps/amp.toml", "name = \"Amp\"\n\n[[controller]]\ncc = 12\nname = \"Gain\"\n");
+    rig.app.save();
+    let document = rig.app.store().unwrap().document();
+    drop(rig);
+    // Moody started again on the project, with the same config folder.
+    let mut rig = Rig::reopen(test, &document);
+    let ids: Vec<&str> = rig.app.session().device_maps().iter().map(|m| m.id.as_str()).collect();
+    assert!(ids.contains(&"example-pedal") && ids.contains(&"amp"), "the session has the maps: {ids:?}");
+    let lane = rig.automate(row, "cc:11");
+    assert_eq!(rig.auto_lane(lane).name, "CC 11 · Expression");
+    rig.on_track(row, "track.set_device_map", json!({ "map": "amp" }));
+    let lane = rig.automate(row, "cc:12");
+    assert_eq!(rig.auto_lane(lane).name, "CC 12 · Gain");
 }
 
 #[test]
