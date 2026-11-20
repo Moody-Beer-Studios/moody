@@ -111,7 +111,8 @@ impl Chord {
     }
 }
 
-/// As shown to the user: `⇧⌘L` on a Mac, `Ctrl+Shift+L` elsewhere.
+/// As shown to the user: `⇧⌘L` and `⌥⏵` on a Mac, `Ctrl+Shift+L` and `Alt+Right` elsewhere,
+/// where the arrows are named as is usual there, and as fonts without ⏴⏵⏶⏷ can draw.
 impl fmt::Display for Chord {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let held = if cfg!(target_os = "macos") {
@@ -122,7 +123,15 @@ impl fmt::Display for Chord {
         for (_, name) in held.iter().filter(|(on, _)| *on) {
             f.write_str(name)?;
         }
-        f.write_str(self.key.symbol_or_name())
+        let key = match self.key {
+            _ if cfg!(target_os = "macos") => self.key.symbol_or_name(),
+            Key::ArrowLeft => "Left",
+            Key::ArrowRight => "Right",
+            Key::ArrowUp => "Up",
+            Key::ArrowDown => "Down",
+            key => key.symbol_or_name(),
+        };
+        f.write_str(key)
     }
 }
 
@@ -523,6 +532,13 @@ mod tests {
         // keep ⌘1 and ⌘3 (a known gap until M6).
         let known = |c: &String| !cfg!(target_os = "macos") && c.contains("set.recall");
         assert!(clashes.iter().all(known), "{clashes:?}");
+    }
+
+    #[test]
+    fn arrows_are_shown_as_symbols_on_a_mac_and_by_name_elsewhere() {
+        let chord = Chord::parse("alt+shift+right").unwrap();
+        let shown = if cfg!(target_os = "macos") { "⌥⇧⏵" } else { "Alt+Shift+Right" };
+        assert_eq!(chord.to_string(), shown);
     }
 
     #[test]
