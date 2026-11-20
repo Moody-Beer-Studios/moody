@@ -20,7 +20,7 @@
 
 use crate::freeze;
 use crate::media::{Audio, Media};
-use crate::render::{Channels, Depth, Format, Job, Planned, Range, Settings, Source, TAIL_CAP};
+use crate::render::{Channels, Depth, Format, Instances, Job, Planned, Range, Settings, Source, TAIL_CAP};
 use moody_model::{Content, Master, Project, Track, TrackId};
 use std::path::PathBuf;
 
@@ -169,6 +169,8 @@ pub fn job(project: &Project, track: TrackId, runs: &[Run], paths: &[PathBuf], r
         tail: Some(TAIL_CAP),
         through_master: false,
         channels: Channels::Stereo,
+        // Made beside what plays, which goes on meanwhile.
+        plugins: Instances::Own,
         ..Settings::default()
     };
     let files = runs

@@ -382,9 +382,26 @@ Decisions:
   sound through meanwhile, a few blocks.
 - While the graph is stopped plug-ins still take parameter changes: the audio thread calls
   `Fx::idle`, which flushes them.
-- A render makes a second instance of every plug-in with the running one's state, so it is
-  deterministic and leaves playback alone. A render to files (`RenderPlugins`,
-  `RenderTask` in moody-plugins) makes them as the engine's loads are made, a main-thread
+- A render to files runs the instances that play, by default (`Instances::Playing`): a
+  plug-in can hold gigabytes, and a second instance holds them again. The engine lends one
+  (`Engine::lend_fx`, `Rack::lend`) as it restarts one: it leaves the plans compiled from
+  then on, its slot passing the sound, and is handed over once the audio thread has given
+  back every plan that held it, with a stand-in left in its cell, and with how it is laid
+  out (`Layout`). `Plugins::tick` serves a render's `Loan` a slot at a time, one render's at
+  a time, and has a helper's audio thread leave the device's workgroup. The render's rack
+  takes a lent instance as it is laid out (`Rack::laid_out`) instead of trying it with one
+  and two channels, and it is not told it renders offline: either would activate it again,
+  and it is to render as it plays (a plug-in may report another latency once activated
+  again: Helix Native does). At the engine's rate preparing it changes nothing. Once the
+  render is over they are taken out of its rack (`Rack::take`) and handed back
+  (`Engine::return_fx`). One that comes back to a slot that has gone, or has another instance
+  by now (its helper died and it was loaded again), is dropped; one a render lost is
+  forgotten, so that its slot is made again. Nothing should play meanwhile, so the window
+  holds Space, recording and the latency measure while a render borrows.
+- Or a render makes a second instance of every plug-in with the running one's state
+  (`Instances::Own`), so it leaves playback alone. Freezes, flattens and renders in place
+  always do. A render to files (`RenderPlugins`, `RenderTask` in moody-plugins) makes them
+  as the engine's loads are made, a main-thread
   phase per frame and only in a frame whose own loads have none, tells each it renders
   offline (CLAP's `clap.render`, VST3's `kOffline` in `setupProcessing` and `process`),
   activates them on the main thread as the plan is compiled, and runs them on the render's
@@ -553,7 +570,13 @@ hangs, and the device's workgroup.
   late or gone, is counted, and the render's thread asks after every block of the graph
   (`moody_engine::render::Watch`, from `Backend::watch`): the file being written fails with
   why, and so do those after it, so a render never has a gap. A cancel kills the render's
-  helpers, so that one that hangs does not hold it up.
+  helpers, so that one that hangs does not hold it up. A helper whose instance plays and is
+  lent to a render is waited for as long as a render's own (`set_rendering`), its audio
+  thread left in real time, and counts only the blocks it misses from then on; it is not
+  killed on a cancel, so one that hangs then holds the cancel up to a minute. On the same
+  song as above (two Helix Native and an EZdrummer 3), a render's own helpers took 3.2 GB
+  at their peak beside the playing ones: EZdrummer 2.0 GB, each Helix 650 MB, the render
+  itself 50 MB.
 - Not there yet: asking every helper of a block before waiting for any, so that plug-ins
   in helpers run side by side. Of
   the editor: a plug-in's own floating window (a CLAP editor that cannot be embedded) is

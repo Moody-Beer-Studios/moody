@@ -23,6 +23,15 @@
 //! render's instances are made where the project's are, each in a helper of its own when
 //! those are (`render.rs`).
 //!
+//! Or a render runs the instances that play, lent to it (`Loan`), so that a plug-in that
+//! holds much is not in memory twice: each `tick` asks the engine for them (it leaves them out
+//! of its plans and hands each over once the audio thread is out of it, with how it is laid
+//! out), has a helper's waited for as a render waits and its audio thread leave the device's
+//! workgroup, and once the render gives them back, gives them back to the engine. They are
+//! not told they render offline, which would activate them again: they render as they play,
+//! latency and all. One render's loan is served at a time: a second waits for the first to be
+//! over.
+//!
 //! A helper can die without Moody dying, and then its plug-in is loaded again by itself: the
 //! user is told once, the slot is silent (the dead instance stays in the plan) and shows as
 //! loading while a new helper loads the plug-in with the last settings Moody has, and when it
@@ -60,7 +69,10 @@ use crate::{
 };
 use moody_core::{InstalledPlugin, Session};
 use moody_dsp::fx::{BUILTINS, Fx};
-use moody_engine::{Engine, FxFactory, KernelCache, Media, Quality, Rack, Workgroup, compile_in, make_builtin, render};
+use moody_engine::render::Watch;
+use moody_engine::{
+    Engine, FxFactory, KernelCache, Layout, Lend, Media, Quality, Rack, Workgroup, compile_in, make_builtin, render,
+};
 use moody_model::{FxId, FxKind, FxSlot, PluginFormat, Project, base64};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -202,6 +214,28 @@ struct Inner {
     /// The workgroup to give them instead of the engine's device's: for tests, which have no
     /// device with one.
     workgroup_instead: Option<Option<Workgroup>>,
+    /// Renders' loans of the instances that play, the one served first.
+    loans: Vec<Rc<RefCell<Loan>>>,
+}
+
+/// The instances that play, lent to a render (see the module's comment): between `Plugins`,
+/// which asks the engine for them and gives them back, and the render, which runs them.
+#[derive(Default)]
+pub(crate) struct Loan {
+    /// Asked for, and not lent yet.
+    pub asked: Vec<FxId>,
+    /// Lent, for the render to take, laid out as they play.
+    pub lent: Vec<(FxId, Box<dyn Fx>, Layout)>,
+    /// Lent and not back yet.
+    out: Vec<FxId>,
+    /// Those the engine has no instance of: the render makes its own.
+    pub absent: Vec<FxId>,
+    /// What tells the render that one in a helper left a gap.
+    pub watches: Vec<Watch>,
+    /// Back from the render, for the engine.
+    pub back: Vec<(FxId, Box<dyn Fx>)>,
+    /// The render is over, or gone: what is asked is no longer, and what is lent goes back.
+    pub over: bool,
 }
 
 /// A plug-in being loaded for a slot.
@@ -479,6 +513,86 @@ impl Inner {
         self.missing.insert(id, why);
         None
     }
+
+    /// A new number to tell a helper's audio thread to join or leave a workgroup under.
+    fn workgroup_news(&mut self) -> u32 {
+        self.workgroup_serial = self.workgroup_serial.wrapping_add(1).max(1);
+        self.workgroup_serial
+    }
+
+    /// Gives back to the engine what the renders are done with, lets go of what those that
+    /// are over still ask for, and asks the engine for what the first loan wants.
+    fn serve_loans(&mut self, engine: &mut Engine) {
+        let mut loans = std::mem::take(&mut self.loans);
+        loans.retain(|loan| {
+            let loan = &mut *loan.borrow_mut();
+            for (id, fx) in std::mem::take(&mut loan.back) {
+                loan.out.retain(|out| *out != id);
+                self.give_back(engine, id, fx);
+            }
+            if !loan.over {
+                return true;
+            }
+            for (id, fx, _) in std::mem::take(&mut loan.lent) {
+                loan.out.retain(|out| *out != id);
+                self.give_back(engine, id, fx);
+            }
+            for id in std::mem::take(&mut loan.asked) {
+                engine.return_fx(id, None);
+            }
+            // One the render lost: the engine lets go of it, and its slot is made again.
+            for id in std::mem::take(&mut loan.out) {
+                engine.forget_fx(id);
+                engine.rebuild();
+            }
+            false
+        });
+        if let Some(loan) = loans.first() {
+            let loan = &mut *loan.borrow_mut();
+            for id in std::mem::take(&mut loan.asked) {
+                match engine.lend_fx(id) {
+                    Lend::Lent(fx, layout) => match self.live.get_mut(&id).filter(|l| l.handle.failure().is_none()) {
+                        Some(live) => {
+                            // Not told it renders offline: that activates it again, and it
+                            // renders as it plays.
+                            live.handle.set_rendering(true);
+                            loan.watches.extend(live.handle.watch());
+                            if live.handle.helper_pid().is_some() {
+                                let news = self.workgroup_news();
+                                let live = self.live.get_mut(&id).expect("just found");
+                                live.handle.join_workgroup(None, news);
+                            }
+                            loan.out.push(id);
+                            loan.lent.push((id, fx, layout));
+                        }
+                        // Its helper is gone: the render makes its own.
+                        None => {
+                            engine.return_fx(id, Some(fx));
+                            loan.absent.push(id);
+                        }
+                    },
+                    Lend::Absent => loan.absent.push(id),
+                    Lend::Waiting => loan.asked.push(id),
+                }
+            }
+        }
+        // Loans asked for meanwhile go after these.
+        loans.append(&mut self.loans);
+        self.loans = loans;
+    }
+
+    /// An instance back from a render: waited for as the device allows again, back in the
+    /// device's workgroup, and back in the engine's plans.
+    fn give_back(&mut self, engine: &mut Engine, id: FxId, fx: Box<dyn Fx>) {
+        if let Some(live) = self.live.get_mut(&id) {
+            live.handle.set_rendering(false);
+        }
+        if engine.return_fx(id, Some(fx)) && self.live.get(&id).is_some_and(|l| l.handle.helper_pid().is_some()) {
+            let (news, group) = (self.workgroup_news(), self.workgroup.clone());
+            let live = self.live.get_mut(&id).expect("just found");
+            live.handle.join_workgroup(group.as_ref(), news);
+        }
+    }
 }
 
 /// What the user is told of a plug-in whose helper process is gone and that is not loaded
@@ -556,6 +670,7 @@ impl Plugins {
             workgroup: None,
             workgroup_serial: 0,
             workgroup_instead: None,
+            loans: Vec::new(),
         };
         let mut plugins = Plugins {
             inner: Rc::new(RefCell::new(inner)),
@@ -693,6 +808,18 @@ impl Plugins {
             states.extend(base64::decode(state).ok().map(|s| (*id, s)));
         }
         states
+    }
+
+    /// Whether the slot `id` has an instance that plays and can be lent to a render.
+    pub(crate) fn lendable(&self, id: FxId) -> bool {
+        self.inner.borrow().live.get(&id).is_some_and(|live| live.handle.failure().is_none())
+    }
+
+    /// Asks for the instances that play in `ids` for a render, served from the next `tick`.
+    pub(crate) fn lend(&self, ids: Vec<FxId>) -> Rc<RefCell<Loan>> {
+        let loan = Rc::new(RefCell::new(Loan { asked: ids, ..Loan::default() }));
+        self.inner.borrow_mut().loans.push(loan.clone());
+        loan
     }
 
     /// Where a render makes its instances: in helpers, as the project's plug-ins are, but
@@ -942,6 +1069,7 @@ impl Plugins {
         if rebuild {
             engine.rebuild();
         }
+        self.inner.borrow_mut().serve_loans(engine);
         self.load(session, engine);
         if self.logged.is_some_and(|at| at.elapsed() >= Duration::from_secs(1)) {
             self.logged = Some(Instant::now());

@@ -212,13 +212,14 @@ fn an_empty_track_is_not_frozen_and_the_status_line_says_why() {
     assert_eq!(rig.app.freeze_state(empty), moody_ui::FreezeState::Live);
 }
 
-/// Waits for the renders the window runs.
+/// Waits for the renders the window runs, the device running as a real one does: a
+/// render lent the playing plug-ins waits for its audio thread.
 fn rendered(rig: &mut Rig) {
     let deadline = std::time::Instant::now() + HUNG;
     while rig.app.rendering() {
         assert!(std::time::Instant::now() < deadline, "the render never ended");
         std::thread::sleep(std::time::Duration::from_millis(5));
-        rig.frame(vec![], NONE);
+        rig.wait(0.005);
     }
     rig.frame(vec![], NONE);
 }

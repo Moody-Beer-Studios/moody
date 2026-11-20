@@ -209,6 +209,36 @@ impl MidiFiles {
     }
 }
 
+/// Which instances of the project's plug-ins a render in the window runs. `moody render`
+/// has none playing, so it always makes its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Instances {
+    /// The ones that play, lent to it: no plug-in is made twice, so it takes no more memory,
+    /// and nothing plays until it is done.
+    #[default]
+    Playing,
+    /// Its own, made for it with the playing ones' settings: playback goes on, and every
+    /// plug-in is in memory twice meanwhile.
+    Own,
+}
+
+impl Instances {
+    pub const ALL: [Instances; 2] = [Instances::Playing, Instances::Own];
+
+    /// As presets write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Instances::Playing => "playing",
+            Instances::Own => "own",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Instances> {
+        let text = text.trim().to_lowercase();
+        Instances::ALL.into_iter().find(|i| i.name() == text)
+    }
+}
+
 /// How a job's files are made, whatever their sources and ranges.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -229,6 +259,8 @@ pub struct Settings {
     pub folder: String,
     /// Whether MIDI tracks write a `.mid` too (N-6).
     pub midi: MidiFiles,
+    /// Which plug-in instances it runs.
+    pub plugins: Instances,
 }
 
 impl Default for Settings {
@@ -244,6 +276,7 @@ impl Default for Settings {
             pattern: DEFAULT_PATTERN.into(),
             folder: DEFAULT_FOLDER.into(),
             midi: MidiFiles::No,
+            plugins: Instances::Playing,
         }
     }
 }

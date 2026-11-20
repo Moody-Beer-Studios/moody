@@ -3,8 +3,8 @@
 //! and leaves playback alone. No audio device is opened.
 
 use moody_engine::render::{
-    Channels, Depth, FileResult, Format, Job, MidiFiles, Outcome, Place, Preset, Progress, Range, RangeSpec, Running, Scope,
-    Settings, Source as From, SourceSpec, Watch, file_names, presets_in, run,
+    Channels, Depth, FileResult, Format, Instances, Job, MidiFiles, Outcome, Place, Preset, Progress, Range, RangeSpec, Running,
+    Scope, Settings, Source as From, SourceSpec, Watch, file_names, presets_in, run,
 };
 use moody_engine::{Audio, Drive, Engine, Fx, FxFactory, KernelCache, Media, Quality, Rack, builtin, compile_in, render};
 use moody_model::*;
@@ -569,6 +569,7 @@ fn a_preset_survives_its_file_and_a_project_preset_shadows_a_global_one() {
             pattern: "{source} \"{range}\"".into(),
             folder: "/tmp/out".into(),
             midi: MidiFiles::Also,
+            plugins: Instances::Own,
         },
         sources: vec![SourceSpec::AllStems, SourceSpec::track("Lead Vox")],
         ranges: vec![RangeSpec::Song, RangeSpec::Sections],

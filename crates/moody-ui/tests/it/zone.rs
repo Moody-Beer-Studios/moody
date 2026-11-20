@@ -99,7 +99,8 @@ fn every_panel_of_the_lower_zone_keeps_its_text_inside_the_zone_at_any_height() 
     while rig.app.rendering() {
         assert!(std::time::Instant::now() < deadline, "the render never ended");
         std::thread::sleep(std::time::Duration::from_millis(5));
-        rig.frame(vec![], NONE);
+        // The device runs, as a real one does: a render lent the plug-ins waits for it.
+        rig.wait(0.005);
     }
     assert!(rig.app.render_shown());
     let results = &rig.app.render_results()[0];
@@ -147,7 +148,8 @@ fn the_render_panel_with_many_sections_a_long_pattern_and_loud_files_keeps_to_it
     while rig.app.rendering() {
         assert!(std::time::Instant::now() < deadline, "the render never ended");
         std::thread::sleep(std::time::Duration::from_millis(5));
-        rig.frame(vec![], NONE);
+        // The device runs, as a real one does: a render lent the plug-ins waits for it.
+        rig.wait(0.005);
     }
     keeps_to_its_room(&mut rig, "the Render panel with many sections");
     // Markers are points, not stretches: no column of their own.
@@ -360,7 +362,7 @@ fn the_render_panel_with_midi_tracks_and_mid_names_keeps_to_its_room() {
     rig.click(panel.button(moody_ui::Control::Midi(moody_engine::render::MidiFiles::Also)).unwrap().center(), NONE);
     assert_eq!(rig.app.render_preview().len(), 5);
     keeps_to_its_room(&mut rig, "the Render panel with .mid names");
-    // The MIDI row of the settings and a MIDI track's tag are there at the least height too,
+    // The last rows of the settings and a MIDI track's tag are there at the least height too,
     // the settings scrolled to their end.
     rig.shortest_lower_zone();
     let panel = rig.app.render_layout().unwrap();
@@ -386,6 +388,9 @@ fn the_render_panel_with_midi_tracks_and_mid_names_keeps_to_its_room() {
     let panel = rig.app.render_layout().unwrap();
     assert!(panel.button(moody_ui::Control::Midi(moody_engine::render::MidiFiles::Only)).is_some());
     assert!(rig.texts_in(panel.settings).iter().any(|t| t == "Only .mid"));
+    // And the plug-ins' row, the last.
+    assert!(panel.button(moody_ui::Control::Plugins(moody_engine::render::Instances::Own)).is_some());
+    assert!(rig.texts_in(panel.settings).iter().any(|t| t == "Own copies"));
     rig.look_at("least-settings", panel.settings);
     assert!(rig.texts_cut_in_lower_zone().is_empty(), "{:?}", rig.texts_cut_in_lower_zone());
 }

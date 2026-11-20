@@ -18,9 +18,9 @@ use crate::scroll::Spans;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_engine::render::{
-    Channels, Depth, FileResult, Format, MidiFiles, Outcome, Place, Preset, RATES, RangeSpec, Reading, Scope, Settings,
-    SourceSpec, TOKENS, file_names, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate,
-    today, unknown_tokens,
+    Channels, Depth, FileResult, Format, Instances, MidiFiles, Outcome, Place, Preset, RATES, RangeSpec, Reading, Scope,
+    Settings, SourceSpec, TOKENS, file_names, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir,
+    project_rate, today, unknown_tokens,
 };
 pub use moody_engine::render::{Range, Source};
 use moody_model::TrackId;
@@ -55,6 +55,7 @@ pub enum Control {
     Through(bool),
     Channels(Channels),
     Midi(MidiFiles),
+    Plugins(Instances),
 }
 
 /// A field typed into in place.
@@ -264,6 +265,10 @@ fn setting_rows(settings: &Settings) -> Vec<(&'static str, Vec<(Control, String)
         (Control::Midi(MidiFiles::Also), "Also .mid".into()),
         (Control::Midi(MidiFiles::Only), "Only .mid".into()),
     ];
+    let plugins = vec![
+        (Control::Plugins(Instances::Playing), "Reuse playing".into()),
+        (Control::Plugins(Instances::Own), "Own copies".into()),
+    ];
     vec![
         ("Format", format),
         ("Bits", bits),
@@ -272,6 +277,7 @@ fn setting_rows(settings: &Settings) -> Vec<(&'static str, Vec<(Control, String)
         ("Stems", stems),
         ("Channels", channels),
         ("MIDI", midi),
+        ("Plug-ins", plugins),
     ]
 }
 
@@ -286,6 +292,7 @@ fn chosen(settings: &Settings, control: Control) -> bool {
         Control::Through(t) => settings.through_master == t,
         Control::Channels(c) => settings.channels == c,
         Control::Midi(m) => settings.midi == m,
+        Control::Plugins(i) => settings.plugins == i,
     }
 }
 
@@ -435,6 +442,12 @@ impl App {
     /// Whether a render is running.
     pub fn rendering(&self) -> bool {
         self.render.jobs.iter().any(|j| !j.task.is_done())
+    }
+
+    /// Whether a render runs, or waits to run, the instances that play, or the engine has not
+    /// had them back yet: nothing plays then.
+    pub fn render_borrows(&self) -> bool {
+        self.render.jobs.iter().any(|j| j.task.borrows()) || self.engine.lending()
     }
 
     /// How each file of each job ended so far, oldest job first.
@@ -876,6 +889,18 @@ impl App {
             })
             .collect();
         let task = RenderTask::start(&self.plugins, job, false);
+        // Let go of, it lets go of what it asked to be lent.
+        if task.borrows() && self.recording() {
+            self.message =
+                "a render that reuses the playing plug-ins cannot run while recording: stop first, or render with own \
+                            copies"
+                    .into();
+            return;
+        }
+        // The playing plug-ins are lent to it: playback stops for it.
+        if task.borrows() && self.playing {
+            self.stop(false);
+        }
         self.render.jobs.push(JobView { label, task, early, told: false });
         // The oldest finished ones make room.
         while self.render.jobs.len() > KEEP_JOBS {
@@ -1217,6 +1242,7 @@ impl App {
                 Control::Through(t) => s.through_master = t,
                 Control::Channels(c) => s.channels = c,
                 Control::Midi(m) => s.midi = m,
+                Control::Plugins(i) => s.plugins = i,
             }
             return;
         }
@@ -1534,6 +1560,7 @@ impl App {
             let Some(r) = result_n else {
                 let (head, cancel) = layout.jobs[self.render.jobs.len() - 1 - job_n];
                 let state = match job.task.preparing() {
+                    Some(_) if job.task.borrowing() => "waiting for the playing plug-ins".into(),
                     Some((n, of)) => format!("loading plug-ins {n} of {of}"),
                     None if !done => {
                         format!("{} of {}", (job.task.file().unwrap_or(0) + job.early.len() + 1).min(job.files()), job.files())

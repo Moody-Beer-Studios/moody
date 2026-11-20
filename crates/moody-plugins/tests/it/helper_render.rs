@@ -8,7 +8,7 @@ use crate::common::*;
 use crate::helper::{helper_of, runs, signal, studio_in_helpers, until};
 use moody_core::Session;
 use moody_engine::Audio;
-use moody_engine::render::{Channels, Depth, Job, Outcome, Range, Scope, Settings, Source as From, file_names};
+use moody_engine::render::{Channels, Depth, Instances, Job, Outcome, Range, Scope, Settings, Source as From, file_names};
 use moody_model::*;
 use moody_plugins::RenderTask;
 use std::path::Path;
@@ -35,7 +35,7 @@ fn job(s: &Studio, settings: Settings, cells: &[(From, Range)], folder: &Path) -
 }
 
 fn float() -> Settings {
-    Settings { depth: Depth::Float32, tail: Some(0.0), ..Settings::default() }
+    Settings { depth: Depth::Float32, tail: Some(0.0), plugins: Instances::Own, ..Settings::default() }
 }
 
 /// A studio in helpers with a track of DC through the gain, set to a half.
@@ -131,7 +131,13 @@ fn a_render_cancelled_while_a_helper_hangs_ends_at_once_and_ends_the_helper() {
     let (mut s, track, _) = studio(CLAP);
     let dir = tempfile::tempdir().unwrap();
     // Long enough not to be over before its helper is stopped: two minutes of 16-bit mono.
-    let settings = Settings { depth: Depth::Int16, channels: Channels::Mono, tail: Some(120.0), ..Settings::default() };
+    let settings = Settings {
+        depth: Depth::Int16,
+        channels: Channels::Mono,
+        tail: Some(120.0),
+        plugins: Instances::Own,
+        ..Settings::default()
+    };
     let mut task = RenderTask::start(&s.plugins, job(&s, settings, &[(From::Track(track), Range::Song)], dir.path()), false);
     made(&mut s, &mut task);
     while task.preparing().is_some() {
@@ -149,4 +155,96 @@ fn a_render_cancelled_while_a_helper_hangs_ends_at_once_and_ends_the_helper() {
     until("the stopped helper ended", || !runs(pid));
     let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().path()).collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+/// Ticks `task` and the studio until it is done.
+fn finished(s: &mut Studio, task: &mut RenderTask) {
+    let hung = Instant::now() + Duration::from_secs(60);
+    while !task.is_done() {
+        task.tick(true);
+        s.wait(0.005);
+        assert!(Instant::now() < hung, "the render never ended");
+    }
+}
+
+both!(
+    a_render_that_reuses_the_playing_instance_starts_no_helper_runs_it_as_it_plays_and_gives_it_back,
+    a_render_that_reuses_the_playing_vst3_instance_starts_no_helper_runs_it_as_it_plays_and_gives_it_back,
+    reused
+);
+
+fn reused(g: Gain) {
+    let (mut s, track, fx) = studio(g);
+    let live = helper_of(&s, fx).unwrap();
+    let activations = s.value(fx, PARAM_ACTIVATIONS);
+    let dir = tempfile::tempdir().unwrap();
+    let settings = Settings { plugins: Instances::Playing, ..float() };
+    let job = job(&s, settings, &[(From::Master, Range::Song), (From::Track(track), Range::Song)], dir.path());
+    let mut task = RenderTask::start(&s.plugins, job, false);
+    let hung = Instant::now() + Duration::from_secs(60);
+    let mut lent = false;
+    while !task.is_done() {
+        task.tick(true);
+        s.wait(0.005);
+        lent |= s.engine.lending();
+        assert!(task.helper_pids().is_empty(), "no helper of its own");
+        assert!(Instant::now() < hung, "the render never ended");
+    }
+    assert!(lent, "the engine lent it");
+    assert!(task.missing().is_empty(), "{:?}", task.missing());
+    for result in task.results() {
+        let result = result.as_ref().unwrap();
+        assert_eq!(result.outcome, Outcome::Wrote, "{result:?}");
+        let audio = Audio::load_wav(&result.path).unwrap();
+        let inside = &audio.channels[0][100..RATE as usize - 100];
+        assert!(inside.iter().all(|x| (x - 0.5).abs() < 1e-5), "its settings, every block");
+    }
+    // Given back in the frame after, in the same helper, and it plays as before.
+    s.wait(0.005);
+    assert!(!s.engine.lending());
+    assert_eq!(helper_of(&s, fx), Some(live));
+    s.engine.seek(0.0);
+    s.engine.play();
+    let heard = crate::common::studio::left(&s.wait(0.5));
+    assert!(heard[RATE as usize / 4..].iter().all(|x| (x - 0.5).abs() < 1e-5), "it plays through it again");
+    assert_eq!(s.value(fx, PARAM_ACTIVATIONS), activations, "never activated again: it rendered as it plays");
+}
+
+#[test]
+fn a_render_whose_reused_helper_dies_fails_the_file_and_the_plugin_is_loaded_again() {
+    let (mut s, track, fx) = studio(CLAP);
+    let live = helper_of(&s, fx).unwrap();
+    // Its settings copied here, as a death a moment after a change would not find them.
+    until("its settings copied", || {
+        s.wait(0.005);
+        s.plugins.state_kept(fx).is_some()
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let settings = Settings { channels: Channels::Mono, tail: Some(120.0), plugins: Instances::Playing, ..float() };
+    let mut task = RenderTask::start(&s.plugins, job(&s, settings, &[(From::Track(track), Range::Song)], dir.path()), false);
+    let hung = Instant::now() + Duration::from_secs(60);
+    while task.preparing().is_some() {
+        task.tick(true);
+        s.wait(0.005);
+        assert!(Instant::now() < hung, "it was never lent");
+    }
+    signal(live, libc::SIGKILL);
+    finished(&mut s, &mut task);
+    let result = task.results()[0].as_ref().unwrap();
+    let Outcome::Failed(why) = &result.outcome else { panic!("{result:?}") };
+    assert!(why.contains("“Test Gain”") && why.contains("stopped while it rendered"), "{why}");
+    assert!(!result.path.exists());
+    // The slot gets a new helper, as one that died while it played does, and plays again.
+    until("a new helper", || {
+        s.wait(0.005);
+        s.plugins.wait_for_loads();
+        helper_of(&s, fx).is_some_and(|pid| pid != live)
+    });
+    s.wait(0.005);
+    assert!(!s.engine.lending());
+    s.engine.seek(0.0);
+    s.engine.play();
+    let heard = crate::common::studio::left(&s.wait(0.5));
+    let through = &heard[RATE as usize / 4..];
+    assert!(through.iter().all(|x| (x - 0.5).abs() < 1e-5), "it plays through the new one: {:?}", &through[..4]);
 }

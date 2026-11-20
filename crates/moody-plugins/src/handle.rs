@@ -32,6 +32,9 @@ pub(crate) trait Backend {
     /// The channels of its main output as it is laid out now.
     fn channels(&self) -> Option<u32>;
     fn set_offline(&mut self) -> bool;
+    /// Waited for as a render waits (`HelperConfig::RENDER`), while it is lent to one: one in
+    /// a helper.
+    fn set_rendering(&self, _rendering: bool) {}
     fn tick(&mut self) -> Tick;
     fn next_timer(&self) -> Option<Instant>;
     fn set_waker(&self, waker: Option<Waker>);
@@ -206,6 +209,12 @@ impl PluginHandle {
     /// is not asked, only told).
     pub fn set_offline(&mut self) -> bool {
         self.backend.set_offline()
+    }
+
+    /// While it is lent to a render, it is waited for as long as a render waits for its own
+    /// (a helper's), instead of as long as the device allows.
+    pub fn set_rendering(&self, rendering: bool) {
+        self.backend.set_rendering(rendering);
     }
 
     /// Handles what the plug-in asked for since the last call. Call it every frame.

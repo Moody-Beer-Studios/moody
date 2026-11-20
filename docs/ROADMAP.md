@@ -1465,8 +1465,27 @@ What each stage says of the switch is how it was built:
   that do not go through the master share one pass of the graph (ARCHITECTURE §7); the
   same song as above took 33 s instead of 140.6 s, its click stem byte for byte as before.
   EZdrummer 3 is not the same twice either (a stem of it alone rendered twice differs).
+- A render that reuses the playing instances: done (2026-11-20). The render's own helpers
+  of that song took 3.2 GB beside the playing ones (EZdrummer 3 2.0 GB, each Helix Native
+  650 MB), more than some machines have to spare. So a render from the panel now borrows
+  the instances that play (the row *Plug-ins*: *Reuse playing*, the default, or *Own
+  copies*), and playback waits for it (DESIGN §13, ARCHITECTURE §8). Freeze, flatten and
+  render in place still make their own. Tried in the window on a copy of that song (the
+  simulated device): rendering the master, Moody and its helpers stayed at 3.29 GB with
+  *Reuse playing* (three helpers), and went to 6.37 GB with *Own copies* (six). Found
+  then: Helix Native reports a latency of 0 when it is first activated, and 16 samples
+  only when it is activated again after it has played; it never says its latency
+  changed. Its true latency is 16: through an empty preset (the template "New Preset"
+  put into its state in place of the song's) it gives the sound back unchanged and 16
+  samples late, to −145 dB. Not a preset still loading: activated after 6 s it still
+  reports 0. So a reused instance is no longer told it renders offline, nor laid out
+  again: it is not activated again, and renders as it plays. Tried again: the reused
+  master and the own copies' agree to −51 dB past the first second (Helix in time with
+  playback both ways), and the reused one has the kick and hi-hat at 0 that a freshly
+  made EZdrummer 3 drops (in the own copies' render, and in `moody render`'s).
 - Later: asking every helper of a block before waiting for any (four Helix at once took
-  half the time of four in a row in the spike); the platforms other than macOS.
+  half the time of four in a row in the spike); the platforms other than macOS; whether
+  freeze, flatten and render in place should reuse the playing instances too.
 
 ---
 

@@ -13,7 +13,7 @@
 //! when the track plays, wherever between two frames it starts.
 
 use crate::media::Media;
-use crate::render::{Channels, Depth, Format, Job, Planned, Range, Settings, Source};
+use crate::render::{Channels, Depth, Format, Instances, Job, Planned, Range, Settings, Source};
 use moody_model::{ChannelFormat, Content, Fade, Flat, Item, ItemId, Lane, Master, OVERLAP_MIN, Project, TrackId};
 use std::path::Path;
 
@@ -121,6 +121,8 @@ pub fn job(project: &Project, track: TrackId, flat: &Flat, path: &Path, rate: u3
         tail: Some(0.0),
         through_master: false,
         channels,
+        // Made beside what plays, which goes on meanwhile.
+        plugins: Instances::Own,
         ..Settings::default()
     };
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

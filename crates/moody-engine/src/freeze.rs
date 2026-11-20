@@ -11,7 +11,7 @@
 //! which, and `heard` is the project the engine and renders should play then.
 
 use crate::media::{Audio, Media};
-use crate::render::{Channels, Depth, Format, Job, Planned, Range, Settings, Source, TAIL_CAP};
+use crate::render::{Channels, Depth, Format, Instances, Job, Planned, Range, Settings, Source, TAIL_CAP};
 use moody_model::{Content, FxKind, Master, Project, SourceId, Track, TrackId};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -108,6 +108,8 @@ pub fn job(project: &Project, track: TrackId, id: SourceId, dir: &Path, rate: u3
         tail: Some(TAIL_CAP),
         through_master: false,
         channels: Channels::Stereo,
+        // Made beside what plays, which goes on meanwhile.
+        plugins: Instances::Own,
         ..Settings::default()
     };
     let planned = Planned::audio(Source::Master, Range::Song, 0.0, to, name, base, file);

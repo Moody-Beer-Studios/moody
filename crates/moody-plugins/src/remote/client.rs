@@ -78,6 +78,9 @@ struct Shared {
     /// Seconds as bits.
     tail: AtomicU64,
     patience: Patience,
+    /// It plays, and is lent to a render: the audio thread waits `HelperConfig::RENDER` for
+    /// a block, as a render's own instance's does, not `patience`.
+    rendering: AtomicBool,
     /// When the audio thread last asked the helper for a block, on the block's clock.
     asked_at: AtomicU64,
     /// How long a helper that lives may give nothing before it counts as not responding.
@@ -523,6 +526,7 @@ impl RemoteLoad {
             latency: AtomicUsize::new(0),
             tail: AtomicU64::new(0f64.to_bits()),
             patience: helper.patience.clone(),
+            rendering: AtomicBool::new(false),
             asked_at: AtomicU64::new(0),
             stall: helper.stall,
             blocks: AtomicU64::new(0),
@@ -781,6 +785,10 @@ impl Backend for RemoteBackend {
         matches!(self.remote().call(Ask::SetOffline, CALL), Ok(Reply::Flag(true)))
     }
 
+    fn set_rendering(&self, rendering: bool) {
+        self.shared.rendering.store(rendering, SeqCst);
+    }
+
     fn tick(&mut self) -> Tick {
         let mut remote = self.remote();
         let mut tick = std::mem::take(&mut remote.tick);
@@ -985,15 +993,17 @@ impl Backend for RemoteBackend {
 
     fn watch(&self) -> Option<Watch> {
         let (shared, name) = (self.shared.clone(), self.info.name.clone());
+        // An instance that played before it was lent may have missed blocks then.
+        let before = shared.missed.load(Relaxed);
         Some(Arc::new(move || {
-            if shared.missed.load(Relaxed) == 0 {
+            if shared.missed.load(Relaxed) == before {
                 return None;
             }
             let ended = shared.ended.lock().unwrap_or_else(|e| e.into_inner()).clone();
             Some(match ended {
                 Some(why) => format!("“{name}” stopped while it rendered: {why}"),
                 None if shared.gone() => format!("“{name}” stopped while it rendered"),
-                None => format!("“{name}” gave no sound for {} s while it rendered", shared.patience.get().as_secs()),
+                None => format!("“{name}” gave no sound for {} s while it rendered", HelperConfig::RENDER.as_secs()),
             })
         }))
     }
@@ -1085,10 +1095,14 @@ impl RemoteFx {
         self.seq = self.seq.wrapping_add(1);
         let asked = now();
         self.shared.asked_at.store(asked, Relaxed);
-        let deadline = asked.saturating_add(self.shared.patience.ns());
+        let patience = match self.shared.rendering.load(Relaxed) {
+            true => HelperConfig::RENDER.as_nanos() as u64,
+            false => self.shared.patience.ns(),
+        };
+        let deadline = asked.saturating_add(patience);
         self.futex.post(&block.req, self.seq, &block.helper_parked);
         // A quick helper has answered before a sleep would be over: looked for first.
-        let spin = asked + SPIN_NS.min(self.shared.patience.ns() / 4);
+        let spin = asked + SPIN_NS.min(patience / 4);
         while block.done.load(SeqCst) == before && now() < spin {
             std::hint::spin_loop();
         }

@@ -50,6 +50,8 @@ pub(crate) const STRETCH: usize = 7;
 /// What a track records from when it has not been given an input.
 /// What the status line says while the output is gone (E-7).
 const WAITING: &str = "no audio output — waiting for a device";
+/// Said when something would play while a render runs the playing plug-ins.
+pub(crate) const LENT: &str = "a render is using the playing plug-ins: playback waits until it is done";
 
 pub(crate) const DEFAULT_INPUT: Input = Input { first: 1, count: 1 };
 
@@ -790,6 +792,8 @@ impl App {
         }
         if self.recording.is_some() || self.playing {
             self.stop(self.settings.text("stop_returns") != "off");
+        } else if self.render_borrows() {
+            self.message = LENT.into();
         } else if self.output_missing() {
             self.message = WAITING.into();
         } else {
@@ -811,7 +815,7 @@ impl App {
 
     /// Stops playback or a recording, which ends as it does either way, and with `back`
     /// puts the playhead where playback or the recording started.
-    fn stop(&mut self, back: bool) {
+    pub(crate) fn stop(&mut self, back: bool) {
         if self.recording.is_some() {
             self.stop_recording();
         }
@@ -1084,6 +1088,9 @@ impl App {
         }
         if !self.audio {
             return self.message = "cannot record: audio is off".into();
+        }
+        if self.render_borrows() {
+            return self.message = LENT.into();
         }
         // Tracks that take MIDI record it, and need no audio input.
         let audio = !self.armed().is_empty();
@@ -1368,6 +1375,9 @@ impl App {
         }
         if !self.audio {
             return self.message = "cannot measure latency: audio is off".into();
+        }
+        if self.render_borrows() {
+            return self.message = LENT.into();
         }
         if let Err(e) = self.engine.open_input() {
             // Not to be waited for unless a track is armed.

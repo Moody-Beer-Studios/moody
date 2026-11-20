@@ -66,6 +66,36 @@ impl<T> Rt<T> {
 }
 
 pub(crate) type FxCell = Arc<Rt<Box<dyn Fx>>>;
+
+/// What asking the rack to lend an instance gives (`Rack::lend`).
+pub enum Lend {
+    /// The rack has no instance for that id: the slot is not played.
+    Absent,
+    /// Kept out of the plans from the next compile; asked again once the audio thread has
+    /// given back every plan that holds it, or once whoever has it gives it back.
+    Waiting,
+    /// The instance, until it is given back (`Rack::give_back`), and how it is laid out.
+    Lent(Box<dyn Fx>, Layout),
+}
+
+/// How an instance is laid out: the channels it runs with, and which it can (`[mono,
+/// stereo]`). A rack given it for an instance (`Rack::laid_out`) does not try the instance
+/// with one and two channels, which lays out again (and so activates again) one that plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    pub channels: usize,
+    pub can: [bool; 2],
+}
+
+/// What stands in a cell while its instance is lent: no plan runs it.
+struct Away;
+
+impl Fx for Away {
+    fn prepare(&mut self, _: f64, _: usize) {}
+    fn process(&mut self, _: &mut [f32], _: &mut [f32]) {}
+    fn reset(&mut self) {}
+    fn set_param(&mut self, _: u32, _: f64) {}
+}
 pub(crate) type DelayCell = Arc<Rt<Delay>>;
 
 /// A stereo delay line for plug-in delay compensation.
@@ -157,6 +187,10 @@ pub struct Rack {
     used_delays: HashSet<Edge>,
     /// Instances kept out of the plans until they are prepared again (`restart`).
     held: HashSet<FxId>,
+    /// Instances lent to a render, kept out of the plans: `true` once handed over.
+    lent: HashMap<FxId, bool>,
+    /// How instances not made here are laid out, for when they are taken in (`laid_out`).
+    known: HashMap<FxId, Layout>,
     /// The monitor fx (X-8), which only the engine's plans run.
     pub(crate) listen: Vec<FxSlot>,
 }
@@ -177,6 +211,8 @@ impl Rack {
             used_fx: HashSet::new(),
             used_delays: HashSet::new(),
             held: HashSet::new(),
+            lent: HashMap::new(),
+            known: HashMap::new(),
             listen: Vec::new(),
         }
     }
@@ -186,6 +222,70 @@ impl Rack {
         self.factory = factory;
         self.fx.clear();
         self.held.clear();
+        self.lent.clear();
+    }
+
+    /// Lends the instance of `id` to a render, which runs it on a thread of its own: so that a
+    /// plug-in that holds much is not made twice. The first call leaves it out of the plans
+    /// compiled from then on (its slot passes its input through) and returns `Waiting`; a call
+    /// once no plan holds it hands it over. Compile after the first.
+    pub fn lend(&mut self, id: FxId) -> Lend {
+        let Some(instance) = self.fx.get_mut(&id) else { return Lend::Absent };
+        match self.lent.get(&id) {
+            None => {
+                self.lent.insert(id, false);
+                return Lend::Waiting;
+            }
+            // Lent already, to another render.
+            Some(true) => return Lend::Waiting,
+            Some(false) => {}
+        }
+        let Some(fx) = Rt::get_alone(&mut instance.cell) else { return Lend::Waiting };
+        self.lent.insert(id, true);
+        let layout = Layout { channels: instance.channels, can: instance.can };
+        Lend::Lent(std::mem::replace(fx, Box::new(Away)), layout)
+    }
+
+    /// The instance the factory makes for `id` is laid out as `layout` already (one lent by
+    /// another rack): it is taken as it is, not tried with one and two channels.
+    pub fn laid_out(&mut self, id: FxId, layout: Layout) {
+        self.known.insert(id, layout);
+    }
+
+    /// Takes back what `lend` handed over, or with `None` lets go of a lend not handed over
+    /// yet: prepared again for the plans, laid out as it was, and let back in from the next
+    /// compile. False when its slot went meanwhile, or another instance has its place: then
+    /// `fx` is dropped here.
+    pub fn give_back(&mut self, id: FxId, fx: Option<Box<dyn Fx>>) -> bool {
+        let rate = self.rate;
+        let handed = self.lent.remove(&id);
+        let (Some(true), Some(mut fx), Some(instance)) = (handed, fx, self.fx.get_mut(&id)) else {
+            return handed == Some(false);
+        };
+        let Some(cell) = Rt::get_alone(&mut instance.cell) else { return false };
+        fx.set_channels(instance.channels);
+        fx.prepare(rate, MAX_BLOCK);
+        fx.reset();
+        instance.latency = fx.latency();
+        *cell = fx;
+        true
+    }
+
+    /// Whether an instance is lent, or waits to be.
+    pub fn lending(&self) -> bool {
+        !self.lent.is_empty()
+    }
+
+    /// Whether the instance of `id` is lent, or waits to be.
+    pub fn lending_of(&self, id: FxId) -> bool {
+        self.lent.contains_key(&id)
+    }
+
+    /// Takes the instance of `id` out of the rack, once no plan holds it: how a render gives
+    /// back the instances it was lent.
+    pub fn take(&mut self, id: FxId) -> Option<Box<dyn Fx>> {
+        let instance = self.fx.remove(&id)?;
+        Arc::try_unwrap(instance.cell).ok().map(|rt| rt.0.into_inner())
     }
 
     /// Prepares the instance of `id` again, as a plug-in that asked for a restart needs,
@@ -222,6 +322,7 @@ impl Rack {
     pub fn forget(&mut self, id: FxId) {
         self.fx.remove(&id);
         self.held.remove(&id);
+        self.lent.remove(&id);
     }
 
     /// What the instance of `id` measures for the window, while there is one.
@@ -251,6 +352,7 @@ impl Rack {
             self.fx.clear();
             self.delays.clear();
             self.held.clear();
+            self.lent.clear();
             self.rate = rate;
         }
         self.used_fx.clear();
@@ -263,6 +365,8 @@ impl Rack {
         self.fx.retain(|id, _| used_fx.contains(id));
         self.delays.retain(|edge, _| used_delays.contains(edge));
         self.held.retain(|id| used_fx.contains(id));
+        let fx = &self.fx;
+        self.lent.retain(|id, _| fx.contains_key(id));
     }
 
     /// The instance for `slot` on a track of `channels`: the one it had, or a new one,
@@ -278,7 +382,7 @@ impl Rack {
         if twice && matches!(slot.kind, FxKind::Plugin { .. }) {
             return None;
         }
-        if !twice && self.held.contains(&slot.id) {
+        if !twice && (self.held.contains(&slot.id) || self.lent.contains_key(&slot.id)) {
             return None;
         }
         if !twice && let Some(instance) = self.fx.get_mut(&slot.id).filter(|i| i.kind.same_processor(&slot.kind)) {
@@ -294,9 +398,12 @@ impl Rack {
             return Some(Made { cell, wet, latency, params, notes, meter });
         }
         let mut fx = (self.factory)(slot)?;
-        let can = [fx.set_channels(1), fx.set_channels(2)];
+        let (can, now) = match self.known.remove(&slot.id) {
+            Some(known) => (known.can, known.channels),
+            None => ([fx.set_channels(1), fx.set_channels(2)], 2),
+        };
         let runs = layout(channels, can);
-        if runs != 2 {
+        if runs != now {
             fx.set_channels(runs);
         }
         fx.prepare(self.rate, MAX_BLOCK);

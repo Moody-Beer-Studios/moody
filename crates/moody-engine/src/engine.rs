@@ -14,9 +14,10 @@ use crate::media::Media;
 use crate::monitor::{self, Monitor};
 use crate::plan::{KernelCache, Meters, Plan, RecordMute, compile_metered};
 use crate::processor::{Cmd, Control, Listen, Processor, Scratch};
-use crate::rack::{FxFactory, Rack};
+use crate::rack::{FxFactory, Lend, Rack};
 use crate::recorder::{LiveTake, Recorder, Take, TakeSpec};
 use crate::sim::{self, Drive, SimDevice, SimSpec};
+use moody_dsp::fx::Fx;
 use moody_dsp::resample::Quality;
 use moody_model::{FxId, FxSlot, LaneId, Project, TrackId};
 use std::path::PathBuf;
@@ -321,6 +322,38 @@ impl Engine {
         self.install();
         // With no stream running, the plan that held it is already gone.
         self.restart_fx(id)
+    }
+
+    /// Lends the instance of `id` to a render (`Rack::lend`): it leaves the plan (its slot
+    /// passes its input through) and is handed over once the audio thread has given back
+    /// every plan that held it. Call it until it gives `Lent` or `Absent`: each call takes what
+    /// the audio thread gave back. Nothing plays it until `return_fx`.
+    pub fn lend_fx(&mut self, id: FxId) -> Lend {
+        self.control.collect_garbage();
+        let asked = self.rack.lending_of(id);
+        match self.rack.lend(id) {
+            Lend::Waiting if !asked => {
+                self.install();
+                // With no stream running, the plan that held it is already gone.
+                self.rack.lend(id)
+            }
+            lend => lend,
+        }
+    }
+
+    /// Takes back what `lend_fx` lent, prepared again at the engine's rate, or with `None`
+    /// lets go of a lend not handed over yet; it plays again from the plan compiled now.
+    /// False when its slot has gone or has another instance by now: `fx` is dropped here.
+    pub fn return_fx(&mut self, id: FxId, fx: Option<Box<dyn Fx>>) -> bool {
+        let back = self.rack.give_back(id, fx);
+        self.install();
+        back
+    }
+
+    /// Whether an instance is lent to a render, or waits to be: nothing should play then,
+    /// as its slot would be heard without it.
+    pub fn lending(&self) -> bool {
+        self.rack.lending()
     }
 
     /// Compiles and puts the plan where it plays: sent to the running stream, or into

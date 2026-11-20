@@ -1,13 +1,20 @@
 //! A render with the project's plug-ins in it, run from the window or the command line
 //! without holding either up.
 //!
-//! A render makes its own instance of every plug-in it needs, with the settings the running
-//! one has when it starts, so that playback and the instances it runs are never touched and
-//! two renders of the same job are the same. They are made as the engine's are
-//! (`PluginLoad`: the library on a worker, then one phase on this thread a step), told they
-//! render offline, and activated on this thread when the graph is compiled. Then the graph
-//! runs on the render's thread; when it is done the instances go here, on the thread that
-//! made them, as both formats ask.
+//! A render runs the instances that play, lent to it (`Instances::Playing`, see `Loan`): no
+//! plug-in is made twice, so a render takes no more memory than playback, and nothing plays
+//! while it runs. They run as they play: laid out as they are, in real time, not activated
+//! again, so a plug-in whose latency is not what it said when it was activated is heard as in
+//! playback. A slot with no instance that plays (one still loading, say) gets its own.
+//!
+//! Or it makes its own instance of every plug-in it needs (`Instances::Own`), with the
+//! settings the running one has when it starts, so that playback and the instances it runs
+//! are never touched. They are made as the engine's are (`PluginLoad`: the library on a
+//! worker, then one phase on this thread a step) and told they render offline.
+//!
+//! Either way they are activated on this thread when the graph is compiled. Then the graph
+//! runs on the render's thread; when it is done the instances come back here, on the thread
+//! that made them, as both formats ask: its own to be dropped, the lent ones to be given back.
 //!
 //! Where the project's plug-ins are hosted in helpers, so are a render's: each instance in
 //! a helper of its own, which the render waits for at every block however long it takes
@@ -16,13 +23,15 @@
 //! (`Watch`): a render never has a gap. A cancel ends the helpers at once, so that one that
 //! hangs does not hold it up.
 
-use crate::{LoadStep, PluginFx, PluginHandle, PluginLoad, Plugins, ScanConfig};
+use crate::plugins::Loan;
+use crate::{HelperConfig, LoadStep, PluginHandle, PluginInfo, PluginLoad, Plugins, ScanConfig};
 use moody_core::{Journal, Store};
+use moody_dsp::fx::Fx;
 use moody_engine::render::{
-    Channels, Depth, FileResult, Format, Job, MidiFiles, Outcome, Place, Preset, RangeSpec, Running, Scope, SourceSpec, Watch,
-    global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate, today,
+    Channels, Depth, FileResult, Format, Instances, Job, MidiFiles, Outcome, Place, Preset, RangeSpec, Running, Scope,
+    SourceSpec, Watch, global_presets_dir, output_dir, prepare, presets_in, project_presets_dir, project_rate, today,
 };
-use moody_engine::{Audio, FxFactory, Media, Rack, make_builtin};
+use moody_engine::{Audio, FxFactory, Layout, Media, Rack, make_builtin};
 use moody_model::{FxId, FxKind, FxSlot, Project};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -39,15 +48,25 @@ struct Load {
 }
 
 enum Stage {
+    /// Asked to be lent; made here after all if the engine has none.
+    Lending(Box<PluginInfo>, Option<HelperConfig>),
     Loading(PluginLoad),
     Restore(PluginHandle),
 }
 
-/// The instances a render makes of the plug-ins of a project. Not `Send`: this thread
-/// becomes their main thread.
+/// The instances of the plug-ins of a project that a render runs: lent, or made for it. Not
+/// `Send`: this thread is their main thread.
 pub struct RenderPlugins {
     loads: Vec<Load>,
-    made: HashMap<FxId, PluginFx>,
+    /// Shared with the factory, which hands them to the graph: one the graph does not ask
+    /// for stays here (a lent one goes back from here).
+    made: Rc<RefCell<HashMap<FxId, Box<dyn Fx>>>>,
+    /// The instances that play, lent to it: given back once it is done.
+    loan: Option<Rc<RefCell<Loan>>>,
+    /// Those taken from the loan, which go back to it.
+    lent: Vec<FxId>,
+    /// How those are laid out, for the render's rack.
+    laid: Vec<(FxId, Layout)>,
     /// The main-thread halves, kept until the render is over.
     handles: Vec<PluginHandle>,
     /// Plug-ins that are not in the render, with why: their slots pass the sound.
@@ -58,9 +77,10 @@ pub struct RenderPlugins {
 }
 
 impl Plugins {
-    /// Starts making a render's own instance of every plug-in that `project` runs (not
-    /// the bypassed ones), with the settings each has now.
-    pub fn render_plugins(&self, project: &Project) -> RenderPlugins {
+    /// Starts getting a render an instance of every plug-in that `project` runs (not the
+    /// bypassed ones): lent by the engine where one plays and `instances` says so, else its
+    /// own, with the settings the playing one has now.
+    pub fn render_plugins(&self, project: &Project, instances: Instances) -> RenderPlugins {
         let report = self.report();
         let states = self.render_states();
         let helper = self.render_helper();
@@ -70,6 +90,7 @@ impl Plugins {
         let tracks = tracks.iter().filter(|(t, _)| t.props.freeze.is_none());
         let chains = tracks.map(|(t, _)| &t.props.fx).chain([&project.props.master.fx]);
         let mut seen = Vec::new();
+        let mut lend = Vec::new();
         for slot in chains.flatten().filter(|s| !s.bypass) {
             let FxKind::Plugin { format, id, name, .. } = &slot.kind else { continue };
             if seen.contains(&slot.id) {
@@ -79,20 +100,40 @@ impl Plugins {
             match report.get(*format, id) {
                 Some(info) if info.is_effect() => {
                     let state = states.get(&slot.id).cloned().or_else(|| slot.kind.plugin_state().and_then(Result::ok));
-                    let load = match &helper {
-                        Some(helper) => PluginLoad::start_hosted(info, None, helper, state.as_deref()),
-                        None => PluginLoad::start(info, None),
-                    };
-                    // A helper restores the settings as it loads.
-                    let state = state.filter(|_| !load.restores_state());
-                    out.loads.push(Load { id: slot.id, name: name.clone(), state, stage: Stage::Loading(load) });
+                    let stage = Stage::Lending(Box::new(info.clone()), helper.clone());
+                    let mut load = Load { id: slot.id, name: name.clone(), state, stage };
+                    if instances == Instances::Playing && self.lendable(slot.id) {
+                        lend.push(slot.id);
+                    } else {
+                        load.make();
+                    }
+                    out.loads.push(load);
                 }
                 Some(_) => out.missing.push(format!("“{name}” cannot be used as an effect; rendered dry")),
                 None => out.missing.push(format!("“{name}” is not installed; rendered dry")),
             }
         }
         out.total = out.loads.len();
+        if !lend.is_empty() {
+            out.loan = Some(self.lend(lend));
+        }
         out
+    }
+}
+
+impl Load {
+    /// Starts making its own instance, where the project's are made.
+    fn make(&mut self) {
+        let Stage::Lending(info, helper) = &self.stage else { return };
+        let load = match helper {
+            Some(helper) => PluginLoad::start_hosted(info, None, helper, self.state.as_deref()),
+            None => PluginLoad::start(info, None),
+        };
+        // A helper restores the settings as it loads.
+        if load.restores_state() {
+            self.state = None;
+        }
+        self.stage = Stage::Loading(load);
     }
 }
 
@@ -101,7 +142,10 @@ impl RenderPlugins {
     fn none() -> RenderPlugins {
         RenderPlugins {
             loads: Vec::new(),
-            made: HashMap::new(),
+            made: Rc::default(),
+            loan: None,
+            lent: Vec::new(),
+            laid: Vec::new(),
             handles: Vec::new(),
             missing: Vec::new(),
             total: 0,
@@ -124,10 +168,32 @@ impl RenderPlugins {
         &self.missing
     }
 
+    /// Whether it waits for the playing instances to be lent.
+    pub fn borrowing(&self) -> bool {
+        self.loads.iter().any(|l| matches!(l.stage, Stage::Lending(..)))
+    }
+
+    /// Takes what has been lent since, and makes its own of those the engine has none of.
+    fn take_lent(&mut self) {
+        let Some(loan) = &self.loan else { return };
+        let loan = &mut *loan.borrow_mut();
+        for (id, fx, layout) in loan.lent.drain(..) {
+            self.loads.retain(|l| l.id != id);
+            self.made.borrow_mut().insert(id, fx);
+            self.lent.push(id);
+            self.laid.push((id, layout));
+        }
+        for id in loan.absent.drain(..) {
+            self.loads.iter_mut().filter(|l| l.id == id).for_each(Load::make);
+        }
+    }
+
     /// Runs one phase of one load on this thread, if one has a phase to run; nothing while
-    /// the libraries open on their workers. Whether it ran one.
+    /// the libraries open on their workers. Whether it ran one. Takes what has been lent.
     pub fn step(&mut self) -> bool {
+        self.take_lent();
         let Some(n) = self.loads.iter_mut().position(|l| match &mut l.stage {
+            Stage::Lending(..) => false,
             Stage::Loading(load) => load.due(),
             Stage::Restore(_) => true,
         }) else {
@@ -136,6 +202,7 @@ impl RenderPlugins {
         let mut load = self.loads.remove(n);
         let name = load.name.clone();
         let handle = match load.stage {
+            Stage::Lending(..) => unreachable!("not due"),
             Stage::Loading(mut building) => match building.step() {
                 Ok(LoadStep::Waiting | LoadStep::Stepped) => {
                     load.stage = Stage::Loading(building);
@@ -169,7 +236,7 @@ impl RenderPlugins {
         let mut handle = handle;
         handle.set_offline();
         if let Some(fx) = handle.take_fx() {
-            self.made.insert(load.id, fx);
+            self.made.borrow_mut().insert(load.id, fx.boxed());
         }
         self.watches.extend(handle.watch());
         self.handles.push(handle);
@@ -178,7 +245,20 @@ impl RenderPlugins {
 
     /// What the render's thread checks its blocks with.
     pub fn watches(&self) -> Vec<Watch> {
-        self.watches.clone()
+        let lent = self.loan.iter().flat_map(|loan| loan.borrow().watches.clone());
+        self.watches.iter().cloned().chain(lent).collect()
+    }
+
+    /// Gives back what was lent: from `rack` once the render is over (no plan holds them
+    /// then), and any not handed to a graph yet. `Plugins::tick` gives them to the engine.
+    fn give_back(&mut self, mut rack: Option<&mut Rack>) {
+        let Some(loan) = &self.loan else { return };
+        let loan = &mut *loan.borrow_mut();
+        for id in self.lent.drain(..) {
+            let fx = self.made.borrow_mut().remove(&id).or_else(|| rack.as_mut().and_then(|rack| rack.take(id)));
+            loan.back.extend(fx.map(|fx| (id, fx)));
+        }
+        loan.over = true;
     }
 
     /// The helper processes of the instances made so far, for tests.
@@ -198,7 +278,8 @@ impl RenderPlugins {
         self.handles.iter().for_each(PluginHandle::kill_helper);
     }
 
-    /// Makes every instance, waiting for the workers: for the command line and tests.
+    /// Makes every instance, waiting for the workers: for the command line and tests. Not
+    /// for one that borrows, which only `Plugins::tick` serves.
     pub fn wait(&mut self) {
         while !self.is_ready() {
             if !self.step() {
@@ -207,23 +288,51 @@ impl RenderPlugins {
         }
     }
 
+    /// A rack for the render's graph: Moody's own fx, and the instances made or lent here,
+    /// each once, the lent ones laid out as they play.
+    pub fn rack(&mut self) -> Rack {
+        let mut rack = Rack::new(self.factory());
+        for (id, layout) in self.laid.drain(..) {
+            rack.laid_out(id, layout);
+        }
+        rack
+    }
+
     /// What a render's graph is compiled with: Moody's own fx, and the instances made here,
     /// each once.
     pub fn factory(&mut self) -> FxFactory {
-        let made = RefCell::new(std::mem::take(&mut self.made));
+        let made = self.made.clone();
         Rc::new(move |slot| match &slot.kind {
             FxKind::Builtin { .. } => make_builtin(&slot.kind),
-            FxKind::Plugin { .. } => made.borrow_mut().remove(&slot.id).map(PluginFx::boxed),
+            FxKind::Plugin { .. } => made.borrow_mut().remove(&slot.id),
         })
+    }
+}
+
+impl Drop for RenderPlugins {
+    /// What was lent goes back, whatever became of the render: none is lost by a task let
+    /// go of early.
+    fn drop(&mut self) {
+        self.give_back(None);
     }
 }
 
 enum Task {
     /// Making the plug-ins' instances.
     Preparing(Box<Job>, RenderPlugins),
-    /// The graph runs on its thread; the plug-ins' handles wait here.
-    Running(Running, RenderPlugins),
+    /// The graph runs on its thread; the plug-ins' handles wait here, and the rack its
+    /// instances are in, for the lent ones to be taken back from.
+    Running(Running, RenderPlugins, Box<Rack>),
     Done,
+}
+
+/// The end of a graph: the graph first, then the lent instances back, then the rest, all
+/// here.
+fn finish(running: Running, mut made: RenderPlugins, mut rack: Box<Rack>) {
+    drop(running);
+    made.give_back(Some(&mut rack));
+    drop(rack);
+    drop(made);
 }
 
 /// A job from start to end: its plug-ins made, its graph compiled, its files rendered on a
@@ -243,7 +352,7 @@ impl RenderTask {
         // A job of nothing but `.mid` files runs no graph: no plug-in is made for it.
         let made = match job.files.iter().all(|f| f.is_midi()) {
             true => RenderPlugins::none(),
-            false => plugins.render_plugins(&job.project),
+            false => plugins.render_plugins(&job.project, job.settings.plugins),
         };
         let names = job.files.iter().map(|f| (f.name.clone(), f.path.clone())).collect();
         let results = vec![None; job.files.len()];
@@ -256,6 +365,7 @@ impl RenderTask {
     pub fn tick(&mut self, may_load: bool) {
         match std::mem::replace(&mut self.task, Task::Done) {
             Task::Preparing(job, mut made) => {
+                made.take_lent();
                 if !made.is_ready() {
                     if may_load {
                         made.step();
@@ -269,13 +379,12 @@ impl RenderTask {
                     self.end_all(Outcome::Failed(why));
                     return;
                 }
-                let mut rack = Rack::new(made.factory());
+                let mut rack = made.rack();
                 let plan = job.compile(&mut rack);
-                drop(rack);
                 let watches = made.watches();
-                self.task = Task::Running(Running::spawn(*job, plan, watches), made);
+                self.task = Task::Running(Running::spawn(*job, plan, watches), made, Box::new(rack));
             }
-            Task::Running(mut running, mut made) => {
+            Task::Running(mut running, mut made, rack) => {
                 made.tick();
                 for (n, result) in running.poll() {
                     self.results[n] = Some(result);
@@ -284,11 +393,9 @@ impl RenderTask {
                     for (n, result) in running.wait() {
                         self.results[n] = Some(result);
                     }
-                    // The graph first, then the handles: both here.
-                    drop(running);
-                    drop(made);
+                    finish(running, made, rack);
                 } else {
-                    self.task = Task::Running(running, made);
+                    self.task = Task::Running(running, made, rack);
                 }
             }
             Task::Done => {}
@@ -318,7 +425,7 @@ impl RenderTask {
     pub fn cancel(&mut self) {
         match &self.task {
             Task::Preparing(..) => self.end_all(Outcome::Cancelled),
-            Task::Running(running, made) => {
+            Task::Running(running, made, _) => {
                 running.cancel();
                 made.kill_helpers();
             }
@@ -329,13 +436,27 @@ impl RenderTask {
     /// The helper processes of its plug-ins' instances, once made: for tests.
     pub fn helper_pids(&self) -> Vec<u32> {
         match &self.task {
-            Task::Preparing(_, made) | Task::Running(_, made) => made.helper_pids(),
+            Task::Preparing(_, made) | Task::Running(_, made, _) => made.helper_pids(),
             Task::Done => Vec::new(),
         }
     }
 
     pub fn is_done(&self) -> bool {
         matches!(self.task, Task::Done)
+    }
+
+    /// Whether it waits for the instances that play to be lent to it: while playback stops, or
+    /// another render that borrows them is done.
+    pub fn borrowing(&self) -> bool {
+        matches!(&self.task, Task::Preparing(_, made) if made.borrowing())
+    }
+
+    /// Whether it runs, or is to run, instances lent by the engine: nothing should play then.
+    pub fn borrows(&self) -> bool {
+        match &self.task {
+            Task::Preparing(_, made) | Task::Running(_, made, _) => made.loan.is_some(),
+            Task::Done => false,
+        }
     }
 
     /// Whether its plug-ins are still being made, and how many are, of how many.
@@ -358,7 +479,7 @@ impl RenderTask {
     pub fn fraction(&self) -> f64 {
         match &self.task {
             Task::Preparing(..) => 0.0,
-            Task::Running(running, _) => running.progress().fraction(),
+            Task::Running(running, ..) => running.progress().fraction(),
             Task::Done => 1.0,
         }
     }
@@ -366,7 +487,7 @@ impl RenderTask {
     /// The file being rendered, counted from 0, while it renders.
     pub fn file(&self) -> Option<usize> {
         match &self.task {
-            Task::Running(running, _) => Some(running.progress().file()),
+            Task::Running(running, ..) => Some(running.progress().file()),
             _ => None,
         }
     }
@@ -379,6 +500,15 @@ impl RenderTask {
     /// How each file ended, for those that have.
     pub fn results(&self) -> &[Option<FileResult>] {
         &self.results
+    }
+}
+
+impl Drop for RenderTask {
+    /// One let go of while it renders gives back what it was lent, once its graph is over.
+    fn drop(&mut self) {
+        if let Task::Running(running, made, rack) = std::mem::replace(&mut self.task, Task::Done) {
+            finish(running, made, rack);
+        }
     }
 }
 

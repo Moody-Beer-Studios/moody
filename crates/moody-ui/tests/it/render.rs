@@ -5,7 +5,7 @@
 use crate::rig::*;
 use eframe::egui::{Key, Pos2, Rect, ViewportCommand, ViewportEvent, ViewportId};
 use egui_kittest::TestRenderer;
-use moody_engine::render::{Channels, Depth, FileResult, Format, Outcome, Range, Source};
+use moody_engine::render::{Channels, Depth, FileResult, Format, Instances, Outcome, Range, Source};
 use moody_ui::{Control, Field, RenderLayout};
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -74,13 +74,14 @@ impl Rig {
         commands.contains(&ViewportCommand::CancelClose)
     }
 
-    /// Lets frames pass until no render runs, for at most a while.
+    /// Lets frames pass until no render runs, for at most a while. The device runs meanwhile,
+    /// as a real one does: a render lent the playing plug-ins waits for its audio thread.
     pub(crate) fn rendered(&mut self) {
         let deadline = Instant::now() + HUNG;
         while self.app.rendering() {
             assert!(Instant::now() < deadline, "the render never ended");
             std::thread::sleep(Duration::from_millis(5));
-            self.frame(vec![], NONE);
+            self.wait(0.005);
         }
         self.frame(vec![], NONE);
     }
@@ -557,4 +558,82 @@ fn the_names_change_as_the_pattern_is_typed_and_say_what_is_wrong_with_them() {
     assert_eq!(rig.app.render_settings().pattern, moody_engine::render::DEFAULT_PATTERN);
     rig.key(Key::Enter, NONE);
     assert_eq!(rig.app.render_settings().pattern, "{source} {sorce}");
+}
+
+/// The test gain on the first track at `gain`, running.
+fn with_gain(rig: &mut Rig, gain: f64) -> moody_model::FxId {
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.key(Key::K, CMD);
+    rig.text("test gain");
+    rig.key(Key::Enter, NONE);
+    rig.wait(0.05);
+    rig.loaded();
+    let fx = rig.tracks()[0].props.fx[0].id;
+    assert!(rig.app.plugins().is_running(fx));
+    rig.app.plugins_mut().set_param(fx, 0, gain);
+    rig.wait(0.05);
+    fx
+}
+
+/// What a render that reuses the playing plug-ins says of playback while it runs.
+const LENT: &str = "a render is using the playing plug-ins: playback waits until it is done";
+
+#[test]
+fn a_render_that_reuses_the_playing_plugins_stops_playback_holds_it_until_done_and_makes_none() {
+    let mut rig = Rig::with_plugins("render-reuse", true, None);
+    with_gain(&mut rig, 0.5);
+    rig.app.run_menu("render.panel");
+    rig.frame(vec![], NONE);
+    let settings = rig.panel().settings;
+    let row = rig.texts_in(settings);
+    assert!(["Plug-ins", "Reuse playing", "Own copies"].iter().all(|t| row.contains(&t.to_string())), "{row:?}");
+    assert_eq!(rig.app.render_settings().plugins, Instances::Playing, "reused unless asked");
+    let instances = rig.clap_instances();
+    rig.key(Key::Space, NONE);
+    rig.wait(0.1);
+    assert!(rig.app.playing());
+    rig.app.run_menu("render.master");
+    assert!(!rig.app.playing(), "playback stops for it");
+    rig.key(Key::Space, NONE);
+    assert!(!rig.app.playing());
+    assert_eq!(rig.app.message(), LENT);
+    let deadline = Instant::now() + HUNG;
+    while rig.app.rendering() {
+        assert!(Instant::now() < deadline, "the render never ended");
+        assert_eq!(rig.clap_instances(), instances, "no instance made for it");
+        std::thread::sleep(Duration::from_millis(5));
+        rig.wait(0.005);
+    }
+    let result = rig.app.render_results()[0][0].clone();
+    assert_eq!(result.outcome, Outcome::Wrote, "{result:?}");
+    let audio = moody_engine::Audio::load_wav(&result.path).unwrap();
+    assert!(audio.channels[0].iter().any(|x| x.abs() > 0.01), "the render has sound");
+    // Given back, it plays again.
+    rig.wait(0.05);
+    rig.key(Key::Space, NONE);
+    assert!(rig.app.playing(), "{}", rig.app.message());
+    rig.key(Key::Space, NONE);
+
+    // With own copies, playback goes on, and the render has an instance of its own.
+    rig.click(rig.panel().button(Control::Plugins(Instances::Own)).unwrap().center(), NONE);
+    assert_eq!(rig.app.render_settings().plugins, Instances::Own);
+    rig.key(Key::Space, NONE);
+    rig.app.run_menu("render.master");
+    rig.frame(vec![], NONE);
+    assert!(rig.app.playing(), "playback goes on");
+    let deadline = Instant::now() + HUNG;
+    let mut most = instances;
+    while rig.app.rendering() {
+        assert!(Instant::now() < deadline, "the render never ended");
+        most = most.max(rig.clap_instances());
+        std::thread::sleep(Duration::from_millis(5));
+        rig.wait(0.005);
+    }
+    assert_eq!(most, instances + 1, "an instance of its own");
+    assert!(rig.app.playing());
+    assert_eq!(rig.app.render_results()[1][0].outcome, Outcome::Wrote);
+    // The choice is kept with the project's render settings.
+    rig.frame(vec![], NONE);
+    let kept = std::fs::read_to_string(rig.app.store().unwrap().dir().join(".moody").join("render.toml")).unwrap();
+    assert!(kept.contains("plugins = \"own\""), "{kept}");
 }

@@ -786,3 +786,40 @@ fn the_mix_path_never_allocates_on_the_audio_thread() {
     }
     assert!(engine.take_peak()[0] > 0.0);
 }
+
+#[test]
+fn an_fx_lent_to_a_render_leaves_the_mix_once_the_audio_thread_is_out_of_it_and_plays_again_when_given_back() {
+    use moody_engine::Lend;
+    let mut doc = Doc::new();
+    let params = [("gain".to_string(), -12.0)].into_iter().collect();
+    let utility = FxSlot::new(FxKind::Builtin { name: "utility".into(), params });
+    let id = utility.id;
+    doc.track(None, true, |p| p.fx = vec![utility]);
+    let mut engine = doc.engine();
+    let quiet = 0.5 * 10f32.powf(-12.0 / 20.0);
+    let last = |heard: Vec<f32>| *left(&heard).last().unwrap();
+    engine.seek(0.2);
+    engine.play();
+    assert!(near(last(engine.advance_heard(0.05)), quiet));
+    assert!(matches!(engine.lend_fx(FxSlot::new(FxKind::builtin("utility")).id), Lend::Absent));
+    // Asked, it leaves the plan; it is handed over once the audio thread is out of it.
+    assert!(matches!(engine.lend_fx(id), Lend::Waiting));
+    assert!(engine.lending());
+    engine.advance(0.01);
+    let Lend::Lent(mut fx, _) = engine.lend_fx(id) else { panic!("not lent once the audio thread let go of it") };
+    assert!(matches!(engine.lend_fx(id), Lend::Waiting), "lent once");
+    assert!(near(last(engine.advance_heard(0.05)), 0.5), "its slot passes the sound meanwhile");
+    // It runs where it is lent to, as it did.
+    let (mut l, mut r) = (vec![0.5f32; 64], vec![0.5f32; 64]);
+    fx.prepare(RATE as f64, 64);
+    fx.process(&mut l, &mut r);
+    assert!(near(l[63], quiet));
+    assert!(engine.return_fx(id, Some(fx)));
+    assert!(!engine.lending());
+    assert!(near(last(engine.advance_heard(0.05)), quiet), "back in the mix");
+    // A lend let go of before it is handed over.
+    assert!(matches!(engine.lend_fx(id), Lend::Waiting));
+    assert!(engine.return_fx(id, None));
+    assert!(!engine.lending());
+    assert!(near(last(engine.advance_heard(0.05)), quiet));
+}

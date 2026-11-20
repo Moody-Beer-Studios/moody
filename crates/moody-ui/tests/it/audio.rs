@@ -179,7 +179,7 @@ fn monitor_fx_are_heard_on_the_monitors_alone_kept_for_the_machine_and_never_ren
     while rig.app.rendering() {
         assert!(std::time::Instant::now() < deadline);
         std::thread::sleep(std::time::Duration::from_millis(5));
-        rig.frame(vec![], NONE);
+        rig.wait(0.005);
     }
     let path = rig.app.render_results()[0][0].path.clone();
     let rendered = moody_engine::Audio::load_wav(&path).unwrap();

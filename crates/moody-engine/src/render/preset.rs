@@ -6,7 +6,7 @@
 //! are built in, "Master", "Stems" and "Click"; a file of the same name shadows them, and a
 //! project's file shadows a global one.
 
-use super::{Channels, DEFAULT_FOLDER, DEFAULT_PATTERN, Depth, Format, MidiFiles, Range, Scope, Settings, Source};
+use super::{Channels, DEFAULT_FOLDER, DEFAULT_PATTERN, Depth, Format, Instances, MidiFiles, Range, Scope, Settings, Source};
 use moody_model::{SectionId, TrackId};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -199,6 +199,7 @@ struct PresetFile {
     pattern: Option<String>,
     folder: Option<String>,
     midi: Option<String>,
+    plugins: Option<String>,
 }
 
 /// The top of a preset file Moody writes.
@@ -210,6 +211,7 @@ const HEADER: &str = "\
 # Left out: rate is the project's, dither is on for 16-bit, tail comes from the fx.
 # Tokens in pattern: {project} {source} {range} {date} {rate} {bits} {format} {n}
 # midi: no, also (a .mid beside each MIDI track's audio) or only (.mid files alone)
+# plugins: playing (lent by playback, which waits) or own (made again, in memory twice)
 ";
 
 impl Preset {
@@ -275,6 +277,9 @@ impl Preset {
         if let Some(midi) = &file.midi {
             settings.midi = MidiFiles::parse(midi).ok_or(format!("midi is no, also or only, not \"{midi}\""))?;
         }
+        if let Some(plugins) = &file.plugins {
+            settings.plugins = Instances::parse(plugins).ok_or(format!("plugins are playing or own, not \"{plugins}\""))?;
+        }
         let sources = file.sources.iter().map(|s| SourceSpec::parse(s)).collect::<Result<Vec<_>, _>>()?;
         let ranges = file.ranges.iter().map(|r| RangeSpec::parse(r)).collect::<Result<Vec<_>, _>>()?;
         let cells = file
@@ -323,6 +328,9 @@ impl Preset {
         // Written only when asked for, so that the presets from before it read the same.
         if s.midi != MidiFiles::No {
             out += &format!("midi = {}\n", quote(s.midi.name()));
+        }
+        if s.plugins != Instances::Playing {
+            out += &format!("plugins = {}\n", quote(s.plugins.name()));
         }
         out
     }

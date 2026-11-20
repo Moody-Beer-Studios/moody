@@ -2019,7 +2019,7 @@ background while you keep working.
   rows tinted in its colour; ranges across, a section's colour under its name), where a
   click ticks a cell, a row's name the whole row and a column's head the whole column; the
   settings as rows of buttons (format, bits, rate, dither, stems before or through the
-  master, channels), the tail and the name pattern typed in place, a preset loaded or saved
+  master, channels, MIDI, plug-ins), the tail and the name pattern typed in place, a preset loaded or saved
   from the palette; and on the right the Render button with the count, the names it will
   write (a tick that cannot render says why instead, in the record colour), and each job
   with its bar, a cross to cancel it, and once done its files, each with its loudness and
@@ -2034,6 +2034,25 @@ background while you keep working.
   once, with a word in the status line; quitting again stops it (the files done stay, the
   one being written is removed). Moody has one project open at a time; a job started
   before *Open a copy* goes on writing into the first project's folder.
+- **Plug-ins**, the row *Plug-ins*: *Reuse playing* (the default) or *Own copies*. A
+  plug-in can hold gigabytes (a drum sampler's kit), and one made again for a render holds
+  them twice. So by default a render runs the instances that play: the engine lends each
+  to it once its audio thread is out of it, and the render runs them just as they play
+  (not told they render offline, not activated again) and hands them back when it is done.
+  So the file is what playback sounds like: on a song with Helix Native and EZdrummer 3,
+  Helix reports one latency when first activated and its true one (16 samples more) only
+  when activated again, and a fresh EZdrummer drops the hit at 0; a render with its own
+  copies has both, a reused one neither. Playback stops when such a
+  render starts and waits for it: Space, recording and a latency measure say so in the
+  status line instead, and the job says "waiting for the playing plug-ins" while it waits
+  for them (another such render has them, say: those go one after another). A slot with
+  no instance that plays (one still loading) gets its own. *Own copies* makes every
+  plug-in again for the render with the settings the playing one has, and playback goes
+  on meanwhile. While a recording runs, a render that would reuse them does not start,
+  and says so. Freeze, flatten and render in place make their own
+  (they run while playback goes on); `moody render` has none playing and makes its own.
+  Measured on that song (two Helix Native and an EZdrummer 3 in helpers), reusing them kept
+  Moody at 3.3 GB while it rendered; own copies took it to 6.4 GB.
 - **Commands**, in the File menu and the palette: *Render…* (the panel), *Render master*,
   *Render stems of selected tracks*, *Render with preset…*, *Render the ticked files*,
   *Cancel the render*, *Load render preset…*, *Save render preset as…*.
