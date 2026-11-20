@@ -27,15 +27,13 @@ logs=target/check
 mkdir -p "$logs"
 failed=0
 
-# Loose object files once filled target/debug/deps until window tests timed out.
-deps=target/debug/deps
-if [ -d "$deps" ]; then
-    files=$(find "$deps" -type f | wc -l | tr -d ' ')
-    if [ "$files" -gt 20000 ]; then
-        echo "note: $deps holds $files files; clear it with"
-        echo "      rm -rf target/debug/{deps,incremental,.fingerprint,build}"
-        echo "      (never target/tmp)"
-    fi
+# Loose object files once filled target/debug/deps until window tests timed out. Since
+# cargo 1.100 they gather in target/debug/build instead.
+files=$(find target/debug/deps target/debug/build -type f 2>/dev/null | wc -l | tr -d ' ')
+if [ "$files" -gt 20000 ]; then
+    echo "note: target/debug holds $files build files; clear them with"
+    echo "      rm -rf target/debug/{deps,incremental,.fingerprint,build}"
+    echo "      (never target/tmp)"
 fi
 
 echo "== rustfmt"
