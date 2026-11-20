@@ -352,6 +352,8 @@ pub struct App {
     /// The last click on a block of a folder's overview (the folder, when): a second one
     /// soon after folds or unfolds it.
     pub(crate) block_click: Option<(moody_model::TrackId, f64)>,
+    /// The last click on the empty space under the last track, whose second adds one.
+    pub(crate) below_click: crate::panel::DoubleClick<()>,
     /// When the tempo in the top bar was tapped, in window time: the last eight of a run.
     taps: Vec<f64>,
     /// The run of taps has set a tempo, so the next tap replaces that step.
@@ -580,6 +582,7 @@ impl App {
             finder,
             crossfade_click: None,
             block_click: None,
+            below_click: Default::default(),
             taps: Vec::new(),
             tap_set: false,
             window_time: 0.0,

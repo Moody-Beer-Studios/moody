@@ -158,7 +158,9 @@ when let go on the middle of another; when it is one of several selected headers
 go, in their order, as one step. Every track has a height of its own: dragging the lower
 edge of a header sets it, for all selected tracks when the header is one of them, and a
 double-click there puts it back to the default. The zoom gestures still scale all tracks
-together.
+together. A double-click in the empty space under the last track, in the lanes or under
+the headers, adds a track at the bottom of the list (`track.add`, one undo step), whatever
+is selected; the first click of it does what a click there does.
 
 A folded folder hides its children, and a drag of items counts the rows it crosses as they
 are shown: from the track above a folded folder to the one below it is two rows, however

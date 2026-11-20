@@ -87,10 +87,11 @@ impl App {
         match press {
             // A rubber band has selected what it touched as it went.
             Press::Empty { moved: true, .. } => {}
-            Press::Empty { at, .. } => {
-                let at = self.place_near(self.time_of(f.lanes, at.x), f.snap, &self.snap_points(false, false));
+            Press::Empty { at: p, .. } => {
+                let at = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(false, false));
                 self.act("select.none", Value::Null);
                 self.act("cursor.set", json!({ "seconds": at }));
+                self.click_below(f, p);
             }
             // A click on a block of several selected leaves just its items selected.
             Press::Block { folder, zone, items, moved: false, release, .. } => {
@@ -178,6 +179,18 @@ impl App {
             self.act(&format!("item.{which}"), json!({ "seconds": len, "shape": shape }));
         }
         self.session.commit_preview();
+    }
+
+    /// A click on the empty space under the last track, in the lanes or the headers: the
+    /// second of a double click adds a track at the bottom of the list.
+    pub(super) fn click_below(&mut self, f: &Frame, p: Pos2) {
+        if self.row_at_y(f.lanes, p.y) < f.rows.len() {
+            return self.below_click.forget();
+        }
+        if self.below_click.second((), f.now) {
+            self.session.view_mut().selection.tracks.clear();
+            self.act("track.add", Value::Null);
+        }
     }
 
     /// A click on the crossfade after the item `earlier`: a second one soon after the

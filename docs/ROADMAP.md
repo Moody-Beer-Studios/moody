@@ -1337,7 +1337,8 @@ master and tracks at the top of the document (format 5; older formats are not re
   The arrows move hits along the rows of the drum grid. The header shows the channel
   format as one circle or two. Tried by hand (2026-11-18): `⌥↑` / `⌥↓` with the selected
   tracks armed work fine.
-- A double-click in the empty space under the last track adds a track.
+- Done: a double-click in the empty space under the last track, in the lanes or under
+  the headers, adds a track at the bottom (DESIGN §3). Not tried by hand.
 - A place for the project's own settings is in the settings window (*Project*); it holds
   little yet. Thought of, not decided: a folder for recordings relative to the project;
   bringing imports to a project's default format (but a project forces none today).
