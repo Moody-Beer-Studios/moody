@@ -104,6 +104,7 @@ fn items_of(rig: &Rig, id: TrackId) -> usize {
 }
 
 /// Whether the File menu lists "Open a copy".
+#[cfg(unix)]
 fn in_file_menu(rig: &Rig) -> bool {
     let file = rig.app.menus().into_iter().find(|m| m.title == "File").unwrap();
     file.items.iter().any(|i| matches!(i, moody_ui::MenuItem::Action { id: "project.open_copy", .. }))

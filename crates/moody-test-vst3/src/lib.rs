@@ -779,10 +779,10 @@ impl<const ROLE: u8> Plugin<ROLE> {
         use ProcessContext_::StatesAndFlags_::*;
         unsafe {
             if let Some(c) = data.processContext.as_ref() {
-                store(&SAID[SYNTH_TEMPO as usize], if c.state & kTempoValid != 0 { c.tempo } else { f64::NAN });
+                store(&SAID[SYNTH_TEMPO as usize], if (c.state as i64) & (kTempoValid as i64) != 0 { c.tempo } else { f64::NAN });
                 store(&SAID[SYNTH_BEAT as usize], c.projectTimeMusic);
                 store(&SAID[SYNTH_BAR as usize], c.barPositionMusic);
-                store(&SAID[SYNTH_PLAYING as usize], if c.state & kPlaying != 0 { 1.0 } else { 0.0 });
+                store(&SAID[SYNTH_PLAYING as usize], if (c.state as i64) & (kPlaying as i64) != 0 { 1.0 } else { 0.0 });
             }
             let events = ComRef::from_raw(data.inputEvents);
             let count = events.as_ref().map_or(0, |e| e.getEventCount());
@@ -809,15 +809,15 @@ impl<const ROLE: u8> Plugin<ROLE> {
                         break;
                     }
                     next += 1;
-                    match e.r#type as u32 {
-                        t if t == Event_::EventTypes_::kNoteOnEvent => {
+                    match e.r#type as i64 {
+                        t if t == Event_::EventTypes_::kNoteOnEvent as i64 => {
                             let n = e.__field0.noteOn;
                             store(&SAID[SYNTH_NOTES as usize], load(&SAID[SYNTH_NOTES as usize]) + 1.0);
                             if voices.len() < voices.capacity() {
                                 voices.push((n.channel, n.pitch, 0.0, n.velocity * 0.25));
                             }
                         }
-                        t if t == Event_::EventTypes_::kNoteOffEvent => {
+                        t if t == Event_::EventTypes_::kNoteOffEvent as i64 => {
                             let n = e.__field0.noteOff;
                             voices.retain(|v| !(v.0 == n.channel && v.1 == n.pitch));
                         }
@@ -1113,7 +1113,7 @@ impl<const ROLE: u8> IAudioProcessorTrait for Plugin<ROLE> {
             self.max_block.store(setup.maxSamplesPerBlock.max(0) as u32, Ordering::Relaxed);
         }
         // SAFETY: as above.
-        if unsafe { setup.as_ref() }.is_some_and(|s| s.processMode == ProcessModes_::kOffline as i32) {
+        if unsafe { setup.as_ref() }.is_some_and(|s| s.processMode as i64 == ProcessModes_::kOffline as i64) {
             OFFLINE.fetch_add(1, Ordering::Relaxed);
         }
         // SAFETY: as above.
