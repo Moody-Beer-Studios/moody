@@ -265,9 +265,21 @@ fn fails(g: Gain) {
         PluginFormat::Clap => "clap",
         PluginFormat::Vst3 => "vst3",
     };
-    // A `.clap` is a file outside macOS.
     let bundle = dir.join(format!("moody-slow.{ext}"));
-    if bundle.is_dir() { std::fs::remove_dir_all(bundle) } else { std::fs::remove_file(bundle) }.unwrap();
+    if cfg!(windows) {
+        // Windows deletes no library a process has loaded, as this one has to read what the
+        // plug-in counted (`keep`), but lets it be renamed.
+        let library = match g.format {
+            PluginFormat::Clap => clap_binary(&bundle),
+            PluginFormat::Vst3 => vst3_binary(&bundle),
+        };
+        std::fs::rename(&library, library.with_extension("gone")).unwrap();
+    } else if bundle.is_dir() {
+        std::fs::remove_dir_all(bundle).unwrap();
+    } else {
+        // A `.clap` is a file outside macOS.
+        std::fs::remove_file(bundle).unwrap();
+    }
     s.act_now("fx.add", json!({ "kind": g.key, "track": track.to_string() }));
     let slot = s.fx(track)[0].clone();
     s.loaded();

@@ -18,6 +18,10 @@ fn config(dirs: Vec<PathBuf>, cache: &std::path::Path) -> ScanConfig {
     config
 }
 
+/// How the test plug-ins' crash is told: they kill themselves outside Windows (`die`), and
+/// abort on it.
+const CRASH: &str = if cfg!(windows) { "0xC0000409 (abort)" } else { "signal 9" };
+
 /// How long a bundle may take to load before it is said to hang, in these tests.
 const HANGS: Duration = Duration::from_secs(15);
 
@@ -90,7 +94,7 @@ fn bundles_that_crash_or_hang_are_marked_bad_and_the_rest_still_scan() {
     let outcome = |p: &PathBuf| &report.bundles.iter().find(|b| b.path == *p).unwrap().outcome;
     assert!(matches!(outcome(&good), Outcome::Plugins(p) if p.len() == 4), "{:?}", outcome(&good));
     match outcome(&crash) {
-        Outcome::Bad(why) => assert!(why.contains("crashed") && why.contains("signal 9"), "{why}"),
+        Outcome::Bad(why) => assert!(why.contains("crashed") && why.contains(CRASH), "{why}"),
         other => panic!("{other:?}"),
     }
     match outcome(&hang) {
@@ -143,7 +147,7 @@ fn vst3_modules_are_scanned_cached_and_survive_crashes_and_hangs_beside_clap_bun
     assert!(matches!(outcome(&good), Outcome::Plugins(p) if p.len() == 4), "{:?}", outcome(&good));
     assert!(matches!(outcome(&clap), Outcome::Plugins(p) if p.len() == 4));
     match outcome(&crash) {
-        Outcome::Bad(why) => assert!(why.contains("crashed") && why.contains("signal 9"), "{why}"),
+        Outcome::Bad(why) => assert!(why.contains("crashed") && why.contains(CRASH), "{why}"),
         other => panic!("{other:?}"),
     }
     match outcome(&hang) {

@@ -480,6 +480,21 @@ fn describe_exit(status: ExitStatus) -> String {
             return format!("it crashed the scan: signal {signal}{name}");
         }
     }
+    // A crash on Windows is an exit code that is an NTSTATUS error.
+    #[cfg(windows)]
+    if let Some(code) = status.code().map(|c| c as u32)
+        && code >= 0xC000_0000
+    {
+        let name = match code {
+            0xC000_0005 => " (access violation)",
+            0xC000_001D => " (illegal instruction)",
+            0xC000_00FD => " (stack overflow)",
+            // A fast fail, which is how `abort` ends a process.
+            0xC000_0409 => " (abort)",
+            _ => "",
+        };
+        return format!("it crashed the scan: 0x{code:08X}{name}");
+    }
     match status.code() {
         Some(code) => format!("the scan ended with code {code} and no result"),
         None => "the scan ended with no result".into(),

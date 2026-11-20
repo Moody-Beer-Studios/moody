@@ -231,7 +231,8 @@ pub fn vst3_binary(bundle: &Path) -> PathBuf {
     if cfg!(target_os = "macos") {
         bundle.join("Contents").join("MacOS").join(name)
     } else {
-        bundle.join("Contents").join(format!("{}-linux", std::env::consts::ARCH)).join(format!("{name}.so"))
+        let file = if cfg!(windows) { format!("{name}.vst3") } else { format!("{name}.so") };
+        bundle.join("Contents").join(moody_plugins::vst3_arch_folder()).join(file)
     }
 }
 

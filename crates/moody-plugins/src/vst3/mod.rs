@@ -284,12 +284,17 @@ fn binary(path: &Path) -> PathBuf {
         return crate::bundle::binary(path);
     }
     let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    let (arch, name) = if cfg!(windows) {
-        (format!("{}-win", std::env::consts::ARCH), format!("{stem}.vst3"))
-    } else {
-        (format!("{}-linux", std::env::consts::ARCH), format!("{stem}.so"))
-    };
-    path.join("Contents").join(arch).join(name)
+    path.join("Contents").join(arch_folder()).join(if cfg!(windows) { format!("{stem}.vst3") } else { format!("{stem}.so") })
+}
+
+/// The folder in a `.vst3`'s `Contents` with the library for this machine, as the SDK names
+/// them: `x86_64-win`, `arm64-win`, `x86_64-linux`, `aarch64-linux`.
+pub fn arch_folder() -> String {
+    match std::env::consts::ARCH {
+        "aarch64" if cfg!(windows) => "arm64-win".into(),
+        arch if cfg!(windows) => format!("{arch}-win"),
+        arch => format!("{arch}-linux"),
+    }
 }
 
 /// A class id as 32 hex digits, the same on every platform: Windows keeps the first eight
