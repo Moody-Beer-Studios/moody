@@ -1516,6 +1516,19 @@ What each stage says of the switch is how it was built:
   half the time of four in a row in the spike); the platforms other than macOS; whether
   freeze, flatten and render in place should reuse the playing instances too.
 
+### Ideas, after everything else
+
+Not planned and not in the SPEC: worth a look once the rest is in, and only then decided.
+
+- Audio to MIDI (thought of 2026-11-20): a recording made into MIDI items beside it, in
+  its timing, the audio untouched; a guitar line into a synth, a demo's drums onto a kit
+  plug-in. [dettato](https://github.com/kobimusic/dettato) is one way (from its README,
+  not tried): offline, polyphonic, a track per instrument and drums of their own, with
+  velocity, no pitch bend; Apache-2.0 code and weights (part of the training data is
+  non-commercial). Four networks, 113 MB of weights in fp32 on Hugging Face, in Python
+  with PyTorch. Run as an external tool or brought into Rust (ONNX), or a smaller
+  one-line model in its place: all open.
+
 ---
 
 ## Open decisions
