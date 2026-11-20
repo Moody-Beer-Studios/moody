@@ -22,7 +22,7 @@ struct Song {
 /// A saved project of two tracks and a folder over two seconds, with two sections.
 fn song() -> Song {
     let dir = tempfile::tempdir().unwrap();
-    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let root = moody_core::canonical(dir.path()).unwrap();
     let store = Store::create(&root.join("Night Bus")).unwrap();
     let mut project = Project::new();
     let audio = store.audio_dir();

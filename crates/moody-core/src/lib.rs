@@ -48,7 +48,7 @@ pub use record::{
 };
 pub use ripple::{RangeClip, TrackClip, insert_time};
 pub use session::{Change, InstalledPlugin, Placed, PluginParam, Selection, Session, Txn, View};
-pub use store::{Copied, EXTENSION, Store, StoreError, new_idea_dir};
+pub use store::{Copied, EXTENSION, Store, StoreError, canonical, new_idea_dir};
 pub use takes::land;
 
 use std::fmt;

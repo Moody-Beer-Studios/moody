@@ -1705,7 +1705,7 @@ impl App {
     }
 
     fn import_audio(&mut self, path: &Path, at: f64, track: Option<TrackId>) {
-        let file = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let file = moody_core::canonical(path).unwrap_or_else(|_| path.to_path_buf());
         let probed = Audio::probe_wav(&file).map_err(|e| e.to_string());
         let hashed = content_hash(&file).map_err(|e| format!("{}: {e}", file.display()));
         let ((rate, channels, frames), hash) = match (probed, hashed) {

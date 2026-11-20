@@ -61,7 +61,7 @@ pub fn scratch(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::canonicalize(dir).unwrap()
+    moody_core::canonical(&dir).unwrap()
 }
 
 impl Rig {
@@ -1010,11 +1010,7 @@ pub fn test_vst3_plugin(dir: &Path) -> PathBuf {
         target.join("debug").join(name)
     });
     let path = dir.join("moody-test.vst3");
-    let binary = if cfg!(target_os = "macos") {
-        path.join("Contents").join("MacOS").join("moody-test")
-    } else {
-        path.join("Contents").join(format!("{}-linux", std::env::consts::ARCH)).join("moody-test.so")
-    };
+    let binary = vst3_binary(&path);
     std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
     std::fs::copy(library, &binary).unwrap();
     if cfg!(target_os = "macos") {
@@ -1024,6 +1020,17 @@ pub fn test_vst3_plugin(dir: &Path) -> PathBuf {
         std::fs::write(path.join("Contents").join("Info.plist"), plist).unwrap();
     }
     path
+}
+
+/// The library in a `.vst3` that `test_vst3_plugin` made, laid out as on this platform.
+fn vst3_binary(bundle: &Path) -> PathBuf {
+    let name = bundle.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    if cfg!(target_os = "macos") {
+        bundle.join("Contents").join("MacOS").join(name)
+    } else {
+        let file = if cfg!(windows) { format!("{name}.vst3") } else { format!("{name}.so") };
+        bundle.join("Contents").join(moody_plugins::vst3_arch_folder()).join(file)
+    }
 }
 
 impl Rig {
@@ -1084,9 +1091,7 @@ impl Rig {
                     (bundle.join("Contents").join("MacOS").join(&name), b"moody_test_clap_misbehaviour")
                 }
                 Some("clap") => (bundle.clone(), b"moody_test_clap_misbehaviour"),
-                Some("vst3") if cfg!(target_os = "macos") => {
-                    (bundle.join("Contents").join("MacOS").join(&name), b"moody_test_vst3_misbehaviour")
-                }
+                Some("vst3") => (vst3_binary(&bundle), b"moody_test_vst3_misbehaviour"),
                 _ => continue,
             };
             // SAFETY: the library is the test plug-in, loaded by the host while the window

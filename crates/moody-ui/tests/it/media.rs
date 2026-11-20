@@ -91,7 +91,7 @@ fn moved_files_open_offline_drawn_and_listed_so_and_a_folder_dropped_on_the_list
 
 /// The test's scratch folder as it is, without emptying it.
 fn scratch_keep(test: &str) -> PathBuf {
-    std::fs::canonicalize(Path::new(env!("CARGO_TARGET_TMPDIR")).join(test)).unwrap()
+    moody_core::canonical(&Path::new(env!("CARGO_TARGET_TMPDIR")).join(test)).unwrap()
 }
 
 #[test]
