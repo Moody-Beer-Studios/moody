@@ -67,6 +67,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: check
+          # A red run still builds the dependencies, which the next run need not.
+          cache-on-failure: true
 
       - name: tools/check.sh
         run: tools/check.sh
