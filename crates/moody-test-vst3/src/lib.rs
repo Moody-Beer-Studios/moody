@@ -227,6 +227,29 @@ fn library_name() -> String {
             return std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         }
     }
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            fn GetModuleHandleExW(flags: u32, name: *const u16, module: *mut *mut c_void) -> i32;
+            fn GetModuleFileNameW(module: *mut c_void, name: *mut u16, size: u32) -> u32;
+        }
+        // The module that holds an address, its count of loads left as it is.
+        const FROM_ADDRESS: u32 = 0x4;
+        const UNCHANGED_REFCOUNT: u32 = 0x2;
+        let mut module = std::ptr::null_mut();
+        let mut buf = [0u16; 1024];
+        // SAFETY: the module of a static of this library, and its file name into a buffer
+        // of the length given.
+        let n = unsafe {
+            if GetModuleHandleExW(FROM_ADDRESS | UNCHANGED_REFCOUNT, &EDITORS as *const _ as *const u16, &mut module) == 0 {
+                return String::new();
+            }
+            GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) as usize
+        };
+        let path = String::from_utf16_lossy(&buf[..n.min(buf.len())]);
+        return std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    }
+    #[allow(unreachable_code)]
     String::new()
 }
 
