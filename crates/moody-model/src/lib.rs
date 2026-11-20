@@ -13,6 +13,7 @@ pub mod migrate;
 mod mix;
 mod op;
 pub mod played;
+mod preset;
 mod project;
 pub mod ripple;
 mod section;
@@ -35,6 +36,7 @@ pub use midi::{Clip, Control, ControlKind, Midi, MidiIn, MidiOut, Note, PPQ};
 pub use mix::{ChannelFormat, FxKind, FxSlot, Master, Output, PluginFormat, Send, base64, reaches};
 pub use op::Op;
 pub use played::{Played, PlayedControl, PlayedNote, PlayedPiece};
+pub use preset::{Applied, LostSend, PresetFx, PresetSend, TrackPreset};
 pub use project::{
     Colour, Content, FORMAT, Fade, FadeShape, Freeze, Input, Item, ItemRef, LOG_RANGE_DB, Lane, MIN_ITEM_LEN, Parent, Project,
     ProjectProps, Source, Timebase, Track, TrackProps, TrackSlot,

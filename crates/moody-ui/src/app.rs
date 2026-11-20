@@ -393,6 +393,7 @@ pub struct App {
     /// The macros of `macros.toml` (A-4).
     pub(crate) macros: crate::macros::MacroFile,
     pub(crate) device_maps: crate::devicemaps::DeviceMapFiles,
+    pub(crate) track_presets: crate::presets::TrackPresetFiles,
     /// When the files were last looked at, for all that are watched.
     watch_checked: f64,
     pub(crate) palette: Option<Palette>,
@@ -608,6 +609,7 @@ impl App {
             keymap_checked: 0.0,
             macros: Default::default(),
             device_maps: Default::default(),
+            track_presets: Default::default(),
             watch_checked: 0.0,
             palette: None,
             settings_window: None,
@@ -668,6 +670,7 @@ impl App {
         app.load_settings();
         app.load_macros();
         app.load_device_maps();
+        app.load_track_presets();
         app.load_keymap();
         app.engine.set_fx_factory(app.plugins.factory());
         // The devices this machine was set to, opened on the first frame; the monitor
@@ -1802,8 +1805,9 @@ impl App {
         let macros = self.macros.problems.iter().map(|p| format!("macros.toml: {p}"));
         let drums = self.drum_map_problems().iter().cloned();
         let maps = self.device_maps.problems.iter().cloned();
+        let presets = self.track_presets.problems.iter().cloned();
         let keymap = self.keymap.problems.iter().map(|p| format!("keymap.toml: {p}"));
-        keymap.chain(macros).chain(drums).chain(maps).chain(settings).chain(themes).collect()
+        keymap.chain(macros).chain(drums).chain(maps).chain(presets).chain(settings).chain(themes).collect()
     }
 
     /// Writes a setting to the settings file and applies it, and says so in the status line.
@@ -1882,6 +1886,7 @@ impl App {
                 None => self.message = format!("not an fx id: {}", args["fx"]),
             },
             "track.open_instrument" => self.open_instrument(&args),
+            "track.save_preset" | "track.remove_preset" => self.track_preset_command(id, &args),
             "fx.close_editors" => self.plugins.close_editors(),
             "palette.open" => self.open_palette(),
             "settings.open" => self.open_settings(),
@@ -2331,6 +2336,7 @@ impl App {
         self.watch_keymap(now);
         self.watch_macros(now);
         self.watch_device_maps(now);
+        self.watch_track_presets(now);
         self.watch_config(now);
         let drum_maps = self.drum_maps_dir();
         self.editor.maps.watch(&drum_maps, now);

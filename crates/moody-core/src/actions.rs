@@ -639,6 +639,7 @@ pub fn standard() -> Vec<ActionDef> {
     actions.extend(crate::takes::actions());
     actions.extend(crate::crossfade::actions());
     actions.extend(crate::mix::actions());
+    actions.extend(crate::presets::actions());
     actions.extend(crate::automation::actions());
     actions.extend(crate::ripple::actions());
     actions.extend(crate::visibility::actions());
@@ -657,6 +658,7 @@ pub fn standard() -> Vec<ActionDef> {
             .chain(crate::ripple::ALSO)
             .chain(crate::groups::ALSO)
             .chain(crate::midi::ALSO)
+            .chain(crate::presets::ALSO)
             .chain(crate::warp::ALSO)
             .chain(crate::quantize::ALSO)
             .chain(crate::align::ALSO)

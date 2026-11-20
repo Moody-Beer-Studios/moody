@@ -385,6 +385,31 @@ guessing. Zones collapse in a sensible order when an item is too small to show t
   the master"); the document keeps what was set. Renders are of the buses: a track with
   outputs of its own is not in the master file and has its stem like any other.
 - *Duplicate track without content* (`⇧⌘D`) copies FX, routing and settings only.
+- **Track presets** keep a track's set-up under a name, to start another track from, in
+  this song or another: an amp plug-in with its sound, the input the guitar is on, a send
+  to the reverb. A preset holds the fx with their settings (a plug-in's state as it is at
+  that moment) and bypass, the input, the outputs, the sends, the channel format, the
+  polarity, the MIDI input and output, the drum and device maps, the colour, and the
+  track's name. Not the items, the automation, the fader and pan, or mute, solo, arm and
+  freeze: those are the song's. A folder's tracks are not part of its preset.
+
+  **As built.** *Save track preset* (`track.save_preset`) asks for a name and keeps the set-up
+  of the first selected track; a name that is there already is replaced, and the status
+  line says which. *Add track from preset* (`track.add_from_preset`) adds a track with it
+  under the selection, named as the track it was saved from, and selects it. *Apply track
+  preset* (`track.apply_preset`) puts it on the selected tracks in place of their set-up,
+  one undo step: they keep their names, items, fader, pan and switches, and the lanes of
+  the fx and sends they had go with them. The palette offers the presets by name with their
+  fx beside each. The three are in the Track menu, *Save* and *Apply* in the header's and
+  the strip's context menus, *Add* in the empty lane's; *Remove track preset*
+  (`track.remove_preset`) is in the Track menu and the palette. A send goes to the first
+  track of its name, other than the track itself or one whose signal comes back to it;
+  where there is none it is not made, and the status line says so. A track inside a folder
+  takes no outputs. A plug-in that is not installed comes as its slot does in a project:
+  kept with its state, passing the sound. Presets are the user's, as device maps are: a
+  JSON file each in `track-presets/` in the config folder (the preset's name, made safe for
+  a file name), read again whenever one is saved, added or removed. A file that cannot be
+  read is reported with its line where the keymap's problems are, and left out.
 - **Freeze** renders the track's FX offline and unloads the plugins; unfreeze restores them.
   The frozen audio lives in the disposable project cache.
 

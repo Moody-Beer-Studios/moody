@@ -58,6 +58,10 @@ const IMPORT_PARAMS: &[Param] = &[
     ),
 ];
 
+/// A track preset to keep the first selected track's set-up as, or one to remove.
+const SAVE_TRACK_PRESET_PARAMS: &[Param] = &[Param::text("name", "The preset's name: one of that name is replaced", None)];
+const TRACK_PRESET_PARAMS: &[Param] = &[Param::text("preset", "A track preset, by its name", None)];
+
 /// Shows a rendered file in the Finder: from its line in the Render panel, which names it.
 const REVEAL_PARAMS: &[Param] = &[Param::text("path", "The rendered file", None)];
 
@@ -170,6 +174,13 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: EXPORT_MIDI_PARAMS,
         listed: true,
     },
+    with(
+        "track.save_preset",
+        "Save track preset",
+        "track template, channel strip, keep set-up, fx chain, amp, save as preset",
+        SAVE_TRACK_PRESET_PARAMS,
+    ),
+    with("track.remove_preset", "Remove track preset", "delete track preset, track template", TRACK_PRESET_PARAMS),
     command("click.panel", "Edit the click per bar", "metronome, click pattern, accents, silent beats, per bar, lower zone"),
     command("media.panel", "Media files", "missing, offline, moved, audio files, relink, collect, sources, lower zone"),
     command("media.choose", "Relink missing files…", "missing, offline, moved, find, locate, browse, folder"),

@@ -1305,9 +1305,15 @@ master and tracks at the top of the document (format 5; older formats are not re
   tempo, sections; with or without its items, to settle) to start other songs from, and a
   new project can be started from one, in the File menu and in the start window of the
   entry above.
-- Track presets: a track's set-up (its fx with their settings, such as an amp plug-in, its
-  routing, input, colour and name) saved under a name and put on a new or an existing
-  track. This is M6's "FX chain and track templates", asked for by hand.
+- Done: track presets (DESIGN §6), M6's "FX chain and track templates" as asked for by
+  hand. A track's set-up (its fx with their settings, input, outputs, sends by the name of
+  the track they go to, format, polarity, MIDI, maps, colour and name; not its items,
+  automation, fader, pan or switches) saved under a name in `track-presets/` of the config
+  folder, and put on a new track or in place of the selected tracks' set-up, one undo
+  step. Left: a folder with its tracks as one preset (a kit); the name asked for when
+  saving starts empty, not as the track's. Not tried: a third-party plug-in's state through
+  a preset (the tests use the built-ins), and whether the commands are found where they
+  are.
 - Folder overview (DESIGN §6; not hurried): a folder's row shows blocks for the items of
   the tracks inside it, folded and open, each track a thin line in its colour. A block is
   a handle for the items under it: a click selects them, and a selected block has an

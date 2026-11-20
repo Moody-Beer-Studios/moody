@@ -37,6 +37,7 @@ mod panel;
 #[cfg(target_os = "macos")]
 mod picker;
 mod plugins;
+mod presets;
 mod relink;
 mod render;
 mod scroll;

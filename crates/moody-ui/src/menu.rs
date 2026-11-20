@@ -123,7 +123,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "Track",
         &[
-            &["track.add", "track.add_instrument"],
+            &["track.add", "track.add_instrument", "track.add_from_preset"],
             &["track.select_previous", "track.select_next"],
             &["track.rename", "track.set_colour", "track.set_gain", "track.set_pan"],
             &[
@@ -138,6 +138,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["track.set_output", "track.set_format", "track.set_midi_output", "track.set_device_map"],
             &["track.freeze", "track.unfreeze", "track.toggle_freeze", "freeze.cancel"],
             &["track.duplicate", "track.duplicate_empty"],
+            &["track.save_preset", "track.apply_preset", "track.remove_preset"],
             &["track.move", "track.move_into", "track.move_out", "track.move_to", "track.toggle_folded"],
             &["track.toggle_edit_as_one", "group.toggle", "group.remove_tracks", "group.rename", "group.toggle_suspended"],
             &["fx.add", "send.add", "master.set_gain", "plugins.rescan", "track.open_instrument", "fx.close_editors"],
