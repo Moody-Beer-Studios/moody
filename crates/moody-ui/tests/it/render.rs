@@ -229,7 +229,7 @@ fn render_commands_reach_the_master_the_selected_tracks_and_a_preset_from_the_me
     {
         assert!(titles.iter().any(|t| t == title), "{title} is not in {titles:?}");
     }
-    assert_eq!(rig.app.shortcut("render.panel").as_deref(), Some("⌘3"));
+    assert_eq!(rig.app.shortcut("render.panel").as_deref(), Some(keys("⌘3").as_str()));
     rig.app.run_menu("render.master");
     rig.rendered();
     let ids = rig.track_ids();

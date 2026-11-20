@@ -45,7 +45,7 @@ fn offline(dir: &Path, g: Gain) -> u32 {
 /// A count the test plug-in in `dir` keeps (`moody_test_<format>_<what>`).
 fn counted(dir: &Path, g: Gain, what: &str) -> u32 {
     let (binary, format) = match g.format {
-        PluginFormat::Clap => (dir.join("moody-test.clap/Contents/MacOS/moody-test"), "clap"),
+        PluginFormat::Clap => (clap_binary(&dir.join("moody-test.clap")), "clap"),
         PluginFormat::Vst3 => (vst3_binary(&dir.join("moody-test.vst3")), "vst3"),
     };
     let symbol = format!("moody_test_{format}_{what}");

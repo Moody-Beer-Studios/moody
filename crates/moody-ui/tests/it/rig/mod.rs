@@ -17,6 +17,18 @@ pub const SHIFT: Modifiers = Modifiers { alt: false, ctrl: false, shift: true, m
 
 pub const NONE: Modifiers = Modifiers::NONE;
 
+/// A shortcut as this platform shows it, from how a Mac does (`⇧⌘D`): `Ctrl+Shift+D` where
+/// Ctrl is the command key, in the order the keymap writes them.
+pub fn keys(mac: &str) -> String {
+    if cfg!(target_os = "macos") {
+        return mac.to_string();
+    }
+    let key = mac.trim_start_matches(['⌃', '⌥', '⇧', '⌘']);
+    let held = &mac[..mac.len() - key.len()];
+    let names = [('⌘', "Ctrl+"), ('⌃', "Ctrl+"), ('⌥', "Alt+"), ('⇧', "Shift+")];
+    names.iter().filter(|(glyph, _)| held.contains(*glyph)).map(|(_, name)| *name).collect::<String>() + key
+}
+
 pub struct Rig {
     pub ctx: egui::Context,
     pub app: App,

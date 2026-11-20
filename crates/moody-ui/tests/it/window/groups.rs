@@ -113,13 +113,13 @@ fn suspended_a_group_lets_one_item_be_dragged_alone_and_says_so() {
     let mut rig = kit("groups-suspended");
     rig.key(Key::G, Modifiers { shift: true, ..CMD });
     assert!(rig.app.session().view().groups_suspended);
-    assert!(rig.shows("edit groups suspended (⇧⌘G)"));
+    assert!(rig.shows(&format!("edit groups suspended ({})", keys("⇧⌘G"))));
     let pps = rig.app.layout().pps as f32;
     let from = rig.at(2.0, 1, 0.6);
     rig.drag(from, from + vec2(pps, 0.0), NONE);
     assert_eq!(starts(&rig), [0.0, 1.0, 0.0]);
     rig.key(Key::G, Modifiers { shift: true, ..CMD });
-    assert!(!rig.shows("edit groups suspended (⇧⌘G)"));
+    assert!(!rig.shows(&format!("edit groups suspended ({})", keys("⇧⌘G"))));
     // Back at work, a move of Kick is refused: Snare no longer lines up with it.
     let from = rig.at(2.0, 0, 0.6);
     rig.drag(from, from + vec2(pps, 0.0), NONE);

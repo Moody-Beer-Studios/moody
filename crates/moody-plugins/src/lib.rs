@@ -53,3 +53,27 @@ impl std::fmt::Display for PluginError {
 }
 
 impl std::error::Error for PluginError {}
+
+/// Opens a plug-in's library so that it is never unmapped, as macOS does for any library with
+/// thread-locals. On Linux a plug-in's thread-local destructors (Rust's std, C++
+/// `thread_local`) run when a thread of the host ends, after `dlclose` took their code away.
+/// A library gone from the disk is refused, though `dlopen` would hand back the one mapped.
+///
+/// # Safety
+/// As `libloading::Library::new`: loading runs the library's initialisers.
+unsafe fn open_library(binary: &std::path::Path) -> Result<libloading::Library, PluginError> {
+    let cannot = |why: &dyn std::fmt::Display| PluginError(format!("cannot load {}: {why}", binary.display()));
+    if !binary.is_file() {
+        return Err(cannot(&"it is not there"));
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let lib = {
+        use libloading::os::unix::{Library, RTLD_LOCAL, RTLD_NOW};
+        // SAFETY: as this function's.
+        unsafe { Library::open(Some(binary), RTLD_NOW | RTLD_LOCAL | libc::RTLD_NODELETE) }.map(Into::into)
+    };
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    // SAFETY: as this function's.
+    let lib = unsafe { libloading::Library::new(binary) };
+    lib.map_err(|e| cannot(&e))
+}

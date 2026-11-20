@@ -23,13 +23,15 @@ mod showcase;
 fn main() {
     if std::env::var_os("MOODY_BEAT").is_none() {
         println!("\nthe beat video is made only when asked: MOODY_BEAT=1\n");
-        return;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let mtm = objc2::MainThreadMarker::new().expect("the storyboard runs on the main thread");
-        let _ = objc2_app_kit::NSApplication::sharedApplication(mtm);
-        moody_plugins::keep_editors_off_screen(true);
-        showcase::beat::run();
+    } else {
+        #[cfg(target_os = "macos")]
+        {
+            let mtm = objc2::MainThreadMarker::new().expect("the storyboard runs on the main thread");
+            let _ = objc2_app_kit::NSApplication::sharedApplication(mtm);
+            moody_plugins::keep_editors_off_screen(true);
+            showcase::beat::run();
+        }
+        #[cfg(not(target_os = "macos"))]
+        println!("\nthe beat video is made on macOS only\n");
     }
 }

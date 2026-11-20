@@ -75,8 +75,7 @@ impl Module {
         let binary = binary(path);
         // SAFETY: loading a library runs its initialisers; that is the point of hosting it, and
         // the scan does it in a helper process first.
-        let lib = unsafe { libloading::Library::new(&binary) }
-            .map_err(|e| PluginError(format!("cannot load {}: {e}", binary.display())))?;
+        let lib = unsafe { crate::open_library(&binary) }?;
         type Entry = unsafe extern "system" fn(*mut c_void) -> bool;
         type Exit = unsafe extern "system" fn() -> bool;
         type GetFactory = unsafe extern "system" fn() -> *mut IPluginFactory;

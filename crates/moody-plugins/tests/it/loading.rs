@@ -265,7 +265,9 @@ fn fails(g: Gain) {
         PluginFormat::Clap => "clap",
         PluginFormat::Vst3 => "vst3",
     };
-    std::fs::remove_dir_all(dir.join(format!("moody-slow.{ext}"))).unwrap();
+    // A `.clap` is a file outside macOS.
+    let bundle = dir.join(format!("moody-slow.{ext}"));
+    if bundle.is_dir() { std::fs::remove_dir_all(bundle) } else { std::fs::remove_file(bundle) }.unwrap();
     s.act_now("fx.add", json!({ "kind": g.key, "track": track.to_string() }));
     let slot = s.fx(track)[0].clone();
     s.loaded();
