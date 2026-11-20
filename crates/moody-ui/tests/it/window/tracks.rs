@@ -579,7 +579,7 @@ fn the_heights_of_tracks_come_back_when_the_project_is_reopened() {
     let mut rig = Rig::with_tracks("height-reopen", &["a", "b"]);
     let default = rig.app.layout().track_h;
     rig.drag(rig.grip(1), rig.grip(1) + vec2(0.0, 36.0), NONE);
-    rig.app.save();
+    rig.app.write();
     rig.wait(0.5);
     rig.wait(1.5);
     let store = rig.app.store().unwrap().clone();

@@ -724,6 +724,29 @@ As built (audio; MIDI joins with M5):
 Launching Moody without a project opens an untitled idea project that is already autosaving
 into `~/Music/Moody/Ideas/2026-11-10 2231/`. Name it later or never.
 
+**As built (S-9…S-12).** A window holds one project; another takes its place, the one
+before saved first, playback stopped and its plug-in editors closed. Refused, and said why,
+while something still writes into the folder: a recording, a freeze, a render, a relink or
+a collect.
+- *New project* (`project.new`, `⌘N`): an empty idea, with no folder until there is
+  something in it, as at a start.
+- *Open…* (`project.open`, `⌘O`): the system's chooser, for a project's folder or its
+  document; or the `path` given.
+- *Open recent…* (`project.open_recent`, `⌘⇧O`): the recent projects in the palette, the
+  latest first, the open one left out: by name, with where each is beside it, an idea as
+  such. Type, Enter, open. The list is kept per machine (`settings.json` in the config
+  folder), not in a project; a project that is no longer there drops out of it.
+- *Save* (`⌘S`) on an idea, a project in the Ideas folder, writes it and asks where it is to
+  be kept, in the system's save panel, which starts beside the last project with a place.
+  The folder moves there whole (recordings, presets, notes, `.moody/`), and is renamed
+  after the name given, its document too; its undo steps, the view and what plays stay as
+  they were. Cancel keeps it an idea, autosaving among the ideas, and the next *Save* asks
+  again. A project with a place is only written. `project.save` with a `path` gives the
+  place without asking.
+- **A start without a project** (`start_with` in *Files*): `idea` (the default, P1), `last`
+  (the project opened last, else a new idea) or `recent` (a new idea, with the recent
+  projects over it in the palette; Escape keeps the idea).
+
 ## 8. Editing
 
 All editing is non-destructive: items are windows onto immutable source files.

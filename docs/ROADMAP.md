@@ -1293,14 +1293,16 @@ master and tracks at the top of the document (format 5; older formats are not re
   system for its menu search (A-14). The menus as built were read back from the running
   app. Tried by hand (2026-11-18): the Help menu and its search work. Other systems'
   menus are decided when their menu bars are.
-- Projects from within the app (S-9…S-12). *New project* in the File menu. A setting for
-  what a start without a project gives: the project or projects of last time, a new idea,
-  or a window with the recent projects and a filter like the palette's (type, Enter, it
-  opens). A new project still starts in the Ideas folder and autosaves there; its first
-  *Save* asks where to keep it and moves it there, since an idea worth saving is wanted
-  somewhere else. To settle when it is built: what *Save* does on an idea that already
-  autosaves (the question only once, or *Save as…* for it), and whether "the projects of
-  last time" means several windows.
+- Done: projects from within the app (S-9…S-12, DESIGN §7 *Ideas*). *New project* (`⌘N`),
+  *Open…* (`⌘O`) and *Open recent…* (`⌘⇧O`, the recent projects in the palette: type,
+  Enter, open) in the File menu, each in place of the project open, which is saved first.
+  The setting *A start without a project*: a new idea (the default), the project of last
+  time, or the recent projects over a new idea. *Save* on an idea asks where to keep it and
+  moves its folder there, undo steps and all; Cancel keeps it an idea, and every *Save*
+  asks again until it has a place. Settled: "the projects of last time" is the one
+  project, as a window holds one (several: M7). Left: the choosers (open and save panels)
+  were not tried by hand, only their paths through `path` in the tests; nor a move across
+  disks; an *Open recent* submenu in the menu bar is not there (the palette is).
 - Project templates: *Save as template* keeps a project's set-up (tracks, routing, fx,
   tempo, sections; with or without its items, to settle) to start other songs from, and a
   new project can be started from one, in the File menu and in the start window of the
@@ -1367,7 +1369,12 @@ master and tracks at the top of the document (format 5; older formats are not re
 ## M7 — Later
 
 Pitch editing (D-15), plugin sandboxing, parallel and anticipative processing, set / show
-mode built on arrangements.
+mode built on arrangements, several projects open at once.
+
+- Several projects open at once (asked for 2026-11-20): a window per project, so that one
+  can be looked at, copied from or played beside another. Until then a window holds one
+  project and *New project*, *Open…* and *Open recent…* take its place (M6); with this,
+  the setting *A start without a project* can reopen all the projects of last time (S-10).
 
 ### Plug-ins in helper processes
 

@@ -218,3 +218,31 @@ fn a_copy_keeps_frozen_tracks_frozen_with_their_files_linked() {
     let (_, read) = Store::open(copy.dir()).unwrap();
     assert_eq!(read.track(guitar).unwrap().props.freeze.as_ref().map(|f| f.id), Some(id));
 }
+
+#[test]
+fn an_idea_moved_to_its_place_takes_everything_and_its_document_is_named_after_it() {
+    let root = scratch("move-idea");
+    let idea = Store::create(&new_idea_dir(&root.join("Ideas"))).unwrap();
+    let project = sample(&idea);
+    idea.save(&project).unwrap();
+    fs::write(idea.audio_dir().join("Guitar 1.wav"), b"riff").unwrap();
+    fs::create_dir_all(idea.view_file().parent().unwrap()).unwrap();
+    fs::write(idea.view_file(), "{}").unwrap();
+    let to = root.join("Songs").join("Night Bus");
+    let moved = idea.move_to(&to).unwrap();
+    assert_eq!(moved.dir(), to.as_path());
+    assert!(!idea.dir().exists(), "nothing is left among the ideas");
+    assert_eq!(
+        fs::read_dir(moved.dir()).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "moody")).count(),
+        1
+    );
+    let (reopened, read) = Store::open(&to).unwrap();
+    assert_eq!((reopened.document(), read), (to.join("Night Bus.moody"), project));
+    assert_eq!(fs::read(moved.audio_dir().join("Guitar 1.wav")).unwrap(), b"riff");
+    assert!(moved.view_file().is_file());
+
+    // A place that is taken is refused, and the project stays where it was.
+    let other = Store::create(&root.join("Taken")).unwrap();
+    assert!(moved.move_to(other.dir()).unwrap_err().0.contains("there already"));
+    assert!(Store::is_project(moved.dir()));
+}

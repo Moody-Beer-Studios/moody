@@ -850,10 +850,16 @@ impl Rig {
     /// Opens the project at `path` in a new window and waits for its audio, whatever the
     /// status line then says: for projects with files missing.
     pub fn reopen(test: &str, path: &Path) -> Self {
+        Self::restart(test, vec![path.to_path_buf()])
+    }
+
+    /// A new window started with `paths`, as from the command line, with the test's config
+    /// folder as the last window left it (settings, recent projects); waits for its audio.
+    pub fn restart(test: &str, paths: Vec<PathBuf>) -> Self {
         let dirs = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{test}-home"));
         std::fs::create_dir_all(&dirs).unwrap();
         let options = Options {
-            paths: vec![path.to_path_buf()],
+            paths,
             started: Instant::now(),
             audio: false,
             simulated: None,

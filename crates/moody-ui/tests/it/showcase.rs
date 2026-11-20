@@ -430,7 +430,7 @@ fn open_song(test: &str) -> Rig {
     take(&mut rig, "Lead", &dir.join("Lead take 2.wav"), 16.0, 24.0);
     take(&mut rig, "Lead", &dir.join("Lead take 3.wav"), 16.0, 24.0);
     rig.wait(0.1);
-    rig.app.save();
+    rig.app.write();
     let project = rig.app.store().unwrap().dir().to_path_buf();
     drop(rig);
     let mut rig = open(vec![project], 9);

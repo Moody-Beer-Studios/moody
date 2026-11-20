@@ -126,9 +126,9 @@ fn the_palette_asks_for_arguments() {
     assert_eq!(rig.tracks().last().unwrap().props.name, "Bass");
     assert_eq!(rig.app.session().undo_title(), Some("Add track"));
 
-    // Actions are found under other names too: "new" is not in "Add track".
+    // Actions are found under other names too: "new track" is not in "Add track".
     rig.key(Key::K, CMD);
-    rig.text("new");
+    rig.text("new track");
     assert_eq!(rig.app.palette().unwrap().first(), Some(&"track.add"));
     rig.key(Key::Backspace, CMD);
     rig.text("cut");

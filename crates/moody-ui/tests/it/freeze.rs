@@ -140,7 +140,7 @@ fn a_frozen_track_stays_frozen_through_a_save_and_an_open_without_loading_its_pl
     let live = listen(&mut rig);
     rig.app.run_menu("track.freeze");
     until_frozen(&mut rig, track);
-    rig.app.save();
+    rig.app.write();
     let dir = rig.app.store().unwrap().dir().to_path_buf();
     drop(rig);
 
@@ -174,7 +174,7 @@ fn a_frozen_track_whose_file_is_lost_plays_live_and_says_so() {
     let live = listen(&mut rig);
     rig.app.run_menu("track.freeze");
     until_frozen(&mut rig, track);
-    rig.app.save();
+    rig.app.write();
     let store = rig.app.store().unwrap().clone();
     drop(rig);
     // `.moody/` is the cache: deleting it loses nothing but time.

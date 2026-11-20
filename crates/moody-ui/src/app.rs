@@ -290,7 +290,7 @@ pub struct App {
     /// then it is read-only and nothing is written to its folder.
     lock: Option<Lock>,
     other: Option<Held>,
-    ideas_dir: PathBuf,
+    pub(crate) ideas_dir: PathBuf,
     pub(crate) loader: Loader,
     /// The view as last seen, when it last changed (egui time), and as last written or read.
     view_seen: Option<ViewState>,
@@ -457,6 +457,8 @@ pub struct App {
     pub(crate) editor: crate::editor::EditorPanel,
     /// The Media panel, with what is offline and the relink or collect running.
     pub(crate) files: crate::mediapanel::MediaPanel,
+    /// The choosers of *Open…* and of an idea's place (S-9, S-11).
+    pub(crate) projects: crate::projects::Projects,
     /// What "Import…" was given by the chooser.
     pub(crate) imports: crate::import::Imports,
     /// Whether revealing a rendered file shows it in the Finder; the tests leave it off.
@@ -579,6 +581,7 @@ impl App {
             click: Default::default(),
             editor: Default::default(),
             files: Default::default(),
+            projects: Default::default(),
             imports: Default::default(),
             finder,
             crossfade_click: None,
@@ -1464,6 +1467,7 @@ impl App {
         if self.store.is_none() {
             match Store::create(&new_idea_dir(&self.ideas_dir)) {
                 Ok(store) => {
+                    self.remember(&store);
                     self.title = Some(store.name());
                     self.lock = Lock::acquire(&store).ok();
                     self.store = Some(store);
@@ -1474,8 +1478,68 @@ impl App {
         self.store.clone()
     }
 
+    /// Puts the project's folder first among the recent ones (S-12).
+    fn remember(&mut self, store: &Store) {
+        if let Err(e) = self.machine.opened(store.dir()) {
+            self.message = format!("recent projects: {e}");
+        }
+    }
+
+    /// Lets go of the project's folder, its lock and its journal, to move it.
+    pub(crate) fn release_folder(&mut self) {
+        self.journal = None;
+        self.lock = None;
+    }
+
+    /// The project's folder is `store` now: its lock and title, and a journal once saved.
+    pub(crate) fn take_folder(&mut self, store: Store) {
+        self.lock = Lock::acquire(&store).ok();
+        self.title = Some(store.name());
+        self.start_journal(&store);
+        self.store = Some(store);
+    }
+
+    /// Puts `project` in place of the one there, with nothing of the old one left: no
+    /// folder, no files loaded, no undo steps, nothing pressed or half-done. What is
+    /// scrolled goes back to the start; the zoom and the lower zone stay.
+    pub(crate) fn forget_project(&mut self, project: Project) {
+        self.lock = None;
+        self.other = None;
+        self.journal = None;
+        self.store = None;
+        // Empty: the window is "Moody" again until the idea has a folder.
+        self.title = Some(String::new());
+        self.media = Media::new();
+        self.peaks.clear();
+        self.files.clear();
+        self.freezes = Default::default();
+        self.track_scale.clear();
+        self.meters.clear();
+        self.press = Press::None;
+        self.rest = None;
+        self.autos = Default::default();
+        self.input_menu = None;
+        self.rename = None;
+        self.context = None;
+        self.flatten = None;
+        self.track_anchor = None;
+        self.play_origin = None;
+        // A new session knows nothing the window told the old one. The plug-ins' parameters
+        // are of the old project's slots and are told again before `automation.add`.
+        let installed = self.session.installed().to_vec();
+        self.session = Session::new(project);
+        self.session.set_device_maps(self.device_maps.list.clone());
+        self.session.set_installed(installed);
+        (self.scroll_t, self.scroll_y) = (0.0, 0.0);
+        self.looping = false;
+        self.view_seen = Some(self.view());
+        self.view_kept = self.view_seen.clone();
+        self.synced = None;
+        self.dirty_since = None;
+    }
+
     /// Opens the project at `path` in place of the current one.
-    fn open(&mut self, path: &Path) {
+    pub(crate) fn open(&mut self, path: &Path) {
         let (store, mut project) = match Store::open(path) {
             Ok(opened) => opened,
             Err(e) => return self.message = e.to_string(),
@@ -1510,23 +1574,18 @@ impl App {
                 }
             }
         }
-        self.media = Media::new();
-        self.peaks.clear();
-        self.files.clear();
-        self.freezes = Default::default();
-        self.track_scale.clear();
-        for source in &project.sources {
-            self.loader.load(source.id, store.resolve(&source.path), source.hash.clone());
+        let (lock, other) = (self.lock.take(), self.other.take());
+        let sources: Vec<_> = project.sources.iter().map(|s| (s.id, store.resolve(&s.path), s.hash.clone())).collect();
+        self.forget_project(project);
+        (self.lock, self.other) = (lock, other);
+        for (id, path, hash) in sources {
+            self.loader.load(id, path, hash);
         }
         self.title = Some(store.name());
-        // A new session knows nothing the window told the old one. The plug-ins' parameters
-        // are of the old project's slots and are told again before `automation.add`.
-        let installed = self.session.installed().to_vec();
-        self.session = Session::new(project);
-        self.session.set_device_maps(self.device_maps.list.clone());
-        self.session.set_installed(installed);
+        if self.other.is_none() {
+            self.remember(&store);
+        }
         // Without the save the old journal still holds what was recovered: keep it.
-        self.journal = None;
         if kept {
             self.start_journal(&store);
         }
@@ -1554,8 +1613,6 @@ impl App {
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
         self.store = Some(store);
-        self.synced = None;
-        self.dirty_since = None;
     }
 
     fn view(&self) -> ViewState {
@@ -1585,7 +1642,7 @@ impl App {
     }
 
     /// Writes the view when it has changed and then been still for a second, or `force`d.
-    fn keep_view(&mut self, now: f64, force: bool) {
+    pub(crate) fn keep_view(&mut self, now: f64, force: bool) {
         let Some(store) = &self.store else { return };
         if self.other.is_some() {
             return;
@@ -1614,7 +1671,7 @@ impl App {
     }
 
     /// Hands what the session changed to the journal, or drops it where there is none.
-    fn journal_changes(&mut self) {
+    pub(crate) fn journal_changes(&mut self) {
         let changes = self.session.take_changes();
         if let Some(Err(e)) = self.journal.as_mut().map(|j| j.append(&changes)) {
             self.journal = None;
@@ -1651,8 +1708,9 @@ impl App {
     }
 
     /// Writes the document to the project folder. An untitled project gets its folder,
-    /// in the Ideas folder, the first time there is something to save.
-    pub fn save(&mut self) {
+    /// in the Ideas folder, the first time there is something to save. What `project.save`
+    /// does besides is in `projects.rs`.
+    pub fn write(&mut self) {
         self.session.commit_preview();
         self.store_plugin_states();
         // Journalled before the save, or the entry would be replayed onto a document
@@ -1682,7 +1740,7 @@ impl App {
         } else if !self.session.previewing() {
             let since = *self.dirty_since.get_or_insert(now);
             if now - since >= self.settings.num("autosave_delay") {
-                self.save();
+                self.write();
             }
         }
     }
@@ -1873,7 +1931,10 @@ impl App {
             "transport.capture" => self.capture(),
             "transport.stop_and_return" => self.stop_and_return(),
             "transport.toggle_loop" => self.toggle_loop(),
-            "project.save" => self.save(),
+            "project.save" => self.save_command(&args),
+            "project.new" => self.new_project(),
+            "project.open" => self.open_command(&args),
+            "project.open_recent" => self.open_recent_command(&args),
             "project.open_copy" => self.open_copy(),
             "project.import" => self.import_command(&args),
             "audio.measure_latency" => self.measure_latency(),
@@ -2215,8 +2276,10 @@ impl App {
         }
         if self.frames == 1 {
             let paths = std::mem::take(&mut self.pending);
-            if let Some(project) = paths.iter().find(|p| Store::is_project(p)) {
-                self.open(project);
+            match paths.iter().find(|p| Store::is_project(p)) {
+                Some(project) => self.open(project),
+                None if paths.is_empty() => self.start_without_project(),
+                None => {}
             }
             for path in paths.iter().filter(|p| !Store::is_project(p)) {
                 self.import(path, 0.0, None);
@@ -2319,11 +2382,13 @@ impl App {
         }
         self.tick_media(ctx);
         self.tick_imports(ctx);
+        self.tick_projects(ctx);
         if self.loader.waiting > 0 {
             ctx.request_repaint_after(Duration::from_millis(30));
         }
         if let Some(title) = self.title.take() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{title} — Moody")));
+            let title = if title.is_empty() { "Moody".to_string() } else { format!("{title} — Moody") };
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
         if std::mem::take(&mut self.full_screen_asked) {
             // The window's own word on where it is: the green button changes it too.
@@ -2774,7 +2839,7 @@ impl eframe::App for App {
     fn on_exit(&mut self) {
         self.finish_recording();
         if self.session.dirty() {
-            self.save();
+            self.write();
         }
         self.keep_view(0.0, true);
         self.lock = None;

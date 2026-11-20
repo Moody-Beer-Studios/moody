@@ -38,6 +38,7 @@ mod panel;
 mod picker;
 mod plugins;
 mod presets;
+mod projects;
 mod relink;
 mod render;
 mod scroll;

@@ -63,14 +63,14 @@ fn a_plugin_added_in_the_window_is_heard_and_saved_with_its_settings() {
         peak(&heard)
     };
     let before = listen(&mut rig);
-    rig.app.save();
+    rig.app.write();
     assert!(!rig.app.session().dirty());
     rig.app.plugins_mut().set_param(id, 0, 0.5);
     rig.wait(0.05);
     assert!(rig.app.session().dirty(), "new settings are a change to save");
     let after = listen(&mut rig);
     assert!(before > 0.5 && (after / before - 0.5).abs() < 0.01, "{before} then {after}");
-    rig.app.save();
+    rig.app.write();
     let store = rig.app.store().unwrap().clone();
     let text = std::fs::read_to_string(store.document()).unwrap();
     let (_, project) = moody_core::Store::open(store.dir()).unwrap();
@@ -154,7 +154,7 @@ fn a_plugins_parameters_are_dragged_on_the_plugin_without_an_undo_step() {
         assert!(texts.contains(&want.to_string()), "{want} is not shown: {texts:?}");
     }
     let title = rig.undo_title();
-    rig.app.save();
+    rig.app.write();
     let gain = param_row(&rig, "Gain");
     rig.drag(gain.center(), gain.center() + vec2(gain.width() * 0.25, 0.0), NONE);
     rig.wait(0.05);
@@ -202,7 +202,7 @@ fn an_option_drag_copies_a_plugin_with_the_settings_it_has_now_as_an_instance_of
     rig.open_mixer();
     let fx = add_from_strip(&mut rig, "test gain");
     // Saved with its first settings: the copy must have what the plug-in holds now, not that.
-    rig.app.save();
+    rig.app.write();
     let instances = rig.clap_instances();
     set_gain_and_copy(&mut rig, fx, |rig| rig.master().fx_add.center() - vec2(0.0, 6.0));
     let source = rig.tracks()[0].props.fx[0].clone();

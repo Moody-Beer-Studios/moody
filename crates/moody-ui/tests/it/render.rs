@@ -354,7 +354,7 @@ fn the_window_and_moody_render_write_the_same_bytes_for_the_same_preset() {
          dither = true\nchannels = \"mono\"\nthrough_master = true\npattern = \"{n} {source} {range} {rate} {bits}\"\n",
     )
     .unwrap();
-    rig.app.save();
+    rig.app.write();
     for (n, preset) in ["Flac", "Wav"].into_iter().enumerate() {
         if n == 1 {
             // Changed and not saved: the journal holds it, and `moody render` reads it there.
@@ -405,7 +405,7 @@ fn the_window_and_moody_render_write_the_same_bytes_for_the_same_preset() {
         "sources = [\"master\", \"track:Pedal\"]\nranges = [\"song\", \"section:Chorus\"]\nbits = 16\nmidi = \"also\"\n",
     )
     .unwrap();
-    rig.app.save();
+    rig.app.write();
     let out = scratch("render-same-Midi");
     let ask = moody_plugins::Headless {
         project: store.dir().to_path_buf(),
@@ -460,7 +460,7 @@ fn edits_made_while_it_renders_do_not_change_the_render_and_saving_does_not_wait
     on(&mut rig, "Bass", "track.toggle_mute", json!({}));
     rig.app.session_mut().run("edit.undo", json!({})).unwrap();
     rig.frame(vec![], NONE);
-    rig.app.save();
+    rig.app.write();
     assert!(rig.app.rendering(), "the render still runs: nothing waited for it");
     rig.rendered();
     let after = wrote(&rig, 1);
@@ -511,7 +511,7 @@ fn the_panel_keeps_its_ticks_and_settings_with_the_project_through_a_rename() {
     let id = rig.sections().iter().find(|s| s.name == "Chorus").unwrap().id;
     rig.app.session_mut().run("section.rename", json!({ "id": id.to_string(), "name": "Hook" })).unwrap();
     rig.frame(vec![], NONE);
-    rig.app.save();
+    rig.app.write();
     let dir = rig.app.store().unwrap().dir().to_path_buf();
     let kept = std::fs::read_to_string(dir.join(".moody/render.toml")).unwrap();
     assert!(kept.contains("format = \"flac\"") && kept.contains("pattern = \"{n} {source}\""), "{kept}");

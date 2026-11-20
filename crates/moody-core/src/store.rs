@@ -264,6 +264,39 @@ impl Store {
     }
 }
 
+impl Store {
+    /// Moves the whole project folder to `to`, which must not be there yet, and names the
+    /// document after its new folder: an idea given its place (S-11). On one disk it is a
+    /// rename; across disks it is copied and the original removed once the copy is whole.
+    /// The caller lets go of the lock and the journal first, and takes them again after.
+    pub fn move_to(&self, to: &Path) -> Result<Store, StoreError> {
+        if to.exists() {
+            return Err(StoreError(format!("{} is there already", to.display())));
+        }
+        let document = self.find_document()?;
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent).map_err(io(parent))?;
+        }
+        if let Err(e) = fs::rename(&self.dir, to) {
+            if e.kind() != std::io::ErrorKind::CrossesDevices {
+                return Err(io(to)(e));
+            }
+            if let Err(e) = copy_dir(&self.dir, to) {
+                // Nothing half-made is left; the original is whole.
+                let _ = fs::remove_dir_all(to);
+                return Err(e);
+            }
+            fs::remove_dir_all(&self.dir).map_err(io(&self.dir))?;
+        }
+        let store = Store { dir: fs::canonicalize(to).map_err(io(to))? };
+        let moved = store.dir.join(document.file_name().unwrap_or_default());
+        if moved != store.document() {
+            fs::rename(&moved, store.document()).map_err(io(&moved))?;
+        }
+        Ok(store)
+    }
+}
+
 /// Copies the files of `from` and its folders into `to`.
 fn copy_dir(from: &Path, to: &Path) -> Result<(), StoreError> {
     fs::create_dir_all(to).map_err(io(to))?;

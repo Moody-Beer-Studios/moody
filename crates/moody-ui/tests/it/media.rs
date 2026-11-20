@@ -28,7 +28,7 @@ impl Rig {
         let dir = scratch(test);
         let files = vec![tone(&dir.join("outside"), "kick.wav", 220.0, 2.0), tone(&dir.join("outside"), "snare.wav", 330.0, 2.0)];
         let mut rig = Rig::open(test, files);
-        rig.app.save();
+        rig.app.write();
         let document = rig.app.store().unwrap().document();
         (rig, document)
     }
