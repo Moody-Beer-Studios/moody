@@ -190,7 +190,7 @@ fn the_test_plugin_counts_a_note_port_asked_for_that_is_not_there() {
     // Its own directory, not a `Bundles`: this misbehaviour is the test's own.
     let dir = tempfile::tempdir().unwrap();
     let path = bundle(dir.path(), "moody-test");
-    let binary = if cfg!(target_os = "macos") { path.join("Contents").join("MacOS").join("moody-test") } else { path };
+    let binary = clap_binary(&path);
     assert_eq!(misbehaviour(dir.path()), "");
     by_hand::ask_a_gain_for_its_first_note_port(&binary);
     assert_eq!(misbehaviour(dir.path()), "moody-test (CLAP):\nan index out of bounds ×1\n");

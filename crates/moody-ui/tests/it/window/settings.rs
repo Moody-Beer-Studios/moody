@@ -81,7 +81,7 @@ fn file(test: &str, name: &str) -> String {
 fn command_comma_opens_the_settings_window_on_every_setting_and_escape_closes_it() {
     let test = "settings-window-open";
     let mut rig = Rig::open_with_files(test, vec![wav("settings-window-open.wav")], None, Some("snap_distance = 12\n"));
-    assert_eq!(rig.app.shortcut("settings.open").as_deref(), Some("⌘,"));
+    assert_eq!(rig.app.shortcut("settings.open").as_deref(), Some(keys("⌘,").as_str()));
     rig.key(Key::Comma, CMD);
     // Every setting is in one of the sections, which a walk through them with Tab shows.
     assert_eq!((place(&rig), found(&rig)), ("Appearance", vec!["theme", "track_height"]));
@@ -370,7 +370,7 @@ fn a_change_made_in_the_files_shows_in_the_open_settings_window() {
     assert_eq!(row(&rig, "item.toggle_mute").value, "M");
     rig.write_config(test, "keymap.toml", "[[bind]]\nkey = \"shift+u\"\naction = \"item.toggle_mute\"\n\n[[bind]]\nkey = 3\n");
     let mute = row(&rig, "item.toggle_mute");
-    assert!(mute.changed && mute.value == "⇧U", "{mute:?}");
+    assert!(mute.changed && mute.value == keys("⇧U"), "{mute:?}");
     let problems = &rig.app.settings_layout().unwrap().problems;
     assert!(problems.len() == 2 && problems[0].starts_with("keymap.toml: bind 2"), "{problems:?}");
 }

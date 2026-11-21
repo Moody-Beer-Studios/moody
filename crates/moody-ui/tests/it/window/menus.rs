@@ -118,7 +118,7 @@ fn settings_is_in_the_application_s_own_menu_and_help_comes_last_with_the_palett
         lines.collect()
     };
     // On macOS these lines go under About in the menu named after the application (A-14).
-    assert_eq!(lines(moody_ui::APP), [("settings.open", Some("⌘,".to_string()))]);
+    assert_eq!(lines(moody_ui::APP), [("settings.open", Some(keys("⌘,")))]);
     assert_eq!(menus.last().map(|menu| menu.title), Some(moody_ui::HELP));
     let help: Vec<&str> = lines(moody_ui::HELP).into_iter().map(|(id, _)| id).collect();
     assert_eq!(help, ["palette.open", "settings.open_file", "keymap.open_file"]);

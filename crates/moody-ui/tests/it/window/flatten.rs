@@ -86,7 +86,7 @@ fn flatten_is_in_the_palette_and_in_the_menu_of_an_item_and_of_a_take() {
     rig.palette("Flatten items", &[]);
     until_flattened(&mut rig);
     assert_eq!(rig.shape(0), [vec![(0.0, 4.0, true)]], "{}", rig.app.message());
-    assert_eq!(rig.app.shortcut("item.flatten").as_deref(), Some("⇧F"));
+    assert_eq!(rig.app.shortcut("item.flatten").as_deref(), Some(keys("⇧F").as_str()));
 }
 
 #[test]

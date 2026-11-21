@@ -1528,6 +1528,7 @@ impl App {
         // are of the old project's slots and are told again before `automation.add`.
         let installed = self.session.installed().to_vec();
         self.session = Session::new(project);
+        self.share_keys();
         self.session.set_device_maps(self.device_maps.list.clone());
         self.session.set_installed(installed);
         (self.scroll_t, self.scroll_y) = (0.0, 0.0);
@@ -1768,7 +1769,7 @@ impl App {
     }
 
     fn import_audio(&mut self, path: &Path, at: f64, track: Option<TrackId>) {
-        let file = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let file = moody_core::canonical(path).unwrap_or_else(|_| path.to_path_buf());
         let probed = Audio::probe_wav(&file).map_err(|e| e.to_string());
         let hashed = content_hash(&file).map_err(|e| format!("{}: {e}", file.display()));
         let ((rate, channels, frames), hash) = match (probed, hashed) {
@@ -1810,6 +1811,14 @@ impl App {
     pub(crate) fn load_keymap(&mut self) {
         self.keymap_seen = std::fs::metadata(&self.keymap_path).and_then(|file| file.modified()).ok();
         self.keymap = Keymap::load(&self.keymap_path, &|id, args| self.check(id, args));
+        self.share_keys();
+    }
+
+    /// Tells the session the key each action has, as the window shows it, for the messages
+    /// it writes that name one.
+    fn share_keys(&mut self) {
+        let keys = self.session.actions().iter().filter_map(|def| Some((def.id.to_string(), self.key_label(def.id)?))).collect();
+        self.session.set_keys(keys);
     }
 
     /// The keymap file is applied as soon as it is saved.

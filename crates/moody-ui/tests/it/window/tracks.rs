@@ -302,9 +302,9 @@ fn cmd_shift_d_duplicates_the_selected_tracks_without_their_items() {
     assert_eq!((rig.items(0).len(), rig.items(1).len(), rig.items(2).len()), (1, 0, 1));
     assert_eq!(rig.app.session().undo_title(), Some("Duplicate track without content"));
     assert_eq!(rig.app.session().view().selection.tracks, [rig.tracks()[1].id].into());
-    assert_eq!(rig.app.shortcut("track.duplicate_empty").as_deref(), Some("⇧⌘D"));
+    assert_eq!(rig.app.shortcut("track.duplicate_empty").as_deref(), Some(keys("⇧⌘D").as_str()));
     // ⌘D is still the items' duplicate.
-    assert_eq!(rig.app.shortcut("item.duplicate").as_deref(), Some("⌘D"));
+    assert_eq!(rig.app.shortcut("item.duplicate").as_deref(), Some(keys("⌘D").as_str()));
     rig.key(Key::Z, CMD);
     assert_eq!(rig.tracks().len(), 2);
 }

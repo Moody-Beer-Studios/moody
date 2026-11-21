@@ -75,8 +75,7 @@ impl Module {
         let binary = binary(path);
         // SAFETY: loading a library runs its initialisers; that is the point of hosting it, and
         // the scan does it in a helper process first.
-        let lib = unsafe { libloading::Library::new(&binary) }
-            .map_err(|e| PluginError(format!("cannot load {}: {e}", binary.display())))?;
+        let lib = unsafe { crate::open_library(&binary) }?;
         type Entry = unsafe extern "system" fn(*mut c_void) -> bool;
         type Exit = unsafe extern "system" fn() -> bool;
         type GetFactory = unsafe extern "system" fn() -> *mut IPluginFactory;
@@ -285,12 +284,17 @@ fn binary(path: &Path) -> PathBuf {
         return crate::bundle::binary(path);
     }
     let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    let (arch, name) = if cfg!(windows) {
-        (format!("{}-win", std::env::consts::ARCH), format!("{stem}.vst3"))
-    } else {
-        (format!("{}-linux", std::env::consts::ARCH), format!("{stem}.so"))
-    };
-    path.join("Contents").join(arch).join(name)
+    path.join("Contents").join(arch_folder()).join(if cfg!(windows) { format!("{stem}.vst3") } else { format!("{stem}.so") })
+}
+
+/// The folder in a `.vst3`'s `Contents` with the library for this machine, as the SDK names
+/// them: `x86_64-win`, `arm64-win`, `x86_64-linux`, `aarch64-linux`.
+pub fn arch_folder() -> String {
+    match std::env::consts::ARCH {
+        "aarch64" if cfg!(windows) => "arm64-win".into(),
+        arch if cfg!(windows) => format!("{arch}-win"),
+        arch => format!("{arch}-linux"),
+    }
 }
 
 /// A class id as 32 hex digits, the same on every platform: Windows keeps the first eight

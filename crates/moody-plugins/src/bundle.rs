@@ -45,8 +45,7 @@ impl Bundle {
         let binary = binary(path);
         // SAFETY: loading a library runs its initialisers; that is the point of hosting it, and
         // the scan does it in a helper process first.
-        let lib = unsafe { libloading::Library::new(&binary) }
-            .map_err(|e| PluginError(format!("cannot load {}: {e}", binary.display())))?;
+        let lib = unsafe { crate::open_library(&binary) }?;
         // SAFETY: `clap_entry` is a static `clap_plugin_entry` in every CLAP binary; the symbol's
         // value is its address.
         let entry = unsafe { lib.get::<*const clap_plugin_entry>(b"clap_entry\0") }

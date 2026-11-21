@@ -52,7 +52,7 @@ pub fn misbehaviour(dir: &Path) -> String {
             String::from_utf8(buf).unwrap()
         };
         if !text.is_empty() {
-            let name = binary.file_name().unwrap().to_string_lossy();
+            let name = binary.file_stem().unwrap().to_string_lossy();
             let kind = if symbol.starts_with(b"moody_test_clap") { "CLAP" } else { "VST3" };
             out.push_str(&format!("{name} ({kind}):\n{text}"));
         }
@@ -121,8 +121,7 @@ pub fn bundle(dir: &Path, name: &str) -> PathBuf {
     } else {
         std::fs::copy(library(), &path).unwrap();
     }
-    let binary = if cfg!(target_os = "macos") { path.join("Contents").join("MacOS").join(name) } else { path.clone() };
-    keep(&binary, b"moody_test_clap_misbehaviour");
+    keep(&clap_binary(&path), b"moody_test_clap_misbehaviour");
     path
 }
 
@@ -152,8 +151,7 @@ pub fn editors() -> (Bundles, PathBuf) {
 /// The calls the editors in `bundle` received, one a line, each saying when it came off the
 /// main thread. Every bundle is a copy of the library of its own, with a list of its own.
 pub fn gui_calls(bundle: &Path) -> Vec<String> {
-    let name = bundle.file_stem().unwrap();
-    let binary = if cfg!(target_os = "macos") { bundle.join("Contents").join("MacOS").join(name) } else { bundle.to_owned() };
+    let binary = clap_binary(bundle);
     // SAFETY: the library is the test plug-in, loaded already, and the function has this
     // signature there.
     unsafe {
@@ -219,12 +217,22 @@ pub fn vst3_library() -> &'static Path {
 }
 
 /// The binary inside a `.vst3` bundle that `vst3_bundle` made.
+/// The library of a `.clap` made by `bundle`: inside it on macOS, the file itself elsewhere.
+pub fn clap_binary(bundle: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        bundle.join("Contents").join("MacOS").join(bundle.file_stem().unwrap())
+    } else {
+        bundle.to_owned()
+    }
+}
+
 pub fn vst3_binary(bundle: &Path) -> PathBuf {
     let name = bundle.file_stem().unwrap().to_string_lossy().into_owned();
     if cfg!(target_os = "macos") {
         bundle.join("Contents").join("MacOS").join(name)
     } else {
-        bundle.join("Contents").join(format!("{}-linux", std::env::consts::ARCH)).join(format!("{name}.so"))
+        let file = if cfg!(windows) { format!("{name}.vst3") } else { format!("{name}.so") };
+        bundle.join("Contents").join(moody_plugins::vst3_arch_folder()).join(file)
     }
 }
 

@@ -47,7 +47,7 @@ fi
 
 echo "== tests ($what)"
 # shellcheck disable=SC2086
-cargo test $scope >"$logs/test.log" 2>&1
+cargo test $scope --no-fail-fast >"$logs/test.log" 2>&1
 tests=$?
 grep -E '^test result|FAILED|panicked|^error' "$logs/test.log" | grep -v '^test result: ok\.'
 awk '/^test result/ { for (i = 1; i < NF; i++) { if ($(i + 1) ~ /^passed/) p += $i; if ($(i + 1) ~ /^ignored/) g += $i } }

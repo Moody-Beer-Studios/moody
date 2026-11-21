@@ -870,7 +870,7 @@ impl Vst3Fx {
             main_in: None,
             main_out: None,
             steady_time: 0,
-            mode: ProcessModes_::kRealtime as i32,
+            mode: c_enum(ProcessModes_::kRealtime),
             channels: 2,
             relaid: false,
             events: ComWrapper::new(EventList::new(NOTE_CAPACITY)),
@@ -919,10 +919,10 @@ impl Vst3Fx {
         let ptr = |v: &mut Vec<AudioBusBuffers>| if v.is_empty() { std::ptr::null_mut() } else { v.as_mut_ptr() };
         // The project time is the transport's (`transport`); the continuous one counts on.
         self.context.continousTimeSamples = self.steady_time;
-        self.context.state |= ProcessContext_::StatesAndFlags_::kContTimeValid;
+        self.context.state |= context_state(ProcessContext_::StatesAndFlags_::kContTimeValid);
         let mut data = ProcessData {
             processMode: self.mode,
-            symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
+            symbolicSampleSize: c_enum(SymbolicSampleSizes_::kSample32),
             numSamples: frames as i32,
             numInputs: self.in_vst.len() as i32,
             numOutputs: self.out_vst.len() as i32,
@@ -1038,18 +1038,18 @@ impl Fx for Vst3Fx {
         self.rate = rate;
         self.max_block = max_block;
         self.mode = match inst.offline.load(Ordering::Relaxed) {
-            true => ProcessModes_::kOffline as i32,
-            false => ProcessModes_::kRealtime as i32,
+            true => c_enum(ProcessModes_::kOffline),
+            false => c_enum(ProcessModes_::kRealtime),
         };
         let mut setup = ProcessSetup {
             processMode: self.mode,
-            symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
+            symbolicSampleSize: c_enum(SymbolicSampleSizes_::kSample32),
             maxSamplesPerBlock: max_block as i32,
             sampleRate: rate,
         };
         // SAFETY: the setup calls on the UI thread while inactive, in the order VST3 gives.
         let ok = unsafe {
-            inst.processor.canProcessSampleSize(SymbolicSampleSizes_::kSample32 as i32) == kResultOk
+            inst.processor.canProcessSampleSize(c_enum(SymbolicSampleSizes_::kSample32)) == kResultOk
                 && inst.processor.setupProcessing(&mut setup) == kResultOk
                 && inst.component.setActive(1) == kResultOk
         };
@@ -1118,7 +1118,7 @@ impl Fx for Vst3Fx {
             state |= kCycleActive | kCycleValid;
             (c.cycleStartMusic, c.cycleEndMusic) = (a, b);
         }
-        c.state = state;
+        c.state = context_state(state);
         c.tempo = t.bpm;
         c.projectTimeMusic = t.beat;
         c.barPositionMusic = t.bar_beat;
@@ -1190,6 +1190,21 @@ impl Drop for Vst3Fx {
     fn drop(&mut self) {
         self.deactivate();
     }
+}
+
+// The SDK's enums are C enums: `i32` under MSVC, `u32` elsewhere, so a cast that one
+// platform needs is one the other does not.
+
+/// `ProcessContext::state` from its flags.
+#[allow(clippy::unnecessary_cast)]
+fn context_state(flags: ProcessContext_::StatesAndFlags) -> u32 {
+    flags as u32
+}
+
+/// A mode or sample size, as the `int32` fields that hold them.
+#[allow(clippy::unnecessary_cast)]
+fn c_enum(value: ProcessModes) -> i32 {
+    value as i32
 }
 
 #[cfg(test)]

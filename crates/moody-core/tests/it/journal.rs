@@ -9,7 +9,7 @@ fn scratch(test: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    fs::canonicalize(dir).unwrap()
+    moody_core::canonical(&dir).unwrap()
 }
 
 /// A session with two tracks and an item, already saved, so the journal starts from it.
