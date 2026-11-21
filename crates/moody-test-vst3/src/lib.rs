@@ -273,7 +273,6 @@ extern "system" fn bundleEntry(_: *mut c_void) -> bool {
     enter()
 }
 
-#[cfg(target_os = "macos")]
 /// How many times an instance of this library was set up to process offline (`kOffline`).
 static OFFLINE: AtomicU32 = AtomicU32::new(0);
 
