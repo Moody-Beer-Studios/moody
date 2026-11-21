@@ -981,6 +981,20 @@ impl Engine {
         self.control.send(Cmd::Loop(range));
     }
 
+    /// Plays these stretches of the song one after another and stops after the last (an
+    /// arrangement's `legs`, O-4), or with `None` the song as it lies. The transport is in
+    /// the stretch that holds it, the nearest from the one it was in; while it is in none
+    /// it plays straight on. A loop comes before the route.
+    pub fn set_route(&mut self, legs: Option<Vec<(f64, f64)>>) {
+        self.control.send(Cmd::Route(legs.map(|legs| Box::new(crate::processor::Route(legs)))));
+    }
+
+    /// Moves the transport to `secs` in the `leg`th stretch of the route.
+    pub fn seek_leg(&mut self, leg: usize, secs: f64) {
+        self.control.send(Cmd::Seek(secs));
+        self.control.send(Cmd::Leg(leg));
+    }
+
     /// Where the song was heard to be at the last audio callback, seconds: the transport,
     /// less what the fx delay the mix by while it plays (`Processor::heard`).
     pub fn pos(&self) -> f64 {

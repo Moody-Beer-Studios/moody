@@ -335,6 +335,29 @@ fn a_loop_going_round_ends_the_note_and_plays_it_again() {
 }
 
 #[test]
+fn a_jump_of_a_route_ends_the_note_and_the_end_of_the_route_leaves_none_sounding() {
+    // Held at 1 s; the stretch ends at 1.25 s and the next begins after the note.
+    let mut live = held();
+    live.send(Cmd::Route(Some(Box::new(moody_engine::Route(vec![(0.0, 1.25), (3.0, 3.5)])))));
+    live.song.clear_log();
+    live.run(0.5);
+    let kinds = |log: &[(u64, [u8; 3])]| log.iter().map(|(_, b)| b[0] & 0xf0).collect::<Vec<u8>>();
+    assert_eq!(kinds(&live.song.log()), [0x80], "ended at the jump, and none begins where it lands");
+    assert_eq!(live.sounding(), 0);
+
+    // A jump back to before the note plays it again, and the end of the route ends it.
+    let mut live = held();
+    live.send(Cmd::Route(Some(Box::new(moody_engine::Route(vec![(0.0, 1.25), (0.25, 1.0)])))));
+    live.song.clear_log();
+    live.run(0.75);
+    assert_eq!(kinds(&live.song.log()), [0x80, 0x90]);
+    assert_eq!(live.sounding(), 1);
+    live.run(0.5);
+    assert_eq!(live.sounding(), 0, "the route ended at 1 s, under the note");
+    assert!(!live.processor.playing());
+}
+
+#[test]
 fn muting_the_item_or_moving_the_note_ends_it_at_the_swap() {
     let mut live = held();
     let id = live.song.project.track(live.song.track).unwrap().lanes[0].items[0].id;
