@@ -15,6 +15,10 @@ on:
         description: Also run on macOS
         type: boolean
         default: false
+      debug:
+        description: Run the tests unoptimised, with full debug info (tools/debug.toml)
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -64,12 +68,13 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: check
+          # The unoptimised dependencies are another build, kept apart.
+          key: check${{ inputs.debug && '-debug' || '' }}
           # A red run still builds the dependencies, which the next run need not.
           cache-on-failure: true
 
       - name: tools/check.sh
-        run: tools/check.sh
+        run: tools/check.sh ${{ inputs.debug && '--debug' || '' }}
 
       - name: Keep what the failure left
         if: failure()

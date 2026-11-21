@@ -3,6 +3,8 @@
 #
 #   tools/check.sh                 the whole workspace
 #   tools/check.sh --quick <crate> one crate's tests and clippy (rustfmt still checks all)
+#   tools/check.sh --debug         the tests unoptimised with full debug info (tools/debug.toml),
+#                                  as a debugger wants them; before --quick when both
 #
 # The test output goes to target/check/test.log, clippy's to target/check/clippy.log.
 # Exits non-zero when anything failed.
@@ -11,15 +13,21 @@ cd "$(dirname "$0")/.." || exit 2
 
 scope="--workspace"
 what="workspace"
+profile=""
+usage="usage: tools/check.sh [--debug] [--quick <crate>]"
+if [ "$1" = "--debug" ]; then
+    profile="--config tools/debug.toml"
+    shift
+fi
 if [ "$1" = "--quick" ]; then
     if [ -z "$2" ]; then
-        echo "usage: tools/check.sh [--quick <crate>]" >&2
+        echo "$usage" >&2
         exit 2
     fi
     scope="-p $2"
     what="$2"
 elif [ -n "$1" ]; then
-    echo "usage: tools/check.sh [--quick <crate>]" >&2
+    echo "$usage" >&2
     exit 2
 fi
 
@@ -45,9 +53,9 @@ else
     failed=1
 fi
 
-echo "== tests ($what)"
+echo "== tests ($what${profile:+, unoptimised})"
 # shellcheck disable=SC2086
-cargo test $scope --no-fail-fast >"$logs/test.log" 2>&1
+cargo test $profile $scope --no-fail-fast >"$logs/test.log" 2>&1
 tests=$?
 grep -E '^test result|FAILED|panicked|^error' "$logs/test.log" | grep -v '^test result: ok\.'
 awk '/^test result/ { for (i = 1; i < NF; i++) { if ($(i + 1) ~ /^passed/) p += $i; if ($(i + 1) ~ /^ignored/) g += $i } }
