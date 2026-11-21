@@ -376,6 +376,29 @@ fn the_waveform_of_a_recording_grows_and_gives_way_to_the_item() {
     assert_eq!(rig.app.live_bins(track), 0, "the live bins are gone");
 }
 
+#[test]
+fn a_recording_shows_its_waveform_when_the_input_is_on_another_clock_than_the_output() {
+    // As ALSA's streams are: each counts from its own start, so the engine cannot place
+    // what was heard by what was playing.
+    let devices = vec![moody_engine::SimSpec::new("Built-in", 2, 2).input_clock_behind(5.0)];
+    let (paths, settings, drive) =
+        (vec![flat("other-clock.wav", 0.1)], Some("post_roll = 0\n"), Some(moody_engine::Drive::Stepped));
+    let mut rig = Rig::open_full("record-other-clock", paths, None, settings, drive, Some(devices));
+    rig.arm(0, 1);
+    let track = rig.tracks()[0].id;
+    rig.key(Key::R, NONE);
+    assert!(rig.app.recording());
+    rig.wait(1.0);
+    assert!(rig.app.live_bins(track) > 900, "{} bins after a second", rig.app.live_bins(track));
+    // Where the take will go: where the transport started.
+    assert_eq!(rig.app.live_start(track), Some(0.0));
+    rig.key(Key::R, NONE);
+    rig.settle();
+    assert!(!rig.app.recording());
+    let recorded = rig.items(0).into_iter().find(|i| i.start.abs() < 1e-9 && (i.len - 1.0).abs() < 0.05);
+    assert!(recorded.is_some(), "the take lies from 0: {:?}", rig.items(0));
+}
+
 /// Steps the device `secs` on, a frame of the window every tenth of a second.
 fn run(rig: &mut Rig, secs: f64) {
     for _ in 0..(secs * 10.0).round() as usize {

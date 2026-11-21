@@ -8,8 +8,8 @@
 //!
 //! Real ports go through `midir` (CoreMIDI, ALSA, WinMM), every input port opened when MIDI
 //! is wanted and listed again once a second; an event is stamped with the time it came
-//! in, on the clock the audio device stamps its buffers with (on macOS both are the host
-//! clock: to be tried by hand). The simulated ports (`SimMidi`) stand for a keyboard and an
+//! in, on the clock the audio device stamps its buffers with (the host clock on macOS,
+//! `device::shared_ns` elsewhere). The simulated ports (`SimMidi`) stand for a keyboard and an
 //! output; tests play them with timed messages on the simulated device's clock.
 
 use crate::midi::{Heard, LiveIn, RawMidi};
@@ -491,7 +491,14 @@ fn connect(names: &[String], producer: rtrb::Producer<RawMidi>) -> Real {
             }
             let mut bytes = [0u8; 3];
             bytes[..message.len()].copy_from_slice(message);
-            let _ = lock(&ring).push(RawMidi { at_ns: stamp_us.saturating_mul(1000), port: index, bytes });
+            #[cfg(target_os = "macos")]
+            let at_ns = stamp_us.saturating_mul(1000);
+            #[cfg(not(target_os = "macos"))]
+            let at_ns = {
+                let _ = stamp_us;
+                crate::device::shared_ns()
+            };
+            let _ = lock(&ring).push(RawMidi { at_ns, port: index, bytes });
         };
         if let Ok(connection) = input.connect(&port, "Moody", callback, ()) {
             connections.push(connection);
