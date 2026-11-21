@@ -24,3 +24,19 @@ uuid = { version = "1", features = ["v7", "serde"] }
 [profile.dev]
 debug = "line-tables-only"
 split-debuginfo = "packed"
+
+# The tests spend their time in code that is not being changed: decoding and laying out
+# text in the dependencies, and the arithmetic of these three crates. Optimised, the whole
+# run takes under half the time; the dependencies are built once and kept. Assertions and
+# overflow checks stay on. To step through any of it, build without: `tools/debug.toml`.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.moody-dsp]
+opt-level = 2
+
+[profile.dev.package.moody-engine]
+opt-level = 2
+
+[profile.dev.package.moody-analysis]
+opt-level = 2

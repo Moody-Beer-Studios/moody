@@ -39,6 +39,11 @@ A window test reaches a place through the rig and `app.layout()` (`rig.head(row)
 added to `lanes.left()` or other offsets of its own: six tests once broke on a change of
 the header's width because of that.
 
+The dev profile optimises the dependencies and `moody-dsp`, `moody-engine` and
+`moody-analysis` (see `Cargo.toml`): the tests run in under half the time. To step through
+any of them in a debugger, build without: `--config tools/debug.toml` on any cargo command,
+`tools/check.sh --debug`, or the `debug` input of the CI workflow.
+
 The dev profile packs debug info (see `Cargo.toml`): loose object files once filled
 `target/debug/deps` until window tests timed out with "the audio never finished loading".
 `tools/check.sh` says when the folder has grown too big again.
