@@ -12,6 +12,27 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+/// When a callback ran, in nanoseconds on the clock the input, the output and MIDI share:
+/// the recorder places what was heard by what was playing then. CoreAudio stamps every
+/// stream with the host clock, as CoreMIDI does; ALSA counts from each stream's own start,
+/// and midir's ALSA and WinMM stamps from the port's, so elsewhere all are stamped here.
+fn callback_ns(callback: cpal::StreamInstant) -> u64 {
+    #[cfg(target_os = "macos")]
+    return callback.as_nanos() as u64;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = callback;
+        shared_ns()
+    }
+}
+
+/// Now, on the clock of `callback_ns` off macOS. Real-time safe.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn shared_ns() -> u64 {
+    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(Instant::now).elapsed().as_nanos() as u64
+}
+
 /// Counters written by the audio callback.
 #[derive(Default)]
 pub struct Stats {
@@ -114,7 +135,6 @@ pub(crate) struct Output {
     home: mpsc::Receiver<Processor>,
     pub rate: u32,
     pub channels: u16,
-    pub name: String,
 }
 
 impl Output {
@@ -137,7 +157,7 @@ impl Output {
             if let Some(p) = owned.processor.as_mut() {
                 let ts = info.timestamp();
                 let ahead = ts.playback.duration_since(ts.callback).as_nanos() as u64;
-                p.stamp(ts.callback.as_nanos() as u64, ahead.saturating_sub(buffer_ns(out.len() / channels, rate)));
+                p.stamp(callback_ns(ts.callback), ahead.saturating_sub(buffer_ns(out.len() / channels, rate)));
                 p.process(out, channels);
             }
             cb_stats.count((out.len() / channels) as u64, started.elapsed().as_nanos() as u64);
@@ -152,13 +172,7 @@ impl Output {
         };
         let built = device.build_output_stream(config, data, on_error, None).and_then(|s| s.play().map(|_| s));
         match built {
-            Ok(stream) => Ok(Self {
-                stream,
-                home,
-                rate: config.sample_rate,
-                channels: config.channels,
-                name: device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "?".into()),
-            }),
+            Ok(stream) => Ok(Self { stream, home, rate: config.sample_rate, channels: config.channels }),
             Err(e) => Err((home.recv_timeout(Duration::from_secs(2)).ok(), Error::from_display(e))),
         }
     }
@@ -176,7 +190,6 @@ pub(crate) struct Input {
     pub lost: Arc<AtomicBool>,
     pub rate: u32,
     pub channels: u16,
-    pub name: String,
 }
 
 impl Input {
@@ -197,7 +210,7 @@ impl Input {
             let ts = info.timestamp();
             let behind = ts.callback.duration_since(ts.capture).as_nanos() as u64;
             let latency = behind.saturating_sub(buffer_ns(input.len() / channels as usize, rate));
-            assert_no_alloc(|| feed.push(input, ts.callback.as_nanos() as u64, latency));
+            assert_no_alloc(|| feed.push(input, callback_ns(ts.callback), latency));
         };
         let lost = Arc::new(AtomicBool::new(false));
         let flag = lost.clone();
@@ -208,7 +221,6 @@ impl Input {
         };
         let stream = device.build_input_stream(config, data, on_error, None).and_then(|s| s.play().map(|_| s));
         let stream = stream.map_err(Error::from_display)?;
-        let name = device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "?".into());
-        Ok((Self { _stream: stream, lost, rate, channels, name }, monitor))
+        Ok((Self { _stream: stream, lost, rate, channels }, monitor))
     }
 }
