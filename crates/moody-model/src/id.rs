@@ -51,3 +51,4 @@ id!(SendId);
 id!(AutoId);
 id!(SetId);
 id!(GroupId);
+id!(ArrangementId);

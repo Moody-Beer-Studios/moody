@@ -865,6 +865,8 @@ mod tests {
                     "note.",
                     "key.",
                     "project.",
+                    // Arrangements are orders of sections: the range operations, across every track.
+                    "arrangement.",
                 ])
                 .any(|prefix| id.starts_with(prefix))
         };
