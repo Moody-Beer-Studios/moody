@@ -106,6 +106,10 @@ pub enum RangeSpec {
     Sections,
     /// The section of this id, or when there is none, those of this name.
     Section(String, Option<SectionId>),
+    /// Every arrangement, each a file.
+    Arrangements,
+    /// The arrangement of this id, or when there is none, the one of this name.
+    Arrangement(String, Option<moody_model::ArrangementId>),
 }
 
 impl RangeSpec {
@@ -115,11 +119,20 @@ impl RangeSpec {
             "song" | "all" => RangeSpec::Song,
             "selection" => RangeSpec::Selection,
             "sections" => RangeSpec::Sections,
+            "arrangements" => RangeSpec::Arrangements,
+            lower if lower.starts_with("arrangement:") => {
+                let (name, id) = named(&text["arrangement:".len()..]);
+                RangeSpec::Arrangement(name, id)
+            }
             lower if lower.starts_with("section:") => {
                 let (name, id) = named(&text["section:".len()..]);
                 RangeSpec::Section(name, id)
             }
-            _ => return Err(format!("not a range: \"{text}\" (song, selection, sections or section:<name>)")),
+            _ => {
+                return Err(format!(
+                    "not a range: \"{text}\" (song, selection, sections, section:<name>, arrangements or arrangement:<name>)"
+                ));
+            }
         })
     }
 
@@ -129,6 +142,8 @@ impl RangeSpec {
             RangeSpec::Selection => "selection".into(),
             RangeSpec::Sections => "sections".into(),
             RangeSpec::Section(name, id) => with_id("section", name, *id),
+            RangeSpec::Arrangements => "arrangements".into(),
+            RangeSpec::Arrangement(name, id) => with_id("arrangement", name, *id),
         }
     }
 
@@ -139,7 +154,13 @@ impl RangeSpec {
 
     pub fn resolve(&self, scope: &Scope) -> Result<Vec<Range>, String> {
         let sections = scope.project.props.sections.iter().filter(|s| !s.is_marker());
+        let arrangements = scope.project.props.arrangements.iter();
         let found: Vec<Range> = match self {
+            RangeSpec::Arrangements => arrangements.map(|a| Range::Arrangement(a.id)).collect(),
+            RangeSpec::Arrangement(_, Some(id)) if arrangements.clone().any(|a| a.id == *id) => vec![Range::Arrangement(*id)],
+            RangeSpec::Arrangement(name, _) => {
+                arrangements.filter(|a| a.name.trim().eq_ignore_ascii_case(name)).map(|a| Range::Arrangement(a.id)).collect()
+            }
             RangeSpec::Song => return Ok(vec![Range::Song]),
             RangeSpec::Selection => return Ok(vec![Range::Selection]),
             RangeSpec::Sections => sections.map(|s| Range::Section(s.id)).collect(),
@@ -151,6 +172,8 @@ impl RangeSpec {
         if found.is_empty() {
             return Err(match self {
                 RangeSpec::Section(name, _) => format!("there is no section \"{name}\""),
+                RangeSpec::Arrangement(name, _) => format!("there is no arrangement \"{name}\""),
+                RangeSpec::Arrangements => "there are no arrangements".into(),
                 _ => "there are no sections".into(),
             });
         }

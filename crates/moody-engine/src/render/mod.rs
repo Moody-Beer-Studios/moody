@@ -21,11 +21,11 @@ pub use names::{TOKENS, expand, file_names, today, unknown_tokens};
 pub use preset::{Place, Preset, RangeSpec, SourceSpec, presets_in};
 pub use run::{FileResult, Job, Outcome, Progress, Reading, Running, Watch, run};
 // The model's own, so that a caller needs no other crate to read what a .mid holds.
-pub use midifile::{has_midi, no_audio, song, tracks_of};
+pub use midifile::{has_midi, no_audio, song, song_of_route, tracks_of};
 pub use moody_model::smf;
 
 use crate::media::Media;
-use moody_model::{Project, SectionId, TrackId};
+use moody_model::{ArrangementId, Project, SectionId, TrackId};
 use std::path::{Path, PathBuf};
 
 /// Where a project keeps its render presets: in its folder beside the document, where they
@@ -312,6 +312,8 @@ pub enum Range {
     /// The time selection of the window.
     Selection,
     Section(SectionId),
+    /// An arrangement, as it plays (O-9): its sections one after another.
+    Arrangement(ArrangementId),
 }
 
 /// What a job's sources and ranges are read against: the project and the window's state.
@@ -336,11 +338,12 @@ impl Scope<'_> {
     }
 
     /// The ranges there are: the song, the selection, then each section (markers are no
-    /// stretch).
+    /// stretch), then each arrangement.
     pub fn ranges(&self) -> Vec<Range> {
         let sections = &self.project.props.sections[..];
         let sections = sections.iter().filter(|s| !s.is_marker()).map(|s| Range::Section(s.id));
-        [Range::Song, Range::Selection].into_iter().chain(sections).collect()
+        let arrangements = self.project.props.arrangements.iter().map(|a| Range::Arrangement(a.id));
+        [Range::Song, Range::Selection].into_iter().chain(sections).chain(arrangements).collect()
     }
 
     pub fn source_name(&self, source: Source) -> Option<String> {
@@ -358,12 +361,30 @@ impl Scope<'_> {
             Range::Song => Some("Song".into()),
             Range::Selection => Some("Selection".into()),
             Range::Section(id) => self.project.props.sections.iter().find(|s| s.id == id).map(|s| s.name.clone()),
+            Range::Arrangement(id) => self.project.props.arrangements.iter().find(|a| a.id == id).map(|a| a.name.clone()),
         }
     }
 
-    /// Where a range starts and ends, seconds, or why it cannot be rendered.
+    /// The stretches an arrangement plays, one after another; empty for any other range,
+    /// which is one stretch of the song as it lies.
+    pub fn route(&self, range: Range) -> Vec<(f64, f64)> {
+        let Range::Arrangement(id) = range else { return Vec::new() };
+        let props = &self.project.props;
+        let found = props.arrangements.iter().find(|a| a.id == id);
+        found.map(|a| a.legs(&props.sections).iter().map(|l| (l.start, l.end)).collect()).unwrap_or_default()
+    }
+
+    /// Where a range starts and ends, seconds, or why it cannot be rendered. An
+    /// arrangement starts where its first section does and is as long as it plays: where
+    /// it goes meanwhile is its `route`.
     pub fn span(&self, range: Range) -> Result<(f64, f64), String> {
         let (from, to) = match range {
+            Range::Arrangement(id) => {
+                self.project.props.arrangements.iter().find(|a| a.id == id).ok_or("the arrangement is gone")?;
+                let route = self.route(range);
+                let from = route.first().ok_or("the arrangement has no sections")?.0;
+                (from, from + route.iter().map(|(a, b)| b - a).sum::<f64>())
+            }
             Range::Song => (0.0, self.project.end()),
             Range::Selection => self.selection.ok_or("there is no time selection")?,
             Range::Section(id) => {
@@ -421,6 +442,9 @@ pub struct Planned {
     pub range: Range,
     pub from: f64,
     pub to: f64,
+    /// The stretches played from `from`, one after another, when the range is an
+    /// arrangement (`Scope::route`); empty for the song as it lies from `from` to `to`.
+    pub route: Vec<(f64, f64)>,
     /// The file's name, and where it goes.
     pub name: String,
     /// The name the pattern gave, before a number kept it apart from another file.
@@ -435,7 +459,7 @@ impl Planned {
     /// An audio file of `source` over `range`.
     #[allow(clippy::too_many_arguments)]
     pub fn audio(source: Source, range: Range, from: f64, to: f64, name: String, base: String, path: PathBuf) -> Planned {
-        Planned { source, range, from, to, name, base, path, kind: FileKind::Audio, note: None }
+        Planned { source, range, from, to, route: Vec::new(), name, base, path, kind: FileKind::Audio, note: None }
     }
 
     pub fn is_midi(&self) -> bool {
@@ -454,6 +478,7 @@ impl Planned {
             Range::Song => "song".to_string(),
             Range::Selection => "selection".to_string(),
             Range::Section(id) => id.to_string(),
+            Range::Arrangement(id) => id.to_string(),
         };
         // FNV-1a: the same on every machine and in every build, as std's hasher is not.
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;

@@ -185,6 +185,41 @@ pub fn song(project: &Project, tracks: &[&Track], title: &str, from: f64, to: f6
     out
 }
 
+/// What a `.mid` of an arrangement holds (O-9): the song of each stretch of `route`, one
+/// after another. Each stretch is cut as a range is, so a note held at a jump ends there,
+/// and what the controllers and the program were set to before a stretch is written at
+/// its start, as playback chases them at a jump. The tempo and the signature in force are
+/// written where a stretch begins when they differ from what went before.
+pub fn song_of_route(project: &Project, tracks: &[&Track], title: &str, route: &[(f64, f64)]) -> Song {
+    let mut out = Song { title: title.to_string(), ..Song::default() };
+    out.tracks = tracks.iter().map(|t| Part { name: t.props.name.clone(), clip: Clip::new(Vec::new(), Vec::new()) }).collect();
+    let mut clips: Vec<(Vec<Note>, Vec<Control>)> = vec![(Vec::new(), Vec::new()); tracks.len()];
+    for (from, to) in route {
+        let part = song(project, tracks, title, *from, *to);
+        let at = out.len;
+        for (tick, bpm) in part.tempo {
+            if out.tempo.last().is_none_or(|t| t.1 != bpm) {
+                out.tempo.push((at + tick, bpm));
+            }
+        }
+        for (tick, beats, unit) in part.signatures {
+            if out.signatures.last().is_none_or(|s| (s.1, s.2) != (beats, unit)) {
+                out.signatures.push((at + tick, beats, unit));
+            }
+        }
+        out.markers.extend(part.markers.into_iter().map(|(tick, name)| (at + tick, name)));
+        for (clip, track) in clips.iter_mut().zip(part.tracks) {
+            clip.0.extend(track.clip.notes.iter().map(|n| Note { at: n.at + at, ..*n }));
+            clip.1.extend(track.clip.controls.iter().map(|c| Control { at: c.at + at, ..*c }));
+        }
+        out.len += part.len;
+    }
+    for (part, (notes, controls)) in out.tracks.iter_mut().zip(clips) {
+        part.clip = Clip::new(notes, controls);
+    }
+    out
+}
+
 /// The tracks a source's `.mid` holds: those with MIDI among `root` and all under it, in
 /// the order of the tree.
 pub fn tracks_under(root: &[Track]) -> Vec<&Track> {

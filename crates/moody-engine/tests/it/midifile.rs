@@ -7,7 +7,7 @@
 use crate::midi::{Song as Keys, synth_slot};
 use moody_engine::render::smf::{Part, Song};
 use moody_engine::render::{
-    FileKind, Job, MidiFiles, Outcome, Progress, Range, Scope, Settings, Source, file_names, run, song as song_of,
+    FileKind, Job, MidiFiles, Outcome, Progress, Range, Scope, Settings, Source, file_names, run, song as song_of, song_of_route,
 };
 use moody_engine::{Media, Rack};
 use moody_model::*;
@@ -514,6 +514,52 @@ fn a_render_writes_the_mid_files_it_names_and_they_read_back_as_what_plays() {
         assert_same(&Song::from_bytes(&bytes).unwrap(), &song_of(&project, &tracks, "Night Bus", from, to));
         assert_eq!(bytes, song_of(&project, &tracks, "Night Bus", from, to).to_bytes(), "the same bytes every time");
     }
+}
+
+#[test]
+fn the_mid_of_an_arrangement_is_its_sections_one_after_another() {
+    let (mut project, verse) = range_project();
+    let tempo = project.props.tempo.clone();
+    // The verse (beats 2 to 6, across the tempo change) twice, then the bar before it.
+    let intro = Section::new("Intro", 0.0, tempo.secs_at(2.0));
+    let live = Arrangement::new("Live", vec![verse, verse, intro.id]);
+    let range = Range::Arrangement(live.id);
+    project.props.sections.push(intro);
+    project.props.arrangements.push(live);
+    let dir = tempfile::tempdir().unwrap();
+    let settings = Settings { midi: MidiFiles::Only, ..Settings::default() };
+    let scope = scope(&project, None);
+    let files: Vec<_> =
+        file_names(&scope, &settings, &[(Source::Master, range)], dir.path()).into_iter().map(Result::unwrap).collect();
+    assert_eq!(files[0].name, "Night Bus - Master - Live.mid");
+    let job = Job { project: project.clone(), media: Media::new(), settings, rate: 48_000, files };
+    let plan = Arc::new(job.compile(&mut Rack::new(crate::midi::factory(Default::default()))));
+    let mut results = Vec::new();
+    run(&job, &plan, &Progress::default(), &[], |_, r| results.push(r));
+    assert_eq!(results[0].outcome, Outcome::Wrote, "{results:?}");
+    let bytes = std::fs::read(&results[0].path).unwrap();
+    check_structure(&bytes);
+    let read = Song::from_bytes(&bytes).unwrap();
+    let tracks: Vec<&Track> = project.tracks.iter().collect();
+    let (from, to) = (tempo.secs_at(2.0), tempo.secs_at(6.0));
+    assert_same(&read, &song_of_route(&project, &tracks, "Night Bus", &[(from, to), (from, to), (0.0, from)]));
+
+    // Each stretch is the verse's own file, moved to where it plays.
+    let one = song_of(&project, &tracks, "Night Bus", from, to);
+    let (len, verse_notes) = (one.len, &one.tracks[0].clip.notes);
+    assert_eq!(read.len, 2 * len + 2 * PPQ);
+    let notes = &read.tracks[0].clip.notes;
+    let at = |shift: i64| verse_notes.iter().map(|n| (n.at + shift, n.len, n.pitch)).collect::<Vec<_>>();
+    let got: Vec<_> = notes.iter().map(|n| (n.at, n.len, n.pitch)).collect();
+    assert_eq!(got[..2 * verse_notes.len()], [at(0), at(len)].concat(), "the verse, and the verse again");
+    // The note held at the end of the verse ends at each jump; the one of the bar before follows.
+    assert!(notes.iter().all(|n| n.at + n.len <= read.len));
+    assert_eq!(got.last().map(|n| (n.0, n.2)), Some((2 * len + PPQ + PPQ / 2, 50)));
+    // The tempo is said where it changes: 120 into the verse, 90 from its third beat, and
+    // back at each jump.
+    let bpms: Vec<(i64, f64)> = read.tempo.iter().map(|(t, b)| (*t, b.round())).collect();
+    let two = 2 * PPQ;
+    assert_eq!(bpms, [(0, 120.0), (two, 90.0), (len, 120.0), (len + two, 90.0), (2 * len, 120.0)]);
 }
 
 // Where the export meets hardware output and controller lanes (I-4, I-5, I-6).

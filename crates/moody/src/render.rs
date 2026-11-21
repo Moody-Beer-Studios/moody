@@ -16,7 +16,8 @@ every range, each a file. Without a preset or sources, the master over the whole
 
   --preset NAME          a preset of the project's or the global ones (\"Master\", \"Stems\")
   --source SOURCE        master, all-stems, click or track:<name>; again for more
-  --range RANGE          song (or all), sections or section:<name>; again for more
+  --range RANGE          song (or all), sections, section:<name>, arrangements or
+                         arrangement:<name>; again for more
   --format FORMAT        wav or flac
   --bits BITS            16, 24 or 32 (float, WAV only)
   --rate RATE            44100, 48000, 88200, 96000 or project

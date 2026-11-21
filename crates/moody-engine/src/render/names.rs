@@ -100,6 +100,7 @@ pub fn file_names(scope: &Scope, settings: &Settings, cells: &[(Source, Range)],
             let (from, to) = scope.span(range)?;
             let source_name = scope.source_name(source).ok_or("the track is gone")?;
             let range_name = scope.range_name(range).ok_or("the section is gone")?;
+            let route = scope.route(range);
             let silent = scope.no_audio(source);
             let has_midi = !scope.midi_tracks(source).is_empty();
             let audio = silent.is_none() && settings.midi != MidiFiles::Only;
@@ -137,6 +138,7 @@ pub fn file_names(scope: &Scope, settings: &Settings, cells: &[(Source, Range)],
                 };
                 taken.insert(name.to_lowercase());
                 let mut file = Planned::audio(source, range, from, to, name.clone(), stem, folder.join(&name));
+                file.route.clone_from(&route);
                 if ext == "mid" {
                     file.kind = FileKind::Midi { title: scope.name.to_string() };
                     file.note = silent.clone();

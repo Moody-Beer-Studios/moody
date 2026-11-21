@@ -2254,9 +2254,18 @@ the arrangement applied names the sections as they then lie, and the timeline as
 is chosen. A key change comes with its section, and the key in force where a stretch
 begins is set where it lands. A frozen track refuses it, as it does every change of time.
 
+**Rendered (O-9).** An arrangement is a range of the render: a column of the Render
+panel after the sections, `arrangement:<name>` and `arrangements` in a preset and for
+`moody render`, `{range}` in a file's name its name. The render follows the same
+stretches as playback, jumping on the frame with the same fades, so a file is as long as
+the arrangement plays, with the tail after its last section; stems and frozen tracks are
+rendered as for any range, and what the fx hold rings on over a jump. Its `.mid` is each
+stretch as a range's `.mid`, one after another: a note held at a jump ends there, the
+controllers and the program are written again where a stretch begins, and the tempo and
+the signature where they differ from what went before.
+
 Not built: the arrangement as a list to look at and drag in (entries are added from a
-section's menu and moved and taken out through the palette, by their place), and an
-arrangement as a range of the render and the `.mid` export (O-9).
+section's menu and moved and taken out through the palette, by their place).
 
 ## 16. Assistant
 

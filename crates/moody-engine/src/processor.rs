@@ -565,6 +565,7 @@ impl Processor {
         self.started = from;
         self.playing = true;
         self.looping = None;
+        (self.route, self.leg, self.rising, self.jumped) = (None, None, None, false);
         self.tap = tap;
         self.items_until = until;
         self.stems.clear();
@@ -588,13 +589,50 @@ impl Processor {
         (&l[..n], &r[..n])
     }
 
-    /// Offline: the next `l.len()` frames (at most `MAX_BLOCK`) of a render.
+    /// Offline, after `start_render`: the render follows `route` from its first stretch
+    /// (an arrangement as it plays, O-9), jumping as playback does; after the last the
+    /// items are silent and only the fx ring on. Nothing for an empty route.
+    pub(crate) fn start_route(&mut self, route: &[(f64, f64)]) {
+        let Some((from, _)) = route.first() else { return };
+        self.route = Some(Box::new(Route(route.to_vec())));
+        self.leg = Some(0);
+        (self.anchor, self.frames, self.started) = (*from, 0, *from);
+        self.items_until = f64::INFINITY;
+    }
+
+    /// Offline: how many frames the next block may have, `max` at most, so that it ends
+    /// where the route jumps or ends.
+    pub(crate) fn until_turn(&self, max: usize) -> usize {
+        let left = self.leg_end().map(|end| frames_until(end - self.pos(), self.plan.rate) as usize);
+        left.map_or(max, |frames| frames.clamp(1, max))
+    }
+
+    /// Offline: the next `l.len()` frames (at most `MAX_BLOCK`) of a render. A block that
+    /// ends where the route does (`until_turn`) is followed by the jump.
     pub(crate) fn render_block(&mut self, l: &mut [f32], r: &mut [f32]) {
         let n = l.len().min(MAX_BLOCK);
-        let _ = self.mix(n, true, false, None);
+        let turn = self.leg_end().filter(|end| frames_until(end - self.pos(), self.plan.rate) as usize <= n);
+        let edge = self.edge(n as f64 / self.plan.rate);
+        let _ = self.mix(n, true, false, edge);
         l[..n].copy_from_slice(&self.l[..n]);
         r[..n].copy_from_slice(&self.r[..n]);
         self.frames += n as u64;
+        self.rising = self.rising.filter(|from| self.pos() - self.late() < from + START_SECS);
+        let Some(end) = turn else { return };
+        let next = self.leg.map_or(0, |n| n + 1);
+        match self.route.as_ref().and_then(|r| r.0.get(next)).map(|(start, _)| *start) {
+            Some(start) => {
+                (self.anchor, self.frames, self.started) = (start, 0, start);
+                self.leg = Some(next);
+                (self.rising, self.jumped) = (Some(start), true);
+                self.midi.jumped();
+            }
+            // The transport runs on for the tail with nothing to play.
+            None => {
+                (self.route, self.leg) = (None, None);
+                self.items_until = end;
+            }
+        }
     }
 
     /// Offline, after `start_render`: runs `blocks` silent blocks of `n` frames through every

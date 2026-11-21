@@ -1267,9 +1267,10 @@ Requirements: X-4, X-6 (rest), X-9, A-8, A-9, O-1…O-6, O-8, O-9.
 Done before the arrangements: a project is one timeline (DESIGN §15), its tempo, sections,
 master and tracks at the top of the document (format 5; older formats are not read).
 
-### Arrangements (O-3, O-4, O-8; O-9 to come)
+### Arrangements (O-3, O-4, O-8, O-9)
 
-**Done**: arrangements in the document, played and applied (DESIGN §15, *As built*).
+**Done**: arrangements in the document, played, applied and rendered (DESIGN §15, *As
+built* and *Rendered*).
 - The model: `Arrangement`, a name and the sections played by id, in `ProjectProps`
   (written only when there are any, so no new format). `Arrangement::legs` gives the
   stretches it plays, entries that follow each other on the timeline as one.
@@ -1283,15 +1284,23 @@ master and tracks at the top of the document (format 5; older formats are not re
   and the bar at the top. Looked at in the rig: the blocks ("Intro 1", "Chorus 2·3", a
   pale "Outro") and the bar ("plays Live · 2 of 3").
 
+- The render: `Range::Arrangement`, a column of the Render panel and a range of presets
+  and `moody render`. A file of one carries its stretches (`Planned::route`) and the
+  offline processor follows them as the transport does; `midifile::song_of_route` joins
+  the `.mid` of each stretch. Looked at in the rig: the columns "Live" and "Radio edit"
+  after the sections, and the name "… - Master - Live.wav" in what will be written.
+
 **Left**:
-- O-9: an arrangement as a range of the render and of the `.mid` export.
 - A place to see an arrangement as a list and drag its entries: today they are added
   from a section's menu and moved or taken out by their place, through the palette.
 - Recording while an arrangement plays: a take is made on the timeline as it lies.
 - A track's latency compensation at a jump is the loop's: a track read behind the
   transport loses that much of the end of a stretch.
 
-**Needs trying by hand**: how a jump sounds on real material (the listening pack has a
+- A signature in an arrangement's `.mid` is written where its stretch begins, so after
+  a stretch that is not whole bars the bar lines of another program are off from there.
+
+**Needs trying by hand**: an arrangement's `.mid` opened in another DAW; how a jump sounds on real material (the listening pack has a
 sine across one, `listen-arrangement/jump.wav`, beside the same cut with no fades), a
 reverb's tail over a jump, and whether "2·3" on a block is read at a glance.
 
