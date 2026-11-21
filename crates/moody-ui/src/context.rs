@@ -160,6 +160,7 @@ const SECTION: &[&str] = &[
     "section.set_colour",
     "-",
     "range.from_section",
+    "arrangement.add_entry",
     "-",
     "section.move_earlier",
     "section.move_later",
@@ -309,7 +310,8 @@ impl Target {
     fn given(self) -> Value {
         match self {
             Target::TakeLane(id) => json!({ "lane": id.to_string() }),
-            Target::Section(id) | Target::Marker(id) => json!({ "id": id.to_string() }),
+            Target::Section(id) => json!({ "id": id.to_string(), "section": id.to_string() }),
+            Target::Marker(id) => json!({ "id": id.to_string() }),
             Target::Tempo(bar) | Target::Signature(bar) | Target::Key(bar) => json!({ "at_bar": bar, "from_bar": bar }),
             Target::Master => json!({ "track": "master" }),
             Target::Fx(id) | Target::Plugin(id) => json!({ "fx": id.to_string() }),

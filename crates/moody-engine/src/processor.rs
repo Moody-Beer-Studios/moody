@@ -203,6 +203,8 @@ pub struct Shared {
     pos: AtomicU64,
     playing: AtomicBool,
     peak: [AtomicU32; 2],
+    /// The stretch of the route the transport is in, counted from 1; 0 for none.
+    leg: AtomicU64,
 }
 
 impl Shared {
@@ -213,6 +215,11 @@ impl Shared {
 
     pub fn playing(&self) -> bool {
         self.playing.load(Relaxed)
+    }
+
+    /// The stretch of the route the transport was in at the last callback, counted from 0.
+    pub fn leg(&self) -> Option<usize> {
+        (self.leg.load(Relaxed) as usize).checked_sub(1)
     }
 
     /// Left and right output peak since the last call.
@@ -922,6 +929,7 @@ impl Processor {
         self.midi.set_clock(None);
         self.shared.pos.store(self.heard().to_bits(), Relaxed);
         self.shared.playing.store(self.playing, Relaxed);
+        self.shared.leg.store(self.leg.map_or(0, |n| n as u64 + 1), Relaxed);
         for (slot, now) in self.shared.peak.iter().zip(peak) {
             let old = f32::from_bits(slot.load(Relaxed));
             slot.store(old.max(now).to_bits(), Relaxed);

@@ -162,6 +162,7 @@ impl App {
                 .or_else(|| self.render_choices(entry.id, param.name))
                 .or_else(|| self.audio_choices(entry.id, param.name))
                 .or_else(|| self.visibility_choices(entry.id, param.name))
+                .or_else(|| self.arrangement_choices(entry.id, param.name))
                 .or_else(|| self.monitor_fx_choices(entry.id, param.name))
         {
             let given = if given.is_object() { given.clone() } else { json!({}) };
@@ -252,7 +253,7 @@ impl App {
         self.recent.insert(0, entry.id);
         self.recent.truncate(RECENT);
         self.message.clear();
-        if !self.add_effect(entry.id) && !self.recall_set_line(entry.id) {
+        if !self.add_effect(entry.id) && !self.recall_set_line(entry.id) && !self.choose_arrangement_line(entry.id) {
             self.run_command(entry.id, args);
         }
         if !entry.enabled && self.message.is_empty() {

@@ -2230,6 +2230,34 @@ name their sections and stay usable.
 The arrangements are kept in the project, by the sections' ids: renaming or moving a
 section changes no arrangement, deleting one takes its entries out.
 
+**As built (O-3, O-4, O-8).** The actions are `arrangement.new` (the sections as they lie:
+the regions that are not inside another, which then is chosen), `.duplicate`, `.rename`,
+`.delete`, `.add_entry` (a section by id or name, or the one under the cursor, at a place
+or after the last), `.remove_entry`, `.move_entry`, `.choose` and `.apply`: in the Song
+menu and the palette, with a line per arrangement ("Play arrangement “Live”") and *Add
+section to arrangement* in a section's own menu. Which one plays is the view's, kept in
+`.moody/view.json`, not an undo step. With one chosen:
+
+- each section's block says where it plays in it, after its name ("2·3"), and a section
+  it leaves out is pale; the bar at the top says "plays Live", and while it plays which
+  entry it is in ("plays Live · 2 of 5"),
+- Space plays from the playhead when that is in one of its sections (the first entry of
+  it), else from its first entry; after the last it stops as Space stops,
+- at a jump the items fade out and in over 1.5 ms, the ramp a cut item gets, so that it
+  plays as it would applied,
+- round a looped range and while a take is made the timeline plays as it lies, and the
+  bar says nothing of the arrangement.
+
+Applying takes entries that follow each other on the timeline as one stretch, so nothing
+is cut between them. The first of each section keeps its id and the others get their own;
+the arrangement applied names the sections as they then lie, and the timeline as it lies
+is chosen. A key change comes with its section, and the key in force where a stretch
+begins is set where it lands. A frozen track refuses it, as it does every change of time.
+
+Not built: the arrangement as a list to look at and drag in (entries are added from a
+section's menu and moved and taken out through the palette, by their place), and an
+arrangement as a range of the render and the `.mid` export (O-9).
+
 ## 16. Assistant
 
 Moody does not embed a model. It exposes itself as an MCP server, so any assistant can read

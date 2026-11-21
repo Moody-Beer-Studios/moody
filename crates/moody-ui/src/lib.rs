@@ -3,6 +3,7 @@
 
 mod analyser;
 mod app;
+mod arrangements;
 mod audio;
 mod automation;
 mod clickedit;

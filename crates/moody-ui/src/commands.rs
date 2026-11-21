@@ -378,7 +378,13 @@ impl App {
         });
         let settings =
             SETTINGS.iter().map(|s| Entry { id: s.id, title: s.label, also: "", params: s.params, enabled: true, via: None });
-        commands.chain(actions).chain(self.macro_entries()).chain(self.set_entries()).chain(settings).collect()
+        commands
+            .chain(actions)
+            .chain(self.macro_entries())
+            .chain(self.set_entries())
+            .chain(self.arrangement_entries())
+            .chain(settings)
+            .collect()
     }
 }
 

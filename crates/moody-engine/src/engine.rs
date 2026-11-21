@@ -989,6 +989,12 @@ impl Engine {
         self.control.send(Cmd::Route(legs.map(|legs| Box::new(crate::processor::Route(legs)))));
     }
 
+    /// The stretch of the route the transport was in at the last audio callback, counted
+    /// from 0; none without a route, or while it is in none of them.
+    pub fn leg(&self) -> Option<usize> {
+        self.control.shared.leg()
+    }
+
     /// Moves the transport to `secs` in the `leg`th stretch of the route.
     pub fn seek_leg(&mut self, leg: usize, secs: f64) {
         self.control.send(Cmd::Seek(secs));

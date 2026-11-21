@@ -74,7 +74,7 @@ Project
 ├─ sources[]        id, path, content hash, sample rate, channels, length
 ├─ tempo map        points (step | ramp), signatures
 ├─ sections[]       name, colour, range
-├─ arrangements[]   name, the sections played in order (by id)   — to come, O-3
+├─ arrangements[]   name, the sections played in order (by id)
 ├─ master           fader, fx[], output, automation[]
 ├─ sets[]           visibility sets: name, the tracks shown (by id)
 ├─ groups[]         edit groups made by hand: name, the tracks edited as one (by id);
