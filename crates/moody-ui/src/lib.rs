@@ -4,6 +4,7 @@
 mod analyser;
 mod app;
 mod arrangements;
+mod arrpanel;
 mod audio;
 mod automation;
 mod clickedit;
@@ -53,6 +54,7 @@ mod viewfile;
 mod visibility;
 
 pub use app::{App, Layout, Options, config_dir};
+pub use arrpanel::{ArrangementButton, ArrangementLayout, EntryRow};
 pub use audio::MonitorLayout;
 pub use clickedit::{BarView, ClickLayout};
 pub use editor::{EditorLayout, EditorRow};

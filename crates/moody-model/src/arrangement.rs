@@ -16,7 +16,50 @@ pub struct Arrangement {
     /// nothing here. An entry whose section is gone, or has become a marker, is passed
     /// over where the arrangement is used.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub entries: Vec<SectionId>,
+    pub entries: Vec<Entry>,
+}
+
+/// An entry of an arrangement: a section, played `times` times before the next entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub section: SectionId,
+    /// At least 1.
+    pub times: u32,
+}
+
+/// The most an entry repeats: a count typed wrong does not make an hour of song.
+pub const MAX_REPEATS: u32 = 99;
+
+impl Entry {
+    pub fn once(section: SectionId) -> Self {
+        Entry { section, times: 1 }
+    }
+}
+
+/// An entry is written as its section's id, or with its count when it repeats.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum EntryText {
+    Once(SectionId),
+    Times { section: SectionId, times: u32 },
+}
+
+impl Serialize for Entry {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self.times {
+            1 => EntryText::Once(self.section).serialize(s),
+            times => EntryText::Times { section: self.section, times }.serialize(s),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Entry {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(match EntryText::deserialize(d)? {
+            EntryText::Once(section) => Entry::once(section),
+            EntryText::Times { section, times } => Entry { section, times: times.clamp(1, MAX_REPEATS) },
+        })
+    }
 }
 
 /// A stretch of the timeline an arrangement plays in one go: one entry, or several that
@@ -25,19 +68,40 @@ pub struct Arrangement {
 pub struct Leg {
     pub start: f64,
     pub end: f64,
-    /// The first of its entries, counted from 0 among those that play.
+    /// The first of the sections it plays, counted from 0 among all played (`played`).
     pub entry: usize,
 }
 
 impl Arrangement {
-    pub fn new(name: impl Into<String>, entries: Vec<SectionId>) -> Self {
-        Self { id: ArrangementId::new(), name: name.into(), entries }
+    /// An arrangement that plays `sections` once each, in that order.
+    pub fn new(name: impl Into<String>, sections: Vec<SectionId>) -> Self {
+        Self { id: ArrangementId::new(), name: name.into(), entries: sections.into_iter().map(Entry::once).collect() }
     }
 
-    /// The entries that play: those whose section is a region of `sections`.
+    /// What plays, section by section: each entry whose section is a region of
+    /// `sections`, as often as it repeats.
     pub fn played<'a>(&self, sections: &'a [Section]) -> Vec<&'a Section> {
-        let region = |id: &SectionId| sections.iter().find(|s| s.id == *id && !s.is_marker());
-        self.entries.iter().filter_map(region).collect()
+        let mut out = Vec::new();
+        for e in &self.entries {
+            if let Some(s) = sections.iter().find(|s| s.id == e.section && !s.is_marker()) {
+                out.extend(std::iter::repeat_n(s, e.times as usize));
+            }
+        }
+        out
+    }
+
+    /// The entry that the `n`th section played (`played`) belongs to.
+    pub fn entry_of(&self, sections: &[Section], n: usize) -> Option<usize> {
+        let mut before = 0;
+        for (index, e) in self.entries.iter().enumerate() {
+            if sections.iter().any(|s| s.id == e.section && !s.is_marker()) {
+                before += e.times as usize;
+                if n < before {
+                    return Some(index);
+                }
+            }
+        }
+        None
     }
 
     /// What it plays, as stretches of the timeline in order: at the end of one the
@@ -61,7 +125,7 @@ impl Arrangement {
 }
 
 /// Says why the arrangements cannot be kept: a name that is empty or used twice, an id
-/// used twice. Entries are not checked: a section may go and come back within one edit,
+/// used twice, an entry that plays no times or too many. Entries are not checked: a section may go and come back within one edit,
 /// and whoever edits takes the entries of those that are gone out after it.
 pub(crate) fn check(arrangements: &[Arrangement]) -> Result<(), Error> {
     for (n, a) in arrangements.iter().enumerate() {
@@ -74,6 +138,9 @@ pub(crate) fn check(arrangements: &[Arrangement]) -> Result<(), Error> {
         }
         if earlier.iter().any(|e| e.id == a.id) {
             return Err(Error::Invalid(format!("arrangement {} is there twice", a.id)));
+        }
+        if a.entries.iter().any(|e| !(1..=MAX_REPEATS).contains(&e.times)) {
+            return Err(Error::Invalid(format!("an entry plays from 1 to {MAX_REPEATS} times")));
         }
     }
     Ok(())
@@ -108,6 +175,27 @@ mod tests {
         let names: Vec<&str> = a.played(&s).iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["Chorus", "Intro"]);
         assert_eq!(a.legs(&s).len(), 2);
+    }
+
+    #[test]
+    fn an_entry_that_repeats_plays_its_section_again_with_a_jump_back_to_its_start() {
+        let s = song();
+        let mut a = Arrangement::new("Live", vec![s[1].id, s[2].id]);
+        a.entries[1].times = 3;
+        let names: Vec<&str> = a.played(&s).iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Verse", "Chorus", "Chorus", "Chorus"]);
+        let legs: Vec<(f64, f64, usize)> = a.legs(&s).iter().map(|l| (l.start, l.end, l.entry)).collect();
+        assert_eq!(legs, [(4.0, 20.0, 0), (12.0, 20.0, 2), (12.0, 20.0, 3)]);
+        assert_eq!(
+            (a.entry_of(&s, 0), a.entry_of(&s, 1), a.entry_of(&s, 3), a.entry_of(&s, 4)),
+            (Some(0), Some(1), Some(1), None)
+        );
+        // Written as an id alone when it plays once, and read back either way.
+        let text = serde_json::to_string(&a).unwrap();
+        assert!(text.contains(&format!("\"{}\",{{\"section\"", s[1].id)) && text.contains("\"times\":3"), "{text}");
+        assert_eq!(serde_json::from_str::<Arrangement>(&text).unwrap(), a);
+        a.entries[1].times = 0;
+        assert!(check(&[a]).is_err());
     }
 
     #[test]

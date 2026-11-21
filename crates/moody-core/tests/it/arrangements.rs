@@ -136,6 +136,29 @@ fn entries_are_added_taken_out_and_moved_and_a_section_plays_as_often_as_wanted(
 }
 
 #[test]
+fn an_entry_plays_as_many_times_as_it_says() {
+    let mut song = song();
+    song.live();
+    song.run("arrangement.remove_entry", json!({ "entry": 3 }));
+    song.run("arrangement.set_repeats", json!({ "entry": 2, "times": 2 }));
+    assert_eq!(song.s.undo_title(), Some("Set how many times an entry plays"));
+    assert_eq!(song.arrangements()[0].entries.len(), 3, "three entries");
+    assert_eq!(song.order("Live"), ["Verse", "Chorus", "Chorus", "Intro"], "four sections played");
+    song.run("arrangement.add_entry", json!({ "section": "Outro", "times": 3 }));
+    assert_eq!(song.order("Live")[4..], ["Outro", "Outro", "Outro"]);
+    for times in [0.0, 1.5, 100.0] {
+        let why = song.refused("arrangement.set_repeats", json!({ "entry": 1, "times": times }));
+        assert_eq!(why, "an entry plays from 1 to 99 times");
+    }
+    // Applied, it is the song with the Chorus twice, as two entries would make it.
+    song.run("arrangement.remove_entry", json!({ "entry": 4 }));
+    song.run("arrangement.apply", Value::Null);
+    let expect = [("Verse", 0.0, 8.0), ("Chorus", 8.0, 8.0), ("Chorus", 16.0, 8.0), ("Intro", 24.0, 4.0)];
+    assert_eq!(song.regions(), expect.map(|(n, a, l)| (n.to_string(), a, l)));
+    assert!(song.arrangements()[0].entries.iter().all(|e| e.times == 1), "each section as it lies now, once");
+}
+
+#[test]
 fn arrangements_are_duplicated_renamed_chosen_and_deleted() {
     let mut song = song();
     song.live();
@@ -233,7 +256,7 @@ fn applying_an_arrangement_rebuilds_the_timeline_in_its_order_as_one_undo_step()
     assert_ne!(ids(&now, "Chorus")[1], ids(&before, "Chorus")[0]);
     let live = &now.props.arrangements[0];
     let all: Vec<SectionId> = now.props.sections.iter().filter(|s| !s.is_marker()).map(|s| s.id).collect();
-    assert_eq!(live.entries, all);
+    assert_eq!(live.entries, all.iter().copied().map(Entry::once).collect::<Vec<_>>());
     assert_eq!(live.legs(&now.props.sections).len(), 1, "no jump is left in it");
     assert_eq!(song.chosen(), None);
     // The playhead was 1 s into the Chorus and still is.

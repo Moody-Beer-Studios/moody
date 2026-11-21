@@ -4,6 +4,7 @@
 
 mod rig;
 
+mod arrangement_panel;
 mod audio;
 mod budget;
 mod builtins;

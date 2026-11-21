@@ -96,14 +96,17 @@ impl App {
         })
     }
 
-    /// The places of a section in the arrangement chosen, counted from 1, as its block in
-    /// the Sections lane says them ("2·3"); none while the timeline plays as it lies, and
-    /// empty for a section the arrangement leaves out.
+    /// The places of a section among the entries of the arrangement chosen, counted from
+    /// 1, as its block in the Sections lane says them ("2·4", and "2×3" for an entry that
+    /// plays three times); none while the timeline plays as it lies, and empty for a
+    /// section the arrangement leaves out.
     pub(crate) fn entry_places(&self, section: moody_model::SectionId) -> Option<String> {
         let a = self.arrangement()?;
-        let played = a.played(&self.session.project().props.sections);
-        let places: Vec<String> =
-            played.iter().enumerate().filter(|(_, s)| s.id == section).map(|(n, _)| (n + 1).to_string()).collect();
+        let place = |(n, e): (usize, &moody_model::Entry)| match e.times {
+            1 => (n + 1).to_string(),
+            times => format!("{}×{times}", n + 1),
+        };
+        let places: Vec<String> = a.entries.iter().enumerate().filter(|(_, e)| e.section == section).map(place).collect();
         Some(places.join("·"))
     }
 }

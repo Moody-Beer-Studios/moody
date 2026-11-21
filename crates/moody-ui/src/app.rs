@@ -460,6 +460,7 @@ pub struct App {
     /// The flatten under way (C-5), while its files are rendered and read.
     pub(crate) flatten: Option<crate::flatten::Flattening>,
     pub(crate) click: crate::clickedit::ClickPanel,
+    pub(crate) arrangement_panel: crate::arrpanel::ArrangementPanel,
     /// The MIDI editor: the item it edits, its view, its gesture and the drum maps (`editor/`).
     pub(crate) editor: crate::editor::EditorPanel,
     /// The Media panel, with what is offline and the relink or collect running.
@@ -589,6 +590,7 @@ impl App {
             inplace: Default::default(),
             flatten: None,
             click: Default::default(),
+            arrangement_panel: Default::default(),
             editor: Default::default(),
             files: Default::default(),
             projects: Default::default(),
@@ -2054,6 +2056,7 @@ impl App {
             "item.flatten" => self.start_flatten(),
             "tempo.tap" => self.tap_tempo(self.window_time),
             "click.panel" => self.toggle_click_panel(),
+            "arrangement.panel" => self.toggle_lower(crate::panel::Lower::Arrangement),
             "view.zoom_in" => self.zoom_step(1.25, false),
             "view.zoom_out" => self.zoom_step(0.8, false),
             "view.zoom_tracks_in" => self.zoom_step(1.25, true),
@@ -2123,7 +2126,7 @@ impl App {
             self.press = Press::None;
             self.mixer.press = crate::mixer::MixPress::None;
             self.editor_escape();
-        } else if self.zone_grip_escape() || self.mixer_escape() || self.editor_escape() {
+        } else if self.zone_grip_escape() || self.arrangement_escape() || self.mixer_escape() || self.editor_escape() {
         } else if matches!(self.press, Press::Header { .. } | Press::Pan { .. }) {
             self.press = Press::None;
         } else if let Press::Grip { before, .. } = &self.press {

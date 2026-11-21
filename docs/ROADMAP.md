@@ -1290,9 +1290,15 @@ built* and *Rendered*).
   the `.mid` of each stretch. Looked at in the rig: the columns "Live" and "Radio edit"
   after the sections, and the name "… - Master - Live.wav" in what will be written.
 
+- The Arrangement panel (`arrpanel.rs`, `Lower::Arrangement`, `⌘4`): the entries beside
+  the sections, drags, counts, the row that chooses and applies. Entries repeat
+  (`Entry::times`). Looked at in the rig: at rest with the entry that plays lit, a section
+  dragged in with its line and its ghost, and the timeline chosen with its hint.
+
 **Left**:
-- A place to see an arrangement as a list and drag its entries: today they are added
-  from a section's menu and moved or taken out by their place, through the palette.
+- The panel shows the arrangement that plays: one cannot be changed while another plays.
+- Flattening into a new project, and steps to the next and previous entry (with set and
+  show mode, M7).
 - Recording while an arrangement plays: a take is made on the timeline as it lies.
 - A track's latency compensation at a jump is the loop's: a track read behind the
   transport loses that much of the end of a stretch.
@@ -1302,7 +1308,8 @@ built* and *Rendered*).
 
 **Needs trying by hand**: an arrangement's `.mid` opened in another DAW; how a jump sounds on real material (the listening pack has a
 sine across one, `listen-arrangement/jump.wav`, beside the same cut with no fades), a
-reverb's tail over a jump, and whether "2·3" on a block is read at a glance.
+reverb's tail over a jump, whether "2·3" on a block is read at a glance, and the panel's drags (their feel, a list
+longer than the zone under the wheel).
 
 ### From hands-on use
 

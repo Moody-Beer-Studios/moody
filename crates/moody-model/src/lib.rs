@@ -24,7 +24,7 @@ mod tempo;
 mod visibility;
 pub mod warp;
 
-pub use arrangement::{Arrangement, Leg};
+pub use arrangement::{Arrangement, Entry, Leg, MAX_REPEATS};
 pub use automation::{
     AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, Automation, FADER_FLOOR_DB, FADER_TOP_DB, Law, fader_db, fader_pos,
 };

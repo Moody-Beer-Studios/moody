@@ -205,6 +205,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     with("track.remove_preset", "Remove track preset", "delete track preset, track template", TRACK_PRESET_PARAMS),
     command("click.panel", "Edit the click per bar", "metronome, click pattern, accents, silent beats, per bar, lower zone"),
+    command("arrangement.panel", "Arrangements", "song structure, setlist, arranger, chain, order of sections, lower zone"),
     command("media.panel", "Media files", "missing, offline, moved, audio files, relink, collect, sources, lower zone"),
     command("media.choose", "Relink missing files…", "missing, offline, moved, find, locate, browse, folder"),
     Command {

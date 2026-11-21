@@ -8,7 +8,7 @@ use crate::actions::{ActionDef, GLOBAL, edit};
 use crate::args::Param;
 use crate::ripple::{RangeClip, splice, take};
 use crate::session::{Session, Txn};
-use moody_model::{Arrangement, ArrangementId, KeyChange, Op, Project, Section, SectionId};
+use moody_model::{Arrangement, ArrangementId, Entry, KeyChange, MAX_REPEATS, Op, Project, Section, SectionId};
 use std::collections::BTreeSet;
 
 /// Times closer than this are the same place.
@@ -29,6 +29,12 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         Param::text("arrangement", WHICH, Some("")),
         Param::text("section", "A section: its id or its name; empty is the one under the cursor", Some("")),
         Param::num("at", "The place it takes, counted from 1; 0 is after the last", Some(0.0)),
+        Param::num("times", "How many times it plays before the next entry", Some(1.0)),
+    ];
+    const REPEATS: &[Param] = &[
+        Param::text("arrangement", WHICH, Some("")),
+        Param::num("entry", "An entry's place, counted from 1", None),
+        Param::num("times", "How many times it plays before the next entry", None),
     ];
     const ENTRY: &[Param] =
         &[Param::text("arrangement", WHICH, Some("")), Param::num("entry", "An entry's place, counted from 1", None)];
@@ -56,7 +62,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
             let project = t.project();
             let taken = |name: &str| project.props.arrangements.iter().any(|a| a.name.eq_ignore_ascii_case(name));
             let name = (2..).map(|n| format!("{} {n}", from.name)).find(|name| !taken(name)).expect("a number is free");
-            let made = Arrangement::new(name, from.entries.clone());
+            let made = Arrangement { entries: from.entries.clone(), ..Arrangement::new(name, Vec::new()) };
             let id = made.id;
             edit_arrangements(t, |list| {
                 let after = list.iter().position(|a| a.id == from.id).map_or(list.len(), |n| n + 1);
@@ -94,7 +100,7 @@ pub(crate) fn actions() -> Vec<ActionDef> {
         ),
         edit("arrangement.add_entry", "Add section to arrangement", GLOBAL, ADD, has_arrangements, |t, a| {
             let id = arrangement_arg(t, a.text("arrangement"))?.id;
-            let section = section_arg(t, a.text("section"))?.id;
+            let section = Entry { section: section_arg(t, a.text("section"))?.id, times: times(a.num("times"))? };
             let at = place(a.num("at"), true)?;
             edit_arrangements(t, |list| {
                 for a in list.iter_mut().filter(|a| a.id == id) {
@@ -111,6 +117,11 @@ pub(crate) fn actions() -> Vec<ActionDef> {
                     a.entries.remove(n);
                 }
             })
+        }),
+        edit("arrangement.set_repeats", "Set how many times an entry plays", GLOBAL, REPEATS, has_arrangements, |t, a| {
+            let from = arrangement_arg(t, a.text("arrangement"))?;
+            let (n, times) = (entry(&from, a.num("entry"))?, times(a.num("times"))?);
+            edit_arrangements(t, |list| list.iter_mut().filter(|a| a.id == from.id).for_each(|a| a.entries[n].times = times))
         }),
         edit("arrangement.move_entry", "Move entry in arrangement", GLOBAL, MOVE, has_arrangements, |t, a| {
             let from = arrangement_arg(t, a.text("arrangement"))?;
@@ -138,6 +149,7 @@ pub(crate) const ALSO: &[(&str, &str)] = &[
     ("arrangement.choose", "switch arrangement, select arrangement, song structure, setlist, play order, timeline"),
     ("arrangement.add_entry", "append section, repeat section, double chorus, song structure, setlist"),
     ("arrangement.remove_entry", "leave out section, skip section, drop section, song structure"),
+    ("arrangement.set_repeats", "repeat section, repeat count, times, double chorus, play twice, song structure"),
     ("arrangement.move_entry", "reorder sections, rearrange, song structure, setlist"),
     ("arrangement.apply", "rebuild timeline, commit arrangement, flatten arrangement, rearrange song, make it so"),
 ];
@@ -206,6 +218,14 @@ fn place(n: f64, end: bool) -> Result<Option<usize>, Error> {
     }
 }
 
+/// How many times an entry plays, as an argument gives it.
+fn times(n: f64) -> Result<u32, Error> {
+    match n >= 1.0 && n.fract() == 0.0 && n <= MAX_REPEATS as f64 {
+        true => Ok(n as u32),
+        false => Err(Error::Refused(format!("an entry plays from 1 to {MAX_REPEATS} times"))),
+    }
+}
+
 /// The index of the entry at place `n` of `a`, counted from 1.
 fn entry(a: &Arrangement, n: f64) -> Result<usize, Error> {
     let index = place(n, false)?.expect("without `end` a place is an index");
@@ -233,10 +253,10 @@ pub(crate) fn forget_gone(t: &mut Txn) -> Result<(), Error> {
         return Ok(());
     }
     let regions: BTreeSet<SectionId> = props.sections.iter().filter(|s| !s.is_marker()).map(|s| s.id).collect();
-    if props.arrangements.iter().all(|a| a.entries.iter().all(|e| regions.contains(e))) {
+    if props.arrangements.iter().all(|a| a.entries.iter().all(|e| regions.contains(&e.section))) {
         return Ok(());
     }
-    edit_arrangements(t, |list| list.iter_mut().for_each(|a| a.entries.retain(|e| regions.contains(e))))
+    edit_arrangements(t, |list| list.iter_mut().for_each(|a| a.entries.retain(|e| regions.contains(&e.section))))
 }
 
 /// Rebuilds the timeline in the order of `which` (O-8): the time of every stretch it plays
@@ -327,7 +347,7 @@ fn apply(t: &mut Txn, which: &Arrangement) -> Result<(), Error> {
         }
     }
     for a in props.arrangements.iter_mut().filter(|a| a.id == which.id) {
-        a.entries.clone_from(&entries);
+        a.entries = entries.iter().copied().map(Entry::once).collect();
     }
     if props != project.props {
         t.apply(Op::SetProject { props })?;

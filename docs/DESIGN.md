@@ -2264,8 +2264,23 @@ stretch as a range's `.mid`, one after another: a note held at a jump ends there
 controllers and the program are written again where a stretch begins, and the tempo and
 the signature where they differ from what went before.
 
-Not built: the arrangement as a list to look at and drag in (entries are added from a
-section's menu and moved and taken out through the palette, by their place).
+**The Arrangement panel** (`⌘4`, *Arrangements* in the Song menu), in the lower zone, as
+Cubase's arranger has its chain beside its events. The row on top chooses what plays,
+*Timeline* (as it lies) or an arrangement by name, and has *New*, *Duplicate*, *Rename*
+(the name is asked in the palette), *Delete* and *Apply* for the one shown. Under it two
+lists: at the left the entries of the arrangement that plays, each with its place, its
+section's colour, name and length, its count between a minus and a plus, and a cross
+that takes it out; at the right the project's sections. A double click on a section adds
+it after the last entry; dragged into the list it takes the place a line shows; an entry
+is dragged to another place the same way, and Escape lets go of a drag. A click on an
+entry puts the playhead on its section. The head of the list says how many sections play
+and how long that is, and while it plays the entry being played is lit.
+
+An entry plays as many times as its count says, 1 to 99 (`arrangement.set_repeats`, and
+`times` of `arrangement.add_entry`): each time round is a jump back to the section's
+start. It is written with the entry (`{ "section": …, "times": 3 }`; an entry that plays
+once is its section's id alone). A section's block in the Sections lane says a repeated
+entry as "3×2". Applying makes each time round a section of its own.
 
 ## 16. Assistant
 
