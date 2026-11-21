@@ -147,6 +147,8 @@ pub struct Session {
     plugin_params: HashMap<FxId, Vec<PluginParam>>,
     /// The device maps the frontend read (I-4), which name controller lanes.
     device_maps: Vec<moody_model::DeviceMap>,
+    /// The key bound to each action, as the frontend shows it, for messages that name one.
+    keys: HashMap<String, String>,
     /// The track presets there are, which the frontend reads and says.
     track_presets: Vec<moody_model::TrackPreset>,
     /// Changed outside the document's edits since the last save: a plug-in's settings.
@@ -185,6 +187,8 @@ pub struct Txn<'a> {
     pub plugin_params: &'a HashMap<FxId, Vec<PluginParam>>,
     /// The device maps there are (I-4).
     pub device_maps: &'a [moody_model::DeviceMap],
+    /// The keys bound to actions, as the frontend shows them (`Session::set_keys`).
+    pub keys: &'a HashMap<String, String>,
     /// The track presets there are.
     pub track_presets: &'a [moody_model::TrackPreset],
     /// The stretch of time copied, which the range operations read and write.
@@ -371,6 +375,7 @@ impl Session {
             installed: Vec::new(),
             plugin_params: HashMap::new(),
             device_maps: Vec::new(),
+            keys: HashMap::new(),
             track_presets: Vec::new(),
             touched: false,
             clipboard: None,
@@ -519,6 +524,17 @@ impl Session {
         &self.device_maps
     }
 
+    /// Tells the messages that name a key which key each action has, as the user sees it
+    /// (`⇧⌘G`, `Ctrl+Shift+G`): by action id, an action with no key left out.
+    pub fn set_keys(&mut self, keys: HashMap<String, String>) {
+        self.keys = keys;
+    }
+
+    /// The key bound to `action`, as the frontend shows it.
+    pub fn key(&self, action: &str) -> Option<&str> {
+        self.keys.get(action).map(String::as_str)
+    }
+
     pub fn set_track_presets(&mut self, presets: Vec<moody_model::TrackPreset>) {
         self.track_presets = presets;
     }
@@ -645,6 +661,7 @@ impl Session {
             installed: &self.installed,
             plugin_params: &self.plugin_params,
             device_maps: &self.device_maps,
+            keys: &self.keys,
             track_presets: &self.track_presets,
             clipboard: &mut self.clipboard,
             note_clip: &mut self.note_clip,

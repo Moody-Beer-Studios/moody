@@ -90,8 +90,27 @@ fn alive(pid: u32, _time: u64) -> bool {
         .is_ok_and(|s| s.success())
 }
 
+#[cfg(windows)]
+fn alive(pid: u32, time: u64) -> bool {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    // No console flashes up from the window's process.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // `tasklist` answers as `ps` does: a line for the process, quoted in CSV, or none.
+    let listed = Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    match listed {
+        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\"")),
+        _ => now().saturating_sub(time) < DAY,
+    }
+}
+
 /// Without a way to ask, a lock is live for a day.
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn alive(_pid: u32, time: u64) -> bool {
     now().saturating_sub(time) < DAY
 }

@@ -244,7 +244,7 @@ fn a_suspended_group_lets_one_track_be_edited_alone() {
     k.s.run("group.toggle_suspended", Value::Null).unwrap();
     select(&mut k.s, k.kick, 0);
     let refused = k.s.run("item.move_by", json!({ "seconds": 1.0 })).unwrap_err().to_string();
-    assert!(refused.contains("“Snare”") && refused.contains("⇧⌘G"), "{refused}");
+    assert!(refused.contains("“Snare”") && refused.contains("suspend edit groups"), "{refused}");
     assert_eq!(items(&k.s, k.kick)[0].start, 1.0, "nothing was moved");
     assert_eq!(items(&k.s, k.oh)[0].start, 1.0);
 }
@@ -595,7 +595,22 @@ fn an_edit_on_one_track_of_a_folder_edited_as_one_is_made_on_all_of_them() {
     .unwrap();
     select(&mut k.s, k.kick, 0);
     let refused = k.s.run("item.move_by", json!({ "seconds": 1.0 })).unwrap_err().to_string();
-    assert!(refused.contains("“OH”") && refused.contains("⇧⌘G"), "{refused}");
+    assert!(refused.contains("“OH”") && refused.contains("suspend edit groups"), "{refused}");
+}
+
+#[test]
+fn a_refusal_names_the_key_the_frontend_gives_for_suspending_groups_and_none_without_one() {
+    let mut k = grouped();
+    k.s.run("group.toggle_suspended", Value::Null).unwrap();
+    select(&mut k.s, k.snare, 0);
+    k.s.run("item.move_by", json!({ "seconds": 0.002 })).unwrap();
+    k.s.run("group.toggle_suspended", Value::Null).unwrap();
+    select(&mut k.s, k.kick, 0);
+    let refused = k.s.run("item.move_by", json!({ "seconds": 1.0 })).unwrap_err().to_string();
+    assert!(refused.ends_with(": suspend edit groups to edit one track alone"), "{refused}");
+    k.s.set_keys([("group.toggle_suspended".to_string(), "Alt+Shift+E".to_string())].into());
+    let refused = k.s.run("item.move_by", json!({ "seconds": 1.0 })).unwrap_err().to_string();
+    assert!(refused.ends_with(": suspend edit groups (Alt+Shift+E) to edit one track alone"), "{refused}");
 }
 
 #[test]

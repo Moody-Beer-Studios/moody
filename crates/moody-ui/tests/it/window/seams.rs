@@ -274,9 +274,11 @@ fn render_in_place_on_a_track_of_a_working_edit_group_is_refused_in_words() {
     rig.click(rig.at(1.0, 0, 0.5), NONE);
     rig.app.run_menu("item.render_in_place");
     assert!(!rig.app.rendering_in_place());
-    let said =
-        "is in the edit group “Group 1”, whose takes would come apart: suspend edit groups (⇧⌘G) to render it in place alone";
-    assert!(rig.app.message().contains(said), "{}", rig.app.message());
+    let said = format!(
+        "is in the edit group “Group 1”, whose takes would come apart: suspend edit groups ({}) to render it in place alone",
+        keys("⇧⌘G")
+    );
+    assert!(rig.app.message().contains(&said), "{}", rig.app.message());
     rig.frame(vec![], NONE);
     let name = rig.tracks()[0].props.name.clone();
     assert!(rig.shows(&format!("“{name}” {said}")), "{:?}", rig.texts());

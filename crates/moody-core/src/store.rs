@@ -54,7 +54,7 @@ impl Store {
     pub fn open(path: &Path) -> Result<(Store, Project), StoreError> {
         let dir = if path.is_dir() { path } else { path.parent().unwrap_or(Path::new(".")) };
         // Absolute, so that the paths of sources stay right whatever the working directory.
-        let store = Store { dir: fs::canonicalize(dir).map_err(io(dir))? };
+        let store = Store { dir: canonical(dir).map_err(io(dir))? };
         let document = if path.is_dir() { store.find_document()? } else { store.dir.join(path.file_name().unwrap_or_default()) };
         let text = fs::read_to_string(&document).map_err(io(&document))?;
         let (project, old) =
@@ -173,6 +173,22 @@ impl Store {
     }
 }
 
+/// `fs::canonicalize`, without the `\\?\` Windows puts before the path it gives back where a
+/// plain one does as well: a file the user chose has none, and would not lie inside a
+/// project folder that had it.
+pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    let path = fs::canonicalize(path)?;
+    #[cfg(windows)]
+    if let Some(plain) = path.to_str().and_then(|p| p.strip_prefix(r"\\?\"))
+        // A drive path that fits in MAX_PATH; others (UNC, longer) need the prefix.
+        && plain.as_bytes().get(1) == Some(&b':')
+        && plain.len() < 260
+    {
+        return Ok(PathBuf::from(plain));
+    }
+    Ok(path)
+}
+
 /// What `Store::copy_to_sibling` did with the audio of the project.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Copied {
@@ -288,7 +304,7 @@ impl Store {
             }
             fs::remove_dir_all(&self.dir).map_err(io(&self.dir))?;
         }
-        let store = Store { dir: fs::canonicalize(to).map_err(io(to))? };
+        let store = Store { dir: canonical(to).map_err(io(to))? };
         let moved = store.dir.join(document.file_name().unwrap_or_default());
         if moved != store.document() {
             fs::rename(&moved, store.document()).map_err(io(&moved))?;

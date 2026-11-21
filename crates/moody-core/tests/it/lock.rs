@@ -1,6 +1,7 @@
 use moody_core::{Held, Lock, Store, host_name};
 use std::fs;
 use std::path::Path;
+#[cfg(unix)]
 use std::process::{Child, Command, Stdio};
 
 fn scratch(test: &str) -> Store {

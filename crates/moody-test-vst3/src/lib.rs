@@ -227,6 +227,29 @@ fn library_name() -> String {
             return std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         }
     }
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            fn GetModuleHandleExW(flags: u32, name: *const u16, module: *mut *mut c_void) -> i32;
+            fn GetModuleFileNameW(module: *mut c_void, name: *mut u16, size: u32) -> u32;
+        }
+        // The module that holds an address, its count of loads left as it is.
+        const FROM_ADDRESS: u32 = 0x4;
+        const UNCHANGED_REFCOUNT: u32 = 0x2;
+        let mut module = std::ptr::null_mut();
+        let mut buf = [0u16; 1024];
+        // SAFETY: the module of a static of this library, and its file name into a buffer
+        // of the length given.
+        let n = unsafe {
+            if GetModuleHandleExW(FROM_ADDRESS | UNCHANGED_REFCOUNT, &EDITORS as *const _ as *const u16, &mut module) == 0 {
+                return String::new();
+            }
+            GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) as usize
+        };
+        let path = String::from_utf16_lossy(&buf[..n.min(buf.len())]);
+        return std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    }
+    #[allow(unreachable_code)]
     String::new()
 }
 
@@ -273,7 +296,6 @@ extern "system" fn bundleEntry(_: *mut c_void) -> bool {
     enter()
 }
 
-#[cfg(target_os = "macos")]
 /// How many times an instance of this library was set up to process offline (`kOffline`).
 static OFFLINE: AtomicU32 = AtomicU32::new(0);
 
@@ -780,10 +802,10 @@ impl<const ROLE: u8> Plugin<ROLE> {
         use ProcessContext_::StatesAndFlags_::*;
         unsafe {
             if let Some(c) = data.processContext.as_ref() {
-                store(&SAID[SYNTH_TEMPO as usize], if c.state & kTempoValid != 0 { c.tempo } else { f64::NAN });
+                store(&SAID[SYNTH_TEMPO as usize], if (c.state as i64) & (kTempoValid as i64) != 0 { c.tempo } else { f64::NAN });
                 store(&SAID[SYNTH_BEAT as usize], c.projectTimeMusic);
                 store(&SAID[SYNTH_BAR as usize], c.barPositionMusic);
-                store(&SAID[SYNTH_PLAYING as usize], if c.state & kPlaying != 0 { 1.0 } else { 0.0 });
+                store(&SAID[SYNTH_PLAYING as usize], if (c.state as i64) & (kPlaying as i64) != 0 { 1.0 } else { 0.0 });
             }
             let events = ComRef::from_raw(data.inputEvents);
             let count = events.as_ref().map_or(0, |e| e.getEventCount());
@@ -810,15 +832,15 @@ impl<const ROLE: u8> Plugin<ROLE> {
                         break;
                     }
                     next += 1;
-                    match e.r#type as u32 {
-                        t if t == Event_::EventTypes_::kNoteOnEvent => {
+                    match e.r#type as i64 {
+                        t if t == Event_::EventTypes_::kNoteOnEvent as i64 => {
                             let n = e.__field0.noteOn;
                             store(&SAID[SYNTH_NOTES as usize], load(&SAID[SYNTH_NOTES as usize]) + 1.0);
                             if voices.len() < voices.capacity() {
                                 voices.push((n.channel, n.pitch, 0.0, n.velocity * 0.25));
                             }
                         }
-                        t if t == Event_::EventTypes_::kNoteOffEvent => {
+                        t if t == Event_::EventTypes_::kNoteOffEvent as i64 => {
                             let n = e.__field0.noteOff;
                             voices.retain(|v| !(v.0 == n.channel && v.1 == n.pitch));
                         }
@@ -1114,7 +1136,7 @@ impl<const ROLE: u8> IAudioProcessorTrait for Plugin<ROLE> {
             self.max_block.store(setup.maxSamplesPerBlock.max(0) as u32, Ordering::Relaxed);
         }
         // SAFETY: as above.
-        if unsafe { setup.as_ref() }.is_some_and(|s| s.processMode == ProcessModes_::kOffline as i32) {
+        if unsafe { setup.as_ref() }.is_some_and(|s| s.processMode as i64 == ProcessModes_::kOffline as i64) {
             OFFLINE.fetch_add(1, Ordering::Relaxed);
         }
         // SAFETY: as above.

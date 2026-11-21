@@ -73,7 +73,16 @@ impl Rig {
 
     /// The last frame, drawn at `PIXELS_PER_POINT`.
     pub fn render(&mut self) -> RgbaImage {
-        self.renderer.render(&self.ctx, &self.output).expect("the frame could not be rendered")
+        // A software renderer on a busy machine (WARP on CI, with every test drawing) can
+        // outlast egui_kittest's 10 s wait for a frame; it gets two more.
+        let mut tries = 0;
+        loop {
+            match self.renderer.render(&self.ctx, &self.output) {
+                Ok(image) => return image,
+                Err(e) if e.contains("timed out") && tries < 2 => tries += 1,
+                Err(e) => panic!("the frame could not be rendered: {e:?}"),
+            }
+        }
     }
 
     fn save(&self, name: &str, image: &RgbaImage) -> PathBuf {

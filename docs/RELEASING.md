@@ -1,0 +1,66 @@
+# Releasing
+
+`.github/workflows/release.yml` builds the packages; `packaging/` holds a script per platform
+that the workflow runs and that also runs by hand on that platform.
+
+| Platform | Packages | Signed |
+|---|---|---|
+| macOS 11+, Apple silicon and Intel | `Moody-X.Y.Z-macos-universal.dmg` | Developer ID, notarised and stapled, when the secrets below are set |
+| Windows 10+, x64 | `Moody-X.Y.Z-windows-x64-setup.exe`, `Moody-X.Y.Z-windows-x64.zip` | no |
+| Linux x86_64, glibc 2.35+ (Ubuntu 22.04, Debian 12, Arch and newer) | `moody_X.Y.Z_amd64.deb`, `moody-X.Y.Z-linux-x86_64.tar.gz` | no (checksums) |
+| Linux ARM64, glibc 2.35+ (Asahi Linux, Raspberry Pi OS 12) | `moody_X.Y.Z_arm64.deb`, `moody-X.Y.Z-linux-aarch64.tar.gz` | no (checksums) |
+
+## Making a release
+
+1. Set the version in `Cargo.toml` (`[workspace.package] version`), and commit.
+2. Tag that commit `vX.Y.Z` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`. A
+   suffix (`v0.2.0-rc.1`) makes a pre-release.
+3. The Release workflow builds everything and makes a **draft** release with the packages and
+   `SHA256SUMS.txt`. A tag that does not match `Cargo.toml` stops it, as do missing Apple
+   secrets: a release is never unsigned on macOS.
+4. Look the draft over on GitHub (Releases), edit the notes, and publish it.
+
+A push that changes `packaging/` or the workflow is a dry run: the same builds, kept for
+14 days as the run's artifacts, and no release. Once the workflow is on the default branch,
+**Run workflow** on its page does the same.
+
+## macOS signing
+
+The secrets go in the repository's Settings → Secrets and variables → Actions:
+
+| Secret | What |
+|---|---|
+| `APPLE_CERTIFICATE` | The *Developer ID Application* certificate with its key, exported from Keychain Access as a `.p12`, in base64: `base64 -i cert.p12 \| pbcopy` |
+| `APPLE_CERTIFICATE_PASSWORD` | The password the `.p12` was exported with |
+| `APPLE_API_KEY` | An App Store Connect API key (Users and Access → Integrations → Team Keys, role Developer), the `.p8` in base64 |
+| `APPLE_API_KEY_ID` | That key's id |
+| `APPLE_API_ISSUER` | The issuer id shown above the list of keys |
+
+The certificate is made in Xcode: Settings → Accounts → the team → Manage Certificates → + →
+Developer ID Application (only the account holder can). Without the secrets the app is signed
+ad hoc, as in dry runs before they were set.
+
+The app runs with the hardened runtime and `packaging/macos/entitlements.plist`: recording,
+loading plug-ins signed by others, and memory a plug-in writes code into. A plug-in that
+loads in a build from `cargo run` but not in the signed app points at those entitlements.
+
+## What a tester sees
+
+- **macOS**, signed: opens as any app downloaded from the web, after the usual "downloaded
+  from the internet" question. Unsigned (a dry run without the secrets): right-click → Open,
+  or System Settings → Privacy & Security → Open Anyway.
+- **Windows**: SmartScreen says "Windows protected your PC" → More info → Run anyway. It does
+  so for every new app, signed or not, until enough people have run it; a certificate only
+  names the publisher. When the repository is public, SignPath Foundation signs open-source
+  projects for free; it is a step in `packaging/windows/package.sh` before the `.zip`.
+- **Linux**: `sudo apt install ./moody_X.Y.Z_amd64.deb` on Debian and Ubuntu. Elsewhere (Arch,
+  Fedora) the `.tar.gz` unpacks into `~/.local`, menu entry and icon included:
+  `tar -xzf moody-X.Y.Z-linux-aarch64.tar.gz --strip-components=1 -C ~/.local`, then
+  `moody` (with `~/.local/bin` on the PATH). Both need ALSA (`libasound2`, `alsa-lib`; through
+  PipeWire, `pipewire-alsa`) and a desktop with Vulkan or OpenGL.
+
+## Not yet
+
+- An icon: `packaging/moody.svg` is a placeholder, and the macOS and Windows builds have none.
+- An AppImage or Flatpak, a package for Arch, and Windows on ARM.
+- Notice of updates in the app.

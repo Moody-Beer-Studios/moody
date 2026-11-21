@@ -18,6 +18,10 @@ fn config(dirs: Vec<PathBuf>, cache: &std::path::Path) -> ScanConfig {
     config
 }
 
+/// How the test plug-ins' crash is told: they kill themselves outside Windows (`die`), and
+/// abort on it.
+const CRASH: &str = if cfg!(windows) { "0xC0000409 (abort)" } else { "signal 9" };
+
 /// How long a bundle may take to load before it is said to hang, in these tests.
 const HANGS: Duration = Duration::from_secs(15);
 
@@ -49,7 +53,12 @@ fn the_scan_finds_the_plugin_and_the_second_scan_opens_nothing() {
     assert_eq!(first.bundles.len(), 1);
     assert_eq!(first.bundles[0].path, path);
     let ids: Vec<&str> = first.plugins().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["moody.test.gain", "moody.test.mono", "moody.test.synth", "moody.test.many"]);
+    assert_eq!(
+        ids,
+        ["moody.test.gain", "moody.test.mono", "moody.test.synth", "moody.test.many"],
+        "{:?}",
+        first.bundles[0].outcome
+    );
     assert_eq!(first.find("moody.test.gain").unwrap().audio_outputs[0].channels, 2);
     assert!(first.find("moody.test.synth").unwrap().is_instrument());
 
@@ -83,9 +92,9 @@ fn bundles_that_crash_or_hang_are_marked_bad_and_the_rest_still_scan() {
     assert!(start.elapsed() < HANGS * 4);
     assert_eq!(report.helpers_spawned, 4);
     let outcome = |p: &PathBuf| &report.bundles.iter().find(|b| b.path == *p).unwrap().outcome;
-    assert!(matches!(outcome(&good), Outcome::Plugins(p) if p.len() == 4));
+    assert!(matches!(outcome(&good), Outcome::Plugins(p) if p.len() == 4), "{:?}", outcome(&good));
     match outcome(&crash) {
-        Outcome::Bad(why) => assert!(why.contains("crashed") && why.contains("signal 9"), "{why}"),
+        Outcome::Bad(why) => assert!(why.contains("crashed") && why.contains(CRASH), "{why}"),
         other => panic!("{other:?}"),
     }
     match outcome(&hang) {
@@ -135,10 +144,10 @@ fn vst3_modules_are_scanned_cached_and_survive_crashes_and_hangs_beside_clap_bun
     assert!(start.elapsed() < HANGS * 4);
     assert_eq!(report.helpers_spawned, 5);
     let outcome = |p: &PathBuf| &report.bundles.iter().find(|b| b.path == *p).unwrap().outcome;
-    assert!(matches!(outcome(&good), Outcome::Plugins(p) if p.len() == 4));
+    assert!(matches!(outcome(&good), Outcome::Plugins(p) if p.len() == 4), "{:?}", outcome(&good));
     assert!(matches!(outcome(&clap), Outcome::Plugins(p) if p.len() == 4));
     match outcome(&crash) {
-        Outcome::Bad(why) => assert!(why.contains("crashed") && why.contains("signal 9"), "{why}"),
+        Outcome::Bad(why) => assert!(why.contains("crashed") && why.contains(CRASH), "{why}"),
         other => panic!("{other:?}"),
     }
     match outcome(&hang) {

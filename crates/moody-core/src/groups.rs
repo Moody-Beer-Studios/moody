@@ -39,8 +39,14 @@ use std::collections::{BTreeSet, HashMap};
 /// Within this two edges are the same: far under a sample at any rate (5 µs at 192 kHz).
 pub const NEAR: f64 = 1e-6;
 
-/// What a refusal tells the user to do.
-const SUSPEND: &str = "suspend edit groups (⇧⌘G) to edit one track alone";
+/// What a refusal tells the user to do, with the key that does it as the frontend shows it
+/// (`Session::set_keys`), where there is one.
+pub(crate) fn suspend(keys: &HashMap<String, String>) -> String {
+    match keys.get("group.toggle_suspended") {
+        Some(key) => format!("suspend edit groups ({key}) to edit one track alone"),
+        None => "suspend edit groups to edit one track alone".into(),
+    }
+}
 
 /// How an action finds what it works on, for locking it to its edit group.
 #[derive(Clone, Copy, Debug)]
@@ -242,9 +248,9 @@ fn name(project: &Project, track: TrackId) -> String {
     project.track(track).map_or_else(String::new, |t| t.props.name.clone())
 }
 
-fn mismatch(project: &Project, member: TrackId, of: TrackId) -> Error {
+fn mismatch(project: &Project, member: TrackId, of: TrackId, suspend: &str) -> Error {
     Error::Refused(format!(
-        "“{}” has an item here that does not line up with the one on “{}” (same edit group): {SUSPEND}",
+        "“{}” has an item here that does not line up with the one on “{}” (same edit group): {suspend}",
         name(project, member),
         name(project, of)
     ))
@@ -259,8 +265,9 @@ pub struct Reach {
 }
 
 /// The counterparts of `selection` on the other tracks of its groups. With `strict`, a
-/// track where something does not line up refuses; otherwise it is passed over.
-fn reach(project: &Project, groups: &[Group], selection: &Selection, strict: bool) -> Result<Reach, Error> {
+/// track where something does not line up refuses, saying `suspend`; otherwise it is passed
+/// over.
+fn reach(project: &Project, groups: &[Group], selection: &Selection, strict: bool, suspend: &str) -> Result<Reach, Error> {
     let mut reach = Reach::default();
     let tracks = project.tracks_flat();
     let track = |id: TrackId| tracks.iter().find(|(t, _)| t.id == id).map(|(t, _)| *t);
@@ -287,7 +294,7 @@ fn reach(project: &Project, groups: &[Group], selection: &Selection, strict: boo
                         }
                     }
                     Found::Nothing => {}
-                    Found::Mismatch if strict => return Err(mismatch(project, other.id, own.id)),
+                    Found::Mismatch if strict => return Err(mismatch(project, other.id, own.id, suspend)),
                     Found::Mismatch => {}
                 }
             }
@@ -305,7 +312,7 @@ impl Session {
         if groups.is_empty() {
             return selection;
         }
-        if let Ok(reach) = reach(self.project(), &groups, &selection, false) {
+        if let Ok(reach) = reach(self.project(), &groups, &selection, false, "") {
             selection.items.extend(reach.items);
         }
         selection
@@ -331,10 +338,11 @@ pub(crate) fn run(
     if groups.is_empty() {
         return f(t, args);
     }
+    let suspend = suspend(t.keys);
     match lock_of(def.id) {
         Free => f(t, args),
         Sel => {
-            let reach = reach(t.project(), &groups, &t.view.selection, true)?;
+            let reach = reach(t.project(), &groups, &t.view.selection, true, &suspend)?;
             if reach.items.is_empty() {
                 return f(t, args);
             }
@@ -344,9 +352,9 @@ pub(crate) fn run(
             t.reach = None;
             result?;
             if raw.get("tracks").and_then(Value::as_f64).is_some_and(|rows| rows.round() != 0.0) {
-                t.view.note = Some(format!("an edit group moves in time only, on its own tracks: {SUSPEND}"));
+                t.view.note = Some(format!("an edit group moves in time only, on its own tracks: {suspend}"));
             }
-            before.check(t.project())?;
+            before.check(t.project(), &suspend)?;
             before.say_hidden(t);
             Ok(())
         }
@@ -362,12 +370,12 @@ pub(crate) fn run(
             let result = f(t, args);
             t.view.selection.tracks = own;
             result?;
-            before.check(t.project())?;
+            before.check(t.project(), &suspend)?;
             before.say_hidden(t);
             Ok(())
         }
         Ids(names) => {
-            let runs = mapped(t.project(), &groups, raw, names)?;
+            let runs = mapped(t.project(), &groups, raw, names, &suspend)?;
             if runs.len() <= 1 {
                 return f(t, args);
             }
@@ -379,12 +387,12 @@ pub(crate) fn run(
                     // beside its mics): say which track, since it is not the one edited.
                     Err(Error::Refused(why)) if n > 0 => {
                         let track = home_of(t.project(), &raw, names).map_or_else(String::new, |id| name(t.project(), id));
-                        return Err(Error::Refused(format!("“{track}”, in the same edit group: {why}; {SUSPEND}")));
+                        return Err(Error::Refused(format!("“{track}”, in the same edit group: {why}; {suspend}")));
                     }
                     other => other?,
                 }
             }
-            before.check(t.project())?;
+            before.check(t.project(), &suspend)?;
             before.say_hidden(t);
             Ok(())
         }
@@ -406,7 +414,7 @@ fn home_of(project: &Project, raw: &Value, names: &[&str]) -> Option<TrackId> {
 /// the group of what they name, the ids turned into those of each track's counterparts:
 /// the track named first, then the others in order. Only the first when no group is
 /// concerned.
-fn mapped(project: &Project, groups: &[Group], raw: &Value, names: &[&str]) -> Result<Vec<Value>, Error> {
+fn mapped(project: &Project, groups: &[Group], raw: &Value, names: &[&str], suspend: &str) -> Result<Vec<Value>, Error> {
     let text = |name: &str| raw.get(name).and_then(Value::as_str).unwrap_or("");
     // What is named, and on which track.
     enum Named<'a> {
@@ -436,7 +444,7 @@ fn mapped(project: &Project, groups: &[Group], raw: &Value, names: &[&str]) -> R
     // A take that goes to another track leaves its group behind.
     if let Some((_, away, _)) = named.iter().find(|(_, track, _)| *track != home) {
         return Err(Error::Refused(format!(
-            "a take of an edit group stays on its track: {SUSPEND} and move it to “{}”",
+            "a take of an edit group stays on its track: {suspend} and move it to “{}”",
             name(project, *away)
         )));
     }
@@ -449,7 +457,7 @@ fn mapped(project: &Project, groups: &[Group], raw: &Value, names: &[&str]) -> R
                 Named::Item(lane, item) => match counterpart(track, *lane, item) {
                     Found::Same(found) => found.id.to_string(),
                     Found::Nothing => continue 'members,
-                    Found::Mismatch => return Err(mismatch(project, *member, home)),
+                    Found::Mismatch => return Err(mismatch(project, *member, home, suspend)),
                 },
                 Named::Lane(lane) => match track.lanes.get(*lane) {
                     Some(found) => found.id.to_string(),
@@ -457,7 +465,7 @@ fn mapped(project: &Project, groups: &[Group], raw: &Value, names: &[&str]) -> R
                     None if track.lanes.len() == 1 => continue 'members,
                     None => {
                         return Err(Error::Refused(format!(
-                            "“{}” has other takes than “{}”, its edit group: {SUSPEND}",
+                            "“{}” has other takes than “{}”, its edit group: {suspend}",
                             track.props.name,
                             self::name(project, home)
                         )));
@@ -549,14 +557,15 @@ impl Snapshot {
         Snapshot { groups: groups.to_vec(), tracks }
     }
 
-    /// Refuses the edit when it was not made the same on every track of a group.
-    fn check(&self, project: &Project) -> Result<(), Error> {
+    /// Refuses the edit when it was not made the same on every track of a group, saying
+    /// `suspend`.
+    fn check(&self, project: &Project, suspend: &str) -> Result<(), Error> {
         let now: HashMap<TrackId, Held> =
             self.tracks.keys().filter_map(|id| project.track(*id)).map(|t| (t.id, Held::of(t))).collect();
         let refuse = |track: TrackId| {
             let name = self.tracks.get(&track).map_or("", |h| h.name.as_str());
             Err(Error::Refused(format!(
-                "the edit cannot be made the same on “{name}” as on the rest of its edit group, so it was not made: {SUSPEND}"
+                "the edit cannot be made the same on “{name}” as on the rest of its edit group, so it was not made: {suspend}"
             )))
         };
         for group in &self.groups {

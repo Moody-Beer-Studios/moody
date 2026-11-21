@@ -29,7 +29,8 @@ fn shift_r_puts_what_was_played_while_stopped_at_the_playhead_as_one_undo_step()
     rig.frame(vec![], NONE);
     rig.wait(2.0);
     let status: Vec<String> = rig.texts().into_iter().map(|(_, t)| t).filter(|t| t.contains("capture")).collect();
-    assert!(status.iter().any(|t| t.contains("capture 0:02 (⇧R)")), "the status line says what is held: {status:?}");
+    let held = format!("capture 0:02 ({})", keys("⇧R"));
+    assert!(status.iter().any(|t| t.contains(&held)), "the status line says what is held: {status:?}");
 
     rig.key(Key::R, SHIFT);
     settle(&mut rig);

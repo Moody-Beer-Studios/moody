@@ -8,14 +8,17 @@ fn scratch(test: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    fs::canonicalize(dir).unwrap()
+    moody_core::canonical(&dir).unwrap()
 }
+
+/// A sample library outside the project, as an absolute path is written on this platform.
+const ELSEWHERE: &str = if cfg!(windows) { r"D:\Samples\kick.wav" } else { "/Volumes/Samples/kick.wav" };
 
 fn sample(store: &Store) -> Project {
     let mut project = Project::new();
     let root = Parent::Root;
     let recording = store.audio_dir().join("Guitar 1.wav");
-    let sources = [store.source_path(&recording), store.source_path(Path::new("/Volumes/Samples/kick.wav"))];
+    let sources = [store.source_path(&recording), store.source_path(Path::new(ELSEWHERE))];
     let track = Track::new("Guitar");
     let lane = track.lanes[0].id;
     Op::InsertTrack { slot: TrackSlot { parent: root, index: 0 }, track }.apply(&mut project).unwrap();
@@ -62,14 +65,14 @@ fn recordings_are_stored_relative_and_survive_moving_the_folder() {
     let store = Store::create(&root.join("Song")).unwrap();
     let project = sample(&store);
     assert_eq!(project.sources[0].path, "audio/Guitar 1.wav");
-    assert_eq!(project.sources[1].path, "/Volumes/Samples/kick.wav");
+    assert_eq!(project.sources[1].path, ELSEWHERE);
     store.save(&project).unwrap();
 
     fs::rename(root.join("Song"), root.join("Song (final)")).unwrap();
     let (moved, read) = Store::open(&root.join("Song (final)")).unwrap();
     assert_eq!(read, project, "the document is found although the folder has a new name");
     assert_eq!(moved.resolve(&read.sources[0].path), root.join("Song (final)/audio/Guitar 1.wav"));
-    assert_eq!(moved.resolve(&read.sources[1].path), Path::new("/Volumes/Samples/kick.wav"));
+    assert_eq!(moved.resolve(&read.sources[1].path), Path::new(ELSEWHERE));
 }
 
 #[test]
@@ -170,7 +173,7 @@ fn a_copy_is_a_whole_project_beside_the_original_and_leaves_it_alone() {
     let (opened, read) = Store::open(copy.dir()).unwrap();
     assert_eq!(read, changed, "the copy plays the same items");
     assert_eq!(fs::read(opened.resolve(&read.sources[0].path)).unwrap(), b"recording", "its audio is in its own folder");
-    assert_eq!(opened.resolve(&read.sources[1].path), Path::new("/Volumes/Samples/kick.wav"));
+    assert_eq!(opened.resolve(&read.sources[1].path), Path::new(ELSEWHERE));
     assert!(copy.dir().join("notes.jsonl").is_file() && copy.view_file().is_file());
     assert!(!copy.lock_file().exists(), "the other's lock is not carried over");
     // It is editable and has a lock of its own.

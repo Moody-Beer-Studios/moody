@@ -313,7 +313,7 @@ impl App {
             self.message = "no audio file is offline".into();
             return;
         }
-        let Ok(place) = std::fs::canonicalize(&place) else {
+        let Ok(place) = moody_core::canonical(&place) else {
             self.message = format!("{} is not there", place.display());
             return;
         };

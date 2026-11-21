@@ -1201,6 +1201,11 @@ impl Engine {
             self.playhead = Some(secs);
             if let Some(recorder) = &self.recorder {
                 recorder.set_playhead(secs);
+                if self.stepped() {
+                    // From the next buffer stepped, as `send_capture`: the worker takes in
+                    // what was pushed before a message first, however late it wakes.
+                    recorder.pump();
+                }
             }
         }
     }

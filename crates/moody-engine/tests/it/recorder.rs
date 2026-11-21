@@ -4,7 +4,6 @@
 use moody_engine::{Audio, Cmd, Plan, Processor, Recorder, TakeSpec};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("moody-recorder-{}-{name}", std::process::id()));
@@ -51,7 +50,8 @@ fn a_take_is_written_and_placed_from_timestamps() {
         TakeSpec { path: dir.join("none.wav"), first: 2, count: 1 },
     ];
     recorder.start(takes, None);
-    std::thread::sleep(Duration::from_millis(50));
+    // Once the worker has begun the take: a sleep was not always long enough.
+    recorder.pump();
 
     // Input buffers of 10 ms, the first one handed over 0.3 s after playback started.
     let first_at = played_at + 300_000_000 + 1_234_567;
@@ -96,7 +96,8 @@ fn a_measured_round_trip_replaces_the_reported_one() {
     let mut feed = recorder.open(IN_RATE, 1);
     let played_at = run_output(&mut processor, &mut control);
     recorder.start(vec![TakeSpec { path: dir.join("take.wav"), first: 0, count: 1 }], Some(0.020));
-    std::thread::sleep(Duration::from_millis(50));
+    // Once the worker has begun the take: a sleep was not always long enough.
+    recorder.pump();
     let first_at = played_at + 500_000_000;
     for j in 0..20u64 {
         feed.push(&[0.0; 441], first_at + j * 10_000_000, IN_LATENCY_NS);
@@ -115,13 +116,14 @@ fn audio_the_ring_had_no_room_for_becomes_silence_of_the_same_length() {
     // Room for two seconds; three seconds arrive before the worker is allowed to look.
     let mut feed = recorder.open(1_000, 1);
     recorder.start(vec![TakeSpec { path: dir.join("take.wav"), first: 0, count: 1 }], None);
-    std::thread::sleep(Duration::from_millis(50));
+    // Once the worker has begun the take: a sleep was not always long enough.
+    recorder.pump();
     let mut pushed = 0u64;
     for j in 0..3_000u64 {
         feed.push(&[1.0], j * 1_000_000, 0);
         pushed += 1;
     }
-    std::thread::sleep(Duration::from_millis(50));
+    recorder.pump();
     feed.push(&[1.0], 3_000_000_000, 0);
     pushed += 1;
     let take = recorder.stop().remove(0).unwrap();

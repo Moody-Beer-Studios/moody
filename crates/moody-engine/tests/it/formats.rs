@@ -365,10 +365,20 @@ fn fingerprint(out: &(Vec<f32>, Vec<f32>)) -> u64 {
 }
 
 /// What `a_project_with_no_format_set_renders_bit_for_bit_as_before` rendered on the
-/// commit before channel formats (bcd8d98), worked out there by this same test.
+/// commit before channel formats (bcd8d98), worked out there by this same test. Per platform:
+/// `sin`, `exp` and the rest come from the system's libm, which differs in the last bits.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const BEFORE: u64 = 14_313_763_345_347_006_199;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const BEFORE: u64 = 15_375_494_002_872_959_609;
+#[cfg(not(any(all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64"))))]
+const BEFORE: u64 = 0;
 
 #[test]
+#[cfg_attr(
+    not(any(all(target_os = "macos", target_arch = "aarch64"), all(target_os = "linux", target_arch = "x86_64"))),
+    ignore = "no render of bcd8d98 recorded for this platform"
+)]
 fn a_project_with_no_format_set_renders_bit_for_bit_as_before() {
     let mut mix = Mix::new();
     let folder = mix.track(None, None, |p| {
