@@ -22,7 +22,7 @@ pub(crate) struct Projects {
 
 /// The folder as the file system has it, so two spellings of one folder are one.
 fn same(a: &Path, b: &Path) -> bool {
-    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let real = |p: &Path| moody_core::canonical(p).unwrap_or_else(|_| p.to_path_buf());
     real(a) == real(b)
 }
 

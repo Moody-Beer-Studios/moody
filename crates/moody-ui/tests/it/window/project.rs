@@ -285,7 +285,7 @@ fn a_locked_project_offers_a_copy_that_opens_editable_and_leaves_the_original_al
 
 /// The folder as the file system has it.
 fn real(dir: &Path) -> PathBuf {
-    std::fs::canonicalize(dir).unwrap()
+    moody_core::canonical(dir).unwrap()
 }
 
 #[test]
