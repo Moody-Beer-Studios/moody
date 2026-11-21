@@ -1,6 +1,9 @@
-//! Opening, saving and reopening: ideas, missing files, the journal and locked projects.
+//! Opening, saving and reopening: ideas, missing files, the journal and locked projects;
+//! a new project, Open…, the recent projects and an idea given its place.
 
 use super::*;
+use serde_json::json;
+use std::path::{Path, PathBuf};
 
 #[test]
 fn an_idea_saves_itself_and_opens_again_with_its_waveforms() {
@@ -44,7 +47,7 @@ fn an_idea_saves_itself_and_opens_again_with_its_waveforms() {
 #[test]
 fn a_missing_file_is_reported_and_the_rest_still_opens() {
     let mut rig = Rig::new("missing");
-    rig.app.save();
+    rig.app.write();
     let store = rig.app.store().unwrap().clone();
     std::fs::remove_file(wav("missing-two.wav")).unwrap();
     let options = Options {
@@ -278,4 +281,156 @@ fn a_locked_project_offers_a_copy_that_opens_editable_and_leaves_the_original_al
     assert_eq!(std::fs::read(store.document()).unwrap(), document);
     other.kill().unwrap();
     other.wait().unwrap();
+}
+
+/// The folder as the file system has it.
+fn real(dir: &Path) -> PathBuf {
+    std::fs::canonicalize(dir).unwrap()
+}
+
+#[test]
+fn a_new_project_takes_the_place_of_the_last_which_is_saved_first_and_offered_as_recent() {
+    let mut rig = Rig::new("new-project");
+    rig.wait(1.5);
+    let idea = rig.app.store().expect("saved after a second").clone();
+    // An edit not saved yet is saved before the new project takes its place.
+    let from = rig.at(2.0, 0, 0.6);
+    rig.drag(from, from + vec2(60.0, 0.0), CMD);
+    rig.app.run_menu("project.new");
+    // One frame: the title is sent once, and a frame after it holds no command.
+    rig.frame(vec![], NONE);
+    let commands = rig.output.viewport_output.values().flat_map(|v| v.commands.iter());
+    let title =
+        commands.filter_map(|c| if let egui::ViewportCommand::Title(t) = c { Some(t.as_str()) } else { None }).next_back();
+    assert_eq!(title, Some("Moody"), "the window no longer carries the other's name");
+    assert!(rig.tracks().is_empty() && rig.app.store().is_none(), "an empty idea with no folder yet");
+    assert!(rig.app.session().undo_title().is_none(), "with no undo steps of the other");
+    let (_, saved) = moody_core::Store::open(idea.dir()).unwrap();
+    assert_eq!(saved.all_tracks()[0].items().next().unwrap().start, 1.0, "the edit was saved first");
+
+    // It gets a folder of its own among the ideas once there is something in it.
+    rig.key(Key::T, CMD);
+    rig.wait(1.5);
+    let second = rig.app.store().expect("saved after a second").clone();
+    assert_ne!(real(second.dir()), real(idea.dir()));
+
+    // The recent projects but the one open, in the palette: type, Enter, open.
+    rig.key(Key::O, CMD | SHIFT);
+    assert_eq!(rig.app.palette_choices(), Some(vec![idea.name()]));
+    assert_eq!(rig.app.palette_notes(), Some(vec!["an idea".to_string()]));
+    rig.text("idea");
+    rig.key(Key::Enter, NONE);
+    rig.settle();
+    assert_eq!(real(rig.app.store().unwrap().dir()), real(idea.dir()));
+    assert_eq!(rig.tracks().len(), 2);
+    rig.key(Key::O, CMD | SHIFT);
+    assert_eq!(rig.app.palette_choices(), Some(vec![second.name()]), "the latest first, the open one left out");
+    rig.key(Key::Escape, NONE);
+    rig.key(Key::K, CMD);
+    rig.text("open recent");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette_choices(), Some(vec![second.name()]), "from the palette's search as well");
+    rig.key(Key::Escape, NONE);
+
+    // Open… by its path, the folder or the document; one that holds no project is refused.
+    rig.app.run_menu_with("project.open", json!({ "path": second.document() }));
+    assert_eq!(real(rig.app.store().unwrap().dir()), real(second.dir()));
+    rig.app.run_menu_with("project.open", json!({ "path": second.audio_dir() }));
+    assert!(rig.app.message().ends_with("holds no project"), "{}", rig.app.message());
+    rig.app.run_menu_with("project.open", json!({ "path": second.dir() }));
+    assert!(rig.app.message().ends_with("is open already"), "{}", rig.app.message());
+    rig.key(Key::O, CMD);
+    assert!(rig.app.message().starts_with("name the project to open"), "with no chooser: {}", rig.app.message());
+}
+
+#[test]
+fn saving_an_idea_moves_it_with_its_recordings_to_the_place_it_is_given_and_keeps_its_undo_steps() {
+    let songs = scratch("place-idea-songs");
+    let mut rig = Rig::new("place-idea");
+    rig.wait(1.5);
+    let idea = rig.app.store().expect("saved after a second").clone();
+    std::fs::write(idea.audio_dir().join("Guitar 1.wav"), b"riff").unwrap();
+    let from = rig.at(2.0, 0, 0.6);
+    rig.drag(from, from + vec2(60.0, 0.0), CMD);
+
+    // With no chooser to ask with, Save says what it needs and the idea stays an idea.
+    rig.key(Key::S, CMD);
+    assert!(rig.app.message().contains("until it is given a place"), "{}", rig.app.message());
+    // With a name suggested, as worktrees get them, beside the last project with a place.
+    let suggested = PathBuf::from(rig.app.message().rsplit(", ").next().unwrap());
+    let name = suggested.file_name().unwrap().to_string_lossy().to_string();
+    let (adjective, who) = name.split_once('-').expect("an adjective and a name");
+    assert!(adjective.chars().chain(who.chars()).all(|c| c.is_ascii_lowercase()), "{name}");
+    assert!(!suggested.exists());
+    assert_eq!(rig.app.store(), Some(&idea));
+    assert!(!rig.app.session().dirty(), "saved among the ideas all the same");
+
+    let to = songs.join("Night Bus");
+    rig.app.run_menu_with("project.save", json!({ "path": to }));
+    let placed = rig.app.store().unwrap().clone();
+    assert_eq!((placed.dir(), placed.name()), (to.as_path(), "Night Bus".to_string()));
+    assert_eq!(
+        rig.app.message(),
+        format!("Saved as Night Bus, in {}", songs.display().to_string().replace(&std::env::var("HOME").unwrap(), "~"))
+    );
+    assert!(!idea.dir().exists(), "nothing is left among the ideas");
+    assert!(placed.document().is_file() && placed.lock_file().is_file());
+    assert_eq!(std::fs::read(placed.audio_dir().join("Guitar 1.wav")).unwrap(), b"riff");
+    assert!(!rig.app.session().dirty() && rig.tracks().len() == 2);
+
+    // The undo steps stay, and what is done after is saved in the new place.
+    rig.key(Key::Z, CMD);
+    rig.wait(1.5);
+    let (_, saved) = moody_core::Store::open(&to).unwrap();
+    assert_eq!(saved.all_tracks()[0].items().next().unwrap().start, 0.0, "the move was undone and saved there");
+
+    // It has its place: Save only saves, and is not moved again.
+    rig.app.run_menu_with("project.save", json!({ "path": songs.join("Elsewhere") }));
+    assert!(rig.app.message().ends_with("has its place already"), "{}", rig.app.message());
+    rig.key(Key::S, CMD);
+    assert_eq!(rig.app.store(), Some(&placed));
+
+    // Among the recent projects under its new place, not the old one.
+    rig.key(Key::N, CMD);
+    rig.key(Key::O, CMD | SHIFT);
+    assert_eq!(rig.app.palette_choices(), Some(vec!["Night Bus".to_string()]));
+    assert!(rig.app.palette_notes().unwrap()[0].ends_with("place-idea-songs"), "{:?}", rig.app.palette_notes());
+    rig.key(Key::Escape, NONE);
+
+    // A new idea given a place before it had a folder gets one there.
+    rig.key(Key::T, CMD);
+    rig.app.run_menu_with("project.save", json!({ "path": songs.join("Blank") }));
+    assert_eq!(rig.app.store().unwrap().dir(), songs.join("Blank"));
+    assert!(rig.app.store().unwrap().document().is_file());
+    rig.app.run_menu_with("project.new", json!({}));
+    rig.app.run_menu_with("project.save", json!({ "path": to }));
+    assert!(rig.app.message().ends_with("is there already"), "{}", rig.app.message());
+}
+
+#[test]
+fn a_start_without_a_project_gives_what_the_setting_says() {
+    let test = "start-with";
+    let mut rig = Rig::new(test);
+    rig.wait(1.5);
+    let idea = rig.app.store().expect("saved after a second").clone();
+    drop(rig);
+    let settings = Rig::home(test).join("settings.toml");
+
+    let rig = Rig::restart(test, vec![]);
+    assert!(rig.app.store().is_none() && rig.tracks().is_empty(), "a new idea, as before");
+    drop(rig);
+
+    std::fs::write(&settings, "start_with = \"last\"\n").unwrap();
+    let rig = Rig::restart(test, vec![]);
+    assert_eq!(real(rig.app.store().expect("the project of last time").dir()), real(idea.dir()));
+    assert_eq!(rig.tracks().len(), 2);
+    drop(rig);
+
+    std::fs::write(&settings, "start_with = \"recent\"\n").unwrap();
+    let mut rig = Rig::restart(test, vec![]);
+    assert_eq!(rig.app.palette_choices(), Some(vec![idea.name()]), "the recent ones to choose from");
+    assert_eq!(rig.app.palette_note(), "Open a recent project, or Escape for a new idea");
+    rig.key(Key::Escape, NONE);
+    assert!(rig.app.palette().is_none() && rig.app.store().is_none(), "over a new idea");
+    let _ = std::fs::remove_file(&settings);
 }

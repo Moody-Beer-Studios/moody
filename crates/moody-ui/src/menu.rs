@@ -40,6 +40,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "File",
         &[
+            &["project.new", "project.open", "project.open_recent"],
             &["project.save", "project.open_copy"],
             &["project.import"],
             &["render.panel", "render.master", "render.selected_stems", "render.preset", "render.start", "render.cancel"],
@@ -123,7 +124,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "Track",
         &[
-            &["track.add", "track.add_instrument"],
+            &["track.add", "track.add_instrument", "track.add_from_preset"],
             &["track.select_previous", "track.select_next"],
             &["track.rename", "track.set_colour", "track.set_gain", "track.set_pan"],
             &[
@@ -138,6 +139,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["track.set_output", "track.set_format", "track.set_midi_output", "track.set_device_map"],
             &["track.freeze", "track.unfreeze", "track.toggle_freeze", "freeze.cancel"],
             &["track.duplicate", "track.duplicate_empty"],
+            &["track.save_preset", "track.apply_preset", "track.remove_preset"],
             &["track.move", "track.move_into", "track.move_out", "track.move_to", "track.toggle_folded"],
             &["track.toggle_edit_as_one", "group.toggle", "group.remove_tracks", "group.rename", "group.toggle_suspended"],
             &["fx.add", "send.add", "master.set_gain", "plugins.rescan", "track.open_instrument", "fx.close_editors"],
@@ -187,7 +189,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         &[
             &["transport.toggle_play", "transport.toggle_record", "transport.stop_and_return", "transport.toggle_loop"],
             &["transport.capture"],
-            &["cursor.set", "cursor.move_by", "cursor.move_by_bars", "cursor.to_range_start"],
+            &["cursor.set", "cursor.to_bar", "cursor.move_by", "cursor.move_by_bars", "cursor.to_range_start"],
             &["audio.panel", "audio.choose_output", "audio.choose_input", "audio.set_rate", "audio.set_buffer"],
             &["monitor.toggle_dim", "monitor.toggle_mono", "monitor.toggle_swap", "monitor.toggle_mute", "monitor.set_level"],
             &["monitor.add_fx", "monitor.remove_fx", "monitor.toggle_fx_bypass"],

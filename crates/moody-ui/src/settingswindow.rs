@@ -554,7 +554,7 @@ impl App {
         let folder = match &place {
             Some((_, dir)) => line("project.folder", "", "Folder", dir.display().to_string(), String::new(), Kind::Reveal),
             None => {
-                let told = "It gets a folder among the ideas when it is first saved or recorded into";
+                let told = "It gets a folder among the ideas once there is something in it; Save asks where to keep it";
                 line("project.folder", "", "Folder", told.into(), String::new(), Kind::Told)
             }
         };

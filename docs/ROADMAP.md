@@ -1293,21 +1293,30 @@ master and tracks at the top of the document (format 5; older formats are not re
   system for its menu search (A-14). The menus as built were read back from the running
   app. Tried by hand (2026-11-18): the Help menu and its search work. Other systems'
   menus are decided when their menu bars are.
-- Projects from within the app (S-9…S-12). *New project* in the File menu. A setting for
-  what a start without a project gives: the project or projects of last time, a new idea,
-  or a window with the recent projects and a filter like the palette's (type, Enter, it
-  opens). A new project still starts in the Ideas folder and autosaves there; its first
-  *Save* asks where to keep it and moves it there, since an idea worth saving is wanted
-  somewhere else. To settle when it is built: what *Save* does on an idea that already
-  autosaves (the question only once, or *Save as…* for it), and whether "the projects of
-  last time" means several windows.
+- Done: projects from within the app (S-9…S-12, DESIGN §7 *Ideas*). *New project* (`⌘N`),
+  *Open…* (`⌘O`) and *Open recent…* (`⌘⇧O`, the recent projects in the palette: type,
+  Enter, open) in the File menu, each in place of the project open, which is saved first.
+  The setting *A start without a project*: a new idea (the default), the project of last
+  time, or the recent projects over a new idea. *Save* on an idea asks where to keep it and
+  moves its folder there, undo steps and all, a name such as `affectionate-shannon`
+  suggested; Cancel keeps it an idea, and every *Save*
+  asks again until it has a place. Settled: "the projects of last time" is the one
+  project, as a window holds one (several: M7). Left: the choosers (open and save panels)
+  were not tried by hand, only their paths through `path` in the tests; nor a move across
+  disks; an *Open recent* submenu in the menu bar is not there (the palette is).
 - Project templates: *Save as template* keeps a project's set-up (tracks, routing, fx,
   tempo, sections; with or without its items, to settle) to start other songs from, and a
   new project can be started from one, in the File menu and in the start window of the
   entry above.
-- Track presets: a track's set-up (its fx with their settings, such as an amp plug-in, its
-  routing, input, colour and name) saved under a name and put on a new or an existing
-  track. This is M6's "FX chain and track templates", asked for by hand.
+- Done: track presets (DESIGN §6), M6's "FX chain and track templates" as asked for by
+  hand. A track's set-up (its fx with their settings, input, outputs, sends by the name of
+  the track they go to, format, polarity, MIDI, maps, colour and name; not its items,
+  automation, fader, pan or switches) saved under a name in `track-presets/` of the config
+  folder, and put on a new track or in place of the selected tracks' set-up, one undo
+  step. Left: a folder with its tracks as one preset (a kit); the name asked for when
+  saving starts empty, not as the track's. Not tried: a third-party plug-in's state through
+  a preset (the tests use the built-ins), and whether the commands are found where they
+  are.
 - Folder overview (DESIGN §6; not hurried): a folder's row shows blocks for the items of
   the tracks inside it, folded and open, each track a thin line in its colour. A block is
   a handle for the items under it: a click selects them, and a selected block has an
@@ -1337,7 +1346,8 @@ master and tracks at the top of the document (format 5; older formats are not re
   The arrows move hits along the rows of the drum grid. The header shows the channel
   format as one circle or two. Tried by hand (2026-11-18): `⌥↑` / `⌥↓` with the selected
   tracks armed work fine.
-- A double-click in the empty space under the last track adds a track.
+- Done: a double-click in the empty space under the last track, in the lanes or under
+  the headers, adds a track at the bottom (DESIGN §3). Not tried by hand.
 - A place for the project's own settings is in the settings window (*Project*); it holds
   little yet. Thought of, not decided: a folder for recordings relative to the project;
   bringing imports to a project's default format (but a project forces none today).
@@ -1360,7 +1370,12 @@ master and tracks at the top of the document (format 5; older formats are not re
 ## M7 — Later
 
 Pitch editing (D-15), plugin sandboxing, parallel and anticipative processing, set / show
-mode built on arrangements.
+mode built on arrangements, several projects open at once.
+
+- Several projects open at once (asked for 2026-11-20): a window per project, so that one
+  can be looked at, copied from or played beside another. Until then a window holds one
+  project and *New project*, *Open…* and *Open recent…* take its place (M6); with this,
+  the setting *A start without a project* can reopen all the projects of last time (S-10).
 
 ### Plug-ins in helper processes
 
@@ -1508,6 +1523,19 @@ What each stage says of the switch is how it was built:
 - Later: asking every helper of a block before waiting for any (four Helix at once took
   half the time of four in a row in the spike); the platforms other than macOS; whether
   freeze, flatten and render in place should reuse the playing instances too.
+
+### Ideas, after everything else
+
+Not planned and not in the SPEC: worth a look once the rest is in, and only then decided.
+
+- Audio to MIDI (thought of 2026-11-20): a recording made into MIDI items beside it, in
+  its timing, the audio untouched; a guitar line into a synth, a demo's drums onto a kit
+  plug-in. [dettato](https://github.com/kobimusic/dettato) is one way (from its README,
+  not tried): offline, polyphonic, a track per instrument and drums of their own, with
+  velocity, no pitch bend; Apache-2.0 code and weights (part of the training data is
+  non-commercial). Four networks, 113 MB of weights in fp32 on Hugging Face, in Python
+  with PyTorch. Run as an external tool or brought into Rust (ONNX), or a smaller
+  one-line model in its place: all open.
 
 ---
 

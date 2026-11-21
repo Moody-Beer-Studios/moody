@@ -397,6 +397,27 @@ fn the_cursor_moves_by_bars_and_split_takes_a_time() {
 }
 
 #[test]
+fn the_cursor_goes_to_a_bar_or_a_beat_of_one() {
+    let mut f = fixture();
+    let to = |f: &mut Fixture, bar: &str| f.s.run("cursor.to_bar", json!({ "bar": bar })).map(|()| f.s.view().cursor);
+    // 120 bpm in 4/4: a bar is 2 s, a beat half of one.
+    assert_eq!(to(&mut f, "17").unwrap(), 32.0);
+    assert_eq!(to(&mut f, "1").unwrap(), 0.0);
+    assert_eq!(to(&mut f, "3.2").unwrap(), 4.5);
+    assert_eq!(to(&mut f, " 3 4 ").unwrap(), 5.5);
+    assert_eq!(to(&mut f, "3:1").unwrap(), 4.0);
+
+    // In 6/8 a beat is an eighth.
+    f.s.run("tempo.set_signature", json!({ "beats_per_bar": 6, "beat_unit": 8, "at_bar": 3 })).unwrap();
+    assert_eq!(to(&mut f, "3.4").unwrap(), 4.75);
+    assert_eq!(to(&mut f, "4").unwrap(), 5.5);
+    for wrong in ["3.7", "0", "2.0", "x", "1.2.3", "", "-1"] {
+        assert!(matches!(to(&mut f, wrong), Err(Error::Refused(_))), "{wrong:?}");
+    }
+    assert_eq!(f.s.view().cursor, 5.5);
+}
+
+#[test]
 fn recordings_become_items_in_one_undo_step() {
     let mut f = fixture();
     let before = f.s.project().clone();

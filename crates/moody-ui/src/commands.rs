@@ -58,6 +58,10 @@ const IMPORT_PARAMS: &[Param] = &[
     ),
 ];
 
+/// A track preset to keep the first selected track's set-up as, or one to remove.
+const SAVE_TRACK_PRESET_PARAMS: &[Param] = &[Param::text("name", "The preset's name: one of that name is replaced", None)];
+const TRACK_PRESET_PARAMS: &[Param] = &[Param::text("preset", "A track preset, by its name", None)];
+
 /// Shows a rendered file in the Finder: from its line in the Render panel, which names it.
 const REVEAL_PARAMS: &[Param] = &[Param::text("path", "The rendered file", None)];
 
@@ -91,6 +95,14 @@ const NUDGE_PARAMS: &[Param] = &[
 /// The track a freeze command works on (T-7).
 const TRACK_PARAMS: &[Param] = &[Param::text("track", "A track's id; empty is the selected tracks", Some(""))];
 
+/// A project's folder or document; without it the system's chooser asks (S-9).
+const OPEN_PARAMS: &[Param] = &[Param::text("path", "A project's folder or its document: else it is chosen", Some(""))];
+/// A recent project; without it the palette lists them (S-12).
+const RECENT_PARAMS: &[Param] = &[Param::text("path", "A recent project's folder: else they are listed", Some(""))];
+/// Where an idea is to be kept; without it the system's chooser asks (S-11).
+const SAVE_PARAMS: &[Param] =
+    &[Param::text("path", "For an idea, the folder to keep it in, which it is named after: else it is asked", Some(""))];
+
 /// Offered only while the project is read-only because another Moody has it open.
 pub(crate) const OPEN_COPY: &str = "project.open_copy";
 
@@ -113,7 +125,22 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("transport.capture", "Capture what was played", "capture, retrieve, wasn't recording, last minutes, buffer, take"),
     command("transport.stop_and_return", "Stop the other way from Space", "return, go back, stop, stay"),
     command("transport.toggle_loop", "Loop the range", "repeat, cycle, loop playback"),
-    command("project.save", "Save", "write, store"),
+    command("project.new", "New project", "new idea, start, fresh, blank, empty, song"),
+    Command { id: "project.open", title: "Open…", also: "open project, load, song, folder", params: OPEN_PARAMS, listed: true },
+    Command {
+        id: "project.open_recent",
+        title: "Open recent…",
+        also: "recent projects, last, songs, ideas, switch, reopen",
+        params: RECENT_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: "project.save",
+        title: "Save",
+        also: "write, store, keep idea, place, save as, move",
+        params: SAVE_PARAMS,
+        listed: true,
+    },
     Command {
         id: "project.import",
         title: "Import…",
@@ -170,6 +197,13 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: EXPORT_MIDI_PARAMS,
         listed: true,
     },
+    with(
+        "track.save_preset",
+        "Save track preset",
+        "track template, channel strip, keep set-up, fx chain, amp, save as preset",
+        SAVE_TRACK_PRESET_PARAMS,
+    ),
+    with("track.remove_preset", "Remove track preset", "delete track preset, track template", TRACK_PRESET_PARAMS),
     command("click.panel", "Edit the click per bar", "metronome, click pattern, accents, silent beats, per bar, lower zone"),
     command("media.panel", "Media files", "missing, offline, moved, audio files, relink, collect, sources, lower zone"),
     command("media.choose", "Relink missing files…", "missing, offline, moved, find, locate, browse, folder"),

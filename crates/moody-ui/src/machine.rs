@@ -1,7 +1,8 @@
 //! What Moody remembers about this machine rather than what the user chose for their
 //! work (that is `settings.toml`, see `settings.rs`): the measured round-trip latency of
 //! each pair of devices (B-7), the devices chosen, the rate and buffer each output device
-//! was last used at, and the monitor section (X-8). None of it is in a project.
+//! was last used at, the monitor section (X-8) and the projects opened last (S-12). None
+//! of it is in a project.
 
 use moody_engine::{Choice, Listen};
 use moody_model::{FxKind, FxSlot};
@@ -49,7 +50,12 @@ pub(crate) struct Machine {
     pub monitor: MonitorSection,
     /// The monitor fx (X-8): Moody's own only.
     pub monitor_fx: Vec<FxSlot>,
+    /// Project folders, the last opened first (S-12).
+    recent: Vec<PathBuf>,
 }
+
+/// How many projects the recent list keeps.
+const RECENT: usize = 40;
 
 /// The name a pair of devices is remembered under. The rates are part of it: a device's
 /// latency in seconds is not the same at every rate.
@@ -92,6 +98,8 @@ impl Machine {
             read.get("monitor_fx").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
         // A plug-in written there by hand is not hosted on the monitors.
         let monitor_fx = monitor_fx.into_iter().filter(|s| matches!(s.kind, FxKind::Builtin { .. })).collect();
+        let recent = read.get("recent_projects").and_then(Value::as_array).cloned().unwrap_or_default();
+        let recent = recent.iter().filter_map(Value::as_str).map(PathBuf::from).take(RECENT).collect();
         Self {
             path: path.to_path_buf(),
             round_trips: object("round_trips"),
@@ -99,6 +107,7 @@ impl Machine {
             per_device: object("per_device"),
             monitor,
             monitor_fx,
+            recent,
         }
     }
 
@@ -138,6 +147,24 @@ impl Machine {
         self.save()
     }
 
+    /// The project folders opened last, the latest first, as far as they are still there.
+    pub fn recent(&self) -> Vec<PathBuf> {
+        self.recent.iter().filter(|dir| moody_core::Store::is_project(dir)).cloned().collect()
+    }
+
+    /// Puts `dir` first among the recent projects; writes the file.
+    pub fn opened(&mut self, dir: &Path) -> Result<(), String> {
+        self.moved(dir, dir)
+    }
+
+    /// The project that was at `from` is at `to` now, and is the latest; writes the file.
+    pub fn moved(&mut self, from: &Path, to: &Path) -> Result<(), String> {
+        self.recent.retain(|dir| dir != from && dir != to);
+        self.recent.insert(0, to.to_path_buf());
+        self.recent.truncate(RECENT);
+        self.save()
+    }
+
     fn save(&self) -> Result<(), String> {
         let fail = |e: std::io::Error| format!("{}: {e}", self.path.display());
         if let Some(dir) = self.path.parent() {
@@ -150,6 +177,7 @@ impl Machine {
             "per_device": self.per_device,
             "monitor": { "level_db": m.level_db, "dim": m.dim, "mono": m.mono, "swap": m.swap, "mute": m.mute },
             "monitor_fx": self.monitor_fx,
+            "recent_projects": self.recent,
         });
         let text = serde_json::to_string_pretty(&whole).unwrap_or_default();
         std::fs::write(&self.path, text + "\n").map_err(fail)
@@ -199,6 +227,28 @@ mod tests {
         assert_eq!((again.monitor, again.round_trip("a")), (monitor, Some(0.01)));
         assert!((monitor.listen().gain - 0.0501).abs() < 1e-4, "−6 dB and dimmed by 20 dB");
         assert_eq!(MonitorSection { mute: true, ..monitor }.listen().gain, 0.0);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
+    }
+
+    #[test]
+    fn recent_projects_come_latest_first_once_each_and_only_while_they_are_there() {
+        let path = file("recent");
+        let dir = path.parent().unwrap().to_path_buf();
+        let project = |name: &str| {
+            let store = moody_core::Store::create(&dir.join(name)).unwrap();
+            store.save(&moody_model::Project::new()).unwrap();
+            store.dir().to_path_buf()
+        };
+        let (a, b, gone) = (project("A"), project("B"), project("Gone"));
+        let mut machine = Machine::load(&path);
+        for opened in [&a, &gone, &b, &a] {
+            machine.opened(opened).unwrap();
+        }
+        let moved = dir.join("A moved");
+        std::fs::rename(&a, &moved).unwrap();
+        machine.moved(&a, &moved).unwrap();
+        std::fs::remove_dir_all(&gone).unwrap();
+        assert_eq!(Machine::load(&path).recent(), [moved, b]);
         let _ = std::fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
     }
 }

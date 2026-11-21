@@ -20,6 +20,7 @@ mod menus;
 pub mod midi_takes;
 mod mixer;
 mod palette;
+mod presets;
 mod project;
 mod ranges;
 mod reverse;

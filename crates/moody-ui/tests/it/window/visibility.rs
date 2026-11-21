@@ -230,7 +230,7 @@ fn what_is_hidden_and_the_set_shown_are_kept_with_the_project() {
     rig.app.session_mut().run("set.rename", serde_json::json!({ "set": "1", "name": "Pair" })).unwrap();
     select_rows(&mut rig, &[1]);
     rig.key(Key::H, CTRL);
-    rig.app.save();
+    rig.app.write();
     // The view is written once it has been still for a second.
     rig.wait(0.5);
     rig.wait(1.5);

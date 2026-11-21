@@ -146,15 +146,25 @@ pub fn default_helper() -> PathBuf {
     beside("moody-scan")
 }
 
-/// The helper program `name` beside the running binary, or one folder up from a test binary
-/// in `deps`; where there is neither, the path beside it all the same.
+/// The helper program `name` beside the running binary, or, for a test binary, in the
+/// profile folder above it; where there is neither, the path beside it all the same.
 pub(crate) fn beside(name: &str) -> PathBuf {
     let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let exe = std::env::current_exe().ok();
     let dir = exe.as_deref().and_then(Path::parent);
     let beside = dir.map(|d| d.join(&name));
-    let above = dir.filter(|d| d.ends_with("deps")).and_then(Path::parent).map(|d| d.join(&name));
+    let above = dir.and_then(profile_of_test).map(|d| d.join(&name));
     beside.iter().chain(above.iter()).find(|p| p.is_file()).cloned().or(beside).unwrap_or_else(|| name.into())
+}
+
+/// The profile folder (`target/debug`) of a test binary in `dir`: cargo puts them in its
+/// `deps`, or since 1.100 in `build/<package>/<hash>/out`.
+fn profile_of_test(dir: &Path) -> Option<&Path> {
+    if dir.ends_with("deps") {
+        return dir.parent();
+    }
+    let build = dir.ancestors().nth(3).filter(|_| dir.ends_with("out"))?;
+    build.ends_with("build").then(|| build.parent()).flatten()
 }
 
 /// What a binary is passed to scan one bundle when it serves as its own helper.

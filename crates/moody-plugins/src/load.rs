@@ -158,9 +158,8 @@ impl PluginLoad {
     /// Whether the load gives the plug-in the state it was started with: one in a helper.
     pub fn restores_state(&self) -> bool {
         #[cfg(target_os = "macos")]
-        if matches!(self.stage, Stage::Hosted(_)) {
-            return true;
-        }
+        return matches!(self.stage, Stage::Hosted(_));
+        #[cfg(not(target_os = "macos"))]
         false
     }
 

@@ -198,7 +198,7 @@ fn a_project_opened_from_its_folder_still_names_its_lanes_by_the_device_maps() {
     let (mut rig, row) = mapped(test);
     // A map of the user's own as well as Moody's.
     rig.write_config(test, "device-maps/amp.toml", "name = \"Amp\"\n\n[[controller]]\ncc = 12\nname = \"Gain\"\n");
-    rig.app.save();
+    rig.app.write();
     let document = rig.app.store().unwrap().document();
     drop(rig);
     // Moody started again on the project, with the same config folder.

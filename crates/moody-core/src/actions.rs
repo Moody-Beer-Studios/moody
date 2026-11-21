@@ -121,6 +121,7 @@ pub fn standard() -> Vec<ActionDef> {
     ];
     const CURSOR_BAR: &str = "Bar, counted from 1 as on the ruler; 0 is the bar of the cursor";
     const AT_BAR: &[Param] = &[Param::num("at_bar", CURSOR_BAR, Some(0.0))];
+    const TO_BAR: &[Param] = &[Param::text("bar", "A bar counted from 1 as on the ruler, or bar.beat: 17, 17.3", None)];
     const TEMPO: &[Param] = &[
         Param::num("bpm", "Quarter notes per minute", None),
         Param::num("at_bar", CURSOR_BAR, Some(0.0)),
@@ -284,6 +285,18 @@ pub fn standard() -> Vec<ActionDef> {
                 false => (tempo.bar_at_secs(cursor) + 1e-9).floor(),
             };
             t.view.cursor = tempo.bar_start_secs((snapped + bars).max(0.0) as u32);
+            Ok(())
+        }),
+        edit("cursor.to_bar", "Move cursor to bar", TIMELINE, TO_BAR, always, |t, a| {
+            let (bar, beat) = bar_and_beat(a.text("bar"))?;
+            let tempo = &t.project().props.tempo;
+            // A beat is the signature's own: an eighth in 6/8.
+            let beats = tempo.signature_at_bar(bar);
+            if beat >= beats.beats_per_bar {
+                return Err(Error::Refused(format!("bar {} has {} beats", bar + 1, beats.beats_per_bar)));
+            }
+            let quarters = tempo.beat_of_bar(bar) + beat as f64 * 4.0 / beats.beat_unit as f64;
+            t.view.cursor = tempo.secs_at(quarters).max(0.0);
             Ok(())
         }),
         edit("tempo.set", "Set tempo", TIMELINE, TEMPO, always, |t, a| {
@@ -639,6 +652,7 @@ pub fn standard() -> Vec<ActionDef> {
     actions.extend(crate::takes::actions());
     actions.extend(crate::crossfade::actions());
     actions.extend(crate::mix::actions());
+    actions.extend(crate::presets::actions());
     actions.extend(crate::automation::actions());
     actions.extend(crate::ripple::actions());
     actions.extend(crate::visibility::actions());
@@ -657,6 +671,7 @@ pub fn standard() -> Vec<ActionDef> {
             .chain(crate::ripple::ALSO)
             .chain(crate::groups::ALSO)
             .chain(crate::midi::ALSO)
+            .chain(crate::presets::ALSO)
             .chain(crate::warp::ALSO)
             .chain(crate::quantize::ALSO)
             .chain(crate::align::ALSO)
@@ -673,7 +688,8 @@ pub fn standard() -> Vec<ActionDef> {
 const ALSO: &[(&str, &str)] = &[
     ("edit.undo", "revert, step back"),
     ("edit.redo", "step forward, again"),
-    ("cursor.set", "go to, jump to, playhead, position"),
+    ("cursor.set", "go to time, jump to time, playhead, position, seconds"),
+    ("cursor.to_bar", "go to, goto, go to bar, jump to, locate, playhead, position, beat"),
     ("cursor.move_by", "nudge playhead, seek"),
     ("cursor.move_by_bars", "playhead, next bar, previous bar, jump"),
     ("cursor.to_range_start", "playhead, go to range, selection start, punch in"),
@@ -1183,6 +1199,19 @@ pub(crate) fn bar_arg(t: &Txn, args: &Args) -> Result<u32, Error> {
         Ok(bar as u32 - 1)
     } else {
         Err(Error::Refused("bars are counted in whole numbers from 1".into()))
+    }
+}
+
+/// A place typed as "17" or "17.3" (or "17 3", "17:3"), as a bar and a beat in it, both
+/// counted from 0.
+fn bar_and_beat(typed: &str) -> Result<(u32, u32), Error> {
+    let refused = || Error::Refused(format!("\"{typed}\" is not a bar or a bar.beat such as 17 or 17.3"));
+    let counted = |part: &str| part.parse::<u32>().ok().filter(|n| *n >= 1).map(|n| n - 1).ok_or_else(refused);
+    let parts: Vec<&str> = typed.split(['.', ':', ' ']).filter(|part| !part.is_empty()).collect();
+    match parts[..] {
+        [bar] => Ok((counted(bar)?, 0)),
+        [bar, beat] => Ok((counted(bar)?, counted(beat)?)),
+        _ => Err(refused()),
     }
 }
 

@@ -98,6 +98,14 @@ pub(crate) const SETTINGS: &[SettingDef] = &[
     ),
     setting!(
         "Files",
+        "start_with",
+        "A start without a project",
+        "What Moody opens when started without a project: a new idea, the project open last time, or the recent projects \
+         to choose from over a new idea",
+        one of &["idea", "last", "recent"], "idea"
+    ),
+    setting!(
+        "Files",
         "autosave_delay",
         "Autosave delay",
         "Seconds after the last change before the project is saved",

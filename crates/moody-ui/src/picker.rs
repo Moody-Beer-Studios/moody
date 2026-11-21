@@ -5,7 +5,7 @@
 use eframe::egui;
 use objc2::MainThreadMarker;
 use objc2::rc::Weak;
-use objc2_app_kit::{NSApplication, NSEvent, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSWindow};
+use objc2_app_kit::{NSApplication, NSEvent, NSModalResponse, NSModalResponseOK, NSOpenPanel, NSSavePanel, NSWindow};
 use objc2_foundation::{NSArray, NSString, NSURL};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -53,6 +53,54 @@ pub(crate) fn choose_files(
     #[allow(deprecated)]
     panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&types)));
     begin(ctx, panel, move |paths| into.borrow_mut().extend(paths))
+}
+
+/// Opens the chooser for a project: its folder or its document, in `start` when it is
+/// there. False when it cannot be opened here.
+pub(crate) fn choose_project(ctx: &egui::Context, start: &std::path::Path, into: Rc<RefCell<Option<PathBuf>>>) -> bool {
+    let Some(panel) = panel("Choose a project, its folder or its document", "Open", Some(start)) else { return false };
+    panel.setCanChooseFiles(true);
+    panel.setCanChooseDirectories(true);
+    let types = [NSString::from_str(moody_core::EXTENSION)];
+    // By extension, as `choose_files`; folders can be chosen all the same.
+    #[allow(deprecated)]
+    panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&types)));
+    begin(ctx, panel, move |mut paths| *into.borrow_mut() = Some(paths.remove(0)))
+}
+
+/// Asks where a new folder named `name` is to be, in `start` when it is there, `message`
+/// over it and `prompt` on its button; `into` gets the folder's path, which is not made.
+/// False when it cannot be opened here.
+pub(crate) fn choose_place(
+    ctx: &egui::Context,
+    message: &str,
+    prompt: &str,
+    name: &str,
+    start: &std::path::Path,
+    into: Rc<RefCell<Option<PathBuf>>>,
+) -> bool {
+    let Some(mtm) = MainThreadMarker::new() else { return false };
+    let panel = NSSavePanel::savePanel(mtm);
+    if start.is_dir() {
+        panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&NSString::from_str(&start.to_string_lossy()))));
+    }
+    panel.setCanCreateDirectories(true);
+    panel.setNameFieldStringValue(&NSString::from_str(name));
+    panel.setMessage(Some(&NSString::from_str(message)));
+    panel.setPrompt(Some(&NSString::from_str(prompt)));
+    let weak = Weak::from_retained(&panel);
+    let ctx = ctx.clone();
+    let handler = block2::RcBlock::new(move |response: NSModalResponse| {
+        if response == NSModalResponseOK
+            && let Some(panel) = weak.load()
+            && let Some(path) = panel.URL().and_then(|url| url.path())
+        {
+            *into.borrow_mut() = Some(PathBuf::from(path.to_string()));
+        }
+        ctx.request_repaint();
+    });
+    panel.beginWithCompletionHandler(&handler);
+    true
 }
 
 fn panel(message: &str, prompt: &str, start: Option<&std::path::Path>) -> Option<objc2::rc::Retained<NSOpenPanel>> {

@@ -900,7 +900,7 @@ fn the_height_of_the_tempo_lane_comes_back_when_the_project_is_reopened() {
     let mut rig = Rig::with_tracks("tempo-height-reopen", &["a"]);
     rig.drag(rig.tempo_grip(), rig.tempo_grip() + vec2(0.0, 36.0), NONE);
     let tall = rig.app.layout().tempo.height();
-    rig.app.save();
+    rig.app.write();
     rig.wait(0.5);
     rig.wait(1.5);
     let store = rig.app.store().unwrap().clone();

@@ -446,7 +446,9 @@ impl App {
     fn press_track_header(&mut self, f: &Frame, p: Pos2) {
         let (lanes, rows, mods) = (f.lanes, &f.rows, f.mods);
         let row = f.track_at(self, p).and_then(|track| rows.iter().position(|r| r.0 == track));
-        let Some((row, head)) = row.and_then(|row| Some((row, self.header_at(lanes, row)?))) else { return };
+        let Some((row, head)) = row.and_then(|row| Some((row, self.header_at(lanes, row)?))) else {
+            return self.click_below(f, p);
+        };
         let track = head.track;
         // The pan is its own whatever is held: ⇧ makes its drag finer, as on the strip.
         if head.pan.is_some_and(|r| r.contains(p)) {

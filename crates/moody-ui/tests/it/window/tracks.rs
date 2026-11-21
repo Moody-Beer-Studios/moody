@@ -579,7 +579,7 @@ fn the_heights_of_tracks_come_back_when_the_project_is_reopened() {
     let mut rig = Rig::with_tracks("height-reopen", &["a", "b"]);
     let default = rig.app.layout().track_h;
     rig.drag(rig.grip(1), rig.grip(1) + vec2(0.0, 36.0), NONE);
-    rig.app.save();
+    rig.app.write();
     rig.wait(0.5);
     rig.wait(1.5);
     let store = rig.app.store().unwrap().clone();
@@ -812,4 +812,43 @@ fn a_selected_block_has_an_items_handles_and_the_tools_work_through_it() {
     rig.drag(rig.at(1.0, 0, 0.6), rig.at(2.0, 0, 0.6), NONE);
     assert_eq!(rig.app.session().view().range, Some((1.0, 2.0)));
     assert_eq!(rig.selected_track_ids().len(), 3);
+}
+
+/// The tracks' names without the "<test>-" that `Rig::with_tracks` puts before them.
+fn below_names(rig: &Rig, test: &str) -> Vec<String> {
+    let prefix = format!("{test}-");
+    rig.track_names().into_iter().map(|n| n.strip_prefix(&prefix).map_or(n.clone(), str::to_string)).collect()
+}
+
+#[test]
+fn a_double_click_under_the_last_track_adds_one_at_the_bottom() {
+    let test = "below-double";
+    let mut rig = Rig::with_tracks(test, &["Kick", "Bass"]);
+    // With the first selected, a new track would go under it; this one goes last.
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.click(rig.empty_lanes(), NONE);
+    assert_eq!(below_names(&rig, test), ["Kick", "Bass"], "one click adds nothing");
+    rig.wait(1.0);
+    rig.double_click(rig.empty_lanes());
+    assert_eq!(below_names(&rig, test), ["Kick", "Bass", "Track 3"]);
+    assert_eq!(rig.selected_track_ids(), [rig.track_ids()[2]]);
+    rig.key(Key::Z, CMD);
+    assert_eq!(below_names(&rig, test), ["Kick", "Bass"], "one undo step");
+
+    // In the headers' column too.
+    rig.wait(1.0);
+    rig.double_click(rig.header(2, 0.5));
+    assert_eq!(below_names(&rig, test), ["Kick", "Bass", "Track 3"]);
+}
+
+#[test]
+fn a_double_click_on_a_track_or_two_clicks_apart_adds_none() {
+    let test = "below-not";
+    let mut rig = Rig::with_tracks(test, &["Kick"]);
+    rig.double_click(rig.at(20.0, 0, 0.5));
+    rig.double_click(rig.header(0, 0.5));
+    rig.click(rig.empty_lanes(), NONE);
+    rig.wait(1.0);
+    rig.click(rig.empty_lanes(), NONE);
+    assert_eq!(below_names(&rig, test), ["Kick"]);
 }

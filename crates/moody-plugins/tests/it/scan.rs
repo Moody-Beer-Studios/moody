@@ -10,7 +10,7 @@ use moody_plugins::{Outcome, PluginFormat, Scan, ScanConfig, ScanReport, load_ca
 fn config(dirs: Vec<PathBuf>, cache: &std::path::Path) -> ScanConfig {
     let mut config = ScanConfig::new(dirs, cache);
     config.helper = env!("CARGO_BIN_EXE_moody-scan").into();
-    // Not the app's own `--moody-scan`, which `new` asks for where no helper is beside it.
+    // `moody-scan` scans what it is given; only a binary serving as its own helper is told to.
     config.helper_args.clear();
     // Long enough that only a bundle that hangs runs into it, however busy the machine
     // (at 3 s the bundle that crashes, or the good one, was now and then said to hang).
