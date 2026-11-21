@@ -51,10 +51,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS, os: macos-15 }
-          - { name: Windows, os: windows-latest }
+          - { name: macOS, id: macos, os: macos-15 }
+          - { name: Windows, id: windows, os: windows-latest }
           # The oldest Ubuntu supported: its glibc (2.35) is the least the binary asks for.
-          - { name: Linux, os: ubuntu-22.04 }
+          - { name: Linux, id: linux-x86_64, os: ubuntu-22.04 }
+          # Built on ARM, not cross-compiled: Asahi Linux on Apple silicon, Raspberry Pi OS.
+          - { name: Linux ARM, id: linux-aarch64, os: ubuntu-22.04-arm }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -109,7 +111,7 @@ jobs:
 
       - uses: actions/upload-artifact@v5
         with:
-          name: moody-${{ needs.version.outputs.version }}-${{ matrix.name }}
+          name: moody-${{ needs.version.outputs.version }}-${{ matrix.id }}
           path: dist/
           if-no-files-found: error
           retention-days: 14

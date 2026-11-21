@@ -7,7 +7,8 @@ that the workflow runs and that also runs by hand on that platform.
 |---|---|---|
 | macOS 11+, Apple silicon and Intel | `Moody-X.Y.Z-macos-universal.dmg` | Developer ID, notarised and stapled, when the secrets below are set |
 | Windows 10+, x64 | `Moody-X.Y.Z-windows-x64-setup.exe`, `Moody-X.Y.Z-windows-x64.zip` | no |
-| Linux x86_64, glibc 2.35+ (Ubuntu 22.04, Debian 12 and newer) | `moody_X.Y.Z_amd64.deb`, `moody-X.Y.Z-linux-x86_64.tar.gz` | no (checksums) |
+| Linux x86_64, glibc 2.35+ (Ubuntu 22.04, Debian 12, Arch and newer) | `moody_X.Y.Z_amd64.deb`, `moody-X.Y.Z-linux-x86_64.tar.gz` | no (checksums) |
+| Linux ARM64, glibc 2.35+ (Asahi Linux, Raspberry Pi OS 12) | `moody_X.Y.Z_arm64.deb`, `moody-X.Y.Z-linux-aarch64.tar.gz` | no (checksums) |
 
 ## Making a release
 
@@ -52,11 +53,14 @@ loads in a build from `cargo run` but not in the signed app points at those enti
   so for every new app, signed or not, until enough people have run it; a certificate only
   names the publisher. When the repository is public, SignPath Foundation signs open-source
   projects for free; it is a step in `packaging/windows/package.sh` before the `.zip`.
-- **Linux**: `sudo apt install ./moody_X.Y.Z_amd64.deb`, or unpack the `.tar.gz` and run
-  `bin/moody`. Both need ALSA (`libasound2`) and a desktop with Vulkan or OpenGL.
+- **Linux**: `sudo apt install ./moody_X.Y.Z_amd64.deb` on Debian and Ubuntu. Elsewhere (Arch,
+  Fedora) the `.tar.gz` unpacks into `~/.local`, menu entry and icon included:
+  `tar -xzf moody-X.Y.Z-linux-aarch64.tar.gz --strip-components=1 -C ~/.local`, then
+  `moody` (with `~/.local/bin` on the PATH). Both need ALSA (`libasound2`, `alsa-lib`; through
+  PipeWire, `pipewire-alsa`) and a desktop with Vulkan or OpenGL.
 
 ## Not yet
 
 - An icon: `packaging/moody.svg` is a placeholder, and the macOS and Windows builds have none.
-- Linux on ARM, an AppImage or Flatpak, and Windows on ARM.
+- An AppImage or Flatpak, a package for Arch, and Windows on ARM.
 - Notice of updates in the app.
