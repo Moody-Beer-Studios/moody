@@ -304,7 +304,7 @@ impl Store {
             }
             fs::remove_dir_all(&self.dir).map_err(io(&self.dir))?;
         }
-        let store = Store { dir: fs::canonicalize(to).map_err(io(to))? };
+        let store = Store { dir: canonical(to).map_err(io(to))? };
         let moved = store.dir.join(document.file_name().unwrap_or_default());
         if moved != store.document() {
             fs::rename(&moved, store.document()).map_err(io(&moved))?;
