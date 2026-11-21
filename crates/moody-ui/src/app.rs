@@ -62,7 +62,7 @@ pub(crate) struct LiveWave {
     pub track: TrackId,
     /// Which recording of the engine this is; another one means the bins are not these.
     recording: u64,
-    /// Where the take's first frame is on the timeline, once known.
+    /// Where the take's first frame is on the timeline.
     pub start: Option<f64>,
     /// Per channel of the take, bins of `LIVE_BINS_PER_SECOND` from `start`.
     pub channels: Vec<Vec<(f32, f32)>>,
@@ -918,6 +918,9 @@ impl App {
     /// Fetches the bins the recording has written since the last frame.
     fn read_live(&mut self) {
         let Some(recording) = &self.recording else { return };
+        // Until the engine places the take (and when it cannot, its clocks disagreeing), the
+        // waveform is where the take will go then: where the transport started.
+        let fallback = recording.punch.start;
         let have = self.live.iter().map(LiveWave::bins).min().unwrap_or(0);
         let takes = self.engine.live_takes(have);
         if takes.len() != recording.tracks.len() {
@@ -934,7 +937,7 @@ impl App {
                 self.live.push(LiveWave {
                     track: *track,
                     recording: take.recording,
-                    start: take.start,
+                    start: take.start.or(Some(fallback)),
                     channels: vec![Vec::new(); take.channels.len()],
                     ended: None,
                 });
@@ -943,7 +946,7 @@ impl App {
         for (wave, take) in self.live.iter_mut().zip(takes) {
             // Round a loop the bins are placed as the pass being played has them.
             let pass = take.passes.last().map(|(frame, pos)| pos - *frame as f64 / take.rate.max(1) as f64);
-            wave.start = pass.or(take.start);
+            wave.start = pass.or(take.start).or(Some(fallback));
             wave.channels.resize(take.channels.len(), Vec::new());
             for (mine, new) in wave.channels.iter_mut().zip(take.channels) {
                 // Only whole runs of bins are added; if the engine's do not follow ours, start over.

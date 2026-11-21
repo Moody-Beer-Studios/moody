@@ -15,6 +15,10 @@ on:
         description: Also run on macOS
         type: boolean
         default: false
+      debug:
+        description: Run the tests unoptimised, with full debug info (tools/debug.toml)
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -46,7 +50,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7.0.1
 
       # ALSA for cpal and midir; Mesa's software Vulkan (lavapipe) for the rig's offscreen
       # frames. Windows draws through WARP, which every Windows has.
@@ -62,18 +66,19 @@ jobs:
           rustup default stable
           rustc --version
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
-          key: check
+          # The unoptimised dependencies are another build, kept apart.
+          key: check${{ inputs.debug && '-debug' || '' }}
           # A red run still builds the dependencies, which the next run need not.
           cache-on-failure: true
 
       - name: tools/check.sh
-        run: tools/check.sh
+        run: tools/check.sh ${{ inputs.debug && '--debug' || '' }}
 
       - name: Keep what the failure left
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: check-${{ matrix.name || 'macOS' }}
           path: |

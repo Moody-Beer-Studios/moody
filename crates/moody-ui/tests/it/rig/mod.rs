@@ -128,7 +128,8 @@ impl Rig {
         Self::open_full(test, paths, keymap, settings, device, None)
     }
 
-    fn open_full(
+    /// As `open_on`, on simulated devices standing for `devices` when given.
+    pub fn open_full(
         test: &str,
         paths: Vec<PathBuf>,
         keymap: Option<&str>,

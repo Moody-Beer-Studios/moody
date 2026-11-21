@@ -53,16 +53,24 @@ pub struct SimSpec {
     pub opens: bool,
     /// The rate its input runs at: `RATE` unless `input_at` says otherwise.
     pub input_rate: u32,
+    /// How far its input's stamps are behind the output's, in nanoseconds.
+    pub input_behind_ns: u64,
 }
 
 impl SimSpec {
     pub fn new(name: &str, outputs: u16, inputs: u16) -> Self {
-        Self { name: name.into(), outputs, inputs, opens: true, input_rate: RATE }
+        Self { name: name.into(), outputs, inputs, opens: true, input_rate: RATE, input_behind_ns: 0 }
     }
 
     /// With its input at `rate`, while the output stays at `RATE`.
     pub fn input_at(self, rate: u32) -> Self {
         Self { input_rate: rate.max(1), ..self }
+    }
+
+    /// With its input stamped on a clock of its own, `secs` behind the output's, as ALSA's
+    /// streams each count from their own start.
+    pub fn input_clock_behind(self, secs: f64) -> Self {
+        Self { input_behind_ns: (secs.max(0.0) * 1e9) as u64, ..self }
     }
 
     /// A device that is listed but fails whenever it is opened.
@@ -131,6 +139,8 @@ struct Core {
     inputs: usize,
     /// The rate of the input open now; the output's is `RATE`.
     input_rate: u32,
+    /// How far the input's stamps are behind the output's.
+    input_behind_ns: u64,
     stats: Arc<Stats>,
     /// Unplugged: no more callbacks until the device is started again.
     gone: Arc<AtomicBool>,
@@ -154,6 +164,7 @@ impl Core {
             outputs,
             inputs,
             input_rate: RATE,
+            input_behind_ns: 0,
             stats,
             gone,
             input_gone,
@@ -172,10 +183,12 @@ impl Core {
         }
         let Some(processor) = &mut self.processor else { return false };
         // What was played on the MIDI ports before this buffer comes in now.
-        self.midi.release(self.clock, ns);
+        // An input on a clock of its own: the output's (and MIDI's) runs ahead of it.
+        let behind = self.input_behind_ns;
+        self.midi.release(self.clock, |frame| ns(frame) + behind);
         let at = ns(self.clock);
         let started = Instant::now();
-        processor.stamp(at, OUTPUT_LATENCY_NS);
+        processor.stamp(at + behind, OUTPUT_LATENCY_NS);
         processor.process(&mut self.out[..frames * self.outputs], self.outputs);
         self.stats.count(frames as u64, started.elapsed().as_nanos() as u64);
         self.midi.take_out();
@@ -203,7 +216,8 @@ impl Core {
         true
     }
 
-    fn set_feed(&mut self, feed: Option<Feed>, inputs: usize, rate: u32) {
+    fn set_feed(&mut self, feed: Option<Feed>, inputs: usize, rate: u32, behind_ns: u64) {
+        self.input_behind_ns = behind_ns;
         if (inputs, rate) != (self.inputs, self.input_rate) {
             self.inputs = inputs;
             self.input_rate = rate;
@@ -221,8 +235,8 @@ impl Core {
 }
 
 enum ToThread {
-    /// The feed, with the channels and the rate of its input.
-    Feed(Option<Feed>, usize, u32),
+    /// The feed, with the channels, the rate and the clock of its input.
+    Feed(Option<Feed>, usize, u32, u64),
     Stop,
 }
 
@@ -245,7 +259,7 @@ fn run(mut core: Box<Core>, inbox: mpsc::Receiver<ToThread>) -> Box<Core> {
         loop {
             match inbox.try_recv() {
                 // Made off the audio thread, as a real device's buffers are.
-                Ok(ToThread::Feed(feed, inputs, rate)) => core.set_feed(feed, inputs, rate),
+                Ok(ToThread::Feed(feed, inputs, rate, behind)) => core.set_feed(feed, inputs, rate, behind),
                 Ok(ToThread::Stop) | Err(mpsc::TryRecvError::Disconnected) => return core,
                 Err(mpsc::TryRecvError::Empty) => break,
             }
@@ -403,11 +417,12 @@ impl SimDevice {
         }
         let inputs = spec.as_ref().map_or(INPUTS, |s| s.inputs.max(1)) as usize;
         let rate = spec.as_ref().map_or(RATE, |s| s.input_rate);
+        let behind = spec.as_ref().map_or(0, |s| s.input_behind_ns);
         self.input_on = spec;
         match &mut self.state {
-            State::Here(core) => core.set_feed(feed, inputs, rate),
+            State::Here(core) => core.set_feed(feed, inputs, rate, behind),
             State::Away { tx, .. } => {
-                let _ = tx.send(ToThread::Feed(feed, inputs, rate));
+                let _ = tx.send(ToThread::Feed(feed, inputs, rate, behind));
             }
             State::Moving => {}
         }
