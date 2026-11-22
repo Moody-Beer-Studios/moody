@@ -191,6 +191,7 @@ fn builtin() -> Vec<Bind> {
         // The system's own key for it on macOS; F11 where that is the custom.
         (if cfg!(target_os = "macos") { "cmd+ctrl+f" } else { "f11" }, "view.toggle_full_screen", Value::Null),
         ("cmd+3", "render.panel", Value::Null),
+        ("cmd+4", "arrangement.panel", Value::Null),
         ("t", "lanes.toggle_all", Value::Null),
         ("a", "automation.toggle", Value::Null),
         ("s", "item.split_at_cursor", Value::Null),

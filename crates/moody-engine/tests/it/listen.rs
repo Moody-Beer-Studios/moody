@@ -232,3 +232,34 @@ fn a_start_where_an_item_begins_keeps_its_attack() {
     let own = (0.0015 * RATE as f64) as usize;
     assert!(x[first + own..].iter().all(|s| (*s - 0.5).abs() < 1e-4), "at its level after its own edge: {}", x[first + own]);
 }
+
+#[test]
+fn a_jump_of_an_arrangement_is_a_short_fade_out_and_in_and_its_end_is_silence() {
+    // A steady sine, and a route that leaves it off a zero crossing: 0.5 to 1.001 s, then
+    // 2 to 2.5 s. What an arrangement's jump does to a sound held across it.
+    let mut doc = Doc::of(sine(4.0));
+    doc.track(None, true, |_| {});
+    let mut engine = doc.engine();
+    engine.set_route(Some(vec![(0.5, 1.001), (2.0, 2.5)]));
+    engine.seek(0.5);
+    engine.play();
+    let heard = engine.advance_heard(1.5);
+    hear("listen-arrangement", "jump", &heard, RATE);
+    let x = mono(&heard);
+    let jump = (0.501 * RATE as f64) as usize;
+    let around = &x[jump - 4_800..jump + 4_800];
+
+    // The same cut with no fades, to hear and to see what was avoided.
+    let whole = sine(4.0);
+    let (a, b) = (RATE as usize / 2, (1.001 * RATE as f64) as usize);
+    let hard: Vec<f32> = whole[a..b].iter().chain(&whole[2 * RATE as usize..2 * RATE as usize + a]).copied().collect();
+    hear("listen-arrangement", "jump-hard", &hard.iter().flat_map(|s| [*s; 2]).collect::<Vec<f32>>(), RATE);
+    let hard_around = &hard[jump - 4_800..jump + 4_800];
+    let (soft_db, hard_db) = (splatter_db(around, RATE, ABOVE), splatter_db(hard_around, RATE, ABOVE));
+    assert!(soft_db < hard_db - 6.0, "the jump is no softer than a hard cut: {soft_db:.1} dB against {hard_db:.1} dB");
+    // Either side of it the sine is at its level, and after the last stretch nothing sounds.
+    assert!((rms_db(&x[jump - 9_600..jump - 4_800]) - rms_db(&x[jump + 4_800..jump + 9_600])).abs() < 0.1);
+    let end = (1.001 * RATE as f64) as usize + 100;
+    assert!(x[end..].iter().all(|s| s.abs() < 1e-4), "something sounds after the end of the arrangement");
+    assert!(!engine.playing());
+}

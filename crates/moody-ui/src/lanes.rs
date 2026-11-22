@@ -1148,13 +1148,26 @@ impl App {
                     theme.text,
                 );
             } else {
-                clip.rect_filled(*r, 3.0, tint(colour, if selected { 0.5 } else { 0.3 }, theme.lane));
+                // With an arrangement chosen a section says where it plays in it ("2·3"),
+                // and one it leaves out is pale.
+                let places = self.entry_places(section.id);
+                let out = places.as_ref().is_some_and(|p| p.is_empty());
+                let fill = if selected { 0.5 } else { 0.3 } * if out { 0.4 } else { 1.0 };
+                clip.rect_filled(*r, 3.0, tint(colour, fill, theme.lane));
                 clip.rect_filled(Rect::from_min_size(r.min, vec2(2.0, r.height())), 1.0, tint(colour, 1.0, theme.lane));
                 if selected {
                     clip.rect_stroke(*r, 3.0, Stroke::new(1.0, theme.accent), StrokeKind::Inside);
                 }
                 let at = pos2(r.left().max(sections.left()) + 6.0, r.center().y);
-                clip.with_clip_rect(*r).text(at, Align2::LEFT_CENTER, &section.name, FontId::proportional(11.0), theme.text);
+                let ink = if out { theme.dim } else { theme.text };
+                let name = clip.with_clip_rect(*r).text(at, Align2::LEFT_CENTER, &section.name, FontId::proportional(11.0), ink);
+                if let Some(places) = places.filter(|p| !p.is_empty()) {
+                    // After the name, where there is room for it.
+                    let at = pos2(name.right() + 8.0, r.center().y);
+                    if at.x + mono_width(&places) + 4.0 <= r.right() {
+                        clip.with_clip_rect(*r).text(at, Align2::LEFT_CENTER, &places, FontId::monospace(10.0), theme.dim);
+                    }
+                }
             }
             if let (Some(e), Some(field_rect)) = (editing_this, self.edit_rect(lanes, Pick::Section(section.id))) {
                 field(&clip, field_rect, &e.text, FontId::proportional(11.0));

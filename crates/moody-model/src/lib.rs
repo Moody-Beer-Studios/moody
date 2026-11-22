@@ -1,6 +1,7 @@
 //! Moody's document model: the types a project is made of, their ids, the primitive edits
 //! that change them, and the text format they are stored in. No audio, no UI, no I/O.
 
+mod arrangement;
 pub mod automation;
 mod click;
 pub mod devicemap;
@@ -23,13 +24,14 @@ mod tempo;
 mod visibility;
 pub mod warp;
 
+pub use arrangement::{Arrangement, Entry, Leg, MAX_REPEATS};
 pub use automation::{
     AutoLane, AutoMode, AutoOwner, AutoPoint, AutoTarget, Automation, FADER_FLOOR_DB, FADER_TOP_DB, Law, fader_db, fader_pos,
 };
 pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
 pub use devicemap::{Controller, ControllerKind, DeviceMap, ProgramName};
 pub use groups::{EditGroup, Grouped};
-pub use id::{AutoId, FxId, GroupId, ItemId, LaneId, SectionId, SendId, SetId, SourceId, TrackId};
+pub use id::{ArrangementId, AutoId, FxId, GroupId, ItemId, LaneId, SectionId, SendId, SetId, SourceId, TrackId};
 pub use key::{Key, KeyChange, Scale, key_at_bar, set_key};
 pub use lanes::{Crossfade, OVERLAP_MIN, PUNCH_FADE, Piece};
 pub use midi::{Clip, Control, ControlKind, Midi, MidiIn, MidiOut, Note, PPQ};

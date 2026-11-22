@@ -330,6 +330,13 @@ pub struct App {
     /// Whether the range is looped, and the loop the engine was last given.
     looping: bool,
     loop_sent: Option<(f64, f64)>,
+    /// The stretches of the arrangement chosen that the engine was last given (O-4).
+    route_sent: Option<Vec<(f64, f64)>>,
+    /// Whether the engine has been heard playing since playback was asked for: once it
+    /// has, its stopping by itself is the end of the arrangement.
+    engine_played: bool,
+    /// The entry of the arrangement being played, counted from 0.
+    pub(crate) entry_now: Option<usize>,
     pub(crate) input_menu: Option<InputMenu>,
     pub(crate) rename: Option<Rename>,
     /// The Sections and Tempo lanes: what is picked, dragged or being typed into.
@@ -453,6 +460,7 @@ pub struct App {
     /// The flatten under way (C-5), while its files are rendered and read.
     pub(crate) flatten: Option<crate::flatten::Flattening>,
     pub(crate) click: crate::clickedit::ClickPanel,
+    pub(crate) arrangement_panel: crate::arrpanel::ArrangementPanel,
     /// The MIDI editor: the item it edits, its view, its gesture and the drum maps (`editor/`).
     pub(crate) editor: crate::editor::EditorPanel,
     /// The Media panel, with what is offline and the relink or collect running.
@@ -561,6 +569,9 @@ impl App {
             recording: None,
             looping: false,
             loop_sent: None,
+            route_sent: None,
+            engine_played: false,
+            entry_now: None,
             input_menu: None,
             rename: None,
             lane: Lanes::default(),
@@ -579,6 +590,7 @@ impl App {
             inplace: Default::default(),
             flatten: None,
             click: Default::default(),
+            arrangement_panel: Default::default(),
             editor: Default::default(),
             files: Default::default(),
             projects: Default::default(),
@@ -807,10 +819,65 @@ impl App {
             self.message = WAITING.into();
         } else {
             self.play_origin = Some(self.cursor());
-            self.seek(self.cursor());
+            // An arrangement plays from the playhead when it is in one of its sections,
+            // else from its first. Round a loop the timeline plays as it lies.
+            self.sync_route();
+            let from = self.arrangement_start(self.cursor()).filter(|_| self.route_sent.is_some()).unwrap_or(self.cursor());
+            self.session.view_mut().cursor = from;
+            let sections = &self.session.project().props.sections;
+            let played = self.arrangement().map(|a| a.played(sections)).unwrap_or_default();
+            self.entry_now = played.iter().position(|s| from >= s.start - 1e-9 && from < s.end());
+            self.seek(from);
+            // The first stretch that holds the place, whichever the transport stood in.
+            let leg = self.legs().iter().position(|l| from >= l.start - 1e-9 && from < l.end - 1e-9);
+            if let Some(leg) = leg.filter(|_| self.route_sent.is_some()) {
+                self.engine.seek_leg(leg, from);
+            }
             self.engine.play();
             self.playing = true;
+            self.engine_played = false;
             self.follow = true;
+        }
+    }
+
+    /// Gives the engine the stretches of the arrangement chosen, or none: while a take is
+    /// made and round a loop the timeline plays as it lies.
+    fn sync_route(&mut self) {
+        let legs: Vec<(f64, f64)> = self.legs().iter().map(|l| (l.start, l.end)).collect();
+        let wanted = Some(legs).filter(|l| !l.is_empty() && self.recording.is_none() && !self.loop_on());
+        if wanted != self.route_sent {
+            self.engine.set_route(wanted.clone());
+            self.route_sent = wanted;
+        }
+    }
+
+    /// Whether the range is looped: then the timeline plays as it lies, round it.
+    pub(crate) fn loop_on(&self) -> bool {
+        self.looping && self.session.view().range.is_some()
+    }
+
+    /// Follows an arrangement as it plays: which entry it is in, by the stretch the engine
+    /// says it is in, and its end, where the engine stops by itself and the window stops
+    /// as Space would.
+    fn follow_route(&mut self) {
+        if !self.playing || self.route_sent.is_none() {
+            self.entry_now = None;
+            return;
+        }
+        let project = self.session.project();
+        let played = self.arrangement().map(|a| a.played(&project.props.sections)).unwrap_or_default();
+        let legs = self.legs();
+        let cursor = self.cursor();
+        if let Some(n) = self.engine.leg().filter(|n| *n < legs.len()) {
+            // Of the entries that make up the stretch, the one the playhead is in.
+            let until = legs.get(n + 1).map_or(played.len(), |next| next.entry);
+            let holds = |e: &usize| played.get(*e).is_some_and(|s| cursor >= s.start - 1e-9 && cursor < s.end());
+            self.entry_now = (legs[n].entry..until).find(holds).or(self.entry_now);
+        }
+        let engine = self.engine.playing();
+        self.engine_played |= engine;
+        if self.engine_played && !engine && self.recording.is_none() {
+            self.stop(self.settings.text("stop_returns") != "off");
         }
     }
 
@@ -1609,8 +1676,10 @@ impl App {
                 ids.iter().copied().filter(|id| project.track(*id).is_some()).collect()
             };
             let (hidden, folded) = (known(&view.hidden), known(&view.folded));
+            let arrangement = view.arrangement.filter(|id| project.props.arrangements.iter().any(|a| a.id == *id));
             let shown = self.session.view_mut();
             (shown.hidden, shown.folded, shown.set) = (hidden, folded, view.set);
+            shown.arrangement = arrangement;
             (shown.range, shown.range_off) = (view.range, view.range_off);
             self.looping = view.looping && view.range.is_some();
         }
@@ -1639,6 +1708,7 @@ impl App {
             hidden: self.session.view().hidden.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
             folded: self.session.view().folded.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
             set: self.session.view().set,
+            arrangement: self.session.view().arrangement,
             range: self.session.view().range,
             range_off: self.session.view().range_off,
             looping: self.looping,
@@ -1989,6 +2059,7 @@ impl App {
             "item.flatten" => self.start_flatten(),
             "tempo.tap" => self.tap_tempo(self.window_time),
             "click.panel" => self.toggle_click_panel(),
+            "arrangement.panel" => self.toggle_lower(crate::panel::Lower::Arrangement),
             "view.zoom_in" => self.zoom_step(1.25, false),
             "view.zoom_out" => self.zoom_step(0.8, false),
             "view.zoom_tracks_in" => self.zoom_step(1.25, true),
@@ -2058,7 +2129,7 @@ impl App {
             self.press = Press::None;
             self.mixer.press = crate::mixer::MixPress::None;
             self.editor_escape();
-        } else if self.zone_grip_escape() || self.mixer_escape() || self.editor_escape() {
+        } else if self.zone_grip_escape() || self.arrangement_escape() || self.mixer_escape() || self.editor_escape() {
         } else if matches!(self.press, Press::Header { .. } | Press::Pan { .. }) {
             self.press = Press::None;
         } else if let Press::Grip { before, .. } = &self.press {
@@ -2452,6 +2523,7 @@ impl App {
             self.engine.set_loop(wanted);
             self.loop_sent = wanted;
         }
+        self.sync_route();
         let audition = self.session.view().audition;
         if audition != self.takes.audition_sent {
             self.engine.set_audition(audition);
@@ -2498,6 +2570,7 @@ impl App {
             }
             let shown = self.heard.0 + now.duration_since(self.heard.1).as_secs_f64().min(0.05);
             self.session.view_mut().cursor = shown;
+            self.follow_route();
             ctx.request_repaint();
         } else if self.playing {
             ctx.request_repaint();
@@ -2592,6 +2665,7 @@ impl App {
             let (bar, whole) = (signature.bar_beats(), 4.0);
             let snap = if grid < bar { format!("1/{:.0}", whole / grid) } else { format!("{:.0} bar", grid / bar) };
             let looped = if self.looping { " · loop" } else { "" };
+            let arranged = self.arrangement_status().map_or(String::new(), |a| format!(" · plays {a}"));
             // The tempo is tapped on: a press is a tap, as the beat is where the finger lands.
             self.window_time = ui.input(|i| i.time);
             let bpm = egui::RichText::new(format!("{:.0} bpm", tempo.bpm_at(beat))).color(self.theme.dim).monospace().size(11.0);
@@ -2600,7 +2674,7 @@ impl App {
             if tap.contains_pointer() && ui.input(|i| i.pointer.primary_pressed()) {
                 self.tap_tempo(self.window_time);
             }
-            let info = format!("· {}/{} · snap {snap}{looped}", signature.beats_per_bar, signature.beat_unit);
+            let info = format!("· {}/{} · snap {snap}{looped}{arranged}", signature.beats_per_bar, signature.beat_unit);
             ui.label(egui::RichText::new(info).color(self.theme.dim).monospace().size(11.0));
         });
     }

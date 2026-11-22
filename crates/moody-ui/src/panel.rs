@@ -25,10 +25,12 @@ pub(crate) enum Lower {
     Media,
     /// The MIDI editor: piano roll or drum grid (`editor/`).
     Editor,
+    /// The Arrangement panel (`arrpanel.rs`).
+    Arrangement,
 }
 
 impl Lower {
-    pub const ALL: [Lower; 5] = [Lower::Mixer, Lower::Render, Lower::Click, Lower::Media, Lower::Editor];
+    pub const ALL: [Lower; 6] = [Lower::Mixer, Lower::Render, Lower::Click, Lower::Media, Lower::Editor, Lower::Arrangement];
 
     /// As the view file keeps it.
     pub fn name(self) -> &'static str {
@@ -38,6 +40,7 @@ impl Lower {
             Lower::Click => "click",
             Lower::Media => "media",
             Lower::Editor => "editor",
+            Lower::Arrangement => "arrangement",
         }
     }
 
@@ -289,6 +292,7 @@ impl App {
             Lower::Click => self.click_panel(ui, &painter, zone),
             Lower::Media => self.media_panel(ui, &painter, zone),
             Lower::Editor => self.editor_panel(ui, &painter, zone),
+            Lower::Arrangement => self.arrangement_panel(ui, &painter, zone),
         }
     }
 }

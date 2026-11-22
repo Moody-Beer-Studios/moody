@@ -1,6 +1,6 @@
 //! Headless checks of the engine: no audio device is opened.
 
-use moody_engine::{Audio, Cmd, KernelCache, Media, Plan, Processor, Quality, compile, compile_auditioning, render};
+use moody_engine::{Audio, Cmd, KernelCache, Media, Plan, Processor, Quality, Route, compile, compile_auditioning, render};
 use moody_model::*;
 use std::f64::consts::TAU;
 use std::sync::Arc;
@@ -294,6 +294,100 @@ fn a_loop_repeats_on_the_exact_sample() {
     control.send(Cmd::Seek(2.0));
     processor.process(&mut out[..48_000 * 2], 2);
     assert!(approx(out[2 * 47_999], 2.0 + 47_999.0 / 48_000.0));
+}
+
+/// Plays `secs` in blocks of an odd size, so that jumps fall inside a block.
+fn run(processor: &mut Processor, secs: f64) -> Vec<f32> {
+    let mut out = vec![0.0f32; (48_000.0 * secs) as usize * 2];
+    for block in out.chunks_mut(333 * 2) {
+        processor.process(block, 2);
+    }
+    out.chunks(2).map(|f| f[0]).collect()
+}
+
+/// Checks that `out` is the clock's `from` seconds on, but for `edge` frames at each end,
+/// which a jump's fades soften: there it is no louder than the clock.
+fn plays(out: &[f32], from: f64, what: &str) {
+    let edge = 80;
+    for (i, x) in out.iter().enumerate() {
+        let expected = from + i as f64 / 48_000.0;
+        match i < edge || i + edge >= out.len() {
+            true => assert!((*x as f64) < expected + 1e-5 && *x >= 0.0, "{what}, frame {i}: {x} is over {expected}"),
+            false => assert!((*x as f64 - expected).abs() < 1e-5, "{what}, frame {i}: expected {expected}, got {x}"),
+        }
+    }
+}
+
+#[test]
+fn a_route_plays_its_stretches_one_after_another_and_stops_after_the_last() {
+    let mut rig = Rig::new();
+    clock(&mut rig);
+    let (mut processor, mut control) = Processor::new(rig.plan(48_000, Quality::Realtime));
+    control.send(Cmd::Route(Some(Box::new(Route(vec![(1.0, 1.5), (3.0, 3.25), (0.5, 1.0)])))));
+    control.send(Cmd::Seek(1.0));
+    control.send(Cmd::Play);
+    let out = run(&mut processor, 2.0);
+    plays(&out[..24_000], 1.0, "the first stretch");
+    plays(&out[24_000..36_000], 3.0, "the second");
+    plays(&out[36_000..60_000], 0.5, "the third");
+    // The jumps are on the frame: full level 2 ms either side of each.
+    assert!((out[23_900] - (1.0 + 23_900.0 / 48_000.0)).abs() < 1e-5 && (out[24_100] - (3.0 + 100.0 / 48_000.0)).abs() < 1e-5);
+    // The item is faded out to the jump and in after it, as one cut there would be.
+    assert!(out[23_999] < 0.1 && out[24_000] < 0.1, "{} {}", out[23_999], out[24_000]);
+    // After the last it stops, where that ended, and nothing of what lies after it sounds.
+    assert!(out[60_000..].iter().all(|x| *x == 0.0), "it played on past the end");
+    assert!(!processor.playing());
+    assert_eq!(processor.pos(), 1.0);
+
+    // Played again from there, it is in no stretch that begins there but the first.
+    control.send(Cmd::Play);
+    let out = run(&mut processor, 0.75);
+    plays(&out[..24_000], 1.0, "the first stretch again");
+    plays(&out[24_000..36_000], 3.0, "the second again");
+}
+
+#[test]
+fn a_seek_goes_to_the_next_stretch_that_holds_the_place_and_a_place_in_none_plays_straight_on() {
+    let mut rig = Rig::new();
+    clock(&mut rig);
+    let (mut processor, mut control) = Processor::new(rig.plan(48_000, Quality::Realtime));
+    // The same half second twice, with another between.
+    let route = || Cmd::Route(Some(Box::new(Route(vec![(1.0, 1.5), (2.0, 2.25), (1.0, 1.5)]))));
+    control.send(route());
+    control.send(Cmd::Seek(1.25));
+    control.send(Cmd::Play);
+    let out = run(&mut processor, 0.5);
+    plays(&out[..12_000], 1.25, "the rest of the first stretch");
+    plays(&out[12_000..], 2.0, "then the second");
+    // A seek while in the second: the place is in the first and the third, and the third
+    // is the next. It ends the route.
+    control.send(Cmd::Seek(1.25));
+    let out = run(&mut processor, 0.5);
+    plays(&out[..12_000], 1.25, "the third stretch");
+    assert!(out[12_000..].iter().all(|x| *x == 0.0) && !processor.playing());
+    // Said outright, it is the first again.
+    control.send(Cmd::Seek(1.25));
+    control.send(Cmd::Leg(0));
+    control.send(Cmd::Play);
+    let out = run(&mut processor, 0.5);
+    plays(&out[12_000..], 2.0, "the second, after the first");
+
+    // A place in no stretch plays straight on, through where stretches end.
+    control.send(Cmd::Seek(0.5));
+    let out = run(&mut processor, 1.5);
+    plays(&out[100..], 0.5 + 100.0 / 48_000.0, "off the route");
+    assert!(processor.playing());
+
+    // A loop comes before the route, and without the route the song plays as it lies.
+    control.send(Cmd::Seek(1.0));
+    control.send(Cmd::Loop(Some((1.0, 1.5))));
+    let out = run(&mut processor, 1.0);
+    assert!((out[24_000 + 4_800] - 1.1).abs() < 1e-5 && (out[47_000] - (1.0 + 23_000.0 / 48_000.0)).abs() < 1e-5);
+    control.send(Cmd::Loop(None));
+    control.send(Cmd::Route(None));
+    control.send(Cmd::Seek(1.0));
+    let out = run(&mut processor, 1.0);
+    plays(&out[100..], 1.0 + 100.0 / 48_000.0, "with no route");
 }
 
 #[test]

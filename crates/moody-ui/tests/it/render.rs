@@ -637,3 +637,28 @@ fn a_render_that_reuses_the_playing_plugins_stops_playback_holds_it_until_done_a
     let kept = std::fs::read_to_string(rig.app.store().unwrap().dir().join(".moody").join("render.toml")).unwrap();
     assert!(kept.contains("plugins = \"own\""), "{kept}");
 }
+
+#[test]
+fn an_arrangement_is_a_column_of_the_render_panel_and_renders_as_long_as_it_plays() {
+    let mut rig = Rig::for_render("render-arrangement");
+    let session = rig.app.session_mut();
+    session.run("arrangement.new", json!({ "name": "Live" })).unwrap();
+    session.run("arrangement.add_entry", json!({ "section": "Verse" })).unwrap();
+    session.run("arrangement.move_entry", json!({ "entry": 2, "to": 1 })).unwrap();
+    let live = Range::Arrangement(session.project().props.arrangements[0].id);
+    rig.frame(vec![], NONE);
+    let columns: Vec<String> = rig.panel().columns.iter().flat_map(|(_, r)| rig.texts_in(*r)).collect();
+    assert_eq!(columns, ["Song", "Selection", "Verse", "Chorus", "Live"], "after the sections");
+
+    // Chorus, Verse, Verse: 6 s where the song is 4.
+    rig.click(rig.cell(Source::Master, live), NONE);
+    rig.click(rig.cell(Source::Master, Range::Song), NONE);
+    let preview = names(&rig, rig.panel().preview);
+    assert!(preview[1].ends_with(" - Master - Live.wav"), "{preview:?}");
+    rig.click(rig.panel().render.center(), NONE);
+    rig.rendered();
+    let results = rig.app.render_results();
+    assert_eq!(results[0][0].outcome, Outcome::Wrote, "{results:?}");
+    let frames = hound_free_frames(&results[0][0].path);
+    assert!((6 * 48_000..7 * 48_000).contains(&frames), "{frames} frames");
+}

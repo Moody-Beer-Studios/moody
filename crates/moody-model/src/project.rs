@@ -48,6 +48,10 @@ pub struct ProjectProps {
     /// By start. Documents from before sections have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<Section>,
+    /// Arrangements (O-3): other orders to play the sections in. Written only when there
+    /// are any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arrangements: Vec<crate::Arrangement>,
     /// Documents from before the mix have a master at 0 dB with no fx.
     #[serde(default, skip_serializing_if = "Master::is_default")]
     pub master: Master,
@@ -522,6 +526,7 @@ impl Project {
             props: ProjectProps {
                 tempo: TempoMap::default(),
                 sections: Vec::new(),
+                arrangements: Vec::new(),
                 master: Master::default(),
                 sets: Vec::new(),
                 groups: Vec::new(),

@@ -306,6 +306,7 @@ fn spec_of(scope: &Scope, (source, range): (Source, Range), ids: bool) -> (Sourc
         Range::Song => RangeSpec::Song,
         Range::Selection => RangeSpec::Selection,
         Range::Section(id) => RangeSpec::Section(scope.range_name(range).unwrap_or_default(), ids.then_some(id)),
+        Range::Arrangement(id) => RangeSpec::Arrangement(scope.range_name(range).unwrap_or_default(), ids.then_some(id)),
     };
     (source, range)
 }

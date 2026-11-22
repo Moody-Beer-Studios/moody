@@ -31,6 +31,9 @@ const SLEW: f32 = 100.0;
 /// already told as standing. A render does neither: its first and last frames are exact.
 const START_SECS: f64 = 0.005;
 const STOP_SECS: f64 = 0.010;
+/// The fades either side of a jump from one stretch of a route to the next: as long as
+/// the ramp a cut item gets (`plan.rs`), so that an arrangement plays as it would applied.
+const JUMP_SECS: f64 = 0.0015;
 
 /// The fades of a start and a stop, by the place in the song an item is read at and not
 /// by when: a track is read as much later as the fx elsewhere make it wait, so every track
@@ -45,6 +48,9 @@ struct Edge {
     rise: Option<f64>,
     /// Where the transport was stopped: it fades out from there.
     fall: Option<f64>,
+    /// Whether the rise and the fall are those of a route's jump, which are short.
+    rise_jump: bool,
+    fall_jump: bool,
 }
 
 impl Edge {
@@ -53,12 +59,14 @@ impl Edge {
         self.rise.filter(|from| begins < from - 1e-9)
     }
 
-    fn rise(from: f64, at: f64) -> f32 {
-        ((at - from) / START_SECS).clamp(0.0, 1.0) as f32
+    fn rise(&self, from: f64, at: f64) -> f32 {
+        let secs = if self.rise_jump { JUMP_SECS } else { START_SECS };
+        ((at - from) / secs).clamp(0.0, 1.0) as f32
     }
 
     fn fall(&self, at: f64) -> f32 {
-        self.fall.map_or(1.0, |from| (1.0 - (at - from) / STOP_SECS).clamp(0.0, 1.0)) as f32
+        let secs = if self.fall_jump { JUMP_SECS } else { STOP_SECS };
+        self.fall.map_or(1.0, |from| (1.0 - (at - from) / secs).clamp(0.0, 1.0)) as f32
     }
 }
 
@@ -105,6 +113,12 @@ pub enum Cmd {
     Seek(f64),
     /// Repeat between two positions, or `None` to play straight on.
     Loop(Option<(f64, f64)>),
+    /// Play these stretches one after another and stop after the last (O-4), or `None` to
+    /// play the song as it lies. A loop comes before it.
+    Route(Option<Box<Route>>),
+    /// Which stretch of the route the transport is in, where a seek alone cannot say: one
+    /// stretch may hold a place another holds too.
+    Leg(usize),
     Plan(Arc<Plan>),
     /// The input to monitor from, or `None` once it is closed.
     Monitor(Option<Box<MonitorIn>>),
@@ -143,11 +157,17 @@ impl Default for Listen {
 
 /// What the audio thread has finished with, to be freed on the main thread.
 pub(crate) enum Garbage {
+    Route(#[allow(dead_code)] Box<Route>),
     Plan(#[allow(dead_code)] Arc<Plan>),
     Monitor(#[allow(dead_code)] Box<MonitorIn>),
     Scratch(#[allow(dead_code)] Box<Scratch>),
     MidiIn(#[allow(dead_code)] Box<crate::midi::LiveIn>),
 }
+
+/// The stretches of the song an arrangement plays, start and end in seconds, in order
+/// (`moody_model::Arrangement::legs`): at the end of one the transport jumps to the start
+/// of the next, and it stops at the end of the last.
+pub struct Route(pub Vec<(f64, f64)>);
 
 /// The bus buffers a processor mixes into: left and right of a block for each bus.
 pub struct Scratch(Vec<f32>);
@@ -183,6 +203,8 @@ pub struct Shared {
     pos: AtomicU64,
     playing: AtomicBool,
     peak: [AtomicU32; 2],
+    /// The stretch of the route the transport is in, counted from 1; 0 for none.
+    leg: AtomicU64,
 }
 
 impl Shared {
@@ -193,6 +215,11 @@ impl Shared {
 
     pub fn playing(&self) -> bool {
         self.playing.load(Relaxed)
+    }
+
+    /// The stretch of the route the transport was in at the last callback, counted from 0.
+    pub fn leg(&self) -> Option<usize> {
+        (self.leg.load(Relaxed) as usize).checked_sub(1)
     }
 
     /// Left and right output peak since the last call.
@@ -254,6 +281,12 @@ pub struct Processor {
     /// stopped. Until then it reads on.
     stopping: Option<(u32, f64, f64)>,
     looping: Option<(f64, f64)>,
+    route: Option<Box<Route>>,
+    /// The stretch of the route the transport is in; none while it is in none, and then
+    /// it plays straight on.
+    leg: Option<usize>,
+    /// Whether `rising` is the fade after a route's jump.
+    jumped: bool,
     l: Vec<f32>,
     r: Vec<f32>,
     /// Per-frame item gain (level and fades) for the item being mixed.
@@ -354,6 +387,9 @@ impl Processor {
             rising: None,
             stopping: None,
             looping: None,
+            route: None,
+            leg: None,
+            jumped: false,
             l: vec![0.0; MAX_BLOCK],
             r: vec![0.0; MAX_BLOCK],
             g: vec![0.0; MAX_BLOCK],
@@ -436,10 +472,51 @@ impl Processor {
         }
     }
 
-    /// The fades the items are read through now, if a start or a stop is still fading.
-    fn edge(&self) -> Option<Edge> {
-        let fall = self.stopping.map(|(.., from)| from);
-        (self.rising.is_some() || fall.is_some()).then_some(Edge { rise: self.rising, fall })
+    /// The fades the items are read through now, if a start or a stop is still fading, or
+    /// the stretch of the route the transport is in ends within `secs`.
+    fn edge(&self, secs: f64) -> Option<Edge> {
+        let stop = self.stopping.map(|(.., from)| from);
+        let jump = self.leg_end().map(|end| end - JUMP_SECS).filter(|from| stop.is_none() && self.pos() + secs > *from);
+        let fall = stop.or(jump);
+        let edge = Edge { rise: self.rising, fall, rise_jump: self.jumped, fall_jump: jump.is_some() };
+        (self.rising.is_some() || fall.is_some()).then_some(edge)
+    }
+
+    /// Where the stretch of the route being played ends. A loop comes before the route.
+    fn leg_end(&self) -> Option<f64> {
+        let route = self.route.as_ref().filter(|_| self.playing && self.looping.is_none())?;
+        self.leg.and_then(|n| route.0.get(n)).map(|(_, end)| *end)
+    }
+
+    /// Finds the stretch of the route that holds `t`: the one the transport is in, else
+    /// the next that does, else the first.
+    fn find_leg(&mut self, t: f64) {
+        let Some(route) = &self.route else {
+            self.leg = None;
+            return;
+        };
+        let holds = |n: &usize| route.0.get(*n).is_some_and(|(a, b)| t >= a - 1e-9 && t < b - 1e-9);
+        let from = self.leg.unwrap_or(0).min(route.0.len());
+        self.leg = (from..route.0.len()).chain(0..from).find(holds);
+    }
+
+    /// Stops at `at`, the end of the route: as `stand`, but the transport stands at the
+    /// end of what was played rather than where it was last heard.
+    fn arrive(&mut self, at: f64) {
+        self.ring = Some((0, 0));
+        match self.soft {
+            true => {
+                let frames = ((self.late() + STOP_SECS) * self.plan.rate).ceil() as u32;
+                // The items have faded out by `at` already: nothing after it is read in.
+                self.stopping = Some((frames.max(1), at, at - STOP_SECS));
+            }
+            false => (self.anchor, self.frames) = (at, 0),
+        }
+        self.playing = false;
+        self.midi.jumped();
+        // It is no longer in the last stretch: played again it is in whichever holds it.
+        self.leg = None;
+        self.find_leg(at);
     }
 
     /// Counts a block of `n` frames that peaked at `peak` towards the end of the ringing.
@@ -488,6 +565,7 @@ impl Processor {
         self.started = from;
         self.playing = true;
         self.looping = None;
+        (self.route, self.leg, self.rising, self.jumped) = (None, None, None, false);
         self.tap = tap;
         self.items_until = until;
         self.stems.clear();
@@ -511,13 +589,50 @@ impl Processor {
         (&l[..n], &r[..n])
     }
 
-    /// Offline: the next `l.len()` frames (at most `MAX_BLOCK`) of a render.
+    /// Offline, after `start_render`: the render follows `route` from its first stretch
+    /// (an arrangement as it plays, O-9), jumping as playback does; after the last the
+    /// items are silent and only the fx ring on. Nothing for an empty route.
+    pub(crate) fn start_route(&mut self, route: &[(f64, f64)]) {
+        let Some((from, _)) = route.first() else { return };
+        self.route = Some(Box::new(Route(route.to_vec())));
+        self.leg = Some(0);
+        (self.anchor, self.frames, self.started) = (*from, 0, *from);
+        self.items_until = f64::INFINITY;
+    }
+
+    /// Offline: how many frames the next block may have, `max` at most, so that it ends
+    /// where the route jumps or ends.
+    pub(crate) fn until_turn(&self, max: usize) -> usize {
+        let left = self.leg_end().map(|end| frames_until(end - self.pos(), self.plan.rate) as usize);
+        left.map_or(max, |frames| frames.clamp(1, max))
+    }
+
+    /// Offline: the next `l.len()` frames (at most `MAX_BLOCK`) of a render. A block that
+    /// ends where the route does (`until_turn`) is followed by the jump.
     pub(crate) fn render_block(&mut self, l: &mut [f32], r: &mut [f32]) {
         let n = l.len().min(MAX_BLOCK);
-        let _ = self.mix(n, true, false, None);
+        let turn = self.leg_end().filter(|end| frames_until(end - self.pos(), self.plan.rate) as usize <= n);
+        let edge = self.edge(n as f64 / self.plan.rate);
+        let _ = self.mix(n, true, false, edge);
         l[..n].copy_from_slice(&self.l[..n]);
         r[..n].copy_from_slice(&self.r[..n]);
         self.frames += n as u64;
+        self.rising = self.rising.filter(|from| self.pos() - self.late() < from + START_SECS);
+        let Some(end) = turn else { return };
+        let next = self.leg.map_or(0, |n| n + 1);
+        match self.route.as_ref().and_then(|r| r.0.get(next)).map(|(start, _)| *start) {
+            Some(start) => {
+                (self.anchor, self.frames, self.started) = (start, 0, start);
+                self.leg = Some(next);
+                (self.rising, self.jumped) = (Some(start), true);
+                self.midi.jumped();
+            }
+            // The transport runs on for the tail with nothing to play.
+            None => {
+                (self.route, self.leg) = (None, None);
+                self.items_until = end;
+            }
+        }
     }
 
     /// Offline, after `start_render`: runs `blocks` silent blocks of `n` frames through every
@@ -626,6 +741,7 @@ impl Processor {
                         self.started = self.pos();
                         self.ring = None;
                         self.rising = self.soft.then(|| self.pos());
+                        self.jumped = false;
                     }
                     self.playing = true;
                 }
@@ -637,6 +753,7 @@ impl Processor {
                 }
                 Cmd::Seek(t) => {
                     let t = if t.is_finite() { t.max(0.0) } else { 0.0 };
+                    self.find_leg(t);
                     // A stop that still fades out goes on fading: the transport stands
                     // at the new place once it has.
                     if let Some((left, _, from)) = self.stopping {
@@ -654,9 +771,23 @@ impl Processor {
                     if self.playing {
                         self.reset_graph();
                         self.rising = self.soft.then_some(self.anchor);
+                        self.jumped = false;
                     }
                 }
                 Cmd::Loop(range) => self.looping = range.filter(|(a, b)| *a >= 0.0 && b - a >= 0.001),
+                Cmd::Route(route) => {
+                    let route = route.filter(|r| !r.0.is_empty() && r.0.iter().all(|(a, b)| *a >= 0.0 && b - a >= 0.001));
+                    if let Some(old) = std::mem::replace(&mut self.route, route) {
+                        let _ = self.retired.push(Garbage::Route(old));
+                    }
+                    self.leg = None;
+                    self.find_leg(self.standing());
+                }
+                Cmd::Leg(n) => {
+                    if self.route.as_ref().is_some_and(|r| n < r.0.len()) {
+                        self.leg = Some(n);
+                    }
+                }
                 Cmd::Plan(plan) => {
                     // A plan for another rate was compiled for a device that is gone.
                     let old = if plan.rate == self.plan.rate {
@@ -708,6 +839,9 @@ impl Processor {
             let mut n = (total - done).min(MAX_BLOCK);
             // End the block exactly on the loop end so the repeat is seamless.
             let mut wrap_to = None;
+            // The same at the end of a stretch of the route: the next one's start, or the
+            // end of it all.
+            let mut turn = None;
             if let (true, Some((start, end))) = (self.playing, self.looping) {
                 let left = end - self.pos();
                 if left > 0.0 {
@@ -716,6 +850,13 @@ impl Processor {
                         n = frames;
                         wrap_to = Some(start);
                     }
+                }
+            } else if let Some(end) = self.leg_end() {
+                let frames = (frames_until(end - self.pos(), self.plan.rate) as usize).max(1);
+                if frames <= n {
+                    n = frames;
+                    let next = self.leg.map_or(0, |n| n + 1);
+                    turn = Some((end, self.route.as_ref().and_then(|r| r.0.get(next)).map(|(start, _)| (next, *start))));
                 }
             }
             // When the listener hears this block's first frame: the buffer's time, the
@@ -737,7 +878,7 @@ impl Processor {
             // A stop that fades out plays its items on for those frames.
             let reading = self.playing || self.stopping.is_some();
             let mixed = if !self.ringing || self.ring.is_some() {
-                let mixed = self.mix(n, reading, live, self.edge());
+                let mixed = self.mix(n, reading, live, self.edge(n as f64 / self.plan.rate));
                 self.midi.live_given();
                 mixed
             } else {
@@ -762,6 +903,24 @@ impl Processor {
             }
             // Past the fade in on every track, the latest read `late` behind the transport.
             self.rising = self.rising.filter(|from| self.pos() - self.late() < from + START_SECS);
+            match turn {
+                Some((_, Some((next, start)))) => {
+                    // What the fx hold rings on over the jump; only what goes in jumps.
+                    self.anchor = start;
+                    self.frames = 0;
+                    self.started = start;
+                    self.leg = Some(next);
+                    self.rising = Some(start);
+                    self.jumped = true;
+                    self.midi.jumped();
+                    if let Some((at_ns, latency_ns)) = stamp {
+                        let at_ns = at_ns + late_ns + ((done + n) as f64 * 1e9 / self.plan.rate) as u64;
+                        let _ = self.syncs.push(Sync { at_ns, latency_ns, pos: start, playing: true, looped: None });
+                    }
+                }
+                Some((end, None)) => self.arrive(end),
+                None => {}
+            }
             if let Some(start) = wrap_to {
                 let passed =
                     (self.pos(), stamp.map_or(0, |(at_ns, _)| at_ns + ((done + n) as f64 * 1e9 / self.plan.rate) as u64));
@@ -808,6 +967,7 @@ impl Processor {
         self.midi.set_clock(None);
         self.shared.pos.store(self.heard().to_bits(), Relaxed);
         self.shared.playing.store(self.playing, Relaxed);
+        self.shared.leg.store(self.leg.map_or(0, |n| n as u64 + 1), Relaxed);
         for (slot, now) in self.shared.peak.iter().zip(peak) {
             let old = f32::from_bits(slot.load(Relaxed));
             slot.store(old.max(now).to_bits(), Relaxed);
@@ -1376,7 +1536,7 @@ fn play(
             let rise = edge.cuts(item.start).filter(|_| !click_track);
             for (i, gain) in g.iter_mut().enumerate().take(b).skip(a) {
                 let at = t0 + i as f64 / rate;
-                *gain *= edge.fall(at) * rise.map_or(1.0, |from| Edge::rise(from, at));
+                *gain *= edge.fall(at) * rise.map_or(1.0, |from| edge.rise(from, at));
             }
         }
         let (audio, kernel, offset, reversed, warp, speed) = match &item.content {
@@ -1396,7 +1556,7 @@ fn play(
                     for i in a..b {
                         let p = base + i as isize;
                         if p >= 0 && (p as usize) < samples.len() {
-                            let rise = rise.map_or(1.0, |from| Edge::rise(from, t0 + i as f64 / rate));
+                            let rise = rise.map_or(1.0, |from| edge.map_or(1.0, |e| e.rise(from, t0 + i as f64 / rate)));
                             let x = rise * g[i] * click.level * samples[p as usize];
                             l[i] += x;
                             r[i] += x;

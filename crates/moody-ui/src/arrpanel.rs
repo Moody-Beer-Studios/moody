@@ -1,0 +1,496 @@
+//! The Arrangement panel (O-3; DESIGN §15), in the lower zone: the arrangement that plays
+//! as a list of its entries beside the list of the project's sections, as Cubase's
+//! arranger has its chain beside its events. A section is added by a double click or by
+//! dragging it into the list, an entry is dragged to another place, plays as many times
+//! as its count says and goes with its cross. The row on top chooses which arrangement
+//! plays, or the timeline as it lies, and makes, copies, names, deletes and applies one.
+//! Everything is an action (`arrangement.…`), so the palette and scripts can do the same.
+
+use crate::app::App;
+use crate::panel::{self, DoubleClick, Lower};
+use crate::theme::tint;
+use eframe::egui::{self, Align2, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
+use moody_model::{ArrangementId, MAX_REPEATS, SectionId};
+use serde_json::json;
+
+const TOP_H: f32 = 18.0;
+const HEAD_H: f32 = 20.0;
+const ROW_H: f32 = 22.0;
+const BUTTON_W: f32 = 64.0;
+/// How far the pointer moves before a press on a row is a drag.
+const DRAG_FROM: f32 = 4.0;
+
+/// The buttons at the right of the top row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArrangementButton {
+    New,
+    Duplicate,
+    Rename,
+    Delete,
+    Apply,
+}
+
+impl ArrangementButton {
+    const ALL: [ArrangementButton; 5] = [Self::New, Self::Duplicate, Self::Rename, Self::Delete, Self::Apply];
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::New => "New",
+            Self::Duplicate => "Duplicate",
+            Self::Rename => "Rename",
+            Self::Delete => "Delete",
+            Self::Apply => "Apply",
+        }
+    }
+
+    fn action(self) -> &'static str {
+        match self {
+            Self::New => "arrangement.new",
+            Self::Duplicate => "arrangement.duplicate",
+            Self::Rename => "arrangement.rename",
+            Self::Delete => "arrangement.delete",
+            Self::Apply => "arrangement.apply",
+        }
+    }
+}
+
+/// What is being dragged: an entry to another place, or a section into the list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Dragged {
+    Entry(usize),
+    Section(SectionId),
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Drag {
+    what: Dragged,
+    from: Pos2,
+    /// It has moved far enough to be a drag and not a click.
+    moved: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct ArrangementPanel {
+    /// How far each list is scrolled, points.
+    entries_scroll: f32,
+    sections_scroll: f32,
+    drag: Option<Drag>,
+    /// The button of the top row that is held: it does its work when let go on it, since
+    /// the palette it may open to ask would take the release for a press elsewhere.
+    held: Option<(ArrangementButton, Rect)>,
+    /// Where the pointer was when the panel was last drawn: what is dragged is over it.
+    hover: Option<Pos2>,
+    /// The section last clicked in the list of sections: a second click soon after adds it.
+    clicked: DoubleClick<SectionId>,
+}
+
+/// An entry as the panel shows it.
+#[derive(Clone, Debug)]
+pub struct EntryRow {
+    /// Its place in the arrangement, counted from 0.
+    pub index: usize,
+    pub rect: Rect,
+    /// One time fewer, the count, one more, and the cross that takes it out.
+    pub less: Rect,
+    pub count: Rect,
+    pub more: Rect,
+    pub remove: Rect,
+}
+
+/// Where the panel's parts are, for drawing, the pointer, and tests.
+#[derive(Clone, Debug)]
+pub struct ArrangementLayout {
+    pub zone: Rect,
+    pub grip: Rect,
+    /// What can play: the timeline as it lies (none), then each arrangement.
+    pub tabs: Vec<(Option<ArrangementId>, Rect)>,
+    pub buttons: Vec<(ArrangementButton, Rect)>,
+    /// The list of entries, and those of them in sight.
+    pub entries: Rect,
+    pub rows: Vec<EntryRow>,
+    /// The list of the project's sections, and those of them in sight.
+    pub sections: Rect,
+    pub available: Vec<(SectionId, Rect)>,
+    /// While something is dragged over the list: the place it would take, and the line
+    /// drawn there.
+    pub drop: Option<(usize, f32)>,
+}
+
+impl ArrangementLayout {
+    pub fn tab(&self, id: Option<ArrangementId>) -> Option<Rect> {
+        self.tabs.iter().find(|(tab, _)| *tab == id).map(|(_, r)| *r)
+    }
+
+    pub fn button(&self, button: ArrangementButton) -> Option<Rect> {
+        self.buttons.iter().find(|(b, _)| *b == button).map(|(_, r)| *r)
+    }
+
+    pub fn available(&self, id: SectionId) -> Option<Rect> {
+        self.available.iter().find(|(s, _)| *s == id).map(|(_, r)| *r)
+    }
+}
+
+/// Minutes and seconds.
+fn length(secs: f64) -> String {
+    let secs = secs.round().max(0.0) as u64;
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+/// The place in a list of `count` rows, scrolled by `scroll`, that a drop at `y` takes.
+fn place_at(list: Rect, scroll: f32, count: usize, y: f32) -> usize {
+    (((y - list.top() + scroll) / ROW_H).round().max(0.0) as usize).min(count)
+}
+
+impl App {
+    /// Whether the lower zone shows the Arrangement panel.
+    pub fn arrangement_shown(&self) -> bool {
+        self.lower == Some(Lower::Arrangement)
+    }
+
+    /// Where the Arrangement panel is, while it is shown.
+    pub fn arrangement_layout(&self) -> Option<ArrangementLayout> {
+        self.shown_zone(Lower::Arrangement).map(|zone| self.arrangement_layout_in(zone, self.arrangement_panel.hover))
+    }
+
+    fn arrangement_layout_in(&self, zone: Rect, hover: Option<Pos2>) -> ArrangementLayout {
+        let inner = panel::inner(zone);
+        let project = self.session.project();
+        let chosen = self.session.view().arrangement;
+
+        // The top row: what can play from the left, what to do with it from the right.
+        let mut tabs = Vec::new();
+        let mut x = inner.left() + 88.0;
+        let names =
+            std::iter::once((None, "Timeline")).chain(project.props.arrangements.iter().map(|a| (Some(a.id), a.name.as_str())));
+        for (id, name) in names {
+            let w = (name.chars().count() as f32 * 6.5 + 18.0).clamp(48.0, 160.0);
+            tabs.push((id, Rect::from_min_size(pos2(x, inner.top()), vec2(w, TOP_H))));
+            x += w + 3.0;
+        }
+        let count = ArrangementButton::ALL.len() as f32;
+        let first = (inner.right() - count * (BUTTON_W + 3.0) + 3.0).max(x + 12.0);
+        let buttons = ArrangementButton::ALL.iter().enumerate();
+        let buttons = buttons.map(|(n, b)| {
+            (*b, Rect::from_min_size(pos2(first + n as f32 * (BUTTON_W + 3.0), inner.top()), vec2(BUTTON_W, TOP_H)))
+        });
+
+        // Two lists side by side: the entries, and the sections to take from.
+        let top = inner.top() + TOP_H + 8.0 + HEAD_H;
+        let split = inner.left() + (inner.width() * 0.58).clamp(260.0, 620.0);
+        let entries = Rect::from_min_max(pos2(inner.left(), top), pos2(split - 8.0, inner.bottom()));
+        let sections = Rect::from_min_max(pos2(split + 8.0, top), pos2((split + 8.0 + 360.0).min(inner.right()), inner.bottom()));
+        let in_sight = |list: Rect, r: Rect| r.bottom() > list.top() && r.top() < list.bottom();
+
+        let mut rows = Vec::new();
+        let listed = project.props.arrangements.iter().find(|a| Some(a.id) == chosen);
+        let total = listed.map_or(0, |a| a.entries.len());
+        for index in 0..total {
+            let y = entries.top() + index as f32 * ROW_H - self.arrangement_panel.entries_scroll;
+            let rect = Rect::from_min_size(pos2(entries.left(), y), vec2(entries.width(), ROW_H - 2.0));
+            if !in_sight(entries, rect) {
+                continue;
+            }
+            let square = |right: f32| Rect::from_min_size(pos2(rect.right() - right, rect.top() + 2.0), vec2(16.0, ROW_H - 6.0));
+            let count = Rect::from_min_size(pos2(rect.right() - 68.0, rect.top()), vec2(24.0, ROW_H - 2.0));
+            rows.push(EntryRow { index, rect, less: square(86.0), count, more: square(42.0), remove: square(20.0) });
+        }
+        let regions = project.props.sections.iter().filter(|s| !s.is_marker());
+        let mut available = Vec::new();
+        for (n, section) in regions.enumerate() {
+            let y = sections.top() + n as f32 * ROW_H - self.arrangement_panel.sections_scroll;
+            let rect = Rect::from_min_size(pos2(sections.left(), y), vec2(sections.width(), ROW_H - 2.0));
+            if in_sight(sections, rect) {
+                available.push((section.id, rect));
+            }
+        }
+        let over = hover.filter(|p| p.x >= entries.left() && p.x <= entries.right() && p.y >= entries.top() - HEAD_H);
+        let drop = match (self.arrangement_panel.drag.filter(|d| d.moved), over, listed) {
+            (Some(_), Some(p), Some(_)) => {
+                let place = place_at(entries, self.arrangement_panel.entries_scroll, total, p.y);
+                Some((place, entries.top() + place as f32 * ROW_H - self.arrangement_panel.entries_scroll - 1.0))
+            }
+            _ => None,
+        };
+        ArrangementLayout {
+            zone,
+            grip: panel::grip_rect(zone),
+            tabs,
+            buttons: buttons.collect(),
+            entries,
+            rows,
+            sections,
+            available,
+            drop,
+        }
+    }
+
+    /// The lower zone, when it shows the Arrangement panel: takes the pointer, then draws.
+    pub(crate) fn arrangement_panel(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
+        self.arrangement_pointer(ui, zone);
+        let hover = ui.input(|i| i.pointer.hover_pos());
+        self.arrangement_panel.hover = hover;
+        let layout = self.arrangement_layout_in(zone, hover);
+        self.draw_arrangement(painter, &layout, hover);
+    }
+
+    fn arrangement_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
+        let pointer = self.pointer_in(ui, zone);
+        let events = ui.input(|i| i.events.clone());
+        let layout = self.arrangement_layout_in(zone, pointer.hover);
+        if let Some(p) = pointer.press()
+            && !self.press_zone_grip(layout.grip, p, pointer.now)
+        {
+            self.arrangement_press(p, &layout, pointer.now);
+        }
+        self.follow_zone_grip(pointer);
+        if let (Some(drag), Some(p)) = (&mut self.arrangement_panel.drag, pointer.hover) {
+            drag.moved |= pointer.down && (p - drag.from).length() > DRAG_FROM;
+            // A press that became a drag is not the first of a double click.
+            if drag.moved {
+                self.arrangement_panel.clicked.forget();
+            }
+        }
+        if pointer.released
+            && let Some(drag) = self.arrangement_panel.drag.take()
+        {
+            self.arrangement_drop(drag, &layout);
+        }
+        if pointer.released
+            && let Some((button, rect)) = self.arrangement_panel.held.take()
+            && pointer.hover.is_some_and(|p| rect.contains(p))
+        {
+            // On the arrangement shown; a new name is asked for in the palette, as the
+            // menus ask.
+            let given = match (button, self.arrangement()) {
+                (ArrangementButton::New, _) | (_, None) => serde_json::Value::Null,
+                (_, Some(a)) => json!({ "arrangement": a.name }),
+            };
+            self.run_menu_with(button.action(), given);
+        }
+        // Each list scrolls under the pointer, no further than its last row.
+        let project = self.session.project();
+        let entries = self.arrangement().map_or(0, |a| a.entries.len());
+        let regions = project.props.sections.iter().filter(|s| !s.is_marker()).count();
+        let d = crate::scroll::wheel(&events).y;
+        let state = &mut self.arrangement_panel;
+        match pointer.over {
+            Some(p) if layout.entries.contains(p) => state.entries_scroll -= d,
+            Some(p) if layout.sections.contains(p) => state.sections_scroll -= d,
+            _ => {}
+        }
+        let most = |rows: usize, list: Rect| (rows as f32 * ROW_H - list.height()).max(0.0);
+        state.entries_scroll = state.entries_scroll.clamp(0.0, most(entries, layout.entries));
+        state.sections_scroll = state.sections_scroll.clamp(0.0, most(regions, layout.sections));
+
+        let over = |r: &Rect| pointer.over.is_some_and(|p| r.contains(p));
+        let on_button = layout.tabs.iter().any(|(_, r)| over(r))
+            || layout.buttons.iter().any(|(_, r)| over(r))
+            || layout.rows.iter().any(|row| over(&row.less) || over(&row.more) || over(&row.remove));
+        let icon = if self.zone.grip.held() || over(&layout.grip) {
+            Some(CursorIcon::ResizeVertical)
+        } else if self.arrangement_panel.drag.is_some_and(|d| d.moved) {
+            Some(CursorIcon::Grabbing)
+        } else if on_button {
+            Some(CursorIcon::PointingHand)
+        } else {
+            None
+        };
+        if let Some(icon) = icon {
+            ui.ctx().set_cursor_icon(icon);
+        }
+    }
+
+    fn arrangement_press(&mut self, p: Pos2, layout: &ArrangementLayout, now: f64) {
+        if let Some((id, _)) = layout.tabs.iter().find(|(_, r)| r.contains(p)) {
+            let arrangement = id.map_or(String::new(), |id| id.to_string());
+            return self.act("arrangement.choose", json!({ "arrangement": arrangement }));
+        }
+        if let Some(held) = layout.buttons.iter().find(|(_, r)| r.contains(p)) {
+            self.arrangement_panel.held = Some(*held);
+            return;
+        }
+        if let Some(row) = layout.rows.iter().find(|row| row.rect.intersect(layout.entries).contains(p)) {
+            let entry = row.index + 1;
+            let times = self.arrangement().and_then(|a| a.entries.get(row.index)).map_or(1, |e| e.times);
+            if row.remove.contains(p) {
+                self.act("arrangement.remove_entry", json!({ "entry": entry }));
+            } else if row.less.contains(p) {
+                if times > 1 {
+                    self.act("arrangement.set_repeats", json!({ "entry": entry, "times": times - 1 }));
+                }
+            } else if row.more.contains(p) {
+                if times < MAX_REPEATS {
+                    self.act("arrangement.set_repeats", json!({ "entry": entry, "times": times + 1 }));
+                }
+            } else {
+                self.arrangement_panel.drag = Some(Drag { what: Dragged::Entry(row.index), from: p, moved: false });
+            }
+            return;
+        }
+        if let Some((id, _)) = layout.available.iter().find(|(_, r)| r.intersect(layout.sections).contains(p)) {
+            if self.arrangement_panel.clicked.second(*id, now) {
+                self.act("arrangement.add_entry", json!({ "section": id.to_string() }));
+            } else {
+                self.arrangement_panel.drag = Some(Drag { what: Dragged::Section(*id), from: p, moved: false });
+            }
+        }
+    }
+
+    /// Escape: what is dragged or held in the panel is let go and does nothing. Whether
+    /// anything was.
+    pub(crate) fn arrangement_escape(&mut self) -> bool {
+        let state = &mut self.arrangement_panel;
+        state.drag.take().is_some() | state.held.take().is_some()
+    }
+
+    /// What was dragged is let go: over the list it takes the place the line shows. An
+    /// entry that was only clicked puts the playhead on its section.
+    fn arrangement_drop(&mut self, drag: Drag, layout: &ArrangementLayout) {
+        match (drag.what, drag.moved, layout.drop) {
+            (Dragged::Entry(from), true, Some((place, _))) => {
+                // Its own row is out of the way of the places after it.
+                let to = if place > from { place - 1 } else { place };
+                if to != from {
+                    self.act("arrangement.move_entry", json!({ "entry": from + 1, "to": to + 1 }));
+                }
+            }
+            (Dragged::Section(id), true, Some((place, _))) => {
+                self.act("arrangement.add_entry", json!({ "section": id.to_string(), "at": place + 1 }));
+            }
+            (Dragged::Entry(index), false, _) => {
+                let project = self.session.project();
+                let section = self.arrangement().and_then(|a| a.entries.get(index)).map(|e| e.section);
+                let start = section.and_then(|id| project.props.sections.iter().find(|s| s.id == id)).map(|s| s.start);
+                if let Some(start) = start.filter(|_| !self.playing) {
+                    self.act("cursor.set", json!({ "seconds": start }));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn draw_arrangement(&self, painter: &Painter, layout: &ArrangementLayout, hover: Option<Pos2>) {
+        let t = &self.theme;
+        panel::draw_ground(painter, t, layout.zone, self.zone.grip.held());
+        let small = FontId::proportional(10.0);
+        let body = FontId::proportional(11.0);
+        let inner = panel::inner(layout.zone);
+        let top = inner.top() + TOP_H * 0.5;
+        painter.text(pos2(inner.left(), top), Align2::LEFT_CENTER, "Arrangement", FontId::proportional(13.0), t.text);
+
+        let project = self.session.project();
+        let sections = &project.props.sections;
+        let chosen = self.session.view().arrangement;
+        let listed = self.arrangement();
+        let name_of = |id: Option<ArrangementId>| match id {
+            Some(id) => project.props.arrangements.iter().find(|a| a.id == id).map_or("", |a| a.name.as_str()),
+            None => "Timeline",
+        };
+        for (id, r) in &layout.tabs {
+            panel::setting_button(painter, t, *r, name_of(*id), *id == chosen);
+        }
+        for (button, r) in &layout.buttons {
+            // What needs an arrangement is faint without one.
+            let ready = *button == ArrangementButton::New || listed.is_some();
+            panel::setting_button(painter, t, *r, button.title(), false);
+            if !ready {
+                painter.rect_filled(*r, 3.0, t.bg.gamma_multiply(0.6));
+            }
+        }
+
+        // The heads of the two lists.
+        let head = layout.entries.top() - HEAD_H * 0.5;
+        let says = match listed {
+            Some(a) => {
+                let played = a.played(sections).len();
+                format!("Plays · {played} section{} · {}", if played == 1 { "" } else { "s" }, length(a.secs(sections)))
+            }
+            None => "Plays".to_string(),
+        };
+        painter.text(pos2(layout.entries.left() + 4.0, head), Align2::LEFT_CENTER, says, small.clone(), t.dim);
+        painter.text(pos2(layout.sections.left() + 4.0, head), Align2::LEFT_CENTER, "Sections", small.clone(), t.dim);
+        for list in [layout.entries, layout.sections] {
+            let y = list.top() - 2.5;
+            painter.line_segment([pos2(list.left(), y), pos2(list.right(), y)], Stroke::new(1.0, t.line));
+        }
+
+        let colour_of = |id: SectionId| {
+            let n = sections.iter().position(|s| s.id == id)?;
+            Some((&sections[n], self.section_colour(n, &sections[n])))
+        };
+        // The row of a section: a band of its colour, its name, and its length at `right`.
+        let row = |clip: &Painter, r: Rect, id: SectionId, lit: bool, right: f32| {
+            let Some((section, colour)) = colour_of(id) else { return };
+            clip.rect_filled(r, 3.0, tint(colour, if lit { 0.5 } else { 0.22 }, t.lane));
+            clip.rect_filled(Rect::from_min_size(r.min, vec2(2.0, r.height())), 1.0, tint(colour, 1.0, t.lane));
+            let name = clip.with_clip_rect(Rect::from_min_max(r.min, pos2(right - 44.0, r.bottom())));
+            name.text(pos2(r.left() + 30.0, r.center().y), Align2::LEFT_CENTER, &section.name, body.clone(), t.text);
+            clip.text(pos2(right - 6.0, r.center().y), Align2::RIGHT_CENTER, length(section.len), small.clone(), t.dim);
+        };
+
+        let clip = painter.with_clip_rect(layout.entries);
+        // The entry that plays now is lit.
+        let playing = self.entry_now.filter(|_| self.playing).zip(listed).and_then(|(n, a)| a.entry_of(sections, n));
+        match listed {
+            Some(a) if a.entries.is_empty() => {
+                let hint = "Nothing plays yet: double-click a section, or drag it here";
+                clip.text(layout.entries.left_top() + vec2(4.0, 12.0), Align2::LEFT_CENTER, hint, body.clone(), t.dim);
+            }
+            Some(a) => {
+                for r in &layout.rows {
+                    let Some(entry) = a.entries.get(r.index) else { continue };
+                    let dragged = self.arrangement_panel.drag.is_some_and(|d| d.moved && d.what == Dragged::Entry(r.index));
+                    row(&clip, r.rect, entry.section, playing == Some(r.index), r.less.left() - 4.0);
+                    let number = pos2(r.rect.left() + 18.0, r.rect.center().y);
+                    clip.text(number, Align2::CENTER_CENTER, (r.index + 1).to_string(), FontId::monospace(10.0), t.dim);
+                    for (square, sign, ready) in [(r.less, "-", entry.times > 1), (r.more, "+", entry.times < MAX_REPEATS)] {
+                        clip.rect_filled(square, 3.0, t.line);
+                        let ink = if ready { t.text } else { t.faint };
+                        clip.text(square.center(), Align2::CENTER_CENTER, sign, small.clone(), ink);
+                    }
+                    let ink = if entry.times > 1 { t.text } else { t.dim };
+                    clip.text(r.count.center(), Align2::CENTER_CENTER, format!("×{}", entry.times), FontId::monospace(10.0), ink);
+                    panel::draw_cancel(&clip, t, r.remove);
+                    if dragged {
+                        clip.rect_filled(r.rect, 3.0, t.bg.gamma_multiply(0.55));
+                    }
+                }
+            }
+            None => {
+                let hint = match project.props.arrangements.is_empty() {
+                    true => "The timeline plays as it lies. New makes an arrangement of the sections as they lie",
+                    false => "The timeline plays as it lies. Choose an arrangement above to play and change it",
+                };
+                clip.text(layout.entries.left_top() + vec2(4.0, 12.0), Align2::LEFT_CENTER, hint, body.clone(), t.dim);
+            }
+        }
+        if let Some((_, y)) = layout.drop {
+            let y = y.clamp(layout.entries.top() - 1.0, layout.entries.bottom());
+            painter.line_segment([pos2(layout.entries.left(), y), pos2(layout.entries.right(), y)], Stroke::new(2.0, t.accent));
+        }
+
+        let clip = painter.with_clip_rect(layout.sections);
+        if layout.available.is_empty() {
+            let hint = "There are no sections yet: double-click in the Sections lane";
+            clip.text(layout.sections.left_top() + vec2(4.0, 12.0), Align2::LEFT_CENTER, hint, body.clone(), t.dim);
+        }
+        for (id, r) in &layout.available {
+            row(&clip, *r, *id, false, r.right());
+        }
+
+        // What is dragged goes with the pointer.
+        if let (Some(drag), Some(p)) = (self.arrangement_panel.drag.filter(|d| d.moved), hover) {
+            let id = match drag.what {
+                Dragged::Section(id) => Some(id),
+                Dragged::Entry(n) => listed.and_then(|a| a.entries.get(n)).map(|e| e.section),
+            };
+            if let Some((section, colour)) = id.and_then(colour_of) {
+                let ghost = Rect::from_min_size(p + vec2(10.0, -ROW_H * 0.5), vec2(150.0, ROW_H - 2.0));
+                painter.rect_filled(ghost, 3.0, tint(colour, 0.6, t.lane));
+                painter.rect_stroke(ghost, 3.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+                let name = painter.with_clip_rect(ghost);
+                name.text(pos2(ghost.left() + 8.0, ghost.center().y), Align2::LEFT_CENTER, &section.name, body, t.text);
+            }
+        }
+    }
+}

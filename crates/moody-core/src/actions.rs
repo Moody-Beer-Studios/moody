@@ -656,6 +656,7 @@ pub fn standard() -> Vec<ActionDef> {
     actions.extend(crate::automation::actions());
     actions.extend(crate::ripple::actions());
     actions.extend(crate::visibility::actions());
+    actions.extend(crate::arrangements::actions());
     actions.extend(crate::transients::actions());
     actions.extend(crate::levels::actions());
     actions.extend(crate::reverse::actions());
@@ -669,6 +670,7 @@ pub fn standard() -> Vec<ActionDef> {
         let also = ALSO
             .iter()
             .chain(crate::ripple::ALSO)
+            .chain(crate::arrangements::ALSO)
             .chain(crate::groups::ALSO)
             .chain(crate::midi::ALSO)
             .chain(crate::presets::ALSO)

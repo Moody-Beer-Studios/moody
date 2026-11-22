@@ -2230,6 +2230,58 @@ name their sections and stay usable.
 The arrangements are kept in the project, by the sections' ids: renaming or moving a
 section changes no arrangement, deleting one takes its entries out.
 
+**As built (O-3, O-4, O-8).** The actions are `arrangement.new` (the sections as they lie:
+the regions that are not inside another, which then is chosen), `.duplicate`, `.rename`,
+`.delete`, `.add_entry` (a section by id or name, or the one under the cursor, at a place
+or after the last), `.remove_entry`, `.move_entry`, `.choose` and `.apply`: in the Song
+menu and the palette, with a line per arrangement ("Play arrangement “Live”") and *Add
+section to arrangement* in a section's own menu. Which one plays is the view's, kept in
+`.moody/view.json`, not an undo step. With one chosen:
+
+- each section's block says where it plays in it, after its name ("2·3"), and a section
+  it leaves out is pale; the bar at the top says "plays Live", and while it plays which
+  entry it is in ("plays Live · 2 of 5"),
+- Space plays from the playhead when that is in one of its sections (the first entry of
+  it), else from its first entry; after the last it stops as Space stops,
+- at a jump the items fade out and in over 1.5 ms, the ramp a cut item gets, so that it
+  plays as it would applied,
+- round a looped range and while a take is made the timeline plays as it lies, and the
+  bar says nothing of the arrangement.
+
+Applying takes entries that follow each other on the timeline as one stretch, so nothing
+is cut between them. The first of each section keeps its id and the others get their own;
+the arrangement applied names the sections as they then lie, and the timeline as it lies
+is chosen. A key change comes with its section, and the key in force where a stretch
+begins is set where it lands. A frozen track refuses it, as it does every change of time.
+
+**Rendered (O-9).** An arrangement is a range of the render: a column of the Render
+panel after the sections, `arrangement:<name>` and `arrangements` in a preset and for
+`moody render`, `{range}` in a file's name its name. The render follows the same
+stretches as playback, jumping on the frame with the same fades, so a file is as long as
+the arrangement plays, with the tail after its last section; stems and frozen tracks are
+rendered as for any range, and what the fx hold rings on over a jump. Its `.mid` is each
+stretch as a range's `.mid`, one after another: a note held at a jump ends there, the
+controllers and the program are written again where a stretch begins, and the tempo and
+the signature where they differ from what went before.
+
+**The Arrangement panel** (`⌘4`, *Arrangements* in the Song menu), in the lower zone, as
+Cubase's arranger has its chain beside its events. The row on top chooses what plays,
+*Timeline* (as it lies) or an arrangement by name, and has *New*, *Duplicate*, *Rename*
+(the name is asked in the palette), *Delete* and *Apply* for the one shown. Under it two
+lists: at the left the entries of the arrangement that plays, each with its place, its
+section's colour, name and length, its count between a minus and a plus, and a cross
+that takes it out; at the right the project's sections. A double click on a section adds
+it after the last entry; dragged into the list it takes the place a line shows; an entry
+is dragged to another place the same way, and Escape lets go of a drag. A click on an
+entry puts the playhead on its section. The head of the list says how many sections play
+and how long that is, and while it plays the entry being played is lit.
+
+An entry plays as many times as its count says, 1 to 99 (`arrangement.set_repeats`, and
+`times` of `arrangement.add_entry`): each time round is a jump back to the section's
+start. It is written with the entry (`{ "section": …, "times": 3 }`; an entry that plays
+once is its section's id alone). A section's block in the Sections lane says a repeated
+entry as "3×2". Applying makes each time round a section of its own.
+
 ## 16. Assistant
 
 Moody does not embed a model. It exposes itself as an MCP server, so any assistant can read

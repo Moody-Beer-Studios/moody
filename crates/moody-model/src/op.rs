@@ -20,7 +20,8 @@ pub enum Op {
     /// Replaces the source with the same id: where its file is, after a relink or a
     /// collect (S-7, S-8). Its items stay as they are.
     SetSource(Source),
-    /// Replaces the settings of the timeline: tempo, sections, master, sets, groups, keys.
+    /// Replaces the settings of the timeline: tempo, sections, arrangements, master, sets,
+    /// groups, keys.
     SetProject {
         props: ProjectProps,
     },
@@ -113,6 +114,7 @@ impl Op {
                 check_chain(&props.master.fx)?;
                 check_output(props.master.output)?;
                 check_automation(&props.master.automation)?;
+                crate::arrangement::check(&props.arrangements)?;
                 crate::visibility::check(&props.sets)?;
                 crate::groups::check(&props.groups)?;
                 Ok(Op::SetProject { props: std::mem::replace(&mut project.props, props) })

@@ -5,6 +5,7 @@
 //! and the commands write it and read back from there. The files stay the truth.
 
 use crate::app::App;
+use crate::arrangements::ARRANGEMENT_LINE;
 use crate::audio::rate_text;
 use crate::commands::{COMMANDS, Entry};
 use crate::field::TextField;
@@ -338,7 +339,10 @@ impl App {
     /// The actions, commands and macros `query` finds by title, id, another name or their
     /// key ("cmd+s"), best first: as `strict` reads it, not the palette's looser way.
     fn keys_found(&self, query: &str) -> Vec<Entry> {
-        let listed = self.entries().into_iter().filter(|e| settings::by_id(e.id).is_none() && !e.id.starts_with(SET_LINE));
+        let listed = self
+            .entries()
+            .into_iter()
+            .filter(|e| settings::by_id(e.id).is_none() && !e.id.starts_with(SET_LINE) && !e.id.starts_with(ARRANGEMENT_LINE));
         let entries: Vec<Entry> = listed.chain(self.entry_of("palette.open")).collect();
         if query.is_empty() {
             return entries;

@@ -2,6 +2,7 @@
 
 mod actions;
 mod align;
+mod arrangements;
 mod automation;
 mod controllers;
 mod crossfades;

@@ -1267,6 +1267,50 @@ Requirements: X-4, X-6 (rest), X-9, A-8, A-9, O-1…O-6, O-8, O-9.
 Done before the arrangements: a project is one timeline (DESIGN §15), its tempo, sections,
 master and tracks at the top of the document (format 5; older formats are not read).
 
+### Arrangements (O-3, O-4, O-8, O-9)
+
+**Done**: arrangements in the document, played, applied and rendered (DESIGN §15, *As
+built* and *Rendered*).
+- The model: `Arrangement`, a name and the sections played by id, in `ProjectProps`
+  (written only when there are any, so no new format). `Arrangement::legs` gives the
+  stretches it plays, entries that follow each other on the timeline as one.
+- The core (`arrangements.rs`): the nine `arrangement.` actions; the entries of a section
+  that is gone go at the end of every transaction, in its undo step; `apply` is a splice
+  that empties the song and a paste for each stretch, one undo step.
+- The engine: `Engine::set_route` takes the stretches and the processor jumps from the
+  end of one to the start of the next on the frame, as a loop goes round, and stops after
+  the last (`Cmd::Route`, `Cmd::Leg`); what the fx hold rings on, a held note ends.
+- The window: Song menu, palette, a section's menu, the places on the sections' blocks
+  and the bar at the top. Looked at in the rig: the blocks ("Intro 1", "Chorus 2·3", a
+  pale "Outro") and the bar ("plays Live · 2 of 3").
+
+- The render: `Range::Arrangement`, a column of the Render panel and a range of presets
+  and `moody render`. A file of one carries its stretches (`Planned::route`) and the
+  offline processor follows them as the transport does; `midifile::song_of_route` joins
+  the `.mid` of each stretch. Looked at in the rig: the columns "Live" and "Radio edit"
+  after the sections, and the name "… - Master - Live.wav" in what will be written.
+
+- The Arrangement panel (`arrpanel.rs`, `Lower::Arrangement`, `⌘4`): the entries beside
+  the sections, drags, counts, the row that chooses and applies. Entries repeat
+  (`Entry::times`). Looked at in the rig: at rest with the entry that plays lit, a section
+  dragged in with its line and its ghost, and the timeline chosen with its hint.
+
+**Left**:
+- The panel shows the arrangement that plays: one cannot be changed while another plays.
+- Flattening into a new project, and steps to the next and previous entry (with set and
+  show mode, M7).
+- Recording while an arrangement plays: a take is made on the timeline as it lies.
+- A track's latency compensation at a jump is the loop's: a track read behind the
+  transport loses that much of the end of a stretch.
+
+- A signature in an arrangement's `.mid` is written where its stretch begins, so after
+  a stretch that is not whole bars the bar lines of another program are off from there.
+
+**Needs trying by hand**: an arrangement's `.mid` opened in another DAW; how a jump sounds on real material (the listening pack has a
+sine across one, `listen-arrangement/jump.wav`, beside the same cut with no fades), a
+reverb's tail over a jump, whether "2·3" on a block is read at a glance, and the panel's drags (their feel, a list
+longer than the zone under the wheel).
+
 ### From hands-on use
 
 - Done: a settings window (A-13) at `⌘,`, over the main window as the palette is: the

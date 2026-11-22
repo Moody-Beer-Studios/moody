@@ -5,6 +5,7 @@
 mod actions;
 pub mod align;
 mod args;
+mod arrangements;
 mod automation;
 pub mod controllers;
 mod crossfade;

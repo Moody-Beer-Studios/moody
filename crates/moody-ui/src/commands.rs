@@ -205,6 +205,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     with("track.remove_preset", "Remove track preset", "delete track preset, track template", TRACK_PRESET_PARAMS),
     command("click.panel", "Edit the click per bar", "metronome, click pattern, accents, silent beats, per bar, lower zone"),
+    command("arrangement.panel", "Arrangements", "song structure, setlist, arranger, chain, order of sections, lower zone"),
     command("media.panel", "Media files", "missing, offline, moved, audio files, relink, collect, sources, lower zone"),
     command("media.choose", "Relink missing files…", "missing, offline, moved, find, locate, browse, folder"),
     Command {
@@ -378,7 +379,13 @@ impl App {
         });
         let settings =
             SETTINGS.iter().map(|s| Entry { id: s.id, title: s.label, also: "", params: s.params, enabled: true, via: None });
-        commands.chain(actions).chain(self.macro_entries()).chain(self.set_entries()).chain(settings).collect()
+        commands
+            .chain(actions)
+            .chain(self.macro_entries())
+            .chain(self.set_entries())
+            .chain(self.arrangement_entries())
+            .chain(settings)
+            .collect()
     }
 }
 

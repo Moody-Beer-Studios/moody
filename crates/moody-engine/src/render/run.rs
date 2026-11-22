@@ -248,7 +248,8 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, watch: &[Watch], mu
             continue;
         };
         // What shares this pass: the files after it of the same range that hear the mix.
-        let mut pass = Pass { from: file.from, to: file.to, tap: Tap::MASTER, stems: Vec::new(), files: Vec::new() };
+        let mut pass =
+            Pass { from: file.from, to: file.to, route: &file.route, tap: Tap::MASTER, stems: Vec::new(), files: Vec::new() };
         match out {
             Some(track) if through => {
                 pass.tap = Tap { track: Some(track), master: true };
@@ -262,7 +263,7 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, watch: &[Watch], mu
                         Some(Some(_)) => !through,
                         None => false,
                     };
-                    range && mix && !matches!(f.kind, FileKind::Midi { .. })
+                    range && f.route == file.route && mix && !matches!(f.kind, FileKind::Midi { .. })
                 };
                 let shared: Vec<usize> = (n + 1..job.files.len()).filter(|&m| !done[m] && joins(&job.files[m])).collect();
                 // The master's fx run only for a pass that writes the master.
@@ -306,6 +307,7 @@ pub fn run(job: &Job, plan: &Arc<Plan>, progress: &Progress, watch: &[Watch], mu
         }
         let len = lengths[n];
         processor.start_render_stems(pass.from, pass.to, pass.tap, &pass.stems);
+        processor.start_route(pass.route);
         processor.warm(WARM, BLOCK);
         for (m, outcome) in render_pass(&mut processor, &members, len, progress, &spoiled) {
             let file = &job.files[m];
@@ -337,9 +339,11 @@ fn output(plan: &Plan, source: Source) -> Option<Option<usize>> {
 }
 
 /// One pass of the graph over a range, and the files it writes.
-struct Pass {
+struct Pass<'a> {
     from: f64,
     to: f64,
+    /// The stretches it plays one after another, when it is an arrangement's.
+    route: &'a [(f64, f64)],
     tap: Tap,
     /// The tracks whose stems are kept beside the mix.
     stems: Vec<usize>,
@@ -419,7 +423,9 @@ fn render_pass(
                 stopped = Some(Outcome::Cancelled);
                 break;
             }
-            processor.render_block(&mut bl, &mut br);
+            // A block ends where an arrangement jumps, so that the jump is on the frame.
+            let n = processor.until_turn(BLOCK);
+            processor.render_block(&mut bl[..n], &mut br[..n]);
             if let Some(why) = spoiled() {
                 // A cancel wins: it ends the helpers, which leaves a gap too.
                 stopped = Some(if progress.cancelled() { Outcome::Cancelled } else { Outcome::Failed(why) });
@@ -427,13 +433,13 @@ fn render_pass(
             }
             for (member, (tx, _)) in members.iter().zip(&writers) {
                 // The part of this block that is the file's.
-                let (from, to) = (at.max(member.skip), (at + BLOCK).min(member.skip + len));
+                let (from, to) = (at.max(member.skip), (at + n).min(member.skip + len));
                 if from >= to {
                     continue;
                 }
                 let (l, r) = match member.sound {
-                    Sound::Mix => (&bl[..], &br[..]),
-                    Sound::Stem(k) => processor.stem(k, BLOCK),
+                    Sound::Mix => (&bl[..n], &br[..n]),
+                    Sound::Stem(k) => processor.stem(k, n),
                 };
                 let (l, r) = (l[from - at..to - at].to_vec(), r[from - at..to - at].to_vec());
                 // A writer that stopped has said why; the others go on.
@@ -441,7 +447,7 @@ fn render_pass(
                     progress.frames.fetch_add((to - from) as u64, Relaxed);
                 }
             }
-            at += BLOCK;
+            at += n;
         }
         let mut ended = Vec::new();
         for (member, (tx, writer)) in members.iter().zip(writers) {
@@ -471,7 +477,11 @@ fn write_midi(job: &Job, file: &Planned, title: &str) -> FileResult {
     if tracks.is_empty() {
         return failed("no MIDI to write".into());
     }
-    let bytes = super::midifile::song(project, &tracks, title, file.from, file.to).to_bytes();
+    let song = match file.route.is_empty() {
+        true => super::midifile::song(project, &tracks, title, file.from, file.to),
+        false => super::midifile::song_of_route(project, &tracks, title, &file.route),
+    };
+    let bytes = song.to_bytes();
     if let Some(folder) = file.path.parent()
         && let Err(e) = std::fs::create_dir_all(folder)
     {

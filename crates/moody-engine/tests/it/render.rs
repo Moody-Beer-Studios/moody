@@ -1018,3 +1018,86 @@ fn a_plug_in_that_drops_its_first_blocks_is_heard_from_a_renders_first_frame() {
         assert!(peak > 0.1, "{:?} is heard from its first frames: {peak}", song.project.track(track).unwrap().props.name);
     }
 }
+
+/// A track whose every sample holds its own time in seconds, for 2 s.
+fn clocked(song: &mut Song, change: impl FnOnce(&mut TrackProps)) -> TrackId {
+    let ramp = (0..RATE as usize * 2).map(|i| i as f32 / RATE as f32).collect();
+    let source = song.source(RATE, vec![ramp]);
+    song.track("Clock", None, Some((source, 2.0)), change)
+}
+
+#[test]
+fn an_arrangement_is_rendered_as_it_plays_its_sections_one_after_another_on_the_frame() {
+    let mut song = Song::new();
+    let track = clocked(&mut song, |_| {});
+    let (a, b, c) = (song.section("A", 0.25, 0.25), song.section("B", 1.0, 0.25), song.section("C", 0.5, 0.25));
+    // A and C follow each other on the timeline: no jump between them.
+    let live = Arrangement::new("Live", vec![b, a, c, b]);
+    let range = Range::Arrangement(live.id);
+    song.project.props.arrangements.push(live);
+    assert!(song.scope(None).ranges().contains(&range), "an arrangement is a range, after the sections");
+    assert_eq!(song.scope(None).range_name(range).as_deref(), Some("Live"));
+
+    let quarter = RATE as usize / 4;
+    let tail = (0.1 * RATE as f64) as usize;
+    for from in [From::Master, From::Track(track)] {
+        let (l, _) = song.file(&float(0.1), (from, range), None);
+        assert_eq!(l.len(), 4 * quarter + tail, "as long as it plays, and the tail");
+        // What plays where, but for the 1.5 ms either side of a jump, where it fades.
+        let edge = 80;
+        let stretches = [(0, quarter, 1.0), (quarter, 3 * quarter, 0.25), (3 * quarter, 4 * quarter, 1.0)];
+        for (start, end, plays) in stretches {
+            for (i, x) in l.iter().enumerate().take(end - edge).skip(start + edge) {
+                let expected = plays + (i - start) as f32 / RATE as f32;
+                assert!((x - expected).abs() < 1e-5, "frame {i}: expected {expected}, got {x}");
+            }
+            assert!(l[end - 1] < 0.1, "it fades out to the jump: {}", l[end - 1]);
+        }
+        assert!(l[4 * quarter..].iter().all(|x| *x == 0.0), "nothing of what lies after the last section is in the tail");
+    }
+    // The whole song beside it in one job is as it was: each range its own pass.
+    let dir = tempfile::tempdir().unwrap();
+    let job = song.job(&float(0.0), &[(From::Master, range), (From::Master, Range::Song)], dir.path(), None);
+    assert_eq!((job.files[0].route.len(), job.files[1].route.len()), (3, 0));
+    assert_eq!(job.files[0].name, "Night Bus - Master - Live.wav");
+    assert!(song.render(&job).iter().all(|r| r.outcome == Outcome::Wrote));
+}
+
+#[test]
+fn what_the_fx_hold_rings_on_over_a_jump_of_a_rendered_arrangement() {
+    // Half a second of 0.5, echoed 50 ms later at half the level; then nothing.
+    let mut song = Song::new();
+    let dc = song.source(RATE, vec![vec![0.5; RATE as usize / 2]]);
+    song.track("Echoed", None, Some((dc, 0.5)), |p| p.fx = vec![fx("test.echo", &[])]);
+    let (sound, silence) = (song.section("Sound", 0.25, 0.25), song.section("Silence", 1.0, 0.25));
+    let live = Arrangement::new("Live", vec![sound, silence]);
+    let range = Range::Arrangement(live.id);
+    song.project.props.arrangements.push(live);
+    let (l, _) = song.file(&float(0.0), (From::Master, range), None);
+    let jump = RATE as usize / 4;
+    assert!((l[jump - 200] - 0.75).abs() < 1e-6, "the sound and its echo: {}", l[jump - 200]);
+    // In the silence the echo of what was played before the jump is heard for its 50 ms.
+    assert!((l[jump + 100] - 0.25).abs() < 1e-6, "{}", l[jump + 100]);
+    assert!((l[jump + ECHO - 200] - 0.25).abs() < 1e-6);
+    assert!(l[jump + ECHO + 10..].iter().all(|x| *x == 0.0));
+}
+
+#[test]
+fn a_preset_names_arrangements_and_an_empty_or_missing_one_is_refused() {
+    let mut song = Song::new();
+    clocked(&mut song, |_| {});
+    let a = song.section("A", 0.25, 0.25);
+    let (live, empty) = (Arrangement::new("Live", vec![a, a]), Arrangement::new("Empty", vec![]));
+    let (live_id, empty_id) = (live.id, empty.id);
+    song.project.props.arrangements = vec![live, empty];
+    let scope = song.scope(None);
+    for text in ["arrangement:live", "arrangements", &format!("arrangement:Renamed#{live_id}")] {
+        let spec = RangeSpec::parse(text).unwrap();
+        assert_eq!(spec.resolve(&scope).unwrap()[0], Range::Arrangement(live_id), "{text}");
+        assert_eq!(RangeSpec::parse(&spec.text()).unwrap(), spec);
+    }
+    assert_eq!(RangeSpec::parse("arrangement:Tour").unwrap().resolve(&scope).unwrap_err(), "there is no arrangement \"Tour\"");
+    assert_eq!(scope.span(Range::Arrangement(live_id)), Ok((0.25, 0.75)));
+    assert_eq!(scope.span(Range::Arrangement(empty_id)).unwrap_err(), "the arrangement has no sections");
+    assert_eq!(scope.span(Range::Arrangement(ArrangementId::new())).unwrap_err(), "the arrangement is gone");
+}

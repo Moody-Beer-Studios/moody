@@ -44,6 +44,9 @@ pub struct View {
     pub hidden: BTreeSet<TrackId>,
     /// The visibility set last recalled (T-8), which `set_status` compares with `hidden`.
     pub set: Option<SetId>,
+    /// The arrangement chosen to play (O-4); none is the timeline as it lies. Not undoable,
+    /// as the playhead is not.
+    pub arrangement: Option<moody_model::ArrangementId>,
     /// Whether items show their transients (D-8).
     pub transients_shown: bool,
     /// Edit groups let their tracks be edited one at a time (D-7). Not saved, so a project
@@ -359,6 +362,7 @@ impl Session {
                 note: None,
                 hidden: BTreeSet::new(),
                 set: None,
+                arrangement: None,
                 transients_shown: false,
                 groups_suspended: false,
             },
@@ -673,6 +677,7 @@ impl Session {
         let result = f(&mut txn).and_then(|value| txn.fit_lanes(&takes).map(|()| value));
         let result = result.and_then(|value| txn.fit_midi().map(|()| value));
         let result = result.and_then(|value| crate::groups::let_go(&mut txn).map(|()| value));
+        let result = result.and_then(|value| crate::arrangements::forget_gone(&mut txn).map(|()| value));
         let result = result.and_then(|value| frozen.as_ref().map_or(Ok(()), |f| f.check(&txn.forwards)).map(|()| value));
         let (mut inverses, forwards) = (txn.inverses, txn.forwards);
         inverses.reverse();
@@ -763,6 +768,10 @@ impl Session {
         }
         // Nothing out of sight stays selected, so that no action works on what cannot be seen.
         crate::visibility::deselect_hidden(&self.project, &mut self.view);
+        // The timeline plays as it lies once the arrangement chosen is gone.
+        if self.view.arrangement.is_some_and(|id| project.props.arrangements.iter().all(|a| a.id != id)) {
+            self.view.arrangement = None;
+        }
         // An audition stops with its lane.
         if self.view.audition.is_some_and(|lane| project.lane(lane).is_none()) {
             self.view.audition = None;

@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use crate::rig::*;
 
+mod arrangements;
 mod automation;
 mod flatten;
 mod groups;
