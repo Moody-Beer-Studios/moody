@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 26 on 2026-11-23.
+  Exported from Version 35 on 2026-11-23.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -547,7 +547,6 @@ td.k { white-space: nowrap; }
 .kpop .sbt { justify-content: center; }
 
 /* panels, docks and windows */
-.win .psw .sbt { font-weight: 600; font-size: 12px; height: 22px; padding: 0 9px; }
 .pctl { margin-left: auto; flex: none; display: flex; gap: 1px; padding-left: 6px; }
 .lhead .hint, .lhead .sub { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
 .status .lz .b.ow { position: relative; }
@@ -567,6 +566,7 @@ td.k { white-space: nowrap; }
 .owin .ot .lights i[data-act] { cursor: pointer; }
 .owin .ot .lights i[data-act]:hover { background: var(--armed); opacity: 1; }
 .owin .ot .where { position: absolute; right: 10px; font-size: 10.5px; font-weight: 400; color: var(--faint); }
+.owin[data-ow="arrangement"] .ot .where { display: none; } /* too narrow for the hint */
 .owin .ob { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .here.build { border-left-color: var(--pg-line); display: block; }
 .here.build ul { margin-top: 4px; }
@@ -654,7 +654,7 @@ td.k { white-space: nowrap; }
             <tr><td>Recording, pre-roll, capture</td><td class="k"><a href="#recording"><code>#recording</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Panels, docks and windows</td><td class="k"><a href="#lower"><code>#lower</code></a></td><td><span class="tag new">six panels as built; docks and windows proposed</span></td></tr>
             <tr><td>Editor: piano roll, drum grid, velocity</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag built">as built</span></td></tr>
-            <tr><td>Arrangements</td><td class="k"><a href="#arrangements"><code>#arrangements</code></a></td><td><span class="tag built">as built; side dock and chip proposed</span></td></tr>
+            <tr><td>Arrangements</td><td class="k"><a href="#arrangements"><code>#arrangements</code></a></td><td><span class="tag built">as built; window and chip proposed</span></td></tr>
             <tr><td>Render, the click and its regions, Media files</td><td class="k"><a href="#panels"><code>#panels</code></a></td><td><span class="tag built">as built; where they live proposed</span></td></tr>
             <tr><td>Palette</td><td class="k"><a href="#palette"><code>#palette</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Menu bar</td><td class="k"><a href="#menus"><code>#menus</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -664,7 +664,8 @@ td.k { white-space: nowrap; }
             <tr><td>What a new install shows</td><td class="k"><a href="#defaults"><code>#defaults</code></a></td><td><span class="tag new">proposal</span></td></tr>
             <tr><td>Pointer shapes</td><td class="k"><a href="#pointers"><code>#pointers</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Audio editor, pitch editing</td><td class="k"><a href="#open"><code>#open</code></a></td><td><span class="tag not">not built, not designed</span></td></tr>
-            <tr><td>Controller lanes in the Editor, step input</td><td class="k"><a href="#open"><code>#open</code></a></td><td><span class="tag not">not built, not designed</span></td></tr>
+            <tr><td>Controller lanes in the Editor · one MIDI channel at a time · changing a drum map in the grid</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag new">proposal</span></td></tr>
+            <tr><td>Step input</td><td class="k"><a href="#open"><code>#open</code></a></td><td><span class="tag not">not built, not designed</span></td></tr>
             <tr><td>Listen tool</td><td class="k"><a href="#items"><code>#items</code></a></td><td><span class="tag not">listed, not built</span></td></tr>
             <tr><td>Notes panel on the right, a browser</td><td class="k"><a href="#open"><code>#open</code></a></td><td><span class="tag not">planned, not designed</span></td></tr>
           </tbody>
@@ -696,18 +697,19 @@ td.k { white-space: nowrap; }
             <tr><td>The headers' set</td><td>Which tracks are shown: that is a visibility set (<a href="#hiding">Showing tracks</a>)</td></tr>
             <tr><td>The left zone: closed, Inspector or Track list</td><td>Zoom, scroll and track heights</td></tr>
             <tr><td>The lower dock: closed, Mixer or Editor, and its height</td><td>The selection, the tool, the playhead</td></tr>
-            <tr><td>The side dock: closed or the Arrangement</td><td>Plug-in windows: they belong to the tracks</td></tr>
-            <tr><td>Each panel that is in a window of its own, with the window's place and size</td><td>Take lanes, automation rows and global lanes shown</td></tr>
+            <tr><td>Each panel that is in a window of its own, with the window's place and size</td><td>Plug-in windows: they belong to the tracks</td></tr>
+            <tr><td></td><td>Task windows (Arrangement, Render, Media files): opened, used and closed</td></tr>
+            <tr><td></td><td>Take lanes, automation rows and global lanes shown</td></tr>
             <tr><td>What the mixer shows: the timeline's tracks or a path</td><td>Anything of the project itself</td></tr>
           </tbody>
         </table></div>
         <div class="tbl"><table>
-          <thead><tr><th>Layout</th><th>Headers</th><th>Left</th><th>Below</th><th>Beside</th><th>In windows</th></tr></thead>
+          <thead><tr><th>Layout</th><th>Headers</th><th>Left</th><th>Below</th><th>In windows</th></tr></thead>
           <tbody>
-            <tr><td class="k">Record</td><td>Record</td><td>closed</td><td>Mixer, 360</td><td>closed</td><td>—</td></tr>
-            <tr><td class="k">Edit</td><td>Record</td><td>Inspector</td><td>Editor, 360</td><td>closed</td><td>—</td></tr>
-            <tr><td class="k">Mix</td><td>Mix</td><td>closed</td><td>Mixer, 470</td><td>closed</td><td>—</td></tr>
-            <tr><td class="k">Two screens <small>(an example of yours)</small></td><td>Record</td><td>closed</td><td>Editor, 360</td><td>Arrangement</td><td>Mixer</td></tr>
+            <tr><td class="k">Record</td><td>Record</td><td>closed</td><td>Mixer, 360</td><td>—</td></tr>
+            <tr><td class="k">Edit</td><td>Record</td><td>Inspector</td><td>Editor, 360</td><td>—</td></tr>
+            <tr><td class="k">Mix</td><td>Mix</td><td>closed</td><td>Mixer, 470</td><td>—</td></tr>
+            <tr><td class="k">Two screens <small>(an example of yours)</small></td><td>Record</td><td>closed</td><td>Editor, 360</td><td>Mixer</td></tr>
           </tbody>
         </table></div>
         <ul>
@@ -735,7 +737,7 @@ td.k { white-space: nowrap; }
         <div class="grid2">
           <div class="card"><h3>Left: the left zone, then tools</h3><p>Inspector and track list first, at the edge above the zone they open. Then nine icons in one segmented control, the current one lit. The number key is in the tooltip. Holding a number still borrows a tool for as long as it is held.</p></div>
           <div class="card"><h3>Centre: transport</h3><p>Previous and next section, stop, play, record. Then loop and pre-roll as toggles. Then the position, tempo and signature, and the click.</p></div>
-          <div class="card"><h3>Right: snap and the palette</h3><p>Snap, and a search icon that opens the palette, its key in the tooltip as every button's is. A field here would promise typing that only happens in the palette. The panels' buttons (mixer, editor, arrangement) are at the left end of the status line. Each button sits beside its zone.</p></div>
+          <div class="card"><h3>Right: snap and the palette</h3><p>Snap, and a search icon that opens the palette, its key in the tooltip as every button's is. A field here would promise typing that only happens in the palette. The panels' buttons (mixer, editor) are at the left end of the status line, under the lower zone they fill. Each button sits beside its zone.</p></div>
         </div>
         <ul>
           <li><b>Play</b> is lit in the accent while playing (red stays for recording); a second click does what <kbd>Space</kbd> does. <b>Stop</b> does what <kbd>Enter</kbd> does; clicked when already stopped it goes to the start.</li>
@@ -744,7 +746,7 @@ td.k { white-space: nowrap; }
           <li><b>The position</b> shows bars and beats large, time small. A click on either puts it in front. A double click on either turns it into a field holding its value, selected: type <i>19 2</i> or <i>1:02:34</i>, Enter moves the playhead, Escape leaves it. Its width is fixed, wide enough for bar 9999 and a time past an hour in either order, so it never jumps while playing.</li>
           <li><b>Tempo</b> keeps what is built: a press is a tap. It is typed in the Tempo lane or the palette, never dragged, so no tap is taken for a drag. A double click on the <b>signature</b> types it. With a tempo map both show the value at the playhead.</li>
           <li><b>Click</b> is a metronome toggle (<kbd>C</kbd>). Its menu opens the click's bars in the Editor. There is no count-in: pre-roll plays the click before the take (<a href="#recording">Recording</a>).</li>
-          <li><b>Snap</b> is the snap toggle, with the grid it snaps to now beside it, which follows the zoom.</li>
+          <li><b>Snap</b> is the snap toggle, with the grid it snaps to now beside it, which follows the zoom. <kbd>⌘</kbd> held in a drag does the opposite of the button: with snap on it suspends it, and with snap off it snaps, to the grid and to whatever else snap would catch (other edges, shown transients). <span class="tag new">proposal</span> As built, <kbd>⌘</kbd> only suspends snap, so with the button off it does nothing.</li>
           <li><b>Left out:</b> the key, undo and redo, add marker, and a DSP load meter. Logic and Cubase let these move to the top bar; here each is a key or a line in the palette, and the load is in the status line.</li>
         </ul>
         <h3>Sizes, and what gives way</h3>
@@ -875,12 +877,12 @@ td.k { white-space: nowrap; }
     </section>
 
     <section class="sec" id="status">
-      <header><span class="eyebrow">7 · Status line</span><h2>The panels' buttons, a message, then pieces</h2><p>The line starts with a button for each panel: mixer, editor and arrangement, lit while the panel is shown, wherever it lives (<a href="#lower">Panels</a>), and the layout in use. Then comes the message, then short pieces on the right, each with a small icon and a click that leads somewhere.</p><span class="tag new">proposal</span></header>
+      <header><span class="eyebrow">7 · Status line</span><h2>The panels' buttons, a message, then pieces</h2><p>The line starts with a button for each panel of the lower zone, mixer and editor, lit while the panel is shown, wherever it lives (<a href="#lower">Panels</a>), and the layout in use. Then comes the message, then short pieces on the right, each with a small icon and a click that leads somewhere.</p><span class="tag new">proposal</span></header>
       <div class="body">
         <div class="tbl"><table>
           <thead><tr><th>Piece, left to right</th><th>Shows</th><th>A click</th></tr></thead>
           <tbody>
-            <tr><td>The panels’ buttons</td><td>Mixer, editor and arrangement: lit while shown, a dot while in a window of its own</td><td>Shows or hides the panel where it lives (<kbd>⌘1</kbd>, <kbd>⌘2</kbd>, <kbd>⌘4</kbd>)</td></tr>
+            <tr><td>The panels’ buttons</td><td>Mixer and editor: lit while shown, a dot while in a window of its own</td><td>Shows or hides the panel where it lives (<kbd>⌘1</kbd>, <kbd>⌘2</kbd>). While the other panel is docked, a click swaps this one in</td></tr>
             <tr><td>Layout</td><td>The layout in use, and <i>changed</i> once the window differs from it</td><td>Lists the layouts, with <i>Update</i> and <i>Save layout as…</i></td></tr>
             <tr><td>Message</td><td>Notices, then what the last action said</td><td>The last twenty messages</td></tr>
             <tr><td>Capture</td><td>How much the capture holds</td><td>Keeps it as a take (<kbd>⇧R</kbd>)</td></tr>
@@ -908,7 +910,7 @@ td.k { white-space: nowrap; }
         <div class="tbl"><table>
           <thead><tr><th>Zone</th><th>Where</th><th>Drag</th><th>Double click</th><th>Pointer</th></tr></thead>
           <tbody>
-            <tr><td class="k">Body</td><td>Everything else</td><td>Moves the selected items, across tracks too. <kbd>⌥</kbd> copies, <kbd>⌃</kbd> slips the contents inside the edges, <kbd>⌘</kbd> suspends snap.</td><td>A MIDI item opens the Editor. <kbd>⌥</kbd>-double-click plays that piece (<code>lanes.choose</code>), in a take lane or not.</td><td><code>grab</code></td></tr>
+            <tr><td class="k">Body</td><td>Everything else</td><td>Moves the selected items, across tracks too. <kbd>⌥</kbd> copies, <kbd>⌃</kbd> slips the contents inside the edges, <kbd>⌘</kbd> suspends snap (proposed: snaps while the snap button is off, see <a href="#top">Top bar</a>).</td><td>A MIDI item opens the Editor. <kbd>⌥</kbd>-double-click plays that piece (<code>lanes.choose</code>), in a take lane or not.</td><td><code>grab</code></td></tr>
             <tr><td class="k">Trim edges</td><td>6 points at each end</td><td>Trims. Snaps to the grid, to other edges and to shown transients.</td><td>—</td><td><code>ew-resize</code></td></tr>
             <tr><td class="k">Fade corners</td><td>14 × 12 points at the top of each end, and the dot where a fade ends</td><td>Sets the fade's length. Pulling the dot up or down by more than 6 points bends the curve.</td><td>Next shape: logarithmic, equal power, linear, S-curve.</td><td><code>crosshair</code></td></tr>
             <tr><td class="k">Gain</td><td>The middle 40% of the top edge, 9 points high, on items wider than 60</td><td>0.1 dB a point, −60 to +24. The waveform follows and the value is shown beside the pointer.</td><td>Back to 0 dB.</td><td><code>ns-resize</code></td></tr>
@@ -1062,7 +1064,7 @@ td.k { white-space: nowrap; }
           <thead><tr><th>Tool</th><th>Gesture</th><th>Does</th></tr></thead>
           <tbody>
             <tr><td class="k">Select</td><td>Click a point</td><td>Selects it. <kbd>⇧</kbd> toggles at once; <kbd>⌘</kbd> adds, or takes away on release.</td></tr>
-            <tr><td class="k">Select</td><td>Drag a point</td><td>Moves the selected points in time and value, across rows. <kbd>⇧</kbd> is finer, a tenth up and down; <kbd>⌘</kbd> suspends snap.</td></tr>
+            <tr><td class="k">Select</td><td>Drag a point</td><td>Moves the selected points in time and value, across rows. <kbd>⇧</kbd> is finer, a tenth up and down; <kbd>⌘</kbd> suspends snap, or snaps while the button is off (proposed).</td></tr>
             <tr><td class="k">Select</td><td>Drag from empty space</td><td>A rubber band over the points of every row it crosses. A click there clears the points and places the playhead.</td></tr>
             <tr><td class="k">Select</td><td><kbd>⌥</kbd>-drag a segment</td><td>Bends it, 80 points for the whole way. A second <kbd>⌥</kbd>-click within half a second straightens it. Not on stepped rows or level segments.</td></tr>
             <tr><td class="k">Draw, or Select with <kbd>⌥</kbd> on empty space</td><td>Click; drag</td><td>A point; a stroke, a point a grid line, thinned to within 1.5 points of a straight line.</td></tr>
@@ -1193,7 +1195,7 @@ td.k { white-space: nowrap; }
     </section>
 
     <section class="sec" id="lower">
-      <header><span class="eyebrow">15 · Panels, docks and windows</span><h2>Three panels, two docks, and any panel in a window of its own</h2><p>Today six panels take turns in the zone under the timeline. This sorts them by what they are and lets each go where it is useful.</p><span class="tag built">six panels in one zone: as built</span> <span class="tag new">docks and windows: proposal</span></header>
+      <header><span class="eyebrow">15 · Panels, docks and windows</span><h2>Two panels, one dock, and tasks in windows of their own</h2><p>Today six panels take turns in the zone under the timeline. This sorts them by what they are and lets each go where it is useful.</p><span class="tag built">six panels in one zone: as built</span> <span class="tag new">docks and windows: proposal</span></header>
       <div class="body">
         <h3>As built</h3>
         <div class="tbl"><table>
@@ -1222,7 +1224,7 @@ td.k { white-space: nowrap; }
           <tbody>
             <tr><td class="k">Mixer</td><td>Panel</td><td>The lower dock, or a window of its own</td><td><kbd>⌘1</kbd></td></tr>
             <tr><td class="k">Editor</td><td>Panel</td><td>The lower dock, or a window of its own</td><td><kbd>⌘2</kbd>, a double click on a MIDI item or a click region</td></tr>
-            <tr><td class="k">Arrangement</td><td>Panel</td><td>The side dock, right of the lanes, or a window of its own</td><td><kbd>⌘4</kbd>, the chip in the top bar</td></tr>
+            <tr><td class="k">Arrangement</td><td>Task</td><td>A window of its own, always</td><td><kbd>⌘4</kbd>, the Song menu, the palette, the chip in the top bar</td></tr>
             <tr><td class="k">Render</td><td>Task</td><td>A window of its own, always</td><td><kbd>⌘3</kbd></td></tr>
             <tr><td class="k">Media files</td><td>Task</td><td>A window of its own, always</td><td>File › Media files, the palette, the offline notice in the status line</td></tr>
             <tr><td class="k">The click's bars</td><td>A view of the Editor</td><td>Wherever the Editor is</td><td>The click's menu, a double click on a click region</td></tr>
@@ -1230,25 +1232,25 @@ td.k { white-space: nowrap; }
           </tbody>
         </table></div>
         <ul>
-          <li><b>The Arrangement goes beside the lanes.</b> It is a list, and a list wants height: under the timeline it gets 360 points of height and a width it cannot use. In a column 300 points wide at the right it is level with the Sections lane it talks about, and the mixer or the Editor can stay open under both. It is not a view that replaces the tracks, because arranging means looking at the sections where they lie while putting them in order.</li>
+          <li><b>The Arrangement is a window.</b> Putting sections in order is something you open, do and close: it is a task, as Render is. It has no button in the main window: a button in the status line sits under the lower zone and promises to fill it, and the Arrangement never does. It opens from the Song menu, the palette and <kbd>⌘4</kbd>. Being a window, it can stand beside the main one, level with the Sections lane it talks about, while the mixer or the Editor stays open below.</li>
           <li><b>Render and Media files are windows.</b> Nothing in them follows the playhead, and neither is wanted while playing or editing. They are real windows, not sheets over the main one: a render can run in its window while work goes on. What they have to say when closed stays in the status line (<i>Rendering 2 of 5</i>, <i>X is offline</i>), and a click there opens the window.</li>
           <li><b>The click's bars are edited in the Editor.</b> Bars across, levels up: it is a grid like the drum grid. The Editor shows what is selected: a MIDI item's notes or a click region's bars. An audio item has its place there when the audio editor comes (<a href="#open">Next</a>).</li>
         </ul>
 
         <h3>Proposed: the first line of every panel</h3>
         <ul>
-          <li><b>It starts by saying what is docked there.</b> In the lower dock that is two names, <i>Mixer</i> and <i>Editor</i>, the shown one lit. Two names and not a menu: both are in sight and one click away. If a third panel is ever docked there, the names become a menu. The side dock has one tenant and says <i>Arrangement</i>.</li>
-          <li><b>Then the panel's own things:</b> what it is showing, and its buttons. A panel with nothing to show says what to do, in that line (<i>Select a MIDI item to edit its notes, or double-click one</i>).</li>
+          <li><b>It has no title and no switch.</b> The mixer and the Editor cannot be mistaken for each other, so a name in the line says nothing, and the two buttons at the left end of the status line switch the dock. Earlier versions had the two names as buttons, then one as a plain title. A panel in a window of its own is named by the window's title bar.</li>
+          <li><b>It holds the panel's own things:</b> what it is showing, and its buttons. A panel with nothing to show says what to do, in that line (<i>Select a MIDI item to edit its notes, or double-click one</i>).</li>
           <li><b>It ends with two buttons:</b> <i>into a window of its own</i>, and <i>close</i>.</li>
           <li><b>Small buttons are one widget at one height,</b> 18 points, accent when on, in every panel and window.</li>
-          <li>A right click on the line lists the three panels, ticked where shown, and offers the window.</li>
+          <li>A right click on the line lists the two panels, ticked where shown, and offers the window.</li>
         </ul>
 
         <h3>Proposed: a panel in a window of its own</h3>
         <ul>
-          <li><b>Any of the three panels can leave the main window:</b> by the button at the end of its line, by dragging the line out of the main window, or from the palette (<i>Mixer in a window of its own</i>). It is then an ordinary window: it can go to another screen, be resized, and go full screen there.</li>
-          <li><b>It is the same panel.</b> The same first line, without the dock's names and with <i>back into the main window</i> where the window button was. Closing the window hides the panel; it does not put it back.</li>
-          <li><b>A panel's key shows and hides it wherever it lives.</b> So do the three buttons at the left end of the status line, which are lit while their panel is shown and carry a dot while it lives in a window. In the lower dock's line the name of a panel that has left is marked <i>↗</i>, and a click on it brings its window forward.</li>
+          <li><b>Either panel can leave the main window:</b> by the button at the end of its line, by dragging the line out of the main window, or from the palette (<i>Mixer in a window of its own</i>). It is then an ordinary window: it can go to another screen, be resized, and go full screen there.</li>
+          <li><b>It is the same panel.</b> The same first line, with <i>back into the main window</i> where the window button was. Closing the window hides the panel; it does not put it back.</li>
+          <li><b>A panel's key shows and hides it wherever it lives.</b> So do the two buttons at the left end of the status line, which are lit while their panel is shown and carry a dot while it lives in a window. A click on the button of the panel that is not docked puts it in the dock in place of the other, and does not close the dock. For a panel in a window the button shows the window and brings it forward, or hides it.</li>
           <li><b>When the shown panel leaves the lower dock,</b> the dock shows the other one. That is the point of it: the mixer on the second screen and the Editor under the timeline, both in sight.</li>
           <li><b>There is no "lift the whole zone".</b> With two panels to a dock, lifting both is lifting the zone, and they then get a window each, which is what a second screen wants.</li>
           <li><b>A window's size is its own.</b> A tall mixer window has long faders; a tall Editor shows more octaves.</li>
@@ -1257,9 +1259,9 @@ td.k { white-space: nowrap; }
           <li><b>Plug-in windows</b> stay as <a href="#plugins">Plug-ins</a> has them. A panel's window is not always on top; a plug-in's is.</li>
         </ul>
         <div class="here"><b>Decided here</b><ul>
-          <li><b>A panel has one home dock.</b> The Arrangement does not dock below and the mixer does not dock at the side. Dragging panels between docks is a system to build and to learn, for three panels.</li>
-          <li><b>Render and Media files do not dock at all.</b> If a render's settings are wanted beside the timeline, that is a window beside the main one.</li>
-          <li><b>Three buttons in the status line, where this section first had six.</b> They are the one place in the main window that says which panels exist and where each is.</li>
+          <li><b>There is one dock, below.</b> An earlier version of this section had a side dock for the Arrangement and a third button for it in the status line. Both are gone: the button sat under the lower zone and opened something elsewhere, and a dock with one tenant that is a task is a window.</li>
+          <li><b>The Arrangement, Render and Media files do not dock at all.</b> If a render's settings are wanted beside the timeline, that is a window beside the main one.</li>
+          <li><b>Two buttons in the status line, where this section first had six.</b> They are the one place in the main window that says which panels exist and where each is.</li>
           <li><b>Building it:</b> egui draws further windows as viewports of the one app, so a panel is the same drawing code handed another rect. The test rig then needs a way to name the window a pointer is in.</li>
           <li>In the mock a window of its own is drawn over the main window and dragged by its title bar. It stands for a window anywhere; it cannot be resized here, and the line cannot be dragged out.</li>
         </ul></div>
@@ -1268,8 +1270,8 @@ td.k { white-space: nowrap; }
         </ul></div>
         <div class="here build"><b>To build</b>, each step useful alone<ul>
           <li>One small-button widget, 18 high, used by every panel's line.</li>
-          <li>The first line of every panel, with the dock's names; then the three buttons in the status line.</li>
-          <li>The side dock, and the Arrangement drawn as a column in it.</li>
+          <li>The first line of every panel; then the two buttons in the status line.</li>
+          <li>The Arrangement as a viewport of its own, drawn as a column: the tabs, what plays, the sections, the five buttons.</li>
           <li>The click's bars as a view of the Editor. Render and Media files as viewports.</li>
           <li>A panel in a viewport of its own: <code>view.undock_panel</code>, <code>view.dock_panel</code>. The rig needs a way to name the window a pointer is in.</li>
           <li>The rig asserts: after <code>view.undock_panel</code> on the mixer, <kbd>⌘1</kbd> hides and shows its window and the lower dock shows the Editor; closing the window and pressing <kbd>⌘1</kbd> opens the window again, not the dock.</li>
@@ -1278,7 +1280,7 @@ td.k { white-space: nowrap; }
     </section>
 
     <section class="sec" id="editor">
-      <header><span class="eyebrow">16 · Editor</span><h2>A piano roll or a drum grid, over a velocity lane</h2><p>It edits one MIDI item. Audio items have no editor yet, and the panel says so.</p><span class="tag built">as built</span></header>
+      <header><span class="eyebrow">16 · Editor</span><h2>A piano roll or a drum grid, over a lane for velocity or a controller</h2><p>It edits one MIDI item. Audio items have no editor yet, and the panel says so.</p><span class="tag built">as built</span> <span class="tag new">controller lanes, channels and drum map editing: proposal</span></header>
       <div class="body">
         <p>Try <i>Editor: piano roll</i> and <i>Editor: drum grid</i> above. From top to bottom: the panel's line, a ruler (16), the grid with its keys at the left (46 wide, or 108 for drum names), and the velocity lane (48). Piano rows are 10 points, drum rows 18.</p>
         <ul>
@@ -1292,7 +1294,7 @@ td.k { white-space: nowrap; }
         <div class="tbl"><table>
           <thead><tr><th>Tool</th><th>In the grid</th></tr></thead>
           <tbody>
-            <tr><td class="k">Select</td><td>Click selects (<kbd>⇧</kbd> or <kbd>⌘</kbd> adds). Drag moves in time and pitch, with <i>C4 · 2.3.1</i> beside the pointer; <kbd>⌥</kbd> copies; <kbd>⌘</kbd> suspends snap. A note's end resizes; with <kbd>⌥</kbd> it stretches the selection about its other end. <kbd>⌥</kbd> on empty space draws a note. A band from empty space selects.</td></tr>
+            <tr><td class="k">Select</td><td>Click selects (<kbd>⇧</kbd> or <kbd>⌘</kbd> adds). Drag moves in time and pitch, with <i>C4 · 2.3.1</i> beside the pointer; <kbd>⌥</kbd> copies; <kbd>⌘</kbd> suspends snap, or snaps while the button is off (proposed). A note's end resizes; with <kbd>⌥</kbd> it stretches the selection about its other end. <kbd>⌥</kbd> on empty space draws a note. A band from empty space selects.</td></tr>
             <tr><td class="k">Draw</td><td>A press adds a note one grid step long and a drag sets its length. In the drum grid a press sets or clears a hit and a drag paints the row.</td></tr>
             <tr><td class="k">Erase, Mute, Split</td><td>Delete, mute or cut the note pressed. (Hits have no length to split.)</td></tr>
             <tr><td class="k">A key at the left</td><td>Selects every note of that pitch and sounds it.</td></tr>
@@ -1310,7 +1312,103 @@ td.k { white-space: nowrap; }
         </ul>
         <div class="here"><b>Decided here</b><ul>
           <li>The panel's buttons are right-aligned in its line, the two views as one segmented control. In the app they start 240 points in and drop out where they do not fit.</li>
-          <li>Not built, so not drawn: controller lanes in the Editor (they are automation rows in the timeline), step input, and any editor for audio. See <a href="#open">Next</a>.</li>
+          <li>Not built, so not drawn: step input, and any editor for audio. See <a href="#open">Next</a>.</li>
+        </ul></div>
+
+        <h3 id="ctl-lanes">Proposed: the lane shows velocity or a controller</h3>
+        <p>Try <i>Editor: piano roll</i> above and press the lane's name, <i>Velocity ▾</i>, at its left. A MIDI item carries controller events of its own beside its notes: a recording keeps the mod wheel, the pedal and the bend that were played, and a <code>.mid</code> brings its own. They play today, and nothing shows or changes them. The lane under the grid is where they go.</p>
+        <ul>
+          <li><b>The lane's name is a menu.</b> <i>Velocity</i> first, then the controllers this item has events of, marked with a dot, so what a recording caught can be found without knowing its number; then the track's named controllers, <i>Pitch bend</i> and <i>Pressure</i>. A kind that another lane already shows is left out.</li>
+          <li><b>Any other controller:</b> <i>Other controller…</i> opens the palette with all 128, the ones this item has events of first. Type to narrow, by number or by name (<i>74</i>, <i>bright</i>).</li>
+          <li><b>More than one lane:</b> <i>Add a lane below</i> in the same menu. Lanes are 48 points high, as velocity is; the border above a lane drags its height, from 32 to 160. The grid keeps at least six rows: a lane that would take more is not added, and the status line says so.</li>
+          <li><b>Remove lane</b> is in the menu too. It takes the lane away and leaves the events in the item, where the dot in the menu still shows them. The last lane stays.</li>
+          <li><b>A name:</b> a double click on a lane's name, or <i>Rename…</i>, types a name for that controller in place (<i>CC 74</i> as <i>Cutoff</i>). It is the name the track's automation row for that controller has: from the device map of the track's output where it has one, and what is typed here overrides it for this track, as built for the rows. An empty name gives the usual one back.</li>
+          <li><b>An event is a dot, and its value holds until the next.</b> The lane fills under each held value, so a pedal reads as blocks and a wheel as a staircase. That is what is sent: MIDI controllers are single values, and nothing is drawn between them that is not played. Pitch bend is drawn from a centre line. A program is a block with its name in it.</li>
+          <li><b>Which lanes are shown is remembered per track,</b> with the view, not per item: opening the next item of the same track shows the same lanes.</li>
+          <li><b>The drum grid has the same lanes.</b></li>
+        </ul>
+        <div class="tbl"><table>
+          <thead><tr><th>Tool</th><th>In a controller lane</th></tr></thead>
+          <tbody>
+            <tr><td class="k">Select</td><td>A click selects an event (<kbd>⇧</kbd> or <kbd>⌘</kbd> adds). A drag moves the selected events in time and value, with <i>Mod wheel 64 · 2.3.1</i> beside the pointer; <kbd>⇧</kbd> is finer in value, <kbd>⌘</kbd> is the opposite of snap. A band from empty space selects. <kbd>⌥</kbd>-drag draws, as it does notes in the grid.</td></tr>
+            <tr><td class="k">Draw</td><td>A drag writes an event at every grid step it passes, at the pointer's height, over what was there. A click writes one.</td></tr>
+            <tr><td class="k">Erase</td><td>Deletes the event pressed; a drag deletes every event it passes, as one step.</td></tr>
+            <tr><td class="k">A double click</td><td>On an event: types its value. On empty space: adds an event at the value held there.</td></tr>
+            <tr><td class="k">Keys</td><td><kbd>⌫</kbd> deletes the selected events. <kbd>⌥↑</kbd><kbd>⌥↓</kbd> change their value by 1, with <kbd>⇧</kbd> by 10. Copy and paste take events when events were selected last.</td></tr>
+          </tbody>
+        </table></div>
+        <div class="here"><b>Decided here</b><ul>
+          <li><b>Two places, two things.</b> A controller in the Editor's lane belongs to the <b>item</b>: it moves, copies, splits and glues with the notes, as a performance does. A controller as an automation row belongs to the <b>track</b> (<a href="#automation">Automation</a>): it stays on the timeline when items move, and it can ramp between points. Neither is turned into the other without being asked.</li>
+          <li><b>When both speak for the same controller,</b> both are sent and the later message wins, as built. The lane says so in its name line, <i>also automated on the track</i>, and the row in the timeline says <i>also in items</i>. Two actions settle it by hand: <i>Controller to track automation</i> (the item's events become points, the item's are removed) and <i>Automation to items</i> (the other way, for the selected items).</li>
+          <li><b>Events and not curves in the item.</b> A ramp in an item would have to be thinned into events to be sent and to be written to a <code>.mid</code>. Drawing with the grid gives the same result and shows what is sent.</li>
+          <li><b>Velocity stays the first lane</b> and cannot be removed; with one lane the Editor looks as it does today.</li>
+          <li><b>To decide: where a typed name lives.</b> On the track, as above, or in the instrument's device map, so that every track playing that instrument gets it. The track is what is built; a later <i>Keep this name for the instrument</i> could write the device map.</li>
+          <li>In the mock the menu switches what a lane shows, adds and removes lanes, and <i>Other controller…</i> asks in the palette. Typing a name, resizing a lane, the band, typing a value and the two converting actions are not acted out.</li>
+        </ul></div>
+        <div class="here build"><b>To build</b>, each step useful alone<ul>
+          <li>Actions on an item's controller events, beside the note actions: add, move, set value, delete, with the same refusals in words. The model has the events (<code>moody-model/src/midi.rs</code>: <code>Clip.controls</code>, <code>ControlKind</code>).</li>
+          <li>The lane's menu and one controller lane, drawn and edited. The rig asserts: a Draw drag of two beats at a quarter grid leaves eight events of that controller and no note changed; a Select drag moves an event's tick and value; <kbd>⌫</kbd> removes it; splitting the item leaves each half the events inside it.</li>
+          <li>Further lanes and their heights, remembered per track in the view.</li>
+          <li>The two notes, <i>also automated on the track</i> and <i>also in items</i>; then the two actions that convert.</li>
+        </ul></div>
+
+
+        <h3 id="channels">Proposed: one MIDI channel at a time</h3>
+        <p>Try <i>Editor: piano roll</i> above and press <i>All channels ▾</i> in the panel's line: the bass riff has an upper voice on channel 2. Every note and every controller event of an item has a channel, 1 to 16, in the model and in the project file. The Editor shows and edits them as one, and nothing sets a note's channel. A part for an instrument that plays a sound a channel needs them apart.</p>
+        <ul>
+          <li><b>A channel button in the panel's line,</b> after the key: <i>All channels</i>, or <i>Channel 2</i>, lit while one is chosen. Its menu has <i>All channels</i>, then the channels this item uses with what each holds (<i>12 notes · 4 events</i>), then <i>Other channel…</i>, which asks in the palette.</li>
+          <li><b>With a channel chosen</b> its notes are drawn and edited as always. The notes of the other channels are ghosts: grey, faint, behind the others. Nothing takes them: a click passes through, a band and <kbd>⌘A</kbd> leave them out, a key at the left selects only the chosen channel's notes of that pitch. New notes are written on the chosen channel.</li>
+          <li><b>The lanes follow.</b> Velocity has bars for the chosen channel's notes only. A controller lane shows and edits the chosen channel's events; the other channels' events of that controller are a thin grey line behind them. Drawing writes on the chosen channel and leaves the others' events alone.</li>
+          <li><b><kbd>⌥</kbd>-click a ghost</b> goes to its channel, so the menu is seldom needed. <i>Show the other channels faintly</i> in the menu turns the ghosts off.</li>
+          <li><b>With <i>All channels</i></b> everything is edited as it is today, and a new note is on channel 1.</li>
+          <li><b>Moving between channels</b> is an action on the selection: <i>Set channel…</i>, in the button's menu, in a note's right click menu and in the palette. It asks for the channel in the palette. With a channel chosen, the notes moved away become ghosts.</li>
+          <li><b>No keys of its own.</b> <code>editor.channel</code>, <i>Next channel</i> and <i>Previous channel</i> are in the palette, to be bound by whoever needs them.</li>
+          <li><b>The channel chosen is kept with the item,</b> in the view on this computer: a part with several channels opens the way it was left, and a part with one never shows the question.</li>
+        </ul>
+        <div class="here"><b>Decided here</b><ul>
+          <li><b>Ghosts are grey, not coloured by channel.</b> Sixteen colours would fight the accent that says velocity and the red that says out of key. What matters is which notes are mine to edit now.</li>
+          <li><b>The drum grid has the same button.</b> A kit on channel 10 beside other parts in one item is the same case.</li>
+          <li><b>To decide: a hardware output.</b> As built, a track that plays into a plug-in sends each note on its own channel, but a track whose output is a hardware port sends everything on the output's one channel (<code>moody-engine/src/midi.rs</code>), so channels programmed here would be lost on the way out. Proposed: the output's channel gets a choice <i>As written</i> beside 1 to 16, which sends each event on its own.</li>
+          <li><b>To decide: track automation of a controller</b> is sent on the output's channel, or on channel 1 into a plug-in. Whether a row should name a channel is left open until someone needs it.</li>
+          <li>In the mock: the button, its menu, the ghosts, <kbd>⌥</kbd>-click on a ghost, <i>Other channel…</i> and <i>Set channel of the selection…</i> work. <i>Next</i> and <i>Previous channel</i> are not there.</li>
+        </ul></div>
+        <div class="here build"><b>To build</b>, each step useful alone<ul>
+          <li><i>Set channel…</i> on the selected notes: an action alone, useful before anything is drawn differently. The model has <code>Note.ch</code> and <code>Control.ch</code>.</li>
+          <li>The button and the ghosts in the grid. The rig asserts: with channel 2 chosen, <kbd>⌘A</kbd> selects only its notes; a note drawn is on channel 2; a click on a ghost selects nothing; <kbd>⌥</kbd>-click on it changes the channel shown.</li>
+          <li>The lanes following the channel.</li>
+          <li><i>As written</i> on a hardware output.</li>
+        </ul></div>
+        <h3 id="drum-maps">Proposed: the drum map is changed in the grid</h3>
+        <p>Try <i>Editor: drum grid</i> above: drag a drum's name up or down, right click one, and press the map's name in the panel's line. A drum map is a name and its rows, each a pitch and what it plays. Today a map of your own is a text file, and <i>Edit drum maps</i> opens the folder. The rows are already on screen in the grid, so that is where they are changed.</p>
+        <div class="tbl"><table>
+          <thead><tr><th>On a drum's name</th><th>Does</th></tr></thead>
+          <tbody>
+            <tr><td class="k">Click</td><td>Selects every hit of that drum and sounds it, as built.</td></tr>
+            <tr><td class="k">Double click</td><td>Renames the row in place, as tracks and sections are renamed. <kbd>Enter</kbd> keeps it, <kbd>Esc</kbd> leaves it, <kbd>Tab</kbd> goes on to the next row.</td></tr>
+            <tr><td class="k">Drag up or down</td><td>Moves the row; a line shows where it will go. The hits move with their row.</td></tr>
+            <tr><td class="k">Right click</td><td><i>Rename row</i> · <i>Change pitch…</i> · <i>Add row below</i> · <i>Remove row</i>.</td></tr>
+          </tbody>
+        </table></div>
+        <ul>
+          <li><b>Change pitch</b> asks in the palette: type a note (<i>C1</i>, <i>36</i>), or play the pad, and the first note that comes in from the track's input is taken. The row's hits are not moved to the new pitch: the map says what a pitch is called, it does not rewrite the item.</li>
+          <li><b>Notes that have no row</b> are not hidden. Under the map's rows, below a thin line, there is a dim row for every pitch the item plays that the map leaves out, named by its note (<i>F♯1 · 42</i>). A double click on such a name adds it to the map and asks for its name.</li>
+          <li><b>Removing a row</b> takes it out of the map only. If the item has hits there, they show among the notes that have no row.</li>
+          <li><b>The map's name in the panel's line is a menu:</b> the maps, the one in use ticked, <i>General MIDI</i> marked <i>built in</i>; then <i>New map from this one…</i> and <i>New map from the notes in this item</i> (a row for each pitch the item plays, which is the quick way to a map for one kit); then <i>Rename map…</i>, <i>Delete map</i> and <i>Show the file</i>. Names are asked for in the palette. Each map is also a line in the palette (<i>Drum map: Studio kit</i>).</li>
+          <li><b>General MIDI cannot be changed.</b> The first change to it makes a map of your own, <i>General MIDI copy</i>, puts the track on it, and the status line says so. That way nobody has to make a map before they can move a row.</li>
+          <li><b>A change is written to the map's file at once,</b> and every track that uses the map shows it. The file stays the plain text it is, so it can still be made by hand or shared.</li>
+        </ul>
+        <div class="here"><b>Decided here</b><ul>
+          <li><b>No drum map window.</b> A separate table of pitches and names would show the same rows a second time, away from the hits that tell you which row is which.</li>
+          <li><b>The presets are the maps.</b> A map is a file in <code>drum-maps/</code> on this computer, for every project; the menu lists them. There is nothing else to save or load.</li>
+          <li><b>To decide: undo.</b> A map is not part of the project, so a change to one is not in the project's history today. Proposed: a change to a map is a step in the history like any other (<i>Undo Move row in “Studio kit”</i>), and undoing it writes the file back.</li>
+          <li><b>To decide: a project on another computer.</b> A track names its map; where that map is missing, the grid falls back to General MIDI. Should the project carry a copy of the maps its tracks use, and offer to add them where they are missing?</li>
+          <li>In the mock: the menu chooses, copies and deletes maps; a drag moves a row; the right click's <i>Add row below</i> and <i>Remove row</i> work. Renaming in place, the pitch by pad, and the rows for notes that have no row are told in the status line, not acted out.</li>
+        </ul></div>
+        <div class="here build"><b>To build</b>, each step useful alone<ul>
+          <li>Writing a map back to its file (<code>drummap.rs</code> reads them with <code>toml_edit</code>, which keeps comments), and actions on the map in use: move a row, rename a row, set a row's pitch, add and remove a row, new map from another, rename and delete a map. A change to General MIDI makes the copy first.</li>
+          <li>The gestures on the names, and the menu on the map's name. The rig asserts: a drag of a name two rows down leaves the file's rows in that order and no note changed; a double click and typed text renames the row in the file; the first change to General MIDI leaves the track on a map of its own and General MIDI as it was.</li>
+          <li>The rows for notes that have no row.</li>
+          <li>The pitch by pad, from the track's MIDI input.</li>
         </ul></div>
         <div class="here build"><b>In the code</b> (<code>crates/moody-ui/src/editor/</code>)<ul>
           <li><code>mod.rs</code>: <code>HEAD_H</code> 20, <code>RULER_H</code> 16, <code>VELOCITY_H</code> 48, <code>KEYS_W</code> 46, <code>NAMES_W</code> 108, <code>PIANO_ROW</code> 10, <code>DRUM_ROW</code> 18, <code>STRENGTHS</code>. <code>draw.rs</code>: <code>GHOST</code> 0.2.</li>
@@ -1319,9 +1417,9 @@ td.k { white-space: nowrap; }
     </section>
 
     <section class="sec" id="arrangements">
-      <header><span class="eyebrow">17 · Arrangements</span><h2>Play the sections in another order without moving them</h2><p>An arrangement is a list of sections with a count each. The timeline stays as it lies.</p><span class="tag built">as built</span> <span class="tag new">side dock and top bar chip: proposal</span></header>
+      <header><span class="eyebrow">17 · Arrangements</span><h2>Play the sections in another order without moving them</h2><p>An arrangement is a list of sections with a count each. The timeline stays as it lies.</p><span class="tag built">as built</span> <span class="tag new">window and top bar chip: proposal</span></header>
       <div class="body">
-        <p>Try <i>Arrangement</i> above and press <kbd>Space</kbd>. As built the panel is in the lower zone: its line has a tab for <i>Timeline</i> and one for each arrangement, then <i>New</i>, <i>Duplicate</i>, <i>Rename</i>, <i>Delete</i> and <i>Apply</i>, and under it two lists lie side by side, what plays and the project's sections to pick from. In this design it is a column beside the lanes (<a href="#lower">Panels</a>) with the same parts stacked: the tabs, what plays, the sections, and the five buttons at the foot.</p>
+        <p>Try <i>Arrangement</i> above and press <kbd>Space</kbd>. As built the panel is in the lower zone: its line has a tab for <i>Timeline</i> and one for each arrangement, then <i>New</i>, <i>Duplicate</i>, <i>Rename</i>, <i>Delete</i> and <i>Apply</i>, and under it two lists lie side by side, what plays and the project's sections to pick from. In this design it is a window of its own (<a href="#lower">Panels</a>), opened from the Song menu, the palette or <kbd>⌘4</kbd>, with the same parts stacked in a column: the tabs, what plays, the sections, and the five buttons at the foot.</p>
         <ul>
           <li><b>An entry</b> is a band in its section's colour: its number, the section's name, how long it lasts with its repeats, <b>−</b> and <b>+</b> around the count (1 to 99), and a cross to take it out. The entry that is playing is lit.</li>
           <li><b>Adding:</b> double-click a section, or drag it into the list; a line shows where it lands. <b>Reordering:</b> drag an entry. A click on an entry, while stopped, puts the playhead on its section.</li>
@@ -1332,7 +1430,7 @@ td.k { white-space: nowrap; }
           <li>A new arrangement's name, and <i>Rename</i>, are asked for in the palette. Sections, lanes and tracks are renamed in place.</li>
         </ul>
         <div class="here"><b>Decided here</b><ul>
-          <li><b>A chip in the top bar's centre</b>, after the click: the arrangement's name, and <i>· 2 of 5</i> while it plays. It only appears when an arrangement is chosen, and a click opens the panel. It replaces the words the app's top bar appends.</li>
+          <li><b>A chip in the top bar's centre</b>, after the click: the arrangement's name, and <i>· 2 of 5</i> while it plays. It only appears when an arrangement is chosen, and a click opens the window. It is the Arrangement's only trace in the main window. It replaces the words the app's top bar appends.</li>
           <li>Choosing an arrangement in the mock turns the loop off, so that it plays. In the app the loop simply wins; a hint in the panel's line may be kinder than either.</li>
           <li>Not built: changing an arrangement other than the one playing, stepping to the next entry by hand, and recording while one plays.</li>
         </ul></div>
@@ -1414,7 +1512,7 @@ td.k { white-space: nowrap; }
             <tr><td class="k">Track</td><td>Add, add instrument, add from preset · select previous, next · name, colour, gain, pan · mute, solo, arm, inputs, drum map, phase · outputs and format · freeze · duplicate · presets · move, into, out, fold · edit as one, groups · add fx, add send, rescan plug-ins · Delete.</td></tr>
             <tr><td class="k">Takes</td><td>Show lanes · rename, move a lane, move or copy a take, hear alone · the comp's actions · Flatten, Clean up.</td></tr>
             <tr><td class="k">Automation</td><td>Show · Add, the mode · clear or move a range.</td></tr>
-            <tr><td class="k">Song</td><td>Tempo · signature · key · sections and markers · next and previous section · the Arrangement panel and its actions · the click · then each arrangement by name.</td></tr>
+            <tr><td class="k">Song</td><td>Tempo · signature · key · sections and markers · next and previous section · the Arrangement window and its actions · the click · then each arrangement by name.</td></tr>
             <tr><td class="k">Transport</td><td>Play, Record, Stop, Loop · Capture · the playhead · the audio device · the monitor strip · measure latency.</td></tr>
             <tr><td class="k">View</td><td>Mixer, Editor · zoom · the nine tools · theme · full screen · hide and show tracks · visibility sets, then each set by name (<kbd>⌃1</kbd> to <kbd>⌃9</kbd>).</td></tr>
             <tr><td class="k">Macros</td><td>Open the macros file · then each macro.</td></tr>
@@ -1522,7 +1620,7 @@ td.k { white-space: nowrap; }
         <div class="tbl"><table>
           <thead><tr><th>Key</th><th>Mostly</th><th>Also</th><th>Where the rule breaks</th></tr></thead>
           <tbody>
-            <tr><td class="k"><kbd>⌘</kbd></td><td><b>No snap</b> while dragging, read every frame: items, edges, the ruler, notes, the Click panel's levels, the time of a right click and of a file drop. <b>Toggle in the selection</b> on a click: items, takes, notes, headers, strips. <b>Zoom</b> on the wheel.</td><td>With <kbd>⌥</kbd> on the wheel: track height.</td><td>On a note it is both at once: the click toggles and the drag that follows has no snap. On a rubber band it means "add", the same as <kbd>⇧</kbd>. On a header's M, S or R it selects the track and the button does not run.</td></tr>
+            <tr><td class="k"><kbd>⌘</kbd></td><td><b>No snap</b> while dragging (proposed: the opposite of the snap button, so it snaps while the button is off), read every frame: items, edges, the ruler, notes, the Click panel's levels, the time of a right click and of a file drop. <b>Toggle in the selection</b> on a click: items, takes, notes, headers, strips. <b>Zoom</b> on the wheel.</td><td>With <kbd>⌥</kbd> on the wheel: track height.</td><td>On a note it is both at once: the click toggles and the drag that follows has no snap. On a rubber band it means "add", the same as <kbd>⇧</kbd>. On a header's M, S or R it selects the track and the button does not run.</td></tr>
             <tr><td class="k"><kbd>⇧</kbd></td><td><b>Add to the selection</b>: items (toggles at the press), headers (extends to there), notes, rubber bands. <b>Ten times finer</b> on a value: fader, pan, sends, parameters, EQ points, a header's pan. <b>Sideways</b> on the wheel.</td><td>With <kbd>⌥</kbd> on the wheel: waveform height.</td><td>Finer exists only on values: no item, edge, fade, note or tempo point has a fine drag. On an item it blocks every drag. On a strip it does nothing (the mixer has no range of strips). On a note already selected it collapses the selection to that note. An automation point takes it as "toggle" at the press and as "finer" once dragging. On a header's pan, pressing it mid-drag makes the value jump. Nowhere does it lock a drag to one axis.</td></tr>
             <tr><td class="k"><kbd>⌥</kbd></td><td><b>Copy</b> on a drag: item body, take, note, an effect in a strip, section, signature and key marks.</td><td>Ten other things. <b>Draw</b> on empty space with any tool (Editor grid, automation row). Bend an automation segment. Stretch several notes from one's end. Tilt velocities. Q of an EQ point. Remove a warp marker (Stretch, click). Double click: play that take's piece, remove a crossfade, rename a section. Click a tempo point: next ramp shape.</td><td>It is the key for "the other thing", so it has no one meaning outside copy. When it is read differs: at the press for items and notes (holding it later does nothing), at the release for effects and double clicks, every frame for an EQ point. <kbd>⌥</kbd>-double-click on a fade corner does two things: next fade shape, and play that piece.</td></tr>
             <tr><td class="k"><kbd>⌃</kbd></td><td><b>Slip</b> an item's contents (Select, body, read every frame), a take in its lane too. <b><kbd>⌃</kbd>-click is a right click</b>, on the release, if the pointer did not move 3 points.</td><td>—</td><td>With Select the press acts first and the menu opens after: in the ruler it places the playhead, on an automation point it selects, on an item it selects. On a header it no longer does (a <kbd>⌃</kbd>-click on M used to mute and then open the menu). With every other tool the press is swallowed. Never read in the Editor, the mixer or any panel, so it is the one free modifier there.</td></tr>
@@ -1594,7 +1692,7 @@ td.k { white-space: nowrap; }
             <tr><td class="k">Track headers</td><td>The Record set</td><td>Mix, Compact</td></tr>
             <tr><td class="k">Left zone</td><td>Closed. Opens with <kbd>I</kbd> or <kbd>⌃T</kbd>, or the buttons above it</td><td>Inspector or track list</td></tr>
             <tr><td class="k">Mixer</td><td>What the timeline shows, narrow strips</td><td>Path; wide strips</td></tr>
-            <tr><td class="k">Panels</td><td>The mixer in the lower dock, 360 points high; the side dock closed</td><td>The Editor below; the Arrangement at the side, 300 wide; any of the three in a window of its own</td></tr>
+            <tr><td class="k">Panels</td><td>The mixer in the lower dock, 360 points high</td><td>The Editor below; either of the two in a window of its own; the Arrangement's window</td></tr>
             <tr><td class="k">Timeline</td><td>Take lanes and automation rows hidden; transients hidden; the Sections, Signature and Tempo lanes shown</td><td><kbd>T</kbd>, <kbd>A</kbd> and <kbd>⌥T</kbd> show them; the Key lane</td></tr>
             <tr><td class="k">Status line</td><td>The panels' buttons, the layout, the message, capture, last undo step, input, output, DSP load</td><td>Dropouts and plug-ins loading, when there are any</td></tr>
           </tbody>
@@ -1623,7 +1721,7 @@ td.k { white-space: nowrap; }
           <li><b>4. The fx chip</b>, <kbd>V</kbd> and the plug-in host bar.</li>
           <li><b>5. Left zone</b>: Inspector, then Tracks.</li>
           <li><b>6. Path</b> in the mixer.</li>
-          <li><b>7. Panels, docks and windows</b> (<a href="#lower">Panels</a>): the first line of every panel, the side dock for the Arrangement, Render and Media files as windows, the click's bars in the Editor, then panels in windows of their own. The small button becomes one widget at one height.</li>
+          <li><b>7. Panels, docks and windows</b> (<a href="#lower">Panels</a>): the first line of every panel, the Arrangement, Render and Media files as windows, the click's bars in the Editor, then panels in windows of their own. The small button becomes one widget at one height.</li>
           <li><b>8. Layouts</b> and their chip, once panels can be in windows.</li>
           <li><b>9. The arrangement chip</b> and the pre-roll button's red state, which take over what the top bar's words say today.</li>
           <li><b>Any time, each on its own:</b> comping with Select (<a href="#takes">Takes</a>), and no fade corners on narrow items (<a href="#items">Items</a>).</li>
@@ -1633,9 +1731,9 @@ td.k { white-space: nowrap; }
           <li>Does the header's volume want a real fader at large row heights, or is the bar enough?</li>
           <li>Should the selected track's header get a third line with its fx chain spelled out, when there is room?</li>
           <li><b>An audio editor.</b> The app has none: a double click on an audio item opens the Editor to say so. Fades, gain, warp and transients are all on the item in the timeline. What would an editor add that a tall row does not: pitch editing (planned), a closer look at transients and warp, clip gain as a line?</li>
-          <li><b>Controller lanes in the Editor</b>, beside velocity. Today controllers are automation rows in the timeline only.</li>
+          <li><b>Step input in the Editor.</b> Controller lanes have left this list: they are proposed in <a href="#editor">Editor</a>.</li>
           <li><b>The Listen tool</b> has a key and an icon and does nothing yet. Scrub, or play from the pointer while held?</li>
-          <li><b>Docks.</b> <a href="#lower">Panels</a> gives each panel one home: Mixer and Editor below, Arrangement at the side. Should the Arrangement be able to dock below as well, or the notes panel share the side dock with it?</li>
+          <li><b>Docks.</b> <a href="#lower">Panels</a> has one dock, below, for the Mixer and the Editor. Where does the notes panel go when it comes: a third tenant below, or a window as the Arrangement is?</li>
           <li><b>Loop recording</b> shows nothing of the earlier passes until it stops. Should each pass appear as a lane as it ends?</li>
           <li><b>A lane has no mute of its own</b>, only <i>hear alone</i>. Is muting pieces enough?</li>
           <li><b>The header is 248 points here and 200 in the app.</b> The second line's pieces need the room; decide before building <a href="#headers">Track headers</a>.</li>
@@ -1844,7 +1942,7 @@ const TP = { // top bar pieces
 };
 const TPRESET = { left: ['left_zone', 'tools', '-undo'], centre: ['transport', 'loop', 'position', 'tempo', '-key', 'click', '-marker'], right: ['snap', '-load', 'search'] };
 const SP = { // status pieces
-  lower_zone: { name: 'The panels’ buttons', icon: 'mixer', shows: 'Mixer, editor and arrangement: lit while shown, a dot while in a window of its own', click: 'Shows or hides the panel where it lives (⌘1, ⌘2, ⌘4)' },
+  lower_zone: { name: 'The panels’ buttons', icon: 'mixer', shows: 'Mixer and editor: lit while shown, a dot while in a window of its own', click: 'Shows or hides the panel where it lives (⌘1, ⌘2)' },
   capture: { name: 'Capture', icon: 'capture', shows: 'How much the capture holds', click: 'Keeps it as a take (⇧R)' },
   input: { name: 'Input', icon: 'mic', shows: 'Input device and its level', click: 'Settings › Audio' },
   output: { name: 'Output', icon: 'speaker', shows: 'Output device and rate', click: 'Settings › Audio' },
@@ -1945,7 +2043,7 @@ function topPiece(id) {
     case 'key': return `<div class="field" ${tip('Key', '', 'key.set')}><span class="lbl">key</span><span class="v">E min</span></div>`;
     case 'click': return `<button class="b ${S.click ? 'on' : ''}" data-act="click" ${tip('Click — right click for its bars', 'C', 'click.toggle')}>${ic('click')}</button>`;
     case 'marker': return `<button class="b" data-act="toast" data-v="Marker added at bar ${Math.floor(S.pos) + 1}" ${tip('Add marker', '⌥M', 'marker.add')}>${ic('marker')}</button>`;
-    case 'snap': return `<button class="b ${S.snapOn ? 'on' : ''}" data-act="snap" ${tip('Snap — the grid follows the zoom; ⌘ suspends it while dragging', '', '')}>${ic('snap')}<span style="font:500 11px var(--f-mono)">${S.snap}</span></button>`;
+    case 'snap': return `<button class="b ${S.snapOn ? 'on' : ''}" data-act="snap" ${tip('Snap — the grid follows the zoom; ⌘ does the opposite while dragging', '', '')}>${ic('snap')}<span style="font:500 11px var(--f-mono)">${S.snap}</span></button>`;
     case 'load': return `<div class="grp" ${tip('DSP load', '', '')}><span class="loadbar"><i id="loadbar" style="width:21%"></i></span></div>`;
     case 'left_zone': return `<div class="grp" data-piece="left_zone">
       <button class="b ${S.left === 'inspector' ? 'on' : ''}" data-act="left" data-v="inspector" ${tip('Inspector', 'I', 'view.toggle_inspector')}>${ic('inspector')}</button>
@@ -2204,16 +2302,16 @@ function openPlug(tid, v) {
 // ---------- layouts: what is open, where, and which headers ----------
 const cap = w => w[0].toUpperCase() + w.slice(1);
 const LAYOUTS = {
-  record: { name: 'Record', head: 'record', left: null, lower: 'mixer', lowerH: 360, side: false, out: [], mmode: 'shown' },
-  edit: { name: 'Edit', head: 'record', left: 'inspector', lower: 'editor', lowerH: 360, side: false, out: [], mmode: 'shown' },
-  mix: { name: 'Mix', head: 'mix', left: null, lower: 'mixer', lowerH: 470, side: false, out: [], mmode: 'shown' },
-  screens: { name: 'Two screens', head: 'record', left: null, lower: 'editor', lowerH: 360, side: true, out: ['mixer'], mmode: 'shown' },
+  record: { name: 'Record', head: 'record', left: null, lower: 'mixer', lowerH: 360, out: [], mmode: 'shown' },
+  edit: { name: 'Edit', head: 'record', left: 'inspector', lower: 'editor', lowerH: 360, out: [], mmode: 'shown' },
+  mix: { name: 'Mix', head: 'mix', left: null, lower: 'mixer', lowerH: 470, out: [], mmode: 'shown' },
+  screens: { name: 'Two screens', head: 'record', left: null, lower: 'editor', lowerH: 360, out: ['mixer'], mmode: 'shown' },
 };
-const laySnap = () => ({ head: S.hpreset, left: S.left, lower: S.lower && !S.out[S.panel] ? S.panel : null, lowerH: S.lowerH, side: !!S.side && !S.out.arrangement, out: Object.keys(S.out).filter(k => S.out[k] && S.wopen[k]), mmode: S.mixerMode });
+const laySnap = () => ({ head: S.hpreset, left: S.left, lower: S.lower && !S.out[S.panel] ? S.panel : null, lowerH: S.lowerH, out: Object.keys(S.out).filter(k => S.out[k] && S.wopen[k]), mmode: S.mixerMode });
 const layChanged = () => { const L = LAYOUTS[S.layout], n = laySnap(); return !L || Object.keys(n).some(k => k !== 'lowerH' || n.lower ? JSON.stringify(n[k]) !== JSON.stringify(L[k]) : false); };
 function applyLayout(k) {
   const L = LAYOUTS[k]; resetExtras(); S.layout = k; S.sheet = null; S.detail = null;
-  S.hpreset = L.head; S.header = buckets(HPRESET[L.head]); S.left = L.left; S.lowerH = L.lowerH; S.side = L.side; S.mixerMode = L.mmode;
+  S.hpreset = L.head; S.header = buckets(HPRESET[L.head]); S.left = L.left; S.lowerH = L.lowerH; S.mixerMode = L.mmode;
   S.lower = !!L.lower; if (L.lower) S.panel = L.lower;
   if (L.lower === 'editor') { S.ed.tid = 'bass'; S.ed.i = 0; byId('bass').drum = false; S.sel = new Set(['bass']); S.pathSel = new Set(['bass']); }
   for (const p of L.out) { S.out[p] = p === 'mixer' ? { x: 176, y: 128, w: 790, h: 352 } : { ...OUT0[p] }; S.wopen[p] = true; }
@@ -2584,7 +2682,7 @@ const SECTIONS = [{ id: 'intro', a: 0, b: 2, n: 'Intro', c: 4 }, { id: 'riff1', 
 const MARKERS = [{ b: 14, n: 'Fill' }];
 const ARRS = [{ id: 'live', name: 'Live', entries: [{ s: 'intro', n: 1 }, { s: 'riff1', n: 1 }, { s: 'riffage', n: 2 }, { s: 'riff1', n: 1 }] }, { id: 'short', name: 'Short', entries: [{ s: 'riffage', n: 4 }] }];
 Object.assign(S, { panel: 'mixer', lanesOpen: new Set(), autoShown: false, transients: false, range: { a: 18, b: 26, on: true }, hot: null, focus: 'timeline',
-  arr: null, arrAt: null, pal: null, recent: [], settings: null, ghost: null, pick: null, lowerH: 360, out: { mixer: null, editor: null, arrangement: null }, wopen: {}, side: false, task: { render: null, media: null }, edClick: false,
+  arr: null, arrAt: null, pal: null, recent: [], settings: null, ghost: null, pick: null, lowerH: 360, out: { mixer: null, editor: null }, wopen: {}, task: { render: null, media: null, arrangement: null }, edClick: false,
   ed: { tid: 'bass', i: 0, key: { root: 4, scale: 'Minor' }, q: 100 }, edWhy: null,
   rtick: new Set(['master:song', 'master:arr:live', 'gtr:song', 'drums:song']), rset: { Format: 0, Bits: 1, Rate: 0, Dither: 0, Stems: 0, Channels: 0, MIDI: 0, 'Plug-ins': 0 },
   jobs: [{ id: 1, p: 1, files: [['Idea - Master - Song.wav', '−14.2 LUFS · −1.0 dBTP']] }] });
@@ -2594,7 +2692,8 @@ const secLen = s => (s.b - s.a) * 240 / S.bpm, mss = t => `${Math.floor(t / 60)}
 const arrFlat = A => A.entries.flatMap((en, e) => Array.from({ length: en.n }, () => ({ e, s: secById(en.s) })));
 const allItems = () => [...Object.values(ITEMS).flat(), ...Object.values(LANES).flat().flatMap(l => l.items)];
 const desel = () => allItems().forEach(i => i.sel = false);
-const snapB = (b, e) => (e && e.metaKey) || !S.snapOn ? b : Math.round(b * 4) / 4;
+const snapB = (b, e) => S.snapOn === !!(e && e.metaKey) ? b :  // ⌘ does the opposite of the snap button
+  Math.round(b * 4) / 4;
 
 // ---------- rows: a track's own row, its take lanes, the New take row, its automation rows ----------
 const subH = h => Math.max(14, Math.round(h * .7));
@@ -2640,8 +2739,19 @@ function activate(tid, li, a, b) {
     out.push([x, y, li]); P = out;
   }
   P.sort((p, q) => p[0] - q[0]);
-  const m = []; for (const p of P) { const l = m[m.length - 1]; if (l && l[2] === p[2] && Math.abs(l[1] - p[0]) < 1e-6 && !p[3]) l[1] = p[1]; else m.push(p); }
+  const m = []; for (const p of P) { const l = m[m.length - 1]; if (l && l[2] === p[2] && Math.abs(l[1] - p[0]) < 1e-6 && !p[3]) { l[1] = p[1]; l.length = 4; } else m.push(p); }
   COMP[tid] = m;
+}
+// The app has no comp object: what plays is items of the lanes. Here a piece becomes one when it is first pressed.
+function realise(tid, p) {
+  const list = LANES[tid][p[2]].items; if (p[4] && list.includes(p[4])) return p[4];
+  let it = srcOf(tid, p); if (!it) return null;
+  const cutAt = (i, at) => { if (at <= i.a + 1e-6 || at >= i.b - 1e-6) return null; const r = { ...i, a: at, off: (i.off || 0) + at - i.a, fi: 0, sel: false, warp: [] }; i.b = at; i.fo = 0; list.splice(list.indexOf(i) + 1, 0, r); return r; };
+  it = cutAt(it, p[0]) || it; cutAt(it, p[1]); p[4] = it; return it;
+}
+function syncComp(tid) { // a piece follows its item; a piece whose item is gone is gone
+  const L = LANES[tid]; COMP[tid] = COMP[tid].filter(p => !p[4] || L[p[2]].items.includes(p[4]));
+  COMP[tid].forEach(p => { if (p[4]) { p[0] = p[4].a; p[1] = p[4].b; } }); if (!drag) COMP[tid].sort((p, q) => p[0] - q[0]);
 }
 const srcOf = (tid, p) => LANES[tid][p[2]].items.find(it => it.a <= p[0] + 1e-6 && it.b >= p[1] - 1e-6);
 
@@ -2654,7 +2764,7 @@ function notesOf(tid, it) {
     if (it.seed % 4 === 3) out.push({ s: beats - .5, d: .25, p: 45, v: 96 }, { s: beats - .25, d: .25, p: 47, v: 110 }, { s: 0, d: .25, p: 49, v: 118 });
   } else {
     const riff = [[0, 1.5, 40, 104], [1.5, .5, 40, 80], [2, 1, 43, 96], [3, .5, 45, 90], [3.5, .5, 47, 100], [4, 1.5, 40, 108], [5.5, .5, 50, 86], [6, 1, 47, 96], [7, .5, 46, 78], [7.5, .5, 45, 92]];
-    for (let o = 0; o < beats; o += 8) riff.forEach(([s, d, p, v]) => out.push({ s: s + o, d, p, v }));
+    for (let o = 0; o < beats; o += 8) riff.forEach(([s, d, p, v]) => out.push({ s: s + o, d, p, v, ch: p >= 47 ? 2 : 1 }));
   }
   return it.notes = out;
 }
@@ -2725,8 +2835,8 @@ function drawRow(x, C, r) {
   if (LANES[t.id]) { // the comp: what plays, a piece per stretch
     const L = LANES[t.id], open = S.lanesOpen.has(t.id), aud = L.find(l => l.aud);
     if (aud) { aud.items.forEach(it => drawItem(x, C, it, it.a, it.b, y0, h, open ? col(`--t${aud.c}`) : c, { nolabel: true, fill: C.fill })); return; }
-    const P = COMP[t.id];
-    P.forEach(p => { const src = srcOf(t.id, p); if (src) drawItem(x, C, { seed: src.seed, mute: src.mute }, p[0], p[1], y0, h, open ? col(`--t${L[p[2]].c}`) : c, { nolabel: true, src }); });
+    syncComp(t.id); const P = COMP[t.id];
+    P.forEach(p => { const src = p[4] || srcOf(t.id, p); if (src) drawItem(x, C, p[4] || { seed: src.seed, mute: src.mute }, p[0], p[1], y0, h, open ? col(`--t${L[p[2]].c}`) : c, { nolabel: true, src }); });
     const edges = [...new Set(L.flatMap(l => l.items.flatMap(i => [i.a, i.b])))].sort((a, b) => a - b); // hatched where the lanes hold more than one piece
     x.strokeStyle = C.text; x.globalAlpha = .09; x.lineWidth = 1; x.beginPath();
     for (let i = 0; i < edges.length - 1; i++) { const m = (edges[i] + edges[i + 1]) / 2; if (L.filter(l => l.items.some(it => it.a <= m && m < it.b)).length < 2) continue; for (let k = Math.ceil((bx(edges[i]) - h) / 9) * 9; k < bx(edges[i + 1]); k += 9) { const k0 = Math.max(k, bx(edges[i])), k1 = Math.min(k + h, bx(edges[i + 1])); if (k1 > k0) { x.moveTo(k0, y0 + h - 3 - (k0 - k)); x.lineTo(k1, y0 + h - 3 - (k1 - k)); } } }
@@ -2821,9 +2931,13 @@ function hitLanes(mx, my) {
   if (row.kind === 'auto') { const au = row.au; if (au.pts) { const y0 = row.y + 4, y1 = row.y + row.h - 5; h.pt = au.pts.findIndex(([pb, v]) => Math.abs((pb - S.viewStart) * PXB - mx) < 6 && Math.abs(y1 - (v - au.min) / (au.max - au.min) * (y1 - y0) - my) < 6); if (h.pt < 0) h.pt = null; } return h; }
   if (row.kind === 'newtake') return h;
   if (row.kind === 'lane') h.list = row.ln.items;
-  else if (LANES[t.id]) { const P = COMP[t.id], ci = P.findIndex((p, i) => i && Math.abs(p[0] - P[i - 1][1]) < 1e-6 && Math.abs((p[0] - S.viewStart) * PXB - mx) < 5); if (ci > 0 && !LANES[t.id].some(l => l.aud)) h.cut = ci; else h.piece = P.find(p => p[0] <= b && b < p[1]); return h; }
+  else if (LANES[t.id]) { const P = COMP[t.id], aud = LANES[t.id].some(l => l.aud), ci = S.tool === 'select' || S.tool === 'draw' ? P.findIndex((p, i) => i && Math.abs(p[0] - P[i - 1][1]) < 1e-6 && Math.abs((p[0] - S.viewStart) * PXB - mx) < 5) : -1;
+    if (ci > 0 && !aud) { h.cut = ci; return h; }
+    const pc = h.piece = P.find(p => p[0] <= b && b < p[1]); if (!pc || aud || S.tool === 'draw' || S.tool === 'range') return h;
+    // a piece that plays is worked as an ordinary item, as in the app; it becomes an item of its lane at the press (realise)
+    h.comp = true; h.list = LANES[t.id][pc[2]].items; h.it = pc[4] && h.list.includes(pc[4]) ? pc[4] : { a: pc[0], b: pc[1], fi: 0, fo: 0, pseudo: true }; }
   else h.list = ITEMS[t.id] || [];
-  const it = [...h.list].reverse().find(i => i.a <= b && b < i.b); if (!it) return h;
+  const it = h.it || [...h.list].reverse().find(i => i.a <= b && b < i.b); if (!it) return h;
   h.it = it; h.audio = t.kind === 'audio';
   const X0 = (it.a - S.viewStart) * PXB, X1 = (it.b - S.viewStart) * PXB - 1, w = X1 - X0, s = clamp(row.h / 40, .6, 1), ty = my - (row.y + 2);
   h.zone = 'body';
@@ -2836,7 +2950,7 @@ function hitLanes(mx, my) {
   }
   return h;
 }
-const hotKey = h => h ? [h.row && h.row.kind, h.row && h.row.t.id, h.row && h.row.i, h.list && h.it ? h.list.indexOf(h.it) : '', h.zone, h.cut, h.pt, h.it && (h.b - h.it.a < h.it.fi || h.it.b - h.b < h.it.fo)].join(':') : '';
+const hotKey = h => h ? [h.row && h.row.kind, h.row && h.row.t.id, h.row && h.row.i, h.list && h.it ? h.list.indexOf(h.it) : '', h.piece ? h.piece[0] : '', h.zone, h.cut, h.pt, h.it && (h.b - h.it.a < h.it.fi || h.it.b - h.b < h.it.fo)].join(':') : '';
 function cursorFor(h) {
   const tool = S.tool;
   if (tool === 'range') return 'crosshair';
@@ -2882,18 +2996,19 @@ function lanesPress(mx, my, e) {
   if (row.kind === 'lane' && tool === 'draw') { drag = { kind: 'comp', tid: t.id, li: row.i, b0: sb, c0: COMP[t.id].map(p => [...p]), it: h.it, moved: false }; return; }
   if (row.kind === 'lane' && tool === 'select' && h.it && h.zone === 'body' && !dbl && !e.altKey && !e.ctrlKey) { if (e.shiftKey) h.it.sel = !h.it.sel; else if (!h.it.sel) { desel(); h.it.sel = true; }
     drag = { kind: 'comp', tid: t.id, li: row.i, b0: sb, c0: COMP[t.id].map(p => [...p]), it: h.it, moved: false, sel: true, x: e.clientX, y: e.clientY }; return drawLanes(); }
+  if (h.comp && h.it.pseudo) h.it = realise(t.id, h.piece);
   const it = h.it;
   if (!it) {
     if (tool === 'draw' && row.kind === 'track' && t.kind === 'midi') { const a = Math.floor(b); (ITEMS[t.id] = ITEMS[t.id] || []).push(mk(a, a + 1, 'MIDI', 60 + a, { notes: [] })); ITEMS[t.id].sort((p, q) => p.a - q.a); setMsg(`Added an empty MIDI item at bar ${a + 1}`); return drawLanes(); }
     if (tool === 'select') { if (!e.shiftKey && !e.metaKey) desel(); setPos(sb); drag = { kind: 'band', x0: mx, y0: my, x1: mx, y1: my, add: e.shiftKey || e.metaKey }; return drawLanes(); }
     setPos(sb); return;
   }
-  const list = h.list, ix = list.indexOf(it), nm = it.label || (row.kind === 'lane' ? row.ln.name : 'item');
+  const list = h.list, ix = list.indexOf(it), nm = it.label || (row.kind === 'lane' ? row.ln.name : h.comp ? LANES[t.id][h.piece[2]].name : 'item');
   switch (tool) {
-    case 'split': if (sb > it.a && sb < it.b) { list.splice(ix + 1, 0, { ...it, a: sb, off: (it.off || 0) + sb - it.a, fi: 0, sel: false, warp: [], notes: it.notes && it.notes.filter(n => n.s >= (sb - it.a) * 4).map(n => ({ ...n, s: n.s - (sb - it.a) * 4 })) }); if (it.notes) it.notes = it.notes.filter(n => n.s < (sb - it.a) * 4); it.b = sb; it.fo = 0; setMsg(`Split “${nm}” at bar ${(sb + 1).toFixed(2)}`); } break;
+    case 'split': if (sb > it.a && sb < it.b) { list.splice(ix + 1, 0, { ...it, a: sb, off: (it.off || 0) + sb - it.a, fi: 0, sel: false, warp: [], notes: it.notes && it.notes.filter(n => n.s >= (sb - it.a) * 4).map(n => ({ ...n, s: n.s - (sb - it.a) * 4 })) }); if (it.notes) it.notes = it.notes.filter(n => n.s < (sb - it.a) * 4); it.b = sb; it.fo = 0; if (h.comp) COMP[t.id].push([sb, list[ix + 1].b, h.piece[2], 0, list[ix + 1]]); setMsg(`Split “${nm}” at bar ${(sb + 1).toFixed(2)}`); } break;
     case 'erase': list.splice(ix, 1); setMsg(`Deleted “${nm}”`); break;
     case 'mute': it.mute = !it.mute; setMsg(`${it.mute ? 'Muted' : 'Unmuted'} “${nm}”`); break;
-    case 'glue': { const nx = list[ix + 1]; if (nx && nx.a - it.b < .26 && !it.notes) { it.b = nx.b; it.fo = nx.fo; list.splice(ix + 1, 1); setMsg(`Glued “${nm}” to the next item`); } else setMsg('Glue: nothing lies against it'); break; }
+    case 'glue': { const nx = list[ix + 1]; if (nx && nx.a - it.b < .26 && !it.notes && (!h.comp || COMP[t.id].some(p => p[4] === nx))) { it.b = nx.b; it.fo = nx.fo; list.splice(ix + 1, 1); setMsg(`Glued “${nm}” to the next item`); } else setMsg('Glue: nothing lies against it'); break; }
     case 'stretch': if (!h.audio) { setMsg('only audio is stretched'); break; }
       if (h.zone === 'trimR') { if (!it.sel) { desel(); it.sel = true; } drag = { kind: 'item', zone: 'stretch', it, x: e.clientX, len: it.b - it.a, r0: it.ratio || 1 }; break; }
       { const wi = (it.warp || []).findIndex(wb => Math.abs((it.a + wb - b) * PXB) < 5); if (wi >= 0 && e.altKey) { it.warp.splice(wi, 1); setMsg('Removed a warp marker'); } else if (wi < 0) { (it.warp = it.warp || []).push(sb - it.a); setMsg('Added a warp marker'); } } break;
@@ -2902,6 +3017,7 @@ function lanesPress(mx, my, e) {
         if (h.zone === 'gain') { it.gain = 0; setMsg(`Gain of “${nm}”: 0.0 dB`); }
         else if (h.zone === 'fadeIn' || h.zone === 'fadeOut') { const sh = ['Logarithmic', 'Equal power', 'Linear', 'S-curve']; it.shape = ((it.shape || 0) + 1) % 4; setMsg(`Fade shape: ${sh[it.shape]}`); }
         else if (row.kind === 'lane' && e.altKey) { activate(t.id, row.i, it.a, it.b); setMsg(`Play this take: ${row.ln.name}`); }
+        else if (h.comp && e.altKey) setMsg(`${nm} plays here already`);
         else if (t.kind === 'midi') return openEditor(t.id, ix);
         else { S.edWhy = 'The Editor edits MIDI items: the selected item is not one (audio items have no editor yet)'; S.edClick = false; showPanel('editor'); return render(); }
         break;
@@ -2932,7 +3048,7 @@ function globalsPress(mx, my, e) {
 window.addEventListener('pointermove', e => {
   if (!drag) return; const d = drag, cv = win.querySelector('#lanes');
   if (d.kind === 'item') {
-    const it = d.it, raw = (e.clientX - d.x) / PXB, sn = v => e.metaKey || !S.snapOn ? v : Math.round(v * 4) / 4;
+    const it = d.it, raw = (e.clientX - d.x) / PXB, sn = v => S.snapOn === e.metaKey ? v : Math.round(v * 4) / 4;
     if (d.zone === 'body') { const dd = sn(d.a0 + raw) - d.a0; d.o.forEach(([i, a, b]) => { i.a = Math.max(0, a + dd); i.b = i.a + (b - a); }); cv.style.cursor = 'grabbing'; }
     else if (d.zone === 'trimL') { it.a = clamp(sn(d.a0 + raw), Math.max(0, d.a0 - d.off0), it.b - .25); it.off = d.off0 + it.a - d.a0; it.fi = Math.min(it.fi, it.b - it.a); }
     else if (d.zone === 'trimR') { it.b = Math.max(it.a + .25, sn(d.b0 + raw)); it.fo = Math.min(it.fo, it.b - it.a); }
@@ -2950,7 +3066,7 @@ window.addEventListener('pointermove', e => {
   if (d.kind === 'comp' && d.sel && !d.way) { const dx = Math.abs(e.clientX - d.x), dy = Math.abs(e.clientY - d.y); if (dx < 6 && dy < 6) return; d.way = dy > dx ? 'lift' : 'swipe'; if (d.way === 'lift') setMsg('Up or down lifts the take to another lane (as built, not acted out here)'); }
   if (d.kind === 'comp' && d.way === 'lift') return;
   if (d.kind === 'comp') { if (b !== d.b0) d.moved = true; if (d.moved) { COMP[d.tid] = d.c0.map(p => [...p]); activate(d.tid, d.li, Math.min(b, d.b0), Math.max(b, d.b0)); drawLanes(); } return; }
-  if (d.kind === 'cut') { const P = COMP[d.tid], p = P[d.i], q = P[d.i - 1]; if (d.alt || e.altKey) p[3] = Math.min(4, Math.round(Math.abs(S.viewStart + mx / PXB - d.at) * 2 * 8) / 8); else { const s1 = srcOf(d.tid, q), s2 = LANES[d.tid][p[2]].items.find(i => i.b >= p[1] - 1e-6 && i.a <= p[1]); const at = clamp(b, Math.max(q[0] + .25, s2 ? s2.a : 0), Math.min(p[1] - .25, s1 ? s1.b : 99)); q[1] = at; p[0] = at; } S.hot = { cut: d.i, row: (S._rows || []).find(rr => rr.kind === 'track' && rr.t.id === d.tid) }; return drawLanes(); }
+  if (d.kind === 'cut') { const P = COMP[d.tid], p = P[d.i], q = P[d.i - 1]; if (d.alt || e.altKey) p[3] = Math.min(4, Math.round(Math.abs(S.viewStart + mx / PXB - d.at) * 2 * 8) / 8); else { const s1 = srcOf(d.tid, q), s2 = LANES[d.tid][p[2]].items.find(i => i.b >= p[1] - 1e-6 && i.a <= p[1]); const at = clamp(b, Math.max(q[0] + .25, s2 && !p[4] ? s2.a : 0), Math.min(p[1] - .25, s1 && !q[4] ? s1.b : 99)); q[1] = at; p[0] = at; if (q[4]) q[4].b = at; if (p[4]) { p[4].off = (p[4].off || 0) + at - p[4].a; p[4].a = at; } } S.hot = { cut: d.i, row: (S._rows || []).find(rr => rr.kind === 'track' && rr.t.id === d.tid) }; return drawLanes(); }
   if (d.kind === 'apt') { const au = d.au, pts = au.pts, y0 = d.row.y + 4, y1 = d.row.y + d.row.h - 5; pts[d.i] = [clamp(b, d.i ? pts[d.i - 1][0] : 0, d.i < pts.length - 1 ? pts[d.i + 1][0] : 999), Math.round(clamp(au.min + (y1 - my) / (y1 - y0) * (au.max - au.min), au.min, au.max) * 10) / 10]; return drawLanes(); }
   if (d.G) edDrag(d, e);
 });
@@ -2967,26 +3083,27 @@ window.addEventListener('pointerup', () => {
 }, true);
 
 // ---------- panels, docks and windows ----------
-// Three panels with a home dock each (Mixer and Editor below, Arrangement beside the lanes); any of them can live in a
-// window of its own. Render and Media files are task windows. The click's bars are a view of the Editor.
+// Two panels share the lower dock (Mixer and Editor); either can live in a window of its own.
+// The Arrangement, Render and Media files are task windows. The click's bars are a view of the Editor.
 Object.assign(IC, {
   undock: '<rect x="2.5" y="6" width="7.5" height="7.5" rx="1"/><path d="M8.5 2.5h5v5"/><path d="M13.5 2.5L9 7"/>',
   dock: '<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M2.5 9.5h11"/><path d="M8 4.2v3.2"/><path d="M6.6 6.2L8 7.6l1.4-1.4"/>',
 });
-const PANELS = [['mixer', 'Mixer', 'mixer', '⌘1', 'view.toggle_mixer'], ['editor', 'Editor', 'editor', '⌘2', 'view.toggle_editor'], ['arrangement', 'Arrangement', 'arr', '⌘4', 'arrangement.panel']];
+const PANELS = [['mixer', 'Mixer', 'mixer', '⌘1', 'view.toggle_mixer'], ['editor', 'Editor', 'editor', '⌘2', 'view.toggle_editor']];
 const PNAME = { mixer: 'Mixer', editor: 'Editor', arrangement: 'Arrangement' };
-const TASKS = { render: ['Render', 1120, 452], media: ['Media files', 760, 300] };
+const TASKS = { render: ['Render', 1120, 452], media: ['Media files', 760, 300], arrangement: ['Arrangement', 340, 500] };
+const TASK0 = k => ({ x: k === 'arrangement' ? 916 : Math.round((1280 - TASKS[k][1]) / 2), y: k === 'render' ? 150 : k === 'arrangement' ? 92 : 210 });
 const OUT0 = { mixer: { x: 262, y: 92, w: 1000, h: 380 }, editor: { x: 300, y: 96, w: 940, h: 400 }, arrangement: { x: 916, y: 92, w: 340, h: 500 } };
-const docked = k => k === 'arrangement' ? S.side : S.lower && S.panel === k;
-const vis = k => S.out[k] ? !!S.wopen[k] : docked(k);
-function showPanel(k) { if (S.out[k]) S.wopen[k] = true; else if (k === 'arrangement') S.side = true; else { S.lower = true; S.panel = k; } }
-function hidePanel(k) { if (S.out[k]) S.wopen[k] = false; else if (k === 'arrangement') S.side = false; else S.lower = false; }
+const docked = k => S.lower && S.panel === k;
+const vis = k => TASKS[k] ? !!S.task[k] : S.out[k] ? !!S.wopen[k] : docked(k);
+function showPanel(k) { if (TASKS[k]) S.task[k] = S.task[k] || TASK0(k); else if (S.out[k]) S.wopen[k] = true; else { S.lower = true; S.panel = k; } }
+function hidePanel(k) { if (TASKS[k]) S.task[k] = null; else if (S.out[k]) S.wopen[k] = false; else S.lower = false; }
 function lowerButtons() { return `<span class="lz" data-piece="lower_zone">${PANELS.map(([k, n, i, key, id]) => `<button class="b ${vis(k) ? 'on' : ''} ${S.out[k] ? 'ow' : ''}" data-act="panel" data-v="${k}" ${tip(n + (S.out[k] ? ' — in a window of its own' : ''), key, id)}>${ic(i, 's12')}</button>`).join('')}</span>`; }
 const panelHTML = k => k === 'mixer' ? renderMixer() : k === 'editor' ? renderEditor() : renderArr();
-// every panel's first line: the names of the panels that share its dock, the panel's own things, then window and close
+// every panel's first line: the panel's own things, then window and close
 function headed(html, k, inWin) {
   const key = PANELS.find(p => p[0] === k)[3];
-  const sw = inWin ? '' : k === 'arrangement' ? '<h5>Arrangement</h5>' : `<div class="grp seg psw">${['mixer', 'editor'].map(p => `<button class="sbt ${p === k ? 'on' : ''}" data-act="panelshow" data-v="${p}" ${tip(S.out[p] ? `${PNAME[p]} is in a window of its own: brings it forward` : `Shows the ${PNAME[p].toLowerCase()} here`, PANELS.find(q => q[0] === p)[3], PANELS.find(q => q[0] === p)[4])}>${PNAME[p]}${S.out[p] ? ' ↗' : ''}</button>`).join('')}</div>`;
+  const sw = ''; // no title and no switch: the panel is unmistakable, and the status line's buttons switch the dock
   const ctl = `<span class="pctl"><button class="b" data-act="${inWin ? 'attach' : 'detach'}" data-v="${k}" ${tip(inWin ? 'Back into the main window' : 'Into a window of its own — or drag this line out of the window', '', inWin ? 'view.dock_panel' : 'view.undock_panel')}>${ic(inWin ? 'dock' : 'undock', 's12')}</button>${inWin ? '' : `<button class="b" data-act="panel" data-v="${k}" ${tip('Close', key)}>${ic('close', 's12')}</button>`}</span>`;
   return html.replace(/<h5>[^<]*<\/h5>/, '').replace(/<div class="(mxbar|lhead)">/, m => m + sw).replace(/<\/div>\s*<div class="(mxbody|lbody)/, m => ctl + m);
 }
@@ -2994,7 +3111,7 @@ function renderLower() {
   if (!S.lower || S.out[S.panel]) return '';
   return headed(panelHTML(S.panel), S.panel, false).replace('<div class="lower', `<div style="height:${S.lowerH}px" class="lower`).replace(/>/, `><div class="lgrip" data-drag="lgrip" ${tip('Drag to resize the lower zone — double click for its own height')}></div>`);
 }
-function renderSide() { return S.side && !S.out.arrangement ? `<div class="sidezone" data-zone="side">${headed(renderArr(), 'arrangement', false)}</div>` : ''; }
+function renderSide() { return ''; } // there is no side dock: the Arrangement is a window
 // a window of its own, drawn over the mock: it stands for a window anywhere on any screen
 function owin(id, title, f, w, h, body, cls) {
   const d = document.createElement('div'); d.className = 'owin ' + (cls || ''); d.dataset.ow = id; d.style.cssText = `left:${f.x}px;top:${f.y}px;width:${w}px;height:${h}px`;
@@ -3003,20 +3120,40 @@ function owin(id, title, f, w, h, body, cls) {
 }
 function drawWindows() {
   PANELS.forEach(([k, n]) => { const f = S.out[k]; if (f && S.wopen[k]) owin(k, n, f, f.w, f.h, headed(panelHTML(k), k, true)); });
-  Object.entries(TASKS).forEach(([k, [n, w, h]]) => { if (S.task[k]) owin(k, n, S.task[k], w, h, (k === 'render' ? renderRender() : renderMedia()).replace(/<h5>[^<]*<\/h5>/, ''), 'task'); });
+  Object.entries(TASKS).forEach(([k, [n, w, h]]) => { if (S.task[k]) owin(k, n, S.task[k], w, h, (k === 'render' ? renderRender() : k === 'media' ? renderMedia() : renderArr().replace('<div class="lhead"></div>', '')).replace(/<h5>[^<]*<\/h5>/, ''), 'task'); });
 }
 win.addEventListener('pointerdown', e => { const t = e.target.closest && e.target.closest('.owin .ot'); if (!t || e.button || e.target.closest('[data-act]')) return; const el = t.parentElement, f = S.out[el.dataset.ow] || S.task[el.dataset.ow]; win.appendChild(el); drag = { kind: 'ow', f, el, x: e.clientX, y: e.clientY, ox: f.x, oy: f.y }; }, true);
 window.addEventListener('pointermove', e => { if (!drag || drag.kind !== 'ow') return; drag.f.x = clamp(drag.ox + e.clientX - drag.x, -400, 1200); drag.f.y = clamp(drag.oy + e.clientY - drag.y, 28, 820); drag.el.style.left = drag.f.x + 'px'; drag.el.style.top = drag.f.y + 'px'; });
 const sbt = (n, on, a, v = '', extra = '') => `<button class="sbt ${on ? 'on' : ''}" data-act="${a}" data-v="${esc(v)}" ${extra}>${n}</button>`;
 function monitorStrip() { return `<div class="strip mon" style="--tc:var(--dim)">${['Dim', 'Mono', 'Swap', 'Mute'].map(n => `<button class="sbt" data-act="lit" ${tip(n + ' the monitors: what you hear, not what is rendered')}>${n}</button>`).join('')}<div class="slot add" ${tip('Monitor fx: room correction, a reference curve')}>+ fx</div><span style="flex:1"></span><div class="nm">Monitor</div></div>`; }
 function arrChip() { const A = curArr(); if (!A) return ''; const n = arrFlat(A).length, at = S.playing && !S.loop && S.arrAt != null;
-  return `<button class="b on" data-act="panelshow" data-v="arrangement" ${tip('Plays the arrangement “' + A.name + '” — click for its panel', '⌘4', 'arrangement.panel')}>${ic('arr')}<span style="font-size:10.5px">${esc(A.name)}${at ? ` · ${S.arrAt + 1} of ${n}` : ''}</span></button>`; }
+  return `<button class="b on" data-act="panelshow" data-v="arrangement" ${tip('Plays the arrangement “' + A.name + '” — click for its window', '⌘4', 'arrangement.panel')}>${ic('arr')}<span style="font-size:10.5px">${esc(A.name)}${at ? ` · ${S.arrAt + 1} of ${n}` : ''}</span></button>`; }
 
-// ---------- the Editor: piano roll or drum grid over a velocity lane ----------
+// ---------- the Editor: piano roll or drum grid over a lane for velocity or a controller ----------
 const ED = { RULER: 16, VEL: 48, GAP: 4, KEYS: 46, NAMES: 108 };
 const NOTE = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
 const SCALES = { Major: [0, 2, 4, 5, 7, 9, 11], Minor: [0, 2, 3, 5, 7, 8, 10], Dorian: [0, 2, 3, 5, 7, 9, 10], Phrygian: [0, 1, 3, 5, 7, 8, 10], Lydian: [0, 2, 4, 6, 7, 9, 11], Mixolydian: [0, 2, 4, 5, 7, 9, 10], Locrian: [0, 1, 3, 5, 6, 8, 10], 'Harmonic minor': [0, 2, 3, 5, 7, 8, 11], 'Melodic minor': [0, 2, 3, 5, 7, 9, 11], 'Major pentatonic': [0, 2, 4, 7, 9], 'Minor pentatonic': [0, 3, 5, 7, 10], Blues: [0, 3, 5, 6, 7, 10] };
-const GM = [[49, 'Crash 1'], [51, 'Ride 1'], [46, 'Open hi-hat'], [42, 'Closed hi-hat'], [50, 'High tom'], [47, 'Mid tom'], [45, 'Low tom'], [38, 'Snare'], [37, 'Side stick'], [36, 'Kick']];
+// drum maps: the rows of the drum grid, top to bottom. General MIDI is built in; a change to it makes a map of your own
+const MAPS = { 'General MIDI': [[49, 'Crash 1'], [51, 'Ride 1'], [46, 'Open hi-hat'], [42, 'Closed hi-hat'], [50, 'High tom'], [47, 'Mid tom'], [45, 'Low tom'], [38, 'Snare'], [37, 'Side stick'], [36, 'Kick']], 'Studio kit': [[36, 'Kick'], [38, 'Snare top'], [37, 'Rim'], [42, 'Hat closed'], [46, 'Hat open'], [48, 'Rack tom'], [43, 'Floor tom'], [51, 'Ride'], [49, 'Crash']] };
+let GM = MAPS['General MIDI'];
+const edMap = () => S.ed.map || 'General MIDI';
+function ownMap() { if (edMap() !== 'General MIDI') return; let n = 'General MIDI copy'; while (MAPS[n]) n += ' 2'; MAPS[n] = GM.map(r => [...r]); S.ed.map = n; GM = MAPS[n]; const b = win.querySelector('[data-act="edmap"]'); if (b) b.textContent = n + ' ▾'; S.msg = `General MIDI is built in: the change made “${n}”`; }
+// the lane under the grid: velocity, or one kind of the item's own controller events
+const CCN = { 1: 'Mod wheel', 2: 'Breath', 5: 'Portamento time', 7: 'Volume', 10: 'Pan', 11: 'Expression', 64: 'Sustain', 65: 'Portamento', 66: 'Sostenuto', 67: 'Soft pedal', 71: 'Resonance', 72: 'Release', 73: 'Attack', 74: 'Brightness', 91: 'Reverb send', 93: 'Chorus send' };
+// what a lane shows, by key: vel, bend, pressure, or cc<number>. A name typed for a controller wins over the table's.
+function laneInfo(k) { const nm = (S.ed.names || {})[k]; if (k === 'vel') return ['Velocity', '', 127]; if (k === 'bend') return [nm || 'Pitch bend', '', 16383]; if (k === 'pressure') return [nm || 'Pressure', '', 127];
+  const n = +String(k).slice(2); return [nm || CCN[n] || 'CC ' + n, nm || CCN[n] ? 'CC ' + n : '', 127]; }
+const EDL = new Proxy({}, { get: (_, k) => laneInfo(k) });
+// the channel shown and edited, kept with the item: 0 is all of them. A note or event without one is on channel 1.
+const edCh = () => { const it = edItem(); return (it && it.edch) || 0; };
+const edOn = n => !edCh() || (n.ch || 1) === edCh();
+const edLanes = () => S.ed.lanes || (S.ed.lanes = ['vel']);
+function ctlOf(it, k) { // events in beats from the item's start, each held until the next
+  if (!it.ctl) { const n = (it.b - it.a) * 4; it.ctl = { cc1: Array.from({ length: Math.min(12, Math.floor(n / 2)) }, (_, i) => ({ s: i * 2, v: Math.round(24 + 80 * Math.abs(Math.sin(i * .9 + it.seed))) })), bend: [{ s: 0, v: 8192 }, { s: 3, v: 11200 }, { s: 3.5, v: 8192 }] }; it.ctl.cc1.push({ s: 1, v: 110, ch: 2 }, { s: 5, v: 30, ch: 2 }); it.ctl.cc1.sort((p, q) => p.s - q.s); }
+  return it.ctl[k] || (it.ctl[k] = []);
+}
+const laneKeys = it => { ctlOf(it, 'cc1'); const has = Object.keys(it.ctl).filter(k => it.ctl[k].length); return ['vel', ...new Set([...has, 'cc1', 'cc11', 'cc64', 'bend', 'pressure'])]; };
+function fitText(x, s, w) { if (x.measureText(s).width <= w) return s; while (s.length > 1 && x.measureText(s + '…').width > w) s = s.slice(0, -1); return s + '…'; }
 const edItem = () => (ITEMS[S.ed.tid] || [])[S.ed.i] || null;
 const pname = p => NOTE[p % 12] + (Math.floor(p / 12) - 1);
 const inKey = p => !S.ed.key || SCALES[S.ed.key.scale].includes((p - S.ed.key.root + 120) % 12);
@@ -3026,7 +3163,8 @@ function renderEditor() {
   const it = S.edWhy ? null : edItem(), t = it && byId(S.ed.tid), drum = t && t.drum, k = S.ed.key;
   const head = it ? `<span class="sub">${esc(it.label || 'MIDI')} · ${drum ? 'drum grid' : 'piano roll'}${it.mute ? ' · muted: M unmutes' : ''}</span><span style="flex:1"></span>
       <div class="grp seg">${sbt('Piano roll', !drum, 'edmode', '0', tip('Rows are pitches', '', 'track.set_drum_map'))}${sbt('Drum grid', drum, 'edmode', '1', tip('Rows are the drums of a map; hits have no length', '', 'track.set_drum_map'))}</div>
-      ${drum ? sbt('General MIDI', true, 'toast', 'The drum map of this track. Yours are files in drum-maps/', tip('The drum map: General MIDI is built in, yours are in drum-maps/*.toml')) : sbt(k ? `Key: ${NOTE[k.root]} ${k.scale}` : 'Key: none', !!k, 'edkey', '', tip('The key in force at the playhead: its rows are lit, notes outside it are red', '', 'key.set'))}
+      ${drum ? sbt(esc(edMap()) + ' ▾', true, 'edmap', '', tip('The drum map of this track: choose one, make one, or change its rows in the grid', '', 'track.set_drum_map')) : sbt(k ? `Key: ${NOTE[k.root]} ${k.scale}` : 'Key: none', !!k, 'edkey', '', tip('The key in force at the playhead: its rows are lit, notes outside it are red', '', 'key.set'))}
+      ${sbt((edCh() ? 'Channel ' + edCh() : 'All channels') + ' ▾', !!edCh(), 'edch', '', tip('The MIDI channel shown and edited: the others are faint and cannot be taken', '', 'editor.channel'))}
       ${sbt('Quantize', false, 'edq', '', tip('Quantize the selected notes, or all', 'Q', 'note.quantize'))}<div class="grp seg">${[100, 75, 50].map(q => sbt(q + '%', S.ed.q === q, 'edqs', q, tip('How far a quantize moves a note towards the grid'))).join('')}</div>`
     : `<span class="hint">${esc(S.edWhy || 'Select a MIDI item to edit its notes, or double-click one')}</span>`;
   return `<div class="lower" data-zone="editor"><div class="lhead"><h5>Editor</h5>${head}</div><div class="lbody">${it ? `<canvas id="edcv" data-act="edcv"></canvas>` : ''}</div></div>`;
@@ -3034,9 +3172,9 @@ function renderEditor() {
 function edGeo() {
   const cv = win.querySelector('#edcv'); if (!cv) return null; const it = edItem(); if (!it) return null;
   const t = byId(S.ed.tid), drum = !!t.drum, box = cv.parentElement, W = box.clientWidth, H = box.clientHeight, N = notesOf(S.ed.tid, it);
-  const KW = drum ? ED.NAMES : ED.KEYS, rh = drum ? 18 : 10, gy = ED.RULER, gh = H - ED.RULER - ED.GAP - ED.VEL, vy = H - ED.VEL, beats = (it.b - it.a) * 4, from = it.a * 4 - 1, ppb = clamp((W - KW) / (beats + 2), 16, 110);
+  const KW = drum ? ED.NAMES : ED.KEYS, rh = drum ? 18 : 10, gy = ED.RULER, LK = edLanes(), gh = H - ED.RULER - ED.GAP - ED.VEL * LK.length, vy = H - ED.VEL * LK.length, beats = (it.b - it.a) * 4, from = it.a * 4 - 1, ppb = clamp((W - KW) / (beats + 2), 16, 110);
   const top = Math.min(127, Math.max(...N.map(n => n.p), 40) + Math.max(3, Math.floor((gh / rh - (Math.max(...N.map(n => n.p), 40) - Math.min(...N.map(n => n.p), 40))) / 2)));
-  return { cv, it, t, N, drum, W, H, KW, rh, gy, gh, vy, from, ppb, beats, s0: it.a * 4, bxb: bt => KW + (bt - from) * ppb, xb: px => from + (px - KW) / ppb,
+  return { cv, it, t, N, drum, W, H, KW, rh, gy, gh, vy, LK, laneAt: y => clamp(Math.floor((y - vy) / ED.VEL), 0, LK.length - 1), laneBot: i => vy + (i + 1) * ED.VEL, from, ppb, beats, s0: it.a * 4, bxb: bt => KW + (bt - from) * ppb, xb: px => from + (px - KW) / ppb,
     rowOf: p => drum ? GM.findIndex(g => g[0] === p) : top - p, pOf: row => drum ? (GM[row] || [])[0] : top - row, nrows: drum ? GM.length : Math.ceil(gh / rh) };
 }
 function drawEditor() {
@@ -3057,10 +3195,10 @@ function drawEditor() {
   x.fillStyle = dim; x.fillRect(Math.round(bxb(s0)), gy, 1, gh); x.fillRect(Math.round(bxb(s0 + G.beats)), gy, 1, gh);
   const list = ITEMS[S.ed.tid], nb = [list[S.ed.i - 1], list[S.ed.i + 1]]; // ghosts: the neighbours' notes
   nb.forEach(o => { if (!o) return; notesOf(S.ed.tid, o).forEach(n => { const r = G.rowOf(n.p); if (r < 0) return; x.fillStyle = acc; x.globalAlpha = .2; x.fillRect(bxb(o.a * 4 + n.s), gy + r * rh + 1, drum ? 6 : Math.max(3, n.d * G.ppb - 1), rh - 2); }); }); x.globalAlpha = 1;
-  N.forEach(n => { const r = G.rowOf(n.p); if (r < 0) return; const nx = bxb(s0 + n.s), y = gy + r * rh, ink = !drum && !inKey(n.p) ? armed : acc, a = (.3 + .7 * n.v / 127) * (n.mute ? .35 : 1);
+  [...N].sort((p, q) => (edOn(p) ? 1 : 0) - (edOn(q) ? 1 : 0)).forEach(n => { const r = G.rowOf(n.p); if (r < 0) return; const on = edOn(n); if (!on && S.ed.ghosts === false) return; const nx = bxb(s0 + n.s), y = gy + r * rh, ink = !on ? dim : !drum && !inKey(n.p) ? armed : acc, a = on ? (.3 + .7 * n.v / 127) * (n.mute ? .35 : 1) : .28;
     x.fillStyle = ink; x.globalAlpha = a;
     if (drum) { const hh = 4 + (rh / 2 - 5) * n.v / 127; x.beginPath(); x.moveTo(nx, y + rh / 2 - hh); x.lineTo(nx + 5, y + rh / 2); x.lineTo(nx, y + rh / 2 + hh); x.lineTo(nx - 5, y + rh / 2); x.closePath(); x.fill(); x.globalAlpha = 1; if (n.sel) { x.strokeStyle = text; x.lineWidth = 1.5; x.stroke(); } return; }
-    const w = Math.max(3, n.d * G.ppb - 1); x.beginPath(); x.roundRect(nx, y + 1, w, rh - 2, 2); x.fill(); x.globalAlpha = 1; x.strokeStyle = n.sel ? text : bg; x.lineWidth = n.sel ? 1.5 : 1; x.globalAlpha = n.sel ? 1 : .6; x.stroke(); x.globalAlpha = 1; });
+    const w = Math.max(3, n.d * G.ppb - 1); x.beginPath(); x.roundRect(nx, y + 1, w, rh - 2, 2); x.fill(); x.globalAlpha = 1; if (!on) return; x.strokeStyle = n.sel ? text : bg; x.lineWidth = n.sel ? 1.5 : 1; x.globalAlpha = n.sel ? 1 : .6; x.stroke(); x.globalAlpha = 1; });
   if (drag && drag.G && drag.label) { x.font = '500 10px "JetBrains Mono", monospace'; const tw = x.measureText(drag.label).width + 10, lx = clamp(drag.lx + 12, KW, W - tw - 4), ly = clamp(drag.ly - 22, gy, gy + gh - 16); x.fillStyle = c('panel'); x.fillRect(lx, ly, tw, 16); x.strokeStyle = acc; x.lineWidth = 1; x.strokeRect(lx + .5, ly + .5, tw - 1, 15); x.fillStyle = text; x.fillText(drag.label, lx + 5, ly + 11.5); }
   const ph = bxb(S.pos * 4); if (ph > KW) { x.fillStyle = acc; x.fillRect(ph, gy, 1, gh); }
   x.restore();
@@ -3079,25 +3217,51 @@ function drawEditor() {
     else if (S.ed.key && inKey(p)) { x.fillStyle = acc; x.beginPath(); x.arc(KW - 6, y + rh / 2, 2, 0, 7); x.fill(); } }
   x.fillStyle = c('line'); x.fillRect(KW - 1, 0, 1, H);
   // the velocity lane
-  x.fillStyle = c('groove'); x.fillRect(0, vy, W, ED.VEL); x.fillStyle = dim; x.font = '500 10px Inter, sans-serif'; x.fillText('Velocity', 8, vy + 14);
-  const any = N.some(n => n.sel), vh = v => v / 127 * (ED.VEL - 8);
-  [...N].sort((a, b) => (a.sel ? 1 : 0) - (b.sel ? 1 : 0)).forEach(n => { const nx = Math.round(bxb(s0 + n.s)); if (nx < KW) return;
-    if (n.sel) { x.fillStyle = acc; x.fillRect(nx, H - vh(n.v), 3, vh(n.v)); x.fillStyle = text; x.fillRect(nx - 2.5, H - vh(n.v) - 1.5, 8, 3); }
-    else { x.fillStyle = !drum && !inKey(n.p) ? armed : acc; x.globalAlpha = (.3 + .7 * n.v / 127) * (any ? .45 : 1); x.fillRect(nx, H - vh(n.v), 2, vh(n.v)); x.beginPath(); x.arc(nx + 1, H - vh(n.v), 2, 0, 7); x.fill(); x.globalAlpha = 1; } });
+  G.LK.forEach((lk, li) => { const [ln, lsub, lmax] = EDL[lk], y0 = vy + li * ED.VEL, B = y0 + ED.VEL;
+    x.fillStyle = c('groove'); x.fillRect(0, y0, W, ED.VEL); x.fillStyle = c('line'); x.fillRect(0, y0, W, 1);
+    x.fillStyle = dim; x.font = '500 10px Inter, sans-serif'; x.fillText(fitText(x, ln, KW - 7), 5, y0 + 14); x.fillText('▾', KW - 12, y0 + 27);
+    if (lsub) { x.fillStyle = faint; x.fillText(lsub, 5, y0 + 27); }
+    if (lk !== 'vel') { // an event is a dot; its value holds, as a step, until the next
+      const all = ctlOf(it, lk), E = all.filter(edOn), end = s0 + G.beats, yv = v => B - v / lmax * (ED.VEL - 8), base = lk === 'bend' ? yv(8192) : B;
+      x.save(); x.beginPath(); x.rect(KW, y0 + 1, W - KW, ED.VEL - 1); x.clip();
+      if (lk === 'bend') { x.fillStyle = faint; x.globalAlpha = .5; x.fillRect(KW, Math.round(base), W, 1); x.globalAlpha = 1; }
+      if (edCh() && S.ed.ghosts !== false) { const O = all.filter(ev => !edOn(ev)); x.fillStyle = dim; x.globalAlpha = .35; O.forEach((ev, i) => { const x0 = bxb(s0 + ev.s), x1 = bxb(i + 1 < O.length ? s0 + O[i + 1].s : end); x.fillRect(x0, yv(ev.v) - .5, Math.max(1, x1 - x0), 1); }); x.globalAlpha = 1; }
+      E.forEach((ev, i) => { const x0 = bxb(s0 + ev.s), x1 = bxb(i + 1 < E.length ? s0 + E[i + 1].s : end), y = yv(ev.v), w = Math.max(1, x1 - x0);
+        x.fillStyle = acc; x.globalAlpha = .22; x.fillRect(x0, Math.min(y, base), w, Math.abs(base - y)); x.globalAlpha = .9; x.fillRect(x0, y - 1, w, 2); x.globalAlpha = 1;
+        x.beginPath(); x.arc(x0, y, ev.sel ? 3.5 : 2.5, 0, 7); x.fillStyle = ev.sel ? text : acc; x.fill(); });
+      if (!E.length) { x.fillStyle = faint; x.fillText(`No ${ln.toLowerCase()} ${edCh() ? 'on channel ' + edCh() : 'in this item'}: the Draw tool or an ⌥-drag draws it`, KW + 10, y0 + ED.VEL / 2 + 4); }
+      x.restore(); return; }
+    const any = N.some(n => n.sel), vh = v => v / 127 * (ED.VEL - 8);
+    N.filter(edOn).sort((a, b) => (a.sel ? 1 : 0) - (b.sel ? 1 : 0)).forEach(n => { const nx = Math.round(bxb(s0 + n.s)); if (nx < KW) return;
+      if (n.sel) { x.fillStyle = acc; x.fillRect(nx, B - vh(n.v), 3, vh(n.v)); x.fillStyle = text; x.fillRect(nx - 2.5, B - vh(n.v) - 1.5, 8, 3); }
+      else { x.fillStyle = !drum && !inKey(n.p) ? armed : acc; x.globalAlpha = (.3 + .7 * n.v / 127) * (any ? .45 : 1); x.fillRect(nx, B - vh(n.v), 2, vh(n.v)); x.beginPath(); x.arc(nx + 1, B - vh(n.v), 2, 0, 7); x.fill(); x.globalAlpha = 1; } });
+  });
 }
 function edHover(e, cv) { const G = edGeo(); if (!G) return; const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
   let cur = 'default';
-  if (my >= G.vy) cur = 'ns-resize'; else if (mx > G.KW && my > G.gy && !G.drum) { const p = G.pOf(Math.floor((my - G.gy) / G.rh)), rel = G.xb(mx) - G.s0, n = G.N.find(n => n.p === p && rel >= n.s && rel < n.s + n.d); if (n) cur = G.bxb(G.s0 + n.s + n.d) - mx < 5 ? 'ew-resize' : 'grab'; else if (S.tool === 'draw' || e.altKey) cur = 'crosshair'; }
+  if (my >= G.vy) cur = mx < G.KW ? 'pointer' : G.LK[G.laneAt(my)] === 'vel' ? 'ns-resize' : S.tool === 'draw' || e.altKey ? 'crosshair' : 'default'; else if (mx > G.KW && my > G.gy && !G.drum) { const p = G.pOf(Math.floor((my - G.gy) / G.rh)), rel = G.xb(mx) - G.s0, n = G.N.find(n => edOn(n) && n.p === p && rel >= n.s && rel < n.s + n.d); if (n) cur = G.bxb(G.s0 + n.s + n.d) - mx < 5 ? 'ew-resize' : 'grab'; else if (S.tool === 'draw' || e.altKey) cur = 'crosshair'; }
   cv.style.cursor = cur; }
 function edPress(mx, my, e) {
   S.focus = 'editor'; const G = edGeo(); if (!G) return; const N = G.N, bt = G.xb(mx), grid = .25, tool = S.tool;
   const clear = () => N.forEach(n => n.sel = false);
-  if (mx < G.KW) { if (my > G.gy && my < G.gy + G.gh) { const row = Math.floor((my - G.gy) / G.rh), p = G.pOf(row); if (p == null) return; if (!e.shiftKey && !e.metaKey) clear(); N.forEach(n => { if (n.p === p) n.sel = true; }); setMsg(`Selected every ${G.drum ? GM[row][1] : pname(p)} and sounded it`); } return drawEditor(); }
+  if (mx < G.KW && my >= G.vy) { const wr = win.getBoundingClientRect(), r = G.cv.getBoundingClientRect(), li = G.laneAt(my), cur = G.LK[li], keys = laneKeys(G.it).filter(k => k === cur || !G.LK.includes(k)), tk = '<span style="width:13px;display:inline-block"></span>';
+    if (e.detail >= 2 && cur !== 'vel') { closeFloats(); return setMsg(`Type a name for ${EDL[cur][1] || EDL[cur][0]} on this track: Enter keeps it, an empty name gives the usual one back`); }
+    menu(r.left - wr.left + 6, r.top - wr.top + G.vy + li * ED.VEL - 30 - 24 * (keys.length + 5), [{ h: 'This lane shows' }, ...keys.map(k => ({ n: (k === cur ? '✓ ' : tk) + EDL[k][0], k: [EDL[k][1], k !== 'vel' && ctlOf(G.it, k).length ? '•' : ''].filter(Boolean).join(' '), act: 'edlane', v: li + ':' + k })),
+      { n: tk + 'Other controller…', act: 'edlaneother', v: li }, '-', { n: tk + 'Add a lane below', act: 'edlaneadd', v: li }, { n: tk + 'Rename…', act: 'edlanename', v: li }, { n: tk + 'Remove lane', act: 'edlanedel', v: li }]); return; }
+  if (my >= G.vy && mx >= G.KW && G.LK[G.laneAt(my)] !== 'vel') { const li = G.laneAt(my), lk = G.LK[li], B = G.laneBot(li), E = ctlOf(G.it, lk), mxv = EDL[lk][2], val = y => clamp(Math.round((B - y) / (ED.VEL - 8) * mxv), 0, mxv), hit = E.find(ev => edOn(ev) && Math.abs(G.bxb(G.s0 + ev.s) - mx) < 6);
+    if (tool === 'erase') { if (hit) { E.splice(E.indexOf(hit), 1); setMsg(`Deleted a ${EDL[lk][0].toLowerCase()} event`); } return drawEditor(); }
+    if (tool === 'draw' || e.altKey) { E.forEach(ev => ev.sel = false); drag = { kind: 'ctldraw', G, E, lk, val, last: null }; edDrag(drag, e); return; }
+    if (!e.shiftKey && !e.metaKey && !(hit && hit.sel)) E.forEach(ev => ev.sel = false);
+    if (hit) { hit.sel = true; drag = { kind: 'ctl', G, E, lk, x: e.clientX, y: e.clientY, o: E.filter(ev => ev.sel).map(ev => [ev, ev.s, ev.v]), ev: hit, lx: mx, ly: my }; }
+    return drawEditor(); }
+  if (mx < G.KW) { if (my > G.gy && my < G.gy + G.gh) { const row = Math.floor((my - G.gy) / G.rh), p = G.pOf(row); if (p == null) return;
+    if (G.drum) { if (e.detail >= 2) { setMsg(`Rename “${GM[row][1]}” in place: Enter keeps it, Esc leaves it`); return drawEditor(); } drag = { kind: 'drow', G, row, lx: mx, ly: my }; } if (!e.shiftKey && !e.metaKey) clear(); N.forEach(n => { if (n.p === p && edOn(n)) n.sel = true; }); setMsg(`Selected every ${G.drum ? GM[row][1] : pname(p)} and sounded it`); } return drawEditor(); }
   if (my < G.gy) { setPos(Math.round(bt / grid) * grid / 4); return drawEditor(); }
-  if (my >= G.vy) { const n = N.filter(n => Math.abs(G.bxb(G.s0 + n.s) - mx) < 6).sort((a, b) => (b.sel ? 1 : 0) - (a.sel ? 1 : 0))[0]; if (!n) return; if (!n.sel) { clear(); n.sel = true; } drag = { kind: 'vel', G, y: e.clientY, o: N.filter(q => q.sel).map(q => [q, q.v]), lx: mx, ly: G.gy + G.gh, alt: e.altKey }; return drawEditor(); }
+  if (my >= G.vy) { const n = N.filter(n => edOn(n) && Math.abs(G.bxb(G.s0 + n.s) - mx) < 6).sort((a, b) => (b.sel ? 1 : 0) - (a.sel ? 1 : 0))[0]; if (!n) return; if (!n.sel) { clear(); n.sel = true; } drag = { kind: 'vel', G, y: e.clientY, o: N.filter(q => q.sel).map(q => [q, q.v]), lx: mx, ly: G.gy + G.gh, alt: e.altKey }; return drawEditor(); }
   if (my >= G.gy + G.gh) return;
   const row = Math.floor((my - G.gy) / G.rh), p = G.pOf(row), rel = bt - G.s0; if (p == null) return;
-  const n = N.find(n => n.p === p && (G.drum ? Math.abs(rel - n.s) * G.ppb < 7 : rel >= n.s && rel < n.s + n.d));
+  const at = q => q.p === p && (G.drum ? Math.abs(rel - q.s) * G.ppb < 7 : rel >= q.s && rel < q.s + q.d), n = N.find(q => edOn(q) && at(q)), ghost = !n && N.find(at);
+  if (ghost && e.altKey) { G.it.edch = ghost.ch || 1; N.forEach(q => q.sel = false); S.msg = `Channel ${G.it.edch}: the others are faint`; return render(); }
   if (n) {
     if (tool === 'erase' || (tool === 'draw' && G.drum)) { N.splice(N.indexOf(n), 1); setMsg(G.drum ? 'Cleared a hit' : `Deleted ${pname(p)}`); return drawEditor(); }
     if (tool === 'mute') { n.mute = !n.mute; return drawEditor(); }
@@ -3107,20 +3271,27 @@ function edPress(mx, my, e) {
     drag = { kind: end ? 'nresize' : 'nmove', G, n, x: e.clientX, y: e.clientY, lx: mx, ly: my, o: N.filter(q => q.sel).map(q => [q, q.s, q.p, q.d]) };
     return drawEditor();
   }
-  if (tool === 'draw' || e.altKey) { const nn = { s: Math.floor(rel / grid) * grid, d: grid, p, v: 96, sel: true }; clear(); N.push(nn); setMsg(G.drum ? `Hit: ${GM[row][1]}` : `Note: ${pname(p)} · ${beatText(G.s0 + nn.s)}`); if (!G.drum) drag = { kind: 'nresize', G, n: nn, x: e.clientX, y: e.clientY, lx: mx, ly: my, o: [[nn, nn.s, nn.p, nn.d]] }; return drawEditor(); }
+  if (tool === 'draw' || e.altKey) { const nn = { s: Math.floor(rel / grid) * grid, d: grid, p, v: 96, sel: true, ch: edCh() || 1 }; clear(); N.push(nn); setMsg(G.drum ? `Hit: ${GM[row][1]}` : `Note: ${pname(p)} · ${beatText(G.s0 + nn.s)}`); if (!G.drum) drag = { kind: 'nresize', G, n: nn, x: e.clientX, y: e.clientY, lx: mx, ly: my, o: [[nn, nn.s, nn.p, nn.d]] }; return drawEditor(); }
   clear(); drawEditor();
 }
 function edDrag(d, e) {
   const G = d.G, grid = .25, sn = v => e.metaKey ? v : Math.round(v / grid) * grid, r = G.cv.getBoundingClientRect(); d.lx = e.clientX - r.left; d.ly = e.clientY - r.top;
   if (d.kind === 'vel') { const dv = Math.round((d.y - e.clientY) * 127 / (ED.VEL - 8)); d.o.forEach(([q, v], i) => q.v = clamp(v + (d.alt ? Math.round(dv * (i / Math.max(1, d.o.length - 1) * 2 - 1)) : dv), 1, 127)); d.label = d.alt ? `Tilt ${dv >= 0 ? '+' : ''}${dv}` : `Velocity ${d.o[0][0].v}`; d.ly = G.gy + G.gh - 4; }
+  if (d.kind === 'drow') { const to = clamp(Math.floor((d.ly - G.gy) / G.rh), 0, GM.length - 1); if (to !== d.row) { ownMap(); GM.splice(to, 0, GM.splice(d.row, 1)[0]); d.row = to; d.moved = true; } if (d.moved) { d.label = `${GM[d.row][1]} · row ${d.row + 1} of ${GM.length}`; d.lx = G.KW; G.cv.style.cursor = 'grabbing'; } }
+  if (d.kind === 'ctl') { const mxv = EDL[d.lk][2], ds = sn((e.clientX - d.x) / G.ppb), dv = Math.round((d.y - e.clientY) / (ED.VEL - 8) * mxv * (e.shiftKey ? .2 : 1)); d.o.forEach(([ev, s, v]) => { ev.s = clamp(s + ds, 0, G.beats); ev.v = clamp(v + dv, 0, mxv); }); d.E.sort((p, q) => p.s - q.s); d.label = `${EDL[d.lk][0]} ${d.lk === 'bend' ? d.ev.v - 8192 : d.ev.v} · ${beatText(G.s0 + d.ev.s)}`; d.ly = G.gy + G.gh - 4; }
+  if (d.kind === 'ctldraw') { const st = clamp(Math.round((G.xb(d.lx) - G.s0) / grid) * grid, 0, G.beats), v = d.val(d.ly), a = d.last == null ? st : Math.min(d.last, st), b = d.last == null ? st : Math.max(d.last, st);
+    for (let s = a; s <= b + 1e-6; s += grid) { const i = d.E.findIndex(ev => edOn(ev) && Math.abs(ev.s - s) < 1e-6); if (i >= 0) d.E[i].v = v; else d.E.push({ s, v, ch: edCh() || 1 }); }
+    d.E.sort((p, q) => p.s - q.s); d.last = st; d.label = `${EDL[d.lk][0]} ${d.lk === 'bend' ? v - 8192 : v}`; d.ly = G.gy + G.gh - 4; }
   if (d.kind === 'nmove') { const ds = sn((e.clientX - d.x) / G.ppb), dp = G.drum ? 0 : -Math.round((e.clientY - d.y) / G.rh); d.o.forEach(([q, s, p]) => { q.s = Math.max(0, s + ds); q.p = clamp(p + dp, 0, 127); }); d.label = `${G.drum ? (GM.find(g => g[0] === d.n.p) || [0, ''])[1] : pname(d.n.p)} · ${beatText(G.s0 + d.n.s)}`; G.cv.style.cursor = 'grabbing'; }
   if (d.kind === 'nresize') { const ds = sn((e.clientX - d.x) / G.ppb); d.o.forEach(([q, s, p, len]) => q.d = Math.max(grid, len + ds)); d.label = `${pname(d.n.p)} · ${d.n.d.toFixed(2)} beats`; }
   drawEditor();
 }
 function edKey(e, k) { // the Editor's own keys, after a press inside it
-  const it = edItem(); if (!it || S.edWhy) return false; const N = notesOf(S.ed.tid, it), sel = N.filter(n => n.sel); if (!sel.length && k !== 'q' && !(e.metaKey && k === 'a')) return false;
+  const it = edItem(); if (!it || S.edWhy) return false;
+  if ((e.key === 'Backspace' || e.key === 'Delete') && edLanes().some(k => k !== 'vel' && ctlOf(it, k).some(ev => ev.sel))) { edLanes().forEach(k => { if (k !== 'vel') it.ctl[k] = ctlOf(it, k).filter(ev => !ev.sel); }); setMsg('Deleted the selected controller events'); drawEditor(); return true; }
+  const N = notesOf(S.ed.tid, it), sel = N.filter(n => n.sel); if (!sel.length && k !== 'q' && !(e.metaKey && k === 'a')) return false;
   const big = e.shiftKey;
-  if (e.metaKey && k === 'a') N.forEach(n => n.sel = true);
+  if (e.metaKey && k === 'a') N.forEach(n => n.sel = edOn(n));
   else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { const d = e.key === 'ArrowUp' ? 1 : -1; if (e.altKey) sel.forEach(n => n.v = clamp(n.v + d * (big ? 10 : 1), 1, 127)); else sel.forEach(n => n.p = clamp(n.p + d * (big ? 12 : 1), 0, 127)); setMsg(e.altKey ? `Velocity ${sel[0].v}` : `Pitch: ${pname(sel[0].p)}`); }
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const d = (e.key === 'ArrowRight' ? 1 : -1) * (big ? 4 : e.metaKey ? 1 / 32 : .25); sel.forEach(n => n.s = Math.max(0, n.s + d)); }
   else if (e.key === 'Backspace' || e.key === 'Delete') { sel.forEach(n => N.splice(N.indexOf(n), 1)); setMsg(`Deleted ${sel.length} note${sel.length > 1 ? 's' : ''}`); }
@@ -3208,7 +3379,6 @@ const CMDS = [
   { n: 'Media files', id: 'media.window', k: '', alias: 'relink', f: () => run('panel', 'media') },
   { n: 'Mixer in a window of its own', id: 'view.undock_panel', k: '', alias: 'detach, undock, second screen', f: () => run(S.out.mixer ? 'attach' : 'detach', 'mixer') },
   { n: 'Editor in a window of its own', id: 'view.undock_panel', k: '', alias: 'detach, undock', f: () => run(S.out.editor ? 'attach' : 'detach', 'editor') },
-  { n: 'Arrangement in a window of its own', id: 'view.undock_panel', k: '', alias: 'detach, undock', f: () => run(S.out.arrangement ? 'attach' : 'detach', 'arrangement') },
   { n: 'Set tempo', id: 'tempo.set', k: '', args: [['bpm', '127', 'beats a minute at the playhead'], ['kind', 'step', 'step, ramp per second or ramp per beat']] },
   { n: 'Set time signature', id: 'tempo.set_signature', k: '', args: [['signature', '4/4', 'as “6/8”, from the playhead’s bar']] },
   { n: 'Set the key', id: 'key.set', k: '', choose: () => ['No key', ...NOTE.flatMap(r => ['Major', 'Minor'].map(s => `${r} ${s}`))].map(c => [c, '']) },
@@ -3325,10 +3495,14 @@ const MACT = { 'Show or hide lanes': 'lanes', 'Show or hide all lanes': 'lanesal
 function ctxMenu(x, y, kind, title, t = '', v = '') { menu(x, y, [...(title ? [{ h: title }] : []), ...MENUS[kind].map(s => { if (s === '-') return '-'; const [n, k] = s.split('|'); return { n, k, act: MACT[n] || 'toast', v: MACT[n] ? v : n, t }; })]); return true; }
 function ctxExtra(e, x, y) {
   const el = e.target;
+  if (el.id === 'edcv') { const G = edGeo(), r = el.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, row = G && Math.floor((my - G.gy) / G.rh);
+    if (!G || !G.drum || mx >= G.KW || my < G.gy || my >= G.gy + G.gh || !GM[row]) return false;
+    S.ctxRow = row; menu(x, y, [{ h: `${GM[row][1]} · ${pname(GM[row][0])}` }, { n: 'Rename row', act: 'edrow', v: 'rename' }, { n: 'Change pitch…', act: 'edrow', v: 'pitch' }, '-', { n: 'Add row below', act: 'edrow', v: 'add' }, { n: 'Remove row', act: 'edrow', v: 'remove' }]); return true; }
   if (el.id === 'lanes') { const r = el.getBoundingClientRect(), h = hitLanes(e.clientX - r.left, e.clientY - r.top), row = h.row; S.ctxB = h.b;
     if (!row) return ctxMenu(x, y, 'empty');
     if (row.kind === 'auto') return ctxMenu(x, y, 'auto', row.au.name, row.t.id);
     if (h.cut != null && COMP[row.t.id][h.cut][3]) return ctxMenu(x, y, 'xfade', 'Crossfade');
+    if (h.comp && h.it.pseudo) h.it = realise(row.t.id, h.piece);
     if (h.it) { if (!h.it.sel) { desel(); h.it.sel = true; drawLanes(); } S.ctxItem = [row.t.id, h.list.indexOf(h.it)]; return ctxMenu(x, y, row.kind === 'lane' ? 'take' : row.t.kind === 'midi' ? 'midi' : 'item', h.it.label || (row.kind === 'lane' ? row.ln.name : 'Item'), row.t.id, row.i ?? ''); }
     if (row.kind === 'lane') return ctxMenu(x, y, 'lane', row.ln.name, row.t.id, row.i);
     return ctxMenu(x, y, 'empty'); }
@@ -3339,19 +3513,19 @@ function ctxExtra(e, x, y) {
     return false; }
   if (el.id === 'edcv') return ctxMenu(x, y, 'note', 'Notes');
   const sub = el.closest('.hdr.sub'); if (sub) { const t = sub.dataset.t, i = sub.dataset.i; return sub.dataset.zone === 'autohead' ? ctxMenu(x, y, 'auto', AUTO[t][+i].name, t) : ctxMenu(x, y, 'lane', i !== '' ? LANES[t][+i].name : 'Take lanes', t, i); }
-  const hd = el.closest('.lhead, .mxbar'), pz = hd && hd.closest('[data-zone]'), pk = pz && { mixer: 'mixer', editor: 'editor', clickpanel: 'editor', arrpanel: 'arrangement' }[pz.dataset.zone];
+  const hd = el.closest('.lhead, .mxbar'), pz = hd && hd.closest('[data-zone]'), pk = pz && { mixer: 'mixer', editor: 'editor', clickpanel: 'editor' }[pz.dataset.zone];
   if (pk && !el.closest('button')) { const tk = '<span style="width:13px;display:inline-block"></span>'; menu(x, y, [{ h: 'Panels' }, ...PANELS.map(([k, n, , key]) => ({ n: (vis(k) ? '✓ ' : tk) + n, k: key, act: 'panel', v: k })), '-', { n: tk + (S.out[pk] ? `${PNAME[pk]} back into the main window` : `${PNAME[pk]} in a window of its own`), act: S.out[pk] ? 'attach' : 'detach', v: pk }]); return true; }
   return false;
 }
 
 // ---------- the actions of all this ----------
 const ACT2 = {
-  panel: v => { if (TASKS[v]) S.task[v] = S.task[v] ? null : { x: Math.round((1280 - TASKS[v][1]) / 2), y: v === 'render' ? 150 : 210 };
+  panel: v => { if (TASKS[v]) S.task[v] = S.task[v] ? null : TASK0(v);
     else if (v === 'click') { S.edClick = true; S.edWhy = null; showPanel('editor'); }
     else if (vis(v)) hidePanel(v); else { showPanel(v); if (v === 'editor') S.edWhy = null; }
     closeFloats(); render(); },
   panelshow: v => { showPanel(v); closeFloats(); render(); },
-  detach: v => { S.out[v] = { ...OUT0[v] }; S.wopen[v] = true; if (v === 'arrangement') S.side = false; else if (S.panel === v) { const o = v === 'mixer' ? 'editor' : 'mixer'; if (S.out[o]) S.lower = false; else S.panel = o; }
+  detach: v => { S.out[v] = { ...OUT0[v] }; S.wopen[v] = true; if (S.panel === v) { const o = v === 'mixer' ? 'editor' : 'mixer'; if (S.out[o]) S.lower = false; else S.panel = o; }
     S.msg = `The ${PNAME[v].toLowerCase()} is in a window of its own: ${PANELS.find(p => p[0] === v)[3]} shows and hides it there`; closeFloats(); render(); },
   attach: v => { S.out[v] = null; S.wopen[v] = false; showPanel(v); S.msg = `The ${PNAME[v].toLowerCase()} is back in the main window`; closeFloats(); render(); },
   owclose: v => { if (TASKS[v]) S.task[v] = null; else S.wopen[v] = false; render(); },
@@ -3370,6 +3544,37 @@ const ACT2 = {
   editoropen: () => { closeFloats(); if (S.ctxItem) openEditor(S.ctxItem[0], S.ctxItem[1]); },
   lit: (v, t, el) => el.classList.toggle('on'),
   lit1: (v, t, el) => { [...el.parentElement.children].forEach(c => c.classList.toggle('on', c === el && el.parentElement.children.length > 1)); },
+  edmap: (v, t, el) => { closeFloats(); const wr = win.getBoundingClientRect(), r = el.getBoundingClientRect(), own = edMap() !== 'General MIDI', tk = '<span style="width:13px;display:inline-block"></span>';
+    menu(r.left - wr.left, r.top - wr.top - 34 - 24 * (Object.keys(MAPS).length + 5), [{ h: 'Drum map' }, ...Object.keys(MAPS).map(n => ({ n: (n === edMap() ? '✓ ' : tk) + n, k: n === 'General MIDI' ? 'built in' : '', act: 'edmapset', v: n })), '-',
+      { n: tk + 'New map from this one…', act: 'edmapnew' }, { n: tk + 'New map from the notes in this item', act: 'toast', v: 'A map with a row for every pitch this item plays, named from the map in use' }, '-',
+      { n: tk + 'Rename map…', act: 'toast', v: own ? 'The palette asks for the name' : 'General MIDI is built in: make a map from it first' }, { n: tk + 'Delete map', act: 'edmapdel' }, { n: tk + 'Show the file', act: 'toast', v: 'Shows drum-maps/' + edMap().toLowerCase().replace(/ /g, '-') + '.toml in the Finder' }]); },
+  edmapset: v => { S.ed.map = v; GM = MAPS[v]; S.msg = `Drum map: ${v}`; closeFloats(); render(); },
+  edmapnew: () => { let n = edMap() + ' copy'; while (MAPS[n]) n += ' 2'; MAPS[n] = GM.map(r => [...r]); S.ed.map = n; GM = MAPS[n]; S.msg = `New drum map “${n}”: the palette asks for its name`; closeFloats(); render(); },
+  edmapdel: () => { const n = edMap(); closeFloats(); if (n === 'General MIDI') return toast('General MIDI is built in and stays'); delete MAPS[n]; S.ed.map = 'General MIDI'; GM = MAPS['General MIDI']; S.msg = `Deleted the drum map “${n}”: its tracks show General MIDI`; render(); },
+  edrow: v => { const row = S.ctxRow; closeFloats(); if (GM[row] == null) return;
+    if (v === 'rename') S.msg = `Rename “${GM[row][1]}” in place: Enter keeps it, Esc leaves it`;
+    else if (v === 'pitch') S.msg = `The palette asks for the pitch of “${GM[row][1]}”: type it, or play the pad`;
+    else if (v === 'add') { ownMap(); let p = 35; while (GM.some(g => g[0] === p)) p++; GM.splice(row + 1, 0, [p, 'New row']); S.msg = `Added a row for ${pname(p)}: play the pad or type to set its pitch`; }
+    else if (v === 'remove') { ownMap(); const [g] = GM.splice(row, 1); S.msg = `Removed the row “${g[1]}”: its notes stay in the item`; }
+    render(); },
+  edch: (v, t, el) => { closeFloats(); const it = edItem(); if (!it) return; const wr = win.getBoundingClientRect(), r = el.getBoundingClientRect(), tk = '<span style="width:13px;display:inline-block"></span>', cnt = {};
+    notesOf(S.ed.tid, it).forEach(n => { const c = n.ch || 1; (cnt[c] = cnt[c] || [0, 0])[0]++; }); ctlOf(it, 'cc1'); Object.values(it.ctl).flat().forEach(ev => { const c = ev.ch || 1; (cnt[c] = cnt[c] || [0, 0])[1]++; });
+    const used = Object.keys(cnt).map(Number).sort((p, q) => p - q), cur = edCh(), nsel = notesOf(S.ed.tid, it).filter(n => n.sel).length;
+    menu(r.left - wr.left, r.top - wr.top - 34 - 24 * (used.length + 5), [{ h: 'Channel shown and edited' }, { n: (cur ? tk : '✓ ') + 'All channels', act: 'edchset', v: '0' },
+      ...used.map(c => ({ n: (cur === c ? '✓ ' : tk) + 'Channel ' + c, k: [cnt[c][0] ? cnt[c][0] + ' notes' : '', cnt[c][1] ? cnt[c][1] + ' events' : ''].filter(Boolean).join(' · '), act: 'edchset', v: c })),
+      { n: tk + 'Other channel…', act: 'edchother', v: 'show' }, '-', { n: (S.ed.ghosts === false ? tk : '✓ ') + 'Show the other channels faintly', act: 'edghost' }, '-',
+      { n: tk + `Set channel of the selection…`, k: nsel ? nsel + ' notes' : 'nothing selected', act: 'edchother', v: 'set' }]); },
+  edchset: v => { const it = edItem(); it.edch = +v; notesOf(S.ed.tid, it).forEach(n => { if (!edOn(n)) n.sel = false; }); S.msg = +v ? `Channel ${v}: new notes and events go there, the others are faint` : 'All channels are shown and edited'; closeFloats(); render(); },
+  edghost: () => { S.ed.ghosts = S.ed.ghosts === false; S.msg = S.ed.ghosts ? 'The other channels are shown faintly' : 'The other channels are hidden'; closeFloats(); render(); },
+  edchother: v => { const it = edItem(), sel = notesOf(S.ed.tid, it).filter(n => n.sel), evs = Object.values(it.ctl || {}).flat().filter(ev => ev.sel); closeFloats(); if (v === 'set' && !sel.length && !evs.length) return setMsg('Set channel: select notes or events first');
+    S.pal = { mode: 'choose', q: '', hi: 0, cmd: { n: v === 'set' ? 'Channel for the selection' : 'Channel to show and edit', choose: () => [...Array(16).keys()].map(c => ['Channel ' + (c + 1), '']), pick: c => { const ch = +c.slice(8);
+      if (v === 'set') { [...sel, ...evs].forEach(q => { q.ch = ch; q.sel = edCh() ? ch === edCh() : q.sel; }); S.msg = `Moved ${sel.length + evs.length} to channel ${ch}`; } else { it.edch = ch; notesOf(S.ed.tid, it).forEach(n => { if (!edOn(n)) n.sel = false; }); S.msg = `Channel ${ch}: new notes and events go there`; } render(); } } }; hideTip(); drawPal(); },
+  edlane: v => { const [li, k] = v.split(':'); edLanes()[+li] = k; S.msg = k === 'vel' ? 'The lane shows velocity' : `The lane shows the item’s ${EDL[k][0].toLowerCase()}`; closeFloats(); render(); },
+  edlaneadd: v => { closeFloats(); const G = edGeo(), L = edLanes(); if (G && G.gh - ED.VEL < 6 * G.rh) return setMsg('No room for another lane: the grid keeps six rows. Make the Editor taller'); const it = edItem(), k = laneKeys(it).find(q => !L.includes(q)) || 'cc' + [...Array(128).keys()].find(n => !L.includes('cc' + n)); L.splice(+v + 1, 0, k); S.msg = `Added a lane for ${EDL[k][0].toLowerCase()}`; render(); },
+  edlanedel: v => { closeFloats(); const L = edLanes(); if (L.length < 2) return setMsg('The last lane stays: choose what it shows'); const [k] = L.splice(+v, 1); S.msg = `Removed the lane for ${EDL[k][0].toLowerCase()}: what it showed stays in the item`; render(); },
+  edlanename: v => { closeFloats(); const k = edLanes()[+v]; setMsg(k === 'vel' ? 'Velocity has no other name' : `Type a name for ${EDL[k][1] || EDL[k][0]} on this track: Enter keeps it, an empty name gives the usual one back`); },
+  edlaneother: v => { const it = edItem(), has = k => ctlOf(it, k).length ? 'in this item' : '', all = [...Array(128).keys()].map(n => 'cc' + n).sort((p, q) => (has(q) ? 1 : 0) - (has(p) ? 1 : 0)), label = k => (EDL[k][1] ? EDL[k][1] + ' · ' : '') + EDL[k][0];
+    S.pal = { mode: 'choose', q: '', hi: 0, cmd: { n: 'Controller for this lane', choose: () => all.map(k => [label(k), has(k)]), pick: c => { const k = all.find(q => label(q) === c); edLanes()[+v] = k; S.msg = `The lane shows the item’s ${EDL[k][0].toLowerCase()}`; render(); } } }; closeFloats(); hideTip(); drawPal(); },
   edmode: v => { byId(S.ed.tid).drum = v === '1'; S.msg = v === '1' ? 'Drum grid: General MIDI' : 'Piano roll'; render(); },
   edqs: v => { S.ed.q = +v; render(); },
   edq: () => edKey({ key: 'q' }, 'q'),
@@ -3448,7 +3653,7 @@ function extraTick(dt) {
 }
 
 // ---------- more states to jump to ----------
-function resetExtras() { S.panel = 'mixer'; S.out = { mixer: null, editor: null, arrangement: null }; S.wopen = {}; S.side = false; S.task = { render: null, media: null }; S.edClick = false; S.lanesOpen.clear(); S.autoShown = false; S.transients = false; S.ghost = null; S.settings = null; S.pal = null; S.arr = null; S.arrAt = null; S.edWhy = null; S.tool = 'select'; S.range = { a: 18, b: 26, on: true }; S.loop = true; LANES.gr.forEach(l => l.aud = false); desel(); }
+function resetExtras() { S.panel = 'mixer'; S.out = { mixer: null, editor: null }; S.wopen = {}; S.task = { render: null, media: null, arrangement: null }; S.edClick = false; S.lanesOpen.clear(); S.autoShown = false; S.transients = false; S.ghost = null; S.settings = null; S.pal = null; S.arr = null; S.arrAt = null; S.edWhy = null; S.tool = 'select'; S.range = { a: 18, b: 26, on: true }; S.loop = true; LANES.gr.forEach(l => l.aud = false); desel(); }
 const calm = () => { resetExtras(); S.mixerMode = 'shown'; S.msg = ''; S.sheet = null; S.plugwins = []; S.detail = null; S.left = null; S.lower = true; S.hidden.clear(); S.set = null; S.hpreset = 'record'; S.header = buckets(HPRESET.record); T.forEach(t => { if (t.kind === 'folder') t.open = true; }); };
 Object.assign(DEMOS, {
   takes: () => { calm(); S.panel = 'mixer'; S.lower = false; S.lanesOpen.add('gr'); S.tool = 'draw'; S.sel = new Set(['gr']); S.msg = 'Draw tool: swipe along a take to make it play; drag a cut in the row above'; },
@@ -3456,11 +3661,11 @@ Object.assign(DEMOS, {
   items: () => { calm(); S.lower = false; S.transients = true; desel(); ITEMS.vox[0].sel = true; S.tool = 'select'; S.msg = 'Move over an item: its corners are fades, its edges trim, the top middle is gain'; },
   editor: () => { calm(); S.ed.tid = 'bass'; S.ed.i = 0; byId('bass').drum = false; S.edWhy = null; S.panel = 'editor'; S.focus = 'editor'; S.sel = new Set(['bass']); },
   drums: () => { calm(); S.ed.tid = 'drums'; S.ed.i = 3; byId('drums').drum = true; S.edWhy = null; S.panel = 'editor'; S.focus = 'editor'; S.sel = new Set(['drums']); },
-  arrangement: () => { calm(); S.side = true; S.arr = 'live'; S.loop = false; S.playing = false; S.pos = 0; S.viewStart = 0; },
+  arrangement: () => { calm(); S.task.arrangement = TASK0('arrangement'); S.arr = 'live'; S.loop = false; S.playing = false; S.pos = 0; S.viewStart = 0; },
   render: () => { calm(); S.task.render = { x: 80, y: 150 }; },
   clickp: () => { calm(); S.panel = 'editor'; S.edClick = true; S.sel = new Set(['click']); },
   media: () => { calm(); S.task.media = { x: 260, y: 210 }; },
-  windows: () => { calm(); S.out.mixer = { x: 176, y: 128, w: 790, h: 352 }; S.wopen.mixer = true; S.ed.tid = 'bass'; S.ed.i = 0; byId('bass').drum = false; S.panel = 'editor'; S.focus = 'editor'; S.side = true; S.arr = 'live'; S.loop = false; S.sel = new Set(['bass']); S.msg = 'The mixer is in a window of its own, the Editor is below and the arrangement beside the lanes'; },
+  windows: () => { calm(); S.out.mixer = { x: 176, y: 128, w: 790, h: 352 }; S.wopen.mixer = true; S.ed.tid = 'bass'; S.ed.i = 0; byId('bass').drum = false; S.panel = 'editor'; S.focus = 'editor'; S.sel = new Set(['bass']); S.msg = 'The mixer is in a window of its own and the Editor is below'; },
   palette: () => { calm(); S.pal = { mode: 'search', q: '', hi: 0, cmd: null }; },
   settings: () => { calm(); S.settings = 'Recording'; },
   drop: () => { calm(); S.lower = false; S.ghost = { b: 4 }; S.msg = 'Two files held over the lanes: one lands on Vocal, one makes a track'; },

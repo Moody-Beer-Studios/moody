@@ -22,7 +22,7 @@ follows from it. A change to what a gesture does updates its line there; the sam
   message names the sections that changed.
 - A brief for an agent that builds part of the window names the section by its id
   (`<section id="takes">`) and the commit of the export. The agent reads that section, not
-  the whole file: most of the 400 KB is the mock's script. A section ends with "In the code" (the
+  the whole file: most of the 440 KB is the mock's script. A section ends with "In the code" (the
   files and constants its numbers come from) and, for a proposal, "To build" (actions, what
   the rig should assert, the mock's state that shows it).
 - Each section says what is "as built" and what is a "proposal". Where an "as built" part and
