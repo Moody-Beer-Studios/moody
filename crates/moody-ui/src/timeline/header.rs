@@ -435,6 +435,12 @@ impl App {
         if !(p.x < f.lanes.left() && p.y >= f.lanes.top()) {
             return false;
         }
+        // A `⌃`-press here can only become a `⌃`-click, which opens the menu as a right
+        // click does: no button runs and nothing is selected or grabbed by it.
+        let m = f.mods;
+        if m.ctrl && !m.mac_cmd && !m.shift && !m.alt {
+            return true;
+        }
         if !self.press_take_header(p, f.lanes, f.now) {
             self.press_track_header(f, p);
         }

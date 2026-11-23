@@ -345,6 +345,27 @@ fn an_alt_drag_of_a_take_copies_it_to_another_lane_or_a_new_one() {
 }
 
 #[test]
+fn a_ctrl_drag_of_a_take_in_its_lane_slips_its_content_and_leaves_it_where_it_is() {
+    let mut rig = punched("take-slip");
+    // Cut short first, so that there is audio to slip.
+    let id = rig.lane_item(1).id;
+    let session = rig.app.session_mut();
+    session.view_mut().selection.items = [id].into();
+    session.run("item.trim_by", serde_json::json!({ "end": -1.0 })).unwrap();
+    rig.wait(1.0);
+    let before = rig.lane_item(1);
+    let at = rig.on_lane(1.5, 1, 0.6);
+    // Down a lane too: with ⌃ the take changes neither its lane nor its place.
+    rig.drag(at, rig.on_lane(1.5, 2, 0.6) - vec2(40.0, 0.0), CTRL);
+    let after = rig.lane_item(1);
+    assert_eq!(rig.tracks()[0].lanes.len(), 2, "no lane is made");
+    assert_eq!((after.start, after.len), (before.start, before.len));
+    assert!(after.offset() != before.offset(), "the content slipped");
+    assert_eq!(rig.undo_title(), Some("Slip item contents".into()));
+    assert!(rig.app.context_menu().is_none(), "a drag is not a click");
+}
+
+#[test]
 fn a_take_dragged_to_another_tracks_lanes_or_own_row_moves_there_and_plays() {
     let mut rig = two_with_takes("take-to-track");
     let (take, start) = (rig.lane_item(1), rig.app.session().project().clone());
