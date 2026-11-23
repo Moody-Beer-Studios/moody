@@ -41,21 +41,34 @@ These are the tie-breakers for every later decision.
 
 ## 3. The window
 
-One window, four zones. See the *Arrange* artboard.
+One window, four zones.
 
-- **Top bar** — project name, tool strip (`1`–`9`), transport, position, tempo/signature,
-  click, pre-roll and punch toggles, lane toggles, action search.
+**How the window looks is drawn in the design page**, `docs/design/window-layout.html` (an
+export of the artifact named in `CLAUDE.md`). The page has the sizes, the visual states,
+the tables of gestures and the defaults, section by section (`<section id="items">`), and
+says for each part whether it is as built or a proposal. This document has the rules and
+the reasons for them. Where the two disagree about what the app does today, the code
+decides and both are mended.
+
+- **Top bar** — tool strip (`1`–`9`), transport, position, tempo/signature, snap.
+  **As built:** a row of text: the nine tools by name, a sign for the transport, the
+  position, the tempo (a press is a tap), then the signature, the snap grid, the loop and
+  the arrangement that plays. There are no toggles in it: the click, the loop and pre-roll
+  are keys and settings, and there is no punch toggle, because the range is the punch
+  (§7). The page's `#top` proposes buttons.
 - **Global tracks** — pinned above the track list: bar ruler, Sections, Signature,
   Tempo, Click. They scroll horizontally with the timeline and never vertically.
 - **Track list and timeline** — headers left, lanes right.
-- **Lower zone** — Mixer, Editor (audio or MIDI, depending on selection) or Render; one at a
-  time, toggled with `⌘1`/`⌘2`/`⌘3`, resizable, detachable to a second window. The timeline
+- **Lower zone** — six panels, one at a time: Mixer (`⌘1`), Editor (`⌘2`, MIDI only: audio
+  has no editor yet), Render (`⌘3`), Arrangement (`⌘4`), and Click and Media from the menus
+  and the palette. Resizable. None detaches yet; the page's `#lower` proposes which become
+  windows and how a panel leaves for one. The timeline
   gives up the room it takes. Its top edge is dragged to resize it (a double click puts the
   default height back), never so far that the timeline has less than 300 points; which panel
   is open and how tall it is are view state, kept in `.moody/view.json`. The Mixer
   (`⌘1`, `view.toggle_mixer`, in the View menu), the Editor (`⌘2`, `view.toggle_editor`, in
   the View menu, or a double click on a MIDI item; §10) and Render (`⌘3`, `render.panel`,
-  "Render…" in the File menu) are built so far; none detaches yet.
+  "Render…" in the File menu) were the first three built.
 
   **Every panel keeps to the zone's room.** It lays out inside the rect it is given, at
   any height down to the least (273 points: what the shortest mixer strip needs, §11), and
@@ -92,7 +105,8 @@ transport is ready at the same position, but it **never starts playing by itself
 member plugging the interface back in must not be surprised by sound. A lost input leaves
 armed tracks armed, their meters fall, and it is opened again by itself once it is back.
 
-Notes and the inspector open as a right-hand panel only when asked for.
+Notes and the inspector are not built. The page's `#hiding` proposes the inspector at the
+left, beside the headers it is read with; notes stay planned for the right.
 
 The **menu bar** is for finding things: it is built from the action registry, so every
 action is in a menu under its context, with its shortcut, greyed out when it does not
@@ -297,13 +311,15 @@ split, release → back to Select).
 |---|---|---|
 | 1 | Select | Smart tool, see below |
 | 2 | Range | Time range across one or many tracks |
-| 3 | Split | Split at pointer; `⌥` splits all tracks |
+| 3 | Split | Split at pointer (one item, or its edit group's) |
 | 4 | Glue | Join adjacent items into one (non-destructive) |
 | 5 | Erase | Delete item or note |
 | 6 | Mute | Mute item or note |
 | 7 | Draw | Takes (swipe or click on a lane to choose), notes, automation points, empty items |
 | 8 | Stretch | Drag item edges or warp markers to time-stretch |
-| 9 | Listen | Scrub / audition under pointer |
+| 9 | Listen | Not built: it has a key and does nothing yet |
+
+The page's `#items` has each tool's gestures and every zone's size.
 
 **Smart zones of the Select tool** on an item:
 
