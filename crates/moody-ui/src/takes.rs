@@ -346,7 +346,7 @@ impl App {
     /// A swipe in progress has its lane play over the stretch swept so far; an item being
     /// moved goes to the lane row under it. Both as previews, so the gesture is one undo
     /// step.
-    pub(crate) fn drag_takes(&mut self, p: Pos2, lanes: Rect, snap: bool) {
+    pub(crate) fn drag_takes(&mut self, p: Pos2, lanes: Rect, snap: bool, slip: bool) {
         let (from_x, moving) = match &mut self.press {
             Press::Swipe { at, moved, .. } | Press::TakeMove { at, moved, .. } => {
                 if !*moved && (p - *at).length() < 3.0 {
@@ -370,7 +370,7 @@ impl App {
                     self.preview("lanes.activate", json!({ "lane": lane.to_string(), "start": t.min(from), "end": t.max(from) }));
                 }
             }
-            Press::TakeMove { .. } => self.drag_take_item(p, lanes, from_x, snap),
+            Press::TakeMove { .. } => self.drag_take_item(p, lanes, from_x, snap, slip),
             _ => {}
         }
     }
@@ -382,8 +382,13 @@ impl App {
     /// is free where it lands. With
     /// `⌥` it is copied instead and the original stays. The rows are those of the press: a
     /// preview adds and takes away lanes, which must not move what the pointer is over.
-    fn drag_take_item(&mut self, p: Pos2, lanes: Rect, from_x: f32, snap: bool) {
+    /// With `⌃` (`slip`) it stays where it is and its content slips, as an item's does in a
+    /// track's own row.
+    fn drag_take_item(&mut self, p: Pos2, lanes: Rect, from_x: f32, snap: bool, slip: bool) {
         const FREE: f32 = 8.0;
+        if slip {
+            return self.preview("item.slip_by", json!({ "seconds": (p.x - from_x) as f64 / self.pps }));
+        }
         let Press::TakeMove { id, track, rows, orig, free, copy, .. } = &mut self.press else { return };
         *free |= (p.x - from_x).abs() > FREE;
         let (id, track, rows, orig, free, copy) = (*id, *track, rows.clone(), orig.clone(), *free, *copy);

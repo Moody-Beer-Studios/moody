@@ -360,6 +360,33 @@ fn a_ctrl_click_opens_the_menu_when_let_go_and_a_ctrl_drag_still_slips() {
 }
 
 #[test]
+fn a_ctrl_click_on_a_headers_button_opens_the_menu_and_does_not_press_the_button() {
+    let mut rig = Rig::new("context-ctrl-button");
+    let [mute, solo] = rig.head(1).buttons.expect("the row is tall enough for buttons");
+    let state = |rig: &Rig| (rig.tracks()[1].props.mute, rig.tracks()[1].props.solo);
+    let undo = rig.undo_title();
+    for button in [mute, solo] {
+        rig.click(button.center(), CTRL);
+        assert!(rig.menu_ids().contains(&"track.rename"), "the header's menu");
+        assert_eq!(state(&rig), (false, false));
+        rig.key(Key::Escape, NONE);
+        rig.wait(1.0);
+        // As a right click, which never pressed it.
+        rig.right_click(button.center(), NONE);
+        assert!(rig.menu_ids().contains(&"track.rename"));
+        assert_eq!(state(&rig), (false, false));
+        rig.key(Key::Escape, NONE);
+        rig.wait(1.0);
+    }
+    assert_eq!(rig.undo_title(), undo, "nothing to undo");
+    // The menu is that of the track pointed at, which it selects, as a right click does.
+    assert_eq!(rig.app.session().view().selection.tracks, [rig.tracks()[1].id].into());
+    // A plain click still presses it.
+    rig.click(mute.center(), NONE);
+    assert_eq!(state(&rig), (true, false));
+}
+
+#[test]
 fn a_menu_near_the_bottom_right_corner_stays_inside_the_window() {
     let mut rig = Rig::new("context-corner");
     // Empty space in the lanes, at the very corner of the window.

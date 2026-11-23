@@ -70,7 +70,7 @@ impl App {
         self.drag_grip(p);
         self.drag_pan(p, mods.shift);
         self.drag_tempo_grip(p);
-        self.drag_takes(p, lanes, snap);
+        self.drag_takes(p, lanes, snap, mods.ctrl);
         self.drag_band(p, lanes, mods.shift || mods.command);
         self.drag_automation(p, lanes, snap, mods);
         self.drag_stretch(p, snap);
