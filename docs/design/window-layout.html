@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 23 on 2026-11-23.
+  Exported from Version 26 on 2026-11-23.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -575,6 +575,14 @@ td.k { white-space: nowrap; }
 .here.build ul { font-size: 13px; }
 .sec .body a, .sec header a { color: inherit; text-decoration: underline; text-decoration-color: var(--pg-accent); text-underline-offset: 2px; }
 .pc.lay small { color: var(--accent); }
+/* #interactions: the map of gestures */
+.izm .num { text-align: right; font-family: var(--f-mono); font-size: 12px; }
+.izm .zero { color: var(--pg-faint); }
+#interactions { grid-template-columns: minmax(0, 1fr); }
+#interactions > header { max-width: 72ch; }
+.izm { width: auto; }
+.izm td, .izm th { padding-right: 28px; }
+.izm td { vertical-align: top; }
 </style>
 
 <div class="page">
@@ -652,6 +660,7 @@ td.k { white-space: nowrap; }
             <tr><td>Menu bar</td><td class="k"><a href="#menus"><code>#menus</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Settings window, file drops, notices, freeze</td><td class="k"><a href="#rest"><code>#rest</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Icons, button states, gestures</td><td class="k"><a href="#icons"><code>#icons</code></a>, <a href="#mouse"><code>#mouse</code></a></td><td><span class="tag new">proposal</span></td></tr>
+            <tr><td>Every pointer gesture, by place and modifier</td><td class="k"><a href="#interactions"><code>#interactions</code></a></td><td><span class="tag built">as built, read from the code</span></td></tr>
             <tr><td>What a new install shows</td><td class="k"><a href="#defaults"><code>#defaults</code></a></td><td><span class="tag new">proposal</span></td></tr>
             <tr><td>Pointer shapes</td><td class="k"><a href="#pointers"><code>#pointers</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Audio editor, pitch editing</td><td class="k"><a href="#open"><code>#open</code></a></td><td><span class="tag not">not built, not designed</span></td></tr>
@@ -899,7 +908,7 @@ td.k { white-space: nowrap; }
         <div class="tbl"><table>
           <thead><tr><th>Zone</th><th>Where</th><th>Drag</th><th>Double click</th><th>Pointer</th></tr></thead>
           <tbody>
-            <tr><td class="k">Body</td><td>Everything else</td><td>Moves the selected items, across tracks too. <kbd>⌥</kbd> copies, <kbd>⌃</kbd> slips the contents inside the edges, <kbd>⌘</kbd> suspends snap.</td><td>A MIDI item opens the Editor. <kbd>⌥</kbd>-double-click in a take lane plays that take.</td><td><code>grab</code></td></tr>
+            <tr><td class="k">Body</td><td>Everything else</td><td>Moves the selected items, across tracks too. <kbd>⌥</kbd> copies, <kbd>⌃</kbd> slips the contents inside the edges, <kbd>⌘</kbd> suspends snap.</td><td>A MIDI item opens the Editor. <kbd>⌥</kbd>-double-click plays that piece (<code>lanes.choose</code>), in a take lane or not.</td><td><code>grab</code></td></tr>
             <tr><td class="k">Trim edges</td><td>6 points at each end</td><td>Trims. Snaps to the grid, to other edges and to shown transients.</td><td>—</td><td><code>ew-resize</code></td></tr>
             <tr><td class="k">Fade corners</td><td>14 × 12 points at the top of each end, and the dot where a fade ends</td><td>Sets the fade's length. Pulling the dot up or down by more than 6 points bends the curve.</td><td>Next shape: logarithmic, equal power, linear, S-curve.</td><td><code>crosshair</code></td></tr>
             <tr><td class="k">Gain</td><td>The middle 40% of the top edge, 9 points high, on items wider than 60</td><td>0.1 dB a point, −60 to +24. The waveform follows and the value is shown beside the pointer.</td><td>Back to 0 dB.</td><td><code>ns-resize</code></td></tr>
@@ -945,7 +954,7 @@ td.k { white-space: nowrap; }
             <tr><td class="k"><kbd>5</kbd></td><td>Erase</td><td>Deletes it.</td><td>Deletes the automation point it is on.</td></tr>
             <tr><td class="k"><kbd>6</kbd></td><td>Mute</td><td>Mutes or unmutes it.</td><td>—</td></tr>
             <tr><td class="k"><kbd>7</kbd></td><td>Draw</td><td>In a take lane: swipes a comp (<a href="#takes">Takes</a>).</td><td>On a MIDI track: a new empty item one bar long. On automation: points and strokes. In the Tempo lane: a point.</td></tr>
-            <tr><td class="k"><kbd>8</kbd></td><td>Stretch</td><td>Audio only. The right edge stretches the whole item, with <i>×1.50</i> beside the pointer. A click adds a warp marker, on a transient if one is near. <kbd>⌥</kbd>-click removes one.</td><td>—</td></tr>
+            <tr><td class="k"><kbd>8</kbd></td><td>Stretch</td><td>Audio only. Either edge stretches the whole item, with <i>×1.50</i> beside the pointer. A click adds a warp marker, on a transient if one is near. <kbd>⌥</kbd>-click removes one.</td><td>—</td></tr>
             <tr><td class="k"><kbd>9</kbd></td><td>Listen</td><td colspan="2">Listed, not built yet: its button is drawn at a third.</td></tr>
           </tbody>
         </table></div>
@@ -1488,20 +1497,94 @@ td.k { white-space: nowrap; }
             <tr><td class="k">Hover</td><td>anything that reacts</td><td>Its background goes up one step at once, no fade. Over buttons and controls the pointer stays an arrow. Over items, lanes and edges it says what a drag would do (<a href="#items">Items</a> and <a href="#pointers">Pointer shapes</a>).</td><td>macOS</td></tr>
             <tr><td class="k">Rest 0.6 s</td><td>anything with a name</td><td>A tooltip: name, key, and the action id in small. Moving to a neighbour within a second shows its tooltip at once.</td><td>macOS</td></tr>
             <tr><td class="k">Press</td><td>M, S, R, eyes</td><td>Switches on the press, not the release, so a swipe can carry on. Freeze stays a click: it starts a render.</td><td>Logic, Cubase</td></tr>
-            <tr><td class="k">Swipe</td><td>M, S, R, eyes</td><td>Pressing one and moving over others of its kind sets them all to the new state. A press on a selected track’s M or S sets all the selected, as now, and the swipe adds what it passes; R stays its own track’s. Counts as one click: one undo step where a click makes one, none for eyes and arming.</td><td>Logic, Cubase</td></tr>
-            <tr><td class="k"><kbd>⌥</kbd>-click</td><td>M, S, R</td><td>Sets every shown track to the state this one gets (the click track passed over for R). On S: solo this one alone.</td><td>Logic</td></tr>
+            <tr><td class="k">Swipe</td><td>M, S, R, eyes</td><td>Pressing one and moving over others of its kind sets them all to the new state. A press on a selected track’s M or S sets all the selected, as now (and as Cubase does), and the swipe adds what it passes; R stays its own track’s. Counts as one click: one undo step where a click makes one, none for eyes and arming.</td><td>Logic, Cubase</td></tr>
+            <tr><td class="k"><kbd>⌘</kbd>-click</td><td>S</td><td>Solo this track alone: the solo of every other track goes off. Today <kbd>⌘</kbd> here selects the track and the button does not run; selecting stays on the rest of the header.</td><td>Cubase</td></tr>
+            <tr><td class="k"><kbd>⌥</kbd>-click, or a held press</td><td>S</td><td>Solo defeat: the track is not silenced when another is soloed, for a reverb's return or a bus. The S shows it with a D; the same gesture takes it off. Not in the app yet: a track has no such state.</td><td>Cubase</td></tr>
+            <tr><td class="k">A modifier</td><td>M, R</td><td>No meaning of its own, as in Cubase: <kbd>⌘</kbd> and <kbd>⌥</kbd> press the button as a plain click does. To clear them all there are two actions, <i>Unmute all</i> and <i>Unsolo all</i>, in the palette and the Track menu, where Cubase has two buttons.</td><td>Cubase</td></tr>
             <tr><td class="k"><kbd>⌥</kbd>-click</td><td>an eye</td><td>Shows only that track.</td><td>Cubase</td></tr>
             <tr><td class="k">Drag</td><td>fader, pan, volume, sends, parameters</td><td>Faders vertical, a knob up or to the right (both turn it), everything else sideways. <kbd>⇧</kbd> finer, the one exception to <kbd>⇧</kbd> meaning bigger. One undo step; <kbd>Esc</kbd> takes it back.</td><td>Moody</td></tr>
             <tr><td class="k">Double click</td><td>a value</td><td>Back to its default (0 dB, centre). On a name or a number: edit in place.</td><td>Moody</td></tr>
             <tr><td class="k">Wheel</td><td>fader, pan, send, toggle</td><td>Nothing: the wheel scrolls the list they are in, so a fader never moves because a trackpad passed over it. A control made for the wheel keeps it (an EQ handle’s Q).</td><td>Moody (P5)</td></tr>
-            <tr><td class="k">Right click</td><td>anything</td><td>Its actions. A header's menu ends with the three sets; the mixer's with what it shows.</td><td>Moody</td></tr>
+            <tr><td class="k">Right click</td><td>anything</td><td>Its actions. A header's menu ends with the three sets; the mixer's with what it shows. A right click never presses what is under it, and neither does a <kbd>⌃</kbd>-click (as built on a header).</td><td>Moody</td></tr>
           </tbody>
         </table></div>
       </div>
     </section>
 
+    <section class="sec" id="interactions">
+      <header><span class="eyebrow">24 · Behaviour</span><h2>Every pointer gesture, by place</h2><p>What a click, a double click, a drag, a right click and the wheel do today, with each modifier: what the keys mean, where meanings meet, and what is free. Read it before giving a gesture a new meaning.</p><span class="tag built">as built</span></header>
+      <div class="body">
+        <p>742 gestures on 328 things that can be pointed at, in 25 zones, read out of the code of <code>crates/moody-ui</code> on 23 November 2026. 123 of them are a gesture that was looked at and does nothing. How each line is known is in its last column: 355 name the rig test nearest to it (the test may cover more than that one gesture), 354 were read in the code that decides them, 33 are inferred and marked so. Nothing here was tried in the running app. Proposals of other sections are not in it: this is today.</p>
+        <p><b>The list itself is a page of its own</b>, <a href="https://claude.ai/artifact/4Dz4LKhwtcPTJpy73EbfaQ">Moody Pointer Gestures</a>: a grid of every place against the five gestures, and every line with its source, to filter by zone, gesture and key. It follows the code; this section is what to conclude from it.</p>
+        <p>Keys alone are not here (they are the palette's and the menu bar's, <a href="#palette">Palette</a> and <a href="#menus">Menu bar</a>); a key that changes a gesture is.</p>
+
+        <h3 id="interactions-mods">What each modifier means</h3>
+        <div class="tbl"><table>
+          <thead><tr><th>Key</th><th>Mostly</th><th>Also</th><th>Where the rule breaks</th></tr></thead>
+          <tbody>
+            <tr><td class="k"><kbd>⌘</kbd></td><td><b>No snap</b> while dragging, read every frame: items, edges, the ruler, notes, the Click panel's levels, the time of a right click and of a file drop. <b>Toggle in the selection</b> on a click: items, takes, notes, headers, strips. <b>Zoom</b> on the wheel.</td><td>With <kbd>⌥</kbd> on the wheel: track height.</td><td>On a note it is both at once: the click toggles and the drag that follows has no snap. On a rubber band it means "add", the same as <kbd>⇧</kbd>. On a header's M, S or R it selects the track and the button does not run.</td></tr>
+            <tr><td class="k"><kbd>⇧</kbd></td><td><b>Add to the selection</b>: items (toggles at the press), headers (extends to there), notes, rubber bands. <b>Ten times finer</b> on a value: fader, pan, sends, parameters, EQ points, a header's pan. <b>Sideways</b> on the wheel.</td><td>With <kbd>⌥</kbd> on the wheel: waveform height.</td><td>Finer exists only on values: no item, edge, fade, note or tempo point has a fine drag. On an item it blocks every drag. On a strip it does nothing (the mixer has no range of strips). On a note already selected it collapses the selection to that note. An automation point takes it as "toggle" at the press and as "finer" once dragging. On a header's pan, pressing it mid-drag makes the value jump. Nowhere does it lock a drag to one axis.</td></tr>
+            <tr><td class="k"><kbd>⌥</kbd></td><td><b>Copy</b> on a drag: item body, take, note, an effect in a strip, section, signature and key marks.</td><td>Ten other things. <b>Draw</b> on empty space with any tool (Editor grid, automation row). Bend an automation segment. Stretch several notes from one's end. Tilt velocities. Q of an EQ point. Remove a warp marker (Stretch, click). Double click: play that take's piece, remove a crossfade, rename a section. Click a tempo point: next ramp shape.</td><td>It is the key for "the other thing", so it has no one meaning outside copy. When it is read differs: at the press for items and notes (holding it later does nothing), at the release for effects and double clicks, every frame for an EQ point. <kbd>⌥</kbd>-double-click on a fade corner does two things: next fade shape, and play that piece.</td></tr>
+            <tr><td class="k"><kbd>⌃</kbd></td><td><b>Slip</b> an item's contents (Select, body, read every frame), a take in its lane too. <b><kbd>⌃</kbd>-click is a right click</b>, on the release, if the pointer did not move 3 points.</td><td>—</td><td>With Select the press acts first and the menu opens after: in the ruler it places the playhead, on an automation point it selects, on an item it selects. On a header it no longer does (a <kbd>⌃</kbd>-click on M used to mute and then open the menu). With every other tool the press is swallowed. Never read in the Editor, the mixer or any panel, so it is the one free modifier there.</td></tr>
+            <tr><td class="k"><kbd>Esc</kbd></td><td><b>Takes a drag back</b>: 35 kinds of drag.</td><td>—</td><td>Not a rubber band: over items it deselects and the band goes on; over automation points and notes nothing happens. Not the held Render preset button.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="interactions-zones">How much each zone uses</h3>
+        <p>The number of gestures that do something, by the key held. A dash is a key with no meaning anywhere in that zone.</p>
+        <div class="tbl"><table class="izm"><thead><tr><th>Zone</th><th>Places</th><th>plain</th><th>⌃</th><th>⌥</th><th>⇧</th><th>⌘</th><th>Looked at, nothing</th></tr></thead><tbody><tr><td class="k">Lanes</td><td class="num">26</td><td class="num">70</td><td class="num">5</td><td class="num">8</td><td class="num">3</td><td class="num">11</td><td class="num">19</td></tr><tr><td class="k">Take lanes</td><td class="num">28</td><td class="num">48</td><td class="num">4</td><td class="num">6</td><td class="num">3</td><td class="num">6</td><td class="num">10</td></tr><tr><td class="k">Automation</td><td class="num">11</td><td class="num">21</td><td class="num">1</td><td class="num">9</td><td class="num">5</td><td class="num">9</td><td class="num">9</td></tr><tr><td class="k">Track headers</td><td class="num">25</td><td class="num">32</td><td class="num">1</td><td class="num zero">–</td><td class="num">2</td><td class="num">1</td><td class="num">9</td></tr><tr><td class="k">Ruler</td><td class="num">24</td><td class="num">45</td><td class="num">1</td><td class="num">5</td><td class="num zero">–</td><td class="num">2</td><td class="num">4</td></tr><tr><td class="k">Overview</td><td class="num">1</td><td class="num">1</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">0</td></tr><tr><td class="k">Navigation</td><td class="num">3</td><td class="num">6</td><td class="num">1</td><td class="num">4</td><td class="num">2</td><td class="num">2</td><td class="num">0</td></tr><tr><td class="k">Top bar</td><td class="num">6</td><td class="num">3</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">5</td></tr><tr><td class="k">Status line</td><td class="num">5</td><td class="num">3</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">2</td></tr><tr><td class="k">Value fields</td><td class="num">3</td><td class="num">3</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">3</td></tr><tr><td class="k">Mixer</td><td class="num">32</td><td class="num">38</td><td class="num zero">–</td><td class="num">1</td><td class="num">4</td><td class="num">1</td><td class="num">8</td></tr><tr><td class="k">Mixer detail</td><td class="num">12</td><td class="num">11</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">2</td><td class="num zero">–</td><td class="num">3</td></tr><tr><td class="k">Plug-in panels</td><td class="num">6</td><td class="num">6</td><td class="num zero">–</td><td class="num">1</td><td class="num">1</td><td class="num zero">–</td><td class="num">3</td></tr><tr><td class="k">Plug-in picker</td><td class="num">1</td><td class="num">1</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">0</td></tr><tr><td class="k">Editor</td><td class="num">31</td><td class="num">53</td><td class="num zero">–</td><td class="num">12</td><td class="num">8</td><td class="num">19</td><td class="num">29</td></tr><tr><td class="k">Lower zone frame</td><td class="num">3</td><td class="num">5</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">1</td></tr><tr><td class="k">Arrangement panel</td><td class="num">12</td><td class="num">13</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">4</td></tr><tr><td class="k">Media panel</td><td class="num">7</td><td class="num">6</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">3</td></tr><tr><td class="k">Click panel</td><td class="num">6</td><td class="num">9</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">2</td><td class="num">0</td></tr><tr><td class="k">Render panel</td><td class="num">15</td><td class="num">14</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">1</td></tr><tr><td class="k">Palette</td><td class="num">6</td><td class="num">5</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">1</td><td class="num">2</td></tr><tr><td class="k">Context menus</td><td class="num">30</td><td class="num">30</td><td class="num">1</td><td class="num zero">–</td><td class="num">1</td><td class="num">1</td><td class="num">2</td></tr><tr><td class="k">Settings</td><td class="num">15</td><td class="num">13</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">3</td></tr><tr><td class="k">Projects</td><td class="num">1</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">1</td></tr><tr><td class="k">Window</td><td class="num">5</td><td class="num">5</td><td class="num zero">–</td><td class="num zero">–</td><td class="num zero">–</td><td class="num">1</td><td class="num">0</td></tr></tbody></table></div>
+
+        <h3 id="interactions-clash">Where two meanings meet</h3>
+        <ul>
+          <li><b>A take's body, sideways.</b> Select moves the take in time after 8 points; Draw swipes the comp along the same path. <a href="#takes">Take lanes</a> proposes how Select tells them apart.</li>
+          <li><b>Double click on a MIDI item's edge or fade corner</b> opens the Editor as well as doing the edge's own thing (next fade shape).</li>
+          <li><b>Stretch, the top 12 points of an edge.</b> That is the fade corner's zone, which counts as body, so a click there adds a warp marker instead of taking hold of the edge.</li>
+          <li><b>A header's name</b> is both the handle the track is dragged by and, on a second click, its rename. Its lower 4 points (the height grip) win over the fold triangle and the buttons.</li>
+          <li><b>The ruler's lower half</b> has three layers: the range's flags (6 points) over the range's band (a click toggles it, a drag redraws it) over "place the playhead, draw a range".</li>
+          <li><b>A built-in's parameter row.</b> A click on the value opens the typed field on release; a second click within half a second closes it and resets the value.</li>
+          <li><b>An effect's name in a strip.</b> A click opens or closes its panel and a double click opens the plug-in's window, so a double click closes the panel and opens it again on its way.</li>
+          <li><b>Arrangement panel, a section in the list.</b> A press starts a drag, and a second press within half a second adds it: a double click is a drag that never moved.</li>
+          <li><b>Click panel, a bar number.</b> The first click of a double click moves the playhead before the second resets the bar.</li>
+          <li><b>A line of a context menu</b> runs on a press of either button.</li>
+          <li><b>The Range tool inside the range, on an automation row</b> moves the automation, so the range's edge cannot be taken from inside and a click there does not clear the range.</li>
+        </ul>
+
+        <h3 id="interactions-free">What is free</h3>
+        <ul>
+          <li><b>Right click</b>: the whole Editor (no menu at all), the mixer's detail column and monitor section, the Arrangement and Render panels, the top bar, the status line, the space below the last header.</li>
+          <li><b>Double click</b>: an audio item's body and edges, empty lane, a header's background, meter and colour bar, the ruler, a strip's name, an automation point, an audio take, a note, a piano key.</li>
+          <li><b>The wheel</b> over any control: it only ever scrolls or zooms the list the control is in.</li>
+          <li><b><kbd>⌃</kbd></b> everywhere but the lanes. <b><kbd>⌥</kbd></b> on headers and on M, S and R. <b><kbd>⇧</kbd></b> in the ruler, on a strip, and as "finer" or "one axis" on anything in the lanes or the Editor.</li>
+          <li><b>A drag</b> with Split, Glue, Erase or Mute: each acts at the press and does not follow the pointer. A drag across piano keys. A drag of a row in the Media panel (it has no audition and no drag to the timeline).</li>
+          <li><b>Hover</b>: there are no tooltips. Outside a menu's lines it only changes the pointer's shape.</li>
+          <li><b>The playhead</b> cannot be taken hold of, and a drag in the upper ruler does not scrub.</li>
+        </ul>
+
+        <div class="here"><b>Worth deciding</b><ul>
+          <li>Whether <kbd>⇧</kbd> is "add" or "finer". Today it is "add" on things and "finer" on values, and an automation point is both. One answer: <kbd>⇧</kbd> at the press is "add", <kbd>⇧</kbd> pressed while dragging is "finer", everywhere.</li>
+          <li>When a modifier is read. Copy latched at the press and no-snap read every frame are both defensible; <kbd>⌥</kbd> read at the release for an effect is the odd one.</li>
+          <li>Whether <kbd>⌃</kbd>-click should act before it opens the menu anywhere. A right click does not, and on a header it no longer does; the ruler, items and automation points are left.</li>
+          <li>What <kbd>⌘</kbd> and <kbd>⌥</kbd> do on M and S. Today <kbd>⌘</kbd> selects the track and the button does not run. <a href="#mouse">How things answer the mouse</a> proposes what Cubase does: <kbd>⌘</kbd> on S solos alone, <kbd>⌥</kbd> on S is solo defeat, M has no modifier.</li>
+          <li>A menu for the Editor, which has none.</li>
+          <li>Whether Escape ends a rubber band.</li>
+        </ul></div>
+
+<div class="here build"><b>Mended since the list was made</b><ul>
+          <li>In the app, on the branch <code>fix/ctrl-click-and-take-slip</code>: a <kbd>⌃</kbd>-drag slips a take in its lane, as <a href="#takes">Take lanes</a> said it did; a <kbd>⌃</kbd>-click on a header opens the menu without pressing the button under it.</li>
+          <li>In <a href="#items">Items</a>: Stretch takes hold of either edge, not only the right one; <kbd>⌥</kbd>-double-click plays that piece on any item, not only in a take lane.</li>
+        </ul></div>
+
+        <div class="here build"><b>In the code</b><ul>
+          <li>Lanes: <code>timeline/input.rs</code>, <code>timeline/mod.rs</code> (the press, <kbd>⌃</kbd>-click), <code>timeline/zones.rs</code>, <code>timeline/stretch.rs</code>, <code>timeline/camera.rs</code> (wheel and pinch). Headers: <code>timeline/header.rs</code>. Takes and automation: <code>takes.rs</code>, <code>timeline/auto.rs</code>. Mixer: <code>mixer/press.rs</code>, <code>mixer/detail.rs</code>. Editor: <code>editor/press.rs</code>. Menus: <code>context.rs</code>.</li>
+          <li>There is no one table of gestures in the code: each zone reads the pointer and the keys itself. That is why this list was made by reading, and why a line can be wrong.</li>
+          <li>Keeping it true: a change to a gesture changes its line here. A line marked <i>code</i> or <i>inferred</i> is one a rig test does not hold yet.</li>
+        </ul></div>
+
+      </div>
+    </section>
+
     <section class="sec" id="defaults">
-      <header><span class="eyebrow">24 · Defaults</span><h2>What a new install shows</h2><p>P6: it must feel right before the settings are opened.</p><span class="tag new">proposal</span></header>
+      <header><span class="eyebrow">25 · Defaults</span><h2>What a new install shows</h2><p>P6: it must feel right before the settings are opened.</p><span class="tag new">proposal</span></header>
       <div class="body">
         <div class="tbl"><table>
           <thead><tr><th>Zone</th><th>Shown by default</th><th>Available, off</th></tr></thead>
@@ -1520,7 +1603,7 @@ td.k { white-space: nowrap; }
     </section>
 
     <section class="sec" id="borrowed">
-      <header><span class="eyebrow">25 · Sources</span><h2>What came from where</h2><p>And what was left behind.</p></header>
+      <header><span class="eyebrow">26 · Sources</span><h2>What came from where</h2><p>And what was left behind.</p></header>
       <div class="body">
         <div class="grid2">
           <div class="card"><span class="from">Cubase</span><h3>Taken</h3><ul><li>Presets for the track controls</li><li>Left zone with the Inspector and Visibility</li><li>Workspaces, as layouts</li></ul><h3>Left</h3><ul><li>Ticking and ordering every control, in a dialog per zone</li><li>Separate visibility for the mixer</li><li>The mixer's sections switched on and off (racks)</li><li>Settings per track type: Moody has one kind of track</li></ul></div>
@@ -1531,7 +1614,7 @@ td.k { white-space: nowrap; }
     </section>
 
     <section class="sec" id="open">
-      <header><span class="eyebrow">26 · Next</span><h2>Order of building, and open questions</h2><p>Each step is useful alone.</p></header>
+      <header><span class="eyebrow">27 · Next</span><h2>Order of building, and open questions</h2><p>Each step is useful alone.</p></header>
       <div class="body">
         <ul>
           <li><b>1. Icons and button states</b> in <code>theme.rs</code> and a small widget module, used by the existing zones. Nothing else changes.</li>
@@ -1564,7 +1647,7 @@ td.k { white-space: nowrap; }
     </section>
 
     <section class="sec" id="pointers">
-      <header><span class="eyebrow">27 · Appendix</span><h2>Pointer shapes, on macOS and elsewhere</h2><p>Every shape macOS offers, what Windows and Linux have for it, and where Moody uses it today. Hover a swatch: the browser asks your own system for that shape.</p><span class="tag built">as built</span></header>
+      <header><span class="eyebrow">28 · Appendix</span><h2>Pointer shapes, on macOS and elsewhere</h2><p>Every shape macOS offers, what Windows and Linux have for it, and where Moody uses it today. Hover a swatch: the browser asks your own system for that shape.</p><span class="tag built">as built</span></header>
       <div class="body">
         <div class="tbl"><table>
           <thead><tr><th>Shape</th><th>macOS (<code>NSCursor</code>)</th><th>Windows (<code>IDC_*</code>)</th><th>Linux (cursor theme)</th><th>Moody today</th></tr></thead>
