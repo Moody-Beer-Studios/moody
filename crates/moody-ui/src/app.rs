@@ -524,8 +524,7 @@ pub struct App {
     /// Where the status line was drawn, and its pieces about the output and the input.
     status: egui::Rect,
     /// Whether the Properties window is open, and where it was drawn (`properties.rs`).
-    pub(crate) properties: bool,
-    pub(crate) properties_rect: egui::Rect,
+    pub(crate) properties: crate::properties::Properties,
     /// Where the top bar was drawn last frame.
     bar_rect: egui::Rect,
     status_audio: [Option<egui::Rect>; 2],
@@ -695,8 +694,7 @@ impl App {
             startup_ms: None,
             status: egui::Rect::NOTHING,
             bar_rect: egui::Rect::NOTHING,
-            properties: false,
-            properties_rect: egui::Rect::NOTHING,
+            properties: Default::default(),
             status_audio: [None; 2],
             marks: vec![("window", window_ms)],
             // A device stepped by a test has no screen to wait for.
@@ -2068,6 +2066,7 @@ impl App {
             }
             "view.toggle_mixer" => self.toggle_lower(Lower::Mixer),
             crate::properties::PROPERTIES => self.properties_command(args["open"].as_bool().unwrap_or(false)),
+            crate::commands::SHOW_PATH => self.mixer_shows("path"),
             crate::commands::MIXER_SHOWS => self.mixer_shows(args["what"].as_str().unwrap_or_default()),
             "view.toggle_editor" => self.toggle_editor(),
             "view.toggle_full_screen" => self.full_screen_asked = true,
@@ -3169,6 +3168,7 @@ impl App {
             }
         });
         self.keys(ctx);
+        self.properties_pointer();
         if self.shuttle != 0.0 || self.frames < 3 {
             ctx.request_repaint();
         }

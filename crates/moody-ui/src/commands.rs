@@ -45,6 +45,10 @@ const MIXER_SHOWS_PARAMS: &[Param] = &[Param::text(
     None,
 )];
 
+/// The path of the tracks selected, as a line of a track's and a strip's menu.
+pub(crate) const SHOW_PATH: &str = "view.show_path";
+const SELECT_ITEMS_PARAMS: &[Param] = &[Param::text("source", "The file, by its id; empty is the selected item's", None)];
+
 /// The render preset a render command works with: one of the project's, the global ones or
 /// the built-in "Master" and "Stems".
 const PRESET_PARAMS: &[Param] = &[Param::text("preset", "The render preset, by name", None)];
@@ -180,6 +184,7 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: MIXER_SHOWS_PARAMS,
         listed: true,
     },
+    command(SHOW_PATH, "Show its path in the mixer", "signal path, where it goes, bus, folder, sends, strips, routing"),
     command("view.toggle_editor", "Show or hide the editor", "piano roll, drum grid, midi editor, notes, edit notes, lower zone"),
     command("view.toggle_full_screen", "Enter or leave full screen", "fullscreen, whole screen, maximise, green button, window"),
     command("editor.select_all", "Select every note in the editor", "all notes, select all, midi"),
@@ -245,6 +250,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         params: RELINK_PARAMS,
         listed: true,
     },
+    with(
+        crate::properties::SELECT_ITEMS,
+        "Select the items that play a file",
+        "used by, where is it used, same file, same source, items of a file, media",
+        SELECT_ITEMS_PARAMS,
+    ),
     command("media.collect", "Collect media into the project", "consolidate, copy, gather, share, external, audio files"),
     command("media.cancel", "Cancel the relink or collect", "stop, abort, media"),
     with(

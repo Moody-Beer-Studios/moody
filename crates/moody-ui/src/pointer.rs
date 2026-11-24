@@ -27,6 +27,8 @@ pub(crate) enum Part {
     /// The menu of a track's inputs. It is drawn and pressed in the timeline, so it lies
     /// over every part but that.
     InputMenu,
+    /// The Properties window while it is drawn inside the main one: it covers a part of it.
+    Properties,
     Bar,
     Status,
     Lower,
@@ -97,6 +99,12 @@ impl Pointer {
     pub fn press(&self) -> Option<Pos2> {
         self.over.filter(|_| self.took)
     }
+}
+
+/// Where the button went down this frame in a window of its own, which the main window's
+/// pointer does not see.
+pub(crate) fn press_in(ui: &egui::Ui) -> Option<Pos2> {
+    ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten())
 }
 
 impl Hand {

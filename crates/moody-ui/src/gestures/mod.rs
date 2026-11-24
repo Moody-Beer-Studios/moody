@@ -65,6 +65,7 @@ pub(crate) enum Zone {
     Palette,
     ContextMenus,
     Settings,
+    Properties,
     Projects,
     Window,
 }
@@ -95,6 +96,7 @@ impl Zone {
             Zone::Palette => "Palette",
             Zone::ContextMenus => "Context menus",
             Zone::Settings => "Settings",
+            Zone::Properties => "Properties window",
             Zone::Projects => "Projects",
             Zone::Window => "Window",
         }

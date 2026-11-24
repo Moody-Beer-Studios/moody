@@ -672,6 +672,10 @@ impl App {
                 Choice::new("Shown", "shown").noted("the strips of the tracks the timeline shows"),
                 Choice::new("Path", "path").noted("the selected tracks and everything their sound goes through"),
             ]),
+            (crate::properties::SELECT_ITEMS, "source") => {
+                let rows = self.media_rows().into_iter();
+                Some(rows.map(|row| Choice::new(row.name, row.source.id.to_string()).noted(&row.source.path)).collect())
+            }
             ("send.add", "to") => {
                 let project = self.session.project();
                 let from = &self.session.view().selection.tracks;

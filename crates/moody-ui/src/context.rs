@@ -131,6 +131,7 @@ const TRACK_HEADER: &[&str] = &[
     "track.hide",
     "track.show_only",
     "set.save",
+    crate::commands::SHOW_PATH,
     "-",
     "track.toggle_edit_as_one",
     "group.toggle",
@@ -231,6 +232,7 @@ const STRIP: &[&str] = &[
     "-",
     "track.hide",
     "track.show_only",
+    crate::commands::SHOW_PATH,
     "-",
     "track.delete",
 ];

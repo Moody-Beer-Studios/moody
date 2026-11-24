@@ -71,6 +71,10 @@ pub(crate) const SET_BESIDE: Place = Place(S, "Beside the settings window");
 pub(crate) const SET_OPEN: Place = Place(S, "Anywhere while the settings window is open");
 pub(crate) const SET_LIST_OPEN: Place = Place(S, "Anywhere while a list is open");
 
+// The Properties window.
+pub(crate) const PROPS_USED: Place = Place(Zone::Properties, "The line Used by of a file");
+pub(crate) const PROPS_REST: Place = Place(Zone::Properties, "Properties window elsewhere");
+
 // The window.
 pub(crate) const MENU_BAR: Place = Place(Zone::Window, "Menu bar of the system");
 
@@ -93,6 +97,8 @@ const ACTED: &[Place] = &[
     MENU_LINE,
     MENU_BESIDE,
     SET_BESIDE,
+    PROPS_USED,
+    PROPS_REST,
 ];
 /// The left button only is read there.
 const LEFT_ONLY: &[Place] = &[
@@ -120,6 +126,8 @@ const LEFT_ONLY: &[Place] = &[
     SET_CHOICE,
     SET_BESIDE_LIST,
     SET_BESIDE,
+    PROPS_USED,
+    PROPS_REST,
 ];
 
 pub(crate) const LINES: &[Gesture] = &[
@@ -193,6 +201,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[SET_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the lines by points, wherever the pointer is.")
         .when("No list of choices is open"),
     on(&[SET_LIST_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the open list in place of the lines, wherever the pointer is."),
+    // The Properties window.
+    on(&[PROPS_USED], Click, ANY, Keys::ANY, "Selects the items that play the file and puts the playhead on the first. On the press."),
+    nothing(&[PROPS_REST], Click, ANY, Keys::ANY, "the lines only say; the press stays the window's, so nothing under it reacts, and its title moves it and its cross closes it as any window's do"),
     // The window.
     on(&[MENU_BAR], Click, ANY, Keys::ANY, "Runs the entry's action in the next frame. No key held changes an entry: the keys beside the entries are the keymap's.")
         .when("The system's own menus; no code of the window sees the pointer there"),

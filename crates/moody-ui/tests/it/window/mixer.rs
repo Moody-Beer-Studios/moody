@@ -712,4 +712,16 @@ fn path_shows_the_selected_track_and_what_its_sound_goes_through_and_stays_under
     rig.palette("Mixer shows", &["Shown"]);
     assert_eq!(rig.mixer().strips.len(), 6, "every track shown, and the master");
     assert!(rig.mixer().strips.iter().all(|s| s.why.is_none()));
+
+    // A track's menu shows its path, and so does a strip's: of that strip then.
+    rig.key(Key::Num1, CMD);
+    assert!(!rig.app.mixer_shown());
+    rig.right_click(rig.header(1, 0.5), NONE);
+    rig.choose("Show its path in the mixer");
+    rig.frame(vec![], NONE);
+    assert_eq!(strips(&rig), path);
+    rig.right_click(rig.strip(3).name.center(), NONE);
+    rig.choose("Show its path in the mixer");
+    rig.frame(vec![], NONE);
+    assert_eq!(strips(&rig), [(Some(ids[3]), None), (None, None)]);
 }
