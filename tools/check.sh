@@ -4,32 +4,58 @@
 #   tools/check.sh                 the whole workspace
 #   tools/check.sh --quick <crate> one crate's tests and clippy (rustfmt still checks all)
 #   tools/check.sh --debug         the tests unoptimised with full debug info (tools/debug.toml),
-#                                  as a debugger wants them; before --quick when both
+#                                  as a debugger wants them
+#   tools/check.sh --verbose       also print every step's own output as it runs, and how long
+#                                  each step took (CI's `verbose` input; or CHECK_VERBOSE=1)
 #
-# The test output goes to target/check/test.log, clippy's to target/check/clippy.log.
-# Exits non-zero when anything failed.
+# The flags combine in any order. The test output goes to target/check/test.log, clippy's to
+# target/check/clippy.log. Exits non-zero when anything failed.
 
 cd "$(dirname "$0")/.." || exit 2
 
 scope="--workspace"
 what="workspace"
 profile=""
-usage="usage: tools/check.sh [--debug] [--quick <crate>]"
-if [ "$1" = "--debug" ]; then
-    profile="--config tools/debug.toml"
-    shift
-fi
-if [ "$1" = "--quick" ]; then
-    if [ -z "$2" ]; then
+verbose="${CHECK_VERBOSE:-}"
+usage="usage: tools/check.sh [--debug] [--verbose] [--quick <crate>]"
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --debug) profile="--config tools/debug.toml" ;;
+    --verbose) verbose=1 ;;
+    --quick)
+        if [ -z "$2" ]; then
+            echo "$usage" >&2
+            exit 2
+        fi
+        scope="-p $2"
+        what="$2"
+        shift
+        ;;
+    *)
         echo "$usage" >&2
         exit 2
+        ;;
+    esac
+    shift
+done
+
+# run <log> <command...>: the command's output to the log, and to the screen when verbose.
+# Its exit status is the command's, not tee's.
+run() {
+    local log="$1"
+    shift
+    if [ -n "$verbose" ]; then
+        "$@" 2>&1 | tee "$log"
+        return "${PIPESTATUS[0]}"
     fi
-    scope="-p $2"
-    what="$2"
-elif [ -n "$1" ]; then
-    echo "$usage" >&2
-    exit 2
-fi
+    "$@" >"$log" 2>&1
+}
+
+# took <start>: how long a step took, when verbose.
+took() {
+    [ -n "$verbose" ] && echo "-- took $((SECONDS - $1))s"
+    return 0
+}
 
 logs=target/check
 mkdir -p "$logs"
@@ -45,7 +71,9 @@ if [ "$files" -gt 20000 ]; then
 fi
 
 echo "== rustfmt"
-if cargo fmt --all --check >"$logs/fmt.log" 2>&1; then
+step=$SECONDS
+if run "$logs/fmt.log" cargo fmt --all --check; then
+    took $step
     echo "ok"
 else
     grep '^Diff in' "$logs/fmt.log" | sed 's/^Diff in /needs formatting: /; s/:[0-9]*:$//' | sort -u
@@ -55,8 +83,10 @@ fi
 
 echo "== tests ($what${profile:+, unoptimised})"
 # shellcheck disable=SC2086
-cargo test $profile $scope --no-fail-fast >"$logs/test.log" 2>&1
+step=$SECONDS
+run "$logs/test.log" cargo test $profile $scope --no-fail-fast
 tests=$?
+took $step
 grep -E '^test result|FAILED|panicked|^error' "$logs/test.log" | grep -v '^test result: ok\.'
 awk '/^test result/ { for (i = 1; i < NF; i++) { if ($(i + 1) ~ /^passed/) p += $i; if ($(i + 1) ~ /^ignored/) g += $i } }
      END { printf "%d passed, %d ignored\n", p, g }' "$logs/test.log"
@@ -67,8 +97,10 @@ fi
 
 echo "== clippy ($what)"
 # shellcheck disable=SC2086
-cargo clippy $scope --all-targets --message-format=short >"$logs/clippy.log" 2>&1
+step=$SECONDS
+run "$logs/clippy.log" cargo clippy $scope --all-targets --message-format=short
 clippy=$?
+took $step
 grep -E '^[^ ]+:[0-9]+:[0-9]+: (warning|error)' "$logs/clippy.log"
 count=$(grep -cE '^[^ ]+:[0-9]+:[0-9]+: (warning|error)' "$logs/clippy.log")
 if [ "$clippy" -ne 0 ] && [ "$count" -eq 0 ]; then
