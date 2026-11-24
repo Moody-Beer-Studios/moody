@@ -1,10 +1,9 @@
 //! Menus (the design page, section `rest`, and the mock's `.menu`): a frame floating over
 //! the window, a line per action with its key at the right, separators and headings.
 //!
-//! As built, the line under the pointer is lit in the line colour (the context menu, the
-//! palette, the fx list, the input menu). The design page's mock lights it in the accent,
-//! with dark text; which is meant is the page's to say, so the kit keeps what the app does.
-//! The context menu, the fx list and the menu of inputs use the frame. The palette and the
+//! The line under the pointer is lit in the line colour, its text staying as it was (the
+//! context menu, the palette, the fx list, the input menu): quieter than the accent, easier
+//! on the eyes in a menu that is run down line by line. The context menu, the fx list and the menu of inputs use the frame. The palette and the
 //! settings window are windows of their own, larger and over a scrim, and keep theirs.
 
 use crate::theme::Theme;

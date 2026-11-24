@@ -36,6 +36,11 @@ pub(crate) const NOT_NOW: f32 = 0.35;
 /// How much of its colour an icon button that is on stands on, at rest and under the pointer.
 const ON_TINT: f32 = 0.16;
 const ON_TINT_HOVER: f32 = 0.24;
+/// How far a button filled with its colour goes toward the text's colour under the pointer
+/// and pressed: one step up, as every button goes (section `mouse`), lighter on the dark
+/// theme and darker on the light one.
+const ON_LIFT: f32 = 0.16;
+const ON_LIFT_PRESS: f32 = 0.26;
 
 /// What a button is drawn with: what it stands on and the colour of its letter or icon.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -66,8 +71,17 @@ impl Theme {
     pub(crate) fn letter_button(&self, state: State, on: Option<Color32>) -> Look {
         match on {
             Some(fill) if state == State::NotNow => Look { fill: fill.gamma_multiply(NOT_NOW), ink: self.ink_on(fill) },
-            Some(fill) => Look { fill, ink: self.ink_on(fill) },
+            Some(fill) => Look { fill: self.lifted(fill, state), ink: self.ink_on(fill) },
             None => self.quiet(state, self.button, self.faint),
+        }
+    }
+
+    /// A button's own colour, one step up under the pointer and two while pressed.
+    fn lifted(&self, fill: Color32, state: State) -> Color32 {
+        match state {
+            State::Hover => fill.lerp_to_gamma(self.text, ON_LIFT),
+            State::Press => fill.lerp_to_gamma(self.text, ON_LIFT_PRESS),
+            State::Rest | State::NotNow => fill,
         }
     }
 
@@ -89,7 +103,7 @@ impl Theme {
     pub(crate) fn text_button(&self, state: State, on: Option<Color32>) -> Look {
         match (on, state) {
             (Some(on), State::NotNow) => Look { fill: on.gamma_multiply(NOT_NOW), ink: self.bg },
-            (Some(on), _) => Look { fill: on, ink: self.bg },
+            (Some(on), _) => Look { fill: self.lifted(on, state), ink: self.bg },
             (None, State::Rest) => Look { fill: self.line, ink: self.dim },
             (None, State::Hover | State::Press) => Look { fill: self.line, ink: self.text },
             (None, State::NotNow) => Look { fill: self.line.gamma_multiply(NOT_NOW), ink: self.dim.gamma_multiply(NOT_NOW) },
@@ -119,5 +133,11 @@ mod tests {
         assert_eq!(theme.icon_button(State::Rest, None), Look { fill: Color32::TRANSPARENT, ink: theme.dim });
         assert_eq!(theme.icon_button(State::Rest, Some(theme.accent)).ink, theme.accent);
         assert_eq!(theme.icon_button(State::NotNow, None).ink, theme.dim.gamma_multiply(NOT_NOW));
+        // One that is on lifts under the pointer as one that is off does, and keeps its ink.
+        let (rest, hover) =
+            (theme.letter_button(State::Rest, Some(theme.muted)), theme.letter_button(State::Hover, Some(theme.muted)));
+        assert_ne!(rest.fill, hover.fill);
+        assert_eq!(rest.ink, hover.ink);
+        assert_ne!(theme.text_button(State::Hover, Some(theme.accent)).fill, theme.accent);
     }
 }

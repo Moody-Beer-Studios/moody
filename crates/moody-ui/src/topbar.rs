@@ -12,7 +12,7 @@ use crate::gestures::overlays as places;
 use crate::kit::button::ICON_BUTTON;
 use crate::kit::{self, Icon, Look, State};
 use crate::pointer::Part;
-use eframe::egui::{self, Align2, Color32, FontId, Rect, Stroke, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Rect, pos2, vec2};
 use serde_json::{Value, json};
 
 /// The bar's height, and the least size of the window, at which the centre still fits whole.
@@ -567,14 +567,13 @@ impl App {
                 None => _ = painter.text(base, align, text, font, colour),
             }
         }
+        // The box a value is typed in, as everywhere: from under its label to the foot.
+        let label_foot = r.top() + 5.0 + LABEL + 1.0;
         for (base, left_side, font, text) in fields {
             let w = painter.layout_no_wrap(text.text().to_string(), font.clone(), t.text).size().x.max(40.0);
-            let h = font.size + 4.0;
-            let at = if left_side { pos2(base.x, base.y - h) } else { pos2(base.x - w, base.y - h) };
-            let field = Rect::from_min_size(at - vec2(3.0, 0.0), vec2(w + 6.0, h));
-            painter.rect_filled(field, 3.0, t.panel);
-            painter.rect_stroke(field, 3.0, Stroke::new(1.0, t.accent), egui::StrokeKind::Outside);
-            text.paint(painter, pos2(at.x, field.center().y), font, t.text, t.accent, t.selection());
+            let x = if left_side { base.x } else { base.x - w };
+            let field = Rect::from_min_max(pos2(x - 3.0, label_foot + 1.0), pos2(x + w + 3.0, r.bottom() - 3.0));
+            kit::value::typing(painter, t, field, &text, pos2(x, field.center().y), font);
         }
         // A press elsewhere ends the typing as Return does.
         let press = pointer.press();

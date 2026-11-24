@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 58 on 2026-11-24.
+  Exported from Version 59 on 2026-11-24.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -141,6 +141,8 @@ td.k { white-space: nowrap; }
 .b.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .b.on:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 .b.rec.on { color: #fff; background: var(--armed); }
+.b.rec.on:hover { background: color-mix(in srgb, var(--armed) 84%, var(--text)); }
+.b.rec.on:active { background: color-mix(in srgb, var(--armed) 74%, var(--text)); }
 .b.playing { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .b.rec { color: var(--armed); }
 .b[aria-disabled="true"] { opacity: .35; pointer-events: none; }
@@ -159,7 +161,7 @@ td.k { white-space: nowrap; }
 .lcd .col { display: grid; gap: 3px; cursor: pointer; }
 .lcd .col:hover .big, .lcd .col:hover .small { color: var(--accent); }
 .lcd .big, .lcd .small { white-space: pre; }
-.lcd input { all: unset; box-sizing: border-box; white-space: pre; background: var(--panel); outline: 1px solid var(--accent); border-radius: 3px; color: var(--text); padding: 0 2px; margin: 0 -2px; }
+.lcd input { all: unset; box-sizing: border-box; white-space: pre; background: var(--bg); outline: none; box-shadow: inset 0 0 0 1px var(--accent); border-radius: 3px; color: var(--text); padding: 0 2px; margin: 0 -2px; }
 .lcd input.big { width: 12.6ch; } .lcd input.small { width: 12ch; }
 .field { display: grid; gap: 3px; padding: 0 6px; border-radius: 5px; height: 36px; align-content: center; }
 .field:hover { background: var(--btnh); }
@@ -210,6 +212,13 @@ td.k { white-space: nowrap; }
 .tb.mon.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
 .tb.tgrp.on { color: var(--gc); background: color-mix(in srgb, var(--gc) 22%, transparent); }
 .tb.empty { visibility: hidden; }
+/* a button filled with its own colour goes a step toward the text's under the pointer, two while pressed; the tinted ones take a stronger tint */
+.tb.m.on:hover { background: color-mix(in srgb, var(--muted) 84%, var(--text)); } .tb.m.on:active { background: color-mix(in srgb, var(--muted) 74%, var(--text)); }
+.tb.s.on:hover { background: color-mix(in srgb, var(--solo) 84%, var(--text)); } .tb.s.on:active { background: color-mix(in srgb, var(--solo) 74%, var(--text)); }
+.tb.r.on:hover { background: color-mix(in srgb, var(--armed) 84%, var(--text)); } .tb.r.on:active { background: color-mix(in srgb, var(--armed) 74%, var(--text)); }
+.tb.mon.on:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.tb.tgrp.on:hover { background: color-mix(in srgb, var(--gc) 30%, transparent); }
+.tb.frz.on:hover { background: color-mix(in srgb, var(--frozen) 30%, transparent); }
 .tb.inst { color: var(--text); }
 .tb.frz.on { color: var(--frozen); background: color-mix(in srgb, var(--frozen) 20%, transparent); }
 .tb.lanes { width: auto; padding: 0 4px; gap: 2px; font-weight: 500; }
@@ -350,8 +359,7 @@ td.k { white-space: nowrap; }
 /* floating things: menus, popovers, sheets, plug-in windows, tooltip, toast */
 .menu, .pop { position: absolute; z-index: 30; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; box-shadow: var(--shadow); padding: 4px; min-width: 200px; font-size: 12px; }
 .menu .mi { height: 24px; display: flex; align-items: center; gap: 10px; padding: 0 8px; border-radius: 4px; color: var(--text); }
-.menu .mi:hover { background: var(--accent); color: #1b1d25; }
-.menu .mi:hover kbd, .menu .mi:hover .k { color: #1b1d25; }
+.menu .mi:hover { background: var(--line); }
 .menu .mi .k { margin-left: auto; color: var(--faint); font: 11px var(--f-mono); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
 .menu .mh { padding: 4px 8px 2px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
@@ -385,6 +393,9 @@ td.k { white-space: nowrap; }
 .plugwin .pt { height: 30px; display: flex; align-items: center; gap: 4px; padding: 0 6px; border-bottom: 1px solid var(--line); cursor: grab; }
 .plugwin .pt .t { flex: 1; font-weight: 600; font-size: 12px; padding-left: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .plugwin .pt .chip { height: 20px; }
+/* the bypass switch is green, like a meter that sees signal: the list's dot and a strip's are too */
+.plugwin .pt .b.byp.on { color: var(--meter); background: color-mix(in srgb, var(--meter) 16%, transparent); }
+.plugwin .pt .b.byp.on:hover { background: color-mix(in srgb, var(--meter) 24%, transparent); }
 .plugwin .pbody { height: 190px; display: grid; place-items: center; background: repeating-linear-gradient(135deg, var(--groove) 0 8px, color-mix(in srgb, var(--groove) 80%, var(--panel)) 8px 16px); color: var(--faint); font-size: 11px; text-align: center; }
 .plugwin .knobs { display: flex; gap: 22px; margin-bottom: 10px; }
 .plugwin .knob { width: 34px; height: 34px; border-radius: 50%; background: conic-gradient(var(--dim) 0 var(--a), var(--line) var(--a) 75%, transparent 75%); transform: rotate(-135deg); }
@@ -833,7 +844,7 @@ td.k { white-space: nowrap; }
         <ul>
           <li><b>Built</b> (<code>window::topbar</code>, <code>topbar.rs</code>): the bar, painted by hand in three parts, each part's rect in <code>app.layout().bar</code>. The left zone's two buttons, then the tools on their ground, the one held lit and Listen at a third. In the centre, at the window's centre: previous and next section (<code>cursor.previous_section</code>, <code>cursor.next_section</code>), stop, play and record; loop and pre-roll; the position; tempo and signature, each a small label over its value; the click; the arrangement's chip. At the right: snap with its grid, and the palette's search icon. Every button lifts under the pointer and has a tooltip with its name, its key and its action.</li>
           <li><b>The transport's buttons</b> run what their keys run. Play is lit in the accent while playing; stop stops as <kbd>Enter</kbd> does and, with nothing playing, puts the playhead at the start. Record is filled red while it records, the post-roll included, and outlined red while a range is selected. Loop is lit while looping and says <i>no range to loop</i> without one. Pre-roll (<code>transport.toggle_pre_roll</code>, in the palette and the Transport menu) sets <i>Pre-roll bars</i> to 0, or back to the bars it had, 2 when it had none since the app started; it is lit while there are bars, and red while the pre-roll runs, when the position counts in red too.</li>
-          <li><b>The position</b> is 250 wide on the groove's colour: <i>BAR</i> over bar, beat and tick (960 a beat) in 18-point mono, <i>TIME</i> over the time in 11-point, each keeping its places (<i>   1. 1. 000</i>, <i>   0:00.000</i>, an hour as <i>1:02:03.500</i>). A click on either half puts the other in front; a double click takes that back and types the value under the pointer: bars as <i>19</i>, <i>19 2</i> or <i>19.2.480</i>, a time as <i>34.5</i>, <i>1:02</i> or <i>1:02:34.016</i>. While it is typed it has the window's keys; <kbd>Return</kbd> or a press elsewhere moves the playhead there, <kbd>Esc</kbd> leaves it, and what is neither is said in the status line. Which is in front is not kept.</li>
+          <li><b>The position</b> is 250 wide on the groove's colour: <i>BAR</i> over bar, beat and tick (960 a beat) in 18-point mono, <i>TIME</i> over the time in 11-point, each keeping its places (<i>   1. 1. 000</i>, <i>   0:00.000</i>, an hour as <i>1:02:03.500</i>). A click on either half puts the other in front; a double click takes that back and types the value under the pointer: bars as <i>19</i>, <i>19 2</i> or <i>19.2.480</i>, a time as <i>34.5</i>, <i>1:02</i> or <i>1:02:34.016</i>, in the box every typed value has, the canvas edged in the accent, under its label. While it is typed it has the window's keys; <kbd>Return</kbd> or a press elsewhere moves the playhead there, <kbd>Esc</kbd> leaves it, and what is neither is said in the status line. Which is in front is not kept.</li>
           <li><b>Tempo and signature</b> show the value at the playhead. A press on the tempo is a tap, as before. A right click on either lists the global lanes, as the lanes' labels do. The click is lit while the click track is there and not muted; its right click has one line, <i>Edit the click per bar</i>, which opens the Click panel. The arrangement's chip is drawn while one is chosen: its icon and name, <i>· 2 of 5</i> while it plays an entry, lit while it is what plays; round a loop or in a take it is not lit. A click shows the Arrangement panel (<kbd>⌘4</kbd>). Snap is lit with the grid it snaps to, which follows the zoom; it takes no press.</li>
           <li><b>What gives way</b>, in this order, the first step at which the left and right parts keep clear of the centre: the gaps between the groups close from 12 to 4; snap loses its grid; the chip says only <i>2 of 5</i>, or nothing but its icon; the palette's icon goes; the tools fold into the one held, lit, with a mark that opens a menu of the eight that are built, a tick by the one held. The window's least size is 960 × 600, at which all of that has given way and the centre is whole.</li>
           <li><b>Still to build:</b> a snap switch, and <kbd>⌘</kbd> that snaps while it is off. Snap is always on in the app and has no action, and where the switch would be kept (the view, the project or a setting) is not said here. Typing the signature by a double click: whether it changes the signature in force or adds one at the playhead's bar is not said. The comments' button, as comments are not built. The click's menu opening its bars in the Editor: the app's bars are in the Click panel.</li>
@@ -954,7 +965,7 @@ td.k { white-space: nowrap; }
         </ul></div>
         <div class="here build"><b>To build</b><ul>
           <li><b>Built</b> (<code>window::mixer::a_double_click_on_a_built_in…</code>): a built-in's window, inside the main window. A double click on a built-in's name in the mixer or on a strip's EQ thumbnail opens it and leaves the detail column as it was before the first click; a click still fills the column. <i>Open its window</i> is in a built-in's menu (<code>fx.open_window</code>), and <kbd>V</kbd> (<code>fx.toggle_windows</code>) shows the windows of the selected tracks' fx, plug-ins' editors among them, or closes them when all are open. <i>Close plug-in windows</i> closes these too.</li>
-          <li><b>As built, the window</b> is the column's panel under a bar 22 points high: a bypass switch (full while the fx works, a ring while bypassed), the track's name, a cross. The bar moves it and a press anywhere in it brings it to the front. Its rows, picture, typed values and the wheel for Q are the column's; its rows scroll by themselves. It is as tall as its rows, at most 420 points, and as wide as the column would be. It stays while the mixer is hidden, and goes when its fx leaves the project. A new one opens a step down and right of the last.</li>
+          <li><b>As built, the window</b> is the column's panel under a bar 22 points high: a bypass switch (green, as the list's dot and a strip's; full while the fx works, a ring while bypassed), the track's name, a cross. The bar moves it and a press anywhere in it brings it to the front. Its rows, picture, typed values and the wheel for Q are the column's; its rows scroll by themselves. It is as tall as its rows, at most 420 points, and as wide as the column would be. It stays while the mixer is hidden, and goes when its fx leaves the project. A new one opens a step down and right of the last.</li>
           <li><b>Built</b> (<code>window::fxlist</code>, <code>fxlist.rs</code>): the header's fx list. The chip opens it under the header, 220 points wide: a heading with the track's name, a line for each fx of the chain with a dot that bypasses it (full while it works, a ring while bypassed) and its name, which opens its window and closes the list, tagged <i>built-in</i> or <i>instrument</i>, and <i>Add fx</i>, which asks in the palette. The chip again, Escape or a press beside the list closes it, and that press goes on to what it lands on. The instrument is a line of the list as the first of the chain, not a line of its own above it, and the list has no sends.</li>
           <li><b>Built</b> (<code>window::inspector</code>, <code>inspector.rs</code>): the inspector's chain. The inspector shows the first selected track in the order of the tracks, or a line that asks for a track: a title with the track's colour, name and kind, a part <i>Instrument</i> when the track has one, and a part <i>FX</i> with the rest of the chain and <i>Add fx</i>. The lines are the header's list's (<code>fxlist.rs</code> draws and presses both): the dot bypasses as one undo step, the name opens the window, <i>Add fx</i> asks in the palette. The inspector stays as it is after a press, and scrolls under the wheel when the chain is taller than the zone. Not built: routing and sends, folding a part by its heading, and the icon at the end of a line.</li>
           <li><b>Built</b> (<code>window::palette::the_palette_has_a_line_per_fx…</code>, <code>fxlist.rs</code>): the palette's line per fx, <i>Open “Helix Native” on Guitar Left</i>, for each fx of every track in the order of the tracks and their chains, so the same fx on two tracks is two lines. As the lines that add an effect, they are offered only once something is typed, so they do not bury the commands; a part of the fx's name or of the track's finds them. Return or a click opens that fx's window, a built-in's inside the main window and a plug-in's own editor, as the header's list does. A bypassed fx says <i>(bypassed)</i> after the track's name, the instrument <i>(instrument)</i>.</li>
@@ -1843,6 +1854,7 @@ td.k { white-space: nowrap; }
           <li><b>There are no snap guides:</b> snapping is felt, not drawn.</li>
           <li><b>There are no toasts and no modal dialogs.</b> What an action did, and why one could not, goes to the status line (<i>only audio is stretched</i>; <i>Cut time works on a time range across all tracks: draw one with the Range tool (2)</i>). Saving is automatic. A project that cannot be written offers <i>Open a copy</i>.</li>
           <li><b>The input menu</b> off a header's input is a plain list: <i>Input 1</i>, <i>Inputs 1–2 (stereo)</i>, or the MIDI ports, the current one in the accent.</li>
+          <li><b>The line under the pointer</b> is lit in the line's colour, its text as it was, in every menu, the palette and the lists (<code>kit/menu.rs</code>): quieter than the accent, easier on the eyes in a menu run down line by line.</li>
         </ul>
         <h3>Freeze, in one button</h3>
         <div class="specimen">
@@ -1886,7 +1898,7 @@ td.k { white-space: nowrap; }
         <div class="tbl"><table>
           <thead><tr><th>Gesture</th><th>On</th><th>Does</th><th>From</th></tr></thead>
           <tbody>
-            <tr><td class="k">Hover</td><td>anything that reacts</td><td>Its background goes up one step at once, no fade. Over buttons and controls the pointer stays an arrow. Over items, lanes and edges it says what a drag would do (<a href="#items">Items</a> and <a href="#pointers">Pointer shapes</a>).</td><td>macOS</td></tr>
+            <tr><td class="k">Hover</td><td>anything that reacts</td><td>Its background goes up one step at once, no fade. A lit M, S or R (any button filled with its own colour) goes up a step too, its own colour lighter, darker in the light theme. Over buttons and controls the pointer stays an arrow. Over items, lanes and edges it says what a drag would do (<a href="#items">Items</a> and <a href="#pointers">Pointer shapes</a>).</td><td>macOS</td></tr>
             <tr><td class="k">Rest 0.6 s</td><td>anything with a name</td><td>A tooltip: name, key, and the action id in small. Moving to a neighbour within a second shows its tooltip at once.</td><td>macOS</td></tr>
             <tr><td class="k">Press</td><td>M, S, R, eyes</td><td>Switches on the press, not the release, so a swipe can carry on. Freeze stays a click: it starts a render.</td><td>Logic, Cubase</td></tr>
             <tr><td class="k">Swipe</td><td>M, S, R, eyes</td><td>Pressing one and moving over others of its kind sets them all to the new state. A press on a selected track’s M or S sets all the selected, as now (and as Cubase does), and the swipe adds what it passes; R stays its own track’s. Counts as one click: one undo step where a click makes one, none for eyes and arming.</td><td>Logic, Cubase</td></tr>
@@ -2591,7 +2603,7 @@ function drawPlugWin(p) {
   const bi = p.v !== 'inst' && !f.plug;
   const d = document.createElement('div'); d.className = 'plugwin' + (bi ? ' bi' : ''); d.style.left = p.x + 'px'; d.style.top = p.y + 'px'; d.dataset.pw = p.key;
   if (bi) d.style.width = builtinWidth(f) + 'px';
-  d.innerHTML = `<div class="pt" data-drag="pw" data-k="${p.key}"><button class="b ${f.on ? 'on' : ''}" data-act="bypass" data-t="${t.id}" data-v="${p.v}" ${tip(f.on ? 'Bypass' : 'Turn on', '', 'fx.toggle_bypass')}>${ic('power')}</button><span class="t">${esc(name)}</span><span class="chip" ${tip('The track it is on')}><i class="dot" style="background:${tcol(t)}"></i>${esc(t.name)}</span><button class="b" data-act="closepw" data-v="${p.key}" ${tip('Close', '⌘W')}>${ic('close')}</button></div>
+  d.innerHTML = `<div class="pt" data-drag="pw" data-k="${p.key}"><button class="b byp ${f.on ? 'on' : ''}" data-act="bypass" data-t="${t.id}" data-v="${p.v}" ${tip(f.on ? 'Bypass' : 'Turn on', '', 'fx.toggle_bypass')}>${ic('power')}</button><span class="t">${esc(name)}</span><span class="chip" ${tip('The track it is on')}><i class="dot" style="background:${tcol(t)}"></i>${esc(t.name)}</span><button class="b" data-act="closepw" data-v="${p.key}" ${tip('Close', '⌘W')}>${ic('close')}</button></div>
     ${bi ? `<div class="pbody" data-bi="${t.id}:${p.v}">${builtinInner(t, p.v)}</div>` : `<div class="pbody"><div><div class="knobs"><span class="knob" style="--a:40%"></span><span class="knob" style="--a:62%"></span><span class="knob" style="--a:25%"></span></div>The plug-in’s own interface<br>Moody draws only the bar above it</div></div>`}`;
   win.appendChild(d);
 }
@@ -4251,7 +4263,7 @@ window.addEventListener('pointermove', e => { if (!drag || drag.kind !== 'lgrip'
     <div class="specrow"><span>Icon toggles</span><span class="cell">${st('b', ic('loop'))}</span><span class="cell">${st('b', ic('loop'), 'background:var(--btnh);color:var(--text)')}</span><span class="cell">${st('b', ic('loop'), 'background:var(--btnp);color:var(--text)')}</span><span class="cell">${st('b on', ic('loop'))}</span><span class="cell">${st('b', ic('loop'), 'opacity:.35')}</span></div>
     <div class="specrow"><span>Transport</span><span class="cell">${st('b', ic('play'))}${st('b rec', ic('record'))}</span><span class="cell">${st('b', ic('play'), 'background:var(--btnh);color:var(--text)')}</span><span class="cell">${st('b', ic('play'), 'background:var(--btnp);color:var(--text)')}</span><span class="cell">${st('b playing', ic('play'))}${st('b rec on', ic('record'))}</span><span class="cell">${st('b rec', ic('record'), 'opacity:.35')}</span></div>
     <div class="specrow"><span>Chips</span><span class="cell">${st('chip', 'in 1')}</span><span class="cell">${st('chip', 'in 1', 'background:var(--btnh);color:var(--text)')}</span><span class="cell">${st('chip', 'in 1', 'background:var(--btnp);color:var(--text)')}</span><span class="cell">${st('chip inst', '<i class="dot"></i><span>EZdrummer</span>')}</span><span class="cell">${st('chip', 'in 1', 'opacity:.35')}</span></div>
-    <p style="font-size:11.5px;color:var(--dim)">Rest is quiet: a faint glyph on a barely-there ground. Hover lifts the ground one step and the glyph to full text colour. Press lifts it once more. On fills with the button's own colour: mute, solo and arm their tokens, everything else the accent. A control that does not apply now is drawn at a third and does not react; a control that never applies to this track is not drawn, and its place is kept.</p>`;
+    <p style="font-size:11.5px;color:var(--dim)">Rest is quiet: a faint glyph on a barely-there ground. Hover lifts the ground one step and the glyph to full text colour. Press lifts it once more. On fills with the button's own colour: mute, solo and arm their tokens, everything else the accent. A button that is on lifts too: its colour goes one step toward the text's under the pointer, and two while pressed. A control that does not apply now is drawn at a third and does not react; a control that never applies to this track is not drawn, and its place is kept.</p>`;
 })();
 
 new ResizeObserver(() => drawLanes()).observe(win);

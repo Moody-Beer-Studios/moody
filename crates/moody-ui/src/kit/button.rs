@@ -125,9 +125,9 @@ pub(crate) fn group(painter: &Painter, t: &Theme, first: Rect, last: Rect) {
     painter.rect_filled(first.union(last).expand(GROUP_PAD), GROUP_R, t.button);
 }
 
-/// Where a bypass switch is drawn, which decides its size and colour as built: a strip's
-/// is small and green as its meter, a line's and a window's in the accent. Which colour is
-/// meant is for the design page to say.
+/// Where a bypass switch is drawn, which decides its size: a strip's is the smallest. It
+/// is green wherever it is, as a meter that sees signal (the design page, section
+/// `plugins`): the accent is for what is selected and lit, not for what works.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Bypass {
     /// A line of a strip's fx, the mixer's or the monitor's.
@@ -142,8 +142,8 @@ pub(crate) enum Bypass {
 pub(crate) fn bypass(painter: &Painter, t: &Theme, centre: egui::Pos2, at: Bypass, works: bool) {
     let (full, ring, width, on, off) = match at {
         Bypass::Strip => (3.0, 2.5, 1.0, t.meter, t.faint),
-        Bypass::Line => (4.0, 3.5, 1.2, t.accent, t.dim),
-        Bypass::Window => (4.5, 4.0, 1.3, t.accent, t.dim),
+        Bypass::Line => (4.0, 3.5, 1.2, t.meter, t.dim),
+        Bypass::Window => (4.5, 4.0, 1.3, t.meter, t.dim),
     };
     match works {
         true => _ = painter.circle_filled(centre, full, on),
