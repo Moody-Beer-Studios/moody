@@ -36,7 +36,8 @@ and date. The design page's section `interactions` has what follows from the lis
 `tools/check.sh` runs what runs before every commit: `cargo fmt --all --check`, `cargo test
 --workspace` and `cargo clippy --workspace --all-targets`, and prints only the failures,
 the warnings and the counts (logs in `target/check/`). All three must be clean.
-`tools/check.sh --quick moody-ui` tests and lints one crate.
+`tools/check.sh --quick moody-ui` tests and lints one crate. `--verbose` also prints each step's
+output and how long it took (CI's `verbose` input, for a manual run).
 
 Each crate's integration tests are one binary, `tests/it/`: `main.rs` declares each file
 as a module, and shared helpers (`rig` in moody-ui, `common` in moody-plugins) are modules
