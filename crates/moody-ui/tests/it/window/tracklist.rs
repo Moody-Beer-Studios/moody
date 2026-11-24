@@ -259,3 +259,26 @@ fn the_filter_narrows_the_rows_and_has_the_keys_while_it_is_typed_in() {
     assert!(rig.app.track_list_layout().is_none());
     assert!(!rig.app.track_list_filter().1);
 }
+
+#[test]
+fn the_global_lanes_have_a_part_at_the_top_of_the_track_list_with_an_eye_each() {
+    let mut rig = tree("track-list-lanes");
+    rig.key(Key::T, CTRL);
+    let lanes = |rig: &Rig| layout(rig).lanes;
+    assert_eq!(rig.texts_in(layout(&rig).lanes_heading), ["GLOBAL LANES"]);
+    let names: Vec<_> = lanes(&rig).iter().flat_map(|(_, row, _)| rig.texts_in(*row)).collect();
+    assert_eq!(names, ["Sections", "Signature", "Key", "Tempo"]);
+    assert!(layout(&rig).heading.top() >= lanes(&rig)[3].1.bottom(), "above the tracks");
+
+    // The eye of Key shows it; that of Sections hides it.
+    let eye = |rig: &Rig, n: usize| lanes(rig)[n].2.center();
+    rig.click(eye(&rig, 2), NONE);
+    rig.click(eye(&rig, 0), NONE);
+    let shown: Vec<_> = moody_ui::GlobalLane::ALL.into_iter().filter(|l| rig.app.shown_lanes().has(*l)).collect();
+    assert_eq!(shown, [moody_ui::GlobalLane::Signature, moody_ui::GlobalLane::Key, moody_ui::GlobalLane::Tempo]);
+    assert_eq!(rig.app.layout().sections.height(), 0.0);
+    // The filter leaves the part whole.
+    rig.click(layout(&rig).filter.center(), NONE);
+    rig.text("zzz");
+    assert_eq!(lanes(&rig).len(), 4);
+}

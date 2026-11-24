@@ -123,7 +123,7 @@ impl App {
         self.draw_hot_zone(&d, later.hot.as_ref());
         self.draw_band(&d);
         self.draw_stretch_ratio(&d);
-        self.draw_lanes(painter, rect, lanes);
+        self.draw_lanes(painter, rect, lanes, f.over);
         self.draw_header_drop(painter, lanes, &f.rows);
         self.draw_playhead(&d);
         self.draw_borders(&d);
@@ -175,19 +175,23 @@ impl App {
         let font = FontId::monospace(10.0);
         let mut n = first_bar / step * step;
         let mut t = tempo.bar_start_secs(n);
+        // Where a bar's number ends, by the bar: a hidden lane's change is written after it.
+        let mut numbers = Vec::new();
         while t < d.t_right {
             let x = d.to_x(t).round();
             d.lane_clip.line_segment([pos2(x, lanes.top()), pos2(x, lanes.bottom())], Stroke::new(1.0, self.theme.bar_line));
-            d.ruler_clip.text(
+            let number = d.ruler_clip.text(
                 pos2(x + 4.0, rect.top() + 8.0),
                 Align2::LEFT_TOP,
                 format!("{}", n + 1),
                 font.clone(),
                 self.theme.dim,
             );
+            numbers.push((n, number.right()));
             n += step;
             t = tempo.bar_start_secs(n);
         }
+        self.draw_hidden_changes(d, &numbers);
         // The grid starts again at every bar line, as `place` does.
         let grid = self.snap_grid();
         if grid < tempo.signature_at_bar(first_bar).bar_beats() * step as f64 {
@@ -207,6 +211,46 @@ impl App {
                 }
                 n += 1;
             }
+        }
+    }
+
+    /// The signature and tempo changes of a hidden lane, small in the accent beside their
+    /// bar's number in the ruler, so that a song that changes never looks as if it did not.
+    /// The first of each is no change and is left out.
+    fn draw_hidden_changes(&self, d: &Paint, numbers: &[(u32, f32)]) {
+        let (shown, tempo) = (self.shown_lanes(), &d.tempo);
+        let mut marks: Vec<(f64, String)> = Vec::new();
+        if !shown.has(crate::lanes::GlobalLane::Signature) {
+            let changes = tempo.signatures().iter().filter(|s| s.bar > 0);
+            marks.extend(changes.map(|s| (tempo.bar_start_secs(s.bar), format!("{}/{}", s.beats_per_bar, s.beat_unit))));
+        }
+        if !shown.has(crate::lanes::GlobalLane::Tempo) {
+            let points = tempo.points();
+            for (before, point) in points.iter().zip(points.iter().skip(1)) {
+                // Reached by a ramp it is the way the ramp goes; after a step a note.
+                let sign = match before.ramp {
+                    true if point.bpm < before.bpm => "↘",
+                    true => "↗",
+                    false => "♩",
+                };
+                marks.push((tempo.secs_at(point.beat), format!("{sign}{}", crate::lanes::bpm_text(point.bpm))));
+            }
+        }
+        marks.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let font = FontId::monospace(9.0);
+        let top = d.f.rect.top() + 8.5;
+        let mut at = 0;
+        while at < marks.len() {
+            // Changes at one time are written together.
+            let secs = marks[at].0;
+            let together: Vec<&str> =
+                marks[at..].iter().take_while(|(t, _)| (t - secs).abs() < 1e-9).map(|(_, text)| text.as_str()).collect();
+            at += together.len();
+            let x = d.to_x(secs).round();
+            let bar = tempo.bar_at_secs(secs);
+            let numbered = numbers.iter().find(|(n, _)| (*n as f64 - bar).abs() < 1e-6).map(|(_, right)| *right + 5.0);
+            let pos = pos2(numbered.unwrap_or(x + 4.0), top);
+            d.ruler_clip.text(pos, Align2::LEFT_TOP, together.join(" "), font.clone(), self.theme.accent);
         }
     }
 

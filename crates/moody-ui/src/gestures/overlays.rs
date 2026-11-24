@@ -50,6 +50,7 @@ pub(crate) const ON_TEMPO_LANE: Place = Place(X, "Tempo lane where it is empty")
 pub(crate) const ON_EMPTY_LANE: Place = Place(X, "Empty lane");
 pub(crate) const ON_AUTOMATION: Place = Place(X, "Automation row");
 pub(crate) const ON_FOOT: Place = Place(X, "Foot of the track list");
+pub(crate) const ON_LANE_HEADS: Place = Place(X, "Labels of the global lanes and the corner above the headers");
 pub(crate) const ON_NOTHING: Place = Place(X, "Timeline where nothing has a menu");
 pub(crate) const MENU_LINE: Place = Place(X, "Line of the open menu");
 pub(crate) const CTRL_PRESS: Place = Place(X, "A ⌃-press in the timeline, outside items, takes and empty lane");
@@ -201,7 +202,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[ON_AUTOMATION], Right, ANY, Keys::ANY, "Selects the row's track alone and opens the menu of that automation.")
         .when("The row's header or its lane"),
     on(&[ON_FOOT], Right, ANY, Keys::ANY, "Opens the menu of the foot of the track list. Nothing is selected by it."),
-    nothing(&[ON_NOTHING], Right, ANY, Keys::ANY, "the corner left of the ruler, the headers' column under the last track and what else is neither a lane nor a header have no menu"),
+    on(&[ON_LANE_HEADS], Right, ANY, Keys::ANY, "Lists the four global lanes, a tick by each that is shown, and ⌃G: a line shows or hides its lane.")
+        .when("Left of the ruler and of the global lanes, in the headers' column"),
+    nothing(&[ON_NOTHING], Right, ANY, Keys::ANY, "the headers' column under the last track and what else is neither a lane nor a header have no menu"),
     // The open menu.
     on(&[MENU_LINE], Click, ANY, Keys::ANY, "Runs the line's action on what the menu was opened on and closes the menu. On the press."),
     on(&[MENU_LINE], Right, ANY, Keys::ANY, "As a click: runs the line and closes the menu."),

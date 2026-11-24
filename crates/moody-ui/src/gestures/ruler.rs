@@ -23,6 +23,8 @@ pub(crate) const TEMPO_FIELD: Place = Place(Z, "Tempo being typed in its lane");
 pub(crate) const LANE_FIELD: Place = Place(Z, "Name, signature or key being typed in its lane");
 pub(crate) const TEMPO_GRIP: Place = Place(Z, "Tempo label lower edge");
 pub(crate) const LABELS: Place = Place(Z, "Labels left of the ruler and its lanes");
+pub(crate) const LANE_EYE: Place = Place(Z, "Eye on a global lane's label");
+pub(crate) const HIDDEN_LANES: Place = Place(Z, "Corner saying how many global lanes are hidden");
 
 /// Where a press beside the band and the flags draws the range with the Range tool.
 const BESIDE: &[Place] = &[UPPER, LOWER];
@@ -126,7 +128,11 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Second press within 0.5 s"),
     nothing(&[TEMPO_GRIP], Click, ANY, Keys::ANY, "a press on the edge that is let go where it was leaves the height"),
     on(&[TEMPO_GRIP], Escape, ANY, Keys::ANY, "Puts the Tempo lane back to the height it had at the press."),
+    on(&[LANE_EYE], Click, ANY, Keys::ANY, "Hides that lane, at the press: the lanes under it and the tracks move up. Its signature or tempo changes stay in sight in the ruler.")
+        .when("Drawn while the pointer is on the lane's label, at its right end"),
+    on(&[HIDDEN_LANES], Click, ANY, Keys::ANY, "Lists the four global lanes, a tick by each that is shown, and ⌃G, at the press: a line shows or hides its lane.")
+        .when("Left of the ruler, above the headers, while a lane is hidden; it says how many are"),
     nothing(&[LABELS], Click, ANY, Keys::ANY, "the labels of the ruler and of its lanes are only read"),
     nothing(&[LABELS], Drag, ANY, Keys::ANY, "the labels of the ruler and of its lanes are only read"),
-    on(&[LABELS], Escape, ANY, Keys::ANY, AS_NO_BUTTON),
+    on(&[LABELS, LANE_EYE, HIDDEN_LANES], Escape, ANY, Keys::ANY, AS_NO_BUTTON),
 ];

@@ -17,6 +17,8 @@ pub(crate) struct ViewState {
     pub scroll_y: f64,
     pub track_h: f64,
     pub tempo_h: f64,
+    /// Which global lanes are shown.
+    pub lanes: crate::lanes::ShownLanes,
     pub scales: BTreeMap<TrackId, f64>,
     /// What the lower zone shows, by name ("mixer"); empty while it is closed.
     pub lower: String,
@@ -103,6 +105,12 @@ impl ViewState {
             track_h: get("track_h")?,
             // Missing in files from before the lane could be resized: the default.
             tempo_h: get("tempo_h").unwrap_or(crate::lanes::TEMPO_H as f64),
+            // Missing in files from before the global lanes could be hidden: the default.
+            lanes: value
+                .get("lanes")
+                .and_then(Value::as_array)
+                .map(|names| crate::lanes::ShownLanes::from_names(names.iter().filter_map(Value::as_str)))
+                .unwrap_or_default(),
             // Missing in files from before tracks had a height of their own; an entry that
             // cannot be read is the default height, not a reason to lose the rest.
             scales: value
@@ -151,7 +159,7 @@ impl ViewState {
             .collect();
         let text = json!({
             "pps": self.pps, "scroll_t": self.scroll_t, "scroll_y": self.scroll_y,
-            "track_h": self.track_h, "tempo_h": self.tempo_h, "track_scales": scales,
+            "track_h": self.track_h, "tempo_h": self.tempo_h, "lanes": self.lanes.names(), "track_scales": scales,
             "lower": self.lower, "lower_h": self.lower_h, "cursor": self.cursor,
             "hidden": self.hidden.iter().map(TrackId::to_string).collect::<Vec<_>>(),
             "folded": self.folded.iter().map(TrackId::to_string).collect::<Vec<_>>(),
@@ -196,6 +204,7 @@ mod tests {
             scroll_y: 10.0,
             track_h: 90.0,
             tempo_h: 120.0,
+            lanes: crate::lanes::ShownLanes::from_names(["key", "tempo"]),
             scales,
             lower,
             lower_h,
@@ -224,6 +233,8 @@ mod tests {
         assert_eq!(ViewState::read(&file).map(|v| (v.scales, v.tempo_h)), Some((BTreeMap::new(), crate::lanes::TEMPO_H as f64)));
         assert_eq!(ViewState::read(&file).map(|v| (v.lower, v.lower_h)), Some((String::new(), crate::mixer::LOWER_H as f64)));
         assert_eq!(ViewState::read(&file).map(|v| v.left), Some(String::new()), "a file from before the left zone has it closed");
+        let lanes = ViewState::read(&file).map(|v| v.lanes);
+        assert_eq!(lanes, Some(Default::default()), "a file from before hiding the global lanes shows all but Key");
         let shown = ViewState::read(&file).map(|v| (v.hidden.is_empty(), v.folded.is_empty(), v.set));
         assert_eq!(shown, Some((true, true, None)), "a file from before hiding shows everything");
         let mixed = format!(

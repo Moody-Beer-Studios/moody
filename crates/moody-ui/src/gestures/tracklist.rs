@@ -15,11 +15,12 @@ pub(crate) const SET: Place = Place(L, "Chip of a visibility set");
 pub(crate) const SAVE: Place = Place(L, "The chip + that saves a set");
 pub(crate) const ROW: Place = Place(L, "A shown track's row");
 pub(crate) const HIDDEN_ROW: Place = Place(L, "A hidden track's row");
+pub(crate) const LANE_EYE: Place = Place(L, "Eye of a global lane's row");
 pub(crate) const FILTER: Place = Place(L, "Filter field");
 pub(crate) const REST: Place = Place(L, "Track list elsewhere");
 pub(crate) const ANYWHERE: Place = Place(L, "Anywhere in the track list");
 
-const PLACES: &[Place] = &[EYE, ROW, HIDDEN_ROW, FILTER, ALL, SET, SAVE, REST];
+const PLACES: &[Place] = &[EYE, ROW, HIDDEN_ROW, LANE_EYE, FILTER, ALL, SET, SAVE, REST];
 
 pub(crate) const LINES: &[Gesture] = &[
     on(
@@ -50,7 +51,9 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[HIDDEN_ROW], Click, ANY, Keys::ANY, "a track out of sight cannot be selected, as nothing out of sight can: its eye brings it back"),
     on(&[FILTER], Click, ANY, Keys::ANY, "On the press: the window's keys go to the filter, which narrows the rows to the tracks whose name has what is typed, and the folders above them. No key binding runs meanwhile: letters, digits and space type. Return leaves it keeping the text, Escape empties it and leaves it, and a press anywhere else leaves it keeping the text.")
         .when("The text stays while the list is open, and is not kept with the view"),
-    nothing(&[REST], Click, ANY, Keys::ANY, "the title and the heading only say"),
+    on(&[LANE_EYE], Click, ANY, Keys::ANY, "Hides that global lane (Sections, Signature, Key or Tempo), or shows it when it is hidden, at the press, as view.toggle_lane does.")
+        .when("In the list's part Global lanes, above the tracks; the filter leaves it whole"),
+    nothing(&[REST], Click, ANY, Keys::ANY, "the title, the headings and a global lane's name only say"),
     on(&[ANYWHERE], Wheel, ANY, Keys::ANY, "Scrolls the list by points, when it is taller than the zone.")
         .when("Not while the palette, the settings window or a menu is open"),
     on(

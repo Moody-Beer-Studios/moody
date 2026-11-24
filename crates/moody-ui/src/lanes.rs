@@ -29,6 +29,94 @@ const EDGE: f32 = 6.0;
 /// Two presses this close in time, and nearly in place, are a double click. Seconds.
 const DOUBLE_CLICK: f64 = 0.5;
 
+/// The commands that show and hide the global lanes: one by its name, and all at once.
+pub(crate) const TOGGLE_LANE: &str = "view.toggle_lane";
+pub(crate) const TOGGLE_ALL: &str = "view.toggle_global_lanes";
+
+/// One of the four global lanes above the tracks, which show and hide each on its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlobalLane {
+    Sections,
+    Signature,
+    Key,
+    Tempo,
+}
+
+impl GlobalLane {
+    /// Top to bottom.
+    pub const ALL: [GlobalLane; 4] = [GlobalLane::Sections, GlobalLane::Signature, GlobalLane::Key, GlobalLane::Tempo];
+
+    /// As the view file and `view.toggle_lane` name it.
+    pub fn name(self) -> &'static str {
+        match self {
+            GlobalLane::Sections => "sections",
+            GlobalLane::Signature => "signature",
+            GlobalLane::Key => "key",
+            GlobalLane::Tempo => "tempo",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            GlobalLane::Sections => "Sections",
+            GlobalLane::Signature => "Signature",
+            GlobalLane::Key => "Key",
+            GlobalLane::Tempo => "Tempo",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<GlobalLane> {
+        Self::ALL.into_iter().find(|lane| lane.name().eq_ignore_ascii_case(name.trim()))
+    }
+
+    fn bit(self) -> u8 {
+        1 << self as u8
+    }
+}
+
+/// Which global lanes are shown: view state of the project, beside its hidden tracks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShownLanes(u8);
+
+impl Default for ShownLanes {
+    /// Sections, Signature and Tempo; Key is hidden until it is wanted.
+    fn default() -> Self {
+        ShownLanes(GlobalLane::Sections.bit() | GlobalLane::Signature.bit() | GlobalLane::Tempo.bit())
+    }
+}
+
+impl ShownLanes {
+    pub const NONE: ShownLanes = ShownLanes(0);
+
+    pub fn has(self, lane: GlobalLane) -> bool {
+        self.0 & lane.bit() != 0
+    }
+
+    pub(crate) fn toggle(&mut self, lane: GlobalLane) {
+        self.0 ^= lane.bit();
+    }
+
+    /// The names of those shown, top to bottom, for the view file.
+    pub(crate) fn names(self) -> Vec<&'static str> {
+        GlobalLane::ALL.into_iter().filter(|lane| self.has(*lane)).map(GlobalLane::name).collect()
+    }
+
+    /// From the names of those shown; one that is not a lane is left out.
+    pub(crate) fn from_names<'a>(names: impl IntoIterator<Item = &'a str>) -> ShownLanes {
+        ShownLanes(names.into_iter().filter_map(GlobalLane::named).fold(0, |bits, lane| bits | lane.bit()))
+    }
+
+    /// How many are hidden.
+    pub fn hidden(self) -> usize {
+        GlobalLane::ALL.len() - self.0.count_ones() as usize
+    }
+}
+
+/// Whether `p` is in `lane`: never in one that is hidden, which has no height.
+fn within(lane: Rect, p: Pos2) -> bool {
+    lane.height() > 0.0 && lane.contains(p)
+}
+
 /// Something in the lanes that can be picked.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Pick {
@@ -204,7 +292,7 @@ fn mono_width(text: &str) -> f32 {
     text.chars().count() as f32 * 6.0
 }
 
-fn bpm_text(bpm: f64) -> String {
+pub(crate) fn bpm_text(bpm: f64) -> String {
     if (bpm - bpm.round()).abs() < 0.05 { format!("{bpm:.0}") } else { format!("{bpm:.1}") }
 }
 
@@ -213,15 +301,30 @@ fn hex(colour: [u8; 3]) -> String {
 }
 
 impl App {
-    /// The height of the four lanes together.
+    /// The height of the lanes shown, together.
     pub(crate) fn global_h(&self) -> f32 {
-        self.sections_h() + 2.0 * LANE_H + self.tempo_h
+        GlobalLane::ALL.into_iter().map(|lane| self.lane_h(lane)).sum()
     }
 
-    /// The height of the Sections lane: a row, and one more for every level of regions
-    /// that overlap.
-    fn sections_h(&self) -> f32 {
-        moody_model::section_rows(&self.session.project().props.sections).1 as f32 * LANE_H
+    /// How tall `lane` is: nothing while it is hidden.
+    fn lane_h(&self, lane: GlobalLane) -> f32 {
+        if !self.shown_lanes.has(lane) {
+            return 0.0;
+        }
+        match lane {
+            // A row, and one more for every level of regions that overlap.
+            GlobalLane::Sections => moody_model::section_rows(&self.session.project().props.sections).1 as f32 * LANE_H,
+            GlobalLane::Signature | GlobalLane::Key => LANE_H,
+            GlobalLane::Tempo => self.tempo_h,
+        }
+    }
+
+    /// Where `lane` is, given where the track lanes are: under those above it that are
+    /// shown. A hidden lane has no height, where the next one starts.
+    pub(crate) fn lane_rect(&self, lanes: Rect, lane: GlobalLane) -> Rect {
+        let above: f32 = GlobalLane::ALL.into_iter().take_while(|l| *l != lane).map(|l| self.lane_h(l)).sum();
+        let top = lanes.top() - self.global_h() + above;
+        Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), top + self.lane_h(lane)))
     }
 
     /// Where the ruler is, above the lanes, given where the track lanes are.
@@ -231,29 +334,98 @@ impl App {
     }
 
     pub(crate) fn sections_rect(&self, lanes: Rect) -> Rect {
-        let top = lanes.top() - self.global_h();
-        Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), top + self.sections_h()))
+        self.lane_rect(lanes, GlobalLane::Sections)
     }
 
     pub(crate) fn signatures_rect(&self, lanes: Rect) -> Rect {
-        let top = lanes.top() - self.tempo_h - 2.0 * LANE_H;
-        Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), top + LANE_H))
+        self.lane_rect(lanes, GlobalLane::Signature)
     }
 
     pub(crate) fn keys_rect(&self, lanes: Rect) -> Rect {
-        let top = lanes.top() - self.tempo_h - LANE_H;
-        Rect::from_min_max(pos2(lanes.left(), top), pos2(lanes.right(), top + LANE_H))
+        self.lane_rect(lanes, GlobalLane::Key)
     }
 
     pub(crate) fn tempo_rect(&self, lanes: Rect) -> Rect {
-        Rect::from_min_max(pos2(lanes.left(), lanes.top() - self.tempo_h), pos2(lanes.right(), lanes.top()))
+        self.lane_rect(lanes, GlobalLane::Tempo)
+    }
+
+    /// Which global lanes are shown.
+    pub fn shown_lanes(&self) -> ShownLanes {
+        self.shown_lanes
+    }
+
+    /// Shows or hides one lane. What was being typed into it is kept, and what was picked
+    /// in it let go: a hidden lane takes no keys.
+    pub(crate) fn toggle_lane(&mut self, lane: GlobalLane) {
+        self.finish_lane_edit(true);
+        self.lane.picked = None;
+        self.shown_lanes.toggle(lane);
+        self.lanes_before = None;
+        let did = if self.shown_lanes.has(lane) { "Showed" } else { "Hid" };
+        self.message = format!("{did} the {} lane", lane.title());
+    }
+
+    /// `⌃G`: hides every lane that is shown, or brings back those it hid (the default
+    /// when it hid none).
+    pub(crate) fn toggle_global_lanes(&mut self) {
+        self.finish_lane_edit(true);
+        self.lane.picked = None;
+        if self.shown_lanes == ShownLanes::NONE {
+            self.shown_lanes = self.lanes_before.take().unwrap_or_default();
+            self.message = "Showed the global lanes".into();
+        } else {
+            self.lanes_before = Some(self.shown_lanes);
+            self.shown_lanes = ShownLanes::NONE;
+            self.message = "Hid the global lanes (⌃G brings them back)".into();
+        }
+    }
+
+    /// `view.toggle_lane` with the lane by its name.
+    pub(crate) fn toggle_lane_named(&mut self, name: &str) {
+        match GlobalLane::named(name) {
+            Some(lane) => self.toggle_lane(lane),
+            None => self.message = format!("\"{name}\" is no lane: sections, signature, key or tempo"),
+        }
+    }
+
+    /// The heads of the lanes shown, left of them in the headers' column.
+    pub(crate) fn lane_heads(&self, lanes: Rect) -> Vec<(GlobalLane, Rect)> {
+        let head = |lane: Rect| {
+            Rect::from_min_max(
+                pos2(lanes.left() - crate::timeline::HEADER_W, lane.top()),
+                pos2(lanes.left() - 1.0, lane.bottom()),
+            )
+        };
+        GlobalLane::ALL.into_iter().filter(|l| self.shown_lanes.has(*l)).map(|l| (l, head(self.lane_rect(lanes, l)))).collect()
+    }
+
+    /// The eye on the head of each lane shown, which hides it: drawn while the pointer is
+    /// on that head. On a tall lane it is beside the name, at the top.
+    pub(crate) fn lane_eyes(&self, lanes: Rect) -> Vec<(GlobalLane, Rect)> {
+        let eye = |(lane, head): (GlobalLane, Rect)| {
+            let y = if head.height() >= 2.0 * LANE_H { head.top() + LANE_H / 2.0 } else { head.center().y };
+            (lane, Rect::from_center_size(pos2(head.right() - 14.0, y), vec2(20.0, 14.0)))
+        };
+        self.lane_heads(lanes).into_iter().map(eye).collect()
+    }
+
+    /// The corner above the headers, left of the ruler, while lanes are hidden: it says how
+    /// many, and a click there lists them.
+    pub(crate) fn hidden_lanes_rect(&self, lanes: Rect) -> Option<Rect> {
+        let ruler = self.ruler_rect(lanes);
+        let corner = Rect::from_min_max(
+            pos2(lanes.left() - crate::timeline::HEADER_W, ruler.top()),
+            pos2(lanes.left() - 1.0, ruler.bottom()),
+        );
+        (self.shown_lanes.hidden() > 0).then_some(corner)
     }
 
     /// The Tempo lane's header at its lower edge, where its height is dragged from.
     /// Only the header: along the lane itself a press belongs to the points near the foot.
     pub(crate) fn tempo_grip_at(&self, lanes: Rect, p: Pos2) -> bool {
         let lane = self.tempo_rect(lanes);
-        p.x < lanes.left()
+        self.shown_lanes.has(GlobalLane::Tempo)
+            && p.x < lanes.left()
             && p.x >= lanes.left() - crate::timeline::HEADER_W
             && p.y >= lane.bottom() - GRIP
             && p.y < lane.bottom()
@@ -496,11 +668,11 @@ impl App {
     ) {
         let (sections, signatures, tempo) = (self.sections_rect(lanes), self.signatures_rect(lanes), self.tempo_rect(lanes));
         let keys = self.keys_rect(lanes);
-        let inside = |p: Pos2| sections.contains(p) || signatures.contains(p) || keys.contains(p) || tempo.contains(p);
+        let inside = |p: Pos2| within(sections, p) || within(signatures, p) || within(keys, p) || within(tempo, p);
         let kind_at = |p: Pos2| match () {
-            _ if sections.contains(p) => Kind::Sections,
-            _ if signatures.contains(p) => Kind::Signatures,
-            _ if keys.contains(p) => Kind::Keys,
+            _ if within(sections, p) => Kind::Sections,
+            _ if within(signatures, p) => Kind::Signatures,
+            _ if within(keys, p) => Kind::Keys,
             _ => Kind::Tempo,
         };
         if pressed {
@@ -525,8 +697,8 @@ impl App {
                             self.lane.picked = None;
                             // The labels left of the ruler and the lanes: no zone of the timeline's takes a press there.
                             let labels = |p: &Pos2| p.x < lanes.left() && p.y < lanes.top() && !self.tempo_grip_at(lanes, *p);
-                            if over.is_some_and(|p| labels(&p)) {
-                                self.press_on(ruler::LABELS);
+                            if let Some(p) = over.filter(labels) {
+                                self.press_labels(lanes, p);
                             }
                         }
                     }
@@ -570,7 +742,7 @@ impl App {
         let icon = match (&self.lane.drag, over) {
             _ if self.lane.carry.is_some() || self.lane.key_carry.is_some() || self.lane.tempo_drag.is_some() => Some(Zone::Body),
             (Some(drag), _) => Some(drag.zone),
-            (None, Some(p)) if sections.contains(p) => self.section_at(sections, p).map(|(_, zone)| zone),
+            (None, Some(p)) if within(sections, p) => self.section_at(sections, p).map(|(_, zone)| zone),
             _ => None,
         };
         ctx.set_cursor_icon(match icon {
@@ -587,10 +759,10 @@ impl App {
         let (sections, signatures, tempo) = (self.sections_rect(lanes), self.signatures_rect(lanes), self.tempo_rect(lanes));
         let keys = self.keys_rect(lanes);
         let found = match () {
-            _ if sections.contains(p) => self.section_at(sections, p).map(|(pick, _)| pick),
-            _ if signatures.contains(p) => self.signature_at(signatures, p),
-            _ if keys.contains(p) => self.key_at(keys, p),
-            _ if tempo.contains(p) => self.tempo_at(tempo, p),
+            _ if within(sections, p) => self.section_at(sections, p).map(|(pick, _)| pick),
+            _ if within(signatures, p) => self.signature_at(signatures, p),
+            _ if within(keys, p) => self.key_at(keys, p),
+            _ if within(tempo, p) => self.tempo_at(tempo, p),
             _ => return None,
         };
         self.lane.picked = found;
@@ -605,13 +777,27 @@ impl App {
                 let at = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
                 self.act("cursor.set", json!({ "seconds": at }));
                 match () {
-                    _ if sections.contains(p) => Target::SectionsLane,
-                    _ if signatures.contains(p) => Target::SignatureLane,
-                    _ if keys.contains(p) => Target::KeyLane,
+                    _ if within(sections, p) => Target::SectionsLane,
+                    _ if within(signatures, p) => Target::SignatureLane,
+                    _ if within(keys, p) => Target::KeyLane,
                     _ => Target::TempoLane,
                 }
             }
         })
+    }
+
+    /// A press on the labels left of the ruler and the lanes: the eye of a lane's head
+    /// hides it, the corner that says how many are hidden lists them; the rest only reads.
+    fn press_labels(&mut self, lanes: Rect, p: Pos2) {
+        if let Some((lane, _)) = self.lane_eyes(lanes).into_iter().find(|(_, eye)| eye.contains(p)) {
+            self.did(ruler::LANE_EYE, Gesture::Click);
+            self.toggle_lane(lane);
+        } else if let Some(corner) = self.hidden_lanes_rect(lanes).filter(|r| r.contains(p)) {
+            self.did(ruler::HIDDEN_LANES, Gesture::Click);
+            self.open_context_on(pos2(corner.left() + 4.0, corner.bottom() + 2.0), Target::GlobalLanes);
+        } else {
+            self.press_on(ruler::LABELS);
+        }
     }
 
     fn press_lane(&mut self, lanes: Rect, p: Pos2, kind: Kind, snap: bool, alt: bool, now: f64) {
@@ -1126,19 +1312,27 @@ impl App {
     }
 
     /// Draws the four lanes and their labels in the header column.
-    pub(crate) fn draw_lanes(&self, painter: &Painter, rect: Rect, lanes: Rect) {
+    pub(crate) fn draw_lanes(&self, painter: &Painter, rect: Rect, lanes: Rect, over: Option<Pos2>) {
         let theme = &self.theme;
         let (sections, signatures, tempo_lane) = (self.sections_rect(lanes), self.signatures_rect(lanes), self.tempo_rect(lanes));
         let keys = self.keys_rect(lanes);
         let both = Rect::from_min_max(sections.min, tempo_lane.max);
         let clip = painter.with_clip_rect(both);
         let head = painter.with_clip_rect(Rect::from_min_max(pos2(rect.left(), both.top()), pos2(lanes.left(), both.bottom())));
-        for (lane, name) in [(sections, "Sections"), (signatures, "Signature"), (keys, "Key"), (tempo_lane, "Tempo")] {
-            let header = Rect::from_min_max(pos2(rect.left(), lane.top()), pos2(lanes.left() - 1.0, lane.bottom()));
+        let eyes = self.lane_eyes(lanes);
+        for ((which, header), (_, eye)) in self.lane_heads(lanes).into_iter().zip(eyes) {
+            let lane = self.lane_rect(lanes, which);
             head.rect_filled(header, 0.0, theme.panel);
             // A tall lane has its name at the top, where the eye starts; the others in the middle.
             let y = if lane.height() >= 2.0 * LANE_H { lane.top() + LANE_H / 2.0 } else { lane.center().y };
-            head.text(pos2(rect.left() + 8.0, y), Align2::LEFT_CENTER, name, FontId::proportional(10.0), theme.dim);
+            head.text(pos2(rect.left() + 8.0, y), Align2::LEFT_CENTER, which.title(), FontId::proportional(10.0), theme.dim);
+            // The eye that hides it, while the pointer is on its head.
+            if over.is_some_and(|p| header.contains(p)) {
+                if over.is_some_and(|p| eye.contains(p)) {
+                    head.rect_filled(eye, 3.0, theme.button_hover);
+                }
+                crate::widgets::Icon::Eye.draw(&head, eye.center(), 12.0, theme.dim);
+            }
             clip.rect_filled(lane, 0.0, theme.lane);
             clip.line_segment(
                 [pos2(rect.left(), lane.bottom()), pos2(rect.right(), lane.bottom())],
@@ -1146,6 +1340,15 @@ impl App {
             );
         }
         painter.line_segment([pos2(rect.left(), both.top()), pos2(rect.right(), both.top())], Stroke::new(1.0, theme.line));
+        // The corner above the headers says how many lanes are hidden.
+        if let Some(corner) = self.hidden_lanes_rect(lanes) {
+            let n = self.shown_lanes.hidden();
+            let says = format!("{n} global lane{} hidden ▾", if n == 1 { "" } else { "s" });
+            let lit = over.is_some_and(|p| corner.contains(p));
+            let at = pos2(corner.left() + 8.0, corner.center().y);
+            let ink = if lit { theme.text } else { theme.dim };
+            painter.with_clip_rect(corner).text(at, Align2::LEFT_CENTER, says, FontId::proportional(10.0), ink);
+        }
 
         // Bar lines, as far apart as they are in the tracks below.
         let tempo = self.tempo();

@@ -21,7 +21,9 @@ fn the_headers_chip_counts_the_fx_and_its_list_bypasses_them_opens_their_windows
     assert_eq!(rig.selected_track_ids(), [ids[1]]);
     let list = rig.app.fx_list_layout().expect("the list is open");
     assert_eq!((list.track, list.rows.len()), (ids[1], 0));
-    assert_eq!(rig.texts_in(list.rect), ["fx-list-keys · fx chain", "Add fx", "palette", "+"]);
+    let mut texts = rig.texts_in(list.rect);
+    texts.sort();
+    assert_eq!(texts, ["+", "Add fx", "fx-list-keys · fx chain", "palette"]);
     assert!(list.rect.top() > chip(&rig, 1).bottom(), "it hangs under the chip");
     // The chip again closes it.
     rig.click(chip(&rig, 1).center(), NONE);

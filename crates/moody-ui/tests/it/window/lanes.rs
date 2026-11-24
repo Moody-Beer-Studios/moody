@@ -1,6 +1,7 @@
 //! The global lanes and the ruler: sections, markers, signatures, tempo and the range.
 
 use super::*;
+use moody_ui::GlobalLane;
 
 #[test]
 fn bar_steps_and_the_ruler_follow_a_new_tempo() {
@@ -758,7 +759,9 @@ fn a_value_in_a_lane_opens_selected_so_typing_replaces_it_and_an_arrow_keeps_it(
 
 #[test]
 fn the_four_global_lanes_sit_under_the_ruler_in_order_and_the_tracks_start_below_them() {
-    let rig = Rig::new("lanes-order");
+    let mut rig = Rig::new("lanes-order");
+    assert!(!rig.app.shown_lanes().has(GlobalLane::Key), "Key is hidden until it is wanted");
+    show_key_lane(&mut rig);
     let l = rig.app.layout();
     assert_eq!((l.ruler.bottom(), l.sections.bottom()), (l.sections.top(), l.signatures.top()));
     assert_eq!((l.signatures.bottom(), l.keys.bottom(), l.tempo.bottom()), (l.keys.top(), l.tempo.top(), l.lanes.top()));
@@ -923,6 +926,12 @@ fn a_right_click_on_the_empty_signature_lane_and_on_the_empty_tempo_lane_give_th
     rig.key(Key::Escape, NONE);
 }
 
+/// Shows the Key lane, hidden by default, from the palette.
+fn show_key_lane(rig: &mut Rig) {
+    rig.palette("Show or hide a global lane", &["key"]);
+    assert!(rig.app.shown_lanes().has(GlobalLane::Key));
+}
+
 /// The key changes as "bar name", bars counted from 1.
 fn keys(rig: &Rig) -> Vec<String> {
     let project = rig.app.session().project();
@@ -932,6 +941,7 @@ fn keys(rig: &Rig) -> Vec<String> {
 #[test]
 fn a_double_click_in_the_key_lane_adds_or_edits_a_key_change_typed_as_root_and_scale() {
     let mut rig = Rig::new("key-edit");
+    show_key_lane(&mut rig);
     // Bars are 120 points wide: the third begins at 240.
     rig.double_click(rig.in_keys(240.0 + 30.0));
     assert_eq!(rig.app.lane_text(), Some("C Major"), "one to start from");
@@ -972,6 +982,7 @@ fn a_double_click_in_the_key_lane_adds_or_edits_a_key_change_typed_as_root_and_s
 #[test]
 fn a_key_change_is_carried_to_another_bar_copied_with_alt_and_removed_with_backspace() {
     let mut rig = Rig::new("key-carry");
+    show_key_lane(&mut rig);
     for (root, bar) in [("A", 1), ("E", 4)] {
         rig.app.session_mut().run("key.set", serde_json::json!({ "root": root, "scale": "minor", "at_bar": bar })).unwrap();
     }
@@ -991,4 +1002,138 @@ fn a_key_change_is_carried_to_another_bar_copied_with_alt_and_removed_with_backs
     rig.click(rig.in_keys(605.0), NONE);
     rig.key(Key::Backspace, NONE);
     assert_eq!(keys(&rig), ["1 A Minor"]);
+}
+
+/// The names of the global lanes shown.
+fn shown_lanes(rig: &Rig) -> Vec<&'static str> {
+    GlobalLane::ALL.into_iter().filter(|lane| rig.app.shown_lanes().has(*lane)).map(GlobalLane::title).collect()
+}
+
+/// The names written in the header column left of the global lanes, top to bottom.
+fn lane_labels(rig: &Rig) -> Vec<String> {
+    let l = rig.app.layout();
+    let column = egui::Rect::from_min_max(pos2(0.0, l.ruler.bottom()), pos2(l.lanes.left() - 1.0, l.lanes.top() - 1.0));
+    rig.texts_in(column)
+}
+
+#[test]
+fn each_global_lane_hides_on_its_own_and_control_g_hides_them_all_and_brings_back_those_shown() {
+    let mut rig = with_signature_and_tempo("lanes-hiding");
+    assert_eq!(shown_lanes(&rig), ["Sections", "Signature", "Tempo"]);
+    assert_eq!(lane_labels(&rig), ["Sections", "Signature", "Tempo"]);
+    assert_eq!(rig.app.layout().keys.height(), 0.0, "a hidden lane has no height");
+    let corner = rig.app.layout().hidden_lanes.expect("the corner says a lane is hidden");
+    assert_eq!(rig.texts_in(corner), ["1 global lane hidden ▾"]);
+
+    // ⌃G hides them all: the tracks start under the ruler, their headers with them.
+    let undo = rig.undo_title();
+    rig.key(Key::G, CTRL);
+    let l = rig.app.layout();
+    assert_eq!(shown_lanes(&rig), [] as [&str; 0]);
+    assert_eq!(l.lanes.top(), l.ruler.bottom());
+    assert_eq!(rig.head(0).rect.top(), rig.at(0.0, 0, 0.0).y, "the header lines up with its lane");
+    assert!(lane_labels(&rig).is_empty());
+    assert_eq!(rig.texts_in(l.hidden_lanes.unwrap()), ["4 global lanes hidden ▾"]);
+    assert_eq!(rig.undo_title(), undo, "a change of the view, no undo step");
+    // ⌃G again brings back those it hid.
+    rig.key(Key::G, CTRL);
+    assert_eq!(shown_lanes(&rig), ["Sections", "Signature", "Tempo"]);
+
+    // One lane by its name from the palette: the lanes under it move up.
+    let tempo_top = rig.app.layout().tempo.top();
+    rig.palette("Show or hide a global lane", &["signature"]);
+    assert_eq!(shown_lanes(&rig), ["Sections", "Tempo"]);
+    let l = rig.app.layout();
+    assert_eq!((l.tempo.top(), l.sections.bottom()), (tempo_top - 20.0, l.tempo.top()));
+    assert_eq!(lane_labels(&rig), ["Sections", "Tempo"]);
+    assert_eq!(rig.head(0).rect.top(), rig.at(0.0, 0, 0.0).y);
+    // A press where the Signature lane was is one in the Tempo lane now.
+    rig.double_click(pos2(l.lanes.left() + 270.0, l.tempo.top() + 6.0));
+    assert_eq!(rig.tempo().points().len(), 3, "a tempo point was added, no signature field opened");
+    assert_eq!(rig.app.lane_text(), None);
+    rig.key(Key::G, CTRL);
+    rig.key(Key::G, CTRL);
+    assert_eq!(shown_lanes(&rig), ["Sections", "Tempo"], "⌃G brings back what was shown, not the default");
+    // Hidden and shown again with ⌃G gone round: it remembers only until a lane is toggled.
+    rig.key(Key::G, CTRL);
+    rig.palette("Show or hide a global lane", &["key"]);
+    assert_eq!(shown_lanes(&rig), ["Key"]);
+    rig.key(Key::G, CTRL);
+    rig.key(Key::G, CTRL);
+    assert_eq!(shown_lanes(&rig), ["Key"]);
+}
+
+#[test]
+fn the_eye_on_a_lanes_label_the_right_click_on_the_labels_and_the_corner_show_and_hide_lanes() {
+    let mut rig = Rig::new("lanes-eyes");
+    // The eye on the Tempo lane's label hides it.
+    let eye = |rig: &Rig, lane: GlobalLane| rig.app.layout().lane_eyes.into_iter().find(|(l, _)| *l == lane).map(|(_, r)| r);
+    let tempo = eye(&rig, GlobalLane::Tempo).expect("the Tempo lane has an eye");
+    rig.move_to(tempo.center(), NONE);
+    rig.click(tempo.center(), NONE);
+    assert_eq!(shown_lanes(&rig), ["Sections", "Signature"]);
+    assert!(eye(&rig, GlobalLane::Tempo).is_none());
+
+    // A right click on the labels lists the four with ticks, and ⌃G.
+    let sections = rig.app.layout().sections;
+    rig.right_click(pos2(sections.left() - 100.0, sections.center().y), NONE);
+    assert_eq!(rig.menu_ids(), ["view.toggle_lane"; 4].into_iter().chain(["view.toggle_global_lanes"]).collect::<Vec<_>>());
+    let lines: Vec<_> = (rig.app.context_menu().unwrap().into_iter())
+        .filter_map(|line| match line {
+            moody_ui::MenuItem::Action { title, shortcut, .. } => Some((title, shortcut)),
+            moody_ui::MenuItem::Separator => None,
+        })
+        .collect();
+    let line = |title: &str, key: Option<&str>| (title.to_string(), key.map(str::to_string));
+    let ticked = ["✓ Sections", "✓ Signature", "Key", "Tempo"].map(|title| line(title, None));
+    assert_eq!(lines, [ticked.as_slice(), &[line("Hide all global lanes", Some("⌃G"))]].concat());
+    rig.choose("Key");
+    assert_eq!(shown_lanes(&rig), ["Sections", "Signature", "Key"]);
+    assert!(rig.app.context_menu().is_none());
+
+    // The corner above the headers says how many are hidden; a click there lists them too.
+    let corner = rig.app.layout().hidden_lanes.expect("a lane is hidden");
+    assert_eq!(rig.texts_in(corner), ["1 global lane hidden ▾"]);
+    rig.click(corner.center(), NONE);
+    assert!(rig.app.context_menu_rect().unwrap().top() >= corner.bottom(), "the list hangs under the corner");
+    rig.choose("Tempo");
+    assert_eq!(shown_lanes(&rig), ["Sections", "Signature", "Key", "Tempo"]);
+    assert!(rig.app.layout().hidden_lanes.is_none(), "nothing hidden, nothing said");
+    // ⌃G hides all; the list then offers to show them.
+    rig.key(Key::G, CTRL);
+    rig.click(rig.app.layout().hidden_lanes.unwrap().center(), NONE);
+    rig.choose("Show the global lanes");
+    assert_eq!(shown_lanes(&rig), ["Sections", "Signature", "Key", "Tempo"]);
+}
+
+#[test]
+fn a_hidden_lanes_signature_and_tempo_changes_are_written_beside_their_bar_in_the_ruler() {
+    let mut rig = with_signature_and_tempo("lanes-ruler-marks");
+    let ruler = |rig: &Rig| rig.texts_in(rig.app.layout().ruler);
+    assert!(!ruler(&rig).iter().any(|text| text.contains("3/4")), "{:?}", ruler(&rig));
+    rig.palette("Show or hide a global lane", &["signature"]);
+    // The signature at bar 3; the tempo point at bar 5 is in its own lane still.
+    let marks = ruler(&rig);
+    assert!(marks.contains(&"3/4".to_string()), "{marks:?}");
+    assert!(!marks.iter().any(|text| text.contains("♩")), "{marks:?}");
+    rig.key(Key::G, CTRL);
+    let marks = ruler(&rig);
+    assert!(marks.contains(&"3/4".to_string()) && marks.contains(&"♩60".to_string()), "{marks:?}");
+    // Beside the bar's number, after it.
+    let texts = rig.texts();
+    let at = |want: &str| texts.iter().find(|(r, text)| text == want && rig.app.layout().ruler.contains_rect(*r)).unwrap().0;
+    assert!(at("3/4").left() > at("3").right() && (at("3/4").center().y - at("3").center().y).abs() < 3.0);
+}
+
+#[test]
+fn which_global_lanes_are_shown_is_kept_with_the_view() {
+    let mut rig = Rig::new("lanes-kept");
+    rig.wait(1.5);
+    let store = rig.app.store().expect("the project is kept").clone();
+    rig.palette("Show or hide a global lane", &["sections"]);
+    rig.palette("Show or hide a global lane", &["key"]);
+    rig.wait(1.5);
+    drop(rig);
+    let reopened = Rig::open("lanes-kept", vec![store.dir().to_path_buf()]);
+    assert_eq!(shown_lanes(&reopened), ["Signature", "Key", "Tempo"]);
 }

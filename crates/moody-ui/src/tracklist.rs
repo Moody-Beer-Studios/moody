@@ -92,6 +92,9 @@ pub struct TrackListLayout {
     pub chips: Vec<(TrackListChip, String, Rect)>,
     /// The field that narrows the rows to the tracks whose name has what is typed.
     pub filter: Rect,
+    /// The line over the global lanes, and a row for each with its eye, shown or not.
+    pub lanes_heading: Rect,
+    pub lanes: Vec<(crate::lanes::GlobalLane, Rect, Rect)>,
     /// The line over the rows: "Track", and the eye's column.
     pub heading: Rect,
     /// A row for every track of the project, in the order of the tree; while the filter
@@ -154,7 +157,15 @@ impl App {
             x += w + CHIP_GAP;
         }
         let filter = Rect::from_min_max(pos2(left, y + CHIP_H + PAD), pos2(right, y + CHIP_H + PAD + FIELD_H));
-        let heading = Rect::from_min_size(pos2(rect.left(), filter.bottom() + PAD), vec2(rect.width(), HEAD_H));
+        let lanes_heading = Rect::from_min_size(pos2(rect.left(), filter.bottom() + PAD), vec2(rect.width(), HEAD_H));
+        let lane_row = |n: usize| {
+            Rect::from_min_size(pos2(rect.left(), lanes_heading.bottom() + n as f32 * ROW_H), vec2(rect.width(), ROW_H))
+        };
+        let eye_of = |row: Rect| Rect::from_center_size(pos2(right - EYE.x * 0.5, row.center().y), EYE);
+        let lanes: Vec<_> = (crate::lanes::GlobalLane::ALL.into_iter().enumerate())
+            .map(|(n, lane)| (lane, lane_row(n), eye_of(lane_row(n))))
+            .collect();
+        let heading = Rect::from_min_size(pos2(rect.left(), lane_row(lanes.len()).top()), vec2(rect.width(), HEAD_H));
         let project = self.session.project();
         let out: BTreeSet<TrackId> = self.session.view().hidden_tracks(project).iter().map(|t| t.id).collect();
         let mut y = heading.bottom();
@@ -171,7 +182,7 @@ impl App {
         if rows.is_empty() && !self.track_list.filter.is_empty() {
             y += ROW_H;
         }
-        Some(TrackListLayout { rect, title, chips, filter, heading, rows, height: y + PAD - top })
+        Some(TrackListLayout { rect, title, chips, filter, lanes_heading, lanes, heading, rows, height: y + PAD - top })
     }
 
     /// The left zone, while the track list is shown: takes its pointer and draws it.
@@ -234,6 +245,9 @@ impl App {
                     }
                 }
             }
+        } else if let Some((lane, _, _)) = layout.lanes.iter().find(|(_, _, eye)| eye.contains(p)) {
+            self.did(places::LANE_EYE, Kind::Click);
+            self.toggle_lane(*lane);
         } else if layout.filter.contains(p) {
             self.did(places::FILTER, Kind::Click);
             self.track_list.filtering = true;
@@ -349,13 +363,30 @@ impl App {
             let clip = painter.with_clip_rect(field.shrink(1.0).intersect(rect));
             self.track_list.filter.paint(&clip, at, font.clone(), t.text, caret, t.selection());
         }
-        // The heading over the rows, with the eye's column.
-        let head = layout.heading;
-        painter.hline(head.x_range(), head.top(), Stroke::new(1.0, t.line));
+        // The headings, over the global lanes and over the tracks with the eye's column.
         let small = FontId::proportional(10.0);
-        painter.text(pos2(head.left() + 10.0, head.center().y), Align2::LEFT_CENTER, "TRACK", small, t.faint);
         let eye_x = rect.right() - PAD - EYE.x * 0.5;
-        Icon::Eye.draw(&painter, pos2(eye_x, head.center().y), 12.0, t.faint);
+        for (head, says) in [(layout.lanes_heading, "GLOBAL LANES"), (layout.heading, "TRACK")] {
+            painter.hline(head.x_range(), head.top(), Stroke::new(1.0, t.line));
+            painter.text(pos2(head.left() + 10.0, head.center().y), Align2::LEFT_CENTER, says, small.clone(), t.faint);
+            Icon::Eye.draw(&painter, pos2(eye_x, head.center().y), 12.0, t.faint);
+        }
+        let head = layout.heading;
+        // The global lanes: a quiet bar where a track has its colour, faint while hidden.
+        let shown_lanes = self.shown_lanes();
+        for (lane, row, eye) in &layout.lanes {
+            let shown = shown_lanes.has(*lane);
+            let bar = Rect::from_center_size(pos2(row.left() + 12.0, row.center().y), vec2(4.0, 14.0));
+            painter.rect_filled(bar, 2.0, if shown { t.dim } else { t.line });
+            let ink = if shown { t.text } else { t.faint };
+            let at = pos2(bar.right() + 8.0, row.center().y);
+            painter.text(at, Align2::LEFT_CENTER, lane.title(), FontId::proportional(12.0), ink);
+            if over(*eye) {
+                painter.rect_filled(*eye, 4.0, t.button_hover);
+            }
+            let (icon, ink) = if shown { (Icon::Eye, t.dim) } else { (Icon::EyeOff, t.faint) };
+            icon.draw(&painter, eye.center(), 14.0, ink);
+        }
         // The rows: the colour, the name set in by its depth, faint when out of sight, the eye.
         let flat = project.tracks_flat();
         for row in &layout.rows {

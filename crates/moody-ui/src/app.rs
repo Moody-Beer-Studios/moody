@@ -457,6 +457,9 @@ pub struct App {
     pub(crate) track_h: f32,
     /// The height of the Tempo lane, which is dragged. View state like the track heights.
     pub(crate) tempo_h: f32,
+    /// Which global lanes are shown, and those `⌃G` hid, which it brings back. View state.
+    pub(crate) shown_lanes: crate::lanes::ShownLanes,
+    pub(crate) lanes_before: Option<crate::lanes::ShownLanes>,
     /// What the lower zone shows, if it is open, and how tall it is. View state.
     pub(crate) lower: Option<Lower>,
     pub(crate) lower_h: f32,
@@ -607,6 +610,8 @@ impl App {
             pan_click: Default::default(),
             tempo_grip_click: None,
             tempo_h: crate::lanes::TEMPO_H,
+            shown_lanes: Default::default(),
+            lanes_before: None,
             lower: None,
             lower_h: LOWER_H,
             out: Default::default(),
@@ -1704,6 +1709,7 @@ impl App {
             self.scroll_y = view.scroll_y as f32;
             self.track_h = view.track_h as f32;
             self.tempo_h = view.tempo_h as f32;
+            (self.shown_lanes, self.lanes_before) = (view.lanes, None);
             self.out.restore(&view.windows);
             self.lower = Lower::named(&view.lower).filter(|lower| self.out.of(*lower).is_none());
             self.lower_h = view.lower_h as f32;
@@ -1737,6 +1743,7 @@ impl App {
             scroll_y: self.scroll_y as f64,
             track_h: self.track_h as f64,
             tempo_h: self.tempo_h as f64,
+            lanes: self.shown_lanes,
             lower: self.lower.map_or("", Lower::name).to_string(),
             lower_h: self.lower_h as f64,
             windows: self.out.kept(),
@@ -2096,6 +2103,8 @@ impl App {
             "view.toggle_mixer" => self.toggle_lower(Lower::Mixer),
             crate::inspector::COMMAND => self.toggle_left(crate::inspector::Left::Inspector),
             crate::tracklist::COMMAND => self.toggle_left(crate::inspector::Left::Tracks),
+            crate::lanes::TOGGLE_LANE => self.toggle_lane_named(args["lane"].as_str().unwrap_or_default()),
+            crate::lanes::TOGGLE_ALL => self.toggle_global_lanes(),
             crate::properties::PROPERTIES => self.properties_command(args["open"].as_bool().unwrap_or(false)),
             crate::commands::SHOW_PATH => self.mixer_shows("path"),
             crate::commands::MIXER_SHOWS => self.mixer_shows(args["what"].as_str().unwrap_or_default()),
@@ -3097,6 +3106,11 @@ pub struct Layout {
     pub signatures: egui::Rect,
     pub keys: egui::Rect,
     pub tempo: egui::Rect,
+    /// A hidden lane has no height. The eye on the label of each lane shown, which hides it,
+    /// drawn while the pointer is on the label.
+    pub lane_eyes: Vec<(crate::lanes::GlobalLane, egui::Rect)>,
+    /// The corner above the headers that says how many lanes are hidden, while any are.
+    pub hidden_lanes: Option<egui::Rect>,
     /// Points per second.
     pub pps: f64,
     /// The buttons of the nine tools in the top bar, in the tools' order.
@@ -3182,6 +3196,8 @@ impl App {
             signatures: self.signatures_rect(self.lanes),
             keys: self.keys_rect(self.lanes),
             tempo: self.tempo_rect(self.lanes),
+            lane_eyes: self.lane_eyes(self.lanes),
+            hidden_lanes: self.hidden_lanes_rect(self.lanes),
             pps: self.pps,
             scroll_t: self.scroll_t,
             scroll_y: self.scroll_y,

@@ -12,6 +12,8 @@ use moody_model::{AutoId, FxId, ItemId, LaneId, SectionId, SendId};
 use serde_json::{Value, json};
 
 const ROW_H: f32 = 24.0;
+/// What a line that is ticked begins with; its title is drawn after a column for it.
+const TICK: &str = "✓ ";
 const SEPARATOR_H: f32 = 9.0;
 const PAD: f32 = 4.0;
 const MIN_WIDTH: f32 = 200.0;
@@ -55,6 +57,9 @@ pub(crate) enum Target {
     Automation(AutoId),
     /// The foot of the track list (T-10).
     Foot,
+    /// The labels of the global lanes, and the corner above the headers: the four lanes
+    /// with ticks.
+    GlobalLanes,
 }
 
 const ITEM: &[&str] = &[
@@ -238,6 +243,8 @@ const STRIP: &[&str] = &[
 ];
 /// The foot of the track list, while tracks are hidden or a set is shown.
 const FOOT: &[&str] = &["track.show_all", "track.show", "-", "set.recall", "set.update", "set.save"];
+/// After a line per lane, which `context_lines` puts first.
+const GLOBAL_LANES: &[&str] = &[crate::lanes::TOGGLE_ALL];
 const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output"];
 const FX: &[&str] = &[crate::mixer::OPEN_WINDOW, "-", "fx.toggle_bypass", "-", "fx.remove"];
 const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
@@ -280,6 +287,7 @@ pub(crate) const LISTS: &[&[&str]] = &[
     SEND,
     AUTOMATION,
     FOOT,
+    GLOBAL_LANES,
 ];
 
 impl Target {
@@ -308,6 +316,7 @@ impl Target {
             Target::Send(_) => SEND,
             Target::Automation(_) => AUTOMATION,
             Target::Foot => FOOT,
+            Target::GlobalLanes => GLOBAL_LANES,
         }
     }
 
@@ -347,6 +356,9 @@ impl App {
         let given = menu.target.given();
         let entries = self.entries();
         let mut lines: Vec<(MenuItem, Value)> = Vec::new();
+        if menu.target == Target::GlobalLanes {
+            lines = self.lane_lines();
+        }
         for id in menu.target.list() {
             if *id == "-" {
                 // Never first, and never two in a row.
@@ -372,6 +384,28 @@ impl App {
         while lines.last().is_some_and(|(item, _)| *item == MenuItem::Separator) {
             lines.pop();
         }
+        // `⌃G` says what it will do.
+        let any = crate::lanes::GlobalLane::ALL.into_iter().any(|lane| self.shown_lanes().has(lane));
+        for (item, _) in &mut lines {
+            if let MenuItem::Action { id: crate::lanes::TOGGLE_ALL, title, .. } = item {
+                *title = if any { "Hide all global lanes" } else { "Show the global lanes" }.into();
+            }
+        }
+        lines
+    }
+
+    /// A line per global lane, ticked while it is shown, that shows or hides it; then the
+    /// line of `⌃G`, said as what it will do.
+    fn lane_lines(&self) -> Vec<(MenuItem, Value)> {
+        let shown = self.shown_lanes();
+        let line = |lane: crate::lanes::GlobalLane| {
+            // The tick is drawn in a column of its own (`TICK`).
+            let title = if shown.has(lane) { format!("{TICK}{}", lane.title()) } else { lane.title().to_string() };
+            let item = MenuItem::Action { id: crate::lanes::TOGGLE_LANE, title, shortcut: None, enabled: true };
+            (item, json!({ "lane": lane.name() }))
+        };
+        let mut lines: Vec<_> = crate::lanes::GlobalLane::ALL.into_iter().map(line).collect();
+        lines.push((MenuItem::Separator, Value::Null));
         lines
     }
 
@@ -418,6 +452,13 @@ impl App {
             let secs = app.place_near(at(app), snap, &app.snap_points(false, false));
             app.act("cursor.set", json!({ "seconds": secs }));
         };
+        // The labels of the global lanes and the corner above the headers: the lanes.
+        let heads =
+            Rect::from_min_max(pos2(lanes.left() - crate::timeline::HEADER_W, window.top()), pos2(lanes.left(), lanes.top()));
+        if heads.contains(p) && p.x < lanes.left() && p.y < lanes.top() {
+            self.did(places::ON_LANE_HEADS, Kind::Right);
+            return Some(Target::GlobalLanes);
+        }
         if self.ruler_rect(lanes).contains(p) {
             self.did(places::ON_RULER, Kind::Right);
             place(self);
@@ -615,12 +656,24 @@ impl App {
                     let y = row.center().y;
                     painter.line_segment([pos2(row.left() + 8.0, y), pos2(row.right() - 8.0, y)], Stroke::new(1.0, t.line));
                 }
-                MenuItem::Action { title, shortcut, enabled, .. } => {
+                MenuItem::Action { id, title, shortcut, enabled } => {
                     if menu.selected == Some(n) && *enabled {
                         painter.rect_filled(row.shrink2(vec2(PAD, 1.0)), 4.0, t.line);
                     }
                     let (text, dim) = if *enabled { (t.text, t.dim) } else { (t.faint, t.faint) };
-                    painter.text(pos2(row.left() + 14.0, row.center().y), Align2::LEFT_CENTER, title, body.clone(), text);
+                    let (mut x, y) = (row.left() + 14.0, row.center().y);
+                    // The lines of the lanes keep a column for the tick, ticked or not.
+                    let title = match (*id == crate::lanes::TOGGLE_LANE, title.strip_prefix(TICK)) {
+                        (true, ticked) => {
+                            if ticked.is_some() {
+                                painter.text(pos2(x, y), Align2::LEFT_CENTER, "✓", body.clone(), text);
+                            }
+                            x += 16.0;
+                            ticked.unwrap_or(title)
+                        }
+                        (false, _) => title.as_str(),
+                    };
+                    painter.text(pos2(x, y), Align2::LEFT_CENTER, title, body.clone(), text);
                     if let Some(key) = shortcut {
                         painter.text(pos2(row.right() - 14.0, row.center().y), Align2::RIGHT_CENTER, key, small.clone(), dim);
                     }

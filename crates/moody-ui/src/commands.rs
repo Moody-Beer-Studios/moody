@@ -46,6 +46,7 @@ const MIXER_SHOWS_PARAMS: &[Param] = &[Param::text(
 )];
 
 /// The mixer or the Editor: the palette offers the two (`App::choices`).
+const LANE_PARAMS: &[Param] = &[Param::text("lane", "\"sections\", \"signature\", \"key\" or \"tempo\"", None)];
 const PANEL_PARAMS: &[Param] = &[Param::text("panel", "\"mixer\" or \"editor\"", None)];
 
 /// The path of the tracks selected, as a line of a track's and a strip's menu.
@@ -197,6 +198,18 @@ pub(crate) const COMMANDS: &[Command] = &[
         crate::tracklist::COMMAND,
         "Show or hide the track list",
         "left zone, hidden tracks, show tracks, hide tracks, visibility, eye, sets, track visibility, tree",
+    ),
+    Command {
+        id: crate::lanes::TOGGLE_LANE,
+        title: "Show or hide a global lane",
+        also: "sections, signature, key, tempo, global lanes, global tracks, ruler lanes, hide lane, show lane, metre, time signature",
+        params: LANE_PARAMS,
+        listed: true,
+    },
+    command(
+        crate::lanes::TOGGLE_ALL,
+        "Hide or show the global lanes",
+        "all global lanes, global tracks, sections, signature, key, tempo, ruler lanes, more room",
     ),
     command("view.toggle_editor", "Show or hide the editor", "piano roll, drum grid, midi editor, notes, edit notes, lower zone"),
     Command {

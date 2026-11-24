@@ -72,6 +72,7 @@ pub use fxview::loudness_reset;
 pub use gestures::{Listed, listed};
 pub use import::Ghost;
 pub use inspector::InspectorLayout;
+pub use lanes::{GlobalLane, ShownLanes};
 pub use mediapanel::{MediaLayout, MediaRow, State as MediaState};
 pub use menu::{APP, HELP, IN_PLACE, Menu, MenuItem};
 pub use meter::MeterReading;
