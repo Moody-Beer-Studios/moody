@@ -149,6 +149,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("transport.capture", "Capture what was played", "capture, retrieve, wasn't recording, last minutes, buffer, take"),
     command("transport.stop_and_return", "Stop the other way from Space", "return, go back, stop, stay"),
     command("transport.toggle_loop", "Loop the range", "repeat, cycle, loop playback"),
+    command(crate::topbar::PRE_ROLL, "Pre-roll on or off", "count in, lead in, bars before recording, preroll"),
     command("project.new", "New project", "new idea, start, fresh, blank, empty, song"),
     Command { id: "project.open", title: "Open…", also: "open project, load, song, folder", params: OPEN_PARAMS, listed: true },
     Command {

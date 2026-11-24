@@ -56,6 +56,7 @@ mod settingswindow;
 mod takes;
 mod theme;
 mod timeline;
+mod topbar;
 mod tracklist;
 mod viewfile;
 mod visibility;
@@ -83,6 +84,7 @@ pub use scroll::{Axis, scrolled_views};
 pub use settings::render_settle;
 pub use settingswindow::{Place, PlaceTab, SettingsLayout, SettingsRow};
 pub use timeline::{AutoRowLayout, HeaderLayout};
+pub use topbar::{BarLayout, GaveWay};
 pub use tracklist::{TrackListChip, TrackListLayout, TrackListRow};
 
 use eframe::egui;
@@ -90,7 +92,10 @@ use eframe::egui;
 /// Opens the window and runs until it is closed.
 pub fn run(options: Options) -> Result<(), String> {
     let native = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1440.0, 900.0]).with_title("Moody"),
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1440.0, 900.0])
+            .with_min_inner_size(topbar::LEAST_WINDOW)
+            .with_title("Moody"),
         ..Default::default()
     };
     let create = move |cc: &eframe::CreationContext<'_>| {

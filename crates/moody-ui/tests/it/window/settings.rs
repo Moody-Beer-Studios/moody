@@ -179,7 +179,7 @@ fn the_search_of_the_settings_window_wants_every_word_as_it_is_typed_and_ranks_n
     rig.key(Key::Backspace, CMD);
     rig.text("roll");
     let keys = found_in(&rig, "Keys");
-    assert_eq!(keys.first(), Some(&"view.toggle_editor"), "the piano roll, by another name: {keys:?}");
+    assert_eq!(keys[..2], ["transport.toggle_pre_roll", "view.toggle_editor"], "pre-roll, then the piano roll by another name");
     assert_eq!(found_in(&rig, "Recording"), ["pre_roll_bars", "post_roll"]);
     rig.key(Key::Backspace, CMD);
     rig.text("mute");

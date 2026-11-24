@@ -5,7 +5,7 @@
 //! The projects have no place of their own: the recent ones are a list of choices of the
 //! palette, and *Open…* is the system's chooser.
 
-use super::Kind::{Click, Escape, Hover, Right, Wheel};
+use super::Kind::{Click, Double, Escape, Hover, Right, Wheel};
 use super::{CTRL, Gesture, Keys, Place, Tools, Zone, nothing, on};
 
 const ANY: Tools = Tools::ANY;
@@ -15,7 +15,21 @@ pub(crate) const TOOL: Place = Place(Zone::TopBar, "Tool button");
 pub(crate) const TOOL_UNBUILT: Place = Place(Zone::TopBar, "Button of a tool that is not built (Listen)");
 pub(crate) const INSPECTOR_BUTTON: Place = Place(Zone::TopBar, "Inspector button");
 pub(crate) const TRACK_LIST_BUTTON: Place = Place(Zone::TopBar, "Track list button");
+pub(crate) const TOOL_MENU: Place = Place(Zone::TopBar, "The tool held, standing for the nine in a narrow window");
+pub(crate) const SECTION_BUTTON: Place = Place(Zone::TopBar, "Previous and next section buttons");
+pub(crate) const STOP: Place = Place(Zone::TopBar, "Stop button");
+pub(crate) const PLAY: Place = Place(Zone::TopBar, "Play button");
+pub(crate) const RECORD: Place = Place(Zone::TopBar, "Record button");
+pub(crate) const LOOP: Place = Place(Zone::TopBar, "Loop button");
+pub(crate) const PRE_ROLL: Place = Place(Zone::TopBar, "Pre-roll button");
+pub(crate) const POSITION: Place = Place(Zone::TopBar, "Position: the bar or the time");
+pub(crate) const POSITION_FIELD: Place = Place(Zone::TopBar, "The position's value being typed");
 pub(crate) const TEMPO: Place = Place(Zone::TopBar, "Tempo");
+pub(crate) const SIGNATURE: Place = Place(Zone::TopBar, "Signature");
+pub(crate) const CLICK: Place = Place(Zone::TopBar, "Click button");
+pub(crate) const ARRANGEMENT: Place = Place(Zone::TopBar, "Arrangement's chip");
+pub(crate) const SNAP: Place = Place(Zone::TopBar, "Snap and its grid");
+pub(crate) const PALETTE_BUTTON: Place = Place(Zone::TopBar, "Palette button");
 pub(crate) const BAR_REST: Place = Place(Zone::TopBar, "Top bar elsewhere");
 pub(crate) const STATUS_AUDIO: Place = Place(Zone::StatusLine, "What it says of the output or the input device");
 pub(crate) const STATUS_PANEL: Place = Place(Zone::StatusLine, "Mixer and Editor buttons");
@@ -97,9 +111,23 @@ const ON_PICKED: &[Place] = &[ON_SECTION, ON_MARKER, ON_TEMPO, ON_SIGNATURE, ON_
 const ACTED: &[Place] = &[
     TOOL,
     TOOL_UNBUILT,
+    TOOL_MENU,
     INSPECTOR_BUTTON,
     TRACK_LIST_BUTTON,
+    SECTION_BUTTON,
+    STOP,
+    PLAY,
+    RECORD,
+    LOOP,
+    PRE_ROLL,
+    POSITION,
+    POSITION_FIELD,
     TEMPO,
+    SIGNATURE,
+    CLICK,
+    ARRANGEMENT,
+    SNAP,
+    PALETTE_BUTTON,
     BAR_REST,
     STATUS_AUDIO,
     STATUS_PANEL,
@@ -121,9 +149,20 @@ const ACTED: &[Place] = &[
 const LEFT_ONLY: &[Place] = &[
     TOOL,
     TOOL_UNBUILT,
+    TOOL_MENU,
     INSPECTOR_BUTTON,
     TRACK_LIST_BUTTON,
-    TEMPO,
+    SECTION_BUTTON,
+    STOP,
+    PLAY,
+    RECORD,
+    LOOP,
+    PRE_ROLL,
+    POSITION,
+    POSITION_FIELD,
+    ARRANGEMENT,
+    SNAP,
+    PALETTE_BUTTON,
     BAR_REST,
     STATUS_AUDIO,
     STATUS_PANEL,
@@ -166,11 +205,37 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TRACK_LIST_BUTTON], Click, ANY, Keys::ANY, "Shows the track list in the left zone, in place of the inspector when that is shown, or closes the zone when the track list is the one shown, as ⌃T does. On the press.")
         .when("Lit while the track list is shown"),
     on(&[INSPECTOR_BUTTON, TRACK_LIST_BUTTON], Hover, ANY, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
+    on(&[TOOL_MENU], Click, ANY, Keys::ANY, "Opens a menu of the nine tools under it, a tick by the one held: a line takes that tool up. On the press.")
+        .when("In place of the nine buttons once the window is too narrow for them; lit, with the held tool's icon"),
+    on(&[SECTION_BUTTON], Click, ANY, Keys::ANY, "Puts the playhead at the start of the previous or the next section, as ⌥[ and ⌥] do. On the press."),
+    on(&[STOP], Click, ANY, Keys::ANY, "Stops as Enter does; when nothing plays, puts the playhead at the start. On the press."),
+    on(&[PLAY], Click, ANY, Keys::ANY, "Plays, or stops while playing or recording, as Space does. On the press.")
+        .when("Lit in the accent while playing"),
+    on(&[RECORD], Click, ANY, Keys::ANY, "Starts a recording, or stops one, as R does. On the press.")
+        .when("Filled red while it records; outlined red while a range is selected, which R would punch into"),
+    on(&[LOOP], Click, ANY, Keys::ANY, "Loops the range or stops looping it, as L does. On the press.")
+        .when("Lit while looping; without a range it says there is none"),
+    on(&[PRE_ROLL], Click, ANY, Keys::ANY, "Sets the pre-roll to 0 bars, or back to the bars it had before (2 when it had none), written to the settings file. On the press.")
+        .when("Lit while the pre-roll is more than 0 bars; red while it runs before a take"),
+    on(&[POSITION], Click, ANY, Keys::ANY, "Puts the other of the bar and the time in front: large on the left. On the press."),
+    on(&[POSITION], Double, ANY, Keys::ANY, "Takes the first click's change back and turns the value pressed into a field holding it, selected: typed bars (19, 19 2, 19.2.480) or a time (34.5, 1:02, 1:02:34.016); Return moves the playhead there, Escape leaves it as it was.")
+        .when("A press elsewhere ends it as Return does"),
+    nothing(&[POSITION_FIELD], Click, ANY, Keys::ANY, "a press in the value being typed leaves the caret where it is"),
     on(&[TEMPO], Click, ANY, Keys::ANY, "A tap, on the press: from the second tap of a run on, the tempo point picked in the Tempo lane, or else the one that holds at the playhead, is set to the taps' pace in whole beats a minute. A run is one undo step.")
         .when("A run ends after 2 s without a tap; the last 8 taps count")
         .cursor("PointingHand"),
-    on(&[TEMPO], Hover, ANY, Keys::ANY, "A tooltip says \"Tap to set the tempo\".").cursor("PointingHand"),
-    nothing(&[BAR_REST], Click, ANY, Keys::ANY, "the transport's sign, the position and what is said of the signature, the snap and the loop take no press"),
+    on(&[TEMPO, SIGNATURE], Right, ANY, Keys::ANY, "Lists the four global lanes, a tick by each that is shown, and ⌃G: a line shows or hides its lane."),
+    nothing(&[SIGNATURE], Click, ANY, Keys::ANY, "the signature at the playhead is only said here; it is typed in the Signature lane"),
+    on(&[CLICK], Click, ANY, Keys::ANY, "Turns the click on or off, as C does: the click track is made the first time. On the press.")
+        .when("Lit while the click track is there and not muted"),
+    on(&[CLICK], Right, ANY, Keys::ANY, "Opens the click's menu: Edit the click per bar."),
+    on(&[ARRANGEMENT], Click, ANY, Keys::ANY, "Shows the Arrangement panel in the lower zone, or hides it, as ⌘4 does. On the press.")
+        .when("Drawn while an arrangement is chosen: its name, and while it plays which of its entries; lit while it is what plays"),
+    nothing(&[SNAP], Click, ANY, Keys::ANY, "snap is always on, to the grid it names, which follows the zoom: ⌘ held suspends it in a drag. There is no switch yet"),
+    on(&[PALETTE_BUTTON], Click, ANY, Keys::ANY, "Opens the palette, as ⌘K does. On the press."),
+    on(&[TOOL_MENU, SECTION_BUTTON, STOP, PLAY, RECORD, LOOP, PRE_ROLL, CLICK, ARRANGEMENT, SNAP, PALETTE_BUTTON], Hover, ANY, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
+    on(&[POSITION, TEMPO, SIGNATURE], Hover, ANY, Keys::ANY, "The value lights; after a rest a tooltip says what a press does.").cursor("PointingHand on the tempo"),
+    nothing(&[BAR_REST], Click, ANY, Keys::ANY, "the room between the groups takes no press"),
     // The status line.
     on(&[STATUS_PANEL], Click, ANY, Keys::ANY, "Shows that panel in the lower zone, in place of the other when that is shown, or hides it when it is the one shown. A panel in a window of its own: shows that window and brings it forward, or hides it. On the press.")
         .when("The button of a panel shown is lit, and has a dot while the panel lives in a window"),

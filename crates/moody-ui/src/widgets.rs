@@ -70,9 +70,10 @@ pub(crate) enum Icon {
     Grip,
     Tick,
     Path,
+    Arrangement,
 }
 
-const ALL: [Icon; 59] = [
+const ALL: [Icon; 60] = [
     Icon::Select,
     Icon::Comment,
     Icon::Range,
@@ -132,6 +133,7 @@ const ALL: [Icon; 59] = [
     Icon::Grip,
     Icon::Tick,
     Icon::Path,
+    Icon::Arrangement,
 ];
 
 impl Icon {
@@ -238,6 +240,9 @@ impl Icon {
             Icon::Tick => r#"<path d="M2.5 8.5l3.5 3.5 7.5-8"/>"#,
             Icon::Path => {
                 r#"<circle cx="3.5" cy="8" r="1.5"/><circle cx="12.5" cy="4" r="1.5"/><circle cx="12.5" cy="12" r="1.5"/><path d="M5 8h3l3-3.2M8 8l3 3.2"/>"#
+            }
+            Icon::Arrangement => {
+                r#"<rect x="2" y="2.5" width="8" height="3" rx=".8"/><rect x="2" y="6.5" width="12" height="3" rx=".8"/><rect x="2" y="10.5" width="5" height="3" rx=".8"/>"#
             }
         }
     }
@@ -562,37 +567,36 @@ impl Theme {
 pub(crate) const ICON_BUTTON: f32 = 24.0;
 const ICON_BUTTON_R: f32 = 5.0;
 
-/// A button with an icon, laid out by egui: `on` is the colour it is lit in, `ready`
-/// whether it applies now. Its tooltip is its name, its key and its action. Where it is;
-/// the press on it is the caller's to take from `pointer`, which it lifts under.
-pub(crate) fn icon_button(
-    ui: &mut egui::Ui,
+/// A button with an icon in `rect`, painted with `look`: for a bar laid out by hand.
+pub(crate) fn icon_button_at(painter: &egui::Painter, rect: Rect, icon: Icon, look: Look) {
+    painter.rect_filled(rect, ICON_BUTTON_R, look.fill);
+    icon.draw(painter, rect.center(), GRID, look.ink);
+}
+
+/// After a rest of the pointer on `rect`, its name, its key and its action. Nothing is said
+/// of what lies under the palette or a menu.
+pub(crate) fn tooltip(
+    ui: &egui::Ui,
     theme: &Theme,
     pointer: &Pointer,
-    icon: Icon,
-    on: Option<Color32>,
-    ready: bool,
+    rect: Rect,
     (name, key, action): (&str, Option<&str>, &str),
-) -> Rect {
-    let (rect, response) = ui.allocate_exact_size(vec2(ICON_BUTTON, ICON_BUTTON), egui::Sense::hover());
-    let state = if ready { State::at(rect, pointer.over, pointer.down) } else { State::NotNow };
-    let look = theme.icon_button(state, on);
-    ui.painter().rect_filled(rect, ICON_BUTTON_R, look.fill);
-    icon.draw(ui.painter(), rect.center(), GRID, look.ink);
-    // Nothing is said of a button under the palette or a menu.
+) {
     if pointer.over.is_none() {
-        return rect;
+        return;
     }
+    let response = ui.interact(rect, ui.scope_id().with(("tooltip", name)), egui::Sense::hover());
     response.on_hover_ui(|ui| {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(name).color(theme.text).size(12.0));
             if let Some(key) = key {
                 ui.label(egui::RichText::new(key).color(theme.dim).monospace().size(11.0));
             }
-            ui.label(egui::RichText::new(action).color(theme.faint).monospace().size(10.0));
+            if !action.is_empty() {
+                ui.label(egui::RichText::new(action).color(theme.faint).monospace().size(10.0));
+            }
         });
     });
-    rect
 }
 
 #[cfg(test)]

@@ -146,7 +146,7 @@ impl Rig {
     pub fn window_size(&self) -> Vec2 {
         let title = self.window.as_deref();
         let size = WINDOWS.with_borrow(|windows| windows.list.iter().find(|w| Some(w.title.as_str()) == title).map(|w| w.size));
-        size.unwrap_or(vec2(1440.0, 900.0))
+        size.unwrap_or(self.size)
     }
 
     /// The user moves the window titled `title` and gives it another size.

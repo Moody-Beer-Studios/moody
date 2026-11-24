@@ -206,7 +206,13 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "Transport",
         &[
-            &["transport.toggle_play", "transport.toggle_record", "transport.stop_and_return", "transport.toggle_loop"],
+            &[
+                "transport.toggle_play",
+                "transport.toggle_record",
+                "transport.stop_and_return",
+                "transport.toggle_loop",
+                crate::topbar::PRE_ROLL,
+            ],
             &["transport.capture"],
             &["cursor.set", "cursor.to_bar", "cursor.move_by", "cursor.move_by_bars", "cursor.to_range_start"],
             &["audio.panel", "audio.choose_output", "audio.choose_input", "audio.set_rate", "audio.set_buffer"],

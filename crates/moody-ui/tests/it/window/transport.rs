@@ -698,7 +698,7 @@ fn the_start_is_measured_to_the_first_frame_shown_after_opening() {
 fn taps_on_the_tempo_in_the_top_bar_set_it_as_one_undo_step() {
     let mut rig = Rig::new("tap-tempo");
     let bpm = |rig: &Rig| rig.app.session().project().props.tempo.bpm_at(0.0);
-    let at = |rig: &Rig| rig.texts().into_iter().find(|(_, text)| text.ends_with(" bpm")).map(|(r, _)| r.center()).unwrap();
+    let at = |rig: &Rig| rig.app.layout().bar.tempo.center();
     assert_eq!(bpm(&rig), 120.0);
     let before = rig.app.session().undo_title().map(str::to_string);
     // One tap says nothing yet; from the second on the pace is taken, in whole beats a
@@ -715,7 +715,7 @@ fn taps_on_the_tempo_in_the_top_bar_set_it_as_one_undo_step() {
     let tapped = (60.0 * 4.0 / (last - first)).round();
     assert!(tapped > 120.0 && tapped <= 150.0, "{tapped}");
     assert_eq!(bpm(&rig), tapped);
-    assert!(rig.texts().iter().any(|(_, text)| *text == format!("{tapped:.0} bpm")));
+    assert!(rig.texts_in(rig.app.layout().bar.tempo).contains(&format!("{tapped:.0}")), "the bar says the tempo");
     rig.key(Key::Z, CMD);
     assert_eq!(bpm(&rig), 120.0);
     assert_eq!(rig.app.session().undo_title().map(str::to_string), before, "a run of taps is one step");
@@ -736,8 +736,12 @@ fn taps_on_the_field_of_a_tempo_point_set_that_point_and_the_field_says_so() {
     rig.double_click(rig.in_tempo(5.0 * 60.0));
     assert_eq!(rig.tempo().points().len(), 2);
     rig.wait(1.0);
-    let point =
-        rig.texts().into_iter().filter(|(_, text)| text == "120").map(|(r, _)| r.center()).max_by(|a, b| a.x.total_cmp(&b.x));
+    let point = rig
+        .texts()
+        .into_iter()
+        .filter(|(r, text)| text == "120" && rig.app.layout().tempo.contains_rect(*r))
+        .map(|(r, _)| r.center())
+        .max_by(|a, b| a.x.total_cmp(&b.x));
     let point = point.unwrap();
     rig.double_click(point);
     assert_eq!(rig.app.lane_text(), Some("120"));

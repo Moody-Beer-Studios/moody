@@ -27,10 +27,10 @@ fn chosen(rig: &Rig) -> Option<String> {
 
 /// The texts of the bar at the top that say anything of an arrangement.
 fn top(rig: &Rig) -> Vec<String> {
-    rig.texts().into_iter().map(|(_, text)| text).filter(|text| text.contains("snap")).collect()
+    rig.app.layout().bar.arrangement.map(|chip| rig.texts_in(chip)).unwrap_or_default()
 }
 
-/// Whether the bar at the top ends its line on `text`.
+/// Whether the top bar's chip of the arrangement ends on `text`.
 fn says(rig: &Rig, text: &str) -> bool {
     top(rig).iter().any(|t| t.ends_with(text))
 }
@@ -45,21 +45,21 @@ fn block(rig: &Rig, name: &str) -> Vec<String> {
 #[test]
 fn an_arrangement_plays_its_sections_in_its_order_and_stops_after_the_last() {
     let mut rig = live("arrangement-plays");
-    assert!(says(&rig, "plays Live"), "{:?}", top(&rig));
+    assert!(says(&rig, "Live"), "{:?}", top(&rig));
     // The playhead is in no section of it: it plays from its first, B.
     rig.playhead_to(6.0);
     rig.key(Key::Space, NONE);
     rig.wait(0.5);
     assert!((rig.cursor() - 2.5).abs() < 0.1, "half a second into B, not {}", rig.cursor());
-    assert!(says(&rig, "plays Live · 1 of 3"), "{:?}", top(&rig));
+    assert!(says(&rig, "Live · 1 of 3"), "{:?}", top(&rig));
     // At the end of B it jumps to A, and plays on into B with no jump.
     rig.wait(1.0);
     rig.wait(1.0);
     assert!((rig.cursor() - 0.5).abs() < 0.1, "half a second into A, not {}", rig.cursor());
-    assert!(says(&rig, "plays Live · 2 of 3"), "{:?}", top(&rig));
+    assert!(says(&rig, "Live · 2 of 3"), "{:?}", top(&rig));
     rig.wait(2.0);
     assert!((rig.cursor() - 2.5).abs() < 0.1, "in B again, not {}", rig.cursor());
-    assert!(says(&rig, "plays Live · 3 of 3"), "{:?}", top(&rig));
+    assert!(says(&rig, "Live · 3 of 3"), "{:?}", top(&rig));
     // After the last it stops by itself, as Space would: the playhead goes back.
     rig.wait(2.0);
     rig.wait(0.1);
@@ -94,7 +94,9 @@ fn the_timeline_as_it_lies_plays_on_past_the_sections_and_round_a_loop() {
     // Chosen from the Song menu: the timeline as it lies plays past the end of B.
     rig.app.run_menu("arrangement.choose");
     assert_eq!(chosen(&rig), None);
-    assert!(!says(&rig, "plays Live"), "{:?}", top(&rig));
+    // The bar is drawn before the menu's line runs: the next frame has no chip.
+    rig.frame(vec![], NONE);
+    assert!(!says(&rig, "Live"), "{:?}", top(&rig));
     rig.playhead_to(3.5);
     rig.key(Key::Space, NONE);
     rig.wait(1.0);

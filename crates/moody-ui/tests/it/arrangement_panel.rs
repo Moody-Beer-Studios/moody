@@ -197,7 +197,7 @@ fn the_entry_that_plays_is_followed_while_an_entry_repeats() {
     rig.wait(1.0);
     rig.wait(2.0);
     assert!((rig.cursor() - 1.0).abs() < 0.1, "{}", rig.cursor());
-    assert!(rig.texts().iter().any(|(_, t)| t.ends_with("plays Live · 2 of 4")), "the second of four sections played");
+    assert!(rig.texts().iter().any(|(_, t)| t.ends_with("Live · 2 of 4")), "the second of four sections played");
     rig.wait(2.0);
     assert!((rig.cursor() - 3.0).abs() < 0.1, "on into the Verse: {}", rig.cursor());
     rig.key(Key::Space, NONE);

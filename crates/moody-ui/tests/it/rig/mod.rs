@@ -2,7 +2,7 @@
 //! keyboard, no window and no audio device. Shared by every test file that drives the
 //! window; each uses what it needs.
 
-use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
+use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
 use moody_model::{Item, ItemId, Parent, Track, TrackId};
 use moody_ui::{App, Options};
 use std::path::{Path, PathBuf};
@@ -45,6 +45,8 @@ pub struct Rig {
     pub output: egui::FullOutput,
     /// The second window the pointer and the keys are in (`windows.rs`): none is the main one.
     pub window: Option<String>,
+    /// The main window's size, 1440 × 900 unless a test makes it narrower.
+    pub size: Vec2,
 }
 
 /// Points per pixel of the rig's window: a Retina screen, as on the machines Moody is
@@ -86,6 +88,7 @@ impl Rig {
             renderer: LazyRenderer::default(),
             output: Default::default(),
             window: None,
+            size: vec2(1440.0, 900.0),
         };
         if Self::starts_with_windows() {
             rig.own_windows();
@@ -247,7 +250,7 @@ impl Rig {
         self.windows_before(&mut events, modifiers);
         events.insert(0, Event::ModifiersChanged(modifiers));
         let mut input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))),
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, self.size)),
             time: Some(self.time),
             events,
             focused: self.window.is_none(),
@@ -834,7 +837,7 @@ impl Rig {
     pub fn drop_file(&mut self, path: &Path, at: Pos2) {
         self.frame(vec![Event::PointerMoved(at)], NONE);
         let mut input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))),
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, self.size)),
             time: Some(self.time),
             events: vec![Event::PointerMoved(at)],
             focused: true,
@@ -854,7 +857,7 @@ impl Rig {
     /// (the real window learns it from the system; see `picker::pointer_in_window`).
     pub fn hover_files(&mut self, paths: &[&Path], at: Pos2) {
         let mut input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))),
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, self.size)),
             time: Some(self.time),
             events: vec![Event::PointerMoved(at)],
             focused: true,

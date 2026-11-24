@@ -60,6 +60,10 @@ pub(crate) enum Target {
     /// The labels of the global lanes, and the corner above the headers: the four lanes
     /// with ticks.
     GlobalLanes,
+    /// The tool held, which stands for the nine in a narrow window: the nine, a tick by it.
+    Tools,
+    /// The top bar's click button.
+    Click,
 }
 
 const ITEM: &[&str] = &[
@@ -191,6 +195,7 @@ const SIGNATURE_LANE: &[&str] = &["tempo.set_signature"];
 const KEY: &[&str] = &["key.set", "key.move", "key.remove"];
 const KEY_LANE: &[&str] = &["key.set"];
 const TEMPO_LANE: &[&str] = &["tempo.set", "-", "click.toggle", "click.add_region"];
+const CLICK: &[&str] = &["click.panel"];
 const EMPTY_LANE: &[&str] = &[
     "select.all_items",
     "range.from_selection",
@@ -317,6 +322,8 @@ impl Target {
             Target::Automation(_) => AUTOMATION,
             Target::Foot => FOOT,
             Target::GlobalLanes => GLOBAL_LANES,
+            Target::Tools => &[],
+            Target::Click => CLICK,
         }
     }
 
@@ -358,6 +365,9 @@ impl App {
         let mut lines: Vec<(MenuItem, Value)> = Vec::new();
         if menu.target == Target::GlobalLanes {
             lines = self.lane_lines();
+        }
+        if menu.target == Target::Tools {
+            lines = self.tool_lines();
         }
         for id in menu.target.list() {
             if *id == "-" {
@@ -407,6 +417,18 @@ impl App {
         let mut lines: Vec<_> = crate::lanes::GlobalLane::ALL.into_iter().map(line).collect();
         lines.push((MenuItem::Separator, Value::Null));
         lines
+    }
+
+    /// A line per tool that is built, ticked while it is held, that takes it up.
+    fn tool_lines(&self) -> Vec<(MenuItem, Value)> {
+        let line = |n: usize| {
+            let name = crate::app::TOOLS[n];
+            let title = if n == self.tool { format!("{TICK}{name}") } else { name.to_string() };
+            let action = crate::commands::tool_action(n);
+            let item = MenuItem::Action { id: action, title, shortcut: self.key_label(action), enabled: true };
+            (item, Value::Null)
+        };
+        (0..crate::app::TOOLS.len()).filter(|n| crate::app::TOOL_READY[*n]).map(line).collect()
     }
 
     /// What the open context menu lists, as the menu bar's lines are.

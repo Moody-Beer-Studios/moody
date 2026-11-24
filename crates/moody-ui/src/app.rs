@@ -40,7 +40,7 @@ pub(crate) const TOOLS: [&str; 9] = ["Select", "Range", "Split", "Glue", "Erase"
 /// The tools that do something so far.
 pub(crate) const TOOL_READY: [bool; 9] = [true, true, true, true, true, true, true, true, false];
 /// Their icons in the top bar.
-const TOOL_ICONS: [Icon; 9] =
+pub(crate) const TOOL_ICONS: [Icon; 9] =
     [Icon::Select, Icon::Range, Icon::Split, Icon::Glue, Icon::Erase, Icon::MuteTool, Icon::Draw, Icon::Stretch, Icon::Listen];
 
 pub(crate) const SELECT: usize = 0;
@@ -335,7 +335,7 @@ pub struct App {
     pub(crate) playing: bool,
     recording: Option<Recording>,
     /// Whether the range is looped, and the loop the engine was last given.
-    looping: bool,
+    pub(crate) looping: bool,
     loop_sent: Option<(f64, f64)>,
     /// The stretches of the arrangement chosen that the engine was last given (O-4).
     route_sent: Option<Vec<(f64, f64)>>,
@@ -370,14 +370,14 @@ pub struct App {
     pub(crate) below_click: crate::panel::DoubleClick<()>,
     /// When the tempo in the top bar was tapped, in window time: the last eight of a run.
     taps: Vec<f64>,
-    /// Where the top bar drew the tools' buttons in the last frame.
-    tool_buttons: Vec<egui::Rect>,
+    /// The top bar: where it was laid out, the position typed, which is in front.
+    pub(crate) top: crate::topbar::TopBar,
     /// The pointer of this frame, and which part of the window has it (`pointer.rs`).
     pub(crate) hand: crate::pointer::Hand,
     /// The run of taps has set a tempo, so the next tap replaces that step.
     tap_set: bool,
     /// The window's time at the last frame, for commands that have no frame of their own.
-    window_time: f64,
+    pub(crate) window_time: f64,
     /// The fade last clicked (of an item, and whether the one in) and when: a
     /// second click soon after cycles its shape.
     pub(crate) fade_click: Option<(moody_model::ItemId, bool, f64)>,
@@ -533,12 +533,8 @@ pub struct App {
     /// The left zone's inspector (`inspector.rs`).
     pub(crate) inspector: crate::inspector::Inspector,
     pub(crate) track_list: crate::tracklist::TrackList,
-    /// The top bar's buttons of the left zone: the inspector's and the track list's.
-    left_zone_buttons: [egui::Rect; 2],
     /// The mixer and the Editor in windows of their own (`panelwindow.rs`).
     pub(crate) out: crate::panelwindow::Outs,
-    /// Where the top bar was drawn last frame.
-    bar_rect: egui::Rect,
     status_audio: [Option<egui::Rect>; 2],
     /// Where the status line's buttons of the mixer and the Editor were drawn.
     status_panels: [Option<egui::Rect>; 2],
@@ -618,7 +614,6 @@ impl App {
             fx_list: Default::default(),
             inspector: Default::default(),
             track_list: Default::default(),
-            left_zone_buttons: [egui::Rect::NOTHING; 2],
             zone: Default::default(),
             mixer: Mixer::default(),
             render: Default::default(),
@@ -636,7 +631,7 @@ impl App {
             block_click: None,
             below_click: Default::default(),
             taps: Vec::new(),
-            tool_buttons: Vec::new(),
+            top: Default::default(),
             hand: Default::default(),
             tap_set: false,
             window_time: 0.0,
@@ -714,7 +709,6 @@ impl App {
             started,
             startup_ms: None,
             status: egui::Rect::NOTHING,
-            bar_rect: egui::Rect::NOTHING,
             properties: Default::default(),
             status_audio: [None; 2],
             status_panels: [None; 2],
@@ -2059,6 +2053,7 @@ impl App {
             "transport.capture" => self.capture(),
             "transport.stop_and_return" => self.stop_and_return(),
             "transport.toggle_loop" => self.toggle_loop(),
+            crate::topbar::PRE_ROLL => self.toggle_pre_roll(),
             "project.save" => self.save_command(&args),
             "project.new" => self.new_project(),
             "project.open" => self.open_command(&args),
@@ -2234,6 +2229,10 @@ impl App {
             self.held.clear();
             self.tool_down = None;
             self.lane_edit_input(&events);
+        } else if self.top.edit.is_some() {
+            self.held.clear();
+            self.tool_down = None;
+            self.position_input(&events);
         } else if self.mixer.edit.is_some() {
             self.held.clear();
             self.tool_down = None;
@@ -2701,114 +2700,6 @@ impl App {
         self.arm_seen = Some(selected);
     }
 
-    fn top_bar(&mut self, ui: &mut egui::Ui) {
-        // Where the bar was drawn last: this frame's is not known before it is laid out.
-        let pointer = self.pointer_in(Part::Bar, self.bar_rect);
-        ui.horizontal(|ui| {
-            // The left zone's buttons first, at the edge above the zone they switch: the one
-            // whose content is shown is lit.
-            let left_ground = ui.painter().add(egui::Shape::Noop);
-            let group = ui.scope(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                use crate::inspector::Left;
-                let lit = |what: Left| (self.inspector.shows == Some(what)).then_some(self.theme.accent);
-                let action = crate::inspector::COMMAND;
-                let key = self.key_label(action);
-                let tip = ("Inspector", key.as_deref(), action);
-                let button =
-                    crate::widgets::icon_button(ui, &self.theme, &pointer, Icon::Inspector, lit(Left::Inspector), true, tip);
-                let action = crate::tracklist::COMMAND;
-                let key = self.key_label(action);
-                let tip = ("Track list", key.as_deref(), action);
-                let list = crate::widgets::icon_button(ui, &self.theme, &pointer, Icon::Tracks, lit(Left::Tracks), true, tip);
-                self.left_zone_buttons = [button, list];
-                match pointer.press() {
-                    Some(p) if button.contains(p) => {
-                        self.did(places::INSPECTOR_BUTTON, Kind::Click);
-                        self.toggle_left(Left::Inspector);
-                    }
-                    Some(p) if list.contains(p) => {
-                        self.did(places::TRACK_LIST_BUTTON, Kind::Click);
-                        self.toggle_left(Left::Tracks);
-                    }
-                    _ => {}
-                }
-            });
-            let ground = group.response.rect.expand(2.0);
-            ui.painter().set(left_ground, egui::Shape::rect_filled(ground, 6.0, self.theme.button));
-            ui.add_space(6.0);
-            let tools_ground = ui.painter().add(egui::Shape::Noop);
-            // The tools, as one group of icons: the one held is lit, one not built yet is
-            // drawn at a third.
-            self.tool_buttons.clear();
-            let group = ui.scope(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                for (n, name) in TOOLS.iter().enumerate() {
-                    let action = crate::commands::tool_action(n);
-                    let key = self.key_label(action);
-                    let on = (n == self.tool).then_some(self.theme.accent);
-                    let tip = (*name, key.as_deref(), action);
-                    let button = crate::widgets::icon_button(ui, &self.theme, &pointer, TOOL_ICONS[n], on, TOOL_READY[n], tip);
-                    self.tool_buttons.push(button);
-                    // One that is not built is drawn at a third and does not react.
-                    if pointer.press().is_some_and(|p| button.contains(p)) {
-                        if TOOL_READY[n] {
-                            self.did(places::TOOL, Kind::Click);
-                            self.tool = n;
-                        } else {
-                            self.press_on(places::TOOL_UNBUILT);
-                        }
-                    }
-                }
-            });
-            // Their ground lies under them: painted first, in the room they took.
-            let ground = group.response.rect.expand(2.0);
-            ui.painter().set(tools_ground, egui::Shape::rect_filled(ground, 6.0, self.theme.button));
-            ui.separator();
-            let tempo = self.tempo();
-            let t = self.cursor();
-            let beat = tempo.beat_at(t);
-            let (bar, _) = tempo.bar_at(beat);
-            let signature = tempo.signature_at_bar(bar);
-            let position = self.position_text(t);
-            let (sign, colour) = match (self.recording.is_some(), self.playing) {
-                (true, _) if self.pre_rolling() => (Icon::PreRoll, self.theme.armed),
-                (true, _) => (Icon::Record, self.theme.armed),
-                (false, true) => (Icon::Play, self.theme.accent),
-                (false, false) => (Icon::Stop, self.theme.dim),
-            };
-            let (at, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
-            sign.draw(ui.painter(), at.center(), 16.0, colour);
-            ui.label(egui::RichText::new(position).color(self.theme.text).monospace().size(13.0));
-            if self.pre_rolling() {
-                ui.label(egui::RichText::new("pre-roll").color(self.theme.armed).size(11.0));
-            }
-            ui.separator();
-            let grid = self.snap_grid();
-            // In quarter-note beats.
-            let (bar, whole) = (signature.bar_beats(), 4.0);
-            let snap = if grid < bar { format!("1/{:.0}", whole / grid) } else { format!("{:.0} bar", grid / bar) };
-            let looped = if self.looping { " · loop" } else { "" };
-            let arranged = self.arrangement_status().map_or(String::new(), |a| format!(" · plays {a}"));
-            // The tempo is tapped on: a press is a tap, as the beat is where the finger lands.
-            self.window_time = pointer.now;
-            let bpm = egui::RichText::new(format!("{:.0} bpm", tempo.bpm_at(beat))).color(self.theme.dim).monospace().size(11.0);
-            let tap = ui.add(egui::Label::new(bpm).selectable(false).sense(egui::Sense::hover()));
-            if pointer.over.is_some_and(|p| tap.rect.contains(p)) {
-                tap.clone().on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Tap to set the tempo");
-            }
-            if pointer.press().is_some_and(|p| tap.rect.contains(p)) {
-                self.did(places::TEMPO, Kind::Click);
-                self.tap_tempo(self.window_time);
-            }
-            let info = format!("· {}/{} · snap {snap}{looped}{arranged}", signature.beats_per_bar, signature.beat_unit);
-            ui.label(egui::RichText::new(info).color(self.theme.dim).monospace().size(11.0));
-        });
-        if pointer.press().is_some() && self.hand.on().is_none() {
-            self.press_on(places::BAR_REST);
-        }
-    }
-
     /// A tap on the tempo (`tempo.tap`): from the second of a run on, the tempo point that
     /// is picked in the tempo lane, or else holds at the playhead, is set to the taps' pace, in
     /// whole beats a minute. A run ends after two seconds without a tap, and is one undo step however many taps it had.
@@ -3118,6 +3009,8 @@ pub struct Layout {
     /// The top bar's button of the inspector, at its left edge above the left zone.
     pub inspector_button: egui::Rect,
     pub track_list_button: egui::Rect,
+    /// Every part of the top bar.
+    pub bar: crate::topbar::BarLayout,
     /// The time at the left edge of the lanes.
     pub scroll_t: f64,
     /// How far down the rows the lanes are scrolled, points.
@@ -3189,9 +3082,10 @@ impl App {
         Layout {
             lanes: self.lanes,
             ruler: self.ruler_rect(self.lanes),
-            tools: self.tool_buttons.clone(),
-            inspector_button: self.left_zone_buttons[0],
-            track_list_button: self.left_zone_buttons[1],
+            tools: self.top.layout.tools.clone(),
+            inspector_button: self.top.layout.inspector,
+            track_list_button: self.top.layout.track_list,
+            bar: self.top.layout.clone(),
             sections: self.sections_rect(self.lanes),
             signatures: self.signatures_rect(self.lanes),
             keys: self.keys_rect(self.lanes),
@@ -3303,10 +3197,11 @@ impl App {
             ctx.request_repaint();
         }
 
-        let bar = egui::Panel::top("bar")
-            .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(8.0))
+        egui::Panel::top("bar")
+            .exact_size(crate::topbar::HEIGHT)
+            .resizable(false)
+            .frame(egui::Frame::new().fill(self.theme.panel))
             .show(ui, |ui| self.top_bar(ui));
-        self.bar_rect = bar.response.rect;
         let status = egui::Panel::bottom("status")
             .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(6.0))
             .show(ui, |ui| self.status_line(ui));
