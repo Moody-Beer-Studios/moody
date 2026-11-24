@@ -298,6 +298,26 @@ fn cmd_click_toggles_a_take_in_the_selection_and_a_lifted_cmd_drag_moves_it_off_
 }
 
 #[test]
+fn shift_click_toggles_a_take_at_the_press_and_a_plain_draw_click_beside_one_places_the_playhead_on_the_grid() {
+    let mut rig = punched("shift-click-take");
+    let take = rig.lane_item(1).id;
+    rig.click(rig.at(8.0, 0, 0.5), NONE);
+    assert_eq!(rig.selected(), 0);
+    rig.click(rig.on_lane(2.0, 1, 0.6), SHIFT);
+    assert_eq!(rig.selected_items(), [take].into());
+    rig.wait(1.0);
+    rig.click(rig.on_lane(2.0, 1, 0.6), SHIFT);
+    assert_eq!(rig.selected(), 0);
+    // Beside the takes the Draw tool has nothing to choose: the playhead goes there, snapped.
+    rig.key(Key::Num7, NONE);
+    let pps = rig.app.layout().pps;
+    rig.click(rig.on_lane(6.0, 1, 0.5) + vec2(0.02 * pps as f32, 0.0), NONE);
+    assert!((rig.cursor() - 6.0).abs() < 1e-3, "{}", rig.cursor());
+    assert_eq!(rig.selected(), 0);
+    rig.key(Key::Num1, NONE);
+}
+
+#[test]
 fn the_band_touches_what_plays_in_the_top_row_and_the_items_of_the_lane_rows_it_crosses() {
     let mut rig = punched("rubber-band-takes");
     let take = rig.lane_item(1).id;

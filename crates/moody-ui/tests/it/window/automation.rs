@@ -251,6 +251,18 @@ fn option_dragging_a_segment_bends_it_the_way_the_hand_goes_and_a_double_click_s
 }
 
 #[test]
+fn a_click_on_an_automation_rows_header_selects_its_track_alone_whatever_is_held() {
+    let mut rig = Rig::new("auto-head");
+    let pan = rig.automate(0, "pan");
+    let track = rig.tracks()[0].id;
+    rig.click(rig.at(8.0, 0, 0.5), NONE);
+    rig.click(rig.auto_row(pan).name.center(), CMD);
+    assert_eq!(rig.app.session().view().selection.tracks, [track].into());
+    rig.click(rig.auto_row(pan).value.center(), SHIFT);
+    assert_eq!(rig.app.session().view().selection.tracks, [track].into());
+}
+
+#[test]
 fn the_erase_tool_deletes_the_point_it_is_on() {
     let mut rig = Rig::new("auto-erase");
     let pan = rig.automate(0, "pan");

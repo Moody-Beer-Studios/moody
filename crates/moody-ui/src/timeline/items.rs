@@ -3,7 +3,7 @@
 
 use super::{Frame, Press, Release, XZone, Zone};
 use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT, STRETCH};
-use crate::gestures::{Kind, Place, lanes};
+use crate::gestures::{Kind, Place, lanes, takes};
 use eframe::egui::{Pos2, Rect};
 use moody_model::{Item, ItemId};
 use serde_json::{Value, json};
@@ -60,6 +60,7 @@ impl App {
     /// points and is what the crossfade's shape is set on.
     pub(super) fn press_cut(&mut self, f: &Frame, p: Pos2) -> bool {
         let Some(cut) = f.hits.cut else { return false };
+        self.press_on(takes::CUT);
         self.session.view_mut().selection.items = [cut.left, cut.right].into();
         self.press = Press::Cut { cut, at: p, moved: false, fade: f.mods.alt };
         true
@@ -81,6 +82,7 @@ impl App {
         }
         *moved = true;
         let (cut, fade, dt) = (*cut, *fade, (p.x - at.x) as f64 / pps);
+        self.does(Kind::Drag);
         let (left, right) = (cut.left.to_string(), cut.right.to_string());
         if fade {
             let seconds = (2.0 * dt.abs()).min(10.0);
