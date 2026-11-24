@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 47 on 2026-11-24.
+  Exported from Version 48 on 2026-11-24.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -724,7 +724,7 @@ td.k { white-space: nowrap; }
             <tr><td>Arrangements</td><td class="k"><a href="#arrangements"><code>#arrangements</code></a></td><td><span class="tag built">as built; window and chip proposed</span></td></tr>
             <tr><td>Comments: conversations on items, tracks, sections and bars</td><td class="k"><a href="#comments"><code>#comments</code></a></td><td><span class="tag new">proposal</span></td></tr>
             <tr><td>Render, the click and its regions, Media files</td><td class="k"><a href="#panels"><code>#panels</code></a></td><td><span class="tag built">as built; where they live proposed</span></td></tr>
-            <tr><td>Properties of an item and its file; finding missing files</td><td class="k"><a href="#info"><code>#info</code></a></td><td><span class="tag new">relinking and the Properties window's Item block as built; the File block and finding proposed</span></td></tr>
+            <tr><td>Properties of an item and its file; finding missing files</td><td class="k"><a href="#info"><code>#info</code></a></td><td><span class="tag new">relinking and the Properties window's Item and File blocks as built, read only; editing in it, the block under Media files and finding proposed</span></td></tr>
             <tr><td>Palette</td><td class="k"><a href="#palette"><code>#palette</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Menu bar</td><td class="k"><a href="#menus"><code>#menus</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Settings window, file drops, notices, freeze</td><td class="k"><a href="#rest"><code>#rest</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -912,7 +912,7 @@ td.k { white-space: nowrap; }
         </ul></div>
         <div class="here build"><b>To build</b><ul>
           <li><b>Built:</b> the action <code>view.mixer_shows</code> with <i>shown</i> and <i>path</i>, in the palette and the View menu and kept in the view file; the strips of the path in track order, hidden tracks too, each extra one tagged <i>folder</i> or <i>send</i>; the line that says to select a track when none is.</li>
-          <li><b>Still to build:</b> the two buttons, which wait for the first line of the panel (<a href="#lower">Panels</a>); the master's strip only when something on the path reaches it (it is always there now); <i>Show its path</i> in a header's and a strip's menu; Path in a layout.</li>
+          <li><b>Still to build:</b> the two buttons, which wait for the first line of the panel (<a href="#lower">Panels</a>); the master's strip only when something on the path reaches it (it is always there now); Path in a layout. <i>Show its path in the mixer</i> is built as a line of a track's and a strip's menu (<code>view.show_path</code>), in the View menu too.</li>
           <li>The rig asserts (<code>window::mixer::path_shows…</code>): with Guitar Left selected and Path chosen, the strips are Guitars, Guitar Left, the track it sends to and Master, in that order; selecting a strip in Path leaves the strips as they are.</li>
           <li>In the mock: the chip <i>Mixer: path of Guitar Left</i>.</li>
         </ul></div>
@@ -1670,7 +1670,7 @@ td.k { white-space: nowrap; }
     </section>
 
     <section class="sec" id="info">
-      <header><span class="eyebrow">20 · Info and missing files</span><h2>What an item is made of, and where its file went</h2><p>A Properties window tells about the selected item and the file it plays. A file that is missing is looked for, near the project first.</p><span class="tag built">Media files and relinking by folder: as built</span> <span class="tag built">Properties, the Item block read only: as built</span> <span class="tag new">the File block, editing in it and finding: proposal</span></header>
+      <header><span class="eyebrow">20 · Info and missing files</span><h2>What an item is made of, and where its file went</h2><p>A Properties window tells about the selected item and the file it plays. A file that is missing is looked for, near the project first.</p><span class="tag built">Media files and relinking by folder: as built</span> <span class="tag built">Properties, the Item and File blocks read only: as built</span> <span class="tag new">editing in it, the File block under Media files and finding: proposal</span></header>
       <div class="body">
         <p>Try <i>Properties of an item</i> and <i>Media files</i> above; in Media files, press <i>Find missing files</i>.</p>
 
@@ -1681,7 +1681,8 @@ td.k { white-space: nowrap; }
           <li><b>A file is taken for a missing one</b> when it has the same name, rate, channels and length, or the same content under any name. One of the same name and length whose bytes differ is taken too, and said. What is found is relinked at once, as one undo step, and each line says how it was found.</li>
           <li><b>A search stops</b> after 200 000 files and goes 12 folders deep. It runs beside the window, says how far it is, and can be cancelled.</li>
           <li><b>Properties</b> (<kbd>⌘I</kbd>, <i>Properties…</i> in an item's and a take's menu) tells about the selected item: its name, track, start, end and length in bars and in time, the name of its file and the part of it that plays, as two times and as a bar, its gain and fades, its take lane, and what was done to it. A MIDI item says its notes and channels; several items say how many, from where to where, their length together and their files. It follows the selection, and nothing in it can be changed yet.</li>
-          <li>Of the file it says only the name, and <i>offline</i>. Where the file is, its format, and the way from Media files to the items are not there yet.</li>
+          <li><b>Under an audio item's block stands its file's:</b> the name; where it is (in the project, outside it, or offline and why); its folder, shortened from the front, or where it was when it is offline; its kind, rate and channels, and the rate it is converted to when the device runs at another; its length; its size while it can be read; and <i>Used by</i>, a link that selects the items playing the file and puts the playhead on the first. The palette's <i>Select the items that play a file</i> does the same for a file chosen by name.</li>
+          <li>Not there yet: the bits and the dates, the button that shows the folder in the Finder, <i>Find…</i> for an offline file, and the block under Media files. Inside the main window a press on the Properties window stays the window's.</li>
         </ul>
 
         <h3>Proposed: an item's properties, in a window</h3>
@@ -1735,11 +1736,11 @@ td.k { white-space: nowrap; }
           <li><code>relink.rs</code>: the rules for taking a file (<code>How</code>: <code>Same</code>, <code>Length</code>, <code>Renamed</code>, <code>Chosen</code>), <code>MAX_FILES</code> 200 000, <code>MAX_DEPTH</code> 12, <code>search</code> and <code>collect</code> as tasks on a thread. <code>mediapanel.rs</code>: the list, <code>media.relink</code>, the notice in the status line.</li>
           <li><code>moody-model/src/project.rs</code>: a <code>Source</code> keeps <code>path</code>, <code>hash</code>, <code>rate</code>, <code>channels</code> and <code>frames</code>. Not the bits, not a date.</li>
           <li>SPEC S-7 (missing media in one list, relink by folder) and S-8 (collect) are built.</li>
-          <li><code>properties.rs</code>: the window and its lines; <code>item.properties</code> is on <kbd>⌘I</kbd> in <code>keymap.rs</code>. It is a window of the system's where egui can open a second one, else a window inside the main one, as in the rig; there a press on it also reaches what lies under it.</li>
+          <li><code>properties.rs</code>: the window and its lines; <code>item.properties</code> is on <kbd>⌘I</kbd> in <code>keymap.rs</code>. It is a window of the system's where egui can open a second one, else a window inside the main one, as in the rig; there a press on it is the window's (<code>Part::Properties</code> in <code>pointer.rs</code>), and what lies under it does not react. <code>media.select_items</code> is in <code>properties.rs</code> too; the two places of the window are lines of <code>gestures/overlays.rs</code>.</li>
         </ul></div>
         <div class="here build"><b>To build</b>, each step useful alone<ul>
           <li><b>Built</b> (<code>window::properties</code>), but for the window of its own, which no test reaches and nobody has looked at yet. The Properties window with the Item block, read only: <code>item.properties</code>, <i>Properties…</i> in the item's menu, <kbd>⌘I</kbd>. It is a viewport of its own, as the Arrangement will be. The rig asserts with <code>texts_in</code> on the window: after <kbd>⌘I</kbd> on a selected item it holds the item's name, its start and the name of its file; after selecting another item it holds that one's; a second <kbd>⌘I</kbd> closes it.</li>
-          <li>The File block, in Properties and as the foot of Media files; <i>Used by</i> as <code>media.select_items</code>. The rig asserts: the items selected are those of that source.</li>
+          <li><b>Built in Properties</b> (<code>window::properties::the_file_block…</code>): the File block and <i>Used by</i> as <code>media.select_items</code>, which the palette and the File menu run on a file by name. The rig asserts: the items selected are those of that source, and the playhead is on the first. <b>Still to build:</b> the block as the foot of Media files; the button that shows the folder in the Finder; the bits and the dates (see Open); <i>Find…</i> at the end of an offline file's block.</li>
           <li>Finding apart from relinking: <code>media.find</code> gives results and changes nothing; <code>media.relink</code> takes a result. The rig asserts: a find leaves no undo step; two files that fit one source are both listed.</li>
           <li>The search near the project on opening, and its line in the status line. Then <i>Everywhere</i>, by platform.</li>
           <li>The mock's states: <i>Properties of an item</i> and <i>Media files</i> above. In the mock the file's format, size and date are made up, values cannot be typed, there is one missing file, and the search always finds it, renamed, after a second.</li>
