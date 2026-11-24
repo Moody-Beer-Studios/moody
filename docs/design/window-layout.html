@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 50 on 2026-11-24.
+  Exported from Version 51 on 2026-11-24.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -710,7 +710,7 @@ td.k { white-space: nowrap; }
             <tr><td>Track headers and their pieces</td><td class="k"><a href="#headers"><code>#headers</code></a></td><td><span class="tag new">proposal</span></td></tr>
             <tr><td>Left zone: inspector, track list, hiding, global lanes</td><td class="k"><a href="#hiding"><code>#hiding</code></a></td><td><span class="tag new">proposal on what is built</span></td></tr>
             <tr><td>Mixer: strips, Path, detail column</td><td class="k"><a href="#mixer"><code>#mixer</code></a></td><td><span class="tag built">as built; Path's two buttons proposed</span></td></tr>
-            <tr><td>Plug-in and built-in windows</td><td class="k"><a href="#plugins"><code>#plugins</code></a></td><td><span class="tag new">proposal</span></td></tr>
+            <tr><td>Plug-in and built-in windows</td><td class="k"><a href="#plugins"><code>#plugins</code></a></td><td><span class="tag new">a built-in's window, from the mixer, an fx's menu and V, as built; the header's list, the inspector and the palette's lines proposed</span></td></tr>
             <tr><td>Status line</td><td class="k"><a href="#status"><code>#status</code></a></td><td><span class="tag new">proposal; the load and the level keep their width, and the two panel buttons, as built</span></td></tr>
             <tr><td>Items, their zones, the nine tools</td><td class="k"><a href="#items"><code>#items</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Take lanes and comping</td><td class="k"><a href="#takes"><code>#takes</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -920,7 +920,7 @@ td.k { white-space: nowrap; }
     </section>
 
     <section class="sec" id="plugins">
-      <header><span class="eyebrow">6 · Plug-ins and built-ins</span><h2>Four ways to an fx without the mixer</h2><p>From the place you already are, in one click. A plug-in and a built-in open the same way: each in a window of its own.</p><span class="tag new">proposal</span> <span class="tag built">the detail column: as built</span></header>
+      <header><span class="eyebrow">6 · Plug-ins and built-ins</span><h2>Four ways to an fx without the mixer</h2><p>From the place you already are, in one click. A plug-in and a built-in open the same way: each in a window of its own.</p><span class="tag built">the detail column, a built-in's window and V: as built</span> <span class="tag new">the header's list, the inspector, the palette's lines: proposal</span></header>
       <div class="body">
         <div class="grid2">
           <div class="card"><span class="from">header</span><h3>The instrument and fx chips</h3><p>The instrument button opens its window. The fx chip opens a small list of the chain under the header: a dot to bypass, the name to open its window, <i>+ Add fx</i> at the end.</p></div>
@@ -940,8 +940,11 @@ td.k { white-space: nowrap; }
           <li><b>The header's fx list stays a list:</b> names, a dot to bypass, <i>+ Add fx</i>. It never grows a panel of its own.</li>
         </ul></div>
         <div class="here build"><b>To build</b><ul>
-          <li>Actions: <code>track.open_instrument</code>, <code>fx.open_editor</code>, <code>fx.toggle_bypass</code>, <code>fx.add</code> (all exist), and <kbd>V</kbd>.</li>
-          <li>The rig asserts: a click on the Vocal's EQ in the mixer opens the detail column and no window; a double click opens a window and leaves the column as it was; <kbd>V</kbd> twice leaves no window open.</li>
+          <li><b>Built</b> (<code>window::mixer::a_double_click_on_a_built_in…</code>): a built-in's window, inside the main window. A double click on a built-in's name in the mixer or on a strip's EQ thumbnail opens it and leaves the detail column as it was before the first click; a click still fills the column. <i>Open its window</i> is in a built-in's menu (<code>fx.open_window</code>), and <kbd>V</kbd> (<code>fx.toggle_windows</code>) shows the windows of the selected tracks' fx, plug-ins' editors among them, or closes them when all are open. <i>Close plug-in windows</i> closes these too.</li>
+          <li><b>As built, the window</b> is the column's panel under a bar 22 points high: a bypass switch (full while the fx works, a ring while bypassed), the track's name, a cross. The bar moves it and a press anywhere in it brings it to the front. Its rows, picture, typed values and the wheel for Q are the column's; its rows scroll by themselves. It is as tall as its rows, at most 420 points, and as wide as the column would be. It stays while the mixer is hidden, and goes when its fx leaves the project. A new one opens a step down and right of the last.</li>
+          <li><b>Still to build:</b> the header's fx list and the inspector's chain, which are the two places outside the mixer a name would open a window from; the palette's line per fx (<i>Open “Helix Native” on Guitar Left</i>); the two buttons at the end of the detail column's line; a host bar over a plug-in's own editor. Where the windows are is not kept with the view: they are gone after a restart.</li>
+          <li>The rig asserts: a click on the Vocal's compressor in the mixer opens the detail column and no window; a double click opens a window and leaves the column as it was; <kbd>V</kbd> twice leaves no window open.</li>
+          <li><b>In the code</b> (<code>crates/moody-ui/src/mixer/</code>): <code>window.rs</code> (<code>HOST_H</code> 22, <code>MOST_H</code> 420, <code>Part::FxWindows</code> in <code>pointer.rs</code>); the panel is <code>detail.rs</code>'s, handed the window's rect and scroll; the widths are <code>fxview::panel_width</code>.</li>
           <li>In the mock: the chips <i>A plug-in from the header</i>, <i>The Vocal's EQ</i> and <i>Inspector on EZdrummer 3</i>.</li>
         </ul></div>
       </div>
