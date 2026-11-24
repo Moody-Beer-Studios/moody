@@ -5,6 +5,8 @@
 use crate::app::App;
 use crate::commands::{Entry, fuzzy, words};
 use crate::field::TextField;
+use crate::gestures::Kind as Gest;
+use crate::gestures::overlays as places;
 use crate::keymap::{Chord, is_modifier, write_bind};
 use crate::settings;
 use crate::timeline::Press;
@@ -486,6 +488,9 @@ impl App {
         let room = ROW_H * ROWS as f32;
         let most = ROW_H * count.saturating_sub(ROWS) as f32;
         if turned != 0.0 {
+            if matches!(palette.mode, Mode::Search | Mode::Choose { .. }) {
+                self.did(places::PALETTE_OPEN, Gest::Wheel);
+            }
             palette.scroll = (palette.scroll - turned).clamp(0.0, most);
             let first = (palette.scroll / ROW_H - 0.01).ceil().max(0.0) as usize;
             let last = ((palette.scroll + room) / ROW_H + 0.01).floor() as usize;
@@ -552,12 +557,17 @@ impl App {
 
         if let Some(p) = pointer.press() {
             if !frame.contains(p) {
+                self.did(places::PALETTE_BESIDE, Gest::Click);
                 return;
             }
             let row = palette.rows.iter().position(|row| row.intersect(list).contains(p));
             match (&mut palette.mode, row) {
-                (Mode::Options { field, .. }, Some(row)) => *field = row,
+                (Mode::Options { field, .. }, Some(row)) => {
+                    self.did(places::PALETTE_ARGUMENT, Gest::Click);
+                    *field = row;
+                }
                 (Mode::Search, Some(row)) => {
+                    self.did(places::PALETTE_ACTION, Gest::Click);
                     palette.selected = top_n + row;
                     let entry = found[palette.selected];
                     if !self.choose(&mut palette, entry) {
@@ -568,10 +578,11 @@ impl App {
                     let mut args = given.clone();
                     args[*param] = json!(choices[chosen[top_n + row]].value);
                     let entry = *entry;
+                    self.did(places::PALETTE_CHOICE, Gest::Click);
                     self.run_from_palette(entry, args);
                     return;
                 }
-                _ => {}
+                _ => self.press_on(places::PALETTE_REST),
             }
         }
 

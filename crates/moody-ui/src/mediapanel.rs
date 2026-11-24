@@ -11,6 +11,8 @@
 //! so, not as the silence they play.
 
 use crate::app::App;
+use crate::gestures::Kind;
+use crate::gestures::panels as places;
 use crate::loader::Loaded;
 use crate::panel::{self, Lower, PAD};
 use crate::relink::{self, How, Outcome, Task, ToCollect};
@@ -474,6 +476,7 @@ impl App {
             let dropped = self.take_dropped(crate::pointer::Part::Lower);
             if let Some(path) = dropped.first().map(|f| f.path().to_path_buf()) {
                 let chosen = self.files.chosen.map_or(String::new(), |c| c.to_string());
+                self.did(places::MEDIA_PANEL, Kind::Drop);
                 self.run_command("media.relink", json!({ "path": path.to_string_lossy(), "source": chosen }));
             }
         }
@@ -483,8 +486,10 @@ impl App {
             self.media_press(p, &layout);
         }
         self.follow_zone_grip(pointer);
-        if over.is_some_and(|p| layout.list.contains(p)) {
-            self.files.scroll -= crate::scroll::wheel(&events).y;
+        let turned = crate::scroll::wheel(&events).y;
+        if turned != 0.0 && over.is_some_and(|p| layout.list.contains(p)) {
+            self.did(places::MEDIA_LIST, Kind::Wheel);
+            self.files.scroll -= turned;
         }
         self.files.scroll = self.files.scroll.clamp(0.0, (layout.rows_h - layout.rows_area.height()).max(0.0));
         let busy = self.media_busy();
@@ -501,14 +506,17 @@ impl App {
 
     fn media_press(&mut self, p: Pos2, layout: &MediaLayout) {
         if layout.relink.contains(p) {
+            self.did(places::MEDIA_RELINK, Kind::Click);
             return self.run_command("media.choose", Value::Null);
         }
         if layout.collect.contains(p) {
+            self.did(places::MEDIA_COLLECT, Kind::Click);
             return self.run_command("media.collect", Value::Null);
         }
         if let Some((_, Some(cancel))) = layout.job
             && cancel.contains(p)
         {
+            self.did(places::MEDIA_CANCEL, Kind::Click);
             return self.run_command("media.cancel", Value::Null);
         }
         if layout.list.contains(p)
@@ -516,8 +524,11 @@ impl App {
         {
             // An offline line is chosen: a file chosen next is for it.
             let offline = self.files.offline.contains_key(id);
+            self.did(if offline { places::MEDIA_OFFLINE } else { places::MEDIA_FILE }, Kind::Click);
             self.files.chosen = (offline && self.files.chosen != Some(*id)).then_some(*id);
+            return;
         }
+        self.press_on(places::MEDIA_REST);
     }
 
     fn draw_media(&self, painter: &Painter, layout: &MediaLayout, hovering: bool) {
