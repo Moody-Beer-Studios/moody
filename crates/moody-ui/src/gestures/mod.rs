@@ -385,7 +385,7 @@ impl App {
     /// The press is answered as a click, a double click or a drag of the place it went down
     /// on, with the tool held and the keys down now. Each frame of a drag may say it again.
     pub(crate) fn does(&mut self, kind: Kind) {
-        // A press in a part of the window whose gestures are not in the table yet.
+        // Escape with a button down that no part's press is behind: nothing to say.
         let Some(place) = self.hand.on() else { return };
         self.did(place, kind);
     }
@@ -423,7 +423,7 @@ impl App {
     /// Gestures that are not in the table fail from here on: the tests'.
     pub fn strict_gestures(&mut self) {
         self.hand.strict = true;
-        self.hand.whole = std::env::var_os("MOODY_GESTURES_WHOLE").is_some();
+        self.hand.whole = true;
     }
 }
 
