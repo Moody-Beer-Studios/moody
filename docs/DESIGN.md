@@ -47,7 +47,8 @@ One window, four zones.
 export of the artifact named in `CLAUDE.md`). The page has the sizes, the visual states,
 the tables of gestures and the defaults, section by section (`<section id="items">`), and
 says for each part whether it is as built or a proposal. Every pointer gesture, place by
-place, is listed in `docs/design/pointer-gestures.html`. This document has the rules and
+place, is a line of the table in `crates/moody-ui/src/gestures`, which the window goes by;
+`docs/design/pointer-gestures.html` is that table as a page, written from it. This document has the rules and
 the reasons for them. Where the two disagree about what the app does today, the code
 decides and both are mended.
 

@@ -676,10 +676,10 @@ impl App {
                 self.fit_editor_rows(&layout, item);
             }
         }
-        self.editor_pointer(ui, zone);
+        let pointed = self.editor_pointer(ui, zone);
         self.editor_follow(zone, ui.input(|i| i.time));
         let layout = self.editor_layout_in(zone);
-        self.draw_editor(painter, &layout, ui.input(|i| i.pointer.hover_pos()));
+        self.draw_editor(painter, &layout, pointed);
     }
 
     /// The view pages to the playhead as the timeline's does, and never glides: while

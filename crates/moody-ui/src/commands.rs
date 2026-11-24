@@ -119,6 +119,11 @@ const TOOLS: [&str; 9] = [
     "tool.listen",
 ];
 
+/// The action that takes up tool `n` of the tool bar.
+pub(crate) fn tool_action(n: usize) -> &'static str {
+    TOOLS[n]
+}
+
 pub(crate) const COMMANDS: &[Command] = &[
     command("transport.toggle_play", "Play or stop", "start, pause, playback"),
     command("transport.toggle_record", "Record or stop recording", "rec, capture, take"),

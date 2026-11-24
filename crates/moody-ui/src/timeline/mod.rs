@@ -36,6 +36,7 @@ pub(crate) use meter::{draw_meter_on, part as meter_part};
 pub(crate) use zones::{XZone, Zone, zone_at, zone_rect};
 
 use crate::app::App;
+use crate::pointer::{Part, Pointer};
 use crate::takes::Row;
 use eframe::egui::{self, Pos2, Rect, pos2};
 use moody_model::{AutoId, AutoPoint, Crossfade, Cut, Item, ItemId, LaneId, TempoMap, TrackId};
@@ -174,10 +175,15 @@ pub(crate) enum Press {
         free: bool,
         /// ⌥ was held at the press: the drag places a copy and leaves the take.
         copy: bool,
+        /// The lane pressed in and the time there, until the drag has said what it is: one
+        /// that sets out sideways becomes a `Swipe` of that lane from that time, and the
+        /// selection goes back to what it was before the press, as a swipe selects nothing.
+        swipe: Option<(LaneId, f64, BTreeSet<ItemId>)>,
         release: Release,
     },
-    /// A swipe along a lane's row with the Draw tool, from the time `from`: the lane plays
-    /// over the stretch swept. A click chooses the piece under it.
+    /// A swipe along a lane's row, from the time `from`: the lane plays over the stretch
+    /// swept. With the Draw tool from the press, where a click chooses the piece under it;
+    /// with the Select tool once a drag of a take's body has set out sideways.
     Swipe {
         lane: LaneId,
         from: f64,
@@ -268,6 +274,11 @@ struct Frame {
     now: f64,
     /// `⌘` suspends snap.
     snap: bool,
+    /// What the wheel and a pinch did, with the pointer in the timeline.
+    turned: Vec<egui::Event>,
+    /// The middle button is down, and how far the pointer went since the last frame.
+    middle: bool,
+    delta: egui::Vec2,
     /// The tracks shown, with their depth, as they were at the start of the frame.
     rows: Vec<(TrackId, usize)>,
     /// What is under the pointer, found before the press.
@@ -336,7 +347,7 @@ impl App {
     /// layers are drawn bottom to top.
     pub(crate) fn timeline(&mut self, ui: &mut egui::Ui) {
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::click_and_drag());
-        let mut f = self.begin_frame(ui, resp.rect);
+        let mut f = self.begin_frame(ui.ctx().content_rect(), resp.rect);
         self.camera(ui, &f);
         self.import_dropped(ui, &f);
         self.hover_imports(ui, &f);
@@ -369,47 +380,44 @@ impl App {
 
     /// Reads the frame's input and where the parts of the timeline are. The input menu
     /// takes a press while it is open, wherever it lands.
-    fn begin_frame(&mut self, ui: &egui::Ui, rect: Rect) -> Frame {
+    fn begin_frame(&mut self, window: Rect, rect: Rect) -> Frame {
         let lanes = Rect::from_min_max(pos2(rect.left() + HEADER_W, rect.top() + RULER_H + self.global_h()), rect.max);
-        let (mods, hover, pressed, down, released, now) = ui.input(|i| {
-            (
-                i.modifiers,
-                i.pointer.hover_pos(),
-                i.pointer.primary_pressed(),
-                i.pointer.primary_down(),
-                i.pointer.primary_released(),
-                i.time,
-            )
-        });
+        // A press with the input menu open belongs to the menu, wherever it lands.
+        if self.input_menu.is_some()
+            && let Some(p) = self.pointer_in(Part::InputMenu, window).press()
+        {
+            self.press_input_menu(p, rect);
+        }
+        // What lies over the timeline (the palette, a menu) has the pointer while it is open.
+        let pointer = self.pointer_in(Part::Timeline, rect);
+        let Pointer { mods, hover, over, down, released, secondary, now, .. } = pointer;
+        // A press in the timeline, or one elsewhere in the window, which ends a name
+        // being typed.
+        let pressed = pointer.pressed && (pointer.press().is_some() || over.is_none());
         // A `⌃`-press ends with its release, also one under the palette or a menu: else the
         // next click there would be taken for its end.
-        let ctrl_press = if released { self.ctrl_press.take() } else { None };
-        // The palette lies over the timeline and takes the pointer while it is open.
-        let (hover, pressed, released) = match (self.covered(), &self.context) {
-            (false, None) => (hover, pressed, released),
-            _ => (None, false, false),
-        };
+        let ctrl_press = if self.hand.let_go() { self.ctrl_press.take() } else { None };
         // A right click opens the context menu. A `⌃`-click does, once let go without
         // having moved: `⌃`-drag slips an item's content, so the press is its own until then.
-        let secondary = hover.is_some() && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary));
         let ctrl_only = mods.ctrl && !mods.mac_cmd && !mods.shift && !mods.alt;
         let ctrl_click =
             released && ctrl_press.zip(hover).is_some_and(|(at, p)| (at - p).length() < 3.0) && !self.session.previewing();
         if pressed {
             self.ctrl_press = ctrl_only.then(|| hover.unwrap_or_default());
         }
-        // With a tool that acts at the press, a `⌃`-click would act: it only opens the menu.
-        let pressed = pressed && !(ctrl_only && self.tool != crate::app::SELECT);
-        let over = hover.filter(|p| rect.contains(*p));
+        // A `⌃`-press can only become a `⌃`-click, which opens the menu as a right click
+        // does, or a `⌃`-drag. So it reaches only where a drag means something, with the
+        // Select tool in the lanes outside the automation rows (an item or a take slips, a
+        // band is drawn): nowhere else does a button run, a grip take hold or a tool act.
+        let reaches =
+            |app: &App, p: Pos2| app.tool == crate::app::SELECT && lanes.contains(p) && app.auto_row_at(lanes, p).is_none();
+        let swallowed = ctrl_only && pointer.press().is_some_and(|p| !reaches(self, p));
+        if swallowed {
+            self.press_on(crate::gestures::overlays::CTRL_PRESS);
+        }
+        let pressed = pressed && !swallowed && !(ctrl_only && self.tool != crate::app::SELECT);
         self.window = rect;
-        // A press with the input menu open belongs to the menu, wherever it lands.
-        let pressed = match (pressed && self.input_menu.is_some(), hover) {
-            (true, Some(p)) => {
-                self.press_input_menu(p, rect);
-                false
-            }
-            _ => pressed,
-        };
+        let turned = self.turned(&pointer);
         let rows = self.rows();
         self.lanes = lanes;
         Frame {
@@ -425,6 +433,9 @@ impl App {
             ctrl_click,
             now,
             snap: !mods.command,
+            turned,
+            middle: pointer.middle,
+            delta: pointer.delta,
             rows,
             hits: Hits::default(),
         }

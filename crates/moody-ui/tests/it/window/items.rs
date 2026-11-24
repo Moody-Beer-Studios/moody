@@ -89,6 +89,28 @@ fn edges_trim_and_corners_fade() {
 }
 
 #[test]
+fn an_item_under_48_points_wide_has_no_fade_corners_and_its_ends_trim() {
+    for (wide, fades) in [(40.0, false), (60.0, true)] {
+        let mut rig = Rig::new(&format!("narrow-{wide}"));
+        let pps = rig.app.layout().pps as f32;
+        let edge = rig.at(4.0, 0, 0.6) - vec2(3.0, 0.0);
+        rig.drag(edge, edge - vec2(4.0 * pps - wide, 0.0), CMD);
+        assert!((rig.items(0)[0].len as f32 * pps - wide).abs() < 1e-3);
+        // 3 points in from the left edge and 3 down from the item's top, which is 2 under
+        // the row's.
+        let corner = rig.at(0.0, 0, 0.0) + vec2(3.0, 5.0);
+        rig.drag(corner, corner + vec2(10.0, 0.0), CMD);
+        let item = rig.items(0)[0].clone();
+        match fades {
+            true => {
+                assert!(item.start == 0.0 && (item.fade_in.len as f32 * pps - 10.0).abs() < 1e-3, "60 wide: the corner fades")
+            }
+            false => assert!(item.fade_in.len == 0.0 && (item.start as f32 * pps - 10.0).abs() < 1e-3, "40 wide: the end trims"),
+        }
+    }
+}
+
+#[test]
 fn clicks_select_and_place_the_playhead() {
     let mut rig = Rig::new("select");
     let (one, two) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 1, 0.6));
@@ -218,6 +240,34 @@ fn g_and_the_glue_tool_undo_a_split() {
     assert_eq!(rig.items(0).len(), 1);
     rig.key(Key::G, NONE);
     assert!(rig.app.message().contains("can be glued"), "{}", rig.app.message());
+}
+
+#[test]
+fn a_drag_is_the_gesture_of_the_keys_at_its_press_whatever_is_let_go_or_pressed_after() {
+    let mut rig = Rig::new("keys-at-the-press");
+    let original = rig.items(0)[0].clone();
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 0, 0.6) + vec2(300.0, 0.0));
+    rig.press(from, ALT);
+    rig.move_to(from + vec2(60.0, 0.0), ALT);
+    // ⌥ let go and ⇧ pressed: no line of the table is for ⇧ on its own there, and none is asked.
+    rig.move_to(to, SHIFT);
+    assert_eq!(rig.items(0).len(), 2, "it is still a copy");
+    assert!(rig.app.gesture_said().is_some_and(|does| does.starts_with("Places copies")), "{:?}", rig.app.gesture_said());
+    rig.release(to, NONE);
+    assert!(rig.items(0).contains(&original));
+    assert_eq!(rig.app.session().undo_title(), Some("Duplicate items"));
+}
+
+#[test]
+fn cmd_against_snapping_is_read_while_a_drag_goes_on_and_the_line_named_follows_it() {
+    let mut rig = Rig::new("keys-read-live");
+    let from = rig.at(2.0, 0, 0.6);
+    rig.press(from, NONE);
+    rig.move_to(from + vec2(60.0, 0.0), NONE);
+    assert!(rig.app.gesture_said().is_some_and(|does| does.starts_with("Moves the selected items")));
+    rig.move_to(from + vec2(61.0, 0.0), CMD);
+    assert!(rig.app.gesture_said().is_some_and(|does| does.starts_with("As the plain drag, not snapped")));
+    rig.release(from + vec2(61.0, 0.0), CMD);
 }
 
 #[test]
@@ -600,4 +650,18 @@ fn a_double_click_on_the_level_handle_puts_every_selected_item_back_to_zero() {
     rig.double_click(top);
     assert_eq!(rig.items(0)[0].gain_db, 0.0);
     assert!((rig.items(1)[0].gain_db + 3.0).abs() < 1e-6);
+}
+
+#[test]
+fn cmd_click_on_the_level_handle_takes_a_selected_item_out_as_on_its_body() {
+    let mut rig = Rig::new("level-cmd-click");
+    rig.key(Key::A, CMD);
+    assert_eq!(rig.selected(), 2);
+    let top = rig.at(2.0, 0, 0.0) + vec2(0.0, 6.0);
+    rig.click(top, CMD);
+    assert_eq!(rig.selected(), 1);
+    rig.wait(1.0);
+    rig.click(top, CMD);
+    assert_eq!(rig.selected(), 2);
+    assert_eq!(rig.items(0)[0].gain_db, 0.0, "no level was changed");
 }

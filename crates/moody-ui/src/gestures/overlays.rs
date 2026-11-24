@@ -1,0 +1,202 @@
+//! What lies over or around the window's parts: the top bar, the status line, the palette, context menus, the settings window, the projects list, and the window itself.
+//!
+//! What lies over the window (the palette, the settings window, a context menu) has the
+//! pointer whole while it is open: a press beside its frame is its too, and closes it.
+//! The projects have no place of their own: the recent ones are a list of choices of the
+//! palette, and *Open…* is the system's chooser.
+
+use super::Kind::{Click, Escape, Hover, Right, Wheel};
+use super::{CTRL, Gesture, Keys, Place, Tools, Zone, nothing, on};
+
+const ANY: Tools = Tools::ANY;
+
+// The top bar and the status line.
+pub(crate) const TOOL: Place = Place(Zone::TopBar, "Tool button");
+pub(crate) const TOOL_UNBUILT: Place = Place(Zone::TopBar, "Button of a tool that is not built (Listen)");
+pub(crate) const TEMPO: Place = Place(Zone::TopBar, "Tempo");
+pub(crate) const BAR_REST: Place = Place(Zone::TopBar, "Top bar elsewhere");
+pub(crate) const STATUS_AUDIO: Place = Place(Zone::StatusLine, "What it says of the output or the input device");
+pub(crate) const STATUS_REST: Place = Place(Zone::StatusLine, "Status line elsewhere");
+
+// The palette.
+const P: Zone = Zone::Palette;
+pub(crate) const PALETTE_ACTION: Place = Place(P, "Line of the list of actions");
+pub(crate) const PALETTE_CHOICE: Place = Place(P, "Line of a list of choices");
+pub(crate) const PALETTE_ARGUMENT: Place = Place(P, "Row of an argument");
+pub(crate) const PALETTE_REST: Place = Place(P, "Palette elsewhere");
+pub(crate) const PALETTE_BESIDE: Place = Place(P, "Beside the palette");
+pub(crate) const PALETTE_OPEN: Place = Place(P, "Anywhere while the palette shows a list");
+
+// Context menus: what a right click in the timeline finds, and the open menu.
+const X: Zone = Zone::ContextMenus;
+pub(crate) const ON_ITEM: Place = Place(X, "Item");
+pub(crate) const ON_CROSSFADE: Place = Place(X, "Crossfade");
+pub(crate) const ON_TAKE_ITEM: Place = Place(X, "Item in a take's row");
+pub(crate) const ON_TAKE_LANE: Place = Place(X, "Header of a take's row");
+pub(crate) const ON_HEADER: Place = Place(X, "Track header");
+pub(crate) const ON_RULER: Place = Place(X, "Ruler");
+pub(crate) const ON_SECTION: Place = Place(X, "Section");
+pub(crate) const ON_MARKER: Place = Place(X, "Marker");
+pub(crate) const ON_TEMPO: Place = Place(X, "Tempo point");
+pub(crate) const ON_SIGNATURE: Place = Place(X, "Signature");
+pub(crate) const ON_KEY: Place = Place(X, "Key change");
+pub(crate) const ON_SECTIONS_LANE: Place = Place(X, "Sections lane where it is empty");
+pub(crate) const ON_SIGNATURE_LANE: Place = Place(X, "Signature lane where it is empty");
+pub(crate) const ON_KEY_LANE: Place = Place(X, "Key lane where it is empty");
+pub(crate) const ON_TEMPO_LANE: Place = Place(X, "Tempo lane where it is empty");
+pub(crate) const ON_EMPTY_LANE: Place = Place(X, "Empty lane");
+pub(crate) const ON_AUTOMATION: Place = Place(X, "Automation row");
+pub(crate) const ON_FOOT: Place = Place(X, "Foot of the track list");
+pub(crate) const ON_NOTHING: Place = Place(X, "Timeline where nothing has a menu");
+pub(crate) const MENU_LINE: Place = Place(X, "Line of the open menu");
+pub(crate) const CTRL_PRESS: Place = Place(X, "A ⌃-press in the timeline, outside items, takes and empty lane");
+pub(crate) const MENU_REST: Place = Place(X, "Greyed line, separator or rim of the open menu");
+pub(crate) const MENU_BESIDE: Place = Place(X, "Beside the open menu");
+
+// The settings window.
+const S: Zone = Zone::Settings;
+pub(crate) const SET_PLACE: Place = Place(S, "Place in the left column");
+pub(crate) const SET_RESET: Place = Place(S, "Row's reset button");
+pub(crate) const SET_REMOVE: Place = Place(S, "Remove button of an action's key");
+pub(crate) const SET_CHOICES: Place = Place(S, "Buttons of a setting of a few values");
+pub(crate) const SET_TYPED: Place = Place(S, "Value of a setting that is typed");
+pub(crate) const SET_KEY: Place = Place(S, "Key of an action");
+pub(crate) const SET_LISTED: Place = Place(S, "Value that opens a list");
+pub(crate) const SET_RUN: Place = Place(S, "Button that runs or reveals");
+pub(crate) const SET_ROW: Place = Place(S, "Row beside its value and buttons");
+pub(crate) const SET_REST: Place = Place(S, "Settings window elsewhere");
+pub(crate) const SET_CHOICE: Place = Place(S, "Choice of the open list");
+pub(crate) const SET_BESIDE_LIST: Place = Place(S, "In the window, beside the open list");
+pub(crate) const SET_BESIDE: Place = Place(S, "Beside the settings window");
+pub(crate) const SET_OPEN: Place = Place(S, "Anywhere while the settings window is open");
+pub(crate) const SET_LIST_OPEN: Place = Place(S, "Anywhere while a list is open");
+
+// The window.
+pub(crate) const MENU_BAR: Place = Place(Zone::Window, "Menu bar of the system");
+
+/// The lanes above the tracks where they hold nothing.
+const ON_LANES: &[Place] = &[ON_SECTIONS_LANE, ON_SIGNATURE_LANE, ON_KEY_LANE, ON_TEMPO_LANE];
+/// What such a lane holds.
+const ON_PICKED: &[Place] = &[ON_SECTION, ON_MARKER, ON_TEMPO, ON_SIGNATURE, ON_KEY];
+/// Where a press acts at once, closes what it was on or does nothing: nothing is held
+/// that Escape could let go.
+const ACTED: &[Place] = &[
+    TOOL,
+    TOOL_UNBUILT,
+    TEMPO,
+    BAR_REST,
+    STATUS_AUDIO,
+    STATUS_REST,
+    PALETTE_ACTION,
+    PALETTE_CHOICE,
+    PALETTE_BESIDE,
+    MENU_LINE,
+    MENU_BESIDE,
+    SET_BESIDE,
+];
+/// The left button only is read there.
+const LEFT_ONLY: &[Place] = &[
+    TOOL,
+    TOOL_UNBUILT,
+    TEMPO,
+    BAR_REST,
+    STATUS_AUDIO,
+    STATUS_REST,
+    PALETTE_ACTION,
+    PALETTE_CHOICE,
+    PALETTE_ARGUMENT,
+    PALETTE_REST,
+    PALETTE_BESIDE,
+    SET_PLACE,
+    SET_RESET,
+    SET_REMOVE,
+    SET_CHOICES,
+    SET_TYPED,
+    SET_KEY,
+    SET_LISTED,
+    SET_RUN,
+    SET_ROW,
+    SET_REST,
+    SET_CHOICE,
+    SET_BESIDE_LIST,
+    SET_BESIDE,
+];
+
+pub(crate) const LINES: &[Gesture] = &[
+    // The top bar.
+    on(&[TOOL], Click, ANY, Keys::ANY, "Makes that tool the one held. On the press.")
+        .when("Not while the palette, the settings window or a menu is open"),
+    on(&[TOOL], Hover, ANY, Keys::ANY, "The button lifts at once; after a rest a tooltip gives the tool's name, its key and its action.")
+        .cursor("Stays an arrow"),
+    nothing(&[TOOL_UNBUILT], Click, ANY, Keys::ANY, "a tool that is not built is drawn at a third and takes no press"),
+    on(&[TEMPO], Click, ANY, Keys::ANY, "A tap, on the press: from the second tap of a run on, the tempo point picked in the Tempo lane, or else the one that holds at the playhead, is set to the taps' pace in whole beats a minute. A run is one undo step.")
+        .when("A run ends after 2 s without a tap; the last 8 taps count")
+        .cursor("PointingHand"),
+    on(&[TEMPO], Hover, ANY, Keys::ANY, "A tooltip says \"Tap to set the tempo\".").cursor("PointingHand"),
+    nothing(&[BAR_REST], Click, ANY, Keys::ANY, "the transport's sign, the position and what is said of the signature, the snap and the loop take no press"),
+    // The status line.
+    on(&[STATUS_AUDIO], Click, ANY, Keys::ANY, "Opens the settings window on Audio. On the press.")
+        .when("The piece with the output's device, rate and load (or \"no audio output\"), and the piece \"in: …\" of the input")
+        .cursor("PointingHand"),
+    on(&[STATUS_AUDIO], Hover, ANY, Keys::ANY, "A tooltip says \"Audio devices, and what runs now\".").cursor("PointingHand"),
+    nothing(&[STATUS_REST], Click, ANY, Keys::ANY, "the notices, what was just done and the other pieces take no press"),
+    // The palette.
+    on(&[PALETTE_ACTION], Click, ANY, Keys::ANY, "Runs the action, or goes on to its arguments, as Enter does on that line. On the press."),
+    on(&[PALETTE_CHOICE], Click, ANY, Keys::ANY, "Runs the action with that choice as its argument. On the press."),
+    on(&[PALETTE_ARGUMENT], Click, ANY, Keys::ANY, "Puts the caret in that argument's field. Nothing runs."),
+    nothing(&[PALETTE_REST], Click, ANY, Keys::ANY, "the field typed in, the hint at the foot and the rim take no press, and the palette stays open"),
+    on(&[PALETTE_BESIDE], Click, ANY, Keys::ANY, "Closes the palette. The press goes no further: nothing under it reacts."),
+    on(&[PALETTE_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the list by points, wherever the pointer is; the highlight stays among the lines wholly in sight.")
+        .when("The list of actions or of choices"),
+    // What a right click in the timeline finds. A `⌃`-click let go where it was is one too.
+    on(&[ON_ITEM, ON_TAKE_ITEM], Right, ANY, Keys::ANY, "Opens the item's menu. An item that was not selected is selected alone first; one of several selected keeps the selection.")
+        .when("With any tool. A ⌃-click opens it when let go within 3 points of the press"),
+    on(&[ON_CROSSFADE], Right, ANY, Keys::ANY, "Opens the crossfade's menu. Its two items are selected first, unless one of them was."),
+    on(&[ON_TAKE_LANE], Right, ANY, Keys::ANY, "Opens the menu of that take's row. The selection stays."),
+    on(&[ON_HEADER], Right, ANY, Keys::ANY, "Opens the track's menu. A track that was not selected is selected alone first.")
+        .when("Left of the lanes, on a track's own row"),
+    on(&[ON_RULER], Right, ANY, Keys::ANY, "Puts the playhead there, snapped, and opens the ruler's menu. ⌘: not snapped."),
+    on(ON_PICKED, Right, ANY, Keys::ANY, "Picks it, as a click does, and opens its menu."),
+    on(ON_LANES, Right, ANY, Keys::ANY, "Lets go of what was picked, puts the playhead there, snapped, and opens the lane's menu. ⌘: not snapped."),
+    on(&[ON_EMPTY_LANE], Right, ANY, Keys::ANY, "Deselects all, puts the playhead there, snapped, and opens the menu of the empty lane. ⌘: not snapped."),
+    on(&[ON_AUTOMATION], Right, ANY, Keys::ANY, "Selects the row's track alone and opens the menu of that automation.")
+        .when("The row's header or its lane"),
+    on(&[ON_FOOT], Right, ANY, Keys::ANY, "Opens the menu of the foot of the track list. Nothing is selected by it."),
+    nothing(&[ON_NOTHING], Right, ANY, Keys::ANY, "the corner left of the ruler, the headers' column under the last track and what else is neither a lane nor a header have no menu"),
+    // The open menu.
+    on(&[MENU_LINE], Click, ANY, Keys::ANY, "Runs the line's action on what the menu was opened on and closes the menu. On the press."),
+    on(&[MENU_LINE], Right, ANY, Keys::ANY, "As a click: runs the line and closes the menu."),
+    on(&[MENU_LINE], Hover, ANY, Keys::ANY, "The line under the pointer lights when the pointer moves."),
+    nothing(&[CTRL_PRESS], Click, ANY, Keys::held(CTRL), "⌃ alone is a right click: the menu of what is under the pointer opens on release, and until then no button runs, no grip takes hold and no tool acts. Only an item, a take and empty lane space take a ⌃-press themselves, with the Select tool, since a ⌃-drag slips or draws a band there"),
+    nothing(&[MENU_REST], Click, ANY, Keys::ANY, "a line that cannot be used now does nothing, and the menu stays open"),
+    nothing(&[MENU_REST], Right, ANY, Keys::ANY, "as with the left button"),
+    on(&[MENU_BESIDE], Click, ANY, Keys::ANY, "Closes the menu. The press goes no further: nothing under it reacts."),
+    on(&[MENU_BESIDE], Right, ANY, Keys::ANY, "Closes the menu and opens no other."),
+    // The settings window.
+    on(&[SET_PLACE], Click, ANY, Keys::ANY, "Shows that place under its heading."),
+    on(&[SET_RESET], Click, ANY, Keys::ANY, "Puts the default back: a setting's value, an action's keys, or what a line of Audio or Project is when nothing is chosen.")
+        .when("Drawn only on a line that is not at its default"),
+    on(&[SET_REMOVE], Click, ANY, Keys::ANY, "Takes the action's key away."),
+    on(&[SET_CHOICES], Click, ANY, Keys::ANY, "Sets the value of the button pressed, written to the settings file and applied at once."),
+    on(&[SET_TYPED], Click, ANY, Keys::ANY, "Opens the value for typing, its text selected.")
+        .when("A press in the value being typed does nothing"),
+    on(&[SET_KEY], Click, ANY, Keys::ANY, "Waits for a key: the next one pressed is the action's, and one in use is only taken when pressed again.")
+        .when("An action that needs arguments says it is bound in the keymap file"),
+    on(&[SET_LISTED], Click, ANY, Keys::ANY, "Opens the list of choices under the value: the devices, a rate, an output, as the palette lists them."),
+    on(&[SET_RUN], Click, ANY, Keys::ANY, "Runs the line's command, or shows the project's folder in the Finder."),
+    on(&[SET_ROW], Click, ANY, Keys::ANY, "Puts the highlight on that row."),
+    on(&[SET_REST], Click, ANY, Keys::ANY, "Keeps what was being typed in a value, and stops waiting for a key. So does every press in the window but one in the value being typed.")
+        .when("The head, the search, the foot and the room between the rows"),
+    on(&[SET_CHOICE], Click, ANY, Keys::ANY, "Takes that choice and closes the list."),
+    on(&[SET_BESIDE_LIST], Click, ANY, Keys::ANY, "Closes the list and chooses nothing. The press goes no further: what it is on does not react."),
+    on(&[SET_BESIDE], Click, ANY, Keys::ANY, "Closes the settings window, also with a list open in it. The press goes no further: nothing under it reacts."),
+    on(&[SET_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the lines by points, wherever the pointer is.")
+        .when("No list of choices is open"),
+    on(&[SET_LIST_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the open list in place of the lines, wherever the pointer is."),
+    // The window.
+    on(&[MENU_BAR], Click, ANY, Keys::ANY, "Runs the entry's action in the next frame. No key held changes an entry: the keys beside the entries are the keymap's.")
+        .when("The system's own menus; no code of the window sees the pointer there"),
+    // What holds for all of them.
+    on(ACTED, Escape, ANY, Keys::ANY, "Takes nothing back, as the press has acted, closed what it was on or does nothing: Escape goes to what is open now, or does what it does with no button down."),
+    nothing(LEFT_ONLY, Right, ANY, Keys::ANY, "the right button is not read there"),
+];

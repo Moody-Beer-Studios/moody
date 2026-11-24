@@ -251,9 +251,12 @@ impl App {
             let states = [("ø", p.phase, t.accent), ("M", p.mute, t.muted), ("S", p.solo, t.solo), ("R", p.armed, t.armed)];
             // A click track records nothing: its arm button's place stays empty.
             let shown = if track.is_click() { 3 } else { 4 };
+            // As in a track's header: lifted by the pointer while nothing is held.
+            let (pointer, down) = self.mixer.pointed.filter(|_| matches!(self.mixer.press, MixPress::None)).unzip();
             for (button, (label, on, lit)) in buttons.into_iter().zip(states).take(shown) {
-                painter.rect_filled(button, 3.0, if on { lit } else { t.line });
-                painter.text(button.center(), Align2::CENTER_CENTER, label, small.clone(), if on { t.bg } else { t.dim });
+                let look = t.letter_button(State::at(button, pointer, down == Some(true)), on.then_some(lit));
+                painter.rect_filled(button, 3.0, look.fill);
+                painter.text(button.center(), Align2::CENTER_CENTER, label, small.clone(), look.ink);
             }
         }
 

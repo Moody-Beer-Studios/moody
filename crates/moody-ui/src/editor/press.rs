@@ -13,6 +13,8 @@
 
 use super::{EditorLayout, Placed, pitch_name};
 use crate::app::{App, DRAW, ERASE, MUTE, SPLIT, STRETCH};
+use crate::gestures::CMD;
+use crate::gestures::{Kind, editor as places};
 use eframe::egui::{self, CursorIcon, Modifiers, Pos2, Rect};
 use moody_model::{Item, ItemId, Key, Note, Scale};
 use serde_json::{Value, json};
@@ -101,6 +103,20 @@ pub(super) enum EdPress {
 /// notes, where it has to leave the notes beside it alone.
 const END_REACH_RULER: f32 = 5.0;
 const END_REACH_NOTES: f32 = 3.0;
+
+/// Which part of a note drawn in `r` is at `p`: its ends are the 4 points inside each end
+/// of a note of the piano roll at least 12 wide, the end first. A hit has none.
+fn edge_at(layout: &EditorLayout, r: Rect, p: Pos2) -> Edge {
+    if layout.drums || r.width() < 12.0 {
+        Edge::Body
+    } else if r.right() - p.x <= 4.0 {
+        Edge::End
+    } else if p.x - r.left() <= 4.0 {
+        Edge::Start
+    } else {
+        Edge::Body
+    }
+}
 
 fn csv(notes: &[usize]) -> String {
     notes.iter().map(usize::to_string).collect::<Vec<_>>().join(",")
@@ -256,9 +272,10 @@ impl App {
         self.settle(result, before);
     }
 
-    pub(super) fn editor_pointer(&mut self, ui: &egui::Ui, zone: Rect) {
-        let pointer = self.pointer_in(ui, zone);
-        let (mods, events) = ui.input(|i| (i.modifiers, i.events.clone()));
+    /// Takes the pointer in the Editor; where it is, for what is drawn under it.
+    pub(super) fn editor_pointer(&mut self, ui: &egui::Ui, zone: Rect) -> Option<Pos2> {
+        let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
+        let (mods, events) = (pointer.mods, self.turned(&pointer));
         // A press elsewhere gives the keys back to the timeline.
         if pointer.pressed && pointer.over.is_none() {
             self.editor.focused = false;
@@ -276,7 +293,8 @@ impl App {
         self.editor_edge_scroll(ui, &layout, pointer.hover.filter(|_| pointer.down && held), pointer.now);
         let layout = self.editor_layout_in(zone);
         if let (true, Some(p)) = (pointer.down, pointer.hover) {
-            self.editor_drag(p, &layout, mods);
+            let moved = pointer.delta != egui::Vec2::ZERO && pointer.press().is_none();
+            self.editor_drag(p, &layout, mods, moved);
         }
         if pointer.released {
             self.editor_release(&layout, mods);
@@ -299,6 +317,7 @@ impl App {
         if let Some(icon) = icon {
             ui.ctx().set_cursor_icon(icon);
         }
+        pointer.hover
     }
 
     /// A drag of notes near or past the sides of the roll scrolls it that way, as a drag
@@ -333,8 +352,11 @@ impl App {
     }
 
     fn editor_press(&mut self, p: Pos2, layout: &EditorLayout, mods: Modifiers, now: f64) {
-        let Some(id) = layout.item else { return };
-        let Some(item) = self.session.project().item(id).map(|p| p.item.clone()) else { return };
+        // Every press in the Editor gives it the keys, which is all one beside its parts does.
+        let Some(id) = layout.item else { return self.did(places::REST, Kind::Click) };
+        let Some(item) = self.session.project().item(id).map(|p| p.item.clone()) else {
+            return self.did(places::REST, Kind::Click);
+        };
         let track = self.session.project().item(id).map(|p| p.track.id.to_string()).unwrap_or_default();
         // The key's chooser takes the press while it is open; one beside it closes it.
         if let Some(menu) = &layout.key_menu {
@@ -348,45 +370,64 @@ impl App {
             let here = tempo.bar_at_secs(self.cursor()).max(0.0) as u32;
             let at_bar = moody_model::key_at_bar(&self.key_changes(), here).map_or(1, |c| c.bar + 1);
             if menu.none.contains(p) {
+                self.did(places::KEY_NONE, Kind::Click);
                 self.act("key.set", json!({ "root": "none", "at_bar": here + 1 }));
             } else if let Some((n, _)) = menu.roots.iter().find(|(_, r)| r.contains(p)) {
+                self.did(places::KEY_ROOT, Kind::Click);
                 self.act("key.set", json!({ "root": Key::root_name(*n), "scale": scale, "at_bar": at_bar }));
                 self.editor.key_menu = true;
             } else if let Some((s, _)) = menu.scales.iter().find(|(_, r)| r.contains(p)) {
+                self.did(places::KEY_SCALE, Kind::Click);
                 self.act("key.set", json!({ "root": root, "scale": s.name(), "at_bar": at_bar }));
                 self.editor.key_menu = true;
             } else if menu.frame.contains(p) {
+                self.press_on(places::KEY_FRAME);
                 self.editor.key_menu = true;
+            } else {
+                self.did(places::KEY_BESIDE, Kind::Click);
             }
             return;
         }
         if layout.key_button.is_some_and(|r| r.contains(p)) {
+            self.did(places::KEY_BUTTON, Kind::Click);
             self.editor.key_menu = true;
             return;
         }
         let snap = !mods.command;
         // The head.
         if layout.piano.is_some_and(|r| r.contains(p)) {
-            return self.act("track.set_drum_map", json!({ "track": track, "map": "" }));
+            self.press_on(places::PIANO_BUTTON);
+            // As the Drum grid's button: not when it is what is shown.
+            if layout.drums {
+                self.does(Kind::Click);
+                self.act("track.set_drum_map", json!({ "track": track, "map": "" }));
+            }
+            return;
         }
         if layout.grid.is_some_and(|r| r.contains(p)) {
+            self.press_on(places::GRID_BUTTON);
             if !layout.drums {
+                self.does(Kind::Click);
                 self.act("track.set_drum_map", json!({ "track": track, "map": crate::drummap::GENERAL_MIDI }));
                 self.editor.top = 0.0;
             }
             return;
         }
         if let Some((name, _)) = layout.maps.iter().find(|(_, r)| r.contains(p)) {
+            self.did(places::MAP_BUTTON, Kind::Click);
             return self.act("track.set_drum_map", json!({ "track": track, "map": name }));
         }
         if layout.quantize.is_some_and(|r| r.contains(p)) {
+            self.did(places::QUANTIZE, Kind::Click);
             return self.editor_command("editor.quantize", &Value::Null);
         }
         if let Some((strength, _)) = layout.strengths.iter().find(|(_, r)| r.contains(p)) {
+            self.did(places::STRENGTH, Kind::Click);
             self.editor.strength = *strength;
             return;
         }
         if let Some(right) = self.item_end_at(layout, &item, p) {
+            self.press_on(if layout.ruler.contains(p) { places::END_TAB } else { places::END_LINE });
             // As a press on an item's edge in the timeline: it is the one selected.
             if self.session.view().selection.items.iter().ne([&id]) {
                 self.session.view_mut().selection.items = [id].into();
@@ -395,13 +436,15 @@ impl App {
             return;
         }
         if layout.ruler.contains(p) {
+            self.did(places::RULER, Kind::Click);
             self.act("cursor.set", json!({ "seconds": self.editor_place(layout, p.x, snap) }));
             self.editor.press = EdPress::Ruler;
             return;
         }
         // A key, or a drum's name: every note of its row.
         if layout.keys.contains(p) {
-            let Some(pitch) = layout.row_at(p.y).map(|r| r.pitch) else { return };
+            let Some(pitch) = layout.row_at(p.y).map(|r| r.pitch) else { return self.did(places::REST, Kind::Click) };
+            self.did(if layout.drums { places::DRUM_ROW } else { places::PIANO_KEY }, Kind::Click);
             let row = self.placed_notes(&item).into_iter().filter(|n| n.heard && n.note.pitch == pitch).map(|n| n.index);
             let mut notes: BTreeSet<usize> =
                 if mods.shift || mods.command { self.selected_notes(id).into_iter().collect() } else { BTreeSet::new() };
@@ -413,19 +456,33 @@ impl App {
             return self.press_velocity(p, layout, &item, mods);
         }
         if !layout.notes.contains(p) {
-            return;
+            return self.did(places::REST, Kind::Click);
         }
         let hit = self.editor_hit(layout, &item, p);
         // A ghost is empty space to every tool; the second press of a double click on one
         // edits its item.
-        match layout.ghosts.iter().rev().find(|(_, r, _)| r.contains(p)).filter(|_| hit.is_none()) {
-            Some((ghost, ..)) if self.editor.ghost_click.second(*ghost, now) => return self.editor_switch_to(*ghost),
+        let ghost = layout.ghosts.iter().rev().find(|(_, r, _)| r.contains(p)).filter(|_| hit.is_none());
+        self.press_on(match (&hit, layout.drums, ghost.is_some()) {
+            (Some(_), true, _) => places::HIT,
+            (Some((_, r)), false, _) if edge_at(layout, *r, p) == Edge::Body => places::NOTE_BODY,
+            (Some(_), false, _) => places::NOTE_END,
+            (None, false, false) => places::ROLL_EMPTY,
+            (None, false, true) => places::ROLL_GHOST,
+            (None, true, false) => places::DRUM_EMPTY,
+            (None, true, true) => places::DRUM_GHOST,
+        });
+        match ghost {
+            Some((ghost, ..)) if self.editor.ghost_click.second(*ghost, now) => {
+                self.does(Kind::Double);
+                return self.editor_switch_to(*ghost);
+            }
             Some(_) => {}
             None => self.editor.ghost_click.forget(),
         }
         match self.tool {
             ERASE => {
                 if let Some((n, _)) = hit {
+                    self.does(Kind::Click);
                     self.editor.press = EdPress::Erase { which: vec![n.index] };
                     self.editor_preview("note.delete", json!({ "item": id.to_string(), "notes": n.index.to_string() }));
                 }
@@ -433,6 +490,7 @@ impl App {
             SPLIT if layout.drums => self.message = super::NO_HIT_SPLIT.into(),
             SPLIT => {
                 if let Some((n, _)) = hit {
+                    self.does(Kind::Click);
                     let at = self.editor_place(layout, p.x, snap);
                     let beat = self.beats_in(&item, at);
                     self.act("note.split", json!({ "item": id.to_string(), "notes": n.index.to_string(), "beat": beat }));
@@ -440,6 +498,7 @@ impl App {
             }
             MUTE => {
                 if let Some((n, _)) = hit {
+                    self.does(Kind::Click);
                     self.act("note.toggle_mute", json!({ "item": id.to_string(), "notes": n.index.to_string() }));
                 }
             }
@@ -467,6 +526,7 @@ impl App {
             let row = item.map(|item| self.placed_notes(&item)).unwrap_or_default();
             let from = row.into_iter().filter(|m| m.heard && m.note.pitch == n.note.pitch && m.note.at >= n.note.at);
             let notes: Vec<usize> = from.map(|m| m.index).collect();
+            self.does(Kind::Double);
             self.select_notes(id, notes);
             self.editor.press = EdPress::None;
             return;
@@ -474,7 +534,9 @@ impl App {
         let selected = self.session.view().selection.notes.contains(&(id, n.index));
         let release = match (selected, mods.shift || mods.command) {
             (true, true) if mods.command => Release::Remove,
-            (true, _) => Release::Only,
+            // `⇧` adds and never takes out: one that is selected stays so, with the others.
+            (true, true) => Release::Keep,
+            (true, false) => Release::Only,
             (false, true) => {
                 self.session.view_mut().selection.notes.insert((id, n.index));
                 Release::Keep
@@ -484,15 +546,7 @@ impl App {
                 Release::Keep
             }
         };
-        let edge = if layout.drums || r.width() < 12.0 {
-            Edge::Body
-        } else if r.right() - p.x <= 4.0 {
-            Edge::End
-        } else if p.x - r.left() <= 4.0 {
-            Edge::Start
-        } else {
-            Edge::Body
-        };
+        let edge = edge_at(layout, r, p);
         self.hear_placed(id, &n, n.note.pitch);
         self.editor.heard = Some(n.note.pitch);
         let which = self.selected_notes(id);
@@ -519,6 +573,7 @@ impl App {
             self.message = "notes are drawn inside the item: trim it to make room".into();
             return;
         }
+        self.does(Kind::Click);
         self.editor.press = EdPress::Draw { pitch, start };
         self.hear_note(item.id, pitch, 100, 0, 0.3);
         self.drag_draw(p, layout, item, snap);
@@ -542,6 +597,7 @@ impl App {
     fn press_paint(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, snap: bool) {
         let Some(pitch) = layout.row_at(p.y).map(|r| r.pitch) else { return };
         let erase = !self.hits_at_line(layout, item, pitch, p.x, snap).is_empty();
+        self.does(Kind::Click);
         self.editor.press = EdPress::Paint { pitch, erase, beats: Vec::new(), which: Vec::new() };
         if !erase {
             self.hear_note(item.id, pitch, 100, 0, 0.0);
@@ -610,7 +666,8 @@ impl App {
             let key = |n: &usize, r: &Rect| (!selected.contains(n), (r.center().x - p.x).abs());
             key(a, ra).partial_cmp(&key(b, rb)).unwrap_or(std::cmp::Ordering::Equal)
         });
-        let Some((n, _)) = pick.copied() else { return };
+        let Some((n, _)) = pick.copied() else { return self.press_on(places::VELOCITY_LANE) };
+        self.did(places::VELOCITY_BAR, Kind::Click);
         let which = if selected.contains(&n) && selected.len() > 1 {
             selected
         } else {
@@ -645,25 +702,41 @@ impl App {
         self.editor_preview("note.set_velocity", args);
     }
 
-    fn editor_drag(&mut self, p: Pos2, layout: &EditorLayout, mods: Modifiers) {
+    /// The press has become a drag: said once, with the keys down as it starts.
+    fn editor_drags(&mut self) {
+        if !self.hand.claimed().iter().any(|(kind, _)| *kind == Kind::Drag) {
+            self.does_live(Kind::Drag, CMD);
+        }
+    }
+
+    /// `moved`: the pointer moved this frame, after the press.
+    fn editor_drag(&mut self, p: Pos2, layout: &EditorLayout, mods: Modifiers, moved: bool) {
         let snap = !mods.command;
         let Some(id) = layout.item else { return };
+        if moved && matches!(self.editor.press, EdPress::Draw { .. } | EdPress::Paint { .. } | EdPress::Velocity { .. }) {
+            self.editor_drags();
+        }
         match &mut self.editor.press {
             EdPress::None => {}
             EdPress::Ruler => {
                 let at = self.editor_place(layout, p.x, snap);
                 if at != self.cursor() {
+                    self.editor_drags();
                     self.act("cursor.set", json!({ "seconds": at }));
                 }
             }
             EdPress::Band { at, base, add, moved } => {
-                *moved |= (p - *at).length() > 3.0;
+                let started = !*moved && (p - *at).length() > 3.0;
+                *moved |= started;
                 if !*moved {
                     return;
                 }
                 let band = Rect::from_two_pos(*at, p);
                 let mut notes: BTreeSet<usize> = if *add { base.clone() } else { BTreeSet::new() };
                 notes.extend(layout.notes_at.iter().filter(|(_, r)| r.intersects(band)).map(|(n, _)| *n));
+                if started {
+                    self.does(Kind::Drag);
+                }
                 self.select_notes(id, notes);
             }
             EdPress::Notes { .. } => self.drag_notes(p, layout, id, snap),
@@ -678,6 +751,7 @@ impl App {
                 let Some(item) = self.editor_rest_item(id) else { return };
                 let Some((n, _)) = self.editor_hit(layout, &item, p) else { return };
                 if !which.contains(&n.index) {
+                    self.editor_drags();
                     which.push(n.index);
                     self.editor.press = EdPress::Erase { which: which.clone() };
                     self.editor_preview("note.delete", json!({ "item": id.to_string(), "notes": csv(&which) }));
@@ -685,11 +759,15 @@ impl App {
             }
             EdPress::Velocity { .. } => self.drag_velocity(p, layout),
             EdPress::ItemEnd { at, right, edges, moved } => {
-                *moved |= (p.x - at.x).abs() > 3.0;
+                let started = !*moved && (p.x - at.x).abs() > 3.0;
+                *moved |= started;
                 if !*moved {
                     return;
                 }
-                let (right, (start, end)) = (*right, *edges);
+                let (right, (start, end), at) = (*right, *edges, *at);
+                if started {
+                    self.does_live(Kind::Drag, CMD);
+                }
                 let dt = layout.time_at(p.x) - layout.time_at(at.x);
                 let to = self.editor_place_end(layout, if right { end } else { start } + dt, snap);
                 // Within the item's own limits, so that the label says where the edge is.
@@ -704,11 +782,15 @@ impl App {
 
     fn drag_notes(&mut self, p: Pos2, layout: &EditorLayout, id: ItemId, snap: bool) {
         let EdPress::Notes { at, grabbed, which, edge, stretch, copy, moved, .. } = &mut self.editor.press else { return };
-        *moved |= (p - *at).length() > 3.0;
+        let started = !*moved && (p - *at).length() > 3.0;
+        *moved |= started;
         if !*moved {
             return;
         }
         let (at, grabbed, which, edge, stretch, copy) = (*at, *grabbed, which.clone(), *edge, *stretch, *copy);
+        if started {
+            self.does_live(Kind::Drag, CMD);
+        }
         let Some(item) = self.editor_rest_item(id) else { return };
         if stretch {
             return self.stretch_notes(p, layout, &item, (at, grabbed, edge), &which, snap);
@@ -801,6 +883,13 @@ impl App {
         self.editor.label = None;
         self.editor.anchor = None;
         let Some(id) = layout.item else { return };
+        // Let go where it was pressed: a click of the place.
+        match press {
+            EdPress::Notes { moved: false, .. } | EdPress::Band { moved: false, .. } | EdPress::ItemEnd { moved: false, .. } => {
+                self.does(Kind::Click)
+            }
+            _ => {}
+        }
         match press {
             EdPress::Notes { moved: false, release, grabbed, .. } => match release {
                 Release::Only => self.select_notes(id, [grabbed.index]),
@@ -830,9 +919,15 @@ impl App {
         let mut changed = false;
         for event in events {
             match event {
-                egui::Event::Zoom(z) if mods.alt => changed |= self.zoom_rows(layout, *z, p.y),
-                egui::Event::Zoom(z) => changed |= self.zoom_editor_time(layout, *z as f64, p.x),
+                egui::Event::Zoom(z) => {
+                    self.did(places::ANYWHERE, Kind::Pinch);
+                    changed |= match mods.alt {
+                        true => self.zoom_rows(layout, *z, p.y),
+                        false => self.zoom_editor_time(layout, *z as f64, p.x),
+                    };
+                }
                 egui::Event::MouseWheel { unit, delta, modifiers, .. } => {
+                    self.did(places::ANYWHERE, Kind::Wheel);
                     let d = match unit {
                         egui::MouseWheelUnit::Point => *delta,
                         egui::MouseWheelUnit::Line => *delta * 40.0,

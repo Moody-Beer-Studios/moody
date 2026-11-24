@@ -10,9 +10,11 @@ use crate::field::TextField;
 use crate::fxview;
 use crate::palette::Choice;
 pub(crate) use crate::panel::LOWER_H;
-use crate::panel::{DoubleClick, GRIP_H, Lower, Pointer};
+use crate::panel::{DoubleClick, GRIP_H, Lower};
+use crate::pointer::{Part, Pointer};
 use crate::theme::tint;
 use crate::timeline::draw_meter_on;
+use crate::widgets::State;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{ParamDesc, Unit, analyser, builtin, eq};
 use moody_dsp::spectrum::Spectrum;
@@ -423,6 +425,9 @@ pub(crate) struct LevelEdit {
 pub(crate) struct Mixer {
     pub scroll_x: f32,
     pub press: MixPress,
+    /// Where the pointer is over the mixer and whether its button is down, for the
+    /// buttons it lifts.
+    pub pointed: Option<(Pos2, bool)>,
     /// The fx whose parameters are open beside its strip.
     pub open_fx: Option<FxId>,
     pub edit: Option<LevelEdit>,
@@ -453,6 +458,7 @@ impl Default for Mixer {
         Self {
             scroll_x: 0.0,
             press: MixPress::None,
+            pointed: None,
             open_fx: None,
             edit: None,
             clicked: DoubleClick::default(),
@@ -697,6 +703,7 @@ impl App {
     /// Escape: ends a drag in the mixer as it began, or closes the open parameters.
     /// Returns whether it did either.
     pub(crate) fn mixer_escape(&mut self) -> bool {
+        self.mixer_let_go();
         match std::mem::replace(&mut self.mixer.press, MixPress::None) {
             MixPress::None => {
                 let open = self.mixer.open_fx.is_some();
@@ -707,6 +714,11 @@ impl App {
                 if value != orig {
                     self.plugins.set_param(fx, id, orig);
                 }
+                true
+            }
+            // The monitor's level is this machine's and has no preview to take back.
+            MixPress::Monitor { orig, .. } => {
+                self.set_monitor(|m| m.level_db = orig, false);
                 true
             }
             _ => {

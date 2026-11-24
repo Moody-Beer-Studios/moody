@@ -7,6 +7,7 @@
 
 use super::Frame;
 use crate::app::App;
+use crate::gestures::{Kind, headers};
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Stroke, pos2};
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 
@@ -50,7 +51,9 @@ impl App {
         if !self.foot_rect().is_some_and(|r| r.contains(p)) {
             return false;
         }
+        self.press_on(headers::FOOT);
         if self.foot_said().is_some_and(|s| s.hidden > 0) {
+            self.does(Kind::Click);
             self.act("track.show_all", serde_json::Value::Null);
         }
         true

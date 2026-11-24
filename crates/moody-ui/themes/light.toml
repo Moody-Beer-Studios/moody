@@ -41,6 +41,12 @@ cap = "#4b4f5d"
 # A frozen track: its freeze button, and the frost laid over its items.
 frozen = "#2f78c4"
 
+# Buttons: what one stands on at rest, under the pointer, and while it is pressed. One
+# that is on is filled with its own colour (mute, solo, armed) or tinted with the accent.
+button = "#0000000a"
+button_hover = "#00000014"
+button_press = "#00000022"
+
 wave_ink = 0.3
 
 tracks = ["#d8603f", "#3f82d6", "#c79a1f", "#7f66d6", "#1f9d8c", "#cf5c92"]

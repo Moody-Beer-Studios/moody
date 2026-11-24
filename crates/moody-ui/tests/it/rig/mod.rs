@@ -66,7 +66,9 @@ pub fn scratch(name: &str) -> PathBuf {
 
 impl Rig {
     /// A rig around `app`, before its first frame.
-    pub fn with_app(test: &str, app: App) -> Self {
+    pub fn with_app(test: &str, mut app: App) -> Self {
+        // A gesture that is not in the table of gestures fails the test.
+        app.strict_gestures();
         let ctx = egui::Context::default();
         // As eframe does in the real window: what egui's own fonts lack comes from the
         // system's. A character no font has fails the test instead of drawing a box.
@@ -504,6 +506,15 @@ impl Rig {
     /// dragged from.
     pub fn tempo_grip(&self) -> Pos2 {
         pos2(self.header_x(), self.app.layout().tempo.bottom() - 2.0)
+    }
+
+    /// A drag of a take's body with the Select tool that lifts it first, 7 points up, so
+    /// that it is carried to `to` and not swiped along its lane.
+    pub fn carry(&mut self, from: Pos2, to: Pos2, modifiers: Modifiers) {
+        self.press(from, modifiers);
+        self.move_to(from - vec2(0.0, 7.0), modifiers);
+        self.move_to(to, modifiers);
+        self.release(to, modifiers);
     }
 
     /// A drag with the Draw tool, and back to the Select tool.

@@ -3,6 +3,7 @@
 
 use super::{Frame, HEADER_W};
 use crate::app::App;
+use crate::gestures::{Kind, lanes};
 use crate::import::{Ghost, Onto, Probe, UNKNOWN_SECS};
 use crate::panel::Lower;
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Stroke, pos2};
@@ -34,11 +35,13 @@ impl App {
     /// Files dropped on the timeline, each where `drop_place` says; an undo step each, and
     /// a question first for a MIDI file with a tempo map of its own.
     pub(super) fn import_dropped(&mut self, ui: &egui::Ui, f: &Frame) {
-        let dropped = ui.input(|i| i.raw.dropped_files.clone());
+        let dropped = self.take_dropped(crate::pointer::Part::Timeline);
         if dropped.is_empty() {
             return;
         }
         let pointer = self.drag_pointer(ui.ctx(), f).filter(|p| f.rect.contains(*p));
+        let in_lanes = pointer.is_some_and(|p| f.lanes.contains(p));
+        self.did(if in_lanes { lanes::LANE_ROW } else { lanes::OUTSIDE }, Kind::Drop);
         let (at, track) = self.drop_place(f, pointer);
         self.import_files(dropped.iter().map(|file| file.path().to_path_buf()).collect(), at, track, None);
     }
@@ -46,7 +49,7 @@ impl App {
     /// While files hover over the window: their ghosts, where they would land now. A file
     /// still being read shows at a length of its own; one that cannot be imported, nothing.
     pub(super) fn hover_imports(&mut self, ui: &egui::Ui, f: &Frame) {
-        let hovered: Vec<PathBuf> = ui.input(|i| i.raw.hovered_files.iter().filter_map(|h| h.path.clone()).collect());
+        let hovered: Vec<PathBuf> = self.hand.files_over().to_vec();
         self.probe_hovered(&hovered);
         self.imports.ghosts.clear();
         if hovered.is_empty() {

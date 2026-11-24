@@ -3,6 +3,7 @@
 
 use super::{Frame, Press, Zone};
 use crate::app::{App, SELECT};
+use crate::gestures::{Kind, navigation};
 use eframe::egui::{self, CursorIcon, Pos2, Rect, Vec2, pos2, vec2};
 
 /// The timeline never ends before this, so there is room to record into.
@@ -118,6 +119,10 @@ impl App {
 
     /// One scroll step, already in points. Returns false when it was swallowed.
     fn apply_wheel(&mut self, d: egui::Vec2, modifiers: egui::Modifiers, ax: f32, ay: f32) -> bool {
+        // All but the tail of a zoom, which is swallowed below.
+        if modifiers.command || !self.cmd_gesture {
+            self.did(navigation::TIMELINE, Kind::Wheel);
+        }
         if modifiers.command {
             self.cmd_gesture = true;
             // Scroll up / away = zoom out.
@@ -253,18 +258,19 @@ impl App {
     fn steer(&mut self, ui: &egui::Ui, f: &Frame) -> bool {
         // Raw wheel / pinch events, not egui's smoothed values: a ⌘-scroll zoom must stop
         // dead when ⌘ is released, instead of its momentum tail turning into something else.
-        let (events, now) = (ui.input(|i| i.events.clone()), f.now);
+        let (events, now) = (&f.turned, f.now);
         if now - self.last_wheel > 0.15 {
             self.cmd_gesture = false;
         }
         let mut user_moved = false;
-        let (mid_down, pointer_delta) = ui.input(|i| (i.pointer.middle_down(), i.pointer.delta()));
+        let (mid_down, pointer_delta) = (f.middle, f.delta);
         if let Some(p) = f.over {
             let ax = (p.x - f.lanes.left()).max(0.0);
             let ay = (p.y - f.lanes.top()).max(0.0);
-            for ev in &events {
+            for ev in events {
                 match ev {
                     egui::Event::Zoom(z) => {
+                        self.did(navigation::TIMELINE, Kind::Pinch);
                         if f.mods.alt {
                             self.zoom_tracks(*z, self.track_zoom_anchor(ay));
                         } else {

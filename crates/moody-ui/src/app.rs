@@ -4,6 +4,8 @@
 use crate::audio::rate_text;
 use crate::commands::{GLIDE, repeats, tool_index};
 use crate::field::TextField;
+use crate::gestures::Kind;
+use crate::gestures::overlays as places;
 use crate::import::Onto;
 use crate::keymap::{Chord, HEADER, Keymap, base};
 use crate::lanes::Lanes;
@@ -13,12 +15,14 @@ use crate::meter::{Meter, MeterReading};
 use crate::mixer::Mixer;
 use crate::palette::Palette;
 use crate::panel::{LOWER_H, Lower};
+use crate::pointer::Part;
 use crate::settings::{self, Settings};
 use crate::settingswindow::SettingsWindow;
 use crate::takes::Takes;
 use crate::theme::{self, Theme};
 use crate::timeline::Press;
 use crate::viewfile::ViewState;
+use crate::widgets::Icon;
 use eframe::egui::{self, Key};
 use moody_analysis::{Peaks, content_hash, default_cache_dir};
 use moody_core::{
@@ -35,6 +39,9 @@ use std::time::{Duration, Instant, SystemTime};
 pub(crate) const TOOLS: [&str; 9] = ["Select", "Range", "Split", "Glue", "Erase", "Mute", "Draw", "Stretch", "Listen"];
 /// The tools that do something so far.
 pub(crate) const TOOL_READY: [bool; 9] = [true, true, true, true, true, true, true, true, false];
+/// Their icons in the top bar.
+const TOOL_ICONS: [Icon; 9] =
+    [Icon::Select, Icon::Range, Icon::Split, Icon::Glue, Icon::Erase, Icon::MuteTool, Icon::Draw, Icon::Stretch, Icon::Listen];
 
 pub(crate) const SELECT: usize = 0;
 pub(crate) const RANGE: usize = 1;
@@ -363,6 +370,10 @@ pub struct App {
     pub(crate) below_click: crate::panel::DoubleClick<()>,
     /// When the tempo in the top bar was tapped, in window time: the last eight of a run.
     taps: Vec<f64>,
+    /// Where the top bar drew the tools' buttons in the last frame.
+    tool_buttons: Vec<egui::Rect>,
+    /// The pointer of this frame, and which part of the window has it (`pointer.rs`).
+    pub(crate) hand: crate::pointer::Hand,
     /// The run of taps has set a tempo, so the next tap replaces that step.
     tap_set: bool,
     /// The window's time at the last frame, for commands that have no frame of their own.
@@ -512,6 +523,8 @@ pub struct App {
     startup_ms: Option<f32>,
     /// Where the status line was drawn, and its pieces about the output and the input.
     status: egui::Rect,
+    /// Where the top bar was drawn last frame.
+    bar: egui::Rect,
     status_audio: [Option<egui::Rect>; 2],
     /// How far start-up had come, in ms since the process began, at each of its steps.
     marks: Vec<(&'static str, f32)>,
@@ -600,6 +613,8 @@ impl App {
             block_click: None,
             below_click: Default::default(),
             taps: Vec::new(),
+            tool_buttons: Vec::new(),
+            hand: Default::default(),
             tap_set: false,
             window_time: 0.0,
             fade_click: None,
@@ -676,6 +691,7 @@ impl App {
             started,
             startup_ms: None,
             status: egui::Rect::NOTHING,
+            bar: egui::Rect::NOTHING,
             status_audio: [None; 2],
             marks: vec![("window", window_ms)],
             // A device stepped by a test has no screen to wait for.
@@ -1114,6 +1130,8 @@ impl App {
     pub(crate) fn press_input_menu(&mut self, p: egui::Pos2, within: egui::Rect) {
         let chosen = self.input_menu_rows(within).into_iter().find(|(row, _)| row.contains(p)).map(|(_, input)| input);
         let Some(menu) = self.input_menu.take() else { return };
+        let place = if chosen.is_some() { crate::gestures::headers::INPUT_ROW } else { crate::gestures::headers::INPUT_BESIDE };
+        self.did(place, crate::gestures::Kind::Click);
         self.session.view_mut().selection.tracks = [menu.track].into();
         match chosen {
             Some(InputChoice::Audio(input)) => self.act("track.set_input", json!({ "first": input.first, "count": input.count })),
@@ -1956,11 +1974,6 @@ impl App {
         self.message = said;
     }
 
-    /// Whether the palette or the settings window lies over the window and takes the pointer.
-    pub(crate) fn covered(&self) -> bool {
-        self.palette.is_some() || self.settings_window.is_some()
-    }
-
     /// Writes a setting to the settings file and applies it: what it then is, or why not.
     pub(crate) fn set_setting(&mut self, key: &str, typed: &Value) -> Result<String, String> {
         let def = settings::def(key).ok_or_else(|| format!("there is no setting \"{key}\""))?;
@@ -2119,6 +2132,10 @@ impl App {
     }
 
     fn escape(&mut self) {
+        // While the button is down it is a gesture of the place the press is on.
+        if self.hand.holding() {
+            self.does(crate::gestures::Kind::Escape);
+        }
         if self.input_menu.take().is_some() || self.cancel_section_drag() {
         } else if self.session.previewing() {
             // The range a drag of automation moved goes back with it.
@@ -2127,6 +2144,7 @@ impl App {
             }
             self.session.cancel_preview();
             self.press = Press::None;
+            self.mixer_let_go();
             self.mixer.press = crate::mixer::MixPress::None;
             self.editor_escape();
         } else if self.zone_grip_escape() || self.arrangement_escape() || self.mixer_escape() || self.editor_escape() {
@@ -2624,23 +2642,36 @@ impl App {
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
+        // Where the bar was drawn last: this frame's is not known before it is laid out.
+        let pointer = self.pointer_in(Part::Bar, self.bar);
         ui.horizontal(|ui| {
-            for (n, name) in TOOLS.iter().enumerate() {
-                let colour = if n == self.tool {
-                    self.theme.accent
-                } else if TOOL_READY[n] {
-                    self.theme.dim
-                } else {
-                    self.theme.faint
-                };
-                let label = egui::RichText::new(format!("{} {}", n + 1, name)).color(colour).size(12.0);
-                if ui.add(egui::Label::new(label).sense(egui::Sense::click())).clicked()
-                    && !self.covered()
-                    && self.context.is_none()
-                {
-                    self.tool = n;
+            let tools_ground = ui.painter().add(egui::Shape::Noop);
+            // The tools, as one group of icons: the one held is lit, one not built yet is
+            // drawn at a third.
+            self.tool_buttons.clear();
+            let group = ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (n, name) in TOOLS.iter().enumerate() {
+                    let action = crate::commands::tool_action(n);
+                    let key = self.key_label(action);
+                    let on = (n == self.tool).then_some(self.theme.accent);
+                    let tip = (*name, key.as_deref(), action);
+                    let button = crate::widgets::icon_button(ui, &self.theme, &pointer, TOOL_ICONS[n], on, TOOL_READY[n], tip);
+                    self.tool_buttons.push(button);
+                    // One that is not built is drawn at a third and does not react.
+                    if pointer.press().is_some_and(|p| button.contains(p)) {
+                        if TOOL_READY[n] {
+                            self.did(places::TOOL, Kind::Click);
+                            self.tool = n;
+                        } else {
+                            self.press_on(places::TOOL_UNBUILT);
+                        }
+                    }
                 }
-            }
+            });
+            // Their ground lies under them: painted first, in the room they took.
+            let ground = group.response.rect.expand(2.0);
+            ui.painter().set(tools_ground, egui::Shape::rect_filled(ground, 6.0, self.theme.button));
             ui.separator();
             let tempo = self.tempo();
             let t = self.cursor();
@@ -2649,12 +2680,13 @@ impl App {
             let signature = tempo.signature_at_bar(bar);
             let position = self.position_text(t);
             let (sign, colour) = match (self.recording.is_some(), self.playing) {
-                (true, _) if self.pre_rolling() => ("○", self.theme.armed),
-                (true, _) => ("●", self.theme.armed),
-                (false, true) => ("▶", self.theme.accent),
-                (false, false) => ("■", self.theme.dim),
+                (true, _) if self.pre_rolling() => (Icon::PreRoll, self.theme.armed),
+                (true, _) => (Icon::Record, self.theme.armed),
+                (false, true) => (Icon::Play, self.theme.accent),
+                (false, false) => (Icon::Stop, self.theme.dim),
             };
-            ui.label(egui::RichText::new(sign).color(colour).size(12.0));
+            let (at, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+            sign.draw(ui.painter(), at.center(), 16.0, colour);
             ui.label(egui::RichText::new(position).color(self.theme.text).monospace().size(13.0));
             if self.pre_rolling() {
                 ui.label(egui::RichText::new("pre-roll").color(self.theme.armed).size(11.0));
@@ -2667,16 +2699,22 @@ impl App {
             let looped = if self.looping { " · loop" } else { "" };
             let arranged = self.arrangement_status().map_or(String::new(), |a| format!(" · plays {a}"));
             // The tempo is tapped on: a press is a tap, as the beat is where the finger lands.
-            self.window_time = ui.input(|i| i.time);
+            self.window_time = pointer.now;
             let bpm = egui::RichText::new(format!("{:.0} bpm", tempo.bpm_at(beat))).color(self.theme.dim).monospace().size(11.0);
-            let tap = ui.add(egui::Label::new(bpm).selectable(false).sense(egui::Sense::click()));
-            let tap = tap.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Tap to set the tempo");
-            if tap.contains_pointer() && ui.input(|i| i.pointer.primary_pressed()) {
+            let tap = ui.add(egui::Label::new(bpm).selectable(false).sense(egui::Sense::hover()));
+            if pointer.over.is_some_and(|p| tap.rect.contains(p)) {
+                tap.clone().on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Tap to set the tempo");
+            }
+            if pointer.press().is_some_and(|p| tap.rect.contains(p)) {
+                self.did(places::TEMPO, Kind::Click);
                 self.tap_tempo(self.window_time);
             }
             let info = format!("· {}/{} · snap {snap}{looped}{arranged}", signature.beats_per_bar, signature.beat_unit);
             ui.label(egui::RichText::new(info).color(self.theme.dim).monospace().size(11.0));
         });
+        if pointer.press().is_some() && self.hand.on().is_none() {
+            self.press_on(places::BAR_REST);
+        }
     }
 
     /// A tap on the tempo (`tempo.tap`): from the second of a run on, the tempo point that
@@ -2749,6 +2787,8 @@ impl App {
     /// The status line: what stands in the way and what was just done, then the standing
     /// state, short. What runs in full is a click away, in the settings window's Audio.
     fn status_line(&mut self, ui: &mut egui::Ui) {
+        // As the bar: where the line was drawn last.
+        let pointer = self.pointer_in(Part::Status, self.status);
         self.status_audio = [None; 2];
         let mut open_audio = false;
         ui.horizontal(|ui| {
@@ -2854,7 +2894,6 @@ impl App {
             if let Some(title) = self.session.undo_title() {
                 pieces.push((plain(format!("undo: {title}")), None));
             }
-            let pressed = ui.input(|i| i.pointer.primary_pressed());
             for (n, (job, audio)) in pieces.into_iter().enumerate() {
                 // No room for more than a stump of it: it and what follows give way.
                 if ui.available_width() < 48.0 {
@@ -2869,19 +2908,26 @@ impl App {
                         ui.add(label);
                     }
                     Some(which) => {
-                        let piece = ui.add(label.sense(egui::Sense::click()));
-                        let piece = piece
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text("Audio devices, and what runs now");
+                        let piece = ui.add(label.sense(egui::Sense::hover()));
+                        if pointer.over.is_some_and(|p| piece.rect.contains(p)) {
+                            piece
+                                .clone()
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text("Audio devices, and what runs now");
+                        }
                         self.status_audio[which] = Some(piece.rect);
-                        open_audio |= pressed && piece.contains_pointer();
+                        if pointer.press().is_some_and(|p| piece.rect.contains(p)) {
+                            self.did(places::STATUS_AUDIO, Kind::Click);
+                            open_audio = true;
+                        }
                     }
                 }
             }
         });
-        // Not under the palette, a menu or the settings window: a press there closes them.
-        if open_audio && self.palette.is_none() && self.context.is_none() && self.settings_window.is_none() {
+        if open_audio {
             self.open_settings_at(crate::settingswindow::Place::Audio);
+        } else if pointer.press().is_some() {
+            self.press_on(places::STATUS_REST);
         }
     }
 
@@ -2945,6 +2991,8 @@ pub struct Layout {
     pub tempo: egui::Rect,
     /// Points per second.
     pub pps: f64,
+    /// The buttons of the nine tools in the top bar, in the tools' order.
+    pub tools: Vec<egui::Rect>,
     /// The time at the left edge of the lanes.
     pub scroll_t: f64,
     /// How far down the rows the lanes are scrolled, points.
@@ -3013,6 +3061,7 @@ impl App {
         Layout {
             lanes: self.lanes,
             ruler: self.ruler_rect(self.lanes),
+            tools: self.tool_buttons.clone(),
             sections: self.sections_rect(self.lanes),
             signatures: self.signatures_rect(self.lanes),
             keys: self.keys_rect(self.lanes),
@@ -3096,6 +3145,7 @@ impl App {
         let ctx = &ui.ctx().clone();
         let frame_start = Instant::now();
         crate::scroll::new_frame(ctx);
+        self.hand.read(ctx);
         if std::mem::take(&mut self.visuals_stale) {
             ctx.set_visuals(self.theme.visuals());
         }
@@ -3114,9 +3164,10 @@ impl App {
             ctx.request_repaint();
         }
 
-        egui::Panel::top("bar")
+        let bar = egui::Panel::top("bar")
             .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(8.0))
             .show(ui, |ui| self.top_bar(ui));
+        self.bar = bar.response.rect;
         let status = egui::Panel::bottom("status")
             .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(6.0))
             .show(ui, |ui| self.status_line(ui));
@@ -3136,6 +3187,7 @@ impl App {
         self.palette_ui(ctx);
         self.settings_ui(ctx);
         self.context_ui(ctx);
+        self.press_is_placed();
         // An edit made this frame should be heard without waiting for the next one.
         self.sync(ctx);
         self.journal_changes();

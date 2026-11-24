@@ -12,6 +12,8 @@
 
 use crate::app::App;
 use crate::field::TextField;
+use crate::gestures::Kind;
+use crate::gestures::panels as places;
 use crate::palette::Choice;
 use crate::panel::{self, Lower, SETTING_H};
 use crate::scroll::{self, Spans};
@@ -1137,9 +1139,9 @@ impl App {
     }
 
     fn render_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let pointer = self.pointer_in(ui, zone);
+        let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
         let (hover, over, pressed, released) = (pointer.hover, pointer.over, pointer.pressed, pointer.released);
-        let events = ui.input(|i| i.events.clone());
+        let events = self.turned(&pointer);
         let layout = self.render_layout_in(zone);
         if pressed && let Some((field, _)) = &self.render.editing {
             let inside = hover.is_some_and(|p| layout.field(*field).is_some_and(|r| r.contains(p)));
@@ -1157,12 +1159,25 @@ impl App {
             && let Some((id, rect)) = self.render.asking.take()
             && hover.is_some_and(|p| rect.contains(p))
         {
+            self.does(Kind::Click);
             self.run_menu(id);
         }
         // The wheel scrolls the list under it: the matrix down and across, the settings,
         // the names to be written, the jobs.
         if let Some(p) = over {
             let d = crate::scroll::wheel(&events);
+            let list = match () {
+                _ if d == egui::Vec2::ZERO => None,
+                _ if layout.matrix.contains(p) => Some(places::RENDER_MATRIX),
+                _ if d.y == 0.0 => None,
+                _ if layout.settings.contains(p) => Some(places::RENDER_SETTINGS),
+                _ if layout.names_area.contains(p) => Some(places::RENDER_NAMES),
+                _ if layout.jobs_area.contains(p) => Some(places::RENDER_JOBS),
+                _ => None,
+            };
+            if let Some(list) = list {
+                self.did(list, Kind::Wheel);
+            }
             if layout.matrix.contains(p) {
                 self.render.scroll -= d;
             } else if layout.settings.contains(p) {
@@ -1211,6 +1226,7 @@ impl App {
         if in_matrix && p.y > layout.matrix.top() + HEAD_H {
             // A tick, or a row's name: the whole row.
             if let Some((cell, _)) = layout.cells.iter().find(|(_, r)| past_names && r.expand(4.0).contains(p)) {
+                self.did(places::RENDER_CELL, Kind::Click);
                 if !self.render.ticks.remove(cell) {
                     self.render.ticks.insert(*cell);
                 }
@@ -1220,9 +1236,11 @@ impl App {
             if let Some((source, ..)) = layout.rows.iter().find(|(_, _, r)| r.contains(p)) {
                 let ranges = self.render_scope("", "").ranges();
                 let cells: Vec<(Source, Range)> = ranges.into_iter().map(|range| (*source, range)).collect();
+                self.did(places::RENDER_ROW, Kind::Click);
                 self.toggle_all(&cells);
+                return;
             }
-            return;
+            return self.press_on(places::RENDER_REST);
         }
         if in_matrix
             && past_names
@@ -1230,11 +1248,13 @@ impl App {
         {
             let sources = self.render_scope("", "").sources();
             let cells: Vec<(Source, Range)> = sources.into_iter().map(|(source, _)| (source, *range)).collect();
+            self.did(places::RENDER_COLUMN, Kind::Click);
             self.toggle_all(&cells);
             return;
         }
         let in_settings = settings_list(layout.settings).contains(p);
         if let Some((control, _)) = layout.buttons.iter().find(|(_, r)| in_settings && r.contains(p)) {
+            self.did(places::RENDER_SETTING, Kind::Click);
             let s = &mut self.render.settings;
             match *control {
                 Control::Format(f) => {
@@ -1253,9 +1273,11 @@ impl App {
             return;
         }
         if let Some((field, _)) = layout.fields.iter().find(|(_, r)| in_settings && r.contains(p)) {
+            self.press_on(places::RENDER_FIELD);
             if self.render.editing.as_ref().is_some_and(|(f, _)| f == field) {
                 return;
             }
+            self.does(Kind::Click);
             let text = match field {
                 Field::Pattern => self.render.settings.pattern.clone(),
                 Field::Tail => self.render.settings.tail.map_or_else(String::new, |t| tail_text(t).trim_end_matches(" s").into()),
@@ -1264,18 +1286,26 @@ impl App {
             return;
         }
         if in_settings && layout.load.contains(p) {
+            self.press_on(places::RENDER_PRESET);
             self.render.asking = Some(("render.load_preset", layout.load));
         } else if in_settings && layout.save.contains(p) {
+            self.press_on(places::RENDER_PRESET);
             self.render.asking = Some(("render.save_preset", layout.save));
         } else if layout.render.contains(p) {
+            self.did(places::RENDER_START, Kind::Click);
             self.run_command("render.start", Value::Null);
         } else if !layout.jobs_list.contains(p) {
+            self.press_on(places::RENDER_REST);
         } else if let Some((path, _)) = layout.files.iter().find(|(_, r)| r.contains(p)) {
+            self.did(places::RENDER_FILE, Kind::Click);
             self.run_command("render.reveal", json!({ "path": path.to_string_lossy() }));
         } else if let Some(n) = layout.jobs.iter().position(|(_, c)| c.is_some_and(|c| c.contains(p))) {
             // Newest first on screen.
             let index = self.render.jobs.len() - 1 - n;
+            self.did(places::RENDER_CANCEL, Kind::Click);
             self.render.jobs[index].task.cancel();
+        } else {
+            self.press_on(places::RENDER_REST);
         }
     }
 

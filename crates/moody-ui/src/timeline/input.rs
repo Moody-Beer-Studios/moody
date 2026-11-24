@@ -3,6 +3,8 @@
 
 use super::{Frame, Pointed, Press, Release, XZone, Zone};
 use crate::app::{App, DRAW, RANGE, SELECT, SPLIT};
+use crate::gestures::Kind;
+use crate::gestures::{ALT, CMD};
 use eframe::egui::{self, CursorIcon, Pos2};
 use moody_model::{AutoOwner, AutoTarget, FadeShape, ItemId};
 use serde_json::{Value, json};
@@ -88,6 +90,7 @@ impl App {
             // A rubber band has selected what it touched as it went.
             Press::Empty { moved: true, .. } => {}
             Press::Empty { at: p, .. } => {
+                self.does_live(Kind::Click, CMD);
                 let at = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(false, false));
                 self.act("select.none", Value::Null);
                 self.act("cursor.set", json!({ "seconds": at }));
@@ -95,6 +98,7 @@ impl App {
             }
             // A click on a block of several selected leaves just its items selected.
             Press::Block { folder, zone, items, moved: false, release, .. } => {
+                self.does_live(Kind::Click, ALT);
                 let selection = &mut self.session.view_mut().selection;
                 let plain = matches!(release, Release::Only) && !f.mods.alt;
                 let level = zone == Zone::Gain;
@@ -108,9 +112,11 @@ impl App {
                 match self.block_click.take().filter(|_| plain) {
                     _ if !plain => {}
                     Some((last, at)) if last == folder && now - at < 0.5 && level => {
+                        self.does_live(Kind::Double, ALT);
                         self.act("item.set_gain", json!({ "db": 0.0 }))
                     }
                     Some((last, at)) if last == folder && now - at < 0.5 => {
+                        self.does_live(Kind::Double, ALT);
                         self.act("track.toggle_folded", json!({ "track": folder.to_string() }))
                     }
                     _ => self.block_click = Some((folder, now)),
@@ -118,8 +124,14 @@ impl App {
             }
             // A handle worked on the items at its edge; the block stays what is selected.
             Press::Block { items, copy, moved: true, .. } => self.end_block_drag(items, copy),
-            Press::Range { moved: false, click_clears: true, .. } => self.act("range.clear", Value::Null),
-            Press::Range { moved: false, click_toggles: true, .. } => self.act("range.toggle", Value::Null),
+            Press::Range { moved: false, click_clears: true, .. } => {
+                self.does(Kind::Click);
+                self.act("range.clear", Value::Null)
+            }
+            Press::Range { moved: false, click_toggles: true, .. } => {
+                self.does(Kind::Click);
+                self.act("range.toggle", Value::Null)
+            }
             // A click on one of several selected headers selects just that one; a drag
             // takes them all, the pressed one being one of them.
             Press::Header { track, moved: false, name, .. } => self.click_header(track, name, now),
@@ -129,21 +141,36 @@ impl App {
             Press::Pan { track, .. } => self.let_go(AutoOwner::Track(track), &AutoTarget::Pan),
             // A click with the Draw tool on a piece makes it play over its own length (C-2);
             // beside one it places the playhead, as on empty space.
-            Press::Swipe { moved: false, from, at, .. } => match self.lane_hit(at, f.lanes) {
-                Some((item, _)) => self.act("lanes.choose", json!({ "item": item.to_string() })),
-                None => self.act("cursor.set", json!({ "seconds": from })),
-            },
+            Press::Swipe { moved: false, from, at, .. } => {
+                self.does(Kind::Click);
+                match self.lane_hit(at, f.lanes) {
+                    Some((item, _)) => self.act("lanes.choose", json!({ "item": item.to_string() })),
+                    None => self.act("cursor.set", json!({ "seconds": from })),
+                }
+            }
             // A second click on a crossfade soon after the first cycles its shape.
-            Press::Crossfade { x, moved: false, .. } => self.click_crossfade(x.earlier, None, f.mods.alt, now),
+            Press::Crossfade { x, moved: false, .. } => {
+                self.does_live(Kind::Click, ALT);
+                self.click_crossfade(x.earlier, None, f.mods.alt, now)
+            }
             // As on the crossfade at a cut; a cut without one has no shape.
             Press::Cut { cut, moved: false, .. } if cut.fade > 0.0 => {
+                self.does_live(Kind::Click, ALT);
                 self.click_crossfade(cut.left, Some(cut.right), f.mods.alt, now)
             }
+            // The press selected the two pieces, and that is all a click on it does.
+            Press::Cut { moved: false, .. } => self.does(Kind::Click),
             // A plain click on one of several selected items selects just that one.
             // A double click on the level handle puts the level back to 0 dB, for every
             // selected item as a drag there changes them all; the selection stays.
-            Press::Item { id, zone: Zone::Gain, moved: false, .. } if !f.mods.alt => {
+            Press::Item { id, zone: Zone::Gain, moved: false, release, .. } if !f.mods.alt => {
+                self.does_live(Kind::Click, ALT);
+                // `⌘` takes one that was selected out again, as on the body.
+                if release == Release::Remove {
+                    self.session.view_mut().selection.items.remove(&id);
+                }
                 if self.editor.item_click.second(id, now) {
+                    self.does_live(Kind::Double, ALT);
                     if !self.session.view().selection.items.contains(&id) {
                         self.session.view_mut().selection.items = [id].into();
                     }
@@ -155,12 +182,14 @@ impl App {
                 // `⌥`-double-click chooses a piece (C-2): it plays over its own length, or,
                 // playing already, is glued to the pieces beside it that carry on. A plain
                 // double click on a MIDI item opens the Editor on it.
+                self.does_live(Kind::Click, ALT);
                 if f.mods.alt {
                     if self.editor.item_click.second(id, now) {
+                        self.does_live(Kind::Double, ALT);
                         self.act("lanes.choose", json!({ "item": id.to_string() }));
                     }
-                } else {
-                    self.clicked_item(id, now);
+                } else if self.clicked_item(id, now) {
+                    self.does_live(Kind::Double, ALT);
                 }
                 self.editor.focused = false;
                 let selection = &mut self.session.view_mut().selection;
@@ -173,6 +202,7 @@ impl App {
             _ => {}
         }
         if let Some((id, inward, fade)) = cycle {
+            self.does_live(Kind::Double, ALT);
             let (len, shape) = (fade.len, fade.shape.next().name());
             let which = if inward { "set_fade_in" } else { "set_fade_out" };
             self.session.view_mut().selection.items = [id].into();
@@ -188,6 +218,7 @@ impl App {
             return self.below_click.forget();
         }
         if self.below_click.second((), f.now) {
+            self.does(Kind::Double);
             self.session.view_mut().selection.tracks.clear();
             self.act("track.add", Value::Null);
         }
@@ -199,14 +230,18 @@ impl App {
     /// pieces meet on it again, between two items of a lane the overlap goes.
     fn click_crossfade(&mut self, earlier: ItemId, right: Option<ItemId>, alt: bool, now: f64) {
         match self.crossfade_click.take() {
-            Some((last, at)) if alt && last == earlier && now - at < 0.5 => match right {
-                Some(right) => self.act(
-                    "lanes.set_cut_fade",
-                    json!({ "left": earlier.to_string(), "right": right.to_string(), "seconds": 0.0 }),
-                ),
-                None => self.act("crossfade.set_length", json!({ "seconds": 0.0 })),
-            },
+            Some((last, at)) if alt && last == earlier && now - at < 0.5 => {
+                self.does_live(Kind::Double, ALT);
+                match right {
+                    Some(right) => self.act(
+                        "lanes.set_cut_fade",
+                        json!({ "left": earlier.to_string(), "right": right.to_string(), "seconds": 0.0 }),
+                    ),
+                    None => self.act("crossfade.set_length", json!({ "seconds": 0.0 })),
+                }
+            }
             Some((last, at)) if last == earlier && now - at < 0.5 => {
+                self.does_live(Kind::Double, ALT);
                 let shape = self.session.project().item(earlier).map(|found| found.item.fade_out.shape);
                 // Two shapes for a crossfade; one that came from an item's fade goes to equal-power.
                 let next = if shape == Some(FadeShape::EqualPower) { "linear" } else { "equal_power" };
@@ -240,11 +275,16 @@ impl App {
     /// The cursor for what is held, or else for what the pointer is over.
     pub(super) fn set_cursor(&self, ctx: &egui::Context, f: &Frame, z: &Pointed) {
         let (lanes, over) = (f.lanes, f.over);
-        // Over the body of an item in a lane row a drag would move it.
-        let take_grab = matches!(self.press, Press::TakeMove { .. })
-            || (self.tool == SELECT
-                && matches!(self.press, Press::None)
-                && over.and_then(|p| self.lane_hit(p, lanes)).is_some_and(|(_, zone)| zone == Zone::Body));
+        // Over the body of an item in a lane row a drag would choose it for the comp: the
+        // pointing hand, as with the Draw tool. The open hand once it is lifted, or while
+        // `⌥` or `⌃` would copy or slip it.
+        let on_take = self.tool == SELECT
+            && matches!(self.press, Press::None)
+            && over.and_then(|p| self.lane_hit(p, lanes)).is_some_and(|(_, zone)| zone == Zone::Body);
+        let moves = f.mods.alt || (f.mods.ctrl && !f.mods.mac_cmd);
+        let lifted = matches!(self.press, Press::TakeMove { moved: true, .. } | Press::TakeMove { copy: true, .. });
+        let take_grab = lifted || (moves && (on_take || matches!(self.press, Press::TakeMove { .. })));
+        let take_choose = !take_grab && (on_take || matches!(self.press, Press::TakeMove { .. }));
         let grip = matches!(self.press, Press::Grip { .. } | Press::TempoGrip { .. })
             || (matches!(self.press, Press::None)
                 && over.is_some_and(|p| self.grip_at(lanes, p).is_some() || self.tempo_grip_at(lanes, p)));
@@ -278,7 +318,8 @@ impl App {
             ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if take_grab {
             ctx.set_cursor_icon(CursorIcon::Grab);
-        } else if matches!(self.press, Press::Swipe { .. })
+        } else if take_choose
+            || matches!(self.press, Press::Swipe { .. })
             || (self.tool == DRAW && over.is_some_and(|p| lanes.contains(p) && self.lane_row_at(p, lanes)))
         {
             // The hand of the Draw tool, wherever a swipe can begin.

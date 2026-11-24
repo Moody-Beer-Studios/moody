@@ -67,6 +67,68 @@ fn a_swipe_with_the_draw_tool_makes_the_lane_play_over_the_stretch_as_one_undo_s
 }
 
 #[test]
+fn with_the_select_tool_a_sideways_drag_of_a_take_swipes_the_comp_and_moves_no_audio() {
+    let mut rig = punched("select-swipe");
+    let before = rig.app.session().project().clone();
+    // Where each lane's audio lies in time: a swipe cuts items and moves none.
+    let audio = |rig: &Rig| -> Vec<Vec<i64>> {
+        let lanes = rig.tracks()[0].lanes.iter();
+        let lie = |i: &Item| ((i.start - i.offset().unwrap()) * 1e6).round() as i64;
+        lanes.map(|l| l.items.iter().map(lie).collect::<std::collections::BTreeSet<_>>().into_iter().collect()).collect()
+    };
+    let lay = audio(&rig);
+    // A recording leaves its take selected.
+    rig.click(rig.at(8.0, 0, 0.5), NONE);
+    rig.wait(1.0);
+    // 40 points along the muted piece under the take, from 1.5 s: the first lane plays there.
+    let from = rig.on_lane(1.5, 0, 0.6);
+    rig.drag(from, from + vec2(40.0, 0.0), CMD);
+    let us = |t: f64| (t * 1e6).round() / 1e6;
+    let end = us(1.5 + 40.0 / rig.app.layout().pps);
+    assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 1.5, 1), (1.5, end, 0), (end, 3.0, 1), (3.0, 4.0, 0)]);
+    assert_eq!(rig.app.session().undo_title(), Some("Play lane over a stretch"));
+    assert_eq!(audio(&rig), lay, "no audio has moved");
+    assert_eq!(rig.selected(), 0, "and a swipe selects nothing, as the Draw tool's does not");
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.app.session().project(), &before, "one undo step");
+    // Snapped without ⌘, as the Draw tool's swipe is.
+    rig.wait(1.0);
+    rig.drag(rig.on_lane(1.6, 0, 0.6), rig.on_lane(2.4, 0, 0.6), NONE);
+    assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (1.0, 1.5, 1), (1.5, 2.5, 0), (2.5, 3.0, 1), (3.0, 4.0, 0)]);
+}
+
+#[test]
+fn with_the_select_tool_a_drag_of_a_take_up_or_down_lifts_it_and_leaves_the_comp() {
+    let mut rig = punched("select-lift");
+    let (take, before, heard) = (rig.lane_item(1), rig.app.session().project().clone(), rig.heard(0));
+    // 30 points down from the take: onto the empty row, a lane of its own.
+    let from = rig.on_lane(2.0, 2, 0.0) - vec2(0.0, 10.0);
+    rig.drag(from, from + vec2(0.0, 30.0), NONE);
+    assert_eq!(rig.app.session().undo_title(), Some("Move item to lane"));
+    assert_ne!(rig.tracks()[0].lanes[1].id, before.all_tracks()[0].lanes[1].id, "it is on a new lane");
+    assert_eq!(rig.lane_item(1).start, take.start);
+    assert_eq!(rig.heard(0), heard, "the comp is as it was");
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.app.session().project(), &before, "one undo step");
+    // Once lifted it does not change its mind: brought back level and 60 points along, it
+    // has moved in time and nothing was swiped.
+    rig.wait(1.0);
+    let from = rig.on_lane(2.0, 1, 0.6);
+    rig.press(from, NONE);
+    rig.move_to(from + vec2(0.0, 10.0), NONE);
+    rig.move_to(from + vec2(60.0, 0.0), NONE);
+    rig.release(from + vec2(60.0, 0.0), NONE);
+    assert_eq!(rig.lane_item(1).start, 2.0);
+    assert_eq!(rig.app.session().undo_title(), Some("Move item to lane"));
+    // Under 6 points nothing is decided, and let go there it was a click.
+    rig.key(Key::Z, CMD);
+    rig.wait(1.0);
+    rig.drag(from, from + vec2(5.0, 0.0), NONE);
+    assert_eq!(rig.app.session().project(), &before);
+    assert_eq!(rig.selected_items(), [take.id].into());
+}
+
+#[test]
 fn a_swipe_there_and_back_leaves_the_lanes_as_they_were() {
     let mut rig = punched("takes-swipe-back");
     let before = rig.shape(0);
@@ -216,7 +278,7 @@ fn a_click_selects_the_take_in_its_lane_row_and_the_piece_that_plays_in_the_trac
 }
 
 #[test]
-fn cmd_click_toggles_a_take_in_the_selection_and_a_cmd_drag_moves_it_off_the_grid() {
+fn cmd_click_toggles_a_take_in_the_selection_and_a_lifted_cmd_drag_moves_it_off_the_grid() {
     let mut rig = punched("cmd-click-take");
     let take = rig.lane_item(1).id;
     // A recording leaves its take selected.
@@ -227,12 +289,32 @@ fn cmd_click_toggles_a_take_in_the_selection_and_a_cmd_drag_moves_it_off_the_gri
     rig.wait(1.0);
     rig.click(rig.on_lane(2.0, 1, 0.6), CMD);
     assert!(rig.app.session().view().selection.items.is_empty());
-    // A ⌘ drag of a take moves it, off the grid, and leaves it selected.
+    // A ⌘ drag of a take, once lifted, moves it off the grid and leaves it selected.
     let pps = rig.app.layout().pps;
     rig.wait(1.0);
-    rig.drag(rig.on_lane(2.0, 1, 0.6), rig.on_lane(2.0, 1, 0.6) + vec2(30.0, 0.0), CMD);
+    rig.carry(rig.on_lane(2.0, 1, 0.6), rig.on_lane(2.0, 1, 0.6) + vec2(30.0, 0.0), CMD);
     assert!((rig.lane_item(1).start - (1.0 + 30.0 / pps)).abs() < 1e-9);
     assert_eq!(rig.app.session().view().selection.items, [take].into());
+}
+
+#[test]
+fn shift_click_toggles_a_take_at_the_press_and_a_plain_draw_click_beside_one_places_the_playhead_on_the_grid() {
+    let mut rig = punched("shift-click-take");
+    let take = rig.lane_item(1).id;
+    rig.click(rig.at(8.0, 0, 0.5), NONE);
+    assert_eq!(rig.selected(), 0);
+    rig.click(rig.on_lane(2.0, 1, 0.6), SHIFT);
+    assert_eq!(rig.selected_items(), [take].into());
+    rig.wait(1.0);
+    rig.click(rig.on_lane(2.0, 1, 0.6), SHIFT);
+    assert_eq!(rig.selected(), 0);
+    // Beside the takes the Draw tool has nothing to choose: the playhead goes there, snapped.
+    rig.key(Key::Num7, NONE);
+    let pps = rig.app.layout().pps;
+    rig.click(rig.on_lane(6.0, 1, 0.5) + vec2(0.02 * pps as f32, 0.0), NONE);
+    assert!((rig.cursor() - 6.0).abs() < 1e-3, "{}", rig.cursor());
+    assert_eq!(rig.selected(), 0);
+    rig.key(Key::Num1, NONE);
 }
 
 #[test]
@@ -272,7 +354,7 @@ fn a_drag_in_a_lane_row_moves_the_item_to_another_lane_and_a_lane_left_empty_goe
     // Onto the first lane and a second later, snapped: it plays where it lands, and what
     // played there is cut and muted.
     rig.wait(1.0);
-    rig.drag(rig.on_lane(2.0, 1, 0.6), rig.on_lane(3.05, 0, 0.6), NONE);
+    rig.carry(rig.on_lane(2.0, 1, 0.6), rig.on_lane(3.05, 0, 0.6), NONE);
     assert!(rig.tracks()[0].lanes[0].items.iter().any(|i| i.id == take.id && i.start == 2.0));
     assert_eq!(rig.heard(0), [(0.0, 1.0, 0), (2.0, 4.0, 0)]);
     assert_eq!(rig.tracks()[0].lanes.len(), 1);
@@ -575,9 +657,10 @@ fn a_drag_of_one_selected_piece_in_a_lane_row_moves_all_and_lanes_left_empty_go_
     rig.drag(rig.on_lane(2.5, 2, 0.5), rig.on_lane(1.5, 0, 0.5), NONE);
     let (take, under) = (rig.lane_item(1).id, rig.tracks()[0].lanes[0].items[1].id);
     assert_eq!(rig.selected_items(), [take, under].into());
-    // Sideways in its own row: both go, each on its lane, and what plays is cut for the take.
+    // Lifted, then sideways in its own row: both go, each on its lane, and what plays is
+    // cut for the take.
     rig.wait(1.0);
-    rig.drag(rig.on_lane(2.0, 1, 0.6), rig.on_lane(2.5, 1, 0.6), NONE);
+    rig.carry(rig.on_lane(2.0, 1, 0.6), rig.on_lane(2.5, 1, 0.6), NONE);
     let lanes = [vec![(0.0, 1.0, true), (1.5, 3.5, false), (3.0, 3.5, false), (3.5, 4.0, true)], vec![(1.5, 3.5, true)]];
     assert_eq!(rig.shape(0), lanes);
     assert_eq!(rig.selected_items(), [take, under].into());
@@ -648,4 +731,20 @@ fn a_press_on_the_row_finds_the_piece_of_the_lane_that_is_heard_alone() {
     rig.wait(1.0);
     rig.drag(rig.at(1.0, 0, 0.5), rig.at(1.0, 0, 0.5) + vec2(0.0, 2.0), NONE);
     assert_eq!(rig.shape(0), before);
+}
+
+#[test]
+fn shift_wins_over_cmd_on_a_take_as_on_an_item_and_toggles_at_the_press() {
+    let mut rig = punched("shift-cmd-take");
+    let take = rig.lane_item(1).id;
+    rig.click(rig.at(8.0, 0, 0.5), NONE);
+    let at = rig.on_lane(2.0, 1, 0.6);
+    rig.press(at, SHIFT | CMD);
+    assert_eq!(rig.selected_items(), [take].into());
+    rig.release(at, SHIFT | CMD);
+    rig.wait(1.0);
+    // Taken out at the press, where ⌘ alone waits for the release.
+    rig.press(at, SHIFT | CMD);
+    assert_eq!(rig.selected(), 0);
+    rig.release(at, SHIFT | CMD);
 }

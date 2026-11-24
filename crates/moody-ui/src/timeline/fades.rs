@@ -1,7 +1,7 @@
 //! Drawing fades and crossfades over what they belong to.
 
 use super::XZone;
-use super::zones::{FADES_MIN_H, HANDLE_R};
+use super::zones::{FADES_MIN_H, FADES_MIN_W, HANDLE_R};
 use crate::app::App;
 use eframe::egui::{self, Pos2, Rect, Shape, Stroke, pos2};
 use moody_model::Fade;
@@ -81,7 +81,7 @@ impl App {
                 painter.add(Shape::line(points, Stroke::new(1.0, ink)));
             }
             let handle = pos2(if inward { to } else { from }, r.top() + 3.5);
-            if handle.x >= visible.0 && handle.x <= visible.1 && r.height() >= FADES_MIN_H && lit[n] {
+            if handle.x >= visible.0 && handle.x <= visible.1 && r.height() >= FADES_MIN_H && r.width() >= FADES_MIN_W && lit[n] {
                 painter.circle_filled(handle, 4.5, self.theme.accent);
             }
         }

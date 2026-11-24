@@ -251,6 +251,18 @@ fn option_dragging_a_segment_bends_it_the_way_the_hand_goes_and_a_double_click_s
 }
 
 #[test]
+fn a_click_on_an_automation_rows_header_selects_its_track_alone_whatever_is_held() {
+    let mut rig = Rig::new("auto-head");
+    let pan = rig.automate(0, "pan");
+    let track = rig.tracks()[0].id;
+    rig.click(rig.at(8.0, 0, 0.5), NONE);
+    rig.click(rig.auto_row(pan).name.center(), CMD);
+    assert_eq!(rig.app.session().view().selection.tracks, [track].into());
+    rig.click(rig.auto_row(pan).value.center(), SHIFT);
+    assert_eq!(rig.app.session().view().selection.tracks, [track].into());
+}
+
+#[test]
 fn the_erase_tool_deletes_the_point_it_is_on() {
     let mut rig = Rig::new("auto-erase");
     let pan = rig.automate(0, "pan");
@@ -498,4 +510,27 @@ fn a_band_takes_the_points_of_every_lane_it_crosses_and_they_move_and_go_togethe
     rig.key(Key::Delete, NONE);
     assert_eq!((points_of(&rig, one), points_of(&rig, two)), (vec![(8.0, 0.0)], vec![]));
     assert_eq!(rig.undo_title(), Some("Delete automation points".into()));
+}
+
+#[test]
+fn escape_while_the_fader_writes_in_touch_lets_the_lane_go_back_to_its_curve() {
+    let (mut rig, _) = playing("auto-touch-escape", "touch");
+    rig.key(Key::Space, NONE);
+    rig.wait(0.5);
+    let strip = rig.strip(0);
+    let cap = rig.fader_cap(&strip, 0.0);
+    rig.press(cap, NONE);
+    let down = rig.fader_cap(&strip, -20.0);
+    rig.move_to(down, NONE);
+    for _ in 0..6 {
+        rig.wait(0.05);
+    }
+    assert_eq!(rig.app.held_automation().len(), 1, "held while the button is down");
+    rig.key(Key::Escape, NONE);
+    for _ in 0..4 {
+        rig.wait(0.05);
+    }
+    assert!(rig.app.held_automation().is_empty(), "Escape let the control go, as the button would");
+    rig.release(down, NONE);
+    rig.key(Key::Space, NONE);
 }

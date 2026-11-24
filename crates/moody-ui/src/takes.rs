@@ -3,6 +3,8 @@
 //! track with takes shows what plays, as the engine plays it.
 
 use crate::app::{App, DRAW, MAX_TRACK_H, MIN_TRACK_H, Rename, SELECT};
+use crate::gestures::{CMD, CTRL};
+use crate::gestures::{Kind, Place, takes as on};
 use crate::theme::tint;
 use crate::timeline::{HEADER_W, Press, Release, Zone, zone_at};
 use eframe::egui::{self, Align2, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
@@ -81,6 +83,16 @@ pub(crate) struct Canvas<'a> {
     pub lanes: Rect,
     pub lane_clip: &'a Painter,
     pub head_clip: &'a Painter,
+}
+
+/// The place of the gesture table that a zone of a take is: what is not a zone is its body.
+fn take_place(zone: Option<Zone>) -> Place {
+    match zone {
+        None | Some(Zone::Body) => on::TAKE_BODY,
+        Some(Zone::TrimL | Zone::TrimR) => on::TAKE_EDGE,
+        Some(Zone::FadeIn | Zone::FadeOut) => on::TAKE_FADE,
+        Some(Zone::Gain) => on::TAKE_GAIN,
+    }
 }
 
 /// What is at `y` among `rows`, measured from the top of the first.
@@ -249,26 +261,35 @@ impl App {
             if !self.header_layout(lanes, row).takes.is_some_and(|r| r.contains(p)) {
                 return false;
             }
+            self.did(on::DISCLOSURE, Kind::Click);
             self.session.view_mut().selection.tracks = [row.track].into();
             self.act("lanes.toggle", Value::Null);
             return true;
         };
         // Nothing is on the empty row's header.
-        let Some(&lane) = row.lanes.get(n) else { return true };
+        let Some(&lane) = row.lanes.get(n) else {
+            self.press_on(on::NEW_HEAD);
+            return true;
+        };
         let name = track.lane(lane).map(|l| l.name.clone()).unwrap_or_default();
         let top = y0 + row.h + n as f32 * row.sub;
         let (name_rect, audition) = self.take_header(lanes, top, row);
         if audition.contains(p) {
+            self.did(on::LANE_SOLO, Kind::Click);
             self.act("lane.audition", json!({ "lane": lane.to_string() }));
         } else if name_rect.contains(p) {
+            self.press_on(on::LANE_NAME);
             // A second click on the name soon after the first edits it, as for tracks.
             match self.takes.click.take() {
                 Some((last, at)) if last == lane && now - at < 0.5 => {
+                    self.does(Kind::Double);
                     self.rename =
                         Some(Rename { track: row.track, text: crate::field::TextField::selected(name), lane: Some(lane) });
                 }
                 _ => self.takes.click = Some((lane, now)),
             }
+        } else {
+            self.press_on(on::LANE_HEAD);
         }
         true
     }
@@ -282,8 +303,9 @@ impl App {
 
     /// A press in the lanes that belongs to takes. With the Draw tool a press on a lane
     /// row begins a swipe, or is a click on a piece. With the Select tool the items
-    /// in lane rows are worked as on any track: a zone trims, fades or sets the gain, the
-    /// body picks the item up to move it. Returns whether it was one of these.
+    /// in lane rows are worked as on any track where a zone trims, fades or sets the gain;
+    /// the body swipes the comp when dragged sideways and is lifted to another lane when
+    /// dragged up or down (`drag_takes`). Returns whether it was one of these.
     pub(crate) fn press_takes(&mut self, p: Pos2, lanes: Rect, snap: bool, mods: egui::Modifiers) -> bool {
         if !(self.tool == SELECT || self.tool == DRAW) || !lanes.contains(p) {
             return false;
@@ -291,7 +313,12 @@ impl App {
         if self.tool == DRAW {
             let Some(Spot { row, lane: Some(n) }) = self.spot(p.y - lanes.top() + self.scroll_y) else { return false };
             // A swipe on the empty row has no lane to give the range to, and starts nothing.
-            let Some(&lane) = self.track_rows()[row].lanes.get(n) else { return true };
+            let Some(&lane) = self.track_rows()[row].lanes.get(n) else {
+                self.press_on(on::NEW_ROW);
+                return true;
+            };
+            let on_take = self.lane_hit(p, lanes).map(|(_, zone)| zone);
+            self.press_on(if on_take.is_some() { take_place(on_take) } else { on::ROW_EMPTY });
             let at = self.time_of(lanes, p.x);
             let from = self.place_near(at, snap, &self.snap_points(false, false));
             self.press = Press::Swipe { lane, from, at: p, moved: false };
@@ -301,10 +328,20 @@ impl App {
         let Some((id, _)) = zone.or_else(|| self.lane_hit(p, lanes)) else { return false };
         let Some(found) = self.session.project().item(id) else { return false };
         let (track, orig) = (found.track.id, Box::new(found.item.clone()));
+        self.press_on(take_place(zone.map(|(_, zone)| zone)));
+        if mods.shift {
+            self.does(Kind::Click);
+        }
+        // Where a swipe would begin, should the drag turn out to be one.
+        let swipe = self.spot(p.y - lanes.top() + self.scroll_y).and_then(|spot| {
+            let lane = *self.track_rows()[spot.row].lanes.get(spot.lane?)?;
+            let from = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
+            Some((lane, from, self.session.view().selection.items.clone()))
+        });
         let selection = &mut self.session.view_mut().selection;
         // `⇧` takes a take in or out at once; `⌘` does after the press, since it may become
         // a drag, in which `⌘` suspends snap.
-        if mods.shift && !mods.command {
+        if mods.shift {
             if !selection.items.remove(&id) {
                 selection.items.insert(id);
             }
@@ -337,6 +374,7 @@ impl App {
                 moved: false,
                 free: false,
                 copy: mods.alt,
+                swipe,
                 release,
             },
         };
@@ -347,6 +385,22 @@ impl App {
     /// moved goes to the lane row under it. Both as previews, so the gesture is one undo
     /// step.
     pub(crate) fn drag_takes(&mut self, p: Pos2, lanes: Rect, snap: bool, slip: bool) {
+        // The body of a take with the Select tool: the first `DECIDE` points say whether
+        // the drag swipes the comp (sideways) or lifts the take (up or down), and it does
+        // not change its mind. A copy (`⌥`) and a slip (`⌃`) are neither.
+        const DECIDE: f32 = 6.0;
+        if let Press::TakeMove { at, moved: false, copy: false, swipe: Some((lane, from, selected)), .. } = &self.press
+            && !slip
+        {
+            let (d, at, lane, from) = (p - *at, *at, *lane, *from);
+            if d.length() < DECIDE {
+                return;
+            }
+            if d.x.abs() > d.y.abs() {
+                self.session.view_mut().selection.items = selected.clone();
+                self.press = Press::Swipe { lane, from, at, moved: true };
+            }
+        }
         let (from_x, moving) = match &mut self.press {
             Press::Swipe { at, moved, .. } | Press::TakeMove { at, moved, .. } => {
                 if !*moved && (p - *at).length() < 3.0 {
@@ -360,6 +414,7 @@ impl App {
         if !moving {
             return;
         }
+        self.does_live(Kind::Drag, CMD | CTRL);
         let points = self.snap_points(false, false);
         match self.press {
             Press::Swipe { lane, from, .. } => {

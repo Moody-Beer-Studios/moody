@@ -3,6 +3,8 @@
 
 use super::{Frame, Press, RULER_H};
 use crate::app::{App, RANGE};
+use crate::gestures::CMD;
+use crate::gestures::{Kind, lanes, ruler};
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Shape, Stroke, pos2};
 use serde_json::json;
 
@@ -145,6 +147,7 @@ impl App {
         }
         *moved = true;
         let anchor = *anchor;
+        self.does_live(Kind::Drag, CMD);
         let t = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
         if (t - anchor).abs() > 1e-6 {
             self.act("range.set", json!({ "start": t.min(anchor), "end": t.max(anchor) }));
@@ -161,18 +164,28 @@ impl App {
         if let Some(anchor) = self.marker_at(p, lanes) {
             // A marker of the range moves that edge and leaves the playhead alone.
             let before = self.session.view().range;
+            self.press_on(ruler::FLAG);
             self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: false, click_toggles: false };
             return true;
         }
         // A click on the range's band turns it off, or on again; the playhead stays.
         let on_band = p.y > rect.top() + RULER_H * 0.5 && self.ruler_band(lanes).is_some_and(|(x0, x1)| p.x >= x0 && p.x <= x1);
+        let lower = p.y > rect.top() + RULER_H * 0.5;
+        self.press_on(if on_band {
+            ruler::BAND
+        } else if lower {
+            ruler::LOWER
+        } else {
+            ruler::UPPER
+        });
         if !on_band {
+            self.does(Kind::Click);
             let at = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
             self.act("cursor.set", json!({ "seconds": at }));
         }
         // The lower half of the ruler draws the range with any tool; its upper
         // half only places the playhead.
-        if self.tool == RANGE || p.y > rect.top() + RULER_H * 0.5 {
+        if self.tool == RANGE || lower {
             let (anchor, edge) = self.range_anchor(p, lanes, snap);
             let before = self.session.view().range;
             let click_clears = self.tool == RANGE && !edge && !on_band;
@@ -188,6 +201,7 @@ impl App {
         }
         let (anchor, edge) = self.range_anchor(p, f.lanes, f.snap);
         let before = self.session.view().range;
+        self.press_on(if edge { lanes::RANGE_EDGE } else { lanes::RANGED });
         self.range_on_folder(f.lanes, p);
         self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: !edge, click_toggles: false };
         true

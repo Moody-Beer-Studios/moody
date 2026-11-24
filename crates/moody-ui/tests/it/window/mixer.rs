@@ -643,3 +643,41 @@ fn the_monitor_fx_list_scrolls_to_its_last_fx_however_many_are_not_in_sight() {
     assert_eq!(scrolled.fx.last().map(|(id, _)| *id), Some(last), "the last is in sight");
     assert_eq!(rig.mixer().scroll_x, 0.0);
 }
+
+#[test]
+fn escape_during_a_fader_drag_puts_the_gain_back_with_no_undo_step() {
+    let mut rig = Rig::new("mixer-fader-escape");
+    rig.open_mixer();
+    let strip = rig.strip(1);
+    let cap = rig.fader_cap(&strip, 0.0);
+    rig.press(cap, NONE);
+    rig.move_to(cap - vec2(0.0, 30.0), NONE);
+    assert!(rig.gain(1) > 1.0, "the drag is heard as it goes: {}", rig.gain(1));
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.gain(1), 0.0);
+    // The button is still down: the drag does not start again.
+    rig.move_to(cap - vec2(0.0, 40.0), NONE);
+    rig.release(cap - vec2(0.0, 40.0), NONE);
+    assert_eq!(rig.gain(1), 0.0);
+    assert_eq!(rig.undo_title(), Some("Import audio".into()));
+    // The master's name has the master's menu too.
+    rig.right_click(rig.master().name.center(), NONE);
+    assert_eq!(rig.menu_ids(), ["master.set_gain", "fx.add", "track.set_output"]);
+}
+
+#[test]
+fn escape_during_a_drag_of_the_monitor_fader_puts_the_level_back() {
+    let mut rig = Rig::new("mixer-monitor-escape");
+    rig.open_mixer();
+    let at = rig.mixer().monitor.fader.center();
+    let before = rig.app.monitor_state().0;
+    rig.press(at, NONE);
+    rig.move_to(at + vec2(0.0, 20.0), NONE);
+    assert!(rig.app.monitor_state().0 < before, "the drag is heard as it goes");
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.monitor_state().0, before);
+    // The button is still down: the drag does not start again.
+    rig.move_to(at + vec2(0.0, 30.0), NONE);
+    rig.release(at + vec2(0.0, 30.0), NONE);
+    assert_eq!(rig.app.monitor_state().0, before);
+}

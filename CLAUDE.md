@@ -10,14 +10,19 @@ How the window looks and behaves is designed in an artifact, "Moody Window Layou
 the window. It is the source of truth and the place to iterate. `docs/design/window-layout.html`
 is an export of it, for agents that build from a file.
 
-Every pointer gesture the app answers to is listed in a second artifact, "Moody Pointer
-Gestures" (https://claude.ai/artifact/4Dz4LKhwtcPTJpy73EbfaQ), exported to
-`docs/design/pointer-gestures.html`: one line per place, tool, gesture and modifier, with the
-code that handles it and the nearest test. The design page's section `interactions` has what
-follows from it. A change to what a gesture does updates its line there; the same rules hold.
+Every pointer gesture the app answers is a line of one table in the code,
+`crates/moody-ui/src/gestures` (see "The pointer and the table of gestures" below). A second
+artifact, "Moody Pointer Gestures" (https://claude.ai/artifact/4Dz4LKhwtcPTJpy73EbfaQ),
+exported to `docs/design/pointer-gestures.html`, is that table as a page: a grid of every
+place against the gestures, and every line to filter. It is written from the table, never by
+hand: `tools/gestures.sh` writes the export and `target/tmp/gestures/artifact.html`, which is
+published to the artifact; the comment at the top of the export then gets the new version
+and date. The design page's section `interactions` has what follows from the list.
 
-- Never edit the export by hand: a change goes to the artifact, then is exported. The comment
-  at the top of the export says which version it is and when it was taken.
+- Never edit an export by hand. A change to the design page goes to its artifact, then is
+  exported; a change to the gesture list goes to the table in the code, then
+  `tools/gestures.sh` writes it. The comment at the top of each export says which version
+  it is and when it was taken.
 - Export and commit after each significant change to the page (a new section, a decision that
   changes one), not on every small iteration. The commit message names the sections that changed.
 - A brief for an agent that builds part of the window names the section by its id
@@ -73,6 +78,43 @@ any of them in a debugger, build without: `--config tools/debug.toml` on any car
 The dev profile packs debug info (see `Cargo.toml`): loose object files once filled
 `target/debug/deps` until window tests timed out with "the audio never finished loading".
 `tools/check.sh` says when the folder has grown too big again.
+
+## The pointer and the table of gestures
+
+Two modules are the only way a gesture reaches the code, so that two things cannot answer
+one press and a gesture cannot get a second meaning unnoticed:
+
+- `pointer.rs` reads the pointer, the wheel and dropped files once a frame. A part of the
+  window asks for its pointer by name (`App::pointer_in(Part, rect)`): what lies over the
+  window has it whole, a press is given out once, and the part it went to holds the pointer
+  until the button is let go. No other file asks egui for the pointer (a test holds that).
+- `gestures/` is the table: a line per place, kind of gesture, tools and keys, saying what
+  it does, in a file per zone. The handler that takes a press names the place it landed on
+  (`press_on`) and says what the press turned out to be (`does(Kind::Click | Double | Drag)`);
+  a right click, the wheel and a drop are said with `did(place, kind)`. The line for the
+  tool held and the keys down is looked up, and a gesture with no line, or with a line that
+  says nothing happens there, is refused: a panic in the rig, a message in the app. So is a
+  press that a part took and that named no place.
+- The keys of a click, a double click and a drag are those down at the press. A handler
+  that reads a key later (`⌘` against snapping in every frame, `⌥` at a release) says the
+  gesture with `does_live(kind, CMD)`: that key then counts as it is now. A new handler
+  that reads `mods` after the press names the key the same way.
+
+To add a gesture or change what one does:
+
+1. Change its line in `gestures/<zone>.rs` first (`on(places, kind, tools, keys, "what it
+   does")`, or `nothing(.., "why it is free")`). `cargo test -p moody-ui --lib gestures`
+   fails, naming both, when two lines could answer the same place, gesture, tool and keys:
+   that is the moment to decide which meaning stays.
+2. Then the handler: `press_on` where the press is taken, `does` or `did` just before it acts.
+3. `tools/gestures.sh` writes the list from the table; publish it and commit the export
+   with the change.
+4. Where the change touches what the design page's section `interactions` concludes (what a
+   key means, where two meanings meet, what is free), change that section too.
+
+A `⌃`-press alone is a right click: in the timeline it reaches only an item, a take and
+empty lane space with the Select tool (where a `⌃`-drag means something); everywhere else
+it is swallowed in `begin_frame` and only opens the menu on release.
 
 ## Look at what you change in the window
 

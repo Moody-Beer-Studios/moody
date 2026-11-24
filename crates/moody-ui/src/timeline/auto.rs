@@ -15,6 +15,8 @@
 use super::draw::{Paint, TrackRow};
 use super::{Frame, Press, Release};
 use crate::app::{App, DRAW, ERASE, RANGE, SELECT};
+use crate::gestures::{CMD, SHIFT};
+use crate::gestures::{Kind, automation as on};
 use crate::takes::Row;
 use crate::theme::tint;
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Stroke, pos2};
@@ -158,12 +160,23 @@ impl App {
     pub(super) fn press_automation(&mut self, f: &Frame, p: Pos2) -> bool {
         let Some(row) = self.auto_row_at(f.lanes, p) else { return false };
         if p.x < f.lanes.left() {
+            self.did(on::HEAD, Kind::Click);
             self.session.view_mut().selection.tracks = [row.track].into();
             self.track_anchor = Some(row.track);
             return true;
         }
-        let Some((_, lane)) = self.auto_lane(row.lane).map(|(o, l)| (o, l.clone())) else { return true };
         let hit = self.auto_point_at(&row, p);
+        // The curve is a place of its own where it can be bent, though only `⌥` takes it.
+        let place = match hit {
+            Some(_) => on::POINT,
+            None if self.auto_segment_at(&row, p).is_some() => on::SEGMENT,
+            None => on::EMPTY,
+        };
+        // Outside the range the Range tool's press is not this row's.
+        if self.tool != RANGE {
+            self.press_on(place);
+        }
+        let Some((_, lane)) = self.auto_lane(row.lane).map(|(o, l)| (o, l.clone())) else { return true };
         match self.tool {
             SELECT => match (hit, self.auto_segment_at(&row, p).filter(|_| f.mods.alt)) {
                 (Some(n), _) => self.press_auto_point(row.lane, &lane, n, p, f.mods),
@@ -186,6 +199,7 @@ impl App {
             DRAW => self.press_auto_draw(&row, &lane, p, f.snap),
             ERASE => {
                 if let Some(n) = hit {
+                    self.does(Kind::Click);
                     self.autos.points.clear();
                     self.act("automation.delete_points", json!({ "lane": row.lane.to_string(), "points": n.to_string() }));
                 }
@@ -194,6 +208,7 @@ impl App {
                 let t = self.time_of(f.lanes, p.x);
                 match self.session.view().range {
                     Some(range) if t >= range.0 && t <= range.1 => {
+                        self.press_on(place);
                         self.press = Press::AutoRange { lane: row.lane, at: p, moved: false, from: range }
                     }
                     // Elsewhere the Range tool draws a range, as on any lane.
@@ -251,7 +266,8 @@ impl App {
     /// at once, `⌘` after the press (it may become a drag, where `⌘` suspends snap).
     fn press_auto_point(&mut self, id: AutoId, lane: &AutoLane, n: usize, p: Pos2, mods: egui::Modifiers) {
         let mut chosen = self.auto_selected(id);
-        if mods.shift && !mods.command {
+        if mods.shift {
+            self.does(Kind::Click);
             if !chosen.remove(&n) {
                 chosen.insert(n);
             }
@@ -314,6 +330,7 @@ impl App {
         let Some(row) = self.auto_rows(lanes).into_iter().find(|r| r.lane == id) else { return };
         // As it was when the gesture began: a preview changes it.
         let Some(lane) = self.rest_lane(id) else { return };
+        self.does_live(Kind::Drag, CMD | SHIFT);
         let fine = if mods.shift { 0.1 } else { 1.0 };
         let drawn = AutoPoint::new(self.time_of(row.rect, p.x).max(0.0), lane.value(row.pos_at(p.y)));
         match &mut self.press {
@@ -387,6 +404,7 @@ impl App {
         }
         *moved = true;
         let (at, mut chosen) = (*at, if *add { base.clone() } else { Default::default() });
+        self.does(Kind::Drag);
         for (lane, points) in self.auto_points_in(Rect::from_two_pos(at, p.clamp(lanes.min, lanes.max)), lanes) {
             chosen.entry(lane).or_default().extend(points);
         }
@@ -405,10 +423,12 @@ impl App {
     pub(super) fn release_automation(&mut self, press: &Press, f: &Frame) {
         match press {
             Press::AutoEmpty { at, moved: false, .. } => {
+                self.does(Kind::Click);
                 let t = self.place_near(self.time_of(f.lanes, at.x), f.snap, &self.snap_points(false, false));
                 self.act("cursor.set", json!({ "seconds": t }));
             }
             Press::AutoPoints { lane, grabbed, moved: false, release, .. } => {
+                self.does(Kind::Click);
                 let mut chosen = self.auto_selected(*lane);
                 match release {
                     Release::Only => {
@@ -436,12 +456,16 @@ impl App {
             // A second `⌥`-click on a segment soon after the first straightens it.
             Press::AutoBend { lane, point, moved: false, .. } => match self.autos.bend_click.take() {
                 Some((last, n, at)) if (last, n) == (*lane, *point) && f.now - at < 0.5 => {
+                    self.does(Kind::Double);
                     self.act("automation.set_bend", json!({ "lane": lane.to_string(), "point": point, "bend": 0.0 }));
                 }
                 _ => self.autos.bend_click = Some((*lane, *point, f.now)),
             },
             // A click, and a drag that never left the grid step it began in, add a point.
             Press::AutoDraw { lane, stroke, moved, last, .. } if !*moved || !self.session.previewing() => {
+                if !*moved {
+                    self.does(Kind::Click);
+                }
                 let at = stroke.iter().find(|q| q.t == *last).or(stroke.first());
                 if let Some(point) = at {
                     let t = if *moved { self.place(point.t, f.snap) } else { point.t };

@@ -8,6 +8,8 @@
 //! a command that toggles it.
 
 use crate::app::App;
+use crate::gestures::Kind;
+use crate::gestures::panels::GRIP;
 use crate::mixer::MIN_LOWER_H;
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
@@ -192,26 +194,6 @@ impl Grip {
     }
 }
 
-/// The pointer as a panel takes it in a frame. While the palette, a menu or the input menu
-/// lies over the window, it is not over the zone and presses nothing there.
-#[derive(Clone, Copy)]
-pub(crate) struct Pointer {
-    pub hover: Option<Pos2>,
-    /// Where it is, when that is in the zone.
-    pub over: Option<Pos2>,
-    pub pressed: bool,
-    pub down: bool,
-    pub released: bool,
-    pub now: f64,
-}
-
-impl Pointer {
-    /// Where it was pressed this frame, in the zone.
-    pub fn press(&self) -> Option<Pos2> {
-        self.over.filter(|_| self.pressed)
-    }
-}
-
 impl App {
     /// The lower zone's height as it is drawn in a window `window_h` high.
     pub(crate) fn lower_height(&self, window_h: f32) -> f32 {
@@ -233,12 +215,23 @@ impl App {
     /// A press at `p` on the zone's edge `grip`: dragged from here, or a double click gives
     /// the zone its height back. Whether it was on the edge.
     pub(crate) fn press_zone_grip(&mut self, grip: Rect, p: Pos2, now: f64) -> bool {
-        self.zone.grip.press(grip, p, now, &mut self.lower_h, self.zone.window_h)
+        let on_edge = self.zone.grip.press(grip, p, now, &mut self.lower_h, self.zone.window_h);
+        if on_edge {
+            self.press_on(GRIP);
+            // Not held: it was the second press of a double click.
+            if !self.zone.grip.held() {
+                self.does(Kind::Double);
+            }
+        }
+        on_edge
     }
 
     /// The edge as `pointer` holds it: the zone as tall as it is dragged, until let go.
-    pub(crate) fn follow_zone_grip(&mut self, pointer: Pointer) {
+    pub(crate) fn follow_zone_grip(&mut self, pointer: crate::pointer::Pointer) {
         if let Some(h) = self.zone.grip.drag(pointer.down, pointer.hover, self.zone.window_h) {
+            if h != height(self.lower_h, self.zone.window_h) {
+                self.did(GRIP, Kind::Drag);
+            }
             self.lower_h = h;
         }
         if pointer.released {
@@ -262,21 +255,6 @@ impl App {
     pub(crate) fn shown_zone(&self, lower: Lower) -> Option<Rect> {
         let zone = self.zone.of(lower);
         (self.lower == Some(lower) && zone.is_positive()).then_some(zone)
-    }
-
-    /// Whether something lies over the window and takes the pointer from the zone.
-    fn lower_blocked(&self) -> bool {
-        self.covered() || self.context.is_some() || self.input_menu.is_some()
-    }
-
-    /// The pointer in `zone` this frame.
-    pub(crate) fn pointer_in(&self, ui: &egui::Ui, zone: Rect) -> Pointer {
-        let (hover, pressed, down, released, now) = ui.input(|i| {
-            (i.pointer.hover_pos(), i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.primary_released(), i.time)
-        });
-        let blocked = self.lower_blocked();
-        let over = hover.filter(|p| zone.contains(*p) && !blocked);
-        Pointer { hover, over, pressed: pressed && !blocked, down, released, now }
     }
 
     /// The lower zone, showing `lower` in all the room it is given: the panel takes the
