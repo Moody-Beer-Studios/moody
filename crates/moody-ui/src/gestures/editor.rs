@@ -1,5 +1,269 @@
 //! The Editor: the piano roll, its keys, the velocity lane, the drum grid and its ruler.
+//!
+//! A press takes the first of these that is under it: the key chooser while it is open,
+//! the head's buttons, an end of the item, the ruler, the keys, the velocity lane, the
+//! notes. Every press in the Editor gives it the keys (the note shortcuts); a press
+//! outside it gives them back to the timeline. The Editor's top edge is the lower zone's
+//! (`panels`). In the notes a tool that has nothing of its own to do there (Range, Glue,
+//! Stretch off an end, Listen) works as Select does.
 
-use super::Gesture;
+use super::Kind::{Click, Double, Drag, Escape, Hover, Pinch, Right, Wheel};
+use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Tools, Zone, nothing, on};
+use crate::app::{DRAW, ERASE, MUTE, SPLIT, STRETCH};
 
-pub(crate) const LINES: &[Gesture] = &[];
+const Z: Zone = Zone::Editor;
+pub(crate) const ANYWHERE: Place = Place(Z, "Anywhere in the Editor");
+pub(crate) const REST: Place = Place(Z, "Editor head and the space between its parts");
+pub(crate) const PIANO_BUTTON: Place = Place(Z, "Editor button: Piano roll");
+pub(crate) const GRID_BUTTON: Place = Place(Z, "Editor button: Drum grid");
+pub(crate) const MAP_BUTTON: Place = Place(Z, "Editor button: a drum map's name");
+pub(crate) const QUANTIZE: Place = Place(Z, "Editor button: Quantize");
+pub(crate) const STRENGTH: Place = Place(Z, "Editor button: a Quantize strength");
+pub(crate) const KEY_BUTTON: Place = Place(Z, "Editor button: Key");
+pub(crate) const KEY_NONE: Place = Place(Z, "Key chooser: No key");
+pub(crate) const KEY_ROOT: Place = Place(Z, "Key chooser: a root");
+pub(crate) const KEY_SCALE: Place = Place(Z, "Key chooser: a scale");
+pub(crate) const KEY_FRAME: Place = Place(Z, "Key chooser: between its buttons");
+pub(crate) const KEY_BESIDE: Place = Place(Z, "Anywhere in the Editor beside the open key chooser");
+pub(crate) const RULER: Place = Place(Z, "Editor ruler");
+pub(crate) const END_TAB: Place = Place(Z, "Item end in the Editor's ruler");
+pub(crate) const END_LINE: Place = Place(Z, "Item end line in the notes");
+pub(crate) const PIANO_KEY: Place = Place(Z, "Piano key");
+pub(crate) const DRUM_ROW: Place = Place(Z, "Drum row's name");
+pub(crate) const VELOCITY_BAR: Place = Place(Z, "Velocity bar");
+pub(crate) const VELOCITY_LANE: Place = Place(Z, "Velocity lane beside the bars");
+pub(crate) const NOTE_BODY: Place = Place(Z, "Note body");
+pub(crate) const NOTE_END: Place = Place(Z, "Note end");
+pub(crate) const HIT: Place = Place(Z, "Hit of the drum grid");
+pub(crate) const ROLL_EMPTY: Place = Place(Z, "Empty space of the piano roll");
+pub(crate) const ROLL_GHOST: Place = Place(Z, "Ghost note in the piano roll");
+pub(crate) const DRUM_EMPTY: Place = Place(Z, "Empty space of the drum grid");
+pub(crate) const DRUM_GHOST: Place = Place(Z, "Ghost hit in the drum grid");
+
+const BUTTONS: &[Place] = &[PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, KEY_BUTTON];
+const CHOOSER: &[Place] = &[KEY_NONE, KEY_ROOT, KEY_SCALE, KEY_FRAME, KEY_BESIDE];
+const ENDS: &[Place] = &[END_TAB, END_LINE];
+const ROW_NAMES: &[Place] = &[PIANO_KEY, DRUM_ROW];
+/// A note of the piano roll: its ends are the 4 points inside each end of one at least 12 wide.
+const NOTE: &[Place] = &[NOTE_BODY, NOTE_END];
+const NOTES: &[Place] = &[NOTE_BODY, NOTE_END, HIT];
+/// A ghost is empty space to every tool.
+const IN_ROLL: &[Place] = &[ROLL_EMPTY, ROLL_GHOST];
+const IN_DRUMS: &[Place] = &[DRUM_EMPTY, DRUM_GHOST];
+const EMPTY: &[Place] = &[ROLL_EMPTY, ROLL_GHOST, DRUM_EMPTY, DRUM_GHOST];
+const GHOSTS: &[Place] = &[ROLL_GHOST, DRUM_GHOST];
+const ALL: &[Place] = &[
+    REST,
+    PIANO_BUTTON,
+    GRID_BUTTON,
+    MAP_BUTTON,
+    QUANTIZE,
+    STRENGTH,
+    KEY_BUTTON,
+    KEY_NONE,
+    KEY_ROOT,
+    KEY_SCALE,
+    KEY_FRAME,
+    KEY_BESIDE,
+    RULER,
+    END_TAB,
+    END_LINE,
+    PIANO_KEY,
+    DRUM_ROW,
+    VELOCITY_BAR,
+    VELOCITY_LANE,
+    NOTE_BODY,
+    NOTE_END,
+    HIT,
+    ROLL_EMPTY,
+    ROLL_GHOST,
+    DRUM_EMPTY,
+    DRUM_GHOST,
+];
+
+/// The tools that act on a note at the press.
+const ACTING: Tools = Tools::of(&[ERASE, SPLIT, MUTE]);
+/// Those that take a note of the piano roll as Select does: Draw draws on empty space only.
+const TAKING: Tools = Tools::but(&[ERASE, SPLIT, MUTE]);
+const TAKING_BUT_STRETCH: Tools = Tools::but(&[ERASE, SPLIT, MUTE, STRETCH]);
+/// Those that work as Select does everywhere in the notes: Select, Range, Glue, Stretch, Listen.
+const AS_SELECT: Tools = Tools::but(&[ERASE, SPLIT, MUTE, DRAW]);
+const AS_SELECT_BUT_STRETCH: Tools = Tools::but(&[ERASE, SPLIT, MUTE, DRAW, STRETCH]);
+const DRAWING: Tools = Tools::of(&[DRAW]);
+
+/// `⌘` there only takes the snap away, and the line says so.
+const SNAPPED: Keys = Keys::PLAIN.free(SHIFT | ALT | CTRL);
+const UNSNAPPED: Keys = Keys::held(CMD).free(SHIFT | ALT | CTRL);
+const PLAIN: Keys = Keys::PLAIN.free(ALT | CTRL);
+const SHIFTED: Keys = Keys::held(SHIFT).free(ALT | CTRL);
+const COMMAND: Keys = Keys::held(CMD).free(SHIFT | ALT | CTRL);
+/// A drag that `⌥` at the press does not change: `⌘` only takes the snap away.
+const DRAGGED: Keys = Keys::PLAIN.free(CMD | SHIFT | CTRL);
+const WITH_ALT: Keys = Keys::held(ALT).free(CMD | SHIFT | CTRL);
+
+const AS_NO_BUTTON: &str = "Nothing is held there: it does what Escape does with no button down (deselects all items and tracks, or clears the time range when none is selected).";
+const SELECT_ONE: &str = "Selects the note alone and sounds it through the track's instrument: at the press when it was not selected, on release when it was one of several.";
+const SELECT_ADD: &str = "Adds the note to the selection at the press and sounds it. On one that was selected it selects that note alone, on release: ⇧ never takes one out.";
+const SELECT_TOGGLE: &str = "Toggles the note in the selection and sounds it: added at the press, taken out on release when it was in it. With ⇧ as well it is the same.";
+const SELECT_ROW: &str = "Selects every note of that pitch from this one to the item's end.";
+const MOVE: &str = "Moves the selected notes in time, on the Editor's grid, and in pitch by the rows crossed, heard at each new pitch, as one undo step; a label says the row and the position. Near the sides of the notes the view scrolls along. ⌘: not snapped, read every frame.";
+const COPY: &str = "Places copies of the selected notes where they are dragged and leaves the notes. ⌘: not snapped.";
+
+pub(crate) const LINES: &[Gesture] = &[
+    // Anywhere: the wheel and the pinch, and what is not there.
+    on(&[ANYWHERE], Wheel, Tools::ANY, Keys::PLAIN.free(ALT | CTRL), "Scrolls time sideways and the rows up and down, by points. Scrolling time until the playhead is out of sight stops the view following it.")
+        .when("Over the head, the keys, the ruler, the notes and the velocity lane alike"),
+    on(&[ANYWHERE], Wheel, Tools::ANY, Keys::held(SHIFT).free(ALT | CTRL), "A wheel that turns only up and down scrolls time sideways, not the rows."),
+    on(&[ANYWHERE], Wheel, Tools::ANY, Keys::held(CMD).free(SHIFT | CTRL), "Zooms time about the pointer, from 4 to 4000 points a second."),
+    on(&[ANYWHERE], Wheel, Tools::ANY, Keys::held(CMD | ALT).free(SHIFT | CTRL), "Zooms the rows' height about the row under the pointer, from 6 to 36 points; the piano roll and the drum grid each keep their own."),
+    on(&[ANYWHERE], Pinch, Tools::ANY, Keys::PLAIN.free(CMD | SHIFT | CTRL), "Zooms time about the pointer."),
+    on(&[ANYWHERE], Pinch, Tools::ANY, WITH_ALT, "Zooms the rows' height about the row under the pointer."),
+    nothing(ALL, Right, Tools::ANY, Keys::ANY, "the Editor has no right click and no menu"),
+    on(&[REST], Click, Tools::ANY, Keys::ANY, "Gives the keys to the Editor, as every press in it does, and nothing else.")
+        .when("The head beside its buttons, the gaps between the parts, a row of keys that is not there, and the whole Editor while it shows no item"),
+    nothing(&[REST], Drag, Tools::ANY, Keys::ANY, "nothing is there to take"),
+    // The head's buttons.
+    on(&[PIANO_BUTTON], Click, Tools::ANY, Keys::ANY, "Clears the track's drum map, on the press: the Editor shows the piano roll."),
+    on(&[GRID_BUTTON], Click, Tools::ANY, Keys::ANY, "Sets the track's drum map to General MIDI, on the press, and shows the drum grid from its first row.")
+        .when("Not while the drum grid is shown: the press then does nothing"),
+    on(&[MAP_BUTTON], Click, Tools::ANY, Keys::ANY, "Sets the track's drum map to that map, on the press.")
+        .when("A button for each map, in the drum grid only and only where it fits"),
+    on(&[QUANTIZE], Click, Tools::ANY, Keys::ANY, "Quantises the selected notes, or all of them when none is selected, to the Editor's grid at the strength chosen, on the press."),
+    on(&[STRENGTH], Click, Tools::ANY, Keys::ANY, "Chooses the strength Quantize works at (100, 75 or 50); no note is changed."),
+    on(&[KEY_BUTTON], Click, Tools::ANY, Keys::ANY, "Opens the key chooser under the button, on the press.")
+        .when("Piano roll only"),
+    nothing(BUTTONS, Drag, Tools::ANY, Keys::ANY, "a button acts at the press and does not follow the pointer"),
+    // The key chooser, which has every press while it is open.
+    on(&[KEY_NONE], Click, Tools::ANY, Keys::ANY, "Sets no key from the bar at the playhead on, and closes the chooser."),
+    on(&[KEY_ROOT], Click, Tools::ANY, Keys::ANY, "Sets that root for the key in force at the playhead, from where that key began (from bar 1 where there is none); the chooser stays open."),
+    on(&[KEY_SCALE], Click, Tools::ANY, Keys::ANY, "Sets that scale for the key in force at the playhead, from where that key began; the chooser stays open."),
+    nothing(&[KEY_FRAME], Click, Tools::ANY, Keys::ANY, "the chooser's own ground: it stays open, and nothing under it is pressed"),
+    on(&[KEY_BESIDE], Click, Tools::ANY, Keys::ANY, "Closes the chooser and takes the press: nothing under it is pressed.")
+        .when("Anywhere in the Editor but its top edge, the Key button too; Escape with no button down closes it as well"),
+    nothing(CHOOSER, Drag, Tools::ANY, Keys::ANY, "the chooser acts at the press and does not follow the pointer"),
+    // The ruler.
+    on(&[RULER], Click, Tools::ANY, SNAPPED, "Places the playhead at the pointer, on the Editor's grid, on the press.")
+        .when("The 16 points above the notes, off the item's ends"),
+    on(&[RULER], Click, Tools::ANY, UNSNAPPED, "Places the playhead exactly at the pointer."),
+    on(&[RULER], Drag, Tools::ANY, SNAPPED, "Drags the playhead along, on the grid. No loop and no range is made here."),
+    on(&[RULER], Drag, Tools::ANY, UNSNAPPED, "Drags the playhead not snapped. ⌘ is read every frame."),
+    // The item's ends.
+    on(&[END_TAB], Click, Tools::ANY, SNAPPED, "Selects the item alone in the timeline, at the press, and on release places the playhead there on the grid: still a click on the ruler.")
+        .when("Within 5 points of the item's start or end anywhere in the ruler's height, the nearer of the two; it wins over the ruler")
+        .cursor("ResizeHorizontal"),
+    on(&[END_TAB], Click, Tools::ANY, UNSNAPPED, "As the plain click, with the playhead exactly at the pointer. ⌘ is read on release."),
+    on(&[END_LINE], Click, AS_SELECT, Keys::ANY, "Selects the item alone in the timeline, at the press; the playhead stays and so do the selected notes.")
+        .when("Within 3 points of the item's start or end in the notes where no note is under the pointer; it wins over the rubber band and over ⌥ drawing. With Draw, Erase, Split and Mute the line is empty space")
+        .cursor("ResizeHorizontal"),
+    on(ENDS, Drag, Tools::ANY, SNAPPED, "Trims the item by that end, as its edge in the timeline: onto an edge of another item or the playhead when one is within the snap distance, else onto the Editor's grid; a label says Start or End and the position. The item is selected alone at the press.")
+        .when("Starts after 3 points sideways")
+        .cursor("ResizeHorizontal"),
+    on(ENDS, Drag, Tools::ANY, UNSNAPPED, "Trims the item by that end exactly, not snapped. ⌘ is read every frame."),
+    on(ENDS, Hover, Tools::ANY, Keys::ANY, "The end's line and its tab in the ruler light up.")
+        .cursor("ResizeHorizontal"),
+    // The keys and the drums' names.
+    on(ROW_NAMES, Click, Tools::ANY, PLAIN, "Selects every heard note of that row, in place of the notes selected, and sounds its pitch for 0.3 s, on the press.")
+        .when("The keyboard left of the piano roll, the names left of the drum grid"),
+    on(ROW_NAMES, Click, Tools::ANY, SHIFTED, "Adds every note of that row to the selection and sounds its pitch; none is taken out."),
+    on(ROW_NAMES, Click, Tools::ANY, COMMAND, "As with ⇧: adds the row's notes to the selection and never takes them out."),
+    nothing(ROW_NAMES, Drag, Tools::ANY, Keys::ANY, "a key acts at the press: dragging over the keys selects and plays no more"),
+    // The velocity lane.
+    on(&[VELOCITY_BAR], Click, Tools::ANY, DRAGGED, "Sets the note's velocity to the pointer's height (1 to 127), on the press, and selects the note alone. On one of several selected notes all change by as much and stay selected.")
+        .when("The bar whose middle is within 4 points of the pointer sideways, anywhere in the lane's height; the nearest wins, a selected note's first"),
+    on(&[VELOCITY_BAR], Click, Tools::ANY, WITH_ALT, "On one of several selected notes that do not all start together: tilts their velocities about the middle of their time until this bar is at the pointer. Otherwise as the plain click."),
+    on(&[VELOCITY_BAR], Drag, Tools::ANY, DRAGGED, "The note's velocity follows the pointer and the other selected notes change by as much, as one undo step; a label says the velocity.")
+        .cursor("ResizeVertical"),
+    on(&[VELOCITY_BAR], Drag, Tools::ANY, WITH_ALT, "Tilts the velocities of the selected notes about the middle of their time; a label says the tilt.")
+        .when("Several selected notes that do not all start together, else a plain drag; ⌥ is read at the press only")
+        .cursor("ResizeVertical"),
+    nothing(&[VELOCITY_LANE], Click, Tools::ANY, Keys::ANY, "no bar is within 4 points of the pointer"),
+    nothing(&[VELOCITY_LANE], Drag, Tools::ANY, Keys::ANY, "no bar was taken at the press"),
+    // Notes, taken as the Select tool takes them.
+    on(NOTE, Click, TAKING, PLAIN, SELECT_ONE)
+        .when("The latest drawn of the notes under the pointer; a note outside the item's window is not there. Draw works as Select on a note of the piano roll"),
+    on(NOTE, Click, TAKING, SHIFTED, SELECT_ADD),
+    on(NOTE, Click, TAKING, COMMAND, SELECT_TOGGLE)
+        .when("Taking out waits for the release because ⌘ also takes the snap away in a drag"),
+    on(&[HIT], Click, AS_SELECT, PLAIN, SELECT_ONE)
+        .when("A hit is 7 to 14 points wide, centred on its start; it has no ends"),
+    on(&[HIT], Click, AS_SELECT, SHIFTED, SELECT_ADD),
+    on(&[HIT], Click, AS_SELECT, COMMAND, SELECT_TOGGLE),
+    on(NOTE, Double, TAKING, Keys::held(SHIFT).free(CMD | ALT | CTRL), SELECT_ROW)
+        .when("Second press within 0.5 s on the same note, with ⇧ down at the second"),
+    on(&[HIT], Double, AS_SELECT, Keys::held(SHIFT).free(CMD | ALT | CTRL), SELECT_ROW),
+    nothing(NOTES, Double, Tools::ANY, Keys::ANY, "without ⇧ the second press is a press like the first"),
+    on(&[NOTE_BODY], Drag, TAKING, DRAGGED, MOVE)
+        .when("Starts after 3 points; an unselected note is selected alone first, or added with ⇧ or ⌘. ⇧ locks no axis")
+        .cursor("Grabbing"),
+    on(&[NOTE_BODY], Drag, TAKING, WITH_ALT, COPY)
+        .when("⌥ is read at the press only")
+        .cursor("Grabbing"),
+    on(&[HIT], Drag, AS_SELECT_BUT_STRETCH, DRAGGED, MOVE)
+        .when("The pitch follows the drum row under the pointer")
+        .cursor("Grabbing"),
+    on(&[HIT], Drag, AS_SELECT_BUT_STRETCH, WITH_ALT, COPY)
+        .cursor("Grabbing"),
+    on(&[HIT], Drag, Tools::of(&[STRETCH]), Keys::ANY, "With several hits selected: stretches them together, the first hit by the start and any other by the end, the far hit staying. A single hit is moved, or copied with ⌥, as with Select. ⌘: not snapped.")
+        .cursor("Grabbing"),
+    on(&[NOTE_END], Drag, TAKING_BUT_STRETCH, DRAGGED, "Resizes every selected note by that end, on the Editor's grid; each keeps its own other end. ⌘: not snapped.")
+        .when("The 4 points inside an end of a note at least 12 points wide, the end first where both reach; a narrower note is all body")
+        .cursor("ResizeHorizontal"),
+    on(&[NOTE_END], Drag, TAKING_BUT_STRETCH, WITH_ALT, "With several notes selected: stretches them together, the selection's other end staying; a label says the factor (1/64 to 64) and a line marks the end that stays. With one selected it is a plain resize. ⌘: not snapped.")
+        .when("⌥ is read at the press only")
+        .cursor("ResizeHorizontal"),
+    on(&[NOTE_END], Drag, Tools::of(&[STRETCH]), Keys::ANY, "With several notes selected: stretches them together by that end, as ⌥ does with the other tools; one selected note is resized. ⌘: not snapped.")
+        .cursor("ResizeHorizontal"),
+    on(&[NOTE_BODY, HIT], Hover, TAKING, Keys::ANY, "The pointer becomes a hand; nothing lights up.")
+        .cursor("Grab"),
+    on(&[NOTE_END], Hover, TAKING, Keys::ANY, "The pointer shows that the end can be dragged.")
+        .cursor("ResizeHorizontal"),
+    // Notes, with the tools that act at the press.
+    on(NOTES, Click, Tools::of(&[ERASE]), Keys::ANY, "Deletes the note, on the press."),
+    on(NOTES, Drag, Tools::of(&[ERASE]), Keys::ANY, "Deletes every note the pointer passes over as well, as one undo step.")
+        .when("The press must be on a note"),
+    on(NOTE, Click, Tools::of(&[SPLIT]), SNAPPED, "Cuts the note at the pointer, on the Editor's grid, on the press."),
+    on(NOTE, Click, Tools::of(&[SPLIT]), UNSNAPPED, "Cuts the note exactly at the pointer."),
+    nothing(&[HIT, DRUM_EMPTY, DRUM_GHOST], Click, Tools::of(&[SPLIT]), Keys::ANY, "a hit has no length to split: the status line says so"),
+    on(NOTES, Click, Tools::of(&[MUTE]), Keys::ANY, "Mutes the note, or unmutes a muted one, on the press; the selection stays."),
+    nothing(NOTES, Drag, Tools::of(&[SPLIT, MUTE]), Keys::ANY, "these tools act at the press and do not follow the pointer"),
+    nothing(IN_ROLL, Click, ACTING, Keys::ANY, "these tools act on a note"),
+    nothing(IN_DRUMS, Click, Tools::of(&[ERASE, MUTE]), Keys::ANY, "these tools act on a hit"),
+    nothing(EMPTY, Drag, ACTING, Keys::ANY, "these tools start on a note"),
+    // Empty space, and the ghosts of the other items' notes, which are empty space.
+    on(EMPTY, Click, AS_SELECT, Keys::PLAIN.free(SHIFT | CTRL), "Deselects the item's notes and places the playhead at the pointer, on the Editor's grid, on release. ⇧ keeps nothing selected here.")
+        .when("A press let go within 3 points"),
+    on(EMPTY, Click, AS_SELECT, Keys::held(CMD).free(SHIFT | CTRL), "As the plain click, with the playhead exactly at the pointer. ⌘ is read on release."),
+    on(EMPTY, Drag, AS_SELECT, Keys::PLAIN.free(CTRL), "A rubber band: selects the notes its rectangle touches, in place of the notes selected. Ghosts are never taken, and the view does not scroll at the sides.")
+        .when("Starts after 3 points"),
+    on(EMPTY, Drag, AS_SELECT, Keys::held(SHIFT).free(CMD | CTRL), "A rubber band that adds what it touches to what was selected at the press.")
+        .when("⇧ is read at the press only"),
+    on(EMPTY, Drag, AS_SELECT, Keys::held(CMD).free(CTRL), "As with ⇧: here ⌘ adds, and has nothing to do with snap."),
+    on(IN_ROLL, Click, DRAWING, Keys::ANY, "Adds a note one grid step long from the start of the step under the pointer, at velocity 100, and sounds it, on the press. ⌘: it starts exactly at the pointer.")
+        .when("Inside the item; outside it the status line says to trim the item"),
+    on(IN_ROLL, Drag, DRAWING, Keys::ANY, "Sets the new note's length, a grid step at least; its pitch stays the row pressed. A label says the row and the position. ⌘: not snapped."),
+    on(IN_ROLL, Click, AS_SELECT, WITH_ALT, "Draws a note as the Draw tool does: a grid step long at the step under the pointer, velocity 100, heard. ⌘: not snapped.")
+        .when("⌥ at the press"),
+    on(IN_ROLL, Drag, AS_SELECT, WITH_ALT, "Sets the length of the note drawn with ⌥, as the Draw tool does.")
+        .when("⌥ is read at the press only"),
+    on(&[HIT, DRUM_EMPTY, DRUM_GHOST], Click, DRAWING, Keys::ANY, "Toggles a hit on the grid line nearest the pointer in that row, on the press: paints one at velocity 100 and sounds it, or clears the hit that is on the line. ⌘: exactly at the pointer, and a hit within 4 points is cleared.")
+        .when("Inside the item. In the drum grid Draw paints on hits too"),
+    on(&[HIT, DRUM_EMPTY, DRUM_GHOST], Drag, DRAWING, Keys::ANY, "Paints hits along the row pressed on each grid line passed, or clears them when the press cleared one, as one undo step. A label says the row and the position."),
+    on(IN_DRUMS, Click, AS_SELECT, WITH_ALT, "Toggles a hit as the Draw tool does: paints one on the nearest grid line of the row, or clears the one there.")
+        .when("⌥ at the press"),
+    on(IN_DRUMS, Drag, AS_SELECT, WITH_ALT, "Paints or clears hits along the row, as the Draw tool does.")
+        .when("⌥ is read at the press only"),
+    on(GHOSTS, Double, Tools::ANY, Keys::ANY, "The Editor goes over to the ghost's item, selected alone; the view stays as it is.")
+        .when("Second press within 0.5 s on a ghost of the same item, where no note of the edited item is under the pointer; it wins over what the tool would do with that press"),
+    // Escape while the button is down.
+    on(NOTES, Escape, Tools::but(&[SPLIT, MUTE]), Keys::ANY, "Takes back what the press and its drag did to the notes (moved, copied, resized, stretched, deleted, painted): no undo step. The selection stays as the press left it, and letting go does nothing more."),
+    on(NOTES, Escape, Tools::of(&[SPLIT, MUTE]), Keys::ANY, AS_NO_BUTTON)
+        .when("The cut or the mute is done at the press and stays"),
+    on(EMPTY, Escape, AS_SELECT, Keys::ANY, "Lets go of the rubber band: the notes it took so far stay selected, and a press not yet a band places no playhead. A note or hits being drawn with ⌥ are taken back."),
+    on(EMPTY, Escape, DRAWING, Keys::ANY, "Takes back the note or the hits being drawn, and those cleared."),
+    on(EMPTY, Escape, ACTING, Keys::ANY, AS_NO_BUTTON),
+    on(&[VELOCITY_BAR], Escape, Tools::ANY, Keys::ANY, "Takes the velocities back to what they were before the press."),
+    on(ENDS, Escape, Tools::ANY, Keys::ANY, "Takes the trim back and ends the drag. Before it started it lets go of the press, and letting go places no playhead."),
+    on(&[RULER], Escape, Tools::ANY, Keys::ANY, "Lets go of the playhead, which stays where it got to."),
+    on(&[KEY_BUTTON, KEY_ROOT, KEY_SCALE, KEY_FRAME], Escape, Tools::ANY, Keys::ANY, "Closes the key chooser; a key the press set stays."),
+    on(&[REST, PIANO_BUTTON, GRID_BUTTON, MAP_BUTTON, QUANTIZE, STRENGTH, KEY_NONE, KEY_BESIDE, PIANO_KEY, DRUM_ROW, VELOCITY_LANE], Escape, Tools::ANY, Keys::ANY, AS_NO_BUTTON),
+];
