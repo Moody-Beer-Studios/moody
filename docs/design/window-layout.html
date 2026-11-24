@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 41 on 2026-11-24.
+  Exported from Version 42 on 2026-11-24.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -335,6 +335,9 @@ td.k { white-space: nowrap; }
 .status .lz .b { height: 20px; min-width: 22px; padding: 0 3px; border-radius: 4px; }
 .status .pc + .pc { box-shadow: -1px 0 0 var(--line); }
 .status .pc .mono { font-size: 10.5px; }
+/* text that changes by itself has the room of its longest value, so it never moves its neighbours */
+.status .pc .num { display: inline-block; text-align: right; }
+.status .pc .nm { display: inline-block; width: 112px; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .status .lvl { width: 34px; height: 4px; background: var(--meterback); border-radius: 2px; overflow: hidden; }
 .status .lvl i { display: block; height: 100%; background: var(--meter); width: 0; }
 
@@ -949,21 +952,25 @@ td.k { white-space: nowrap; }
             <tr><td>The panels’ buttons</td><td>Mixer and editor: lit while shown, a dot while in a window of its own</td><td>Shows or hides the panel where it lives (<kbd>⌘1</kbd>, <kbd>⌘2</kbd>). While the other panel is docked, a click swaps this one in</td></tr>
             <tr><td>Layout</td><td>The layout in use, and <i>changed</i> once the window differs from it</td><td>Lists the layouts, with <i>Update</i> and <i>Save layout as…</i></td></tr>
             <tr><td>Message</td><td>Notices, then what the last action said</td><td>The last twenty messages</td></tr>
-            <tr><td>Capture</td><td>How much the capture holds</td><td>Keeps it as a take (<kbd>⇧R</kbd>)</td></tr>
             <tr><td>Dropouts</td><td>Their count, only when there are any</td><td>Resets the count</td></tr>
             <tr><td>Plug-ins loading</td><td><i>2 of 5</i>, only while loading</td><td>Lists them</td></tr>
+            <tr><td>Capture</td><td>How much the capture holds</td><td>Keeps it as a take (<kbd>⇧R</kbd>)</td></tr>
             <tr><td>Last undo step</td><td>Its name</td><td>Undo history</td></tr>
             <tr><td>Input</td><td>The input device and its level</td><td>Settings › Audio</td></tr>
             <tr><td>Output</td><td>The output device and its rate</td><td>Settings › Audio</td></tr>
-            <tr><td>DSP load</td><td>A bar and the percentage</td><td>What each track costs</td></tr>
+            <tr><td>DSP load</td><td>A bar and the percentage, in the room of <i>100%</i></td><td>What each track costs</td></tr>
           </tbody>
         </table></div>
         <ul>
           <li>The message is the notices first, in the record colour, then what the last action said, then problems with the config files, as built. It is never pushed out: pieces give way from the right as they do now. A click on it shows the last twenty messages.</li>
-          <li>Some pieces only appear when there is something to say: dropouts, plug-ins loading, a render running, an offline file.</li>
           <li><b>Left out:</b> recording time left on the disk, the selection's length, and a MIDI-in dot. Each can be a line in the palette if it is missed.</li>
-          <li>Numbers that move use tabular figures and a fixed width, so the bar does not jitter while playing.</li>
+          <li><b>Text that changes by itself never moves anything.</b> A piece whose text changes without the user doing something (the load, a level, a time, a count, the last undo step) has a fixed width: the room of its longest value, in tabular figures, a number set to the right in it. The load has the room of <i>100%</i>, so 9% and 10% leave every other piece where it was. A name that is too long is cut with an ellipsis and whole in the tip.</li>
+          <li><b>A piece that comes and goes stands beside the message,</b> before the standing pieces: dropouts, plug-ins loading, a render running, an offline file, new comments. Appearing, it takes its room from the message and from nothing else, so the standing pieces never shift.</li>
+          <li><b>The rule holds for the whole window:</b> the position in the toolbar, a strip's peak figure, a field's value while it is dragged. Text that changes only by the user's own choice (the layout's name, the snap) may take the room it needs.</li>
         </ul>
+        <div class="here build"><b>In the code</b><ul>
+          <li><code>moody-ui/src/app.rs</code>, the status line: the load is written as <code>{:.0}%</code> and the input's level as <code>{:.0} dB</code>, in a monospaced font and without padding. So as built the pieces shift when 9% becomes 10% or −9 dB becomes −10 dB. To build: pad both to their longest value, and assert in the rig that the pieces' rects are the same at 3% and at 100%.</li>
+        </ul></div>
       </div>
     </section>
 
@@ -2214,7 +2221,7 @@ const SP = { // status pieces
   undo: { name: 'Last undo step', icon: 'undo', shows: 'Its name', click: 'Undo history' },
   midi: { name: 'MIDI in', icon: 'midi', shows: 'A dot that lights with notes', click: 'Settings › Audio' },
 };
-const SPRESET = { left: ['lower_zone'], right: ['capture', 'dropouts', 'plugins', 'undo', 'input', 'output', 'load', '-disk', '-selection', '-midi'] };
+const SPRESET = { left: ['lower_zone'], right: ['dropouts', 'plugins', 'capture', 'undo', 'input', 'output', 'load', '-disk', '-selection', '-midi'] };
 const MSEC = { eq: 'EQ thumbnail', fx: 'Fx', sends: 'Sends', output: 'Output', pan: 'Pan', buttons: 'Buttons' };
 const MPRESET = {
   mix: { eq: true, fx: true, sends: true, output: true, pan: true, buttons: true },
@@ -2497,15 +2504,15 @@ function renderLeft() {
 function statusPiece(id) {
   const P = (inner, name, key, click) => `<button class="pc" data-act="toast" data-v="${esc(click)}" ${tip(name, key)}>${inner}</button>`;
   switch (id) {
-    case 'capture': return P(`${ic('capture', 's12')}<span class="mono">1:26</span>`, 'Capture — keep as a take', '⇧R', 'Keeps the last 1:26 as a take on the armed tracks');
+    case 'capture': return P(`${ic('capture', 's12')}<span class="mono num" style="width:5ch">1:26</span>`, 'Capture — keep as a take', '⇧R', 'Keeps the last 1:26 as a take on the armed tracks');
     case 'input': return P(`${ic('mic', 's12')}MacBook Pro Mic<span class="lvl"><i id="inlvl"></i></span>`, 'Input', '', 'Opens Settings › Audio');
     case 'output': return P(`${ic('speaker', 's12')}MacBook Pro Speakers · <span class="mono">48 kHz</span>`, 'Output', '', 'Opens Settings › Audio');
-    case 'load': return P(`<span class="loadbar"><i id="loadbar2" style="width:21%"></i></span><span class="mono" id="loadtxt">21%</span>`, 'DSP load', '', 'Shows what each track costs');
+    case 'load': return P(`<span class="loadbar"><i id="loadbar2" style="width:21%"></i></span><span class="mono num" id="loadtxt" style="width:4ch">21%</span>`, 'DSP load', '', 'Shows what each track costs');
     case 'dropouts': return S.recording ? P(`<span style="color:var(--armed)">1 dropout</span>`, 'Dropouts', '', 'Resets the count') : '';
     case 'plugins': return '';
     case 'disk': return P(`${ic('disk', 's12')}<span class="mono">41 h</span>`, 'Recording time left', '', 'Reveals the project folder');
     case 'selection': return P(`${ic('range', 's12')}<span class="mono">8 bars · 0:15.118</span>`, 'Selection length', '', 'Types a length');
-    case 'undo': return P(`${ic('undo', 's12')}Pan Guitar Left`, 'Last undo step', '⌘Z', 'Shows the undo history');
+    case 'undo': return P(`${ic('undo', 's12')}<span class="nm">Pan Guitar Left</span>`, 'Last undo step', '⌘Z', 'Shows the undo history');
     case 'lower_zone': return lowerButtons() + layoutChip();
     case 'midi': return P(`${ic('midi', 's12')}<i class="dot" id="mididot" style="background:var(--faint)"></i>`, 'MIDI in', '', 'Opens Settings › MIDI');
   }
