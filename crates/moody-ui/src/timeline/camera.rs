@@ -3,6 +3,7 @@
 
 use super::{Frame, Press, Zone};
 use crate::app::{App, SELECT};
+use crate::gestures::{Kind, navigation};
 use eframe::egui::{self, CursorIcon, Pos2, Rect, Vec2, pos2, vec2};
 
 /// The timeline never ends before this, so there is room to record into.
@@ -118,6 +119,10 @@ impl App {
 
     /// One scroll step, already in points. Returns false when it was swallowed.
     fn apply_wheel(&mut self, d: egui::Vec2, modifiers: egui::Modifiers, ax: f32, ay: f32) -> bool {
+        // All but the tail of a zoom, which is swallowed below.
+        if modifiers.command || !self.cmd_gesture {
+            self.did(navigation::TIMELINE, Kind::Wheel);
+        }
         if modifiers.command {
             self.cmd_gesture = true;
             // Scroll up / away = zoom out.
@@ -265,6 +270,7 @@ impl App {
             for ev in events {
                 match ev {
                     egui::Event::Zoom(z) => {
+                        self.did(navigation::TIMELINE, Kind::Pinch);
                         if f.mods.alt {
                             self.zoom_tracks(*z, self.track_zoom_anchor(ay));
                         } else {

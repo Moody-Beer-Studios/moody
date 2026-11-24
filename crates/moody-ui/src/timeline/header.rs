@@ -7,6 +7,7 @@ use super::meter::draw_meter;
 use super::{Frame, GRIP, HEADER_W, Press};
 use crate::app::{App, DEFAULT_INPUT, MAX_TRACK_H, MIN_TRACK_H, Rename};
 use crate::field::TextField;
+use crate::gestures::{Kind, Place, headers};
 use crate::mixer::pan_text;
 use crate::takes::Row;
 use crate::theme::tint;
@@ -65,6 +66,29 @@ pub struct HeaderLayout {
     pub automation: Option<Rect>,
     /// The control that shows and hides a track's take lanes, when it has takes.
     pub takes: Option<Rect>,
+}
+
+impl HeaderLayout {
+    /// The place of the table of gestures at `p` in this header, in the order a press is
+    /// given out: the takes control, which is not in this list, is asked before.
+    fn place_at(&self, p: Pos2) -> Place {
+        let on = |r: Option<Rect>| r.is_some_and(|r| r.contains(p));
+        let [mute, solo] = self.buttons.map_or([None; 2], |b| b.map(Some));
+        let parts = [
+            (self.pan, headers::PAN),
+            (self.freeze, headers::FREEZE),
+            (self.instrument, headers::INSTRUMENT),
+            (self.as_one, headers::AS_ONE),
+            (mute, headers::MUTE),
+            (solo, headers::SOLO),
+            (self.arm, headers::ARM),
+            (self.format, headers::FORMAT),
+            (self.automation, headers::AUTO_MODE),
+            (self.input, headers::INPUT),
+            (Some(self.name), headers::NAME),
+        ];
+        parts.into_iter().find(|(r, _)| on(*r)).map_or(headers::BACKGROUND, |(_, place)| place)
+    }
 }
 
 /// The height from which a track's header has its second line: two lines of 16 points, 4
@@ -254,8 +278,10 @@ impl App {
     /// track, or of all the selected, back to the default; else it begins a drag.
     fn press_grip(&mut self, track: TrackId, p: Pos2, now: f64) {
         let tracks = self.height_targets(track);
+        self.press_on(headers::GRIP);
         match self.grip_click.take() {
             Some((last, at)) if last == track && now - at < 0.5 => {
+                self.does(Kind::Double);
                 for id in &tracks {
                     self.track_scale.remove(id);
                 }
@@ -273,6 +299,8 @@ impl App {
         let Press::Grip { at, base, tracks, .. } = &self.press else { return };
         let h = (base + p.y - at).clamp(MIN_TRACK_H, MAX_TRACK_H);
         let tracks = tracks.clone();
+        // It holds from the press: there is no distance to start it.
+        self.does(Kind::Drag);
         // Near the default it lands on it, and the tracks have no height of their own.
         let default = (h - self.track_h).abs() < 2.0;
         for id in tracks {
@@ -388,6 +416,7 @@ impl App {
             return;
         }
         let track = *track;
+        self.does(Kind::Drag);
         let found = self.header_drop(lanes, p, rows, &self.dragged_tracks(track));
         if let Press::Header { moved, drop, .. } = &mut self.press {
             (*moved, *drop) = (true, found);
@@ -408,7 +437,10 @@ impl App {
     /// Whether the press is still the timeline's.
     pub(super) fn press_rename(&mut self, f: &Frame) -> bool {
         match (f.pressed && self.rename.is_some(), f.over) {
-            (true, Some(p)) if self.in_rename(f, p) == Some(true) => false,
+            (true, Some(p)) if self.in_rename(f, p) == Some(true) => {
+                self.press_on(headers::NAME_FIELD);
+                false
+            }
             (true, _) => {
                 self.finish_rename(true);
                 f.pressed
@@ -427,6 +459,7 @@ impl App {
     /// A press on a folder's triangle folds or unfolds it.
     pub(super) fn press_folder(&mut self, f: &Frame, p: Pos2) -> bool {
         let Some(folder) = self.disclosure_at(f.lanes, p, &f.rows) else { return false };
+        self.did(headers::TRIANGLE, Kind::Click);
         self.act("track.toggle_folded", json!({ "track": folder.to_string() }));
         true
     }
@@ -440,6 +473,9 @@ impl App {
         // click does: no button runs and nothing is selected or grabbed by it.
         let m = f.mods;
         if m.ctrl && !m.mac_cmd && !m.shift && !m.alt {
+            if let Some(place) = self.own_header_place(f, p) {
+                self.press_on(place);
+            }
             return true;
         }
         if !self.press_take_header(p, f.lanes, f.now) {
@@ -448,15 +484,29 @@ impl App {
         true
     }
 
+    /// The place of the table at `p` on a track's own header or under the last of them.
+    /// None on what is not this zone's: a take's row, the takes control, an automation row.
+    fn own_header_place(&self, f: &Frame, p: Pos2) -> Option<Place> {
+        let Some(spot) = self.spot(p.y - f.lanes.top() + self.scroll_y) else {
+            return (self.row_at_y(f.lanes, p.y) >= f.rows.len()).then_some(headers::BELOW);
+        };
+        let head = self.header_at(f.lanes, spot.row).filter(|_| spot.lane.is_none())?;
+        (!head.takes.is_some_and(|r| r.contains(p))).then(|| head.place_at(p))
+    }
+
     /// A press on a track's header: its buttons, its input, and the selection of tracks;
     /// a plain press elsewhere on it grabs it for a drag.
     fn press_track_header(&mut self, f: &Frame, p: Pos2) {
         let (lanes, rows, mods) = (f.lanes, &f.rows, f.mods);
         let row = f.track_at(self, p).and_then(|track| rows.iter().position(|r| r.0 == track));
         let Some((row, head)) = row.and_then(|row| Some((row, self.header_at(lanes, row)?))) else {
+            if self.row_at_y(lanes, p.y) >= rows.len() {
+                self.press_on(headers::BELOW);
+            }
             return self.click_below(f, p);
         };
         let track = head.track;
+        self.press_on(head.place_at(p));
         // The pan is its own whatever is held: ⇧ makes its drag finer, as on the strip.
         if head.pan.is_some_and(|r| r.contains(p)) {
             return self.press_pan(track, p, f.now);
@@ -464,6 +514,7 @@ impl App {
         // Arming is its track's alone and leaves the selection be: the selected tracks arm
         // as they are selected, and this is for the others.
         if head.arm.is_some_and(|r| r.contains(p)) && !mods.command && !mods.shift {
+            self.does(Kind::Click);
             return self.act("track.toggle_arm", json!({ "track": track.to_string() }));
         }
         // The buttons, by the action each runs.
@@ -483,6 +534,10 @@ impl App {
         let selected = self.session.view().selection.tracks.contains(&track);
         // A plain press on a header that is not a button grabs it for a drag.
         let grab = !mods.command && !mods.shift && button.is_none() && !on_input;
+        // What is not grabbed acts here, at the press; what is, when it is let go.
+        if !grab {
+            self.does(Kind::Click);
+        }
         if mods.command {
             let tracks = &mut self.session.view_mut().selection.tracks;
             if !tracks.remove(&track) {
@@ -549,6 +604,7 @@ impl App {
     fn press_pan(&mut self, track: TrackId, p: Pos2, now: f64) {
         let (owner, target) = (AutoOwner::Track(track), AutoTarget::Pan);
         if self.pan_click.second(track, now) {
+            self.does(Kind::Double);
             self.pan_only(track);
             if !self.automate_once(owner, &target, 0.0) {
                 self.act("track.set_pan", json!({ "pan": 0.0 }));
@@ -571,6 +627,7 @@ impl App {
         if p.x == at && !self.session.previewing() {
             return;
         }
+        self.does(Kind::Drag);
         let scale = if fine { 0.1 } else { 1.0 };
         let pan = (orig + ((p.x - at) / PAN_TRAVEL * 2.0 * scale) as f64).clamp(-1.0, 1.0);
         self.pan_only(track);
@@ -610,12 +667,14 @@ impl App {
     /// A click on a header, let go without a drag: it selects just that track, and a
     /// second click on the name soon after the first edits it.
     pub(super) fn click_header(&mut self, track: TrackId, name: bool, now: f64) {
+        self.does(Kind::Click);
         self.session.view_mut().selection.tracks = [track].into();
         self.track_anchor = Some(track);
         // A second click on the name soon after the first edits it. Clicks are
         // counted at the release, so that a click and then a drag is no rename.
         match self.header_click.take() {
             Some((last, at)) if name && last == track && now - at < 0.5 => {
+                self.does(Kind::Double);
                 let text = self.session.project().track(track).map(|t| t.props.name.clone());
                 self.rename = text.map(|text| Rename { track, text: TextField::selected(text), lane: None });
             }

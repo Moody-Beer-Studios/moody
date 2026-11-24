@@ -1130,6 +1130,8 @@ impl App {
     pub(crate) fn press_input_menu(&mut self, p: egui::Pos2, within: egui::Rect) {
         let chosen = self.input_menu_rows(within).into_iter().find(|(row, _)| row.contains(p)).map(|(_, input)| input);
         let Some(menu) = self.input_menu.take() else { return };
+        let place = if chosen.is_some() { crate::gestures::headers::INPUT_ROW } else { crate::gestures::headers::INPUT_BESIDE };
+        self.did(place, crate::gestures::Kind::Click);
         self.session.view_mut().selection.tracks = [menu.track].into();
         match chosen {
             Some(InputChoice::Audio(input)) => self.act("track.set_input", json!({ "first": input.first, "count": input.count })),

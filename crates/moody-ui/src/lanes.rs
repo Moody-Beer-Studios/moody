@@ -5,6 +5,7 @@
 use crate::app::{App, DRAW};
 use crate::context::Target;
 use crate::field::TextField;
+use crate::gestures::{Kind as Gesture, ruler};
 use crate::theme::tint;
 use crate::timeline::RULER_H;
 use eframe::egui::{self, Align2, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
@@ -261,8 +262,12 @@ impl App {
     /// A press on the Tempo lane's grip: a second one soon after puts the height back to
     /// the default; else it begins a drag.
     pub(crate) fn press_tempo_grip(&mut self, p: Pos2, now: f64) {
+        self.press_on(ruler::TEMPO_GRIP);
         match self.tempo_grip_click.take() {
-            Some(at) if now - at < DOUBLE_CLICK => self.tempo_h = TEMPO_H,
+            Some(at) if now - at < DOUBLE_CLICK => {
+                self.does(Gesture::Double);
+                self.tempo_h = TEMPO_H
+            }
             _ => {
                 self.tempo_grip_click = Some(now);
                 self.press = crate::timeline::Press::TempoGrip { at: p.y, base: self.tempo_h };
@@ -273,6 +278,10 @@ impl App {
     /// Follows a drag of the grip: the lane is as tall as the pointer has moved it.
     pub(crate) fn drag_tempo_grip(&mut self, p: Pos2) {
         let crate::timeline::Press::TempoGrip { at, base } = self.press else { return };
+        if p.y == at {
+            return;
+        }
+        self.does(Gesture::Drag);
         self.tempo_h = (base + p.y - at).clamp(LANE_H, MAX_TEMPO_H);
     }
 
@@ -500,8 +509,11 @@ impl App {
                 // A press in the text belongs to the text; in a tempo's it is a tap, and the
                 // text follows the taps' pace.
                 (Some(p), Some(field)) if field.contains(p) => {
-                    if let Some(edit) = self.lane.edit.as_mut().filter(|e| matches!(e.pick, Pick::Tempo(_))) {
+                    let tempo = self.lane.edit.as_ref().is_some_and(|e| matches!(e.pick, Pick::Tempo(_)));
+                    self.press_on(if tempo { ruler::TEMPO_FIELD } else { ruler::LANE_FIELD });
+                    if let Some(edit) = self.lane.edit.as_mut().filter(|_| tempo) {
                         edit.held = Some(field);
+                        self.does(Gesture::Click);
                         self.tap_tempo(now);
                     }
                 }
@@ -509,7 +521,14 @@ impl App {
                     self.finish_lane_edit(true);
                     match over.filter(|p| inside(*p)) {
                         Some(p) => self.press_lane(lanes, p, kind_at(p), snap, alt, now),
-                        None => self.lane.picked = None,
+                        None => {
+                            self.lane.picked = None;
+                            // The labels left of the ruler and the lanes: no zone of the timeline's takes a press there.
+                            let labels = |p: &Pos2| p.x < lanes.left() && p.y < lanes.top() && !self.tempo_grip_at(lanes, *p);
+                            if over.is_some_and(|p| labels(&p)) {
+                                self.press_on(ruler::LABELS);
+                            }
+                        }
                     }
                 }
             }
@@ -526,7 +545,14 @@ impl App {
                 || self.lane.carry.as_ref().is_some_and(|c| c.moved)
                 || self.lane.key_carry.as_ref().is_some_and(|c| c.moved)
                 || self.lane.tempo_drag.as_ref().is_some_and(|d| d.moved);
-            if let Some(at) = self.lane.place.take().filter(|_| !dragged) {
+            // A press let go that was no drag is a click: it picked at the press, and on a
+            // section that is all it did.
+            let (held, _) = self.lane_held();
+            let place = self.lane.place.take().filter(|_| !dragged);
+            if !dragged && (held || place.is_some()) {
+                self.does(Gesture::Click);
+            }
+            if let Some(at) = place {
                 self.act("cursor.set", json!({ "seconds": at }));
             }
             // A region dragged by its body goes, with its time, where the indicator says.
@@ -595,6 +621,19 @@ impl App {
             Kind::Keys => self.key_at(self.keys_rect(lanes), p).map(|pick| (pick, Zone::Body)),
             Kind::Tempo => self.tempo_at(self.tempo_rect(lanes), p).map(|pick| (pick, Zone::Body)),
         };
+        let marker = |id: SectionId| self.sections().iter().any(|s| s.id == id && s.is_marker());
+        self.press_on(match (kind, found) {
+            (_, Some((Pick::Section(id), _))) if marker(id) => ruler::MARKER,
+            (_, Some((Pick::Section(_), Zone::Body))) => ruler::SECTION,
+            (_, Some((Pick::Section(_), _))) => ruler::SECTION_EDGE,
+            (_, Some((Pick::Signature(_), _))) => ruler::SIGNATURE,
+            (_, Some((Pick::Key(_), _))) => ruler::KEY,
+            (_, Some((Pick::Tempo(_), _))) => ruler::TEMPO_POINT,
+            (Kind::Sections, None) => ruler::SECTIONS_EMPTY,
+            (Kind::Signatures, None) => ruler::SIGNATURES_EMPTY,
+            (Kind::Keys, None) => ruler::KEYS_EMPTY,
+            (Kind::Tempo, None) => ruler::TEMPO_EMPTY,
+        });
         // ⌥-click on a tempo point takes it round: step, ramp per second, ramp per beat.
         if let (true, Kind::Tempo) = (alt, kind) {
             let tempo = self.tempo();
@@ -608,6 +647,7 @@ impl App {
                 };
                 let at_bar = tempo.bar_at(beat).0 + 1;
                 let args = json!({ "bpm": point.bpm, "at_bar": at_bar, "ramp": ramp, "per_second": per_second });
+                self.does(Gesture::Click);
                 self.act("tempo.set", args);
                 self.lane.picked = Some(Pick::Tempo(beat));
                 self.lane.place = None;
@@ -618,6 +658,7 @@ impl App {
         // With the Draw tool a click on empty tempo space adds a point there, at the tempo
         // the pointer is at, and moves nothing else.
         if self.tool == DRAW && kind == Kind::Tempo && !alt && found.is_none() {
+            self.does(Gesture::Click);
             self.draw_tempo(lanes, p);
             self.lane.place = None;
             self.lane.last = None;
@@ -643,6 +684,10 @@ impl App {
             }
         }
         self.lane.picked = pick;
+        // The second press of two does something everywhere but on the first of a pair.
+        if double {
+            self.does(Gesture::Double);
+        }
         match (found, double) {
             // A double click on a region sets the range to it; with ⌥ it names it.
             (Some((Pick::Section(id), _)), true) if region && !alt => {
@@ -729,6 +774,8 @@ impl App {
             return;
         }
         drag.moved = true;
+        self.does(Gesture::Drag);
+        let Some(drag) = &mut self.lane.drag else { return };
         if drag.rearranges() {
             let orig = drag.orig.clone();
             let to = self.section_drop_at(lanes, &orig, p, snap);
@@ -858,6 +905,8 @@ impl App {
             return;
         }
         carry.moved = true;
+        self.does(Gesture::Drag);
+        let Some(carry) = &mut self.lane.carry else { return };
         let wanted = carry.rest.bar_at_secs((carry.start + (p.x - carry.at.x) as f64 / self.pps).max(0.0));
         let taken: Vec<u32> = carry.rest.signatures().iter().map(|s| s.bar).collect();
         // No further away than there are signatures to step over.
@@ -889,6 +938,7 @@ impl App {
         }
         carry.moved = true;
         let (change, copy, at) = (carry.change, carry.copy, carry.at);
+        self.does(Gesture::Drag);
         let tempo = self.tempo();
         let start = tempo.bar_start_secs(change.bar);
         let wanted = tempo.bar_at_secs((start + (p.x - at.x) as f64 / self.pps).max(0.0));
@@ -952,6 +1002,8 @@ impl App {
             return;
         }
         drag.moved = true;
+        self.does(Gesture::Drag);
+        let Some(drag) = &mut self.lane.tempo_drag else { return };
         let bpm = (drag.bpm - (p.y - drag.at.y) as f64 * BPM_PER_POINT).clamp(*BPM_RANGE.start(), *BPM_RANGE.end());
         let bpm = (bpm * 10.0).round() / 10.0;
         let to = match drag.first {
