@@ -18,7 +18,7 @@ use serde_json::json;
 
 const TOP_H: f32 = 22.0;
 const HEAD_H: f32 = 18.0;
-const BUTTON_H: f32 = 16.0;
+const BUTTON_H: f32 = panel::BUTTON_H;
 const BAR_GAP: f32 = 6.0;
 const BEAT_GAP: f32 = 4.0;
 const MIN_BAR_W: f32 = 76.0;
@@ -391,11 +391,7 @@ impl App {
         let last = tempo.bar_at_secs(region.end()).ceil().max(first as f64) as u32;
         let what = format!("bars {first}–{last}");
         painter.text(pos2(left + 44.0, top), Align2::LEFT_CENTER, what, body.clone(), t.dim);
-        let button = |r: Rect, text: &str, on: bool| {
-            painter.rect_filled(r, 3.0, if on { t.accent } else { t.line });
-            let ink = if on { t.bg } else { t.dim };
-            painter.text(r.center(), Align2::CENTER_CENTER, text, small.clone(), ink);
-        };
+        let button = |r: Rect, text: &str, on: bool| panel::small_button(painter, t, r, text, on);
         if let Some((_, r)) = layout.sounds.first() {
             painter.text(pos2(r.left() - 6.0, r.center().y), Align2::RIGHT_CENTER, "Sound", small.clone(), t.dim);
         }

@@ -416,12 +416,12 @@ impl App {
             None => "Timeline",
         };
         for (id, r) in &layout.tabs {
-            panel::setting_button(painter, t, *r, name_of(*id), *id == chosen);
+            panel::small_button(painter, t, *r, name_of(*id), *id == chosen);
         }
         for (button, r) in &layout.buttons {
             // What needs an arrangement is faint without one.
             let ready = *button == ArrangementButton::New || listed.is_some();
-            panel::setting_button(painter, t, *r, button.title(), false);
+            panel::small_button(painter, t, *r, button.title(), false);
             if !ready {
                 painter.rect_filled(*r, 3.0, t.bg.gamma_multiply(0.6));
             }

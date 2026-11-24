@@ -7,6 +7,29 @@ impl App {
         let t = &self.theme;
         let zone = layout.zone;
         crate::panel::draw_ground(painter, t, zone, self.zone.grip.held());
+        for (r, (shows, text)) in layout.shows.iter().zip([(Shows::Shown, "Shown"), (Shows::Path, "Path")]) {
+            crate::panel::small_button(painter, t, *r, text, self.mixer.shows == shows);
+        }
+        // What the line says: whose path it is.
+        if self.mixer.shows == Shows::Path {
+            let project = self.session.project();
+            let names: Vec<&str> = project
+                .tracks_flat()
+                .into_iter()
+                .filter(|(track, _)| self.mixer.path.contains(&track.id))
+                .map(|(track, _)| track.props.name.as_str())
+                .collect();
+            let says = match names.as_slice() {
+                [] => "Select a track to see what its sound goes through".to_string(),
+                [one] => format!("of {one}"),
+                [one, more @ ..] => format!("of {one} and {} more", more.len()),
+            };
+            let from = layout.shows[1].right() + 10.0;
+            let galley =
+                crate::scroll::fitted(painter, &says, FontId::proportional(11.0), t.dim, layout.close.left() - 8.0 - from);
+            painter.galley(pos2(from, layout.line.center().y - galley.size().y * 0.5), galley, t.dim);
+        }
+        crate::panel::draw_close(painter, t, layout.close, self.mixer.pointed.map(|(p, _)| p));
         let area = crate::scroll::view(painter, layout.area.intersect(zone), crate::scroll::Axis::Across);
         let project = self.session.project();
         let flat: Vec<(&Track, usize)> = project.tracks_flat();

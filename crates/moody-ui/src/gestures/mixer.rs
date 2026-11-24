@@ -22,6 +22,8 @@ pub(crate) const LEVEL: Place = Place(M, "Level under a fader");
 pub(crate) const NAME: Place = Place(M, "Name and background of a track's strip");
 pub(crate) const MASTER_REST: Place = Place(M, "Name and background of the master's strip");
 pub(crate) const AROUND: Place = Place(M, "Around the strips");
+pub(crate) const SHOWS: Place = Place(M, "Shown and Path buttons of the mixer's line");
+pub(crate) const LINE: Place = Place(M, "The mixer's line elsewhere");
 pub(crate) const MONITOR_BUTTON: Place = Place(M, "Dim, Mono, Swap and Mute of the monitor");
 pub(crate) const MONITOR_FX_SWITCH: Place = Place(M, "Bypass switch of a monitor fx row");
 pub(crate) const MONITOR_FX_NAME: Place = Place(M, "Name of a monitor fx row");
@@ -58,7 +60,7 @@ const MONITOR_FX: &[Place] = &[MONITOR_FX_SWITCH, MONITOR_FX_NAME, MONITOR_FX_AD
 /// What is on a strip, a track's or the master's, but its fx rows and its sends.
 const ON_A_STRIP: &[Place] = &[EQ_THUMB, FX_ADD, SEND_ADD, OUTPUT, FORMAT, PAN, BUTTONS, ARM, FADER, LEVEL, NAME];
 /// Where the wheel only moves the strips.
-const STRIPS: &[Place] = &[EQ_THUMB, SEND, SEND_ADD, OUTPUT, FORMAT, PAN, BUTTONS, ARM, FADER, LEVEL, NAME, AROUND];
+const STRIPS: &[Place] = &[EQ_THUMB, SEND, SEND_ADD, OUTPUT, FORMAT, PAN, BUTTONS, ARM, FADER, LEVEL, NAME, AROUND, SHOWS, LINE];
 /// The rows that open a chooser when let go.
 const CHOOSERS: &[Place] = &[FX_ADD, SEND_ADD, OUTPUT, MONITOR_FX_ADD];
 /// Values dragged as previews: one undo step when let go.
@@ -67,6 +69,7 @@ const PREVIEWED: &[Place] = &[FADER, PAN, SEND, PARAM_ROW, PARAM_VALUE, EQ_POINT
 const DRAGGED: &[Place] = &[FADER, MONITOR_FADER, PAN, SEND, PARAM_ROW, PARAM_VALUE, PLUGIN_ROW];
 /// What acts at every press.
 const AT_ONCE: &[Place] = &[
+    SHOWS,
     EQ_THUMB,
     FX_SWITCH,
     FORMAT,
@@ -83,11 +86,13 @@ const AT_ONCE: &[Place] = &[
     LOUDNESS_RESET,
 ];
 /// Where a press does nothing at all.
-const DEAD: &[Place] = &[MASTER_REST, AROUND, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE];
+const DEAD: &[Place] = &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LIST_REST, PICTURE];
 /// The rows of the detail column's list.
 const LIST: &[Place] = &[PARAM_ROW, PARAM_VALUE, TOGGLE_ROW, CHOICE_ROW, LIST_REST, PLUGIN_ROW];
 const NO_MENU: &[Place] = &[
     AROUND,
+    SHOWS,
+    LINE,
     MONITOR_BUTTON,
     MONITOR_FX_SWITCH,
     MONITOR_FX_NAME,
@@ -119,6 +124,8 @@ const OVER: &[Place] = &[
     NAME,
     MASTER_REST,
     AROUND,
+    SHOWS,
+    LINE,
     MONITOR_BUTTON,
     MONITOR_FX_SWITCH,
     MONITOR_FX_NAME,
@@ -143,6 +150,9 @@ const NO_ALT: Keys = Keys::PLAIN.free(CMD | SHIFT | CTRL);
 const WITH_ALT: Keys = Keys::held(ALT).free(CMD | SHIFT | CTRL);
 
 pub(crate) const LINES: &[Gesture] = &[
+    // The mixer's line.
+    on(&[SHOWS], Click, T, ANY, "Chooses which strips the mixer has: those of the tracks the timeline shows, or the path of the selected tracks. On the press.")
+        .when("The button of what it shows already is lit, and a press on it changes nothing"),
     // A strip: its EQ thumbnail, fx list and sends.
     on(&[EQ_THUMB], Click, T, ANY, "On the press: opens the strip's first EQ in the detail column, or closes it when it is open there. A strip with no EQ gets one at the head of its chain, opened, and its track is selected alone.")
         .when("Shown only while the strips are tall enough for it; the master's too"),

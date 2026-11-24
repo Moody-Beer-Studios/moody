@@ -28,7 +28,7 @@ use std::time::Duration;
 
 const TOP_H: f32 = 24.0;
 const ROW_H: f32 = 20.0;
-const BUTTON_H: f32 = 18.0;
+const BUTTON_H: f32 = panel::BUTTON_H;
 const JOB_H: f32 = 30.0;
 /// The foot of the list, saying how to relink, while files are offline.
 const HINT_H: f32 = 22.0;

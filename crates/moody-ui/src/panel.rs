@@ -9,7 +9,7 @@
 
 use crate::app::App;
 use crate::gestures::Kind;
-use crate::gestures::panels::GRIP;
+use crate::gestures::panels::{CLOSE, GRIP};
 use crate::mixer::MIN_LOWER_H;
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
@@ -52,7 +52,8 @@ impl Lower {
 }
 
 /// The lower zone's height until it is dragged.
-pub(crate) const LOWER_H: f32 = 360.0;
+// As tall as it was before the mixer and the Editor got a first line, and that line.
+pub(crate) const LOWER_H: f32 = 384.0;
 /// What the timeline keeps of the window however tall the lower zone is dragged.
 const KEEP_TIMELINE: f32 = 300.0;
 /// The band at the zone's top edge that is dragged to resize it.
@@ -62,9 +63,24 @@ pub(crate) const GRIP_H: f32 = 5.0;
 pub(crate) const PAD: f32 = 8.0;
 /// How long between two presses still makes a double click.
 pub(crate) const DOUBLE_CLICK: f64 = 0.5;
-/// A row of a panel's settings: the width of its label and the height of its buttons.
+/// A row of a panel's settings: the width of its label.
 pub(crate) const LABEL_W: f32 = 62.0;
-pub(crate) const SETTING_H: f32 = 18.0;
+/// A small button, in every panel and window: one height.
+pub(crate) const BUTTON_H: f32 = 18.0;
+/// The first line of a panel: what it shows and its buttons, and at its end the cross that
+/// closes it.
+pub(crate) const LINE_H: f32 = 20.0;
+
+/// A panel's first line, at the top of its content.
+pub(crate) fn line(zone: Rect) -> Rect {
+    let inner = inner(zone);
+    Rect::from_min_size(inner.min, vec2(inner.width(), LINE_H))
+}
+
+/// The cross at the end of a panel's line.
+pub(crate) fn close_rect(line: Rect) -> Rect {
+    Rect::from_min_size(pos2(line.right() - BUTTON_H, line.top() + 1.0), vec2(BUTTON_H, BUTTON_H))
+}
 
 /// The zone `lower_h` asks for in a window `window_h` high: never less than the shortest
 /// strip needs, nor so tall that the timeline has less than it keeps.
@@ -226,6 +242,19 @@ impl App {
         on_edge
     }
 
+    /// A press at `p` on the cross at the end of the panel's line hides the panel, as its
+    /// key does. Whether it was on the cross.
+    pub(crate) fn press_panel_close(&mut self, close: Rect, p: Pos2) -> bool {
+        let on_cross = close.contains(p);
+        if on_cross {
+            self.did(CLOSE, Kind::Click);
+            if let Some(lower) = self.lower {
+                self.toggle_lower(lower);
+            }
+        }
+        on_cross
+    }
+
     /// The edge as `pointer` holds it: the zone as tall as it is dragged, until let go.
     pub(crate) fn follow_zone_grip(&mut self, pointer: crate::pointer::Pointer) {
         if let Some(h) = self.zone.grip.drag(pointer.down, pointer.hover, self.zone.window_h) {
@@ -286,13 +315,13 @@ pub(crate) fn draw_ground(painter: &Painter, t: &Theme, zone: Rect, lit: bool) {
 
 /// The buttons area of a settings row at `y` in `panel`, right of its label.
 pub(crate) fn setting_row(panel: Rect, y: f32) -> Rect {
-    Rect::from_min_max(pos2(panel.left() + LABEL_W, y), pos2(panel.right() - 6.0, y + SETTING_H))
+    Rect::from_min_max(pos2(panel.left() + LABEL_W, y), pos2(panel.right() - 6.0, y + BUTTON_H))
 }
 
 /// `count` buttons side by side in a settings row, sharing its width but no wider than `most`.
 pub(crate) fn setting_buttons(row: Rect, count: usize, most: f32) -> impl Iterator<Item = Rect> {
     let w = ((row.width() - 3.0 * (count as f32 - 1.0)) / count as f32).min(most);
-    (0..count).map(move |n| Rect::from_min_size(pos2(row.left() + n as f32 * (w + 3.0), row.top()), vec2(w, SETTING_H)))
+    (0..count).map(move |n| Rect::from_min_size(pos2(row.left() + n as f32 * (w + 3.0), row.top()), vec2(w, BUTTON_H)))
 }
 
 /// A settings row's label, at the left of `panel`.
@@ -300,8 +329,8 @@ pub(crate) fn setting_label(painter: &Painter, t: &Theme, panel: Rect, y: f32, t
     painter.text(pos2(panel.left() + 8.0, y), Align2::LEFT_CENTER, text, FontId::proportional(10.0), t.dim);
 }
 
-/// A button of a settings row: lit when it is what is set, its text cut to fit.
-pub(crate) fn setting_button(painter: &Painter, t: &Theme, r: Rect, text: &str, on: bool) {
+/// The small button: lit when it is what is set, its text cut to fit.
+pub(crate) fn small_button(painter: &Painter, t: &Theme, r: Rect, text: &str, on: bool) {
     painter.rect_filled(r, 3.0, if on { t.accent } else { t.line });
     let ink = if on { t.bg } else { t.dim };
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), FontId::proportional(10.0), ink);
@@ -323,6 +352,18 @@ pub(crate) fn job_line(painter: &Painter, t: &Theme, label: &str, state: &str, w
 pub(crate) fn draw_progress(painter: &Painter, t: &Theme, bar: Rect, fraction: f32) {
     painter.rect_filled(bar, 2.0, t.groove);
     painter.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * fraction, bar.height())), 2.0, t.meter);
+}
+
+/// The cross at the end of a panel's line, lifted under the pointer.
+pub(crate) fn draw_close(painter: &Painter, t: &Theme, close: Rect, hover: Option<Pos2>) {
+    let lit = hover.is_some_and(|p| close.contains(p));
+    if lit {
+        painter.rect_filled(close, 3.0, t.line);
+    }
+    let c = close.shrink(5.5);
+    let stroke = Stroke::new(1.3, if lit { t.text } else { t.dim });
+    painter.line_segment([c.left_top(), c.right_bottom()], stroke);
+    painter.line_segment([c.right_top(), c.left_bottom()], stroke);
 }
 
 /// The cross that cancels a running job.

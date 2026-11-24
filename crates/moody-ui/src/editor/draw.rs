@@ -45,18 +45,17 @@ impl App {
         panel::draw_ground(painter, t, zone, self.zone.grip.held());
         let inner = panel::inner(zone);
         let head_y = inner.top() + super::HEAD_H * 0.5;
-        let title = FontId::proportional(13.0);
         let small = FontId::proportional(10.0);
         let body = FontId::proportional(11.0);
-        let title_w = painter.layout_no_wrap("Editor".into(), title.clone(), t.text).size().x;
-        painter.text(pos2(inner.left(), head_y), Align2::LEFT_CENTER, "Editor", title, t.text);
+        panel::draw_close(painter, t, layout.close, hover);
         let Some(id) = layout.item else {
             let hint = match self.editor_target() {
                 Target::Other => "The Editor edits MIDI items: the selected item is not one (audio items have no editor yet)",
                 _ => "Select a MIDI item to edit its notes, or double-click one",
             };
-            let galley = crate::scroll::fitted(painter, hint, body, t.dim, zone.width() - 2.0 * panel::PAD);
-            painter.galley(zone.center() - galley.size() * 0.5, galley, t.dim);
+            // Nothing to show: the line says what to do.
+            let galley = crate::scroll::fitted(painter, hint, body, t.dim, layout.close.left() - 8.0 - inner.left());
+            painter.galley(pos2(inner.left(), head_y - galley.size().y * 0.5), galley, t.dim);
             return;
         };
         let Some(placed) = self.session.project().item(id) else { return };
@@ -76,30 +75,30 @@ impl App {
             what = format!("{what} · muted: M unmutes");
         }
         let first = [layout.piano, layout.grid].into_iter().flatten().next().map_or(inner.right(), |r| r.left() - 8.0);
-        let room = first - (inner.left() + title_w + 10.0);
+        let room = first.min(layout.close.left() - 8.0) - inner.left();
         if room > 20.0 {
             let galley = crate::scroll::fitted(painter, what, body.clone(), ink, room);
-            painter.galley(pos2(inner.left() + title_w + 10.0, head_y - galley.size().y * 0.5), galley, ink);
+            painter.galley(pos2(inner.left(), head_y - galley.size().y * 0.5), galley, ink);
         }
         let current = placed.track.props.drum_map.as_deref().map(|n| self.editor.maps.named(n).name.clone());
         if let Some(r) = layout.piano {
-            panel::setting_button(painter, t, r, "Piano roll", !layout.drums);
+            panel::small_button(painter, t, r, "Piano roll", !layout.drums);
         }
         if let Some(r) = layout.grid {
-            panel::setting_button(painter, t, r, "Drum grid", layout.drums);
+            panel::small_button(painter, t, r, "Drum grid", layout.drums);
         }
         for (map, r) in &layout.maps {
-            panel::setting_button(painter, t, *r, map, current.as_deref() == Some(map.as_str()));
+            panel::small_button(painter, t, *r, map, current.as_deref() == Some(map.as_str()));
         }
         if let Some(r) = layout.key_button {
             let label = layout.key.map_or("Key: none".to_string(), |k| format!("Key: {}", k.name()));
-            panel::setting_button(painter, t, r, &label, layout.key.is_some());
+            panel::small_button(painter, t, r, &label, layout.key.is_some());
         }
         if let Some(r) = layout.quantize {
-            panel::setting_button(painter, t, r, "Quantize", false);
+            panel::small_button(painter, t, r, "Quantize", false);
         }
         for (s, r) in &layout.strengths {
-            panel::setting_button(painter, t, *r, &format!("{s}%"), self.editor.strength == *s);
+            panel::small_button(painter, t, *r, &format!("{s}%"), self.editor.strength == *s);
         }
 
         self.draw_editor_ruler(painter, layout);
@@ -145,13 +144,13 @@ impl App {
         let t = &self.theme;
         painter.rect_filled(menu.frame, 4.0, t.panel);
         painter.rect_stroke(menu.frame, 4.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
-        panel::setting_button(painter, t, menu.none, "No key", layout.key.is_none());
+        panel::small_button(painter, t, menu.none, "No key", layout.key.is_none());
         for (root, r) in &menu.roots {
             let on = layout.key.is_some_and(|k| k.root == *root);
-            panel::setting_button(painter, t, *r, moody_model::Key::root_name(*root), on);
+            panel::small_button(painter, t, *r, moody_model::Key::root_name(*root), on);
         }
         for (scale, r) in &menu.scales {
-            panel::setting_button(painter, t, *r, scale.name(), layout.key.is_some_and(|k| k.scale == *scale));
+            panel::small_button(painter, t, *r, scale.name(), layout.key.is_some_and(|k| k.scale == *scale));
         }
     }
 

@@ -51,7 +51,7 @@ const KEEP: f32 = 6.0 + 4.0 + 6.0 + ROW_H + 4.0 + PAN_H + 6.0 + BUTTON_H + 6.0 +
 /// The shortest a strip is: what it keeps, two rows of fx and one of sends.
 const SHORTEST: f32 = KEEP + 3.0 * ROW_H;
 /// The zone above the strips (its top edge) and below them (the bar of their scroll).
-const ABOVE: f32 = GRIP_H + 8.0;
+const ABOVE: f32 = GRIP_H + crate::panel::PAD - 2.0 + crate::panel::LINE_H + 6.0;
 const BELOW: f32 = 10.0;
 /// The detail column, right of the strips: as wide as a parameter list, wider for a
 /// built-in whose picture wants the room (`fxview::panel_width`).
@@ -281,6 +281,11 @@ pub struct ParamsLayout {
 #[derive(Clone, Debug)]
 pub struct MixerLayout {
     pub zone: Rect,
+    /// The line above the strips: the buttons of what the mixer shows, and the cross.
+    pub line: Rect,
+    /// The buttons Shown and Path.
+    pub shows: [Rect; 2],
+    pub close: Rect,
     /// Where the strips of the tracks scroll; the master is right of it.
     pub area: Rect,
     /// The tracks' strips in track order, then the master's.

@@ -703,7 +703,9 @@ fn path_shows_the_selected_track_and_what_its_sound_goes_through_and_stays_under
     assert_eq!(rig.selected_track_ids(), [ids[3]]);
     assert_eq!(strips(&rig), path);
     // Selected in the timeline, the path is that track's: Drums goes to the master alone.
-    rig.click(rig.header(4, 0.5), NONE);
+    // (Its header lies under the mixer in a window this high.)
+    rig.app.session_mut().view_mut().selection.tracks = [ids[4]].into();
+    rig.frame(vec![], NONE);
     assert_eq!(strips(&rig), [(Some(ids[4]), None), (None, None)]);
     rig.select_no_tracks();
     assert!(rig.texts_in(rig.mixer().area).iter().any(|text| text.starts_with("Path shows the strips")));
@@ -724,4 +726,42 @@ fn path_shows_the_selected_track_and_what_its_sound_goes_through_and_stays_under
     rig.choose("Show its path in the mixer");
     rig.frame(vec![], NONE);
     assert_eq!(strips(&rig), [(Some(ids[3]), None), (None, None)]);
+}
+
+#[test]
+fn the_mixers_line_chooses_what_it_shows_and_its_cross_and_the_status_lines_buttons_hide_and_show_the_panels() {
+    let mut rig = Rig::with_tracks("mixer-line", &["bass", "keys"]);
+    let ids = rig.track_ids();
+    let button = |rig: &Rig, name: &str| {
+        let l = rig.app.layout();
+        if name == "Mixer" { l.status_mixer } else { l.status_editor }.expect("the status line has no such button")
+    };
+    assert_eq!(rig.texts_in(button(&rig, "Mixer")), ["Mixer"]);
+    assert_eq!(rig.texts_in(button(&rig, "Editor")), ["Editor"]);
+
+    // The status line's buttons show a panel, put the other in its place, and hide it again.
+    rig.click(button(&rig, "Mixer").center(), NONE);
+    assert!(rig.app.mixer_shown());
+    rig.look_at("status", rig.app.layout().status);
+    rig.click(button(&rig, "Editor").center(), NONE);
+    assert!(!rig.app.mixer_shown() && rig.app.lower_zone().is_some(), "the Editor took the zone");
+    assert!(rig.texts_in(rig.app.lower_zone().unwrap()).iter().any(|t| t.starts_with("Select a MIDI item")));
+    rig.look_at("editor-line", rig.app.lower_zone().unwrap());
+    rig.click(button(&rig, "Editor").center(), NONE);
+    assert!(rig.app.lower_zone().is_none());
+
+    // The mixer's line: Shown and Path, whose path it is, and the cross.
+    rig.click(button(&rig, "Mixer").center(), NONE);
+    rig.click(rig.header(1, 0.5), NONE);
+    let line = rig.mixer().line;
+    assert_eq!(rig.texts_in(line), ["Shown", "Path"]);
+    rig.click(rig.mixer().shows[1].center(), NONE);
+    assert_eq!(rig.mixer().strips.iter().map(|s| s.track).collect::<Vec<_>>(), [Some(ids[1]), None]);
+    assert_eq!(rig.texts_in(rig.mixer().line), ["Shown", "Path", "of mixer-line-keys"]);
+    rig.look_at("line", rig.mixer().zone);
+    rig.click(rig.mixer().shows[0].center(), NONE);
+    assert_eq!(rig.mixer().strips.len(), 3);
+    rig.click(rig.mixer().close.center(), NONE);
+    assert!(!rig.app.mixer_shown(), "the cross hides the panel");
+    assert_eq!(rig.undo_title(), Some("Import audio".into()), "none of it is an edit");
 }

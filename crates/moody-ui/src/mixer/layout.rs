@@ -104,7 +104,25 @@ impl App {
             &monitor_fx,
             self.mixer.monitor_scroll,
         );
-        MixerLayout { zone, area, strips, groups, params, monitor, content_w, scroll_x: self.mixer.scroll_x, spans: spans.spans }
+        let line = crate::panel::line(zone);
+        let button =
+            |n: f32, w: f32| Rect::from_min_size(pos2(line.left() + n, line.top() + 1.0), vec2(w, crate::panel::BUTTON_H));
+        let shows = [button(0.0, 52.0), button(55.0, 44.0)];
+        let close = crate::panel::close_rect(line);
+        MixerLayout {
+            zone,
+            line,
+            shows,
+            close,
+            area,
+            strips,
+            groups,
+            params,
+            monitor,
+            content_w,
+            scroll_x: self.mixer.scroll_x,
+            spans: spans.spans,
+        }
     }
 
     fn strip_layout(&self, rect: Rect, track: Option<&Track>, budget: Budget, shown: bool) -> StripLayout {

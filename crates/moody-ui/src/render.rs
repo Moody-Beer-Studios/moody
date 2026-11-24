@@ -15,7 +15,7 @@ use crate::field::TextField;
 use crate::gestures::Kind;
 use crate::gestures::panels as places;
 use crate::palette::Choice;
-use crate::panel::{self, Lower, SETTING_H};
+use crate::panel::{self, BUTTON_H, Lower};
 use crate::scroll::{self, Spans};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
@@ -1046,7 +1046,7 @@ impl App {
         // zone is too short for them all.
         let list = settings_list(settings);
         let rows = setting_rows(&self.render.settings);
-        let lines = Spans::stacked(std::iter::repeat_n(SETTING_H, rows.len() + 3), 0.0, 6.0);
+        let lines = Spans::stacked(std::iter::repeat_n(BUTTON_H, rows.len() + 3), 0.0, 6.0);
         let places = lines.place(list.height(), self.render.settings_scroll);
         let row = |n: usize| places[n].map(|at| panel::setting_row(settings, list.top() + at));
         for (n, (_, buttons)) in rows.iter().enumerate() {
@@ -1055,7 +1055,7 @@ impl App {
             out.buttons.extend(buttons.iter().map(|(control, _)| *control).zip(rects));
         }
         if let Some(r) = row(rows.len()) {
-            let auto = Rect::from_min_size(r.min, vec2(64.0, SETTING_H));
+            let auto = Rect::from_min_size(r.min, vec2(64.0, BUTTON_H));
             out.buttons.push((Control::TailAuto, auto));
             out.fields.push((Field::Tail, Rect::from_min_max(pos2(auto.right() + 3.0, r.top()), r.max)));
         }
@@ -1064,8 +1064,8 @@ impl App {
         }
         if let Some(r) = row(rows.len() + 2) {
             let half = (r.width() - 3.0) / 2.0;
-            out.load = Rect::from_min_size(r.min, vec2(half, SETTING_H));
-            out.save = Rect::from_min_size(pos2(r.left() + half + 3.0, r.top()), vec2(half, SETTING_H));
+            out.load = Rect::from_min_size(r.min, vec2(half, BUTTON_H));
+            out.save = Rect::from_min_size(pos2(r.left() + half + 3.0, r.top()), vec2(half, BUTTON_H));
         }
         out.settings_h = lines.total;
 
@@ -1466,7 +1466,7 @@ impl App {
         let painter = &scroll::view(painter, settings_list(layout.settings), scroll::Axis::Down);
         let s = &self.render.settings;
         let label = |y: f32, text: &str| panel::setting_label(painter, t, layout.settings, y, text);
-        let button = |r: Rect, text: &str, on: bool| panel::setting_button(painter, t, r, text, on);
+        let button = |r: Rect, text: &str, on: bool| panel::small_button(painter, t, r, text, on);
         for (title, buttons) in &setting_rows(s) {
             if let Some(first) = buttons.first().and_then(|(c, _)| layout.button(*c)) {
                 label(first.center().y, title);

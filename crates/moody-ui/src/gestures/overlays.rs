@@ -16,6 +16,7 @@ pub(crate) const TOOL_UNBUILT: Place = Place(Zone::TopBar, "Button of a tool tha
 pub(crate) const TEMPO: Place = Place(Zone::TopBar, "Tempo");
 pub(crate) const BAR_REST: Place = Place(Zone::TopBar, "Top bar elsewhere");
 pub(crate) const STATUS_AUDIO: Place = Place(Zone::StatusLine, "What it says of the output or the input device");
+pub(crate) const STATUS_PANEL: Place = Place(Zone::StatusLine, "Mixer and Editor buttons");
 pub(crate) const STATUS_REST: Place = Place(Zone::StatusLine, "Status line elsewhere");
 
 // The palette.
@@ -90,6 +91,7 @@ const ACTED: &[Place] = &[
     TEMPO,
     BAR_REST,
     STATUS_AUDIO,
+    STATUS_PANEL,
     STATUS_REST,
     PALETTE_ACTION,
     PALETTE_CHOICE,
@@ -107,6 +109,7 @@ const LEFT_ONLY: &[Place] = &[
     TEMPO,
     BAR_REST,
     STATUS_AUDIO,
+    STATUS_PANEL,
     STATUS_REST,
     PALETTE_ACTION,
     PALETTE_CHOICE,
@@ -143,6 +146,9 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TEMPO], Hover, ANY, Keys::ANY, "A tooltip says \"Tap to set the tempo\".").cursor("PointingHand"),
     nothing(&[BAR_REST], Click, ANY, Keys::ANY, "the transport's sign, the position and what is said of the signature, the snap and the loop take no press"),
     // The status line.
+    on(&[STATUS_PANEL], Click, ANY, Keys::ANY, "Shows that panel in the lower zone, in place of the other when that is shown, or hides it when it is the one shown. On the press.")
+        .when("The button of the panel shown is lit"),
+    on(&[STATUS_PANEL], Hover, ANY, Keys::ANY, "A tooltip names the panel and its key."),
     on(&[STATUS_AUDIO], Click, ANY, Keys::ANY, "Opens the settings window on Audio. On the press.")
         .when("The piece with the output's device, rate and load (or \"no audio output\"), and the piece \"in: …\" of the input")
         .cursor("PointingHand"),

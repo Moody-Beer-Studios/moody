@@ -131,7 +131,18 @@ impl App {
             self.mixer.clicked.forget();
             return;
         }
+        if self.press_panel_close(layout.close, p) {
+            return;
+        }
         self.press_on(self.mixer_place(layout, p));
+        if let Some(n) = layout.shows.iter().position(|r| r.contains(p)) {
+            let shows = [Shows::Shown, Shows::Path][n];
+            self.does(Kind::Click);
+            if shows != self.mixer.shows {
+                self.mixer_shows(shows.name());
+            }
+            return;
+        }
         if let Some(params) = layout.params.as_ref().filter(|ps| ps.rect.contains(p)) {
             return self.press_param(p, params, now);
         }
@@ -286,6 +297,9 @@ impl App {
     /// The place of the table of gestures under `p`, by the order `mixer_press` goes by: what
     /// a press, a right click and the wheel there are on. The zone's top edge is not asked for.
     fn mixer_place(&self, layout: &MixerLayout, p: Pos2) -> Place {
+        if p.y < layout.line.bottom() {
+            return if layout.shows.iter().any(|r| r.contains(p)) { places::SHOWS } else { places::LINE };
+        }
         if let Some(params) = layout.params.as_ref().filter(|ps| ps.rect.contains(p)) {
             return self.detail_place(params, p);
         }

@@ -22,7 +22,7 @@ use moody_model::{Item, ItemId, Key, Midi, Note, Scale};
 use press::EdPress;
 use serde_json::json;
 
-const HEAD_H: f32 = 20.0;
+const HEAD_H: f32 = panel::LINE_H;
 const RULER_H: f32 = 16.0;
 const VELOCITY_H: f32 = 48.0;
 const GAP: f32 = 4.0;
@@ -154,6 +154,8 @@ pub struct KeyMenu {
 pub struct EditorLayout {
     pub zone: Rect,
     pub grip: Rect,
+    /// The cross at the end of its line.
+    pub close: Rect,
     /// The item edited, if one is.
     pub item: Option<ItemId>,
     /// It shows a drum grid rather than a piano roll.
@@ -495,7 +497,8 @@ impl App {
         for (what, w) in wanted {
             let gap = if what == "grid" || what.starts_with("strength") { 3.0 } else { 10.0 };
             let left = x + if out.is_empty() { 0.0 } else { gap };
-            if left + w > head.right() {
+            // The cross has the line's end.
+            if left + w > head.right() - panel::BUTTON_H - 8.0 {
                 break;
             }
             out.push((what, Rect::from_min_size(pos2(left, head.top() + 1.0), vec2(w, HEAD_H - 2.0))));
@@ -526,6 +529,7 @@ impl App {
         let mut out = EditorLayout {
             zone,
             grip,
+            close: panel::close_rect(head),
             item: target.as_ref().map(|i| i.id),
             drums,
             piano: None,
@@ -555,7 +559,7 @@ impl App {
         };
         let Some(item) = target else { return out };
         // The head: its title and the item's name take the left, the buttons what is left.
-        for (what, r) in self.head_buttons(head, head.left() + 240.0, drums) {
+        for (what, r) in self.head_buttons(head, head.left() + 200.0, drums) {
             match what.as_str() {
                 "piano" => out.piano = Some(r),
                 "grid" => out.grid = Some(r),

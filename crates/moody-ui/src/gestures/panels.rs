@@ -8,6 +8,7 @@ const ANY: Tools = Tools::ANY;
 
 // The frame.
 pub(crate) const GRIP: Place = Place(Zone::LowerFrame, "Top edge of the lower zone");
+pub(crate) const CLOSE: Place = Place(Zone::LowerFrame, "Cross at the end of the mixer's and the Editor's line");
 
 // The Arrangement panel.
 const A: Zone = Zone::ArrangementPanel;
@@ -62,6 +63,7 @@ pub(crate) const RENDER_REST: Place = Place(R, "Render panel elsewhere");
 
 /// Where a press acts at once or not at all, so that nothing is held that Escape could let go.
 const ACTED: &[Place] = &[
+    CLOSE,
     ARR_TAB,
     ARR_LESS,
     ARR_MORE,
@@ -90,6 +92,7 @@ const ACTED: &[Place] = &[
 ];
 /// Every place of the four panels that takes a press.
 const PRESSED: &[Place] = &[
+    CLOSE,
     ARR_TAB,
     ARR_BUTTON,
     ARR_ENTRY,
@@ -131,13 +134,15 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[GRIP], Drag, ANY, Keys::ANY, "Resizes the lower zone by the way the pointer goes up or down: never shorter than the shortest mixer strip needs, nor so tall that the timeline has less than 300 points.")
         .when("The 5 points at the top of the zone, whichever panel it shows")
         .cursor("ResizeVertical"),
-    on(&[GRIP], Double, ANY, Keys::ANY, "Gives the zone back its height of 360 points.")
+    on(&[GRIP], Double, ANY, Keys::ANY, "Gives the zone back its height of 384 points.")
         .when("Second press on the edge within 0.5 s; a press elsewhere in the panel in between breaks it"),
     nothing(&[GRIP], Click, ANY, Keys::ANY, "a press on the edge let go where it was leaves the height: it is the first of a double click"),
     on(&[GRIP], Escape, ANY, Keys::ANY, "Puts the zone back to the height it had before the drag and lets go of the edge.")
         .when("After a double click with the button still down nothing is held, and Escape does what it does with no button down"),
     on(&[GRIP], Hover, ANY, Keys::ANY, "The pointer says the edge can be dragged. The edge itself lights only while it is held.")
         .cursor("ResizeVertical"),
+    on(&[CLOSE], Click, ANY, Keys::ANY, "Hides the panel, as its key does. On the press.")
+        .when("The mixer and the Editor: the other four panels have no line of this kind"),
     // The Arrangement panel.
     on(&[ARR_TAB], Click, ANY, Keys::ANY, "Chooses what plays: the timeline as it lies, or that arrangement, whose entries the panel then lists. On the press.")
         .cursor("PointingHand"),

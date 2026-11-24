@@ -283,7 +283,7 @@ impl App {
         let layout = self.editor_layout_in(zone);
         if let Some(p) = pointer.press() {
             self.editor.focused = true;
-            if !self.press_zone_grip(layout.grip, p, pointer.now) {
+            if !self.press_zone_grip(layout.grip, p, pointer.now) && !self.press_panel_close(layout.close, p) {
                 self.editor_press(p, &layout, mods, pointer.now);
             }
         }

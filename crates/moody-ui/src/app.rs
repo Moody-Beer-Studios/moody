@@ -528,6 +528,8 @@ pub struct App {
     /// Where the top bar was drawn last frame.
     bar_rect: egui::Rect,
     status_audio: [Option<egui::Rect>; 2],
+    /// Where the status line's buttons of the mixer and the Editor were drawn.
+    status_panels: [Option<egui::Rect>; 2],
     /// How far start-up had come, in ms since the process began, at each of its steps.
     marks: Vec<(&'static str, f32)>,
     /// Whether the plug-ins' loads still wait for the window to be on screen.
@@ -696,6 +698,7 @@ impl App {
             bar_rect: egui::Rect::NOTHING,
             properties: Default::default(),
             status_audio: [None; 2],
+            status_panels: [None; 2],
             marks: vec![("window", window_ms)],
             // A device stepped by a test has no screen to wait for.
             loads_held: audio && !matches!(simulated, Some(Drive::Stepped)),
@@ -2799,7 +2802,24 @@ impl App {
         let pointer = self.pointer_in(Part::Status, self.status);
         self.status_audio = [None; 2];
         let mut open_audio = false;
+        let mut toggle = None;
         ui.horizontal(|ui| {
+            // The two panels of the lower zone: that they are there, and which is shown.
+            let panels = [(Lower::Mixer, "Mixer", "view.toggle_mixer"), (Lower::Editor, "Editor", "view.toggle_editor")];
+            for (n, (lower, name, command)) in panels.into_iter().enumerate() {
+                let (rect, button) = ui.allocate_exact_size(egui::vec2(46.0, crate::panel::BUTTON_H), egui::Sense::hover());
+                crate::panel::small_button(ui.painter(), &self.theme, rect, name, self.lower == Some(lower));
+                self.status_panels[n] = Some(rect);
+                if pointer.over.is_some_and(|p| rect.contains(p)) {
+                    let key = self.key_label(command).map(|key| format!(" ({key})")).unwrap_or_default();
+                    button.on_hover_text(format!("Show or hide the {}{key}", name.to_lowercase()));
+                }
+                if pointer.press().is_some_and(|p| rect.contains(p)) {
+                    self.did(places::STATUS_PANEL, Kind::Click);
+                    toggle = Some(command);
+                }
+            }
+            ui.separator();
             let plugins = self.plugins.loading();
             // What stands in the way of hearing and recording, in the record colour, first.
             let mut notices = Vec::new();
@@ -2932,7 +2952,9 @@ impl App {
                 }
             }
         });
-        if open_audio {
+        if let Some(command) = toggle {
+            self.run_command(command, Value::Null);
+        } else if open_audio {
             self.open_settings_at(crate::settingswindow::Place::Audio);
         } else if pointer.press().is_some() {
             self.press_on(places::STATUS_REST);
@@ -3028,6 +3050,9 @@ pub struct Layout {
     /// The status line at the foot of the window, and where it says what plays and what
     /// is recorded from: a click on either opens the settings window on Audio.
     pub status: egui::Rect,
+    /// The status line's buttons of the mixer and the Editor.
+    pub status_mixer: Option<egui::Rect>,
+    pub status_editor: Option<egui::Rect>,
     pub status_output: Option<egui::Rect>,
     pub status_input: Option<egui::Rect>,
 }
@@ -3087,6 +3112,8 @@ impl App {
             foot: self.foot_rect(),
             editor: self.editor_layout(),
             status: self.status,
+            status_mixer: self.status_panels[0],
+            status_editor: self.status_panels[1],
             status_output: self.status_audio[0],
             status_input: self.status_audio[1],
         }
