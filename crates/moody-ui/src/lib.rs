@@ -69,7 +69,7 @@ pub use import::Ghost;
 pub use mediapanel::{MediaLayout, MediaRow, State as MediaState};
 pub use menu::{APP, HELP, IN_PLACE, Menu, MenuItem};
 pub use meter::MeterReading;
-pub use mixer::{MixerLayout, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos, value_rect};
+pub use mixer::{FxWindowLayout, MixerLayout, ParamsLayout, StripLayout, bypass_switch, fader_db, fader_pos, value_rect};
 pub use relink::How;
 pub use render::{Control, Field, Named, RenderLayout};
 pub use scroll::{Axis, scrolled_views};

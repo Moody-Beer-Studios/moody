@@ -126,9 +126,16 @@ impl App {
         if self.mixer.wheel_q.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(WHEEL_REST));
         }
-        let open = self.mixer.open_fx;
-        self.mixer.spectra.retain(|id, _| Some(*id) == open);
-        let Some((fx, slot)) = open.and_then(|fx| self.find_fx(fx).map(|(_, slot)| (fx, slot))) else { return };
+        // Of the fx in the column and of those in windows.
+        let open: Vec<FxId> = self.mixer.open_fx.into_iter().chain(self.fx_windows()).collect();
+        self.mixer.spectra.retain(|id, _| open.contains(id));
+        for fx in open {
+            self.read_fx(ctx, fx, now);
+        }
+    }
+
+    fn read_fx(&mut self, ctx: &egui::Context, fx: FxId, now: f64) {
+        let Some(slot) = self.find_fx(fx).map(|(_, slot)| slot) else { return };
         let Some(readout) = self.engine.fx_readout(fx) else { return };
         let average = match (builtin_name(&slot), slot_params(&slot)) {
             (Some("eq"), _) => Some(analyser::average_secs(2.0)),
@@ -325,7 +332,11 @@ impl App {
 
     /// The EQ band whose handle is under `p` in the open panel.
     pub(super) fn eq_handle_at(&self, layout: &MixerLayout, p: Pos2) -> Option<(FxId, usize)> {
-        let params = layout.params.as_ref()?;
+        self.eq_handle_in(layout.params.as_ref()?, p)
+    }
+
+    /// The EQ band whose handle is under `p` in a panel.
+    pub(super) fn eq_handle_in(&self, params: &ParamsLayout, p: Pos2) -> Option<(FxId, usize)> {
         let view = params.view.filter(|v| v.contains(p))?;
         let bands = self.find_fx(params.fx).and_then(|(_, slot)| eq_bands(&slot))?;
         fxview::eq_band_at(&fxview::eq_plot(view), &bands, p).map(|band| (params.fx, band))
@@ -424,7 +435,9 @@ impl App {
     pub(super) fn draw_params(&self, painter: &Painter, params: &ParamsLayout) {
         let t = &self.theme;
         painter.rect_filled(params.rect, 4.0, t.panel);
-        painter.rect_stroke(params.rect, 4.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+        // The column's is lit: it is the one the strips' clicks fill.
+        let window = self.fx_window(params.fx).is_some_and(|w| w.params.rect == params.rect);
+        painter.rect_stroke(params.rect, 4.0, Stroke::new(1.0, if window { t.line } else { t.accent }), StrokeKind::Inside);
         let Some((chain, slot)) = self.find_fx(params.fx) else { return };
         let head = pos2(params.rect.left() + 10.0, params.rect.top() + PARAMS_HEAD * 0.5 + 2.0);
         // The column is not beside the strip, so the head says whose fx it is.

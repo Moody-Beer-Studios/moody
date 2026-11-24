@@ -33,6 +33,9 @@ pub(crate) const MONITOR_REST: Place = Place(M, "Monitor section elsewhere");
 
 const D: Zone = Zone::MixerDetail;
 pub(crate) const PANEL_HEAD: Place = Place(D, "Head and frame of the panel");
+pub(crate) const WINDOW_BAR: Place = Place(D, "Bar of a built-in's window");
+pub(crate) const WINDOW_BYPASS: Place = Place(D, "Bypass switch in a window's bar");
+pub(crate) const WINDOW_CLOSE: Place = Place(D, "Cross in a window's bar");
 pub(crate) const PARAM_ROW: Place = Place(D, "Row of a built-in's parameter");
 pub(crate) const PARAM_VALUE: Place = Place(D, "Value in a built-in's row");
 pub(crate) const TOGGLE_ROW: Place = Place(D, "Row of a switch");
@@ -70,7 +73,8 @@ const DRAGGED: &[Place] = &[FADER, MONITOR_FADER, PAN, SEND, PARAM_ROW, PARAM_VA
 /// What acts at every press.
 const AT_ONCE: &[Place] = &[
     SHOWS,
-    EQ_THUMB,
+    WINDOW_BYPASS,
+    WINDOW_CLOSE,
     FX_SWITCH,
     FORMAT,
     BUTTONS,
@@ -90,6 +94,9 @@ const DEAD: &[Place] = &[MASTER_REST, AROUND, LINE, MONITOR_REST, PANEL_HEAD, LI
 /// The rows of the detail column's list.
 const LIST: &[Place] = &[PARAM_ROW, PARAM_VALUE, TOGGLE_ROW, CHOICE_ROW, LIST_REST, PLUGIN_ROW];
 const NO_MENU: &[Place] = &[
+    WINDOW_BAR,
+    WINDOW_BYPASS,
+    WINDOW_CLOSE,
     AROUND,
     SHOWS,
     LINE,
@@ -116,6 +123,8 @@ const NO_MENU: &[Place] = &[
 
 /// Where the press is over once it has acted, or never was one.
 const OVER: &[Place] = &[
+    WINDOW_BYPASS,
+    WINDOW_CLOSE,
     EQ_THUMB,
     FX_SWITCH,
     FORMAT,
@@ -160,8 +169,16 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("The left 14 points of the row"),
     on(&[FX_NAME], Click, T, ANY, "On release, when it was not dragged: opens the fx's parameters in the detail column, or closes them when they are open there.")
         .when("A track's fx or the master's"),
-    on(&[FX_NAME], Double, T, ANY, "On a plug-in: opens the plug-in's own editor window, and its panel stays open.")
-        .when("Second press within 0.5 s on the same fx. On a built-in it is two clicks: the panel opens and closes"),
+    on(&[FX_NAME], Double, T, ANY, "On a plug-in: opens the plug-in's own editor window, and its panel stays open. On a built-in: opens its window inside the main one, and the detail column is as it was before the first click.")
+        .when("Second press within 0.5 s on the same fx"),
+    on(&[EQ_THUMB], Double, T, ANY, "Opens the window of the strip's first EQ, and the detail column is as it was before the first click.")
+        .when("Second press within 0.5 s on the same thumbnail, of a strip that had an EQ"),
+    // A built-in's window: the panel of the detail column under a bar.
+    on(&[WINDOW_BAR], Drag, T, ANY, "Moves the window, which comes to the front at the press. Its bar stays where it can be reached."),
+    on(&[WINDOW_BAR], Click, T, ANY, "Brings the window to the front, as every press in it does."),
+    on(&[WINDOW_BAR], Escape, T, ANY, "Leaves the window where it is: Escape does what it does with no button down."),
+    on(&[WINDOW_BYPASS], Click, T, ANY, "Toggles the bypass of the window's fx, on the press."),
+    on(&[WINDOW_CLOSE], Click, T, ANY, "Closes the window, on the press. The fx stays."),
     on(&[FX_NAME], Drag, T, NO_ALT, "Picks the fx up and moves it to where it is let go: the row marked in the fx list of the strip under the pointer, a track's or the master's, or last in that chain when let go elsewhere on the strip. Let go off every strip or where it was, nothing moves; over the monitor section it is refused and the status line says why.")
         .when("Starts after 4 points")
         .cursor("Grabbing"),

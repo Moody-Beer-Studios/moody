@@ -40,7 +40,7 @@ impl App {
         }
         self.follow_zone_grip(pointer);
         if let (true, Some(p)) = (down, hover) {
-            self.mixer_drag(p, &layout, mods);
+            self.mixer_drag(p, Some(&layout), mods);
         }
         if released {
             self.mixer_release(hover);
@@ -177,7 +177,15 @@ impl App {
         let Some(strip) = layout.strip_at(p).cloned() else { return };
         let track = strip.track;
         if strip.eq.contains(p) {
+            // The second press of a double click: the EQ's window, and the column as it was.
+            let eq = chain_of(self, track).iter().find(|s| builtin_name(s) == Some("eq")).map(|s| s.id);
+            if let (Some(fx), true) = (eq, self.double(Clicked::Thumbnail(track), now)) {
+                self.does(Kind::Double);
+                self.open_params(self.mixer.was_open);
+                return self.open_fx_window(fx);
+            }
             self.does(Kind::Click);
+            self.mixer.was_open = self.mixer.open_fx;
             return self.press_thumbnail(track);
         }
         if let Some((fx, row)) = strip.fx.iter().find(|(_, r)| r.contains(p)) {
@@ -185,12 +193,19 @@ impl App {
             if bypass_switch(*row).contains(p) {
                 self.does(Kind::Click);
                 self.act("fx.toggle_bypass", json!({ "fx": fx.to_string() }));
-            } else if plugin && self.double(Clicked::Fx(*fx), now) {
+            } else if self.double(Clicked::Fx(*fx), now) {
                 self.does(Kind::Double);
-                // A double click on a plug-in's name opens its own editor; its panel stays.
                 let fx = *fx;
-                self.open_params(Some(fx));
-                self.open_editor_of(fx);
+                if plugin {
+                    // A double click on a plug-in's name opens its own editor; its panel stays.
+                    self.open_params(Some(fx));
+                    self.open_editor_of(fx);
+                } else {
+                    // On a built-in's it opens its window, and the column is as it was
+                    // before the first click.
+                    self.open_params(self.mixer.was_open);
+                    self.open_fx_window(fx);
+                }
             } else {
                 self.mixer.press = MixPress::Fx { fx: *fx, at: p, now: p, moved: false, copy: false, drop: None, refused: false };
             }
@@ -364,7 +379,8 @@ impl App {
         project.tracks_flat().into_iter().find_map(|(t, _)| t.props.sends.iter().find(|s| s.id == send).cloned())
     }
 
-    fn mixer_drag(&mut self, p: Pos2, layout: &MixerLayout, mods: egui::Modifiers) {
+    /// `layout` is the mixer's, where the press is one of its; a window's press has none.
+    pub(super) fn mixer_drag(&mut self, p: Pos2, layout: Option<&MixerLayout>, mods: egui::Modifiers) {
         // ⇧ makes a drag finer, as it does everywhere a value is dragged.
         let scale = if mods.shift { 0.1 } else { 1.0 };
         // A press that has become a drag is not the first of a double click.
@@ -477,6 +493,9 @@ impl App {
                 if !moved && (p - at).length() < 4.0 {
                     return;
                 }
+                let Some(layout) = layout else { return };
+                // Carried, it is not the first press of a double click.
+                self.mixer.clicked.forget();
                 self.does_live(Kind::Drag, ALT);
                 // ⌥ is read as it is held now: what counts is how the fx is let go.
                 let copy = mods.alt;
@@ -524,7 +543,7 @@ impl App {
         }
     }
 
-    fn mixer_release(&mut self, at: Option<Pos2>) {
+    pub(super) fn mixer_release(&mut self, at: Option<Pos2>) {
         self.mixer_let_go();
         match std::mem::replace(&mut self.mixer.press, MixPress::None) {
             MixPress::Plus { action, given, rect } => {
@@ -536,6 +555,7 @@ impl App {
             MixPress::Fx { fx, moved: false, .. } => {
                 // A click on the name opens its parameters, or closes them.
                 self.does(Kind::Click);
+                self.mixer.was_open = self.mixer.open_fx;
                 self.open_params(if self.mixer.open_fx == Some(fx) { None } else { Some(fx) });
             }
             // The monitor's chain is this machine's, with no undo: nothing is dragged into it.

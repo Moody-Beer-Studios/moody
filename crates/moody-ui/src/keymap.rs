@@ -199,6 +199,7 @@ fn builtin() -> Vec<Bind> {
         ("g", "item.glue", Value::Null),
         ("shift+f", "item.flatten", Value::Null),
         ("m", "item.toggle_mute", Value::Null),
+        ("v", crate::mixer::TOGGLE_WINDOWS, Value::Null),
         ("c", "click.toggle", Value::Null),
         ("backspace", "item.delete", Value::Null),
         ("delete", "item.delete", Value::Null),

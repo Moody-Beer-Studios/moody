@@ -27,6 +27,9 @@ mod detail;
 mod draw;
 mod layout;
 mod press;
+mod window;
+pub use window::FxWindowLayout;
+pub(crate) use window::{OPEN_WINDOW, TOGGLE_WINDOWS};
 
 /// The least the lower zone can be: what the shortest strip needs (`SHORTEST`) with the
 /// zone's margins, so that no fader is shorter than `MIN_FADER` and nothing of a strip is cut.
@@ -330,6 +333,7 @@ enum Clicked {
     PluginParam(FxId, u32),
     EqBand(FxId, usize),
     Fx(FxId),
+    Thumbnail(Option<TrackId>),
     Monitor,
 }
 
@@ -437,6 +441,11 @@ pub(crate) struct Mixer {
     pub path: BTreeSet<TrackId>,
     own: Option<BTreeSet<TrackId>>,
     pub scroll_x: f32,
+    /// The built-ins' windows (`window.rs`).
+    pub(crate) windows: window::FxWindows,
+    /// What the detail column showed before the last click on an fx or a thumbnail: a
+    /// double click puts it back.
+    was_open: Option<FxId>,
     pub press: MixPress,
     /// Where the pointer is over the mixer and whether its button is down, for the
     /// buttons it lifts.
@@ -473,6 +482,8 @@ impl Default for Mixer {
             path: BTreeSet::new(),
             own: None,
             scroll_x: 0.0,
+            windows: Default::default(),
+            was_open: None,
             press: MixPress::None,
             pointed: None,
             open_fx: None,
@@ -844,7 +855,6 @@ impl App {
             // What the plug-in changes itself (its automation, a preset) shows up unasked.
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
         }
-        self.read_open_fx(ui.ctx());
         if std::mem::take(&mut self.mixer.reveal) {
             self.reveal_open_strip(zone);
         }

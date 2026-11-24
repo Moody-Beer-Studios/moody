@@ -239,7 +239,7 @@ const STRIP: &[&str] = &[
 /// The foot of the track list, while tracks are hidden or a set is shown.
 const FOOT: &[&str] = &["track.show_all", "track.show", "-", "set.recall", "set.update", "set.save"];
 const MASTER: &[&str] = &["master.set_gain", "fx.add", "track.set_output"];
-const FX: &[&str] = &["fx.toggle_bypass", "-", "fx.remove"];
+const FX: &[&str] = &[crate::mixer::OPEN_WINDOW, "-", "fx.toggle_bypass", "-", "fx.remove"];
 const PLUGIN: &[&str] = &[crate::commands::OPEN_EDITOR, "-", "fx.toggle_bypass", "-", "fx.remove"];
 const SEND: &[&str] = &["send.toggle_pre", "send.toggle_mute", "-", "send.remove"];
 const AUTOMATION: &[&str] = &[

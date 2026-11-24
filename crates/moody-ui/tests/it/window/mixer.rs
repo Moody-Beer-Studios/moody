@@ -377,7 +377,10 @@ fn an_fx_is_removed_and_bypassed_from_its_context_menu() {
     let (mut rig, a, b) = two_utilities("mixer-fx-menu");
     let row = rig.strip(0).fx[1].1;
     rig.right_click(row.center(), NONE);
-    assert_eq!(rig.menu_ids(), ["fx.toggle_bypass", "fx.remove"]);
+    assert_eq!(rig.menu_ids(), ["fx.open_window", "fx.toggle_bypass", "fx.remove"]);
+    rig.choose("Open its window");
+    assert_eq!(rig.app.fx_windows(), [b]);
+    rig.right_click(row.center(), NONE);
     rig.choose("Bypass fx or turn it back on");
     assert_eq!(chain(&rig, 0), [(a, false), (b, true)]);
     rig.right_click(row.center(), NONE);
@@ -764,4 +767,65 @@ fn the_mixers_line_chooses_what_it_shows_and_its_cross_and_the_status_lines_butt
     rig.click(rig.mixer().close.center(), NONE);
     assert!(!rig.app.mixer_shown(), "the cross hides the panel");
     assert_eq!(rig.undo_title(), Some("Import audio".into()), "none of it is an edit");
+}
+
+#[test]
+fn a_double_click_on_a_built_in_opens_its_window_which_is_the_columns_panel_and_v_shows_and_hides_them() {
+    let mut rig = Rig::with_tracks("fx-window", &["vocal", "keys"]);
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "compressor" }));
+    rig.on_track(0, "fx.add", serde_json::json!({ "kind": "eq" }));
+    let fx = |rig: &Rig, n: usize| rig.tracks()[0].props.fx[n].id;
+    let (comp, eq) = (fx(&rig, 0), fx(&rig, 1));
+    rig.open_mixer();
+    let name = |rig: &Rig, n: usize| rig.strip(0).fx[n].1.center();
+    let column = |rig: &Rig| rig.mixer().params.map(|p| p.fx);
+
+    // A click opens the detail column and no window.
+    rig.click(name(&rig, 0), NONE);
+    assert_eq!(column(&rig), Some(comp));
+    assert!(rig.app.fx_windows().is_empty());
+    rig.wait(0.6);
+    // A double click opens the window and leaves the column as it was.
+    rig.double_click(name(&rig, 0));
+    assert_eq!(rig.app.fx_windows(), [comp]);
+    assert_eq!(column(&rig), Some(comp), "the column is as it was");
+    rig.wait(0.6);
+    rig.double_click(rig.strip(0).eq.center());
+    assert_eq!(rig.app.fx_windows(), [comp, eq], "the thumbnail's double click opens the EQ's");
+    assert_eq!(column(&rig), Some(comp));
+
+    // It says whose it is, and its rows are the column's: dragged, they set the value.
+    let window = rig.app.fx_window(comp).unwrap();
+    let said = rig.texts_in(window.rect);
+    assert!(said.contains(&"fx-window-vocal".to_string()) && said.contains(&"Compressor".to_string()), "{said:?}");
+    rig.look_at("windows", window.rect.union(rig.app.fx_window(eq).unwrap().rect).expand(8.0));
+    // The EQ's lies over it: a press on the compressor's brings it to the front.
+    let (name, row) = window.params.rows[0];
+    let before = rig.tracks()[0].props.fx[0].clone();
+    let free = pos2(row.left() + 6.0, row.center().y);
+    assert!(!rig.app.fx_window(eq).unwrap().rect.contains(free), "the test presses where only one window is");
+    rig.drag(free, free + vec2(40.0, 0.0), NONE);
+    assert_eq!(rig.app.fx_windows(), [eq, comp]);
+    assert_ne!(rig.tracks()[0].props.fx[0], before, "{name} is set");
+    assert_eq!(rig.undo_title().as_deref(), Some("Set fx parameter"));
+
+    // Its bar moves it, its switch bypasses, and it stays while the mixer is hidden.
+    let window = rig.app.fx_window(comp).unwrap();
+    rig.drag(window.bar.center(), window.bar.center() + vec2(60.0, 30.0), NONE);
+    let moved = rig.app.fx_window(comp).unwrap();
+    assert_eq!(moved.rect.min, window.rect.min + vec2(60.0, 30.0));
+    rig.key(Key::Num1, CMD);
+    assert!(!rig.app.mixer_shown());
+    rig.click(moved.bypass.center(), NONE);
+    assert!(rig.tracks()[0].props.fx[0].bypass);
+    assert!(rig.texts_in(moved.rect).contains(&"bypassed".to_string()));
+    rig.click(moved.close.center(), NONE);
+    assert_eq!(rig.app.fx_windows(), [eq]);
+
+    // V: the selected tracks' windows, or none of them when all are open.
+    rig.click(rig.header(0, 0.5), NONE);
+    rig.key(Key::V, NONE);
+    assert_eq!(rig.app.fx_windows().len(), 2);
+    rig.key(Key::V, NONE);
+    assert!(rig.app.fx_windows().is_empty(), "V twice leaves no window open");
 }

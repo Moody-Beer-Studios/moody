@@ -29,6 +29,8 @@ pub(crate) enum Part {
     InputMenu,
     /// The Properties window while it is drawn inside the main one: it covers a part of it.
     Properties,
+    /// The built-ins' windows, drawn inside the main one.
+    FxWindows,
     Bar,
     Status,
     Lower,

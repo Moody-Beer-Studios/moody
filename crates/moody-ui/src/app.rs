@@ -2051,7 +2051,15 @@ impl App {
             },
             "track.open_instrument" => self.open_instrument(&args),
             "track.save_preset" | "track.remove_preset" => self.track_preset_command(id, &args),
-            "fx.close_editors" => self.plugins.close_editors(),
+            "fx.close_editors" => {
+                self.plugins.close_editors();
+                self.close_fx_windows();
+            }
+            crate::mixer::OPEN_WINDOW => match args["fx"].as_str().and_then(|fx| fx.parse().ok()) {
+                Some(fx) => self.open_fx_window(fx),
+                None => self.message = format!("not an fx id: {}", args["fx"]),
+            },
+            crate::mixer::TOGGLE_WINDOWS => self.toggle_fx_windows(),
             "palette.open" => self.open_palette(),
             "settings.open" => self.open_settings(),
             "keymap.open_file" => self.open_keymap_file(),
@@ -3196,6 +3204,7 @@ impl App {
         });
         self.keys(ctx);
         self.properties_pointer();
+        self.fx_windows_pointer(ctx);
         if self.shuttle != 0.0 || self.frames < 3 {
             ctx.request_repaint();
         }
@@ -3220,6 +3229,7 @@ impl App {
                 .show(ui, |ui| self.lower_panel(ui, lower));
         }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
+        self.fx_windows_ui(ctx);
         self.palette_ui(ctx);
         self.settings_ui(ctx);
         self.properties_ui(ctx);

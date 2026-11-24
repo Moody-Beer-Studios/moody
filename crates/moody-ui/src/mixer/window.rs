@@ -1,0 +1,300 @@
+//! A built-in's window (the design page's `plugins`): the panel the detail column draws,
+//! under a host bar with a bypass switch, the track it is on and a cross. It is drawn inside
+//! the main window, so it is never lost behind it, stays open until it is closed, and does
+//! not follow the selection. A double click on a built-in in the mixer opens one, and so
+//! do an fx's menu and V; the column stays for going through the mix strip by strip.
+//!
+//! It is the same panel in two places: the rows, the picture and the presses on them are
+//! `detail.rs`'s, handed the window's rect and its own scroll.
+
+use super::*;
+use crate::gestures::Kind;
+use crate::gestures::mixer as places;
+use crate::pointer::Part;
+use eframe::egui::Vec2;
+
+pub(crate) const OPEN_WINDOW: &str = "fx.open_window";
+pub(crate) const TOGGLE_WINDOWS: &str = "fx.toggle_windows";
+const HOST_H: f32 = 22.0;
+/// The tallest a window is: an EQ's rows scroll under its picture.
+const MOST_H: f32 = 420.0;
+
+struct FxWindow {
+    fx: FxId,
+    pos: Pos2,
+    /// How far its rows are scrolled.
+    scroll: f32,
+}
+
+/// The windows open, the last on top.
+#[derive(Default)]
+pub(crate) struct FxWindows {
+    open: Vec<FxWindow>,
+    /// The window held by its bar, and where in it.
+    held: Option<(FxId, Vec2)>,
+    /// Where the pointer was last, for the cross under it.
+    hover: Option<Pos2>,
+}
+
+/// Where a window is.
+#[derive(Clone, Debug)]
+pub struct FxWindowLayout {
+    pub fx: FxId,
+    pub rect: Rect,
+    pub bar: Rect,
+    pub bypass: Rect,
+    pub close: Rect,
+    pub params: ParamsLayout,
+}
+
+impl App {
+    /// The built-ins that have a window open, the one on top last.
+    pub fn fx_windows(&self) -> Vec<FxId> {
+        self.mixer.windows.open.iter().map(|w| w.fx).collect()
+    }
+
+    /// Where the window of `fx` is, while it is open.
+    pub fn fx_window(&self, fx: FxId) -> Option<FxWindowLayout> {
+        let n = self.mixer.windows.open.iter().position(|w| w.fx == fx)?;
+        self.fx_window_layout(n)
+    }
+
+    fn fx_window_layout(&self, n: usize) -> Option<FxWindowLayout> {
+        let window = self.mixer.windows.open.get(n)?;
+        let (fx, pos) = (window.fx, window.pos);
+        let w = self.panel_w(fx);
+        let panel = |h: f32| Rect::from_min_size(pos + vec2(0.0, HOST_H), vec2(w, h));
+        // As tall as its picture and rows are, up to the most.
+        let whole = self.params_layout(fx, panel(MOST_H - HOST_H));
+        let above = whole.view.map_or(PARAMS_HEAD, |view| view.bottom() + 4.0 - whole.rect.top());
+        let h = (above + whole.list_h + 4.0).min(MOST_H - HOST_H);
+        let params = if h < MOST_H - HOST_H { self.params_layout(fx, panel(h)) } else { whole };
+        let rect = Rect::from_min_max(pos, params.rect.max);
+        let bar = Rect::from_min_size(pos, vec2(w, HOST_H));
+        let bypass = Rect::from_min_size(pos + vec2(4.0, 2.0), vec2(18.0, 18.0));
+        let close = Rect::from_min_size(pos2(bar.right() - 22.0, bar.top() + 2.0), vec2(18.0, 18.0));
+        Some(FxWindowLayout { fx, rect, bar, bypass, close, params })
+    }
+
+    /// Runs `f` with the rows of the panel scrolled as window `n`'s are: the panel's code
+    /// knows one scroll, the column's.
+    fn in_fx_window<R>(&mut self, n: usize, f: impl FnOnce(&mut Self) -> R) -> R {
+        let own = self.mixer.windows.open.get(n).map_or(0.0, |w| w.scroll);
+        let column = std::mem::replace(&mut self.mixer.param_scroll, own);
+        let out = f(self);
+        let own = std::mem::replace(&mut self.mixer.param_scroll, column);
+        if let Some(window) = self.mixer.windows.open.get_mut(n) {
+            window.scroll = own;
+        }
+        out
+    }
+
+    /// `fx.open_window`: the window of a built-in, opened or brought to the front; a
+    /// plug-in's own editor.
+    pub(crate) fn open_fx_window(&mut self, fx: FxId) {
+        let Some((_, slot)) = self.find_fx(fx) else {
+            self.message = "that fx is not in the project".into();
+            return;
+        };
+        if is_plugin(&slot) {
+            return self.open_editor_of(fx);
+        }
+        let windows = &mut self.mixer.windows.open;
+        match windows.iter().position(|w| w.fx == fx) {
+            Some(n) => {
+                let window = windows.remove(n);
+                windows.push(window);
+            }
+            None => {
+                // Each new one a step down and right of the last, from the lanes' corner.
+                let lanes = self.layout().lanes;
+                let step = 28.0 * (self.mixer.windows.open.len() % 8) as f32;
+                let pos = lanes.left_top() + vec2(40.0 + step, 24.0 + step);
+                self.mixer.windows.open.push(FxWindow { fx, pos, scroll: 0.0 });
+            }
+        }
+    }
+
+    pub(crate) fn close_fx_windows(&mut self) {
+        self.mixer.windows.open.clear();
+        self.mixer.windows.held = None;
+    }
+
+    /// `fx.toggle_windows` (V): the windows of the selected tracks' instruments and fx,
+    /// built-ins and plug-ins alike; or none of them, when they are all open.
+    pub(crate) fn toggle_fx_windows(&mut self) {
+        let project = self.session.project();
+        let selected = &self.session.view().selection.tracks;
+        let slots: Vec<(FxId, bool)> = project
+            .tracks_flat()
+            .into_iter()
+            .filter(|(track, _)| selected.contains(&track.id))
+            .flat_map(|(track, _)| track.props.fx.iter().map(|slot| (slot.id, is_plugin(slot))))
+            .collect();
+        if slots.is_empty() {
+            self.message = "select a track with an instrument or fx".into();
+            return;
+        }
+        let is_open = |app: &App, (fx, plugin): (FxId, bool)| match plugin {
+            true => app.plugins.with_handle(fx, |h| h.editor_is_open()) == Some(true),
+            false => app.mixer.windows.open.iter().any(|w| w.fx == fx),
+        };
+        // A plug-in without an editor, or one not running, cannot be open: it does not count.
+        let all = slots.iter().all(|slot| is_open(self, *slot) || (slot.1 && !self.plugins.is_running(slot.0)));
+        if all {
+            self.mixer.windows.open.retain(|w| !slots.iter().any(|(fx, _)| *fx == w.fx));
+            for (fx, _) in slots.iter().filter(|(_, plugin)| *plugin) {
+                self.plugins.with_handle(*fx, |h| h.close_editor());
+            }
+            return;
+        }
+        for (fx, plugin) in slots {
+            match plugin {
+                true if self.plugins.is_running(fx) || self.plugins.is_loading(fx) => {
+                    self.open_plugin_editor(fx);
+                }
+                true => {}
+                false if !is_open(self, (fx, false)) => self.open_fx_window(fx),
+                false => {}
+            }
+        }
+    }
+
+    /// The windows take the pointer before what lies under them asks for it.
+    pub(crate) fn fx_windows_pointer(&mut self, ctx: &egui::Context) {
+        self.read_open_fx(ctx);
+        // A window whose fx left the project goes with it.
+        let gone: Vec<FxId> = self.fx_windows().into_iter().filter(|fx| self.find_fx(*fx).is_none()).collect();
+        self.mixer.windows.open.retain(|w| !gone.contains(&w.fx));
+        let count = self.mixer.windows.open.len();
+        let screen = ctx.content_rect();
+        let (mut press, mut over, mut last) = (None, None, None);
+        for n in (0..count).rev() {
+            let Some(layout) = self.fx_window_layout(n) else { continue };
+            let pointer = self.pointer_in(Part::FxWindows, layout.rect);
+            if let Some(p) = pointer.press() {
+                press = Some((n, p, layout.clone()));
+            }
+            if over.is_none()
+                && let Some(p) = pointer.over
+            {
+                over = Some((n, p, layout));
+            }
+            last = Some(pointer);
+        }
+        let Some(pointer) = last else { return };
+        self.mixer.windows.hover = pointer.hover;
+        // A press anywhere but in the value being typed sets it.
+        let typing = self.mixer.edit.as_ref().and_then(|e| e.param).filter(|(fx, _)| self.fx_window(*fx).is_some());
+        if let Some((fx, desc)) = typing.filter(|_| pointer.pressed || press.is_some()) {
+            let field =
+                self.fx_window(fx).and_then(|l| l.params.rows.iter().find(|(n, _)| *n == desc.name).map(|(_, r)| value_rect(*r)));
+            if !pointer.hover.is_some_and(|p| field.is_some_and(|f| f.contains(p))) {
+                self.finish_level_edit(true);
+            }
+        }
+        if let Some((n, p, layout)) = press {
+            self.fx_window_press(n, p, &layout, pointer.now);
+        }
+        if let (true, Some(p)) = (pointer.down, pointer.hover) {
+            match self.mixer.windows.held {
+                Some((fx, at)) => {
+                    if let Some(window) = self.mixer.windows.open.iter_mut().find(|w| w.fx == fx) {
+                        // Its bar stays within the window, where it can be reached.
+                        let to = p - at;
+                        let to = pos2(
+                            to.x.clamp(screen.left() - 200.0, screen.right() - 60.0),
+                            to.y.clamp(screen.top(), screen.bottom() - HOST_H),
+                        );
+                        if to != window.pos {
+                            window.pos = to;
+                            self.does(Kind::Drag);
+                        }
+                    }
+                }
+                None => self.mixer_drag(p, None, pointer.mods),
+            }
+        }
+        if pointer.released {
+            match self.mixer.windows.held.take() {
+                Some(_) => {}
+                None => self.mixer_release(pointer.hover),
+            }
+        }
+        // The wheel sets the Q of the band under it, or scrolls the rows.
+        let Some((n, p, layout)) = over else { return };
+        for event in self.turned(&pointer) {
+            if !matches!(event, egui::Event::MouseWheel { .. }) {
+                continue;
+            }
+            let d = crate::scroll::wheel(std::slice::from_ref(&event));
+            if let Some((fx, band)) = self.eq_handle_in(&layout.params, p) {
+                self.did(places::EQ_POINT, Kind::Wheel);
+                self.wheel_q(fx, band, d.y, pointer.now);
+                continue;
+            }
+            let most = (layout.params.list_h - layout.params.list.height()).max(0.0);
+            if layout.params.list.contains(p) && most > 0.0 {
+                self.did(self.detail_place(&layout.params, p), Kind::Wheel);
+                if let Some(window) = self.mixer.windows.open.get_mut(n) {
+                    window.scroll = (window.scroll - d.y).clamp(0.0, most);
+                }
+            }
+        }
+    }
+
+    fn fx_window_press(&mut self, n: usize, p: Pos2, layout: &FxWindowLayout, now: f64) {
+        // Pressed, it comes to the front.
+        let window = self.mixer.windows.open.remove(n);
+        self.mixer.windows.open.push(window);
+        let top = self.mixer.windows.open.len() - 1;
+        self.mixer.press = MixPress::None;
+        if self.mixer.wheel_q.take().is_some() {
+            self.session.commit_preview();
+        }
+        if layout.close.contains(p) {
+            self.did(places::WINDOW_CLOSE, Kind::Click);
+            self.mixer.windows.open.pop();
+        } else if layout.bypass.contains(p) {
+            self.did(places::WINDOW_BYPASS, Kind::Click);
+            self.act("fx.toggle_bypass", json!({ "fx": layout.fx.to_string() }));
+        } else if layout.bar.contains(p) {
+            self.press_on(places::WINDOW_BAR);
+            self.mixer.windows.held = Some((layout.fx, p - layout.rect.min));
+        } else {
+            self.press_on(self.detail_place(&layout.params, p));
+            self.in_fx_window(top, |app| app.press_param(p, &layout.params, now));
+        }
+    }
+
+    /// Draws the windows over the main window's parts, the last on top.
+    pub(crate) fn fx_windows_ui(&mut self, ctx: &egui::Context) {
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("fx-windows")));
+        let hover = self.mixer.windows.hover;
+        for n in 0..self.mixer.windows.open.len() {
+            let Some(layout) = self.fx_window_layout(n) else { continue };
+            let Some((chain, slot)) = self.find_fx(layout.fx) else { continue };
+            let t = self.theme.clone();
+            // A shade under it sets it off from what it lies on.
+            painter.rect_filled(layout.rect.translate(vec2(0.0, 3.0)).expand(3.0), 7.0, t.scrim);
+            painter.rect_filled(layout.rect, 4.0, t.panel);
+            self.in_fx_window(n, |app| app.draw_params(&painter, &layout.params));
+            painter.rect_filled(layout.bar, egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, t.line);
+            // The switch: full while the fx works, a ring while it is bypassed.
+            let dot = layout.bypass.center();
+            match slot.bypass {
+                true => painter.circle_stroke(dot, 4.0, Stroke::new(1.3, t.dim)),
+                false => painter.circle_filled(dot, 4.5, t.accent),
+            };
+            let owner = match chain {
+                Some(id) => self.session.project().track(id).map_or(String::new(), |t| t.props.name.clone()),
+                None if self.monitor_slot(layout.fx).is_some() => "Monitor".into(),
+                None => "Master".into(),
+            };
+            let room = layout.close.left() - 6.0 - (layout.bypass.right() + 4.0);
+            let galley = crate::scroll::fitted(&painter, owner, FontId::proportional(11.0), t.text, room);
+            painter.galley(pos2(layout.bypass.right() + 4.0, layout.bar.center().y - galley.size().y * 0.5), galley, t.text);
+            crate::panel::draw_close(&painter, &t, layout.close, hover);
+        }
+    }
+}
