@@ -174,17 +174,17 @@ impl App {
         self.track_list.scroll = self.track_list.scroll.min(most);
         let Some(layout) = self.track_list_layout() else { return };
         if let Some(p) = pointer.press() {
-            self.track_list_press(&layout, p, pointer.mods.alt);
+            self.track_list_press(&layout, p, pointer.mods);
         }
         // Drawn as the press left it: a hidden track's row says so at once.
         let Some(layout) = self.track_list_layout() else { return };
         self.draw_track_list(ui, &layout);
     }
 
-    fn track_list_press(&mut self, layout: &TrackListLayout, p: Pos2, alt: bool) {
+    fn track_list_press(&mut self, layout: &TrackListLayout, p: Pos2, mods: egui::Modifiers) {
         if let Some(row) = layout.rows.iter().find(|row| row.eye.contains(p)) {
             self.did(places::EYE, Kind::Click);
-            self.act("track.toggle_hidden", json!({ "track": row.track.to_string(), "only": alt }));
+            self.act("track.toggle_hidden", json!({ "track": row.track.to_string(), "only": mods.alt }));
         } else if let Some((chip, _, _)) = layout.chips.iter().find(|(_, _, r)| r.contains(p)) {
             match chip {
                 TrackListChip::All => {
@@ -206,8 +206,38 @@ impl App {
                     }
                 }
             }
+        } else if let Some(n) = layout.rows.iter().position(|row| row.rect.contains(p)) {
+            self.press_row(layout, n, mods);
         } else {
             self.press_on(places::REST);
+        }
+    }
+
+    /// A press on a row but its eye selects its track as a press on its header does: alone,
+    /// toggled with `⌘`, or from the anchor with `⇧`. A hidden track is not selected: what is
+    /// out of sight never is.
+    fn press_row(&mut self, layout: &TrackListLayout, n: usize, mods: egui::Modifiers) {
+        let row = &layout.rows[n];
+        if !row.shown {
+            return self.press_on(places::HIDDEN_ROW);
+        }
+        self.did(places::ROW, Kind::Click);
+        let track = row.track;
+        if mods.command {
+            let tracks = &mut self.session.view_mut().selection.tracks;
+            if !tracks.remove(&track) {
+                tracks.insert(track);
+            }
+            self.track_anchor = Some(track);
+        } else if mods.shift {
+            // The shown rows from the anchor to this one, in the list's order.
+            let shown: Vec<TrackId> = layout.rows.iter().filter(|r| r.shown).map(|r| r.track).collect();
+            let at = shown.iter().position(|id| *id == track).unwrap_or(0);
+            let from = self.track_anchor.and_then(|a| shown.iter().position(|id| *id == a)).unwrap_or(at);
+            self.session.view_mut().selection.tracks.extend(&shown[from.min(at)..=from.max(at)]);
+        } else {
+            self.session.view_mut().selection.tracks = [track].into();
+            self.track_anchor = Some(track);
         }
     }
 
@@ -254,7 +284,10 @@ impl App {
         let flat = project.tracks_flat();
         for row in &layout.rows {
             let Some((n, (track, _))) = flat.iter().enumerate().find(|(_, (tr, _))| tr.id == row.track) else { continue };
-            if over(row.rect) {
+            // Lit as its header is while selected; only what is in sight can be.
+            if self.session.view().selection.tracks.contains(&row.track) {
+                painter.rect_filled(row.rect, 0.0, t.selected);
+            } else if over(row.rect) {
                 painter.rect_filled(row.rect, 0.0, t.button);
             }
             let colour = track.props.colour.map_or(t.tracks[n % t.tracks.len()], |c| [c.0, c.1, c.2]);

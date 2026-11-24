@@ -13,10 +13,12 @@ pub(crate) const EYE: Place = Place(L, "Eye of a track's row");
 pub(crate) const ALL: Place = Place(L, "The chip All");
 pub(crate) const SET: Place = Place(L, "Chip of a visibility set");
 pub(crate) const SAVE: Place = Place(L, "The chip + that saves a set");
+pub(crate) const ROW: Place = Place(L, "A shown track's row");
+pub(crate) const HIDDEN_ROW: Place = Place(L, "A hidden track's row");
 pub(crate) const REST: Place = Place(L, "Track list elsewhere");
 pub(crate) const ANYWHERE: Place = Place(L, "Anywhere in the track list");
 
-const PLACES: &[Place] = &[EYE, ALL, SET, SAVE, REST];
+const PLACES: &[Place] = &[EYE, ROW, HIDDEN_ROW, ALL, SET, SAVE, REST];
 
 pub(crate) const LINES: &[Gesture] = &[
     on(
@@ -40,7 +42,12 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Lit while it is the set last shown; it says changed once a track has been hidden or shown on top of it"),
     on(&[SAVE], Click, ANY, Keys::ANY, "Saves a set of the selected tracks and shows it, as ⌥⌘V does. On the press.")
         .when("With no track selected it says so in the status line"),
-    nothing(&[REST], Click, ANY, Keys::ANY, "the title, the heading and a row's colour and name only say"),
+    on(&[ROW], Click, ANY, Keys::PLAIN.free(ALT), "Selects just that track, at the press, and makes it the anchor for ⇧-click, as a click on its header does.")
+        .when("Anywhere on the row but its eye. The row of a selected track is lit as its header is"),
+    on(&[ROW], Click, ANY, Keys::held(CMD).free(SHIFT | ALT), "Toggles that track in the selection of tracks, at the press, and makes it the anchor."),
+    on(&[ROW], Click, ANY, Keys::held(SHIFT).free(ALT), "Adds the shown tracks from the anchor (the track last clicked plain or with ⌘, here or on a header) to this one, in the order of the list, to the selection, at the press."),
+    nothing(&[HIDDEN_ROW], Click, ANY, Keys::ANY, "a track out of sight cannot be selected, as nothing out of sight can: its eye brings it back"),
+    nothing(&[REST], Click, ANY, Keys::ANY, "the title and the heading only say"),
     on(&[ANYWHERE], Wheel, ANY, Keys::ANY, "Scrolls the list by points, when it is taller than the zone.")
         .when("Not while the palette, the settings window or a menu is open"),
     on(

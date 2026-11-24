@@ -3,8 +3,15 @@
 
 use crate::rig::*;
 use eframe::egui::Key;
+use moody_model::TrackId;
 use moody_ui::TrackListChip;
 use serde_json::json;
+use std::collections::BTreeSet;
+
+/// The selected tracks, in no order.
+fn selected(rig: &Rig) -> BTreeSet<TrackId> {
+    rig.selected_track_ids().into_iter().collect()
+}
 
 fn layout(rig: &Rig) -> moody_ui::TrackListLayout {
     rig.app.track_list_layout().expect("the track list is shown")
@@ -136,12 +143,45 @@ fn the_sets_are_chips_that_show_them_and_say_when_what_is_shown_has_changed() {
     assert_eq!(shown(&rig), ["track-list-sets-d"]);
     assert_eq!(chip(&rig, TrackListChip::Set(set)).unwrap().1, "track-list-sets-d");
 
-    // A press on the title, the heading or a row's name does nothing, and selects nothing.
+    // A press on the title or the heading does nothing, and selects nothing; nor does one
+    // on the row of a hidden track.
     let before = rig.selected_track_ids();
     rig.click(layout(&rig).title.center(), NONE);
     rig.click(layout(&rig).heading.center(), NONE);
+    assert!(!layout(&rig).rows[0].shown);
     rig.click(layout(&rig).rows[0].rect.center(), NONE);
     assert_eq!(rig.selected_track_ids(), before);
+}
+
+#[test]
+fn a_press_on_a_row_selects_its_track_as_a_press_on_its_header_does() {
+    let mut rig = tree("track-list-select");
+    let ids = rig.track_ids();
+    rig.on_track(3, "track.hide", json!({}));
+    rig.key(Key::T, CTRL);
+    let row = |rig: &Rig, n: usize| layout(rig).rows[n].rect.center();
+
+    rig.click(row(&rig, 1), NONE);
+    assert_eq!(selected(&rig), BTreeSet::from([ids[1]]));
+    rig.click(row(&rig, 0), NONE);
+    assert_eq!(selected(&rig), BTreeSet::from([ids[0]]), "alone");
+    // ⌘ toggles a track in the selection; ⇧ adds the rows from the anchor to this one.
+    rig.click(row(&rig, 2), CMD);
+    assert_eq!(selected(&rig), BTreeSet::from([ids[0], ids[2]]));
+    rig.click(row(&rig, 0), CMD);
+    assert_eq!(selected(&rig), BTreeSet::from([ids[2]]));
+    rig.click(row(&rig, 0), SHIFT);
+    assert_eq!(selected(&rig), BTreeSet::from([ids[0], ids[1], ids[2]]));
+    // A header's anchor counts here too, and the anchor is the same.
+    rig.click(rig.head(1).name.center(), NONE);
+    rig.click(row(&rig, 2), SHIFT);
+    assert_eq!(selected(&rig), BTreeSet::from([ids[1], ids[2]]));
+    // The hidden track's row selects nothing: what is out of sight is never selected.
+    rig.click(row(&rig, 3), NONE);
+    assert_eq!(selected(&rig), BTreeSet::from([ids[1], ids[2]]));
+    // The eye of a selected track's row still hides it, and the selection lets it go.
+    rig.click(layout(&rig).rows[2].eye.center(), NONE);
+    assert_eq!(selected(&rig), BTreeSet::from([ids[1]]));
 }
 
 #[test]
