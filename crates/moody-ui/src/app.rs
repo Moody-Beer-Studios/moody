@@ -19,6 +19,7 @@ use crate::takes::Takes;
 use crate::theme::{self, Theme};
 use crate::timeline::Press;
 use crate::viewfile::ViewState;
+use crate::widgets::Icon;
 use eframe::egui::{self, Key};
 use moody_analysis::{Peaks, content_hash, default_cache_dir};
 use moody_core::{
@@ -35,6 +36,9 @@ use std::time::{Duration, Instant, SystemTime};
 pub(crate) const TOOLS: [&str; 9] = ["Select", "Range", "Split", "Glue", "Erase", "Mute", "Draw", "Stretch", "Listen"];
 /// The tools that do something so far.
 pub(crate) const TOOL_READY: [bool; 9] = [true, true, true, true, true, true, true, true, false];
+/// Their icons in the top bar.
+const TOOL_ICONS: [Icon; 9] =
+    [Icon::Select, Icon::Range, Icon::Split, Icon::Glue, Icon::Erase, Icon::MuteTool, Icon::Draw, Icon::Stretch, Icon::Listen];
 
 pub(crate) const SELECT: usize = 0;
 pub(crate) const RANGE: usize = 1;
@@ -363,6 +367,8 @@ pub struct App {
     pub(crate) below_click: crate::panel::DoubleClick<()>,
     /// When the tempo in the top bar was tapped, in window time: the last eight of a run.
     taps: Vec<f64>,
+    /// Where the top bar drew the tools' buttons in the last frame.
+    tool_buttons: Vec<egui::Rect>,
     /// The run of taps has set a tempo, so the next tap replaces that step.
     tap_set: bool,
     /// The window's time at the last frame, for commands that have no frame of their own.
@@ -600,6 +606,7 @@ impl App {
             block_click: None,
             below_click: Default::default(),
             taps: Vec::new(),
+            tool_buttons: Vec::new(),
             tap_set: false,
             window_time: 0.0,
             fade_click: None,
@@ -2625,22 +2632,28 @@ impl App {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            for (n, name) in TOOLS.iter().enumerate() {
-                let colour = if n == self.tool {
-                    self.theme.accent
-                } else if TOOL_READY[n] {
-                    self.theme.dim
-                } else {
-                    self.theme.faint
-                };
-                let label = egui::RichText::new(format!("{} {}", n + 1, name)).color(colour).size(12.0);
-                if ui.add(egui::Label::new(label).sense(egui::Sense::click())).clicked()
-                    && !self.covered()
-                    && self.context.is_none()
-                {
-                    self.tool = n;
+            let tools_ground = ui.painter().add(egui::Shape::Noop);
+            // The tools, as one group of icons: the one held is lit, one not built yet is
+            // drawn at a third.
+            self.tool_buttons.clear();
+            let group = ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (n, name) in TOOLS.iter().enumerate() {
+                    let action = crate::commands::tool_action(n);
+                    let key = self.key_label(action);
+                    let on = (n == self.tool).then_some(self.theme.accent);
+                    let tip = (*name, key.as_deref(), action);
+                    let button = crate::widgets::icon_button(ui, &self.theme, TOOL_ICONS[n], on, TOOL_READY[n], tip);
+                    self.tool_buttons.push(button.rect);
+                    // One that is not built is drawn at a third and does not react.
+                    if button.clicked() && TOOL_READY[n] && !self.covered() && self.context.is_none() {
+                        self.tool = n;
+                    }
                 }
-            }
+            });
+            // Their ground lies under them: painted first, in the room they took.
+            let ground = group.response.rect.expand(2.0);
+            ui.painter().set(tools_ground, egui::Shape::rect_filled(ground, 6.0, self.theme.button));
             ui.separator();
             let tempo = self.tempo();
             let t = self.cursor();
@@ -2649,12 +2662,13 @@ impl App {
             let signature = tempo.signature_at_bar(bar);
             let position = self.position_text(t);
             let (sign, colour) = match (self.recording.is_some(), self.playing) {
-                (true, _) if self.pre_rolling() => ("○", self.theme.armed),
-                (true, _) => ("●", self.theme.armed),
-                (false, true) => ("▶", self.theme.accent),
-                (false, false) => ("■", self.theme.dim),
+                (true, _) if self.pre_rolling() => (Icon::PreRoll, self.theme.armed),
+                (true, _) => (Icon::Record, self.theme.armed),
+                (false, true) => (Icon::Play, self.theme.accent),
+                (false, false) => (Icon::Stop, self.theme.dim),
             };
-            ui.label(egui::RichText::new(sign).color(colour).size(12.0));
+            let (at, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+            sign.draw(ui.painter(), at.center(), 16.0, colour);
             ui.label(egui::RichText::new(position).color(self.theme.text).monospace().size(13.0));
             if self.pre_rolling() {
                 ui.label(egui::RichText::new("pre-roll").color(self.theme.armed).size(11.0));
@@ -2945,6 +2959,8 @@ pub struct Layout {
     pub tempo: egui::Rect,
     /// Points per second.
     pub pps: f64,
+    /// The buttons of the nine tools in the top bar, in the tools' order.
+    pub tools: Vec<egui::Rect>,
     /// The time at the left edge of the lanes.
     pub scroll_t: f64,
     /// How far down the rows the lanes are scrolled, points.
@@ -3013,6 +3029,7 @@ impl App {
         Layout {
             lanes: self.lanes,
             ruler: self.ruler_rect(self.lanes),
+            tools: self.tool_buttons.clone(),
             sections: self.sections_rect(self.lanes),
             signatures: self.signatures_rect(self.lanes),
             keys: self.keys_rect(self.lanes),

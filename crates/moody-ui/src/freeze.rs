@@ -302,7 +302,14 @@ impl App {
     /// The freeze button of a track's header: "F" as the other buttons are lettered, lit in
     /// the frost colour when frozen, filling with it while it freezes, and edged in the
     /// record colour when it is frozen but plays live.
-    pub(crate) fn draw_freeze_button(&self, painter: &egui::Painter, button: egui::Rect, track: TrackId, quiet: egui::Color32) {
+    pub(crate) fn draw_freeze_button(
+        &self,
+        painter: &egui::Painter,
+        button: egui::Rect,
+        track: TrackId,
+        quiet: egui::Color32,
+        state: crate::widgets::State,
+    ) {
         let t = &self.theme;
         let font = egui::FontId::proportional(10.0);
         // A render in place shows here too (D-12), in the accent colour.
@@ -315,8 +322,16 @@ impl App {
             return;
         }
         let (fill, ink) = match self.freeze_state(track) {
-            FreezeState::Live => (quiet, t.dim),
-            FreezeState::Frozen => (t.frozen, t.bg),
+            // As the header's other lettered buttons: quiet, lifted by the pointer, and
+            // filled with its own colour when it is on.
+            FreezeState::Live => {
+                let look = t.letter_button(state, None);
+                (look.fill, look.ink)
+            }
+            FreezeState::Frozen => {
+                let look = t.letter_button(state, Some(t.frozen));
+                (look.fill, look.ink)
+            }
             FreezeState::Freezing(done) => {
                 painter.rect_filled(button, 3.0, quiet);
                 let mut part = button;
@@ -331,7 +346,7 @@ impl App {
             }
         };
         if fill != egui::Color32::TRANSPARENT {
-            painter.rect_filled(button, 3.0, fill);
+            painter.rect_filled(button, 4.0, fill);
         }
         painter.text(button.center(), egui::Align2::CENTER_CENTER, "F", font, ink);
     }

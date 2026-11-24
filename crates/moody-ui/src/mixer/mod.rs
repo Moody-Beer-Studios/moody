@@ -13,6 +13,7 @@ pub(crate) use crate::panel::LOWER_H;
 use crate::panel::{DoubleClick, GRIP_H, Lower, Pointer};
 use crate::theme::tint;
 use crate::timeline::draw_meter_on;
+use crate::widgets::State;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{ParamDesc, Unit, analyser, builtin, eq};
 use moody_dsp::spectrum::Spectrum;
@@ -423,6 +424,9 @@ pub(crate) struct LevelEdit {
 pub(crate) struct Mixer {
     pub scroll_x: f32,
     pub press: MixPress,
+    /// Where the pointer is over the mixer and whether its button is down, for the
+    /// buttons it lifts.
+    pub pointed: Option<(Pos2, bool)>,
     /// The fx whose parameters are open beside its strip.
     pub open_fx: Option<FxId>,
     pub edit: Option<LevelEdit>,
@@ -453,6 +457,7 @@ impl Default for Mixer {
         Self {
             scroll_x: 0.0,
             press: MixPress::None,
+            pointed: None,
             open_fx: None,
             edit: None,
             clicked: DoubleClick::default(),

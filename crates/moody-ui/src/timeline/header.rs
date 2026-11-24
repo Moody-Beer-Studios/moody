@@ -10,6 +10,7 @@ use crate::field::TextField;
 use crate::mixer::pan_text;
 use crate::takes::Row;
 use crate::theme::tint;
+use crate::widgets::State;
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Shape, Stroke, pos2};
 use moody_model::{AutoMode, AutoOwner, AutoTarget, ChannelFormat, Input, Parent, TrackId, TrackSlot};
 use serde_json::{Value, json};
@@ -661,10 +662,12 @@ impl App {
         if let Some(buttons) = layout.buttons {
             let states = [("M", props.mute, self.theme.muted), ("S", props.solo, self.theme.solo)];
             let arm = layout.arm.map(|r| (r, ("R", props.armed, self.theme.armed)));
+            // The pointer lifts a button only while nothing is held: not in passing with a drag.
+            let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
             for (button, (label, on, lit)) in buttons.into_iter().zip(states).chain(arm) {
-                head_clip.rect_filled(button, 3.0, if on { lit } else { quiet });
-                let ink = if on { self.theme.bg } else { self.theme.dim };
-                head_clip.text(button.center(), Align2::CENTER_CENTER, label, small.clone(), ink);
+                let look = self.theme.letter_button(State::at(button, pointer, d.f.down), on.then_some(lit));
+                head_clip.rect_filled(button, 4.0, look.fill);
+                head_clip.text(button.center(), Align2::CENTER_CENTER, label, small.clone(), look.ink);
             }
             if let Some(button) = layout.as_one {
                 self.draw_as_one(head_clip, button, track, quiet);
@@ -698,7 +701,8 @@ impl App {
             }
         }
         if let Some(button) = layout.freeze {
-            self.draw_freeze_button(head_clip, button, track.id, quiet);
+            let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
+            self.draw_freeze_button(head_clip, button, track.id, quiet, State::at(button, pointer, d.f.down));
         }
         if let Some(button) = layout.instrument {
             self.draw_instrument_button(head_clip, button, track.id, quiet);

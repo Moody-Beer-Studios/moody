@@ -52,6 +52,7 @@ mod theme;
 mod timeline;
 mod viewfile;
 mod visibility;
+mod widgets;
 
 pub use app::{App, Layout, Options, config_dir};
 pub use arrpanel::{ArrangementButton, ArrangementLayout, EntryRow};

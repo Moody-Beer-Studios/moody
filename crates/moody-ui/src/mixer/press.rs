@@ -7,6 +7,7 @@ impl App {
     pub(super) fn mixer_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
         let pointer = self.pointer_in(ui, zone);
         let Pointer { hover, over, pressed, down, released, now } = pointer;
+        self.mixer.pointed = hover.map(|p| (p, down));
         let (secondary, mods, events) =
             ui.input(|i| (i.pointer.button_pressed(egui::PointerButton::Secondary), i.modifiers, i.events.clone()));
 
