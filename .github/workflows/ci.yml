@@ -2,6 +2,8 @@
 # Windows for every push. macOS runs only when asked: its minutes cost ten times Linux's, and
 # every commit is checked on a Mac before it is made.
 #
+# A push that only changes docs/ runs nothing (the design page's exports); a manual run still can.
+#
 # A failed run keeps its logs and what the rig drew and wrote (target/tmp/look, target/tmp/listen)
 # as an artifact: how Windows draws a test's window, without a Windows machine.
 
