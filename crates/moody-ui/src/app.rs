@@ -251,6 +251,9 @@ pub struct Options {
     pub plugin_dirs: Vec<PathBuf>,
     /// Whether "Reveal" on a rendered file opens the Finder. Tests leave it off.
     pub finder: bool,
+    /// Whether the window draws its own title bar, the system's made see-through over it
+    /// (macOS): set by `run`, so the rig lays the window out without one unless asked.
+    pub title_bar: bool,
 }
 
 impl Options {
@@ -273,6 +276,7 @@ impl Options {
             keymap_path: config.join("keymap.toml"),
             plugin_dirs: moody_plugins::default_dirs(),
             finder: true,
+            title_bar: cfg!(target_os = "macos"),
         }
     }
 }
@@ -307,6 +311,12 @@ pub struct App {
     dirty_since: Option<f64>,
     /// A window title waiting to be set.
     title: Option<String>,
+    /// The window's title as it was last set, which the title bar draws.
+    pub(crate) window_title: String,
+    /// Whether the window draws its own title bar (`Options::title_bar`), and when it was
+    /// last pressed, to tell a double click.
+    pub(crate) title_bar: bool,
+    pub(crate) title_pressed: Option<f64>,
     /// Full screen was asked to be entered or left: done in the next frame, which has the
     /// window to ask.
     full_screen_asked: bool,
@@ -562,6 +572,7 @@ impl App {
             keymap_path,
             plugin_dirs,
             finder,
+            title_bar,
         } = options;
         let mut app = Self {
             store: None,
@@ -576,6 +587,9 @@ impl App {
             view_kept: None,
             dirty_since: None,
             title: None,
+            window_title: "Moody".to_string(),
+            title_bar,
+            title_pressed: None,
             full_screen_asked: false,
             audio,
             midi_open: false,
@@ -2548,6 +2562,7 @@ impl App {
         }
         if let Some(title) = self.title.take() {
             let title = if title.is_empty() { "Moody".to_string() } else { format!("{title} — Moody") };
+            self.window_title = title.clone();
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
         if std::mem::take(&mut self.full_screen_asked) {
@@ -3198,6 +3213,13 @@ impl App {
             ctx.request_repaint();
         }
 
+        if self.title_bar_shown(ctx) {
+            egui::Panel::top("title")
+                .exact_size(crate::titlebar::HEIGHT)
+                .resizable(false)
+                .frame(egui::Frame::new().fill(self.theme.panel))
+                .show(ui, |ui| self.title_bar(ui));
+        }
         egui::Panel::top("bar")
             .exact_size(crate::topbar::HEIGHT)
             .resizable(false)

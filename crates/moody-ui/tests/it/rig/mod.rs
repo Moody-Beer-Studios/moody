@@ -178,6 +178,7 @@ impl Rig {
             keymap_path: dirs.join("keymap.toml"),
             plugin_dirs: Vec::new(),
             finder: false,
+            title_bar: false,
         };
         let mut app = App::new(options);
         if let Some(devices) = devices {
@@ -909,6 +910,7 @@ impl Rig {
             keymap_path: dirs.join("keymap.toml"),
             plugin_dirs: Vec::new(),
             finder: false,
+            title_bar: false,
         };
         let mut rig = Self::with_app(test, App::new(options));
         for _ in 0..3 {
@@ -1171,6 +1173,7 @@ impl Rig {
             keymap_path: home.join("keymap.toml"),
             plugin_dirs: vec![home.join("CLAP")],
             finder: false,
+            title_bar: false,
         };
         let mut rig = Rig::with_app(test, App::new(options));
         let deadline = Instant::now() + HUNG;

@@ -34,6 +34,8 @@ pub(crate) enum Part {
     /// The built-ins' windows, drawn inside the main one.
     FxWindows,
     Bar,
+    /// The title bar the window draws under the system's lights (macOS).
+    Title,
     Status,
     /// The left zone, while it is open: the inspector or the track list.
     Left,
@@ -177,6 +179,12 @@ impl Hand {
 
     pub(crate) fn claimed(&self) -> &[(Kind, Place)] {
         &self.claimed
+    }
+
+    /// The press is the system's now (the window is being moved), which keeps the button's
+    /// release: no part holds the pointer, so the next press is not lost to this one.
+    pub(crate) fn hand_over(&mut self) {
+        self.held = None;
     }
 
     /// A part holds the pointer: the button is down since a press that was its.

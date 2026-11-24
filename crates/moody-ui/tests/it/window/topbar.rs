@@ -3,7 +3,7 @@
 //! the centre, snap and the palette at the right, and what gives way in a narrow window.
 
 use crate::rig::*;
-use eframe::egui::{Key, vec2};
+use eframe::egui::{Key, Rect, pos2, vec2};
 use moody_ui::{BarLayout, GaveWay};
 use serde_json::json;
 
@@ -170,4 +170,24 @@ fn in_the_narrowest_window_the_centre_stays_whole_and_the_tools_fold_into_a_menu
     rig.frame(vec![], NONE);
     rig.frame(vec![], NONE);
     assert_eq!((bar(&rig).gave_way, bar(&rig).tools.len()), (GaveWay::Nothing, 9));
+}
+
+#[test]
+fn the_title_bar_names_the_window_and_a_press_on_it_leaves_the_next_press_to_the_window() {
+    let mut rig = Rig::new("bar-title");
+    rig.app.set_title_bar(true);
+    rig.frame(vec![], NONE);
+    let top = bar(&rig).rect.top();
+    assert!(top > 0.0, "the top bar is under the title bar");
+    let title = Rect::from_min_max(pos2(0.0, 0.0), pos2(bar(&rig).rect.right(), top));
+    assert_eq!(rig.texts_in(title), ["Moody"]);
+    // The system moves the window from the press and keeps its release: the next press,
+    // on a tool, is the window's all the same.
+    rig.press(title.center(), NONE);
+    let tool = rig.app.layout().tools[2];
+    rig.click(tool.center(), NONE);
+    assert_eq!(rig.app.tool(), 2);
+    // A double click zooms the window; the system does that, nothing of the project changes.
+    rig.double_click(title.center());
+    assert_eq!(rig.app.tool(), 2);
 }

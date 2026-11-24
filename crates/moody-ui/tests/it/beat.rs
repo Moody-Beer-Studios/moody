@@ -50,6 +50,7 @@ fn open_beat(test: &str) -> Rig {
         keymap_path: home.join("keymap.toml"),
         plugin_dirs: vec![dir],
         finder: false,
+        title_bar: false,
     };
     let mut rig = Rig::with_app(test, App::new(options));
     rig.ctx.options_mut(|o| o.zoom_with_keyboard = false);

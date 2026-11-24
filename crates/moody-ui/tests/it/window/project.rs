@@ -63,6 +63,7 @@ fn a_missing_file_is_reported_and_the_rest_still_opens() {
         keymap_path: scratch("missing-cache").join("keymap.toml"),
         plugin_dirs: Vec::new(),
         finder: false,
+        title_bar: false,
     };
     let mut reopened = Rig::with_app("missing-reopened", App::new(options));
     for _ in 0..500 {

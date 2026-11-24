@@ -57,6 +57,7 @@ mod settingswindow;
 mod takes;
 mod theme;
 mod timeline;
+mod titlebar;
 mod topbar;
 mod tracklist;
 mod viewfile;
@@ -97,7 +98,12 @@ pub fn run(options: Options) -> Result<(), String> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size(topbar::LEAST_WINDOW)
-            .with_title("Moody"),
+            .with_title("Moody")
+            // The system's bar see-through over the content, which draws it in the
+            // interface's colours (`titlebar.rs`). Elsewhere these do nothing.
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(false)
+            .with_title_shown(false),
         ..Default::default()
     };
     let create = move |cc: &eframe::CreationContext<'_>| {

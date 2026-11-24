@@ -409,6 +409,7 @@ fn open_song(test: &str) -> Rig {
             keymap_path: home.join("keymap.toml"),
             plugin_dirs: vec![home.join("CLAP")],
             finder: false,
+            title_bar: false,
         };
         let mut app = App::new(options);
         app.simulate_devices(vec![SimSpec::new("MacBook Speakers", 2, 1), SimSpec::new("Studio Interface", 8, 8)]);

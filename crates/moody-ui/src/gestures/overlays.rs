@@ -5,7 +5,7 @@
 //! The projects have no place of their own: the recent ones are a list of choices of the
 //! palette, and *Open…* is the system's chooser.
 
-use super::Kind::{Click, Double, Escape, Hover, Right, Wheel};
+use super::Kind::{Click, Double, Drag, Escape, Hover, Right, Wheel};
 use super::{CTRL, Gesture, Keys, Place, Tools, Zone, nothing, on};
 
 const ANY: Tools = Tools::ANY;
@@ -101,6 +101,7 @@ pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
 
 // The window.
 pub(crate) const MENU_BAR: Place = Place(Zone::Window, "Menu bar of the system");
+pub(crate) const TITLE_BAR: Place = Place(Zone::Window, "Title bar");
 
 /// The lanes above the tracks where they hold nothing.
 const ON_LANES: &[Place] = &[ON_SECTIONS_LANE, ON_SIGNATURE_LANE, ON_KEY_LANE, ON_TEMPO_LANE];
@@ -109,6 +110,7 @@ const ON_PICKED: &[Place] = &[ON_SECTION, ON_MARKER, ON_TEMPO, ON_SIGNATURE, ON_
 /// Where a press acts at once, closes what it was on or does nothing: nothing is held
 /// that Escape could let go.
 const ACTED: &[Place] = &[
+    TITLE_BAR,
     TOOL,
     TOOL_UNBUILT,
     TOOL_MENU,
@@ -147,6 +149,7 @@ const ACTED: &[Place] = &[
 ];
 /// The left button only is read there.
 const LEFT_ONLY: &[Place] = &[
+    TITLE_BAR,
     TOOL,
     TOOL_UNBUILT,
     TOOL_MENU,
@@ -312,6 +315,9 @@ pub(crate) const LINES: &[Gesture] = &[
     // The window.
     on(&[MENU_BAR], Click, ANY, Keys::ANY, "Runs the entry's action in the next frame. No key held changes an entry: the keys beside the entries are the keymap's.")
         .when("The system's own menus; no code of the window sees the pointer there"),
+    on(&[TITLE_BAR], Drag, ANY, Keys::ANY, "Moves the window, as the system's title bar does: taken at the press, the system moves it from there.")
+        .when("macOS, outside full screen: the window draws the bar in its own colours, the system's lights over it"),
+    on(&[TITLE_BAR], Double, ANY, Keys::ANY, "Zooms the window to fill the screen, or back to its size, as a double click on the system's title bar does."),
     // What holds for all of them.
     on(ACTED, Escape, ANY, Keys::ANY, "Takes nothing back, as the press has acted, closed what it was on or does nothing: Escape goes to what is open now, or does what it does with no button down."),
     nothing(LEFT_ONLY, Right, ANY, Keys::ANY, "the right button is not read there"),
