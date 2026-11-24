@@ -2199,12 +2199,12 @@ background while you keep working.
   the system's chooser, which opens in the render folder; given a `folder`, they write
   there. No plug-in is loaded for a job of `.mid` files only.
 
-## 14. Notes
+## 14. Comments
 
-A note can be attached to a point in time, a range, an item or a track. Notes are threaded,
+A comment can be attached to a point in time, a range, an item or a track. Comments are threaded,
 carry an author and timestamp, show as pins in the timeline and as a list in the side panel,
 and can be resolved. They are stored append-only next to the project so two band members
-adding notes through a synced folder do not conflict.
+adding comments through a synced folder do not conflict. (A note, in Moody, is a MIDI note.)
 
 ## 15. Arrangements
 

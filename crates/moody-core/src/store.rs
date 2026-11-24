@@ -247,9 +247,9 @@ impl Store {
         }
         copy.save(&project)?;
         // Small files that belong to the project; a missing one is simply not there.
-        let notes = self.dir.join("notes.jsonl");
-        if notes.is_file() {
-            fs::copy(&notes, copy.dir.join("notes.jsonl")).map_err(io(&notes))?;
+        let comments = self.dir.join("comments.jsonl");
+        if comments.is_file() {
+            fs::copy(&comments, copy.dir.join("comments.jsonl")).map_err(io(&comments))?;
         }
         let presets = self.dir.join("presets");
         if presets.is_dir() {

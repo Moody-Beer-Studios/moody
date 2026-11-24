@@ -609,7 +609,7 @@ hangs, and the device's workgroup.
 Night Bus/
 ├─ Night Bus.moody       project document (JSON, stable key order)
 ├─ audio/                recordings; immutable; "<track> <timestamp>.wav"
-├─ notes.jsonl           notes, append-only
+├─ comments.jsonl        comments, append-only
 ├─ presets/              render presets (presets/render/*.toml), project-local device maps
 ├─ Renders/              rendered files
 └─ .moody/               disposable: journal, autosaves, freeze files, lock

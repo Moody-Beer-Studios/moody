@@ -86,7 +86,7 @@ marked *(UI)*.
 | D-2 | Unlimited undo / redo; one action, macro, script or accepted proposal = one step | 1 |
 | D-3 | Crossfades only exist where items overlap, per the four rules in DESIGN §8 | 2 |
 | D-4 | Snap to grid, items, markers, transients; grid follows zoom; `⌘` suspends snap | 1 |
-| D-5 | Range operations across all tracks: cut, copy, paste-insert, delete time, insert silence, duplicate; tempo, signatures, sections, automation and notes ripple | 4 |
+| D-5 | Range operations across all tracks: cut, copy, paste-insert, delete time, insert silence, duplicate; tempo, signatures, sections, automation and comments ripple | 4 |
 | D-6 | Sections can be dragged to rearrange the song | 4 |
 | D-7 | Edit groups apply every edit sample-locked to all members | 4 |
 | D-8 | Transient detection per item, cached, adjustable sensitivity, visible markers | 4 |
@@ -173,12 +173,12 @@ marked *(UI)*.
 | N-7 | Rendering runs in the background; the project stays editable | 4 |
 | N-8 | `moody render` produces bit-identical output to the GUI for the same preset | 4 |
 
-## 12. Notes, arrangements, assistant
+## 12. Comments, arrangements, assistant
 
 | Id | Requirement | M |
 |---|---|---|
-| O-1 | Notes on time points, ranges, items and tracks; threaded; resolvable | 6 |
-| O-2 | Notes stored append-only so concurrent additions from two machines merge | 6 |
+| O-1 | Comments on time points, ranges, items and tracks; threaded; resolvable. Called comments, not notes: a note is a MIDI note | 6 |
+| O-2 | Comments stored append-only so concurrent additions from two machines merge | 6 |
 | O-3 | Arrangements: a named, ordered list of the project's sections, a section as often as wanted; several per project, beside the timeline as it lies | 6 |
 | O-4 | An arrangement plays without being applied: playback jumps from the end of one entry to the start of the next | 6 |
 | O-5 | MCP server exposing describe, query, analyse, run action, propose, render | 6 |

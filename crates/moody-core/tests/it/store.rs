@@ -155,7 +155,7 @@ fn a_copy_is_a_whole_project_beside_the_original_and_leaves_it_alone() {
     let project = sample(&store);
     store.save(&project).unwrap();
     fs::write(store.audio_dir().join("Guitar 1.wav"), b"recording").unwrap();
-    fs::write(root.join("notes.jsonl"), "{}\n").unwrap();
+    fs::write(root.join("comments.jsonl"), "{}\n").unwrap();
     fs::create_dir_all(root.join(".moody")).unwrap();
     fs::write(root.join(".moody/lock"), "held").unwrap();
     fs::write(store.view_file(), "{}").unwrap();
@@ -174,7 +174,7 @@ fn a_copy_is_a_whole_project_beside_the_original_and_leaves_it_alone() {
     assert_eq!(read, changed, "the copy plays the same items");
     assert_eq!(fs::read(opened.resolve(&read.sources[0].path)).unwrap(), b"recording", "its audio is in its own folder");
     assert_eq!(opened.resolve(&read.sources[1].path), Path::new(ELSEWHERE));
-    assert!(copy.dir().join("notes.jsonl").is_file() && copy.view_file().is_file());
+    assert!(copy.dir().join("comments.jsonl").is_file() && copy.view_file().is_file());
     assert!(!copy.lock_file().exists(), "the other's lock is not carried over");
     // It is editable and has a lock of its own.
     let lock = Lock::acquire(&opened).expect("nobody holds the copy");

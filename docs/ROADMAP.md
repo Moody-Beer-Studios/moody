@@ -1259,7 +1259,7 @@ panel.
 
 *Make it shareable and hackable.*
 
-Notes, arrangements of sections (played, applied and rendered), JSON-RPC API, Lua scripting, MCP server with proposals,
+Comments, arrangements of sections (played, applied and rendered), JSON-RPC API, Lua scripting, MCP server with proposals,
 remaining built-ins, AU hosting, FX chain and track templates, Windows and Linux polish.
 
 Requirements: X-4, X-6 (rest), X-9, A-8, A-9, O-1…O-6, O-8, O-9.
