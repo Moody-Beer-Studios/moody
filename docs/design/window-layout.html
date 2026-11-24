@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 51 on 2026-11-24.
+  Exported from Version 52 on 2026-11-24.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -1350,15 +1350,15 @@ td.k { white-space: nowrap; }
           <li>In the mock a window of its own is drawn over the main window and dragged by its title bar. It stands for a window anywhere; it cannot be resized here, and the line cannot be dragged out.</li>
         </ul></div>
         <div class="here build"><b>In the code</b> (<code>crates/moody-ui/src/</code>)<ul>
-          <li><code>panel.rs</code>: <code>LOWER_H</code> 384, <code>GRIP_H</code> 5, <code>KEEP_TIMELINE</code> 300, <code>BUTTON_H</code> 18 and <code>small_button</code>, <code>LINE_H</code> 20 with <code>line</code>, <code>close_rect</code> and <code>press_panel_close</code>. <code>mixer/mod.rs</code>: <code>MIN_LOWER_H</code>, <code>ABOVE</code> (the line over the strips); <code>mixer/layout.rs</code>: the line's rects. <code>editor/mod.rs</code>: <code>HEAD_H</code>, the line's. <code>arrpanel.rs</code>: <code>TOP_H</code> 18. <code>app.rs</code>, <code>status_line</code>: the two buttons.</li>
+          <li><code>panel.rs</code>: <code>LOWER_H</code> 384, <code>GRIP_H</code> 5, <code>KEEP_TIMELINE</code> 300, <code>BUTTON_H</code> 18 and <code>small_button</code>, <code>LINE_H</code> 20 with <code>line</code>, <code>close_rect</code>, <code>window_rect</code> and <code>press_panel_close</code>. <code>panelwindow.rs</code>: a panel in a window of its own (<code>Outs</code>, where each lives; a pointer per window; the keys handed to the main window), <code>MIN_W</code> 480; <code>viewfile.rs</code>, <code>PanelWindow</code>: what is kept. <code>tests/it/rig/windows.rs</code>: the rig's second windows. <code>mixer/mod.rs</code>: <code>MIN_LOWER_H</code>, <code>ABOVE</code> (the line over the strips); <code>mixer/layout.rs</code>: the line's rects. <code>editor/mod.rs</code>: <code>HEAD_H</code>, the line's. <code>arrpanel.rs</code>: <code>TOP_H</code> 18. <code>app.rs</code>, <code>status_line</code>: the two buttons.</li>
         </ul></div>
         <div class="here build"><b>To build</b>, each step useful alone<ul>
           <li><b>Built:</b> one small-button widget, 18 high, used by every panel's line.</li>
-          <li><b>Built</b> (<code>window::mixer::the_mixers_line…</code>): the first line of the mixer and of the Editor, and the two buttons in the status line. <b>Still to build</b> in the line: the button into a window of its own, which waits for the step below, and the right click that lists the two panels. The buttons carry their names, not icons, and no dot yet for a panel in a window.</li>
+          <li><b>Built</b> (<code>window::mixer::the_mixers_line…</code>): the first line of the mixer and of the Editor, and the two buttons in the status line. The line ends with the button into a window of its own (back into the main window, in that window) and the cross; the status line's button of a panel that lives in a window has a dot. <b>Still to build</b> in the line: the right click that lists the two panels. The status line's buttons carry their names, not icons.</li>
           <li>The Arrangement as a viewport of its own, drawn as a column: the tabs, what plays, the sections, the five buttons.</li>
           <li>The click's bars as a view of the Editor. Render and Media files as viewports.</li>
-          <li>A panel in a viewport of its own: <code>view.undock_panel</code>, <code>view.dock_panel</code>. The rig needs a way to name the window a pointer is in.</li>
-          <li>The rig asserts: after <code>view.undock_panel</code> on the mixer, <kbd>⌘1</kbd> hides and shows its window and the lower dock shows the Editor; closing the window and pressing <kbd>⌘1</kbd> opens the window again, not the dock.</li>
+          <li><b>Built</b> (<code>window::panels</code>): a panel in a window of its own, <code>view.undock_panel</code> and <code>view.dock_panel</code>. It is the same panel with a pointer of its own and no top edge to drag; its key, the status line's button, the cross and the window's close button show and hide the window; the zone shows the other panel when the one shown leaves; keys typed in the window are the app's; a menu opened there is drawn there; where each lives, with place and size, is kept with the view. The rig names the window the pointer is in (<code>rig.enter("Mixer")</code>).</li>
+          <li><b>Where it differs, still to build:</b> the line cannot be dragged out of the main window. The palette has one line, <i>Panel in a window of its own</i>, that asks which, and <i>Panel back into the main window</i>. A window whose screen is gone is left to the system, not docked. A built-in's window opened from the mixer's window appears in the main one. A menu taller than the panel's window is cut by it: the mixer's window starts 600 points high for that. The palette and the settings bringing the main window forward is written and not tested.</li>
         </ul></div>
       </div>
     </section>
