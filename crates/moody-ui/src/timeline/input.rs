@@ -137,10 +137,13 @@ impl App {
             Press::Pan { track, .. } => self.let_go(AutoOwner::Track(track), &AutoTarget::Pan),
             // A click with the Draw tool on a piece makes it play over its own length (C-2);
             // beside one it places the playhead, as on empty space.
-            Press::Swipe { moved: false, from, at, .. } => match self.lane_hit(at, f.lanes) {
-                Some((item, _)) => self.act("lanes.choose", json!({ "item": item.to_string() })),
-                None => self.act("cursor.set", json!({ "seconds": from })),
-            },
+            Press::Swipe { moved: false, from, at, .. } => {
+                self.does(Kind::Click);
+                match self.lane_hit(at, f.lanes) {
+                    Some((item, _)) => self.act("lanes.choose", json!({ "item": item.to_string() })),
+                    None => self.act("cursor.set", json!({ "seconds": from })),
+                }
+            }
             // A second click on a crossfade soon after the first cycles its shape.
             Press::Crossfade { x, moved: false, .. } => {
                 self.does(Kind::Click);
@@ -148,8 +151,11 @@ impl App {
             }
             // As on the crossfade at a cut; a cut without one has no shape.
             Press::Cut { cut, moved: false, .. } if cut.fade > 0.0 => {
+                self.does(Kind::Click);
                 self.click_crossfade(cut.left, Some(cut.right), f.mods.alt, now)
             }
+            // The press selected the two pieces, and that is all a click on it does.
+            Press::Cut { moved: false, .. } => self.does(Kind::Click),
             // A plain click on one of several selected items selects just that one.
             // A double click on the level handle puts the level back to 0 dB, for every
             // selected item as a drag there changes them all; the selection stays.
