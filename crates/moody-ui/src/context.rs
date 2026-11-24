@@ -4,6 +4,8 @@
 //! thing, run through the same path as the palette (`App::run_menu_with`).
 
 use crate::app::App;
+use crate::gestures::Kind;
+use crate::gestures::overlays as places;
 use crate::menu::MenuItem;
 use eframe::egui::{self, Align2, Color32, FontId, Key, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_model::{AutoId, FxId, ItemId, LaneId, SectionId, SendId};
@@ -412,18 +414,34 @@ impl App {
             app.act("cursor.set", json!({ "seconds": secs }));
         };
         if self.ruler_rect(lanes).contains(p) {
+            self.did(places::ON_RULER, Kind::Right);
             place(self);
             return Some(Target::Ruler);
         }
         // Over the headers it is drawn over, and selecting nothing.
         if self.foot_rect().is_some_and(|r| r.contains(p)) {
+            self.did(places::ON_FOOT, Kind::Right);
             return Some(Target::Foot);
         }
         if let Some(target) = self.lane_target(lanes, p, snap) {
+            // Said once it is known what was found: the lanes find and pick in one step.
+            let found = match target {
+                Target::Section(_) => places::ON_SECTION,
+                Target::Marker(_) => places::ON_MARKER,
+                Target::Tempo(_) => places::ON_TEMPO,
+                Target::Signature(_) => places::ON_SIGNATURE,
+                Target::Key(_) => places::ON_KEY,
+                Target::SectionsLane => places::ON_SECTIONS_LANE,
+                Target::SignatureLane => places::ON_SIGNATURE_LANE,
+                Target::KeyLane => places::ON_KEY_LANE,
+                _ => places::ON_TEMPO_LANE,
+            };
+            self.did(found, Kind::Right);
             return Some(target);
         }
         let rows = self.rows();
         if let Some(row) = self.auto_row_at(lanes, p) {
+            self.did(places::ON_AUTOMATION, Kind::Right);
             // Its track is what `automation.add` and the mode work on.
             self.session.view_mut().selection.tracks = [row.track].into();
             self.track_anchor = Some(row.track);
@@ -433,8 +451,10 @@ impl App {
             let spot = self.spot(p.y - lanes.top() + self.scroll_y)?;
             let row = self.track_rows().into_iter().nth(spot.row)?;
             if let Some(&lane) = spot.lane.and_then(|n| row.lanes.get(n)) {
+                self.did(places::ON_TAKE_LANE, Kind::Right);
                 return Some(Target::TakeLane(lane));
             }
+            self.did(places::ON_HEADER, Kind::Right);
             if !self.session.view().selection.tracks.contains(&row.track) {
                 self.session.view_mut().selection.tracks = [row.track].into();
                 self.track_anchor = Some(row.track);
@@ -447,6 +467,7 @@ impl App {
         // What a press would find, with any tool: a selected one keeps the selection.
         let selected = |app: &App, id: ItemId| app.session.view().selection.items.contains(&id);
         if let Some((x, _)) = self.crossfade_at(lanes, p, &rows) {
+            self.did(places::ON_CROSSFADE, Kind::Right);
             if !selected(self, x.earlier) && !selected(self, x.later) {
                 self.session.view_mut().selection.items = [x.earlier, x.later].into();
             }
@@ -455,11 +476,13 @@ impl App {
         let item = self.item_hit(lanes, p, &rows).map(|id| (id, Target::Item));
         let item = item.or_else(|| self.lane_hit(p, lanes).map(|(id, _)| (id, Target::TakeItem)));
         if let Some((id, target)) = item {
+            self.did(if target == Target::Item { places::ON_ITEM } else { places::ON_TAKE_ITEM }, Kind::Right);
             if !selected(self, id) {
                 self.session.view_mut().selection.items = [id].into();
             }
             return Some(target);
         }
+        self.did(places::ON_EMPTY_LANE, Kind::Right);
         self.act("select.none", Value::Null);
         place(self);
         Some(Target::EmptyLane)
@@ -561,12 +584,19 @@ impl App {
         if std::mem::take(&mut menu.fresh) {
             // The press that opened it is over.
         } else if pressed && let Some(p) = hover {
+            // Either button: the left one is a press of the menu's, the right one is not.
+            let kind = if pointer.press().is_some() { Kind::Click } else { Kind::Right };
             if !frame.contains(p) {
+                self.did(places::MENU_BESIDE, kind);
                 return;
             }
             if let Some(n) = over.filter(|n| usable(*n)) {
+                self.did(places::MENU_LINE, kind);
                 self.choose_context(&lines[n]);
                 return;
+            }
+            if kind == Kind::Click {
+                self.press_on(places::MENU_REST);
             }
         }
 

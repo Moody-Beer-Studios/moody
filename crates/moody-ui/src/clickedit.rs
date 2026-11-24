@@ -7,6 +7,8 @@
 //! `click.reset_bar`, `click.set_pattern`), so the palette and scripts can do the same.
 
 use crate::app::App;
+use crate::gestures::Kind;
+use crate::gestures::panels as places;
 use crate::panel::{self, DoubleClick, GRIP_H, Lower, PAD};
 use crate::scroll::Spans;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
@@ -243,6 +245,10 @@ impl App {
         }
         self.follow_zone_grip(pointer);
         if let (true, Some(p), Some(paint)) = (down, hover, self.click.paint.clone()) {
+            // The press has set its click already: from the first move on it is a drag.
+            if pointer.press().is_none() && pointer.delta != egui::Vec2::ZERO {
+                self.does(Kind::Drag);
+            }
             self.click_paint(p, &layout, paint, command);
         }
         if released && self.click.paint.take().is_some() {
@@ -250,6 +256,9 @@ impl App {
         }
         if over.is_some() {
             let d = crate::scroll::wheel(&events);
+            if d != egui::Vec2::ZERO {
+                self.did(places::CLICK_PANEL, Kind::Wheel);
+            }
             // Across, or down as across: the bars run one way only.
             self.click.scroll -= if d.x.abs() > d.y.abs() { d.x } else { d.y };
         }
@@ -286,36 +295,48 @@ impl App {
     }
 
     fn click_press(&mut self, p: Pos2, layout: &ClickLayout, now: f64, command: bool) {
-        let Some(pattern) = self.click_region().and_then(|r| r.click_pattern().cloned()) else { return };
+        let Some(pattern) = self.click_region().and_then(|r| r.click_pattern().cloned()) else {
+            return self.press_on(places::CLICK_REST);
+        };
         let region_args = |pattern: &ClickPattern| json!({ "subdivision": pattern.subdivision, "sound": pattern.sound.name(), "accents": csv(&pattern.accents) });
         if let Some((sound, _)) = layout.sounds.iter().find(|(_, r)| r.contains(p)) {
             let changed = ClickPattern { sound: *sound, ..pattern.clone() };
+            self.did(places::CLICK_SOUND, Kind::Click);
             return self.act("click.set_pattern", region_args(&changed));
         }
         if let Some((split, _)) = layout.splits.iter().find(|(_, r)| r.contains(p)) {
             // Accents written for another split would land on the wrong clicks.
             let accents = if *split == pattern.subdivision { pattern.accents.clone() } else { Vec::new() };
             let changed = ClickPattern { subdivision: *split, accents, ..pattern.clone() };
+            self.did(places::CLICK_SPLIT, Kind::Click);
             return self.act("click.set_pattern", region_args(&changed));
         }
-        let Some(bar) = layout.bars.iter().find(|b| b.rect.intersect(layout.strip).contains(p)) else { return };
+        let Some(bar) = layout.bars.iter().find(|b| b.rect.intersect(layout.strip).contains(p)) else {
+            return self.press_on(places::CLICK_REST);
+        };
         let at_bar = bar.bar + 1;
         if bar.head.contains(p) {
+            self.press_on(places::CLICK_BAR_NUMBER);
             if self.click.head_click.second(bar.bar, now) {
+                self.does(Kind::Double);
                 self.act("click.reset_bar", json!({ "at_bar": at_bar }));
             } else {
                 let secs = self.click_tempo().bar_start_secs(bar.bar);
+                self.does(Kind::Click);
                 self.act("cursor.set", json!({ "seconds": secs }));
             }
             return;
         }
         if let Some((split, _)) = bar.splits.iter().find(|(_, r)| r.contains(p)) {
+            self.did(places::CLICK_BAR_SPLIT, Kind::Click);
             return self.act("click.set_bar", json!({ "at_bar": at_bar, "subdivision": split }));
         }
         if bar.cells.iter().any(|c| c.contains(p)) {
             let paint = Paint { bar: bar.bar, sub: bar.sub, levels: bar.levels.clone() };
-            self.click_paint(p, layout, paint, command);
+            self.did(places::CLICK_CELL, Kind::Click);
+            return self.click_paint(p, layout, paint, command);
         }
+        self.press_on(places::CLICK_REST);
     }
 
     /// Sets the level of the click under the pointer in the bar being painted, and shows

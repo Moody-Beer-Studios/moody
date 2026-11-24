@@ -1,5 +1,232 @@
 //! The lower zone's frame and its other panels: Arrangement, Media, Click and Render.
+//! The tools of the top bar make no difference in any of them.
 
-use super::Gesture;
+use super::Kind::{Click, Double, Drag, Drop, Escape, Hover, Right, Wheel};
+use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Tools, Zone, nothing, on};
 
-pub(crate) const LINES: &[Gesture] = &[];
+const ANY: Tools = Tools::ANY;
+
+// The frame.
+pub(crate) const GRIP: Place = Place(Zone::LowerFrame, "Top edge of the lower zone");
+
+// The Arrangement panel.
+const A: Zone = Zone::ArrangementPanel;
+pub(crate) const ARR_TAB: Place = Place(A, "Tab of the timeline or of an arrangement");
+pub(crate) const ARR_BUTTON: Place = Place(A, "Button New, Duplicate, Rename, Delete or Apply");
+pub(crate) const ARR_ENTRY: Place = Place(A, "Entry of what plays");
+pub(crate) const ARR_LESS: Place = Place(A, "Entry's − button");
+pub(crate) const ARR_MORE: Place = Place(A, "Entry's + button");
+pub(crate) const ARR_REMOVE: Place = Place(A, "Entry's cross");
+pub(crate) const ARR_SECTION: Place = Place(A, "Section of the list of sections");
+pub(crate) const ARR_ENTRIES: Place = Place(A, "Anywhere over the list of what plays");
+pub(crate) const ARR_SECTIONS: Place = Place(A, "Anywhere over the list of sections");
+pub(crate) const ARR_REST: Place = Place(A, "Arrangement panel elsewhere");
+
+// The Media panel.
+const M: Zone = Zone::MediaPanel;
+pub(crate) const MEDIA_RELINK: Place = Place(M, "Relink… button");
+pub(crate) const MEDIA_COLLECT: Place = Place(M, "Collect into project button");
+pub(crate) const MEDIA_CANCEL: Place = Place(M, "Cross of the job's bar");
+pub(crate) const MEDIA_OFFLINE: Place = Place(M, "Line of an offline file");
+pub(crate) const MEDIA_FILE: Place = Place(M, "Line of a file that is there");
+pub(crate) const MEDIA_LIST: Place = Place(M, "Anywhere over the list of files");
+pub(crate) const MEDIA_PANEL: Place = Place(M, "Anywhere over the Media panel");
+pub(crate) const MEDIA_REST: Place = Place(M, "Media panel elsewhere");
+
+// The Click panel.
+const C: Zone = Zone::ClickPanel;
+pub(crate) const CLICK_SOUND: Place = Place(C, "Sound button");
+pub(crate) const CLICK_SPLIT: Place = Place(C, "Split button of the region");
+pub(crate) const CLICK_BAR_NUMBER: Place = Place(C, "Bar's number");
+pub(crate) const CLICK_BAR_SPLIT: Place = Place(C, "Split button of a bar");
+pub(crate) const CLICK_CELL: Place = Place(C, "Click of a bar");
+pub(crate) const CLICK_PANEL: Place = Place(C, "Anywhere over the Click panel");
+pub(crate) const CLICK_REST: Place = Place(C, "Click panel elsewhere");
+
+// The Render panel.
+const R: Zone = Zone::RenderPanel;
+pub(crate) const RENDER_CELL: Place = Place(R, "Tick of a source and a range");
+pub(crate) const RENDER_ROW: Place = Place(R, "Source's name in the matrix");
+pub(crate) const RENDER_COLUMN: Place = Place(R, "Range's head in the matrix");
+pub(crate) const RENDER_SETTING: Place = Place(R, "Button of a setting");
+pub(crate) const RENDER_FIELD: Place = Place(R, "Pattern or Tail field");
+pub(crate) const RENDER_PRESET: Place = Place(R, "Load or Save button of the presets");
+pub(crate) const RENDER_START: Place = Place(R, "Render button");
+pub(crate) const RENDER_FILE: Place = Place(R, "File of a job");
+pub(crate) const RENDER_CANCEL: Place = Place(R, "Cross of a running job");
+pub(crate) const RENDER_MATRIX: Place = Place(R, "Anywhere over the matrix");
+pub(crate) const RENDER_SETTINGS: Place = Place(R, "Anywhere over the settings");
+pub(crate) const RENDER_NAMES: Place = Place(R, "Anywhere over the names to be written");
+pub(crate) const RENDER_JOBS: Place = Place(R, "Anywhere over the jobs");
+pub(crate) const RENDER_REST: Place = Place(R, "Render panel elsewhere");
+
+/// Where a press acts at once or not at all, so that nothing is held that Escape could let go.
+const ACTED: &[Place] = &[
+    ARR_TAB,
+    ARR_LESS,
+    ARR_MORE,
+    ARR_REMOVE,
+    ARR_REST,
+    MEDIA_RELINK,
+    MEDIA_COLLECT,
+    MEDIA_CANCEL,
+    MEDIA_OFFLINE,
+    MEDIA_FILE,
+    MEDIA_REST,
+    CLICK_SOUND,
+    CLICK_SPLIT,
+    CLICK_BAR_NUMBER,
+    CLICK_BAR_SPLIT,
+    CLICK_REST,
+    RENDER_CELL,
+    RENDER_ROW,
+    RENDER_COLUMN,
+    RENDER_SETTING,
+    RENDER_FIELD,
+    RENDER_START,
+    RENDER_FILE,
+    RENDER_CANCEL,
+    RENDER_REST,
+];
+/// Every place of the four panels that takes a press.
+const PRESSED: &[Place] = &[
+    ARR_TAB,
+    ARR_BUTTON,
+    ARR_ENTRY,
+    ARR_LESS,
+    ARR_MORE,
+    ARR_REMOVE,
+    ARR_SECTION,
+    ARR_REST,
+    MEDIA_RELINK,
+    MEDIA_COLLECT,
+    MEDIA_CANCEL,
+    MEDIA_OFFLINE,
+    MEDIA_FILE,
+    MEDIA_REST,
+    CLICK_SOUND,
+    CLICK_SPLIT,
+    CLICK_BAR_NUMBER,
+    CLICK_BAR_SPLIT,
+    CLICK_CELL,
+    CLICK_REST,
+    RENDER_CELL,
+    RENDER_ROW,
+    RENDER_COLUMN,
+    RENDER_SETTING,
+    RENDER_FIELD,
+    RENDER_PRESET,
+    RENDER_START,
+    RENDER_FILE,
+    RENDER_CANCEL,
+    RENDER_REST,
+];
+
+/// `⌘` on a click of a bar takes the snap of its level away.
+const SNAPPED: Keys = Keys::PLAIN.free(SHIFT | ALT | CTRL);
+const EXACT: Keys = Keys::held(CMD).free(SHIFT | ALT | CTRL);
+
+pub(crate) const LINES: &[Gesture] = &[
+    // The frame: the edge every panel of the lower zone is resized by.
+    on(&[GRIP], Drag, ANY, Keys::ANY, "Resizes the lower zone by the way the pointer goes up or down: never shorter than the shortest mixer strip needs, nor so tall that the timeline has less than 300 points.")
+        .when("The 5 points at the top of the zone, whichever panel it shows")
+        .cursor("ResizeVertical"),
+    on(&[GRIP], Double, ANY, Keys::ANY, "Gives the zone back its height of 360 points.")
+        .when("Second press on the edge within 0.5 s; a press elsewhere in the panel in between breaks it"),
+    nothing(&[GRIP], Click, ANY, Keys::ANY, "a press on the edge let go where it was leaves the height: it is the first of a double click"),
+    on(&[GRIP], Escape, ANY, Keys::ANY, "Puts the zone back to the height it had before the drag and lets go of the edge.")
+        .when("After a double click with the button still down nothing is held, and Escape does what it does with no button down"),
+    on(&[GRIP], Hover, ANY, Keys::ANY, "The pointer says the edge can be dragged. The edge itself lights only while it is held.")
+        .cursor("ResizeVertical"),
+    // The Arrangement panel.
+    on(&[ARR_TAB], Click, ANY, Keys::ANY, "Chooses what plays: the timeline as it lies, or that arrangement, whose entries the panel then lists. On the press.")
+        .cursor("PointingHand"),
+    on(&[ARR_BUTTON], Click, ANY, Keys::ANY, "Runs the button's action on the arrangement shown, when let go over the same button; a name is asked for in the palette.")
+        .when("Let go beside the button it does nothing. All but New need an arrangement to be shown")
+        .cursor("PointingHand"),
+    nothing(&[ARR_BUTTON], Drag, ANY, Keys::ANY, "the button waits for its release and follows nothing"),
+    on(&[ARR_BUTTON], Escape, ANY, Keys::ANY, "Lets go of the button: its release does nothing."),
+    on(&[ARR_ENTRY], Click, ANY, Keys::ANY, "Puts the playhead at the start of the entry's section, on release.")
+        .when("Let go within 4 points of the press; not while playing"),
+    on(&[ARR_ENTRY], Drag, ANY, Keys::ANY, "Moves the entry to the place the line shows when it is let go over the list. Let go on its own place or beside the list it stays.")
+        .when("Starts after 4 points")
+        .cursor("Grabbing"),
+    on(&[ARR_LESS], Click, ANY, Keys::ANY, "The entry plays one time fewer, on the press. Holding does not repeat.")
+        .when("It plays more than once")
+        .cursor("PointingHand"),
+    on(&[ARR_MORE], Click, ANY, Keys::ANY, "The entry plays one time more, on the press. Holding does not repeat.")
+        .when("Up to the most an entry repeats")
+        .cursor("PointingHand"),
+    on(&[ARR_REMOVE], Click, ANY, Keys::ANY, "Takes the entry out of the arrangement, on the press.").cursor("PointingHand"),
+    on(&[ARR_SECTION], Double, ANY, Keys::ANY, "Adds the section after the last entry.")
+        .when("Second press on the same section within 0.5 s; an arrangement is shown"),
+    on(&[ARR_SECTION], Drag, ANY, Keys::ANY, "Carries the section to the list of what plays: let go there it is added at the place the line shows, anywhere else nothing is added.")
+        .when("Starts after 4 points")
+        .cursor("Grabbing"),
+    nothing(&[ARR_SECTION], Click, ANY, Keys::ANY, "a press on a section let go where it was adds nothing: it is the first of a double click"),
+    on(&[ARR_ENTRY, ARR_SECTION], Escape, ANY, Keys::ANY, "Lets go of what is dragged: nothing is moved or added when the button is let go."),
+    on(&[ARR_ENTRY, ARR_SECTION], Hover, ANY, Keys::ANY, "While one is dragged it goes with the pointer, and a line in the list of what plays shows where it would go.")
+        .cursor("Grabbing"),
+    on(&[ARR_ENTRIES], Wheel, ANY, Keys::ANY, "Scrolls the entries, no further than the last."),
+    on(&[ARR_SECTIONS], Wheel, ANY, Keys::ANY, "Scrolls the sections, no further than the last."),
+    nothing(&[ARR_REST], Click, ANY, Keys::ANY, "the name, the heads of the lists, the hints and the room around them take no press"),
+    // The Media panel.
+    on(&[MEDIA_RELINK], Click, ANY, Keys::ANY, "Asks for a file or folder to relink the missing files from, in the system's chooser. On the press.")
+        .when("The command says so when nothing is offline or a job runs; the button is then faint")
+        .cursor("PointingHand"),
+    on(&[MEDIA_COLLECT], Click, ANY, Keys::ANY, "Copies the files that lie outside the project into its audio folder. On the press.")
+        .when("The command says so when there are none or a job runs")
+        .cursor("PointingHand"),
+    on(&[MEDIA_CANCEL], Click, ANY, Keys::ANY, "Cancels the relink or collect that runs. On the press.")
+        .when("While a job runs")
+        .cursor("PointingHand"),
+    on(&[MEDIA_OFFLINE], Click, ANY, Keys::ANY, "Chooses the line: a file chosen or dropped next is for this one. A click on the chosen line lets go of it. On the press."),
+    on(&[MEDIA_FILE], Click, ANY, Keys::ANY, "Lets go of the offline line that was chosen. Nothing else: the file is not played, shown or selected."),
+    on(&[MEDIA_LIST], Wheel, ANY, Keys::ANY, "Scrolls the list of files."),
+    on(&[MEDIA_PANEL], Drop, ANY, Keys::ANY, "Relinks the missing files from the file or folder dropped, or the chosen line from it when one is chosen. It is not imported as a track.")
+        .when("The pointer is over the panel; of several things dropped only the first counts"),
+    on(&[MEDIA_PANEL], Hover, ANY, Keys::ANY, "While files are held over the window and some are offline, the list is framed in the accent colour, wherever the pointer is."),
+    nothing(&[MEDIA_REST], Click, ANY, Keys::ANY, "the name, the summary, the job's bar and the room around the lines take no press"),
+    // The Click panel.
+    on(&[CLICK_SOUND], Click, ANY, Keys::ANY, "Sets the sound of the click region. On the press."),
+    on(&[CLICK_SPLIT], Click, ANY, Keys::ANY, "Sets how the region's beats are split. Its accents are cleared when the split changes. On the press."),
+    on(&[CLICK_BAR_NUMBER], Click, ANY, Keys::ANY, "Puts the playhead at the bar's start. On the press."),
+    on(&[CLICK_BAR_NUMBER], Double, ANY, Keys::ANY, "Gives the bar back the region's pattern. The first click has put the playhead there.")
+        .when("Second press on the same bar's number within 0.5 s"),
+    on(&[CLICK_BAR_SPLIT], Click, ANY, Keys::ANY, "Splits the beats of that bar alone. On the press."),
+    on(&[CLICK_CELL], Click, ANY, SNAPPED, "Sets that click's level from the height of the press, to the nearest of accent, beat, between and silent. On the press.")
+        .cursor("PointingHand"),
+    on(&[CLICK_CELL], Click, ANY, EXACT, "Sets that click to the level under the pointer, in steps of a twentieth."),
+    on(&[CLICK_CELL], Drag, ANY, SNAPPED, "Sets the level of each click of the bar that the pointer passes, by its height, as one undo step with the press.")
+        .when("The bar pressed in only; ⌘ is read every frame")
+        .cursor("PointingHand"),
+    on(&[CLICK_CELL], Drag, ANY, EXACT, "As the plain drag, to any level in steps of a twentieth."),
+    on(&[CLICK_CELL], Escape, ANY, Keys::ANY, "Takes the levels back as they were before the press, and ends the drag."),
+    on(&[CLICK_PANEL], Wheel, ANY, Keys::ANY, "Scrolls the bars sideways: the wheel's greater axis counts, down as across.")
+        .when("Anywhere in the panel, not only over the bars"),
+    nothing(&[CLICK_REST], Click, ANY, Keys::ANY, "the labels and the room around the bars take no press; without a click region the whole panel takes none"),
+    // The Render panel.
+    on(&[RENDER_CELL], Click, ANY, Keys::ANY, "Ticks that source for that range, or unticks it. On the press.")
+        .when("Within 4 points of the cell"),
+    on(&[RENDER_ROW], Click, ANY, Keys::ANY, "Ticks the source for every range, or for none when all were ticked: those scrolled out of sight too. On the press."),
+    on(&[RENDER_COLUMN], Click, ANY, Keys::ANY, "Ticks every source for that range, or none when all were ticked. On the press."),
+    on(&[RENDER_SETTING], Click, ANY, Keys::ANY, "Sets that value of the format, the bits, the rate, the dither, the tail, the master, the channels, the MIDI or the plug-ins. On the press."),
+    on(&[RENDER_FIELD], Click, ANY, Keys::ANY, "Opens the field for typing, its text selected. Enter keeps what is typed, Escape drops it.")
+        .when("A press in the field being typed in does nothing; a press anywhere else in the window ends the typing and keeps the text")
+        .cursor("Text"),
+    on(&[RENDER_PRESET], Click, ANY, Keys::ANY, "Asks in the palette for the preset to load, or the name to save under, when let go over the same button.")
+        .when("Let go beside the button it does nothing"),
+    nothing(&[RENDER_PRESET], Drag, ANY, Keys::ANY, "the button waits for its release and follows nothing"),
+    on(&[RENDER_PRESET], Escape, ANY, Keys::ANY, "Does not let go of the button: it still runs when let go over it. Escape does what it does with no button down."),
+    on(&[RENDER_START], Click, ANY, Keys::ANY, "Starts rendering what is ticked. On the press."),
+    on(&[RENDER_FILE], Click, ANY, Keys::ANY, "Shows the written file in the Finder. On the press.").cursor("PointingHand"),
+    on(&[RENDER_CANCEL], Click, ANY, Keys::ANY, "Cancels that render. On the press.").cursor("PointingHand"),
+    on(&[RENDER_MATRIX], Wheel, ANY, Keys::ANY, "Scrolls the matrix down and across."),
+    on(&[RENDER_SETTINGS], Wheel, ANY, Keys::ANY, "Scrolls the settings."),
+    on(&[RENDER_NAMES], Wheel, ANY, Keys::ANY, "Scrolls the names to be written."),
+    on(&[RENDER_JOBS], Wheel, ANY, Keys::ANY, "Scrolls the jobs."),
+    nothing(&[RENDER_REST], Click, ANY, Keys::ANY, "the labels, the names to be written, a job's bar and the room around them take no press"),
+    // What holds for all four.
+    on(ACTED, Escape, ANY, Keys::ANY, "Takes nothing back, as the press has acted or does nothing: Escape does what it does with no button down (deselects all, or clears the time range when nothing is selected)."),
+    nothing(PRESSED, Right, ANY, Keys::ANY, "these panels read the left button only"),
+];

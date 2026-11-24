@@ -9,6 +9,8 @@ use crate::arrangements::ARRANGEMENT_LINE;
 use crate::audio::rate_text;
 use crate::commands::{COMMANDS, Entry};
 use crate::field::TextField;
+use crate::gestures::Kind as Gest;
+use crate::gestures::overlays as places;
 use crate::keymap::{self, Chord, is_modifier};
 use crate::palette::Choice;
 use crate::scroll::{self, Spans};
@@ -953,8 +955,14 @@ impl App {
         // A click on a choice of the open list takes it; one anywhere else only closes it.
         if matches!(window.mode, Mode::Pick { .. }) {
             match window.menu.iter().find(|(rect, _)| rect.contains(p)).map(|(_, index)| *index) {
-                Some(index) => self.settings_pick(window, index),
-                None => window.mode = Mode::Browse,
+                Some(index) => {
+                    self.did(places::SET_CHOICE, Gest::Click);
+                    self.settings_pick(window, index);
+                }
+                None => {
+                    self.did(places::SET_BESIDE_LIST, Gest::Click);
+                    window.mode = Mode::Browse;
+                }
             }
             return;
         }
@@ -963,6 +971,7 @@ impl App {
         match std::mem::replace(&mut window.mode, Mode::Browse) {
             Mode::Edit { key, field } => {
                 if window.layout.rows.iter().any(|row| row.id == key && row.control.contains(p)) {
+                    self.press_on(places::SET_TYPED);
                     window.mode = Mode::Edit { key, field };
                     return;
                 }
@@ -972,9 +981,25 @@ impl App {
             Mode::Browse | Mode::Pick { .. } => {}
         }
         if let Some(place) = window.layout.places.iter().find(|tab| tab.rect.contains(p)).map(|tab| tab.place) {
+            self.did(places::SET_PLACE, Gest::Click);
             return self.settings_go(window, place);
         }
-        let Some(row) = window.layout.rows.iter().find(|row| row.rect.contains(p)).cloned() else { return };
+        let Some(row) = window.layout.rows.iter().find(|row| row.rect.contains(p)).cloned() else {
+            return self.did(places::SET_REST, Gest::Click);
+        };
+        // What the press is on in the row, by what the row's value is.
+        let on_value = match self.settings_lines(window).get(row.index).filter(|line| line.id == row.id).map(|line| line.kind) {
+            _ if row.reset.is_some_and(|reset| reset.contains(p)) => places::SET_RESET,
+            _ if row.remove.is_some_and(|remove| remove.contains(p)) => places::SET_REMOVE,
+            _ if !row.control.contains(p) => places::SET_ROW,
+            _ if !row.choices.is_empty() => places::SET_CHOICES,
+            Some(Kind::Setting) => places::SET_TYPED,
+            Some(Kind::Key) => places::SET_KEY,
+            Some(Kind::Pick { .. }) => places::SET_LISTED,
+            Some(Kind::Run { .. } | Kind::Reveal) => places::SET_RUN,
+            Some(Kind::Told) | None => places::SET_ROW,
+        };
+        self.did(on_value, Gest::Click);
         window.selected = row.index;
         let lines = self.settings_lines(window);
         let Some(line) = lines.get(row.index).filter(|line| line.id == row.id) else { return };
@@ -995,13 +1020,20 @@ impl App {
         let Some(mut window) = self.settings_window.take() else { return };
         let pointer = self.pointer_in(crate::pointer::Part::Settings, ctx.content_rect());
         let (wheel, now) = (scroll::wheel(&self.turned(&pointer)), pointer.now);
-        if let Some(p) = pointer.press()
-            && window.layout.frame.is_positive()
-        {
-            if !window.layout.frame.contains(p) {
+        if let Some(p) = pointer.press() {
+            if !window.layout.frame.is_positive() {
+                // Not drawn yet: there is nothing to press.
+                self.press_on(places::SET_REST);
+            } else if !window.layout.frame.contains(p) {
+                self.did(places::SET_BESIDE, Gest::Click);
                 return;
+            } else {
+                self.settings_press(&mut window, p);
             }
-            self.settings_press(&mut window, p);
+        }
+        if wheel.y != 0.0 {
+            let list = matches!(window.mode, Mode::Pick { .. });
+            self.did(if list { places::SET_LIST_OPEN } else { places::SET_OPEN }, Gest::Wheel);
         }
         if self.message != window.heard {
             window.heard = self.message.clone();

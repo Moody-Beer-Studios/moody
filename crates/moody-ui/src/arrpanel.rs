@@ -7,6 +7,8 @@
 //! Everything is an action (`arrangement.…`), so the palette and scripts can do the same.
 
 use crate::app::App;
+use crate::gestures::Kind;
+use crate::gestures::panels as places;
 use crate::panel::{self, DoubleClick, Lower};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
@@ -250,6 +252,9 @@ impl App {
                 self.arrangement_panel.clicked.forget();
             }
         }
+        if self.arrangement_panel.drag.is_some_and(|drag| drag.moved) {
+            self.does(Kind::Drag);
+        }
         if pointer.released
             && let Some(drag) = self.arrangement_panel.drag.take()
         {
@@ -265,6 +270,7 @@ impl App {
                 (ArrangementButton::New, _) | (_, None) => serde_json::Value::Null,
                 (_, Some(a)) => json!({ "arrangement": a.name }),
             };
+            self.does(Kind::Click);
             self.run_menu_with(button.action(), given);
         }
         // Each list scrolls under the pointer, no further than its last row.
@@ -273,11 +279,21 @@ impl App {
         let regions = project.props.sections.iter().filter(|s| !s.is_marker()).count();
         let d = crate::scroll::wheel(&events).y;
         let state = &mut self.arrangement_panel;
-        match pointer.over {
-            Some(p) if layout.entries.contains(p) => state.entries_scroll -= d,
-            Some(p) if layout.sections.contains(p) => state.sections_scroll -= d,
-            _ => {}
+        let turned = match pointer.over.filter(|_| d != 0.0) {
+            Some(p) if layout.entries.contains(p) => {
+                state.entries_scroll -= d;
+                Some(places::ARR_ENTRIES)
+            }
+            Some(p) if layout.sections.contains(p) => {
+                state.sections_scroll -= d;
+                Some(places::ARR_SECTIONS)
+            }
+            _ => None,
+        };
+        if let Some(list) = turned {
+            self.did(list, Kind::Wheel);
         }
+        let state = &mut self.arrangement_panel;
         let most = |rows: usize, list: Rect| (rows as f32 * ROW_H - list.height()).max(0.0);
         state.entries_scroll = state.entries_scroll.clamp(0.0, most(entries, layout.entries));
         state.sections_scroll = state.sections_scroll.clamp(0.0, most(regions, layout.sections));
@@ -303,37 +319,49 @@ impl App {
     fn arrangement_press(&mut self, p: Pos2, layout: &ArrangementLayout, now: f64) {
         if let Some((id, _)) = layout.tabs.iter().find(|(_, r)| r.contains(p)) {
             let arrangement = id.map_or(String::new(), |id| id.to_string());
+            self.did(places::ARR_TAB, Kind::Click);
             return self.act("arrangement.choose", json!({ "arrangement": arrangement }));
         }
         if let Some(held) = layout.buttons.iter().find(|(_, r)| r.contains(p)) {
             self.arrangement_panel.held = Some(*held);
+            self.press_on(places::ARR_BUTTON);
             return;
         }
         if let Some(row) = layout.rows.iter().find(|row| row.rect.intersect(layout.entries).contains(p)) {
             let entry = row.index + 1;
             let times = self.arrangement().and_then(|a| a.entries.get(row.index)).map_or(1, |e| e.times);
             if row.remove.contains(p) {
+                self.did(places::ARR_REMOVE, Kind::Click);
                 self.act("arrangement.remove_entry", json!({ "entry": entry }));
             } else if row.less.contains(p) {
+                self.press_on(places::ARR_LESS);
                 if times > 1 {
+                    self.does(Kind::Click);
                     self.act("arrangement.set_repeats", json!({ "entry": entry, "times": times - 1 }));
                 }
             } else if row.more.contains(p) {
+                self.press_on(places::ARR_MORE);
                 if times < MAX_REPEATS {
+                    self.does(Kind::Click);
                     self.act("arrangement.set_repeats", json!({ "entry": entry, "times": times + 1 }));
                 }
             } else {
+                self.press_on(places::ARR_ENTRY);
                 self.arrangement_panel.drag = Some(Drag { what: Dragged::Entry(row.index), from: p, moved: false });
             }
             return;
         }
         if let Some((id, _)) = layout.available.iter().find(|(_, r)| r.intersect(layout.sections).contains(p)) {
+            self.press_on(places::ARR_SECTION);
             if self.arrangement_panel.clicked.second(*id, now) {
+                self.does(Kind::Double);
                 self.act("arrangement.add_entry", json!({ "section": id.to_string() }));
             } else {
                 self.arrangement_panel.drag = Some(Drag { what: Dragged::Section(*id), from: p, moved: false });
             }
+            return;
         }
+        self.press_on(places::ARR_REST);
     }
 
     /// Escape: what is dragged or held in the panel is let go and does nothing. Whether
@@ -362,6 +390,7 @@ impl App {
                 let section = self.arrangement().and_then(|a| a.entries.get(index)).map(|e| e.section);
                 let start = section.and_then(|id| project.props.sections.iter().find(|s| s.id == id)).map(|s| s.start);
                 if let Some(start) = start.filter(|_| !self.playing) {
+                    self.does(Kind::Click);
                     self.act("cursor.set", json!({ "seconds": start }));
                 }
             }

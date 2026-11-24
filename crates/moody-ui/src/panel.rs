@@ -8,6 +8,8 @@
 //! a command that toggles it.
 
 use crate::app::App;
+use crate::gestures::Kind;
+use crate::gestures::panels::GRIP;
 use crate::mixer::MIN_LOWER_H;
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
@@ -213,12 +215,23 @@ impl App {
     /// A press at `p` on the zone's edge `grip`: dragged from here, or a double click gives
     /// the zone its height back. Whether it was on the edge.
     pub(crate) fn press_zone_grip(&mut self, grip: Rect, p: Pos2, now: f64) -> bool {
-        self.zone.grip.press(grip, p, now, &mut self.lower_h, self.zone.window_h)
+        let on_edge = self.zone.grip.press(grip, p, now, &mut self.lower_h, self.zone.window_h);
+        if on_edge {
+            self.press_on(GRIP);
+            // Not held: it was the second press of a double click.
+            if !self.zone.grip.held() {
+                self.does(Kind::Double);
+            }
+        }
+        on_edge
     }
 
     /// The edge as `pointer` holds it: the zone as tall as it is dragged, until let go.
     pub(crate) fn follow_zone_grip(&mut self, pointer: crate::pointer::Pointer) {
         if let Some(h) = self.zone.grip.drag(pointer.down, pointer.hover, self.zone.window_h) {
+            if h != height(self.lower_h, self.zone.window_h) {
+                self.did(GRIP, Kind::Drag);
+            }
             self.lower_h = h;
         }
         if pointer.released {

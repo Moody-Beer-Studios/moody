@@ -4,6 +4,8 @@
 use crate::audio::rate_text;
 use crate::commands::{GLIDE, repeats, tool_index};
 use crate::field::TextField;
+use crate::gestures::Kind;
+use crate::gestures::overlays as places;
 use crate::import::Onto;
 use crate::keymap::{Chord, HEADER, Keymap, base};
 use crate::lanes::Lanes;
@@ -2654,8 +2656,13 @@ impl App {
                     let button = crate::widgets::icon_button(ui, &self.theme, &pointer, TOOL_ICONS[n], on, TOOL_READY[n], tip);
                     self.tool_buttons.push(button);
                     // One that is not built is drawn at a third and does not react.
-                    if pointer.press().is_some_and(|p| button.contains(p)) && TOOL_READY[n] {
-                        self.tool = n;
+                    if pointer.press().is_some_and(|p| button.contains(p)) {
+                        if TOOL_READY[n] {
+                            self.did(places::TOOL, Kind::Click);
+                            self.tool = n;
+                        } else {
+                            self.press_on(places::TOOL_UNBUILT);
+                        }
                     }
                 }
             });
@@ -2696,11 +2703,15 @@ impl App {
                 tap.clone().on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Tap to set the tempo");
             }
             if pointer.press().is_some_and(|p| tap.rect.contains(p)) {
+                self.did(places::TEMPO, Kind::Click);
                 self.tap_tempo(self.window_time);
             }
             let info = format!("· {}/{} · snap {snap}{looped}{arranged}", signature.beats_per_bar, signature.beat_unit);
             ui.label(egui::RichText::new(info).color(self.theme.dim).monospace().size(11.0));
         });
+        if pointer.press().is_some() && self.hand.on().is_none() {
+            self.press_on(places::BAR_REST);
+        }
     }
 
     /// A tap on the tempo (`tempo.tap`): from the second of a run on, the tempo point that
@@ -2902,13 +2913,18 @@ impl App {
                                 .on_hover_text("Audio devices, and what runs now");
                         }
                         self.status_audio[which] = Some(piece.rect);
-                        open_audio |= pointer.press().is_some_and(|p| piece.rect.contains(p));
+                        if pointer.press().is_some_and(|p| piece.rect.contains(p)) {
+                            self.did(places::STATUS_AUDIO, Kind::Click);
+                            open_audio = true;
+                        }
                     }
                 }
             }
         });
         if open_audio {
             self.open_settings_at(crate::settingswindow::Place::Audio);
+        } else if pointer.press().is_some() {
+            self.press_on(places::STATUS_REST);
         }
     }
 
