@@ -83,11 +83,12 @@ impl App {
         }
         let current = placed.track.props.drum_map.as_deref().map(|n| self.editor.maps.named(n).name.clone());
         let button = |r: Rect, text: &str, on: bool| crate::kit::button::text(painter, t, r, text, State::hovered(r, hover), on);
-        if let Some(r) = layout.piano {
-            button(r, "Piano roll", !layout.drums);
-        }
-        if let Some(r) = layout.grid {
-            button(r, "Drum grid", layout.drums);
+        let grouped =
+            |r: Rect, text: &str, on: bool| crate::kit::button::grouped(painter, t, r, text, State::hovered(r, hover), on);
+        if let (Some(piano), Some(grid)) = (layout.piano, layout.grid) {
+            crate::kit::button::group(painter, t, piano, grid);
+            grouped(piano, "Piano roll", !layout.drums);
+            grouped(grid, "Drum grid", layout.drums);
         }
         for (map, r) in &layout.maps {
             button(*r, map, current.as_deref() == Some(map.as_str()));
@@ -99,8 +100,11 @@ impl App {
         if let Some(r) = layout.quantize {
             button(r, "Quantize", false);
         }
+        if let (Some((_, first)), Some((_, last))) = (layout.strengths.first(), layout.strengths.last()) {
+            crate::kit::button::group(painter, t, *first, *last);
+        }
         for (s, r) in &layout.strengths {
-            button(*r, &format!("{s}%"), self.editor.strength == *s);
+            grouped(*r, &format!("{s}%"), self.editor.strength == *s);
         }
 
         self.draw_editor_ruler(painter, layout);

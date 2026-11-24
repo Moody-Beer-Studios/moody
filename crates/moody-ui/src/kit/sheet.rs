@@ -163,6 +163,21 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     button::text_in(p, &t, r, "Mute", State::Rest, Some(t.muted));
     rows.caption(r, "own colour");
 
+    // Words in a group that choose one thing, and a row of counts.
+    let at = rows.row("button::grouped, count", "kit/button.rs · Theme::count_button", 30.0);
+    let words = [(State::Rest, true, "on"), (State::Rest, false, "rest"), (State::Hover, false, "hover")];
+    let rects: Vec<Rect> = (0..3).map(|n| small(at.x + n as f32 * 54.0, at.y + 2.0, 50.0, 16.0)).collect();
+    button::group(p, &t, rects[0], rects[2]);
+    for (r, (state, on, caption)) in rects.iter().zip(words) {
+        button::grouped(p, &t, *r, if on { "Shown" } else { "Path" }, state, on);
+        rows.caption(*r, caption);
+    }
+    for n in 0..4 {
+        let r = small(at.x + 4.0 * STEP + n as f32 * 20.0, at.y + 2.0, 17.0, 15.0);
+        button::count(p, &t, r, &(n + 1).to_string(), n == 1);
+    }
+    rows.caption(small(at.x + 4.0 * STEP, at.y + 2.0, 77.0, 15.0), "the click's splits");
+
     // The small controls of rows and panels.
     let at = rows.row("button::eye, disclosure, badge", "kit/button.rs", 30.0);
     let eyes = [(true, State::Rest, "shown"), (true, State::Hover, "hover"), (false, State::Rest, "hidden")];

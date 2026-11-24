@@ -28,7 +28,7 @@
 //! | icon button, letter button (M S R ø F), icon with a label, a group's ground | `button.rs` | `mouse`, `top`, `headers` | as built |
 //! | chip (fx2, the input, the automation mode) | `button.rs` | `headers` | as built |
 //! | eye, fold triangle, count, close, window, cancel, bypass switch | `button.rs` | `hiding`, `takes`, `lower`, `plugins` | as built |
-//! | word on a panel's line (Shown, Path, the Editor's keys, Render's settings) | `button.rs` | `lower`, `panels` | as built |
+//! | word on a panel's line (Render's settings, the Editor's keys); in a group (Shown and Path, the click's sounds); a count (the click's splits) | `button.rs` | `lower`, `panels` | as built |
 //! | form: a box, choices, push buttons, a panel's primary button | `form.rs` | `rest`, `panels` | as built |
 //! | pan knob | `knob.rs` | `headers`, `mixer` | proposal: the header and the strip still draw a bar |
 //! | fader with its meter in the travel | `fader.rs` | `mixer` | proposal: the strip draws a fader and a meter beside it |

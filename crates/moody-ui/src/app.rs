@@ -2785,7 +2785,7 @@ impl App {
                 crate::kit::button::text(ui.painter(), &self.theme, rect, name, state, shown);
                 // A dot: the panel lives in a window of its own.
                 if self.out.of(lower).is_some() {
-                    let ink = if shown { self.theme.bg } else { self.theme.dim };
+                    let ink = if shown { self.theme.accent } else { self.theme.dim };
                     ui.painter().circle_filled(egui::pos2(rect.right() - 4.5, rect.top() + 4.5), 1.6, ink);
                 }
                 self.status_panels[n] = Some(rect);

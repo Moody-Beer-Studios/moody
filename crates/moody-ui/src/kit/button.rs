@@ -17,6 +17,8 @@ pub(crate) const LETTER_FONT: f32 = 10.0;
 /// A word on a panel's line (Shown, Path, the Editor's keys, Render's settings).
 pub(crate) const TEXT_BUTTON_R: f32 = 3.0;
 pub(crate) const TEXT_BUTTON_FONT: f32 = 10.0;
+/// A count's font, the click's splits.
+pub(crate) const COUNT_FONT: f32 = 9.0;
 /// A chip on a header's second line: `fx2`, the input, the automation mode.
 pub(crate) const CHIP_R: f32 = 3.0;
 pub(crate) const CHIP_FONT: f32 = 10.0;
@@ -82,17 +84,34 @@ pub(crate) fn edge(painter: &Painter, rect: Rect, corner: f32, colour: Color32) 
     painter.rect_stroke(rect.shrink(0.5), corner, Stroke::new(1.0, colour), StrokeKind::Inside);
 }
 
-/// A word on a panel's line: lit in the accent when it is what is set, its text cut to fit.
+/// A word on a panel's line: on its own faint ground, the accent over a tint of itself
+/// when it is what is set, its text cut to fit.
 pub(crate) fn text(painter: &Painter, t: &Theme, rect: Rect, text: &str, state: State, on: bool) {
     text_in(painter, t, rect, text, state, on.then_some(t.accent));
 }
 
-/// A word filled with its own colour, `on`, when it is on: the monitor's Dim, Mono, Swap
-/// and Mute.
+/// A word in its own colour, `on`, over a tint of it when it is on: the monitor's Dim and
+/// Mute.
 pub(crate) fn text_in(painter: &Painter, t: &Theme, rect: Rect, text: &str, state: State, on: Option<Color32>) {
-    let look = t.text_button(state, on);
+    word(painter, rect, text, TEXT_BUTTON_FONT, t.text_button(state, on));
+}
+
+/// A word in a group (`group`), one of a few that choose one thing: Shown and Path, Piano
+/// roll and Drum grid, the click's sounds. It stands on the group's ground with none of its
+/// own, as the tools do, and the one chosen is the accent over a tint.
+pub(crate) fn grouped(painter: &Painter, t: &Theme, rect: Rect, text: &str, state: State, on: bool) {
+    word(painter, rect, text, TEXT_BUTTON_FONT, t.icon_button(state, on.then_some(t.accent)));
+}
+
+/// One of a row of small counts that picks one, the click's splits of a beat: the one picked
+/// in the lit colour.
+pub(crate) fn count(painter: &Painter, t: &Theme, rect: Rect, text: &str, on: bool) {
+    word(painter, rect, text, COUNT_FONT, t.count_button(on));
+}
+
+fn word(painter: &Painter, rect: Rect, text: &str, font: f32, look: Look) {
     painter.rect_filled(rect, TEXT_BUTTON_R, look.fill);
-    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), FontId::proportional(TEXT_BUTTON_FONT), look.ink);
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), FontId::proportional(font), look.ink);
     job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 4.0);
     let galley = painter.layout_job(job);
     painter.galley(rect.center() - galley.size() * 0.5, galley, look.ink);

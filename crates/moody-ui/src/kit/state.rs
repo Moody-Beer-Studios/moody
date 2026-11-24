@@ -88,26 +88,37 @@ impl Theme {
     /// A button with an icon: no ground at rest, and when it is on its colour, `on`, over
     /// a tint of itself.
     pub(crate) fn icon_button(&self, state: State, on: Option<Color32>) -> Look {
-        match (on, state) {
-            (Some(ink), State::NotNow) => Look { fill: Color32::TRANSPARENT, ink: ink.gamma_multiply(NOT_NOW) },
-            (Some(ink), State::Hover | State::Press) => Look { fill: ink.gamma_multiply(ON_TINT_HOVER), ink },
-            (Some(ink), State::Rest) => Look { fill: ink.gamma_multiply(ON_TINT), ink },
-            (None, state) => self.quiet(state, Color32::TRANSPARENT, self.dim),
+        match on {
+            Some(ink) => Self::tinted(state, ink),
+            None => self.quiet(state, Color32::TRANSPARENT, self.dim),
+        }
+    }
+
+    /// A button that is on: `ink` over a tint of itself, a stronger one under the pointer.
+    fn tinted(state: State, ink: Color32) -> Look {
+        match state {
+            State::NotNow => Look { fill: Color32::TRANSPARENT, ink: ink.gamma_multiply(NOT_NOW) },
+            State::Hover | State::Press => Look { fill: ink.gamma_multiply(ON_TINT_HOVER), ink },
+            State::Rest => Look { fill: ink.gamma_multiply(ON_TINT), ink },
         }
     }
 }
 
 impl Theme {
-    /// A word on a panel's line: the line's colour at rest, lifted under the pointer, and
-    /// filled with `on`, its own colour (mostly the accent), when it is on.
+    /// A word on a panel's line (the mock's `.sbt`): the button's ground at rest, a step up
+    /// under the pointer, and when it is on its colour, `on` (mostly the accent), over a
+    /// tint of itself, as an icon button that is on.
     pub(crate) fn text_button(&self, state: State, on: Option<Color32>) -> Look {
-        match (on, state) {
-            (Some(on), State::NotNow) => Look { fill: on.gamma_multiply(NOT_NOW), ink: self.bg },
-            (Some(on), _) => Look { fill: self.lifted(on, state), ink: self.bg },
-            (None, State::Rest) => Look { fill: self.line, ink: self.dim },
-            (None, State::Hover | State::Press) => Look { fill: self.line, ink: self.text },
-            (None, State::NotNow) => Look { fill: self.line.gamma_multiply(NOT_NOW), ink: self.dim.gamma_multiply(NOT_NOW) },
+        match on {
+            Some(ink) => Self::tinted(state, ink),
+            None => self.quiet(state, self.button, self.dim),
         }
+    }
+
+    /// One of a row of counts that picks one, the click's splits of a beat (the mock's
+    /// `.spl`): the button's ground, and the one picked in the lit colour.
+    pub(crate) fn count_button(&self, on: bool) -> Look {
+        if on { Look { fill: self.lit, ink: self.text } } else { Look { fill: self.button, ink: self.dim } }
     }
 
     /// What a control that is not lit stands on in a row: the line's colour, or the
@@ -138,6 +149,9 @@ mod tests {
             (theme.letter_button(State::Rest, Some(theme.muted)), theme.letter_button(State::Hover, Some(theme.muted)));
         assert_ne!(rest.fill, hover.fill);
         assert_eq!(rest.ink, hover.ink);
-        assert_ne!(theme.text_button(State::Hover, Some(theme.accent)).fill, theme.accent);
+        // A word that is on is its colour over a tint, as the design page's mock has it.
+        let word = theme.text_button(State::Rest, Some(theme.accent));
+        assert_eq!((word.fill, word.ink), (theme.accent.gamma_multiply(ON_TINT), theme.accent));
+        assert_eq!(theme.text_button(State::Rest, None), Look { fill: theme.button, ink: theme.dim });
     }
 }

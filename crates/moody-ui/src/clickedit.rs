@@ -391,18 +391,25 @@ impl App {
         let last = tempo.bar_at_secs(region.end()).ceil().max(first as f64) as u32;
         let what = format!("bars {first}–{last}");
         painter.text(pos2(left + 44.0, top), Align2::LEFT_CENTER, what, body.clone(), t.dim);
-        let button = |r: Rect, text: &str, on: bool| crate::kit::button::text(painter, t, r, text, crate::kit::State::Rest, on);
         if let Some((_, r)) = layout.sounds.first() {
             painter.text(pos2(r.left() - 6.0, r.center().y), Align2::RIGHT_CENTER, "Sound", small.clone(), t.dim);
         }
+        let grouped =
+            |r: Rect, text: &str, on: bool| crate::kit::button::grouped(painter, t, r, text, crate::kit::State::Rest, on);
+        if let (Some((_, first)), Some((_, last))) = (layout.sounds.first(), layout.sounds.last()) {
+            crate::kit::button::group(painter, t, *first, *last);
+        }
         for (sound, r) in &layout.sounds {
-            button(*r, sound.name(), pattern.sound == *sound);
+            grouped(*r, sound.name(), pattern.sound == *sound);
         }
         if let Some((_, r)) = layout.splits.first() {
             painter.text(pos2(r.left() - 6.0, r.center().y), Align2::RIGHT_CENTER, "Per beat", small.clone(), t.dim);
         }
+        if let (Some((_, first)), Some((_, last))) = (layout.splits.first(), layout.splits.last()) {
+            crate::kit::button::group(painter, t, *first, *last);
+        }
         for (split, r) in &layout.splits {
-            button(*r, &split.to_string(), pattern.subdivision == *split);
+            grouped(*r, &split.to_string(), pattern.subdivision == *split);
         }
         if let Some((_, r)) = layout.splits.last() {
             let hint = "Drag in a bar to set its clicks (⌘ any level) · double-click its number for the region's";
@@ -454,7 +461,7 @@ impl App {
                 strip.rect_filled(fill, 1.5, ink);
             }
             for (split, r) in &bar.splits {
-                crate::kit::button::text(&strip, t, *r, &split.to_string(), crate::kit::State::Rest, bar.sub == *split);
+                crate::kit::button::count(&strip, t, *r, &split.to_string(), bar.sub == *split);
             }
         }
     }

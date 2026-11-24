@@ -7,9 +7,10 @@ impl App {
         let t = &self.theme;
         let zone = layout.zone;
         crate::panel::draw_ground(painter, t, zone, self.zone.grip.held());
+        crate::kit::button::group(painter, t, layout.shows[0], layout.shows[1]);
         for (r, (shows, text)) in layout.shows.iter().zip([(Shows::Shown, "Shown"), (Shows::Path, "Path")]) {
             let state = State::hovered(*r, self.mixer.pointed.map(|(p, _)| p));
-            crate::kit::button::text(painter, t, *r, text, state, self.mixer.shows == shows);
+            crate::kit::button::grouped(painter, t, *r, text, state, self.mixer.shows == shows);
         }
         // What the line says: whose path it is.
         if self.mixer.shows == Shows::Path {
