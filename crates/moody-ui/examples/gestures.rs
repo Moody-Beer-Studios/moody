@@ -96,7 +96,7 @@ fn main() {
     <span class="eyebrow">Moody · as built</span>
     <h1>Every pointer gesture, by place</h1>
     <p class="lede">{live} gestures on {} things that can be pointed at, in {} zones: what a click, a double click, a drag, a right click, the wheel and a drop do, with each tool and each modifier. {free} more are gestures that were looked at and do nothing, so they are free.</p>
-    <p class="lede">This page is written from the table the window itself goes by (<code>crates/moody-ui/src/gestures</code>): a handler names the place a press landed on and what the press turned out to be, the line for the tool held and the keys down is looked up, and a gesture with no line fails the tests. So a line here cannot say something the code does not do with that place, tool and keys, and no two lines can answer the same gesture. What a line <i>says</i> it does is written by hand; the last column says whether a test ran it: {held_by_test} of the {claimable} lines that a handler answers were run by the window tests, the others are held by the code only. What the keys mean, where meanings meet and what is free is summed up in the design page, <a href="https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x">Moody Window Layout</a>, in its section <code>#interactions</code>.</p>
+    <p class="lede">This page is written from the table the window itself goes by (<code>crates/moody-ui/src/gestures</code>): a handler names the place a press landed on and what the press turned out to be, the line for the tool held and the keys down is looked up, and a gesture with no line fails the tests. So a line here cannot say something the code does not do with that place, tool and keys, and no two lines can answer the same gesture. What a line <i>says</i> it does is written by hand; the last column says whether a test ran it (<i>test</i>), only the code answers it (<i>code</i>), or it is said by the table alone, as a free gesture or what a hover shows (<i>table</i>): {held_by_test} of the {claimable} lines that a handler answers were run by the window tests, the others are held by the code only. What the keys mean, where meanings meet and what is free is summed up in the design page, <a href="https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x">Moody Window Layout</a>, in its section <code>#interactions</code>.</p>
   </section>
 "#,
         places.len(),
@@ -186,9 +186,9 @@ fn main() {
             format!(" <span class=\"when\">Pointer: {}</span>", esc(line.cursor))
         };
         let known = match (line.gesture == "hover" || dead, seen.contains(&line.line)) {
-            (true, _) => "<i class=r>table</i> said, not answered by a handler",
-            (false, true) => "<i class=t>test</i> run by the window tests",
-            (false, false) => "<i class=r>code</i> answered by a handler, run by no test",
+            (true, _) => "<i class=r>table</i> not claimed",
+            (false, true) => "<i class=t>test</i> run",
+            (false, false) => "<i class=r>code</i> no test",
         };
         let _ = writeln!(
             body,
