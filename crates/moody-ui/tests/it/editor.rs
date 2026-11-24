@@ -1286,3 +1286,106 @@ fn option_arrows_step_through_the_notes_and_cmd_arrows_nudge_them_finely() {
     rig.key(Key::ArrowLeft, CMD);
     assert_eq!(rig.notes_of(id)[rig.selected_notes(id)[0]].0, at);
 }
+
+#[test]
+fn escape_takes_a_drag_of_notes_back_and_lets_go_of_a_band_and_of_the_playhead() {
+    let (mut rig, id) = keys("editor-escape", chords());
+    let (notes, step) = (rig.notes_of(id), rig.undo_title());
+    // Notes dragged: back where they were, and nothing more on letting go.
+    let (from, to) = (rig.in_editor(0.25, 60), rig.in_editor(1.27, 62));
+    rig.press(from, NONE);
+    rig.move_to(from + (to - from) * 0.5, NONE);
+    rig.move_to(to, NONE);
+    rig.key(Key::Escape, NONE);
+    rig.move_to(to + vec2(20.0, 0.0), NONE);
+    rig.release(to + vec2(20.0, 0.0), NONE);
+    assert_eq!(rig.notes_of(id), notes, "the notes are back");
+    assert_eq!(rig.undo_title(), step, "and nothing was done");
+    assert_eq!(rig.selected_notes(id), [0], "what the press selected stays selected");
+    // A note deleted with the Erase tool comes back, and those passed over with it.
+    rig.key(Key::Num5, NONE);
+    let (first, third) = (rig.on_note(0), rig.on_note(2));
+    rig.press(first, NONE);
+    rig.move_to(third, NONE);
+    rig.key(Key::Escape, NONE);
+    rig.release(third, NONE);
+    assert_eq!(rig.notes_of(id), notes);
+    rig.drag(first, third, NONE);
+    assert_eq!(rig.notes_of(id).len(), 10, "pressed on one, dragged over another: {:?}", rig.notes_of(id));
+    assert_eq!(rig.undo_title().as_deref(), Some("Delete notes"));
+    rig.key(Key::Z, CMD);
+    assert_eq!(rig.notes_of(id), notes, "one step");
+    rig.key(Key::Num1, NONE);
+    // A rubber band: let go of, with what it took so far, and letting go places no playhead.
+    let (from, to) = (rig.in_editor(BAR + 0.1, 66), rig.in_editor(2.0 * BAR - 0.1, 59));
+    let (cursor, further) = (rig.cursor(), rig.in_editor(3.0 * BAR - 0.1, 52));
+    rig.press(from, NONE);
+    rig.move_to(to, NONE);
+    rig.key(Key::Escape, NONE);
+    rig.move_to(further, NONE);
+    rig.release(further, NONE);
+    assert_eq!(rig.selected_notes(id), [4, 5], "the band took no more");
+    assert_eq!(rig.cursor(), cursor);
+    // ⇧ adds to them, and ⌘ on empty space places the playhead off the grid.
+    rig.drag(rig.in_editor(0.1, 70), rig.in_editor(BAR - 0.1, 66), SHIFT);
+    assert_eq!(rig.selected_notes(id), [2, 4, 5], "the G of the first bar as well");
+    rig.click(rig.in_editor(1.03, 70), CMD);
+    assert!((rig.cursor() - 1.03).abs() < 0.01 && rig.selected_notes(id).is_empty(), "{}", rig.cursor());
+    // The playhead in the ruler: exactly at a ⌘ press, dragged on the grid, and it stays
+    // where it got to when Escape lets go of it.
+    rig.press(in_ruler(&rig, 2.03), CMD);
+    assert!((rig.cursor() - 2.03).abs() < 0.01, "{}", rig.cursor());
+    rig.move_to(in_ruler(&rig, 3.01), NONE);
+    assert!((rig.cursor() - 3.0).abs() < 1e-6, "{}", rig.cursor());
+    rig.key(Key::Escape, NONE);
+    let later = in_ruler(&rig, 5.0);
+    rig.move_to(later, NONE);
+    rig.release(later, NONE);
+    assert!((rig.cursor() - 3.0).abs() < 1e-6, "{}", rig.cursor());
+}
+
+#[test]
+fn the_head_s_quantize_button_works_at_the_strength_chosen_and_keys_add_rows_with_shift() {
+    let mut clip = chords();
+    clip.notes[0].at += PPQ / 16;
+    clip.sort();
+    let (mut rig, id) = keys("editor-head", clip);
+    let late = rig.notes_of(id).iter().position(|n| n.0 == PPQ / 16).unwrap();
+    rig.click(rig.on_note(late), NONE);
+    let e = rig.editor();
+    let half = e.strengths.iter().find(|(s, _)| *s == 50).expect("a button for 50%").1.center();
+    rig.click(half, NONE);
+    assert_eq!(rig.notes_of(id)[late].0, PPQ / 16, "choosing a strength changes no note");
+    rig.click(e.quantize.unwrap().center(), NONE);
+    assert_eq!(rig.notes_of(id)[rig.selected_notes(id)[0]].0, PPQ / 32, "half of the way to the grid");
+    assert_eq!(rig.undo_title().as_deref(), Some("Quantize notes"));
+    // A key selects its row; ⇧ and ⌘ on another add that row.
+    let row = |rig: &Rig, pitch: u8| rig.editor().row(pitch).unwrap().key.center();
+    let pitches = |rig: &Rig| rig.selected_notes(id).iter().map(|n| rig.notes_of(id)[*n].2).collect::<Vec<_>>();
+    rig.click(row(&rig, 64), NONE);
+    assert_eq!(pitches(&rig), [64, 64]);
+    rig.click(row(&rig, 67), SHIFT);
+    rig.click(row(&rig, 53), CMD);
+    let mut all = pitches(&rig);
+    all.sort();
+    assert_eq!(all, [53, 64, 64, 67]);
+}
+
+#[test]
+fn shift_turns_the_wheel_sideways_and_option_zooms_the_rows_with_the_wheel_and_the_pinch() {
+    let (mut rig, _) = keys("editor-wheel-keys", chords());
+    let e = rig.editor();
+    let at = e.notes.center();
+    wheel(&mut rig, at, vec2(0.0, -40.0), SHIFT);
+    let now = rig.editor();
+    assert!((now.scroll_t - (e.scroll_t + 40.0 / e.pps)).abs() < 1e-6 && now.top == e.top, "time, not rows: {}", now.scroll_t);
+    wheel(&mut rig, at, vec2(0.0, -60.0), CMD | ALT);
+    let zoomed = rig.editor();
+    assert!(zoomed.row_h > now.row_h && zoomed.pps == now.pps, "the rows, not time: {}", zoomed.row_h);
+    // A pinch zooms time, with ⌥ the rows.
+    rig.frame(vec![egui::Event::PointerMoved(at), egui::Event::Zoom(1.25)], NONE);
+    let pinched = rig.editor();
+    assert!((pinched.pps - zoomed.pps * 1.25).abs() < 1e-6 && pinched.row_h == zoomed.row_h, "{}", pinched.pps);
+    rig.frame(vec![egui::Event::PointerMoved(at), egui::Event::Zoom(0.8)], ALT);
+    assert!(rig.editor().row_h < pinched.row_h && rig.editor().pps == pinched.pps);
+}
