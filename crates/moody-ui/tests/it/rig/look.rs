@@ -44,9 +44,11 @@ impl Rig {
     /// left to right. Text clipped out of sight is left out.
     pub fn texts(&self) -> Vec<(Rect, String)> {
         let mut found = Vec::new();
-        for clipped in &self.output.shapes {
-            collect(&clipped.shape, clipped.clip_rect, &mut found);
-        }
+        self.drawn(|output| {
+            for clipped in &output.shapes {
+                collect(&clipped.shape, clipped.clip_rect, &mut found);
+            }
+        });
         // Text on one line can differ a point or two in height: lines are 6 points apart.
         let key = |r: &Rect| ((r.center().y / 6.0).round(), r.left());
         found.sort_by(|(a, _), (b, _)| key(a).partial_cmp(&key(b)).unwrap());
@@ -77,8 +79,18 @@ impl Rig {
         // outlast egui_kittest's 10 s wait for a frame; it gets two more.
         let mut tries = 0;
         loop {
-            match self.renderer.render(&self.ctx, &self.output) {
-                Ok(image) => return image,
+            let (ctx, renderer) = (&self.ctx, &mut self.renderer);
+            let rendered = match &self.window {
+                None => renderer.render(ctx, &self.output),
+                Some(_) => super::windows::render(ctx, renderer, self.window.as_deref()),
+            };
+            match rendered {
+                // A second window is drawn into the main one's picture, from its corner.
+                Ok(image) => {
+                    let size = self.window_size() * PIXELS_PER_POINT;
+                    let (w, h) = ((size.x as u32).min(image.width()), (size.y as u32).min(image.height()));
+                    return image::imageops::crop_imm(&image, 0, 0, w, h).to_image();
+                }
                 Err(e) if e.contains("timed out") && tries < 2 => tries += 1,
                 Err(e) => panic!("the frame could not be rendered: {e:?}"),
             }

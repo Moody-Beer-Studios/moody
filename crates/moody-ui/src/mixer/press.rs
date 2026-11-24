@@ -131,7 +131,7 @@ impl App {
             self.mixer.clicked.forget();
             return;
         }
-        if self.press_panel_close(layout.close, p) {
+        if self.press_panel_close(Lower::Mixer, layout.close, p) {
             return;
         }
         self.press_on(self.mixer_place(layout, p));

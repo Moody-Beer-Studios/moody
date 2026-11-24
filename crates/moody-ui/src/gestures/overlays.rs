@@ -146,8 +146,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TEMPO], Hover, ANY, Keys::ANY, "A tooltip says \"Tap to set the tempo\".").cursor("PointingHand"),
     nothing(&[BAR_REST], Click, ANY, Keys::ANY, "the transport's sign, the position and what is said of the signature, the snap and the loop take no press"),
     // The status line.
-    on(&[STATUS_PANEL], Click, ANY, Keys::ANY, "Shows that panel in the lower zone, in place of the other when that is shown, or hides it when it is the one shown. On the press.")
-        .when("The button of the panel shown is lit"),
+    on(&[STATUS_PANEL], Click, ANY, Keys::ANY, "Shows that panel in the lower zone, in place of the other when that is shown, or hides it when it is the one shown. A panel in a window of its own: shows that window and brings it forward, or hides it. On the press.")
+        .when("The button of a panel shown is lit, and has a dot while the panel lives in a window"),
     on(&[STATUS_PANEL], Hover, ANY, Keys::ANY, "A tooltip names the panel and its key."),
     on(&[STATUS_AUDIO], Click, ANY, Keys::ANY, "Opens the settings window on Audio. On the press.")
         .when("The piece with the output's device, rate and load (or \"no audio output\"), and the piece \"in: …\" of the input")

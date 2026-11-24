@@ -60,6 +60,9 @@ simulated pointer and keyboard, without a window or an audio device:
   `Rig::open_with_files`), press, drag, type, and reach states that are otherwise hard to
   reach (`record` makes a recording without a device, so take lanes and comps can be set
   up in a test).
+- `rig/windows.rs` is for what the app shows in a second window of the system (a panel
+  that left the main one): `rig.own_windows()` gives the rig windows, `rig.enter("Mixer")`
+  puts the pointer, the keys, `texts` and `look` in one, `rig.leave()` goes back.
 - `window/` checks what gestures do to the project, the selection and undo, a module per
   subject (`items`, `tracks`, `takes`, `lanes`, `transport`, `palette`, `menus`,
   `project`, `mixer`); the helpers they share are in `window/mod.rs`.

@@ -38,6 +38,7 @@ mod monitorfx;
 mod names;
 mod palette;
 mod panel;
+mod panelwindow;
 #[cfg(target_os = "macos")]
 mod picker;
 mod plugins;

@@ -26,10 +26,11 @@ impl App {
             };
             let from = layout.shows[1].right() + 10.0;
             let galley =
-                crate::scroll::fitted(painter, &says, FontId::proportional(11.0), t.dim, layout.close.left() - 8.0 - from);
+                crate::scroll::fitted(painter, &says, FontId::proportional(11.0), t.dim, layout.window.left() - 8.0 - from);
             painter.galley(pos2(from, layout.line.center().y - galley.size().y * 0.5), galley, t.dim);
         }
-        crate::panel::draw_close(painter, t, layout.close, self.mixer.pointed.map(|(p, _)| p));
+        let out = self.out.of(Lower::Mixer).is_some();
+        crate::panel::draw_line_ends(painter, t, layout.close, self.mixer.pointed.map(|(p, _)| p), out);
         let area = crate::scroll::view(painter, layout.area.intersect(zone), crate::scroll::Axis::Across);
         let project = self.session.project();
         let flat: Vec<(&Track, usize)> = project.tracks_flat();

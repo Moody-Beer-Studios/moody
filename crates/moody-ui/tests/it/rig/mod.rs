@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 mod look;
+mod windows;
 use egui_kittest::{LazyRenderer, TestRenderer};
 
 pub const CMD: Modifiers = Modifiers { alt: false, ctrl: false, shift: false, mac_cmd: true, command: true };
@@ -42,6 +43,8 @@ pub struct Rig {
     pub renderer: LazyRenderer,
     /// What the last frame drew.
     pub output: egui::FullOutput,
+    /// The second window the pointer and the keys are in (`windows.rs`): none is the main one.
+    pub window: Option<String>,
 }
 
 /// Points per pixel of the rig's window: a Retina screen, as on the machines Moody is
@@ -74,7 +77,7 @@ impl Rig {
         // system's. A character no font has fails the test instead of drawing a box.
         ctx.add_font_provider(std::sync::Arc::new(egui_system_font_provider::SystemFontProvider::new()));
         ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Panic);
-        Self {
+        let mut rig = Self {
             ctx,
             app,
             time: 0.0,
@@ -82,7 +85,12 @@ impl Rig {
             test: test.to_string(),
             renderer: LazyRenderer::default(),
             output: Default::default(),
+            window: None,
+        };
+        if Self::starts_with_windows() {
+            rig.own_windows();
         }
+        rig
     }
 
     /// A window with two tracks, "one" and "two", each holding one item from 0 to 4 s.
@@ -235,18 +243,21 @@ impl Rig {
 
     pub fn frame(&mut self, events: Vec<Event>, modifiers: Modifiers) {
         let mut events = events;
+        // In a second window they are that window's, and the main one has no keys.
+        self.windows_before(&mut events, modifiers);
         events.insert(0, Event::ModifiersChanged(modifiers));
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))),
             time: Some(self.time),
             events,
-            focused: true,
+            focused: self.window.is_none(),
             ..Default::default()
         };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(PIXELS_PER_POINT);
         self.time += 1.0 / 60.0;
         let app = &mut self.app;
         let mut output = self.ctx.run_ui(input, |ui| app.frame(ui));
+        self.windows_after();
         self.renderer.handle_delta(&mut output.textures_delta);
         self.vertices = output
             .shapes

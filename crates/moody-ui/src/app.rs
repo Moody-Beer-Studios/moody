@@ -525,6 +525,8 @@ pub struct App {
     status: egui::Rect,
     /// Whether the Properties window is open, and where it was drawn (`properties.rs`).
     pub(crate) properties: crate::properties::Properties,
+    /// The mixer and the Editor in windows of their own (`panelwindow.rs`).
+    pub(crate) out: crate::panelwindow::Outs,
     /// Where the top bar was drawn last frame.
     bar_rect: egui::Rect,
     status_audio: [Option<egui::Rect>; 2],
@@ -600,6 +602,7 @@ impl App {
             tempo_h: crate::lanes::TEMPO_H,
             lower: None,
             lower_h: LOWER_H,
+            out: Default::default(),
             zone: Default::default(),
             mixer: Mixer::default(),
             render: Default::default(),
@@ -1690,7 +1693,8 @@ impl App {
             self.scroll_y = view.scroll_y as f32;
             self.track_h = view.track_h as f32;
             self.tempo_h = view.tempo_h as f32;
-            self.lower = Lower::named(&view.lower);
+            self.out.restore(&view.windows);
+            self.lower = Lower::named(&view.lower).filter(|lower| self.out.of(*lower).is_none());
             self.lower_h = view.lower_h as f32;
             self.session.view_mut().cursor = view.cursor;
             let project = self.session.project();
@@ -1723,6 +1727,7 @@ impl App {
             tempo_h: self.tempo_h as f64,
             lower: self.lower.map_or("", Lower::name).to_string(),
             lower_h: self.lower_h as f64,
+            windows: self.out.kept(),
             scales: self
                 .track_scale
                 .iter()
@@ -2080,6 +2085,7 @@ impl App {
             crate::commands::SHOW_PATH => self.mixer_shows("path"),
             crate::commands::MIXER_SHOWS => self.mixer_shows(args["what"].as_str().unwrap_or_default()),
             "view.toggle_editor" => self.toggle_editor(),
+            crate::panelwindow::UNDOCK | crate::panelwindow::DOCK => self.panel_command(id, &args),
             "view.toggle_full_screen" => self.full_screen_asked = true,
             id if id.starts_with("editor.") => self.editor_command(id, &args),
             id if id.starts_with("render.") => self.render_command(id, &args),
@@ -2191,8 +2197,15 @@ impl App {
             use egui::Event::*;
             matches!(event, Key { .. } | Text(_) | Paste(_) | Copy | Cut | PasteImage(_))
         };
-        let (events, modifiers, focused, dt) = ctx
+        let (mut events, mut modifiers, mut focused, dt) = ctx
             .input(|i| (i.events.iter().filter(typed).cloned().collect::<Vec<_>>(), i.modifiers, i.focused, i.stable_dt as f64));
+        // What was typed in a panel's window is typed here: keys work from every window.
+        if let Some(away) = self.out.keys.take() {
+            events.extend(away.events);
+            if !focused {
+                (modifiers, focused) = (away.modifiers, true);
+            }
+        }
         if self.lane.editing() {
             self.held.clear();
             self.tool_down = None;
@@ -2816,7 +2829,13 @@ impl App {
             let panels = [(Lower::Mixer, "Mixer", "view.toggle_mixer"), (Lower::Editor, "Editor", "view.toggle_editor")];
             for (n, (lower, name, command)) in panels.into_iter().enumerate() {
                 let (rect, button) = ui.allocate_exact_size(egui::vec2(46.0, crate::panel::BUTTON_H), egui::Sense::hover());
-                crate::panel::small_button(ui.painter(), &self.theme, rect, name, self.lower == Some(lower));
+                let shown = self.panel_shown(lower);
+                crate::panel::small_button(ui.painter(), &self.theme, rect, name, shown);
+                // A dot: the panel lives in a window of its own.
+                if self.out.of(lower).is_some() {
+                    let ink = if shown { self.theme.bg } else { self.theme.dim };
+                    ui.painter().circle_filled(egui::pos2(rect.right() - 4.5, rect.top() + 4.5), 1.6, ink);
+                }
                 self.status_panels[n] = Some(rect);
                 if pointer.over.is_some_and(|p| rect.contains(p)) {
                     let key = self.key_label(command).map(|key| format!(" ({key})")).unwrap_or_default();
@@ -3202,7 +3221,9 @@ impl App {
                 memory.surrender_focus(focused);
             }
         });
+        self.panel_windows_begin(ctx);
         self.keys(ctx);
+        self.panel_windows_after_keys(ctx);
         self.properties_pointer();
         self.fx_windows_pointer(ctx);
         if self.shuttle != 0.0 || self.frames < 3 {
@@ -3233,8 +3254,12 @@ impl App {
         self.palette_ui(ctx);
         self.settings_ui(ctx);
         self.properties_ui(ctx);
-        self.context_ui(ctx);
+        // A menu opened in a panel's window is drawn there.
+        if self.out.menu_in.is_none() {
+            self.context_ui(ctx);
+        }
         self.press_is_placed();
+        self.panel_windows_ui(ctx);
         // An edit made this frame should be heard without waiting for the next one.
         self.sync(ctx);
         self.journal_changes();

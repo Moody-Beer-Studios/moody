@@ -111,8 +111,10 @@ impl App {
         let close = crate::panel::close_rect(line);
         MixerLayout {
             zone,
+            grip: self.grip_of(Lower::Mixer, zone),
             line,
             shows,
+            window: crate::panel::window_rect(line),
             close,
             area,
             strips,

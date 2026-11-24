@@ -457,6 +457,7 @@ impl App {
     /// Gestures that are not in the table fail from here on: the tests'.
     pub fn strict_gestures(&mut self) {
         self.hand.strict = true;
+        self.out.strict();
     }
 }
 

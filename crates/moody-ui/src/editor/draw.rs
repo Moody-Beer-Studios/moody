@@ -47,14 +47,14 @@ impl App {
         let head_y = inner.top() + super::HEAD_H * 0.5;
         let small = FontId::proportional(10.0);
         let body = FontId::proportional(11.0);
-        panel::draw_close(painter, t, layout.close, hover);
+        panel::draw_line_ends(painter, t, layout.close, hover, self.out.of(crate::panel::Lower::Editor).is_some());
         let Some(id) = layout.item else {
             let hint = match self.editor_target() {
                 Target::Other => "The Editor edits MIDI items: the selected item is not one (audio items have no editor yet)",
                 _ => "Select a MIDI item to edit its notes, or double-click one",
             };
             // Nothing to show: the line says what to do.
-            let galley = crate::scroll::fitted(painter, hint, body, t.dim, layout.close.left() - 8.0 - inner.left());
+            let galley = crate::scroll::fitted(painter, hint, body, t.dim, layout.window.left() - 8.0 - inner.left());
             painter.galley(pos2(inner.left(), head_y - galley.size().y * 0.5), galley, t.dim);
             return;
         };
@@ -75,7 +75,7 @@ impl App {
             what = format!("{what} · muted: M unmutes");
         }
         let first = [layout.piano, layout.grid].into_iter().flatten().next().map_or(inner.right(), |r| r.left() - 8.0);
-        let room = first.min(layout.close.left() - 8.0) - inner.left();
+        let room = first.min(layout.window.left() - 8.0) - inner.left();
         if room > 20.0 {
             let galley = crate::scroll::fitted(painter, what, body.clone(), ink, room);
             painter.galley(pos2(inner.left(), head_y - galley.size().y * 0.5), galley, ink);

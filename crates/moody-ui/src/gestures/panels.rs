@@ -9,6 +9,7 @@ const ANY: Tools = Tools::ANY;
 // The frame.
 pub(crate) const GRIP: Place = Place(Zone::LowerFrame, "Top edge of the lower zone");
 pub(crate) const CLOSE: Place = Place(Zone::LowerFrame, "Cross at the end of the mixer's and the Editor's line");
+pub(crate) const TO_WINDOW: Place = Place(Zone::LowerFrame, "Window button at the end of the mixer's and the Editor's line");
 
 // The Arrangement panel.
 const A: Zone = Zone::ArrangementPanel;
@@ -64,6 +65,7 @@ pub(crate) const RENDER_REST: Place = Place(R, "Render panel elsewhere");
 /// Where a press acts at once or not at all, so that nothing is held that Escape could let go.
 const ACTED: &[Place] = &[
     CLOSE,
+    TO_WINDOW,
     ARR_TAB,
     ARR_LESS,
     ARR_MORE,
@@ -93,6 +95,7 @@ const ACTED: &[Place] = &[
 /// Every place of the four panels that takes a press.
 const PRESSED: &[Place] = &[
     CLOSE,
+    TO_WINDOW,
     ARR_TAB,
     ARR_BUTTON,
     ARR_ENTRY,
@@ -141,8 +144,10 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("After a double click with the button still down nothing is held, and Escape does what it does with no button down"),
     on(&[GRIP], Hover, ANY, Keys::ANY, "The pointer says the edge can be dragged. The edge itself lights only while it is held.")
         .cursor("ResizeVertical"),
-    on(&[CLOSE], Click, ANY, Keys::ANY, "Hides the panel, as its key does. On the press.")
+    on(&[CLOSE], Click, ANY, Keys::ANY, "Hides the panel, as its key does: a panel in a window of its own stays there, and its key opens that window again. On the press.")
         .when("The mixer and the Editor: the other four panels have no line of this kind"),
+    on(&[TO_WINDOW], Click, ANY, Keys::ANY, "Puts the panel in a window of its own, and the lower zone shows the other of the two. In that window: puts it back into the main window, in place of the other. On the press.")
+        .when("Where the system gives a window; else it says that there is none"),
     // The Arrangement panel.
     on(&[ARR_TAB], Click, ANY, Keys::ANY, "Chooses what plays: the timeline as it lies, or that arrangement, whose entries the panel then lists. On the press.")
         .cursor("PointingHand"),

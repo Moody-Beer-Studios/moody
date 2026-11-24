@@ -45,6 +45,9 @@ const MIXER_SHOWS_PARAMS: &[Param] = &[Param::text(
     None,
 )];
 
+/// The mixer or the Editor: the palette offers the two (`App::choices`).
+const PANEL_PARAMS: &[Param] = &[Param::text("panel", "\"mixer\" or \"editor\"", None)];
+
 /// The path of the tracks selected, as a line of a track's and a strip's menu.
 pub(crate) const SHOW_PATH: &str = "view.show_path";
 const SELECT_ITEMS_PARAMS: &[Param] = &[Param::text("source", "The file, by its id; empty is the selected item's", None)];
@@ -186,6 +189,20 @@ pub(crate) const COMMANDS: &[Command] = &[
     },
     command(SHOW_PATH, "Show its path in the mixer", "signal path, where it goes, bus, folder, sends, strips, routing"),
     command("view.toggle_editor", "Show or hide the editor", "piano roll, drum grid, midi editor, notes, edit notes, lower zone"),
+    Command {
+        id: crate::panelwindow::UNDOCK,
+        title: "Panel in a window of its own",
+        also: "detach, undock, float, pop out, second screen, mixer window, editor window, tear off",
+        params: PANEL_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: crate::panelwindow::DOCK,
+        title: "Panel back into the main window",
+        also: "attach, dock, lower zone, mixer, editor, one window",
+        params: PANEL_PARAMS,
+        listed: true,
+    },
     command("view.toggle_full_screen", "Enter or leave full screen", "fullscreen, whole screen, maximise, green button, window"),
     command("editor.select_all", "Select every note in the editor", "all notes, select all, midi"),
     command("editor.select_next", "Select the next note", "following note, step through notes, midi"),

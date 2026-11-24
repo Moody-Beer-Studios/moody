@@ -21,6 +21,8 @@ pub(crate) struct ViewState {
     /// What the lower zone shows, by name ("mixer"); empty while it is closed.
     pub lower: String,
     pub lower_h: f64,
+    /// The panels that live in windows of their own.
+    pub windows: Vec<PanelWindow>,
     pub cursor: f64,
     /// Which tracks are shown: the hidden ones, the folded folders and the visibility set
     /// last recalled (T-10, T-8). Each user's own, as the rest of the view is.
@@ -35,6 +37,45 @@ pub(crate) struct ViewState {
     pub looping: bool,
     /// Whether the mixer shows the path of the selection instead of the tracks shown.
     pub mixer_path: bool,
+}
+
+/// A panel in a window of its own: which, whether the window is shown, where it is on the
+/// screen and how big.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PanelWindow {
+    pub panel: String,
+    pub open: bool,
+    pub pos: Option<(f64, f64)>,
+    pub size: (f64, f64),
+}
+
+impl From<(String, crate::panelwindow::Out)> for PanelWindow {
+    fn from((panel, out): (String, crate::panelwindow::Out)) -> Self {
+        let pos = out.pos.map(|p| (p.x as f64, p.y as f64));
+        PanelWindow { panel, open: out.open, pos, size: (out.size.x as f64, out.size.y as f64) }
+    }
+}
+
+impl PanelWindow {
+    pub fn out(&self) -> crate::panelwindow::Out {
+        let pos = self.pos.map(|(x, y)| eframe::egui::pos2(x as f32, y as f32));
+        crate::panelwindow::Out { open: self.open, pos, size: eframe::egui::vec2(self.size.0 as f32, self.size.1 as f32) }
+    }
+
+    fn read(value: &Value) -> Option<PanelWindow> {
+        let pair = |key: &str| {
+            let list = value.get(key)?.as_array()?;
+            Some((list.first()?.as_f64()?, list.get(1)?.as_f64()?))
+        };
+        let size = pair("size").filter(|(w, h)| (100.0..=20_000.0).contains(w) && (100.0..=20_000.0).contains(h))?;
+        let pos = pair("pos").filter(|(x, y)| x.abs() <= 1e6 && y.abs() <= 1e6);
+        Some(PanelWindow {
+            panel: value.get("panel")?.as_str()?.to_string(),
+            open: value.get("open").and_then(Value::as_bool).unwrap_or(false),
+            pos,
+            size,
+        })
+    }
 }
 
 impl ViewState {
@@ -73,6 +114,13 @@ impl ViewState {
             // Missing in files from before the lower zone: closed, at its default height.
             lower: value.get("lower").and_then(Value::as_str).unwrap_or_default().to_string(),
             lower_h: get("lower_h").unwrap_or(crate::mixer::LOWER_H as f64),
+            // Missing in files from before a panel could leave the main window; one that
+            // cannot be read is docked.
+            windows: value
+                .get("windows")
+                .and_then(Value::as_array)
+                .map(|list| list.iter().filter_map(PanelWindow::read).collect())
+                .unwrap_or_default(),
             cursor: get("cursor")?,
             // Missing in files from before tracks could be hidden: all shown, none folded.
             hidden: ids(&value, "hidden"),
@@ -92,6 +140,11 @@ impl ViewState {
     /// Best effort: a view that cannot be kept is not worth a message.
     pub fn write(&self, file: &Path) {
         let scales: BTreeMap<String, f64> = self.scales.iter().map(|(id, f)| (id.to_string(), *f)).collect();
+        let windows: Vec<Value> = self
+            .windows
+            .iter()
+            .map(|w| json!({ "panel": w.panel, "open": w.open, "pos": w.pos.map(|(x, y)| [x, y]), "size": [w.size.0, w.size.1] }))
+            .collect();
         let text = json!({
             "pps": self.pps, "scroll_t": self.scroll_t, "scroll_y": self.scroll_y,
             "track_h": self.track_h, "tempo_h": self.tempo_h, "track_scales": scales,
@@ -101,7 +154,7 @@ impl ViewState {
             "set": self.set.map(|id| id.to_string()),
             "arrangement": self.arrangement.map(|id| id.to_string()),
             "range": self.range.map(|(a, b)| [a, b]), "range_off": self.range_off.map(|(a, b)| [a, b]),
-            "looping": self.looping, "mixer_path": self.mixer_path,
+            "looping": self.looping, "mixer_path": self.mixer_path, "windows": windows,
         });
         if let Some(dir) = file.parent() {
             let _ = fs::create_dir_all(dir);
@@ -142,6 +195,10 @@ mod tests {
             scales,
             lower,
             lower_h,
+            windows: vec![
+                PanelWindow { panel: "mixer".into(), open: true, pos: Some((-1200.0, 80.0)), size: (1100.0, 440.0) },
+                PanelWindow { panel: "editor".into(), open: false, pos: None, size: (900.0, 500.0) },
+            ],
             cursor: 2.0,
             hidden: [TrackId::new(), TrackId::new()].into(),
             folded: [TrackId::new()].into(),

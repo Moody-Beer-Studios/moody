@@ -9,7 +9,7 @@
 
 use crate::app::App;
 use crate::gestures::Kind;
-use crate::gestures::panels::{CLOSE, GRIP};
+use crate::gestures::panels::{CLOSE, GRIP, TO_WINDOW};
 use crate::mixer::MIN_LOWER_H;
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
@@ -49,6 +49,24 @@ impl Lower {
     pub fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|lower| lower.name() == name)
     }
+
+    /// The two panels that can live in a window of their own (`panelwindow.rs`), and which.
+    pub fn slot(self) -> Option<usize> {
+        match self {
+            Lower::Mixer => Some(0),
+            Lower::Editor => Some(1),
+            _ => None,
+        }
+    }
+
+    /// The other of the two that share the dock.
+    pub fn other(self) -> Option<Lower> {
+        match self {
+            Lower::Mixer => Some(Lower::Editor),
+            Lower::Editor => Some(Lower::Mixer),
+            _ => None,
+        }
+    }
 }
 
 /// The lower zone's height until it is dragged.
@@ -82,6 +100,11 @@ pub(crate) fn close_rect(line: Rect) -> Rect {
     Rect::from_min_size(pos2(line.right() - BUTTON_H, line.top() + 1.0), vec2(BUTTON_H, BUTTON_H))
 }
 
+/// The button before the cross: into a window of its own, or back into the main one.
+pub(crate) fn window_rect(line: Rect) -> Rect {
+    close_rect(line).translate(vec2(-BUTTON_H - 2.0, 0.0))
+}
+
 /// The zone `lower_h` asks for in a window `window_h` high: never less than the shortest
 /// strip needs, nor so tall that the timeline has less than it keeps.
 pub(crate) fn height(lower_h: f32, window_h: f32) -> f32 {
@@ -104,31 +127,37 @@ pub(crate) fn inner(zone: Rect) -> Rect {
     Rect::from_min_max(zone.min + vec2(PAD, GRIP_H + PAD - 2.0), zone.max - vec2(PAD, PAD))
 }
 
-/// Where the zone was drawn last frame and which panel it showed, the window's height,
-/// which bounds how tall it can be dragged, and its top edge: one for every panel, so that
-/// Escape and hiding the panel let go of it whichever panel holds it.
+/// Where the zone was drawn last frame and which panel it showed, where a panel in a window
+/// of its own was drawn in that window, the main window's height, which bounds how tall
+/// the zone can be dragged, and its top edge: one for every panel, so that Escape and
+/// hiding the panel let go of it whichever panel holds it.
 pub(crate) struct Zone {
     shown: Option<(Lower, Rect)>,
+    pub(crate) out: [Option<Rect>; 2],
     pub window_h: f32,
     pub grip: Grip,
 }
 
 impl Default for Zone {
     fn default() -> Self {
-        Zone { shown: None, window_h: 900.0, grip: Grip::default() }
+        Zone { shown: None, out: [None; 2], window_h: 900.0, grip: Grip::default() }
     }
 }
 
 impl Zone {
-    /// Where `lower` was drawn last frame: nothing when it was not shown.
+    /// Where `lower` was drawn last frame, in the window it is in: nothing when it was not
+    /// shown.
     pub fn of(&self, lower: Lower) -> Rect {
+        if let Some(rect) = lower.slot().and_then(|slot| self.out[slot]) {
+            return rect;
+        }
         match self.shown {
             Some((shown, zone)) if shown == lower => zone,
             _ => Rect::NOTHING,
         }
     }
 
-    /// At the start of a frame: only the panel shown has a place in it.
+    /// At the start of a frame: only the panel shown has a place in the zone.
     pub fn clear(&mut self) {
         self.shown = None;
     }
@@ -216,9 +245,13 @@ impl App {
         height(self.lower_h, window_h)
     }
 
-    /// Shows `lower` in the lower zone, or closes the zone when it shows it already.
+    /// Shows `lower` in the lower zone, or closes the zone when it shows it already. A
+    /// panel that lives in a window of its own is shown and hidden there.
     pub(crate) fn toggle_lower(&mut self, lower: Lower) {
-        self.lower = if self.lower == Some(lower) { None } else { Some(lower) };
+        match self.out.of_mut(lower) {
+            Some(out) => out.open = !out.open,
+            None => self.lower = if self.lower == Some(lower) { None } else { Some(lower) },
+        }
         self.finish_level_edit(true);
         self.finish_render_edit(true);
         // A filter out of sight takes no more typing, and an edge out of sight is let go:
@@ -231,6 +264,10 @@ impl App {
     /// A press at `p` on the zone's edge `grip`: dragged from here, or a double click gives
     /// the zone its height back. Whether it was on the edge.
     pub(crate) fn press_zone_grip(&mut self, grip: Rect, p: Pos2, now: f64) -> bool {
+        // A panel in a window of its own has no edge: it is as tall as its window.
+        if !grip.is_positive() {
+            return false;
+        }
         let on_edge = self.zone.grip.press(grip, p, now, &mut self.lower_h, self.zone.window_h);
         if on_edge {
             self.press_on(GRIP);
@@ -242,17 +279,31 @@ impl App {
         on_edge
     }
 
-    /// A press at `p` on the cross at the end of the panel's line hides the panel, as its
-    /// key does. Whether it was on the cross.
-    pub(crate) fn press_panel_close(&mut self, close: Rect, p: Pos2) -> bool {
-        let on_cross = close.contains(p);
-        if on_cross {
+    /// A press at `p` on the two buttons at the end of the line of `lower`, given the
+    /// cross's rect: the cross hides the panel, as its key does, and the button before it
+    /// puts the panel in a window of its own or back. Whether it was on one of them.
+    pub(crate) fn press_panel_close(&mut self, lower: Lower, close: Rect, p: Pos2) -> bool {
+        let window = close.translate(vec2(-BUTTON_H - 2.0, 0.0));
+        if close.contains(p) {
             self.did(CLOSE, Kind::Click);
-            if let Some(lower) = self.lower {
+            if self.panel_shown(lower) {
                 self.toggle_lower(lower);
             }
+        } else if window.contains(p) {
+            self.did(TO_WINDOW, Kind::Click);
+            if self.out.of(lower).is_some() { self.dock_panel(lower) } else { self.undock_panel(lower) }
         }
-        on_cross
+        close.contains(p) || window.contains(p)
+    }
+
+    /// The top edge of `zone`, by which `lower` is resized: none in a window of its own.
+    pub(crate) fn grip_of(&self, lower: Lower, zone: Rect) -> Rect {
+        if self.out.of(lower).is_some() { Rect::NOTHING } else { grip_rect(zone) }
+    }
+
+    /// Whether `lower` is shown: in the lower zone, or in its window.
+    pub(crate) fn panel_shown(&self, lower: Lower) -> bool {
+        self.lower == Some(lower) || self.out.of(lower).is_some_and(|out| out.open)
     }
 
     /// The edge as `pointer` holds it: the zone as tall as it is dragged, until let go.
@@ -283,7 +334,7 @@ impl App {
     /// Where `lower` was drawn last frame, while the zone shows it.
     pub(crate) fn shown_zone(&self, lower: Lower) -> Option<Rect> {
         let zone = self.zone.of(lower);
-        (self.lower == Some(lower) && zone.is_positive()).then_some(zone)
+        (self.panel_shown(lower) && zone.is_positive()).then_some(zone)
     }
 
     /// The lower zone, showing `lower` in all the room it is given: the panel takes the
@@ -291,8 +342,13 @@ impl App {
     pub(crate) fn lower_panel(&mut self, ui: &mut egui::Ui, lower: Lower) {
         let (resp, painter) = ui.allocate_painter(ui.available_size(), egui::Sense::hover());
         let zone = resp.rect;
-        self.zone.shown = Some((lower, zone));
-        self.zone.window_h = ui.ctx().content_rect().height();
+        match lower.slot().filter(|_| self.out.of(lower).is_some()) {
+            Some(slot) => self.zone.out[slot] = Some(zone),
+            None => {
+                self.zone.shown = Some((lower, zone));
+                self.zone.window_h = ui.ctx().content_rect().height();
+            }
+        }
         match lower {
             Lower::Mixer => self.mixer(ui, &painter, zone),
             Lower::Render => self.render_panel(ui, &painter, zone),
@@ -354,7 +410,29 @@ pub(crate) fn draw_progress(painter: &Painter, t: &Theme, bar: Rect, fraction: f
     painter.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * fraction, bar.height())), 2.0, t.meter);
 }
 
-/// The cross at the end of a panel's line, lifted under the pointer.
+/// The two buttons at the end of a panel's line, each lifted under the pointer: the one
+/// into a window of its own (back into the main one, when `out`), and the cross.
+pub(crate) fn draw_line_ends(painter: &Painter, t: &Theme, close: Rect, hover: Option<Pos2>, out: bool) {
+    let window = close.translate(vec2(-BUTTON_H - 2.0, 0.0));
+    let lit = hover.is_some_and(|p| window.contains(p));
+    if lit {
+        painter.rect_filled(window, 3.0, t.line);
+    }
+    let stroke = Stroke::new(1.2, if lit { t.text } else { t.dim });
+    // A window, and an arrow out of its corner; pointing in for the way back.
+    let c = window.shrink(4.5);
+    let pane = Rect::from_min_max(pos2(c.left(), c.top() + 3.0), pos2(c.right() - 3.0, c.bottom()));
+    painter.rect_stroke(pane, 1.0, stroke, egui::StrokeKind::Inside);
+    let (tip, tail) = (pos2(c.right() + 0.5, c.top() - 0.5), pos2(c.right() - 4.5, c.top() + 4.5));
+    let (tip, tail) = if out { (tail, tip) } else { (tip, tail) };
+    let back = if out { 1.0 } else { -1.0 };
+    painter.line_segment([tail, tip], stroke);
+    painter.line_segment([tip, pos2(tip.x + 3.5 * back, tip.y)], stroke);
+    painter.line_segment([tip, pos2(tip.x, tip.y - 3.5 * back)], stroke);
+    draw_close(painter, t, close, hover);
+}
+
+/// A cross that closes, lifted under the pointer.
 pub(crate) fn draw_close(painter: &Painter, t: &Theme, close: Rect, hover: Option<Pos2>) {
     let lit = hover.is_some_and(|p| close.contains(p));
     if lit {

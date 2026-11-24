@@ -148,6 +148,17 @@ impl Hand {
         self.mods
     }
 
+    /// The button went down this frame, wherever in this window.
+    pub(crate) fn went_down(&self) -> bool {
+        self.pressed
+    }
+
+    /// The button went down in another window of the app: what ends on a press elsewhere
+    /// ends here too, and no part of this window takes it.
+    pub(crate) fn pressed_elsewhere(&mut self) {
+        (self.pressed, self.pos) = (true, None);
+    }
+
     pub(crate) fn mods_at_press(&self) -> Modifiers {
         self.at_press
     }

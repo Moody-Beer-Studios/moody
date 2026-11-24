@@ -155,6 +155,8 @@ pub struct EditorLayout {
     pub zone: Rect,
     pub grip: Rect,
     /// The cross at the end of its line.
+    /// The button before the cross: into a window of its own, or back.
+    pub window: Rect,
     pub close: Rect,
     /// The item edited, if one is.
     pub item: Option<ItemId>,
@@ -298,7 +300,7 @@ fn is_black(pitch: u8) -> bool {
 impl App {
     /// Whether the lower zone shows the Editor.
     pub fn editor_shown(&self) -> bool {
-        self.lower == Some(Lower::Editor)
+        self.panel_shown(Lower::Editor)
     }
 
     /// Where the Editor's parts are, while it is shown.
@@ -354,6 +356,11 @@ impl App {
             (None, None) if !selection.items.is_empty() => Target::Other,
             _ => Target::Nothing,
         }
+    }
+
+    /// What the Editor holds of a press is let go: it is drawn elsewhere from here on.
+    pub(crate) fn editor_lets_go(&mut self) {
+        self.editor.press = EdPress::None;
     }
 
     /// `view.toggle_editor`: shows the Editor on the selected MIDI item, or closes the zone.
@@ -508,7 +515,7 @@ impl App {
     }
 
     pub(crate) fn editor_layout_in(&self, zone: Rect) -> EditorLayout {
-        let grip = panel::grip_rect(zone);
+        let grip = self.grip_of(Lower::Editor, zone);
         let inner = panel::inner(zone);
         let target = match self.editor_target() {
             Target::Midi(id) => self.session.project().item(id).map(|p| p.item.clone()),
@@ -529,6 +536,7 @@ impl App {
         let mut out = EditorLayout {
             zone,
             grip,
+            window: panel::window_rect(head),
             close: panel::close_rect(head),
             item: target.as_ref().map(|i| i.id),
             drums,

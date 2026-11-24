@@ -285,9 +285,13 @@ pub struct ParamsLayout {
 pub struct MixerLayout {
     pub zone: Rect,
     /// The line above the strips: the buttons of what the mixer shows, and the cross.
+    /// The top edge that resizes the zone: nothing in a window of its own.
+    pub(crate) grip: Rect,
     pub line: Rect,
     /// The buttons Shown and Path.
     pub shows: [Rect; 2],
+    /// The button before the cross: into a window of its own, or back.
+    pub window: Rect,
     pub close: Rect,
     /// Where the strips of the tracks scroll; the master is right of it.
     pub area: Rect,
@@ -319,7 +323,7 @@ impl MixerLayout {
 
     /// The top edge of the zone, which is dragged to resize it.
     pub fn grip(&self) -> Rect {
-        crate::panel::grip_rect(self.zone)
+        self.grip
     }
 }
 
@@ -623,7 +627,7 @@ impl App {
 
     /// Whether the lower zone shows the mixer.
     pub fn mixer_shown(&self) -> bool {
-        self.lower == Some(Lower::Mixer)
+        self.panel_shown(Lower::Mixer)
     }
 
     /// The master's level meter.
@@ -688,6 +692,18 @@ impl App {
                 Choice::new("Shown", "shown").noted("the strips of the tracks the timeline shows"),
                 Choice::new("Path", "path").noted("the selected tracks and everything their sound goes through"),
             ]),
+            (crate::panelwindow::UNDOCK | crate::panelwindow::DOCK, "panel") => Some(vec![
+                Choice::new("Mixer", "mixer").noted(if self.out.of(Lower::Mixer).is_some() {
+                    "in a window of its own"
+                } else {
+                    "in the main window"
+                }),
+                Choice::new("Editor", "editor").noted(if self.out.of(Lower::Editor).is_some() {
+                    "in a window of its own"
+                } else {
+                    "in the main window"
+                }),
+            ]),
             (crate::properties::SELECT_ITEMS, "source") => {
                 let rows = self.media_rows().into_iter();
                 Some(rows.map(|row| Choice::new(row.name, row.source.id.to_string()).noted(&row.source.path)).collect())
@@ -719,7 +735,7 @@ impl App {
             Some(shows) => {
                 (self.mixer.shows, self.mixer.own, self.mixer.scroll_x) = (shows, None, 0.0);
                 self.follow_selection();
-                if self.lower != Some(Lower::Mixer) {
+                if !self.mixer_shown() {
                     self.toggle_lower(Lower::Mixer);
                 }
             }
