@@ -1,6 +1,7 @@
 //! The palette, the keymap and the settings and theme files.
 
 use super::*;
+use serde_json::json;
 
 #[test]
 fn the_keymap_file_rebinds_keys_and_is_read_again_when_it_changes() {
@@ -474,4 +475,52 @@ fn the_wheel_scrolls_a_long_palette_list() {
     let fourth = rig.app.palette().unwrap()[3];
     let rows = rig.app.palette_rows();
     assert!(rig.texts_in(rows[0]).contains(&fourth.to_string()), "{:?}", rig.texts_in(rows[0]));
+}
+
+#[test]
+fn the_palette_has_a_line_per_fx_that_opens_its_window() {
+    let mut rig = Rig::with_tracks("palette-fx", &["vocal", "keys"]);
+    rig.on_track(0, "fx.add", json!({ "kind": "compressor" }));
+    rig.on_track(0, "fx.add", json!({ "kind": "eq" }));
+    rig.on_track(1, "fx.add", json!({ "kind": "compressor" }));
+    let fx = |rig: &Rig, track: usize, n: usize| rig.tracks()[track].props.fx[n].clone();
+    let eq = fx(&rig, 0, 1).id.to_string();
+    rig.app.session_mut().run("fx.toggle_bypass", json!({ "fx": eq })).unwrap();
+    let line = |fx: &moody_model::FxSlot| format!("fxwin:{}", fx.id);
+
+    // Not before something is typed: they would bury the commands.
+    rig.key(Key::K, CMD);
+    assert!(!rig.app.palette().unwrap().iter().any(|id| id.starts_with("fxwin:")));
+    // Part of an fx's name finds it on each track it is on: the same fx twice is two lines.
+    rig.text("open compressor");
+    let listed = rig.app.palette().unwrap();
+    assert_eq!(listed[..2], [line(&fx(&rig, 0, 0)), line(&fx(&rig, 1, 0))]);
+    let texts = rig.texts_in(rig.app.palette_rect().unwrap());
+    for title in ["Open “Compressor” on palette-fx-vocal", "Open “Compressor” on palette-fx-keys"] {
+        assert!(texts.iter().any(|t| t == title), "{title}: {texts:?}");
+    }
+    rig.key(Key::Escape, NONE);
+
+    // Part of a track's name finds its fx; a bypassed one says so.
+    rig.key(Key::K, CMD);
+    rig.text("open vocal");
+    let listed = rig.app.palette().unwrap();
+    assert_eq!(listed[..2], [line(&fx(&rig, 0, 0)), line(&fx(&rig, 0, 1))]);
+    let texts = rig.texts_in(rig.app.palette_rect().unwrap());
+    assert!(texts.iter().any(|t| t == "Open “EQ” on palette-fx-vocal (bypassed)"), "{texts:?}");
+    rig.key(Key::Escape, NONE);
+
+    // Return opens the window of that fx on that track, and nothing else.
+    rig.select_no_tracks();
+    rig.key(Key::K, CMD);
+    rig.text("compressor keys");
+    assert_eq!(rig.app.palette().unwrap().first(), Some(&line(&fx(&rig, 1, 0)).as_str()));
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.palette(), None);
+    assert_eq!(rig.app.fx_windows(), [fx(&rig, 1, 0).id]);
+    // Again, the window it already has comes to the front instead of a second one.
+    rig.key(Key::K, CMD);
+    rig.text("compressor keys");
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.fx_windows(), [fx(&rig, 1, 0).id]);
 }

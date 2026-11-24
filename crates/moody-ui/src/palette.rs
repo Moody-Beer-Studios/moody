@@ -208,8 +208,12 @@ impl App {
     fn matches(&self, query: &str) -> Vec<Entry> {
         let query = query.trim().to_lowercase();
         let mut found: Vec<(i32, usize, Entry)> = Vec::new();
-        // A line per effect, when something is typed: there may be hundreds.
-        let effects = if query.is_empty() { Vec::new() } else { self.effect_entries() };
+        // A line per effect there is to add and per fx of the project, when something is
+        // typed: there may be hundreds, and they would bury the commands.
+        let effects = match query.is_empty() {
+            true => Vec::new(),
+            false => self.effect_entries().into_iter().chain(self.fx_window_entries()).collect(),
+        };
         for (n, mut entry) in self.entries().into_iter().chain(effects).enumerate() {
             let score = if query.is_empty() {
                 Some(self.recent.iter().position(|id| *id == entry.id).map_or(0, |used| (RECENT - used) as i32))
@@ -256,7 +260,11 @@ impl App {
         self.recent.insert(0, entry.id);
         self.recent.truncate(RECENT);
         self.message.clear();
-        if !self.add_effect(entry.id) && !self.recall_set_line(entry.id) && !self.choose_arrangement_line(entry.id) {
+        if !self.add_effect(entry.id)
+            && !self.open_fx_window_line(entry.id)
+            && !self.recall_set_line(entry.id)
+            && !self.choose_arrangement_line(entry.id)
+        {
             self.run_command(entry.id, args);
         }
         if !entry.enabled && self.message.is_empty() {

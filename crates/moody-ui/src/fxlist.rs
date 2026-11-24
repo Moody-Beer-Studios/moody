@@ -5,13 +5,18 @@
 //! pressed again, Escape, or a press beside it.
 
 use crate::app::App;
+use crate::commands::Entry;
 use crate::gestures::overlays as places;
 use crate::gestures::{Kind, Place};
+use crate::plugins::keep;
 use crate::pointer::Part;
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use moody_model::{FxId, FxKind, FxSlot, TrackId};
 use serde_json::json;
+
+/// The id of the palette line that opens an fx's window: this, then the fx's id.
+pub(crate) const FX_WINDOW_LINE: &str = "fxwin:";
 
 const WIDTH: f32 = 220.0;
 const ROW_H: f32 = 22.0;
@@ -151,6 +156,43 @@ impl App {
             self.did(places.name, Kind::Click);
             self.open_fx_window(row.fx);
         }
+    }
+
+    /// A palette line per fx of the project, in the order of the tracks and their chains:
+    /// "Open “Helix Native” on Guitar Left", the fourth way to an fx without the mixer.
+    pub(crate) fn fx_window_entries(&self) -> Vec<Entry> {
+        let project = self.session.project();
+        let mut entries = Vec::new();
+        for (track, _) in project.tracks_flat() {
+            let instrument = self.instrument_of(track.id);
+            for slot in &track.props.fx {
+                let what = match () {
+                    _ if slot.bypass => " (bypassed)",
+                    _ if instrument == Some(slot.id) => " (instrument)",
+                    _ => "",
+                };
+                let name = crate::mixer::slot_title(slot);
+                entries.push(Entry {
+                    id: keep(format!("{FX_WINDOW_LINE}{}", slot.id)),
+                    title: keep(format!("Open “{name}” on {}{what}", track.props.name)),
+                    also: "fx window, plug-in window, editor, show fx",
+                    params: &[],
+                    enabled: true,
+                    via: None,
+                });
+            }
+        }
+        entries
+    }
+
+    /// Runs a line of `fx_window_entries`; false when `id` is not one.
+    pub(crate) fn open_fx_window_line(&mut self, id: &str) -> bool {
+        let Some(fx) = id.strip_prefix(FX_WINDOW_LINE) else { return false };
+        match fx.parse() {
+            Ok(fx) => self.open_fx_window(fx),
+            Err(_) => self.message = "that fx is not in the project".into(),
+        }
+        true
     }
 
     /// "Add fx": the palette asks which, and it goes at the end of `track`'s chain.
