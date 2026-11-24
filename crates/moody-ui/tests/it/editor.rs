@@ -1389,3 +1389,17 @@ fn shift_turns_the_wheel_sideways_and_option_zooms_the_rows_with_the_wheel_and_t
     rig.frame(vec![egui::Event::PointerMoved(at), egui::Event::Zoom(0.8)], ALT);
     assert!(rig.editor().row_h < pinched.row_h && rig.editor().pps == pinched.pps);
 }
+
+#[test]
+fn shift_click_on_a_selected_note_keeps_the_others_and_the_piano_roll_button_does_nothing_on_the_piano_roll() {
+    let (mut rig, id) = keys("editor-shift-selected", chords());
+    rig.click(rig.on_note(0), NONE);
+    rig.click(rig.on_note(4), SHIFT);
+    rig.wait(1.0);
+    rig.click(rig.on_note(0), SHIFT);
+    assert_eq!(rig.selected_notes(id), [0, 4], "⇧ adds and never takes out");
+    let undo = rig.undo_title();
+    rig.click(rig.editor().piano.unwrap().center(), NONE);
+    assert_eq!(rig.undo_title(), undo, "the piano roll is what is shown");
+    assert!(!rig.editor().drums);
+}

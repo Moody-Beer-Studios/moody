@@ -41,7 +41,7 @@ const AS_NO_BUTTON: &str = "What Escape does with no button down: deselects all,
 pub(crate) const LINES: &[Gesture] = &[
     // The ruler.
     on(&[UPPER], Click, OTHERS, Keys::ANY, "Places the playhead at the snapped time, at the press. ⌘: not snapped.")
-        .when("The top 14 points of the ruler, right of the labels. With ⌃ alone and the Select tool the ruler's menu opens on release as well; with another tool only the menu acts"),
+        .when("The top 14 points of the ruler, right of the labels"),
     nothing(&[UPPER], Drag, OTHERS, Keys::ANY, "the upper half only places the playhead: no scrub and no range"),
     on(&[LOWER], Click, OTHERS, Keys::ANY, "Places the playhead at the snapped time, at the press. ⌘: not snapped.")
         .when("The lower 14 points, beside the range's band and flags"),

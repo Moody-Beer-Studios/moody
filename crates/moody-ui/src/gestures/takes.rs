@@ -48,10 +48,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TAKE_GAIN], Click, SEL, PLAIN.free(CTRL), "Selects the take alone when it was not selected; one of several selected leaves the selection as it is.")
         .cursor("ResizeVertical"),
     on(&[TAKE_GAIN], Click, SEL, Keys::held(ALT).free(CTRL), "Selects only this take, also when it was one of several selected."),
-    on(TAKE_BUT_GAIN, Click, SEL, Keys::held(CMD).free(ALT | SHIFT), "Toggles the take in the selection: added at the press, taken out on release when it was in it. ⇧ with ⌘ makes no difference, unlike on an item in a track's own row."),
-    on(&[TAKE_GAIN], Click, SEL, Keys::held(CMD).free(SHIFT), "Adds the take to the selection at the press. One that was in it stays in it, unlike on the body."),
-    on(&[TAKE_GAIN], Click, SEL, Keys::held(CMD | ALT).free(SHIFT), "Toggles the take in the selection, as on its body."),
-    on(TAKE, Click, SEL, Keys::held(SHIFT).free(ALT | CTRL), "Toggles the take in the selection at once, on the press. No drag can follow."),
+    on(TAKE, Click, SEL, Keys::held(CMD).free(ALT), "Toggles the take in the selection: added at the press, taken out on release when it was in it."),
+    on(TAKE, Click, SEL, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Toggles the take in the selection at once, on the press. No drag can follow."),
     nothing(TAKE, Click, BOTH, Keys::held(CTRL), "⌃ alone is a right click: the menu opens on release. With the Select tool the press has selected the take as a plain press does; the Draw tool does not act"),
     on(&[TAKE_BODY, TAKE_EDGE], Double, SEL, PLAIN.free(CMD | CTRL), "On a MIDI take, opens the Editor on it. On an audio take nothing more than the two clicks.")
         .when("Second click within 0.5 s on the same take"),

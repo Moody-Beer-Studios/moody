@@ -395,8 +395,13 @@ impl App {
         let snap = !mods.command;
         // The head.
         if layout.piano.is_some_and(|r| r.contains(p)) {
-            self.did(places::PIANO_BUTTON, Kind::Click);
-            return self.act("track.set_drum_map", json!({ "track": track, "map": "" }));
+            self.press_on(places::PIANO_BUTTON);
+            // As the Drum grid's button: not when it is what is shown.
+            if layout.drums {
+                self.does(Kind::Click);
+                self.act("track.set_drum_map", json!({ "track": track, "map": "" }));
+            }
+            return;
         }
         if layout.grid.is_some_and(|r| r.contains(p)) {
             self.press_on(places::GRID_BUTTON);
@@ -528,7 +533,9 @@ impl App {
         let selected = self.session.view().selection.notes.contains(&(id, n.index));
         let release = match (selected, mods.shift || mods.command) {
             (true, true) if mods.command => Release::Remove,
-            (true, _) => Release::Only,
+            // `⇧` adds and never takes out: one that is selected stays so, with the others.
+            (true, true) => Release::Keep,
+            (true, false) => Release::Only,
             (false, true) => {
                 self.session.view_mut().selection.notes.insert((id, n.index));
                 Release::Keep

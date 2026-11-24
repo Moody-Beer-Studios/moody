@@ -38,9 +38,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[POINT], Click, SEL, PLAIN.free(ALT), "Selects only this point, in every lane: at the press when it was not selected, on release when it was one of several.")
         .when("Within 6 points of it, the nearest; a point wins over the curve and over drawing with ⌥")
         .cursor("Grab"),
-    on(&[POINT], Click, SEL, Keys::held(CMD).free(ALT | SHIFT), "Toggles the point in the selection: added at the press, taken out on release when it was in it. ⇧ with ⌘ makes no difference."),
-    on(&[POINT], Click, SEL, Keys::held(SHIFT).free(ALT | CTRL), "Toggles the point in the selection at once, on the press. No drag can follow."),
-    nothing(ROW, Click, Tools::ANY, Keys::held(CTRL), "⌃ alone is a right click: the menu opens on release. With the Select tool the press has selected the point, or cleared the points, as a plain press does; no other tool acts"),
+    on(&[POINT], Click, SEL, Keys::held(CMD).free(ALT), "Toggles the point in the selection: added at the press, taken out on release when it was in it."),
+    on(&[POINT], Click, SEL, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Toggles the point in the selection at once, on the press. No drag can follow."),
     on(&[POINT], Drag, SEL, Keys::ANY, "Moves the point in time, snapped to the grid, and in value, which is written beside it; with several selected all of them, those of other lanes too, by the same time and the same part of their travel. One undo step; the moved points stay selected. ⌘: not snapped. ⇧: the value moves a tenth as far.")
         .when("Starts after 3 points. ⌘ and ⇧ are read every frame; ⇧ at the press toggles instead and no drag follows")
         .cursor("Grabbing"),

@@ -732,3 +732,19 @@ fn a_press_on_the_row_finds_the_piece_of_the_lane_that_is_heard_alone() {
     rig.drag(rig.at(1.0, 0, 0.5), rig.at(1.0, 0, 0.5) + vec2(0.0, 2.0), NONE);
     assert_eq!(rig.shape(0), before);
 }
+
+#[test]
+fn shift_wins_over_cmd_on_a_take_as_on_an_item_and_toggles_at_the_press() {
+    let mut rig = punched("shift-cmd-take");
+    let take = rig.lane_item(1).id;
+    rig.click(rig.at(8.0, 0, 0.5), NONE);
+    let at = rig.on_lane(2.0, 1, 0.6);
+    rig.press(at, SHIFT | CMD);
+    assert_eq!(rig.selected_items(), [take].into());
+    rig.release(at, SHIFT | CMD);
+    rig.wait(1.0);
+    // Taken out at the press, where ⌘ alone waits for the release.
+    rig.press(at, SHIFT | CMD);
+    assert_eq!(rig.selected(), 0);
+    rig.release(at, SHIFT | CMD);
+}

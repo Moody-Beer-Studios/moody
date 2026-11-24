@@ -62,8 +62,6 @@ pub(crate) struct Hand {
     on: Option<Place>,
     /// A gesture that is not in the table panics: the tests'. The app says it instead.
     pub(crate) strict: bool,
-    /// Every press must land on a place of the table, not only those of the zones done.
-    pub(crate) whole: bool,
 }
 
 /// The pointer as one part of the window has it in a frame.
@@ -101,7 +99,7 @@ impl Hand {
     /// Reads the frame's pointer. A press not yet let go keeps its holder.
     pub(crate) fn read(&mut self, ctx: &egui::Context) {
         let held = self.held.take();
-        let (mut claimed, strict, whole, on) = (std::mem::take(&mut self.claimed), self.strict, self.whole, self.on);
+        let (mut claimed, strict, on) = (std::mem::take(&mut self.claimed), self.strict, self.on);
         *self = ctx.input(|i| Hand {
             pos: i.pointer.hover_pos(),
             mods: i.modifiers,
@@ -125,7 +123,7 @@ impl Hand {
         // Let go last frame, or never seen to be: a press the window lost has no holder.
         self.held = held.filter(|_| self.down || self.released);
         claimed.retain(|(kind, _)| matches!(kind, Kind::Click | Kind::Double | Kind::Drag) && !self.pressed);
-        (self.claimed, self.strict, self.whole) = (claimed, strict, whole);
+        (self.claimed, self.strict) = (claimed, strict);
         self.on = on.filter(|_| !self.pressed);
     }
 
@@ -144,7 +142,7 @@ impl Hand {
 
     /// The part that took this frame's press, when no place was named for it.
     pub(crate) fn unplaced(&self) -> Option<Part> {
-        self.press.filter(|_| self.whole && self.on.is_none())
+        self.press.filter(|_| self.on.is_none())
     }
 
     pub(crate) fn on(&self) -> Option<Place> {

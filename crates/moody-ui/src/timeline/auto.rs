@@ -265,7 +265,7 @@ impl App {
     /// at once, `⌘` after the press (it may become a drag, where `⌘` suspends snap).
     fn press_auto_point(&mut self, id: AutoId, lane: &AutoLane, n: usize, p: Pos2, mods: egui::Modifiers) {
         let mut chosen = self.auto_selected(id);
-        if mods.shift && !mods.command {
+        if mods.shift {
             self.does(Kind::Click);
             if !chosen.remove(&n) {
                 chosen.insert(n);

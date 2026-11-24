@@ -405,8 +405,17 @@ impl App {
         if pressed {
             self.ctrl_press = ctrl_only.then(|| hover.unwrap_or_default());
         }
-        // With a tool that acts at the press, a `⌃`-click would act: it only opens the menu.
-        let pressed = pressed && !(ctrl_only && self.tool != crate::app::SELECT);
+        // A `⌃`-press can only become a `⌃`-click, which opens the menu as a right click
+        // does, or a `⌃`-drag. So it reaches only where a drag means something, with the
+        // Select tool in the lanes outside the automation rows (an item or a take slips, a
+        // band is drawn): nowhere else does a button run, a grip take hold or a tool act.
+        let reaches =
+            |app: &App, p: Pos2| app.tool == crate::app::SELECT && lanes.contains(p) && app.auto_row_at(lanes, p).is_none();
+        let swallowed = ctrl_only && pointer.press().is_some_and(|p| !reaches(self, p));
+        if swallowed {
+            self.press_on(crate::gestures::overlays::CTRL_PRESS);
+        }
+        let pressed = pressed && !swallowed && !(ctrl_only && self.tool != crate::app::SELECT);
         self.window = rect;
         let turned = self.turned(&pointer);
         let rows = self.rows();

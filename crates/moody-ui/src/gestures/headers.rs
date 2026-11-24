@@ -30,11 +30,11 @@ pub(crate) const INPUT_BESIDE: Place = Place(Z, "Beside the open input menu");
 const BODY: &[Place] = &[BACKGROUND, NAME];
 /// What acts at the press and is not dragged.
 const BUTTONS: &[Place] = &[AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FORMAT, AUTO_MODE];
-/// Where `⌘` and `⇧` work on the selection of tracks, and `⌃` alone is a right click.
+/// Where `⌘` and `⇧` work on the selection of tracks. A `⌃`-press alone reaches no header (`overlays::CTRL_PRESS`).
 const SELECTS: &[Place] = &[BACKGROUND, NAME, AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FORMAT, AUTO_MODE];
 
 const ANY: Tools = Tools::ANY;
-/// No `⌘` and no `⇧`; `⌃` alone has a line of its own.
+/// No `⌘` and no `⇧`.
 const PLAIN: Keys = Keys::PLAIN.free(ALT | CTRL);
 
 pub(crate) const LINES: &[Gesture] = &[
@@ -43,7 +43,6 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Anything in the header that is not a control: the colour bar, the indent, the meter, the empty room, the name"),
     on(SELECTS, Click, ANY, Keys::held(CMD).free(SHIFT | ALT), "Toggles that track in the selection of tracks, at the press, and makes it the anchor. A button under the pointer does not run, and no drag follows."),
     on(SELECTS, Click, ANY, Keys::held(SHIFT).free(ALT | CTRL), "Adds the rows from the anchor (the track last clicked plain or with ⌘) to this one to the selection, at the press. A button under the pointer does not run, and no drag follows."),
-    nothing(SELECTS, Click, ANY, Keys::held(CTRL), "⌃ alone is a right click: the menu opens on release, no button runs and nothing is grabbed"),
     on(&[NAME], Double, ANY, Keys::ANY, "Opens the name for editing in place, all of it selected.")
         .when("Two clicks on the name of one track within 0.5 s, both pressed plain and let go without a drag; they are counted when let go. A press anywhere outside the name being edited keeps what was typed, and then does what it does anyway"),
     nothing(&[NAME_FIELD], Click, ANY, Keys::ANY, "a press in the name being edited, a track's or a take's, is left to the text and does nothing"),
@@ -89,7 +88,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("ResizeHorizontal"),
     // A folder's triangle.
     on(&[TRIANGLE], Click, ANY, Keys::ANY, "Folds or unfolds the folder, at the press; the selection stays.")
-        .when("On a track with tracks inside it; it wins over the name and the header's drag, and loses to the lower edge. With ⌃ alone and the Select tool it folds and the menu opens on release as well; with another tool only the menu opens"),
+        .when("On a track with tracks inside it; it wins over the name and the header's drag, and loses to the lower edge"),
     on(&[TRIANGLE], Escape, ANY, Keys::ANY, "What Escape does with no button down: deselects all, or clears the range when nothing is selected."),
     // The lower edge.
     on(&[GRIP], Drag, ANY, Keys::ANY, "Sets that track's own height, 24 to 520 points, or the height of all selected tracks when it is one of them; within 2 points of the common height it lands on it. No undo step: it is the view's.")
@@ -105,7 +104,7 @@ pub(crate) const LINES: &[Gesture] = &[
     nothing(&[BELOW], Drag, ANY, Keys::ANY, "nothing is there to take hold of"),
     on(&[BELOW, FOOT], Escape, ANY, Keys::ANY, "What Escape does with no button down: deselects all, or clears the range when nothing is selected."),
     on(&[FOOT], Click, ANY, Keys::ANY, "Shows every hidden track again, at the press.")
-        .when("A bar pinned under the headers while tracks are hidden or a visibility set is shown; it takes every press on it, and with no track hidden the press does nothing. With ⌃ alone and the Select tool the tracks are shown and the foot's menu opens on release as well"),
+        .when("A bar pinned under the headers while tracks are hidden or a visibility set is shown; it takes every press on it, and with no track hidden the press does nothing"),
     on(&[FOOT], Hover, ANY, Keys::ANY, "The foot lights up, and 'Show all' with it.")
         .when("While tracks are hidden"),
 ];

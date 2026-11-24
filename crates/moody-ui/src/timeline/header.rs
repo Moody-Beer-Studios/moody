@@ -469,29 +469,10 @@ impl App {
         if !(p.x < f.lanes.left() && p.y >= f.lanes.top()) {
             return false;
         }
-        // A `⌃`-press here can only become a `⌃`-click, which opens the menu as a right
-        // click does: no button runs and nothing is selected or grabbed by it.
-        let m = f.mods;
-        if m.ctrl && !m.mac_cmd && !m.shift && !m.alt {
-            if let Some(place) = self.own_header_place(f, p) {
-                self.press_on(place);
-            }
-            return true;
-        }
         if !self.press_take_header(p, f.lanes, f.now) {
             self.press_track_header(f, p);
         }
         true
-    }
-
-    /// The place of the table at `p` on a track's own header or under the last of them.
-    /// None on what is not this zone's: a take's row, the takes control, an automation row.
-    fn own_header_place(&self, f: &Frame, p: Pos2) -> Option<Place> {
-        let Some(spot) = self.spot(p.y - f.lanes.top() + self.scroll_y) else {
-            return (self.row_at_y(f.lanes, p.y) >= f.rows.len()).then_some(headers::BELOW);
-        };
-        let head = self.header_at(f.lanes, spot.row).filter(|_| spot.lane.is_none())?;
-        (!head.takes.is_some_and(|r| r.contains(p))).then(|| head.place_at(p))
     }
 
     /// A press on a track's header: its buttons, its input, and the selection of tracks;

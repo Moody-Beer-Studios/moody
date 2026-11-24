@@ -328,7 +328,7 @@ impl App {
         let Some(found) = self.session.project().item(id) else { return false };
         let (track, orig) = (found.track.id, Box::new(found.item.clone()));
         self.press_on(take_place(zone.map(|(_, zone)| zone)));
-        if mods.shift && !mods.command {
+        if mods.shift {
             self.does(Kind::Click);
         }
         // Where a swipe would begin, should the drag turn out to be one.
@@ -340,7 +340,7 @@ impl App {
         let selection = &mut self.session.view_mut().selection;
         // `⇧` takes a take in or out at once; `⌘` does after the press, since it may become
         // a drag, in which `⌘` suspends snap.
-        if mods.shift && !mods.command {
+        if mods.shift {
             if !selection.items.remove(&id) {
                 selection.items.insert(id);
             }

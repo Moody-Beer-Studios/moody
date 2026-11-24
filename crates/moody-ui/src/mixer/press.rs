@@ -489,8 +489,9 @@ impl App {
         Some(FxDrop { chain: strip.track, place })
     }
 
-    fn mixer_release(&mut self, at: Option<Pos2>) {
-        // A control let go: a lane it wrote in touch goes back to its curve.
+    /// The control held is let go, by the button or by Escape: a lane it wrote in touch
+    /// goes back to its curve.
+    pub(crate) fn mixer_let_go(&mut self) {
         let held = match &self.mixer.press {
             MixPress::Fader { track, .. } => Some((crate::automation::owner(*track), AutoTarget::Gain)),
             MixPress::Pan { track, .. } => Some((AutoOwner::Track(*track), AutoTarget::Pan)),
@@ -506,6 +507,10 @@ impl App {
         if let Some((owner, target)) = held {
             self.let_go(owner, &target);
         }
+    }
+
+    fn mixer_release(&mut self, at: Option<Pos2>) {
+        self.mixer_let_go();
         match std::mem::replace(&mut self.mixer.press, MixPress::None) {
             MixPress::Plus { action, given, rect } => {
                 if at.is_some_and(|p| rect.contains(p)) {

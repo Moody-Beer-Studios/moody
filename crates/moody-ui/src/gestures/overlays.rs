@@ -6,7 +6,7 @@
 //! palette, and *Open…* is the system's chooser.
 
 use super::Kind::{Click, Escape, Hover, Right, Wheel};
-use super::{Gesture, Keys, Place, Tools, Zone, nothing, on};
+use super::{CTRL, Gesture, Keys, Place, Tools, Zone, nothing, on};
 
 const ANY: Tools = Tools::ANY;
 
@@ -49,6 +49,7 @@ pub(crate) const ON_AUTOMATION: Place = Place(X, "Automation row");
 pub(crate) const ON_FOOT: Place = Place(X, "Foot of the track list");
 pub(crate) const ON_NOTHING: Place = Place(X, "Timeline where nothing has a menu");
 pub(crate) const MENU_LINE: Place = Place(X, "Line of the open menu");
+pub(crate) const CTRL_PRESS: Place = Place(X, "A ⌃-press in the timeline, outside items, takes and empty lane");
 pub(crate) const MENU_REST: Place = Place(X, "Greyed line, separator or rim of the open menu");
 pub(crate) const MENU_BESIDE: Place = Place(X, "Beside the open menu");
 
@@ -166,6 +167,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[MENU_LINE], Click, ANY, Keys::ANY, "Runs the line's action on what the menu was opened on and closes the menu. On the press."),
     on(&[MENU_LINE], Right, ANY, Keys::ANY, "As a click: runs the line and closes the menu."),
     on(&[MENU_LINE], Hover, ANY, Keys::ANY, "The line under the pointer lights when the pointer moves."),
+    nothing(&[CTRL_PRESS], Click, ANY, Keys::held(CTRL), "⌃ alone is a right click: the menu of what is under the pointer opens on release, and until then no button runs, no grip takes hold and no tool acts. Only an item, a take and empty lane space take a ⌃-press themselves, with the Select tool, since a ⌃-drag slips or draws a band there"),
     nothing(&[MENU_REST], Click, ANY, Keys::ANY, "a line that cannot be used now does nothing, and the menu stays open"),
     nothing(&[MENU_REST], Right, ANY, Keys::ANY, "as with the left button"),
     on(&[MENU_BESIDE], Click, ANY, Keys::ANY, "Closes the menu. The press goes no further: nothing under it reacts."),

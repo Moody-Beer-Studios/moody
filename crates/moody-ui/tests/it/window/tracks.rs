@@ -852,3 +852,19 @@ fn a_double_click_on_a_track_or_two_clicks_apart_adds_none() {
     rig.click(rig.empty_lanes(), NONE);
     assert_eq!(below_names(&rig, test), ["Kick"]);
 }
+
+#[test]
+fn a_ctrl_click_on_a_fold_triangle_opens_the_menu_and_folds_nothing() {
+    let mut rig = Rig::with_tracks("folder-ctrl-click", &["a", "b"]);
+    let ids = rig.track_ids();
+    rig.drag(rig.header(1, 0.5), rig.header(0, 0.5), NONE);
+    assert_eq!(rig.parent_of(ids[1]), Parent::Track(ids[0]));
+    rig.click(rig.triangle(0), CTRL);
+    assert!(rig.app.session().view().folded.is_empty(), "the press was not the triangle's");
+    assert!(!rig.menu_ids().is_empty(), "it is a right click: the track's menu is open");
+    rig.key(Key::Escape, NONE);
+    // The lower edge of a header is not taken hold of either.
+    let h = rig.head(0).rect.height();
+    rig.drag(rig.grip(0), rig.grip(0) + vec2(0.0, 30.0), CTRL);
+    assert_eq!(rig.head(0).rect.height(), h);
+}

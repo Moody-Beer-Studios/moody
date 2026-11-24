@@ -623,3 +623,17 @@ fn a_double_click_on_the_level_handle_puts_every_selected_item_back_to_zero() {
     assert_eq!(rig.items(0)[0].gain_db, 0.0);
     assert!((rig.items(1)[0].gain_db + 3.0).abs() < 1e-6);
 }
+
+#[test]
+fn cmd_click_on_the_level_handle_takes_a_selected_item_out_as_on_its_body() {
+    let mut rig = Rig::new("level-cmd-click");
+    rig.key(Key::A, CMD);
+    assert_eq!(rig.selected(), 2);
+    let top = rig.at(2.0, 0, 0.0) + vec2(0.0, 6.0);
+    rig.click(top, CMD);
+    assert_eq!(rig.selected(), 1);
+    rig.wait(1.0);
+    rig.click(top, CMD);
+    assert_eq!(rig.selected(), 2);
+    assert_eq!(rig.items(0)[0].gain_db, 0.0, "no level was changed");
+}

@@ -664,3 +664,20 @@ fn escape_during_a_fader_drag_puts_the_gain_back_with_no_undo_step() {
     rig.right_click(rig.master().name.center(), NONE);
     assert_eq!(rig.menu_ids(), ["master.set_gain", "fx.add", "track.set_output"]);
 }
+
+#[test]
+fn escape_during_a_drag_of_the_monitor_fader_puts_the_level_back() {
+    let mut rig = Rig::new("mixer-monitor-escape");
+    rig.open_mixer();
+    let at = rig.mixer().monitor.fader.center();
+    let before = rig.app.monitor_state().0;
+    rig.press(at, NONE);
+    rig.move_to(at + vec2(0.0, 20.0), NONE);
+    assert!(rig.app.monitor_state().0 < before, "the drag is heard as it goes");
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.monitor_state().0, before);
+    // The button is still down: the drag does not start again.
+    rig.move_to(at + vec2(0.0, 30.0), NONE);
+    rig.release(at + vec2(0.0, 30.0), NONE);
+    assert_eq!(rig.app.monitor_state().0, before);
+}

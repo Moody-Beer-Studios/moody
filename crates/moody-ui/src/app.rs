@@ -2144,6 +2144,7 @@ impl App {
             }
             self.session.cancel_preview();
             self.press = Press::None;
+            self.mixer_let_go();
             self.mixer.press = crate::mixer::MixPress::None;
             self.editor_escape();
         } else if self.zone_grip_escape() || self.arrangement_escape() || self.mixer_escape() || self.editor_escape() {

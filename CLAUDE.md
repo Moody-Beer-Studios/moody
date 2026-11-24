@@ -19,8 +19,10 @@ hand: `tools/gestures.sh` writes the export and `target/tmp/gestures/artifact.ht
 published to the artifact; the comment at the top of the export then gets the new version
 and date. The design page's section `interactions` has what follows from the list.
 
-- Never edit the export by hand: a change goes to the artifact, then is exported. The comment
-  at the top of the export says which version it is and when it was taken.
+- Never edit an export by hand. A change to the design page goes to its artifact, then is
+  exported; a change to the gesture list goes to the table in the code, then
+  `tools/gestures.sh` writes it. The comment at the top of each export says which version
+  it is and when it was taken.
 - Export and commit after each significant change to the page (a new section, a decision that
   changes one), not on every small iteration. The commit message names the sections that changed.
 - A brief for an agent that builds part of the window names the section by its id
@@ -91,7 +93,8 @@ one press and a gesture cannot get a second meaning unnoticed:
   (`press_on`) and says what the press turned out to be (`does(Kind::Click | Double | Drag)`);
   a right click, the wheel and a drop are said with `did(place, kind)`. The line for the
   tool held and the keys down is looked up, and a gesture with no line, or with a line that
-  says nothing happens there, is refused: a panic in the rig, a message in the app.
+  says nothing happens there, is refused: a panic in the rig, a message in the app. So is a
+  press that a part took and that named no place.
 
 To add a gesture or change what one does:
 
@@ -102,6 +105,12 @@ To add a gesture or change what one does:
 2. Then the handler: `press_on` where the press is taken, `does` or `did` just before it acts.
 3. `tools/gestures.sh` writes the list from the table; publish it and commit the export
    with the change.
+4. Where the change touches what the design page's section `interactions` concludes (what a
+   key means, where two meanings meet, what is free), change that section too.
+
+A `⌃`-press alone is a right click: in the timeline it reaches only an item, a take and
+empty lane space with the Select tool (where a `⌃`-drag means something); everywhere else
+it is swallowed in `begin_frame` and only opens the menu on release.
 
 ## Look at what you change in the window
 

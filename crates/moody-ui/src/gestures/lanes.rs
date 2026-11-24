@@ -53,8 +53,7 @@ pub(crate) const LINES: &[Gesture] = &[
         .cursor("Grab on the body, ResizeHorizontal on an edge, Crosshair on a fade corner"),
     on(&[GAIN], Click, SEL, PLAIN.free(ALT), "Selects the item alone when it was not selected; one of several selected leaves the selection as it is.")
         .cursor("ResizeVertical"),
-    on(ITEM_BUT_GAIN, Click, SEL, Keys::held(CMD).free(ALT), "Toggles the item in the selection: added at the press, taken out on release when it was in it."),
-    on(&[GAIN], Click, SEL, Keys::held(CMD).free(ALT), "Adds the item to the selection at the press. One that was in it stays in it, unlike on the body."),
+    on(ITEM, Click, SEL, Keys::held(CMD).free(ALT), "Toggles the item in the selection: added at the press, taken out on release when it was in it."),
     on(ITEM, Click, SEL, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Toggles the item in the selection at once, on the press. No drag can follow."),
     nothing(ITEM, Click, Tools::ANY, Keys::held(CTRL), "⌃ alone is a right click: the menu opens on release, and no tool acts"),
     on(&[ITEM_BODY, ITEM_EDGE], Double, SEL, PLAIN.free(CMD), "On a MIDI item, opens the Editor on it. On an audio item nothing more than the two clicks.")

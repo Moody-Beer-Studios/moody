@@ -703,6 +703,7 @@ impl App {
     /// Escape: ends a drag in the mixer as it began, or closes the open parameters.
     /// Returns whether it did either.
     pub(crate) fn mixer_escape(&mut self) -> bool {
+        self.mixer_let_go();
         match std::mem::replace(&mut self.mixer.press, MixPress::None) {
             MixPress::None => {
                 let open = self.mixer.open_fx.is_some();
@@ -713,6 +714,11 @@ impl App {
                 if value != orig {
                     self.plugins.set_param(fx, id, orig);
                 }
+                true
+            }
+            // The monitor's level is this machine's and has no preview to take back.
+            MixPress::Monitor { orig, .. } => {
+                self.set_monitor(|m| m.level_db = orig, false);
                 true
             }
             _ => {

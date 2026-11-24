@@ -103,7 +103,7 @@ const WITH_ALT: Keys = Keys::held(ALT).free(CMD | SHIFT | CTRL);
 
 const AS_NO_BUTTON: &str = "Nothing is held there: it does what Escape does with no button down (deselects all items and tracks, or clears the time range when none is selected).";
 const SELECT_ONE: &str = "Selects the note alone and sounds it through the track's instrument: at the press when it was not selected, on release when it was one of several.";
-const SELECT_ADD: &str = "Adds the note to the selection at the press and sounds it. On one that was selected it selects that note alone, on release: ⇧ never takes one out.";
+const SELECT_ADD: &str = "Adds the note to the selection at the press and sounds it. One that was selected stays selected with the others: ⇧ never takes one out.";
 const SELECT_TOGGLE: &str = "Toggles the note in the selection and sounds it: added at the press, taken out on release when it was in it. With ⇧ as well it is the same.";
 const SELECT_ROW: &str = "Selects every note of that pitch from this one to the item's end.";
 const MOVE: &str = "Moves the selected notes in time, on the Editor's grid, and in pitch by the rows crossed, heard at each new pitch, as one undo step; a label says the row and the position. Near the sides of the notes the view scrolls along. ⌘: not snapped, read every frame.";
@@ -123,7 +123,8 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("The head beside its buttons, the gaps between the parts, a row of keys that is not there, and the whole Editor while it shows no item"),
     nothing(&[REST], Drag, Tools::ANY, Keys::ANY, "nothing is there to take"),
     // The head's buttons.
-    on(&[PIANO_BUTTON], Click, Tools::ANY, Keys::ANY, "Clears the track's drum map, on the press: the Editor shows the piano roll."),
+    on(&[PIANO_BUTTON], Click, Tools::ANY, Keys::ANY, "Clears the track's drum map, on the press: the Editor shows the piano roll.")
+        .when("While the drum grid is shown; on the piano roll the button does nothing"),
     on(&[GRID_BUTTON], Click, Tools::ANY, Keys::ANY, "Sets the track's drum map to General MIDI, on the press, and shows the drum grid from its first row.")
         .when("Not while the drum grid is shown: the press then does nothing"),
     on(&[MAP_BUTTON], Click, Tools::ANY, Keys::ANY, "Sets the track's drum map to that map, on the press.")

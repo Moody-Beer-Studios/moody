@@ -254,7 +254,7 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[PLUGIN_ROW], Escape, T, ANY, "Puts the parameter back to its value at the press, and ends the drag."),
     on(&[FX_NAME], Escape, T, ANY, "Ends the drag: the fx stays where it is, and letting go opens nothing."),
     on(CHOOSERS, Escape, T, ANY, "Takes the press back: letting go over the row opens nothing."),
-    on(&[MONITOR_FADER], Escape, T, ANY, "Ends the drag where it is: the monitor level stays as dragged and is not written to this machine's settings until it is next changed."),
+    on(&[MONITOR_FADER], Escape, T, ANY, "Takes the drag back: the monitor level is what it was at the press."),
     on(&[LEVEL], Escape, T, ANY, "Leaves the typing the press began: the level is what it was."),
     on(&[FILTER], Escape, T, ANY, "Leaves the filter the press began typing in, keeping its text."),
     on(OVER, Escape, T, ANY, "As Escape with no button down, since the press is over: closes the detail column when an fx is open in it; else deselects all, or clears the range when nothing is selected."),

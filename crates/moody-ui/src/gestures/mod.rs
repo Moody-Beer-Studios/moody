@@ -11,6 +11,14 @@
 //! - One press is one gesture of a kind: a second place that claims the click, the drag or
 //!   the double click of the press another place has claimed is refused as well.
 //!
+//! - Every press that a part of the window takes lands on a place of the table, be it one
+//!   where nothing happens (`App::press_is_placed`).
+//!
+//! What it does not hold: a line is looked up with the keys down when the handler says the
+//! gesture, and some handlers read a key at the press (`⌥` for a copy). A key let go in
+//! between finds the plain line while the copy goes on: nothing is refused, the wrong line
+//! is named. And what a line says it does is written by hand.
+//!
 //! Which part of the window a press goes to at all is `pointer.rs`. The lines are in a file
 //! per zone; `docs/design/pointer-gestures.html` is written from them (`tools/gestures.sh`).
 
@@ -423,7 +431,6 @@ impl App {
     /// Gestures that are not in the table fail from here on: the tests'.
     pub fn strict_gestures(&mut self) {
         self.hand.strict = true;
-        self.hand.whole = true;
     }
 }
 
