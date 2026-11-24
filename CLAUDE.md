@@ -3,6 +3,31 @@
 A DAW in Rust. The design is in `docs/` (SPEC, DESIGN, ARCHITECTURE, ROADMAP). The window
 is egui (eframe), drawn almost entirely by hand with a painter in `crates/moody-ui`.
 
+## The design page
+
+How the window looks and behaves is designed in an artifact, "Moody Window Layout"
+(https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x): written sections around a live mock of
+the window. It is the source of truth and the place to iterate. `docs/design/window-layout.html`
+is an export of it, for agents that build from a file.
+
+Every pointer gesture the app answers to is listed in a second artifact, "Moody Pointer
+Gestures" (https://claude.ai/artifact/4Dz4LKhwtcPTJpy73EbfaQ), exported to
+`docs/design/pointer-gestures.html`: one line per place, tool, gesture and modifier, with the
+code that handles it and the nearest test. The design page's section `interactions` has what
+follows from it. A change to what a gesture does updates its line there; the same rules hold.
+
+- Never edit the export by hand: a change goes to the artifact, then is exported. The comment
+  at the top of the export says which version it is and when it was taken.
+- Export when a section is settled and about to be built, not on every iteration. The commit
+  message names the sections that changed.
+- A brief for an agent that builds part of the window names the section by its id
+  (`<section id="takes">`) and the commit of the export. The agent reads that section, not
+  the whole file: most of the 440 KB is the mock's script. A section ends with "In the code" (the
+  files and constants its numbers come from) and, for a proposal, "To build" (actions, what
+  the rig should assert, the mock's state that shows it).
+- Each section says what is "as built" and what is a "proposal". Where an "as built" part and
+  the app disagree, say so in the report instead of picking one.
+
 ## Tests
 
 `tools/check.sh` runs what runs before every commit: `cargo fmt --all --check`, `cargo test
