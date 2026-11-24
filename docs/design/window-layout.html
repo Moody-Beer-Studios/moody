@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 48 on 2026-11-24.
+  Exported from Version 50 on 2026-11-24.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -711,7 +711,7 @@ td.k { white-space: nowrap; }
             <tr><td>Left zone: inspector, track list, hiding, global lanes</td><td class="k"><a href="#hiding"><code>#hiding</code></a></td><td><span class="tag new">proposal on what is built</span></td></tr>
             <tr><td>Mixer: strips, Path, detail column</td><td class="k"><a href="#mixer"><code>#mixer</code></a></td><td><span class="tag built">as built; Path's two buttons proposed</span></td></tr>
             <tr><td>Plug-in and built-in windows</td><td class="k"><a href="#plugins"><code>#plugins</code></a></td><td><span class="tag new">proposal</span></td></tr>
-            <tr><td>Status line</td><td class="k"><a href="#status"><code>#status</code></a></td><td><span class="tag new">proposal; the load and the level keep their width as built</span></td></tr>
+            <tr><td>Status line</td><td class="k"><a href="#status"><code>#status</code></a></td><td><span class="tag new">proposal; the load and the level keep their width, and the two panel buttons, as built</span></td></tr>
             <tr><td>Items, their zones, the nine tools</td><td class="k"><a href="#items"><code>#items</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Take lanes and comping</td><td class="k"><a href="#takes"><code>#takes</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Automation rows: adding, gestures, modes</td><td class="k"><a href="#automation"><code>#automation</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -719,7 +719,7 @@ td.k { white-space: nowrap; }
             <tr><td>Ruler, range, markers, Sections, Signature, Key, Tempo</td><td class="k"><a href="#ruler"><code>#ruler</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Zoom, scroll, following, the playhead by keys</td><td class="k"><a href="#navigation"><code>#navigation</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Recording, pre-roll, capture</td><td class="k"><a href="#recording"><code>#recording</code></a></td><td><span class="tag built">as built</span></td></tr>
-            <tr><td>Panels, docks and windows</td><td class="k"><a href="#lower"><code>#lower</code></a></td><td><span class="tag new">six panels as built; docks and windows proposed</span></td></tr>
+            <tr><td>Panels, docks and windows</td><td class="k"><a href="#lower"><code>#lower</code></a></td><td><span class="tag new">six panels, the first line of the mixer and the Editor and the status line's two buttons as built; docks and windows proposed</span></td></tr>
             <tr><td>Editor: piano roll, drum grid, velocity</td><td class="k"><a href="#editor"><code>#editor</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Arrangements</td><td class="k"><a href="#arrangements"><code>#arrangements</code></a></td><td><span class="tag built">as built; window and chip proposed</span></td></tr>
             <tr><td>Comments: conversations on items, tracks, sections and bars</td><td class="k"><a href="#comments"><code>#comments</code></a></td><td><span class="tag new">proposal</span></td></tr>
@@ -912,7 +912,7 @@ td.k { white-space: nowrap; }
         </ul></div>
         <div class="here build"><b>To build</b><ul>
           <li><b>Built:</b> the action <code>view.mixer_shows</code> with <i>shown</i> and <i>path</i>, in the palette and the View menu and kept in the view file; the strips of the path in track order, hidden tracks too, each extra one tagged <i>folder</i> or <i>send</i>; the line that says to select a track when none is.</li>
-          <li><b>Still to build:</b> the two buttons, which wait for the first line of the panel (<a href="#lower">Panels</a>); the master's strip only when something on the path reaches it (it is always there now); Path in a layout. <i>Show its path in the mixer</i> is built as a line of a track's and a strip's menu (<code>view.show_path</code>), in the View menu too.</li>
+          <li><b>Still to build:</b> the master's strip only when something on the path reaches it (it is always there now); Path in a layout. The two buttons are built, <i>Shown</i> and <i>Path</i> at the start of the mixer's line (<a href="#lower">Panels</a>), which also says whose path it is. <i>Show its path in the mixer</i> is built as a line of a track's and a strip's menu (<code>view.show_path</code>), in the View menu too.</li>
           <li>The rig asserts (<code>window::mixer::path_shows…</code>): with Guitar Left selected and Path chosen, the strips are Guitars, Guitar Left, the track it sends to and Master, in that order; selecting a strip in Path leaves the strips as they are.</li>
           <li>In the mock: the chip <i>Mixer: path of Guitar Left</i>.</li>
         </ul></div>
@@ -975,6 +975,7 @@ td.k { white-space: nowrap; }
         </ul>
         <div class="here build"><b>In the code</b><ul>
           <li><code>moody-ui/src/app.rs</code>, the status line: the load is written as <code>{:.0}%</code> and the input's level as <code>{:.0} dB</code>, in a monospaced font, each padded to the room of its longest value (<code>load_text</code>, <code>level_text</code>: <code>100%</code>, <code>-100 dB</code>). So as built 9% becoming 10% moves no piece. A unit test holds that the texts are as long at 3% and at 100%; the rig cannot set the load, so the pieces' rects are not asserted there.</li>
+          <li><b>Built:</b> the panels' buttons, <i>Mixer</i> and <i>Editor</i> by name at the left end, lit while shown, acting on the press (<code>status_line</code>; the rig finds them as <code>layout().status_mixer</code> and <code>status_editor</code>). No dot yet, since no panel lives in a window.</li>
           <li>Still as built otherwise: the standing pieces follow the message from the left, so a longer message does move them, and the last undo step's name has no fixed width.</li>
         </ul></div>
       </div>
@@ -1272,7 +1273,7 @@ td.k { white-space: nowrap; }
     </section>
 
     <section class="sec" id="lower">
-      <header><span class="eyebrow">15 · Panels, docks and windows</span><h2>Two panels, one dock, and tasks in windows of their own</h2><p>Today six panels take turns in the zone under the timeline. This sorts them by what they are and lets each go where it is useful.</p><span class="tag built">six panels in one zone: as built</span> <span class="tag new">docks and windows: proposal</span></header>
+      <header><span class="eyebrow">15 · Panels, docks and windows</span><h2>Two panels, one dock, and tasks in windows of their own</h2><p>Today six panels take turns in the zone under the timeline. This sorts them by what they are and lets each go where it is useful.</p><span class="tag built">six panels in one zone: as built</span> <span class="tag built">the first line, without the window button, and the two buttons in the status line: as built</span> <span class="tag new">docks and windows: proposal</span></header>
       <div class="body">
         <h3>As built</h3>
         <div class="tbl"><table>
@@ -1287,9 +1288,10 @@ td.k { white-space: nowrap; }
           </tbody>
         </table></div>
         <ul>
-          <li>The six share one zone, one at a time. Nothing in the window lists them: there is no tab strip and no button, only the keys, the menu bar and the palette.</li>
-          <li>A panel's key closes it again. The top 5 points of the zone are the resize grip: drag it, double click for the zone's own height (360), <kbd>Esc</kbd> undoes the drag. The timeline keeps 300 points, unless the window is too short for the zone's least height as well.</li>
-          <li>Small buttons differ from panel to panel: 18 points high in the Editor's line (which is 20), in Render's settings and in the Arrangement's line, 16 in the Click panel.</li>
+          <li>The six share one zone, one at a time. The status line starts with two buttons, <i>Mixer</i> and <i>Editor</i>, lit while their panel is shown: a press shows the panel, puts it in place of the other, or hides it. The other four are reached by the keys, the menu bar and the palette.</li>
+          <li><b>The mixer and the Editor have a first line</b>, 20 points high, with no title. The mixer's holds <i>Shown</i> and <i>Path</i> and, in Path, whose path it is. The Editor's says the item, its view and its buttons, or what to do when no MIDI item is selected. Both end in a cross that hides the panel. The button into a window of its own is not there yet, and a right click on the line does nothing.</li>
+          <li>A panel's key closes it again. The top 5 points of the zone are the resize grip: drag it, double click for the zone's own height (384: the 360 it had, and the line), <kbd>Esc</kbd> undoes the drag. The timeline keeps 300 points, unless the window is too short for the zone's least height as well.</li>
+          <li>Small buttons are one widget, 18 points high and accent when on, in the status line and in every panel but Media files, whose two buttons are as high but have a third, greyed state of their own.</li>
           <li><b>The mixer has a monitor strip</b> right of the master: Dim, Mono, Swap and Mute, and monitor fx. It changes what you hear and never what is rendered.</li>
           <li>A slot whose plug-in is missing is marked on its strip; the project still opens and plays without it.</li>
         </ul>
@@ -1345,11 +1347,11 @@ td.k { white-space: nowrap; }
           <li>In the mock a window of its own is drawn over the main window and dragged by its title bar. It stands for a window anywhere; it cannot be resized here, and the line cannot be dragged out.</li>
         </ul></div>
         <div class="here build"><b>In the code</b> (<code>crates/moody-ui/src/</code>)<ul>
-          <li><code>panel.rs</code>: <code>LOWER_H</code> 360, <code>GRIP_H</code> 5, <code>KEEP_TIMELINE</code> 300, <code>SETTING_H</code> 18. <code>mixer/mod.rs</code>: <code>MIN_LOWER_H</code>. <code>editor/mod.rs</code>: <code>HEAD_H</code> 20. <code>arrpanel.rs</code>: <code>TOP_H</code> 18. <code>clickedit.rs</code>: <code>BUTTON_H</code> 16.</li>
+          <li><code>panel.rs</code>: <code>LOWER_H</code> 384, <code>GRIP_H</code> 5, <code>KEEP_TIMELINE</code> 300, <code>BUTTON_H</code> 18 and <code>small_button</code>, <code>LINE_H</code> 20 with <code>line</code>, <code>close_rect</code> and <code>press_panel_close</code>. <code>mixer/mod.rs</code>: <code>MIN_LOWER_H</code>, <code>ABOVE</code> (the line over the strips); <code>mixer/layout.rs</code>: the line's rects. <code>editor/mod.rs</code>: <code>HEAD_H</code>, the line's. <code>arrpanel.rs</code>: <code>TOP_H</code> 18. <code>app.rs</code>, <code>status_line</code>: the two buttons.</li>
         </ul></div>
         <div class="here build"><b>To build</b>, each step useful alone<ul>
-          <li>One small-button widget, 18 high, used by every panel's line.</li>
-          <li>The first line of every panel; then the two buttons in the status line.</li>
+          <li><b>Built:</b> one small-button widget, 18 high, used by every panel's line.</li>
+          <li><b>Built</b> (<code>window::mixer::the_mixers_line…</code>): the first line of the mixer and of the Editor, and the two buttons in the status line. <b>Still to build</b> in the line: the button into a window of its own, which waits for the step below, and the right click that lists the two panels. The buttons carry their names, not icons, and no dot yet for a panel in a window.</li>
           <li>The Arrangement as a viewport of its own, drawn as a column: the tabs, what plays, the sections, the five buttons.</li>
           <li>The click's bars as a view of the Editor. Render and Media files as viewports.</li>
           <li>A panel in a viewport of its own: <code>view.undock_panel</code>, <code>view.dock_panel</code>. The rig needs a way to name the window a pointer is in.</li>
