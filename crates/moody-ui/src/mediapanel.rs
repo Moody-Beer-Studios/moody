@@ -460,18 +460,18 @@ impl App {
     pub(crate) fn media_panel(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
         self.media_pointer(ui, zone);
         let layout = self.media_layout_in(zone);
-        let hovering = ui.input(|i| !i.raw.hovered_files.is_empty());
+        let hovering = !self.hand.files_over().is_empty();
         self.draw_media(painter, &layout, hovering);
     }
 
     fn media_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let pointer = self.pointer_in(ui, zone);
+        let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
         let over = pointer.over;
-        let (events, dropped) = ui.input(|i| (i.events.clone(), i.raw.dropped_files.clone()));
+        let events = self.turned(&pointer);
         let layout = self.media_layout_in(zone);
         // A file or folder dropped here is for relinking, not for importing as a track.
-        if over.is_some() && !dropped.is_empty() {
-            ui.ctx().input_mut(|i| i.raw.dropped_files.clear());
+        if over.is_some() && self.files_dropped() {
+            let dropped = self.take_dropped(crate::pointer::Part::Lower);
             if let Some(path) = dropped.first().map(|f| f.path().to_path_buf()) {
                 let chosen = self.files.chosen.map_or(String::new(), |c| c.to_string());
                 self.run_command("media.relink", json!({ "path": path.to_string_lossy(), "source": chosen }));

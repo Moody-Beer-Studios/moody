@@ -34,7 +34,7 @@ impl App {
     /// Files dropped on the timeline, each where `drop_place` says; an undo step each, and
     /// a question first for a MIDI file with a tempo map of its own.
     pub(super) fn import_dropped(&mut self, ui: &egui::Ui, f: &Frame) {
-        let dropped = ui.input(|i| i.raw.dropped_files.clone());
+        let dropped = self.take_dropped(crate::pointer::Part::Timeline);
         if dropped.is_empty() {
             return;
         }
@@ -46,7 +46,7 @@ impl App {
     /// While files hover over the window: their ghosts, where they would land now. A file
     /// still being read shows at a length of its own; one that cannot be imported, nothing.
     pub(super) fn hover_imports(&mut self, ui: &egui::Ui, f: &Frame) {
-        let hovered: Vec<PathBuf> = ui.input(|i| i.raw.hovered_files.iter().filter_map(|h| h.path.clone()).collect());
+        let hovered: Vec<PathBuf> = self.hand.files_over().to_vec();
         self.probe_hovered(&hovered);
         self.imports.ghosts.clear();
         if hovered.is_empty() {

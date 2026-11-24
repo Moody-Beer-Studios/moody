@@ -550,13 +550,10 @@ impl App {
             .collect();
         let usable = |n: usize| matches!(&lines[n].0, MenuItem::Action { enabled: true, .. });
 
-        let (hover, moved, pressed) = ctx.input(|i| {
-            (
-                i.pointer.hover_pos(),
-                i.pointer.delta() != vec2(0.0, 0.0),
-                i.pointer.primary_pressed() || i.pointer.secondary_pressed(),
-            )
-        });
+        // A press of either button chooses a line, or closes the menu from beside it.
+        let pointer = self.pointer_in(crate::pointer::Part::Menu, screen);
+        let (hover, moved) = (pointer.hover, pointer.delta != vec2(0.0, 0.0));
+        let pressed = pointer.press().is_some() || pointer.secondary;
         let over = hover.and_then(|p| rows.iter().position(|row| row.contains(p)));
         if moved {
             menu.selected = over.filter(|n| usable(*n));

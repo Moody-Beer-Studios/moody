@@ -253,16 +253,16 @@ impl App {
     fn steer(&mut self, ui: &egui::Ui, f: &Frame) -> bool {
         // Raw wheel / pinch events, not egui's smoothed values: a ⌘-scroll zoom must stop
         // dead when ⌘ is released, instead of its momentum tail turning into something else.
-        let (events, now) = (ui.input(|i| i.events.clone()), f.now);
+        let (events, now) = (&f.turned, f.now);
         if now - self.last_wheel > 0.15 {
             self.cmd_gesture = false;
         }
         let mut user_moved = false;
-        let (mid_down, pointer_delta) = ui.input(|i| (i.pointer.middle_down(), i.pointer.delta()));
+        let (mid_down, pointer_delta) = (f.middle, f.delta);
         if let Some(p) = f.over {
             let ax = (p.x - f.lanes.left()).max(0.0);
             let ay = (p.y - f.lanes.top()).max(0.0);
-            for ev in &events {
+            for ev in events {
                 match ev {
                     egui::Event::Zoom(z) => {
                         if f.mods.alt {

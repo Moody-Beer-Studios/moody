@@ -1,0 +1,236 @@
+//! The pointer: read from the window once a frame, here, and handed to one part of the
+//! window at a time. No other file asks egui where the pointer is, which button went down,
+//! what the wheel did or which files were dropped (a test below holds that), so two parts
+//! cannot answer one press:
+//!
+//! - What lies over the window (the palette, the settings window, a context menu, the
+//!   input menu) has the pointer whole while it is open: `App::above`.
+//! - A press, a right press and a drop of files are each given out once, to the first part
+//!   that asks and has the pointer in its rect: `App::pointer_in`.
+//! - The part a press went to holds the pointer until the button is let go: only it sees
+//!   the button down and the release, and no other part has the pointer over it meanwhile.
+//!
+//! What a part then does with its press is said in `gestures`: every gesture a part
+//! answers is a line of the table there.
+
+use crate::app::App;
+use eframe::egui::{self, Modifiers, Pos2, Rect, Vec2};
+
+/// A part of the window that takes the pointer. Those that lie over the window come first,
+/// topmost first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Part {
+    Palette,
+    Settings,
+    Menu,
+    /// The menu of a track's inputs. It is drawn and pressed in the timeline, so it lies
+    /// over every part but that.
+    InputMenu,
+    Bar,
+    Status,
+    Lower,
+    Timeline,
+}
+
+/// The pointer as the window gave it this frame, and who has taken what of it.
+#[derive(Default)]
+pub(crate) struct Hand {
+    pos: Option<Pos2>,
+    mods: Modifiers,
+    now: f64,
+    pressed: bool,
+    down: bool,
+    released: bool,
+    secondary: bool,
+    middle: bool,
+    delta: Vec2,
+    /// The wheel and the pinch, as the window sent them.
+    turned: Vec<egui::Event>,
+    hovered: Vec<std::path::PathBuf>,
+    dropped: Vec<egui::DroppedFileHandle>,
+    /// The part the press of this frame went to, the right press, and the files dropped.
+    press: Option<Part>,
+    right: Option<Part>,
+    drop: Option<Part>,
+    /// The part the button went down in, until it is let go.
+    held: Option<Part>,
+}
+
+/// The pointer as one part of the window has it in a frame.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Pointer {
+    /// Where it is, in the part or not, unless something lies over the part.
+    pub hover: Option<Pos2>,
+    /// Where it is, when that is in the part and no other part holds it.
+    pub over: Option<Pos2>,
+    /// The button went down this frame, here or in another part under what lies over the
+    /// window: what a field being typed in ends on. `press` is the press that is the part's.
+    pub pressed: bool,
+    /// The press of this frame is the part's.
+    took: bool,
+    /// The button is down since a press that was the part's.
+    pub down: bool,
+    /// Such a press was let go.
+    pub released: bool,
+    /// The right button went down in the part.
+    pub secondary: bool,
+    pub middle: bool,
+    pub delta: Vec2,
+    pub mods: Modifiers,
+    pub now: f64,
+}
+
+impl Pointer {
+    /// Where it was pressed this frame, when the press is the part's.
+    pub fn press(&self) -> Option<Pos2> {
+        self.over.filter(|_| self.took)
+    }
+}
+
+impl Hand {
+    /// Reads the frame's pointer. A press not yet let go keeps its holder.
+    pub(crate) fn read(&mut self, ctx: &egui::Context) {
+        let held = self.held.take();
+        *self = ctx.input(|i| Hand {
+            pos: i.pointer.hover_pos(),
+            mods: i.modifiers,
+            now: i.time,
+            pressed: i.pointer.primary_pressed(),
+            down: i.pointer.primary_down(),
+            released: i.pointer.primary_released(),
+            secondary: i.pointer.button_pressed(egui::PointerButton::Secondary),
+            middle: i.pointer.middle_down(),
+            delta: i.pointer.delta(),
+            turned: i
+                .events
+                .iter()
+                .filter(|e| matches!(e, egui::Event::MouseWheel { .. } | egui::Event::Zoom(_)))
+                .cloned()
+                .collect(),
+            hovered: i.raw.hovered_files.iter().filter_map(|h| h.path.clone()).collect(),
+            dropped: i.raw.dropped_files.clone(),
+            ..Hand::default()
+        });
+        // Let go last frame, or never seen to be: a press the window lost has no holder.
+        self.held = held.filter(|_| self.down || self.released);
+    }
+
+    /// The button was let go this frame, whichever part held it or none: for what ends
+    /// with any release.
+    pub(crate) fn let_go(&self) -> bool {
+        self.released
+    }
+
+    /// The files held over the window.
+    pub(crate) fn files_over(&self) -> &[std::path::PathBuf] {
+        &self.hovered
+    }
+}
+
+impl App {
+    /// The part that lies over `part` and has the pointer in its stead.
+    pub(crate) fn above(&self, part: Part) -> Option<Part> {
+        let open = [
+            (Part::Palette, self.palette.is_some()),
+            (Part::Settings, self.settings_window.is_some()),
+            (Part::Menu, self.context.is_some()),
+            (Part::InputMenu, self.input_menu.is_some() && part != Part::Timeline),
+        ];
+        open.into_iter().find(|(over, open)| *open && *over < part).map(|(over, _)| over)
+    }
+
+    /// The pointer as `part`, drawn in `rect`, has it this frame. A press in `rect` that no
+    /// part took before is `part`'s from here on.
+    pub(crate) fn pointer_in(&mut self, part: Part, rect: Rect) -> Pointer {
+        let free = self.above(part).is_none();
+        let hand = &mut self.hand;
+        let hover = hand.pos.filter(|_| free);
+        let over = hover.filter(|p| rect.contains(*p) && hand.held.is_none_or(|held| held == part));
+        let took = hand.pressed && over.is_some() && hand.press.is_none();
+        if took {
+            hand.press = Some(part);
+            hand.held = Some(part);
+        }
+        let secondary = hand.secondary && over.is_some() && hand.right.is_none();
+        if secondary {
+            hand.right = Some(part);
+        }
+        let mine = hand.held == Some(part);
+        Pointer {
+            hover,
+            over,
+            pressed: hand.pressed && free && hand.press.is_none_or(|p| p >= Part::Bar),
+            took,
+            down: hand.down && mine,
+            released: hand.released && mine,
+            secondary,
+            middle: hand.middle,
+            delta: hand.delta,
+            mods: hand.mods,
+            now: hand.now,
+        }
+    }
+
+    /// What the wheel and a pinch did this frame, for the part the pointer is over.
+    pub(crate) fn turned(&self, pointer: &Pointer) -> Vec<egui::Event> {
+        if pointer.over.is_some() { self.hand.turned.clone() } else { Vec::new() }
+    }
+
+    /// The files dropped on the window this frame, for the first part that takes them.
+    pub(crate) fn take_dropped(&mut self, part: Part) -> Vec<egui::DroppedFileHandle> {
+        if self.hand.drop.is_some() || self.hand.dropped.is_empty() {
+            return Vec::new();
+        }
+        self.hand.drop = Some(part);
+        self.hand.dropped.clone()
+    }
+
+    /// Whether files were dropped that no part has taken yet.
+    pub(crate) fn files_dropped(&self) -> bool {
+        self.hand.drop.is_none() && !self.hand.dropped.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// What only this file may write: each is a way to ask the window about the pointer.
+    const ASKS: [&str; 8] = [
+        "i.pointer",
+        ".pointer.",
+        "i.events.clone()",
+        "dropped_files",
+        "hovered_files",
+        ".clicked()",
+        ".dragged()",
+        ".secondary_clicked()",
+    ];
+
+    fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    #[test]
+    fn no_other_file_asks_the_window_for_the_pointer() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        sources(&src, &mut files);
+        let mut found = Vec::new();
+        for file in files.iter().filter(|f| !f.ends_with("pointer.rs")) {
+            let text = std::fs::read_to_string(file).unwrap();
+            for (n, line) in text.lines().enumerate() {
+                let code = line.split("//").next().unwrap_or_default();
+                if ASKS.iter().any(|ask| code.contains(ask)) && !code.contains("pointer: allowed") {
+                    found.push(format!("{}:{}: {}", file.strip_prefix(&src).unwrap().display(), n + 1, line.trim()));
+                }
+            }
+        }
+        assert!(found.is_empty(), "the pointer is read outside pointer.rs:\n{}", found.join("\n"));
+    }
+}

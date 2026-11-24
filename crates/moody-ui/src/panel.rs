@@ -192,26 +192,6 @@ impl Grip {
     }
 }
 
-/// The pointer as a panel takes it in a frame. While the palette, a menu or the input menu
-/// lies over the window, it is not over the zone and presses nothing there.
-#[derive(Clone, Copy)]
-pub(crate) struct Pointer {
-    pub hover: Option<Pos2>,
-    /// Where it is, when that is in the zone.
-    pub over: Option<Pos2>,
-    pub pressed: bool,
-    pub down: bool,
-    pub released: bool,
-    pub now: f64,
-}
-
-impl Pointer {
-    /// Where it was pressed this frame, in the zone.
-    pub fn press(&self) -> Option<Pos2> {
-        self.over.filter(|_| self.pressed)
-    }
-}
-
 impl App {
     /// The lower zone's height as it is drawn in a window `window_h` high.
     pub(crate) fn lower_height(&self, window_h: f32) -> f32 {
@@ -237,7 +217,7 @@ impl App {
     }
 
     /// The edge as `pointer` holds it: the zone as tall as it is dragged, until let go.
-    pub(crate) fn follow_zone_grip(&mut self, pointer: Pointer) {
+    pub(crate) fn follow_zone_grip(&mut self, pointer: crate::pointer::Pointer) {
         if let Some(h) = self.zone.grip.drag(pointer.down, pointer.hover, self.zone.window_h) {
             self.lower_h = h;
         }
@@ -262,21 +242,6 @@ impl App {
     pub(crate) fn shown_zone(&self, lower: Lower) -> Option<Rect> {
         let zone = self.zone.of(lower);
         (self.lower == Some(lower) && zone.is_positive()).then_some(zone)
-    }
-
-    /// Whether something lies over the window and takes the pointer from the zone.
-    fn lower_blocked(&self) -> bool {
-        self.covered() || self.context.is_some() || self.input_menu.is_some()
-    }
-
-    /// The pointer in `zone` this frame.
-    pub(crate) fn pointer_in(&self, ui: &egui::Ui, zone: Rect) -> Pointer {
-        let (hover, pressed, down, released, now) = ui.input(|i| {
-            (i.pointer.hover_pos(), i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.primary_released(), i.time)
-        });
-        let blocked = self.lower_blocked();
-        let over = hover.filter(|p| zone.contains(*p) && !blocked);
-        Pointer { hover, over, pressed: pressed && !blocked, down, released, now }
     }
 
     /// The lower zone, showing `lower` in all the room it is given: the panel takes the

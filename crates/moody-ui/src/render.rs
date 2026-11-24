@@ -1137,9 +1137,9 @@ impl App {
     }
 
     fn render_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let pointer = self.pointer_in(ui, zone);
+        let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
         let (hover, over, pressed, released) = (pointer.hover, pointer.over, pointer.pressed, pointer.released);
-        let events = ui.input(|i| i.events.clone());
+        let events = self.turned(&pointer);
         let layout = self.render_layout_in(zone);
         if pressed && let Some((field, _)) = &self.render.editing {
             let inside = hover.is_some_and(|p| layout.field(*field).is_some_and(|r| r.contains(p)));

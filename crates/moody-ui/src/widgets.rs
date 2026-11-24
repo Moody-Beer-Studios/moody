@@ -2,6 +2,7 @@
 //! (the design page, sections `icons` and `mouse`). The icons are egui shapes, not a
 //! font, so they scale on any display and take the theme's colours.
 
+use crate::pointer::Pointer;
 use crate::theme::Theme;
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use std::sync::OnceLock;
@@ -503,17 +504,6 @@ impl State {
             (true, true) => State::Press,
         }
     }
-
-    /// The state of a button egui has laid out.
-    pub(crate) fn of(response: &egui::Response) -> Self {
-        if response.is_pointer_button_down_on() {
-            State::Press
-        } else if response.hovered() {
-            State::Hover
-        } else {
-            State::Rest
-        }
-    }
 }
 
 /// How much is left of a control that does not apply now.
@@ -573,20 +563,26 @@ pub(crate) const ICON_BUTTON: f32 = 24.0;
 const ICON_BUTTON_R: f32 = 5.0;
 
 /// A button with an icon, laid out by egui: `on` is the colour it is lit in, `ready`
-/// whether it applies now. Its tooltip is its name, its key and its action.
+/// whether it applies now. Its tooltip is its name, its key and its action. Where it is;
+/// the press on it is the caller's to take from `pointer`, which it lifts under.
 pub(crate) fn icon_button(
     ui: &mut egui::Ui,
     theme: &Theme,
+    pointer: &Pointer,
     icon: Icon,
     on: Option<Color32>,
     ready: bool,
     (name, key, action): (&str, Option<&str>, &str),
-) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ICON_BUTTON, ICON_BUTTON), egui::Sense::click());
-    let state = if ready { State::of(&response) } else { State::NotNow };
+) -> Rect {
+    let (rect, response) = ui.allocate_exact_size(vec2(ICON_BUTTON, ICON_BUTTON), egui::Sense::hover());
+    let state = if ready { State::at(rect, pointer.over, pointer.down) } else { State::NotNow };
     let look = theme.icon_button(state, on);
     ui.painter().rect_filled(rect, ICON_BUTTON_R, look.fill);
     icon.draw(ui.painter(), rect.center(), GRID, look.ink);
+    // Nothing is said of a button under the palette or a menu.
+    if pointer.over.is_none() {
+        return rect;
+    }
     response.on_hover_ui(|ui| {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(name).color(theme.text).size(12.0));
@@ -595,7 +591,8 @@ pub(crate) fn icon_button(
             }
             ui.label(egui::RichText::new(action).color(theme.faint).monospace().size(10.0));
         });
-    })
+    });
+    rect
 }
 
 #[cfg(test)]

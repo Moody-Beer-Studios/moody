@@ -227,15 +227,15 @@ impl App {
     /// The lower zone, when it shows the Arrangement panel: takes the pointer, then draws.
     pub(crate) fn arrangement_panel(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
         self.arrangement_pointer(ui, zone);
-        let hover = ui.input(|i| i.pointer.hover_pos());
-        self.arrangement_panel.hover = hover;
+        let hover = self.arrangement_panel.hover;
         let layout = self.arrangement_layout_in(zone, hover);
         self.draw_arrangement(painter, &layout, hover);
     }
 
     fn arrangement_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let pointer = self.pointer_in(ui, zone);
-        let events = ui.input(|i| i.events.clone());
+        let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
+        let events = self.turned(&pointer);
+        self.arrangement_panel.hover = pointer.hover;
         let layout = self.arrangement_layout_in(zone, pointer.hover);
         if let Some(p) = pointer.press()
             && !self.press_zone_grip(layout.grip, p, pointer.now)

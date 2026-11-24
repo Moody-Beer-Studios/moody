@@ -5,11 +5,10 @@ use super::*;
 
 impl App {
     pub(super) fn mixer_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let pointer = self.pointer_in(ui, zone);
-        let Pointer { hover, over, pressed, down, released, now } = pointer;
-        self.mixer.pointed = hover.map(|p| (p, down));
-        let (secondary, mods, events) =
-            ui.input(|i| (i.pointer.button_pressed(egui::PointerButton::Secondary), i.modifiers, i.events.clone()));
+        let pointer = self.pointer_in(Part::Lower, zone);
+        let Pointer { hover, over, pressed, down, released, secondary, mods, now, .. } = pointer;
+        self.mixer.pointed = over.map(|p| (p, down));
+        let events = self.turned(&pointer);
 
         let layout = self.mixer_layout_in(zone);
         // A press anywhere but in the level being typed sets it.

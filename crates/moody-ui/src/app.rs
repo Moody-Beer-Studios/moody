@@ -13,6 +13,7 @@ use crate::meter::{Meter, MeterReading};
 use crate::mixer::Mixer;
 use crate::palette::Palette;
 use crate::panel::{LOWER_H, Lower};
+use crate::pointer::Part;
 use crate::settings::{self, Settings};
 use crate::settingswindow::SettingsWindow;
 use crate::takes::Takes;
@@ -369,6 +370,8 @@ pub struct App {
     taps: Vec<f64>,
     /// Where the top bar drew the tools' buttons in the last frame.
     tool_buttons: Vec<egui::Rect>,
+    /// The pointer of this frame, and which part of the window has it (`pointer.rs`).
+    pub(crate) hand: crate::pointer::Hand,
     /// The run of taps has set a tempo, so the next tap replaces that step.
     tap_set: bool,
     /// The window's time at the last frame, for commands that have no frame of their own.
@@ -518,6 +521,8 @@ pub struct App {
     startup_ms: Option<f32>,
     /// Where the status line was drawn, and its pieces about the output and the input.
     status: egui::Rect,
+    /// Where the top bar was drawn last frame.
+    bar: egui::Rect,
     status_audio: [Option<egui::Rect>; 2],
     /// How far start-up had come, in ms since the process began, at each of its steps.
     marks: Vec<(&'static str, f32)>,
@@ -607,6 +612,7 @@ impl App {
             below_click: Default::default(),
             taps: Vec::new(),
             tool_buttons: Vec::new(),
+            hand: Default::default(),
             tap_set: false,
             window_time: 0.0,
             fade_click: None,
@@ -683,6 +689,7 @@ impl App {
             started,
             startup_ms: None,
             status: egui::Rect::NOTHING,
+            bar: egui::Rect::NOTHING,
             status_audio: [None; 2],
             marks: vec![("window", window_ms)],
             // A device stepped by a test has no screen to wait for.
@@ -1963,11 +1970,6 @@ impl App {
         self.message = said;
     }
 
-    /// Whether the palette or the settings window lies over the window and takes the pointer.
-    pub(crate) fn covered(&self) -> bool {
-        self.palette.is_some() || self.settings_window.is_some()
-    }
-
     /// Writes a setting to the settings file and applies it: what it then is, or why not.
     pub(crate) fn set_setting(&mut self, key: &str, typed: &Value) -> Result<String, String> {
         let def = settings::def(key).ok_or_else(|| format!("there is no setting \"{key}\""))?;
@@ -2631,6 +2633,8 @@ impl App {
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
+        // Where the bar was drawn last: this frame's is not known before it is laid out.
+        let pointer = self.pointer_in(Part::Bar, self.bar);
         ui.horizontal(|ui| {
             let tools_ground = ui.painter().add(egui::Shape::Noop);
             // The tools, as one group of icons: the one held is lit, one not built yet is
@@ -2643,10 +2647,10 @@ impl App {
                     let key = self.key_label(action);
                     let on = (n == self.tool).then_some(self.theme.accent);
                     let tip = (*name, key.as_deref(), action);
-                    let button = crate::widgets::icon_button(ui, &self.theme, TOOL_ICONS[n], on, TOOL_READY[n], tip);
-                    self.tool_buttons.push(button.rect);
+                    let button = crate::widgets::icon_button(ui, &self.theme, &pointer, TOOL_ICONS[n], on, TOOL_READY[n], tip);
+                    self.tool_buttons.push(button);
                     // One that is not built is drawn at a third and does not react.
-                    if button.clicked() && TOOL_READY[n] && !self.covered() && self.context.is_none() {
+                    if pointer.press().is_some_and(|p| button.contains(p)) && TOOL_READY[n] {
                         self.tool = n;
                     }
                 }
@@ -2681,11 +2685,13 @@ impl App {
             let looped = if self.looping { " · loop" } else { "" };
             let arranged = self.arrangement_status().map_or(String::new(), |a| format!(" · plays {a}"));
             // The tempo is tapped on: a press is a tap, as the beat is where the finger lands.
-            self.window_time = ui.input(|i| i.time);
+            self.window_time = pointer.now;
             let bpm = egui::RichText::new(format!("{:.0} bpm", tempo.bpm_at(beat))).color(self.theme.dim).monospace().size(11.0);
-            let tap = ui.add(egui::Label::new(bpm).selectable(false).sense(egui::Sense::click()));
-            let tap = tap.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Tap to set the tempo");
-            if tap.contains_pointer() && ui.input(|i| i.pointer.primary_pressed()) {
+            let tap = ui.add(egui::Label::new(bpm).selectable(false).sense(egui::Sense::hover()));
+            if pointer.over.is_some_and(|p| tap.rect.contains(p)) {
+                tap.clone().on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Tap to set the tempo");
+            }
+            if pointer.press().is_some_and(|p| tap.rect.contains(p)) {
                 self.tap_tempo(self.window_time);
             }
             let info = format!("· {}/{} · snap {snap}{looped}{arranged}", signature.beats_per_bar, signature.beat_unit);
@@ -2763,6 +2769,8 @@ impl App {
     /// The status line: what stands in the way and what was just done, then the standing
     /// state, short. What runs in full is a click away, in the settings window's Audio.
     fn status_line(&mut self, ui: &mut egui::Ui) {
+        // As the bar: where the line was drawn last.
+        let pointer = self.pointer_in(Part::Status, self.status);
         self.status_audio = [None; 2];
         let mut open_audio = false;
         ui.horizontal(|ui| {
@@ -2868,7 +2876,6 @@ impl App {
             if let Some(title) = self.session.undo_title() {
                 pieces.push((plain(format!("undo: {title}")), None));
             }
-            let pressed = ui.input(|i| i.pointer.primary_pressed());
             for (n, (job, audio)) in pieces.into_iter().enumerate() {
                 // No room for more than a stump of it: it and what follows give way.
                 if ui.available_width() < 48.0 {
@@ -2883,18 +2890,20 @@ impl App {
                         ui.add(label);
                     }
                     Some(which) => {
-                        let piece = ui.add(label.sense(egui::Sense::click()));
-                        let piece = piece
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text("Audio devices, and what runs now");
+                        let piece = ui.add(label.sense(egui::Sense::hover()));
+                        if pointer.over.is_some_and(|p| piece.rect.contains(p)) {
+                            piece
+                                .clone()
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text("Audio devices, and what runs now");
+                        }
                         self.status_audio[which] = Some(piece.rect);
-                        open_audio |= pressed && piece.contains_pointer();
+                        open_audio |= pointer.press().is_some_and(|p| piece.rect.contains(p));
                     }
                 }
             }
         });
-        // Not under the palette, a menu or the settings window: a press there closes them.
-        if open_audio && self.palette.is_none() && self.context.is_none() && self.settings_window.is_none() {
+        if open_audio {
             self.open_settings_at(crate::settingswindow::Place::Audio);
         }
     }
@@ -3113,6 +3122,7 @@ impl App {
         let ctx = &ui.ctx().clone();
         let frame_start = Instant::now();
         crate::scroll::new_frame(ctx);
+        self.hand.read(ctx);
         if std::mem::take(&mut self.visuals_stale) {
             ctx.set_visuals(self.theme.visuals());
         }
@@ -3131,9 +3141,10 @@ impl App {
             ctx.request_repaint();
         }
 
-        egui::Panel::top("bar")
+        let bar = egui::Panel::top("bar")
             .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(8.0))
             .show(ui, |ui| self.top_bar(ui));
+        self.bar = bar.response.rect;
         let status = egui::Panel::bottom("status")
             .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(6.0))
             .show(ui, |ui| self.status_line(ui));

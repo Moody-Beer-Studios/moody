@@ -256,9 +256,10 @@ impl App {
         self.settle(result, before);
     }
 
-    pub(super) fn editor_pointer(&mut self, ui: &egui::Ui, zone: Rect) {
-        let pointer = self.pointer_in(ui, zone);
-        let (mods, events) = ui.input(|i| (i.modifiers, i.events.clone()));
+    /// Takes the pointer in the Editor; where it is, for what is drawn under it.
+    pub(super) fn editor_pointer(&mut self, ui: &egui::Ui, zone: Rect) -> Option<Pos2> {
+        let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
+        let (mods, events) = (pointer.mods, self.turned(&pointer));
         // A press elsewhere gives the keys back to the timeline.
         if pointer.pressed && pointer.over.is_none() {
             self.editor.focused = false;
@@ -299,6 +300,7 @@ impl App {
         if let Some(icon) = icon {
             ui.ctx().set_cursor_icon(icon);
         }
+        pointer.hover
     }
 
     /// A drag of notes near or past the sides of the roll scrolls it that way, as a drag

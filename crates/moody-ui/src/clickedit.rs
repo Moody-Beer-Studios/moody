@@ -228,9 +228,9 @@ impl App {
     }
 
     fn click_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
-        let pointer = self.pointer_in(ui, zone);
+        let pointer = self.pointer_in(crate::pointer::Part::Lower, zone);
         let (hover, over, down, released, now) = (pointer.hover, pointer.over, pointer.down, pointer.released, pointer.now);
-        let (command, events) = ui.input(|i| (i.modifiers.command, i.events.clone()));
+        let (command, events) = (pointer.mods.command, self.turned(&pointer));
         // A drag that Escape took back is over.
         if self.click.paint.is_some() && !self.session.previewing() {
             self.click.paint = None;

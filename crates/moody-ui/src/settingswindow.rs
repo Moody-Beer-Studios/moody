@@ -993,10 +993,9 @@ impl App {
     /// anywhere else closes it.
     pub(crate) fn settings_ui(&mut self, ctx: &egui::Context) {
         let Some(mut window) = self.settings_window.take() else { return };
-        let (pressed, pointer, wheel, now) =
-            ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.interact_pos(), scroll::wheel(&i.events), i.time));
-        if pressed
-            && let Some(p) = pointer
+        let pointer = self.pointer_in(crate::pointer::Part::Settings, ctx.content_rect());
+        let (wheel, now) = (scroll::wheel(&self.turned(&pointer)), pointer.now);
+        if let Some(p) = pointer.press()
             && window.layout.frame.is_positive()
         {
             if !window.layout.frame.contains(p) {

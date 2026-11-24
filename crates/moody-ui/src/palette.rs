@@ -470,8 +470,10 @@ impl App {
         };
         // The wheel scrolls a long list by points; the highlight stays among the lines
         // wholly in sight.
-        let turned = ctx.input(|i| {
-            let points = i.events.iter().filter_map(|event| match event {
+        let pointer = self.pointer_in(crate::pointer::Part::Palette, screen);
+        let turned = {
+            let events = self.turned(&pointer);
+            let points = events.iter().filter_map(|event| match event {
                 egui::Event::MouseWheel { unit, delta, .. } => Some(match unit {
                     egui::MouseWheelUnit::Point => delta.y,
                     egui::MouseWheelUnit::Line => delta.y * ROW_H,
@@ -480,7 +482,7 @@ impl App {
                 _ => None,
             });
             points.sum::<f32>()
-        });
+        };
         let room = ROW_H * ROWS as f32;
         let most = ROW_H * count.saturating_sub(ROWS) as f32;
         if turned != 0.0 {
@@ -548,8 +550,7 @@ impl App {
             .collect();
         palette.frame = frame;
 
-        let (pressed, pointer) = ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.interact_pos()));
-        if pressed && let Some(p) = pointer {
+        if let Some(p) = pointer.press() {
             if !frame.contains(p) {
                 return;
             }
