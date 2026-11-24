@@ -127,7 +127,10 @@ impl App {
                 self.does(Kind::Click);
                 self.act("range.clear", Value::Null)
             }
-            Press::Range { moved: false, click_toggles: true, .. } => self.act("range.toggle", Value::Null),
+            Press::Range { moved: false, click_toggles: true, .. } => {
+                self.does(Kind::Click);
+                self.act("range.toggle", Value::Null)
+            }
             // A click on one of several selected headers selects just that one; a drag
             // takes them all, the pressed one being one of them.
             Press::Header { track, moved: false, name, .. } => self.click_header(track, name, now),
