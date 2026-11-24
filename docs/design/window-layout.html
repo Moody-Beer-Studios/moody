@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 56 on 2026-11-24.
+  Exported from Version 57 on 2026-11-24.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -272,10 +272,15 @@ td.k { white-space: nowrap; }
 .strip .fz { flex: 1; min-height: 60px; display: flex; gap: 4px; justify-content: center; position: relative; padding: 4px 0; }
 .strip .scale { width: 14px; position: relative; font: 8px var(--f-mono); color: var(--faint); }
 .strip .scale span { position: absolute; right: 0; transform: translateY(-50%); }
-.strip .fader { width: 22px; position: relative; cursor: ns-resize; }
-.strip .fader::before { content: ""; position: absolute; left: 9px; width: 4px; top: 0; bottom: 0; border-radius: 2px; background: var(--groove); }
-.strip .cap { position: absolute; left: 1px; width: 20px; height: 10px; margin-top: -5px; border-radius: 2px; background: var(--cap); box-shadow: 0 1px 2px #0006; }
-.strip .cap::after { content: ""; position: absolute; left: 3px; right: 3px; top: 4.5px; height: 1px; background: #0007; }
+.strip .fader { width: 30px; position: relative; cursor: ns-resize; }
+/* the fader's travel is the meter: the level fills it, and the handle is a line across with a grip either side, so it covers two points of level */
+.strip .fader .smeter { position: absolute; left: 6px; right: 6px; top: 0; bottom: 0; width: auto; gap: 2px; }
+.strip .fader .smeter i { border-radius: 2px; background: var(--groove); }
+.strip .cap { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; background: var(--cap); box-shadow: 0 0 0 1px #000a; }
+.strip .cap::before, .strip .cap::after { content: ""; position: absolute; top: -4px; border: 5px solid transparent; filter: drop-shadow(0 1px 1px #0008); }
+.strip .cap::before { left: 0; border-left-color: var(--cap); border-right-width: 0; }
+.strip .cap::after { right: 0; border-right-color: var(--cap); border-left-width: 0; }
+.strip .fader:hover .cap { background: var(--text); } .strip .fader:hover .cap::before { border-left-color: var(--text); } .strip .fader:hover .cap::after { border-right-color: var(--text); }
 .smeter { width: 7px; display: flex; gap: 1px; }
 .strip .lvl { font: 500 10px var(--f-mono); color: var(--text); text-align: center; height: 14px; }
 .strip .nm { margin: 0 -4px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 500; border-top: 3px solid var(--tc); background: color-mix(in srgb, var(--tc) 14%, transparent); color: var(--tc); padding: 0 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -914,6 +919,7 @@ td.k { white-space: nowrap; }
           <li>Two buttons at the start of the mixer's line (<code>view.mixer_shows</code>), kept per project in the view state and in a layout. No key by default; the palette has them.</li>
           <li>Path follows the selection as it was last changed outside the mixer. Clicking or dragging a strip in Path selects its track, but the mixer is not redrawn under the pointer. A track with outputs of its own ends its path there.</li>
           <li><b>A strip is fixed,</b> top to bottom: EQ thumbnail, fx, sends, output, pan, buttons, fader, level and name. The existing rule for a short zone decides what folds first. <i>Wide strips</i>, half as wide again for longer fx names, is a tick in the mixer's menu and in <i>Settings › Appearance</i>.</li>
+          <li><b>The fader and the meter are one column.</b> <span class="tag new">proposal</span> The level fills the fader's travel, a bar for each channel, and the handle is a line two points high across it with a small grip at either side, outside the bars. So the handle covers two points of the level and no more, and the scale beside it reads both: where the handle stands is the gain, where the bars end is the level. A press anywhere in the column takes the handle, as on the fader now. As built they are two columns with one scale: the fader, then a meter 7 points wide at its right, the clip mark above the travel.</li>
         </ul>
         <div class="here"><b>Decided here</b><ul>
           <li><b>One list of hidden tracks.</b> This page had three things deciding which strips are there: the timeline's hiding, a second eye for the mixer alone, and a mode <i>All</i> that ignored both. Now hiding is hiding, and Path is the one other view.</li>
@@ -2456,7 +2462,7 @@ function stripHTML(t, opts = {}) {
   const ticks = [12, 6, 0, -6, -12, -24, -48].map(d => `<span style="top:${(1 - dbToPos(d)) * 100}%">${d > 0 ? d : d === 0 ? 0 : -d}</span>`).join('');
   return `<div class="strip ${wide ? 'wide' : ''} ${sel ? 'sel' : ''} ${opts.dim ? 'dimmed' : ''} ${opts.why ? 'pathed' : ''}" ${opts.why ? `data-why="${opts.why}"` : ''} data-zone="mixer" data-t="${opts.master ? '' : t.id}" style="--tc:${c}">
     ${S.morder.map(k => SECS[k]).join('')}
-    <div class="fz"><div class="scale">${ticks}</div><div class="fader" data-drag="fader" data-t="${id}" ${tip('Volume — drag, ⇧ finer, double click for 0 dB', '', 'track.set_gain')}><div class="cap" data-cap="${id}" style="top:${(1 - dbToPos(vol)) * 100}%"></div></div><div class="smeter"><i><b data-ml="${id}"></b></i><i><b data-mr="${id}"></b></i></div></div>
+    <div class="fz"><div class="scale">${ticks}</div><div class="fader" data-drag="fader" data-t="${id}" ${tip('Volume, over the level — drag, ⇧ finer, double click for 0 dB', '', 'track.set_gain')}><div class="smeter"><i><b data-ml="${id}"></b></i><i><b data-mr="${id}"></b></i></div><div class="cap" data-cap="${id}" style="top:${(1 - dbToPos(vol)) * 100}%"></div></div></div>
     <div class="lvl" data-vol-text="${id}">${dbText(vol)} dB</div>
     <div class="nm">${esc(name)}</div></div>`;
 }
