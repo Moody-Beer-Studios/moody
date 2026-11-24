@@ -240,11 +240,16 @@ impl App {
     /// The cursor for what is held, or else for what the pointer is over.
     pub(super) fn set_cursor(&self, ctx: &egui::Context, f: &Frame, z: &Pointed) {
         let (lanes, over) = (f.lanes, f.over);
-        // Over the body of an item in a lane row a drag would move it.
-        let take_grab = matches!(self.press, Press::TakeMove { .. })
-            || (self.tool == SELECT
-                && matches!(self.press, Press::None)
-                && over.and_then(|p| self.lane_hit(p, lanes)).is_some_and(|(_, zone)| zone == Zone::Body));
+        // Over the body of an item in a lane row a drag would choose it for the comp: the
+        // pointing hand, as with the Draw tool. The open hand once it is lifted, or while
+        // `⌥` or `⌃` would copy or slip it.
+        let on_take = self.tool == SELECT
+            && matches!(self.press, Press::None)
+            && over.and_then(|p| self.lane_hit(p, lanes)).is_some_and(|(_, zone)| zone == Zone::Body);
+        let moves = f.mods.alt || (f.mods.ctrl && !f.mods.mac_cmd);
+        let lifted = matches!(self.press, Press::TakeMove { moved: true, .. } | Press::TakeMove { copy: true, .. });
+        let take_grab = lifted || (moves && (on_take || matches!(self.press, Press::TakeMove { .. })));
+        let take_choose = !take_grab && (on_take || matches!(self.press, Press::TakeMove { .. }));
         let grip = matches!(self.press, Press::Grip { .. } | Press::TempoGrip { .. })
             || (matches!(self.press, Press::None)
                 && over.is_some_and(|p| self.grip_at(lanes, p).is_some() || self.tempo_grip_at(lanes, p)));
@@ -278,7 +283,8 @@ impl App {
             ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if take_grab {
             ctx.set_cursor_icon(CursorIcon::Grab);
-        } else if matches!(self.press, Press::Swipe { .. })
+        } else if take_choose
+            || matches!(self.press, Press::Swipe { .. })
             || (self.tool == DRAW && over.is_some_and(|p| lanes.contains(p) && self.lane_row_at(p, lanes)))
         {
             // The hand of the Draw tool, wherever a swipe can begin.

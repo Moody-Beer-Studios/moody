@@ -506,6 +506,15 @@ impl Rig {
         pos2(self.header_x(), self.app.layout().tempo.bottom() - 2.0)
     }
 
+    /// A drag of a take's body with the Select tool that lifts it first, 7 points up, so
+    /// that it is carried to `to` and not swiped along its lane.
+    pub fn carry(&mut self, from: Pos2, to: Pos2, modifiers: Modifiers) {
+        self.press(from, modifiers);
+        self.move_to(from - vec2(0.0, 7.0), modifiers);
+        self.move_to(to, modifiers);
+        self.release(to, modifiers);
+    }
+
     /// A drag with the Draw tool, and back to the Select tool.
     pub fn swipe(&mut self, from: Pos2, to: Pos2) {
         self.key(Key::Num7, NONE);

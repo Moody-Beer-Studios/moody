@@ -23,31 +23,53 @@ pub(crate) enum Zone {
 
 /// Items lower than this have no fade handles: they would be all corner. Trim and gain stay.
 pub(super) const FADES_MIN_H: f32 = 24.0;
+/// Nor have items narrower than this: the two corners would meet and leave no body in the
+/// top band. Their ends trim over their whole height.
+pub(super) const FADES_MIN_W: f32 = 48.0;
+/// Items narrower than this are body only.
+const ZONES_MIN_W: f32 = 24.0;
+/// The gain zone needs an item wider than this.
+const GAIN_MIN_W: f32 = 60.0;
+/// A trim edge's width, at any height.
+const TRIM_W: f32 = 6.0;
+/// A fade corner's width and height, and the gain zone's height, before `zone_scale`.
+const CORNER_W: f32 = 14.0;
+const CORNER_H: f32 = 12.0;
+const GAIN_H: f32 = 9.0;
+/// The row height from which the fade and gain handles are full size, and the least they
+/// shrink to.
+const FULL_H: f32 = 40.0;
+const SCALE_MIN: f32 = 0.6;
 
 /// How much the fade and gain handles shrink on an item of height `h`: not at all from
 /// 40 points up, which is what a track's own row has, and to 0.6 on a low take row.
 fn zone_scale(h: f32) -> f32 {
-    (h / 40.0).clamp(0.6, 1.0)
+    (h / FULL_H).clamp(SCALE_MIN, 1.0)
+}
+
+/// Whether an item of this size has fade handles.
+fn has_fades(w: f32, h: f32) -> bool {
+    w >= FADES_MIN_W && h >= FADES_MIN_H
 }
 
 /// Which smart zone of an item a point is in; `x`, `y` are from the item's top-left, `w`
 /// is its width and `h` its height. Zones give way when the item is too small: gain first
 /// when narrow, fades when low. One test for the rows of tracks and of takes alike.
 pub(crate) fn zone_at(x: f32, y: f32, w: f32, h: f32) -> Zone {
-    if w < 24.0 {
+    if w < ZONES_MIN_W {
         return Zone::Body;
     }
     let s = zone_scale(h);
-    let fades = h >= FADES_MIN_H;
-    if fades && y < 12.0 * s && x < 14.0 * s {
+    let fades = has_fades(w, h);
+    if fades && y < CORNER_H * s && x < CORNER_W * s {
         Zone::FadeIn
-    } else if fades && y < 12.0 * s && x > w - 14.0 * s {
+    } else if fades && y < CORNER_H * s && x > w - CORNER_W * s {
         Zone::FadeOut
-    } else if x < 6.0 {
+    } else if x < TRIM_W {
         Zone::TrimL
-    } else if x > w - 6.0 {
+    } else if x > w - TRIM_W {
         Zone::TrimR
-    } else if w > 60.0 && y < 9.0 * s && (x - w * 0.5).abs() < w * 0.2 {
+    } else if w > GAIN_MIN_W && y < GAIN_H * s && (x - w * 0.5).abs() < w * 0.2 {
         Zone::Gain
     } else {
         Zone::Body
@@ -62,7 +84,7 @@ pub(super) const HANDLE_R: f32 = 6.0;
 /// the fade before the trim and gain zones do; the corner still does when a fade has no
 /// length, or the handle is somewhere else.
 pub(crate) fn zone_with_fades(x: f32, y: f32, w: f32, h: f32, fade_in: f32, fade_out: f32) -> Zone {
-    if w >= 24.0 && h >= FADES_MIN_H && y < 12.0 * zone_scale(h) {
+    if has_fades(w, h) && y < CORNER_H * zone_scale(h) {
         if fade_in > 0.0 && (x - fade_in).abs() <= HANDLE_R {
             return Zone::FadeIn;
         }
@@ -80,11 +102,11 @@ pub(crate) fn zone_rect(zone: Zone, r: Rect) -> Option<Rect> {
     let s = zone_scale(r.height());
     match zone {
         Zone::Body => None,
-        Zone::TrimL => Some(Rect::from_min_max(pos2(x0, y0), pos2(x0 + 6.0, y1))),
-        Zone::TrimR => Some(Rect::from_min_max(pos2(x1 - 6.0, y0), pos2(x1, y1))),
-        Zone::FadeIn => Some(Rect::from_min_max(pos2(x0, y0), pos2(x0 + 14.0 * s, y0 + 12.0 * s))),
-        Zone::FadeOut => Some(Rect::from_min_max(pos2(x1 - 14.0 * s, y0), pos2(x1, y0 + 12.0 * s))),
-        Zone::Gain => Some(Rect::from_min_max(pos2(x0 + w * 0.3, y0), pos2(x0 + w * 0.7, y0 + 9.0 * s))),
+        Zone::TrimL => Some(Rect::from_min_max(pos2(x0, y0), pos2(x0 + TRIM_W, y1))),
+        Zone::TrimR => Some(Rect::from_min_max(pos2(x1 - TRIM_W, y0), pos2(x1, y1))),
+        Zone::FadeIn => Some(Rect::from_min_max(pos2(x0, y0), pos2(x0 + CORNER_W * s, y0 + CORNER_H * s))),
+        Zone::FadeOut => Some(Rect::from_min_max(pos2(x1 - CORNER_W * s, y0), pos2(x1, y0 + CORNER_H * s))),
+        Zone::Gain => Some(Rect::from_min_max(pos2(x0 + w * 0.3, y0), pos2(x0 + w * 0.7, y0 + GAIN_H * s))),
     }
 }
 
@@ -241,7 +263,9 @@ impl App {
             Press::None => f.hits.cut,
             _ => None,
         };
-        let lane_zone = f.over.filter(|_| self.tool == SELECT).and_then(|p| self.lane_zone_at(p, f.lanes));
+        // A swipe cuts the lanes under the pointer as it goes: those edges are not held.
+        let swiping = matches!(self.press, Press::Swipe { .. });
+        let lane_zone = f.over.filter(|_| self.tool == SELECT && !swiping).and_then(|p| self.lane_zone_at(p, f.lanes));
         let lane_edge = lane_zone.map(|(_, zone)| zone);
         let active_zone =
             dragged_zone.or(f.hits.item.as_ref().filter(|_| self.tool == SELECT).map(|h| h.zone)).or(lane_edge).or(block_zone);

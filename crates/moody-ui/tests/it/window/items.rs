@@ -89,6 +89,28 @@ fn edges_trim_and_corners_fade() {
 }
 
 #[test]
+fn an_item_under_48_points_wide_has_no_fade_corners_and_its_ends_trim() {
+    for (wide, fades) in [(40.0, false), (60.0, true)] {
+        let mut rig = Rig::new(&format!("narrow-{wide}"));
+        let pps = rig.app.layout().pps as f32;
+        let edge = rig.at(4.0, 0, 0.6) - vec2(3.0, 0.0);
+        rig.drag(edge, edge - vec2(4.0 * pps - wide, 0.0), CMD);
+        assert!((rig.items(0)[0].len as f32 * pps - wide).abs() < 1e-3);
+        // 3 points in from the left edge and 3 down from the item's top, which is 2 under
+        // the row's.
+        let corner = rig.at(0.0, 0, 0.0) + vec2(3.0, 5.0);
+        rig.drag(corner, corner + vec2(10.0, 0.0), CMD);
+        let item = rig.items(0)[0].clone();
+        match fades {
+            true => {
+                assert!(item.start == 0.0 && (item.fade_in.len as f32 * pps - 10.0).abs() < 1e-3, "60 wide: the corner fades")
+            }
+            false => assert!(item.fade_in.len == 0.0 && (item.start as f32 * pps - 10.0).abs() < 1e-3, "40 wide: the end trims"),
+        }
+    }
+}
+
+#[test]
 fn clicks_select_and_place_the_playhead() {
     let mut rig = Rig::new("select");
     let (one, two) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 1, 0.6));

@@ -282,8 +282,9 @@ impl App {
 
     /// A press in the lanes that belongs to takes. With the Draw tool a press on a lane
     /// row begins a swipe, or is a click on a piece. With the Select tool the items
-    /// in lane rows are worked as on any track: a zone trims, fades or sets the gain, the
-    /// body picks the item up to move it. Returns whether it was one of these.
+    /// in lane rows are worked as on any track where a zone trims, fades or sets the gain;
+    /// the body swipes the comp when dragged sideways and is lifted to another lane when
+    /// dragged up or down (`drag_takes`). Returns whether it was one of these.
     pub(crate) fn press_takes(&mut self, p: Pos2, lanes: Rect, snap: bool, mods: egui::Modifiers) -> bool {
         if !(self.tool == SELECT || self.tool == DRAW) || !lanes.contains(p) {
             return false;
@@ -301,6 +302,12 @@ impl App {
         let Some((id, _)) = zone.or_else(|| self.lane_hit(p, lanes)) else { return false };
         let Some(found) = self.session.project().item(id) else { return false };
         let (track, orig) = (found.track.id, Box::new(found.item.clone()));
+        // Where a swipe would begin, should the drag turn out to be one.
+        let swipe = self.spot(p.y - lanes.top() + self.scroll_y).and_then(|spot| {
+            let lane = *self.track_rows()[spot.row].lanes.get(spot.lane?)?;
+            let from = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
+            Some((lane, from, self.session.view().selection.items.clone()))
+        });
         let selection = &mut self.session.view_mut().selection;
         // `⇧` takes a take in or out at once; `⌘` does after the press, since it may become
         // a drag, in which `⌘` suspends snap.
@@ -337,6 +344,7 @@ impl App {
                 moved: false,
                 free: false,
                 copy: mods.alt,
+                swipe,
                 release,
             },
         };
@@ -347,6 +355,22 @@ impl App {
     /// moved goes to the lane row under it. Both as previews, so the gesture is one undo
     /// step.
     pub(crate) fn drag_takes(&mut self, p: Pos2, lanes: Rect, snap: bool, slip: bool) {
+        // The body of a take with the Select tool: the first `DECIDE` points say whether
+        // the drag swipes the comp (sideways) or lifts the take (up or down), and it does
+        // not change its mind. A copy (`⌥`) and a slip (`⌃`) are neither.
+        const DECIDE: f32 = 6.0;
+        if let Press::TakeMove { at, moved: false, copy: false, swipe: Some((lane, from, selected)), .. } = &self.press
+            && !slip
+        {
+            let (d, at, lane, from) = (p - *at, *at, *lane, *from);
+            if d.length() < DECIDE {
+                return;
+            }
+            if d.x.abs() > d.y.abs() {
+                self.session.view_mut().selection.items = selected.clone();
+                self.press = Press::Swipe { lane, from, at, moved: true };
+            }
+        }
         let (from_x, moving) = match &mut self.press {
             Press::Swipe { at, moved, .. } | Press::TakeMove { at, moved, .. } => {
                 if !*moved && (p - *at).length() < 3.0 {

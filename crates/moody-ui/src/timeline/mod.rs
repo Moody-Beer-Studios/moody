@@ -174,10 +174,15 @@ pub(crate) enum Press {
         free: bool,
         /// ⌥ was held at the press: the drag places a copy and leaves the take.
         copy: bool,
+        /// The lane pressed in and the time there, until the drag has said what it is: one
+        /// that sets out sideways becomes a `Swipe` of that lane from that time, and the
+        /// selection goes back to what it was before the press, as a swipe selects nothing.
+        swipe: Option<(LaneId, f64, BTreeSet<ItemId>)>,
         release: Release,
     },
-    /// A swipe along a lane's row with the Draw tool, from the time `from`: the lane plays
-    /// over the stretch swept. A click chooses the piece under it.
+    /// A swipe along a lane's row, from the time `from`: the lane plays over the stretch
+    /// swept. With the Draw tool from the press, where a click chooses the piece under it;
+    /// with the Select tool once a drag of a take's body has set out sideways.
     Swipe {
         lane: LaneId,
         from: f64,
