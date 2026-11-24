@@ -10,6 +10,7 @@
 use super::draw::Paint;
 use super::{Frame, Press, Zone};
 use crate::app::{App, STRETCH};
+use crate::gestures::CMD;
 use crate::gestures::{Kind, lanes};
 use eframe::egui::{Color32, FontId, Mesh, Pos2, Rect, Stroke, pos2, vec2};
 use moody_model::{Item, ItemId};
@@ -80,7 +81,7 @@ impl App {
         }
         *moved = true;
         let (id, orig, grab, dt) = (id.to_string(), orig.clone(), *grab, (p.x - at.x) as f64 / pps);
-        self.does(Kind::Drag);
+        self.does_live(Kind::Drag, CMD);
         let points = self.snap_points(true, true);
         match grab {
             WarpGrab::Marker(from) | WarpGrab::Body(from) => {

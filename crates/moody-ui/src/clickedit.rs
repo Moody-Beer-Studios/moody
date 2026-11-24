@@ -7,6 +7,7 @@
 //! `click.reset_bar`, `click.set_pattern`), so the palette and scripts can do the same.
 
 use crate::app::App;
+use crate::gestures::CMD;
 use crate::gestures::Kind;
 use crate::gestures::panels as places;
 use crate::panel::{self, DoubleClick, GRIP_H, Lower, PAD};
@@ -247,7 +248,7 @@ impl App {
         if let (true, Some(p), Some(paint)) = (down, hover, self.click.paint.clone()) {
             // The press has set its click already: from the first move on it is a drag.
             if pointer.press().is_none() && pointer.delta != egui::Vec2::ZERO {
-                self.does(Kind::Drag);
+                self.does_live(Kind::Drag, CMD);
             }
             self.click_paint(p, &layout, paint, command);
         }

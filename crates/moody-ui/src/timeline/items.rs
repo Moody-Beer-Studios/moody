@@ -3,6 +3,7 @@
 
 use super::{Frame, Press, Release, XZone, Zone};
 use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT, STRETCH};
+use crate::gestures::{CMD, CTRL, SHIFT};
 use crate::gestures::{Kind, Place, lanes, takes};
 use eframe::egui::{Pos2, Rect};
 use moody_model::{Item, ItemId};
@@ -82,7 +83,7 @@ impl App {
         }
         *moved = true;
         let (cut, fade, dt) = (*cut, *fade, (p.x - at.x) as f64 / pps);
-        self.does(Kind::Drag);
+        self.does_live(Kind::Drag, CMD);
         let (left, right) = (cut.left.to_string(), cut.right.to_string());
         if fade {
             let seconds = (2.0 * dt.abs()).min(10.0);
@@ -186,7 +187,7 @@ impl App {
         }
         *moved = true;
         let (x, zone, dt) = (*x, *zone, (p.x - at.x) as f64 / pps);
-        self.does(Kind::Drag);
+        self.does_live(Kind::Drag, CMD);
         let points = self.snap_points(true, true);
         let (start, end) = match zone {
             XZone::EdgeL => (self.place_near(x.start + dt, snap, &points).min(x.end), x.end),
@@ -212,7 +213,7 @@ impl App {
         let dy = p.y - at.y;
         let press_y = at.y;
         let bend = fade_bend(bent, dy, if zone == Zone::FadeIn { orig.fade_in.bend } else { orig.fade_out.bend });
-        self.does(Kind::Drag);
+        self.does_live(Kind::Drag, CMD | CTRL);
         match zone {
             Zone::Body if slip => self.preview("item.slip_by", json!({ "seconds": dt })),
             Zone::Body => {
@@ -287,7 +288,7 @@ impl App {
         // The anchor keeps its place in time and row when the view scrolls, also out of sight;
         // the pointer's end is where it is in the lanes.
         let (band, base) = (Rect::from_two_pos(*at, p.clamp(lanes.min, lanes.max)), base.clone());
-        self.does(Kind::Drag);
+        self.does_live(Kind::Drag, SHIFT | CMD);
         let mut items = self.touched(band, lanes);
         // A band with no item in it takes the automation points it holds instead.
         self.autos.points = if items.is_empty() { self.auto_points_in(band, lanes) } else { Default::default() };

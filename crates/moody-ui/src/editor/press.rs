@@ -13,6 +13,7 @@
 
 use super::{EditorLayout, Placed, pitch_name};
 use crate::app::{App, DRAW, ERASE, MUTE, SPLIT, STRETCH};
+use crate::gestures::CMD;
 use crate::gestures::{Kind, editor as places};
 use eframe::egui::{self, CursorIcon, Modifiers, Pos2, Rect};
 use moody_model::{Item, ItemId, Key, Note, Scale};
@@ -704,7 +705,7 @@ impl App {
     /// The press has become a drag: said once, with the keys down as it starts.
     fn editor_drags(&mut self) {
         if !self.hand.claimed().iter().any(|(kind, _)| *kind == Kind::Drag) {
-            self.does(Kind::Drag);
+            self.does_live(Kind::Drag, CMD);
         }
     }
 
@@ -765,7 +766,7 @@ impl App {
                 }
                 let (right, (start, end), at) = (*right, *edges, *at);
                 if started {
-                    self.does(Kind::Drag);
+                    self.does_live(Kind::Drag, CMD);
                 }
                 let dt = layout.time_at(p.x) - layout.time_at(at.x);
                 let to = self.editor_place_end(layout, if right { end } else { start } + dt, snap);
@@ -788,7 +789,7 @@ impl App {
         }
         let (at, grabbed, which, edge, stretch, copy) = (*at, *grabbed, which.clone(), *edge, *stretch, *copy);
         if started {
-            self.does(Kind::Drag);
+            self.does_live(Kind::Drag, CMD);
         }
         let Some(item) = self.editor_rest_item(id) else { return };
         if stretch {

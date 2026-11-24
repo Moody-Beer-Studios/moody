@@ -15,6 +15,7 @@
 use super::draw::{Paint, TrackRow};
 use super::{Frame, Press, Release};
 use crate::app::{App, DRAW, ERASE, RANGE, SELECT};
+use crate::gestures::{CMD, SHIFT};
 use crate::gestures::{Kind, automation as on};
 use crate::takes::Row;
 use crate::theme::tint;
@@ -329,7 +330,7 @@ impl App {
         let Some(row) = self.auto_rows(lanes).into_iter().find(|r| r.lane == id) else { return };
         // As it was when the gesture began: a preview changes it.
         let Some(lane) = self.rest_lane(id) else { return };
-        self.does(Kind::Drag);
+        self.does_live(Kind::Drag, CMD | SHIFT);
         let fine = if mods.shift { 0.1 } else { 1.0 };
         let drawn = AutoPoint::new(self.time_of(row.rect, p.x).max(0.0), lane.value(row.pos_at(p.y)));
         match &mut self.press {

@@ -1585,6 +1585,11 @@ Not planned and not in the SPEC: worth a look once the rest is in, and only then
   Today the history is not kept across sessions (a storage choice of M1). Where the choice
   lives (per project or a preference), where the history is stored and how large it may
   grow: all open.
+- A test for every gesture (thought of 2026-11-24): the table of gestures knows which of
+  its lines a window test has run (`MOODY_GESTURES_SEEN`, the last column of
+  `docs/design/pointer-gestures.html`). 218 of the 758 lines a handler answers are run by
+  none and are held by the code alone. A rig test for each, zone by zone, and then a check
+  that fails when a line is added without one.
 
 ---
 

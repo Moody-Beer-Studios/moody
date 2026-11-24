@@ -3,6 +3,7 @@
 
 use super::{Frame, Press, RULER_H};
 use crate::app::{App, RANGE};
+use crate::gestures::CMD;
 use crate::gestures::{Kind, lanes, ruler};
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Shape, Stroke, pos2};
 use serde_json::json;
@@ -146,7 +147,7 @@ impl App {
         }
         *moved = true;
         let anchor = *anchor;
-        self.does(Kind::Drag);
+        self.does_live(Kind::Drag, CMD);
         let t = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
         if (t - anchor).abs() > 1e-6 {
             self.act("range.set", json!({ "start": t.min(anchor), "end": t.max(anchor) }));

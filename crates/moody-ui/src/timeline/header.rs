@@ -7,6 +7,7 @@ use super::meter::draw_meter;
 use super::{Frame, GRIP, HEADER_W, Press};
 use crate::app::{App, DEFAULT_INPUT, MAX_TRACK_H, MIN_TRACK_H, Rename};
 use crate::field::TextField;
+use crate::gestures::SHIFT;
 use crate::gestures::{Kind, Place, headers};
 use crate::mixer::pan_text;
 use crate::takes::Row;
@@ -608,7 +609,7 @@ impl App {
         if p.x == at && !self.session.previewing() {
             return;
         }
-        self.does(Kind::Drag);
+        self.does_live(Kind::Drag, SHIFT);
         let scale = if fine { 0.1 } else { 1.0 };
         let pan = (orig + ((p.x - at) / PAN_TRAVEL * 2.0 * scale) as f64).clamp(-1.0, 1.0);
         self.pan_only(track);

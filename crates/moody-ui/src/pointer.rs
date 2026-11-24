@@ -38,6 +38,8 @@ pub(crate) enum Part {
 pub(crate) struct Hand {
     pos: Option<Pos2>,
     mods: Modifiers,
+    /// The keys down when the button went down: what a press's gesture is looked up with.
+    at_press: Modifiers,
     now: f64,
     pressed: bool,
     down: bool,
@@ -60,6 +62,8 @@ pub(crate) struct Hand {
     claimed: Vec<(Kind, Place)>,
     /// The place the press went down on, as its handler said.
     on: Option<Place>,
+    /// What the line last answered says it does, for the tests.
+    said: Option<&'static str>,
     /// A gesture that is not in the table panics: the tests'. The app says it instead.
     pub(crate) strict: bool,
 }
@@ -100,6 +104,7 @@ impl Hand {
     pub(crate) fn read(&mut self, ctx: &egui::Context) {
         let held = self.held.take();
         let (mut claimed, strict, on) = (std::mem::take(&mut self.claimed), self.strict, self.on);
+        let (at_press, said) = (self.at_press, self.said);
         *self = ctx.input(|i| Hand {
             pos: i.pointer.hover_pos(),
             mods: i.modifiers,
@@ -125,10 +130,24 @@ impl Hand {
         claimed.retain(|(kind, _)| matches!(kind, Kind::Click | Kind::Double | Kind::Drag) && !self.pressed);
         (self.claimed, self.strict) = (claimed, strict);
         self.on = on.filter(|_| !self.pressed);
+        self.at_press = if self.pressed { self.mods } else { at_press };
+        self.said = said;
     }
 
     pub(crate) fn mods(&self) -> Modifiers {
         self.mods
+    }
+
+    pub(crate) fn mods_at_press(&self) -> Modifiers {
+        self.at_press
+    }
+
+    pub(crate) fn said(&self) -> Option<&'static str> {
+        self.said
+    }
+
+    pub(crate) fn say(&mut self, does: &'static str) {
+        self.said = Some(does);
     }
 
     pub(crate) fn claimed(&self) -> &[(Kind, Place)] {

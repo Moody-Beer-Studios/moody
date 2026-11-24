@@ -3,6 +3,7 @@
 //! track with takes shows what plays, as the engine plays it.
 
 use crate::app::{App, DRAW, MAX_TRACK_H, MIN_TRACK_H, Rename, SELECT};
+use crate::gestures::{CMD, CTRL};
 use crate::gestures::{Kind, Place, takes as on};
 use crate::theme::tint;
 use crate::timeline::{HEADER_W, Press, Release, Zone, zone_at};
@@ -413,7 +414,7 @@ impl App {
         if !moving {
             return;
         }
-        self.does(Kind::Drag);
+        self.does_live(Kind::Drag, CMD | CTRL);
         let points = self.snap_points(false, false);
         match self.press {
             Press::Swipe { lane, from, .. } => {

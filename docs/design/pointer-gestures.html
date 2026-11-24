@@ -3,7 +3,7 @@
   Moody Pointer Gestures: an export. Do not edit by hand.
   Written from the table of gestures in crates/moody-ui/src/gestures by tools/gestures.sh,
   published to https://claude.ai/artifact/4Dz4LKhwtcPTJpy73EbfaQ and exported here.
-  Exported from Version 6 on 2026-11-24.
+  Exported from Version 7 on 2026-11-24.
   A change goes to the table, then the page is written anew (see CLAUDE.md).
   The list behind the section "interactions" of window-layout.html.
 -->
@@ -127,7 +127,7 @@ h2 { margin-top: 20px; }
     <span class="eyebrow">Moody · as built</span>
     <h1>Every pointer gesture, by place</h1>
     <p class="lede">796 gestures on 227 things that can be pointed at, in 24 zones: what a click, a double click, a drag, a right click, the wheel and a drop do, with each tool and each modifier. 249 more are gestures that were looked at and do nothing, so they are free.</p>
-    <p class="lede">This page is written from the table the window itself goes by (<code>crates/moody-ui/src/gestures</code>): a handler names the place a press landed on and what the press turned out to be, the line for the tool held and the keys down is looked up, and a gesture with no line fails the tests. So a line here cannot say something the code does not do with that place, tool and keys, and no two lines can answer the same gesture. What a line <i>says</i> it does is written by hand; the last column says whether a test ran it (<i>test</i>), only the code answers it (<i>code</i>), or it is said by the table alone, as a free gesture or what a hover shows (<i>table</i>): 540 of the 758 lines that a handler answers were run by the window tests, the others are held by the code only. What the keys mean, where meanings meet and what is free is summed up in the design page, <a href="https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x">Moody Window Layout</a>, in its section <code>#interactions</code>.</p>
+    <p class="lede">This page is written from the table the window itself goes by (<code>crates/moody-ui/src/gestures</code>): a handler names the place a press landed on and what the press turned out to be, the line for the tool held and the keys down at the press is looked up (a key the handler reads later, such as <kbd>⌘</kbd> against snapping, counts as it is then), and a gesture with no line fails the tests. So a line here cannot say something the code does not do with that place, tool and keys, and no two lines can answer the same gesture. What a line <i>says</i> it does is written by hand; the last column says whether a test ran it (<i>test</i>), only the code answers it (<i>code</i>), or it is said by the table alone, as a free gesture or what a hover shows (<i>table</i>): 540 of the 758 lines that a handler answers were run by the window tests, the others are held by the code only. What the keys mean, where meanings meet and what is free is summed up in the design page, <a href="https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x">Moody Window Layout</a>, in its section <code>#interactions</code>.</p>
   </section>
   <section class="sec" id="grid">
     <div class="body">

@@ -4,6 +4,7 @@
 use super::{Frame, Pointed, Press, Release, XZone, Zone};
 use crate::app::{App, DRAW, RANGE, SELECT, SPLIT};
 use crate::gestures::Kind;
+use crate::gestures::{ALT, CMD};
 use eframe::egui::{self, CursorIcon, Pos2};
 use moody_model::{AutoOwner, AutoTarget, FadeShape, ItemId};
 use serde_json::{Value, json};
@@ -89,7 +90,7 @@ impl App {
             // A rubber band has selected what it touched as it went.
             Press::Empty { moved: true, .. } => {}
             Press::Empty { at: p, .. } => {
-                self.does(Kind::Click);
+                self.does_live(Kind::Click, CMD);
                 let at = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(false, false));
                 self.act("select.none", Value::Null);
                 self.act("cursor.set", json!({ "seconds": at }));
@@ -97,7 +98,7 @@ impl App {
             }
             // A click on a block of several selected leaves just its items selected.
             Press::Block { folder, zone, items, moved: false, release, .. } => {
-                self.does(Kind::Click);
+                self.does_live(Kind::Click, ALT);
                 let selection = &mut self.session.view_mut().selection;
                 let plain = matches!(release, Release::Only) && !f.mods.alt;
                 let level = zone == Zone::Gain;
@@ -111,11 +112,11 @@ impl App {
                 match self.block_click.take().filter(|_| plain) {
                     _ if !plain => {}
                     Some((last, at)) if last == folder && now - at < 0.5 && level => {
-                        self.does(Kind::Double);
+                        self.does_live(Kind::Double, ALT);
                         self.act("item.set_gain", json!({ "db": 0.0 }))
                     }
                     Some((last, at)) if last == folder && now - at < 0.5 => {
-                        self.does(Kind::Double);
+                        self.does_live(Kind::Double, ALT);
                         self.act("track.toggle_folded", json!({ "track": folder.to_string() }))
                     }
                     _ => self.block_click = Some((folder, now)),
@@ -149,12 +150,12 @@ impl App {
             }
             // A second click on a crossfade soon after the first cycles its shape.
             Press::Crossfade { x, moved: false, .. } => {
-                self.does(Kind::Click);
+                self.does_live(Kind::Click, ALT);
                 self.click_crossfade(x.earlier, None, f.mods.alt, now)
             }
             // As on the crossfade at a cut; a cut without one has no shape.
             Press::Cut { cut, moved: false, .. } if cut.fade > 0.0 => {
-                self.does(Kind::Click);
+                self.does_live(Kind::Click, ALT);
                 self.click_crossfade(cut.left, Some(cut.right), f.mods.alt, now)
             }
             // The press selected the two pieces, and that is all a click on it does.
@@ -163,13 +164,13 @@ impl App {
             // A double click on the level handle puts the level back to 0 dB, for every
             // selected item as a drag there changes them all; the selection stays.
             Press::Item { id, zone: Zone::Gain, moved: false, release, .. } if !f.mods.alt => {
-                self.does(Kind::Click);
+                self.does_live(Kind::Click, ALT);
                 // `⌘` takes one that was selected out again, as on the body.
                 if release == Release::Remove {
                     self.session.view_mut().selection.items.remove(&id);
                 }
                 if self.editor.item_click.second(id, now) {
-                    self.does(Kind::Double);
+                    self.does_live(Kind::Double, ALT);
                     if !self.session.view().selection.items.contains(&id) {
                         self.session.view_mut().selection.items = [id].into();
                     }
@@ -181,14 +182,14 @@ impl App {
                 // `⌥`-double-click chooses a piece (C-2): it plays over its own length, or,
                 // playing already, is glued to the pieces beside it that carry on. A plain
                 // double click on a MIDI item opens the Editor on it.
-                self.does(Kind::Click);
+                self.does_live(Kind::Click, ALT);
                 if f.mods.alt {
                     if self.editor.item_click.second(id, now) {
-                        self.does(Kind::Double);
+                        self.does_live(Kind::Double, ALT);
                         self.act("lanes.choose", json!({ "item": id.to_string() }));
                     }
                 } else if self.clicked_item(id, now) {
-                    self.does(Kind::Double);
+                    self.does_live(Kind::Double, ALT);
                 }
                 self.editor.focused = false;
                 let selection = &mut self.session.view_mut().selection;
@@ -201,7 +202,7 @@ impl App {
             _ => {}
         }
         if let Some((id, inward, fade)) = cycle {
-            self.does(Kind::Double);
+            self.does_live(Kind::Double, ALT);
             let (len, shape) = (fade.len, fade.shape.next().name());
             let which = if inward { "set_fade_in" } else { "set_fade_out" };
             self.session.view_mut().selection.items = [id].into();
@@ -230,7 +231,7 @@ impl App {
     fn click_crossfade(&mut self, earlier: ItemId, right: Option<ItemId>, alt: bool, now: f64) {
         match self.crossfade_click.take() {
             Some((last, at)) if alt && last == earlier && now - at < 0.5 => {
-                self.does(Kind::Double);
+                self.does_live(Kind::Double, ALT);
                 match right {
                     Some(right) => self.act(
                         "lanes.set_cut_fade",
@@ -240,7 +241,7 @@ impl App {
                 }
             }
             Some((last, at)) if last == earlier && now - at < 0.5 => {
-                self.does(Kind::Double);
+                self.does_live(Kind::Double, ALT);
                 let shape = self.session.project().item(earlier).map(|found| found.item.fade_out.shape);
                 // Two shapes for a crossfade; one that came from an item's fade goes to equal-power.
                 let next = if shape == Some(FadeShape::EqualPower) { "linear" } else { "equal_power" };

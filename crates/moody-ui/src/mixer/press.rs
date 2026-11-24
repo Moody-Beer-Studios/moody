@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::gestures::mixer as places;
+use crate::gestures::{ALT, SHIFT};
 use crate::gestures::{Kind, Place};
 
 impl App {
@@ -370,7 +371,7 @@ impl App {
             // a click is not an edit, and the law's round trip does not creep.
             MixPress::Monitor { at, orig, span } => {
                 if p.y != at {
-                    self.does(Kind::Drag);
+                    self.does_live(Kind::Drag, SHIFT);
                 }
                 let db = if p.y == at { orig } else { fader_db(fader_pos(orig) + ((at - p.y) / span * scale) as f64) };
                 self.set_monitor(|m| m.level_db = db, false);
@@ -378,7 +379,7 @@ impl App {
             MixPress::Fader { track, at, orig, span } => {
                 let db = if p.y == at { orig } else { fader_db(fader_pos(orig) + ((at - p.y) / span * scale) as f64) };
                 if p.y != at || self.session.previewing() {
-                    self.does(Kind::Drag);
+                    self.does_live(Kind::Drag, SHIFT);
                     self.set_level(track, db, true);
                 }
             }
@@ -386,7 +387,7 @@ impl App {
                 if p.x == at && !self.session.previewing() {
                     return;
                 }
-                self.does(Kind::Drag);
+                self.does_live(Kind::Drag, SHIFT);
                 let pan = (orig + ((p.x - at) / span * 2.0 * scale) as f64).clamp(-1.0, 1.0);
                 self.select_only(track);
                 if !self.automate(AutoOwner::Track(track), &AutoTarget::Pan, pan) {
@@ -397,7 +398,7 @@ impl App {
                 if p.x == at && !self.session.previewing() {
                     return;
                 }
-                self.does(Kind::Drag);
+                self.does_live(Kind::Drag, SHIFT);
                 let db = if p.x == at { orig } else { fader_db(fader_pos(orig) + ((p.x - at) / span * scale) as f64) };
                 if !self.automate(self.send_owner(send), &AutoTarget::Send { send }, db) {
                     self.preview("send.set_level", json!({ "send": send.to_string(), "db": db }));
@@ -407,7 +408,7 @@ impl App {
                 if p.x == at && !self.session.previewing() {
                     return;
                 }
-                self.does(Kind::Drag);
+                self.does_live(Kind::Drag, SHIFT);
                 // Along the unit's law: a frequency moves by octaves, a time by doublings.
                 let value =
                     if p.x == at { orig } else { desc.value_at(desc.position(orig) + ((p.x - at) / span * scale) as f64) };
@@ -420,7 +421,7 @@ impl App {
                 if p == at && !self.session.previewing() {
                     return;
                 }
-                self.does(Kind::Drag);
+                self.does_live(Kind::Drag, SHIFT | ALT);
                 let n = band + 1;
                 let values = if mods.alt {
                     // ⌥: up and down is the Q, narrower upwards.
@@ -448,7 +449,7 @@ impl App {
                     next = orig;
                 }
                 if next != value {
-                    self.does(Kind::Drag);
+                    self.does_live(Kind::Drag, SHIFT);
                     let target = AutoTarget::Param { fx, param: id.to_string() };
                     if !self.automate(self.fx_owner(fx), &target, next) {
                         self.plugins.set_param(fx, id, next);
@@ -462,7 +463,7 @@ impl App {
                 if !moved && (p - at).length() < 4.0 {
                     return;
                 }
-                self.does(Kind::Drag);
+                self.does_live(Kind::Drag, ALT);
                 // ⌥ is read as it is held now: what counts is how the fx is let go.
                 let copy = mods.alt;
                 let drop = self.fx_drop(fx, p, layout, copy);

@@ -14,10 +14,12 @@
 //! - Every press that a part of the window takes lands on a place of the table, be it one
 //!   where nothing happens (`App::press_is_placed`).
 //!
-//! What it does not hold: a line is looked up with the keys down when the handler says the
-//! gesture, and some handlers read a key at the press (`⌥` for a copy). A key let go in
-//! between finds the plain line while the copy goes on: nothing is refused, the wrong line
-//! is named. And what a line says it does is written by hand.
+//! The keys of a press are those down when the button went down: a click, a double click
+//! and a drag are looked up with them, whatever is pressed or let go afterwards. A handler
+//! that reads a key later (`⌘` against snapping in every frame of a drag, `⌥` at the release
+//! of a click) names it (`App::does_live`), and that key counts as it is when said.
+//!
+//! What it does not hold: what a line says it does is written by hand.
 //!
 //! Which part of the window a press goes to at all is `pointer.rs`. The lines are in a file
 //! per zone; `docs/design/pointer-gestures.html` is written from them (`tools/gestures.sh`).
@@ -391,26 +393,48 @@ impl App {
     }
 
     /// The press is answered as a click, a double click or a drag of the place it went down
-    /// on, with the tool held and the keys down now. Each frame of a drag may say it again.
+    /// on, with the tool held and the keys down at the press. Each frame of a drag may say
+    /// it again.
     pub(crate) fn does(&mut self, kind: Kind) {
+        self.does_live(kind, 0);
+    }
+
+    /// As `does`, by a handler that reads `live` of the keys as they are now, not as they
+    /// were at the press: those may be pressed and let go while the gesture goes on.
+    pub(crate) fn does_live(&mut self, kind: Kind, live: u8) {
         // Escape with a button down that no part's press is behind: nothing to say.
         let Some(place) = self.hand.on() else { return };
-        self.did(place, kind);
+        self.claim(place, kind, live);
     }
 
     /// The handler that is about to answer `kind` on `place` says so: for what is not of a
     /// press (a right click, the wheel, a drop), and for a press that acts at once.
     pub(crate) fn did(&mut self, place: Place, kind: Kind) {
+        self.claim(place, kind, 0);
+    }
+
+    fn claim(&mut self, place: Place, kind: Kind, live: u8) {
         if kind.of_a_press() {
             self.press_on(place);
         }
-        let down = keys_down(self.hand.mods());
+        // What is not of a press has no keys but those down now.
+        let live = if kind.of_a_press() || kind == Kind::Escape { live } else { 15 };
+        let down = keys_down(self.hand.mods_at_press()) & !live | keys_down(self.hand.mods()) & live;
         match refusal(place, kind, self.tool, down, self.hand.claimed()) {
             Some(why) => self.refuse(why),
-            None if self.hand.strict => seen(place, kind, self.tool, down),
-            None => {}
+            None => {
+                self.hand.say(lines_for(place, kind, self.tool, down)[0].does);
+                if self.hand.strict {
+                    seen(place, kind, self.tool, down);
+                }
+            }
         }
         self.hand.claim(kind, place);
+    }
+
+    /// What the line of the gesture last answered says it does: for the tests.
+    pub fn gesture_said(&self) -> Option<&'static str> {
+        self.hand.said()
     }
 
     /// At the end of a frame: a press that a part of the window took has landed on a place

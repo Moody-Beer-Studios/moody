@@ -243,6 +243,34 @@ fn g_and_the_glue_tool_undo_a_split() {
 }
 
 #[test]
+fn a_drag_is_the_gesture_of_the_keys_at_its_press_whatever_is_let_go_or_pressed_after() {
+    let mut rig = Rig::new("keys-at-the-press");
+    let original = rig.items(0)[0].clone();
+    let (from, to) = (rig.at(2.0, 0, 0.6), rig.at(2.0, 0, 0.6) + vec2(300.0, 0.0));
+    rig.press(from, ALT);
+    rig.move_to(from + vec2(60.0, 0.0), ALT);
+    // ⌥ let go and ⇧ pressed: no line of the table is for ⇧ on its own there, and none is asked.
+    rig.move_to(to, SHIFT);
+    assert_eq!(rig.items(0).len(), 2, "it is still a copy");
+    assert!(rig.app.gesture_said().is_some_and(|does| does.starts_with("Places copies")), "{:?}", rig.app.gesture_said());
+    rig.release(to, NONE);
+    assert!(rig.items(0).contains(&original));
+    assert_eq!(rig.app.session().undo_title(), Some("Duplicate items"));
+}
+
+#[test]
+fn cmd_against_snapping_is_read_while_a_drag_goes_on_and_the_line_named_follows_it() {
+    let mut rig = Rig::new("keys-read-live");
+    let from = rig.at(2.0, 0, 0.6);
+    rig.press(from, NONE);
+    rig.move_to(from + vec2(60.0, 0.0), NONE);
+    assert!(rig.app.gesture_said().is_some_and(|does| does.starts_with("Moves the selected items")));
+    rig.move_to(from + vec2(61.0, 0.0), CMD);
+    assert!(rig.app.gesture_said().is_some_and(|does| does.starts_with("As the plain drag, not snapped")));
+    rig.release(from + vec2(61.0, 0.0), CMD);
+}
+
+#[test]
 fn an_alt_drag_places_a_copy_and_leaves_the_item() {
     let mut rig = Rig::new("alt-drag");
     let original = rig.items(0)[0].clone();

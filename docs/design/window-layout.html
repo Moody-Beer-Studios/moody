@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 45 on 2026-11-24.
+  Exported from Version 46 on 2026-11-24.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -1911,7 +1911,6 @@ td.k { white-space: nowrap; }
           <li><b>A line of a context menu</b> runs on a press of either button.</li>
           <li><b>The Range tool inside the range, on an automation row</b> moves the automation, so the range's edge cannot be taken from inside and a click there does not clear the range.</li>
           <li><b>A press anywhere while a value is typed</b> (a name, a level, a Render field, a setting) ends the typing and then does its own thing where it landed.</li>
-          <li><b>A key read at the press, a line looked up later.</b> <kbd>⌥</kbd> for a copy is read at the press; the table looks the drag up with the keys down when it starts. Letting the key go in between still copies, and finds the plain line. Nothing is refused, but it is the one place the table can name the wrong line.</li>
         </ul>
 
         <h3 id="interactions-free">What is free</h3>
@@ -1927,7 +1926,7 @@ td.k { white-space: nowrap; }
 
         <div class="here"><b>Worth deciding</b><ul>
           <li>Whether <kbd>⇧</kbd> is "add" or "finer". Today it is "add" on things and "finer" on values, and an automation point is both. One answer: <kbd>⇧</kbd> at the press is "add", <kbd>⇧</kbd> pressed while dragging is "finer", everywhere.</li>
-          <li>When a modifier is read. Copy latched at the press and no-snap read every frame are both defensible; <kbd>⌥</kbd> read at the release for an effect is the odd one.</li>
+          <li>When a modifier is read. The table goes by the keys at the press, and the handlers that read one later say so. <kbd>⌥</kbd> is still read at the release of a click on a crossfade, a level handle and an item, and while an effect is dragged: whether those should be read at the press as a copy is, is open.</li>
           <li>What <kbd>⌘</kbd> and <kbd>⌥</kbd> do on M and S. Today <kbd>⌘</kbd> selects the track and the button does not run. <a href="#mouse">How things answer the mouse</a> proposes what Cubase does: <kbd>⌘</kbd> on S solos alone, <kbd>⌥</kbd> on S is solo defeat, M has no modifier.</li>
           <li>A menu for the Editor, which has none.</li>
           <li>Whether Escape ends a rubber band.</li>
@@ -1940,6 +1939,7 @@ td.k { white-space: nowrap; }
           <li><kbd>⇧</kbd> wins over <kbd>⌘</kbd> on a take and on an automation point, as on an item. <kbd>⇧</kbd>-click on a selected note keeps the others selected.</li>
           <li><kbd>⌘</kbd>-click on a gain handle takes a selected item out, as on its body.</li>
           <li>The Editor's Piano roll button does nothing while the piano roll is shown.</li>
+          <li>A click, a double click and a drag are the gesture of the keys down at the press. <kbd>⌥</kbd> let go in the middle of a copy used to find the plain line of the table, and a key pressed in the middle could find none. A handler that reads a key later names it: <kbd>⌘</kbd> against snapping and <kbd>⇧</kbd> for a finer drag count as they are in every frame.</li>
           <li>A tool is chosen at the press, as every other button acts.</li>
         </ul></div>
 
@@ -2762,6 +2762,14 @@ function selectTrack(tid, add, fromMixer) {
 
 // ---------- pointer: clicks, swipes, drags ----------
 let drag = null;
+// A ⌃-press alone is a right click. It reaches only an item, a take and empty lane space with the
+// Select tool, where a ⌃-drag slips or draws a band; everywhere else it does nothing but open the menu.
+win.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  const cv = e.target.closest && e.target.closest('[data-act="lane"]');
+  if (cv && S.tool === 'select') { const r = cv.getBoundingClientRect(), row = hitLanes(e.clientX - r.left, e.clientY - r.top).row; if (!row || row.kind !== 'auto') return; }
+  e.stopPropagation();
+}, true);
 win.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   focusWin(); hideTip();
@@ -3277,7 +3285,7 @@ function lanesPress(mx, my, e) {
   }
   if (h.cut != null && (tool === 'select' || tool === 'draw')) { const p = COMP[t.id][h.cut]; if (dbl) { if (e.altKey) p[3] = 0; setMsg(e.altKey ? 'Removed the crossfade from the cut' : 'Crossfade shape: equal power'); return drawLanes(); } drag = { kind: 'cut', tid: t.id, i: h.cut, alt: e.altKey, at: p[0] }; return; }
   if (row.kind === 'lane' && tool === 'draw') { drag = { kind: 'comp', tid: t.id, li: row.i, b0: sb, c0: COMP[t.id].map(p => [...p]), it: h.it, moved: false }; return; }
-  if (row.kind === 'lane' && tool === 'select' && h.it && h.zone === 'body' && !dbl && !e.altKey && !e.ctrlKey) { if (e.shiftKey) h.it.sel = !h.it.sel; else if (!h.it.sel) { desel(); h.it.sel = true; }
+  if (row.kind === 'lane' && tool === 'select' && h.it && h.zone === 'body' && !dbl && !e.altKey && !e.ctrlKey) { if (e.shiftKey || e.metaKey) h.it.sel = !h.it.sel; else if (!h.it.sel) { desel(); h.it.sel = true; }
     drag = { kind: 'comp', tid: t.id, li: row.i, b0: sb, c0: COMP[t.id].map(p => [...p]), it: h.it, moved: false, sel: true, x: e.clientX, y: e.clientY }; return drawLanes(); }
   if (h.comp && h.it.pseudo) h.it = realise(t.id, h.piece);
   const it = h.it;
@@ -3305,7 +3313,7 @@ function lanesPress(mx, my, e) {
         else { S.edWhy = 'The Editor edits MIDI items: the selected item is not one (audio items have no editor yet)'; S.edClick = false; showPanel('editor'); return render(); }
         break;
       }
-      if (e.shiftKey) it.sel = !it.sel; else if (!it.sel) { desel(); it.sel = true; }
+      if (e.shiftKey || e.metaKey) it.sel = !it.sel; else if (!it.sel) { desel(); it.sel = true; } // ⇧ wins over ⌘; both toggle
       drag = { kind: 'item', zone: h.zone, it, x: e.clientX, y: e.clientY, a0: it.a, b0: it.b, off0: it.off || 0, fi0: it.fi, fo0: it.fo, g0: it.gain, meta: e.metaKey, o: allItems().filter(i => i.sel).map(i => [i, i.a, i.b]) };
   }
   drawLanes();
@@ -3351,7 +3359,7 @@ window.addEventListener('pointermove', e => {
   if (d.kind === 'comp' && d.sel && !d.way) { const dx = Math.abs(e.clientX - d.x), dy = Math.abs(e.clientY - d.y); if (dx < 6 && dy < 6) return; d.way = dy > dx ? 'lift' : 'swipe'; if (d.way === 'lift') setMsg('Up or down lifts the take to another lane (as built, not acted out here)'); }
   if (d.kind === 'comp' && d.way === 'lift') return;
   if (d.kind === 'comp') { if (b !== d.b0) d.moved = true; if (d.moved) { COMP[d.tid] = d.c0.map(p => [...p]); activate(d.tid, d.li, Math.min(b, d.b0), Math.max(b, d.b0)); drawLanes(); } return; }
-  if (d.kind === 'cut') { const P = COMP[d.tid], p = P[d.i], q = P[d.i - 1]; if (d.alt || e.altKey) p[3] = Math.min(4, Math.round(Math.abs(S.viewStart + mx / PXB - d.at) * 2 * 8) / 8); else { const s1 = srcOf(d.tid, q), s2 = LANES[d.tid][p[2]].items.find(i => i.b >= p[1] - 1e-6 && i.a <= p[1]); const at = clamp(b, Math.max(q[0] + .25, s2 && !p[4] ? s2.a : 0), Math.min(p[1] - .25, s1 && !q[4] ? s1.b : 99)); q[1] = at; p[0] = at; if (q[4]) q[4].b = at; if (p[4]) { p[4].off = (p[4].off || 0) + at - p[4].a; p[4].a = at; } } S.hot = { cut: d.i, row: (S._rows || []).find(rr => rr.kind === 'track' && rr.t.id === d.tid) }; return drawLanes(); }
+  if (d.kind === 'cut') { const P = COMP[d.tid], p = P[d.i], q = P[d.i - 1]; if (d.alt) p[3] = Math.min(4, Math.round(Math.abs(S.viewStart + mx / PXB - d.at) * 2 * 8) / 8); else { const s1 = srcOf(d.tid, q), s2 = LANES[d.tid][p[2]].items.find(i => i.b >= p[1] - 1e-6 && i.a <= p[1]); const at = clamp(b, Math.max(q[0] + .25, s2 && !p[4] ? s2.a : 0), Math.min(p[1] - .25, s1 && !q[4] ? s1.b : 99)); q[1] = at; p[0] = at; if (q[4]) q[4].b = at; if (p[4]) { p[4].off = (p[4].off || 0) + at - p[4].a; p[4].a = at; } } S.hot = { cut: d.i, row: (S._rows || []).find(rr => rr.kind === 'track' && rr.t.id === d.tid) }; return drawLanes(); }
   if (d.kind === 'apt') { const au = d.au, pts = au.pts, y0 = d.row.y + 4, y1 = d.row.y + d.row.h - 5; pts[d.i] = [clamp(b, d.i ? pts[d.i - 1][0] : 0, d.i < pts.length - 1 ? pts[d.i + 1][0] : 999), Math.round(clamp(au.min + (y1 - my) / (y1 - y0) * (au.max - au.min), au.min, au.max) * 10) / 10]; return drawLanes(); }
   if (d.G) edDrag(d, e);
 });
@@ -3551,7 +3559,7 @@ function edPress(mx, my, e) {
     if (tool === 'erase' || (tool === 'draw' && G.drum)) { N.splice(N.indexOf(n), 1); setMsg(G.drum ? 'Cleared a hit' : `Deleted ${pname(p)}`); return drawEditor(); }
     if (tool === 'mute') { n.mute = !n.mute; return drawEditor(); }
     if (tool === 'split') { if (G.drum) setMsg('hits have no length to split'); else { const at = Math.round(rel / grid) * grid; if (at > n.s && at < n.s + n.d) { N.push({ ...n, s: at, d: n.s + n.d - at, sel: false }); n.d = at - n.s; } } return drawEditor(); }
-    if (e.shiftKey || e.metaKey) n.sel = !n.sel; else if (!n.sel) { clear(); n.sel = true; }
+    if (e.metaKey && !e.shiftKey) n.sel = !n.sel; else if (e.shiftKey) n.sel = true; else if (!n.sel) { clear(); n.sel = true; } // ⇧ adds and keeps, ⌘ takes a selected one out
     const end = !G.drum && G.bxb(G.s0 + n.s + n.d) - mx < 5;
     drag = { kind: end ? 'nresize' : 'nmove', G, n, x: e.clientX, y: e.clientY, lx: mx, ly: my, o: N.filter(q => q.sel).map(q => [q, q.s, q.p, q.d]) };
     return drawEditor();
@@ -4095,7 +4103,7 @@ const ACT2 = {
   edlanename: v => { closeFloats(); const k = edLanes()[+v]; setMsg(k === 'vel' ? 'Velocity has no other name' : `Type a name for ${EDL[k][1] || EDL[k][0]} on this track: Enter keeps it, an empty name gives the usual one back`); },
   edlaneother: v => { const it = edItem(), has = k => ctlOf(it, k).length ? 'in this item' : '', all = [...Array(128).keys()].map(n => 'cc' + n).sort((p, q) => (has(q) ? 1 : 0) - (has(p) ? 1 : 0)), label = k => (EDL[k][1] ? EDL[k][1] + ' · ' : '') + EDL[k][0];
     S.pal = { mode: 'choose', q: '', hi: 0, cmd: { n: 'Controller for this lane', choose: () => all.map(k => [label(k), has(k)]), pick: c => { const k = all.find(q => label(q) === c); edLanes()[+v] = k; S.msg = `The lane shows the item’s ${EDL[k][0].toLowerCase()}`; render(); } } }; closeFloats(); hideTip(); drawPal(); },
-  edmode: v => { byId(S.ed.tid).drum = v === '1'; S.msg = v === '1' ? 'Drum grid: General MIDI' : 'Piano roll'; render(); },
+  edmode: v => { if (v === '0' && !byId(S.ed.tid).drum) return; byId(S.ed.tid).drum = v === '1'; S.msg = v === '1' ? 'Drum grid: General MIDI' : 'Piano roll'; render(); },
   edqs: v => { S.ed.q = +v; render(); },
   edq: () => edKey({ key: 'q' }, 'q'),
   edkey: (v, t, el) => { closeFloats(); const wr = win.getBoundingClientRect(), r = el.getBoundingClientRect(), k = S.ed.key, p = document.createElement('div'); p.className = 'pop';

@@ -95,6 +95,10 @@ one press and a gesture cannot get a second meaning unnoticed:
   tool held and the keys down is looked up, and a gesture with no line, or with a line that
   says nothing happens there, is refused: a panic in the rig, a message in the app. So is a
   press that a part took and that named no place.
+- The keys of a click, a double click and a drag are those down at the press. A handler
+  that reads a key later (`⌘` against snapping in every frame, `⌥` at a release) says the
+  gesture with `does_live(kind, CMD)`: that key then counts as it is now. A new handler
+  that reads `mods` after the press names the key the same way.
 
 To add a gesture or change what one does:
 

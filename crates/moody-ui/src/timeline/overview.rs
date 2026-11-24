@@ -4,6 +4,7 @@
 use super::draw::{Later, Paint, TrackRow};
 use super::{Frame, Press, Release, Zone, zone_rect, zones::zone_at};
 use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT};
+use crate::gestures::CMD;
 use crate::gestures::{Kind, lanes};
 use crate::theme::tint;
 use eframe::egui::{Pos2, Rect, pos2};
@@ -207,7 +208,7 @@ impl App {
         *moved = true;
         let (span, zone, copy, dt, dy) = (*span, *zone, *copy, (p.x - at.x) as f64 / pps, p.y - at.y);
         let edge = edge.clone();
-        self.does(Kind::Drag);
+        self.does_live(Kind::Drag, CMD);
         if zone != Zone::Body {
             self.session.view_mut().selection.items = edge.iter().copied().collect();
         }
