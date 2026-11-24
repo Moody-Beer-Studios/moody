@@ -225,6 +225,7 @@ fn builtin() -> Vec<Bind> {
         ("cmd+alt+=", "view.zoom_tracks_in", Value::Null),
         ("cmd+alt+-", "view.zoom_tracks_out", Value::Null),
         ("ctrl+h", "track.hide", Value::Null),
+        ("ctrl+t", crate::tracklist::COMMAND, Value::Null),
         ("ctrl+0", "track.show_all", Value::Null),
         ("cmd+alt+v", "set.save", Value::Null),
         ("cmd+g", "group.toggle", Value::Null),

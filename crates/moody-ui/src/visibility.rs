@@ -70,6 +70,15 @@ impl App {
                 };
                 Some(hidden.iter().map(line).collect())
             }
+            ("track.toggle_hidden", "track") => {
+                let out: Vec<_> = view.hidden_tracks(project).iter().map(|t| t.id).collect();
+                let flat = project.tracks_flat();
+                let line = |(t, _): &(&moody_model::Track, usize)| {
+                    let note = if out.contains(&t.id) { "hidden" } else { "" };
+                    Choice::new(t.props.name.clone(), t.id.to_string()).noted(note)
+                };
+                Some(flat.iter().map(line).collect())
+            }
             _ => None,
         }
     }

@@ -35,6 +35,7 @@ mod seams;
 mod settings;
 mod stretch;
 mod takes;
+mod tracklist;
 mod tracks;
 mod transients;
 mod transport;

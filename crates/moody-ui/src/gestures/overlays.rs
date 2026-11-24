@@ -14,7 +14,7 @@ const ANY: Tools = Tools::ANY;
 pub(crate) const TOOL: Place = Place(Zone::TopBar, "Tool button");
 pub(crate) const TOOL_UNBUILT: Place = Place(Zone::TopBar, "Button of a tool that is not built (Listen)");
 pub(crate) const INSPECTOR_BUTTON: Place = Place(Zone::TopBar, "Inspector button");
-pub(crate) const TRACK_LIST_BUTTON: Place = Place(Zone::TopBar, "Track list button, not built");
+pub(crate) const TRACK_LIST_BUTTON: Place = Place(Zone::TopBar, "Track list button");
 pub(crate) const TEMPO: Place = Place(Zone::TopBar, "Tempo");
 pub(crate) const BAR_REST: Place = Place(Zone::TopBar, "Top bar elsewhere");
 pub(crate) const STATUS_AUDIO: Place = Place(Zone::StatusLine, "What it says of the output or the input device");
@@ -160,10 +160,11 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[TOOL], Hover, ANY, Keys::ANY, "The button lifts at once; after a rest a tooltip gives the tool's name, its key and its action.")
         .cursor("Stays an arrow"),
     nothing(&[TOOL_UNBUILT], Click, ANY, Keys::ANY, "a tool that is not built is drawn at a third and takes no press"),
-    on(&[INSPECTOR_BUTTON], Click, ANY, Keys::ANY, "Opens the inspector in the left zone, or closes it, as I does. On the press.")
-        .when("Lit while the inspector is open"),
-    on(&[INSPECTOR_BUTTON], Hover, ANY, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
-    nothing(&[TRACK_LIST_BUTTON], Click, ANY, Keys::ANY, "the track list is not built: the button is drawn at a third and takes no press"),
+    on(&[INSPECTOR_BUTTON], Click, ANY, Keys::ANY, "Shows the inspector in the left zone, in place of the track list when that is shown, or closes the zone when the inspector is the one shown, as I does. On the press.")
+        .when("Lit while the inspector is shown"),
+    on(&[TRACK_LIST_BUTTON], Click, ANY, Keys::ANY, "Shows the track list in the left zone, in place of the inspector when that is shown, or closes the zone when the track list is the one shown, as ⌃T does. On the press.")
+        .when("Lit while the track list is shown"),
+    on(&[INSPECTOR_BUTTON, TRACK_LIST_BUTTON], Hover, ANY, Keys::ANY, "The button lifts at once; after a rest a tooltip gives its name, its key and its action."),
     on(&[TEMPO], Click, ANY, Keys::ANY, "A tap, on the press: from the second tap of a run on, the tempo point picked in the Tempo lane, or else the one that holds at the playhead, is set to the taps' pace in whole beats a minute. A run is one undo step.")
         .when("A run ends after 2 s without a tap; the last 8 taps count")
         .cursor("PointingHand"),

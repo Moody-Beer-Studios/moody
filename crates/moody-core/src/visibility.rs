@@ -20,13 +20,31 @@ pub(crate) fn actions() -> Vec<ActionDef> {
     ];
     const SAVE: &[Param] = &[Param::text("name", "Name; empty names it after the selected tracks", Some(""))];
     const SHOW: &[Param] = &[Param::text("track", "A hidden track's id", None)];
+    const TOGGLE: &[Param] = &[
+        Param::text("track", "A track's id", None),
+        Param::flag("only", "Show only that track, what is in it and the folders above it", Some(false)),
+    ];
     vec![
         edit("track.hide", "Hide tracks", GLOBAL, &[], has_tracks, |t, _| {
             let selected: Vec<TrackId> = t.view.selection.tracks.iter().copied().collect();
             t.view.hidden.extend(selected);
             Ok(())
         }),
-        edit("track.show", "Show a hidden track", GLOBAL, SHOW, any_hidden, show_track),
+        edit("track.show", "Show a hidden track", GLOBAL, SHOW, any_hidden, |t, a| show_track(t, track_arg(t, a)?)),
+        // The track list's eye: one track by its id, whatever is selected.
+        edit("track.toggle_hidden", "Hide or show a track", GLOBAL, TOGGLE, any_track, |t, a| {
+            let id = track_arg(t, a)?;
+            if a.flag("only") {
+                let shown = from_selection(t.project(), &[id].into());
+                t.view.hidden = hidden_for(t.project(), &shown);
+                t.view.set = None;
+            } else if out_of_sight(t.project(), &t.view.hidden).contains(&id) {
+                show_track(t, id)?;
+            } else {
+                t.view.hidden.insert(id);
+            }
+            Ok(())
+        }),
         edit("track.show_only", "Show only the selected tracks", GLOBAL, &[], has_tracks, |t, _| {
             let shown = from_selection(t.project(), &t.view.selection.tracks);
             t.view.hidden = hidden_for(t.project(), &shown);
@@ -71,6 +89,10 @@ pub(crate) fn actions() -> Vec<ActionDef> {
 fn any_hidden(s: &Session) -> bool {
     let view = s.view();
     !out_of_sight(s.project(), &view.hidden).is_empty()
+}
+
+fn any_track(s: &Session) -> bool {
+    !s.project().tracks.is_empty()
 }
 
 fn has_sets(s: &Session) -> bool {
@@ -149,11 +171,19 @@ fn recall(t: &mut Txn, set: &VisibilitySet) {
     t.view.set = Some(set.id);
 }
 
-/// Shows one track that is out of sight, and the folders above it, leaving their other
-/// tracks hidden.
-fn show_track(t: &mut Txn, args: &Args) -> Result<(), Error> {
+/// The track an argument names, by its id.
+fn track_arg(t: &Txn, args: &Args) -> Result<TrackId, Error> {
     let text = args.text("track").trim();
     let id: TrackId = text.parse().map_err(|_| Error::Refused(format!("not a track id: \"{text}\"")))?;
+    match t.project().track(id) {
+        Some(_) => Ok(id),
+        None => Err(Error::Refused(format!("there is no track {id}"))),
+    }
+}
+
+/// Shows one track that is out of sight, and the folders above it, leaving their other
+/// tracks hidden.
+fn show_track(t: &mut Txn, id: TrackId) -> Result<(), Error> {
     let project = t.project();
     let track = project.tracks_flat().into_iter().map(|(tr, _)| tr).find(|tr| tr.id == id);
     let track = track.ok_or_else(|| Error::Refused(format!("there is no track {id}")))?;

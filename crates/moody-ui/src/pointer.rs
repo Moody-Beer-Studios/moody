@@ -35,8 +35,8 @@ pub(crate) enum Part {
     FxWindows,
     Bar,
     Status,
-    /// The left zone, while the inspector is open.
-    Inspector,
+    /// The left zone, while it is open: the inspector or the track list.
+    Left,
     Lower,
     Timeline,
 }

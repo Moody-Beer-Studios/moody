@@ -38,6 +38,7 @@ pub(crate) mod overlays;
 pub(crate) mod panels;
 pub(crate) mod ruler;
 pub(crate) mod takes;
+pub(crate) mod tracklist;
 
 /// The zones of the window, as the list of gestures orders them.
 #[allow(dead_code)]
@@ -52,6 +53,7 @@ pub(crate) enum Zone {
     Navigation,
     TopBar,
     Inspector,
+    TrackList,
     StatusLine,
     ValueFields,
     Mixer,
@@ -85,6 +87,7 @@ impl Zone {
             Zone::Navigation => "Navigation",
             Zone::TopBar => "Top bar",
             Zone::Inspector => "Inspector",
+            Zone::TrackList => "Track list",
             Zone::StatusLine => "Status line",
             Zone::ValueFields => "Value fields",
             Zone::Mixer => "Mixer",
@@ -340,6 +343,7 @@ pub(crate) fn all() -> impl Iterator<Item = &'static Gesture> {
         editor::LINES,
         panels::LINES,
         inspector::LINES,
+        tracklist::LINES,
         overlays::LINES,
     ];
     zones.into_iter().flatten()

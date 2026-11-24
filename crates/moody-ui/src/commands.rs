@@ -193,6 +193,11 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Show or hide the inspector",
         "left zone, selected track, fx chain, instrument, bypass, plug-ins, track's fx",
     ),
+    command(
+        crate::tracklist::COMMAND,
+        "Show or hide the track list",
+        "left zone, hidden tracks, show tracks, hide tracks, visibility, eye, sets, track visibility, tree",
+    ),
     command("view.toggle_editor", "Show or hide the editor", "piano roll, drum grid, midi editor, notes, edit notes, lower zone"),
     Command {
         id: crate::panelwindow::UNDOCK,

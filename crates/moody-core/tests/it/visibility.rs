@@ -112,6 +112,33 @@ fn a_hidden_folder_hides_what_is_in_it_and_showing_one_of_them_brings_back_only_
 }
 
 #[test]
+fn one_track_is_hidden_shown_or_shown_alone_by_its_id_whatever_is_selected() {
+    let mut b = band();
+    select(&mut b.s, &[b.vox]);
+    let toggle =
+        |s: &mut Session, id: TrackId, only: bool| s.run("track.toggle_hidden", json!({ "track": id.to_string(), "only": only }));
+    toggle(&mut b.s, b.gtr_l, false).unwrap();
+    assert_eq!(shown(&b.s), ["Drums", "Kick", "Snare", "Gtr R", "Vox"]);
+    assert_eq!(b.s.view().selection.tracks, [b.vox].into(), "the selection stays");
+    // A track inside a hidden folder comes back with the folder, alone in it, as track.show does.
+    toggle(&mut b.s, b.drums, false).unwrap();
+    toggle(&mut b.s, b.snare, false).unwrap();
+    assert_eq!(shown(&b.s), ["Drums", "Snare", "Gtr R", "Vox"]);
+    toggle(&mut b.s, b.gtr_l, false).unwrap();
+    assert_eq!(shown(&b.s), ["Drums", "Snare", "Gtr L", "Gtr R", "Vox"]);
+    // Only: that track, what is in it and the folders above it, as track.show_only does.
+    toggle(&mut b.s, b.kick, true).unwrap();
+    assert_eq!(shown(&b.s), ["Drums", "Kick"]);
+    toggle(&mut b.s, b.drums, true).unwrap();
+    assert_eq!(shown(&b.s), ["Drums", "Kick", "Snare"]);
+    assert!(toggle(&mut b.s, TrackId::new(), false).is_err());
+    // With nothing selected it still works: the track is named.
+    select(&mut b.s, &[]);
+    toggle(&mut b.s, b.vox, false).unwrap();
+    assert_eq!(shown(&b.s), ["Drums", "Kick", "Snare", "Vox"]);
+}
+
+#[test]
 fn folding_and_hiding_are_apart() {
     let mut b = band();
     select(&mut b.s, &[b.snare]);

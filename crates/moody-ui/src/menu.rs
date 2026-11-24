@@ -221,7 +221,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
         "View",
         &[
             &["view.toggle_mixer", "view.toggle_editor", crate::commands::MIXER_SHOWS, crate::commands::SHOW_PATH],
-            &[crate::inspector::COMMAND],
+            &[crate::inspector::COMMAND, crate::tracklist::COMMAND],
             &[crate::panelwindow::UNDOCK, crate::panelwindow::DOCK],
             &["view.zoom_in", "view.zoom_out", "view.zoom_tracks_in", "view.zoom_tracks_out"],
             &[
@@ -238,7 +238,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
             &["theme.toggle"],
             &["view.toggle_full_screen"],
             // Which tracks are shown (T-10, T-8); the sets follow, each by name.
-            &["track.hide", "track.show", "track.show_only", "track.show_all"],
+            &["track.hide", "track.show", "track.show_only", "track.show_all", "track.toggle_hidden"],
             &["set.save", "set.recall", "set.update", "set.rename", "set.delete"],
         ],
     ),

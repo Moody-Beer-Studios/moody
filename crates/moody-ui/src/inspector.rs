@@ -26,17 +26,40 @@ const DOT_W: f32 = 24.0;
 
 pub(crate) const COMMAND: &str = "view.toggle_inspector";
 
+/// What the left zone shows: one of two things, switched by the two buttons at the top
+/// bar's left edge, as Cubase's does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Left {
+    Inspector,
+    Tracks,
+}
+
+impl Left {
+    /// As the view file keeps it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Left::Inspector => "inspector",
+            Left::Tracks => "tracks",
+        }
+    }
+
+    pub(crate) fn from_name(name: &str) -> Option<Left> {
+        [Left::Inspector, Left::Tracks].into_iter().find(|left| left.name() == name)
+    }
+}
+
 pub(crate) struct Inspector {
-    pub(crate) open: bool,
+    /// What the left zone shows; none while it is closed.
+    pub(crate) shows: Option<Left>,
     /// Where the zone was drawn last frame.
-    rect: Rect,
+    pub(crate) rect: Rect,
     scroll: f32,
-    hover: Option<Pos2>,
+    pub(crate) hover: Option<Pos2>,
 }
 
 impl Default for Inspector {
     fn default() -> Self {
-        Inspector { open: false, rect: Rect::NOTHING, scroll: 0.0, hover: None }
+        Inspector { shows: None, rect: Rect::NOTHING, scroll: 0.0, hover: None }
     }
 }
 
@@ -68,7 +91,7 @@ impl App {
 
     /// Where the inspector's parts are; none while it is closed.
     pub fn inspector_layout(&self) -> Option<InspectorLayout> {
-        if !self.inspector.open {
+        if self.inspector.shows != Some(Left::Inspector) {
             return None;
         }
         let rect = self.inspector.rect;
@@ -110,16 +133,18 @@ impl App {
         Some(layout)
     }
 
-    /// `view.toggle_inspector`: the left zone shows the inspector, or closes.
-    pub(crate) fn toggle_inspector(&mut self) {
-        self.inspector.open = !self.inspector.open;
+    /// The left zone shows `what`, in place of the other, or closes when `what` is shown:
+    /// `view.toggle_inspector`, `view.toggle_track_list` and their buttons.
+    pub(crate) fn toggle_left(&mut self, what: Left) {
+        self.inspector.shows = (self.inspector.shows != Some(what)).then_some(what);
+        self.inspector.scroll = 0.0;
     }
 
     /// The left zone, while the inspector is open: takes its pointer and draws it.
     pub(crate) fn inspector_ui(&mut self, ui: &mut egui::Ui) {
         let rect = ui.max_rect();
         self.inspector.rect = rect;
-        let pointer = self.pointer_in(Part::Inspector, rect);
+        let pointer = self.pointer_in(Part::Left, rect);
         self.inspector.hover = pointer.over;
         let wheel = crate::scroll::wheel(&self.turned(&pointer)).y;
         if wheel != 0.0 {
