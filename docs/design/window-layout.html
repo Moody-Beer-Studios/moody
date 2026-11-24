@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 43 on 2026-11-24.
+  Exported from Version 44 on 2026-11-24.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -327,7 +327,7 @@ td.k { white-space: nowrap; }
 .b.cbtn { position: relative; } .b.cbtn .cnewdot { position: absolute; right: 3px; top: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--armed); }
 /* status line */
 .status { height: 26px; flex: none; display: flex; align-items: center; gap: 0; border-top: 1px solid var(--line); background: var(--panel); font-size: 11px; color: var(--dim); padding: 0 4px; }
-.status .msg { flex: 1; min-width: 0; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: flex; gap: 8px; align-items: center; }
+.status .msg { flex: 1; min-width: 0; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .status .msg.notice { color: var(--armed); }
 .status .pc { height: 20px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border-radius: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .status .pc:hover { background: var(--btnh); color: var(--text); }
@@ -400,6 +400,7 @@ td.k { white-space: nowrap; }
 .detail .dh small { color: var(--faint); font-weight: 400; flex: 1; }
 .detail .db { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
 .tip { position: absolute; z-index: 50; pointer-events: none; background: var(--text); color: var(--bg); border-radius: 5px; padding: 5px 8px; font-size: 11.5px; display: flex; gap: 8px; align-items: baseline; white-space: nowrap; box-shadow: 0 4px 14px #0005; }
+.tip.whole { white-space: normal; max-width: 560px; line-height: 1.35; }
 .tip .k { font: 500 10.5px var(--f-mono); opacity: .75; }
 .tip .a { font: 10px var(--f-mono); opacity: .5; }
 .toast { position: absolute; z-index: 60; left: 50%; bottom: 40px; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 7px 12px; border-radius: 6px; font-size: 12px; box-shadow: 0 4px 14px #0005; }
@@ -953,7 +954,7 @@ td.k { white-space: nowrap; }
           <tbody>
             <tr><td>The panels’ buttons</td><td>Mixer and editor: lit while shown, a dot while in a window of its own</td><td>Shows or hides the panel where it lives (<kbd>⌘1</kbd>, <kbd>⌘2</kbd>). While the other panel is docked, a click swaps this one in</td></tr>
             <tr><td>Layout</td><td>The layout in use, and <i>changed</i> once the window differs from it</td><td>Lists the layouts, with <i>Update</i> and <i>Save layout as…</i></td></tr>
-            <tr><td>Message</td><td>Notices, then what the last action said</td><td>The last twenty messages</td></tr>
+            <tr><td>Message</td><td>Notices, then what the last action said. Cut with an ellipsis when it is longer than its room; then the pointer resting on it shows it whole</td><td>The last twenty messages</td></tr>
             <tr><td>Dropouts</td><td>Their count, only when there are any</td><td>Resets the count</td></tr>
             <tr><td>Plug-ins loading</td><td><i>2 of 5</i>, only while loading</td><td>Lists them</td></tr>
             <tr><td>Capture</td><td>How much the capture holds</td><td>Keeps it as a take (<kbd>⇧R</kbd>)</td></tr>
@@ -965,6 +966,7 @@ td.k { white-space: nowrap; }
         </table></div>
         <ul>
           <li>The message is the notices first, in the record colour, then what the last action said, then problems with the config files, as built. It is never pushed out: pieces give way from the right as they do now. A click on it shows the last twenty messages.</li>
+          <li><b>The message has the room that is left,</b> and its length moves nothing: it changes when the user does something, not by itself, so it is not held to a fixed width. One that is still too long ends in an ellipsis, and the pointer resting on it shows the whole text in a tip, wrapped to at most 560 points. A message that fits has no tip.</li>
           <li><b>Left out:</b> recording time left on the disk, the selection's length, and a MIDI-in dot. Each can be a line in the palette if it is missed.</li>
           <li><b>Text that changes by itself never moves anything.</b> A piece whose text changes without the user doing something (the load, a level, a time, a count, the last undo step) has a fixed width: the room of its longest value, in tabular figures, a number set to the right in it. The load has the room of <i>100%</i>, so 9% and 10% leave every other piece where it was. A name that is too long is cut with an ellipsis and whole in the tip.</li>
           <li><b>A piece that comes and goes stands beside the message,</b> before the standing pieces: dropouts, plug-ins loading, a render running, an offline file, new comments. Appearing, it takes its room from the message and from nothing else, so the standing pieces never shift.</li>
@@ -2595,15 +2597,19 @@ const headMenu = () => [{ h: 'Headers show' }, ...['record', 'mix', 'compact'].m
 let tipT = null, tipEl = null, lastTip = 0;
 function hideTip() { clearTimeout(tipT); if (tipEl) { tipEl.remove(); tipEl = null; lastTip = Date.now(); } }
 win.addEventListener('mouseover', e => {
-  const el = e.target.closest('[data-tip]'); if (!el || drag) return;
+  let el = e.target.closest('[data-tip]');
+  // a message cut short says itself whole in a tip; one that fits has none
+  const cut = e.target.closest('.status .msg'); if (cut) { if (cut.scrollWidth > cut.clientWidth) { cut.dataset.tip = cut.textContent.replace(/\|/g, '/') + '||'; cut.dataset.whole = '1'; el = cut; } else { delete cut.dataset.tip; if (el === cut) el = null; } }
+  if (!el || drag) return;
   hideTip();
   const delay = Date.now() - lastTip < 1000 ? 0 : 600;
   tipT = setTimeout(() => {
     const [n, k, a] = el.dataset.tip.split('|'); const wr = win.getBoundingClientRect(), r = el.getBoundingClientRect();
     tipEl = document.createElement('div'); tipEl.className = 'tip'; tipEl.innerHTML = `<span>${n}</span>${k ? `<span class="k">${k}</span>` : ''}${a ? `<span class="a">${a}</span>` : ''}`;
+    if (el.dataset.whole) tipEl.classList.add('whole');
     win.appendChild(tipEl);
     let x = r.left - wr.left + r.width / 2 - tipEl.offsetWidth / 2; x = Math.max(6, Math.min(wr.width - tipEl.offsetWidth - 6, x));
-    let y = r.bottom - wr.top + 6; if (y + 30 > wr.height) y = r.top - wr.top - 30;
+    let y = r.bottom - wr.top + 6; if (y + 30 > wr.height) y = r.top - wr.top - Math.max(30, tipEl.offsetHeight + 6);
     tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
   }, delay);
 });
