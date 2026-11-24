@@ -66,7 +66,9 @@ pub fn scratch(name: &str) -> PathBuf {
 
 impl Rig {
     /// A rig around `app`, before its first frame.
-    pub fn with_app(test: &str, app: App) -> Self {
+    pub fn with_app(test: &str, mut app: App) -> Self {
+        // A gesture that is not in the table of gestures fails the test.
+        app.strict_gestures();
         let ctx = egui::Context::default();
         // As eframe does in the real window: what egui's own fonts lack comes from the
         // system's. A character no font has fails the test instead of drawing a box.

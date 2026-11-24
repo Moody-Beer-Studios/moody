@@ -10,6 +10,7 @@
 use super::draw::Paint;
 use super::{Frame, Press, Zone};
 use crate::app::{App, STRETCH};
+use crate::gestures::{Kind, lanes};
 use eframe::egui::{Color32, FontId, Mesh, Pos2, Rect, Stroke, pos2, vec2};
 use moody_model::{Item, ItemId};
 use serde_json::json;
@@ -47,10 +48,13 @@ impl App {
             self.message = "only audio is stretched".into();
             return;
         }
+        let marker = self.marker_near(f.lanes, &item, p.x);
+        self.press_on(if marker.is_some() { lanes::WARP_MARKER } else { super::items::item_place(zone) });
         let selection = &mut self.session.view_mut().selection;
         selection.items = [id].into();
-        let grab = match (self.marker_near(f.lanes, &item, p.x), zone) {
+        let grab = match (marker, zone) {
             (Some(t), _) if f.mods.alt => {
+                self.does(Kind::Click);
                 self.act("item.remove_warp_marker", json!({ "item": id.to_string(), "at": t }));
                 return;
             }
@@ -76,6 +80,7 @@ impl App {
         }
         *moved = true;
         let (id, orig, grab, dt) = (id.to_string(), orig.clone(), *grab, (p.x - at.x) as f64 / pps);
+        self.does(Kind::Drag);
         let points = self.snap_points(true, true);
         match grab {
             WarpGrab::Marker(from) | WarpGrab::Body(from) => {
@@ -96,6 +101,7 @@ impl App {
     /// body adds a marker there.
     pub(super) fn release_stretch(&mut self, press: &Press) {
         if let Press::Warp { id, grab: WarpGrab::Body(t), moved: false, .. } = press {
+            self.does(Kind::Click);
             self.act("item.add_warp_marker", json!({ "item": id.to_string(), "at": t }));
         }
     }

@@ -3,6 +3,7 @@
 
 use super::{Frame, Press, Release, XZone, Zone};
 use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT, STRETCH};
+use crate::gestures::{Kind, Place, lanes};
 use eframe::egui::{Pos2, Rect};
 use moody_model::{Item, ItemId};
 use serde_json::{Value, json};
@@ -25,6 +26,16 @@ fn fade_bend(bent: &mut bool, dy: f32, orig: f64) -> Option<f64> {
 }
 
 /// The arguments of a fade action: its length and, once there is one, the bend.
+/// The place of the gesture table that a zone of an item is.
+pub(super) fn item_place(zone: Zone) -> Place {
+    match zone {
+        Zone::Body => lanes::ITEM_BODY,
+        Zone::TrimL | Zone::TrimR => lanes::ITEM_EDGE,
+        Zone::FadeIn | Zone::FadeOut => lanes::FADE,
+        Zone::Gain => lanes::GAIN,
+    }
+}
+
 fn fade_args(seconds: f64, bend: Option<f64>) -> Value {
     let mut args = json!({ "seconds": seconds });
     if let Some(bend) = bend {
@@ -39,6 +50,7 @@ impl App {
         let Some((x, zone)) = f.hits.crossfade.filter(|_| self.tool == SELECT) else { return false };
         // Both items are selected, which keeps them out of the snap points and
         // is what the crossfade actions work on.
+        self.press_on(if zone == XZone::Body { lanes::XFADE_BODY } else { lanes::XFADE_EDGE });
         self.session.view_mut().selection.items = [x.earlier, x.later].into();
         self.press = Press::Crossfade { x, zone, at: p, moved: false };
         true
@@ -87,6 +99,13 @@ impl App {
         // A counterpart in an edit group is shown selected, and acts so (D-7).
         let selected = self.session.group_selection().items.contains(&hit.item);
         let only = |app: &mut App| app.session.view_mut().selection.items = [hit.item].into();
+        // The Stretch tool says what it took hold of itself: a marker is not the item's zone.
+        if self.tool != STRETCH {
+            self.press_on(item_place(hit.zone));
+        }
+        if matches!(self.tool, SPLIT | GLUE | ERASE | MUTE) || (self.tool == SELECT && mods.shift) {
+            self.does(Kind::Click);
+        }
         match self.tool {
             SELECT if mods.shift => {
                 let items = &mut self.session.view_mut().selection.items;
@@ -149,6 +168,7 @@ impl App {
         if !f.lanes.contains(p) {
             return false;
         }
+        self.press_on(lanes::EMPTY);
         let base = self.session.view().selection.items.clone();
         self.press = Press::Empty { at: p, moved: false, base };
         true
@@ -164,6 +184,7 @@ impl App {
         }
         *moved = true;
         let (x, zone, dt) = (*x, *zone, (p.x - at.x) as f64 / pps);
+        self.does(Kind::Drag);
         let points = self.snap_points(true, true);
         let (start, end) = match zone {
             XZone::EdgeL => (self.place_near(x.start + dt, snap, &points).min(x.end), x.end),
@@ -189,6 +210,7 @@ impl App {
         let dy = p.y - at.y;
         let press_y = at.y;
         let bend = fade_bend(bent, dy, if zone == Zone::FadeIn { orig.fade_in.bend } else { orig.fade_out.bend });
+        self.does(Kind::Drag);
         match zone {
             Zone::Body if slip => self.preview("item.slip_by", json!({ "seconds": dt })),
             Zone::Body => {
@@ -263,6 +285,7 @@ impl App {
         // The anchor keeps its place in time and row when the view scrolls, also out of sight;
         // the pointer's end is where it is in the lanes.
         let (band, base) = (Rect::from_two_pos(*at, p.clamp(lanes.min, lanes.max)), base.clone());
+        self.does(Kind::Drag);
         let mut items = self.touched(band, lanes);
         // A band with no item in it takes the automation points it holds instead.
         self.autos.points = if items.is_empty() { self.auto_points_in(band, lanes) } else { Default::default() };

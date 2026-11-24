@@ -113,6 +113,7 @@ impl App {
         if !self.session.project().track(track).is_some_and(moody_model::Track::takes_midi) {
             return false;
         }
+        self.did(crate::gestures::lanes::EMPTY, crate::gestures::Kind::Click);
         let at = self.place_near(self.time_of(f.lanes, p.x), f.snap, &self.snap_points(false, false));
         self.act("item.add_midi", serde_json::json!({ "track": track.to_string(), "start": at.max(0.0) }));
         true

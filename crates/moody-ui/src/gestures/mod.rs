@@ -1,0 +1,485 @@
+//! Every gesture the window answers, in one table: a line per place, gesture, tool and
+//! keys, saying what it does. The table is what the code goes by, not a list beside it:
+//!
+//! - A handler that is about to answer a gesture says so first (`App::did`): the place it
+//!   is on and the kind of gesture. The line for the tool held and the keys down is looked
+//!   up here, and a gesture with no line, or with one that says nothing happens there, is
+//!   refused in the tests (`Hand::strict`, which the rig sets) and said in the status line
+//!   of the app. So a new meaning cannot be given to a gesture without a line for it.
+//! - No two lines may answer the same place, gesture, tool and keys: the test below
+//!   fails, and names both, before the code that would run them is written.
+//! - One press is one gesture of a kind: a second place that claims the click, the drag or
+//!   the double click of the press another place has claimed is refused as well.
+//!
+//! Which part of the window a press goes to at all is `pointer.rs`. The lines are in a file
+//! per zone; `docs/design/pointer-gestures.html` is written from them (`tools/gestures.sh`).
+
+use crate::app::App;
+use eframe::egui::Modifiers;
+
+pub(crate) mod automation;
+pub(crate) mod editor;
+pub(crate) mod headers;
+pub(crate) mod lanes;
+pub(crate) mod mixer;
+pub(crate) mod navigation;
+pub(crate) mod overlays;
+pub(crate) mod panels;
+pub(crate) mod ruler;
+pub(crate) mod takes;
+
+/// The zones of the window, as the list of gestures orders them.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Zone {
+    Lanes,
+    TakeLanes,
+    Automation,
+    Headers,
+    Ruler,
+    Overview,
+    Navigation,
+    TopBar,
+    StatusLine,
+    ValueFields,
+    Mixer,
+    MixerDetail,
+    PluginPanels,
+    PluginPicker,
+    Editor,
+    LowerFrame,
+    ArrangementPanel,
+    MediaPanel,
+    ClickPanel,
+    RenderPanel,
+    Palette,
+    ContextMenus,
+    Settings,
+    Projects,
+    Window,
+}
+
+impl Zone {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Zone::Lanes => "Lanes",
+            Zone::TakeLanes => "Take lanes",
+            Zone::Automation => "Automation",
+            Zone::Headers => "Track headers",
+            Zone::Ruler => "Ruler",
+            Zone::Overview => "Overview",
+            Zone::Navigation => "Navigation",
+            Zone::TopBar => "Top bar",
+            Zone::StatusLine => "Status line",
+            Zone::ValueFields => "Value fields",
+            Zone::Mixer => "Mixer",
+            Zone::MixerDetail => "Mixer detail",
+            Zone::PluginPanels => "Plug-in panels",
+            Zone::PluginPicker => "Plug-in picker",
+            Zone::Editor => "Editor",
+            Zone::LowerFrame => "Lower zone frame",
+            Zone::ArrangementPanel => "Arrangement panel",
+            Zone::MediaPanel => "Media panel",
+            Zone::ClickPanel => "Click panel",
+            Zone::RenderPanel => "Render panel",
+            Zone::Palette => "Palette",
+            Zone::ContextMenus => "Context menus",
+            Zone::Settings => "Settings",
+            Zone::Projects => "Projects",
+            Zone::Window => "Window",
+        }
+    }
+}
+
+/// A thing that can be pointed at: its zone and its name in the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Place(pub Zone, pub &'static str);
+
+/// What the hand does there.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Kind {
+    /// A press let go where it was; for a tool that acts at once, the press itself.
+    Click,
+    /// The second click of two.
+    Double,
+    Drag,
+    /// A right click, and a `⌃`-click let go where it was.
+    Right,
+    Wheel,
+    Pinch,
+    /// Files let go over the window.
+    Drop,
+    /// Escape while the button is down.
+    Escape,
+    /// Resting there: what lights up, and the pointer's shape. Nothing claims it.
+    Hover,
+}
+
+impl Kind {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Kind::Click => "click",
+            Kind::Double => "double click",
+            Kind::Drag => "drag",
+            Kind::Right => "right click",
+            Kind::Wheel => "wheel",
+            Kind::Pinch => "pinch",
+            Kind::Drop => "drop",
+            Kind::Escape => "Escape during a drag",
+            Kind::Hover => "hover",
+        }
+    }
+
+    /// Whether a press has one of it at most: the others come once a frame.
+    fn of_a_press(self) -> bool {
+        matches!(self, Kind::Click | Kind::Double | Kind::Drag)
+    }
+}
+
+/// The tools a line holds for, a bit each in the order of `app::TOOLS`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Tools(u16);
+
+impl Tools {
+    pub(crate) const ANY: Tools = Tools(0x1ff);
+
+    pub(crate) const fn of(tools: &[usize]) -> Tools {
+        let (mut bits, mut n) = (0, 0);
+        while n < tools.len() {
+            bits |= 1 << tools[n];
+            n += 1;
+        }
+        Tools(bits)
+    }
+
+    /// Every tool but these.
+    pub(crate) const fn but(tools: &[usize]) -> Tools {
+        Tools(Self::ANY.0 & !Self::of(tools).0)
+    }
+
+    pub(crate) fn has(self, tool: usize) -> bool {
+        self.0 & (1 << tool) != 0
+    }
+
+    pub(crate) fn name(self) -> String {
+        if self == Self::ANY {
+            return "Any".into();
+        }
+        let names = crate::app::TOOLS.iter().enumerate().filter(|(n, _)| self.has(*n)).map(|(_, name)| *name);
+        names.collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// The keys a line holds for: those that must be down, and those that make no difference.
+/// Any other key down and the line does not hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Keys {
+    held: u8,
+    free: u8,
+}
+
+pub(crate) const CMD: u8 = 1;
+pub(crate) const SHIFT: u8 = 2;
+pub(crate) const ALT: u8 = 4;
+pub(crate) const CTRL: u8 = 8;
+
+impl Keys {
+    /// No key down.
+    pub(crate) const PLAIN: Keys = Keys { held: 0, free: 0 };
+    /// Whatever is down: the keys are not read.
+    pub(crate) const ANY: Keys = Keys { held: 0, free: 15 };
+
+    /// These keys down and no other.
+    pub(crate) const fn held(keys: u8) -> Keys {
+        Keys { held: keys, free: 0 }
+    }
+
+    /// And these make no difference.
+    pub(crate) const fn free(self, keys: u8) -> Keys {
+        Keys { held: self.held & !keys, free: self.free | keys }
+    }
+
+    fn holds(self, down: u8) -> bool {
+        down & !self.free == self.held
+    }
+
+    /// How many keys it says something of: of two lines that hold, the one that says more wins.
+    fn says(self) -> u32 {
+        4 - self.free.count_ones()
+    }
+
+    pub(crate) fn name(self) -> String {
+        let key = |bits: u8| {
+            [(CTRL, '⌃'), (ALT, '⌥'), (SHIFT, '⇧'), (CMD, '⌘')].iter().filter(|(b, _)| bits & b != 0).map(|(_, c)| *c).collect()
+        };
+        let held: String = key(self.held);
+        match (self.held, self.free) {
+            (0, 0) => "plain".into(),
+            (0, 15) => "any keys".into(),
+            (0, free) => format!("plain (or {})", key(free)),
+            (_, 0) => held,
+            (_, free) => format!("{held} (or with {})", key(free)),
+        }
+    }
+}
+
+/// The keys down, as the lines count them: `⌃` is the control key alone, as the window
+/// reads it, since with `⌘` it is not a right click.
+pub(crate) fn keys_down(mods: Modifiers) -> u8 {
+    let ctrl = mods.ctrl && !mods.mac_cmd;
+    let cmd = mods.mac_cmd || (mods.command && !mods.ctrl);
+    (if cmd { CMD } else { 0 })
+        | (if mods.shift { SHIFT } else { 0 })
+        | (if mods.alt { ALT } else { 0 })
+        | (if ctrl { CTRL } else { 0 })
+}
+
+/// A line of the table.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Gesture {
+    pub on: &'static [Place],
+    pub kind: Kind,
+    pub tools: Tools,
+    pub keys: Keys,
+    /// What it does. Empty: it was looked at and does nothing, so it is free.
+    pub does: &'static str,
+    /// When it holds, where that is not said by the place.
+    pub when: &'static str,
+    /// The pointer's shape there.
+    pub cursor: &'static str,
+}
+
+impl Gesture {
+    pub(crate) const fn when(self, when: &'static str) -> Gesture {
+        Gesture { when, ..self }
+    }
+
+    pub(crate) const fn cursor(self, cursor: &'static str) -> Gesture {
+        Gesture { cursor, ..self }
+    }
+
+    pub(crate) fn free(&self) -> bool {
+        self.does.is_empty()
+    }
+}
+
+/// A line: `kind` on any of `on` with one of `tools` and `keys` does `does`.
+pub(crate) const fn on(on: &'static [Place], kind: Kind, tools: Tools, keys: Keys, does: &'static str) -> Gesture {
+    Gesture { on, kind, tools, keys, does, when: "", cursor: "" }
+}
+
+#[allow(dead_code)]
+pub(crate) const LISTEN: usize = 8;
+
+/// A line for a gesture that was looked at and does nothing: `why` it is free.
+pub(crate) const fn nothing(places: &'static [Place], kind: Kind, tools: Tools, keys: Keys, why: &'static str) -> Gesture {
+    Gesture { on: places, kind, tools, keys, does: "", when: why, cursor: "" }
+}
+
+/// A line of the table as the list of gestures shows it: a place of it each.
+pub struct Listed {
+    /// Its number in the table, which `MOODY_GESTURES_SEEN` writes when a test runs it.
+    pub line: usize,
+    pub zone: &'static str,
+    pub on: &'static str,
+    pub gesture: &'static str,
+    pub tools: String,
+    pub keys: String,
+    /// Empty when the gesture is free there; `when` then says why.
+    pub does: &'static str,
+    pub when: &'static str,
+    pub cursor: &'static str,
+}
+
+/// The whole table, for the page that lists it.
+pub fn listed() -> Vec<Listed> {
+    let line = |(n, g): (usize, &'static Gesture)| {
+        g.on.iter().map(move |place| Listed {
+            line: n,
+            zone: place.0.name(),
+            on: place.1,
+            gesture: g.kind.name(),
+            tools: g.tools.name(),
+            keys: g.keys.name(),
+            does: g.does,
+            when: g.when,
+            cursor: g.cursor,
+        })
+    };
+    all().enumerate().flat_map(line).collect()
+}
+
+/// The tables of all zones.
+pub(crate) fn all() -> impl Iterator<Item = &'static Gesture> {
+    let zones = [
+        lanes::LINES,
+        takes::LINES,
+        automation::LINES,
+        headers::LINES,
+        ruler::LINES,
+        navigation::LINES,
+        mixer::LINES,
+        editor::LINES,
+        panels::LINES,
+        overlays::LINES,
+    ];
+    zones.into_iter().flatten()
+}
+
+/// The lines for `kind` on `place` with `tool` and the keys `down`: of those that hold, the
+/// ones that say most of the keys. More than one is two meanings for one gesture.
+pub(crate) fn lines_for(place: Place, kind: Kind, tool: usize, down: u8) -> Vec<&'static Gesture> {
+    let hold: Vec<_> =
+        all().filter(|g| g.kind == kind && g.tools.has(tool) && g.keys.holds(down) && g.on.contains(&place)).collect();
+    let most = hold.iter().map(|g| g.keys.says()).max().unwrap_or(0);
+    hold.into_iter().filter(|g| g.keys.says() == most).collect()
+}
+
+/// Notes that the tests ran the line for this gesture: with `MOODY_GESTURES_SEEN` set to a
+/// file, the number of each line run is written there once, which is how the list knows
+/// which of its lines a test holds.
+fn seen(place: Place, kind: Kind, tool: usize, down: u8) {
+    static SEEN: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+    let Some(path) = std::env::var_os("MOODY_GESTURES_SEEN") else { return };
+    let Some(line) = lines_for(place, kind, tool, down).first().copied() else { return };
+    let Some(n) = all().position(|g| std::ptr::eq(g, line)) else { return };
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if !seen.contains(&n) {
+        seen.push(n);
+        use std::io::Write;
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(file, "{n}");
+        }
+    }
+}
+
+/// Why a claim of a gesture is refused.
+fn refusal(place: Place, kind: Kind, tool: usize, down: u8, claimed: &[(Kind, Place)]) -> Option<String> {
+    let said = || {
+        let tool = crate::app::TOOLS.get(tool).copied().unwrap_or("?");
+        format!("{} / {} / {} / {} / {}", place.0.name(), place.1, kind.name(), tool, Keys::held(down).name())
+    };
+    match lines_for(place, kind, tool, down).as_slice() {
+        [] => return Some(format!("a gesture with no line in the table (crates/moody-ui/src/gestures): {}", said())),
+        [line] if line.free() => {
+            return Some(format!("the table says nothing happens there ({}), and something did: {}", line.when, said()));
+        }
+        [_] => {}
+        more => return Some(format!("{} lines of the table answer one gesture: {}", more.len(), said())),
+    }
+    let other = claimed.iter().find(|(k, p)| *k == kind && *p != place)?;
+    Some(format!("two places answered one {}: {} and {}", kind.name(), other.1.1, place.1))
+}
+
+impl App {
+    /// A press went down on `place`: the handler that takes it says so. What the press
+    /// then turns out to be is said with `does`.
+    pub(crate) fn press_on(&mut self, place: Place) {
+        if let Some(other) = self.hand.on().filter(|other| *other != place) {
+            self.refuse(format!("two places took one press: {} and {}", other.1, place.1));
+        }
+        self.hand.set_on(place);
+    }
+
+    /// The press is answered as a click, a double click or a drag of the place it went down
+    /// on, with the tool held and the keys down now. Each frame of a drag may say it again.
+    pub(crate) fn does(&mut self, kind: Kind) {
+        // A press in a part of the window whose gestures are not in the table yet.
+        let Some(place) = self.hand.on() else { return };
+        self.did(place, kind);
+    }
+
+    /// The handler that is about to answer `kind` on `place` says so: for what is not of a
+    /// press (a right click, the wheel, a drop), and for a press that acts at once.
+    pub(crate) fn did(&mut self, place: Place, kind: Kind) {
+        if kind.of_a_press() {
+            self.press_on(place);
+        }
+        let down = keys_down(self.hand.mods());
+        match refusal(place, kind, self.tool, down, self.hand.claimed()) {
+            Some(why) => self.refuse(why),
+            None if self.hand.strict => seen(place, kind, self.tool, down),
+            None => {}
+        }
+        self.hand.claim(kind, place);
+    }
+
+    /// At the end of a frame: a press that a part of the window took has landed on a place
+    /// of the table, be it one where nothing happens.
+    pub(crate) fn press_is_placed(&mut self) {
+        if let Some(part) = self.hand.unplaced() {
+            self.refuse(format!("a press in {part:?} that no place of the table took (press_on)"));
+        }
+    }
+
+    fn refuse(&mut self, why: String) {
+        if self.hand.strict {
+            panic!("{why}");
+        }
+        self.message = why;
+    }
+
+    /// Gestures that are not in the table fail from here on: the tests'.
+    pub fn strict_gestures(&mut self) {
+        self.hand.strict = true;
+        self.hand.whole = std::env::var_os("MOODY_GESTURES_WHOLE").is_some();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_two_lines_answer_the_same_gesture() {
+        let lines: Vec<_> = all().collect();
+        let mut places: Vec<Place> = lines.iter().flat_map(|g| g.on.iter().copied()).collect();
+        places.sort_by_key(|p| (p.0, p.1));
+        places.dedup();
+        let kinds =
+            [Kind::Click, Kind::Double, Kind::Drag, Kind::Right, Kind::Wheel, Kind::Pinch, Kind::Drop, Kind::Escape, Kind::Hover];
+        let mut twice = Vec::new();
+        for place in places {
+            for kind in kinds {
+                for tool in 0..crate::app::TOOLS.len() {
+                    for down in 0..16 {
+                        let found = lines_for(place, kind, tool, down);
+                        if found.len() > 1 {
+                            let does: Vec<_> = found.iter().map(|g| if g.free() { g.when } else { g.does }).collect();
+                            let tool = crate::app::TOOLS[tool];
+                            twice.push(format!(
+                                "{} / {} / {} / {tool} / {}:\n    {}",
+                                place.0.name(),
+                                place.1,
+                                kind.name(),
+                                Keys::held(down).name(),
+                                does.join("\n    ")
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(twice.is_empty(), "{} gestures have two meanings:\n{}", twice.len(), twice.join("\n"));
+    }
+
+    #[test]
+    fn every_line_says_where_and_with_what() {
+        for line in all() {
+            assert!(!line.on.is_empty() && line.tools != Tools(0), "{line:?}");
+            assert!(!line.does.is_empty() || !line.when.is_empty(), "a free gesture says why: {line:?}");
+            assert_eq!(line.keys.held & line.keys.free, 0, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn of_two_lines_that_hold_the_one_that_says_more_of_the_keys_wins() {
+        assert!(Keys::PLAIN.holds(0) && !Keys::PLAIN.holds(CMD));
+        assert!(Keys::ANY.holds(CMD | ALT));
+        let cmd = Keys::held(CMD).free(SHIFT);
+        assert!(cmd.holds(CMD) && cmd.holds(CMD | SHIFT) && !cmd.holds(CMD | ALT) && !cmd.holds(SHIFT));
+        assert!(Keys::held(CMD).says() > cmd.says() && cmd.says() > Keys::ANY.says());
+        assert_eq!(cmd.name(), "⌘ (or with ⇧)");
+    }
+}

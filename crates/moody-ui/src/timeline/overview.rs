@@ -4,6 +4,7 @@
 use super::draw::{Later, Paint, TrackRow};
 use super::{Frame, Press, Release, Zone, zone_rect, zones::zone_at};
 use crate::app::{App, ERASE, GLUE, MUTE, SELECT, SPLIT};
+use crate::gestures::{Kind, lanes};
 use crate::theme::tint;
 use eframe::egui::{Pos2, Rect, pos2};
 use moody_model::{ItemId, Track, TrackId};
@@ -128,6 +129,13 @@ impl App {
     pub(super) fn press_block(&mut self, f: &Frame, p: Pos2) -> bool {
         let Some((folder, span, zone)) = self.block_at(f.lanes, p) else { return false };
         let items = self.block_items(folder, span);
+        if matches!(self.tool, SELECT | SPLIT | GLUE | ERASE | MUTE) {
+            self.press_on(match zone {
+                Zone::TrimL | Zone::TrimR => lanes::BLOCK_EDGE,
+                Zone::Gain => lanes::BLOCK_GAIN,
+                _ => lanes::BLOCK_BODY,
+            });
+        }
         // The other tools work on all under the block at once.
         let tooled = match self.tool {
             SELECT => None,
@@ -141,6 +149,7 @@ impl App {
             _ => return false,
         };
         if let Some((action, args)) = tooled {
+            self.does(Kind::Click);
             self.session.view_mut().selection.items = items.into_iter().collect();
             self.act(action, args);
             return true;
@@ -152,6 +161,7 @@ impl App {
                 true => selection.retain(|id| !items.contains(id)),
                 false => selection.extend(items.iter().copied()),
             }
+            self.does(Kind::Click);
             return true;
         }
         let release = match (f.mods.command, all) {
@@ -196,6 +206,8 @@ impl App {
         }
         *moved = true;
         let (span, zone, copy, dt, dy) = (*span, *zone, *copy, (p.x - at.x) as f64 / pps, p.y - at.y);
+        let edge = edge.clone();
+        self.does(Kind::Drag);
         if zone != Zone::Body {
             self.session.view_mut().selection.items = edge.iter().copied().collect();
         }

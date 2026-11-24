@@ -3,6 +3,7 @@
 
 use super::{Frame, Press, RULER_H};
 use crate::app::{App, RANGE};
+use crate::gestures::{Kind, lanes};
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Shape, Stroke, pos2};
 use serde_json::json;
 
@@ -145,6 +146,7 @@ impl App {
         }
         *moved = true;
         let anchor = *anchor;
+        self.does(Kind::Drag);
         let t = self.place_near(self.time_of(lanes, p.x), snap, &self.snap_points(false, false));
         if (t - anchor).abs() > 1e-6 {
             self.act("range.set", json!({ "start": t.min(anchor), "end": t.max(anchor) }));
@@ -188,6 +190,7 @@ impl App {
         }
         let (anchor, edge) = self.range_anchor(p, f.lanes, f.snap);
         let before = self.session.view().range;
+        self.press_on(if edge { lanes::RANGE_EDGE } else { lanes::RANGED });
         self.range_on_folder(f.lanes, p);
         self.press = Press::Range { anchor, at: p, moved: false, before, click_clears: !edge, click_toggles: false };
         true

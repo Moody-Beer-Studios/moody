@@ -14,6 +14,7 @@
 //! answers is a line of the table there.
 
 use crate::app::App;
+use crate::gestures::{Kind, Place};
 use eframe::egui::{self, Modifiers, Pos2, Rect, Vec2};
 
 /// A part of the window that takes the pointer. Those that lie over the window come first,
@@ -54,6 +55,15 @@ pub(crate) struct Hand {
     drop: Option<Part>,
     /// The part the button went down in, until it is let go.
     held: Option<Part>,
+    /// The gestures answered (`gestures`): of this press its click, drag and double click,
+    /// of this frame the rest.
+    claimed: Vec<(Kind, Place)>,
+    /// The place the press went down on, as its handler said.
+    on: Option<Place>,
+    /// A gesture that is not in the table panics: the tests'. The app says it instead.
+    pub(crate) strict: bool,
+    /// Every press must land on a place of the table, not only those of the zones done.
+    pub(crate) whole: bool,
 }
 
 /// The pointer as one part of the window has it in a frame.
@@ -91,6 +101,7 @@ impl Hand {
     /// Reads the frame's pointer. A press not yet let go keeps its holder.
     pub(crate) fn read(&mut self, ctx: &egui::Context) {
         let held = self.held.take();
+        let (mut claimed, strict, whole, on) = (std::mem::take(&mut self.claimed), self.strict, self.whole, self.on);
         *self = ctx.input(|i| Hand {
             pos: i.pointer.hover_pos(),
             mods: i.modifiers,
@@ -113,6 +124,41 @@ impl Hand {
         });
         // Let go last frame, or never seen to be: a press the window lost has no holder.
         self.held = held.filter(|_| self.down || self.released);
+        claimed.retain(|(kind, _)| matches!(kind, Kind::Click | Kind::Double | Kind::Drag) && !self.pressed);
+        (self.claimed, self.strict, self.whole) = (claimed, strict, whole);
+        self.on = on.filter(|_| !self.pressed);
+    }
+
+    pub(crate) fn mods(&self) -> Modifiers {
+        self.mods
+    }
+
+    pub(crate) fn claimed(&self) -> &[(Kind, Place)] {
+        &self.claimed
+    }
+
+    /// A part holds the pointer: the button is down since a press that was its.
+    pub(crate) fn holding(&self) -> bool {
+        self.down && self.held.is_some()
+    }
+
+    /// The part that took this frame's press, when no place was named for it.
+    pub(crate) fn unplaced(&self) -> Option<Part> {
+        self.press.filter(|_| self.whole && self.on.is_none())
+    }
+
+    pub(crate) fn on(&self) -> Option<Place> {
+        self.on
+    }
+
+    pub(crate) fn set_on(&mut self, place: Place) {
+        self.on = Some(place);
+    }
+
+    pub(crate) fn claim(&mut self, kind: Kind, place: Place) {
+        if !self.claimed.contains(&(kind, place)) {
+            self.claimed.push((kind, place));
+        }
     }
 
     /// The button was let go this frame, whichever part held it or none: for what ends

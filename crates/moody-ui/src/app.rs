@@ -2128,6 +2128,10 @@ impl App {
     }
 
     fn escape(&mut self) {
+        // While the button is down it is a gesture of the place the press is on.
+        if self.hand.holding() {
+            self.does(crate::gestures::Kind::Escape);
+        }
         if self.input_menu.take().is_some() || self.cancel_section_drag() {
         } else if self.session.previewing() {
             // The range a drag of automation moved goes back with it.
@@ -3164,6 +3168,7 @@ impl App {
         self.palette_ui(ctx);
         self.settings_ui(ctx);
         self.context_ui(ctx);
+        self.press_is_placed();
         // An edit made this frame should be heard without waiting for the next one.
         self.sync(ctx);
         self.journal_changes();

@@ -3,6 +3,7 @@
 
 use super::{Frame, HEADER_W};
 use crate::app::App;
+use crate::gestures::{Kind, lanes};
 use crate::import::{Ghost, Onto, Probe, UNKNOWN_SECS};
 use crate::panel::Lower;
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Stroke, pos2};
@@ -39,6 +40,8 @@ impl App {
             return;
         }
         let pointer = self.drag_pointer(ui.ctx(), f).filter(|p| f.rect.contains(*p));
+        let in_lanes = pointer.is_some_and(|p| f.lanes.contains(p));
+        self.did(if in_lanes { lanes::LANE_ROW } else { lanes::OUTSIDE }, Kind::Drop);
         let (at, track) = self.drop_place(f, pointer);
         self.import_files(dropped.iter().map(|file| file.path().to_path_buf()).collect(), at, track, None);
     }
