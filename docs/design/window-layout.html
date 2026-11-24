@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 40 on 2026-11-24.
+  Exported from Version 41 on 2026-11-24.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -566,7 +566,8 @@ td.k { white-space: nowrap; }
 .owin .ot .lights i[data-act] { cursor: pointer; }
 .owin .ot .lights i[data-act]:hover { background: var(--armed); opacity: 1; }
 .owin .ot .where { position: absolute; right: 10px; font-size: 10.5px; font-weight: 400; color: var(--faint); }
-.owin[data-ow="arrangement"] .ot .where, .owin[data-ow="comments"] .ot .where { display: none; } /* too narrow for the hint */
+.owin[data-ow="arrangement"] .ot .where, .owin[data-ow="comments"] .ot .where, .owin[data-ow="props"] .ot .where { display: none; }
+.owin .props { background: var(--panel); display: flex; flex-direction: column; } /* too narrow for the hint */
 .cpin { height: 16px; min-width: 20px; padding: 0 3px; border-radius: 4px; display: inline-flex; align-items: center; gap: 2px; flex: none; background: var(--accent); color: var(--bg); font: 700 9px var(--f-sans, Inter, sans-serif); cursor: pointer; position: relative; }
 .cpin.done { background: var(--btn); color: var(--dim); }
 .cpin.lit { box-shadow: 0 0 0 1.5px var(--text); }
@@ -673,7 +674,7 @@ td.k { white-space: nowrap; }
     <button class="chipbtn" data-demo="tracks">Track list</button>
     <button class="chipbtn" data-demo="compact">Compact headers</button>
     <button class="chipbtn" data-demo="comments">Comments</button>
-    <button class="chipbtn" data-demo="info">Info on an item</button>
+    <button class="chipbtn" data-demo="info">Properties of an item</button>
   </div>
   <div class="stagebar">
     <span>What the app has:</span>
@@ -718,7 +719,7 @@ td.k { white-space: nowrap; }
             <tr><td>Arrangements</td><td class="k"><a href="#arrangements"><code>#arrangements</code></a></td><td><span class="tag built">as built; window and chip proposed</span></td></tr>
             <tr><td>Comments: conversations on items, tracks, sections and bars</td><td class="k"><a href="#comments"><code>#comments</code></a></td><td><span class="tag new">proposal</span></td></tr>
             <tr><td>Render, the click and its regions, Media files</td><td class="k"><a href="#panels"><code>#panels</code></a></td><td><span class="tag built">as built; where they live proposed</span></td></tr>
-            <tr><td>Info on an item and its file; finding missing files</td><td class="k"><a href="#info"><code>#info</code></a></td><td><span class="tag new">relinking as built; info and finding proposed</span></td></tr>
+            <tr><td>Properties of an item and its file; finding missing files</td><td class="k"><a href="#info"><code>#info</code></a></td><td><span class="tag new">relinking as built; info and finding proposed</span></td></tr>
             <tr><td>Palette</td><td class="k"><a href="#palette"><code>#palette</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Menu bar</td><td class="k"><a href="#menus"><code>#menus</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Settings window, file drops, notices, freeze</td><td class="k"><a href="#rest"><code>#rest</code></a></td><td><span class="tag built">as built</span></td></tr>
@@ -1290,6 +1291,7 @@ td.k { white-space: nowrap; }
             <tr><td class="k">Editor</td><td>Panel</td><td>The lower dock, or a window of its own</td><td><kbd>⌘2</kbd>, a double click on a MIDI item or a click region</td></tr>
             <tr><td class="k">Arrangement</td><td>Task</td><td>A window of its own, always</td><td><kbd>⌘4</kbd>, the Song menu, the palette, the chip in the top bar</td></tr>
             <tr><td class="k">Render</td><td>Task</td><td>A window of its own, always</td><td><kbd>⌘3</kbd></td></tr>
+            <tr><td class="k">Properties</td><td>Task</td><td>A window of its own, always (<a href="#info">Info</a>)</td><td>An item's menu, <kbd>⌘I</kbd>, the palette</td></tr>
             <tr><td class="k">Comments</td><td>Task</td><td>A window of its own, always (<a href="#comments">Comments</a>)</td><td><kbd>⌘5</kbd>, the palette, the piece in the status line</td></tr>
             <tr><td class="k">Media files</td><td>Task</td><td>A window of its own, always</td><td>File › Media files, the palette, the offline notice in the status line</td></tr>
             <tr><td class="k">The click's bars</td><td>A view of the Editor</td><td>Wherever the Editor is</td><td>The click's menu, a double click on a click region</td></tr>
@@ -1656,9 +1658,9 @@ td.k { white-space: nowrap; }
     </section>
 
     <section class="sec" id="info">
-      <header><span class="eyebrow">20 · Info and missing files</span><h2>What an item is made of, and where its file went</h2><p>The inspector tells about the selected item and the file it plays. A file that is missing is looked for, near the project first.</p><span class="tag built">Media files and relinking by folder: as built</span> <span class="tag new">info and finding: proposal</span></header>
+      <header><span class="eyebrow">20 · Info and missing files</span><h2>What an item is made of, and where its file went</h2><p>A Properties window tells about the selected item and the file it plays. A file that is missing is looked for, near the project first.</p><span class="tag built">Media files and relinking by folder: as built</span> <span class="tag new">info and finding: proposal</span></header>
       <div class="body">
-        <p>Try <i>Info on an item</i> and <i>Media files</i> above; in Media files, press <i>Find missing files</i>.</p>
+        <p>Try <i>Properties of an item</i> and <i>Media files</i> above; in Media files, press <i>Find missing files</i>.</p>
 
         <h3>As built</h3>
         <ul>
@@ -1669,11 +1671,13 @@ td.k { white-space: nowrap; }
           <li><b>Nothing tells about one item:</b> which file it plays, which part of it, or where that file is. The item's menu has no line for it and Media files has no line that leads to the items.</li>
         </ul>
 
-        <h3>Proposed: info is the inspector on an item</h3>
+        <h3>Proposed: an item's properties, in a window</h3>
         <ul>
-          <li><b><kbd>I</kbd> opens the inspector, as it does today.</b> With an item selected the inspector shows the item first, then its file, then the track it is on. An item's menu has <i>Show info</i>, which is the same.</li>
-          <li><b>It follows the selection.</b> Select another item and it tells about that one. With no item selected it shows the track, as now.</li>
+          <li><b><i>Properties…</i> in an item's menu opens the Properties window</b> on that item; <kbd>⌘I</kbd> does the same for the selected one, and closes the window again. A take in its lane and a piece of a comp have the same line.</li>
+          <li><b>It is a small window of its own</b> (<a href="#lower">Panels</a>), 300 points wide. It can stand beside the main window or on another screen, and stays open while you work.</li>
+          <li><b>There is one, and it follows the selection.</b> Select another item and it tells about that one, so a row of items is gone through with the window open. With nothing selected it says so.</li>
           <li><b>Several items:</b> how many, from where to where, their length together, and how many files they play, saying so if one is offline.</li>
+          <li><b>The inspector stays the track's.</b> <kbd>I</kbd> opens it as today, and it does not change with the item selected.</li>
         </ul>
         <div class="tbl"><table>
           <thead><tr><th>Block</th><th>Says</th></tr></thead>
@@ -1686,7 +1690,7 @@ td.k { white-space: nowrap; }
         <ul>
           <li><b>A value that can be changed is changed here too:</b> a double click on the name, a time, the gain or a fade turns it into a field, as in the top bar's position.</li>
           <li><b><i>Used by</i> is a link.</b> A click selects the items that play the file and puts the playhead on the first.</li>
-          <li><b>The same File block is the foot of Media files:</b> a click on a line there shows it. So a file is told about from either end: from an item that plays it, and from the list of files.</li>
+          <li><b>The File block is also the foot of Media files:</b> a click on a line there shows it. So a file is told about from either end: from an item that plays it, and from the list of files.</li>
           <li><b>An offline file</b> says where it was and what the project still remembers of it: its length, rate and channels. Its block ends with <i>Find…</i>.</li>
         </ul>
 
@@ -1694,7 +1698,7 @@ td.k { white-space: nowrap; }
         <ul>
           <li><b>On opening a project with offline files, Moody looks by itself,</b> for a few seconds, beside the window: in the project folder, in the folders the project's other files are in, and where the old path would be now if the project folder was moved with its files.</li>
           <li><b>What it finds is offered, not done.</b> The status line says <i>Found 2 of 3 missing files: Relink</i>, and a click relinks them as one undo step. Relinking changes the project, and a project should not change by being opened.</li>
-          <li><b><i>Find missing files</i></b> is a button in Media files while any are missing, a line in the palette, <i>Find this file…</i> in an offline item's menu and <i>Find…</i> in its File block. It looks near the project first, then asks where: <i>A folder…</i>, or <i>Everywhere</i>.</li>
+          <li><b><i>Find missing files</i></b> is a button in Media files while any are missing, a line in the palette, <i>Find this file…</i> in an offline item's menu and <i>Find…</i> in its File block, in Properties and in Media files. It looks near the project first, then asks where: <i>A folder…</i>, or <i>Everywhere</i>.</li>
           <li><b><i>Everywhere</i></b> asks the system's own index for files of that name and checks each as above. It cannot find a file that was renamed; it says so, and a folder search can. Where the system has no index it walks the home folder, within today's limits.</li>
           <li><b>The results are lines under the missing file,</b> each with where it was found and how: <i>same file</i>, <i>renamed, same content</i>, <i>same name and length, other bytes</i>. One result is relinked with <i>Relink</i>, or all of them with <i>Relink all</i>. Where two files fit one missing file, both are shown and one is chosen.</li>
           <li><b>A file that is not found stays offline</b> and keeps its line. Its items stay hatched and silent, and the project opens, plays and renders around them as today.</li>
@@ -1702,7 +1706,8 @@ td.k { white-space: nowrap; }
         </ul>
 
         <div class="here"><b>Decided here</b><ul>
-          <li><b>Info is not a window of its own.</b> It follows the selection, which is what the inspector does, and <kbd>I</kbd> already opens that. A second place for the same facts would have to be kept in step with it.</li>
+          <li><b>A window, not a part of the inspector.</b> Version 40 of this page put the item above its track in the inspector. A window is opened where the item is, by its menu, and does not take the left zone or push the track's routing down.</li>
+          <li><b>One window that follows the selection,</b> not a window for each item. Comparing two items side by side is given up for never having to close a stack of them.</li>
           <li><b>One File block, shown in two places,</b> so that an item leads to its file and a file to its items.</li>
           <li><b>Finding is a step before relinking,</b> with the results in sight. Today a search relinks what it finds at once; with a search that looks wider, a wrong file of the same name and length is more likely.</li>
         </ul></div>
@@ -1717,13 +1722,14 @@ td.k { white-space: nowrap; }
           <li><code>relink.rs</code>: the rules for taking a file (<code>How</code>: <code>Same</code>, <code>Length</code>, <code>Renamed</code>, <code>Chosen</code>), <code>MAX_FILES</code> 200 000, <code>MAX_DEPTH</code> 12, <code>search</code> and <code>collect</code> as tasks on a thread. <code>mediapanel.rs</code>: the list, <code>media.relink</code>, the notice in the status line.</li>
           <li><code>moody-model/src/project.rs</code>: a <code>Source</code> keeps <code>path</code>, <code>hash</code>, <code>rate</code>, <code>channels</code> and <code>frames</code>. Not the bits, not a date.</li>
           <li>SPEC S-7 (missing media in one list, relink by folder) and S-8 (collect) are built.</li>
+          <li><kbd>⌘I</kbd> is unbound in <code>keymap.rs</code>.</li>
         </ul></div>
         <div class="here build"><b>To build</b>, each step useful alone<ul>
-          <li>The Item block in the inspector, read only; then <i>Show info</i> in the item's menu. The rig asserts with <code>texts_in</code> on the inspector: after selecting an item and <kbd>I</kbd> it holds the item's name, its start and the name of its file; after selecting another item it holds that one's.</li>
-          <li>The File block, in the inspector and as the foot of Media files; <i>Used by</i> as <code>media.select_items</code>. The rig asserts: the items selected are those of that source.</li>
+          <li>The Properties window with the Item block, read only: <code>item.properties</code>, <i>Properties…</i> in the item's menu, <kbd>⌘I</kbd>. It is a viewport of its own, as the Arrangement will be. The rig asserts with <code>texts_in</code> on the window: after <kbd>⌘I</kbd> on a selected item it holds the item's name, its start and the name of its file; after selecting another item it holds that one's; a second <kbd>⌘I</kbd> closes it.</li>
+          <li>The File block, in Properties and as the foot of Media files; <i>Used by</i> as <code>media.select_items</code>. The rig asserts: the items selected are those of that source.</li>
           <li>Finding apart from relinking: <code>media.find</code> gives results and changes nothing; <code>media.relink</code> takes a result. The rig asserts: a find leaves no undo step; two files that fit one source are both listed.</li>
           <li>The search near the project on opening, and its line in the status line. Then <i>Everywhere</i>, by platform.</li>
-          <li>The mock's states: <i>Info on an item</i> and <i>Media files</i> above. In the mock the file's format, size and date are made up, values cannot be typed, there is one missing file, and the search always finds it, renamed, after a second.</li>
+          <li>The mock's states: <i>Properties of an item</i> and <i>Media files</i> above. In the mock the file's format, size and date are made up, values cannot be typed, there is one missing file, and the search always finds it, renamed, after a second.</li>
         </ul></div>
       </div>
     </section>
@@ -2455,14 +2461,14 @@ function detailHTML() {
 // ---------- left zone ----------
 function isec(key, title, body) { const closed = S.isec[key]; return `<div class="isec ${closed ? 'closed' : ''}"><div class="ih" data-act="isec" data-v="${key}">${ic('down', 's12')}${title}</div><div class="ib">${body}</div></div>`; }
 function renderInspector() {
-  const fi = fiInspector(), fit = allItems().find(i => i.sel && cmOwner(i)), t = fit ? byId(cmOwner(fit)) : firstSel();
+  const t = firstSel();
   if (!t) return `<div class="mxempty">Select a track to see its routing, instrument, fx and sends here.</div>`;
   const outT = t.out === 'master' ? null : byId(t.out);
   const fx = t.fx.map((f, i) => {
     return `<div class="irow" data-act="plug" data-t="${t.id}" data-v="${i}" ${tip('Open its window', '', 'fx.open_editor')}><i class="dot ${f.on ? '' : 'off'}" data-act="bypass" data-t="${t.id}" data-v="${i}" ${tip('Bypass', '', 'fx.toggle_bypass')}></i><span class="name">${esc(f.n)}</span>${f.plug ? '' : `<span class="k">built-in</span>`}<span class="open">${ic('open', 's12')}</span></div>`;
   }).join('') + `<div class="irow add" data-act="toast" data-v="Chooses an fx in the palette">${ic('plus', 's12')}<span class="name">Add fx</span></div>`;
   const sends = t.sends.map(s => `<div class="irow"><span class="name">→ ${esc(byId(s.to).name)}</span><span class="k mono">${s.lvl} dB</span></div>`).join('') + `<div class="irow add">${ic('plus', 's12')}<span class="name">Add send</span></div>`;
-  return fi + `<div class="ititle ${fi ? 'under' : ''}"><i style="background:${tcol(t)}"></i>${esc(t.name)}<small>${t.kind === 'folder' ? 'folder' : t.kind === 'midi' ? 'MIDI' : t.kind === 'click' ? 'click' : 'audio'}</small></div>
+  return `<div class="ititle"><i style="background:${tcol(t)}"></i>${esc(t.name)}<small>${t.kind === 'folder' ? 'folder' : t.kind === 'midi' ? 'MIDI' : t.kind === 'click' ? 'click' : 'audio'}</small></div>
     ${isec('routing', 'Routing', `<div class="irow"><span class="k">In</span><span class="name">${esc(t.input || '—')}</span>${ic('down', 's12')}</div><div class="irow"><span class="k">Out</span><span class="name">${outT ? esc(outT.name) : 'Master'}</span>${ic('down', 's12')}</div>`)}
     ${t.inst ? isec('inst', 'Instrument', `<div class="irow" data-act="plug" data-t="${t.id}" data-v="inst"><i class="dot"></i><span class="name">${esc(t.inst)}</span><span class="open">${ic('open', 's12')}</span></div>`) : ''}
     ${isec('fx', 'Fx', fx)}
@@ -3353,8 +3359,8 @@ Object.assign(IC, {
 });
 const PANELS = [['mixer', 'Mixer', 'mixer', '⌘1', 'view.toggle_mixer'], ['editor', 'Editor', 'editor', '⌘2', 'view.toggle_editor']];
 const PNAME = { mixer: 'Mixer', editor: 'Editor', arrangement: 'Arrangement' };
-const TASKS = { render: ['Render', 1120, 452], media: ['Media files', 760, 400], arrangement: ['Arrangement', 340, 500], comments: ['Comments', 340, 520] };
-const TASK0 = k => ({ x: k === 'arrangement' || k === 'comments' ? 916 : Math.round((1280 - TASKS[k][1]) / 2), y: k === 'render' ? 150 : k === 'arrangement' ? 92 : k === 'comments' ? 120 : 210 });
+const TASKS = { render: ['Render', 1120, 452], media: ['Media files', 760, 400], arrangement: ['Arrangement', 340, 500], comments: ['Comments', 340, 520], props: ['Properties', 300, 540] };
+const TASK0 = k => ({ x: k === 'arrangement' || k === 'comments' ? 916 : k === 'props' ? 930 : Math.round((1280 - TASKS[k][1]) / 2), y: k === 'render' ? 150 : k === 'arrangement' ? 92 : k === 'comments' ? 120 : k === 'props' ? 110 : 210 });
 const OUT0 = { mixer: { x: 262, y: 92, w: 1000, h: 380 }, editor: { x: 300, y: 96, w: 940, h: 400 }, arrangement: { x: 916, y: 92, w: 340, h: 500 } };
 const docked = k => S.lower && S.panel === k;
 const vis = k => TASKS[k] ? !!S.task[k] : S.out[k] ? !!S.wopen[k] : docked(k);
@@ -3382,7 +3388,7 @@ function owin(id, title, f, w, h, body, cls) {
 }
 function drawWindows() {
   PANELS.forEach(([k, n]) => { const f = S.out[k]; if (f && S.wopen[k]) owin(k, n, f, f.w, f.h, headed(panelHTML(k), k, true)); });
-  Object.entries(TASKS).forEach(([k, [n, w, h]]) => { if (S.task[k]) owin(k, n, S.task[k], w, h, (k === 'render' ? renderRender() : k === 'media' ? renderMedia() : k === 'comments' ? renderComments() : renderArr().replace('<div class="lhead"></div>', '')).replace(/<h5>[^<]*<\/h5>/, ''), 'task'); });
+  Object.entries(TASKS).forEach(([k, [n, w, h]]) => { if (S.task[k]) owin(k, n, S.task[k], w, h, (k === 'render' ? renderRender() : k === 'media' ? renderMedia() : k === 'comments' ? renderComments() : k === 'props' ? renderProps() : renderArr().replace('<div class="lhead"></div>', '')).replace(/<h5>[^<]*<\/h5>/, ''), 'task'); });
 }
 win.addEventListener('pointerdown', e => { const t = e.target.closest && e.target.closest('.owin .ot'); if (!t || e.button || e.target.closest('[data-act]')) return; const el = t.parentElement, f = S.out[el.dataset.ow] || S.task[el.dataset.ow]; win.appendChild(el); drag = { kind: 'ow', f, el, x: e.clientX, y: e.clientY, ox: f.x, oy: f.y }; }, true);
 window.addEventListener('pointermove', e => { if (!drag || drag.kind !== 'ow') return; drag.f.x = clamp(drag.ox + e.clientX - drag.x, -400, 1200); drag.f.y = clamp(drag.oy + e.clientY - drag.y, 28, 820); drag.el.style.left = drag.f.x + 'px'; drag.el.style.top = drag.f.y + 'px'; });
@@ -3778,7 +3784,7 @@ function fiFileBlock(m, inWin) {
     fiRow('Format', `WAV · 24 bit · 48 kHz · mono`) + fiRow('Length', `${len}${off ? ' <span class="dim">as the project remembers it</span>' : ''}`) +
     (off ? '' : fiRow('Size', `${(parseInt(len.split(':')[1]) * .144 + parseInt(len) * 8.6).toFixed(1)} MB`) + fiRow('Made', /\d{4}-\d\d-\d\d/.test(n) ? 'recorded here, 17 Nov 2026' : 'imported, 12 Nov 2026')) +
     fiRow('Used by', used.length ? `<span class="lk" data-act="fiused" data-v="${MEDIA.indexOf(m)}" ${tip('Select them in the timeline', '', 'media.select_items')}>${used.length} item${used.length > 1 ? 's' : ''} on ${[...new Set(used.map(i => byId(cmOwner(i)).name))].join(', ')}</span>` : 'nothing: it can be removed') +
-    (off ? `<div class="ffind">${F && F.state === 'run' ? `<span class="dim">Looking near the project… ${F.n} files</span><button class="sbt" data-act="ficancel">Cancel</button>` : hit ? `<span><b>Found:</b> ${esc(F.where)}<br><span class="dim">${esc(F.how)}</span></span><button class="sbt on" data-act="firelink" ${tip('Use this file: one undo step', '', 'media.relink')}>Relink</button>` : `<button class="sbt on" data-act="fifind" ${tip('Look for it: near the project first, then where you say', '', 'media.find')}>Find…</button><span class="dim">${inWin ? 'or drop the file, or its folder, here' : 'or drop it on Media files'}</span>`}</div>` : '');
+    (off ? `<div class="ffind">${F && F.state === 'run' ? `<span class="dim">Looking near the project… ${F.n} files</span><button class="sbt" data-act="ficancel">Cancel</button>` : hit ? `<span><b>Found:</b> ${esc(F.where)}<br><span class="dim">${esc(F.how)}</span></span><button class="sbt on" data-act="firelink" ${tip('Use this file: one undo step', '', 'media.relink')}>Relink</button>` : `<button class="sbt on" data-act="fifind" ${tip('Look for it: near the project first, then where you say', '', 'media.find')}>Find…</button><span class="dim">${inWin ? 'or drop the file, or its folder, here' : 'or drop the file here'}</span>`}</div>` : '');
 }
 function fiItemBlock(it) {
   const t = byId(cmOwner(it)), m = fiFile(it), len = it.b - it.a, off = it.off || 0, flen = m ? parseInt(m[1].split(':')[0]) * 60 + parseInt(m[1].split(':')[1]) : 0, a = fiSec(off), b = Math.min(flen || 1e9, a + fiSec(len) / (it.ratio || 1));
@@ -3792,17 +3798,18 @@ function fiItemBlock(it) {
   if (lane) h += fiRow('Take', esc(lane.name));
   return h + (marks ? fiRow('Is', marks) : '');
 }
-function fiInspector() { // the inspector's upper part while items are selected
-  const sel = allItems().filter(i => i.sel && cmOwner(i)); if (!sel.length) return '';
+function fiProps() { // the Properties window: the selected item, then its file
+  const sel = allItems().filter(i => i.sel && cmOwner(i)); if (!sel.length) return `<div class="ahint" style="padding:14px 12px">Select an item: its properties and its file show here.</div>`;
   if (sel.length > 1) { const a = Math.min(...sel.map(i => i.a)), b = Math.max(...sel.map(i => i.b)), files = new Set(sel.map(fiFile).filter(Boolean));
-    return `<div class="ititle"><i style="background:var(--accent)"></i>${sel.length} items<small>selected</small></div>` + isec('item', 'Items', fiRow('From', `<span class="mono">${fiBar(a)}</span>`) + fiRow('To', `<span class="mono">${fiBar(b)}</span>`) + fiRow('Together', `<span class="mono">${fiT(fiSec(sel.reduce((s, i) => s + i.b - i.a, 0)))}</span>`) + fiRow('Files', `${files.size}${[...files].some(m => m[3] === 'off') ? ' · <span class="bad">1 offline</span>' : ''}`)); }
+    return `<div class="ititle"><i style="background:var(--accent)"></i>${sel.length} items<small>selected</small></div>` + isec('item', 'Items', fiRow('From', `<span class="mono">${fiBar(a)}</span>`) + fiRow('To', `<span class="mono">${fiBar(b)}</span>`) + fiRow('Together', `<span class="mono">${fiT(fiSec(sel.reduce((s, i) => s + i.b - i.a, 0)))}</span>`) + (files.size ? fiRow('Files', `${files.size}${[...files].some(m => m[3] === 'off') ? ' · <span class="bad">1 offline</span>' : ''}`) : '')); }
   const it = sel[0], t = byId(cmOwner(it)), m = fiFile(it);
   return `<div class="ititle"><i style="background:${tcol(t)}"></i>${esc(it.label || 'Item')}<small>${t.kind === 'midi' ? 'MIDI item' : 'audio item'}</small></div>` + isec('item', 'Item', fiItemBlock(it)) + (m ? isec('file', 'File', fiFileBlock(m, false)) : '');
 }
-const fiKey = () => S.left !== 'inspector' ? '' : allItems().filter(i => i.sel).map(i => [i.label, i.a, i.b, i.gain, i.fi, i.fo, i.mute, i.offline, i.ratio, (i.warp || []).length].join()).join('|') + (S.find ? S.find.state + S.find.n : '');
-function fiSync() { const k = fiKey(); if (k === S._fik) return; S._fik = k; const lz = win.querySelector('.lzbody'); if (lz && S.left === 'inspector') lz.innerHTML = renderInspector(); }
+const renderProps = () => `<div class="lower props" data-zone="props"><div class="lzbody">${fiProps()}</div></div>`;
+const fiKey = () => !S.task.props ? '' : allItems().filter(i => i.sel).map(i => [i.label, i.a, i.b, i.gain, i.fi, i.fo, i.mute, i.offline, i.ratio, (i.warp || []).length].join()).join('|') + (S.find ? S.find.state + S.find.n : '');
+function fiSync() { const k = fiKey(); if (k === S._fik) return; S._fik = k; const lz = win.querySelector('.owin[data-ow="props"] .lzbody'); if (lz) lz.innerHTML = fiProps(); }
 const FIACT = {
-  info: () => { S.left = 'inspector'; S.isec.item = false; S.isec.file = false; closeFloats(); render(); },
+  info: () => { S.task.props = S.task.props || TASK0('props'); S.isec.item = false; S.isec.file = false; closeFloats(); render(); },
   fiused: v => { const L = fiItemsOf(MEDIA[+v]); desel(); L.forEach(i => i.sel = true); if (L.length) { S.pos = L[0].a; if (L[0].a < S.viewStart || L[0].a > S.viewStart + 24) S.viewStart = Math.max(0, Math.floor(L[0].a) - 2); } S.msg = `Selected the ${L.length} item${L.length === 1 ? '' : 's'} that play${L.length === 1 ? 's' : ''} ${MEDIA[+v][0]}`; render(); },
   fipick: v => { S.mfile = S.mfile === +v ? null : +v; render(); },
   fifind: () => { S.find = { state: 'run', n: 0 }; S.msg = 'Looking for Vocal.wav near the project'; render();
@@ -3874,6 +3881,7 @@ const CMDS = [
   { n: 'Add fx', id: 'fx.add', k: '', choose: () => [['EQ', 'built-in'], ['Compressor', 'built-in'], ['Limiter', 'built-in'], ['Reverb', 'built-in'], ['Analyser', 'built-in'], ['Loudness', 'built-in'], ['Helix Native', 'Line 6'], ['EZdrummer 3', 'Toontrack'], ['Surge XT', 'Surge Synth Team']] },
   { n: 'Add track', id: 'track.add', k: '⌘T' },
   { n: 'Add marker', id: 'marker.add', k: '⌥M', f: () => run('addmarker') },
+  { n: 'Properties', id: 'item.properties', k: '⌘I', alias: 'info, file, details', f: () => run('info') },
   { n: 'Add comment', id: 'comment.add', k: '⌥C', alias: 'remark, conversation', f: () => run('cadd') },
   { n: 'Comments', id: 'comment.window', k: '⌘5', alias: 'conversations', f: () => run('panel', 'comments') },
   { n: 'Next comment', id: 'comment.next', k: '', f: () => run('cnext') },
@@ -3970,9 +3978,9 @@ function drawOverlays() { drawWindows(); drawSettings(); drawPal(); }
 
 // ---------- the context menus the app has, word for word ----------
 const MENUS = {
-  item: ['Split items at cursor|S', 'Glue items|G', 'Duplicate items|⌘D', '-', 'Mute or unmute items|M', 'Reverse items|⌥R', 'Render items in place', 'Flatten items|⇧F', 'Set item gain', 'Even out item levels', 'Set fade in', 'Set fade out', '-', 'Split items at transients', 'Quantize transients', 'Align timing to track', 'Set transient sensitivity', 'Show or hide transients|⌥T', '-', 'Set stretch ratio', 'Varispeed', 'Clear warp', '-', 'Rename items', 'Show info|I', 'Add comment|⌥C', '-', 'Delete items|⌫'],
-  midi: ['Split items at cursor|S', 'Glue items|G', 'Duplicate items|⌘D', '-', 'Mute or unmute items|M', 'Open in the Editor|⌘2', '-', 'Rename items', 'Show info|I', 'Add comment|⌥C', '-', 'Delete items|⌫'],
-  take: ['Split items at cursor|S', 'Mute or unmute items|M', 'Reverse items|⌥R', 'Render items in place', 'Flatten items|⇧F', 'Set fade in', 'Set fade out', '-', 'Rename items', 'Show info|I', 'Add comment|⌥C', '-', 'Delete items|⌫'],
+  item: ['Split items at cursor|S', 'Glue items|G', 'Duplicate items|⌘D', '-', 'Mute or unmute items|M', 'Reverse items|⌥R', 'Render items in place', 'Flatten items|⇧F', 'Set item gain', 'Even out item levels', 'Set fade in', 'Set fade out', '-', 'Split items at transients', 'Quantize transients', 'Align timing to track', 'Set transient sensitivity', 'Show or hide transients|⌥T', '-', 'Set stretch ratio', 'Varispeed', 'Clear warp', '-', 'Rename items', 'Properties…|⌘I', 'Add comment|⌥C', '-', 'Delete items|⌫'],
+  midi: ['Split items at cursor|S', 'Glue items|G', 'Duplicate items|⌘D', '-', 'Mute or unmute items|M', 'Open in the Editor|⌘2', '-', 'Rename items', 'Properties…|⌘I', 'Add comment|⌥C', '-', 'Delete items|⌫'],
+  take: ['Split items at cursor|S', 'Mute or unmute items|M', 'Reverse items|⌥R', 'Render items in place', 'Flatten items|⇧F', 'Set fade in', 'Set fade out', '-', 'Rename items', 'Properties…|⌘I', 'Add comment|⌥C', '-', 'Delete items|⌫'],
   lane: ['Hear lane alone', 'Rename lane', 'Move lane', '-', 'Clean up lanes', '-', 'Show or hide lanes', 'Show or hide all lanes|T'],
   xfade: ['Set crossfade length', 'Set crossfade shape', '-', 'Split items at cursor|S', 'Mute or unmute items|M', '-', 'Delete items|⌫'],
   auto: ['Clear automation in range', 'Move automation in range', '-', 'Set automation mode', 'Add automation lane', 'Show or hide automation lanes|A', '-', 'Rename automation lane', 'Remove automation lane'],
@@ -3986,7 +3994,7 @@ const MENUS = {
   signature: ['Set time signature'], key: ['Set the key'],
   note: ['Quantize notes|Q', 'Split notes|S', 'Glue notes|G', 'Mute or unmute notes|M', '-', 'Duplicate notes|⌘D', '-', 'Delete notes|⌫'],
 };
-const MACT = { 'Show info': 'info', 'Add comment': 'cadd', 'Add comment here': 'caddhere', 'Comment on section': 'caddsec', 'Comments': 'cwin', 'Show or hide comments': 'ctoggle', 'Show or hide lanes': 'lanes', 'Show or hide all lanes': 'lanesall', 'Show or hide automation lanes': 'autoall', 'Show or hide transients': 'transients', 'Mute or unmute items': 'itemmute', 'Delete items': 'itemdel', 'Hear lane alone': 'audition', 'Clear time range': 'rangeclear', 'Turn the time range on or off': 'rangetoggle', 'Loop the range': 'loop', 'Add marker': 'addmarker', 'Set range to section': 'secrange', 'Add section to arrangement': 'arradd2', 'Show all tracks': 'setall', 'Open in the Editor': 'editoropen', 'Set automation mode': 'auto', 'Click on or off': 'click' };
+const MACT = { 'Properties…': 'info', 'Add comment': 'cadd', 'Add comment here': 'caddhere', 'Comment on section': 'caddsec', 'Comments': 'cwin', 'Show or hide comments': 'ctoggle', 'Show or hide lanes': 'lanes', 'Show or hide all lanes': 'lanesall', 'Show or hide automation lanes': 'autoall', 'Show or hide transients': 'transients', 'Mute or unmute items': 'itemmute', 'Delete items': 'itemdel', 'Hear lane alone': 'audition', 'Clear time range': 'rangeclear', 'Turn the time range on or off': 'rangetoggle', 'Loop the range': 'loop', 'Add marker': 'addmarker', 'Set range to section': 'secrange', 'Add section to arrangement': 'arradd2', 'Show all tracks': 'setall', 'Open in the Editor': 'editoropen', 'Set automation mode': 'auto', 'Click on or off': 'click' };
 function ctxMenu(x, y, kind, title, t = '', v = '') { menu(x, y, [...(title ? [{ h: title }] : []), ...MENUS[kind].map(s => { if (s === '-') return '-'; const [n, k] = s.split('|'); return { n, k, act: MACT[n] || 'toast', v: MACT[n] ? v : n, t }; })]); return true; }
 function ctxExtra(e, x, y) {
   const el = e.target;
@@ -4110,6 +4118,7 @@ function keys2(e, k) {
     if (S.sheet || S.detail || S.plugwins.length || win.querySelector('.menu, .pop') || drag) return false;
     if (allItems().some(i => i.sel)) { desel(); drawLanes(); return true; } if (S.range) { S.range = null; setMsg('Cleared the time range'); drawLanes(); return true; } return false; }
   if (e.metaKey && k === 'k') { openPal(); return true; }
+  if (e.metaKey && k === 'i') { if (S.task.props) { S.task.props = null; render(); } else ACT2.info(); return true; }
   if (e.metaKey && k === ',') { S.settings = 'Appearance'; render(); return true; }
   if (e.metaKey && /^[1-5]$/.test(k)) { ACT2.panel(['mixer', 'editor', 'render', 'arrangement', 'comments'][+k - 1]); return true; }
   if (S.focus === 'editor' && vis('editor') && !S.edClick && !e.ctrlKey && edKey(e, k)) return true;
@@ -4151,7 +4160,7 @@ function extraTick(dt) {
 }
 
 // ---------- more states to jump to ----------
-function resetExtras() { S.panel = 'mixer'; S.out = { mixer: null, editor: null }; S.wopen = {}; S.task = { render: null, media: null, arrangement: null, comments: null }; S.thread = null; S.draft = null; S.find = null; S.mfile = null; fiReset(); S.cfilter = 'open'; S.cshow = false; S.glanes.comments = false; S.pick = null; S.edClick = false; S.lanesOpen.clear(); S.autoShown = false; S.transients = false; S.ghost = null; S.settings = null; S.pal = null; S.arr = null; S.arrAt = null; S.edWhy = null; S.tool = 'select'; S.range = { a: 18, b: 26, on: true }; S.loop = true; LANES.gr.forEach(l => l.aud = false); desel(); }
+function resetExtras() { S.panel = 'mixer'; S.out = { mixer: null, editor: null }; S.wopen = {}; S.task = { render: null, media: null, arrangement: null, comments: null, props: null }; S.thread = null; S.draft = null; S.find = null; S.mfile = null; fiReset(); S.cfilter = 'open'; S.cshow = false; S.glanes.comments = false; S.pick = null; S.edClick = false; S.lanesOpen.clear(); S.autoShown = false; S.transients = false; S.ghost = null; S.settings = null; S.pal = null; S.arr = null; S.arrAt = null; S.edWhy = null; S.tool = 'select'; S.range = { a: 18, b: 26, on: true }; S.loop = true; LANES.gr.forEach(l => l.aud = false); desel(); }
 const calm = () => { resetExtras(); S.mixerMode = 'shown'; S.msg = ''; S.sheet = null; S.plugwins = []; S.detail = null; S.left = null; S.lower = true; S.hidden.clear(); S.set = null; S.hpreset = 'record'; S.header = buckets(HPRESET.record); T.forEach(t => { if (t.kind === 'folder') t.open = true; }); };
 Object.assign(DEMOS, {
   takes: () => { calm(); S.panel = 'mixer'; S.lower = false; S.lanesOpen.add('gr'); S.tool = 'draw'; S.sel = new Set(['gr']); S.msg = 'Draw tool: swipe along a take to make it play; drag a cut in the row above'; },
@@ -4164,7 +4173,7 @@ Object.assign(DEMOS, {
   render: () => { calm(); S.task.render = { x: 80, y: 150 }; },
   clickp: () => { calm(); S.panel = 'editor'; S.edClick = true; S.sel = new Set(['click']); },
   media: () => { calm(); S.task.media = { x: 260, y: 150 }; S.mfile = MEDIA.findIndex(m => m[3] === 'off'); if (S.mfile < 0) S.mfile = 0; },
-  info: () => { calm(); S.lower = false; S.left = 'inspector'; S.isec = {}; desel(); ITEMS.vox[0].sel = true; S.sel = new Set(['vox']); S.msg = 'I shows the selected item in the inspector: the item, then its file'; },
+  info: () => { calm(); S.lower = false; S.isec = {}; desel(); ITEMS.vox[0].sel = true; S.sel = new Set(['vox']); S.task.props = TASK0('props'); S.msg = 'Properties… in an item’s menu, or ⌘I: the window follows the selection'; },
   windows: () => { calm(); S.out.mixer = { x: 176, y: 128, w: 790, h: 352 }; S.wopen.mixer = true; S.ed.tid = 'bass'; S.ed.i = 0; byId('bass').drum = false; S.panel = 'editor'; S.focus = 'editor'; S.sel = new Set(['bass']); S.msg = 'The mixer is in a window of its own and the Editor is below'; },
   palette: () => { calm(); S.pal = { mode: 'search', q: '', hi: 0, cmd: null }; },
   settings: () => { calm(); S.settings = 'Recording'; },
