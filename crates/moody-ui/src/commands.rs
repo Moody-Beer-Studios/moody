@@ -188,6 +188,11 @@ pub(crate) const COMMANDS: &[Command] = &[
         listed: true,
     },
     command(SHOW_PATH, "Show its path in the mixer", "signal path, where it goes, bus, folder, sends, strips, routing"),
+    command(
+        crate::inspector::COMMAND,
+        "Show or hide the inspector",
+        "left zone, selected track, fx chain, instrument, bypass, plug-ins, track's fx",
+    ),
     command("view.toggle_editor", "Show or hide the editor", "piano roll, drum grid, midi editor, notes, edit notes, lower zone"),
     Command {
         id: crate::panelwindow::UNDOCK,

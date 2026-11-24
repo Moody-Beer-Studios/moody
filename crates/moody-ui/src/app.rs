@@ -527,6 +527,10 @@ pub struct App {
     pub(crate) properties: crate::properties::Properties,
     /// The list of a track's fx that its header's chip opens (`fxlist.rs`).
     pub(crate) fx_list: crate::fxlist::FxList,
+    /// The left zone's inspector (`inspector.rs`).
+    pub(crate) inspector: crate::inspector::Inspector,
+    /// The top bar's buttons of the left zone: the inspector's and the track list's.
+    left_zone_buttons: [egui::Rect; 2],
     /// The mixer and the Editor in windows of their own (`panelwindow.rs`).
     pub(crate) out: crate::panelwindow::Outs,
     /// Where the top bar was drawn last frame.
@@ -606,6 +610,8 @@ impl App {
             lower_h: LOWER_H,
             out: Default::default(),
             fx_list: Default::default(),
+            inspector: Default::default(),
+            left_zone_buttons: [egui::Rect::NOTHING; 2],
             zone: Default::default(),
             mixer: Mixer::default(),
             render: Default::default(),
@@ -1714,6 +1720,7 @@ impl App {
             (shown.range, shown.range_off) = (view.range, view.range_off);
             self.looping = view.looping && view.range.is_some();
             self.mixer.shows = if view.mixer_path { crate::mixer::Shows::Path } else { crate::mixer::Shows::Shown };
+            self.inspector.open = view.left == "inspector";
         }
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
@@ -1746,6 +1753,7 @@ impl App {
             range_off: self.session.view().range_off,
             looping: self.looping,
             mixer_path: self.mixer.shows == crate::mixer::Shows::Path,
+            left: if self.inspector.open { "inspector" } else { "" }.to_string(),
         }
     }
 
@@ -2084,6 +2092,7 @@ impl App {
                 self.change_setting(key, &args["value"]);
             }
             "view.toggle_mixer" => self.toggle_lower(Lower::Mixer),
+            crate::inspector::COMMAND => self.toggle_inspector(),
             crate::properties::PROPERTIES => self.properties_command(args["open"].as_bool().unwrap_or(false)),
             crate::commands::SHOW_PATH => self.mixer_shows("path"),
             crate::commands::MIXER_SHOWS => self.mixer_shows(args["what"].as_str().unwrap_or_default()),
@@ -2680,6 +2689,30 @@ impl App {
         // Where the bar was drawn last: this frame's is not known before it is laid out.
         let pointer = self.pointer_in(Part::Bar, self.bar_rect);
         ui.horizontal(|ui| {
+            // The left zone's buttons first, at the edge above the zone they open. The
+            // track list is not built: drawn at a third.
+            let left_ground = ui.painter().add(egui::Shape::Noop);
+            let group = ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let action = crate::inspector::COMMAND;
+                let (key, on) = (self.key_label(action), self.inspector.open.then_some(self.theme.accent));
+                let tip = ("Inspector", key.as_deref(), action);
+                let button = crate::widgets::icon_button(ui, &self.theme, &pointer, Icon::Inspector, on, true, tip);
+                let tip = ("Track list (not built)", None, "view.toggle_track_list");
+                let list = crate::widgets::icon_button(ui, &self.theme, &pointer, Icon::Tracks, None, false, tip);
+                self.left_zone_buttons = [button, list];
+                match pointer.press() {
+                    Some(p) if button.contains(p) => {
+                        self.did(places::INSPECTOR_BUTTON, Kind::Click);
+                        self.toggle_inspector();
+                    }
+                    Some(p) if list.contains(p) => self.press_on(places::TRACK_LIST_BUTTON),
+                    _ => {}
+                }
+            });
+            let ground = group.response.rect.expand(2.0);
+            ui.painter().set(left_ground, egui::Shape::rect_filled(ground, 6.0, self.theme.button));
+            ui.add_space(6.0);
             let tools_ground = ui.painter().add(egui::Shape::Noop);
             // The tools, as one group of icons: the one held is lit, one not built yet is
             // drawn at a third.
@@ -3053,6 +3086,8 @@ pub struct Layout {
     pub pps: f64,
     /// The buttons of the nine tools in the top bar, in the tools' order.
     pub tools: Vec<egui::Rect>,
+    /// The top bar's button of the inspector, at its left edge above the left zone.
+    pub inspector_button: egui::Rect,
     /// The time at the left edge of the lanes.
     pub scroll_t: f64,
     /// How far down the rows the lanes are scrolled, points.
@@ -3125,6 +3160,7 @@ impl App {
             lanes: self.lanes,
             ruler: self.ruler_rect(self.lanes),
             tools: self.tool_buttons.clone(),
+            inspector_button: self.left_zone_buttons[0],
             sections: self.sections_rect(self.lanes),
             signatures: self.signatures_rect(self.lanes),
             keys: self.keys_rect(self.lanes),
@@ -3252,6 +3288,15 @@ impl App {
                 .show_separator_line(false)
                 .frame(egui::Frame::new().fill(self.theme.bg))
                 .show(ui, |ui| self.lower_panel(ui, lower));
+        }
+        // The left zone lies beside the timeline, between the top bar and the lower zone.
+        if self.inspector.open {
+            egui::Panel::left("left")
+                .exact_size(crate::inspector::WIDTH)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::new().fill(self.theme.panel))
+                .show(ui, |ui| self.inspector_ui(ui));
         }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
         self.fx_windows_ui(ctx);

@@ -37,6 +37,8 @@ pub(crate) struct ViewState {
     pub looping: bool,
     /// Whether the mixer shows the path of the selection instead of the tracks shown.
     pub mixer_path: bool,
+    /// What the left zone shows, by name ("inspector"); empty while it is closed.
+    pub left: String,
 }
 
 /// A panel in a window of its own: which, whether the window is shown, where it is on the
@@ -133,6 +135,8 @@ impl ViewState {
             range_off: span(&value, "range_off"),
             looping: value.get("looping").and_then(Value::as_bool).unwrap_or(false),
             mixer_path: value.get("mixer_path").and_then(Value::as_bool).unwrap_or(false),
+            // Missing in files from before the left zone: closed.
+            left: value.get("left").and_then(Value::as_str).unwrap_or_default().to_string(),
         };
         view.in_range().then_some(view)
     }
@@ -154,7 +158,7 @@ impl ViewState {
             "set": self.set.map(|id| id.to_string()),
             "arrangement": self.arrangement.map(|id| id.to_string()),
             "range": self.range.map(|(a, b)| [a, b]), "range_off": self.range_off.map(|(a, b)| [a, b]),
-            "looping": self.looping, "mixer_path": self.mixer_path, "windows": windows,
+            "looping": self.looping, "mixer_path": self.mixer_path, "windows": windows, "left": self.left,
         });
         if let Some(dir) = file.parent() {
             let _ = fs::create_dir_all(dir);
@@ -208,6 +212,7 @@ mod tests {
             range_off: Some((2.0, 3.0)),
             looping: true,
             mixer_path: true,
+            left: "inspector".into(),
         };
         view.write(&file);
         assert_eq!(ViewState::read(&file), Some(view.clone()));
@@ -218,6 +223,7 @@ mod tests {
         fs::write(&file, old).unwrap();
         assert_eq!(ViewState::read(&file).map(|v| (v.scales, v.tempo_h)), Some((BTreeMap::new(), crate::lanes::TEMPO_H as f64)));
         assert_eq!(ViewState::read(&file).map(|v| (v.lower, v.lower_h)), Some((String::new(), crate::mixer::LOWER_H as f64)));
+        assert_eq!(ViewState::read(&file).map(|v| v.left), Some(String::new()), "a file from before the left zone has it closed");
         let shown = ViewState::read(&file).map(|v| (v.hidden.is_empty(), v.folded.is_empty(), v.set));
         assert_eq!(shown, Some((true, true, None)), "a file from before hiding shows everything");
         let mixed = format!(

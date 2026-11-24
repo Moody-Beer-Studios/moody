@@ -35,6 +35,8 @@ pub(crate) enum Part {
     FxWindows,
     Bar,
     Status,
+    /// The left zone, while the inspector is open.
+    Inspector,
     Lower,
     Timeline,
 }

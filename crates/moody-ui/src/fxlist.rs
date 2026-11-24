@@ -5,11 +5,12 @@
 //! pressed again, Escape, or a press beside it.
 
 use crate::app::App;
-use crate::gestures::Kind;
 use crate::gestures::overlays as places;
+use crate::gestures::{Kind, Place};
 use crate::pointer::Part;
-use eframe::egui::{self, Align2, FontId, Pos2, Rect, Stroke, pos2, vec2};
-use moody_model::{FxId, FxKind, TrackId};
+use crate::theme::Theme;
+use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
+use moody_model::{FxId, FxKind, FxSlot, TrackId};
 use serde_json::json;
 
 const WIDTH: f32 = 220.0;
@@ -96,20 +97,16 @@ impl App {
             }
             return;
         };
+        const LINE: FxLinePlaces = FxLinePlaces { dot: places::FXLIST_DOT, name: places::FXLIST_NAME, add: places::FXLIST_ADD };
         if let Some(row) = layout.rows.iter().find(|row| row.rect.contains(p)) {
-            let fx = row.fx;
-            if row.dot.contains(p) {
-                self.did(places::FXLIST_DOT, Kind::Click);
-                self.act("fx.toggle_bypass", json!({ "fx": fx.to_string() }));
-            } else {
-                self.did(places::FXLIST_NAME, Kind::Click);
+            // The list goes once a window is opened; a bypass leaves it.
+            if !row.dot.contains(p) {
                 self.fx_list.open = None;
-                self.open_fx_window(fx);
             }
+            self.press_fx_line(&LINE, row, p);
         } else if layout.add.contains(p) {
-            self.did(places::FXLIST_ADD, Kind::Click);
             self.fx_list.open = None;
-            self.run_menu_with("fx.add", json!({ "track": layout.track.to_string() }));
+            self.press_add_fx(&LINE, layout.track);
         } else {
             self.press_on(places::FXLIST_REST);
         }
@@ -121,7 +118,7 @@ impl App {
         let Some(track) = self.session.project().track(layout.track) else { return };
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("fx-list")));
         let t = &self.theme;
-        let (body, small) = (FontId::proportional(12.0), FontId::proportional(10.0));
+        let small = FontId::proportional(10.0);
         painter.rect_filled(layout.rect.translate(vec2(0.0, 3.0)).expand(3.0), 7.0, t.scrim);
         painter.rect_filled(layout.rect, 5.0, t.panel);
         painter.rect_stroke(layout.rect, 5.0, Stroke::new(1.0, t.line), egui::StrokeKind::Inside);
@@ -133,33 +130,73 @@ impl App {
         };
         let left = layout.rect.left() + 10.0;
         let heading = format!("{} · fx chain", track.props.name);
-        let galley = crate::scroll::fitted(&painter, &heading, small.clone(), t.dim, WIDTH - 20.0);
+        let galley = crate::scroll::fitted(&painter, &heading, small, t.dim, WIDTH - 20.0);
         painter.galley(pos2(left, layout.heading.center().y - galley.size().y * 0.5), galley, t.dim);
         let instrument = self.instrument_of(layout.track);
         for (row, slot) in layout.rows.iter().zip(&track.props.fx) {
             lift(row.rect);
-            // The dot: full while the fx works, a ring while it is bypassed.
-            let dot = pos2(left + 4.0, row.rect.center().y);
-            match slot.bypass {
-                true => painter.circle_stroke(dot, 3.5, Stroke::new(1.2, t.dim)),
-                false => painter.circle_filled(dot, 4.0, t.accent),
-            };
-            let tag = match &slot.kind {
-                FxKind::Builtin { .. } => "built-in",
-                FxKind::Plugin { .. } if instrument == Some(slot.id) => "instrument",
-                FxKind::Plugin { .. } => "",
-            };
-            let end = row.rect.right() - 10.0;
-            let tagged = painter.text(pos2(end, row.rect.center().y), Align2::RIGHT_CENTER, tag, small.clone(), t.faint);
-            let ink = if slot.bypass { t.dim } else { t.text };
-            let room = tagged.left() - 8.0 - (left + 14.0);
-            let name = crate::scroll::fitted(&painter, crate::mixer::slot_title(slot), body.clone(), ink, room);
-            painter.galley(pos2(left + 14.0, row.rect.center().y - name.size().y * 0.5), name, ink);
+            draw_fx_line(&painter, t, row.rect, left, layout.rect.right() - 10.0, slot, fx_tag(slot, instrument));
         }
         lift(layout.add);
-        let mid = layout.add.center().y;
-        painter.text(pos2(left + 4.0, mid), Align2::CENTER_CENTER, "+", body.clone(), t.dim);
-        painter.text(pos2(left + 14.0, mid), Align2::LEFT_CENTER, "Add fx", body, t.dim);
-        painter.text(pos2(layout.rect.right() - 10.0, mid), Align2::RIGHT_CENTER, "palette", small, t.faint);
+        draw_add_fx(&painter, t, layout.add, left, layout.rect.right() - 10.0);
     }
+
+    /// A press on a line of a chain, in the header's list or the inspector: on its dot it
+    /// bypasses the fx, elsewhere it opens the fx's window.
+    pub(crate) fn press_fx_line(&mut self, places: &FxLinePlaces, row: &FxListRow, p: Pos2) {
+        if row.dot.contains(p) {
+            self.did(places.dot, Kind::Click);
+            self.act("fx.toggle_bypass", json!({ "fx": row.fx.to_string() }));
+        } else {
+            self.did(places.name, Kind::Click);
+            self.open_fx_window(row.fx);
+        }
+    }
+
+    /// "Add fx": the palette asks which, and it goes at the end of `track`'s chain.
+    pub(crate) fn press_add_fx(&mut self, places: &FxLinePlaces, track: TrackId) {
+        self.did(places.add, Kind::Click);
+        self.run_menu_with("fx.add", json!({ "track": track.to_string() }));
+    }
+}
+
+/// The places of a chain's lines, in the zone they are drawn in.
+pub(crate) struct FxLinePlaces {
+    pub dot: Place,
+    pub name: Place,
+    pub add: Place,
+}
+
+/// What a line of a chain is tagged with: a built-in, or the track's instrument.
+pub(crate) fn fx_tag(slot: &FxSlot, instrument: Option<FxId>) -> &'static str {
+    match &slot.kind {
+        FxKind::Builtin { .. } => "built-in",
+        FxKind::Plugin { .. } if instrument == Some(slot.id) => "instrument",
+        FxKind::Plugin { .. } => "",
+    }
+}
+
+/// A line of a chain in `row`: the dot at `left`, the name after it, the tag ending at `end`.
+pub(crate) fn draw_fx_line(painter: &Painter, t: &Theme, row: Rect, left: f32, end: f32, slot: &FxSlot, tag: &str) {
+    let (body, small) = (FontId::proportional(12.0), FontId::proportional(10.0));
+    // The dot: full while the fx works, a ring while it is bypassed.
+    let dot = pos2(left + 4.0, row.center().y);
+    match slot.bypass {
+        true => painter.circle_stroke(dot, 3.5, Stroke::new(1.2, t.dim)),
+        false => painter.circle_filled(dot, 4.0, t.accent),
+    };
+    let tagged = painter.text(pos2(end, row.center().y), Align2::RIGHT_CENTER, tag, small, t.faint);
+    let ink = if slot.bypass { t.dim } else { t.text };
+    let room = tagged.left() - 8.0 - (left + 14.0);
+    let name = crate::scroll::fitted(painter, crate::mixer::slot_title(slot), body, ink, room);
+    painter.galley(pos2(left + 14.0, row.center().y - name.size().y * 0.5), name, ink);
+}
+
+/// The line "Add fx" at the end of a chain, laid out as its other lines.
+pub(crate) fn draw_add_fx(painter: &Painter, t: &Theme, row: Rect, left: f32, end: f32) {
+    let (body, small) = (FontId::proportional(12.0), FontId::proportional(10.0));
+    let mid = row.center().y;
+    painter.text(pos2(left + 4.0, mid), Align2::CENTER_CENTER, "+", body.clone(), t.dim);
+    painter.text(pos2(left + 14.0, mid), Align2::LEFT_CENTER, "Add fx", body, t.dim);
+    painter.text(pos2(end, mid), Align2::RIGHT_CENTER, "palette", small, t.faint);
 }

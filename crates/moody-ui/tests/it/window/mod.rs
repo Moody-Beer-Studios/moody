@@ -16,6 +16,7 @@ mod automation;
 mod flatten;
 mod fxlist;
 mod groups;
+mod inspector;
 mod items;
 mod lanes;
 mod menus;

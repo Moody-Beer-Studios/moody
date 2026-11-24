@@ -30,6 +30,7 @@ use eframe::egui::Modifiers;
 pub(crate) mod automation;
 pub(crate) mod editor;
 pub(crate) mod headers;
+pub(crate) mod inspector;
 pub(crate) mod lanes;
 pub(crate) mod mixer;
 pub(crate) mod navigation;
@@ -50,6 +51,7 @@ pub(crate) enum Zone {
     Overview,
     Navigation,
     TopBar,
+    Inspector,
     StatusLine,
     ValueFields,
     Mixer,
@@ -82,6 +84,7 @@ impl Zone {
             Zone::Overview => "Overview",
             Zone::Navigation => "Navigation",
             Zone::TopBar => "Top bar",
+            Zone::Inspector => "Inspector",
             Zone::StatusLine => "Status line",
             Zone::ValueFields => "Value fields",
             Zone::Mixer => "Mixer",
@@ -336,6 +339,7 @@ pub(crate) fn all() -> impl Iterator<Item = &'static Gesture> {
         mixer::LINES,
         editor::LINES,
         panels::LINES,
+        inspector::LINES,
         overlays::LINES,
     ];
     zones.into_iter().flatten()
