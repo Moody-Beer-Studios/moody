@@ -282,10 +282,7 @@ impl App {
             painter.rect_filled(layout.bar, egui::CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, t.line);
             // The switch: full while the fx works, a ring while it is bypassed.
             let dot = layout.bypass.center();
-            match slot.bypass {
-                true => painter.circle_stroke(dot, 4.0, Stroke::new(1.3, t.dim)),
-                false => painter.circle_filled(dot, 4.5, t.accent),
-            };
+            crate::kit::button::bypass(&painter, &t, dot, crate::kit::button::Bypass::Window, !slot.bypass);
             let owner = match chain {
                 Some(id) => self.session.project().track(id).map_or(String::new(), |t| t.props.name.clone()),
                 None if self.monitor_slot(layout.fx).is_some() => "Monitor".into(),
@@ -294,7 +291,7 @@ impl App {
             let room = layout.close.left() - 6.0 - (layout.bypass.right() + 4.0);
             let galley = crate::scroll::fitted(&painter, owner, FontId::proportional(11.0), t.text, room);
             painter.galley(pos2(layout.bypass.right() + 4.0, layout.bar.center().y - galley.size().y * 0.5), galley, t.text);
-            crate::panel::draw_close(&painter, &t, layout.close, hover);
+            crate::kit::button::close(&painter, &t, layout.close, crate::kit::State::hovered(layout.close, hover));
         }
     }
 }

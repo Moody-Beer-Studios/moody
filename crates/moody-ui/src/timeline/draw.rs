@@ -673,11 +673,10 @@ impl App {
                 None => crate::app::InputChoice::Audio(t.props.input.unwrap_or(DEFAULT_INPUT)),
             });
             let frame = Rect::from_min_max(first.min, last.max).expand(3.0);
-            painter.rect_filled(frame, 5.0, self.theme.panel);
-            painter.rect_stroke(frame, 5.0, Stroke::new(1.0, self.theme.line), egui::StrokeKind::Outside);
+            crate::kit::menu::frame(painter, &self.theme, frame);
             for (row, input) in &menu {
                 if d.f.hover.is_some_and(|p| row.contains(p)) {
-                    painter.rect_filled(*row, 3.0, self.theme.line);
+                    crate::kit::menu::lit(painter, &self.theme, *row);
                 }
                 let name = match input {
                     crate::app::InputChoice::Audio(input) if input.count == 1 => format!("Input {}", input.first),

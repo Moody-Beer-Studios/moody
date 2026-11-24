@@ -1466,7 +1466,7 @@ impl App {
         let painter = &scroll::view(painter, settings_list(layout.settings), scroll::Axis::Down);
         let s = &self.render.settings;
         let label = |y: f32, text: &str| panel::setting_label(painter, t, layout.settings, y, text);
-        let button = |r: Rect, text: &str, on: bool| panel::small_button(painter, t, r, text, on);
+        let button = |r: Rect, text: &str, on: bool| crate::kit::button::text(painter, t, r, text, crate::kit::State::Rest, on);
         for (title, buttons) in &setting_rows(s) {
             if let Some(first) = buttons.first().and_then(|(c, _)| layout.button(*c)) {
                 label(first.center().y, title);
@@ -1484,8 +1484,7 @@ impl App {
         let field = |f: Field, shown: String, ghost: bool| {
             let Some(r) = layout.field(f) else { return };
             let editing = self.render.editing.as_ref().filter(|(e, _)| *e == f);
-            painter.rect_filled(r, 3.0, t.bg);
-            painter.rect_stroke(r, 3.0, Stroke::new(1.0, if editing.is_some() { t.accent } else { t.line }), StrokeKind::Inside);
+            crate::kit::value::edged_box(painter, t, r, crate::kit::value::TYPING_R, editing.is_some());
             let clip = painter.with_clip_rect(r.shrink(1.0));
             let font = FontId::proportional(11.0);
             match editing {
@@ -1537,14 +1536,7 @@ impl App {
         let s = if ready == 1 { "" } else { "s" };
         let r = layout.render;
         let can = ready > 0;
-        painter.rect_filled(r, 4.0, if can { t.accent } else { t.line });
-        painter.text(
-            r.center(),
-            Align2::CENTER_CENTER,
-            format!("Render {ready} file{s}"),
-            body.clone(),
-            if can { t.bg } else { t.faint },
-        );
+        crate::kit::form::primary(painter, t, r, &format!("Render {ready} file{s}"), can);
 
         // The names, as they will be written, or why a tick cannot be.
         let p = layout.preview;
@@ -1632,7 +1624,7 @@ impl App {
                 };
                 panel::draw_progress(painter, t, bar, fraction);
                 if let Some(c) = cancel {
-                    panel::draw_cancel(painter, t, c);
+                    crate::kit::button::cancel(painter, t, c);
                 }
                 continue;
             };

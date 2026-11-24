@@ -13,7 +13,7 @@ use crate::kit::{self, State};
 use crate::mixer::pan_text;
 use crate::takes::Row;
 use crate::theme::tint;
-use eframe::egui::{self, Align2, FontId, Pos2, Rect, Shape, Stroke, pos2};
+use eframe::egui::{self, Align2, FontId, Pos2, Rect, Stroke, pos2};
 use moody_model::{AutoMode, AutoOwner, AutoTarget, ChannelFormat, Input, Parent, TrackId, TrackSlot};
 use serde_json::{Value, json};
 
@@ -710,13 +710,8 @@ impl App {
         );
         self.draw_group_mark(head_clip, rect.left(), t);
         if !track.children.is_empty() {
-            // Right when folded, down when open.
-            let c = layout.triangle.center();
-            let points = match self.session.view().folded.contains(&track.id) {
-                true => vec![pos2(c.x - 2.5, c.y - 4.0), pos2(c.x - 2.5, c.y + 4.0), pos2(c.x + 3.5, c.y)],
-                false => vec![pos2(c.x - 4.0, c.y - 2.5), pos2(c.x + 4.0, c.y - 2.5), pos2(c.x, c.y + 3.5)],
-            };
-            head_clip.add(Shape::convex_polygon(points, self.theme.dim, Stroke::NONE));
+            let open = !self.session.view().folded.contains(&track.id);
+            kit::button::disclosure(head_clip, layout.triangle.center(), open, self.theme.dim);
         }
         self.draw_header_name(head_clip, t, layout.name);
         if let Some(buttons) = layout.buttons {

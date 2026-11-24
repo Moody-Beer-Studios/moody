@@ -416,15 +416,13 @@ impl App {
             None => "Timeline",
         };
         for (id, r) in &layout.tabs {
-            panel::small_button(painter, t, *r, name_of(*id), *id == chosen);
+            crate::kit::button::text(painter, t, *r, name_of(*id), crate::kit::State::hovered(*r, hover), *id == chosen);
         }
         for (button, r) in &layout.buttons {
             // What needs an arrangement is faint without one.
             let ready = *button == ArrangementButton::New || listed.is_some();
-            panel::small_button(painter, t, *r, button.title(), false);
-            if !ready {
-                painter.rect_filled(*r, 3.0, t.bg.gamma_multiply(0.6));
-            }
+            let state = if ready { crate::kit::State::hovered(*r, hover) } else { crate::kit::State::NotNow };
+            crate::kit::button::text(painter, t, *r, button.title(), state, false);
         }
 
         // The heads of the two lists.
@@ -473,13 +471,12 @@ impl App {
                     let number = pos2(r.rect.left() + 18.0, r.rect.center().y);
                     clip.text(number, Align2::CENTER_CENTER, (r.index + 1).to_string(), FontId::monospace(10.0), t.dim);
                     for (square, sign, ready) in [(r.less, "-", entry.times > 1), (r.more, "+", entry.times < MAX_REPEATS)] {
-                        clip.rect_filled(square, 3.0, t.line);
-                        let ink = if ready { t.text } else { t.faint };
-                        clip.text(square.center(), Align2::CENTER_CENTER, sign, small.clone(), ink);
+                        let state = if ready { crate::kit::State::hovered(square, hover) } else { crate::kit::State::NotNow };
+                        crate::kit::button::text(&clip, t, square, sign, state, false);
                     }
                     let ink = if entry.times > 1 { t.text } else { t.dim };
                     clip.text(r.count.center(), Align2::CENTER_CENTER, format!("×{}", entry.times), FontId::monospace(10.0), ink);
-                    panel::draw_cancel(&clip, t, r.remove);
+                    crate::kit::button::cancel(&clip, t, r.remove);
                     if dragged {
                         clip.rect_filled(r.rect, 3.0, t.bg.gamma_multiply(0.55));
                     }

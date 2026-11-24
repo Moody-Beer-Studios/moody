@@ -499,18 +499,15 @@ impl App {
             list.text(pos2(row.left(), mid), Align2::LEFT_CENTER, desc.title, FontId::proportional(11.0), t.dim);
             if let Some((_, edit)) = editing.filter(|(n, _)| n == name_of_row) {
                 let field = value_rect(*row).shrink2(vec2(0.0, 1.0));
-                list.rect_filled(field, 3.0, t.bg);
-                list.rect_stroke(field, 3.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
                 let at = pos2(field.left() + 4.0, field.center().y);
-                edit.text.paint(&list.with_clip_rect(field), at, FontId::monospace(11.0), t.text, t.accent, t.selection());
+                crate::kit::value::typing(&list, t, field, &edit.text, at, FontId::monospace(11.0));
                 continue;
             }
             if desc.unit.stepped() {
                 let on = desc.unit == Unit::Toggle && value >= 0.5;
                 let w = if desc.unit == Unit::Toggle { 40.0 } else { 96.0 };
                 let button = Rect::from_min_max(pos2(row.right() - w, mid - 8.0), pos2(row.right(), mid + 8.0));
-                list.rect_filled(button, 3.0, if on { t.accent } else { t.line });
-                list.text(button.center(), Align2::CENTER_CENTER, text, small.clone(), if on { t.bg } else { t.text });
+                crate::kit::button::text(&list, t, button, &text, crate::kit::State::Rest, on);
                 continue;
             }
             let ink = if dragged == Some(desc.name) { t.accent } else { t.text };
@@ -605,27 +602,13 @@ impl App {
             return;
         }
         if let Some(editor) = params.editor {
-            painter.rect_filled(editor, 3.0, t.line);
-            painter.text(editor.center(), Align2::CENTER_CENTER, "Open editor", small.clone(), t.dim);
+            crate::kit::button::text(painter, t, editor, "Open editor", crate::kit::State::Rest, false);
         }
         if let Some(field) = params.filter {
             let typing = self.mixer.filtering;
-            painter.rect_filled(field, 3.0, t.bg);
-            painter.rect_stroke(field, 3.0, Stroke::new(1.0, if typing { t.accent } else { t.line }), StrokeKind::Inside);
             let at = pos2(field.left() + 5.0, field.center().y);
-            if self.mixer.filter.is_empty() && !typing {
-                painter.text(at, Align2::LEFT_CENTER, "Filter", small.clone(), t.faint);
-            } else {
-                let caret = if typing { t.accent } else { Color32::TRANSPARENT };
-                self.mixer.filter.paint(
-                    &painter.with_clip_rect(field.shrink(1.0)),
-                    at,
-                    small.clone(),
-                    t.text,
-                    caret,
-                    t.selection(),
-                );
-            }
+            let (filter, text) = ((&self.mixer.filter, typing), (at, small.clone()));
+            crate::kit::value::filter(painter, t, field, crate::kit::value::TYPING_R, filter, "Filter", text);
         }
         let list = crate::scroll::view(painter, params.list, crate::scroll::Axis::Down);
         for (module, row) in &params.headings {

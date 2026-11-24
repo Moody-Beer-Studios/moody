@@ -385,16 +385,6 @@ pub(crate) fn setting_label(painter: &Painter, t: &Theme, panel: Rect, y: f32, t
     painter.text(pos2(panel.left() + 8.0, y), Align2::LEFT_CENTER, text, FontId::proportional(10.0), t.dim);
 }
 
-/// The small button: lit when it is what is set, its text cut to fit.
-pub(crate) fn small_button(painter: &Painter, t: &Theme, r: Rect, text: &str, on: bool) {
-    painter.rect_filled(r, 3.0, if on { t.accent } else { t.line });
-    let ink = if on { t.bg } else { t.dim };
-    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), FontId::proportional(10.0), ink);
-    job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 4.0);
-    let galley = painter.layout_job(job);
-    painter.galley(r.center() - galley.size() * 0.5, galley, ink);
-}
-
 /// A job's line: its label, then how it stands, small, cut to `width`.
 pub(crate) fn job_line(painter: &Painter, t: &Theme, label: &str, state: &str, width: f32) -> std::sync::Arc<egui::Galley> {
     let mut line = egui::text::LayoutJob::default();
@@ -414,40 +404,6 @@ pub(crate) fn draw_progress(painter: &Painter, t: &Theme, bar: Rect, fraction: f
 /// into a window of its own (back into the main one, when `out`), and the cross.
 pub(crate) fn draw_line_ends(painter: &Painter, t: &Theme, close: Rect, hover: Option<Pos2>, out: bool) {
     let window = close.translate(vec2(-BUTTON_H - 2.0, 0.0));
-    let lit = hover.is_some_and(|p| window.contains(p));
-    if lit {
-        painter.rect_filled(window, 3.0, t.line);
-    }
-    let stroke = Stroke::new(1.2, if lit { t.text } else { t.dim });
-    // A window, and an arrow out of its corner; pointing in for the way back.
-    let c = window.shrink(4.5);
-    let pane = Rect::from_min_max(pos2(c.left(), c.top() + 3.0), pos2(c.right() - 3.0, c.bottom()));
-    painter.rect_stroke(pane, 1.0, stroke, egui::StrokeKind::Inside);
-    let (tip, tail) = (pos2(c.right() + 0.5, c.top() - 0.5), pos2(c.right() - 4.5, c.top() + 4.5));
-    let (tip, tail) = if out { (tail, tip) } else { (tip, tail) };
-    let back = if out { 1.0 } else { -1.0 };
-    painter.line_segment([tail, tip], stroke);
-    painter.line_segment([tip, pos2(tip.x + 3.5 * back, tip.y)], stroke);
-    painter.line_segment([tip, pos2(tip.x, tip.y - 3.5 * back)], stroke);
-    draw_close(painter, t, close, hover);
-}
-
-/// A cross that closes, lifted under the pointer.
-pub(crate) fn draw_close(painter: &Painter, t: &Theme, close: Rect, hover: Option<Pos2>) {
-    let lit = hover.is_some_and(|p| close.contains(p));
-    if lit {
-        painter.rect_filled(close, 3.0, t.line);
-    }
-    let c = close.shrink(5.5);
-    let stroke = Stroke::new(1.3, if lit { t.text } else { t.dim });
-    painter.line_segment([c.left_top(), c.right_bottom()], stroke);
-    painter.line_segment([c.right_top(), c.left_bottom()], stroke);
-}
-
-/// The cross that cancels a running job.
-pub(crate) fn draw_cancel(painter: &Painter, t: &Theme, cancel: Rect) {
-    let c = cancel.shrink(3.5);
-    let stroke = Stroke::new(1.4, t.dim);
-    painter.line_segment([c.left_top(), c.right_bottom()], stroke);
-    painter.line_segment([c.right_top(), c.left_bottom()], stroke);
+    crate::kit::button::window(painter, t, window, out, crate::kit::State::hovered(window, hover));
+    crate::kit::button::close(painter, t, close, crate::kit::State::hovered(close, hover));
 }

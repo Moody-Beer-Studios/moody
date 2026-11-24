@@ -24,6 +24,11 @@ impl State {
             (true, true) => State::Press,
         }
     }
+
+    /// Under the pointer or at rest, for a zone that keeps only where the pointer is.
+    pub(crate) fn hovered(rect: Rect, hover: Option<Pos2>) -> Self {
+        Self::at(rect, hover, false)
+    }
 }
 
 /// How much is left of a control that does not apply now.
@@ -80,14 +85,14 @@ impl Theme {
 
 impl Theme {
     /// A word on a panel's line: the line's colour at rest, lifted under the pointer, and
-    /// filled with the accent when it is what is set.
-    pub(crate) fn text_button(&self, state: State, on: bool) -> Look {
+    /// filled with `on`, its own colour (mostly the accent), when it is on.
+    pub(crate) fn text_button(&self, state: State, on: Option<Color32>) -> Look {
         match (on, state) {
-            (true, State::NotNow) => Look { fill: self.accent.gamma_multiply(NOT_NOW), ink: self.bg },
-            (true, _) => Look { fill: self.accent, ink: self.bg },
-            (false, State::Rest) => Look { fill: self.line, ink: self.dim },
-            (false, State::Hover | State::Press) => Look { fill: self.line, ink: self.text },
-            (false, State::NotNow) => Look { fill: self.line.gamma_multiply(NOT_NOW), ink: self.dim.gamma_multiply(NOT_NOW) },
+            (Some(on), State::NotNow) => Look { fill: on.gamma_multiply(NOT_NOW), ink: self.bg },
+            (Some(on), _) => Look { fill: on, ink: self.bg },
+            (None, State::Rest) => Look { fill: self.line, ink: self.dim },
+            (None, State::Hover | State::Press) => Look { fill: self.line, ink: self.text },
+            (None, State::NotNow) => Look { fill: self.line.gamma_multiply(NOT_NOW), ink: self.dim.gamma_multiply(NOT_NOW) },
         }
     }
 

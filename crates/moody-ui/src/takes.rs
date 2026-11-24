@@ -7,7 +7,7 @@ use crate::gestures::{CMD, CTRL};
 use crate::gestures::{Kind, Place, takes as on};
 use crate::theme::tint;
 use crate::timeline::{HEADER_W, Press, Release, Zone, zone_at};
-use eframe::egui::{self, Align2, FontId, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
+use eframe::egui::{self, Align2, FontId, Mesh, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use moody_model::{AutoId, Item, ItemId, LaneId, Track, TrackId};
 use serde_json::{Value, json};
 
@@ -471,18 +471,11 @@ impl App {
     /// there are while they are hidden.
     pub(crate) fn draw_disclosure(&self, c: &Canvas, track: &Track, row: &Row, at: Option<Rect>) {
         let Some(r) = at else { return };
-        let (cx, cy) = (r.left() + 5.0, r.center().y);
         let shown = !row.lanes.is_empty();
-        let points = match shown {
-            true => vec![pos2(cx - 4.0, cy - 2.5), pos2(cx + 4.0, cy - 2.5), pos2(cx, cy + 3.0)],
-            false => vec![pos2(cx - 2.5, cy - 4.0), pos2(cx + 3.0, cy), pos2(cx - 2.5, cy + 4.0)],
-        };
-        c.head_clip.add(Shape::convex_polygon(points, self.theme.dim, Stroke::NONE));
+        crate::kit::button::disclosure(c.head_clip, pos2(r.left() + 5.0, r.center().y), shown, self.theme.dim);
         if !shown {
             let badge = Rect::from_min_size(pos2(r.left() + 12.0, r.top()), vec2(18.0, r.height()));
-            c.head_clip.rect_filled(badge, 6.0, self.theme.line);
-            let count = format!("{}", track.lanes.len());
-            c.head_clip.text(badge.center(), Align2::CENTER_CENTER, count, FontId::proportional(9.0), self.theme.text);
+            crate::kit::button::badge(c.head_clip, &self.theme, badge, track.lanes.len());
         }
     }
 
@@ -529,16 +522,8 @@ impl App {
             match self.rename.as_ref().filter(|r| r.lane == Some(lane.id)) {
                 Some(rename) => {
                     let field = name_rect.shrink2(vec2(0.0, 2.0));
-                    c.head_clip.rect_filled(field, 3.0, self.theme.bg);
-                    c.head_clip.rect_stroke(field, 3.0, Stroke::new(1.0, self.theme.accent), StrokeKind::Inside);
-                    rename.text.paint(
-                        &c.head_clip.with_clip_rect(field),
-                        pos2(field.left() + 4.0, field.center().y),
-                        FontId::proportional(11.0),
-                        self.theme.text,
-                        self.theme.accent,
-                        self.theme.selection(),
-                    );
+                    let at = pos2(field.left() + 4.0, field.center().y);
+                    crate::kit::value::typing(c.head_clip, &self.theme, field, &rename.text, at, FontId::proportional(11.0));
                 }
                 None => {
                     c.head_clip.with_clip_rect(name_rect).text(
@@ -552,9 +537,8 @@ impl App {
             }
             // Hearing the lane alone (C-6): all of it, in place of what plays.
             let alone = audition == Some(lane.id);
-            c.head_clip.rect_filled(button, 3.0, if alone { self.theme.solo } else { self.theme.line });
-            let ink = if alone { self.theme.bg } else { self.theme.dim };
-            c.head_clip.text(button.center(), Align2::CENTER_CENTER, "S", FontId::proportional(9.0), ink);
+            let look = self.theme.letter_button(crate::kit::State::Rest, alone.then_some(self.theme.solo));
+            crate::kit::button::letter(c.head_clip, button, "S", look);
 
             for item in lane.items.iter().filter(|i| i.end() > t_left && i.start < t_right) {
                 // A piece plays or it does not: the one flag (DESIGN §7).

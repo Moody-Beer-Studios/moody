@@ -4,8 +4,8 @@
 //! As built, the line under the pointer is lit in the line colour (the context menu, the
 //! palette, the fx list, the input menu). The design page's mock lights it in the accent,
 //! with dark text; which is meant is the page's to say, so the kit keeps what the app does.
-//! The other menus draw their own frames still (radii from 4 to 8, a scrim for a shadow):
-//! moving one here makes it look like the context menu.
+//! The context menu, the fx list and the menu of inputs use the frame. The palette and the
+//! settings window are windows of their own, larger and over a scrim, and keep theirs.
 
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, Stroke, StrokeKind, pos2, vec2};
@@ -47,10 +47,16 @@ pub(crate) struct Line<'a> {
     pub tick: Option<bool>,
 }
 
+/// The ground of a line under the pointer or chosen with the keys, for a menu whose lines
+/// draw their own content (the fx list, the inputs).
+pub(crate) fn lit(painter: &Painter, t: &Theme, row: Rect) {
+    painter.rect_filled(row.shrink2(vec2(PAD, 1.0)), LIT_R, t.line);
+}
+
 /// A line in `row`, the frame's full width, lit while it is the one chosen.
 pub(crate) fn line(painter: &Painter, t: &Theme, row: Rect, line: Line, lit: bool) {
     if lit && line.enabled {
-        painter.rect_filled(row.shrink2(vec2(PAD, 1.0)), LIT_R, t.line);
+        self::lit(painter, t, row);
     }
     let (text, dim) = if line.enabled { (t.text, t.dim) } else { (t.faint, t.faint) };
     let (mut x, y) = (row.left() + TEXT_PAD, row.center().y);

@@ -555,15 +555,10 @@ impl App {
         let summary = crate::scroll::fitted(painter, summary, body.clone(), t.dim, layout.relink.left() - 8.0 - (left + 50.0));
         painter.galley(pos2(left + 50.0, y - summary.size().y * 0.5), summary, t.dim);
         let busy = self.media_busy();
+        // The one worth doing now is lit; one that cannot be done now is at a third.
         let button = |r: Rect, text: &str, strong: bool, can: bool| {
-            let fill = if strong && can { t.accent } else { t.line };
-            let ink = match (strong && can, can) {
-                (true, _) => t.bg,
-                (false, true) => t.text,
-                (false, false) => t.faint,
-            };
-            painter.rect_filled(r, 3.0, fill);
-            painter.text(r.center(), Align2::CENTER_CENTER, text, small.clone(), ink);
+            let state = if can { crate::kit::State::Rest } else { crate::kit::State::NotNow };
+            crate::kit::button::text(painter, t, r, text, state, strong && can);
         };
         button(layout.relink, "Relink…", offline > 0, offline > 0 && !busy);
         button(layout.collect, "Collect into project", offline == 0 && outside > 0, outside > 0 && !busy);
@@ -585,7 +580,7 @@ impl App {
             };
             panel::draw_progress(painter, t, bar, fraction);
             if let Some(c) = cancel {
-                panel::draw_cancel(painter, t, c);
+                crate::kit::button::cancel(painter, t, c);
             }
         }
 

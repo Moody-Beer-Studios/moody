@@ -511,8 +511,7 @@ pub(crate) fn draw_loudness(painter: &Painter, t: &Theme, view: Rect, readout: O
     let left = view.left() + 4.0;
     painter.text(pos2(left, view.top() + 12.0), Align2::LEFT_CENTER, "Integrated", FontId::proportional(10.0), t.dim);
     let reset = loudness_reset(view);
-    painter.rect_filled(reset, 3.0, t.line);
-    painter.text(reset.center(), Align2::CENTER_CENTER, "Reset", FontId::proportional(10.0), t.dim);
+    crate::kit::button::text(painter, t, reset, "Reset", crate::kit::State::Rest, false);
     let big = painter.text(
         pos2(left, view.top() + 44.0),
         Align2::LEFT_CENTER,

@@ -84,6 +84,12 @@ pub(crate) fn edge(painter: &Painter, rect: Rect, corner: f32, colour: Color32) 
 
 /// A word on a panel's line: lit in the accent when it is what is set, its text cut to fit.
 pub(crate) fn text(painter: &Painter, t: &Theme, rect: Rect, text: &str, state: State, on: bool) {
+    text_in(painter, t, rect, text, state, on.then_some(t.accent));
+}
+
+/// A word filled with its own colour, `on`, when it is on: the monitor's Dim, Mono, Swap
+/// and Mute.
+pub(crate) fn text_in(painter: &Painter, t: &Theme, rect: Rect, text: &str, state: State, on: Option<Color32>) {
     let look = t.text_button(state, on);
     painter.rect_filled(rect, TEXT_BUTTON_R, look.fill);
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), FontId::proportional(TEXT_BUTTON_FONT), look.ink);
@@ -117,6 +123,101 @@ pub(crate) fn chip(painter: &Painter, rect: Rect, kind: Chip, text: &str, ink: C
 /// a little larger than the buttons in `first`..`last`.
 pub(crate) fn group(painter: &Painter, t: &Theme, first: Rect, last: Rect) {
     painter.rect_filled(first.union(last).expand(GROUP_PAD), GROUP_R, t.button);
+}
+
+/// Where a bypass switch is drawn, which decides its size and colour as built: a strip's
+/// is small and green as its meter, a line's and a window's in the accent. Which colour is
+/// meant is for the design page to say.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Bypass {
+    /// A line of a strip's fx, the mixer's or the monitor's.
+    Strip,
+    /// A line of a chain in a list: the header's fx list, the inspector.
+    Line,
+    /// The title bar of an fx's window.
+    Window,
+}
+
+/// A bypass switch at `centre`: full while the fx works, a ring while it is bypassed.
+pub(crate) fn bypass(painter: &Painter, t: &Theme, centre: egui::Pos2, at: Bypass, works: bool) {
+    let (full, ring, width, on, off) = match at {
+        Bypass::Strip => (3.0, 2.5, 1.0, t.meter, t.faint),
+        Bypass::Line => (4.0, 3.5, 1.2, t.accent, t.dim),
+        Bypass::Window => (4.5, 4.0, 1.3, t.accent, t.dim),
+    };
+    match works {
+        true => _ = painter.circle_filled(centre, full, on),
+        false => _ = painter.circle_stroke(centre, ring, Stroke::new(width, off)),
+    }
+}
+
+/// A small button with an icon and no ground at rest, lifted under the pointer: an eye.
+pub(crate) fn small_icon(painter: &Painter, t: &Theme, rect: Rect, icon: Icon, size: f32, ink: Color32, state: State) {
+    if matches!(state, State::Hover | State::Press) {
+        painter.rect_filled(rect, LETTER_R, t.button_hover);
+    }
+    icon.draw(painter, rect.center(), size, ink);
+}
+
+/// The eye that shows or hides a track or a lane: open and dim while it is shown, struck
+/// through and faint while it is hidden.
+pub(crate) fn eye(painter: &Painter, t: &Theme, rect: Rect, size: f32, shown: bool, state: State) {
+    let (icon, ink) = if shown { (Icon::Eye, t.dim) } else { (Icon::EyeOff, t.faint) };
+    small_icon(painter, t, rect, icon, size, ink, state);
+}
+
+/// The triangle that folds what is under a row: right when folded, down when open.
+pub(crate) fn disclosure(painter: &Painter, c: egui::Pos2, open: bool, ink: Color32) {
+    let points = match open {
+        false => vec![pos2(c.x - 2.5, c.y - 4.0), pos2(c.x - 2.5, c.y + 4.0), pos2(c.x + 3.5, c.y)],
+        true => vec![pos2(c.x - 4.0, c.y - 2.5), pos2(c.x + 4.0, c.y - 2.5), pos2(c.x, c.y + 3.5)],
+    };
+    painter.add(egui::Shape::convex_polygon(points, ink, Stroke::NONE));
+}
+
+/// A count beside a folded row: how many lanes are hidden under it.
+pub(crate) fn badge(painter: &Painter, t: &Theme, rect: Rect, count: usize) {
+    painter.rect_filled(rect, rect.height() * 0.5, t.line);
+    painter.text(rect.center(), Align2::CENTER_CENTER, count.to_string(), FontId::proportional(9.0), t.text);
+}
+
+/// The cross that closes a panel or a window, lifted under the pointer.
+pub(crate) fn close(painter: &Painter, t: &Theme, rect: Rect, state: State) {
+    let lit = matches!(state, State::Hover | State::Press);
+    if lit {
+        painter.rect_filled(rect, TEXT_BUTTON_R, t.line);
+    }
+    let c = rect.shrink(5.5);
+    let stroke = Stroke::new(1.3, if lit { t.text } else { t.dim });
+    painter.line_segment([c.left_top(), c.right_bottom()], stroke);
+    painter.line_segment([c.right_top(), c.left_bottom()], stroke);
+}
+
+/// The button that takes a panel into a window of its own: a window with an arrow out of
+/// its corner, pointing in for the way back (`out`).
+pub(crate) fn window(painter: &Painter, t: &Theme, rect: Rect, out: bool, state: State) {
+    let lit = matches!(state, State::Hover | State::Press);
+    if lit {
+        painter.rect_filled(rect, TEXT_BUTTON_R, t.line);
+    }
+    let stroke = Stroke::new(1.2, if lit { t.text } else { t.dim });
+    let c = rect.shrink(4.5);
+    let pane = Rect::from_min_max(pos2(c.left(), c.top() + 3.0), pos2(c.right() - 3.0, c.bottom()));
+    painter.rect_stroke(pane, 1.0, stroke, StrokeKind::Inside);
+    let (tip, tail) = (pos2(c.right() + 0.5, c.top() - 0.5), pos2(c.right() - 4.5, c.top() + 4.5));
+    let (tip, tail) = if out { (tail, tip) } else { (tip, tail) };
+    let back = if out { 1.0 } else { -1.0 };
+    painter.line_segment([tail, tip], stroke);
+    painter.line_segment([tip, pos2(tip.x + 3.5 * back, tip.y)], stroke);
+    painter.line_segment([tip, pos2(tip.x, tip.y - 3.5 * back)], stroke);
+}
+
+/// The small cross that cancels a running job or takes a line out of a list.
+pub(crate) fn cancel(painter: &Painter, t: &Theme, rect: Rect) {
+    let c = rect.shrink(3.5);
+    let stroke = Stroke::new(1.4, t.dim);
+    painter.line_segment([c.left_top(), c.right_bottom()], stroke);
+    painter.line_segment([c.right_top(), c.left_bottom()], stroke);
 }
 
 /// A menu's mark at the right end of a button: the tool that stands for the nine.

@@ -11,7 +11,7 @@ use crate::gestures::{Kind, Place};
 use crate::plugins::keep;
 use crate::pointer::Part;
 use crate::theme::Theme;
-use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
+use eframe::egui::{self, Align2, FontId, Painter, Pos2, Rect, pos2, vec2};
 use moody_model::{FxId, FxKind, FxSlot, TrackId};
 use serde_json::json;
 
@@ -124,13 +124,10 @@ impl App {
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("fx-list")));
         let t = &self.theme;
         let small = FontId::proportional(10.0);
-        painter.rect_filled(layout.rect.translate(vec2(0.0, 3.0)).expand(3.0), 7.0, t.scrim);
-        painter.rect_filled(layout.rect, 5.0, t.panel);
-        painter.rect_stroke(layout.rect, 5.0, Stroke::new(1.0, t.line), egui::StrokeKind::Inside);
-        let over = |rect: Rect| self.fx_list.hover.is_some_and(|p| rect.contains(p));
+        crate::kit::menu::frame(&painter, t, layout.rect);
         let lift = |rect: Rect| {
-            if over(rect) {
-                painter.rect_filled(rect.shrink2(vec2(3.0, 1.0)), 3.0, t.line);
+            if self.fx_list.hover.is_some_and(|p| rect.contains(p)) {
+                crate::kit::menu::lit(&painter, t, rect);
             }
         };
         let left = layout.rect.left() + 10.0;
@@ -223,10 +220,7 @@ pub(crate) fn draw_fx_line(painter: &Painter, t: &Theme, row: Rect, left: f32, e
     let (body, small) = (FontId::proportional(12.0), FontId::proportional(10.0));
     // The dot: full while the fx works, a ring while it is bypassed.
     let dot = pos2(left + 4.0, row.center().y);
-    match slot.bypass {
-        true => painter.circle_stroke(dot, 3.5, Stroke::new(1.2, t.dim)),
-        false => painter.circle_filled(dot, 4.0, t.accent),
-    };
+    crate::kit::button::bypass(painter, t, dot, crate::kit::button::Bypass::Line, !slot.bypass);
     let tagged = painter.text(pos2(end, row.center().y), Align2::RIGHT_CENTER, tag, small, t.faint);
     let ink = if slot.bypass { t.dim } else { t.text };
     let room = tagged.left() - 8.0 - (left + 14.0);

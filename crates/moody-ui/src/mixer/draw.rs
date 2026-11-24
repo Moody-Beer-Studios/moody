@@ -8,7 +8,8 @@ impl App {
         let zone = layout.zone;
         crate::panel::draw_ground(painter, t, zone, self.zone.grip.held());
         for (r, (shows, text)) in layout.shows.iter().zip([(Shows::Shown, "Shown"), (Shows::Path, "Path")]) {
-            crate::panel::small_button(painter, t, *r, text, self.mixer.shows == shows);
+            let state = State::hovered(*r, self.mixer.pointed.map(|(p, _)| p));
+            crate::kit::button::text(painter, t, *r, text, state, self.mixer.shows == shows);
         }
         // What the line says: whose path it is.
         if self.mixer.shows == Shows::Path {
@@ -136,10 +137,7 @@ impl App {
                 painter.rect_filled(*row, 3.0, t.line);
             }
             let dot = pos2(row.left() + 6.0, row.center().y);
-            match slot.bypass {
-                true => painter.circle_stroke(dot, 2.5, Stroke::new(1.0, t.faint)),
-                false => painter.circle_filled(dot, 3.0, t.meter),
-            };
+            crate::kit::button::bypass(painter, t, dot, crate::kit::button::Bypass::Strip, !slot.bypass);
             // A slot whose fx is missing passes the sound through: marked, calmly, at the end;
             // so does one whose plug-in is still loading, with a mark that turns.
             let missing = self.why_missing(slot).is_some();

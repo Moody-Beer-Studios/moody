@@ -2781,7 +2781,8 @@ impl App {
             for (n, (lower, name, command)) in panels.into_iter().enumerate() {
                 let (rect, button) = ui.allocate_exact_size(egui::vec2(46.0, crate::panel::BUTTON_H), egui::Sense::hover());
                 let shown = self.panel_shown(lower);
-                crate::panel::small_button(ui.painter(), &self.theme, rect, name, shown);
+                let state = crate::kit::State::hovered(rect, pointer.over);
+                crate::kit::button::text(ui.painter(), &self.theme, rect, name, state, shown);
                 // A dot: the panel lives in a window of its own.
                 if self.out.of(lower).is_some() {
                     let ink = if shown { self.theme.bg } else { self.theme.dim };

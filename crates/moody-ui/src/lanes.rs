@@ -1328,10 +1328,7 @@ impl App {
             head.text(pos2(rect.left() + 8.0, y), Align2::LEFT_CENTER, which.title(), FontId::proportional(10.0), theme.dim);
             // The eye that hides it, while the pointer is on its head.
             if over.is_some_and(|p| header.contains(p)) {
-                if over.is_some_and(|p| eye.contains(p)) {
-                    head.rect_filled(eye, 3.0, theme.button_hover);
-                }
-                crate::kit::Icon::Eye.draw(&head, eye.center(), 12.0, theme.dim);
+                crate::kit::button::eye(&head, theme, eye, 12.0, true, crate::kit::State::hovered(eye, over));
             }
             clip.rect_filled(lane, 0.0, theme.lane);
             clip.line_segment(
@@ -1369,10 +1366,7 @@ impl App {
         let picked = self.lane.picked;
         let editing = self.lane.edit.as_ref();
         let field = |painter: &Painter, rect: Rect, text: &TextField, font: FontId| {
-            painter.rect_filled(rect, 3.0, theme.bg);
-            painter.rect_stroke(rect, 3.0, Stroke::new(1.0, theme.accent), StrokeKind::Inside);
-            let at = pos2(rect.left() + 4.0, rect.center().y);
-            text.paint(&painter.with_clip_rect(rect), at, font, theme.text, theme.accent, theme.selection());
+            crate::kit::value::typing(painter, theme, rect, text, pos2(rect.left() + 4.0, rect.center().y), font);
         };
 
         let clip = painter.with_clip_rect(sections);

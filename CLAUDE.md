@@ -122,9 +122,9 @@ it is swallowed in `begin_frame` and only opens the menu on release.
 ## The kit: the window's components
 
 `crates/moody-ui/src/kit/` is the component library: icons, buttons (icon, letter, word,
-icon with a label, chip, a group's ground), the pan knob, the fader, the level meter, a
-labelled value and the box a value is typed in, menus and the tooltip, each drawn as the
-design page has it. `kit/mod.rs` lists them with the page's section and whether each is
+icon with a label, chip, a group's ground, eye, fold, close, bypass), the pan knob, the
+fader, the level meter, a labelled value, the box a value is typed in and a filter, a
+form's controls, menus and the tooltip, each drawn as the design page has it. `kit/mod.rs` lists them with the page's section and whether each is
 as built or a proposal ready to adopt; each file says how to adopt its proposal.
 
 - A component only paints: the zone takes the pointer (`pointer_in`), names the place in

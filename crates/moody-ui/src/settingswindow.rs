@@ -12,6 +12,7 @@ use crate::field::TextField;
 use crate::gestures::Kind as Gest;
 use crate::gestures::overlays as places;
 use crate::keymap::{self, Chord, is_modifier};
+use crate::kit::{State, form};
 use crate::palette::Choice;
 use crate::scroll::{self, Spans};
 use crate::settings::{self, SECTIONS, SETTINGS, SettingDef, Shape};
@@ -1062,8 +1063,8 @@ impl App {
         let head_y = frame.top() + HEAD_H * 0.5;
         painter.text(pos2(frame.left() + 18.0, head_y), Align2::LEFT_CENTER, "Settings", body.clone(), t.text);
         let search = Rect::from_min_max(pos2(left, head_y - 13.0), pos2(right, head_y + 13.0));
-        painter.rect_filled(search, 5.0, t.bg);
-        painter.rect_stroke(search, 5.0, Stroke::new(1.0, t.line), egui::StrokeKind::Inside);
+        // Edged quietly while browsing too: the search has the keys whenever nothing else does.
+        form::field_box(&painter, &t, search, false);
         let at = pos2(search.left() + 10.0, head_y);
         let browsing = matches!(window.mode, Mode::Browse);
         if window.query.is_empty() {
@@ -1194,15 +1195,7 @@ impl App {
             let mid = if line.doc.is_empty() { rect.center().y } else { rect.top() + 20.0 };
             let edge = right - 6.0;
             let mut choices = Vec::new();
-            let boxed = |control: Rect, lit: bool| {
-                painter.rect_filled(control, 5.0, t.bg);
-                painter.rect_stroke(
-                    control,
-                    5.0,
-                    Stroke::new(1.0, if lit { t.accent } else { t.line }),
-                    egui::StrokeKind::Inside,
-                );
-            };
+            let boxed = |control: Rect, lit: bool| form::field_box(&painter, &t, control, lit);
             let control = if !line.choices.is_empty() {
                 let widths: Vec<f32> = line.choices.iter().map(|choice| width_of(choice, &small) + 18.0).collect();
                 let control = Rect::from_min_max(pos2(edge - widths.iter().sum::<f32>(), mid - 12.0), pos2(edge, mid + 12.0));
@@ -1210,17 +1203,7 @@ impl App {
                 let mut x = control.left();
                 for (choice, width) in line.choices.iter().zip(widths) {
                     let part = Rect::from_min_max(pos2(x, control.top()), pos2(x + width, control.bottom()));
-                    let current = *choice == line.value;
-                    if current {
-                        painter.rect_filled(part.shrink(2.0), 4.0, t.selection());
-                    }
-                    painter.text(
-                        part.center(),
-                        Align2::CENTER_CENTER,
-                        *choice,
-                        small.clone(),
-                        if current { t.text } else { t.dim },
-                    );
+                    form::choice(&painter, &t, part, choice, *choice == line.value);
                     choices.push((part, *choice));
                     x += width;
                 }
@@ -1277,9 +1260,7 @@ impl App {
                         let value = scroll::fitted(&painter, &line.value, body.clone(), t.text, control.width() - 34.0);
                         painter.galley(pos2(control.left() + 9.0, mid - 8.0), value, t.text);
                         // The mark of a list, drawn: not every font has one.
-                        let tip = pos2(control.right() - 14.0, mid + 3.0);
-                        let mark = vec![tip + vec2(-4.0, -5.0), tip + vec2(4.0, -5.0), tip];
-                        painter.add(egui::Shape::convex_polygon(mark, t.dim, Stroke::NONE));
+                        form::list_mark(&painter, &t, control);
                         control
                     }
                     Kind::Run { .. } | Kind::Reveal => {
@@ -1289,9 +1270,7 @@ impl App {
                         };
                         let control =
                             Rect::from_min_max(pos2(edge - width_of(label, &small) - 24.0, mid - 11.0), pos2(edge, mid + 11.0));
-                        painter.rect_filled(control, 5.0, t.line);
-                        painter.rect_stroke(control, 5.0, Stroke::new(1.0, t.faint), egui::StrokeKind::Inside);
-                        painter.text(control.center(), Align2::CENTER_CENTER, label, small.clone(), t.text);
+                        form::push(&painter, &t, control, label, State::Rest);
                         control
                     }
                     Kind::Told => Rect::NOTHING,
@@ -1310,9 +1289,7 @@ impl App {
             // A small button left of the value: what it says, where it is.
             let mut button = |label: &str| {
                 let rect = Rect::from_min_max(pos2(x - width_of(label, &small) - 14.0, mid - 10.0), pos2(x, mid + 10.0));
-                painter.rect_filled(rect, 4.0, t.panel);
-                painter.rect_stroke(rect, 4.0, Stroke::new(1.0, t.line), egui::StrokeKind::Inside);
-                painter.text(rect.center(), Align2::CENTER_CENTER, label, small.clone(), t.dim);
+                form::quiet_push(&painter, &t, rect, label, State::Rest);
                 x = rect.left() - 6.0;
                 rect
             };

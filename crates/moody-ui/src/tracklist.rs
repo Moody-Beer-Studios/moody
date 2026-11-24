@@ -352,17 +352,11 @@ impl App {
         }
         // The filter: the accent's outline and a caret while it has the keys.
         let (field, typing) = (layout.filter, self.track_list.filtering);
-        painter.rect_filled(field, 4.0, t.bg);
-        painter.rect_stroke(field, 4.0, Stroke::new(1.0, if typing { t.accent } else { t.line }), egui::StrokeKind::Inside);
         let at = pos2(field.left() + 8.0, field.center().y);
-        let font = FontId::proportional(12.0);
-        if self.track_list.filter.is_empty() && !typing {
-            painter.text(at, Align2::LEFT_CENTER, "Filter tracks", font.clone(), t.faint);
-        } else {
-            let caret = if typing { t.accent } else { egui::Color32::TRANSPARENT };
-            let clip = painter.with_clip_rect(field.shrink(1.0).intersect(rect));
-            self.track_list.filter.paint(&clip, at, font.clone(), t.text, caret, t.selection());
-        }
+        let clip = painter.with_clip_rect(rect);
+        let filter = (&self.track_list.filter, typing);
+        let text = (at, FontId::proportional(12.0));
+        crate::kit::value::filter(&clip, t, field, crate::kit::value::LIST_R, filter, "Filter tracks", text);
         // The headings, over the global lanes and over the tracks with the eye's column.
         let small = FontId::proportional(10.0);
         let eye_x = rect.right() - PAD - EYE.x * 0.5;
@@ -381,11 +375,8 @@ impl App {
             let ink = if shown { t.text } else { t.faint };
             let at = pos2(bar.right() + 8.0, row.center().y);
             painter.text(at, Align2::LEFT_CENTER, lane.title(), FontId::proportional(12.0), ink);
-            if over(*eye) {
-                painter.rect_filled(*eye, 4.0, t.button_hover);
-            }
-            let (icon, ink) = if shown { (Icon::Eye, t.dim) } else { (Icon::EyeOff, t.faint) };
-            icon.draw(&painter, eye.center(), 14.0, ink);
+            let state = if over(*eye) { crate::kit::State::Hover } else { crate::kit::State::Rest };
+            crate::kit::button::eye(&painter, t, *eye, 14.0, shown, state);
         }
         // The rows: the colour, the name set in by its depth, faint when out of sight, the eye.
         let flat = project.tracks_flat();
@@ -406,11 +397,8 @@ impl App {
             let room = row.eye.left() - 6.0 - (bar.right() + 8.0);
             let name = crate::scroll::fitted(&painter, &track.props.name, FontId::proportional(12.0), ink, room);
             painter.galley(pos2(bar.right() + 8.0, row.rect.center().y - name.size().y * 0.5), name, ink);
-            if over(row.eye) {
-                painter.rect_filled(row.eye, 4.0, t.button_hover);
-            }
-            let (icon, ink) = if row.shown { (Icon::Eye, t.dim) } else { (Icon::EyeOff, t.faint) };
-            icon.draw(&painter, row.eye.center(), 14.0, ink);
+            let state = if over(row.eye) { crate::kit::State::Hover } else { crate::kit::State::Rest };
+            crate::kit::button::eye(&painter, t, row.eye, 14.0, row.shown, state);
         }
         if layout.rows.is_empty() && !self.track_list.filter.is_empty() {
             let at = pos2(rect.left() + 10.0, head.bottom() + ROW_H * 0.5);

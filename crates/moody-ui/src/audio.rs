@@ -11,7 +11,7 @@ use crate::app::App;
 use crate::machine::MonitorSection;
 use crate::mixer::{FLOOR_DB, db_text};
 use crate::palette::Choice;
-use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, Stroke, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, pos2, vec2};
 use moody_engine::{BUFFERS, Choice as Devices, DeviceInfo, has_output, pick};
 use moody_model::{Output, Track};
 use serde_json::Value;
@@ -395,8 +395,7 @@ impl App {
             ("Mute", section.mute, t.muted),
         ];
         for (r, (text, on, lit)) in m.buttons.iter().zip(states) {
-            painter.rect_filled(*r, 3.0, if on { lit } else { t.line });
-            painter.text(r.center(), Align2::CENTER_CENTER, text, small.clone(), if on { t.bg } else { t.dim });
+            crate::kit::button::text_in(painter, t, *r, text, crate::kit::State::Rest, on.then_some(lit));
         }
         // The monitor fx: a switch that bypasses and the name, as on a strip; "+ fx" adds.
         for (id, row) in &m.fx {
@@ -406,10 +405,7 @@ impl App {
                 painter.rect_filled(*row, 3.0, t.line);
             }
             let dot = pos2(row.left() + 6.0, row.center().y);
-            match slot.bypass {
-                true => painter.circle_stroke(dot, 2.5, Stroke::new(1.0, t.faint)),
-                false => painter.circle_filled(dot, 3.0, t.meter),
-            };
+            crate::kit::button::bypass(painter, t, dot, crate::kit::button::Bypass::Strip, !slot.bypass);
             let ink = if slot.bypass {
                 t.faint
             } else if open {

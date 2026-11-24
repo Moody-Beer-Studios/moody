@@ -391,7 +391,7 @@ impl App {
         let last = tempo.bar_at_secs(region.end()).ceil().max(first as f64) as u32;
         let what = format!("bars {first}–{last}");
         painter.text(pos2(left + 44.0, top), Align2::LEFT_CENTER, what, body.clone(), t.dim);
-        let button = |r: Rect, text: &str, on: bool| panel::small_button(painter, t, r, text, on);
+        let button = |r: Rect, text: &str, on: bool| crate::kit::button::text(painter, t, r, text, crate::kit::State::Rest, on);
         if let Some((_, r)) = layout.sounds.first() {
             painter.text(pos2(r.left() - 6.0, r.center().y), Align2::RIGHT_CENTER, "Sound", small.clone(), t.dim);
         }
@@ -454,9 +454,7 @@ impl App {
                 strip.rect_filled(fill, 1.5, ink);
             }
             for (split, r) in &bar.splits {
-                let on = bar.sub == *split;
-                strip.rect_filled(*r, 3.0, if on { t.lit } else { t.line });
-                strip.text(r.center(), Align2::CENTER_CENTER, split.to_string(), small.clone(), if on { t.text } else { t.dim });
+                crate::kit::button::text(&strip, t, *r, &split.to_string(), crate::kit::State::Rest, bar.sub == *split);
             }
         }
     }

@@ -4,6 +4,7 @@
 use super::press::EdPress;
 use super::{EditorLayout, Target};
 use crate::app::App;
+use crate::kit::State;
 use crate::panel;
 use crate::theme::{Theme, tint};
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
@@ -81,24 +82,25 @@ impl App {
             painter.galley(pos2(inner.left(), head_y - galley.size().y * 0.5), galley, ink);
         }
         let current = placed.track.props.drum_map.as_deref().map(|n| self.editor.maps.named(n).name.clone());
+        let button = |r: Rect, text: &str, on: bool| crate::kit::button::text(painter, t, r, text, State::hovered(r, hover), on);
         if let Some(r) = layout.piano {
-            panel::small_button(painter, t, r, "Piano roll", !layout.drums);
+            button(r, "Piano roll", !layout.drums);
         }
         if let Some(r) = layout.grid {
-            panel::small_button(painter, t, r, "Drum grid", layout.drums);
+            button(r, "Drum grid", layout.drums);
         }
         for (map, r) in &layout.maps {
-            panel::small_button(painter, t, *r, map, current.as_deref() == Some(map.as_str()));
+            button(*r, map, current.as_deref() == Some(map.as_str()));
         }
         if let Some(r) = layout.key_button {
             let label = layout.key.map_or("Key: none".to_string(), |k| format!("Key: {}", k.name()));
-            panel::small_button(painter, t, r, &label, layout.key.is_some());
+            button(r, &label, layout.key.is_some());
         }
         if let Some(r) = layout.quantize {
-            panel::small_button(painter, t, r, "Quantize", false);
+            button(r, "Quantize", false);
         }
         for (s, r) in &layout.strengths {
-            panel::small_button(painter, t, *r, &format!("{s}%"), self.editor.strength == *s);
+            button(*r, &format!("{s}%"), self.editor.strength == *s);
         }
 
         self.draw_editor_ruler(painter, layout);
@@ -128,7 +130,7 @@ impl App {
             painter.rect_stroke(back, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
             painter.galley(back.min + vec2(4.0, 2.0), galley, t.text);
         }
-        self.draw_key_menu(painter, layout);
+        self.draw_key_menu(painter, layout, hover);
         if let EdPress::Band { at, moved: true, .. } = self.editor.press
             && let Some(p) = hover
         {
@@ -139,18 +141,18 @@ impl App {
     }
 
     /// The key's chooser: what is set is lit.
-    fn draw_key_menu(&self, painter: &Painter, layout: &EditorLayout) {
+    fn draw_key_menu(&self, painter: &Painter, layout: &EditorLayout, hover: Option<Pos2>) {
         let Some(menu) = &layout.key_menu else { return };
         let t = &self.theme;
-        painter.rect_filled(menu.frame, 4.0, t.panel);
-        painter.rect_stroke(menu.frame, 4.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
-        panel::small_button(painter, t, menu.none, "No key", layout.key.is_none());
+        let button = |r: Rect, text: &str, on: bool| crate::kit::button::text(painter, t, r, text, State::hovered(r, hover), on);
+        crate::kit::menu::frame(painter, t, menu.frame);
+        button(menu.none, "No key", layout.key.is_none());
         for (root, r) in &menu.roots {
             let on = layout.key.is_some_and(|k| k.root == *root);
-            panel::small_button(painter, t, *r, moody_model::Key::root_name(*root), on);
+            button(*r, moody_model::Key::root_name(*root), on);
         }
         for (scale, r) in &menu.scales {
-            panel::small_button(painter, t, *r, scale.name(), layout.key.is_some_and(|k| k.scale == *scale));
+            button(*r, scale.name(), layout.key.is_some_and(|k| k.scale == *scale));
         }
     }
 

@@ -14,7 +14,7 @@ use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1130.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1300.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -156,6 +156,54 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let r = small(at.x + 6.0 * STEP, at.y + 2.0, 40.0, 16.0);
     button::text(p, &t, r, "A name too long", State::Rest, false);
     rows.caption(r, "cut");
+    let r = small(at.x + 7.0 * STEP, at.y + 2.0, 40.0, 16.0);
+    button::text_in(p, &t, r, "Dim", State::Rest, Some(t.solo));
+    rows.caption(r, "own colour");
+    let r = small(at.x + 8.0 * STEP, at.y + 2.0, 40.0, 16.0);
+    button::text_in(p, &t, r, "Mute", State::Rest, Some(t.muted));
+    rows.caption(r, "own colour");
+
+    // The small controls of rows and panels.
+    let at = rows.row("button::eye, disclosure, badge", "kit/button.rs", 30.0);
+    let eyes = [(true, State::Rest, "shown"), (true, State::Hover, "hover"), (false, State::Rest, "hidden")];
+    for (n, (shown, state, caption)) in eyes.into_iter().enumerate() {
+        let r = small(at.x + n as f32 * STEP, at.y, 22.0, 20.0);
+        button::eye(p, &t, r, 14.0, shown, state);
+        rows.caption(r, caption);
+    }
+    for (n, open) in [false, true].into_iter().enumerate() {
+        let r = small(at.x + (3 + n) as f32 * STEP, at.y, 20.0, 20.0);
+        button::disclosure(p, r.center(), open, t.dim);
+        rows.caption(r, if open { "open" } else { "folded" });
+    }
+    let r = small(at.x + 5.0 * STEP, at.y + 3.0, 18.0, 14.0);
+    button::badge(p, &t, r, 3);
+    rows.caption(r, "count");
+    let at = rows.row("button::close, window, cancel, bypass", "kit/button.rs", 30.0);
+    let r = small(at.x, at.y, 20.0, 20.0);
+    button::close(p, &t, r, State::Rest);
+    rows.caption(r, "close");
+    let r = small(at.x + STEP, at.y, 20.0, 20.0);
+    button::close(p, &t, r, State::Hover);
+    rows.caption(r, "hover");
+    for (n, out) in [false, true].into_iter().enumerate() {
+        let r = small(at.x + (2 + n) as f32 * STEP, at.y, 20.0, 20.0);
+        button::window(p, &t, r, out, State::Rest);
+        rows.caption(r, if out { "back in" } else { "window" });
+    }
+    let r = small(at.x + 4.0 * STEP, at.y + 3.0, 14.0, 14.0);
+    button::cancel(p, &t, r);
+    rows.caption(r, "cancel");
+    let places = [(button::Bypass::Strip, "strip"), (button::Bypass::Line, "line"), (button::Bypass::Window, "window")];
+    for (n, (place, caption)) in places.into_iter().enumerate() {
+        for (m, works) in [true, false].into_iter().enumerate() {
+            let r = small(at.x + (5.0 + n as f32 * 1.2) * STEP + m as f32 * 18.0, at.y, 14.0, 20.0);
+            button::bypass(p, &t, r.center(), place, works);
+            if m == 0 {
+                rows.caption(r.union(r.translate(vec2(18.0, 0.0))), caption);
+            }
+        }
+    }
 
     // Chips and the channel format, on a row and on a selected row.
     let at = rows.row("button::chip, format", "kit/button.rs", 2.0 * 34.0);
@@ -267,6 +315,35 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let r = small(at.x + 320.0, at.y + 4.0, 70.0, 18.0);
     value::typing(p, &t, r, &TextField::new("-3.5"), pos2(r.left() + 4.0, r.center().y), FontId::monospace(11.0));
     rows.caption(r, "caret");
+
+    // Filters, and a form's controls.
+    let at = rows.row("value::filter, form", "kit/value.rs · kit/form.rs", 36.0);
+    let ground = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(760.0, 34.0));
+    p.rect_filled(ground, 0.0, t.panel);
+    let font = FontId::proportional(12.0);
+    let filters = [(TextField::new(""), false, "empty"), (TextField::new("gui"), true, "typing")];
+    for (n, (field, typing, caption)) in filters.iter().enumerate() {
+        let r = small(at.x + n as f32 * 130.0, at.y, 120.0, 22.0);
+        let text = (pos2(r.left() + 8.0, r.center().y), font.clone());
+        value::filter(p, &t, r, value::LIST_R, (field, *typing), "Filter tracks", text);
+        rows.caption(r, caption);
+    }
+    let r = small(at.x + 270.0, at.y - 1.0, 150.0, 24.0);
+    super::form::field_box(p, &t, r, false);
+    let parts = [("Off", false), ("On", true), ("Auto", false)];
+    for (n, (text, current)) in parts.into_iter().enumerate() {
+        super::form::choice(p, &t, small(r.left() + n as f32 * 50.0, r.top(), 50.0, 24.0), text, current);
+    }
+    rows.caption(r, "choices");
+    let r = small(at.x + 440.0, at.y, 64.0, 22.0);
+    super::form::push(p, &t, r, "Reveal", State::Rest);
+    rows.caption(r, "push");
+    let r = small(at.x + 520.0, at.y + 1.0, 56.0, 20.0);
+    super::form::quiet_push(p, &t, r, "Reset", State::Rest);
+    rows.caption(r, "quiet");
+    let r = small(at.x + 590.0, at.y - 1.0, 110.0, 24.0);
+    super::form::primary(p, &t, r, "Render 2 files", true);
+    rows.caption(r, "primary");
 
     // A menu.
     let at = rows.row("menu::frame, line, separator, heading", "kit/menu.rs", 7.0 * menu::LINE_H);
