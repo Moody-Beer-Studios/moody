@@ -2,6 +2,8 @@
 //! context menu.
 
 use super::*;
+use crate::gestures::mixer as places;
+use crate::gestures::{Kind, Place};
 
 impl App {
     pub(super) fn mixer_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
@@ -51,22 +53,32 @@ impl App {
             let (egui::Event::MouseWheel { .. }, Some(p)) = (event, over) else { continue };
             let d = crate::scroll::wheel(std::slice::from_ref(event));
             if let Some((fx, band)) = self.eq_handle_at(&layout, p) {
+                self.did(places::EQ_POINT, Kind::Wheel);
                 self.wheel_q(fx, band, d.y, now);
                 continue;
             }
             let params = layout.params.as_ref().filter(|ps| ps.list.contains(p));
             let fx_list = layout.strip_at(p).filter(|s| s.fx_hidden > 0 && s.fx_area.contains(p) && d.y.abs() > d.x.abs());
             let monitor = &layout.monitor;
+            let place = self.mixer_place(&layout, p);
             if let Some(params) = params {
                 let most = (params.list_h - params.list.height()).max(0.0);
+                if most > 0.0 {
+                    self.did(place, Kind::Wheel);
+                }
                 self.mixer.param_scroll = (self.mixer.param_scroll - d.y).clamp(0.0, most);
             } else if monitor.fx_hidden > 0 && monitor.fx_area.contains(p) {
+                self.did(place, Kind::Wheel);
                 self.mixer.monitor_scroll = (self.mixer.monitor_scroll - d.y).clamp(0.0, monitor.fx_scroll_most());
             } else if let Some(strip) = fx_list {
+                self.did(place, Kind::Wheel);
                 let most = strip.fx_hidden as f32 * ROW_H;
                 let scroll = self.mixer.fx_scroll.entry(strip.track).or_default();
                 *scroll = (*scroll - d.y).clamp(0.0, most);
             } else if layout.area.contains(p) {
+                if layout.content_w > layout.area.width() {
+                    self.did(place, Kind::Wheel);
+                }
                 self.mixer.scroll_x -= if d.x != 0.0 { d.x } else { d.y };
             }
         }
@@ -118,6 +130,7 @@ impl App {
             self.mixer.clicked.forget();
             return;
         }
+        self.press_on(self.mixer_place(layout, p));
         if let Some(params) = layout.params.as_ref().filter(|ps| ps.rect.contains(p)) {
             return self.press_param(p, params, now);
         }
@@ -126,8 +139,10 @@ impl App {
             const TOGGLES: [&str; 4] =
                 ["monitor.toggle_dim", "monitor.toggle_mono", "monitor.toggle_swap", "monitor.toggle_mute"];
             if let Some(n) = monitor.buttons.iter().position(|b| b.contains(p)) {
+                self.does(Kind::Click);
                 self.audio_command(TOGGLES[n], &Value::Null);
             } else if let Some((fx, row)) = monitor.fx.iter().find(|(_, r)| r.contains(p)) {
+                self.does(Kind::Click);
                 if bypass_switch(*row).contains(p) {
                     self.act("fx.toggle_bypass", json!({ "fx": fx.to_string() }));
                 } else {
@@ -137,6 +152,7 @@ impl App {
                 self.mixer.press = MixPress::Plus { action: "monitor.add_fx", given: Value::Null, rect: monitor.fx_add };
             } else if monitor.fader.contains(p) {
                 if self.double(Clicked::Monitor, now) {
+                    self.does(Kind::Double);
                     self.set_monitor(|m| m.level_db = 0.0, true);
                 } else {
                     let (foot, top) = monitor.travel();
@@ -149,13 +165,16 @@ impl App {
         let Some(strip) = layout.strip_at(p).cloned() else { return };
         let track = strip.track;
         if strip.eq.contains(p) {
+            self.does(Kind::Click);
             return self.press_thumbnail(track);
         }
         if let Some((fx, row)) = strip.fx.iter().find(|(_, r)| r.contains(p)) {
             let plugin = chain_of(self, track).iter().any(|s| s.id == *fx && is_plugin(s));
             if bypass_switch(*row).contains(p) {
+                self.does(Kind::Click);
                 self.act("fx.toggle_bypass", json!({ "fx": fx.to_string() }));
             } else if plugin && self.double(Clicked::Fx(*fx), now) {
+                self.does(Kind::Double);
                 // A double click on a plug-in's name opens its own editor; its panel stays.
                 let fx = *fx;
                 self.open_params(Some(fx));
@@ -169,6 +188,7 @@ impl App {
         } else if let (Some(format), Some(id)) = (strip.format, track)
             && format.contains(p)
         {
+            self.does(Kind::Click);
             // As the buttons: on all the selected tracks when its track is one.
             if !self.session.view().selection.tracks.contains(&id) {
                 self.select_only(id);
@@ -191,6 +211,7 @@ impl App {
         } else if let Some((send, row)) = strip.sends.iter().find(|(_, r)| r.contains(p)) {
             let send = *send;
             if self.double(Clicked::Send(send), now) {
+                self.does(Kind::Double);
                 self.act("send.set_level", json!({ "send": send.to_string(), "db": 0.0 }));
             } else if let Some(found) = self.find_send(send) {
                 let owner = self.send_owner(send);
@@ -206,6 +227,7 @@ impl App {
             && pan.contains(p)
         {
             if self.double(Clicked::Pan(id), now) {
+                self.does(Kind::Double);
                 self.select_only(id);
                 if !self.automate_once(AutoOwner::Track(id), &AutoTarget::Pan, 0.0) {
                     self.act("track.set_pan", json!({ "pan": 0.0 }));
@@ -219,6 +241,7 @@ impl App {
             // A click track has no arm button, as on its header.
             && !(n == 3 && self.session.project().track(id).is_some_and(|t| t.is_click()))
         {
+            self.does(Kind::Click);
             // As on a header: arming is its track's alone and selects nothing.
             if n == 3 {
                 return self.act("track.toggle_arm", json!({ "track": id.to_string() }));
@@ -231,12 +254,14 @@ impl App {
             self.act(actions[n], Value::Null);
         } else if strip.fader.contains(p) {
             if self.double(Clicked::Fader(track), now) {
+                self.does(Kind::Double);
                 self.set_level(track, 0.0, false);
             } else {
                 let (foot, top) = strip.travel();
                 self.mixer.press = MixPress::Fader { track, at: p.y, orig: self.level_of(track), span: foot - top };
             }
         } else if strip.level.contains(p) {
+            self.does(Kind::Click);
             self.mixer.edit = Some(LevelEdit {
                 track,
                 text: TextField::selected(db_text(self.level_of(track)).replace('−', "-")),
@@ -244,6 +269,7 @@ impl App {
             });
         } else if let Some(id) = track {
             // The name, or anywhere else on the strip: the track is selected as by its header.
+            self.does(Kind::Click);
             if mods.command {
                 let tracks = &mut self.session.view_mut().selection.tracks;
                 if !tracks.remove(&id) {
@@ -253,6 +279,61 @@ impl App {
             } else {
                 self.select_only(id);
             }
+        }
+    }
+
+    /// The place of the table of gestures under `p`, by the order `mixer_press` goes by: what
+    /// a press, a right click and the wheel there are on. The zone's top edge is not asked for.
+    fn mixer_place(&self, layout: &MixerLayout, p: Pos2) -> Place {
+        if let Some(params) = layout.params.as_ref().filter(|ps| ps.rect.contains(p)) {
+            return self.detail_place(params, p);
+        }
+        let monitor = &layout.monitor;
+        if monitor.rect.contains(p) {
+            return if monitor.buttons.iter().any(|b| b.contains(p)) {
+                places::MONITOR_BUTTON
+            } else if let Some((_, row)) = monitor.fx.iter().find(|(_, r)| r.contains(p)) {
+                if bypass_switch(*row).contains(p) { places::MONITOR_FX_SWITCH } else { places::MONITOR_FX_NAME }
+            } else if monitor.fx_add.contains(p) {
+                places::MONITOR_FX_ADD
+            } else if monitor.fader.contains(p) {
+                places::MONITOR_FADER
+            } else {
+                places::MONITOR_REST
+            };
+        }
+        let Some(strip) = layout.strip_at(p) else { return places::AROUND };
+        let has = |rect: Option<Rect>| rect.is_some_and(|r| r.contains(p));
+        let track = strip.track.and_then(|id| self.session.project().track(id));
+        if strip.eq.contains(p) {
+            places::EQ_THUMB
+        } else if let Some((_, row)) = strip.fx.iter().find(|(_, r)| r.contains(p)) {
+            if bypass_switch(*row).contains(p) { places::FX_SWITCH } else { places::FX_NAME }
+        } else if strip.fx_add.contains(p) {
+            places::FX_ADD
+        } else if strip.track.is_some() && has(strip.format) {
+            places::FORMAT
+        } else if strip.output.contains(p) {
+            places::OUTPUT
+        } else if strip.sends.iter().any(|(_, r)| r.contains(p)) {
+            places::SEND
+        } else if strip.track.is_some() && has(strip.send_add) {
+            places::SEND_ADD
+        } else if strip.track.is_some() && has(strip.pan) {
+            places::PAN
+        } else if let (Some(buttons), Some(_)) = (strip.buttons, strip.track)
+            && let Some(n) = buttons.iter().position(|b| b.contains(p))
+            && !(n == 3 && track.is_some_and(|t| t.is_click()))
+        {
+            if n == 3 { places::ARM } else { places::BUTTONS }
+        } else if strip.fader.contains(p) {
+            places::FADER
+        } else if strip.level.contains(p) {
+            places::LEVEL
+        } else if strip.track.is_some() {
+            places::NAME
+        } else {
+            places::MASTER_REST
         }
     }
 
@@ -288,12 +369,16 @@ impl App {
             // Where the pointer is back where it was pressed, the value is what it was:
             // a click is not an edit, and the law's round trip does not creep.
             MixPress::Monitor { at, orig, span } => {
+                if p.y != at {
+                    self.does(Kind::Drag);
+                }
                 let db = if p.y == at { orig } else { fader_db(fader_pos(orig) + ((at - p.y) / span * scale) as f64) };
                 self.set_monitor(|m| m.level_db = db, false);
             }
             MixPress::Fader { track, at, orig, span } => {
                 let db = if p.y == at { orig } else { fader_db(fader_pos(orig) + ((at - p.y) / span * scale) as f64) };
                 if p.y != at || self.session.previewing() {
+                    self.does(Kind::Drag);
                     self.set_level(track, db, true);
                 }
             }
@@ -301,6 +386,7 @@ impl App {
                 if p.x == at && !self.session.previewing() {
                     return;
                 }
+                self.does(Kind::Drag);
                 let pan = (orig + ((p.x - at) / span * 2.0 * scale) as f64).clamp(-1.0, 1.0);
                 self.select_only(track);
                 if !self.automate(AutoOwner::Track(track), &AutoTarget::Pan, pan) {
@@ -311,6 +397,7 @@ impl App {
                 if p.x == at && !self.session.previewing() {
                     return;
                 }
+                self.does(Kind::Drag);
                 let db = if p.x == at { orig } else { fader_db(fader_pos(orig) + ((p.x - at) / span * scale) as f64) };
                 if !self.automate(self.send_owner(send), &AutoTarget::Send { send }, db) {
                     self.preview("send.set_level", json!({ "send": send.to_string(), "db": db }));
@@ -320,6 +407,7 @@ impl App {
                 if p.x == at && !self.session.previewing() {
                     return;
                 }
+                self.does(Kind::Drag);
                 // Along the unit's law: a frequency moves by octaves, a time by doublings.
                 let value =
                     if p.x == at { orig } else { desc.value_at(desc.position(orig) + ((p.x - at) / span * scale) as f64) };
@@ -332,6 +420,7 @@ impl App {
                 if p == at && !self.session.previewing() {
                     return;
                 }
+                self.does(Kind::Drag);
                 let n = band + 1;
                 let values = if mods.alt {
                     // ⌥: up and down is the Q, narrower upwards.
@@ -359,6 +448,7 @@ impl App {
                     next = orig;
                 }
                 if next != value {
+                    self.does(Kind::Drag);
                     let target = AutoTarget::Param { fx, param: id.to_string() };
                     if !self.automate(self.fx_owner(fx), &target, next) {
                         self.plugins.set_param(fx, id, next);
@@ -372,6 +462,7 @@ impl App {
                 if !moved && (p - at).length() < 4.0 {
                     return;
                 }
+                self.does(Kind::Drag);
                 // ⌥ is read as it is held now: what counts is how the fx is let go.
                 let copy = mods.alt;
                 let drop = self.fx_drop(fx, p, layout, copy);
@@ -418,11 +509,13 @@ impl App {
         match std::mem::replace(&mut self.mixer.press, MixPress::None) {
             MixPress::Plus { action, given, rect } => {
                 if at.is_some_and(|p| rect.contains(p)) {
+                    self.does(Kind::Click);
                     self.run_menu_with(action, given);
                 }
             }
             MixPress::Fx { fx, moved: false, .. } => {
                 // A click on the name opens its parameters, or closes them.
+                self.does(Kind::Click);
                 self.open_params(if self.mixer.open_fx == Some(fx) { None } else { Some(fx) });
             }
             // The monitor's chain is this machine's, with no undo: nothing is dragged into it.
@@ -455,6 +548,7 @@ impl App {
                     slot_params(&slot).map(|(descs, values)| (name, value_of(descs, values)(desc.id)))
                 });
                 if let Some((name, value)) = value {
+                    self.does(Kind::Click);
                     let text = fxview::param_text(name, &desc, value).replace('−', "-");
                     let track = self.find_fx(fx).and_then(|(track, _)| track);
                     self.mixer.edit = Some(LevelEdit { track, text: TextField::selected(text), param: Some((fx, desc)) });
@@ -472,6 +566,7 @@ impl App {
         self.zone.grip.release();
         self.finish_level_edit(true);
         let Some(strip) = layout.strip_at(p).cloned() else { return };
+        self.did(self.mixer_place(layout, p), Kind::Right);
         let target = if let Some((fx, _)) = strip.fx.iter().find(|(_, r)| r.contains(p)) {
             match chain_of(self, strip.track).iter().any(|s| s.id == *fx && is_plugin(s)) {
                 true => Target::Plugin(*fx),
