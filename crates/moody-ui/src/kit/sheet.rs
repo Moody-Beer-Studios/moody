@@ -1,0 +1,295 @@
+//! The kit's sheet: every component in every state, in a theme, each row named by its
+//! function and its file. `tests/it/kit.rs` renders it to
+//! `target/tmp/look/kit/<theme>.png`; look there before and after changing a component.
+//! A new component gets a row here.
+
+use super::button::{self, Chip};
+use super::fader::{self, Fader};
+use super::knob::{self, Knob};
+use super::state::{Look, State};
+use super::{Icon, icon, menu, meter, value};
+use crate::field::TextField;
+use crate::meter::MeterReading;
+use crate::theme::Theme;
+use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
+
+/// The sheet's size in points.
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1130.0);
+const LEFT: f32 = 270.0;
+const STEP: f32 = 62.0;
+
+/// The states a button is shown in, left to right, and their names under them.
+const STATES: [(&str, State, bool); 6] = [
+    ("rest", State::Rest, false),
+    ("hover", State::Hover, false),
+    ("press", State::Press, false),
+    ("on", State::Rest, true),
+    ("on, hover", State::Hover, true),
+    ("not now", State::NotNow, false),
+];
+
+struct Rows<'a> {
+    painter: &'a Painter,
+    t: &'a Theme,
+    y: f32,
+}
+
+impl Rows<'_> {
+    /// A row `h` high named `name`, from `file`; returns where its components start.
+    fn row(&mut self, name: &str, file: &str, h: f32) -> Pos2 {
+        let (p, t) = (self.painter, self.t);
+        p.line_segment([pos2(16.0, self.y - 8.0), pos2(SIZE.x - 16.0, self.y - 8.0)], egui::Stroke::new(1.0, t.line));
+        p.text(pos2(16.0, self.y), Align2::LEFT_TOP, name, FontId::proportional(12.0), t.text);
+        p.text(pos2(16.0, self.y + 16.0), Align2::LEFT_TOP, file, FontId::monospace(9.5), t.faint);
+        let at = pos2(LEFT, self.y);
+        self.y += h + 18.0;
+        at
+    }
+
+    /// A small caption centred under `rect`.
+    fn caption(&self, rect: Rect, text: &str) {
+        let at = pos2(rect.center().x, rect.bottom() + 4.0);
+        self.painter.text(at, Align2::CENTER_TOP, text, FontId::proportional(9.0), self.t.faint);
+    }
+}
+
+fn reading(left: f32, right: f32, clip: bool, channels: usize) -> MeterReading {
+    MeterReading { db: [left, right], hold: [left + 3.0, right + 2.0], clip, input: false, channels }
+}
+
+/// Draws the sheet in `ui`, in the built-in theme `theme` ("dark" or "light").
+pub fn sheet(ui: &mut egui::Ui, theme: &str) {
+    let t = crate::theme::builtin(theme).unwrap_or_else(|| panic!("no theme {theme}"));
+    let (rect, _) = ui.allocate_exact_size(SIZE, egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0.0, t.bg);
+    let mut rows = Rows { painter: &painter, t: &t, y: 20.0 };
+    let p = &painter;
+    let small = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(pos2(x, y), vec2(w, h));
+
+    // Icons, by name.
+    let at = rows.row("Icon", "kit/icon.rs", 4.0 * 40.0);
+    for (n, icon) in icon::ALL.iter().enumerate() {
+        let (col, line) = ((n % 15) as f32, (n / 15) as f32);
+        let c = pos2(at.x + 12.0 + col * 50.0, at.y + 10.0 + line * 40.0);
+        icon.draw(p, c, 16.0, t.text);
+        let name = format!("{icon:?}");
+        p.text(c + vec2(0.0, 12.0), Align2::CENTER_TOP, name, FontId::proportional(8.0), t.faint);
+    }
+
+    // Icon buttons, in each state, then record as it records and with a range.
+    let at = rows.row("button::icon", "kit/button.rs · Theme::icon_button", 36.0);
+    for (n, (name, state, on)) in STATES.into_iter().enumerate() {
+        let r = small(at.x + n as f32 * STEP, at.y, button::ICON_BUTTON, button::ICON_BUTTON);
+        button::icon(p, r, Icon::Loop, t.icon_button(state, on.then_some(t.accent)));
+        rows.caption(r, name);
+    }
+    let r = small(at.x + 6.0 * STEP, at.y, button::ICON_BUTTON, button::ICON_BUTTON);
+    button::icon(p, r, Icon::Record, Look { fill: t.armed, ink: Color32::WHITE });
+    rows.caption(r, "recording");
+    let r = small(at.x + 7.0 * STEP, at.y, button::ICON_BUTTON, button::ICON_BUTTON);
+    button::icon(p, r, Icon::Record, Look { ink: t.armed, ..t.icon_button(State::Rest, None) });
+    button::edge(p, r, button::ICON_BUTTON_R, t.armed);
+    rows.caption(r, "range");
+
+    // A group on its ground, the folded tools, and icons with labels.
+    let at = rows.row("button::group, icon_label", "kit/button.rs", 36.0);
+    let tools = [Icon::Select, Icon::Range, Icon::Split, Icon::Glue];
+    let rects: Vec<Rect> = (0..4).map(|n| small(at.x + n as f32 * 26.0, at.y, 24.0, 24.0)).collect();
+    button::group(p, &t, rects[0], rects[3]);
+    for (n, (r, icon)) in rects.iter().zip(tools).enumerate() {
+        let state = if n == 2 { State::Hover } else { State::Rest };
+        button::icon(p, *r, icon, t.icon_button(state, (n == 0).then_some(t.accent)));
+    }
+    rows.caption(rects[0].union(rects[3]), "group, one lit");
+    let r = small(at.x + 130.0, at.y, 36.0, 24.0);
+    button::group(p, &t, r, r);
+    let look = t.icon_button(State::Rest, Some(t.accent));
+    p.rect_filled(r, button::ICON_BUTTON_R, look.fill);
+    Icon::Select.draw(p, button::with_menu_mark(r), 16.0, look.ink);
+    button::menu_mark(p, r, look.ink);
+    rows.caption(r, "folded");
+    let font = FontId::monospace(11.0);
+    let w = button::icon_label_width(p.layout_no_wrap("1/16".into(), font.clone(), t.text).size().x);
+    let r = small(at.x + 200.0, at.y, w, 24.0);
+    button::icon_label(p, r, Icon::Snap, "1/16", font.clone(), t.icon_button(State::Rest, Some(t.accent)));
+    rows.caption(r, "snap");
+    let chip = FontId::proportional(10.5);
+    let w = button::icon_label_width(p.layout_no_wrap("Verse · 2 of 5".into(), chip.clone(), t.text).size().x);
+    let r = small(at.x + 290.0, at.y, w, 24.0);
+    button::icon_label(p, r, Icon::Arrangement, "Verse · 2 of 5", chip.clone(), t.icon_button(State::Hover, None));
+    rows.caption(r, "arrangement, hover");
+    let r = small(at.x + 430.0, at.y, 24.0, 24.0);
+    button::icon_label(p, r, Icon::Arrangement, "", chip, t.icon_button(State::Rest, Some(t.accent)));
+    rows.caption(r, "given way");
+
+    // Letter buttons: a header's size, then a strip's.
+    for (name, h, w) in [("button::letter (header 18 × 16)", 16.0, 18.0), ("button::letter (strip, 15 high)", 15.0, 15.0)] {
+        let at = rows.row(name, "kit/button.rs · Theme::letter_button", 30.0);
+        for (n, (caption, state, on)) in STATES.into_iter().enumerate() {
+            let r = small(at.x + n as f32 * STEP, at.y + 4.0, w, h);
+            button::letter(p, r, "M", t.letter_button(state, on.then_some(t.muted)));
+            rows.caption(r, caption);
+        }
+        let more = [("S", t.solo, "solo"), ("R", t.armed, "armed"), ("ø", t.accent, "phase"), ("F", t.frozen, "frozen")];
+        for (n, (letter, colour, caption)) in more.into_iter().enumerate() {
+            let r = small(at.x + (6.0 + n as f32 * 0.75) * STEP, at.y + 4.0, w, h);
+            button::letter(p, r, letter, t.letter_button(State::Rest, Some(colour)));
+            rows.caption(r, caption);
+        }
+        let r = small(at.x + 9.0 * STEP, at.y + 4.0, w, h);
+        button::letter_filling(p, &t, r, "F", 0.4, t.frozen, t.quiet_on(false));
+        rows.caption(r, "freezing");
+        let r = small(at.x + 9.75 * STEP, at.y + 4.0, w, h);
+        button::letter(p, r, "F", Look { fill: t.quiet_on(false), ink: t.frozen });
+        button::edge(p, r, button::LETTER_R, t.armed);
+        rows.caption(r, "thawed");
+    }
+
+    // Words on a panel's line.
+    let at = rows.row("button::text", "kit/button.rs · Theme::text_button", 30.0);
+    for (n, (caption, state, on)) in STATES.into_iter().enumerate() {
+        let r = small(at.x + n as f32 * STEP, at.y + 2.0, 48.0, 16.0);
+        button::text(p, &t, r, if on { "Shown" } else { "Path" }, state, on);
+        rows.caption(r, caption);
+    }
+    let r = small(at.x + 6.0 * STEP, at.y + 2.0, 40.0, 16.0);
+    button::text(p, &t, r, "A name too long", State::Rest, false);
+    rows.caption(r, "cut");
+
+    // Chips and the channel format, on a row and on a selected row.
+    let at = rows.row("button::chip, format", "kit/button.rs", 2.0 * 34.0);
+    for (line, selected) in [(0.0, false), (34.0, true)] {
+        let y = at.y + line;
+        let ground = t.quiet_on(selected);
+        let row = Rect::from_min_size(pos2(at.x - 6.0, y - 4.0), vec2(720.0, 24.0));
+        p.rect_filled(row, 0.0, if selected { t.selected } else { t.panel });
+        let chips = [
+            (Chip::Filled, "fx+", t.faint, "no fx"),
+            (Chip::Filled, "fx2", t.dim, "fx"),
+            (Chip::Filled, "fx2", t.accent, "list open"),
+            (Chip::Edged, "In 1", t.dim, "input"),
+            (Chip::Edged, "In 1/2", t.text, "armed"),
+            (Chip::Edged, "MIDI · all channels", t.dim, "cut"),
+            (Chip::Edged, "Read", t.dim, "auto"),
+            (Chip::Edged, "Touch", t.accent, "writes"),
+        ];
+        for (n, (kind, text, ink, caption)) in chips.into_iter().enumerate() {
+            let w = if kind == Chip::Filled { 20.0 } else { 44.0 };
+            let r = small(at.x + n as f32 * STEP * 0.9, y, w, 16.0);
+            button::chip(p, r, kind, text, ink, ground);
+            if !selected {
+                rows.caption(r, caption);
+            }
+        }
+        for (n, mono) in [true, false].into_iter().enumerate() {
+            let r = small(at.x + 8.0 * STEP * 0.9 + n as f32 * 30.0, y, 16.0, 16.0);
+            button::format(p, &t, r, mono);
+        }
+    }
+
+    // The pan knob, proposed: a header's size on a header's ground, then a strip's.
+    let at = rows.row("knob::pan (proposal)", "kit/knob.rs", 2.0 * 34.0);
+    let header = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(500.0, 26.0));
+    p.rect_filled(header, 0.0, t.panel);
+    let header_knobs = [
+        (0.0, State::Rest, true, "centre, quiet"),
+        (0.0, State::Rest, false, "centre, row lit"),
+        (-0.3, State::Rest, true, "L30"),
+        (1.0, State::Rest, true, "R100"),
+        (-1.0, State::Hover, true, "hover"),
+        (0.5, State::NotNow, true, "not now"),
+    ];
+    for (n, (pan, state, quiet, caption)) in header_knobs.into_iter().enumerate() {
+        let r = small(at.x + n as f32 * 76.0, at.y, Knob::Header.width(), Knob::Header.height());
+        knob::pan(p, &t, r, Knob::Header, pan, state, quiet);
+        rows.caption(r, caption);
+    }
+    let strip = Rect::from_min_size(pos2(at.x - 6.0, at.y + 32.0), vec2(500.0, 30.0));
+    p.rect_filled(strip, 0.0, t.strip);
+    for (n, (pan, state)) in [(0.0, State::Rest), (-1.0, State::Rest), (0.45, State::Press)].into_iter().enumerate() {
+        let r = small(at.x + n as f32 * 76.0, at.y + 36.0, Knob::Strip.width(), Knob::Strip.height());
+        knob::pan(p, &t, r, Knob::Strip, pan, state, false);
+    }
+
+    // Faders: as built, at rest and held; proposed, one column with its meter.
+    let at = rows.row("fader::Fader", "kit/fader.rs", 170.0);
+    let ground = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(640.0, 178.0));
+    p.rect_filled(ground, 0.0, t.strip);
+    for (n, (db, state, caption)) in [(0.0, State::Rest, "0 dB"), (-12.0, State::Press, "held")].into_iter().enumerate() {
+        let fader = Fader { x: at.x + 50.0 + n as f32 * 90.0, foot: at.y + 150.0, top: at.y + 8.0 };
+        fader.draw_scale(p, &t, fader::STRIP_MARKS);
+        fader.draw(p, &t, db, state);
+        rows.caption(Rect::from_center_size(pos2(fader.x, fader.foot + 6.0), vec2(1.0, 1.0)), &format!("draw: {caption}"));
+    }
+    let columns = [
+        (-6.0, reading(-14.0, -10.0, false, 2), State::Rest, "stereo"),
+        (0.0, reading(-3.0, -2.0, true, 2), State::Hover, "hot, clip, hover"),
+        (-20.0, reading(-30.0, -30.0, false, 1), State::Press, "mono, held"),
+    ];
+    for (n, (db, level, state, caption)) in columns.into_iter().enumerate() {
+        let x = at.x + 270.0 + n as f32 * 120.0;
+        let fader = Fader { x, foot: at.y + 150.0, top: at.y + 8.0 };
+        fader.draw_column_scale(p, &t, fader::STRIP_MARKS);
+        let column = Rect::from_min_max(pos2(x - fader::COLUMN_W * 0.5, fader.top), pos2(x + fader::COLUMN_W * 0.5, fader.foot));
+        fader.draw_column(p, &t, column, db, &level, state);
+        rows.caption(column, &format!("draw_column: {caption}"));
+    }
+
+    // The level meter, as on a header.
+    let at = rows.row("meter::draw", "kit/meter.rs", 46.0);
+    for (n, (level, caption)) in [
+        (reading(-60.0, -60.0, false, 2), "silent"),
+        (reading(-18.0, -12.0, false, 2), "playing"),
+        (reading(-2.0, -4.0, true, 2), "hot, clip"),
+        (reading(-20.0, -20.0, false, 1), "mono"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = small(at.x + n as f32 * STEP, at.y, 7.0, 40.0);
+        meter::draw(p, r, &level, &t);
+        rows.caption(r, caption);
+    }
+
+    // Values.
+    let at = rows.row("value::labelled, typing", "kit/value.rs", 40.0);
+    for (n, state) in [State::Rest, State::Hover].into_iter().enumerate() {
+        let r = small(at.x + n as f32 * 80.0, at.y, 64.0, 36.0);
+        value::labelled(p, &t, r, "BPM", "120.00", state);
+        rows.caption(r, if n == 0 { "rest" } else { "hover" });
+    }
+    let ground = Rect::from_min_size(pos2(at.x + 174.0, at.y - 4.0), vec2(320.0, 32.0));
+    p.rect_filled(ground, 0.0, t.panel);
+    let r = small(at.x + 180.0, at.y + 4.0, 120.0, 18.0);
+    value::typing(p, &t, r, &TextField::selected("Guitar Left"), pos2(r.left() + 4.0, r.center().y), FontId::proportional(12.0));
+    rows.caption(r, "selected");
+    let r = small(at.x + 320.0, at.y + 4.0, 70.0, 18.0);
+    value::typing(p, &t, r, &TextField::new("-3.5"), pos2(r.left() + 4.0, r.center().y), FontId::monospace(11.0));
+    rows.caption(r, "caret");
+
+    // A menu.
+    let at = rows.row("menu::frame, line, separator, heading", "kit/menu.rs", 7.0 * menu::LINE_H);
+    let lines: [(Option<menu::Line>, &str); 7] = [
+        (None, "heading:Item"),
+        (Some(menu::Line { title: "Split at the playhead", key: Some("S"), enabled: true, tick: None }), ""),
+        (Some(menu::Line { title: "Glue", key: Some("G"), enabled: true, tick: None }), "lit"),
+        (Some(menu::Line { title: "Not here", key: None, enabled: false, tick: None }), ""),
+        (None, "-"),
+        (Some(menu::Line { title: "Tempo", key: None, enabled: true, tick: Some(true) }), ""),
+        (Some(menu::Line { title: "Key", key: None, enabled: true, tick: Some(false) }), ""),
+    ];
+    let frame = Rect::from_min_size(at, vec2(menu::width(170.0, 20.0), 6.0 * menu::LINE_H + menu::SEPARATOR_H + 2.0 * menu::PAD));
+    menu::frame(p, &t, frame);
+    let mut y = frame.top() + menu::PAD;
+    for (line, what) in lines {
+        let h = if what == "-" { menu::SEPARATOR_H } else { menu::LINE_H };
+        let row = Rect::from_min_size(pos2(frame.left(), y), vec2(frame.width(), h));
+        match (line, what) {
+            (Some(line), lit) => menu::line(p, &t, row, line, lit == "lit"),
+            (None, "-") => menu::separator(p, &t, row),
+            (None, heading) => menu::heading(p, &t, row, heading.trim_start_matches("heading:")),
+        }
+        y += h;
+    }
+}

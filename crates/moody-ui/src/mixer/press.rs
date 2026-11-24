@@ -5,6 +5,7 @@ use super::*;
 use crate::gestures::mixer as places;
 use crate::gestures::{ALT, SHIFT};
 use crate::gestures::{Kind, Place};
+use crate::kit::fader::Fader;
 
 impl App {
     pub(super) fn mixer_pointer(&mut self, ui: &mut egui::Ui, zone: Rect) {
@@ -403,11 +404,11 @@ impl App {
                 if p.y != at {
                     self.does_live(Kind::Drag, SHIFT);
                 }
-                let db = if p.y == at { orig } else { fader_db(fader_pos(orig) + ((at - p.y) / span * scale) as f64) };
+                let db = Fader::dragged(orig, at - p.y, span, scale);
                 self.set_monitor(|m| m.level_db = db, false);
             }
             MixPress::Fader { track, at, orig, span } => {
-                let db = if p.y == at { orig } else { fader_db(fader_pos(orig) + ((at - p.y) / span * scale) as f64) };
+                let db = Fader::dragged(orig, at - p.y, span, scale);
                 if p.y != at || self.session.previewing() {
                     self.does_live(Kind::Drag, SHIFT);
                     self.set_level(track, db, true);

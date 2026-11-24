@@ -119,6 +119,24 @@ A `⌃`-press alone is a right click: in the timeline it reaches only an item, a
 empty lane space with the Select tool (where a `⌃`-drag means something); everywhere else
 it is swallowed in `begin_frame` and only opens the menu on release.
 
+## The kit: the window's components
+
+`crates/moody-ui/src/kit/` is the component library: icons, buttons (icon, letter, word,
+icon with a label, chip, a group's ground), the pan knob, the fader, the level meter, a
+labelled value and the box a value is typed in, menus and the tooltip, each drawn as the
+design page has it. `kit/mod.rs` lists them with the page's section and whether each is
+as built or a proposal ready to adopt; each file says how to adopt its proposal.
+
+- A component only paints: the zone takes the pointer (`pointer_in`), names the place in
+  the table of gestures, and passes a `State` (`State::at`) and the value. A component
+  never reads the pointer, so a gesture still has one line in the table.
+- A zone that draws a control the kit has uses the kit's, never a copy with its own
+  sizes or colours. A control the design gives that the kit lacks goes into the kit first,
+  with a row on its sheet (`kit/sheet.rs`), then into the zone.
+- `cargo test -p moody-ui --test it kit::` renders the sheet, every component in every
+  state, to `target/tmp/look/kit/dark.png` and `light.png`. Look at the row you changed
+  (a crop, not the whole sheet).
+
 ## Look at what you change in the window
 
 A test that passes says the right action ran. It does not say the result looks right:

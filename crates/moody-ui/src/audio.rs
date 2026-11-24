@@ -9,7 +9,7 @@
 
 use crate::app::App;
 use crate::machine::MonitorSection;
-use crate::mixer::{FLOOR_DB, db_text, fader_pos};
+use crate::mixer::{FLOOR_DB, db_text};
 use crate::palette::Choice;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Rect, Stroke, pos2, vec2};
 use moody_engine::{BUFFERS, Choice as Devices, DeviceInfo, has_output, pick};
@@ -433,24 +433,10 @@ impl App {
             painter.text(m.fx_add.center(), Align2::CENTER_CENTER, "+ fx", small.clone(), t.faint);
         }
         let (foot, top) = m.travel();
-        let y_of = |db: f64| foot - (foot - top) * fader_pos(db) as f32;
-        let x = m.fader.center().x + 8.0;
-        let mut labelled: Vec<f32> = Vec::new();
-        for (db, text) in [(FLOOR_DB, "∞"), (0.0, "0"), (-24.0, "24"), (-12.0, "12"), (6.0, "6"), (-40.0, "40")] {
-            let y = y_of(db);
-            let long = if db == 0.0 { 8.0 } else { 4.0 };
-            painter.line_segment([pos2(x - 13.0 - long, y), pos2(x - 13.0, y)], Stroke::new(1.0, t.faint));
-            if labelled.iter().all(|other| (y - other).abs() >= 11.0) {
-                painter.text(pos2(x - 22.0, y), Align2::RIGHT_CENTER, text, FontId::proportional(9.0), t.faint);
-                labelled.push(y);
-            }
-        }
-        let groove = Rect::from_min_max(pos2(x - 2.0, top), pos2(x + 2.0, foot));
-        painter.rect_filled(groove, 2.0, t.groove);
-        let y = y_of(section.level_db);
-        let cap = Rect::from_center_size(pos2(x, y), vec2(26.0, 12.0));
-        painter.rect_filled(cap, 2.0, if held { t.accent } else { t.cap });
-        painter.line_segment([pos2(cap.left() + 3.0, y), pos2(cap.right() - 3.0, y)], Stroke::new(1.0, t.groove));
+        let fader = crate::kit::fader::Fader { x: m.fader.center().x + 8.0, foot, top };
+        fader.draw_scale(painter, t, crate::kit::fader::MONITOR_MARKS);
+        let state = if held { crate::kit::State::Press } else { crate::kit::State::Rest };
+        fader.draw(painter, t, section.level_db, state);
         let level = format!("{} dB", db_text(section.level_db));
         painter.text(m.level.center(), Align2::CENTER_CENTER, level, FontId::monospace(11.0), t.text);
         let band = Rect::from_min_max(pos2(m.name.left(), m.name.bottom() - 3.0), m.name.max);

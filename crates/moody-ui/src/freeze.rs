@@ -305,49 +305,27 @@ impl App {
     pub(crate) fn draw_freeze_button(
         &self,
         painter: &egui::Painter,
-        button: egui::Rect,
+        rect: egui::Rect,
         track: TrackId,
         quiet: egui::Color32,
-        state: crate::widgets::State,
+        state: crate::kit::State,
     ) {
+        use crate::kit::{Look, button};
         let t = &self.theme;
-        let font = egui::FontId::proportional(10.0);
         // A render in place shows here too (D-12), in the accent colour.
         if let Some(done) = self.in_place_progress(track) {
-            painter.rect_filled(button, 3.0, quiet);
-            let mut part = button;
-            part.set_right(button.left() + button.width() * done.clamp(0.0, 1.0));
-            painter.with_clip_rect(part).rect_filled(button, 3.0, t.accent.gamma_multiply(0.7));
-            painter.text(button.center(), egui::Align2::CENTER_CENTER, "F", font, t.text);
-            return;
+            return button::letter_filling(painter, t, rect, "F", done, t.accent, quiet);
         }
-        let (fill, ink) = match self.freeze_state(track) {
+        match self.freeze_state(track) {
             // As the header's other lettered buttons: quiet, lifted by the pointer, and
             // filled with its own colour when it is on.
-            FreezeState::Live => {
-                let look = t.letter_button(state, None);
-                (look.fill, look.ink)
-            }
-            FreezeState::Frozen => {
-                let look = t.letter_button(state, Some(t.frozen));
-                (look.fill, look.ink)
-            }
-            FreezeState::Freezing(done) => {
-                painter.rect_filled(button, 3.0, quiet);
-                let mut part = button;
-                part.set_right(button.left() + button.width() * done.clamp(0.0, 1.0));
-                painter.with_clip_rect(part).rect_filled(button, 3.0, t.frozen.gamma_multiply(0.7));
-                (egui::Color32::TRANSPARENT, t.text)
-            }
+            FreezeState::Live => button::letter(painter, rect, "F", t.letter_button(state, None)),
+            FreezeState::Frozen => button::letter(painter, rect, "F", t.letter_button(state, Some(t.frozen))),
+            FreezeState::Freezing(done) => button::letter_filling(painter, t, rect, "F", done, t.frozen, quiet),
             FreezeState::Thawed(_) => {
-                painter.rect_filled(button, 3.0, quiet);
-                painter.rect_stroke(button, 3.0, egui::Stroke::new(1.0, t.armed), egui::StrokeKind::Inside);
-                (egui::Color32::TRANSPARENT, t.frozen)
+                button::letter(painter, rect, "F", Look { fill: quiet, ink: t.frozen });
+                button::edge(painter, rect, button::LETTER_R, t.armed);
             }
-        };
-        if fill != egui::Color32::TRANSPARENT {
-            painter.rect_filled(button, 4.0, fill);
         }
-        painter.text(button.center(), egui::Align2::CENTER_CENTER, "F", font, ink);
     }
 }

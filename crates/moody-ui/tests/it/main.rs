@@ -17,6 +17,7 @@ mod freeze;
 mod ghost;
 mod import;
 mod inplace;
+mod kit;
 mod look;
 mod m5_seams;
 mod macros;

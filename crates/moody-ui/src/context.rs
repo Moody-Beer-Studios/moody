@@ -6,17 +6,17 @@
 use crate::app::App;
 use crate::gestures::Kind;
 use crate::gestures::overlays as places;
+use crate::kit;
 use crate::menu::MenuItem;
-use eframe::egui::{self, Align2, Color32, FontId, Key, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
+use eframe::egui::{self, Color32, FontId, Key, Pos2, Rect, pos2, vec2};
 use moody_model::{AutoId, FxId, ItemId, LaneId, SectionId, SendId};
 use serde_json::{Value, json};
 
-const ROW_H: f32 = 24.0;
+const ROW_H: f32 = kit::menu::LINE_H;
 /// What a line that is ticked begins with; its title is drawn after a column for it.
 const TICK: &str = "✓ ";
-const SEPARATOR_H: f32 = 9.0;
-const PAD: f32 = 4.0;
-const MIN_WIDTH: f32 = 200.0;
+const SEPARATOR_H: f32 = kit::menu::SEPARATOR_H;
+const PAD: f32 = kit::menu::PAD;
 /// The room kept between the menu and the window's edge.
 const MARGIN: f32 = 4.0;
 
@@ -604,7 +604,7 @@ impl App {
         let screen = ctx.content_rect();
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("context")));
         let lines = self.context_lines(&menu);
-        let (body, small) = (FontId::proportional(13.0), FontId::proportional(11.0));
+        let (body, small) = (FontId::proportional(kit::menu::TITLE_FONT), FontId::proportional(kit::menu::KEY_FONT));
         let width_of =
             |text: &str, font: &FontId| painter.layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE).size().x;
         let (mut title_w, mut key_w) = (0.0f32, 0.0f32);
@@ -614,7 +614,7 @@ impl App {
                 key_w = key_w.max(shortcut.as_deref().map_or(0.0, |key| width_of(key, &small)));
             }
         }
-        let width = (title_w + if key_w > 0.0 { 28.0 + key_w } else { 0.0 } + 28.0 + 2.0 * PAD).max(MIN_WIDTH);
+        let width = kit::menu::width(title_w, key_w);
         let height =
             2.0 * PAD + lines.iter().map(|(item, _)| if *item == MenuItem::Separator { SEPARATOR_H } else { ROW_H }).sum::<f32>();
         // Hanging from the pointer; where it would run out of the window it goes to the
@@ -668,37 +668,18 @@ impl App {
             }
         }
 
-        painter
-            .add(egui::Shadow { offset: [0, 3], blur: 10, spread: 0, color: Color32::from_black_alpha(70) }.as_shape(frame, 6.0));
-        painter.rect_filled(frame, 6.0, t.panel);
-        painter.rect_stroke(frame, 6.0, Stroke::new(1.0, t.line), StrokeKind::Outside);
+        kit::menu::frame(&painter, &t, frame);
         for (n, ((item, _), row)) in lines.iter().zip(&rows).enumerate() {
             match item {
-                MenuItem::Separator => {
-                    let y = row.center().y;
-                    painter.line_segment([pos2(row.left() + 8.0, y), pos2(row.right() - 8.0, y)], Stroke::new(1.0, t.line));
-                }
+                MenuItem::Separator => kit::menu::separator(&painter, &t, *row),
                 MenuItem::Action { id, title, shortcut, enabled } => {
-                    if menu.selected == Some(n) && *enabled {
-                        painter.rect_filled(row.shrink2(vec2(PAD, 1.0)), 4.0, t.line);
-                    }
-                    let (text, dim) = if *enabled { (t.text, t.dim) } else { (t.faint, t.faint) };
-                    let (mut x, y) = (row.left() + 14.0, row.center().y);
                     // The lines of the lanes keep a column for the tick, ticked or not.
-                    let title = match (*id == crate::lanes::TOGGLE_LANE, title.strip_prefix(TICK)) {
-                        (true, ticked) => {
-                            if ticked.is_some() {
-                                painter.text(pos2(x, y), Align2::LEFT_CENTER, "✓", body.clone(), text);
-                            }
-                            x += 16.0;
-                            ticked.unwrap_or(title)
-                        }
-                        (false, _) => title.as_str(),
+                    let (title, tick) = match (*id == crate::lanes::TOGGLE_LANE, title.strip_prefix(TICK)) {
+                        (true, ticked) => (ticked.unwrap_or(title), Some(ticked.is_some())),
+                        (false, _) => (title.as_str(), None),
                     };
-                    painter.text(pos2(x, y), Align2::LEFT_CENTER, title, body.clone(), text);
-                    if let Some(key) = shortcut {
-                        painter.text(pos2(row.right() - 14.0, row.center().y), Align2::RIGHT_CENTER, key, small.clone(), dim);
-                    }
+                    let line = kit::menu::Line { title, key: shortcut.as_deref(), enabled: *enabled, tick };
+                    kit::menu::line(&painter, &t, *row, line, menu.selected == Some(n));
                 }
             }
         }

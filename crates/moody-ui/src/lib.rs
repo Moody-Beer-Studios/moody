@@ -24,6 +24,7 @@ mod import;
 mod inplace;
 mod inspector;
 mod keymap;
+mod kit;
 mod lanes;
 mod loader;
 mod machine;
@@ -60,7 +61,6 @@ mod topbar;
 mod tracklist;
 mod viewfile;
 mod visibility;
-mod widgets;
 
 pub use app::{App, Layout, Options, config_dir};
 pub use arrpanel::{ArrangementButton, ArrangementLayout, EntryRow};
@@ -73,6 +73,8 @@ pub use fxview::loudness_reset;
 pub use gestures::{Listed, listed};
 pub use import::Ghost;
 pub use inspector::InspectorLayout;
+/// The kit's sheet of components, for `tests/it/kit.rs` to render.
+pub use kit::sheet::{SIZE as KIT_SHEET_SIZE, sheet as kit_sheet};
 pub use lanes::{GlobalLane, ShownLanes};
 pub use mediapanel::{MediaLayout, MediaRow, State as MediaState};
 pub use menu::{APP, HELP, IN_PLACE, Menu, MenuItem};

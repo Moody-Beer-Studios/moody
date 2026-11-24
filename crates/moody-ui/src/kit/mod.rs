@@ -1,0 +1,50 @@
+//! The kit: the window's components, drawn the same way in every zone, as the design page
+//! has them (`docs/design/window-layout.html`; its sections `icons`, `mouse`, `headers`,
+//! `mixer`, `top` and `status` say what each looks like). A zone lays out its own rects and
+//! asks the kit to paint into them.
+//!
+//! The rules, so that the kit stays one thing an agent can build from:
+//!
+//! - A component only paints. It never reads the pointer, the keys or egui's responses:
+//!   the zone takes its pointer from `pointer.rs` (`App::pointer_in`), names the place in
+//!   the table of gestures, and passes what follows from it as a `State` (`State::at`
+//!   does the common case). So a component cannot answer a press behind the table's back.
+//! - What is on, a value, a level, is the caller's to pass. A component holds nothing
+//!   from one frame to the next.
+//! - Sizes are the design page's, as constants beside the component that uses them, and
+//!   colours are the theme's fields: no number or colour of the design is typed in a zone
+//!   for something the kit draws.
+//! - Where a value maps to a place (a knob's angle, a fader's travel), the component has
+//!   the mapping both ways, so the zone's drag and the drawing agree.
+//! - `sheet.rs` draws every component in every state. A new component gets a row there;
+//!   `tests/it/kit.rs` renders it in both themes for anyone to look at.
+//!
+//! What is here, and where the design page has it:
+//!
+//! | Component | File | Section | Status |
+//! |---|---|---|---|
+//! | `Icon` | `icon.rs` | `icons` | as built |
+//! | `State`, `Look` | `state.rs` | `mouse` | as built |
+//! | icon button, letter button (M S R ø F), icon with a label, a group's ground | `button.rs` | `mouse`, `top`, `headers` | as built |
+//! | chip (fx2, the input, the automation mode) | `button.rs` | `headers` | as built |
+//! | pan knob | `knob.rs` | `headers`, `mixer` | proposal: the header and the strip still draw a bar |
+//! | fader with its meter in the travel | `fader.rs` | `mixer` | proposal: the strip draws a fader and a meter beside it |
+//! | level meter | `meter.rs` | `headers`, `mixer` | as built |
+//! | labelled value, a value being typed | `value.rs` | `top` | as built |
+//! | menu: frame, line, separator, heading | `menu.rs` | `rest` | as built, but see `menu.rs` on the lit line |
+//! | tooltip | `tooltip.rs` | `mouse` | as built |
+
+pub(crate) mod button;
+pub(crate) mod fader;
+pub(crate) mod icon;
+pub(crate) mod knob;
+pub(crate) mod menu;
+pub(crate) mod meter;
+pub mod sheet;
+pub(crate) mod state;
+pub(crate) mod tooltip;
+pub(crate) mod value;
+
+pub(crate) use icon::Icon;
+pub(crate) use state::{Look, State};
+pub(crate) use tooltip::tooltip;

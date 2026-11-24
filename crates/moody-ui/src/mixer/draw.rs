@@ -248,14 +248,8 @@ impl App {
             t.dim
         };
         text_in(strip.output, strip.output.left() + 2.0, &to, &small, ink, Align2::LEFT_CENTER);
-        // Mono is drawn in the text's colour; stereo, what most tracks are, stays quiet.
         if let (Some(format), Some(track)) = (strip.format, track) {
-            let mono = track.props.format == ChannelFormat::Mono;
-            // As on a header: one circle, or two through each other.
-            let (apart, ink) = if mono { (0.0, t.text) } else { (2.5, t.faint) };
-            for side in [-apart, apart] {
-                painter.circle_stroke(format.center() + egui::vec2(side, 0.0), 4.0, Stroke::new(1.0, ink));
-            }
+            crate::kit::button::format(painter, t, format, track.props.format == ChannelFormat::Mono);
         }
 
         if let (Some(pan), Some(track)) = (strip.pan, track) {
@@ -283,8 +277,7 @@ impl App {
             let (pointer, down) = self.mixer.pointed.filter(|_| matches!(self.mixer.press, MixPress::None)).unzip();
             for (button, (label, on, lit)) in buttons.into_iter().zip(states).take(shown) {
                 let look = t.letter_button(State::at(button, pointer, down == Some(true)), on.then_some(lit));
-                painter.rect_filled(button, 3.0, look.fill);
-                painter.text(button.center(), Align2::CENTER_CENTER, label, small.clone(), look.ink);
+                crate::kit::button::letter(painter, button, label, look);
             }
         }
 
@@ -295,24 +288,15 @@ impl App {
         };
         if let Some(reading) = reading {
             // Read off the fader's scale beside it.
-            draw_meter_on(painter, strip.meter, &reading, t, &crate::timeline::meter_part);
+            crate::kit::meter::draw_on(painter, strip.meter, &reading, t, &crate::kit::meter::part);
         }
 
         // The level, or the field it is typed into.
         let level = self.level_of(strip.track);
         match self.mixer.edit.as_ref().filter(|e| e.track == strip.track && e.param.is_none()) {
             Some(edit) => {
-                painter.rect_filled(strip.level, 3.0, t.bg);
-                painter.rect_stroke(strip.level, 3.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
-                let font = FontId::monospace(11.0);
-                edit.text.paint(
-                    &painter.with_clip_rect(strip.level),
-                    pos2(strip.level.left() + 4.0, strip.level.center().y),
-                    font,
-                    t.text,
-                    t.accent,
-                    t.selection(),
-                );
+                let at = pos2(strip.level.left() + 4.0, strip.level.center().y);
+                crate::kit::value::typing(painter, t, strip.level, &edit.text, at, FontId::monospace(11.0));
             }
             None => {
                 let text = format!("{} dB", db_text(level));
@@ -347,40 +331,10 @@ impl App {
     }
 
     fn draw_fader(&self, painter: &Painter, strip: &StripLayout) {
-        let t = &self.theme;
         let (foot, top) = strip.travel();
-        let y_of = |db: f64| foot - (foot - top) * fader_pos(db) as f32;
-        let x = strip.groove_x();
-        // The scale: a line per mark, and its number where there is room for it.
-        // The numbers most worth reading first; one that would crowd those already there
-        // gives way, so that a short fader still shows −∞, 0 and −24.
-        let mut labelled: Vec<f32> = Vec::new();
-        for (db, label) in [
-            (FLOOR_DB, "∞"),
-            (0.0, "0"),
-            (-24.0, "24"),
-            (-12.0, "12"),
-            (6.0, "6"),
-            (-6.0, "6"),
-            (-18.0, "18"),
-            (-40.0, "40"),
-            (12.0, "12"),
-            (-60.0, "60"),
-        ] {
-            let y = y_of(db);
-            let long = if db == 0.0 { 8.0 } else { 4.0 };
-            painter.line_segment([pos2(x - 13.0 - long, y), pos2(x - 13.0, y)], Stroke::new(1.0, t.faint));
-            if labelled.iter().all(|other| (y - other).abs() >= 11.0) {
-                painter.text(pos2(x - 22.0, y), Align2::RIGHT_CENTER, label, FontId::proportional(9.0), t.faint);
-                labelled.push(y);
-            }
-        }
-        let groove = Rect::from_min_max(pos2(x - 2.0, top), pos2(x + 2.0, foot));
-        painter.rect_filled(groove, 2.0, t.groove);
+        let fader = crate::kit::fader::Fader { x: strip.groove_x(), foot, top };
+        fader.draw_scale(painter, &self.theme, crate::kit::fader::STRIP_MARKS);
         let held = matches!(self.mixer.press, MixPress::Fader { track, .. } if track == strip.track);
-        let y = y_of(self.level_of(strip.track));
-        let cap = Rect::from_center_size(pos2(x, y), vec2(26.0, CAP_H));
-        painter.rect_filled(cap, 2.0, if held { t.accent } else { t.cap });
-        painter.line_segment([pos2(cap.left() + 3.0, y), pos2(cap.right() - 3.0, y)], Stroke::new(1.0, t.groove));
+        fader.draw(painter, &self.theme, self.level_of(strip.track), if held { State::Press } else { State::Rest });
     }
 }

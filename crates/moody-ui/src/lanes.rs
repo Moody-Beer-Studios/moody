@@ -1331,7 +1331,7 @@ impl App {
                 if over.is_some_and(|p| eye.contains(p)) {
                     head.rect_filled(eye, 3.0, theme.button_hover);
                 }
-                crate::widgets::Icon::Eye.draw(&head, eye.center(), 12.0, theme.dim);
+                crate::kit::Icon::Eye.draw(&head, eye.center(), 12.0, theme.dim);
             }
             clip.rect_filled(lane, 0.0, theme.lane);
             clip.line_segment(

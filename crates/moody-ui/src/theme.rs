@@ -53,7 +53,7 @@ pub(crate) struct Theme {
     pub cap: Color32,
     /// A frozen track (T-7): its freeze button and the frost over its items.
     pub frozen: Color32,
-    /// What a button stands on: at rest, under the pointer, and pressed (`widgets.rs`).
+    /// What a button stands on: at rest, under the pointer, and pressed (`kit/state.rs`).
     pub button: Color32,
     pub button_hover: Color32,
     pub button_press: Color32,

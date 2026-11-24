@@ -1,14 +1,11 @@
-//! What every zone draws the same way: the icons, and the five states of a button
-//! (the design page, sections `icons` and `mouse`). The icons are egui shapes, not a
-//! font, so they scale on any display and take the theme's colours.
+//! The icons (the design page, section `icons`): drawn on a 16-point grid with a
+//! 1.5-point stroke and round ends. They are egui shapes, not a font, so they scale on any
+//! display and take the theme's colours.
 
-use crate::pointer::Pointer;
-use crate::theme::Theme;
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use std::sync::OnceLock;
 
 /// The icons of the design page (`docs/design/window-layout.html`, section `icons`), by its names.
-#[allow(dead_code)] // The whole sheet: the zones take them up step by step.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Icon {
     Select,
@@ -73,7 +70,7 @@ pub(crate) enum Icon {
     Arrangement,
 }
 
-const ALL: [Icon; 60] = [
+pub(crate) const ALL: [Icon; 60] = [
     Icon::Select,
     Icon::Comment,
     Icon::Range,
@@ -249,7 +246,7 @@ impl Icon {
 }
 
 /// The side of the grid the icons are drawn on, and their stroke on it.
-const GRID: f32 = 16.0;
+pub(crate) const GRID: f32 = 16.0;
 const STROKE: f32 = 1.5;
 
 /// One shape of an icon, in the grid's points.
@@ -490,115 +487,6 @@ impl Icon {
     }
 }
 
-/// How a button stands to the pointer. What is on is the caller's to say.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum State {
-    Rest,
-    Hover,
-    Press,
-    /// It does not apply now: drawn at a third, and it does not react.
-    NotNow,
-}
-
-impl State {
-    /// The state of a button in `rect` with the pointer at `pointer` and its button `down`.
-    pub(crate) fn at(rect: Rect, pointer: Option<Pos2>, down: bool) -> Self {
-        match (pointer.is_some_and(|p| rect.contains(p)), down) {
-            (false, _) => State::Rest,
-            (true, false) => State::Hover,
-            (true, true) => State::Press,
-        }
-    }
-}
-
-/// How much is left of a control that does not apply now.
-const NOT_NOW: f32 = 0.35;
-/// How much of its colour an icon button that is on stands on, at rest and under the pointer.
-const ON_TINT: f32 = 0.16;
-const ON_TINT_HOVER: f32 = 0.24;
-
-/// What a button is drawn with: what it stands on and the colour of its letter or icon.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(crate) struct Look {
-    pub fill: Color32,
-    pub ink: Color32,
-}
-
-impl Theme {
-    /// Black or white, whichever reads on `fill`.
-    fn ink_on(&self, fill: Color32) -> Color32 {
-        let [r, g, b, _] = fill.to_array();
-        let light = (r as u32 * 299 + g as u32 * 587 + b as u32 * 114) / 1000 >= 150;
-        if light { Color32::from_rgb(0x1b, 0x1d, 0x25) } else { Color32::WHITE }
-    }
-
-    fn quiet(&self, state: State, rest: Color32, rest_ink: Color32) -> Look {
-        match state {
-            State::Rest => Look { fill: rest, ink: rest_ink },
-            State::Hover => Look { fill: self.button_hover, ink: self.text },
-            State::Press => Look { fill: self.button_press, ink: self.text },
-            State::NotNow => Look { fill: rest.gamma_multiply(NOT_NOW), ink: rest_ink.gamma_multiply(NOT_NOW) },
-        }
-    }
-
-    /// A button with a letter (M, S, R): quiet at rest, a faint letter on a ground that is
-    /// barely there, and filled with its own colour, `on`, when it is on.
-    pub(crate) fn letter_button(&self, state: State, on: Option<Color32>) -> Look {
-        match on {
-            Some(fill) if state == State::NotNow => Look { fill: fill.gamma_multiply(NOT_NOW), ink: self.ink_on(fill) },
-            Some(fill) => Look { fill, ink: self.ink_on(fill) },
-            None => self.quiet(state, self.button, self.faint),
-        }
-    }
-
-    /// A button with an icon: no ground at rest, and when it is on its colour, `on`, over
-    /// a tint of itself.
-    pub(crate) fn icon_button(&self, state: State, on: Option<Color32>) -> Look {
-        match (on, state) {
-            (Some(ink), State::NotNow) => Look { fill: Color32::TRANSPARENT, ink: ink.gamma_multiply(NOT_NOW) },
-            (Some(ink), State::Hover | State::Press) => Look { fill: ink.gamma_multiply(ON_TINT_HOVER), ink },
-            (Some(ink), State::Rest) => Look { fill: ink.gamma_multiply(ON_TINT), ink },
-            (None, state) => self.quiet(state, Color32::TRANSPARENT, self.dim),
-        }
-    }
-}
-
-/// The side of a button with an icon, the corner of one, and the side of its icon.
-pub(crate) const ICON_BUTTON: f32 = 24.0;
-const ICON_BUTTON_R: f32 = 5.0;
-
-/// A button with an icon in `rect`, painted with `look`: for a bar laid out by hand.
-pub(crate) fn icon_button_at(painter: &egui::Painter, rect: Rect, icon: Icon, look: Look) {
-    painter.rect_filled(rect, ICON_BUTTON_R, look.fill);
-    icon.draw(painter, rect.center(), GRID, look.ink);
-}
-
-/// After a rest of the pointer on `rect`, its name, its key and its action. Nothing is said
-/// of what lies under the palette or a menu.
-pub(crate) fn tooltip(
-    ui: &egui::Ui,
-    theme: &Theme,
-    pointer: &Pointer,
-    rect: Rect,
-    (name, key, action): (&str, Option<&str>, &str),
-) {
-    if pointer.over.is_none() {
-        return;
-    }
-    let response = ui.interact(rect, ui.scope_id().with(("tooltip", name)), egui::Sense::hover());
-    response.on_hover_ui(|ui| {
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(name).color(theme.text).size(12.0));
-            if let Some(key) = key {
-                ui.label(egui::RichText::new(key).color(theme.dim).monospace().size(11.0));
-            }
-            if !action.is_empty() {
-                ui.label(egui::RichText::new(action).color(theme.faint).monospace().size(10.0));
-            }
-        });
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -636,19 +524,5 @@ mod tests {
         let eye = flatten("M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z");
         assert_eq!((eye[0].0.len(), eye[0].1), (33, true));
         assert!(eye[0].0.iter().all(|p| (3.4..=12.6).contains(&p.y)));
-    }
-
-    #[test]
-    fn a_button_that_is_on_is_read_on_its_colour_and_one_that_does_not_apply_is_at_a_third() {
-        let theme = crate::theme::builtin("dark").unwrap();
-        let rest = theme.letter_button(State::Rest, None);
-        assert_eq!((rest.fill, rest.ink), (theme.button, theme.faint));
-        assert_eq!(theme.letter_button(State::Hover, None), Look { fill: theme.button_hover, ink: theme.text });
-        assert_eq!(theme.letter_button(State::Rest, Some(theme.muted)).ink, Color32::WHITE);
-        assert_eq!(theme.letter_button(State::Rest, Some(theme.armed)).ink, Color32::WHITE);
-        assert_ne!(theme.letter_button(State::Rest, Some(theme.solo)).ink, Color32::WHITE);
-        assert_eq!(theme.icon_button(State::Rest, None), Look { fill: Color32::TRANSPARENT, ink: theme.dim });
-        assert_eq!(theme.icon_button(State::Rest, Some(theme.accent)).ink, theme.accent);
-        assert_eq!(theme.icon_button(State::NotNow, None).ink, theme.dim.gamma_multiply(NOT_NOW));
     }
 }

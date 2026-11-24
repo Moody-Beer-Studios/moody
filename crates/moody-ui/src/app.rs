@@ -8,6 +8,7 @@ use crate::gestures::Kind;
 use crate::gestures::overlays as places;
 use crate::import::Onto;
 use crate::keymap::{Chord, HEADER, Keymap, base};
+use crate::kit::Icon;
 use crate::lanes::Lanes;
 use crate::loader::Loader;
 use crate::machine::{Machine, pair};
@@ -22,7 +23,6 @@ use crate::takes::Takes;
 use crate::theme::{self, Theme};
 use crate::timeline::Press;
 use crate::viewfile::ViewState;
-use crate::widgets::Icon;
 use eframe::egui::{self, Key};
 use moody_analysis::{Peaks, content_hash, default_cache_dir};
 use moody_core::{

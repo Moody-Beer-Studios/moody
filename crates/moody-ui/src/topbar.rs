@@ -9,8 +9,9 @@ use crate::context::Target;
 use crate::field::TextField;
 use crate::gestures::Kind;
 use crate::gestures::overlays as places;
+use crate::kit::button::ICON_BUTTON;
+use crate::kit::{self, Icon, Look, State};
 use crate::pointer::Part;
-use crate::widgets::{self, ICON_BUTTON, Icon, State};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Stroke, pos2, vec2};
 use serde_json::{Value, json};
 
@@ -29,12 +30,7 @@ const POSITION_W: f32 = 250.0;
 const FIELD_H: f32 = 36.0;
 /// The tool held with its menu's mark, in place of the nine.
 const FOLDED_W: f32 = 36.0;
-/// A button with an icon and text: the icon's room, the gap after it, the text's margin.
-const ICON_ROOM: f32 = 20.0;
-const TEXT_GAP: f32 = 5.0;
-const TEXT_PAD: f32 = 4.0;
-const LABEL: f32 = 9.0;
-const VALUE: f32 = 13.0;
+use kit::value::{LABEL_FONT as LABEL, VALUE_FONT as VALUE};
 const BIG: f32 = 18.0;
 const SMALL: f32 = 11.0;
 const CHIP_FONT: f32 = 10.5;
@@ -150,7 +146,7 @@ pub(crate) fn layout(rect: Rect, w: &Widths) -> BarLayout {
 
 /// The width of a button with an icon and `text` wide.
 fn with_text(text: f32) -> f32 {
-    if text <= 0.0 { ICON_BUTTON } else { TEXT_PAD + ICON_ROOM - 4.0 + TEXT_GAP + text + TEXT_PAD * 2.0 }
+    kit::button::icon_label_width(text)
 }
 
 fn layout_with(rect: Rect, w: &Widths, gave: GaveWay) -> (BarLayout, bool) {
@@ -322,7 +318,7 @@ impl App {
         // The texts' widths, measured with the fonts they are drawn in.
         let width = |text: &str, font: FontId| painter.layout_no_wrap(text.to_string(), font, Color32::WHITE).size().x;
         let field = |value: &str, label: &str| {
-            width(value, FontId::monospace(VALUE)).max(width(label, FontId::proportional(LABEL))) + 12.0
+            width(value, FontId::monospace(VALUE)).max(width(label, FontId::proportional(LABEL))) + 2.0 * kit::value::LABELLED_PAD
         };
         let widths = Widths {
             tempo: field(&bpm, "BPM"),
@@ -342,7 +338,7 @@ impl App {
         let state = |r: Rect| State::at(r, pointer.over, pointer.down);
         let tip = |app: &App, r: Rect, name: &str, action: &str| {
             let key = if action.is_empty() { None } else { app.key_label(action) };
-            widgets::tooltip(ui, &t, &pointer, r, (name, key.as_deref(), action));
+            kit::tooltip(ui, &t, &pointer, r, (name, key.as_deref(), action));
         };
         let press = pointer.press();
         let hit = |r: Rect| press.is_some_and(|p| r.contains(p));
@@ -356,7 +352,7 @@ impl App {
             (l.track_list, Left::Tracks, Icon::Tracks, "Track list", crate::tracklist::COMMAND),
         ] {
             let lit = (self.inspector.shows == Some(what)).then_some(t.accent);
-            widgets::icon_button_at(&painter, r, icon, t.icon_button(state(r), lit));
+            kit::button::icon(&painter, r, icon, t.icon_button(state(r), lit));
             tip(self, r, name, action);
             if hit(r) {
                 self.did(if what == Left::Inspector { places::INSPECTOR_BUTTON } else { places::TRACK_LIST_BUTTON }, Kind::Click);
@@ -366,11 +362,11 @@ impl App {
         // The tools, one group of icons on a ground: the one held is lit, one not built yet
         // is drawn at a third.
         if let Some(r) = l.tool_menu {
-            painter.rect_filled(r.expand(GAP), 6.0, t.button);
+            kit::button::group(&painter, &t, r, r);
             let look = t.icon_button(state(r), Some(t.accent));
-            painter.rect_filled(r, 5.0, look.fill);
-            TOOL_ICONS[self.tool].draw(&painter, pos2(r.left() + ICON_BUTTON * 0.5, r.center().y), 16.0, look.ink);
-            Icon::Down.draw(&painter, pos2(r.right() - 7.0, r.center().y), 10.0, look.ink);
+            painter.rect_filled(r, kit::button::ICON_BUTTON_R, look.fill);
+            TOOL_ICONS[self.tool].draw(&painter, kit::button::with_menu_mark(r), 16.0, look.ink);
+            kit::button::menu_mark(&painter, r, look.ink);
             tip(self, r, TOOLS[self.tool], crate::commands::tool_action(self.tool));
             if hit(r) {
                 self.did(places::TOOL_MENU, Kind::Click);
@@ -378,12 +374,12 @@ impl App {
             }
         }
         if let (Some(first), Some(last)) = (l.tools.first(), l.tools.last()) {
-            painter.rect_filled(first.union(*last).expand(GAP), 6.0, t.button);
+            kit::button::group(&painter, &t, *first, *last);
         }
         for (n, r) in l.tools.iter().copied().enumerate() {
             let lit = (n == self.tool).then_some(t.accent);
             let s = if TOOL_READY[n] { state(r) } else { State::NotNow };
-            widgets::icon_button_at(&painter, r, TOOL_ICONS[n], t.icon_button(s, lit));
+            kit::button::icon(&painter, r, TOOL_ICONS[n], t.icon_button(s, lit));
             tip(self, r, TOOLS[n], crate::commands::tool_action(n));
             if hit(r) {
                 if TOOL_READY[n] {
@@ -405,28 +401,28 @@ impl App {
             (l.play, Icon::Play, if self.playing { "Stop" } else { "Play" }, "transport.toggle_play"),
         ] {
             let lit = (icon == Icon::Play && self.playing).then_some(t.accent);
-            widgets::icon_button_at(&painter, r, icon, t.icon_button(state(r), lit));
+            kit::button::icon(&painter, r, icon, t.icon_button(state(r), lit));
             tip(self, r, name, action);
         }
         let r = l.record;
         let mut look = t.icon_button(state(r), None);
         if recording {
-            look = widgets::Look { fill: t.armed, ink: Color32::WHITE };
+            look = Look { fill: t.armed, ink: Color32::WHITE };
         } else {
             look.ink = t.armed;
         }
-        widgets::icon_button_at(&painter, r, Icon::Record, look);
+        kit::button::icon(&painter, r, Icon::Record, look);
         if !recording && self.session.view().range.is_some() {
-            painter.rect_stroke(r.shrink(0.5), 5.0, Stroke::new(1.0, t.armed), egui::StrokeKind::Inside);
+            kit::button::edge(&painter, r, kit::button::ICON_BUTTON_R, t.armed);
         }
         tip(self, r, "Record — outlined while a range is selected", "transport.toggle_record");
         // Loop, and pre-roll: lit while there are bars of it, red while it runs.
         let lit = self.looping.then_some(t.accent);
-        widgets::icon_button_at(&painter, l.looping, Icon::Loop, t.icon_button(state(l.looping), lit));
+        kit::button::icon(&painter, l.looping, Icon::Loop, t.icon_button(state(l.looping), lit));
         tip(self, l.looping, "Loop", "transport.toggle_loop");
         let bars = self.settings.num("pre_roll_bars");
         let lit = if self.pre_rolling() { Some(t.armed) } else { (bars > 0.0).then_some(t.accent) };
-        widgets::icon_button_at(&painter, l.pre_roll, Icon::PreRoll, t.icon_button(state(l.pre_roll), lit));
+        kit::button::icon(&painter, l.pre_roll, Icon::PreRoll, t.icon_button(state(l.pre_roll), lit));
         let said = if bars > 0.0 {
             format!("Pre-roll: {bars:.0} bars before a recording that starts from a standstill")
         } else {
@@ -463,17 +459,9 @@ impl App {
         // Tempo and signature at the playhead: a press on the tempo is a tap.
         self.window_time = pointer.now;
         for (r, label, value) in [(l.tempo, "BPM", &bpm), (l.signature, "SIG", &sig)] {
-            if pointer.over.is_some_and(|p| r.contains(p)) {
-                painter.rect_filled(r, 5.0, t.button_hover);
-            }
-            painter.text(
-                pos2(r.left() + 6.0, r.center().y - 2.0),
-                Align2::LEFT_BOTTOM,
-                label,
-                FontId::proportional(LABEL),
-                t.faint,
-            );
-            painter.text(pos2(r.left() + 6.0, r.center().y + 1.0), Align2::LEFT_TOP, value, FontId::monospace(VALUE), t.text);
+            // Lifted while the pointer is on it, whether or not its button is down.
+            let state = if pointer.over.is_some_and(|p| r.contains(p)) { State::Hover } else { State::Rest };
+            kit::value::labelled(&painter, &t, r, label, value, state);
         }
         tip(self, l.tempo, "Tempo — press to tap; typed in the Tempo lane", "tempo.tap");
         tip(self, l.signature, "Signature at the playhead; typed in the Signature lane", "");
@@ -496,7 +484,7 @@ impl App {
 
         // The click.
         let r = l.click;
-        widgets::icon_button_at(&painter, r, Icon::Click, t.icon_button(state(r), self.click_on().then_some(t.accent)));
+        kit::button::icon(&painter, r, Icon::Click, t.icon_button(state(r), self.click_on().then_some(t.accent)));
         tip(self, r, "Click — right click for its bars", "click.toggle");
         if hit(r) {
             self.did(places::CLICK, Kind::Click);
@@ -510,12 +498,8 @@ impl App {
         // The arrangement's chip: lit while it is what plays.
         if let (Some(r), Some((full, short, plays))) = (l.arrangement, &chip) {
             let look = t.icon_button(state(r), plays.then_some(t.accent));
-            painter.rect_filled(r, 5.0, look.fill);
             let text = if l.gave_way >= GaveWay::ArrangementName { short } else { full };
-            let icon_x = if text.is_empty() { r.center().x } else { r.left() + TEXT_PAD + 8.0 };
-            Icon::Arrangement.draw(&painter, pos2(icon_x, r.center().y), 16.0, look.ink);
-            let x = r.left() + TEXT_PAD + ICON_ROOM - 4.0 + TEXT_GAP;
-            painter.text(pos2(x, r.center().y), Align2::LEFT_CENTER, text, FontId::proportional(CHIP_FONT), look.ink);
+            kit::button::icon_label(&painter, r, Icon::Arrangement, text, FontId::proportional(CHIP_FONT), look);
             let a = self.arrangement().map(|a| a.name.clone()).unwrap_or_default();
             tip(self, r, &format!("Plays the arrangement “{a}” — click for its window"), "arrangement.panel");
             if hit(r) {
@@ -527,20 +511,14 @@ impl App {
         // Snap, always on: its icon and the grid it snaps to, which follows the zoom.
         let r = l.snap;
         let look = t.icon_button(state(r), Some(t.accent));
-        painter.rect_filled(r, 5.0, look.fill);
-        let grid_shown = l.gave_way < GaveWay::SnapGrid;
-        let icon_x = if grid_shown { r.left() + TEXT_PAD + 8.0 } else { r.center().x };
-        Icon::Snap.draw(&painter, pos2(icon_x, r.center().y), 16.0, look.ink);
-        if grid_shown {
-            let x = r.left() + TEXT_PAD + ICON_ROOM - 4.0 + TEXT_GAP;
-            painter.text(pos2(x, r.center().y), Align2::LEFT_CENTER, &snap, FontId::monospace(SNAP_FONT), look.ink);
-        }
+        let grid = if l.gave_way < GaveWay::SnapGrid { snap.as_str() } else { "" };
+        kit::button::icon_label(&painter, r, Icon::Snap, grid, FontId::monospace(SNAP_FONT), look);
         tip(self, r, &format!("Snap to {snap}: the grid follows the zoom; ⌘ suspends it while dragging"), "");
         if hit(r) {
             self.press_on(places::SNAP);
         }
         if let Some(r) = l.palette {
-            widgets::icon_button_at(&painter, r, Icon::Search, t.icon_button(state(r), None));
+            kit::button::icon(&painter, r, Icon::Search, t.icon_button(state(r), None));
             tip(self, r, "Palette — search every action", "palette.open");
             if hit(r) {
                 self.did(places::PALETTE_BUTTON, Kind::Click);

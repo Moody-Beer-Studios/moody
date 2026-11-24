@@ -3,16 +3,16 @@
 //! them.
 
 use super::draw::{Paint, TrackRow};
-use super::meter::draw_meter;
 use super::{Frame, GRIP, HEADER_W, Press};
 use crate::app::{App, DEFAULT_INPUT, MAX_TRACK_H, MIN_TRACK_H, Rename};
 use crate::field::TextField;
 use crate::gestures::SHIFT;
 use crate::gestures::{Kind, Place, headers};
+use crate::kit::button::Chip;
+use crate::kit::{self, State};
 use crate::mixer::pan_text;
 use crate::takes::Row;
 use crate::theme::tint;
-use crate::widgets::State;
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Shape, Stroke, pos2};
 use moody_model::{AutoMode, AutoOwner, AutoTarget, ChannelFormat, Input, Parent, TrackId, TrackSlot};
 use serde_json::{Value, json};
@@ -110,7 +110,6 @@ const FX_LIST: &str = "the fx list";
 const FX_W: f32 = 20.0;
 /// How far the pointer goes from hard left to hard right: the length of the groove on a
 /// mixer strip, so that the pan moves under the hand as it does there.
-const PAN_TRAVEL: f32 = 52.0;
 /// Room for the format's sign: one circle for mono, two through each other for stereo.
 const FORMAT_W: f32 = 16.0;
 const TAKES_W: f32 = 30.0;
@@ -631,8 +630,8 @@ impl App {
             return;
         }
         self.does_live(Kind::Drag, SHIFT);
-        let scale = if fine { 0.1 } else { 1.0 };
-        let pan = (orig + ((p.x - at) / PAN_TRAVEL * 2.0 * scale) as f64).clamp(-1.0, 1.0);
+        // Sideways only, while the header draws a bar: the knob turns up as well.
+        let pan = kit::knob::dragged(orig, egui::vec2(p.x - at, 0.0), fine);
         self.pan_only(track);
         if !self.automate(AutoOwner::Track(track), &AutoTarget::Pan, pan) {
             self.preview("track.set_pan", json!({ "pan": pan }));
@@ -701,7 +700,7 @@ impl App {
         let track_selected = self.session.view().selection.tracks.contains(&track.id);
         let head = if track_selected { self.theme.selected } else { self.theme.panel };
         // What an unlit button is filled with: the line colour is the selected header's own.
-        let quiet = if track_selected { self.theme.bg } else { self.theme.line };
+        let quiet = self.theme.quiet_on(track_selected);
         head_clip.rect_filled(Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0)), 0.0, head);
         let indent = rect.left() + 8.0 + t.depth as f32 * 12.0;
         head_clip.rect_filled(
@@ -720,7 +719,6 @@ impl App {
             head_clip.add(Shape::convex_polygon(points, self.theme.dim, Stroke::NONE));
         }
         self.draw_header_name(head_clip, t, layout.name);
-        let small = FontId::proportional(10.0);
         if let Some(buttons) = layout.buttons {
             let states = [("M", props.mute, self.theme.muted), ("S", props.solo, self.theme.solo)];
             let arm = layout.arm.map(|r| (r, ("R", props.armed, self.theme.armed)));
@@ -728,14 +726,13 @@ impl App {
             let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
             for (button, (label, on, lit)) in buttons.into_iter().zip(states).chain(arm) {
                 let look = self.theme.letter_button(State::at(button, pointer, d.f.down), on.then_some(lit));
-                head_clip.rect_filled(button, 4.0, look.fill);
-                head_clip.text(button.center(), Align2::CENTER_CENTER, label, small.clone(), look.ink);
+                kit::button::letter(head_clip, button, label, look);
             }
             if let Some(button) = layout.as_one {
                 self.draw_as_one(head_clip, button, track, quiet);
             }
             if let (Some(reading), true) = (self.meter(track.id), layout.meter.height() > 14.0) {
-                draw_meter(head_clip, layout.meter, &reading, &self.theme);
+                crate::kit::meter::draw(head_clip, layout.meter, &reading, &self.theme);
             }
         }
         // Line 2. The input the track records from; a click on it opens the menu of inputs.
@@ -748,19 +745,12 @@ impl App {
             } else {
                 self.theme.dim
             };
-            head_clip.rect_stroke(label, 3.0, Stroke::new(1.0, quiet), egui::StrokeKind::Inside);
-            match &props.midi_in {
-                // A track that takes MIDI says what it hears, cut to the room with "…".
-                Some(midi) => {
-                    let galley = crate::scroll::fitted(head_clip, midi_label(midi), small.clone(), colour, label.width() - 4.0);
-                    let at = pos2(label.center().x - galley.size().x * 0.5, label.center().y - galley.size().y * 0.5);
-                    head_clip.galley(at, galley, colour);
-                }
-                None => {
-                    let text = input_name(props.input.unwrap_or(DEFAULT_INPUT));
-                    head_clip.text(label.center(), Align2::CENTER_CENTER, text, small.clone(), colour);
-                }
-            }
+            // A track that takes MIDI says what it hears, cut to the room with "…".
+            let text = match &props.midi_in {
+                Some(midi) => midi_label(midi),
+                None => input_name(props.input.unwrap_or(DEFAULT_INPUT)),
+            };
+            kit::button::chip(head_clip, label, Chip::Edged, &text, colour, quiet);
         }
         if let Some(button) = layout.freeze {
             let pointer = d.f.hover.filter(|_| matches!(self.press, Press::None));
@@ -779,19 +769,14 @@ impl App {
                 (false, _) => self.theme.dim,
             };
             let text = if count == 0 { "fx+".to_string() } else { format!("fx{count}") };
-            head_clip.rect_filled(chip, 3.0, quiet);
-            head_clip.text(chip.center(), Align2::CENTER_CENTER, text, small.clone(), ink);
+            kit::button::chip(head_clip, chip, Chip::Filled, &text, ink, quiet);
         }
         if let Some(pan) = layout.pan {
             self.draw_pan(d, pan, track);
         }
         // As on the mixer strip: mono in the text's colour; stereo, what most tracks are, quiet.
         if let Some(format) = layout.format {
-            let mono = props.format == ChannelFormat::Mono;
-            let (apart, ink) = if mono { (0.0, self.theme.text) } else { (2.5, self.theme.faint) };
-            for side in [-apart, apart] {
-                head_clip.circle_stroke(format.center() + egui::vec2(side, 0.0), 4.0, Stroke::new(1.0, ink));
-            }
+            kit::button::format(head_clip, &self.theme, format, props.format == ChannelFormat::Mono);
         }
         // How it plays its automation: quiet while it reads, lit while it may write.
         if let Some(mode) = layout.automation {
@@ -801,8 +786,7 @@ impl App {
                 AutoMode::Read => self.theme.dim,
                 AutoMode::Touch | AutoMode::Latch => self.theme.accent,
             };
-            head_clip.rect_stroke(mode, 3.0, Stroke::new(1.0, quiet), egui::StrokeKind::Inside);
-            head_clip.text(mode.center(), Align2::CENTER_CENTER, now.name(), small.clone(), ink);
+            kit::button::chip(head_clip, mode, Chip::Edged, now.name(), ink, quiet);
         }
     }
 
@@ -871,16 +855,8 @@ impl App {
         match self.rename.as_ref().filter(|r| r.track == t.track.id && r.lane.is_none()) {
             Some(rename) => {
                 let field = Rect::from_center_size(name.center(), egui::vec2(name.width(), (name.height() - 8.0).min(18.0)));
-                head_clip.rect_filled(field, 3.0, self.theme.bg);
-                head_clip.rect_stroke(field, 3.0, Stroke::new(1.0, self.theme.accent), egui::StrokeKind::Inside);
-                rename.text.paint(
-                    &head_clip.with_clip_rect(field),
-                    pos2(field.left() + 4.0, field.center().y),
-                    FontId::proportional(12.0),
-                    self.theme.text,
-                    self.theme.accent,
-                    self.theme.selection(),
-                );
+                let at = pos2(field.left() + 4.0, field.center().y);
+                crate::kit::value::typing(head_clip, &self.theme, field, &rename.text, at, FontId::proportional(12.0));
             }
             None => {
                 // A name too long for the room before the buttons ends in "…".
