@@ -681,3 +681,35 @@ fn escape_during_a_drag_of_the_monitor_fader_puts_the_level_back() {
     rig.release(at + vec2(0.0, 30.0), NONE);
     assert_eq!(rig.app.monitor_state().0, before);
 }
+
+#[test]
+fn path_shows_the_selected_track_and_what_its_sound_goes_through_and_stays_under_the_pointer() {
+    let mut rig = Rig::with_tracks("mixer-path", &["guitars", "left", "right", "verb", "drums"]);
+    let ids = rig.track_ids();
+    rig.drag(rig.header(1, 0.5), rig.header(0, 0.5), NONE);
+    rig.drag(rig.header(2, 0.5), rig.header(0, 0.5), NONE);
+    rig.on_track(1, "send.add", serde_json::json!({ "to": ids[3].to_string() }));
+    rig.palette("Mixer shows", &["Path"]);
+    assert!(rig.app.mixer_shown(), "choosing what it shows opens it");
+    let strips = |rig: &Rig| rig.mixer().strips.iter().map(|s| (s.track, s.why)).collect::<Vec<_>>();
+    let path = [(Some(ids[0]), Some("folder")), (Some(ids[1]), None), (Some(ids[3]), Some("send")), (None, None)];
+    assert_eq!(strips(&rig), path);
+    assert_eq!(rig.texts_in(rig.strip(0).rect).first().map(String::as_str), Some("FOLDER"));
+    assert!(rig.texts_in(rig.strip(3).rect).contains(&"SEND".to_string()));
+    rig.look_at("path", rig.mixer().zone);
+
+    // Selecting a strip selects its track, and no strip moves under the pointer.
+    rig.click(rig.strip(3).name.center(), NONE);
+    assert_eq!(rig.selected_track_ids(), [ids[3]]);
+    assert_eq!(strips(&rig), path);
+    // Selected in the timeline, the path is that track's: Drums goes to the master alone.
+    rig.click(rig.header(4, 0.5), NONE);
+    assert_eq!(strips(&rig), [(Some(ids[4]), None), (None, None)]);
+    rig.select_no_tracks();
+    assert!(rig.texts_in(rig.mixer().area).iter().any(|text| text.starts_with("Path shows the strips")));
+    rig.look_at("no-path", rig.mixer().zone);
+
+    rig.palette("Mixer shows", &["Shown"]);
+    assert_eq!(rig.mixer().strips.len(), 6, "every track shown, and the master");
+    assert!(rig.mixer().strips.iter().all(|s| s.why.is_none()));
+}

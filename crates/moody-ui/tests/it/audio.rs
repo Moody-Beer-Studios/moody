@@ -238,17 +238,19 @@ fn audio_devices_opens_the_settings_window_on_audio_which_lists_the_devices_and_
 }
 
 /// A piece of the status line, or a line of the settings window, with the numbers that
-/// move (the load, the level) as `#`.
+/// move (the load, the level) as `#`, without the room they are padded to.
 fn steady(piece: &str) -> String {
-    let mut out = String::new();
+    let (mut out, mut read) = (String::new(), 0);
     for part in piece.split_inclusive(['%', 'd']) {
-        let moving = part.ends_with('%') || (part.ends_with(" d") && piece[out.len() + part.len()..].starts_with('B'));
+        read += part.len();
+        let moving = part.ends_with('%') || (part.ends_with(" d") && piece[read..].starts_with('B'));
         let digits = part.trim_end_matches(['%', 'd', ' ']).chars().rev().take_while(|c| c.is_ascii_digit() || *c == '-').count();
         match moving && digits > 0 {
             true => {
                 let end = part.trim_end_matches(['%', 'd', ' ']).len();
-                out.push_str(&part[..end - digits]);
-                out.push('#');
+                let before = &part[..end - digits];
+                out.push_str(before.trim_end());
+                out.push_str(if before.ends_with(' ') { " #" } else { "#" });
                 out.push_str(&part[end..]);
             }
             false => out.push_str(part),

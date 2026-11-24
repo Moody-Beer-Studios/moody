@@ -34,6 +34,17 @@ const SIM: [&str; 3] = ["sim.unplug", "sim.unplug_input", "sim.plug"];
 pub(crate) const OPEN_EDITOR: &str = "fx.open_editor";
 const OPEN_EDITOR_PARAMS: &[Param] = &[Param::text("fx", "The fx slot whose plug-in's editor opens", None)];
 
+/// The item's menu shows the Properties window; the key shows it and closes it again.
+const PROPERTIES_PARAMS: &[Param] = &[Param::flag("open", "Show it, and leave it open when it is", Some(false))];
+
+/// Which strips the mixer has: the palette offers the two (`App::choices`).
+pub(crate) const MIXER_SHOWS: &str = "view.mixer_shows";
+const MIXER_SHOWS_PARAMS: &[Param] = &[Param::text(
+    "what",
+    "\"shown\": the tracks the timeline shows; \"path\": the selected tracks and what they go through",
+    None,
+)];
+
 /// The render preset a render command works with: one of the project's, the global ones or
 /// the built-in "Master" and "Stems".
 const PRESET_PARAMS: &[Param] = &[Param::text("preset", "The render preset, by name", None)];
@@ -155,6 +166,20 @@ pub(crate) const COMMANDS: &[Command] = &[
     },
     command(OPEN_COPY, "Open a copy", "locked, read-only, duplicate, save as, another moody"),
     command("view.toggle_mixer", "Show or hide the mixer", "mixer, console, faders, strips, channels, lower zone"),
+    Command {
+        id: crate::properties::PROPERTIES,
+        title: "Properties…",
+        also: "info, item info, inspect, get info, file, which file, details, about the item",
+        params: PROPERTIES_PARAMS,
+        listed: true,
+    },
+    Command {
+        id: MIXER_SHOWS,
+        title: "Mixer shows",
+        also: "path, single, signal path, strips, shown tracks, what the selection goes through, bus, folder, sends",
+        params: MIXER_SHOWS_PARAMS,
+        listed: true,
+    },
     command("view.toggle_editor", "Show or hide the editor", "piano roll, drum grid, midi editor, notes, edit notes, lower zone"),
     command("view.toggle_full_screen", "Enter or leave full screen", "fullscreen, whole screen, maximise, green button, window"),
     command("editor.select_all", "Select every note in the editor", "all notes, select all, midi"),

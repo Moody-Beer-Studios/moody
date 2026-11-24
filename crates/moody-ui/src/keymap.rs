@@ -186,6 +186,7 @@ fn builtin() -> Vec<Bind> {
         ("cmd+t", "track.add", Value::Null),
         ("alt+up", "track.select_previous", Value::Null),
         ("alt+down", "track.select_next", Value::Null),
+        ("cmd+i", crate::properties::PROPERTIES, Value::Null),
         ("cmd+1", "view.toggle_mixer", Value::Null),
         ("cmd+2", "view.toggle_editor", Value::Null),
         // The system's own key for it on macOS; F11 where that is the custom.

@@ -18,10 +18,10 @@ use crate::widgets::State;
 use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use moody_dsp::fx::{ParamDesc, Unit, analyser, builtin, eq};
 use moody_dsp::spectrum::Spectrum;
-use moody_model::{AutoOwner, AutoTarget, ChannelFormat, FxId, FxKind, FxSlot, SendId, Track, TrackId};
+use moody_model::{AutoOwner, AutoTarget, ChannelFormat, FxId, FxKind, FxSlot, Project, SendId, Track, TrackId};
 use moody_plugins::ParamInfo;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 mod detail;
 mod draw;
@@ -226,6 +226,8 @@ pub struct StripLayout {
     pub meter: Rect,
     pub level: Rect,
     pub name: Rect,
+    /// In Path, why a strip that is not of a selected track is there: "folder" or "send".
+    pub why: Option<&'static str>,
     /// Whether any of it is in sight: a track's strip scrolled out of the area is neither
     /// drawn nor pressed, and one at the area's edge is cut by it.
     pub shown: bool,
@@ -423,6 +425,12 @@ pub(crate) struct LevelEdit {
 
 /// The mixer's own state: view state, not the document.
 pub(crate) struct Mixer {
+    /// Which strips there are, and in Path whose path: the tracks selected when the
+    /// selection last changed outside the mixer. `own` is the selection as the mixer
+    /// itself left it, which the path does not follow: the strips stay under the pointer.
+    pub shows: Shows,
+    pub path: BTreeSet<TrackId>,
+    own: Option<BTreeSet<TrackId>>,
     pub scroll_x: f32,
     pub press: MixPress,
     /// Where the pointer is over the mixer and whether its button is down, for the
@@ -456,6 +464,9 @@ pub(crate) struct Mixer {
 impl Default for Mixer {
     fn default() -> Self {
         Self {
+            shows: Shows::Shown,
+            path: BTreeSet::new(),
+            own: None,
             scroll_x: 0.0,
             press: MixPress::None,
             pointed: None,
@@ -473,6 +484,58 @@ impl Default for Mixer {
             monitor_scroll: 0.0,
         }
     }
+}
+
+/// Which strips the mixer has (the design page's `mixer`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Shows {
+    /// Those of the tracks the timeline shows.
+    #[default]
+    Shown,
+    /// The selected tracks and everything their sound goes through.
+    Path,
+}
+
+impl Shows {
+    /// As the view file and `view.mixer_shows` say it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Shows::Shown => "shown",
+            Shows::Path => "path",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        [Shows::Shown, Shows::Path].into_iter().find(|shows| shows.name() == name)
+    }
+}
+
+/// The tracks on the path of `of`, in track order with their depth, and why each is there
+/// that is not one of them: the folders above a track, the tracks it sends to, and so on
+/// from each of those. A track with outputs of its own does not go on through its folders.
+pub(crate) fn path_tracks<'a>(project: &'a Project, of: &BTreeSet<TrackId>) -> Vec<(&'a Track, usize, Option<&'static str>)> {
+    fn parents(tracks: &[Track], above: Option<TrackId>, out: &mut HashMap<TrackId, TrackId>) {
+        for track in tracks {
+            out.extend(above.map(|folder| (track.id, folder)));
+            parents(&track.children, Some(track.id), out);
+        }
+    }
+    let mut folder_of = HashMap::new();
+    parents(&project.tracks, None, &mut folder_of);
+    let mut why: HashMap<TrackId, Option<&'static str>> = of.iter().map(|id| (*id, None)).collect();
+    let mut todo: Vec<TrackId> = of.iter().copied().collect();
+    while let Some(id) = todo.pop() {
+        let Some(track) = project.track(id) else { continue };
+        let folder = folder_of.get(&id).filter(|_| track.props.output.is_none()).map(|folder| (*folder, "folder"));
+        for (next, tag) in folder.into_iter().chain(track.props.sends.iter().map(|send| (send.to, "send"))) {
+            if let std::collections::hash_map::Entry::Vacant(new) = why.entry(next) {
+                new.insert(Some(tag));
+                todo.push(next);
+            }
+        }
+    }
+    let flat = project.tracks_flat().into_iter();
+    flat.filter_map(|(track, depth)| why.get(&track.id).map(|tag| (track, depth, *tag))).collect()
 }
 
 /// The fx chain of a strip.
@@ -605,6 +668,10 @@ impl App {
                 Choice { title: "Mono".into(), note: "one channel, placed by the pan".into(), value: "mono".into() },
                 Choice { title: "Stereo".into(), note: "left and right".into(), value: "stereo".into() },
             ]),
+            (crate::commands::MIXER_SHOWS, "what") => Some(vec![
+                Choice::new("Shown", "shown").noted("the strips of the tracks the timeline shows"),
+                Choice::new("Path", "path").noted("the selected tracks and everything their sound goes through"),
+            ]),
             ("send.add", "to") => {
                 let project = self.session.project();
                 let from = &self.session.view().selection.tracks;
@@ -614,6 +681,29 @@ impl App {
                 Some(tracks.filter(|t| can(t.id)).map(|t| Choice::new(t.props.name.clone(), t.id.to_string())).collect())
             }
             _ => None,
+        }
+    }
+
+    /// The path is of the tracks selected, unless the mixer selected them itself.
+    pub(crate) fn follow_selection(&mut self) {
+        let selected = &self.session.view().selection.tracks;
+        if self.mixer.own.as_ref() != Some(selected) {
+            self.mixer.path = selected.clone();
+            self.mixer.own = None;
+        }
+    }
+
+    /// `view.mixer_shows`: the strips of the tracks shown, or the path of the selection.
+    pub(crate) fn mixer_shows(&mut self, what: &str) {
+        match Shows::named(what) {
+            Some(shows) => {
+                (self.mixer.shows, self.mixer.own, self.mixer.scroll_x) = (shows, None, 0.0);
+                self.follow_selection();
+                if self.lower != Some(Lower::Mixer) {
+                    self.toggle_lower(Lower::Mixer);
+                }
+            }
+            None => self.message = format!("the mixer shows \"shown\" or \"path\", not \"{what}\""),
         }
     }
 
@@ -730,7 +820,13 @@ impl App {
 
     /// The lower zone, when it shows the mixer: takes the pointer, then draws.
     pub(crate) fn mixer(&mut self, ui: &mut egui::Ui, painter: &Painter, zone: Rect) {
+        self.follow_selection();
         self.mixer_pointer(ui, zone);
+        // What the mixer selected itself is not followed: no strip moves under the pointer.
+        let selected = &self.session.view().selection.tracks;
+        if *selected != self.mixer.path {
+            self.mixer.own = Some(selected.clone());
+        }
         self.mixer.plugin_params = match self.mixer.open_fx {
             Some(fx) if self.plugins.is_running(fx) => self.plugins.params(fx),
             _ => Vec::new(),

@@ -37,6 +37,10 @@ impl App {
                 }
             }
         }
+        if self.mixer.shows == Shows::Path && layout.strips.len() == 1 {
+            let words = "Path shows the strips a selected track goes through. Select a track.";
+            area.text(layout.area.center(), Align2::CENTER_CENTER, words, FontId::proportional(11.0), t.dim);
+        }
         self.draw_monitor(painter, &layout.monitor, matches!(self.mixer.press, MixPress::Monitor { .. }));
         if let Some(params) = &layout.params {
             self.draw_params(painter, params);
@@ -302,6 +306,20 @@ impl App {
         };
         let words = Rect::from_min_max(strip.name.min + vec2(4.0, 0.0), pos2(strip.name.right() - 4.0, band.top()));
         text_in(words, words.left(), name, &body, if muted { t.dim } else { ink }, Align2::CENTER_CENTER);
+        // In Path, why a strip that was not selected is there, in its top right corner.
+        if let Some(why) = strip.why {
+            let galley = painter.layout_no_wrap(why.to_uppercase(), FontId::proportional(8.5), t.accent);
+            let tag = Rect::from_min_max(
+                strip.rect.right_top() - vec2(galley.size().x + 8.0, 0.0),
+                strip.rect.right_top() + vec2(0.0, 11.0),
+            );
+            painter.rect_filled(
+                tag,
+                egui::CornerRadius { nw: 0, ne: 4, sw: 3, se: 0 },
+                tint([t.accent.r(), t.accent.g(), t.accent.b()], 0.2, t.strip),
+            );
+            painter.galley(pos2(tag.left() + 4.0, tag.center().y - galley.size().y * 0.5), galley, t.accent);
+        }
     }
 
     fn draw_fader(&self, painter: &Painter, strip: &StripLayout) {

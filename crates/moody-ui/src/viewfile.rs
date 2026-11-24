@@ -33,6 +33,8 @@ pub(crate) struct ViewState {
     pub range: Option<(f64, f64)>,
     pub range_off: Option<(f64, f64)>,
     pub looping: bool,
+    /// Whether the mixer shows the path of the selection instead of the tracks shown.
+    pub mixer_path: bool,
 }
 
 impl ViewState {
@@ -82,6 +84,7 @@ impl ViewState {
             range: span(&value, "range"),
             range_off: span(&value, "range_off"),
             looping: value.get("looping").and_then(Value::as_bool).unwrap_or(false),
+            mixer_path: value.get("mixer_path").and_then(Value::as_bool).unwrap_or(false),
         };
         view.in_range().then_some(view)
     }
@@ -98,7 +101,7 @@ impl ViewState {
             "set": self.set.map(|id| id.to_string()),
             "arrangement": self.arrangement.map(|id| id.to_string()),
             "range": self.range.map(|(a, b)| [a, b]), "range_off": self.range_off.map(|(a, b)| [a, b]),
-            "looping": self.looping,
+            "looping": self.looping, "mixer_path": self.mixer_path,
         });
         if let Some(dir) = file.parent() {
             let _ = fs::create_dir_all(dir);
@@ -147,6 +150,7 @@ mod tests {
             range: Some((1.0, 5.0)),
             range_off: Some((2.0, 3.0)),
             looping: true,
+            mixer_path: true,
         };
         view.write(&file);
         assert_eq!(ViewState::read(&file), Some(view.clone()));

@@ -24,6 +24,7 @@ mod palette;
 mod pointer;
 mod presets;
 mod project;
+mod properties;
 mod ranges;
 mod reverse;
 mod scenarios;

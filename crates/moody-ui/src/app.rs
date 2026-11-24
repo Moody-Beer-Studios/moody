@@ -523,8 +523,11 @@ pub struct App {
     startup_ms: Option<f32>,
     /// Where the status line was drawn, and its pieces about the output and the input.
     status: egui::Rect,
+    /// Whether the Properties window is open, and where it was drawn (`properties.rs`).
+    pub(crate) properties: bool,
+    pub(crate) properties_rect: egui::Rect,
     /// Where the top bar was drawn last frame.
-    bar: egui::Rect,
+    bar_rect: egui::Rect,
     status_audio: [Option<egui::Rect>; 2],
     /// How far start-up had come, in ms since the process began, at each of its steps.
     marks: Vec<(&'static str, f32)>,
@@ -691,7 +694,9 @@ impl App {
             started,
             startup_ms: None,
             status: egui::Rect::NOTHING,
-            bar: egui::Rect::NOTHING,
+            bar_rect: egui::Rect::NOTHING,
+            properties: false,
+            properties_rect: egui::Rect::NOTHING,
             status_audio: [None; 2],
             marks: vec![("window", window_ms)],
             // A device stepped by a test has no screen to wait for.
@@ -1700,6 +1705,7 @@ impl App {
             shown.arrangement = arrangement;
             (shown.range, shown.range_off) = (view.range, view.range_off);
             self.looping = view.looping && view.range.is_some();
+            self.mixer.shows = if view.mixer_path { crate::mixer::Shows::Path } else { crate::mixer::Shows::Shown };
         }
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
@@ -1730,6 +1736,7 @@ impl App {
             range: self.session.view().range,
             range_off: self.session.view().range_off,
             looping: self.looping,
+            mixer_path: self.mixer.shows == crate::mixer::Shows::Path,
         }
     }
 
@@ -2060,6 +2067,8 @@ impl App {
                 self.change_setting(key, &args["value"]);
             }
             "view.toggle_mixer" => self.toggle_lower(Lower::Mixer),
+            crate::properties::PROPERTIES => self.properties_command(args["open"].as_bool().unwrap_or(false)),
+            crate::commands::MIXER_SHOWS => self.mixer_shows(args["what"].as_str().unwrap_or_default()),
             "view.toggle_editor" => self.toggle_editor(),
             "view.toggle_full_screen" => self.full_screen_asked = true,
             id if id.starts_with("editor.") => self.editor_command(id, &args),
@@ -2643,7 +2652,7 @@ impl App {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         // Where the bar was drawn last: this frame's is not known before it is laid out.
-        let pointer = self.pointer_in(Part::Bar, self.bar);
+        let pointer = self.pointer_in(Part::Bar, self.bar_rect);
         ui.horizontal(|ui| {
             let tools_ground = ui.painter().add(egui::Shape::Noop);
             // The tools, as one group of icons: the one held is lit, one not built yet is
@@ -2858,7 +2867,7 @@ impl App {
             let load = self.engine.load();
             match (self.engine.device(), self.engine.rate()) {
                 (Some(name), Some(rate)) => {
-                    let mut job = plain(format!("{name} {} kHz · {:.0}%", rate_text(rate), load.average * 100.0));
+                    let mut job = plain(format!("{name} {} kHz · {}", rate_text(rate), load_text(load.average)));
                     // Only when there are any: then they are what to look at.
                     if load.xruns > 0 {
                         let xruns = format!("{} xrun{}", load.xruns, if load.xruns == 1 { "" } else { "s" });
@@ -2883,7 +2892,7 @@ impl App {
                     (None, Some(key)) => format!(" · latency not measured ({key})"),
                     (None, None) => " · latency not measured".into(),
                 };
-                pieces.push((plain(format!("in: {name}{own} {:.0} dB{latency}", self.input_db())), Some(1)));
+                pieces.push((plain(format!("in: {name}{own} {}{latency}", level_text(self.input_db()))), Some(1)));
                 // How much a capture would bring back, while it would bring back any.
                 let held = self.engine.capture_held().max(self.engine.midi_capture_held()).round() as u64;
                 if held > 0 {
@@ -3167,7 +3176,7 @@ impl App {
         let bar = egui::Panel::top("bar")
             .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(8.0))
             .show(ui, |ui| self.top_bar(ui));
-        self.bar = bar.response.rect;
+        self.bar_rect = bar.response.rect;
         let status = egui::Panel::bottom("status")
             .frame(egui::Frame::new().fill(self.theme.panel).inner_margin(6.0))
             .show(ui, |ui| self.status_line(ui));
@@ -3186,6 +3195,7 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
         self.palette_ui(ctx);
         self.settings_ui(ctx);
+        self.properties_ui(ctx);
         self.context_ui(ctx);
         self.press_is_placed();
         // An edit made this frame should be heard without waiting for the next one.
@@ -3205,6 +3215,17 @@ impl App {
 /// When the file at `path` was last changed; None when it is not there.
 fn mtime(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|file| file.modified()).ok()
+}
+
+/// The load in the status line, in the room of 100%: text that changes by itself moves
+/// nothing (the font is monospaced, so as many characters are as wide).
+fn load_text(share: f64) -> String {
+    format!("{:>3.0}%", (share * 100.0).clamp(0.0, 999.0))
+}
+
+/// The input's level in the status line, in the room of its lowest, -100 dB.
+fn level_text(db: f32) -> String {
+    format!("{:>4.0} dB", db.clamp(-100.0, 99.0))
 }
 
 #[cfg(test)]
@@ -3232,6 +3253,18 @@ mod record_mute_tests {
         recording.tail = Some((Instant::now(), 9.0));
         assert!(record_mutes(Some(&recording)).is_empty(), "the post-roll is heard");
         assert!(record_mutes(None).is_empty());
+    }
+
+    #[test]
+    fn the_load_and_the_input_level_are_as_wide_whatever_they_say() {
+        assert_eq!(load_text(0.03), "  3%");
+        assert_eq!(load_text(1.0), "100%");
+        assert_eq!(load_text(0.096), " 10%");
+        assert_eq!(level_text(-9.4), "  -9 dB");
+        assert_eq!(level_text(-100.0), "-100 dB");
+        let wide = |text: String| text.chars().count();
+        assert_eq!(wide(load_text(0.03)), wide(load_text(7.5)));
+        assert_eq!(wide(level_text(0.0)), wide(level_text(-250.0)));
     }
 
     #[test]

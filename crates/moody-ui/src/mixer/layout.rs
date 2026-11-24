@@ -7,7 +7,11 @@ impl App {
     pub(super) fn mixer_layout_in(&self, zone: Rect) -> MixerLayout {
         let project = self.session.project();
         // The mixer follows the track list's hiding (T-8), not its folding.
-        let flat: Vec<(&Track, usize)> = self.session.view().shown_tracks(project);
+        // In Path, those the selection's sound goes through, hidden or not.
+        let (flat, why): (Vec<(&Track, usize)>, Vec<Option<&'static str>>) = match self.mixer.shows {
+            Shows::Shown => (self.session.view().shown_tracks(project), Vec::new()),
+            Shows::Path => path_tracks(project, &self.mixer.path).into_iter().map(|(t, depth, why)| ((t, depth), why)).unzip(),
+        };
         let master_fx = project.props.master.fx.len();
 
         // The sections are as tall in every strip, so that the strips line up.
@@ -71,12 +75,14 @@ impl App {
         let spans = crate::scroll::Spans { spans, total: content_w };
         let offset = spans.offset(area.width(), self.mixer.scroll_x);
         let mut strips = Vec::new();
-        for ((track, _), left) in flat.iter().zip(&lefts) {
+        for (n, ((track, _), left)) in flat.iter().zip(&lefts).enumerate() {
             let x = area.left() + left - offset;
             let rect = Rect::from_min_max(pos2(x, top), pos2(x + STRIP_W, bottom));
             // In sight, though an edge may cut it.
             let shown = rect.right() > area.left() + 0.01 && rect.left() < area.right() - 0.01;
-            strips.push(self.strip_layout(rect, Some(track), budget, shown));
+            let mut strip = self.strip_layout(rect, Some(track), budget, shown);
+            strip.why = why.get(n).copied().flatten();
+            strips.push(strip);
         }
         let groups = groups
             .iter()
@@ -177,6 +183,7 @@ impl App {
             meter,
             level,
             name,
+            why: None,
             shown,
         }
     }

@@ -82,6 +82,7 @@ const ITEM: &[&str] = &[
     "item.clear_warp",
     "-",
     "item.rename",
+    crate::properties::PROPERTIES,
     "-",
     "item.delete",
 ];
@@ -97,6 +98,7 @@ const TAKE_ITEM: &[&str] = &[
     "item.set_fade_out",
     "-",
     "item.rename",
+    crate::properties::PROPERTIES,
     "-",
     "item.delete",
 ];
@@ -311,6 +313,7 @@ impl Target {
     /// of these arguments that it has, and then needs no asking for them.
     fn given(self) -> Value {
         match self {
+            Target::Item | Target::TakeItem => json!({ "open": true }),
             Target::TakeLane(id) => json!({ "lane": id.to_string() }),
             Target::Section(id) => json!({ "id": id.to_string(), "section": id.to_string() }),
             Target::Marker(id) => json!({ "id": id.to_string() }),

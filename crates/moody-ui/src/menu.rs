@@ -77,7 +77,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "cursor.previous_transient",
             ],
             &["item.crossfade", "crossfade.set_length", "crossfade.set_shape", "crossfade.set"],
-            &["item.toggle_mute", "item.toggle_reverse", "item.rename", "item.set_timebase"],
+            &["item.toggle_mute", "item.toggle_reverse", "item.rename", "item.set_timebase", crate::properties::PROPERTIES],
             &[
                 "item.set_stretch",
                 "item.toggle_varispeed",
@@ -211,7 +211,7 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     (
         "View",
         &[
-            &["view.toggle_mixer", "view.toggle_editor"],
+            &["view.toggle_mixer", "view.toggle_editor", crate::commands::MIXER_SHOWS],
             &["view.zoom_in", "view.zoom_out", "view.zoom_tracks_in", "view.zoom_tracks_out"],
             &[
                 "tool.select",

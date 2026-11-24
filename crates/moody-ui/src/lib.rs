@@ -44,6 +44,7 @@ mod plugins;
 mod pointer;
 mod presets;
 mod projects;
+mod properties;
 mod relink;
 mod render;
 mod scroll;
