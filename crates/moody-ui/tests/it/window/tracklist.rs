@@ -2,7 +2,7 @@
 //! row, the sets as chips (the design page's `hiding`).
 
 use crate::rig::*;
-use eframe::egui::Key;
+use eframe::egui::{Event, Key};
 use moody_model::TrackId;
 use moody_ui::TrackListChip;
 use serde_json::json;
@@ -194,4 +194,68 @@ fn the_track_list_is_kept_with_the_view() {
     drop(rig);
     let reopened = Rig::open("track-list-kept", vec![store.dir().to_path_buf()]);
     assert!(reopened.app.track_list_layout().is_some());
+}
+
+#[test]
+fn the_filter_narrows_the_rows_and_has_the_keys_while_it_is_typed_in() {
+    let mut rig = tree("track-list-filter");
+    let ids = rig.track_ids();
+    rig.key(Key::T, CTRL);
+    let rows = |rig: &Rig| layout(rig).rows.iter().map(|row| row.track).collect::<Vec<_>>();
+    assert_eq!(rig.texts_in(layout(&rig).filter), ["Filter tracks"]);
+
+    // A press in the field gives it the keys: what is typed narrows the rows to the tracks
+    // whose name has it, with the folders above them, whatever the case.
+    rig.click(layout(&rig).filter.center(), NONE);
+    rig.text("FILTER-C");
+    assert_eq!(rig.app.track_list_filter(), ("FILTER-C", true));
+    assert_eq!(rows(&rig), [ids[0], ids[2]], "c, and the folder a above it");
+    assert_eq!(rig.texts_in(layout(&rig).title), ["Tracks", "4 tracks"], "the title counts them all");
+
+    // No key binding runs meanwhile: a tool's digit, space and a letter type.
+    let tool = rig.app.tool();
+    for (key, text) in [(Key::Num2, "2"), (Key::Space, " "), (Key::I, "i")] {
+        rig.frame(
+            vec![
+                Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers: NONE },
+                Event::Text(text.into()),
+            ],
+            NONE,
+        );
+        let release = Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers: NONE };
+        rig.frame(vec![release], NONE);
+    }
+    assert_eq!(rig.app.tool(), tool);
+    assert!(!rig.app.playing());
+    assert!(rig.app.track_list_layout().is_some(), "I typed, and did not show the inspector");
+    assert_eq!(rig.app.track_list_filter().0, "FILTER-C2 i");
+    assert!(rows(&rig).is_empty());
+    assert_eq!(rig.texts_in(layout(&rig).rect).last().unwrap(), "No track's name has “FILTER-C2 i”");
+    for _ in 0..3 {
+        rig.key(Key::Backspace, NONE);
+    }
+
+    // Return leaves it keeping the text; the keys are the window's again.
+    rig.key(Key::Enter, NONE);
+    assert_eq!(rig.app.track_list_filter(), ("FILTER-C", false));
+    assert_eq!(rows(&rig), [ids[0], ids[2]]);
+    rig.key(Key::Num2, NONE);
+    assert_ne!(rig.app.tool(), tool, "2 picks a tool again");
+    rig.key(Key::Num1, NONE);
+
+    // A press elsewhere leaves it keeping the text too; Escape empties it and leaves it.
+    rig.click(layout(&rig).filter.center(), NONE);
+    rig.click(rig.head(0).name.center(), NONE);
+    assert_eq!(rig.app.track_list_filter(), ("FILTER-C", false));
+    rig.click(layout(&rig).filter.center(), NONE);
+    rig.key(Key::Escape, NONE);
+    assert_eq!(rig.app.track_list_filter(), ("", false));
+    assert_eq!(rows(&rig).len(), 4);
+    assert_eq!(rig.selected_track_ids(), [ids[0]], "Escape left the selection alone");
+
+    // Closing the list while it has the keys gives them back.
+    rig.click(layout(&rig).filter.center(), NONE);
+    rig.click(rig.app.layout().track_list_button.center(), NONE);
+    assert!(rig.app.track_list_layout().is_none());
+    assert!(!rig.app.track_list_filter().1);
 }

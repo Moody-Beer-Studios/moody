@@ -6,6 +6,7 @@
 //! show it in place of the inspector, or close the zone.
 
 use crate::app::App;
+use crate::field::TextField;
 use crate::gestures::Kind;
 use crate::gestures::tracklist as places;
 use crate::pointer::Part;
@@ -29,6 +30,7 @@ const PAD: f32 = 8.0;
 const INDENT: f32 = 14.0;
 const EYE: egui::Vec2 = vec2(22.0, 20.0);
 const CHIP_FONT: f32 = 11.0;
+const FIELD_H: f32 = 24.0;
 
 pub(crate) struct TrackList {
     /// Where the zone was drawn last frame.
@@ -37,11 +39,23 @@ pub(crate) struct TrackList {
     hover: Option<Pos2>,
     /// How wide each chip's text was drawn, by its text: the layout has no fonts to ask.
     widths: Vec<(String, f32)>,
+    /// What the rows are narrowed to: the tracks whose name has it, and the folders above
+    /// them. Not kept with the view.
+    pub(crate) filter: TextField,
+    /// The filter has the window's keys.
+    pub(crate) filtering: bool,
 }
 
 impl Default for TrackList {
     fn default() -> Self {
-        TrackList { rect: Rect::NOTHING, scroll: 0.0, hover: None, widths: Vec::new() }
+        TrackList {
+            rect: Rect::NOTHING,
+            scroll: 0.0,
+            hover: None,
+            widths: Vec::new(),
+            filter: TextField::default(),
+            filtering: false,
+        }
     }
 }
 
@@ -76,9 +90,12 @@ pub struct TrackListLayout {
     pub title: Rect,
     /// The chips with the text each says.
     pub chips: Vec<(TrackListChip, String, Rect)>,
+    /// The field that narrows the rows to the tracks whose name has what is typed.
+    pub filter: Rect,
     /// The line over the rows: "Track", and the eye's column.
     pub heading: Rect,
-    /// A row for every track of the project, in the order of the tree.
+    /// A row for every track of the project, in the order of the tree; while the filter
+    /// has text, for those whose name has it and the folders above them.
     pub rows: Vec<TrackListRow>,
     /// Where what it shows ends, unscrolled: more than the zone's height when it scrolls.
     pub height: f32,
@@ -136,18 +153,25 @@ impl App {
             chips.push((chip, text, Rect::from_min_size(pos2(x, y), vec2(w, CHIP_H))));
             x += w + CHIP_GAP;
         }
-        let heading = Rect::from_min_size(pos2(rect.left(), y + CHIP_H + PAD), vec2(rect.width(), HEAD_H));
+        let filter = Rect::from_min_max(pos2(left, y + CHIP_H + PAD), pos2(right, y + CHIP_H + PAD + FIELD_H));
+        let heading = Rect::from_min_size(pos2(rect.left(), filter.bottom() + PAD), vec2(rect.width(), HEAD_H));
         let project = self.session.project();
         let out: BTreeSet<TrackId> = self.session.view().hidden_tracks(project).iter().map(|t| t.id).collect();
         let mut y = heading.bottom();
         let mut rows = Vec::new();
-        for (track, depth) in project.tracks_flat() {
+        let flat = project.tracks_flat();
+        let kept = filtered(&flat, self.track_list.filter.text());
+        for (track, depth) in flat.into_iter().zip(kept).filter(|(_, kept)| *kept).map(|(t, _)| t) {
             let row = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), ROW_H));
             let eye = Rect::from_center_size(pos2(right - EYE.x * 0.5, row.center().y), EYE);
             rows.push(TrackListRow { track: track.id, rect: row, eye, depth, shown: !out.contains(&track.id) });
             y += ROW_H;
         }
-        Some(TrackListLayout { rect, title, chips, heading, rows, height: y + PAD - top })
+        // Room to say that nothing has the filter's text.
+        if rows.is_empty() && !self.track_list.filter.is_empty() {
+            y += ROW_H;
+        }
+        Some(TrackListLayout { rect, title, chips, filter, heading, rows, height: y + PAD - top })
     }
 
     /// The left zone, while the track list is shown: takes its pointer and draws it.
@@ -173,6 +197,10 @@ impl App {
         let most = self.track_list_layout().map_or(0.0, |l| (l.height - rect.height()).max(0.0));
         self.track_list.scroll = self.track_list.scroll.min(most);
         let Some(layout) = self.track_list_layout() else { return };
+        // A press anywhere but in the filter leaves it, keeping what was typed.
+        if pointer.pressed && self.track_list.filtering && !pointer.press().is_some_and(|p| layout.filter.contains(p)) {
+            self.track_list.filtering = false;
+        }
         if let Some(p) = pointer.press() {
             self.track_list_press(&layout, p, pointer.mods);
         }
@@ -206,6 +234,9 @@ impl App {
                     }
                 }
             }
+        } else if layout.filter.contains(p) {
+            self.did(places::FILTER, Kind::Click);
+            self.track_list.filtering = true;
         } else if let Some(n) = layout.rows.iter().position(|row| row.rect.contains(p)) {
             self.press_row(layout, n, mods);
         } else {
@@ -241,6 +272,37 @@ impl App {
         }
     }
 
+    /// While the filter has the keys, all typing goes to it and no key binding runs:
+    /// Return leaves it keeping the text, Escape empties it and leaves it.
+    pub(crate) fn track_list_filter_input(&mut self, events: &[egui::Event]) {
+        for event in events {
+            match event {
+                egui::Event::Text(text) | egui::Event::Paste(text) => {
+                    self.track_list.filter.insert(text);
+                    self.track_list.scroll = 0.0;
+                }
+                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => match physical_key.unwrap_or(*key) {
+                    egui::Key::Enter => self.track_list.filtering = false,
+                    egui::Key::Escape => {
+                        self.track_list.filter = TextField::default();
+                        self.track_list.filtering = false;
+                    }
+                    key => {
+                        if self.track_list.filter.key(key, *modifiers) {
+                            self.track_list.scroll = 0.0;
+                        }
+                    }
+                },
+                _ => {}
+            }
+        }
+    }
+
+    /// What the track list's filter holds, and whether it has the keys.
+    pub fn track_list_filter(&self) -> (&str, bool) {
+        (self.track_list.filter.text(), self.track_list.filtering)
+    }
+
     fn draw_track_list(&self, ui: &egui::Ui, layout: &TrackListLayout) {
         let t = &self.theme;
         let rect = layout.rect;
@@ -252,8 +314,9 @@ impl App {
         let project = self.session.project();
         let mid = layout.title.center().y;
         painter.text(pos2(rect.left() + 10.0, mid), Align2::LEFT_CENTER, "Tracks", FontId::proportional(14.0), t.text);
-        let hidden = layout.rows.iter().filter(|row| !row.shown).count();
-        let count = match (layout.rows.len(), hidden) {
+        // Of all tracks, whatever the filter leaves.
+        let hidden = self.session.view().hidden_tracks(project).len();
+        let count = match (project.tracks_flat().len(), hidden) {
             (1, 0) => "1 track".to_string(),
             (n, 0) => format!("{n} tracks"),
             (n, h) => format!("{n} tracks · {h} hidden"),
@@ -272,6 +335,19 @@ impl App {
             let room = r.width() - 12.0;
             let galley = crate::scroll::fitted(&painter, text, FontId::proportional(CHIP_FONT), ink, room);
             painter.galley(r.center() - galley.size() * 0.5, galley, ink);
+        }
+        // The filter: the accent's outline and a caret while it has the keys.
+        let (field, typing) = (layout.filter, self.track_list.filtering);
+        painter.rect_filled(field, 4.0, t.bg);
+        painter.rect_stroke(field, 4.0, Stroke::new(1.0, if typing { t.accent } else { t.line }), egui::StrokeKind::Inside);
+        let at = pos2(field.left() + 8.0, field.center().y);
+        let font = FontId::proportional(12.0);
+        if self.track_list.filter.is_empty() && !typing {
+            painter.text(at, Align2::LEFT_CENTER, "Filter tracks", font.clone(), t.faint);
+        } else {
+            let caret = if typing { t.accent } else { egui::Color32::TRANSPARENT };
+            let clip = painter.with_clip_rect(field.shrink(1.0).intersect(rect));
+            self.track_list.filter.paint(&clip, at, font.clone(), t.text, caret, t.selection());
         }
         // The heading over the rows, with the eye's column.
         let head = layout.heading;
@@ -305,7 +381,36 @@ impl App {
             let (icon, ink) = if row.shown { (Icon::Eye, t.dim) } else { (Icon::EyeOff, t.faint) };
             icon.draw(&painter, row.eye.center(), 14.0, ink);
         }
+        if layout.rows.is_empty() && !self.track_list.filter.is_empty() {
+            let at = pos2(rect.left() + 10.0, head.bottom() + ROW_H * 0.5);
+            let says = format!("No track's name has “{}”", self.track_list.filter.text());
+            let galley = crate::scroll::fitted(&painter, &says, FontId::proportional(12.0), t.faint, rect.width() - 20.0);
+            painter.galley(pos2(at.x, at.y - galley.size().y * 0.5), galley, t.faint);
+        }
         let bottom = layout.title.top() + layout.height;
         painter.hline(rect.x_range(), bottom, Stroke::new(1.0, t.line));
     }
+}
+
+/// Which of the tracks in the tree's order (`flat`, with their depths) a filter keeps: those
+/// whose name has it, whatever the case, and the folders above them, so the tree still reads.
+fn filtered(flat: &[(&moody_model::Track, usize)], filter: &str) -> Vec<bool> {
+    let filter = filter.trim().to_lowercase();
+    if filter.is_empty() {
+        return vec![true; flat.len()];
+    }
+    let mut kept = vec![false; flat.len()];
+    // The folders above the track at hand, by index.
+    let mut above: Vec<usize> = Vec::new();
+    for (n, (track, depth)) in flat.iter().enumerate() {
+        above.truncate(*depth);
+        if track.props.name.to_lowercase().contains(&filter) {
+            kept[n] = true;
+            for folder in &above {
+                kept[*folder] = true;
+            }
+        }
+        above.push(n);
+    }
+    kept
 }

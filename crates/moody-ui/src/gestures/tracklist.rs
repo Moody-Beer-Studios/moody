@@ -15,10 +15,11 @@ pub(crate) const SET: Place = Place(L, "Chip of a visibility set");
 pub(crate) const SAVE: Place = Place(L, "The chip + that saves a set");
 pub(crate) const ROW: Place = Place(L, "A shown track's row");
 pub(crate) const HIDDEN_ROW: Place = Place(L, "A hidden track's row");
+pub(crate) const FILTER: Place = Place(L, "Filter field");
 pub(crate) const REST: Place = Place(L, "Track list elsewhere");
 pub(crate) const ANYWHERE: Place = Place(L, "Anywhere in the track list");
 
-const PLACES: &[Place] = &[EYE, ROW, HIDDEN_ROW, ALL, SET, SAVE, REST];
+const PLACES: &[Place] = &[EYE, ROW, HIDDEN_ROW, FILTER, ALL, SET, SAVE, REST];
 
 pub(crate) const LINES: &[Gesture] = &[
     on(
@@ -47,6 +48,8 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[ROW], Click, ANY, Keys::held(CMD).free(SHIFT | ALT), "Toggles that track in the selection of tracks, at the press, and makes it the anchor."),
     on(&[ROW], Click, ANY, Keys::held(SHIFT).free(ALT), "Adds the shown tracks from the anchor (the track last clicked plain or with ⌘, here or on a header) to this one, in the order of the list, to the selection, at the press."),
     nothing(&[HIDDEN_ROW], Click, ANY, Keys::ANY, "a track out of sight cannot be selected, as nothing out of sight can: its eye brings it back"),
+    on(&[FILTER], Click, ANY, Keys::ANY, "On the press: the window's keys go to the filter, which narrows the rows to the tracks whose name has what is typed, and the folders above them. No key binding runs meanwhile: letters, digits and space type. Return leaves it keeping the text, Escape empties it and leaves it, and a press anywhere else leaves it keeping the text.")
+        .when("The text stays while the list is open, and is not kept with the view"),
     nothing(&[REST], Click, ANY, Keys::ANY, "the title and the heading only say"),
     on(&[ANYWHERE], Wheel, ANY, Keys::ANY, "Scrolls the list by points, when it is taller than the zone.")
         .when("Not while the palette, the settings window or a menu is open"),

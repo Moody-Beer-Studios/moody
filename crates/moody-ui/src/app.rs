@@ -2253,6 +2253,10 @@ impl App {
             self.held.clear();
             self.tool_down = None;
             self.context_input(&events);
+        } else if self.track_list.filtering {
+            self.held.clear();
+            self.tool_down = None;
+            self.track_list_filter_input(&events);
         } else {
             let mut run = Vec::new();
             // The window turns ⌘X, ⌘C and ⌘V into clipboard events (egui-winit), sending ⌘V

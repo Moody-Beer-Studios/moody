@@ -138,6 +138,8 @@ impl App {
     pub(crate) fn toggle_left(&mut self, what: Left) {
         self.inspector.shows = (self.inspector.shows != Some(what)).then_some(what);
         self.inspector.scroll = 0.0;
+        // A filter out of sight takes no more typing.
+        self.track_list.filtering = false;
     }
 
     /// The left zone, while the inspector is open: takes its pointer and draws it.
