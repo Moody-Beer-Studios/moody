@@ -17,6 +17,7 @@ pub(crate) const ARM: Place = Place(Z, "Arm button");
 pub(crate) const INPUT: Place = Place(Z, "Input label");
 pub(crate) const FREEZE: Place = Place(Z, "Freeze button");
 pub(crate) const INSTRUMENT: Place = Place(Z, "Instrument button");
+pub(crate) const FX_CHIP: Place = Place(Z, "Fx chip");
 pub(crate) const PAN: Place = Place(Z, "Pan bar");
 pub(crate) const FORMAT: Place = Place(Z, "Channel format sign");
 pub(crate) const AUTO_MODE: Place = Place(Z, "Automation mode");
@@ -29,9 +30,9 @@ pub(crate) const INPUT_BESIDE: Place = Place(Z, "Beside the open input menu");
 /// What a drag moves the track by.
 const BODY: &[Place] = &[BACKGROUND, NAME];
 /// What acts at the press and is not dragged.
-const BUTTONS: &[Place] = &[AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FORMAT, AUTO_MODE];
+const BUTTONS: &[Place] = &[AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FX_CHIP, FORMAT, AUTO_MODE];
 /// Where `⌘` and `⇧` work on the selection of tracks. A `⌃`-press alone reaches no header (`overlays::CTRL_PRESS`).
-const SELECTS: &[Place] = &[BACKGROUND, NAME, AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FORMAT, AUTO_MODE];
+const SELECTS: &[Place] = &[BACKGROUND, NAME, AS_ONE, MUTE, SOLO, ARM, INPUT, FREEZE, INSTRUMENT, FX_CHIP, FORMAT, AUTO_MODE];
 
 const ANY: Tools = Tools::ANY;
 /// No `⌘` and no `⇧`.
@@ -62,6 +63,8 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Line 2, in a row at least 46 points high"),
     on(&[INSTRUMENT], Click, ANY, PLAIN, "Opens the window of that track's instrument plug-in; an unselected track becomes the selection first.")
         .when("Line 2, on a track with an instrument plug-in"),
+    on(&[FX_CHIP], Click, ANY, PLAIN, "Opens the list of that track's fx under the chip, or closes it when it is that track's that is open; an unselected track becomes the selection first.")
+        .when("Line 2, after the instrument; not on a click track. It counts the chain, and says + while it is empty"),
     on(&[FORMAT], Click, ANY, PLAIN, "Switches the selected tracks between mono and stereo, to the opposite of this track's format; an unselected track becomes the selection first.")
         .when("Line 2; left out first where the line is too short"),
     on(&[AUTO_MODE], Click, ANY, PLAIN, "Steps the automation mode of the selected tracks on to the one after this track's: off, read, touch, latch; an unselected track becomes the selection first.")

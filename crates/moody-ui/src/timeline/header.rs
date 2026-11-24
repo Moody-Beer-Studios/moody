@@ -58,6 +58,9 @@ pub struct HeaderLayout {
     pub freeze: Option<Rect>,
     /// On a track with an instrument plug-in: opens the instrument's window.
     pub instrument: Option<Rect>,
+    /// The chip that counts the track's fx and opens their list (`fxlist.rs`); none on a
+    /// click track.
+    pub fx: Option<Rect>,
     /// The pan, as on the mixer strip in small: dragged sideways, a double click centres it.
     pub pan: Option<Rect>,
     /// The channel format as a sign, one circle or two; a click switches it.
@@ -79,6 +82,7 @@ impl HeaderLayout {
             (self.pan, headers::PAN),
             (self.freeze, headers::FREEZE),
             (self.instrument, headers::INSTRUMENT),
+            (self.fx, headers::FX_CHIP),
             (self.as_one, headers::AS_ONE),
             (mute, headers::MUTE),
             (solo, headers::SOLO),
@@ -99,6 +103,11 @@ const BUTTON: egui::Vec2 = egui::vec2(18.0, 16.0);
 const INPUT_W: f32 = 44.0;
 /// The pan's bar: as wide as leaves the format and the automation mode their room after it.
 const PAN_W: f32 = 20.0;
+/// Not an action: the chip's press opens the list of the track's fx.
+const FX_LIST: &str = "the fx list";
+/// The fx chip: "fx" and how many. As wide as leaves the pan and the format their room
+/// after it in a header of a track at the top of the tree.
+const FX_W: f32 = 20.0;
 /// How far the pointer goes from hard left to hard right: the length of the groove on a
 /// mixer strip, so that the pan moves under the hand as it does there.
 const PAN_TRAVEL: f32 = 52.0;
@@ -156,6 +165,7 @@ fn header_layout(
         input: None,
         freeze: None,
         instrument: None,
+        fx: None,
         pan: None,
         format: None,
         automation: None,
@@ -185,10 +195,19 @@ fn header_layout(
     if instrument {
         layout.instrument = place(BUTTON.x);
     }
-    // Then the pan, the format and the automation mode. Where they do not all fit, the
-    // format, which is set once (and is in the Track menu), goes first; then the pan, which
-    // the mixer has too; the mode, used while playing, stays longest.
+    // Then the fx chip, the pan, the format and the automation mode. Where they do not all
+    // fit, the format, which is set once (and is in the Track menu), goes first; then the
+    // chip, whose list the mixer has too; then the pan; the mode, used while playing, stays
+    // longest.
     let fits = |widths: &[f32]| x.get() + widths.iter().map(|w| w + 4.0).sum::<f32>() - 4.0 <= end;
+    let mode: &[f32] = if autos { &[AUTO_W] } else { &[] };
+    let all = |first: &[f32]| fits(&[first, mode].concat());
+    // The chip goes before the pan does; where the pan has no room anyway, the chip takes
+    // what is left before the mode.
+    // A click track keeps its room empty, as the input's.
+    if all(&[FX_W, PAN_W]) || (!all(&[PAN_W]) && all(&[FX_W])) {
+        layout.fx = place(FX_W).filter(|_| records);
+    }
     let (pan, format) = match autos {
         true => (fits(&[PAN_W, AUTO_W]), fits(&[PAN_W, FORMAT_W, AUTO_W])),
         false => (true, fits(&[PAN_W, FORMAT_W])),
@@ -504,6 +523,7 @@ impl App {
         let buttons = [
             (head.freeze, "track.toggle_freeze"),
             (head.instrument, "track.open_instrument"),
+            (head.fx, FX_LIST),
             (head.as_one, "track.toggle_edit_as_one"),
             (mute, "track.toggle_mute"),
             (solo, "track.toggle_solo"),
@@ -544,6 +564,7 @@ impl App {
             Some("track.open_instrument") if plain => {
                 self.run_command("track.open_instrument", json!({ "track": track.to_string() }))
             }
+            Some(FX_LIST) if plain => self.toggle_fx_list(track, head.fx.unwrap_or(Rect::NOTHING)),
             Some("automation.set_mode") if plain => {
                 let mode = self.session.project().track(track).map_or(AutoMode::Read, |t| t.automation.mode.next());
                 self.act("automation.set_mode", json!({ "mode": mode.name() }));
@@ -747,6 +768,19 @@ impl App {
         }
         if let Some(button) = layout.instrument {
             self.draw_instrument_button(head_clip, button, track.id, quiet);
+        }
+        if let Some(chip) = layout.fx {
+            // The instrument has its own button: the chip counts what comes after it.
+            let instrument = self.instrument_of(track.id);
+            let count = props.fx.iter().filter(|slot| Some(slot.id) != instrument).count();
+            let ink = match (self.fx_list_of() == Some(track.id), count) {
+                (true, _) => self.theme.accent,
+                (false, 0) => self.theme.faint,
+                (false, _) => self.theme.dim,
+            };
+            let text = if count == 0 { "fx+".to_string() } else { format!("fx{count}") };
+            head_clip.rect_filled(chip, 3.0, quiet);
+            head_clip.text(chip.center(), Align2::CENTER_CENTER, text, small.clone(), ink);
         }
         if let Some(pan) = layout.pan {
             self.draw_pan(d, pan, track);

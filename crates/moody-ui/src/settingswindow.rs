@@ -309,6 +309,7 @@ impl App {
         self.session.commit_preview();
         self.press = Press::None;
         self.input_menu = None;
+        self.close_fx_list();
         self.context = None;
         self.palette = None;
         self.engine.refresh_devices();

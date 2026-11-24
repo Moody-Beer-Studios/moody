@@ -103,7 +103,7 @@ fn a_click_track_header_has_no_record_arm_or_input_and_its_place_does_nothing() 
     assert!(click.arm.is_none() && click.input.is_none());
     let header = |rig: &Rig, row| rig.row_rect(row).with_max_x(rig.app.layout().lanes.left());
     assert_eq!(rig.texts_in(header(&rig, 0)), ["Click", "M", "S", "F"]);
-    assert_eq!(rig.texts_in(header(&rig, 1)), ["click-header-one", "M", "S", "R", "in 1", "F"]);
+    assert_eq!(rig.texts_in(header(&rig, 1)), ["click-header-one", "M", "S", "R", "in 1", "F", "fx+"]);
     // What it keeps lines up with the other tracks.
     let xs = |r: Option<egui::Rect>| r.map(|r| (r.left(), r.right()));
     for n in 0..2 {

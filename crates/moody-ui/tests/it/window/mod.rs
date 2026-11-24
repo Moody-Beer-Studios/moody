@@ -14,6 +14,7 @@ use crate::rig::*;
 mod arrangements;
 mod automation;
 mod flatten;
+mod fxlist;
 mod groups;
 mod items;
 mod lanes;

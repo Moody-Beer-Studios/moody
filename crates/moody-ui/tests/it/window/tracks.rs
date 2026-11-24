@@ -17,9 +17,9 @@ fn a_long_track_name_is_drawn_in_full_at_the_default_height() {
     let name = name.expect("the name is drawn");
     assert!(!name.galley.elided, "the name is cut short");
     assert!(name.visual_bounding_rect().right() <= head.buttons.unwrap()[0].left());
-    // Under it, the second line: the input, the freeze button and the channel format.
+    // Under it, the second line: the input, the freeze button, the fx chip and the channel format.
     let line = egui::Rect::from_min_max(head.input.unwrap().min, head.format.unwrap().max);
-    assert_eq!(rig.texts_in(line), ["in 1", "F"]);
+    assert_eq!(rig.texts_in(line), ["in 1", "F", "fx+"]);
     assert!(line.top() > name.visual_bounding_rect().bottom());
 }
 

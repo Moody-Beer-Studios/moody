@@ -76,6 +76,12 @@ pub(crate) const SET_LIST_OPEN: Place = Place(S, "Anywhere while a list is open"
 pub(crate) const PROPS_USED: Place = Place(Zone::Properties, "The line Used by of a file");
 pub(crate) const PROPS_REST: Place = Place(Zone::Properties, "Properties window elsewhere");
 
+// The list of a track's fx that its header's chip opens.
+pub(crate) const FXLIST_DOT: Place = Place(Zone::FxList, "Dot before an fx");
+pub(crate) const FXLIST_NAME: Place = Place(Zone::FxList, "Line of an fx or of the instrument");
+pub(crate) const FXLIST_ADD: Place = Place(Zone::FxList, "The line Add fx");
+pub(crate) const FXLIST_REST: Place = Place(Zone::FxList, "Fx list elsewhere");
+
 // The window.
 pub(crate) const MENU_BAR: Place = Place(Zone::Window, "Menu bar of the system");
 
@@ -101,6 +107,10 @@ const ACTED: &[Place] = &[
     SET_BESIDE,
     PROPS_USED,
     PROPS_REST,
+    FXLIST_DOT,
+    FXLIST_NAME,
+    FXLIST_ADD,
+    FXLIST_REST,
 ];
 /// The left button only is read there.
 const LEFT_ONLY: &[Place] = &[
@@ -131,6 +141,10 @@ const LEFT_ONLY: &[Place] = &[
     SET_BESIDE,
     PROPS_USED,
     PROPS_REST,
+    FXLIST_DOT,
+    FXLIST_NAME,
+    FXLIST_ADD,
+    FXLIST_REST,
 ];
 
 pub(crate) const LINES: &[Gesture] = &[
@@ -207,6 +221,12 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[SET_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the lines by points, wherever the pointer is.")
         .when("No list of choices is open"),
     on(&[SET_LIST_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the open list in place of the lines, wherever the pointer is."),
+    // The header's fx list.
+    on(&[FXLIST_DOT], Click, ANY, Keys::ANY, "Bypasses that fx, or has it work again. On the press; the list stays open.")
+        .when("Full while the fx works, a ring while it is bypassed. The instrument's dot is the same"),
+    on(&[FXLIST_NAME], Click, ANY, Keys::ANY, "Opens that fx's window, a built-in's inside the main window and a plug-in's own editor, and closes the list. On the press."),
+    on(&[FXLIST_ADD], Click, ANY, Keys::ANY, "Asks for an fx in the palette, which is added at the end of the track's chain, and closes the list. On the press."),
+    nothing(&[FXLIST_REST], Click, ANY, Keys::ANY, "the heading and the margins only say; the press stays the list's. A press beside the list closes it and goes to what it lands on"),
     // The Properties window.
     on(&[PROPS_USED], Click, ANY, Keys::ANY, "Selects the items that play the file and puts the playhead on the first. On the press."),
     nothing(&[PROPS_REST], Click, ANY, Keys::ANY, "the lines only say; the press stays the window's, so nothing under it reacts, and its title moves it and its cross closes it as any window's do"),

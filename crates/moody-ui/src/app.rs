@@ -525,6 +525,8 @@ pub struct App {
     status: egui::Rect,
     /// Whether the Properties window is open, and where it was drawn (`properties.rs`).
     pub(crate) properties: crate::properties::Properties,
+    /// The list of a track's fx that its header's chip opens (`fxlist.rs`).
+    pub(crate) fx_list: crate::fxlist::FxList,
     /// The mixer and the Editor in windows of their own (`panelwindow.rs`).
     pub(crate) out: crate::panelwindow::Outs,
     /// Where the top bar was drawn last frame.
@@ -603,6 +605,7 @@ impl App {
             lower: None,
             lower_h: LOWER_H,
             out: Default::default(),
+            fx_list: Default::default(),
             zone: Default::default(),
             mixer: Mixer::default(),
             render: Default::default(),
@@ -2161,7 +2164,7 @@ impl App {
         if self.hand.holding() {
             self.does(crate::gestures::Kind::Escape);
         }
-        if self.input_menu.take().is_some() || self.cancel_section_drag() {
+        if self.close_fx_list() || self.input_menu.take().is_some() || self.cancel_section_drag() {
         } else if self.session.previewing() {
             // The range a drag of automation moved goes back with it.
             if let Press::AutoRange { from, .. } = self.press {
@@ -3224,6 +3227,7 @@ impl App {
         self.panel_windows_begin(ctx);
         self.keys(ctx);
         self.panel_windows_after_keys(ctx);
+        self.fx_list_pointer();
         self.properties_pointer();
         self.fx_windows_pointer(ctx);
         if self.shuttle != 0.0 || self.frames < 3 {
@@ -3251,6 +3255,7 @@ impl App {
         }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(self.theme.bg)).show(ui, |ui| self.timeline(ui));
         self.fx_windows_ui(ctx);
+        self.fx_list_ui(ctx);
         self.palette_ui(ctx);
         self.settings_ui(ctx);
         self.properties_ui(ctx);
