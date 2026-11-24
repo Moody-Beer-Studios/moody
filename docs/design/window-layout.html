@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 42 on 2026-11-24.
+  Exported from Version 43 on 2026-11-24.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -324,6 +324,7 @@ td.k { white-space: nowrap; }
 .sets .chip.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
 .tfilter { margin: 8px 10px 0; height: 24px; width: calc(100% - 20px); box-sizing: border-box; border-radius: 5px; border: 1px solid var(--line); background: var(--groove); color: var(--text); font: 12px var(--f-ui); padding: 0 8px; }
 
+.b.cbtn { position: relative; } .b.cbtn .cnewdot { position: absolute; right: 3px; top: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--armed); }
 /* status line */
 .status { height: 26px; flex: none; display: flex; align-items: center; gap: 0; border-top: 1px solid var(--line); background: var(--panel); font-size: 11px; color: var(--dim); padding: 0 4px; }
 .status .msg { flex: 1; min-width: 0; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: flex; gap: 8px; align-items: center; }
@@ -804,7 +805,7 @@ td.k { white-space: nowrap; }
         <div class="grid2">
           <div class="card"><h3>Left: the left zone, then tools</h3><p>Inspector and track list first, at the edge above the zone they open. Then nine icons in one segmented control, the current one lit. The number key is in the tooltip. Holding a number still borrows a tool for as long as it is held.</p></div>
           <div class="card"><h3>Centre: transport</h3><p>Previous and next section, stop, play, record. Then loop and pre-roll as toggles. Then the position, tempo and signature, and the click.</p></div>
-          <div class="card"><h3>Right: snap and the palette</h3><p>Snap, and a search icon that opens the palette, its key in the tooltip as every button's is. A field here would promise typing that only happens in the palette. The panels' buttons (mixer, editor) are at the left end of the status line, under the lower zone they fill. Each button sits beside its zone.</p></div>
+          <div class="card"><h3>Right: snap, comments and the palette</h3><p>Snap, the comments' switch, and a search icon that opens the palette, its key in the tooltip as every button's is. A field here would promise typing that only happens in the palette. The panels' buttons (mixer, editor) are at the left end of the status line, under the lower zone they fill. Each button sits beside its zone.</p></div>
         </div>
         <ul>
           <li><b>Play</b> is lit in the accent while playing (red stays for recording); a second click does what <kbd>Space</kbd> does. <b>Stop</b> does what <kbd>Enter</kbd> does; clicked when already stopped it goes to the start.</li>
@@ -814,12 +815,13 @@ td.k { white-space: nowrap; }
           <li><b>Tempo</b> keeps what is built: a press is a tap. It is typed in the Tempo lane or the palette, never dragged, so no tap is taken for a drag. A double click on the <b>signature</b> types it. With a tempo map both show the value at the playhead.</li>
           <li><b>Click</b> is a metronome toggle (<kbd>C</kbd>). Its menu opens the click's bars in the Editor. There is no count-in: pre-roll plays the click before the take (<a href="#recording">Recording</a>).</li>
           <li><b>Snap</b> is the snap toggle, with the grid it snaps to now beside it, which follows the zoom. <kbd>⌘</kbd> held in a drag does the opposite of the button: with snap on it suspends it, and with snap off it snaps, to the grid and to whatever else snap would catch (other edges, shown transients). <span class="tag new">proposal</span> As built, <kbd>⌘</kbd> only suspends snap, so with the button off it does nothing.</li>
+          <li><b>Comments</b> is <i>Show or hide comments</i> (<a href="#comments">Comments</a>) as a button: lit while the pins and the Comments lane are shown, and one click takes them all away or brings them back. A red dot on it says somebody else wrote since you last looked, also while they are hidden. It does not open the list: that is <kbd>⌘5</kbd> and the piece in the status line. <span class="tag new">proposal</span></li>
           <li><b>Left out:</b> the key, undo and redo, add marker, and a DSP load meter. Logic and Cubase let these move to the top bar; here each is a key or a line in the palette, and the load is in the status line.</li>
         </ul>
         <h3>Sizes, and what gives way</h3>
         <ul>
           <li>The bar is 46 points high. Buttons are 24 square, the tools one segmented control of nine. The position is 250 × 36 and never changes width. The three parts are a grid of <code>1fr auto 1fr</code>, so the centre is the window's centre.</li>
-          <li><b>As the window narrows,</b> in this order: the gaps between groups close; snap loses the grid's text and keeps its toggle; the arrangement's chip shows only <i>2 of 5</i>; the palette's icon goes (<kbd>⌘K</kbd> stays); the nine tools become the current tool with a menu of the nine.</li>
+          <li><b>As the window narrows,</b> in this order: the gaps between groups close; snap loses the grid's text and keeps its toggle; the arrangement's chip shows only <i>2 of 5</i>; the comments' button goes; the palette's icon goes (<kbd>⌘K</kbd> stays); the nine tools become the current tool with a menu of the nine.</li>
           <li><b>The centre is never clipped.</b> The window's least size is what that leaves: 960 × 600.</li>
         </ul>
         <h3>As built</h3>
@@ -1543,7 +1545,7 @@ td.k { white-space: nowrap; }
           <li><b>The Comments lane</b> is a global lane like Sections and Tempo, 20 points high, shown and hidden as they are. It holds the comments on a bar and on a stretch. A double click in it adds one there. The ruler itself is full: its upper half sets the playhead and its lower half draws the range.</li>
           <li><b>The open conversation shows its place:</b> a line down the lanes for a bar, a pale wash for a stretch, the outline round its items.</li>
           <li><b>A resolved conversation has no pin,</b> unless the list is showing the resolved ones; then it is pale.</li>
-          <li><b><i>Show or hide comments</i></b> takes every pin and the lane away, for recording and for showing the song to someone. Comments are never rendered and never part of a file that leaves the project.</li>
+          <li><b><i>Show or hide comments</i></b> takes every pin and the lane away, for recording and for showing the song to someone. It is a button in the top bar, beside snap (<a href="#top">Top bar</a>), lit while they are shown. Comments are never rendered and never part of a file that leaves the project.</li>
         </ul>
 
         <h3>The conversation</h3>
@@ -1581,7 +1583,7 @@ td.k { white-space: nowrap; }
           <li><b>A row</b> says what the conversation is on and where, the first message, then how many replies there are and who wrote last. <i>new</i> marks one somebody else wrote in since you opened it.</li>
           <li><b>They lie in the order of the song:</b> the song's own first, then the tracks', then by bar.</li>
           <li><b>A click on a row goes there:</b> the playhead moves to it, the thing is selected, the view scrolls to it, a hidden Comments lane comes back, and the conversation opens at its pin.</li>
-          <li><b>At the foot:</b> <i>Add comment</i>, <i>On the song</i>, and <i>Pins</i>, which is <i>Show or hide comments</i>.</li>
+          <li><b>At the foot:</b> <i>Add comment</i>, <i>On the song</i>, and <i>Pins</i>, which is <i>Show or hide comments</i>, the same switch as the top bar's button.</li>
           <li><b>In the status line</b> a piece says <i>2 new</i> when others have written since you last looked, and a click opens the window. With the pins it is the comments' only trace in the main window.</li>
           <li><b><i>Next comment</i> and <i>Previous comment</i></b> step the playhead through the open ones and open each. They have no keys yet.</li>
         </ul>
@@ -2205,9 +2207,9 @@ const TP = { // top bar pieces
   tools: { name: 'Tools', icon: 'select' }, undo: { name: 'Undo and redo', icon: 'undo' },
   transport: { name: 'Transport', icon: 'play' }, loop: { name: 'Loop and pre-roll', icon: 'loop' }, position: { name: 'Position', icon: 'capture' },
   tempo: { name: 'Tempo and signature', icon: 'click' }, key: { name: 'Key', icon: 'key' }, click: { name: 'Click', icon: 'click' }, marker: { name: 'Add marker', icon: 'marker' },
-  snap: { name: 'Snap', icon: 'snap' }, load: { name: 'DSP load', icon: 'load' }, left_zone: { name: 'Inspector and track list', icon: 'inspector' }, search: { name: 'Palette', icon: 'search' },
+  snap: { name: 'Snap', icon: 'snap' }, load: { name: 'DSP load', icon: 'load' }, left_zone: { name: 'Inspector and track list', icon: 'inspector' }, search: { name: 'Palette', icon: 'search' }, comments: { name: 'Show or hide comments', icon: 'comment' },
 };
-const TPRESET = { left: ['left_zone', 'tools', '-undo'], centre: ['transport', 'loop', 'position', 'tempo', '-key', 'click', '-marker'], right: ['snap', '-load', 'search'] };
+const TPRESET = { left: ['left_zone', 'tools', '-undo'], centre: ['transport', 'loop', 'position', 'tempo', '-key', 'click', '-marker'], right: ['snap', 'comments', '-load', 'search'] };
 const SP = { // status pieces
   lower_zone: { name: 'The panels’ buttons', icon: 'mixer', shows: 'Mixer and editor: lit while shown, a dot while in a window of its own', click: 'Shows or hides the panel where it lives (⌘1, ⌘2)' },
   capture: { name: 'Capture', icon: 'capture', shows: 'How much the capture holds', click: 'Keeps it as a take (⇧R)' },
@@ -2316,6 +2318,7 @@ function topPiece(id) {
       <button class="b ${S.left === 'inspector' ? 'on' : ''}" data-act="left" data-v="inspector" ${tip('Inspector', 'I', 'view.toggle_inspector')}>${ic('inspector')}</button>
       <button class="b ${S.left === 'tracks' ? 'on' : ''}" data-act="left" data-v="tracks" ${tip('Track list', '⌃T', 'view.toggle_track_list')}>${ic('tracks')}</button></div>`;
     case 'arrangement': return arrChip();
+    case 'comments': { const n = CM.filter(c => c.unread && !c.done).length; return `<button class="b cbtn ${S.cshow === false ? '' : 'on'}" data-act="ctoggle" ${tip((S.cshow === false ? 'Show' : 'Hide') + ' comments — every pin and the Comments lane' + (n ? `; ${n} new` : ''), '', 'view.toggle_comments')}>${ic('comment')}${n ? '<i class="cnewdot"></i>' : ''}</button>`; }
     case 'search': return `<button class="b" data-act="openpal" data-v="" ${tip('Palette — search every action', '⌘K', 'palette.open')}>${ic('search')}</button>`; // a button, not a field: typing happens in the palette
   }
   return '';
