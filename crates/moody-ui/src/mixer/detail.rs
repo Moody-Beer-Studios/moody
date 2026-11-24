@@ -2,6 +2,8 @@
 //! of itself or a plug-in's list, laid out, pressed and drawn.
 
 use super::*;
+use crate::gestures::mixer as places;
+use crate::gestures::{Kind, Place};
 
 impl App {
     /// How wide the panel of `fx` is: a built-in with a picture of frequencies wants room.
@@ -196,6 +198,49 @@ impl App {
         self.mixer.filtering.then(|| self.mixer.filter.text())
     }
 
+    /// The place of the table of gestures under `p` in the detail column, by the order
+    /// `press_param` goes by.
+    pub(super) fn detail_place(&self, params: &ParamsLayout, p: Pos2) -> Place {
+        let Some((_, slot)) = self.find_fx(params.fx) else { return places::PANEL_HEAD };
+        let in_list = params.list.contains(p);
+        if is_plugin(&slot) {
+            return if params.editor.is_some_and(|r| r.contains(p)) {
+                places::EDITOR_BUTTON
+            } else if params.filter.is_some_and(|r| r.contains(p)) {
+                places::FILTER
+            } else if self.settable_param_at(params, p).is_some() {
+                places::PLUGIN_ROW
+            } else if in_list {
+                places::LIST_REST
+            } else {
+                places::PANEL_HEAD
+            };
+        }
+        let Some((descs, _)) = slot_params(&slot) else { return places::PANEL_HEAD };
+        if let Some(view) = params.view.filter(|v| v.contains(p)) {
+            return match builtin_name(&slot) {
+                Some("eq") => match eq_bands(&slot).and_then(|bands| fxview::eq_band_at(&fxview::eq_plot(view), &bands, p)) {
+                    Some(_) => places::EQ_POINT,
+                    None => places::PICTURE,
+                },
+                Some("loudness") if fxview::loudness_reset(view).contains(p) => places::LOUDNESS_RESET,
+                Some("analyser") => places::ANALYSER,
+                _ => places::PICTURE,
+            };
+        }
+        if !in_list {
+            return places::PANEL_HEAD;
+        }
+        let row = params.rows.iter().find(|(_, r)| r.contains(p));
+        match row.and_then(|(name, row)| descs.iter().find(|d| d.name == *name).map(|d| (d.unit, *row))) {
+            Some((Unit::Toggle, _)) => places::TOGGLE_ROW,
+            Some((Unit::Choice(_), _)) => places::CHOICE_ROW,
+            Some((_, row)) if value_rect(row).contains(p) => places::PARAM_VALUE,
+            Some(_) => places::PARAM_ROW,
+            None => places::LIST_REST,
+        }
+    }
+
     pub(super) fn press_param(&mut self, p: Pos2, params: &ParamsLayout, now: f64) {
         let Some((_, slot)) = self.find_fx(params.fx) else { return };
         if is_plugin(&slot) {
@@ -220,10 +265,17 @@ impl App {
             app.act("fx.set_param", json!({ "fx": params.fx.to_string(), "param": desc.name, "value": value }))
         };
         match desc.unit {
-            Unit::Toggle => set(self, if value >= 0.5 { 0.0 } else { 1.0 }),
+            Unit::Toggle => {
+                self.does(Kind::Click);
+                set(self, if value >= 0.5 { 0.0 } else { 1.0 })
+            }
             // A choice steps on to the next with each click, round to the first.
-            Unit::Choice(names) => set(self, ((value.round() as usize + 1) % names.len()) as f64),
+            Unit::Choice(names) => {
+                self.does(Kind::Click);
+                set(self, ((value.round() as usize + 1) % names.len()) as f64)
+            }
             _ if self.double(Clicked::Param(params.fx, desc.name), now) => {
+                self.does(Kind::Double);
                 self.finish_level_edit(false);
                 set(self, desc.default);
             }
@@ -243,6 +295,7 @@ impl App {
                 let plot = fxview::eq_plot(view);
                 let Some(band) = fxview::eq_band_at(&plot, &bands, p) else { return };
                 if self.double(Clicked::EqBand(fx, band), now) {
+                    self.does(Kind::Double);
                     let defaults = eq::PARAMS[band * eq::PER_BAND as usize..(band + 1) * eq::PER_BAND as usize]
                         .iter()
                         .map(|d| format!("{}={}", d.name, d.default))
@@ -252,15 +305,20 @@ impl App {
                     return;
                 }
                 let b = bands[band];
+                self.does(Kind::Click);
                 self.mixer.press = MixPress::EqBand { fx, band, at: p, orig: (b.freq, b.gain, b.q), plot };
                 self.scroll_to_group(fx, band);
             }
             Some("loudness") if fxview::loudness_reset(view).contains(p) => {
+                self.does(Kind::Click);
                 if let Some(readout) = self.engine.fx_readout(fx) {
                     readout.request_reset();
                 }
             }
-            Some("analyser") => self.clear_peaks(fx),
+            Some("analyser") => {
+                self.does(Kind::Click);
+                self.clear_peaks(fx)
+            }
             _ => {}
         }
     }
@@ -342,15 +400,18 @@ impl App {
     fn press_plugin_param(&mut self, p: Pos2, params: &ParamsLayout, now: f64) {
         let fx = params.fx;
         if params.editor.is_some_and(|r| r.contains(p)) {
+            self.does(Kind::Click);
             return self.open_editor_of(fx);
         }
         if params.filter.is_some_and(|r| r.contains(p)) {
+            self.does(Kind::Click);
             self.mixer.filtering = true;
             return;
         }
         let Some((id, row)) = self.settable_param_at(params, p) else { return };
         let Some(info) = self.mixer.plugin_params.iter().find(|i| i.id == id).cloned() else { return };
         if self.double(Clicked::PluginParam(fx, id), now) {
+            self.does(Kind::Double);
             self.plugins.set_param(fx, id, info.default);
             return;
         }
