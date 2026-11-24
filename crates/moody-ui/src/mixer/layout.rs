@@ -84,11 +84,13 @@ impl App {
             strip.why = why.get(n).copied().flatten();
             strips.push(strip);
         }
+        let line = crate::panel::line(zone);
+        // Under the panel's line: a group once reached up over its buttons.
         let groups = groups
             .iter()
             .map(|(start, end, out)| {
                 let rect = Rect::from_min_max(
-                    pos2(strips[*start].rect.left() - out, zone.top() + GRIP_H + 3.0),
+                    pos2(strips[*start].rect.left() - out, line.bottom() + 2.0),
                     pos2(strips[*end].rect.right() + out, zone.bottom() - 6.0),
                 );
                 (flat[*start].0.id, rect)
@@ -104,7 +106,6 @@ impl App {
             &monitor_fx,
             self.mixer.monitor_scroll,
         );
-        let line = crate::panel::line(zone);
         let button =
             |n: f32, w: f32| Rect::from_min_size(pos2(line.left() + n, line.top() + 1.0), vec2(w, crate::panel::BUTTON_H));
         let shows = [button(0.0, 52.0), button(55.0, 44.0)];

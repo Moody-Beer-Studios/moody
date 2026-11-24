@@ -575,6 +575,7 @@ fn a_folders_tracks_sit_beside_it_in_its_group_also_when_it_is_folded() {
     assert_eq!(groups.len(), 1);
     let (folder, rect) = groups[0];
     assert_eq!(folder, ids[0]);
+    assert!(rect.top() >= rig.mixer().line.bottom(), "the group stays under the panel's line and its buttons");
     for row in 0..3 {
         assert!(rect.contains_rect(rig.strip(row).rect), "strip {row} is in the group");
     }
