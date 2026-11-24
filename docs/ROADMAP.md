@@ -1580,6 +1580,11 @@ Not planned and not in the SPEC: worth a look once the rest is in, and only then
   non-commercial). Four networks, 113 MB of weights in fp32 on Hugging Face, in Python
   with PyTorch. Run as an external tool or brought into Rust (ONNX), or a smaller
   one-line model in its place: all open.
+- Undo history kept with the project (observed 2026-11-24): a choice of the user's whether
+  a project is saved with its undo history, so a session can be reopened and stepped back.
+  Today the history is not kept across sessions (a storage choice of M1). Where the choice
+  lives (per project or a preference), where the history is stored and how large it may
+  grow: all open.
 
 ---
 
