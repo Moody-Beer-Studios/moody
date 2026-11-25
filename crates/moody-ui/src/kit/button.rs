@@ -97,10 +97,10 @@ pub(crate) fn text_in(painter: &Painter, t: &Theme, rect: Rect, text: &str, stat
 }
 
 /// A word in a group (`group`), one of a few that choose one thing: Shown and Path, Piano
-/// roll and Drum grid, the click's sounds. It stands on the group's ground with none of its
-/// own, as the tools do, and the one chosen is the accent over a tint.
+/// roll and Drum grid, the click's sounds. Each keeps its own faint ground inside the group's,
+/// so that the ones not chosen still read as buttons, and the one chosen is the accent over a tint.
 pub(crate) fn grouped(painter: &Painter, t: &Theme, rect: Rect, text: &str, state: State, on: bool) {
-    word(painter, rect, text, TEXT_BUTTON_FONT, t.icon_button(state, on.then_some(t.accent)));
+    self::text(painter, t, rect, text, state, on);
 }
 
 /// One of a row of small counts that picks one, the click's splits of a beat: the one picked

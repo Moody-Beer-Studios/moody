@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 59 on 2026-11-24.
+  Exported from Version 60 on 2026-11-25.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -255,7 +255,7 @@ td.k { white-space: nowrap; }
 /* mixer */
 .lower { height: 352px; flex: none; border-top: 1px solid var(--line); display: flex; flex-direction: column; background: var(--bg); }
 .mxbar { height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.mxbar .seg .b { height: 20px; font-size: 11px; padding: 0 8px; }
+.mxbar .seg .sbt { font-size: 11px; }
 .mxbar .hint { color: var(--faint); font-size: 11px; }
 .mxbody { flex: 1; min-height: 0; display: flex; }
 .strips { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; align-items: stretch; }
@@ -1319,7 +1319,7 @@ td.k { white-space: nowrap; }
         </table></div>
         <ul>
           <li>The six share one zone, one at a time. The status line starts with two buttons, <i>Mixer</i> and <i>Editor</i>, lit while their panel is shown: a press shows the panel, puts it in place of the other, or hides it. The other four are reached by the keys, the menu bar and the palette.</li>
-          <li><b>The mixer and the Editor have a first line</b>, 20 points high, with no title. The mixer's holds <i>Shown</i> and <i>Path</i> and, in Path, whose path it is. The Editor's says the item, its view and its buttons, or what to do when no MIDI item is selected. Both end in a cross that hides the panel. The button into a window of its own is not there yet, and a right click on the line does nothing.</li>
+          <li><b>The mixer and the Editor have a first line</b>, 20 points high, with no title. The mixer's holds <i>Shown</i> and <i>Path</i> and, in Path, whose path it is. The Editor's says the item, its view and its buttons, or what to do when no MIDI item is selected. Both end in a cross that hides the panel. The button into a window of its own is not there yet, and a right click on the line does nothing. <b>A word in a group</b> (<i>Shown</i> and <i>Path</i>, the Editor's views, the click's sounds) keeps its own faint ground inside the group's, so the ones not chosen still read as buttons; as built (<code>kit::button::grouped</code> in <code>crates/moody-ui/src/kit/button.rs</code>, which draws as <code>kit::button::text</code>).</li>
           <li>A panel's key closes it again. The top 5 points of the zone are the resize grip: drag it, double click for the zone's own height (384: the 360 it had, and the line), <kbd>Esc</kbd> undoes the drag. The timeline keeps 300 points, unless the window is too short for the zone's least height as well.</li>
           <li>Small buttons are one widget, 18 points high and accent when on, in the status line and in every panel but Media files, whose two buttons are as high but have a third, greyed state of their own.</li>
           <li><b>The mixer has a monitor strip</b> right of the master: Dim, Mono, Swap and Mute, and monitor fx. It changes what you hear and never what is rendered.</li>
@@ -2498,7 +2498,7 @@ function renderMixer() {
       else html += stripHTML(t, { dim: list[i].dim, why: list[i].why });
     }
   }
-  const mode = (k, n, d) => `<button class="b ${S.mixerMode === k ? 'on' : ''}" data-act="mmode" data-v="${k}" ${tip(d, '', 'view.mixer_shows')}>${n}</button>`;
+  const mode = (k, n, d) => `<button class="sbt ${S.mixerMode === k ? 'on' : ''}" data-act="mmode" data-v="${k}" ${tip(d, '', 'view.mixer_shows')}>${n}</button>`;
   const hint = S.mixerMode === 'path' ? (S.pathSel.size ? `${[...S.pathSel].map(id => byId(id).name).join(', ')}, and what it goes through` : '') : (T.some(t => !isShown(t)) ? `${T.filter(t => !isShown(t)).length} hidden, as in the timeline` : '');
   return `<div class="lower" data-zone="mixer"><div class="mxbar"><div class="grp seg">${mode('shown', 'Shown', 'The strips of the tracks the timeline shows')}${mode('path', 'Path', 'The selected tracks and everything they go through')}</div><span class="hint">${hint}</span><span style="flex:1"></span><button class="b" data-act="wide" ${tip(S.mixerWide ? 'Narrow strips' : 'Wide strips')}>${ic('stretch')}</button></div>
     <div class="mxbody"><div class="strips">${html}</div>${detailHTML()}<div class="masters">${stripHTML(null, { master: true })}${monitorStrip()}</div></div></div>`;
