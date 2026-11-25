@@ -1,5 +1,5 @@
 #!/bin/bash
-# What runs before every commit: rustfmt, the tests and clippy, with a short summary.
+# What runs before every commit: rustfmt, the licences, the tests and clippy, with a short summary.
 #
 #   tools/check.sh                 the whole workspace
 #   tools/check.sh --quick <crate> one crate's tests and clippy (rustfmt still checks all)
@@ -78,6 +78,26 @@ if run "$logs/fmt.log" cargo fmt --all --check; then
 else
     grep '^Diff in' "$logs/fmt.log" | sed 's/^Diff in /needs formatting: /; s/:[0-9]*:$//' | sort -u
     echo "run: cargo fmt --all"
+    failed=1
+fi
+
+echo "== licences"
+# What comes into the build is held to deny.toml's licences and crates.io, and the About
+# window's notices are those of Cargo.lock (tools/licences.sh).
+step=$SECONDS
+if ! cargo deny --version >/dev/null 2>&1; then
+    echo "cargo-deny is not installed: cargo install --locked cargo-deny"
+    failed=1
+elif run "$logs/licences.log" cargo deny --color never check licenses sources; then
+    took $step
+    if tools/licences.sh --check; then
+        echo "ok"
+    else
+        failed=1
+    fi
+else
+    grep -E '^(error|warning)' "$logs/licences.log" | sort | uniq -c
+    echo "the log is $logs/licences.log"
     failed=1
 fi
 

@@ -4,3 +4,4 @@ description = "Moody's signal processing: the resampler, the built-in processors
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true

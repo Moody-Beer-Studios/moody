@@ -1600,7 +1600,7 @@ Recommendations are given; none of them blocks M0.
 | Decision | Recommendation | Why |
 |---|---|---|
 | Stack | **Decided: Rust with a GPU-drawn UI** | Owns the model, fast start, hackable. C++ / JUCE / Tracktion is quicker to a first song but not to *this* design |
-| Licence and price | Open source (GPLv3), free | The point is that the whole band can use it; GPL keeps every stretch and plugin-SDK option open |
+| Licence and price | Undecided; until then every dependency is one a closed-source Moody could ship (2026-11-25) | The most limiting choice keeps every other open. `deny.toml` holds the licences to a permissive list (no GPL, LGPL or MPL); the stretcher and the pitch tools are Moody's own. `Cargo.toml` still says GPL-3.0-or-later, as the first recommendation was |
 | Scripting language | Lua in-process, any language over JSON-RPC | Start-up cost and size; revisit if you would rather script in Python |
 | Project document | One JSON file | Simple and diffable. Splitting per track only matters if two people edit one project at once, which is out of scope |
 | Name | Keep *Moody* | Short, memorable, the binary name `moody` is pleasant to type |

@@ -7,6 +7,8 @@ exclude = ["spikes"]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
+# Not for crates.io: the crates are Moody's parts, and cargo-deny leaves them out (deny.toml).
+publish = false
 
 [workspace.dependencies]
 moody-analysis = { path = "crates/moody-analysis" }

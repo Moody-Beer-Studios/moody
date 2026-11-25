@@ -4,6 +4,7 @@ description = "Moody's window: timeline, track headers, transport"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [dependencies]
 moody-analysis = { path = "../moody-analysis" }

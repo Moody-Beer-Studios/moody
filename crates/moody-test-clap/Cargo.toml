@@ -4,7 +4,7 @@ description = "A small CLAP plug-in that Moody's plug-in host is tested against"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish = false
+publish.workspace = true
 
 [lib]
 crate-type = ["cdylib"]

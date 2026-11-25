@@ -35,9 +35,10 @@ and date. The design page's section `interactions` has what follows from the lis
 
 ## Tests
 
-`tools/check.sh` runs what runs before every commit: `cargo fmt --all --check`, `cargo test
---workspace` and `cargo clippy --workspace --all-targets`, and prints only the failures,
-the warnings and the counts (logs in `target/check/`). All three must be clean.
+`tools/check.sh` runs what runs before every commit: `cargo fmt --all --check`, `cargo deny
+check licenses sources` with the notices' freshness, `cargo test --workspace` and `cargo
+clippy --workspace --all-targets`, and prints only the failures, the warnings and the counts
+(logs in `target/check/`). All four must be clean.
 `tools/check.sh --quick moody-ui` tests and lints one crate. `--verbose` also prints each step's
 output and how long it took (CI's `verbose` input, for a manual run).
 
@@ -207,7 +208,11 @@ files to listen to. `cargo test -p moody-engine --test it listen::` writes them 
 - Third-party plug-ins may be loaded. In the tests (the rig, `Studio::new`) they run in the
   test's process: one that crashes takes the run with it. The app hosts each in a helper
   process of its own (`MOODY_PLUGIN_HOST=process` for its own process).
-- No new dependencies or installs without asking.
+- No new dependencies or installs without asking. A dependency must pass `cargo deny check
+  licenses` (`deny.toml`): Moody may yet be closed source, so copyleft (GPL, LGPL, MPL) is
+  not taken. After a change to Cargo.lock, `tools/licences.sh` writes the About window's
+  notices again (`tools/check.sh` says when they are stale; it needs cargo-deny, and the
+  script cargo-about).
 - Do not edit `docs/OBSERVATIONS.md`.
 - Commit messages end with a `Co-Authored-By:` line for the model that wrote the change. A
   subagent working under a Fable orchestrator uses `Co-Authored-By: Claude Fable 5.2

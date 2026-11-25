@@ -4,6 +4,7 @@ description = "Moody's plug-in host: scans CLAP and VST3 bundles out of process 
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [[bin]]
 name = "moody-scan"

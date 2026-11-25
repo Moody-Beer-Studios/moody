@@ -75,6 +75,11 @@ jobs:
           rustup default stable
           rustc --version
 
+      # cargo-deny for check.sh's licences, as a built binary: building it took two minutes.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.1
+
       - uses: Swatinem/rust-cache@v2.9.3
         with:
           # rust-cache hashes the lockfile and the crates' manifests but not the root one, where
