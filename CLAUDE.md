@@ -7,8 +7,21 @@ is egui (eframe), drawn almost entirely by hand with a painter in `crates/moody-
 
 How the window looks and behaves is designed in an artifact, "Moody Window Layout"
 (https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x): written sections around a live mock of
-the window. It is the source of truth and the place to iterate. `docs/design/window-layout.html`
-is an export of it, for agents that build from a file.
+the window. It is the source of truth and the place to iterate: the user comments on it in
+Claude Desktop, and the reply fixes it there. `docs/design/window-layout/` is a copy of its
+files, pulled for agents that build from a file and for editing:
+
+- `index.html`, the written sections; `page.css`; `mock/01-base.js` to `mock/12-…`, the mock's
+  script in parts of 10 to 40 KB, loaded in order and sharing one scope (each starts with
+  what it holds). A change to one part of the mock reads and publishes that file alone.
+- **Pull before editing**: read the artifact with the Artifact tool (`paths`: every file),
+  then `tools/design-pull.sh <the folder it saved them in> <version>`. Git then shows what
+  comments changed since the last pull.
+- **Edit the files in the folder**, look at them locally (the `design-page` launch
+  configuration serves `docs/design`; open `/window-layout/`), then publish the changed files
+  to the artifact (`file_path` index.html, `root` the folder, `files` the changed ones). A
+  publish over a version you have not pulled is refused: pull again and redo the change.
+- After publishing, put the version in the folder's `README.md` and commit.
 
 Every pointer gesture the app answers is a line of one table in the code,
 `crates/moody-ui/src/gestures` (see "The pointer and the table of gestures" below). A second
@@ -19,15 +32,17 @@ hand: `tools/gestures.sh` writes the export and `target/tmp/gestures/artifact.ht
 published to the artifact; the comment at the top of the export then gets the new version
 and date. The design page's section `interactions` has what follows from the list.
 
-- Never edit an export by hand. A change to the design page goes to its artifact, then is
-  exported; a change to the gesture list goes to the table in the code, then
-  `tools/gestures.sh` writes it. The comment at the top of each export says which version
-  it is and when it was taken.
-- Export and commit after each significant change to the page (a new section, a decision that
-  changes one), not on every small iteration. The commit message names the sections that changed.
+- Never let the folder and the artifact part: a change to the design page is published to
+  the artifact and committed in the folder as the same files. A change to the gesture list
+  goes to the table in the code, then `tools/gestures.sh` writes it; never edit
+  `pointer-gestures.html` by hand. The comment at its top, and the design page's `README.md`,
+  say which version each is and when it was taken.
+- Pull, publish and commit after each significant change to the page (a new section, a
+  decision that changes one), not on every small iteration. The commit message names the
+  sections that changed.
 - A brief for an agent that builds part of the window names the section by its id
-  (`<section id="takes">`) and the commit of the export. The agent reads that section, not
-  the whole file: most of the 510 KB is the mock's script. A section ends with "In the code" (the
+  (`<section id="takes">`) and the commit of the folder. The agent reads that section of
+  `index.html` (255 KB in all), not the whole file. A section ends with "In the code" (the
   files and constants its numbers come from) and, for a proposal, "To build" (actions, what
   the rig should assert, the mock's state that shows it).
 - Each section says what is "as built" and what is a "proposal". Where an "as built" part and

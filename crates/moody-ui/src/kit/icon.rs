@@ -5,7 +5,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use std::sync::OnceLock;
 
-/// The icons of the design page (`docs/design/window-layout.html`, section `icons`), by its names.
+/// The icons of the design page (`docs/design/window-layout/index.html`, section `icons`), by its names.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Icon {
     Select,

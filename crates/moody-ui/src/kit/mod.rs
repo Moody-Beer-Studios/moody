@@ -1,5 +1,5 @@
 //! The kit: the window's components, drawn the same way in every zone, as the design page
-//! has them (`docs/design/window-layout.html`; its sections `icons`, `mouse`, `headers`,
+//! has them (`docs/design/window-layout/index.html`; its sections `icons`, `mouse`, `headers`,
 //! `mixer`, `top` and `status` say what each looks like). A zone lays out its own rects and
 //! asks the kit to paint into them.
 //!
