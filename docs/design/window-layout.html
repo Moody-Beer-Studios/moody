@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 69 on 2026-11-25.
+  Exported from Version 70 on 2026-11-25.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -1618,7 +1618,7 @@ td.k { white-space: nowrap; }
           <li><b>The sound behind the notes.</b> The item's waveform is drawn behind the grid's rows and the notes, faint (the text colour at about 10%), mirrored about the middle of the view as in the Waveform view. It is the sound as it will be heard in time, through the warp and the gain line, not shifted in pitch: it shows where the words, the breaths and the consonants are, so a note's start can be put on its consonant. Notes show pitch, but where a word starts and how loud it is are read from the waveform; Cubase's VariAudio and Melodyne both keep the sound in sight. A chip in the head, <i>Wave</i>, shows or hides it: on by default, remembered with the view.</li>
           <li><b>A sound with no single pitch</b> (a chord, a mix, a drum) has few notes found. When less than a third of the item is sung, the view says <i>No single pitch here: this view is for one voice or one line</i> and shows what it found, faint.</li>
         </ul>
-        <p><b>What a note carries.</b> Six things, each an edit on the note, each at <i>as sung</i> until changed, and the shift heard is made from them (the pitch tools turn it into the curve the shifter plays):</p>
+        <p><b>What a note carries.</b> Six things, the last two each with an amount and a length, each an edit on the note, each at <i>as sung</i> until changed, and the shift heard is made from them (the pitch tools turn it into the curve the shifter plays):</p>
         <div class="tbl"><table>
           <thead><tr><th></th><th>What it does</th><th>As sung</th><th>Range</th></tr></thead>
           <tbody>
@@ -1626,22 +1626,25 @@ td.k { white-space: nowrap; }
             <tr><td class="k">Centre</td><td>pulls the note's centre onto the note it is shifted to: 100% puts a flat note in tune</td><td>0%</td><td>0 to 100%</td></tr>
             <tr><td class="k">Vibrato</td><td>scales the wavering about the note's slow line: 0% holds it level, as the listening file <i>phrase without vibrato</i> does</td><td>100%</td><td>0 to 200%</td></tr>
             <tr><td class="k">Drift</td><td>scales the slow wander of the centre inside a long note</td><td>100%</td><td>0 to 100%</td></tr>
-            <tr><td class="k">In</td><td>scales how far the pitch strays at the note's start (a scoop up into it, a fall from the note before) and how long it takes to settle: 0% the note starts on its pitch, 200% the scoop is twice as deep and as long</td><td>100%</td><td>0 to 200%</td></tr>
-            <tr><td class="k">Out</td><td>the same at the note's end (a fall off it, a slide into the next one)</td><td>100%</td><td>0 to 200%</td></tr>
+            <tr><td class="k">In · amount</td><td>scales how far the pitch strays at the note's start (a scoop up into it, a fall from the note before): 0% the note starts on its pitch, 200% the scoop is twice as deep</td><td>100%</td><td>0 to 200%</td></tr>
+            <tr><td class="k">In · length</td><td>how long the pitch takes to settle onto the note</td><td>the time found, shown as <i>90 ms, as sung</i></td><td>0 to 300 ms</td></tr>
+            <tr><td class="k">Out · amount</td><td>the same at the note's end (a fall off it, a slide into the next one)</td><td>100%</td><td>0 to 200%</td></tr>
+            <tr><td class="k">Out · length</td><td>how long the pitch takes to leave the note</td><td>the time found, <i>as sung</i></td><td>0 to 300 ms</td></tr>
           </tbody>
         </table></div>
         <p>Centre and vibrato are different things, and both are kept: centre moves where a note sits, vibrato how it wavers around that. A singer's flat note can be put in tune with its vibrato kept, or a vibrato calmed with the note left as sung.</p>
-        <p><b>The start and end of a note</b> are smoothed or exaggerated by <i>In</i> and <i>Out</i>. The start is from the note's start until the pitch first comes within 20 cents of the note's slow line, at most 150 ms; the end likewise backwards. When nothing strays there is nothing to scale, the value does nothing and the label says <i>starts on pitch</i>. It is never a step: at 0% the pitch still takes 20 ms to move between two notes sung legato, so no click is heard.</p>
+        <p><b>The start and end of a note</b> are smoothed or exaggerated by <i>In</i> and <i>Out</i>, each with an amount (how far the pitch strays) and a length (how long it takes): a long, gentle scoop is a small amount over a long length, a quick flick a big amount over a short one. The start is from the note's start until the pitch first comes within 20 cents of the note's slow line, at most 150 ms; the end likewise backwards. When nothing strays there is nothing to scale, the amount does nothing and the label says <i>starts on pitch</i>. It is never a step: at 0% or 0 ms the pitch still takes 20 ms to move between two notes sung legato, so no click is heard.</p>
         <ul>
-          <li><b>Head buttons:</b> <i>Wave</i>, a chip that shows or hides the sound behind the notes. <i>Correct</i> with its strength (100, 75, 50%), as Quantize: it sets the centre of the selected notes to that strength and sends each to a semitone, by one rule. A note whose centre is within 30 cents of a semitone goes to that semitone, in the key or not: a sung chromatic note is meant. Only a note between two semitones (its centre 30 to 70 cents from both) is unclear, and there the key lane decides: it goes to the one of the two that is in the key in force at the note. When both or neither are in the key, or there is no key lane, it goes to the nearer. The status line says how many the key decided: <i>Corrected 3 notes at 100%: G3 A3 C4 · 1 by the key</i>. <i>Vibrato</i> with its amount (100, 50, 0%): sets it on the selected notes. <i>Ends</i> with its amount (0, 50, 100, 150%), as Vibrato: sets In and Out of the selected notes; key <kbd>E</kbd> sets the head's amount. <i>Correct</i>, <i>Vibrato</i> and <i>Ends</i> act on the selected notes, or on all notes when none are selected. <i>As sung</i> puts the selected notes back (all when none are, asking nothing: it is one undo step).</li>
-          <li><b>The ends' handles.</b> On a selected note a small round handle sits on the pitch line at its start and one at its end (6 points, in the text colour). With the Select tool a drag on one up or down sets In or Out: up exaggerates, down smooths, 1% a point, with <i>In 140%</i> beside the pointer; it acts on every selected note by as much. A double click on a handle puts it back to 100%.</li>
+          <li><b>Head buttons:</b> <i>Wave</i>, a chip that shows or hides the sound behind the notes. <i>Correct</i> with its strength (100, 75, 50%), as Quantize: it sets the centre of the selected notes to that strength and sends each to a semitone, by one rule. A note whose centre is within 30 cents of a semitone goes to that semitone, in the key or not: a sung chromatic note is meant. Only a note between two semitones (its centre 30 to 70 cents from both) is unclear, and there the key lane decides: it goes to the one of the two that is in the key in force at the note. When both or neither are in the key, or there is no key lane, it goes to the nearer. The status line says how many the key decided: <i>Corrected 3 notes at 100%: G3 A3 C4 · 1 by the key</i>. <i>Vibrato</i> with its amount (100, 50, 0%): sets it on the selected notes. <i>Ends</i> with its amount (0, 50, 100, 150%), as Vibrato: sets the amounts of In and Out of the selected notes, and leaves their lengths; key <kbd>E</kbd> sets the head's amount. <i>Correct</i>, <i>Vibrato</i> and <i>Ends</i> act on the selected notes, or on all notes when none are selected. <i>As sung</i> puts the selected notes back (all when none are, asking nothing: it is one undo step).</li>
+          <li><b>The ends' handles.</b> On a selected note a small round handle sits on the pitch line at its start and one at its end (6 points, in the text colour). With the Select tool one handle takes both values of its end. A drag up or down sets the amount: up exaggerates, down smooths, 1% a point. A drag sideways sets the length: away from the note lengthens, towards it shortens, 2 ms a point. <i>In 140% · 120 ms</i> is beside the pointer, and the drag acts on every selected note by as much. <kbd>⇧</kbd> while dragging keeps one direction, read every frame as for a note: the one the pointer has gone further. A double click on a handle puts both back as sung.</li>
+          <li><b>Cuts.</b> A cut between two notes that touch is drawn as a thin vertical line across the join, in the text colour at low alpha, and is seen with every tool. With the Split tool the pointer over one is <code>ew-resize</code> (ResizeHorizontal): a drag moves it sideways (it is the boundary between the two notes, which are found again) and a double click removes it (the two become one, as Glue). The finding's own cuts and the user's are one thing to the user. The item keeps the user's cuts and removed cuts as edits, by time.</li>
         </ul>
         <div class="tbl"><table>
           <thead><tr><th>Tool</th><th>In the pitch view</th></tr></thead>
           <tbody>
-            <tr><td class="k">Select</td><td>A click selects a note (<kbd>⇧</kbd> or <kbd>⌘</kbd> adds); a band from empty space selects. A drag on a note moves the selected notes in pitch and in time, as notes move in the piano roll. In pitch it snaps to every semitone (the rows), not to the key's notes: a note dragged lands where it was put. In time it stretches the sound: warp markers are made at the note's start and end and at its neighbours' near ends, so the notes beside it give way and nothing outside them moves; it snaps to the grid. <i>A3 · +2 · +0.12 s</i> beside the pointer; <kbd>⌘</kbd>: to the cent and not snapped in time. <kbd>⇧</kbd> pressed while dragging keeps the drag to one direction, read every frame like <kbd>⌘</kbd> against snapping: the one the pointer has gone further, up or down (the note keeps its time) or sideways (it keeps its pitch); let go of <kbd>⇧</kbd> and both move again. <kbd>⇧</kbd> at the press still adds to the selection. A drag on an ends' handle sets In or Out. Moving in time is built last: until then a sideways drag moves pitch only and the status line says <i>Moving notes in time comes later: use the Stretch tool</i>.</td></tr>
-            <tr><td class="k">Split</td><td>Cuts the note at the pointer into two: where the finding joined two sung notes.</td></tr>
-            <tr><td class="k">Glue</td><td>Joins the note with the next one.</td></tr>
+            <tr><td class="k">Select</td><td>A click selects a note (<kbd>⇧</kbd> or <kbd>⌘</kbd> adds); a band from empty space selects. A drag on a note moves the selected notes in pitch and in time, as notes move in the piano roll. In pitch it snaps to every semitone (the rows), not to the key's notes: a note dragged lands where it was put. In time it stretches the sound: warp markers are made at the note's start and end and at its neighbours' near ends, so the notes beside it give way and nothing outside them moves; it snaps to the grid. <i>A3 · +2 · +0.12 s</i> beside the pointer; <kbd>⌘</kbd>: to the cent and not snapped in time. <kbd>⇧</kbd> pressed while dragging keeps the drag to one direction, read every frame like <kbd>⌘</kbd> against snapping: the one the pointer has gone further, up or down (the note keeps its time) or sideways (it keeps its pitch); let go of <kbd>⇧</kbd> and both move again. <kbd>⇧</kbd> at the press still adds to the selection. A drag on an ends' handle sets the amount (up and down) or the length (sideways) of In or Out. Moving in time is built last: until then a sideways drag moves pitch only and the status line says <i>Moving notes in time comes later: use the Stretch tool</i>.</td></tr>
+            <tr><td class="k">Split</td><td>A click cuts the note at the pointer into two, where the finding joined two sung notes (a pitch that steps, two syllables). The cut is snapped to nothing (<kbd>⌘</kbd> changes nothing) but lands at the nearest point within 20 ms where the sound is lowest in energy, so a cut lands between syllables when one is close. Each piece keeps the note's values (shift, centre, vibrato, ends) and each piece's centre is found again, so a note that was two sung pitches puts each piece on its own row. A drag on a cut moves it and a double click removes it (<i>Cuts</i> above).</td></tr>
+            <tr><td class="k">Glue</td><td>A click joins the note with the next one; no new key. A double click on a cut with the Split tool does the same.</td></tr>
             <tr><td class="k">Stretch</td><td>A note's start or end moves in time and the sound is stretched to it: warp markers are made there, as on the item (they show in the Waveform view and the timeline). The note's neighbours stay.</td></tr>
             <tr><td class="k">Mute</td><td>Silences the note: the gain line dips under it (5 ms ramps), seen in the Waveform view.</td></tr>
             <tr><td class="k">Erase</td><td>Puts the note back as sung.</td></tr>
@@ -1654,25 +1657,26 @@ td.k { white-space: nowrap; }
 
         <div class="here"><b>Decided here</b><ul>
           <li><b>Nothing writes the file.</b> An editor that changes samples (draw a waveform, process a stretch, normalise) would break the rule every edit in Moody keeps (DESIGN §8). What it would be for is here without that: a click is muted with the gain line, a level evened with the gain line, a sound processed by rendering in place (D-12) to a take.</li>
-          <li><b>Notes are found, not owned.</b> The item keeps the edits (where notes were split or joined, and each note's four values), not the notes: if the finding improves, the notes are found again and the edits land on them by time.</li>
+          <li><b>Notes are found, not owned.</b> The item keeps the edits (where notes were split or joined, and each note's values), not the notes (the user's cuts and removed cuts, by time): if the finding improves, the notes are found again and the edits land on them by time.</li>
           <li><b>Pitch edits are the item's alone.</b> In an edit group, splits, trims and stretches are shared, as built; a shift of one mic is not shared with the others.</li>
           <li><b>Two views, not one.</b> The gain line and the warp want the waveform's height for level; the notes want rows for pitch. A pitch line drawn over a waveform would show neither well.</li>
           <li><b>Polyphonic pitch</b> (notes inside a chord) is not attempted.</li>
           <li><b>A drag on a note with the Select tool moves it in time as well as in pitch,</b> as notes move in the piano roll (the user's answer to the old question, Melodyne's way). Moving in time stretches the sound: warp markers are made at the note's start and end and at its neighbours' near ends, so the notes beside it give way and nothing outside them moves. Snapped to the grid; <kbd>⌘</kbd> not snapped and to the cent. It is built last: until then a sideways drag moves pitch only and the status line says <i>Moving notes in time comes later: use the Stretch tool</i>.</li>
           <li><b><kbd>⇧</kbd> while dragging keeps the drag to one direction,</b> read every frame, like <kbd>⌘</kbd> against snapping: the direction the pointer has gone further, up or down (the note keeps its time) or sideways (the note keeps its pitch). Let go of <kbd>⇧</kbd> and both move again; <kbd>⇧</kbd> at the press still adds to the selection. This is what the <a href="#interactions">interactions</a> section leaves <kbd>⇧</kbd> free for ("one axis" in the Editor); Cubase has the same idea on a modifier while dragging. The piano roll's notes could take the same <kbd>⇧</kbd> later (today <kbd>⇧</kbd> locks no axis there).</li>
+          <li><b>Each end has its own length,</b> as Melodyne's pitch transition tool has: In and Out are each an amount (how far the pitch strays, 0 to 200%) and a length (how long it takes, 0 to 300 ms, as sung the time found). The round handle takes both, the Ends button sets the amounts only.</li>
+          <li><b>Notes are cut and joined as Melodyne does.</b> A click with Split cuts at the quietest point within 20 ms and the pieces find their own centres; a cut between notes that touch is a thin line seen with every tool, which Split moves by a drag and removes by a double click; Glue joins a note with the next. No new key.</li>
           <li><b>Correct sends a note to the nearest semitone when that is clear,</b> in the key or not, and lets the key lane decide only a note between two semitones (the user's answer to the old question). The song's key still says what is in tune once, but a sung chromatic note is not pulled out of its place. The drag and the arrow keys snap to every semitone, so a note dragged lands where it was put.</li>
-          <li>In the mock: switching the two views; in Pitch, the sound faint behind the notes with <i>Wave</i> showing and hiding it; selecting notes and dragging them in pitch and in time (the label, the neighbours' near ends giving way, the sound following, <kbd>⇧</kbd> for one direction); the ends' handles on a selected note, dragged or double clicked; <i>Correct</i> (the second note, A3, is sung 45 cents sharp, so the key lane decides it; the status line says so), <i>Vibrato 0%</i> (the wavering flattened), <i>Ends</i>, <i>As sung</i>; in Waveform, dragging the gain line and adding a point with Draw; in the timeline, a double click on an audio item opens the Editor on it. Told in the status line, not acted out: Split, Glue, Stretch, Mute, zooming to samples.</li>
+          <li>In the mock: switching the two views; in Pitch, the sound faint behind the notes with <i>Wave</i> showing and hiding it; selecting notes and dragging them in pitch and in time (the label, the neighbours' near ends giving way, the sound following, <kbd>⇧</kbd> for one direction); the ends' handles on a selected note (up and down the amount, sideways the length, ⇧ for one direction, a double click puts both back); the Split tool (a click cuts a note, the first note, G3, steps up to A3 for its last 0.25 s, so cutting there puts each piece on its own row; the cut is a thin line, dragged or removed by a double click) and Glue; <i>Correct</i> (the second note, A3, is sung 45 cents sharp, so the key lane decides it; the status line says so), <i>Vibrato 0%</i> (the wavering flattened), <i>Ends</i>, <i>As sung</i>; in Waveform, dragging the gain line and adding a point with Draw; in the timeline, a double click on an audio item opens the Editor on it. Told in the status line, not acted out: Stretch, Mute, zooming to samples.</li>
         </ul></div>
         <div class="here"><b>To decide</b><ul>
-          <li><b>A formant shift per note</b> (a seventh value, making a voice bigger or smaller without its pitch). The shifter has room for it (a grain read faster than it is laid). Later; the user likes it ("really cool").</li>
-          <li><b>Should an end also have its own length</b> (how long the glide takes, apart from how far it goes), as Melodyne's pitch transition tool has? Proposed: one value per end at first.</li>
+          <li><b>A formant shift per note</b> (a further value, making a voice bigger or smaller without its pitch). The shifter has room for it (a grain read faster than it is laid). Later; the user likes it ("really cool").</li>
         </ul></div>
         <div class="here build"><b>To build</b>, each step useful alone<ul>
           <li>The gain line in the model (points in the item's source time, applied before the item's gain and fades, in the engine and in the waveform as drawn), and actions on it: add, move, remove, clear. The rig asserts: a point at −6 dB halves the rendered level after it; a slipped item keeps its dip on the same words.</li>
           <li>The Waveform view: scale, waveform, the gain line's gestures, the samples when zoomed in. With it, the Double lines of audio items and takes in the table of gestures (<code>gestures/lanes.rs</code>, <code>gestures/takes.rs</code>) change from nothing to opening the Editor on the item in the view last used on the track, a double click on a fade corner opens it as well, and the open actions of the item's menu and <kbd>⌘2</kbd> take audio too. The rig asserts: a double click on an audio item opens the Editor on it, in Waveform the first time and in Pitch after Pitch was chosen on that track.</li>
           <li>The pitch's analysis kept per source (<code>moody-analysis</code> cache), the notes found from it, and the Pitch view drawn, without edits.</li>
-          <li>The six values per note in the model, the shift curve made from them (Shift, Centre, Vibrato, Drift, In and Out), and the engine playing an item through the shifter (and then through the stretcher, when warped). The rig asserts: shifting a note +2 renders that stretch 2 semitones higher by the detector, within 3 cents; <i>Vibrato 0%</i> leaves less than 8 cents of swing; <i>In 0%</i> leaves the start of a scooped note within 20 cents of its line after 20 ms; undo puts it back to the bit. <i>Correct</i> sends a note 20 cents from a semitone to it and a note 45 cents sharp of an in-key semitone, the next one up out of the key, to the in-key one.</li>
-          <li>Split, Glue, Erase, Mute and Stretch in the Pitch view, the head's buttons, the sound faint behind the notes (the <i>Wave</i> chip) and the ends' handles.</li>
+          <li>The values per note in the model, the shift curve made from them (Shift, Centre, Vibrato, Drift and the ends' amounts and lengths), and the engine playing an item through the shifter (and then through the stretcher, when warped). The rig asserts: shifting a note +2 renders that stretch 2 semitones higher by the detector, within 3 cents; <i>Vibrato 0%</i> leaves less than 8 cents of swing; <i>In 0%</i> leaves the start of a scooped note within 20 cents of its line after 20 ms, and a length of 300 ms makes the same scoop take three times as long to come within 20 cents; undo puts it back to the bit. <i>Correct</i> sends a note 20 cents from a semitone to it and a note 45 cents sharp of an in-key semitone, the next one up out of the key, to the in-key one.</li>
+          <li>Split, Glue (with the cuts drawn and moved, the pieces' centres found again; the rig asserts: a cut at a step lands each piece on its own row, a removed cut gives back the first note's values), Erase, Mute and Stretch in the Pitch view, the head's buttons, the sound faint behind the notes (the <i>Wave</i> chip) and the ends' handles.</li>
           <li>Moving notes in time with the Select tool, and <kbd>⇧</kbd> for one direction: warp markers made at the note's ends and at its neighbours' near ends. The rig asserts: the note's start lands on the grid line it was dragged to, and its neighbours' far ends stay put to the sample; with <kbd>⇧</kbd> held a diagonal drag leaves either the pitch or the time as it was.</li>
         </ul></div>
         <div class="here build"><b>In the code</b> (to come)<ul>
@@ -4473,21 +4477,31 @@ function extraTick(dt) {
 }
 
 // ---------- the Editor on an audio item (a proposal, #audio): Waveform and Pitch, over the Vocal's first item ----------
-// A sung phrase of about 3 seconds, made here: G3, A3 (45 cents sharp, so between A3 and A♯3, with a fall of 120 cents at its end) and C4 (23 cents
-// flat, with a scoop up into it from 150 cents under), a breath between each, and a vibrato of ±35 cents at 5.5 Hz. The scoop and the fall decay over 90 ms (200% is 180 ms). A note's six values are drawn; Drift is not (the phrase has none to scale).
-const AU = { len: 3.2, hz: 5.5, vib: .35 };
+// A sung phrase of about 3 seconds, made here: G3 (with a step up to A3 for its last 0.25 s, two syllables sung legato that the finding joined, with a
+// dip in the sound between them), A3 (45 cents sharp, so between A3 and A♯3, with a fall of 120 cents at its end) and C4 (23 cents flat, with a scoop up
+// into it from 150 cents under), a breath between each, and a vibrato of ±35 cents at 5.5 Hz. The scoop and the fall take 90 ms as sung. A note's values
+// are drawn; Drift is not (the phrase has none to scale). The sound and the pitch belong to the source (AU_SRC, in source time u); a note is a stretch of
+// it (t0 to t1 on the grid, c0 the source time at its start), so a cut, a glue and a move of a note leave the sound where it was.
+const AU = { len: 3.2, hz: 5.5, vib: .35, ms: 90 };
+const AU_SRC = [{ t0: 0, t1: .7, pc: 55, lvl: .7, step: [.45, 57], dip: .45 }, { t0: .85, t1: 1.55, pc: 57.45, lvl: .85 }, { t0: 1.7, t1: 2.6, pc: 59.77, lvl: 1 }];
+const auSrcAt = u => { let k = 0; AU_SRC.forEach((q, i) => { if (u >= q.t0) k = i; }); return AU_SRC[k]; };
+const auBody = u => { const q = auSrcAt(u); return q.step && u >= q.step[0] ? q.step[1] : q.pc; }; // the note's pitch with no scoop, fall or vibrato
+function auHump(u) { const q = auSrcAt(u); if (u < q.t0 || u >= q.t1) return 0; let e = q.lvl * Math.pow(Math.sin(Math.PI * (u - q.t0) / (q.t1 - q.t0)), .6) * .85 + .05; if (q.dip) e *= 1 - .75 * Math.exp(-Math.pow((u - q.dip) / .018, 2)); return e; }
+const auU = (n, t) => t - n.t0 + n.c0;
+function auMedian(n) { const v = []; for (let t = n.t0 + .0025; t < n.t1; t += .005) v.push(auBody(auU(n, t))); v.sort((p, q) => p - q); return v[v.length >> 1]; } // the middle of the pitches sung in it
 const auFresh = view => ({ view, q: 100, vq: 50, eq: 50, hot: -1, wave: S.ed.auWave !== false,
-  notes: [[0, .7, 55, 0, 0, .7], [.85, 1.55, 57.45, 0, 1.2, .85], [1.7, 2.6, 59.77, 1.5, 0, 1]].map(([t0, t1, pc, scoop, fall, lvl]) => ({ t0, t1, pc, scoop, fall, lvl, shift: 0, centre: 0, vib: 1, ein: 1, eout: 1, sel: false })),
+  notes: AU_SRC.map((q, i) => { const n = { t0: q.t0, t1: q.t1, c0: q.t0, v0: q.t0, pc: 0, scoop: [0, 0, 1.5][i], fall: [0, 1.2, 0][i], lvl: q.lvl, shift: 0, centre: 0, vib: 1, ein: 1, eout: 1, lin: AU.ms, lout: AU.ms, sel: false }; n.pc = auMedian(n); return n; }),
   gain: [{ t: .8, db: 0 }, { t: .87, db: -2 }, { t: 1.53, db: -2 }, { t: 1.6, db: 0 }] });
 const auOn = () => !!S.ed.au;
-// the slow line: the note's own, with the scoop into it and the fall off it; In and Out scale how deep and how long (not when sung)
-const auSlow = (n, t, sung) => { const a = sung ? 1 : n.ein, b = sung ? 1 : n.eout; return n.pc - (n.scoop && a ? n.scoop * a * Math.exp(-(t - n.t0) / (.09 * a)) : 0) - (n.fall && b ? n.fall * b * Math.exp(-(n.t1 - t) / (.09 * b)) : 0); };
-const auVibW = (n, t) => AU.vib * Math.min(1, (t - n.t0) / .25) * Math.sin(2 * Math.PI * AU.hz * (t - n.t0));
+// the slow line: the note's own, with the scoop into it and the fall off it; In and Out each have an amount (how deep) and a length (how long, ms)
+const auSlow = (n, t, sung) => { const a = sung ? 1 : n.ein, b = sung ? 1 : n.eout, ti = Math.max(.004, (sung ? AU.ms : n.lin) / 1000), to = Math.max(.004, (sung ? AU.ms : n.lout) / 1000);
+  return auBody(auU(n, t)) - (n.scoop ? n.scoop * a * Math.exp(-(t - n.t0) / ti) : 0) - (n.fall ? n.fall * b * Math.exp(-(n.t1 - t) / to) : 0); };
+const auVibW = (n, t) => { const u = Math.max(0, auU(n, t) - n.v0); return AU.vib * Math.min(1, u / .25) * Math.sin(2 * Math.PI * AU.hz * u); };
 const auPull = n => n.centre * (Math.round(n.pc) - n.pc);
 const auCentre = n => n.pc + n.shift + auPull(n);
 const auSung = (n, t) => auSlow(n, t, true) + auVibW(n, t);
 const auHeard = (n, t) => auSlow(n, t) + n.shift + auPull(n) + n.vib * auVibW(n, t);
-const auChanged = n => n.shift !== 0 || n.centre !== 0 || n.vib !== 1 || n.ein !== 1 || n.eout !== 1;
+const auChanged = n => n.shift !== 0 || n.centre !== 0 || n.vib !== 1 || n.ein !== 1 || n.eout !== 1 || n.lin !== AU.ms || n.lout !== AU.ms;
 const auSigned = (v, d = 1) => (v < -1e-9 ? '−' : v > 1e-9 ? '+' : '') + Math.abs(v).toFixed(d);
 // where Correct sends a centre: within 30 cents of a semitone, that one (in the key or not); between two (30 to 70 cents from both),
 // the one in the key if only one is, else the nearer
@@ -4496,7 +4510,7 @@ function auTarget(c) { const r = Math.round(c), lo = Math.floor(c), hi = lo + 1;
 // the breaths between the notes follow the notes' ends, as the sound between two warp markers does
 const auGaps = A => A.notes.map((n, i) => [n.t1, i + 1 < A.notes.length ? A.notes[i + 1].t0 : Math.min(AU.len, n.t1 + .2)]);
 function auGain(A, t) { const P = A.gain; if (!P.length) return 0; if (t <= P[0].t) return P[0].db; for (let i = 1; i < P.length; i++) if (t <= P[i].t) return P[i - 1].db + (P[i].db - P[i - 1].db) * (t - P[i - 1].t) / (P[i].t - P[i - 1].t || 1); return P[P.length - 1].db; }
-function auEnv(A, t) { let e = .03; A.notes.forEach(n => { if (t >= n.t0 && t < n.t1) e = Math.max(e, n.lvl * Math.pow(Math.sin(Math.PI * (t - n.t0) / (n.t1 - n.t0)), .6) * .85 + .05); }); if (auGaps(A).some(([a, b]) => t >= a && t < b)) e = Math.max(e, .07); return e; }
+function auEnv(A, t) { let e = .03; A.notes.forEach(n => { if (t >= n.t0 && t < n.t1) e = Math.max(e, auHump(auU(n, t))); }); if (auGaps(A).some(([a, b]) => t >= a && t < b)) e = Math.max(e, .07); return e; }
 function auGeo() {
   const cv = win.querySelector('#edcv'), it = edItem(); if (!cv || !it) return null;
   const box = cv.parentElement, W = box.clientWidth, H = box.clientHeight, KW = ED.KEYS, rh = 10, gy = ED.RULER, gh = H - gy, from = -.15, pps = (W - KW) / (AU.len + .3), top = 58 + Math.floor(gh / rh / 2), mid = gy + gh / 2, half = gh / 2 - 6, yz = mid - half * .58;
@@ -4505,6 +4519,17 @@ function auGeo() {
 // the handles for a note's In and Out: round, on the pitch line a hair inside the note's ends
 const auEnds = (G, n) => [['in', n.t0 + .012], ['out', n.t1 - .012]].map(([k, t]) => [G.xt(t), G.py(auHeard(n, t)), k]);
 const auEndHit = (G, mx, my) => { for (const n of S.ed.au.notes) if (n.sel) for (const [hx, hy, k] of auEnds(G, n)) if (Math.hypot(hx - mx, hy - my) <= 6) return { n, k }; return null; };
+const auCutHit = (G, mx, my) => { const N = S.ed.au.notes; return N.findIndex((n, i) => N[i + 1] && Math.abs(n.t1 - N[i + 1].t0) < 1e-4 && Math.abs(mx - G.xt(n.t1)) <= 4 && my > G.gy); };
+// Split: a click cuts at the lowest point of the sound within 20 ms of the pointer (where the pointer is not at one, exactly there); each piece keeps the note's values and finds its centre again
+function auSplit(G, ni, mx) { const A = S.ed.au, n = A.notes[ni]; if (n.t1 - n.t0 < .25) return setMsg('That note is too short to cut'); let t = G.tx(mx), best = t, lo = Infinity;
+  for (let q = t - .02; q <= t + .02 + 1e-9; q += .002) { const e = auEnv(A, q); if (e < lo - 1e-9) { lo = e; best = q; } }
+  if (lo > auEnv(A, t) * .8) best = t; // no real dip near: cut where the pointer is
+  best = clamp(best, n.t0 + .1, n.t1 - .1);
+  const R = { ...n, t0: best, c0: auU(n, best), scoop: 0 }; n.t1 = best; n.fall = 0; A.notes.splice(ni + 1, 0, R); n.pc = auMedian(n); R.pc = auMedian(R);
+  setMsg(`Cut at ${best.toFixed(2)} s: the pieces land on ${pname(clamp(Math.round(auCentre(n)), 0, 127))} and ${pname(clamp(Math.round(auCentre(R)), 0, 127))}${Math.abs(best - t) > 1e-6 ? ' (the cut found the dip in the sound)' : ''}`); }
+// Glue, and a double click on a cut: the note and the next one become one
+function auGlue(A, i, how) { const L = A.notes[i], R = A.notes[i + 1]; if (!R) return setMsg('Glue: no note after this one'); L.t1 = R.t1; L.fall = R.fall; L.eout = R.eout; L.lout = R.lout; L.sel = L.sel || R.sel; A.notes.splice(i + 1, 1); L.pc = auMedian(L);
+  setMsg(`${how === 'cut' ? 'Removed the cut' : 'Glued the note to the next one'}: one note on ${pname(clamp(Math.round(auCentre(L)), 0, 127))}`); }
 const auNoteAt = (G, mx, my) => S.ed.au.notes.findIndex(n => { const yc = G.py(Math.round(auCentre(n))), th = Math.max(G.rh, 3 + 5 * n.lvl + 4); return mx >= G.xt(n.t0) && mx <= G.xt(n.t1) && Math.abs(my - yc) <= th / 2; });
 function auGainHit(G, mx, my) { const A = S.ed.au, P = A.gain, t = G.tx(mx), pi = P.findIndex(p => Math.hypot(G.xt(p.t) - mx, G.dbY(p.db) - my) < 7);
   if (pi >= 0) return { pts: [pi] };
@@ -4555,11 +4580,13 @@ function auDraw(G) {
   x.fillStyle = bg; x.globalAlpha = .6; x.fillRect(KW, gy, x0 - KW, gh); x.fillRect(x1, gy, W, gh); x.globalAlpha = 1; // outside the item
   x.fillStyle = dim; x.fillRect(Math.round(x0), gy, 1, gh); x.fillRect(Math.round(x1), gy, 1, gh);
   if (pitch) {
-    auGaps(A).forEach(([a, b], i) => { const n = A.notes[Math.min(i, A.notes.length - 1)], y = py(auHeard(n, a)); x.strokeStyle = faint; x.globalAlpha = .7; x.lineWidth = 3; x.lineCap = 'round'; x.beginPath(); x.moveTo(xt(a) + 1.5, y); x.lineTo(xt(b) - 1.5, y); x.stroke(); x.lineCap = 'butt'; x.globalAlpha = 1; });
+    auGaps(A).forEach(([a, b], i) => { if (b - a < .01) return; const n = A.notes[Math.min(i, A.notes.length - 1)], y = py(auHeard(n, a)); x.strokeStyle = faint; x.globalAlpha = .7; x.lineWidth = 3; x.lineCap = 'round'; x.beginPath(); x.moveTo(xt(a) + 1.5, y); x.lineTo(xt(b) - 1.5, y); x.stroke(); x.lineCap = 'butt'; x.globalAlpha = 1; });
     const line = (n, f, color, w) => { x.strokeStyle = color; x.lineWidth = w; x.beginPath(); for (let px = xt(n.t0); px <= xt(n.t1); px += 2) { const y = py(f(n, G.tx(px))); px === xt(n.t0) ? x.moveTo(px, y) : x.lineTo(px, y); } x.stroke(); };
     A.notes.forEach(n => { if (auChanged(n)) line(n, auSung, faint, 1); }); // what was sung stays behind a changed note
     A.notes.forEach(n => { const yc = py(Math.round(auCentre(n))), th = 3 + 5 * n.lvl; x.fillStyle = acc; x.globalAlpha = .85; x.beginPath(); x.roundRect(xt(n.t0), yc - th / 2, xt(n.t1) - xt(n.t0), th, th / 2); x.fill(); x.globalAlpha = 1; if (n.sel) { x.strokeStyle = text; x.lineWidth = 1.5; x.stroke(); } });
     A.notes.forEach(n => line(n, auHeard, text, 1.5));
+    A.notes.forEach((n, i) => { const m = A.notes[i + 1]; if (!m || Math.abs(n.t1 - m.t0) > 1e-4) return; const ya = py(Math.max(auCentre(n), auCentre(m), auHeard(n, n.t1 - .01), auHeard(m, m.t0 + .01))) - 16, yb = py(Math.min(auCentre(n), auCentre(m), auHeard(n, n.t1 - .01), auHeard(m, m.t0 + .01))) + 16;
+      x.fillStyle = text; x.globalAlpha = .3; x.fillRect(Math.round(xt(n.t1)), ya, 1, yb - ya); x.globalAlpha = 1; }); // a cut between two notes that touch
     A.notes.forEach(n => { if (n.sel) auEnds(G, n).forEach(([hx, hy]) => { x.beginPath(); x.arc(hx, hy, 3, 0, 7); x.fillStyle = text; x.fill(); x.strokeStyle = bg; x.lineWidth = 1; x.stroke(); }); }); // the ends' handles
     A.notes.forEach((n, i) => { if (!(i === A.hot || (n.sel && A.notes.filter(q => q.sel).length <= 3))) return; const [l1, l2] = auLabel(n), yc = py(Math.round(auCentre(n))); x.font = '500 10px "JetBrains Mono", monospace'; const tw = Math.max(x.measureText(l1).width, x.measureText(l2).width) + 10, lx = clamp(xt(n.t0), KW + 2, W - tw - 4); let ly = yc - 38; if (ly < gy + 2) ly = yc + 14;
       x.fillStyle = c('panel'); x.fillRect(lx, ly, tw, 28); x.strokeStyle = c('line'); x.lineWidth = 1; x.strokeRect(lx + .5, ly + .5, tw - 1, 27); x.fillStyle = text; x.fillText(l1, lx + 5, ly + 11); x.fillStyle = dim; x.fillText(l2, lx + 5, ly + 23); });
@@ -4594,8 +4621,12 @@ function auPress(mx, my, e) {
   if (my < G.gy) { setPos(Math.max(0, G.it.a + G.tx(Math.max(mx, G.KW)) / (G.spb * 4))); return drawEditor(); }
   if (mx < G.KW) { if (pitch && my < G.gy + G.gh) { const p = G.top - Math.floor((my - G.gy) / G.rh); if (!e.shiftKey && !e.metaKey) clear(); A.notes.forEach(n => { if (Math.round(auCentre(n)) === p) n.sel = true; }); setMsg(`Selected every ${pname(p)} and sounded it`); } return drawEditor(); }
   const told = pitch
-    ? { split: 'Split cuts the note at the pointer into two, where the finding joined two sung notes: not acted out', glue: 'Glue joins the note with the next one: not acted out', stretch: 'Stretch moves a note’s start or end and stretches the sound to it, with warp markers: not acted out', mute: 'Mute silences the note, the gain line dips under it: not acted out', erase: 'Erase puts the note back as sung: not acted out', draw: 'The notes are found, not drawn' }
+    ? { stretch: 'Stretch moves a note’s start or end and stretches the sound to it, with warp markers: not acted out', mute: 'Mute silences the note, the gain line dips under it: not acted out', erase: 'Erase puts the note back as sung: not acted out', draw: 'The notes are found, not drawn' }
     : { split: 'Split cuts the item at the pointer, as in the timeline: not acted out', stretch: 'Stretch makes warp markers, as in the timeline: not acted out', mute: 'Mute dips the gain line to −∞ over the stretch dragged, with 5 ms ramps: not acted out', erase: 'Erase removes the gain point pressed: not acted out' };
+  if (pitch && tool === 'split') { const ci = auCutHit(G, mx, my);
+    if (ci >= 0) { if (e.detail >= 2) auGlue(A, ci, 'cut'); else drag = { kind: 'aucut', G, au: true, i: ci, t0: A.notes[ci].t1, lx: mx, ly: my }; return drawEditor(); }
+    const ni = auNoteAt(G, mx, my); if (ni < 0) setMsg('Split cuts a note: press on one'); else auSplit(G, ni, mx); return drawEditor(); }
+  if (pitch && tool === 'glue') { const ni = auNoteAt(G, mx, my); if (ni < 0) setMsg('Glue joins a note with the next one: press on one'); else auGlue(A, ni, 'glue'); return drawEditor(); }
   if (tool !== 'select' && !(tool === 'draw' && !pitch)) return setMsg(told[tool] || `${tool[0].toUpperCase() + tool.slice(1)} has no line in this view`), drawEditor();
   if (!pitch) {
     if (tool === 'draw') { drag = { kind: 'augain', draw: true, G, au: true, last: null, lx: mx, ly: my }; return auDrag(drag, e); }
@@ -4603,9 +4634,9 @@ function auPress(mx, my, e) {
     if (h && h.pts) { drag = { kind: 'augain', G, au: true, y: e.clientY, o: h.pts.map(i => [A.gain[i], A.gain[i].db]), lead: A.gain[h.pts[0]], lx: mx, ly: my }; return drawEditor(); }
     setMsg(h && h.none ? 'The gain line is flat at 0 dB: Draw adds a point' : 'A click places the playhead and a drag selects a stretch of time: not acted out here'); return drawEditor(); }
   const eh = auEndHit(G, mx, my);
-  if (eh) { const key = eh.k === 'in' ? 'ein' : 'eout', nm = eh.k === 'in' ? 'In' : 'Out', sel = A.notes.filter(q => q.sel);
-    if (e.detail >= 2) { sel.forEach(q => q[key] = 1); setMsg(`${nm} back to 100% on ${sel.length} note${sel.length > 1 ? 's' : ''}`); return drawEditor(); }
-    drag = { kind: 'auend', G, au: true, key, nm, n: eh.n, y: e.clientY, o: sel.map(q => [q, q[key]]), lx: mx, ly: my }; return drawEditor(); }
+  if (eh) { const inn = eh.k === 'in', key = inn ? 'ein' : 'eout', len = inn ? 'lin' : 'lout', nm = inn ? 'In' : 'Out', sel = A.notes.filter(q => q.sel);
+    if (e.detail >= 2) { sel.forEach(q => { q[key] = 1; q[len] = AU.ms; }); setMsg(`${nm} back as sung (100%, ${AU.ms} ms) on ${sel.length} note${sel.length > 1 ? 's' : ''}`); return drawEditor(); }
+    drag = { kind: 'auend', G, au: true, key, len, inn, nm, n: eh.n, x: e.clientX, y: e.clientY, o: sel.map(q => [q, q[key], q[len]]), lx: mx, ly: my }; return drawEditor(); }
   const ni = auNoteAt(G, mx, my);
   if (ni >= 0) { const n = A.notes[ni]; if (e.metaKey && !e.shiftKey) n.sel = !n.sel; else if (e.shiftKey) n.sel = true; else if (!n.sel) { clear(); n.sel = true; }
     drag = { kind: 'aunote', G, au: true, n, x: e.clientX, y: e.clientY, o: A.notes.filter(q => q.sel).map(q => [q, q.shift]), t: A.notes.map(q => [q.t0, q.t1]), lx: mx, ly: my, moved: false };
@@ -4620,8 +4651,12 @@ function auDrag(d, e) {
       for (let s = a; s <= b + 1e-6; s += .05) { const i = A.gain.findIndex(p => Math.abs(p.t - s) < .025); if (i >= 0) A.gain[i].db = db; else A.gain.push({ t: +s.toFixed(3), db }); }
       A.gain.sort((p, q) => p.t - q.t); d.last = st; d.label = `${auSigned(db)} dB`; }
     else { const dd = (d.y - e.clientY) / 10 * (e.shiftKey ? .2 : 1); d.o.forEach(([p, db]) => p.db = clamp(Math.round((db + dd) * 10) / 10, -12, 6)); d.label = `${auSigned(d.lead.db)} dB`; } }
-  if (d.kind === 'auend') { const dd = d.y - e.clientY; d.o.forEach(([q, v]) => q[d.key] = clamp(Math.round(v * 100 + dd), 0, 200) / 100);
-    const n = d.n, strays = d.key === 'ein' ? n.scoop : n.fall; d.label = `${d.nm} ${Math.round(n[d.key] * 100)}%${strays ? '' : ' · ' + (d.key === 'ein' ? 'starts' : 'ends') + ' on pitch'}`; }
+  if (d.kind === 'auend') { let dy = d.y - e.clientY, dx = (e.clientX - d.x) * (d.inn ? -1 : 1); // up: a bigger amount; away from the note: a longer length
+    if (e.shiftKey) { if (Math.abs(dy) >= Math.abs(dx)) dx = 0; else dy = 0; } // ⇧ read every frame, as for a note: one direction
+    d.o.forEach(([q, v, l]) => { q[d.key] = clamp(Math.round(v * 100 + dy), 0, 200) / 100; q[d.len] = clamp(Math.round(l + dx * 2), 0, 300); });
+    const n = d.n, strays = d.inn ? n.scoop : n.fall; d.label = `${d.nm} ${Math.round(n[d.key] * 100)}% · ${n[d.len]} ms${strays ? '' : ' · ' + (d.inn ? 'starts' : 'ends') + ' on pitch'}`; }
+  if (d.kind === 'aucut') { const L = A.notes[d.i], R = A.notes[d.i + 1]; if (L && R) { const t = clamp(G.tx(mx), L.t0 + .1, R.t1 - .1); R.c0 += t - R.t0; L.t1 = t; R.t0 = t; L.pc = auMedian(L); R.pc = auMedian(R);
+    d.label = `cut ${auSigned(t - d.t0, 2)} s: ${pname(clamp(Math.round(auCentre(L)), 0, 127))} | ${pname(clamp(Math.round(auCentre(R)), 0, 127))}`; } }
   if (d.kind === 'aunote') { const dpx = d.y - e.clientY, dxp = e.clientX - d.x;
     if (!d.moved && Math.abs(dpx) < 4 && Math.abs(dxp) < 4) return drawEditor();
     d.moved = true; const lead = d.n; let ry = dpx / G.rh, rx = dxp / G.pps;
@@ -4640,13 +4675,13 @@ function auDrag(d, e) {
 }
 function auHover(e, cv) {
   const G = auGeo(); if (!G) return; const A = S.ed.au, r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top; let cur = 'default', hot = -1;
-  if (mx > G.KW && my > G.gy) { if (A.view === 'pitch') { hot = auNoteAt(G, mx, my); cur = auEndHit(G, mx, my) ? 'ns-resize' : hot >= 0 ? 'grab' : 'default'; } else { const h = auGainHit(G, mx, my); cur = S.tool === 'draw' ? 'crosshair' : h && h.pts ? 'ns-resize' : 'default'; } }
+  if (mx > G.KW && my > G.gy) { if (A.view === 'pitch') { hot = auNoteAt(G, mx, my); cur = S.tool === 'split' ? (auCutHit(G, mx, my) >= 0 ? 'ew-resize' : 'crosshair') : auEndHit(G, mx, my) ? 'ns-resize' : hot >= 0 ? 'grab' : 'default'; } else { const h = auGainHit(G, mx, my); cur = S.tool === 'draw' ? 'crosshair' : h && h.pts ? 'ns-resize' : 'default'; } }
   cv.style.cursor = cur; if (hot !== A.hot) { A.hot = hot; drawEditor(); }
 }
 const auSel = () => { const A = S.ed.au, s = A.notes.filter(n => n.sel); return s; };
 const AU_MSG = {
   wave: 'Waveform: drag the gain line; Draw adds a point. Split, Stretch, Mute and zooming to samples are told here, not acted out',
-  pitch: 'Pitch: select notes, drag them up or down in pitch and sideways in time (⇧ keeps one direction), drag the round handles for In and Out, Correct, Vibrato, Ends, As sung. Split, Glue, Stretch, Mute and the wait while the pitch is found are told here, not acted out' };
+  pitch: 'Pitch: select notes, drag them up or down in pitch and sideways in time (⇧ keeps one direction), drag the round handles for In and Out (up and down the amount, sideways the length), Correct, Vibrato, Ends, As sung; with the Split tool a click cuts a note and a drag or double click on a cut moves or removes it, with Glue a click joins it to the next. Stretch, Mute and the wait while the pitch is found are told here, not acted out' };
 Object.assign(ACT2, {
   auview: v => { S.ed.au.view = v; (S.auViews = S.auViews || {})[S.ed.tid] = v; S.msg = AU_MSG[v]; render(); },
   aucs: v => { S.ed.au.q = +v; render(); },
@@ -4655,10 +4690,10 @@ Object.assign(ACT2, {
     L.forEach(n => { const g = auTarget(n.pc + n.shift); n.centre = A.q / 100; n.shift = g.t - Math.round(n.pc); if (g.key) byKey++; });
     setMsg(`Corrected ${L.length} note${L.length > 1 ? 's' : ''} at ${A.q}%: ${L.map(n => pname(Math.round(auCentre(n)))).join(' ')}${byKey ? ` · ${byKey} by the key` : ''}`); drawEditor(); },
   auvib: () => { const A = S.ed.au, s = auSel(), L = s.length ? s : A.notes; L.forEach(n => n.vib = A.vq / 100); setMsg(`Vibrato ${A.vq}% on ${L.length} note${L.length > 1 ? 's' : ''}`); drawEditor(); },
-  auends: () => { const A = S.ed.au, s = auSel(), L = s.length ? s : A.notes; L.forEach(n => { n.ein = A.eq / 100; n.eout = A.eq / 100; }); setMsg(`Ends ${A.eq}% on ${L.length} note${L.length > 1 ? 's' : ''}: ${L.filter(n => n.scoop || n.fall).length ? 'the scoop and the fall follow' : 'nothing strays at their ends, so nothing changes'}`); drawEditor(); },
+  auends: () => { const A = S.ed.au, s = auSel(), L = s.length ? s : A.notes; L.forEach(n => { n.ein = A.eq / 100; n.eout = A.eq / 100; }); setMsg(`Ends ${A.eq}% (the amounts) on ${L.length} note${L.length > 1 ? 's' : ''}: ${L.filter(n => n.scoop || n.fall).length ? 'the scoop and the fall follow' : 'nothing strays at their ends, so nothing changes'}`); drawEditor(); },
   aues: v => { S.ed.au.eq = +v; render(); },
   auwave: () => { const A = S.ed.au; A.wave = !A.wave; S.ed.auWave = A.wave; setMsg(A.wave ? 'Wave shows the sound behind the notes' : 'Wave is off: the notes alone'); render(); },
-  ausung: () => { const s = auSel(), L = s.length ? s : S.ed.au.notes; L.forEach(n => { n.shift = 0; n.centre = 0; n.vib = 1; n.ein = 1; n.eout = 1; }); setMsg(`${L.length} note${L.length > 1 ? 's' : ''} back as sung`); drawEditor(); },
+  ausung: () => { const s = auSel(), L = s.length ? s : S.ed.au.notes; L.forEach(n => { n.shift = 0; n.centre = 0; n.vib = 1; n.ein = 1; n.eout = 1; n.lin = AU.ms; n.lout = AU.ms; }); setMsg(`${L.length} note${L.length > 1 ? 's' : ''} back as sung`); drawEditor(); },
   augainmenu: () => setMsg('Gain line ▾: Clear the gain line · Even out words (a proposal): the menu is not acted out'),
 });
 const auOpen = view => { S.ed.tid = 'vox'; S.ed.i = 0; S.ed.au = auFresh(view); S.ed.auItem = null; S.edWhy = null; S.panel = 'editor'; S.focus = 'editor'; desel(); ITEMS.vox[0].sel = true; S.sel = new Set(['vox']); S.tool = 'select'; S.msg = AU_MSG[view]; };
