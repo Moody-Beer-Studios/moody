@@ -14,10 +14,12 @@
 
 mod draw;
 mod pitch;
+mod pitch_head;
 mod press;
 mod wave;
 
 pub use pitch::{Found, PitchLayout, note_label};
+pub use pitch_head::PitchButton;
 pub use wave::{AudioView, WaveLayout};
 
 use crate::app::App;
@@ -115,6 +117,13 @@ pub(crate) struct EditorPanel {
     pitch_sel: Option<(ItemId, BTreeSet<usize>)>,
     /// The item whose rows were last fitted to its notes found.
     pitch_fitted: Option<ItemId>,
+    /// The Pitch view draws the item's sound behind the notes (its Wave chip); kept with the view.
+    pub(crate) wave: bool,
+    /// The amounts the Pitch view's head acts at, percent: Correct's strength, Vibrato's
+    /// and the Ends'.
+    correct_q: u32,
+    vibrato_q: u32,
+    ends_q: u32,
     /// The shift the Pitch view's item is heard with, for the edits it was made from.
     curve: Option<(ItemId, moody_model::PitchEdits, moody_analysis::Curve)>,
     /// The project's revision the tuned items were last looked for at, and the files of
@@ -158,6 +167,10 @@ impl Default for EditorPanel {
             found: HashMap::new(),
             pitch_sel: None,
             pitch_fitted: None,
+            wave: true,
+            correct_q: 100,
+            vibrato_q: 50,
+            ends_q: 50,
             curve: None,
             tuned_rev: None,
             tuned: BTreeSet::new(),
@@ -829,6 +842,15 @@ impl App {
 
     /// The window's commands that are the Editor's: they need its grid or its item.
     pub(crate) fn editor_command(&mut self, id: &str, args: &serde_json::Value) {
+        if self.editor_pitch_view()
+            && let Some(item) = self.editor_audio().and_then(|id| self.session.project().item(id)).map(|p| p.item.clone())
+        {
+            return self.pitch_command(id, &item);
+        }
+        if matches!(id, "editor.vibrato" | "editor.ends") {
+            self.message = "these are for sung notes: show an audio item in the Editor's Pitch view".into();
+            return;
+        }
         let Some(item) = self.editor_item() else {
             self.message = "the Editor has no MIDI item to work on".into();
             return;
@@ -886,8 +908,12 @@ impl App {
         // In the Waveform view only ⌥↑ ⌥↓ and ⌫ are its own (`wave_key`); in the Pitch view
         // ↑ ↓ and ⌘A as well (`pitch_key`).
         if self.editor_audio().is_some() {
-            let pitch = self.editor_pitch_view() && matches!(action, "note.move" | "editor.select_all");
+            let pitch = self.editor_pitch_view()
+                && matches!(action, "note.move" | "editor.select_all" | "editor.quantize" | "editor.vibrato" | "editor.ends");
             return pitch || matches!(action, "note.adjust_velocity" | "note.delete");
+        }
+        if matches!(action, "editor.vibrato" | "editor.ends") {
+            return false;
         }
         let Some(item) = self.editor_item() else { return !ON_NOTES.contains(&action) && action != "note.paste" };
         match action {

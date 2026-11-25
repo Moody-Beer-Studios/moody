@@ -233,6 +233,16 @@ pub(crate) const COMMANDS: &[Command] = &[
     command("editor.select_previous", "Select the previous note", "note before, step through notes, midi"),
     with("editor.nudge", "Nudge notes by the editor's grid", "move notes, arrow keys, shift notes, midi", NUDGE_PARAMS),
     command("editor.quantize", "Quantize to the editor's grid", "snap notes, timing, quantise, midi"),
+    command(
+        "editor.vibrato",
+        "Set the vibrato of sung notes to the Editor's amount",
+        "calm vibrato, wavering, pitch view, melodyne, variaudio",
+    ),
+    command(
+        "editor.ends",
+        "Set the ends of sung notes to the Editor's amount",
+        "scoop, fall, pitch transition, pitch view, melodyne",
+    ),
     command("render.panel", "Render…", "export, bounce, mixdown, stems, files, render panel, lower zone"),
     command("render.start", "Render the ticked files", "export, bounce, go, render matrix"),
     command("render.master", "Render master", "export, bounce, mixdown, master, wav, flac"),

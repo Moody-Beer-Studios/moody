@@ -414,3 +414,73 @@ fn a_project_with_a_tuned_item_finds_its_notes_when_opened_so_that_it_is_heard_t
     assert!(!rig.app.editor_shown(), "with no Editor shown");
     assert!(rig.app.session().sung(item.source().unwrap()).is_some(), "its notes are found, for the engine to tune by");
 }
+
+/// The middle of the Pitch view's head button `what`.
+fn head(rig: &Rig, what: moody_ui::PitchButton) -> Pos2 {
+    let view = rig.editor().pitch().expect("the Pitch view").clone();
+    view.head.iter().find(|(b, _)| *b == what).map(|(_, r)| r.center()).unwrap_or_else(|| panic!("{what:?} in {:?}", view.head))
+}
+
+/// The values of the item's note edit nearest source second `at`.
+fn values_near(rig: &Rig, at: f64) -> Option<NoteValues> {
+    let item = rig.items(0)[0].clone();
+    item.pitch.notes.iter().find(|e| (e.at - at).abs() < 0.4).map(|e| e.values)
+}
+
+#[test]
+fn the_head_corrects_sets_vibrato_and_ends_and_puts_back_on_the_notes_selected_or_all() {
+    use moody_ui::PitchButton::*;
+    let mut rig = in_pitch("audio-editor-pitch-head", file("audio-editor-pitch-head.wav", &phrase()));
+    // None selected: Correct works on every note, at 100%.
+    rig.click(head(&rig, Correct), NONE);
+    let item = rig.items(0)[0].clone();
+    assert_eq!(item.pitch.notes.len(), 3);
+    assert!(item.pitch.notes.iter().all(|e| e.values.centre == 1.0), "{:?}", item.pitch.notes);
+    assert_eq!(values_near(&rig, 2.15).unwrap().shift, 0.0, "the flat C4 goes to C4, the nearer");
+    // A strength chosen changes nothing until Correct, or Q, runs at it on the note selected.
+    rig.click(head(&rig, Strength(75)), NONE);
+    assert_eq!(values_near(&rig, 0.35).unwrap().centre, 1.0);
+    rig.click(bars(&rig)[0].center(), NONE);
+    rig.key(Key::Q, NONE);
+    assert_eq!(values_near(&rig, 0.35).unwrap().centre, 0.75);
+    assert_eq!(values_near(&rig, 1.2).unwrap().centre, 1.0, "the others as they were");
+    // V and E at the amounts chosen.
+    rig.click(head(&rig, VibratoAmount(0)), NONE);
+    rig.key(Key::V, NONE);
+    rig.click(head(&rig, EndsAmount(150)), NONE);
+    rig.click(head(&rig, Ends), NONE);
+    let g3 = values_near(&rig, 0.35).unwrap();
+    assert_eq!((g3.vibrato, g3.into.amount, g3.out.amount), (0.0, 1.5, 1.5));
+    // As sung on the note selected; the others keep theirs.
+    rig.click(head(&rig, AsSung), NONE);
+    assert!(values_near(&rig, 0.35).is_none());
+    assert_eq!(rig.items(0)[0].pitch.notes.len(), 2);
+    // Wave shows and hides the sound behind the notes.
+    assert!(rig.app.editor_wave());
+    rig.click(head(&rig, Wave), NONE);
+    assert!(!rig.app.editor_wave());
+}
+
+#[test]
+fn a_band_selects_the_notes_it_touches_and_erase_and_mute_act_on_the_note_pressed() {
+    let mut rig = in_pitch("audio-editor-pitch-tools", file("audio-editor-pitch-tools.wav", &phrase()));
+    let b = bars(&rig);
+    let from = pos2(b[0].left() + 10.0, b[1].top() - 20.0);
+    rig.drag(from, pos2(b[1].right() - 10.0, b[0].bottom() + 10.0), NONE);
+    assert_eq!(rig.editor().pitch().unwrap().selected.len(), 2, "G3 and A3");
+    rig.drag(pos2(b[2].left() + 10.0, b[2].top() - 10.0), pos2(b[2].right() - 10.0, b[2].bottom() + 10.0), SHIFT);
+    assert_eq!(rig.editor().pitch().unwrap().selected.len(), 3, "⇧ adds the C4");
+    rig.key(Key::ArrowUp, NONE);
+    assert_eq!(rig.items(0)[0].pitch.notes.len(), 3);
+    // Erase puts the note pressed back as sung.
+    rig.key(Key::Num5, NONE);
+    rig.click(bars(&rig)[1].center(), NONE);
+    assert_eq!(rig.items(0)[0].pitch.notes.len(), 2);
+    assert!(values_near(&rig, 1.2).is_none());
+    // Mute silences it with the gain line.
+    rig.key(Key::Num6, NONE);
+    rig.click(bars(&rig)[1].center(), NONE);
+    let line = rig.items(0)[0].gain_line.clone();
+    assert_eq!(line.db_at(1.2), FADER_FLOOR_DB);
+    assert_eq!(line.db_at(0.35), 0.0);
+}

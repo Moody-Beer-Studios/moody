@@ -17,7 +17,7 @@ use super::draw::text_in;
 use super::press::{EdPress, Release};
 use super::wave::{AudioView, WaveLayout, source_of, time_of};
 use super::{EditorLayout, EditorRow, Target, is_black, pitch_name};
-use crate::app::App;
+use crate::app::{App, ERASE, MUTE};
 use crate::gestures::{CMD, Kind, editor as places};
 use eframe::egui::{Align2, CornerRadius, FontId, Modifiers, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 use moody_analysis::{Note, Pitch, Vibrato, curve, heard_centre, midi_of, sung_share, unpitched};
@@ -47,6 +47,8 @@ pub struct PitchLayout {
     pub finding: Option<f64>,
     /// Less than a third of the item is sung: what was found is drawn faint.
     pub no_single_pitch: bool,
+    /// The head's buttons, where they fit.
+    pub head: Vec<(super::PitchButton, Rect)>,
 }
 
 /// Under this share of the item sung, it has no single pitch.
@@ -60,6 +62,8 @@ const LOUD_DB: f32 = -6.0;
 const LINE_STEP: f32 = 1.5;
 /// A centre at least this many cents from its semitone lies between two.
 const BETWEEN: f64 = 30.0;
+/// How strong the sound behind the notes is drawn: a share of the text colour.
+const WAVE_INK: f32 = 0.1;
 /// A press this near a note's bar, up or down, takes it: a thin one is hard to hit.
 const NOTE_REACH: f32 = 2.0;
 /// A drag of a note starts past this many points.
@@ -237,7 +241,7 @@ impl App {
                 lane: Rect::from_min_max(pos2(notes.left(), y), pos2(notes.right(), y + out.row_h)),
             });
         }
-        let mut layout = PitchLayout::default();
+        let mut layout = PitchLayout { head: self.pitch_head(out), ..Default::default() };
         let source = item.source();
         match source.and_then(|s| self.editor.found.get(&s)) {
             Some(found) => {
@@ -288,8 +292,10 @@ impl App {
         self.editor.pitch_fitted = Some(item.id);
     }
 
-    /// A press in the Pitch view: on a note, the notes selected with it are taken to be
-    /// moved up and down, and let go unmoved it selects; elsewhere the playhead is placed.
+    /// A press in the Pitch view. On a note: with Erase it is put back as sung, with Mute
+    /// silenced; otherwise the notes selected with it are taken to be moved up and down, and
+    /// let go unmoved it selects. Elsewhere a band selects, or let go unmoved the playhead
+    /// is placed.
     pub(super) fn pitch_press(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, mods: Modifiers) {
         let Some(view) = layout.pitch().filter(|_| layout.notes.contains(p)) else {
             return self.did(places::REST, Kind::Click);
@@ -297,13 +303,28 @@ impl App {
         let hit = view.notes.iter().rev().find(|(_, r)| r.expand2(vec2(0.0, NOTE_REACH)).contains(p)).map(|(n, _)| *n);
         let Some(n) = hit else {
             self.press_on(places::PITCH_GROUND);
-            self.does(Kind::Click);
-            self.editor.pitch_sel = None;
-            self.act("cursor.set", json!({ "seconds": self.editor_place(layout, p.x, !mods.command) }));
+            let (add, base) = (mods.shift || mods.command, view.selected.clone());
+            self.editor.press = EdPress::PitchBand { at: p, item: item.id, base, add, moved: false };
             return;
         };
         self.press_on(places::PITCH_NOTE);
         let Some(found) = item.source().and_then(|s| self.editor.found.get(&s)).cloned() else { return };
+        let one = note_times(&found, item, &[n].into());
+        match self.tool {
+            ERASE => {
+                self.does(Kind::Click);
+                return self.act("pitch.as_sung", json!({ "item": item.id.to_string(), "notes": one }));
+            }
+            MUTE => {
+                self.does(Kind::Click);
+                let (a, b) = source_span(item);
+                let note = &found.notes[n];
+                let (from, to) = (time_of(item, note.from.max(a)), time_of(item, note.to.min(b)));
+                let (from, to) = (from.min(to), from.max(to));
+                return self.act("item.mute_gain_over", json!({ "item": item.id.to_string(), "from": from, "to": to }));
+            }
+            _ => {}
+        }
         let mut selected = view.selected.clone();
         // As notes in the piano roll: a selected note keeps the others until let go unmoved.
         let release = match (mods.shift || mods.command, selected.contains(&n)) {
@@ -358,6 +379,27 @@ impl App {
         self.editor_preview("pitch.shift_notes", json!({ "item": item.to_string(), "notes": times, "by": by }));
     }
 
+    /// A band in the Pitch view dragged to `p`: the notes it touches are selected.
+    pub(super) fn pitch_band(&mut self, p: Pos2, layout: &EditorLayout) {
+        let EdPress::PitchBand { at, item, base, add, moved } = &mut self.editor.press else { return };
+        let started = !*moved && (p - *at).length() > DRAG_FROM;
+        *moved |= started;
+        if !*moved {
+            return;
+        }
+        let (band, item, add, mut selected) = (Rect::from_two_pos(*at, p), *item, *add, base.clone());
+        if started {
+            self.does(Kind::Drag);
+        }
+        if !add {
+            selected.clear();
+        }
+        if let Some(view) = layout.pitch() {
+            selected.extend(view.notes.iter().filter(|(_, r)| r.intersects(band)).map(|(n, _)| *n));
+        }
+        self.editor.pitch_sel = Some((item, selected));
+    }
+
     /// The notes pressed in the Pitch view let go: unmoved, a click that selects.
     pub(super) fn pitch_release(&mut self, press: &EdPress) {
         let EdPress::PitchMove { item, grabbed: (n, _), release, moved: false, .. } = *press else { return };
@@ -376,6 +418,7 @@ impl App {
     /// every note. What it runs, or None when it ran nothing.
     pub(super) fn pitch_key(&mut self, id: &str, args: &Value) -> Option<(String, Value)> {
         if !matches!(id, "note.move" | "note.adjust_velocity" | "note.delete" | "editor.select_all") {
+            // Q, V and E are the head's, run as commands of the Editor (`pitch_command`).
             return Some((id.to_string(), args.clone()));
         }
         let item = self.session.project().item(self.editor_audio()?)?.item.clone();
@@ -418,6 +461,12 @@ impl App {
         self.draw_editor_rows(painter, layout, item);
         let notes = layout.notes;
         let Some(view) = &w.pitch else { return };
+        // The sound as heard in time, not in pitch, faint behind the rows' notes: where the
+        // words, breaths and consonants are. Mirrored about the middle of the view.
+        if self.editor.wave {
+            let whole = WaveLayout { bands: vec![notes], zoom: 1.0, ..w.clone() };
+            self.draw_wave_body(&painter.with_clip_rect(notes), layout, &whole, item, t.text.gamma_multiply(WAVE_INK));
+        }
         let say = |text: &str, at: Pos2, align: Align2| {
             let galley =
                 crate::scroll::fitted(painter, text.to_string(), FontId::proportional(11.0), t.dim, notes.width() - 16.0);
@@ -496,6 +545,13 @@ impl App {
             let label = note_label(&heard_note(found, item, n).0);
             text_in(&clip, notes, at, Align2::LEFT_BOTTOM, &label, FontId::proportional(10.0), t.text);
         }
+        if let EdPress::PitchBand { at, moved: true, .. } = self.editor.press
+            && let Some(p) = hover
+        {
+            let band = Rect::from_two_pos(at, p).intersect(notes);
+            painter.rect_filled(band, 0.0, t.accent.gamma_multiply(0.12));
+            painter.rect_stroke(band, 0.0, Stroke::new(1.0, t.accent), StrokeKind::Inside);
+        }
         if view.no_single_pitch {
             say(
                 "No single pitch here: this view is for one voice or one line",
@@ -515,4 +571,14 @@ fn note_times(found: &Found, item: &Item, notes: &BTreeSet<usize>) -> String {
         time_of(item, 0.5 * (note.from.max(a) + note.to.min(b)))
     };
     notes.iter().map(|n| format!("{:.6}", at(n))).collect::<Vec<_>>().join(",")
+}
+
+impl App {
+    /// The times that name the notes selected in the Pitch view on `item`, or None when
+    /// none is: the head's buttons then act on every note.
+    pub(super) fn pitch_selected_times(&self, item: &Item) -> Option<String> {
+        let (_, selected) = self.editor.pitch_sel.as_ref().filter(|(at, s)| *at == item.id && !s.is_empty())?;
+        let found = item.source().and_then(|s| self.editor.found.get(&s))?;
+        Some(note_times(found, item, selected))
+    }
 }

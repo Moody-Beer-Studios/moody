@@ -267,6 +267,9 @@ fn builtin() -> Vec<Bind> {
         ("alt+right", "editor.select_next", Value::Null),
         ("cmd+a", "editor.select_all", Value::Null),
         ("q", "editor.quantize", Value::Null),
+        // The Pitch view's Vibrato and Ends; elsewhere these keys are the timeline's.
+        ("v", "editor.vibrato", Value::Null),
+        ("e", "editor.ends", Value::Null),
         // These are the notes' while notes are selected (a paste: while notes were copied
         // last), else the timeline's as everywhere: `App::editor_takes`.
         ("cmd+x", "note.cut", Value::Null),

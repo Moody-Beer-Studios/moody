@@ -332,6 +332,9 @@ impl App {
             self.editor_lets_go();
             return true;
         }
+        if self.pitch_head_press(p, layout, item) {
+            return true;
+        }
         if w.clear.is_some_and(|r| r.contains(p)) {
             self.did(places::CLEAR_GAIN, Kind::Click);
             match item.gain_line.is_empty() {
@@ -527,6 +530,11 @@ impl App {
         match *press {
             EdPress::GainMove { moved: false, .. } => self.does(Kind::Click),
             EdPress::PitchMove { .. } => self.pitch_release(press),
+            EdPress::PitchBand { moved: false, at, .. } => {
+                self.does(Kind::Click);
+                self.editor.pitch_sel = None;
+                self.act("cursor.set", json!({ "seconds": self.editor_place(layout, at.x, !mods.command) }));
+            }
             EdPress::Stretch { moved: false, mute: false, at, .. } => {
                 self.does(Kind::Click);
                 self.editor.stretch = None;
@@ -601,6 +609,7 @@ impl App {
         if let Some(r) = w.clear {
             crate::kit::button::text(painter, t, r, "Clear gain line", State::hovered(r, hover), false);
         }
+        self.draw_pitch_head(painter, layout, hover);
         self.draw_editor_ruler(painter, layout);
         self.draw_item_ends(painter, layout, &item, hover);
         let notes = layout.notes;
@@ -669,7 +678,7 @@ impl App {
     /// The waveform: a column a point of its peaks, or zoomed in far enough its samples
     /// joined by a line (a dot on each further in). Through the gain line, the fades and the
     /// item's gain inside the item; outside it the rest of the source faint, at its gain.
-    fn draw_wave_body(&self, painter: &Painter, layout: &EditorLayout, w: &WaveLayout, item: &Item, ink: Color32) {
+    pub(super) fn draw_wave_body(&self, painter: &Painter, layout: &EditorLayout, w: &WaveLayout, item: &Item, ink: Color32) {
         let Content::Audio { source, .. } = &item.content else { return };
         let (Some(audio), Some(peaks)) = (self.media.get(*source), self.peaks.get(source)) else { return };
         let rate = audio.rate as f64;

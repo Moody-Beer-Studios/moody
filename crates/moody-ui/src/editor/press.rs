@@ -139,6 +139,16 @@ pub(super) enum EdPress {
         release: Release,
         moved: bool,
     },
+    /// A band dragged out from `at` in the Pitch view, over empty space: the notes it touches
+    /// are selected, with `base` (those selected at the press) when `add`. Let go unmoved it
+    /// is a click: the notes are let go of and the playhead placed.
+    PitchBand {
+        at: Pos2,
+        item: ItemId,
+        base: BTreeSet<usize>,
+        add: bool,
+        moved: bool,
+    },
     /// A stretch of time dragged out over the waveform from `from` (seconds): selected, or
     /// with `mute` muted on release.
     Stretch {
@@ -829,6 +839,7 @@ impl App {
             }
             EdPress::Velocity { .. } => self.drag_velocity(p, layout),
             EdPress::PitchMove { .. } => self.pitch_drag(p, layout, !snap),
+            EdPress::PitchBand { .. } => self.pitch_band(p, layout),
             EdPress::GainMove { .. } | EdPress::GainDraw { .. } | EdPress::GainErase { .. } | EdPress::Stretch { .. } => {
                 self.wave_drag(p, layout, moved)
             }

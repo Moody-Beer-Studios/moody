@@ -1752,6 +1752,7 @@ impl App {
             self.mixer.shows = if view.mixer_path { crate::mixer::Shows::Path } else { crate::mixer::Shows::Shown };
             self.inspector.shows = crate::inspector::Left::from_name(&view.left);
             self.editor.pitch = pitch;
+            self.editor.wave = !view.no_wave;
         }
         self.view_seen = Some(self.view());
         self.view_kept = self.view_seen.clone();
@@ -1787,6 +1788,7 @@ impl App {
             mixer_path: self.mixer.shows == crate::mixer::Shows::Path,
             left: self.inspector.shows.map_or("", crate::inspector::Left::name).to_string(),
             pitch: self.editor.pitch.iter().copied().filter(|id| project.track(*id).is_some()).collect(),
+            no_wave: !self.editor.wave,
         }
     }
 
