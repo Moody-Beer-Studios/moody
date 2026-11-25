@@ -1418,10 +1418,30 @@ All editing is non-destructive: items are windows onto immutable source files.
   5 cents, `⌥⇧` a cent; `⌫` puts them back as sung; `⌘A` selects every note. An item
   with edits says *tuned* after its name in the timeline, and its file's pitch is found
   as the project opens, so that it is heard tuned without the Pitch view shown (until
-  then, as sung). Not yet: the Pitch view's tools (Split, Glue, Erase, Mute, Stretch), its
-  head's buttons and the ends' handles (step 5), moving notes in time (step 6), the sound
-  faint behind the notes, fades and the gain handle drawn and dragged in the Editor, warp
-  markers moved there, *Even out words*, the stretch snapped.
+  then, as sung). The Pitch view's head has *Wave* (the item's sound drawn faint behind the
+  notes, kept in `view.json`), *Correct* with 100/75/50%, *Vibrato* with 100/50/0%, *Ends*
+  with 0/50/100/150% and *As sung*, each on the notes selected or, with none, every note
+  (`Q`, `V`, `E` and `⌫` the same); Correct's report (*Corrected 2 notes at 100%: G3 A3*,
+  or why a note stayed) is the status line. A drag on empty ground selects the notes a
+  band touches. The notes are the item's: those found, cut and joined by its edits
+  (`PitchEdits.cuts`, `.joins`; `moody_analysis::item_notes`), so an index into them
+  shifts after a cut or a join and the selection is kept by the notes' middles. Split
+  cuts a note at the click, on the quietest pitch frame within 20 ms, not snapped, each
+  piece keeping the note's values and finding its own centre (no piece under 40 ms); a
+  cut between notes that touch is a thin line seen with every tool, which Split moves by a
+  drag and removes by a double click (the two become one with the first's values), drawn
+  whole under the pointer. Glue joins a note with the next, which must touch it. Erase puts
+  a note back as sung, Mute mutes it with the gain line. Stretch drags an end of a note
+  (inside its last 4 points, on a bar 12 points long or more) in time, snapped (`⌘`: not),
+  and stretches the sound to it with warp markers at the note's ends and at the
+  neighbour's near end (its far end when they touch). The notes selected have a round
+  handle at each end on the line: a drag sets that end of each, up the amount (1% a
+  point), away from the note the length (2 ms a point), `⇧` keeping one direction; a
+  double click puts that end back as sung. The actions are `pitch.split_note`,
+  `pitch.join_notes`, `pitch.move_cut`, `pitch.adjust_ends` and `pitch.stretch_note`.
+  Not yet: moving notes in time (step 6), fades and the gain handle drawn and dragged in
+  the Editor, warp markers moved there, *Even out words*, the stretch snapped; a stretch in an edit group is
+  not shared with the group's other items.
 - **The view.** Time is the timeline's (seconds on screen, the project's bars and beats,
   its snap grid following the editor's own zoom, `⌘` suspending snap) with a zoom and
   scroll of its own, not linked to the timeline's; the wheel and pinch work as there

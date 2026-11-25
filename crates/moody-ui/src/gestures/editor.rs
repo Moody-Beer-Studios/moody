@@ -10,8 +10,9 @@
 //! Stretch off an end, Listen) works as Select does.
 
 use super::Kind::{Click, Double, Drag, Escape, Hover, Pinch, Right, Wheel};
+use super::LISTEN;
 use super::{ALT, CMD, CTRL, Gesture, Keys, Place, SHIFT, Tools, Zone, nothing, on};
-use crate::app::{DRAW, ERASE, MUTE, SPLIT, STRETCH};
+use crate::app::{DRAW, ERASE, GLUE, MUTE, RANGE, SELECT, SPLIT, STRETCH};
 
 const Z: Zone = Zone::Editor;
 pub(crate) const ANYWHERE: Place = Place(Z, "Anywhere in the Editor");
@@ -48,6 +49,9 @@ pub(crate) const GAIN_LINE: Place = Place(Z, "Gain line between its points");
 pub(crate) const WAVEFORM: Place = Place(Z, "Waveform off the gain line");
 pub(crate) const PITCH_NOTE: Place = Place(Z, "Note found in the Pitch view");
 pub(crate) const PITCH_GROUND: Place = Place(Z, "Pitch view off the notes");
+pub(crate) const PITCH_CUT: Place = Place(Z, "Cut between two notes in the Pitch view");
+pub(crate) const PITCH_NOTE_END: Place = Place(Z, "End of a note in the Pitch view");
+pub(crate) const PITCH_HANDLE: Place = Place(Z, "Ends' handle of a selected note in the Pitch view");
 pub(crate) const PITCH_WAVE: Place = Place(Z, "Editor button: Wave");
 pub(crate) const PITCH_DO: Place = Place(Z, "Editor button: Correct, Vibrato, Ends or As sung");
 pub(crate) const PITCH_AMOUNT: Place = Place(Z, "Editor button: an amount of Correct, Vibrato or Ends");
@@ -113,6 +117,9 @@ const ALL: &[Place] = &[
     WAVEFORM,
     PITCH_NOTE,
     PITCH_GROUND,
+    PITCH_CUT,
+    PITCH_NOTE_END,
+    PITCH_HANDLE,
     PITCH_WAVE,
     PITCH_DO,
     PITCH_AMOUNT,
@@ -131,7 +138,11 @@ const ERASING: Tools = Tools::of(&[ERASE]);
 const MUTING: Tools = Tools::of(&[MUTE]);
 const SPLITTING: Tools = Tools::of(&[SPLIT]);
 /// In the Pitch view the tools that select and move notes as Select does.
-const PITCH_SELECTING: Tools = Tools::but(&[ERASE, MUTE]);
+const PITCH_SELECTING: Tools = Tools::but(&[ERASE, MUTE, SPLIT, GLUE]);
+/// Those that act on a note at the press there.
+const PITCH_ACTING: Tools = Tools::of(&[ERASE, MUTE, SPLIT, GLUE]);
+/// Those that take an ends' handle: Stretch takes the note's own ends.
+const HANDLING: Tools = Tools::of(&[SELECT, RANGE, DRAW, LISTEN]);
 
 /// `⌘` there only takes the snap away, and the line says so.
 const SNAPPED: Keys = Keys::PLAIN.free(SHIFT | ALT | CTRL);
@@ -332,16 +343,41 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[PITCH_NOTE], Drag, PITCH_SELECTING, Keys::held(CMD).free(SHIFT | ALT | CTRL), "As the plain drag, to the cent: A3 +12 ct · +1.12.")
         .when("⌘ is read every frame, as against snapping")
         .cursor("ResizeVertical"),
+    on(&[PITCH_HANDLE], Drag, HANDLING, Keys::ANY, "Sets that end of the selected notes, every one by as much, as one undo step: up and down how far the pitch strays there, 1% a point (up exaggerates, down smooths, 0 to 200%); sideways how long it takes, away from the note longer, 2 ms a point (0 to 300 ms). A label says In 140% · 120 ms. ⇧ while dragging keeps the direction the pointer has gone further.")
+        .when("A handle sits on the pitch line at each end of a selected note; a press within 6 points takes it; ⇧ is read every frame"),
+    on(&[PITCH_HANDLE], Click, HANDLING, Keys::ANY, "Gives the keys to the Editor; the notes stay as they are."),
+    on(&[PITCH_HANDLE], Double, HANDLING, Keys::ANY, "Puts both values of that end of the selected notes back as sung, as one undo step."),
     on(&[PITCH_NOTE], Click, ERASING, Keys::ANY, "Puts the note back as sung, on the press, as one undo step."),
     on(&[PITCH_NOTE], Click, MUTING, Keys::ANY, "Silences the note, on the press, as one undo step: the gain line dips under it with 5 ms ramps, seen in the Waveform view."),
-    nothing(&[PITCH_NOTE], Drag, Tools::of(&[ERASE, MUTE]), Keys::ANY, "these tools act at the press and do not follow the pointer"),
+    on(&[PITCH_NOTE], Click, SPLITTING, Keys::ANY, "Cuts the note at the pointer, on the press, at the point within 20 ms where the sound is lowest: not snapped (⌘ changes nothing). Each piece keeps the note's values and finds its own centre, so a note that was two sung pitches puts each piece on its own row. A piece under 40 ms is refused.")
+        .when("The press is on a note, not within 3 points of a cut"),
+    on(&[PITCH_NOTE], Click, Tools::of(&[GLUE]), Keys::ANY, "Joins the note with the next one, on the press, as one undo step: the joined note takes the first's values. The next must touch it; else the status line says so."),
+    nothing(&[PITCH_NOTE], Drag, PITCH_ACTING, Keys::ANY, "these tools act at the press and do not follow the pointer"),
+    on(&[PITCH_CUT], Click, SPLITTING, Keys::ANY, "The first press of a double click; nothing changes.")
+        .when("Within 3 points of the line drawn across the join of two notes that touch"),
+    on(&[PITCH_CUT], Double, SPLITTING, Keys::ANY, "Removes the cut: the two notes become one with the first's values, as Glue does, as one undo step."),
+    on(&[PITCH_CUT], Drag, SPLITTING, Keys::ANY, "Moves the cut sideways, not snapped, as one undo step: the two notes are found again either side of it, each at least 40 ms. A label says where.")
+        .when("Starts after 3 points sideways")
+        .cursor("ResizeHorizontal"),
+    on(&[PITCH_CUT], Hover, SPLITTING, Keys::ANY, "The pointer shows the cut moves sideways.")
+        .cursor("ResizeHorizontal"),
+    on(&[PITCH_NOTE_END], Click, Tools::of(&[STRETCH]), Keys::ANY, "Selects the note alone, on release.")
+        .when("Within 4 points inside an end of a note at least 12 points long"),
+    on(&[PITCH_NOTE_END], Drag, Tools::of(&[STRETCH]), Keys::PLAIN.free(SHIFT | ALT | CTRL), "Moves that end of the note in time, on the Editor's grid, and stretches the sound to it, as one undo step: warp markers are made at the note's start and end and at its neighbour's near end (its far end when they touch), so nothing outside them moves. A label says where.")
+        .when("Starts after 3 points sideways; past the neighbour's marker it is refused")
+        .cursor("ResizeHorizontal"),
+    on(&[PITCH_NOTE_END], Drag, Tools::of(&[STRETCH]), Keys::held(CMD).free(SHIFT | ALT | CTRL), "As the plain drag, not snapped.")
+        .when("⌘ is read every frame")
+        .cursor("ResizeHorizontal"),
+    on(&[PITCH_NOTE_END], Hover, Tools::of(&[STRETCH]), Keys::ANY, "The pointer shows that the end moves sideways.")
+        .cursor("ResizeHorizontal"),
     on(&[PITCH_GROUND], Click, Tools::ANY, Keys::ANY, "Lets go of the notes selected and places the playhead at the pointer, on the Editor's grid, on release; ⌘: exactly at the pointer.")
         .when("Inside the notes' part, off every note; a press let go within 3 points"),
     on(&[PITCH_GROUND], Drag, PITCH_SELECTING, Keys::PLAIN.free(ALT | CTRL), "A band: selects the notes its rectangle touches, in place of those selected.")
         .when("Starts after 3 points"),
     on(&[PITCH_GROUND], Drag, PITCH_SELECTING, Keys::held(SHIFT).free(CMD | ALT | CTRL), "A band that adds what it touches to what was selected at the press."),
     on(&[PITCH_GROUND], Drag, PITCH_SELECTING, Keys::held(CMD).free(ALT | CTRL), "As with ⇧: ⌘ adds."),
-    nothing(&[PITCH_GROUND], Drag, Tools::of(&[ERASE, MUTE]), Keys::ANY, "these tools act on a note"),
+    nothing(&[PITCH_GROUND], Drag, PITCH_ACTING, Keys::ANY, "these tools act on a note"),
     on(WAVE, Click, DRAWING, Keys::ANY, "Adds a gain point at the pointer: there in time, at the level of its height (10 points a dB, the foot silence), on the press, as one undo step. On a point it sets that point's level.")
         .when("Inside the item"),
     on(WAVE, Drag, DRAWING, Keys::ANY, "Draws the gain line along the pointer, a point every 4 points across: what was drawn over is replaced, as one undo step. A label says the level."),

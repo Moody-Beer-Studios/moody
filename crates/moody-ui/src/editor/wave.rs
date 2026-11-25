@@ -308,6 +308,9 @@ impl App {
     }
 
     pub(super) fn wave_hover_icon(&self, layout: &EditorLayout, item: &Item, p: Pos2) -> Option<CursorIcon> {
+        if layout.pitch().is_some() {
+            return self.pitch_hover_icon(layout, p);
+        }
         if layout.audio.as_ref().is_none_or(|w| w.view != AudioView::Waveform) || !layout.notes.contains(p) {
             return None;
         }
@@ -347,9 +350,9 @@ impl App {
     }
 
     /// A press in the Waveform view's body, after the head, the ends and the ruler.
-    pub(super) fn wave_press(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, mods: Modifiers) {
+    pub(super) fn wave_press(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, mods: Modifiers, now: f64) {
         if layout.audio.as_ref().is_some_and(|w| w.view == AudioView::Pitch) {
-            return self.pitch_press(p, layout, item, mods);
+            return self.pitch_press(p, layout, item, mods, now);
         }
         if !layout.notes.contains(p) {
             return self.did(places::REST, Kind::Click);
@@ -530,6 +533,8 @@ impl App {
         match *press {
             EdPress::GainMove { moved: false, .. } => self.does(Kind::Click),
             EdPress::PitchMove { .. } => self.pitch_release(press),
+            EdPress::PitchEnd { moved: false, .. } => self.does(Kind::Click),
+            EdPress::PitchCut { .. } | EdPress::PitchStretch { .. } => self.pitch_cut_release(press),
             EdPress::PitchBand { moved: false, at, .. } => {
                 self.does(Kind::Click);
                 self.editor.pitch_sel = None;

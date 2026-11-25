@@ -484,3 +484,125 @@ fn a_band_selects_the_notes_it_touches_and_erase_and_mute_act_on_the_note_presse
     assert_eq!(line.db_at(1.2), FADER_FLOOR_DB);
     assert_eq!(line.db_at(0.35), 0.0);
 }
+
+#[test]
+fn an_ends_handle_dragged_sets_that_end_of_the_notes_selected_and_a_double_click_puts_it_back() {
+    use moody_ui::NoteEnd;
+    let mut rig = in_pitch("audio-editor-pitch-ends", file("audio-editor-pitch-ends.wav", &phrase()));
+    let b = bars(&rig);
+    rig.click(b[0].center(), NONE);
+    rig.click(b[1].center(), SHIFT);
+    let view = rig.editor().pitch().unwrap().clone();
+    assert_eq!(view.handles.len(), 4, "two a note: {:?}", view.handles);
+    let g3 = view.notes[0].0;
+    let at = view.handles.iter().find(|(n, e, _)| *n == g3 && *e == NoteEnd::In).unwrap().2;
+    // Up: the amount, 1% a point, on both notes.
+    rig.press(at, NONE);
+    rig.move_to(at - vec2(0.0, 20.0), NONE);
+    rig.move_to(at - vec2(0.0, 40.0), NONE);
+    let said = rig.texts_in(rig.editor().zone);
+    assert!(said.iter().any(|t| t.starts_with("In 140% · ")), "{said:?}");
+    rig.release(at - vec2(0.0, 40.0), NONE);
+    for s in [0.35, 1.2] {
+        assert!((values_near(&rig, s).unwrap().into.amount - 1.4).abs() < 1e-9, "{:?}", values_near(&rig, s));
+    }
+    // ⇧ keeps the direction gone further: sideways away from the note, 2 ms a point.
+    let at = rig.editor().pitch().unwrap().handles.iter().find(|(n, e, _)| *n == g3 && *e == NoteEnd::In).unwrap().2;
+    rig.press(at, NONE);
+    rig.move_to(at + vec2(-15.0, -5.0), SHIFT);
+    rig.move_to(at + vec2(-30.0, -10.0), SHIFT);
+    rig.release(at + vec2(-30.0, -10.0), SHIFT);
+    let v = values_near(&rig, 0.35).unwrap();
+    assert!((v.into.amount - 1.4).abs() < 1e-9, "the amount stays: {v:?}");
+    assert!(v.into.len.is_some_and(|l| l >= 0.06 - 1e-9), "60 ms longer: {v:?}");
+    // A double click puts both values of the end back as sung, on both notes.
+    let at = rig.editor().pitch().unwrap().handles.iter().find(|(n, e, _)| *n == g3 && *e == NoteEnd::In).unwrap().2;
+    rig.double_click(at);
+    for s in [0.35, 1.2] {
+        let v = values_near(&rig, s).unwrap_or_default();
+        assert_eq!((v.into.amount, v.into.len), (1.0, None), "{v:?}");
+    }
+}
+
+/// G3 gliding up to A3 over 30 ms at 0.7 s, legato, with vibrato: two notes that touch.
+fn stepped() -> Vec<f32> {
+    let vib = |t: f64| 2f64.powf(0.35 / 12.0 * (std::f64::consts::TAU * 5.5 * t).sin());
+    sung(1.4, move |t| 196.0 * 2f64.powf(2.0 / 12.0 * ((t - 0.685) / 0.03).clamp(0.0, 1.0)) * vib(t))
+}
+
+/// The cuts of the Pitch view in sight.
+fn cuts(rig: &Rig) -> Vec<moody_ui::PitchCut> {
+    rig.editor().pitch().expect("the Pitch view").cuts.clone()
+}
+
+#[test]
+fn split_cuts_a_note_at_a_step_onto_two_rows_and_a_cut_is_moved_and_removed_giving_back_the_first_note_s_values() {
+    let mut rig = in_pitch("audio-editor-pitch-cuts", file("audio-editor-pitch-cuts.wav", &stepped()));
+    let b = bars(&rig);
+    assert_eq!(b.len(), 2, "{b:?}");
+    let c = cuts(&rig);
+    assert_eq!(c.len(), 1, "a cut where they touch: {c:?}");
+    assert!((c[0].at - 0.7).abs() < 0.03, "{c:?}");
+    // G3 without vibrato, to see whose values the joined note keeps.
+    rig.click(b[0].center(), NONE);
+    rig.click(head(&rig, moody_ui::PitchButton::VibratoAmount(0)), NONE);
+    rig.click(head(&rig, moody_ui::PitchButton::Vibrato), NONE);
+    assert_eq!(values_near(&rig, 0.35).map(|v| v.vibrato), Some(0.0));
+    // With Split a double click on the cut removes it: one note, with G3's values.
+    rig.key(Key::Num3, NONE);
+    rig.double_click(c[0].line.center());
+    assert_eq!(bars(&rig).len(), 1, "joined: {:?}", bars(&rig));
+    assert!(cuts(&rig).is_empty());
+    let item = rig.items(0)[0].clone();
+    assert_eq!(item.pitch.notes.len(), 1, "{:?}", item.pitch);
+    assert_eq!(item.pitch.notes[0].values.vibrato, 0.0);
+    // A click at the step cuts it again, and each piece finds its own row.
+    let joined = bars(&rig)[0];
+    rig.click(pos2(rig.editor().x_of(0.7), joined.center().y), NONE);
+    let b = bars(&rig);
+    assert_eq!(b.len(), 2, "cut: {b:?}");
+    let e = rig.editor();
+    assert!((b[0].center().y - e.pitch_y(55.0)).abs() < 0.5, "G3 on its row: {:?}", b[0]);
+    assert!((b[1].center().y - e.pitch_y(57.0)).abs() < 0.5, "A3 on its row: {:?}", b[1]);
+    // A drag moves the cut, and the notes are found again either side of it.
+    let c = cuts(&rig);
+    assert_eq!(c.len(), 1);
+    let (from, to) = (c[0].line.center(), c[0].line.center() + vec2(30.0, 0.0));
+    rig.press(from, NONE);
+    rig.move_to(from + vec2(15.0, 0.0), NONE);
+    rig.move_to(to, NONE);
+    assert!(rig.texts_in(rig.editor().zone).iter().any(|t| t.starts_with("Cut · ")));
+    rig.release(to, NONE);
+    let moved = cuts(&rig);
+    assert_eq!(moved.len(), 1);
+    let want = c[0].at + rig.editor().time_at(to.x) - rig.editor().time_at(from.x);
+    assert!((moved[0].at - want).abs() < 0.01, "{} for {want}", moved[0].at);
+    assert!((bars(&rig)[0].right() - to.x).abs() < 2.0, "G3 ends at the cut: {:?}", bars(&rig));
+    // Glue joins a note with the next.
+    rig.key(Key::Num4, NONE);
+    rig.click(bars(&rig)[0].center(), NONE);
+    assert_eq!(bars(&rig).len(), 1, "glued: {:?}", bars(&rig));
+}
+
+#[test]
+fn with_stretch_an_end_of_a_note_is_dragged_in_time_and_a_click_there_selects_the_note() {
+    let mut rig = in_pitch("audio-editor-pitch-stretch", file("audio-editor-pitch-stretch.wav", &phrase()));
+    rig.key(Key::Num8, NONE);
+    let a3 = bars(&rig)[1];
+    let end = pos2(a3.right() - 2.0, a3.center().y);
+    // A click inside its end selects it.
+    rig.click(end, NONE);
+    assert_eq!(rig.editor().pitch().unwrap().selected.len(), 1);
+    assert!(rig.items(0)[0].warp.markers().is_empty());
+    // A drag with ⌘ moves the end, not snapped: the sound is stretched to it.
+    rig.press(end, NONE);
+    rig.move_to(end + vec2(10.0, 0.0), CMD);
+    rig.move_to(end + vec2(20.0, 0.0), CMD);
+    assert!(rig.texts_in(rig.editor().zone).iter().any(|t| t.starts_with("End · ")));
+    rig.release(end + vec2(20.0, 0.0), CMD);
+    assert!(!rig.items(0)[0].warp.markers().is_empty(), "warped");
+    let after = bars(&rig);
+    assert_eq!(after.len(), 3);
+    assert!((after[1].right() - (a3.right() + 20.0)).abs() < 2.0, "{:?} for {}", after[1], a3.right() + 20.0);
+    assert!((after[1].left() - a3.left()).abs() < 1.0, "its start stays: {:?}", after[1]);
+}

@@ -139,6 +139,34 @@ pub(super) enum EdPress {
         release: Release,
         moved: bool,
     },
+    /// A cut between two notes dragged in the Pitch view with Split, from `cut` (timeline).
+    PitchCut {
+        at: Pos2,
+        item: ItemId,
+        cut: f64,
+        moved: bool,
+    },
+    /// An end of note `note` dragged in time with Stretch in the Pitch view: `right` its end,
+    /// at `edge` (timeline) when pressed; `inside` a time inside it, to name it by.
+    PitchStretch {
+        at: Pos2,
+        item: ItemId,
+        note: usize,
+        inside: f64,
+        right: bool,
+        edge: f64,
+        moved: bool,
+    },
+    /// An ends' handle of a selected note dragged in the Pitch view: `end` of the notes
+    /// `times` names, from `base`, the amount (percent) and length (ms) of the note pressed.
+    PitchEnd {
+        at: Pos2,
+        item: ItemId,
+        end: super::NoteEnd,
+        times: String,
+        base: (f64, f64),
+        moved: bool,
+    },
     /// A band dragged out from `at` in the Pitch view, over empty space: the notes it touches
     /// are selected, with `base` (those selected at the press) when `add`. Let go unmoved it
     /// is a click: the notes are let go of and the playhead placed.
@@ -381,6 +409,9 @@ impl App {
                 EdPress::Velocity { .. } | EdPress::GainMove { .. } | EdPress::PitchMove { moved: true, .. } => {
                     Some(CursorIcon::ResizeVertical)
                 }
+                EdPress::PitchCut { moved: true, .. } | EdPress::PitchStretch { moved: true, .. } => {
+                    Some(CursorIcon::ResizeHorizontal)
+                }
                 EdPress::Notes { moved: true, .. } => Some(CursorIcon::Grabbing),
                 _ => pointer.over.and_then(|p| self.editor_hover_icon(&layout, p)),
             }
@@ -519,7 +550,7 @@ impl App {
             return;
         }
         if layout.audio.is_some() {
-            return self.wave_press(p, layout, &item, mods);
+            return self.wave_press(p, layout, &item, mods, now);
         }
         // A key, or a drum's name: every note of its row.
         if layout.keys.contains(p) {
@@ -840,6 +871,8 @@ impl App {
             EdPress::Velocity { .. } => self.drag_velocity(p, layout),
             EdPress::PitchMove { .. } => self.pitch_drag(p, layout, !snap),
             EdPress::PitchBand { .. } => self.pitch_band(p, layout),
+            EdPress::PitchEnd { .. } => self.pitch_end_drag(p, mods.shift),
+            EdPress::PitchCut { .. } | EdPress::PitchStretch { .. } => self.pitch_cut_drag(p, layout, snap),
             EdPress::GainMove { .. } | EdPress::GainDraw { .. } | EdPress::GainErase { .. } | EdPress::Stretch { .. } => {
                 self.wave_drag(p, layout, moved)
             }

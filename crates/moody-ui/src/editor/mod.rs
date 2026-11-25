@@ -14,11 +14,15 @@
 
 mod draw;
 mod pitch;
+mod pitch_cuts;
+mod pitch_ends;
 mod pitch_head;
 mod press;
 mod wave;
 
 pub use pitch::{Found, PitchLayout, note_label};
+pub use pitch_cuts::PitchCut;
+pub use pitch_ends::NoteEnd;
 pub use pitch_head::PitchButton;
 pub use wave::{AudioView, WaveLayout};
 
@@ -117,6 +121,10 @@ pub(crate) struct EditorPanel {
     pitch_sel: Option<(ItemId, BTreeSet<usize>)>,
     /// The item whose rows were last fitted to its notes found.
     pitch_fitted: Option<ItemId>,
+    /// The last press on a cut in the Pitch view, for a double click.
+    cut_click: DoubleClick<pitch_cuts::CutClick>,
+    /// The last press on an ends' handle, for a double click.
+    end_click: DoubleClick<(ItemId, usize, NoteEnd)>,
     /// The Pitch view draws the item's sound behind the notes (its Wave chip); kept with the view.
     pub(crate) wave: bool,
     /// The amounts the Pitch view's head acts at, percent: Correct's strength, Vibrato's
@@ -124,8 +132,9 @@ pub(crate) struct EditorPanel {
     correct_q: u32,
     vibrato_q: u32,
     ends_q: u32,
-    /// The shift the Pitch view's item is heard with, for the edits it was made from.
-    curve: Option<(ItemId, moody_model::PitchEdits, moody_analysis::Curve)>,
+    /// The Pitch view's item as its edits make it: its own notes (cut and joined) and the
+    /// shift it is heard with.
+    shown: Option<pitch::Shown>,
     /// The project's revision the tuned items were last looked for at, and the files of
     /// those whose pitch is still to be asked for: they are heard as sung until it is in.
     tuned_rev: Option<u64>,
@@ -167,11 +176,13 @@ impl Default for EditorPanel {
             found: HashMap::new(),
             pitch_sel: None,
             pitch_fitted: None,
+            end_click: DoubleClick::default(),
+            cut_click: DoubleClick::default(),
             wave: true,
             correct_q: 100,
             vibrato_q: 50,
             ends_q: 50,
-            curve: None,
+            shown: None,
             tuned_rev: None,
             tuned: BTreeSet::new(),
         }

@@ -100,7 +100,19 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "item.mute_gain_over",
             ],
             // The sung notes (16a), edited in the Editor's Pitch view.
-            &["pitch.set_notes", "pitch.shift_notes", "pitch.as_sung", "pitch.correct", "editor.vibrato", "editor.ends"],
+            &[
+                "pitch.set_notes",
+                "pitch.shift_notes",
+                "pitch.adjust_ends",
+                "pitch.as_sung",
+                "pitch.correct",
+                "pitch.split_note",
+                "pitch.join_notes",
+                "pitch.move_cut",
+                "pitch.stretch_note",
+                "editor.vibrato",
+                "editor.ends",
+            ],
             &["item.render_in_place", "inplace.cancel"],
             // MIDI (M5): the notes of the selected MIDI item, as the Editor edits them.
             &[
