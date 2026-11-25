@@ -6,18 +6,23 @@
 //! then the view says how far it has got. The notes are cut from it with the file's
 //! transients (`moody_analysis::notes`). Each is a bar on the row of its centre, as thick
 //! as it is loud, placed where it is heard (through the item's warp), with the pitch as
-//! sung drawn through it; what has sound and no pitch is a faint stroke between them.
-//! Notes are looked at and selected here; changing them is to come (step 4 on).
+//! heard drawn through it; what has sound and no pitch is a faint stroke between them.
+//!
+//! A note is shifted here (step 4): dragged up and down, or by the arrow keys, each one
+//! undo step of `pitch.shift_notes`; `⌫` puts it back as sung. The item keeps the values
+//! (`moody_model::PitchEdits`), the engine plays the curve made from them, and the view
+//! draws the same curve: the pitch as heard, with what was sung faint behind an edited note.
 
 use super::draw::text_in;
+use super::press::{EdPress, Release};
 use super::wave::{AudioView, WaveLayout, source_of, time_of};
 use super::{EditorLayout, EditorRow, Target, is_black, pitch_name};
 use crate::app::App;
-use crate::gestures::{Kind, editor as places};
+use crate::gestures::{CMD, Kind, editor as places};
 use eframe::egui::{Align2, CornerRadius, FontId, Modifiers, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
-use moody_analysis::{Note, Pitch, midi_of, notes as find_notes, sung_share, unpitched};
-use moody_model::{Item, SourceId};
-use serde_json::json;
+use moody_analysis::{Note, Pitch, Vibrato, curve, heard_centre, midi_of, sung_share, unpitched};
+use moody_model::{Item, NoteValues, SourceId};
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -57,21 +62,45 @@ const LINE_STEP: f32 = 1.5;
 const BETWEEN: f64 = 30.0;
 /// A press this near a note's bar, up or down, takes it: a thin one is hard to hit.
 const NOTE_REACH: f32 = 2.0;
+/// A drag of a note starts past this many points.
+const DRAG_FROM: f32 = 3.0;
+/// A drag this far sideways, and mostly sideways, is told that time is to come.
+const SIDEWAYS: f32 = 12.0;
+/// What the arrow keys shift by, semitones: `⌥`, and `⌥⇧`.
+const KEY_CENTS: f64 = 0.05;
+const KEY_CENT: f64 = 0.01;
+
+/// "A3 −23 ct": the semitone nearest `midi` and how far it is from it.
+fn cents_name(midi: f64) -> String {
+    let near = midi.round().clamp(0.0, 127.0);
+    let cents = ((midi - near) * 100.0).round();
+    format!("{} {} ct", pitch_name(near as u8), signed(cents, 0))
+}
+
+/// `x` with its sign, a true minus, to `places` decimals: "+2", "−0.05", "0".
+fn signed(x: f64, places: usize) -> String {
+    let text = format!("{:.*}", places, x.abs());
+    if text.trim_start_matches(['0', '.']).is_empty() {
+        return text;
+    }
+    format!("{}{text}", if x < 0.0 { "−" } else { "+" })
+}
+
+/// Note `n` of `found` as `item` plays it: its centre moved, its vibrato scaled.
+fn heard_note(found: &Found, item: &Item, n: usize) -> (Note, NoteValues) {
+    let note = &found.notes[n];
+    let v = item.pitch.values_in(note.from, note.to);
+    let vibrato = note.vibrato.filter(|_| v.vibrato > 0.0).map(|w| Vibrato { cents: w.cents * v.vibrato, ..w });
+    (Note { centre: heard_centre(note.centre, &v), vibrato, ..note.clone() }, v)
+}
 
 /// What is written beside a note: "A3 −23 ct", "A3 +45 ct · between A3 and A#3", with its
 /// vibrato after: "± 35 ct · 5.5 Hz".
 pub fn note_label(note: &Note) -> String {
     let near = note.centre.round().clamp(0.0, 127.0);
     let cents = ((note.centre - near) * 100.0).round();
-    let sign = if cents < 0.0 {
-        "−"
-    } else if cents > 0.0 {
-        "+"
-    } else {
-        ""
-    };
     let name = pitch_name(near as u8);
-    let mut text = format!("{name} {sign}{} ct", cents.abs());
+    let mut text = cents_name(note.centre);
     if cents.abs() >= BETWEEN {
         let other = if cents > 0.0 { near + 1.0 } else { near - 1.0 }.clamp(0.0, 127.0) as u8;
         let (lo, hi) = if cents > 0.0 { (name, pitch_name(other)) } else { (pitch_name(other), name) };
@@ -108,8 +137,9 @@ fn source_span(item: &Item) -> (f64, f64) {
 }
 
 impl App {
-    /// Takes in the pitches found, finds their notes once the file's transients are in too,
-    /// and asks for the pitch of the item the Pitch view shows when it has none yet.
+    /// Takes in the pitches found and finds their notes once the file's transients are in
+    /// too; asks for the pitch of the item the Pitch view shows, and of every item whose
+    /// notes were changed, when it has none yet; makes the curve the view's item is heard with.
     pub(crate) fn tick_pitch(&mut self) {
         for (id, pitch) in self.analyser.take_pitch() {
             self.editor.pitches.insert(id, pitch);
@@ -120,23 +150,69 @@ impl App {
             .collect();
         for id in ready {
             let pitch = Arc::clone(&self.editor.pitches[&id]);
-            let notes = find_notes(&pitch, self.session.analysis(id).map(|a| a.as_ref()));
+            // The core finds the notes, to edit them by; the engine tunes by the same ones.
+            self.session.set_pitch(id, Arc::clone(&pitch));
+            let Some(sung) = self.session.sung(id).cloned() else { continue };
+            self.media.set_sung(id, Arc::clone(&sung));
+            self.synced = None;
             let unpitched = unpitched(&pitch);
-            self.editor.found.insert(id, Arc::new(Found { pitch, notes, unpitched }));
+            self.editor.found.insert(id, Arc::new(Found { pitch, notes: sung.notes.clone(), unpitched }));
         }
+        self.ask_tuned();
         if !self.editor_shown() {
             return;
         }
         let Target::Audio(id) = self.editor_target() else { return };
         let Some(placed) = self.session.project().item(id) else { return };
         let Some(source) = placed.item.source().filter(|_| self.editor.pitch.contains(&placed.track.id)) else { return };
+        let item = placed.item.clone();
+        if let Some(sung) = self.session.sung(source)
+            && !matches!(&self.editor.curve, Some((at, edits, _)) if *at == id && *edits == item.pitch)
+        {
+            self.editor.curve = Some((id, item.pitch.clone(), curve(sung, &item.pitch)));
+        }
+        self.ask_pitch(source);
+    }
+
+    /// Finds the pitch of `source` on the analyser's thread, once, when its sound is in:
+    /// whether it has been asked for.
+    fn ask_pitch(&mut self, source: SourceId) -> bool {
         if self.analyser.pitch_asked(source) {
-            return;
+            return true;
         }
         let hash = self.session.project().source(source).map(|s| s.hash.clone());
-        if let (Some(audio), Some(hash)) = (self.media.get(source).cloned(), hash) {
-            self.analyser.find_pitch(source, hash, audio);
+        let (Some(audio), Some(hash)) = (self.media.get(source).cloned(), hash) else { return false };
+        self.analyser.find_pitch(source, hash, audio);
+        true
+    }
+
+    /// An item whose notes were changed is heard as sung until its notes are found: asks
+    /// for the pitch of each, as a project is opened or the edits come in by undo or paste.
+    fn ask_tuned(&mut self) {
+        let revision = self.session.revision();
+        if self.editor.tuned_rev != Some(revision) {
+            self.editor.tuned_rev = Some(revision);
+            let project = self.session.project();
+            let tuned = project.all_tracks().into_iter().flat_map(|t| t.items()).filter(|i| !i.pitch.is_empty());
+            self.editor.tuned = tuned.filter_map(Item::source).filter(|s| !self.editor.found.contains_key(s)).collect();
         }
+        let tuned = std::mem::take(&mut self.editor.tuned);
+        self.editor.tuned = tuned.into_iter().filter(|s| !self.ask_pitch(*s)).collect();
+    }
+
+    /// Another project is opened: a new session knows no notes. The pitches found are
+    /// kept, by file, and their notes are found again for it as they are needed.
+    pub(crate) fn forget_pitch(&mut self) {
+        let e = &mut self.editor;
+        e.found.clear();
+        (e.pitch_sel, e.pitch_fitted, e.curve, e.tuned_rev) = (None, None, None, None);
+        e.tuned.clear();
+    }
+
+    /// Whether the Editor shows an audio item in the Pitch view.
+    pub(crate) fn editor_pitch_view(&self) -> bool {
+        let Some(id) = self.editor_audio() else { return false };
+        self.session.project().item(id).is_some_and(|p| self.editor.pitch.contains(&p.track.id))
     }
 
     /// The rows, the notes and what the Pitch view says, for `item`.
@@ -171,7 +247,7 @@ impl App {
                     let (x0, x1) = (out.x_of(time_of(item, note.from.max(a))), out.x_of(time_of(item, note.to.min(b))));
                     let loud = ((note.level_db - QUIET_DB) / (LOUD_DB - QUIET_DB)).clamp(0.0, 1.0);
                     let h = THIN + (THICK - THIN) * loud;
-                    let y = out.pitch_y(note.centre.round());
+                    let y = out.pitch_y(heard_note(found, item, i).0.centre.round());
                     let bar =
                         Rect::from_min_max(pos2(x0.min(x1), y - h * 0.5), pos2(x0.max(x1).max(x0.min(x1) + 1.0), y + h * 0.5));
                     if bar.intersects(notes) {
@@ -212,7 +288,8 @@ impl App {
         self.editor.pitch_fitted = Some(item.id);
     }
 
-    /// A press in the Pitch view: a note is selected, elsewhere the playhead is placed.
+    /// A press in the Pitch view: on a note, the notes selected with it are taken to be
+    /// moved up and down, and let go unmoved it selects; elsewhere the playhead is placed.
     pub(super) fn pitch_press(&mut self, p: Pos2, layout: &EditorLayout, item: &Item, mods: Modifiers) {
         let Some(view) = layout.pitch().filter(|_| layout.notes.contains(p)) else {
             return self.did(places::REST, Kind::Click);
@@ -226,16 +303,106 @@ impl App {
             return;
         };
         self.press_on(places::PITCH_NOTE);
-        self.does(Kind::Click);
+        let Some(found) = item.source().and_then(|s| self.editor.found.get(&s)).cloned() else { return };
         let mut selected = view.selected.clone();
-        if mods.shift || mods.command {
-            if !selected.remove(&n) {
-                selected.insert(n);
+        // As notes in the piano roll: a selected note keeps the others until let go unmoved.
+        let release = match (mods.shift || mods.command, selected.contains(&n)) {
+            (false, false) => {
+                selected = [n].into();
+                Release::Keep
             }
-        } else {
-            selected = [n].into();
-        }
+            (false, true) => Release::Only,
+            (true, false) => {
+                selected.insert(n);
+                Release::Keep
+            }
+            (true, true) => Release::Remove,
+        };
+        let times = note_times(&found, item, &selected);
         self.editor.pitch_sel = Some((item.id, selected));
+        let grabbed = (n, heard_note(&found, item, n).0.centre);
+        self.editor.press = EdPress::PitchMove { at: p, item: item.id, times, grabbed, release, moved: false };
+    }
+
+    /// The notes pressed in the Pitch view dragged to `p`: up and down a semitone a row,
+    /// with `fine` (`⌘`, read every frame) to the cent.
+    pub(super) fn pitch_drag(&mut self, p: Pos2, layout: &EditorLayout, fine: bool) {
+        let EdPress::PitchMove { at, item, times, grabbed, moved, .. } = &mut self.editor.press else { return };
+        let started = !*moved && (p - *at).length() > DRAG_FROM;
+        *moved |= started;
+        if !*moved {
+            return;
+        }
+        let (at, item, times, (_, from)) = (*at, *item, times.clone(), *grabbed);
+        if started {
+            self.does_live(Kind::Drag, CMD);
+        }
+        let (dx, dy) = (p.x - at.x, at.y - p.y);
+        if dx.abs() > SIDEWAYS && dx.abs() > 2.0 * dy.abs() {
+            self.message = "Moving notes in time comes later: use the Stretch tool".into();
+        }
+        let rows = (dy / layout.row_h) as f64;
+        let by = if fine { (rows * 100.0).round() / 100.0 } else { rows.round() };
+        let to = from + by;
+        self.editor.label = Some(match fine {
+            true => format!("{} · {}", cents_name(to), signed(by, 2)),
+            false => format!("{} · {}", pitch_name(to.round().clamp(0.0, 127.0) as u8), signed(by, 0)),
+        });
+        if by == 0.0 {
+            // Back where it was: nothing to preview, and a shift by nothing is refused.
+            if self.session.previewing() {
+                self.session.cancel_preview();
+            }
+            return;
+        }
+        self.editor_preview("pitch.shift_notes", json!({ "item": item.to_string(), "notes": times, "by": by }));
+    }
+
+    /// The notes pressed in the Pitch view let go: unmoved, a click that selects.
+    pub(super) fn pitch_release(&mut self, press: &EdPress) {
+        let EdPress::PitchMove { item, grabbed: (n, _), release, moved: false, .. } = *press else { return };
+        self.does(Kind::Click);
+        let Some((_, selected)) = self.editor.pitch_sel.as_mut().filter(|(at, _)| *at == item) else { return };
+        match release {
+            Release::Only => *selected = [n].into(),
+            Release::Remove => _ = selected.remove(&n),
+            Release::Keep => {}
+        }
+    }
+
+    /// A key of the Editor in the Pitch view, on the notes selected: `↑` `↓` (the notes'
+    /// keys in the piano roll) shift them a semitone, with `⇧` an octave, `⌥` 5 cents and
+    /// `⌥⇧` a cent (the velocity's keys there); `⌫` puts them back as sung; `⌘A` selects
+    /// every note. What it runs, or None when it ran nothing.
+    pub(super) fn pitch_key(&mut self, id: &str, args: &Value) -> Option<(String, Value)> {
+        if !matches!(id, "note.move" | "note.adjust_velocity" | "note.delete" | "editor.select_all") {
+            return Some((id.to_string(), args.clone()));
+        }
+        let item = self.session.project().item(self.editor_audio()?)?.item.clone();
+        let Some(found) = item.source().and_then(|s| self.editor.found.get(&s)).cloned() else {
+            self.message = "the notes are still being found".into();
+            return None;
+        };
+        if id == "editor.select_all" {
+            let (a, b) = source_span(&item);
+            let all = (0..found.notes.len()).filter(|n| found.notes[*n].to > a && found.notes[*n].from < b).collect();
+            self.editor.pitch_sel = Some((item.id, all));
+            return None;
+        }
+        let selected = self.editor.pitch_sel.as_ref().filter(|(at, s)| *at == item.id && !s.is_empty());
+        let Some((_, selected)) = selected else {
+            self.message =
+                "select a note first: ↑ and ↓ shift it a semitone (⇧ an octave, ⌥ 5 cents), ⌫ puts it back as sung".into();
+            return None;
+        };
+        let mut over = json!({ "item": item.id.to_string(), "notes": note_times(&found, &item, selected) });
+        let by = |key: &str| args.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+        over["by"] = json!(match id {
+            "note.move" => by("pitch"),
+            "note.adjust_velocity" => by("by").signum() * if by("by").abs() >= 10.0 { KEY_CENT } else { KEY_CENTS },
+            _ => return Some(("pitch.as_sung".into(), over)),
+        });
+        Some(("pitch.shift_notes".into(), over))
     }
 
     /// The Pitch view: the rows, then what was found, or how far finding it has got.
@@ -266,18 +433,20 @@ impl App {
         let clip = painter.with_clip_rect(notes);
         let (a, b) = source_span(item);
         let fade = if view.no_single_pitch { 0.35 } else { 1.0 };
-        // What has sound and no pitch: a faint stroke at the level of the note before it.
+        // What has sound and no pitch: a faint stroke at the level the note before it is heard at.
         for &(from, to) in found.unpitched.iter().filter(|(from, to)| *to > a && *from < b) {
-            let level = found.notes.iter().rev().find(|n| n.to <= from + 1e-6).or_else(|| found.notes.first());
-            let Some(level) = level else { continue };
-            let y = layout.pitch_y(level.centre);
+            let before = found.notes.iter().rposition(|n| n.to <= from + 1e-6);
+            let Some(level) = before.or((!found.notes.is_empty()).then_some(0)) else { continue };
+            let y = layout.pitch_y(heard_note(found, item, level).0.centre);
             let (x0, x1) = (layout.x_of(time_of(item, from.max(a))), layout.x_of(time_of(item, to.min(b))));
             clip.line_segment([pos2(x0, y), pos2(x1, y)], Stroke::new(1.0, t.faint.gamma_multiply(fade)));
         }
         let track = &found.pitch.track;
+        let curve = self.editor.curve.as_ref().filter(|(at, ..)| *at == item.id).map(|(.., c)| c);
         for &(n, bar) in &view.notes {
             let note = &found.notes[n];
-            let in_key = layout.key_at(time_of(item, note.from)).is_none_or(|key| key.has(note.centre.round() as u8));
+            let (heard, values) = heard_note(found, item, n);
+            let in_key = layout.key_at(time_of(item, note.from)).is_none_or(|key| key.has(heard.centre.round() as u8));
             let ink = if in_key { t.accent } else { t.armed };
             clip.rect_filled(bar, CornerRadius::same((bar.height() * 0.5) as u8), ink.gamma_multiply(0.8 * fade));
             if view.selected.contains(&n) {
@@ -288,25 +457,34 @@ impl App {
                     StrokeKind::Inside,
                 );
             }
-            // The pitch as sung through it, broken where a frame has none.
+            // The pitch as heard through it, broken where a frame has none; where the note
+            // was changed, what was sung faint behind it.
             let hop = track.hop() as f64 / track.rate();
             let first = (note.from.max(a) / hop).floor().max(0.0) as usize;
             let last = ((note.to.min(b) / hop).ceil() as usize).min(track.len().saturating_sub(1));
-            let mut line: Vec<Pos2> = Vec::new();
-            let mut lines = Vec::new();
-            for i in first..=last {
-                let Some(hz) = track.hz(i) else {
-                    lines.push(std::mem::take(&mut line));
-                    continue;
-                };
-                let at = pos2(layout.x_of(time_of(item, track.time(i))), layout.pitch_y(midi_of(hz)));
-                if line.last().is_none_or(|q: &Pos2| (at.x - q.x).abs() >= LINE_STEP) {
-                    line.push(at);
+            let shift = |i: usize| curve.and_then(|c| c.values().get(i)).copied().unwrap_or(0.0);
+            let edited = !values.is_as_sung() || (first..=last).any(|i| shift(i) != 0.0);
+            let sung = (false, Stroke::new(1.0, t.faint.gamma_multiply(fade)));
+            let heard = (true, Stroke::new(1.5, t.text.gamma_multiply(fade)));
+            let ways = if edited { vec![sung, heard] } else { vec![heard] };
+            for (as_heard, stroke) in ways {
+                let mut line: Vec<Pos2> = Vec::new();
+                let mut lines = Vec::new();
+                for i in first..=last {
+                    let Some(hz) = track.hz(i) else {
+                        lines.push(std::mem::take(&mut line));
+                        continue;
+                    };
+                    let midi = midi_of(hz) + if as_heard { shift(i) } else { 0.0 };
+                    let at = pos2(layout.x_of(time_of(item, track.time(i))), layout.pitch_y(midi));
+                    if line.last().is_none_or(|q: &Pos2| (at.x - q.x).abs() >= LINE_STEP) {
+                        line.push(at);
+                    }
                 }
-            }
-            lines.push(line);
-            for line in lines.into_iter().filter(|l| l.len() >= 2) {
-                clip.add(Shape::line(line, Stroke::new(1.5, t.text.gamma_multiply(fade))));
+                lines.push(line);
+                for line in lines.into_iter().filter(|l| l.len() >= 2) {
+                    clip.add(Shape::line(line, stroke));
+                }
             }
         }
         // Beside the note under the pointer and those selected: what it is.
@@ -315,7 +493,8 @@ impl App {
             .and_then(|p| view.notes.iter().rev().find(|(_, r)| r.expand2(vec2(0.0, NOTE_REACH)).contains(p)).map(|(n, _)| *n));
         for &(n, bar) in view.notes.iter().filter(|(n, _)| view.selected.contains(n) || Some(*n) == hovered) {
             let at = pos2(bar.left(), bar.top() - 3.0);
-            text_in(&clip, notes, at, Align2::LEFT_BOTTOM, &note_label(&found.notes[n]), FontId::proportional(10.0), t.text);
+            let label = note_label(&heard_note(found, item, n).0);
+            text_in(&clip, notes, at, Align2::LEFT_BOTTOM, &label, FontId::proportional(10.0), t.text);
         }
         if view.no_single_pitch {
             say(
@@ -325,4 +504,15 @@ impl App {
             );
         }
     }
+}
+
+/// A time on the timeline inside each of `notes` of `found`, by commas: the middle of the
+/// part `item` plays, which is how the pitch actions name a note.
+fn note_times(found: &Found, item: &Item, notes: &BTreeSet<usize>) -> String {
+    let (a, b) = source_span(item);
+    let at = |n: &usize| {
+        let note = &found.notes[*n];
+        time_of(item, 0.5 * (note.from.max(a) + note.to.min(b)))
+    };
+    notes.iter().map(|n| format!("{:.6}", at(n))).collect::<Vec<_>>().join(",")
 }

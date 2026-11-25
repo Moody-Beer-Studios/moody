@@ -323,3 +323,94 @@ fn a_sound_with_no_single_pitch_says_so() {
     assert!(rig.editor().pitch().expect("the Pitch view").no_single_pitch);
     assert!(rig.texts().iter().any(|(_, t)| t.starts_with("No single pitch here")));
 }
+
+/// The values the notes of the only item have, by the source second each edit is kept at.
+fn shifts(rig: &Rig) -> Vec<(f64, f64)> {
+    rig.items(0)[0].pitch.notes.iter().map(|e| (e.at, e.values.shift)).collect()
+}
+
+/// The bars of the notes in sight, in order.
+fn bars(rig: &Rig) -> Vec<Rect> {
+    rig.editor().pitch().expect("the Pitch view").notes.iter().map(|(_, r)| *r).collect()
+}
+
+#[test]
+fn a_note_dragged_up_two_rows_is_shifted_two_semitones_heard_there_and_undone_in_one_step() {
+    let mut rig = in_pitch("audio-editor-pitch-drag", file("audio-editor-pitch-drag.wav", &phrase()));
+    let a3 = bars(&rig)[1];
+    let row = rig.editor().row_h;
+    rig.press(a3.center(), NONE);
+    rig.move_to(a3.center() - vec2(0.0, row), NONE);
+    rig.move_to(a3.center() - vec2(0.0, 2.0 * row), NONE);
+    assert!(rig.texts_in(rig.editor().zone).iter().any(|t| t == "B3 · +2"), "{:?}", rig.texts_in(rig.editor().zone));
+    rig.release(a3.center() - vec2(0.0, 2.0 * row), NONE);
+    let edits = shifts(&rig);
+    assert_eq!(edits.len(), 1, "only the note dragged: {edits:?}");
+    assert!((edits[0].0 - 1.2).abs() < 0.1 && edits[0].1 == 2.0, "{edits:?}");
+    assert_eq!(rig.undo_title().as_deref(), Some("Shift sung notes"));
+    // It is drawn where it is heard, and named so; the timeline says the item is tuned.
+    rig.frame(vec![], NONE);
+    assert!((bars(&rig)[1].center().y - rig.editor().pitch_y(59.0)).abs() < 0.5, "{:?}", bars(&rig)[1]);
+    assert!(rig.texts_in(rig.editor().notes).iter().any(|t| t.starts_with("B3 ")), "{:?}", rig.texts_in(rig.editor().notes));
+    assert!(rig.texts().iter().any(|(_, t)| t.ends_with("· tuned")), "the item says it is tuned");
+    rig.key(Key::Z, CMD);
+    assert!(rig.items(0)[0].pitch.is_empty(), "one undo step");
+    rig.frame(vec![], NONE);
+    assert!((bars(&rig)[1].center().y - rig.editor().pitch_y(57.0)).abs() < 0.5);
+    assert!(!rig.texts().iter().any(|(_, t)| t.ends_with("· tuned")));
+
+    // ⌘: to the cent. Sideways moves nothing, and says so.
+    let a3 = bars(&rig)[1];
+    rig.drag(a3.center(), a3.center() - vec2(0.0, 1.37 * row), CMD);
+    assert!((shifts(&rig)[0].1 - 1.37).abs() < 1e-9, "{:?}", shifts(&rig));
+    rig.key(Key::Z, CMD);
+    let a3 = bars(&rig)[1];
+    rig.drag(a3.center(), a3.center() + vec2(40.0, 0.0), NONE);
+    assert!(rig.items(0)[0].pitch.is_empty());
+    assert!(rig.app.message().starts_with("Moving notes in time comes later"), "{}", rig.app.message());
+}
+
+#[test]
+fn the_arrow_keys_shift_the_notes_selected_and_backspace_puts_them_back_as_sung() {
+    let mut rig = in_pitch("audio-editor-pitch-keys", file("audio-editor-pitch-keys.wav", &phrase()));
+    // Nothing selected: the keys say what to do, and ⌫ does not delete the item.
+    rig.click(pos2(rig.editor().x_of(2.2), rig.editor().pitch_y(72.0)), NONE);
+    rig.key(Key::ArrowUp, NONE);
+    assert!(rig.app.message().starts_with("select a note first"), "{}", rig.app.message());
+    rig.key(Key::Backspace, NONE);
+    assert_eq!(rig.items(0).len(), 1);
+    let b = bars(&rig);
+    rig.click(b[0].center(), NONE);
+    rig.click(b[2].center(), SHIFT);
+    rig.key(Key::ArrowUp, NONE);
+    rig.key(Key::ArrowUp, SHIFT);
+    rig.key(Key::ArrowDown, ALT);
+    rig.key(Key::ArrowUp, ALT | SHIFT);
+    let edits = shifts(&rig);
+    assert_eq!(edits.len(), 2, "G3 and C4: {edits:?}");
+    assert!(edits.iter().all(|(_, s)| (s - 12.96).abs() < 1e-9), "{edits:?}");
+    rig.key(Key::Backspace, NONE);
+    assert!(rig.items(0)[0].pitch.is_empty());
+    assert_eq!(rig.items(0).len(), 1);
+    // ⌘A takes every note.
+    rig.key(Key::A, CMD);
+    assert_eq!(rig.editor().pitch().unwrap().selected.len(), 3);
+}
+
+#[test]
+fn a_project_with_a_tuned_item_finds_its_notes_when_opened_so_that_it_is_heard_tuned() {
+    let test = "audio-editor-pitch-reopened";
+    let mut rig = in_pitch(test, file("audio-editor-pitch-reopened.wav", &phrase()));
+    rig.click(bars(&rig)[1].center(), NONE);
+    rig.key(Key::ArrowUp, NONE);
+    assert_eq!(shifts(&rig).len(), 1);
+    rig.app.write();
+    let document = rig.app.store().unwrap().document();
+    drop(rig);
+    let mut rig = Rig::reopen(&format!("{test}-again"), &document);
+    rig.analysed();
+    let item = rig.items(0)[0].clone();
+    assert_eq!(item.pitch.notes.len(), 1, "the edit was kept");
+    assert!(!rig.app.editor_shown(), "with no Editor shown");
+    assert!(rig.app.session().sung(item.source().unwrap()).is_some(), "its notes are found, for the engine to tune by");
+}

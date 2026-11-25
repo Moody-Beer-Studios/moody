@@ -22,7 +22,7 @@ pub mod psola;
 
 pub use detect::{Settings, Track, detect, detect_reporting};
 pub use marks::{Voiced, marks};
-pub use psola::{Grain, Grains, Input, Psola, Shifter};
+pub use psola::{Grain, Grains, Input, Psola, Shifter, Taps};
 
 use crate::resample::{Kernel, Quality};
 

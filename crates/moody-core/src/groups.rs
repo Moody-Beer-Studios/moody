@@ -164,6 +164,11 @@ const FREE: &[&str] = &[
     "item.raise_gain_over",
     "item.reset_gain_over",
     "item.mute_gain_over",
+    // So are the pitch edits of its sung notes: a shift of one mic is not shared (16a).
+    "pitch.set_notes",
+    "pitch.shift_notes",
+    "pitch.as_sung",
+    "pitch.correct",
     "item.even_out_levels",
     "item.rename",
     "item.set_transient_sensitivity",

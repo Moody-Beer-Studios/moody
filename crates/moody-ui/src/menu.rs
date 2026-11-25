@@ -99,6 +99,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "item.reset_gain_over",
                 "item.mute_gain_over",
             ],
+            // The sung notes (16a), edited in the Editor's Pitch view.
+            &["pitch.set_notes", "pitch.shift_notes", "pitch.as_sung", "pitch.correct"],
             &["item.render_in_place", "inplace.cancel"],
             // MIDI (M5): the notes of the selected MIDI item, as the Editor edits them.
             &[

@@ -268,7 +268,7 @@ fn a_jump_of_an_arrangement_is_a_short_fade_out_and_in_and_its_end_is_silence() 
 
 /// A voice on "ah" whose pitch at a time is `hz`: its harmonics up to 5 kHz, each as loud
 /// as three formants make it, with a vibrato from `vib` semitones. Nothing above 5 kHz.
-fn sung(secs: f64, hz: impl Fn(f64) -> f64) -> Vec<f32> {
+pub(crate) fn sung(secs: f64, hz: impl Fn(f64) -> f64) -> Vec<f32> {
     let rate = RATE as f64;
     let formants = [(700.0, 90.0, 1.0), (1200.0, 110.0, 0.6), (2600.0, 160.0, 0.3)];
     let loud = |f: f64| formants.iter().map(|(at, w, l)| l / (1.0 + ((f - at) / (w * 0.5)).powi(2)).sqrt()).sum::<f64>();
@@ -292,7 +292,7 @@ fn sung(secs: f64, hz: impl Fn(f64) -> f64) -> Vec<f32> {
 }
 
 /// Three sung notes with vibrato and a breath between them: G3, A3, a slightly flat C4.
-fn phrase() -> Vec<f32> {
+pub(crate) fn phrase() -> Vec<f32> {
     let rate = RATE as f64;
     let vib = |hz: f64| move |t: f64| hz * 2f64.powf(0.35 / 12.0 * (std::f64::consts::TAU * 5.5 * t).sin());
     let mut breath = 0x2545_f491_4f6c_dd1du64;
@@ -314,7 +314,7 @@ fn phrase() -> Vec<f32> {
     x
 }
 
-fn stereo(x: &[f32]) -> Vec<f32> {
+pub(crate) fn stereo(x: &[f32]) -> Vec<f32> {
     x.iter().flat_map(|s| [*s, *s]).collect()
 }
 
@@ -414,6 +414,33 @@ fn a_sung_phrase_loses_its_vibrato_and_keeps_its_pitch_and_the_flat_note() {
         assert!(high - low < 8.0, "the note at {from} s still swings {:.1} cents", high - low);
         assert!(low.abs() < 6.0 && high.abs() < 6.0, "the note at {from} s moved: {low:.1} to {high:.1} cents");
     }
+}
+
+#[test]
+fn a_sung_phrase_with_a_note_shifted_and_the_flat_one_corrected_does_not_click() {
+    use crate::tune::{Song, left, pitches, track};
+    // As the Pitch view edits it (16a): the A3 two semitones up, the flat C4 corrected.
+    let mut song = Song::new(phrase());
+    let notes = song.notes();
+    assert_eq!(notes.len(), 3, "{notes:#?}");
+    let sung = song.render();
+    song.run("pitch.shift_notes", 1, serde_json::json!({"by": 2.0}));
+    song.run("pitch.correct", 2, serde_json::json!({}));
+    let tuned = song.render();
+    hear("listen-tune", "phrase as sung", &sung, RATE);
+    hear("listen-tune", "phrase tuned", &tuned, RATE);
+    let (x, y) = (left(&sung), left(&tuned));
+    let splatter = splatter_db(&y, RATE, 9000.0);
+    assert!(splatter < splatter_db(&x, RATE, 9000.0).max(-100.0) + 10.0, "{splatter:.1} dB above 9 kHz");
+    let (before, after) = (track(&x), track(&y));
+    let mean = |t: &crate::tune::Pitched, n: usize| {
+        let p = pitches(t, notes[n].from + 0.1, notes[n].to - 0.1);
+        p.iter().map(|(_, m)| *m).sum::<f64>() / p.len() as f64
+    };
+    let up = (mean(&after, 1) - mean(&before, 1)) * 100.0;
+    assert!((up - 200.0).abs() < 3.0, "the A3 is {up:.1} cents up");
+    let c4 = (mean(&after, 2) - 60.0) * 100.0;
+    assert!(c4.abs() < 5.0, "the flat C4 is {c4:.1} cents off now");
 }
 
 #[test]

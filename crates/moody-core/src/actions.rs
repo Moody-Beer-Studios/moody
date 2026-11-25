@@ -664,6 +664,7 @@ pub fn standard() -> Vec<ActionDef> {
     actions.extend(crate::midi::actions());
     actions.extend(crate::warp::actions());
     actions.extend(crate::gain::actions());
+    actions.extend(crate::pitch::actions());
     actions.extend(crate::quantize::actions());
     actions.extend(crate::align::actions());
     actions.extend(crate::controllers::actions());
@@ -677,6 +678,7 @@ pub fn standard() -> Vec<ActionDef> {
             .chain(crate::presets::ALSO)
             .chain(crate::warp::ALSO)
             .chain(crate::gain::ALSO)
+            .chain(crate::pitch::ALSO)
             .chain(crate::quantize::ALSO)
             .chain(crate::align::ALSO)
             .chain(crate::controllers::ALSO)
@@ -1092,7 +1094,8 @@ fn copy_selection(
 fn continues(item: &Item, next: &Item) -> bool {
     const NEAR: f64 = 1e-6;
     let same_content = match (&item.content, &next.content) {
-        (Content::Audio { .. }, Content::Audio { .. }) => item.runs_into(next),
+        // Pitch edits differ when one piece was tuned after a split: each keeps its own (`glue`).
+        (Content::Audio { .. }, Content::Audio { .. }) => item.runs_into(&Item { pitch: item.pitch.clone(), ..next.clone() }),
         // Clicks sit on the tempo map, so equal patterns always continue each other; the
         // bars of their own each keeps are joined (`join_bars`).
         (Content::Click(a), Content::Click(b)) => a.same_but_bars(b),
@@ -1140,6 +1143,10 @@ fn glue(t: &mut Txn, _: &Args) -> Result<(), Error> {
                 && continues(whole, &item)
                 && joins(*last, item.id)
             {
+                // Where the two meet in the source: the end of the piece first in the source.
+                if let Some(at) = item.offset().map(|o| if whole.reversed { o + item.len } else { o }) {
+                    whole.pitch = whole.pitch.joined(&item.pitch, whole.warp.source(at), !whole.reversed);
+                }
                 join_bars(&t.project().props.tempo, whole, &item);
                 crate::midi::join(&t.project().props.tempo, whole, &item);
                 whole.len += item.len;

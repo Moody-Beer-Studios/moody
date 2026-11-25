@@ -1662,6 +1662,7 @@ impl App {
         // are of the old project's slots and are told again before `automation.add`.
         let installed = self.session.installed().to_vec();
         self.session = Session::new(project);
+        self.forget_pitch();
         self.share_keys();
         self.session.set_device_maps(self.device_maps.list.clone());
         self.session.set_installed(installed);

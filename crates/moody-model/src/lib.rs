@@ -14,6 +14,7 @@ pub mod midi;
 pub mod migrate;
 mod mix;
 mod op;
+pub mod pitch;
 pub mod played;
 mod preset;
 mod project;
@@ -39,6 +40,7 @@ pub use lanes::{Crossfade, OVERLAP_MIN, PUNCH_FADE, Piece};
 pub use midi::{Clip, Control, ControlKind, Midi, MidiIn, MidiOut, Note, PPQ};
 pub use mix::{ChannelFormat, FxKind, FxSlot, Master, Output, PluginFormat, Send, base64, reaches};
 pub use op::Op;
+pub use pitch::{End, NoteEdit, NoteValues, PitchEdits};
 pub use played::{Played, PlayedControl, PlayedNote, PlayedPiece};
 pub use preset::{Applied, LostSend, PresetFx, PresetSend, TrackPreset};
 pub use project::{

@@ -497,3 +497,27 @@ fn a_sound_with_no_note_in_it_is_played_as_it_is() {
     assert!(shift(&x, RATE, &Settings::default(), &|_| 7.0) == x);
     assert!(shift(&[], RATE, &Settings::default(), &|_| 7.0).is_empty());
 }
+
+#[test]
+fn a_frame_read_on_its_own_is_the_frame_played() {
+    let x = faded(vowel(RATE, 0.5, |t| 130.0 + 40.0 * t), RATE, 0.02);
+    let track = detect(&x, RATE, &Settings::default());
+    let voiced = marks(&x, &track);
+    // Shifted in the middle only, so that the source as it is is read too.
+    let curve = |t: f64| if (0.2..0.35).contains(&t) { 3.0 } else { 0.0 };
+    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &curve });
+    let kernel = Kernel::new(RATE, RATE, Quality::Offline);
+    let mut played = vec![0.0; x.len()];
+    grains.play(&x, &kernel, 0, &mut played);
+    let read = |q: f64| {
+        if q.fract() == 0.0 { if q >= 0.0 && (q as usize) < x.len() { x[q as usize] } else { 0.0 } } else { kernel.sample(&x, q) }
+    };
+    let mut hint = 0;
+    let forwards: Vec<f32> = (0..x.len()).map(|n| grains.taps(n as f64, &mut hint).read(n as f64, read)).collect();
+    assert!(forwards.iter().zip(&played).all(|(a, b)| a.to_bits() == b.to_bits()), "read alone, a frame is the frame played");
+    // Backwards, as a reversed item reads, and between frames, as a resampler does.
+    let backwards: Vec<f32> = (0..x.len()).rev().map(|n| grains.taps(n as f64, &mut hint).read(n as f64, read)).collect();
+    assert!(backwards.iter().rev().eq(forwards.iter()));
+    let between = grains.taps(10_000.5, &mut hint).read(10_000.5, read);
+    assert!((between - 0.5 * (played[10_000] + played[10_001])).abs() < 0.02, "{between}");
+}

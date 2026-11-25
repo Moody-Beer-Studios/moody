@@ -133,3 +133,19 @@ fn the_sung_share_is_what_the_notes_cover() {
     let share = sung_share(&sung_notes(&phrase()), 0.0, 2.6);
     assert!((share - 2.3 / 2.6).abs() < 0.03, "{share}");
 }
+
+#[test]
+fn a_scoop_up_into_a_note_and_a_fall_off_it_are_its_ends_not_notes() {
+    // Two semitones under A3, rising over 100 ms; held; falling three semitones in the last 100 ms.
+    let shape = |t: f64| {
+        let scoop = -2.0 * (1.0 - (t / 0.1).min(1.0));
+        let fall = -3.0 * ((t - 0.7) / 0.1).clamp(0.0, 1.0);
+        220.0 * 2f64.powf((scoop + fall) / 12.0)
+    };
+    let found = sung_notes(&sung(0.8, shape));
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert!(cents(found[0].centre, 57.0).abs() < 10.0, "{found:#?}");
+    // A grace note held 100 ms before the note stays a note.
+    let found = sung_notes(&sung(0.6, step(196.0, 220.0, 0.1)));
+    assert_eq!(found.len(), 2, "{found:#?}");
+}

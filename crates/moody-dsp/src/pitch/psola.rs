@@ -39,6 +39,9 @@ const SNAP: f64 = 0.02;
 const WHOLE: f32 = 1e-5;
 /// Frames worked on at a time when playing.
 const CHUNK: usize = 256;
+/// The most grains heard at one frame that `Grains::taps` takes in: a shift of 36 semitones
+/// up lays 8 a period, each two periods long.
+pub const OVERLAP: usize = 32;
 
 /// What a shifter plans from.
 pub struct Input<'a> {
@@ -180,9 +183,77 @@ fn plan(input: &Input) -> Grains {
     Grains { grains, reach }
 }
 
+/// The grains heard at one place of the shifted sound, for reading it there from any
+/// channel (`Taps::read`): where each reads, frames ahead, and its weight.
+#[derive(Clone, Copy, Debug)]
+pub struct Taps {
+    n: usize,
+    shift: [f64; OVERLAP],
+    weight: [f32; OVERLAP],
+    /// Every grain reads this whole number of frames ahead and they add up to all of it.
+    same: Option<f64>,
+}
+
+impl Taps {
+    /// The shifted sound at the place the taps were found for, `x`, where `sample` reads
+    /// the source at a (fractional) frame. Where the source is played as it is, it is
+    /// `sample(x + whole frames)` itself, as `Grains::play` gives the source's own sample.
+    #[inline]
+    pub fn read(&self, x: f64, sample: impl Fn(f64) -> f32) -> f32 {
+        if let Some(shift) = self.same {
+            return sample(x + shift);
+        }
+        (0..self.n).fold(0.0, |sum, k| sum + self.weight[k] * sample(x + self.shift[k]))
+    }
+}
+
 impl Grains {
     pub fn grains(&self) -> &[Grain] {
         &self.grains
+    }
+
+    /// The grains heard at frame `x` (fractional, as a resampler reads), with their weights
+    /// as `play` weighs them. `hint` is where the last call started looking, so that reading
+    /// along the sound, either way, costs a step and not a search. On the audio thread: no
+    /// allocation.
+    #[inline]
+    pub fn taps(&self, x: f64, hint: &mut usize) -> Taps {
+        let g = &self.grains;
+        let mut taps = Taps { n: 0, shift: [0.0; OVERLAP], weight: [0.0; OVERLAP], same: None };
+        if g.is_empty() || x.is_nan() {
+            return taps;
+        }
+        // The first grain that may reach `x`.
+        let from = x - self.reach;
+        let mut h = (*hint).min(g.len());
+        while h < g.len() && g[h].x <= from {
+            h += 1;
+        }
+        while h > 0 && g[h - 1].x > from {
+            h -= 1;
+        }
+        *hint = h;
+        let (mut weight, mut least, mut most) = (0.0f32, f64::INFINITY, f64::NEG_INFINITY);
+        for grain in &g[h..] {
+            if grain.x >= x + self.reach {
+                break;
+            }
+            let u = x - grain.x;
+            if u <= -grain.before || u >= grain.after || taps.n == OVERLAP {
+                continue;
+            }
+            let fade = if u < 0.0 { -u / grain.before } else { u / grain.after };
+            let w = ((fade * FRAC_PI_2).cos().powi(2)) as f32 * grain.gain;
+            taps.shift[taps.n] = grain.shift;
+            taps.weight[taps.n] = w;
+            taps.n += 1;
+            weight += w;
+            (least, most) = (least.min(grain.shift), most.max(grain.shift));
+        }
+        if least == most && least.fract() == 0.0 && (weight - 1.0).abs() < WHOLE {
+            taps.same = Some(least);
+        }
+        taps
     }
 
     /// The frames `from..from + out.len()` of the shifted sound, from `source` (a channel

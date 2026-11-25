@@ -33,4 +33,5 @@ mod reverse;
 mod ripple;
 mod simulated;
 mod takes;
+mod tune;
 mod warp;

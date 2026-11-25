@@ -25,13 +25,19 @@ const DIP_SPAN: f64 = 0.05;
 /// this far under the loudest of as long after it (and of twice as long before), dB. A vibrato moves the harmonics
 /// through the formants and lights an onset every cycle, but its level hardly moves.
 const DIP_DB: f32 = 6.0;
+/// A part cut off at the start or end of a voiced stretch (or of the part of one between
+/// onsets) that is shorter than this, seconds (an end as `tune` finds it),
+const GLIDE_LONGEST: f64 = 0.15;
+/// and whose middle pitch lies at least this share of the way from its outer end to the
+/// note beside it, is a glide into or off that note, and part of it.
+const GLIDE_SHARE: f64 = 0.2;
 /// No note is shorter, seconds: a cut that would leave less is not made, and a voiced
 /// stretch shorter than this is no note (it counts as unpitched).
 const SHORTEST: f64 = 0.04;
 /// A vibrato is looked for only in a note this long, seconds: a cycle and a half at 5 Hz.
 const VIBRATO_SHORTEST: f64 = 0.3;
 /// The slow line the vibrato swings about: the mean of this much of the pitch, seconds.
-const SLOW_SPAN: f64 = 0.15;
+pub(crate) const SLOW_SPAN: f64 = 0.15;
 /// The pitch is first smoothed over this long, seconds, against the jitter of single frames.
 const JITTER_SPAN: f64 = 0.012;
 /// The pitch crosses its slow line when it goes from this far under it, cents, to this
@@ -105,7 +111,9 @@ pub fn notes(pitch: &Pitch, analysis: Option<&Analysis>) -> Vec<Note> {
         }
         cuts.push(midi.len());
         for piece in cuts.windows(2) {
-            for part in steps(&midi[piece[0]..piece[1]], shortest, frames(STEP_HOLD), frames(CENTRE_SPAN)) {
+            let slice = &midi[piece[0]..piece[1]];
+            let parts = glides_kept(slice, steps(slice, shortest, frames(STEP_HOLD), frames(CENTRE_SPAN)), frames(GLIDE_LONGEST));
+            for part in parts {
                 let (a, b) = (run.start + piece[0] + part.start, run.start + piece[0] + part.end);
                 out.push(note(pitch, &midi[a - run.start..b - run.start], a..b));
             }
@@ -161,6 +169,29 @@ fn steps(midi: &[f64], shortest: usize, hold: usize, span: usize) -> Vec<Range<u
         i = cut + shortest;
     }
     parts.push(start..midi.len());
+    parts
+}
+
+/// `parts` of `midi` with a glide at either end put back into the note beside it: a first
+/// part shorter than `longest` frames that moves on its way to the next part's pitch (a
+/// scoop up into the note), or a last part that moves away from the one before (a fall off
+/// it). Those are a note's ends, which In and Out shape, not notes. A part that moves is
+/// told from one held at a step by where its middle pitch lies: well on the way from its
+/// outer end to the note beside it, where a held one's lies at its outer end.
+fn glides_kept(midi: &[f64], mut parts: Vec<Range<usize>>, longest: usize) -> Vec<Range<usize>> {
+    let glide = |part: &Range<usize>, far: f64, other: &Range<usize>| {
+        let (to, middle) = (median(&midi[other.clone()]), median(&midi[part.clone()]));
+        part.len() < longest && (middle - far) * (to - far).signum() >= GLIDE_SHARE * (to - far).abs()
+    };
+    if parts.len() >= 2 && glide(&parts[0], midi[parts[0].start], &parts[1]) {
+        let first = parts.remove(0);
+        parts[0].start = first.start;
+    }
+    let n = parts.len();
+    if n >= 2 && glide(&parts[n - 1], midi[parts[n - 1].end - 1], &parts[n - 2]) {
+        let last = parts.pop().unwrap();
+        parts[n - 2].end = last.end;
+    }
     parts
 }
 
@@ -265,13 +296,13 @@ pub fn sung_share(notes: &[Note], from: f64, to: f64) -> f64 {
 }
 
 /// Frames each side of a span of `secs`, frames `hop` seconds apart.
-fn half(secs: f64, hop: f64) -> usize {
+pub(crate) fn half(secs: f64, hop: f64) -> usize {
     ((secs / hop / 2.0).round() as usize).max(1)
 }
 
 /// The mean of `x` over `half` frames each side of each frame, kept centred: near an end
 /// the window shrinks on both sides.
-fn mean(x: &[f64], half: usize) -> Vec<f64> {
+pub(crate) fn mean(x: &[f64], half: usize) -> Vec<f64> {
     (0..x.len())
         .map(|i| {
             let half = half.min(i).min(x.len() - 1 - i);

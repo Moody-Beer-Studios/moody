@@ -296,14 +296,20 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("A press let go within 3 points"),
     on(&[WAVEFORM], Drag, AS_SELECT, Keys::ANY, "Selects a stretch of time inside the item, lit, from the press to the pointer and not snapped: what ⌥↑ and ⌥↓ raise and lower the gain line over and ⌫ puts back to 0 dB. The playhead stays.")
         .when("Starts after 3 points sideways"),
-    // The Pitch view (16a, step 3): the notes found are looked at and selected; editing them is to come.
-    on(&[PITCH_NOTE], Click, Tools::ANY, PLAIN, "Selects the note alone: its name, how far its centre is from it and its vibrato are written beside it.")
-        .when("Any tool, until the Pitch view's tools are built"),
-    on(&[PITCH_NOTE], Click, Tools::ANY, SHIFTED, "Adds the note to the selection, or takes it out."),
-    on(&[PITCH_NOTE], Click, Tools::ANY, COMMAND, "Adds the note to the selection, or takes it out."),
+    // The Pitch view (16a, steps 3 and 4): the notes found are selected and shifted up and down.
+    on(&[PITCH_NOTE], Click, Tools::ANY, PLAIN, "Selects the note alone, on release: its name, how far its centre is from it and its vibrato, as heard, are written beside it.")
+        .when("Any tool, until the Pitch view's tools are built; a press let go within 3 points"),
+    on(&[PITCH_NOTE], Click, Tools::ANY, SHIFTED, "Adds the note to the selection at the press, or takes a selected one out on release."),
+    on(&[PITCH_NOTE], Click, Tools::ANY, COMMAND, "Adds the note to the selection at the press, or takes a selected one out on release."),
+    on(&[PITCH_NOTE], Drag, Tools::ANY, Keys::PLAIN.free(SHIFT | ALT | CTRL), "Shifts the selected notes (the one pressed among them) up or down a semitone a row, as one undo step: every semitone, not the key's. A label says where the note pressed lands and by how much: A3 · +2. Sideways it moves nothing yet, and the status line says so.")
+        .when("Starts after 3 points; ⇧ at the press adds the note to the selection first")
+        .cursor("ResizeVertical"),
+    on(&[PITCH_NOTE], Drag, Tools::ANY, Keys::held(CMD).free(SHIFT | ALT | CTRL), "As the plain drag, to the cent: A3 +12 ct · +1.12.")
+        .when("⌘ is read every frame, as against snapping")
+        .cursor("ResizeVertical"),
     on(&[PITCH_GROUND], Click, Tools::ANY, Keys::ANY, "Lets go of the notes selected and places the playhead at the pointer, on the Editor's grid, at the press; ⌘: exactly at the pointer.")
         .when("Inside the notes' part, off every note"),
-    nothing(&[PITCH_NOTE, PITCH_GROUND], Drag, Tools::ANY, Keys::ANY, "the notes found are not moved yet: that is 16a's step 5"),
+    nothing(&[PITCH_GROUND], Drag, Tools::ANY, Keys::ANY, "the band that selects notes is to come: 16a's step 5"),
     on(WAVE, Click, DRAWING, Keys::ANY, "Adds a gain point at the pointer: there in time, at the level of its height (10 points a dB, the foot silence), on the press, as one undo step. On a point it sets that point's level.")
         .when("Inside the item"),
     on(WAVE, Drag, DRAWING, Keys::ANY, "Draws the gain line along the pointer, a point every 4 points across: what was drawn over is replaced, as one undo step. A label says the level."),

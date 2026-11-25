@@ -21,6 +21,7 @@ mod macros;
 mod midi;
 mod midi_takes;
 mod mix;
+mod pitch;
 mod quantize;
 mod ripple;
 mod scenarios;

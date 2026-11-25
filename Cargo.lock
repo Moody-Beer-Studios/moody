@@ -2245,6 +2245,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "moody-dsp",
+ "moody-model",
 ]
 
 [[package]]
@@ -2274,6 +2275,7 @@ dependencies = [
  "image",
  "libc",
  "midir",
+ "moody-analysis",
  "moody-core",
  "moody-dsp",
  "moody-model",

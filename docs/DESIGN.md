@@ -1365,7 +1365,7 @@ All editing is non-destructive: items are windows onto immutable source files.
   names the track and the view, and holds *Piano roll* / *Drum grid*, the drum maps (while
   the grid is shown), *Quantize* and its strength (100, 75, 50 %; any other from the
   palette); a button that does not fit the width is left out, not cut.
-- **Audio in the Editor (16a, steps 1 to 3).** An audio item has a *gain line*: points
+- **Audio in the Editor (16a, steps 1 to 4).** An audio item has a *gain line*: points
   of level in the item's source time (so they stay with the words when the item is slipped
   or stretched), applied before the item's gain and fades, flat at 0 dB until it has a
   point; the waveform is drawn through it, and in the timeline an item with one shows it,
@@ -1397,10 +1397,31 @@ All editing is non-destructive: items are windows onto immutable source files.
   `⌘` add or take out) and its name, how far its centre is from it and its vibrato are
   written beside it and beside the note under the pointer (*C4 −45 ct · between B3 and C4 ·
   ±35 ct · 5.5 Hz*); a click elsewhere places the playhead. Under a third of the item sung,
-  it says *No single pitch here*. The rows scroll and zoom as the piano roll's. Not yet:
-  editing the notes (step 4 on), the sound faint behind them, fades and the gain handle
-  drawn and dragged in the Editor, warp markers moved there, *Even out words*, the stretch
-  snapped.
+  it says *No single pitch here*. The rows scroll and zoom as the piano roll's. A sung note
+  carries six values, kept on the item by the source second in its middle (`PitchEdits`,
+  so they stay on the note when the item moves, and only edited notes are written): Shift
+  (±24 semitones), Centre (0–100%, pulls the shifted centre onto its semitone), Vibrato
+  (0–200%), Drift (0–100%), and In and Out, each an amount (0–200%) and a length (0–300 ms,
+  or as sung). From them a curve of semitones per pitch frame is made
+  (`moody_analysis::tune::curve`): each edited note moved from its sung pitch to the pitch
+  heard, eased over 20 ms at least between two notes sung legato, so it never steps. The
+  engine plays a tuned item's source through a TD-PSOLA shifter over that curve, then
+  through the stretcher when the item is warped; where the curve is 0 the sound is the
+  source to the bit. The actions are `pitch.set_notes`, `pitch.shift_notes`,
+  `pitch.as_sung` and `pitch.correct` (a note within 30 cents of a semitone goes to it,
+  in the key or not; one between two goes to the one in the key in force there), each one
+  undo step, naming notes by a time inside them; they wait for the notes to be found. In
+  the Pitch view a note is drawn on the row it is heard on, with the pitch as heard through
+  it and, where it was changed, what was sung faint behind; its label is of what is heard.
+  A drag on a note shifts the selected notes a semitone a row (`⌘`, read every frame: to
+  the cent), a label saying *B3 · +2*; `↑`/`↓` shift them a semitone, `⇧` an octave, `⌥`
+  5 cents, `⌥⇧` a cent; `⌫` puts them back as sung; `⌘A` selects every note. An item
+  with edits says *tuned* after its name in the timeline, and its file's pitch is found
+  as the project opens, so that it is heard tuned without the Pitch view shown (until
+  then, as sung). Not yet: the Pitch view's tools (Split, Glue, Erase, Mute, Stretch), its
+  head's buttons and the ends' handles (step 5), moving notes in time (step 6), the sound
+  faint behind the notes, fades and the gain handle drawn and dragged in the Editor, warp
+  markers moved there, *Even out words*, the stretch snapped.
 - **The view.** Time is the timeline's (seconds on screen, the project's bars and beats,
   its snap grid following the editor's own zoom, `⌘` suspending snap) with a zoom and
   scroll of its own, not linked to the timeline's; the wheel and pinch work as there

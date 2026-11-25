@@ -115,6 +115,12 @@ pub(crate) struct EditorPanel {
     pitch_sel: Option<(ItemId, BTreeSet<usize>)>,
     /// The item whose rows were last fitted to its notes found.
     pitch_fitted: Option<ItemId>,
+    /// The shift the Pitch view's item is heard with, for the edits it was made from.
+    curve: Option<(ItemId, moody_model::PitchEdits, moody_analysis::Curve)>,
+    /// The project's revision the tuned items were last looked for at, and the files of
+    /// those whose pitch is still to be asked for: they are heard as sung until it is in.
+    tuned_rev: Option<u64>,
+    tuned: BTreeSet<SourceId>,
 }
 
 impl Default for EditorPanel {
@@ -152,6 +158,9 @@ impl Default for EditorPanel {
             found: HashMap::new(),
             pitch_sel: None,
             pitch_fitted: None,
+            curve: None,
+            tuned_rev: None,
+            tuned: BTreeSet::new(),
         }
     }
 }
@@ -874,9 +883,11 @@ impl App {
     /// paste while notes were what was copied last; otherwise the key keeps the meaning it
     /// has in the timeline. Every other key of the Editor is always its own.
     pub(crate) fn editor_takes(&self, action: &str) -> bool {
-        // In the Waveform view only ⌥↑ ⌥↓ and ⌫ are its own (`wave_key`).
+        // In the Waveform view only ⌥↑ ⌥↓ and ⌫ are its own (`wave_key`); in the Pitch view
+        // ↑ ↓ and ⌘A as well (`pitch_key`).
         if self.editor_audio().is_some() {
-            return matches!(action, "note.adjust_velocity" | "note.delete");
+            let pitch = self.editor_pitch_view() && matches!(action, "note.move" | "editor.select_all");
+            return pitch || matches!(action, "note.adjust_velocity" | "note.delete");
         }
         let Some(item) = self.editor_item() else { return !ON_NOTES.contains(&action) && action != "note.paste" };
         match action {
@@ -889,6 +900,9 @@ impl App {
     /// What a key of the Editor runs, and with what: in the Waveform view its keys work on
     /// the gain line over the selected stretch. None when it said why it does nothing.
     pub(crate) fn editor_key(&mut self, id: String, args: serde_json::Value) -> Option<(String, serde_json::Value)> {
+        if self.editor_pitch_view() {
+            return self.pitch_key(&id, &args);
+        }
         if self.editor_audio().is_some() {
             return self.wave_key(&id, &args);
         }

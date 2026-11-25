@@ -2,6 +2,7 @@
 //! stored in samples (ARCHITECTURE §4 to §6).
 
 use crate::gain::GainLine;
+use crate::pitch::PitchEdits;
 use crate::warp::Warp;
 use crate::{
     Automation, ChannelFormat, ClickPattern, Error, FxSlot, ItemId, LaneId, Master, Output, Section, Send, SourceId, TempoMap,
@@ -221,6 +222,10 @@ pub struct Item {
     /// and fades. Written only when it has points.
     #[serde(default, skip_serializing_if = "GainLine::is_empty")]
     pub gain_line: GainLine,
+    /// What is changed of its sung notes (16a, `pitch`), by source second: played through
+    /// the pitch shifter. Written only when it has edits.
+    #[serde(default, skip_serializing_if = "PitchEdits::is_empty")]
+    pub pitch: PitchEdits,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -748,6 +753,7 @@ impl Item {
             varispeed: false,
             warp: Warp::default(),
             gain_line: GainLine::default(),
+            pitch: PitchEdits::default(),
         }
     }
 
@@ -897,6 +903,7 @@ impl Item {
                     && self.varispeed == next.varispeed
                     && self.warp == next.warp
                     && self.gain_line == next.gain_line
+                    && self.pitch == next.pitch
                     && match self.reversed {
                         false => (bt - (at + self.len)).abs() < NEAR,
                         true => (at - (bt + next.len)).abs() < NEAR,

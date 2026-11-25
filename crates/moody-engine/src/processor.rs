@@ -1544,9 +1544,9 @@ fn play(
                 *gain *= edge.fall(at) * rise.map_or(1.0, |from| edge.rise(from, at));
             }
         }
-        let (audio, kernel, offset, reversed, warp, speed) = match &item.content {
-            PlanContent::Audio { audio, kernel, offset, reversed, warp, speed } => {
-                (audio, kernel, *offset, *reversed, warp, speed)
+        let (audio, kernel, offset, reversed, warp, speed, tune) = match &item.content {
+            PlanContent::Audio { audio, kernel, offset, reversed, warp, speed, tune } => {
+                (audio, kernel, *offset, *reversed, warp, speed, tune)
             }
             PlanContent::Click { clicks, sound } => {
                 // The first click still sounding at the block's start.
@@ -1582,6 +1582,12 @@ fn play(
         };
         let Some(left) = audio.channels.first() else { continue };
         let right = audio.channels.get(1);
+        if let Some(tune) = tune {
+            let read =
+                Read { kernel: kernel.as_deref(), left, right: right.map(Vec::as_slice), base, step: dir * src_rate / rate };
+            play_tuned(tune, warp.as_ref(), speed.as_ref(), &read, src_rate, (a, b), g, l, r);
+            continue;
+        }
         if let Some(warp) = warp {
             play_warped(
                 warp,
@@ -1683,6 +1689,73 @@ fn play_warped(
                 let x = mix(left);
                 (x, right.map_or(x, mix))
             }
+        };
+        l[i] += g[i] * x;
+        r[i] += g[i] * y;
+    }
+}
+
+/// How an audio item reads its source in a block: through the resampler when there is a
+/// `kernel`, from `base` (source frames, at block frame 0) by `step` a frame.
+struct Read<'a> {
+    kernel: Option<&'a moody_dsp::resample::Kernel>,
+    left: &'a [f32],
+    right: Option<&'a [f32]>,
+    base: f64,
+    step: f64,
+}
+
+/// Adds a tuned item's frames `a..b` into `l` and `r` (16a): as the item is played
+/// otherwise (through its warp's grains, at its varispeed, or straight), each frame of the
+/// source it reads read from the shifted sound instead. Where the shift is 0 that is the
+/// source's own sample, so the frames are those an untuned item gives, to the bit: the
+/// positions are worked out here as they are there.
+#[allow(clippy::too_many_arguments)]
+fn play_tuned(
+    tune: &crate::tune::Tune,
+    warp: Option<&crate::warp::PlanWarp>,
+    speed: Option<&crate::plan::PlanSpeed>,
+    read: &Read,
+    src_rate: f64,
+    (a, b): (usize, usize),
+    g: &[f32],
+    l: &mut [f32],
+    r: &mut [f32],
+) {
+    let Read { kernel, left, right, base, step } = *read;
+    let (mut hint, mut first, mut second) = (0, 0, 0);
+    let first_frame = base.round() as isize;
+    for i in a..b {
+        let p = base + i as f64 * step;
+        let (x, y) = if let Some(warp) = warp {
+            let Some(at) = warp.grains.at(p / src_rate + warp.ahead, &mut hint) else { continue };
+            let p = if kernel.is_some() { p } else { p.round() };
+            let (qa, qb) = (p + at.a, p + at.b);
+            let ta = tune.grains.taps(qa, &mut first);
+            let tb = (at.weight != 0.0).then(|| tune.grains.taps(qb, &mut second));
+            let mix = |data: &[f32]| {
+                let one = tune.read(&ta, qa, data, kernel);
+                match &tb {
+                    None => one,
+                    Some(tb) => one + at.weight * (tune.read(tb, qb, data, kernel) - one),
+                }
+            };
+            let x = mix(left);
+            (x, right.map_or(x, mix))
+        } else if let Some(speed) = speed {
+            let (s, k) = speed.at(p / src_rate, &mut hint);
+            let q = s * src_rate;
+            let taps = tune.grains.taps(q, &mut first);
+            let x = tune.read(&taps, q, left, Some(k));
+            (x, right.map_or(x, |right| tune.read(&taps, q, right, Some(k))))
+        } else {
+            let q = match kernel {
+                Some(_) => p,
+                None => (first_frame + step as isize * i as isize) as f64,
+            };
+            let taps = tune.grains.taps(q, &mut first);
+            let x = tune.read(&taps, q, left, kernel);
+            (x, right.map_or(x, |right| tune.read(&taps, q, right, kernel)))
         };
         l[i] += g[i] * x;
         r[i] += g[i] * y;

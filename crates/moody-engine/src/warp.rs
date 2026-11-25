@@ -8,6 +8,7 @@
 //! stretched (D-9: "phase-locked within an edit group").
 
 use crate::media::{Audio, Media};
+use crate::tune::TuneCache;
 use moody_dsp::stretch::{Grains, Input, Stretcher, Wsola};
 use moody_model::{Item, LaneId, Piece, Project, SourceId, TrackId, Warp};
 use std::collections::HashMap;
@@ -16,6 +17,9 @@ use std::sync::Arc;
 /// The stretcher every warped item is played with: one setting for playback and renders,
 /// so a render, a freeze and render in place hear what playback does.
 pub(crate) const STRETCHER: Wsola = Wsola;
+/// How far past what a tuned member's span reads its shifted sound is made for the plan,
+/// seconds: past where the stretcher looks for attacks around the span (`stretch::LOOK`).
+const GUIDE_MARGIN: f64 = 1.5;
 
 /// How a warped item is played: the grains, planned in the frame of the item that made
 /// them, where this item's `x` is `x + ahead` (a counterpart's offset may differ). Read at
@@ -99,9 +103,11 @@ fn same_map(a: &Warp, b: &Warp) -> bool {
 }
 
 /// How `item` (on `track`, with `audio`) is played through its warp; none when it has
-/// none, or its map only slips it (`Warp::plain`, played as before).
+/// none, or its map only slips it (`Warp::plain`, played as before). A tuned member (16a)
+/// guides the plan by its shifted sound, which is what its grains will read.
 pub(crate) fn plan(
     cache: &mut GrainCache,
+    tunes: &mut TuneCache,
     media: &Media,
     partners: &Partners,
     track: TrackId,
@@ -116,8 +122,10 @@ pub(crate) fn plan(
     members.sort_by_key(|(i, _)| i.id);
     let (lead_item, lead) = members[0].clone();
     let rate = audio.rate as f64;
-    let mut guide = Vec::new();
+    // Each member's audio, where it stands in the lead's frame, and its tuning.
+    let mut parts = Vec::new();
     let mut key = Key { guide: Vec::new(), numbers: Vec::new() };
+    let mut tuned = Vec::new();
     for (member, d) in &members {
         let Some(a) = member.source().and_then(|s| media.get(s)) else { continue };
         if a.rate != audio.rate {
@@ -125,19 +133,48 @@ pub(crate) fn plan(
         }
         // The member reads `d - lead` later in its file than the lead does.
         let at = -((d - lead) * rate).round() as i64;
-        for (c, data) in a.channels.iter().enumerate() {
-            guide.push((data.as_slice(), at));
-            key.guide.push((member.source()?, Arc::as_ptr(a) as usize + c, at));
+        let tune = crate::tune::plan(tunes, media, member, a);
+        match &tune {
+            Some(t) => {
+                key.guide.push((member.source()?, usize::MAX, at));
+                tuned.extend(t.key.iter().copied());
+            }
+            None => {
+                (0..a.channels.len()).for_each(|c| key.guide.push((member.source().unwrap(), Arc::as_ptr(a) as usize + c, at)))
+            }
         }
+        parts.push((member, a, at, tune));
     }
     let warp = &lead_item.warp;
     let offset = lead_item.offset().unwrap_or(0.0);
     let span = (offset, offset + lead_item.len);
-    key.numbers =
-        [rate, span.0, span.1].into_iter().chain(warp.markers().iter().flat_map(|m| [m.at, m.src])).map(f64::to_bits).collect();
+    key.numbers = [rate, span.0, span.1]
+        .into_iter()
+        .chain(warp.markers().iter().flat_map(|m| [m.at, m.src]))
+        .map(f64::to_bits)
+        .chain(tuned)
+        .collect();
     let grains = match cache.0.get(&key) {
         Some(g) => g.clone(),
         None => {
+            // A tuned member's shifted sound over what its span reads, and a margin for
+            // where the plan looks around it.
+            let rendered: Vec<(Vec<f32>, i64)> = (parts.iter())
+                .filter_map(|(member, a, at, tune)| {
+                    let tune = tune.as_ref()?;
+                    let o = member.offset().unwrap_or(0.0);
+                    let ends = [member.warp.source(o), member.warp.source(o + member.len)];
+                    let frame = |s: f64| ((s * rate).max(0.0) as usize).min(a.frames());
+                    let (from, to) = (frame(ends[0].min(ends[1]) - GUIDE_MARGIN), frame(ends[0].max(ends[1]) + GUIDE_MARGIN));
+                    Some((crate::tune::guide(tune, a, from, to), at + from as i64))
+                })
+                .collect();
+            let mut guide: Vec<(&[f32], i64)> = rendered.iter().map(|(x, at)| (x.as_slice(), *at)).collect();
+            for (_, a, at, tune) in &parts {
+                if tune.is_none() {
+                    guide.extend(a.channels.iter().map(|data| (data.as_slice(), *at)));
+                }
+            }
             let anchors: Vec<f64> = warp.markers().iter().map(|m| m.at).collect();
             let (map, inverse) = (|x| warp.source(x), |s| warp.position(s));
             let input = Input { guide: &guide, rate, map: &map, inverse: &inverse, anchors: &anchors, span };

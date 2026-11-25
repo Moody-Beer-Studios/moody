@@ -5,7 +5,7 @@
 use crate::Error;
 use crate::actions::{self, ActionDef, Run};
 use crate::args::Args;
-use moody_analysis::Analysis;
+use moody_analysis::{Analysis, Pitch, Sung};
 use moody_model::{FxId, Item, ItemId, Lane, LaneId, Op, Project, SetId, SourceId, Track, TrackId};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -164,6 +164,10 @@ pub struct Session {
     note_clip: Option<Vec<moody_model::Note>>,
     /// What the frontend has worked out about the sources so far (D-8, D-11).
     analysis: HashMap<SourceId, Arc<Analysis>>,
+    /// The pitch the frontend found of each source so far (16a), and the notes found in it
+    /// once its analysis is there too, as the Pitch view finds them.
+    pitch: HashMap<SourceId, Arc<Pitch>>,
+    sung: HashMap<SourceId, Arc<Sung>>,
 }
 
 /// A drag in progress: the action it will end up as has been run with the values so far,
@@ -200,6 +204,8 @@ pub struct Txn<'a> {
     pub note_clip: &'a mut Option<Vec<moody_model::Note>>,
     /// The sources analysed so far.
     pub analysis: &'a HashMap<SourceId, Arc<Analysis>>,
+    /// The sources whose notes are found so far, which the pitch actions read.
+    pub sung: &'a HashMap<SourceId, Arc<Sung>>,
     inverses: Vec<Op>,
     /// The edits that were applied, in order.
     forwards: Vec<Op>,
@@ -385,6 +391,8 @@ impl Session {
             clipboard: None,
             note_clip: None,
             analysis: HashMap::new(),
+            pitch: HashMap::new(),
+            sung: HashMap::new(),
         }
     }
 
@@ -396,6 +404,28 @@ impl Session {
     /// transients and levels. Not an edit: nothing is compiled again for it.
     pub fn set_analysis(&mut self, source: SourceId, analysis: Arc<Analysis>) {
         self.analysis.insert(source, analysis);
+        self.find_notes(source);
+    }
+
+    /// Takes in the pitch the frontend found of a source (16a). Not an edit, as the analysis.
+    pub fn set_pitch(&mut self, source: SourceId, pitch: Arc<Pitch>) {
+        self.pitch.insert(source, pitch);
+        self.find_notes(source);
+    }
+
+    pub fn pitch(&self, source: SourceId) -> Option<&Arc<Pitch>> {
+        self.pitch.get(&source)
+    }
+
+    /// A source's pitch with the notes found in it: once its pitch and its analysis are in.
+    pub fn sung(&self, source: SourceId) -> Option<&Arc<Sung>> {
+        self.sung.get(&source)
+    }
+
+    fn find_notes(&mut self, source: SourceId) {
+        if let (Some(pitch), Some(analysis)) = (self.pitch.get(&source), self.analysis.get(&source)) {
+            self.sung.insert(source, Arc::new(Sung::new(pitch.clone(), Some(analysis))));
+        }
     }
 
     /// What is known about a source so far.
@@ -670,6 +700,7 @@ impl Session {
             clipboard: &mut self.clipboard,
             note_clip: &mut self.note_clip,
             analysis: &self.analysis,
+            sung: &self.sung,
             inverses: Vec::new(),
             forwards: Vec::new(),
             reach: None,

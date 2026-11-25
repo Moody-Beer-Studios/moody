@@ -526,6 +526,7 @@ impl App {
     pub(super) fn wave_release(&mut self, press: &EdPress, layout: &EditorLayout, mods: Modifiers) {
         match *press {
             EdPress::GainMove { moved: false, .. } => self.does(Kind::Click),
+            EdPress::PitchMove { .. } => self.pitch_release(press),
             EdPress::Stretch { moved: false, mute: false, at, .. } => {
                 self.does(Kind::Click);
                 self.editor.stretch = None;

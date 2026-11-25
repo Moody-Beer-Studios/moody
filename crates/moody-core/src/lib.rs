@@ -20,6 +20,7 @@ mod lock;
 mod macros;
 mod midi;
 mod mix;
+mod pitch;
 mod presets;
 pub mod quantize;
 mod record;

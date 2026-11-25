@@ -2,6 +2,7 @@
 //! while playing comes later; the plan only needs "the samples of this source".
 
 use crate::Error;
+use moody_analysis::Sung;
 use moody_model::{Project, SourceId};
 use std::collections::HashMap;
 use std::path::Path;
@@ -63,9 +64,13 @@ pub fn save_wav(path: &Path, rate: u32, interleaved: &[f32]) -> Result<(), Error
     writer.finalize().map_err(fail)
 }
 
-/// The audio of a project's sources. Cheap to clone: the samples are shared.
+/// The audio of a project's sources, and what is sung in them as far as it is found (16a):
+/// what a tuned item is shifted from. Cheap to clone: the samples are shared.
 #[derive(Clone, Default)]
-pub struct Media(HashMap<SourceId, Arc<Audio>>);
+pub struct Media {
+    audio: HashMap<SourceId, Arc<Audio>>,
+    sung: HashMap<SourceId, Arc<Sung>>,
+}
 
 impl Media {
     pub fn new() -> Self {
@@ -73,11 +78,20 @@ impl Media {
     }
 
     pub fn insert(&mut self, id: SourceId, audio: Audio) {
-        self.0.insert(id, Arc::new(audio));
+        self.audio.insert(id, Arc::new(audio));
     }
 
     pub fn get(&self, id: SourceId) -> Option<&Arc<Audio>> {
-        self.0.get(&id)
+        self.audio.get(&id)
+    }
+
+    /// The pitch and notes of a source, once found: until then its tuned items play as sung.
+    pub fn set_sung(&mut self, id: SourceId, sung: Arc<Sung>) {
+        self.sung.insert(id, sung);
+    }
+
+    pub fn sung(&self, id: SourceId) -> Option<&Arc<Sung>> {
+        self.sung.get(&id)
     }
 
     /// Loads every source that is not loaded yet; relative paths are looked up in
@@ -85,7 +99,7 @@ impl Media {
     pub fn load(&mut self, project: &Project, folder: &Path) -> Vec<(SourceId, Error)> {
         let mut missing = Vec::new();
         for source in &project.sources {
-            if self.0.contains_key(&source.id) {
+            if self.audio.contains_key(&source.id) {
                 continue;
             }
             match Audio::load_wav(&folder.join(&source.path)) {

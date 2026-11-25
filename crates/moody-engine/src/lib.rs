@@ -24,6 +24,7 @@ mod rack;
 mod recorder;
 pub mod render;
 pub mod sim;
+mod tune;
 mod warp;
 mod workgroup;
 

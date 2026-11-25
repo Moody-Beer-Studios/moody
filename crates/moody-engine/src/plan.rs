@@ -6,6 +6,7 @@ use crate::click::ClickSamples;
 use crate::media::{Audio, Media};
 use crate::monitor::{Hear, Monitor};
 use crate::rack::{DelayCell, Edge, FxCell, Rack};
+use crate::tune::{Tune, TuneCache};
 use crate::warp::{GrainCache, Partners, PlanWarp};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
@@ -305,6 +306,8 @@ pub(crate) enum PlanContent {
         warp: Option<PlanWarp>,
         /// Played at the speed of its map instead, pitch and all; never with `warp`.
         speed: Option<PlanSpeed>,
+        /// Its pitch edits (16a): every read of the source is a read of it shifted.
+        tune: Option<Arc<Tune>>,
     },
     /// The clicks the item lets through, in order. A click that starts before the item is
     /// kept when its tail reaches into it, so that a split does not cut it short. Only
@@ -369,7 +372,7 @@ impl PlanSpeed {
 /// Resampling kernels are costly to build and depend only on the two rates, so they are
 /// kept between compiles.
 #[derive(Default)]
-pub struct KernelCache(HashMap<(u32, u64, Quality), Arc<Kernel>>, GrainCache);
+pub struct KernelCache(HashMap<(u32, u64, Quality), Arc<Kernel>>, GrainCache, TuneCache);
 
 impl KernelCache {
     fn get(&mut self, src_rate: u32, rate: f64, quality: Quality) -> Arc<Kernel> {
@@ -494,14 +497,16 @@ impl Compiler<'_> {
                 file_edges = (start && item.rendered, end && item.rendered);
                 let kernel = (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality));
                 let sped = item.varispeed && item.warp.plain().is_none();
+                let cache = &mut *self.kernels;
                 let warp = match self.track {
                     Some(track) if !sped => {
-                        crate::warp::plan(&mut self.kernels.1, self.media, &self.partners, track, item, &audio)
+                        crate::warp::plan(&mut cache.1, &mut cache.2, self.media, &self.partners, track, item, &audio)
                     }
                     _ => None,
                 };
+                let tune = crate::tune::plan(&mut self.kernels.2, self.media, item, &audio);
                 let speed = sped.then(|| PlanSpeed::new(&item.warp, audio.rate, self.rate, self.quality, self.kernels));
-                PlanContent::Audio { audio, kernel, offset: *offset, reversed: item.reversed, warp, speed }
+                PlanContent::Audio { audio, kernel, offset: *offset, reversed: item.reversed, warp, speed, tune }
             }
             Content::Click(pattern) => {
                 let rate = self.rate;
@@ -538,8 +543,10 @@ impl Compiler<'_> {
         let Some(audio) = self.media.get(id).cloned() else { return Vec::new() };
         let kernel = (audio.rate as f64 != self.rate).then(|| self.kernels.get(audio.rate, self.rate, self.quality));
         let edge = Fade { len: 0.0, ..ANTI_CLICK };
-        let (end, content) =
-            (audio.secs(), PlanContent::Audio { audio, kernel, offset: 0.0, reversed: false, warp: None, speed: None });
+        let (end, content) = (
+            audio.secs(),
+            PlanContent::Audio { audio, kernel, offset: 0.0, reversed: false, warp: None, speed: None, tune: None },
+        );
         vec![PlanItem { start: 0.0, end, gain: 1.0, fade_in: edge, fade_out: edge, content, frozen: true, gain_line: None }]
     }
 }

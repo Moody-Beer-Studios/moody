@@ -540,6 +540,8 @@ impl App {
             };
             // The pitch goes with the speed: said, as it cannot be seen.
             let label = if item.varispeed { format!("{label} · varispeed") } else { label };
+            // Its sung notes changed (16a): said, as warped is.
+            let label = if item.pitch.is_empty() { label } else { format!("{label} · tuned") };
             let label = label.trim_start_matches(" · ").to_string();
             let at = pos2(x0.max(lanes.left()) + 5.0, r.top() + 2.0);
             if !label.is_empty() {

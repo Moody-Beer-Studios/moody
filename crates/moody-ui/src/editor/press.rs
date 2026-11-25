@@ -127,6 +127,18 @@ pub(super) enum EdPress {
         gone: Vec<usize>,
         last: Pos2,
     },
+    /// Sung notes moved up and down in the Pitch view (16a): `which` by their place among
+    /// the source's notes, `times` a time on the timeline inside each (what the actions
+    /// name them by), `grabbed` the note pressed and the pitch it was heard at; `release`
+    /// what letting go unmoved does to the notes selected.
+    PitchMove {
+        at: Pos2,
+        item: ItemId,
+        times: String,
+        grabbed: (usize, f64),
+        release: Release,
+        moved: bool,
+    },
     /// A stretch of time dragged out over the waveform from `from` (seconds): selected, or
     /// with `mute` muted on release.
     Stretch {
@@ -356,7 +368,9 @@ impl App {
                 EdPress::Notes { edge: Edge::Start | Edge::End, .. } | EdPress::ItemEnd { .. } => {
                     Some(CursorIcon::ResizeHorizontal)
                 }
-                EdPress::Velocity { .. } | EdPress::GainMove { .. } => Some(CursorIcon::ResizeVertical),
+                EdPress::Velocity { .. } | EdPress::GainMove { .. } | EdPress::PitchMove { moved: true, .. } => {
+                    Some(CursorIcon::ResizeVertical)
+                }
                 EdPress::Notes { moved: true, .. } => Some(CursorIcon::Grabbing),
                 _ => pointer.over.and_then(|p| self.editor_hover_icon(&layout, p)),
             }
@@ -814,6 +828,7 @@ impl App {
                 }
             }
             EdPress::Velocity { .. } => self.drag_velocity(p, layout),
+            EdPress::PitchMove { .. } => self.pitch_drag(p, layout, !snap),
             EdPress::GainMove { .. } | EdPress::GainDraw { .. } | EdPress::GainErase { .. } | EdPress::Stretch { .. } => {
                 self.wave_drag(p, layout, moved)
             }
