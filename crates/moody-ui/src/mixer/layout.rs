@@ -170,8 +170,8 @@ impl App {
         let format = track.map(|_| Rect::from_min_max(pos2(right - FORMAT_W, y), pos2(right, y + ROW_H)));
         let output = format.map_or(row(y), |f| Rect::from_min_max(pos2(left, y), pos2(f.left() - 2.0, f.bottom())));
         y += ROW_H + 4.0;
-        let pan = track.map(|_| Rect::from_min_max(pos2(left, y), pos2(right, y + PAN_H)));
-        y += PAN_H + 6.0;
+        let pan = track.map(|_| Rect::from_center_size(pos2((left + right) * 0.5, y + PAN_H * 0.5), vec2(PAN_W, PAN_H)));
+        y += PAN_H + 4.0;
         let buttons = track.map(|_| {
             let w = (right - left - 9.0) / 4.0;
             [0.0, 1.0, 2.0, 3.0].map(|n: f32| Rect::from_min_size(pos2(left + n * (w + 3.0), y), vec2(w, BUTTON_H)))

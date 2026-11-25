@@ -258,19 +258,16 @@ impl App {
         }
 
         if let (Some(pan), Some(track)) = (strip.pan, track) {
-            // The groove, lit from the middle to where the track stands, and the position
-            // as text beside it, where no line crosses it.
-            let groove = Rect::from_min_max(pan.min, pos2(pan.right() - 28.0, pan.bottom()));
-            painter.rect_filled(groove, 2.0, t.groove);
-            let mid = groove.center().x;
+            // The knob, lit from the top to where the track stands, its position beside it.
             let pan_at = self.shown_value(AutoOwner::Track(track.id), &AutoTarget::Pan).unwrap_or(track.props.pan);
-            let at = mid + (groove.width() * 0.5 - 2.0) * pan_at as f32;
-            let lit = Rect::from_min_max(pos2(mid.min(at), groove.top() + 3.0), pos2(mid.max(at), groove.bottom() - 3.0));
-            painter.rect_filled(lit, 0.0, t.faint);
-            painter.line_segment([pos2(mid, groove.top() + 1.0), pos2(mid, groove.bottom() - 1.0)], Stroke::new(1.0, t.line));
-            painter.line_segment([pos2(at, groove.top()), pos2(at, groove.bottom())], Stroke::new(2.0, t.dim));
-            let ink = if pan_at == 0.0 { t.dim } else { t.text };
-            painter.text(pos2(pan.right(), pan.center().y), Align2::RIGHT_CENTER, pan_text(pan_at), small.clone(), ink);
+            let held = matches!(self.mixer.press, MixPress::Pan { track: id, .. } if id == track.id);
+            let pointed = matches!(self.mixer.press, MixPress::None) && self.mixer.pointed.is_some_and(|(p, _)| pan.contains(p));
+            let state = match (held, pointed) {
+                (true, _) => State::Press,
+                (false, true) => State::Hover,
+                _ => State::Rest,
+            };
+            crate::kit::knob::pan(painter, t, pan, crate::kit::knob::Knob::Strip, pan_at as f32, state, false);
         }
 
         if let (Some(buttons), Some(track)) = (strip.buttons, track) {

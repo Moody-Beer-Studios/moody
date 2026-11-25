@@ -79,16 +79,16 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("Anywhere in the window but on a row of the menu"),
     on(&[INPUT_ROW], Hover, ANY, Keys::ANY, "The row under the pointer lights up."),
     // The pan.
-    on(&[PAN], Drag, ANY, Keys::PLAIN.free(CMD | ALT | CTRL), "Pans that track alone, which becomes the selection, as one undo step: 52 points from hard left to hard right, measured from the press; written to its automation lane when that is being written.")
+    on(&[PAN], Drag, ANY, Keys::PLAIN.free(CMD | ALT | CTRL), "Turns the pan knob of that track alone, which becomes the selection, as one undo step: up or right turns it right, 52 points from hard left to hard right, measured from the press; written to its automation lane when that is being written.")
         .when("Line 2. ⌘ and ⇧ do not select here")
-        .cursor("ResizeHorizontal"),
+        .cursor("ResizeVertical"),
     on(&[PAN], Drag, ANY, Keys::held(SHIFT).free(CMD | ALT | CTRL), "Pans ten times finer. ⇧ is read every frame and scales the whole distance from the press, so pressing it on the way makes the value jump."),
     on(&[PAN], Double, ANY, Keys::ANY, "Centres the pan of that track, which becomes the selection, at the second press.")
         .when("Two presses within 0.5 s; one that moved more than 2 points is not the first of two"),
     nothing(&[PAN], Click, ANY, Keys::ANY, "a single click changes nothing, not even the selection"),
     on(&[PAN], Escape, ANY, Keys::ANY, "Puts the pan back where it was and ends the drag."),
-    on(&[PAN], Hover, ANY, Keys::ANY, "The pan's position as text (C, L30, R100) in place of the bar; also while it is dragged.")
-        .cursor("ResizeHorizontal"),
+    on(&[PAN], Hover, ANY, Keys::ANY, "The knob lifts and its ring and position (C, L30, R100) come up to the text's colour; also while it is dragged.")
+        .cursor("ResizeVertical"),
     // A folder's triangle.
     on(&[TRIANGLE], Click, ANY, Keys::ANY, "Folds or unfolds the folder, at the press; the selection stays.")
         .when("On a track with tracks inside it; it wins over the name and the header's drag, and loses to the lower edge"),

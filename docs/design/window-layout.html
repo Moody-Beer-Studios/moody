@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 62 on 2026-11-25.
+  Exported from Version 64 on 2026-11-25.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -882,7 +882,7 @@ td.k { white-space: nowrap; }
           <li><b>Compact</b> is <code>M · S · R</code> alone, for low rows. A set never changes a row’s height (in the mock it does, to show it). A row shorter than 46 points always falls back to one line, whatever the set (<code>TWO_LINES</code>, as built).</li>
           <li><b>In no set:</b> a track number, a content icon and an input-monitoring button. Monitoring is a setting (<a href="#recording">Recording</a>).</li>
           <li><b>The instrument</b> stays the button it is, its name in the tooltip: one click opens its window. A chip with the name would leave no room for the pan. <b>Fx</b> is a chip that counts the chain; a click opens the chain under the header. See <a href="#plugins">Plug-ins</a>. <b>Built</b> (<code>timeline/header.rs</code>, <code>FX_W</code> 20): the chip says <i>fx2</i>, or <i>fx+</i> in the faint colour while the chain is empty, and is lit while its list is open. It counts what comes after the instrument. Where the second line is short it gives way after the format and before the pan; a click track keeps its room empty.</li>
-          <li><b>Pan</b> is a round knob with its position beside it (<i>C</i>, <i>L30</i>, <i>R100</i>): the same knob as on a mixer strip, a little smaller. It is lit from the top to where the track stands, so hard left and hard right read at a glance.</li>
+          <li><b>Pan</b> <span class="tag built">as built</span> is a round knob with its position beside it (<i>C</i>, <i>L30</i>, <i>R100</i>): the same knob as on a mixer strip, a little smaller. It is lit from the top to where the track stands, so hard left and hard right read at a glance. On a short second line (beside the takes control and the automation mode) the knob keeps its ring and drops its position text before it gives way entirely; the order of giving way is the format, the fx chip, the pan's text, then the pan, and the mode stays longest. A drag up or right turns it right, 52 points from hard left to hard right, <kbd>⇧</kbd> finer, a double click centres it; the pointer is the up-down one. <b>In the code:</b> <code>kit/knob.rs</code> (<code>Knob::Header</code>, ring 13, width 39), <code>timeline/header.rs</code> (<code>PAN_W</code>, <code>PAN_RING_W</code>, <code>draw_pan</code>, <code>drag_pan</code>).</li>
           <li><b>Volume</b> is the strip's fader in small, the same value, dragged sideways. It is off in Record, on in Mix.</li>
           <li><b>Quiet at rest.</b> Line-two controls at their defaults (pan centred, no fx) are drawn in the faint colour; hovering the row or selecting it brings them up to dim. A row says what is unusual about it without shouting what is normal.</li>
         </ul>
@@ -937,6 +937,7 @@ td.k { white-space: nowrap; }
         <div class="here build"><b>To build</b><ul>
           <li><b>Built:</b> the action <code>view.mixer_shows</code> with <i>shown</i> and <i>path</i>, in the palette and the View menu and kept in the view file; the strips of the path in track order, hidden tracks too, each extra one tagged <i>folder</i> or <i>send</i>; the line that says to select a track when none is.</li>
           <li><b>Built:</b> the fader and meter column: <code>crates/moody-ui/src/kit/fader.rs</code> (<code>Fader::draw_column</code>, <code>COLUMN_W</code> 30), <code>mixer/layout.rs</code> (<code>strip_layout</code>; <code>SCALE_W</code> 14 and <code>SCALE_GAP</code> 4 in <code>mixer/mod.rs</code>), <code>mixer/draw.rs</code> (<code>draw_fader</code>).</li>
+          <li><b>Built:</b> the strip's pan is the knob (<code>Knob::Strip</code>, ring 18, 22 high, centred), turned up or right as the header's: <code>mixer/layout.rs</code> (<code>PAN_H</code>, <code>PAN_W</code> in <code>mixer/mod.rs</code>), <code>mixer/draw.rs</code>, <code>mixer/press.rs</code>.</li>
           <li><b>Still to build:</b> the master's strip only when something on the path reaches it (it is always there now); Path in a layout. The two buttons are built, <i>Shown</i> and <i>Path</i> at the start of the mixer's line (<a href="#lower">Panels</a>), which also says whose path it is. <i>Show its path in the mixer</i> is built as a line of a track's and a strip's menu (<code>view.show_path</code>), in the View menu too.</li>
           <li>The rig asserts (<code>window::mixer::path_shows…</code>): with Guitar Left selected and Path chosen, the strips are Guitars, Guitar Left, the track it sends to and Master, in that order; selecting a strip in Path leaves the strips as they are.</li>
           <li>In the mock: the chip <i>Mixer: path of Guitar Left</i>.</li>

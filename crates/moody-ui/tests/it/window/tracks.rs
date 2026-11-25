@@ -17,9 +17,10 @@ fn a_long_track_name_is_drawn_in_full_at_the_default_height() {
     let name = name.expect("the name is drawn");
     assert!(!name.galley.elided, "the name is cut short");
     assert!(name.visual_bounding_rect().right() <= head.buttons.unwrap()[0].left());
-    // Under it, the second line: the input, the freeze button, the fx chip and the channel format.
+    // Under it, the second line: the input, the freeze button, the fx chip, the pan knob
+    // with its position, and the channel format.
     let line = egui::Rect::from_min_max(head.input.unwrap().min, head.format.unwrap().max);
-    assert_eq!(rig.texts_in(line), ["in 1", "F", "fx+"]);
+    assert_eq!(rig.texts_in(line), ["in 1", "F", "fx+", "C"]);
     assert!(line.top() > name.visual_bounding_rect().bottom());
 }
 
@@ -57,9 +58,9 @@ fn pan_of(rig: &Rig, row: usize) -> f64 {
 fn dragging_the_pan_of_a_header_pans_its_track_as_one_undo_step_and_the_strip_says_the_same() {
     let mut rig = Rig::with_tracks("header-pan", &["a", "b"]);
     let pan = rig.head(0).pan.unwrap();
-    // Away from the pointer it is a bar, with no text.
-    assert!(rig.texts_in(pan).is_empty());
-    // As far as on the mixer strip: 13 points are half the way to hard left.
+    // A knob with its position beside it.
+    assert_eq!(rig.texts_in(pan), ["C"]);
+    // As far as on the mixer strip: 13 points left, or up, are half the way to hard left.
     rig.press(pan.center(), NONE);
     rig.move_to(pan.center() - vec2(6.0, 0.0), NONE);
     rig.move_to(pan.center() - vec2(13.0, 0.0), NONE);
@@ -867,4 +868,17 @@ fn a_ctrl_click_on_a_fold_triangle_opens_the_menu_and_folds_nothing() {
     let h = rig.head(0).rect.height();
     rig.drag(rig.grip(0), rig.grip(0) + vec2(0.0, 30.0), CTRL);
     assert_eq!(rig.head(0).rect.height(), h);
+}
+
+#[test]
+fn dragging_a_pan_knob_up_turns_it_right_on_a_header_and_on_a_strip() {
+    let mut rig = Rig::with_tracks("pan-knob-up", &["a", "b"]);
+    let pan = rig.head(0).pan.unwrap().center();
+    rig.drag(pan, pan - vec2(0.0, 13.0), NONE);
+    assert!((pan_of(&rig, 0) - 0.5).abs() < 0.01, "{}", pan_of(&rig, 0));
+    rig.open_mixer();
+    let knob = rig.strip(1).pan.unwrap();
+    rig.drag(knob.center(), knob.center() - vec2(0.0, 26.0), NONE);
+    assert!((pan_of(&rig, 1) - 1.0).abs() < 0.01, "{}", pan_of(&rig, 1));
+    assert!(rig.texts_in(knob).contains(&"R100".to_string()), "{:?}", rig.texts_in(knob));
 }

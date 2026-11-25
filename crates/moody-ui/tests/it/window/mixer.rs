@@ -262,16 +262,18 @@ fn an_option_drag_puts_the_copy_where_the_marker_is_or_last_when_let_go_elsewher
     let (mut rig, ..) = two_utilities("mixer-fx-copy-place");
     rig.on_track(1, "fx.add", serde_json::json!({ "kind": "compressor" }));
     rig.on_track(1, "fx.add", serde_json::json!({ "kind": "eq" }));
-    let from = rig.strip(0).fx[0].1.center();
+    // Read where things are before each drag: a longer chain may fold the EQ thumbnail.
+    let from = |rig: &Rig| rig.strip(0).fx[0].1.center();
     let rows = rig.strip(1).fx;
     // Between the two: the line between their rows.
-    rig.drag(from, pos2(rows[1].1.center().x, rows[1].1.top()), ALT);
+    rig.drag(from(&rig), pos2(rows[1].1.center().x, rows[1].1.top()), ALT);
     assert_eq!(kinds(&rig.tracks()[1].props.fx), [("compressor", false), ("utility", false), ("eq", false)]);
     // Before the first.
-    rig.drag(from, pos2(rows[0].1.center().x, rows[0].1.top() + 2.0), ALT);
+    let rows = rig.strip(1).fx;
+    rig.drag(from(&rig), pos2(rows[0].1.center().x, rows[0].1.top() + 2.0), ALT);
     assert_eq!(kinds(&rig.tracks()[1].props.fx)[..2], [("utility", false), ("compressor", false)]);
     // Over the strip but not over its fx (its fader): last.
-    rig.drag(from, rig.strip(1).fader.center(), ALT);
+    rig.drag(from(&rig), rig.strip(1).fader.center(), ALT);
     assert_eq!(rig.tracks()[1].props.fx.len(), 5);
     assert_eq!(kinds(&rig.tracks()[1].props.fx)[4], ("utility", false));
     assert_eq!(rig.tracks()[0].props.fx.len(), 2, "the source's chain is as it was");

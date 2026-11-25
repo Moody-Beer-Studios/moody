@@ -198,8 +198,9 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("The 16 points at the right of a track's output row"),
     on(&[PAN], Double, T, ANY, "Selects the track alone and centres the pan.")
         .when("Second press within 0.5 s on the same pan"),
-    on(&[PAN], Drag, T, COARSE, "Sets the pan and selects the track alone: a preview, one undo step when let go. Written as automation where the pan has a lane that plays.")
-        .cursor("ResizeHorizontal"),
+    on(&[PAN], Drag, T, COARSE, "Turns the pan knob and selects the track alone: up or right turns it right, 52 points from hard left to hard right; a preview, one undo step when let go. Written as automation where the pan has a lane that plays.")
+        .cursor("ResizeVertical"),
+    on(&[PAN], Hover, T, ANY, "The knob lifts and its ring and position come up to the text's colour, while no press is held in the mixer."),
     on(&[BUTTONS], Click, T, ANY, "Toggles polarity, mute or solo, on the press: on all selected tracks when its track is one of them, else its track is selected alone first."),
     on(&[ARM], Click, T, ANY, "Toggles the arm of its track alone, on the press, and selects nothing.")
         .when("A click track has none: its place is strip background"),

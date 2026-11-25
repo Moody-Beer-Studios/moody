@@ -134,7 +134,7 @@ pub(crate) enum Press {
     /// A drag of a header's pan: `at` is where the press was and `orig` where the pan stood.
     Pan {
         track: TrackId,
-        at: f32,
+        at: Pos2,
         orig: f64,
     },
     /// A drag of the lower edge of the Tempo lane's header: `at` is where the press was

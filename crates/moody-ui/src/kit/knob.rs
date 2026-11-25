@@ -3,10 +3,9 @@
 //! foot, lit from the top to where the track stands, so hard left and hard right read at
 //! a glance, and its position beside it in the strip's words (C, L30, R100).
 //!
-//! A proposal: the header and the strip still draw a bar each (`timeline/header.rs`
-//! `draw_pan`, `mixer/draw.rs`). To adopt it, give the layouts the knob's width
-//! (`Knob::width`), paint it with `pan`, and turn a drag into a value with `dragged`: up
-//! or right turns it, ⇧ finer, a double click centres it (as the header's drag does now).
+//! As built, in a track's header (`timeline/header.rs` `draw_pan`) and on a mixer strip
+//! (`mixer/draw.rs`): each layout gives it `Knob::width`, and a drag turns it with
+//! `dragged`: up or right turns it right, ⇧ finer, a double click centres it.
 
 use super::state::State;
 use crate::theme::Theme;
@@ -38,21 +37,21 @@ pub(crate) const TRAVEL: f32 = 52.0;
 
 impl Knob {
     /// The ring's box, its side in points.
-    pub(crate) fn ring(self) -> f32 {
+    pub(crate) const fn ring(self) -> f32 {
         match self {
             Knob::Header => 13.0,
             Knob::Strip => 18.0,
         }
     }
 
-    pub(crate) fn height(self) -> f32 {
+    pub(crate) const fn height(self) -> f32 {
         match self {
             Knob::Header => 17.0,
             Knob::Strip => 22.0,
         }
     }
 
-    fn gap(self) -> f32 {
+    const fn gap(self) -> f32 {
         match self {
             Knob::Header => 2.0,
             Knob::Strip => 3.0,
@@ -60,7 +59,7 @@ impl Knob {
     }
 
     /// The knob's width with its text.
-    pub(crate) fn width(self) -> f32 {
+    pub(crate) const fn width(self) -> f32 {
         1.0 + self.ring() + self.gap() + TEXT_W + 1.0
     }
 }
@@ -82,7 +81,8 @@ pub(crate) fn pan_text(pan: f32) -> String {
     crate::mixer::pan_text(pan as f64)
 }
 
-/// The pan knob in `rect`, at `pan` from -1 (hard left) to 1. `quiet` is a header's row
+/// The pan knob in `rect`, at `pan` from -1 (hard left) to 1, its position beside it when
+/// `rect` is `knob.width()` wide, its ring alone when narrower. `quiet` is a header's row
 /// that is neither under the pointer nor selected: a knob at the centre is then faint, so
 /// that a row says what is unusual about it without shouting what is normal.
 pub(crate) fn pan(painter: &Painter, t: &Theme, rect: Rect, knob: Knob, pan: f32, state: State, quiet: bool) {
@@ -111,6 +111,10 @@ pub(crate) fn pan(painter: &Painter, t: &Theme, rect: Rect, knob: Knob, pan: f32
     // Round ends, as the design page draws them.
     for p in [at(c, RING * scale, -TURN), at(c, RING * scale, TURN)] {
         painter.circle_filled(p, scale, track);
+    }
+    // Its position beside it, where `rect` has room for it.
+    if rect.width() + 0.5 < knob.width() {
+        return;
     }
     let x = c.x + side * 0.5 + knob.gap();
     painter.text(pos2(x, rect.center().y), Align2::LEFT_CENTER, pan_text(pan), FontId::monospace(TEXT_FONT), ink);

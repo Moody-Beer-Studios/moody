@@ -30,7 +30,7 @@
 //! | eye, fold triangle, count, close, window, cancel, bypass switch | `button.rs` | `hiding`, `takes`, `lower`, `plugins` | as built |
 //! | word on a panel's line (Render's settings, the Editor's keys); in a group (Shown and Path, the click's sounds); a count (the click's splits) | `button.rs` | `lower`, `panels` | as built |
 //! | form: a box, choices, push buttons, a panel's primary button | `form.rs` | `rest`, `panels` | as built |
-//! | pan knob | `knob.rs` | `headers`, `mixer` | proposal: the header and the strip still draw a bar |
+//! | pan knob | `knob.rs` | `headers`, `mixer` | as built |
 //! | fader with its meter in the travel (a strip); a groove and a cap (the monitor strip) | `fader.rs` | `mixer` | as built |
 //! | level meter | `meter.rs` | `headers`, `mixer` | as built |
 //! | labelled value, a value being typed, a filter | `value.rs` | `top`, `hiding` | as built |

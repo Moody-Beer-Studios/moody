@@ -92,20 +92,20 @@ impl App {
 
         let icon = match &self.mixer.press {
             _ if self.zone.grip.held() => Some(CursorIcon::ResizeVertical),
-            MixPress::Fader { .. } => Some(CursorIcon::ResizeVertical),
-            MixPress::Pan { .. } | MixPress::Send { .. } | MixPress::Param { .. } | MixPress::PluginParam { .. } => {
-                Some(CursorIcon::ResizeHorizontal)
-            }
+            // A knob turns up as well as right: the cursor says up.
+            MixPress::Fader { .. } | MixPress::Pan { .. } => Some(CursorIcon::ResizeVertical),
+            MixPress::Send { .. } | MixPress::Param { .. } | MixPress::PluginParam { .. } => Some(CursorIcon::ResizeHorizontal),
             MixPress::Fx { moved: true, copy: true, .. } => Some(CursorIcon::Copy),
             MixPress::Fx { moved: true, .. } | MixPress::EqBand { .. } => Some(CursorIcon::Grabbing),
             _ => over.and_then(|p| {
                 let strip = layout.strip_at(p);
                 if self.eq_handle_at(&layout, p).is_some() {
                     Some(CursorIcon::Grab)
-                } else if layout.grip().contains(p) || strip.is_some_and(|s| s.fader.contains(p)) {
+                } else if layout.grip().contains(p)
+                    || strip.is_some_and(|s| s.fader.contains(p) || s.pan.is_some_and(|r| r.contains(p)))
+                {
                     Some(CursorIcon::ResizeVertical)
-                } else if strip
-                    .is_some_and(|s| s.pan.is_some_and(|r| r.contains(p)) || s.sends.iter().any(|(_, r)| r.contains(p)))
+                } else if strip.is_some_and(|s| s.sends.iter().any(|(_, r)| r.contains(p)))
                     || layout.params.as_ref().is_some_and(|ps| ps.rows.iter().any(|(_, r)| r.contains(p)))
                     || layout.params.as_ref().is_some_and(|ps| self.settable_param_at(ps, p).is_some())
                 {
@@ -262,7 +262,7 @@ impl App {
                 }
             } else {
                 let orig = self.shown_value(AutoOwner::Track(id), &AutoTarget::Pan).unwrap_or(0.0);
-                self.mixer.press = MixPress::Pan { track: id, at: p.x, orig, span: pan.width() - 28.0 };
+                self.mixer.press = MixPress::Pan { track: id, at: p, orig };
             }
         } else if let (Some(buttons), Some(id)) = (strip.buttons, track)
             && let Some(n) = buttons.iter().position(|b| b.contains(p))
@@ -387,7 +387,8 @@ impl App {
         // A press that has become a drag is not the first of a double click.
         let far = match self.mixer.press {
             MixPress::Fader { at, .. } | MixPress::Monitor { at, .. } => (p.y - at).abs() > 2.0,
-            MixPress::Pan { at, .. } | MixPress::Send { at, .. } | MixPress::Param { at, .. } => (p.x - at).abs() > 2.0,
+            MixPress::Pan { at, .. } => (p - at).length() > 2.0,
+            MixPress::Send { at, .. } | MixPress::Param { at, .. } => (p.x - at).abs() > 2.0,
             MixPress::PluginParam { at, .. } => (p.x - at).abs() > 2.0,
             MixPress::Fx { moved, .. } => moved,
             MixPress::EqBand { at, .. } => (p - at).length() > 2.0,
@@ -414,12 +415,13 @@ impl App {
                     self.set_level(track, db, true);
                 }
             }
-            MixPress::Pan { track, at, orig, span } => {
-                if p.x == at && !self.session.previewing() {
+            MixPress::Pan { track, at, orig } => {
+                if p == at && !self.session.previewing() {
                     return;
                 }
                 self.does_live(Kind::Drag, SHIFT);
-                let pan = (orig + ((p.x - at) / span * 2.0 * scale) as f64).clamp(-1.0, 1.0);
+                // Up or right turns it right, as a knob does in Logic and Cubase.
+                let pan = crate::kit::knob::dragged(orig, p - at, mods.shift);
                 self.select_only(track);
                 if !self.automate(AutoOwner::Track(track), &AutoTarget::Pan, pan) {
                     self.preview("track.set_pan", json!({ "pan": pan }));

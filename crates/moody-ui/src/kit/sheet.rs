@@ -252,8 +252,8 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         }
     }
 
-    // The pan knob, proposed: a header's size on a header's ground, then a strip's.
-    let at = rows.row("knob::pan (proposal)", "kit/knob.rs", 2.0 * 34.0);
+    // The pan knob: a header's size on a header's ground, then a strip's.
+    let at = rows.row("knob::pan", "kit/knob.rs", 2.0 * 34.0);
     let header = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(500.0, 26.0));
     p.rect_filled(header, 0.0, t.panel);
     let header_knobs = [

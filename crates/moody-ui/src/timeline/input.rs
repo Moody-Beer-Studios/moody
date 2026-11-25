@@ -307,10 +307,9 @@ impl App {
                 (crate::app::ERASE, true) => ctx.set_cursor_icon(CursorIcon::PointingHand),
                 _ => {}
             }
-        } else if grip {
+        } else if grip || pan {
+            // The pan is a knob, which turns up as well as right.
             ctx.set_cursor_icon(CursorIcon::ResizeVertical);
-        } else if pan {
-            ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if let Some(zone) = z.x_zone {
             ctx.set_cursor_icon(if zone == XZone::Body { CursorIcon::Grab } else { CursorIcon::ResizeHorizontal });
         } else if z.cut.is_some() {

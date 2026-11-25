@@ -39,7 +39,9 @@ const GAP: f32 = 4.0;
 /// How far a folder's group reaches out around its strips, per level of nesting.
 const PAD: f32 = 4.0;
 const ROW_H: f32 = 18.0;
-const PAN_H: f32 = 14.0;
+/// The pan's knob, centred on the strip.
+const PAN_H: f32 = crate::kit::knob::Knob::Strip.height();
+const PAN_W: f32 = crate::kit::knob::Knob::Strip.width();
 /// The channel format at the right of the output row: room for its sign.
 const FORMAT_W: f32 = 16.0;
 const BUTTON_H: f32 = 16.0;
@@ -52,7 +54,7 @@ const SCALE_W: f32 = 14.0;
 const SCALE_GAP: f32 = 4.0;
 /// What a strip keeps however short the zone is, its fader at `MIN_FADER`: the margins,
 /// output, pan, buttons, level and name; not its EQ thumbnail and lists.
-const KEEP: f32 = 6.0 + 4.0 + 6.0 + ROW_H + 4.0 + PAN_H + 6.0 + BUTTON_H + 6.0 + MIN_FADER + 6.0 + LEVEL_H + 2.0 + NAME_H;
+const KEEP: f32 = 6.0 + 4.0 + 6.0 + ROW_H + 4.0 + PAN_H + 4.0 + BUTTON_H + 6.0 + MIN_FADER + 6.0 + LEVEL_H + 2.0 + NAME_H;
 /// The shortest a strip is: what it keeps, two rows of fx and one of sends.
 const SHORTEST: f32 = KEEP + 3.0 * ROW_H;
 /// The zone above the strips (its top edge) and below them (the bar of their scroll).
@@ -362,9 +364,8 @@ pub(crate) enum MixPress {
     },
     Pan {
         track: TrackId,
-        at: f32,
+        at: Pos2,
         orig: f64,
-        span: f32,
     },
     Send {
         send: SendId,

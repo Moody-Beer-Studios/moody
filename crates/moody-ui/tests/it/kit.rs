@@ -65,7 +65,7 @@ fn the_kit_draws_every_component_in_both_themes() {
             "Icon",
             "button::icon",
             "button::letter (header 18 × 16)",
-            "knob::pan (proposal)",
+            "knob::pan",
             "fader::Fader",
             "menu::frame, line, separator, heading",
         ] {
