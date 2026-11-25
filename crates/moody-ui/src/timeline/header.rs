@@ -704,9 +704,11 @@ impl App {
         let quiet = if track_selected { self.theme.bg } else { self.theme.line };
         head_clip.rect_filled(Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0)), 0.0, head);
         let indent = rect.left() + 8.0 + t.depth as f32 * 12.0;
+        // Square and the row's full height, as the header's background, so a folder's bars
+        // read as one column down its tracks.
         head_clip.rect_filled(
-            Rect::from_min_max(pos2(indent, y0 + 4.0), pos2(indent + 4.0, y1 - 5.0)),
-            2.0,
+            Rect::from_min_max(pos2(indent, y0), pos2(indent + 4.0, y1 - 1.0)),
+            0.0,
             tint(t.colour, 1.0, self.theme.bg),
         );
         self.draw_group_mark(head_clip, rect.left(), t);
