@@ -427,6 +427,8 @@ pub struct App {
     pub(crate) palette: Option<Palette>,
     /// The settings window, while it is open (A-13).
     pub(crate) settings_window: Option<SettingsWindow>,
+    /// The About window, while it is open.
+    pub(crate) about: Option<crate::about::AboutWindow>,
     /// The context menu, while one is open.
     pub(crate) context: Option<crate::context::ContextMenu>,
     /// Where a `⌃`-press began: let go without moving it opens the context menu.
@@ -681,6 +683,7 @@ impl App {
             watch_checked: 0.0,
             palette: None,
             settings_window: None,
+            about: None,
             context: None,
             ctrl_press: None,
             recent: Vec::new(),
@@ -2106,6 +2109,7 @@ impl App {
             crate::mixer::TOGGLE_WINDOWS => self.toggle_fx_windows(),
             "palette.open" => self.open_palette(),
             "settings.open" => self.open_settings(),
+            "about.open" => self.open_about(),
             "keymap.open_file" => self.open_keymap_file(),
             "macros.open_file" => self.open_macros_file(),
             "drum_maps.open_file" => self.open_drum_map_file(),
@@ -2281,6 +2285,10 @@ impl App {
             self.held.clear();
             self.tool_down = None;
             self.settings_input(&events);
+        } else if self.about.is_some() {
+            self.held.clear();
+            self.tool_down = None;
+            self.about_input(&events);
         } else if self.context.is_some() {
             self.held.clear();
             self.tool_down = None;
@@ -3405,6 +3413,7 @@ impl App {
         self.fx_list_ui(ctx);
         self.palette_ui(ctx);
         self.settings_ui(ctx);
+        self.about_ui(ctx);
         self.properties_ui(ctx);
         // A menu opened in a panel's window is drawn there.
         if self.out.menu_in.is_none() {

@@ -371,6 +371,11 @@ pub(crate) const COMMANDS: &[Command] = &[
         "Settings…",
         "preferences, options, configuration, key bindings, shortcuts, keyboard, hotkeys, settings window",
     ),
+    command(
+        "about.open",
+        "About Moody",
+        "version, licences, licenses, credits, open source, third-party, notices, components, crates, libraries",
+    ),
     command("keymap.open_file", "Edit key bindings", "shortcuts, keymap, keyboard, hotkeys"),
     command("macros.open_file", "Edit macros", "macro, macros file, steps, sequence, automate, batch"),
     command("drum_maps.open_file", "Edit drum maps", "drum map, drum grid, kit, note names, rows, drums"),

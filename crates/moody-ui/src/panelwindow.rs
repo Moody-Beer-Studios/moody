@@ -182,9 +182,10 @@ impl App {
         self.told_of_presses(None);
     }
 
-    /// The palette and the settings open over the main window: it comes forward for them.
+    /// The palette, the settings and the About window open over the main window: it comes
+    /// forward for them.
     pub(crate) fn panel_windows_after_keys(&mut self, ctx: &egui::Context) {
-        let over = self.palette.is_some() || self.settings_window.is_some();
+        let over = self.palette.is_some() || self.settings_window.is_some() || self.about.is_some();
         if over && !self.out.was_over && self.out.focused {
             ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
         }

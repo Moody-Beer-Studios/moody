@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 65 on 2026-11-25.
+  Exported from Version 66 on 2026-11-25.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -564,6 +564,37 @@ td.k { white-space: nowrap; }
 .setw .srow small { color: var(--faint); display: block; font-size: 10.5px; }
 .setw .srow > div:last-child { display: flex; gap: 3px; flex-wrap: wrap; align-items: center; }
 .win .setw .srow .sbt { height: 24px; }
+/* the About window: the settings window's frame, a list of components at the left and the licence texts at the right */
+.abscrim { z-index: 41; }
+.abw { position: absolute; z-index: 42; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 920px; height: 620px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); overflow: hidden; }
+.abw .ahd { height: 46px; flex: none; display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.abw .ahd .t { width: 320px; flex: none; box-sizing: border-box; padding-left: 18px; display: flex; align-items: baseline; gap: 8px; font: 600 13px var(--f-ui); color: var(--text); }
+.abw .ahd .t .mono { font: 400 10px var(--f-mono); color: var(--faint); }
+.abw .ahd input { all: unset; flex: 1; min-width: 0; height: 26px; box-sizing: border-box; margin: 0 16px; padding: 0 8px; border-radius: 5px; background: var(--groove); box-shadow: inset 0 0 0 1px var(--line); font: 12px var(--f-ui); color: var(--text); caret-color: var(--accent); }
+.abw .ahd input::placeholder { color: var(--faint); }
+.abw .abody { flex: 1; min-height: 0; display: flex; }
+.abw .ab-col { width: 320px; flex: none; box-sizing: border-box; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.abw .ab-count { height: 30px; flex: none; display: flex; align-items: center; padding: 0 18px; font-size: 11px; color: var(--faint); }
+.abw .ab-rows { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.abw .ab-row { height: 28px; margin: 0 6px; padding: 0 12px; box-sizing: border-box; border-radius: 5px; display: flex; align-items: baseline; align-content: center; white-space: nowrap; }
+.abw .ab-row { align-items: center; }
+.abw .ab-row:hover { background: var(--btn); }
+.abw .ab-row.on { background: var(--line); }
+.abw .ab-row .n { font-size: 13px; color: var(--text); }
+.abw .ab-row .v { margin-left: 6px; font: 400 10px var(--f-mono); color: var(--faint); }
+.abw .ab-row .l { margin-left: auto; padding-left: 8px; font-size: 11px; color: var(--dim); }
+.abw .ab-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.abw .ab-head { height: 84px; flex: none; box-sizing: border-box; padding: 0 24px; display: grid; align-content: center; gap: 4px; border-bottom: 1px solid var(--line); }
+.abw .ab-head b { font: 600 17px var(--f-ui); color: var(--text); }
+.abw .ab-head b span { margin-left: 8px; font: 400 10px var(--f-mono); color: var(--faint); }
+.abw .ab-head .u { font-size: 11px; color: var(--dim); }
+.abw .ab-head .r { font-size: 11px; color: var(--faint); }
+.abw .ab-text { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 24px 18px; scrollbar-width: thin; font: 400 10.5px/1.5 var(--f-mono); color: var(--dim); white-space: pre-wrap; }
+.abw .ab-text h6 { margin: 0 0 6px; font: 400 11px var(--f-ui); color: var(--faint); }
+.abw .ab-text section + section { margin-top: 22px; }
+.abw .ab-none { flex: 1; display: grid; place-items: center; font-size: 12px; color: var(--faint); }
+.abw .abf { height: 26px; flex: none; border-top: 1px solid var(--line); color: var(--faint); font-size: 11px; padding: 0 18px; display: flex; align-items: center; }
+
 .setw .sft { height: 26px; flex: none; border-top: 1px solid var(--line); color: var(--faint); font-size: 11px; padding: 0 16px; display: flex; align-items: center; }
 .kpop { display: grid; grid-template-columns: repeat(3, auto); gap: 2px; }
 .kpop.roots { grid-template-columns: repeat(12, 24px); }
@@ -712,6 +743,7 @@ td.k { white-space: nowrap; }
     <button class="chipbtn" data-demo="media">Media files</button>
     <button class="chipbtn" data-demo="palette">Palette</button>
     <button class="chipbtn" data-demo="settings">Settings</button>
+    <button class="chipbtn" data-demo="about">About Moody</button>
     <button class="chipbtn" data-demo="drop">Dropping files</button>
   </div>
 
@@ -746,6 +778,7 @@ td.k { white-space: nowrap; }
             <tr><td>Palette</td><td class="k"><a href="#palette"><code>#palette</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Menu bar</td><td class="k"><a href="#menus"><code>#menus</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Settings window, file drops, notices, freeze</td><td class="k"><a href="#rest"><code>#rest</code></a></td><td><span class="tag built">as built</span></td></tr>
+            <tr><td>About window: the open-source components and their licences</td><td class="k"><a href="#about"><code>#about</code></a></td><td><span class="tag built">as built</span></td></tr>
             <tr><td>Icons, button states, gestures</td><td class="k"><a href="#icons"><code>#icons</code></a>, <a href="#mouse"><code>#mouse</code></a></td><td><span class="tag new">proposal</span></td></tr>
             <tr><td>Every pointer gesture, by place and modifier</td><td class="k"><a href="#interactions"><code>#interactions</code></a></td><td><span class="tag built">as built, read from the code</span></td></tr>
             <tr><td>What a new install shows</td><td class="k"><a href="#defaults"><code>#defaults</code></a></td><td><span class="tag new">proposal</span></td></tr>
@@ -1374,7 +1407,7 @@ td.k { white-space: nowrap; }
           <li><b>When the shown panel leaves the lower dock,</b> the dock shows the other one. That is the point of it: the mixer on the second screen and the Editor under the timeline, both in sight.</li>
           <li><b>There is no "lift the whole zone".</b> With two panels to a dock, lifting both is lifting the zone, and they then get a window each, which is what a second screen wants.</li>
           <li><b>A window's size is its own.</b> A tall mixer window has long faders; a tall Editor shows more octaves.</li>
-          <li><b>Keys work from every window.</b> Space, <kbd>R</kbd>, undo, the tools and <kbd>⌘K</kbd> act on the project whichever Moody window is in front. The palette and Settings open over the main window and bring it forward.</li>
+          <li><b>Keys work from every window.</b> Space, <kbd>R</kbd>, undo, the tools and <kbd>⌘K</kbd> act on the project whichever Moody window is in front. The palette, Settings and About open over the main window and bring it forward.</li>
           <li><b>Where each panel lives is remembered,</b> with each window's place and size, with the rest of the view on this computer, and in a layout (<a href="#model">The model</a>). A window whose screen is gone comes back docked.</li>
           <li><b>Plug-in windows</b> stay as <a href="#plugins">Plug-ins</a> has them. A panel's window is not always on top; a plug-in's is.</li>
         </ul>
@@ -1819,7 +1852,7 @@ td.k { white-space: nowrap; }
         <div class="tbl"><table>
           <thead><tr><th>Menu</th><th>Holds, in its order</th></tr></thead>
           <tbody>
-            <tr><td class="k">Moody</td><td>Settings (<kbd>⌘,</kbd>), among the system's own lines.</td></tr>
+            <tr><td class="k">Moody</td><td>About Moody, which takes the place of the system's own panel (<a href="#about">About window</a>) · Settings (<kbd>⌘,</kbd>), among the system's own lines.</td></tr>
             <tr><td class="k">File</td><td>New, Open, Open recent · Save, Open a copy · Import · the Render panel and its actions, render presets, MIDI out · the project's rate · Media files and its actions · the drum maps' folder.</td></tr>
             <tr><td class="k">Edit</td><td>Undo, Redo · Select all, none · the range: set, clear, on or off, from the selection, from a section · cut, copy, paste, delete time, insert silence, duplicate.</td></tr>
             <tr><td class="k">Item</td><td>Split, Glue · Duplicate · move, trim, slip · gain and fades · transients · crossfades · mute, reverse, rename, timebase · stretch and warp · render in place · the notes of a MIDI item and the Editor's own actions · Delete.</td></tr>
@@ -1882,6 +1915,41 @@ td.k { white-space: nowrap; }
         </ul></div>
         <div class="here build"><b>In the code</b><ul>
           <li><code>crates/moody-ui/src/settingswindow.rs</code>: <code>WIDTH</code> 920, <code>HEIGHT</code> 620. <code>settings.rs</code>: every setting with its range and default (<code>pre_roll_bars</code> is 0 to 16, 2).</li>
+        </ul></div>
+      </div>
+    </section>
+
+    <section class="sec" id="about">
+      <header><span class="eyebrow">23a · About window</span><h2>What Moody is built on, and under which licences</h2><p>One more window over the main one, in the settings window's frame: the open-source components, and the text of each one's licence.</p><span class="tag built">as built</span></header>
+      <div class="body">
+        <ul>
+          <li><b>It opens</b> from the first line of the application menu, <i>About Moody</i>, which takes the place of the system's own About panel, and from the palette (<code>about.open</code>, <i>About Moody</i>; <i>licences</i>, <i>credits</i>, <i>version</i> and <i>open source</i> find it). Opening the palette or Settings closes it, and opening it closes them. Try <i>About Moody</i> above: eight of the components are in the mock, of the 386 the app lists.</li>
+          <li><b>The frame</b> is Settings': 920 × 620 in the middle of the window, or as much of that as the window has room for, over the scrim, radius 8, a one-point line at the edge.</li>
+          <li><b>The head</b> is 46 tall. <i>About Moody</i> in 13 points, 18 from the left, and Moody's version (0.1.0) beside it in 10-point mono, faint. A filter in the form's field box, 26 high, from 16 right of the column's edge to 16 from the right edge, with <i>Filter the components by name or licence</i> in faint and the accent caret. Typing always goes to it.</li>
+          <li><b>The column at the left</b> is 320 wide. A count line, 30 tall, in 11-point faint (<i>386 components</i>, or <i>12 of 386 components</i> while filtered). Then a line of 28 for each component: its name in 13 points, its version in 10-point mono, faint, right after it, and at the right the licence it is taken under, 11-point dim (<i>MIT</i>, <i>Apache-2.0</i>, <i>MIT AND Unicode-3.0</i>). The chosen line has the <code>line</code> colour as its ground, radius 5, inset 6 at the sides. A thin scroll bar at the column's right edge.</li>
+          <li><b>The pane at the right</b> starts with a heading 84 tall: the name in 17 points with the version in faint mono beside it; under it, 11-point dim, <i>Under MIT</i> or <i>Published under MIT OR Apache-2.0, taken under MIT</i>; under that the repository's address, faint. A rule. Then the full text of each licence in 10.5-point mono, dim, wrapped to the pane, scrolling on its own with a thin bar of its own. A component taken under more than one has each text under the licence's name in 11-point faint.</li>
+          <li><b>Nothing found:</b> the pane says <i>Nothing is called “…”</i> in faint, centred.</li>
+          <li><b>The foot</b> is 26 tall: <i>Moody is built on these open-source components. Their licences ask that these notices go with it.</i> in 11-point faint.</li>
+        </ul>
+        <div class="tbl"><table>
+          <thead><tr><th>Input</th><th>Does</th></tr></thead>
+          <tbody>
+            <tr><td class="k">Click on a component's line</td><td>Shows it, on the press.</td></tr>
+            <tr><td class="k">Click elsewhere in the window</td><td>Nothing.</td></tr>
+            <tr><td class="k">Click beside it (the scrim)</td><td>Closes it.</td></tr>
+            <tr><td class="k">Wheel</td><td>Scrolls the column or the text, whichever the pointer is over.</td></tr>
+            <tr><td class="k">Typing</td><td>Filters by name or licence: every word must match.</td></tr>
+            <tr><td class="k"><kbd>↑</kbd> <kbd>↓</kbd></td><td>Choose the previous or next component.</td></tr>
+            <tr><td class="k"><kbd>Page Up</kbd> <kbd>Page Down</kbd></td><td>Scroll the text by a page.</td></tr>
+            <tr><td class="k"><kbd>Esc</kbd></td><td>Closes it.</td></tr>
+          </tbody>
+        </table></div>
+        <div class="here"><b>Where the notices come from</b><ul>
+          <li><code>tools/licences.sh</code> writes <code>crates/moody-ui/about/notices.txt</code> from <code>Cargo.lock</code> with cargo-about (<code>tools/about.toml</code>, <code>tools/about.hbs</code>). <code>tools/check.sh</code> fails when the notices are stale, and <code>cargo deny check licenses</code> (<code>deny.toml</code>) holds every dependency to licences a closed-source Moody could ship.</li>
+          <li>The mock's texts are shortened where a licence is long, and its holders are stand-ins but midir's. The mock's window is drawn at radius 8 as the app has it; the settings window above it is still drawn at 10.</li>
+        </ul></div>
+        <div class="here build"><b>In the code</b><ul>
+          <li><code>crates/moody-ui/src/about.rs</code>: <code>WIDTH</code>, <code>HEIGHT</code>, <code>HEAD_H</code>, <code>LIST_W</code>, <code>COUNT_H</code>, <code>ROW_H</code>, <code>HEADING_H</code>, <code>PART_H</code>, <code>FOOT_H</code>, <code>TEXT_FONT</code>. <code>gestures/overlays.rs</code>: <code>ABOUT_ROW</code>, <code>ABOUT_REST</code>, <code>ABOUT_BESIDE</code>, <code>ABOUT_OPEN</code>. <code>menubar.rs</code>: the system's About replaced. <code>menu.rs</code>.</li>
         </ul></div>
       </div>
     </section>
@@ -1982,6 +2050,7 @@ td.k { white-space: nowrap; }
 
 <div class="here build"><b>Mended with the table</b><ul>
           <li>One part of the window has each press: with the input menu open a click no longer presses a tool or the status line as well, and the palette and the settings window no longer both answer one press.</li>
+          <li>The About window lies over the window as Settings does, and has its own lines in the table (a click on a component's line, a click elsewhere in it, a click beside it, the wheel): <a href="#about">About window</a>. Opening the palette or Settings closes it.</li>
           <li>A <kbd>⌃</kbd>-click only opens the menu: it used to fold a folder, show hidden tracks, take hold of a header's lower edge or place the playhead first.</li>
           <li>Escape on the monitor fader puts the level back, as on every other value; Escape during a drag that writes automation in touch lets the control go.</li>
           <li><kbd>⇧</kbd> wins over <kbd>⌘</kbd> on a take and on an automation point, as on an item. <kbd>⇧</kbd>-click on a selected note keeps the others selected.</li>
@@ -3966,7 +4035,8 @@ const CMDS = [
   { n: 'Render items in place', id: 'item.render_in_place', k: '', alias: 'bounce', sel: true },
   { n: 'Reverse items', id: 'item.toggle_reverse', k: '⌥R', sel: true },
   { n: 'Mute or unmute items', id: 'item.toggle_mute', k: 'M', sel: true, f: () => run('itemmute') },
-  { n: 'Settings', id: 'app.settings', k: '⌘,', alias: 'preferences', f: () => { S.settings = 'Appearance'; render(); } },
+  { n: 'Settings', id: 'app.settings', k: '⌘,', alias: 'preferences', f: () => { S.about = null; S.settings = 'Appearance'; render(); } },
+  { n: 'About Moody', id: 'about.open', k: '', alias: 'licences, licenses, credits, version, open source', f: () => { S.settings = null; S.about = { q: '', i: 0 }; render(); } },
   { n: 'Layout…', id: 'view.layout', k: '', choose: () => Object.values(LAYOUTS).map(l => [l.name, l === LAYOUTS[S.layout] ? 'in use' : '']), pick: c => { applyLayout(Object.keys(LAYOUTS).find(k => LAYOUTS[k].name === c)); render(); } },
   { n: 'Save layout as…', id: 'view.save_layout', k: '', act: 'toast', v: 'Asks for a name, then keeps what is open now under it' },
   { n: 'Headers show…', id: 'view.header_preset', k: '', choose: () => [['Record', 'input, freeze, instrument, fx, pan, format, automation'], ['Mix', 'instrument, fx, volume, pan, sends, automation, output'], ['Compact', 'M S R alone']], pick: c => { S.hpreset = c.toLowerCase(); S.header = buckets(HPRESET[S.hpreset]); render(); } },
@@ -4005,7 +4075,7 @@ function drawPal() {
   win.appendChild(d); fillPal();
   const inp = d.querySelector('input'); if (inp) { inp.focus(); if (P.mode === 'options') inp.select(); } else focusWin();
 }
-function openPal() { S.pal = { mode: 'search', q: '', hi: 0, cmd: null }; closeFloats(); hideTip(); drawPal(); }
+function openPal() { S.about = null; S.pal = { mode: 'search', q: '', hi: 0, cmd: null }; closeFloats(); hideTip(); drawPal(); }
 function closePal() { S.pal = null; drawPal(); focusWin(); }
 function runCmd(c, how) { S.recent = [c, ...S.recent.filter(x => x !== c)].slice(0, 8); closePal(); if (cmdOff(c)) return setMsg(`${c.n}: select an item first`); if (c.f) c.f(); else { setMsg(how || `${c.n} (${c.id})`); toast(how || c.n); } }
 win.addEventListener('keydown', e => { // the palette takes every key while it is open
@@ -4047,7 +4117,57 @@ function drawSettings() {
     <div class="sft">A changed value says so and has a Reset beside it · every setting is in the palette as “Setting: …”</div>`;
   win.appendChild(d);
 }
-function drawOverlays() { drawWindows(); drawSettings(); drawPal(); }
+// ---------- the About window ----------
+// eight of the 386 components the app lists; the licence texts are shortened where they are long
+const ABOUT = [
+  ['ab_glyph', '0.2.32', 'Apache-2.0', ['Apache-2.0'], 'https://github.com/alexheretic/ab-glyph'],
+  ['accesskit', '0.25.2', 'MIT', ['MIT'], 'https://github.com/AccessKit/accesskit'],
+  ['arrayref', '0.3.9', 'BSD-2-Clause', ['BSD-2-Clause'], 'https://github.com/droundy/arrayref'],
+  ['cpal', '0.18.2', 'Apache-2.0', ['Apache-2.0'], 'https://github.com/RustAudio/cpal'],
+  ['egui', '0.37.0', 'MIT', ['MIT'], 'https://github.com/emilk/egui', 'MIT OR Apache-2.0'],
+  ['foldhash', '0.1.5', 'Zlib', ['Zlib'], 'https://github.com/orlp/foldhash'],
+  ['midir', '0.11.1', 'MIT', ['MIT'], 'https://github.com/Boddlnagg/midir', '', '2015 Patrick Reisert and the RtMidi contributors'],
+  ['unicode-ident', '1.0.27', 'MIT AND Unicode-3.0', ['MIT', 'Unicode-3.0'], 'https://github.com/dtolnay/unicode-ident'],
+];
+const LICTEXT = {
+  'MIT': h => `Copyright (c) ${h}\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`,
+  'Apache-2.0': () => `                                 Apache License\n                           Version 2.0, January 2004\n                        http://www.apache.org/licenses/\n\n   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION\n\n   1. Definitions.\n\n      "License" shall mean the terms and conditions for use, reproduction,\n      and distribution as defined by Sections 1 through 9 of this document.\n\n      …  (the full text, as the app has it, runs on for some two hundred lines)`,
+  'BSD-2-Clause': h => `Copyright (c) ${h}\n\nRedistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:\n\n1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.\n\n…`,
+  'Zlib': h => `Copyright (c) ${h}\n\nThis software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.\n\nPermission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:\n\n…`,
+  'Unicode-3.0': () => `UNICODE LICENSE V3\n\nCOPYRIGHT AND PERMISSION NOTICE\n\nCopyright © 1991-2025 Unicode, Inc.\n\nNOTICE TO USER: Carefully read the following legal agreement. BY DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE TERMS AND CONDITIONS OF THIS AGREEMENT.\n\n…`,
+};
+function aboutRows() { const A = S.about, ws = (A.q || '').toLowerCase().split(/\s+/).filter(Boolean); return ABOUT.map((c, i) => ({ c, i })).filter(({ c }) => ws.every(w => `${c[0]} ${c[2]}`.toLowerCase().includes(w))); }
+function fillAbout() {
+  const A = S.about, d = win.querySelector('.abw'); if (!A || !d) return;
+  const rows = aboutRows(), cur = rows.find(r => r.i === A.i) || rows[0]; if (cur) A.i = cur.i;
+  d.querySelector('.ab-count').textContent = A.q.trim() ? `${rows.length} of 386 components` : '386 components';
+  d.querySelector('.ab-rows').innerHTML = rows.map(({ c, i }) => `<div class="ab-row ${i === A.i ? 'on' : ''}" data-act="aboutpick" data-v="${i}"><span class="n">${esc(c[0])}</span><span class="v">${c[1]}</span><span class="l">${esc(c[2])}</span></div>`).join('');
+  const p = d.querySelector('.ab-pane');
+  if (!cur) { p.innerHTML = `<div class="ab-none">Nothing is called “${esc(A.q.trim())}”</div>`; return; }
+  const [n, v, lic, taken, url, pub, holder] = cur.c;
+  p.innerHTML = `<div class="ab-head"><b>${esc(n)}<span>${v}</span></b><span class="u">${pub ? `Published under ${esc(pub)}, taken under ${esc(lic)}` : `Under ${esc(lic)}`}</span><span class="r">${esc(url)}</span></div>
+    <div class="ab-text" tabindex="-1">${taken.map(l => `<section>${taken.length > 1 ? `<h6>${esc(l)}</h6>` : ''}${esc(LICTEXT[l](holder || `the ${n} authors`))}</section>`).join('')}</div>`;
+}
+function drawAbout() {
+  win.querySelectorAll('.abw, .abscrim').forEach(el => el.remove()); const A = S.about; if (!A) return;
+  const sc = document.createElement('div'); sc.className = 'scrim abscrim'; sc.dataset.act = 'closeabout'; win.appendChild(sc);
+  const d = document.createElement('div'); d.className = 'abw'; d.dataset.zone = 'about';
+  d.innerHTML = `<div class="ahd"><div class="t">About Moody<span class="mono">0.1.0</span></div><input id="abq" placeholder="Filter the components by name or licence" value="${esc(A.q)}" aria-label="Filter the components" autocomplete="off"></div>
+    <div class="abody"><div class="ab-col"><div class="ab-count"></div><div class="ab-rows"></div></div><div class="ab-pane"></div></div>
+    <div class="abf">Moody is built on these open-source components. Their licences ask that these notices go with it.</div>`;
+  win.appendChild(d); fillAbout(); d.querySelector('#abq').focus({ preventScroll: true });
+}
+win.addEventListener('input', e => { if (e.target.id === 'abq' && S.about) { S.about.q = e.target.value; fillAbout(); } });
+win.addEventListener('keydown', e => { // the About window takes every key but a command's: typing goes to its filter
+  const A = S.about; if (!A) return;
+  if (e.metaKey && e.key !== 'Meta') { S.about = null; render(); return; } // ⌘K and ⌘, open over it and close it
+  e.stopImmediatePropagation();
+  const rows = aboutRows(), at = rows.findIndex(r => r.i === A.i);
+  if (e.key === 'Escape') { e.preventDefault(); S.about = null; render(); focusWin(); return; }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const r = rows[clamp(at + (e.key === 'ArrowDown' ? 1 : -1), 0, rows.length - 1)]; if (r) { A.i = r.i; fillAbout(); } return; }
+  if (e.key === 'PageDown' || e.key === 'PageUp') { e.preventDefault(); const t = win.querySelector('.ab-text'); if (t) t.scrollTop += (e.key === 'PageDown' ? 1 : -1) * t.clientHeight * .9; }
+}, true);
+function drawOverlays() { drawWindows(); drawSettings(); drawAbout(); drawPal(); }
 
 // ---------- the context menus the app has, word for word ----------
 const MENUS = {
@@ -4180,6 +4300,8 @@ const ACT2 = {
   openpal: () => openPal(),
   place: v => { S.settings = v; render(); },
   closesettings: () => { S.settings = null; render(); },
+  closeabout: () => { S.about = null; render(); },
+  aboutpick: v => { S.about.i = +v; fillAbout(); },
 };
 
 // ---------- keys of all this ----------
@@ -4233,7 +4355,7 @@ function extraTick(dt) {
 }
 
 // ---------- more states to jump to ----------
-function resetExtras() { S.panel = 'mixer'; S.out = { mixer: null, editor: null }; S.wopen = {}; S.task = { render: null, media: null, arrangement: null, comments: null, props: null }; S.thread = null; S.draft = null; S.find = null; S.mfile = null; fiReset(); S.cfilter = 'open'; S.cshow = false; S.glanes.comments = false; S.pick = null; S.edClick = false; S.lanesOpen.clear(); S.autoShown = false; S.transients = false; S.ghost = null; S.settings = null; S.pal = null; S.arr = null; S.arrAt = null; S.edWhy = null; S.tool = 'select'; S.range = { a: 18, b: 26, on: true }; S.loop = true; LANES.gr.forEach(l => l.aud = false); desel(); }
+function resetExtras() { S.panel = 'mixer'; S.out = { mixer: null, editor: null }; S.wopen = {}; S.task = { render: null, media: null, arrangement: null, comments: null, props: null }; S.thread = null; S.draft = null; S.find = null; S.mfile = null; fiReset(); S.cfilter = 'open'; S.cshow = false; S.glanes.comments = false; S.pick = null; S.edClick = false; S.lanesOpen.clear(); S.autoShown = false; S.transients = false; S.ghost = null; S.settings = null; S.about = null; S.pal = null; S.arr = null; S.arrAt = null; S.edWhy = null; S.tool = 'select'; S.range = { a: 18, b: 26, on: true }; S.loop = true; LANES.gr.forEach(l => l.aud = false); desel(); }
 const calm = () => { resetExtras(); S.mixerMode = 'shown'; S.msg = ''; S.sheet = null; S.plugwins = []; S.detail = null; S.left = null; S.lower = true; S.hidden.clear(); S.set = null; S.hpreset = 'record'; S.header = buckets(HPRESET.record); T.forEach(t => { if (t.kind === 'folder') t.open = true; }); };
 Object.assign(DEMOS, {
   takes: () => { calm(); S.panel = 'mixer'; S.lower = false; S.lanesOpen.add('gr'); S.tool = 'draw'; S.sel = new Set(['gr']); S.msg = 'Draw tool: swipe along a take to make it play; drag a cut in the row above'; },
@@ -4250,6 +4372,7 @@ Object.assign(DEMOS, {
   windows: () => { calm(); S.out.mixer = { x: 176, y: 128, w: 790, h: 352 }; S.wopen.mixer = true; S.ed.tid = 'bass'; S.ed.i = 0; byId('bass').drum = false; S.panel = 'editor'; S.focus = 'editor'; S.sel = new Set(['bass']); S.msg = 'The mixer is in a window of its own and the Editor is below'; },
   palette: () => { calm(); S.pal = { mode: 'search', q: '', hi: 0, cmd: null }; },
   settings: () => { calm(); S.settings = 'Recording'; },
+  about: () => { calm(); S.about = { q: '', i: 6 }; },
   drop: () => { calm(); S.lower = false; S.ghost = { b: 4 }; S.msg = 'Two files held over the lanes: one lands on Vocal, one makes a track'; },
 });
 

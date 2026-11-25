@@ -1,6 +1,6 @@
-//! What lies over or around the window's parts: the top bar, the status line, the palette, context menus, the settings window, the projects list, and the window itself.
+//! What lies over or around the window's parts: the top bar, the status line, the palette, context menus, the settings window, the About window, the projects list, and the window itself.
 //!
-//! What lies over the window (the palette, the settings window, a context menu) has the
+//! What lies over the window (the palette, the settings window, the About window, a context menu) has the
 //! pointer whole while it is open: a press beside its frame is its too, and closes it.
 //! The projects have no place of their own: the recent ones are a list of choices of the
 //! palette, and *Open…* is the system's chooser.
@@ -92,6 +92,13 @@ pub(crate) const SET_BESIDE: Place = Place(S, "Beside the settings window");
 pub(crate) const SET_OPEN: Place = Place(S, "Anywhere while the settings window is open");
 pub(crate) const SET_LIST_OPEN: Place = Place(S, "Anywhere while a list is open");
 
+// The About window.
+const A: Zone = Zone::About;
+pub(crate) const ABOUT_ROW: Place = Place(A, "Line of a component");
+pub(crate) const ABOUT_REST: Place = Place(A, "About window elsewhere");
+pub(crate) const ABOUT_BESIDE: Place = Place(A, "Beside the About window");
+pub(crate) const ABOUT_OPEN: Place = Place(A, "Anywhere while the About window is open");
+
 // The Properties window.
 pub(crate) const PROPS_USED: Place = Place(Zone::Properties, "The line Used by of a file");
 pub(crate) const PROPS_REST: Place = Place(Zone::Properties, "Properties window elsewhere");
@@ -146,6 +153,9 @@ const ACTED: &[Place] = &[
     MENU_LINE,
     MENU_BESIDE,
     SET_BESIDE,
+    ABOUT_ROW,
+    ABOUT_REST,
+    ABOUT_BESIDE,
     PROPS_USED,
     PROPS_REST,
     FXLIST_DOT,
@@ -197,6 +207,9 @@ const LEFT_ONLY: &[Place] = &[
     SET_CHOICE,
     SET_BESIDE_LIST,
     SET_BESIDE,
+    ABOUT_ROW,
+    ABOUT_REST,
+    ABOUT_BESIDE,
     PROPS_USED,
     PROPS_REST,
     FXLIST_DOT,
@@ -322,6 +335,11 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[SET_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the lines by points, wherever the pointer is.")
         .when("No list of choices is open"),
     on(&[SET_LIST_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the open list in place of the lines, wherever the pointer is."),
+    // The About window.
+    on(&[ABOUT_ROW], Click, ANY, Keys::ANY, "Shows that component: what it is published under and the texts of its licence, from their top. On the press."),
+    nothing(&[ABOUT_REST], Click, ANY, Keys::ANY, "the head, the filter, the count and the texts only say; the press stays the window's, so nothing under it reacts. Typing goes to the filter wherever the pointer is"),
+    on(&[ABOUT_BESIDE], Click, ANY, Keys::ANY, "Closes the About window. The press goes no further: nothing under it reacts."),
+    on(&[ABOUT_OPEN], Wheel, ANY, Keys::ANY, "Scrolls the column of components or the licence's text, whichever the pointer is over, by points."),
     // The header's fx list.
     on(&[FXLIST_DOT], Click, ANY, Keys::ANY, "Bypasses that fx, or has it work again. On the press; the list stays open.")
         .when("Full while the fx works, a ring while it is bypassed. The instrument's dot is the same"),

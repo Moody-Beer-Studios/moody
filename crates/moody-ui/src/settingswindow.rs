@@ -313,6 +313,7 @@ impl App {
         self.close_fx_list();
         self.context = None;
         self.palette = None;
+        self.about = None;
         self.engine.refresh_devices();
         let place = Place::all()[0];
         self.settings_window = Some(SettingsWindow {

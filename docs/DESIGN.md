@@ -2027,6 +2027,17 @@ off by default.
   or change what a menu does not show. `⌘?` is the one key with `⌘` that the window does
   not take before the menus see it (§3, the menu bar). The menu model has both as menus of
   their own, "Moody" and "Help", for a menu bar of another system to place as it sees fit.
+- **About Moody** (as built) takes the place of the system's own panel at the top of the
+  application's menu, and is in the palette ("licences", "credits", "version"). It lies
+  over the window as the settings window does, in its frame: Moody's version in the head
+  beside a filter, the open-source components Moody is built on in a column at the left
+  (name, version, the licence it is taken under), and the chosen one at the right: what it
+  is published under, where it comes from, and the full text of each licence it is taken
+  under, the notice those licences ask to go with Moody. Typing filters by every word of
+  name or licence ("zlib", "objc mit"); ↑ ↓ choose, Page Up and Down scroll the text,
+  Escape or a click beside it closes it. The notices are written from Cargo.lock by
+  `tools/licences.sh` (cargo-about) and held to it by `tools/check.sh`, so the window
+  lists what the build has.
 
 ## 13. Render
 

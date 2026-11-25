@@ -251,8 +251,9 @@ const MENUS: &[(&str, &[&[&str]])] = &[
     ),
     // The macros of the user's file follow the line that opens it.
     ("Macros", &[&["macros.open_file"]]),
-    // On macOS its lines go into the application's own menu, where Settings… belongs (A-14).
-    (APP, &[&["settings.open"]]),
+    // On macOS its lines go into the application's own menu: About Moody in place of the
+    // system's own panel, then Settings… where it belongs (A-14).
+    (APP, &[&["about.open"], &["settings.open"]]),
     // The system puts its search of all menus at the top of this one (A-14).
     (HELP, &[&["palette.open"], &["settings.open_file", "keymap.open_file"]]),
 ];

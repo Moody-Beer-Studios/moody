@@ -127,10 +127,24 @@ impl Bar {
             // Settings… and what else is the application's go under About, where the
             // system has them (A-14).
             if let (APP, Some(own)) = (menu.title, &own) {
-                let about = (0..own.numberOfItems()).find(|n| own.itemAtIndex(*n).is_some_and(|item| item.isSeparatorItem()));
                 // An item can be in one menu only: out of the one just made, into the system's.
-                let lines: Vec<Retained<NSMenuItem>> = sub.itemArray().iter().collect();
+                let mut lines: Vec<Retained<NSMenuItem>> = sub.itemArray().iter().collect();
                 sub.removeAllItems();
+                // About Moody takes the place of the system's, which shows only a name and
+                // an icon: ours has the notices the components' licences ask for.
+                if matches!(menu.items.first(), Some(MenuItem::Action { id: "about.open", .. })) {
+                    let about = lines.remove(0);
+                    if lines.first().is_some_and(|line| line.isSeparatorItem()) {
+                        lines.remove(0);
+                    }
+                    let system = own.itemAtIndex(0).filter(|item| item.action() == Some(sel!(orderFrontStandardAboutPanel:)));
+                    if let Some(system) = system {
+                        own.removeItem(&system);
+                    }
+                    own.insertItem_atIndex(&about, 0);
+                    self.own.push(about);
+                }
+                let about = (0..own.numberOfItems()).find(|n| own.itemAtIndex(*n).is_some_and(|item| item.isSeparatorItem()));
                 let lines = lines.into_iter().chain([NSMenuItem::separatorItem(self.mtm)]);
                 for (at, line) in (about.map_or(0, |n| n + 1)..).zip(lines) {
                     own.insertItem_atIndex(&line, at);

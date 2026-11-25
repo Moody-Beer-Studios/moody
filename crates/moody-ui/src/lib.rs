@@ -1,6 +1,7 @@
 //! Moody's window. A frontend to `moody-core`: it draws the session and turns input into
 //! actions, and has no other way to change a project.
 
+mod about;
 mod analyser;
 mod app;
 mod arrangements;
@@ -63,6 +64,7 @@ mod tracklist;
 mod viewfile;
 mod visibility;
 
+pub use about::{AboutLayout, Component, Licence, Notices, notices, parse as parse_notices};
 pub use app::{App, Layout, Options, config_dir};
 pub use arrpanel::{ArrangementButton, ArrangementLayout, EntryRow};
 pub use audio::MonitorLayout;

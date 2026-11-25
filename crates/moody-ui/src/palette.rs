@@ -132,6 +132,7 @@ impl App {
         self.close_fx_list();
         self.context = None;
         self.settings_window = None;
+        self.about = None;
         self.palette = Some(Palette {
             query: TextField::default(),
             selected: 0,
