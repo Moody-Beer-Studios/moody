@@ -1391,8 +1391,8 @@ All editing is non-destructive: items are windows onto immutable source files.
   keeps it in the cache beside the file's other analysis (`analysis/<hash>.pitch`), so it
   is found once per file. The notes are cut from it (`moody_analysis::notes`) at every gap,
   at a transient inside a sung stretch and where the pitch steps and stays; each is a bar
-  on the piano roll's row of its centre (the median of what was sung), 3 to 8 points
-  thick by its level, placed through the item's warp, the pitch as sung drawn through it,
+  on the piano roll's row of its centre (the median of what was sung), 0.3 to 0.8 of
+  the row thick by its level (following the rows' zoom, 2 points at least), placed through the item's warp, the pitch as sung drawn through it,
   what has sound and no pitch a faint stroke between. A click on a note selects it (`⇧`,
   `⌘` add or take out) and its name, how far its centre is from it and its vibrato are
   written beside it and beside the note under the pointer (*C4 −45 ct · between B3 and C4 ·

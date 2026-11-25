@@ -66,9 +66,11 @@ pub struct PitchLayout {
 
 /// Under this share of the item sung, it has no single pitch.
 const LEAST_SUNG: f64 = 1.0 / 3.0;
-/// A note's bar is this thick, points, at these levels and quieter or louder.
-const THIN: f32 = 3.0;
-const THICK: f32 = 8.0;
+/// A note's bar is this share of its row thick at these levels and quieter or louder, so
+/// it follows the rows' zoom as the piano roll's notes do; never under `THINNEST` points.
+const THIN: f32 = 0.3;
+const THICK: f32 = 0.8;
+const THINNEST: f32 = 2.0;
 const QUIET_DB: f32 = -40.0;
 const LOUD_DB: f32 = -6.0;
 /// The pitch line takes a point at most this often, points across.
@@ -298,7 +300,7 @@ impl App {
                 for (i, note) in found.notes.iter().enumerate().filter(|(_, n)| n.to > a && n.from < b) {
                     let (x0, x1) = (out.x_of(time_of(item, note.from.max(a))), out.x_of(time_of(item, note.to.min(b))));
                     let loud = ((note.level_db - QUIET_DB) / (LOUD_DB - QUIET_DB)).clamp(0.0, 1.0);
-                    let h = THIN + (THICK - THIN) * loud;
+                    let h = ((THIN + (THICK - THIN) * loud) * out.row_h).max(THINNEST);
                     let y = out.pitch_y(heard_note(&found, item, i).0.centre.round());
                     let bar =
                         Rect::from_min_max(pos2(x0.min(x1), y - h * 0.5), pos2(x0.max(x1).max(x0.min(x1) + 1.0), y + h * 0.5));
