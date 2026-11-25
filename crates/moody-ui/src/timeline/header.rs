@@ -16,6 +16,18 @@ use eframe::egui::{self, FontId, Pos2, Rect, Stroke, pos2};
 use moody_model::{AutoMode, AutoOwner, AutoTarget, ChannelFormat, Input, Parent, TrackId, TrackSlot};
 use serde_json::{Value, json};
 
+/// How far a header's colour bar steps in for each level of folders: a track inside a
+/// folder has its bar 10 points in from the folder's, which stands at the header's edge.
+const BAR_STEP: f32 = 10.0;
+
+/// The colour bar's width.
+const BAR_W: f32 = 4.0;
+
+/// The x of the colour bar of a header that begins at `left`, for a track `depth` down.
+fn bar_x(left: f32, depth: usize) -> f32 {
+    left + depth as f32 * BAR_STEP
+}
+
 /// What the meter at the right edge of a header takes: two bars of 3 points, a point
 /// between, and some air before the buttons and the edge.
 const METER_ROOM: f32 = 5.0;
@@ -689,10 +701,11 @@ impl App {
         // What an unlit button is filled with: the line colour is the selected header's own.
         let quiet = self.theme.quiet_on(track_selected);
         head_clip.rect_filled(Rect::from_min_max(pos2(rect.left(), y0), pos2(lanes.left() - 1.0, y1 - 1.0)), 0.0, head);
-        let indent = rect.left() + 8.0 + t.depth as f32 * 12.0;
+        // At the header's edge, square and the row's full height, as the header's background.
+        let x = bar_x(rect.left(), t.depth);
         head_clip.rect_filled(
-            Rect::from_min_max(pos2(indent, y0 + 4.0), pos2(indent + 4.0, y1 - 5.0)),
-            2.0,
+            Rect::from_min_max(pos2(x, y0), pos2(x + BAR_W, y1 - 1.0)),
+            0.0,
             tint(t.colour, 1.0, self.theme.bg),
         );
         self.draw_group_mark(head_clip, rect.left(), t);
@@ -772,37 +785,43 @@ impl App {
         }
     }
 
-    /// A track's edit group (D-7): a bar in the group's colour down the header's left edge,
-    /// in the room before the indent, which runs on into the bars of the rows next to it
-    /// that are in the group too, as a bracket. Hollow while groups are suspended.
+    /// A track's edit group (D-7), faint so that it does not read as a colour bar. In a
+    /// folder edited as one, the folder's own bar runs on down the edge of its tracks, as the
+    /// switch on its header is what made them one. A group made by hand is a line in the
+    /// group's own colour just right of each track's bar. Either is unbroken from row to row,
+    /// and hollow while groups are suspended.
     fn draw_group_mark(&self, head_clip: &egui::Painter, left: f32, t: &TrackRow) {
-        let Some((_, n)) = self.session.group_of(t.track.id) else { return };
-        let colour = self.group_colour(n);
-        let bar = Rect::from_min_max(pos2(left + 2.0, t.y0), pos2(left + 5.0, t.y1));
+        let Some((group, n)) = self.session.group_of(t.track.id) else { return };
+        let flat = self.session.project().tracks_flat();
+        let folder = group.folder.and_then(|id| flat.iter().find(|(f, _)| f.id == id));
+        let (x, w, colour) = match folder {
+            Some((folder, depth)) => (bar_x(left, *depth), BAR_W, tint(self.track_colour(&flat, folder), 1.0, self.theme.bg)),
+            None => (bar_x(left, t.depth) + BAR_W + 1.0, 3.0, self.group_colour(n)),
+        };
+        let faint = colour.gamma_multiply(0.4);
+        // From the line above the row, so that it joins the bar or the line of the row above.
+        let mark = Rect::from_min_max(pos2(x, t.y0 - 1.0), pos2(x + w, t.y1 - 1.0));
         if self.session.view().groups_suspended {
-            head_clip.rect_stroke(bar.shrink2(egui::vec2(0.0, 2.0)), 1.0, Stroke::new(1.0, colour), egui::StrokeKind::Inside);
+            head_clip.rect_stroke(mark.shrink2(egui::vec2(0.0, 2.0)), 1.0, Stroke::new(1.0, faint), egui::StrokeKind::Inside);
         } else {
-            head_clip.rect_filled(bar, 0.0, colour);
+            head_clip.rect_filled(mark, 0.0, faint);
         }
     }
 
-    /// The colour of the `n`th edit group: of its bar, and of its folder's switch.
+    /// The colour of the `n`th edit group, of those made by hand: of its line.
     fn group_colour(&self, n: usize) -> egui::Color32 {
         let palette = &self.theme.tracks;
         tint(palette[(n * 3 + 1) % palette.len().max(1)], 1.0, self.theme.bg)
     }
 
     /// A folder's switch for editing its tracks as one: two items, one above the other,
-    /// and a cut through both. Lit in the colour of the bar that runs down its tracks, so
+    /// and a cut through both. Lit in the folder's colour, of the bar that runs on down its tracks, so
     /// the two are seen to belong together; hollow, as the bar is, while groups are
     /// suspended; quiet when off.
     fn draw_as_one(&self, head_clip: &egui::Painter, button: Rect, folder: &moody_model::Track, quiet: egui::Color32) {
         let on = folder.props.edit_as_one;
         let suspended = self.session.view().groups_suspended;
-        // The group of the first track inside is the folder's own, when it has one.
-        let group =
-            folder.children.first().and_then(|t| self.session.group_of(t.id)).filter(|(g, _)| g.folder == Some(folder.id));
-        let lit = group.map_or(self.theme.accent, |(_, n)| self.group_colour(n));
+        let lit = tint(self.track_colour(&self.session.project().tracks_flat(), folder), 1.0, self.theme.bg);
         let ink = match (on, suspended) {
             (true, false) => {
                 head_clip.rect_filled(button, 3.0, lit);

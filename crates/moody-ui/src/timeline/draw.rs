@@ -7,7 +7,7 @@ use crate::app::{App, DEFAULT_INPUT, SELECT};
 use crate::takes::{Canvas, Row};
 use crate::theme::tint;
 use eframe::egui::{self, Align2, Color32, FontId, Mesh, Pos2, Rect, Shape, Stroke, pos2};
-use moody_model::{Content, Cut, Fade, Item, TempoMap, Track, TrackId};
+use moody_model::{Content, Cut, Fade, Item, TempoMap, Track};
 use std::path::Path;
 
 /// What the layers of a frame draw with.
@@ -257,14 +257,10 @@ impl App {
     /// Each track on screen, top to bottom: its header, then what is in its rows.
     fn draw_tracks(&self, d: &Paint, later: &mut Later) {
         let (f, project) = (d.f, self.session.project());
-        // A track's automatic colour goes by its place among all tracks, as in the mixer, so
-        // that folding or hiding others does not change it.
         let flat = project.tracks_flat();
-        let place_of = |id: TrackId| flat.iter().position(|(t, _)| t.id == id).unwrap_or(0);
         for ((track_id, depth), place) in f.rows.iter().zip(&d.geometry) {
             let Some(track) = project.track(*track_id) else { continue };
-            let n = place_of(*track_id);
-            let colour = track.props.colour.map_or(self.theme.tracks[n % self.theme.tracks.len()], |c| [c.0, c.1, c.2]);
+            let colour = self.track_colour(&flat, track);
             let y0 = f.lanes.top() + place.top - self.scroll_y;
             let y1 = y0 + place.h;
             if y0 + place.total() < f.lanes.top() || y0 > f.lanes.bottom() {
@@ -276,6 +272,14 @@ impl App {
             self.draw_disclosure(&d.canvas(), track, place, layout.takes);
             self.draw_track_rows(d, &t, later);
         }
+    }
+
+    /// `track`'s colour, its own or else the palette's. The palette's goes by its place in
+    /// `flat`, all the tracks, as in the mixer, so that folding or hiding others does not
+    /// change it.
+    pub(super) fn track_colour(&self, flat: &[(&Track, usize)], track: &Track) -> [u8; 3] {
+        let n = flat.iter().position(|(t, _)| t.id == track.id).unwrap_or(0);
+        track.props.colour.map_or(self.theme.tracks[n % self.theme.tracks.len()], |c| [c.0, c.1, c.2])
     }
 
     /// What is in a track's own row, over it, and in its take rows.
