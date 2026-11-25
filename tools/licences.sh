@@ -46,7 +46,8 @@ mkdir -p "$(dirname "$out")"
 {
     echo "@made $(made_from)"
     echo "@note Written by tools/licences.sh from Cargo.lock: do not edit."
-    cat "$tmp"
+    # Some crates ship their licence with CRLF line ends: one kind in the file.
+    tr -d '\r' <"$tmp"
 } >"$out"
 rm -f "$tmp"
 echo "wrote $out: $(grep -c '^@crate' "$out") crates, $(grep -c '^@licence' "$out") licence texts"
