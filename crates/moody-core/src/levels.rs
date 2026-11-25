@@ -1,5 +1,5 @@
 //! Evening out item levels (D-11): each selected item's loudness is measured from its
-//! file's loudness steps, as it is heard (its fades included, its gain not), the median of
+//! file's loudness steps, as it is heard (its gain line and fades included, its gain not), the median of
 //! them is the target, and each item's gain moves towards it by the strength asked for.
 //! Measured as BS.1770 measures a programme, gated, so the pauses in a line of scratch
 //! vocal do not count; an item under 400 ms is the mean of all of it.
@@ -22,7 +22,8 @@ pub fn loudness(analysis: &Analysis, item: &Item) -> f64 {
         let s = frame / rate - offset;
         // Seconds into the item at which the step is heard.
         let x = if item.reversed { item.len - s } else { s }.clamp(0.0, item.len);
-        let mut gain = 1.0;
+        // The gain line plays before the gain, so it is part of what is heard.
+        let mut gain = item.gain_line.gain_at(frame / rate) as f64;
         if fade_in.len > 0.0 && x < fade_in.len {
             gain *= fade_in.gain(x / fade_in.len);
         }

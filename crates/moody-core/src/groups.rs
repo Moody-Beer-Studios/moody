@@ -155,6 +155,11 @@ const FREE: &[&str] = &[
     "item.add_midi",
     "item.set_gain",
     "item.adjust_gain",
+    // The gain line is the item's alone, as its gain is (16a).
+    "item.add_gain_point",
+    "item.move_gain_point",
+    "item.remove_gain_point",
+    "item.clear_gain_line",
     "item.even_out_levels",
     "item.rename",
     "item.set_transient_sensitivity",

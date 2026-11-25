@@ -1,6 +1,7 @@
 //! The document. Plain data: positions are in seconds, levels in decibels, and nothing is
 //! stored in samples (ARCHITECTURE §4 to §6).
 
+use crate::gain::GainLine;
 use crate::warp::Warp;
 use crate::{
     Automation, ChannelFormat, ClickPattern, Error, FxSlot, ItemId, LaneId, Master, Output, Section, Send, SourceId, TempoMap,
@@ -216,6 +217,10 @@ pub struct Item {
     /// kept. Nothing to hear without markers. Written only when set.
     #[serde(default, skip_serializing_if = "is_false")]
     pub varispeed: bool,
+    /// Its level over time, in its source's seconds (16a, `gain`): played before its gain
+    /// and fades. Written only when it has points.
+    #[serde(default, skip_serializing_if = "GainLine::is_empty")]
+    pub gain_line: GainLine,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -742,6 +747,7 @@ impl Item {
             rendered: false,
             varispeed: false,
             warp: Warp::default(),
+            gain_line: GainLine::default(),
         }
     }
 
@@ -890,6 +896,7 @@ impl Item {
                     && self.rendered == next.rendered
                     && self.varispeed == next.varispeed
                     && self.warp == next.warp
+                    && self.gain_line == next.gain_line
                     && match self.reversed {
                         false => (bt - (at + self.len)).abs() < NEAR,
                         true => (at - (bt + next.len)).abs() < NEAR,

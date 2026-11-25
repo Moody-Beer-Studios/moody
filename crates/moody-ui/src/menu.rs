@@ -88,6 +88,8 @@ const MENUS: &[(&str, &[&[&str]])] = &[
                 "item.remove_warp_marker",
                 "item.clear_warp",
             ],
+            // The gain line (16a), edited in the Editor's Waveform view.
+            &["item.add_gain_point", "item.move_gain_point", "item.remove_gain_point", "item.clear_gain_line"],
             &["item.render_in_place", "inplace.cancel"],
             // MIDI (M5): the notes of the selected MIDI item, as the Editor edits them.
             &[

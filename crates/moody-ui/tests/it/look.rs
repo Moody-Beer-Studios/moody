@@ -416,3 +416,16 @@ fn the_top_bar_draws_the_tools_as_icons_each_with_its_name_key_and_action_in_a_t
     rig.click(tools[8].center(), NONE);
     assert_eq!(rig.app.tool(), 2);
 }
+
+#[test]
+fn an_item_with_a_gain_line_draws_it_thin_over_its_waveform_drawn_through_it() {
+    let mut rig = Rig::new("look-gain-line");
+    let item = rig.tracks()[0].lanes[0].items[0].clone();
+    let id = item.id.to_string();
+    for (at, db) in [(1.0, 0.0), (1.3, -18.0), (2.3, -18.0), (2.6, 0.0), (3.2, 0.0), (3.25, -150.0)] {
+        let at = item.start + at;
+        rig.app.session_mut().run("item.add_gain_point", serde_json::json!({"item": id, "at": at, "db": db})).unwrap();
+    }
+    rig.frame(Vec::new(), NONE);
+    rig.look_at("item", rig.item_rect(0, 0));
+}

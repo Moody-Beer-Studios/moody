@@ -663,6 +663,7 @@ pub fn standard() -> Vec<ActionDef> {
     actions.extend(crate::groups::actions());
     actions.extend(crate::midi::actions());
     actions.extend(crate::warp::actions());
+    actions.extend(crate::gain::actions());
     actions.extend(crate::quantize::actions());
     actions.extend(crate::align::actions());
     actions.extend(crate::controllers::actions());
@@ -675,6 +676,7 @@ pub fn standard() -> Vec<ActionDef> {
             .chain(crate::midi::ALSO)
             .chain(crate::presets::ALSO)
             .chain(crate::warp::ALSO)
+            .chain(crate::gain::ALSO)
             .chain(crate::quantize::ALSO)
             .chain(crate::align::ALSO)
             .chain(crate::controllers::ALSO)

@@ -287,8 +287,11 @@ fn check_item(project: &Project, item: &Item) -> Result<(), Error> {
     if !item.warp.is_valid() {
         return Err(Error::Invalid(format!("the warp markers of item {} do not rise, or stretch it too far", item.id)));
     }
-    if !item.warp.is_empty() && item.source().is_none() {
-        return Err(Error::Invalid(format!("item {} has warp markers but no audio", item.id)));
+    if !item.gain_line.is_valid() {
+        return Err(Error::Invalid(format!("the gain line of item {} is out of order or out of range", item.id)));
+    }
+    if !(item.warp.is_empty() && item.gain_line.is_empty()) && item.source().is_none() {
+        return Err(Error::Invalid(format!("item {} has warp markers or a gain line but no audio", item.id)));
     }
     if item.fade_in.len + item.fade_out.len > item.len + 1e-9 {
         return Err(Error::Invalid(format!("the fades of item {} are longer than the item", item.id)));

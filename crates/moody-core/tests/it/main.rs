@@ -9,6 +9,7 @@ mod crossfades;
 mod document;
 mod formats;
 mod freeze;
+mod gain_line;
 mod groups;
 mod inplace;
 mod items;

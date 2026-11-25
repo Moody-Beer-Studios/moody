@@ -11,6 +11,7 @@ pub mod controllers;
 mod crossfade;
 mod flatten;
 mod frozen;
+pub mod gain;
 mod groups;
 mod inplace;
 mod journal;

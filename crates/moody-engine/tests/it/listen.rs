@@ -415,3 +415,32 @@ fn a_sung_phrase_loses_its_vibrato_and_keeps_its_pitch_and_the_flat_note() {
         assert!(low.abs() < 6.0 && high.abs() < 6.0, "the note at {from} s moved: {low:.1} to {high:.1} cents");
     }
 }
+
+#[test]
+fn a_word_dipped_and_a_word_muted_by_the_gain_line_do_not_click() {
+    let mut doc = Doc::of(sine(3.0));
+    let track = doc.track(None, true, |_| {});
+    let mut item = doc.project.track(track).unwrap().lanes[0].items[0].clone();
+    // A dip of 12 dB over 20 ms ramps at 0.6 s, and a word muted as the Mute tool mutes
+    // it (16a): to the floor and back in 5 ms each, at 1.6 s.
+    let points = [(0.6, 0.0), (0.62, -12.0), (1.0, -12.0), (1.02, 0.0), (1.6, 0.0), (1.605, FADER_FLOOR_DB)];
+    let more = [(1.9, FADER_FLOOR_DB), (1.905, 0.0)];
+    item.gain_line = GainLine(points.iter().chain(&more).map(|&(t, v)| AutoPoint::new(t, v)).collect());
+    Op::SetItem(item).apply(&mut doc.project).unwrap();
+    let mut engine = doc.engine();
+    engine.play();
+    let heard = engine.advance_heard(2.5);
+    hear("listen-gain-line", "dip-and-mute", &heard, RATE);
+    let x = mono(&heard);
+    let at = |t: f64| (t * RATE as f64) as usize;
+    let dip = rms_db(&x[at(0.7)..at(0.9)]) - rms_db(&x[at(0.2)..at(0.5)]);
+    assert!((dip + 12.0).abs() < 0.1, "the dip is 12 dB: {dip:.2}");
+    assert!(x[at(1.61)..at(1.89)].iter().all(|s| *s == 0.0), "the muted word is silent");
+    // 20 ms ramps are as clean as a fader's glide; the Mute tool's 5 ms ones are short by
+    // design, to take out a click or a breath with little around it, and leave a little
+    // more up there: still 15 dB under a hard cut.
+    let dip = splatter_db(&x[at(0.5)..at(1.2)], RATE, ABOVE);
+    assert!(dip < CLEAN, "the dip clicks: {dip:.1} dB");
+    let mute = splatter_db(&x[at(1.5)..at(2.0)], RATE, ABOVE);
+    assert!(mute < CLICK - 10.0, "the mute clicks: {mute:.1} dB");
+}

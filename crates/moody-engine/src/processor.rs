@@ -1530,6 +1530,11 @@ fn play(
         } else {
             g[a..b].fill(item.gain);
         }
+        if let Some(line) = &item.gain_line {
+            for (i, gain) in g.iter_mut().enumerate().take(b).skip(a) {
+                *gain *= line.gain_at(t0 + i as f64 / rate);
+            }
+        }
         // A click track's item is cut into by nearly every start: its clicks are what begin.
         let click_track = matches!(item.content, PlanContent::Click { .. });
         if let Some(edge) = edge {

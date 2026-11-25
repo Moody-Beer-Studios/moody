@@ -513,6 +513,7 @@ impl App {
             }
             self.draw_transients(&mut later.mesh, item, r, span);
             self.draw_warp_markers(&mut later.mesh, item, r, span, self.theme.accent.gamma_multiply(strength));
+            self.draw_gain_line(&mut later.mesh, item, r, span);
         }
 
         if r.width() > 48.0 && t.place.h > 30.0 {

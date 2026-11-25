@@ -11,6 +11,7 @@ mod engine;
 mod flatten;
 mod formats;
 mod freeze;
+mod gain_line;
 mod groups;
 mod hear;
 mod inplace;

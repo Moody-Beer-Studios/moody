@@ -10,8 +10,8 @@ use crate::warp::{GrainCache, Partners, PlanWarp};
 use moody_dsp::db_to_gain;
 use moody_dsp::resample::{Kernel, Quality};
 use moody_model::{
-    AutoLane, AutoTarget, Automation, ChannelFormat, ClickSound, Content, Fade, FadeShape, FxSlot, LaneId, Output, Piece,
-    Project, TempoMap, Track, TrackId,
+    AutoLane, AutoTarget, Automation, ChannelFormat, ClickSound, Content, Fade, FadeShape, FxSlot, GainLine, Item, LaneId,
+    Output, Piece, Project, TempoMap, Track, TrackId, Warp,
 };
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -258,6 +258,39 @@ pub(crate) struct PlanItem {
     /// Frozen or rendered audio, whose fx tails are in it: once begun, it plays on past
     /// the end of a render's range.
     pub frozen: bool,
+    /// The item's gain line (16a), when it has one.
+    pub gain_line: Option<PlanGainLine>,
+}
+
+/// An audio item's gain line as it plays: the line is kept by source second, so each time
+/// is read through the item's direction and warp to the second played there.
+pub(crate) struct PlanGainLine {
+    start: f64,
+    end: f64,
+    offset: f64,
+    reversed: bool,
+    warp: Warp,
+    line: GainLine,
+}
+
+impl PlanGainLine {
+    fn new(item: &Item) -> Option<Self> {
+        let offset = item.source().and(item.offset())?;
+        (!item.gain_line.is_empty()).then(|| Self {
+            start: item.start,
+            end: item.end(),
+            offset,
+            reversed: item.reversed,
+            warp: item.warp.clone(),
+            line: item.gain_line.clone(),
+        })
+    }
+
+    /// The factor at `t` on the timeline, as `Item::source_at` finds the second there.
+    pub fn gain_at(&self, t: f64) -> f32 {
+        let x = if self.reversed { self.offset + self.end - t } else { self.offset + t - self.start };
+        self.line.gain_at(self.warp.source(x))
+    }
 }
 
 pub(crate) enum PlanContent {
@@ -495,6 +528,7 @@ impl Compiler<'_> {
             fade_out: ramp(item.fade_out, joined(false) || file_edges.1),
             content,
             frozen: item.rendered,
+            gain_line: PlanGainLine::new(item),
         })
     }
 
@@ -506,7 +540,7 @@ impl Compiler<'_> {
         let edge = Fade { len: 0.0, ..ANTI_CLICK };
         let (end, content) =
             (audio.secs(), PlanContent::Audio { audio, kernel, offset: 0.0, reversed: false, warp: None, speed: None });
-        vec![PlanItem { start: 0.0, end, gain: 1.0, fade_in: edge, fade_out: edge, content, frozen: true }]
+        vec![PlanItem { start: 0.0, end, gain: 1.0, fade_in: edge, fade_out: edge, content, frozen: true, gain_line: None }]
     }
 }
 

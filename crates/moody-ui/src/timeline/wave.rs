@@ -2,9 +2,9 @@
 
 use super::fades::curve;
 use crate::app::{App, LiveWave};
-use eframe::egui::{Color32, Mesh, Rect, pos2};
+use eframe::egui::{Color32, Mesh, Rect, pos2, vec2};
 use moody_dsp::db_to_gain;
-use moody_model::{Content, Item};
+use moody_model::{Content, Item, fader_pos};
 
 /// Below this height a band of a multi-channel waveform is not readable.
 const MIN_BAND_H: f32 = 12.0;
@@ -80,7 +80,8 @@ impl App {
                 } else {
                     peaks.range(audio.rate, &audio.channels, t0, t1)
                 };
-                let mut fade = 1.0;
+                // Drawn through its gain line (16a): a dip shows as a smaller waveform.
+                let mut fade = if item.gain_line.is_empty() { 1.0 } else { item.gain_line.gain_at(t0) };
                 if local < item.fade_in.len {
                     fade *= curve(&item.fade_in, local / item.fade_in.len);
                 }
@@ -102,6 +103,36 @@ impl App {
                 n += 1;
                 x += 1.0;
             }
+        }
+    }
+
+    /// An item's gain line (16a) drawn thin over its waveform in `r`, in the fader cap's
+    /// colour: its level by the fader's law, the item's foot silence and its top +12 dB, as
+    /// an automation lane draws a gain. Only in `span`, the part of the item on screen.
+    pub(crate) fn draw_gain_line(&self, mesh: &mut Mesh, item: &Item, r: Rect, span: (f32, f32)) {
+        if item.gain_line.is_empty() {
+            return;
+        }
+        let y = |x: f32| {
+            let t = item.start + ((x - r.left()) as f64 / self.pps).clamp(0.0, item.len);
+            let db = item.source_at(t).map_or(0.0, |s| item.gain_line.db_at(s));
+            r.bottom() - 1.5 - fader_pos(db) as f32 * (r.height() - 3.0)
+        };
+        let ink = self.theme.cap;
+        let (mut x, mut last) = (span.0, pos2(span.0, y(span.0)));
+        while x < span.1 {
+            x = (x + 2.0).min(span.1);
+            let next = pos2(x, y(x));
+            // A segment as a quad 1.2 points thick, across the way it goes.
+            let along = (next - last).normalized();
+            let across = vec2(-along.y, along.x) * 0.6;
+            let base = mesh.vertices.len() as u32;
+            for p in [last - across, last + across, next + across, next - across] {
+                mesh.colored_vertex(p, ink);
+            }
+            mesh.add_triangle(base, base + 1, base + 2);
+            mesh.add_triangle(base, base + 2, base + 3);
+            last = next;
         }
     }
 

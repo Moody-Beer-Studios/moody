@@ -5,6 +5,7 @@ mod arrangement;
 pub mod automation;
 mod click;
 pub mod devicemap;
+mod gain;
 mod groups;
 mod id;
 mod key;
@@ -30,6 +31,7 @@ pub use automation::{
 };
 pub use click::{BarClick, CLICK_LEVELS, Click, ClickPattern, ClickSound, MAX_SUBDIVISION};
 pub use devicemap::{Controller, ControllerKind, DeviceMap, ProgramName};
+pub use gain::{GAIN_LINE_RANGE, GAIN_POINT_GAP, GainLine};
 pub use groups::{EditGroup, Grouped};
 pub use id::{ArrangementId, AutoId, FxId, GroupId, ItemId, LaneId, SectionId, SendId, SetId, SourceId, TrackId};
 pub use key::{Key, KeyChange, Scale, key_at_bar, set_key};
