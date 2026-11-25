@@ -574,8 +574,8 @@ impl Rig {
         self.tracks().iter().map(|t| t.id).collect()
     }
 
-    /// A point in the header of the track on `row`, left of its colour bar where there is
-    /// nothing but the header to grab, `part` of the way down.
+    /// A point in the header of the track on `row`, at its left edge where there is nothing
+    /// but the header to grab (a colour bar, a group's line), `part` of the way down.
     pub fn header(&self, row: usize, part: f32) -> Pos2 {
         let l = self.app.layout();
         // Every header begins at the same x; a row past the last is below them.
