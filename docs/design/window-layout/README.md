@@ -13,5 +13,9 @@ see CLAUDE.md, "The design page").
 - `mock/`: the mock's script, in parts loaded in order by `index.html`. They share one scope:
   a name declared in one part is seen in the others. Each part starts with what it holds.
 
+On claude.ai the page opens in Claude Desktop and Chrome. Safari shows only "not supported in
+this browser": claude.ai's viewer does not serve an artifact of several files there (seen
+2026-11-25). Locally every browser shows it.
+
 To look at it locally, serve `docs/design` (the `design-page` launch configuration) and open
 `/window-layout/`.
