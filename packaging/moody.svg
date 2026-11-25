@@ -1,6 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <!-- A placeholder until Moody has an icon of its own. -->
-  <rect x="8" y="8" width="240" height="240" rx="52" fill="#1c1f26"/>
-  <path d="M60 182V86l34 52 34-52 34 52 34-52v96" fill="none" stroke="#f0a83c" stroke-width="18"
-        stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Written by tools/icon.py: change the drawing there, not here. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="100.0" x2="0" y2="924.0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#262a3a"/><stop offset="1" stop-color="#121319"/>
+    </linearGradient>
+    <linearGradient id="lit" x1="0" y1="248.0" x2="0" y2="792.0" gradientUnits="userSpaceOnUse">
+      <stop offset="0.15" stop-color="#f7c25a"/><stop offset="1" stop-color="#f0876a"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="100.0" x2="0" y2="220.0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+    <mask id="unlit"><rect width="1024" height="1024" fill="#fff"/><circle cx="640.0" cy="444.0" r="248.0" fill="#000"/></mask>
+    <clipPath id="shade"><circle cx="640.0" cy="444.0" r="248.0"/></clipPath>
+    <symbol id="bars" viewBox="0 0 1024 1024">
+    <rect x="246.9" y="422.3" width="22.5" height="195.3" rx="11.2"/>
+    <rect x="283.2" y="356.8" width="22.5" height="326.4" rx="11.2"/>
+    <rect x="319.4" y="317.3" width="22.5" height="405.5" rx="11.2"/>
+    <rect x="355.7" y="289.9" width="22.5" height="460.2" rx="11.2"/>
+    <rect x="392.0" y="270.7" width="22.5" height="498.6" rx="11.2"/>
+    <rect x="428.2" y="257.8" width="22.5" height="524.3" rx="11.2"/>
+    <rect x="464.5" y="250.4" width="22.5" height="539.1" rx="11.2"/>
+    <rect x="500.8" y="248.0" width="22.5" height="544.0" rx="11.2"/>
+    <rect x="537.0" y="250.4" width="22.5" height="539.1" rx="11.2"/>
+    <rect x="573.3" y="257.8" width="22.5" height="524.3" rx="11.2"/>
+    <rect x="609.6" y="270.7" width="22.5" height="498.6" rx="11.2"/>
+    <rect x="645.8" y="289.9" width="22.5" height="460.2" rx="11.2"/>
+    <rect x="682.1" y="317.3" width="22.5" height="405.5" rx="11.2"/>
+    <rect x="718.4" y="356.8" width="22.5" height="326.4" rx="11.2"/>
+    <rect x="754.6" y="422.3" width="22.5" height="195.3" rx="11.2"/>
+    </symbol>
+  </defs>
+  <rect x="100.0" y="100.0" width="824.0" height="824.0" rx="185.0" fill="url(#ground)" filter="url(#shadow)"/>
+  <rect x="102.0" y="102.0" width="820.0" height="820.0" rx="183.0" fill="none"
+        stroke="url(#rim)" stroke-width="4"/>
+  <use href="#bars" width="1024" height="1024" fill="#343849" clip-path="url(#shade)"/>
+  <use href="#bars" width="1024" height="1024" fill="url(#lit)" mask="url(#unlit)"/>
 </svg>

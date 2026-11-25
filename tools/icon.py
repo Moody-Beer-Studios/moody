@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Draws Moody's icon and writes every file the packages and the window take from it.
+
+    tools/icon.py
+
+A moon made of waveform bars: the lit crescent in the interface's amber, warming to coral
+at the foot, the rest of the disc faint, on the dark theme's ground. One drawing, in units
+of a 1024 canvas, written as SVG and rasterised here so that no SVG renderer is needed:
+
+    packaging/moody.svg             Linux's scalable icon, and the source to look at
+    packaging/icon/moody-<n>.png    16 to 1024 pixels
+    packaging/macos/Moody.icns      the app bundle's (iconutil, so macOS only)
+    packaging/windows/moody.ico     the installer's and its shortcuts'
+    crates/moody-ui/src/icon.png    the window's, 256 pixels
+
+It needs numpy. Run it again after changing the drawing and commit what it writes.
+"""
+
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+import numpy as np
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+# The body, on Apple's grid for macOS 11 and later: 824 of 1024, 100 in from each side.
+BODY = (100.0, 100.0, 924.0, 924.0)
+CORNER = 185.0
+GROUND_TOP, GROUND_FOOT = "#262a3a", "#121319"
+EDGE = "#ffffff"  # a faint rim along the top, so the body holds on a dark Dock
+
+# The moon: a disc of bars, each a chord of it, lit outside a shadow disc to the upper right.
+MOON = (512.0, 520.0, 272.0)  # centre x, y, radius
+SHADOW = (640.0, 444.0, 248.0)
+LIT_TOP, LIT_FOOT = "#f7c25a", "#f0876a"  # the accent, then the first track colour
+DARK = "#343849"
+
+# Fewer, wider bars where the pixels are few, so that they stay bars and not a grey:
+# (up to this many pixels, this many bars). At 16 a solid disc: bars there are mush.
+BARS = [(16, 0), (32, 7), (64, 11), (None, 15)]
+BAR_FILL = 0.62  # of the pitch
+LEAST_BAR = 0.16  # of the radius: the edge bars stay dots, not slivers
+
+
+def bars(size):
+    n = next(count for most, count in BARS if most is None or size <= most)
+    if n == 0:
+        return []
+    cx, cy, r = MOON
+    pitch = 2 * r / n
+    out = []
+    for i in range(n):
+        x = cx - r + pitch * (i + 0.5)
+        half = max((r * r - (x - cx) ** 2) ** 0.5, r * LEAST_BAR)
+        out.append((x, cy - half, cy + half, pitch * BAR_FILL / 2))
+    return out
+
+
+def rgb(hex_colour):
+    return np.array([int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5)])
+
+
+# --- the SVG -------------------------------------------------------------------------------
+
+
+def svg():
+    x0, y0, x1, y1 = BODY
+    cx, cy, r = MOON
+    sx, sy, sr = SHADOW
+    bar_rects = "\n".join(
+        f'    <rect x="{x - w:.1f}" y="{top:.1f}" width="{2 * w:.1f}" height="{foot - top:.1f}" rx="{w:.1f}"/>'
+        for x, top, foot, w in bars(1024)
+    )
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Written by tools/icon.py: change the drawing there, not here. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="{y0}" x2="0" y2="{y1}" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="{GROUND_TOP}"/><stop offset="1" stop-color="{GROUND_FOOT}"/>
+    </linearGradient>
+    <linearGradient id="lit" x1="0" y1="{cy - r}" x2="0" y2="{cy + r}" gradientUnits="userSpaceOnUse">
+      <stop offset="0.15" stop-color="{LIT_TOP}"/><stop offset="1" stop-color="{LIT_FOOT}"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="{y0}" x2="0" y2="{y0 + 120}" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="{EDGE}" stop-opacity="0.14"/><stop offset="1" stop-color="{EDGE}" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+    <mask id="unlit"><rect width="1024" height="1024" fill="#fff"/><circle cx="{sx}" cy="{sy}" r="{sr}" fill="#000"/></mask>
+    <clipPath id="shade"><circle cx="{sx}" cy="{sy}" r="{sr}"/></clipPath>
+    <symbol id="bars" viewBox="0 0 1024 1024">
+{bar_rects}
+    </symbol>
+  </defs>
+  <rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="{CORNER}" fill="url(#ground)" filter="url(#shadow)"/>
+  <rect x="{x0 + 2}" y="{y0 + 2}" width="{x1 - x0 - 4}" height="{y1 - y0 - 4}" rx="{CORNER - 2}" fill="none"
+        stroke="url(#rim)" stroke-width="4"/>
+  <use href="#bars" width="1024" height="1024" fill="{DARK}" clip-path="url(#shade)"/>
+  <use href="#bars" width="1024" height="1024" fill="url(#lit)" mask="url(#unlit)"/>
+</svg>
+"""
+
+
+# --- rasterising ---------------------------------------------------------------------------
+# Each shape is a signed distance in canvas units; its cover of a pixel is the distance
+# measured in pixels, clamped, which anti-aliases every edge by exactly one pixel.
+
+
+def rounded_box(px, py, box, radius):
+    x0, y0, x1, y1 = box
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    hx, hy = (x1 - x0) / 2 - radius, (y1 - y0) / 2 - radius
+    qx, qy = np.abs(px - cx) - hx, np.abs(py - cy) - hy
+    outside = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0))
+    return outside + np.minimum(np.maximum(qx, qy), 0) - radius
+
+
+def disc(px, py, c):
+    return np.hypot(px - c[0], py - c[1]) - c[2]
+
+
+def render(size):
+    scale = size / 1024
+    centres = (np.arange(size) + 0.5) / scale
+    px, py = np.meshgrid(centres, centres)
+
+    def cover(distance):
+        return np.clip(0.5 - distance * scale, 0, 1)
+
+    def over(rgb_, alpha, colour, a):
+        a = a[..., None]
+        out_a = a + alpha * (1 - a)
+        mixed = colour * a + rgb_ * alpha * (1 - a)
+        return np.where(out_a > 0, mixed / np.maximum(out_a, 1e-9), 0), out_a
+
+    colour = np.zeros((size, size, 3))
+    alpha = np.zeros((size, size, 1))
+
+    # The drop shadow: the body's distance, offset and softened instead of blurred. Below
+    # 64 pixels it is only a grey frame.
+    body_d = rounded_box(px, py - 10, BODY, CORNER)
+    shade = 0.35 * np.clip(1 - (body_d + 4) / 30, 0, 1) ** 2 * (size >= 64)
+    colour, alpha = over(colour, alpha, np.zeros(3), shade)
+
+    body = cover(rounded_box(px, py, BODY, CORNER))
+    t = np.clip((py - BODY[1]) / (BODY[3] - BODY[1]), 0, 1)[..., None]
+    ground = rgb(GROUND_TOP) * (1 - t) + rgb(GROUND_FOOT) * t
+    colour, alpha = over(colour, alpha, ground, body)
+
+    # The rim: a band inside the top edge, fading out downwards.
+    inner = rounded_box(px, py, tuple(v + s for v, s in zip(BODY, (4, 4, -4, -4))), CORNER - 4)
+    band = cover(rounded_box(px, py, BODY, CORNER)) * (1 - cover(inner))
+    fade = 0.14 * np.clip(1 - (py - BODY[1]) / 120, 0, 1)
+    colour, alpha = over(colour, alpha, rgb(EDGE), band * fade * (size >= 64))
+
+    # The bars, each a capsule; one pixel lies in at most one.
+    bar_d = np.full((size, size), np.inf) if bars(size) else disc(px, py, MOON)
+    for x, top, foot, w in bars(size):
+        bar_d = np.minimum(bar_d, rounded_box(px, py, (x - w, top, x + w, foot), w))
+    ink = cover(bar_d)
+    lit = 1 - cover(disc(px, py, SHADOW))
+    cy, r = MOON[1], MOON[2]
+    s = np.clip((py - (cy - r)) / (2 * r) - 0.15, 0, 1)[..., None] / 0.85
+    warm = rgb(LIT_TOP) * (1 - s) + rgb(LIT_FOOT) * s
+    paint = warm * lit[..., None] + rgb(DARK) * (1 - lit[..., None])
+    colour, alpha = over(colour, alpha, paint, ink)
+
+    return np.concatenate([colour, alpha], axis=2)
+
+
+def png(image):
+    size = image.shape[0]
+    straight = np.round(np.clip(image, 0, 1) * 255).astype(np.uint8)
+    raw = b"".join(b"\x00" + straight[y].tobytes() for y in range(size))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+
+
+def ico(pngs):
+    """An .ico of PNG images, which Windows Vista and later read at every size."""
+    head = struct.pack("<HHH", 0, 1, len(pngs))
+    offset = 6 + 16 * len(pngs)
+    entries, data = b"", b""
+    for size, blob in pngs:
+        entries += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(blob), offset + len(data))
+        data += blob
+    return head + entries + data
+
+
+def write(path, data):
+    path = os.path.join(ROOT, path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w" if isinstance(data, str) else "wb") as f:
+        f.write(data)
+    print(os.path.relpath(path, ROOT))
+
+
+def main():
+    write("packaging/moody.svg", svg())
+    sizes = [16, 32, 48, 64, 128, 256, 512, 1024]
+    pngs = {n: png(render(n)) for n in sizes}
+    for n in sizes:
+        write(f"packaging/icon/moody-{n}.png", pngs[n])
+    write("crates/moody-ui/src/icon.png", pngs[256])
+    write("packaging/windows/moody.ico", ico([(n, pngs[n]) for n in (16, 32, 48, 64, 128, 256)]))
+
+    if shutil.which("iconutil") is None:
+        print("no iconutil (not macOS): Moody.icns left as it was", file=sys.stderr)
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        iconset = os.path.join(tmp, "Moody.iconset")
+        os.mkdir(iconset)
+        for n in (16, 32, 128, 256, 512):
+            for factor, suffix in ((1, ""), (2, "@2x")):
+                with open(os.path.join(iconset, f"icon_{n}x{n}{suffix}.png"), "wb") as f:
+                    f.write(pngs[n * factor])
+        out = os.path.join(ROOT, "packaging/macos/Moody.icns")
+        subprocess.run(["iconutil", "-c", "icns", "-o", out, iconset], check=True)
+        print(os.path.relpath(out, ROOT))
+
+
+if __name__ == "__main__":
+    main()

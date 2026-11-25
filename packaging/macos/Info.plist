@@ -11,6 +11,8 @@
     <string>io.github.berendkleinhaneveld.moody</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
+    <key>CFBundleIconFile</key>
+    <string>Moody</string>
     <key>CFBundleName</key>
     <string>Moody</string>
     <key>CFBundleDisplayName</key>

@@ -25,7 +25,10 @@ OutputBaseFilename=Moody-{#Version}-windows-x64-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\moody.exe
+SetupIconFile=moody.ico
+; The program has no icon of its own in it (that would take a resource compiler), so the
+; shortcuts and the uninstaller show this one.
+UninstallDisplayIcon={app}\moody.ico
 UninstallDisplayName=Moody
 
 [Tasks]
@@ -33,10 +36,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "..\..\target\x86_64-pc-windows-msvc\release\moody.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "moody.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Moody"; Filename: "{app}\moody.exe"
-Name: "{autodesktop}\Moody"; Filename: "{app}\moody.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Moody"; Filename: "{app}\moody.exe"; IconFilename: "{app}\moody.ico"
+Name: "{autodesktop}\Moody"; Filename: "{app}\moody.exe"; IconFilename: "{app}\moody.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\moody.exe"; Description: "{cm:LaunchProgram,Moody}"; Flags: nowait postinstall skipifsilent

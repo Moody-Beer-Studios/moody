@@ -25,6 +25,10 @@ rm -rf target/package/linux
 install -Dm755 target/release/moody "$root/usr/bin/moody"
 install -Dm644 packaging/linux/moody.desktop "$root/usr/share/applications/moody.desktop"
 install -Dm644 packaging/moody.svg "$root/usr/share/icons/hicolor/scalable/apps/moody.svg"
+# Pixel sizes too: some docks and launchers take no SVG, and the small ones are drawn simpler.
+for n in 16 32 48 64 128 256 512; do
+    install -Dm644 "packaging/icon/moody-$n.png" "$root/usr/share/icons/hicolor/${n}x$n/apps/moody.png"
+done
 
 # The .tar.gz: the same files under a folder of the release's name.
 name="moody-$version-linux-$arch"

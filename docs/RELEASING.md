@@ -3,6 +3,10 @@
 `.github/workflows/release.yml` builds the packages; `packaging/` holds a script per platform
 that the workflow runs and that also runs by hand on that platform.
 
+The icon is drawn by `tools/icon.py`, which writes `packaging/moody.svg`, the PNGs in
+`packaging/icon/`, `Moody.icns`, `moody.ico` and the window's `crates/moody-ui/src/icon.png`.
+Change the drawing there, run it on a Mac (for `iconutil`), and commit what it writes.
+
 | Platform | Packages | Signed |
 |---|---|---|
 | macOS 11+, Apple silicon and Intel | `Moody-X.Y.Z-macos-universal.dmg` | Developer ID, notarised and stapled, when the secrets below are set |

@@ -101,6 +101,7 @@ pub fn run(options: Options) -> Result<(), String> {
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size(topbar::LEAST_WINDOW)
             .with_title("Moody")
+            .with_icon(icon())
             // The system's bar see-through over the content, which draws it in the
             // interface's colours (`titlebar.rs`). Elsewhere these do nothing.
             .with_fullsize_content_view(true)
@@ -119,4 +120,18 @@ pub fn run(options: Options) -> Result<(), String> {
         Ok(Box::new(app) as Box<dyn eframe::App>)
     };
     eframe::run_native("moody", native, Box::new(create)).map_err(|e| e.to_string())
+}
+
+/// The Dock's and the taskbar's icon while Moody runs; `tools/icon.py` writes it.
+fn icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("icon.png")).expect("icon.png is a PNG")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_window_icon_decodes_at_256_pixels() {
+        let icon = super::icon();
+        assert_eq!((icon.width, icon.height, icon.rgba.len()), (256, 256, 256 * 256 * 4));
+    }
 }

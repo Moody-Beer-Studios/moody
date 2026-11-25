@@ -33,6 +33,7 @@ lipo -create -output "$app/Contents/MacOS/moody" \
     target/aarch64-apple-darwin/release/moody target/x86_64-apple-darwin/release/moody
 sed "s/@VERSION@/$version/g" packaging/macos/Info.plist >"$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >/dev/null
+cp packaging/macos/Moody.icns "$app/Contents/Resources/"
 
 dmg="dist/Moody-$version-macos-universal.dmg"
 make_dmg() {
