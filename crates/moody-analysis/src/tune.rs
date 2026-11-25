@@ -25,6 +25,9 @@ use std::sync::Arc;
 pub const SETTLED_CENTS: f64 = 20.0;
 /// An end of a note, as sung, is at most this long, seconds.
 pub const END_FOUND_MOST: f64 = 0.15;
+/// Where a note's end meets its body at different values (In 0% beside a vibrato kept),
+/// the step there is taken out and glides away over this long, seconds: never a step.
+pub const END_EASE: f64 = 0.03;
 /// Between two notes sung legato the pitch takes at least this long to move, seconds, at
 /// any value: never a step, so no click is heard.
 pub const LEGATO: f64 = 0.02;
@@ -183,6 +186,12 @@ impl Shape {
         // The ends' new lengths, frames: never more than the note holds.
         let out_len = v.out.len.map_or(self.out as f64, |l| l / self.hop).min(n as f64);
         let in_len = v.into.len.map_or(self.into as f64, |l| l / self.hop).min(n as f64 - out_len);
+        // Where each end region now stops (starts), and the body between: an end spread
+        // past where it was sung settles holds the body's vibrato off until it is done, or
+        // the two would waver at once.
+        let in_to = if self.into > 0 { (0..n).find(|i| *i as f64 >= in_len).unwrap_or(n) } else { 0 };
+        let out_from = if self.out > 0 { (0..n).find(|i| ((n - 1 - i) as f64) < out_len).unwrap_or(n) } else { n };
+        let body = self.into.max(in_to)..(n - self.out).min(out_from);
         // What strayed from the line at (fractional) frame `j`.
         let stray = |j: f64| {
             let j = j.clamp(0.0, (n - 1) as f64);
@@ -190,10 +199,10 @@ impl Shape {
             let at = |k: usize| self.midi[k] - self.line[k];
             if f == 0.0 { at(k) } else { at(k) + f * (at((k + 1).min(n - 1)) - at(k)) }
         };
-        (0..n)
+        let mut heard: Vec<f64> = (0..n)
             .map(|i| {
                 let mut p = c + shift + v.drift * (self.line[i] - c);
-                if (self.into..n - self.out).contains(&i) {
+                if body.contains(&i) {
                     p += v.vibrato * (self.midi[i] - self.line[i]);
                 }
                 // An end's stray squeezed or spread over its new length.
@@ -207,7 +216,35 @@ impl Shape {
                 }
                 p
             })
-            .collect()
+            .collect();
+        // The seams: where the start's end region stops and where the body's vibrato starts,
+        // and their like at the end. A step there beyond what was sung is glided away from
+        // the seam into the body, so the ends keep their shape. As sung, or only shifted,
+        // nothing steps and nothing changes.
+        let ease = ((END_EASE / self.hop).round() as usize).max(1);
+        let fade = |m: usize| 0.5 * (1.0 + (std::f64::consts::PI * m as f64 / ease as f64).cos());
+        let step = |h: &[f64], k: usize| (h[k] - h[k - 1]) - (self.midi[k] - self.midi[k - 1]);
+        let (starts, ends) = (vec![in_to, body.start], vec![out_from, body.end]);
+        let seams = |mut at: Vec<usize>| {
+            at.retain(|k| (1..n).contains(k) && !body.is_empty());
+            at.sort_unstable();
+            at.dedup();
+            at
+        };
+        let raw = heard.clone();
+        for k in seams(starts) {
+            let j = step(&raw, k);
+            for m in 0..ease.min(n - k) {
+                heard[k + m] -= j * fade(m);
+            }
+        }
+        for k in seams(ends) {
+            let j = step(&raw, k);
+            for m in 0..ease.min(k) {
+                heard[k - 1 - m] += j * fade(m);
+            }
+        }
+        heard
     }
 }
 
@@ -476,6 +513,38 @@ mod tests {
         // Twice as deep: from 4 semitones under.
         let deep = curve(&s, &edit(&s, 0, NoteValues { into: End { amount: 2.0, len: None }, ..NoteValues::AS_SUNG }));
         assert!((heard(&s, &deep)[(from / SECS).round() as usize].unwrap() - 58.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn an_end_set_apart_from_the_vibrato_glides_into_it_and_never_steps() {
+        // A scoop from 2 semitones under over 200 ms and a fall of 2 over the last 200 ms,
+        // a vibrato of ±35 cents all through: one note, as a join makes it.
+        let bend = |t: f64| -2.0 * (1.0 - ((t - 0.1) / 0.2).min(1.0)) - 2.0 * ((t - 0.9) / 0.2).max(0.0);
+        let s = one(|t| 62.0 + bend(t) + vibrato(t));
+        let voiced = s.pitch.track.voiced()[0].clone();
+        let note = note_over(&s.pitch, voiced);
+        let shape = Shape::new(&s.pitch, &note);
+        assert!(shape.into > 10 && shape.out > 10, "{} {}", shape.into, shape.out);
+        let end = |amount: f64, len: Option<f64>| End { amount, len };
+        for (what, v) in [
+            ("As sung", NoteValues::AS_SUNG),
+            ("In 0%", NoteValues { into: end(0.0, None), ..NoteValues::AS_SUNG }),
+            ("In 300 ms", NoteValues { into: end(1.0, Some(0.3)), ..NoteValues::AS_SUNG }),
+            ("In 0% over 300 ms", NoteValues { into: end(0.0, Some(0.3)), ..NoteValues::AS_SUNG }),
+            ("In 40 ms", NoteValues { into: end(1.0, Some(0.04)), ..NoteValues::AS_SUNG }),
+            ("Out 0%", NoteValues { out: end(0.0, None), ..NoteValues::AS_SUNG }),
+            ("Out 300 ms", NoteValues { out: end(1.0, Some(0.3)), ..NoteValues::AS_SUNG }),
+        ] {
+            let h = shape.heard(&v);
+            // As sung it moves 9 cents a frame at most (5 the vibrato, 4 a bend); a seam
+            // stepped up to 20 more. Squeezed into 40 ms the scoop itself moves 40 a frame.
+            let limit = if what == "In 40 ms" { 0.45 } else { 0.1 };
+            let most = h.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+            assert!(most < limit, "{what}: a step of {:.0} cents in a frame", most * 100.0);
+        }
+        // As sung, and only shifted, it is the sung pitch to the bit.
+        let up = shape.heard(&NoteValues { shift: 2.0, ..NoteValues::AS_SUNG });
+        assert!(up.iter().zip(&shape.midi).all(|(h, m)| h - m == 2.0 || (h - m - 2.0).abs() < 1e-12));
     }
 
     #[test]

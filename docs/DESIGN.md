@@ -1404,7 +1404,10 @@ All editing is non-destructive: items are windows onto immutable source files.
   (0–200%), Drift (0–100%), and In and Out, each an amount (0–200%) and a length (0–300 ms,
   or as sung). From them a curve of semitones per pitch frame is made
   (`moody_analysis::tune::curve`): each edited note moved from its sung pitch to the pitch
-  heard, eased over 20 ms at least between two notes sung legato, so it never steps. The
+  heard, eased over 20 ms at least between two notes sung legato, so it never steps;
+  inside a note, where an end meets the body at other values (In 0% beside a vibrato
+  kept), the step is glided away into the body over 30 ms, and an end spread longer than
+  it was sung holds the body's vibrato off until it is done. The
   engine plays a tuned item's source through a TD-PSOLA shifter over that curve, then
   through the stretcher when the item is warped; where the curve is 0 the sound is the
   source to the bit. The actions are `pitch.set_notes`, `pitch.shift_notes`,

@@ -417,6 +417,32 @@ fn a_sung_phrase_loses_its_vibrato_and_keeps_its_pitch_and_the_flat_note() {
 }
 
 #[test]
+fn a_scooped_note_with_its_start_flattened_glides_into_its_vibrato_and_does_not_click() {
+    use crate::tune::{Song, left, pitches, track};
+    // A G3 scooped up into from two semitones under over 120 ms, with vibrato; In at 0%
+    // holds its start on the note, and the vibrato then comes in over 30 ms, not at once.
+    let vib = |t: f64| 2f64.powf(0.35 / 12.0 * (std::f64::consts::TAU * 5.5 * t).sin());
+    let scoop = |t: f64| 2f64.powf(-2.0 / 12.0 * (1.0 - (t / 0.12).min(1.0)));
+    let mut song = Song::new(sung(1.0, move |t| 196.0 * scoop(t) * vib(t)));
+    let notes = song.notes();
+    assert_eq!(notes.len(), 1, "{notes:#?}");
+    let as_sung = song.render();
+    song.run("pitch.set_notes", 0, serde_json::json!({"in_amount": 0}));
+    let flat = song.render();
+    hear("listen-tune", "scoop as sung", &as_sung, RATE);
+    hear("listen-tune", "scoop flattened", &flat, RATE);
+    let splatter = splatter_db(&left(&flat), RATE, 9000.0);
+    assert!(splatter < splatter_db(&left(&as_sung), RATE, 9000.0).max(-100.0) + 10.0, "{splatter:.1} dB above 9 kHz");
+    // Its first 30 to 80 ms: about a semitone under G3 as sung, on it flattened.
+    let start = |x: &[f32]| {
+        let p = pitches(&track(&left(x)), 0.03, 0.08);
+        p.iter().map(|(_, m)| *m).sum::<f64>() / p.len() as f64
+    };
+    let (was, now) = (start(&as_sung), start(&flat));
+    assert!(was < 54.5 && (now - 55.0).abs() < 0.35, "as sung {was:.2}, flattened {now:.2}");
+}
+
+#[test]
 fn a_sung_phrase_with_a_note_shifted_and_the_flat_one_corrected_does_not_click() {
     use crate::tune::{Song, left, pitches, track};
     // As the Pitch view edits it (16a): the A3 two semitones up, the flat C4 corrected.
