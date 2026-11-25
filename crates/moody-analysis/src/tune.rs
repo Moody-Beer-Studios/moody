@@ -12,7 +12,7 @@
 //! plays those stretches to the bit.
 
 use crate::analysis::Analysis;
-use crate::notes::{Note, SLOW_SPAN, half, midi_of, notes};
+use crate::notes::{Note, SHORTEST, SLOW_SPAN, half, midi_of, note_over, notes};
 use crate::onsets::mix;
 use crate::pitch::Pitch;
 use moody_dsp::pitch::{Voiced, marks};
@@ -31,6 +31,13 @@ pub const LEGATO: f64 = 0.02;
 /// Correct sends a note whose centre is this close to a semitone, cents, to it, in the key
 /// or not; further from both, the key decides.
 pub const CLEAR_CENTS: f64 = 30.0;
+/// A cut made by a click lands on the quietest point this close to it, seconds.
+pub const SPLIT_REACH: f64 = 0.02;
+/// A cut named by a time is the one this close to it, seconds.
+pub const CUT_REACH: f64 = 0.005;
+/// A join the item keeps takes the finding's cut this close to where it was, seconds: a
+/// finding that improved may have moved it a frame or two.
+const JOIN_REACH: f64 = 0.01;
 
 /// A source's pitch and the notes found in it: what the curve is made from. The notes are
 /// found as the Pitch view finds them, with the onsets when the analysis is there.
@@ -57,6 +64,65 @@ impl Sung {
     pub fn marks(&self, channels: &[Vec<f32>]) -> Vec<Voiced> {
         marks(&mix(channels), &self.pitch.track)
     }
+}
+
+/// The notes of an item playing `sung` with `edits`: those found, joined where the item
+/// took a finding's cut out and cut where the user cut them, in order. A piece cut or
+/// joined is found again from the pitch (its centre, level and vibrato), so a note that was
+/// two sung pitches puts each piece on its own row; a note as found is as found. A cut that
+/// lands on no note, or would leave a piece under `SHORTEST`, cuts nothing.
+pub fn item_notes(sung: &Sung, edits: &PitchEdits) -> Vec<Note> {
+    if !edits.is_recut() {
+        return sung.notes.clone();
+    }
+    let pitch = &sung.pitch;
+    let hop = pitch.hop_secs();
+    let frame = |s: f64| (s / hop).round().max(0.0) as usize;
+    // Each note as frames, and the note found when it is as found.
+    let mut spans: Vec<(Range<usize>, Option<&Note>)> =
+        sung.notes.iter().map(|n| (frame(n.from)..frame(n.to), Some(n))).collect();
+    for at in &edits.joins {
+        let nearest = (1..spans.len())
+            .filter(|i| spans[i - 1].0.end == spans[*i].0.start)
+            .map(|i| (i, (pitch.time(spans[i].0.start) - at).abs()))
+            .filter(|(_, d)| *d <= JOIN_REACH)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((i, _)) = nearest {
+            let (next, _) = spans.remove(i);
+            spans[i - 1] = (spans[i - 1].0.start..next.end, None);
+        }
+    }
+    let shortest = ((SHORTEST / hop).round() as usize).max(1);
+    for at in &edits.cuts {
+        let c = frame(*at);
+        if let Some(i) = spans.iter().position(|(r, _)| r.start + shortest <= c && c + shortest <= r.end) {
+            let whole = spans[i].0.clone();
+            spans[i] = (whole.start..c, None);
+            spans.insert(i + 1, (c..whole.end, None));
+        }
+    }
+    spans.into_iter().map(|(frames, found)| found.cloned().unwrap_or_else(|| note_over(pitch, frames))).collect()
+}
+
+/// Whether note `b` starts where `a` ends: a cut lies between them, the finding's or the user's.
+pub fn touching(a: &Note, b: &Note) -> bool {
+    (b.from - a.to).abs() < 1e-6
+}
+
+/// Where a click at source second `at` cuts `note`: the frame within `SPLIT_REACH` of it
+/// where the sound is quietest (of those the nearest), leaving each piece `SHORTEST` at
+/// least. None when no such frame is.
+pub fn split_point(pitch: &Pitch, note: &Note, at: f64) -> Option<f64> {
+    let hop = pitch.hop_secs();
+    let frame = |s: f64| (s / hop).round().max(0.0) as usize;
+    let shortest = ((SHORTEST / hop).round() as usize).max(1);
+    let (a, b) = (frame(note.from) + shortest, frame(note.to).saturating_sub(shortest));
+    let lo = frame(at - SPLIT_REACH).max(a);
+    let hi = frame(at + SPLIT_REACH).min(b).min(pitch.level_db.len().checked_sub(1)?);
+    let level = |i: usize| pitch.level_db[i];
+    (lo..=hi)
+        .min_by(|x, y| level(*x).total_cmp(&level(*y)).then((pitch.time(*x) - at).abs().total_cmp(&(pitch.time(*y) - at).abs())))
+        .map(|i| pitch.time(i))
 }
 
 /// A note's sung pitch taken apart.
@@ -217,15 +283,16 @@ impl Curve {
     }
 }
 
-/// The curve that plays `sung` with `edits`: each edited note moved from its sung pitch to
+/// The curve that plays `sung` with `edits`: each edited note of the item (`item_notes`) moved from its sung pitch to
 /// the pitch heard (`Shape::heard`), and between two notes sung legato, where either is
 /// edited, the shift eased from one to the other over `LEGATO` at least.
 pub fn curve(sung: &Sung, edits: &PitchEdits) -> Curve {
     let pitch = &sung.pitch;
     let hop = pitch.hop_secs();
     let mut values = vec![0.0; pitch.track.len()];
-    let mut spans: Vec<(Range<usize>, bool)> = Vec::with_capacity(sung.notes.len());
-    for note in &sung.notes {
+    let notes = item_notes(sung, edits);
+    let mut spans: Vec<(Range<usize>, bool)> = Vec::with_capacity(notes.len());
+    for note in &notes {
         let v = edits.values_in(note.from, note.to);
         let shape = Shape::new(pitch, note);
         let edited = !v.is_as_sung();
@@ -423,6 +490,73 @@ mod tests {
         let most = h.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
         assert!(most < 5.0 / 3.0, "a step of {most} semitones in a frame");
         assert!((h[h.len() - 10] - 65.0).abs() < 1e-5);
+    }
+
+    /// A G3 from 0.1 s that steps up to A3 for its last 0.25 s, to 1.1 s.
+    fn stepping() -> Sung {
+        sung(1.2, |t| (0.1..1.1).contains(&t).then_some(if t < 0.852 { 55.0 } else { 57.0 }))
+    }
+
+    #[test]
+    fn a_cut_at_a_step_puts_each_piece_on_its_own_row() {
+        let found = stepping();
+        assert_eq!(found.notes.len(), 2, "the finding cuts at the step");
+        // As though the finding had not: one note, its centre somewhere between.
+        let whole = note_over(&found.pitch, 25..275);
+        let one = Sung { pitch: found.pitch.clone(), notes: vec![whole.clone()] };
+        assert_eq!(item_notes(&one, &PitchEdits::default()), one.notes);
+        let cut = item_notes(&one, &PitchEdits::default().with_cut(0.852));
+        assert_eq!(cut.len(), 2);
+        assert!((cut[0].centre - 55.0).abs() < 0.1 && (cut[1].centre - 57.0).abs() < 0.1, "{cut:?}");
+        assert_eq!((cut[0].from, cut[0].to, cut[1].to), (whole.from, 0.852, whole.to));
+        // A cut too near an end, or off the notes, cuts nothing.
+        for at in [0.12, 1.09, 1.15] {
+            assert_eq!(item_notes(&one, &PitchEdits::default().with_cut(at)).len(), 1, "{at}");
+        }
+    }
+
+    #[test]
+    fn a_join_takes_the_findings_cut_out_and_a_cut_there_puts_it_back() {
+        let s = stepping();
+        let seam = s.notes[0].to;
+        let joined = item_notes(&s, &PitchEdits::default().with_join(seam));
+        assert_eq!(joined.len(), 1);
+        assert_eq!((joined[0].from, joined[0].to), (s.notes[0].from, s.notes[1].to));
+        // Found again where the finding moved its cut a frame: the join still lands on it.
+        assert_eq!(item_notes(&s, &PitchEdits::default().with_join(seam + 0.004)).len(), 1);
+        assert_eq!(item_notes(&s, &PitchEdits::default().with_join(seam + 0.05)), s.notes, "no cut there");
+        let again = item_notes(&s, &PitchEdits::default().with_join(seam).with_cut(seam));
+        assert_eq!(again, s.notes, "pieces found again are found as the finding finds them");
+    }
+
+    #[test]
+    fn a_split_lands_on_the_quietest_point_within_20_ms() {
+        let s = one(|_| 57.0);
+        let mut pitch = (*s.pitch).clone();
+        let frame = |t: f64| (t / SECS).round() as usize;
+        // A dip 12 ms after the click, and a deeper one 40 ms after.
+        pitch.level_db[frame(0.512)] = -30.0;
+        pitch.level_db[frame(0.54)] = -40.0;
+        let note = &s.notes[0];
+        assert_eq!(split_point(&pitch, note, 0.5), Some(pitch.time(frame(0.512))));
+        // Where it is level, at the click itself.
+        assert_eq!(split_point(&pitch, note, 0.8), Some(0.8));
+        // No piece under 40 ms: held off the start, or none within reach.
+        assert_eq!(split_point(&pitch, note, note.from + 0.03), Some(note.from + 0.04));
+        assert_eq!(split_point(&pitch, note, note.from + 0.01), None);
+        let short = Note { to: note.from + 0.07, ..note.clone() };
+        assert_eq!(split_point(&pitch, &short, note.from + 0.035), None);
+    }
+
+    #[test]
+    fn the_curve_plays_the_items_notes_as_cut() {
+        let s = stepping();
+        let whole = note_over(&s.pitch, 25..275);
+        let one = Sung { pitch: s.pitch.clone(), notes: vec![whole] };
+        let up = NoteValues { shift: 2.0, ..NoteValues::AS_SUNG };
+        let edits = PitchEdits::default().with_cut(0.852).with(0.852, 1.1, up);
+        let c = curve(&one, &edits);
+        assert_eq!((c.at(0.5), c.at(1.0)), (0.0, 2.0), "the second piece alone");
     }
 
     #[test]

@@ -152,7 +152,7 @@ fn audio_item(t: &Txn, a: &Args) -> Result<Item, Error> {
 }
 
 /// The item's edges in its unwarped frame.
-fn edges(item: &Item) -> (f64, f64) {
+pub(crate) fn edges(item: &Item) -> (f64, f64) {
     let offset = item.offset().unwrap_or(0.0);
     (offset, offset + item.len)
 }
@@ -178,7 +178,7 @@ pub(crate) fn clamp_between(warp: &Warp, i: usize, to: f64) -> f64 {
 
 /// `item` with `warp`, or with none when it plays as recorded; refused if it stretches
 /// too far.
-fn set_warp(t: &mut Txn, item: Item, warp: Warp) -> Result<(), Error> {
+pub(crate) fn set_warp(t: &mut Txn, item: Item, warp: Warp) -> Result<(), Error> {
     if !warp.is_valid() {
         return Err(Error::Refused("that would stretch the audio too far: a quarter to four times its speed".into()));
     }

@@ -169,6 +169,12 @@ const FREE: &[&str] = &[
     "pitch.shift_notes",
     "pitch.as_sung",
     "pitch.correct",
+    "pitch.adjust_ends",
+    "pitch.split_note",
+    "pitch.join_notes",
+    "pitch.move_cut",
+    // A note's stretch is made from that item's own notes, which a counterpart need not have.
+    "pitch.stretch_note",
     "item.even_out_levels",
     "item.rename",
     "item.set_transient_sensitivity",

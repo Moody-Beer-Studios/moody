@@ -303,3 +303,28 @@ fn how_long_planning_a_tuned_item_takes_is_printed() {
         again.as_secs_f64() * 1e3
     );
 }
+
+#[test]
+fn a_note_split_and_shifted_on_one_side_renders_that_side_shifted_and_the_other_as_sung() {
+    let mut song = Song::new(sung(1.0, |_| hz(57.0)));
+    let plain = song.render();
+    let id = song.item().id.to_string();
+    song.s.run("pitch.split_note", json!({"item": id, "at": 0.5})).unwrap();
+    let source = song.item().source().unwrap();
+    let notes = moody_analysis::item_notes(song.s.sung(source).unwrap(), &song.item().pitch);
+    assert_eq!(notes.len(), 2, "{notes:#?}");
+    let cut = notes[1].from;
+    song.s.run("pitch.shift_notes", json!({"item": id, "notes": format!("{}", cut + 0.2), "by": 2.0})).unwrap();
+    let shifted = song.render();
+    let (before, after) = (track(&left(&plain)), track(&left(&shifted)));
+    let cents = |from: f64, to: f64| -> Vec<f64> {
+        let (was, now) = (pitches(&before, from, to), pitches(&after, from, to));
+        assert_eq!(was.len(), now.len(), "voiced where it was");
+        was.iter().zip(&now).map(|((_, a), (_, b))| (b - a) * 100.0).collect()
+    };
+    let up = cents(cut + 0.08, notes[1].to - 0.08);
+    assert!(up.iter().all(|c| (c - 200.0).abs() < 3.0), "the second piece two semitones up: {up:?}");
+    // The first piece is the source's own samples until the shift eases in at the cut.
+    let end = frame(cut - 0.03);
+    assert!(plain[..end] == shifted[..end], "the first piece as sung, to the bit");
+}

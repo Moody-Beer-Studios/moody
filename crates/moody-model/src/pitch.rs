@@ -7,7 +7,10 @@
 //! edit that lands on no note, is as sung. As the gain line, a split leaves every edit on both
 //! halves and each plays what is inside it.
 //!
-//! Step 5 adds the user's cuts and the cuts taken out, by source second, beside `notes`.
+//! The item also keeps where its notes are cut otherwise than they were found: the user's
+//! cuts, and the finding's cuts the user took out (a join), each by the source second of
+//! the cut. The notes of the item are those found, joined and cut so
+//! (`moody_analysis::tune::item_notes`).
 
 use serde::{Deserialize, Serialize};
 
@@ -124,16 +127,43 @@ pub struct NoteEdit {
     pub values: NoteValues,
 }
 
-/// An item's pitch edits, in order of `at`, none of them as sung.
+/// An item's pitch edits, in order of `at`, none of them as sung, and its cuts.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PitchEdits {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<NoteEdit>,
+    /// Where the user cut a note, source seconds, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cuts: Vec<f64>,
+    /// Where the finding cut two notes that the user joined, source seconds, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joins: Vec<f64>,
 }
 
 impl PitchEdits {
     pub fn is_empty(&self) -> bool {
-        self.notes.is_empty()
+        self.notes.is_empty() && self.cuts.is_empty() && self.joins.is_empty()
+    }
+
+    /// Whether any note is cut or joined otherwise than found.
+    pub fn is_recut(&self) -> bool {
+        !(self.cuts.is_empty() && self.joins.is_empty())
+    }
+
+    /// With a cut of the user's at source second `at`.
+    pub fn with_cut(&self, at: f64) -> PitchEdits {
+        let mut out = self.clone();
+        let i = out.cuts.partition_point(|c| *c < at);
+        out.cuts.insert(i, at);
+        out
+    }
+
+    /// With the finding's cut at source second `at` taken out.
+    pub fn with_join(&self, at: f64) -> PitchEdits {
+        let mut out = self.clone();
+        let i = out.joins.partition_point(|c| *c < at);
+        out.joins.insert(i, at);
+        out
     }
 
     /// The edit of the note over source seconds `from..to`: the first inside it.
@@ -156,23 +186,30 @@ impl PitchEdits {
             notes.push(NoteEdit { at: 0.5 * (from + to), values });
             notes.sort_by(|a, b| a.at.total_cmp(&b.at));
         }
-        PitchEdits { notes }
+        PitchEdits { notes, ..self.clone() }
     }
 
     /// The edits of two pieces glued into one at source second `seam`: each piece's own on
-    /// its side of it. `self` plays the source before the seam when `before` (reversed, the
-    /// piece first on the timeline plays the later part).
+    /// its side of it, values and cuts alike. `self` plays the source before the seam when
+    /// `before` (reversed, the piece first on the timeline plays the later part).
     pub fn joined(&self, other: &PitchEdits, seam: f64, before: bool) -> PitchEdits {
         let (low, high) = if before { (self, other) } else { (other, self) };
         let mut notes: Vec<NoteEdit> = low.notes.iter().filter(|e| e.at < seam).copied().collect();
         notes.extend(high.notes.iter().filter(|e| e.at >= seam).copied());
-        PitchEdits { notes }
+        let sides = |of: fn(&PitchEdits) -> &Vec<f64>| -> Vec<f64> {
+            of(low).iter().filter(|c| **c < seam).chain(of(high).iter().filter(|c| **c >= seam)).copied().collect()
+        };
+        PitchEdits { notes, cuts: sides(|e| &e.cuts), joins: sides(|e| &e.joins) }
     }
 
-    /// Whether every edit is at a finite second, in order, in range, and changes something.
+    /// Whether every edit is at a finite second, in order, in range, and changes something,
+    /// and the cuts are finite seconds in order.
     pub fn is_valid(&self) -> bool {
+        let in_order = |x: &[f64]| x.iter().all(|c| c.is_finite()) && x.windows(2).all(|w| w[0] <= w[1]);
         self.notes.iter().all(|e| e.at.is_finite() && e.values.is_valid() && !e.values.is_as_sung())
             && self.notes.windows(2).all(|w| w[0].at <= w[1].at)
+            && in_order(&self.cuts)
+            && in_order(&self.joins)
     }
 }
 
@@ -236,6 +273,24 @@ mod tests {
         assert_eq!(whole.notes.iter().map(|e| e.at).collect::<Vec<_>>(), [1.5, 5.5]);
         // Reversed, the piece first on the timeline plays what is after the seam.
         assert_eq!(left.joined(&right, 3.0, false).notes, right.notes[..1]);
+    }
+
+    #[test]
+    fn glued_pieces_keep_their_own_cuts_on_their_side_of_the_seam() {
+        let left = PitchEdits::default().with_cut(1.0).with_cut(4.0).with_join(2.0);
+        let right = PitchEdits::default().with_cut(1.0).with_join(5.0).with_cut(3.5);
+        let whole = left.joined(&right, 3.0, true);
+        assert_eq!((whole.cuts, whole.joins), (vec![1.0, 3.5], vec![2.0, 5.0]));
+        assert!(!PitchEdits::default().with_cut(1.0).is_empty());
+    }
+
+    #[test]
+    fn cuts_are_written_only_when_there_are_some() {
+        let edits = PitchEdits::default().with_cut(1.25).with_join(2.5);
+        let text = serde_json::to_string(&edits).unwrap();
+        assert_eq!(text, r#"{"cuts":[1.25],"joins":[2.5]}"#);
+        assert_eq!(serde_json::from_str::<PitchEdits>(&text).unwrap(), edits);
+        assert!(edits.is_valid() && edits.is_recut());
     }
 
     #[test]

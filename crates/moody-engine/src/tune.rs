@@ -90,12 +90,17 @@ pub(crate) fn plan(cache: &mut TuneCache, media: &Media, item: &Item, audio: &Ar
         cache.marks.insert(source, marks);
     }
     let marks = &cache.marks[&source];
-    let mut key = vec![marks.serial];
+    let mut key = vec![marks.serial, item.pitch.notes.len() as u64];
     for e in &item.pitch.notes {
         let v = &e.values;
         let len = |l: Option<f64>| l.unwrap_or(-1.0);
         let numbers = [e.at, v.shift, v.centre, v.vibrato, v.drift, v.into.amount, len(v.into.len), v.out.amount, len(v.out.len)];
         key.extend(numbers.map(f64::to_bits));
+    }
+    // The cuts change which notes the values land on.
+    for cuts in [&item.pitch.cuts, &item.pitch.joins] {
+        key.push(cuts.len() as u64);
+        key.extend(cuts.iter().map(|c| c.to_bits()));
     }
     if let Some(tune) = cache.plans.get(&key) {
         return tune.clone();

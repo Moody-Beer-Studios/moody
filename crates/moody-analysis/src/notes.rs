@@ -33,7 +33,7 @@ const GLIDE_LONGEST: f64 = 0.15;
 const GLIDE_SHARE: f64 = 0.2;
 /// No note is shorter, seconds: a cut that would leave less is not made, and a voiced
 /// stretch shorter than this is no note (it counts as unpitched).
-const SHORTEST: f64 = 0.04;
+pub const SHORTEST: f64 = 0.04;
 /// A vibrato is looked for only in a note this long, seconds: a cycle and a half at 5 Hz.
 const VIBRATO_SHORTEST: f64 = 0.3;
 /// The slow line the vibrato swings about: the mean of this much of the pitch, seconds.
@@ -193,6 +193,13 @@ fn glides_kept(midi: &[f64], mut parts: Vec<Range<usize>>, longest: usize) -> Ve
         parts[n - 2].end = last.end;
     }
     parts
+}
+
+/// The note of frames `frames` of `pitch`, found as `notes` finds one: a piece of a note
+/// cut or two joined, whose centre, level and vibrato are its own.
+pub(crate) fn note_over(pitch: &Pitch, frames: Range<usize>) -> Note {
+    let midi: Vec<f64> = frames.clone().map(|i| midi_of(pitch.track.hz(i).unwrap_or(1.0))).collect();
+    note(pitch, &midi, frames)
 }
 
 /// The note of frames `frames`, whose MIDI pitches are `midi`.
