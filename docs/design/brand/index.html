@@ -20,6 +20,7 @@
   --moonlight: #f7c25a;
   --coral: #f0876a;
   --paper: #f2f1ee;
+  --pale: #c1c1c0;
   --ink: #1b1d25;
   --t1: #f0876a; --t2: #6aa9f2; --t3: #e3bd55; --t4: #a690f2; --t5: #56c7b6; --t6: #e889b6;
   --good: #52c28a;
@@ -73,6 +74,8 @@ svg.use { display: block; }
 .lockup.stacked .i { width: calc(var(--u) * 4); height: calc(var(--u) * 4); }
 .lockup.stacked .w { margin-top: 0; }
 .wordmark { color: var(--mist); }
+.logo-lockup { display: block; aspect-ratio: 3.8429; max-width: 100%; }
+.logo-moon { display: block; aspect-ratio: 1; max-width: 100%; }
 
 /* --- hero ----------------------------------------------------------------------------- */
 .hero {
@@ -83,7 +86,7 @@ svg.use { display: block; }
   border-bottom: 1px solid var(--line);
 }
 .hero .wrap { display: grid; gap: 2.5rem; }
-.hero .lockup { --u: clamp(22px, 6.4vw, 64px); }
+.hero .logo-lockup { width: min(100%, 620px); }
 .hero .lede { display: grid; gap: 0.75rem; }
 .hero .lede p:first-child { font: 400 var(--step-2)/1.35 var(--display); color: var(--mist); }
 .meta { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
@@ -315,22 +318,29 @@ footer.end { padding-block: 2.5rem 3.5rem; color: var(--faint); font-size: 0.812
   <rect x="773.6" y="411.1" width="27.5" height="211.8" rx="13.8" fill="#343849"/>
 </symbol>
     <symbol id="moody-word" viewBox="-13 -85 746 264"><path d="M0 100V31A31 31 0 0 1 62 31V100M62 31A31 31 0 0 1 124 31V100M176 50a50 50 0 1 0 100 0a50 50 0 1 0 -100 0M322 50a50 50 0 1 0 100 0a50 50 0 1 0 -100 0M468 50a50 50 0 1 0 100 0a50 50 0 1 0 -100 0M568 -72V100M628 0V54A46 46 0 0 0 720 54M720 0V126A40 40 0 0 1 680 166H646" fill="none" stroke="currentColor" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="moody-moon-dark" viewBox="217 222 590 590"><defs><linearGradient id="moon-dark-lit" x1="0" y1="222" x2="0" y2="812" gradientUnits="userSpaceOnUse"><stop offset="0.15" stop-color="#f7c25a"/><stop offset="1" stop-color="#f0876a"/></linearGradient></defs>
+  <rect x="225.0" y="394.1" width="37.5" height="245.8" rx="18.8" fill="url(#moon-dark-lit)"/><rect x="278.7" y="314.5" width="37.5" height="404.9" rx="18.8" fill="url(#moon-dark-lit)"/><rect x="332.3" y="269.7" width="37.5" height="494.5" rx="18.8" fill="url(#moon-dark-lit)"/><rect x="386.0" y="242.2" width="37.5" height="75.8" rx="18.8" fill="url(#moon-dark-lit)"/><rect x="386.0" y="334.1" width="37.5" height="201.0" rx="18.8" fill="#343849"/><rect x="386.0" y="551.2" width="37.5" height="240.6" rx="18.8" fill="url(#moon-dark-lit)"/><rect x="439.6" y="226.9" width="37.5" height="387.5" rx="18.8" fill="#343849"/><rect x="439.6" y="630.5" width="37.5" height="176.6" rx="18.8" fill="url(#moon-dark-lit)"/><rect x="493.2" y="222.0" width="37.5" height="434.9" rx="18.8" fill="#343849"/><rect x="493.2" y="673.0" width="37.5" height="139.0" rx="18.8" fill="url(#moon-dark-lit)"/><rect x="546.9" y="226.9" width="37.5" height="454.7" rx="18.8" fill="#343849"/><rect x="546.9" y="697.7" width="37.5" height="109.3" rx="18.8" fill="url(#moon-dark-lit)"/><rect x="600.5" y="242.2" width="37.5" height="451.4" rx="18.8" fill="#343849"/><rect x="600.5" y="709.7" width="37.5" height="82.1" rx="18.8" fill="url(#moon-dark-lit)"/><rect x="654.1" y="269.7" width="37.5" height="424.8" rx="18.8" fill="#343849"/><rect x="654.1" y="710.7" width="37.5" height="53.6" rx="18.8" fill="url(#moon-dark-lit)"/><rect x="707.8" y="314.5" width="37.5" height="404.9" rx="18.8" fill="#343849"/><rect x="761.4" y="394.1" width="37.5" height="245.8" rx="18.8" fill="#343849"/></symbol>
+    <symbol id="moody-lockup-dark" viewBox="-343 -90 1076 280"><defs><linearGradient id="lockup-dark-lit" x1="0" y1="222" x2="0" y2="812" gradientUnits="userSpaceOnUse"><stop offset="0.15" stop-color="#f7c25a"/><stop offset="1" stop-color="#f0876a"/></linearGradient></defs>
+  <g transform="translate(-445.98 -195.36) scale(0.47458)"><rect x="225.0" y="394.1" width="37.5" height="245.8" rx="18.8" fill="url(#lockup-dark-lit)"/><rect x="278.7" y="314.5" width="37.5" height="404.9" rx="18.8" fill="url(#lockup-dark-lit)"/><rect x="332.3" y="269.7" width="37.5" height="494.5" rx="18.8" fill="url(#lockup-dark-lit)"/><rect x="386.0" y="242.2" width="37.5" height="75.8" rx="18.8" fill="url(#lockup-dark-lit)"/><rect x="386.0" y="334.1" width="37.5" height="201.0" rx="18.8" fill="#343849"/><rect x="386.0" y="551.2" width="37.5" height="240.6" rx="18.8" fill="url(#lockup-dark-lit)"/><rect x="439.6" y="226.9" width="37.5" height="387.5" rx="18.8" fill="#343849"/><rect x="439.6" y="630.5" width="37.5" height="176.6" rx="18.8" fill="url(#lockup-dark-lit)"/><rect x="493.2" y="222.0" width="37.5" height="434.9" rx="18.8" fill="#343849"/><rect x="493.2" y="673.0" width="37.5" height="139.0" rx="18.8" fill="url(#lockup-dark-lit)"/><rect x="546.9" y="226.9" width="37.5" height="454.7" rx="18.8" fill="#343849"/><rect x="546.9" y="697.7" width="37.5" height="109.3" rx="18.8" fill="url(#lockup-dark-lit)"/><rect x="600.5" y="242.2" width="37.5" height="451.4" rx="18.8" fill="#343849"/><rect x="600.5" y="709.7" width="37.5" height="82.1" rx="18.8" fill="url(#lockup-dark-lit)"/><rect x="654.1" y="269.7" width="37.5" height="424.8" rx="18.8" fill="#343849"/><rect x="654.1" y="710.7" width="37.5" height="53.6" rx="18.8" fill="url(#lockup-dark-lit)"/><rect x="707.8" y="314.5" width="37.5" height="404.9" rx="18.8" fill="#343849"/><rect x="761.4" y="394.1" width="37.5" height="245.8" rx="18.8" fill="#343849"/></g>
+  <path d="M0 100V31A31 31 0 0 1 62 31V100M62 31A31 31 0 0 1 124 31V100M176 50a50 50 0 1 0 100 0a50 50 0 1 0 -100 0M322 50a50 50 0 1 0 100 0a50 50 0 1 0 -100 0M468 50a50 50 0 1 0 100 0a50 50 0 1 0 -100 0M568 -72V100M628 0V54A46 46 0 0 0 720 54M720 0V126A40 40 0 0 1 680 166H646" fill="none" stroke="#e9eaf1" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="moody-moon-light" viewBox="217 222 590 590"><defs><linearGradient id="moon-light-lit" x1="0" y1="222" x2="0" y2="812" gradientUnits="userSpaceOnUse"><stop offset="0.15" stop-color="#f7c25a"/><stop offset="1" stop-color="#f0876a"/></linearGradient></defs>
+  <rect x="225.0" y="394.1" width="37.5" height="245.8" rx="18.8" fill="url(#moon-light-lit)"/><rect x="278.7" y="314.5" width="37.5" height="404.9" rx="18.8" fill="url(#moon-light-lit)"/><rect x="332.3" y="269.7" width="37.5" height="494.5" rx="18.8" fill="url(#moon-light-lit)"/><rect x="386.0" y="242.2" width="37.5" height="75.8" rx="18.8" fill="url(#moon-light-lit)"/><rect x="386.0" y="334.1" width="37.5" height="201.0" rx="18.8" fill="#c1c1c0"/><rect x="386.0" y="551.2" width="37.5" height="240.6" rx="18.8" fill="url(#moon-light-lit)"/><rect x="439.6" y="226.9" width="37.5" height="387.5" rx="18.8" fill="#c1c1c0"/><rect x="439.6" y="630.5" width="37.5" height="176.6" rx="18.8" fill="url(#moon-light-lit)"/><rect x="493.2" y="222.0" width="37.5" height="434.9" rx="18.8" fill="#c1c1c0"/><rect x="493.2" y="673.0" width="37.5" height="139.0" rx="18.8" fill="url(#moon-light-lit)"/><rect x="546.9" y="226.9" width="37.5" height="454.7" rx="18.8" fill="#c1c1c0"/><rect x="546.9" y="697.7" width="37.5" height="109.3" rx="18.8" fill="url(#moon-light-lit)"/><rect x="600.5" y="242.2" width="37.5" height="451.4" rx="18.8" fill="#c1c1c0"/><rect x="600.5" y="709.7" width="37.5" height="82.1" rx="18.8" fill="url(#moon-light-lit)"/><rect x="654.1" y="269.7" width="37.5" height="424.8" rx="18.8" fill="#c1c1c0"/><rect x="654.1" y="710.7" width="37.5" height="53.6" rx="18.8" fill="url(#moon-light-lit)"/><rect x="707.8" y="314.5" width="37.5" height="404.9" rx="18.8" fill="#c1c1c0"/><rect x="761.4" y="394.1" width="37.5" height="245.8" rx="18.8" fill="#c1c1c0"/></symbol>
+    <symbol id="moody-lockup-light" viewBox="-343 -90 1076 280"><defs><linearGradient id="lockup-light-lit" x1="0" y1="222" x2="0" y2="812" gradientUnits="userSpaceOnUse"><stop offset="0.15" stop-color="#f7c25a"/><stop offset="1" stop-color="#f0876a"/></linearGradient></defs>
+  <g transform="translate(-445.98 -195.36) scale(0.47458)"><rect x="225.0" y="394.1" width="37.5" height="245.8" rx="18.8" fill="url(#lockup-light-lit)"/><rect x="278.7" y="314.5" width="37.5" height="404.9" rx="18.8" fill="url(#lockup-light-lit)"/><rect x="332.3" y="269.7" width="37.5" height="494.5" rx="18.8" fill="url(#lockup-light-lit)"/><rect x="386.0" y="242.2" width="37.5" height="75.8" rx="18.8" fill="url(#lockup-light-lit)"/><rect x="386.0" y="334.1" width="37.5" height="201.0" rx="18.8" fill="#c1c1c0"/><rect x="386.0" y="551.2" width="37.5" height="240.6" rx="18.8" fill="url(#lockup-light-lit)"/><rect x="439.6" y="226.9" width="37.5" height="387.5" rx="18.8" fill="#c1c1c0"/><rect x="439.6" y="630.5" width="37.5" height="176.6" rx="18.8" fill="url(#lockup-light-lit)"/><rect x="493.2" y="222.0" width="37.5" height="434.9" rx="18.8" fill="#c1c1c0"/><rect x="493.2" y="673.0" width="37.5" height="139.0" rx="18.8" fill="url(#lockup-light-lit)"/><rect x="546.9" y="226.9" width="37.5" height="454.7" rx="18.8" fill="#c1c1c0"/><rect x="546.9" y="697.7" width="37.5" height="109.3" rx="18.8" fill="url(#lockup-light-lit)"/><rect x="600.5" y="242.2" width="37.5" height="451.4" rx="18.8" fill="#c1c1c0"/><rect x="600.5" y="709.7" width="37.5" height="82.1" rx="18.8" fill="url(#lockup-light-lit)"/><rect x="654.1" y="269.7" width="37.5" height="424.8" rx="18.8" fill="#c1c1c0"/><rect x="654.1" y="710.7" width="37.5" height="53.6" rx="18.8" fill="url(#lockup-light-lit)"/><rect x="707.8" y="314.5" width="37.5" height="404.9" rx="18.8" fill="#c1c1c0"/><rect x="761.4" y="394.1" width="37.5" height="245.8" rx="18.8" fill="#c1c1c0"/></g>
+  <path d="M0 100V31A31 31 0 0 1 62 31V100M62 31A31 31 0 0 1 124 31V100M176 50a50 50 0 1 0 100 0a50 50 0 1 0 -100 0M322 50a50 50 0 1 0 100 0a50 50 0 1 0 -100 0M468 50a50 50 0 1 0 100 0a50 50 0 1 0 -100 0M568 -72V100M628 0V54A46 46 0 0 0 720 54M720 0V126A40 40 0 0 1 680 166H646" fill="none" stroke="#1b1d25" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
 
 <section class="hero">
   <div class="wrap">
-    <div class="lockup" role="img" aria-label="Moody">
-      <svg class="i use"><use href="#moody-icon"/></svg>
-      <svg class="w use"><use href="#moody-word"/></svg>
-    </div>
+    <svg class="logo-lockup" role="img" aria-label="Moody"><use href="#moody-lockup-dark"/></svg>
     <div class="lede">
       <p>Record, arrange and mix music.</p>
-      <p class="dim">How Moody looks and sounds outside the app: the mark, the wordmark, how they go together, the colours, the type, and the words.</p>
+      <p class="dim">How Moody looks and sounds outside the app: the logo, the app icon, the wordmark, how they go together, the colours, the type, and the words.</p>
     </div>
     <div class="meta">
       <span class="label">Brand book</span>
-      <span class="label">Version 1</span>
+      <span class="label">Version 2</span>
       <span class="label">November 2026</span>
     </div>
   </div>
@@ -338,9 +348,33 @@ footer.end { padding-block: 2.5rem 3.5rem; color: var(--faint); font-size: 0.812
 
 <main class="wrap">
 
+  <section class="track" style="--bar: var(--t1)" id="logo">
+    <header>
+      <span class="label">The logo</span>
+      <h2>The moon on its own</h2>
+    </header>
+    <div class="lane">
+      <p>The logo is the icon's moon without the icon's body, so it sits on any ground. It is Moody everywhere outside the app itself: the website, posters, slides, the merch. It has 11 bars where the icon has 15: wider bars match the weight of the wordmark beside it and keep the crescent clear from across a room.</p>
+      <div class="mark-pair">
+        <div class="panel">
+          <span class="label tag">On dark grounds</span>
+          <svg class="logo-moon" style="width: 72%" role="img" aria-label="The Moody logo on dark"><use href="#moody-moon-dark"/></svg>
+        </div>
+        <div class="panel on-paper">
+          <span class="label tag">On light grounds</span>
+          <svg class="logo-moon" style="width: 72%" role="img" aria-label="The Moody logo on light"><use href="#moody-moon-light"/></svg>
+        </div>
+      </div>
+      <div class="notes">
+        <div><h3>Two versions, one moon</h3><p class="dim">On dark grounds the shadow is Shade, as in the icon. On light grounds it is Pale shade, #C1C1C0: light enough that the crescent still leads.</p></div>
+        <div><h3>Logo or icon</h3><p class="dim">Use the app icon where people meet the app: downloads, the Dock, an app store, a screenshot of the window. Everywhere else, the logo.</p></div>
+      </div>
+    </div>
+  </section>
+
   <section class="track" style="--bar: var(--t3)" id="mark">
     <header>
-      <span class="label">The mark</span>
+      <span class="label">The app icon</span>
       <h2>A moon of waveform bars</h2>
     </header>
     <div class="lane">
@@ -388,31 +422,35 @@ footer.end { padding-block: 2.5rem 3.5rem; color: var(--faint); font-size: 0.812
     <div class="lane">
       <div class="grid-2">
         <div class="panel">
-          <span class="label tag">Horizontal, on night</span>
-          <div class="lockup" style="--u: 22px" role="img" aria-label="Moody"><svg class="i use"><use href="#moody-icon"/></svg><svg class="w use"><use href="#moody-word"/></svg></div>
+          <span class="label tag">The logo, on night</span>
+          <svg class="logo-lockup" style="width: min(86%, 340px)" role="img" aria-label="Moody"><use href="#moody-lockup-dark"/></svg>
         </div>
         <div class="panel on-paper">
-          <span class="label tag">Horizontal, on paper</span>
+          <span class="label tag">The logo, on paper</span>
+          <svg class="logo-lockup" style="width: min(86%, 340px)" role="img" aria-label="Moody"><use href="#moody-lockup-light"/></svg>
+        </div>
+        <div class="panel">
+          <span class="label tag">With the app icon</span>
           <div class="lockup" style="--u: 22px" role="img" aria-label="Moody"><svg class="i use"><use href="#moody-icon"/></svg><svg class="w use"><use href="#moody-word"/></svg></div>
         </div>
         <div class="panel on-dusk">
-          <span class="label tag">Stacked</span>
+          <span class="label tag">Stacked, with the app icon</span>
           <div class="lockup stacked" style="--u: 22px" role="img" aria-label="Moody"><svg class="i use"><use href="#moody-icon"/></svg><svg class="w use"><use href="#moody-word"/></svg></div>
         </div>
-        <div class="panel on-amber">
-          <span class="label tag">Wordmark alone, on amber</span>
-          <svg class="use wordmark" style="width: min(80%, 260px); aspect-ratio: 2.8258" role="img" aria-label="moody"><use href="#moody-word"/></svg>
-        </div>
+      </div>
+      <div class="panel on-amber" style="min-height: 160px">
+        <span class="label tag">Wordmark alone, on amber</span>
+        <svg class="use wordmark" style="width: min(80%, 260px); aspect-ratio: 2.8258" role="img" aria-label="moody"><use href="#moody-word"/></svg>
       </div>
       <div class="notes">
-        <div><h3>Proportions</h3><p class="dim">Everything is measured in <span class="mono">u</span>, the wordmark's x-height. The icon is 3 u square (its body 2.4 u), the gap to the word 0.3 u, and the middle of the x-height lines up with the middle of the icon.</p></div>
+        <div><h3>Proportions</h3><p class="dim">Everything is measured in <span class="mono">u</span>, the wordmark's x-height. The logo's moon is 2.8 u across, half a u from the word; the app icon's body is 2.4 u. Either way the middle of the x-height lines up with the middle of the mark.</p></div>
         <div><h3>Smallest sizes</h3><p class="dim">The lockup down to a <span class="mono">u</span> of 8 px on screen (about 120 px wide) or 3 mm in print. Below that, use the icon alone.</p></div>
       </div>
       <div style="display: grid; gap: 0.75rem; justify-items: start">
         <span class="label">Clear space: one u on every side</span>
         <div class="panel" style="justify-self: stretch; min-height: 0">
           <div class="clear" style="--u: 26px"><span class="u">u</span>
-            <div class="lockup" style="--u: 26px" role="img" aria-label="Moody"><svg class="i use"><use href="#moody-icon"/></svg><svg class="w use"><use href="#moody-word"/></svg></div>
+            <svg class="logo-lockup" style="width: calc(26px * 8.540); outline: 1px solid var(--shade)" role="img" aria-label="Moody"><use href="#moody-lockup-dark"/></svg>
           </div>
         </div>
       </div>
@@ -432,9 +470,9 @@ footer.end { padding-block: 2.5rem 3.5rem; color: var(--faint); font-size: 0.812
         <div class="swatch"><div class="chip" style="--c: var(--shade)"></div><div class="about"><b>Shade</b><span class="mono">#343849</span><span>The moon's shadow. Rules and quiet shapes.</span></div></div>
         <div class="swatch"><div class="chip" style="--c: var(--mist)"></div><div class="about"><b>Mist</b><span class="mono">#E9EAF1</span><span>Text and the wordmark on dark.</span></div></div>
         <div class="swatch"><div class="chip" style="--c: var(--amber)"></div><div class="about"><b>Amber</b><span class="mono">#F4B63F</span><span>The accent: the playhead, the selection, what is on.</span></div></div>
-        <div class="swatch"><div class="chip" style="--c: var(--moonlight)"></div><div class="about"><b>Moonlight</b><span class="mono">#F7C25A</span><span>The top of the crescent.</span></div></div>
-        <div class="swatch"><div class="chip" style="--c: var(--coral)"></div><div class="about"><b>Coral</b><span class="mono">#F0876A</span><span>The foot of the crescent; the first track's colour.</span></div></div>
+        <div class="swatch"><div class="chip" style="--c: var(--coral)"></div><div class="about"><b>Coral</b><span class="mono">#F0876A</span><span>The crescent runs from Moonlight, #F7C25A, down to Coral.</span></div></div>
         <div class="swatch"><div class="chip" style="--c: var(--paper)"></div><div class="about"><b>Paper</b><span class="mono">#F2F1EE</span><span>The light ground, for print and light pages.</span></div></div>
+        <div class="swatch"><div class="chip" style="--c: var(--pale)"></div><div class="about"><b>Pale shade</b><span class="mono">#C1C1C0</span><span>The moon's shadow on light grounds.</span></div></div>
       </div>
       <div class="mix">
         <span class="label">How much of each, on a typical page</span>
@@ -491,27 +529,27 @@ footer.end { padding-block: 2.5rem 3.5rem; color: var(--faint); font-size: 0.812
     <div class="lane">
       <div class="grid-3 rules">
         <div>
-          <div class="panel"><div class="lockup" role="img" aria-label="Moody on night"><svg class="i use"><use href="#moody-icon"/></svg><svg class="w use"><use href="#moody-word"/></svg></div></div>
+          <div class="panel"><svg class="logo-lockup" style="width: 150px" role="img" aria-label="Moody on night"><use href="#moody-lockup-dark"/></svg></div>
           <div class="verdict do"><span class="label">Do</span><span class="dim">Put it on night or dusk, with room around it.</span></div>
         </div>
         <div>
-          <div class="panel on-paper"><div class="lockup" role="img" aria-label="Moody on paper"><svg class="i use"><use href="#moody-icon"/></svg><svg class="w use"><use href="#moody-word"/></svg></div></div>
-          <div class="verdict do"><span class="label">Do</span><span class="dim">On light grounds, set the word in dusk. The icon keeps its own dark body.</span></div>
+          <div class="panel on-paper"><svg class="logo-lockup" style="width: 150px" role="img" aria-label="Moody on paper"><use href="#moody-lockup-light"/></svg></div>
+          <div class="verdict do"><span class="label">Do</span><span class="dim">On light grounds, use the light version: the word in Dusk, the shadow in Pale shade.</span></div>
         </div>
         <div>
-          <div class="panel"><div class="lockup stretched" role="img" aria-label="A stretched icon"><svg class="i use" preserveAspectRatio="none" viewBox="0 0 1024 1024"><use href="#moody-icon" width="1024" height="1024"/></svg><svg class="w use"><use href="#moody-word"/></svg></div></div>
+          <div class="panel"><svg class="logo-lockup" style="width: 170px; aspect-ratio: auto; height: 26px" preserveAspectRatio="none" viewBox="0 0 384.3 100" role="img" aria-label="A squashed logo"><use href="#moody-lockup-dark" width="384.3" height="100"/></svg></div>
           <div class="verdict dont"><span class="label">Don't</span><span class="dim">Stretch or squash it.</span></div>
         </div>
         <div>
-          <div class="panel"><div class="lockup recoloured" role="img" aria-label="A recoloured icon"><svg class="i use"><use href="#moody-icon"/></svg><svg class="w use"><use href="#moody-word"/></svg></div></div>
-          <div class="verdict dont"><span class="label">Don't</span><span class="dim">Recolour the moon. It is amber to coral, always.</span></div>
+          <div class="panel"><svg class="logo-lockup" style="width: 150px; filter: hue-rotate(170deg) saturate(1.4)" role="img" aria-label="A recoloured logo"><use href="#moody-lockup-dark"/></svg></div>
+          <div class="verdict dont"><span class="label">Don't</span><span class="dim">Recolour the moon. It runs from amber to coral, always.</span></div>
         </div>
         <div>
-          <div class="panel"><div class="retyped" role="img" aria-label="The name set in a typeface"><svg class="use"><use href="#moody-icon"/></svg>Moody</div></div>
+          <div class="panel"><div class="retyped" role="img" aria-label="The name set in a typeface"><svg class="use"><use href="#moody-moon-dark"/></svg>Moody</div></div>
           <div class="verdict dont"><span class="label">Don't</span><span class="dim">Set the name in a typeface in place of the wordmark.</span></div>
         </div>
         <div>
-          <div class="panel"><div class="lockup glow" role="img" aria-label="An icon with a glow"><svg class="i use"><use href="#moody-icon"/></svg><svg class="w use"><use href="#moody-word"/></svg></div></div>
+          <div class="panel"><svg class="logo-lockup" style="width: 150px; filter: drop-shadow(0 0 8px #f4b63f) drop-shadow(0 0 18px #f0876a)" role="img" aria-label="A logo with a glow"><use href="#moody-lockup-dark"/></svg></div>
           <div class="verdict dont"><span class="label">Don't</span><span class="dim">Add glows, outlines or shadows of your own.</span></div>
         </div>
       </div>
@@ -549,8 +587,10 @@ footer.end { padding-block: 2.5rem 3.5rem; color: var(--faint); font-size: 0.812
         <table class="files">
           <thead><tr><th>File</th><th>What</th></tr></thead>
           <tbody>
-            <tr><td><code>tools/icon.py</code></td><td>Draws the icon and the wordmark and writes everything below.</td></tr>
+            <tr><td><code>tools/icon.py</code></td><td>Draws the icon, the logo and the wordmark, and writes everything below.</td></tr>
             <tr><td><code>packaging/moody.svg</code></td><td>The icon as a vector, for print and the web.</td></tr>
+            <tr><td><code>packaging/logo/moon-dark.svg</code><br><code>packaging/logo/moon-light.svg</code></td><td>The logo, for dark and for light grounds.</td></tr>
+            <tr><td><code>packaging/logo/lockup-dark.svg</code><br><code>packaging/logo/lockup-light.svg</code></td><td>The logo with the wordmark, for dark and for light grounds.</td></tr>
             <tr><td><code>packaging/wordmark.svg</code></td><td>The wordmark. Its stroke takes the colour of the text around it.</td></tr>
             <tr><td><code>packaging/icon/moody-*.png</code></td><td>The icon from 16 to 1 024 pixels, each drawn for its size.</td></tr>
             <tr><td><code>packaging/macos/Moody.icns</code></td><td>The macOS app's icon.</td></tr>
@@ -563,4 +603,4 @@ footer.end { padding-block: 2.5rem 3.5rem; color: var(--faint); font-size: 0.812
 
 </main>
 
-<footer class="end wrap">Moody brand book, version 1. The colours and the icon are taken from the app as built in November 2026.</footer>
+<footer class="end wrap">Moody brand book, version 2. The colours and the icon are taken from the app as built in November 2026.</footer>

@@ -10,6 +10,7 @@ of a 1024 canvas, written as SVG and rasterised here so that no SVG renderer is 
 
     packaging/moody.svg             Linux's scalable icon, and the source to look at
     packaging/wordmark.svg          "moody" in the lettering that goes with it
+    packaging/logo/*.svg            the moon alone, and with the wordmark, for dark and light grounds
     packaging/icon/moody-<n>.png    16 to 1024 pixels
     packaging/macos/Moody.icns      the app bundle's (iconutil, so macOS only)
     packaging/windows/moody.ico     the installer's and its shortcuts'
@@ -61,8 +62,9 @@ def shadow():
     return (cx + dx * r, cy + dy * r, sr * r)
 
 
-def bars(size):
-    n = next(count for most, count in BARS if most is None or size <= most)
+def bars(size, n=None):
+    if n is None:
+        n = next(count for most, count in BARS if most is None or size <= most)
     if n == 0:
         return []
     cx, cy, r = MOON
@@ -79,13 +81,13 @@ def rgb(hex_colour):
     return np.array([int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5)])
 
 
-def pieces(size):
+def pieces(size, n=None):
     """The bars as (x, top, foot, half width, lit): lit is None while bars are not cut."""
     if not CUT:
-        return [(x, top, foot, w, None) for x, top, foot, w in bars(size)]
+        return [(x, top, foot, w, None) for x, top, foot, w in bars(size, n)]
     sx, sy, sr = shadow()
     out = []
-    for x, top, foot, w in bars(size):
+    for x, top, foot, w in bars(size, n):
         # Cut at the shadow's edge, then pieces too short to be a dot joined to the piece
         # beside them: left out, they would leave a hole in the moon's outline.
         h = max(sr * sr - (x - sx) ** 2, 0) ** 0.5
@@ -259,6 +261,65 @@ def wordmark_svg():
 """
 
 
+# --- the logo ------------------------------------------------------------------------------
+# The moon without the icon's body, for everything that is not the app itself. Fewer, wider
+# bars than the icon's, near the wordmark's stroke, so that the two read as one weight.
+
+LOGO_BARS = 11
+# The shadowed pieces' colour on each ground: the icon's own on dark, a light grey on light.
+LOGO_SHADE = {"dark": DARK, "light": "#c1c1c0"}
+LOGO_INK = {"dark": "#e9eaf1", "light": "#1b1d25"}
+LOGO_MOON = 2.8  # the moon's width in a lockup, in x-heights
+LOGO_GAP = 0.5  # between the moon and the word, in x-heights
+
+
+def logo_moon(ground):
+    """The moon's shapes, in the icon's 1024 canvas; it needs the "lit" gradient in scope."""
+    return "".join(
+        f'<rect x="{x - w:.1f}" y="{t:.1f}" width="{2 * w:.1f}" height="{f - t:.1f}" rx="{w:.1f}" '
+        f'fill="{"url(#lit)" if lit else LOGO_SHADE[ground]}"/>'
+        for x, t, f, w, lit in pieces(1024, LOGO_BARS)
+    )
+
+
+def logo_gradient():
+    cy, r = MOON[1], MOON[2]
+    return (
+        f'<linearGradient id="lit" x1="0" y1="{cy - r:g}" x2="0" y2="{cy + r:g}" gradientUnits="userSpaceOnUse">'
+        f'<stop offset="0.15" stop-color="{LIT_TOP}"/><stop offset="1" stop-color="{LIT_FOOT}"/></linearGradient>'
+    )
+
+
+def logo_svg(ground):
+    cx, cy, r = MOON
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="{cx - r:g} {cy - r:g} {2 * r:g} {2 * r:g}">
+  <!-- Written by tools/icon.py: the moon for {ground} grounds. -->
+  <defs>{logo_gradient()}</defs>
+  {logo_moon(ground)}
+</svg>
+"""
+
+
+def lockup_svg(ground):
+    """The moon and the wordmark in a row, in the wordmark's units (x-height 100)."""
+    cx, cy, r = MOON
+    path, width = wordmark_path()
+    pad = WORD_STROKE / 2
+    moon = LOGO_MOON * XH
+    k = moon / (2 * r)
+    # The moon's middle on the middle of the x-height.
+    mx, my = -moon - LOGO_GAP * XH - pad, XH / 2 - moon / 2
+    left, top = mx, min(my, -ASCENDER - pad)
+    bottom = max(my + moon, XH + DESCENDER + pad)
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="{left:g} {top:g} {width + pad - left:g} {bottom - top:g}">
+  <!-- Written by tools/icon.py: the moon and the wordmark for {ground} grounds. -->
+  <defs>{logo_gradient()}</defs>
+  <g transform="translate({mx - (cx - r) * k:.2f} {my - (cy - r) * k:.2f}) scale({k:.5f})">{logo_moon(ground)}</g>
+  <path d="{path}" fill="none" stroke="{LOGO_INK[ground]}" stroke-width="{WORD_STROKE}" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+"""
+
+
 # --- rasterising ---------------------------------------------------------------------------
 # Each shape is a signed distance in canvas units; its cover of a pixel is the distance
 # measured in pixels, clamped, which anti-aliases every edge by exactly one pixel.
@@ -400,6 +461,9 @@ def write(path, data):
 def main():
     write("packaging/moody.svg", svg())
     write("packaging/wordmark.svg", wordmark_svg())
+    for ground in ("dark", "light"):
+        write(f"packaging/logo/moon-{ground}.svg", logo_svg(ground))
+        write(f"packaging/logo/lockup-{ground}.svg", lockup_svg(ground))
     sizes = [16, 32, 48, 64, 128, 256, 512, 1024]
     pngs = {n: png(render(n)) for n in sizes}
     for n in sizes:
