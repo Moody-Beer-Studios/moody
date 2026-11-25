@@ -39,6 +39,7 @@ still to be confirmed by the M0 spikes.
 | File decode / encode | `symphonia`, `hound`, FLAC/MP3/Opus encoders | Pure Rust where possible |
 | Resampling | own windowed-sinc, read by position | Per-source, real-time and offline qualities; no state, so seeks and rate changes cannot drift (sound spike) |
 | Time-stretch | Moody's own WSOLA in `moody-dsp` (Signalsmith Stretch, MIT, was the plan) | Builds with no C++ and no new dependency; stateless playback gives the same samples wherever playback starts and keeps an edit group's mics in phase; swappable behind `Stretcher` |
+| Pitch | Moody's own in `moody-dsp::pitch`: detection in the spirit of pYIN, a mark on every period, TD-PSOLA | No library and no licence to weigh; planned then played statelessly, as the stretcher; unshifted it gives the input back to the bit; swappable behind `Shifter` |
 | UI | `wgpu` + immediate-mode toolkit (`egui`) with custom-painted timeline, mixer and editors | Fastest path to a custom canvas with pinch / smooth scroll; the UI is replaceable because it only speaks actions |
 | Scripting | Lua (`mlua`) in-process; JSON-RPC for everything else | Tiny, instant start; external tools use any language |
 | Text formats | JSON for the project, TOML for user-edited files | Diffable, hand-editable where it matters |
@@ -709,7 +710,7 @@ live.
 | UI toolkit cannot deliver the timeline feel (gestures, text, 120 Hz) | M0 spike builds the real timeline with real gestures before anything else depends on it |
 | VST3 hosting edge cases eat months | CLAP first; VST3 behind the same trait; test against a fixed list of the plugins actually used |
 | Plugin editor windows inside a GPU-drawn UI | Plugin editors open as their own native windows from the start |
-| Time-stretch and pitch quality | Stretch library is swappable; pitch editing is deliberately late |
+| Time-stretch and pitch quality | Stretcher and shifter are Moody's own and swappable (`Stretcher`, `Shifter`); pitch editing is deliberately late, its tools built first (D-15) |
 | Held-key shortcuts get stuck when a modifier changes what a key types (found in the feel spike: `[` vs `{`) | Keymap matches physical keys; held state is tracked per physical key and cleared when its modifier is released or focus is lost |
 | First audio callbacks after a stream starts are slow (cold memory; found in the sound spike) | Process one block before starting the stream; join the OS audio workgroup |
 | Scope | The roadmap's first usable release is "record and comp a song", nothing more |

@@ -887,7 +887,8 @@ All editing is non-destructive: items are windows onto immutable source files.
   members that had the same map no longer do. A reversed item has no transients and is
   left out. Transients are found through an item's warp, so they show where they are heard.
 - **Stretch.** Warp markers inside the item, edited in the timeline with the Stretch tool.
-  Pitch editing of monophonic audio in the timeline is a later milestone.
+  Pitch editing of monophonic audio in the timeline is a later milestone; its detector
+  and shifter are built (ROADMAP, M7).
 
   **As built (D-10).** A warp marker is a pair: where in the item it is heard and which
   second of the source plays there; between markers the source plays at a constant

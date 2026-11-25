@@ -263,3 +263,120 @@ fn a_jump_of_an_arrangement_is_a_short_fade_out_and_in_and_its_end_is_silence() 
     assert!(x[end..].iter().all(|s| s.abs() < 1e-4), "something sounds after the end of the arrangement");
     assert!(!engine.playing());
 }
+
+// ---- Pitch (D-15): Moody's own detector and shifter, on a sung phrase -----------------
+
+/// A voice on "ah" whose pitch at a time is `hz`: its harmonics up to 5 kHz, each as loud
+/// as three formants make it, with a vibrato from `vib` semitones. Nothing above 5 kHz.
+fn sung(secs: f64, hz: impl Fn(f64) -> f64) -> Vec<f32> {
+    let rate = RATE as f64;
+    let formants = [(700.0, 90.0, 1.0), (1200.0, 110.0, 0.6), (2600.0, 160.0, 0.3)];
+    let loud = |f: f64| formants.iter().map(|(at, w, l)| l / (1.0 + ((f - at) / (w * 0.5)).powi(2)).sqrt()).sum::<f64>();
+    let mut phase = 0.0f64;
+    let len = (secs * rate) as usize;
+    (0..len)
+        .map(|i| {
+            let f = hz(i as f64 / rate);
+            phase += f / rate;
+            let mut sum = 0.0;
+            let mut k = 1.0;
+            while k * f < 5000.0 {
+                sum += loud(k * f) * (std::f64::consts::TAU * k * phase).sin();
+                k += 1.0;
+            }
+            // 30 ms in and out, as a singer starts and ends a note.
+            let edge = (i.min(len - 1 - i) as f64 / (0.03 * rate)).min(1.0);
+            (0.25 * sum * f / 1000.0 * edge) as f32
+        })
+        .collect()
+}
+
+/// Three sung notes with vibrato and a breath between them: G3, A3, a slightly flat C4.
+fn phrase() -> Vec<f32> {
+    let rate = RATE as f64;
+    let vib = |hz: f64| move |t: f64| hz * 2f64.powf(0.35 / 12.0 * (std::f64::consts::TAU * 5.5 * t).sin());
+    let mut breath = 0x2545_f491_4f6c_dd1du64;
+    let mut gap = |secs: f64| -> Vec<f32> {
+        (0..(secs * rate) as usize)
+            .map(|_| {
+                breath ^= breath << 13;
+                breath ^= breath >> 7;
+                breath ^= breath << 17;
+                ((breath >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 0.02
+            })
+            .collect()
+    };
+    let mut x = sung(0.7, vib(196.0));
+    x.extend(gap(0.15));
+    x.extend(sung(0.7, vib(220.0)));
+    x.extend(gap(0.15));
+    x.extend(sung(0.9, vib(255.0)));
+    x
+}
+
+fn stereo(x: &[f32]) -> Vec<f32> {
+    x.iter().flat_map(|s| [*s, *s]).collect()
+}
+
+#[test]
+fn a_sung_phrase_shifted_by_moodys_own_psola_keeps_its_vowel_and_does_not_click() {
+    use moody_dsp::pitch::{Settings, shift};
+    let x = phrase();
+    let rate = RATE as f64;
+    hear("listen-pitch", "phrase", &stereo(&x), RATE);
+    let before = splatter_db(&x, RATE, 9000.0);
+    for by in [-12.0, -5.0, 3.0, 7.0, 12.0] {
+        let y = shift(&x, rate, &Settings::default(), &|_| by);
+        assert_eq!(y.len(), x.len());
+        // The phrase has nothing up there: a shift that clicked would put something there.
+        let splatter = splatter_db(&y, RATE, 9000.0);
+        assert!(splatter < before.max(-100.0) + 10.0, "shifted by {by}: {splatter:.1} dB above 9 kHz (was {before:.1})");
+        let level = rms_db(&y) - rms_db(&x);
+        assert!(level.abs() < 4.0, "shifted by {by}: the level changes by {level:.1} dB");
+        let name = format!("phrase {}{by}", if by > 0.0 { "+" } else { "" });
+        hear("listen-pitch", &name, &stereo(&y), RATE);
+    }
+}
+
+#[test]
+fn a_sung_phrase_pulled_to_its_notes_loses_its_vibrato_and_the_flat_note() {
+    use moody_dsp::pitch::{Input, Psola, Settings, Shifter, detect, marks, semitones};
+    use moody_dsp::resample::{Kernel, Quality};
+    let x = phrase();
+    let rate = RATE as f64;
+    let settings = Settings::default();
+    let track = detect(&x, rate, &settings);
+    // Each sung note onto the semitone of A440's scale nearest its middle pitch (not each
+    // moment onto its own: a vibrato would flip between two notes), every moment of it.
+    let notes: Vec<(f64, f64, f64)> = track
+        .voiced()
+        .into_iter()
+        .map(|run| {
+            let mut hz: Vec<f64> = run.clone().filter_map(|n| track.hz(n)).collect();
+            hz.sort_by(f64::total_cmp);
+            let middle = hz[hz.len() / 2];
+            let note = 440.0 * 2f64.powf(semitones(440.0, middle).round() / 12.0);
+            (track.time(run.start), track.time(run.end - 1), note)
+        })
+        .collect();
+    let curve = |t: f64| {
+        let note = notes.iter().find(|(from, to, _)| (*from..=*to).contains(&t)).map(|n| n.2);
+        track.hz_at(t).zip(note).map_or(0.0, |(hz, note)| semitones(hz, note))
+    };
+    let voiced = marks(&x, &track);
+    let grains = Psola.plan(&Input { track: &track, voiced: &voiced, len: x.len(), curve: &curve });
+    let mut y = vec![0.0; x.len()];
+    grains.play(&x, &Kernel::new(rate, rate, Quality::Offline), 0, &mut y);
+    hear("listen-pitch", "phrase corrected", &stereo(&y), RATE);
+    // In the middle of each note it now stays within a few cents of the note.
+    let after = detect(&y, rate, &settings);
+    for (from, to, note) in [(0.1, 0.6, 196.0), (0.95, 1.4, 220.0), (1.8, 2.4, 261.63)] {
+        let worst = (0..after.len())
+            .filter(|n| (from..to).contains(&after.time(*n)))
+            .filter_map(|n| after.hz(n))
+            .map(|hz| semitones(note, hz).abs() * 100.0)
+            .fold(0.0, f64::max);
+        assert!(worst < 5.0, "the note at {from} s is {worst:.1} cents off {note} Hz");
+    }
+    assert!(splatter_db(&y, RATE, 9000.0) < splatter_db(&x, RATE, 9000.0).max(-100.0) + 10.0);
+}
