@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// The level under the fader, and the name at the foot: its tint of the track's colour
+/// and the line of it along its top.
+const LEVEL_FONT: f32 = 10.0;
+const NAME_TINT: f32 = 0.14;
+const NAME_LINE: f32 = 3.0;
+
 impl App {
     pub(super) fn draw_mixer(&self, painter: &Painter, layout: &MixerLayout) {
         let t = &self.theme;
@@ -287,23 +293,26 @@ impl App {
         match self.mixer.edit.as_ref().filter(|e| e.track == strip.track && e.param.is_none()) {
             Some(edit) => {
                 let at = pos2(strip.level.left() + 4.0, strip.level.center().y);
-                crate::kit::value::typing(painter, t, strip.level, &edit.text, at, FontId::monospace(11.0));
+                crate::kit::value::typing(painter, t, strip.level, &edit.text, at, FontId::monospace(LEVEL_FONT));
             }
             None => {
                 let text = format!("{} dB", db_text(level));
-                painter.text(strip.level.center(), Align2::CENTER_CENTER, text, FontId::monospace(11.0), t.text);
+                painter.text(strip.level.center(), Align2::CENTER_CENTER, text, FontId::monospace(LEVEL_FONT), t.text);
             }
         }
 
-        // The name at the foot, in the track's colour over a band of it.
+        // The name at the foot, in the track's colour on a tint of it, under a line of it
+        // (the mock's `.nm`).
         let ink = Color32::from_rgb(colour[0], colour[1], colour[2]);
-        let band = Rect::from_min_max(pos2(strip.name.left(), strip.name.bottom() - 3.0), strip.name.max);
-        painter.rect_filled(band, egui::CornerRadius { nw: 0, ne: 0, sw: 4, se: 4 }, ink);
+        painter.rect_filled(strip.name, egui::CornerRadius { nw: 0, ne: 0, sw: 4, se: 4 }, ink.gamma_multiply(NAME_TINT));
+        let line = Rect::from_min_max(strip.name.min, pos2(strip.name.right(), strip.name.top() + NAME_LINE));
+        painter.rect_filled(line, 0.0, ink);
         let (name, muted) = match track {
             Some(track) => (track.props.name.as_str(), track.props.mute),
             None => ("Master", false),
         };
-        let words = Rect::from_min_max(strip.name.min + vec2(4.0, 0.0), pos2(strip.name.right() - 4.0, band.top()));
+        let words =
+            Rect::from_min_max(pos2(strip.name.left() + 4.0, line.bottom()), pos2(strip.name.right() - 4.0, strip.name.bottom()));
         text_in(words, words.left(), name, &body, if muted { t.dim } else { ink }, Align2::CENTER_CENTER);
         // In Path, why a strip that was not selected is there, in its top right corner.
         if let Some(why) = strip.why {
