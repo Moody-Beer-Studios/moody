@@ -15,7 +15,7 @@ use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1350.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1538.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -298,6 +298,27 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         let column = Rect::from_min_max(pos2(x - fader::COLUMN_W * 0.5, fader.top), pos2(x + fader::COLUMN_W * 0.5, fader.foot));
         fader.draw_column(p, &t, column, db, &level, state);
         rows.caption(column, &format!("draw_column: {caption}"));
+    }
+
+    // The column's levels, the handle out of the way at -30 dB: low, just under and just
+    // over the hot line, well into it, and full with the clip mark.
+    let at = rows.row("fader::draw_column, levels", "kit/fader.rs", 170.0);
+    let ground = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(640.0, 178.0));
+    p.rect_filled(ground, 0.0, t.strip);
+    let levels = [
+        (reading(-40.0, -44.0, false, 2), "low, -40"),
+        (reading(-6.5, -7.0, false, 2), "just under, -6.5"),
+        (reading(-5.5, -5.8, false, 2), "just over, -5.5"),
+        (reading(-2.5, -3.0, false, 2), "hot, -2.5"),
+        (reading(0.0, -0.5, true, 2), "full, clip"),
+    ];
+    for (n, (level, caption)) in levels.into_iter().enumerate() {
+        let x = at.x + 40.0 + n as f32 * 120.0;
+        let fader = Fader { x, foot: at.y + 150.0, top: at.y + 8.0 };
+        fader.draw_column_scale(p, &t, fader::STRIP_MARKS);
+        let column = Rect::from_min_max(pos2(x - fader::COLUMN_W * 0.5, fader.top), pos2(x + fader::COLUMN_W * 0.5, fader.foot));
+        fader.draw_column(p, &t, column, -30.0, &level, State::Rest);
+        rows.caption(column, caption);
     }
 
     // The level meter, as on a header.
