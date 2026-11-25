@@ -47,6 +47,9 @@ const LEVEL_H: f32 = 16.0;
 const NAME_H: f32 = 22.0;
 pub(crate) const MIN_FADER: f32 = 70.0;
 const CAP_H: f32 = 12.0;
+/// The strip's scale, and the gap between it and the column of the fader and the meter.
+const SCALE_W: f32 = 14.0;
+const SCALE_GAP: f32 = 4.0;
 /// What a strip keeps however short the zone is, its fader at `MIN_FADER`: the margins,
 /// output, pan, buttons, level and name; not its EQ thumbnail and lists.
 const KEEP: f32 = 6.0 + 4.0 + 6.0 + ROW_H + 4.0 + PAN_H + 6.0 + BUTTON_H + 6.0 + MIN_FADER + 6.0 + LEVEL_H + 2.0 + NAME_H;
@@ -223,8 +226,10 @@ pub struct StripLayout {
     pub pan: Option<Rect>,
     /// ø, M, S and R.
     pub buttons: Option<[Rect; 4]>,
-    /// Where the fader is dragged: its scale and its groove.
+    /// Where the fader is dragged: its scale and the column.
     pub fader: Rect,
+    /// The column of the fader and the meter: the level fills the travel, the handle a
+    /// line across it.
     pub meter: Rect,
     pub level: Rect,
     pub name: Rect,
@@ -241,9 +246,9 @@ impl StripLayout {
         (self.fader.bottom() - CAP_H * 0.5 - 2.0, self.fader.top() + CAP_H * 0.5 + 2.0)
     }
 
-    /// The x of the fader's groove.
+    /// The x of the middle of the fader's column.
     pub fn groove_x(&self) -> f32 {
-        self.fader.left() + 44.0
+        self.meter.center().x
     }
 }
 

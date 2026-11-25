@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 61 on 2026-11-25.
+  Exported from Version 62 on 2026-11-25.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -927,7 +927,7 @@ td.k { white-space: nowrap; }
           <li>Two buttons at the start of the mixer's line (<code>view.mixer_shows</code>), kept per project in the view state and in a layout. No key by default; the palette has them.</li>
           <li>Path follows the selection as it was last changed outside the mixer. Clicking or dragging a strip in Path selects its track, but the mixer is not redrawn under the pointer. A track with outputs of its own ends its path there.</li>
           <li><b>A strip is fixed,</b> top to bottom: EQ thumbnail, fx, sends, output, pan, buttons, fader, level and name. The existing rule for a short zone decides what folds first. <i>Wide strips</i>, half as wide again for longer fx names, is a tick in the mixer's menu and in <i>Settings › Appearance</i>.</li>
-          <li><b>The fader and the meter are one column.</b> <span class="tag new">proposal</span> The level fills the fader's travel, a bar for each channel, and the handle is a line two points high across it with a small grip at either side, outside the bars. So the handle covers two points of the level and no more, and the scale beside it reads both: where the handle stands is the gain, where the bars end is the level. A press anywhere in the column takes the handle, as on the fader now. As built they are two columns with one scale: the fader, then a meter 7 points wide at its right, the clip mark above the travel.</li>
+          <li><b>The fader and the meter are one column.</b> <span class="tag built">as built</span> The level fills the fader's travel, a bar for each channel, green and the hot colour above −6 dB, with the peak held as a line across its bar and the clip mark above the travel. The handle is a line two points high across it with a grip either side, outside the bars, so it covers two points of the level and no more; it lights in the text's colour under the pointer while nothing is held, and in the accent while dragged. The scale beside it reads both: where the handle stands is the gain, where the bars end is the level. A strip's column is 30 points wide, its scale 14 wide at its left with a gap of 4, the two centred in the strip. A press anywhere on the scale or the column takes the handle (the meter no longer selects the track; the name and the gaps do). The monitor strip, which has no meter, keeps its groove and cap.</li>
         </ul>
         <div class="here"><b>Decided here</b><ul>
           <li><b>One list of hidden tracks.</b> This page had three things deciding which strips are there: the timeline's hiding, a second eye for the mixer alone, and a mode <i>All</i> that ignored both. Now hiding is hiding, and Path is the one other view.</li>
@@ -936,6 +936,7 @@ td.k { white-space: nowrap; }
         </ul></div>
         <div class="here build"><b>To build</b><ul>
           <li><b>Built:</b> the action <code>view.mixer_shows</code> with <i>shown</i> and <i>path</i>, in the palette and the View menu and kept in the view file; the strips of the path in track order, hidden tracks too, each extra one tagged <i>folder</i> or <i>send</i>; the line that says to select a track when none is.</li>
+          <li><b>Built:</b> the fader and meter column: <code>crates/moody-ui/src/kit/fader.rs</code> (<code>Fader::draw_column</code>, <code>COLUMN_W</code> 30), <code>mixer/layout.rs</code> (<code>strip_layout</code>; <code>SCALE_W</code> 14 and <code>SCALE_GAP</code> 4 in <code>mixer/mod.rs</code>), <code>mixer/draw.rs</code> (<code>draw_fader</code>).</li>
           <li><b>Still to build:</b> the master's strip only when something on the path reaches it (it is always there now); Path in a layout. The two buttons are built, <i>Shown</i> and <i>Path</i> at the start of the mixer's line (<a href="#lower">Panels</a>), which also says whose path it is. <i>Show its path in the mixer</i> is built as a line of a track's and a strip's menu (<code>view.show_path</code>), in the View menu too.</li>
           <li>The rig asserts (<code>window::mixer::path_shows…</code>): with Guitar Left selected and Path chosen, the strips are Guitars, Guitar Left, the track it sends to and Master, in that order; selecting a strip in Path leaves the strips as they are.</li>
           <li>In the mock: the chip <i>Mixer: path of Guitar Left</i>.</li>

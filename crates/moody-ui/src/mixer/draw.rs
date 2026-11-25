@@ -281,14 +281,6 @@ impl App {
         }
 
         self.draw_fader(painter, strip);
-        let reading = match strip.track {
-            Some(id) => self.meter(id),
-            None => Some(self.master_meter()),
-        };
-        if let Some(reading) = reading {
-            // Read off the fader's scale beside it.
-            crate::kit::meter::draw_on(painter, strip.meter, &reading, t, &crate::kit::meter::part);
-        }
 
         // The level, or the field it is typed into.
         let level = self.level_of(strip.track);
@@ -329,11 +321,33 @@ impl App {
         }
     }
 
+    /// The fader and the meter as one column: the level fills the travel, read off the
+    /// scale at its left, and the gain is the handle across it.
     fn draw_fader(&self, painter: &Painter, strip: &StripLayout) {
         let (foot, top) = strip.travel();
         let fader = crate::kit::fader::Fader { x: strip.groove_x(), foot, top };
-        fader.draw_scale(painter, &self.theme, crate::kit::fader::STRIP_MARKS);
+        fader.draw_column_scale(painter, &self.theme, crate::kit::fader::STRIP_MARKS);
         let held = matches!(self.mixer.press, MixPress::Fader { track, .. } if track == strip.track);
-        fader.draw(painter, &self.theme, self.level_of(strip.track), if held { State::Press } else { State::Rest });
+        let pointed =
+            matches!(self.mixer.press, MixPress::None) && self.mixer.pointed.is_some_and(|(p, _)| strip.fader.contains(p));
+        let state = if held {
+            State::Press
+        } else if pointed {
+            State::Hover
+        } else {
+            State::Rest
+        };
+        let reading = match strip.track {
+            Some(id) => self.meter(id),
+            None => Some(self.master_meter()),
+        }
+        .unwrap_or(crate::meter::MeterReading {
+            db: [crate::meter::FLOOR; 2],
+            hold: [crate::meter::FLOOR; 2],
+            clip: false,
+            input: false,
+            channels: 2,
+        });
+        fader.draw_column(painter, &self.theme, strip.meter, self.level_of(strip.track), &reading, state);
     }
 }

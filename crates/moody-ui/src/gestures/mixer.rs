@@ -204,16 +204,17 @@ pub(crate) const LINES: &[Gesture] = &[
     on(&[ARM], Click, T, ANY, "Toggles the arm of its track alone, on the press, and selects nothing.")
         .when("A click track has none: its place is strip background"),
     on(&[BUTTONS, ARM], Hover, T, ANY, "The button under the pointer lifts, while no press is held in the mixer."),
+    on(&[FADER], Hover, T, ANY, "The handle lights in the text's colour, while no press is held in the mixer."),
     on(&[FADER], Double, T, ANY, "Puts the gain back to 0 dB; a track is selected alone.")
         .when("Second press within 0.5 s on the same fader; a track's or the master's"),
     on(&[FADER], Drag, T, COARSE, "Sets the gain of the track, or of the master, along the fader's law, and selects a track alone: a preview, one undo step when let go. Written as automation where the gain has a lane that plays.")
-        .when("The fader's scale and groove, not the meter beside it")
+        .when("The fader's scale and its column, whose travel the meter fills: a press anywhere there takes the handle")
         .cursor("ResizeVertical"),
     on(DRAGGED, Drag, T, FINE, "As the drag without ⇧, ten times finer. ⇧ is read every frame."),
     on(&[LEVEL], Click, T, ANY, "On the press: the level is typed in place, its text selected. Enter sets it, Escape leaves it, a press anywhere else sets it.")
         .when("A track's or the master's"),
     on(&[NAME], Click, T, Keys::PLAIN.free(SHIFT | ALT | CTRL), "Selects its track alone, on the press, as its header does.")
-        .when("The name, the meter, a folded line of sends and every gap of a track's strip"),
+        .when("The name, a folded line of sends and every gap of a track's strip"),
     on(&[NAME], Click, T, Keys::held(CMD).free(SHIFT | ALT | CTRL), "Toggles its track in the selection, on the press."),
     nothing(DEAD, Click, T, ANY, "nothing is there to press"),
     nothing(AT_ONCE, Double, T, ANY, "each press acts: a double click is two clicks"),

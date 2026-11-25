@@ -2,11 +2,11 @@
 //! a double click on its value back to 0 dB. Its law is the mixer's (`mixer::fader_pos`),
 //! which the meters read on too, so a level and a gain stand at one height.
 //!
-//! As built: a groove with a cap, and the scale at its left (`Fader::draw`, the mixer's
-//! strips and the monitor strip). Proposed: the fader and the meter in one column, the
-//! level filling the travel with a bar for each channel and the handle a line two points
-//! high across it, with a grip either side (`Fader::draw_column`). To adopt it, make the
-//! strip's fader and meter one rect, 30 wide, and paint it with `draw_column`.
+//! Two kinds, both as built. A mixer strip's fader and meter are one column
+//! (`Fader::draw_column`): the level fills the travel with a bar for each channel, and the
+//! handle is a line two points high across it, with a grip either side. The monitor strip,
+//! which has no meter, keeps a groove with a cap (`Fader::draw`). Each has its scale at
+//! its left.
 
 use super::meter;
 use super::state::State;
@@ -46,7 +46,7 @@ pub(crate) const STRIP_MARKS: &[(f64, &str)] = &[
 pub(crate) const MONITOR_MARKS: &[(f64, &str)] =
     &[(FLOOR_DB, "∞"), (0.0, "0"), (-24.0, "24"), (-12.0, "12"), (6.0, "6"), (-40.0, "40")];
 
-/// The proposed column: how far its bars stand in from its sides, the gap between two
+/// The column: how far its bars stand in from its sides, the gap between two
 /// bars, the handle's height and its grips' depth.
 pub(crate) const COLUMN_W: f32 = 30.0;
 const COLUMN_INSET: f32 = 6.0;
@@ -80,7 +80,7 @@ impl Fader {
         self.scale_ending_at(painter, t, marks, self.x - MARK_GAP);
     }
 
-    /// Proposed: the scale at the left of a column `COLUMN_W` wide around the groove.
+    /// The scale at the left of a column `COLUMN_W` wide around `x`.
     pub(crate) fn draw_column_scale(&self, painter: &Painter, t: &Theme, marks: &[(f64, &str)]) {
         self.scale_ending_at(painter, t, marks, self.x - COLUMN_W * 0.5 - 3.0);
     }
@@ -115,7 +115,7 @@ impl Fader {
         painter.line_segment([pos2(cap.left() + 3.0, y), pos2(cap.right() - 3.0, y)], Stroke::new(1.0, t.groove));
     }
 
-    /// Proposed: the fader and the meter as one column in `rect`, the gain `db` its
+    /// The fader and the meter as one column in `rect`, the gain `db` its
     /// handle and `reading` the bars filling its travel. The handle is a line across with a
     /// grip either side, outside the bars: it covers two points of the level and no more.
     pub(crate) fn draw_column(&self, painter: &Painter, t: &Theme, rect: Rect, db: f64, reading: &MeterReading, state: State) {
@@ -134,6 +134,13 @@ impl Fader {
                 if top < hot {
                     painter.rect_filled(Rect::from_min_max(pos2(bar.left(), top), pos2(bar.right(), hot)), 0.0, t.meter_hot);
                 }
+            }
+            // The peak held, a line across its bar.
+            let hold = reading.hold[c];
+            if hold > crate::meter::FLOOR {
+                let y = self.foot - (self.foot - self.top) * meter::part(hold);
+                let ink = if hold > crate::meter::HOT { t.meter_hot } else { t.meter };
+                painter.line_segment([pos2(bar.left(), y), pos2(bar.right(), y)], Stroke::new(1.0, ink));
             }
         }
         if reading.clip {

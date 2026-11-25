@@ -180,10 +180,14 @@ impl App {
         let name = Rect::from_min_max(pos2(rect.left(), rect.bottom() - NAME_H), rect.max);
         let level = Rect::from_min_max(pos2(left, name.top() - 2.0 - LEVEL_H), pos2(right, name.top() - 2.0));
         let area = Rect::from_min_max(pos2(left, y), pos2(right, level.top() - 6.0));
-        // The meter's scale is the fader's, beside it: its clip mark is above the travel.
+        // The fader and the meter are one column, the scale at its left, the two centred in
+        // the strip; its clip mark is above the travel. A press anywhere in the area takes
+        // the handle.
         let travel = (area.top() + CAP_H * 0.5 + 2.0, area.bottom() - CAP_H * 0.5 - 2.0);
-        let meter = Rect::from_min_max(pos2(area.right() - 9.0, travel.0 - 4.0), pos2(area.right() - 2.0, travel.1));
-        let fader = Rect::from_min_max(area.min, pos2(meter.left() - 3.0, area.bottom()));
+        let centre = area.center().x + (SCALE_W + SCALE_GAP) * 0.5;
+        let half = crate::kit::fader::COLUMN_W * 0.5;
+        let meter = Rect::from_min_max(pos2(centre - half, travel.0 - 4.0), pos2(centre + half, travel.1));
+        let fader = area;
         StripLayout {
             track: track.map(|t| t.id),
             rect,
