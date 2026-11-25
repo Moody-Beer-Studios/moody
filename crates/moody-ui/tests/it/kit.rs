@@ -67,12 +67,14 @@ fn the_kit_draws_every_component_in_both_themes() {
             "button::letter (header 18 × 16)",
             "knob::pan",
             "fader::Fader",
+            "param::row, choice",
             "menu::frame, line, separator, heading",
         ] {
             assert!(drawn.iter().any(|text| text == row), "{theme}: the row {row} is not drawn: {drawn:?}");
         }
-        // The knob says where it stands in the strip's words, and the menu its keys.
-        for text in ["C", "L30", "R100", "Split at the playhead", "S", "ITEM", "BPM", "120.00"] {
+        // The knob says where it stands in the strip's words, the menu its keys, a
+        // parameter's row its value.
+        for text in ["C", "L30", "R100", "Split at the playhead", "S", "ITEM", "BPM", "120.00", "+3.5 dB", "Bell"] {
             assert!(drawn.iter().any(|t| t == text), "{theme}: {text} is not drawn");
         }
     }

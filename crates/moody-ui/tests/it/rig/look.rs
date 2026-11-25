@@ -43,32 +43,24 @@ impl Rig {
     /// Every piece of text the last frame drew, with where it shows, top to bottom and
     /// left to right. Text clipped out of sight is left out.
     pub fn texts(&self) -> Vec<(Rect, String)> {
+        reading_order(self.drawn_texts())
+    }
+
+    /// The text the last frame drew inside `rect`, in reading order: put in lines among
+    /// themselves, so that text elsewhere at nearly their height does not split a line.
+    pub fn texts_in(&self, rect: Rect) -> Vec<String> {
+        let inside = self.drawn_texts().into_iter().filter(|(r, _)| rect.intersects(*r)).collect();
+        reading_order(inside).into_iter().map(|(_, text)| text).collect()
+    }
+
+    fn drawn_texts(&self) -> Vec<(Rect, String)> {
         let mut found = Vec::new();
         self.drawn(|output| {
             for clipped in &output.shapes {
                 collect(&clipped.shape, clipped.clip_rect, &mut found);
             }
         });
-        // Text on one line can differ a point or two in height: a text within 3 points of a
-        // line's first is on it. Not a grid of fixed lines, which a panel moved by a point or
-        // two crosses.
-        found.sort_by(|(a, _), (b, _)| a.center().y.total_cmp(&b.center().y));
-        let mut lines: Vec<Vec<(Rect, String)>> = Vec::new();
-        for text in found {
-            match lines.last_mut() {
-                Some(line) if text.0.center().y - line[0].0.center().y <= 3.0 => line.push(text),
-                _ => lines.push(vec![text]),
-            }
-        }
-        for line in &mut lines {
-            line.sort_by(|(a, _), (b, _)| a.left().total_cmp(&b.left()));
-        }
-        lines.concat()
-    }
-
-    /// The text the last frame drew inside `rect`, in reading order.
-    pub fn texts_in(&self, rect: Rect) -> Vec<String> {
-        self.texts().into_iter().filter(|(r, _)| rect.intersects(*r)).map(|(_, text)| text).collect()
+        found
     }
 
     /// Where item `n` of track `row` is drawn, with a margin of a few points: a rect to
@@ -116,6 +108,24 @@ impl Rig {
         eprintln!("look: {}", path.display());
         path
     }
+}
+
+/// Top to bottom and left to right. Text on one line can differ a point or two in height: a
+/// text within 3 points of a line's first is on it. Not a grid of fixed lines, which a panel
+/// moved by a point or two crosses.
+fn reading_order(mut found: Vec<(Rect, String)>) -> Vec<(Rect, String)> {
+    found.sort_by(|(a, _), (b, _)| a.center().y.total_cmp(&b.center().y));
+    let mut lines: Vec<Vec<(Rect, String)>> = Vec::new();
+    for text in found {
+        match lines.last_mut() {
+            Some(line) if text.0.center().y - line[0].0.center().y <= 3.0 => line.push(text),
+            _ => lines.push(vec![text]),
+        }
+    }
+    for line in &mut lines {
+        line.sort_by(|(a, _), (b, _)| a.left().total_cmp(&b.left()));
+    }
+    lines.concat()
 }
 
 fn collect(shape: &Shape, clip: Rect, found: &mut Vec<(Rect, String)>) {

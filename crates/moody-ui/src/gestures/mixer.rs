@@ -206,6 +206,9 @@ pub(crate) const LINES: &[Gesture] = &[
         .when("A click track has none: its place is strip background"),
     on(&[BUTTONS, ARM], Hover, T, ANY, "The button under the pointer lifts, while no press is held in the mixer."),
     on(&[FADER], Hover, T, ANY, "The handle lights in the text's colour, while no press is held in the mixer."),
+    on(&[PARAM_ROW, PARAM_VALUE, PLUGIN_ROW], Hover, T, ANY, "The row lifts and its name comes up to the text's colour, while no press is held in the mixer.")
+        .when("Not a parameter the plug-in only reports"),
+    on(&[TOGGLE_ROW, CHOICE_ROW], Hover, T, ANY, "The row's button lifts and its name comes up to the text's colour, while no press is held in the mixer."),
     on(&[FADER], Double, T, ANY, "Puts the gain back to 0 dB; a track is selected alone.")
         .when("Second press within 0.5 s on the same fader; a track's or the master's"),
     on(&[FADER], Drag, T, COARSE, "Sets the gain of the track, or of the master, along the fader's law, and selects a track alone: a preview, one undo step when let go. Written as automation where the gain has a lane that plays.")

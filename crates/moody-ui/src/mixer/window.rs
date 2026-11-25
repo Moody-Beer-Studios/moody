@@ -34,6 +34,8 @@ pub(crate) struct FxWindows {
     held: Option<(FxId, Vec2)>,
     /// Where the pointer was last, for the cross under it.
     hover: Option<Pos2>,
+    /// The window the pointer is over, the topmost, and where.
+    pub(super) over: Option<(FxId, Pos2)>,
 }
 
 /// Where a window is.
@@ -182,6 +184,7 @@ impl App {
             }
             last = Some(pointer);
         }
+        self.mixer.windows.over = over.as_ref().map(|(_, p, layout)| (layout.fx, *p));
         let Some(pointer) = last else { return };
         self.mixer.windows.hover = pointer.hover;
         // A press anywhere but in the value being typed sets it.

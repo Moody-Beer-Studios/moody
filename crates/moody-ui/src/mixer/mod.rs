@@ -64,11 +64,11 @@ const BELOW: f32 = 10.0;
 /// built-in whose picture wants the room (`fxview::panel_width`).
 const PARAMS_W: f32 = 196.0;
 const PARAMS_HEAD: f32 = 26.0;
-const PARAM_H: f32 = 34.0;
+const PARAM_H: f32 = crate::kit::param::HEIGHT;
 /// A plug-in's panel: the row of its tools under the head, a parameter's row, and the
 /// heading of a module of parameters.
 const TOOLS_H: f32 = 26.0;
-const PLUGIN_ROW_H: f32 = 28.0;
+const PLUGIN_ROW_H: f32 = crate::kit::param::HEIGHT;
 const HEADING_H: f32 = 20.0;
 /// How long the wheel rests before a Q it set is one step.
 const WHEEL_REST: f64 = 0.4;
@@ -256,7 +256,7 @@ impl StripLayout {
 
 /// Where a row's value is written: a click there lets it be typed.
 pub fn value_rect(row: Rect) -> Rect {
-    Rect::from_min_max(pos2(row.right() - 72.0, row.top()), pos2(row.right(), row.top() + 20.0))
+    crate::kit::param::value_rect(row)
 }
 
 /// The switch at the left of an fx row, which bypasses it.

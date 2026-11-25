@@ -37,6 +37,7 @@
 //! | menu: frame, line, lit line, separator, heading | `menu.rs` | `rest` | as built, but see `menu.rs` on the lit line |
 //! | tooltip | `tooltip.rs` | `mouse` | as built |
 //! | the status line's pieces and message | `status.rs` | `status` | as built |
+//! | a parameter's row (a built-in's, a plug-in's), a switch's or a choice's | `param.rs` | `plugins`, `mixer` | as built |
 
 pub(crate) mod button;
 pub(crate) mod fader;
@@ -45,6 +46,7 @@ pub(crate) mod icon;
 pub(crate) mod knob;
 pub(crate) mod menu;
 pub(crate) mod meter;
+pub(crate) mod param;
 pub mod sheet;
 pub(crate) mod state;
 pub(crate) mod status;

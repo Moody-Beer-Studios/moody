@@ -490,37 +490,53 @@ impl App {
             list.line_segment([pos2(words.right() + 6.0, y - 5.0), pos2(row.right(), y - 5.0)], Stroke::new(1.0, t.line));
         }
         let editing = self.mixer.edit.as_ref().and_then(|e| e.param.filter(|(fx, _)| *fx == params.fx).map(|(_, d)| (d.name, e)));
+        let pointer = self.pointer_over_params(params);
         for (name_of_row, row) in &params.rows {
             let Some(desc) = descs.iter().find(|d| d.name == *name_of_row) else { continue };
             let automated = self.fx_auto_value(params.fx, desc.name);
             let value = automated.unwrap_or_else(|| values.get(desc.name).copied().unwrap_or(desc.default));
             let text = fxview::param_text(name, desc, value);
-            let mid = row.top() + 11.0;
-            list.text(pos2(row.left(), mid), Align2::LEFT_CENTER, desc.title, FontId::proportional(11.0), t.dim);
-            if let Some((_, edit)) = editing.filter(|(n, _)| n == name_of_row) {
-                let field = value_rect(*row).shrink2(vec2(0.0, 1.0));
-                let at = pos2(field.left() + 4.0, field.center().y);
-                crate::kit::value::typing(&list, t, field, &edit.text, at, FontId::monospace(11.0));
-                continue;
-            }
+            let state = match dragged == Some(desc.name) {
+                true => State::Press,
+                false => State::hovered(*row, pointer),
+            };
             if desc.unit.stepped() {
                 let on = desc.unit == Unit::Toggle && value >= 0.5;
                 let w = if desc.unit == Unit::Toggle { 40.0 } else { 96.0 };
-                let button = Rect::from_min_max(pos2(row.right() - w, mid - 8.0), pos2(row.right(), mid + 8.0));
-                crate::kit::button::text(&list, t, button, &text, crate::kit::State::Rest, on);
+                let choice = crate::kit::param::Choice { name: desc.title, text: &text, on, w };
+                crate::kit::param::choice(&list, t, *row, &choice, state);
                 continue;
             }
-            let ink = if dragged == Some(desc.name) { t.accent } else { t.text };
-            list.text(pos2(row.right(), mid), Align2::RIGHT_CENTER, text, FontId::monospace(11.0), ink);
-            let bar = Rect::from_min_max(pos2(row.left(), row.top() + 22.0), pos2(row.right(), row.top() + 26.0));
-            let part = desc.position(value) as f32;
-            list.rect_filled(bar, 2.0, t.groove);
-            list.rect_filled(Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * part, bar.bottom())), 2.0, ink);
-            // Where the default is, so that it can be found again.
-            let home = bar.left() + bar.width() * desc.position(desc.default) as f32;
-            list.line_segment([pos2(home, bar.top() - 2.0), pos2(home, bar.bottom() + 2.0)], Stroke::new(1.0, t.faint));
+            let typed = editing.filter(|(n, _)| n == name_of_row).map(|(_, edit)| edit);
+            let param = crate::kit::param::Param {
+                name: desc.title,
+                value: typed.is_none().then_some(text.as_str()),
+                at: desc.position(value) as f32,
+                home: desc.position(desc.default) as f32,
+                steps: None,
+            };
+            crate::kit::param::row(&list, t, *row, &param, state);
+            if let Some(edit) = typed {
+                let field = value_rect(*row).shrink2(vec2(0.0, 1.0));
+                let at = pos2(field.left() + 4.0, field.center().y);
+                crate::kit::value::typing(&list, t, field, &edit.text, at, FontId::monospace(11.0));
+            }
         }
         self.draw_params_bar(painter, params);
+    }
+
+    /// Where the pointer is over a panel's rows while no press is held: the column's from
+    /// the mixer's pointer, a window's from the windows'.
+    fn pointer_over_params(&self, params: &ParamsLayout) -> Option<Pos2> {
+        if !matches!(self.mixer.press, MixPress::None) {
+            return None;
+        }
+        let window = self.fx_window(params.fx).is_some_and(|w| w.params.rect == params.rect);
+        let p = match window {
+            true => self.mixer.windows.over.filter(|(fx, _)| *fx == params.fx).map(|(_, p)| p),
+            false => self.mixer.pointed.filter(|(_, down)| !down).map(|(p, _)| p),
+        };
+        p.filter(|p| params.list.contains(*p))
     }
 
     /// How far down the rows of a panel are, when they do not all fit.
@@ -622,46 +638,30 @@ impl App {
             MixPress::PluginParam { fx: held, id, value, .. } if held == fx => Some((id, value)),
             _ => None,
         };
+        let pointer = self.pointer_over_params(params);
         for (id, row) in &params.plugin_rows {
             let Some(info) = self.mixer.plugin_params.iter().find(|p| p.id == *id) else { continue };
             let held = dragged.filter(|(d, _)| d == id).map(|(_, v)| v);
             let automated = self.fx_auto_value(fx, &id.to_string());
             let value = held.or(automated).or_else(|| self.plugins.param_value(fx, *id)).unwrap_or(info.default);
             let text = self.plugins.param_text(fx, *id, value).unwrap_or_else(|| format!("{value:.2}"));
-            // What the plug-in only reports is dimmed and does not react.
-            let (name_ink, ink) = match (info.read_only, held.is_some()) {
-                (true, _) => (t.faint, t.faint),
-                (false, true) => (t.dim, t.accent),
-                (false, false) => (t.dim, t.text),
-            };
-            let mid = row.top() + 9.0;
-            let shown = list.text(pos2(row.right(), mid), Align2::RIGHT_CENTER, text, FontId::monospace(10.0), ink);
-            let name = crate::scroll::fitted(
-                &list,
-                info.name.clone(),
-                FontId::proportional(11.0),
-                name_ink,
-                shown.left() - 6.0 - row.left(),
-            );
-            list.galley(pos2(row.left(), mid - name.size().y * 0.5), name, name_ink);
-            let bar = Rect::from_min_max(pos2(row.left(), row.top() + 19.0), pos2(row.right(), row.top() + 22.0));
             let span = info.max - info.min;
             let part = |v: f64| if span > 0.0 { ((v - info.min) / span).clamp(0.0, 1.0) as f32 } else { 0.0 };
-            list.rect_filled(bar, 1.5, t.groove);
-            let lit = Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * part(value), bar.bottom()));
-            list.rect_filled(lit, 1.5, if info.read_only { t.faint } else { ink });
-            if info.read_only {
-                continue;
-            }
-            // A stepped one shows its steps when there are few enough to tell apart.
-            if info.stepped && (1.0..=12.0).contains(&span) {
-                for step in 0..=span as i64 {
-                    let x = bar.left() + bar.width() * part(info.min + step as f64);
-                    list.line_segment([pos2(x, bar.bottom() + 1.0), pos2(x, bar.bottom() + 3.0)], Stroke::new(1.0, t.faint));
-                }
-            }
-            let home = bar.left() + bar.width() * part(info.default);
-            list.line_segment([pos2(home, bar.top() - 2.0), pos2(home, bar.bottom() + 2.0)], Stroke::new(1.0, t.faint));
+            // What the plug-in only reports is dimmed and does not react.
+            let state = match (info.read_only, held.is_some()) {
+                (true, _) => State::NotNow,
+                (false, true) => State::Press,
+                (false, false) => State::hovered(*row, pointer),
+            };
+            let steps = (info.stepped && span >= 1.0).then_some(span.min(u32::MAX as f64) as u32);
+            let param = crate::kit::param::Param {
+                name: &info.name,
+                value: Some(&text),
+                at: part(value),
+                home: part(info.default),
+                steps,
+            };
+            crate::kit::param::row(&list, t, *row, &param, state);
         }
         if params.plugin_rows.is_empty() {
             let none = if self.mixer.filter.text().trim().is_empty() { "No parameters to show" } else { "Nothing matches" };

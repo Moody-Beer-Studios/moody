@@ -8,14 +8,14 @@ use super::fader::{self, Fader};
 use super::knob::{self, Knob};
 use super::state::{Look, State};
 use super::status::{self, Part};
-use super::{Icon, icon, menu, meter, value};
+use super::{Icon, icon, menu, meter, param, value};
 use crate::field::TextField;
 use crate::meter::MeterReading;
 use crate::theme::Theme;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, pos2, vec2};
 
 /// The sheet's size in points.
-pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1538.0);
+pub const SIZE: egui::Vec2 = egui::vec2(1060.0, 1650.0);
 const LEFT: f32 = 270.0;
 const STEP: f32 = 62.0;
 
@@ -382,6 +382,48 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     let r = small(at.x + 590.0, at.y - 1.0, 110.0, 24.0);
     super::form::primary(p, &t, r, "Render 2 files", true);
     rows.caption(r, "primary");
+
+    // A parameter's row, in a panel's ground: as a plug-in's or a built-in's, then a stepped
+    // one, a choice, a switch and a value being typed.
+    let at = rows.row("param::row, choice", "kit/param.rs", 2.0 * (param::HEIGHT + 18.0));
+    let ground = Rect::from_min_size(pos2(at.x - 10.0, at.y - 4.0), vec2(4.0 * 196.0, 2.0 * (param::HEIGHT + 18.0)));
+    p.rect_filled(ground, 0.0, t.panel);
+    let cell =
+        |n: usize, line: usize| small(at.x + n as f32 * 196.0, at.y + line as f32 * (param::HEIGHT + 18.0), 176.0, param::HEIGHT);
+    let gain = param::Param { name: "Gain", value: Some("+3.5 dB"), at: 0.62, home: 0.5, steps: None };
+    let read = param::Param { name: "Gain reduction", value: Some("-4.2 dB"), at: 0.3, home: 0.0, steps: None };
+    for (n, (param, state, caption)) in [
+        (gain, State::Rest, "rest"),
+        (gain, State::Hover, "hover"),
+        (gain, State::Press, "held"),
+        (read, State::NotNow, "reported only"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        param::row(p, &t, cell(n, 0), &param, state);
+        rows.caption(cell(n, 0), caption);
+    }
+    let mode =
+        param::Param { name: "Oversampling of the low band filter", value: Some("4x"), at: 0.5, home: 0.25, steps: Some(4) };
+    param::row(p, &t, cell(0, 1), &mode, State::Rest);
+    rows.caption(cell(0, 1), "stepped, a long name");
+    param::choice(p, &t, cell(1, 1), &param::Choice { name: "Type", text: "Bell", on: false, w: 96.0 }, State::Rest);
+    rows.caption(cell(1, 1), "choice");
+    param::choice(p, &t, cell(2, 1), &param::Choice { name: "On", text: "On", on: true, w: 40.0 }, State::Hover);
+    rows.caption(cell(2, 1), "switch on, hover");
+    let typed = param::Param { name: "Frequency", value: None, at: 0.4, home: 0.5, steps: None };
+    param::row(p, &t, cell(3, 1), &typed, State::Rest);
+    let field = param::value_rect(cell(3, 1)).shrink2(vec2(0.0, 1.0));
+    value::typing(
+        p,
+        &t,
+        field,
+        &TextField::selected("1200 Hz"),
+        pos2(field.left() + 4.0, field.center().y),
+        FontId::monospace(11.0),
+    );
+    rows.caption(cell(3, 1), "typed");
 
     // The status line: a message cut to its room, a piece that comes and goes, standing
     // pieces, one under the pointer.
