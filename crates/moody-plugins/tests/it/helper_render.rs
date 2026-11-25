@@ -43,10 +43,23 @@ fn studio(g: Gain) -> (Studio, TrackId, FxId) {
     let mut s = studio_in_helpers(both(), Session::new(Project::new()));
     let track = s.track(s.dc, |_| {});
     let fx = s.add(track, g);
-    s.plugins.set_param(fx, PARAM_GAIN, g.value(0.5));
-    s.wait(0.01);
+    set_half(&mut s, g, fx);
     assert!(helper_of(&s, fx).is_some(), "the running one is in a helper");
     (s, track, fx)
+}
+
+/// Sets the gain of `fx` to a half, and plays frames until the plug-in in its helper holds
+/// it. The value crosses on the control channel and goes in with a block of the helper's
+/// audio thread, in its own time: a render that copies the state before then has the old
+/// gain. The test gains' state holds nothing else that changes here.
+fn set_half(s: &mut Studio, g: Gain, fx: FxId) {
+    let state = |s: &Studio| s.plugins.with_handle(fx, |h| h.save_state().unwrap()).unwrap();
+    let before = state(s);
+    assert!(s.plugins.set_param(fx, PARAM_GAIN, g.value(0.5)));
+    until("the plug-in holds the gain set", || {
+        s.wait(0.005);
+        state(s) != before
+    });
 }
 
 /// Ticks `task` until its plug-ins are made, while the engine plays on.
@@ -107,8 +120,7 @@ fn sampler_render(settle: Duration) -> (f32, Vec<f32>) {
     let mut s = studio_in_helpers(dir, Session::new(Project::new()));
     let track = s.track(s.dc, |_| {});
     let fx = s.add(track, VST3);
-    s.plugins.set_param(fx, PARAM_GAIN, VST3.value(0.5));
-    s.wait(0.01);
+    set_half(&mut s, VST3, fx);
     s.plugins.set_render_settle(settle);
     let out = tempfile::tempdir().unwrap();
     let mut task = RenderTask::start(&s.plugins, job(&s, float(), &[(From::Track(track), Range::Song)], out.path()), false);
