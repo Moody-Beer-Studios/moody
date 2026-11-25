@@ -301,7 +301,7 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
     }
 
     // The column's levels, the handle out of the way at -30 dB: low, just under and just
-    // over the hot line, well into it, and full with the clip mark.
+    // over the hot line, well into it, at 0 dB with the clip mark, and at the travel's top.
     let at = rows.row("fader::draw_column, levels", "kit/fader.rs", 170.0);
     let ground = Rect::from_min_size(pos2(at.x - 6.0, at.y - 4.0), vec2(640.0, 178.0));
     p.rect_filled(ground, 0.0, t.strip);
@@ -310,10 +310,11 @@ pub fn sheet(ui: &mut egui::Ui, theme: &str) {
         (reading(-6.5, -7.0, false, 2), "just under, -6.5"),
         (reading(-5.5, -5.8, false, 2), "just over, -5.5"),
         (reading(-2.5, -3.0, false, 2), "hot, -2.5"),
-        (reading(0.0, -0.5, true, 2), "full, clip"),
+        (reading(0.0, -0.5, true, 2), "0, clip"),
+        (reading(12.0, 9.0, true, 2), "+12, the top"),
     ];
     for (n, (level, caption)) in levels.into_iter().enumerate() {
-        let x = at.x + 40.0 + n as f32 * 120.0;
+        let x = at.x + 40.0 + n as f32 * 104.0;
         let fader = Fader { x, foot: at.y + 150.0, top: at.y + 8.0 };
         fader.draw_column_scale(p, &t, fader::STRIP_MARKS);
         let column = Rect::from_min_max(pos2(x - fader::COLUMN_W * 0.5, fader.top), pos2(x + fader::COLUMN_W * 0.5, fader.foot));
