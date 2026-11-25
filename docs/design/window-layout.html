@@ -2,7 +2,7 @@
 <!--
   Moody Window Layout: an export. Do not edit by hand.
   Source of truth: https://claude.ai/artifact/J34MeavF4a18xnHGDh5W5x
-  Exported from Version 64 on 2026-11-25.
+  Exported from Version 65 on 2026-11-25.
   Changes go to the artifact, then are exported here (see CLAUDE.md, "The design page").
 -->
 <meta charset="utf-8">
@@ -315,10 +315,12 @@ td.k { white-space: nowrap; }
 .ititle { display: flex; align-items: center; gap: 8px; padding: 10px; font-size: 14px; font-weight: 600; }
 .ititle i { width: 12px; height: 12px; border-radius: 3px; }
 .ititle small { margin-left: auto; color: var(--faint); font-weight: 400; font-size: 11px; }
-.param { display: grid; grid-template-columns: 1fr auto; gap: 2px 6px; padding: 4px 6px; font-size: 11px; color: var(--dim); }
+.param { display: grid; grid-template-columns: 1fr auto; gap: 2px 6px; margin: 0 -5px; padding: 4px 11px; border-radius: 4px; font-size: 11px; color: var(--dim); }
+.param:hover { background: var(--btnh); } .param:hover > span:first-child { color: var(--text); }
 .param .v { font-family: var(--f-mono); color: var(--text); font-size: 10.5px; }
 .param .g { grid-column: 1 / -1; height: 4px; background: var(--groove); border-radius: 2px; position: relative; cursor: ew-resize; }
-.param .g i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 2px; }
+.param .g i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--text); border-radius: 2px; }
+.param.held .g i { background: var(--accent); } .param.held .v { color: var(--accent); }
 .istrips { display: flex; gap: 4px; justify-content: center; padding: 6px 8px 10px; }
 .istrips .strip { --sw: 100px; height: 310px; }
 .tlist .trow { height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 10px; font-size: 12px; }
@@ -938,6 +940,7 @@ td.k { white-space: nowrap; }
           <li><b>Built:</b> the action <code>view.mixer_shows</code> with <i>shown</i> and <i>path</i>, in the palette and the View menu and kept in the view file; the strips of the path in track order, hidden tracks too, each extra one tagged <i>folder</i> or <i>send</i>; the line that says to select a track when none is.</li>
           <li><b>Built:</b> the fader and meter column: <code>crates/moody-ui/src/kit/fader.rs</code> (<code>Fader::draw_column</code>, <code>COLUMN_W</code> 30), <code>mixer/layout.rs</code> (<code>strip_layout</code>; <code>SCALE_W</code> 14 and <code>SCALE_GAP</code> 4 in <code>mixer/mod.rs</code>), <code>mixer/draw.rs</code> (<code>draw_fader</code>).</li>
           <li><b>Built:</b> the strip's pan is the knob (<code>Knob::Strip</code>, ring 18, 22 high, centred), turned up or right as the header's: <code>mixer/layout.rs</code> (<code>PAN_H</code>, <code>PAN_W</code> in <code>mixer/mod.rs</code>), <code>mixer/draw.rs</code>, <code>mixer/press.rs</code>.</li>
+          <li><b>Built:</b> a parameter's row fills its bar in the text's colour, and in the accent while it is dragged (the value too); it lifts under the pointer, the name going from dim to the text's colour. An EQ band's heading has a dot like its handle and a rule in its colour: <code>kit/param.rs</code>.</li>
           <li><b>Still to build:</b> the master's strip only when something on the path reaches it (it is always there now); Path in a layout. The two buttons are built, <i>Shown</i> and <i>Path</i> at the start of the mixer's line (<a href="#lower">Panels</a>), which also says whose path it is. <i>Show its path in the mixer</i> is built as a line of a track's and a strip's menu (<code>view.show_path</code>), in the View menu too.</li>
           <li>The rig asserts (<code>window::mixer::path_shows…</code>): with Guitar Left selected and Path chosen, the strips are Guitars, Guitar Left, the track it sends to and Master, in that order; selecting a strip in Path leaves the strips as they are.</li>
           <li>In the mock: the chip <i>Mixer: path of Guitar Left</i>.</li>
@@ -968,12 +971,13 @@ td.k { white-space: nowrap; }
         <div class="here build"><b>To build</b><ul>
           <li><b>Built</b> (<code>window::mixer::a_double_click_on_a_built_in…</code>): a built-in's window, inside the main window. A double click on a built-in's name in the mixer or on a strip's EQ thumbnail opens it and leaves the detail column as it was before the first click; a click still fills the column. <i>Open its window</i> is in a built-in's menu (<code>fx.open_window</code>), and <kbd>V</kbd> (<code>fx.toggle_windows</code>) shows the windows of the selected tracks' fx, plug-ins' editors among them, or closes them when all are open. <i>Close plug-in windows</i> closes these too.</li>
           <li><b>As built, the window</b> is the column's panel under a bar 22 points high: a bypass switch (green, as the list's dot and a strip's; full while the fx works, a ring while bypassed), the track's name, a cross. The bar moves it and a press anywhere in it brings it to the front. Its rows, picture, typed values and the wheel for Q are the column's; its rows scroll by themselves. It is as tall as its rows, at most 420 points, and as wide as the column would be. It stays while the mixer is hidden, and goes when its fx leaves the project. A new one opens a step down and right of the last.</li>
+          <li><b>Built:</b> a parameter's row fills its bar in the text's colour, and in the accent while it is dragged (the value too); it lifts under the pointer, the name going from dim to the text's colour. An EQ band's heading has a dot like its handle and a rule in its colour: <code>kit/param.rs</code>.</li>
           <li><b>Built</b> (<code>window::fxlist</code>, <code>fxlist.rs</code>): the header's fx list. The chip opens it under the header, 220 points wide: a heading with the track's name, a line for each fx of the chain with a dot that bypasses it (full while it works, a ring while bypassed) and its name, which opens its window and closes the list, tagged <i>built-in</i> or <i>instrument</i>, and <i>Add fx</i>, which asks in the palette. The chip again, Escape or a press beside the list closes it, and that press goes on to what it lands on. The instrument is a line of the list as the first of the chain, not a line of its own above it, and the list has no sends.</li>
           <li><b>Built</b> (<code>window::inspector</code>, <code>inspector.rs</code>): the inspector's chain. The inspector shows the first selected track in the order of the tracks, or a line that asks for a track: a title with the track's colour, name and kind, a part <i>Instrument</i> when the track has one, and a part <i>FX</i> with the rest of the chain and <i>Add fx</i>. The lines are the header's list's (<code>fxlist.rs</code> draws and presses both): the dot bypasses as one undo step, the name opens the window, <i>Add fx</i> asks in the palette. The inspector stays as it is after a press, and scrolls under the wheel when the chain is taller than the zone. Not built: routing and sends, folding a part by its heading, and the icon at the end of a line.</li>
           <li><b>Built</b> (<code>window::palette::the_palette_has_a_line_per_fx…</code>, <code>fxlist.rs</code>): the palette's line per fx, <i>Open “Helix Native” on Guitar Left</i>, for each fx of every track in the order of the tracks and their chains, so the same fx on two tracks is two lines. As the lines that add an effect, they are offered only once something is typed, so they do not bury the commands; a part of the fx's name or of the track's finds them. Return or a click opens that fx's window, a built-in's inside the main window and a plug-in's own editor, as the header's list does. A bypassed fx says <i>(bypassed)</i> after the track's name, the instrument <i>(instrument)</i>.</li>
           <li><b>Still to build:</b> the two buttons at the end of the detail column's line; a host bar over a plug-in's own editor. Where the windows are is not kept with the view: they are gone after a restart.</li>
           <li>The rig asserts: a click on the Vocal's compressor in the mixer opens the detail column and no window; a double click opens a window and leaves the column as it was; <kbd>V</kbd> twice leaves no window open.</li>
-          <li><b>In the code</b> (<code>crates/moody-ui/src/mixer/</code>): <code>window.rs</code> (<code>HOST_H</code> 22, <code>MOST_H</code> 420, <code>Part::FxWindows</code> in <code>pointer.rs</code>); the panel is <code>detail.rs</code>'s, handed the window's rect and scroll; the widths are <code>fxview::panel_width</code>.</li>
+          <li><b>In the code</b> (<code>crates/moody-ui/src/mixer/</code>): <code>window.rs</code> (<code>HOST_H</code> 22, <code>MOST_H</code> 420, <code>Part::FxWindows</code> in <code>pointer.rs</code>); the panel is <code>detail.rs</code>'s, its rows <code>kit/param.rs</code>'s, handed the window's rect and scroll; the widths are <code>fxview::panel_width</code>.</li>
           <li>In the mock: the chips <i>A plug-in from the header</i>, <i>The Vocal's EQ</i> and <i>Inspector on EZdrummer 3</i>.</li>
         </ul></div>
       </div>
@@ -2843,7 +2847,7 @@ win.addEventListener('pointerdown', e => {
       const svg = dr.closest('svg').getBoundingClientRect(); drag = { kind: 'eqh', tid, i: +dr.dataset.v, b, svg, x: e.clientX, y: e.clientY, f0: b.f, g0: b.g, q0: b.q }; return; }
     if (k === 'pw') { const p = S.plugwins.find(p => p.key === dr.dataset.k); const el = dr.parentElement; drag = { kind: 'pw', p, el, x: e.clientX, y: e.clientY, ox: p.x, oy: p.y }; return; }
     if (k === 'tempo') { drag = { kind: 'tempo', y: e.clientY, v: S.bpm }; return; }
-    if (k === 'param') { drag = { kind: 'param', el: dr, x: e.clientX, w: dr.clientWidth, v: parseFloat(dr.firstElementChild.style.width) / 100 }; return; }
+    if (k === 'param') { dr.parentElement.classList.add('held'); drag = { kind: 'param', el: dr, x: e.clientX, w: dr.clientWidth, v: parseFloat(dr.firstElementChild.style.width) / 100 }; return; }
     if (t && (k === 'hpan' || k === 'hvol' || k === 'pan' || k === 'fader')) { if (!S.sel.has(t.id)) { S.sel = new Set([t.id]); if (!dr.closest('.strip')) S.pathSel = new Set(S.sel); win.querySelectorAll('.hdr').forEach(h => h.classList.toggle('sel', h.dataset.t === t.id)); } }
     if (k === 'fader') { const r = dr.getBoundingClientRect(); drag = { kind: 'vol', t, y: e.clientY, h: r.height, v: t ? dbToPos(t.vol) : dbToPos(0), vert: true }; return; }
     if (k === 'hvol') { drag = { kind: 'vol', t, x: e.clientX, h: 120, v: dbToPos(t.vol) }; return; }
@@ -2893,7 +2897,7 @@ window.addEventListener('pointermove', e => {
 });
 window.addEventListener('pointerup', () => {
   if (!drag) return;
-  const k = drag.kind, t = drag.t, b = drag.b; drag = null;
+  const k = drag.kind, t = drag.t, b = drag.b; if (k === 'param') drag.el.parentElement.classList.remove('held'); drag = null;
   if (k === 'eqh') { S.msg = `EQ band: ${hzText(b.f)} Hz${b.t === 'cut' ? '' : ', ' + b.g.toFixed(1) + ' dB'}, Q ${b.q.toFixed(2)}`; render(); } // the strips' thumbnails follow
   if (k === 'vol' && t) S.msg = `Volume ${t.name}: ${dbText(t.vol)} dB`;
   if (k === 'pan' && t) S.msg = `Pan ${t.name}: ${panText(t.pan)}`;
