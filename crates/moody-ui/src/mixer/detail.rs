@@ -484,10 +484,21 @@ impl App {
         };
         let list = crate::scroll::view(painter, params.list, crate::scroll::Axis::Down);
         let small = FontId::proportional(10.0);
+        // An EQ's band is headed by a dot like its handle on the curve, and its rule is in
+        // the band's colour: rows and handle are seen to belong, besides the number.
+        let bands = (name == "eq").then(|| eq_bands(&slot)).flatten();
         for (heading, row) in &params.headings {
             let y = row.bottom() - 6.0;
-            let words = list.text(pos2(row.left(), y), Align2::LEFT_BOTTOM, heading, small.clone(), t.faint);
-            list.line_segment([pos2(words.right() + 6.0, y - 5.0), pos2(row.right(), y - 5.0)], Stroke::new(1.0, t.line));
+            let band = descs.iter().find(|d| d.group == heading.as_str()).map(|d| (d.id / eq::PER_BAND) as usize);
+            let (x, rule) = match (band, &bands) {
+                (Some(b), Some(bands)) if b < bands.len() => {
+                    fxview::band_dot(&list, t, pos2(row.left() + BAND_DOT, y - 5.0), b, bands[b].on, BAND_DOT);
+                    (row.left() + 2.0 * BAND_DOT + 5.0, fxview::band_colour(t, b).gamma_multiply(BAND_RULE))
+                }
+                _ => (row.left(), t.line),
+            };
+            let words = list.text(pos2(x, y), Align2::LEFT_BOTTOM, heading, small.clone(), t.faint);
+            list.line_segment([pos2(words.right() + 6.0, y - 5.0), pos2(row.right(), y - 5.0)], Stroke::new(1.0, rule));
         }
         let editing = self.mixer.edit.as_ref().and_then(|e| e.param.filter(|(fx, _)| *fx == params.fx).map(|(_, d)| (d.name, e)));
         let pointer = self.pointer_over_params(params);

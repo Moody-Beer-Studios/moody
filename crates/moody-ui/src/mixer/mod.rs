@@ -70,6 +70,10 @@ const PARAM_H: f32 = crate::kit::param::HEIGHT;
 const TOOLS_H: f32 = 26.0;
 const PLUGIN_ROW_H: f32 = crate::kit::param::HEIGHT;
 const HEADING_H: f32 = 20.0;
+/// The dot that heads an EQ band's rows, its radius, and how strong the band's colour is in
+/// its rule.
+const BAND_DOT: f32 = 6.0;
+const BAND_RULE: f32 = 0.6;
 /// How long the wheel rests before a Q it set is one step.
 const WHEEL_REST: f64 = 0.4;
 

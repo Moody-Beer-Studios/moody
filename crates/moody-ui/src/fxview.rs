@@ -178,8 +178,22 @@ pub(crate) fn eq_band_at(plot: &Plot, bands: &[eq::BandSettings], p: Pos2) -> Op
     (0..bands.len()).rev().filter(|b| near(b) <= 9.0).min_by(|a, b| near(a).total_cmp(&near(b)))
 }
 
+/// A band's handle: a dot in its colour with its number, a ring while the band is off. The
+/// heading of the band's rows has one too, so that rows and handle are seen to belong.
+pub(crate) fn band_dot(painter: &Painter, t: &Theme, at: Pos2, band: usize, on: bool, radius: f32) {
+    let colour = band_colour(t, band);
+    if on {
+        painter.circle_filled(at, radius, colour);
+    } else {
+        painter.circle_filled(at, radius, t.bg);
+        painter.circle_stroke(at, radius, Stroke::new(1.0, colour));
+    }
+    let number_ink = if on { t.bg } else { colour };
+    painter.text(at, Align2::CENTER_CENTER, (band + 1).to_string(), FontId::proportional(9.0), number_ink);
+}
+
 /// A band's colour: the track palette's, in order.
-fn band_colour(t: &Theme, band: usize) -> Color32 {
+pub(crate) fn band_colour(t: &Theme, band: usize) -> Color32 {
     let [r, g, b] = t.tracks[band % t.tracks.len()];
     Color32::from_rgb(r, g, b)
 }
@@ -282,20 +296,12 @@ pub(crate) fn draw_eq(
     let ink = if bypassed { t.dim } else { t.text };
     clip.add(Shape::line(curve(&plot, bands, rate), Stroke::new(1.6, ink)));
     for (b, (at, band)) in eq_handles(&plot, bands).into_iter().zip(bands).enumerate() {
-        let colour = band_colour(t, b);
         let held = held == Some(b);
         let radius = if held { 7.0 } else { 6.0 };
-        if band.on {
-            painter.circle_filled(at, radius, colour);
-        } else {
-            painter.circle_filled(at, radius, t.bg);
-            painter.circle_stroke(at, radius, Stroke::new(1.0, colour));
-        }
+        band_dot(painter, t, at, b, band.on, radius);
         if held {
             painter.circle_stroke(at, radius + 2.0, Stroke::new(1.5, t.accent));
         }
-        let number_ink = if band.on { t.bg } else { colour };
-        painter.text(at, Align2::CENTER_CENTER, (b + 1).to_string(), FontId::proportional(9.0), number_ink);
     }
     painter.rect_stroke(plot.rect, 3.0, Stroke::new(1.0, t.line), StrokeKind::Inside);
 }
